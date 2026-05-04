@@ -47,6 +47,7 @@ OPENSSL_OLD_VERSIONS = [
 
 OPENSSL_RECENT_VERSIONS = [
     "3.5.10",
+    "4.0.0",
     # See make_ssl_data.py for notes on adding a new version.
 ]
 
