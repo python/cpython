@@ -666,10 +666,10 @@ class SocketHandler(logging.Handler):
                 # retry time yet, or because we have reached the retry time
                 # and retried, but are still unable to connect.
                 if self.sock is None:
-                    return
+                    break
             try:
                 self.sock.sendall(s)
-                return
+                break
             except OSError:
                 self.sock.close()
                 self.sock = None  # so we can call createSocket next time
