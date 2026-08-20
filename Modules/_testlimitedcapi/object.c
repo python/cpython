@@ -1,10 +1,6 @@
 #include "pyconfig.h"   // Py_GIL_DISABLED
-#ifdef Py_GIL_DISABLED
-#  define Py_TARGET_ABI3T 0x030f0000
-#else
-   // Need limited C API version 3.13 for Py_GetConstant()
-#  define Py_LIMITED_API 0x030d0000
-#endif
+// Need limited C API version 3.16 for Py_GetConstant() values
+#  define Py_LIMITED_API 0x03100000
 
 #include "parts.h"
 #include "util.h"
@@ -359,6 +355,33 @@ test_py_is_funcs(PyObject *self, PyObject *Py_UNUSED(ignored))
 }
 
 
+static PyObject *
+test_constant_defines(PyObject *Py_UNUSED(module), PyObject *Py_UNUSED(args))
+{
+    // Test that definitions of `PyExc_*` and `Py*_Type` are usable
+
+    // Positive type checks
+    assert(PyObject_IsInstance(Py_True,
+                               (PyObject*)&PyBool_Type));
+    assert(PyBool_Check(Py_True));
+    assert(PyObject_IsInstance(Py_GetConstant(Py_CONSTANT_ONE),
+                               (PyObject*)&PyLong_Type));
+    // Negative type checks
+    assert(!PyObject_IsInstance(Py_True,
+                                (PyObject*)&PyUnicode_Type));
+    assert(!PyUnicode_Check(Py_True));
+    assert(!PyObject_IsInstance(Py_GetConstant(Py_CONSTANT_ONE),
+                                (PyObject*)&PyZip_Type));
+    // Exception checks
+    assert(Py_GetConstant(-1) == NULL); // raises SystemError
+    assert(PyErr_ExceptionMatches(PyExc_SystemError));
+    assert(PyErr_ExceptionMatches(Py_GetConstant(Py_CONSTANT_Exc_SystemError)));
+    assert(!PyErr_ExceptionMatches(PyExc_ValueError));
+    assert(!PyErr_ExceptionMatches(Py_GetConstant(Py_CONSTANT_Exc_ValueError)));
+    PyErr_Clear();
+    Py_RETURN_NONE;
+}
+
 static PyMethodDef test_methods[] = {
     {"get_constant", get_constant, METH_VARARGS},
     {"get_constant_borrowed", get_constant_borrowed, METH_VARARGS},
@@ -375,6 +398,7 @@ static PyMethodDef test_methods[] = {
     {"test_min_max_abs_macros", test_min_max_abs_macros, METH_NOARGS},
     {"test_py_is_macros", test_py_is_macros, METH_NOARGS},
     {"test_py_is_funcs", test_py_is_funcs, METH_NOARGS},
+    {"test_constant_defines", test_constants, METH_NOARGS},
     {NULL},
 };
 

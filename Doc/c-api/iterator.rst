@@ -74,7 +74,9 @@ provide no additional functions. They are here for completeness.
 
 .. stable-abi-note::
 
-   These pointers are part of the :ref:`Stable ABI <stable>`.
+   These objects are part of the :ref:`Stable ABI <stable>`.
+   When compiling for Stable ABI 3.16 and above, they are defined as
+   macros that call :c:func:`Py_GetConstant`.
 
 .. omit-stable-abi-notes::
 

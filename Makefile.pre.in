@@ -1237,6 +1237,7 @@ PYTHON_HEADERS= \
 		$(srcdir)/Include/import.h \
 		$(srcdir)/Include/intrcheck.h \
 		$(srcdir)/Include/iterobject.h \
+		$(srcdir)/Include/limited_api_redefinitions.h \
 		$(srcdir)/Include/listobject.h \
 		$(srcdir)/Include/longobject.h \
 		$(srcdir)/Include/marshal.h \
