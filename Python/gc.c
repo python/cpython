@@ -756,10 +756,13 @@ move_legacy_finalizer_reachable(PyGC_Head *finalizers)
     }
 }
 
-/* Handle weakref callbacks.  Note that it's possible for such weakrefs to be
- * outside the unreachable set -- indeed, those are precisely the weakrefs
- * whose callbacks must be invoked.  See gc_weakref.txt for overview & some
- * details.
+/* Handle weakref callbacks and return the number of weakrefs freed.
+ * Before invoking callbacks, set `has_pending_finalizer` if the scan finds
+ * an object whose finalizer hasn't run yet.  A callback can install a
+ * finalizer, so a false flag only rules out finalizers if no Python ran.
+ *
+ * Only weakrefs outside the unreachable set should have their callbacks
+ * invoked.  See gc_weakref.txt for an overview.
  *
  * The clearing of weakrefs is suble and must be done carefully, as there was
  * previous bugs related to this.  First, weakrefs to the unreachable set of
@@ -797,26 +800,28 @@ move_legacy_finalizer_reachable(PyGC_Head *finalizers)
  */
 static int
 handle_weakref_callbacks(PyGC_Head *unreachable, PyGC_Head *old,
-                        bool *needs_resurrection_check)
+                        bool *needs_resurrection_check, bool *has_pending_finalizer)
 {
     PyGC_Head *gc;
     PyGC_Head wrcb_to_call;     /* weakrefs with callbacks to call */
     PyGC_Head *next;
     int num_freed = 0;
+    bool pending = false;
 
     gc_list_init(&wrcb_to_call);
 
-    /* Find all weakrefs with callbacks and move into `wrcb_to_call` if the
-     * callback needs to be invoked. We make another pass over wrcb_to_call,
-     * invoking callbacks, after this pass completes.
-     */
+    // Check for pending finalizers as we queue weakref callbacks.
     for (gc = GC_NEXT(unreachable); gc != unreachable; gc = next) {
         PyWeakReference **wrlist;
 
         PyObject *op = FROM_GC(gc);
+        PyTypeObject *type = Py_TYPE(op);
+        if (!pending && type->tp_finalize != NULL) {
+            pending = !_PyGC_FINALIZED(op);
+        }
         next = GC_NEXT(gc);
 
-        if (! _PyType_SUPPORTS_WEAKREFS(Py_TYPE(op))) {
+        if (! _PyType_SUPPORTS_WEAKREFS(type)) {
             continue;
         }
 
@@ -894,6 +899,8 @@ handle_weakref_callbacks(PyGC_Head *unreachable, PyGC_Head *old,
             gc_list_move(wrasgc, &wrcb_to_call);
         }
     }
+
+    *has_pending_finalizer = pending;
 
     /* Invoke the callbacks we decided to honor.  It's safe to invoke them
      * because they can't reference unreachable objects.
@@ -1605,13 +1612,16 @@ gc_collect_main(PyThreadState *tstate, int generation, _PyGC_Reason reason)
     }
 
     /* Clear weakrefs and invoke callbacks as necessary. */
+    bool has_pending_finalizer;
     stats.collected += handle_weakref_callbacks(&unreachable, old,
-                                               &needs_resurrection_check);
+                                               &needs_resurrection_check, &has_pending_finalizer);
     validate_list(old, collecting_clear_unreachable_clear);
     validate_list(&unreachable, collecting_set_unreachable_clear);
 
-    /* Call tp_finalize on objects which have one. */
-    finalize_garbage(tstate, &unreachable, &needs_resurrection_check);
+    // A weakref callback can install a finalizer after the scan.
+    if (has_pending_finalizer || needs_resurrection_check) {
+        finalize_garbage(tstate, &unreachable, &needs_resurrection_check);
+    }
 
     /* Handle any objects that may have resurrected after the call
      * to 'finalize_garbage' and continue the collection with the
