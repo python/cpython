@@ -46,8 +46,9 @@ method or :meth:`datetime.astimezone <datetime.datetime.astimezone>`::
     >>> when.tzname()
     'PDT'
 
-Datetimes constructed in this way are compatible with datetime arithmetic and
-handle daylight saving time transitions with no further intervention::
+Arithmetic on these datetimes uses :ref:`wall time semantics
+<datetime-wall-time-semantics>`: adding a day gives the same clock time on
+the next day, while 25 hours have elapsed due to the UTC offset change::
 
     >>> when_add = when + dt.timedelta(days=1)
 
