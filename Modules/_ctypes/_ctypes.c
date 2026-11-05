@@ -5763,7 +5763,11 @@ Pointer_item_impl(PyObject *myself, Py_ssize_t index)
     assert(stginfo); /* Cannot be NULL for pointer object instances */
 
     proto = stginfo->proto;
-    assert(proto);
+    if (proto == NULL) {
+        PyErr_SetString(PyExc_TypeError,
+                        "Cannot access items: has no _type_");
+        return NULL;
+    }
 
     StgInfo *iteminfo;
     if (PyStgInfo_FromType(st, proto, &iteminfo) < 0) {
@@ -5820,7 +5824,11 @@ Pointer_ass_item_impl(PyObject *myself, Py_ssize_t index, PyObject *value)
     assert(stginfo); /* Cannot be NULL for pointer instances */
 
     proto = stginfo->proto;
-    assert(proto);
+    if (proto == NULL) {
+        PyErr_SetString(PyExc_TypeError,
+                        "Cannot access items: has no _type_");
+        return -1;
+    }
 
     StgInfo *iteminfo;
     if (PyStgInfo_FromType(st, proto, &iteminfo) < 0) {
@@ -5853,6 +5861,11 @@ Pointer_get_contents_lock_held(PyObject *self, void *closure)
         return NULL;
     }
     assert(stginfo); /* Cannot be NULL for pointer instances */
+    if (stginfo->proto == NULL) {
+        PyErr_SetString(PyExc_TypeError,
+                        "Cannot access contents: has no _type_");
+        return NULL;
+    }
 
     return PyCData_FromBaseObj(st, stginfo->proto, self, 0, deref);
 }
@@ -5881,7 +5894,11 @@ Pointer_set_contents_lock_held(PyObject *op, PyObject *value, void *closure)
         return -1;
     }
     assert(stginfo); /* Cannot be NULL for pointer instances */
-    assert(stginfo->proto);
+    if (stginfo->proto == NULL) {
+        PyErr_SetString(PyExc_TypeError,
+                        "Cannot access contents: has no _type_");
+        return -1;
+    }
     if (!CDataObject_Check(st, value)) {
         int res = PyObject_IsInstance(value, stginfo->proto);
         if (res == -1)
@@ -6055,7 +6072,11 @@ Pointer_subscript(PyObject *myself, PyObject *item)
         }
         assert(stginfo); /* Cannot be NULL for pointer instances */
         proto = stginfo->proto;
-        assert(proto);
+        if (proto == NULL) {
+            PyErr_SetString(PyExc_TypeError,
+                            "Cannot access items: has no _type_");
+            return NULL;
+        }
         StgInfo *iteminfo;
         if (PyStgInfo_FromType(st, proto, &iteminfo) < 0) {
             return NULL;
