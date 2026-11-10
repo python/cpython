@@ -2,6 +2,7 @@ import contextlib
 import dis
 import io
 import itertools
+import marshal
 import math
 import opcode
 import os
@@ -1898,6 +1899,55 @@ class TestSpecifics(unittest.TestCase):
         with warnings.catch_warnings():
             warnings.simplefilter("error")
             compile(src, '<string>', 'exec')
+
+
+    def test_ast_names_not_interned(self):
+        # The identifiers of an AST which was not created by the parser are
+        # not interned yet.  A constant of an earlier function is equal to
+        # the co_names of a later one.
+        source = textwrap.dedent("""
+            def g(self):
+                return ("gh129724_ast_\xe9",), "gh129724_ast_\xe9"
+            def f(self):
+                return self.placeholder
+            """)
+        keep = []
+        dumps = []
+        for attempt in range(2):
+            tree = ast.parse(source)
+            attribute, = [node for node in ast.walk(tree)
+                          if isinstance(node, ast.Attribute)]
+            # Not a literal: a new string object, which is not interned.
+            attribute.attr = ''.join(['gh129724_ast_', '\xe9'])
+            code = compile(tree, '<test>', 'exec')
+            keep.append(code)
+            dumps.append(marshal.dumps(code))
+        self.assertEqual(dumps[0], dumps[1])
+
+    @support.subTests('source', [
+        textwrap.dedent("""
+            class gh129724_attr_\xe9:
+                def g(self):
+                    return ("_gh129724_attr_\xe9__x",), "_gh129724_attr_\xe9__x"
+                def f(self):
+                    return self.__x
+            """),
+        textwrap.dedent("""
+            class gh129724_local_\xe9:
+                def g(self):
+                    return ("_gh129724_local_\xe9__x",), "_gh129724_local_\xe9__x"
+                @staticmethod
+                def f(__x):
+                    return __x
+            """),
+    ])
+    def test_non_ascii_mangled_names(self, source):
+        # The constant in g matches the tuple of attribute or local names
+        # in f. Interning the names must not change the marshalled code.
+        first = compile(source, '<test>', 'exec')
+        first_dump = marshal.dumps(first)
+        second = compile(source, '<test>', 'exec')
+        self.assertEqual(first_dump, marshal.dumps(second))
 
 
 class TestBooleanExpression(unittest.TestCase):
