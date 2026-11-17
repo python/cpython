@@ -108,6 +108,16 @@ WIN32 is still required for the locale module.
 #undef Py_GIL_DISABLED
 #endif
 
+/* Instruction set targeted by the compiler. ARM64EC targets ARM64 even
+ * though it also defines _M_X64 for ABI compatibility. */
+#if defined(_M_ARM64) || defined(_M_ARM64EC)
+#  define PY_M_ARM64 1
+#elif defined(_M_X64)
+#  define PY_M_X64 1
+#elif defined(_M_IX86)
+#  define PY_M_X86 1
+#endif
+
 /* Compiler specific defines */
 
 /* ------------------------------------------------------------------------*/
@@ -159,7 +169,16 @@ WIN32 is still required for the locale module.
  * other archs and clang-cl/ICC: 0
  */
 #ifdef MS_WIN64
-#if defined(_M_X64) || defined(_M_AMD64)
+#if defined(_M_ARM64EC)
+#if defined(__clang__)
+#define _Py_COMPILER _Py_CLANG_COMPILER("64 bit (ARM64EC)")
+#else
+#define _Py_COMPILER _Py_PASTE_VERSION("64 bit (ARM64EC)")
+#endif
+#define PY_SUPPORT_TIER 0
+#define PYD_PLATFORM_TAG "win_arm64ec"
+#define PYD_COMPATIBLE_PLATFORM_TAG "win_amd64"
+#elif defined(_M_X64) || defined(_M_AMD64)
 #if defined(__clang__)
 #define _Py_COMPILER _Py_CLANG_COMPILER("64 bit (AMD64)")
 #define PY_SUPPORT_TIER 0

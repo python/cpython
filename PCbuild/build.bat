@@ -53,7 +53,7 @@ echo.
 echo.Available arguments:
 echo.  -c Release ^| Debug ^| PGInstrument ^| PGUpdate
 echo.     Set the configuration (default: Release)
-echo.  -p x64 ^| Win32 ^| ARM ^| ARM64
+echo.  -p x64 ^| Win32 ^| ARM ^| ARM64 ^| ARM64EC
 echo.     Set the platform (default: x64)
 echo.  -t Build ^| Rebuild ^| Clean ^| CleanAll
 echo.     Set the target manually

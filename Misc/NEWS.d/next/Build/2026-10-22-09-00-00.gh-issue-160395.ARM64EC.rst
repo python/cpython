@@ -1,0 +1,2 @@
+Add an opt-in ARM64EC configuration to the Windows build. ARM64EC builds can
+load ARM64EC and compatible x64 extension modules on Windows 11 on Arm.

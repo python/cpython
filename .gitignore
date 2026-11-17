@@ -133,6 +133,8 @@ PCbuild/arm32/
 PCbuild/arm32t/
 PCbuild/arm64/
 PCbuild/arm64t/
+PCbuild/arm64ec/
+PCbuild/arm64ect/
 PCbuild/obj/
 PCbuild/win32/
 PCbuild/win32t/

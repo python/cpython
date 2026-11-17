@@ -1,11 +1,32 @@
 import sys
 import unittest
 from test.support import import_helper
+from test.support.script_helper import assert_python_ok
 
 _testlimitedcapi = import_helper.import_module('_testlimitedcapi')
 
 
 class Tests(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == 'win32', 'requires Windows exports')
+    def test_eval_frame_function_identity(self):
+        # The interpreter compares this pointer with _PyEval_EvalFrameDefault
+        # when restoring the default evaluator. On ARM64EC, exports can have a
+        # different address from the native function unless hybrid_patchable
+        # is used. A fresh interpreter has no installed PEP 523 hook.
+        import_helper.import_module('ctypes')
+        assert_python_ok('-S', '-c', '''
+import ctypes
+api = ctypes.pythonapi
+api.PyInterpreterState_Get.argtypes = ()
+api.PyInterpreterState_Get.restype = ctypes.c_void_p
+api._PyInterpreterState_GetEvalFrameFunc.argtypes = (ctypes.c_void_p,)
+api._PyInterpreterState_GetEvalFrameFunc.restype = ctypes.c_void_p
+actual = api._PyInterpreterState_GetEvalFrameFunc(api.PyInterpreterState_Get())
+expected = ctypes.cast(api._PyEval_EvalFrameDefault, ctypes.c_void_p).value
+if actual != expected:
+    raise AssertionError((actual, expected))
+''')
+
     def test_eval_get_func_name(self):
         eval_get_func_name = _testlimitedcapi.eval_get_func_name
 
