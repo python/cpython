@@ -1,0 +1,2 @@
+Fix :class:`io.BufferedRWPair` to match other buffered writers and raise
+:exc:`ResourceWarning` if deleted without being closed.

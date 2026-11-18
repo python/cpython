@@ -2270,6 +2270,7 @@ typedef struct {
     PyObject_HEAD
     buffered *reader;
     buffered *writer;
+    char finalizing;
 } rwpair;
 
 #define rwpair_CAST(op) ((rwpair *)(op))
@@ -2353,6 +2354,9 @@ bufferedrwpair_dealloc(PyObject *op)
 {
     rwpair *self = rwpair_CAST(op);
     PyTypeObject *tp = Py_TYPE(self);
+    if (_PyIOBase_finalize(op) < 0) {
+        return;
+    }
     _PyObject_GC_UNTRACK(self);
     PyObject_ClearWeakRefs(op);
     (void)bufferedrwpair_clear(op);
@@ -2509,6 +2513,24 @@ _io_BufferedRWPair_writable_impl(rwpair *self)
 }
 
 /*[clinic input]
+_io.BufferedRWPair._dealloc_warn
+
+    source: object
+    /
+
+[clinic start generated code]*/
+
+static PyObject *
+_io_BufferedRWPair__dealloc_warn_impl(rwpair *self, PyObject *source)
+/*[clinic end generated code: output=c11503976cd2ffd8 input=9a6b9c837bfc037b]*/
+{
+    if (self->writer == NULL) {
+        Py_RETURN_NONE;
+    }
+    return _io__Buffered__dealloc_warn_impl(self->writer, source);
+}
+
+/*[clinic input]
 _io.BufferedRWPair.close
 [clinic start generated code]*/
 
@@ -2516,6 +2538,11 @@ static PyObject *
 _io_BufferedRWPair_close_impl(rwpair *self)
 /*[clinic end generated code: output=5924ba5ecc78752a input=4087d69f2d8fc368]*/
 {
+    if (self->finalizing) {
+        PyObject *r = _io_BufferedRWPair__dealloc_warn_impl(self,
+                                                            (PyObject *)self);
+        Py_DECREF(r);
+    }
     PyObject *exc = NULL;
     PyObject *ret = _forward_call(self->writer, &_Py_ID(close), NULL);
     if (ret == NULL) {
@@ -2784,9 +2811,15 @@ static PyMethodDef bufferedrwpair_methods[] = {
     _IO_BUFFEREDRWPAIR_WRITABLE_METHODDEF
 
     _IO_BUFFEREDRWPAIR_CLOSE_METHODDEF
+    _IO_BUFFEREDRWPAIR__DEALLOC_WARN_METHODDEF
     _IO_BUFFEREDRWPAIR_ISATTY_METHODDEF
 
     {NULL, NULL}
+};
+
+static PyMemberDef bufferedrwpair_members[] = {
+    {"_finalizing", Py_T_BOOL, offsetof(rwpair, finalizing), 0},
+    {NULL}
 };
 
 static PyGetSetDef bufferedrwpair_getset[] = {
@@ -2800,6 +2833,7 @@ static PyType_Slot bufferedrwpair_slots[] = {
     {Py_tp_traverse, bufferedrwpair_traverse},
     {Py_tp_clear, bufferedrwpair_clear},
     {Py_tp_methods, bufferedrwpair_methods},
+    {Py_tp_members, bufferedrwpair_members},
     {Py_tp_getset, bufferedrwpair_getset},
     {Py_tp_init, _io_BufferedRWPair___init__},
     {0, NULL},
