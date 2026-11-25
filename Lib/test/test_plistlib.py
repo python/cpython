@@ -586,6 +586,31 @@ class TestPlistlib(unittest.TestCase):
         with self.assertRaisesRegex(TypeError, msg):
             plistlib.loads('test', fmt=plistlib.FMT_BINARY)
 
+    def test_loads_str_with_encoding_declaration(self):
+        for encoding in ('iso-8859-1', 'utf-16'):
+            xml = (f'<?xml version="1.0" encoding="{encoding}"?>'
+                   '<plist><string>café</string></plist>')
+            for fmt in (None, plistlib.FMT_XML):
+                with self.subTest(encoding=encoding, fmt=fmt):
+                    self.assertEqual(plistlib.loads(xml, fmt=fmt), 'café')
+                    self.assertEqual(plistlib.loads(xml.encode(encoding), fmt=fmt),
+                                     'café')
+
+    def test_loads_str_subclass(self):
+        class Encoded(bytes):
+            def __getitem__(self, key):
+                raise AssertionError("unexpected indexing of bytes")
+
+        class Document(str):
+            def __getitem__(self, key):
+                raise AssertionError("unexpected indexing of text")
+
+            def encode(self):
+                return Encoded(super().encode())
+
+        text = Document('<plist><string>ok</string></plist>')
+        self.assertEqual(plistlib.loads(text), 'ok')
+
     def test_indentation_array(self):
         data = [[[[[[[[{'test': b'aaaaaa'}]]]]]]]]
         self.assertEqual(plistlib.loads(plistlib.dumps(data)), data)
