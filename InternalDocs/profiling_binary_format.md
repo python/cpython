@@ -176,8 +176,8 @@ and frame indices in a block follows from the decoded sizes of
 `STREAM_TABLE` and `FRAME_IDS`.
 
 A block holds at most 4,096 streams. There is no separate limit on the number
-of samples: the stream index and timestamp columns need at least one byte per
-sample, so the 1 MiB limit already bounds it.
+of samples: the timestamp residual column needs at least one byte per sample,
+so the 1 MiB limit already bounds it.
 
 ### Stack Encoding Types
 
@@ -251,9 +251,12 @@ For example, two threads produce four samples:
 
 Each `(thread_id, interpreter_id)` pair used in a block is stored once in
 `STREAM_TABLE`, as an 8-byte thread ID followed by a 4-byte interpreter ID.
-`SAMPLE_STREAM_IDS` then holds one varint per sample: the index of its pair
-in the table. Samples are kept in arrival order, so samples from different
-threads are interleaved.
+`SAMPLE_STREAM_IDS` holds the index of each sample's pair in the table. Each
+index uses the number of bits needed to represent `stream_count - 1`, packed
+low bits first. Unused high bits in the final byte are zero. A block with one
+stream has an empty stream index column because every sample uses index zero.
+Samples are kept in arrival order, so samples from different threads are
+interleaved.
 
 Thread IDs are 64-bit values that can be large (memory addresses on some
 platforms) and vary unpredictably. Using a fixed 8-byte encoding avoids

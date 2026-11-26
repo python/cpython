@@ -161,7 +161,9 @@ class BinaryFormatTestBase(unittest.TestCase):
 
     # Sample block layout (see binary_io.h).
     BLOCK_MAGIC = b"TBLK"
+    MAX_BLOCK_SIZE = 1024 * 1024
     COLUMN_COUNT = 6
+    COLUMN_STREAM_TABLE = 0
     COLUMN_STREAM_IDS = 1
     COLUMN_TIMESTAMP_RESIDUALS = 2
     COLUMN_STATUS_BITMAPS = 3
@@ -1115,10 +1117,67 @@ class TestBinaryEdgeCases(BinaryFormatTestBase):
         self.assertGreaterEqual(len(blocks), 2)
         for block in blocks:
             self.assertLessEqual(sum(size for size, _ in block["columns"]),
-                                 1024 * 1024)
+                                 self.MAX_BLOCK_SIZE)
         with BinaryReader(filename) as reader:
             self.assertEqual(reader.replay_samples(RawCollector()),
                              len(samples))
+
+    def test_packed_stream_ids_respect_block_limit(self):
+        """A stream that widens every packed stream ID starts a new block."""
+        frame = make_frame("many_streams.py", 1, "work")
+        filename = self.temp_filename()
+        writer = _remote_debugging.BinaryWriter(filename, 1, 0)
+        timestamp = 1
+        # 256 streams give 8-bit stream IDs.
+        streams = 256
+        for thread_id in range(1, streams + 1):
+            sample = [make_interpreter(
+                0, [make_thread(thread_id, [frame], thread_id % 256)])]
+            writer.write_sample(sample, timestamp)
+            timestamp += 1
+
+        # Fill the block to just below the size that starts a new one.
+        statuses = [
+            [make_interpreter(0, [make_thread(1, [frame], status)])]
+            for status in range(256)
+        ]
+        while (writer.get_stats()["bytes_written"]
+               < self.MAX_BLOCK_SIZE - 4096):
+            for sample in statuses:
+                writer.write_sample(sample, timestamp)
+                timestamp += 1
+
+        # One more stream makes every ID 9 bits, which no longer fits.
+        new_thread = make_thread(streams + 1, [frame])
+        writer.write_sample([make_interpreter(0, [new_thread])], timestamp)
+        writer.finalize()
+
+        blocks = self.read_block_columns(filename)
+        self.assertGreaterEqual(len(blocks), 2)
+        for block in blocks:
+            self.assertLessEqual(sum(size for size, _ in block["columns"]),
+                                 self.MAX_BLOCK_SIZE)
+        # The new stream starts the second block: 12 bytes per stream.
+        self.assertEqual([block["columns"][self.COLUMN_STREAM_TABLE][0]
+                          for block in blocks], [streams * 12, 12])
+
+    def test_writer_packs_stream_ids(self):
+        """Stream IDs use the bit width required by the stream count."""
+        frame = make_frame("steady.py", 1, "steady")
+        # Each index uses the fewest bits that can number every stream.
+        count = 300
+        for streams, bits in ((2, 1), (5, 3), (257, 9)):
+            with self.subTest(streams=streams):
+                samples = [
+                    [make_interpreter(0, [make_thread(i % streams + 1,
+                                                      [frame])])]
+                    for i in range(count)
+                ]
+                filename = self.create_binary_file(samples,
+                                                   compression="none")
+                [block] = self.read_block_columns(filename)
+                self.assertEqual(block["columns"][self.COLUMN_STREAM_IDS],
+                                 ((count * bits + 7) // 8, 0))
 
     def test_writer_uses_constant_columns_and_narrow_frame_ids(self):
         """Repeated bytes are stored once and frame IDs use the least width."""
@@ -1129,11 +1188,11 @@ class TestBinaryEdgeCases(BinaryFormatTestBase):
         for i in range(100):
             writer.write_sample(sample, 1000 * (i + 1))
         writer.finalize()
-        # One stream and on-time samples: every stream ID and residual is 0
+        # One stream needs no stream IDs, and every residual is 0.
         [block] = self.read_block_columns(filename)
         self.assertEqual(block["frame_width"], 1)
         self.assertEqual(block["columns"][self.COLUMN_STREAM_IDS],
-                         (100, self.COLUMN_CONSTANT))
+                         (0, 0))
         self.assertEqual(block["columns"][self.COLUMN_TIMESTAMP_RESIDUALS],
                          (100, self.COLUMN_CONSTANT))
 
@@ -1281,7 +1340,7 @@ class TestBinaryEdgeCases(BinaryFormatTestBase):
         filename = self.create_binary_file(samples)
         sample_size = (self._read_offset(filename, self.HDR_OFF_STR_TABLE)
                        - self.FILE_HEADER_PLACEHOLDER_SIZE)
-        self.assertGreater(sample_size, 2 * 1024 * 1024)
+        self.assertGreater(sample_size, 2 * self.MAX_BLOCK_SIZE)
         with BinaryReader(filename) as reader:
             first = StackCollector()
             second = StackCollector()
@@ -1797,9 +1856,6 @@ class TestBinaryFormatValidation(BinaryFormatTestBase):
                 with BinaryReader(filename) as reader:
                     self.assertEqual(reader.get_info()["sample_count"], value)
 
-    # Block column indices and encodings (see binary_io.h).
-    MAX_BLOCK_SIZE = 1024 * 1024
-
     def _write_single_block(self, num_samples=1, instructions=b"\x01\x00\x00",
                             frame_ids=b"", *, header_samples=None,
                             file_samples=None, stream_count=1,
@@ -1827,9 +1883,12 @@ class TestBinaryFormatValidation(BinaryFormatTestBase):
         if stream_table is None:
             stream_table = b"".join(struct.pack("=QI", thread, 0)
                                     for thread in range(1, stream_count + 1))
+        stored_stream_count = len(stream_table) // 12
+        stream_bits = max(stored_stream_count - 1, 0).bit_length()
+        default_stream_ids = bytes((num_samples * stream_bits + 7) // 8)
         columns = (
             stream_table,
-            b"\x00" * num_samples if stream_ids is None else stream_ids,
+            default_stream_ids if stream_ids is None else stream_ids,
             b"\x00" * num_samples if residuals is None else residuals,
             statuses,
             instructions,
@@ -1898,33 +1957,33 @@ class TestBinaryFormatValidation(BinaryFormatTestBase):
 
     def test_replay_reads_constant_stream_and_residual_columns(self):
         """Constant stream index and residual columns decode every sample."""
-        # Every sample is in stream 0 and one microsecond late (zigzag 2).
+        # Two streams in turn (bits 10) whose first samples are one
+        # microsecond late (zigzag 2).
         filename = self._write_single_block(
-            3, b"\x01\x00\x00\x00\x02", residuals=b"\x02" * 3,
-            descriptors={self.COLUMN_STREAM_IDS: (self.COLUMN_CONSTANT, 3),
+            2, b"\x01\x00\x00" * 2, stream_count=2,
+            stream_ids=b"\x02", residuals=b"\x02" * 2,
+            descriptors={self.COLUMN_STREAM_IDS: (self.COLUMN_CONSTANT, 1),
                          self.COLUMN_TIMESTAMP_RESIDUALS:
-                             (self.COLUMN_CONSTANT, 3)})
+                             (self.COLUMN_CONSTANT, 2)})
         collector = mock.Mock()
         with BinaryReader(filename) as reader:
-            interval = reader.get_info()["sample_interval_us"]
-            self.assertEqual(reader.replay_samples(collector), 3)
-        timestamps = [ts for call in collector.collect.call_args_list
-                      for ts in call.args[1]]
-        self.assertEqual(timestamps,
-                         [2 + i * (interval + 1) for i in range(3)])
+            self.assertEqual(reader.replay_samples(collector), 2)
+        calls = collector.collect.call_args_list
+        self.assertEqual([thread.thread_id for call in calls
+                          for interp in call.args[0]
+                          for thread in interp.threads], [1, 2])
+        self.assertEqual([ts for call in calls for ts in call.args[1]],
+                         [2, 2])
 
     def test_replay_rejects_unterminated_constant_varint(self):
         """A constant byte that never ends a varint is rejected."""
-        for column, part in ((self.COLUMN_STREAM_IDS, "stream_ids"),
-                             (self.COLUMN_TIMESTAMP_RESIDUALS, "residuals")):
-            with self.subTest(part):
-                filename = self._write_single_block(
-                    **{part: b"\x80"},
-                    descriptors={column: (self.COLUMN_CONSTANT, 1)})
-                with BinaryReader(filename) as reader:
-                    with self.assertRaisesRegex(ValueError,
-                                                "incomplete varint"):
-                        reader.replay_samples(RawCollector())
+        filename = self._write_single_block(
+            residuals=b"\x80",
+            descriptors={self.COLUMN_TIMESTAMP_RESIDUALS:
+                         (self.COLUMN_CONSTANT, 1)})
+        with BinaryReader(filename) as reader:
+            with self.assertRaisesRegex(ValueError, "incomplete varint"):
+                reader.replay_samples(RawCollector())
 
     def test_replay_rejects_reentrant_replay(self):
         """Replaying from inside the same reader's collector raises."""
@@ -2000,7 +2059,7 @@ class TestBinaryFormatValidation(BinaryFormatTestBase):
                   descriptors={frames: (self.COLUMN_CONSTANT,
                                         self.MAX_BLOCK_SIZE)})),
             # Rejected before anything is allocated for the samples
-            ("more samples than stored stream indices",
+            ("more samples than stored timestamp residuals",
              dict(header_samples=0xFFFFFFFF)),
             ("column extends past the sample section", dict(truncate=-1)),
             ("stream table has a partial entry", dict(stream_table=b"0" * 11)),
@@ -2012,18 +2071,16 @@ class TestBinaryFormatValidation(BinaryFormatTestBase):
              dict(status_flags=(0, 1), statuses=b"\x02")),
             ("stream table repeats a thread",
              dict(stream_table=struct.pack("=QI", 1, 0) * 2)),
-            ("sample refers to an unknown stream", dict(stream_ids=b"\x01")),
             ("sample refers to an unknown stream",
-             dict(num_samples=2, stream_ids=b"\x01",
+             dict(stream_count=3, stream_ids=b"\x03")),
+            ("sample refers to an unknown stream",
+             dict(num_samples=2, stream_count=3, stream_ids=b"\x0f",
                   descriptors={self.COLUMN_STREAM_IDS:
-                               (self.COLUMN_CONSTANT, 2)})),
-            ("stream index column has trailing data",
-             dict(num_samples=2, header_samples=1)),
-            # A constant column longer than the sample count is expanded
-            # and then rejected like any other trailing data
-            ("stream index column has trailing data",
-             dict(descriptors={self.COLUMN_STREAM_IDS:
-                               (self.COLUMN_CONSTANT, 2)})),
+                               (self.COLUMN_CONSTANT, 1)})),
+            ("stream index column has the wrong size",
+             dict(stream_count=2, stream_ids=b"")),
+            ("stream index padding is not zero",
+             dict(stream_count=2, stream_ids=b"\x02")),
             ("timestamp column has trailing data",
              dict(residuals=b"\x00\x00")),
             ("timestamp column has trailing data",
@@ -2308,13 +2365,12 @@ class TestBinaryEncodings(BinaryFormatTestBase):
                   + b"\x01"  # base timestamp
                   + b"\x01\x00\x00"  # frame width, status flags
                   + b"\x0c\x00"  # stream table: 12 raw bytes
-                  + b"\x82\x40\x02"  # stream indices: constant
+                  + b"\x00\x00"  # stream indices: empty
                   + b"\x82\x40\x02"  # timestamp residuals: constant
                   + b"\x00\x00"  # status bitmaps: empty
                   + bytes([len(instructions), 0])  # raw instructions
                   + b"\x00\x00"  # frame IDs: empty
                   + struct.pack("=QI", 1, 0)
-                  + b"\x00"  # every sample is in stream 0
                   + b"\x00"  # every residual is zero
                   + instructions)
         data[64:64] = record
