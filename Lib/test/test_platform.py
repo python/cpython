@@ -440,6 +440,19 @@ class PlatformTest(unittest.TestCase):
     def test_wmi_is_lazily_imported(self):
         import_helper.ensure_lazy_imports('platform', {'_wmi'})
 
+    def test_wmi_query_failure_is_cached(self):
+        calls = []
+        class FakeWmi:
+            def exec_query(self, query):
+                calls.append(query)
+                raise OSError("access denied")
+
+        with support.swap_attr(platform, '_wmi', FakeWmi()):
+            for _ in range(2):
+                with self.assertRaises(OSError):
+                    platform._wmi_query("OS", "Version")
+        self.assertEqual(len(calls), 1)
+
     def test_mac_ver(self):
         res = platform.mac_ver()
 
