@@ -1,3 +1,4 @@
+import sys
 import unittest
 from test.support import import_helper
 from collections import UserList
@@ -58,6 +59,9 @@ class CAPITest(unittest.TestCase):
         self.assertIsNot(lst2, lst)
         self.assertRaises(SystemError, list_new, NULL)
         self.assertRaises(SystemError, list_new, -1)
+        max_nitem = sys.maxsize // _testcapi.SIZEOF_VOID_P
+        self.assertRaises(MemoryError, list_new, max_nitem + 1)
+        self.assertRaises(MemoryError, list_new, sys.maxsize)
 
     def test_list_size(self):
         # Test PyList_Size()
@@ -349,6 +353,10 @@ class CAPITest(unittest.TestCase):
 
         # CRASHES list_extend(NULL, [])
         # CRASHES list_extend([], NULL)
+
+    def test_uninitialized_list_repr(self):
+        lst = _testlimitedcapi.list_new(3)
+        self.assertEqual(repr(lst), '[<NULL>, <NULL>, <NULL>]')
 
 
 if __name__ == "__main__":

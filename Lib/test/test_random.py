@@ -14,6 +14,8 @@ from test import support
 from fractions import Fraction
 from collections import abc, Counter
 
+from test.support import warnings_helper
+
 
 class MyIndex:
     def __init__(self, value):
@@ -1073,6 +1075,20 @@ class TestDistributions(unittest.TestCase):
                                    msg='%s%r' % (variate.__name__, args))
             self.assertAlmostEqual(s2/(N-1), sigmasqrd, places=2,
                                    msg='%s%r' % (variate.__name__, args))
+    def test_binomialvariate_log_zero(self):
+        # gh-149222: Variety random() return 0.0 no input Error
+        with unittest.mock.patch.object(random.Random, 'random', side_effect= [0.0] + [0.5] * 20):
+            result = random.binomialvariate(10, 0.5)
+            self.assertIsInstance(result, int)
+            self.assertIn(result, range(11))
+
+    def test_binomialvariate_btrs_random_zero(self):
+        for p, expected in ((0.25, 25), (0.75, 75)):
+            with self.subTest(p=p):
+                g = random.Random()
+                with unittest.mock.patch.object(
+                        g, 'random', side_effect=(0.0, 0.5, 0.5)):
+                    self.assertEqual(g.binomialvariate(100, p), expected)
 
     def test_constant(self):
         g = random.Random()
@@ -1399,6 +1415,7 @@ class TestModule(unittest.TestCase):
         # tests validity but not completeness of the __all__ list
         self.assertTrue(set(random.__all__) <= set(dir(random)))
 
+    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
     @test.support.requires_fork()
     def test_after_fork(self):
         # Test the global Random instance gets reseeded in child
@@ -1426,29 +1443,23 @@ class TestModule(unittest.TestCase):
 class CommandLineTest(unittest.TestCase):
     @support.force_not_colorized
     def test_parse_args(self):
-        args, help_text = random._parse_args(shlex.split("--choice a b c"))
+        args, parser = random._parse_args(shlex.split("--choice a b c"))
         self.assertEqual(args.choice, ["a", "b", "c"])
-        self.assertStartsWith(help_text, "usage: ")
 
-        args, help_text = random._parse_args(shlex.split("--integer 5"))
+        args, parser = random._parse_args(shlex.split("--integer 5"))
         self.assertEqual(args.integer, 5)
-        self.assertStartsWith(help_text, "usage: ")
 
-        args, help_text = random._parse_args(shlex.split("--float 2.5"))
+        args, parser = random._parse_args(shlex.split("--float 2.5"))
         self.assertEqual(args.float, 2.5)
-        self.assertStartsWith(help_text, "usage: ")
 
-        args, help_text = random._parse_args(shlex.split("a b c"))
+        args, parser = random._parse_args(shlex.split("a b c"))
         self.assertEqual(args.input, ["a", "b", "c"])
-        self.assertStartsWith(help_text, "usage: ")
 
-        args, help_text = random._parse_args(shlex.split("5"))
+        args, parser = random._parse_args(shlex.split("5"))
         self.assertEqual(args.input, ["5"])
-        self.assertStartsWith(help_text, "usage: ")
 
-        args, help_text = random._parse_args(shlex.split("2.5"))
+        args, parser = random._parse_args(shlex.split("2.5"))
         self.assertEqual(args.input, ["2.5"])
-        self.assertStartsWith(help_text, "usage: ")
 
     def test_main(self):
         for command, expected in [
@@ -1464,6 +1475,20 @@ class CommandLineTest(unittest.TestCase):
         ]:
             random.seed(0)
             self.assertEqual(random.main(shlex.split(command)), expected)
+
+    @support.force_not_colorized
+    def test_empty_integer_range_error(self):
+        # An integer input is the same as --integer, even when it is
+        # not positive.
+        for value in ["0", "-5"]:
+            err_msg = f"error: integer must be 1 or greater, got {value}\n"
+            for args in [[value], ["--integer", value]]:
+                with self.subTest(args=args):
+                    with (support.captured_stderr() as stderr,
+                          self.assertRaises(SystemExit) as cm):
+                        random.main(args)
+                    self.assertEqual(cm.exception.code, 2)
+                    self.assertEndsWith(stderr.getvalue(), err_msg)
 
 
 if __name__ == "__main__":
