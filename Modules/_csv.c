@@ -1373,6 +1373,11 @@ join_append(WriterObj *self, PyObject *field, int quoted)
         field_kind = PyUnicode_KIND(field);
         field_data = PyUnicode_DATA(field);
         field_len = PyUnicode_GET_LENGTH(field);
+        if (dialect->quoting == QUOTE_MINIMAL && dialect->skipinitialspace &&
+            field_len > 0 && PyUnicode_READ(field_kind, field_data, 0) == ' ')
+        {
+            quoted = 1;
+        }
     }
     if (!field_len && dialect->delimiter == ' ' && dialect->skipinitialspace) {
         if (dialect->quoting == QUOTE_NONE ||

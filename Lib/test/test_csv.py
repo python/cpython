@@ -232,6 +232,21 @@ class Test_Csv(unittest.TestCase):
                          'a,1,＂p,q＂,＂r＂＂s＂,x！y',
                          quotechar='＂')
 
+    def test_write_quoting_leading_spaces(self):
+        fields = [' a', 'b c', '  d', 'e ']
+        for skipinitialspace, expected in [
+            (True, '" a",b c,"  d",e '),
+            (False, ' a,b c,  d,e '),
+        ]:
+            with self.subTest(skipinitialspace=skipinitialspace):
+                with StringIO(newline='') as fileobj:
+                    writer = csv.writer(fileobj, skipinitialspace=skipinitialspace)
+                    writer.writerow(fields)
+                    fileobj.seek(0)
+                    reader = csv.reader(fileobj, writer.dialect)
+                    self.assertEqual(next(reader), fields)
+                    self.assertEqual(fileobj.getvalue(), expected + '\r\n')
+
     def test_write_delimiter(self):
         self._write_test(['a', 1, 'p,q', 'x;y'], 'a,1,"p,q",x;y')
         self._write_test(['a', 1, 'p;q', 'x,y'], 'a;1;"p;q";x,y', delimiter=';')
