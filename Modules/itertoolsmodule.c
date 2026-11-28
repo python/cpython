@@ -3888,21 +3888,24 @@ zip_longest_new_impl(PyTypeObject *type, PyObject * const *iterables,
 {
     ziplongestobject *lz;
     Py_ssize_t i;
-    PyObject *ittuple;  /* tuple of iterators */
-    PyObject *result;
+    PyObject *ittuple = NULL;  /* tuple of iterators */
+    PyObject *result = NULL;
     Py_ssize_t tuplesize = iterables_length;
 
+    /* vectorcall passes borrowed references; hold a strong reference before
+       PyObject_GetIter() can run arbitrary code. */
+    Py_XINCREF(fillvalue);
 
     /* obtain iterators */
     ittuple = PyTuple_New(tuplesize);
-    if (ittuple == NULL)
-        return NULL;
+    if (ittuple == NULL) {
+        goto error;
+    }
     for (i=0; i < tuplesize; i++) {
         PyObject *item = iterables[i];
         PyObject *it = PyObject_GetIter(item);
         if (it == NULL) {
-            Py_DECREF(ittuple);
-            return NULL;
+            goto error;
         }
         PyTuple_SET_ITEM(ittuple, i, it);
     }
@@ -3910,8 +3913,7 @@ zip_longest_new_impl(PyTypeObject *type, PyObject * const *iterables,
     /* create a result holder */
     result = PyTuple_New(tuplesize);
     if (result == NULL) {
-        Py_DECREF(ittuple);
-        return NULL;
+        goto error;
     }
     for (i=0 ; i < tuplesize ; i++) {
         Py_INCREF(Py_None);
@@ -3921,16 +3923,23 @@ zip_longest_new_impl(PyTypeObject *type, PyObject * const *iterables,
     /* create ziplongestobject structure */
     lz = (ziplongestobject *)type->tp_alloc(type, 0);
     if (lz == NULL) {
-        Py_DECREF(ittuple);
-        Py_DECREF(result);
-        return NULL;
+        goto error;
     }
     lz->ittuple = ittuple;
+    ittuple = NULL;
     lz->tuplesize = tuplesize;
     lz->numactive = tuplesize;
     lz->result = result;
+    result = NULL;
     lz->fillvalue = Py_NewRef(fillvalue);
+    Py_XDECREF(fillvalue);
     return (PyObject *)lz;
+
+error:
+    Py_XDECREF(ittuple);
+    Py_XDECREF(result);
+    Py_XDECREF(fillvalue);
+    return NULL;
 }
 
 static void
