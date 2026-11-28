@@ -3810,7 +3810,6 @@ repeat_new_impl(PyTypeObject *type, PyObject *element, PyObject *times)
 
 error:
     Py_DECREF(element);
-    Py_XDECREF(times);
     return NULL;
 }
 
