@@ -500,7 +500,7 @@ dialect_new_impl(PyTypeObject *type, PyObject *dialect, PyObject *delimiter,
     PyObject *ret = NULL;
 
     /* vectorcall passes borrowed references; hold strong references before
-       get_dialect_from_registry() or tp_alloc() can run arbitrary Python. */
+       get_dialect_from_registry() can run arbitrary Python. */
     Py_XINCREF(delimiter);
     Py_XINCREF(doublequote);
     Py_XINCREF(escapechar);
