@@ -70,7 +70,6 @@ class TestReader(ScreenEqualMixin, TestCase):
         reader.ps4 = "end "
         reader.insert("x" * 20 + "\nvalue")
         reader.calc_screen()
-        reader.clear_invalidation()
 
         reader.insert("!")
         self.assertEqual(reader.calc_screen().screen_lines[-1], "end value!")

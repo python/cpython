@@ -25,8 +25,7 @@ import _colorize
 from contextlib import contextmanager
 from dataclasses import dataclass, field, fields, replace
 from functools import partial
-from itertools import pairwise
-from typing import Self
+from typing import NamedTuple, Self
 
 from . import commands, console, input
 from .content import (
@@ -219,38 +218,26 @@ class RefreshInvalidation:
         return replace(self, cursor_only=False, full=True)
 
 
-@dataclass(frozen=True, slots=True)
-class LineInput:
+class LineInput(NamedTuple):
     text: str
     has_newline: bool
     prompt: str
     colors: tuple[ColorSpan, ...]
 
 
-def _common_text_prefix(before: str, after: str) -> int:
-    shared = min(len(before), len(after))
-    if before.startswith(after) or after.startswith(before):
-        return shared
-    for index in range(shared):
-        if before[index] != after[index]:
-            return index
-    return shared
-
-
-def _colors_before(colors: tuple[ColorSpan, ...], end: int) -> tuple[ColorSpan, ...]:
-    return tuple(
-        ColorSpan(Span(span.start, min(span.end, end - 1)), tag)
-        for span, tag in colors
-        if span.start < end
-    )
-
-
-def _colors_can_restart(colors: tuple[ColorSpan, ...]) -> bool:
-    # Starting inside a span is safe only when spans are ordered and disjoint.
-    return (
-        all(span.start <= span.end for span, _ in colors)
-        and all(left.span.end < right.span.start for left, right in pairwise(colors))
-    )
+def _prefix_colors(
+    colors: tuple[ColorSpan, ...], stop: int,
+) -> tuple[tuple[int, int, str], ...] | None:
+    prefix = []
+    previous_end = None
+    for (start, end), tag in colors:
+        # The suffix can start inside a span only if spans are disjoint.
+        if end < start or (previous_end is not None and start <= previous_end):
+            return None
+        if start < stop:
+            prefix.append((start, min(end, stop - 1), tag))
+        previous_end = end
+    return tuple(prefix)
 
 
 @dataclass(frozen=True, slots=True)
@@ -259,37 +246,30 @@ class LineSnapshot:
     lines: tuple[RenderLine, ...]
     rows: tuple[LayoutRow, ...]
 
-
     def reusable_prefix(self, line: LineInput) -> tuple[int, int]:
         """Return the number of reusable rows and their extent in the buffer."""
-        if len(self.rows) < 2 or self.line.prompt != line.prompt:
+        if self.line.prompt != line.prompt:
             return 0, 0
 
-        shared = _common_text_prefix(self.line.text, line.text)
-        end = offset = count = 0
-        for index, row in enumerate(self.rows):
-            end += row.buffer_advance
-            if end >= shared:
+        count = start = 0
+        for index, row in enumerate(self.rows[:-1], 1):
+            end = start + row.buffer_advance
+            # A wrap also depends on the first character of the next row.
+            if not line.text.startswith(self.line.text[start:end + 1], start):
                 break
-            if row.suffix_width:
-                offset, count = end, index + 1
+            count, start = index, end
 
-        # Each retained wrap depends on the first character on the next row.
-        # Leave the last row to the layout code so it can handle the newline.
-        if offset and (
-            _colors_can_restart(self.line.colors)
-            and _colors_can_restart(line.colors)
-            and _colors_before(self.line.colors, offset) == _colors_before(line.colors, offset)
-        ):
-            return count, offset
+        if start:
+            colors = _prefix_colors(self.line.colors, start)
+            if colors is not None and colors == _prefix_colors(line.colors, start):
+                return count, start
         return 0, 0
 
 
 @dataclass(frozen=True, slots=True)
 class ScreenSnapshot:
     context: ScreenContext
-    text: str
-    default_colors: bool
+    frame_key: tuple[str, tuple[str, ...]] | None
     logical_lines: tuple[LineSnapshot, ...]
     by_line: dict[LineInput, LineSnapshot]
     lines: tuple[RenderLine, ...]
@@ -395,7 +375,6 @@ class Reader:
         self.rendered_screen = RenderedScreen.empty()
         self.can_colorize = _colorize.can_colorize()
         self.invalidation = RefreshInvalidation.empty()
-
         self._screen_snapshot = None
 
     @property
@@ -422,22 +401,14 @@ class Reader:
         if getattr(get_prompt, "__func__", None) is Reader.get_prompt:
             get_prompt = partial(self._prompt_for_line, last_lineno=last_lineno)
         prompts = tuple(get_prompt(i, i == cursor_line) for i in range(len(logical_lines)))
-
         theme = THEME()
         context = self.console.width, theme, self.can_colorize
-        default_colors = not self.can_colorize or self.gen_colors is gen_colors
+        frame_key = None
+        if not self.can_colorize or self.gen_colors is gen_colors:
+            frame_key = text, prompts
         previous = self._screen_snapshot
         if previous is not None and previous.context == context:
-            if (
-                previous.text == text
-                and previous.default_colors
-                and default_colors
-                and len(previous.logical_lines) == len(prompts)
-                and all(
-                    snapshot.line.prompt == prompt
-                    for snapshot, prompt in zip(previous.logical_lines, prompts)
-                )
-            ):
+            if frame_key is not None and previous.frame_key == frame_key:
                 self.layout = previous.layout
                 self.cxy = self.pos2xy()
                 return RenderedScreen(previous.lines, self.cxy)
@@ -463,16 +434,18 @@ class Reader:
             while end_color < len(colors) and colors[end_color].span.start < stop:
                 end_color += 1
             # Relative offsets let a logical line retain its rows when it moves.
-            line_colors = tuple(
-                ColorSpan(Span(span.start - offset, span.end - offset), tag)
-                for span, tag in colors[first_color:end_color]
-            )
+            line_colors = colors[first_color:end_color]
+            if offset:
+                line_colors = tuple(
+                    ColorSpan(Span(start - offset, end - offset), tag)
+                    for (start, end), tag in line_colors
+                )
             has_newline = lineno < last_lineno
             key = LineInput(line, has_newline, prompt, line_colors)
             snapshot = by_line.get(key) or reusable.get(key)
             if snapshot is None:
                 old_line = previous_lines[lineno] if lineno < len(previous_lines) else None
-                snapshot = self._render_logical_line(key, lineno, offset, old_line, theme)
+                snapshot = self._render_logical_line(key, old_line, theme)
             snapshots.append(snapshot)
             by_line[snapshot.line] = snapshot
             lines.extend(snapshot.lines)
@@ -483,15 +456,13 @@ class Reader:
         self.cxy = self.pos2xy()
         rendered = tuple(lines)
         self._screen_snapshot = ScreenSnapshot(
-            context, text, default_colors, tuple(snapshots), by_line, rendered, self.layout,
+            context, frame_key, tuple(snapshots), by_line, rendered, self.layout,
         )
         return RenderedScreen(rendered, self.cxy)
 
     def _render_logical_line(
         self,
         line: LineInput,
-        lineno: int,
-        offset: int,
         previous: LineSnapshot | None,
         theme: _colorize.Syntax,
     ) -> LineSnapshot:
@@ -500,13 +471,11 @@ class Reader:
         prefix_rows = previous.rows[:count] if previous else ()
         suffix = line.text[start:]
         content = ContentLine(
-            source=SourceLine(lineno, suffix, offset + start, line.has_newline),
+            source=SourceLine(0, suffix, start, line.has_newline),
             prompt=build_prompt_content("" if count else line.prompt),
-            body=build_body_fragments(
-                suffix, list(line.colors) if self.can_colorize else None, start, theme,
-            ),
+            body=build_body_fragments(suffix, list(line.colors), start, theme),
         )
-        layout = layout_content_lines((content,), self.console.width, offset + start)
+        layout = layout_content_lines((content,), self.console.width, start)
         return LineSnapshot(
             line,
             prefix_lines + tuple(self._render_wrapped_rows(layout.wrapped_rows)),
@@ -725,7 +694,7 @@ class Reader:
     def invalidate_cursor(self) -> None:
         self.invalidation = self.invalidation.with_cursor()
 
-    def invalidate_buffer(self, _from_pos: int) -> None:
+    def invalidate_buffer(self, from_pos: int) -> None:
         self.invalidation = self.invalidation.with_buffer()
 
     def invalidate_prompt(self) -> None:
