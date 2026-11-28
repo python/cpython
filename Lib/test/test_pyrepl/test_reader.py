@@ -14,6 +14,7 @@ from _pyrepl.console import Event
 from _pyrepl.layout import LayoutMap
 from _pyrepl.readline import ReadlineAlikeReader, ReadlineConfig
 from _pyrepl.reader import Reader
+from _pyrepl.utils import ColorSpan, Span
 from _colorize import default_theme
 
 
@@ -73,6 +74,47 @@ class TestReader(ScreenEqualMixin, TestCase):
 
         reader.insert("!")
         self.assertEqual(reader.calc_screen().screen_lines[-1], "end value!")
+
+    def test_edit_in_wrapped_string_reuses_prefix_rows(self):
+        reader = prepare_reader_multiline_prompt(prepare_console((), width=14))
+        reader.can_colorize = True
+        reader.insert("'" + "a" * 30)
+        before = reader.calc_screen()
+        rows = reader.layout.rows
+
+        reader.insert("b")
+        after = reader.calc_screen()
+        for old, new in zip(before.lines[:-1], after.lines[:-1], strict=True):
+            self.assertIs(new, old)
+        for old, new in zip(rows[:-1], reader.layout.rows[:-1], strict=True):
+            self.assertIs(new, old)
+        self.assertEqual(after.lines[-1].cells[-1].text, "b")
+
+    def test_edit_at_wrap_boundary_can_remove_the_wrap(self):
+        reader = prepare_reader(prepare_console((), width=10))
+        reader.insert("a" * 8 + "界")
+        self.assertEqual(reader.calc_screen().screen_lines, ("aaaaaaaa\\", "界"))
+
+        reader.buffer[-1] = "b"
+        reader.invalidate_buffer(len(reader.buffer) - 1)
+        self.assertEqual(reader.calc_screen().screen_lines, ("aaaaaaaab",))
+
+    def test_recolored_wrapped_prefix_renders_again(self):
+        reader = prepare_reader(prepare_console((), width=10))
+        reader.can_colorize = True
+
+        def colorize(text):
+            tag = "comment" if text.endswith("!") else "string"
+            yield ColorSpan(Span(0, len(text) - 1), tag)
+
+        reader.gen_colors = colorize
+        reader.insert("a" * 20)
+        before = reader.calc_screen()
+
+        reader.insert("!")
+        after = reader.calc_screen()
+        self.assertEqual(before.lines[0].cells[0].style.tag, "string")
+        self.assertEqual(after.lines[0].cells[0].style.tag, "comment")
 
     def test_calc_screen_wrap_simple(self):
         events = code_to_events(10 * "a")
