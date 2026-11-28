@@ -4535,6 +4535,19 @@ nm_##MPDFUNC(PyObject *self, PyObject *other)                    \
                                                                  \
     decimal_state *state = find_state_left_or_right(self, other); \
     CURRENT_CONTEXT(state, context) ;                            \
+    if (PyDec_CheckExact(state, self) &&                         \
+        PyDec_CheckExact(state, other)) {                        \
+        if ((result = dec_alloc(state)) == NULL) {               \
+            return NULL;                                         \
+        }                                                        \
+        MPDFUNC(MPD(result), MPD(self), MPD(other),              \
+                CTX(context), &status);                          \
+        if (dec_addstatus(context, status)) {                    \
+            Py_DECREF(result);                                   \
+            return NULL;                                         \
+        }                                                        \
+        return result;                                           \
+    }                                                            \
     int reflected = PyLong_CheckExact(self);                     \
     if (reflected || PyLong_CheckExact(other)) {                 \
         PyObject *integer = reflected ? self : other;            \
@@ -4542,6 +4555,7 @@ nm_##MPDFUNC(PyObject *self, PyObject *other)                    \
         long long value =                                        \
             PyLong_AsLongLongAndOverflow(integer, &overflow);    \
         if (!overflow) {                                         \
+            Py_BUILD_ASSERT(sizeof(value) == sizeof(int64_t));   \
             return dec_binop_int64(state, context, MPDFUNC,      \
                                    reflected ? other : self,     \
                                    value, reflected);            \
