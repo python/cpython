@@ -21386,7 +21386,6 @@ fi
 fi
 
 
-
 # os.statx uses Linux's statx function.  AIX also has a function named statx,
 # but it's unrelated.  Check only on Linux (including Android).
 case $ac_sys_system in #(
