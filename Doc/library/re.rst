@@ -1645,7 +1645,7 @@ Regular expression objects
 
 
 .. versionchanged:: 3.7
-   Added support of :func:`copy.copy` and :func:`copy.deepcopy`.  Compiled
+   Added support for :func:`copy.copy` and :func:`copy.deepcopy`.  Compiled
    regular expression objects are considered atomic.
 
 
@@ -1867,7 +1867,7 @@ when there is no match, you can test whether there was a match with a simple
 
 
 .. versionchanged:: 3.7
-   Added support of :func:`copy.copy` and :func:`copy.deepcopy`.  Match objects
+   Added support for :func:`copy.copy` and :func:`copy.deepcopy`.  Match objects
    are considered atomic.
 
 

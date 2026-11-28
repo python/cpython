@@ -504,7 +504,7 @@ Additional Utility Classes and Functions
    However, for a structured record type use :func:`~collections.namedtuple`
    instead.
 
-   :class:`!SimpleNamespace` objects are supported by :func:`copy.replace`.
+   :class:`!SimpleNamespace` objects support :func:`copy.replace`.
 
    .. versionadded:: 3.3
 

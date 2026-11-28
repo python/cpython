@@ -1255,7 +1255,7 @@ The following option is accepted:
    :exc:`AttributeError` but it could be something else.
 
 .. [#] The :mod:`copy` module uses this protocol for shallow and deep copying
-   operations.
+   operations; see :ref:`copy-protocol`.
 
 .. [#] The limitation on alphanumeric characters is due to the fact
    that persistent IDs in protocol 0 are delimited by the newline
