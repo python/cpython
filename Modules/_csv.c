@@ -496,19 +496,31 @@ dialect_new_impl(PyTypeObject *type, PyObject *dialect, PyObject *delimiter,
                  PyObject *strict)
 /*[clinic end generated code: output=123393bdc71ddaa6 input=469f47d5890022f7]*/
 {
-    DialectObj *self;
+    DialectObj *self = NULL;
     PyObject *ret = NULL;
+
+    /* vectorcall passes borrowed references; hold strong references before
+       get_dialect_from_registry() or tp_alloc() can run arbitrary Python. */
+    Py_XINCREF(delimiter);
+    Py_XINCREF(doublequote);
+    Py_XINCREF(escapechar);
+    Py_XINCREF(lineterminator);
+    Py_XINCREF(quotechar);
+    Py_XINCREF(quoting);
+    Py_XINCREF(skipinitialspace);
+    Py_XINCREF(strict);
 
     _csvstate *module_state = _csv_state_from_type(type, "dialect_new");
     if (module_state == NULL) {
-        return NULL;
+        goto err;
     }
 
     if (dialect != NULL) {
         if (PyUnicode_Check(dialect)) {
             dialect = get_dialect_from_registry(dialect, module_state);
-            if (dialect == NULL)
-                return NULL;
+            if (dialect == NULL) {
+                goto err;
+            }
         }
         else
             Py_INCREF(dialect);
@@ -521,25 +533,17 @@ dialect_new_impl(PyTypeObject *type, PyObject *dialect, PyObject *delimiter,
             quotechar == NULL &&
             quoting == NULL &&
             skipinitialspace == NULL &&
-            strict == NULL)
-            return dialect;
+            strict == NULL) {
+            ret = Py_NewRef(dialect);
+            goto err;
+        }
     }
 
     self = (DialectObj *)type->tp_alloc(type, 0);
     if (self == NULL) {
-        Py_CLEAR(dialect);
-        return NULL;
+        goto err;
     }
     self->lineterminator = NULL;
-
-    Py_XINCREF(delimiter);
-    Py_XINCREF(doublequote);
-    Py_XINCREF(escapechar);
-    Py_XINCREF(lineterminator);
-    Py_XINCREF(quotechar);
-    Py_XINCREF(quoting);
-    Py_XINCREF(skipinitialspace);
-    Py_XINCREF(strict);
     if (dialect != NULL) {
 #define DIALECT_GETATTR(v, n)                                               \
         do {                                                                \
