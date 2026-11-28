@@ -1630,10 +1630,17 @@ islice_new_impl(PyTypeObject *type, PyObject *iterable, PyObject *start,
                 PyObject *stop, PyObject *step)
 /*[clinic end generated code: output=9291712502695467 input=33c4713c4aa2d211]*/
 {
-    PyObject *it;
+    PyObject *it = NULL;
     Py_ssize_t start_val=0, stop_val=-1, step_val=1;
     Py_ssize_t numargs = (stop == NULL) ? 2 : ((step == NULL) ? 3 : 4);
     isliceobject *lz;
+
+    /* vectorcall passes borrowed references; hold strong references before
+       PyNumber_AsSsize_t() or PyObject_GetIter() can execute arbitrary Python code. */
+    Py_XINCREF(iterable);
+    Py_XINCREF(start);
+    Py_XINCREF(stop);
+    Py_XINCREF(step);
 
     if (numargs == 2) {
         if (start != Py_None) {
@@ -1644,7 +1651,7 @@ islice_new_impl(PyTypeObject *type, PyObject *iterable, PyObject *start,
                 PyErr_SetString(PyExc_ValueError,
                    "Stop argument for islice() must be None or "
                    "an integer: 0 <= x <= sys.maxsize.");
-                return NULL;
+                goto error;
             }
         }
     } else {
@@ -1660,7 +1667,7 @@ islice_new_impl(PyTypeObject *type, PyObject *iterable, PyObject *start,
                 PyErr_SetString(PyExc_ValueError,
                    "Stop argument for islice() must be None or "
                    "an integer: 0 <= x <= sys.maxsize.");
-                return NULL;
+                goto error;
             }
         }
     }
@@ -1668,7 +1675,7 @@ islice_new_impl(PyTypeObject *type, PyObject *iterable, PyObject *start,
         PyErr_SetString(PyExc_ValueError,
            "Indices for islice() must be None or "
            "an integer: 0 <= x <= sys.maxsize.");
-        return NULL;
+        goto error;
     }
 
     if (step != NULL) {
@@ -1680,27 +1687,38 @@ islice_new_impl(PyTypeObject *type, PyObject *iterable, PyObject *start,
     if (step_val<1) {
         PyErr_SetString(PyExc_ValueError,
            "Step for islice() must be a positive integer or None.");
-        return NULL;
+        goto error;
     }
 
     /* Get iterator. */
     it = PyObject_GetIter(iterable);
     if (it == NULL)
-        return NULL;
+        goto error;
 
     /* create isliceobject structure */
     lz = (isliceobject *)type->tp_alloc(type, 0);
-    if (lz == NULL) {
-        Py_DECREF(it);
-        return NULL;
-    }
+    if (lz == NULL)
+        goto error;
     lz->it = it;
+    it = NULL;
     lz->next = start_val;
     lz->stop = stop_val;
     lz->step = step_val;
     lz->cnt = 0L;
 
+    Py_DECREF(iterable);
+    Py_XDECREF(start);
+    Py_XDECREF(stop);
+    Py_XDECREF(step);
     return (PyObject *)lz;
+
+error:
+    Py_XDECREF(it);
+    Py_XDECREF(iterable);
+    Py_XDECREF(start);
+    Py_XDECREF(stop);
+    Py_XDECREF(step);
+    return NULL;
 }
 
 static void
@@ -3768,11 +3786,15 @@ repeat_new_impl(PyTypeObject *type, PyObject *element, PyObject *times)
     repeatobject *ro;
     Py_ssize_t cnt = -1;
 
+    /* vectorcall passes borrowed references; hold them before PyNumber_AsSsize_t() can
+       execute arbitrary Python code. */
+    Py_INCREF(element);
+
     if (times != NULL) {
         /* Does user supply times argument? */
         cnt = PyNumber_AsSsize_t(times, PyExc_OverflowError);
         if (cnt == -1 && PyErr_Occurred()) {
-            return NULL;
+            goto error;
         }
         if (cnt < 0) {
             cnt = 0;
@@ -3781,10 +3803,15 @@ repeat_new_impl(PyTypeObject *type, PyObject *element, PyObject *times)
 
     ro = (repeatobject *)type->tp_alloc(type, 0);
     if (ro == NULL)
-        return NULL;
-    ro->element = Py_NewRef(element);
+        goto error;
+    ro->element = element;  /* transfer the reference taken above */
     ro->cnt = cnt;
     return (PyObject *)ro;
+
+error:
+    Py_DECREF(element);
+    Py_XDECREF(times);
+    return NULL;
 }
 
 static void
