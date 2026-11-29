@@ -20,10 +20,6 @@ each other, and what happens when a coroutine awaits on something. It is
 not an introduction to writing asyncio programs, for that see
 :ref:`coroutine` and the rest of the :mod:`asyncio` documentation.
 
-All the examples in this document are complete programs which can be run
-as they are. They use :func:`asyncio.sleep` and local sockets as a
-substitute for real network traffic.
-
 .. seealso::
 
    `Scaling asyncio on Free-Threaded Python
@@ -85,9 +81,8 @@ spends most of its time waiting, which is simulated here using
 
 The three downloads took 3 seconds in total, which is the time taken by
 the slowest one, instead of the 6 seconds it would take to run them one
-after another. Only one thread is involved here. When ``fetch("a", 2)``
-reached its ``await``, the event loop switched to ``fetch("b", 1)`` and
-so on.
+after another. When ``fetch("a", 2)`` reached its ``await``, the event
+loop switched to ``fetch("b", 1)`` and so on.
 
 It is important to understand that the event loop is a *cooperative*
 scheduler. The operating system can interrupt a thread at any point to
@@ -146,8 +141,7 @@ Callbacks can be scheduled directly using :meth:`loop.call_soon` and
    third (timer)
 
 Note that the event loop only executes callbacks, which are regular
-functions, and it has no knowledge of coroutines. The following sections
-explain how coroutines are executed using callbacks.
+functions, and it has no knowledge of coroutines.
 
 The event loop is rarely created manually as in the example above.
 Usually :func:`asyncio.run` is used, which creates a new event loop,
@@ -216,9 +210,8 @@ Awaiting on a coroutine runs it immediately as part of the caller,
 similar to a regular function call. The coroutines are suspended only
 when the innermost awaited object yields.
 
-This means that a coroutine can suspend itself and pass a value to
-whatever is running it. In asyncio, coroutines are run by *tasks* and the
-values they yield are *futures*.
+In asyncio, coroutines are run by *tasks* and the values they yield are
+*futures*.
 
 
 Futures
@@ -254,9 +247,8 @@ event loop.
 
 A future does not perform any work itself, it only stores the result of
 work which is done somewhere else. In this example the result is set by
-a timer. Since the event loop only executes callbacks, a callback can set
-the result of a future and a coroutine can await on the future to get
-that result.
+a timer. A callback can set the result of a future and a coroutine can
+await on the future to get that result.
 
 When a pending future is awaited, its ``__await__`` method yields the
 future itself, in the same way as ``Suspend`` yielded ``"paused"`` in the
@@ -416,6 +408,56 @@ which suspends the current task and resumes it in the next iteration of
 the event loop.
 
 
+Cancellation
+============
+
+A suspended task is not running, so it cannot be interrupted directly.
+When :meth:`Task.cancel` is called, the task is scheduled to run one
+more step, and in that step :exc:`asyncio.CancelledError` is raised
+inside the coroutine at the ``await`` where it was suspended. This is
+done using :meth:`~coroutine.throw` instead of :meth:`~coroutine.send`.
+
+::
+
+   import asyncio
+
+   async def worker():
+       try:
+           print("worker: waiting")
+           await asyncio.sleep(3600)
+       except asyncio.CancelledError:
+           print("worker: cancelled, cleaning up")
+           raise
+
+   async def main():
+       task = asyncio.create_task(worker())
+       await asyncio.sleep(1)
+       task.cancel()
+       try:
+           await task
+       except asyncio.CancelledError:
+           print("main: worker was cancelled")
+
+   asyncio.run(main())
+
+.. code-block:: none
+
+   worker: waiting
+   worker: cancelled, cleaning up
+   main: worker was cancelled
+
+The exception propagates through the awaiting coroutines like any other
+exception, so :keyword:`try` ... :keyword:`finally` blocks and context
+managers are able to clean up.
+
+Since the exception is raised at an ``await``, a task can only be
+cancelled where it is suspended, and the code between two suspensions is
+never interrupted by cancellation. After cleaning up, a coroutine should
+re-raise :exc:`asyncio.CancelledError` instead of suppressing it.
+High-level APIs such as :func:`asyncio.timeout` and
+:class:`asyncio.TaskGroup` rely on it for proper cancellation of tasks.
+
+
 Implementing ``asyncio.sleep``
 ==============================
 
@@ -516,69 +558,13 @@ available for reading::
 
 The socket is non-blocking and ``sock.recv`` is called only after the
 operating system has reported that data is available, so the thread is
-never blocked on the socket. While the task is waiting, the event loop
-can run other tasks.
+never blocked on the socket.
 
 This example requires an event loop based on :mod:`selectors`, which is
 the default on all platforms except Windows. Applications should use
 :meth:`loop.sock_recv` or the higher-level :ref:`streams
 <asyncio-streams>` instead, which work on all platforms and are
 implemented along the same lines.
-
-The other APIs which wait, such as :class:`asyncio.Queue`,
-:class:`asyncio.Lock`, :class:`asyncio.Event` and subprocesses, are also
-implemented by creating a future and awaiting on it.
-
-
-Cancellation
-============
-
-A suspended task is not running, so it cannot be interrupted directly.
-When :meth:`Task.cancel` is called, the task is scheduled to run one
-more step, and in that step :exc:`asyncio.CancelledError` is raised
-inside the coroutine at the ``await`` where it was suspended. This is
-done using :meth:`~coroutine.throw` instead of :meth:`~coroutine.send`.
-
-::
-
-   import asyncio
-
-   async def worker():
-       try:
-           print("worker: waiting")
-           await asyncio.sleep(3600)
-       except asyncio.CancelledError:
-           print("worker: cancelled, cleaning up")
-           raise
-
-   async def main():
-       task = asyncio.create_task(worker())
-       await asyncio.sleep(1)
-       task.cancel()
-       try:
-           await task
-       except asyncio.CancelledError:
-           print("main: worker was cancelled")
-
-   asyncio.run(main())
-
-.. code-block:: none
-
-   worker: waiting
-   worker: cancelled, cleaning up
-   main: worker was cancelled
-
-The exception propagates through the awaiting coroutines like any other
-exception, so :keyword:`try` ... :keyword:`finally` blocks and context
-managers are able to clean up. This is why ``sleep`` in the earlier
-section cancels its timer in a ``finally`` block.
-
-Since the exception is raised at an ``await``, a task can only be
-cancelled where it is suspended, and the code between two suspensions is
-never interrupted by cancellation. After cleaning up, a coroutine should
-re-raise :exc:`asyncio.CancelledError` instead of suppressing it.
-High-level APIs such as :func:`asyncio.timeout` and
-:class:`asyncio.TaskGroup` rely on it for proper cancellation of tasks.
 
 
 Blocking the event loop
@@ -736,9 +722,16 @@ more details.
 Summary
 =======
 
-The event loop is a cooperative scheduler which executes callbacks and
-blocks only while waiting for timers and I/O. Coroutines are run by
-tasks one step at a time, and they suspend by awaiting on futures. When
-a future is done, the tasks waiting on it are scheduled to run again.
-All the waiting in asyncio, be it for time, for I/O or for another task,
-is built on top of this.
+In this document, we explored how asyncio works internally. The event
+loop is a scheduler which executes the callbacks in its ready queue, and
+waits for timers and I/O when there is nothing to run. A task runs its
+coroutine until the coroutine awaits on a pending future, and the task is
+scheduled again once that future is done. Timers, socket I/O,
+cancellation and awaiting on other tasks are all implemented using this
+mechanism.
+
+Since the scheduling is cooperative, blocking calls and CPU-bound work
+should be offloaded to separate threads so that the event loop can keep
+running other tasks. Each thread can run its own event loop, and on the
+free-threaded build multiple event loops can run in parallel, which
+allows asyncio applications to take advantage of multiple CPU cores.
