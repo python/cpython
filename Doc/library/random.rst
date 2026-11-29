@@ -752,12 +752,13 @@ distribution. This recipe defaults to a uniform distribution when *p* is not
 specified.
 
 .. testcode::
+
    import random
 
    def randbool(p = 0.5):
        """Return True with probability p and False with probability 1-p."""
        if not 0.0 <= p <= 1.0:
-           raise ValueError(f"Random value should between 0 and 1, got {p}.")
+           raise ValueError(f"Random value should between 0 and 1, got {p!r}.")
        return random.random() < p
 
 .. doctest::
@@ -774,13 +775,19 @@ specified.
     True
     >>> randbool(0.0)
     False
-    >>> randbool(1.1)
-    ValueError()
+    >>> randbool(1.01)
+    Traceback (most recent call last):
+    ...
+    ValueError: Random value should between 0 and 1, got 1.01.
     >>> randbool(-0.1)
-    ValueError()
+    Traceback (most recent call last):
+    ...
+    ValueError: Random value should between 0 and 1, got -0.1.
     >>> import math
     >>> randbool(math.nan)
-    ValueError()
+    Traceback (most recent call last):
+    ...
+    ValueError: Random value should between 0 and 1, got nan.
 
 The default :func:`.random` returns multiples of 2⁻⁵³ in the range
 *0.0 ≤ x < 1.0*.  All such numbers are evenly spaced and are exactly
