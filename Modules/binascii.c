@@ -137,7 +137,9 @@ base64_encode_trio(const unsigned char *in, unsigned char *out,
 
 #ifdef BASE64_HAVE_SSSE3
 /*
- * SSSE3 base64 kernels for x86-64, standard alphabet only.
+ * SSSE3 base64 kernels for x86-64.  The decoder handles the standard
+ * alphabet only.  The encoder takes any alphabet whose first 62 characters
+ * are the standard ones, which includes the URL-safe alphabet.
  *
  * PSHUFB serves both as a byte shuffle and as a 16-entry lookup table,
  * which stands in for the per-character table lookups of the scalar code.
@@ -192,7 +194,7 @@ base64_cpu_has_ssse3(void)
  */
 BASE64_SSSE3_TARGET static Py_ssize_t
 base64_encode_ssse3(const unsigned char *in, Py_ssize_t in_len,
-                    unsigned char *out)
+                    unsigned char *out, const unsigned char *table)
 {
     /* Put each group [b0 b1 b2] in a 32-bit lane as [b1 b0 b2 b1], so
      * that every 6-bit field lies within one 16-bit half of the lane. */
@@ -200,11 +202,15 @@ base64_encode_ssse3(const unsigned char *in, Py_ssize_t in_len,
         1, 0, 2, 1, 4, 3, 5, 4, 7, 6, 8, 7, 10, 9, 11, 10);
     /* The difference between a character and its 6-bit value.  The index
      * is 13 for 0..25 (A-Z), 0 for 26..51 (a-z), 1..10 for 52..61 (0-9),
-     * 11 for 62 (+) and 12 for 63 (/). */
-    const __m128i offsets = _mm_setr_epi8(
+     * 11 for 62 and 12 for 63.  The last two entries depend on the
+     * alphabet and are filled in below. */
+    const __m128i fixed_offsets = _mm_setr_epi8(
         'a' - 26, '0' - 52, '0' - 52, '0' - 52, '0' - 52, '0' - 52,
-        '0' - 52, '0' - 52, '0' - 52, '0' - 52, '0' - 52, '+' - 62,
-        '/' - 63, 'A', 0, 0);
+        '0' - 52, '0' - 52, '0' - 52, '0' - 52, '0' - 52, 0, 0, 'A', 0, 0);
+    int last = (unsigned char)(table[62] - 62)
+               | ((unsigned char)(table[63] - 63) << 8);
+    const __m128i offsets = _mm_or_si128(
+        fixed_offsets, _mm_slli_si128(_mm_cvtsi32_si128(last), 11));
     Py_ssize_t done = 0;
 
     for (; in_len - done >= 16; done += 12, out += 16) {
@@ -291,8 +297,12 @@ base64_encode_fast(const unsigned char *in, Py_ssize_t in_len,
 {
     Py_ssize_t done = 0;
 #ifdef BASE64_HAVE_SSSE3
-    if (table == table_b2a_base64 && in_len >= 16 && base64_cpu_has_ssse3()) {
-        done = base64_encode_ssse3(in, in_len, out);
+    if (in_len >= 16
+        && (table == table_b2a_base64
+            || memcmp(table, table_b2a_base64, 62) == 0)
+        && base64_cpu_has_ssse3())
+    {
+        done = base64_encode_ssse3(in, in_len, out, table);
         in += done;
         out += done / 3 * 4;
         in_len -= done;

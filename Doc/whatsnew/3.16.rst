@@ -1172,6 +1172,8 @@ base64 and binascii
   instructions on x86-64 CPUs that support them (everything since 2014).
   For inputs of 64 KiB, :func:`base64.b64encode` and :func:`base64.b64decode`
   are about 4 times faster.
+  :func:`base64.urlsafe_b64encode` and encoding with *altchars* get the same
+  speedup.
   (Contributed by Gregory P. Smith in :gh:`124951`.)
 
 

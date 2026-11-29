@@ -462,11 +462,23 @@ class BinASCIITest(unittest.TestCase):
              b'ABCDEFGHIJKLMNPQRSTUVXYZ[`abcdefhijklmpqr'),
             bytes(range(0x80, 0xc0)),
         ]
+        # Alphabets that differ from the standard one only in the last
+        # two characters.
+        variants = [
+            binascii.URLSAFE_BASE64_ALPHABET,
+            binascii.BASE64_ALPHABET[:-2] + b'\xff\x80',
+        ]
         raw = bytes(range(256)) * 2
         for n in range(len(raw) + 1):
             data = self.type2test(raw[:n])
             encoded = binascii.b2a_base64(data, newline=False)
             self.assertEqual(binascii.a2b_base64(encoded), raw[:n])
+            for alphabet in variants:
+                trans = bytes.maketrans(b'+/', alphabet[-2:])
+                self.assertEqual(
+                    binascii.b2a_base64(data, newline=False,
+                                        alphabet=alphabet),
+                    encoded.translate(trans))
             for alphabet in alphabets:
                 encoded = binascii.b2a_base64(data, newline=False,
                                               alphabet=alphabet)

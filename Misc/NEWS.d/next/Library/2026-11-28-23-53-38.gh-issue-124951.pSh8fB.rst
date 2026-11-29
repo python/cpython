@@ -1,3 +1,5 @@
 Speed up base64 encoding and decoding with the standard alphabet in
 :mod:`binascii` and :mod:`base64` on x86-64 CPUs that support SSSE3.
-Large inputs are up to 4 times faster.
+Large inputs are up to 4 times faster.  Encoding is sped up in the same way
+for the URL-safe alphabet and for any other alphabet that differs from the
+standard one only in its last two characters.
