@@ -1465,6 +1465,33 @@ class HandlerTests(unittest.TestCase):
                              urllib.request.HTTPRedirectHandler.max_redirections)
             err.close()
 
+    def test_redirect_does_not_read_body(self):
+        # The body of a redirect response is closed without being read.
+        from_url = "http://example.com/a.html"
+        to_url = "http://example.com/b.html"
+
+        class UnreadFile(MockFile):
+            read_called = closed = False
+
+            def read(self, count=None):
+                self.read_called = True
+
+            def close(self):
+                self.closed = True
+
+        for code in 301, 302, 303, 307, 308:
+            with self.subTest(code=code):
+                h = urllib.request.HTTPRedirectHandler()
+                o = h.parent = MockOpener()
+                req = Request(from_url)
+                req.timeout = socket._GLOBAL_DEFAULT_TIMEOUT
+                fp = UnreadFile()
+                getattr(h, "http_error_%s" % code)(
+                    req, fp, code, "Blah", MockHeaders({"location": to_url}))
+                self.assertFalse(fp.read_called)
+                self.assertTrue(fp.closed)
+                self.assertEqual(o.req.get_full_url(), to_url)
+
     def test_invalid_redirect(self):
         from_url = "http://example.com/a.html"
         valid_schemes = ['http','https','ftp']
