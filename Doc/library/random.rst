@@ -752,11 +752,13 @@ distribution. This recipe defaults to a uniform distribution when *p* is not
 specified.
 
 .. testcode::
+   import random
+
    def randbool(p = 0.5):
-      """Return True with probability p and False with probability 1-p."""
-      if not 0.0 <= p <= 1.0:
-         raise ValueError(f"Random value should between 0 and 1, got {p}.")
-      return random.random() < p
+       """Return True with probability p and False with probability 1-p."""
+       if not 0.0 <= p <= 1.0:
+           raise ValueError(f"Random value should between 0 and 1, got {p}.")
+       return random.random() < p
 
 .. doctest::
     :hide:
