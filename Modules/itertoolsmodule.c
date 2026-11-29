@@ -3894,7 +3894,7 @@ zip_longest_new_impl(PyTypeObject *type, PyObject * const *iterables,
 
     /* vectorcall passes borrowed references; hold a strong reference before
        PyObject_GetIter() can run arbitrary code. */
-    Py_XINCREF(fillvalue);
+    Py_INCREF(fillvalue);
 
     /* obtain iterators */
     ittuple = PyTuple_New(tuplesize);
@@ -3931,14 +3931,13 @@ zip_longest_new_impl(PyTypeObject *type, PyObject * const *iterables,
     lz->numactive = tuplesize;
     lz->result = result;
     result = NULL;
-    lz->fillvalue = Py_NewRef(fillvalue);
-    Py_XDECREF(fillvalue);
+    lz->fillvalue = fillvalue;
     return (PyObject *)lz;
 
 error:
     Py_XDECREF(ittuple);
     Py_XDECREF(result);
-    Py_XDECREF(fillvalue);
+    Py_DECREF(fillvalue);
     return NULL;
 }
 
