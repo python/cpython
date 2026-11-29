@@ -747,6 +747,36 @@ or the :pypi:`more-itertools` project:
     >>> random_derangement((10, identical, 30, identical))
     (20, 30, 10, 20)
 
+Another common use-case is to generate a random boolean value from a Bernoulli distribution. This recipe defaults to a uniform distribution when *p* is not specified.
+
+.. testcode::
+   def randbool(p = 0.5):
+      """Return True with probability p and False with probability 1-p."""
+      if not 0.0 <= p <= 1.0:
+         raise ValueError(f"Random value should between 0 and 1, got {p}.")
+      return random.random() < p
+
+.. doctest::
+    :hide:
+
+    >>> import random
+
+    >>> random.seed(0)
+    >>> assert 480 <= sum(randbool() for _ in range(1000)) <= 520
+    >>> assert 880 <= sum(randbool(0.9) for _ in range(1000)) <= 920
+    >>> assert sum(randbool(0) for _ in range(10_000)) == 0
+    >>> assert sum(randbool(1) for _ in range(10_000)) == 10_000
+    >>> randbool(1.0)
+    True
+    >>> randbool(0.0)
+    False
+    >>> randbool(1.1)
+    ValueError()
+    >>> randbool(-0.1)
+    ValueError()
+    >>> import math
+    >>> randbool(math.nan)
+    ValueError()
 
 The default :func:`.random` returns multiples of 2⁻⁵³ in the range
 *0.0 ≤ x < 1.0*.  All such numbers are evenly spaced and are exactly
