@@ -3186,6 +3186,29 @@ class SyntaxErrorTestCase(unittest.TestCase):
             """
         self._check_error(source, "parameter and nonlocal", lineno=3)
 
+    def test_import_before_global(self):
+        source = """\
+def f():
+    import os.path
+    global os
+"""
+        self._check_error(
+            source, "name 'os' is assigned to before global declaration",
+            lineno=3, offset=5,
+        )
+
+    def test_import_before_nonlocal(self):
+        source = """\
+def outer(p):
+    def inner():
+        from os import path as p
+        nonlocal p
+"""
+        self._check_error(
+            source, "name 'p' is assigned to before nonlocal declaration",
+            lineno=4, offset=9,
+        )
+
     def test_raise_from_error_message(self):
         source = """if 1:
         raise AssertionError() from None
