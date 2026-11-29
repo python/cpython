@@ -1664,12 +1664,37 @@ symtable_add_def_ctx(struct symtable *st, PyObject *name, int flag,
     if ((flag & write_mask) && !check_name(st, name, loc, ctx)) {
         return 0;
     }
-    if ((flag & DEF_TYPE_PARAM) && st->st_cur->ste_mangled_names != NULL) {
-        if(PySet_Add(st->st_cur->ste_mangled_names, name) < 0) {
+    return symtable_add_def_helper(st, name, flag, st->st_cur, loc);
+}
+
+/* Add the names of a generic class's type parameters to the set of names
+ * to mangle before visiting any of them, so that a bound or default that
+ * refers to a later type parameter is mangled too. */
+static int
+symtable_add_mangled_type_params(struct symtable *st,
+                                 asdl_type_param_seq *type_params)
+{
+    for (Py_ssize_t i = 0; i < asdl_seq_LEN(type_params); i++) {
+        type_param_ty tp = (type_param_ty)asdl_seq_GET(type_params, i);
+        PyObject *name;
+        switch (tp->kind) {
+        case TypeVar_kind:
+            name = tp->v.TypeVar.name;
+            break;
+        case TypeVarTuple_kind:
+            name = tp->v.TypeVarTuple.name;
+            break;
+        case ParamSpec_kind:
+            name = tp->v.ParamSpec.name;
+            break;
+        default:
+            Py_UNREACHABLE();
+        }
+        if (PySet_Add(st->st_cur->ste_mangled_names, name) < 0) {
             return 0;
         }
     }
-    return symtable_add_def_helper(st, name, flag, st->st_cur, loc);
+    return 1;
 }
 
 static int
@@ -1984,6 +2009,9 @@ symtable_visit_stmt(struct symtable *st, stmt_ty s)
             st->st_private = s->v.ClassDef.name;
             st->st_cur->ste_mangled_names = PySet_New(NULL);
             if (!st->st_cur->ste_mangled_names) {
+                return 0;
+            }
+            if (!symtable_add_mangled_type_params(st, s->v.ClassDef.type_params)) {
                 return 0;
             }
             VISIT_SEQ(st, type_param, s->v.ClassDef.type_params);
