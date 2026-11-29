@@ -1,0 +1,3 @@
+Fix a class with ``__abstractmethods__`` assigned directly, without
+:class:`abc.ABCMeta`, being instantiated instead of raising :exc:`TypeError`
+when the same call is executed more than once.

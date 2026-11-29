@@ -562,6 +562,42 @@ class TestCallCache(TestBase):
         with self.assertRaises(TypeError):
             instantiate()
 
+    @requires_jit_disabled
+    @requires_specialization
+    def test_abstract_class_is_not_instantiated(self):
+        class Abstract:
+            def __init__(self):
+                pass
+        Abstract.__abstractmethods__ = frozenset({"f"})
+
+        @reset_code
+        def instantiate():
+            return Abstract()
+
+        for _ in range(_testinternalcapi.SPECIALIZATION_THRESHOLD):
+            with self.assertRaises(TypeError):
+                instantiate()
+        self.assert_no_opcode(instantiate, "CALL_ALLOC_AND_ENTER_INIT")
+
+        # A class made abstract after its call was specialized.
+        class Later:
+            def __init__(self):
+                pass
+
+        @reset_code
+        def instantiate_later():
+            return Later()
+
+        for _ in range(_testinternalcapi.SPECIALIZATION_THRESHOLD):
+            instantiate_later()
+        self.assert_specialized(instantiate_later, "CALL_ALLOC_AND_ENTER_INIT")
+        Later.__abstractmethods__ = frozenset({"f"})
+        # Run past the cooldown, so that the call is specialized again.
+        for _ in range(_testinternalcapi.SPECIALIZATION_COOLDOWN):
+            with self.assertRaises(TypeError):
+                instantiate_later()
+        self.assert_no_opcode(instantiate_later, "CALL_ALLOC_AND_ENTER_INIT")
+
     def test_recursion_check_for_general_calls(self):
         def test(default=None):
             return test()
