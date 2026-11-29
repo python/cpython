@@ -12,6 +12,9 @@
 #   [[analyse.number]]   define MACRO to the probe stdout (integer)
 #   [[analyse.string]]   define MACRO to the probe stdout (double-quoted)
 #   [[analyse.literal]]  emit a fixed value (no probe)
+#   [[analyse.option]]   macro driven by a build.bat switch (e.g. --pystats),
+#                        forwarded as `configure.py --switch=--pystats`;
+#                        action = define | string | int
 #
 # NOTE: `code` must be a TOML literal string ('''...''') so C escapes survive.
 
@@ -1044,6 +1047,13 @@ int main(void) {
 }
 '''
 run = true
+
+# ---------------- Build switches (build.bat --pystats, ...) ----------------
+[[analyse.option]]
+macro = "Py_STATS"
+option = "--pystats"
+action = "define"
+comment = "Define if you want to enable internal statistics gathering (build.bat --pystats)."
 
 # ---------------- Literals (not probeable) ----------------
 [[analyse.literal]]

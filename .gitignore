@@ -156,6 +156,7 @@ Tools/unicode/data/
 /pyconfig.h
 /PC/pyconfig.h
 /PC/configure.toml.hash
+/PC/configure_command.json
 /python-config
 /python-config.py
 /python.bat
