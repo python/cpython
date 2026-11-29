@@ -1165,6 +1165,16 @@ ast
   in :gh:`153568`.)
 
 
+base64 and binascii
+-------------------
+
+* Base64 encoding and decoding with the standard alphabet use SSSE3
+  instructions on x86-64 CPUs that support them (everything since 2014).
+  For inputs of 64 KiB, :func:`base64.b64encode` and :func:`base64.b64decode`
+  are about 4 times faster.
+  (Contributed by Gregory P. Smith in :gh:`124951`.)
+
+
 datetime and time
 -----------------
 
