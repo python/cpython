@@ -747,7 +747,9 @@ or the :pypi:`more-itertools` project:
     >>> random_derangement((10, identical, 30, identical))
     (20, 30, 10, 20)
 
-Another common use-case is to generate a random boolean value from a Bernoulli distribution. This recipe defaults to a uniform distribution when *p* is not specified.
+Another common use-case is to generate a random boolean value from a Bernoulli
+distribution. This recipe defaults to a uniform distribution when *p* is not
+specified.
 
 .. testcode::
    def randbool(p = 0.5):
