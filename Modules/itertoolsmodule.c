@@ -1638,9 +1638,9 @@ islice_new_impl(PyTypeObject *type, PyObject *iterable, PyObject *a1,
     /* vectorcall passes borrowed references; hold strong references before
        PyNumber_AsSsize_t() or PyObject_GetIter() can execute arbitrary Python code. */
     Py_XINCREF(iterable);
-    Py_XINCREF(start);
-    Py_XINCREF(stop);
-    Py_XINCREF(step);
+    Py_XINCREF(a1);
+    Py_XINCREF(a2);
+    Py_XINCREF(a3);
 
     if (numargs == 2) {
         if (a1 != Py_None) {
@@ -1707,17 +1707,17 @@ islice_new_impl(PyTypeObject *type, PyObject *iterable, PyObject *a1,
     lz->cnt = 0L;
 
     Py_DECREF(iterable);
-    Py_XDECREF(start);
-    Py_XDECREF(stop);
-    Py_XDECREF(step);
+    Py_XDECREF(a1);
+    Py_XDECREF(a2);
+    Py_XDECREF(a3);
     return (PyObject *)lz;
 
 error:
     Py_XDECREF(it);
     Py_XDECREF(iterable);
-    Py_XDECREF(start);
-    Py_XDECREF(stop);
-    Py_XDECREF(step);
+    Py_XDECREF(a1);
+    Py_XDECREF(a2);
+    Py_XDECREF(a3);
     return NULL;
 }
 
