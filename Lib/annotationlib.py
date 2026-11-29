@@ -789,7 +789,7 @@ def call_annotate_function(annotate, format, *, owner=None, _is_evaluate=False):
         # __getattr__ and __eq__, and return new _Stringifier objects so we can accurately
         # reconstruct the source. But in the dictionary that we eventually return, we
         # want to return objects with more user-friendly behavior, such as an __eq__
-        # that returns a bool and an defined set of attributes.
+        # that returns a bool and a defined set of attributes.
         namespace = {**annotate.__builtins__, **annotate.__globals__}
         is_class = isinstance(owner, type)
         globals = _StringifierDict(

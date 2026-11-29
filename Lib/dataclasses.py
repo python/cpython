@@ -788,7 +788,7 @@ def _get_type_from_annotation(annotation, cls):
     # ClassVar.  This is a fairly obscure corner case, and the best
     # way to fix it would be to eval() the string "CV" with the
     # correct global and local namespaces.  However that would involve
-    # a eval() penalty for every single field of every dataclass
+    # an eval() penalty for every single field of every dataclass
     # that's defined.  It was judged not worth it.
 
     # String regex that string annotations for ClassVar or InitVar must match.
