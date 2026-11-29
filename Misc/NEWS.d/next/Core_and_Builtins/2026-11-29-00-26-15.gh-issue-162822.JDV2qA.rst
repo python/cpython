@@ -1,0 +1,3 @@
+Fix a crash in :class:`bytearray` construction from a :class:`list` in the
+:term:`free-threaded build` when another thread concurrently replaces an item
+of the list.

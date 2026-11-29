@@ -54,6 +54,27 @@ class BytesThreading(unittest.TestCase):
 
         threading_helper.run_concurrently([writer] + [reader] * 4)
 
+    def test_racing_bytearray_from_list_replace(self):
+        # gh-162822: bytearray(list) must not use a list item that another
+        # thread replaces (and frees) concurrently.
+        big = 1 << 1000
+        lst = [big] * 10
+        done = Event()
+
+        def writer():
+            try:
+                for n in range(100000):
+                    lst[n % len(lst)] = big + n
+            finally:
+                done.set()
+
+        def reader():
+            while not done.is_set():
+                with self.assertRaises(ValueError):
+                    bytearray(lst)
+
+        threading_helper.run_concurrently([writer] + [reader] * 4)
+
 
 if __name__ == "__main__":
     unittest.main()
