@@ -299,8 +299,9 @@ be found in any statistics text.
 .. function:: random()
 
    Return the next random floating-point number in the range ``0.0 <= X < 1.0``
-   To generate a random boolean value, use ``random() < p``. It is
-   ``True`` with probability ``p`` and ``False`` with probability ``1-p``.
+
+   To generate a random boolean value with probability ``0.0 <= p <= 1.0``,
+   use ``random() < p``.
 
 
 .. function:: uniform(a, b)
