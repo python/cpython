@@ -299,6 +299,8 @@ be found in any statistics text.
 .. function:: random()
 
    Return the next random floating-point number in the range ``0.0 <= X < 1.0``
+   To generate a random boolean value, use ``random() < p``. It is
+   ``True`` with probability ``p`` and ``False`` with probability ``1-p``.
 
 
 .. function:: uniform(a, b)
@@ -677,15 +679,6 @@ or the :pypi:`more-itertools` project:
            if all(p != q for p, q in zip(start, perm)):
                return tuple([seq[i] for i in perm])
 
-   def randbool(p = 0.5):
-       """
-       Generate a random boolean from a Bernoulli distribution.
-       Returns True with probability p and False with probability 1-p.
-       """
-       if not 0.0 <= p <= 1.0:
-           raise ValueError(f"Random value should between 0 and 1, got {p!r}.")
-       return random.random() < p
-
 .. doctest::
     :hide:
 
@@ -755,14 +748,7 @@ or the :pypi:`more-itertools` project:
     >>> identical = 20
     >>> random_derangement((10, identical, 30, identical))
     (20, 30, 10, 20)
-    >>> assert 480 <= sum(randbool() for _ in range(1000)) <= 520
-    >>> assert 880 <= sum(randbool(0.9) for _ in range(1000)) <= 920
-    >>> assert sum(randbool(0) for _ in range(10_000)) == 0
-    >>> assert sum(randbool(1) for _ in range(10_000)) == 10_000
-    >>> randbool(1.0)
-    True
-    >>> randbool(0.0)
-    False
+
 
 The default :func:`.random` returns multiples of 2⁻⁵³ in the range
 *0.0 ≤ x < 1.0*.  All such numbers are evenly spaced and are exactly
