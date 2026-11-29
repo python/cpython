@@ -12482,6 +12482,18 @@ _PyType_InitSlotDefs(PyInterpreterState *interp)
     }
     init_slotname_table();
 
+#ifndef NDEBUG
+    /* The slotdefs of a slot (they are adjacent) share one generic function,
+       which dispatches to all of their names.  slots_are_generic() compares
+       a slot with the function of the slotdef for the assigned name, while
+       update_one_slot() stores that of whichever slotdef it handled last.
+       If they differed, that comparison could fail for up to date slots. */
+    for (pytype_slotdef *p = slotdefs + 1; p->name != NULL; p++) {
+        assert(p->offset != (p - 1)->offset
+               || p->function == (p - 1)->function);
+    }
+#endif
+
     /* Group the slotdefs by name: slotdefs_dups[i] lists the indices of
        all slotdefs with the same name as slotdefs[i], in slotdefs order. */
     memset(slotdefs_dups, 0, sizeof(slotdefs_dups));
