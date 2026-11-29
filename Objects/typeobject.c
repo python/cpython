@@ -12412,6 +12412,8 @@ slots_are_generic(PyTypeObject *type, PyObject *name, const uint8_t *dups,
         if (!overrides && !slots_are_generic(subclass, name, dups, refs)) {
             return 0;
         }
+        // Iterating is only safe if TYPE_LOCK was never released.
+        assert(lookup_tp_subclasses(type) == subclasses);
     }
     return 1;
 }
