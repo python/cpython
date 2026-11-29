@@ -1157,7 +1157,7 @@ bytearray___init___impl(PyByteArrayObject *self, PyObject *arg,
         if (rc <= 0) {
             return rc;
         }
-        /* An item is not an exact int: go through the slow path */
+        // This is not a sequence of exact ints, going to slow path
     }
     /* Get the iterator */
     it = PyObject_GetIter(arg);
