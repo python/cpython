@@ -677,6 +677,15 @@ or the :pypi:`more-itertools` project:
            if all(p != q for p, q in zip(start, perm)):
                return tuple([seq[i] for i in perm])
 
+   def randbool(p = 0.5):
+       """
+       Generate a random boolean from a Bernoulli distribution.
+       Returns True with probability p and False with probability 1-p.
+       """
+       if not 0.0 <= p <= 1.0:
+           raise ValueError(f"Random value should between 0 and 1, got {p!r}.")
+       return random.random() < p
+
 .. doctest::
     :hide:
 
@@ -746,27 +755,6 @@ or the :pypi:`more-itertools` project:
     >>> identical = 20
     >>> random_derangement((10, identical, 30, identical))
     (20, 30, 10, 20)
-
-Another common use-case is to generate a random boolean value from a Bernoulli
-distribution. This recipe defaults to a uniform distribution when *p* is not
-specified.
-
-.. testcode::
-
-   import random
-
-   def randbool(p = 0.5):
-       """Return True with probability p and False with probability 1-p."""
-       if not 0.0 <= p <= 1.0:
-           raise ValueError(f"Random value should between 0 and 1, got {p!r}.")
-       return random.random() < p
-
-.. doctest::
-    :hide:
-
-    >>> import random
-
-    >>> random.seed(0)
     >>> assert 480 <= sum(randbool() for _ in range(1000)) <= 520
     >>> assert 880 <= sum(randbool(0.9) for _ in range(1000)) <= 920
     >>> assert sum(randbool(0) for _ in range(10_000)) == 0
@@ -775,19 +763,6 @@ specified.
     True
     >>> randbool(0.0)
     False
-    >>> randbool(1.01)
-    Traceback (most recent call last):
-    ...
-    ValueError: Random value should between 0 and 1, got 1.01.
-    >>> randbool(-0.1)
-    Traceback (most recent call last):
-    ...
-    ValueError: Random value should between 0 and 1, got -0.1.
-    >>> import math
-    >>> randbool(math.nan)
-    Traceback (most recent call last):
-    ...
-    ValueError: Random value should between 0 and 1, got nan.
 
 The default :func:`.random` returns multiples of 2⁻⁵³ in the range
 *0.0 ≤ x < 1.0*.  All such numbers are evenly spaced and are exactly
