@@ -63,8 +63,12 @@
 #ifdef USE_ZLIB_CRC32
 #  include "zlib.h"
 #endif
-#if defined(__x86_64__) && defined(__GNUC__)
+#if (defined(__x86_64__) && defined(__GNUC__)) \
+    || (defined(_M_X64) && !defined(_M_ARM64EC))
 #  include <tmmintrin.h>          // SSSE3 intrinsics
+#  ifdef _MSC_VER
+#    include <intrin.h>           // __cpuid()
+#  endif
 #  define BASE64_HAVE_SSSE3 1
 #endif
 
@@ -146,16 +150,40 @@ base64_encode_trio(const unsigned char *in, unsigned char *out,
  * handled here.  Neither kernel reads outside [in, in + in_len) or writes
  * more than the scalar code would for the consumed prefix.
  *
- * SSSE3 is part of x86-64-v2.  A build that does not target it compiles
- * the kernels with a function target attribute and checks the CPU at run
- * time.
+ * SSSE3 is part of x86-64-v2.  A build that does not target it checks the
+ * CPU at run time.  GCC and Clang then need a function target attribute to
+ * compile the kernels; MSVC accepts the intrinsics as they are.
  */
 #  ifdef __SSSE3__
 #    define BASE64_SSSE3_TARGET
 #    define base64_cpu_has_ssse3() 1
 #  else
-#    define BASE64_SSSE3_TARGET __attribute__((target("ssse3")))
-#    define base64_cpu_has_ssse3() __builtin_cpu_supports("ssse3")
+#    if defined(__GNUC__) || defined(__clang__)
+#      define BASE64_SSSE3_TARGET __attribute__((target("ssse3")))
+#    else
+#      define BASE64_SSSE3_TARGET
+#    endif
+#    ifdef _MSC_VER
+/* 0 until CPUID has been asked, then 1 if the CPU has SSSE3 and -1 if not.
+ * __builtin_cpu_supports() is not used with the MSVC runtime, including by
+ * clang-cl, since it needs support from the compiler's runtime library. */
+static int base64_ssse3_state;
+
+static inline int
+base64_cpu_has_ssse3(void)
+{
+    int state = _Py_atomic_load_int_relaxed(&base64_ssse3_state);
+    if (state == 0) {
+        int info[4];
+        __cpuid(info, 1);
+        state = (info[2] & (1 << 9)) ? 1 : -1;      // ECX bit 9: SSSE3
+        _Py_atomic_store_int_relaxed(&base64_ssse3_state, state);
+    }
+    return state > 0;
+}
+#    else
+#      define base64_cpu_has_ssse3() __builtin_cpu_supports("ssse3")
+#    endif
 #  endif
 
 /* Encode groups of 12 bytes into 16 characters.  Every step loads 16
