@@ -4546,11 +4546,8 @@ _testclinic_TestClass_varpos_no_fastcall(PyObject *type, PyObject *args)
     PyObject *return_value = NULL;
     PyObject *__clinic_args = NULL;
 
-    __clinic_args = Py_NewRef(args);
+    __clinic_args = args;
     return_value = _testclinic_TestClass_varpos_no_fastcall_impl((PyTypeObject *)type, __clinic_args);
-
-    /* Cleanup for args */
-    Py_XDECREF(__clinic_args);
 
     return return_value;
 }
@@ -5346,4 +5343,4 @@ exit:
 
     return return_value;
 }
-/*[clinic end generated code: output=9fb766c3bad3159a input=a9049054013a1b77]*/
+/*[clinic end generated code: output=12fa7bb7ca517b40 input=a9049054013a1b77]*/

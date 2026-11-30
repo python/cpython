@@ -50,13 +50,10 @@ _elementtree_SubElement(PyObject *module, PyObject *args, PyObject *kwargs)
     }
     attrib = PyTuple_GET_ITEM(args, 2);
 skip_optional:
-    extra = Py_XNewRef(kwargs);
+    extra = kwargs;
     return_value = _elementtree_SubElement_impl(module, parent, tag, attrib, extra);
 
 exit:
-    /* Cleanup for extra */
-    Py_XDECREF(extra);
-
     return return_value;
 }
 
@@ -1465,4 +1462,4 @@ skip_optional:
 exit:
     return return_value;
 }
-/*[clinic end generated code: output=e592dddd4135fcbc input=a9049054013a1b77]*/
+/*[clinic end generated code: output=a4dd3611779242c3 input=a9049054013a1b77]*/
