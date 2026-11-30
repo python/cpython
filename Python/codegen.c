@@ -996,6 +996,23 @@ _PyCodegen_EnterAnonymousScope(compiler* c, mod_ty mod)
 }
 
 static int
+codegen_load_closure_cells(compiler *c, location loc, PyObject *code_name,
+                           PyObject *names, Py_ssize_t nfree)
+{
+    Py_ssize_t size = PyTuple_GET_SIZE(names);
+    for (Py_ssize_t i = size - nfree; i < size; i++) {
+        /* Bypass com_addop_varname because it will generate
+           LOAD_DEREF but LOAD_CLOSURE is needed.
+        */
+        PyObject *name = PyTuple_GET_ITEM(names, i);
+        int arg = _PyCompile_LookupArg(c, name, code_name, names, nfree);
+        RETURN_IF_ERROR(arg);
+        ADDOP_I(c, loc, LOAD_CLOSURE, arg);
+    }
+    return SUCCESS;
+}
+
+static int
 codegen_make_annotate_function(compiler *c, location loc,
                                PyCodeObject *co)
 {
@@ -1006,16 +1023,8 @@ codegen_make_annotate_function(compiler *c, location loc,
     // - A tuple containing the code object, followed by a number of cell objects.
     ADDOP_LOAD_CONST(c, loc, (PyObject*)co);
     if (co->co_nfreevars) {
-        int i = PyUnstable_Code_GetFirstFree(co);
-        for (; i < co->co_nlocalsplus; ++i) {
-            /* Bypass com_addop_varname because it will generate
-               LOAD_DEREF but LOAD_CLOSURE is needed.
-            */
-            PyObject *name = PyTuple_GET_ITEM(co->co_localsplusnames, i);
-            int arg = _PyCompile_LookupArg(c, co, name);
-            RETURN_IF_ERROR(arg);
-            ADDOP_I(c, loc, LOAD_CLOSURE, arg);
-        }
+        RETURN_IF_ERROR(codegen_load_closure_cells(
+            c, loc, co->co_name, co->co_localsplusnames, co->co_nfreevars));
         ADDOP_I(c, loc, BUILD_TUPLE, co->co_nfreevars + 1);
     }
     return SUCCESS;
@@ -1026,16 +1035,8 @@ codegen_make_closure(compiler *c, location loc,
                      PyCodeObject *co, Py_ssize_t flags)
 {
     if (co->co_nfreevars) {
-        int i = PyUnstable_Code_GetFirstFree(co);
-        for (; i < co->co_nlocalsplus; ++i) {
-            /* Bypass com_addop_varname because it will generate
-               LOAD_DEREF but LOAD_CLOSURE is needed.
-            */
-            PyObject *name = PyTuple_GET_ITEM(co->co_localsplusnames, i);
-            int arg = _PyCompile_LookupArg(c, co, name);
-            RETURN_IF_ERROR(arg);
-            ADDOP_I(c, loc, LOAD_CLOSURE, arg);
-        }
+        RETURN_IF_ERROR(codegen_load_closure_cells(
+            c, loc, co->co_name, co->co_localsplusnames, co->co_nfreevars));
         flags |= MAKE_FUNCTION_CLOSURE;
         ADDOP_I(c, loc, BUILD_TUPLE, co->co_nfreevars);
     }

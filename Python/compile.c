@@ -1060,7 +1060,8 @@ _PyCompile_LookupCellvar(compiler *c, PyObject *name)
 }
 
 int
-_PyCompile_LookupArg(compiler *c, PyCodeObject *co, PyObject *name)
+_PyCompile_LookupArg(compiler *c, PyObject *name, PyObject *code_name,
+                     PyObject *names, Py_ssize_t nfree)
 {
     /* Special case: If a class contains a method with a
      * free variable that has the same name as a method,
@@ -1080,18 +1081,15 @@ _PyCompile_LookupArg(compiler *c, PyCodeObject *co, PyObject *name)
         arg = dict_lookup_arg(c->u->u_metadata.u_freevars, name);
     }
     if (arg == -1 && !PyErr_Occurred()) {
-        PyObject *freevars = _PyCode_GetFreevars(co);
+        Py_ssize_t size = PyTuple_GET_SIZE(names);
+        PyObject *freevars = PyTuple_GetSlice(names, size - nfree, size);
         if (freevars == NULL) {
             PyErr_Clear();
         }
         PyErr_Format(PyExc_SystemError,
             "compiler_lookup_arg(name=%R) with reftype=%d failed in %S; "
             "freevars of code %S: %R",
-            name,
-            reftype,
-            c->u->u_metadata.u_name,
-            co->co_name,
-            freevars);
+            name, reftype, c->u->u_metadata.u_name, code_name, freevars);
         Py_XDECREF(freevars);
         return ERROR;
     }
