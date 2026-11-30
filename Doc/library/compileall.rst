@@ -30,8 +30,10 @@ compile Python sources.
             file ...
 
    Positional arguments are files to compile or directories that contain
-   source files, traversed recursively.  If no argument is given, behave as if
-   the command line was :samp:`-l {<directories from sys.path>}`.
+   source files, traversed recursively. A named input path that does not exist
+   causes a nonzero exit status.
+   If no argument is given, behave as if the command line was
+   :samp:`-l {<directories from sys.path>}`.
 
 .. option:: -l
 
