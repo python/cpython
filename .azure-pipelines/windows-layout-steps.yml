@@ -15,8 +15,6 @@ steps:
   - script: .\python.exe -m test -q -uall -u-cpu -rwW --slowest --timeout=1200 -j0 --junit-xml="$(Build.BinariesDirectory)\test-results-${{ parameters.kind }}.xml" --tempdir "$(Build.BinariesDirectory)\tmp-${{ parameters.kind }}-$(arch)"
     workingDirectory: $(Build.BinariesDirectory)\layout-${{ parameters.kind }}-$(arch)
     displayName: ${{ parameters.kind }} Tests
-    env:
-      PREFIX: $(Build.BinariesDirectory)\layout-${{ parameters.kind }}-$(arch)
 
   - task: PublishTestResults@2
     displayName: Publish ${{ parameters.kind }} Test Results
