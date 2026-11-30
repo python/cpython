@@ -949,7 +949,7 @@ by the :mod:`csv` or :mod:`sqlite3` modules::
     EmployeeRecord = namedtuple('EmployeeRecord', 'name, age, title, department, paygrade')
 
     import csv
-    with open("employees.csv", newline="", encoding="utf-8") as f:
+    with open("employees.csv", newline="") as f:
         for emp in map(EmployeeRecord._make, csv.reader(f)):
             print(emp.name, emp.title)
 
@@ -959,6 +959,7 @@ by the :mod:`csv` or :mod:`sqlite3` modules::
     cursor.execute('SELECT name, age, title, department, paygrade FROM employees')
     for emp in map(EmployeeRecord._make, cursor.fetchall()):
         print(emp.name, emp.title)
+    conn.close()
 
 In addition to the methods inherited from tuples, named tuples support
 three additional methods and two attributes.  To prevent conflicts with
