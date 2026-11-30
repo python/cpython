@@ -4362,15 +4362,9 @@ dict_dict_merge(PyDictObject *mp, PyDictObject *other, int override, PyObject **
         /* a.update(a) or a.update({}); nothing to do */
         return 0;
     if (mp->ma_used == 0) {
-        /* Since the target dict is empty, _PyDict_Contains_KnownHash()
-         * always returns 0.  Setting override to 1
-         * skips the unnecessary test.
-         */
-        override = 1;
-        PyDictKeysObject *okeys = other->ma_keys;
-
         // Copy a combined table directly, compacting deleted entries.
         if (mp->ma_values == NULL && other->ma_values == NULL) {
+            PyDictKeysObject *okeys = other->ma_keys;
             PyDictKeysObject *keys;
             if (other->ma_used == okeys->dk_nentries &&
                 (DK_LOG_SIZE(okeys) == PyDict_LOG_MINSIZE ||
@@ -4391,6 +4385,12 @@ dict_dict_merge(PyDictObject *mp, PyDictObject *other, int override, PyObject **
             ASSERT_CONSISTENT(mp);
             return 0;
         }
+
+        /* Since the target dict is empty, _PyDict_Contains_KnownHash()
+         * always returns 0.  Setting override to 1
+         * skips the unnecessary test.
+         */
+        override = 1;
     }
     /* Do one big resize at the start, rather than
         * incrementally resizing as we insert new items.  Expect
