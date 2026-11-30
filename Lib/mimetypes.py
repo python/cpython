@@ -146,8 +146,10 @@ class MimeTypes:
             url = p.path
         else:
             warnings._deprecated(
-                "Passing a file path to guess_type() is deprecated and will be "
-                "removed in a future version. Use guess_file_type() instead.",
+                "mimetypes.guess_type() with a file path",
+                "Passing a file path to guess_type() is deprecated "
+                "and will be removed in Python {remove}. "
+                "Use guess_file_type() instead.",
                 remove=(3, 21),
                 stacklevel=4,
             )
