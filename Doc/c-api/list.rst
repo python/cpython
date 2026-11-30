@@ -248,8 +248,8 @@ created list.
 
    A list builder object.
 
-   The API is **not thread safe**. To share a builder with multiple threads, a
-   critical section or a lock is needed.
+   The API is **not thread safe**. To share a builder with multiple threads,
+   external synchronization is needed.
 
    The instance must be destroyed by :c:func:`PyListBuilder_Finish` on
    success, or :c:func:`PyListBuilder_Discard` on error.
@@ -293,8 +293,8 @@ created list.
 
 .. c:function:: int PyListBuilder_AppendSteal(PyListBuilder *builder, PyObject *item)
 
-   Similar to :c:func:`PyListBuilder_Append`, but :term:`steals <steal>` the
-   reference to *item*, instead of creating a new :term:`strong reference`.
+   Same as :c:func:`PyListBuilder_Append`, except this function
+   :term:`steals <steal>` the reference to *item*.
 
 .. c:function:: int PyListBuilder_Extend(PyListBuilder *builder, PyObject *iterable)
 
@@ -305,7 +305,9 @@ created list.
    On error, set an exception, leave the builder unchanged, and return ``-1``.
 
    If consuming *iterable* raises an exception, the builder is restored to its
-   previous state: discard added items.
+   previous state, that is, items added by a failed call are discarded.
+   However, note that *iterable* is not reverted: items consumed from an
+   iterator are not added back.
 
 .. c:function:: int PyListBuilder_ExtendArray(PyListBuilder *builder, PyObject *const *items, Py_ssize_t nitem)
 
@@ -317,12 +319,15 @@ created list.
 
    *nitem* must not be negative.
 
-   If resizing the builder fails (memory allocation failure), the builder is
-   restored to its previous state: discard added items.
+   On failure, the builder is restored to its previous state. That is, items
+   added by a failed call are discarded from the builder.
 
 .. c:function:: int PyListBuilder_ExtendArraySteal(PyListBuilder *builder, PyObject *const *items, Py_ssize_t nitem)
 
-   Similar to :c:func:`PyListBuilder_ExtendArray`, but :term:`steal` references
-   instead of copying references.
+   Same as :c:func:`PyListBuilder_ExtendArray`, but :term:`steal` references
+   instead of copying them.
 
-   On error, all *items* references are also cleared.
+   The caller must hold a strong reference to each item in *item*.
+   Both on success and on error, these references are transferred to the builder;
+   the caller must not use them after the call.
+   (To clarify: on error, the references are "lost".)
