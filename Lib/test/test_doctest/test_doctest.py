@@ -3,7 +3,7 @@ Test script for doctest.
 """
 
 from test import support
-from test.support import import_helper
+from test.support import import_helper, os_helper, script_helper
 import doctest
 import functools
 import io
@@ -3752,17 +3752,42 @@ success output for the tests in both files:
 
 We should also check some typical error cases.
 
-Invalid file name:
+Unreadable input files are reported on stderr. Other files are still tested.
+The missing Python file has the same name as an importable module.
 
-    >>> rc, out, err = script_helper.assert_python_failure(
-    ...         '-m', 'doctest', 'nosuchfile')
-    >>> rc, out
+    >>> with temp_dir() as tmpdir:
+    ...     fn = script_helper.make_script(
+    ...         tmpdir, 'later.txt', '>>> 6 * 7\n42\n', omit_suffix=True)
+    ...     rc, out, err = script_helper.assert_python_failure(
+    ...         '-m', 'doctest', '-v', 'os.py', 'missing.txt', fn,
+    ...         __cwd=tmpdir)
+    ...     fast_rc, fast_out, fast_err = script_helper.assert_python_failure(
+    ...         '-m', 'doctest', '-v', '-f', 'missing.txt', fn, __cwd=tmpdir)
+    >>> rc, '1 passed.' in normalize(out)
+    (1, True)
+    >>> print(normalize(err))  # doctest: +ELLIPSIS
+    Cannot read 'os.py': ...
+    Cannot read 'missing.txt': ...
+    Test files read: 1
+    Unreadable files: 2
+    >>> fast_rc, fast_out
     (1, b'')
-    >>> # The exact error message changes depending on the platform.
-    >>> print(normalize(err))                    # doctest: +ELLIPSIS
+    >>> print(normalize(fast_err))  # doctest: +ELLIPSIS
+    Cannot read 'missing.txt': ...
+    Test files read: 0
+    Unreadable files: 1
+
+Errors raised by the module itself still show their traceback.
+
+    >>> with temp_dir() as tmpdir:
+    ...     fn = script_helper.make_script(
+    ...         tmpdir, 'broken', "open('missing-data')")
+    ...     rc, out, err = script_helper.assert_python_failure(
+    ...         '-m', 'doctest', fn, __cwd=tmpdir)
+    >>> print(normalize(err))  # doctest: +ELLIPSIS
     Traceback (most recent call last):
-      ...
-    FileNotFoundError: [Errno ...] ...nosuchfile...
+    ...
+    FileNotFoundError: ...missing-data...
 
 Invalid doctest option:
 
@@ -3774,6 +3799,39 @@ Invalid doctest option:
     usage...invalid...nosuchoption...
 
 """
+
+
+class TestCLIFileErrors(unittest.TestCase):
+    @support.requires_subprocess()
+    @os_helper.skip_unless_working_chmod
+    @os_helper.skip_if_dac_override
+    def test_unreadable_module(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            filename = script_helper.make_script(tmpdir, 'os', '')
+            with os_helper.save_mode(filename):
+                os.chmod(filename, 0)
+                rc, out, err = script_helper.assert_python_failure(
+                    '-m', 'doctest', 'os.py', __cwd=tmpdir)
+        self.assertEqual(rc, 1)
+        self.assertEqual(out, b'')
+        self.assertStartsWith(err, b"Cannot read 'os.py':")
+
+    def test_text_read_error(self):
+        import errno
+        from unittest.mock import mock_open
+
+        source = mock_open()
+        source.return_value.read.side_effect = OSError(errno.EIO,
+                                                       'read failed')
+        with (
+            support.swap_attr(doctest, 'open', source),
+            support.swap_attr(sys, 'argv', ['doctest', 'examples.txt']),
+            support.captured_stderr() as err,
+        ):
+            self.assertEqual(doctest._test(), 1)
+        self.assertEqual(err.getvalue(),
+                         "Cannot read 'examples.txt': read failed\n")
+
 
 def test_no_trailing_whitespace_stripping():
     r"""

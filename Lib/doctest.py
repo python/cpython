@@ -251,8 +251,14 @@ def _load_testfile(filename, package, module_relative, encoding):
             # get_data() opens files as 'rb', so one must do the equivalent
             # conversion as universal newlines would do.
             return TextIOWrapper(BytesIO(file_contents), encoding=encoding, newline=None).read(), filename
-    with open(filename, encoding=encoding) as f:
-        return f.read(), filename
+    try:
+        with open(filename, encoding=encoding) as f:
+            return f.read(), filename
+    except OSError as exc:
+        # A read error can omit the filename even when open() succeeded.
+        if exc.filename is None:
+            exc.filename = filename
+        raise
 
 def _indent(s, indent=4):
     """
@@ -2972,6 +2978,7 @@ __test__ = {"_TestClass": _TestClass,
 
 def _test():
     import argparse
+    import stat
 
     parser = argparse.ArgumentParser(description="doctest runner")
     parser.add_argument('-v', '--verbose', action='store_true', default=False,
@@ -2997,22 +3004,42 @@ def _test():
         options |= OPTIONFLAGS_BY_NAME[option]
     if args.fail_fast:
         options |= FAIL_FAST
-    for filename in testfiles:
-        if filename.endswith(".py"):
-            # It is a module -- insert its dir into sys.path and try to
-            # import it. If it is part of a package, that possibly
-            # won't work because of package imports.
-            dirname, filename = os.path.split(filename)
+    unreadable = failures = 0
+    for count, filename in enumerate(testfiles, 1):
+        is_module = filename.endswith(".py")
+        try:
+            if is_module:
+                # Import can use a cached module or bytecode without opening
+                # the requested source file.
+                if not stat.S_ISREG(os.stat(filename).st_mode):
+                    raise OSError(None, 'not a regular file', filename)
+                with open(filename, 'rb'):
+                    pass
+            else:
+                failures, _ = testfile(filename, module_relative=False,
+                                       verbose=verbose, optionflags=options)
+        except OSError as exc:
+            if exc.filename != filename:
+                raise
+            print(f"Cannot read {filename!r}: {exc.strerror}", file=sys.stderr)
+            unreadable += 1
+            if options & FAIL_FAST:
+                break
+            continue
+        if is_module:
+            dirname, basename = os.path.split(filename)
             sys.path.insert(0, dirname)
-            m = __import__(filename[:-3])
-            del sys.path[0]
+            try:
+                m = __import__(basename[:-3])
+            finally:
+                del sys.path[0]
             failures, _ = testmod(m, verbose=verbose, optionflags=options)
-        else:
-            failures, _ = testfile(filename, module_relative=False,
-                                     verbose=verbose, optionflags=options)
         if failures:
-            return 1
-    return 0
+            break
+    if unreadable and len(testfiles) > 1:
+        print(f"Test files read: {count - unreadable}", file=sys.stderr)
+        print(f"Unreadable files: {unreadable}", file=sys.stderr)
+    return 1 if failures or unreadable else 0
 
 
 if __name__ == "__main__":

@@ -1,0 +1,2 @@
+The :mod:`doctest` command-line interface reports unreadable input files
+and runs the remaining files unless ``--fail-fast`` is given.

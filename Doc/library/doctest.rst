@@ -253,6 +253,10 @@ The :mod:`!doctest` module can be invoked as a script from the command line:
 
    python -m doctest [-v] [-o OPTION] [-f] file [file ...]
 
+If an input file cannot be read, :mod:`!doctest` reports it on standard
+error, continues with the remaining files, and exits with a nonzero status.
+With ``-f``, it stops at the first unreadable file or failing example.
+
 .. program:: doctest
 
 .. option:: -v, --verbose
