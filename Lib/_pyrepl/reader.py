@@ -253,7 +253,13 @@ class Reader:
             num_common_lines = len(self.line_end_offsets)
             while num_common_lines > 0:
                 offset = self.line_end_offsets[num_common_lines - 1]
-                if earliest_common_pos > offset:
+                previous_offset = (
+                    self.line_end_offsets[num_common_lines - 2]
+                    if num_common_lines > 1 else 0
+                )
+                # Prompt-only rows consume no input and must be redrawn
+                # together with the input row that follows them.
+                if earliest_common_pos > offset > previous_offset:
                     break
                 num_common_lines -= 1
             else:

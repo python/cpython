@@ -1,0 +1,2 @@
+Fix repeated multiline prompts in the :term:`REPL` when typing or deleting
+characters, while preserving the screen refresh cache.

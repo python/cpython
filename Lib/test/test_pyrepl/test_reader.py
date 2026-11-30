@@ -20,6 +20,53 @@ colors = {overrides.get(k, k[0].lower()): v for k, v in default_theme.syntax.ite
 
 @force_not_colorized_test_class
 class TestReader(ScreenEqualMixin, TestCase):
+    def test_calc_screen_multiline_prompt(self):
+        # gh-127068: prompt-only rows must not be reused on their own.
+        for prompt in ("word\n", "word\n> ", "\n> ", "first\nsecond\n> "):
+            for width in (80, 10):
+                with self.subTest(prompt=prompt, width=width):
+                    reader = prepare_reader(prepare_console([], width=width))
+                    reader.get_prompt = lambda *args: prompt
+                    reader.can_colorize = False
+                    reader.refresh()
+                    for char in "hello":
+                        reader.insert(char)
+                        reader.refresh()
+                        self.assert_screen_equal(reader, prompt + reader.get_unicode())
+                    for _ in "hello":
+                        reader.do_cmd(("backspace", ["\x7f"]))
+                        self.assert_screen_equal(reader, prompt + reader.get_unicode())
+
+    def test_calc_screen_multiline_prompt_keeps_cache(self):
+        reader = prepare_reader(prepare_console([]))
+        reader.get_prompt = MagicMock(return_value="word\n> ")
+        reader.can_colorize = False
+        reader.insert("first\nsecond")
+        reader.refresh()
+        reader.get_prompt.reset_mock()
+
+        reader.insert("x")
+        reader.refresh()
+
+        self.assert_screen_equal(reader, "word\n> first\nword\n> secondx")
+        reader.get_prompt.assert_called_once()
+
+    def test_calc_screen_multiline_prompt_wrap(self):
+        reader = prepare_reader(prepare_console([], width=10))
+        reader.get_prompt = lambda *args: "word\n> "
+        reader.can_colorize = False
+        reader.insert("abcdefghijk")
+        reader.refresh()
+        self.assert_screen_equal(reader, "word\n> abcdefg\\\nhijk")
+
+        reader.insert("l")
+        reader.refresh()
+        self.assert_screen_equal(reader, "word\n> abcdefg\\\nhijkl")
+
+        for _ in "hijkl":
+            reader.do_cmd(("backspace", ["\x7f"]))
+        self.assert_screen_equal(reader, "word\n> abcdefg")
+
     def test_calc_screen_wrap_simple(self):
         events = code_to_events(10 * "a")
         reader, _ = handle_events_narrow_console(events)
