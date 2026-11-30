@@ -3587,6 +3587,73 @@ class _TestPoolTermination(BaseTestCase):
             pending.get(0)
 
     @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
+    def test_terminate_while_result_callback_waits(self):
+        started = threading.Event()
+        joining = threading.Event()
+
+        with self.Pool(1) as pool:
+            result_handler_join = pool._result_handler.join
+
+            def join_result_handler():
+                joining.set()
+                result_handler_join()
+
+            def callback(_):
+                started.set()
+                self.assertTrue(joining.wait(support.SHORT_TIMEOUT))
+                pool.terminate()
+                with self.assertRaisesRegex(RuntimeError, 'Pool has been terminated'):
+                    pending.get(0.5)
+
+            completed = pool.apply_async(sqr, (2,), callback=callback)
+            pending = pool.apply_async(time.sleep, (support.LONG_TIMEOUT,))
+            self.assertTrue(started.wait(support.SHORT_TIMEOUT))
+            with unittest.mock.patch.object(
+                pool._result_handler, 'join', join_result_handler
+            ):
+                pool.terminate()
+
+            self.assertEqual(completed.get(0), 4)
+            self.assertTrue(pending.ready())
+
+    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
+    def test_terminate_during_map_result_publication(self):
+        from multiprocessing.pool import MapResult
+
+        publishing = threading.Event()
+        joining = threading.Event()
+        set_result = MapResult._set
+
+        def publish_chunk(result, index, value):
+            publishing.set()
+            if not joining.wait(support.SHORT_TIMEOUT):
+                raise AssertionError('The terminator did not reach the join')
+            set_result(result, index, value)
+
+        with self.Pool(1) as pool:
+            result_handler_join = pool._result_handler.join
+
+            def join_result_handler():
+                try:
+                    self.assertFalse(mapped.ready())
+                finally:
+                    joining.set()
+                result_handler_join()
+
+            with unittest.mock.patch.object(MapResult, '_set', publish_chunk):
+                mapped = pool.map_async(
+                    time.sleep, [0, support.LONG_TIMEOUT], chunksize=1,
+                )
+                self.assertTrue(publishing.wait(support.SHORT_TIMEOUT))
+                with unittest.mock.patch.object(
+                    pool._result_handler, 'join', join_result_handler
+                ):
+                    pool.terminate()
+
+            with self.assertRaisesRegex(RuntimeError, 'Pool has been terminated'):
+                mapped.get(0)
+
+    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
     def test_terminate_during_map_submission(self):
         with self.Pool(1) as pool:
             def inputs():

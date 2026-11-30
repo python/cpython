@@ -156,34 +156,53 @@ class _PoolCache(dict):
     """
     def __init__(self, /, *args, notifier=None, **kwds):
         self.notifier = notifier
-        self._async_registration_lock = threading.Lock()
+        self._async_lock = threading.Lock()
         self._accept_async_results = True
+        self._publishing = {}
         super().__init__(*args, **kwds)
 
     def register_async_result(self, result):
-        with self._async_registration_lock:
+        with self._async_lock:
             if not self._accept_async_results:
                 raise ValueError("Pool not running")
             self[result._job] = result
 
-    def stop_async_submissions(self):
-        with self._async_registration_lock:
+    def cancel_async_results(self):
+        with self._async_lock:
             self._accept_async_results = False
-
-    def cancel_async_results(self, *, except_job=None):
-        for job, result in self.copy().items():
-            if job != except_job and isinstance(result, ApplyResult):
-                # The worker handler was already notified to stop.
+            abandoned = [
                 self.pop(job)
-                result._cancel()
+                for job, result in self.copy().items()
+                if isinstance(result, ApplyResult) and job not in self._publishing
+            ]
+        for result in abandoned:
+            result._cancel()
 
     def publish(self, job, index, value):
-        thread = threading.current_thread()
-        thread._publishing_pool_job = job
+        with self._async_lock:
+            result = self[job]
+            is_async = isinstance(result, ApplyResult)
+            if is_async:
+                if not self._accept_async_results:
+                    return
+                self._publishing[job] = self._publishing.get(job, 0) + 1
         try:
-            self[job]._set(index, value)
+            result._set(index, value)
         finally:
-            del thread._publishing_pool_job
+            if is_async:
+                self._finish_publication(job)
+
+    def _finish_publication(self, job):
+        abandoned = None
+        with self._async_lock:
+            self._publishing[job] -= 1
+            if self._publishing[job] == 0:
+                del self._publishing[job]
+                if not self._accept_async_results:
+                    # An interrupted map may still have outstanding chunks.
+                    abandoned = self.pop(job, None)
+        if abandoned is not None:
+            abandoned._cancel()
 
     def __delitem__(self, item):
         super().__delitem__(item)
@@ -268,18 +287,17 @@ class Pool(object):
 
 
         self._task_handler = threading.Thread(
-            target=Pool._run_handler,
-            args=(self._cache, Pool._handle_tasks, self._taskqueue,
-                  self._quick_put, self._outqueue, self._pool)
+            target=Pool._handle_tasks,
+            args=(self._taskqueue, self._quick_put, self._outqueue,
+                  self._pool, self._cache)
             )
         self._task_handler.daemon = True
         self._task_handler._state = RUN
         self._task_handler.start()
 
         self._result_handler = threading.Thread(
-            target=Pool._run_handler,
-            args=(self._cache, Pool._handle_results, self._outqueue,
-                  self._quick_get)
+            target=Pool._handle_results,
+            args=(self._outqueue, self._quick_get, self._cache)
             )
         self._result_handler.daemon = True
         self._result_handler._state = RUN
@@ -572,15 +590,6 @@ class Pool(object):
         util.debug('worker handler exiting')
 
     @staticmethod
-    def _run_handler(cache, target, *args):
-        try:
-            target(*args, cache)
-        finally:
-            thread = threading.current_thread()
-            if getattr(thread, '_cancel_pending_results', False):
-                cache.cancel_async_results()
-
-    @staticmethod
     def _handle_tasks(taskqueue, put, outqueue, pool, cache):
         thread = threading.current_thread()
 
@@ -743,7 +752,6 @@ class Pool(object):
                         taskqueue_buffersize_semaphores):
         # this is guaranteed to only be called once
         util.debug('finalizing pool')
-        cache.stop_async_submissions()
 
         # Notify that the worker_handler state has been changed so the
         # _handle_workers loop can be unblocked (and exited) in order to
@@ -752,6 +760,11 @@ class Pool(object):
         change_notifier.put(None)
 
         task_handler._state = TERMINATE
+
+        # A callback may be waiting for another result. Settle abandoned
+        # results before waiting for any handler to finish.
+        cache.cancel_async_results()
+
         # Release all semaphores to wake up task_handler to stop.
         for buffersize_sema in tuple(taskqueue_buffersize_semaphores):
             buffersize_sema.release()
@@ -789,16 +802,6 @@ class Pool(object):
         util.debug('joining result handler')
         if current_thread is not result_handler:
             result_handler.join()
-
-        # A callback may be publishing a result on the terminating thread.
-        # Leave that result alone until its handler exits, but wake waiters
-        # on other results now, including the callback itself.
-        publishing_job = None
-        if current_thread in (task_handler, result_handler):
-            publishing_job = getattr(current_thread, '_publishing_pool_job',
-                                     None)
-            current_thread._cancel_pending_results = publishing_job is not None
-        cache.cancel_async_results(except_job=publishing_job)
 
         if pool and hasattr(pool[0], 'terminate'):
             util.debug('joining pool workers')
