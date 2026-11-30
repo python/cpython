@@ -4460,7 +4460,7 @@ PyListBuilder_Create(Py_ssize_t size)
 #if _PyListBuilder_INIT_ITEMS
     // In debug mode, set all items to NULL to be able to check that they are
     // non-NULL in PyListBuilder_Finish().
-    if (1 <= size) {
+    if (0 < size) {
         memset(_PyList_CAST(list)->ob_item, 0, size * sizeof(PyObject*));
     }
 #endif
@@ -4748,7 +4748,9 @@ PyListBuilder_ExtendArraySteal(PyListBuilder *builder,
     int res = listbuilder_extend_array(builder, items, nitem, 1);
     if (res < 0) {
         for (Py_ssize_t index = 0; index < nitem; index++) {
-            Py_DECREF(items[index]);
+            // In debug mode, PyListBuilder_ExtendArraySteal() raises
+            // SystemError if an item is NULL
+            Py_XDECREF(items[index]);
         }
     }
     return res;

@@ -233,9 +233,8 @@ builder_extend(PyObject *self_raw, PyObject *iterable)
 }
 
 
-// Test PyListBuilder_ExtendArray()
 static PyObject*
-builder_extend_array(PyObject *self_raw, PyObject *tuple)
+builder_extend_array_impl(PyObject *self_raw, PyObject *tuple, int steal)
 {
     BuilderObject *self = (BuilderObject *)self_raw;
     if (builder_check(self) < 0) {
@@ -250,38 +249,55 @@ builder_extend_array(PyObject *self_raw, PyObject *tuple)
     PyObject **items = &PyTuple_GET_ITEM(tuple, 0);
     Py_ssize_t len = PyTuple_GET_SIZE(tuple);
 
-    if (PyListBuilder_ExtendArray(self->builder, items, len) < 0) {
+    // Copy the array to replace None with NULL
+    PyObject **array = PyMem_Malloc(len * sizeof(PyObject*));
+    if (array == NULL) {
+        PyErr_NoMemory();
+        return NULL;
+    }
+    for (Py_ssize_t i = 0; i < len; i++) {
+        PyObject *item = items[i];
+        if (item != Py_None) {
+            if (!steal) {
+                array[i] = item;
+            }
+            else {
+                array[i] = Py_NewRef(item);
+            }
+        }
+        else {
+            array[i] = NULL;
+        }
+    }
+
+    int res;
+    if (!steal) {
+        res = PyListBuilder_ExtendArray(self->builder, array, len);
+    }
+    else {
+        res = PyListBuilder_ExtendArraySteal(self->builder, array, len);
+    }
+    PyMem_Free(array);
+    if (res < 0) {
         return NULL;
     }
     Py_RETURN_NONE;
 }
 
 
+// Test PyListBuilder_ExtendArray()
+static PyObject*
+builder_extend_array(PyObject *self, PyObject *tuple)
+{
+    return builder_extend_array_impl(self, tuple, 0);
+}
+
+
 // Test PyListBuilder_ExtendArraySteal()
 static PyObject*
-builder_extend_array_steal(PyObject *self_raw, PyObject *tuple)
+builder_extend_array_steal(PyObject *self, PyObject *tuple)
 {
-    BuilderObject *self = (BuilderObject *)self_raw;
-    if (builder_check(self) < 0) {
-        return NULL;
-    }
-
-    if (!PyTuple_Check(tuple)) {
-        PyErr_Format(PyExc_TypeError,
-                     "expect tuple, got %T", tuple);
-        return NULL;
-    }
-    PyObject **items = &PyTuple_GET_ITEM(tuple, 0);
-    Py_ssize_t len = PyTuple_GET_SIZE(tuple);
-
-    for (Py_ssize_t i = 0; i < len; i++) {
-        Py_INCREF(items[i]);
-    }
-
-    if (PyListBuilder_ExtendArraySteal(self->builder, items, len) < 0) {
-        return NULL;
-    }
-    Py_RETURN_NONE;
+    return builder_extend_array_impl(self, tuple, 1);
 }
 
 

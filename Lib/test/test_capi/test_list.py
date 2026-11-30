@@ -434,6 +434,15 @@ class ListBuilderTests(unittest.TestCase):
         extend(items)
         self.list_equal(builder.finish(), items)
 
+        if method != 'extend' and support.Py_DEBUG:
+            items = (object(), object(), NULL)
+            builder = self.create_builder(0)
+            extend = getattr(builder, method)
+            with self.assertRaises(SystemError):
+                extend(items)
+            # On error, added items are discarded
+            self.list_equal(builder.finish(), [])
+
     def test_extend(self):
         # Test PyListBuilder_Extend()
         self.check_extend('extend')
