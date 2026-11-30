@@ -3183,6 +3183,19 @@ class TestType(unittest.TestCase):
         A.__firstlineno__ = 43
         self.assertEqual(A.__dict__['__firstlineno__'], 43)
 
+    def test_type_firstlineno_metaclass_module(self):
+        # gh-162572: the metaclass's own __module__ is found before
+        # type.__module__ when setting the attribute.
+        class M(type):
+            pass
+        A = M('A', (), {'__firstlineno__': 42})
+        self.assertEqual(A.__dict__['__firstlineno__'], 42)
+        A.__module__ = 'testmodule'
+        self.assertEqual(A.__module__, 'testmodule')
+        self.assertNotIn('__firstlineno__', A.__dict__)
+        A.__firstlineno__ = 43
+        self.assertEqual(A.__dict__['__firstlineno__'], 43)
+
     def test_type_typeparams(self):
         class A[T]:
             pass

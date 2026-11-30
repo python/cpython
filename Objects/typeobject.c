@@ -6850,6 +6850,14 @@ type_setattro(PyObject *self, PyObject *name, PyObject *value)
         Py_DECREF(refs.types[i]);
     }
 #endif
+    if (res == 0 && _PyUnicode_Equal(name, &_Py_ID(__module__))) {
+        // A __module__ attribute of the metaclass hides type_set_module(),
+        // so remove __firstlineno__ here as well.
+        PyType_Modified(type);
+        if (PyDict_Pop(dict, &_Py_ID(__firstlineno__), NULL) < 0) {
+            res = -1;
+        }
+    }
 
 done:
     Py_DECREF(name);
