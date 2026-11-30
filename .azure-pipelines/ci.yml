@@ -44,5 +44,5 @@ jobs:
       kind: embed
   - template: ./windows-layout-steps.yml
     parameters:
-      kind: appx
+      kind: pymanager
       fulltest: true
