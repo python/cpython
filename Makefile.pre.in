@@ -1035,7 +1035,10 @@ pybuilddir.txt: $(PYTHON_FOR_BUILD_DEPS)
 	fi
 
 $(BUILD_DETAILS): pybuilddir.txt
-	$(RUNSHARED_FOR_BUILD) $(PYTHON_FOR_BUILD) -m sysconfig._build_details --relative-paths `cat pybuilddir.txt`/$(BUILD_DETAILS)
+	$(RUNSHARED_FOR_BUILD) $(PYTHON_FOR_BUILD) -m sysconfig._build_details \
+		--relative-paths \
+		--calculate-system-install-path \
+		`cat pybuilddir.txt`/$(BUILD_DETAILS)
 
 # Build static library
 $(LIBRARY): $(LIBRARY_OBJS)

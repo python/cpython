@@ -403,31 +403,59 @@ BuildDetails: _BuildDetailsProtocol = BuildDetailsV1
 # Generation/CLI helpers.
 
 
-def generate(path: _PathType, relative_paths=False) -> None:
-    """Generates build-details.json for the current interpreter."""
+def generate(
+    output_path: _PathType,
+    install_path: _PathType | None = None,
+    relative_paths=False,
+) -> None:
+    """Generates build-details.json for the current interpreter.
+
+    **install_path** allows overwriting the intended installation path. The file
+    will still be written to **output_path**, but `base_prefix` will be relative
+    to **install_path**. This is helpful when separting the build and install
+    steps. If **install_path** is not specified, it will default to
+    **output_path**.
+    """
     data = BuildDetails.from_interpreter()
+
+    if not install_path:
+        install_path = output_path
 
     if relative_paths:
         data = data.as_relocatable()
         # If relative_paths is enabled, we also make base_prefix relative.
-        data.base_prefix = data.base_prefix.relative_to(path)
+        data.base_prefix = data.base_prefix.relative_to(install_path, walk_up=True)
 
-    with open(path, 'w', encoding='utf-8') as f:
+    with open(output_path, 'w', encoding='utf-8') as f:
         f.write(data.as_json() + '\n')
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(exit_on_error=False)
-    parser.add_argument('location')
+    parser.add_argument('output_path')
     parser.add_argument(
         '--relative-paths',
         action='store_true',
         help='Whether to specify paths as absolute, or as relative paths to ``base_prefix``.',
     )
+    install_path_group = parser.add_mutually_exclusive_group()
+    install_path_group.add_argument(
+        '--install-path',
+        nargs=1,
+        help='Overwrite the intended instalation path. Used when calculating a relative value for ``base_prefix``.',
+    )
+    install_path_group.add_argument(
+        '--calculate-system-install-path',
+        action='store_true',
+        help='Calculate the install path for the system build-details.json file, and use that value.',
+    )
 
     args = parser.parse_args()
 
-    generate(args.location, args.relative_paths)
+    if args.calculate_system_install_path:
+        args.install_path = os.path.join(sysconfig.get_path('stdlib'), 'build-details.json')
+
+    generate(args.output_path, args.install_path, args.relative_paths)
 
 
 if __name__ == '__main__':
