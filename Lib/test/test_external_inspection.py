@@ -14,6 +14,7 @@ from unittest.mock import ANY
 from test.support import (
     os_helper,
     SHORT_TIMEOUT,
+    bigmemtest,
     busy_retry,
     requires_gil_enabled,
     requires_remote_subprocess_debugging,
@@ -543,6 +544,41 @@ class TestSelfStackTrace(RemoteInspectionTestBase):
         stacks = asyncio.run(main())
         self.assertIn(["to_thread", "sub_worker"], stacks)
         self.assertIn(["sleep", "main_worker"], stacks)
+
+    @skip_if_not_supported
+    @requires_subinterpreters
+    def test_all_awaited_by_covers_lingering_subinterpreter_tasks(self):
+        def create_task():
+            import asyncio
+            import atexit
+
+            runner = asyncio.Runner()
+            atexit.register(runner.close)
+            runner.get_loop().create_task(asyncio.sleep(0), name="sub_task")
+
+        interp = interpreters.create()
+        self.addCleanup(interp.close)
+        interp.call(create_task)
+        self.addCleanup(interpreters.create().close)
+
+        snapshot = RemoteUnwinder(os.getpid()).get_all_awaited_by()
+        self.assertEqual(
+            [(info.thread_id, task.task_name)
+             for info in snapshot for task in info.awaited_by],
+            [(0, "sub_task")],
+        )
+
+    @skip_if_not_supported
+    @requires_subinterpreters
+    @bigmemtest(size=256, memuse=8 * 2**20, dry_run=False)
+    def test_all_awaited_by_interpreter_limit(self, limit):
+        for _ in range(limit - 1):
+            self.addCleanup(interpreters.create().close)
+        RemoteUnwinder(os.getpid()).get_all_awaited_by()
+
+        self.addCleanup(interpreters.create().close)
+        with self.assertRaisesRegex(RuntimeError, "Interpreter list exceeds"):
+            RemoteUnwinder(os.getpid()).get_all_awaited_by()
 
     @skip_if_not_supported
     def test_recursive_coroutine_stack_is_not_truncated(self):

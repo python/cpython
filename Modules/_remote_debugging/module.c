@@ -621,6 +621,12 @@ iterate_unwinder_interpreters(
             return -1;
         }
     }
+    if (interp != 0) {
+        PyErr_Format(PyExc_RuntimeError,
+                     "Interpreter list exceeds the limit of %d",
+                     MAX_INTERPRETERS);
+        return -1;
+    }
     return 0;
 }
 
