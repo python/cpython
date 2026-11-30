@@ -4493,17 +4493,10 @@ PyListBuilder_Finish(PyListBuilder *builder)
     // Shrink the list if the allocated size is greater than the double size.
     // For example, if PyListBuilder_Create() argument overestimated the final
     // size.
-    if (Py_SIZE(list) < (list->allocated >> 1)
-        && list->allocated > LIST_SMALL_ALLOCATED)
-    {
-        if (list_resize(list, Py_SIZE(list)) < 0) {
-            // This case cannot happen: list_resize() never fails when
-            // shrinking
-            PyListBuilder_Discard(builder);
-            return NULL;
-        }
-        // Note: cannot test that list->allocated changed in debug mode, since
-        // it's left unchanged on memory allocation failure.
+    if (list_resize(list, Py_SIZE(list)) < 0) {
+        // This case cannot happen: list_resize() never fails when shrinking
+        PyListBuilder_Discard(builder);
+        return NULL;
     }
 
 #if _PyListBuilder_INIT_ITEMS

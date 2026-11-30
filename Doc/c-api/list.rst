@@ -237,8 +237,9 @@ PyListBuilder
 The :c:type:`PyListBuilder` API can be used to create a Python :class:`list`
 object.
 
-On Free Threading, it's more efficient than the ``PyList`` C API to create a
-:class:`list`, because it can avoid the critical section on the created list.
+On the free-threaded build, it's more efficient than the ``PyList`` C API to
+create a :class:`list`, because it can avoid the critical section on the
+created list.
 
 .. versionadded:: next
 
