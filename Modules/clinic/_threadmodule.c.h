@@ -6,7 +6,6 @@ preserve
 #  include "pycore_gc.h"          // PyGC_Head
 #  include "pycore_runtime.h"     // _Py_ID()
 #endif
-#include "pycore_abstract.h"      // _PyNumber_IndexAsSsize_t()
 #include "pycore_modsupport.h"    // _PyArg_CheckPositional()
 
 static PyObject *
@@ -1066,7 +1065,7 @@ _thread_stack_size(PyObject *module, PyObject *const *args, Py_ssize_t nargs)
     if (nargs < 1) {
         goto skip_optional;
     }
-    new_size = _PyNumber_IndexAsSsize_t(args[0]);
+    new_size = PyNumber_AsSsize_t(args[0], PyExc_OverflowError);
     if (new_size == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -1264,4 +1263,4 @@ exit:
 #endif /* !defined(_THREAD_SET_NAME_METHODDEF) */
 #define _THREAD__THREADHANDLE_IDENT_GETSETDEF {"ident", (getter)_thread__ThreadHandle_ident_get, (setter)NULL, NULL},
 
-/*[clinic end generated code: output=a3fd9715e7373886 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=760b0251ceee4ff5 input=a9049054013a1b77]*/

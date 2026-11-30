@@ -6,7 +6,6 @@ preserve
 #  include "pycore_gc.h"          // PyGC_Head
 #  include "pycore_runtime.h"     // _Py_ID()
 #endif
-#include "pycore_abstract.h"      // _PyNumber_IndexAsSsize_t()
 #include "pycore_modsupport.h"    // _PyArg_CheckPositional()
 #include "pycore_unicodeobject.h" // _PyUnicode_AsUTF8NoNUL()
 
@@ -775,7 +774,7 @@ _elementtree_Element_insert(PyObject *self, PyObject *const *args, Py_ssize_t na
     if (!_PyArg_CheckPositional("insert", nargs, 2, 2)) {
         goto exit;
     }
-    index = _PyNumber_IndexAsSsize_t(args[0]);
+    index = PyNumber_AsSsize_t(args[0], PyExc_OverflowError);
     if (index == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -1466,4 +1465,4 @@ skip_optional:
 exit:
     return return_value;
 }
-/*[clinic end generated code: output=3d797b881a93154b input=a9049054013a1b77]*/
+/*[clinic end generated code: output=e592dddd4135fcbc input=a9049054013a1b77]*/

@@ -6,7 +6,6 @@ preserve
 #  include "pycore_gc.h"          // PyGC_Head
 #  include "pycore_runtime.h"     // _Py_ID()
 #endif
-#include "pycore_abstract.h"      // _PyNumber_IndexAsSsize_t()
 #include "pycore_modsupport.h"    // _PyArg_UnpackKeywords()
 
 PyDoc_STRVAR(stringlib_expandtabs__doc__,
@@ -101,7 +100,7 @@ stringlib_ljust(PyObject *self, PyObject *const *args, Py_ssize_t nargs)
     if (!_PyArg_CheckPositional("ljust", nargs, 1, 2)) {
         goto exit;
     }
-    width = _PyNumber_IndexAsSsize_t(args[0]);
+    width = PyNumber_AsSsize_t(args[0], PyExc_OverflowError);
     if (width == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -163,7 +162,7 @@ stringlib_rjust(PyObject *self, PyObject *const *args, Py_ssize_t nargs)
     if (!_PyArg_CheckPositional("rjust", nargs, 1, 2)) {
         goto exit;
     }
-    width = _PyNumber_IndexAsSsize_t(args[0]);
+    width = PyNumber_AsSsize_t(args[0], PyExc_OverflowError);
     if (width == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -225,7 +224,7 @@ stringlib_center(PyObject *self, PyObject *const *args, Py_ssize_t nargs)
     if (!_PyArg_CheckPositional("center", nargs, 1, 2)) {
         goto exit;
     }
-    width = _PyNumber_IndexAsSsize_t(args[0]);
+    width = PyNumber_AsSsize_t(args[0], PyExc_OverflowError);
     if (width == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -283,7 +282,7 @@ stringlib_zfill(PyObject *self, PyObject *arg)
     PyObject *return_value = NULL;
     Py_ssize_t width;
 
-    width = _PyNumber_IndexAsSsize_t(arg);
+    width = PyNumber_AsSsize_t(arg, PyExc_OverflowError);
     if (width == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -292,4 +291,4 @@ stringlib_zfill(PyObject *self, PyObject *arg)
 exit:
     return return_value;
 }
-/*[clinic end generated code: output=75c521d89a08ddf4 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=73e46317dbfbb715 input=a9049054013a1b77]*/

@@ -6,7 +6,6 @@ preserve
 #  include "pycore_gc.h"          // PyGC_Head
 #  include "pycore_runtime.h"     // _Py_ID()
 #endif
-#include "pycore_abstract.h"      // _PyNumber_IndexAsSsize_t()
 #include "pycore_long.h"          // _PyLong_UnsignedInt_Converter()
 #include "pycore_modsupport.h"    // _PyArg_UnpackKeywords()
 
@@ -91,7 +90,7 @@ skip_optional_pos:
     if (!noptargs) {
         goto skip_optional_kwonly;
     }
-    max_threads = _PyNumber_IndexAsSsize_t(args[2]);
+    max_threads = PyNumber_AsSsize_t(args[2], PyExc_OverflowError);
     if (max_threads == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -254,7 +253,7 @@ skip_optional_pos:
     if (!noptargs) {
         goto skip_optional_kwonly;
     }
-    max_threads = _PyNumber_IndexAsSsize_t(args[3]);
+    max_threads = PyNumber_AsSsize_t(args[3], PyExc_OverflowError);
     if (max_threads == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -407,7 +406,7 @@ skip_optional_pos:
     if (!noptargs) {
         goto skip_optional_kwonly;
     }
-    max_threads = _PyNumber_IndexAsSsize_t(args[4]);
+    max_threads = PyNumber_AsSsize_t(args[4], PyExc_OverflowError);
     if (max_threads == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -536,7 +535,7 @@ skip_optional_pos:
     if (!noptargs) {
         goto skip_optional_kwonly;
     }
-    max_threads = _PyNumber_IndexAsSsize_t(args[4]);
+    max_threads = PyNumber_AsSsize_t(args[4], PyExc_OverflowError);
     if (max_threads == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -750,4 +749,4 @@ exit:
 #ifndef FAULTHANDLER__RAISE_EXCEPTION_METHODDEF
     #define FAULTHANDLER__RAISE_EXCEPTION_METHODDEF
 #endif /* !defined(FAULTHANDLER__RAISE_EXCEPTION_METHODDEF) */
-/*[clinic end generated code: output=9bf8442c4c067e73 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=c6d571cab841dff3 input=a9049054013a1b77]*/

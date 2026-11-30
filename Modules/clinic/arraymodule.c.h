@@ -2,7 +2,6 @@
 preserve
 [clinic start generated code]*/
 
-#include "pycore_abstract.h"      // _PyNumber_IndexAsSsize_t()
 #include "pycore_modsupport.h"    // _PyArg_CheckPositional()
 #include "pycore_unicodeobject.h" // _PyUnicode_AsUTF8NoNUL()
 
@@ -180,7 +179,7 @@ array_array_pop(PyObject *self, PyObject *const *args, Py_ssize_t nargs)
     if (nargs < 1) {
         goto skip_optional;
     }
-    i = _PyNumber_IndexAsSsize_t(args[0]);
+    i = PyNumber_AsSsize_t(args[0], PyExc_OverflowError);
     if (i == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -244,7 +243,7 @@ array_array_insert(PyObject *self, PyObject *const *args, Py_ssize_t nargs)
     if (!_PyArg_CheckPositional("insert", nargs, 2, 2)) {
         goto exit;
     }
-    i = _PyNumber_IndexAsSsize_t(args[0]);
+    i = PyNumber_AsSsize_t(args[0], PyExc_OverflowError);
     if (i == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -365,15 +364,15 @@ array_array_fromfile(PyObject *self, PyTypeObject *cls, PyObject *const *args, P
         goto exit;
     }
     f = args[0];
-    n = _PyNumber_IndexAsSsize_t(args[1]);
+    n = PyNumber_AsSsize_t(args[1], PyExc_OverflowError);
     if (n == -1 && PyErr_Occurred()) {
         goto exit;
     }
-    if (n < 0) {
-        PyErr_SetString(PyExc_ValueError,
-                        "n cannot be negative");
-        goto exit;
-    }
+        if (n < 0) {
+            PyErr_SetString(PyExc_ValueError,
+                            "n cannot be negative");
+            goto exit;
+        }
     return_value = array_array_fromfile_impl((arrayobject *)self, cls, f, n);
 
 exit:
@@ -698,4 +697,4 @@ array_arrayiterator___setstate__(PyObject *self, PyObject *state)
 
     return return_value;
 }
-/*[clinic end generated code: output=f02e655f2f345382 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=e6b6ba61c788414d input=a9049054013a1b77]*/

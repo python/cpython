@@ -6,7 +6,6 @@ preserve
 #  include "pycore_gc.h"          // PyGC_Head
 #  include "pycore_runtime.h"     // _Py_ID()
 #endif
-#include "pycore_abstract.h"      // _PyNumber_IndexAsSsize_t()
 #include "pycore_modsupport.h"    // _PyArg_UnpackKeywords()
 
 PyDoc_STRVAR(_interpqueues_create__doc__,
@@ -68,7 +67,7 @@ _interpqueues_create(PyObject *module, PyObject *const *args, Py_ssize_t nargs, 
     if (!args) {
         goto exit;
     }
-    maxsize = _PyNumber_IndexAsSsize_t(args[0]);
+    maxsize = PyNumber_AsSsize_t(args[0], PyExc_OverflowError);
     if (maxsize == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -755,4 +754,4 @@ _interpqueues__register_heap_types(PyObject *module, PyObject *const *args, Py_s
 exit:
     return return_value;
 }
-/*[clinic end generated code: output=1857258e4bfdaa8a input=a9049054013a1b77]*/
+/*[clinic end generated code: output=88e7e544642f0254 input=a9049054013a1b77]*/

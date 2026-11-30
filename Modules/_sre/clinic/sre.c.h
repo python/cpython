@@ -6,7 +6,6 @@ preserve
 #  include "pycore_gc.h"          // PyGC_Head
 #  include "pycore_runtime.h"     // _Py_ID()
 #endif
-#include "pycore_abstract.h"      // _PyNumber_IndexAsSsize_t()
 #include "pycore_modsupport.h"    // _PyArg_UnpackKeywords()
 
 PyDoc_STRVAR(_sre_getcodesize__doc__,
@@ -225,7 +224,7 @@ _sre_SRE_Pattern_prefixmatch(PyObject *self, PyTypeObject *cls, PyObject *const 
         goto skip_optional_pos;
     }
     if (args[1]) {
-        pos = _PyNumber_IndexAsSsize_t(args[1]);
+        pos = PyNumber_AsSsize_t(args[1], PyExc_OverflowError);
         if (pos == -1 && PyErr_Occurred()) {
             goto exit;
         }
@@ -233,7 +232,7 @@ _sre_SRE_Pattern_prefixmatch(PyObject *self, PyTypeObject *cls, PyObject *const 
             goto skip_optional_pos;
         }
     }
-    endpos = _PyNumber_IndexAsSsize_t(args[2]);
+    endpos = PyNumber_AsSsize_t(args[2], PyExc_OverflowError);
     if (endpos == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -305,7 +304,7 @@ _sre_SRE_Pattern_fullmatch(PyObject *self, PyTypeObject *cls, PyObject *const *a
         goto skip_optional_pos;
     }
     if (args[1]) {
-        pos = _PyNumber_IndexAsSsize_t(args[1]);
+        pos = PyNumber_AsSsize_t(args[1], PyExc_OverflowError);
         if (pos == -1 && PyErr_Occurred()) {
             goto exit;
         }
@@ -313,7 +312,7 @@ _sre_SRE_Pattern_fullmatch(PyObject *self, PyTypeObject *cls, PyObject *const *a
             goto skip_optional_pos;
         }
     }
-    endpos = _PyNumber_IndexAsSsize_t(args[2]);
+    endpos = PyNumber_AsSsize_t(args[2], PyExc_OverflowError);
     if (endpos == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -387,7 +386,7 @@ _sre_SRE_Pattern_search(PyObject *self, PyTypeObject *cls, PyObject *const *args
         goto skip_optional_pos;
     }
     if (args[1]) {
-        pos = _PyNumber_IndexAsSsize_t(args[1]);
+        pos = PyNumber_AsSsize_t(args[1], PyExc_OverflowError);
         if (pos == -1 && PyErr_Occurred()) {
             goto exit;
         }
@@ -395,7 +394,7 @@ _sre_SRE_Pattern_search(PyObject *self, PyTypeObject *cls, PyObject *const *args
             goto skip_optional_pos;
         }
     }
-    endpos = _PyNumber_IndexAsSsize_t(args[2]);
+    endpos = PyNumber_AsSsize_t(args[2], PyExc_OverflowError);
     if (endpos == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -466,7 +465,7 @@ _sre_SRE_Pattern_findall(PyObject *self, PyObject *const *args, Py_ssize_t nargs
         goto skip_optional_pos;
     }
     if (args[1]) {
-        pos = _PyNumber_IndexAsSsize_t(args[1]);
+        pos = PyNumber_AsSsize_t(args[1], PyExc_OverflowError);
         if (pos == -1 && PyErr_Occurred()) {
             goto exit;
         }
@@ -474,7 +473,7 @@ _sre_SRE_Pattern_findall(PyObject *self, PyObject *const *args, Py_ssize_t nargs
             goto skip_optional_pos;
         }
     }
-    endpos = _PyNumber_IndexAsSsize_t(args[2]);
+    endpos = PyNumber_AsSsize_t(args[2], PyExc_OverflowError);
     if (endpos == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -548,7 +547,7 @@ _sre_SRE_Pattern_finditer(PyObject *self, PyTypeObject *cls, PyObject *const *ar
         goto skip_optional_pos;
     }
     if (args[1]) {
-        pos = _PyNumber_IndexAsSsize_t(args[1]);
+        pos = PyNumber_AsSsize_t(args[1], PyExc_OverflowError);
         if (pos == -1 && PyErr_Occurred()) {
             goto exit;
         }
@@ -556,7 +555,7 @@ _sre_SRE_Pattern_finditer(PyObject *self, PyTypeObject *cls, PyObject *const *ar
             goto skip_optional_pos;
         }
     }
-    endpos = _PyNumber_IndexAsSsize_t(args[2]);
+    endpos = PyNumber_AsSsize_t(args[2], PyExc_OverflowError);
     if (endpos == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -627,7 +626,7 @@ _sre_SRE_Pattern_scanner(PyObject *self, PyTypeObject *cls, PyObject *const *arg
         goto skip_optional_pos;
     }
     if (args[1]) {
-        pos = _PyNumber_IndexAsSsize_t(args[1]);
+        pos = PyNumber_AsSsize_t(args[1], PyExc_OverflowError);
         if (pos == -1 && PyErr_Occurred()) {
             goto exit;
         }
@@ -635,7 +634,7 @@ _sre_SRE_Pattern_scanner(PyObject *self, PyTypeObject *cls, PyObject *const *arg
             goto skip_optional_pos;
         }
     }
-    endpos = _PyNumber_IndexAsSsize_t(args[2]);
+    endpos = PyNumber_AsSsize_t(args[2], PyExc_OverflowError);
     if (endpos == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -704,7 +703,7 @@ _sre_SRE_Pattern_split(PyObject *self, PyObject *const *args, Py_ssize_t nargs, 
     if (!noptargs) {
         goto skip_optional_pos;
     }
-    maxsplit = _PyNumber_IndexAsSsize_t(args[1]);
+    maxsplit = PyNumber_AsSsize_t(args[1], PyExc_OverflowError);
     if (maxsplit == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -775,7 +774,7 @@ _sre_SRE_Pattern_sub(PyObject *self, PyTypeObject *cls, PyObject *const *args, P
     if (!noptargs) {
         goto skip_optional_pos;
     }
-    count = _PyNumber_IndexAsSsize_t(args[2]);
+    count = PyNumber_AsSsize_t(args[2], PyExc_OverflowError);
     if (count == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -847,7 +846,7 @@ _sre_SRE_Pattern_subn(PyObject *self, PyTypeObject *cls, PyObject *const *args, 
     if (!noptargs) {
         goto skip_optional_pos;
     }
-    count = _PyNumber_IndexAsSsize_t(args[2]);
+    count = PyNumber_AsSsize_t(args[2], PyExc_OverflowError);
     if (count == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -1002,7 +1001,7 @@ _sre_compile(PyObject *module, PyObject *const *args, Py_ssize_t nargs, PyObject
         goto exit;
     }
     code = args[2];
-    groups = _PyNumber_IndexAsSsize_t(args[3]);
+    groups = PyNumber_AsSsize_t(args[3], PyExc_OverflowError);
     if (groups == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -1469,4 +1468,4 @@ _sre_SRE_Scanner_search(PyObject *self, PyTypeObject *cls, PyObject *const *args
 #ifndef _SRE_SRE_PATTERN__FAIL_AFTER_METHODDEF
     #define _SRE_SRE_PATTERN__FAIL_AFTER_METHODDEF
 #endif /* !defined(_SRE_SRE_PATTERN__FAIL_AFTER_METHODDEF) */
-/*[clinic end generated code: output=f02efdf20391b9fe input=a9049054013a1b77]*/
+/*[clinic end generated code: output=e2d2203d848b073e input=a9049054013a1b77]*/

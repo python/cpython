@@ -867,7 +867,7 @@ _io_TextIOWrapper_readline(PyObject *self, PyObject *const *args, Py_ssize_t nar
     if (nargs < 1) {
         goto skip_optional;
     }
-    size = _PyNumber_IndexAsSsize_t(args[0]);
+    size = PyNumber_AsSsize_t(args[0], PyExc_OverflowError);
     if (size == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -1268,7 +1268,7 @@ _io_TextIOWrapper__CHUNK_SIZE_set(PyObject *self, PyObject *arg, void *Py_UNUSED
                      Py_TYPE(self)->tp_name);
         return -1;
     }
-    value = _PyNumber_IndexAsSsize_t(arg);
+    value = PyNumber_AsSsize_t(arg, PyExc_OverflowError);
     if (value == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -1314,4 +1314,4 @@ _io_TextIOWrapper_buffer_get(PyObject *self, void *Py_UNUSED(context))
 
 #define _IO_TEXTIOWRAPPER_BUFFER_GETSETDEF {"buffer", (getter)_io_TextIOWrapper_buffer_get, (setter)NULL, NULL},
 
-/*[clinic end generated code: output=490dea749ae81315 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=65e59d4741f3931e input=a9049054013a1b77]*/

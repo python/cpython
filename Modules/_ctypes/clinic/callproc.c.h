@@ -2,7 +2,6 @@
 preserve
 [clinic start generated code]*/
 
-#include "pycore_abstract.h"      // _PyNumber_IndexAsSsize_t()
 #include "pycore_critical_section.h"// Py_BEGIN_CRITICAL_SECTION()
 #include "pycore_modsupport.h"    // _PyArg_CheckPositional()
 #include "pycore_unicodeobject.h" // _PyUnicode_AsUTF8NoNUL()
@@ -562,7 +561,7 @@ _ctypes_byref(PyObject *module, PyObject *const *args, Py_ssize_t nargs)
     if (nargs < 2) {
         goto skip_optional;
     }
-    offset = _PyNumber_IndexAsSsize_t(args[1]);
+    offset = PyNumber_AsSsize_t(args[1], PyExc_OverflowError);
     if (offset == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -676,7 +675,7 @@ _ctypes_resize(PyObject *module, PyObject *const *args, Py_ssize_t nargs)
         goto exit;
     }
     obj = (CDataObject *)args[0];
-    size = _PyNumber_IndexAsSsize_t(args[1]);
+    size = PyNumber_AsSsize_t(args[1], PyExc_OverflowError);
     if (size == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -777,4 +776,4 @@ PyDoc_STRVAR(_ctypes_buffer_info__doc__,
 #ifndef _CTYPES_DLLIST_METHODDEF
     #define _CTYPES_DLLIST_METHODDEF
 #endif /* !defined(_CTYPES_DLLIST_METHODDEF) */
-/*[clinic end generated code: output=37057eac2b3577f2 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=30c160c7d1fe4547 input=a9049054013a1b77]*/

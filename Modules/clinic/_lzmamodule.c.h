@@ -6,7 +6,6 @@ preserve
 #  include "pycore_gc.h"          // PyGC_Head
 #  include "pycore_runtime.h"     // _Py_ID()
 #endif
-#include "pycore_abstract.h"      // _PyNumber_IndexAsSsize_t()
 #include "pycore_modsupport.h"    // _PyArg_BadArgument()
 
 PyDoc_STRVAR(_lzma_LZMACompressor_compress__doc__,
@@ -142,7 +141,7 @@ _lzma_LZMADecompressor_decompress(PyObject *self, PyObject *const *args, Py_ssiz
     if (!noptargs) {
         goto skip_optional_pos;
     }
-    max_length = _PyNumber_IndexAsSsize_t(args[1]);
+    max_length = PyNumber_AsSsize_t(args[1], PyExc_OverflowError);
     if (max_length == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -326,4 +325,4 @@ exit:
 
     return return_value;
 }
-/*[clinic end generated code: output=f0cfa06ed4dc2718 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=bbdf17b2f4fcbdf5 input=a9049054013a1b77]*/

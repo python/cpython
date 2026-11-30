@@ -831,7 +831,7 @@ convertsimple(PyObject *arg, const char **p_format, va_list *p_va, int flags,
     case 'n': /* Py_ssize_t */
     {
         Py_ssize_t *p = va_arg(*p_va, Py_ssize_t *);
-        Py_ssize_t ival = _PyNumber_IndexAsSsize_t(arg);
+        Py_ssize_t ival = PyNumber_AsSsize_t(arg, PyExc_OverflowError);
         if (ival == -1 && PyErr_Occurred())
             RETURN_ERR_OCCURRED;
         *p = ival;

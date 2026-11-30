@@ -586,13 +586,13 @@ mmap_gfind_lock_held(mmap_object *self, Py_buffer *view, PyObject *start_obj,
 
     CHECK_VALID(NULL);
     if (start_obj != Py_None) {
-        start = _PyNumber_IndexAsSsize_t(start_obj);
+        start = PyNumber_AsSsize_t(start_obj, PyExc_OverflowError);
         if (start == -1 && PyErr_Occurred()) {
             return NULL;
         }
 
         if (end_obj != Py_None) {
-            end = _PyNumber_IndexAsSsize_t(end_obj);
+            end = PyNumber_AsSsize_t(end_obj, PyExc_OverflowError);
             if (end == -1 && PyErr_Occurred()) {
                 return NULL;
             }
@@ -1366,7 +1366,7 @@ mmap_mmap_madvise_impl(mmap_object *self, int option, Py_ssize_t start,
     if (length_obj == Py_None) {
         length = self->size;
     } else {
-        length = _PyNumber_IndexAsSsize_t(length_obj);
+        length = PyNumber_AsSsize_t(length_obj, PyExc_OverflowError);
         if (length == -1 && PyErr_Occurred()) {
             return NULL;
         }

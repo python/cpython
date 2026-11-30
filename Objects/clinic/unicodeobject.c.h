@@ -6,7 +6,6 @@ preserve
 #  include "pycore_gc.h"          // PyGC_Head
 #  include "pycore_runtime.h"     // _Py_ID()
 #endif
-#include "pycore_abstract.h"      // _PyNumber_IndexAsSsize_t()
 #include "pycore_modsupport.h"    // _PyArg_CheckPositional()
 #include "pycore_unicodeobject.h" // _PyUnicode_AsUTF8NoNUL()
 
@@ -113,7 +112,7 @@ unicode_center(PyObject *self, PyObject *const *args, Py_ssize_t nargs)
     if (!_PyArg_CheckPositional("center", nargs, 1, 2)) {
         goto exit;
     }
-    width = _PyNumber_IndexAsSsize_t(args[0]);
+    width = PyNumber_AsSsize_t(args[0], PyExc_OverflowError);
     if (width == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -749,7 +748,7 @@ unicode_ljust(PyObject *self, PyObject *const *args, Py_ssize_t nargs)
     if (!_PyArg_CheckPositional("ljust", nargs, 1, 2)) {
         goto exit;
     }
-    width = _PyNumber_IndexAsSsize_t(args[0]);
+    width = PyNumber_AsSsize_t(args[0], PyExc_OverflowError);
     if (width == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -961,7 +960,7 @@ unicode_replace(PyObject *self, PyObject *const *args, Py_ssize_t nargs, PyObjec
     if (!noptargs) {
         goto skip_optional_pos;
     }
-    count = _PyNumber_IndexAsSsize_t(args[2]);
+    count = PyNumber_AsSsize_t(args[2], PyExc_OverflowError);
     if (count == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -1175,7 +1174,7 @@ unicode_rjust(PyObject *self, PyObject *const *args, Py_ssize_t nargs)
     if (!_PyArg_CheckPositional("rjust", nargs, 1, 2)) {
         goto exit;
     }
-    width = _PyNumber_IndexAsSsize_t(args[0]);
+    width = PyNumber_AsSsize_t(args[0], PyExc_OverflowError);
     if (width == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -1270,7 +1269,7 @@ unicode_split(PyObject *self, PyObject *const *args, Py_ssize_t nargs, PyObject 
             goto skip_optional_pos;
         }
     }
-    maxsplit = _PyNumber_IndexAsSsize_t(args[1]);
+    maxsplit = PyNumber_AsSsize_t(args[1], PyExc_OverflowError);
     if (maxsplit == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -1388,7 +1387,7 @@ unicode_rsplit(PyObject *self, PyObject *const *args, Py_ssize_t nargs, PyObject
             goto skip_optional_pos;
         }
     }
-    maxsplit = _PyNumber_IndexAsSsize_t(args[1]);
+    maxsplit = PyNumber_AsSsize_t(args[1], PyExc_OverflowError);
     if (maxsplit == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -1598,7 +1597,7 @@ unicode_zfill(PyObject *self, PyObject *arg)
     PyObject *return_value = NULL;
     Py_ssize_t width;
 
-    width = _PyNumber_IndexAsSsize_t(arg);
+    width = PyNumber_AsSsize_t(arg, PyExc_OverflowError);
     if (width == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -1841,4 +1840,4 @@ skip_optional_pos:
 exit:
     return return_value;
 }
-/*[clinic end generated code: output=6d38f779d89f1fcc input=a9049054013a1b77]*/
+/*[clinic end generated code: output=832b5d1622ff6657 input=a9049054013a1b77]*/

@@ -6,7 +6,7 @@ preserve
 #  include "pycore_gc.h"          // PyGC_Head
 #  include "pycore_runtime.h"     // _Py_ID()
 #endif
-#include "pycore_abstract.h"      // _PyNumber_IndexAsSsize_t()
+#include "pycore_abstract.h"      // _Py_convert_optional_to_ssize_t()
 #include "pycore_modsupport.h"    // _PyArg_UnpackKeywords()
 
 PyDoc_STRVAR(_bisect_bisect_right__doc__,
@@ -82,15 +82,15 @@ _bisect_bisect_right(PyObject *module, PyObject *const *args, Py_ssize_t nargs, 
         goto skip_optional_pos;
     }
     if (args[2]) {
-        lo = _PyNumber_IndexAsSsize_t(args[2]);
+        lo = PyNumber_AsSsize_t(args[2], PyExc_OverflowError);
         if (lo == -1 && PyErr_Occurred()) {
             goto exit;
         }
-        if (lo < 0) {
-            PyErr_SetString(PyExc_ValueError,
-                            "lo cannot be negative");
-            goto exit;
-        }
+            if (lo < 0) {
+                PyErr_SetString(PyExc_ValueError,
+                                "lo cannot be negative");
+                goto exit;
+            }
         if (!--noptargs) {
             goto skip_optional_pos;
         }
@@ -189,15 +189,15 @@ _bisect_insort_right(PyObject *module, PyObject *const *args, Py_ssize_t nargs, 
         goto skip_optional_pos;
     }
     if (args[2]) {
-        lo = _PyNumber_IndexAsSsize_t(args[2]);
+        lo = PyNumber_AsSsize_t(args[2], PyExc_OverflowError);
         if (lo == -1 && PyErr_Occurred()) {
             goto exit;
         }
-        if (lo < 0) {
-            PyErr_SetString(PyExc_ValueError,
-                            "lo cannot be negative");
-            goto exit;
-        }
+            if (lo < 0) {
+                PyErr_SetString(PyExc_ValueError,
+                                "lo cannot be negative");
+                goto exit;
+            }
         if (!--noptargs) {
             goto skip_optional_pos;
         }
@@ -295,15 +295,15 @@ _bisect_bisect_left(PyObject *module, PyObject *const *args, Py_ssize_t nargs, P
         goto skip_optional_pos;
     }
     if (args[2]) {
-        lo = _PyNumber_IndexAsSsize_t(args[2]);
+        lo = PyNumber_AsSsize_t(args[2], PyExc_OverflowError);
         if (lo == -1 && PyErr_Occurred()) {
             goto exit;
         }
-        if (lo < 0) {
-            PyErr_SetString(PyExc_ValueError,
-                            "lo cannot be negative");
-            goto exit;
-        }
+            if (lo < 0) {
+                PyErr_SetString(PyExc_ValueError,
+                                "lo cannot be negative");
+                goto exit;
+            }
         if (!--noptargs) {
             goto skip_optional_pos;
         }
@@ -402,15 +402,15 @@ _bisect_insort_left(PyObject *module, PyObject *const *args, Py_ssize_t nargs, P
         goto skip_optional_pos;
     }
     if (args[2]) {
-        lo = _PyNumber_IndexAsSsize_t(args[2]);
+        lo = PyNumber_AsSsize_t(args[2], PyExc_OverflowError);
         if (lo == -1 && PyErr_Occurred()) {
             goto exit;
         }
-        if (lo < 0) {
-            PyErr_SetString(PyExc_ValueError,
-                            "lo cannot be negative");
-            goto exit;
-        }
+            if (lo < 0) {
+                PyErr_SetString(PyExc_ValueError,
+                                "lo cannot be negative");
+                goto exit;
+            }
         if (!--noptargs) {
             goto skip_optional_pos;
         }
@@ -434,4 +434,4 @@ skip_optional_kwonly:
 exit:
     return return_value;
 }
-/*[clinic end generated code: output=f536007e380782a2 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=69a0e522ae0afb3a input=a9049054013a1b77]*/

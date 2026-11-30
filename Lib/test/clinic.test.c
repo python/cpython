@@ -1652,14 +1652,14 @@ test_Py_ssize_t_converter(PyObject *module, PyObject *const *args, Py_ssize_t na
     if (nargs < 1) {
         goto skip_optional;
     }
-    a = _PyNumber_IndexAsSsize_t(args[0]);
+    a = PyNumber_AsSsize_t(args[0], PyExc_OverflowError);
     if (a == -1 && PyErr_Occurred()) {
         goto exit;
     }
     if (nargs < 2) {
         goto skip_optional;
     }
-    b = _PyNumber_IndexAsSsize_t(args[1]);
+    b = PyNumber_AsSsize_t(args[1], PyExc_OverflowError);
     if (b == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -1672,15 +1672,15 @@ test_Py_ssize_t_converter(PyObject *module, PyObject *const *args, Py_ssize_t na
     if (nargs < 4) {
         goto skip_optional;
     }
-    d = _PyNumber_IndexAsSsize_t(args[3]);
+    d = PyNumber_AsSsize_t(args[3], PyExc_OverflowError);
     if (d == -1 && PyErr_Occurred()) {
         goto exit;
     }
-    if (d < 0) {
-        PyErr_SetString(PyExc_ValueError,
-                        "d cannot be negative");
-        goto exit;
-    }
+        if (d < 0) {
+            PyErr_SetString(PyExc_ValueError,
+                            "d cannot be negative");
+            goto exit;
+        }
     if (nargs < 5) {
         goto skip_optional;
     }
@@ -1690,7 +1690,7 @@ test_Py_ssize_t_converter(PyObject *module, PyObject *const *args, Py_ssize_t na
     if (nargs < 6) {
         goto skip_optional;
     }
-    f = _PyNumber_IndexAsSsize_t(args[5]);
+    f = PyNumber_AsSsize_t(args[5], PyExc_OverflowError);
     if (f == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -1711,7 +1711,7 @@ static PyObject *
 test_Py_ssize_t_converter_impl(PyObject *module, Py_ssize_t a, Py_ssize_t b,
                                Py_ssize_t c, Py_ssize_t d, Py_ssize_t e,
                                Py_ssize_t f, Py_ssize_t g)
-/*[clinic end generated code: output=e4286b4ef87a92ab input=a25bac8ecf2890aa]*/
+/*[clinic end generated code: output=4f744bf0d897e01c input=a25bac8ecf2890aa]*/
 
 
 /*[clinic input]

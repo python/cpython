@@ -468,31 +468,11 @@ class Py_ssize_t_converter(CConverter):
                 argname=argname,
             )
         if self.format_unit == 'n':
-            if not limited_capi:
-                self.add_include('pycore_abstract.h',
-                                 '_PyNumber_IndexAsSsize_t()')
-                return self.format_code("""
-                    {paramname} = _PyNumber_IndexAsSsize_t({argname});
-                    if ({paramname} == -1 && PyErr_Occurred()) {{{{
-                        goto exit;
-                    }}}}{non_negative_check}
-                    """,
-                    argname=argname,
-                    non_negative_check=non_negative_check,
-                )
             return self.format_code("""
-                {{{{
-                    Py_ssize_t ival = -1;
-                    PyObject *iobj = PyNumber_Index({argname});
-                    if (iobj != NULL) {{{{
-                        ival = PyLong_AsSsize_t(iobj);
-                        Py_DECREF(iobj);
-                    }}}}
-                    if (ival == -1 && PyErr_Occurred()) {{{{
-                        goto exit;
-                    }}}}
-                    {paramname} = ival;{non_negative_check}
-                }}}}
+                {paramname} = PyNumber_AsSsize_t({argname}, PyExc_OverflowError);
+                if ({paramname} == -1 && PyErr_Occurred()) {{{{
+                    goto exit;
+                }}}}{non_negative_check}
                 """,
                 argname=argname,
                 non_negative_check=non_negative_check,

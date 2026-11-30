@@ -6,7 +6,6 @@ preserve
 #  include "pycore_gc.h"          // PyGC_Head
 #  include "pycore_runtime.h"     // _Py_ID()
 #endif
-#include "pycore_abstract.h"      // _PyNumber_IndexAsSsize_t()
 #include "pycore_critical_section.h"// Py_BEGIN_CRITICAL_SECTION()
 #include "pycore_modsupport.h"    // _PyArg_CheckPositional()
 
@@ -280,7 +279,7 @@ deque_rotate(PyObject *deque, PyObject *const *args, Py_ssize_t nargs)
     if (nargs < 1) {
         goto skip_optional;
     }
-    n = _PyNumber_IndexAsSsize_t(args[0]);
+    n = PyNumber_AsSsize_t(args[0], PyExc_OverflowError);
     if (n == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -426,7 +425,7 @@ deque_insert(PyObject *deque, PyObject *const *args, Py_ssize_t nargs)
     if (!_PyArg_CheckPositional("insert", nargs, 2, 2)) {
         goto exit;
     }
-    index = _PyNumber_IndexAsSsize_t(args[0]);
+    index = PyNumber_AsSsize_t(args[0], PyExc_OverflowError);
     if (index == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -673,7 +672,7 @@ tuplegetter_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
     if (!_PyArg_CheckPositional("_tuplegetter", PyTuple_GET_SIZE(args), 2, 2)) {
         goto exit;
     }
-    index = _PyNumber_IndexAsSsize_t(PyTuple_GET_ITEM(args, 0));
+    index = PyNumber_AsSsize_t(PyTuple_GET_ITEM(args, 0), PyExc_OverflowError);
     if (index == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -683,4 +682,4 @@ tuplegetter_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
 exit:
     return return_value;
 }
-/*[clinic end generated code: output=892d242738402543 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=72e4bbe7244960be input=a9049054013a1b77]*/

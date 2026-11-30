@@ -6,7 +6,6 @@ preserve
 #  include "pycore_gc.h"          // PyGC_Head
 #  include "pycore_runtime.h"     // _Py_ID()
 #endif
-#include "pycore_abstract.h"      // _PyNumber_IndexAsSsize_t()
 #include "pycore_modsupport.h"    // _PyArg_UnpackKeywords()
 
 static PyObject *
@@ -70,15 +69,15 @@ PyCField_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
     }
     name = fastargs[0];
     proto = fastargs[1];
-    byte_size = _PyNumber_IndexAsSsize_t(fastargs[2]);
+    byte_size = PyNumber_AsSsize_t(fastargs[2], PyExc_OverflowError);
     if (byte_size == -1 && PyErr_Occurred()) {
         goto exit;
     }
-    byte_offset = _PyNumber_IndexAsSsize_t(fastargs[3]);
+    byte_offset = PyNumber_AsSsize_t(fastargs[3], PyExc_OverflowError);
     if (byte_offset == -1 && PyErr_Occurred()) {
         goto exit;
     }
-    index = _PyNumber_IndexAsSsize_t(fastargs[4]);
+    index = PyNumber_AsSsize_t(fastargs[4], PyExc_OverflowError);
     if (index == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -102,4 +101,4 @@ skip_optional_kwonly:
 exit:
     return return_value;
 }
-/*[clinic end generated code: output=4122d1912de8ec17 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=f0e5a4d1e8236428 input=a9049054013a1b77]*/

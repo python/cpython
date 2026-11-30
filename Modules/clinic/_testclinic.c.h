@@ -5,7 +5,7 @@ preserve
 #if defined(Py_BUILD_CORE) && !defined(Py_BUILD_CORE_MODULE)
 #  include "pycore_gc.h"          // PyGC_Head
 #endif
-#include "pycore_abstract.h"      // _PyNumber_IndexAsSsize_t()
+#include "pycore_abstract.h"      // _Py_convert_optional_to_ssize_t()
 #include "pycore_critical_section.h"// Py_BEGIN_CRITICAL_SECTION()
 #include "pycore_long.h"          // _PyLong_UnsignedShort_Converter()
 #include "pycore_modsupport.h"    // _PyArg_CheckPositional()
@@ -1229,14 +1229,14 @@ py_ssize_t_converter(PyObject *module, PyObject *const *args, Py_ssize_t nargs)
     if (nargs < 1) {
         goto skip_optional;
     }
-    a = _PyNumber_IndexAsSsize_t(args[0]);
+    a = PyNumber_AsSsize_t(args[0], PyExc_OverflowError);
     if (a == -1 && PyErr_Occurred()) {
         goto exit;
     }
     if (nargs < 2) {
         goto skip_optional;
     }
-    b = _PyNumber_IndexAsSsize_t(args[1]);
+    b = PyNumber_AsSsize_t(args[1], PyExc_OverflowError);
     if (b == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -1249,15 +1249,15 @@ py_ssize_t_converter(PyObject *module, PyObject *const *args, Py_ssize_t nargs)
     if (nargs < 4) {
         goto skip_optional;
     }
-    d = _PyNumber_IndexAsSsize_t(args[3]);
+    d = PyNumber_AsSsize_t(args[3], PyExc_OverflowError);
     if (d == -1 && PyErr_Occurred()) {
         goto exit;
     }
-    if (d < 0) {
-        PyErr_SetString(PyExc_ValueError,
-                        "d cannot be negative");
-        goto exit;
-    }
+        if (d < 0) {
+            PyErr_SetString(PyExc_ValueError,
+                            "d cannot be negative");
+            goto exit;
+        }
     if (nargs < 5) {
         goto skip_optional;
     }
@@ -1267,15 +1267,15 @@ py_ssize_t_converter(PyObject *module, PyObject *const *args, Py_ssize_t nargs)
     if (nargs < 6) {
         goto skip_optional;
     }
-    f = _PyNumber_IndexAsSsize_t(args[5]);
+    f = PyNumber_AsSsize_t(args[5], PyExc_OverflowError);
     if (f == -1 && PyErr_Occurred()) {
         goto exit;
     }
-    if (f < 0) {
-        PyErr_SetString(PyExc_ValueError,
-                        "f cannot be negative");
-        goto exit;
-    }
+        if (f < 0) {
+            PyErr_SetString(PyExc_ValueError,
+                            "f cannot be negative");
+            goto exit;
+        }
     if (nargs < 7) {
         goto skip_optional;
     }
@@ -5346,4 +5346,4 @@ exit:
 
     return return_value;
 }
-/*[clinic end generated code: output=548c6ab1c73d4efe input=a9049054013a1b77]*/
+/*[clinic end generated code: output=9fb766c3bad3159a input=a9049054013a1b77]*/

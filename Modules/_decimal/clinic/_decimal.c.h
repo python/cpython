@@ -6,7 +6,6 @@ preserve
 #  include "pycore_gc.h"          // PyGC_Head
 #  include "pycore_runtime.h"     // _Py_ID()
 #endif
-#include "pycore_abstract.h"      // _PyNumber_IndexAsSsize_t()
 #include "pycore_modsupport.h"    // _PyArg_UnpackKeywords()
 
 PyDoc_STRVAR(_decimal_Context_Etiny__doc__,
@@ -70,7 +69,7 @@ _decimal_Context__unsafe_setprec(PyObject *self, PyObject *arg)
     PyObject *return_value = NULL;
     Py_ssize_t x;
 
-    x = _PyNumber_IndexAsSsize_t(arg);
+    x = PyNumber_AsSsize_t(arg, PyExc_OverflowError);
     if (x == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -101,7 +100,7 @@ _decimal_Context__unsafe_setemin(PyObject *self, PyObject *arg)
     PyObject *return_value = NULL;
     Py_ssize_t x;
 
-    x = _PyNumber_IndexAsSsize_t(arg);
+    x = PyNumber_AsSsize_t(arg, PyExc_OverflowError);
     if (x == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -132,7 +131,7 @@ _decimal_Context__unsafe_setemax(PyObject *self, PyObject *arg)
     PyObject *return_value = NULL;
     Py_ssize_t x;
 
-    x = _PyNumber_IndexAsSsize_t(arg);
+    x = PyNumber_AsSsize_t(arg, PyExc_OverflowError);
     if (x == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -325,7 +324,7 @@ _decimal_IEEEContext(PyObject *module, PyObject *arg)
     PyObject *return_value = NULL;
     Py_ssize_t bits;
 
-    bits = _PyNumber_IndexAsSsize_t(arg);
+    bits = PyNumber_AsSsize_t(arg, PyExc_OverflowError);
     if (bits == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -6298,4 +6297,4 @@ exit:
 #ifndef _DECIMAL_CONTEXT_APPLY_METHODDEF
     #define _DECIMAL_CONTEXT_APPLY_METHODDEF
 #endif /* !defined(_DECIMAL_CONTEXT_APPLY_METHODDEF) */
-/*[clinic end generated code: output=0cfed229bcfa29e7 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=c03dbb492658d47f input=a9049054013a1b77]*/

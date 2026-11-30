@@ -337,7 +337,7 @@ _io_BytesIO_peek(PyObject *self, PyObject *const *args, Py_ssize_t nargs)
     if (nargs < 1) {
         goto skip_optional;
     }
-    size = _PyNumber_IndexAsSsize_t(args[0]);
+    size = PyNumber_AsSsize_t(args[0], PyExc_OverflowError);
     if (size == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -546,7 +546,7 @@ _io_BytesIO_seek(PyObject *self, PyObject *const *args, Py_ssize_t nargs)
     if (!_PyArg_CheckPositional("seek", nargs, 1, 2)) {
         goto exit;
     }
-    pos = _PyNumber_IndexAsSsize_t(args[0]);
+    pos = PyNumber_AsSsize_t(args[0], PyExc_OverflowError);
     if (pos == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -840,4 +840,4 @@ _io_BytesIO___sizeof__(PyObject *self, PyObject *Py_UNUSED(ignored))
 }
 #define _IO_BYTESIO_CLOSED_GETSETDEF {"closed", (getter)_io_BytesIO_closed_get, (setter)NULL, _io_BytesIO_closed__doc__},
 
-/*[clinic end generated code: output=59fa44461bf22b2d input=a9049054013a1b77]*/
+/*[clinic end generated code: output=a721dad172febd8a input=a9049054013a1b77]*/

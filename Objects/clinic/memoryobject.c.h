@@ -6,7 +6,6 @@ preserve
 #  include "pycore_gc.h"          // PyGC_Head
 #  include "pycore_runtime.h"     // _Py_ID()
 #endif
-#include "pycore_abstract.h"      // _PyNumber_IndexAsSsize_t()
 #include "pycore_modsupport.h"    // _PyArg_UnpackKeywords()
 #include "pycore_unicodeobject.h" // _PyUnicode_AsUTF8NoNUL()
 
@@ -502,7 +501,7 @@ memoryview_hex(PyObject *self, PyObject *const *args, Py_ssize_t nargs, PyObject
             goto skip_optional_pos;
         }
     }
-    bytes_per_sep = _PyNumber_IndexAsSsize_t(args[1]);
+    bytes_per_sep = PyNumber_AsSsize_t(args[1], PyExc_OverflowError);
     if (bytes_per_sep == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -580,4 +579,4 @@ skip_optional:
 exit:
     return return_value;
 }
-/*[clinic end generated code: output=7e4568eeb9f13257 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=8e067b740de80373 input=a9049054013a1b77]*/

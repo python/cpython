@@ -6,7 +6,6 @@ preserve
 #  include "pycore_gc.h"          // PyGC_Head
 #  include "pycore_runtime.h"     // _Py_ID()
 #endif
-#include "pycore_abstract.h"      // _PyNumber_IndexAsSsize_t()
 #include "pycore_modsupport.h"    // _PyArg_UnpackKeywords()
 #include "pycore_unicodeobject.h" // _PyUnicode_AsUTF8NoNUL()
 
@@ -98,7 +97,7 @@ bytes_split(PyObject *self, PyObject *const *args, Py_ssize_t nargs, PyObject *k
             goto skip_optional_pos;
         }
     }
-    maxsplit = _PyNumber_IndexAsSsize_t(args[1]);
+    maxsplit = PyNumber_AsSsize_t(args[1], PyExc_OverflowError);
     if (maxsplit == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -261,7 +260,7 @@ bytes_rsplit(PyObject *self, PyObject *const *args, Py_ssize_t nargs, PyObject *
             goto skip_optional_pos;
         }
     }
-    maxsplit = _PyNumber_IndexAsSsize_t(args[1]);
+    maxsplit = PyNumber_AsSsize_t(args[1], PyExc_OverflowError);
     if (maxsplit == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -848,7 +847,7 @@ bytes_replace(PyObject *self, PyObject *const *args, Py_ssize_t nargs, PyObject 
     if (!noptargs) {
         goto skip_optional_pos;
     }
-    count = _PyNumber_IndexAsSsize_t(args[2]);
+    count = PyNumber_AsSsize_t(args[2], PyExc_OverflowError);
     if (count == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -1309,7 +1308,7 @@ bytes_hex(PyObject *self, PyObject *const *args, Py_ssize_t nargs, PyObject *kwn
             goto skip_optional_pos;
         }
     }
-    bytes_per_sep = _PyNumber_IndexAsSsize_t(args[1]);
+    bytes_per_sep = PyNumber_AsSsize_t(args[1], PyExc_OverflowError);
     if (bytes_per_sep == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -1465,4 +1464,4 @@ skip_optional:
 exit:
     return return_value;
 }
-/*[clinic end generated code: output=16e2d748f31ad751 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=170e9b6af7c1d571 input=a9049054013a1b77]*/

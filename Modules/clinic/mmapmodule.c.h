@@ -6,7 +6,6 @@ preserve
 #  include "pycore_gc.h"          // PyGC_Head
 #  include "pycore_runtime.h"     // _Py_ID()
 #endif
-#include "pycore_abstract.h"      // _PyNumber_IndexAsSsize_t()
 #include "pycore_critical_section.h"// Py_BEGIN_CRITICAL_SECTION()
 #include "pycore_modsupport.h"    // _PyArg_CheckPositional()
 #include "pycore_unicodeobject.h" // _PyUnicode_AsUTF8NoNUL()
@@ -330,7 +329,7 @@ mmap_mmap_resize(PyObject *self, PyObject *arg)
     PyObject *return_value = NULL;
     Py_ssize_t new_size;
 
-    new_size = _PyNumber_IndexAsSsize_t(arg);
+    new_size = PyNumber_AsSsize_t(arg, PyExc_OverflowError);
     if (new_size == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -425,7 +424,7 @@ mmap_mmap_flush(PyObject *self, PyObject *const *args, Py_ssize_t nargs, PyObjec
         goto skip_optional_posonly;
     }
     noptargs--;
-    offset = _PyNumber_IndexAsSsize_t(args[0]);
+    offset = PyNumber_AsSsize_t(args[0], PyExc_OverflowError);
     if (offset == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -433,7 +432,7 @@ mmap_mmap_flush(PyObject *self, PyObject *const *args, Py_ssize_t nargs, PyObjec
         goto skip_optional_posonly;
     }
     noptargs--;
-    size = _PyNumber_IndexAsSsize_t(args[1]);
+    size = PyNumber_AsSsize_t(args[1], PyExc_OverflowError);
     if (size == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -475,7 +474,7 @@ mmap_mmap_seek(PyObject *self, PyObject *const *args, Py_ssize_t nargs)
     if (!_PyArg_CheckPositional("seek", nargs, 1, 2)) {
         goto exit;
     }
-    dist = _PyNumber_IndexAsSsize_t(args[0]);
+    dist = PyNumber_AsSsize_t(args[0], PyExc_OverflowError);
     if (dist == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -568,15 +567,15 @@ mmap_mmap_move(PyObject *self, PyObject *const *args, Py_ssize_t nargs)
     if (!_PyArg_CheckPositional("move", nargs, 3, 3)) {
         goto exit;
     }
-    dest = _PyNumber_IndexAsSsize_t(args[0]);
+    dest = PyNumber_AsSsize_t(args[0], PyExc_OverflowError);
     if (dest == -1 && PyErr_Occurred()) {
         goto exit;
     }
-    src = _PyNumber_IndexAsSsize_t(args[1]);
+    src = PyNumber_AsSsize_t(args[1], PyExc_OverflowError);
     if (src == -1 && PyErr_Occurred()) {
         goto exit;
     }
-    cnt = _PyNumber_IndexAsSsize_t(args[2]);
+    cnt = PyNumber_AsSsize_t(args[2], PyExc_OverflowError);
     if (cnt == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -728,11 +727,11 @@ mmap_mmap__protect(PyObject *self, PyObject *const *args, Py_ssize_t nargs)
             }
         }
     }
-    start = _PyNumber_IndexAsSsize_t(args[1]);
+    start = PyNumber_AsSsize_t(args[1], PyExc_OverflowError);
     if (start == -1 && PyErr_Occurred()) {
         goto exit;
     }
-    length = _PyNumber_IndexAsSsize_t(args[2]);
+    length = PyNumber_AsSsize_t(args[2], PyExc_OverflowError);
     if (length == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -778,7 +777,7 @@ mmap_mmap_madvise(PyObject *self, PyObject *const *args, Py_ssize_t nargs)
     if (nargs < 2) {
         goto skip_optional;
     }
-    start = _PyNumber_IndexAsSsize_t(args[1]);
+    start = PyNumber_AsSsize_t(args[1], PyExc_OverflowError);
     if (start == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -887,4 +886,4 @@ mmap_ass_subscript(PyObject *self, PyObject *item, PyObject *value)
 #ifndef MMAP_MMAP_MADVISE_METHODDEF
     #define MMAP_MMAP_MADVISE_METHODDEF
 #endif /* !defined(MMAP_MMAP_MADVISE_METHODDEF) */
-/*[clinic end generated code: output=cc1d65746cfc1580 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=affe2a69874a3cb1 input=a9049054013a1b77]*/

@@ -6,7 +6,7 @@ preserve
 #  include "pycore_gc.h"          // PyGC_Head
 #  include "pycore_runtime.h"     // _Py_ID()
 #endif
-#include "pycore_abstract.h"      // _PyNumber_IndexAsSsize_t()
+#include "pycore_abstract.h"      // _Py_convert_optional_to_ssize_t()
 #include "pycore_critical_section.h"// Py_BEGIN_CRITICAL_SECTION()
 #include "pycore_modsupport.h"    // _PyArg_BadArgument()
 
@@ -556,7 +556,7 @@ _io__Buffered_peek(PyObject *self, PyObject *const *args, Py_ssize_t nargs)
     if (nargs < 1) {
         goto skip_optional;
     }
-    size = _PyNumber_IndexAsSsize_t(args[0]);
+    size = PyNumber_AsSsize_t(args[0], PyExc_OverflowError);
     if (size == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -627,7 +627,7 @@ _io__Buffered_read1(PyObject *self, PyObject *const *args, Py_ssize_t nargs)
     if (nargs < 1) {
         goto skip_optional;
     }
-    n = _PyNumber_IndexAsSsize_t(args[0]);
+    n = PyNumber_AsSsize_t(args[0], PyExc_OverflowError);
     if (n == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -897,7 +897,7 @@ _io_BufferedReader___init__(PyObject *self, PyObject *args, PyObject *kwargs)
     if (!noptargs) {
         goto skip_optional_pos;
     }
-    buffer_size = _PyNumber_IndexAsSsize_t(fastargs[1]);
+    buffer_size = PyNumber_AsSsize_t(fastargs[1], PyExc_OverflowError);
     if (buffer_size == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -969,7 +969,7 @@ _io_BufferedWriter___init__(PyObject *self, PyObject *args, PyObject *kwargs)
     if (!noptargs) {
         goto skip_optional_pos;
     }
-    buffer_size = _PyNumber_IndexAsSsize_t(fastargs[1]);
+    buffer_size = PyNumber_AsSsize_t(fastargs[1], PyExc_OverflowError);
     if (buffer_size == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -1053,7 +1053,7 @@ _io_BufferedRWPair___init__(PyObject *self, PyObject *args, PyObject *kwargs)
     if (PyTuple_GET_SIZE(args) < 3) {
         goto skip_optional;
     }
-    buffer_size = _PyNumber_IndexAsSsize_t(PyTuple_GET_ITEM(args, 2));
+    buffer_size = PyNumber_AsSsize_t(PyTuple_GET_ITEM(args, 2), PyExc_OverflowError);
     if (buffer_size == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -1411,7 +1411,7 @@ _io_BufferedRandom___init__(PyObject *self, PyObject *args, PyObject *kwargs)
     if (!noptargs) {
         goto skip_optional_pos;
     }
-    buffer_size = _PyNumber_IndexAsSsize_t(fastargs[1]);
+    buffer_size = PyNumber_AsSsize_t(fastargs[1], PyExc_OverflowError);
     if (buffer_size == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -1429,4 +1429,4 @@ exit:
 
 #define _IO_BUFFEREDRWPAIR_CLOSED_GETSETDEF {"closed", (getter)_io_BufferedRWPair_closed_get, (setter)NULL, NULL},
 
-/*[clinic end generated code: output=6654f42d328e1669 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=901ead01a5201538 input=a9049054013a1b77]*/

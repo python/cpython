@@ -6,7 +6,6 @@ preserve
 #  include "pycore_gc.h"          // PyGC_Head
 #  include "pycore_runtime.h"     // _Py_ID()
 #endif
-#include "pycore_abstract.h"      // _PyNumber_IndexAsSsize_t()
 #include "pycore_modsupport.h"    // _PyArg_UnpackKeywords()
 
 static PyObject *
@@ -330,15 +329,15 @@ int_to_bytes(PyObject *self, PyObject *const *args, Py_ssize_t nargs, PyObject *
         goto skip_optional_pos;
     }
     if (args[0]) {
-        length = _PyNumber_IndexAsSsize_t(args[0]);
+        length = PyNumber_AsSsize_t(args[0], PyExc_OverflowError);
         if (length == -1 && PyErr_Occurred()) {
             goto exit;
         }
-        if (length < 0) {
-            PyErr_SetString(PyExc_ValueError,
-                            "length cannot be negative");
-            goto exit;
-        }
+            if (length < 0) {
+                PyErr_SetString(PyExc_ValueError,
+                                "length cannot be negative");
+                goto exit;
+            }
         if (!--noptargs) {
             goto skip_optional_pos;
         }
@@ -485,4 +484,4 @@ int_is_integer(PyObject *self, PyObject *Py_UNUSED(ignored))
 {
     return int_is_integer_impl(self);
 }
-/*[clinic end generated code: output=e835437267a7c4d2 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=70dfcada7cc3394e input=a9049054013a1b77]*/

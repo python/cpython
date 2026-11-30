@@ -6,7 +6,6 @@ preserve
 #  include "pycore_gc.h"          // PyGC_Head
 #  include "pycore_runtime.h"     // _Py_ID()
 #endif
-#include "pycore_abstract.h"      // _PyNumber_IndexAsSsize_t()
 #include "pycore_modsupport.h"    // _PyArg_UnpackKeywords()
 
 PyDoc_STRVAR(Struct__doc__,
@@ -230,7 +229,7 @@ Struct_unpack_from(PyObject *self, PyObject *const *args, Py_ssize_t nargs, PyOb
     if (!noptargs) {
         goto skip_optional_pos;
     }
-    offset = _PyNumber_IndexAsSsize_t(args[1]);
+    offset = PyNumber_AsSsize_t(args[1], PyExc_OverflowError);
     if (offset == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -339,7 +338,7 @@ Struct_pack_into(PyObject *self, PyObject *const *args, Py_ssize_t nargs)
         _PyArg_BadArgument("pack_into", "argument 1", "read-write bytes-like object", args[0]);
         goto exit;
     }
-    offset = _PyNumber_IndexAsSsize_t(args[1]);
+    offset = PyNumber_AsSsize_t(args[1], PyExc_OverflowError);
     if (offset == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -506,7 +505,7 @@ pack_into(PyObject *module, PyObject *const *args, Py_ssize_t nargs)
         _PyArg_BadArgument("pack_into", "argument 2", "read-write bytes-like object", args[1]);
         goto exit;
     }
-    offset = _PyNumber_IndexAsSsize_t(args[2]);
+    offset = PyNumber_AsSsize_t(args[2], PyExc_OverflowError);
     if (offset == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -637,7 +636,7 @@ unpack_from(PyObject *module, PyObject *const *args, Py_ssize_t nargs, PyObject 
     if (!noptargs) {
         goto skip_optional_pos;
     }
-    offset = _PyNumber_IndexAsSsize_t(args[2]);
+    offset = PyNumber_AsSsize_t(args[2], PyExc_OverflowError);
     if (offset == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -694,4 +693,4 @@ exit:
 
     return return_value;
 }
-/*[clinic end generated code: output=86b41e3c503d3a8b input=a9049054013a1b77]*/
+/*[clinic end generated code: output=4cee7b7d13e65104 input=a9049054013a1b77]*/

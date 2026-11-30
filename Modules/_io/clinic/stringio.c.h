@@ -217,7 +217,7 @@ _io_StringIO_seek(PyObject *self, PyObject *const *args, Py_ssize_t nargs)
     if (!_PyArg_CheckPositional("seek", nargs, 1, 2)) {
         goto exit;
     }
-    pos = _PyNumber_IndexAsSsize_t(args[0]);
+    pos = PyNumber_AsSsize_t(args[0], PyExc_OverflowError);
     if (pos == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -546,4 +546,4 @@ _io_StringIO_newlines_get(PyObject *self, void *Py_UNUSED(context))
 
 #define _IO_STRINGIO_NEWLINES_GETSETDEF {"newlines", (getter)_io_StringIO_newlines_get, (setter)NULL, NULL},
 
-/*[clinic end generated code: output=fa7fedc7af389cc8 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=0540255c876577ea input=a9049054013a1b77]*/

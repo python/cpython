@@ -6,7 +6,6 @@ preserve
 #  include "pycore_gc.h"          // PyGC_Head
 #  include "pycore_runtime.h"     // _Py_ID()
 #endif
-#include "pycore_abstract.h"      // _PyNumber_IndexAsSsize_t()
 #include "pycore_modsupport.h"    // _PyArg_UnpackKeywords()
 
 PyDoc_STRVAR(zlib_compress__doc__,
@@ -178,15 +177,15 @@ zlib_decompress(PyObject *module, PyObject *const *args, Py_ssize_t nargs, PyObj
             goto skip_optional_pos;
         }
     }
-    bufsize = _PyNumber_IndexAsSsize_t(args[2]);
+    bufsize = PyNumber_AsSsize_t(args[2], PyExc_OverflowError);
     if (bufsize == -1 && PyErr_Occurred()) {
         goto exit;
     }
-    if (bufsize < 0) {
-        PyErr_SetString(PyExc_ValueError,
-                        "bufsize cannot be negative");
-        goto exit;
-    }
+        if (bufsize < 0) {
+            PyErr_SetString(PyExc_ValueError,
+                            "bufsize cannot be negative");
+            goto exit;
+        }
 skip_optional_pos:
     return_value = zlib_decompress_impl(module, &data, wbits, bufsize);
 
@@ -540,15 +539,15 @@ zlib_Decompress_decompress(PyObject *self, PyTypeObject *cls, PyObject *const *a
     if (!noptargs) {
         goto skip_optional_pos;
     }
-    max_length = _PyNumber_IndexAsSsize_t(args[1]);
+    max_length = PyNumber_AsSsize_t(args[1], PyExc_OverflowError);
     if (max_length == -1 && PyErr_Occurred()) {
         goto exit;
     }
-    if (max_length < 0) {
-        PyErr_SetString(PyExc_ValueError,
-                        "max_length cannot be negative");
-        goto exit;
-    }
+        if (max_length < 0) {
+            PyErr_SetString(PyExc_ValueError,
+                            "max_length cannot be negative");
+            goto exit;
+        }
 skip_optional_pos:
     return_value = zlib_Decompress_decompress_impl((compobject *)self, cls, &data, max_length);
 
@@ -808,7 +807,7 @@ zlib_Decompress_flush(PyObject *self, PyTypeObject *cls, PyObject *const *args, 
     if (nargs < 1) {
         goto skip_optional;
     }
-    length = _PyNumber_IndexAsSsize_t(args[0]);
+    length = PyNumber_AsSsize_t(args[0], PyExc_OverflowError);
     if (length == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -894,7 +893,7 @@ zlib__ZlibDecompressor_decompress(PyObject *self, PyObject *const *args, Py_ssiz
     if (!noptargs) {
         goto skip_optional_pos;
     }
-    max_length = _PyNumber_IndexAsSsize_t(args[1]);
+    max_length = PyNumber_AsSsize_t(args[1], PyExc_OverflowError);
     if (max_length == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -1306,4 +1305,4 @@ exit:
 #ifndef ZLIB_DECOMPRESS___DEEPCOPY___METHODDEF
     #define ZLIB_DECOMPRESS___DEEPCOPY___METHODDEF
 #endif /* !defined(ZLIB_DECOMPRESS___DEEPCOPY___METHODDEF) */
-/*[clinic end generated code: output=0649f957a763763f input=a9049054013a1b77]*/
+/*[clinic end generated code: output=e7a387933dc0b242 input=a9049054013a1b77]*/

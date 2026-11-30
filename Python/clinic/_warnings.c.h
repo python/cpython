@@ -6,7 +6,6 @@ preserve
 #  include "pycore_gc.h"          // PyGC_Head
 #  include "pycore_runtime.h"     // _Py_ID()
 #endif
-#include "pycore_abstract.h"      // _PyNumber_IndexAsSsize_t()
 #include "pycore_modsupport.h"    // _PyArg_UnpackKeywords()
 
 PyDoc_STRVAR(warnings_acquire_lock__doc__,
@@ -126,7 +125,7 @@ warnings_warn(PyObject *module, PyObject *const *args, Py_ssize_t nargs, PyObjec
         }
     }
     if (args[2]) {
-        stacklevel = _PyNumber_IndexAsSsize_t(args[2]);
+        stacklevel = PyNumber_AsSsize_t(args[2], PyExc_OverflowError);
         if (stacklevel == -1 && PyErr_Occurred()) {
             goto exit;
         }
@@ -276,4 +275,4 @@ warnings_filters_mutated_lock_held(PyObject *module, PyObject *Py_UNUSED(ignored
 {
     return warnings_filters_mutated_lock_held_impl(module);
 }
-/*[clinic end generated code: output=65b9b5e4aca87788 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=739833b3c7c383d7 input=a9049054013a1b77]*/

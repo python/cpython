@@ -2,7 +2,6 @@
 preserve
 [clinic start generated code]*/
 
-#include "pycore_abstract.h"      // _PyNumber_IndexAsSsize_t()
 #include "pycore_modsupport.h"    // _PyArg_CheckPositional()
 
 PyDoc_STRVAR(_operator_truth__doc__,
@@ -1445,7 +1444,7 @@ _operator_length_hint(PyObject *module, PyObject *const *args, Py_ssize_t nargs)
     if (nargs < 2) {
         goto skip_optional;
     }
-    default_value = _PyNumber_IndexAsSsize_t(args[1]);
+    default_value = PyNumber_AsSsize_t(args[1], PyExc_OverflowError);
     if (default_value == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -1499,4 +1498,4 @@ _operator__compare_digest(PyObject *module, PyObject *const *args, Py_ssize_t na
 exit:
     return return_value;
 }
-/*[clinic end generated code: output=29f6c3456e0ce9ea input=a9049054013a1b77]*/
+/*[clinic end generated code: output=c1be0078a30c2173 input=a9049054013a1b77]*/

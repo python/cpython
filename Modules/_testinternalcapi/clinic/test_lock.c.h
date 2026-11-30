@@ -2,7 +2,6 @@
 preserve
 [clinic start generated code]*/
 
-#include "pycore_abstract.h"      // _PyNumber_IndexAsSsize_t()
 #include "pycore_modsupport.h"    // _PyArg_CheckPositional()
 
 PyDoc_STRVAR(_testinternalcapi_benchmark_locks__doc__,
@@ -40,7 +39,7 @@ _testinternalcapi_benchmark_locks(PyObject *module, PyObject *const *args, Py_ss
     if (!_PyArg_CheckPositional("benchmark_locks", nargs, 1, 8)) {
         goto exit;
     }
-    num_threads = _PyNumber_IndexAsSsize_t(args[0]);
+    num_threads = PyNumber_AsSsize_t(args[0], PyExc_OverflowError);
     if (num_threads == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -75,14 +74,14 @@ _testinternalcapi_benchmark_locks(PyObject *module, PyObject *const *args, Py_ss
     if (nargs < 6) {
         goto skip_optional;
     }
-    total_iters = _PyNumber_IndexAsSsize_t(args[5]);
+    total_iters = PyNumber_AsSsize_t(args[5], PyExc_OverflowError);
     if (total_iters == -1 && PyErr_Occurred()) {
         goto exit;
     }
     if (nargs < 7) {
         goto skip_optional;
     }
-    num_locks = _PyNumber_IndexAsSsize_t(args[6]);
+    num_locks = PyNumber_AsSsize_t(args[6], PyExc_OverflowError);
     if (num_locks == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -99,4 +98,4 @@ skip_optional:
 exit:
     return return_value;
 }
-/*[clinic end generated code: output=ccc23e43bcf33f61 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=63f14f81a70cff81 input=a9049054013a1b77]*/

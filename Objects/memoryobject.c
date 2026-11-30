@@ -2172,7 +2172,7 @@ pack_single(PyMemoryViewObject *self, char *ptr, PyObject *item, const char *fmt
 
     /* ssize_t and size_t */
     case 'n':
-        zd = _PyNumber_IndexAsSsize_t(item);
+        zd = PyNumber_AsSsize_t(item, PyExc_OverflowError);
         if (zd == -1 && PyErr_Occurred())
             goto err_occurred;
         CHECK_RELEASED_INT_AGAIN(self);

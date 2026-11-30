@@ -519,7 +519,7 @@ _io__RawIOBase_read(PyObject *self, PyObject *const *args, Py_ssize_t nargs)
     if (nargs < 1) {
         goto skip_optional;
     }
-    n = _PyNumber_IndexAsSsize_t(args[0]);
+    n = PyNumber_AsSsize_t(args[0], PyExc_OverflowError);
     if (n == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -565,4 +565,4 @@ PyDoc_STRVAR(_io__RawIOBase_write__doc__,
     {"write", (PyCFunction)_io__RawIOBase_write, METH_O, _io__RawIOBase_write__doc__},
 #define _IO__IOBASE_CLOSED_GETSETDEF {"closed", (getter)_io__IOBase_closed_get, (setter)NULL, _io__IOBase_closed__doc__},
 
-/*[clinic end generated code: output=c6e8fb15c12488c6 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=17a7966b93718c00 input=a9049054013a1b77]*/

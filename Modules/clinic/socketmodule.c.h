@@ -6,7 +6,6 @@ preserve
 #  include "pycore_gc.h"          // PyGC_Head
 #  include "pycore_runtime.h"     // _Py_ID()
 #endif
-#include "pycore_abstract.h"      // _PyNumber_IndexAsSsize_t()
 #include "pycore_long.h"          // _PyLong_UInt16_Converter()
 #include "pycore_modsupport.h"    // _PyArg_CheckPositional()
 #include "pycore_unicodeobject.h" // _PyUnicode_AsUTF8NoNUL()
@@ -452,7 +451,7 @@ _socket_socket_recv(PyObject *s, PyObject *const *args, Py_ssize_t nargs)
     if (!_PyArg_CheckPositional("recv", nargs, 1, 2)) {
         goto exit;
     }
-    recvlen = _PyNumber_IndexAsSsize_t(args[0]);
+    recvlen = PyNumber_AsSsize_t(args[0], PyExc_OverflowError);
     if (recvlen == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -539,7 +538,7 @@ _socket_socket_recv_into(PyObject *s, PyObject *const *args, Py_ssize_t nargs, P
         goto skip_optional_pos;
     }
     if (args[1]) {
-        recvlen = _PyNumber_IndexAsSsize_t(args[1]);
+        recvlen = PyNumber_AsSsize_t(args[1], PyExc_OverflowError);
         if (recvlen == -1 && PyErr_Occurred()) {
             goto exit;
         }
@@ -591,7 +590,7 @@ _socket_socket_recvfrom(PyObject *s, PyObject *const *args, Py_ssize_t nargs)
     if (!_PyArg_CheckPositional("recvfrom", nargs, 1, 2)) {
         goto exit;
     }
-    recvlen = _PyNumber_IndexAsSsize_t(args[0]);
+    recvlen = PyNumber_AsSsize_t(args[0], PyExc_OverflowError);
     if (recvlen == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -679,7 +678,7 @@ _socket_socket_recvfrom_into(PyObject *s, PyObject *const *args, Py_ssize_t narg
         goto skip_optional_pos;
     }
     if (args[1]) {
-        recvlen = _PyNumber_IndexAsSsize_t(args[1]);
+        recvlen = PyNumber_AsSsize_t(args[1], PyExc_OverflowError);
         if (recvlen == -1 && PyErr_Occurred()) {
             goto exit;
         }
@@ -756,14 +755,14 @@ _socket_socket_recvmsg(PyObject *s, PyObject *const *args, Py_ssize_t nargs)
     if (!_PyArg_CheckPositional("recvmsg", nargs, 1, 3)) {
         goto exit;
     }
-    bufsize = _PyNumber_IndexAsSsize_t(args[0]);
+    bufsize = PyNumber_AsSsize_t(args[0], PyExc_OverflowError);
     if (bufsize == -1 && PyErr_Occurred()) {
         goto exit;
     }
     if (nargs < 2) {
         goto skip_optional;
     }
-    ancbufsize = _PyNumber_IndexAsSsize_t(args[1]);
+    ancbufsize = PyNumber_AsSsize_t(args[1], PyExc_OverflowError);
     if (ancbufsize == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -842,7 +841,7 @@ _socket_socket_recvmsg_into(PyObject *s, PyObject *const *args, Py_ssize_t nargs
     if (nargs < 2) {
         goto skip_optional;
     }
-    ancbufsize = _PyNumber_IndexAsSsize_t(args[1]);
+    ancbufsize = PyNumber_AsSsize_t(args[1], PyExc_OverflowError);
     if (ancbufsize == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -2188,7 +2187,7 @@ _socket_CMSG_LEN(PyObject *module, PyObject *arg)
     PyObject *return_value = NULL;
     Py_ssize_t length;
 
-    length = _PyNumber_IndexAsSsize_t(arg);
+    length = PyNumber_AsSsize_t(arg, PyExc_OverflowError);
     if (length == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -2226,7 +2225,7 @@ _socket_CMSG_SPACE(PyObject *module, PyObject *arg)
     PyObject *return_value = NULL;
     Py_ssize_t length;
 
-    length = _PyNumber_IndexAsSsize_t(arg);
+    length = PyNumber_AsSsize_t(arg, PyExc_OverflowError);
     if (length == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -2377,4 +2376,4 @@ exit:
 #ifndef _SOCKET_CMSG_SPACE_METHODDEF
     #define _SOCKET_CMSG_SPACE_METHODDEF
 #endif /* !defined(_SOCKET_CMSG_SPACE_METHODDEF) */
-/*[clinic end generated code: output=3ea9ab7ef20ed0d8 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=cd947955f8f9214c input=a9049054013a1b77]*/

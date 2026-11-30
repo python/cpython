@@ -6,7 +6,6 @@ preserve
 #  include "pycore_gc.h"          // PyGC_Head
 #  include "pycore_runtime.h"     // _Py_ID()
 #endif
-#include "pycore_abstract.h"      // _PyNumber_IndexAsSsize_t()
 #include "pycore_modsupport.h"    // _PyArg_CheckPositional()
 
 PyDoc_STRVAR(_zstd_train_dict__doc__,
@@ -50,7 +49,7 @@ _zstd_train_dict(PyObject *module, PyObject *const *args, Py_ssize_t nargs)
         goto exit;
     }
     samples_sizes = args[1];
-    dict_size = _PyNumber_IndexAsSsize_t(args[2]);
+    dict_size = PyNumber_AsSsize_t(args[2], PyExc_OverflowError);
     if (dict_size == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -115,7 +114,7 @@ _zstd_finalize_dict(PyObject *module, PyObject *const *args, Py_ssize_t nargs)
         goto exit;
     }
     samples_sizes = args[2];
-    dict_size = _PyNumber_IndexAsSsize_t(args[3]);
+    dict_size = PyNumber_AsSsize_t(args[3], PyExc_OverflowError);
     if (dict_size == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -410,4 +409,4 @@ _zstd_set_parameter_types(PyObject *module, PyObject *const *args, Py_ssize_t na
 exit:
     return return_value;
 }
-/*[clinic end generated code: output=f0e55d5d1823b104 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=039d808a7bc5ed21 input=a9049054013a1b77]*/

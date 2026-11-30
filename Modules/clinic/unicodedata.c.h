@@ -2,7 +2,6 @@
 preserve
 [clinic start generated code]*/
 
-#include "pycore_abstract.h"      // _PyNumber_IndexAsSsize_t()
 #include "pycore_modsupport.h"    // _PyArg_CheckPositional()
 
 PyDoc_STRVAR(unicodedata_UCD_decimal__doc__,
@@ -657,14 +656,14 @@ unicodedata_iter_graphemes(PyObject *module, PyObject *const *args, Py_ssize_t n
     if (nargs < 2) {
         goto skip_optional;
     }
-    start = _PyNumber_IndexAsSsize_t(args[1]);
+    start = PyNumber_AsSsize_t(args[1], PyExc_OverflowError);
     if (start == -1 && PyErr_Occurred()) {
         goto exit;
     }
     if (nargs < 3) {
         goto skip_optional;
     }
-    end = _PyNumber_IndexAsSsize_t(args[2]);
+    end = PyNumber_AsSsize_t(args[2], PyExc_OverflowError);
     if (end == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -818,4 +817,4 @@ unicodedata_extended_pictographic(PyObject *module, PyObject *arg)
 exit:
     return return_value;
 }
-/*[clinic end generated code: output=03ace54ed1775071 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=13549f0196144c13 input=a9049054013a1b77]*/

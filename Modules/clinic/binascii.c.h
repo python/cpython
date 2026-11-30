@@ -6,7 +6,6 @@ preserve
 #  include "pycore_gc.h"          // PyGC_Head
 #  include "pycore_runtime.h"     // _Py_ID()
 #endif
-#include "pycore_abstract.h"      // _PyNumber_IndexAsSsize_t()
 #include "pycore_long.h"          // _PyLong_Size_t_Converter()
 #include "pycore_modsupport.h"    // _PyArg_UnpackKeywords()
 
@@ -1221,7 +1220,7 @@ binascii_b2a_hex(PyObject *module, PyObject *const *args, Py_ssize_t nargs, PyOb
             goto skip_optional_pos;
         }
     }
-    bytes_per_sep = _PyNumber_IndexAsSsize_t(args[2]);
+    bytes_per_sep = PyNumber_AsSsize_t(args[2], PyExc_OverflowError);
     if (bytes_per_sep == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -1313,7 +1312,7 @@ binascii_hexlify(PyObject *module, PyObject *const *args, Py_ssize_t nargs, PyOb
             goto skip_optional_pos;
         }
     }
-    bytes_per_sep = _PyNumber_IndexAsSsize_t(args[2]);
+    bytes_per_sep = PyNumber_AsSsize_t(args[2], PyExc_OverflowError);
     if (bytes_per_sep == -1 && PyErr_Occurred()) {
         goto exit;
     }
@@ -1687,4 +1686,4 @@ exit:
 
     return return_value;
 }
-/*[clinic end generated code: output=88565cb28608f74f input=a9049054013a1b77]*/
+/*[clinic end generated code: output=9a088b9a940341de input=a9049054013a1b77]*/
