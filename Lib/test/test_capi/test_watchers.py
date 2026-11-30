@@ -67,6 +67,17 @@ class TestDictWatchers(unittest.TestCase):
                 self.assert_events(["clone"])
             self.assertEqual(d, d2)
 
+    def test_no_clone_event_on_allocation_failure(self):
+        source = {1: 1, 2: 2}
+        del source[1]
+        d = {}
+        with self.watcher() as wid:
+            self.watch(wid, d)
+            with self.assertRaises(MemoryError):
+                _testcapi.call_with_nomemory(0, 1, d.update, source)
+            self.assert_events([])
+        self.assertEqual(d, {})
+
     def test_no_event_if_not_watched(self):
         d = {}
         with self.watcher() as wid:

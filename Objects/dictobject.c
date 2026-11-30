@@ -4297,7 +4297,7 @@ PyDict_MergeFromSeq2(PyObject *d, PyObject *seq2, int override)
 }
 
 
-/* Clone only live entries from a combined table, preserving insertion order.
+/* Copy only live entries from a combined table, preserving insertion order.
    The source is locked while its keys and values are referenced. */
 static PyDictKeysObject *
 dict_copy_keys(PyDictObject *orig)
@@ -4369,9 +4369,8 @@ dict_dict_merge(PyDictObject *mp, PyDictObject *other, int override, PyObject **
         override = 1;
         PyDictKeysObject *okeys = other->ma_keys;
 
-        // Clone a combined table directly, compacting deleted entries.
+        // Copy a combined table directly, compacting deleted entries.
         if (mp->ma_values == NULL && other->ma_values == NULL) {
-            _PyDict_NotifyEvent(PyDict_EVENT_CLONED, mp, (PyObject *)other, NULL);
             PyDictKeysObject *keys;
             if (other->ma_used == okeys->dk_nentries &&
                 (DK_LOG_SIZE(okeys) == PyDict_LOG_MINSIZE ||
@@ -4384,10 +4383,11 @@ dict_dict_merge(PyDictObject *mp, PyDictObject *other, int override, PyObject **
             if (keys == NULL)
                 return -1;
 
+            _PyDict_NotifyEvent(PyDict_EVENT_CLONED, mp, (PyObject *)other, NULL);
             ensure_shared_on_resize(mp);
             dictkeys_decref(mp->ma_keys, IS_DICT_SHARED(mp));
             set_keys(mp, keys);
-            STORE_USED(mp, other->ma_used);
+            STORE_USED(mp, keys->dk_nentries);
             ASSERT_CONSISTENT(mp);
             return 0;
         }
