@@ -4300,7 +4300,7 @@ PyDict_MergeFromSeq2(PyObject *d, PyObject *seq2, int override)
 /* Clone only live entries from a combined table, preserving insertion order.
    The source is locked while its keys and values are referenced. */
 static PyDictKeysObject *
-clone_compact_dict_keys(PyDictObject *orig)
+dict_copy_keys(PyDictObject *orig)
 {
     assert(PyAnyDict_Check(orig));
     assert(Py_TYPE(orig)->tp_iter == dict_iter);
@@ -4319,7 +4319,6 @@ clone_compact_dict_keys(PyDictObject *orig)
         return NULL;
     }
 
-    Py_ssize_t n = 0;
     if (unicode) {
         PyDictUnicodeEntry *src = DK_UNICODE_ENTRIES(oldkeys);
         PyDictUnicodeEntry *dst = DK_UNICODE_ENTRIES(keys);
@@ -4331,7 +4330,7 @@ clone_compact_dict_keys(PyDictObject *orig)
             Py_INCREF(dst[i].me_key);
             Py_INCREF(dst[i].me_value);
         }
-        build_indices_unicode(keys, dst, n);
+        build_indices_unicode(keys, dst, used);
     }
     else {
         PyDictKeyEntry *src = DK_ENTRIES(oldkeys);
@@ -4344,10 +4343,10 @@ clone_compact_dict_keys(PyDictObject *orig)
             Py_INCREF(dst[i].me_key);
             Py_INCREF(dst[i].me_value);
         }
-        build_indices_generic(keys, dst, n);
+        build_indices_generic(keys, dst, used);
     }
-    keys->dk_nentries = n;
-    keys->dk_usable -= n;
+    keys->dk_nentries = used;
+    keys->dk_usable -= used;
     return keys;
 }
 
@@ -4380,7 +4379,7 @@ dict_dict_merge(PyDictObject *mp, PyDictObject *other, int override, PyObject **
                 keys = clone_combined_dict_keys(other);
             }
             else {
-                keys = clone_compact_dict_keys(other);
+                keys = dict_copy_keys(other);
             }
             if (keys == NULL)
                 return -1;
@@ -4698,7 +4697,7 @@ copy_lock_held_untracked(PyObject *o, int as_frozendict)
             keys = clone_combined_dict_keys(mp);
         }
         else {
-            keys = clone_compact_dict_keys(mp);
+            keys = dict_copy_keys(mp);
         }
         if (keys == NULL) {
             return NULL;
@@ -4729,16 +4728,6 @@ copy_lock_held_untracked(PyObject *o, int as_frozendict)
         copy = dict_new_untracked(&PyDict_Type);
     }
     if (copy == NULL)
-        return NULL;
-    int res;
-    if (Py_TYPE(mp)->tp_iter == dict_iter) {
-        res = dict_dict_merge((PyDictObject *)copy, mp, 1, NULL);
-    }
-    else {
-        res = dict_merge(copy, o, 1, NULL);
-    }
-    if (res < 0) {
-        Py_DECREF(copy);
         return NULL;
     if (dict_merge(copy, o, 1, NULL) < 0) {
         Py_DECREF(copy);
