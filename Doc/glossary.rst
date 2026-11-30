@@ -374,14 +374,15 @@ Glossary
 
    CPU-bound
       Describes a task that spends most of its time computing, which keeps a
-      CPU core busy.  If each task keeps a core busy on its own, running the
-      tasks :term:`concurrently <concurrency>` on one core does not finish the
-      work sooner, because the tasks still have to take turns using that core.
-      Running independent tasks in :term:`parallel <parallelism>` on several
-      cores can finish it sooner, although the cores do the same amount of work
-      in total.  For example, if sorting a large list takes one second, sorting
-      three of them takes about three seconds on one core and can take as
-      little as one second on three cores.  See also :term:`I/O-bound`.
+      CPU core busy. Running such tasks :term:`concurrently <concurrency>` on
+      one core does not finish the work sooner, because they take turns using
+      that core, but running them in :term:`parallel <parallelism>` on several
+      cores can. For example, if sorting a large list takes one second,
+      sorting three of them takes about three seconds on one core and can take
+      as little as one second on three cores. With the
+      :term:`global interpreter lock`, only one thread runs Python bytecode at
+      a time, so threads do not speed up CPU-bound Python code. See also
+      :term:`I/O-bound`.
 
    CPython
       The canonical implementation of the Python programming language, as
