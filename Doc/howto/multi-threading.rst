@@ -9,18 +9,21 @@ Python program has at least one thread, the *main thread*, and a program
 that never starts another is *single-threaded*. A *multi-threaded* program
 starts more threads, either directly with the :mod:`threading` module or
 indirectly through functionality provided by a library, such as
-:class:`concurrent.futures.ThreadPoolExecutor`. Each thread runs its own
-function :term:`concurrently <concurrency>` with the others.
+:class:`concurrent.futures.ThreadPoolExecutor`. Each thread works
+:term:`concurrently <concurrency>` with the others.
 
 Using threads allows a program's execution to proceed when it is necessary to
 do work that might take a long time to complete or might never complete. For
 example, a GUI application must remain responsive to user input and must not
-appear to freeze because it is doing other work and cannot check for user
-input. When a function makes its caller wait for an arbitrarily long time, it
-is called a *blocking call*. Reading a file and querying a database are
-examples of blocking calls. :mod:`asyncio` does the same job for code written
-with ``async`` and ``await``; threads do it for ordinary functions that may
-block.
+appear to freeze while it does other work. When a function makes its caller
+wait for an arbitrarily long time, it is called a *blocking call*. Reading a
+file and querying a database are examples of blocking calls. :mod:`asyncio`
+does the same job for code written with ``async`` and ``await``; threads do it
+for ordinary functions that may block.
+
+
+Threads and parallelism
+=======================
 
 Threads can also divide work between CPU cores. In the default build of
 CPython, :term:`parallelism` between threads is only possible while an
@@ -28,6 +31,10 @@ operation releases the :term:`global interpreter lock` (GIL), as blocking I/O
 and many functions implemented in :term:`native code` do. In the
 :term:`free-threaded build`, there is no GIL and threads can run
 Python code in parallel.
+
+
+Sharing objects between threads
+===============================
 
 All the threads in a program share the same modules and globals. Objects can
 also be shared between threads, allowing multiple threads to simultaneously
@@ -43,10 +50,20 @@ same instant. Code that is correct in single-threaded use can therefore give
 wrong answers in multi-threaded use, and it may only do so occasionally. Such a
 bug is called a :term:`race condition`.
 
+
+Thread safety
+=============
+
 APIs that behave correctly when several threads use functions, objects, and
 types provided the API concurrently are called :term:`thread-safe`. The rest of
 this HOWTO explains how to recognize code that is not thread-safe and how to fix
-it. After reading this HOWTO, you should be able to answer these questions:
+it.
+
+
+What this HOWTO covers
+======================
+
+After reading this HOWTO, you should be able to answer these questions:
 
 - Should my program use threads or a different form of concurrency?
 - Why does my threaded program give different results from run to run and how
@@ -63,7 +80,9 @@ classes, and it does not assume any experience with threads.
 Below, we describe several strategies for making Python code
 thread-safe. Working with threads requires a trade-off between safety,
 performance and code simplicity. Each section describes the costs of a strategy
-as well as its benefits. Hopefully you can use the examples below to write and
+as well as its benefits, and the :ref:`table of trade-offs
+<multi-threading-trade-offs>` compares the strategies on safety, performance
+and code simplicity. Hopefully you can use the examples below to write and
 update real-world Python code to use threads or fix issues seen when executing
 in multiple threads.
 
@@ -71,6 +90,8 @@ in multiple threads.
    the glossary has: atomic operation, concurrent modification, data race,
    deadlock, global interpreter lock, global state, immutable, lock-free,
    mutable, per-object lock, reentrant, synchronization primitive.
+   https://github.com/python/cpython/pull/162886 adds CPU-bound and
+   I/O-bound. Link those two terms once that PR is merged.
 
 The advice applies both to the default build of CPython and to the
 :term:`free-threaded build`. Places where the two builds
@@ -99,7 +120,47 @@ behave differently are marked with a box titled "Free-threaded build".
          duplicate items.
 
 
-Understanding Race Conditions
+Should I use threads at all?
+============================
+
+.. TODO: keep this to a few paragraphs, with links rather than detail.
+   - Two questions decide which form of concurrency to use. What does the
+     program do: wait on many connections, call blocking functions, or
+     compute? Does the work share data?
+   - asyncio or threads? Prefer asyncio for a program that mostly waits on
+     many network connections, that needs cancellation and timeouts, or
+     whose libraries are async. Prefer threads when the program or its
+     libraries use ordinary blocking functions, or when the work is
+     CPU-bound. Link to "asyncio and free-threaded Python"
+     (library/asyncio-threading.rst) for combining asyncio with threads.
+   - In an asyncio program, using threads means asyncio.to_thread() or
+     loop.run_in_executor(). A blocking call stalls the event loop even if
+     it releases the GIL, because the loop runs every task on one thread.
+   - Threads or multiprocessing and concurrent.interpreters? CPU-bound
+     Python code is the only case where the default build and the
+     free-threaded build call for different tools. Refer back to "Threads
+     and parallelism" for why.
+   - multiprocessing and concurrent.interpreters: prefer them when the work
+     shares little data, or needs isolation from crashes or from code that
+     is not thread-safe. The cost is starting workers and copying data
+     between them.
+   - No concurrency: a single-threaded program that is fast enough is the
+     easiest to get right. Measure before adding threads.
+   - Sharing implies synchronization, and synchronization has a cost even
+     when the program takes no locks of its own. On the default build the
+     GIL synchronizes: only one thread runs Python code at a time. On the
+     free-threaded build the interpreter synchronizes per object (reference
+     counts, per-object locks), so threads that use the same objects slow
+     each other down. Weigh the cost of synchronization against the cost of
+     copying data between processes or interpreters.
+   - Do not name QSBR or other interpreter internals here.
+   - https://github.com/python/cpython/pull/162888 adds a table of which
+     form of concurrency to use to library/concurrency.rst, with the label
+     concurrency-choosing. Once that PR is merged, link to the table from
+     this section and cut from this section whatever the table already says.
+
+
+Understanding race conditions
 =============================
 
 .. TODO:
@@ -172,6 +233,8 @@ used as a cache, so that the costs can be compared.
 .. TODO: every rating in this table is a placeholder judgment and needs
    review.
 
+.. _multi-threading-trade-offs:
+
 .. list-table:: Trade-offs between the strategies
    :header-rows: 1
    :widths: 18 11 11 11 11 38
@@ -200,12 +263,13 @@ used as a cache, so that the costs can be compared.
      - Medium
      - Medium
      - Queue overhead; the program becomes a pipeline
-   * - :ref:`Copy-on-write <multi-threading-copy-on-write>`
+   * - :ref:`Rely on guarantees provided by built-ins
+       <multi-threading-built-in-guarantees>`
      - Medium
      - High
-     - Low
-     - Low
-     - Copies on every write; updates can be lost without a writer lock
+     - Medium
+     - High
+     - Only single operations are safe; copy-on-write copies on every write
    * - :ref:`One coarse lock <multi-threading-coarse-lock>`
      - Medium
      - Low
@@ -265,20 +329,32 @@ Hand off ownership
    - Cost: queue overhead, and the program has to be shaped as a pipeline.
 
 
-.. _multi-threading-copy-on-write:
+.. _multi-threading-built-in-guarantees:
 
-Copy-on-write
--------------
+Rely on guarantees provided by built-ins
+----------------------------------------
 
 .. TODO:
-   - Define on first use: never mutate the shared object; copy it, modify the
-     copy, then rebind the shared reference. Distinguish from the lazy-copy
+   - A single operation on a built-in type needs no lock if the thread
+     safety reference (the "threadsafety" label) documents it as safe. Fix
+     the running example's cache with one call to dict.setdefault().
+   - Only behaviour documented for both builds counts as a guarantee. Link
+     to the thread safety reference instead of listing operations here.
+   - A sequence of safe operations is not safe: refer back to compound
+     operations in "Understanding race conditions".
+   - Cost on the free-threaded build: the built-in types take per-object
+     locks, so threads writing to one object take turns.
+   - Copy-on-write relies on the guarantee for single operations, because
+     reading a reference and rebinding a reference are each one operation.
+   - Define copy-on-write on first use: never mutate the shared object; copy
+     it, modify the copy, then rebind the shared reference. Distinguish from
+     the lazy-copy
      optimization of the same name (fork, pandas).
    - Readers take one snapshot of the shared reference and use only that.
    - Without a writer lock, the last writer wins and concurrent updates are
      lost. That is fine for memoization and wrong for most other state.
      Adding a lock around writers fixes it and keeps readers lock-free.
-   - Cost: each write copies the whole structure.
+   - Cost of copy-on-write: each write copies the whole structure.
 
 
 .. _multi-threading-coarse-lock:
@@ -290,6 +366,10 @@ One coarse lock
    - threading.Lock around every access, with the "with" statement.
    - A lock only protects data if every access takes it.
    - Checking again after acquiring the lock; one-time initialization.
+   - threading.RLock: with one lock, a function that holds it and calls
+     another function that takes it blocks forever. RLock lets the thread
+     that holds the lock acquire it again. Leave what RLock hides to the
+     "Locking hazards" section planned for a later PR.
    - Cost: threads take turns, so there is no parallel speedup inside the
      lock.
 
@@ -303,10 +383,9 @@ Fine-grained locks
    - One lock per object or per shard of the data.
    - Cost: more locks mean more ways to deadlock and code that is harder to
      verify.
-   - Removing locks does not guarantee scaling.
-   - Sharing is not free even without locks. Build difference: on the
-     free-threaded build, threads that use the same objects contend on
-     their reference counts, which limits scaling.
+   - Removing your own locks does not guarantee scaling, because the
+     interpreter still synchronizes access to shared objects. Link to the
+     synchronization cost bullet in "Should I use threads at all?".
 
 
 Coordinating threads
