@@ -74,9 +74,19 @@ More on Modules
 ===============
 
 A module can contain executable statements as well as function definitions.
-These statements are intended to initialize the module. They are executed only
-the *first* time the module name is encountered in an import statement. [#]_
+These statements initialize the module. Python executes them only the
+*first* time it loads the module. [#]_
 (They are also run if the file is executed as a script.)
+
+A :ref:`lazy import <lazy-imports>` delays this execution until the first
+use of the imported name. For example, in a new interpreter session::
+
+   >>> lazy import fibo
+   >>> fibo.fib(10)  # Loads the module, then calls fib().
+   0 1 1 2 3 5 8
+
+Lazy imports are permitted only at module scope and outside
+:keyword:`try`/:keyword:`except`/:keyword:`finally` blocks.
 
 Each module has its own private namespace, which is used as the global namespace
 by all functions defined in the module. Thus, the author of a module can
@@ -582,20 +592,6 @@ module for example, you might use::
 Note that relative imports are based on the name of the current module's package.
 Since the main module does not have a package, modules intended for use
 as the main module of a Python application must always use absolute imports.
-
-
-Packages in Multiple Directories
---------------------------------
-
-Packages support one more special attribute, :attr:`~module.__path__`.  This is
-initialized to be a :term:`sequence` of strings containing the name of the
-directory holding the
-package's :file:`__init__.py` before the code in that file is executed.  This
-variable can be modified; doing so affects future searches for modules and
-subpackages contained in the package.
-
-While this feature is not often needed, it can be used to extend the set of
-modules found in a package.
 
 
 .. rubric:: Footnotes
