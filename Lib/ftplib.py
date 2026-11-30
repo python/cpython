@@ -825,7 +825,7 @@ def parse227(resp):
         # length of the reply (an unbounded r'\d+' made a crafted reply parse
         # in quadratic time, gh-162867).
         field = r'(\d{1,3})'
-        _227_re = re.compile(r'\b' + field + (',' + field) * 5, re.ASCII)
+        _227_re = re.compile(r'\b' + ','.join([field] * 6), re.ASCII)
     m = _227_re.search(resp)
     if not m:
         raise error_proto(resp)
