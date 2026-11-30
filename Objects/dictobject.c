@@ -4323,32 +4323,27 @@ clone_compact_dict_keys(PyDictObject *orig)
     if (unicode) {
         PyDictUnicodeEntry *src = DK_UNICODE_ENTRIES(oldkeys);
         PyDictUnicodeEntry *dst = DK_UNICODE_ENTRIES(keys);
-        for (Py_ssize_t i = 0; n < used; i++) {
-            while (src[i].me_value == NULL) {
-                i++;
+        for (Py_ssize_t i = 0; i < used; i++) {
+            while (src->me_value == NULL) {
+                src++;
             }
-            assert(i < oldkeys->dk_nentries);
-            dst[n].me_key = Py_NewRef(src[i].me_key);
-            dst[n].me_value = Py_NewRef(src[i].me_value);
-            n++;
+            dst[i] = *src++;
+            Py_INCREF(dst[i].me_key);
+            Py_INCREF(dst[i].me_value);
         }
-        assert(n == used);
         build_indices_unicode(keys, dst, n);
     }
     else {
         PyDictKeyEntry *src = DK_ENTRIES(oldkeys);
         PyDictKeyEntry *dst = DK_ENTRIES(keys);
-        for (Py_ssize_t i = 0; n < used; i++) {
-            while (src[i].me_value == NULL) {
-                i++;
+        for (Py_ssize_t i = 0; i < used; i++) {
+            while (src->me_value == NULL) {
+                src++;
             }
-            assert(i < oldkeys->dk_nentries);
-            dst[n].me_key = Py_NewRef(src[i].me_key);
-            dst[n].me_hash = src[i].me_hash;
-            dst[n].me_value = Py_NewRef(src[i].me_value);
-            n++;
+            dst[i] = *src++;
+            Py_INCREF(dst[i].me_key);
+            Py_INCREF(dst[i].me_value);
         }
-        assert(n == used);
         build_indices_generic(keys, dst, n);
     }
     keys->dk_nentries = n;
@@ -4682,8 +4677,7 @@ copy_lock_held_untracked(PyObject *o, int as_frozendict)
         return (PyObject *)split_copy;
     }
 
-    if (Py_TYPE(mp)->tp_iter == dict_iter && mp->ma_values == NULL)
-    {
+    if (Py_TYPE(mp)->tp_iter == dict_iter) {
         /* Use fast-copy if:
 
            (1) type(mp) doesn't override tp_iter; and
@@ -4744,6 +4738,9 @@ copy_lock_held_untracked(PyObject *o, int as_frozendict)
         res = dict_merge(copy, o, 1, NULL);
     }
     if (res < 0) {
+        Py_DECREF(copy);
+        return NULL;
+    if (dict_merge(copy, o, 1, NULL) < 0) {
         Py_DECREF(copy);
         return NULL;
     }
