@@ -831,6 +831,29 @@ class TestFTPClass(TestCase):
         self.assertEqual(ftplib.parse257('257 "/foo/b""ar"'), '/foo/b"ar')
         self.assertEqual(ftplib.parse257('257 "/foo/b""ar" created'), '/foo/b"ar')
 
+    def test_parse227(self):
+        self.assertEqual(
+            ftplib.parse227('227 Entering Passive Mode (127,0,0,1,195,80).'),
+            ('127.0.0.1', 195 * 256 + 80))
+        self.assertEqual(ftplib.parse227('227 =0,0,0,0,0,0'), ('0.0.0.0', 0))
+        self.assertEqual(
+            ftplib.parse227('227 (255,255,255,255,255,255)'),
+            ('255.255.255.255', 65535))
+        # A non-227 reply code is rejected before any parsing.
+        self.assertRaises(ftplib.error_reply, ftplib.parse227, '250 nope')
+        # A 227 reply without a valid (h1,h2,h3,h4,p1,p2) tuple fails.
+        self.assertRaises(ftplib.error_proto, ftplib.parse227,
+                          '227 no numbers here')
+
+    def test_parse227_linear_time(self):
+        # gh-162867: a reply made of many digits but no valid
+        # "(h1,h2,h3,h4,p1,p2)" tuple used to make re.search() backtrack, so
+        # parse227() ran in time quadratic in len(resp).  Parsing such a reply
+        # must stay fast and still raise error_proto; should the regression
+        # return, this test hangs instead of completing.
+        resp = '227 ' + '9' * 1_000_000
+        self.assertRaises(ftplib.error_proto, ftplib.parse227, resp)
+
     def test_line_too_long(self):
         self.assertRaises(ftplib.Error, self.client.sendcmd,
                           'x' * self.client.maxline * 2)

@@ -818,7 +818,13 @@ def parse227(resp):
     global _227_re
     if _227_re is None:
         import re
-        _227_re = re.compile(r'(\d+),(\d+),(\d+),(\d+),(\d+),(\d+)', re.ASCII)
+        # Each field is an unsigned 8-bit value (0..255) and therefore has at
+        # most three digits.  Bounding the repetition keeps re.search() linear
+        # in the length of the reply: an unbounded r'\d+' let a crafted reply
+        # force quadratic backtracking (gh-162867).
+        _227_re = re.compile(
+            r'(\d{1,3}),(\d{1,3}),(\d{1,3}),(\d{1,3}),(\d{1,3}),(\d{1,3})',
+            re.ASCII)
     m = _227_re.search(resp)
     if not m:
         raise error_proto(resp)
