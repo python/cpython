@@ -567,10 +567,7 @@ wrapperdescr_impl(PyObject *_descr, PyObject *const *args,
     if (argstuple == NULL) {
         return NULL;
     }
-    /* Turn vectorcall borrowed reference into a strong reference */
-    Py_INCREF(self);
     result = wrapperdescr_raw_call(descr, self, argstuple, kwds);
-    Py_DECREF(self);
     Py_DECREF(argstuple);
     return result;
 }
