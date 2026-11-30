@@ -3,7 +3,8 @@ import re
 import sys
 import tempfile
 
-from test.support import ALWAYS_EQ
+from test.support import ALWAYS_EQ, cpython_only
+from test.support.import_helper import ensure_lazy_imports
 import unittest
 from test.test_unittest.testmock.support import is_instance
 from unittest import mock
@@ -56,6 +57,22 @@ class Typos():
 
 
 def something(a): pass
+
+
+class LazyImportTest(unittest.TestCase):
+    @cpython_only
+    def test_lazy_import(self):
+        ensure_lazy_imports(
+            "unittest.mock",
+            {
+                "annotationlib",
+                "dataclasses",
+                "inspect",
+                "io",
+                "pkgutil",
+                "pprint",
+            },
+        )
 
 
 class MockTest(unittest.TestCase):
