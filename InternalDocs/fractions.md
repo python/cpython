@@ -408,9 +408,8 @@ $$\frac{a}{b}\pm\frac{c}{d}
 is a normalized fraction.  This is useful because the unnormalized
 denominator $q$ could be much larger than $g$.
 
-We should special-case $g = 1$ and $h = 1$, since 61% of randomly-chosen
-integers [are
-integers [are coprime](https://en.wikipedia.org/wiki/Coprime_integers#Probability_of_coprimality).
+We should special-case $g = 1$ and $h = 1$, since 61% of randomly-chosen integers
+[are coprime](https://en.wikipedia.org/wiki/Coprime_integers#Probability_of_coprimality).
 Note that the second case always holds for fractions, obtained from floats: here
 $g$ is a power of 2 and the unnormalized numerator $p$ is an odd integer.
 
