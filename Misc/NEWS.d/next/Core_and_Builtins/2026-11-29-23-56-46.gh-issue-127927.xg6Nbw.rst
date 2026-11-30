@@ -1,0 +1,3 @@
+When parsing source passed to :func:`compile` or :func:`ast.parse`, use the
+supplied source for the text and column offsets of parser-generated
+:exc:`SyntaxError` exceptions even when the filename names an existing file.

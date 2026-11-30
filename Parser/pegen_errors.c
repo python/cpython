@@ -321,19 +321,15 @@ _PyPegen_raise_error_known_location(Parser *p, PyObject *errtype,
     if (info.is_interactive && _PyTokenizer_RetainedSource(p->tok) != NULL) {
         error_line = get_error_line_from_source(p, lineno);
     }
-    else if (p->start_rule == Py_file_input) {
+    else if (p->start_rule == Py_file_input &&
+             _PyTokenizer_RetainedSource(p->tok) == NULL) {
         error_line = _PyErr_ProgramDecodedTextObject(info.filename,
                                                      (int) lineno, info.encoding);
     }
 
     if (!error_line) {
-        /* PyErr_ProgramTextObject was not called or returned NULL. If it was not called,
-           then we need to find the error line from some other source, because
-           p->start_rule != Py_file_input. If it returned NULL, then it either unexpectedly
-           failed or we're parsing from a string or the REPL. There's a third edge case where
-           we're actually parsing from a file, which has an E_EOF SyntaxError and in that case
-           `PyErr_ProgramTextObject` fails because lineno points to last_file_line + 1, which
-           does not physically exist */
+        /* Use the tokenizer's input. For a file, an EOF error can point
+           one line past the last line on disk. */
         assert(!info.is_file || info.status == E_EOF);
 
         if (location.lineno <= lineno &&

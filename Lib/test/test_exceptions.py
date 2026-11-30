@@ -2710,6 +2710,23 @@ class SyntaxErrorTests(unittest.TestCase):
         self.assertEqual(exc.offset, 1)
         self.assertEqual(exc.end_offset, 12)
 
+    def test_parser_error_uses_supplied_source(self):
+        self.addCleanup(unlink, TESTFN)
+        with open(TESTFN, 'wb') as f:
+            f.write(b'pass\npass\n')
+
+        line = 'café = 1 + * 2\n'
+        source = '# coding: latin-1\n' + line
+        for src in (source, source.encode('latin-1')):
+            with self.subTest(src=src):
+                with self.assertRaises(SyntaxError) as cm:
+                    compile(src, TESTFN, 'exec')
+                exc = cm.exception
+                self.assertEqual(exc.filename, TESTFN)
+                self.assertEqual(exc.lineno, 2)
+                self.assertEqual(exc.text, line)
+                self.assertEqual((exc.offset, exc.end_offset), (12, 13))
+
     def test_file_source(self):
         self.addCleanup(unlink, TESTFN)
         err = run_script('return "ä"')
