@@ -1970,8 +1970,16 @@ class TestBinaryReplayToHeatmap(unittest.TestCase):
                 if with_stats:
                     self.assertIn('<span class="stat-value">2.5 sec</span>', content)
                     self.assertIn('<span class="stat-value">0.4</span>', content)
-                    self.assertIn('<span class="rate-value">2.0%</span>', content)
-                    self.assertIn('<span class="rate-value">1.5%</span>', content)
+                    self.assertRegex(
+                        content,
+                        r'<span class="rate-label">Error Rate</span>\s*</div>\s*'
+                        r'<span class="rate-value">2\.0%</span>',
+                    )
+                    self.assertRegex(
+                        content,
+                        r'<span class="rate-label">Missed Samples</span>\s*</div>\s*'
+                        r'<span class="rate-value">1\.5%</span>',
+                    )
                 else:
                     self.assertEqual(
                         content.count('<span class="stat-value">N/A</span>'), 2
