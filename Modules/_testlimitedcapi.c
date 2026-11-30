@@ -11,7 +11,7 @@ static PyMethodDef TestMethods[] = {
     {NULL, NULL} /* sentinel */
 };
 
-struct PyModuleDef _Py_TestLimitedCAPI_ModuleDef = {
+PyModuleDef _Py_TestLimitedCAPI_ModuleDef = {
     PyModuleDef_HEAD_INIT,
     .m_name = "_testlimitedcapi",
     .m_size = 0,
