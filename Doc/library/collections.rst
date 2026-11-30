@@ -949,8 +949,9 @@ by the :mod:`csv` or :mod:`sqlite3` modules::
     EmployeeRecord = namedtuple('EmployeeRecord', 'name, age, title, department, paygrade')
 
     import csv
-    for emp in map(EmployeeRecord._make, csv.reader(open("employees.csv", "rb"))):
-        print(emp.name, emp.title)
+    with open("employees.csv", newline="", encoding="utf-8") as f:
+        for emp in map(EmployeeRecord._make, csv.reader(f)):
+            print(emp.name, emp.title)
 
     import sqlite3
     conn = sqlite3.connect('/companydata')
