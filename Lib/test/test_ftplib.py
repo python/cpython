@@ -839,11 +839,20 @@ class TestFTPClass(TestCase):
         self.assertEqual(
             ftplib.parse227('227 (255,255,255,255,255,255)'),
             ('255.255.255.255', 65535))
+
         # A non-227 reply code is rejected before any parsing.
         self.assertRaises(ftplib.error_reply, ftplib.parse227, '250 nope')
         # A 227 reply without a valid (h1,h2,h3,h4,p1,p2) tuple fails.
         self.assertRaises(ftplib.error_proto, ftplib.parse227,
                           '227 no numbers here')
+        # Only 4 fields whereas 6 are expected (missing port number)
+        self.assertRaises(ftplib.error_proto, ftplib.parse227,
+                          '227 Entering Passive Mode (127,0,0,1).')
+        # One field is larger than 255
+        self.assertRaises(ftplib.error_proto, ftplib.parse227,
+                          '227 Entering Passive Mode (1234,0,0,1,195,80).')
+        self.assertRaises(ftplib.error_proto, ftplib.parse227,
+                          '227 Entering Passive Mode (127,0,0,1,1195,80).')
 
     def test_parse227_linear_time(self):
         # gh-162867: a reply made of many digits but no valid
