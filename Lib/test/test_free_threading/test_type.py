@@ -198,6 +198,11 @@ class TestType(TestCase):
         self.assertTrue(all(repr(cls()) == "custom repr"
                             for cls in subclasses))
 
+        # This time the slots are already generic. The fast check must
+        # release the subclasses it visited before reaching its budget.
+        Base.__repr__ = lambda self: "replacement"
+        self.assertTrue(all(repr(cls()) == "replacement" for cls in subclasses))
+
         del Base.__repr__
         self.assertTrue(all(repr(cls()) != "custom repr"
                             for cls in subclasses))
@@ -272,6 +277,87 @@ class TestType(TestCase):
 
         C.__bases__ = (B,)
         self.assertEqual(C.__mro__, (C, B, object))
+
+    def test_slot_update_shadowed_branch(self):
+        class Base:
+            def __repr__(self):
+                return "base"
+
+        class Target(Base):
+            pass
+
+        class Override(Target):
+            def __repr__(self):
+                return "override"
+
+        class Native(Base):
+            __repr__ = object.__repr__
+
+        class Inherit(Target, Native):
+            pass
+
+        class Both(Override, Inherit):
+            pass
+
+        # Target's slot is already generic, but Inherit gets its slot from
+        # Native until Target defines __repr__ in its own dict.
+        obj = Inherit()
+        self.assertEqual(repr(obj), object.__repr__(obj))
+        Target.__repr__ = lambda self: "new"
+        self.assertEqual(repr(obj), "new")
+        self.assertEqual(repr(Both()), "override")
+
+    def test_slot_update_unchanged_race(self):
+        # Replacing a Python function with another one does not stop the
+        # world if no slot changes.  That is decided by looking at the slots
+        # of the subclasses, while other threads change those slots and the
+        # subclasses.  At the end, the slots must agree with the MRO.
+        N = 100
+
+        class Base:
+            def __repr__(self):
+                return "base"
+
+        class Target(Base):
+            pass
+
+        class Native(Base):
+            __repr__ = object.__repr__
+
+        class Inherit(Target, Native):
+            pass
+
+        def swapper():
+            # No slot changes.
+            for _ in range(N):
+                Base.__repr__ = lambda self: "base"
+
+        def toggler():
+            # Inherit's slot alternates between generic and Native's.
+            for _ in range(N):
+                Target.__repr__ = lambda self: "target"
+                del Target.__repr__
+
+        def rebaser():
+            # Target's only subclass comes and goes.
+            for _ in range(N):
+                Inherit.__bases__ = (Native,)
+                Inherit.__bases__ = (Target, Native)
+
+        def reader():
+            for _ in range(N):
+                self.assertEqual(repr(Base()), "base")
+                self.assertIn(repr(Target()), ("base", "target"))
+                repr(Inherit())
+
+        threading_helper.run_concurrently(
+            [swapper, swapper, toggler, rebaser, reader] + world_stoppers())
+
+        obj = Inherit()
+        self.assertEqual(repr(Target()), "base")
+        self.assertEqual(repr(obj), object.__repr__(obj))
+        Target.__repr__ = lambda self: "new"
+        self.assertEqual(repr(obj), "new")
 
     def test_slot_update_skips_non_str_keys(self):
         # Slots are computed (with the world stopped, for an update) without
