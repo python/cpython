@@ -1,2 +1,2 @@
-``make pycremoval`` no longer removes legacy ``.pyo`` files outside
-``__pycache__`` directories.
+Remove obsolete references to ``.pyo`` files from the build, install and
+clean scripts. Python has not created ``.pyo`` files since 3.5 (:pep:`488`).
