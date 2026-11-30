@@ -2,7 +2,7 @@
 
 import sys
 import time
-import warnings
+lazy import warnings
 
 from . import result
 from .case import _SubTest
