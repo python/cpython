@@ -1,0 +1,4 @@
+Speed up conversion of :class:`int` arguments to ``Py_ssize_t`` in functions
+using Argument Clinic or the ``n`` format unit of :c:func:`PyArg_ParseTuple`.
+When the value does not fit, the :exc:`OverflowError` message is now
+``cannot fit 'int' into an index-sized integer``.
