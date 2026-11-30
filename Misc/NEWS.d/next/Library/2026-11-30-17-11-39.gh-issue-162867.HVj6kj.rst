@@ -1,3 +1,3 @@
-Fixed quadratic parsing time in :func:`ftplib.parse227`. Parsing the ``227``
-reply to a ``PASV`` command is now linear in the length of the reply, while the
+Fixed quadratic parsing time in :mod:`ftplib` when parsing the ``227`` reply to
+a ``PASV`` command. Parsing is now linear in the length of the reply, while the
 result for valid replies is unchanged.
