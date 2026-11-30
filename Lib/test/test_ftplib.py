@@ -858,10 +858,13 @@ class TestFTPClass(TestCase):
         # gh-162867: a reply made of many digits but no valid
         # "(h1,h2,h3,h4,p1,p2)" tuple used to make re.search() backtrack, so
         # parse227() ran in time quadratic in len(resp).  Parsing such a reply
-        # must stay fast and still raise error_proto; should the regression
-        # return, this test hangs instead of completing.
+        # must stay fast and still raise error_proto.
         resp = '227 ' + '9' * 1_000_000
+        start_time = time.perf_counter()
         self.assertRaises(ftplib.error_proto, ftplib.parse227, resp)
+        # The function usually takes less than a second
+        self.assertLessEqual(time.perf_counter() - start_time,
+                             support.SHORT_TIMEOUT)
 
     def test_line_too_long(self):
         self.assertRaises(ftplib.Error, self.client.sendcmd,
