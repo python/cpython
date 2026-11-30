@@ -1,2 +1,0 @@
-Fix ``test_compileall`` failing when the test suite is run with
-:envvar:`PYTHONDONTWRITEBYTECODE` or :envvar:`PYTHONOPTIMIZE` set.
