@@ -1160,6 +1160,21 @@ Optimizations
   about 30% faster.
   (Contributed by Shamil Abdulaev in :gh:`158304`.)
 
+* The import time for several standard library modules has been improved,
+  including
+  :mod:`argparse`,
+  :mod:`bdb`,
+  :mod:`code`,
+  :mod:`importlib`,
+  :mod:`pdb`,
+  :mod:`shutil`,
+  :mod:`unittest`,
+  :mod:`unittest.mock`,
+  and :mod:`xml.sax.saxutils`.
+
+  (Contributed by Brett Cannon, Brittany Reynoso, Hugo van Kemenade,
+  Jelle van der Waa, Maxime David, and Savannah Ostrowski in :gh:`154675`.)
+
 
 ast
 ---
