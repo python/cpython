@@ -1,0 +1,4 @@
+:c:func:`PyList_Append`, :c:func:`PyList_Extend` and :c:func:`PyList_Insert`
+can no longer shrink the list. It avoids shrinking a list created by
+``PyList_New(n)`` followed by ``Py_SET_SIZE(list, 0)`` to preallocate *n*
+items. Patch by Victor Stinner.

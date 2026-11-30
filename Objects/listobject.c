@@ -91,15 +91,17 @@ ensure_shared_on_resize(PyListObject *self)
 #endif
 }
 
-#define LIST_SMALL_ALLOCATED 32
+#define LIST_SMALL_ALLOCATED _Py_LIST_SMALL_ALLOCATED
 
 static int py_list_resize(PyListObject *self, Py_ssize_t newsize);
 
-/* Ensure ob_item has room for at least newsize elements, and set
+/* Grow a list.
+ *
+ * Ensure ob_item has room for at least newsize elements, and set
  * ob_size to newsize.  If newsize > ob_size on entry, the content
  * of the new slots at exit is undefined heap trash; it's the caller's
  * responsibility to overwrite them with sane values.
- * The number of allocated elements may grow, shrink, or stay the same.
+ * The number of allocated elements may grow, or stay the same.
  * Failure is impossible if newsize <= self.allocated on entry.
  * Note that self->ob_item may change, and even if newsize is less
  * than ob_size on entry.
@@ -110,6 +112,27 @@ static int py_list_resize(PyListObject *self, Py_ssize_t newsize);
 static inline Py_ALWAYS_INLINE int
 list_resize(PyListObject *self, Py_ssize_t newsize)
 {
+    // list_resize() must only be called to grow the list
+    assert(Py_SIZE(self) <= newsize);
+    Py_ssize_t allocated = self->allocated;
+
+    /* Bypass realloc() when a previous overallocation is large enough
+       to accommodate the newsize. */
+    if (newsize <= allocated && (self->ob_item != NULL || newsize == 0)) {
+        Py_SET_SIZE(self, newsize);
+        return 0;
+    }
+    return py_list_resize(self, newsize);
+}
+
+/* Shrink a list. Similar to list_resize(), but it can shrink the list if
+ * needed. The function cannot fail: on memory allocation failure, leave the
+ * list items unchanged (only change the list size). */
+static inline Py_ALWAYS_INLINE void
+list_resize_shrink(PyListObject *self, Py_ssize_t newsize)
+{
+    // list_resize_shrink() must only be called to shrink the list
+    assert(0 <= newsize && newsize <= Py_SIZE(self));
     Py_ssize_t allocated = self->allocated;
 
     /* Bypass realloc() when a previous overallocation is large enough
@@ -123,12 +146,19 @@ list_resize(PyListObject *self, Py_ssize_t newsize)
     {
         assert(self->ob_item != NULL || newsize == 0);
         Py_SET_SIZE(self, newsize);
-        return 0;
+        return;
     }
-    return py_list_resize(self, newsize);
+
+    int res = py_list_resize(self, newsize);
+#ifndef NDEBUG
+    assert(res == 0);
+#else
+    (void)res;
+#endif
 }
 
-/* Slow path of list_resize(): allocate or reallocate ob_item. */
+/* Slow path of list_resize() and list_resize_shrink():
+ * allocate or reallocate ob_item. */
 static int
 py_list_resize(PyListObject *self, Py_ssize_t newsize)
 {
@@ -1065,7 +1095,7 @@ list_ass_slice_lock_held(PyListObject *a, Py_ssize_t ilow, Py_ssize_t ihigh, PyO
     if (d < 0) { /* Delete -d items */
         Py_ssize_t tail = Py_SIZE(a) - ihigh;
         ptr_wise_atomic_memmove(a, &item[ihigh+d], &item[ihigh], tail);
-        (void)list_resize(a, Py_SIZE(a) + d); // NB: shrinking a list can't fail
+        list_resize_shrink(a, Py_SIZE(a) + d); // NB: shrinking a list can't fail
         item = a->ob_item;
     }
     else if (d > 0) { /* Insert d items */
@@ -1214,7 +1244,7 @@ list_ass_item_impl(PyListObject *a, Py_ssize_t i, PyObject *v)
         if (i < size - 1) {
             list_shift_items_left_lock_held(a, i, size - 1);
         }
-        list_resize(a, size - 1);  // NB: shrinking a list can't fail
+        list_resize_shrink(a, size - 1);  // NB: shrinking a list can't fail
     }
     else {
         FT_ATOMIC_STORE_PTR_RELEASE(a->ob_item[i], Py_NewRef(v));
@@ -1394,8 +1424,7 @@ list_extend_iter_lock_held(PyListObject *self, PyObject *iterable)
 
     /* Cut back result list if initial guess was too large. */
     if (Py_SIZE(self) < self->allocated) {
-        if (list_resize(self, Py_SIZE(self)) < 0)
-            goto error;
+        list_resize_shrink(self, Py_SIZE(self));
     }
 
     Py_DECREF(it);
@@ -1667,7 +1696,7 @@ list_pop_impl(PyListObject *self, Py_ssize_t index)
         ptr_wise_atomic_memmove(self, &items[index], &items[index+1],
                                 size_after_pop - index);
     }
-    list_resize(self, size_after_pop);  // NB: shrinking a list can't fail
+    list_resize_shrink(self, size_after_pop);  // NB: shrinking a list can't fail
     return v;
 }
 
@@ -3835,7 +3864,6 @@ list_ass_subscript_lock_held(PyObject *_self, PyObject *item, PyObject *value)
             PyObject **garbage;
             size_t cur;
             Py_ssize_t i;
-            int res;
 
             Py_ssize_t slicelength = adjust_slice_indexes(self, &start, &stop,
                                                           step);
@@ -3885,15 +3913,14 @@ list_ass_subscript_lock_held(PyObject *_self, PyObject *item, PyObject *value)
                     self->ob_item + cur, Py_SIZE(self) - cur);
             }
 
-            Py_SET_SIZE(self, Py_SIZE(self) - slicelength);
-            res = list_resize(self, Py_SIZE(self));
+            list_resize_shrink(self, Py_SIZE(self) - slicelength);
 
             for (i = 0; i < slicelength; i++) {
                 Py_DECREF(garbage[i]);
             }
             PyMem_Free(garbage);
 
-            return res;
+            return 0;
         }
         else {
             /* assign slice */
