@@ -1,0 +1,3 @@
+Wake callers waiting for pending asynchronous results when a
+:class:`multiprocessing.Pool` is terminated. Calling ``get()`` on
+an abandoned result now raises :exc:`RuntimeError`.

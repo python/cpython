@@ -2635,6 +2635,11 @@ with the :class:`Pool` class.
       :exc:`multiprocessing.TimeoutError` is raised.  If the remote call raised
       an exception then that exception will be reraised by :meth:`get`.
 
+      .. versionchanged:: 3.16
+         If the call is abandoned when the pool is terminated, the result
+         becomes ready and :meth:`get` raises :exc:`RuntimeError`.
+         Neither callback is invoked for this result.
+
    .. method:: wait([timeout])
 
       Wait until the result is available or until *timeout* seconds pass.
