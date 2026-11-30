@@ -1653,25 +1653,25 @@ typedef struct {
 Py_LOCAL_INLINE(void)
 sortslice_copy(sortslice *s1, Py_ssize_t i, sortslice *s2, Py_ssize_t j)
 {
-    s1->keys[i] = s2->keys[j];
+    FT_ATOMIC_STORE_PTR_RELAXED(s1->keys[i], s2->keys[j]);
     if (s1->values != NULL)
-        s1->values[i] = s2->values[j];
+        FT_ATOMIC_STORE_PTR_RELAXED(s1->values[i], s2->values[j]);
 }
 
 Py_LOCAL_INLINE(void)
 sortslice_copy_incr(sortslice *dst, sortslice *src)
 {
-    *dst->keys++ = *src->keys++;
+    FT_ATOMIC_STORE_PTR_RELAXED(*dst->keys++, *src->keys++);
     if (dst->values != NULL)
-        *dst->values++ = *src->values++;
+        FT_ATOMIC_STORE_PTR_RELAXED(*dst->values++, *src->values++);
 }
 
 Py_LOCAL_INLINE(void)
 sortslice_copy_decr(sortslice *dst, sortslice *src)
 {
-    *dst->keys-- = *src->keys--;
+    FT_ATOMIC_STORE_PTR_RELAXED(*dst->keys--, *src->keys--);
     if (dst->values != NULL)
-        *dst->values-- = *src->values--;
+        FT_ATOMIC_STORE_PTR_RELAXED(*dst->values--, *src->values--);
 }
 
 
@@ -1915,13 +1915,13 @@ binarysort(MergeState *ms, const sortslice *ss, Py_ssize_t n, Py_ssize_t ok)
            usually moving many slots. Years later: under Visual Studio 2022,
            memmove seems just slightly slower than doing it "by hand". */
         for (M = ok; M > L; --M)
-            a[M] = a[M - 1];
-        a[L] = pivot;
+            FT_ATOMIC_STORE_PTR_RELAXED(a[M], a[M - 1]);
+        FT_ATOMIC_STORE_PTR_RELAXED(a[L], pivot);
         if (has_values) {
             pivot = v[ok];
             for (M = ok; M > L; --M)
-                v[M] = v[M - 1];
-            v[L] = pivot;
+                FT_ATOMIC_STORE_PTR_RELAXED(v[M], v[M - 1]);
+            FT_ATOMIC_STORE_PTR_RELAXED(v[L], pivot);
         }
     }
 #endif // pick binary or regular insertion sort
@@ -2968,22 +2968,6 @@ list_sort_impl(PyListObject *self, PyObject *keyfunc, int reverse)
     saved_ob_size = Py_SIZE(self);
     saved_ob_item = self->ob_item;
     saved_allocated = self->allocated;
-#ifdef Py_GIL_DISABLED
-    // We can't use in-place sort for free-threaded, because list can be concurrently 
-    // read by other threads, leading to data race.
-    PyObject **orig_ob_item = saved_ob_item;
-    if (saved_ob_size >= 2 && _PyObject_GC_IS_SHARED(self)) {
-        // sort only take place when size >= 2, see `nremaining`
-        _PyListArray *sort_array = list_allocate_array((size_t)saved_allocated);
-        if (sort_array == NULL) {
-            PyErr_NoMemory();
-            return NULL;
-        }
-        memcpy(sort_array->ob_item, saved_ob_item,
-               (size_t)saved_ob_size * sizeof(PyObject *));
-        saved_ob_item = sort_array->ob_item;
-    }
-#endif
     Py_SET_SIZE(self, 0);
     FT_ATOMIC_STORE_PTR_RELEASE(self->ob_item, NULL);
     self->allocated = -1; /* any operation will reset it to >= 0 */
@@ -3218,13 +3202,6 @@ keyfunc_fail:
 #endif
         free_list_items(final_ob_item, use_qsbr);
     }
-#ifdef Py_GIL_DISABLED
-    if (saved_ob_item != orig_ob_item) {
-        // Only release memory, don't decref, because elements are owned by the published sorted array now.
-        ensure_shared_on_resize(self);
-        free_list_items(orig_ob_item, _PyObject_GC_IS_SHARED(self));
-    }
-#endif
     return Py_XNewRef(result);
 }
 #undef IFLT
