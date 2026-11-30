@@ -9926,40 +9926,20 @@ remove_all_subclasses(PyTypeObject *type, PyObject *bases)
 }
 
 static int
-check_num_args(PyObject *ob, int n)
+check_num_args(Py_ssize_t nargs, int min, int max)
 {
-    if (!PyTuple_CheckExact(ob)) {
-        PyErr_SetString(PyExc_SystemError,
-            "PyArg_UnpackTuple() argument list is not a tuple");
-        return 0;
-    }
-    if (n == PyTuple_GET_SIZE(ob))
+    if (min <= nargs && nargs <= max) {
         return 1;
-    PyErr_Format(
-        PyExc_TypeError,
-        "expected %d argument%s, got %zd", n, n == 1 ? "" : "s", PyTuple_GET_SIZE(ob));
+    }
+    if (min == max) {
+        PyErr_Format(PyExc_TypeError, "expected %d argument%s, got %zd",
+                     min, min == 1 ? "" : "s", nargs);
+    }
+    else {
+        PyErr_Format(PyExc_TypeError, "expected %d or %d arguments, got %zd",
+                     min, max, nargs);
+    }
     return 0;
-}
-
-static Py_ssize_t
-check_pow_args(PyObject *ob)
-{
-    // Returns the argument count on success or `-1` on error.
-    int min = 1;
-    int max = 2;
-    if (!PyTuple_CheckExact(ob)) {
-        PyErr_SetString(PyExc_SystemError,
-            "PyArg_UnpackTuple() argument list is not a tuple");
-        return -1;
-    }
-    Py_ssize_t size = PyTuple_GET_SIZE(ob);
-    if (size >= min && size <= max) {
-        return size;
-    }
-    PyErr_Format(
-        PyExc_TypeError,
-        "expected %d or %d arguments, got %zd", min, max, PyTuple_GET_SIZE(ob));
-    return -1;
 }
 
 /* Generic wrappers for overloadable 'operators' such as __getitem__ */
@@ -9971,12 +9951,13 @@ check_pow_args(PyObject *ob)
    entries, one regular and one with reversed arguments. */
 
 static PyObject *
-wrap_lenfunc(PyObject *self, PyObject *args, void *wrapped)
+wrap_lenfunc_fast(PyObject *self, PyObject *const *args, Py_ssize_t nargs,
+                  void *wrapped)
 {
     lenfunc func = (lenfunc)wrapped;
     Py_ssize_t res;
 
-    if (!check_num_args(args, 0))
+    if (!check_num_args(nargs, 0, 0))
         return NULL;
     res = (*func)(self);
     if (res == -1 && PyErr_Occurred())
@@ -9985,12 +9966,13 @@ wrap_lenfunc(PyObject *self, PyObject *args, void *wrapped)
 }
 
 static PyObject *
-wrap_inquirypred(PyObject *self, PyObject *args, void *wrapped)
+wrap_inquirypred_fast(PyObject *self, PyObject *const *args, Py_ssize_t nargs,
+                      void *wrapped)
 {
     inquiry func = (inquiry)wrapped;
     int res;
 
-    if (!check_num_args(args, 0))
+    if (!check_num_args(nargs, 0, 0))
         return NULL;
     res = (*func)(self);
     if (res == -1 && PyErr_Occurred())
@@ -9999,104 +9981,89 @@ wrap_inquirypred(PyObject *self, PyObject *args, void *wrapped)
 }
 
 static PyObject *
-wrap_binaryfunc(PyObject *self, PyObject *args, void *wrapped)
+wrap_binaryfunc_fast(PyObject *self, PyObject *const *args, Py_ssize_t nargs,
+                     void *wrapped)
 {
     binaryfunc func = (binaryfunc)wrapped;
-    PyObject *other;
 
-    if (!check_num_args(args, 1))
+    if (!check_num_args(nargs, 1, 1))
         return NULL;
-    other = PyTuple_GET_ITEM(args, 0);
-    return (*func)(self, other);
+    return (*func)(self, args[0] /* other */);
 }
 
 static PyObject *
-wrap_binaryfunc_l(PyObject *self, PyObject *args, void *wrapped)
+wrap_binaryfunc_l_fast(PyObject *self, PyObject *const *args, Py_ssize_t nargs,
+                       void *wrapped)
 {
     binaryfunc func = (binaryfunc)wrapped;
-    PyObject *other;
 
-    if (!check_num_args(args, 1))
+    if (!check_num_args(nargs, 1, 1))
         return NULL;
-    other = PyTuple_GET_ITEM(args, 0);
-    return (*func)(self, other);
+    return (*func)(self, args[0] /* other */);
 }
 
 static PyObject *
-wrap_binaryfunc_r(PyObject *self, PyObject *args, void *wrapped)
+wrap_binaryfunc_r_fast(PyObject *self, PyObject *const *args, Py_ssize_t nargs,
+                       void *wrapped)
 {
     binaryfunc func = (binaryfunc)wrapped;
-    PyObject *other;
 
-    if (!check_num_args(args, 1))
+    if (!check_num_args(nargs, 1, 1))
         return NULL;
-    other = PyTuple_GET_ITEM(args, 0);
-    return (*func)(other, self);
+    return (*func)(args[0] /* other */, self);
 }
 
 static PyObject *
-wrap_ternaryfunc(PyObject *self, PyObject *args, void *wrapped)
+wrap_ternaryfunc_fast(PyObject *self, PyObject *const *args, Py_ssize_t nargs,
+                      void *wrapped)
 {
     ternaryfunc func = (ternaryfunc)wrapped;
-    PyObject *other;
-    PyObject *third = Py_None;
 
     /* Note: This wrapper only works for __pow__() */
 
-    Py_ssize_t size = check_pow_args(args);
-    if (size == -1) {
+    if (!check_num_args(nargs, 1, 2)) {
         return NULL;
     }
-    other = PyTuple_GET_ITEM(args, 0);
-    if (size == 2) {
-       third = PyTuple_GET_ITEM(args, 1);
-    }
-
-    return (*func)(self, other, third);
+    return (*func)(self, args[0] /* other */,
+                   nargs == 2 ? args[1] : Py_None /* mod */);
 }
 
 static PyObject *
-wrap_ternaryfunc_r(PyObject *self, PyObject *args, void *wrapped)
+wrap_ternaryfunc_r_fast(PyObject *self, PyObject *const *args,
+                        Py_ssize_t nargs, void *wrapped)
 {
     ternaryfunc func = (ternaryfunc)wrapped;
-    PyObject *other;
-    PyObject *third = Py_None;
 
     /* Note: This wrapper only works for __rpow__() */
 
-    Py_ssize_t size = check_pow_args(args);
-    if (size == -1) {
+    if (!check_num_args(nargs, 1, 2)) {
         return NULL;
     }
-    other = PyTuple_GET_ITEM(args, 0);
-    if (size == 2) {
-       third = PyTuple_GET_ITEM(args, 1);
-    }
-
-    return (*func)(other, self, third);
+    return (*func)(args[0] /* other */, self,
+                   nargs == 2 ? args[1] : Py_None /* mod */);
 }
 
 static PyObject *
-wrap_unaryfunc(PyObject *self, PyObject *args, void *wrapped)
+wrap_unaryfunc_fast(PyObject *self, PyObject *const *args, Py_ssize_t nargs,
+                    void *wrapped)
 {
     unaryfunc func = (unaryfunc)wrapped;
 
-    if (!check_num_args(args, 0))
+    if (!check_num_args(nargs, 0, 0))
         return NULL;
     return (*func)(self);
 }
 
 static PyObject *
-wrap_indexargfunc(PyObject *self, PyObject *args, void *wrapped)
+wrap_indexargfunc_fast(PyObject *self, PyObject *const *args, Py_ssize_t nargs,
+                       void *wrapped)
 {
     ssizeargfunc func = (ssizeargfunc)wrapped;
-    PyObject* o;
     Py_ssize_t i;
 
-    if (!check_num_args(args, 1))
+    if (!check_num_args(nargs, 1, 1))
         return NULL;
-    o = PyTuple_GET_ITEM(args, 0);
-    i = PyNumber_AsSsize_t(o, PyExc_OverflowError);
+    i = PyNumber_AsSsize_t(args[0] /* count */, PyExc_OverflowError);
     if (i == -1 && PyErr_Occurred())
         return NULL;
     return (*func)(self, i);
@@ -10125,55 +10092,54 @@ getindex(PyObject *self, PyObject *arg)
 }
 
 static PyObject *
-wrap_sq_item(PyObject *self, PyObject *args, void *wrapped)
+wrap_sq_item_fast(PyObject *self, PyObject *const *args, Py_ssize_t nargs,
+                  void *wrapped)
 {
     ssizeargfunc func = (ssizeargfunc)wrapped;
-    PyObject *arg;
     Py_ssize_t i;
 
-    if (PyTuple_GET_SIZE(args) == 1) {
-        arg = PyTuple_GET_ITEM(args, 0);
-        i = getindex(self, arg);
+    if (nargs == 1) {
+        i = getindex(self, args[0] /* index */);
         if (i == -1 && PyErr_Occurred())
             return NULL;
         return (*func)(self, i);
     }
-    check_num_args(args, 1);
+    check_num_args(nargs, 1, 1);
     assert(PyErr_Occurred());
     return NULL;
 }
 
 static PyObject *
-wrap_sq_setitem(PyObject *self, PyObject *args, void *wrapped)
+wrap_sq_setitem_fast(PyObject *self, PyObject *const *args, Py_ssize_t nargs,
+                     void *wrapped)
 {
     ssizeobjargproc func = (ssizeobjargproc)wrapped;
     Py_ssize_t i;
     int res;
-    PyObject *arg, *value;
 
-    if (!PyArg_UnpackTuple(args, "__setitem__", 2, 2, &arg, &value))
+    if (!_PyArg_CheckPositional("__setitem__", nargs, 2, 2)) {
         return NULL;
-    i = getindex(self, arg);
+    }
+    i = getindex(self, args[0] /* index */);
     if (i == -1 && PyErr_Occurred())
         return NULL;
-    res = (*func)(self, i, value);
+    res = (*func)(self, i, args[1] /* value */);
     if (res == -1 && PyErr_Occurred())
         return NULL;
     Py_RETURN_NONE;
 }
 
 static PyObject *
-wrap_sq_delitem(PyObject *self, PyObject *args, void *wrapped)
+wrap_sq_delitem_fast(PyObject *self, PyObject *const *args, Py_ssize_t nargs,
+                     void *wrapped)
 {
     ssizeobjargproc func = (ssizeobjargproc)wrapped;
     Py_ssize_t i;
     int res;
-    PyObject *arg;
 
-    if (!check_num_args(args, 1))
+    if (!check_num_args(nargs, 1, 1))
         return NULL;
-    arg = PyTuple_GET_ITEM(args, 0);
-    i = getindex(self, arg);
+    i = getindex(self, args[0] /* index */);
     if (i == -1 && PyErr_Occurred())
         return NULL;
     res = (*func)(self, i, NULL);
@@ -10184,16 +10150,15 @@ wrap_sq_delitem(PyObject *self, PyObject *args, void *wrapped)
 
 /* XXX objobjproc is a misnomer; should be objargpred */
 static PyObject *
-wrap_objobjproc(PyObject *self, PyObject *args, void *wrapped)
+wrap_objobjproc_fast(PyObject *self, PyObject *const *args, Py_ssize_t nargs,
+                     void *wrapped)
 {
     objobjproc func = (objobjproc)wrapped;
     int res;
-    PyObject *value;
 
-    if (!check_num_args(args, 1))
+    if (!check_num_args(nargs, 1, 1))
         return NULL;
-    value = PyTuple_GET_ITEM(args, 0);
-    res = (*func)(self, value);
+    res = (*func)(self, args[0] /* key */);
     if (res == -1 && PyErr_Occurred())
         return NULL;
     else
@@ -10201,31 +10166,31 @@ wrap_objobjproc(PyObject *self, PyObject *args, void *wrapped)
 }
 
 static PyObject *
-wrap_objobjargproc(PyObject *self, PyObject *args, void *wrapped)
+wrap_objobjargproc_fast(PyObject *self, PyObject *const *args,
+                        Py_ssize_t nargs, void *wrapped)
 {
     objobjargproc func = (objobjargproc)wrapped;
     int res;
-    PyObject *key, *value;
 
-    if (!PyArg_UnpackTuple(args, "__setitem__", 2, 2, &key, &value))
+    if (!_PyArg_CheckPositional("__setitem__", nargs, 2, 2)) {
         return NULL;
-    res = (*func)(self, key, value);
+    }
+    res = (*func)(self, args[0] /* key */, args[1] /* value */);
     if (res == -1 && PyErr_Occurred())
         return NULL;
     Py_RETURN_NONE;
 }
 
 static PyObject *
-wrap_delitem(PyObject *self, PyObject *args, void *wrapped)
+wrap_delitem_fast(PyObject *self, PyObject *const *args, Py_ssize_t nargs,
+                  void *wrapped)
 {
     objobjargproc func = (objobjargproc)wrapped;
     int res;
-    PyObject *key;
 
-    if (!check_num_args(args, 1))
+    if (!check_num_args(nargs, 1, 1))
         return NULL;
-    key = PyTuple_GET_ITEM(args, 0);
-    res = (*func)(self, key, NULL);
+    res = (*func)(self, args[0] /* key */, NULL);
     if (res == -1 && PyErr_Occurred())
         return NULL;
     Py_RETURN_NONE;
@@ -10298,47 +10263,48 @@ hackcheck(PyObject *self, setattrofunc func, const char *what)
 }
 
 static PyObject *
-wrap_setattr(PyObject *self, PyObject *args, void *wrapped)
+wrap_setattr_fast(PyObject *self, PyObject *const *args, Py_ssize_t nargs,
+                  void *wrapped)
 {
     setattrofunc func = (setattrofunc)wrapped;
     int res;
-    PyObject *name, *value;
 
-    if (!PyArg_UnpackTuple(args, "__setattr__", 2, 2, &name, &value))
+    if (!_PyArg_CheckPositional("__setattr__", nargs, 2, 2)) {
         return NULL;
+    }
     if (!hackcheck(self, func, "__setattr__"))
         return NULL;
-    res = (*func)(self, name, value);
+    res = (*func)(self, args[0] /* name */, args[1] /* value */);
     if (res < 0)
         return NULL;
     Py_RETURN_NONE;
 }
 
 static PyObject *
-wrap_delattr(PyObject *self, PyObject *args, void *wrapped)
+wrap_delattr_fast(PyObject *self, PyObject *const *args, Py_ssize_t nargs,
+                  void *wrapped)
 {
     setattrofunc func = (setattrofunc)wrapped;
     int res;
-    PyObject *name;
 
-    if (!check_num_args(args, 1))
+    if (!check_num_args(nargs, 1, 1))
         return NULL;
-    name = PyTuple_GET_ITEM(args, 0);
     if (!hackcheck(self, func, "__delattr__"))
         return NULL;
-    res = (*func)(self, name, NULL);
+    res = (*func)(self, args[0] /* name */, NULL);
     if (res < 0)
         return NULL;
     Py_RETURN_NONE;
 }
 
 static PyObject *
-wrap_hashfunc(PyObject *self, PyObject *args, void *wrapped)
+wrap_hashfunc_fast(PyObject *self, PyObject *const *args, Py_ssize_t nargs,
+                   void *wrapped)
 {
     hashfunc func = (hashfunc)wrapped;
     Py_hash_t res;
 
-    if (!check_num_args(args, 0))
+    if (!check_num_args(nargs, 0, 0))
         return NULL;
     res = (*func)(self);
     if (res == -1 && PyErr_Occurred())
@@ -10355,11 +10321,12 @@ wrap_call(PyObject *self, PyObject *args, void *wrapped, PyObject *kwds)
 }
 
 static PyObject *
-wrap_del(PyObject *self, PyObject *args, void *wrapped)
+wrap_del_fast(PyObject *self, PyObject *const *args, Py_ssize_t nargs,
+              void *wrapped)
 {
     destructor func = (destructor)wrapped;
 
-    if (!check_num_args(args, 0))
+    if (!check_num_args(nargs, 0, 0))
         return NULL;
 
     (*func)(self);
@@ -10367,23 +10334,23 @@ wrap_del(PyObject *self, PyObject *args, void *wrapped)
 }
 
 static PyObject *
-wrap_richcmpfunc(PyObject *self, PyObject *args, void *wrapped, int op)
+wrap_richcmpfunc(PyObject *self, PyObject *const *args, Py_ssize_t nargs,
+                 void *wrapped, int op)
 {
     richcmpfunc func = (richcmpfunc)wrapped;
-    PyObject *other;
 
-    if (!check_num_args(args, 1))
+    if (!check_num_args(nargs, 1, 1))
         return NULL;
-    other = PyTuple_GET_ITEM(args, 0);
-    return (*func)(self, other, op);
+    return (*func)(self, args[0] /* other */, op);
 }
 
 #undef RICHCMP_WRAPPER
 #define RICHCMP_WRAPPER(NAME, OP) \
 static PyObject * \
-richcmp_##NAME(PyObject *self, PyObject *args, void *wrapped) \
+richcmp_##NAME##_fast(PyObject *self, PyObject *const *args, \
+                     Py_ssize_t nargs, void *wrapped) \
 { \
-    return wrap_richcmpfunc(self, args, wrapped, OP); \
+    return wrap_richcmpfunc(self, args, nargs, wrapped, OP); \
 }
 
 RICHCMP_WRAPPER(lt, Py_LT)
@@ -10394,12 +10361,13 @@ RICHCMP_WRAPPER(gt, Py_GT)
 RICHCMP_WRAPPER(ge, Py_GE)
 
 static PyObject *
-wrap_next(PyObject *self, PyObject *args, void *wrapped)
+wrap_next_fast(PyObject *self, PyObject *const *args, Py_ssize_t nargs,
+               void *wrapped)
 {
     unaryfunc func = (unaryfunc)wrapped;
     PyObject *res;
 
-    if (!check_num_args(args, 0))
+    if (!check_num_args(nargs, 0, 0))
         return NULL;
     res = (*func)(self);
     if (res == NULL && !PyErr_Occurred())
@@ -10408,13 +10376,14 @@ wrap_next(PyObject *self, PyObject *args, void *wrapped)
 }
 
 static PyObject *
-wrap_descr_get(PyObject *self, PyObject *args, void *wrapped)
+wrap_descr_get_fast(PyObject *self, PyObject *const *args, Py_ssize_t nargs,
+                    void *wrapped)
 {
     descrgetfunc func = (descrgetfunc)wrapped;
     PyObject *obj;
     PyObject *type = NULL;
 
-    if (!PyArg_UnpackTuple(args, "__get__", 1, 2, &obj, &type))
+    if (!_PyArg_UnpackStack(args, nargs, "__get__", 1, 2, &obj, &type))
         return NULL;
     if (obj == Py_None)
         obj = NULL;
@@ -10429,45 +10398,45 @@ wrap_descr_get(PyObject *self, PyObject *args, void *wrapped)
 }
 
 static PyObject *
-wrap_descr_set(PyObject *self, PyObject *args, void *wrapped)
+wrap_descr_set_fast(PyObject *self, PyObject *const *args, Py_ssize_t nargs,
+                    void *wrapped)
 {
     descrsetfunc func = (descrsetfunc)wrapped;
-    PyObject *obj, *value;
     int ret;
 
-    if (!PyArg_UnpackTuple(args, "__set__", 2, 2, &obj, &value))
-        return NULL;
-    ret = (*func)(self, obj, value);
-    if (ret < 0)
-        return NULL;
-    Py_RETURN_NONE;
-}
-
-static PyObject *
-wrap_descr_delete(PyObject *self, PyObject *args, void *wrapped)
-{
-    descrsetfunc func = (descrsetfunc)wrapped;
-    PyObject *obj;
-    int ret;
-
-    if (!check_num_args(args, 1))
-        return NULL;
-    obj = PyTuple_GET_ITEM(args, 0);
-    ret = (*func)(self, obj, NULL);
-    if (ret < 0)
-        return NULL;
-    Py_RETURN_NONE;
-}
-
-static PyObject *
-wrap_buffer(PyObject *self, PyObject *args, void *wrapped)
-{
-    PyObject *arg = NULL;
-
-    if (!PyArg_UnpackTuple(args, "__buffer__", 1, 1, &arg)) {
+    if (!_PyArg_CheckPositional("__set__", nargs, 2, 2)) {
         return NULL;
     }
-    Py_ssize_t flags = PyNumber_AsSsize_t(arg, PyExc_OverflowError);
+    ret = (*func)(self, args[0] /* instance */, args[1] /* value */);
+    if (ret < 0)
+        return NULL;
+    Py_RETURN_NONE;
+}
+
+static PyObject *
+wrap_descr_delete_fast(PyObject *self, PyObject *const *args, Py_ssize_t nargs,
+                       void *wrapped)
+{
+    descrsetfunc func = (descrsetfunc)wrapped;
+    int ret;
+
+    if (!check_num_args(nargs, 1, 1))
+        return NULL;
+    ret = (*func)(self, args[0] /* instance */, NULL);
+    if (ret < 0)
+        return NULL;
+    Py_RETURN_NONE;
+}
+
+static PyObject *
+wrap_buffer_fast(PyObject *self, PyObject *const *args, Py_ssize_t nargs,
+                 void *wrapped)
+{
+    if (!_PyArg_CheckPositional("__buffer__", nargs, 1, 1)) {
+        return NULL;
+    }
+    Py_ssize_t flags = PyNumber_AsSsize_t(args[0] /* flags */,
+                                          PyExc_OverflowError);
     if (flags == -1 && PyErr_Occurred()) {
         return NULL;
     }
@@ -10482,12 +10451,13 @@ wrap_buffer(PyObject *self, PyObject *args, void *wrapped)
 }
 
 static PyObject *
-wrap_releasebuffer(PyObject *self, PyObject *args, void *wrapped)
+wrap_releasebuffer_fast(PyObject *self, PyObject *const *args,
+                        Py_ssize_t nargs, void *wrapped)
 {
-    PyObject *arg = NULL;
-    if (!PyArg_UnpackTuple(args, "__release_buffer__", 1, 1, &arg)) {
+    if (!_PyArg_CheckPositional("__release_buffer__", nargs, 1, 1)) {
         return NULL;
     }
+    PyObject *arg = args[0];
     if (!PyMemoryView_Check(arg)) {
         PyErr_SetString(PyExc_TypeError,
                         "expected a memoryview object");
@@ -11648,6 +11618,53 @@ __ne__ etc. all map to tp_richcompare) and one name may map to multiple slots
 an all-zero entry.
 */
 
+/* struct wrapperbase is public and its wrapper takes a tuple, so slotdefs
+   keeps a tuple shim under the old name for code calling d_base->wrapper. */
+#define TUPLE_WRAPPER(NAME) \
+static PyObject * \
+NAME(PyObject *self, PyObject *args, void *wrapped) \
+{ \
+    if (!PyTuple_Check(args)) { \
+        PyErr_SetString(PyExc_SystemError, \
+            "PyArg_UnpackTuple() argument list is not a tuple"); \
+        return NULL; \
+    } \
+    return NAME##_fast(self, _PyTuple_ITEMS(args), PyTuple_GET_SIZE(args), \
+                       wrapped); \
+}
+TUPLE_WRAPPER(wrap_lenfunc)
+TUPLE_WRAPPER(wrap_inquirypred)
+TUPLE_WRAPPER(wrap_binaryfunc)
+TUPLE_WRAPPER(wrap_binaryfunc_l)
+TUPLE_WRAPPER(wrap_binaryfunc_r)
+TUPLE_WRAPPER(wrap_ternaryfunc)
+TUPLE_WRAPPER(wrap_ternaryfunc_r)
+TUPLE_WRAPPER(wrap_unaryfunc)
+TUPLE_WRAPPER(wrap_indexargfunc)
+TUPLE_WRAPPER(wrap_sq_item)
+TUPLE_WRAPPER(wrap_sq_setitem)
+TUPLE_WRAPPER(wrap_sq_delitem)
+TUPLE_WRAPPER(wrap_objobjproc)
+TUPLE_WRAPPER(wrap_objobjargproc)
+TUPLE_WRAPPER(wrap_delitem)
+TUPLE_WRAPPER(wrap_setattr)
+TUPLE_WRAPPER(wrap_delattr)
+TUPLE_WRAPPER(wrap_hashfunc)
+TUPLE_WRAPPER(wrap_del)
+TUPLE_WRAPPER(wrap_next)
+TUPLE_WRAPPER(wrap_descr_get)
+TUPLE_WRAPPER(wrap_descr_set)
+TUPLE_WRAPPER(wrap_descr_delete)
+TUPLE_WRAPPER(wrap_buffer)
+TUPLE_WRAPPER(wrap_releasebuffer)
+TUPLE_WRAPPER(richcmp_lt)
+TUPLE_WRAPPER(richcmp_le)
+TUPLE_WRAPPER(richcmp_eq)
+TUPLE_WRAPPER(richcmp_ne)
+TUPLE_WRAPPER(richcmp_gt)
+TUPLE_WRAPPER(richcmp_ge)
+#undef TUPLE_WRAPPER
+
 #undef TPSLOT
 #undef FLSLOT
 #undef BUFSLOT
@@ -11661,15 +11678,17 @@ an all-zero entry.
 #undef BINSLOT
 #undef RBINSLOT
 
+// For the TPSLOT entries without a wrapper
+#define NULL_fast NULL
 #define TPSLOT(NAME, SLOT, FUNCTION, WRAPPER, DOC) \
-    {#NAME, offsetof(PyTypeObject, SLOT), (void *)(FUNCTION), WRAPPER, \
-     PyDoc_STR(DOC), .name_strobj = &_Py_ID(NAME)}
+    {{#NAME, offsetof(PyTypeObject, SLOT), (void *)(FUNCTION), WRAPPER, \
+      PyDoc_STR(DOC), .name_strobj = &_Py_ID(NAME)}, WRAPPER##_fast}
 #define FLSLOT(NAME, SLOT, FUNCTION, WRAPPER, DOC, FLAGS) \
-    {#NAME, offsetof(PyTypeObject, SLOT), (void *)(FUNCTION), WRAPPER, \
-     PyDoc_STR(DOC), FLAGS, .name_strobj = &_Py_ID(NAME) }
+    {{#NAME, offsetof(PyTypeObject, SLOT), (void *)(FUNCTION), WRAPPER, \
+      PyDoc_STR(DOC), FLAGS, .name_strobj = &_Py_ID(NAME) }}
 #define ETSLOT(NAME, SLOT, FUNCTION, WRAPPER, DOC) \
-    {#NAME, offsetof(PyHeapTypeObject, SLOT), (void *)(FUNCTION), WRAPPER, \
-     PyDoc_STR(DOC), .name_strobj = &_Py_ID(NAME) }
+    {{#NAME, offsetof(PyHeapTypeObject, SLOT), (void *)(FUNCTION), WRAPPER, \
+      PyDoc_STR(DOC), .name_strobj = &_Py_ID(NAME) }, WRAPPER##_fast}
 #define BUFSLOT(NAME, SLOT, FUNCTION, WRAPPER, DOC) \
     ETSLOT(NAME, as_buffer.SLOT, FUNCTION, WRAPPER, DOC)
 #define AMSLOT(NAME, SLOT, FUNCTION, WRAPPER, DOC) \
@@ -11754,7 +11773,7 @@ static pytype_slotdef slotdefs[] = {
     TPSLOT(__new__, tp_new, slot_tp_new, NULL,
            "__new__(type, /, *args, **kwargs)\n--\n\n"
            "Create and return new object.  See help(type) for accurate signature."),
-    TPSLOT(__del__, tp_finalize, slot_tp_finalize, (wrapperfunc)wrap_del,
+    TPSLOT(__del__, tp_finalize, slot_tp_finalize, wrap_del,
            "__del__($self, /)\n--\n\n"
            "Called when the instance is about to be destroyed."),
 
@@ -11895,13 +11914,24 @@ static pytype_slotdef slotdefs[] = {
            wrap_indexargfunc,
            "__imul__($self, value, /)\n--\n\nImplement self*=value."),
 
-    {NULL}
+    {{NULL}}
 };
 
 /* Stores the number of times where slotdefs has elements with same name.
    This counter precalculated by _PyType_InitSlotDefs() when the main
    interpreter starts. */
 static uint8_t slotdefs_dups[Py_ARRAY_LENGTH(slotdefs)][1 + MAX_EQUIV];
+
+_Py_wrapperfunc_fast
+_PyType_GetFastWrapper(const struct wrapperbase *base)
+{
+    // Extensions can create wrapper descriptors with their own wrapperbase
+    uintptr_t offset = (uintptr_t)base - (uintptr_t)slotdefs;
+    if (offset >= sizeof(slotdefs)) {
+        return NULL;
+    }
+    return slotdefs[offset / sizeof(slotdefs[0])].fast;
+}
 
 /* Open-addressing hash table: slot name -> index of the first slotdef with
    that name (slotdefs_dups[] lists the others).  Entry 0 means "empty".
@@ -11917,7 +11947,7 @@ slotname_probe(PyObject *key, Py_hash_t hash)
 {
     size_t i = (size_t)hash & (SLOTNAME_TABLE_SIZE - 1);
     while (slotname_table[i] != 0) {
-        PyObject *name = slotdefs[slotname_table[i] - 1].name_strobj;
+        PyObject *name = slotdefs[slotname_table[i] - 1].base.name_strobj;
         if (name == key
             || (PyUnstable_Unicode_GET_CACHED_HASH(name) == hash
                 && _PyUnicode_Equal(name, key))) {
@@ -11935,8 +11965,8 @@ init_slotname_table(void)
     slotname_table_initialized = true;
 #endif
     memset(slotname_table, 0, sizeof(slotname_table));
-    for (size_t idx = 0; slotdefs[idx].name != NULL; idx++) {
-        PyObject *name = slotdefs[idx].name_strobj;
+    for (size_t idx = 0; slotdefs[idx].base.name != NULL; idx++) {
+        PyObject *name = slotdefs[idx].base.name_strobj;
         /* Computes and caches the hash of name_strobj if not done yet. */
         Py_hash_t hash = _PyObject_HashDictKey(name);
         size_t i = slotname_probe(name, hash);
@@ -12168,13 +12198,13 @@ update_one_slot(PyTypeObject *type, pytype_slotdef *p, pytype_slotdef **next_p,
     // Set to 1 if the generic wrapper is necessary
     int use_generic = 0;
 
-    int offset = p->offset;
+    int offset = p->base.offset;
     void **ptr = slotptr(type, offset);
 
     if (ptr == NULL) {
         do {
             ++p;
-        } while (p->offset == offset);
+        } while (p->base.offset == offset);
         if (next_p != NULL) {
             *next_p = p;
         }
@@ -12193,10 +12223,10 @@ update_one_slot(PyTypeObject *type, pytype_slotdef *p, pytype_slotdef **next_p,
         }
         else {
 #ifdef Py_GIL_DISABLED
-            res = find_slot_name_in_mro(type, p->name_strobj, &descr_ref);
+            res = find_slot_name_in_mro(type, p->base.name_strobj, &descr_ref);
 #else
             /* Use faster uncached lookup as we won't get any cache hits during type setup. */
-            res = find_name_in_mro(type, p->name_strobj, &descr_ref);
+            res = find_name_in_mro(type, p->base.name_strobj, &descr_ref);
 #endif
         }
         if (res <= 0) {
@@ -12207,14 +12237,14 @@ update_one_slot(PyTypeObject *type, pytype_slotdef *p, pytype_slotdef **next_p,
         }
         descr = PyStackRef_AsPyObjectBorrow(descr_ref);
         if (Py_IS_TYPE(descr, &PyWrapperDescr_Type) &&
-            ((PyWrapperDescrObject *)descr)->d_base->name_strobj == p->name_strobj) {
+            ((PyWrapperDescrObject *)descr)->d_base->name_strobj == p->base.name_strobj) {
             void **tptr;
             size_t index = (p - slotdefs);
             if (slotdefs_dups[index][0] > 1) {
                 tptr = NULL;
                 for (size_t i = 1; i <= slotdefs_dups[index][0]; i++) {
                     pytype_slotdef *q = &slotdefs[slotdefs_dups[index][i]];
-                    void **qptr = slotptr(type, q->offset);
+                    void **qptr = slotptr(type, q->base.offset);
                     if (qptr == NULL || *qptr == NULL)
                         continue;
                     if (tptr != NULL) {
@@ -12229,10 +12259,10 @@ update_one_slot(PyTypeObject *type, pytype_slotdef *p, pytype_slotdef **next_p,
             }
 
             if (tptr == NULL || tptr == ptr)
-                generic = p->function;
+                generic = p->base.function;
             d = (PyWrapperDescrObject *)descr;
             if ((specific == NULL || specific == d->d_wrapped) &&
-                d->d_base->wrapper == p->wrapper &&
+                d->d_base->wrapper == p->base.wrapper &&
                 is_subtype_with_mro(lookup_tp_mro(type), type, PyDescr_TYPE(d)))
             {
                 specific = d->d_wrapped;
@@ -12285,15 +12315,15 @@ update_one_slot(PyTypeObject *type, pytype_slotdef *p, pytype_slotdef **next_p,
                 generic = *ptr;
             }
             else {
-                generic = p->function;
+                generic = p->base.function;
             }
-            if (p->function == slot_tp_call) {
+            if (p->base.function == slot_tp_call) {
                 /* A generic __call__ is incompatible with vectorcall */
                 type_clear_flags(type, Py_TPFLAGS_HAVE_VECTORCALL);
             }
         }
         PyStackRef_CLOSE(descr_ref);
-    } while ((++p)->offset == offset);
+    } while ((++p)->base.offset == offset);
 
     void *slot_value;
     if (specific && !use_generic) {
@@ -12348,8 +12378,8 @@ update_slot(PyTypeObject *type, PyObject *name)
     pp = ptrs;
     for (uint8_t k = 1; k <= dups[0]; k++) {
         p = &slotdefs[dups[k]];
-        offset = p->offset;
-        while (p > slotdefs && (p-1)->offset == offset)
+        offset = p->base.offset;
+        while (p > slotdefs && (p-1)->base.offset == offset)
             --p;
         *pp++ = p;
     }
@@ -12372,11 +12402,11 @@ slots_are_generic(PyTypeObject *type, PyObject *name, const uint8_t *dups,
 
     for (uint8_t k = 1; k <= dups[0]; k++) {
         pytype_slotdef *p = &slotdefs[dups[k]];
-        void **ptr = slotptr(type, p->offset);
-        if (ptr != NULL && *ptr != p->function) {
+        void **ptr = slotptr(type, p->base.offset);
+        if (ptr != NULL && *ptr != p->base.function) {
             return 0;
         }
-        if (p->function == slot_tp_call &&
+        if (p->base.function == slot_tp_call &&
             (type->tp_flags & Py_TPFLAGS_HAVE_VECTORCALL)) {
             return 0;
         }
@@ -12452,7 +12482,7 @@ fixup_slot_dispatchers(PyTypeObject *type)
     if (collect_slot_descrs(type, descrs_buf) < 0) {
         descrs = NULL;
     }
-    for (pytype_slotdef *p = slotdefs; p->name; ) {
+    for (pytype_slotdef *p = slotdefs; p->base.name; ) {
         update_one_slot(type, p, &p, descrs);
     }
     if (descrs != NULL) {
@@ -12466,9 +12496,9 @@ static void
 update_all_slots(PyTypeObject* type)
 {
     types_stop_world();
-    for (pytype_slotdef *p = slotdefs; p->name; p++) {
+    for (pytype_slotdef *p = slotdefs; p->base.name; p++) {
         /* update_slot returns int but can't actually fail in this case*/
-        update_slot(type, p->name_strobj);
+        update_slot(type, p->base.name_strobj);
     }
     types_start_world();
     // Invalidate the version tags after the slots are updated, while
@@ -12490,18 +12520,18 @@ _PyType_InitSlotDefs(PyInterpreterState *interp)
        a slot with the function of the slotdef for the assigned name, while
        update_one_slot() stores that of whichever slotdef it handled last.
        If they differed, that comparison could fail for up to date slots. */
-    for (pytype_slotdef *p = slotdefs + 1; p->name != NULL; p++) {
-        assert(p->offset != (p - 1)->offset
-               || p->function == (p - 1)->function);
+    for (pytype_slotdef *p = slotdefs + 1; p->base.name != NULL; p++) {
+        assert(p->base.offset != (p - 1)->base.offset
+               || p->base.function == (p - 1)->base.function);
     }
 #endif
 
     /* Group the slotdefs by name: slotdefs_dups[i] lists the indices of
        all slotdefs with the same name as slotdefs[i], in slotdefs order. */
     memset(slotdefs_dups, 0, sizeof(slotdefs_dups));
-    for (Py_ssize_t idx = 0; slotdefs[idx].name_strobj != NULL; idx++) {
+    for (Py_ssize_t idx = 0; slotdefs[idx].base.name_strobj != NULL; idx++) {
         assert(idx < 255);
-        PyObject *name = slotdefs[idx].name_strobj;
+        PyObject *name = slotdefs[idx].base.name_strobj;
         Py_ssize_t first = slotname_lookup(name, _PyObject_HashDictKey(name));
         assert(first >= 0 && first <= idx);
         uint8_t *data = slotdefs_dups[first];
@@ -12509,14 +12539,15 @@ _PyType_InitSlotDefs(PyInterpreterState *interp)
         assert(data[0] < MAX_EQUIV);
         data[data[0]] = (uint8_t)idx;
     }
-    for (Py_ssize_t idx = 0; slotdefs[idx].name_strobj != NULL; idx++) {
-        PyObject *name = slotdefs[idx].name_strobj;
+    for (Py_ssize_t idx = 0; slotdefs[idx].base.name_strobj != NULL; idx++) {
+        PyObject *name = slotdefs[idx].base.name_strobj;
         Py_ssize_t first = slotname_lookup(name, _PyObject_HashDictKey(name));
         if (first != idx) {
             memcpy(slotdefs_dups[idx], slotdefs_dups[first],
                    sizeof(slotdefs_dups[idx]));
         }
     }
+
     return 0;
 }
 
@@ -12529,11 +12560,11 @@ _PyType_GetSlotWrapperNames(void)
     if (names == NULL) {
         return NULL;
     }
-    assert(slotdefs[len].name == NULL);
+    assert(slotdefs[len].base.name == NULL);
     for (size_t i = 0; i < len; i++) {
         pytype_slotdef *slotdef = &slotdefs[i];
-        assert(slotdef->name != NULL);
-        PyList_SET_ITEM(names, i, Py_NewRef(slotdef->name_strobj));
+        assert(slotdef->base.name != NULL);
+        PyList_SET_ITEM(names, i, Py_NewRef(slotdef->base.name_strobj));
     }
     return names;
 }
@@ -12701,7 +12732,7 @@ recurse_down_subclasses(PyTypeObject *type, PyObject *attr_name,
 static int
 slot_inherited(PyTypeObject *type, pytype_slotdef *slotdef, void **slot)
 {
-    void **slot_base = slotptr(type->tp_base, slotdef->offset);
+    void **slot_base = slotptr(type->tp_base, slotdef->base.offset);
     if (slot_base == NULL || *slot != *slot_base) {
         return 0;
     }
@@ -12756,10 +12787,10 @@ add_operators(PyTypeObject *type)
     PyObject *descr;
     void **ptr;
 
-    for (p = slotdefs; p->name; p++) {
-        if (p->wrapper == NULL)
+    for (p = slotdefs; p->base.name; p++) {
+        if (p->base.wrapper == NULL)
             continue;
-        ptr = slotptr(type, p->offset);
+        ptr = slotptr(type, p->base.offset);
         if (!ptr || !*ptr)
             continue;
         /* Also ignore when the type slot has been inherited. */
@@ -12769,7 +12800,7 @@ add_operators(PyTypeObject *type)
         {
             continue;
         }
-        int r = PyDict_Contains(dict, p->name_strobj);
+        int r = PyDict_Contains(dict, p->base.name_strobj);
         if (r > 0)
             continue;
         if (r < 0) {
@@ -12779,14 +12810,14 @@ add_operators(PyTypeObject *type)
             /* Classes may prevent the inheritance of the tp_hash
                slot by storing PyObject_HashNotImplemented in it. Make it
                visible as a None value for the __hash__ attribute. */
-            if (PyDict_SetItem(dict, p->name_strobj, Py_None) < 0)
+            if (PyDict_SetItem(dict, p->base.name_strobj, Py_None) < 0)
                 return -1;
         }
         else {
-            descr = PyDescr_NewWrapper(type, p, *ptr);
+            descr = PyDescr_NewWrapper(type, &p->base, *ptr);
             if (descr == NULL)
                 return -1;
-            if (PyDict_SetItem(dict, p->name_strobj, descr) < 0) {
+            if (PyDict_SetItem(dict, p->base.name_strobj, descr) < 0) {
                 Py_DECREF(descr);
                 return -1;
             }

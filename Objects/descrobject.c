@@ -11,6 +11,7 @@
 #include "pycore_object_deferred.h" // _PyObject_SetDeferredRefcount()
 #include "pycore_pystate.h"       // _PyThreadState_GET()
 #include "pycore_tuple.h"         // _PyTuple_ITEMS()
+#include "pycore_typeobject.h"    // _PyType_GetFastWrapper()
 
 
 /*[clinic input]
@@ -563,6 +564,10 @@ wrapperdescr_impl(PyObject *_descr, PyObject *const *args,
         return NULL;
     }
 
+    _Py_wrapperfunc_fast fast = _PyType_GetFastWrapper(descr->d_base);
+    if (fast != NULL && kwds == NULL) {
+        return fast(self, args + 1, nargs - 1, descr->d_wrapped);
+    }
     PyObject *argstuple = PyTuple_FromArray(args + 1, nargs - 1);
     if (argstuple == NULL) {
         return NULL;
