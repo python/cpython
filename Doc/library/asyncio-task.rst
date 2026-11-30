@@ -1102,8 +1102,10 @@ Running in threads
       take turns running Python code, so a CPU-bound function slows the event
       loop down. The event loop is not slowed down while the function is in a
       call that releases the GIL, which long-running calls into
-      :term:`native code` often do. In the :term:`free-threaded build` there
-      is no GIL, so the two threads do not have to take turns.
+      :term:`native code` often do. With the GIL disabled on the
+      :term:`free-threaded build`, the two threads do not have to take turns,
+      and several CPU-bound functions can make progress in
+      :term:`parallel <parallelism>` with the event loop.
 
    .. versionadded:: 3.9
 
