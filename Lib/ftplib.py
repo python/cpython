@@ -818,7 +818,11 @@ def parse227(resp):
     global _227_re
     if _227_re is None:
         import re
-        _227_re = re.compile(r'(\d+),(\d+),(\d+),(\d+),(\d+),(\d+)', re.ASCII)
+        # The negative lookbehind keeps the search from retrying at every
+        # digit of a long run, which made parsing quadratic for replies
+        # that do not contain six comma-separated numbers (gh-162867).
+        _227_re = re.compile(r'(?<!\d)(\d+),(\d+),(\d+),(\d+),(\d+),(\d+)',
+                             re.ASCII)
     m = _227_re.search(resp)
     if not m:
         raise error_proto(resp)

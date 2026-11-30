@@ -1,0 +1,2 @@
+Fix quadratic parsing time in :func:`ftplib.parse227` for malformed replies
+containing a long run of digits.

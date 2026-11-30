@@ -1190,6 +1190,22 @@ class MiscTestCase(TestCase):
             'ftpcp', 'test'}
         support.check__all__(self, ftplib, not_exported=not_exported)
 
+    def test_parse227_long_octet(self):
+        # A digit boundary guard must not change the result for valid replies.
+        octet = '9' * 1000
+        self.assertEqual(
+            ftplib.parse227(f'227 Entering Passive Mode ({octet},2,3,4,5,6)'),
+            (f'{octet}.2.3.4', 1286))
+
+    def test_parse227_malformed_long_reply_is_linear(self):
+        # gh-162867: without a boundary guard the regex engine retried the
+        # match at every digit of a long run, making parsing quadratic.
+        resp = '227 ' + '1' * 50_000
+        start = time.perf_counter()
+        with self.assertRaises(ftplib.error_proto):
+            ftplib.parse227(resp)
+        self.assertLess(time.perf_counter() - start, 5.0)
+
 
 class CommandLineTest(TestCase):
     """Tests for the ftplib command-line interface."""
