@@ -366,7 +366,7 @@ https://github.com/mdickinson/snippets/tree/1f47f8cc33185c646b679647e88cb24f29fd
 
 # Algorithms for rational arithmetic
 
-In following we assume that rational numbers $\frac{p}{q}$ are
+In the following we assume that rational numbers $\frac{p}{q}$ are
 represented by fractions in lowest terms.  That is, $p$ and $q$
 are coprime, $\gcd(p, q) = 1$.  And, the denominator $q$ is positive.
 
@@ -393,7 +393,7 @@ $$\gcd\left(p, b/g\right)
 and similarly\
 $$\gcd\left(p, d/g\right) = \gcd\left(c\left(b/g\right), d/g\right) = 1$$
 
-The above allows us optimize reduction of the result to lowest
+The above allows us to optimize reduction of the result to lowest
 terms.  Indeed,\
 $$h = \gcd\left(p, q\right)
 =\gcd\left(p, \left(b/g\right)\left(d/g\right) g\right)
@@ -411,7 +411,7 @@ denominator $q$ could be much larger than $g$.
 We should special-case $g = 1$ and $h = 1$, since 61% of randomly-chosen
 integers [are
 integers [are coprime](https://en.wikipedia.org/wiki/Coprime_integers#Probability_of_coprimality).
-Note that second case always holds for fractions, obtained from floats: here
+Note that the second case always holds for fractions, obtained from floats: here
 $g$ is a power of 2 and the unnormalized numerator $p$ is an odd integer.
 
 ## Multiplication
