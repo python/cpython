@@ -151,7 +151,8 @@ class MimeTypes:
                 "and will be removed in Python {remove}. "
                 "Use guess_file_type() instead.",
                 remove=(3, 21),
-                stacklevel=4,
+                stacklevel=1,
+                skip_file_prefixes=(__file__,)
             )
             return self.guess_file_type(url, strict=strict)
         if scheme == 'data':
