@@ -152,13 +152,6 @@ returns an instance of the same type.
 Customizing copying
 -------------------
 
-.. index:: pair: module; pickle
-
-Classes can use the same interfaces to control copying that they use to control
-pickling.  See the description of module :mod:`pickle` for information on these
-methods.  In fact, the :mod:`!copy` module uses the registered
-pickle functions from the :mod:`copyreg` module.
-
 .. index::
    single: __copy__() (copy protocol)
    single: __deepcopy__() (copy protocol)
@@ -212,6 +205,23 @@ and a deep copy shares the ``library`` with the original:
    >>> deep = copy.deepcopy(original)
    >>> deep.library is original.library
    True
+
+
+.. index:: pair: module; pickle
+
+A class which defines neither :meth:`~object.__copy__` nor
+:meth:`~object.__deepcopy__` is copied using the same interfaces that
+control pickling.
+The :mod:`!copy` module first looks for a function registered for the class
+with :func:`copyreg.pickle`, and otherwise calls the object's
+:meth:`~object.__reduce_ex__` method with protocol 4.
+The new object is then created from the returned value, and its state is
+restored with :meth:`~object.__setstate__` if the class defines it.
+A deep copy also deep copies the arguments and state in the returned value.
+This means that the :meth:`~object.__getnewargs_ex__`,
+:meth:`~object.__getstate__` and :meth:`~object.__setstate__` methods
+customize both pickling and copying.
+See the description of module :mod:`pickle` for information on these methods.
 
 
 .. index::
