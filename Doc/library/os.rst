@@ -5541,13 +5541,15 @@ written in Python, such as a mail server's external command delivery program.
    Note on VxWorks, this function doesn't return ``-signal`` when the new process is
    killed. Instead it raises OSError exception.
 
-   The "l" variants take each command-line argument as a separate positional
-   argument, starting with *arg0*.  The "v" variants take the arguments as a list
-   or tuple in *args*.  In both cases, the first command-line argument becomes
-   the child process's ``argv[0]`` and must be non-empty.  By convention, it is
-   the name of the program being run.  If the program needs no arguments after
-   ``argv[0]``, use ``spawnl(mode, file, program_name)`` or
-   ``spawnv(mode, file, [program_name])``.
+   The "l" and "v" variants of the :func:`spawn\* <spawnl>` functions differ in how
+   command-line arguments are passed.  The "l" variants are perhaps the easiest
+   to work with if the number of parameters is fixed when the code is written; the
+   individual parameters simply become additional parameters to the
+   :func:`!spawnl\*` functions, starting with *arg0*.  The "v" variants are good when the number of
+   parameters is variable, with the arguments being passed in a list or tuple as
+   the *args* parameter.  In either case, the arguments to the child process must
+   start with the name of the command being run (*arg0* or the first element of *args*),
+   and cannot be empty.
 
    The variants which include a second "p" near the end (:func:`spawnlp`,
    :func:`spawnlpe`, :func:`spawnvp`, and :func:`spawnvpe`) will use the
