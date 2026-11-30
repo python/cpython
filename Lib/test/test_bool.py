@@ -387,6 +387,44 @@ class BoolTest(unittest.TestCase):
             __len__ = None
         self.assertRaises(TypeError, bool, C())
 
+    def test_len_when_bool_raises_attributeerror(self):
+        # gh-162678
+        class ErrDescr:
+            def __get__(self, obj, typ=None):
+                raise AttributeError
+
+        def make(value):
+            class X:
+                __bool__ = ErrDescr()
+                def __len__(self):
+                    return value
+            return X()
+
+        self.assertRaises(TypeError, bool, make('illegal'))
+        self.assertRaises(TypeError, bool, make(0.1))
+        self.assertRaises(ValueError, bool, make(-1))
+        self.assertRaises(OverflowError, bool, make(1 << 64))
+
+        self.assertIs(bool(make(0)), False)
+        self.assertIs(bool(make(1)), True)
+
+        class A:
+            def __bool__(self):
+                return True
+
+            def __index__(self):
+                return 0
+
+        class B:
+            def __bool__(self):
+                return False
+
+            def __index__(self):
+                return 1
+
+        self.assertIs(bool(make(A())), False)
+        self.assertIs(bool(make(B())), True)
+
     def test_real_and_imag(self):
         self.assertEqual(True.real, 1)
         self.assertEqual(True.imag, 0)
