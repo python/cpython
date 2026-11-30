@@ -933,13 +933,15 @@ class TypeParamsManglingTest(unittest.TestCase):
     def test_later_type_params_are_mangled(self):
         # gh-162597: a bound, constraint or default that refers to a later
         # private type parameter.
-        class C[T: __U, __U]:
-            pass
-        class D[__U, T: __U]:
-            pass
-        T, U = C.__type_params__
+        ns = run_code("""
+            class C[T: __U, __U]:
+                pass
+            class D[__U, T: __U]:
+                pass
+        """)
+        T, U = ns["C"].__type_params__
         self.assertIs(T.__bound__, U)
-        U, T = D.__type_params__
+        U, T = ns["D"].__type_params__
         self.assertIs(T.__bound__, U)
 
         ns = run_code("""
