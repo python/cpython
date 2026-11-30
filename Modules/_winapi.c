@@ -2913,6 +2913,45 @@ _winapi_FlushConsoleInputBuffer_impl(PyObject *module, HANDLE handle)
     Py_RETURN_NONE;
 }
 
+/*[clinic input]
+_winapi.GetConsoleScreenBufferInfo
+
+    handle: HANDLE
+    /
+
+Return information about a console screen buffer.
+
+The result is a tuple (size, cursor_position, attributes, window,
+maximum_window_size), where size, cursor_position and
+maximum_window_size are (x, y) tuples, and window is a
+(left, top, right, bottom) tuple.
+[clinic start generated code]*/
+
+static PyObject *
+_winapi_GetConsoleScreenBufferInfo_impl(PyObject *module, HANDLE handle)
+/*[clinic end generated code: output=2d4c91a6e77177b6 input=40a4e2c927ebbbb0]*/
+{
+    CONSOLE_SCREEN_BUFFER_INFO info;
+    BOOL ret;
+
+    Py_BEGIN_ALLOW_THREADS
+    ret = GetConsoleScreenBufferInfo(handle, &info);
+    Py_END_ALLOW_THREADS
+
+    if (!ret) {
+        return PyErr_SetFromWindowsErr(0);
+    }
+
+    return Py_BuildValue("(hh)(hh)H(hhhh)(hh)",
+                         info.dwSize.X, info.dwSize.Y,
+                         info.dwCursorPosition.X, info.dwCursorPosition.Y,
+                         info.wAttributes,
+                         info.srWindow.Left, info.srWindow.Top,
+                         info.srWindow.Right, info.srWindow.Bottom,
+                         info.dwMaximumWindowSize.X,
+                         info.dwMaximumWindowSize.Y);
+}
+
 
 /*[clinic input]
 _winapi._mimetypes_read_windows_registry
@@ -3324,6 +3363,7 @@ static PyMethodDef winapi_functions[] = {
     _WINAPI_GETCONSOLEMODE_METHODDEF
     _WINAPI_SETCONSOLEMODE_METHODDEF
     _WINAPI_FLUSHCONSOLEINPUTBUFFER_METHODDEF
+    _WINAPI_GETCONSOLESCREENBUFFERINFO_METHODDEF
     _WINAPI__MIMETYPES_READ_WINDOWS_REGISTRY_METHODDEF
     _WINAPI_NEEDCURRENTDIRECTORYFOREXEPATH_METHODDEF
     _WINAPI_COPYFILE2_METHODDEF
