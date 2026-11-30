@@ -952,23 +952,34 @@ class _SelectorSocketTransport(_SelectorTransport):
                  extra=None, server=None, context=None):
         self._read_ready_cb = None
         super().__init__(loop, sock, protocol, extra, server, context)
-        self._eof = False
-        self._empty_waiter = None
-        if _HAS_SENDMSG:
-            self._write_ready = self._write_sendmsg
-        else:
-            self._write_ready = self._write_send
-        # Disable the Nagle algorithm -- small writes will be
-        # sent without waiting for the TCP ACK.  This generally
-        # decreases the latency (in some cases significantly.)
-        base_events._set_nodelay(self._sock)
+        try:
+            self._eof = False
+            self._empty_waiter = None
+            if _HAS_SENDMSG:
+                self._write_ready = self._write_sendmsg
+            else:
+                self._write_ready = self._write_send
+            # Disable the Nagle algorithm -- small writes will be
+            # sent without waiting for the TCP ACK.  This generally
+            # decreases the latency (in some cases significantly.)
+            base_events._set_nodelay(self._sock)
 
-        self._call_soon(self._protocol.connection_made, self)
-        # only start reading when connection_made() has been called
-        self._call_soon(self._add_reader, self._sock_fd, self._read_ready)
-        if waiter is not None:
-            # only wake up the waiter when connection_made() has been called
-            self._call_soon(futures._set_result_unless_cancelled, waiter, None)
+            self._call_soon(self._protocol.connection_made, self)
+            # only start reading when connection_made() has been called
+            self._call_soon(self._add_reader, self._sock_fd,
+                            self._read_ready)
+            if waiter is not None:
+                # only wake up the waiter when connection_made() has been
+                # called
+                self._call_soon(futures._set_result_unless_cancelled,
+                                waiter, None)
+        except BaseException:
+            if self._loop._transports.get(self._sock_fd) is self:
+                del self._loop._transports[self._sock_fd]
+            if self._server is not None:
+                self._server._detach(self)
+                self._server = None
+            raise
 
     def set_protocol(self, protocol):
         if isinstance(protocol, protocols.BufferedProtocol):

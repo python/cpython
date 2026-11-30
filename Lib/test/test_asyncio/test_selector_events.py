@@ -634,6 +634,23 @@ class SelectorSocketTransportTests(test_utils.TestCase):
 
         self.assertIsNone(waiter.result())
 
+    @mock.patch('asyncio.base_events._set_nodelay')
+    def test_ctor_set_nodelay_error(self, set_nodelay):
+        server = mock.Mock()
+        set_nodelay.side_effect = OSError(errno.EINVAL, 'Invalid argument')
+
+        with self.assertRaises(OSError):
+            _SelectorSocketTransport(
+                self.loop, self.sock, self.protocol, server=server)
+
+        server._attach.assert_called_once()
+        server._detach.assert_called_once()
+        transport = server._detach.call_args.args[0]
+        self.assertIsNone(transport._server)
+        self.assertNotIn(self.sock_fd, self.loop._transports)
+        self.loop._ensure_fd_no_transport(self.sock)
+        close_transport(transport)
+
     def test_pause_resume_reading(self):
         tr = self.socket_transport()
         test_utils.run_briefly(self.loop)

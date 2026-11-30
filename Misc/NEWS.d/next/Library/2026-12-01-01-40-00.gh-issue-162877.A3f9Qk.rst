@@ -1,0 +1,2 @@
+Fixed :mod:`asyncio` leaving a failed selector socket transport registered,
+which could prevent later connections that reused its file descriptor.
