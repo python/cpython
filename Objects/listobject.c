@@ -1524,62 +1524,128 @@ list_extend_dictitems(PyListObject *self, PyDictObject *dict)
     return 0;
 }
 
-// If you update this function, update also PyListBuilder_Extend().
-static int
-_list_extend(PyListObject *self, PyObject *iterable)
+// Force inlining to optimize "if (lock_self)" at build time.
+static Py_ALWAYS_INLINE int
+_list_extend_impl(PyListObject *self, PyObject *iterable, const int lock_self)
 {
     // Special case:
     // lists and tuples which can use PySequence_Fast ops
     int res = -1;
     if ((PyObject *)self == iterable) {
-        Py_BEGIN_CRITICAL_SECTION(self);
-        res = list_inplace_repeat_lock_held(self, 2);
-        Py_END_CRITICAL_SECTION();
+        if (lock_self) {
+            Py_BEGIN_CRITICAL_SECTION(self);
+            res = list_inplace_repeat_lock_held(self, 2);
+            Py_END_CRITICAL_SECTION();
+        }
+        else {
+            res = list_inplace_repeat_lock_held(self, 2);
+        }
     }
     else if (PyList_CheckExact(iterable)) {
-        Py_BEGIN_CRITICAL_SECTION2(self, iterable);
-        res = list_extend_lock_held(self, iterable);
-        Py_END_CRITICAL_SECTION2();
+        if (lock_self) {
+            Py_BEGIN_CRITICAL_SECTION2(self, iterable);
+            res = list_extend_lock_held(self, iterable);
+            Py_END_CRITICAL_SECTION2();
+        }
+        else {
+            Py_BEGIN_CRITICAL_SECTION(iterable);
+            res = list_extend_lock_held(self, iterable);
+            Py_END_CRITICAL_SECTION();
+        }
     }
     else if (PyTuple_CheckExact(iterable)) {
-        Py_BEGIN_CRITICAL_SECTION(self);
-        res = list_extend_lock_held(self, iterable);
-        Py_END_CRITICAL_SECTION();
+        if (lock_self) {
+            Py_BEGIN_CRITICAL_SECTION(self);
+            res = list_extend_lock_held(self, iterable);
+            Py_END_CRITICAL_SECTION();
+        }
+        else {
+            res = list_extend_lock_held(self, iterable);
+        }
     }
     else if (PyAnySet_CheckExact(iterable)) {
-        Py_BEGIN_CRITICAL_SECTION2(self, iterable);
-        res = list_extend_set(self, (PySetObject *)iterable);
-        Py_END_CRITICAL_SECTION2();
+        if (lock_self) {
+            Py_BEGIN_CRITICAL_SECTION2(self, iterable);
+            res = list_extend_set(self, (PySetObject *)iterable);
+            Py_END_CRITICAL_SECTION2();
+        }
+        else {
+            Py_BEGIN_CRITICAL_SECTION(iterable);
+            res = list_extend_set(self, (PySetObject *)iterable);
+            Py_END_CRITICAL_SECTION();
+        }
     }
     else if (PyDict_CheckExact(iterable)) {
-        Py_BEGIN_CRITICAL_SECTION2(self, iterable);
-        res = list_extend_dict(self, (PyDictObject *)iterable, 0 /*keys*/);
-        Py_END_CRITICAL_SECTION2();
+        if (lock_self) {
+            Py_BEGIN_CRITICAL_SECTION2(self, iterable);
+            res = list_extend_dict(self, (PyDictObject *)iterable, 0 /*keys*/);
+            Py_END_CRITICAL_SECTION2();
+        }
+        else {
+            Py_BEGIN_CRITICAL_SECTION(iterable);
+            res = list_extend_dict(self, (PyDictObject *)iterable, 0 /*keys*/);
+            Py_END_CRITICAL_SECTION();
+        }
     }
     else if (Py_IS_TYPE(iterable, &PyDictKeys_Type)) {
-        PyDictObject *dict = ((_PyDictViewObject *)iterable)->dv_dict;
-        Py_BEGIN_CRITICAL_SECTION2(self, dict);
-        res = list_extend_dict(self, dict, 0 /*keys*/);
-        Py_END_CRITICAL_SECTION2();
+        if (lock_self) {
+            PyDictObject *dict = ((_PyDictViewObject *)iterable)->dv_dict;
+            Py_BEGIN_CRITICAL_SECTION2(self, dict);
+            res = list_extend_dict(self, dict, 0 /*keys*/);
+            Py_END_CRITICAL_SECTION2();
+        }
+        else {
+            PyDictObject *dict = ((_PyDictViewObject *)iterable)->dv_dict;
+            Py_BEGIN_CRITICAL_SECTION(dict);
+            res = list_extend_dict(self, dict, 0 /*keys*/);
+            Py_END_CRITICAL_SECTION();
+        }
     }
     else if (Py_IS_TYPE(iterable, &PyDictValues_Type)) {
-        PyDictObject *dict = ((_PyDictViewObject *)iterable)->dv_dict;
-        Py_BEGIN_CRITICAL_SECTION2(self, dict);
-        res = list_extend_dict(self, dict, 1 /*values*/);
-        Py_END_CRITICAL_SECTION2();
+        if (lock_self) {
+            PyDictObject *dict = ((_PyDictViewObject *)iterable)->dv_dict;
+            Py_BEGIN_CRITICAL_SECTION2(self, dict);
+            res = list_extend_dict(self, dict, 1 /*values*/);
+            Py_END_CRITICAL_SECTION2();
+        }
+        else {
+            PyDictObject *dict = ((_PyDictViewObject *)iterable)->dv_dict;
+            Py_BEGIN_CRITICAL_SECTION(dict);
+            res = list_extend_dict(self, dict, 1 /*values*/);
+            Py_END_CRITICAL_SECTION();
+        }
     }
     else if (Py_IS_TYPE(iterable, &PyDictItems_Type)) {
-        PyDictObject *dict = ((_PyDictViewObject *)iterable)->dv_dict;
-        Py_BEGIN_CRITICAL_SECTION2(self, dict);
-        res = list_extend_dictitems(self, dict);
-        Py_END_CRITICAL_SECTION2();
+        if (lock_self) {
+            PyDictObject *dict = ((_PyDictViewObject *)iterable)->dv_dict;
+            Py_BEGIN_CRITICAL_SECTION2(self, dict);
+            res = list_extend_dictitems(self, dict);
+            Py_END_CRITICAL_SECTION2();
+        }
+        else {
+            PyDictObject *dict = ((_PyDictViewObject *)iterable)->dv_dict;
+            Py_BEGIN_CRITICAL_SECTION(dict);
+            res = list_extend_dictitems(self, dict);
+            Py_END_CRITICAL_SECTION();
+        }
     }
     else {
-        Py_BEGIN_CRITICAL_SECTION(self);
-        res = list_extend_iter_lock_held(self, iterable);
-        Py_END_CRITICAL_SECTION();
+        if (lock_self) {
+            Py_BEGIN_CRITICAL_SECTION(self);
+            res = list_extend_iter_lock_held(self, iterable);
+            Py_END_CRITICAL_SECTION();
+        }
+        else {
+            res = list_extend_iter_lock_held(self, iterable);
+        }
     }
     return res;
+}
+
+static int
+_list_extend(PyListObject *self, PyObject *iterable)
+{
+    return _list_extend_impl(self, iterable, 1);
 }
 
 /*[clinic input]
@@ -4589,8 +4655,8 @@ listbuilder_reset_size(PyListBuilder *builder, Py_ssize_t size)
 }
 
 
-// Similar to _list_extend() but don't lock the builder list.
-// If you update this function, update also _list_extend().
+// Similar to _list_extend() but don't lock the builder list, and discard
+// add items on error.
 int
 PyListBuilder_Extend(PyListBuilder *builder, PyObject *iterable)
 {
@@ -4602,46 +4668,7 @@ PyListBuilder_Extend(PyListBuilder *builder, PyObject *iterable)
     Py_ssize_t old_allocated = self->allocated;
 #endif
     Py_ssize_t old_size = Py_SIZE(self);
-    int res;
-    if (PyList_CheckExact(iterable)) {
-        Py_BEGIN_CRITICAL_SECTION(iterable);
-        res = list_extend_lock_held(self, iterable);
-        Py_END_CRITICAL_SECTION();
-    }
-    else if (PyTuple_CheckExact(iterable)) {
-        res = list_extend_lock_held(self, iterable);
-    }
-    else if (PyAnySet_CheckExact(iterable)) {
-        Py_BEGIN_CRITICAL_SECTION(iterable);
-        res = list_extend_set(self, (PySetObject *)iterable);
-        Py_END_CRITICAL_SECTION();
-    }
-    else if (PyDict_CheckExact(iterable)) {
-        Py_BEGIN_CRITICAL_SECTION(iterable);
-        res = list_extend_dict(self, (PyDictObject *)iterable, 0 /*keys*/);
-        Py_END_CRITICAL_SECTION();
-    }
-    else if (Py_IS_TYPE(iterable, &PyDictKeys_Type)) {
-        PyDictObject *dict = ((_PyDictViewObject *)iterable)->dv_dict;
-        Py_BEGIN_CRITICAL_SECTION(dict);
-        res = list_extend_dict(self, dict, 0 /*keys*/);
-        Py_END_CRITICAL_SECTION();
-    }
-    else if (Py_IS_TYPE(iterable, &PyDictValues_Type)) {
-        PyDictObject *dict = ((_PyDictViewObject *)iterable)->dv_dict;
-        Py_BEGIN_CRITICAL_SECTION(dict);
-        res = list_extend_dict(self, dict, 1 /*values*/);
-        Py_END_CRITICAL_SECTION();
-    }
-    else if (Py_IS_TYPE(iterable, &PyDictItems_Type)) {
-        PyDictObject *dict = ((_PyDictViewObject *)iterable)->dv_dict;
-        Py_BEGIN_CRITICAL_SECTION(dict);
-        res = list_extend_dictitems(self, dict);
-        Py_END_CRITICAL_SECTION();
-    }
-    else {
-        res = list_extend_iter_lock_held(self, iterable);
-    }
+    int res = _list_extend_impl(self, iterable, 0);
 
 #if _PyListBuilder_INIT_ITEMS
     Py_ssize_t new_size = Py_SIZE(self);
