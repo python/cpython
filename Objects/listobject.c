@@ -1563,7 +1563,7 @@ static Py_ALWAYS_INLINE int
 _list_extend_impl(PyListObject *self, PyObject *iterable,
                   const int builder_api)
 {
-    const int lock_self = builder_api;
+    const int lock_self = !builder_api;
     const int can_shrink = !builder_api;
 
     // Special case:
