@@ -6,24 +6,22 @@
   - When parents are absent, display a link to the homepage using the docstitle
 #}
   <div>
-    <div>
 {%- if parents %}
 {%- for parent in parents[-4:] %}
-      <h{{ loop.index0 + 3 }}>
-        <a href="{{ parent.link|e }}"
-           title="{{ parent.title|striptags|e }}">
-           {{ parent.title }}
-        </a>
-      </h{{ loop.index0 + 3 }}>
+    <h{{ loop.index0 + 3 }}>
+      <a href="{{ parent.link|e }}"
+         title="{{ parent.title|striptags|e }}">
+         {{ parent.title }}
+      </a>
+    </h{{ loop.index0 + 3 }}>
 {%- endfor %}
 {%- else %}
-      <h3>
-        <a href="{{ pathto('index')|e }}"
-           title="{{ docstitle|striptags|e }}">
-           {{ docstitle|e }}
-        </a>
-      </h3>
+    <h3>
+      <a href="{{ pathto('index')|e }}"
+         title="{{ docstitle|striptags|e }}">
+         {{ docstitle|e }}
+      </a>
+    </h3>
 {%- endif %}
-    </div>
     {{ toc }}
   </div>
