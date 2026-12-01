@@ -569,6 +569,22 @@ class ExceptionTest(unittest.TestCase):
             with self.assertRaises(TypeError):
                 gen.throw(TypeError, TypeError(24), None)
 
+    def test_stopiteration_exception_context(self):
+        def gen(value):
+            return value
+            yield
+
+        for value in (None, 5, (1, 2)):
+            with self.subTest(value=value):
+                try:
+                    raise KeyError("handled")
+                except KeyError:
+                    with self.assertRaises(StopIteration) as cm:
+                        next(gen(value))
+
+                self.assertIsInstance(cm.exception.__context__, KeyError)
+                self.assertEqual(cm.exception.value, value)
+
     def test_stopiteration_error(self):
         # See also PEP 479.
 
