@@ -1,0 +1,1 @@
+Fix :class:`StopIteration` exceptions raised by generators returning non-``None`` values to preserve the currently handled exception as their context.
