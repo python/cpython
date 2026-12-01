@@ -1,0 +1,3 @@
+In the free-threaded build, report QSBR progress during long list and tuple
+membership, index, and count scans, allowing memory retired by other threads
+to be reclaimed before the scan returns.

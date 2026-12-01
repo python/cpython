@@ -37,6 +37,7 @@
 #include "pycore_pyerrors.h"      // _PyErr_ChainExceptions1()
 #include "pycore_pylifecycle.h"   // _PyInterpreterConfig_InitFromDict()
 #include "pycore_pystate.h"       // _PyThreadState_GET()
+#include "pycore_qsbr.h"          // QSBR_INCR, QSBR_LEQ()
 #include "pycore_runtime_structs.h" // _PY_NSMALLPOSINTS
 #include "pycore_time.h"          // _PyTime_FromSecondsObject()
 #include "pycore_unicodeobject.h" // _PyUnicode_TransformDecimalAndSpaceToASCII()
@@ -3482,7 +3483,78 @@ static PyTypeObject SelfInterruptingContextManager_Type = {
 };
 
 
+#ifdef Py_GIL_DISABLED
+static PyObject *
+qsbr_sequence_scan(PyObject *Py_UNUSED(module), PyObject *args)
+{
+    PyObject *sequence;
+    const char *operation;
+    if (!PyArg_ParseTuple(args, "Os:qsbr_sequence_scan", &sequence, &operation)) {
+        return NULL;
+    }
+    if (!PyList_CheckExact(sequence) && !PyTuple_CheckExact(sequence)) {
+        PyErr_SetString(PyExc_TypeError, "expected an exact list or tuple");
+        return NULL;
+    }
+    int contains = strcmp(operation, "contains") == 0;
+    if (!contains && strcmp(operation, "index") != 0 &&
+        strcmp(operation, "count") != 0) {
+        PyErr_SetString(PyExc_ValueError, "unknown sequence operation");
+        return NULL;
+    }
+    PyObject *method = NULL;
+    if (!contains) {
+        method = PyObject_GetAttrString(sequence, operation);
+        if (method == NULL) {
+            return NULL;
+        }
+    }
+    PyObject *start = PyLong_FromLong(1);
+    if (start == NULL) {
+        Py_XDECREF(method);
+        return NULL;
+    }
+
+    _PyThreadStateImpl *tstate = (_PyThreadStateImpl *)_PyThreadState_GET();
+    // Simulate retirement by advancing the write sequence, as in
+    // _Py_qsbr_advance(). Prepare arguments before this, and observe the read
+    // sequence before returning to Python or cleaning up the result.
+    uint64_t goal = _Py_atomic_add_uint64(&tstate->qsbr->shared->wr_seq,
+                                         QSBR_INCR) + QSBR_INCR;
+    PyObject *result;
+    uint64_t observed;
+    if (contains) {
+        int found = Py_TYPE(sequence)->tp_as_sequence->sq_contains(sequence,
+                                                                 Py_False);
+        observed = _Py_atomic_load_uint64_acquire(&tstate->qsbr->seq);
+        result = found < 0 ? NULL : PyBool_FromLong(found);
+    }
+    else if (strcmp(operation, "index") == 0) {
+        PyObject *call_args[] = {Py_False, start};
+        result = PyObject_Vectorcall(method, call_args, 2, NULL);
+        observed = _Py_atomic_load_uint64_acquire(&tstate->qsbr->seq);
+    }
+    else {
+        result = PyObject_CallOneArg(method, Py_False);
+        observed = _Py_atomic_load_uint64_acquire(&tstate->qsbr->seq);
+    }
+    Py_DECREF(start);
+    Py_XDECREF(method);
+    if (result == NULL) {
+        return NULL;
+    }
+    PyObject *answer = PyTuple_Pack(2,
+        QSBR_LEQ(goal, observed) ? Py_True : Py_False, result);
+    Py_DECREF(result);
+    return answer;
+}
+#endif
+
+
 static PyMethodDef module_functions[] = {
+#ifdef Py_GIL_DISABLED
+    {"qsbr_sequence_scan", qsbr_sequence_scan, METH_VARARGS, NULL},
+#endif
     {"get_configs", get_configs, METH_NOARGS},
     {"get_eval_frame_stats", get_eval_frame_stats, METH_NOARGS, NULL},
     {"get_recursion_depth", get_recursion_depth, METH_NOARGS},

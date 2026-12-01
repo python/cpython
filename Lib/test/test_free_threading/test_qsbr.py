@@ -1,7 +1,36 @@
 import threading
 import unittest
 
-from test.support import threading_helper
+from test.support import import_helper, threading_helper
+
+
+class TestSequenceScanQuiescence(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.capi = import_helper.import_module('_testinternalcapi')
+
+    def check_scan(self, operation, values, expected):
+        for sequence_type in (list, tuple):
+            with self.subTest(sequence_type=sequence_type.__name__):
+                sequence = sequence_type(values)
+                progressed, result = self.capi.qsbr_sequence_scan(
+                    sequence, operation)
+                self.assertEqual(result, expected)
+                self.assertTrue(progressed)
+
+    def test_contains(self):
+        self.check_scan('contains', [1] * 4096 + [False], True)
+
+    def test_index(self):
+        # The native helper starts at one, requiring an in-loop report rather
+        # than relying on the checkpoint at index zero.
+        self.check_scan('index', [1] * 4096 + [False], 4096)
+
+    def test_count(self):
+        self.check_scan('count', [1] * 4096 + [False], 1)
+
+    def test_count_identity(self):
+        self.check_scan('count', [False] * 4097, 4097)
 
 
 class Holder:

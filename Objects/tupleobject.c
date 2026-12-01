@@ -9,6 +9,8 @@
 #include "pycore_modsupport.h"    // _PyArg_NoKwnames()
 #include "pycore_object.h"        // _PyObject_GC_TRACK()
 #include "pycore_pyerrors.h"      // _PyException_AddNote()
+#include "pycore_pystate.h"      // _PyThreadState_GetCurrent()
+#include "pycore_qsbr.h"         // _Py_qsbr_quiescent_state()
 #include "pycore_stackref.h"      // PyStackRef_AsPyObjectSteal()
 #include "pycore_tuple.h"         // _PyTupleIterObject
 
@@ -437,11 +439,20 @@ static int
 tuple_contains(PyObject *self, PyObject *el)
 {
     PyTupleObject *a = _PyTuple_CAST(self);
-    int cmp = 0;
-    for (Py_ssize_t i = 0; cmp == 0 && i < Py_SIZE(a); ++i) {
-        cmp = PyObject_RichCompareBool(PyTuple_GET_ITEM(a, i), el, Py_EQ);
+    for (Py_ssize_t i = 0; i < Py_SIZE(a); ++i) {
+        int cmp = PyObject_RichCompareBool(PyTuple_GET_ITEM(a, i), el, Py_EQ);
+        if (cmp != 0) {
+            return cmp;
+        }
+#ifdef Py_GIL_DISABLED
+        if (((size_t)i & 1023u) == 1023u) {
+            _PyThreadStateImpl *tstate =
+                (_PyThreadStateImpl *)_PyThreadState_GetCurrent();
+            _Py_qsbr_quiescent_state(tstate->qsbr);
+        }
+#endif
     }
-    return cmp;
+    return 0;
 }
 
 static PyObject *
@@ -706,6 +717,13 @@ tuple_index_impl(PyTupleObject *self, PyObject *value, Py_ssize_t start,
             return PyLong_FromSsize_t(i);
         else if (cmp < 0)
             return NULL;
+#ifdef Py_GIL_DISABLED
+        if (((size_t)i & 1023u) == 1023u) {
+            _PyThreadStateImpl *tstate =
+                (_PyThreadStateImpl *)_PyThreadState_GetCurrent();
+            _Py_qsbr_quiescent_state(tstate->qsbr);
+        }
+#endif
     }
     PyErr_SetString(PyExc_ValueError, "tuple.index(x): x not in tuple");
     return NULL;
@@ -728,6 +746,14 @@ tuple_count_impl(PyTupleObject *self, PyObject *value)
     Py_ssize_t i;
 
     for (i = 0; i < Py_SIZE(self); i++) {
+#ifdef Py_GIL_DISABLED
+        if (((size_t)i & 1023u) == 1023u) {
+            _PyThreadStateImpl *tstate =
+                (_PyThreadStateImpl *)_PyThreadState_GetCurrent();
+            _Py_qsbr_quiescent_state(tstate->qsbr);
+        }
+#endif
+
         int cmp = PyObject_RichCompareBool(self->ob_item[i], value, Py_EQ);
         if (cmp > 0)
             count++;

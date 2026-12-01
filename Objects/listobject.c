@@ -12,6 +12,8 @@
 #include "pycore_modsupport.h"    // _PyArg_NoKwnames()
 #include "pycore_object.h"        // _PyObject_GC_TRACK(), _PyDebugAllocatorStats()
 #include "pycore_pyatomic_ft_wrappers.h"
+#include "pycore_pystate.h"      // _PyThreadState_GetCurrent()
+#include "pycore_qsbr.h"         // _Py_qsbr_quiescent_state()
 #include "pycore_setobject.h"     // _PySet_NextEntry()
 #include "pycore_stackref.h"      // _Py_TryIncrefCompareStackRef()
 #include "pycore_tuple.h"         // _PyTuple_FromArraySteal()
@@ -721,6 +723,13 @@ list_contains(PyObject *aa, PyObject *el)
         if (cmp != 0) {
             return cmp;
         }
+#ifdef Py_GIL_DISABLED
+        if (((size_t)i & 1023u) == 1023u) {
+            _PyThreadStateImpl *tstate =
+                (_PyThreadStateImpl *)_PyThreadState_GetCurrent();
+            _Py_qsbr_quiescent_state(tstate->qsbr);
+        }
+#endif
     }
     return 0;
 }
@@ -3423,6 +3432,13 @@ list_index_impl(PyListObject *self, PyObject *value, Py_ssize_t start,
             return PyLong_FromSsize_t(i);
         else if (cmp < 0)
             return NULL;
+#ifdef Py_GIL_DISABLED
+        if (((size_t)i & 1023u) == 1023u) {
+            _PyThreadStateImpl *tstate =
+                (_PyThreadStateImpl *)_PyThreadState_GetCurrent();
+            _Py_qsbr_quiescent_state(tstate->qsbr);
+        }
+#endif
     }
     PyErr_SetString(PyExc_ValueError, "list.index(x): x not in list");
     return NULL;
@@ -3443,6 +3459,14 @@ list_count_impl(PyListObject *self, PyObject *value)
 {
     Py_ssize_t count = 0;
     for (Py_ssize_t i = 0; ; i++) {
+#ifdef Py_GIL_DISABLED
+        if (((size_t)i & 1023u) == 1023u) {
+            _PyThreadStateImpl *tstate =
+                (_PyThreadStateImpl *)_PyThreadState_GetCurrent();
+            _Py_qsbr_quiescent_state(tstate->qsbr);
+        }
+#endif
+
         PyObject *obj = list_get_item_ref(self, i);
         if (obj == NULL) {
             // out-of-bounds
