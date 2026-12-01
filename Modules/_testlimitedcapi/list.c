@@ -163,9 +163,10 @@ static PyMethodDef test_methods[] = {
 
 
 typedef struct {
-    PyObject_HEAD
     PyListBuilder *builder;
 } BuilderObject;
+
+#define BuilderObject_GET(obj) PyObject_GetTypeData((obj), Py_TYPE(obj))
 
 
 static inline int
@@ -208,7 +209,7 @@ builder_init(PyObject *self_raw, PyObject *args, PyObject *kwargs)
         return -1;
     }
 
-    BuilderObject *self = (BuilderObject *)self_raw;
+    BuilderObject *self = BuilderObject_GET(self_raw);
     PyListBuilder_Discard(self->builder);
 
     self->builder = PyListBuilder_Create(size);
@@ -223,7 +224,7 @@ builder_init(PyObject *self_raw, PyObject *args, PyObject *kwargs)
 static void
 builder_dealloc(PyObject *self_raw)
 {
-    BuilderObject *self = (BuilderObject *)self_raw;
+    BuilderObject *self = BuilderObject_GET(self_raw);
     PyTypeObject *tp = Py_TYPE(_PyObject_CAST(self));
     freefunc tp_free = PyType_GetSlot(tp, Py_tp_free);
 
@@ -237,7 +238,7 @@ builder_dealloc(PyObject *self_raw)
 static PyObject*
 builder_append(PyObject *self_raw, PyObject *item)
 {
-    BuilderObject *self = (BuilderObject *)self_raw;
+    BuilderObject *self = BuilderObject_GET(self_raw);
     if (builder_check(self) < 0) {
         return NULL;
     }
@@ -254,7 +255,7 @@ builder_append(PyObject *self_raw, PyObject *item)
 static PyObject*
 builder_append_steal(PyObject *self_raw, PyObject *item)
 {
-    BuilderObject *self = (BuilderObject *)self_raw;
+    BuilderObject *self = BuilderObject_GET(self_raw);
     if (builder_check(self) < 0) {
         return NULL;
     }
@@ -270,7 +271,7 @@ builder_append_steal(PyObject *self_raw, PyObject *item)
 static PyObject*
 builder_extend(PyObject *self_raw, PyObject *iterable)
 {
-    BuilderObject *self = (BuilderObject *)self_raw;
+    BuilderObject *self = BuilderObject_GET(self_raw);
     if (builder_check(self) < 0) {
         return NULL;
     }
@@ -286,7 +287,7 @@ builder_extend(PyObject *self_raw, PyObject *iterable)
 static PyObject*
 builder_extend_array_impl(PyObject *self_raw, PyObject *tuple, int steal)
 {
-    BuilderObject *self = (BuilderObject *)self_raw;
+    BuilderObject *self = BuilderObject_GET(self_raw);
     if (builder_check(self) < 0) {
         return NULL;
     }
@@ -354,7 +355,7 @@ builder_extend_array_steal(PyObject *self, PyObject *tuple)
 static PyObject*
 builder_finish(PyObject *self_raw, PyObject *Py_UNUSED(args))
 {
-    BuilderObject *self = (BuilderObject *)self_raw;
+    BuilderObject *self = BuilderObject_GET(self_raw);
     if (builder_check(self) < 0) {
         return NULL;
     }
@@ -369,7 +370,7 @@ builder_finish(PyObject *self_raw, PyObject *Py_UNUSED(args))
 static PyObject*
 builder_discard(PyObject *self_raw, PyObject *Py_UNUSED(args))
 {
-    BuilderObject *self = (BuilderObject *)self_raw;
+    BuilderObject *self = BuilderObject_GET(self_raw);
     if (builder_check(self) < 0) {
         return NULL;
     }
@@ -381,14 +382,14 @@ builder_discard(PyObject *self_raw, PyObject *Py_UNUSED(args))
 
 
 static PyMethodDef builder_methods[] = {
-    {"append", _PyCFunction_CAST(builder_append), METH_O},
-    {"append_steal", _PyCFunction_CAST(builder_append_steal), METH_O},
-    {"extend", _PyCFunction_CAST(builder_extend), METH_O},
-    {"extend_array", _PyCFunction_CAST(builder_extend_array), METH_O},
-    {"extend_array_steal", _PyCFunction_CAST(builder_extend_array_steal), METH_O},
-    {"finish", _PyCFunction_CAST(builder_finish), METH_NOARGS},
-    {"discard", _PyCFunction_CAST(builder_discard), METH_NOARGS},
-    {NULL,              NULL}           /* sentinel */
+    {"append", builder_append, METH_O},
+    {"append_steal", builder_append_steal, METH_O},
+    {"extend", builder_extend, METH_O},
+    {"extend_array", builder_extend_array, METH_O},
+    {"extend_array_steal", builder_extend_array_steal, METH_O},
+    {"finish", builder_finish, METH_NOARGS},
+    {"discard", builder_discard, METH_NOARGS},
+    {NULL, NULL}  // sentinel
 };
 
 static PyType_Slot Builder_Type_slots[] = {
@@ -396,12 +397,12 @@ static PyType_Slot Builder_Type_slots[] = {
     {Py_tp_init, builder_init},
     {Py_tp_dealloc, builder_dealloc},
     {Py_tp_methods, builder_methods},
-    {0, 0},  /* sentinel */
+    {0, 0},  // sentinel
 };
 
 static PyType_Spec Builder_spec = {
     .name = MODULE_NAME ".PyListBuilder",
-    .basicsize = sizeof(BuilderObject),
+    .basicsize = -(int)sizeof(BuilderObject),
     .flags = Py_TPFLAGS_DEFAULT,
     .slots = Builder_Type_slots,
 };
