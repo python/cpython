@@ -143,10 +143,13 @@ class Timer:
 
         To be precise, this executes the setup statement once, and
         then returns the time it takes to execute the main statement
-        a number of times, as float seconds if using the default timer.   The
-        argument is the number of times through the loop, defaulting
+        a number of times, as float seconds if using the default timer.
+        The argument is the number of times through the loop, defaulting
         to one million.  The main statement, the setup statement and
         the timer function to be used are passed to the constructor.
+        Methods that call timeit() more than once, such as repeat()
+        and autorange(), therefore run the setup statement once per
+        call.
         """
         it = itertools.repeat(None, number)
         gcold = gc.isenabled()
@@ -291,7 +294,8 @@ Library usage: see the `Timer` class.""",
         "--setup",
         action="append",
         default=[],
-        help="statement to be executed once initially. "
+        help="statement to be executed once before each timed run "
+        "(also once per trial when -n is omitted). "
         "Execution time of this setup statement is NOT timed. "
         "(default 'pass')",
     )

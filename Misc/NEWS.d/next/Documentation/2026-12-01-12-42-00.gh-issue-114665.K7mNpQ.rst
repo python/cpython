@@ -1,0 +1,4 @@
+The :mod:`timeit` documentation and command-line help now state that the
+*setup* statement is executed once per :meth:`~timeit.Timer.timeit` call,
+not only once at the start of a :meth:`~timeit.Timer.repeat` sequence or a
+command-line run.
