@@ -320,7 +320,7 @@ jobs:
           # supported by important vendors such as AWS-LC.
           - { name: openssl, version: 1.1.1w }
           - { name: openssl, version: 3.4.8 }
-          - { name: openssl, version: 3.5.9 }
+          - { name: openssl, version: 3.5.10 }
           - { name: openssl, version: 3.6.5 }
     env:
       SSLLIB_VER: ${{ matrix.ssllib.version }}
@@ -426,7 +426,7 @@ jobs:
     needs: build-context
     if: needs.build-context.outputs.run-ubuntu == 'true'
     env:
-      OPENSSL_VER: 3.5.9
+      OPENSSL_VER: 3.5.10
       PYTHONSTRICTEXTENSIONBUILD: 1
     steps:
     - uses: actions/checkout@v7.0.1
@@ -534,7 +534,7 @@ jobs:
       matrix:
         os: [ubuntu-26.04]
     env:
-      OPENSSL_VER: 3.5.9
+      OPENSSL_VER: 3.5.10
       PYTHONSTRICTEXTENSIONBUILD: 1
       ASAN_OPTIONS: detect_leaks=0:allocator_may_return_null=1:handle_segv=0
     steps:
