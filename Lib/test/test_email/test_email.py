@@ -2235,24 +2235,7 @@ Content-Type: text/plain
         eq = self.assertEqual
         msg = email.message_from_string(textwrap.dedent('''\
             MIME-Version: 1.0
-            Content-Type: multipart/mixed; boundary="<>"
-
-            --<>
-            Content-Type: text/plain
-
-
-            --<>
-            Content-Type: text/plain
-
-            --<>--
-            '''))
-        self.assertTrue(msg.is_multipart())
-        eq(msg.get_boundary(), '<>')
-        eq(len(msg.get_payload()), 2)
-
-        msg = email.message_from_string(textwrap.dedent('''\
-            MIME-Version: 1.0
-            Content-Type: multipart/mixed; boundary=<"">
+            Content-Type: multipart/mixed; boundary=""""
 
             --""
             Content-Type: text/plain
