@@ -1228,18 +1228,22 @@ _io_TextIOWrapper___init___impl(textio *self, PyObject *buffer,
         return -1;
     }
 
+    /* gh-162659: Clearing pending_bytes can run arbitrary code which calls
+       __init__() and write() on this object again.  Reset the count first
+       so that it stays consistent with the pending bytes, and clear them
+       before the other attributes so that these are cleared afterwards. */
+    self->pending_bytes_count = 0;
+    Py_CLEAR(self->pending_bytes);
     Py_CLEAR(self->buffer);
     Py_CLEAR(self->encoding);
     Py_CLEAR(self->encoder);
     Py_CLEAR(self->decoder);
     Py_CLEAR(self->readnl);
     Py_CLEAR(self->decoded_chars);
-    Py_CLEAR(self->pending_bytes);
     Py_CLEAR(self->snapshot);
     Py_CLEAR(self->errors);
     Py_CLEAR(self->raw);
     self->decoded_chars_used = 0;
-    self->pending_bytes_count = 0;
     self->encodefunc = NULL;
     self->b2cratio = 0.0;
 
