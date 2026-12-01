@@ -396,6 +396,12 @@ list_get_item_ref(PyListObject *op, Py_ssize_t i)
     if (item == NULL) {
         return list_item_impl(op, i);
     }
+    if (ob_item != _Py_atomic_load_ptr(&op->ob_item)) {
+        // After resizing, it may be that item became a dangling reference.
+        // See gh-162881.
+        Py_DECREF(item);
+        return list_item_impl(op, i);
+    }
     return item;
 }
 #else
