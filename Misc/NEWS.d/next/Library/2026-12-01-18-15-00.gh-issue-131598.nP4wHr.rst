@@ -1,4 +1,4 @@
-Fix :meth:`concurrent.futures.ProcessPoolExecutor.shutdown` raising
-:exc:`RuntimeError` when called with ``wait=True`` from a
-:class:`~concurrent.futures.Future` done callback, which runs on the
-executor manager thread.
+Fix :class:`concurrent.futures.ProcessPoolExecutor` raising
+:exc:`RuntimeError` from :meth:`~concurrent.futures.Executor.shutdown`
+when called with ``wait=True`` from a :class:`~concurrent.futures.Future`
+done callback, which runs on the executor manager thread.
