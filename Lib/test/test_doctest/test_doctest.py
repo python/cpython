@@ -3,7 +3,7 @@ Test script for doctest.
 """
 
 from test import support
-from test.support import import_helper, os_helper, script_helper
+from test.support import import_helper, os_helper
 import doctest
 import functools
 import io
@@ -3802,19 +3802,24 @@ Invalid doctest option:
 
 
 class TestCLIFileErrors(unittest.TestCase):
-    @support.requires_subprocess()
-    @os_helper.skip_unless_working_chmod
-    @os_helper.skip_if_dac_override
     def test_unreadable_module(self):
-        with tempfile.TemporaryDirectory() as tmpdir:
-            filename = script_helper.make_script(tmpdir, 'os', '')
-            with os_helper.save_mode(filename):
-                os.chmod(filename, 0)
-                rc, out, err = script_helper.assert_python_failure(
-                    '-m', 'doctest', 'os.py', __cwd=tmpdir)
-        self.assertEqual(rc, 1)
-        self.assertEqual(out, b'')
-        self.assertStartsWith(err, b"Cannot read 'os.py':")
+        import errno
+
+        def deny_open(filename, *args, **kwargs):
+            raise PermissionError(errno.EACCES, 'Permission denied', filename)
+
+        with (
+            os_helper.temp_cwd(name=None),
+            support.swap_attr(doctest, 'open', deny_open),
+            support.swap_attr(sys, 'argv', ['doctest', 'os.py']),
+            support.captured_stdout() as out,
+            support.captured_stderr() as err,
+        ):
+            os_helper.create_empty_file('os.py')
+            self.assertEqual(doctest._test(), 1)
+        self.assertEqual(out.getvalue(), '')
+        self.assertEqual(err.getvalue(),
+                         "Cannot read 'os.py': Permission denied\n")
 
     def test_text_read_error(self):
         import errno
