@@ -245,7 +245,7 @@ inside the loop. The ``if`` is inside the loop, encountered a number of times. I
 the condition is ever true, a ``break`` will happen. If the condition is never
 true, the ``else`` clause outside the loop will execute.
 
-The :keyword:`!else` clause of a :keyword:`!for` loop can also be understood
+Put another way, the :keyword:`!else` clause of a :keyword:`!for` loop works
 similarly to the :keyword:`!else` clause of a :keyword:`try` statement: a
 :keyword:`!try` statement's :keyword:`!else` clause runs when no exception
 occurs, and a :keyword:`!for` loop's :keyword:`!else` clause runs when no
