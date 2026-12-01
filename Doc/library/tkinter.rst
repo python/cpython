@@ -129,8 +129,7 @@ main :mod:`!tkinter` module, as well as the :mod:`tkinter.ttk` module, which pro
 the modern themed widget set and API::
 
 
-   from tkinter import *
-   from tkinter import ttk
+   from tkinter import Tk, ttk
 
 
 The modules that provide Tk support include:
@@ -224,8 +223,7 @@ key concepts you'll need to know.
 
 ::
 
-    from tkinter import *
-    from tkinter import ttk
+    from tkinter import Tk, ttk
     root = Tk()
     frm = ttk.Frame(root, padding=10)
     frm.grid()
