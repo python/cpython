@@ -1050,6 +1050,39 @@ class TestPyReplModuleCompleter(TestCase):
                 output = reader.readline()
                 self.assertEqual(output, expected)
 
+    @patch("pkgutil.iter_modules", lambda: [ModuleInfo(None, "apkg", True)])
+    @patch(
+        "_pyrepl._module_completer.ModuleCompleter.iter_submodules",
+        lambda *_: [
+            ModuleInfo(None, "foofoo", False),
+            ModuleInfo(None, "bar", False),
+            ModuleInfo(None, "barbar", False),
+        ],
+    )
+    def test_import_completions_with_spaces(self):
+        cases = (
+            ("import ap\t\n", "import apkg"),
+            ("import apkg .f\t\n", "import apkg .foofoo"),
+            ("import apkg. f\t\n", "import apkg. foofoo"),
+            ("import apkg . f\t\n", "import apkg . foofoo"),
+            ("import apkg .b\t\n", "import apkg .bar"),
+            ("import apkg. b\t\n", "import apkg. bar"),
+            ("import apkg . b\t\n", "import apkg . bar"),
+            ("import apkg .barb\t\n", "import apkg .barbar"),
+            ("import apkg. barb\t\n", "import apkg. barbar"),
+            ("import apkg .bar .f\t\n", "import apkg .bar .foofoo"),
+            ("import apkg .bar. f\t\n", "import apkg .bar. foofoo"),
+            ("import apkg .bar .b\t\n", "import apkg .bar .bar"),
+            ("import apkg .bar. b\t\n", "import apkg .bar. bar"),
+            ("import apkg . bar . barb\t\n", "import apkg . bar . barbar"),
+        )
+        for code, expected in cases:
+            with self.subTest(code=code):
+                events = code_to_events(code)
+                reader = self.prepare_reader(events, namespace={})
+                output = reader.readline()
+                self.assertEqual(output, expected)
+
     @patch("pkgutil.iter_modules", lambda: [ModuleInfo(None, "public", True),
                                             ModuleInfo(None, "_private", True)])
     @patch("sys.builtin_module_names", ())
