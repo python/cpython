@@ -64,9 +64,9 @@ def load_data(fobj):
     # The data portion starts with timecnt transitions and indices
     if timecnt:
         trans_list_utc = struct.unpack(
-            f">{timecnt}{time_type}", fobj.read(timecnt * time_size)
+            f">{timecnt}{time_type}", _read_exact(fobj, timecnt * time_size)
         )
-        trans_idx = struct.unpack(f">{timecnt}B", fobj.read(timecnt))
+        trans_idx = struct.unpack(f">{timecnt}B", _read_exact(fobj, timecnt))
 
         if max(trans_idx) >= typecnt:
             raise ValueError("Invalid transition index found while reading TZif: "
@@ -78,7 +78,7 @@ def load_data(fobj):
     # Read the ttinfo struct, (utoff, isdst, abbrind)
     if typecnt:
         utcoff, isdst, abbrind = zip(
-            *(struct.unpack(">lbB", fobj.read(6)) for i in range(typecnt))
+            *(struct.unpack(">lbB", _read_exact(fobj, 6)) for i in range(typecnt))
         )
     else:
         utcoff = ()
@@ -127,8 +127,8 @@ def load_data(fobj):
         skip_bytes = header.isutcnt + header.isstdcnt + header.leapcnt * 12
         fobj.seek(skip_bytes, 1)
 
-        c = fobj.read(1)  # Should be \n
-        assert c == b"\n", c
+        if fobj.read(1) != b"\n":
+            raise ValueError("Invalid TZif file: footer must start with a newline")
 
         line = fobj.readline()
         if not line.endswith(b"\n"):
@@ -138,6 +138,13 @@ def load_data(fobj):
         tz_str = None
 
     return trans_idx, trans_list_utc, utcoff, isdst, abbr, tz_str
+
+
+def _read_exact(fobj, size):
+    data = fobj.read(size)
+    if len(data) != size:
+        raise ValueError("Invalid TZif file: unexpected end of file")
+    return data
 
 
 class _TZifHeader:
@@ -171,7 +178,7 @@ class _TZifHeader:
         args = (version,)
 
         # Slots are defined in the order that the bytes are arranged
-        args = args + struct.unpack(">6l", stream.read(24))
+        args = args + struct.unpack(">6l", _read_exact(stream, 24))
 
         return cls(*args)
 
