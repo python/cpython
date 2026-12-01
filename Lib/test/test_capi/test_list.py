@@ -435,14 +435,16 @@ class ListBuilderTests(unittest.TestCase):
         extend(items)
         self.list_equal(builder.finish(), items)
 
-        # test tuple with a NULL item
-        items = (object(), object(), NULL)
-        builder = self.create_builder(0)
-        extend = getattr(builder, method)
-        with self.assertRaises(SystemError):
-            extend(items)
-        # On error, added items are discarded
-        self.list_equal(builder.finish(), [])
+        # Methods only check for NULL items in debug mode
+        if support.Py_DEBUG:
+            # test tuple with a NULL item
+            items = (object(), object(), NULL)
+            builder = self.create_builder(0)
+            extend = getattr(builder, method)
+            with self.assertRaises(SystemError):
+                extend(items)
+            # On error, added items are discarded
+            self.list_equal(builder.finish(), [])
 
     def test_extend(self):
         # Test PyListBuilder_Extend()
