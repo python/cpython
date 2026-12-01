@@ -467,6 +467,30 @@ builder_get_allocated(PyObject *self_raw, PyObject *Py_UNUSED(args))
 }
 
 
+// Test PyListBuilder_FromBuffer()
+static PyObject*
+builder_from_buffer(PyObject *self_raw, PyObject *obj)
+{
+    BuilderObject *self = BuilderObject_GET(self_raw);
+    if (builder_check(self) < 0) {
+        return NULL;
+    }
+
+    Py_buffer view;
+    int flags = PyBUF_FORMAT | PyBUF_ND | PyBUF_STRIDES;
+    if (PyObject_GetBuffer(obj, &view, flags) < 0) {
+        return NULL;
+    }
+
+    int res = PyListBuilder_FromBuffer(self->builder, &view);
+    PyBuffer_Release(&view);
+    if (res < 0) {
+        return NULL;
+    }
+    Py_RETURN_NONE;
+}
+
+
 static PyMethodDef builder_methods[] = {
     {"append", builder_append, METH_O},
     {"append_steal", builder_append_steal, METH_O},
@@ -474,6 +498,7 @@ static PyMethodDef builder_methods[] = {
     {"extend_array", builder_extend_array, METH_O},
     {"extend_array_steal", builder_extend_array_steal, METH_O},
     {"get_allocated", builder_get_allocated, METH_NOARGS},
+    {"from_buffer", builder_from_buffer, METH_O},
     {"finish", builder_finish, METH_NOARGS},
     {"discard", builder_discard, METH_NOARGS},
     {NULL, NULL}  // sentinel
