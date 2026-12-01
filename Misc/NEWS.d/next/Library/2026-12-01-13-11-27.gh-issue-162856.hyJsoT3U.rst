@@ -1,2 +1,2 @@
-Fix a crash in :func:`functools.cmp_to_key` when key is modified during the
+Fix a crash in :func:`functools.cmp_to_key` when ``obj`` is modified during the
 compare.
