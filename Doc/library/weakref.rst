@@ -149,7 +149,7 @@ See :ref:`__slots__ documentation <slots>` for details.
    .. versionchanged:: 3.16
       Raise :exc:`!TypeError` if *callback* is not callable or ``None``.
 
-   .. versionchanged:: next
+   .. versionchanged:: 3.16
       Weak references can now be pickled.
 
 
@@ -224,7 +224,7 @@ See :ref:`__slots__ documentation <slots>` for details.
    .. versionchanged:: 3.9
       Added support for ``|`` and ``|=`` operators, as specified in :pep:`584`.
 
-   .. versionchanged:: next
+   .. versionchanged:: 3.16
       :class:`!WeakKeyDictionary` can now be pickled.
 
 :class:`WeakKeyDictionary` objects have an additional method that
@@ -252,7 +252,7 @@ than needed.
    .. versionchanged:: 3.9
       Added support for ``|`` and ``|=`` operators, as specified in :pep:`584`.
 
-   .. versionchanged:: next
+   .. versionchanged:: 3.16
       :class:`!WeakValueDictionary` can now be pickled.
 
 :class:`WeakValueDictionary` objects have the following additional methods.
@@ -276,10 +276,12 @@ These have the same issues as the :meth:`WeakKeyDictionary.keyrefs` method.
 
    A :class:`!WeakSet` can be pickled if the elements are strongly
    referenced elsewhere in the same pickle (see :class:`ref`).
-   A copy or a deep copy shares the elements with the original;
-   user-defined attributes are copied or deep-copied.
+   A shallow copy contains the same elements as the original.
+   A deep copy refers to the deep copies of the elements,
+   so they must be deep-copied together with it;
+   its user-defined attributes are deep-copied.
 
-   .. versionchanged:: next
+   .. versionchanged:: 3.16
       :class:`!WeakSet` can now be pickled and copied.
 
 
@@ -314,11 +316,13 @@ These have the same issues as the :meth:`WeakKeyDictionary.keyrefs` method.
    A :class:`!WeakMethod` can be copied,
    and pickled if the object the method is bound to is strongly referenced
    elsewhere in the same pickle (see :class:`ref`).
-   A copy or a deep copy is an equal weak method to the same object.
+   A copy is an equal weak method bound to the same object.
+   A deep copy is bound to the deep copy of the object,
+   so it must be deep-copied together with it.
 
    .. versionadded:: 3.4
 
-   .. versionchanged:: next
+   .. versionchanged:: 3.16
       :class:`!WeakMethod` can now be pickled and copied.
 
 .. class:: finalize(obj, func, /, *args, **kwargs)
