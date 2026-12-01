@@ -91,6 +91,10 @@ ensure_shared_on_resize(PyListObject *self)
 #endif
 }
 
+#define LIST_SMALL_ALLOCATED _Py_LIST_SMALL_ALLOCATED
+
+static int py_list_resize(PyListObject *self, Py_ssize_t newsize);
+
 /* Ensure ob_item has room for at least newsize elements, and set
  * ob_size to newsize.  If newsize > ob_size on entry, the content
  * of the new slots at exit is undefined heap trash; it's the caller's
@@ -99,22 +103,37 @@ ensure_shared_on_resize(PyListObject *self)
  * Failure is impossible if newsize <= self.allocated on entry.
  * Note that self->ob_item may change, and even if newsize is less
  * than ob_size on entry.
+ *
+ * Always inlining list_resize() makes the fast path a few instructions
+ * in each caller instead of a function call.
  */
-static int
+static inline Py_ALWAYS_INLINE int
 list_resize(PyListObject *self, Py_ssize_t newsize)
 {
-    size_t new_allocated, target_bytes;
     Py_ssize_t allocated = self->allocated;
 
     /* Bypass realloc() when a previous overallocation is large enough
        to accommodate the newsize.  If the newsize falls lower than half
        the allocated size, then proceed with the realloc() to shrink the list.
+       gh-158592: do not shrink a small list, the realloc() cost is bigger
+       than the memory we get back.
     */
-    if (allocated >= newsize && newsize >= (allocated >> 1)) {
+    if (allocated >= newsize
+        && (newsize >= (allocated >> 1) || allocated <= LIST_SMALL_ALLOCATED))
+    {
         assert(self->ob_item != NULL || newsize == 0);
         Py_SET_SIZE(self, newsize);
         return 0;
     }
+    return py_list_resize(self, newsize);
+}
+
+/* Slow path of list_resize(): allocate or reallocate ob_item. */
+static int
+py_list_resize(PyListObject *self, Py_ssize_t newsize)
+{
+    size_t new_allocated, target_bytes;
+    Py_ssize_t allocated = self->allocated;
 
     /* This over-allocates proportional to the list size, making room
      * for additional growth.  The over-allocation is mild, but is
@@ -135,6 +154,8 @@ list_resize(PyListObject *self, Py_ssize_t newsize)
 
     if (newsize == 0)
         new_allocated = 0;
+
+    assert(newsize > allocated || new_allocated < (size_t)allocated);
 
     ensure_shared_on_resize(self);
 
@@ -237,13 +258,13 @@ _PyList_DebugMallocStats(FILE *out)
                            _PyType_PreHeaderSize(&PyList_Type) + sizeof(PyListObject));
 }
 
-PyObject *
-PyList_New(Py_ssize_t size)
+// Code shared between list_new_prealloc() and PyList_New().
+// Force inlining to optimize "if (init_and_track)" at build time.
+static inline Py_ALWAYS_INLINE PyObject *
+list_new_impl(Py_ssize_t size, const int init_and_track)
 {
-    if (size < 0) {
-        PyErr_BadInternalCall();
-        return NULL;
-    }
+    // The caller is responsible to check the size
+    assert(size >= 0);
 
     PyListObject *op = _Py_FREELIST_POP(PyListObject, lists);
     if (op == NULL) {
@@ -252,57 +273,75 @@ PyList_New(Py_ssize_t size)
             return NULL;
         }
     }
-    if (size <= 0) {
+
+    if (init_and_track) {
+        Py_SET_SIZE(op, size);
+    }
+    else {
+        Py_SET_SIZE(op, 0);
+    }
+    op->allocated = size;
+
+    if (size == 0) {
         op->ob_item = NULL;
     }
     else {
 #ifdef Py_GIL_DISABLED
         _PyListArray *array = list_allocate_array(size);
         if (array == NULL) {
+            op->ob_item = NULL;
             Py_DECREF(op);
-            return PyErr_NoMemory();
+            PyErr_NoMemory();
+            return NULL;
         }
-        memset(&array->ob_item, 0, size * sizeof(PyObject *));
+        if (init_and_track) {
+            memset(&array->ob_item, 0, size * sizeof(PyObject *));
+        }
         op->ob_item = array->ob_item;
 #else
-        op->ob_item = (PyObject **) PyMem_Calloc(size, sizeof(PyObject *));
-#endif
+        if (init_and_track) {
+            op->ob_item = (PyObject **) PyMem_Calloc(size, sizeof(PyObject *));
+        }
+        else {
+            op->ob_item = PyMem_New(PyObject *, size);
+        }
         if (op->ob_item == NULL) {
             Py_DECREF(op);
-            return PyErr_NoMemory();
+            PyErr_NoMemory();
+            return NULL;
         }
+#endif
     }
-    Py_SET_SIZE(op, size);
-    op->allocated = size;
-    _PyObject_GC_TRACK(op);
+
+    if (init_and_track) {
+        _PyObject_GC_TRACK(op);
+    }
+
     return (PyObject *) op;
 }
 
+PyObject *
+PyList_New(Py_ssize_t size)
+{
+    if (size < 0) {
+        PyErr_BadInternalCall();
+        return NULL;
+    }
+
+    return list_new_impl(size, 1);
+}
+
+
+// Similar to PyList_New() but don't initialize items and do not track
+// the newly created list object in the garbage collector.
+//
+// The list is initialized with a size of 0.
+//
+// size must be >= 0.
 static PyObject *
 list_new_prealloc(Py_ssize_t size)
 {
-    assert(size > 0);
-    PyListObject *op = (PyListObject *) PyList_New(0);
-    if (op == NULL) {
-        return NULL;
-    }
-    assert(op->ob_item == NULL);
-#ifdef Py_GIL_DISABLED
-    _PyListArray *array = list_allocate_array(size);
-    if (array == NULL) {
-        Py_DECREF(op);
-        return PyErr_NoMemory();
-    }
-    op->ob_item = array->ob_item;
-#else
-    op->ob_item = PyMem_New(PyObject *, size);
-    if (op->ob_item == NULL) {
-        Py_DECREF(op);
-        return PyErr_NoMemory();
-    }
-#endif
-    op->allocated = size;
-    return (PyObject *) op;
+    return list_new_impl(size, 0);
 }
 
 Py_ssize_t
@@ -478,10 +517,43 @@ end:;
     return ret;
 }
 
+static void ptr_wise_atomic_memmove(PyListObject *a, PyObject **dest,
+                                    PyObject **src, Py_ssize_t n);
+
+static inline void
+list_shift_items_right_lock_held(PyListObject *self, Py_ssize_t first,
+                                 Py_ssize_t last)
+{
+#ifdef Py_GIL_DISABLED
+    ptr_wise_atomic_memmove(self, &self->ob_item[first + 1],
+                            &self->ob_item[first], last - first);
+#else
+    PyObject **items = self->ob_item;
+    for (Py_ssize_t i = last; --i >= first; ) {
+        items[i + 1] = items[i];
+    }
+#endif
+}
+
+static inline void
+list_shift_items_left_lock_held(PyListObject *self, Py_ssize_t first,
+                                Py_ssize_t last)
+{
+#ifdef Py_GIL_DISABLED
+    ptr_wise_atomic_memmove(self, &self->ob_item[first],
+                            &self->ob_item[first + 1], last - first);
+#else
+    PyObject **items = self->ob_item;
+    for (Py_ssize_t i = first; i < last; i++) {
+        items[i] = items[i + 1];
+    }
+#endif
+}
+
 static int
 ins1(PyListObject *self, Py_ssize_t where, PyObject *v)
 {
-    Py_ssize_t i, n = Py_SIZE(self);
+    Py_ssize_t n = Py_SIZE(self);
     PyObject **items;
     if (v == NULL) {
         PyErr_BadInternalCall();
@@ -500,8 +572,9 @@ ins1(PyListObject *self, Py_ssize_t where, PyObject *v)
     if (where > n)
         where = n;
     items = self->ob_item;
-    for (i = n; --i >= where; )
-        FT_ATOMIC_STORE_PTR_RELEASE(items[i+1], items[i]);
+    if (where < n) {
+        list_shift_items_right_lock_held(self, where, n);
+    }
     FT_ATOMIC_STORE_PTR_RELEASE(items[where], Py_NewRef(v));
     return 0;
 }
@@ -577,9 +650,21 @@ list_dealloc(PyObject *self)
     }
 }
 
+/*[clinic input]
+@critical_section
+list.__repr__
+
+    v: self(type="PyListObject *")
+[clinic start generated code]*/
+
 static PyObject *
 list_repr_impl(PyListObject *v)
+/*[clinic end generated code: output=c5ffe3b9cfee36ce input=f4b85c550d11de32]*/
 {
+    if (PyList_GET_SIZE(v) == 0) {
+        return PyUnicode_FromString("[]");
+    }
+
     int res = Py_ReprEnter((PyObject*)v);
     if (res != 0) {
         return (res > 0 ? PyUnicode_FromString("[...]") : NULL);
@@ -630,20 +715,6 @@ error:
     PyUnicodeWriter_Discard(writer);
     Py_ReprLeave((PyObject *)v);
     return NULL;
-}
-
-static PyObject *
-list_repr(PyObject *self)
-{
-    if (PyList_GET_SIZE(self) == 0) {
-        return PyUnicode_FromString("[]");
-    }
-    PyListObject *v = (PyListObject *)self;
-    PyObject *ret = NULL;
-    Py_BEGIN_CRITICAL_SECTION(v);
-    ret = list_repr_impl(v);
-    Py_END_CRITICAL_SECTION();
-    return ret;
 }
 
 static Py_ssize_t
@@ -713,6 +784,7 @@ list_slice_lock_held(PyListObject *a, Py_ssize_t ilow, Py_ssize_t ihigh)
         dest[i] = Py_NewRef(v);
     }
     Py_SET_SIZE(np, len);
+    _PyObject_GC_TRACK(np);
     return (PyObject *)np;
 }
 
@@ -795,6 +867,7 @@ list_concat_lock_held(PyListObject *a, PyListObject *b)
         dest[i] = Py_NewRef(v);
     }
     Py_SET_SIZE(np, size);
+    _PyObject_GC_TRACK(np);
     return (PyObject *)np;
 }
 
@@ -816,8 +889,18 @@ _PyList_Concat(PyObject *aa, PyObject *bb)
     return ret;
 }
 
+/*[clinic input]
+@critical_section
+list.__mul__ as list_repeat
+
+    a: self(type="PyListObject *")
+    n: Py_ssize_t
+    /
+[clinic start generated code]*/
+
 static PyObject *
-list_repeat_lock_held(PyListObject *a, Py_ssize_t n)
+list_repeat_impl(PyListObject *a, Py_ssize_t n)
+/*[clinic end generated code: output=65bb40ed76d3e733 input=dfef16e067b2abb6]*/
 {
     const Py_ssize_t input_size = Py_SIZE(a);
     if (input_size == 0 || n <= 0)
@@ -855,18 +938,8 @@ list_repeat_lock_held(PyListObject *a, Py_ssize_t n)
     }
 
     Py_SET_SIZE(np, output_size);
+    _PyObject_GC_TRACK(np);
     return (PyObject *) np;
-}
-
-static PyObject *
-list_repeat(PyObject *aa, Py_ssize_t n)
-{
-    PyObject *ret;
-    PyListObject *a = (PyListObject *)aa;
-    Py_BEGIN_CRITICAL_SECTION(a);
-    ret = list_repeat_lock_held(a, n);
-    Py_END_CRITICAL_SECTION();
-    return ret;
 }
 
 static void
@@ -1118,24 +1191,37 @@ list_inplace_repeat_lock_held(PyListObject *self, Py_ssize_t n)
     return 0;
 }
 
+/*[clinic input]
+@critical_section
+list.__imul__ as list_inplace_repeat
+
+    n: Py_ssize_t
+    /
+[clinic start generated code]*/
+
 static PyObject *
-list_inplace_repeat(PyObject *_self, Py_ssize_t n)
+list_inplace_repeat_impl(PyListObject *self, Py_ssize_t n)
+/*[clinic end generated code: output=d318a9f047b4fcaf input=530d74de0e4a61f0]*/
 {
-    PyObject *ret;
-    PyListObject *self = (PyListObject *) _self;
-    Py_BEGIN_CRITICAL_SECTION(self);
     if (list_inplace_repeat_lock_held(self, n) < 0) {
-        ret = NULL;
+        return NULL;
     }
-    else {
-        ret = Py_NewRef(self);
-    }
-    Py_END_CRITICAL_SECTION();
-    return ret;
+    return Py_NewRef(self);
 }
 
+/*[clinic input]
+@critical_section
+list.__setitem__ as list_ass_item
+
+    a: self(type="PyListObject *")
+    i: Py_ssize_t
+    v: object
+    /
+[clinic start generated code]*/
+
 static int
-list_ass_item_lock_held(PyListObject *a, Py_ssize_t i, PyObject *v)
+list_ass_item_impl(PyListObject *a, Py_ssize_t i, PyObject *v)
+/*[clinic end generated code: output=51d8b4f1790b67db input=0ba2adeaf8b3d5a0]*/
 {
     if (!valid_index(i, Py_SIZE(a))) {
         PyErr_SetString(PyExc_IndexError,
@@ -1145,27 +1231,16 @@ list_ass_item_lock_held(PyListObject *a, Py_ssize_t i, PyObject *v)
     PyObject *tmp = a->ob_item[i];
     if (v == NULL) {
         Py_ssize_t size = Py_SIZE(a);
-        for (Py_ssize_t idx = i; idx < size - 1; idx++) {
-            FT_ATOMIC_STORE_PTR_RELEASE(a->ob_item[idx], a->ob_item[idx + 1]);
+        if (i < size - 1) {
+            list_shift_items_left_lock_held(a, i, size - 1);
         }
-        Py_SET_SIZE(a, size - 1);
+        list_resize(a, size - 1);  // NB: shrinking a list can't fail
     }
     else {
         FT_ATOMIC_STORE_PTR_RELEASE(a->ob_item[i], Py_NewRef(v));
     }
     Py_DECREF(tmp);
     return 0;
-}
-
-static int
-list_ass_item(PyObject *aa, Py_ssize_t i, PyObject *v)
-{
-    int ret;
-    PyListObject *a = (PyListObject *)aa;
-    Py_BEGIN_CRITICAL_SECTION(a);
-    ret = list_ass_item_lock_held(a, i, v);
-    Py_END_CRITICAL_SECTION();
-    return ret;
 }
 
 /*[clinic input]
@@ -1453,61 +1528,126 @@ list_extend_dictitems(PyListObject *self, PyDictObject *dict)
     return 0;
 }
 
-static int
-_list_extend(PyListObject *self, PyObject *iterable)
+// Implementation of list.extend() and PyListBuilder_Extend().
+// Force inlining to optimize "if (lock_self)" at build time.
+static Py_ALWAYS_INLINE int
+_list_extend_impl(PyListObject *self, PyObject *iterable, const int lock_self)
 {
     // Special case:
     // lists and tuples which can use PySequence_Fast ops
     int res = -1;
     if ((PyObject *)self == iterable) {
-        Py_BEGIN_CRITICAL_SECTION(self);
-        res = list_inplace_repeat_lock_held(self, 2);
-        Py_END_CRITICAL_SECTION();
+        if (lock_self) {
+            Py_BEGIN_CRITICAL_SECTION(self);
+            res = list_inplace_repeat_lock_held(self, 2);
+            Py_END_CRITICAL_SECTION();
+        }
+        else {
+            res = list_inplace_repeat_lock_held(self, 2);
+        }
     }
     else if (PyList_CheckExact(iterable)) {
-        Py_BEGIN_CRITICAL_SECTION2(self, iterable);
-        res = list_extend_lock_held(self, iterable);
-        Py_END_CRITICAL_SECTION2();
+        if (lock_self) {
+            Py_BEGIN_CRITICAL_SECTION2(self, iterable);
+            res = list_extend_lock_held(self, iterable);
+            Py_END_CRITICAL_SECTION2();
+        }
+        else {
+            Py_BEGIN_CRITICAL_SECTION(iterable);
+            res = list_extend_lock_held(self, iterable);
+            Py_END_CRITICAL_SECTION();
+        }
     }
     else if (PyTuple_CheckExact(iterable)) {
-        Py_BEGIN_CRITICAL_SECTION(self);
-        res = list_extend_lock_held(self, iterable);
-        Py_END_CRITICAL_SECTION();
+        if (lock_self) {
+            Py_BEGIN_CRITICAL_SECTION(self);
+            res = list_extend_lock_held(self, iterable);
+            Py_END_CRITICAL_SECTION();
+        }
+        else {
+            res = list_extend_lock_held(self, iterable);
+        }
     }
     else if (PyAnySet_CheckExact(iterable)) {
-        Py_BEGIN_CRITICAL_SECTION2(self, iterable);
-        res = list_extend_set(self, (PySetObject *)iterable);
-        Py_END_CRITICAL_SECTION2();
+        if (lock_self) {
+            Py_BEGIN_CRITICAL_SECTION2(self, iterable);
+            res = list_extend_set(self, (PySetObject *)iterable);
+            Py_END_CRITICAL_SECTION2();
+        }
+        else {
+            Py_BEGIN_CRITICAL_SECTION(iterable);
+            res = list_extend_set(self, (PySetObject *)iterable);
+            Py_END_CRITICAL_SECTION();
+        }
     }
     else if (PyDict_CheckExact(iterable)) {
-        Py_BEGIN_CRITICAL_SECTION2(self, iterable);
-        res = list_extend_dict(self, (PyDictObject *)iterable, 0 /*keys*/);
-        Py_END_CRITICAL_SECTION2();
+        if (lock_self) {
+            Py_BEGIN_CRITICAL_SECTION2(self, iterable);
+            res = list_extend_dict(self, (PyDictObject *)iterable, 0 /*keys*/);
+            Py_END_CRITICAL_SECTION2();
+        }
+        else {
+            Py_BEGIN_CRITICAL_SECTION(iterable);
+            res = list_extend_dict(self, (PyDictObject *)iterable, 0 /*keys*/);
+            Py_END_CRITICAL_SECTION();
+        }
     }
     else if (Py_IS_TYPE(iterable, &PyDictKeys_Type)) {
         PyDictObject *dict = ((_PyDictViewObject *)iterable)->dv_dict;
-        Py_BEGIN_CRITICAL_SECTION2(self, dict);
-        res = list_extend_dict(self, dict, 0 /*keys*/);
-        Py_END_CRITICAL_SECTION2();
+        if (lock_self) {
+            Py_BEGIN_CRITICAL_SECTION2(self, dict);
+            res = list_extend_dict(self, dict, 0 /*keys*/);
+            Py_END_CRITICAL_SECTION2();
+        }
+        else {
+            Py_BEGIN_CRITICAL_SECTION(dict);
+            res = list_extend_dict(self, dict, 0 /*keys*/);
+            Py_END_CRITICAL_SECTION();
+        }
     }
     else if (Py_IS_TYPE(iterable, &PyDictValues_Type)) {
         PyDictObject *dict = ((_PyDictViewObject *)iterable)->dv_dict;
-        Py_BEGIN_CRITICAL_SECTION2(self, dict);
-        res = list_extend_dict(self, dict, 1 /*values*/);
-        Py_END_CRITICAL_SECTION2();
+        if (lock_self) {
+            Py_BEGIN_CRITICAL_SECTION2(self, dict);
+            res = list_extend_dict(self, dict, 1 /*values*/);
+            Py_END_CRITICAL_SECTION2();
+        }
+        else {
+            Py_BEGIN_CRITICAL_SECTION(dict);
+            res = list_extend_dict(self, dict, 1 /*values*/);
+            Py_END_CRITICAL_SECTION();
+        }
     }
     else if (Py_IS_TYPE(iterable, &PyDictItems_Type)) {
         PyDictObject *dict = ((_PyDictViewObject *)iterable)->dv_dict;
-        Py_BEGIN_CRITICAL_SECTION2(self, dict);
-        res = list_extend_dictitems(self, dict);
-        Py_END_CRITICAL_SECTION2();
+        if (lock_self) {
+            Py_BEGIN_CRITICAL_SECTION2(self, dict);
+            res = list_extend_dictitems(self, dict);
+            Py_END_CRITICAL_SECTION2();
+        }
+        else {
+            Py_BEGIN_CRITICAL_SECTION(dict);
+            res = list_extend_dictitems(self, dict);
+            Py_END_CRITICAL_SECTION();
+        }
     }
     else {
-        Py_BEGIN_CRITICAL_SECTION(self);
-        res = list_extend_iter_lock_held(self, iterable);
-        Py_END_CRITICAL_SECTION();
+        if (lock_self) {
+            Py_BEGIN_CRITICAL_SECTION(self);
+            res = list_extend_iter_lock_held(self, iterable);
+            Py_END_CRITICAL_SECTION();
+        }
+        else {
+            res = list_extend_iter_lock_held(self, iterable);
+        }
     }
     return res;
+}
+
+static int
+_list_extend(PyListObject *self, PyObject *iterable)
+{
+    return _list_extend_impl(self, iterable, 1);
 }
 
 /*[clinic input]
@@ -2263,7 +2403,7 @@ merge_init(MergeState *ms, Py_ssize_t list_size, int has_keyfunc,
     while (list_size >> ms->mr_e >= MAX_MINRUN) {
         ++ms->mr_e;
     }
-    ms->mr_mask = (1 << ms->mr_e) - 1;
+    ms->mr_mask = ((Py_ssize_t)1 << ms->mr_e) - 1;
     ms->mr_current = 0;
 }
 
@@ -2810,6 +2950,26 @@ unsafe_object_compare(PyObject *v, PyObject *w, MergeState *ms)
     return res;
 }
 
+#ifndef NDEBUG
+static void
+assert_compare_consistent(PyObject *v, PyObject *w, int res)
+{
+    int cmp = PyObject_RichCompareBool(v, w, Py_LT);
+    if (cmp < 0) {
+        /* This debug-only cross-check can hit the C stack guard even when
+         * the specialized comparison itself is safe. Keep the optimized path
+         * side-effect free by discarding that exception.
+         */
+        assert(PyErr_ExceptionMatches(PyExc_RecursionError));
+        PyErr_Clear();
+        return;
+    }
+    assert(res == cmp);
+}
+#else
+#  define assert_compare_consistent(v, w, res) ((void)0)
+#endif
+
 /* Latin string compare: safe for any two latin (one byte per char) strings. */
 static int
 unsafe_latin_compare(PyObject *v, PyObject *w, MergeState *ms)
@@ -2830,7 +2990,7 @@ unsafe_latin_compare(PyObject *v, PyObject *w, MergeState *ms)
            res < 0 :
            PyUnicode_GET_LENGTH(v) < PyUnicode_GET_LENGTH(w));
 
-    assert(res == PyObject_RichCompareBool(v, w, Py_LT));;
+    assert_compare_consistent(v, w, res);
     return res;
 }
 
@@ -2855,7 +3015,7 @@ unsafe_long_compare(PyObject *v, PyObject *w, MergeState *ms)
     w0 = _PyLong_CompactValue(wl);
 
     res = v0 < w0;
-    assert(res == PyObject_RichCompareBool(v, w, Py_LT));
+    assert_compare_consistent(v, w, res);
     return res;
 }
 
@@ -2870,7 +3030,7 @@ unsafe_float_compare(PyObject *v, PyObject *w, MergeState *ms)
     assert(Py_IS_TYPE(w, &PyFloat_Type));
 
     res = PyFloat_AS_DOUBLE(v) < PyFloat_AS_DOUBLE(w);
-    assert(res == PyObject_RichCompareBool(v, w, Py_LT));
+    assert_compare_consistent(v, w, res);
     return res;
 }
 
@@ -3526,7 +3686,7 @@ static int
 list___init___impl(PyListObject *self, PyObject *iterable)
 /*[clinic end generated code: output=0f3c21379d01de48 input=b3f3fe7206af8f6b]*/
 {
-    /* Verify list invariants established by PyType_GenericAlloc() */
+    /* Verify list invariants */
     assert(0 <= Py_SIZE(self));
     assert(Py_SIZE(self) <= self->allocated || self->allocated == -1);
     assert(self->ob_item != NULL ||
@@ -3558,7 +3718,10 @@ list_vectorcall(PyObject *type, PyObject * const*args,
         return NULL;
     }
 
-    PyObject *list = PyType_GenericAlloc(_PyType_CAST(type), 0);
+    /* use PyList_New() to make exact lists from the freelist. */
+    PyObject *list = (type == (PyObject *)&PyList_Type
+                      ? PyList_New(0)
+                      : PyType_GenericAlloc(_PyType_CAST(type), 0));
     if (list == NULL) {
         return NULL;
     }
@@ -3584,10 +3747,12 @@ list___sizeof___impl(PyListObject *self)
 {
     size_t res = _PyObject_SIZE(Py_TYPE(self));
 #ifdef Py_GIL_DISABLED
-    PyObject **ob_item = _Py_atomic_load_ptr(&self->ob_item);
+    Py_BEGIN_CRITICAL_SECTION(self);
+    PyObject **ob_item = self->ob_item;
     if (ob_item != NULL) {
         res += list_capacity(ob_item) * sizeof(PyObject *);
     }
+    Py_END_CRITICAL_SECTION();
 #else
     res += (size_t)self->allocated * sizeof(PyObject *);
 #endif
@@ -3648,6 +3813,7 @@ list_slice_step_lock_held(PyListObject *a, Py_ssize_t start, Py_ssize_t step, Py
         dest[i] = Py_NewRef(v);
     }
     Py_SET_SIZE(np, len);
+    _PyObject_GC_TRACK(np);
     return (PyObject *)np;
 }
 
@@ -3741,7 +3907,7 @@ list_ass_subscript_lock_held(PyObject *_self, PyObject *item, PyObject *value)
             return -1;
         if (i < 0)
             i += PyList_GET_SIZE(self);
-        return list_ass_item_lock_held(self, i, value);
+        return list_ass_item_impl(self, i, value);
     }
     else if (PySlice_Check(item)) {
         Py_ssize_t start, stop, step;
@@ -4312,4 +4478,299 @@ listiter_reduce_general(void *_it, int forward)
         return NULL;
     }
     return Py_BuildValue("N(N)", iter, list);
+}
+
+
+/* --- PyListBuilder API -------------------------------------------------- */
+
+#ifndef NDEBUG
+static int
+listbuilder_check_consistency(PyListBuilder *builder)
+{
+    assert(builder != NULL);
+    assert(PyList_CheckExact(_PyObject_CAST(builder)));
+    PyListObject *list = (PyListObject*)builder;
+    assert(Py_SIZE(list) >= 0);
+    assert(Py_SIZE(list) <= list->allocated);
+    // Don't test _PyObject_IsUniquelyReferenced() since a list builder can
+    // be shared between multiple threads with external locking.
+    assert(Py_REFCNT(list) == 1);
+    assert(!_PyObject_GC_IS_TRACKED(list));
+    // Do not test that items are non-NULL because this check is too expensive
+    return 1;
+}
+#endif
+
+
+PyListBuilder*
+PyListBuilder_Create(Py_ssize_t size)
+{
+    if (size < 0) {
+        PyErr_SetString(PyExc_ValueError, "size must not be negative");
+        return NULL;
+    }
+
+    PyObject *list = list_new_prealloc(size);
+    if (list == NULL) {
+        return NULL;
+    }
+    assert(Py_SIZE(list) == 0);
+    // In release mode, list items are uninitialized pointers which is safe,
+    // since the list object is not tracked by the GC, and the builder caller
+    // must initialize all items.
+
+#if _PyListBuilder_INIT_ITEMS
+    // In debug mode, set all items to NULL to be able to check that they are
+    // non-NULL in PyListBuilder_Finish().
+    if (0 < size) {
+        memset(_PyList_CAST(list)->ob_item, 0, size * sizeof(PyObject*));
+    }
+#endif
+
+    PyListBuilder *builder = (PyListBuilder*)list;
+    assert(listbuilder_check_consistency(builder));
+    return builder;
+}
+
+
+void
+PyListBuilder_Discard(PyListBuilder *builder)
+{
+    if (builder == NULL) {
+        return;
+    }
+
+    assert(listbuilder_check_consistency(builder));
+    PyObject *list = _PyObject_CAST(builder);
+    Py_DECREF(list);
+}
+
+
+PyObject*
+PyListBuilder_Finish(PyListBuilder *builder)
+{
+    assert(listbuilder_check_consistency(builder));
+    PyListObject *list = _PyList_CAST(builder);
+
+    // Shrink the list if the allocated size is greater than the double size.
+    // For example, if PyListBuilder_Create() argument overestimated the final
+    // size.
+    if (list_resize(list, Py_SIZE(list)) < 0) {
+        // This case cannot happen: list_resize() never fails when shrinking
+        PyListBuilder_Discard(builder);
+        return NULL;
+    }
+
+#if _PyListBuilder_INIT_ITEMS
+    // Make sure that all list items have been set
+    Py_ssize_t size = Py_SIZE(list);
+    PyObject **list_items = list->ob_item;
+    for (Py_ssize_t index = 0; index < size; index++) {
+        if (list_items[index] == NULL) {
+            PyErr_Format(PyExc_SystemError, "list item #%zd is NULL", index);
+            Py_DECREF(list);
+            return NULL;
+        }
+    }
+#endif
+
+    // Now that the list is fully initialized, it's safe to track it in the GC
+    _PyObject_GC_TRACK(list);
+    return _PyObject_CAST(list);
+}
+
+
+static int
+listbuilder_resize(PyListBuilder *builder, Py_ssize_t new_size)
+{
+    PyListObject *list = _PyList_CAST(builder);
+#if _PyListBuilder_INIT_ITEMS
+    Py_ssize_t old_size = Py_SIZE(list);
+#endif
+    assert(Py_SIZE(list) < new_size);
+
+    // On Free Threading, it can call _PyObject_GC_SET_SHARED() on the list
+    int res = list_resize(list, new_size);
+
+#if _PyListBuilder_INIT_ITEMS
+    Py_ssize_t allocated = list->allocated;
+    if (res == 0 && allocated > old_size) {
+        // Set newly allocated items to NULL
+        memset(&list->ob_item[old_size], 0,
+               (allocated - old_size) * sizeof(PyObject*));
+    }
+#endif
+    return res;
+}
+
+
+int
+PyListBuilder_AppendSteal(PyListBuilder *builder, PyObject *item)
+{
+    assert(listbuilder_check_consistency(builder));
+    assert(item != NULL);
+    PyListObject *list = _PyList_CAST(builder);
+
+    Py_ssize_t index = Py_SIZE(list);
+    if (index < list->allocated) {
+        Py_SET_SIZE(list, index + 1);
+        list->ob_item[index] = item;
+        return 0;
+    }
+
+    if (listbuilder_resize(builder, index + 1) < 0) {
+        Py_DECREF(item);
+        return -1;
+    }
+    list->ob_item[index] = item;
+    return 0;
+}
+
+
+int
+PyListBuilder_Append(PyListBuilder *builder, PyObject *item)
+{
+    return PyListBuilder_AppendSteal(builder, Py_NewRef(item));
+}
+
+
+static void
+listbuilder_reset_size(PyListBuilder *builder, Py_ssize_t old_size)
+{
+    assert(listbuilder_check_consistency(builder));
+    PyListObject *list = _PyList_CAST(builder);
+
+    Py_ssize_t new_size = Py_SIZE(list);
+    assert(0 <= old_size && old_size <= new_size);
+    Py_SET_SIZE(list, old_size);
+
+    // Discard added items
+    PyObject **items = list->ob_item;
+    for (Py_ssize_t i = old_size; i < new_size; i++) {
+        Py_DECREF(items[i]);
+#if _PyListBuilder_INIT_ITEMS
+        items[i] = NULL;
+#endif
+    }
+}
+
+
+// Similar to _list_extend() but don't lock the builder list, and discard
+// added items on error.
+int
+PyListBuilder_Extend(PyListBuilder *builder, PyObject *iterable)
+{
+    assert(listbuilder_check_consistency(builder));
+    PyListObject *self = _PyList_CAST(builder);
+    assert(_PyObject_CAST(self) != iterable);
+
+#if _PyListBuilder_INIT_ITEMS
+    Py_ssize_t old_allocated = self->allocated;
+#endif
+    Py_ssize_t old_size = Py_SIZE(self);
+    int res = _list_extend_impl(self, iterable, 0);
+
+#if _PyListBuilder_INIT_ITEMS
+    Py_ssize_t new_size = Py_SIZE(self);
+    // Check if the list has been resized
+    if (old_allocated < self->allocated && new_size < self->allocated) {
+        // Initialize newly allocated items to NULL
+        memset(&self->ob_item[new_size], 0,
+               (self->allocated - new_size) * sizeof(PyObject*));
+    }
+#endif
+
+    if (res < 0) {
+        // On error, reset the builder to its previous state:
+        // discard added items
+        listbuilder_reset_size(builder, old_size);
+    }
+
+    return res;
+}
+
+
+// Force inlining to optimize "if (steal)" at build time.
+static inline Py_ALWAYS_INLINE int
+listbuilder_extend_array(PyListBuilder *builder,
+                         PyObject *const *items, Py_ssize_t nitem,
+                         int steal)
+{
+#ifdef Py_DEBUG
+    if (nitem < 0) {
+        PyErr_Format(PyExc_ValueError, "nitem must be >= 0");
+        goto error;
+    }
+#endif
+
+    assert(listbuilder_check_consistency(builder));
+    assert(nitem >= 0);
+
+    if (nitem == 0) {
+        // Fast path. Avoid also memcpy(dst, src, 0) undefined behavior below.
+        return 0;
+    }
+
+#ifdef Py_DEBUG
+    for (Py_ssize_t index = 0; index < nitem; index++) {
+        if (items[index] == NULL) {
+            PyErr_Format(PyExc_SystemError, "array item #%zd is NULL", index);
+            goto error;
+        }
+    }
+#endif
+
+    PyListObject *list = _PyList_CAST(builder);
+    Py_ssize_t old_size = Py_SIZE(list);
+    if (nitem > PY_SSIZE_T_MAX - old_size) {
+        PyErr_NoMemory();
+        goto error;
+    }
+
+    Py_ssize_t new_size = old_size + nitem;
+    if (new_size > list->allocated) {
+        if (listbuilder_resize(builder, new_size) < 0) {
+            goto error;
+        }
+    }
+    else {
+        Py_SET_SIZE(list, new_size);
+    }
+
+    PyObject **list_items = &list->ob_item[old_size];
+    if (steal) {
+        memcpy(list_items, items, nitem * sizeof(PyObject*));
+    }
+    else {
+        for (Py_ssize_t i = 0; i < nitem; i++) {
+            list_items[i] = Py_NewRef(items[i]);
+        }
+    }
+    return 0;
+
+error:
+    if (steal) {
+        for (Py_ssize_t index = 0; index < nitem; index++) {
+            // An item can be NULL. In debug mode, a check above raises
+            // SystemError in this case.
+            Py_XDECREF(items[index]);
+        }
+    }
+    return -1;
+}
+
+
+int
+PyListBuilder_ExtendArray(PyListBuilder *builder,
+                         PyObject *const *items, Py_ssize_t nitem)
+{
+    return listbuilder_extend_array(builder, items, nitem, 0);
+}
+
+
+int
+PyListBuilder_ExtendArraySteal(PyListBuilder *builder,
+                              PyObject *const *items, Py_ssize_t nitem)
+{
+    return listbuilder_extend_array(builder, items, nitem, 1);
 }
