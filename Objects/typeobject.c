@@ -10734,14 +10734,9 @@ FUNCNAME(PyObject *self, PyObject *other) \
     SLOT1BINFULL(FUNCNAME, FUNCNAME, SLOTNAME, DUNDER, RDUNDER)
 
 static Py_ssize_t
-slot_sq_length(PyObject *self)
+len_result_as_ssize_t(PyObject *res)
 {
-    PyObject* stack[1] = {self};
-    PyObject *res = vectorcall_method(&_Py_ID(__len__), stack, 1);
     Py_ssize_t len;
-
-    if (res == NULL)
-        return -1;
 
     Py_SETREF(res, _PyNumber_Index(res));
     if (res == NULL)
@@ -10759,6 +10754,19 @@ slot_sq_length(PyObject *self)
     assert(len >= 0 || PyErr_ExceptionMatches(PyExc_OverflowError));
     Py_DECREF(res);
     return len;
+}
+
+static Py_ssize_t
+slot_sq_length(PyObject *self)
+{
+    PyObject* stack[1] = {self};
+    PyObject *res = vectorcall_method(&_Py_ID(__len__), stack, 1);
+
+    if (res == NULL) {
+        return -1;
+    }
+
+    return len_result_as_ssize_t(res);
 }
 
 static PyObject *
@@ -10920,7 +10928,6 @@ SLOT0(slot_nb_absolute, __abs__)
 static int
 slot_nb_bool(PyObject *self)
 {
-    int using_len = 0;
     int attr_is_none = 0;
     PyObject *value = maybe_call_special_no_args(self, &_Py_ID(__bool__),
                                                  &attr_is_none);
@@ -10932,10 +10939,11 @@ slot_nb_bool(PyObject *self)
     }
     else if (value == NULL && !PyErr_Occurred()) {
         value = _PyObject_MaybeCallSpecialNoArgs(self, &_Py_ID(__len__));
-        if (value == NULL && !PyErr_Occurred()) {
-            return 1;
+        if (value == NULL) {
+            return PyErr_Occurred() ? -1 : 1;
         }
-        using_len = 1;
+        Py_ssize_t len = len_result_as_ssize_t(value);
+        return len < 0 ? -1 : len > 0;
     }
 
     if (value == NULL) {
@@ -10943,11 +10951,7 @@ slot_nb_bool(PyObject *self)
     }
 
     int result;
-    if (using_len) {
-        /* bool type enforced by slot_nb_len */
-        result = PyObject_IsTrue(value);
-    }
-    else if (PyBool_Check(value)) {
+    if (PyBool_Check(value)) {
         result = PyObject_IsTrue(value);
     }
     else {
