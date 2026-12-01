@@ -1,0 +1,2 @@
+Improve the error message from :func:`urllib.parse.unquote_plus` when
+called with :class:`bytes` or :class:`bytearray` instead of :class:`str`.

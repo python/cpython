@@ -1175,6 +1175,12 @@ class UnquotingTests(unittest.TestCase):
         self.assertEqual(expect, result,
                          "using unquote_plus(): %r != %r" % (expect, result))
 
+    def test_unquote_plus_binary_input(self):
+        for value in (b'a+b', bytearray(b'a+b')):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(TypeError, 'unquote_plus.*must be str'):
+                    urllib.parse.unquote_plus(value)
+
     def test_unquote_to_bytes(self):
         given = 'br%C3%BCckner_sapporo_20050930.doc'
         expect = b'br\xc3\xbcckner_sapporo_20050930.doc'

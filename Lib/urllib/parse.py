@@ -1008,7 +1008,14 @@ def unquote_plus(string, encoding='utf-8', errors='replace'):
 
     unquote_plus('%7e/abc+def') -> '~/abc def'
     """
-    string = string.replace('+', ' ')
+    try:
+        string = string.replace('+', ' ')
+    except TypeError:
+        if isinstance(string, (bytes, bytearray)):
+            raise TypeError(
+                f"unquote_plus() argument must be str, not {type(string).__name__}"
+            ) from None
+        raise
     return unquote(string, encoding, errors)
 
 _ALWAYS_SAFE = frozenset(b'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
