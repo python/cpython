@@ -1350,7 +1350,7 @@ list_extend_fast(PyListObject *self, PyObject *iterable)
         if (o == NULL) {
             Py_SET_SIZE(self, m + i);  // shrink the list
             PyErr_Format(PyExc_SystemError,
-                         "sequence item #%zd is NULL", index);
+                         "sequence item #%zd is NULL", i);
             return -1;
         }
 #endif
