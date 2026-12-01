@@ -434,6 +434,8 @@ class Test_Csv(unittest.TestCase):
     def test_read_escape(self):
         self._read_test(['a,\\b,c'], [['a', 'b', 'c']], escapechar='\\')
         self._read_test(['a,b\\,c'], [['a', 'b,c']], escapechar='\\')
+        self._read_test(['a^\n', 'b', 'c'], [['a\nb'], ['c']], escapechar='^')
+        self._read_test(['a^\nb', 'c'], [['a\nb'], ['c']], escapechar='^')
         self._read_test(['a,"b\\,c"'], [['a', 'b,c']], escapechar='\\')
         self._read_test(['a,"b,\\c"'], [['a', 'b,c']], escapechar='\\')
         self._read_test(['a,"b,c\\""'], [['a', 'b,c"']], escapechar='\\')

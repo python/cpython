@@ -1,0 +1,2 @@
+Fix the :mod:`csv` reader merging records when an escaped newline is followed by
+another input line.

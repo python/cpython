@@ -894,8 +894,10 @@ parse_process_char(ReaderObj *self, _csvstate *module_state, Py_UCS4 c)
         break;
 
     case AFTER_ESCAPED_CRNL:
-        if (c == EOL)
+        self->state = IN_FIELD;
+        if (c == EOL) {
             break;
+        }
         _Py_FALLTHROUGH;
 
     case IN_FIELD:
