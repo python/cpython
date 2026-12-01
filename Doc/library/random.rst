@@ -300,8 +300,8 @@ be found in any statistics text.
 
    Return the next random floating-point number in the range ``0.0 <= X < 1.0``
 
-   To generate :const:`True` with probability ``0.0 <= p <= 1.0``,
-   use ``random() < p``.
+   The boolean expression ``random() < p`` is :const:`True` with probability
+   ``p``.
 
 
 .. function:: uniform(a, b)
