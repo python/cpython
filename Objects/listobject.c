@@ -260,7 +260,7 @@ _PyList_DebugMallocStats(FILE *out)
 
 // Code shared between list_new_prealloc() and PyList_New().
 // Force inlining to optimize "if (init_and_track)" at build time.
-static inline Py_ALWAYS_INLINE PyObject *
+static inline Py_ALWAYS_INLINE PyListObject*
 list_new_impl(Py_ssize_t size, const int init_and_track)
 {
     // The caller is responsible to check the size
@@ -317,7 +317,7 @@ list_new_impl(Py_ssize_t size, const int init_and_track)
         _PyObject_GC_TRACK(op);
     }
 
-    return (PyObject *) op;
+    return op;
 }
 
 PyObject *
@@ -328,7 +328,7 @@ PyList_New(Py_ssize_t size)
         return NULL;
     }
 
-    return list_new_impl(size, 1);
+    return (PyObject*)list_new_impl(size, 1);
 }
 
 
@@ -338,7 +338,7 @@ PyList_New(Py_ssize_t size)
 // The list is initialized with a size of 0.
 //
 // size must be >= 0.
-static PyObject *
+static PyListObject*
 list_new_prealloc(Py_ssize_t size)
 {
     return list_new_impl(size, 0);
@@ -773,7 +773,7 @@ list_slice_lock_held(PyListObject *a, Py_ssize_t ilow, Py_ssize_t ihigh)
     if (len <= 0) {
         return PyList_New(0);
     }
-    np = (PyListObject *) list_new_prealloc(len);
+    np = list_new_prealloc(len);
     if (np == NULL)
         return NULL;
 
@@ -850,7 +850,7 @@ list_concat_lock_held(PyListObject *a, PyListObject *b)
     if (size == 0) {
         return PyList_New(0);
     }
-    np = (PyListObject *) list_new_prealloc(size);
+    np = list_new_prealloc(size);
     if (np == NULL) {
         return NULL;
     }
@@ -911,7 +911,7 @@ list_repeat_impl(PyListObject *a, Py_ssize_t n)
         return PyErr_NoMemory();
     Py_ssize_t output_size = input_size * n;
 
-    PyListObject *np = (PyListObject *) list_new_prealloc(output_size);
+    PyListObject *np = list_new_prealloc(output_size);
     if (np == NULL)
         return NULL;
 
@@ -3799,7 +3799,7 @@ static PySequenceMethods list_as_sequence = {
 static inline PyObject *
 list_slice_step_lock_held(PyListObject *a, Py_ssize_t start, Py_ssize_t step, Py_ssize_t len)
 {
-    PyListObject *np = (PyListObject *)list_new_prealloc(len);
+    PyListObject *np = list_new_prealloc(len);
     if (np == NULL) {
         return NULL;
     }
@@ -4483,13 +4483,40 @@ listiter_reduce_general(void *_it, int forward)
 
 /* --- PyListBuilder API -------------------------------------------------- */
 
+#define _PyListBuilder_PTR_TAG 3
+
+static inline PyListBuilder*
+_PyListBuilder_FROM_LIST(PyListObject *list)
+{
+#ifndef Py_DEBUG
+    return (PyListBuilder*)list;
+#else
+    // In debug mode, use a tagged pointer to make sure that PyListBuilder*
+    // cannot be passed to an arbitrary Python C API function.
+    assert(((uintptr_t)list & _PyListBuilder_PTR_TAG) == 0);
+    return (PyListBuilder*)((uintptr_t)list | _PyListBuilder_PTR_TAG);
+#endif
+}
+
+static inline PyListObject*
+_PyListBuilder_GET_LIST(PyListBuilder *builder)
+{
+#ifndef Py_DEBUG
+    return (PyListObject*)builder;
+#else
+    // See _PyListBuilder_FROM_LIST()
+    return (PyListObject*)((uintptr_t)builder & ~_PyListBuilder_PTR_TAG);
+#endif
+}
+
+
 #ifndef NDEBUG
 static int
 listbuilder_check_consistency(PyListBuilder *builder)
 {
     assert(builder != NULL);
-    assert(PyList_CheckExact(_PyObject_CAST(builder)));
-    PyListObject *list = (PyListObject*)builder;
+    PyListObject *list = _PyListBuilder_GET_LIST(builder);
+    assert(PyList_CheckExact(list));
     assert(Py_SIZE(list) >= 0);
     assert(Py_SIZE(list) <= list->allocated);
     // Don't test _PyObject_IsUniquelyReferenced() since a list builder can
@@ -4510,7 +4537,7 @@ PyListBuilder_Create(Py_ssize_t size)
         return NULL;
     }
 
-    PyObject *list = list_new_prealloc(size);
+    PyListObject *list = list_new_prealloc(size);
     if (list == NULL) {
         return NULL;
     }
@@ -4523,11 +4550,11 @@ PyListBuilder_Create(Py_ssize_t size)
     // In debug mode, set all items to NULL to be able to check that they are
     // non-NULL in PyListBuilder_Finish().
     if (0 < size) {
-        memset(_PyList_CAST(list)->ob_item, 0, size * sizeof(PyObject*));
+        memset(list->ob_item, 0, size * sizeof(PyObject*));
     }
 #endif
 
-    PyListBuilder *builder = (PyListBuilder*)list;
+    PyListBuilder *builder = _PyListBuilder_FROM_LIST(list);
     assert(listbuilder_check_consistency(builder));
     return builder;
 }
@@ -4541,7 +4568,7 @@ PyListBuilder_Discard(PyListBuilder *builder)
     }
 
     assert(listbuilder_check_consistency(builder));
-    PyObject *list = _PyObject_CAST(builder);
+    PyListObject *list = _PyListBuilder_GET_LIST(builder);
     Py_DECREF(list);
 }
 
@@ -4550,7 +4577,7 @@ PyObject*
 PyListBuilder_Finish(PyListBuilder *builder)
 {
     assert(listbuilder_check_consistency(builder));
-    PyListObject *list = _PyList_CAST(builder);
+    PyListObject *list = _PyListBuilder_GET_LIST(builder);
 
     // Shrink the list if the allocated size is greater than the double size.
     // For example, if PyListBuilder_Create() argument overestimated the final
@@ -4583,7 +4610,7 @@ PyListBuilder_Finish(PyListBuilder *builder)
 static int
 listbuilder_resize(PyListBuilder *builder, Py_ssize_t new_size)
 {
-    PyListObject *list = _PyList_CAST(builder);
+    PyListObject *list = _PyListBuilder_GET_LIST(builder);
 #if _PyListBuilder_INIT_ITEMS
     Py_ssize_t old_size = Py_SIZE(list);
 #endif
@@ -4609,7 +4636,7 @@ PyListBuilder_AppendSteal(PyListBuilder *builder, PyObject *item)
 {
     assert(listbuilder_check_consistency(builder));
     assert(item != NULL);
-    PyListObject *list = _PyList_CAST(builder);
+    PyListObject *list = _PyListBuilder_GET_LIST(builder);
 
     Py_ssize_t index = Py_SIZE(list);
     if (index < list->allocated) {
@@ -4638,7 +4665,7 @@ static void
 listbuilder_reset_size(PyListBuilder *builder, Py_ssize_t old_size)
 {
     assert(listbuilder_check_consistency(builder));
-    PyListObject *list = _PyList_CAST(builder);
+    PyListObject *list = _PyListBuilder_GET_LIST(builder);
 
     Py_ssize_t new_size = Py_SIZE(list);
     assert(0 <= old_size && old_size <= new_size);
@@ -4661,7 +4688,7 @@ int
 PyListBuilder_Extend(PyListBuilder *builder, PyObject *iterable)
 {
     assert(listbuilder_check_consistency(builder));
-    PyListObject *self = _PyList_CAST(builder);
+    PyListObject *self = _PyListBuilder_GET_LIST(builder);
     assert(_PyObject_CAST(self) != iterable);
 
 #if _PyListBuilder_INIT_ITEMS
@@ -4720,7 +4747,7 @@ listbuilder_extend_array(PyListBuilder *builder,
     }
 #endif
 
-    PyListObject *list = _PyList_CAST(builder);
+    PyListObject *list = _PyListBuilder_GET_LIST(builder);
     Py_ssize_t old_size = Py_SIZE(list);
     if (nitem > PY_SSIZE_T_MAX - old_size) {
         PyErr_NoMemory();
