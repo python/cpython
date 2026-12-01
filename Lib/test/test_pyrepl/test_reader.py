@@ -457,6 +457,21 @@ class TestReader(ScreenEqualMixin, TestCase):
         reader.setpos_from_xy(8, 0)
         self.assertEqual(reader.pos, 7)
 
+    def test_yank_pop_cycles_through_kill_ring(self):
+        console = prepare_console(code_to_events("x\x01\x19\x1by\x1by"))
+        reader = prepare_reader(
+            console, kill_ring=[list("ab"), list("cde"), list("f")]
+        )
+        reader.handle1()  # Insert "x".
+        reader.handle1()  # Move before "x".
+
+        for expected in ("f", "cde", "ab"):
+            with self.subTest(expected=expected):
+                reader.handle1()
+                self.assertIs(reader.last_yank_succeeded, True)
+                self.assertEqual("".join(reader.buffer), expected + "x")
+                self.assertEqual(reader.pos, len(expected))
+
 
 @force_not_colorized_test_class
 class TestErrorMessages(TestCase):
@@ -518,11 +533,13 @@ class TestErrorMessages(TestCase):
         )
 
     def test_yank_pop_after_failed_yank_pop_message(self):
-        self._test_error_message(
-            "x\x01\x0b\x1by\x1by",
-            "previous command was not a yank",
-            error_count=2,
-        )
+        for keys in ("x\x01\x0b", "x\x01\x0b\x19\x01"):
+            with self.subTest(keys=keys):
+                self._test_error_message(
+                    keys + "\x1by\x1by",
+                    "previous command was not a yank",
+                    error_count=2,
+                )
 
     def test_start_of_history_message(self):
         self._test_error_message("\x10", "start of history list")
