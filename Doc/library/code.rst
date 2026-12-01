@@ -82,7 +82,7 @@ Overriding Console Output
 -------------------------
 
 All output from :class:`InteractiveConsole` is written to :data:`sys.stderr` by
-default.  A user can override :meth:`InteractiveConsole.write` in a derived class
+default.  A user can override :meth:`~InteractiveInterpreter.write` in a derived class
 to change that.  Alternatively, parts of the output can be redirected
 selectively:
 
