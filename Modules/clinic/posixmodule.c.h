@@ -6963,7 +6963,7 @@ PyDoc_STRVAR(os_timerfd_settime__doc__,
 
 static PyObject *
 os_timerfd_settime_impl(PyObject *module, int fd, int flags,
-                        double initial_double, double interval_double);
+                        PyObject *initial_obj, PyObject *interval_obj);
 
 static PyObject *
 os_timerfd_settime(PyObject *module, PyObject *const *args, Py_ssize_t nargs, PyObject *kwnames)
@@ -7000,8 +7000,8 @@ os_timerfd_settime(PyObject *module, PyObject *const *args, Py_ssize_t nargs, Py
     Py_ssize_t noptargs = nargs + (kwnames ? PyTuple_GET_SIZE(kwnames) : 0) - 1;
     int fd;
     int flags = 0;
-    double initial_double = 0.0;
-    double interval_double = 0.0;
+    PyObject *initial_obj = NULL;
+    PyObject *interval_obj = NULL;
 
     args = _PyArg_UnpackKeywords(args, nargs, NULL, kwnames, &_parser,
             /*minpos*/ 1, /*maxpos*/ 1, /*minkw*/ 0, /*varpos*/ 0, argsbuf);
@@ -7025,32 +7025,14 @@ os_timerfd_settime(PyObject *module, PyObject *const *args, Py_ssize_t nargs, Py
         }
     }
     if (args[2]) {
-        if (PyFloat_CheckExact(args[2])) {
-            initial_double = PyFloat_AS_DOUBLE(args[2]);
-        }
-        else
-        {
-            initial_double = PyFloat_AsDouble(args[2]);
-            if (initial_double == -1.0 && PyErr_Occurred()) {
-                goto exit;
-            }
-        }
+        initial_obj = args[2];
         if (!--noptargs) {
             goto skip_optional_kwonly;
         }
     }
-    if (PyFloat_CheckExact(args[3])) {
-        interval_double = PyFloat_AS_DOUBLE(args[3]);
-    }
-    else
-    {
-        interval_double = PyFloat_AsDouble(args[3]);
-        if (interval_double == -1.0 && PyErr_Occurred()) {
-            goto exit;
-        }
-    }
+    interval_obj = args[3];
 skip_optional_kwonly:
-    return_value = os_timerfd_settime_impl(module, fd, flags, initial_double, interval_double);
+    return_value = os_timerfd_settime_impl(module, fd, flags, initial_obj, interval_obj);
 
 exit:
     return return_value;
@@ -13763,4 +13745,4 @@ exit:
 #ifndef OS__EMSCRIPTEN_LOG_METHODDEF
     #define OS__EMSCRIPTEN_LOG_METHODDEF
 #endif /* !defined(OS__EMSCRIPTEN_LOG_METHODDEF) */
-/*[clinic end generated code: output=077c57e5f93bd790 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=5a277059c453f1d1 input=a9049054013a1b77]*/
