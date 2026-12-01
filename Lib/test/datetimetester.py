@@ -697,6 +697,29 @@ class TestTimeDelta(HarmlessMixedComparison, unittest.TestCase):
             td = timedelta(microseconds=ms)
             self.assertEqual(td.total_seconds(), td / timedelta(seconds=1))
 
+        # Converting to double before division would lose the +1.
+        us = 2**53 + 1
+        td = timedelta(microseconds=us)
+        self.assertEqual(td.total_seconds(), us / 1_000_000)
+
+    def test_to_microseconds_int64_boundary(self):
+        us_per_day = 86_400 * 1_000_000
+        max_seconds = (2**63 - 1) // 1_000_000 - 1
+        first_fast = -max_seconds * 1_000_000
+        last_fast = max_seconds * 1_000_000 + 999_999
+
+        for value in (
+            timedelta.min.days * us_per_day,
+            -2**63 - 1, -2**63,
+            first_fast - 1, first_fast,
+            last_fast, last_fast + 1,
+            2**63 - 1, 2**63,
+            (timedelta.max.days + 1) * us_per_day - 1,
+        ):
+            with self.subTest(value=value):
+                td = timedelta(microseconds=value)
+                self.assertEqual(td // timedelta.resolution, value)
+
     def test_carries(self):
         t1 = timedelta(days=100,
                        weeks=-7,
@@ -2976,11 +2999,11 @@ class TestDateTime(TestDate):
             self.assertEqual(t, zero)
             t = fts(D('0.000_000_5'))
             self.assertEqual(t, zero)
-            t = fts(D('0.000_000_500_000_000_000_000_1'))
+            t = fts(D('0.000_000_500_000_000_000_000_000_000_000_000_000_001'))
             self.assertEqual(t, one)
             t = fts(D('0.000_000_9'))
             self.assertEqual(t, one)
-            t = fts(D('0.999_999_499_999_999_9'))
+            t = fts(D('0.999_999_499_999_999_999_999_999_999_999_999_999_999'))
             self.assertEqual(t.second, 0)
             self.assertEqual(t.microsecond, 999_999)
             t = fts(D('0.999_999_5'))
@@ -2992,6 +3015,21 @@ class TestDateTime(TestDate):
             t = fts(D(1)/2**7)
             self.assertEqual(t.second, 0)
             self.assertEqual(t.microsecond, 7812)
+
+            t = fts(D('2_147_475_000.000_000_5'))
+            self.assertEqual(t.second, 0)
+            self.assertEqual(t.microsecond, 0)
+            t = fts(D('2_147_475_000'
+                      '.000_000_500_000_000_000_000_000_000_000_000_000_001'))
+            self.assertEqual(t.second, 0)
+            self.assertEqual(t.microsecond, 1)
+            t = fts(D('2_147_475_000'
+                      '.999_999_499_999_999_999_999_999_999_999_999_999_999'))
+            self.assertEqual(t.second, 0)
+            self.assertEqual(t.microsecond, 999_999)
+            t = fts(D('2_147_475_000.999_999_5'))
+            self.assertEqual(t.second, 1)
+            self.assertEqual(t.microsecond, 0)
 
     @support.run_with_tz('MSK-03')  # Something east of Greenwich
     def test_microsecond_rounding_fraction(self):
@@ -3023,11 +3061,13 @@ class TestDateTime(TestDate):
             self.assertEqual(t, zero)
             t = fts(F(5, 10_000_000))
             self.assertEqual(t, zero)
-            t = fts(F(5_000_000_000, 9_999_999_999_999_999))
+            t = fts(F(        5_000_000_000_000_000_000_000_000_000_000_000,
+                      9_999_999_999_999_999_999_999_999_999_999_999_999_999))
             self.assertEqual(t, one)
             t = fts(F(9, 10_000_000))
             self.assertEqual(t, one)
-            t = fts(F(9_999_995_000_000_000, 10_000_000_000_000_001))
+            t = fts(F( 9_999_995_000_000_000_000_000_000_000_000_000_000_000,
+                      10_000_000_000_000_000_000_000_000_000_000_000_000_001))
             self.assertEqual(t.second, 0)
             self.assertEqual(t.microsecond, 999_999)
             t = fts(F(9_999_995, 10_000_000))
@@ -3039,6 +3079,48 @@ class TestDateTime(TestDate):
             t = fts(F(1, 2**7))
             self.assertEqual(t.second, 0)
             self.assertEqual(t.microsecond, 7812)
+
+            t = fts(2_147_475_000 + F(5, 10_000_000))
+            self.assertEqual(t.second, 0)
+            self.assertEqual(t.microsecond, 0)
+            t = fts(2_147_475_000 +
+                    F(        5_000_000_000_000_000_000_000_000_000_000_000,
+                      9_999_999_999_999_999_999_999_999_999_999_999_999_999))
+            self.assertEqual(t.second, 0)
+            self.assertEqual(t.microsecond, 1)
+            t = fts(2_147_475_000 +
+                    F( 9_999_995_000_000_000_000_000_000_000_000_000_000_000,
+                      10_000_000_000_000_000_000_000_000_000_000_000_000_001))
+            self.assertEqual(t.second, 0)
+            self.assertEqual(t.microsecond, 999_999)
+            t = fts(2_147_475_000 + F(9_999_995, 10_000_000))
+            self.assertEqual(t.second, 1)
+            self.assertEqual(t.microsecond, 0)
+
+    @support.run_with_tz('MSK-03')  # Something east of Greenwich
+    def test_microsecond_rounding_ratio(self):
+        # A number which only has the numerator and denominator attributes.
+        class Ratio:
+            def __init__(self, fraction):
+                self.numerator = fraction.numerator
+                self.denominator = fraction.denominator
+
+        F = fractions.Fraction
+        fts = self.theclass.fromtimestamp
+        for value in [
+            F(0), F(1, 1_000_000), F(-1, 1_000_000),
+            F(5, 10_000_000), F(-5, 10_000_000), F(15, 10_000_000),
+            2_147_475_000 + F(5, 10_000_000),
+            2_147_475_000 +
+                F(        5_000_000_000_000_000_000_000_000_000_000_000,
+                  9_999_999_999_999_999_999_999_999_999_999_999_999_999),
+            2_147_475_000 +
+                F( 9_999_995_000_000_000_000_000_000_000_000_000_000_000,
+                  10_000_000_000_000_000_000_000_000_000_000_000_000_001),
+            2_147_475_000 + F(9_999_995, 10_000_000),
+        ]:
+            with self.subTest(value=value):
+                self.assertEqual(fts(Ratio(value)), fts(value))
 
     def test_timestamp_limits(self):
         with self.subTest("minimum UTC"):
