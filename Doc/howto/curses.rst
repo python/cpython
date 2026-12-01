@@ -537,7 +537,7 @@ For More Information
 ====================
 
 This HOWTO doesn't cover some advanced topics, such as reading the
-contents of the screen or capturing mouse events from an xterm
+contents of the screen or capturing mouse events from a xterm
 instance, but the Python library page for the :mod:`curses` module is now
 reasonably complete.  You should browse it next.
 

@@ -1573,7 +1573,7 @@ Cursor objects
              ("row1",),
              ("row2",),
          ]
-         # cur is an sqlite3.Cursor object
+         # cur is a sqlite3.Cursor object
          cur.executemany("INSERT INTO data VALUES(?)", rows)
 
       .. testcleanup:: sqlite3.cursor
@@ -1610,7 +1610,7 @@ Cursor objects
 
       .. testcode:: sqlite3.cursor
 
-         # cur is an sqlite3.Cursor object
+         # cur is a sqlite3.Cursor object
          cur.executescript("""
              BEGIN;
              CREATE TABLE person(firstname, lastname, age);

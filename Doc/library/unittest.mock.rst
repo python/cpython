@@ -2006,7 +2006,7 @@ Imagine we have a project that we want to test with the following structure::
         -> Defines SomeClass
 
     b.py
-        -> from a import SomeClass
+        -> from an import SomeClass
         -> some_function instantiates SomeClass
 
 Now we want to test ``some_function`` but we want to mock out ``SomeClass`` using
@@ -2022,7 +2022,7 @@ where we have imported it. The patching should look like::
 
     @patch('b.SomeClass')
 
-However, consider the alternative scenario where instead of ``from a import
+However, consider the alternative scenario where instead of ``from an import
 SomeClass`` module b does ``import a`` and ``some_function`` uses ``a.SomeClass``. Both
 of these import forms are common. In this case the class we want to patch is
 being looked up in the module and so we have to patch ``a.SomeClass`` instead::

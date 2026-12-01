@@ -583,7 +583,7 @@ Supported mailbox formats are Maildir, mbox, MH, Babyl, and MMDF.
    exist.
 
    The mbox format is the classic format for storing mail on Unix systems. All
-   messages in an mbox mailbox are stored in a single file with the beginning of
+   messages in a mbox mailbox are stored in a single file with the beginning of
    each message indicated by a line whose first five characters are "From ".
 
    Several variations of the mbox format exist to address perceived shortcomings in

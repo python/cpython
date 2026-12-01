@@ -187,7 +187,7 @@ Some facts and figures:
    | ``'r|bz2'`` | Open a bzip2 compressed *stream* for       |
    |             | reading.                                   |
    +-------------+--------------------------------------------+
-   | ``'r|xz'``  | Open an lzma compressed *stream* for       |
+   | ``'r|xz'``  | Open a lzma compressed *stream* for       |
    |             | reading.                                   |
    +-------------+--------------------------------------------+
    | ``'r|zst'`` | Open a Zstandard compressed *stream* for   |
@@ -201,7 +201,7 @@ Some facts and figures:
    | ``'w|bz2'`` | Open a bzip2 compressed *stream* for       |
    |             | writing.                                   |
    +-------------+--------------------------------------------+
-   | ``'w|xz'``  | Open an lzma compressed *stream* for       |
+   | ``'w|xz'``  | Open a lzma compressed *stream* for       |
    |             | writing.                                   |
    +-------------+--------------------------------------------+
    | ``'w|zst'`` | Open a Zstandard compressed *stream* for   |
