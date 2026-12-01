@@ -4691,7 +4691,6 @@ PyListBuilder_Extend(PyListBuilder *builder, PyObject *iterable)
 
 
 // Force inlining to optimize "if (steal)" at build time.
-// On error if steal is non-zero, the caller must clear the array.
 static inline Py_ALWAYS_INLINE int
 listbuilder_extend_array(PyListBuilder *builder,
                          PyObject *const *items, Py_ssize_t nitem,
@@ -4700,7 +4699,7 @@ listbuilder_extend_array(PyListBuilder *builder,
 #ifdef Py_DEBUG
     if (nitem < 0) {
         PyErr_Format(PyExc_ValueError, "nitem must be >= 0");
-        return -1;
+        goto error;
     }
 #endif
 
@@ -4716,7 +4715,7 @@ listbuilder_extend_array(PyListBuilder *builder,
     for (Py_ssize_t index = 0; index < nitem; index++) {
         if (items[index] == NULL) {
             PyErr_Format(PyExc_SystemError, "array item #%zd is NULL", index);
-            return -1;
+            goto error;
         }
     }
 #endif
@@ -4726,7 +4725,7 @@ listbuilder_extend_array(PyListBuilder *builder,
     Py_ssize_t new_size = old_size + nitem;
     if (new_size > list->allocated) {
         if (listbuilder_resize(builder, new_size) < 0) {
-            return -1;
+            goto error;
         }
     }
     else {
@@ -4743,6 +4742,16 @@ listbuilder_extend_array(PyListBuilder *builder,
         }
     }
     return 0;
+
+error:
+    if (steal) {
+        for (Py_ssize_t index = 0; index < nitem; index++) {
+            // An item can be NULL. In debug mode, a check above raises
+            // SystemError in this case.
+            Py_XDECREF(items[index]);
+        }
+    }
+    return -1;
 }
 
 
@@ -4758,13 +4767,5 @@ int
 PyListBuilder_ExtendArraySteal(PyListBuilder *builder,
                               PyObject *const *items, Py_ssize_t nitem)
 {
-    int res = listbuilder_extend_array(builder, items, nitem, 1);
-    if (res < 0) {
-        for (Py_ssize_t index = 0; index < nitem; index++) {
-            // In debug mode, PyListBuilder_ExtendArraySteal() raises
-            // SystemError if an item is NULL
-            Py_XDECREF(items[index]);
-        }
-    }
-    return res;
+    return listbuilder_extend_array(builder, items, nitem, 1);
 }
