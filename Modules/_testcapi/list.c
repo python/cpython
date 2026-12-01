@@ -228,7 +228,41 @@ builder_extend(PyObject *self_raw, PyObject *iterable)
     }
     NULLABLE(iterable);
 
-    if (PyListBuilder_Extend(self->builder, iterable) < 0) {
+    if (iterable == NULL) {
+        // Crash at runtime!
+        if (PyListBuilder_Extend(self->builder, iterable) < 0) {
+            return NULL;
+        }
+        Py_RETURN_NONE;
+    }
+
+    if (PyTuple_Check(iterable)) {
+        // Create a new tuple which replaces replace None with NULL
+        Py_ssize_t len = PyTuple_GET_SIZE(iterable);
+        PyObject *tuple = PyTuple_New(len);
+        if (tuple == NULL) {
+            PyErr_NoMemory();
+            return NULL;
+        }
+        for (Py_ssize_t i = 0; i < len; i++) {
+            PyObject *item = PyTuple_GET_ITEM(iterable, i);  // borrowed ref
+            if (item != Py_None) {
+                item = Py_NewRef(item);
+            }
+            else {
+                item = NULL;
+            }
+            PyTuple_SET_ITEM(tuple, i, item);
+        }
+        iterable = tuple;
+    }
+    else {
+        Py_INCREF(iterable);
+    }
+
+    int res = PyListBuilder_Extend(self->builder, iterable);
+    Py_DECREF(iterable);
+    if (res < 0) {
         return NULL;
     }
     Py_RETURN_NONE;
