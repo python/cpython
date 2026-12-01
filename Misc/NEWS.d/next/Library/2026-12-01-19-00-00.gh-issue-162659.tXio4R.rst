@@ -1,0 +1,3 @@
+Fix a heap buffer overflow in :class:`io.TextIOWrapper` when
+:meth:`!__init__` is called again on an object and clearing its pending
+writes runs code which writes to the same object.
