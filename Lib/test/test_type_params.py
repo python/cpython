@@ -962,6 +962,28 @@ class TypeParamsManglingTest(unittest.TestCase):
         self.assertIs(W.__default__, U)
         self.assertEqual(P.__default__, [U])
 
+    def test_later_type_params_are_mangled_nested(self):
+        # gh-162597: the same in a nested class, a class in a function and a
+        # method. Methods were not affected, since they mangle every private
+        # name.
+        ns = run_code("""
+            class Outer:
+                class C[T: __U, __U]:
+                    def m[S: __V, __V](self):
+                        pass
+            def f():
+                class C[T: __U, __U]:
+                    pass
+                return C
+            Local = f()
+        """)
+        for cls in ns["Outer"].C, ns["Local"]:
+            with self.subTest(cls=cls):
+                T, U = cls.__type_params__
+                self.assertIs(T.__bound__, U)
+        S, V = ns["Outer"].C.m.__type_params__
+        self.assertIs(S.__bound__, V)
+
 
 class TypeParamsComplexCallsTest(unittest.TestCase):
     def test_defaults(self):
