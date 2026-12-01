@@ -1,0 +1,1 @@
+Update documentation of :mod:`code` and :func:`compile` to explain that expression results in interactive mode are printed using :func:`sys.displayhook`.
