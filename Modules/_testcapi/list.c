@@ -1,4 +1,4 @@
-// Use pycore_list.h
+// Need internal pycore_list.h to get _Py_LIST_SMALL_ALLOCATED
 #define PYTESTCAPI_NEED_INTERNAL_API
 
 #include "parts.h"
@@ -193,6 +193,7 @@ builder_append(PyObject *self_raw, PyObject *item)
     if (builder_check(self) < 0) {
         return NULL;
     }
+    NULLABLE(item);
 
     if (PyListBuilder_Append(self->builder, item) < 0) {
         return NULL;
@@ -225,6 +226,7 @@ builder_extend(PyObject *self_raw, PyObject *iterable)
     if (builder_check(self) < 0) {
         return NULL;
     }
+    NULLABLE(iterable);
 
     if (PyListBuilder_Extend(self->builder, iterable) < 0) {
         return NULL;

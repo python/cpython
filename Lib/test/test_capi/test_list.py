@@ -378,7 +378,7 @@ class ListBuilderTests(unittest.TestCase):
 
     def create_items(self, nitem):
         # Call object() to create unique objects. Don't use small integers
-        # which are immortal (and so would not check for reference leaks).
+        # which are immortal (and so would not detect reference leaks).
         return tuple(object() for i in range(nitem))
 
     def test_create_overflow(self):
@@ -395,6 +395,7 @@ class ListBuilderTests(unittest.TestCase):
                 append = getattr(builder, method)
                 for item in items:
                     append(item)
+                # CRASHES append(NULL)
                 self.list_equal(builder.finish(), items)
 
         # test MemoryError
@@ -446,6 +447,9 @@ class ListBuilderTests(unittest.TestCase):
     def test_extend(self):
         # Test PyListBuilder_Extend()
         self.check_extend('extend')
+
+        # CRASHES builder = self.create_builder(0)
+        # CRASHES builder.extend(NULL)
 
     def test_extend_iter_error(self):
         class IterError:
@@ -508,29 +512,27 @@ class ListBuilderTests(unittest.TestCase):
         def compute_allocated(size):
             return (size + (size >> 3) + 6) & ~3
 
-        def check_allocated(items, alloc, expected):
+        def check_allocated(items, alloc, expected=None):
             builder = self.create_builder(alloc)
             # Don't use PyListBuilder_Extend() since it can shrink the list
             for item in items:
                 builder.append(item)
             result = builder.finish()
             self.list_equal(result, list(items))
+            if expected is None:
+                expected = compute_allocated(len(items))
             self.assertEqual(list_get_allocated(result), expected)
 
         # small list
         items = [1, 2, 3]
-        check_allocated(items,
-                        1024,
-                        compute_allocated(len(items)))
+        check_allocated(items, 1024)
 
         alloc = LIST_SMALL_ALLOCATED
         check_allocated(items, alloc, alloc)
 
         # larger list
         items = tuple(range(100))
-        check_allocated(items,
-                        (len(items) + 1) * 2,
-                        compute_allocated(len(items)))
+        check_allocated(items, (len(items) + 1) * 2)
 
         alloc = len(items) * 2
         check_allocated(items, alloc, alloc)
