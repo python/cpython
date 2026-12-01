@@ -388,7 +388,7 @@ class BoolTest(unittest.TestCase):
         self.assertRaises(TypeError, bool, C())
 
     def test_len_when_bool_raises_attributeerror(self):
-        # gh-162678
+        # See https://github.com/python/cpython/issues/162678.
         class ErrDescr:
             def __get__(self, obj, typ=None):
                 raise AttributeError
