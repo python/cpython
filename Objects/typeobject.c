@@ -9058,7 +9058,25 @@ inherit_slots(PyTypeObject *type, PyTypeObject *base)
             type_add_flags(type, Py_TPFLAGS_METHOD_DESCRIPTOR);
         }
         COPYSLOT(tp_descr_set);
-        COPYSLOT(tp_dictoffset);
+        /* Inherit __dict__ and __weakref__ from any base.  A classic
+           offset takes precedence over a managed one.  The flags for
+           the managed ones are set in type_ready_preheader(). */
+        if (base->tp_dictoffset != 0
+            && !(type->tp_flags & Py_TPFLAGS_MANAGED_DICT)
+            && (type->tp_dictoffset == 0
+                || (type->tp_dictoffset == -1
+                    && base->tp_dictoffset != -1)))
+        {
+            type->tp_dictoffset = base->tp_dictoffset;
+        }
+        if (base->tp_weaklistoffset != 0
+            && !(type->tp_flags & Py_TPFLAGS_MANAGED_WEAKREF)
+            && (type->tp_weaklistoffset == 0
+                || (type->tp_weaklistoffset == MANAGED_WEAKREF_OFFSET
+                    && base->tp_weaklistoffset != MANAGED_WEAKREF_OFFSET)))
+        {
+            type->tp_weaklistoffset = base->tp_weaklistoffset;
+        }
         COPYSLOT(tp_init);
         COPYSLOT(tp_alloc);
         COPYSLOT(tp_is_gc);
@@ -9271,9 +9289,58 @@ type_ready_fill_dict(PyTypeObject *type)
     return 0;
 }
 
+/* Set the flags for a managed __dict__ or __weakref__ inherited
+   from a base other than the best base in inherit_slots().
+   This is only possible if the type uses the generic slots. */
+static int
+type_ready_inherit_preheader(PyTypeObject *type)
+{
+    int add_dict = (type->tp_dictoffset == -1
+                    && !(type->tp_flags & Py_TPFLAGS_MANAGED_DICT));
+    int add_weak = (type->tp_weaklistoffset == MANAGED_WEAKREF_OFFSET
+                    && !(type->tp_flags & Py_TPFLAGS_MANAGED_WEAKREF));
+    if (!add_dict && !add_weak) {
+        return 0;
+    }
+    PyTypeObject *base = type->tp_base;
+    int generic = (type->tp_dealloc == subtype_dealloc
+                   && (type->tp_traverse == NULL
+                       || type->tp_traverse == base->tp_traverse)
+                   && (type->tp_clear == NULL
+                       || type->tp_clear == base->tp_clear)
+                   && ((type->tp_flags & Py_TPFLAGS_HAVE_GC)
+                       || type->tp_free == PyObject_Free));
+    if (!generic) {
+        if (add_dict) {
+            PyErr_Format(PyExc_TypeError,
+                         "type %s must set Py_TPFLAGS_MANAGED_DICT "
+                         "to inherit a managed __dict__",
+                         type->tp_name);
+            return -1;
+        }
+        /* Such types worked before, only without weak reference
+           support.  Keep it so instead of raising an error. */
+        type->tp_weaklistoffset = 0;
+        return 0;
+    }
+    if (!(type->tp_flags & Py_TPFLAGS_HAVE_GC)) {
+        type_add_flags(type, Py_TPFLAGS_HAVE_GC);
+        type->tp_free = PyObject_GC_Del;
+    }
+    type_add_flags(type,
+                   (add_dict ? Py_TPFLAGS_MANAGED_DICT : 0)
+                   | (add_weak ? Py_TPFLAGS_MANAGED_WEAKREF : 0));
+    type->tp_traverse = subtype_traverse;
+    type->tp_clear = subtype_clear;
+    return 0;
+}
+
 static int
 type_ready_preheader(PyTypeObject *type)
 {
+    if (type_ready_inherit_preheader(type) < 0) {
+        return -1;
+    }
     if (type->tp_flags & Py_TPFLAGS_MANAGED_DICT) {
         if (type->tp_dictoffset > 0 || type->tp_dictoffset < -1) {
             PyErr_Format(PyExc_TypeError,
