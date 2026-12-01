@@ -258,56 +258,10 @@ _PyList_DebugMallocStats(FILE *out)
                            _PyType_PreHeaderSize(&PyList_Type) + sizeof(PyListObject));
 }
 
-PyObject *
-PyList_New(Py_ssize_t size)
-{
-    if (size < 0) {
-        PyErr_BadInternalCall();
-        return NULL;
-    }
-
-    PyListObject *op = _Py_FREELIST_POP(PyListObject, lists);
-    if (op == NULL) {
-        op = PyObject_GC_New(PyListObject, &PyList_Type);
-        if (op == NULL) {
-            return NULL;
-        }
-    }
-    op->ob_item = NULL;
-    op->allocated = 0;
-    Py_SET_SIZE(op, size);
-
-    if (size > 0) {
-#ifdef Py_GIL_DISABLED
-        _PyListArray *array = list_allocate_array(size);
-        if (array == NULL) {
-            Py_DECREF(op);
-            return PyErr_NoMemory();
-        }
-        memset(&array->ob_item, 0, size * sizeof(PyObject *));
-        op->ob_item = array->ob_item;
-#else
-        op->ob_item = (PyObject **) PyMem_Calloc(size, sizeof(PyObject *));
-#endif
-        if (op->ob_item == NULL) {
-            Py_DECREF(op);
-            return PyErr_NoMemory();
-        }
-    }
-
-    op->allocated = size;
-    _PyObject_GC_TRACK(op);
-    return (PyObject *) op;
-}
-
-// Similar to PyList_New() but don't initialize memory and do not track
-// the newly created list in the garbage collector.
-//
-// The list is initialized with a size of 0.
-//
-// size must be >= 0.
-static PyObject *
-list_new_prealloc(Py_ssize_t size)
+// Code shared between list_new_prealloc() and PyList_New().
+// Force inlining to optimize "if (init_and_track)" at build time.
+static inline Py_ALWAYS_INLINE PyObject *
+list_new_impl(Py_ssize_t size, const int init_and_track)
 {
     // The caller is responsible to check the size
     assert(size >= 0);
@@ -332,19 +286,58 @@ list_new_prealloc(Py_ssize_t size)
         if (array == NULL) {
             op->ob_item = NULL;
             Py_DECREF(op);
-            return PyErr_NoMemory();
+            PyErr_NoMemory();
+            return NULL;
+        }
+        if (init_and_track) {
+            memset(&array->ob_item, 0, size * sizeof(PyObject *));
         }
         op->ob_item = array->ob_item;
 #else
-        op->ob_item = PyMem_New(PyObject *, size);
+        if (init_and_track) {
+            op->ob_item = (PyObject **) PyMem_Calloc(size, sizeof(PyObject *));
+        }
+        else {
+            op->ob_item = PyMem_New(PyObject *, size);
+        }
         if (op->ob_item == NULL) {
             Py_DECREF(op);
-            return PyErr_NoMemory();
+            PyErr_NoMemory();
+            return NULL;
         }
 #endif
     }
 
+    if (init_and_track) {
+        Py_SET_SIZE(op, size);
+        _PyObject_GC_TRACK(op);
+    }
+
     return (PyObject *) op;
+}
+
+PyObject *
+PyList_New(Py_ssize_t size)
+{
+    if (size < 0) {
+        PyErr_BadInternalCall();
+        return NULL;
+    }
+
+    return list_new_impl(size, 1);
+}
+
+
+// Similar to PyList_New() but don't initialize memory and do not track
+// the newly created list in the garbage collector.
+//
+// The list is initialized with a size of 0.
+//
+// size must be >= 0.
+static PyObject *
+list_new_prealloc(Py_ssize_t size)
+{
+    return list_new_impl(size, 0);
 }
 
 Py_ssize_t
