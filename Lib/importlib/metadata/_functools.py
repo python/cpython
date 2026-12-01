@@ -69,7 +69,7 @@ def method_cache(method, cache_wrapper=None):
     as ``@property``, which changes the semantics of the function.
 
     See also
-    https://github.com/ActiveState/code/tree/master/recipes/Python/577452_memoize_decorator_instance/
+    https://github.com/ActiveState/code/tree/master/recipes/Python/577452_memoize_decorator_instance/recipe-577452.py
     for another implementation and additional justification.
     """
     cache_wrapper = cache_wrapper or functools.lru_cache()

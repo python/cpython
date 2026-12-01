@@ -18,7 +18,7 @@ def strongly_connected_components(
       exactly once; vertices not part of a SCC are returned as
       singleton sets.
 
-    From https://github.com/ActiveState/code/tree/master/recipes/Python/578507_Strongly_connected_components_directed/.
+    From https://github.com/ActiveState/code/tree/master/recipes/Python/578507_Strongly_connected_components_directed/recipe-578507.py.
     """
     identified: set[str] = set()
     stack: list[str] = []
