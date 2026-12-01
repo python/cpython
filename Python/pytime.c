@@ -426,9 +426,6 @@ pytime_double_to_time_t(time_t *sec, double value)
        assumption that time_t is a two's complement integer type with no trap
        representation, and that `PY_TIME_T_MIN` is within the representable
        range of a C double.
-
-       Note: we want the `if` condition below to be true for NaNs; therefore,
-       resist any temptation to simplify by applying De Morgan's laws.
     */
     const double time_t_min = (double)PY_TIME_T_MIN;
     if (!(time_t_min <= value && value < -time_t_min)) {
