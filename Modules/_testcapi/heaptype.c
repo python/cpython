@@ -1079,6 +1079,37 @@ static PyType_Spec HeapCTypeWithNegativeDict_spec = {
     HeapCTypeWithNegativeDict_slots
 };
 
+static struct PyMemberDef heapctypelongwithnegativedict_members[] = {
+    {"__dictoffset__", Py_T_PYSSIZET, -(Py_ssize_t)sizeof(void*), Py_READONLY},
+    {NULL} /* Sentinel */
+};
+
+static int
+heapctypelongwithnegativedict_traverse(PyObject *self, visitproc visit,
+                                       void *arg)
+{
+    Py_VISIT(Py_TYPE(self));
+    PyObject **dictptr = _PyObject_GetDictPtr(self);
+    if (dictptr != NULL) {
+        Py_VISIT(*dictptr);
+    }
+    return 0;
+}
+
+static PyType_Slot HeapCTypeLongWithNegativeDict_slots[] = {
+    {Py_tp_members, heapctypelongwithnegativedict_members},
+    {Py_tp_traverse, heapctypelongwithnegativedict_traverse},
+    {0, 0},
+};
+
+static PyType_Spec HeapCTypeLongWithNegativeDict_spec = {
+    "_testcapi.HeapCTypeLongWithNegativeDict",
+    0,  /* set at runtime */
+    0,
+    Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE | Py_TPFLAGS_HAVE_GC,
+    HeapCTypeLongWithNegativeDict_slots
+};
+
 typedef struct {
     PyObject_HEAD
     PyObject *weakreflist;
@@ -1442,6 +1473,12 @@ _PyTestCapi_Init_Heaptype(PyObject *m) {
 
     PyObject *HeapCTypeWithNegativeDict = PyType_FromSpec(&HeapCTypeWithNegativeDict_spec);
     ADD("HeapCTypeWithNegativeDict", HeapCTypeWithNegativeDict);
+
+    HeapCTypeLongWithNegativeDict_spec.basicsize =
+        (int)(PyLong_Type.tp_basicsize + sizeof(PyObject *));
+    PyObject *HeapCTypeLongWithNegativeDict = PyType_FromSpecWithBases(
+        &HeapCTypeLongWithNegativeDict_spec, (PyObject *)&PyLong_Type);
+    ADD("HeapCTypeLongWithNegativeDict", HeapCTypeLongWithNegativeDict);
 
     PyObject *HeapCTypeWithManagedDict = PyType_FromSpec(&HeapCTypeWithManagedDict_spec);
     ADD("HeapCTypeWithManagedDict", HeapCTypeWithManagedDict);

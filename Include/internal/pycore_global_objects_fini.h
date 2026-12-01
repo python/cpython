@@ -11,7 +11,7 @@ extern "C" {
 #ifdef Py_DEBUG
 
 #include "pycore_bytesobject.h"   // _PyBytes_CheckOverflow()
-#include "pycore_long.h"          // TAG_FROM_SIGN_AND_SIZE()
+#include "pycore_long.h"          // TAG_FROM_SIGN()
 
 static inline void
 _PyStaticObject_CheckSingleton(PyObject *obj, PyTypeObject *type)
@@ -34,10 +34,11 @@ _PyStaticObject_CheckLongSingleton(PyObject *obj, long value, int is_bool)
     Py_ssize_t compact = _PyLong_CompactValue((const PyLongObject *)obj);
     _PyObject_ASSERT(obj, compact == value);
 
-    // Check tv_tag and ob_digit[0]
+    // Check ob_size, lv_tag and ob_digit[0]
+    _PyObject_ASSERT(obj, Py_SIZE(obj) == 1);
     _PyLongValue *long_value = &((PyLongObject*)obj)->long_value;
     int sign = (value == 0) ? 0 : ((value < 0) ? -1 : 1);
-    uintptr_t lv_tag = TAG_FROM_SIGN_AND_SIZE(sign, (value == 0) ? 0 : 1);
+    uint16_t lv_tag = TAG_FROM_SIGN(sign);
     if (!is_bool) {
         lv_tag |= IMMORTALITY_BIT_MASK;
     }

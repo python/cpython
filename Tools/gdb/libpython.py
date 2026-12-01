@@ -909,12 +909,12 @@ class PyLongObjectPtr(PyObjectPtr):
         Python's Include/cpython/longinterpr.h has this declaration:
 
             typedef struct _PyLongValue {
-                uintptr_t lv_tag; /* Number of digits, sign and flags */
+                uint16_t lv_tag; /* Sign and flags */
                 digit ob_digit[1];
             } _PyLongValue;
 
             struct _longobject {
-                PyObject_HEAD
+                PyObject_VAR_HEAD
                 _PyLongValue long_value;
             };
 
@@ -933,9 +933,9 @@ class PyLongObjectPtr(PyObjectPtr):
         '''
         long_value = self.field('long_value')
         lv_tag = int(long_value['lv_tag'])
-        size = lv_tag >> 3
-        if size == 0:
+        if lv_tag & 3 == 1:
             return 0
+        size = int_from_int(self.field('ob_size'))
 
         ob_digit = long_value['ob_digit']
 
