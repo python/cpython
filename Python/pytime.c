@@ -116,18 +116,22 @@ pytime_overflow(void)
 static inline int
 pytime_add(PyTime_t *t1, PyTime_t t2)
 {
-    if (t2 > 0 && *t1 > PyTime_MAX - t2) {
-        *t1 = PyTime_MAX;
-        return -1;
-    }
-    else if (t2 < 0 && *t1 < PyTime_MIN - t2) {
-        *t1 = PyTime_MIN;
-        return -1;
+    if (t2 >= 0) {
+        if (*t1 > PyTime_MAX - t2) {
+            *t1 = PyTime_MAX;
+            return -1;
+        }
     }
     else {
-        *t1 += t2;
-        return 0;
+        // t2 < 0
+        if (*t1 < PyTime_MIN - t2) {
+            *t1 = PyTime_MIN;
+            return -1;
+        }
     }
+
+    *t1 += t2;
+    return 0;
 }
 
 
@@ -402,10 +406,76 @@ pytime_round(double x, _PyTime_round_t round)
 }
 
 
-static int
-pytime_double_to_denominator(double d, time_t *sec, long *numerator,
-                             long idenominator, _PyTime_round_t round)
+// Convert C double to C time_t.
+// Set *sec and return 0 on success.
+// Set OverflowError and return -1 on overflow.
+//
+// See also pytime_from_double_cast().
+static inline int
+pytime_double_to_time_t(time_t *sec, double value)
 {
+    assert(!isnan(value));
+
+    /*
+       Conversion of an out-of-range value to time_t gives undefined behaviour
+       (C99 §6.3.1.4p1), so we must guard against it. However, checking that
+       `value` is in range is delicate: the obvious expression `value <=
+       PY_TIME_T_MAX` will first convert the value `PY_TIME_T_MAX` to a double,
+       potentially changing its value and leading to us failing to catch some
+       UB-inducing values. The code below works correctly under the mild
+       assumption that time_t is a two's complement integer type with no trap
+       representation, and that `PY_TIME_T_MIN` is within the representable
+       range of a C double.
+
+       Note: we want the `if` condition below to be true for NaNs; therefore,
+       resist any temptation to simplify by applying De Morgan's laws.
+    */
+    const double time_t_min = (double)PY_TIME_T_MIN;
+    if (!(time_t_min <= value && value < -time_t_min)) {
+        pytime_time_t_overflow();
+        *sec = 0;
+        return -1;
+    }
+    *sec = (time_t)value;
+    return 0;
+}
+
+
+// Convert C double to C PyTime_t.
+// Set *sec and return 0 on success.
+// Set OverflowError and return -1 on overflow.
+//
+// See also pytime_double_to_time_t().
+static inline int
+pytime_from_double_cast(PyTime_t *tp, double value)
+{
+    assert(!isnan(value));
+
+    /* See comments in pytime_double_to_time_t() */
+    const double time_min = (double)PyTime_MIN;
+    if (!(time_min <= value && value < -time_min)) {
+        pytime_overflow();
+        *tp = 0;
+        return -1;
+    }
+    *tp = (PyTime_t)value;
+    return 0;
+}
+
+
+static int
+pytime_pyfloat_to_denominator(PyObject *obj, time_t *sec, long *numerator,
+                              long idenominator, _PyTime_round_t round)
+{
+    double d = PyFloat_AsDouble(obj);
+    if (d == -1 && PyErr_Occurred()) {
+        return -1;
+    }
+    if (isnan(d)) {
+        PyErr_SetString(PyExc_ValueError, "Invalid value NaN (not a number)");
+        return -1;
+    }
+
     double denominator = (double)idenominator;
     double intpart;
     /* volatile avoids optimization changing how numbers are rounded */
@@ -425,25 +495,11 @@ pytime_double_to_denominator(double d, time_t *sec, long *numerator,
     }
     assert(0.0 <= floatpart && floatpart < denominator);
 
-    /*
-       Conversion of an out-of-range value to time_t gives undefined behaviour
-       (C99 §6.3.1.4p1), so we must guard against it. However, checking that
-       `intpart` is in range is delicate: the obvious expression `intpart <=
-       PY_TIME_T_MAX` will first convert the value `PY_TIME_T_MAX` to a double,
-       potentially changing its value and leading to us failing to catch some
-       UB-inducing values. The code below works correctly under the mild
-       assumption that time_t is a two's complement integer type with no trap
-       representation, and that `PY_TIME_T_MIN` is within the representable
-       range of a C double.
-
-       Note: we want the `if` condition below to be true for NaNs; therefore,
-       resist any temptation to simplify by applying De Morgan's laws.
-    */
-    if (!((double)PY_TIME_T_MIN <= intpart && intpart < -(double)PY_TIME_T_MIN)) {
-        pytime_time_t_overflow();
+    if (pytime_double_to_time_t(sec, intpart) < 0) {
+        // overflow
         return -1;
     }
-    *sec = (time_t)intpart;
+
     *numerator = (long)floatpart;
     assert(0 <= *numerator && *numerator < idenominator);
     return 0;
@@ -654,23 +710,6 @@ pytime_ratio_to_denominator(PyObject *numerator, PyObject *denominator,
 
 
 static int
-pytime_pyfloat_to_denominator(PyObject *obj, time_t *sec, long *numerator,
-                              long denominator, _PyTime_round_t round)
-{
-    double d = PyFloat_AsDouble(obj);
-    if (d == -1 && PyErr_Occurred()) {
-        return -1;
-    }
-    if (isnan(d)) {
-        PyErr_SetString(PyExc_ValueError, "Invalid value NaN (not a number)");
-        return -1;
-    }
-    return pytime_double_to_denominator(d, sec, numerator,
-                                        denominator, round);
-}
-
-
-static int
 pytime_object_to_denominator(PyObject *obj, time_t *sec, long *numerator,
                              long denominator, _PyTime_round_t round)
 {
@@ -726,13 +765,7 @@ pytime_pyfloat_to_time_t(PyObject *obj, time_t *sec, _PyTime_round_t round)
     d = pytime_round(d, round);
     (void)modf(d, &intpart);
 
-    /* See comments in pytime_double_to_denominator */
-    if (!((double)PY_TIME_T_MIN <= intpart && intpart < -(double)PY_TIME_T_MIN)) {
-        pytime_time_t_overflow();
-        return -1;
-    }
-    *sec = (time_t)intpart;
-    return 0;
+    return pytime_double_to_time_t(sec, intpart);
 }
 
 
@@ -799,9 +832,9 @@ _PyTime_FromSeconds(int seconds)
     static_assert(INT_MAX <= PyTime_MAX / SEC_TO_NS, "PyTime_t overflow");
     static_assert(INT_MIN >= PyTime_MIN / SEC_TO_NS, "PyTime_t underflow");
 
+    Py_BUILD_ASSERT(sizeof(int) <= sizeof(PyTime_t));
     PyTime_t t = (PyTime_t)seconds;
-    assert((t >= 0 && t <= PyTime_MAX / SEC_TO_NS)
-           || (t < 0 && t >= PyTime_MIN / SEC_TO_NS));
+    assert(!pytime_mul_check_overflow(t, SEC_TO_NS));
     t *= SEC_TO_NS;
     return t;
 }
@@ -879,9 +912,19 @@ _PyTime_FromTimeval(PyTime_t *tp, struct timeval *tv)
 
 
 static int
-pytime_from_double(PyTime_t *tp, double value, _PyTime_round_t round,
-                   long unit_to_ns)
+pytime_from_pyfloat(PyTime_t *tp, PyObject *obj, _PyTime_round_t round,
+                    long unit_to_ns)
 {
+    double value = PyFloat_AsDouble(obj);
+    if (value == -1 && PyErr_Occurred()) {
+        return -1;
+    }
+
+    if (isnan(value)) {
+        PyErr_SetString(PyExc_ValueError, "Invalid value NaN (not a number)");
+        return -1;
+    }
+
     /* volatile avoids optimization changing how numbers are rounded */
     volatile double d;
 
@@ -890,32 +933,7 @@ pytime_from_double(PyTime_t *tp, double value, _PyTime_round_t round,
     d *= (double)unit_to_ns;
     d = pytime_round(d, round);
 
-    /* See comments in pytime_double_to_denominator */
-    if (!((double)PyTime_MIN <= d && d < -(double)PyTime_MIN)) {
-        pytime_overflow();
-        *tp = 0;
-        return -1;
-    }
-    PyTime_t ns = (PyTime_t)d;
-
-    *tp = ns;
-    return 0;
-}
-
-
-static int
-pytime_from_pyfloat(PyTime_t *tp, PyObject *obj, _PyTime_round_t round,
-                    long unit_to_ns)
-{
-    double d = PyFloat_AsDouble(obj);
-    if (d == -1 && PyErr_Occurred()) {
-        return -1;
-    }
-    if (isnan(d)) {
-        PyErr_SetString(PyExc_ValueError, "Invalid value NaN (not a number)");
-        return -1;
-    }
-    return pytime_from_double(tp, d, round, unit_to_ns);
+    return pytime_from_double_cast(tp, d);
 }
 
 
@@ -933,7 +951,7 @@ pytime_from_object(PyTime_t *tp, PyObject *obj, _PyTime_round_t round,
         }
 
         static_assert(sizeof(long long) <= sizeof(PyTime_t),
-                    "PyTime_t is smaller than long long");
+                      "PyTime_t is smaller than long long");
         PyTime_t ns = (PyTime_t)sec;
         if (pytime_mul(&ns, unit_to_ns) < 0) {
             pytime_overflow();
