@@ -185,12 +185,13 @@ static PyObject *
 builder_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
 {
     allocfunc tp_alloc = PyType_GetSlot(type, Py_tp_alloc);
-    BuilderObject *self = (BuilderObject *)tp_alloc(type, 0);
-    if (!self) {
+    PyObject *self_raw = tp_alloc(type, 0);
+    if (self_raw == NULL) {
         return NULL;
     }
+    BuilderObject *self = BuilderObject_GET(self_raw);
     self->builder = NULL;
-    return (PyObject*)self;
+    return self_raw;
 }
 
 
@@ -224,12 +225,13 @@ builder_init(PyObject *self_raw, PyObject *args, PyObject *kwargs)
 static void
 builder_dealloc(PyObject *self_raw)
 {
-    BuilderObject *self = BuilderObject_GET(self_raw);
-    PyTypeObject *tp = Py_TYPE(_PyObject_CAST(self));
+    PyTypeObject *tp = Py_TYPE(self_raw);
     freefunc tp_free = PyType_GetSlot(tp, Py_tp_free);
 
+    BuilderObject *self = BuilderObject_GET(self_raw);
     PyListBuilder_Discard(self->builder);  // self->builder can be NULL
-    tp_free(self);
+
+    tp_free(self_raw);
     Py_DECREF(tp);
 }
 
