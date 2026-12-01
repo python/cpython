@@ -442,7 +442,7 @@ pytime_double_to_time_t(time_t *sec, double value)
 
 
 // Convert C double to C PyTime_t.
-// Set *sec and return 0 on success.
+// Set *tp and return 0 on success.
 // Set OverflowError and return -1 on overflow.
 //
 // See also pytime_double_to_time_t().

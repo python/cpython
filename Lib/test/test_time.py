@@ -1223,7 +1223,7 @@ class TestCPyTime(CPyTimeTestCase, unittest.TestCase):
     @unittest.skipUnless(hasattr(_testinternalcapi, '_PyTime_AsTimespec'),
                          'need _testinternalcapi._PyTime_AsTimespec')
     def test_AsTimespec(self):
-        # Test_PyTime_AsTimespec()
+        # Test _PyTime_AsTimespec()
         from _testinternalcapi import _PyTime_AsTimespec
 
         def timespec_converter(ns):
