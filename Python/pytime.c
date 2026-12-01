@@ -1038,13 +1038,6 @@ PyTime_AsSecondsDouble(PyTime_t ns)
 }
 
 
-int
-_PyTime_FromSecondsDouble(double seconds, _PyTime_round_t round, PyTime_t *result)
-{
-    return pytime_from_double(result, seconds, round, SEC_TO_NS);
-}
-
-
 static PyTime_t
 pytime_divide_round_up(const PyTime_t t, const PyTime_t k)
 {
