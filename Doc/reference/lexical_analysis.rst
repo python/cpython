@@ -1350,6 +1350,13 @@ stored in available memory::
 
    7922816251426433759354395033679228162514264337593543950336
 
+.. impl-detail::
+
+   In CPython, decimal integer literals are subject to the
+   :ref:`integer string conversion length limitation <int_max_str_digits>`.
+   Exceeding the configured limit raises a :exc:`SyntaxError` during parsing;
+   binary, octal, and hexadecimal literals are not affected.
+
 Underscores can be used to group digits for enhanced readability,
 and are ignored for determining the numeric value of the literal.
 For example, the following literals are equivalent::
