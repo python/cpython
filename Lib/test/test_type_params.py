@@ -938,11 +938,15 @@ class TypeParamsManglingTest(unittest.TestCase):
                 pass
             class D[__U, T: __U]:
                 pass
+            class E[T: (__Ts, __P), *__Ts, **__P]:
+                pass
         """)
         T, U = ns["C"].__type_params__
         self.assertIs(T.__bound__, U)
         U, T = ns["D"].__type_params__
         self.assertIs(T.__bound__, U)
+        T, Ts, P = ns["E"].__type_params__
+        self.assertEqual(T.__constraints__, (Ts, P))
 
         ns = run_code("""
             __U = "global"
