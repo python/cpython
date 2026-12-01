@@ -333,14 +333,28 @@ builder_discard(PyObject *self_raw, PyObject *Py_UNUSED(args))
 }
 
 
+static PyObject*
+builder_get_allocated(PyObject *self_raw, PyObject *Py_UNUSED(args))
+{
+    BuilderObject *self = (BuilderObject *)self_raw;
+    if (builder_check(self) < 0) {
+        return NULL;
+    }
+
+    PyListObject *list = _PyList_CAST(self->builder);
+    return _list_get_allocated(NULL, _PyObject_CAST(list));
+}
+
+
 static PyMethodDef builder_methods[] = {
-    {"append", _PyCFunction_CAST(builder_append), METH_O},
-    {"append_steal", _PyCFunction_CAST(builder_append_steal), METH_O},
-    {"extend", _PyCFunction_CAST(builder_extend), METH_O},
-    {"extend_array", _PyCFunction_CAST(builder_extend_array), METH_O},
-    {"extend_array_steal", _PyCFunction_CAST(builder_extend_array_steal), METH_O},
-    {"finish", _PyCFunction_CAST(builder_finish), METH_NOARGS},
-    {"discard", _PyCFunction_CAST(builder_discard), METH_NOARGS},
+    {"append", builder_append, METH_O},
+    {"append_steal", builder_append_steal, METH_O},
+    {"extend", builder_extend, METH_O},
+    {"extend_array", builder_extend_array, METH_O},
+    {"extend_array_steal", builder_extend_array_steal, METH_O},
+    {"get_allocated", builder_get_allocated, METH_NOARGS},
+    {"finish", builder_finish, METH_NOARGS},
+    {"discard", builder_discard, METH_NOARGS},
     {NULL,              NULL}           /* sentinel */
 };
 
