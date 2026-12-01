@@ -4858,15 +4858,15 @@ def bœr():
         with patch.dict(os.environ, {}, clear=True):
             mod = types.ModuleType("_pyrepl.main")
             mod.CAN_USE_PYREPL = True
-            with patch.dict("sys.modules", {"_pyrepl.main": mod}), \
-                 patch.object(os, "isatty", return_value=True):
+            with (
+                patch.dict("sys.modules", {"_pyrepl.main": mod}),
+                patch.object(os, "isatty", return_value=True),
+            ):
                 self.assertTrue(pdb._pyrepl_available(tty_stdin, tty_stdout))
-
-        with patch.dict(os.environ, {}, clear=True):
-            mod = types.ModuleType("_pyrepl.main")
-            mod.CAN_USE_PYREPL = True
-            with patch.dict("sys.modules", {"_pyrepl.main": mod}), \
-                 patch.object(os, "isatty", return_value=False):
+            with (
+                patch.dict("sys.modules", {"_pyrepl.main": mod}),
+                patch.object(os, "isatty", return_value=False),
+            ):
                 self.assertFalse(pdb._pyrepl_available(tty_stdin, tty_stdout))
 
 
@@ -5380,12 +5380,8 @@ class PdbTestReadline(unittest.TestCase):
         self.assertIn('84', output)
 
 
+@unittest.skipIf(not pdb._pyrepl_available(), "pyrepl is not available")
 class PdbTestReadlinePyREPL(PdbTestReadline):
-    @classmethod
-    def setUpClass(cls):
-        if not pdb._pyrepl_available():
-            raise unittest.SkipTest("pyrepl is not available")
-
     def _run_pty(self, script, input):
         # Override the env to make sure pyrepl is used in this test class
         return super()._run_pty(script, input, env={**os.environ})
