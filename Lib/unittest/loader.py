@@ -14,17 +14,6 @@ from . import case, suite, util
 
 __unittest = True
 
-def __getattr__(name):
-    if name == "VALID_MODULE_NAME":
-        # Compiled on first use so that importing unittest doesn't import re.
-        global VALID_MODULE_NAME
-        # what about .pyc (etc)
-        # we would need to avoid loading the same tests multiple times
-        # from '.py', *and* '.pyc'
-        VALID_MODULE_NAME = re.compile(r"[_a-z]\w*\.py$", re.IGNORECASE)
-        return VALID_MODULE_NAME
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-
 
 class _FailedTest(case.TestCase):
     _testMethodName = None
@@ -492,6 +481,18 @@ class TestLoader(object):
                     self._loading_packages.discard(name)
         else:
             return None, False
+
+
+def __getattr__(name):
+    if name == "VALID_MODULE_NAME":
+        # Compiled on first use so that importing unittest doesn't import re.
+        global VALID_MODULE_NAME
+        # what about .pyc (etc)
+        # we would need to avoid loading the same tests multiple times
+        # from '.py', *and* '.pyc'
+        VALID_MODULE_NAME = re.compile(r"[_a-z]\w*\.py$", re.IGNORECASE)
+        return VALID_MODULE_NAME
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 defaultTestLoader = TestLoader()
