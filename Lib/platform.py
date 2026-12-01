@@ -336,6 +336,7 @@ def _wmi_query(table, *keys):
         if _wmi is None:  # Also forces the deferred import.
             raise OSError("not supported")
     except ImportError:
+        _wmi = None
         raise OSError("not supported")
     table = {
         "OS": "Win32_OperatingSystem",
