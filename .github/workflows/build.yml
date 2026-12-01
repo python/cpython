@@ -333,11 +333,11 @@ jobs:
           # supported by important vendors such as AWS-LC.
           - { name: openssl, version: 1.1.1w }
           - { name: openssl, version: 3.4.8 }
-          - { name: openssl, version: 3.5.9 }
+          - { name: openssl, version: 3.5.10 }
           - { name: openssl, version: 3.6.5 }
-          - { name: openssl, version: 4.0.3 }
+          - { name: openssl, version: 4.0.4 }
           ## AWS-LC
-          - { name: aws-lc, version: 5.10.0 }
+          - { name: aws-lc, version: 5.15.0 }
     env:
       SSLLIB_VER: ${{ matrix.ssllib.version }}
       MULTISSL_DIR: ${{ github.workspace }}/multissl
@@ -442,7 +442,7 @@ jobs:
     needs: build-context
     if: needs.build-context.outputs.run-ubuntu == 'true'
     env:
-      OPENSSL_VER: 3.5.9
+      OPENSSL_VER: 3.5.10
       PYTHONSTRICTEXTENSIONBUILD: 1
     steps:
     - uses: actions/checkout@v7.0.1
