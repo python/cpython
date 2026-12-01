@@ -917,23 +917,48 @@ pytime_from_pyfloat(PyTime_t *tp, PyObject *obj, _PyTime_round_t round,
 {
     double value = PyFloat_AsDouble(obj);
     if (value == -1 && PyErr_Occurred()) {
+        *tp = 0;
         return -1;
     }
 
     if (isnan(value)) {
         PyErr_SetString(PyExc_ValueError, "Invalid value NaN (not a number)");
+        *tp = 0;
         return -1;
     }
 
+    double intpart;
     /* volatile avoids optimization changing how numbers are rounded */
-    volatile double d;
+    volatile double floatpart;
 
-    /* convert to a number of nanoseconds */
-    d = value;
-    d *= (double)unit_to_ns;
-    d = pytime_round(d, round);
+    // Multiply by unit_to_ns using integers (PyTime_t), instead of double
+    // to avoid loss of precision.
+    floatpart = modf(value, &intpart);
+    PyTime_t t;
+    if (pytime_from_double_cast(&t, intpart) < 0) {
+        *tp = 0;
+        return -1;  // overflow
+    }
+    if (pytime_mul(&t, unit_to_ns) < 0) {
+        pytime_overflow();
+        return -1;
+    }
 
-    return pytime_from_double_cast(tp, d);
+    floatpart *= unit_to_ns;
+    floatpart = pytime_round(floatpart, round);
+    // It's safe to cast floatpart to PyTime_t, since its value is in
+    // the range [-unit_to_ns; unit_to_ns], where unit_to_ns maximum
+    // is SEC_TO_NS (for _PyTime_FromSecondsObject()).
+    assert(-unit_to_ns <= floatpart && floatpart <= unit_to_ns);
+
+    PyTime_t ns = (PyTime_t)floatpart;
+    if (pytime_add(&t, ns) < 0) {
+        pytime_overflow();
+        return -1;
+    }
+
+    *tp = t;
+    return 0;
 }
 
 
