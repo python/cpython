@@ -2984,6 +2984,37 @@ class IpaddrUnitTest(unittest.TestCase):
             ).__hash__()
         )
 
+    # gh-162850 IPv6 hashes must not alias hash(int) values
+    def testV6AddressHashDoesNotAliasHashInt(self):
+        # hash(int) is n mod (2**61 - 1), so IPv6 addresses whose int
+        # values differ by that modulus used to hash identically.
+        modulus = 2**61 - 1
+        addr1 = ipaddress.IPv6Address("2001:db8::")
+        addr2 = ipaddress.IPv6Address(addr1._ip + modulus)
+        self.assertNotEqual(addr1, addr2)
+        self.assertNotEqual(addr1.__hash__(), addr2.__hash__())
+
+    def testV6NetworkHashDoesNotAliasHashInt(self):
+        modulus = 2**61 - 1
+        net1 = ipaddress.IPv6Network("2001:db8::/128")
+        net2 = ipaddress.IPv6Network(net1.network_address._ip + modulus)
+        self.assertNotEqual(net1, net2)
+        self.assertNotEqual(net1.__hash__(), net2.__hash__())
+
+    def testV6InterfaceHashDoesNotAliasHashInt(self):
+        modulus = 2**61 - 1
+        iface1 = ipaddress.IPv6Interface("2001:db8::/128")
+        iface2 = ipaddress.IPv6Interface(
+            ipaddress.IPv6Address(iface1._ip + modulus))
+        self.assertNotEqual(iface1, iface2)
+        self.assertNotEqual(iface1.__hash__(), iface2.__hash__())
+
+    def testV6AddressHashDistinguishesScopeId(self):
+        self.assertNotEqual(
+            ipaddress.IPv6Address("fe80::1").__hash__(),
+            ipaddress.IPv6Address("fe80::1%eth0").__hash__()
+        )
+
 
 class TestModule(unittest.TestCase):
     def test_deprecated_module_attributes(self):

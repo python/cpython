@@ -726,7 +726,9 @@ class _BaseNetwork(_IPAddressBase):
             return NotImplemented
 
     def __hash__(self):
-        return hash((int(self.network_address), int(self.netmask)))
+        # Hash a string representation so the hash is randomized and
+        # attackers cannot craft int values that all hash the same.
+        return hash((hex(int(self.network_address)), int(self.netmask)))
 
     def __contains__(self, other):
         # always false if one is v4 and the other is v6.
@@ -2092,7 +2094,8 @@ class IPv6Address(_BaseV6, _BaseAddress):
         return ip_str + '%' + self._scope_id if self._scope_id else ip_str
 
     def __hash__(self):
-        return hash((self._ip, self._scope_id))
+        # See _BaseNetwork.__hash__ for why the ints are hashed as hex.
+        return hash((hex(self._ip), self._scope_id))
 
     def __eq__(self, other):
         address_equal = super().__eq__(other)
@@ -2335,7 +2338,9 @@ class IPv6Interface(IPv6Address):
             return False
 
     def __hash__(self):
-        return hash((self._ip, self._prefixlen, int(self.network.network_address)))
+        # See _BaseNetwork.__hash__ for why the ints are hashed as hex.
+        return hash((hex(self._ip), self._prefixlen,
+                     hex(int(self.network.network_address))))
 
     __reduce__ = _IPAddressBase.__reduce__
 
