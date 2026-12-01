@@ -410,6 +410,15 @@ class Test_Csv(unittest.TestCase):
         with self.assertRaisesRegex(csv.Error, errmsg):
             next(csv.reader(['a,b\r\nc,d']))
 
+    def test_record_after_escaped_newline(self):
+        for newline in ('\r', '\n'):
+            with self.subTest(newline=newline):
+                first = 'a^' + newline
+                self._read_test([first, 'b', 'c'], [['a' + newline + 'b'], ['c']],
+                                escapechar='^')
+                self._read_test([first, 'b'], [['a' + newline + 'b']],
+                                escapechar='^', strict=True)
+
     def test_read_eof(self):
         self._read_test(['a,"'], [['a', '']])
         self._read_test(['"a'], [['a']])
