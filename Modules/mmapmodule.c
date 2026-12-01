@@ -1128,14 +1128,13 @@ mmap_mmap_set_name_impl(mmap_object *self, const char *name)
 /*[clinic end generated code: output=1edaf4fd51277760 input=7c0e2a17ca6d1adc]*/
 {
 #if defined(MAP_ANONYMOUS) && defined(__linux__)
-    const char *prefix = "cpython:mmap:";
-    if (strlen(name) + strlen(prefix) > 79) {
+    char buf[80];
+    int len = PyOS_snprintf(buf, sizeof(buf), "cpython:mmap:%s", name);
+    if (len < 0 || (size_t)len >= sizeof(buf)) {
         PyErr_SetString(PyExc_ValueError, "name is too long");
         return NULL;
     }
     if (self->flags & MAP_ANONYMOUS) {
-        char buf[80];
-        sprintf(buf, "%s%s", prefix, name);
         if (_PyAnnotateMemoryMap(self->data, self->size, buf) < 0) {
             PyErr_SetFromErrno(PyExc_OSError);
             return NULL;
