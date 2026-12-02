@@ -363,10 +363,10 @@ class BuildDetailsV1(SchemaBase, schema=(1, 0)):
         PYTHONFRAMEWORK = sysconfig.get_config_var('PYTHONFRAMEWORK')
 
         LIBDIR = pathlib.Path(sysconfig.get_config_var('LIBDIR'))
-        LIBPC = pathlib.Path(sysconfig.get_config_var('LIBPC'))
-        LIBPL = pathlib.Path(sysconfig.get_config_var('LIBPL'))
         INCLUDEPY = pathlib.Path(sysconfig.get_config_var('INCLUDEPY'))
         PYTHONFRAMEWORKPREFIX = pathlib.Path(sysconfig.get_config_var('PYTHONFRAMEWORKPREFIX'))
+        LIBPC = pathlib.Path(sysconfig.get_config_var('LIBPC')) if sysconfig.get_config_var('LIBPC') else None
+        LIBPL = pathlib.Path(sysconfig.get_config_var('LIBPL')) if sysconfig.get_config_var('LIBPL') else None
 
         interpreter_name = 'python' + sysconfig.get_config_var('LDVERSION') + sysconfig.get_config_var('EXE')
 
