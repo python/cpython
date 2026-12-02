@@ -796,6 +796,9 @@ Modules/_zstd/_zstdmodule.c	-	_zstdmodule	-
 Modules/clinic/md5module.c.h	_md5_md5	_keywords	-
 Modules/clinic/grpmodule.c.h	grp_getgrgid	_keywords	-
 Modules/clinic/grpmodule.c.h	grp_getgrnam	_keywords	-
+Modules/clinic/winsound.c.h	winsound_Beep	_keywords	-
+Modules/clinic/winsound.c.h	winsound_MessageBeep	_keywords	-
+Modules/clinic/winsound.c.h	winsound_PlaySound	_keywords	-
 Objects/object.c	-	constants	static PyObject*[]
 Objects/dictobject.c	-	PyFrozenDict_Type	-
 Modules/_testcapi/unicode.c	test_py_identifier	PyId_hello	-
