@@ -818,13 +818,17 @@ def parse227(resp):
     global _227_re
     if _227_re is None:
         import re
-        # Each field is an unsigned 8-bit value (0..255), so at most three
-        # digits.  The leading '\b' anchors the first field so that a longer
-        # run of digits is rejected instead of being silently truncated, and
-        # bounding every field to three digits keeps re.search() linear in the
-        # length of the reply (an unbounded r'\d+' made a crafted reply parse
-        # in quadratic time, gh-162867).
-        field = r'(\d{1,3})'
+        # Each field is an unsigned 8-bit value (0..255): optional leading
+        # zeros (0*) followed by at most three significant digits.  The leading
+        # r'\b' anchors the first field to a word boundary, so re.search() only
+        # attempts a match at the start of a run of digits rather than at every
+        # position; that keeps parsing linear in the length of the reply.  (An
+        # unbounded r'\d+' searched without the anchor backtracked from every
+        # start position and parsed a crafted reply in quadratic time,
+        # gh-162867.)  The leading 0* keeps zero-padded fields such as 00123
+        # accepted, as before, while a run of more than three significant
+        # digits is still rejected.
+        field = r'(0*\d{1,3})'
         _227_re = re.compile(r'\b' + ','.join([field] * 6), re.ASCII)
     m = _227_re.search(resp)
     if not m:

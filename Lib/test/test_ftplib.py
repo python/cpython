@@ -1212,6 +1212,15 @@ class MiscTestCase(TestCase):
                           '227 Entering Passive Mode (1234,0,0,1,195,80).')
         self.assertRaises(ftplib.error_proto, ftplib.parse227,
                           '227 Entering Passive Mode (127,0,0,1,1195,80).')
+        # gh-162867: zero-padded fields such as 00123 stay accepted (the fix
+        # for the quadratic parsing time must not reject them).
+        self.assertEqual(
+            ftplib.parse227('227 Entering Passive Mode (00127,0,0,1,000195,80).'),
+            ('00127.0.0.1', 195 * 256 + 80))
+        # Leading zeros do not let a field smuggle in more than three
+        # significant digits.
+        self.assertRaises(ftplib.error_proto, ftplib.parse227,
+                          '227 Entering Passive Mode (001234,0,0,1,195,80).')
 
     def test_parse227_linear_time(self):
         # gh-162867: a reply made of many digits but no valid
