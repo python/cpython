@@ -2630,7 +2630,7 @@ expression support in the :mod:`re` module).
       >>> ''.isupper()
       False
 
-   See also :meth:`islower`.
+   See also :meth:`islower` and :meth:`upper`.
 
 
 .. _meth-str-join:
