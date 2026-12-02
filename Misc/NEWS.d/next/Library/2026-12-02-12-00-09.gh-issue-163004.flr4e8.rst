@@ -1,0 +1,2 @@
+Fix the :mod:`unittest` ``-v`` option adding one to the *verbosity* passed to
+:func:`unittest.main` instead of setting it to 2 (and ``-vv`` to 3).
