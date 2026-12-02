@@ -310,7 +310,7 @@ class BuildDetailsV1(SchemaBase, schema=(1, 0)):
                 continue
             value = getattr(obj, field.name)
             if isinstance(value, pathlib.Path):
-                changes[field.name] = value.relative_to(origin, walk_up=True)
+                changes[field.name] = value.resolve().relative_to(origin, walk_up=True)
             elif isinstance(value, SchemaBase):
                 changes[field.name] = self._relocate(value, origin)
         return dataclasses.replace(obj, **changes)
