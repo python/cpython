@@ -125,7 +125,7 @@ ConfigParser -- responsible for parsing a list of
 
     items(section=_UNSET, raw=False, vars=None)
         If section is given, return a list of tuples with (name, value) for
-        each option in the section. Otherwise, return a list of tuples with
+        each option in the section. Otherwise, return a view of
         (section_name, section_proxy) for each section, including DEFAULTSECT.
 
     remove_section(section)
