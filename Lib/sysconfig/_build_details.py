@@ -370,13 +370,6 @@ class BuildDetailsV1(SchemaBase, schema=(1, 0)):
 
         interpreter_name = 'python' + sysconfig.get_config_var('LDVERSION') + sysconfig.get_config_var('EXE')
 
-        # XXX: Workaround for cross compilation — if running from the build
-        #      directory, build version_info from pathlevel.h.
-        if sysconfig.is_python_build():
-            version_info = VersionInfo._from_patchlevel(default_scheme_paths.include / 'patchlevel.h')
-        else:
-            version_info = VersionInfo.from_object(sys.version_info)
-
         data = types.SimpleNamespace()
 
         data.base_prefix = sysconfig.get_config_var('installed_base')
@@ -384,9 +377,10 @@ class BuildDetailsV1(SchemaBase, schema=(1, 0)):
         data.platform = sysconfig.get_platform()
         data.language = LanguageV1(
             version=sysconfig.get_python_version(),
-            # XXX: Workaround for cross compilation. Ideally this should be
-            #      split into a separate API (eg. from_data).
-            version_info=version_info,
+            # XXX: Workaround for cross compilation — build version_info from
+            #      pathlevel.h. Ideally this should be split into a separate API
+            #      (eg. from_data).
+            version_info=VersionInfo._from_patchlevel(default_scheme_paths.include / 'patchlevel.h'),
             #version_info=VersionInfo.from_object(sys.version_info),
         )
         data.implementation = Implementation.from_object(sys.implementation)
@@ -417,11 +411,11 @@ class BuildDetailsV1(SchemaBase, schema=(1, 0)):
         #      match sys.version_info.
         level = {name: value for value, name in _RELEASE_LEVELS.items()}
         data.implementation.hexversion = int(
-            version_info.major << 24
-            | version_info.minor << 16
-            | version_info.micro << 8
-            | level[version_info.releaselevel] << 4
-            | version_info.serial
+            data.language.version_info.major << 24
+            | data.language.version_info.minor << 16
+            | data.language.version_info.micro << 8
+            | level[data.language.version_info.releaselevel] << 4
+            | data.language.version_info.serial
         )
 
         if os.name == 'posix':
