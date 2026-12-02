@@ -2572,6 +2572,33 @@ class ArgsTestCase(BaseTestCase):
         self.check_executed_tests(output, [testname],
                                   skipped=[testname], stats=0)
 
+    def test_single_process_per_case_exact_id(self):
+        # Each worker selects its case by the exact id: brackets are not
+        # fnmatch patterns and a dot-free id does not match id components.
+        code = textwrap.dedent("""
+            import doctest
+            import unittest
+
+            class Tests(unittest.TestCase):
+                def test_one(self):
+                    pass
+
+            Bracketed = type('Tests[x]', (Tests,), {})
+
+            def load_tests(loader, tests, ignore):
+                parser = doctest.DocTestParser()
+                for name in ('example', 'example.a', 'example.b'):
+                    test = parser.get_doctest('>>> 1 + 1\\n2\\n', {}, name,
+                                              None, 0)
+                    tests.addTest(doctest.DocTestCase(test))
+                return tests
+        """)
+        testname = self.create_test(code=code)
+
+        output = self.run_tests('--single-process-per-case', testname)
+        self.check_line(output, 'All 5 tests OK.', regex=False)
+        self.check_line(output, 'Total tests: run=5', regex=False)
+
 
     def test_verbose3(self):
         code = textwrap.dedent(r"""
