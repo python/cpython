@@ -4125,6 +4125,42 @@ class TestMutuallyExclusivePositionalWithDefault(MEMixin, TestCase):
           --foo FOO
         '''
 
+class TestMutuallyExclusivePositionals(MEMixin, TestCase):
+
+    def get_parser(self, required):
+        parser = ErrorRaisingArgumentParser(prog='PROG')
+        group = parser.add_mutually_exclusive_group(required=required)
+        group.add_argument('bar', nargs='?', help='BAR')
+        group.add_argument('--foo', action='store_true', help='FOO')
+        group.add_argument('baz', nargs='*', help='BAZ')
+        return parser
+
+    failures = ['X Y', '--foo X', 'X --foo']
+    successes = [
+        ('--foo', NS(foo=True, bar=None, baz=[])),
+        ('X', NS(foo=False, bar='X', baz=[])),
+    ]
+    successes_when_not_required = [
+        ('', NS(foo=False, bar=None, baz=[])),
+    ]
+
+    usage_when_not_required = '''\
+        usage: PROG [-h] [--foo | bar | baz ...]
+        '''
+    usage_when_required = '''\
+        usage: PROG [-h] (--foo | bar | baz ...)
+        '''
+    help = '''\
+
+        positional arguments:
+          bar         BAR
+          baz         BAZ
+
+        options:
+          -h, --help  show this help message and exit
+          --foo       FOO
+        '''
+
 # =================================================
 # Mutually exclusive group in parent parser tests
 # =================================================
@@ -4175,6 +4211,11 @@ class TestMutuallyExclusiveOptionalsMixedParent(
 
 class TestMutuallyExclusiveOptionalsAndPositionalsMixedParent(
     MEPBase, TestMutuallyExclusiveOptionalsAndPositionalsMixed):
+    pass
+
+
+class TestMutuallyExclusivePositionalsParent(
+    MEPBase, TestMutuallyExclusivePositionals):
     pass
 
 # =================
