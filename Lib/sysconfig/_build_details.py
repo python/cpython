@@ -368,7 +368,10 @@ class BuildDetailsV1(SchemaBase, schema=(1, 0)):
         LIBPC = make_path(sysconfig.get_config_var('LIBPC'))
         LIBPL = make_path(sysconfig.get_config_var('LIBPL'))
 
-        interpreter_name = 'python' + sysconfig.get_config_var('LDVERSION') + sysconfig.get_config_var('EXE')
+        interpreter_name = 'python'
+        if LDVERSION := sysconfig.get_config_var('LDVERSION'):
+            interpreter_name += LDVERSION
+        interpreter_name += sysconfig.get_config_var('EXE')
 
         data = types.SimpleNamespace()
 
