@@ -8,10 +8,9 @@ typedef PyObject *(*wrapperfunc)(PyObject *self, PyObject *args,
 typedef PyObject *(*wrapperfunc_kwds)(PyObject *self, PyObject *args,
                                       void *wrapped, PyObject *kwds);
 
-typedef PyObject *(*wrapperfunc_fast)(PyObject *self, PyObject *const *args,
-                                      Py_ssize_t nargs, void *wrapped);
 typedef PyObject *(*Py_wrapperfunc_fast)(PyObject *self, PyObject *const *args,
                                          Py_ssize_t nargs, void *wrapped);
+
 struct wrapperbase {
     const char *name;
     int offset;
@@ -21,7 +20,7 @@ struct wrapperbase {
     int flags;
     PyObject *name_strobj;
     /* wrapper taking an array, used instead of it when set */
-    wrapperfunc_fast fast;
+    Py_wrapperfunc_fast fast;
 };
 
 /* Flags for above struct */
