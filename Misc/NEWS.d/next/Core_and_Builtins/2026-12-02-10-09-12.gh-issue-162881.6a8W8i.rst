@@ -1,0 +1,2 @@
+Fix a race condition in ``list_get_item_ref`` which would lead it to return
+an object that was never in the list.
