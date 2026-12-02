@@ -193,8 +193,8 @@
     <ClCompile Include="..\Parser\tokenizer\source.c" />
     <ClCompile Include="..\Parser\tokenizer\helpers.c" />
     <ClCompile Include="..\PC\invalid_parameter_handler.c" />
-    <ClCompile Include="..\PC\msvcrtmodule.c" />
-    <ClCompile Include="..\PC\winreg.c" />
+    <ClCompile Include="..\Modules\msvcrtmodule.c" />
+    <ClCompile Include="..\Modules\winreg.c" />
     <ClCompile Include="..\Python\_strptime.c" />
     <ClCompile Include="..\Python\_warnings.c" />
     <ClCompile Include="..\Python\asdl.c" />

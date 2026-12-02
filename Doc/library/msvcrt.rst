@@ -4,7 +4,7 @@
 .. module:: msvcrt
    :synopsis: Miscellaneous useful routines from the MS VC++ runtime.
 
-**Source code:** :source:`PC/msvcrtmodule.c`
+**Source code:** :source:`Modules/msvcrtmodule.c`
 
 --------------
 

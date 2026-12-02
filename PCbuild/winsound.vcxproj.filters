@@ -10,7 +10,7 @@
     </Filter>
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="..\PC\winsound.c">
+    <ClCompile Include="..\Modules\winsound.c">
       <Filter>Source Files</Filter>
     </ClCompile>
   </ItemGroup>
