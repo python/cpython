@@ -6881,7 +6881,7 @@ and :class:`str` or :class:`bytes`:
 * any other string conversion to base 10, for example ``f"{integer}"``,
   ``"{}".format(integer)``, or ``b"%d" % integer``.
 * :func:`exec`, :func:`eval` and :func:`compile`, where it limits
-  length of decimal integer literals.
+  the length of decimal integer literals.
 
 The limitations do not apply to functions with a linear algorithm:
 
