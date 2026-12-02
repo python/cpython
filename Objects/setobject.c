@@ -72,9 +72,8 @@ static PyObject _dummy_struct;
 typedef int (*compare_func)(PySetObject *so, setentry *table, setentry *ep,
                             PyObject *key, Py_hash_t hash);
 
-#ifndef NDEBUG
-static inline int
-can_modify_set(PyObject *so)
+static inline void
+ASSERT_CAN_MODIFY_SET(PyObject *so)
 {
     // Make sure that the assertion is only used on set or frozenset
     assert (PyAnySet_Check(so));
@@ -89,12 +88,10 @@ can_modify_set(PyObject *so)
         // Locking is only required if the set refcount is greater than 1
         _Py_CRITICAL_SECTION_ASSERT_OBJECT_LOCKED(so);
     }
-    return 1;
 }
-#endif
 
 // Check if it's safe to modify a set or a frozenset.
-#define ASSERT_CAN_MODIFY_SET(so) assert(can_modify_set(_PyObject_CAST(so)))
+#define ASSERT_CAN_MODIFY_SET(so) ASSERT_CAN_MODIFY_SET(_PyObject_CAST(so))
 
 // Check if it's safe to read a set or a frozenset.
 // Check if a set critical section is locked. Do nothing if it's a frozenset.
@@ -105,7 +102,7 @@ ASSERT_CAN_READ_SET(PyObject *so)
     assert(PyAnySet_Check(so));
 
     if (PyFrozenSet_CheckExact(so)) {
-        // Locking is not needed to use an immutable frozenset
+        // Locking is not needed to read an immutable frozenset
     }
     else {
         // Locking is only required if the set refcount is greater than 1
