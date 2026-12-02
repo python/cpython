@@ -1,0 +1,7 @@
+Fix :mod:`asyncio` TLS transports getting stuck when the peer closes the
+connection while reading is paused, for example during
+:meth:`loop.sendfile() <asyncio.loop.sendfile>`.
+:meth:`~asyncio.BaseTransport.is_closing` now returns ``True``,
+:meth:`~asyncio.BaseTransport.close` completes, and ``sendfile()`` raises
+:exc:`ConnectionError` instead of reporting dropped data as sent. Patch by
+cornopaez and Tarik Džaka.

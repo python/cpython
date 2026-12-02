@@ -349,6 +349,41 @@ class SslProtoHandshakeTests(test_utils.TestCase):
         transport.write.assert_called_once_with(data)
         transport.resume_reading.assert_not_called()
 
+    @support.subTests("abort", [False, True])
+    def test_close_in_data_received_after_eof(self, abort):
+        # gh-161560: after EOF from the peer, the application may pause
+        # reading and close the transport, or abort it, while it is being
+        # passed what the peer sent before the EOF.  The flush must not
+        # then try to switch the state again.
+        class Protocol(asyncio.Protocol):
+            def connection_made(self, transport):
+                self.transport = transport
+
+            def data_received(self, data):
+                if abort:
+                    self.transport.abort()
+                else:
+                    self.transport.pause_reading()
+                    self.transport.close()
+
+        errors = []
+        self.loop.set_exception_handler(lambda loop, ctx: errors.append(ctx))
+        ssl_proto = self.ssl_protocol(proto=Protocol())
+        transport = self.connection_made(ssl_proto, do_handshake=mock.Mock())
+        ssl_proto._sslobj.read.side_effect = [b'data', ssl.SSLWantReadError]
+        app_transport = ssl_proto._app_transport
+
+        app_transport.pause_reading()
+        self.assertTrue(ssl_proto.eof_received())
+        app_transport.resume_reading()
+        test_utils.run_briefly(self.loop)
+        test_utils.run_briefly(self.loop)
+        self.assertEqual(errors, [])
+        if abort:
+            transport._force_close.assert_called_once_with(None)
+        else:
+            transport.close.assert_called_once_with()
+
 
 ##############################################################################
 # Start TLS Tests
