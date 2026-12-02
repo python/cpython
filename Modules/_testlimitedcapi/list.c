@@ -282,7 +282,7 @@ builder_extend(PyObject *self_raw, PyObject *iterable)
 
     if (iterable == NULL) {
         // Crash at runtime!
-        if (PyListBuilder_Extend(self->builder, iterable) < 0) {
+        if (PyListBuilder_Extend(self->builder, NULL) < 0) {
             return NULL;
         }
         Py_RETURN_NONE;
