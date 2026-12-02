@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import collections.abc
 import dataclasses
 import importlib.machinery
 import json
