@@ -1270,7 +1270,14 @@ PyCode_Addr2Location(PyCodeObject *co, int addrq,
     assert(addrq >= 0 && addrq < _PyCode_NBYTES(co));
     PyCodeAddressRange bounds;
     _PyCode_InitAddressRange(co, &bounds);
-    _PyCode_CheckLineNumber(addrq, &bounds);
+    if (_PyCode_CheckLineNumber(addrq, &bounds) < 0 && bounds.ar_start < 0) {
+        /* Empty line table. retreat() would read before the table. */
+        *start_line = *end_line = -1;
+        *start_column = *end_column = -1;
+        return 1;
+    }
+    /* The offset is past the table, or the entry was already consumed.
+       retreat() steps back onto the last parsed entry. */
     retreat(&bounds);
     advance_with_locations(&bounds, end_line, start_column, end_column);
     *start_line = bounds.ar_line;

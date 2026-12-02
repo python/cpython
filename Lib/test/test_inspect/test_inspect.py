@@ -587,15 +587,16 @@ class TestInterpreterStack(IsTestBase):
         self.assertEqual(frame3.positions, dis.Positions(18, 18, 8, 13))
 
     def test_stack_context_zero_keeps_positions(self):
-        # context=0 drops source lines. Column positions stay filled.
-        # The frame is this test function, so the filename is this module.
+        # context=0 drops source lines. The position is this call, not
+        # merely some position in the function.
+        expected_lineno = inspect.currentframe().f_lineno + 1
         stack = inspect.stack(0)
         top = stack[0]
         self.assertIsNone(top.code_context)
         self.assertIsNone(top.index)
         self.assertEqual(top.filename, __file__)
-        self.assertIn(tuple(top.positions),
-                      list(top.frame.f_code.co_positions()))
+        self.assertEqual(top.positions.lineno, expected_lineno)
+        self.assertEqual(top.positions.end_lineno, expected_lineno)
 
     def test_frame(self):
         args, varargs, varkw, locals = inspect.getargvalues(mod.fr)

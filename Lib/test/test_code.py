@@ -594,7 +594,6 @@ class CodeTest(unittest.TestCase):
         samples = [
             func.__code__,
             (lambda y: y).__code__,
-            func.__code__.replace(co_linetable=b''),
         ]
         for code in samples:
             lookups = (
@@ -626,6 +625,39 @@ class CodeTest(unittest.TestCase):
         self.assertRaises(ValueError, co_position_at, len(code.co_code))
         self.assertRaises(TypeError, co_position_at, None)
         self.assertRaises(OverflowError, co_position_at, 2**100)
+
+    def test_co_position_at_empty_linetable(self):
+        def func(x):
+            return x + 1
+
+        code = func.__code__.replace(co_linetable=b'')
+        self.assertGreater(len(code.co_code), 0)
+        self.assertEqual(list(code.co_positions()), [])
+        self.assertEqual(code._co_position_at(0), (None, None, None, None))
+
+    def test_co_position_at_offset_past_linetable(self):
+        def func(x):
+            return x + 1
+
+        # One location entry covers the first instruction only.
+        code = func.__code__.replace(co_linetable=b'\xe8\x00')
+        self.assertGreater(len(code.co_code), 2)
+        positions = list(code.co_positions())
+        self.assertEqual(len(positions), 1)
+        self.assertEqual(code._co_position_at(0), positions[0])
+        self.assertEqual(code._co_position_at(2), positions[0])
+
+    def test_get_code_position_without_position_at(self):
+        class Proxy:
+            def co_positions(self):
+                yield (1, 1, 0, 2)
+
+        proxy = Proxy()
+        self.assertIsNone(getattr(proxy, "_co_position_at", None))
+        self.assertEqual(inspect._get_code_position(proxy, 0), (1, 1, 0, 2))
+        self.assertEqual(traceback._get_code_position(proxy, 0), (1, 1, 0, 2))
+        self.assertRaises(StopIteration, inspect._get_code_position, proxy, 2)
+        self.assertRaises(StopIteration, traceback._get_code_position, proxy, 2)
 
     def test_code_equality(self):
         def f():
