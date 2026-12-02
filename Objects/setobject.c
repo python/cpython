@@ -541,6 +541,8 @@ actually be smaller than the old one.
 static int
 set_table_resize(PySetObject *so, Py_ssize_t minused)
 {
+    ASSERT_CAN_MODIFY_SET(so);
+
     setentry *oldtable, *newtable, *entry;
     Py_ssize_t oldmask = so->mask;
     Py_ssize_t oldsize = (size_t)oldmask + 1;
@@ -637,6 +639,8 @@ set_contains_entry(PySetObject *so, PyObject *key, Py_hash_t hash)
 static int
 set_discard_entry(PySetObject *so, PyObject *key, Py_hash_t hash)
 {
+    ASSERT_CAN_MODIFY_SET(so);
+
     setentry *entry;
     PyObject *old_key;
     int status = set_lookkey(so, key, hash, &entry);
