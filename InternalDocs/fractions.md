@@ -376,7 +376,7 @@ Consider fractions $a/b$ and $c/d$.
 
 Let $g = \gcd(b, d)$.  Then\
 $$\frac{a}{b} \pm \frac{c}{d} = \frac{a d \pm b c}{b d}
-=\frac{a \left(d/g\right) \pm c \left(b/g\right)}{\left(b d\right)/g}
+=\frac{a (d/g) \pm c (b/g)}{(b d)/g}
 =\frac{p}{q}$$
 
 Now, if $g > 1$, we're working with smaller integers.  Also,
@@ -386,24 +386,24 @@ Indeed, $b/g$ and $d/g$ share no common factors (they were
 removed) and $b$ is coprime with $a$ (since input fractions are
 in lowest terms), hence $b/g$ and $a$ are coprime.  By symmetry,
 $d/g$ and $c$ are coprime too.  Then\
-$$\gcd\left(p, b/g\right)
-=\gcd\left(a \left(d/g\right) \pm c \left(b/g\right), b/g\right)
-=\gcd\left(a \left(d/g\right), b/g\right) = 1$$
+$$\gcd(p, b/g)
+=\gcd(a (d/g) \pm c (b/g), b/g)
+=\gcd(a (d/g), b/g) = 1$$
 
 and similarly\
-$$\gcd\left(p, d/g\right) = \gcd\left(c\left(b/g\right), d/g\right) = 1$$
+$$\gcd(p, d/g) = \gcd(c(b/g), d/g) = 1$$
 
 The above allows us to optimize reduction of the result to lowest
 terms.  Indeed,\
-$$h = \gcd\left(p, q\right)
-=\gcd\left(p, \left(b/g\right)\left(d/g\right) g\right)
-=\gcd\left(p, g\right)$$
+$$h = \gcd(p, q)
+=\gcd(p, (b/g)(d/g) g)
+=\gcd(p, g)$$
 
 and\
 $$\frac{a}{b}\pm\frac{c}{d}
-=\frac{p/h}{\left(b/g\right)\left(d/g\right)\left(g/h\right)}
-=\frac{\left(a \left(d/g\right) \pm c \left(b/g\right) \right)/h}
-{\left(b/g\right)\left(d/h\right)}$$
+=\frac{p/h}{(b/g)(d/g)(g/h)}
+=\frac{(a (d/g) \pm c (b/g) )/h}
+{(b/g)(d/h)}$$
 
 is a normalized fraction.  This is useful because the unnormalized
 denominator $q$ could be much larger than $g$.
@@ -415,10 +415,10 @@ $g$ is a power of 2 and the unnormalized numerator $p$ is an odd integer.
 
 ## Multiplication
 
-Let $g = \gcd(a, d)$ and $h = \gcd\left(b, c\right)$, then\
+Let $g = \gcd(a, d)$ and $h = \gcd(b, c)$, then\
 $$\frac{a}{b}\times\frac{c}{d}
-=\frac{\left(a/g\right)\left(c/h\right)}
-{\left(d/g\right)\left(b/h\right)}$$
+=\frac{(a/g)(c/h)}
+{(d/g)(b/h)}$$
 
 Note that after divisions we're multiplying smaller integers.
 
@@ -428,7 +428,7 @@ in the denominator.
 
 Indeed, pick $a/g$.  It's coprime with $b/h$, because input
 fractions are in lowest terms.  It's also coprime with $d/g$,
-because common factors are removed by $g = \gcd\left(a, d\right)$.
+because common factors are removed by $g = \gcd(a, d)$.
 By symmetry, $c/h$ is also coprime with both factors in the denominator.
 
 As for addition/subtraction, we should special-case $g = 1$
