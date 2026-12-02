@@ -5254,6 +5254,27 @@ class _TestSharedMemory(BaseTestCase):
         finally:
             empty_sl.shm.unlink()
 
+    def test_shared_memory_ShareableList_empty_items(self):
+        # An empty str or bytes still needs a slot of its own: a zero-length
+        # slot overlaps the next item (or the metadata area), so storing a
+        # fixed-size value into it used to overwrite the following item, or
+        # to corrupt the packing formats and raise struct.error.
+        sl = shared_memory.ShareableList(['', b'', 42])
+        self.addCleanup(sl.shm.unlink)
+        try:
+            self.assertEqual(sl.format, '8s8sq')
+            self.assertEqual(list(sl), ['', b'', 42])
+            sl[0] = 7
+            sl[1] = 8
+            self.assertEqual(list(sl), [7, 8, 42])
+            sl[2] = ''
+            self.assertEqual(list(sl), [7, 8, ''])
+            # A trailing empty item must not run into the metadata area.
+            sl[2] = 3
+            self.assertEqual(list(sl), [7, 8, 3])
+        finally:
+            sl.shm.close()
+
     def test_shared_memory_ShareableList_unpackable_value(self):
         # Values of a supported type that cannot be packed must not leave
         # the newly created shared memory block behind.
