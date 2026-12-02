@@ -309,7 +309,7 @@ class BuildDetailsV1(SchemaBase, schema=(1, 0)):
                 continue
             value = getattr(obj, field.name)
             if isinstance(value, pathlib.Path):
-                changes[field.name] = value.resolve().relative_to(origin, walk_up=True)
+                changes[field.name] = pathlib.Path(os.path.relpath(value, origin))
             elif isinstance(value, SchemaBase):
                 changes[field.name] = self._relocate(value, origin)
         return dataclasses.replace(obj, **changes)
@@ -524,7 +524,7 @@ def generate(
         data = data.as_relocatable()
         # If relative_paths is enabled, we also make base_prefix relative.
         install_dir = pathlib.Path(install_path).parent
-        data.base_prefix = data.base_prefix.resolve().relative_to(install_dir.resolve(), walk_up=True)
+        data.base_prefix = pathlib.Path(os.path.relpath(data.base_prefix, install_dir))
 
     with open(output_path, 'w', encoding='utf-8') as f:
         f.write(data.as_json() + '\n')
