@@ -228,7 +228,7 @@ set_compare_entry_lock_held(PySetObject *so, setentry *table, setentry *entry,
 // doesn't help much for frozensets.
 static inline Py_ALWAYS_INLINE int
 set_compare_frozenset(PySetObject *so, setentry *table, setentry *ep,
-                                 PyObject *key, Py_hash_t hash)
+                      PyObject *key, Py_hash_t hash)
 {
     assert(PyFrozenSet_Check(so));
     PyObject *startkey = ep->key;
@@ -830,6 +830,8 @@ static PyObject *
 set_repr_impl(PySetObject *so)
 /*[clinic end generated code: output=5dfbb5e7f7c947ad input=f6743ec76163d7b3]*/
 {
+    ASSERT_SET_LOCKED(so);
+
     PyObject *result=NULL, *keys, *listrepr, *tmp;
     int status = Py_ReprEnter((PyObject*)so);
 
@@ -891,7 +893,6 @@ set_len(PyObject *self)
 static int
 set_merge_lock_held(PySetObject *so, PyObject *otherset)
 {
-    assert (PyAnySet_Check(so));
     ASSERT_CAN_MODIFY_SET(so);
     ASSERT_SET_LOCKED(otherset);
 
@@ -974,6 +975,8 @@ static PyObject *
 set_pop_impl(PySetObject *so)
 /*[clinic end generated code: output=4d65180f1271871b input=9296c84921125060]*/
 {
+    ASSERT_CAN_MODIFY_SET(so);
+
     /* Make sure the search finger is in bounds */
     setentry *entry = so->table + (so->finger & so->mask);
     setentry *limit = so->table + so->mask;
@@ -1507,6 +1510,8 @@ make_new_set_basetype(PyTypeObject *type, PyObject *iterable)
 static void
 _PyFrozenSet_MaybeUntrack(PyObject *op)
 {
+    assert(_PyObject_IsUniquelyReferenced(op));
+
     assert(op != NULL);
     // subclasses of a frozenset can generate reference cycles, so do not untrack
     if (!PyFrozenSet_CheckExact(op)) {
@@ -1816,6 +1821,9 @@ set_ior(PyObject *self, PyObject *other)
 static PyObject *
 set_intersection(PySetObject *so, PyObject *other)
 {
+    ASSERT_SET_LOCKED(so);
+    ASSERT_OTHER_LOCKED(other);
+
     PySetObject *result;
     PyObject *key, *it, *tmp;
     Py_hash_t hash;
@@ -2019,6 +2027,9 @@ static PyObject *
 set_isdisjoint_impl(PySetObject *so, PyObject *other)
 /*[clinic end generated code: output=273493f2d57c565e input=32f8dcab5e0fc7d6]*/
 {
+    ASSERT_SET_LOCKED(so);
+    ASSERT_OTHER_LOCKED(other);
+
     PyObject *key, *it, *tmp;
     int rv;
 
@@ -2181,6 +2192,8 @@ set_copy_and_difference_untracked(PySetObject *so, PyObject *other)
 static PyObject *
 set_difference_untracked(PySetObject *so, PyObject *other)
 {
+    ASSERT_SET_LOCKED(so);
+
     PyObject *result;
     PyObject *key;
     Py_hash_t hash;
