@@ -535,11 +535,12 @@ class UnixConsole(Console):
                     raise e
             del self.old_sigwinch
 
-        try:
-            old_sigcont = getattr(self, 'old_sigcont', signal.SIG_DFL)
-            signal.signal(signal.SIGCONT, old_sigcont)
-        except ValueError:
-            pass
+        if hasattr(self, "old_sigcont"):
+            try:
+                signal.signal(signal.SIGCONT, self.old_sigcont)
+            except ValueError:
+                pass
+            del self.old_sigcont
 
     def push_char(self, char: int | bytes) -> None:
         """
