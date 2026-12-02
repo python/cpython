@@ -5110,15 +5110,15 @@ class PdbTestColorize(unittest.TestCase):
         self.assertIn("\x1b", output.getvalue())
 
     def test_gen_colors(self):
-        # gen_colors() only needs _pyrepl.utils and the Pdb instance's do_*
-        # command checks; bypass PdbPyReplInput.__init__ so it does not
-        # require a TTY (or a working pyrepl input) to run.
-        import_module('_pyrepl.utils')
-
+        # Check availability at runtime: unlike an import-time skipIf, this
+        # sees a sys.stdout replaced by the test runner (for example when
+        # --junit-xml enables output buffering).
+        if not pdb._pyrepl_available():
+            self.skipTest("pyrepl is not available")
         p = pdb.Pdb()
-        pyrepl_input = pdb.PdbPyReplInput.__new__(pdb.PdbPyReplInput)
-        pyrepl_input.pdb_instance = p
-        gen_colors = pyrepl_input.gen_colors
+        if p.pyrepl_input is None:
+            self.skipTest("pyrepl input is not available")
+        gen_colors = p.pyrepl_input.gen_colors
 
         test_cases = [
             ("longlist", [((0, 7), "soft_keyword")]),
