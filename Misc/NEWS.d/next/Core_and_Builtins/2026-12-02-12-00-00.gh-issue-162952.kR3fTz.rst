@@ -1,0 +1,2 @@
+Fix an assertion failure in the compiler when removing a redundant jump
+made an unreachable empty block reachable.

@@ -646,6 +646,31 @@ class TestSpecifics(unittest.TestCase):
 
         compile(ast.fix_missing_locations(tree), "<file>", "exec")
 
+    def test_compile_fallthrough_to_unreachable_block_after_convert_pseudo_ops(self):
+        # See gh-162952
+        code=textwrap.dedent("""
+            while name_2:
+                break
+            else:
+                try:
+                    pass
+                finally:
+                    pass
+            lambda: 0
+            """)
+
+        tree = ast.parse(code)
+
+        # make all instruction locations the same to create redundancies
+        for node in ast.walk(tree):
+            if hasattr(node,"lineno"):
+                 del node.lineno
+                 del node.end_lineno
+                 del node.col_offset
+                 del node.end_col_offset
+
+        compile(ast.fix_missing_locations(tree), "<file>", "exec")
+
     def test_compile_ast(self):
         fname = __file__
         if fname.lower().endswith('pyc'):
