@@ -6833,17 +6833,10 @@ types, where they are relevant.  Some of these are not reported by the
 Integer string conversion length limitation
 ===========================================
 
-CPython has a global limit for converting between :class:`int` and :class:`str`
+Python has a global limit for converting between :class:`int` and :class:`str`
 to mitigate denial of service attacks. This limit *only* applies to decimal or
 other non-power-of-two number bases. Hexadecimal, octal, and binary conversions
 are unlimited. The limit can be configured.
-
-The :class:`int` type in CPython is an arbitrary length number stored in binary
-form (commonly known as a "bignum"). There exists no algorithm that can convert
-a string to a binary integer or a binary integer to a string in linear time,
-*unless* the base is a power of 2. Even the best known algorithms for base 10
-have sub-quadratic complexity. Converting a large value such as ``int('1' *
-500_000)`` can take over a second on a fast CPU.
 
 Limiting conversion size offers a practical way to avoid :cve:`2020-10735`.
 
@@ -6856,7 +6849,7 @@ When an operation would exceed the limit, a :exc:`ValueError` is raised:
 .. doctest::
 
    >>> import sys
-   >>> sys.set_int_max_str_digits(4300)  # Illustrative, this is the default.
+   >>> sys.set_int_max_str_digits(4300)  # Illustrative, the default for CPython.
    >>> _ = int('2' * 5432)
    Traceback (most recent call last):
    ...
@@ -6873,23 +6866,6 @@ When an operation would exceed the limit, a :exc:`ValueError` is raised:
    7144
    >>> assert int(hex(i_squared), base=16) == i*i  # Hexadecimal is unlimited.
 
-The default limit is 4300 digits as provided in
-:data:`sys.int_info.default_max_str_digits <sys.int_info>`.
-The lowest limit that can be configured is 640 digits as provided in
-:data:`sys.int_info.str_digits_check_threshold <sys.int_info>`.
-
-Verification:
-
-.. doctest::
-
-   >>> import sys
-   >>> assert sys.int_info.default_max_str_digits == 4300, sys.int_info
-   >>> assert sys.int_info.str_digits_check_threshold == 640, sys.int_info
-   >>> msg = int('578966293710682886880994035146873798396722250538762761564'
-   ...           '9252925514383915483333812743580549779436104706260696366600'
-   ...           '571186405732').to_bytes(53, 'big')
-   ...
-
 .. versionadded:: 3.11
 
 Affected APIs
@@ -6904,6 +6880,8 @@ and :class:`str` or :class:`bytes`:
 * ``repr(integer)``.
 * any other string conversion to base 10, for example ``f"{integer}"``,
   ``"{}".format(integer)``, or ``b"%d" % integer``.
+* :func:`exec`, :func:`eval` and :func:`compile`, where it limits
+  length of decimal integer literals.
 
 The limitations do not apply to functions with a linear algorithm:
 
