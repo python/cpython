@@ -290,7 +290,10 @@ class Stats:
                 max_name_len = len(func_std_string(newfunc))
             newcallers = {}
             for func2, caller in callers.items():
-                newcallers[func_strip_path(func2)] = caller
+                newcaller = func_strip_path(func2)
+                if newcaller in newcallers:
+                    caller = _add_caller_stats(newcallers[newcaller], caller)
+                newcallers[newcaller] = caller
 
             if newfunc in newstats:
                 newstats[newfunc] = add_func_stats(
@@ -609,6 +612,11 @@ def add_func_stats(target, source):
     return (cc+t_cc, nc+t_nc, tt+t_tt, ct+t_ct,
               add_callers(t_callers, callers))
 
+def _add_caller_stats(target, source):
+    if isinstance(source, tuple):  # cProfile
+        return tuple(i + j for i, j in zip(source, target))
+    return target + source  # profile
+
 def add_callers(target, source):
     """Combine two caller lists in a single list."""
     new_callers = {}
@@ -616,14 +624,8 @@ def add_callers(target, source):
         new_callers[func] = caller
     for func, caller in source.items():
         if func in new_callers:
-            if isinstance(caller, tuple):
-                # format used by cProfile
-                new_callers[func] = tuple(i + j for i, j in zip(caller, new_callers[func]))
-            else:
-                # format used by profile
-                new_callers[func] += caller
-        else:
-            new_callers[func] = caller
+            caller = _add_caller_stats(new_callers[func], caller)
+        new_callers[func] = caller
     return new_callers
 
 def count_calls(callers):

@@ -1,0 +1,2 @@
+Combine caller statistics when :meth:`pstats.Stats.strip_dirs` makes two
+callers indistinguishable.
