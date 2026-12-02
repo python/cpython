@@ -447,7 +447,7 @@ class CAPITest(unittest.TestCase):
 class ListBuilderTests(unittest.TestCase):
     def create_builder(self, size):
         # Test PyListBuilder_Create()
-        return _testcapi.PyListBuilder(size)
+        return _testlimitedcapi.PyListBuilder(size)
 
     def list_equal(self, result, expected):
         if not isinstance(expected, list):
@@ -487,6 +487,15 @@ class ListBuilderTests(unittest.TestCase):
             append(item)
         self.list_equal(builder.finish(), items)
 
+        # Methods only check for NULL in debug mode
+        if support.Py_DEBUG:
+            builder = self.create_builder(0)
+            append = getattr(builder, method)
+            with self.assertRaises(SystemError):
+                append(NULL)
+            append("after")
+            self.list_equal(builder.finish(), ["after"])
+
     def test_append(self):
         # Test PyListBuilder_Append()
         self.check_append('append')
@@ -514,7 +523,9 @@ class ListBuilderTests(unittest.TestCase):
         extend(items)
         self.list_equal(builder.finish(), items)
 
-        if method != 'extend' and support.Py_DEBUG:
+        # Methods only check for NULL items in debug mode
+        if support.Py_DEBUG:
+            # test tuple with a NULL item
             items = (object(), object(), NULL)
             builder = self.create_builder(0)
             extend = getattr(builder, method)
@@ -589,7 +600,7 @@ class ListBuilderTests(unittest.TestCase):
 
     def test_no_shrink(self):
         # PyListBuilder methods must not shrink the list before Finish()
-        list_get_allocated = _testcapi._list_get_allocated
+        get_allocated = _testcapi._list_get_allocated
 
         def check_allocated():
             self.assertEqual(builder.get_allocated(), alloc)
@@ -611,7 +622,7 @@ class ListBuilderTests(unittest.TestCase):
 
         result = builder.finish()
         self.list_equal(result, 'abcde')
-        self.assertEqual(list_get_allocated(result),
+        self.assertEqual(get_allocated(result),
                          self.compute_allocated(len(result)))
 
     def test_finish_shrink(self):

@@ -12,7 +12,7 @@
 #include "pycore_modsupport.h"    // _PyArg_NoKwnames()
 #include "pycore_object.h"        // _PyObject_GC_TRACK(), _PyDebugAllocatorStats()
 #include "pycore_pyatomic_ft_wrappers.h"
-#include "pycore_setobject.h"     // _PySet_NextEntry()
+#include "pycore_setobject.h"     // _PySet_NextEntryRef()
 #include "pycore_stackref.h"      // _Py_TryIncrefCompareStackRef()
 #include "pycore_tuple.h"         // _PyTuple_FromArraySteal()
 #include "pycore_typeobject.h"    // _Py_TYPE_VERSION_LIST
@@ -1374,6 +1374,14 @@ list_extend_fast(PyListObject *self, PyObject *iterable, int can_shrink)
     PyObject **dest = self->ob_item + m;
     for (Py_ssize_t i = 0; i < n; i++) {
         PyObject *o = src[i];
+#ifdef Py_DEBUG
+        if (o == NULL) {
+            Py_SET_SIZE(self, m + i);  // shrink the list
+            PyErr_Format(PyExc_SystemError,
+                         "%s: item #%zd is NULL", __func__, i);
+            return -1;
+        }
+#endif
         FT_ATOMIC_STORE_PTR_RELEASE(dest[i], Py_NewRef(o));
     }
     return 0;
@@ -1487,6 +1495,8 @@ list_extend_set(PyListObject *self, PySetObject *other, int can_shrink)
     PyObject *key;
     PyObject **dest = self->ob_item + m;
     while (_PySet_NextEntryRef((PyObject *)other, &setpos, &key, &hash)) {
+        // On _PySet_NextEntryRef() success, key cannot be NULL
+        assert(key != NULL);
         FT_ATOMIC_STORE_PTR_RELEASE(*dest, key);
         dest++;
     }
@@ -1515,6 +1525,8 @@ list_extend_dict(PyListObject *self, PyDictObject *dict, int which_item,
     PyObject *keyvalue[2];
     while (_PyDict_Next((PyObject *)dict, &pos, &keyvalue[0], &keyvalue[1], NULL)) {
         PyObject *obj = keyvalue[which_item];
+        // On _PyDict_Next() success, key and value cannot be NULL
+        assert(obj != NULL);
         Py_INCREF(obj);
         FT_ATOMIC_STORE_PTR_RELEASE(*dest, obj);
         dest++;
@@ -1543,6 +1555,9 @@ list_extend_dictitems(PyListObject *self, PyDictObject *dict, int can_shrink)
     Py_ssize_t i = 0;
     PyObject *key, *value;
     while (_PyDict_Next((PyObject *)dict, &pos, &key, &value, NULL)) {
+        // On _PyDict_Next() success, key and value cannot be NULL
+        assert(key != NULL);
+        assert(value != NULL);
         PyObject *item = _PyTuple_FromPair(key, value);
         if (item == NULL) {
             Py_SET_SIZE(self, m + i);
@@ -1559,7 +1574,10 @@ list_extend_dictitems(PyListObject *self, PyDictObject *dict, int can_shrink)
 
 // Implementation of list.extend() and PyListBuilder_Extend().
 // Force inlining to optimize "if (lock_self)" at build time.
-static Py_ALWAYS_INLINE int
+//
+// In debug mode, the function raises SystemError if iterable contains
+// a NULL item.
+static inline Py_ALWAYS_INLINE int
 _list_extend_impl(PyListObject *self, PyObject *iterable,
                   const int builder_api)
 {
@@ -1592,6 +1610,7 @@ _list_extend_impl(PyListObject *self, PyObject *iterable,
         }
     }
     else if (PyTuple_CheckExact(iterable)) {
+        // Similar to PyList_CheckExact() above, but don't lock iterable
         if (lock_self) {
             Py_BEGIN_CRITICAL_SECTION(self);
             res = list_extend_lock_held(self, iterable, can_shrink);
@@ -4596,7 +4615,8 @@ PyListBuilder_Finish(PyListBuilder *builder)
     PyObject **list_items = list->ob_item;
     for (Py_ssize_t index = 0; index < size; index++) {
         if (list_items[index] == NULL) {
-            PyErr_Format(PyExc_SystemError, "list item #%zd is NULL", index);
+            PyErr_Format(PyExc_SystemError,
+                         "%s: list item #%zd is NULL", __func__, index);
             Py_DECREF(list);
             return NULL;
         }
@@ -4637,8 +4657,16 @@ int
 PyListBuilder_AppendSteal(PyListBuilder *builder, PyObject *item)
 {
     assert(listbuilder_check_consistency(builder));
-    assert(item != NULL);
     PyListObject *list = _PyList_CAST(builder);
+
+#ifdef Py_DEBUG
+    if (item == NULL) {
+        PyErr_Format(PyExc_SystemError, "%s: item is NULL", __func__);
+        return -1;
+    }
+#else
+    assert(item != NULL);
+#endif
 
     Py_ssize_t index = Py_SIZE(list);
     if (index < list->allocated) {
@@ -4659,6 +4687,15 @@ PyListBuilder_AppendSteal(PyListBuilder *builder, PyObject *item)
 int
 PyListBuilder_Append(PyListBuilder *builder, PyObject *item)
 {
+#ifdef Py_DEBUG
+    if (item == NULL) {
+        PyErr_Format(PyExc_SystemError, "%s: item is NULL", __func__);
+        return -1;
+    }
+#else
+    assert(item != NULL);
+#endif
+
     return PyListBuilder_AppendSteal(builder, Py_NewRef(item));
 }
 
@@ -4743,7 +4780,8 @@ listbuilder_extend_array(PyListBuilder *builder,
 #ifdef Py_DEBUG
     for (Py_ssize_t index = 0; index < nitem; index++) {
         if (items[index] == NULL) {
-            PyErr_Format(PyExc_SystemError, "array item #%zd is NULL", index);
+            PyErr_Format(PyExc_SystemError,
+                         "%s: array item #%zd is NULL", __func__, index);
             goto error;
         }
     }
