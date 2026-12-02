@@ -1526,6 +1526,21 @@ class ArgsTestCase(BaseTestCase):
                                 testname)
         self.assertEqual(output.splitlines(), all_methods)
 
+    def test_list_cases_import_error(self):
+        # A test module which fails to import has no test case to list
+        code = textwrap.dedent("""
+            import unittest
+
+            class Tests(unittest.TestCase):
+                def test_method1(self):
+                    pass
+        """)
+        testname = self.create_test(code=code)
+        broken = self.create_test(code='import nonexistent_module')
+        output = self.run_tests('--list-cases', broken, testname)
+        self.assertEqual(output.splitlines(),
+                         ['%s.Tests.test_method1' % testname])
+
     @support.cpython_only
     def test_crashed(self):
         # Any code which causes a crash
