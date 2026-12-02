@@ -1141,7 +1141,7 @@ class TestCPyTime(CPyTimeTestCase, unittest.TestCase):
             _PyTime_FromSecondsObject,
             lambda secs: secs * SEC_TO_NS)
 
-        def seconds_to_time_t(seconds):
+        def seconds_to_pytime(seconds):
             floatpart, intpart = math.modf(seconds)
             t = int(intpart) * 10 ** 9
             ns = self.decimal_round(floatpart * float(10**9))
@@ -1149,7 +1149,7 @@ class TestCPyTime(CPyTimeTestCase, unittest.TestCase):
 
         self.check_float_rounding(
             _PyTime_FromSecondsObject,
-            seconds_to_time_t)
+            seconds_to_pytime)
 
         self.check_ratio_rounding(
             _PyTime_FromSecondsObject,
