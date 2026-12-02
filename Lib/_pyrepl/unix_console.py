@@ -503,7 +503,7 @@ class UnixConsole(Console):
 
         try:
             self.old_sigwinch = signal.signal(signal.SIGWINCH, self.__sigwinch)
-            signal.signal(signal.SIGCONT, self._sigcont_handler)
+            self.old_sigcont = signal.signal(signal.SIGCONT, self._sigcont_handler)
         except ValueError:
             pass
 
@@ -536,7 +536,8 @@ class UnixConsole(Console):
             del self.old_sigwinch
 
         try:
-            signal.signal(signal.SIGCONT, signal.SIG_DFL)
+            old_sigcont = getattr(self, 'old_sigcont', signal.SIG_DFL)
+            signal.signal(signal.SIGCONT, old_sigcont)
         except ValueError:
             pass
 
