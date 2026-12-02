@@ -140,12 +140,6 @@ System includes
    * ``<stdio.h>``
    * ``<stdlib.h>``
 
-.. note::
-
-   Since Python may define some pre-processor definitions which affect the standard
-   headers on some systems, you *must* include :file:`Python.h` before any standard
-   headers are included.
-
 
 Useful macros
 =============
@@ -935,7 +929,7 @@ use them.
              PY_SSIZE_T_MIN
 
    The limit values (largest positive one and smallest negative one,
-   respecitvely) of type :c:type:`Py_ssize_t`.
+   respectively) of type :c:type:`Py_ssize_t`.
 
 
 .. c:macro:: PY_DWORD_MAX

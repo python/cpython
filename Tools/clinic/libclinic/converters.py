@@ -1352,7 +1352,16 @@ class varpos_tuple_converter(VarPosCConverter):
     type = 'PyObject *'
     c_init_default = 'NULL'
 
+    @property
+    def borrowed(self) -> bool:
+        f = self.function
+        return (not f.fastcall and not f.vectorcall
+                # skip self, next is this converter
+                and list(f.parameters.values())[1].is_vararg())
+
     def cleanup(self) -> str:
+        if self.borrowed:
+            return ''
         return f"""Py_XDECREF({self.parser_name});\n"""
 
     def parse_vararg(self, *, pos_only: int, min_pos: int, max_pos: int,
@@ -1400,6 +1409,8 @@ class varpos_tuple_converter(VarPosCConverter):
                         goto exit;
                     }}}}
                     """
+            elif self.borrowed:
+                return f"{paramname} = args;\n"
             else:
                 return f"{paramname} = Py_NewRef(args);\n"
 
@@ -1437,7 +1448,7 @@ class VarKeywordCConverter(CConverter):
     def parse_arg(self, argname: str, displayname: str, *, limited_capi: bool) -> str | None:
         raise AssertionError('should never be called')
 
-    def parse_var_keyword(self) -> str:
+    def parse_var_keyword(self, *, stackargs: bool) -> str:
         raise NotImplementedError
 
 
@@ -1446,18 +1457,23 @@ class var_keyword_dict_converter(VarKeywordCConverter):
     c_init_default = 'NULL'
 
     def cleanup(self) -> str:
+        # Only the vectorcall builds a dict.
+        if not self.function.vectorcall:
+            return ''
         return f'Py_XDECREF({self.parser_name});\n'
 
-    def parse_var_keyword(self) -> str:
+    def parse_var_keyword(self, *, stackargs: bool) -> str:
+        # NULL when there are no keywords: no call allocates an empty dict.
         param_name = self.parser_name
-        return f"""
-            if (kwargs == NULL) {{{{
-                {param_name} = PyDict_New();
-                if ({param_name} == NULL) {{{{
-                    goto exit;
+        if stackargs:
+            return f"""
+                if (kwnames != NULL) {{{{
+                    {param_name} = _PyStack_AsDict(args + nargs, kwnames);
+                    if ({param_name} == NULL) {{{{
+                        goto exit;
+                    }}}}
                 }}}}
-            }}}}
-            else {{{{
-                {param_name} = Py_NewRef(kwargs);
-            }}}}
-            """
+                """
+        if not self.function.vectorcall:
+            return f"{param_name} = kwargs;\n"
+        return f"{param_name} = Py_XNewRef(kwargs);\n"
