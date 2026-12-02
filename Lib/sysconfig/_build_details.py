@@ -355,6 +355,9 @@ class BuildDetailsV1(SchemaBase, schema=(1, 0)):
             for key, value in sysconfig.get_paths().items()
         })
 
+        def make_path(value: str | None):
+            return pathlib.Path(value) if value else None
+
         LDLIBRARY = sysconfig.get_config_var('LDLIBRARY')
         LIBRARY = sysconfig.get_config_var('LIBRARY')
         PY3LIBRARY = sysconfig.get_config_var('PY3LIBRARY')
@@ -362,11 +365,11 @@ class BuildDetailsV1(SchemaBase, schema=(1, 0)):
         STATIC_LIBPYTHON = sysconfig.get_config_var('STATIC_LIBPYTHON')
         PYTHONFRAMEWORK = sysconfig.get_config_var('PYTHONFRAMEWORK')
 
-        LIBDIR = pathlib.Path(sysconfig.get_config_var('LIBDIR'))
-        INCLUDEPY = pathlib.Path(sysconfig.get_config_var('INCLUDEPY'))
-        PYTHONFRAMEWORKPREFIX = pathlib.Path(sysconfig.get_config_var('PYTHONFRAMEWORKPREFIX'))
-        LIBPC = pathlib.Path(sysconfig.get_config_var('LIBPC')) if sysconfig.get_config_var('LIBPC') else None
-        LIBPL = pathlib.Path(sysconfig.get_config_var('LIBPL')) if sysconfig.get_config_var('LIBPL') else None
+        LIBDIR = make_path(sysconfig.get_config_var('LIBDIR'))
+        INCLUDEPY = make_path(sysconfig.get_config_var('INCLUDEPY'))
+        PYTHONFRAMEWORKPREFIX = make_path(sysconfig.get_config_var('PYTHONFRAMEWORKPREFIX'))
+        LIBPC = make_path(sysconfig.get_config_var('LIBPC'))
+        LIBPL = make_path(sysconfig.get_config_var('LIBPL'))
 
         interpreter_name = 'python' + sysconfig.get_config_var('LDVERSION') + sysconfig.get_config_var('EXE')
 
