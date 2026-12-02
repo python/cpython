@@ -368,7 +368,7 @@ class CAPITest(unittest.TestCase):
 class ListBuilderTests(unittest.TestCase):
     def create_builder(self, size):
         # Test PyListBuilder_Create()
-        return _testcapi.PyListBuilder(size)
+        return _testlimitedcapi.PyListBuilder(size)
 
     def list_equal(self, result, expected):
         if not isinstance(expected, list):
