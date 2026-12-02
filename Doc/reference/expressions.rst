@@ -1173,7 +1173,7 @@ can be used in assignments::
 
    >>> def generator_function():
    ...     value = yield 123
-   ...     print("value of yield is", value)
+   ...     print("value of yield is:", value)
 
 At runtime, when using the basic iteration protocol (:keyword:`for` or
 :func:`next`), the value of a :keyword:`!yield` expression is ``None``::
@@ -1208,9 +1208,9 @@ For example::
 
    >>> iterator = adding_generator()
    >>> next(iterator)
-   "first number"
+   'first number'
    >>> iterator.send(1)
-   "second number"
+   'second number'
    >>> iterator.send(2)
    The sum is: 3
 
