@@ -863,7 +863,8 @@ determined by the C function. Special read-only attributes:
 * :attr:`!__doc__` is the function's documentation string, or ``None`` if
   unavailable. See :attr:`function.__doc__`.
 * :attr:`!__name__` is the function's name. See :attr:`function.__name__`.
-* :attr:`!__self__` is set to ``None`` (but see the next item).
+* :attr:`!__self__` is the module object the function was defined in or
+  ``None`` if unavailable.
 * :attr:`!__module__` is the name of
   the module the function was defined in or ``None`` if unavailable.
   See :attr:`function.__module__`.
@@ -1156,6 +1157,11 @@ Module objects also have the following special read-only attribute:
    The module's namespace as a dictionary object. Uniquely among the attributes
    listed here, :attr:`!__dict__` cannot be accessed as a global variable from
    within a module; it can only be accessed as an attribute on module objects.
+
+   Dictionary access does not resolve :ref:`lazy import proxies <lazy-imports>`.
+   This also applies to the dictionary that :func:`globals` returns.
+   See :class:`types.LazyImportType` for proxy detection and explicit
+   resolution.
 
    .. impl-detail::
 
@@ -2990,6 +2996,8 @@ explored include enum, logging, interface checking, automatic delegation,
 automatic property creation, proxies, frameworks, and automatic resource
 locking/synchronization.
 
+
+.. _customize-instance-subclass-checks:
 
 Customizing instance and subclass checks
 ----------------------------------------
