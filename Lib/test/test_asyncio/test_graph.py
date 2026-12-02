@@ -4,6 +4,7 @@ import sys
 import types
 import unittest
 from unittest import mock
+from test import support
 
 
 # To prevent a warning "test altered the execution environment"
@@ -877,6 +878,58 @@ class CallStackTestBase:
                     self.assertFalse(graph.awaited_by)
                 self.assertFalse(
                     asyncio.capture_call_graph(waiter, limit=0).awaited_by)
+
+    async def test_as_completed_discards_awaited_by_on_early_exit(self):
+        # gh-161766: an abandoned iterator must not stay in the
+        # awaited-by graph of the remaining futures.
+        async def fails():
+            raise OSError
+
+        async def first_result(aws):
+            for fut in asyncio.as_completed(aws):
+                try:
+                    return await fut
+                except OSError:
+                    break
+
+        async def first_done(aws):
+            async for fut in asyncio.as_completed(aws):
+                return fut
+
+        for consume in (first_result, first_done):
+            with self.subTest(consume=consume.__name__):
+                pending = asyncio.get_running_loop().create_future()
+                failed = asyncio.create_task(fails())
+                await consume([pending, failed])
+                support.gc_collect()
+                graph = asyncio.capture_call_graph(pending, limit=0)
+                self.assertFalse(graph.awaited_by)
+
+    async def test_as_completed_discards_awaited_by_when_caller_done(self):
+        # gh-161766: if the iterator is kept alive, the remaining edges
+        # are dropped when the task that iterated it finishes.
+        for get_next in (anext, next):
+            with self.subTest(iterator=get_next.__name__):
+                loop = asyncio.get_running_loop()
+                first, second = loop.create_future(), loop.create_future()
+                iterator = asyncio.as_completed([first, second])
+                consumer = asyncio.create_task(get_next(iterator))
+                await asyncio.sleep(0)
+                first.set_result(None)
+                await consumer
+                await asyncio.sleep(0)
+                graph = asyncio.capture_call_graph(second, limit=0)
+                self.assertFalse(graph.awaited_by)
+
+                # The edges come back when a task waits again.
+                consumer = asyncio.create_task(get_next(iterator))
+                await asyncio.sleep(0)
+                graph = asyncio.capture_call_graph(second, limit=0)
+                waiter, = graph.awaited_by
+                self.assertEqual([node.future for node in waiter.awaited_by],
+                                 [consumer])
+                second.set_result(None)
+                await consumer
 
     async def test_stack_task(self):
 

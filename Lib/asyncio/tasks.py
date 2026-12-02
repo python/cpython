@@ -581,17 +581,42 @@ class _AsCompletedIterator:
         self._timeout_handle = None
 
         loop = events.get_event_loop()
+        self._loop = loop
         todo = {ensure_future(aw, loop=loop) for aw in set(aws)}
-        self._waiter = loop.create_future()
-        for f in todo:
-            f.add_done_callback(self._handle_completion)
-            futures.future_add_to_awaited_by(f, self._waiter)
-        if todo and timeout is not None:
-            self._timeout_handle = (
-                loop.call_later(timeout, self._handle_timeout)
-            )
         self._todo = todo
         self._todo_left = len(todo)
+        self._waiter = loop.create_future()
+        self._waiting = 0
+        self._callers = set()
+        self._edges_dropped = False
+        # Callbacks hold only a weak reference, so that an abandoned
+        # iterator can be collected and drop its awaited-by edges.
+        self_ref = weakref.ref(self)
+        self._completion_cb = functools.partial(
+            _as_completed_callback, self_ref, '_handle_completion')
+        self._caller_done_cb = functools.partial(
+            _as_completed_callback, self_ref, '_handle_caller_done')
+        for f in todo:
+            f.add_done_callback(self._completion_cb)
+            futures.future_add_to_awaited_by(f, self._waiter)
+        if todo and timeout is not None:
+            self._timeout_handle = loop.call_later(
+                timeout, _as_completed_callback, self_ref, '_handle_timeout')
+
+    def __del__(self):
+        todo = getattr(self, '_todo', None)
+        if not todo:
+            return
+        # The GC may call this from any thread.
+        loop = self._loop
+        if events._get_running_loop() is loop:
+            _as_completed_discard_edges(todo, self._waiter)
+        else:
+            try:
+                loop.call_soon_threadsafe(
+                    _as_completed_discard_edges, todo, self._waiter)
+            except RuntimeError:
+                pass  # The loop is closed.
 
     def __aiter__(self):
         return self
@@ -615,7 +640,7 @@ class _AsCompletedIterator:
 
     def _handle_timeout(self):
         for f in self._todo:
-            f.remove_done_callback(self._handle_completion)
+            f.remove_done_callback(self._completion_cb)
             futures.future_discard_from_awaited_by(f, self._waiter)
             self._done.put_nowait(None)  # Sentinel for _wait_for_one().
         self._todo.clear()  # Can't do todo.remove(f) in the loop.
@@ -629,26 +654,59 @@ class _AsCompletedIterator:
         if not self._todo and self._timeout_handle is not None:
             self._timeout_handle.cancel()
 
+    def _handle_caller_done(self, task):
+        # A task that iterated us is done.  Unless another task is waiting,
+        # the caller may have stopped iterating early: drop the edges until
+        # a task waits again.
+        if not self._waiting and not self._edges_dropped:
+            _as_completed_discard_edges(self._todo, self._waiter)
+            self._edges_dropped = True
+
     async def _wait_for_one(self, resolve=False):
         # Wait for the next future to be done and return it unless resolve is
         # set, in which case return either the result of the future or raise
         # an exception.
-        edge_added = False
+        cur_task = None
         try:
-            cur_task = current_task() if self._done.empty() else None
-            futures.future_add_to_awaited_by(self._waiter, cur_task)
-            edge_added = True
+            if self._done.empty():
+                cur_task = current_task()
+            if cur_task is not None:
+                if self._edges_dropped:
+                    self._edges_dropped = False
+                    for f in self._todo:
+                        futures.future_add_to_awaited_by(f, self._waiter)
+                if cur_task not in self._callers:
+                    self._callers.add(cur_task)
+                    cur_task.add_done_callback(self._caller_done_cb)
+                futures.future_add_to_awaited_by(self._waiter, cur_task)
+                self._waiting += 1
             f = await self._done.get()
         except:
             self._todo_left += 1
             raise
         finally:
-            if edge_added:
+            if cur_task is not None:
+                self._waiting -= 1
                 futures.future_discard_from_awaited_by(self._waiter, cur_task)
         if f is None:
             # Dummy value from _handle_timeout().
             raise exceptions.TimeoutError
-        return f.result() if resolve else f
+        if not resolve:
+            return f
+        # Don't let the traceback of f's exception keep the iterator alive.
+        del self
+        return f.result()
+
+
+def _as_completed_callback(iterator_ref, name, *args):
+    iterator = iterator_ref()
+    if iterator is not None:
+        getattr(iterator, name)(*args)
+
+
+def _as_completed_discard_edges(todo, waiter):
+    for f in todo:
+        futures.future_discard_from_awaited_by(f, waiter)
 
 
 def as_completed(fs, *, timeout=None):

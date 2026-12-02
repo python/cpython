@@ -1,0 +1,3 @@
+Fix :func:`asyncio.as_completed` leaving the remaining awaitables in the
+call graph as awaited by its iterator after the caller stops iterating
+early.
