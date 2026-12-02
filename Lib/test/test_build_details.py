@@ -1,3 +1,4 @@
+import importlib.machinery
 import json
 import os
 import os.path
@@ -11,26 +12,6 @@ import sysconfig._build_details as build_details
 import tempfile
 
 from test.support import is_android, is_apple_mobile, is_wasm32, os_helper
-
-BASE_PATH = Path(
-    __file__,  # Lib/test/test_build_details.py
-    '..',  # Lib/test
-    '..',  # Lib
-    '..',  # <src/install dir>
-).resolve()
-MODULE_PATH = BASE_PATH / 'Tools' / 'build' / 'generate-build-details.py'
-
-try:
-    # Import "generate-build-details.py" as "generate_build_details"
-    spec = importlib.util.spec_from_file_location(
-        "generate_build_details", MODULE_PATH
-    )
-    generate_build_details = importlib.util.module_from_spec(spec)
-    sys.modules["generate_build_details"] = generate_build_details
-    spec.loader.exec_module(generate_build_details)
-except (FileNotFoundError, ImportError):
-    generate_build_details = None
-
 
 class FormatTestsBase:
     @property
@@ -257,21 +238,26 @@ class BuildDetailsRelativePathsTests(unittest.TestCase):
 
         self.check_relative_paths(data_abs_path, data_rel_path)
 
-    def test_round_trip_with_config_file_path(self, mock_open):
+    def test_round_trip_with_config_file_path(self):
         data_abs_path = self.build_details_absolute_paths
         base_prefix = data_abs_path['base_prefix']
+        config_dir = os.path.join(base_prefix, 'lib', 'python3.X')
 
-        with tempfile.TemporaryDirectory() as config_dir:
-            out_file = os.path.join(config_dir, 'build-details.json')
-            build_details.generate(out_file)
+        with tempfile.TemporaryDirectory() as temp_dir:
+            out_file = os.path.join(temp_dir, 'build-details.json')
+            build_details.generate(
+                output_path=out_file,
+                install_path=os.path.join(config_dir, 'build-details.json'),
+                relative_paths=True
+            )
 
-            with open(data_rel_path) as f:
+            with open(out_file) as f:
                 data_rel_path = json.loads(f.read())
 
-            # base_prefix is relative to the config file's directory...
-            self.assertEqual(data_rel_path['base_prefix'], os.path.relpath(out_file, base_prefix))
-            # ...while the other paths are still relative to base_prefix.
-            self.check_relative_paths(data_abs_path, data_rel_path)
+        # base_prefix is relative to the config file's directory...
+        self.assertEqual(data_rel_path['base_prefix'], os.path.join('.', '..', '..'))
+        # ...while the other paths are still relative to base_prefix.
+        self.check_relative_paths(data_abs_path, data_rel_path)
 
     def check_relative_paths(self, data_abs_path, data_rel_path):
         base_prefix = data_abs_path['base_prefix']
@@ -331,17 +317,15 @@ def generate_data(**config_vars):
     return json.loads(data)
 
 
-@unittest.skipIf(
-    generate_build_details is None,
-    "Failed to import generate-build-details"
-)
 @unittest.skipIf(os.name != 'posix', 'Feature only implemented on POSIX')
 class BuildDetailsTargetTests(unittest.TestCase):
     """Values that must come from the target configuration (gh-136267)."""
 
     def test_native_extension_suffixes(self):
-        self.assertEqual(generate_build_details.get_extension_suffixes(),
-                         importlib.machinery.EXTENSION_SUFFIXES)
+        self.assertEqual(
+            build_details.BuildDetails.from_interpreter().suffixes.extensions,
+            importlib.machinery.EXTENSION_SUFFIXES,
+        )
 
     def test_free_threaded_debug(self):
         # A GIL-enabled release build Python generating for this target
@@ -371,22 +355,17 @@ class BuildDetailsTargetTests(unittest.TestCase):
         self.assertNotIn('extensions', data['suffixes'])
         self.assertNotIn('extension_suffix', data['abi'])
         self.assertNotIn('stable_abi_suffix', data['abi'])
-        self.assertFalse(
-            data['implementation']['supports_isolated_interpreters'])
+        self.assertFalse(data['implementation']['supports_isolated_interpreters'])
 
 
-@unittest.skipIf(
-    generate_build_details is None,
-    "Failed to import generate-build-details"
-)
 class BuildDetailsVersionTests(unittest.TestCase):
     def test_native(self):
-        version_info = generate_build_details.get_version_info()
-        self.assertEqual(version_info,
-                         generate_build_details.version_info_to_dict(
-                             sys.version_info))
-        self.assertEqual(generate_build_details.hexversion(version_info),
-                         sys.hexversion)
+        data = build_details.BuildDetails.from_interpreter()
+        self.assertEqual(
+            data.language.version_info,
+            build_details.VersionInfo.from_object(sys.version_info),
+        )
+        self.assertEqual(data.implementation.hexversion, sys.hexversion)
 
     def test_patchlevel(self):
         patchlevel_h = os.path.join(os_helper.TESTFN, 'patchlevel.h')
@@ -402,21 +381,24 @@ class BuildDetailsVersionTests(unittest.TestCase):
                 #define PY_RELEASE_SERIAL       2
                 #define PY_VERSION              "3.99.7rc2"
             '''))
-        with mock.patch.object(generate_build_details, 'PATCHLEVEL_H',
-                               patchlevel_h):
-            version_info = generate_build_details.get_version_info()
-        self.assertEqual(version_info, {
-            'major': 3, 'minor': 99, 'micro': 7,
-            'releaselevel': 'candidate', 'serial': 2,
-        })
-        self.assertEqual(generate_build_details.hexversion(version_info),
-                         0x036307c2)
+
+        version_info_from_patchlevel = build_details.VersionInfo._from_patchlevel
+
+        def patched_version_info_from_patchlevel(path):
+            return version_info_from_patchlevel(patchlevel_h)
+
+        with unittest.mock.patch(
+            'sysconfig._build_details.VersionInfo._from_patchlevel',
+            patched_version_info_from_patchlevel,
+        ):
+            data = build_details.BuildDetails.from_interpreter()
+
+        self.assertEqual(data.language.version_info, build_details.VersionInfo(
+            major=3, minor=99, micro=7, releaselevel='candidate', serial=2,
+        ))
+        self.assertEqual(data.implementation.hexversion, 0x036307c2)
 
 
-@unittest.skipIf(
-    generate_build_details is None,
-    "Failed to import generate-build-details"
-)
 @unittest.skipIf(os.name != 'posix', 'Feature only implemented on POSIX')
 @unittest.skipIf(is_wasm32, 'Feature not available on WebAssembly builds')
 class BuildDetailsLibpythonTests(unittest.TestCase):
