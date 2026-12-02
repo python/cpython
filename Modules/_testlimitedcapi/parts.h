@@ -24,6 +24,8 @@
 #  error "Py_BUILD_CORE macro must not be defined"
 #endif
 
+#define MODULE_NAME "_testlimitedcapi"
+
 // Definition (and token) of the _testlimitedcapi module
 extern PyModuleDef _Py_TestLimitedCAPI_ModuleDef;
 
