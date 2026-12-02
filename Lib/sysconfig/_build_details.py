@@ -17,6 +17,9 @@ import types
 from typing import Any, Callable, ClassVar, Literal, NoDefault, Self, Type
 
 
+_RELEASE_LEVELS = {0xA: 'alpha', 0xB: 'beta', 0xC: 'candidate', 0xF: 'final'}
+
+
 # Types
 
 
@@ -85,6 +88,24 @@ class VersionInfo(typing.NamedTuple):
     @classmethod
     def from_object(cls, obj: object) -> VersionInfo:
         return cls(obj.major, obj.minor, obj.micro, obj.releaselevel, obj.serial)
+
+    @classmethod
+    def _from_patchlevel(cls, path: _PathType) -> VersionInfo:
+        import re
+
+        with open(path) as f:
+            patchlevel = f.read()
+
+        defines = dict(re.findall(r'^#define\s+(PY_\w+)\s+(\S+)', patchlevel, re.M))
+        # PY_RELEASE_LEVEL is defined as another macro, e.g. PY_RELEASE_LEVEL_ALPHA.
+        level = int(defines[defines['PY_RELEASE_LEVEL']], 16)
+        return cls(
+            int(defines['PY_MAJOR_VERSION']),
+            int(defines['PY_MINOR_VERSION']),
+            int(defines['PY_MICRO_VERSION']),
+            _RELEASE_LEVELS[level],
+            int(defines['PY_RELEASE_SERIAL']),
+        )
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -349,6 +370,13 @@ class BuildDetailsV1(SchemaBase, schema=(1, 0)):
 
         interpreter_name = 'python' + sysconfig.get_config_var('LDVERSION') + sysconfig.get_config_var('EXE')
 
+        # XXX: Workaround for cross compilation — if running from the build
+        #      directory, build version_info from pathlevel.h.
+        if sysconfig.is_python_build():
+            version_info = VersionInfo._from_patchlevel(default_scheme_paths.include / 'patchlevel.h')
+        else:
+            version_info = VersionInfo.from_object(sys.version_info)
+
         data = types.SimpleNamespace()
 
         data.base_prefix = sysconfig.get_config_var('installed_base')
@@ -356,16 +384,44 @@ class BuildDetailsV1(SchemaBase, schema=(1, 0)):
         data.platform = sysconfig.get_platform()
         data.language = LanguageV1(
             version=sysconfig.get_python_version(),
-            version_info=VersionInfo.from_object(sys.version_info),
+            # XXX: Workaround for cross compilation. Ideally this should be
+            #      split into a separate API (eg. from_data).
+            version_info=version_info,
+            #version_info=VersionInfo.from_object(sys.version_info),
         )
         data.implementation = Implementation.from_object(sys.implementation)
         data.abi = ABIV1(
-            flags=tuple(sys.abiflags),
+            # XXX: Workaround for cross compilation. Ideally this should be
+            #      split into a separate API (eg. from_data).
+            flags=tuple(sysconfig.get_config_var('ABIFLAGS')),
+            #flags=tuple(sys.abiflags),
         )
         data.libpython = LibpythonV1()
         data.suffixes = SuffixesV1.from_interpreter()
         data.c_api = CAPIV1(
             headers=INCLUDEPY,
+        )
+
+        # XXX: Workaround for cross compilation — override values based on
+        #      sysconfig.get_config_var(s). Ideally, this should be provided by
+        #      a different API instead (eg. from_data).
+        if '_multiarch' in vars(data.implementation):
+            data.implementation._multiarch = sysconfig.get_config_var('MULTIARCH')
+        if 'supports_isolated_interpreters' in vars(data.implementation):
+            # Mirrors Python/sysmodule.c.
+            data.implementation.supports_isolated_interpreters = (
+                sysconfig.get_config_var('MACHDEP') not in ('wasi', 'emscripten')
+            )
+        # XXX: Workaround for cross compilation — override hexversion with the
+        #      values from the version_info computed above, as it might not
+        #      match sys.version_info.
+        level = {name: value for value, name in _RELEASE_LEVELS.items()}
+        data.implementation.hexversion = int(
+            version_info.major << 24
+            | version_info.minor << 16
+            | version_info.micro << 8
+            | level[version_info.releaselevel] << 4
+            | version_info.serial
         )
 
         if os.name == 'posix':
@@ -401,16 +457,17 @@ class BuildDetailsV1(SchemaBase, schema=(1, 0)):
         #
         # We only want to set abi.extension_suffix and stable_abi_suffix if
         # extension modules are supported.
-        if has_dynamic_library:
+        if data.suffixes.extensions:
             data.abi.extension_suffix = sysconfig.get_config_var('EXT_SUFFIX')
 
             # EXTENSION_SUFFIXES has been constant for a long time, and currently we
             # don't have a better information source to find the stable ABI suffix.
-            for suffix in importlib.machinery.EXTENSION_SUFFIXES:
+            for suffix in data.suffixes.extensions:
                 if suffix.startswith('.abi'):
                     data.abi.stable_abi_suffix = suffix
                     break
 
+        if has_dynamic_library:
             data.libpython.dynamic = dynamic_library_dir / LDLIBRARY
             # FIXME: Not sure if windows has a different dll for the stable ABI, and
             #        even if it does, currently we don't have a way to get its name.
