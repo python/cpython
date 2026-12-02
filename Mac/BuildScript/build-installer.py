@@ -246,9 +246,9 @@ def library_recipes():
 
     result.extend([
           dict(
-              name="OpenSSL 3.5.9",
-              url="https://github.com/openssl/openssl/releases/download/openssl-3.5.9/openssl-3.5.9.tar.gz",
-              checksum="603f5602e2eef00d77fbd429d34dcd5822bb301757a1bc9cdb24c670f1eb859a",
+              name="OpenSSL 3.5.10",
+              url="https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz",
+              checksum="809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03",
               buildrecipe=build_universal_openssl,
               configure=None,
               install=None,
@@ -1553,7 +1553,7 @@ def buildInstaller():
     # Zap all compiled files
     for dirpath, _, filenames in os.walk(os.path.join(WORKDIR, '_root')):
         for fn in filenames:
-            if fn.endswith('.pyc') or fn.endswith('.pyo'):
+            if fn.endswith('.pyc'):
                 os.unlink(os.path.join(dirpath, fn))
 
     outdir = os.path.join(WORKDIR, 'installer')

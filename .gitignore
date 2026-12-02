@@ -17,9 +17,9 @@
 *.orig
 *.pyc
 *.pyd
-*.pyo
 *.rej
 *.swp
+*.pickle
 *~
 *.gc??
 *.profclang?
