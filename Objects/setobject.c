@@ -111,10 +111,11 @@ ASSERT_CAN_READ_SET(PyObject *so)
 }
 #define ASSERT_CAN_READ_SET(so) ASSERT_CAN_READ_SET(_PyObject_CAST(so))
 
+// Check if it's safe to read the "other" object (method second argument).
 // Check if an object critical section is locked, except if the object
 // is a frozenset or a frozendict.
 static inline void
-ASSERT_OTHER_LOCKED(PyObject *op)
+ASSERT_CAN_READ_OTHER(PyObject *op)
 {
     if (PyFrozenSet_CheckExact(op) || PyFrozenDict_CheckExact(op)) {
         // Locking is not needed to use an immutable frozenset or frozendict
@@ -124,7 +125,7 @@ ASSERT_OTHER_LOCKED(PyObject *op)
         _Py_CRITICAL_SECTION_ASSERT_OBJECT_LOCKED(op);
     }
 }
-#define ASSERT_OTHER_LOCKED(op) ASSERT_OTHER_LOCKED(_PyObject_CAST(op))
+#define ASSERT_CAN_READ_OTHER(op) ASSERT_CAN_READ_OTHER(_PyObject_CAST(op))
 
 
 #ifdef Py_GIL_DISABLED
@@ -1289,7 +1290,7 @@ set_update_dict_lock_held(PySetObject *so, PyObject *other)
 {
     ASSERT_CAN_MODIFY_SET(so);
     assert(PyAnyDict_CheckExact(other));
-    ASSERT_OTHER_LOCKED(other);
+    ASSERT_CAN_READ_OTHER(other);
 
     /* Do one big resize at the start, rather than
     * incrementally resizing as we insert new keys.  Expect
@@ -1821,7 +1822,7 @@ static PyObject *
 set_intersection(PySetObject *so, PyObject *other)
 {
     ASSERT_CAN_READ_SET(so);
-    ASSERT_OTHER_LOCKED(other);
+    ASSERT_CAN_READ_OTHER(other);
 
     PySetObject *result;
     PyObject *key, *it, *tmp;
@@ -2027,7 +2028,7 @@ set_isdisjoint_impl(PySetObject *so, PyObject *other)
 /*[clinic end generated code: output=273493f2d57c565e input=32f8dcab5e0fc7d6]*/
 {
     ASSERT_CAN_READ_SET(so);
-    ASSERT_OTHER_LOCKED(other);
+    ASSERT_CAN_READ_OTHER(other);
 
     PyObject *key, *it, *tmp;
     int rv;
@@ -2089,7 +2090,7 @@ static int
 set_difference_update_internal(PySetObject *so, PyObject *other)
 {
     ASSERT_CAN_MODIFY_SET(so);
-    ASSERT_OTHER_LOCKED(other);
+    ASSERT_CAN_READ_OTHER(other);
 
     if ((PyObject *)so == other)
         return set_clear_internal((PyObject*)so);
@@ -2348,7 +2349,7 @@ set_symmetric_difference_update_dict(PySetObject *so, PyObject *other)
 {
     ASSERT_CAN_MODIFY_SET(so);
     assert(PyAnyDict_CheckExact(other));
-    ASSERT_OTHER_LOCKED(other);
+    ASSERT_CAN_READ_OTHER(other);
 
     Py_ssize_t pos = 0;
     PyObject *key, *value;
