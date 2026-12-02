@@ -48,6 +48,11 @@ pysqlite_statement_create(pysqlite_Connection *connection, PyObject *sql)
         return NULL;
     }
 
+#ifdef Py_GIL_DISABLED
+    // Bound the number of statements waiting to be finalized.
+    pysqlite_pending_stmts_finalize(connection->pending_stmts);
+#endif
+
     sqlite3 *db = connection->db;
     int max_length = sqlite3_limit(db, SQLITE_LIMIT_SQL_LENGTH, -1);
     if (size > max_length) {
@@ -98,6 +103,12 @@ pysqlite_statement_create(pysqlite_Connection *connection, PyObject *sql)
 
     self->st = stmt;
     self->is_dml = is_dml;
+#ifdef Py_GIL_DISABLED
+    assert(connection->pending_stmts != NULL);
+    self->pending = connection->pending_stmts;
+    _Py_atomic_add_ssize(&self->pending->refcnt, 1);
+    self->next_pending = NULL;
+#endif
 
     PyObject_GC_Track(self);
     return self;
@@ -111,6 +122,8 @@ error:
     }
     return NULL;
 }
+
+#ifndef Py_GIL_DISABLED
 
 static void
 stmt_dealloc(PyObject *op)
@@ -133,6 +146,168 @@ stmt_dealloc(PyObject *op)
     tp->tp_free(self);
     Py_DECREF(tp);
 }
+
+#else  // Py_GIL_DISABLED
+
+/*
+ * Finalizing a statement needs the mutex of its database connection.  If
+ * another thread is using the connection, that mutex can be held for a long
+ * time: for example, while sqlite3_step() waits in the busy handler for a
+ * file lock.  If the thread that deallocates the statement is the one holding
+ * that file lock (through another connection), blocking on the mutex stalls
+ * both threads until the busy timeout expires.  On the free-threaded build
+ * this happens in normal use: when a thread that does not own the statement
+ * drops the last reference (e.g. evicts it from the statement cache), the
+ * decref is queued and the owning thread deallocates the statement later, at
+ * an arbitrary point.  So stmt_dealloc() must not wait for the mutex.
+ *
+ * Instead, the dead statement is put on a list shared with the connection and
+ * is finalized only if the mutex can be taken without blocking.  Statements
+ * left on the list are finalized the next time the connection prepares or
+ * executes a statement, or when it is closed.  Delaying sqlite3_finalize() is
+ * harmless: the statement has normally been reset already and holds no locks.
+ */
+
+pysqlite_pending_stmts *
+pysqlite_pending_stmts_new(void)
+{
+    pysqlite_pending_stmts *pending = PyMem_Calloc(1, sizeof(*pending));
+    if (pending == NULL) {
+        PyErr_NoMemory();
+        return NULL;
+    }
+    pending->refcnt = 1;
+    return pending;
+}
+
+static void
+pending_stmts_decref(pysqlite_pending_stmts *pending)
+{
+    if (_Py_atomic_add_ssize(&pending->refcnt, -1) == 1) {
+        assert(pending->head == NULL);
+        PyMem_Free(pending);
+    }
+}
+
+/* Finalize a dead statement and free it.  If 'mutex' is not NULL, it is the
+ * mutex of the statement's database, held by the caller; it is released. */
+static void
+stmt_destroy(pysqlite_Statement *self, sqlite3_mutex *mutex)
+{
+    PyTypeObject *tp = Py_TYPE(self);
+    int rc;
+    // Release the database mutex before re-attaching the thread state: a
+    // thread waiting for that mutex may be attached.
+    Py_BEGIN_ALLOW_THREADS
+    rc = sqlite3_finalize(self->st);
+    sqlite3_mutex_leave(mutex);
+    Py_END_ALLOW_THREADS
+    self->st = NULL;
+    if (rc != SQLITE_OK) {
+        pysqlite_state *state = PyType_GetModuleState(tp);
+        PyErr_SetString(state->InternalError, "cannot finalize statement");
+        PyErr_FormatUnraisable("Exception ignored in stmt_dealloc()");
+    }
+    pending_stmts_decref(self->pending);
+    tp->tp_free(self);
+    Py_DECREF(tp);
+}
+
+static void
+stmt_destroy_list(pysqlite_Statement *head)
+{
+    while (head != NULL) {
+        pysqlite_Statement *next = head->next_pending;
+        stmt_destroy(head, NULL);
+        head = next;
+    }
+}
+
+/* Finalize the statements waiting on the list.  The caller must be using the
+ * connection, so that waiting for the database mutex is fine. */
+void
+pysqlite_pending_stmts_finalize(pysqlite_pending_stmts *pending)
+{
+    if (_Py_atomic_load_ptr_relaxed(&pending->head) == NULL) {
+        return;
+    }
+    PyMutex_Lock(&pending->mutex);
+    pysqlite_Statement *head = pending->head;
+    _Py_atomic_store_ptr_relaxed(&pending->head, NULL);
+    PyMutex_Unlock(&pending->mutex);
+    stmt_destroy_list(head);
+}
+
+/* Called when the connection is closed: finalize the waiting statements and
+ * drop the connection's reference.  After that nothing can hold the database
+ * mutex for long, so statements deallocated later are finalized directly. */
+void
+pysqlite_pending_stmts_close(pysqlite_pending_stmts *pending)
+{
+    PyMutex_Lock(&pending->mutex);
+    pending->closed = 1;
+    pysqlite_Statement *head = pending->head;
+    _Py_atomic_store_ptr_relaxed(&pending->head, NULL);
+    PyMutex_Unlock(&pending->mutex);
+    stmt_destroy_list(head);
+    pending_stmts_decref(pending);
+}
+
+static void
+stmt_dealloc(PyObject *op)
+{
+    pysqlite_Statement *self = _pysqlite_Statement_CAST(op);
+    PyObject_GC_UnTrack(op);
+
+    pysqlite_pending_stmts *pending = self->pending;
+    if (self->st == NULL) {
+        // Empty statement (no SQL): nothing to finalize.
+        stmt_destroy(self, NULL);
+        return;
+    }
+    PyMutex_Lock(&pending->mutex);
+    if (pending->closed) {
+        PyMutex_Unlock(&pending->mutex);
+        stmt_destroy(self, NULL);
+        return;
+    }
+    // Keep the list alive for the loop below.  This must be done before the
+    // statement is put on the list: once it is there, another thread can
+    // destroy it and close the connection, dropping the last references.
+    _Py_atomic_add_ssize(&pending->refcnt, 1);
+    self->next_pending = pending->head;
+    _Py_atomic_store_ptr_relaxed(&pending->head, self);
+    PyMutex_Unlock(&pending->mutex);
+
+    // Finalize the statements on the list (normally just this one) for as
+    // long as the database mutex is free.  Taking the list lock again after
+    // each one also picks up statements added by threads that found the
+    // database mutex held by us.
+    for (;;) {
+        PyMutex_Lock(&pending->mutex);
+        pysqlite_Statement *stmt = pending->head;
+        sqlite3_mutex *mutex = NULL;
+        if (stmt != NULL) {
+            // The database stays valid while the statement is on the list.
+            mutex = sqlite3_db_mutex(sqlite3_db_handle(stmt->st));
+            if (sqlite3_mutex_try(mutex) == SQLITE_OK) {
+                _Py_atomic_store_ptr_relaxed(&pending->head,
+                                             stmt->next_pending);
+            }
+            else {
+                stmt = NULL;
+            }
+        }
+        PyMutex_Unlock(&pending->mutex);
+        if (stmt == NULL) {
+            break;
+        }
+        stmt_destroy(stmt, mutex);
+    }
+    pending_stmts_decref(pending);
+}
+
+#endif  // Py_GIL_DISABLED
 
 /*
  * Strip leading whitespace and comments from incoming SQL (null terminated C

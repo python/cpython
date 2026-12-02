@@ -28,14 +28,35 @@
 #include "connection.h"
 #include "sqlite3.h"
 
-typedef struct
+typedef struct pysqlite_Statement
 {
     PyObject_HEAD
     sqlite3_stmt* st;
     int is_dml;
+#ifdef Py_GIL_DISABLED
+    struct pysqlite_pending_stmts *pending;  // owned ref, shared with the connection
+    struct pysqlite_Statement *next_pending;
+#endif
 } pysqlite_Statement;
 
 pysqlite_Statement *pysqlite_statement_create(pysqlite_Connection *connection, PyObject *sql);
+
+#ifdef Py_GIL_DISABLED
+/* Deallocated statements that are waiting to be finalized.  Shared by a
+ * connection and all of its statements, since a statement can outlive the
+ * connection object. */
+typedef struct pysqlite_pending_stmts
+{
+    Py_ssize_t refcnt;
+    PyMutex mutex;
+    int closed;                 // protected by mutex
+    pysqlite_Statement *head;   // written with mutex held
+} pysqlite_pending_stmts;
+
+pysqlite_pending_stmts *pysqlite_pending_stmts_new(void);
+void pysqlite_pending_stmts_close(pysqlite_pending_stmts *pending);
+void pysqlite_pending_stmts_finalize(pysqlite_pending_stmts *pending);
+#endif
 
 int pysqlite_statement_setup_types(PyObject *module);
 

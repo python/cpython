@@ -70,6 +70,12 @@ typedef struct
 
     PyObject *statement_cache;
 
+#ifdef Py_GIL_DISABLED
+    /* Statements that could not be finalized when they were deallocated;
+     * see statement.c.  NULL if the connection is closed. */
+    struct pysqlite_pending_stmts *pending_stmts;
+#endif
+
     /* Lists of weak references to blobs used within this connection */
     PyObject *blobs;
 

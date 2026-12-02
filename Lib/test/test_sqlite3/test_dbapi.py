@@ -27,6 +27,7 @@ import sqlite3 as sqlite
 import subprocess
 import sys
 import threading
+import time
 import unittest
 import urllib.parse
 import warnings
@@ -1733,6 +1734,60 @@ class ThreadTests(unittest.TestCase):
             t.start()
             t.join()
             self.assertEqual(len(err), 0, "\n".join(err))
+
+    @threading_helper.reap_threads
+    def test_dealloc_statement_of_busy_connection(self):
+        # gh-162919: a cached statement of connection c1 can be deallocated
+        # by a thread that holds the database lock through c2, while another
+        # thread uses c1 and waits for that lock.  Finalizing the statement
+        # must not wait for the thread using c1.
+        def writer(c1, c2, start, locked):
+            # Fill the statement cache of c1 with statements owned by this
+            # thread.
+            for i in range(5):
+                c1.execute(f"select {start + i}").fetchall()
+            c2.execute("begin immediate")
+            locked.set()
+            deadline = time.monotonic() + 0.05
+            while time.monotonic() < deadline:
+                pass
+            c2.commit()
+
+        def contender(c1, locked, errors):
+            locked.wait()
+            # Let the writer leave Event.set(): the statement is deallocated
+            # by this thread if the writer is detached (blocked on a lock).
+            time.sleep(0.01)
+            try:
+                # Evicts a statement created by the writer thread, then
+                # waits for the database lock.
+                c1.execute("begin immediate")
+                c1.rollback()
+            except sqlite.Error as exc:
+                errors.append(exc)
+
+        self.addCleanup(unlink, TESTFN)
+        kwargs = dict(timeout=support.SHORT_TIMEOUT, check_same_thread=False,
+                      cached_statements=5)
+        with (contextlib.closing(sqlite.connect(TESTFN, **kwargs)) as c1,
+              contextlib.closing(sqlite.connect(TESTFN, **kwargs)) as c2):
+            c1.execute("create table t(x)")
+            c1.commit()
+            for round in range(3):
+                locked = threading.Event()
+                errors = []
+                threads = [
+                    threading.Thread(target=writer,
+                                     args=(c1, c2, round * 5, locked)),
+                    threading.Thread(target=contender,
+                                     args=(c1, locked, errors)),
+                ]
+                t0 = time.monotonic()
+                with threading_helper.start_threads(threads):
+                    pass
+                self.assertEqual(errors, [])
+                self.assertLess(time.monotonic() - t0,
+                                support.SHORT_TIMEOUT / 2)
 
 
 class ConstructorTests(unittest.TestCase):

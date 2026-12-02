@@ -295,6 +295,16 @@ pysqlite_connection_init_impl(pysqlite_Connection *self, PyObject *database,
         goto error;
     }
 
+#ifdef Py_GIL_DISABLED
+    pysqlite_pending_stmts *pending_stmts = pysqlite_pending_stmts_new();
+    if (pending_stmts == NULL) {
+        Py_DECREF(statement_cache);
+        Py_DECREF(blobs);
+        goto error;
+    }
+    self->pending_stmts = pending_stmts;
+#endif
+
     // Init connection state members.
     self->db = db;
     self->state = state;
@@ -461,6 +471,12 @@ connection_close(pysqlite_Connection *self)
 
     sqlite3 *db = self->db;
     self->db = NULL;
+
+#ifdef Py_GIL_DISABLED
+    pysqlite_pending_stmts *pending_stmts = self->pending_stmts;
+    self->pending_stmts = NULL;
+    pysqlite_pending_stmts_close(pending_stmts);
+#endif
 
     Py_BEGIN_ALLOW_THREADS
     /* The v2 close call always returns SQLITE_OK if given a valid database

@@ -812,6 +812,10 @@ _pysqlite_query_execute(pysqlite_Cursor* self, int multiple, PyObject* operation
 
     self->locked = 1;
 
+#ifdef Py_GIL_DISABLED
+    pysqlite_pending_stmts_finalize(self->connection->pending_stmts);
+#endif
+
     if (multiple) {
         if (PyIter_Check(second_argument)) {
             /* iterator */

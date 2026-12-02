@@ -1,0 +1,5 @@
+:mod:`sqlite3`: Fix a stall, lasting until the busy timeout expired, that
+could happen on the :term:`free-threaded build` when a connection was handed
+over to another thread while the first thread held the database lock through
+a different connection.  Deallocating a cached statement no longer waits for
+a thread that is using its connection.
