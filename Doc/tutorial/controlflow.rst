@@ -589,7 +589,7 @@ Default Argument Values
 
 The most useful form is to specify a default value for one or more arguments.
 This creates a function that can be called with fewer arguments than it is
-defined to allow.  For example::
+defined to allow.  Parameters without a default value (required arguments) must come before parameters with a default value: a required argument cannot follow an argument with a default value, and on a call, optional arguments can only be omitted from the end of the parameter list.  For example::
 
    def ask_ok(prompt, retries=4, reminder='Please try again!'):
        while True:
@@ -607,7 +607,7 @@ This function can be called in several ways:
 
 * giving only the mandatory argument:
   ``ask_ok('Do you really want to quit?')``
-* giving one of the optional arguments:
+* giving the first of the optional arguments:
   ``ask_ok('OK to overwrite the file?', 2)``
 * or even giving all arguments:
   ``ask_ok('OK to overwrite the file?', 2, 'Come on, only yes or no!')``
