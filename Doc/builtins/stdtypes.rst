@@ -6893,7 +6893,7 @@ Integer string conversion length limitation
 Python has a global limit for converting between :class:`int` and :class:`str`
 to mitigate denial of service attacks. This limit *only* applies to decimal or
 other non-power-of-two number bases. Hexadecimal, octal, and binary conversions
-are unlimited. The limit :ref:`can be configured <configuring-the-limit>`.
+are unlimited. The limit :ref:`can be configured <configuring-the-intlen-limit>`.
 
 Limiting conversion size offers a practical way to avoid :cve:`2020-10735`.
 
@@ -6948,6 +6948,8 @@ The limitations do not apply to functions with a linear algorithm:
 * :ref:`formatspec` for hex, octal, and binary numbers.
 * :class:`str` to :class:`float`.
 * :class:`str` to :class:`decimal.Decimal`.
+
+.. _configuring-the-intlen-limit:
 
 Configuring the limit
 ---------------------
