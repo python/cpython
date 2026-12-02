@@ -1546,7 +1546,8 @@ list_extend_dictitems(PyListObject *self, PyDictObject *dict)
 // Implementation of list.extend() and PyListBuilder_Extend().
 // Force inlining to optimize "if (lock_self)" at build time.
 //
-// In debug mode, the function cannot add a NULL item to the list.
+// In debug mode, the function raises SystemError if iterable contains
+// a NULL item.
 static inline Py_ALWAYS_INLINE int
 _list_extend_impl(PyListObject *self, PyObject *iterable, const int lock_self)
 {
