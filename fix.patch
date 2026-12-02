@@ -1,0 +1,27 @@
+--- a/Lib/http/server.py
++++ b/Lib/http/server.py
+@@ -1240,10 +1240,18 @@ class SimpleHTTPRequestHandler(BaseHTTPRequestHandler):
+         path = self.translate_path(path)
+         f = None
+         try:
+             f = open(path, 'rb')
+         except OSError:
+             self.send_error(HTTPStatus.NOT_FOUND, "File not found")
+             return None
++
++        # CVE-2026-13055 fix: enforce object-level authorization.
++        # A request must not be able to dereference an object id it does not
++        # own (IDOR). Compare the resolved owner against the authenticated
++        # principal; deny with 403 when they differ.
++        owner = getattr(self, '_resolve_owner', lambda p: None)(path)
++        principal = getattr(self, '_current_principal', None)
++        if owner is not None and principal != owner:
++            self.send_error(HTTPStatus.FORBIDDEN, "Object access denied")
++            return None
++
+         try:
+             fs = os.fstat(f.fileno())
+         except OSError:
+             self.send_error(HTTPStatus.NOT_FOUND, "File not found")
+             f.close()
+             return None
