@@ -311,13 +311,24 @@ class BuildDetailsRelativePathsTests(unittest.TestCase):
 def generate_data(**config_vars):
     """Generate build-details data with overridden config vars."""
     get_config_var = sysconfig.get_config_var
+    get_config_vars = sysconfig.get_config_vars
+
     def patched_get_config_var(name):
         if name in config_vars:
             return config_vars[name]
         return get_config_var(name)
-    with mock.patch('sysconfig.get_config_var', patched_get_config_var):
-        data = generate_build_details.generate_data(schema_version='1.0')
-    return json.loads(json.dumps(data))
+
+    def patched_get_config_vars(*args):
+        if args:
+            raise NotImplementedError("Mock get_config_vars doesn't support named lookups.")
+        return get_config_vars() | config_vars
+
+    with (
+        unittest.mock.patch('sysconfig.get_config_var', patched_get_config_var),
+        unittest.mock.patch('sysconfig.get_config_vars', patched_get_config_vars),
+    ):
+        data = build_details.BuildDetails.from_interpreter().as_json()
+    return json.loads(data)
 
 
 @unittest.skipIf(
@@ -357,7 +368,7 @@ class BuildDetailsTargetTests(unittest.TestCase):
 
     def test_no_dynamic_loading(self):
         data = generate_data(MACHDEP='wasi', DYNLOADFILE='dynload_stub.o')
-        self.assertEqual(data['suffixes']['extensions'], [])
+        self.assertNotIn('extensions', data['suffixes'])
         self.assertNotIn('extension_suffix', data['abi'])
         self.assertNotIn('stable_abi_suffix', data['abi'])
         self.assertFalse(

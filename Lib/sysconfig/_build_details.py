@@ -193,6 +193,59 @@ class SuffixesV1(SchemaBase, schema=(1, 0)):
     debug_bytecode: tuple[str, ...] | None = None
     extensions: tuple[str, ...] | None = None
 
+    @classmethod
+    def from_interpreter(cls) -> SuffixesV1:
+        return cls(
+            source=importlib.machinery.SOURCE_SUFFIXES,
+            bytecode=importlib.machinery.BYTECODE_SUFFIXES,
+            #optimized_bytecode=importlib.machinery.OPTIMIZED_BYTECODE_SUFFIXES,
+            #debug_bytecode=importlib.machinery.DEBUG_BYTECODE_SUFFIXES,
+            # TODO: Add dedicated from_sysconfig_vars(?) constructor, instead of
+            #       relying on from_interpreter to honor patched sysconfig vars.
+            extensions=cls._calculate_extension_suffixes(sysconfig.get_config_vars()),
+            #extensions=importlib.machinery.EXTENSION_SUFFIXES,
+        )
+
+    @classmethod
+    def _calculate_extension_suffixes(cls, sysconfig_vars: dict[str, str]) -> list[str]:
+        """Return the extension module suffixes of the target interpreter.
+
+        importlib.machinery.EXTENSION_SUFFIXES describes the running interpreter,
+        which is not the target under --with-build-python. On POSIX, rebuild the
+        list from the target configuration instead, following
+        _PyImport_DynLoadFiletab in Python/dynload_*.c. The two are kept in sync
+        by test_build_details.BuildDetailsTargetTests.test_native_extension_suffixes.
+        """
+        if os.name != 'posix':
+            return importlib.machinery.EXTENSION_SUFFIXES
+
+        dynloadfile = sysconfig_vars['DYNLOADFILE']
+        if dynloadfile == 'dynload_stub.o':
+            return []
+        if dynloadfile == 'dynload_hpux.o':
+            return [sysconfig_vars['EXT_SUFFIX'], '.sl']
+        if dynloadfile != 'dynload_shlib.o':
+            raise ValueError(f'Unsupported DYNLOADFILE: {dynloadfile!r}')
+
+        soabi = sysconfig_vars['SOABI']
+        if sysconfig_vars['MACHDEP'] == 'cygwin':
+            return [f'.{soabi}.dll', '.dll']
+
+        suffixes = [f'.{soabi}.so']
+        alt_soabi = sysconfig_vars['ALT_SOABI']
+        if alt_soabi:
+            suffixes.append(f'.{alt_soabi}.so')
+        platform = sysconfig_vars['SOABI_PLATFORM']
+        if not sysconfig_vars['Py_GIL_DISABLED']:
+            if platform:
+                suffixes.append(f'.abi3-{platform}.so')
+            suffixes.append('.abi3.so')
+        if platform:
+            suffixes.append(f'.abi3t-{platform}.so')
+        suffixes.append('.abi3t.so')
+        suffixes.append('.so')
+        return suffixes
+
 
 @dataclasses.dataclass(kw_only=True)
 class LibpythonV1(SchemaBase, schema=(1, 0)):
@@ -307,13 +360,7 @@ class BuildDetailsV1(SchemaBase, schema=(1, 0)):
             flags=tuple(sys.abiflags),
         )
         data.libpython = LibpythonV1()
-        data.suffixes = SuffixesV1(
-            source=importlib.machinery.SOURCE_SUFFIXES,
-            bytecode=importlib.machinery.BYTECODE_SUFFIXES,
-            #optimized_bytecode=importlib.machinery.OPTIMIZED_BYTECODE_SUFFIXES,
-            #debug_bytecode=importlib.machinery.DEBUG_BYTECODE_SUFFIXES,
-            extensions=importlib.machinery.EXTENSION_SUFFIXES,
-        )
+        data.suffixes = SuffixesV1.from_interpreter()
         data.c_api = CAPIV1(
             headers=INCLUDEPY,
         )
