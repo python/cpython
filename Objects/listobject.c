@@ -12,7 +12,7 @@
 #include "pycore_modsupport.h"    // _PyArg_NoKwnames()
 #include "pycore_object.h"        // _PyObject_GC_TRACK(), _PyDebugAllocatorStats()
 #include "pycore_pyatomic_ft_wrappers.h"
-#include "pycore_setobject.h"     // _PySet_NextEntry()
+#include "pycore_setobject.h"     // _PySet_NextEntryRef()
 #include "pycore_stackref.h"      // _Py_TryIncrefCompareStackRef()
 #include "pycore_tuple.h"         // _PyTuple_FromArraySteal()
 #include "pycore_typeobject.h"    // _Py_TYPE_VERSION_LIST
@@ -91,7 +91,7 @@ ensure_shared_on_resize(PyListObject *self)
 #endif
 }
 
-#define LIST_SMALL_ALLOCATED 32
+#define LIST_SMALL_ALLOCATED _Py_LIST_SMALL_ALLOCATED
 
 static int py_list_resize(PyListObject *self, Py_ssize_t newsize);
 
@@ -258,13 +258,13 @@ _PyList_DebugMallocStats(FILE *out)
                            _PyType_PreHeaderSize(&PyList_Type) + sizeof(PyListObject));
 }
 
-PyObject *
-PyList_New(Py_ssize_t size)
+// Code shared between list_new_prealloc() and PyList_New().
+// Force inlining to optimize "if (init_and_track)" at build time.
+static inline Py_ALWAYS_INLINE PyObject *
+list_new_impl(Py_ssize_t size, const int init_and_track)
 {
-    if (size < 0) {
-        PyErr_BadInternalCall();
-        return NULL;
-    }
+    // The caller is responsible to check the size
+    assert(size >= 0);
 
     PyListObject *op = _Py_FREELIST_POP(PyListObject, lists);
     if (op == NULL) {
@@ -273,58 +273,75 @@ PyList_New(Py_ssize_t size)
             return NULL;
         }
     }
-    op->ob_item = NULL;
-    op->allocated = 0;
-    Py_SET_SIZE(op, size);
 
-    if (size > 0) {
+    if (init_and_track) {
+        Py_SET_SIZE(op, size);
+    }
+    else {
+        Py_SET_SIZE(op, 0);
+    }
+    op->allocated = size;
+
+    if (size == 0) {
+        op->ob_item = NULL;
+    }
+    else {
 #ifdef Py_GIL_DISABLED
         _PyListArray *array = list_allocate_array(size);
         if (array == NULL) {
+            op->ob_item = NULL;
             Py_DECREF(op);
-            return PyErr_NoMemory();
+            PyErr_NoMemory();
+            return NULL;
         }
-        memset(&array->ob_item, 0, size * sizeof(PyObject *));
+        if (init_and_track) {
+            memset(&array->ob_item, 0, size * sizeof(PyObject *));
+        }
         op->ob_item = array->ob_item;
 #else
-        op->ob_item = (PyObject **) PyMem_Calloc(size, sizeof(PyObject *));
-#endif
+        if (init_and_track) {
+            op->ob_item = (PyObject **) PyMem_Calloc(size, sizeof(PyObject *));
+        }
+        else {
+            op->ob_item = PyMem_New(PyObject *, size);
+        }
         if (op->ob_item == NULL) {
             Py_DECREF(op);
-            return PyErr_NoMemory();
+            PyErr_NoMemory();
+            return NULL;
         }
+#endif
     }
 
-    op->allocated = size;
-    _PyObject_GC_TRACK(op);
+    if (init_and_track) {
+        _PyObject_GC_TRACK(op);
+    }
+
     return (PyObject *) op;
 }
 
+PyObject *
+PyList_New(Py_ssize_t size)
+{
+    if (size < 0) {
+        PyErr_BadInternalCall();
+        return NULL;
+    }
+
+    return list_new_impl(size, 1);
+}
+
+
+// Similar to PyList_New() but don't initialize items and do not track
+// the newly created list object in the garbage collector.
+//
+// The list is initialized with a size of 0.
+//
+// size must be >= 0.
 static PyObject *
 list_new_prealloc(Py_ssize_t size)
 {
-    assert(size > 0);
-    PyListObject *op = (PyListObject *) PyList_New(0);
-    if (op == NULL) {
-        return NULL;
-    }
-    assert(op->ob_item == NULL);
-#ifdef Py_GIL_DISABLED
-    _PyListArray *array = list_allocate_array(size);
-    if (array == NULL) {
-        Py_DECREF(op);
-        return PyErr_NoMemory();
-    }
-    op->ob_item = array->ob_item;
-#else
-    op->ob_item = PyMem_New(PyObject *, size);
-    if (op->ob_item == NULL) {
-        Py_DECREF(op);
-        return PyErr_NoMemory();
-    }
-#endif
-    op->allocated = size;
-    return (PyObject *) op;
+    return list_new_impl(size, 0);
 }
 
 Py_ssize_t
@@ -767,6 +784,7 @@ list_slice_lock_held(PyListObject *a, Py_ssize_t ilow, Py_ssize_t ihigh)
         dest[i] = Py_NewRef(v);
     }
     Py_SET_SIZE(np, len);
+    _PyObject_GC_TRACK(np);
     return (PyObject *)np;
 }
 
@@ -849,6 +867,7 @@ list_concat_lock_held(PyListObject *a, PyListObject *b)
         dest[i] = Py_NewRef(v);
     }
     Py_SET_SIZE(np, size);
+    _PyObject_GC_TRACK(np);
     return (PyObject *)np;
 }
 
@@ -919,6 +938,7 @@ list_repeat_impl(PyListObject *a, Py_ssize_t n)
     }
 
     Py_SET_SIZE(np, output_size);
+    _PyObject_GC_TRACK(np);
     return (PyObject *) np;
 }
 
@@ -1326,6 +1346,14 @@ list_extend_fast(PyListObject *self, PyObject *iterable)
     PyObject **dest = self->ob_item + m;
     for (Py_ssize_t i = 0; i < n; i++) {
         PyObject *o = src[i];
+#ifdef Py_DEBUG
+        if (o == NULL) {
+            Py_SET_SIZE(self, m + i);  // shrink the list
+            PyErr_Format(PyExc_SystemError,
+                         "%s: item #%zd is NULL", __func__, i);
+            return -1;
+        }
+#endif
         FT_ATOMIC_STORE_PTR_RELEASE(dest[i], Py_NewRef(o));
     }
     return 0;
@@ -1439,6 +1467,8 @@ list_extend_set(PyListObject *self, PySetObject *other)
     PyObject *key;
     PyObject **dest = self->ob_item + m;
     while (_PySet_NextEntryRef((PyObject *)other, &setpos, &key, &hash)) {
+        // On _PySet_NextEntryRef() success, key cannot be NULL
+        assert(key != NULL);
         FT_ATOMIC_STORE_PTR_RELEASE(*dest, key);
         dest++;
     }
@@ -1466,6 +1496,8 @@ list_extend_dict(PyListObject *self, PyDictObject *dict, int which_item)
     PyObject *keyvalue[2];
     while (_PyDict_Next((PyObject *)dict, &pos, &keyvalue[0], &keyvalue[1], NULL)) {
         PyObject *obj = keyvalue[which_item];
+        // On _PyDict_Next() success, key and value cannot be NULL
+        assert(obj != NULL);
         Py_INCREF(obj);
         FT_ATOMIC_STORE_PTR_RELEASE(*dest, obj);
         dest++;
@@ -1494,6 +1526,9 @@ list_extend_dictitems(PyListObject *self, PyDictObject *dict)
     Py_ssize_t i = 0;
     PyObject *key, *value;
     while (_PyDict_Next((PyObject *)dict, &pos, &key, &value, NULL)) {
+        // On _PyDict_Next() success, key and value cannot be NULL
+        assert(key != NULL);
+        assert(value != NULL);
         PyObject *item = _PyTuple_FromPair(key, value);
         if (item == NULL) {
             Py_SET_SIZE(self, m + i);
@@ -1508,61 +1543,130 @@ list_extend_dictitems(PyListObject *self, PyDictObject *dict)
     return 0;
 }
 
-static int
-_list_extend(PyListObject *self, PyObject *iterable)
+// Implementation of list.extend() and PyListBuilder_Extend().
+// Force inlining to optimize "if (lock_self)" at build time.
+//
+// In debug mode, the function raises SystemError if iterable contains
+// a NULL item.
+static inline Py_ALWAYS_INLINE int
+_list_extend_impl(PyListObject *self, PyObject *iterable, const int lock_self)
 {
     // Special case:
     // lists and tuples which can use PySequence_Fast ops
     int res = -1;
     if ((PyObject *)self == iterable) {
-        Py_BEGIN_CRITICAL_SECTION(self);
-        res = list_inplace_repeat_lock_held(self, 2);
-        Py_END_CRITICAL_SECTION();
+        if (lock_self) {
+            Py_BEGIN_CRITICAL_SECTION(self);
+            res = list_inplace_repeat_lock_held(self, 2);
+            Py_END_CRITICAL_SECTION();
+        }
+        else {
+            res = list_inplace_repeat_lock_held(self, 2);
+        }
     }
     else if (PyList_CheckExact(iterable)) {
-        Py_BEGIN_CRITICAL_SECTION2(self, iterable);
-        res = list_extend_lock_held(self, iterable);
-        Py_END_CRITICAL_SECTION2();
+        if (lock_self) {
+            Py_BEGIN_CRITICAL_SECTION2(self, iterable);
+            res = list_extend_lock_held(self, iterable);
+            Py_END_CRITICAL_SECTION2();
+        }
+        else {
+            Py_BEGIN_CRITICAL_SECTION(iterable);
+            res = list_extend_lock_held(self, iterable);
+            Py_END_CRITICAL_SECTION();
+        }
     }
     else if (PyTuple_CheckExact(iterable)) {
-        Py_BEGIN_CRITICAL_SECTION(self);
-        res = list_extend_lock_held(self, iterable);
-        Py_END_CRITICAL_SECTION();
+        // Similar to PyList_CheckExact() above, but don't lock iterable
+        if (lock_self) {
+            Py_BEGIN_CRITICAL_SECTION(self);
+            res = list_extend_lock_held(self, iterable);
+            Py_END_CRITICAL_SECTION();
+        }
+        else {
+            res = list_extend_lock_held(self, iterable);
+        }
     }
     else if (PyAnySet_CheckExact(iterable)) {
-        Py_BEGIN_CRITICAL_SECTION2(self, iterable);
-        res = list_extend_set(self, (PySetObject *)iterable);
-        Py_END_CRITICAL_SECTION2();
+        if (lock_self) {
+            Py_BEGIN_CRITICAL_SECTION2(self, iterable);
+            res = list_extend_set(self, (PySetObject *)iterable);
+            Py_END_CRITICAL_SECTION2();
+        }
+        else {
+            Py_BEGIN_CRITICAL_SECTION(iterable);
+            res = list_extend_set(self, (PySetObject *)iterable);
+            Py_END_CRITICAL_SECTION();
+        }
     }
     else if (PyDict_CheckExact(iterable)) {
-        Py_BEGIN_CRITICAL_SECTION2(self, iterable);
-        res = list_extend_dict(self, (PyDictObject *)iterable, 0 /*keys*/);
-        Py_END_CRITICAL_SECTION2();
+        if (lock_self) {
+            Py_BEGIN_CRITICAL_SECTION2(self, iterable);
+            res = list_extend_dict(self, (PyDictObject *)iterable, 0 /*keys*/);
+            Py_END_CRITICAL_SECTION2();
+        }
+        else {
+            Py_BEGIN_CRITICAL_SECTION(iterable);
+            res = list_extend_dict(self, (PyDictObject *)iterable, 0 /*keys*/);
+            Py_END_CRITICAL_SECTION();
+        }
     }
     else if (Py_IS_TYPE(iterable, &PyDictKeys_Type)) {
         PyDictObject *dict = ((_PyDictViewObject *)iterable)->dv_dict;
-        Py_BEGIN_CRITICAL_SECTION2(self, dict);
-        res = list_extend_dict(self, dict, 0 /*keys*/);
-        Py_END_CRITICAL_SECTION2();
+        if (lock_self) {
+            Py_BEGIN_CRITICAL_SECTION2(self, dict);
+            res = list_extend_dict(self, dict, 0 /*keys*/);
+            Py_END_CRITICAL_SECTION2();
+        }
+        else {
+            Py_BEGIN_CRITICAL_SECTION(dict);
+            res = list_extend_dict(self, dict, 0 /*keys*/);
+            Py_END_CRITICAL_SECTION();
+        }
     }
     else if (Py_IS_TYPE(iterable, &PyDictValues_Type)) {
         PyDictObject *dict = ((_PyDictViewObject *)iterable)->dv_dict;
-        Py_BEGIN_CRITICAL_SECTION2(self, dict);
-        res = list_extend_dict(self, dict, 1 /*values*/);
-        Py_END_CRITICAL_SECTION2();
+        if (lock_self) {
+            Py_BEGIN_CRITICAL_SECTION2(self, dict);
+            res = list_extend_dict(self, dict, 1 /*values*/);
+            Py_END_CRITICAL_SECTION2();
+        }
+        else {
+            Py_BEGIN_CRITICAL_SECTION(dict);
+            res = list_extend_dict(self, dict, 1 /*values*/);
+            Py_END_CRITICAL_SECTION();
+        }
     }
     else if (Py_IS_TYPE(iterable, &PyDictItems_Type)) {
         PyDictObject *dict = ((_PyDictViewObject *)iterable)->dv_dict;
-        Py_BEGIN_CRITICAL_SECTION2(self, dict);
-        res = list_extend_dictitems(self, dict);
-        Py_END_CRITICAL_SECTION2();
+        if (lock_self) {
+            Py_BEGIN_CRITICAL_SECTION2(self, dict);
+            res = list_extend_dictitems(self, dict);
+            Py_END_CRITICAL_SECTION2();
+        }
+        else {
+            Py_BEGIN_CRITICAL_SECTION(dict);
+            res = list_extend_dictitems(self, dict);
+            Py_END_CRITICAL_SECTION();
+        }
     }
     else {
-        Py_BEGIN_CRITICAL_SECTION(self);
-        res = list_extend_iter_lock_held(self, iterable);
-        Py_END_CRITICAL_SECTION();
+        if (lock_self) {
+            Py_BEGIN_CRITICAL_SECTION(self);
+            res = list_extend_iter_lock_held(self, iterable);
+            Py_END_CRITICAL_SECTION();
+        }
+        else {
+            res = list_extend_iter_lock_held(self, iterable);
+        }
     }
     return res;
+}
+
+static int
+_list_extend(PyListObject *self, PyObject *iterable)
+{
+    return _list_extend_impl(self, iterable, 1);
 }
 
 /*[clinic input]
@@ -3728,6 +3832,7 @@ list_slice_step_lock_held(PyListObject *a, Py_ssize_t start, Py_ssize_t step, Py
         dest[i] = Py_NewRef(v);
     }
     Py_SET_SIZE(np, len);
+    _PyObject_GC_TRACK(np);
     return (PyObject *)np;
 }
 
@@ -4392,4 +4497,318 @@ listiter_reduce_general(void *_it, int forward)
         return NULL;
     }
     return Py_BuildValue("N(N)", iter, list);
+}
+
+
+/* --- PyListBuilder API -------------------------------------------------- */
+
+#ifndef NDEBUG
+static int
+listbuilder_check_consistency(PyListBuilder *builder)
+{
+    assert(builder != NULL);
+    assert(PyList_CheckExact(_PyObject_CAST(builder)));
+    PyListObject *list = (PyListObject*)builder;
+    assert(Py_SIZE(list) >= 0);
+    assert(Py_SIZE(list) <= list->allocated);
+    // Don't test _PyObject_IsUniquelyReferenced() since a list builder can
+    // be shared between multiple threads with external locking.
+    assert(Py_REFCNT(list) == 1);
+    assert(!_PyObject_GC_IS_TRACKED(list));
+    // Do not test that items are non-NULL because this check is too expensive
+    return 1;
+}
+#endif
+
+
+PyListBuilder*
+PyListBuilder_Create(Py_ssize_t size)
+{
+    if (size < 0) {
+        PyErr_SetString(PyExc_ValueError, "size must not be negative");
+        return NULL;
+    }
+
+    PyObject *list = list_new_prealloc(size);
+    if (list == NULL) {
+        return NULL;
+    }
+    assert(Py_SIZE(list) == 0);
+    // In release mode, list items are uninitialized pointers which is safe,
+    // since the list object is not tracked by the GC, and the builder caller
+    // must initialize all items.
+
+#if _PyListBuilder_INIT_ITEMS
+    // In debug mode, set all items to NULL to be able to check that they are
+    // non-NULL in PyListBuilder_Finish().
+    if (0 < size) {
+        memset(_PyList_CAST(list)->ob_item, 0, size * sizeof(PyObject*));
+    }
+#endif
+
+    PyListBuilder *builder = (PyListBuilder*)list;
+    assert(listbuilder_check_consistency(builder));
+    return builder;
+}
+
+
+void
+PyListBuilder_Discard(PyListBuilder *builder)
+{
+    if (builder == NULL) {
+        return;
+    }
+
+    assert(listbuilder_check_consistency(builder));
+    PyObject *list = _PyObject_CAST(builder);
+    Py_DECREF(list);
+}
+
+
+PyObject*
+PyListBuilder_Finish(PyListBuilder *builder)
+{
+    assert(listbuilder_check_consistency(builder));
+    PyListObject *list = _PyList_CAST(builder);
+
+    // Shrink the list if the allocated size is greater than the double size.
+    // For example, if PyListBuilder_Create() argument overestimated the final
+    // size.
+    if (list_resize(list, Py_SIZE(list)) < 0) {
+        // This case cannot happen: list_resize() never fails when shrinking
+        PyListBuilder_Discard(builder);
+        return NULL;
+    }
+
+#if _PyListBuilder_INIT_ITEMS
+    // Make sure that all list items have been set
+    Py_ssize_t size = Py_SIZE(list);
+    PyObject **list_items = list->ob_item;
+    for (Py_ssize_t index = 0; index < size; index++) {
+        if (list_items[index] == NULL) {
+            PyErr_Format(PyExc_SystemError,
+                         "%s: list item #%zd is NULL", __func__, index);
+            Py_DECREF(list);
+            return NULL;
+        }
+    }
+#endif
+
+    // Now that the list is fully initialized, it's safe to track it in the GC
+    _PyObject_GC_TRACK(list);
+    return _PyObject_CAST(list);
+}
+
+
+static int
+listbuilder_resize(PyListBuilder *builder, Py_ssize_t new_size)
+{
+    PyListObject *list = _PyList_CAST(builder);
+#if _PyListBuilder_INIT_ITEMS
+    Py_ssize_t old_size = Py_SIZE(list);
+#endif
+    assert(Py_SIZE(list) < new_size);
+
+    // On Free Threading, it can call _PyObject_GC_SET_SHARED() on the list
+    int res = list_resize(list, new_size);
+
+#if _PyListBuilder_INIT_ITEMS
+    Py_ssize_t allocated = list->allocated;
+    if (res == 0 && allocated > old_size) {
+        // Set newly allocated items to NULL
+        memset(&list->ob_item[old_size], 0,
+               (allocated - old_size) * sizeof(PyObject*));
+    }
+#endif
+    return res;
+}
+
+
+int
+PyListBuilder_AppendSteal(PyListBuilder *builder, PyObject *item)
+{
+    assert(listbuilder_check_consistency(builder));
+    PyListObject *list = _PyList_CAST(builder);
+
+#ifdef Py_DEBUG
+    if (item == NULL) {
+        PyErr_Format(PyExc_SystemError, "%s: item is NULL", __func__);
+        return -1;
+    }
+#else
+    assert(item != NULL);
+#endif
+
+    Py_ssize_t index = Py_SIZE(list);
+    if (index < list->allocated) {
+        Py_SET_SIZE(list, index + 1);
+        list->ob_item[index] = item;
+        return 0;
+    }
+
+    if (listbuilder_resize(builder, index + 1) < 0) {
+        Py_DECREF(item);
+        return -1;
+    }
+    list->ob_item[index] = item;
+    return 0;
+}
+
+
+int
+PyListBuilder_Append(PyListBuilder *builder, PyObject *item)
+{
+#ifdef Py_DEBUG
+    if (item == NULL) {
+        PyErr_Format(PyExc_SystemError, "%s: item is NULL", __func__);
+        return -1;
+    }
+#else
+    assert(item != NULL);
+#endif
+
+    return PyListBuilder_AppendSteal(builder, Py_NewRef(item));
+}
+
+
+static void
+listbuilder_reset_size(PyListBuilder *builder, Py_ssize_t old_size)
+{
+    assert(listbuilder_check_consistency(builder));
+    PyListObject *list = _PyList_CAST(builder);
+
+    Py_ssize_t new_size = Py_SIZE(list);
+    assert(0 <= old_size && old_size <= new_size);
+    Py_SET_SIZE(list, old_size);
+
+    // Discard added items
+    PyObject **items = list->ob_item;
+    for (Py_ssize_t i = old_size; i < new_size; i++) {
+        Py_DECREF(items[i]);
+#if _PyListBuilder_INIT_ITEMS
+        items[i] = NULL;
+#endif
+    }
+}
+
+
+// Similar to _list_extend() but don't lock the builder list, and discard
+// added items on error.
+int
+PyListBuilder_Extend(PyListBuilder *builder, PyObject *iterable)
+{
+    assert(listbuilder_check_consistency(builder));
+    PyListObject *self = _PyList_CAST(builder);
+    assert(_PyObject_CAST(self) != iterable);
+
+#if _PyListBuilder_INIT_ITEMS
+    Py_ssize_t old_allocated = self->allocated;
+#endif
+    Py_ssize_t old_size = Py_SIZE(self);
+    int res = _list_extend_impl(self, iterable, 0);
+
+#if _PyListBuilder_INIT_ITEMS
+    Py_ssize_t new_size = Py_SIZE(self);
+    // Check if the list has been resized
+    if (old_allocated < self->allocated && new_size < self->allocated) {
+        // Initialize newly allocated items to NULL
+        memset(&self->ob_item[new_size], 0,
+               (self->allocated - new_size) * sizeof(PyObject*));
+    }
+#endif
+
+    if (res < 0) {
+        // On error, reset the builder to its previous state:
+        // discard added items
+        listbuilder_reset_size(builder, old_size);
+    }
+
+    return res;
+}
+
+
+// Force inlining to optimize "if (steal)" at build time.
+static inline Py_ALWAYS_INLINE int
+listbuilder_extend_array(PyListBuilder *builder,
+                         PyObject *const *items, Py_ssize_t nitem,
+                         int steal)
+{
+#ifdef Py_DEBUG
+    if (nitem < 0) {
+        PyErr_Format(PyExc_ValueError, "nitem must be >= 0");
+        goto error;
+    }
+#endif
+
+    assert(listbuilder_check_consistency(builder));
+    assert(nitem >= 0);
+
+    if (nitem == 0) {
+        // Fast path. Avoid also memcpy(dst, src, 0) undefined behavior below.
+        return 0;
+    }
+
+#ifdef Py_DEBUG
+    for (Py_ssize_t index = 0; index < nitem; index++) {
+        if (items[index] == NULL) {
+            PyErr_Format(PyExc_SystemError,
+                         "%s: array item #%zd is NULL", __func__, index);
+            goto error;
+        }
+    }
+#endif
+
+    PyListObject *list = _PyList_CAST(builder);
+    Py_ssize_t old_size = Py_SIZE(list);
+    if (nitem > PY_SSIZE_T_MAX - old_size) {
+        PyErr_NoMemory();
+        goto error;
+    }
+
+    Py_ssize_t new_size = old_size + nitem;
+    if (new_size > list->allocated) {
+        if (listbuilder_resize(builder, new_size) < 0) {
+            goto error;
+        }
+    }
+    else {
+        Py_SET_SIZE(list, new_size);
+    }
+
+    PyObject **list_items = &list->ob_item[old_size];
+    if (steal) {
+        memcpy(list_items, items, nitem * sizeof(PyObject*));
+    }
+    else {
+        for (Py_ssize_t i = 0; i < nitem; i++) {
+            list_items[i] = Py_NewRef(items[i]);
+        }
+    }
+    return 0;
+
+error:
+    if (steal) {
+        for (Py_ssize_t index = 0; index < nitem; index++) {
+            // An item can be NULL. In debug mode, a check above raises
+            // SystemError in this case.
+            Py_XDECREF(items[index]);
+        }
+    }
+    return -1;
+}
+
+
+int
+PyListBuilder_ExtendArray(PyListBuilder *builder,
+                         PyObject *const *items, Py_ssize_t nitem)
+{
+    return listbuilder_extend_array(builder, items, nitem, 0);
+}
+
+
+int
+PyListBuilder_ExtendArraySteal(PyListBuilder *builder,
+                              PyObject *const *items, Py_ssize_t nitem)
+{
+    return listbuilder_extend_array(builder, items, nitem, 1);
 }

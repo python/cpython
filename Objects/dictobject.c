@@ -3328,6 +3328,10 @@ _PyDict_Next(PyObject *op, Py_ssize_t *ppos, PyObject **pkey,
             value = entry_ptr->me_value;
         }
     }
+
+    // On success, key and value cannot be NULL
+    assert(key != NULL);
+    assert(value != NULL);
     *ppos = i+1;
     if (pkey)
         *pkey = key;
@@ -4296,6 +4300,60 @@ PyDict_MergeFromSeq2(PyObject *d, PyObject *seq2, int override)
     return dict_merge_from_seq2(d, seq2, override);
 }
 
+
+/* Copy only live entries from a combined table, preserving insertion order.
+   The source is locked while its keys and values are referenced. */
+static PyDictKeysObject *
+dict_copy_keys(PyDictObject *orig)
+{
+    assert(PyAnyDict_Check(orig));
+    assert(Py_TYPE(orig)->tp_iter == dict_iter);
+    assert(orig->ma_values == NULL);
+    assert(orig->ma_used > 0);
+    if (!PyFrozenDict_Check(orig)) {
+        ASSERT_DICT_LOCKED(orig);
+    }
+
+    PyDictKeysObject *oldkeys = orig->ma_keys;
+    Py_ssize_t used = orig->ma_used;
+    int unicode = DK_IS_UNICODE(oldkeys);
+    PyDictKeysObject *keys = new_keys_object(estimate_log2_keysize(used),
+                                            unicode);
+    if (keys == NULL) {
+        return NULL;
+    }
+
+    if (unicode) {
+        PyDictUnicodeEntry *src = DK_UNICODE_ENTRIES(oldkeys);
+        PyDictUnicodeEntry *dst = DK_UNICODE_ENTRIES(keys);
+        for (Py_ssize_t i = 0; i < used; i++) {
+            while (src->me_value == NULL) {
+                src++;
+            }
+            dst[i] = *src++;
+            Py_INCREF(dst[i].me_key);
+            Py_INCREF(dst[i].me_value);
+        }
+        build_indices_unicode(keys, dst, used);
+    }
+    else {
+        PyDictKeyEntry *src = DK_ENTRIES(oldkeys);
+        PyDictKeyEntry *dst = DK_ENTRIES(keys);
+        for (Py_ssize_t i = 0; i < used; i++) {
+            while (src->me_value == NULL) {
+                src++;
+            }
+            dst[i] = *src++;
+            Py_INCREF(dst[i].me_key);
+            Py_INCREF(dst[i].me_value);
+        }
+        build_indices_generic(keys, dst, used);
+    }
+    keys->dk_nentries = used;
+    keys->dk_usable -= used;
+    return keys;
+}
+
 static int
 dict_dict_merge(PyDictObject *mp, PyDictObject *other, int override, PyObject **dupkey)
 {
@@ -4308,32 +4366,35 @@ dict_dict_merge(PyDictObject *mp, PyDictObject *other, int override, PyObject **
         /* a.update(a) or a.update({}); nothing to do */
         return 0;
     if (mp->ma_used == 0) {
+        // Copy a combined table directly, compacting deleted entries.
+        if (mp->ma_values == NULL && other->ma_values == NULL) {
+            PyDictKeysObject *okeys = other->ma_keys;
+            PyDictKeysObject *keys;
+            if (other->ma_used == okeys->dk_nentries &&
+                (DK_LOG_SIZE(okeys) == PyDict_LOG_MINSIZE ||
+                 USABLE_FRACTION(DK_SIZE(okeys)/2) < other->ma_used)) {
+                keys = clone_combined_dict_keys(other);
+            }
+            else {
+                keys = dict_copy_keys(other);
+            }
+            if (keys == NULL)
+                return -1;
+
+            _PyDict_NotifyEvent(PyDict_EVENT_CLONED, mp, (PyObject *)other, NULL);
+            ensure_shared_on_resize(mp);
+            dictkeys_decref(mp->ma_keys, IS_DICT_SHARED(mp));
+            set_keys(mp, keys);
+            STORE_USED(mp, keys->dk_nentries);
+            ASSERT_CONSISTENT(mp);
+            return 0;
+        }
+
         /* Since the target dict is empty, _PyDict_Contains_KnownHash()
          * always returns 0.  Setting override to 1
          * skips the unnecessary test.
          */
         override = 1;
-        PyDictKeysObject *okeys = other->ma_keys;
-
-        // If other is clean, combined, and just allocated, just clone it.
-        if (mp->ma_values == NULL &&
-            other->ma_values == NULL &&
-            other->ma_used == okeys->dk_nentries &&
-            (DK_LOG_SIZE(okeys) == PyDict_LOG_MINSIZE ||
-             USABLE_FRACTION(DK_SIZE(okeys)/2) < other->ma_used)
-        ) {
-            _PyDict_NotifyEvent(PyDict_EVENT_CLONED, mp, (PyObject *)other, NULL);
-            PyDictKeysObject *keys = clone_combined_dict_keys(other);
-            if (keys == NULL)
-                return -1;
-
-            ensure_shared_on_resize(mp);
-            dictkeys_decref(mp->ma_keys, IS_DICT_SHARED(mp));
-            set_keys(mp, keys);
-            STORE_USED(mp, other->ma_used);
-            ASSERT_CONSISTENT(mp);
-            return 0;
-        }
     }
     /* Do one big resize at the start, rather than
         * incrementally resizing as we insert new items.  Expect
@@ -4619,25 +4680,29 @@ copy_lock_held_untracked(PyObject *o, int as_frozendict)
         return (PyObject *)split_copy;
     }
 
-    if (Py_TYPE(mp)->tp_iter == dict_iter &&
-            mp->ma_values == NULL &&
-            (mp->ma_used >= (mp->ma_keys->dk_nentries * 2) / 3))
-    {
+    if (Py_TYPE(mp)->tp_iter == dict_iter) {
         /* Use fast-copy if:
 
            (1) type(mp) doesn't override tp_iter; and
 
-           (2) 'mp' is not a split-dict; and
+           (2) 'mp' is not a split-dict.
 
-           (3) if 'mp' is non-compact ('del' operation does not resize dicts),
-               do fast-copy only if it has at most 1/3 non-used keys.
+           Dicts don't compact themselves on del/pop operations, so a large
+           dict can have very few live entries. Previously, fast-copy was
+           restricted to tables with at most 1/3 non-used entries; otherwise
+           PyDict_Merge produced a compacted copy.
 
-           The last condition (3) is important to guard against a pathological
-           case when a large dict is almost emptied with multiple del/pop
-           operations and copied after that.  In cases like this, we defer to
-           PyDict_Merge, which produces a compacted copy.
+           Clone tables with few deleted entries as-is. For sparse tables,
+           copy only live entries into a compact table instead of retaining
+           deleted slots or reinserting entries one by one.
         */
-        PyDictKeysObject *keys = clone_combined_dict_keys(mp);
+        PyDictKeysObject *keys;
+        if (mp->ma_used >= (mp->ma_keys->dk_nentries * 2) / 3) {
+            keys = clone_combined_dict_keys(mp);
+        }
+        else {
+            keys = dict_copy_keys(mp);
+        }
         if (keys == NULL) {
             return NULL;
         }
@@ -4668,14 +4733,7 @@ copy_lock_held_untracked(PyObject *o, int as_frozendict)
     }
     if (copy == NULL)
         return NULL;
-    int res;
-    if (Py_TYPE(mp)->tp_iter == dict_iter) {
-        res = dict_dict_merge((PyDictObject *)copy, mp, 1, NULL);
-    }
-    else {
-        res = dict_merge(copy, o, 1, NULL);
-    }
-    if (res < 0) {
+    if (dict_merge(copy, o, 1, NULL) < 0) {
         Py_DECREF(copy);
         return NULL;
     }
