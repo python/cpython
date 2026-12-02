@@ -1547,7 +1547,7 @@ list_extend_dictitems(PyListObject *self, PyDictObject *dict)
 // Force inlining to optimize "if (lock_self)" at build time.
 //
 // In debug mode, the function cannot add a NULL item to the list.
-static Py_ALWAYS_INLINE int
+static inline Py_ALWAYS_INLINE int
 _list_extend_impl(PyListObject *self, PyObject *iterable, const int lock_self)
 {
     // Special case:
