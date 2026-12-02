@@ -1,5 +1,6 @@
-Add a new :ref:`PyListBuilder <pylistbuilder>` C API to create a :class:`list`
-object. On the free-threaded build, it's more efficient than the ``PyList`` C
+Add a new :ref:`PyListBuilder <pylistbuilder>` API to the limited C API
+to create a :class:`list` object.
+On the free-threaded build, it's more efficient than the ``PyList`` C
 API to create a :class:`list`, because it can avoid the critical section on the
 created list. Add functions:
 
