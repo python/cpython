@@ -1,0 +1,4 @@
+:mod:`hashlib`: the :attr:`~hashlib.hash.name` of OpenSSL hash objects whose
+digest has no OpenSSL NID, such as ``SHA256-192``, is now the lowercase name
+given by the OpenSSL provider instead of ``"undefined"``.
+Patch by Bénédikt Tran.

@@ -377,6 +377,15 @@ class HashLibTestCase(unittest.TestCase):
     def test_new_upper_to_lower(self):
         self.assertEqual(hashlib.new("SHA256").name, "sha256")
 
+    @hashlib_helper.requires_openssl_hashdigest("SHA256-192")
+    def test_name_attribute_without_nid(self):
+        # OpenSSL 3 provider digest without NID.
+        # See https://github.com/python/cpython/issues/162712.
+        h = _hashlib.new("SHA256-192")
+        self.assertNotEqual(h.name, "undefined")
+        self.assertEqual(h.name, h.name.lower())
+        self.assertEqual(hashlib.new(h.name).name, h.name)
+
     @support.thread_unsafe("modifies sys.modules")
     def test_get_builtin_constructor(self):
         get_builtin_constructor = getattr(hashlib,

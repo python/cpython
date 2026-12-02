@@ -631,6 +631,7 @@ _PyStaticObjects_CheckAll(PyInterpreterState *interp) {
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(locals), "locals", 6);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(logoption), "logoption", 9);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(loop), "loop", 4);
+    _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(lower), "lower", 5);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(manual_reset), "manual_reset", 12);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(mapping), "mapping", 7);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(markers), "markers", 7);
