@@ -712,6 +712,7 @@ PySSL_SetError(PySSLSocket *sslsock, const char *filename, int lineno)
                     type = state->PySSLCertVerificationErrorObject;
                 }
                 if (ERR_GET_LIB(e) == ERR_LIB_SYS) {
+                    ERR_clear_error();
                     // A system error is being reported; reason is set to errno
                     errno = ERR_GET_REASON(e);
                     return PyErr_SetFromErrno(PyExc_OSError);
@@ -742,6 +743,7 @@ PySSL_SetError(PySSLSocket *sslsock, const char *filename, int lineno)
             }
 #endif
             if (ERR_GET_LIB(e) == ERR_LIB_SYS) {
+                ERR_clear_error();
                 // A system error is being reported; reason is set to errno
                 errno = ERR_GET_REASON(e);
                 return PyErr_SetFromErrno(PyExc_OSError);
