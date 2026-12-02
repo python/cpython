@@ -2941,3 +2941,22 @@
     added = '3.16'
 [function.PyUnicodeWriter_DecodeUTF8Stateful]
     added = '3.16'
+[struct.PyListBuilder]
+    added = '3.16'
+    struct_abi_kind = 'opaque'
+[function.PyListBuilder_Create]
+    added = '3.16'
+[function.PyListBuilder_Finish]
+    added = '3.16'
+[function.PyListBuilder_Discard]
+    added = '3.16'
+[function.PyListBuilder_Append]
+    added = '3.16'
+[function.PyListBuilder_AppendSteal]
+    added = '3.16'
+[function.PyListBuilder_Extend]
+    added = '3.16'
+[function.PyListBuilder_ExtendArray]
+    added = '3.16'
+[function.PyListBuilder_ExtendArraySteal]
+    added = '3.16'
