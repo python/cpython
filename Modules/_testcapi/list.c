@@ -237,7 +237,7 @@ builder_extend(PyObject *self_raw, PyObject *iterable)
     }
 
     if (PyTuple_Check(iterable)) {
-        // Create a new tuple which replaces replace None with NULL
+        // Create a new tuple to replace None with NULL
         Py_ssize_t len = PyTuple_GET_SIZE(iterable);
         PyObject *tuple = PyTuple_New(len);
         if (tuple == NULL) {
