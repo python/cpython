@@ -261,8 +261,9 @@ builder_append_steal(PyObject *self_raw, PyObject *item)
     if (builder_check(self) < 0) {
         return NULL;
     }
+    NULLABLE(item);
 
-    if (PyListBuilder_AppendSteal(self->builder, Py_NewRef(item)) < 0) {
+    if (PyListBuilder_AppendSteal(self->builder, Py_XNewRef(item)) < 0) {
         return NULL;
     }
     Py_RETURN_NONE;

@@ -408,6 +408,15 @@ class ListBuilderTests(unittest.TestCase):
             append(item)
         self.list_equal(builder.finish(), items)
 
+        # Methods only check for NULL in debug mode
+        if support.Py_DEBUG:
+            builder = self.create_builder(0)
+            append = getattr(builder, method)
+            with self.assertRaises(SystemError):
+                append(NULL)
+            append("after")
+            self.list_equal(builder.finish(), ["after"])
+
     def test_append(self):
         # Test PyListBuilder_Append()
         self.check_append('append')

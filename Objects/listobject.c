@@ -1350,7 +1350,7 @@ list_extend_fast(PyListObject *self, PyObject *iterable)
         if (o == NULL) {
             Py_SET_SIZE(self, m + i);  // shrink the list
             PyErr_Format(PyExc_SystemError,
-                         "sequence item #%zd is NULL", i);
+                         "%s: item #%zd is NULL", __func__, i);
             return -1;
         }
 #endif
@@ -4585,7 +4585,8 @@ PyListBuilder_Finish(PyListBuilder *builder)
     PyObject **list_items = list->ob_item;
     for (Py_ssize_t index = 0; index < size; index++) {
         if (list_items[index] == NULL) {
-            PyErr_Format(PyExc_SystemError, "list item #%zd is NULL", index);
+            PyErr_Format(PyExc_SystemError,
+                         "%s: list item #%zd is NULL", __func__, index);
             Py_DECREF(list);
             return NULL;
         }
@@ -4630,7 +4631,7 @@ PyListBuilder_AppendSteal(PyListBuilder *builder, PyObject *item)
 
 #ifdef Py_DEBUG
     if (item == NULL) {
-        PyErr_SetString(PyExc_SystemError, "item is NULL");
+        PyErr_Format(PyExc_SystemError, "%s: item is NULL", __func__);
         return -1;
     }
 #else
@@ -4656,6 +4657,15 @@ PyListBuilder_AppendSteal(PyListBuilder *builder, PyObject *item)
 int
 PyListBuilder_Append(PyListBuilder *builder, PyObject *item)
 {
+#ifdef Py_DEBUG
+    if (item == NULL) {
+        PyErr_Format(PyExc_SystemError, "%s: item is NULL", __func__);
+        return -1;
+    }
+#else
+    assert(item != NULL);
+#endif
+
     return PyListBuilder_AppendSteal(builder, Py_NewRef(item));
 }
 
@@ -4740,7 +4750,8 @@ listbuilder_extend_array(PyListBuilder *builder,
 #ifdef Py_DEBUG
     for (Py_ssize_t index = 0; index < nitem; index++) {
         if (items[index] == NULL) {
-            PyErr_Format(PyExc_SystemError, "array item #%zd is NULL", index);
+            PyErr_Format(PyExc_SystemError,
+                         "%s: array item #%zd is NULL", __func__, index);
             goto error;
         }
     }
