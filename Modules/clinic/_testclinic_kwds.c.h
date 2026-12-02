@@ -6,10 +6,12 @@ preserve
 #  include "pycore_gc.h"          // PyGC_Head
 #endif
 #include "pycore_abstract.h"      // _PyNumber_Index()
+#include "pycore_critical_section.h"// Py_BEGIN_CRITICAL_SECTION()
 #include "pycore_long.h"          // _PyLong_UnsignedShort_Converter()
 #include "pycore_modsupport.h"    // _PyArg_CheckPositional()
 #include "pycore_runtime.h"       // _Py_ID()
 #include "pycore_tuple.h"         // _PyTuple_ITEMS()
+#include "pycore_unicodeobject.h" // _PyUnicode_AsUTF8NoNUL()
 
 PyDoc_STRVAR(lone_kwds__doc__,
 "lone_kwds($module, /, **kwds)\n"
@@ -31,21 +33,10 @@ lone_kwds(PyObject *module, PyObject *args, PyObject *kwargs)
     if (!_PyArg_NoPositional("lone_kwds", args)) {
         goto exit;
     }
-    if (kwargs == NULL) {
-        __clinic_kwds = PyDict_New();
-        if (__clinic_kwds == NULL) {
-            goto exit;
-        }
-    }
-    else {
-        __clinic_kwds = Py_NewRef(kwargs);
-    }
+    __clinic_kwds = kwargs;
     return_value = lone_kwds_impl(module, __clinic_kwds);
 
 exit:
-    /* Cleanup for kwds */
-    Py_XDECREF(__clinic_kwds);
-
     return return_value;
 }
 
@@ -74,21 +65,46 @@ kwds_with_pos_only(PyObject *module, PyObject *args, PyObject *kwargs)
     }
     a = PyTuple_GET_ITEM(args, 0);
     b = PyTuple_GET_ITEM(args, 1);
-    if (kwargs == NULL) {
-        __clinic_kwds = PyDict_New();
-        if (__clinic_kwds == NULL) {
-            goto exit;
-        }
-    }
-    else {
-        __clinic_kwds = Py_NewRef(kwargs);
-    }
+    __clinic_kwds = kwargs;
     return_value = kwds_with_pos_only_impl(module, a, b, __clinic_kwds);
 
 exit:
-    /* Cleanup for kwds */
-    Py_XDECREF(__clinic_kwds);
+    return return_value;
+}
 
+PyDoc_STRVAR(kwds_with_optional_pos_only__doc__,
+"kwds_with_optional_pos_only($module, a, b=None, /, **kwds)\n"
+"--\n"
+"\n");
+
+#define KWDS_WITH_OPTIONAL_POS_ONLY_METHODDEF    \
+    {"kwds_with_optional_pos_only", _PyCFunction_CAST(kwds_with_optional_pos_only), METH_VARARGS|METH_KEYWORDS, kwds_with_optional_pos_only__doc__},
+
+static PyObject *
+kwds_with_optional_pos_only_impl(PyObject *module, PyObject *a, PyObject *b,
+                                 PyObject *kwds);
+
+static PyObject *
+kwds_with_optional_pos_only(PyObject *module, PyObject *args, PyObject *kwargs)
+{
+    PyObject *return_value = NULL;
+    PyObject *a;
+    PyObject *b = Py_None;
+    PyObject *__clinic_kwds = NULL;
+
+    if (!_PyArg_CheckPositional("kwds_with_optional_pos_only", PyTuple_GET_SIZE(args), 1, 2)) {
+        goto exit;
+    }
+    a = PyTuple_GET_ITEM(args, 0);
+    if (PyTuple_GET_SIZE(args) < 2) {
+        goto skip_optional;
+    }
+    b = PyTuple_GET_ITEM(args, 1);
+skip_optional:
+    __clinic_kwds = kwargs;
+    return_value = kwds_with_optional_pos_only_impl(module, a, b, __clinic_kwds);
+
+exit:
     return return_value;
 }
 
@@ -110,23 +126,9 @@ kwds_with_stararg(PyObject *module, PyObject *args, PyObject *kwargs)
     PyObject *__clinic_args = NULL;
     PyObject *__clinic_kwds = NULL;
 
-    __clinic_args = Py_NewRef(args);
-    if (kwargs == NULL) {
-        __clinic_kwds = PyDict_New();
-        if (__clinic_kwds == NULL) {
-            goto exit;
-        }
-    }
-    else {
-        __clinic_kwds = Py_NewRef(kwargs);
-    }
+    __clinic_args = args;
+    __clinic_kwds = kwargs;
     return_value = kwds_with_stararg_impl(module, __clinic_args, __clinic_kwds);
-
-exit:
-    /* Cleanup for args */
-    Py_XDECREF(__clinic_args);
-    /* Cleanup for kwds */
-    Py_XDECREF(__clinic_kwds);
 
     return return_value;
 }
@@ -162,23 +164,13 @@ kwds_with_pos_only_and_stararg(PyObject *module, PyObject *args, PyObject *kwarg
     if (!__clinic_args) {
         goto exit;
     }
-    if (kwargs == NULL) {
-        __clinic_kwds = PyDict_New();
-        if (__clinic_kwds == NULL) {
-            goto exit;
-        }
-    }
-    else {
-        __clinic_kwds = Py_NewRef(kwargs);
-    }
+    __clinic_kwds = kwargs;
     return_value = kwds_with_pos_only_and_stararg_impl(module, a, b, __clinic_args, __clinic_kwds);
 
 exit:
     /* Cleanup for args */
     Py_XDECREF(__clinic_args);
-    /* Cleanup for kwds */
-    Py_XDECREF(__clinic_kwds);
 
     return return_value;
 }
-/*[clinic end generated code: output=3e5251b10aa44382 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=43ce1e8574f2a904 input=a9049054013a1b77]*/

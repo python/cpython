@@ -29,7 +29,7 @@ PyAPI_FUNC(PyObject *) PyList_New(Py_ssize_t size);
 PyAPI_FUNC(Py_ssize_t) PyList_Size(PyObject *);
 
 PyAPI_FUNC(PyObject *) PyList_GetItem(PyObject *, Py_ssize_t);
-#if !defined(Py_LIMITED_API) || Py_LIMITED_API+0 >= 0x030d0000
+#if !defined(Py_LIMITED_API) || Py_LIMITED_API+0 >= _Py_PACK_VERSION(3, 13)
 PyAPI_FUNC(PyObject *) PyList_GetItemRef(PyObject *, Py_ssize_t);
 #endif
 PyAPI_FUNC(int) PyList_SetItem(PyObject *, Py_ssize_t, PyObject *);
@@ -42,6 +42,37 @@ PyAPI_FUNC(int) PyList_SetSlice(PyObject *, Py_ssize_t, Py_ssize_t, PyObject *);
 PyAPI_FUNC(int) PyList_Sort(PyObject *);
 PyAPI_FUNC(int) PyList_Reverse(PyObject *);
 PyAPI_FUNC(PyObject *) PyList_AsTuple(PyObject *);
+
+
+/* --- PyListBuilder API -------------------------------------------------- */
+
+#if !defined(Py_LIMITED_API) || Py_LIMITED_API+0 >= _Py_PACK_VERSION(3, 16)
+typedef struct PyListBuilder PyListBuilder;
+
+PyAPI_FUNC(PyListBuilder*) PyListBuilder_Create(Py_ssize_t size);
+PyAPI_FUNC(PyObject*) PyListBuilder_Finish(PyListBuilder *builder);
+PyAPI_FUNC(void) PyListBuilder_Discard(PyListBuilder *builder);
+PyAPI_FUNC(int) PyListBuilder_Append(
+    PyListBuilder *builder,
+    PyObject *item);
+PyAPI_FUNC(int) PyListBuilder_AppendSteal(
+    PyListBuilder *builder,
+    PyObject *item);
+PyAPI_FUNC(int) PyListBuilder_Extend(
+    PyListBuilder *builder,
+    PyObject *iterable);
+PyAPI_FUNC(int) PyListBuilder_ExtendArray(
+    PyListBuilder *builder,
+    PyObject *const *items,
+    Py_ssize_t nitem);
+PyAPI_FUNC(int) PyListBuilder_ExtendArraySteal(
+    PyListBuilder *builder,
+    PyObject *const *items,
+    Py_ssize_t nitem);
+#endif
+
+
+/* --- Non-limited API ---------------------------------------------------- */
 
 #ifndef Py_LIMITED_API
 #  define Py_CPYTHON_LISTOBJECT_H
