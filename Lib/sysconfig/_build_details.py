@@ -325,8 +325,6 @@ class BuildDetailsV1(SchemaBase, schema=(1, 0)):
             # Filter out empty sections.
             if value is None:
                 data.pop(key, None)
-            if isinstance(value, collections.abc.Sized) and not value:
-                data.pop(key, None)
             # Convert schema_version to string.
             elif isinstance(value, SchemaVersion):
                 data[key] = str(value)
