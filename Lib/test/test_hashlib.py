@@ -8,6 +8,7 @@ import array
 from binascii import unhexlify
 import hashlib
 import importlib
+import inspect
 import io
 import itertools
 import logging
@@ -316,6 +317,18 @@ class HashLibTestCase(unittest.TestCase):
                                                DEPRECATED_STRING_PARAMETER):
                         self._hashlib.new(digest_name, string=b'')
 
+    def test_clinic_signature_apply_defaults(self):
+        # gh-162714: the defaults of the signature form a valid call
+        for constructor in self.hash_constructors:
+            try:
+                signature = inspect.signature(constructor)
+            except ValueError:  # built-in SHA-3 types have no signature
+                continue
+            with self.subTest(constructor.__name__):
+                bound = signature.bind(b'')
+                bound.apply_defaults()
+                constructor(*bound.args, **bound.kwargs)
+
     @unittest.skipIf(get_fips_mode(), "skip in FIPS mode")
     def test_clinic_signature_errors(self):
         nomsg = b''
@@ -354,6 +367,7 @@ class HashLibTestCase(unittest.TestCase):
             [(nomsg,), dict(string=nomsg), conflicting_call],
             [(mymsg,), dict(string=nomsg), conflicting_call],
             [(), dict(data=nomsg, string=nomsg), conflicting_call],
+            [(nomsg,), dict(string=None), conflicting_call],
         ]:
             for constructor in self.hash_constructors:
                 digest_name = constructor(b'').name
