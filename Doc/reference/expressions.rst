@@ -1222,9 +1222,10 @@ contexts, such as :keyword:`if` statement conditions.
 They can be only omitted when the :keyword:`yield`
 expression is:
 
-- an :ref:`expression statement <exprstmts>`'s only expression, or
+- an :ref:`expression statement <exprstmts>`'s only expression,
 - the only expression on the right-hand side of an
-  :ref:`assignment statement <assignment>`.
+  :ref:`assignment statement <assignment>`, or
+- the replacement field expression of a :ref:`f-string <f-strings>`.
 
 
 .. index::
@@ -1339,6 +1340,9 @@ are not permitted as part of the implicitly defined scopes used to
 implement :ref:`comprehensions <comprehensions>` and
 :ref:`generator expressions <genexpr>`.
 
+`yield`` expressions are also not permitted in
+:ref:`annotation scopes <annotation-scopes>`.
+
 For :keyword:`!yield from` expressions, the same restrictions apply.
 
 .. versionchanged:: 3.8
@@ -1362,8 +1366,11 @@ expressions is:
       | 'yield' [`starred_expression_list`]
 
 Note that ``yield_expression``, the unparenthesized rule, also appears in
-:token:`~python-grammar:expression_stmt` and
-:token:`~python-grammar:assignment_stmt`.
+:token:`~python-grammar:expression_stmt`,
+:token:`~python-grammar:assignment_stmt`,
+:token:`~python-grammar:augmented_assignment_stmt`,
+:token:`~python-grammar:annotated_assignment_stmt`, and
+:token:`~python-grammar:f_expression`.
 
 
 .. index:: single: yield; examples
