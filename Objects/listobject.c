@@ -104,11 +104,17 @@ static int py_list_resize(PyListObject *self, Py_ssize_t newsize);
  * Note that self->ob_item may change, and even if newsize is less
  * than ob_size on entry.
  *
+ * If can_shrink is non-zero, the list can be shrinked. Otherwise,
+ * the list can only grow.
+ *
+ * For backward compatibility, PyList functions such as PyList_Append(),
+ * PyList_Extend() and PyList_Insert() can shrink the list.
+ *
  * Always inlining list_resize() makes the fast path a few instructions
  * in each caller instead of a function call.
  */
 static inline Py_ALWAYS_INLINE int
-list_resize(PyListObject *self, Py_ssize_t newsize)
+list_resize(PyListObject *self, Py_ssize_t newsize, int can_shrink)
 {
     Py_ssize_t allocated = self->allocated;
 
@@ -118,9 +124,17 @@ list_resize(PyListObject *self, Py_ssize_t newsize)
        gh-158592: do not shrink a small list, the realloc() cost is bigger
        than the memory we get back.
     */
-    if (allocated >= newsize
-        && (newsize >= (allocated >> 1) || allocated <= LIST_SMALL_ALLOCATED))
-    {
+    int no_realloc;
+    if (can_shrink) {
+        no_realloc = (newsize <= allocated
+                      && (newsize >= (allocated >> 1)
+                          || allocated <= LIST_SMALL_ALLOCATED));
+    }
+    else {
+        no_realloc = (newsize <= allocated
+                      && (self->ob_item != NULL || newsize == 0));
+    }
+    if (no_realloc) {
         assert(self->ob_item != NULL || newsize == 0);
         Py_SET_SIZE(self, newsize);
         return 0;
@@ -213,6 +227,19 @@ py_list_resize(PyListObject *self, Py_ssize_t newsize)
     self->allocated = new_allocated;
 #endif
     return 0;
+}
+
+static inline void
+list_shrink(PyListObject *self, Py_ssize_t size)
+{
+    assert(0 <= size && size <= Py_SIZE(self));
+    int res = list_resize(self, size, 1);
+    // list_resize() cannot fail when shrinking the list
+#ifndef NDEBUG
+    assert(res == 0);
+#else
+    (void)res;
+#endif
 }
 
 static int
@@ -561,7 +588,7 @@ ins1(PyListObject *self, Py_ssize_t where, PyObject *v)
     }
 
     assert((size_t)n + 1 < PY_SSIZE_T_MAX);
-    if (list_resize(self, n+1) < 0)
+    if (list_resize(self, n+1, 1) < 0)
         return -1;
 
     if (where < 0) {
@@ -600,7 +627,7 @@ _PyList_AppendTakeRefListResize(PyListObject *self, PyObject *newitem)
 {
     Py_ssize_t len = Py_SIZE(self);
     assert(self->allocated == -1 || self->allocated == len);
-    if (list_resize(self, len + 1) < 0) {
+    if (list_resize(self, len + 1, 1) < 0) {
         Py_DECREF(newitem);
         return -1;
     }
@@ -1085,13 +1112,14 @@ list_ass_slice_lock_held(PyListObject *a, Py_ssize_t ilow, Py_ssize_t ihigh, PyO
     if (d < 0) { /* Delete -d items */
         Py_ssize_t tail = Py_SIZE(a) - ihigh;
         ptr_wise_atomic_memmove(a, &item[ihigh+d], &item[ihigh], tail);
-        (void)list_resize(a, Py_SIZE(a) + d); // NB: shrinking a list can't fail
+        list_shrink(a, Py_SIZE(a) + d);
         item = a->ob_item;
     }
     else if (d > 0) { /* Insert d items */
         k = Py_SIZE(a);
-        if (list_resize(a, k+d) < 0)
+        if (list_resize(a, k+d, 1) < 0) {
             goto Error;
+        }
         item = a->ob_item;
         ptr_wise_atomic_memmove(a, &item[ihigh+d], &item[ihigh], k - ihigh);
     }
@@ -1151,7 +1179,7 @@ PyList_SetSlice(PyObject *a, Py_ssize_t ilow, Py_ssize_t ihigh, PyObject *v)
 }
 
 static int
-list_inplace_repeat_lock_held(PyListObject *self, Py_ssize_t n)
+list_inplace_repeat_lock_held(PyListObject *self, Py_ssize_t n, int can_shrink)
 {
     Py_ssize_t input_size = PyList_GET_SIZE(self);
     if (input_size == 0 || n == 1) {
@@ -1169,7 +1197,7 @@ list_inplace_repeat_lock_held(PyListObject *self, Py_ssize_t n)
     }
     Py_ssize_t output_size = input_size * n;
 
-    if (list_resize(self, output_size) < 0) {
+    if (list_resize(self, output_size, can_shrink) < 0) {
         return -1;
     }
 
@@ -1203,7 +1231,7 @@ static PyObject *
 list_inplace_repeat_impl(PyListObject *self, Py_ssize_t n)
 /*[clinic end generated code: output=d318a9f047b4fcaf input=530d74de0e4a61f0]*/
 {
-    if (list_inplace_repeat_lock_held(self, n) < 0) {
+    if (list_inplace_repeat_lock_held(self, n, 1) < 0) {
         return NULL;
     }
     return Py_NewRef(self);
@@ -1234,7 +1262,7 @@ list_ass_item_impl(PyListObject *a, Py_ssize_t i, PyObject *v)
         if (i < size - 1) {
             list_shift_items_left_lock_held(a, i, size - 1);
         }
-        list_resize(a, size - 1);  // NB: shrinking a list can't fail
+        list_shrink(a, size - 1);
     }
     else {
         FT_ATOMIC_STORE_PTR_RELEASE(a->ob_item[i], Py_NewRef(v));
@@ -1314,7 +1342,7 @@ list_append_impl(PyListObject *self, PyObject *object)
 }
 
 static int
-list_extend_fast(PyListObject *self, PyObject *iterable)
+list_extend_fast(PyListObject *self, PyObject *iterable, int can_shrink)
 {
     Py_ssize_t n = PySequence_Fast_GET_SIZE(iterable);
     if (n == 0) {
@@ -1332,7 +1360,7 @@ list_extend_fast(PyListObject *self, PyObject *iterable)
         }
         Py_SET_SIZE(self, n);
     }
-    else if (list_resize(self, m + n) < 0) {
+    else if (list_resize(self, m + n, can_shrink) < 0) {
         return -1;
     }
 
@@ -1360,7 +1388,8 @@ list_extend_fast(PyListObject *self, PyObject *iterable)
 }
 
 static int
-list_extend_iter_lock_held(PyListObject *self, PyObject *iterable)
+list_extend_iter_lock_held(PyListObject *self, PyObject *iterable,
+                           int can_shrink)
 {
     PyObject *it = PyObject_GetIter(iterable);
     if (it == NULL) {
@@ -1388,7 +1417,7 @@ list_extend_iter_lock_held(PyListObject *self, PyObject *iterable)
     }
     else {
         /* Make room. */
-        if (list_resize(self, m + n) < 0) {
+        if (list_resize(self, m + n, can_shrink) < 0) {
             goto error;
         }
 
@@ -1421,9 +1450,8 @@ list_extend_iter_lock_held(PyListObject *self, PyObject *iterable)
     }
 
     /* Cut back result list if initial guess was too large. */
-    if (Py_SIZE(self) < self->allocated) {
-        if (list_resize(self, Py_SIZE(self)) < 0)
-            goto error;
+    if (can_shrink && Py_SIZE(self) < self->allocated) {
+        list_shrink(self, Py_SIZE(self));
     }
 
     Py_DECREF(it);
@@ -1435,20 +1463,20 @@ list_extend_iter_lock_held(PyListObject *self, PyObject *iterable)
 }
 
 static int
-list_extend_lock_held(PyListObject *self, PyObject *iterable)
+list_extend_lock_held(PyListObject *self, PyObject *iterable, int can_shrink)
 {
     PyObject *seq = PySequence_Fast(iterable, "argument must be iterable");
     if (!seq) {
         return -1;
     }
 
-    int res = list_extend_fast(self, seq);
+    int res = list_extend_fast(self, seq, can_shrink);
     Py_DECREF(seq);
     return res;
 }
 
 static int
-list_extend_set(PyListObject *self, PySetObject *other)
+list_extend_set(PyListObject *self, PySetObject *other, int can_shrink)
 {
     Py_ssize_t m = Py_SIZE(self);
     Py_ssize_t n = PySet_GET_SIZE(other);
@@ -1456,7 +1484,7 @@ list_extend_set(PyListObject *self, PySetObject *other)
     if (r == 0) {
         return 0;
     }
-    if (list_resize(self, r) < 0) {
+    if (list_resize(self, r, can_shrink) < 0) {
         return -1;
     }
 
@@ -1477,7 +1505,8 @@ list_extend_set(PyListObject *self, PySetObject *other)
 }
 
 static int
-list_extend_dict(PyListObject *self, PyDictObject *dict, int which_item)
+list_extend_dict(PyListObject *self, PyDictObject *dict, int which_item,
+                 int can_shrink)
 {
     // which_item: 0 for keys and 1 for values
     Py_ssize_t m = Py_SIZE(self);
@@ -1486,7 +1515,7 @@ list_extend_dict(PyListObject *self, PyDictObject *dict, int which_item)
     if (r == 0) {
         return 0;
     }
-    if (list_resize(self, r) < 0) {
+    if (list_resize(self, r, can_shrink) < 0) {
         return -1;
     }
 
@@ -1508,7 +1537,7 @@ list_extend_dict(PyListObject *self, PyDictObject *dict, int which_item)
 }
 
 static int
-list_extend_dictitems(PyListObject *self, PyDictObject *dict)
+list_extend_dictitems(PyListObject *self, PyDictObject *dict, int can_shrink)
 {
     Py_ssize_t m = Py_SIZE(self);
     Py_ssize_t n = PyDict_GET_SIZE(dict);
@@ -1516,7 +1545,7 @@ list_extend_dictitems(PyListObject *self, PyDictObject *dict)
     if (r == 0) {
         return 0;
     }
-    if (list_resize(self, r) < 0) {
+    if (list_resize(self, r, can_shrink) < 0) {
         return -1;
     }
 
@@ -1549,30 +1578,34 @@ list_extend_dictitems(PyListObject *self, PyDictObject *dict)
 // In debug mode, the function raises SystemError if iterable contains
 // a NULL item.
 static inline Py_ALWAYS_INLINE int
-_list_extend_impl(PyListObject *self, PyObject *iterable, const int lock_self)
+_list_extend_impl(PyListObject *self, PyObject *iterable,
+                  const int builder_api)
 {
+    const int lock_self = !builder_api;
+    const int can_shrink = !builder_api;
+
     // Special case:
     // lists and tuples which can use PySequence_Fast ops
     int res = -1;
     if ((PyObject *)self == iterable) {
         if (lock_self) {
             Py_BEGIN_CRITICAL_SECTION(self);
-            res = list_inplace_repeat_lock_held(self, 2);
+            res = list_inplace_repeat_lock_held(self, 2, can_shrink);
             Py_END_CRITICAL_SECTION();
         }
         else {
-            res = list_inplace_repeat_lock_held(self, 2);
+            res = list_inplace_repeat_lock_held(self, 2, can_shrink);
         }
     }
     else if (PyList_CheckExact(iterable)) {
         if (lock_self) {
             Py_BEGIN_CRITICAL_SECTION2(self, iterable);
-            res = list_extend_lock_held(self, iterable);
+            res = list_extend_lock_held(self, iterable, can_shrink);
             Py_END_CRITICAL_SECTION2();
         }
         else {
             Py_BEGIN_CRITICAL_SECTION(iterable);
-            res = list_extend_lock_held(self, iterable);
+            res = list_extend_lock_held(self, iterable, can_shrink);
             Py_END_CRITICAL_SECTION();
         }
     }
@@ -1580,34 +1613,36 @@ _list_extend_impl(PyListObject *self, PyObject *iterable, const int lock_self)
         // Similar to PyList_CheckExact() above, but don't lock iterable
         if (lock_self) {
             Py_BEGIN_CRITICAL_SECTION(self);
-            res = list_extend_lock_held(self, iterable);
+            res = list_extend_lock_held(self, iterable, can_shrink);
             Py_END_CRITICAL_SECTION();
         }
         else {
-            res = list_extend_lock_held(self, iterable);
+            res = list_extend_lock_held(self, iterable, can_shrink);
         }
     }
     else if (PyAnySet_CheckExact(iterable)) {
         if (lock_self) {
             Py_BEGIN_CRITICAL_SECTION2(self, iterable);
-            res = list_extend_set(self, (PySetObject *)iterable);
+            res = list_extend_set(self, (PySetObject *)iterable, can_shrink);
             Py_END_CRITICAL_SECTION2();
         }
         else {
             Py_BEGIN_CRITICAL_SECTION(iterable);
-            res = list_extend_set(self, (PySetObject *)iterable);
+            res = list_extend_set(self, (PySetObject *)iterable, can_shrink);
             Py_END_CRITICAL_SECTION();
         }
     }
     else if (PyDict_CheckExact(iterable)) {
         if (lock_self) {
             Py_BEGIN_CRITICAL_SECTION2(self, iterable);
-            res = list_extend_dict(self, (PyDictObject *)iterable, 0 /*keys*/);
+            res = list_extend_dict(self, (PyDictObject *)iterable,
+                                   0 /*keys*/, can_shrink);
             Py_END_CRITICAL_SECTION2();
         }
         else {
             Py_BEGIN_CRITICAL_SECTION(iterable);
-            res = list_extend_dict(self, (PyDictObject *)iterable, 0 /*keys*/);
+            res = list_extend_dict(self, (PyDictObject *)iterable,
+                                   0 /*keys*/, can_shrink);
             Py_END_CRITICAL_SECTION();
         }
     }
@@ -1615,12 +1650,12 @@ _list_extend_impl(PyListObject *self, PyObject *iterable, const int lock_self)
         PyDictObject *dict = ((_PyDictViewObject *)iterable)->dv_dict;
         if (lock_self) {
             Py_BEGIN_CRITICAL_SECTION2(self, dict);
-            res = list_extend_dict(self, dict, 0 /*keys*/);
+            res = list_extend_dict(self, dict, 0 /*keys*/, can_shrink);
             Py_END_CRITICAL_SECTION2();
         }
         else {
             Py_BEGIN_CRITICAL_SECTION(dict);
-            res = list_extend_dict(self, dict, 0 /*keys*/);
+            res = list_extend_dict(self, dict, 0 /*keys*/, can_shrink);
             Py_END_CRITICAL_SECTION();
         }
     }
@@ -1628,12 +1663,12 @@ _list_extend_impl(PyListObject *self, PyObject *iterable, const int lock_self)
         PyDictObject *dict = ((_PyDictViewObject *)iterable)->dv_dict;
         if (lock_self) {
             Py_BEGIN_CRITICAL_SECTION2(self, dict);
-            res = list_extend_dict(self, dict, 1 /*values*/);
+            res = list_extend_dict(self, dict, 1 /*values*/, can_shrink);
             Py_END_CRITICAL_SECTION2();
         }
         else {
             Py_BEGIN_CRITICAL_SECTION(dict);
-            res = list_extend_dict(self, dict, 1 /*values*/);
+            res = list_extend_dict(self, dict, 1 /*values*/, can_shrink);
             Py_END_CRITICAL_SECTION();
         }
     }
@@ -1641,23 +1676,23 @@ _list_extend_impl(PyListObject *self, PyObject *iterable, const int lock_self)
         PyDictObject *dict = ((_PyDictViewObject *)iterable)->dv_dict;
         if (lock_self) {
             Py_BEGIN_CRITICAL_SECTION2(self, dict);
-            res = list_extend_dictitems(self, dict);
+            res = list_extend_dictitems(self, dict, can_shrink);
             Py_END_CRITICAL_SECTION2();
         }
         else {
             Py_BEGIN_CRITICAL_SECTION(dict);
-            res = list_extend_dictitems(self, dict);
+            res = list_extend_dictitems(self, dict, can_shrink);
             Py_END_CRITICAL_SECTION();
         }
     }
     else {
         if (lock_self) {
             Py_BEGIN_CRITICAL_SECTION(self);
-            res = list_extend_iter_lock_held(self, iterable);
+            res = list_extend_iter_lock_held(self, iterable, can_shrink);
             Py_END_CRITICAL_SECTION();
         }
         else {
-            res = list_extend_iter_lock_held(self, iterable);
+            res = list_extend_iter_lock_held(self, iterable, can_shrink);
         }
     }
     return res;
@@ -1666,7 +1701,7 @@ _list_extend_impl(PyListObject *self, PyObject *iterable, const int lock_self)
 static int
 _list_extend(PyListObject *self, PyObject *iterable)
 {
-    return _list_extend_impl(self, iterable, 1);
+    return _list_extend_impl(self, iterable, 0);
 }
 
 /*[clinic input]
@@ -1771,7 +1806,7 @@ list_pop_impl(PyListObject *self, Py_ssize_t index)
         ptr_wise_atomic_memmove(self, &items[index], &items[index+1],
                                 size_after_pop - index);
     }
-    list_resize(self, size_after_pop);  // NB: shrinking a list can't fail
+    list_shrink(self, size_after_pop);
     return v;
 }
 
@@ -3940,7 +3975,6 @@ list_ass_subscript_lock_held(PyObject *_self, PyObject *item, PyObject *value)
             PyObject **garbage;
             size_t cur;
             Py_ssize_t i;
-            int res;
 
             Py_ssize_t slicelength = adjust_slice_indexes(self, &start, &stop,
                                                           step);
@@ -3990,15 +4024,14 @@ list_ass_subscript_lock_held(PyObject *_self, PyObject *item, PyObject *value)
                     self->ob_item + cur, Py_SIZE(self) - cur);
             }
 
-            Py_SET_SIZE(self, Py_SIZE(self) - slicelength);
-            res = list_resize(self, Py_SIZE(self));
+            list_shrink(self, Py_SIZE(self) - slicelength);
 
             for (i = 0; i < slicelength; i++) {
                 Py_DECREF(garbage[i]);
             }
             PyMem_Free(garbage);
 
-            return res;
+            return 0;
         }
         else {
             /* assign slice */
@@ -4574,11 +4607,7 @@ PyListBuilder_Finish(PyListBuilder *builder)
     // Shrink the list if the allocated size is greater than the double size.
     // For example, if PyListBuilder_Create() argument overestimated the final
     // size.
-    if (list_resize(list, Py_SIZE(list)) < 0) {
-        // This case cannot happen: list_resize() never fails when shrinking
-        PyListBuilder_Discard(builder);
-        return NULL;
-    }
+    list_shrink(list, Py_SIZE(list));
 
 #if _PyListBuilder_INIT_ITEMS
     // Make sure that all list items have been set
@@ -4610,7 +4639,7 @@ listbuilder_resize(PyListBuilder *builder, Py_ssize_t new_size)
     assert(Py_SIZE(list) < new_size);
 
     // On Free Threading, it can call _PyObject_GC_SET_SHARED() on the list
-    int res = list_resize(list, new_size);
+    int res = list_resize(list, new_size, 0);
 
 #if _PyListBuilder_INIT_ITEMS
     Py_ssize_t allocated = list->allocated;
@@ -4705,7 +4734,7 @@ PyListBuilder_Extend(PyListBuilder *builder, PyObject *iterable)
     Py_ssize_t old_allocated = self->allocated;
 #endif
     Py_ssize_t old_size = Py_SIZE(self);
-    int res = _list_extend_impl(self, iterable, 0);
+    int res = _list_extend_impl(self, iterable, 1);
 
 #if _PyListBuilder_INIT_ITEMS
     Py_ssize_t new_size = Py_SIZE(self);

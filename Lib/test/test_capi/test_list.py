@@ -364,6 +364,85 @@ class CAPITest(unittest.TestCase):
         lst = _testlimitedcapi.list_new(3)
         self.assertEqual(repr(lst), '[<NULL>, <NULL>, <NULL>]')
 
+    def test_shrink(self):
+        # Check list methods shrinking the list
+        get_allocated = _testcapi._list_get_allocated
+        LIST_SMALL_ALLOCATED = _testcapi.LIST_SMALL_ALLOCATED
+
+        def check_allocated(lst, expected_length):
+            size = len(lst)
+            self.assertEqual(size, expected_length)
+
+            # See py_list_resize() in Objects/listobject.c
+            expected = max(size + (size >> 1) + 6, LIST_SMALL_ALLOCATED)
+            self.assertLessEqual(get_allocated(lst), expected)
+
+        # del list[start:end]
+        lst = list(range(1024))
+        self.assertGreaterEqual(get_allocated(lst), 1024)
+        del lst[128:]
+        check_allocated(lst, 128)
+        del lst[8:]
+        check_allocated(lst, 8)
+
+        # del list[start:end:step] with step != 1
+        lst = list(range(1024))
+        self.assertGreaterEqual(get_allocated(lst), 1024)
+        del lst[::2]
+        del lst[::2]
+        check_allocated(lst, 256)
+        del lst[::2]
+        del lst[::2]
+        del lst[::2]
+        del lst[::2]
+        check_allocated(lst, 16)
+
+        # del list[index]
+        lst = list(range(1024))
+        self.assertGreaterEqual(get_allocated(lst), 1024)
+        for _ in range(1024 - 128):
+            del lst[-1]
+        check_allocated(lst, 128)
+        for _ in range(120):
+            del lst[-1]
+        check_allocated(lst, 8)
+
+        # list.pop()
+        lst = list(range(1024))
+        self.assertGreaterEqual(get_allocated(lst), 1024)
+        for _ in range(1024 - 128):
+            lst.pop()
+        check_allocated(lst, 128)
+        for _ in range(120):
+            lst.pop()
+        check_allocated(lst, 8)
+
+        # Iterator with a bad __length_hint__() estimation
+        class Iterator:
+            def __init__(self, items):
+                self.data = tuple(items)
+                self.pos = 0
+
+            def __iter__(self):
+                return self
+
+            def __length_hint__(self):
+                return len(self.data) * 8
+
+            def __next__(self):
+                try:
+                    item = self.data[self.pos]
+                except IndexError:
+                    raise StopIteration
+                self.pos += 1
+                return item
+
+        # list.extend(iterator) with bad __length_hint__() estimation
+        lst = []
+        items = list(range(8))
+        lst.extend(Iterator(items))
+        check_allocated(lst, len(items))
+
 
 class ListBuilderTests(unittest.TestCase):
     def create_builder(self, size):
@@ -515,23 +594,49 @@ class ListBuilderTests(unittest.TestCase):
                     expected = size
                 self.assertEqual(list_get_allocated(result), expected)
 
+    @staticmethod
+    def compute_allocated(size):
+        return ((size + (size >> 3) + 6) & ~3)
+
+    def test_no_shrink(self):
+        # PyListBuilder methods must not shrink the list before Finish()
+        get_allocated = _testcapi._list_get_allocated
+
+        def check_allocated():
+            self.assertEqual(builder.get_allocated(), alloc)
+
+        alloc = 2048
+        builder = self.create_builder(alloc)
+        check_allocated()
+
+        builder.append('a')
+        check_allocated()
+        builder.append_steal('b')
+        check_allocated()
+        builder.extend(('c',))
+        check_allocated()
+        builder.extend_array(('d',))
+        check_allocated()
+        builder.extend_array(('e',))
+        check_allocated()
+
+        result = builder.finish()
+        self.list_equal(result, 'abcde')
+        self.assertEqual(get_allocated(result),
+                         self.compute_allocated(len(result)))
+
     def test_finish_shrink(self):
         # PyListBuilder_Finish() shrinks the list if its allocated size
         # is way too big
         list_get_allocated = _testcapi._list_get_allocated
 
-        def compute_allocated(size):
-            return (size + (size >> 3) + 6) & ~3
-
         def check_allocated(items, alloc, expected=None):
             builder = self.create_builder(alloc)
-            # Don't use PyListBuilder_Extend() since it can shrink the list
-            for item in items:
-                builder.append(item)
+            builder.extend(items)
             result = builder.finish()
             self.list_equal(result, list(items))
             if expected is None:
-                expected = compute_allocated(len(items))
+                expected = self.compute_allocated(len(items))
             self.assertEqual(list_get_allocated(result), expected)
 
         # small list
