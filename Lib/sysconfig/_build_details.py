@@ -524,7 +524,7 @@ def generate(
         data = data.as_relocatable()
         # If relative_paths is enabled, we also make base_prefix relative.
         install_dir = pathlib.Path(install_path).parent
-        data.base_prefix = pathlib.Path(os.path.relpath(data.base_prefix, install_dir))
+        data.base_prefix = data.base_prefix.resolve().relative_to(install_dir, walk_up=True)
 
     with open(output_path, 'w', encoding='utf-8') as f:
         f.write(data.as_json() + '\n')
