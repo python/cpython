@@ -299,7 +299,7 @@ always available. Unless explicitly noted otherwise, all variables are read-only
    you might bind it to a function that expects additional arguments
    (positional and/or keyword).  The built-in ``breakpoint()`` function passes
    its ``*args`` and ``**kws`` straight through.  Whatever
-   ``breakpointhooks()`` returns is returned from ``breakpoint()``.
+   ``breakpointhook()`` returns is returned from ``breakpoint()``.
 
    The default implementation first consults the environment variable
    :envvar:`PYTHONBREAKPOINT`.  If that is set to ``"0"`` then this function
@@ -438,7 +438,7 @@ always available. Unless explicitly noted otherwise, all variables are read-only
 
    .. availability:: WASI.
 
-   .. versionadded:: next
+   .. versionadded:: 3.16
 
 
 .. data:: pycache_prefix
@@ -592,8 +592,8 @@ always available. Unless explicitly noted otherwise, all variables are read-only
    particular, ``sys.exit("some error message")`` is a quick way to exit a
    program when an error occurs.
 
-   Since :func:`exit` ultimately "only" raises an exception, it will only exit
-   the process when called from the main thread, and the exception is not
+   Since :func:`~sys.exit` ultimately "only" raises an exception, it will only
+   exit the process when called from the main thread, and the exception is not
    intercepted. Cleanup actions specified by :keyword:`finally` clauses of
    :keyword:`try` statements are honored, and it is possible to intercept the
    exit attempt at an outer level.
@@ -862,9 +862,9 @@ always available. Unless explicitly noted otherwise, all variables are read-only
 
 .. function:: getandroidapilevel()
 
-   Return the build-time API level of Android as an integer. This represents the
-   minimum version of Android this build of Python can run on. For runtime
-   version information, see :func:`platform.android_ver`.
+   Return the major component of the Android API level that Python was built
+   against, as an integer. For runtime version information, see
+   :func:`platform.android_ver`.
 
    .. availability:: Android.
 
@@ -950,11 +950,11 @@ always available. Unless explicitly noted otherwise, all variables are read-only
 
    Returns the current lazy imports mode as a string.
 
-   * ``"normal"``: Only imports explicitly marked with the ``lazy`` keyword
-     are lazy
-   * ``"all"``: All top-level imports are potentially lazy
+   * ``"normal"``: Respect :keyword:`lazy` and
+     :attr:`module.__lazy_modules__`. This is the default mode.
+   * ``"all"``: Make all eligible module-scope imports potentially lazy.
 
-   See also :func:`set_lazy_imports` and :pep:`810`.
+   See also :func:`set_lazy_imports` and :ref:`lazy-imports`.
 
    .. versionadded:: 3.15
 
@@ -1538,7 +1538,7 @@ always available. Unless explicitly noted otherwise, all variables are read-only
       In future versions of Python, these may be removed, and/or additional
       extras may be added.
 
-   See also :func:`set_lazy_imports` and :pep:`810`.
+   See also :func:`set_lazy_imports` and :ref:`lazy-imports`.
 
    .. versionadded:: 3.15
 
@@ -1650,6 +1650,24 @@ always available. Unless explicitly noted otherwise, all variables are read-only
    .. seealso::
       * Module :mod:`site` This describes how to use .pth files to
         extend :data:`sys.path`.
+
+.. data:: _path0
+
+   Path prepended to :data:`sys.path` at Python startup:
+
+   * Current directory if running a module
+     with ``python -m module`` command line.
+   * Script's directory if running a script
+     with ``python script.py``.
+   * Otherwise an empty string, which means the current working directory,
+     for ``python -c code`` or ``python`` (REPL) command line.
+
+   If :option:`-P` or :option:`-I` command line options are used or if
+   :envvar:`PYTHONSAFEPATH` environment variable is used, :data:`sys._path0` is
+   ``None`` and :data:`sys.path` is left unchanged.
+
+   .. versionadded:: 3.16
+
 
 .. data:: path_hooks
 
@@ -1811,12 +1829,16 @@ always available. Unless explicitly noted otherwise, all variables are read-only
 
 .. function:: set_lazy_imports(mode)
 
-   Sets the global lazy imports mode. The *mode* parameter must be one of
-   the following strings:
+   Set the lazy import mode for the current interpreter.
+   The *mode* parameter must be one of these strings:
 
-   * ``"normal"``: Only imports explicitly marked with the ``lazy`` keyword
-     are lazy
-   * ``"all"``: All top-level imports become potentially lazy
+   * ``"normal"``: Respect :keyword:`lazy` and
+     :attr:`module.__lazy_modules__`. This is the default mode.
+   * ``"all"``: Make all eligible module-scope imports potentially lazy.
+
+   The :ref:`lazy import restrictions <lazy-imports>` also apply in
+   ``"all"`` mode. A mode change applies to subsequent import statements.
+   It does not resolve lazy import proxies from earlier statements.
 
    This function is intended for advanced users who need to control lazy
    imports across their entire application. Library developers should
@@ -1826,7 +1848,7 @@ always available. Unless explicitly noted otherwise, all variables are read-only
    In addition to the mode, lazy imports can be controlled via the filter
    provided by :func:`set_lazy_imports_filter`.
 
-   See also :func:`get_lazy_imports` and :pep:`810`.
+   See also :func:`get_lazy_imports` and :ref:`lazy-imports`.
 
    .. versionadded:: 3.15
 
@@ -1840,12 +1862,13 @@ always available. Unless explicitly noted otherwise, all variables are read-only
    determine whether it should actually be lazy. It should have the following
    signature::
 
-      def filter(importing_module: str, imported_module: str,
+      def filter(importing_module: str | None, imported_module: str,
                  fromlist: tuple[str, ...] | None) -> bool
 
    The function is called with three positional arguments:
 
-   * *importing_module* is the name of the module doing the import
+   * *importing_module* is the name of the module that executes the import,
+     or ``None`` if its globals do not contain ``__name__``
    * *imported_module* is the resolved name of the module being imported
      (for example, ``lazy from .spam import eggs`` passes
      ``package.spam``)
@@ -1855,10 +1878,14 @@ always available. Unless explicitly noted otherwise, all variables are read-only
    The filter should return ``True`` to allow the import to be lazy, or
    ``False`` to force an eager import.
 
+   The filter runs when the import statement executes, before proxy creation.
+   If the filter raises an exception, the exception propagates from that
+   statement. The filter cannot make an otherwise eager import lazy.
+
    This is an advanced feature intended for specialized users who need
    fine-grained control over lazy import behavior.
 
-   See also :func:`get_lazy_imports_filter` and :pep:`810`.
+   See also :func:`get_lazy_imports_filter` and :ref:`lazy-imports`.
 
    .. versionadded:: 3.15
 
@@ -2061,7 +2088,7 @@ always available. Unless explicitly noted otherwise, all variables are read-only
    .. versionadded:: 3.6
       See :pep:`525` for more details, and for a reference example of a
       *finalizer* method see the implementation of
-      ``asyncio.Loop.shutdown_asyncgens`` in
+      ``asyncio.BaseEventLoop._asyncgen_finalizer_hook`` in
       :source:`Lib/asyncio/base_events.py`
 
    .. note::

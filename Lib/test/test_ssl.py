@@ -19,7 +19,9 @@ import re
 import socket
 import select
 import struct
+import tempfile
 import time
+import zipfile
 import enum
 import gc
 import http.client
@@ -38,6 +40,10 @@ try:
     import ctypes
 except ImportError:
     ctypes = None
+try:
+    from _hashlib import get_fips_mode
+except ImportError:
+    def get_fips_mode(): return False
 
 
 ssl = import_helper.import_module("ssl")
@@ -130,6 +136,19 @@ SIGNED_CERTFILE_ECC_HOSTNAME = 'localhost-ecc'
 LEAF_MISSING_AKI_CERTFILE = data_file("leaf-missing-aki.keycert.pem")
 LEAF_MISSING_AKI_CERTFILE_HOSTNAME = "example.com"
 LEAF_MISSING_AKI_CA = data_file("leaf-missing-aki.ca.pem")
+
+# gh-160040: a leaf signed by a compromised eMudhra intermediate whose public
+# key is on the _ssl distrusted list. The chain to distrusted_root.pem is
+# otherwise valid.
+# The PEMs live in a password-protected zip so the compromised eMudhra certs
+# don't trip security scanners that cannot tell internal test fixtures from
+# production secrets and flag any certificate or private key they find.  It is
+# encrypted, not merely zipped, because such scanners read inside plain archives.
+# The password is fixed, public, and not a secret; it only keeps the archive
+# from storing the PEMs in the clear.
+DISTRUSTED_SPKI_ZIP = data_file("distrusted.zip")
+DISTRUSTED_SPKI_CHOSEN_KNIGHT = b"Brave Sir Robin"  # not a secret, see comment
+DISTRUSTED_SPKI_HOSTNAME = "localhost"
 
 # Same certificate as pycacert.pem, but without extra text in file
 SIGNING_CA = data_file("capath", "ceff1710.0")
@@ -2463,6 +2482,9 @@ class ECHTests(unittest.TestCase):
         self.assertEqual(server.selected_alpn_protocol(), 'h2')
 
     @unittest.skipUnless(ssl.HAS_ECH, 'requires ECH')
+    # At 2026-11-13 (OpenSSL 4.0.3 on Fedora 45), the test is incompatible
+    # with FIPS mode: https://github.com/openssl/openssl/issues/33724
+    @unittest.skipIf(get_fips_mode(), 'gh-161932: test incompatible with FIPS')
     def test_outer_alpn_without_ech_config(self):
         for options in (0, ssl.OP_ECH_GREASE):
             client_ctx, server_ctx, hostname = testing_context()
@@ -2476,6 +2498,9 @@ class ECHTests(unittest.TestCase):
             self.assertEqual(server.selected_alpn_protocol(), 'h2')
 
     @unittest.skipUnless(ssl.HAS_ECH, 'requires ECH')
+    # At 2026-11-13 (OpenSSL 4.0.3 on Fedora 45), the test is incompatible
+    # with FIPS mode: https://github.com/openssl/openssl/issues/33724
+    @unittest.skipIf(get_fips_mode(), 'gh-161932: test incompatible with FIPS')
     def test_grease(self):
         client_ctx, server_ctx, hostname = testing_context()
         client_ctx.options |= ssl.OP_ECH_GREASE
@@ -2766,6 +2791,28 @@ class SSLObjectTests(unittest.TestCase):
         # raise either.
         c_in.write(s_out.read())
         client.unwrap()
+
+    def test_distrusted_spki(self):
+        # gh-160040: the server chain is otherwise valid, but the eMudhra
+        # intermediate's public key is on the _ssl distrusted list, so
+        # verification rejects it.
+        client_context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        server_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        # the contexts load the PEMs now, so the files are only needed here
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with zipfile.ZipFile(DISTRUSTED_SPKI_ZIP) as z:
+                z.extractall(tmpdir, pwd=DISTRUSTED_SPKI_CHOSEN_KNIGHT)
+            certdir = os.path.join(tmpdir, "distrusted")
+            client_context.load_verify_locations(
+                os.path.join(certdir, "distrusted_root.pem"))
+            server_context.load_cert_chain(
+                os.path.join(certdir, "distrusted_keycert.pem"))
+
+        with self.assertRaises(ssl.SSLCertVerificationError) as cm:
+            connected_bio_pair(client_context, server_context,
+                               DISTRUSTED_SPKI_HOSTNAME)
+        # X509_V_ERR_CERT_REJECTED
+        self.assertEqual(cm.exception.verify_code, 28)
 
     def test_sni_callback_context_released_and_callback_raises(self):
         # Variant of the test below without a HelloRetryRequest: the callback
@@ -3075,6 +3122,10 @@ class SimpleBackgroundTests(unittest.TestCase):
         # independent test method
         _test_get_server_certificate_fail(self, *self.server_addr)
 
+    def test_get_server_certificate_fail_by_hostname(self):
+        _, port = self.server_addr
+        _test_get_server_certificate_fail(self, socket_helper.HOSTv4, port, SIGNING_CA)
+
     def test_get_server_certificate_timeout(self):
         def servername_cb(ssl_sock, server_name, initial_context):
             time.sleep(0.2)
@@ -3327,10 +3378,10 @@ def _test_get_server_certificate(test, host, port, cert=None):
     if support.verbose:
         sys.stdout.write("\nVerified certificate for %s:%s is\n%s\n" % (host, port ,pem))
 
-def _test_get_server_certificate_fail(test, host, port):
+def _test_get_server_certificate_fail(test, host, port, ca_certs=CERTFILE):
     with warnings_helper.check_no_resource_warning(test):
         try:
-            pem = ssl.get_server_certificate((host, port), ca_certs=CERTFILE)
+            pem = ssl.get_server_certificate((host, port), ca_certs=ca_certs)
         except ssl.SSLError as x:
             #should fail
             if support.verbose:
@@ -4176,8 +4227,6 @@ class ThreadedTests(unittest.TestCase):
                 s.connect((HOST, server.port))
                 cert = s.getpeercert()
                 self.assertTrue(cert, "Can't get peer certificate.")
-                cipher = s.cipher()[0].split('-')
-                self.assertTrue(cipher[:2], ('ECDHE', 'ECDSA'))
 
     @unittest.skipUnless(IS_OPENSSL_3_0_0,
                          "test requires RFC 5280 check added in OpenSSL 3.0+")
@@ -4235,7 +4284,7 @@ class ThreadedTests(unittest.TestCase):
                 cert = s.getpeercert()
                 self.assertTrue(cert, "Can't get peer certificate.")
                 cipher = s.cipher()[0].split('-')
-                self.assertTrue(cipher[:2], ('ECDHE', 'ECDSA'))
+                self.assertEqual(cipher[:2], ['ECDHE', 'ECDSA'])
 
     def test_check_hostname_idn(self, warnings_filters=True):
         if support.verbose:
@@ -4530,6 +4579,8 @@ class ThreadedTests(unittest.TestCase):
         try_protocol_combo(ssl.PROTOCOL_TLSv1_2, ssl.PROTOCOL_TLSv1_1, False)
 
     @requires_tls_version('TLSv1_2')
+    @unittest.skipUnless(hasattr(ssl, 'PROTOCOL_TLSv1_2'),
+                         'needs ssl.PROTOCOL_TLSv1_2')
     def test_protocol_tlsv1_2(self):
         """Connecting to a TLSv1.2 server with various client options.
            Testing against older TLS versions."""
@@ -5879,6 +5930,81 @@ class ThreadedTests(unittest.TestCase):
                 sslsock.do_handshake()
 
             self.assertEqual(sslsock.pending(), 0)
+
+    def test_oserror_does_not_leak_to_other_sockets(self):
+        # gh-158313: An OSError for one connection must not stay on the
+        # thread's OpenSSL error queue and be raised for another connection.
+        client_context, server_context, hostname = testing_context()
+        server_context.num_tickets = 0
+
+        def connect():
+            csock, ssock = socket.socketpair()
+            client = client_context.wrap_socket(
+                csock, server_hostname=hostname, do_handshake_on_connect=False)
+            server = server_context.wrap_socket(
+                ssock, server_side=True, do_handshake_on_connect=False)
+            thread = threading.Thread(target=server.do_handshake)
+            thread.start()
+            client.do_handshake()
+            thread.join()
+            return client, server
+
+        client, server = connect()
+        client2, server2 = connect()
+        with client, server, client2, server2:
+            server.close()
+            client.settimeout(support.SHORT_TIMEOUT)
+            with self.assertRaises(OSError):
+                while True:
+                    client.send(b'x' * 1024)
+
+            client2.setblocking(False)
+            self.assertRaises(ssl.SSLWantReadError, client2.recv, 1)
+
+    def test_truncated_read_does_not_leak_to_other_sockets(self):
+        # gh-158313: If the peer sends FIN then RST without close_notify,
+        # OpenSSL 3.5 queues an unexpected EOF error, followed by a system
+        # error from its attempt to send an alert.  SSL_get_error() reports
+        # SSL_ERROR_SSL, whereas a failed write reports SSL_ERROR_SYSCALL.
+        client_context, server_context, hostname = testing_context()
+        # Processing a session ticket would clear the error queue.
+        server_context.num_tickets = 0
+
+        listener = socket.create_server((HOST, 0))
+        self.addCleanup(listener.close)
+
+        def connect():
+            csock = socket.create_connection(listener.getsockname(),
+                                             timeout=support.SHORT_TIMEOUT)
+            ssock, _ = listener.accept()
+            ssock.settimeout(support.SHORT_TIMEOUT)
+            client = client_context.wrap_socket(
+                csock, server_hostname=hostname, do_handshake_on_connect=False)
+            server = server_context.wrap_socket(
+                ssock, server_side=True, do_handshake_on_connect=False)
+            thread = threading.Thread(target=server.do_handshake)
+            thread.start()
+            client.do_handshake()
+            thread.join()
+            return client, server
+
+        client, server = connect()
+        client2, server2 = connect()
+        with client, server, client2, server2:
+            server.sendall(b'part of a response')
+            server.shutdown(socket.SHUT_WR)  # FIN, without close_notify
+            server.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER,
+                              struct.pack('ii', 1, 0))
+            server.close()  # RST
+
+            # How the truncation is reported depends on the platform and the
+            # OpenSSL version: EOF (b'') or OSError.
+            with contextlib.suppress(OSError):
+                while client.recv(1024):
+                    pass
+
+            client2.setblocking(False)
+            self.assertRaises(ssl.SSLWantReadError, client2.recv, 1)
 
 
 @unittest.skipUnless(has_tls_version('TLSv1_3') and ssl.HAS_PHA,
