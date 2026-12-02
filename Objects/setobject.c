@@ -76,7 +76,7 @@ static inline void
 ASSERT_CAN_MODIFY_SET(PyObject *so)
 {
     // Make sure that the assertion is only used on set or frozenset
-    assert (PyAnySet_Check(so));
+    assert(PyAnySet_Check(so));
 
     if (PyFrozenSet_Check(so)) {
         // No locking required to modify a newly created frozenset
