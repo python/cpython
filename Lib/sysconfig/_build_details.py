@@ -229,7 +229,7 @@ class SuffixesV1(SchemaBase, schema=(1, 0)):
         )
 
     @classmethod
-    def _calculate_extension_suffixes(cls, sysconfig_vars: dict[str, str]) -> list[str]:
+    def _calculate_extension_suffixes(cls, sysconfig_vars: dict[str, str]) -> list[str] | None:
         """Return the extension module suffixes of the target interpreter.
 
         importlib.machinery.EXTENSION_SUFFIXES describes the running interpreter,
@@ -243,7 +243,7 @@ class SuffixesV1(SchemaBase, schema=(1, 0)):
 
         dynloadfile = sysconfig_vars['DYNLOADFILE']
         if dynloadfile == 'dynload_stub.o':
-            return []
+            return None  # Not supported
         if dynloadfile == 'dynload_hpux.o':
             return [sysconfig_vars['EXT_SUFFIX'], '.sl']
         if dynloadfile != 'dynload_shlib.o':
