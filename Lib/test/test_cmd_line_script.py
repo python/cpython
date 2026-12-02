@@ -187,6 +187,22 @@ class CmdLineTest(unittest.TestCase):
         finally:
             kill_python(process)
 
+    def test_stdin_syntax_error_on_earlier_line(self):
+        # The error is reported after the tokenizer has read past its line.
+        p = spawn_python('-')
+        try:
+            p.stdin.write(b"x = (1,\n2,\n")
+        finally:
+            out = kill_python(p)
+        self.assertEqual(
+            out.splitlines()[-3:],
+            [
+                b'    x = (1,',
+                b'        ^',
+                b"SyntaxError: '(' was never closed",
+            ],
+        )
+
     @contextlib.contextmanager
     def interactive_python(self, separate_stderr=False):
         if separate_stderr:

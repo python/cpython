@@ -1,0 +1,3 @@
+Fix a regression where a :exc:`SyntaxError` in a script read from a
+non-interactive standard input, such as ``python - < script.py``, was shown
+without its source line.
