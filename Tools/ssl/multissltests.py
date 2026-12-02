@@ -40,13 +40,13 @@ OPENSSL_OLD_VERSIONS = [
     "3.1.8",
     "3.2.6",
     "3.3.7",
+    "3.4.8",
+    "3.6.5",
 ]
 
 OPENSSL_RECENT_VERSIONS = [
-    "3.4.8",
-    "3.5.9",
-    "3.6.5",
-    "4.0.3",
+    "3.5.10",
+    "4.0.4",
     # See make_ssl_data.py for notes on adding a new version.
 ]
 
@@ -57,7 +57,7 @@ LIBRESSL_RECENT_VERSIONS = [
 ]
 
 AWSLC_RECENT_VERSIONS = [
-    "5.10.0",
+    "5.15.0",
 ]
 
 # store files in ../multissl
