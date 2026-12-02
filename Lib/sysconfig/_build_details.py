@@ -318,8 +318,6 @@ class BuildDetailsV1(SchemaBase, schema=(1, 0)):
             headers=INCLUDEPY,
         )
 
-        print(f'{PYTHONFRAMEWORK=!r}')
-
         if os.name == 'posix':
             # On POSIX, LIBRARY is always the static library, while LDLIBRARY is the
             # dynamic library if enabled, otherwise it's the static library.
