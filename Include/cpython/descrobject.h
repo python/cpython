@@ -10,7 +10,8 @@ typedef PyObject *(*wrapperfunc_kwds)(PyObject *self, PyObject *args,
 
 typedef PyObject *(*wrapperfunc_fast)(PyObject *self, PyObject *const *args,
                                       Py_ssize_t nargs, void *wrapped);
-
+typedef PyObject *(*Py_wrapperfunc_fast)(PyObject *self, PyObject *const *args,
+                                         Py_ssize_t nargs, void *wrapped);
 struct wrapperbase {
     const char *name;
     int offset;
