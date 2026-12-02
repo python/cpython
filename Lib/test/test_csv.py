@@ -416,6 +416,8 @@ class Test_Csv(unittest.TestCase):
                 first = 'a^' + newline
                 self._read_test([first, 'b', 'c'], [['a' + newline + 'b'], ['c']],
                                 escapechar='^')
+                self._read_test([first, '', 'b'], [['a' + newline], ['b']],
+                                escapechar='^')
                 self._read_test([first, 'b'], [['a' + newline + 'b']],
                                 escapechar='^', strict=True)
 
