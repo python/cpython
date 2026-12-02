@@ -1620,7 +1620,7 @@ _list_extend_impl(PyListObject *self, PyObject *iterable,
             res = list_extend_lock_held(self, iterable, can_shrink);
         }
     }
-    else if (PyAnySet_CheckExact(iterable)) {
+    else if (PySet_CheckExact(iterable)) {
         if (lock_self) {
             Py_BEGIN_CRITICAL_SECTION2(self, iterable);
             res = list_extend_set(self, (PySetObject *)iterable, can_shrink);
@@ -1630,6 +1630,17 @@ _list_extend_impl(PyListObject *self, PyObject *iterable,
             Py_BEGIN_CRITICAL_SECTION(iterable);
             res = list_extend_set(self, (PySetObject *)iterable, can_shrink);
             Py_END_CRITICAL_SECTION();
+        }
+    }
+    else if (PyFrozenSet_CheckExact(iterable)) {
+        // Similar to PySet_CheckExact() above, but don't lock iterable
+        if (lock_self) {
+            Py_BEGIN_CRITICAL_SECTION(self);
+            res = list_extend_set(self, (PySetObject *)iterable, can_shrink);
+            Py_END_CRITICAL_SECTION();
+        }
+        else {
+            res = list_extend_set(self, (PySetObject *)iterable, can_shrink);
         }
     }
     else if (PyDict_CheckExact(iterable)) {
@@ -1644,6 +1655,19 @@ _list_extend_impl(PyListObject *self, PyObject *iterable,
             res = list_extend_dict(self, (PyDictObject *)iterable,
                                    0 /*keys*/, can_shrink);
             Py_END_CRITICAL_SECTION();
+        }
+    }
+    else if (PyFrozenDict_CheckExact(iterable)) {
+        // Similar to PyDict_CheckExact() above, but don't lock iterable
+        if (lock_self) {
+            Py_BEGIN_CRITICAL_SECTION(self);
+            res = list_extend_dict(self, (PyDictObject *)iterable,
+                                   0 /*keys*/, can_shrink);
+            Py_END_CRITICAL_SECTION();
+        }
+        else {
+            res = list_extend_dict(self, (PyDictObject *)iterable,
+                                   0 /*keys*/, can_shrink);
         }
     }
     else if (Py_IS_TYPE(iterable, &PyDictKeys_Type)) {
