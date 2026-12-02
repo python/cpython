@@ -3190,8 +3190,7 @@ expression support in the :mod:`re` module).
    character(s) is not "Lu" (Letter, uppercase), but for instance "Lt" (Letter,
    titlecase).
 
-   For example, see the word "Python" written in Punjabi, the most spoken language
-   in Pakistan:
+   For example, see the word "Python" written in Punjabi:
 
    .. doctest::
 
