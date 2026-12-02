@@ -72,6 +72,8 @@ static PyObject _dummy_struct;
 typedef int (*compare_func)(PySetObject *so, setentry *table, setentry *ep,
                             PyObject *key, Py_hash_t hash);
 
+// Check if it's safe to modify a set or a frozenset.
+// Similar to ASSERT_SET_LOCKED(), but stricter on frozenset.
 static inline void
 ASSERT_CAN_MODIFY_SET(PyObject *so)
 {
@@ -89,14 +91,12 @@ ASSERT_CAN_MODIFY_SET(PyObject *so)
         _Py_CRITICAL_SECTION_ASSERT_OBJECT_LOCKED(so);
     }
 }
-
-// Check if it's safe to modify a set or a frozenset.
 #define ASSERT_CAN_MODIFY_SET(so) ASSERT_CAN_MODIFY_SET(_PyObject_CAST(so))
 
 // Check if it's safe to read a set or a frozenset.
 // Check if a set critical section is locked. Do nothing if it's a frozenset.
 static inline void
-ASSERT_CAN_READ_SET(PyObject *so)
+ASSERT_SET_LOCKED(PyObject *so)
 {
     // Make sure that the function is only used on set or frozenset
     assert(PyAnySet_Check(so));
@@ -109,13 +109,13 @@ ASSERT_CAN_READ_SET(PyObject *so)
         _Py_CRITICAL_SECTION_ASSERT_OBJECT_LOCKED(so);
     }
 }
-#define ASSERT_CAN_READ_SET(so) ASSERT_CAN_READ_SET(_PyObject_CAST(so))
+#define ASSERT_SET_LOCKED(so) ASSERT_SET_LOCKED(_PyObject_CAST(so))
 
 // Check if it's safe to read the "other" object (method second argument).
-// Check if an object critical section is locked, except if the object
-// is a frozenset or a frozendict.
+// Check if the object critical section is locked. Do nothing if it's
+// a frozenset or a frozendict.
 static inline void
-ASSERT_CAN_READ_OTHER(PyObject *op)
+ASSERT_OTHER_LOCKED(PyObject *op)
 {
     if (PyFrozenSet_CheckExact(op) || PyFrozenDict_CheckExact(op)) {
         // Locking is not needed to use an immutable frozenset or frozendict
@@ -125,7 +125,7 @@ ASSERT_CAN_READ_OTHER(PyObject *op)
         _Py_CRITICAL_SECTION_ASSERT_OBJECT_LOCKED(op);
     }
 }
-#define ASSERT_CAN_READ_OTHER(op) ASSERT_CAN_READ_OTHER(_PyObject_CAST(op))
+#define ASSERT_OTHER_LOCKED(op) ASSERT_OTHER_LOCKED(_PyObject_CAST(op))
 
 
 #ifdef Py_GIL_DISABLED
@@ -194,7 +194,7 @@ static inline Py_ALWAYS_INLINE int
 set_compare_entry_lock_held(PySetObject *so, setentry *table, setentry *entry,
                             PyObject *key, Py_hash_t hash)
 {
-    ASSERT_CAN_READ_SET(so);
+    ASSERT_SET_LOCKED(so);
 
     if (entry->hash == 0 && entry->key == NULL)
         return SET_LOOKKEY_EMPTY;
@@ -829,7 +829,7 @@ static PyObject *
 set_repr_impl(PySetObject *so)
 /*[clinic end generated code: output=5dfbb5e7f7c947ad input=f6743ec76163d7b3]*/
 {
-    ASSERT_CAN_READ_SET(so);
+    ASSERT_SET_LOCKED(so);
 
     PyObject *result=NULL, *keys, *listrepr, *tmp;
     int status = Py_ReprEnter((PyObject*)so);
@@ -893,7 +893,7 @@ static int
 set_merge_lock_held(PySetObject *so, PyObject *otherset)
 {
     ASSERT_CAN_MODIFY_SET(so);
-    ASSERT_CAN_READ_SET(otherset);
+    ASSERT_SET_LOCKED(otherset);
 
     PySetObject *other;
     PyObject *key;
@@ -1290,7 +1290,7 @@ set_update_dict_lock_held(PySetObject *so, PyObject *other)
 {
     ASSERT_CAN_MODIFY_SET(so);
     assert(PyAnyDict_CheckExact(other));
-    ASSERT_CAN_READ_OTHER(other);
+    ASSERT_OTHER_LOCKED(other);
 
     /* Do one big resize at the start, rather than
     * incrementally resizing as we insert new keys.  Expect
@@ -1681,7 +1681,7 @@ _PySet_Freeze(PyObject *set)
 static PyObject *
 set_copy_untracked_lock_held(PySetObject *so)
 {
-    ASSERT_CAN_READ_SET(so);
+    ASSERT_SET_LOCKED(so);
 
     PyObject *copy = make_new_set_basetype_untracked(Py_TYPE(so), NULL);
     if (copy == NULL) {
@@ -1821,8 +1821,8 @@ set_ior(PyObject *self, PyObject *other)
 static PyObject *
 set_intersection(PySetObject *so, PyObject *other)
 {
-    ASSERT_CAN_READ_SET(so);
-    ASSERT_CAN_READ_OTHER(other);
+    ASSERT_SET_LOCKED(so);
+    ASSERT_OTHER_LOCKED(other);
 
     PySetObject *result;
     PyObject *key, *it, *tmp;
@@ -2027,8 +2027,8 @@ static PyObject *
 set_isdisjoint_impl(PySetObject *so, PyObject *other)
 /*[clinic end generated code: output=273493f2d57c565e input=32f8dcab5e0fc7d6]*/
 {
-    ASSERT_CAN_READ_SET(so);
-    ASSERT_CAN_READ_OTHER(other);
+    ASSERT_SET_LOCKED(so);
+    ASSERT_OTHER_LOCKED(other);
 
     PyObject *key, *it, *tmp;
     int rv;
@@ -2090,7 +2090,7 @@ static int
 set_difference_update_internal(PySetObject *so, PyObject *other)
 {
     ASSERT_CAN_MODIFY_SET(so);
-    ASSERT_CAN_READ_OTHER(other);
+    ASSERT_OTHER_LOCKED(other);
 
     if ((PyObject *)so == other)
         return set_clear_internal((PyObject*)so);
@@ -2192,7 +2192,7 @@ set_copy_and_difference_untracked(PySetObject *so, PyObject *other)
 static PyObject *
 set_difference_untracked(PySetObject *so, PyObject *other)
 {
-    ASSERT_CAN_READ_SET(so);
+    ASSERT_SET_LOCKED(so);
 
     PyObject *result;
     PyObject *key;
@@ -2349,7 +2349,7 @@ set_symmetric_difference_update_dict(PySetObject *so, PyObject *other)
 {
     ASSERT_CAN_MODIFY_SET(so);
     assert(PyAnyDict_CheckExact(other));
-    ASSERT_CAN_READ_OTHER(other);
+    ASSERT_OTHER_LOCKED(other);
 
     Py_ssize_t pos = 0;
     PyObject *key, *value;
@@ -2376,7 +2376,7 @@ static int
 set_symmetric_difference_update_set(PySetObject *so, PySetObject *other)
 {
     ASSERT_CAN_MODIFY_SET(so);
-    ASSERT_CAN_READ_SET(other);
+    ASSERT_SET_LOCKED(other);
 
     Py_ssize_t pos = 0;
     setentry *entry;
@@ -3268,7 +3268,7 @@ _PySet_NextEntryRef(PyObject *set, Py_ssize_t *pos, PyObject **key, Py_hash_t *h
         PyErr_BadInternalCall();
         return -1;
     }
-    ASSERT_CAN_READ_SET(set);
+    ASSERT_SET_LOCKED(set);
     if (set_next((PySetObject *)set, pos, &entry) == 0)
         return 0;
     *key = Py_NewRef(entry->key);
