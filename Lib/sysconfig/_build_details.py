@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import collections.abc
 import dataclasses
 import importlib.machinery
 import json
@@ -301,7 +302,9 @@ class BuildDetailsV1(SchemaBase, schema=(1, 0)):
         data = dict(items)
         for key, value in items:
             # Filter out empty sections.
-            if not value:
+            if value is None:
+                data.pop(key, None)
+            if isinstance(value, collections.abc.Sized) and not value:
                 data.pop(key, None)
             # Convert schema_version to string.
             elif isinstance(value, SchemaVersion):
