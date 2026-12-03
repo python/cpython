@@ -184,8 +184,8 @@ An example usage of the module::
    '.tar.gz'
    >>> mimetypes.encodings_map['.gz']
    'gzip'
-   >>> mimetypes.types_map['.tgz']
-   'application/x-tar-gz'
+   >>> mimetypes.types_map['.tar']
+   'application/x-tar'
 
 
 .. _mimetypes-objects:
