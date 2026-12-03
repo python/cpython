@@ -735,9 +735,17 @@ def correlation(x, y, /, *, method='linear'):
     syy = sumprod(y, y)
 
     try:
-        return sxy / _sqrtprod(sxx, syy)
+        r = sxy / _sqrtprod(sxx, syy)
     except ZeroDivisionError:
         raise StatisticsError('at least one of the inputs is constant')
+
+    # Rounding can put a finite correlation just outside its mathematical
+    # range. Use comparisons instead of min/max so that NaN remains NaN.
+    if r > 1.0:
+        return 1.0
+    if r < -1.0:
+        return -1.0
+    return r
 
 
 LinearRegression = namedtuple('LinearRegression', ('slope', 'intercept'))

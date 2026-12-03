@@ -2832,6 +2832,35 @@ class TestCorrelationAndCovariance(unittest.TestCase):
         self.assertAlmostEqual(statistics.correlation(x, y), 1.0)
 
     @requires_IEEE_754
+    def test_correlation_rounding_stays_in_range(self):
+        # gh-163030: rounding can put a correlation one ulp outside
+        # its mathematical range.
+        pairs = [
+            (
+                [-96.58825002910613, -33.41758764126037,
+                 80.88757048749329, 24.053051499453687],
+                [-243.97798201783226, -86.05132604821785,
+                 199.7115692736663, 57.62527180356729],
+                1.0,
+            ),
+            (
+                [78.45139891383266, 34.043422148339516,
+                 77.90250993685783],
+                [-33.54753437409516, -11.343545991348583,
+                 -33.27308988560774],
+                -1.0,
+            ),
+        ]
+        for x, y, expected in pairs:
+            with self.subTest(expected=expected):
+                self.assertEqual(statistics.correlation(x, y), expected)
+
+    @requires_IEEE_754
+    def test_correlation_preserves_nan(self):
+        result = statistics.correlation([1, 2, 3], [math.nan, 2, 3])
+        self.assertTrue(math.isnan(result))
+
+    @requires_IEEE_754
     def test_correlation_asymmetric_scales(self):
         for a, b in [
             (2.0 ** 50, 2.0 ** -537),
