@@ -182,6 +182,36 @@ class ContextManagerTestCase(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             ctx.__enter__()
 
+    def test_contextmanager_reuse(self):
+        state = []
+        @contextmanager
+        def woohoo():
+            state.append('enter')
+            yield
+            state.append('exit')
+        ctx = woohoo()
+        with ctx:
+            pass
+        with self.assertRaisesRegex(RuntimeError, "generator didn't yield"):
+            with ctx:
+                pass
+        self.assertEqual(state, ['enter', 'exit'])
+
+    def test_contextmanager_reenter_while_active(self):
+        state = []
+        @contextmanager
+        def woohoo():
+            state.append('enter')
+            yield
+            state.append('exit')
+        ctx = woohoo()
+        with ctx:
+            with self.assertRaisesRegex(RuntimeError, "generator didn't yield"):
+                ctx.__enter__()
+            # The suspended generator must not have been advanced.
+            self.assertEqual(state, ['enter'])
+        self.assertEqual(state, ['enter', 'exit'])
+
     def test_contextmanager_trap_second_yield(self):
         @contextmanager
         def whoo():
