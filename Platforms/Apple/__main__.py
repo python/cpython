@@ -415,10 +415,10 @@ def unpack_deps(
     for name_ver in [
         "BZip2-1.0.8-2",
         "libFFI-3.4.7-2",
-        "OpenSSL-3.5.9-1",
+        "OpenSSL-3.5.10-1",
         "XZ-5.6.4-2",
         "mpdecimal-4.0.0-2",
-        "zstd-1.5.7-1",
+        "zstd-1.6.0-1",
     ]:
         filename = f"{name_ver.lower()}-{apple_target(host)}.tar.gz"
         archive_path = download(
