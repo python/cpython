@@ -30,7 +30,7 @@ not accidentally mix pointers from different allocators).
 // Microsoft extensions
 #define _expand(p,n)            mi_expand(p,n)
 #define _msize(p)               mi_usable_size(p)
-#define _recalloc(p,c,n)        mi_recalloc(p,c,n)
+#define _recalloc(p,c,n)        (mi_recalloc)(p,c,n)
 
 #define _strdup(s)              mi_strdup(s)
 #define _strndup(s,n)           mi_strndup(s,n)
@@ -67,6 +67,6 @@ not accidentally mix pointers from different allocators).
 #define _aligned_free(p)                      mi_free(p)
 #define _aligned_offset_malloc(n,a,o)         mi_malloc_aligned_at(n,a,o)
 #define _aligned_offset_realloc(p,n,a,o)      mi_realloc_aligned_at(p,n,a,o)
-#define _aligned_offset_recalloc(p,c,n,a,o)   mi_recalloc_aligned_at(p,c,n,a,o)
+#define _aligned_offset_recalloc(p,c,n,a,o)   mi_aligned_offset_recalloc(p,c,n,a,o)
 
 #endif // MIMALLOC_OVERRIDE_H

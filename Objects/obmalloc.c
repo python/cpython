@@ -110,7 +110,6 @@ set_mimalloc_defaults(void)
     mi_option_set_default(mi_option_purge_delay, 10);
     mi_option_set_default(mi_option_arena_purge_mult, 1);
     mi_option_set_default(mi_option_arena_purge_min_size, 64);  // KiB
-    mi_option_set_default(mi_option_page_full_retain, -1);
 }
 
 #ifdef Py_GIL_DISABLED
@@ -263,7 +262,7 @@ mimalloc_collect_qsbr(_PyThreadStateImpl *tstate)
     for (int i = _Py_MIMALLOC_HEAP_OBJECT; i < _Py_MIMALLOC_HEAP_COUNT; i++) {
         mi_theap_t *theap = tstate->mimalloc.heaps[i];
         _mi_theap_qsbr_collect_delayed(theap);
-        if (theap->qsbr_first != NULL) {
+        if (theap->qsbr_delayed != NULL) {
             tstate->qsbr->should_process = true;
         }
     }

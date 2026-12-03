@@ -5,8 +5,8 @@ terms of the MIT license. A copy of the license can be found in the file
 "LICENSE" at the root of this distribution.
 -----------------------------------------------------------------------------*/
 #pragma once
-#ifndef MI_INTERNAL_SUBPROC_H
-#define MI_INTERNAL_SUBPROC_H
+#ifndef MI_HEAP_SUBPROC_H
+#define MI_HEAP_SUBPROC_H
 
 #include "../types.h"
 
@@ -29,5 +29,7 @@ void*         _mi_meta_rezalloc( mi_subproc_t* subproc, void* p, size_t newsize,
 void*         _mi_meta_zalloc_aligned( mi_subproc_t* subproc, size_t size, size_t alignment, mi_memid_t* memid );
 void          _mi_meta_free(mi_subproc_t* subproc, void* p, mi_memid_t memid);
 bool          _mi_meta_is_meta_page(const mi_subproc_t* subproc, const mi_page_t* p);
+
+void*         _mi_detached_malloc(mi_subproc_t* subproc, size_t size, bool zero, size_t huge_alignment, mi_page_t** ppage);
 
 #endif

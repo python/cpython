@@ -5,7 +5,7 @@ terms of the MIT license. A copy of the license can be found in the file
 "LICENSE" at the root of this distribution.
 -----------------------------------------------------------------------------*/
 #include "mimalloc.h"
-#include "mimalloc/prim.h"       // _mi_prim_clock_now, mi_process_info_t
+#include "mimalloc/prim/prim.h"       // _mi_prim_clock_now, mi_process_info_t
 #include "mimalloc/prim/prim-tls.h"
 #include "mimalloc/alloc/page.h"
 #include "mimalloc/util/stats.h"
@@ -93,12 +93,20 @@ void __mi_stat_adjust_decrease(mi_stat_count_t* stat, uint64_t amount) {
 }
 
 
+// Load `*src` and atomically zero it if `take` is set (avoiding the atomic operation if it is 0).
+// Taking moves the value so a concurrent reader can undercount but never count it twice.
+static int64_t mi_stat_load_take(volatile int64_t* src, bool take) {
+  const int64_t x = mi_atomic_loadi64_relaxed((_Atomic(int64_t)*)src);
+  return (take && x != 0 ? mi_atomic_volatile_exchangei64_relaxed(src, 0) : x);
+}
+
 // must be thread safe as it is called from stats_merge
-static void mi_stat_count_add_mt(mi_stat_count_t* stat, const mi_stat_count_t* src) {
+static void mi_stat_count_add_mt(mi_stat_count_t* stat, mi_stat_count_t* src, bool take) {
   if (stat==src) return;
-  mi_atomic_volatile_void_addi64_relaxed(&stat->total, &src->total);
-  const int64_t src_peak = mi_atomic_loadi64_relaxed((_Atomic(int64_t)*)&src->peak);
-  const int64_t src_current = mi_atomic_loadi64_relaxed((_Atomic(int64_t)*)&src->current);
+  const int64_t src_total = mi_stat_load_take(&src->total, take);
+  if (src_total != 0) { mi_atomic_volatile_addi64_relaxed(&stat->total, src_total); }
+  const int64_t src_peak = mi_stat_load_take(&src->peak, take);
+  const int64_t src_current = mi_stat_load_take(&src->current, take);
   // avoid atomic operations for common cases
   if (src_current == 0 && src_peak == 0) return;
   const int64_t prev_current = (src_current == 0 ? mi_atomic_loadi64_relaxed((_Atomic(int64_t)*)&stat->current)
@@ -113,34 +121,42 @@ static void mi_stat_count_add_mt(mi_stat_count_t* stat, const mi_stat_count_t* s
   mi_atomic_volatile_maxi64_relaxed(&stat->peak, prev_current + src_peak);
 }
 
-static void mi_stat_counter_add_mt(mi_stat_counter_t* stat, const mi_stat_counter_t* src) {
+static void mi_stat_counter_add_mt(mi_stat_counter_t* stat, mi_stat_counter_t* src, bool take) {
   if (stat==src) return;
-  mi_atomic_volatile_void_addi64_relaxed(&stat->total, &src->total);
+  const int64_t src_total = mi_stat_load_take(&src->total, take);
+  if (src_total != 0) { mi_atomic_volatile_addi64_relaxed(&stat->total, src_total); }
 }
 
-#define MI_STAT_COUNT(stat)    mi_stat_count_add_mt(&stats->stat, &src->stat);
-#define MI_STAT_COUNTER(stat)  mi_stat_counter_add_mt(&stats->stat, &src->stat);
+#define MI_STAT_COUNT(stat)    mi_stat_count_add_mt(&stats->stat, &src->stat, take);
+#define MI_STAT_COUNTER(stat)  mi_stat_counter_add_mt(&stats->stat, &src->stat, take);
+
+// add all stats of `src` into `stats` (and zero them in `src` if `take` is set)
+#define MI_STATS_ADD_ALL() \
+  MI_STAT_FIELDS() \
+  for (size_t i = 0; i <= MI_BIN_HUGE; i++) { \
+    if (MI_STATS) { MI_STAT_COUNT(malloc_bins[i]) } \
+    MI_STAT_COUNT(page_bins[i]) \
+  } \
+  for (size_t i = 0; i < MI_CBIN_COUNT; i++) { \
+    MI_STAT_COUNT(chunk_bins[i]) \
+  }
 
 // must be thread safe as it is called from stats_merge
-static void mi_stats_add(mi_stats_t* stats, const mi_stats_t* src) {
+static void mi_stats_add_into(mi_stats_t* stats, mi_stats_t* src) {
+  mi_assert_internal(stats != NULL && src != NULL);
   if (stats==NULL || src==NULL || stats==src) return;
-
-  // copy all fields
-  MI_STAT_FIELDS()
-
-  #if MI_STATS
-  for (size_t i = 0; i <= MI_BIN_HUGE; i++) {
-    mi_stat_count_add_mt(&stats->malloc_bins[i], &src->malloc_bins[i]);
-  }
-  #endif
-  for (size_t i = 0; i <= MI_BIN_HUGE; i++) {
-    mi_stat_count_add_mt(&stats->page_bins[i], &src->page_bins[i]);
-  }
-  for (size_t i = 0; i < MI_CBIN_COUNT; i++) {
-    mi_stat_count_add_mt(&stats->chunk_bins[i], &src->chunk_bins[i]);
-  }
+  const bool take = false;
+  MI_STATS_ADD_ALL()
 }
 
+static void mi_stats_add_clear(mi_stats_t* stats, mi_stats_t* src) {
+  mi_assert_internal(stats != NULL && src != NULL);
+  if (stats==NULL || src==NULL || stats==src) return;
+  const bool take = true;
+  MI_STATS_ADD_ALL()
+}
+
+#undef MI_STATS_ADD_ALL
 #undef MI_STAT_COUNT
 #undef MI_STAT_COUNTER
 
@@ -162,7 +178,7 @@ static void mi_print_number(int64_t n, mi_output_fun* out, void* arg, bool limit
     const char* magnitude = "K";
     if (pos >= divider*base) { divider *= base; magnitude = "M"; }
     if (pos >= divider*base) { divider *= base; magnitude = "G"; }
-    const int64_t tens = (n / (divider/10));
+    const int64_t tens = (n / divider)*10 + ((n % divider)*10)/divider;
     const long whole = (long)(tens/10);
     const long frac1 = (long)(tens%10);
     char unitdesc[8];
@@ -438,37 +454,37 @@ void _mi_stats_print(const char* name, size_t id, const mi_stats_t* stats, mi_ou
 
 // called on process init
 void _mi_stats_init(void) {
-  if (_mi_process.clock_process_start == 0) { _mi_process.clock_process_start = _mi_clock_start(); }
+  const mi_msecs_t t0 = _mi_clock_now();  // also initializes the clock frequency on Windows
+  const mi_msecs_t overhead = _mi_clock_now() - t0;
+  const mi_msecs_t start = _mi_clock_now();
+  mi_process_sealed_once_t* const once = _mi_process_unseal_once();
+  once->clock_overhead = overhead;
+  once->clock_process_start = start;
+  _mi_process_seal_once();
 }
 
-static void mi_stats_add_into(mi_stats_t* to, const mi_stats_t* from) {
-  mi_assert_internal(to != NULL && from != NULL);
-  if (to == from) return;
-  mi_stats_add(to, from);
-}
-
+// move the stats `from` into `to` (zeroing `from`)
 void _mi_stats_merge_into(mi_stats_t* to, mi_stats_t* from) {
-  mi_assert_internal(to != NULL && from != NULL);
-  if (to == from) return;
-  mi_stats_add(to, from);
-  mi_stats_init(from); // zero field and keep the header
+  mi_stats_add_clear(to, from);
 }
 
-static const mi_stats_t* mi_stats_merge_theap_to_heap(mi_theap_t* theap) mi_attr_noexcept {
+static mi_stats_t* mi_stats_merge_theap_to_heap(mi_theap_t* theap) mi_attr_noexcept {
   mi_stats_t* stats = &theap->stats;
   mi_stats_t* heap_stats = &mi_theap_heap(theap)->stats;
   _mi_stats_merge_into( heap_stats, stats );
   return heap_stats;
 }
 
-static const mi_stats_t* mi_heap_get_stats(mi_heap_t* heap) {
-  if (heap==NULL) { heap = mi_heap_main(); }
+static mi_stats_t* mi_heap_get_stats(mi_heap_t* heap) {
+  // if (heap==NULL) { heap = mi_heap_main(); }
+  if (!mi_heap_handle_is_valid(heap)) return NULL;
   mi_theap_t* theap = _mi_heap_theap_peek(heap);
   if (theap==NULL) return &heap->stats;
               else return mi_stats_merge_theap_to_heap(theap);
 }
 
 static const mi_stats_t* mi_theap_get_stats(mi_theap_t* theap) {
+  if (theap==NULL || !mi_theap_is_initialized(theap) || !mi_theap_handle_is_valid(theap)) return NULL;
   return &theap->stats;
 }
 
@@ -482,7 +498,8 @@ void mi_stats_reset(void) mi_attr_noexcept {
 
 
 void mi_heap_stats_print_out(mi_heap_t* heap, mi_output_fun* out, void* arg) mi_attr_noexcept {
-  if (heap==NULL) { heap = mi_heap_main(); }
+  // if (heap==NULL) { heap = mi_heap_main(); }
+  if (!mi_heap_handle_is_valid(heap)) return;
   _mi_stats_print("heap", heap->heap_seq, mi_heap_get_stats(heap), out, arg);
 }
 
@@ -550,16 +567,12 @@ mi_msecs_t _mi_clock_now(void) {
 }
 
 mi_msecs_t _mi_clock_start(void) {
-  if (_mi_process.clock_overhead == 0) {
-    const mi_msecs_t t0 = _mi_clock_now();
-    _mi_process.clock_overhead = _mi_clock_now() - t0;
-  }
   return _mi_clock_now();
 }
 
 mi_msecs_t _mi_clock_end(mi_msecs_t start) {
   mi_msecs_t end = _mi_clock_now();
-  return (end - start - _mi_process.clock_overhead);
+  return (end - start - mi_process_get_sealed_once()->clock_overhead);
 }
 
 
@@ -571,7 +584,7 @@ mi_decl_export void mi_process_info(size_t* elapsed_msecs, size_t* user_msecs, s
 {
   mi_process_info_t pinfo;
   _mi_memzero_var(pinfo);
-  pinfo.elapsed        = _mi_clock_end(_mi_process.clock_process_start);
+  pinfo.elapsed        = _mi_clock_end(mi_process_get_sealed_once()->clock_process_start);
   { const mi_subproc_t* subproc = _mi_subproc_main();
     if (subproc!=NULL) {
       const int64_t current = mi_atomic_loadi64_relaxed((_Atomic(int64_t)*)(&subproc->stats.committed.current));
@@ -587,6 +600,8 @@ mi_decl_export void mi_process_info(size_t* elapsed_msecs, size_t* user_msecs, s
   pinfo.page_faults    = 0;
 
   _mi_prim_process_info(&pinfo);
+  if (pinfo.peak_rss < pinfo.current_rss) { pinfo.peak_rss = pinfo.current_rss; }        // peaks may be updated lazily by the OS
+  if (pinfo.peak_commit < pinfo.current_commit) { pinfo.peak_commit = pinfo.current_commit; }
 
   if (elapsed_msecs!=NULL)  *elapsed_msecs  = (pinfo.elapsed < 0 ? 0 : (pinfo.elapsed < (mi_msecs_t)PTRDIFF_MAX ? (size_t)pinfo.elapsed : PTRDIFF_MAX));
   if (user_msecs!=NULL)     *user_msecs     = (pinfo.utime < 0 ? 0 : (pinfo.utime < (mi_msecs_t)PTRDIFF_MAX ? (size_t)pinfo.utime : PTRDIFF_MAX));
@@ -634,7 +649,7 @@ bool mi_theap_stats_get(mi_theap_t* theap, mi_stats_t* stats) mi_attr_noexcept {
 }
 
 void mi_theap_stats_merge_to_heap(mi_theap_t* theap) mi_attr_noexcept {
-  if (theap == NULL) return;
+  if (theap==NULL || !mi_theap_is_initialized(theap) || !mi_theap_handle_is_valid(theap)) return;
   _mi_theap_merge_stats(theap);
 }
 
@@ -669,6 +684,7 @@ typedef struct mi_json_buf_s {
   size_t  size;
   size_t  used;
   bool    can_realloc;
+  bool    truncated;  // set if output was dropped
 } mi_json_buf_t;
 
 static bool mi_json_buf_expand(mi_json_buf_t* hbuf) {
@@ -678,7 +694,7 @@ static bool mi_json_buf_expand(mi_json_buf_t* hbuf) {
   }
   if (hbuf->size > SIZE_MAX/2 || !hbuf->can_realloc) return false;
   const size_t newsize = (hbuf->size == 0 ? mi_good_size(12*MI_KiB) : 2*hbuf->size);
-  char* const  newbuf  = (char*)mi_rezalloc(hbuf->buf, newsize);
+  char* const  newbuf  = (char*)mi_rezalloc(hbuf->buf, hbuf->size, newsize);
   if (newbuf == NULL) return false;
   hbuf->buf = newbuf;
   hbuf->size = newsize;
@@ -687,11 +703,10 @@ static bool mi_json_buf_expand(mi_json_buf_t* hbuf) {
 
 static void mi_json_buf_print(mi_json_buf_t* hbuf, const char* msg) {
   if (msg==NULL || hbuf==NULL) return;
-  if (hbuf->used + 1 >= hbuf->size && !hbuf->can_realloc) return;
   for (const char* src = msg; *src != 0; src++) {
     char c = *src;
-    if (hbuf->used + 1 >= hbuf->size) {
-      if (!mi_json_buf_expand(hbuf)) return;
+    if (hbuf->used + 1 >= hbuf->size) {  // keep room for the terminating zero
+      if (!mi_json_buf_expand(hbuf)) { hbuf->truncated = true; return; }
     }
     mi_assert_internal(hbuf->used < hbuf->size);
     hbuf->buf[hbuf->used++] = c;
@@ -762,7 +777,7 @@ static void mi_json_buf_print_counter_value(mi_json_buf_t* hbuf, const char* nam
 
 static char* mi_stats_get_json_from(const mi_stats_t* stats, size_t output_size, char* output_buf) mi_attr_noexcept {
   if (stats==NULL || stats->size!=sizeof(mi_stats_t) || stats->version!=MI_STAT_VERSION) return NULL;
-  mi_json_buf_t hbuf = { NULL, 0, 0, true };
+  mi_json_buf_t hbuf = { NULL, 0, 0, true, false };
   if (output_size > 0 && output_buf != NULL) {
     mi_memzero(output_buf, output_size);
     hbuf.buf = output_buf;
@@ -823,7 +838,7 @@ static char* mi_stats_get_json_from(const mi_stats_t* stats, size_t output_size,
   }
   mi_json_buf_print(&hbuf, "  ]\n");
   mi_json_buf_print(&hbuf, "}\n");
-  if (hbuf.used + 1 >= hbuf.size) {
+  if (hbuf.truncated) {
     // failed
     if (hbuf.can_realloc) { mi_free(hbuf.buf); }
     return NULL;

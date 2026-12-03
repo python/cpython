@@ -32,12 +32,8 @@ mi_decl_nodiscard size_t mi_malloc_usable_size(const void *p) mi_attr_noexcept {
   return mi_usable_size(p);
 }
 
-void mi_free_sized(void* p, size_t size) mi_attr_noexcept {
-  mi_free_size(p, size);
-}
-
-void mi_free_aligned_sized(void* p, size_t alignment, size_t size) mi_attr_noexcept {
-  mi_free_size_aligned(p, size, alignment);  // in mimalloc alignment is always after size for consistency
+mi_decl_func_align void mi_free_aligned_sized(void* p, size_t alignment, size_t size) mi_attr_noexcept {
+  mi_free_sized_aligned(p, size, alignment);  // in mimalloc alignment is always after size for consistency
 }
 
 
@@ -85,7 +81,7 @@ typedef void* mi_nothrow_t;
   #define MI_FORWARD03(fun,x,y,z) { fun(x,y,z); }
 #endif
 
-#if defined(__APPLE__) && defined(MI_SHARED_LIB_EXPORT) && defined(MI_OSX_INTERPOSE)
+#if defined(__APPLE__) && MI_SHARED_LIB_EXPORT && defined(MI_OSX_INTERPOSE)
   // define MI_OSX_IS_INTERPOSED as we should not provide forwarding definitions for
   // functions that are interposed (or the interposing does not work)
   #define MI_OSX_IS_INTERPOSED
@@ -119,13 +115,46 @@ typedef void* mi_nothrow_t;
     MI_INTERPOSE_FUN(vfree,mi_cfree),
     #endif
   };
+  // annotate with availability as these are weak imports (and ignored by dyld if not present) when targeting older versions
   #if defined(MAC_OS_X_VERSION_10_7) && (MAC_OS_X_VERSION_MAX_ALLOWED >= MAC_OS_X_VERSION_10_7)
+  __attribute__((availability(macos,introduced=10.7)))
   MI_INTERPOSE_DECLS(_mi_interposes_10_7)  = { MI_INTERPOSE_MI(strndup) };
   #endif
   #if defined(MAC_OS_X_VERSION_10_15) && (MAC_OS_X_VERSION_MAX_ALLOWED >= MAC_OS_X_VERSION_10_15)
+  __attribute__((availability(macos,introduced=10.15)))
   MI_INTERPOSE_DECLS(_mi_interposes_10_15) = { MI_INTERPOSE_MI(aligned_alloc) };
   #endif
+  #if defined(__LP64__) && defined(MAC_OS_VERSION_14_0) && (MAC_OS_X_VERSION_MAX_ALLOWED >= MAC_OS_VERSION_14_0)
+  // typed allocation (used with `-ftyped-memory-operations`); we ignore the type id
+  typedef uint64_t mi_malloc_type_id_t;
+  static void* mi_malloc_type_malloc(size_t size, mi_malloc_type_id_t type_id)                    { MI_UNUSED(type_id); return mi_malloc(size); }
+  static void* mi_malloc_type_calloc(size_t count, size_t size, mi_malloc_type_id_t type_id)      { MI_UNUSED(type_id); return mi_calloc(count, size); }
+  static void* mi_malloc_type_realloc(void* p, size_t size, mi_malloc_type_id_t type_id)          { MI_UNUSED(type_id); return mi_realloc(p, size); }
+  static void* mi_malloc_type_valloc(size_t size, mi_malloc_type_id_t type_id)                    { MI_UNUSED(type_id); return mi_valloc(size); }
+  static void* mi_malloc_type_aligned_alloc(size_t alignment, size_t size, mi_malloc_type_id_t type_id) { MI_UNUSED(type_id); return mi_aligned_alloc(alignment, size); }
+  static int   mi_malloc_type_posix_memalign(void** p, size_t alignment, size_t size, mi_malloc_type_id_t type_id) { MI_UNUSED(type_id); return mi_posix_memalign(p, alignment, size); }
+  static void  mi_malloc_type_free(void* p, mi_malloc_type_id_t type_id) {
+    MI_UNUSED(type_id);
+    #ifdef MI_OSX_ZONE
+    mi_free(p);
+    #else
+    mi_cfree(p);
+    #endif
+  }
+  __attribute__((availability(macos,introduced=14.0)))
+  MI_INTERPOSE_DECLS(_mi_interposes_14) =
+  {
+    MI_INTERPOSE_MI(malloc_type_malloc),
+    MI_INTERPOSE_MI(malloc_type_calloc),
+    MI_INTERPOSE_MI(malloc_type_realloc),
+    MI_INTERPOSE_MI(malloc_type_valloc),
+    MI_INTERPOSE_MI(malloc_type_aligned_alloc),
+    MI_INTERPOSE_MI(malloc_type_posix_memalign),
+    MI_INTERPOSE_MI(malloc_type_free),
+  };
+  #endif
 
+  #if !defined(MI_NO_OVERRIDE_CXX)
   #ifdef __cplusplus
   extern "C" {
   #endif
@@ -144,13 +173,14 @@ typedef void* mi_nothrow_t;
   {
     MI_INTERPOSE_FUN(_ZdlPv,mi_free),
     MI_INTERPOSE_FUN(_ZdaPv,mi_free),
-    MI_INTERPOSE_FUN(_ZdlPvm,mi_free_size),
-    MI_INTERPOSE_FUN(_ZdaPvm,mi_free_size),
+    MI_INTERPOSE_FUN(_ZdlPvm,mi_free_sized),
+    MI_INTERPOSE_FUN(_ZdaPvm,mi_free_sized),
     MI_INTERPOSE_FUN(_Znwm,mi_new),
     MI_INTERPOSE_FUN(_Znam,mi_new),
     MI_INTERPOSE_FUN(_ZnwmRKSt9nothrow_t,mi_new_nothrow),
     MI_INTERPOSE_FUN(_ZnamRKSt9nothrow_t,mi_new_nothrow),
   };
+  #endif
 
 #elif defined(_MSC_VER)
   #if defined(_DEBUG)
@@ -203,11 +233,11 @@ typedef void* mi_nothrow_t;
   }
   _Success_(return != 0) _Check_return_ _Ret_maybenull_ _Post_writable_byte_size_(_Count * _Size) _ACRTIMP _CRTALLOCATOR _CRTRESTRICT
   void* __cdecl _recalloc_base(_Pre_maybenull_ _Post_invalid_ void*  _Block, _In_ size_t _Count, _In_ size_t _Size) {
-    return mi_recalloc(_Block, _Count, _Size);
+    return (mi_recalloc)(_Block, _Count, _Size);
   }
   _Success_(return != 0) _Check_return_ _Ret_maybenull_ _Post_writable_byte_size_(_Count * _Size) _ACRTIMP _CRTALLOCATOR _CRTRESTRICT
   void* __cdecl _recalloc(_Pre_maybenull_ _Post_invalid_ void*  _Block, _In_ _CRT_GUARDOVERFLOW size_t _Count, _In_ _CRT_GUARDOVERFLOW size_t _Size) {
-    return mi_recalloc(_Block, _Count, _Size);
+    return (mi_recalloc)(_Block, _Count, _Size);
   }
   _ACRTIMP
   void __cdecl _aligned_free(_Pre_maybenull_ _Post_invalid_ void* _Block) {
@@ -231,7 +261,7 @@ typedef void* mi_nothrow_t;
   }
   _Success_(return != 0) _Check_return_ _Ret_maybenull_ _Post_writable_byte_size_(_Count * _Size) _ACRTIMP _CRTALLOCATOR _CRTRESTRICT
   void* __cdecl _aligned_offset_recalloc(_Pre_maybenull_ _Post_invalid_ void*  _Block, _In_ _CRT_GUARDOVERFLOW size_t _Count, _In_ _CRT_GUARDOVERFLOW size_t _Size, _In_ size_t _Alignment, _In_ size_t _Offset) {
-    return mi_recalloc_aligned_at(_Block, _Count, _Size, _Alignment, _Offset);
+    return mi_aligned_offset_recalloc(_Block, _Count, _Size, _Alignment, _Offset);
   }
   _Success_(return != 0) _Check_return_ _Ret_maybenull_ _Post_writable_byte_size_(_Size) _ACRTIMP _CRTALLOCATOR _CRTRESTRICT
   void* __cdecl _aligned_realloc(_Pre_maybenull_ _Post_invalid_ void*  _Block, _In_ _CRT_GUARDOVERFLOW size_t _Size, _In_ size_t _Alignment) {
@@ -239,7 +269,7 @@ typedef void* mi_nothrow_t;
   }
   _Success_(return != 0) _Check_return_ _Ret_maybenull_ _Post_writable_byte_size_(_Count * _Size) _ACRTIMP _CRTALLOCATOR _CRTRESTRICT
   void* __cdecl _aligned_recalloc(_Pre_maybenull_ _Post_invalid_ void*  _Block, _In_ _CRT_GUARDOVERFLOW size_t _Count, _In_ _CRT_GUARDOVERFLOW size_t _Size, _In_ size_t _Alignment) {
-    return mi_recalloc_aligned(_Block, _Count, _Size, _Alignment);
+    return mi_aligned_recalloc(_Block, _Count, _Size, _Alignment);
   }
   _Check_return_ _ACRTIMP _CRTALLOCATOR
   char* __cdecl _strdup(_In_z_ const char* _Str) {
@@ -275,7 +305,9 @@ typedef void* mi_nothrow_t;
 // This is not really necessary as they usually call
 // malloc/free anyway, but it improves performance.
 // ------------------------------------------------------
-#ifdef __cplusplus
+#if defined(MI_NO_OVERRIDE_CXX)
+  // the program defines its own new/delete operators
+#elif defined(__cplusplus)
   // ------------------------------------------------------
   // With a C++ compiler we override the new/delete operators.
   // see <https://en.cppreference.com/w/cpp/memory/new/operator_new>
@@ -293,16 +325,16 @@ typedef void* mi_nothrow_t;
     void* operator new[](std::size_t n, const std::nothrow_t& tag) noexcept { MI_UNUSED(tag); return mi_new_nothrow(n); }
 
     #if (__cplusplus >= 201402L || _MSC_VER >= 1916)
-    void operator delete  (void* p, std::size_t n) noexcept MI_FORWARD02(mi_free_size,p,n)
-    void operator delete[](void* p, std::size_t n) noexcept MI_FORWARD02(mi_free_size,p,n)
+    void operator delete  (void* p, std::size_t n) noexcept MI_FORWARD02(mi_free_sized,p,n)
+    void operator delete[](void* p, std::size_t n) noexcept MI_FORWARD02(mi_free_sized,p,n)
     #endif
   #endif
 
   #if (__cplusplus > 201402L && defined(__cpp_aligned_new)) && (!defined(__GNUC__) || (__GNUC__ > 5))
   void operator delete  (void* p, std::align_val_t al) noexcept { mi_free_aligned(p, static_cast<size_t>(al)); }
   void operator delete[](void* p, std::align_val_t al) noexcept { mi_free_aligned(p, static_cast<size_t>(al)); }
-  void operator delete  (void* p, std::size_t n, std::align_val_t al) noexcept { mi_free_size_aligned(p, n, static_cast<size_t>(al)); };
-  void operator delete[](void* p, std::size_t n, std::align_val_t al) noexcept { mi_free_size_aligned(p, n, static_cast<size_t>(al)); };
+  void operator delete  (void* p, std::size_t n, std::align_val_t al) noexcept { mi_free_sized_aligned(p, n, static_cast<size_t>(al)); };
+  void operator delete[](void* p, std::size_t n, std::align_val_t al) noexcept { mi_free_sized_aligned(p, n, static_cast<size_t>(al)); };
   void operator delete  (void* p, std::align_val_t al, const std::nothrow_t&) noexcept { mi_free_aligned(p, static_cast<size_t>(al)); }
   void operator delete[](void* p, std::align_val_t al, const std::nothrow_t&) noexcept { mi_free_aligned(p, static_cast<size_t>(al)); }
 
@@ -333,10 +365,10 @@ typedef void* mi_nothrow_t;
   // the mangling of `size_t` depends on its underlying type: `y` for `unsigned long long` (64-bit MinGW),
   // `m` for `unsigned long` (LP64, and also 32-bit on Apple (arm64_32) and wasm (pr #1257)), and `j` for `unsigned int`.
   #if defined(_WIN64) && (MI_SIZE_SIZE==8)
-    void _ZdlPvy(void* p, size_t n)                            MI_FORWARD02(mi_free_size,p,n)
-    void _ZdaPvy(void* p, size_t n)                            MI_FORWARD02(mi_free_size,p,n)
-    void _ZdlPvySt11align_val_t(void* p, size_t n, size_t al)  { mi_free_size_aligned(p,n,al); }
-    void _ZdaPvySt11align_val_t(void* p, size_t n, size_t al)  { mi_free_size_aligned(p,n,al); }
+    void _ZdlPvy(void* p, size_t n)                            MI_FORWARD02(mi_free_sized,p,n)
+    void _ZdaPvy(void* p, size_t n)                            MI_FORWARD02(mi_free_sized,p,n)
+    void _ZdlPvySt11align_val_t(void* p, size_t n, size_t al)  { mi_free_sized_aligned(p,n,al); }
+    void _ZdaPvySt11align_val_t(void* p, size_t n, size_t al)  { mi_free_sized_aligned(p,n,al); }
     void* _Znwy(size_t n)                                      MI_FORWARD1(mi_new,n)  // new
     void* _Znay(size_t n)                                      MI_FORWARD1(mi_new,n)  // new[]
     void* _ZnwyRKSt9nothrow_t(size_t n, mi_nothrow_t tag)      { MI_UNUSED(tag); return mi_new_nothrow(n); }
@@ -346,10 +378,10 @@ typedef void* mi_nothrow_t;
     void* _ZnwySt11align_val_tRKSt9nothrow_t(size_t n, size_t al, mi_nothrow_t tag) { MI_UNUSED(tag); return mi_new_aligned_nothrow(n,al); }
     void* _ZnaySt11align_val_tRKSt9nothrow_t(size_t n, size_t al, mi_nothrow_t tag) { MI_UNUSED(tag); return mi_new_aligned_nothrow(n,al); }
   #elif (MI_SIZE_SIZE==8) || (MI_SIZE_SIZE==4 && (defined(__APPLE__) || defined(__EMSCRIPTEN__) || defined(__wasm__)))
-    void _ZdlPvm(void* p, size_t n)                            MI_FORWARD02(mi_free_size,p,n)
-    void _ZdaPvm(void* p, size_t n)                            MI_FORWARD02(mi_free_size,p,n)
-    void _ZdlPvmSt11align_val_t(void* p, size_t n, size_t al)  { mi_free_size_aligned(p,n,al); }
-    void _ZdaPvmSt11align_val_t(void* p, size_t n, size_t al)  { mi_free_size_aligned(p,n,al); }
+    void _ZdlPvm(void* p, size_t n)                            MI_FORWARD02(mi_free_sized,p,n)
+    void _ZdaPvm(void* p, size_t n)                            MI_FORWARD02(mi_free_sized,p,n)
+    void _ZdlPvmSt11align_val_t(void* p, size_t n, size_t al)  { mi_free_sized_aligned(p,n,al); }
+    void _ZdaPvmSt11align_val_t(void* p, size_t n, size_t al)  { mi_free_sized_aligned(p,n,al); }
     void* _Znwm(size_t n)                                      MI_FORWARD1(mi_new,n)  // new
     void* _Znam(size_t n)                                      MI_FORWARD1(mi_new,n)  // new[]
     void* _ZnwmRKSt9nothrow_t(size_t n, mi_nothrow_t tag)      { MI_UNUSED(tag); return mi_new_nothrow(n); }
@@ -359,10 +391,10 @@ typedef void* mi_nothrow_t;
     void* _ZnwmSt11align_val_tRKSt9nothrow_t(size_t n, size_t al, mi_nothrow_t tag) { MI_UNUSED(tag); return mi_new_aligned_nothrow(n,al); }
     void* _ZnamSt11align_val_tRKSt9nothrow_t(size_t n, size_t al, mi_nothrow_t tag) { MI_UNUSED(tag); return mi_new_aligned_nothrow(n,al); }
   #elif (MI_SIZE_SIZE==4)
-    void _ZdlPvj(void* p, size_t n)                            MI_FORWARD02(mi_free_size,p,n)
-    void _ZdaPvj(void* p, size_t n)                            MI_FORWARD02(mi_free_size,p,n)
-    void _ZdlPvjSt11align_val_t(void* p, size_t n, size_t al)  { mi_free_size_aligned(p,n,al); }
-    void _ZdaPvjSt11align_val_t(void* p, size_t n, size_t al)  { mi_free_size_aligned(p,n,al); }
+    void _ZdlPvj(void* p, size_t n)                            MI_FORWARD02(mi_free_sized,p,n)
+    void _ZdaPvj(void* p, size_t n)                            MI_FORWARD02(mi_free_sized,p,n)
+    void _ZdlPvjSt11align_val_t(void* p, size_t n, size_t al)  { mi_free_sized_aligned(p,n,al); }
+    void _ZdaPvjSt11align_val_t(void* p, size_t n, size_t al)  { mi_free_sized_aligned(p,n,al); }
     void* _Znwj(size_t n)                                      MI_FORWARD1(mi_new,n)  // new
     void* _Znaj(size_t n)                                      MI_FORWARD1(mi_new,n)  // new[]
     void* _ZnwjRKSt9nothrow_t(size_t n, mi_nothrow_t tag)      { MI_UNUSED(tag); return mi_new_nothrow(n); }

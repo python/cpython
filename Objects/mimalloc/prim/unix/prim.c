@@ -21,12 +21,14 @@ terms of the MIT license. A copy of the license can be found in the file
 #endif
 
 #include "mimalloc.h"
-#include "mimalloc/prim.h"
+#include "mimalloc/prim/prim.h"
+#include "mimalloc/prim/prim-mte.h"  // _mi_os_has_memtag, MI_MEMTAG_MODE_*
 #include "mimalloc/track.h"
 #include "mimalloc/prim/os.h"
 #include "mimalloc/util/libc.h"
 #include "mimalloc/util/options.h"
 #include "mimalloc/heap/process.h"
+#include "mimalloc/prim/prim-tls.h"  // _mi_thread_id
 
 #include <sys/mman.h>  // mmap
 #include <unistd.h>    // sysconf, sleep
@@ -36,7 +38,6 @@ terms of the MIT license. A copy of the license can be found in the file
 #if defined(__linux__)
   #include <features.h>
   #include <sys/prctl.h>    // THP disable, PR_SET_VMA
-  #include <sys/sysinfo.h>  // sysinfo
   #if defined(__GLIBC__) && !defined(PR_SET_VMA)
   #include <linux/prctl.h>
   #endif
@@ -44,22 +45,60 @@ terms of the MIT license. A copy of the license can be found in the file
   #include <linux/mman.h>   // linux mmap flags
   #endif
   #if defined(__riscv) || defined(_M_RISCV)
-    #if defined(MI_HAS_SYS_HWPROBEH)
+    #if MI_HAS_SYS_HWPROBEH
       #include <sys/hwprobe.h>
-    #elif defined(MI_HAS_ASM_HWPROBEH)
+    #elif MI_HAS_ASM_HWPROBEH
       #include <asm/hwprobe.h>
+    #endif
+  #endif
+  #if MI_PAC >= 2 && defined(__aarch64__) && !defined(__APPLE__)
+    #include <sys/auxv.h>   // getauxval
+    #define MI_UNIX_LINUX_PAC  1
+    #ifndef HWCAP_PACG
+    #define HWCAP_PACG  (1UL << 31)
+    #endif
+  #endif
+  #if MI_MTE && defined(__aarch64__)
+    #include <sys/auxv.h>   // getauxval
+    #define MI_UNIX_LINUX_MTE  1
+    #ifndef HWCAP2_MTE
+    #define HWCAP2_MTE  (1UL << 18)
+    #endif
+    #ifndef PROT_MTE
+    #define PROT_MTE    (0x20)
+    #endif
+    #ifndef PR_SET_TAGGED_ADDR_CTRL
+    #define PR_SET_TAGGED_ADDR_CTRL  55
+    #define PR_GET_TAGGED_ADDR_CTRL  56
+    #define PR_TAGGED_ADDR_ENABLE    (1UL << 0)
+    #endif
+    #ifndef PR_MTE_TCF_SHIFT
+    #define PR_MTE_TCF_SHIFT         1
+    #define PR_MTE_TCF_SYNC          (1UL << PR_MTE_TCF_SHIFT)
+    #define PR_MTE_TCF_ASYNC         (2UL << PR_MTE_TCF_SHIFT)
+    #define PR_MTE_TCF_MASK          (3UL << PR_MTE_TCF_SHIFT)
+    #define PR_MTE_TAG_SHIFT         3
+    #define PR_MTE_TAG_MASK          (0xFFFFUL << PR_MTE_TAG_SHIFT)
     #endif
   #endif
 #elif defined(__APPLE__)
   #include <AvailabilityMacros.h>
   #include <TargetConditionals.h>
-  #if !defined(TARGET_OS_OSX) || TARGET_OS_OSX   // see issue #879, used to be (!TARGET_IOS_IPHONE && !TARGET_IOS_SIMULATOR)
-  #include <mach/vm_statistics.h>    // VM_MAKE_TAG, VM_FLAGS_SUPERPAGE_SIZE_2MB, etc.
+  #if !defined(TARGET_OS_OSX) || TARGET_OS_OSX || MI_MTE  // see issue #879 (on iOS only included for memory tagging)
+  #include <mach/vm_statistics.h>    // VM_MAKE_TAG, VM_FLAGS_SUPERPAGE_SIZE_2MB, VM_FLAGS_MTE, etc.
   #endif
   #if !defined(MAC_OS_X_VERSION_10_7)
   #define MAC_OS_X_VERSION_10_7   1070
   #endif
   #include <sys/sysctl.h>
+  #if MI_MTE && defined(VM_FLAGS_MTE) && defined(__has_include)
+  #if __has_include(<os/security_config.h>)
+  #include <os/security_config.h>   // os_security_config_get
+  #include <mach/mach.h>
+  #include <mach/vm_map.h>          // vm_map (as `mach/mach_vm.h` is not supported on iOS)
+  #define MI_UNIX_MACH_MTE  1
+  #endif
+  #endif
 #elif defined(__FreeBSD__) || defined(__DragonFly__)
   #include <sys/param.h>
   #if __FreeBSD_version >= 1200000
@@ -205,50 +244,16 @@ static size_t unix_detect_large_page_size(void) {
       }
     }
   }
+  #elif defined(__FreeBSD__)
+  // the smallest superpage size of at least 1MiB (skipping the 64KiB contiguous pages on arm64)
+  size_t sizes[4];
+  int count = getpagesizes(sizes, 4);
+  if (count > 4) { count = 4; }
+  for (int i = 1; i < count; i++) {
+    if (sizes[i] >= MI_MiB) { large_page_size = sizes[i]; break; }
+  }
   #endif
   return large_page_size;
-}
-
-// try to detect the physical memory dynamically (if possible)
-static void unix_detect_physical_memory( size_t page_size, size_t* physical_memory_in_kib ) {
-  #if defined(CTL_HW) && (defined(HW_PHYSMEM64) || defined(HW_MEMSIZE))  // freeBSD, macOS
-    MI_UNUSED(page_size);
-    int64_t physical_memory = 0;
-    size_t length = sizeof(int64_t);
-    #if defined(HW_PHYSMEM64)
-    int mib[2] = { CTL_HW, HW_PHYSMEM64 };
-    #else
-    int mib[2] = { CTL_HW, HW_MEMSIZE };
-    #endif
-    const int err = sysctl(mib, 2, &physical_memory, &length, NULL, 0);
-    if (err==0 && physical_memory > 0) {
-      const int64_t phys_in_kib = physical_memory / MI_KiB;
-      if (phys_in_kib > 0 && (uint64_t)phys_in_kib <= SIZE_MAX) {
-        *physical_memory_in_kib = (size_t)phys_in_kib;
-      }
-    }
-  #elif defined(__linux__)
-    MI_UNUSED(page_size);
-    struct sysinfo info; _mi_memzero_var(info);
-    const int err = sysinfo(&info);
-    if (err==0 && info.mem_unit > 0 && info.totalram <= SIZE_MAX) {
-      if (info.mem_unit==MI_KiB) {
-        *physical_memory_in_kib = (size_t)info.totalram;
-      }
-      else {
-        size_t total = 0;
-        if (!mi_mul_overflow((size_t)info.totalram, (size_t)info.mem_unit, &total)) {
-          *physical_memory_in_kib = (total / MI_KiB);
-        }
-      }
-    }
-  #elif defined(_SC_PHYS_PAGES)  // do not use by default as it might cause allocation (by using `fopen` to parse /proc/meminfo) (issue #1100)
-    const long pphys = sysconf(_SC_PHYS_PAGES);
-    const size_t psize_in_kib = page_size / MI_KiB;
-    if (psize_in_kib > 0 && pphys > 0 && (unsigned long)pphys <= SIZE_MAX && (size_t)pphys <= (SIZE_MAX/psize_in_kib)) {
-      *physical_memory_in_kib = (size_t)pphys * psize_in_kib;
-    }
-  #endif
 }
 
 // Detect the virtual address bits (currently Linux/RISC-V only)
@@ -257,7 +262,7 @@ static size_t unix_detect_virtual_address_bits(void) {
     #if defined(RISCV_HWPROBE_KEY_HIGHEST_VIRT_ADDRESS)
       struct riscv_hwprobe probe = { .key = RISCV_HWPROBE_KEY_HIGHEST_VIRT_ADDRESS, };
       // Prefer the GNU libc interface if available, as it can also use the VDSO
-      #if defined(MI_HAS_SYS_HWPROBEH)
+      #if MI_HAS_SYS_HWPROBEH
       if (__riscv_hwprobe(&probe, 1, 0, NULL, 0) == 0)
       #else
       if (syscall(__NR_riscv_hwprobe, &probe, 1, 0, NULL, 0) == 0)
@@ -286,20 +291,138 @@ static size_t unix_detect_virtual_address_bits(void) {
   return MI_MAX_VABITS;
 }
 
+#if MI_UNIX_LINUX_MTE
+// With `-DMI_MTE=ON` it is a fatal error if tag checking cannot be enabled for all threads
+#if MI_MTE >= 2
+#define unix_memtag_thread_error(...)   _mi_fatal_error(__VA_ARGS__)
+#else
+#define unix_memtag_thread_error(...)   _mi_warning_message(__VA_ARGS__)
+#endif
+
+// Enable the tagged address ABI with the tag check mode `tcf` and allow tags 1 to 15 for `irg` (for the current thread)
+static bool unix_memtag_thread_enable(unsigned long ctrl, unsigned long tcf) {
+  const unsigned long tags = (ctrl & PR_MTE_TAG_MASK) | (0xFFFEUL << PR_MTE_TAG_SHIFT);
+  return (prctl(PR_SET_TAGGED_ADDR_CTRL, PR_TAGGED_ADDR_ENABLE | tcf | tags, 0, 0, 0) == 0);
+}
+
+// Return the current number of threads in the process (or 0 if unknown)
+// (we use `/proc/self/stat` instead of `/proc/self/status` as it is emulated by qemu-user to only count guest threads)
+static size_t unix_thread_count(void) {
+  const int fd = mi_prim_open("/proc/self/stat", O_RDONLY);
+  if (fd < 0) return 0;
+  char buf[1024];
+  const ssize_t nread = mi_prim_read(fd, &buf, sizeof(buf)-1);
+  mi_prim_close(fd);
+  if (nread <= 0 || nread >= (ssize_t)sizeof(buf)) return 0;
+  buf[nread] = 0;
+  // skip to the last `)` (as the executable name can contain spaces and parenthesis) which ends field 2
+  const char* s = NULL;
+  for (const char* p = buf; *p != 0; p++) { if (*p == ')') { s = p + 1; } }
+  if (s == NULL) return 0;
+  // and skip fields 3 to 19 to get to field 20 (`num_threads`)
+  for (int field = 3; field < 20; field++) {
+    while (*s == ' ') { s++; }
+    while (*s != ' ' && *s != 0) { s++; }
+  }
+  while (*s == ' ') { s++; }
+  size_t count = 0;
+  while (*s >= '0' && *s <= '9') { count = 10*count + (size_t)(*s - '0'); s++; }
+  return count;
+}
+#endif
+
+#if MI_MTE >= 2
+// Does the CPU support the memory tagging (MTE) instructions? (only checked with `-DMI_MTE=ON`;
+// on other systems we assume it does and fault on the first use of a tag instruction otherwise)
+static bool unix_detect_memtag_cpu(void) {
+  #if MI_UNIX_LINUX_MTE
+  return ((getauxval(AT_HWCAP2) & HWCAP2_MTE) != 0);
+  #elif defined(__APPLE__) && defined(__aarch64__)
+  int val = 0;
+  size_t len = sizeof(val);
+  return (sysctlbyname("hw.optional.arm.FEAT_MTE", &val, &len, NULL, 0) == 0 && val != 0);
+  #else
+  return true;
+  #endif
+}
+#endif
+
+#if MI_PAC >= 2
+// Does the CPU (and OS) support generic pointer authentication (`pacga`)? (only detected with `-DMI_PAC=ON`)
+static bool unix_detect_pac_cpu(void) {
+  #if MI_UNIX_LINUX_PAC
+  return ((getauxval(AT_HWCAP) & HWCAP_PACG) != 0);
+  #elif defined(__APPLE__) && defined(__aarch64__)
+  int val = 0;
+  size_t len = sizeof(val);
+  return (sysctlbyname("hw.optional.arm.FEAT_PAuth", &val, &len, NULL, 0) == 0 && val != 0);
+  #else
+  return true;
+  #endif
+}
+#endif
+
+// Detect if memory tagging (MTE) is enabled for this process (only called if the `mte` option is enabled)
+static bool unix_detect_memtag(mi_os_mem_config_t* config) {
+  MI_UNUSED(config);
+  #if MI_UNIX_MACH_MTE
+  if (__builtin_available(macOS 26.0, iOS 26.0, *)) {
+    return ((os_security_config_get() & OS_SECURITY_CONFIG_MTE) != 0);   // set through process entitlements
+  }
+  #elif MI_UNIX_LINUX_MTE
+  // These settings are per thread and inherited by threads created afterwards (see also `_mi_prim_thread_init`)
+  if ((getauxval(AT_HWCAP2) & HWCAP2_MTE) == 0) return false;
+  const int ctrl = prctl(PR_GET_TAGGED_ADDR_CTRL, 0, 0, 0, 0);
+  if (ctrl < 0) return false;
+  unsigned long tcf;
+  switch (mi_option_get(mi_option_mte)) {
+    case MI_MEMTAG_MODE_SYNC:      tcf = PR_MTE_TCF_SYNC; break;
+    case MI_MEMTAG_MODE_ASYNC:     tcf = PR_MTE_TCF_ASYNC; break;
+    case MI_MEMTAG_MODE_PREFERRED: tcf = PR_MTE_TCF_SYNC | PR_MTE_TCF_ASYNC; break;
+    default: tcf = ((unsigned long)ctrl & PR_MTE_TCF_MASK); if (tcf == 0) { tcf = PR_MTE_TCF_SYNC; } break;
+  }
+  if (!unix_memtag_thread_enable((unsigned long)ctrl, tcf)) {
+    _mi_warning_message("unable to enable memory tagging (error %d)\n", errno);
+    return false;
+  }
+  config->memtag_mode = tcf;
+  _mi_verbose_message("memory tag check mode: %s\n", (tcf == PR_MTE_TCF_SYNC ? "sync" : (tcf == PR_MTE_TCF_ASYNC ? "async" : "preferred")));
+  // tag checking is only enabled for this thread and threads created from it afterwards (or that allocate)
+  const size_t nthreads = unix_thread_count();
+  if (nthreads > 1) {
+    unix_memtag_thread_error("memory tagging was enabled after %zu other thread(s) were created; these may not use tag checking\n"
+                        "  (and system calls with tagged pointers may fail in those threads until they call mimalloc)\n", nthreads - 1);
+  }
+  return true;
+  #endif
+  return false;
+}
+
 void _mi_prim_mem_init( mi_os_mem_config_t* config )
 {
   long psize = sysconf(_SC_PAGESIZE);
   if (psize > 0 && (unsigned long)psize < SIZE_MAX) {
     config->page_size = (size_t)psize;
     config->alloc_granularity = (size_t)psize;
-    unix_detect_physical_memory(config->page_size, &config->physical_memory_in_kib);
   }
   config->has_partial_free = true;    // mmap can free in parts
   config->has_virtual_reserve = true; // todo: check if this true for NetBSD?  (for anonymous mmap with PROT_NONE)
+  #if defined(MAP_ALIGNED) || defined(MAP_ALIGN)
+  config->has_aligned_alloc = true;   // see `unix_mmap_prim_aligned`
+  #endif
   config->large_page_size = unix_detect_large_page_size();
   config->has_transparent_huge_pages = (config->large_page_size <= MI_UNIX_MAX_THP_PAGE_SIZE) && unix_detect_thp();
   config->has_overcommit = unix_detect_overcommit();
   config->virtual_address_bits = unix_detect_virtual_address_bits();
+  #if MI_MTE >= 2
+  if (!unix_detect_memtag_cpu()) {
+    _mi_fatal_error("built with MI_MTE=ON but the CPU does not support memory tagging (MTE)\n");
+  }
+  #endif
+  config->has_memtag = (mi_option_is_enabled(mi_option_mte) && unix_detect_memtag(config));
+  #if MI_PAC >= 2
+  config->has_pac = unix_detect_pac_cpu();
+  #endif
 
   // disable transparent huge pages for this process?
   #if (defined(__linux__) || defined(__ANDROID__)) && defined(PR_GET_THP_DISABLE)
@@ -347,8 +470,15 @@ static int unix_madvise(void* addr, size_t size, int advice) {
 static void* unix_mmap_prim(void* addr, size_t size, int protect_flags, int flags, int fd) {
   void* p = mmap(addr, size, protect_flags, flags, fd, 0 /* offset */);
   #if defined(__linux__) && defined(PR_SET_VMA)
-  if (p!=MAP_FAILED && p!=NULL) {
-    prctl(PR_SET_VMA, PR_SET_VMA_ANON_NAME, p, size, "mimalloc");
+  static _Atomic(size_t) no_set_vma_name; // = 0
+  if (p!=MAP_FAILED && p!=NULL && mi_atomic_load_relaxed(&no_set_vma_name)==0) {
+    const int err = errno;
+    if (prctl(PR_SET_VMA, PR_SET_VMA_ANON_NAME, p, size, "mimalloc") != 0) {
+      // `EINVAL` means naming is not supported (Linux < 5.17, or without `CONFIG_ANON_VMA_NAME`)
+      // as our arguments are always valid; in that case don't call again.
+      if (errno == EINVAL) { mi_atomic_store_relaxed(&no_set_vma_name, (size_t)1); }
+      errno = err;  // don't modify errno on a successful mmap
+    }
   }
   #endif
   return p;
@@ -415,19 +545,102 @@ static int unix_mmap_fd(void) {
   #endif
 }
 
-#if defined(MAP_ALIGNED_SUPER) || defined(MAP_HUGETLB) || defined(MAP_HUGE_1GB) || defined(MAP_HUGE_2MB) || defined(VM_FLAGS_SUPERPAGE_SIZE_2MB)
+// macOS superpages are not supported on arm64 (with 16KiB pages)
+#if defined(VM_FLAGS_SUPERPAGE_SIZE_2MB) && !(defined(__APPLE__) && (defined(__aarch64__) || defined(__arm64__)))
+#define MI_OS_HAS_SUPERPAGES  1
+#endif
+
+#if defined(MAP_ALIGNED_SUPER) || defined(MAP_HUGETLB) || defined(MAP_HUGE_1GB) || defined(MAP_HUGE_2MB) || MI_OS_HAS_SUPERPAGES
 #define MI_OS_HAS_HUGE_PAGES  1
 #endif
 
+#if MI_UNIX_MACH_MTE
+// Allocate memory that supports memory tagging (as `mmap` has no MTE flag on macOS/iOS)
+static void* unix_mmap_memtag(size_t size, size_t try_alignment, int protect_flags, int fd) {
+  const vm_offset_t mask = (mi_is_power_of_two(try_alignment) && try_alignment <= MI_GiB ? try_alignment - 1 : 0);
+  const vm_prot_t prot = ((protect_flags & PROT_WRITE) != 0 ? VM_PROT_READ | VM_PROT_WRITE : VM_PROT_NONE);
+  vm_address_t addr = 0;
+  const kern_return_t err = vm_map(mach_task_self(), &addr, size, mask, VM_FLAGS_ANYWHERE | VM_FLAGS_MTE | (fd != -1 ? fd : 0),
+                                   MEMORY_OBJECT_NULL, 0, FALSE, prot, VM_PROT_READ | VM_PROT_WRITE, VM_INHERIT_DEFAULT);
+  if (err != KERN_SUCCESS) {
+    _mi_trace_message("unable to allocate memory tagged OS memory (error: %d, size: 0x%zx bytes, alignment: 0x%zx)\n", err, size, try_alignment);
+    errno = ENOMEM;
+    return NULL;
+  }
+  return (void*)addr;
+}
+#endif
+
+#if !defined(MAP_ANONYMOUS)
+#define MAP_ANONYMOUS  MAP_ANON
+#endif
+#if !defined(MAP_NORESERVE)
+#define MAP_NORESERVE  0
+#endif
+
+#if MI_OS_HAS_HUGE_PAGES
+// Try to allocate using large (2MiB) or huge (1GiB) OS pages. Returns NULL on failure.
+static void* unix_mmap_large(void* addr, size_t size, size_t try_alignment, int protect_flags, int flags, int fd, bool large_only) {
+  // If the OS is not configured for large OS pages, or the user does not have
+  // enough permission, the `mmap` will always fail (but it might also fail for other reasons).
+  // Therefore, once a large page allocation failed, we don't try again for `os_large_page_backoff` times
+  // to avoid too many failing calls to mmap.
+  size_t backoff = mi_atomic_load_relaxed(&_mi_process.os.large_page_backoff);
+  if (!large_only && backoff > 0) {
+    mi_atomic_cas_strong_relaxed(&_mi_process.os.large_page_backoff, &backoff, backoff - 1);
+    return NULL;
+  }
+
+  int lflags = (flags & ~MAP_NORESERVE);  // using NORESERVE on huge pages seems to fail on Linux
+  #ifdef MAP_ALIGNED_SUPER
+  lflags |= MAP_ALIGNED_SUPER;
+  #endif
+  #ifdef MAP_HUGETLB
+  lflags |= MAP_HUGETLB;
+  #endif
+  #if MI_OS_HAS_SUPERPAGES
+  fd |= VM_FLAGS_SUPERPAGE_SIZE_2MB;
+  #endif
+
+  #ifdef MAP_HUGE_1GB
+  // try huge 1GiB pages first if explicitly requested
+  if (large_only && (size % MI_GiB) == 0 && mi_atomic_load_relaxed(&_mi_process.os.huge_page_unavailable) == 0) {
+    void* p = unix_mmap_prim_aligned(addr, size, try_alignment, protect_flags, lflags | MAP_HUGE_1GB, fd);
+    if (p != NULL) return p;
+    mi_atomic_store_relaxed(&_mi_process.os.huge_page_unavailable, 1);  // don't try huge 1GiB pages again
+    _mi_warning_message("unable to allocate huge (1GiB) page, trying large (2MiB) pages instead (errno: %i)\n", errno);
+  }
+  #endif
+
+  #ifdef MAP_HUGE_2MB
+  lflags |= MAP_HUGE_2MB;
+  #endif
+  if (!large_only && lflags == flags) return NULL;  // no large OS page flags available
+
+  void* p = unix_mmap_prim_aligned(addr, size, try_alignment, protect_flags, lflags, fd);
+  if (p == NULL && !large_only) {
+    mi_atomic_store_relaxed(&_mi_process.os.large_page_backoff, (size_t)8);  // on error, don't try again for the next N allocations
+  }
+  return p;
+}
+#endif
+
 static void* unix_mmap(void* addr, size_t size, size_t try_alignment, int protect_flags, bool large_only, bool allow_large, bool* is_large) {
-  #if !defined(MAP_ANONYMOUS)
-  #define MAP_ANONYMOUS  MAP_ANON
-  #endif
-  #if !defined(MAP_NORESERVE)
-  #define MAP_NORESERVE  0
-  #endif
   void* p = NULL;
   const int fd = unix_mmap_fd();
+  bool allow_huge = allow_large;
+  #if MI_UNIX_MACH_MTE || MI_UNIX_LINUX_MTE
+  if (_mi_os_has_memtag()) {   // no large OS pages with memory tagging
+    *is_large = false;
+    if (large_only) return NULL;
+    #if MI_UNIX_MACH_MTE
+    return unix_mmap_memtag(size, try_alignment, protect_flags, fd);
+    #else
+    allow_huge = false;
+    protect_flags |= PROT_MTE;  // also on `PROT_NONE` reservations as it is sticky with later `mprotect` calls
+    #endif
+  }
+  #endif
   int flags = MAP_PRIVATE | MAP_ANONYMOUS;
   if (_mi_os_has_overcommit()) {
     flags |= MAP_NORESERVE;
@@ -437,63 +650,14 @@ static void* unix_mmap(void* addr, size_t size, size_t try_alignment, int protec
   #endif
   // huge page allocation
   #if MI_OS_HAS_HUGE_PAGES
-  if (allow_large && (large_only || (_mi_os_canuse_large_page(size, try_alignment) && mi_option_is_enabled(mi_option_allow_large_os_pages)))) {
-    static _Atomic(size_t) large_page_try_ok; // = 0;
-    size_t try_ok = mi_atomic_load_acquire(&large_page_try_ok);
-    if (!large_only && try_ok > 0) {
-      // If the OS is not configured for large OS pages, or the user does not have
-      // enough permission, the `mmap` will always fail (but it might also fail for other reasons).
-      // Therefore, once a large page allocation failed, we don't try again for `large_page_try_ok` times
-      // to avoid too many failing calls to mmap.
-      mi_atomic_cas_strong_acq_rel(&large_page_try_ok, &try_ok, try_ok - 1);
-    }
-    else {
-      int lflags = flags & ~MAP_NORESERVE;  // using NORESERVE on huge pages seems to fail on Linux
-      int lfd = fd;
-      #ifdef MAP_ALIGNED_SUPER
-      lflags |= MAP_ALIGNED_SUPER;
-      #endif
-      #ifdef MAP_HUGETLB
-      lflags |= MAP_HUGETLB;
-      #endif
-      #ifdef MAP_HUGE_1GB
-      static _Atomic(size_t) mi_huge_1gib_pages_unavailable;
-      if (large_only && (size % MI_GiB) == 0 && (mi_atomic_load_relaxed(&mi_huge_1gib_pages_unavailable)==0)) {
-        lflags |= MAP_HUGE_1GB;
-      }
-      else
-      #endif
-      {
-        #ifdef MAP_HUGE_2MB
-        lflags |= MAP_HUGE_2MB;
-        #endif
-      }
-      #ifdef VM_FLAGS_SUPERPAGE_SIZE_2MB
-      lfd |= VM_FLAGS_SUPERPAGE_SIZE_2MB;
-      #endif
-      if (large_only || lflags != flags) {
-        // try large OS page allocation
-        *is_large = true;
-        p = unix_mmap_prim_aligned(addr, size, try_alignment, protect_flags, lflags, lfd);
-        #ifdef MAP_HUGE_1GB
-        if (p == NULL && (lflags & MAP_HUGE_1GB) == MAP_HUGE_1GB) {
-          mi_atomic_store_relaxed(&mi_huge_1gib_pages_unavailable,1); // don't try huge 1GiB pages again
-          if (large_only) {
-            _mi_warning_message("unable to allocate huge (1GiB) page, trying large (2MiB) pages instead (errno: %i)\n", errno);
-          }
-          lflags = ((lflags & ~MAP_HUGE_1GB) | MAP_HUGE_2MB);
-          p = unix_mmap_prim_aligned(addr, size, try_alignment, protect_flags, lflags, lfd);
-        }
-        #endif
-        if (large_only) return p;
-        if (p == NULL) {
-          mi_atomic_store_release(&large_page_try_ok, (size_t)8);  // on error, don't try again for the next N allocations
-        }
-      }
-    }
-  } // huge pages
+  if (allow_huge && (large_only || (_mi_os_canuse_large_page(size, try_alignment) && mi_option_is_enabled(mi_option_allow_large_os_pages)))) {
+    p = unix_mmap_large(addr, size, try_alignment, protect_flags, flags, fd, large_only);
+    *is_large = (p != NULL);
+    if (large_only) return p;
+  }
   #else
-  MI_UNUSED(large_only);
+  MI_UNUSED(allow_huge);
+  if (large_only) { *is_large = false; errno = ENOMEM; return NULL; }  // no huge OS pages available
   #endif
   // regular allocation
   if (p == NULL) {
@@ -509,7 +673,7 @@ static void* unix_mmap(void* addr, size_t size, size_t try_alignment, int protec
       #endif
       {  // keep the `else` above well-formed when MI_NO_THP is defined
       #if !defined(MI_NO_THP)
-      if (allow_large && mi_option_is_enabled(mi_option_allow_thp) && _mi_os_canuse_large_page(size,try_alignment)) {
+      if (mi_option_is_enabled(mi_option_allow_thp) && _mi_os_canuse_thp(p,size)) {
         #if defined(MADV_HUGEPAGE)
         if (_mi_os_has_thp()) {
           // Many Linux systems don't allow MAP_HUGETLB but they support instead
@@ -570,6 +734,16 @@ static void unix_mprotect_hint(int err) {
 
 
 
+// Reuse memory released with `MADV_FREE_REUSABLE` (for correct footprint accounting on macOS)
+static int unix_madvise_reuse(void* start, size_t size) {
+  #if defined(__APPLE__) && defined(MADV_FREE_REUSE)
+  return unix_madvise(start, size, MADV_FREE_REUSE);
+  #else
+  MI_UNUSED(start); MI_UNUSED(size);
+  return 0;
+  #endif
+}
+
 int _mi_prim_commit(void* start, size_t size, bool* is_zero) {
   // commit: ensure we can access the area
   // note: we may think that *is_zero can be true since the memory
@@ -582,15 +756,10 @@ int _mi_prim_commit(void* start, size_t size, bool* is_zero) {
     err = errno;
     unix_mprotect_hint(err);
   }
+  else {
+    unix_madvise_reuse(start, size);  // best effort
+  }
   return err;
-}
-
-int _mi_prim_reuse(void* start, size_t size) {
-  MI_UNUSED(start); MI_UNUSED(size);
-  #if defined(__APPLE__) && defined(MADV_FREE_REUSE)
-  return unix_madvise(start, size, MADV_FREE_REUSE);
-  #endif
-  return 0;
 }
 
 // Release the physical memory of a range (while keeping it mapped)
@@ -598,55 +767,48 @@ static int unix_madvise_release(void* start, size_t size) {
   #if defined(__APPLE__) && defined(MADV_FREE_REUSABLE)
   // use MADV_FREE_REUSABLE as it does immediate rss accounting (issue #1097)
   int err = unix_madvise(start, size, MADV_FREE_REUSABLE);
-  if (err) { err = unix_madvise(start, size, MADV_DONTNEED); }
+  if (err) { err = unix_madvise(start, size, MADV_FREE); }  // on macOS, MADV_DONTNEED does not release memory
   return err;
+  #elif (defined(__FreeBSD__) || defined(__DragonFly__) || defined(__OpenBSD__) || defined(__NetBSD__) || defined(__sun) || defined(__HAIKU__)) && defined(MADV_FREE)
+  // on BSD's and Solaris, MADV_DONTNEED only deactivates the pages (or even pages them out on Solaris), while MADV_FREE
+  // releases the pages immediately (on OpenBSD, NetBSD, and Solaris) or lazily without paging out (on FreeBSD and DragonFly).
+  // On Haiku, MADV_DONTNEED is a no-op while MADV_FREE releases the pages immediately.
+  return unix_madvise(start, size, MADV_FREE);
   #else
-  // use MADV_DONTNEED as it decreases rss immediately (unlike MADV_FREE)
+  // on Linux like systems, use MADV_DONTNEED as it decreases rss immediately (unlike MADV_FREE)
   return unix_madvise(start, size, MADV_DONTNEED);
   #endif
 }
 
 int _mi_prim_decommit(void* start, size_t size, bool* needs_recommit) {
-  int err = 0;
-  #if 1
-    err = unix_madvise_release(start, size);
-    #if MI_DEBUG || MI_SECURE>=4
-      *needs_recommit = true;
-      mprotect(start, size, PROT_NONE);
-    #else
-      *needs_recommit = false;
-    #endif
-  #else
-    // decommit: use mmap with MAP_FIXED and PROT_NONE to discard the existing memory (and reduce rss)
+  int err = unix_madvise_release(start, size);
+  #if MI_DEBUG || MI_SECURE>=4
     *needs_recommit = true;
-    const int fd = unix_mmap_fd();
-    void* p = mmap(start, size, PROT_NONE, (MAP_FIXED | MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE), fd, 0);
-    if (p != start) { err = errno; }
+    if (mprotect(start, size, PROT_NONE) != 0 && err == 0) { err = errno; }
+  #elif defined(__APPLE__) && defined(MADV_FREE_REUSABLE)
+    *needs_recommit = true;  // so the commit calls `MADV_FREE_REUSE`
+  #else
+    *needs_recommit = false;
   #endif
   return err;
 }
 
-int _mi_prim_reset(void* start, size_t size) {
+int _mi_prim_reset(void* start, size_t size, bool eager) {
+  // if eager, release the memory immediately where possible. On macOS this uses MADV_FREE_REUSABLE (which is slower in
+  // general); the range is not marked with MADV_FREE_REUSE on reuse but that is safe (the kernel treats written reusable pages as reused).
+  if (eager) { return unix_madvise_release(start, size); }
+
   int err = 0;
-
-  // on macOS can use MADV_FREE_REUSABLE (but we disable this for now as it seems slower)
-  #if 0 && defined(__APPLE__) && defined(MADV_FREE_REUSABLE)
-  err = unix_madvise(start, size, MADV_FREE_REUSABLE);
-  if (err==0) return 0;
-  // fall through
-  #endif
-
   #if defined(MADV_FREE)
   // Otherwise, we try to use `MADV_FREE` as that is the fastest. A drawback though is that it
   // will not reduce the `rss` stats in tools like `top` even though the memory is available
   // to other processes. With the default `MIMALLOC_PURGE_DECOMMITS=1` we ensure that by
-  // default `MADV_DONTNEED` is used though.
-  static _Atomic(size_t) advice = MI_ATOMIC_VAR_INIT(MADV_FREE);
-  int oadvice = (int)mi_atomic_load_relaxed(&advice);
-  while ((err = unix_madvise(start, size, oadvice)) != 0 && err == EAGAIN) { /* try again */ };
-  if (err == EINVAL && oadvice == MADV_FREE) {
+  // default the memory is released though (see `unix_madvise_release`).
+  const bool lazy = (mi_atomic_load_relaxed(&_mi_process.os.lazy_reset_unavailable) == 0);
+  while ((err = unix_madvise(start, size, (lazy ? MADV_FREE : MADV_DONTNEED))) != 0 && err == EAGAIN) { /* try again */ };
+  if (err == EINVAL && lazy) {
     // if MADV_FREE is not supported, fall back to MADV_DONTNEED from now on
-    mi_atomic_store_release(&advice, (size_t)MADV_DONTNEED);
+    mi_atomic_store_release(&_mi_process.os.lazy_reset_unavailable, (size_t)1);
     err = unix_madvise(start, size, MADV_DONTNEED);
   }
   #else
@@ -655,22 +817,39 @@ int _mi_prim_reset(void* start, size_t size) {
   return err;
 }
 
-static int unix_mprotect(void* start, size_t size, bool protect) {
-  int err = mprotect(start, size, protect ? PROT_NONE : (PROT_READ | PROT_WRITE));
+#if defined(__OpenBSD__)
+#include <sys/param.h>  // OpenBSD version
+#endif
+
+// Make a read-only range immutable (best effort)
+static void unix_mseal(void* addr, size_t size) {
+  #if defined(MI_HAS_SYSCALL_H) && defined(SYS_mseal)
+  syscall(SYS_mseal, addr, size, 0UL);  // Linux 6.10+
+  #elif defined(__OpenBSD__) && defined(OpenBSD) && (OpenBSD >= 202304)
+  mimmutable(addr, size);               // OpenBSD 7.3+
+  #else
+  MI_UNUSED(addr); MI_UNUSED(size);
+  #endif
+}
+
+int _mi_prim_protect(void* addr, size_t size, mi_protect_t protect) {
+  const int prot = (protect == MI_PROTECT_NONE ? PROT_NONE : (protect == MI_PROTECT_READWRITE ? (PROT_READ | PROT_WRITE) : PROT_READ));
+  int err = mprotect(addr, size, prot);
   if (err != 0) { err = errno; }
   unix_mprotect_hint(err);
+  if (err == 0 && protect == MI_PROTECT_READ_SEALED) { unix_mseal(addr, size); }
   return err;
 }
 
-int _mi_prim_guard(void* start, size_t size, bool set, bool is_committed) {
-  if (set) {
+int _mi_prim_guard(void* start, size_t size, bool set_guard, bool is_committed) {
+  if (set_guard) {
     // `mprotect` also works on reserved memory, so committed or not, we release the physical memory and protect
     unix_madvise_release(start, size);  // best effort
-    return unix_mprotect(start, size, true);
+    return _mi_prim_protect(start, size, MI_PROTECT_NONE);
   }
   else if (is_committed) {
-    const int err = unix_mprotect(start, size, false);
-    return (err != 0 ? err : _mi_prim_reuse(start, size));
+    const int err = _mi_prim_protect(start, size, MI_PROTECT_READWRITE);
+    return (err != 0 ? err : unix_madvise_reuse(start, size));
   }
   else {
     return 0;  // stays inaccessible until committed
@@ -885,8 +1064,7 @@ void _mi_prim_process_info(mi_process_info_t* pinfo)
   }
 
   #if defined(__HAIKU__)
-    // Haiku does not have (yet?) a way to
-    // get these stats per process
+    // Haiku does not have (yet?) a way to get these stats per process
     thread_info tid;
     if (get_thread_info(find_thread(0), &tid) == B_OK) {
       area_info mem;
@@ -896,8 +1074,34 @@ void _mi_prim_process_info(mi_process_info_t* pinfo)
       }
     }
     pinfo->page_faults = 0;
+  #elif defined(__linux__)
+    // current rss from `/proc/self/statm`: size resident shared text lib data dt (in pages)
+    const int fd = mi_prim_open("/proc/self/statm", O_RDONLY);
+    if (fd >= 0) {
+      char buf[128];
+      const ssize_t nread = mi_prim_read(fd, buf, sizeof(buf));
+      mi_prim_close(fd);
+      const char* end = buf;
+      long resident = 0;
+      if (nread > 0 && _mi_strntol(buf, (size_t)nread, &end, NULL) &&
+          _mi_strntol(end, (size_t)(buf + nread - end), NULL, &resident) && resident >= 0) {
+        pinfo->current_rss = (size_t)resident * _mi_os_page_size();
+      }
+    }
   #elif defined(__APPLE__)
-    #ifdef MACH_TASK_BASIC_INFO
+    #if defined(TASK_VM_INFO_REV3_COUNT)
+    // use the physical footprint as the commit (as used by the Activity Monitor and the OOM killer (jetsam))
+    task_vm_info_data_t info;
+    mach_msg_type_number_t infoCount = TASK_VM_INFO_COUNT;
+    if (task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&info, &infoCount) == KERN_SUCCESS) {
+      pinfo->current_rss = (size_t)info.resident_size;
+      pinfo->peak_rss = (size_t)info.resident_size_peak;
+      if (infoCount >= TASK_VM_INFO_REV3_COUNT) {
+        pinfo->current_commit = (size_t)info.phys_footprint;
+        pinfo->peak_commit = (size_t)info.ledger_phys_footprint_peak;
+      }
+    }
+    #elif defined(MACH_TASK_BASIC_INFO)
     struct mach_task_basic_info info;
     mach_msg_type_number_t infoCount = MACH_TASK_BASIC_INFO_COUNT;
     if (task_info(mach_task_self(), MACH_TASK_BASIC_INFO, (task_info_t)&info, &infoCount) == KERN_SUCCESS) {
@@ -963,21 +1167,15 @@ static char** mi_get_environ(void) {
 }
 #endif
 int _mi_prim_getenv(const char* name, char* result, size_t result_size) {
-  if (name==NULL) return -1;
-  const size_t len = _mi_strlen(name);
-  if (len == 0) return -1;
+  return _mi_prim_getenv_by_visit(name, result, result_size);
+}
+bool _mi_prim_env_visit(mi_env_visit_fun* visit, void* arg) {
   char** env = mi_get_environ();
-  if (env == NULL) return -1;
-  // compare up to 10000 entries
+  if (env == NULL) return false;
   for (int i = 0; i < 10000 && env[i] != NULL; i++) {
-    const char* s = env[i];
-    if (_mi_strnicmp(name, s, len) == 0 && s[len] == '=') { // case insensitive
-      // found it
-      if (!_mi_strlcpy(result, s + len + 1, result_size)) return -1;
-      return 1;   // success
-    }
+    visit(env[i], arg);
   }
-  return 0; // not found
+  return true;
 }
 #else
 // fallback: use standard C `getenv` but this cannot be used while initializing the C runtime
@@ -995,9 +1193,13 @@ int _mi_prim_getenv(const char* name, char* result, size_t result_size) {
     buf[len] = 0;
     s = getenv(buf);
   }
-  if (s == NULL || _mi_strnlen(s,result_size) >= result_size) return 0; // not found
-  if (!_mi_strlcpy(result, s, result_size)) return -1;
+  if (s == NULL) return 0; // not found
+  if (!_mi_strlcpy(result, s, result_size)) return -2;  // too long
   return 1;  // success
+}
+bool _mi_prim_env_visit(mi_env_visit_fun* visit, void* arg) {
+  MI_UNUSED(visit); MI_UNUSED(arg);
+  return false;  // cannot iterate the environment
 }
 #endif  // !MI_USE_ENVIRON
 
@@ -1102,7 +1304,7 @@ static _Atomic(pthread_key_t) _mi_heap_default_key = MI_ATOMIC_VAR_INIT(MI_PTHRE
 
 static void mi_pthread_done(void* value) {
   if (value!=NULL) {
-    _mi_thread_done((mi_theap_t*)value);
+    _mi_thread_done(mi_ptr_signed_from_ptr(mi_theap_t,value));
   }
 }
 
@@ -1121,10 +1323,10 @@ void _mi_prim_thread_done_auto_done(void) {
   }
 }
 
-void _mi_prim_thread_associate_default_theap(mi_theap_t* theap) {
+void _mi_prim_thread_associate_default_theap(mi_ptr_signed(mi_theap_t) theap) {
   pthread_key_t key = mi_atomic_load_relaxed(&_mi_heap_default_key);
   if (key != MI_PTHREAD_KEY_INVALID) {  // can happen during recursive invocation on freeBSD
-    pthread_setspecific(key, theap);
+    pthread_setspecific(key, mi_ptr_signed_as_ptr(void,theap));
   }
 }
 
@@ -1139,11 +1341,25 @@ void _mi_prim_thread_done_auto_done(void) {
   // nothing
 }
 
-void _mi_prim_thread_associate_default_theap(mi_theap_t* theap) {
+void _mi_prim_thread_associate_default_theap(mi_ptr_signed(mi_theap_t) theap) {
   MI_UNUSED(theap);
 }
 
 #endif
+
+void _mi_prim_thread_init(void) {
+  #if MI_UNIX_LINUX_MTE
+  // ensure tag checking is enabled on threads that existed before mimalloc was initialized (and keep any mode that is already set)
+  if (_mi_os_has_memtag()) {
+    const int ctrl = prctl(PR_GET_TAGGED_ADDR_CTRL, 0, 0, 0, 0);
+    if (ctrl >= 0 && ((ctrl & PR_TAGGED_ADDR_ENABLE) == 0 || (ctrl & PR_MTE_TCF_MASK) == 0)) {
+      if (!unix_memtag_thread_enable((unsigned long)ctrl, (unsigned long)mi_process_get_sealed_once()->os_mem_config.memtag_mode)) {
+        unix_memtag_thread_error("unable to enable memory tagging on thread 0x%zx (error %d)\n", _mi_thread_id(), errno);
+      }
+    }
+  }
+  #endif
+}
 
 bool _mi_prim_thread_is_in_threadpool(void) {
   return false;
