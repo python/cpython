@@ -371,12 +371,6 @@ typedef struct {
     UnwinderStats stats;  // statistics for performance analysis
     InterpreterTstateCacheEntry cached_tstates[INTERPRETER_THREAD_CACHE_SIZE];
     InterpreterGenerationCacheEntry cached_generations[INTERPRETER_THREAD_CACHE_SIZE];
-#ifdef MS_WINDOWS
-    int win_use_process_snapshot;
-    void *win_process_buffer;
-    ULONG win_process_buffer_size;
-    SYSTEM_PROCESS_INFORMATION *win_process_info;  // Points into win_process_buffer
-#endif
 #ifdef Py_GIL_DISABLED
     uint32_t tlbc_generation;
     _Py_hashtable_t *tlbc_cache;
@@ -663,10 +657,6 @@ extern int find_running_frame(
     uintptr_t address_of_thread,
     uintptr_t *frame
 );
-
-#ifdef MS_WINDOWS
-extern SYSTEM_PROCESS_INFORMATION *win32_get_process_info(RemoteUnwinderObject *unwinder);
-#endif
 
 extern PyObject* unwind_stack_for_thread(
     RemoteUnwinderObject *unwinder,
