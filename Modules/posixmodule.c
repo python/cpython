@@ -11560,9 +11560,9 @@ os.timerfd_settime
     *
     flags: int = 0
         0 or a bit mask of TFD_TIMER_ABSTIME or TFD_TIMER_CANCEL_ON_SET.
-    initial as initial_double: double = 0.0
+    initial as initial_obj: object(c_default="NULL") = 0.0
         The initial expiration time, in seconds.
-    interval as interval_double: double = 0.0
+    interval as interval_obj: object(c_default="NULL") = 0.0
         The timer's interval, in seconds.
 
 Alter a timer file descriptor's internal timer in seconds.
@@ -11570,17 +11570,21 @@ Alter a timer file descriptor's internal timer in seconds.
 
 static PyObject *
 os_timerfd_settime_impl(PyObject *module, int fd, int flags,
-                        double initial_double, double interval_double)
-/*[clinic end generated code: output=df4c1bce6859224e input=81d2c0d7e936e8a7]*/
+                        PyObject *initial_obj, PyObject *interval_obj)
+/*[clinic end generated code: output=1b72baf09ba2c79c input=48be44fd2372a8b2]*/
 {
-    PyTime_t initial, interval;
-    if (_PyTime_FromSecondsDouble(initial_double, _PyTime_ROUND_FLOOR,
-                                  &initial) < 0) {
-        return NULL;
+    PyTime_t initial = 0, interval = 0;
+    if (initial_obj != NULL) {
+        if (_PyTime_FromSecondsObject(&initial, initial_obj,
+                                      _PyTime_ROUND_FLOOR) < 0) {
+            return NULL;
+        }
     }
-    if (_PyTime_FromSecondsDouble(interval_double, _PyTime_ROUND_FLOOR,
-                                  &interval) < 0) {
-        return NULL;
+    if (interval_obj != NULL) {
+        if (_PyTime_FromSecondsObject(&interval, interval_obj,
+                                      _PyTime_ROUND_FLOOR) < 0) {
+            return NULL;
+        }
     }
 
     struct itimerspec new_value, old_value;

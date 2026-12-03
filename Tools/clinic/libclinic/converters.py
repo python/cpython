@@ -468,27 +468,13 @@ class Py_ssize_t_converter(CConverter):
                 argname=argname,
             )
         if self.format_unit == 'n':
-            if limited_capi:
-                PyNumber_Index = 'PyNumber_Index'
-            else:
-                PyNumber_Index = '_PyNumber_Index'
-                self.add_include('pycore_abstract.h', '_PyNumber_Index()')
             return self.format_code("""
-                {{{{
-                    Py_ssize_t ival = -1;
-                    PyObject *iobj = {PyNumber_Index}({argname});
-                    if (iobj != NULL) {{{{
-                        ival = PyLong_AsSsize_t(iobj);
-                        Py_DECREF(iobj);
-                    }}}}
-                    if (ival == -1 && PyErr_Occurred()) {{{{
-                        goto exit;
-                    }}}}
-                    {paramname} = ival;{non_negative_check}
-                }}}}
+                {paramname} = PyNumber_AsSsize_t({argname}, PyExc_OverflowError);
+                if ({paramname} == -1 && PyErr_Occurred()) {{{{
+                    goto exit;
+                }}}}{non_negative_check}
                 """,
                 argname=argname,
-                PyNumber_Index=PyNumber_Index,
                 non_negative_check=non_negative_check,
             )
         if not limited_capi:
@@ -1352,7 +1338,16 @@ class varpos_tuple_converter(VarPosCConverter):
     type = 'PyObject *'
     c_init_default = 'NULL'
 
+    @property
+    def borrowed(self) -> bool:
+        f = self.function
+        return (not f.fastcall and not f.vectorcall
+                # skip self, next is this converter
+                and list(f.parameters.values())[1].is_vararg())
+
     def cleanup(self) -> str:
+        if self.borrowed:
+            return ''
         return f"""Py_XDECREF({self.parser_name});\n"""
 
     def parse_vararg(self, *, pos_only: int, min_pos: int, max_pos: int,
@@ -1400,6 +1395,8 @@ class varpos_tuple_converter(VarPosCConverter):
                         goto exit;
                     }}}}
                     """
+            elif self.borrowed:
+                return f"{paramname} = args;\n"
             else:
                 return f"{paramname} = Py_NewRef(args);\n"
 
@@ -1446,6 +1443,9 @@ class var_keyword_dict_converter(VarKeywordCConverter):
     c_init_default = 'NULL'
 
     def cleanup(self) -> str:
+        # Only the vectorcall builds a dict.
+        if not self.function.vectorcall:
+            return ''
         return f'Py_XDECREF({self.parser_name});\n'
 
     def parse_var_keyword(self, *, stackargs: bool) -> str:
@@ -1460,4 +1460,6 @@ class var_keyword_dict_converter(VarKeywordCConverter):
                     }}}}
                 }}}}
                 """
+        if not self.function.vectorcall:
+            return f"{param_name} = kwargs;\n"
         return f"{param_name} = Py_XNewRef(kwargs);\n"
