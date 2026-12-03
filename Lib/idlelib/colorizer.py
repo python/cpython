@@ -21,7 +21,7 @@ def any(name, alternates):
 
 def make_pat():
     kw = r"\b" + any("KEYWORD", keyword.kwlist) + r"\b"
-    kw_op = r"(?P<KEYWORD_OP>\?\?)"
+    kw_op = r"(?P<KEYWORD_OP>\?\?(?!=))"
     match_softkw = (
         r"^[ \t]*" +  # at beginning of line + possible indentation
         r"(?P<MATCH_SOFTKW>match)\b" +

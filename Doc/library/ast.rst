@@ -637,6 +637,9 @@ Expressions
 
    Boolean operator tokens.
 
+   .. versionadded:: 3.16
+      Added the ``Coalesce`` operator token. See :pep:`824`.
+
 
 .. class:: Compare(left, ops, comparators)
 
