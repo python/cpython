@@ -1141,9 +1141,15 @@ class TestCPyTime(CPyTimeTestCase, unittest.TestCase):
             _PyTime_FromSecondsObject,
             lambda secs: secs * SEC_TO_NS)
 
+        def seconds_to_pytime(seconds):
+            floatpart, intpart = math.modf(seconds)
+            t = int(intpart) * 10 ** 9
+            ns = self.decimal_round(floatpart * float(10**9))
+            return t + ns
+
         self.check_float_rounding(
             _PyTime_FromSecondsObject,
-            lambda ns: self.decimal_round(ns * SEC_TO_NS))
+            seconds_to_pytime)
 
         self.check_ratio_rounding(
             _PyTime_FromSecondsObject,
@@ -1217,7 +1223,7 @@ class TestCPyTime(CPyTimeTestCase, unittest.TestCase):
     @unittest.skipUnless(hasattr(_testinternalcapi, '_PyTime_AsTimespec'),
                          'need _testinternalcapi._PyTime_AsTimespec')
     def test_AsTimespec(self):
-        # Test_PyTime_AsTimespec()
+        # Test _PyTime_AsTimespec()
         from _testinternalcapi import _PyTime_AsTimespec
 
         def timespec_converter(ns):
