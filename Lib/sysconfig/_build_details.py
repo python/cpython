@@ -373,6 +373,14 @@ class BuildDetailsV1(SchemaBase, schema=(1, 0)):
             interpreter_name += LDVERSION
         interpreter_name += sysconfig.get_config_var('EXE')
 
+        # XXX: Workaround for cross compilation. Ideally we should always use
+        #      VersionInfo.from_object here, and VersionInfo._from_patchlevel in
+        #      a separate API (eg. from_data).
+        try:
+            version_info = VersionInfo._from_patchlevel(default_scheme_paths.include / 'patchlevel.h')
+        except FileNotFoundError:
+            version_info = VersionInfo.from_object(sys.version_info)
+
         data = types.SimpleNamespace()
 
         data.base_prefix = sysconfig.get_config_var('installed_base')
@@ -383,7 +391,7 @@ class BuildDetailsV1(SchemaBase, schema=(1, 0)):
             # XXX: Workaround for cross compilation — build version_info from
             #      pathlevel.h. Ideally this should be split into a separate API
             #      (eg. from_data).
-            version_info=VersionInfo._from_patchlevel(default_scheme_paths.include / 'patchlevel.h'),
+            version_info=version_info,
             #version_info=VersionInfo.from_object(sys.version_info),
         )
         data.implementation = Implementation.from_object(sys.implementation)
