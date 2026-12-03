@@ -375,8 +375,8 @@ typedef struct {
     InterpreterGenerationCacheEntry cached_generations[INTERPRETER_THREAD_CACHE_SIZE];
 #ifdef MS_WINDOWS
     int win_use_process_snapshot;
-    void *win_process_buffer;
     ULONG win_process_buffer_size;
+    void *win_process_buffer;
     SYSTEM_PROCESS_INFORMATION *win_process_info;  // Points into win_process_buffer
 #endif
 #ifdef Py_GIL_DISABLED
