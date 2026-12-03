@@ -1,0 +1,1 @@
+Clamp ``statistics.correlation`` results to the documented range when floating-point rounding puts them just outside it.
