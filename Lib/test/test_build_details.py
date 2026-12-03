@@ -248,7 +248,7 @@ class BuildDetailsRelativePathsTests(unittest.TestCase):
             build_details.generate(
                 output_path=out_file,
                 install_path=os.path.join(config_dir, 'build-details.json'),
-                relative_paths=True
+                relative_paths=True,
             )
 
             with open(out_file) as f:
