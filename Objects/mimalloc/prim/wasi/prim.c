@@ -250,6 +250,8 @@ void _mi_prim_out_stderr( const char* msg ) {
 // Environment
 //----------------------------------------------------------------
 
+#if defined(__wasip1__) || !(defined(__wasip2__) || defined(__wasip3__))
+// WASI preview 1 (older compilers only define `__wasi__` which implies preview 1)
 #include <wasi/api.h>  // __wasi_environ_sizes_get, __wasi_environ_get
 
 // Read the environment directly as `getenv` allocates on first use (which can recurse into the allocator).
@@ -280,6 +282,23 @@ bool _mi_prim_env_visit(mi_env_visit_fun* visit, void* arg) {
   }
   return true;
 }
+
+#else
+// WASI preview 2 and later: `<wasi/api.h>` no longer declares the preview 1 `__wasi_environ_*` functions, and
+// the component model `get-environment` call allocates its result (through `cabi_realloc`, i.e. `malloc`).
+// Instead we use `environ` from wasi-libc: referencing it makes wasi-libc initialize it eagerly
+// in a constructor at startup. Until that is done it is not yet valid and we return `false` (try again later).
+extern char** environ;
+
+bool _mi_prim_env_visit(mi_env_visit_fun* visit, void* arg) {
+  char** env = environ;
+  if (env == NULL || env == (char**)(-1)) return false;  // not yet initialized
+  for (size_t i = 0; env[i] != NULL; i++) {
+    visit(env[i], arg);
+  }
+  return true;
+}
+#endif
 
 int _mi_prim_getenv(const char* name, char* result, size_t result_size) {
   return _mi_prim_getenv_by_visit(name, result, result_size);
