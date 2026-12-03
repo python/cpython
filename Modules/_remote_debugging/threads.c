@@ -19,9 +19,6 @@
 #endif
 
 #ifdef MS_WINDOWS
-#define STATUS_INVALID_INFO_CLASS    ((NTSTATUS)0xC0000003L)
-#define STATUS_INFO_LENGTH_MISMATCH  ((NTSTATUS)0xC0000004L)
-
 enum {
     /* ThreadSystemThreadInformation is not named in the Windows SDK. */
     WIN32_THREAD_SYSTEM_INFORMATION = 40,
@@ -170,7 +167,7 @@ find_running_frame(
  * ============================================================================ */
 
 #ifdef MS_WINDOWS
-SYSTEM_PROCESS_INFORMATION *
+static SYSTEM_PROCESS_INFORMATION *
 win32_get_process_info(RemoteUnwinderObject *unwinder)
 {
     for (;;) {
@@ -206,6 +203,9 @@ win32_get_process_info(RemoteUnwinderObject *unwinder)
 static int
 get_snapshot_thread_status(RemoteUnwinderObject *unwinder, unsigned long tid)
 {
+    if (unwinder->win_process_info == NULL) {
+        unwinder->win_process_info = win32_get_process_info(unwinder);
+    }
     SYSTEM_PROCESS_INFORMATION *process = unwinder->win_process_info;
     if (process != NULL) {
         SYSTEM_THREAD_INFORMATION *threads = (SYSTEM_THREAD_INFORMATION *)(process + 1);
@@ -287,7 +287,6 @@ get_thread_status(RemoteUnwinderObject *unwinder, unsigned long tid) {
     if (result == STATUS_INVALID_INFO_CLASS) {
         // WOW64 on Windows Server 2022 does not support this information class.
         unwinder->win_use_process_snapshot = 1;
-        unwinder->win_process_info = win32_get_process_info(unwinder);
         return get_snapshot_thread_status(unwinder, tid);
     }
     if (result != STATUS_SUCCESS || size != sizeof(info) ||

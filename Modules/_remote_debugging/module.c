@@ -689,10 +689,7 @@ _remote_debugging_RemoteUnwinder_get_stack_trace_impl(RemoteUnwinderObject *self
     }
 
 #ifdef MS_WINDOWS
-    if (self->win_use_process_snapshot &&
-        (self->mode == PROFILING_MODE_CPU || self->mode == PROFILING_MODE_ALL)) {
-        self->win_process_info = win32_get_process_info(self);
-    }
+    self->win_process_info = NULL;
 #endif
 
     // Iterate over all interpreters

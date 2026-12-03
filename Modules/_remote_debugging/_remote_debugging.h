@@ -103,6 +103,8 @@ typedef struct {
 
 #ifdef MS_WINDOWS
 #define STATUS_SUCCESS                   ((NTSTATUS)0x00000000L)
+#define STATUS_INVALID_INFO_CLASS        ((NTSTATUS)0xC0000003L)
+#define STATUS_INFO_LENGTH_MISMATCH      ((NTSTATUS)0xC0000004L)
 #define STATUS_NO_MORE_ENTRIES           ((NTSTATUS)0x8000001AL)
 #endif
 
@@ -663,10 +665,6 @@ extern int find_running_frame(
     uintptr_t address_of_thread,
     uintptr_t *frame
 );
-
-#ifdef MS_WINDOWS
-extern SYSTEM_PROCESS_INFORMATION *win32_get_process_info(RemoteUnwinderObject *unwinder);
-#endif
 
 extern PyObject* unwind_stack_for_thread(
     RemoteUnwinderObject *unwinder,
