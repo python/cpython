@@ -37,4 +37,3 @@ Some exceptions to these layouts are:
 * built-in type `str` is at [`Objects/unicodeobject.c`](../Objects/unicodeobject.c)
 * built-in module `sys` is at [`Python/sysmodule.c`](../Python/sysmodule.c)
 * built-in module `marshal` is at [`Python/marshal.c`](../Python/marshal.c)
-* Windows-only module `winreg` is at [`Modules/winreg.c`](../Modules/winreg.c)
