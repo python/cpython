@@ -3047,6 +3047,30 @@ class TestEdgeCases(unittest.TestCase):
         self.addCleanup(sys.settrace, sys.gettrace())
         sys.settrace(None)
 
+    def test_trace_at_recursion_limit(self):
+        caught_in_trace = False
+
+        def helper():
+            pass
+
+        def trace(frame, event, arg):
+            nonlocal caught_in_trace
+            try:
+                helper()
+            except RecursionError:
+                caught_in_trace = True
+            return trace
+
+        def recurse(n):
+            if n:
+                recurse(n - 1)
+
+        with support.infinite_recursion(25):
+            with self.assertRaises(RecursionError):
+                sys.settrace(trace)
+                recurse(40)
+        self.assertTrue(caught_in_trace)
+
     def test_reentrancy(self):
         def foo(*args):
             ...
