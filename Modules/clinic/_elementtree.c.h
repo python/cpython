@@ -5,7 +5,6 @@ preserve
 #if defined(Py_BUILD_CORE) && !defined(Py_BUILD_CORE_MODULE)
 #  include "pycore_gc.h"          // PyGC_Head
 #endif
-#include "pycore_abstract.h"      // _PyNumber_Index()
 #include "pycore_modsupport.h"    // _PyArg_CheckPositional()
 #include "pycore_runtime.h"       // _Py_SINGLETON()
 #include "pycore_unicodeobject.h" // _PyUnicode_AsUTF8NoNUL()
@@ -151,13 +150,10 @@ _elementtree_SubElement(PyObject *module, PyObject *args, PyObject *kwargs)
     }
     attrib = PyTuple_GET_ITEM(args, 2);
 skip_optional:
-    extra = Py_XNewRef(kwargs);
+    extra = kwargs;
     return_value = _elementtree_SubElement_impl(module, parent, tag, attrib, extra);
 
 exit:
-    /* Cleanup for extra */
-    Py_XDECREF(extra);
-
     return return_value;
 }
 
@@ -875,17 +871,9 @@ _elementtree_Element_insert(PyObject *self, PyObject *const *args, Py_ssize_t na
     if (!_PyArg_CheckPositional("insert", nargs, 2, 2)) {
         goto exit;
     }
-    {
-        Py_ssize_t ival = -1;
-        PyObject *iobj = _PyNumber_Index(args[0]);
-        if (iobj != NULL) {
-            ival = PyLong_AsSsize_t(iobj);
-            Py_DECREF(iobj);
-        }
-        if (ival == -1 && PyErr_Occurred()) {
-            goto exit;
-        }
-        index = ival;
+    index = PyNumber_AsSsize_t(args[0], PyExc_OverflowError);
+    if (index == -1 && PyErr_Occurred()) {
+        goto exit;
     }
     if (!PyObject_TypeCheck(args[1], clinic_state()->Element_Type)) {
         _PyArg_BadArgument("insert", "argument 2", (clinic_state()->Element_Type)->tp_name, args[1]);
@@ -1574,4 +1562,4 @@ skip_optional:
 exit:
     return return_value;
 }
-/*[clinic end generated code: output=32ada61cc0b37829 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=85650c3c064689f8 input=a9049054013a1b77]*/
