@@ -12,6 +12,14 @@ The ``code`` module provides facilities to implement read-eval-print loops in
 Python.  Two classes and convenience functions are included which can be used to
 build applications which provide an interactive interpreter prompt.
 
+When code compiled in ``'single'`` mode is executed, expression results other
+than ``None`` are displayed using :func:`sys.displayhook`, which writes to
+:data:`sys.stdout` by default.  Syntax errors and tracebacks are displayed using
+:meth:`InteractiveInterpreter.write`, which writes to :data:`sys.stderr` by
+default.  If :func:`sys.excepthook` has been overridden, it is used to display
+syntax errors and tracebacks instead.  The console's banner and exit message are
+also written using :meth:`InteractiveInterpreter.write`.
+
 
 .. class:: InteractiveInterpreter(locals=None)
 

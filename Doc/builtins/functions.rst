@@ -352,8 +352,9 @@ are always available.  They are listed here in alphabetical order.
    The *mode* argument specifies what kind of code must be compiled; it can be
    ``'exec'`` if *source* consists of a sequence of statements, ``'eval'`` if it
    consists of a single expression, or ``'single'`` if it consists of a single
-   interactive statement (in the latter case, expression statements that
-   evaluate to something other than ``None`` will be printed).
+   interactive statement.  When the resulting code object is executed,
+   expression statements that evaluate to something other than ``None`` are
+   displayed using :func:`sys.displayhook`.
    It can also be ``'func_type'`` if *source* consists of a
    function type signature, for example ``(int) -> str``; see
    :func:`ast.parse` for more information. This mode requires passing
