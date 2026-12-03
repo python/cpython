@@ -2119,17 +2119,8 @@ fail:
     return NULL;
 }
 
-/* Create the generator, coroutine or async generator object for a call of
-   'func' directly, without pushing a frame and executing RETURN_GENERATOR.
-   The code object must start with RETURN_GENERATOR.  The new object's
-   frame is left at the next instruction, exactly as RETURN_GENERATOR
-   would leave it.
-   'argcount' counts the positional arguments; the values of the keyword
-   arguments named by 'kwnames' (which may be NULL) follow them in 'args'.
-   If 'exact_args' is true, 'kwnames' must be NULL, 'argcount' must equal
-   co_argcount and the function must have no *args, **kwargs or keyword-only
-   parameters.
-   Consumes references to func and all the args, but not to kwnames. */
+/* Create the generator object for a call of 'func', as RETURN_GENERATOR
+   would, without pushing a frame.  Steals func and args, not kwnames. */
 PyObject *
 _PyEval_MakeGenStackRefSteal(PyThreadState *tstate, _PyStackRef func,
                              _PyStackRef *args, int argcount,
