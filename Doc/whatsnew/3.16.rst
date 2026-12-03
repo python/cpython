@@ -1450,8 +1450,13 @@ that may require changes to your code.
   the freed slot for the longest waiting :meth:`asyncio.Queue.put` call, and
   :meth:`asyncio.Queue.full` counts reserved slots.  ``full()`` can therefore
   return ``True`` while :meth:`~asyncio.Queue.qsize` is less than
-  :attr:`~asyncio.Queue.maxsize`.  Subclasses that override ``put()`` and wait
-  in the private ``_putters`` deque keep the previous behavior.
+  :attr:`~asyncio.Queue.maxsize` or ``empty()`` is ``True``, and ``put()`` can
+  wait while ``full()`` is ``False``.  While ``put()`` calls are waiting,
+  ``put_nowait()`` raises :exc:`~asyncio.QueueFull` even right after
+  ``get_nowait()``.  A task that gets an item and puts it back while other
+  ``put()`` calls are waiting now waits behind them, so a single consumer
+  that re-queues items can deadlock.  Subclasses that override ``put()`` and
+  wait in the private ``_putters`` deque keep the previous behavior.
   (Contributed by Andrew Svetlov in :gh:`83055`.)
 
 * In :mod:`tkinter`, the *name* parameter of the

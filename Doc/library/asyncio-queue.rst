@@ -59,7 +59,9 @@ Queue
 
       A slot freed while :meth:`put` calls are waiting is reserved
       for the first of them until it resumes, so :meth:`full` can return
-      ``True`` while :meth:`qsize` is less than :attr:`maxsize`.
+      ``True`` while :meth:`qsize` is less than :attr:`maxsize`, or even
+      while :meth:`empty` returns ``True``.  In that case :meth:`put_nowait`
+      raises :exc:`QueueFull` even right after :meth:`get_nowait`.
 
       .. versionchanged:: next
          Slots reserved for waiting :meth:`put` calls are counted as full.
@@ -97,8 +99,12 @@ Queue
       Put an item into the queue. If the queue is full, wait until a
       free slot is available before adding the item.
 
-      Waiting calls are served in first in, first out order: a freed
-      slot cannot be taken by a later :meth:`put` or :meth:`put_nowait`.
+      Waiting calls are served in first in, first out order: a slot freed
+      while calls are waiting is reserved for the first of them and cannot
+      be taken by a later :meth:`put` or :meth:`put_nowait`.
+      A call made while earlier calls were woken up but have not run yet
+      waits behind them, even if the queue is not full, but
+      :meth:`put_nowait` can still take other free slots.
 
       .. versionchanged:: next
          A freed slot is reserved for the longest waiting call.

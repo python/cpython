@@ -594,6 +594,74 @@ class QueuePutTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(list(q._queue), [1, 2])
         self.assertFalse(q._reserved)
 
+    async def test_cancelled_putter_woken_by_subclass_wakes_next(self):
+        class Q(asyncio.Queue):
+            def remove(self, item):
+                self._queue.remove(item)
+                self._wakeup_next(self._putters)
+
+        q = Q(1)
+        q.put_nowait(0)
+        put_a = asyncio.create_task(q.put('a'))
+        put_b = asyncio.create_task(q.put('b'))
+        await asyncio.sleep(0)
+
+        q.remove(0)
+        put_a.cancel()
+        async with asyncio.timeout(support.SHORT_TIMEOUT):
+            self.assertEqual(await q.get(), 'b')
+        await put_b
+        self.assertTrue(put_a.cancelled())
+
+    async def test_failed_put_wakes_next_putter(self):
+        class Q(asyncio.Queue):
+            def _put(self, item):
+                if item is None:
+                    raise ValueError
+                super()._put(item)
+
+        q = Q(2)
+        q.put_nowait(0)
+        q.put_nowait(1)
+        put_bad = asyncio.create_task(q.put(None))
+        await asyncio.sleep(0)
+
+        async def late_put():
+            await asyncio.sleep(0)
+            await q.put('good')
+
+        put_good = asyncio.create_task(late_put())
+        await asyncio.sleep(0)
+        q.get_nowait()
+        q.get_nowait()
+        async with asyncio.timeout(support.SHORT_TIMEOUT):
+            self.assertEqual(await q.get(), 'good')
+            await put_good
+        with self.assertRaises(ValueError):
+            await put_bad
+        self.assertFalse(q._reserved)
+
+    async def test_shutdown_wakes_subclass_put_loop_on_drain(self):
+        class Q(asyncio.Queue):
+            async def put(self, item):
+                while self.full():
+                    putter = self._get_loop().create_future()
+                    self._putters.append(putter)
+                    await putter
+                self.put_nowait(item)
+
+        q = Q(1)
+        q.put_nowait(0)
+        put_task = asyncio.create_task(q.put(1))
+        await asyncio.sleep(0)
+
+        q.shutdown()
+        await asyncio.sleep(0)
+        self.assertEqual(await q.get(), 0)
+        async with asyncio.timeout(support.SHORT_TIMEOUT):
+            with self.assertRaises(asyncio.QueueShutDown):
+                await put_task
+
 
 class LifoQueueTests(unittest.IsolatedAsyncioTestCase):
 

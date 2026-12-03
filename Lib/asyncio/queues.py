@@ -132,12 +132,13 @@ class Queue(mixins._LoopBoundMixin):
             return self.qsize() + len(self._reserved) >= self._maxsize
 
     def _wakeup_next_putter(self):
-        if not self._is_shutdown and not self.full():
+        if not self.full():
             while self._putters:
                 putter = self._putters.popleft()
                 if not putter.done():
                     putter.set_result(None)
-                    if putter in self._own_putters:
+                    if (not self._is_shutdown
+                            and putter in self._own_putters):
                         self._reserved.add(putter)
                     break
 
@@ -145,7 +146,9 @@ class Queue(mixins._LoopBoundMixin):
         """Put an item into the queue.
 
         Put an item into the queue. If the queue is full, wait until a free
-        slot is available before adding item.
+        slot is available before adding item.  Also wait, even if the queue
+        is not full, behind earlier put() calls that were woken up but have
+        not run yet.
 
         Raises QueueShutDown if the queue has been shut down.
         """
@@ -173,14 +176,17 @@ class Queue(mixins._LoopBoundMixin):
                     # the call.  Pass the reserved slot to the next in line.
                     self._reserved.remove(putter)
                     self._wakeup_next_putter()
+                elif not putter.cancelled():
+                    self._wakeup_next_putter()
                 raise
             finally:
                 self._own_putters.discard(putter)
             self._reserved.discard(putter)
-        result = self.put_nowait(item)
-        if self._putters:
-            self._wakeup_next_putter()
-        return result
+        try:
+            return self.put_nowait(item)
+        finally:
+            if self._putters:
+                self._wakeup_next_putter()
 
     def put_nowait(self, item):
         """Put an item into the queue without blocking.
