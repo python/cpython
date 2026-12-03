@@ -337,11 +337,11 @@ class ExceptionTestCase(unittest.TestCase):
 
     @support.cpython_only
     def test_overflow(self):
-        with self.assertRaisesRegex(OverflowError, 'int too large'):
+        with self.assertRaisesRegex(OverflowError, "cannot fit 'int'"):
             zlib.decompress(b'', 15, sys.maxsize + 1)
-        with self.assertRaisesRegex(OverflowError, 'int too large'):
+        with self.assertRaisesRegex(OverflowError, "cannot fit 'int'"):
             zlib.decompressobj().decompress(b'', sys.maxsize + 1)
-        with self.assertRaisesRegex(OverflowError, 'int too large'):
+        with self.assertRaisesRegex(OverflowError, "cannot fit 'int'"):
             zlib.decompressobj().flush(sys.maxsize + 1)
 
     @support.cpython_only

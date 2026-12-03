@@ -139,6 +139,13 @@ Other language changes
   :func:`asyncio.print_call_graph` can see through them into the awaited code.
   (Contributed by Kumar Aditya in :gh:`157361`.)
 
+* Functions that take timestamp or timeout arguments
+  no longer convert numbers other than integers and floats
+  (such as :class:`~decimal.Decimal` and :class:`~fractions.Fraction`)
+  to :class:`float`.
+  They are converted exactly, which avoids the precision loss.
+  (Contributed by Serhiy Storchaka in :gh:`67795`.)
+
 
 Default interactive shell
 =========================
@@ -247,6 +254,17 @@ copy
   :func:`csv.get_dialect`).
   (Contributed by Serhiy Storchaka and Stan Ulbrych in :gh:`155043`,
   :gh:`155044`, :gh:`155041`, :gh:`155040`, and :gh:`155033`.)
+
+
+copyreg
+-------
+
+* Add :class:`copyreg.Proxy`, a wrapper that is pickled as the wrapped object.
+  Reduction functions can use it to pickle objects
+  to which the reconstructed object only holds weak references.
+  The wrapped object must be strongly referenced elsewhere in the same pickle;
+  otherwise pickling raises :exc:`pickle.PicklingError`.
+  (Contributed by Serhiy Storchaka in :gh:`74876`.)
 
 
 csv
@@ -893,6 +911,15 @@ tkinter
   native print dialog.  It requires Tk 8.7/9.0 or newer.
   (Contributed by Serhiy Storchaka in :gh:`153256`.)
 
+* Added :mod:`tkinter` support for the Tk 9.1 accessibility API: the
+  :attr:`~tkinter.Misc.accessible` property of widgets returns an
+  :class:`~tkinter.Accessible` object whose attributes are exposed to
+  assistive technologies such as screen readers and whose methods register
+  custom widgets with the platform accessibility API, and the
+  :meth:`~tkinter.Misc.tk_check_screenreader` method reports whether a
+  screen reader is running.
+  (Contributed by Serhiy Storchaka in :gh:`145578`.)
+
 * Added new window-management methods :meth:`~tkinter.Misc.winfo_isdark`
   (dark mode detection), :meth:`~tkinter.Wm.wm_iconbadge` (application icon
   badge) and :meth:`~tkinter.Wm.wm_stackorder` (toplevel stacking order).
@@ -971,6 +998,14 @@ tkinter
   ``parsedVarName`` objects to :class:`str`, and ``pixel`` screen distances
   with no unit suffix to :class:`int` or :class:`float`.
   (Contributed by Serhiy Storchaka in :gh:`153513`.)
+
+* Added symbolic constants for Tk option values which were missing in
+  :mod:`!tkinter.constants`: values for the *labelanchor*, *compound*,
+  *bordermode*, *direction*, *stretch*, *tabstyle*, *insertunfocussed*,
+  *mode*, *selecttype*, *show*, *state*, *validate* and *type* options,
+  the names of the themed widget states, and ``PIXELS`` for scrolling
+  the :class:`~tkinter.Text` widget.
+  (Contributed by Serhiy Storchaka in :gh:`159301`.)
 
 
 turtle
@@ -1516,6 +1551,12 @@ Build changes
 
   (Contributed by Stefano Rivera in :gh:`131372`.)
 
+* The paths in the installed ``build-details.json`` file (:pep:`739`) are
+  now relative to the file's location instead of absolute, so the file stays
+  correct when the installation is moved.
+
+  (Contributed by Itamar Oren in :gh:`119696`.)
+
 * Add the :option:`--with-curses` :program:`configure` option to select the
   curses backend for the :mod:`curses` and :mod:`curses.panel` modules.
   In addition to ``ncursesw`` and ``ncurses``, it can now build against the
@@ -1546,6 +1587,12 @@ Build changes
 
   (Contributed by Russell Keith-Magee in :gh:`159385`.)
 
+* :mod:`tkinter` now requires Tcl/Tk built with thread support.
+  This only affects Tcl/Tk 8, since Tcl/Tk 9 is always built with
+  thread support.
+
+  (Contributed by Michiel de Hoon in :gh:`140494`.)
+
 
 .. _whatsnew316-apple-platforms:
 
@@ -1574,6 +1621,23 @@ New features
 
 * Add :c:func:`Py_HashBuffer` to the limited C API.
   (Contributed by Victor Stinner in :gh:`148233`.)
+
+* Add a new :ref:`PyListBuilder <pylistbuilder>` API to the limited C API
+  to create a :class:`list` object.
+  On the free-threaded build, it's more efficient than the ``PyList`` C
+  API to create a :class:`list`, because it can avoid locking the
+  list as it's being built. Add functions:
+
+  * :c:func:`PyListBuilder_Create`
+  * :c:func:`PyListBuilder_Finish`
+  * :c:func:`PyListBuilder_Discard`
+  * :c:func:`PyListBuilder_Append`
+  * :c:func:`PyListBuilder_AppendSteal`
+  * :c:func:`PyListBuilder_Extend`
+  * :c:func:`PyListBuilder_ExtendArray`
+  * :c:func:`PyListBuilder_ExtendArraySteal`
+
+  (Contributed by Victor Stinner in :gh:`158660`.)
 
 * Add :c:macro:`Py_SETREF` and :c:macro:`Py_XSETREF` macros to the limited C
   API.
