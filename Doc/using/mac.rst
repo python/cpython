@@ -221,7 +221,7 @@ GUI Programming
 There are several options for building GUI applications on the Mac with Python.
 
 The standard Python GUI toolkit is :mod:`tkinter`, based on the cross-platform
-Tk toolkit (https://www.tcl.tk). A macOS-native version of Tk is included with
+Tk toolkit (https://www.tcl-lang.org/). A macOS-native version of Tk is included with
 the installer.
 
 *PyObjC* is a Python binding to Apple's Objective-C/Cocoa framework.
