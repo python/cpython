@@ -642,7 +642,16 @@ WebAssembly options
    Dynamic linking enables ``dlopen``. File size of the executable
    increases due to limited dead code elimination and additional features.
 
+   On WASI 0.1 (``wasm32-wasip1``), ``python.wasm`` is linked as a
+   position-independent executable. It cannot run on its own: the host needs a
+   dynamic loader for the WebAssembly `dynamic linking convention
+   <https://github.com/WebAssembly/tool-conventions/blob/main/DynamicLinking.md>`_,
+   which also provides ``dlopen``.
+
    .. versionadded:: 3.11
+
+   .. versionchanged:: next
+      On WASI 0.1, the option links a position-independent ``python.wasm``.
 
 .. option:: --enable-wasm-pthreads
 

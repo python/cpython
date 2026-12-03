@@ -3948,9 +3948,14 @@ then
 		LDCXXSHARED='$(CXX) -dynamiclib -F . -framework $(PYTHONFRAMEWORK)'
 		BLDSHARED="$LDSHARED"
 		;;
-	Emscripten*|WASI*)
+	Emscripten*)
 		LDSHARED='$(CC) -shared'
 		LDCXXSHARED='$(CXX) -shared';;
+	WASI*)
+		dnl A module's undefined symbols (the interpreter's and libc's)
+		dnl become imports, which the dynamic loader resolves.
+		LDSHARED='$(CC) -shared -Wl,--unresolved-symbols=import-dynamic'
+		LDCXXSHARED='$(CXX) -shared -Wl,--unresolved-symbols=import-dynamic';;
 	Linux*|GNU*|QNX*|VxWorks*|Haiku*)
 		LDSHARED='$(CC) -shared'
 		LDCXXSHARED='$(CXX) -shared';;
@@ -3981,10 +3986,6 @@ then
 	NetBSD*|DragonFly*)
 		LDSHARED='$(CC) -shared'
 		LDCXXSHARED='$(CXX) -shared';;
-	WASI*)
-		AS_VAR_IF([enable_wasm_dynamic_linking], [yes], [
-			dnl not implemented yet
-		]);;
 	CYGWIN*)
 		LDSHARED='$(CC) -shared -Wl,--enable-auto-image-base'
 		LDCXXSHARED='$(CXX) -shared -Wl,--enable-auto-image-base';;
@@ -4083,6 +4084,16 @@ then
 		then
 			LINKFORSHARED="-Wl,--export-dynamic"
 		fi;;
+	WASI*)
+		dnl Link python.wasm as a position-independent executable that
+		dnl shares its memory with the modules it loads and exports its
+		dnl symbols to them. main() is exported by name because libc.so
+		dnl calls it and CPython is compiled with hidden visibility.
+		dnl Only for WASI 0.1: later versions link a component instead.
+		AS_CASE([$enable_wasm_dynamic_linking/$host],
+			[yes/*-wasi|yes/*-wasip1*], [
+				LINKFORSHARED="-Wl,-pie -Wl,--import-memory -Wl,--export-dynamic -Wl,--export=__main_argc_argv"
+			]);;
     SunOS/5*) if test "$ac_cv_gcc_compat" = "yes"; then
 		    if $CC -Xlinker --help 2>&1 | grep export-dynamic >/dev/null
 		    then
