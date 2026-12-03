@@ -107,6 +107,11 @@ The module defines the following user-callable items:
    The latter approach is recommended as it provides assistance in automatic
    cleaning of the temporary file upon the context manager exit.
 
+   .. warning::
+
+      Reopening the temporary file by name is only safe when the file's
+      directory is trusted. See :cwe:`377` for more information.
+
    Opening the temporary file again by its name while it is still open works as
    follows:
 
@@ -167,7 +172,7 @@ The module defines the following user-callable items:
       deprecated alias for this class.
       It will be removed in Python 3.21
 
-   .. versionadded:: next
+   .. versionadded:: 3.16
 
 
 .. class:: SpooledTemporaryFile(max_size=0, mode='w+b', buffering=-1, encoding=None, newline=None, suffix=None, prefix=None, dir=None, *, errors=None)
@@ -451,6 +456,7 @@ Here are some examples of typical usage of the :mod:`!tempfile` module::
 
     # create a temporary file using a context manager
     # close the file, use the name to open the file again
+    # this is only safe if the directory cannot be modified by untrusted users
     >>> with tempfile.NamedTemporaryFile(delete_on_close=False) as fp:
     ...     fp.write(b'Hello world!')
     ...     fp.close()
