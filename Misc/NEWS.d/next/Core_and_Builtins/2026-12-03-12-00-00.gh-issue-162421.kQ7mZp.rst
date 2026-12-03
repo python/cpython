@@ -1,0 +1,4 @@
+On the :term:`free-threaded build`, a thread waiting for a contended
+:c:type:`PyMutex` now stops spinning and parks once the spin takes longer than
+expected, for example because the machine has more runnable threads than CPUs.
+This greatly reduces lock hand-off latency on oversubscribed machines.
