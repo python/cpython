@@ -1703,7 +1703,9 @@ class TestReferencesHeader(TestHeaderBase):
         self.assertEqual(h.message_ids, ('<a@example.com>',))
 
     def test_message_ids_match_make_msgid(self):
-        msgid = utils.make_msgid()
+        # An explicit domain: without one it is the host name, which is
+        # "(none)" on WASI and does not make a valid msg-id.
+        msgid = utils.make_msgid(domain='example.com')
         h = self.make_header('In-Reply-To', msgid)
         self.assertEqual(h.message_ids, (msgid,))
 
