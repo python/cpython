@@ -2858,7 +2858,21 @@ class IpaddrUnitTest(unittest.TestCase):
                     '0.0.0.0.0.0.0.0.0.0.0.0.0.8.e.f.'
                     'ip6.arpa'
                 )
-             )
+            ),
+            (
+                'fe80::1%1', (
+                    '1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.'
+                    '0.0.0.0.0.0.0.0.0.0.0.0.0.8.e.f.'
+                    'ip6.arpa'
+                )
+            ),
+            (
+                '::FFFF:192.168.1.35%eth0', (
+                    '3.2.1.0.8.a.0.c.f.f.f.f.0.0.0.0.'
+                    '0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.'
+                    'ip6.arpa'
+                )
+            ),
         ]:
             with self.subTest('ipv6_reverse_pointer', addr=addr_v6):
                 addr = ipaddress.IPv6Address(addr_v6)
