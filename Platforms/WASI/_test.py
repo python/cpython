@@ -24,7 +24,10 @@ def validate_make_args(context):
                 f"Extra argument {arg!r} is not a `NAME=value` make variable "
                 "assignment"
             )
-        if context.target in {"dist", "archive"} and name in DIST_RESERVED_VARIABLES:
+        if (
+            context.target in {"dist", "archive"}
+            and name in DIST_RESERVED_VARIABLES
+        ):
             raise ValueError(
                 f"Cannot set {name} when testing the {context.target!r} target "
                 "as it is used to select the interpreter to test; use "
