@@ -1,3 +1,4 @@
 Add :attr:`sqlite3.Connection.changes`, which returns the number of rows
-modified, inserted, or deleted by the most recently completed statement.
+modified, inserted, or deleted by the most recently completed ``INSERT``,
+``UPDATE``, or ``DELETE`` statement.
 Patch by Charles Machalow.

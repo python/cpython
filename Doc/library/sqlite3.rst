@@ -1468,8 +1468,9 @@ Connection objects
       Return the number of database rows that were modified, inserted, or
       deleted by the most recently completed ``INSERT``, ``UPDATE``, or
       ``DELETE`` statement on this connection.
-      Statements that do not modify rows, such as ``SELECT``,
-      leave the value unchanged.
+      Statements other than ``INSERT``, ``UPDATE``, or ``DELETE``,
+      such as ``SELECT``, leave the value unchanged.
+      An ``UPDATE`` or ``DELETE`` that matches no rows sets the value to zero.
       See the `SQLite changes() documentation`_ for details.
 
       .. versionadded:: next
