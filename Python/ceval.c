@@ -2124,12 +2124,16 @@ fail:
    The code object must start with RETURN_GENERATOR; POP_TOP.
    The coroutine's frame is left at the POP_TOP, exactly as
    RETURN_GENERATOR would leave it.
-   If 'exact_args' is true, 'argcount' must equal co_argcount and the
-   function must have no *args, **kwargs or keyword-only parameters.
-   Consumes references to func and all the args. */
+   'argcount' counts the positional arguments; the values of the keyword
+   arguments named by 'kwnames' (which may be NULL) follow them in 'args'.
+   If 'exact_args' is true, 'kwnames' must be NULL, 'argcount' must equal
+   co_argcount and the function must have no *args, **kwargs or keyword-only
+   parameters.
+   Consumes references to func and all the args, but not to kwnames. */
 PyObject *
 _PyEval_MakeCoroStackRefSteal(PyThreadState *tstate, _PyStackRef func,
-                              _PyStackRef *args, int argcount, int exact_args)
+                              _PyStackRef *args, int argcount,
+                              PyObject *kwnames, int exact_args)
 {
     PyFunctionObject *func_obj = (PyFunctionObject *)PyStackRef_AsPyObjectBorrow(func);
     PyCodeObject *code = (PyCodeObject *)func_obj->func_code;
@@ -2139,7 +2143,11 @@ _PyEval_MakeCoroStackRefSteal(PyThreadState *tstate, _PyStackRef func,
                                                   tstate->current_frame);
     if (gen == NULL) {
         PyStackRef_CLOSE(func);
-        for (int i = 0; i < argcount; i++) {
+        Py_ssize_t total_args = argcount;
+        if (kwnames != NULL) {
+            total_args += PyTuple_GET_SIZE(kwnames);
+        }
+        for (Py_ssize_t i = 0; i < total_args; i++) {
             PyStackRef_CLOSE(args[i]);
         }
         return NULL;
@@ -2150,6 +2158,7 @@ _PyEval_MakeCoroStackRefSteal(PyThreadState *tstate, _PyStackRef func,
                         NULL, code, exact_args ? argcount : 0, NULL);
     gen_frame->owner = FRAME_OWNED_BY_GENERATOR;
     if (exact_args) {
+        assert(kwnames == NULL);
         assert(argcount == code->co_argcount);
         for (int i = 0; i < argcount; i++) {
             gen_frame->localsplus[i] = PyStackRef_MakeHeapSafe(args[i]);
@@ -2157,7 +2166,7 @@ _PyEval_MakeCoroStackRefSteal(PyThreadState *tstate, _PyStackRef func,
     }
     else {
         if (initialize_locals(tstate, func_obj, gen_frame->localsplus,
-                              args, argcount, NULL)) {
+                              args, argcount, kwnames)) {
             _PyFrame_ClearExceptCode(gen_frame);
             Py_DECREF(gen);
             return NULL;

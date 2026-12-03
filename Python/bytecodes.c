@@ -4645,7 +4645,7 @@ dummy_func(
             }
             STAT_INC(CALL, hit);
             PyObject *coro = _PyEval_MakeCoroStackRefSteal(
-                tstate, callable, arguments, total_args, 1);
+                tstate, callable, arguments, total_args, NULL, 1);
             DEAD(args);
             DEAD(self_or_null);
             DEAD(callable);
@@ -4662,7 +4662,7 @@ dummy_func(
             }
             STAT_INC(CALL, hit);
             PyObject *coro = _PyEval_MakeCoroStackRefSteal(
-                tstate, callable, arguments, total_args, 0);
+                tstate, callable, arguments, total_args, NULL, 0);
             DEAD(args);
             DEAD(self_or_null);
             DEAD(callable);
@@ -5431,6 +5431,8 @@ dummy_func(
             CALL_KW_BOUND_METHOD,
             CALL_KW_PY,
             CALL_KW_NON_PY,
+            CALL_KW_PY_ASYNC,
+            CALL_KW_BOUND_METHOD_ASYNC,
         };
 
         op(_MONITOR_CALL_KW, (callable, self_or_null, args[oparg], unused -- callable, self_or_null, args[oparg], unused)) {
@@ -5597,6 +5599,44 @@ dummy_func(
             _PY_FRAME_KW +
             _SAVE_RETURN_OFFSET +
             _PUSH_FRAME;
+
+        op(_PY_ASYNC_KW, (callable, self_or_null, args[oparg], kwnames -- res)) {
+            int total_args = oparg;
+            _PyStackRef *arguments = args;
+            if (!PyStackRef_IsNull(self_or_null)) {
+                arguments--;
+                total_args++;
+            }
+            PyObject *kwnames_o = PyStackRef_AsPyObjectBorrow(kwnames);
+            int positional_args = total_args - (int)PyTuple_GET_SIZE(kwnames_o);
+            STAT_INC(CALL_KW, hit);
+            PyObject *coro = _PyEval_MakeCoroStackRefSteal(
+                tstate, callable, arguments, positional_args, kwnames_o, 0);
+            PyStackRef_CLOSE(kwnames);
+            DEAD(args);
+            DEAD(self_or_null);
+            DEAD(callable);
+            ERROR_IF(coro == NULL);
+            res = PyStackRef_FromPyObjectStealMortal(coro);
+        }
+
+        macro(CALL_KW_PY_ASYNC) =
+            _RECORD_CALLABLE_KW +
+            unused/1 + // Skip over the counter
+            _CHECK_PEP_523 +
+            _CHECK_FUNCTION_VERSION_KW +
+            _PY_ASYNC_KW +
+            _CHECK_PERIODIC_AT_END;
+
+        macro(CALL_KW_BOUND_METHOD_ASYNC) =
+            _RECORD_CALLABLE_KW +
+            unused/1 + // Skip over the counter
+            _CHECK_PEP_523 +
+            _CHECK_METHOD_VERSION_KW +
+            _EXPAND_METHOD_KW +
+            flush + // so that self is in the argument array
+            _PY_ASYNC_KW +
+            _CHECK_PERIODIC_AT_END;
 
         specializing op(_SPECIALIZE_CALL_KW, (counter/1, callable, self_or_null, unused[oparg], unused -- callable, self_or_null, unused[oparg], unused)) {
             #if ENABLE_SPECIALIZATION

@@ -5177,6 +5177,16 @@
             break;
         }
 
+        case _PY_ASYNC_KW: {
+            JitOptRef res;
+            res = PyJitRef_MakeUnique(sym_new_type(ctx, &PyCoro_Type));
+            CHECK_STACK_BOUNDS(-2 - oparg);
+            stack_pointer[-3 - oparg] = res;
+            stack_pointer += -2 - oparg;
+            ASSERT_WITHIN_STACK_BOUNDS(__FILE__, __LINE__);
+            break;
+        }
+
         case _CHECK_IS_NOT_PY_CALLABLE_KW: {
             JitOptRef callable;
             callable = stack_pointer[-3 - oparg];

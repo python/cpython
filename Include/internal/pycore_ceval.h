@@ -424,6 +424,7 @@ _PyEval_MakeCoroStackRefSteal(
     _PyStackRef func,
     _PyStackRef *args,
     int argcount,
+    PyObject *kwnames,
     int exact_args);
 
 PyAPI_FUNC(PyObject*)

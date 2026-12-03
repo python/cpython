@@ -1843,7 +1843,13 @@ specialize_py_call_kw(PyFunctionObject *func, _Py_CODEUNIT *instr, int nargs,
         return -1;
     }
     write_u32(cache->func_version, version);
-    specialize(instr, bound_method ? CALL_KW_BOUND_METHOD : CALL_KW_PY);
+    if (is_simple_coroutine(code)) {
+        specialize(instr, bound_method ? CALL_KW_BOUND_METHOD_ASYNC
+                                       : CALL_KW_PY_ASYNC);
+    }
+    else {
+        specialize(instr, bound_method ? CALL_KW_BOUND_METHOD : CALL_KW_PY);
+    }
     return 0;
 }
 

@@ -359,6 +359,7 @@ const uint32_t _PyUop_Flags[MAX_UOP_ID+1] = {
     [_CHECK_FUNCTION_VERSION_KW] = HAS_ARG_FLAG | HAS_EXIT_FLAG,
     [_CHECK_METHOD_VERSION_KW] = HAS_ARG_FLAG | HAS_EXIT_FLAG,
     [_EXPAND_METHOD_KW] = HAS_ARG_FLAG | HAS_ESCAPES_FLAG,
+    [_PY_ASYNC_KW] = HAS_ARG_FLAG | HAS_ERROR_FLAG | HAS_ESCAPES_FLAG,
     [_CHECK_IS_NOT_PY_CALLABLE_KW] = HAS_ARG_FLAG | HAS_EXIT_FLAG,
     [_CALL_KW_NON_PY] = HAS_ARG_FLAG | HAS_ERROR_FLAG | HAS_ESCAPES_FLAG,
     [_MAKE_CALLARGS_A_TUPLE] = HAS_ERROR_FLAG | HAS_ERROR_NO_POP_FLAG | HAS_ESCAPES_FLAG,
@@ -3365,6 +3366,15 @@ const _PyUopCachingInfo _PyUop_Caching[MAX_UOP_ID+1] = {
             { -1, -1, -1 },
         },
     },
+    [_PY_ASYNC_KW] = {
+        .best = { 1, 1, 1, 1 },
+        .entries = {
+            { -1, -1, -1 },
+            { 1, 1, _PY_ASYNC_KW_r11 },
+            { -1, -1, -1 },
+            { -1, -1, -1 },
+        },
+    },
     [_CHECK_IS_NOT_PY_CALLABLE_KW] = {
         .best = { 1, 1, 1, 1 },
         .entries = {
@@ -4669,6 +4679,7 @@ const uint16_t _PyUop_Uncached[MAX_UOP_REGS_ID+1] = {
     [_CHECK_FUNCTION_VERSION_KW_r11] = _CHECK_FUNCTION_VERSION_KW,
     [_CHECK_METHOD_VERSION_KW_r11] = _CHECK_METHOD_VERSION_KW,
     [_EXPAND_METHOD_KW_r11] = _EXPAND_METHOD_KW,
+    [_PY_ASYNC_KW_r11] = _PY_ASYNC_KW,
     [_CHECK_IS_NOT_PY_CALLABLE_KW_r11] = _CHECK_IS_NOT_PY_CALLABLE_KW,
     [_CALL_KW_NON_PY_r11] = _CALL_KW_NON_PY,
     [_MAKE_CALLARGS_A_TUPLE_r33] = _MAKE_CALLARGS_A_TUPLE,
@@ -5994,6 +6005,8 @@ const char *const _PyOpcode_uop_name[MAX_UOP_REGS_ID+1] = {
     [_PY_ASYNC_EXACT_ARGS_r01] = "_PY_ASYNC_EXACT_ARGS_r01",
     [_PY_ASYNC_GENERAL] = "_PY_ASYNC_GENERAL",
     [_PY_ASYNC_GENERAL_r01] = "_PY_ASYNC_GENERAL_r01",
+    [_PY_ASYNC_KW] = "_PY_ASYNC_KW",
+    [_PY_ASYNC_KW_r11] = "_PY_ASYNC_KW_r11",
     [_PY_FRAME_EX] = "_PY_FRAME_EX",
     [_PY_FRAME_EX_r31] = "_PY_FRAME_EX_r31",
     [_PY_FRAME_GENERAL] = "_PY_FRAME_GENERAL",
@@ -6872,6 +6885,8 @@ int _PyUop_num_popped(int opcode, int oparg)
             return 0;
         case _EXPAND_METHOD_KW:
             return 0;
+        case _PY_ASYNC_KW:
+            return 3 + oparg;
         case _CHECK_IS_NOT_PY_CALLABLE_KW:
             return 0;
         case _CALL_KW_NON_PY:

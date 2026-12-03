@@ -651,6 +651,45 @@ class TestCallCache(TestBase):
 
     @requires_jit_disabled
     @requires_specialization
+    def test_specialize_call_kw_py_async(self):
+        async def f(a, b=2, *, k=3, **kwargs):
+            return a, b, k, kwargs
+
+        class C:
+            async def meth(self, x, *, y):
+                return self, x, y
+
+        c = C()
+        meth = c.meth
+
+        def call_kw(i):
+            return f(i, k=i + 1, z=0)
+
+        def call_kw_method(i):
+            return meth(i, y=i * 2)
+
+        for i in range(_testinternalcapi.SPECIALIZATION_THRESHOLD):
+            self.assertEqual(self.run_coro(call_kw(i)),
+                             (i, 2, i + 1, {"z": 0}))
+            self.assertEqual(self.run_coro(call_kw_method(i)), (c, i, i * 2))
+        self.assert_specialized(call_kw, "CALL_KW_PY_ASYNC")
+        self.assert_specialized(call_kw_method, "CALL_KW_BOUND_METHOD_ASYNC")
+
+        def call_kw_bad(i):
+            return f(i, a=i)
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", RuntimeWarning)
+            for i in range(_testinternalcapi.SPECIALIZATION_THRESHOLD + 1):
+                with self.assertRaisesRegex(
+                    TypeError, "got multiple values for argument 'a'"
+                ):
+                    call_kw_bad(i)
+            gc_collect()
+        self.assert_specialized(call_kw_bad, "CALL_KW_PY_ASYNC")
+
+    @requires_jit_disabled
+    @requires_specialization
     def test_call_py_async_wrong_args(self):
         async def f(a, *, k):
             return a
@@ -771,11 +810,14 @@ class TestCallCache(TestBase):
             self.run_coro(call(i))
         self.assert_specialized(call, "CALL_PY_ASYNC_EXACT_ARGS")
 
-        def plain(a):
-            return a * 2
+        # The new code starts with MAKE_CELL, not RETURN_GENERATOR.
+        async def with_cell(a):
+            def inner():
+                return a * 2
+            return inner()
 
-        f.__code__ = plain.__code__
-        self.assertEqual(call(21), 42)
+        f.__code__ = with_cell.__code__
+        self.assertEqual(self.run_coro(call(21)), 42)
 
     @requires_jit_disabled
     @requires_specialization
