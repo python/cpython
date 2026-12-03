@@ -2193,6 +2193,7 @@ static PyObject *
 set_difference_untracked(PySetObject *so, PyObject *other)
 {
     ASSERT_SET_LOCKED(so);
+    ASSERT_OTHER_LOCKED(other);
 
     PyObject *result;
     PyObject *key;
@@ -2522,6 +2523,8 @@ static PyObject *
 set_issubset_impl(PySetObject *so, PyObject *other)
 /*[clinic end generated code: output=b2b59d5f314555ce input=f2a4fd0f2537758b]*/
 {
+    ASSERT_SET_LOCKED(so);
+
     setentry *entry;
     Py_ssize_t pos = 0;
     int rv;
@@ -3246,14 +3249,16 @@ PySet_Add(PyObject *anyset, PyObject *key)
 int
 _PySet_NextEntry(PyObject *set, Py_ssize_t *pos, PyObject **key, Py_hash_t *hash)
 {
-    setentry *entry;
-
     if (!PyAnySet_Check(set)) {
         PyErr_BadInternalCall();
         return -1;
     }
-    if (set_next((PySetObject *)set, pos, &entry) == 0)
+    ASSERT_SET_LOCKED(set);
+
+    setentry *entry;
+    if (set_next((PySetObject *)set, pos, &entry) == 0) {
         return 0;
+    }
     *key = entry->key;
     *hash = entry->hash;
     return 1;
@@ -3262,15 +3267,16 @@ _PySet_NextEntry(PyObject *set, Py_ssize_t *pos, PyObject **key, Py_hash_t *hash
 int
 _PySet_NextEntryRef(PyObject *set, Py_ssize_t *pos, PyObject **key, Py_hash_t *hash)
 {
-    setentry *entry;
-
     if (!PyAnySet_Check(set)) {
         PyErr_BadInternalCall();
         return -1;
     }
     ASSERT_SET_LOCKED(set);
-    if (set_next((PySetObject *)set, pos, &entry) == 0)
+
+    setentry *entry;
+    if (set_next((PySetObject *)set, pos, &entry) == 0) {
         return 0;
+    }
     *key = Py_NewRef(entry->key);
     *hash = entry->hash;
     return 1;
