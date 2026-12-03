@@ -637,7 +637,7 @@ Expressions
 
    Boolean operator tokens.
 
-   .. versionadded:: 3.16
+   .. versionadded:: next
       Added the ``Coalesce`` operator token. See :pep:`824`.
 
 

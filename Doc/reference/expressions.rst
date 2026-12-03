@@ -2361,7 +2361,7 @@ the desired value.  Because :keyword:`not` has to create a new value, it
 returns a boolean value regardless of the type of its argument
 (for example, ``not 'foo'`` produces ``False`` rather than ``''``.)
 
-.. versionadded:: 3.16
+.. versionadded:: next
    Added the ``None``-coalescing operator :keyword:`??`. See :pep:`824`.
 
 
