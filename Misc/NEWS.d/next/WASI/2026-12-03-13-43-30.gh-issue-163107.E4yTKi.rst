@@ -1,2 +1,2 @@
-Allow for `Platforms/WASI test` to accept arguments for the underlying
+Allow for ``Platforms/WASI test`` to accept arguments for the underlying
 Makefile (e.g., ``EXTRATESTOPTS``).
