@@ -212,6 +212,19 @@ class ContextManagerTestCase(unittest.TestCase):
             self.assertEqual(state, ['enter'])
         self.assertEqual(state, ['enter', 'exit'])
 
+    def test_contextmanager_preserves_generator_attributeerror(self):
+        # Only the attribute deletion is guarded: an AttributeError raised
+        # by the generator itself must propagate unchanged.
+        exc = AttributeError('generator failure')
+        @contextmanager
+        def woohoo():
+            raise exc
+            yield
+        with self.assertRaises(AttributeError) as cm:
+            with woohoo():
+                pass
+        self.assertIs(cm.exception, exc)
+
     def test_contextmanager_trap_second_yield(self):
         @contextmanager
         def whoo():
