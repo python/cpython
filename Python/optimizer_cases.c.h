@@ -4290,9 +4290,9 @@
             break;
         }
 
-        case _PY_ASYNC_EXACT_ARGS: {
+        case _PY_GEN_EXACT_ARGS: {
             JitOptRef res;
-            res = PyJitRef_MakeUnique(sym_new_type(ctx, &PyCoro_Type));
+            res = PyJitRef_MakeUnique(sym_new_not_null(ctx));
             CHECK_STACK_BOUNDS(-1 - oparg);
             stack_pointer[-2 - oparg] = res;
             stack_pointer += -1 - oparg;
@@ -4300,9 +4300,9 @@
             break;
         }
 
-        case _PY_ASYNC_GENERAL: {
+        case _PY_GEN_GENERAL: {
             JitOptRef res;
-            res = PyJitRef_MakeUnique(sym_new_type(ctx, &PyCoro_Type));
+            res = PyJitRef_MakeUnique(sym_new_not_null(ctx));
             CHECK_STACK_BOUNDS(-1 - oparg);
             stack_pointer[-2 - oparg] = res;
             stack_pointer += -1 - oparg;
@@ -5177,9 +5177,9 @@
             break;
         }
 
-        case _PY_ASYNC_KW: {
+        case _PY_GEN_KW: {
             JitOptRef res;
-            res = PyJitRef_MakeUnique(sym_new_type(ctx, &PyCoro_Type));
+            res = PyJitRef_MakeUnique(sym_new_not_null(ctx));
             CHECK_STACK_BOUNDS(-2 - oparg);
             stack_pointer[-3 - oparg] = res;
             stack_pointer += -2 - oparg;

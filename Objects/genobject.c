@@ -1130,6 +1130,20 @@ make_gen(PyTypeObject *type, PyFunctionObject *func)
 PyObject *
 _Py_MakeCoro(PyFunctionObject *func)
 {
+    PyThreadState *tstate = _PyThreadState_GET();
+    assert(tstate->current_frame);
+    assert(_PyFrame_IsIncomplete(tstate->current_frame));
+    return _PyGen_NewFromFunction(tstate, func,
+                                  tstate->current_frame->previous);
+}
+
+/* Create a generator, coroutine or async generator for 'func' without
+   initializing its frame.  'caller' is the frame that called 'func'; it is
+   used to compute cr_origin when coroutine origin tracking is enabled. */
+PyObject *
+_PyGen_NewFromFunction(PyThreadState *tstate, PyFunctionObject *func,
+                       _PyInterpreterFrame *caller)
+{
     int coro_flags = ((PyCodeObject *)func->func_code)->co_flags &
         (CO_GENERATOR | CO_COROUTINE | CO_ASYNC_GENERATOR);
     assert(coro_flags);
@@ -1150,20 +1164,6 @@ _Py_MakeCoro(PyFunctionObject *func)
     }
 
     assert (coro_flags == CO_COROUTINE);
-    PyThreadState *tstate = _PyThreadState_GET();
-    assert(tstate->current_frame);
-    assert(_PyFrame_IsIncomplete(tstate->current_frame));
-    return _PyCoro_New(tstate, func, tstate->current_frame->previous);
-}
-
-/* Create a coroutine for 'func' without initializing its frame.
-   'caller' is the frame that called 'func'; it is used to compute
-   cr_origin when coroutine origin tracking is enabled. */
-PyObject *
-_PyCoro_New(PyThreadState *tstate, PyFunctionObject *func,
-            _PyInterpreterFrame *caller)
-{
-    assert(((PyCodeObject *)func->func_code)->co_flags & CO_COROUTINE);
     PyObject *coro = make_gen(&PyCoro_Type, func);
     if (!coro) {
         return NULL;

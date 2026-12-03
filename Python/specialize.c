@@ -1751,16 +1751,15 @@ specialize_method_descriptor(PyMethodDescrObject *descr, PyObject *self_or_null,
     return 0;
 }
 
-/* Is 'code' an async function whose body starts with
-   RETURN_GENERATOR; POP_TOP, so that calling it can create
-   the coroutine object directly? */
+/* Is 'code' a generator, coroutine or async generator function whose body
+   starts with RETURN_GENERATOR, so that calling it can create the generator
+   object directly? */
 static bool
-is_simple_coroutine(PyCodeObject *code)
+is_simple_generator(PyCodeObject *code)
 {
     int flags = code->co_flags & (CO_GENERATOR | CO_COROUTINE | CO_ASYNC_GENERATOR);
-    return flags == CO_COROUTINE &&
-        _Py_GetBaseCodeUnit(code, 0).op.code == RETURN_GENERATOR &&
-        _Py_GetBaseCodeUnit(code, 1).op.code == POP_TOP;
+    return flags != 0 &&
+        _Py_GetBaseCodeUnit(code, 0).op.code == RETURN_GENERATOR;
 }
 
 static int
@@ -1795,14 +1794,14 @@ specialize_py_call(PyFunctionObject *func, _Py_CODEUNIT *instr, int nargs,
     write_u32(cache->func_version, version);
     uint8_t opcode;
     bool exact_args = (argcount == nargs + bound_method);
-    if (is_simple_coroutine(code)) {
+    if (is_simple_generator(code)) {
         if (exact_args) {
-            opcode = bound_method ? CALL_BOUND_METHOD_ASYNC_EXACT_ARGS
-                                  : CALL_PY_ASYNC_EXACT_ARGS;
+            opcode = bound_method ? CALL_BOUND_METHOD_GEN_EXACT_ARGS
+                                  : CALL_PY_GEN_EXACT_ARGS;
         }
         else {
-            opcode = bound_method ? CALL_BOUND_METHOD_ASYNC_GENERAL
-                                  : CALL_PY_ASYNC_GENERAL;
+            opcode = bound_method ? CALL_BOUND_METHOD_GEN_GENERAL
+                                  : CALL_PY_GEN_GENERAL;
         }
     }
     else if (exact_args) {
@@ -1843,9 +1842,9 @@ specialize_py_call_kw(PyFunctionObject *func, _Py_CODEUNIT *instr, int nargs,
         return -1;
     }
     write_u32(cache->func_version, version);
-    if (is_simple_coroutine(code)) {
-        specialize(instr, bound_method ? CALL_KW_BOUND_METHOD_ASYNC
-                                       : CALL_KW_PY_ASYNC);
+    if (is_simple_generator(code)) {
+        specialize(instr, bound_method ? CALL_KW_BOUND_METHOD_GEN
+                                       : CALL_KW_PY_GEN);
     }
     else {
         specialize(instr, bound_method ? CALL_KW_BOUND_METHOD : CALL_KW_PY);

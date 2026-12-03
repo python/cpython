@@ -17612,7 +17612,7 @@
             break;
         }
 
-        case _PY_ASYNC_EXACT_ARGS_r01: {
+        case _PY_GEN_EXACT_ARGS_r01: {
             CHECK_CURRENT_CACHED_VALUES(0);
             ASSERT_WITHIN_STACK_BOUNDS_IGNORING_CACHE(__FILE__, __LINE__);
             _PyStackRef *args;
@@ -17632,16 +17632,16 @@
             STAT_INC(CALL, hit);
             _PyFrame_SetStackPointer(frame, stack_pointer);
             _PyFrame_StackPointerValidate(frame);
-            PyObject *coro = _PyEval_MakeCoroStackRefSteal(
+            PyObject *gen = _PyEval_MakeGenStackRefSteal(
                 tstate, callable, arguments, total_args, NULL, 1);
             _PyFrame_StackPointerInvalidate(frame);
-            if (coro == NULL) {
+            if (gen == NULL) {
                 stack_pointer += -2 - oparg;
                 ASSERT_WITHIN_STACK_BOUNDS(__FILE__, __LINE__);
                 SET_CURRENT_CACHED_VALUES(0);
                 JUMP_TO_ERROR();
             }
-            res = PyStackRef_FromPyObjectStealMortal(coro);
+            res = PyStackRef_FromPyObjectStealMortal(gen);
             _tos_cache0 = res;
             _tos_cache1 = PyStackRef_ZERO_BITS;
             _tos_cache2 = PyStackRef_ZERO_BITS;
@@ -17652,7 +17652,7 @@
             break;
         }
 
-        case _PY_ASYNC_GENERAL_r01: {
+        case _PY_GEN_GENERAL_r01: {
             CHECK_CURRENT_CACHED_VALUES(0);
             ASSERT_WITHIN_STACK_BOUNDS_IGNORING_CACHE(__FILE__, __LINE__);
             _PyStackRef *args;
@@ -17672,16 +17672,16 @@
             STAT_INC(CALL, hit);
             _PyFrame_SetStackPointer(frame, stack_pointer);
             _PyFrame_StackPointerValidate(frame);
-            PyObject *coro = _PyEval_MakeCoroStackRefSteal(
+            PyObject *gen = _PyEval_MakeGenStackRefSteal(
                 tstate, callable, arguments, total_args, NULL, 0);
             _PyFrame_StackPointerInvalidate(frame);
-            if (coro == NULL) {
+            if (gen == NULL) {
                 stack_pointer += -2 - oparg;
                 ASSERT_WITHIN_STACK_BOUNDS(__FILE__, __LINE__);
                 SET_CURRENT_CACHED_VALUES(0);
                 JUMP_TO_ERROR();
             }
-            res = PyStackRef_FromPyObjectStealMortal(coro);
+            res = PyStackRef_FromPyObjectStealMortal(gen);
             _tos_cache0 = res;
             _tos_cache1 = PyStackRef_ZERO_BITS;
             _tos_cache2 = PyStackRef_ZERO_BITS;
@@ -20207,7 +20207,7 @@
             break;
         }
 
-        case _PY_ASYNC_KW_r11: {
+        case _PY_GEN_KW_r11: {
             CHECK_CURRENT_CACHED_VALUES(1);
             ASSERT_WITHIN_STACK_BOUNDS_IGNORING_CACHE(__FILE__, __LINE__);
             _PyStackRef kwnames;
@@ -20235,7 +20235,7 @@
             ASSERT_WITHIN_STACK_BOUNDS(__FILE__, __LINE__);
             _PyFrame_SetStackPointer(frame, stack_pointer);
             _PyFrame_StackPointerValidate(frame);
-            PyObject *coro = _PyEval_MakeCoroStackRefSteal(
+            PyObject *gen = _PyEval_MakeGenStackRefSteal(
                 tstate, callable, arguments, positional_args, kwnames_o, 0);
             _PyFrame_StackPointerInvalidate(frame);
             stack_pointer += -1;
@@ -20244,13 +20244,13 @@
             _PyFrame_StackPointerValidate(frame);
             PyStackRef_CLOSE(kwnames);
             _PyFrame_StackPointerInvalidate(frame);
-            if (coro == NULL) {
+            if (gen == NULL) {
                 stack_pointer += -2 - oparg;
                 ASSERT_WITHIN_STACK_BOUNDS(__FILE__, __LINE__);
                 SET_CURRENT_CACHED_VALUES(0);
                 JUMP_TO_ERROR();
             }
-            res = PyStackRef_FromPyObjectStealMortal(coro);
+            res = PyStackRef_FromPyObjectStealMortal(gen);
             _tos_cache0 = res;
             _tos_cache1 = PyStackRef_ZERO_BITS;
             _tos_cache2 = PyStackRef_ZERO_BITS;

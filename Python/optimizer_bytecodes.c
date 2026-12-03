@@ -1259,16 +1259,16 @@ dummy_func(void) {
         }
     }
 
-    op(_PY_ASYNC_EXACT_ARGS, (callable, self_or_null, args[oparg] -- res)) {
-        res = PyJitRef_MakeUnique(sym_new_type(ctx, &PyCoro_Type));
+    op(_PY_GEN_EXACT_ARGS, (callable, self_or_null, args[oparg] -- res)) {
+        res = PyJitRef_MakeUnique(sym_new_not_null(ctx));
     }
 
-    op(_PY_ASYNC_GENERAL, (callable, self_or_null, args[oparg] -- res)) {
-        res = PyJitRef_MakeUnique(sym_new_type(ctx, &PyCoro_Type));
+    op(_PY_GEN_GENERAL, (callable, self_or_null, args[oparg] -- res)) {
+        res = PyJitRef_MakeUnique(sym_new_not_null(ctx));
     }
 
-    op(_PY_ASYNC_KW, (callable, self_or_null, args[oparg], kwnames -- res)) {
-        res = PyJitRef_MakeUnique(sym_new_type(ctx, &PyCoro_Type));
+    op(_PY_GEN_KW, (callable, self_or_null, args[oparg], kwnames -- res)) {
+        res = PyJitRef_MakeUnique(sym_new_not_null(ctx));
     }
 
     op(_EXPAND_METHOD, (callable, self_or_null, unused[oparg] -- callable, self_or_null, unused[oparg])) {

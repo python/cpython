@@ -419,7 +419,7 @@ _Py_VectorCall_StackRefSteal(
     _PyStackRef kwnames);
 
 PyAPI_FUNC(PyObject *)
-_PyEval_MakeCoroStackRefSteal(
+_PyEval_MakeGenStackRefSteal(
     PyThreadState *tstate,
     _PyStackRef func,
     _PyStackRef *args,

@@ -2119,11 +2119,11 @@ fail:
     return NULL;
 }
 
-/* Create the coroutine object for a call of the async function 'func'
-   directly, without pushing a frame and executing RETURN_GENERATOR.
-   The code object must start with RETURN_GENERATOR; POP_TOP.
-   The coroutine's frame is left at the POP_TOP, exactly as
-   RETURN_GENERATOR would leave it.
+/* Create the generator, coroutine or async generator object for a call of
+   'func' directly, without pushing a frame and executing RETURN_GENERATOR.
+   The code object must start with RETURN_GENERATOR.  The new object's
+   frame is left at the next instruction, exactly as RETURN_GENERATOR
+   would leave it.
    'argcount' counts the positional arguments; the values of the keyword
    arguments named by 'kwnames' (which may be NULL) follow them in 'args'.
    If 'exact_args' is true, 'kwnames' must be NULL, 'argcount' must equal
@@ -2131,16 +2131,15 @@ fail:
    parameters.
    Consumes references to func and all the args, but not to kwnames. */
 PyObject *
-_PyEval_MakeCoroStackRefSteal(PyThreadState *tstate, _PyStackRef func,
-                              _PyStackRef *args, int argcount,
-                              PyObject *kwnames, int exact_args)
+_PyEval_MakeGenStackRefSteal(PyThreadState *tstate, _PyStackRef func,
+                             _PyStackRef *args, int argcount,
+                             PyObject *kwnames, int exact_args)
 {
     PyFunctionObject *func_obj = (PyFunctionObject *)PyStackRef_AsPyObjectBorrow(func);
     PyCodeObject *code = (PyCodeObject *)func_obj->func_code;
     assert(_Py_GetBaseCodeUnit(code, 0).op.code == RETURN_GENERATOR);
-    assert(_Py_GetBaseCodeUnit(code, 1).op.code == POP_TOP);
-    PyGenObject *gen = (PyGenObject *)_PyCoro_New(tstate, func_obj,
-                                                  tstate->current_frame);
+    PyGenObject *gen = (PyGenObject *)_PyGen_NewFromFunction(
+        tstate, func_obj, tstate->current_frame);
     if (gen == NULL) {
         PyStackRef_CLOSE(func);
         Py_ssize_t total_args = argcount;
@@ -2176,7 +2175,7 @@ _PyEval_MakeCoroStackRefSteal(PyThreadState *tstate, _PyStackRef func,
                 PyStackRef_MakeHeapSafe(gen_frame->localsplus[i]);
         }
     }
-    // Skip RETURN_GENERATOR. The POP_TOP pops the value sent on first resume.
+    // Skip RETURN_GENERATOR, as executing it would.
     gen_frame->instr_ptr++;
     gen->gi_frame_state = FRAME_CREATED;
     return (PyObject *)gen;
