@@ -407,7 +407,7 @@ static mi_decl_forceinline bool mi_ptr_page_is_valid(const void* p, const char* 
 }
 
 static mi_decl_forceinline mi_page_t* mi_ptr_page_validate(const void* p, const char* msg) {
-  mi_page_t* page;
+  mi_page_t* page = NULL;
   return (mi_ptr_page_is_valid(p,msg,&page) ? page : NULL);
 }
 
