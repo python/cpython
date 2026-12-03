@@ -2119,6 +2119,60 @@ fail:
     return NULL;
 }
 
+/* Create the coroutine object for a call of the async function 'func'
+   directly, without pushing a frame and executing RETURN_GENERATOR.
+   The code object must start with RETURN_GENERATOR; POP_TOP.
+   The coroutine's frame is left at the POP_TOP, exactly as
+   RETURN_GENERATOR would leave it.
+   If 'exact_args' is true, 'argcount' must equal co_argcount and the
+   function must have no *args, **kwargs or keyword-only parameters.
+   Consumes references to func and all the args. */
+PyObject *
+_PyEval_MakeCoroStackRefSteal(PyThreadState *tstate, _PyStackRef func,
+                              _PyStackRef *args, int argcount, int exact_args)
+{
+    PyFunctionObject *func_obj = (PyFunctionObject *)PyStackRef_AsPyObjectBorrow(func);
+    PyCodeObject *code = (PyCodeObject *)func_obj->func_code;
+    assert(_Py_GetBaseCodeUnit(code, 0).op.code == RETURN_GENERATOR);
+    assert(_Py_GetBaseCodeUnit(code, 1).op.code == POP_TOP);
+    PyGenObject *gen = (PyGenObject *)_PyCoro_New(tstate, func_obj,
+                                                  tstate->current_frame);
+    if (gen == NULL) {
+        PyStackRef_CLOSE(func);
+        for (int i = 0; i < argcount; i++) {
+            PyStackRef_CLOSE(args[i]);
+        }
+        return NULL;
+    }
+    assert(gen->gi_frame_state == FRAME_CLEARED);
+    _PyInterpreterFrame *gen_frame = &gen->gi_iframe;
+    _PyFrame_Initialize(tstate, gen_frame, PyStackRef_MakeHeapSafe(func),
+                        NULL, code, exact_args ? argcount : 0, NULL);
+    gen_frame->owner = FRAME_OWNED_BY_GENERATOR;
+    if (exact_args) {
+        assert(argcount == code->co_argcount);
+        for (int i = 0; i < argcount; i++) {
+            gen_frame->localsplus[i] = PyStackRef_MakeHeapSafe(args[i]);
+        }
+    }
+    else {
+        if (initialize_locals(tstate, func_obj, gen_frame->localsplus,
+                              args, argcount, NULL)) {
+            _PyFrame_ClearExceptCode(gen_frame);
+            Py_DECREF(gen);
+            return NULL;
+        }
+        for (int i = 0; i < code->co_nlocalsplus; i++) {
+            gen_frame->localsplus[i] =
+                PyStackRef_MakeHeapSafe(gen_frame->localsplus[i]);
+        }
+    }
+    // Skip RETURN_GENERATOR. The POP_TOP pops the value sent on first resume.
+    gen_frame->instr_ptr++;
+    gen->gi_frame_state = FRAME_CREATED;
+    return (PyObject *)gen;
+}
+
 /* Same as _PyEvalFramePushAndInit but takes an args tuple and kwargs dict.
    Steals references to func, callargs and kwargs.
 */

@@ -4318,6 +4318,10 @@ dummy_func(
             CALL_PY_GENERAL,
             CALL_BOUND_METHOD_GENERAL,
             CALL_NON_PY_GENERAL,
+            CALL_PY_ASYNC_EXACT_ARGS,
+            CALL_PY_ASYNC_GENERAL,
+            CALL_BOUND_METHOD_ASYNC_EXACT_ARGS,
+            CALL_BOUND_METHOD_ASYNC_GENERAL,
         };
 
         specializing op(_SPECIALIZE_CALL, (counter/1, callable, self_or_null, unused[oparg] -- callable, self_or_null, unused[oparg])) {
@@ -4631,6 +4635,79 @@ dummy_func(
             _INIT_CALL_PY_EXACT_ARGS +
             _SAVE_RETURN_OFFSET +
             _PUSH_FRAME;
+
+        op(_PY_ASYNC_EXACT_ARGS, (callable, self_or_null, args[oparg] -- res)) {
+            int total_args = oparg;
+            _PyStackRef *arguments = args;
+            if (!PyStackRef_IsNull(self_or_null)) {
+                arguments--;
+                total_args++;
+            }
+            STAT_INC(CALL, hit);
+            PyObject *coro = _PyEval_MakeCoroStackRefSteal(
+                tstate, callable, arguments, total_args, 1);
+            DEAD(args);
+            DEAD(self_or_null);
+            DEAD(callable);
+            ERROR_IF(coro == NULL);
+            res = PyStackRef_FromPyObjectStealMortal(coro);
+        }
+
+        op(_PY_ASYNC_GENERAL, (callable, self_or_null, args[oparg] -- res)) {
+            int total_args = oparg;
+            _PyStackRef *arguments = args;
+            if (!PyStackRef_IsNull(self_or_null)) {
+                arguments--;
+                total_args++;
+            }
+            STAT_INC(CALL, hit);
+            PyObject *coro = _PyEval_MakeCoroStackRefSteal(
+                tstate, callable, arguments, total_args, 0);
+            DEAD(args);
+            DEAD(self_or_null);
+            DEAD(callable);
+            ERROR_IF(coro == NULL);
+            res = PyStackRef_FromPyObjectStealMortal(coro);
+        }
+
+        macro(CALL_PY_ASYNC_EXACT_ARGS) =
+            _RECORD_CALLABLE +
+            unused/1 + // Skip over the counter
+            _CHECK_PEP_523 +
+            _CHECK_FUNCTION_VERSION +
+            _CHECK_FUNCTION_EXACT_ARGS +
+            _PY_ASYNC_EXACT_ARGS +
+            _CHECK_PERIODIC_AT_END;
+
+        macro(CALL_PY_ASYNC_GENERAL) =
+            _RECORD_CALLABLE +
+            unused/1 + // Skip over the counter
+            _CHECK_PEP_523 +
+            _CHECK_FUNCTION_VERSION +
+            _PY_ASYNC_GENERAL +
+            _CHECK_PERIODIC_AT_END;
+
+        macro(CALL_BOUND_METHOD_ASYNC_EXACT_ARGS) =
+            _RECORD_BOUND_METHOD +
+            unused/1 + // Skip over the counter
+            _CHECK_PEP_523 +
+            _CHECK_CALL_BOUND_METHOD_EXACT_ARGS +
+            _INIT_CALL_BOUND_METHOD_EXACT_ARGS +
+            flush + // In case the following deopt
+            _CHECK_FUNCTION_VERSION +
+            _CHECK_FUNCTION_EXACT_ARGS +
+            _PY_ASYNC_EXACT_ARGS +
+            _CHECK_PERIODIC_AT_END;
+
+        macro(CALL_BOUND_METHOD_ASYNC_GENERAL) =
+            _RECORD_BOUND_METHOD +
+            unused/1 + // Skip over the counter
+            _CHECK_PEP_523 +
+            _CHECK_METHOD_VERSION +
+            _EXPAND_METHOD +
+            flush + // so that self is in the argument array
+            _PY_ASYNC_GENERAL +
+            _CHECK_PERIODIC_AT_END;
 
         op(_GUARD_NOS_NULL, (null, unused -- null, unused)) {
             EXIT_IF(!PyStackRef_IsNull(null));

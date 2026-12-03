@@ -4290,6 +4290,26 @@
             break;
         }
 
+        case _PY_ASYNC_EXACT_ARGS: {
+            JitOptRef res;
+            res = PyJitRef_MakeUnique(sym_new_type(ctx, &PyCoro_Type));
+            CHECK_STACK_BOUNDS(-1 - oparg);
+            stack_pointer[-2 - oparg] = res;
+            stack_pointer += -1 - oparg;
+            ASSERT_WITHIN_STACK_BOUNDS(__FILE__, __LINE__);
+            break;
+        }
+
+        case _PY_ASYNC_GENERAL: {
+            JitOptRef res;
+            res = PyJitRef_MakeUnique(sym_new_type(ctx, &PyCoro_Type));
+            CHECK_STACK_BOUNDS(-1 - oparg);
+            stack_pointer[-2 - oparg] = res;
+            stack_pointer += -1 - oparg;
+            ASSERT_WITHIN_STACK_BOUNDS(__FILE__, __LINE__);
+            break;
+        }
+
         case _GUARD_NOS_NULL: {
             JitOptRef null;
             null = stack_pointer[-2];

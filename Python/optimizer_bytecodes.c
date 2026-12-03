@@ -1259,6 +1259,14 @@ dummy_func(void) {
         }
     }
 
+    op(_PY_ASYNC_EXACT_ARGS, (callable, self_or_null, args[oparg] -- res)) {
+        res = PyJitRef_MakeUnique(sym_new_type(ctx, &PyCoro_Type));
+    }
+
+    op(_PY_ASYNC_GENERAL, (callable, self_or_null, args[oparg] -- res)) {
+        res = PyJitRef_MakeUnique(sym_new_type(ctx, &PyCoro_Type));
+    }
+
     op(_EXPAND_METHOD, (callable, self_or_null, unused[oparg] -- callable, self_or_null, unused[oparg])) {
         if (sym_is_const(ctx, callable) && sym_matches_type(callable, &PyMethod_Type)) {
             PyMethodObject *method = (PyMethodObject *)sym_get_const(ctx, callable);

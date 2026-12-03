@@ -2,11 +2,13 @@ import collections
 import copy
 import pickle
 import dis
+import inspect
 import sys
 import threading
 import types
 import unittest
-from test.support import (threading_helper, check_impl_detail,
+import warnings
+from test.support import (threading_helper, check_impl_detail, gc_collect,
                           requires_specialization,
                           cpython_only, requires_jit_disabled, reset_code)
 from test.support.import_helper import import_module
@@ -576,6 +578,204 @@ class TestCallCache(TestBase):
         _testinternalcapi.set_vectorcall_nop(f)
         for _ in range(_testinternalcapi.SPECIALIZATION_THRESHOLD):
             f()
+
+    @staticmethod
+    def run_coro(coro):
+        try:
+            coro.send(None)
+        except StopIteration as e:
+            return e.value
+        raise AssertionError("coroutine did not finish")
+
+    @requires_jit_disabled
+    @requires_specialization
+    def test_specialize_call_py_async_exact_args(self):
+        async def f(a, b):
+            return a + b
+
+        def call(a, b):
+            return f(a, b)
+
+        for i in range(_testinternalcapi.SPECIALIZATION_THRESHOLD):
+            self.assertEqual(self.run_coro(call(i, 1)), i + 1)
+        self.assert_specialized(call, "CALL_PY_ASYNC_EXACT_ARGS")
+        self.assertEqual(self.run_coro(call("a", "b")), "ab")
+
+    @requires_jit_disabled
+    @requires_specialization
+    def test_specialize_call_py_async_general(self):
+        async def f(a, b=2, *args, k=3, **kwargs):
+            return a, b, args, k, kwargs
+
+        def call(*args):
+            return f(*args)
+
+        def call1(a):
+            return f(a)
+
+        def call3(a, b, c):
+            return f(a, b, c)
+
+        for i in range(_testinternalcapi.SPECIALIZATION_THRESHOLD):
+            self.assertEqual(self.run_coro(call1(i)), (i, 2, (), 3, {}))
+            self.assertEqual(self.run_coro(call3(i, 5, 6)),
+                             (i, 5, (6,), 3, {}))
+        self.assert_specialized(call1, "CALL_PY_ASYNC_GENERAL")
+        self.assert_specialized(call3, "CALL_PY_ASYNC_GENERAL")
+        self.assertEqual(self.run_coro(call1(-1)), (-1, 2, (), 3, {}))
+
+    @requires_jit_disabled
+    @requires_specialization
+    def test_specialize_call_bound_method_async(self):
+        class C:
+            async def exact(self, x):
+                return self, x
+            async def general(self, x, y=10):
+                return self, x + y
+
+        c = C()
+        exact = c.exact
+        general = c.general
+
+        def call_exact(x):
+            return exact(x)
+
+        def call_general(x):
+            return general(x)
+
+        for i in range(_testinternalcapi.SPECIALIZATION_THRESHOLD):
+            self.assertEqual(self.run_coro(call_exact(i)), (c, i))
+            self.assertEqual(self.run_coro(call_general(i)), (c, i + 10))
+        self.assert_specialized(call_exact, "CALL_BOUND_METHOD_ASYNC_EXACT_ARGS")
+        self.assert_specialized(call_general, "CALL_BOUND_METHOD_ASYNC_GENERAL")
+
+    @requires_jit_disabled
+    @requires_specialization
+    def test_call_py_async_wrong_args(self):
+        async def f(a, *, k):
+            return a
+
+        def call(a):
+            return f(a)
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", RuntimeWarning)
+            for i in range(_testinternalcapi.SPECIALIZATION_THRESHOLD + 1):
+                with self.assertRaisesRegex(
+                    TypeError, "missing 1 required keyword-only argument"
+                ):
+                    call(i)
+            gc_collect()
+        self.assert_specialized(call, "CALL_PY_ASYNC_GENERAL")
+
+    @requires_jit_disabled
+    @requires_specialization
+    def test_call_py_async_coroutine_state(self):
+        async def f(a):
+            return a
+
+        def call(a):
+            return f(a)
+
+        reference = f(0)
+        for i in range(_testinternalcapi.SPECIALIZATION_THRESHOLD):
+            self.run_coro(call(i))
+        self.assert_specialized(call, "CALL_PY_ASYNC_EXACT_ARGS")
+        coro = call(1)
+        self.assertEqual(inspect.getcoroutinestate(coro),
+                         inspect.CORO_CREATED)
+        self.assertEqual(coro.cr_frame.f_lasti, reference.cr_frame.f_lasti)
+        self.assertEqual(coro.cr_frame.f_lineno, reference.cr_frame.f_lineno)
+        self.assertEqual(coro.cr_frame.f_locals, {"a": 1})
+        self.assertEqual(coro.__qualname__, reference.__qualname__)
+        reference.close()
+        with self.assertRaisesRegex(TypeError, "non-None"):
+            coro.send(1)
+        with self.assertRaises(ValueError):
+            coro.throw(ValueError)
+        self.assertEqual(inspect.getcoroutinestate(coro),
+                         inspect.CORO_CLOSED)
+
+        # Never awaited coroutines still warn.
+        coro = call(2)
+        with self.assertWarnsRegex(RuntimeWarning, "never awaited"):
+            del coro
+            gc_collect()
+
+    @requires_jit_disabled
+    @requires_specialization
+    def test_call_py_async_origin_tracking(self):
+        async def f():
+            pass
+
+        def call():
+            return f()
+
+        for _ in range(_testinternalcapi.SPECIALIZATION_THRESHOLD):
+            self.run_coro(call())
+        self.assert_specialized(call, "CALL_PY_ASYNC_EXACT_ARGS")
+        old_depth = sys.get_coroutine_origin_tracking_depth()
+        sys.set_coroutine_origin_tracking_depth(1)
+        try:
+            coro = call()
+        finally:
+            sys.set_coroutine_origin_tracking_depth(old_depth)
+        self.assertEqual(len(coro.cr_origin), 1)
+        self.assertEqual(coro.cr_origin[0][2], "call")
+        self.assertEqual(coro.cr_origin[0][1], call.__code__.co_firstlineno + 1)
+        coro.close()
+
+    @requires_jit_disabled
+    @requires_specialization
+    def test_call_py_async_not_specialized(self):
+        async def with_cell(a):
+            def inner():
+                return a
+            return inner()
+
+        def gen(a):
+            yield a
+
+        async def agen(a):
+            yield a
+
+        def call_with_cell(a):
+            return with_cell(a)
+
+        def call_gen(a):
+            return gen(a)
+
+        def call_agen(a):
+            return agen(a)
+
+        self.assertNotEqual(dis.get_instructions(with_cell).__next__().opname,
+                            "RETURN_GENERATOR")
+        for i in range(_testinternalcapi.SPECIALIZATION_THRESHOLD):
+            self.assertEqual(self.run_coro(call_with_cell(i)), i)
+            self.assertEqual(next(call_gen(i)), i)
+            call_agen(i).aclose().close()
+        self.assert_specialized(call_with_cell, "CALL_PY_EXACT_ARGS")
+        self.assert_specialized(call_gen, "CALL_PY_EXACT_ARGS")
+        self.assert_specialized(call_agen, "CALL_PY_EXACT_ARGS")
+
+    @requires_jit_disabled
+    @requires_specialization
+    def test_call_py_async_code_changed(self):
+        async def f(a):
+            return a
+
+        def call(a):
+            return f(a)
+
+        for i in range(_testinternalcapi.SPECIALIZATION_THRESHOLD):
+            self.run_coro(call(i))
+        self.assert_specialized(call, "CALL_PY_ASYNC_EXACT_ARGS")
+
+        def plain(a):
+            return a * 2
+
+        f.__code__ = plain.__code__
+        self.assertEqual(call(21), 42)
 
     @requires_jit_disabled
     @requires_specialization

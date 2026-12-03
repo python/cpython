@@ -1150,20 +1150,30 @@ _Py_MakeCoro(PyFunctionObject *func)
     }
 
     assert (coro_flags == CO_COROUTINE);
+    PyThreadState *tstate = _PyThreadState_GET();
+    assert(tstate->current_frame);
+    assert(_PyFrame_IsIncomplete(tstate->current_frame));
+    return _PyCoro_New(tstate, func, tstate->current_frame->previous);
+}
+
+/* Create a coroutine for 'func' without initializing its frame.
+   'caller' is the frame that called 'func'; it is used to compute
+   cr_origin when coroutine origin tracking is enabled. */
+PyObject *
+_PyCoro_New(PyThreadState *tstate, PyFunctionObject *func,
+            _PyInterpreterFrame *caller)
+{
+    assert(((PyCodeObject *)func->func_code)->co_flags & CO_COROUTINE);
     PyObject *coro = make_gen(&PyCoro_Type, func);
     if (!coro) {
         return NULL;
     }
-    PyThreadState *tstate = _PyThreadState_GET();
     int origin_depth = tstate->coroutine_origin_tracking_depth;
 
     if (origin_depth == 0) {
         ((PyCoroObject *)coro)->cr_origin_or_finalizer = NULL;
     } else {
-        _PyInterpreterFrame *frame = tstate->current_frame;
-        assert(frame);
-        assert(_PyFrame_IsIncomplete(frame));
-        frame = _PyFrame_GetFirstComplete(frame->previous);
+        _PyInterpreterFrame *frame = _PyFrame_GetFirstComplete(caller);
         PyObject *cr_origin = _PyCoro_ComputeOrigin(origin_depth, frame);
         ((PyCoroObject *)coro)->cr_origin_or_finalizer = cr_origin;
         if (!cr_origin) {

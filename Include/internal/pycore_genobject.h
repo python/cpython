@@ -48,6 +48,9 @@ PyAPI_FUNC(PyObject *)_PyAsyncGenValueWrapperNew(PyThreadState *state, PyObject 
 // Exported for external JIT support
 PyAPI_FUNC(PyObject *) _PyCoro_ComputeOrigin(int origin_depth, _PyInterpreterFrame *current_frame);
 
+extern PyObject *_PyCoro_New(PyThreadState *tstate, PyFunctionObject *func,
+                             _PyInterpreterFrame *caller);
+
 extern PyTypeObject _PyCoroWrapper_Type;
 extern PyTypeObject _PyAsyncGenWrappedValue_Type;
 extern PyTypeObject _PyAsyncGenAThrow_Type;
