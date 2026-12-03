@@ -5,6 +5,7 @@
 #include "pycore_opcode_utils.h"    // IS_BACKWARDS_JUMP_OPCODE
 #include "pycore_opcode_metadata.h" // is_pseudo_target, _PyOpcode_Caches
 #include "pycore_pystate.h"         // _PyInterpreterState_GET()
+#include "pycore_runtime.h"         // _Py_ID()
 #include "pycore_symtable.h"        // _Py_SourceLocation
 #include "pycore_tuple.h"           // _PyTuple_ITEMS()
 #include "pycore_unicodeobject.h"   // _PyUnicode_InternImmortal()
@@ -707,6 +708,28 @@ makecode(_PyCompile_CodeUnitMetadata *umd, struct assembler *a, PyObject *const_
     return co;
 }
 
+static PyObject *
+make_annotator(_PyCompile_CodeUnitMetadata *umd, struct assembler *a,
+               PyObject *const_cache, PyObject *consts, int maxdepth,
+               int nlocalsplus, int code_flags, PyObject *filename)
+{
+    struct _PyCodeConstructor con;
+    PyObject *data = NULL;
+    if (prepare_code_constructor(umd, a, const_cache, consts, maxdepth,
+                                 nlocalsplus, code_flags, filename, &con) == SUCCESS)
+    {
+        assert(nlocalsplus >= 1 && con.argcount == 1 &&
+               con.posonlyargcount == 1 && con.kwonlyargcount == 0);
+        Py_SETREF(PyTuple_GET_ITEM(con.localsplusnames, 0), Py_NewRef(&_Py_ID(format)));
+        if (finalize_code_constructor(&con, const_cache) == SUCCESS) {
+            data = _PyCode_PackAnnotatorDataIntoTuple(&con);
+        }
+    }
+    clear_code_constructor(&con);
+    return data;
+}
+
+
 // The offset (in code units) of the END_SEND from the SEND in the `yield from` sequence.
 #define END_SEND_OFFSET 6
 
@@ -837,4 +860,19 @@ _PyAssemble_MakeCodeObject(_PyCompile_CodeUnitMetadata *umd, PyObject *const_cac
     }
     assemble_free(&a);
     return co;
+}
+
+PyObject *
+_PyAssemble_MakeAnnotator(_PyCompile_CodeUnitMetadata *umd, PyObject *const_cache,
+                         PyObject *consts, int maxdepth, instr_sequence *instrs,
+                         int nlocalsplus, int code_flags, PyObject *filename)
+{
+    struct assembler a = {0};
+    PyObject *data = NULL;
+    if (assemble_instructions(&a, instrs, umd->u_firstlineno, const_cache) == SUCCESS) {
+        data = make_annotator(umd, &a, const_cache, consts, maxdepth, nlocalsplus,
+                              code_flags, filename);
+    }
+    assemble_free(&a);
+    return data;
 }

@@ -202,6 +202,7 @@ int _PyCodegen_Module(struct _PyCompiler *c, _Py_SourceLocation loc, asdl_stmt_s
 
 int _PyCompile_ConstCacheMergeOne(PyObject *const_cache, PyObject **obj);
 
+PyObject *_PyCompile_AssembleAnnotator(struct _PyCompiler *c);
 PyCodeObject *_PyCompile_OptimizeAndAssemble(struct _PyCompiler *c, int addNone);
 
 Py_ssize_t _PyCompile_DictAddObj(PyObject *dict, PyObject *o);

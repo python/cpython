@@ -1676,6 +1676,30 @@ _PyCompile_OptimizeAndAssemble(compiler *c, int addNone)
     return optimize_and_assemble_code_unit(u, const_cache, code_flags, filename);
 }
 
+PyObject *
+_PyCompile_AssembleAnnotator(compiler *c)
+{
+    int code_flags = compute_code_flags(c);
+    assert(code_flags >= 0);
+    if (_PyCodegen_AddReturnAtEnd(c, 1) < 0) {
+        return NULL;
+    }
+
+    instr_sequence optimized_instrs = {0};
+    int stackdepth, nlocalsplus;
+    PyObject *consts = optimize_code_unit(c->u, c->c_const_cache, &optimized_instrs,
+                                         &stackdepth, &nlocalsplus);
+    PyObject *data = NULL;
+    if (consts != NULL) {
+        data = _PyAssemble_MakeAnnotator(&c->u->u_metadata, c->c_const_cache, consts,
+                                         stackdepth, &optimized_instrs, nlocalsplus,
+                                         code_flags, c->c_filename);
+        Py_DECREF(consts);
+    }
+    PyInstructionSequence_Fini(&optimized_instrs);
+    return data;
+}
+
 PyCodeObject *
 _PyAST_Compile(mod_ty mod, PyObject *filename, PyCompilerFlags *pflags,
                int optimize, PyArena *arena, PyObject *module)
