@@ -1816,6 +1816,20 @@ pysqlite_connection_get_total_changes(PyObject *op, void *Py_UNUSED(closure))
 }
 
 static PyObject *
+pysqlite_connection_get_changes(PyObject *op, void *Py_UNUSED(closure))
+{
+    pysqlite_Connection *self = _pysqlite_Connection_CAST(op);
+    if (!pysqlite_check_connection(self)) {
+        return NULL;
+    }
+#if SQLITE_VERSION_NUMBER >= 3037000
+    return PyLong_FromLongLong(sqlite3_changes64(self->db));
+#else
+    return PyLong_FromLong(sqlite3_changes(self->db));
+#endif
+}
+
+static PyObject *
 pysqlite_connection_get_in_transaction(PyObject *op, void *Py_UNUSED(closure))
 {
     pysqlite_Connection *self = _pysqlite_Connection_CAST(op);
@@ -2675,6 +2689,9 @@ static PyGetSetDef connection_getset[] = {
     {"isolation_level", pysqlite_connection_get_isolation_level,
      pysqlite_connection_set_isolation_level},
     {"total_changes",  pysqlite_connection_get_total_changes, NULL},
+    {"changes",  pysqlite_connection_get_changes, NULL,
+     PyDoc_STR("Number of rows modified, inserted, or deleted by the most "
+               "recently completed INSERT, UPDATE, or DELETE statement.")},
     {"in_transaction", pysqlite_connection_get_in_transaction, NULL},
     {"autocommit",  get_autocommit, set_autocommit},
     {"__text_signature__", get_sig, NULL},
