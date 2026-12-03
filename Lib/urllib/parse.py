@@ -93,13 +93,9 @@ _UNSAFE_URL_BYTES_TO_REMOVE = ['\t', '\r', '\n']
 
 def clear_cache():
     """Clear internal performance caches. Undocumented; some tests want it."""
-    global _STR_QUOTER_SLASH, _STR_QUOTER_EMPTY, _STR_QUOTER_PLUS_EMPTY
     urlsplit.cache_clear()
     _byte_quoter_factory.cache_clear()
-    _str_quoter_table.cache_clear()
-    _STR_QUOTER_SLASH = None
-    _STR_QUOTER_EMPTY = None
-    _STR_QUOTER_PLUS_EMPTY = None
+    _str_quoter.cache_clear()
 
 # Helpers for bytes handling
 # We deliberately require applications that
@@ -1027,23 +1023,18 @@ _ALWAYS_SAFE_STR = ('ABCDEFGHIJKLMNOPQRSTUVWXYZ'
                     'abcdefghijklmnopqrstuvwxyz'
                     '0123456789'
                     '_.-~')
-_ALWAYS_SAFE_SLASH_STR = _ALWAYS_SAFE_STR + '/'
 _ASCII_ENCODINGS = frozenset(('utf-8', 'ascii', 'latin-1'))
 
-def _make_str_quoter_table(safe, plus=False):
+@functools.lru_cache
+def _str_quoter(safe, plus=False):
     safe_set = set(_ALWAYS_SAFE_STR) | set(safe)
+    if plus:
+        safe_set.discard(' ')
     table = {b: f'%{b:02X}' for b in range(128) if chr(b) not in safe_set}
     if plus:
         table[32] = '+'
-    return table
-
-_STR_QUOTER_SLASH = None
-_STR_QUOTER_EMPTY = None
-_STR_QUOTER_PLUS_EMPTY = None
-
-@functools.lru_cache
-def _str_quoter_table(safe, plus=False):
-    return _make_str_quoter_table(safe, plus)
+    safe_chars = ''.join(c for c in safe_set if ord(c) < 128)
+    return safe_chars, table
 
 
 class _Quoter(dict):
@@ -1106,35 +1097,17 @@ def quote(string, safe='/', encoding=None, errors=None):
     By default, encoding='utf-8' (characters are encoded with UTF-8), and
     errors='strict' (unsupported characters raise a UnicodeEncodeError).
     """
-    global _STR_QUOTER_SLASH, _STR_QUOTER_EMPTY
-    if type(string) is str:
+    if isinstance(string, str):
         if not string:
             return string
-        if (string.isascii() and type(safe) is str and
+        if (type(string) is str and string.isascii() and type(safe) is str and
             (encoding is None or
              (type(encoding) is str and encoding in _ASCII_ENCODINGS)) and
             (errors is None or isinstance(errors, str))):
-            if safe == '/':
-                if not string.rstrip(_ALWAYS_SAFE_SLASH_STR):
-                    return string
-                if (table := _STR_QUOTER_SLASH) is None:
-                    table = _STR_QUOTER_SLASH = _make_str_quoter_table('/', False)
-                return string.translate(table)
-            if safe == '':
-                if not string.rstrip(_ALWAYS_SAFE_STR):
-                    return string
-                if (table := _STR_QUOTER_EMPTY) is None:
-                    table = _STR_QUOTER_EMPTY = _make_str_quoter_table('', False)
-                return string.translate(table)
-            return string.translate(_str_quoter_table(safe, False))
-        if encoding is None:
-            encoding = 'utf-8'
-        if errors is None:
-            errors = 'strict'
-        string = string.encode(encoding, errors)
-    elif isinstance(string, str):
-        if not string:
-            return string
+            safe_chars, table = _str_quoter(safe, False)
+            if not string.rstrip(safe_chars):
+                return string
+            return string.translate(table)
         if encoding is None:
             encoding = 'utf-8'
         if errors is None:
@@ -1152,30 +1125,15 @@ def quote_plus(string, safe='', encoding=None, errors=None):
     HTML form values. Plus signs in the original string are escaped unless
     they are included in safe. It also does not have safe default to '/'.
     """
-    global _STR_QUOTER_PLUS_EMPTY
-    if type(string) is str:
-        if not string:
+    if (type(string) is str and string and string.isascii() and
+        type(safe) is str and
+        (encoding is None or
+         (type(encoding) is str and encoding in _ASCII_ENCODINGS)) and
+        (errors is None or isinstance(errors, str))):
+        safe_chars, table = _str_quoter(safe, True)
+        if not string.rstrip(safe_chars):
             return string
-        if (string.isascii() and type(safe) is str and
-            (encoding is None or
-             (type(encoding) is str and encoding in _ASCII_ENCODINGS)) and
-            (errors is None or isinstance(errors, str))):
-            if safe == '':
-                if not string.rstrip(_ALWAYS_SAFE_STR):
-                    return string
-                if (table := _STR_QUOTER_PLUS_EMPTY) is None:
-                    table = _STR_QUOTER_PLUS_EMPTY = _make_str_quoter_table('', True)
-                return string.translate(table)
-            return string.translate(_str_quoter_table(safe, True))
-        has_space = ' ' in string
-        if has_space:
-            safe = safe + (' ' if isinstance(safe, str) else b' ')
-        if encoding is None:
-            encoding = 'utf-8'
-        if errors is None:
-            errors = 'strict'
-        res = quote_from_bytes(string.encode(encoding, errors), safe)
-        return res.replace(' ', '+') if has_space else res
+        return string.translate(table)
     # Check if ' ' in string, where string may either be a str or bytes.  If
     # there are no spaces, the regular quote will produce the right answer.
     if ((isinstance(string, str) and ' ' not in string) or
