@@ -120,17 +120,22 @@ _PyMutex_LockTimed(PyMutex *m, PyTime_t timeout, _PyLockFlags flags)
             _Py_yield();
             spin_count++;
 #ifdef Py_GIL_DISABLED
-            PyTime_t yielded;
-            // silently ignore error: a clock of 0 leaves the spin unchanged
-            (void)PyTime_MonotonicRaw(&yielded);
-            if (last_read != 0 && yielded - last_read > SLOW_YIELD_NS) {
-                spin_disabled_until = _PyTime_Add(yielded, SPIN_DISABLE_NS);
-                spin_count = MAX_SPIN_COUNT;
+            // If the clock failed when the wait started (spin_start is 0),
+            // keep the full spin, as before these limits existed.
+            if (spin_start != 0) {
+                PyTime_t yielded;
+                // silently ignore error: a clock of 0 shortens nothing
+                (void)PyTime_MonotonicRaw(&yielded);
+                if (last_read != 0 && yielded - last_read > SLOW_YIELD_NS) {
+                    spin_disabled_until = _PyTime_Add(yielded,
+                                                      SPIN_DISABLE_NS);
+                    spin_count = MAX_SPIN_COUNT;
+                }
+                else if (yielded - spin_start > MAX_SPIN_NS) {
+                    spin_count = MAX_SPIN_COUNT;
+                }
+                last_read = yielded;
             }
-            else if (yielded - spin_start > MAX_SPIN_NS) {
-                spin_count = MAX_SPIN_COUNT;
-            }
-            last_read = yielded;
 #endif
             continue;
         }
