@@ -1,6 +1,29 @@
 #include "parts.h"
 #include "util.h"
 
+// Test Py_SET_TYPE() and Py_SET_SIZE().
+static PyObject*
+test_set_type_size(PyObject *self, PyObject *Py_UNUSED(ignored))
+{
+    PyObject *obj = PyList_New(0);
+    if (obj == NULL) {
+        return NULL;
+    }
+
+    // Ensure that following tests don't modify the object,
+    // to ensure that Py_DECREF() will not crash.
+    assert(Py_TYPE(obj) == &PyList_Type);
+    assert(Py_SIZE(obj) == 0);
+
+    // bpo-39573: Test Py_SET_TYPE() and Py_SET_SIZE() functions.
+    Py_SET_TYPE(obj, &PyList_Type);
+    Py_SET_SIZE(obj, 0);
+
+    Py_DECREF(obj);
+    Py_RETURN_NONE;
+}
+
+
 static PyObject *
 call_pyobject_print(PyObject *self, PyObject * args)
 {
@@ -501,6 +524,7 @@ is_uniquely_referenced(PyObject *self, PyObject *op)
 
 
 static PyMethodDef test_methods[] = {
+    {"test_set_type_size", test_set_type_size, METH_NOARGS},
     {"call_pyobject_print", call_pyobject_print, METH_VARARGS},
     {"pyobject_print_null", pyobject_print_null, METH_O},
     {"pyobject_print_noref_object", pyobject_print_noref_object, METH_O},
