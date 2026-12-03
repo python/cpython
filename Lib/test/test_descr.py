@@ -3791,6 +3791,8 @@ class ClassPropertiesAndMethods(unittest.TestCase):
         bytearray.__init__(ba, 'abc\xbd\u20ac',
                            encoding='latin1', errors='replace')
         self.assertEqual(ba, b'abc\xbd?')
+        with self.assertRaisesRegex(TypeError, 'takes no keyword arguments'):
+            int.__add__(1, 2, x=1)
 
     @support.skip_if_huge_c_stack()
     @support.skip_wasi_stack_overflow()

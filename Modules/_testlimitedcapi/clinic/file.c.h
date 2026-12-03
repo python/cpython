@@ -2,19 +2,19 @@
 preserve
 [clinic start generated code]*/
 
-PyDoc_STRVAR(_testcapi_pyfile_getline__doc__,
+PyDoc_STRVAR(_testlimitedcapi_pyfile_getline__doc__,
 "pyfile_getline($module, file, n, /)\n"
 "--\n"
 "\n");
 
-#define _TESTCAPI_PYFILE_GETLINE_METHODDEF    \
-    {"pyfile_getline", (PyCFunction)(void(*)(void))_testcapi_pyfile_getline, METH_FASTCALL, _testcapi_pyfile_getline__doc__},
+#define _TESTLIMITEDCAPI_PYFILE_GETLINE_METHODDEF    \
+    {"pyfile_getline", (PyCFunction)(void(*)(void))_testlimitedcapi_pyfile_getline, METH_FASTCALL, _testlimitedcapi_pyfile_getline__doc__},
 
 static PyObject *
-_testcapi_pyfile_getline_impl(PyObject *module, PyObject *file, int n);
+_testlimitedcapi_pyfile_getline_impl(PyObject *module, PyObject *file, int n);
 
 static PyObject *
-_testcapi_pyfile_getline(PyObject *module, PyObject *const *args, Py_ssize_t nargs)
+_testlimitedcapi_pyfile_getline(PyObject *module, PyObject *const *args, Py_ssize_t nargs)
 {
     PyObject *return_value = NULL;
     PyObject *file;
@@ -29,26 +29,26 @@ _testcapi_pyfile_getline(PyObject *module, PyObject *const *args, Py_ssize_t nar
     if (n == -1 && PyErr_Occurred()) {
         goto exit;
     }
-    return_value = _testcapi_pyfile_getline_impl(module, file, n);
+    return_value = _testlimitedcapi_pyfile_getline_impl(module, file, n);
 
 exit:
     return return_value;
 }
 
-PyDoc_STRVAR(_testcapi_pyfile_writeobject__doc__,
+PyDoc_STRVAR(_testlimitedcapi_pyfile_writeobject__doc__,
 "pyfile_writeobject($module, obj, file, flags, /)\n"
 "--\n"
 "\n");
 
-#define _TESTCAPI_PYFILE_WRITEOBJECT_METHODDEF    \
-    {"pyfile_writeobject", (PyCFunction)(void(*)(void))_testcapi_pyfile_writeobject, METH_FASTCALL, _testcapi_pyfile_writeobject__doc__},
+#define _TESTLIMITEDCAPI_PYFILE_WRITEOBJECT_METHODDEF    \
+    {"pyfile_writeobject", (PyCFunction)(void(*)(void))_testlimitedcapi_pyfile_writeobject, METH_FASTCALL, _testlimitedcapi_pyfile_writeobject__doc__},
 
 static PyObject *
-_testcapi_pyfile_writeobject_impl(PyObject *module, PyObject *obj,
-                                  PyObject *file, int flags);
+_testlimitedcapi_pyfile_writeobject_impl(PyObject *module, PyObject *obj,
+                                         PyObject *file, int flags);
 
 static PyObject *
-_testcapi_pyfile_writeobject(PyObject *module, PyObject *const *args, Py_ssize_t nargs)
+_testlimitedcapi_pyfile_writeobject(PyObject *module, PyObject *const *args, Py_ssize_t nargs)
 {
     PyObject *return_value = NULL;
     PyObject *obj;
@@ -65,17 +65,17 @@ _testcapi_pyfile_writeobject(PyObject *module, PyObject *const *args, Py_ssize_t
     if (flags == -1 && PyErr_Occurred()) {
         goto exit;
     }
-    return_value = _testcapi_pyfile_writeobject_impl(module, obj, file, flags);
+    return_value = _testlimitedcapi_pyfile_writeobject_impl(module, obj, file, flags);
 
 exit:
     return return_value;
 }
 
-PyDoc_STRVAR(_testcapi_pyobject_asfiledescriptor__doc__,
+PyDoc_STRVAR(_testlimitedcapi_pyobject_asfiledescriptor__doc__,
 "pyobject_asfiledescriptor($module, obj, /)\n"
 "--\n"
 "\n");
 
-#define _TESTCAPI_PYOBJECT_ASFILEDESCRIPTOR_METHODDEF    \
-    {"pyobject_asfiledescriptor", (PyCFunction)_testcapi_pyobject_asfiledescriptor, METH_O, _testcapi_pyobject_asfiledescriptor__doc__},
-/*[clinic end generated code: output=ea572aaaa01aec7b input=a9049054013a1b77]*/
+#define _TESTLIMITEDCAPI_PYOBJECT_ASFILEDESCRIPTOR_METHODDEF    \
+    {"pyobject_asfiledescriptor", (PyCFunction)_testlimitedcapi_pyobject_asfiledescriptor, METH_O, _testlimitedcapi_pyobject_asfiledescriptor__doc__},
+/*[clinic end generated code: output=a8dca1dc6e356e20 input=a9049054013a1b77]*/
