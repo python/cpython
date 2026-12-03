@@ -174,7 +174,7 @@ mi_page_qsbr_should_delay(mi_page_qsbr_t *page, mi_heap_qsbr_t *heap,
     }
     if (page->goal == 0) {
         if (qsbr != NULL) {
-            qsbr->should_process = true;
+            _Py_set_eval_breaker_bit(qsbr->tstate, _PY_EVAL_PROCESS_DELAYED_BIT);
         }
         if (qsbr == NULL || should_advance_qsbr_for_page(qsbr, page_size)) {
             page->goal = _Py_qsbr_advance(heap->shared);
@@ -263,7 +263,7 @@ mimalloc_collect_qsbr(_PyThreadStateImpl *tstate)
         mi_theap_t *theap = tstate->mimalloc.heaps[i];
         _mi_theap_qsbr_collect_delayed(theap);
         if (theap->qsbr_delayed != NULL) {
-            tstate->qsbr->should_process = true;
+            _Py_set_eval_breaker_bit((PyThreadState *)tstate, _PY_EVAL_PROCESS_DELAYED_BIT);
         }
     }
 }
