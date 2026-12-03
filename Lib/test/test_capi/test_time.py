@@ -1,6 +1,5 @@
 import decimal
 import enum
-import fractions
 import math
 import sys
 import time
