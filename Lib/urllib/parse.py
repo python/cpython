@@ -1023,7 +1023,7 @@ _ALWAYS_SAFE_STR = ('ABCDEFGHIJKLMNOPQRSTUVWXYZ'
                     'abcdefghijklmnopqrstuvwxyz'
                     '0123456789'
                     '_.-~')
-_ASCII_ENCODINGS = frozenset(('utf-8', 'ascii', 'latin-1'))
+_ASCII_ENCODINGS = (None, 'utf-8', 'ascii', 'latin-1')
 
 @functools.lru_cache
 def _str_quoter(safe, plus=False):
@@ -1035,6 +1035,15 @@ def _str_quoter(safe, plus=False):
         table[32] = '+'
     safe_chars = ''.join(c for c in safe_set if ord(c) < 128)
     return safe_chars, table
+
+def _quote_ascii(string, safe, encoding, plus=False):
+    if (isinstance(string, str) and string.isascii() and
+        isinstance(safe, str) and encoding in _ASCII_ENCODINGS):
+        safe_chars, table = _str_quoter(safe, plus)
+        if not string.rstrip(safe_chars):
+            return string
+        return string.translate(table)
+    return None
 
 
 class _Quoter(dict):
@@ -1100,14 +1109,8 @@ def quote(string, safe='/', encoding=None, errors=None):
     if isinstance(string, str):
         if not string:
             return string
-        if (type(string) is str and string.isascii() and type(safe) is str and
-            (encoding is None or
-             (type(encoding) is str and encoding in _ASCII_ENCODINGS)) and
-            (errors is None or isinstance(errors, str))):
-            safe_chars, table = _str_quoter(safe, False)
-            if not string.rstrip(safe_chars):
-                return string
-            return string.translate(table)
+        if (res := _quote_ascii(string, safe, encoding)) is not None:
+            return res
         if encoding is None:
             encoding = 'utf-8'
         if errors is None:
@@ -1125,15 +1128,8 @@ def quote_plus(string, safe='', encoding=None, errors=None):
     HTML form values. Plus signs in the original string are escaped unless
     they are included in safe. It also does not have safe default to '/'.
     """
-    if (type(string) is str and string and string.isascii() and
-        type(safe) is str and
-        (encoding is None or
-         (type(encoding) is str and encoding in _ASCII_ENCODINGS)) and
-        (errors is None or isinstance(errors, str))):
-        safe_chars, table = _str_quoter(safe, True)
-        if not string.rstrip(safe_chars):
-            return string
-        return string.translate(table)
+    if string and (res := _quote_ascii(string, safe, encoding, plus=True)) is not None:
+        return res
     # Check if ' ' in string, where string may either be a str or bytes.  If
     # there are no spaces, the regular quote will produce the right answer.
     if ((isinstance(string, str) and ' ' not in string) or

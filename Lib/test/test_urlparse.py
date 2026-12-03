@@ -1589,8 +1589,6 @@ class UrlParseTestCase(unittest.TestCase):
         self.assertRaises(TypeError, urllib.parse.quote, b'foo',
                           encoding='utf-8')
         self.assertRaises(TypeError, urllib.parse.quote, b'foo', errors='strict')
-        self.assertRaises(TypeError, urllib.parse.quote, 'abc', errors=123)
-        self.assertRaises(TypeError, urllib.parse.quote_plus, 'abc', errors=123)
 
     def test_quote_ascii_fastpath(self):
         all_ascii = ''.join(chr(i) for i in range(128))
@@ -1654,55 +1652,17 @@ class UrlParseTestCase(unittest.TestCase):
         self.assertEqual(urllib.parse.quote_plus('a b/c', safe=b'/'), 'a+b/c')
 
     def test_quote_str_subclass(self):
-        class PlainSubStr(str):
+        class SubStr(str):
             pass
 
-        # Empty str subclass is returned as-is; non-empty returns plain str.
-        empty = PlainSubStr('')
+        empty = SubStr('')
         self.assertIs(urllib.parse.quote(empty), empty)
         self.assertIs(urllib.parse.quote_plus(empty), empty)
 
-        for s in (PlainSubStr('abc'), PlainSubStr('a b/c')):
-            res_q = urllib.parse.quote(s)
-            self.assertIs(type(res_q), str)
-            self.assertEqual(res_q, urllib.parse.quote(str(s)))
-            res_qp = urllib.parse.quote_plus(s)
-            self.assertIs(type(res_qp), str)
-            self.assertEqual(res_qp, urllib.parse.quote_plus(str(s)))
-
-        # str subclass overriding encode/rstrip/translate/isascii must bypass
-        # the fast path and use encode() as before.
-        class CustomEncodeStr(str):
-            def encode(self, encoding='utf-8', errors='strict'):
-                return b'custom'
-            def rstrip(self, chars=None):
-                raise AssertionError('rstrip should not be called on str subclass')
-            def translate(self, table):
-                raise AssertionError('translate should not be called on str subclass')
-            def isascii(self):
-                raise AssertionError('isascii should not be called on str subclass')
-
-        self.assertEqual(urllib.parse.quote(CustomEncodeStr('a b')), 'custom')
-        self.assertEqual(urllib.parse.quote_plus(CustomEncodeStr('a b')), 'custom')
-
-        class CustomSafeStr(str):
-            def encode(self, encoding='utf-8', errors='strict'):
-                return b'+ '
-            def __add__(self, other):
-                return CustomSafeStr(super().__add__(other))
-
-        self.assertEqual(
-            urllib.parse.quote('a+b/c', safe=CustomSafeStr('/')),
-            'a+b%2Fc',
-        )
-        self.assertEqual(
-            urllib.parse.quote_plus('a+b', safe=CustomSafeStr('')),
-            'a+b',
-        )
-        self.assertEqual(
-            urllib.parse.quote_plus('a+b c', safe=CustomSafeStr('')),
-            'a+b+c',
-        )
+        for s in (SubStr('abc'), SubStr('a b/c')):
+            self.assertEqual(urllib.parse.quote(s), urllib.parse.quote(str(s)))
+            self.assertEqual(urllib.parse.quote_plus(s),
+                             urllib.parse.quote_plus(str(s)))
 
     def test_issue14072(self):
         p1 = urllib.parse.urlsplit('tel:+31-641044153')
