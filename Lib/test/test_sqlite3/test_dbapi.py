@@ -1789,6 +1789,25 @@ class ThreadTests(unittest.TestCase):
                 self.assertLess(time.monotonic() - t0,
                                 support.SHORT_TIMEOUT / 2)
 
+    @unittest.skipIf(support.Py_GIL_DISABLED and sqlite.threadsafety != 3,
+                     "the reset is deferred if SQLite is not in serialized mode")
+    def test_dealloc_unfinished_cursor_releases_lock(self):
+        # gh-162919: dropping an unfinished cursor in the thread that uses
+        # the connection resets its statement right away, which releases the
+        # read lock, also if the connection can be used by other threads.
+        self.addCleanup(unlink, TESTFN)
+        with (contextlib.closing(sqlite.connect(TESTFN, timeout=0.1,
+                                                check_same_thread=False)) as c1,
+              contextlib.closing(sqlite.connect(TESTFN, timeout=0.1)) as c2):
+            c1.execute("create table t(x)")
+            c1.executemany("insert into t values(?)", [(i,) for i in range(5)])
+            c1.commit()
+            cur = c1.execute("select x from t")
+            cur.fetchone()
+            del cur
+            c2.execute("insert into t values(5)")
+            c2.commit()
+
 
 class ConstructorTests(unittest.TestCase):
     def test_date(self):

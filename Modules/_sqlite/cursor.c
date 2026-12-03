@@ -168,15 +168,9 @@ cursor_traverse(PyObject *op, visitproc visit, void *arg)
     return 0;
 }
 
-static int
-cursor_clear(PyObject *op)
+static void
+cursor_clear_statement(pysqlite_Cursor *self)
 {
-    pysqlite_Cursor *self = _pysqlite_Cursor_CAST(op);
-    Py_CLEAR(self->connection);
-    pysqlite_set_ref(op, &self->description, NULL);
-    Py_CLEAR(self->row_cast_map);
-    pysqlite_set_ref(op, &self->lastrowid, NULL);
-    pysqlite_set_ref(op, &self->row_factory, NULL);
     if (self->statement) {
         /* Reset the statement if the user has not closed the cursor */
         int rc = stmt_reset(self->statement);
@@ -186,7 +180,58 @@ cursor_clear(PyObject *op)
             PyErr_FormatUnraisable("Exception ignored in cursor_clear()");
         }
     }
+}
 
+#ifdef Py_GIL_DISABLED
+/* Return 1 if the current thread may use the cursor's connection now.  On the
+ * free-threaded build, a cursor can be deallocated by any thread at any point
+ * (see statement.c).  The connection must be open, and either:
+ *
+ * - it is restricted to the current thread (check_same_thread), or
+ *
+ * - SQLite serializes access to the connection and the current thread is the
+ *   last one that used it.  Concurrent use is allowed in that mode, so this
+ *   is not needed for safety; it only makes it unlikely that we wait for the
+ *   connection mutex while another thread holds it (see statement.c).  The
+ *   check is racy: another thread can start using the connection right after
+ *   it.  In multi-thread mode that would be a simultaneous use, which is not
+ *   allowed, so there the reset is always left to a thread that is using the
+ *   connection. */
+static int
+may_use_connection(pysqlite_Cursor *self)
+{
+    pysqlite_Connection *con = self->connection;
+    if (con == NULL || con->db == NULL) {
+        return 0;
+    }
+    unsigned long ident = PyThread_get_thread_ident();
+    if (con->check_same_thread) {
+        return con->thread_ident == ident;
+    }
+    return (sqlite3_threadsafe() == 1 &&
+            sqlite3_db_mutex(con->db) != NULL &&
+            _Py_atomic_load_ulong_relaxed(&con->last_user) == ident);
+}
+#endif
+
+static int
+cursor_clear(PyObject *op)
+{
+    pysqlite_Cursor *self = _pysqlite_Cursor_CAST(op);
+#ifdef Py_GIL_DISABLED
+    if (self->statement && !may_use_connection(self)) {
+        pysqlite_Statement *stmt = self->statement;
+        self->statement = NULL;
+        pysqlite_statement_reset_later(stmt);
+    }
+    cursor_clear_statement(self);
+#endif
+    Py_CLEAR(self->connection);
+    pysqlite_set_ref(op, &self->description, NULL);
+    Py_CLEAR(self->row_cast_map);
+    pysqlite_set_ref(op, &self->lastrowid, NULL);
+    pysqlite_set_ref(op, &self->row_factory, NULL);
+    cursor_clear_statement(self);
     return 0;
 }
 
@@ -813,7 +858,7 @@ _pysqlite_query_execute(pysqlite_Cursor* self, int multiple, PyObject* operation
     self->locked = 1;
 
 #ifdef Py_GIL_DISABLED
-    pysqlite_pending_stmts_finalize(self->connection->pending_stmts);
+    pysqlite_pending_stmts_process(self->connection->pending_stmts);
 #endif
 
     if (multiple) {
@@ -1087,6 +1132,10 @@ pysqlite_cursor_executescript_impl(pysqlite_Cursor *self,
     if (!check_cursor(self)) {
         return NULL;
     }
+
+#ifdef Py_GIL_DISABLED
+    pysqlite_pending_stmts_process(self->connection->pending_stmts);
+#endif
 
     size_t sql_len = strlen(sql_script);
     int max_length = sqlite3_limit(self->connection->db,

@@ -1,5 +1,8 @@
 :mod:`sqlite3`: Fix a stall, lasting until the busy timeout expired, that
 could happen on the :term:`free-threaded build` when a connection was handed
 over to another thread while the first thread held the database lock through
-a different connection.  Deallocating a cached statement no longer waits for
-a thread that is using its connection.
+a different connection.  Fix also a crash on Apple platforms, where SQLite
+runs in multi-thread mode.  Deallocating a statement or an unfinished cursor
+in a thread that may not use the connection at that moment no longer calls
+into SQLite: the work is done the next time the connection executes a
+statement, or when it is closed.
