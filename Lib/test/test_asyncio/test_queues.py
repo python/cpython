@@ -470,6 +470,27 @@ class QueuePutTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sorted([q.get_nowait(), q.get_nowait()]), [3, 4])
         self.assertFalse(q._reserved)
 
+    async def test_put_does_not_overtake_woken_putter(self):
+        q = asyncio.Queue(2)
+        q.put_nowait(0)
+        q.put_nowait(1)
+
+        async def late_put():
+            await asyncio.sleep(0)
+            await q.put('B')
+
+        put_a = asyncio.create_task(q.put('A'))
+        await asyncio.sleep(0)
+        put_b = asyncio.create_task(late_put())
+        await asyncio.sleep(0)
+
+        q.get_nowait()
+        q.get_nowait()
+        self.assertFalse(q.full())
+        await asyncio.gather(put_a, put_b)
+        self.assertEqual([q.get_nowait(), q.get_nowait()], ['A', 'B'])
+        self.assertFalse(q._reserved)
+
     async def test_put_order_with_many_putters(self):
         # gh-83055: items must be got in the order put() was called.
         q = asyncio.Queue(3)

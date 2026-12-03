@@ -149,7 +149,9 @@ class Queue(mixins._LoopBoundMixin):
 
         Raises QueueShutDown if the queue has been shut down.
         """
-        while self.full():
+        wait = bool(self._reserved)
+        while wait or self.full():
+            wait = False
             if self._is_shutdown:
                 raise QueueShutDown
             putter = self._get_loop().create_future()
@@ -175,7 +177,10 @@ class Queue(mixins._LoopBoundMixin):
             finally:
                 self._own_putters.discard(putter)
             self._reserved.discard(putter)
-        return self.put_nowait(item)
+        result = self.put_nowait(item)
+        if self._putters:
+            self._wakeup_next_putter()
+        return result
 
     def put_nowait(self, item):
         """Put an item into the queue without blocking.
