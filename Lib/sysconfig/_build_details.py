@@ -389,8 +389,8 @@ class BuildDetailsV1(SchemaBase, schema=(1, 0)):
         data.language = LanguageV1(
             version=sysconfig.get_python_version(),
             # XXX: Workaround for cross compilation — build version_info from
-            #      pathlevel.h. Ideally this should be split into a separate API
-            #      (eg. from_data).
+            #      patchlevel.h. Ideally this should be split into a separate
+            #      API (eg. from_data).
             version_info=version_info,
             #version_info=VersionInfo.from_object(sys.version_info),
         )
