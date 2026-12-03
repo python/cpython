@@ -840,6 +840,9 @@ Timeouts
 
     .. versionadded:: 3.11
 
+    .. versionchanged:: next
+       Raises :exc:`ValueError` if *delay* is :data:`~math.nan`.
+
 .. function:: timeout_at(when)
 
    Similar to :func:`asyncio.timeout`, except *when* is the absolute time
@@ -859,6 +862,9 @@ Timeouts
           print("This statement will run regardless.")
 
    .. versionadded:: 3.11
+
+   .. versionchanged:: next
+      Raises :exc:`ValueError` if *when* is :data:`~math.nan`.
 
 .. function:: wait_for(fut, timeout)
    :async:

@@ -1,0 +1,3 @@
+Raise :exc:`ValueError` if the deadline of :func:`asyncio.timeout`,
+:func:`asyncio.timeout_at` or :meth:`asyncio.Timeout.reschedule` is a NaN,
+matching :func:`asyncio.sleep`.

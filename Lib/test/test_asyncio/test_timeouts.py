@@ -80,6 +80,16 @@ class TimeoutTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(cm.expired())
         self.assertIsNone(cm.when())
 
+    async def test_timeout_nan(self):
+        with self.assertRaisesRegex(ValueError, "NaN"):
+            async with asyncio.timeout(float("nan")):
+                pass
+
+    async def test_timeout_at_nan(self):
+        with self.assertRaisesRegex(ValueError, "NaN"):
+            async with asyncio.timeout_at(float("nan")):
+                pass
+
     async def test_timeout_zero(self):
         loop = asyncio.get_running_loop()
         t0 = loop.time()
@@ -243,6 +253,9 @@ class TimeoutTests(unittest.IsolatedAsyncioTestCase):
         cm.reschedule(deadline2)
         self.assertEqual(cm.when(), deadline2)
         cm.reschedule(None)
+        self.assertIsNone(cm.when())
+        with self.assertRaisesRegex(ValueError, "NaN"):
+            cm.reschedule(float("nan"))
         self.assertIsNone(cm.when())
 
         task.cancel()

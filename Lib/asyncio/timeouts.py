@@ -1,4 +1,5 @@
 import enum
+import math
 
 from types import TracebackType
 
@@ -54,6 +55,8 @@ class Timeout:
             raise RuntimeError(
                 f"Cannot change state of {self._state.value} Timeout",
             )
+        if when is not None and math.isnan(when):
+            raise ValueError("Invalid deadline: NaN (not a number)")
 
         self._when = when
 
