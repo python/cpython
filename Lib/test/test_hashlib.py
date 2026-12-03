@@ -381,7 +381,7 @@ class HashLibTestCase(unittest.TestCase):
     def test_name_attribute_without_nid(self):
         # OpenSSL 3 provider digest without NID.
         # See https://github.com/python/cpython/issues/162712.
-        h = _hashlib.new("SHA256-192")
+        h = hashlib.new("SHA256-192")
         self.assertNotEqual(h.name, "undefined")
         self.assertEqual(h.name, h.name.lower())
         self.assertEqual(hashlib.new(h.name).name, h.name)
