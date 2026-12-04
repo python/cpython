@@ -2651,7 +2651,8 @@ dummy_func(
             PyObject *dict_o = PyStackRef_AsPyObjectBorrow(dict);
             PyObject *update_o = PyStackRef_AsPyObjectBorrow(update);
 
-            if (_PyEval_MergeKwargs(tstate, callable_o, dict_o, update_o) < 0) {
+            int err = _PyEval_MergeKwargs(tstate, callable_o, dict_o, update_o);
+            if (err < 0) {
                 ERROR_NO_POP();
             }
             u = update;
@@ -5626,9 +5627,14 @@ dummy_func(
             }
             PyObject *kwargs_o = PyStackRef_AsPyObjectBorrow(kwargs);
             if (kwargs_o != NULL && !PyDict_CheckExact(kwargs_o)) {
-                PyObject *dict_o = _PyEval_KwargsToDict(
-                    tstate, PyStackRef_AsPyObjectBorrow(func), kwargs_o);
+                PyObject *dict_o = PyDict_New();
                 if (dict_o == NULL) {
+                    ERROR_NO_POP();
+                }
+                int err = _PyEval_MergeKwargs(
+                    tstate, PyStackRef_AsPyObjectBorrow(func), dict_o, kwargs_o);
+                if (err < 0) {
+                    Py_DECREF(dict_o);
                     ERROR_NO_POP();
                 }
                 _PyStackRef temp = kwargs;

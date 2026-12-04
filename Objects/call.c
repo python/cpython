@@ -220,8 +220,22 @@ _PyObject_MakeTpCall(PyThreadState *tstate, PyObject *callable,
     }
 
     PyObject *kwdict;
-    if (keywords == NULL || PyDict_Check(keywords)) {
-        kwdict = keywords;
+    if (keywords == NULL) {
+        kwdict = NULL;
+    }
+    else if (PyDict_Check(keywords)) {
+        /* Pass tp_call a copy of the dict so that the callee cannot
+           mutate the caller's dict. */
+        if (PyDict_GET_SIZE(keywords)) {
+            kwdict = PyDict_Copy(keywords);
+            if (kwdict == NULL) {
+                Py_DECREF(argstuple);
+                return NULL;
+            }
+        }
+        else {
+            keywords = kwdict = NULL;
+        }
     }
     else {
         if (PyTuple_GET_SIZE(keywords)) {

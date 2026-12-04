@@ -3511,22 +3511,6 @@ _PyEval_MergeKwargs(PyThreadState *tstate, PyObject *func,
     return 0;
 }
 
-/* Return a new exact dict with the items of the mapping 'kwargs',
-   raising the same TypeError as DICT_MERGE on failure. */
-PyObject *
-_PyEval_KwargsToDict(PyThreadState *tstate, PyObject *func, PyObject *kwargs)
-{
-    PyObject *dict = PyDict_New();
-    if (dict == NULL) {
-        return NULL;
-    }
-    if (_PyEval_MergeKwargs(tstate, func, dict, kwargs) < 0) {
-        Py_DECREF(dict);
-        return NULL;
-    }
-    return dict;
-}
-
 void
 _PyEval_FormatExcCheckArg(PyThreadState *tstate, PyObject *exc,
                           const char *format_str, PyObject *obj)
