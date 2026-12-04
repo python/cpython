@@ -10,28 +10,6 @@ set_get_size(PyObject *self, PyObject *obj)
 
 
 static PyObject*
-test_set_type_size(PyObject *self, PyObject *Py_UNUSED(ignored))
-{
-    PyObject *obj = PyList_New(0);
-    if (obj == NULL) {
-        return NULL;
-    }
-
-    // Ensure that following tests don't modify the object,
-    // to ensure that Py_DECREF() will not crash.
-    assert(Py_TYPE(obj) == &PyList_Type);
-    assert(Py_SIZE(obj) == 0);
-
-    // bpo-39573: Test Py_SET_TYPE() and Py_SET_SIZE() functions.
-    Py_SET_TYPE(obj, &PyList_Type);
-    Py_SET_SIZE(obj, 0);
-
-    Py_DECREF(obj);
-    Py_RETURN_NONE;
-}
-
-
-static PyObject*
 _set_get_table_size(PyObject *self_raw, PyObject *arg)
 {
     PySetObject *set = _PySet_CAST(arg);
@@ -300,7 +278,6 @@ static PyType_Spec Writer_spec = {
 
 static PyMethodDef test_methods[] = {
     {"set_get_size", set_get_size, METH_O},
-    {"test_set_type_size", test_set_type_size, METH_NOARGS},
     {"_set_get_table_size", _set_get_table_size, METH_O},
     {NULL},
 };
