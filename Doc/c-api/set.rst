@@ -294,7 +294,10 @@ See also the :c:func:`PySet_New` and :c:func:`PyFrozenSet_New` functions.
    Similar to :c:func:`PySetBuilder_Add`, but :term:`steal` the *item*
    reference.
 
-   The *item* reference is always stolen, even on error
+   The caller must hold a strong reference to *item*.
+   Both on success and on error, this reference is transferred to the builder;
+   the caller must not use it after the call.
+   (To clarify: on error, the reference is "lost".)
 
 .. c:function:: int PySetBuilder_Update(PySetBuilder *builder, PyObject *iterable)
 
@@ -322,4 +325,7 @@ See also the :c:func:`PySet_New` and :c:func:`PyFrozenSet_New` functions.
    Similar to :c:func:`PySetBuilder_UpdateArray`, but :term:`steal`
    references instead of copying references.
 
-   The *items* references are always stolen, even on error
+   The caller must hold a strong reference to each item in *item*.
+   Both on success and on error, these references are transferred to the builder;
+   the caller must not use them after the call.
+   (To clarify: on error, the references are "lost".)
