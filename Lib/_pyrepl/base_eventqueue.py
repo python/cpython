@@ -44,7 +44,7 @@ class BaseEventQueue:
         self.buf = bytearray()
         try:
             default = float(os.environ.get("PYREPL_ESC_TIMEOUT", ESC_TIMEOUT_DEFAULT))
-        except ValueError, OverflowError:
+        except (ValueError, OverflowError):
             default = ESC_TIMEOUT_DEFAULT
         if not 0 <= default < float("inf"):
             default = ESC_TIMEOUT_DEFAULT
