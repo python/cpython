@@ -2991,12 +2991,14 @@ BUILD_SCRIPTS_DIR=build/scripts-$(VERSION)
 SCRIPT_IDLE=$(BUILD_SCRIPTS_DIR)/idle$(VERSION)
 SCRIPT_PYDOC=$(BUILD_SCRIPTS_DIR)/pydoc$(VERSION)
 
-$(SCRIPT_IDLE): $(srcdir)/Tools/scripts/idle3 $(srcdir)/Misc/relocatable-script-header.in
+$(SCRIPT_IDLE) $(SCRIPT_PYDOC): Makefile $(srcdir)/Misc/relocatable-script-header.in
+
+$(SCRIPT_IDLE): $(srcdir)/Tools/scripts/idle3
 	@$(MKDIR_P) $(BUILD_SCRIPTS_DIR)
 	($(BIN_SCRIPT_HEADER); sed 1d $(srcdir)/Tools/scripts/idle3) > $@
 	@chmod +x $@
 
-$(SCRIPT_PYDOC): $(srcdir)/Tools/scripts/pydoc3 $(srcdir)/Misc/relocatable-script-header.in
+$(SCRIPT_PYDOC): $(srcdir)/Tools/scripts/pydoc3
 	@$(MKDIR_P) $(BUILD_SCRIPTS_DIR)
 	($(BIN_SCRIPT_HEADER); sed 1d $(srcdir)/Tools/scripts/pydoc3) > $@
 	@chmod +x $@
