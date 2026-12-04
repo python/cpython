@@ -923,6 +923,9 @@ Timeouts
       Implemented using :func:`asyncio.timeout`, a coroutine passed as *fut*
       is no longer wrapped in a :class:`Task` when *timeout* is positive.
 
+   .. versionchanged:: next
+      Raises :exc:`ValueError` if *timeout* is :data:`~math.nan`.
+
 
 Waiting primitives
 ==================
@@ -983,6 +986,9 @@ Waiting primitives
 
    .. versionchanged:: 3.12
       Added support for generators yielding tasks.
+
+   .. versionchanged:: next
+      Raises :exc:`ValueError` if *timeout* is :data:`~math.nan`.
 
 
 .. function:: as_completed(fs, *, timeout=None)
@@ -1049,6 +1055,9 @@ Waiting primitives
    .. versionchanged:: 3.13
       The result can now be used as either an :term:`asynchronous iterator`
       or as a plain :term:`iterator` (previously it was only a plain iterator).
+
+   .. versionchanged:: next
+      Raises :exc:`ValueError` if *timeout* is :data:`~math.nan`.
 
 
 Running in threads

@@ -4,6 +4,7 @@
 
 import collections
 import enum
+import math
 import warnings
 try:
     import ssl
@@ -278,13 +279,13 @@ class SSLProtocol(protocols.BufferedProtocol):
 
         if ssl_handshake_timeout is None:
             ssl_handshake_timeout = constants.SSL_HANDSHAKE_TIMEOUT
-        elif ssl_handshake_timeout <= 0:
+        elif ssl_handshake_timeout <= 0 or math.isnan(ssl_handshake_timeout):
             raise ValueError(
                 f"ssl_handshake_timeout should be a positive number, "
                 f"got {ssl_handshake_timeout}")
         if ssl_shutdown_timeout is None:
             ssl_shutdown_timeout = constants.SSL_SHUTDOWN_TIMEOUT
-        elif ssl_shutdown_timeout <= 0:
+        elif ssl_shutdown_timeout <= 0 or math.isnan(ssl_shutdown_timeout):
             raise ValueError(
                 f"ssl_shutdown_timeout should be a positive number, "
                 f"got {ssl_shutdown_timeout}")

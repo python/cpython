@@ -207,6 +207,9 @@ Running and stopping the loop
    .. versionchanged:: 3.12
       Added the *timeout* parameter.
 
+   .. versionchanged:: next
+      Raises :exc:`ValueError` if *timeout* is :data:`~math.nan`.
+
 Scheduling callbacks
 ^^^^^^^^^^^^^^^^^^^^
 
@@ -590,6 +593,10 @@ Opening network connections
    .. versionchanged:: 3.16
       Raises a ``ValueError`` if ``ssl.check_hostname`` is ``True``
       and ``server_hostname`` is not supplied.
+
+   .. versionchanged:: next
+      Raises :exc:`ValueError` if *happy_eyeballs_delay*,
+      *ssl_handshake_timeout* or *ssl_shutdown_timeout* is :data:`~math.nan`.
 
    .. seealso::
 

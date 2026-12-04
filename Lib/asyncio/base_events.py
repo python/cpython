@@ -610,6 +610,8 @@ class BaseEventLoop(events.AbstractEventLoop):
         be given to finish joining. The default value is None, which means
         that the executor will be given an unlimited amount of time.
         """
+        if timeout is not None and math.isnan(timeout):
+            raise ValueError("Invalid timeout: NaN (not a number)")
         self._executor_shutdown_called = True
         if self._default_executor is None:
             return
@@ -1119,6 +1121,9 @@ class BaseEventLoop(events.AbstractEventLoop):
 
         if sock is not None:
             _check_ssl_socket(sock)
+
+        if happy_eyeballs_delay is not None and math.isnan(happy_eyeballs_delay):
+            raise ValueError("happy_eyeballs_delay cannot be NaN")
 
         if happy_eyeballs_delay is not None and interleave is None:
             # If using happy eyeballs, default to interleave addresses by family

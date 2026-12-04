@@ -1,7 +1,11 @@
-Raise :exc:`ValueError` if the deadline of :func:`asyncio.timeout`,
-:func:`asyncio.timeout_at`, :class:`asyncio.Timeout` or
-:meth:`asyncio.Timeout.reschedule` is a NaN, matching :func:`asyncio.sleep`.
-:meth:`loop.call_at() <asyncio.loop.call_at>` and
-:meth:`loop.call_later() <asyncio.loop.call_later>` now also raise
-:exc:`ValueError` for a NaN, instead of the event loop failing later in
-:meth:`selectors.BaseSelector.select`.
+Raise :exc:`ValueError` if a timeout or delay passed to :mod:`asyncio` is a
+NaN, matching :func:`asyncio.sleep`. This covers :func:`asyncio.timeout`,
+:func:`asyncio.timeout_at`, :class:`asyncio.Timeout`,
+:meth:`asyncio.Timeout.reschedule`, :func:`asyncio.wait_for`,
+:func:`asyncio.wait`, :func:`asyncio.as_completed`,
+:meth:`loop.call_at() <asyncio.loop.call_at>`,
+:meth:`loop.call_later() <asyncio.loop.call_later>`,
+:meth:`loop.shutdown_default_executor()
+<asyncio.loop.shutdown_default_executor>`, and the *happy_eyeballs_delay*,
+*ssl_handshake_timeout* and *ssl_shutdown_timeout* parameters. Previously a
+NaN made the event loop fail later, far from the call that passed it.

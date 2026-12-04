@@ -280,6 +280,18 @@ class BaseEventLoopTests(test_utils.TestCase):
         finally:
             event.set()
 
+    def test_shutdown_default_executor_nan_timeout(self):
+        self.loop._process_events = mock.Mock()
+        executor = mock.Mock(spec=concurrent.futures.ThreadPoolExecutor)
+        self.loop._default_executor = executor
+        with self.assertRaisesRegex(ValueError, "NaN"):
+            self.loop.run_until_complete(
+                self.loop.shutdown_default_executor(timeout=float("nan")))
+        # The executor is left alone, and can still be shut down.
+        executor.shutdown.assert_not_called()
+        self.assertFalse(self.loop._executor_shutdown_called)
+        self.loop._default_executor = None
+
     def test_call_soon(self):
         def cb():
             pass
@@ -1171,6 +1183,16 @@ class BaseEventLoopTests(test_utils.TestCase):
             transport.close()
             test_utils.run_briefly(loop)  # allow transport to close
             loop.close()
+
+    def test_create_connection_happy_eyeballs_nan_delay(self):
+        self.loop._process_events = mock.Mock()
+        self.loop.getaddrinfo = mock.Mock()
+        coro = self.loop.create_connection(
+            asyncio.Protocol, 'example.com', 80,
+            happy_eyeballs_delay=float("nan"))
+        with self.assertRaisesRegex(ValueError, "NaN"):
+            self.loop.run_until_complete(coro)
+        self.loop.getaddrinfo.assert_not_called()
 
     @patch_socket
     def test_create_connection_happy_eyeballs_ipv4_only(self, m_socket):
