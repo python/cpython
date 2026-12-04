@@ -236,8 +236,8 @@ See also the :c:func:`PySet_New` and :c:func:`PyFrozenSet_New` functions.
 
    A :class:`set` or :class:`frozenset` builder object.
 
-   The API is **not thread safe**. To share a builder with multiple threads, a
-   critical section or a lock is needed.
+   The API is **not thread safe**. To share a builder with multiple threads,
+   external synchronization is needed.
 
    The instance must be destroyed by :c:func:`PySetBuilder_Finish` on
    success, or :c:func:`PySetBuilder_Discard` on error.
@@ -261,8 +261,8 @@ See also the :c:func:`PySet_New` and :c:func:`PyFrozenSet_New` functions.
 
 .. c:function:: PyObject* PySetBuilder_Finish(PySetBuilder *builder)
 
-   Finish a :c:type:`PySetBuilder` created by
-   :c:func:`PySetBuilder_CreateFrozenSet`.
+   Finish a :c:type:`PySetBuilder` created by :c:func:`PySetBuilder_CreateSet`
+   or :c:func:`PySetBuilder_CreateFrozenSet`.
 
    On success, return a :class:`set` object (if
    :c:func:`PySetBuilder_CreateSet` was used) or a :class:`frozenset` object
@@ -274,7 +274,8 @@ See also the :c:func:`PySet_New` and :c:func:`PyFrozenSet_New` functions.
 
 .. c:function:: void PySetBuilder_Discard(PySetBuilder *builder)
 
-   Discard a :c:type:`PySetBuilder` created by :c:func:`PySetBuilder_CreateFrozenSet`.
+   Discard a :c:type:`PySetBuilder` created by :c:func:`PySetBuilder_CreateSet`
+   or :c:func:`PySetBuilder_CreateFrozenSet`.
 
    Do nothing if *builder* is ``NULL``.
 
@@ -292,6 +293,8 @@ See also the :c:func:`PySet_New` and :c:func:`PyFrozenSet_New` functions.
 
    Similar to :c:func:`PySetBuilder_Add`, but :term:`steal` the *item*
    reference.
+
+   The *item* reference is always stolen, even on error
 
 .. c:function:: int PySetBuilder_Update(PySetBuilder *builder, PyObject *iterable)
 
@@ -318,3 +321,5 @@ See also the :c:func:`PySet_New` and :c:func:`PyFrozenSet_New` functions.
 
    Similar to :c:func:`PySetBuilder_UpdateArray`, but :term:`steal`
    references instead of copying references.
+
+   The *items* references are always stolen, even on error
