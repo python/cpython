@@ -2228,7 +2228,7 @@ symtable_visit_stmt(struct symtable *st, stmt_ty s)
             long cur = symtable_lookup(st, name);
             if (cur < 0)
                 return 0;
-            if (cur & (DEF_PARAM | DEF_LOCAL | USE | DEF_ANNOT)) {
+            if (cur & (DEF_BOUND | USE | DEF_ANNOT)) {
                 const char* msg;
                 if (cur & DEF_PARAM) {
                     msg = GLOBAL_PARAM;
@@ -2236,7 +2236,7 @@ symtable_visit_stmt(struct symtable *st, stmt_ty s)
                     msg = GLOBAL_AFTER_USE;
                 } else if (cur & DEF_ANNOT) {
                     msg = GLOBAL_ANNOT;
-                } else {  /* DEF_LOCAL */
+                } else {  /* DEF_LOCAL or DEF_IMPORT */
                     msg = GLOBAL_AFTER_ASSIGN;
                 }
                 PyErr_Format(PyExc_SyntaxError,
@@ -2261,7 +2261,7 @@ symtable_visit_stmt(struct symtable *st, stmt_ty s)
             long cur = symtable_lookup(st, name);
             if (cur < 0)
                 return 0;
-            if (cur & (DEF_PARAM | DEF_LOCAL | USE | DEF_ANNOT)) {
+            if (cur & (DEF_BOUND | USE | DEF_ANNOT)) {
                 const char* msg;
                 if (cur & DEF_PARAM) {
                     msg = NONLOCAL_PARAM;
@@ -2269,7 +2269,7 @@ symtable_visit_stmt(struct symtable *st, stmt_ty s)
                     msg = NONLOCAL_AFTER_USE;
                 } else if (cur & DEF_ANNOT) {
                     msg = NONLOCAL_ANNOT;
-                } else {  /* DEF_LOCAL */
+                } else {  /* DEF_LOCAL or DEF_IMPORT */
                     msg = NONLOCAL_AFTER_ASSIGN;
                 }
                 PyErr_Format(PyExc_SyntaxError, msg, name);
