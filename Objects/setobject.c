@@ -3419,8 +3419,8 @@ PySetBuilder_Update(PySetBuilder *builder, PyObject *iterable)
 // Force inlining to optimize "if (steal)" at build time
 static inline Py_ALWAYS_INLINE int
 setbuilder_update_array(PySetBuilder *builder,
-                             PyObject *const *items, Py_ssize_t nitem,
-                             int steal)
+                        PyObject *const *items, Py_ssize_t nitem,
+                        int steal)
 {
     if (nitem < 0) {
         PyErr_SetString(PyExc_ValueError, "nitem must be >= 0");

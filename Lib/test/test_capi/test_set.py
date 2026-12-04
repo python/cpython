@@ -2,6 +2,7 @@ import gc
 import threading
 import unittest
 
+from test import support
 from test.support import import_helper
 from test.support import threading_helper
 
@@ -10,6 +11,9 @@ from test.support import threading_helper
 _testcapi = import_helper.import_module('_testcapi')
 _testlimitedcapi = import_helper.import_module('_testlimitedcapi')
 _testinternalcapi = import_helper.import_module('_testinternalcapi')
+
+
+PySet_MINSIZE = _testcapi.PySet_MINSIZE
 
 
 class set_subclass(set):
@@ -278,7 +282,6 @@ class TestInternalCAPI(BaseSetTests, unittest.TestCase):
 
 
 class BaseSetBuilderTests:
-    PySet_MINSIZE = _testcapi.PySet_MINSIZE
     UNHASHABLE = [1, 2, 3]
     SET_TYPE = None
 
@@ -309,12 +312,11 @@ class BaseSetBuilderTests:
                 result = builder.finish()
                 self.assertEqual(result, self.SET_TYPE())
                 self.assertEqual(_set_get_table_size(result),
-                                 self.PySet_MINSIZE)
+                                 PySet_MINSIZE)
 
     def test_get_table_set(self):
         # Test size parameter of PySetBuilder_CreateSet()
         # or PySetBuilder_CreateFrozenSet()
-        PySet_MINSIZE = self.PySet_MINSIZE
 
         def check_table_size(size, table_size):
             builder = self.create_builder(size)
@@ -331,7 +333,7 @@ class BaseSetBuilderTests:
         return tuple(object() for _ in range(nitem))
 
     def check_add_method(self, add_method):
-        items = self.create_items(self.PySet_MINSIZE * 2 - 1)
+        items = self.create_items(PySet_MINSIZE * 2 - 1)
         for prealloc in (0, len(items) // 2, len(items), len(items) * 10):
             with self.subTest(prealloc=prealloc):
                 builder = self.create_builder()
@@ -348,6 +350,22 @@ class BaseSetBuilderTests:
             add(self.UNHASHABLE)
         self.set_equal(builder.finish(), 'abc')
 
+        # Inject MemoryError
+        builder = self.create_builder(0)
+        add = getattr(builder, add_method)
+        added = 0
+        with self.assertRaises(MemoryError):
+            with support.inject_memory_error_cm():
+                for item in items:
+                    add(item)
+                    added += 1
+        result = builder.finish()
+        # Tolerate off-by-one error: MemoryError can be raised after add(item)
+        # and before "added += 1"
+        expected = (self.SET_TYPE(items[:added]),
+                    self.SET_TYPE(items[:added + 1]))
+        self.assertIn(result, expected)
+
     def test_add(self):
         # Test PySetBuilder_Add()
         self.check_add_method('add')
@@ -357,9 +375,9 @@ class BaseSetBuilderTests:
         self.check_add_method('add_steal')
 
     def check_update_method(self, update_method):
-        items = self.create_items(self.PySet_MINSIZE - 1)
-        items2 = self.create_items(self.PySet_MINSIZE - 1)
-        common = self.create_items(self.PySet_MINSIZE - 1)
+        items = self.create_items(PySet_MINSIZE - 1)
+        items2 = self.create_items(PySet_MINSIZE - 1)
+        common = self.create_items(PySet_MINSIZE - 1)
         expected = set(items) | set(items2) | set(common)
         total = len(expected)
         self.assertEqual(total, len(items) + len(items2) + len(common))
@@ -389,6 +407,23 @@ class BaseSetBuilderTests:
                     update(items_error)
                 self.set_equal(builder.finish(), expected)
 
+        # Inject MemoryError
+        many_items = self.create_items(1024)
+        builder = self.create_builder(0)
+        update = getattr(builder, update_method)
+        with self.assertRaises(MemoryError):
+            with support.inject_memory_error_cm():
+                update(many_items)
+        if update_method != 'update':
+            self.set_equal(builder.finish(), ())
+        else:
+            # On error, PySetBuilder_Update() doesn't remove added items.
+            # It starts by filling the smalltable before trying to allocate
+            # a table on the heap memory.
+            result = builder.finish()
+            self.assertGreater(len(result), 0, result)
+            self.assertLess(len(result), PySet_MINSIZE, result)
+
     def test_update(self):
         # Test PySetBuilder_Update()
         self.check_update_method('update')
@@ -401,7 +436,7 @@ class BaseSetBuilderTests:
         # Test PySetBuilder_UpdateArraySteal()
         self.check_update_method('update_array_steal')
 
-    def test_finish(self):
+    def test_finish_gc_track(self):
         # Test PySetBuilder_Finish(): only track a frozenset object in the GC
         # if at least one item is tracked by the GC, but always track set
         # objects in the GC.
@@ -444,7 +479,7 @@ class BaseSetBuilderTests:
         builder.update([1])
         result = builder.finish()
         self.set_equal(result, [1])
-        self.assertEqual(_set_get_table_size(result), self.PySet_MINSIZE)
+        self.assertEqual(_set_get_table_size(result), PySet_MINSIZE)
 
         items = self.create_items(127)
         builder = self.create_builder(len(items) * 100)
