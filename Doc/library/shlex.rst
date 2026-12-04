@@ -127,7 +127,8 @@ The :mod:`!shlex` module defines the following class:
    object.  The initialization argument, if present, specifies where to read
    characters from.  It must be a file-/stream-like object with
    :meth:`~io.TextIOBase.read` and :meth:`~io.TextIOBase.readline` methods, or
-   a string.  If no argument is given, input will be taken from ``sys.stdin``.
+   a string or a file-like object or bytes.  If no argument is given, input
+   will be taken from ``sys.stdin``.
    The second optional argument is a filename string, which sets the initial
    value of the :attr:`~shlex.infile` attribute.  If the *instream*
    argument is omitted or equal to ``sys.stdin``, this second argument

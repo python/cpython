@@ -1,2 +1,2 @@
-Support shlex parsing byte streams for posix=False or whitespace_split=True.
-Removes the limitation that bytes are not supported by shlex split/quote.
+Support :class:`~shlex.shlex` parsing byte streams for posix=False or whitespace_split=True.
+Removes the limitation that bytes are not supported by shlex :func:`quote` and :func:`split`.
