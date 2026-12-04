@@ -294,6 +294,18 @@ class ShlexTest(unittest.TestCase):
         # white space
         self.assertEqual(list(s), ['a', '&&', 'b', '||', 'c'])
 
+    def testPunctuationWithWhitespaceSplitBytes(self):
+        """Test that with whitespace_split, behaviour is as expected with bytes"""
+        s = shlex.shlex(b'a  && b  ||  c', punctuation_chars=b'&')
+        # whitespace_split is False, so splitting will be based on
+        # punctuation_chars
+        self.assertEqual(list(s), [b'a', b'&&', b'b', b'|', b'|', b'c'])
+        s = shlex.shlex(b'a  && b  ||  c', punctuation_chars=b'&')
+        s.whitespace_split = True
+        # whitespace_split is True, so splitting will be based on
+        # white space
+        self.assertEqual(list(s), [b'a', b'&&', b'b', b'||', b'c'])
+
     def testPunctuationWithPosix(self):
         """Test that punctuation_chars and posix behave correctly together."""
         # see Issue #29132
@@ -333,17 +345,21 @@ class ShlexTest(unittest.TestCase):
         unsafe = '"`$\\!' + unicode_sample
 
         self.assertEqual(shlex.quote(''), "''")
+        self.assertEqual(shlex.quote(b''), b"''")
         self.assertEqual(shlex.quote(None), "''")
         self.assertEqual(shlex.quote(safeunquoted), safeunquoted)
+        self.assertEqual(shlex.quote(safeunquoted.encode()), safeunquoted.encode())
         self.assertEqual(shlex.quote('test file name'), "'test file name'")
+        self.assertEqual(shlex.quote(b'test file name'), b"'test file name'")
         for u in unsafe:
             self.assertEqual(shlex.quote('test%sname' % u),
                              "'test%sname'" % u)
+            self.assertEqual(shlex.quote(b'test%sname' % u.encode()),
+                             b"'test%sname'" % u.encode())
         for u in unsafe:
             self.assertEqual(shlex.quote("test%s'name'" % u),
                              "'test%s'\"'\"'name'\"'\"''" % u)
         self.assertRaises(TypeError, shlex.quote, 42)
-        self.assertRaises(TypeError, shlex.quote, b"abc")
 
     def testForceQuote(self):
         self.assertEqual(shlex.quote("spam"), "spam")
@@ -457,14 +473,14 @@ class ShlexTest(unittest.TestCase):
         s = shlex.shlex("line 1\nline 2", infile=infile_label)
         list(s)
         result = s.error_leader()
-        self.assertEqual(result, f'"{infile_label}", line 2: ')
+        self.assertEqual(result, f"'{infile_label}', line 2: ")
 
     def testErrorLeaderOverrides(self):
         s = shlex.shlex("foo", infile="original.sh")
         infile_label_override = "override.sh"
         lineno_override = 42
         result = s.error_leader(infile=infile_label_override, lineno=lineno_override)
-        self.assertEqual(result, f'"{infile_label_override}", line {lineno_override}: ')
+        self.assertEqual(result, f"'{infile_label_override}', line {lineno_override}: ")
 
     def testNoClosingQuotation(self):
         s = shlex.shlex('"foo')

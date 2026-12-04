@@ -8,7 +8,7 @@
 # changes to tokenize more like Posix shells by Vinay Sajip, July 2016.
 
 import sys
-from io import StringIO
+from io import StringIO, BytesIO
 
 __all__ = ["shlex", "split", "quote", "join"]
 
@@ -20,48 +20,63 @@ class shlex:
 
         if isinstance(instream, str):
             instream = StringIO(instream)
+        if isinstance(instream, bytes):
+            instream = BytesIO(instream)
         if instream is not None:
             self.instream = instream
             self.infile = infile
         else:
             self.instream = sys.stdin
             self.infile = None
+        self.binary = isinstance(self.instream.read(0), bytes)
+        self.empty = b'' if self.binary else ''
         self.posix = posix
         if posix:
             self.eof = None
         else:
-            self.eof = ''
-        self.commenters = '#'
-        self.wordchars = ('abcdfeghijklmnopqrstuvwxyz'
+            self.eof = self.empty
+        self.commenters = b'#' if self.binary else '#'
+        self.wordchars = (b'abcdfeghijklmnopqrstuvwxyz'
+                          b'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_'
+                          if self.binary else
+                          'abcdfeghijklmnopqrstuvwxyz'
                           'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_')
         if self.posix:
             self.wordchars += ('ßàáâãäåæçèéêëìíîïðñòóôõöøùúûüýþÿ'
                                'ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖØÙÚÛÜÝÞ')
-        self.whitespace = ' \t\r\n'
+        self.whitespace = b' \t\r\n' if self.binary else ' \t\r\n'
         self.whitespace_split = False
-        self.quotes = '\'"'
-        self.escape = '\\'
-        self.escapedquotes = '"'
-        self.state = ' '
+        self.quotes = b'\'"' if self.binary else '\'"'
+        self.escape = b'\\' if self.binary else '\\'
+        self.escapedquotes = b'"' if self.binary else '"'
+        self.includequote = self.escapedquotes
+        self.space = b' ' if self.binary else ' '
+        self.A = b'a' if self.binary else 'a'
+        self.C = b'c' if self.binary else 'c'
+        self.state = self.space
         self.pushback = deque()
         self.lineno = 1
         self.debug = 0
-        self.token = ''
+        self.token = self.empty
+        self.newline = b'\n' if self.binary else '\n'
         self.filestack = deque()
         self.source = None
         if not punctuation_chars:
-            punctuation_chars = ''
+            punctuation_chars = self.empty
         elif punctuation_chars is True:
-            punctuation_chars = '();<>|&'
+            punctuation_chars = b'();<>|&' if self.binary else '();<>|&'
         self._punctuation_chars = punctuation_chars
         if punctuation_chars:
             # _pushback_chars is a push back queue used by lookahead logic
             self._pushback_chars = deque()
             # these chars added because allowed in file names, args, wildcards
-            self.wordchars += '~-./*?='
+            self.wordchars += b'~-./*?=' if self.binary else '~-./*?='
             #remove any punctuation chars from wordchars
-            t = self.wordchars.maketrans(dict.fromkeys(punctuation_chars))
-            self.wordchars = self.wordchars.translate(t)
+            if self.binary:
+                self.wordchars = self.wordchars.translate(None, delete = punctuation_chars)
+            else:
+                t = self.wordchars.maketrans(dict.fromkeys(punctuation_chars))
+                self.wordchars = self.wordchars.translate(t)
 
     @property
     def punctuation_chars(self):
@@ -77,6 +92,11 @@ class shlex:
         "Push an input source onto the lexer's input source stack."
         if isinstance(newstream, str):
             newstream = StringIO(newstream)
+        if isinstance(newstream, bytes):
+            newstream = BytesIO(newstream)
+        binary = isinstance(newstream.read(0), bytes)
+        if binary != self.binary:
+            raise TypeError("Cannot append %s to %s" % (type(self.instream).__name__, type(newstream).__name__))
         self.filestack.appendleft((self.infile, self.instream, self.lineno))
         self.infile = newfile
         self.instream = newstream
@@ -94,7 +114,7 @@ class shlex:
         if self.debug:
             print('shlex: popping to %s, line %d' \
                   % (self.instream, self.lineno))
-        self.state = ' '
+        self.state = self.space
 
     def get_token(self):
         "Get a token from the input stream (or from stack if it's nonempty)"
@@ -129,24 +149,26 @@ class shlex:
         return raw
 
     def read_token(self):
+        if self.posix and self.binary and not self.whitespace_split:
+                raise ValueError('POSIX word characters not supported with byte streams')
         quoted = False
-        escapedstate = ' '
+        escapedstate = self.space
         while True:
             if self.punctuation_chars and self._pushback_chars:
                 nextchar = self._pushback_chars.pop()
             else:
                 nextchar = self.instream.read(1)
-            if nextchar == '\n':
+            if nextchar == self.newline:
                 self.lineno += 1
             if self.debug >= 3:
                 print("shlex: in state %r I see character: %r" % (self.state,
                                                                   nextchar))
             if self.state is None:
-                self.token = ''        # past end of file
+                self.token = self.empty  # past end of file
                 break
-            elif self.state == ' ':
+            elif self.state == self.space:
                 if not nextchar:
-                    self.state = None  # end of file
+                    self.state = None    # end of file
                     break
                 elif nextchar in self.whitespace:
                     if self.debug >= 2:
@@ -159,21 +181,21 @@ class shlex:
                     self.instream.readline()
                     self.lineno += 1
                 elif self.posix and nextchar in self.escape:
-                    escapedstate = 'a'
+                    escapedstate = self.A
                     self.state = nextchar
                 elif nextchar in self.wordchars:
                     self.token = nextchar
-                    self.state = 'a'
+                    self.state = self.A
                 elif nextchar in self.punctuation_chars:
                     self.token = nextchar
-                    self.state = 'c'
+                    self.state = self.C
                 elif nextchar in self.quotes:
                     if not self.posix:
                         self.token = nextchar
                     self.state = nextchar
                 elif self.whitespace_split:
                     self.token = nextchar
-                    self.state = 'a'
+                    self.state = self.A
                 else:
                     self.token = nextchar
                     if self.token or (self.posix and quoted):
@@ -190,10 +212,10 @@ class shlex:
                 if nextchar == self.state:
                     if not self.posix:
                         self.token += nextchar
-                        self.state = ' '
+                        self.state = self.space
                         break
                     else:
-                        self.state = 'a'
+                        self.state = self.A
                 elif (self.posix and nextchar in self.escape and self.state
                       in self.escapedquotes):
                     escapedstate = self.state
@@ -213,14 +235,14 @@ class shlex:
                     self.token += self.state
                 self.token += nextchar
                 self.state = escapedstate
-            elif self.state in ('a', 'c'):
+            elif self.state in (self.A, self.C):
                 if not nextchar:
                     self.state = None   # end of file
                     break
                 elif nextchar in self.whitespace:
                     if self.debug >= 2:
                         print("shlex: I see whitespace in word state")
-                    self.state = ' '
+                    self.state = self.space
                     if self.token or (self.posix and quoted):
                         break   # emit current token
                     else:
@@ -229,23 +251,23 @@ class shlex:
                     self.instream.readline()
                     self.lineno += 1
                     if self.posix:
-                        self.state = ' '
+                        self.state = self.space
                         if self.token or (self.posix and quoted):
                             break   # emit current token
                         else:
                             continue
-                elif self.state == 'c':
+                elif self.state == self.C:
                     if nextchar in self.punctuation_chars:
                         self.token += nextchar
                     else:
                         if nextchar not in self.whitespace:
                             self._pushback_chars.append(nextchar)
-                        self.state = ' '
+                        self.state = self.space
                         break
                 elif self.posix and nextchar in self.quotes:
                     self.state = nextchar
                 elif self.posix and nextchar in self.escape:
-                    escapedstate = 'a'
+                    escapedstate = self.A
                     self.state = nextchar
                 elif (nextchar in self.wordchars or nextchar in self.quotes
                       or (self.whitespace_split and
@@ -258,14 +280,14 @@ class shlex:
                         self.pushback.appendleft(nextchar)
                     if self.debug >= 2:
                         print("shlex: I see punctuation in word state")
-                    self.state = ' '
+                    self.state = self.space
                     if self.token or (self.posix and quoted):
                         break   # emit current token
                     else:
                         continue
         result = self.token
-        self.token = ''
-        if self.posix and not quoted and result == '':
+        self.token = self.empty
+        if self.posix and not quoted and result == self.empty:
             result = None
         if self.debug > 1:
             if result:
@@ -277,12 +299,18 @@ class shlex:
     def sourcehook(self, newfile):
         "Hook called on a filename to be sourced."
         import os.path
-        if newfile[0] == '"':
+        if newfile[0] == self.includequote:
             newfile = newfile[1:-1]
+        infile = self.infile
         # This implements cpp-like semantics for relative-path inclusion.
-        if isinstance(self.infile, str) and not os.path.isabs(newfile):
-            newfile = os.path.join(os.path.dirname(self.infile), newfile)
-        return (newfile, open(newfile, "r"))
+        if (isinstance(infile, str) or isinstance(infile, bytes)) and not os.path.isabs(newfile):
+            if isinstance(infile, bytes) != isinstance(newfile, bytes):
+                if not isinstance(infile, bytes):
+                    infile = infile.encode()
+                else:
+                    newfile = newfile.encode()
+            newfile = os.path.join(os.path.dirname(infile), newfile)
+        return (newfile, open(newfile, 'rb' if self.binary else 'r'))
 
     def error_leader(self, infile=None, lineno=None):
         "Emit a C-compiler-like, Emacs-friendly error-message leader."
@@ -290,7 +318,7 @@ class shlex:
             infile = self.infile
         if lineno is None:
             lineno = self.lineno
-        return "\"%s\", line %d: " % (infile, lineno)
+        return "%r, line %d: " % (infile, lineno)
 
     def __iter__(self):
         return self
@@ -302,19 +330,21 @@ class shlex:
         return token
 
 def split(s, comments=False, posix=True):
-    """Split the string *s* using shell-like syntax."""
+    """Split the string or byte array *s* using shell-like syntax."""
     if s is None:
         raise ValueError("s argument must not be None")
     lex = shlex(s, posix=posix)
     lex.whitespace_split = True
     if not comments:
-        lex.commenters = ''
+        lex.commenters = lex.empty
     return list(lex)
 
 
 def join(split_command):
     """Return a shell-escaped string from *split_command*."""
-    return ' '.join(quote(arg) for arg in split_command)
+    split_command = list(split_command)
+    space = b' ' if split_command and isinstance(split_command[0], bytes) else ' '
+    return space.join(quote(arg) for arg in split_command)
 
 
 def quote(s, *, force=False):
@@ -323,11 +353,12 @@ def quote(s, *, force=False):
     If *force* is *True*, then *s* is unconditionally quoted,
     even if it is already safe for a shell without being quoted.
     """
+    is_bytes = isinstance(s, bytes)
     if not s:
-        return "''"
+        return b"''" if is_bytes else "''"
 
-    if not isinstance(s, str):
-        raise TypeError(f"expected string object, got {type(s).__name__!r}")
+    if not isinstance(s, str) and not isinstance(s, bytes):
+        raise TypeError(f"expected string or byte array object, got {type(s).__name__!r}")
 
     # Use bytes.translate() for performance
     safe_chars = (b'%+,-./0123456789:=@'
@@ -336,12 +367,15 @@ def quote(s, *, force=False):
     # No quoting is needed if we are not forcing quoting
     # and `s` is an ASCII string consisting only of `safe_chars`.
     if (not force
-        and s.isascii() and not s.encode().translate(None, delete=safe_chars)):
+        and s.isascii() and
+        not (s if is_bytes else s.encode()).translate(None, delete=safe_chars)):
         return s
 
     # use single quotes, and put single quotes into double quotes
     # the string $'b is then quoted as '$'"'"'b'
-    return "'" + s.replace("'", "'\"'\"'") + "'"
+    quote = b"'" if is_bytes else "'"
+    replace = b"'\"'\"'" if is_bytes else "'\"'\"'"
+    return quote + s.replace(quote, replace) + quote
 
 
 def _print_tokens(lexer):
