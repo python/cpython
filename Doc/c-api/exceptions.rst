@@ -707,9 +707,10 @@ Signal Handling
    :c:func:`!PyErr_CheckSignals` should be called by long-running C code
    frequently enough so that the response appears immediate to humans.
 
-   On the :term:`free-threaded build`, calling this function also allows
-   memory freed by other threads to be released. Long-running C code that does
-   not call it delays that until it returns, which can increase memory use.
+   On the :term:`free-threaded build`, calling this function also allows some
+   memory freed by other threads to be reclaimed. Long-running C code that never
+   calls this function delays some reclamations until it returns to Python
+   code, potentially increasing memory use.
 
    Handlers invoked by this function currently include:
 

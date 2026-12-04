@@ -1777,8 +1777,8 @@ PyErr_CheckSignals(void)
     PyThreadState *tstate = _PyThreadState_GET();
 
 #ifdef Py_GIL_DISABLED
-    /* Let QSBR free memory released by other threads while long-running
-       native code runs. The GC run below also reports a quiescent state. */
+    /* Let other threads reclaim memory held by QSBR while this thread is in
+       long-running native code. */
     _Py_qsbr_quiescent_state(((_PyThreadStateImpl *)tstate)->qsbr);
 #endif
 
