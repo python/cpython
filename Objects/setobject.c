@@ -3358,16 +3358,25 @@ PySetBuilder_Finish(PySetBuilder *builder)
         assert((set->mask + 1) != table_size);
     }
 
-    // Now that the set is fully initialized, it's safe to track it in
-    // the GC. Track the set if at least one item is tracked by the GC.
-    Py_ssize_t pos = 0;
-    setentry *entry;
-    while (set_next(set, &pos, &entry)) {
-        PyObject *item = entry->key;
-        if (_PyObject_GC_MAY_BE_TRACKED(item)) {
-            _PyObject_GC_TRACK(set);
-            break;
+    // Now that the set is fully initialized, it's safe to track it in the GC
+    if (PyFrozenSet_Check(set)) {
+        // Only track a frozenset if at least one item is tracked by the GC
+        Py_ssize_t pos = 0;
+        setentry *entry;
+        while (set_next(set, &pos, &entry)) {
+            PyObject *item = entry->key;
+            if (_PyObject_GC_MAY_BE_TRACKED(item)) {
+                _PyObject_GC_TRACK(set);
+                break;
+            }
         }
+    }
+    else {
+        // Always track set objects. PySet_Add() doesn't start tracking a set
+        // in the GC if a key is tracked. PySet_New() also immediately tracks
+        // a new set object in the GC, even if keys are not tracked by the GC,
+        // even if it's empty.
+        _PyObject_GC_TRACK(set);
     }
 
     return _PyObject_CAST(set);

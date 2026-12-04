@@ -402,15 +402,23 @@ class BaseSetBuilderTests:
         self.check_update_method('update_array_steal')
 
     def test_finish(self):
-        # Test PySetBuilder_Finish(): only track the set/frozenset object
-        # in the GC if at least one item is tracked by the GC
+        # Test PySetBuilder_Finish(): only track a frozenset object in the GC
+        # if at least one item is tracked by the GC, but always track set
+        # objects in the GC.
+
+        # set objects are always tracked by the GC
+        ALWAYS_TRACK = (self.SET_TYPE == set)
+
+        # Empty set/frozenset
+        builder = self.create_builder()
+        self.assertEqual(gc.is_tracked(builder.finish()), ALWAYS_TRACK)
 
         # Integers are not tracked by the GC
         items = [2, 5, 7]
         self.assertTrue(all(not gc.is_tracked(item) for item in items))
         builder = self.create_builder()
         builder.update(items)
-        self.assertFalse(gc.is_tracked(builder.finish()))
+        self.assertEqual(gc.is_tracked(builder.finish()), ALWAYS_TRACK)
 
         # Create an object tracked by the GC
         class MyObject:
