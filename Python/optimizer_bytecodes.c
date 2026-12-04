@@ -1259,6 +1259,18 @@ dummy_func(void) {
         }
     }
 
+    op(_PY_GEN_EXACT_ARGS, (callable, self_or_null, args[oparg] -- res)) {
+        res = PyJitRef_MakeUnique(sym_new_not_null(ctx));
+    }
+
+    op(_PY_GEN_GENERAL, (callable, self_or_null, args[oparg] -- res)) {
+        res = PyJitRef_MakeUnique(sym_new_not_null(ctx));
+    }
+
+    op(_PY_GEN_KW, (callable, self_or_null, args[oparg], kwnames -- res)) {
+        res = PyJitRef_MakeUnique(sym_new_not_null(ctx));
+    }
+
     op(_EXPAND_METHOD, (callable, self_or_null, unused[oparg] -- callable, self_or_null, unused[oparg])) {
         if (sym_is_const(ctx, callable) && sym_matches_type(callable, &PyMethod_Type)) {
             PyMethodObject *method = (PyMethodObject *)sym_get_const(ctx, callable);

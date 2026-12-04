@@ -418,6 +418,15 @@ _Py_VectorCall_StackRefSteal(
     int total_args,
     _PyStackRef kwnames);
 
+PyAPI_FUNC(PyObject *)
+_PyEval_MakeGenStackRefSteal(
+    PyThreadState *tstate,
+    _PyStackRef func,
+    _PyStackRef *args,
+    int argcount,
+    PyObject *kwnames,
+    int exact_args);
+
 PyAPI_FUNC(PyObject*)
 _Py_VectorCallInstrumentation_StackRefSteal(
     _PyStackRef callable,
