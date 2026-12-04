@@ -292,6 +292,23 @@ class TestSetupAnnotations(unittest.TestCase):
 
 class AnnotateTests(unittest.TestCase):
     """See PEP 649."""
+
+    @cpython_only
+    def test_deferred_annotate_filename(self):
+        import _imp
+
+        code = compile("def f(x: lambda: int): pass", "old.py", "exec")
+        _imp._fix_co_filename(code, "new.py")
+
+        namespace = {}
+        exec(code, namespace)
+        f = namespace["f"]
+
+        f.__code__ = (lambda: None).__code__
+
+        self.assertEqual(f.__annotate__.__code__.co_filename, "new.py")
+        self.assertEqual(f.__annotations__["x"].__code__.co_filename, "new.py")
+
     def test_manual_annotate(self):
         def f():
             pass
