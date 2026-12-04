@@ -353,7 +353,7 @@ class BuildDetailsV1(SchemaBase, schema=(1, 0)):
         })
 
         def make_path(value: str | None):
-            return pathlib.Path(value) if value else None
+            return pathlib.Path(value).resolve() if value else None
 
         LDLIBRARY = sysconfig.get_config_var('LDLIBRARY')
         LIBRARY = sysconfig.get_config_var('LIBRARY')
