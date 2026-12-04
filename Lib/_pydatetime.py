@@ -302,9 +302,11 @@ def _find_isoformat_datetime_separator(dtstr):
             else:
                 # YYYY-Www (8)
                 return 8
-        else:
+        if dtstr[7] == date_separator:
             # YYYY-MM-DD (10)
             return 10
+        # YYYY-DDD (8)
+        return 8
     else:
         if dtstr[4] == week_indicator:
             # YYYYWww (7) or YYYYWwwd (8)
@@ -322,9 +324,12 @@ def _find_isoformat_datetime_separator(dtstr):
                 return 7
             else:
                 return 8
-        else:
+        if _is_ascii_digit(dtstr[7]):
             # YYYYMMDD (8)
             return 8
+        else:
+            # YYYYDDD (7)
+            return 7
 
 
 def _read_isoformat_component(s, n):
@@ -367,7 +372,24 @@ def _parse_isoformat_date(dtstr):
             raise ValueError("Invalid isoformat string")
 
         return list(_isoweek_to_gregorian(year, weekno, dayno))
+    elif len(dtstr) == pos + 3:
+        # YYYY-?DDD
+        day_of_year = _read_isoformat_component(dtstr[pos:pos + 3], 3)
+        leap_year = _is_leap(year)
+
+        if not 1 <= day_of_year <= 365 + leap_year:
+            raise ValueError(
+                f"day of the year number must be in {1}..{365 + leap_year}, not {day_of_year}")
+
+        day = 0
+        for month in range(12, 0, -1):
+            if day_of_year > _DAYS_BEFORE_MONTH[month] + (leap_year and month > 2):
+                day = day_of_year - _DAYS_BEFORE_MONTH[month] - (leap_year and month > 2)
+                break
+
+        return [year, month, day]
     else:
+        # YYYY-?MM-?DD
         month = _read_isoformat_component(dtstr[pos:pos + 2], 2)
         pos += 2
         if (dtstr[pos:pos + 1] == "-") != has_sep:

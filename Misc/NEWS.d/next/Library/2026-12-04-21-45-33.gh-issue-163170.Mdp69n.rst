@@ -1,0 +1,2 @@
+Add ordinal dates support in :meth:`datetime.date.fromisoformat` and
+:meth:`datetime.datetime.fromisoformat`. Patch by Adrien Colmagro.

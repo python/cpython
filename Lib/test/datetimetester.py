@@ -2256,6 +2256,26 @@ class TestDate(HarmlessMixedComparison, unittest.TestCase):
             ('2020W531', self.theclass(2020, 12, 28)),      # Leap year
             ('2020-W53-1', self.theclass(2020, 12, 28)),    # Leap year
             ('2020-W53-6', self.theclass(2021, 1, 2)),
+            ('2026001', self.theclass(2026, 1, 1)),
+            ('2026059', self.theclass(2026, 2, 28)),
+            ('2026060', self.theclass(2026, 3, 1)),
+            ('2026250', self.theclass(2026, 9, 7)),
+            ('2026365', self.theclass(2026, 12, 31)),
+            ('2020001', self.theclass(2020, 1, 1)),         # Leap year
+            ('2020060', self.theclass(2020, 2, 29)),        # Leap year
+            ('2020061', self.theclass(2020, 3, 1)),         # Leap year
+            ('2020250', self.theclass(2020, 9, 6)),         # Leap year
+            ('2020366', self.theclass(2020, 12, 31)),       # Leap year
+            ('2026-001', self.theclass(2026, 1, 1)),
+            ('2026-059', self.theclass(2026, 2, 28)),
+            ('2026-060', self.theclass(2026, 3, 1)),
+            ('2026-250', self.theclass(2026, 9, 7)),
+            ('2026-365', self.theclass(2026, 12, 31)),
+            ('2020-001', self.theclass(2020, 1, 1)),        # Leap year
+            ('2020-060', self.theclass(2020, 2, 29)),       # Leap year
+            ('2020-061', self.theclass(2020, 3, 1)),        # Leap year
+            ('2020-250', self.theclass(2020, 9, 6)),        # Leap year
+            ('2020-366', self.theclass(2020, 12, 31)),      # Leap year
         ]
 
         for input_str, expected in examples:
@@ -2279,7 +2299,7 @@ class TestDate(HarmlessMixedComparison, unittest.TestCase):
             '',                 # Empty string
             '\ud800',           # bpo-34454: Surrogate code point
             '009-03-04',        # Not 10 characters
-            '123456789',        # Not a date
+            '12345678',         # Not a date
             '200a-12-04',       # Invalid character in year
             '2009-1a-04',       # Invalid character in month
             '2009-12-0a',       # Invalid character in day
@@ -2291,13 +2311,17 @@ class TestDate(HarmlessMixedComparison, unittest.TestCase):
             '10000-W25-1',      # Invalid year
             '2020-W25-0',       # Invalid day-of-week
             '2020-W25-8',       # Invalid day-of-week
+            '200a-150',         # Invalid character in year
+            '2026-00a',         # Invalid character in day of the year
+            '2026-000',         # Invalid day of the year
+            '2026-366',         # Invalid day of the year
+            '2026-73',          # 2-digits day of the year
             # gh-152204: each fixed-width field must be exactly N ASCII digits
             '2020+12',          # '+' in a basic-format field
             '2020 12',          # space in a basic-format field
             '+020-06-15',       # leading sign in the year
             '202012+9',         # '+' in the day field
             '2020-W 5',         # space in the week number
-            '2020061',          # 7 chars: day slice reads a 1-character tail
             '2020-W2',          # 1-digit week number
             # gh-158500: trailing characters must not be ignored
             '2020010112',       # YYYYMMDD followed by two characters
@@ -3990,8 +4014,47 @@ class TestDateTime(TestDate):
              self.theclass(2023, 1, 1, 20, 21, 59)),
             ('2022-W52-7T20:21:59.999999',
              self.theclass(2023, 1, 1, 20, 21, 59, 999999)),
+            ('2024-002', self.theclass(2024, 1, 2, 0, 0)),
+            ('2024-002T03', self.theclass(2024, 1, 2, 3, 0)),
+            ('2024-002T03:04', self.theclass(2024, 1, 2, 3, 4)),
+            ('2024-002T0304', self.theclass(2024, 1, 2, 3, 4)),
+            ('2024-002T03:04:05', self.theclass(2024, 1, 2, 3, 4, 5)),
+            ('2024-002T030405', self.theclass(2024, 1, 2, 3, 4, 5)),
+            ('2024-002T03:04:05.6',
+             self.theclass(2024, 1, 2, 3, 4, 5, 600000)),
+            ('2024-002T03:04:05,6',
+             self.theclass(2024, 1, 2, 3, 4, 5, 600000)),
+            ('2024-002T03:04:05.678',
+             self.theclass(2024, 1, 2, 3, 4, 5, 678000)),
+            ('2024-002T03:04:05.678901',
+             self.theclass(2024, 1, 2, 3, 4, 5, 678901)),
+            ('2024-002T030405.678901',
+             self.theclass(2024, 1, 2, 3, 4, 5, 678901)),
+            ('2024-002T03:04:05.6789012',
+             self.theclass(2024, 1, 2, 3, 4, 5, 678901)),
+            ('2024002', self.theclass(2024, 1, 2, 0, 0)),
+            ('2024002T03', self.theclass(2024, 1, 2, 3, 0)),
+            ('2024002T03:04', self.theclass(2024, 1, 2, 3, 4)),
+            ('2024002T03:04:05', self.theclass(2024, 1, 2, 3, 4, 5)),
+            ('2024002T030405', self.theclass(2024, 1, 2, 3, 4, 5)),
+            ('2024002T03:04:05.6',
+             self.theclass(2024, 1, 2, 3, 4, 5, 600000)),
+            ('2024002T03:04:05,6',
+             self.theclass(2024, 1, 2, 3, 4, 5, 600000)),
+            ('2024002T03:04:05.678',
+             self.theclass(2024, 1, 2, 3, 4, 5, 678000)),
+            ('2024002T03:04:05.678901',
+             self.theclass(2024, 1, 2, 3, 4, 5, 678901)),
+            ('2024002T030405.678901',
+             self.theclass(2024, 1, 2, 3, 4, 5, 678901)),
+            ('2024002T030405,678901',
+             self.theclass(2024, 1, 2, 3, 4, 5, 678901)),
+            ('2024002T030405.6789012',
+             self.theclass(2024, 1, 2, 3, 4, 5, 678901)),
             ('2025-W01003+00',
              self.theclass(2024, 12, 30, 3, 0, tzinfo=UTC)),
+            ('2024-002T03:04:05+00',
+             self.theclass(2024, 1, 2, 3, 4, 5, tzinfo=UTC)),
             ('2025-01-02T03:04:05+00',
              self.theclass(2025, 1, 2, 3, 4, 5, tzinfo=UTC)),
             ('2025-01-02T03:04:05Z',
@@ -4090,6 +4153,7 @@ class TestDateTime(TestDate):
             '2009-04-19T12:30:45-00:90:00', # Time zone field out from range
             '2009-04-19T12:30:45-00:00:90', # Time zone field out from range
             '2020-2020',                    # Ambiguous 9-char date portion
+            '20202020',                     # Ambiguous 8-char date portion
             # gh-152204: each time field must be exactly N ASCII digits
             '2020-12-12T0٥:02:03',          # Unicode digit in the hour
             '2020-12-12T01:0٥:03',          # Unicode digit in the minute
@@ -4108,6 +4172,8 @@ class TestDateTime(TestDate):
             '20090419T',                    # Separator without a time
             '2009-W16-7T',                  # Separator without a time
             '2009W167T',                    # Separator without a time
+            '2009-110T',                    # Separator without a time
+            '2009110T',                     # Separator without a time
         ]
 
         for bad_str in bad_strs:

@@ -899,6 +899,8 @@ parse_isoformat_date(const char *dtstr, const size_t len, int *year, int *month,
      *      -3:  Failed to parse ISO week.
      *      -4:  Failed to parse ISO day.
      *      -5, -6, -7: Failure in iso_to_ymd
+     *      -8:  Failed to parse ISO day of the year
+     *      -9:  Day of the year is not in range
      */
     const char *p = dtstr;
     p = parse_digits(p, year, 4);
@@ -946,6 +948,30 @@ parse_isoformat_date(const char *dtstr, const size_t len, int *year, int *month,
         } else {
             return 0;
         }
+    }
+
+    if (len == (size_t)(p - dtstr) + 3) {
+        // This is an iso ordinal date string
+        int day_of_year = 0;
+
+        p = parse_digits(p, &day_of_year, 3);
+        if (NULL == p) {
+            return -8;
+        }
+
+        int leap_year = is_leap(*year);
+        if (day_of_year < 1 || day_of_year > 365 + leap_year) {
+            return -9;
+        }
+
+        *day = 0;
+        for (*month = 12; *month; (*month)--) {
+            if (day_of_year > _days_before_month[*month] + (leap_year && *month > 2)) {
+                *day = day_of_year - _days_before_month[*month] - (leap_year && *month > 2);
+                return 0;
+            }
+        }
+        return -8;
     }
 
     p = parse_digits(p, month, 2);
@@ -6096,9 +6122,14 @@ _find_isoformat_datetime_separator(const char *dtstr, Py_ssize_t len) {
                 // YYYY-Www (8)
                 return 8;
             }
-        } else {
+        }
+
+        if (dtstr[7] == date_separator) {
             // YYYY-MM-DD (10)
             return 10;
+        } else {
+            // YYYY-DDD (8)
+            return 8;
         }
     } else {
         // YYYY???
@@ -6122,9 +6153,14 @@ _find_isoformat_datetime_separator(const char *dtstr, Py_ssize_t len) {
             } else {
                 return 8;
             }
-        } else {
+        }
+
+        if (isdigit(dtstr[7])) {
             // YYYYMMDD (8)
             return 8;
+        } else {
+            // YYYYDDD (7)
+            return 7;
         }
     }
 }

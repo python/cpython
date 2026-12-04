@@ -561,7 +561,6 @@ Other constructors, all class methods:
       ``YYYY``).
    2. Extended date representations are not currently supported
       (``±YYYYYY-MM-DD``).
-   3. Ordinal dates are not currently supported (``YYYY-OOO``).
 
    Examples::
 
@@ -572,10 +571,14 @@ Other constructors, all class methods:
       datetime.date(2019, 12, 4)
       >>> dt.date.fromisoformat('2021-W01-1')
       datetime.date(2021, 1, 4)
+      >>> dt.date.fromisoformat('2019-338')
+      datetime.date(2019, 12, 4)
 
    .. versionadded:: 3.7
    .. versionchanged:: 3.11
       Previously, this method only supported the format ``YYYY-MM-DD``.
+   .. versionchanged:: 3.16
+      Added ordinal dates format support.
 
 
 .. classmethod:: date.fromisocalendar(year, week, day)
@@ -1118,7 +1121,6 @@ Other constructors, all class methods:
       ``YYYY``).
    5. Extended date representations are not currently supported
       (``±YYYYYY-MM-DD``).
-   6. Ordinal dates are not currently supported (``YYYY-OOO``).
 
    Examples::
 
@@ -1135,6 +1137,8 @@ Other constructors, all class methods:
        datetime.datetime(2011, 11, 4, 0, 5, 23)
        >>> dt.datetime.fromisoformat('2011-W01-2T00:05:23.283')
        datetime.datetime(2011, 1, 4, 0, 5, 23, 283000)
+       >>> dt.datetime.fromisoformat('2011-308 00:05:23.283')
+       datetime.datetime(2011, 11, 4, 0, 5, 23, 283000)
        >>> dt.datetime.fromisoformat('2011-11-04 00:05:23.283')
        datetime.datetime(2011, 11, 4, 0, 5, 23, 283000)
        >>> dt.datetime.fromisoformat('2011-11-04 00:05:23.283+00:00')
@@ -1147,6 +1151,8 @@ Other constructors, all class methods:
    .. versionchanged:: 3.11
       Previously, this method only supported formats that could be emitted by
       :meth:`date.isoformat` or :meth:`datetime.isoformat`.
+   .. versionchanged:: 3.16
+      Added ordinal dates format support.
 
 
 .. classmethod:: datetime.fromisocalendar(year, week, day)
