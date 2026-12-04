@@ -426,6 +426,11 @@ extern char *ctermid_r(char *);
 #if defined(__linux__) && defined(__NR_statx) && \
     (defined(HAVE_STRUCT_STATX) || \
      (defined(HAVE_LINUX_STAT_H) && defined(STATX_BASIC_STATS)))
+#  define _Py_HAVE_STATX_SYSCALL
+#endif
+
+#if (defined(HAVE_STATX) && defined(HAVE_STRUCT_STATX)) || \
+    defined(_Py_HAVE_STATX_SYSCALL)
 #  define _Py_HAVE_STATX
 #endif
 
@@ -3731,8 +3736,13 @@ os_statx_impl(PyObject *module, path_t *path, unsigned int mask, int flags,
     else
 #endif
     {
+#ifdef _Py_HAVE_STATX_SYSCALL
         result = syscall(__NR_statx, statx_dir_fd, statx_path, flags, mask,
                          &v->stx);
+#else
+        result = -1;
+        errno = ENOSYS;
+#endif
     }
     Py_END_ALLOW_THREADS
 
@@ -19161,9 +19171,20 @@ posixmodule_exec(PyObject *m)
 #endif
 
 #ifdef _Py_HAVE_STATX
-    state->StatxResultType = PyType_FromModuleAndSpec(m, &pystatx_result_spec, NULL);
-    if (PyModule_AddObjectRef(m, "statx_result", state->StatxResultType) < 0) {
-        return -1;
+#if defined(HAVE_STATX) && !defined(_Py_HAVE_STATX_SYSCALL)
+    if (statx == NULL) {
+        PyObject *dct = PyModule_GetDict(m);
+        if (dct == NULL || PyDict_PopString(dct, "statx", NULL) < 0) {
+            return -1;
+        }
+    }
+    else
+#endif
+    {
+        state->StatxResultType = PyType_FromModuleAndSpec(m, &pystatx_result_spec, NULL);
+        if (PyModule_AddObjectRef(m, "statx_result", state->StatxResultType) < 0) {
+            return -1;
+        }
     }
 #endif
 
