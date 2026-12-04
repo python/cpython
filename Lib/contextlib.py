@@ -198,7 +198,11 @@ class _GeneratorContextManager(
     def __enter__(self):
         # do not keep args and kwds alive unnecessarily
         # they are only needed for recreation, which is not possible anymore
-        del self.args, self.kwds, self.func
+        try:
+            del self.args, self.kwds, self.func
+        except AttributeError:
+            # Already entered once: don't touch the generator again.
+            raise RuntimeError("generator didn't yield") from None
         # Slightly faster way to return next(self.gen):
         for once in self.gen:
             return once
@@ -269,7 +273,11 @@ class _AsyncGeneratorContextManager(
     async def __aenter__(self):
         # do not keep args and kwds alive unnecessarily
         # they are only needed for recreation, which is not possible anymore
-        del self.args, self.kwds, self.func
+        try:
+            del self.args, self.kwds, self.func
+        except AttributeError:
+            # Already entered once: don't touch the generator again.
+            raise RuntimeError("generator didn't yield") from None
         try:
             return await anext(self.gen)
         except StopAsyncIteration:
