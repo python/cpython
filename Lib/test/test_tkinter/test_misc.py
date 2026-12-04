@@ -9,7 +9,6 @@ import threading
 import time
 import unittest
 import weakref
-import _tkinter
 import tkinter
 from tkinter import TclError
 import enum
@@ -874,7 +873,6 @@ class MainloopThreadsTest(unittest.TestCase):
                 del self.roots[name]
                 root.destroy()
                 del root
-                _tkinter._finalize_thread()
         return threading.Thread(target=run)
 
     def wait_mainloop(self, name):
