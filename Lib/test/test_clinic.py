@@ -688,6 +688,21 @@ class ClinicWholeFileTest(TestCase):
         err = "'__new__' must be a class method"
         self.expect_failure(block, err, lineno=7)
 
+    def test_alias_new_error_message(self):
+        block = dedent("""
+            /*[clinic input]
+            output everything block
+            class C "void *" ""
+            @classmethod
+            C.__new__
+                a: object = None
+                *
+                b as a: object = None
+            [clinic start generated code]*/
+        """)
+        generated = self.clinic.parse(block)
+        self.assertIn('"argument for C() given by "', generated)
+
     def test_no_c_basename_cloned(self):
         block = """
             /*[clinic input]
