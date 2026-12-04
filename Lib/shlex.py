@@ -8,7 +8,7 @@
 # changes to tokenize more like Posix shells by Vinay Sajip, July 2016.
 
 import sys
-from io import BytesIO, StringIO
+from io import BytesIO, TextIOBase, StringIO
 
 __all__ = ["shlex", "split", "quote", "join"]
 
@@ -28,7 +28,7 @@ class shlex:
         else:
             self.instream = sys.stdin
             self.infile = None
-        self.binary = isinstance(self.instream.read(0), bytes)
+        self.binary = not isinstance(self.instream, TextIOBase)
         self.empty = b'' if self.binary else ''
         self.posix = posix
         if posix:
