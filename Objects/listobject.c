@@ -1623,7 +1623,7 @@ _list_extend_impl(PyListObject *self, PyObject *iterable,
 #define BEGIN_CS() {
 #define END_CS() }
 #define BEGIN_CS2(O) {
-#define END_CS2(O) }
+#define END_CS2() }
 #endif
 
     // Special case:
