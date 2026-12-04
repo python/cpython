@@ -264,6 +264,18 @@ class TimeoutTests(unittest.IsolatedAsyncioTestCase):
             await task
         self.assertFalse(cm.expired())
 
+    async def test_reschedule_nan_keeps_armed_timeout(self):
+        with self.assertRaises(TimeoutError):
+            async with asyncio.timeout(0) as cm:
+                when = cm.when()
+                handle = cm._timeout_handler
+                with self.assertRaisesRegex(ValueError, "NaN"):
+                    cm.reschedule(float("nan"))
+                self.assertEqual(cm.when(), when)
+                self.assertIs(cm._timeout_handler, handle)
+                self.assertFalse(handle.cancelled())
+                await asyncio.sleep(0)
+
     async def test_repr_active(self):
         async with asyncio.timeout(10) as cm:
             self.assertRegex(repr(cm), r"<Timeout \[active\] when=\d+\.\d*>")
