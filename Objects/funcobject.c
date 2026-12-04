@@ -555,6 +555,26 @@ func_set_annotations_and_annotate(PyFunctionObject *op, PyObject *annotations,
     }
 }
 
+static PyCodeObject *
+code_from_annotator_data(PyObject *data, PyObject *filename, PyObject **closure)
+{
+    if (PyTuple_CheckExact(data) && !_PyCode_IsAnnotatorData(data)) {
+        PyObject *payload = data;
+        data = PyTuple_GetItem(payload, 0);
+        if (data == NULL) {
+            return NULL;
+        }
+        *closure = PyTuple_GetSlice(payload, 1, PyTuple_GET_SIZE(payload));
+        if (*closure == NULL) {
+            return NULL;
+        }
+    }
+    if (PyCode_Check(data)) {
+        return (PyCodeObject *)Py_NewRef(data);
+    }
+    return _PyCode_FromAnnotatorData(data, filename);
+}
+
 static PyObject *
 get_annotate_function(PyFunctionObject *op)
 {
@@ -569,31 +589,30 @@ get_annotate_function(PyFunctionObject *op)
 
     // Keep the compiler data alive across allocations and function watchers.
     Py_INCREF(deferred_annotator_data);
-    PyObject *code = deferred_annotator_data;
+    PyObject *filename = Py_NewRef(((PyCodeObject *)op->func_code)->co_filename);
     PyObject *closure = NULL;
-    if (PyTuple_CheckExact(deferred_annotator_data)) {
-        code = PyTuple_GET_ITEM(deferred_annotator_data, 0);
-        closure = PyTuple_GetSlice(deferred_annotator_data, 1, PyTuple_GET_SIZE(deferred_annotator_data));
-        if (closure == NULL) {
-            Py_DECREF(deferred_annotator_data);
-            return NULL;
-        }
+    PyObject *func = NULL;
+    PyCodeObject *co = code_from_annotator_data(
+        deferred_annotator_data, filename, &closure);
+    if (co == NULL) {
+        goto done;
     }
-    assert(PyCode_Check(code));
-    PyCodeObject *co = (PyCodeObject *)code;
     PyFrameConstructor constructor = {
         .fc_globals = op->func_globals,
         .fc_builtins = op->func_builtins,
         .fc_name = co->co_name,
         .fc_qualname = co->co_qualname,
-        .fc_code = code,
+        .fc_code = (PyObject *)co,
         .fc_closure = closure,
     };
-    PyObject *func = (PyObject *)_PyFunction_FromConstructor(&constructor);
+    func = (PyObject *)_PyFunction_FromConstructor(&constructor);
+    Py_DECREF(co);
     if (func != NULL && op->func_annotate == deferred_annotator_data) {
         _PyObject_XSetRefDelayed(&op->func_annotate, Py_NewRef(func));
     }
+done:
     Py_XDECREF(closure);
+    Py_DECREF(filename);
     Py_DECREF(deferred_annotator_data);
     return func;
 }
