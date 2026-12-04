@@ -3462,7 +3462,8 @@ setbuilder_update_array(PySetBuilder *builder,
             item = Py_NewRef(item);
         }
         if (set_add_entry_takeref(set, item, hash) < 0) {
-            CLEANUP(i);
+            // set_add_entry_takeref() calls Py_DECREF(item) on error
+            CLEANUP(i + 1);
             return -1;
         }
     }
