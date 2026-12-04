@@ -2196,7 +2196,7 @@ _PyEvalFramePushAndInit_Ex(PyThreadState *tstate, _PyStackRef func,
     /* No need to decref func here because the reference has been stolen by
        _PyEvalFramePushAndInit.
     */
-    if (new_frame != NULL) {
+    if ((pass_args || pass_kwargs) && new_frame != NULL) {
         _PyStackRef *local = &new_frame->localsplus[co->co_argcount
                                                     + co->co_kwonlyargcount];
         if (pass_args) {
