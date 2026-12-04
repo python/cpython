@@ -12,6 +12,7 @@
 #include "pycore_pyerrors.h"      // _PyErr_Occurred()
 #include "pycore_setobject.h"     // _PySet_NextEntry()
 #include "pycore_stats.h"
+#include "pycore_tuple.h"
 #include "pycore_weakref.h"       // FT_CLEAR_WEAKREFS()
 
 static const char *
@@ -621,6 +622,35 @@ static PyObject *
 func_get_annotation_dict(PyFunctionObject *op)
 {
     _Py_CRITICAL_SECTION_ASSERT_OBJECT_LOCKED(op);
+    PyObject *deferred_annotator_data = op->func_annotate;
+    if (op->func_annotations == NULL && deferred_annotator_data != NULL &&
+        _PyCode_IsAnnotatorData(deferred_annotator_data) &&
+        PyTuple_GET_SIZE(deferred_annotator_data) ==
+            _Py_ANNOTATOR_FIELDS_WITH_STRING_PAIRS)
+    {
+        PyObject *pairs = PyTuple_GET_ITEM(
+            deferred_annotator_data, _Py_ANNOTATOR_STRING_PAIRS);
+        Py_ssize_t size = PyTuple_Size(pairs);
+        if (size < 0) {
+            return NULL;
+        }
+        Py_INCREF(deferred_annotator_data);
+        PyObject **items = _PyTuple_ITEMS(pairs);
+        PyObject *dict = _PyDict_FromItems(items, 2, items + 1, 2, size / 2);
+        if (dict == NULL) {
+            Py_DECREF(deferred_annotator_data);
+            return NULL;
+        }
+        if (op->func_annotate == deferred_annotator_data &&
+            op->func_annotations == NULL)
+        {
+            FT_ATOMIC_STORE_PTR_RELEASE(op->func_annotations, dict);
+        }
+        else {
+            Py_DECREF(dict);
+        }
+        Py_DECREF(deferred_annotator_data);
+    }
     if (op->func_annotations == NULL) {
         PyObject *annotate = get_annotate_function(op);
         if (annotate == NULL || Py_IsNone(annotate)) {
