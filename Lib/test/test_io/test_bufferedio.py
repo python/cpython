@@ -1,4 +1,5 @@
 import array
+import os
 import pickle
 import random
 import sys
@@ -1272,6 +1273,23 @@ class BufferedRWPairTest:
 
 class CBufferedRWPairTest(BufferedRWPairTest, CTestCase):
     tp = io.BufferedRWPair
+
+    def _check_warn_on_dealloc(self, make):
+        f = make()
+        r = repr(f)
+        with self.assertWarns(ResourceWarning) as cm:
+            f = None
+            support.gc_collect()
+        self.assertEqual(str(cm.warning), f"unclosed file {r}")
+
+    def test_warn_on_dealloc(self):
+        r, w = os.pipe()
+        self._check_warn_on_dealloc(lambda: self.tp(
+            self.FileIO(r, "rb"), self.FileIO(w, "wb")))
+        r, w = os.pipe()
+        self._check_warn_on_dealloc(lambda: self.TextIOWrapper(
+            self.tp(self.FileIO(r, "rb"), self.FileIO(w, "wb")),
+            encoding="ascii"))
 
 class PyBufferedRWPairTest(BufferedRWPairTest, PyTestCase):
     tp = pyio.BufferedRWPair
