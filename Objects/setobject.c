@@ -83,8 +83,13 @@ ASSERT_CAN_MODIFY_SET(PyObject *so)
     if (PyFrozenSet_Check(so)) {
         // No locking required to modify a newly created frozenset
         // since it's only accessible from the current thread.
-        // See also PySet_Add() checks on frozenset.
-        assert(_PyObject_IsUniquelyReferenced(so));
+        //
+        // Do not check _PyObject_IsUniquelyReferenced() since the function is
+        // called by PySetBuilder which can be shared with multiple threads
+        // using external locking.
+        //
+        // PySet_Add() is stricter and checks _PyObject_IsUniquelyReferenced().
+        assert(Py_REFCNT(so) == 1);
     }
     else {
         // Locking is only required if the set refcount is greater than 1
