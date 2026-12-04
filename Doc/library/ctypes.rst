@@ -2490,6 +2490,17 @@ Utility functions
    than the native size of the objects type, as given by ``sizeof(type(obj))``,
    but it is possible to enlarge the buffer.
 
+   Like the C ``realloc()`` function, resizing may move the buffer to a new
+   address.  Pointers into the old buffer, such as those created with
+   :func:`pointer`, :func:`cast` or :func:`byref`, and addresses returned by
+   :func:`addressof`, are no longer valid after the call and must not be used.
+
+   :exc:`BufferError` is raised if the buffer is in use and cannot be moved,
+   for example while a value is being stored into *obj*.
+
+   .. versionchanged:: next
+      Raise :exc:`BufferError` instead of moving a buffer that is in use.
+
 
 .. function:: set_errno(value)
 
