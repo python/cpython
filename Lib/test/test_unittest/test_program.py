@@ -281,6 +281,21 @@ class TestCommandLineArgs(unittest.TestCase):
                 program.parseArgs([None, *args])
                 self.assertEqual(program.verbosity, verbosity)
 
+    def testVerbosityIgnoresDefault(self):
+        # -v and -q do not depend on the verbosity given to the TestProgram.
+        program = self.program
+        for default in 0, 2:
+            for args, verbosity in (
+                ([], default),
+                (['-v'], 2),
+                (['-vv'], 3),
+                (['-q'], 0),
+            ):
+                with self.subTest(default=default, args=args):
+                    program.verbosity = default
+                    program.parseArgs([None, *args])
+                    self.assertEqual(program.verbosity, verbosity)
+
     def testVerbosityCountedOnce(self):
         # "python -m unittest -v" falls back to test discovery, which parses
         # arguments again: -v must not be counted twice.
