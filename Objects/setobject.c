@@ -1382,6 +1382,7 @@ set_update_local(PySetObject *so, PyObject *other)
     return set_update_iterable_lock_held(so, other);
 }
 
+// Similar to set_update_local(), but lock also the set 'so'.
 static int
 set_update_internal(PySetObject *so, PyObject *other)
 {
