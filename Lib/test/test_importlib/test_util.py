@@ -811,8 +811,7 @@ class MiscTests(unittest.TestCase):
         with os_helper.temp_cwd(None):
             with self.limit_writes([3, 3]):
                 _bootstrap_external._write_atomic('file', b'abcdef')
-            with open('file', 'rb') as file:
-                self.assertEqual(file.read(), b'abcdef')
+            self.assertEqual(pathlib.Path('file').read_bytes(), b'abcdef')
 
     def test_atomic_write_errors_if_unable_to_complete(self):
         with os_helper.temp_cwd(None):
