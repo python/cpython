@@ -303,6 +303,40 @@ class TestCFreeThreading(TestFreeThreading, TestCase):
         asyncio.Future = asyncio.futures.Future = self._old_Future
         return super().tearDown()
 
+    @unittest.skipUnless(support.Py_GIL_DISABLED, "requires free-threaded task registration")
+    def test_dealloc_reregistered_completed_task(self):
+        loop = asyncio.new_event_loop()
+        self.addCleanup(loop.close)
+        handoff = []
+
+        async def complete_and_register():
+            task = self.factory(loop, asyncio.sleep(0))
+            await task
+            # Completion unlinks the task, but it can be registered again.
+            asyncio.tasks._c_register_task(task)
+            handoff.append(task)
+
+        thread = Thread(target=loop.run_until_complete, args=(complete_and_register(),))
+        thread.start()
+        thread.join()
+        ref = weakref.ref(handoff.pop())
+        support.gc_collect()
+        self.assertIsNone(ref())
+        # Traversing the exited owner's list must be safe after deallocation.
+        self.assertEqual(asyncio.all_tasks(loop), set())
+
+    @unittest.skipUnless(support.Py_GIL_DISABLED, "requires free-threaded task registration")
+    def test_concurrent_registration_of_same_task(self):
+        loop = asyncio.new_event_loop()
+        self.addCleanup(loop.close)
+        task = self.factory(loop, asyncio.sleep(0))
+        asyncio.tasks._c_unregister_task(task)
+
+        # Competing threads must claim the task's single list node only once.
+        threading_helper.run_concurrently(asyncio.tasks._c_register_task, 4, args=(task,))
+        self.assertEqual(asyncio.all_tasks(loop), {task})
+        loop.run_until_complete(task)
+        self.assertEqual(asyncio.all_tasks(loop), set())
 
     def factory(self, loop, coro, **kwargs):
         return asyncio.tasks._CTask(coro, loop=loop, **kwargs)
