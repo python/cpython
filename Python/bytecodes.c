@@ -1953,9 +1953,12 @@ dummy_func(
             }
         }
 
-        tier1 op(_MONITOR_END_ASYNC_FOR, ( -- )) {
+        tier1 op(_MONITOR_END_ASYNC_FOR, (exc_slot[1] -- exc_slot[1])) {
             assert((next_instr-oparg)->op.code == END_SEND || (next_instr-oparg)->op.code >= MIN_INSTRUMENTED_OPCODE);
-            INSTRUMENTED_JUMP(next_instr-oparg, this_instr+1, PY_MONITORING_EVENT_BRANCH_RIGHT);
+            PyObject *exc = PyStackRef_AsPyObjectBorrow(exc_slot[0]);
+            if (PyErr_GivenExceptionMatches(exc, PyExc_StopAsyncIteration)) {
+                INSTRUMENTED_JUMP(next_instr-oparg, this_instr+1, PY_MONITORING_EVENT_BRANCH_RIGHT);
+            }
         }
 
         macro(INSTRUMENTED_END_ASYNC_FOR) =
