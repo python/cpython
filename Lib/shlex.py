@@ -51,8 +51,8 @@ class shlex:
         self.escapedquotes = b'"' if self.binary else '"'
         self.includequote = self.escapedquotes
         self.space = b' ' if self.binary else ' '
-        self.A = b'a' if self.binary else 'a'
-        self.C = b'c' if self.binary else 'c'
+        self.lit_a = b'a' if self.binary else 'a'
+        self.lit_c = b'c' if self.binary else 'c'
         self.state = self.space
         self.pushback = deque()
         self.lineno = 1
@@ -181,21 +181,21 @@ class shlex:
                     self.instream.readline()
                     self.lineno += 1
                 elif self.posix and nextchar in self.escape:
-                    escapedstate = self.A
+                    escapedstate = self.lit_a
                     self.state = nextchar
                 elif nextchar in self.wordchars:
                     self.token = nextchar
-                    self.state = self.A
+                    self.state = self.lit_a
                 elif nextchar in self.punctuation_chars:
                     self.token = nextchar
-                    self.state = self.C
+                    self.state = self.lit_c
                 elif nextchar in self.quotes:
                     if not self.posix:
                         self.token = nextchar
                     self.state = nextchar
                 elif self.whitespace_split:
                     self.token = nextchar
-                    self.state = self.A
+                    self.state = self.lit_a
                 else:
                     self.token = nextchar
                     if self.token or (self.posix and quoted):
@@ -215,7 +215,7 @@ class shlex:
                         self.state = self.space
                         break
                     else:
-                        self.state = self.A
+                        self.state = self.lit_a
                 elif (self.posix and nextchar in self.escape and self.state
                       in self.escapedquotes):
                     escapedstate = self.state
@@ -235,7 +235,7 @@ class shlex:
                     self.token += self.state
                 self.token += nextchar
                 self.state = escapedstate
-            elif self.state in (self.A, self.C):
+            elif self.state in (self.lit_a, self.lit_c):
                 if not nextchar:
                     self.state = None   # end of file
                     break
@@ -256,7 +256,7 @@ class shlex:
                             break   # emit current token
                         else:
                             continue
-                elif self.state == self.C:
+                elif self.state == self.lit_c:
                     if nextchar in self.punctuation_chars:
                         self.token += nextchar
                     else:
@@ -267,7 +267,7 @@ class shlex:
                 elif self.posix and nextchar in self.quotes:
                     self.state = nextchar
                 elif self.posix and nextchar in self.escape:
-                    escapedstate = self.A
+                    escapedstate = self.lit_a
                     self.state = nextchar
                 elif (nextchar in self.wordchars or nextchar in self.quotes
                       or (self.whitespace_split and
