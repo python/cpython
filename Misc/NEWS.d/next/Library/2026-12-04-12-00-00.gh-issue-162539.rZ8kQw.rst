@@ -1,0 +1,4 @@
+Fix a use-after-free in :mod:`ctypes` when converting a value stored into a
+structure field, an array item or the ``value`` of a simple type calls
+:func:`ctypes.resize` on the object being written to. :func:`!resize` now
+raises :exc:`BufferError` while a store into the object is in progress.

@@ -3641,8 +3641,12 @@ PyCData_set(ctypes_state *st,
         return -1;
     }
 
+    // gh-162539: converting value can run Python code; keep the memory
+    // block (and so ptr) from being moved by ctypes.resize() meanwhile.
+    _PyCData_Pin(mem);
     result = _PyCData_set(st, mem, type, setfunc, value,
                         size, ptr);
+    _PyCData_Unpin(mem);
     if (result == NULL)
         return -1;
 
@@ -5540,7 +5544,10 @@ _ctypes_Simple_value_set_impl(CDataObject *self, PyObject *value)
     assert(info); /* Cannot be NULL for CDataObject instances */
     assert(info->setfunc);
 
+    // gh-162539: see PyCData_set().
+    _PyCData_Pin(self);
     result = info->setfunc(self->b_ptr, value, info->size);
+    _PyCData_Unpin(self);
     if (!result)
         return -1;
 
