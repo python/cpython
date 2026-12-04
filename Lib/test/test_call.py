@@ -95,6 +95,71 @@ class FunctionCalls(unittest.TestCase):
         self.assertEqual(list(collections.OrderedDict(b=1, a=2, c=3)),
                          ['b', 'a', 'c'])
 
+    def test_kwargs_unpacking_mutation_isolated(self):
+        # gh-86199: a callee mutating its **kwargs must never affect the
+        # caller's dict.
+        def fn(**kw):
+            kw['injected'] = None
+        d = {'a': 1}
+        fn(**d)
+        self.assertEqual(d, {'a': 1})
+        e = {}
+        fn(**e)
+        self.assertEqual(e, {})
+
+    @cpython_only
+    @unittest.skipIf(_testcapi is None, "requires _testcapi")
+    def test_kwargs_unpacking_not_aliased_in_tp_call(self):
+        # gh-86199: a tp_call callee receives a private copy of the kwargs
+        # dict, never the caller's dict.
+        get_kwargs = _testcapi.get_kwargs  # METH_VARARGS | METH_KEYWORDS
+        d = {'a': 1}
+        self.assertIsNot(get_kwargs(**d), d)
+        self.assertEqual(get_kwargs(**d), d)
+        e = {}
+        self.assertIsNot(get_kwargs(**e), e)
+
+    @cpython_only
+    @unittest.skipIf(_testcapi is None, "requires _testcapi")
+    def test_vectorcalldict_kwargs_not_aliased_in_tp_call(self):
+        # gh-86795: PyObject_VectorcallDict() must not hand the caller's
+        # kwargs dict to a tp_call callee either.
+        get_kwargs = _testcapi.get_kwargs  # METH_VARARGS | METH_KEYWORDS
+        d = {'a': 1}
+        res = _testcapi.pyobject_fastcalldict(get_kwargs, (), d)
+        self.assertEqual(res, d)
+        self.assertIsNot(res, d)
+
+    @cpython_only
+    def test_kwargs_merge_saves_stack_pointer(self):
+        # gh-86199: DICT_MERGE can run arbitrary code (the keys() and
+        # __getitem__() of the mapping), so the frame's stack pointer must
+        # be saved first: the mapping has to be visible to the GC.
+        visible = []
+
+        class Mapping:
+            def keys(self):
+                referents = gc.get_referents(gen)
+                visible.append(any(x is self for x in referents))
+                gc.collect()
+                return ['b']
+
+            def __getitem__(self, key):
+                return 2
+
+        def fn(**kw):
+            return kw
+
+        mapping = Mapping()
+
+        def caller():
+            d = {'a': 1}
+            yield fn(**d, **mapping)
+
+        gen = caller()
+        self.assertEqual(next(gen), {'a': 1, 'b': 2})
+        self.assertEqual(visible, [True])
+
     def test_frames_are_popped_after_failed_calls(self):
         # GH-93252: stuff blows up if we don't pop the new frame after
         # recovering from failed calls:
