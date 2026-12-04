@@ -473,14 +473,23 @@ class ShlexTest(unittest.TestCase):
         s = shlex.shlex("line 1\nline 2", infile=infile_label)
         list(s)
         result = s.error_leader()
-        self.assertEqual(result, f"'{infile_label}', line 2: ")
+        self.assertEqual(result, f'"{infile_label}", line 2: ')
+
+    def testErrorLeaderTracksPositionBytes(self):
+        infile_label = "test.sh"
+        s = shlex.shlex("line 1\nline 2", infile=infile_label.encode())
+        list(s)
+        result = s.error_leader()
+        self.assertEqual(result, f'"{infile_label}", line 2: ')
 
     def testErrorLeaderOverrides(self):
         s = shlex.shlex("foo", infile="original.sh")
         infile_label_override = "override.sh"
         lineno_override = 42
         result = s.error_leader(infile=infile_label_override, lineno=lineno_override)
-        self.assertEqual(result, f"'{infile_label_override}', line {lineno_override}: ")
+        self.assertEqual(result, f'"{infile_label_override}", line {lineno_override}: ')
+        result = s.error_leader(infile=infile_label_override.encode(), lineno=lineno_override)
+        self.assertEqual(result, f'"{infile_label_override}", line {lineno_override}: ')
 
     def testNoClosingQuotation(self):
         s = shlex.shlex('"foo')

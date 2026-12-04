@@ -312,13 +312,16 @@ class shlex:
             newfile = os.path.join(os.path.dirname(infile), newfile)
         return (newfile, open(newfile, 'rb' if self.binary else 'r'))
 
+    def _to_str(self, s):
+        return s.decode(errors='replace') if isinstance(s, bytes) else s
+
     def error_leader(self, infile=None, lineno=None):
         "Emit a C-compiler-like, Emacs-friendly error-message leader."
         if infile is None:
             infile = self.infile
         if lineno is None:
             lineno = self.lineno
-        return "%r, line %d: " % (infile, lineno)
+        return '"%s", line %d: ' % (self._to_str(infile), lineno)
 
     def __iter__(self):
         return self
