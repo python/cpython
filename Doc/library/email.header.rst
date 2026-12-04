@@ -155,10 +155,9 @@ Here is the :class:`Header` class description:
       charset of ``'unknown-8bit'`` are decoded as ASCII using the ``'replace'``
       error handler.
 
-      This does not decode :rfc:`2047` encoded words that appear in the header
-      value itself. For example,
-      ``str(Header('=?utf-8?q?Caf=C3=A9?='))`` returns the string unchanged.
-      To decode a raw header string, use :func:`decode_header` and
+      Note that :class:`Header` itself does not do any encoded word decoding.  For example,
+      ``str(Header('=?utf-8?q?Caf=C3=A9?='))`` returns the string unchanged.  To obtain
+      a Header object with the encoded words decoded, use :func:`decode_header` and
       :func:`make_header`::
 
          >>> from email.header import decode_header, make_header
