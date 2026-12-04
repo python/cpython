@@ -1668,6 +1668,8 @@ class SizeofTest(unittest.TestCase):
     def setUp(self):
         self.P = struct.calcsize('P')
         self.longdigit = sys.int_info.sizeof_digit
+        # PyVarObject header and lv_tag (uint16_t) padded to the digit alignment
+        self.longheader = test.support.calcvobjsize('') + max(2, self.longdigit)
         _testinternalcapi = import_helper.import_module("_testinternalcapi")
         self.gc_headsize = _testinternalcapi.SIZEOF_PYGC_HEAD
         self.managed_pre_header_size = _testinternalcapi.SIZEOF_MANAGED_PRE_HEADER
@@ -1679,7 +1681,7 @@ class SizeofTest(unittest.TestCase):
         vsize = test.support.calcvobjsize
         gc_header_size = self.gc_headsize
         # bool objects are not gc tracked
-        self.assertEqual(sys.getsizeof(True), vsize('') + self.longdigit)
+        self.assertEqual(sys.getsizeof(True), self.longheader + self.longdigit)
         # but lists are
         self.assertEqual(sys.getsizeof([]), vsize('Pn') + gc_header_size)
 
@@ -1716,8 +1718,8 @@ class SizeofTest(unittest.TestCase):
 
     def test_default(self):
         size = test.support.calcvobjsize
-        self.assertEqual(sys.getsizeof(True), size('') + self.longdigit)
-        self.assertEqual(sys.getsizeof(True, -1), size('') + self.longdigit)
+        self.assertEqual(sys.getsizeof(True), self.longheader + self.longdigit)
+        self.assertEqual(sys.getsizeof(True, -1), self.longheader + self.longdigit)
 
     def test_objecttypes(self):
         # check all types defined in Objects/
@@ -1726,8 +1728,8 @@ class SizeofTest(unittest.TestCase):
         vsize = test.support.calcvobjsize
         check = self.check_sizeof
         # bool
-        check(True, vsize('') + self.longdigit)
-        check(False, vsize('') + self.longdigit)
+        check(True, self.longheader + self.longdigit)
+        check(False, self.longheader + self.longdigit)
         # buffer
         # XXX
         # builtin_function_or_method
@@ -1869,13 +1871,13 @@ class SizeofTest(unittest.TestCase):
         # listreverseiterator (list)
         check(reversed([]), size('nP'))
         # int
-        check(0, vsize('') + self.longdigit)
-        check(1, vsize('') + self.longdigit)
-        check(-1, vsize('') + self.longdigit)
+        check(0, self.longheader + self.longdigit)
+        check(1, self.longheader + self.longdigit)
+        check(-1, self.longheader + self.longdigit)
         PyLong_BASE = 2**sys.int_info.bits_per_digit
-        check(int(PyLong_BASE), vsize('') + 2*self.longdigit)
-        check(int(PyLong_BASE**2-1), vsize('') + 2*self.longdigit)
-        check(int(PyLong_BASE**2), vsize('') + 3*self.longdigit)
+        check(int(PyLong_BASE), self.longheader + 2*self.longdigit)
+        check(int(PyLong_BASE**2-1), self.longheader + 2*self.longdigit)
+        check(int(PyLong_BASE**2), self.longheader + 3*self.longdigit)
         # module
         if support.Py_GIL_DISABLED:
             md_gil = '?'

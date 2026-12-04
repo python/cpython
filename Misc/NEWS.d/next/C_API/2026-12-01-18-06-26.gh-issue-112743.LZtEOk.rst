@@ -1,0 +1,7 @@
+The :c:type:`PyLongObject` structure now starts with :c:macro:`PyObject_VAR_HEAD`,
+and :c:func:`Py_SIZE` returns the number of digits (1 for zero).
+The private ``lv_tag`` field no longer contains the number of digits,
+and the private ``_PyLong_NON_SIZE_BITS`` macro was removed.
+This fixes a crash when accessing attributes of an instance
+of a C-defined :class:`int` subclass
+with a negative :c:member:`~PyTypeObject.tp_dictoffset`.
