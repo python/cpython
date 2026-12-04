@@ -2090,6 +2090,12 @@ _ctypes_resize_impl(PyObject *module, CDataObject *obj, Py_ssize_t size)
                      "Memory cannot be resized because this object doesn't own it");
         return NULL;
     }
+    if (_PyCData_IsPinned(obj)) {
+        // gh-162539: something still uses an address inside the block.
+        PyErr_SetString(PyExc_BufferError,
+                        "Memory cannot be resized while it is in use");
+        return NULL;
+    }
     if ((size_t)size <= sizeof(obj->b_value)) {
         /* internal default buffer is large enough */
         obj->b_size = size;

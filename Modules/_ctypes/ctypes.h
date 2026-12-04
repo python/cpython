@@ -183,6 +183,8 @@ struct tagCDataObject {
     PyObject_HEAD
     char *b_ptr;                /* pointer to memory block */
     int  b_needsfree;           /* need _we_ free the memory? */
+    int  b_pins;                /* reasons the memory block must not move;
+                                   see _PyCData_Pin() */
     CDataObject *b_base;        /* pointer to base object or NULL */
     Py_ssize_t b_size;          /* size of memory block in bytes */
     Py_ssize_t b_length;        /* number of references we need */
@@ -214,6 +216,7 @@ typedef struct {
     PyObject_HEAD
     char *b_ptr;                /* pointer to memory block */
     int  b_needsfree;           /* need _we_ free the memory? */
+    int  b_pins;                /* reasons the memory block must not move */
     CDataObject *b_base;        /* pointer to base object or NULL */
     Py_ssize_t b_size;          /* size of memory block in bytes */
     Py_ssize_t b_length;        /* number of references we need */
@@ -251,6 +254,64 @@ extern int PyObject_stginfo(PyObject *self, Py_ssize_t *psize, Py_ssize_t *palig
 #define CDataObject_CheckExact(st, v)  Py_IS_TYPE((v), (st)->PyCData_Type)
 #define CDataObject_Check(st, v)       PyObject_TypeCheck((v), (st)->PyCData_Type)
 #define _CDataObject_HasExternalBuffer(v)  ((v)->b_ptr != (char *)&(v)->b_value)
+
+/* gh-162539: ctypes.resize() may move or free the memory block of an object
+   that owns its memory.  Anything that keeps using an address inside that
+   block -- a store in progress, a sub-object, an exported buffer, a pointer
+   -- must "pin" the block first and unpin it when done.  resize() refuses
+   while the block is pinned.
+
+   The pin count lives on the owner: the object at the end of the b_base
+   chain whose block contains the address.  A b_base link whose memory is
+   not inside the base's block (for example the object returned by a
+   pointer's .contents) ends the chain.
+
+   Every _PyCData_Pin() must be balanced by exactly one _PyCData_Unpin() on
+   the same object, on every path including errors. */
+
+static inline CDataObject *
+_PyCData_MemoryOwner(CDataObject *obj)
+{
+    CDataObject *base = obj->b_base;
+    while (base != NULL
+           && obj->b_ptr >= base->b_ptr
+           && obj->b_ptr + obj->b_size <= base->b_ptr + base->b_size)
+    {
+        obj = base;
+        base = obj->b_base;
+    }
+    return obj;
+}
+
+static inline void
+_PyCData_Pin(CDataObject *obj)
+{
+    CDataObject *owner = _PyCData_MemoryOwner(obj);
+#ifdef Py_GIL_DISABLED
+    _Py_atomic_add_int(&owner->b_pins, 1);
+#else
+    owner->b_pins++;
+#endif
+}
+
+static inline void
+_PyCData_Unpin(CDataObject *obj)
+{
+    CDataObject *owner = _PyCData_MemoryOwner(obj);
+#ifdef Py_GIL_DISABLED
+    int old = _Py_atomic_add_int(&owner->b_pins, -1);
+#else
+    int old = owner->b_pins--;
+#endif
+    assert(old > 0);
+    (void)old;
+}
+
+static inline int
+_PyCData_IsPinned(CDataObject *obj)
+{
+    return FT_ATOMIC_LOAD_INT(obj->b_pins) > 0;
+}
 
 #define PyCSimpleTypeObject_CheckExact(st, v)  Py_IS_TYPE((v), (st)->PyCSimpleType_Type)
 #define PyCSimpleTypeObject_Check(st, v)       PyObject_TypeCheck((v), (st)->PyCSimpleType_Type)
