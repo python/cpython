@@ -540,6 +540,7 @@ class Regrtest:
             parallel_threads=self.parallel_threads,
             single_process_per_case=self.want_single_process_per_case,
             case_groups=None,
+            match_exact=False,
         )
 
     def _run_tests(self, selected: TestTuple, tests: TestList | None) -> int:
