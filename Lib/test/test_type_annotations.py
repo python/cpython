@@ -293,6 +293,50 @@ class TestSetupAnnotations(unittest.TestCase):
 class AnnotateTests(unittest.TestCase):
     """See PEP 649."""
 
+    @cpython_only
+    def test_deferred_function_annotation_code(self):
+        import __future__
+        import marshal
+
+        _testcapi = import_helper.import_module("_testcapi")
+        num_created = _testcapi.get_code_watcher_num_created_events
+
+        annotation_cases = (
+            # 0 = futures import is off, so the annoation should be pointing to the int object
+            # so we expect 3 code objects: the module, f, and f.__annotate__
+            (0, int, 3),
+            # with the future import, only needs the module and f code objects
+            # are made. the annoate code object shouldn't be
+            (__future__.annotations.compiler_flag, "int", 2),
+        )
+
+        for flags, expected_annotation, expected_code_count in annotation_cases:
+            args = ("def f(x: int): pass", "example.py", "exec", flags)
+            pyc = marshal.dumps(compile(*args))
+
+            for cached in (False, True):
+                with self.subTest(flags=flags, cached=cached):
+                    watcher = _testcapi.add_code_watcher(0)
+                    try:
+                        namespace = {}
+                        if cached:
+                            code = marshal.loads(pyc)
+                        else:
+                            code = compile(*args)
+
+                        exec(code, namespace)
+                        f = namespace["f"]
+                        self.assertEqual(num_created(0), 2)
+
+                        self.assertEqual(f.__annotations__, {"x": expected_annotation})
+                        self.assertEqual(num_created(0), expected_code_count)
+                        self.assertIs(f.__annotations__, f.__annotations__)
+
+                        self.assertIs(f.__annotate__, f.__annotate__)
+                        self.assertEqual(num_created(0), 3)
+                    finally:
+                        _testcapi.clear_code_watcher(watcher)
+
     def test_future_annotation_helper_and_cache(self):
         namespace = {}
         exec(textwrap.dedent("""\
@@ -321,6 +365,22 @@ class AnnotateTests(unittest.TestCase):
 
         f.__annotate__ = lambda format: {"new": str}
         self.assertEqual(f.__annotations__, {"new": str})
+
+    def test_future_annotation_dictionary_first(self):
+        namespace = {}
+        exec("from __future__ import annotations\n"
+             "def f(x: Missing, y: Missing) -> x: pass", namespace)
+        f = namespace["f"]
+
+        annotations = f.__annotations__
+        self.assertEqual(annotations, {"x": "Missing", "y": "Missing", "return": "x"})
+        self.assertEqual(f.__annotate__(annotationlib.Format.VALUE), annotations)
+
+        f.__annotate__.__code__ = (lambda format: {}).__code__
+        self.assertIs(f.__annotations__, annotations)
+
+        f.__annotate__ = lambda format: {"replacement": int}
+        self.assertEqual(f.__annotations__, {"replacement": int})
 
     @cpython_only
     def test_deferred_annotate_filename(self):
