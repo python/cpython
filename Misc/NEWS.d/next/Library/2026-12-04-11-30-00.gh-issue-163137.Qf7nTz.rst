@@ -1,0 +1,4 @@
+Fix quadratic time in :func:`fnmatch.translate` and the functions that use
+it, such as :func:`fnmatch.fnmatch`, :func:`glob.translate` and
+:meth:`pathlib.PurePath.full_match`, for patterns with many unclosed ``[``.
+Patch by Kamal Kumar Modi.
