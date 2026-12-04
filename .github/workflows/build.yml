@@ -268,6 +268,8 @@ jobs:
           - { name: openssl, version: 1.1.1w }
           - { name: openssl, version: 3.5.10 }
           - { name: openssl, version: 4.0.4 }
+          - { name: openssl, version: 3.5.10, fips: true }
+          - { name: openssl, version: 4.0.4, fips: true }
           ## AWS-LC
           - { name: aws-lc, version: 5.15.0 }
     env:
@@ -316,6 +318,18 @@ jobs:
       run: |
         ./python -c 'import ssl; print(ssl.OPENSSL_VERSION)' \
           | grep -iE '${{ matrix.ssllib.name }}.*${{ matrix.ssllib.version }}'
+    - name: Enable FIPS mode for the tests
+      if: ${{ matrix.ssllib.fips }}
+      run: |
+        python3 Tools/ssl/multissltests.py \
+          --steps=fips \
+          --base-directory "$MULTISSL_DIR" \
+          '--${{ matrix.ssllib.name }}' '${{ matrix.ssllib.version }}' \
+          --system Linux \
+          >> "$GITHUB_ENV"
+    - name: Verify FIPS mode is enabled
+      if: ${{ matrix.ssllib.fips }}
+      run: ./python -c 'import _hashlib; assert _hashlib.get_fips_mode()'
     - name: SSL tests
       run: ./python Lib/test/ssltests.py
 
