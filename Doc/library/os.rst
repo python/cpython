@@ -3544,13 +3544,13 @@ features:
 
    .. seealso:: The :manpage:`statx(2)` man page.
 
-   .. availability:: Linux >= 4.11.
+   .. availability:: Linux >= 4.11 and at build time either glibc >= 2.28 or
+      kernel userspace API headers >= 4.11.
 
    .. versionadded:: 3.15
 
-   .. versionchanged:: 3.16
-      The function is also available when Python is built against a libc
-      that lacks ``statx()``, such as glibc older than 2.28.
+   .. versionchanged:: next
+      The function can use the syscall directly when libc lacks ``statx()``.
 
 
 .. class:: statx_result
