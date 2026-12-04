@@ -73,7 +73,7 @@ class shlex:
             self.wordchars += b'~-./*?=' if self.binary else '~-./*?='
             #remove any punctuation chars from wordchars
             if self.binary:
-                self.wordchars = self.wordchars.translate(None, delete = punctuation_chars)
+                self.wordchars = self.wordchars.translate(None, delete=punctuation_chars)
             else:
                 t = self.wordchars.maketrans(dict.fromkeys(punctuation_chars))
                 self.wordchars = self.wordchars.translate(t)
