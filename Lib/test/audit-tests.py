@@ -8,6 +8,7 @@ module with arguments identifying each test.
 import contextlib
 import os
 import sys
+from test.support import SHORT_TIMEOUT
 
 
 class TestHook:
@@ -631,6 +632,29 @@ def test_winapi_createnamedpipe(pipe_name):
 
     sys.addaudithook(hook)
     _winapi.CreateNamedPipe(pipe_name, _winapi.PIPE_ACCESS_DUPLEX, 8, 2, 0, 0, 0, 0)
+
+
+def test_winapi_createprocess(command_line):
+    import _winapi
+    import subprocess
+
+    def hook(event, args):
+        if event == "_winapi.CreateProcess":
+            print(event, args)
+
+    sys.addaudithook(hook)
+
+    hp, ht, _, _ = _winapi.CreateProcess(
+        sys.executable, command_line, None, None, False, 0, None, None,
+        subprocess.STARTUPINFO())
+    _winapi.CloseHandle(ht)
+
+    timeout = SHORT_TIMEOUT
+    timeout = int(timeout * 1000)
+    result = _winapi.WaitForSingleObject(hp, timeout)
+    _winapi.CloseHandle(hp)
+    if result == _winapi.WAIT_TIMEOUT:
+        raise TimeoutError(f"process still running after {timeout} ms")
 
 
 def test_assert_unicode():
