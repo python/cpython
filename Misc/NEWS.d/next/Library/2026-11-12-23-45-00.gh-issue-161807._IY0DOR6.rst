@@ -1,0 +1,8 @@
+Fix the pure-Python implementation of :mod:`xml.etree.ElementTree` so that
+:meth:`~xml.etree.ElementTree.Element.find`,
+:meth:`~xml.etree.ElementTree.Element.findall`,
+:meth:`~xml.etree.ElementTree.Element.findtext` and
+:meth:`~xml.etree.ElementTree.Element.iterfind` no longer raise
+:exc:`TypeError` when called with an empty path, matching the C
+implementation. ``iterfind("")`` now also returns an empty iterator with the
+C accelerator.
