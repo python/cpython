@@ -2126,7 +2126,21 @@ _PyInterpreterFrame *
 _PyEvalFramePushAndInit_Ex(PyThreadState *tstate, _PyStackRef func,
     PyObject *locals, Py_ssize_t nargs, PyObject *callargs, PyObject *kwargs, _PyInterpreterFrame *previous)
 {
+    PyCodeObject *co = (PyCodeObject *)PyFunction_GET_CODE(
+        PyStackRef_AsPyObjectBorrow(func));
     bool has_dict = (kwargs != NULL && PyDict_GET_SIZE(kwargs) > 0);
+    /* Without named parameters callargs and kwargs already are *args and
+       **kwargs */
+    bool direct = (co->co_argcount + co->co_kwonlyargcount == 0
+                   && (nargs == 0 || (co->co_flags & CO_VARARGS))
+                   && (kwargs == NULL
+                       || ((co->co_flags & CO_VARKEYWORDS)
+                           && _PyObject_IsUniquelyReferenced(kwargs)
+                           && _PyDict_HasOnlyStringKeys(kwargs))));
+    if (direct) {
+        nargs = 0;
+        has_dict = false;
+    }
     PyObject *kwnames = NULL;
     _PyStackRef *newargs;
     PyObject *const *object_array = NULL;
@@ -2179,7 +2193,20 @@ _PyEvalFramePushAndInit_Ex(PyThreadState *tstate, _PyStackRef func,
     /* No need to decref func here because the reference has been stolen by
        _PyEvalFramePushAndInit.
     */
-    Py_DECREF(callargs);
+    if (direct && new_frame != NULL) {
+        _PyStackRef *local = new_frame->localsplus;
+        if (co->co_flags & CO_VARARGS) {
+            PyStackRef_CLOSE(*local);
+            *local++ = PyStackRef_FromPyObjectSteal(callargs);
+            callargs = NULL;
+        }
+        if (kwargs != NULL) {
+            PyStackRef_CLOSE(*local);
+            *local = PyStackRef_FromPyObjectSteal(kwargs);
+            kwargs = NULL;
+        }
+    }
+    Py_XDECREF(callargs);
     Py_XDECREF(kwargs);
     return new_frame;
 error:
