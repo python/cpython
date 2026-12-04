@@ -45,16 +45,6 @@
 #define HAVE_WINDOW_FUNCTIONS
 #endif
 
-#if defined(__APPLE__) && defined(__has_builtin)
-#  if __has_builtin(__builtin_available)
-#    define HAVE_SQLITE3_CHANGES64_RUNTIME \
-        __builtin_available(macOS 12.3, iOS 15.4, tvOS 15.4, watchOS 8.5, *)
-#  endif
-#endif
-#ifndef HAVE_SQLITE3_CHANGES64_RUNTIME
-#  define HAVE_SQLITE3_CHANGES64_RUNTIME 1
-#endif
-
 static const char *
 get_isolation_level(const char *level)
 {
@@ -1832,12 +1822,11 @@ pysqlite_connection_get_changes(PyObject *op, void *Py_UNUSED(closure))
     if (!pysqlite_check_connection(self)) {
         return NULL;
     }
-#if SQLITE_VERSION_NUMBER >= 3037000
-    if (HAVE_SQLITE3_CHANGES64_RUNTIME) {
-        return PyLong_FromLongLong(sqlite3_changes64(self->db));
-    }
-#endif
+#ifdef HAVE_SQLITE3_CHANGES64
+    return PyLong_FromLongLong(sqlite3_changes64(self->db));
+#else
     return PyLong_FromLong(sqlite3_changes(self->db));
+#endif
 }
 
 static PyObject *

@@ -18354,6 +18354,51 @@ printf "%s\n" "#define PY_SQLITE_HAVE_SERIALIZE 1" >>confdefs.h
 
 fi
 
+            CFLAGS="$CFLAGS $CFLAGS_NODIST"
+      { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for usable sqlite3_changes64" >&5
+printf %s "checking for usable sqlite3_changes64... " >&6; }
+if test ${ac_cv_lib_sqlite3_sqlite3_changes64+y}
+then :
+  printf %s "(cached) " >&6
+else case e in #(
+  e)
+        cat confdefs.h - <<_ACEOF >conftest.$ac_ext
+/* end confdefs.h.  */
+
+          #include <sqlite3.h>
+int
+main (void)
+{
+
+            (void)sqlite3_changes64(0);
+
+  ;
+  return 0;
+}
+
+_ACEOF
+if ac_fn_c_try_link "$LINENO"
+then :
+  ac_cv_lib_sqlite3_sqlite3_changes64=yes
+else case e in #(
+  e) ac_cv_lib_sqlite3_sqlite3_changes64=no ;;
+esac
+fi
+rm -f core conftest.err conftest.$ac_objext conftest.beam \
+    conftest$ac_exeext conftest.$ac_ext
+       ;;
+esac
+fi
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $ac_cv_lib_sqlite3_sqlite3_changes64" >&5
+printf "%s\n" "$ac_cv_lib_sqlite3_sqlite3_changes64" >&6; }
+      if test "x$ac_cv_lib_sqlite3_sqlite3_changes64" = xyes
+then :
+
+
+printf "%s\n" "#define HAVE_SQLITE3_CHANGES64 1" >>confdefs.h
+
+
+fi
 
 else case e in #(
   e)
