@@ -1,0 +1,3 @@
+Fix :mod:`imaplib` quoting of *params* values with a search *charset* such as
+Shift_JIS, Big5, GBK or ISO-2022-JP: a backslash or double quote byte inside
+an encoded character is now escaped.
