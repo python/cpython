@@ -37,6 +37,8 @@ class Timeout:
         - If `when < loop.time()`, the timeout will trigger on the next
           iteration of the event loop.
         """
+        if when is not None and math.isnan(when):
+            raise ValueError("Invalid deadline: NaN (not a number)")
         self._state = _State.CREATED
 
         self._timeout_handler: events.TimerHandle | None = None

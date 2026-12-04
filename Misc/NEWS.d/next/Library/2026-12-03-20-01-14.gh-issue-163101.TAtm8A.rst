@@ -1,3 +1,7 @@
 Raise :exc:`ValueError` if the deadline of :func:`asyncio.timeout`,
-:func:`asyncio.timeout_at` or :meth:`asyncio.Timeout.reschedule` is a NaN,
-matching :func:`asyncio.sleep`.
+:func:`asyncio.timeout_at`, :class:`asyncio.Timeout` or
+:meth:`asyncio.Timeout.reschedule` is a NaN, matching :func:`asyncio.sleep`.
+:meth:`loop.call_at() <asyncio.loop.call_at>` and
+:meth:`loop.call_later() <asyncio.loop.call_later>` now also raise
+:exc:`ValueError` for a NaN, instead of the event loop failing later in
+:meth:`selectors.BaseSelector.select`.

@@ -814,6 +814,8 @@ class BaseEventLoop(events.AbstractEventLoop):
         """
         if when is None:
             raise TypeError("when cannot be None")
+        if math.isnan(when):
+            raise ValueError("when cannot be NaN")
         self._check_closed()
         if self._debug:
             self._check_thread()

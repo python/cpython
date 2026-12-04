@@ -309,6 +309,9 @@ clocks to track time.
       the *delay* could not exceed one day.
       This has been fixed in Python 3.8.
 
+   .. versionchanged:: next
+      Raises :exc:`ValueError` if *delay* is :data:`~math.nan`.
+
 .. method:: loop.call_at(when, callback, *args, context=None)
 
    Schedule *callback* to be called at the given absolute timestamp
@@ -334,6 +337,9 @@ clocks to track time.
       In Python 3.7 and earlier with the default event loop implementation,
       the difference between *when* and the current time could not exceed
       one day.  This has been fixed in Python 3.8.
+
+   .. versionchanged:: next
+      Raises :exc:`ValueError` if *when* is :data:`~math.nan`.
 
 .. method:: loop.time()
 

@@ -81,14 +81,18 @@ class TimeoutTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(cm.when())
 
     async def test_timeout_nan(self):
+        # The deadline is rejected when the timeout is created,
+        # not when it is entered.
         with self.assertRaisesRegex(ValueError, "NaN"):
-            async with asyncio.timeout(float("nan")):
-                pass
+            asyncio.timeout(float("nan"))
 
     async def test_timeout_at_nan(self):
         with self.assertRaisesRegex(ValueError, "NaN"):
-            async with asyncio.timeout_at(float("nan")):
-                pass
+            asyncio.timeout_at(float("nan"))
+
+    def test_timeout_class_nan(self):
+        with self.assertRaisesRegex(ValueError, "NaN"):
+            asyncio.Timeout(float("nan"))
 
     async def test_timeout_zero(self):
         loop = asyncio.get_running_loop()

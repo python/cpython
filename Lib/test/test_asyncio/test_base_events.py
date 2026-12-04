@@ -304,6 +304,8 @@ class BaseEventLoopTests(test_utils.TestCase):
         self.assertNotIn(h, self.loop._ready)
         with self.assertRaises(TypeError, msg="delay must not be None"):
             self.loop.call_later(None, cb)
+        with self.assertRaisesRegex(ValueError, "NaN"):
+            self.loop.call_later(float("nan"), cb)
 
     def test_call_later_negative_delays(self):
         calls = []
@@ -334,6 +336,9 @@ class BaseEventLoopTests(test_utils.TestCase):
         self.assertGreaterEqual(dt, delay - test_utils.CLOCK_RES)
         with self.assertRaises(TypeError, msg="when cannot be None"):
             self.loop.call_at(None, cb)
+        with self.assertRaisesRegex(ValueError, "NaN"):
+            self.loop.call_at(float("nan"), cb)
+        self.assertEqual(self.loop._scheduled, [])
 
     def check_thread(self, loop, debug):
         def cb():
