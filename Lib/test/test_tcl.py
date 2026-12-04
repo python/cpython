@@ -2,9 +2,12 @@ import unittest
 import subprocess
 import sys
 import os
+import threading
 from test import support
 from test.support import import_helper
 from test.support import os_helper
+from test.support import threading_helper
+from test.support.isolation import runInSubprocess
 
 # Skip this test if the _tkinter module wasn't built.
 _tkinter = import_helper.import_module('_tkinter')
@@ -32,6 +35,29 @@ class TkinterTest(unittest.TestCase):
         # (issue44608: there were leaks in the following cases)
         self.assertRaises(TypeError, _tkinter._flatten, 'string')
         self.assertRaises(TypeError, _tkinter._flatten, {'set'})
+
+    @unittest.skipUnless(support.Py_GIL_DISABLED,
+                         'requires the free-threaded build')
+    @threading_helper.requires_working_threading()
+    @runInSubprocess()
+    def test_create_concurrent(self):
+        # gh-154923: Create Tcl interpreters in different threads at once.
+        # Run in a fresh process, where no interpreter was created yet.
+        nthreads = 16
+        start = threading.Barrier(nthreads)
+        errors = []
+        def worker():
+            try:
+                start.wait()
+                for _ in range(8):
+                    _tkinter.create(None, '', 'Tk', False, 1, False, False,
+                                    None)
+            except Exception as e:
+                errors.append(e)
+        threads = [threading.Thread(target=worker) for _ in range(nthreads)]
+        with threading_helper.start_threads(threads):
+            pass
+        self.assertEqual(errors, [])
 
 
 class TclTest(unittest.TestCase):
@@ -595,6 +621,29 @@ class TclTest(unittest.TestCase):
         interp.eval('set x a; for {set i 0} {$i < %d} {incr i} {set x [list $x]}'
                     % support.exceeds_recursion_limit())
         self.assertRaises(RecursionError, interp.getvar, 'x')
+
+    def test_setvar_evil(self):
+        # gh-161388
+        class StrRaises:
+            def __str__(self):
+                raise RuntimeError("setvar evil")
+
+        value = StrRaises()
+        tk = self.interp.tk
+
+        with self.assertRaisesRegex(RuntimeError, "setvar evil"):
+            tk.setvar("local_name1", value)
+        self.assertRaises(TclError, tk.getvar, "local_name1")
+        with self.assertRaisesRegex(RuntimeError, "setvar evil"):
+            tk.setvar("local_name2", "local_name3", value)
+        self.assertRaises(TclError, tk.getvar, "local_name2", "local_name3")
+
+        with self.assertRaisesRegex(RuntimeError, "setvar evil"):
+            tk.globalsetvar("global_name1", value)
+        self.assertRaises(TclError, tk.globalgetvar, "global_name1")
+        with self.assertRaisesRegex(RuntimeError, "setvar evil"):
+            tk.globalsetvar("global_name2", "global_name3", value)
+        self.assertRaises(TclError, tk.globalgetvar, "global_name2", "global_name3")
 
     def test_user_command(self):
         result = None

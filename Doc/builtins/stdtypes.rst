@@ -1225,8 +1225,8 @@ the underlying generator function:
    If the asynchronous generator function then exits gracefully, is already
    closed, or raises :exc:`GeneratorExit` (by not catching the exception),
    then the returned awaitable will raise a :exc:`StopIteration` exception.
-   Any further awaitables returned by subsequent calls to the asynchronous
-   generator will raise a :exc:`StopAsyncIteration` exception.
+   Awaitables returned by subsequent calls to :meth:`~agen.__anext__`
+   or :meth:`~agen.asend` will raise a :exc:`StopAsyncIteration` exception.
 
    If the asynchronous generator yields a value, a :exc:`RuntimeError` is
    raised by the awaitable.
@@ -2313,19 +2313,19 @@ expression support in the :mod:`re` module).
 
    Perform a string formatting operation.  The string on which this method is
    called can contain literal text or replacement fields delimited by braces
-   ``{}``.  Each replacement field contains either the numeric index of a
-   positional argument, or the name of a keyword argument.  Returns a copy of
+   ``{}``.  Each replacement field refers to a positional argument (numbered
+   explicitly or automatically) or a keyword argument.  Returns a copy of
    the string where each replacement field is replaced with the string value of
    the corresponding argument. For example:
 
    .. doctest::
 
-      >>> "The sum of 1 + 2 is {0}".format(1+2)
-      'The sum of 1 + 2 is 3'
-      >>> "The sum of {a} + {b} is {answer}".format(answer=1+2, a=1, b=2)
+      >>> "The sum of {} + {} is {}".format(1, 2, 1+2)
       'The sum of 1 + 2 is 3'
       >>> "{1} expects the {0} Inquisition!".format("Spanish", "Nobody")
       'Nobody expects the Spanish Inquisition!'
+      >>> "The sum of {a} + {b} is {answer}".format(answer=1+2, a=1, b=2)
+      'The sum of 1 + 2 is 3'
 
    See :ref:`formatstrings` for a description of the various formatting options
    that can be specified in format strings.
@@ -2508,6 +2508,23 @@ expression support in the :mod:`re` module).
    Return ``True`` if all cased characters [4]_ in the string are lowercase and
    there is at least one cased character, ``False`` otherwise.
 
+   For example:
+
+   .. doctest::
+
+      >>> 'banana'.islower()
+      True
+      >>> 'BANANA'.islower()
+      False
+      >>> 'baNana'.islower()
+      False
+      >>> ' '.islower()
+      False
+      >>> ''.islower()
+      False
+
+   See also :meth:`isupper` and :meth:`lower`.
+
 
 .. method:: str.isnumeric()
 
@@ -2612,6 +2629,10 @@ expression support in the :mod:`re` module).
    Return ``True`` if all cased characters [4]_ in the string are uppercase and
    there is at least one cased character, ``False`` otherwise.
 
+   For example:
+
+   .. doctest::
+
       >>> 'BANANA'.isupper()
       True
       >>> 'banana'.isupper()
@@ -2620,7 +2641,10 @@ expression support in the :mod:`re` module).
       False
       >>> ' '.isupper()
       False
+      >>> ''.isupper()
+      False
 
+   See also :meth:`islower` and :meth:`upper`.
 
 
 .. _meth-str-join:
@@ -2672,9 +2696,24 @@ expression support in the :mod:`re` module).
       >>> 'Lower Method Example'.lower()
       'lower method example'
 
+   Note that ``s.lower().islower()`` might be ``False`` if ``s``
+   contains uncased characters or if the Unicode category of the resulting
+   character(s) is not "Lu" (Letter, uppercase), but for instance "Lt" (Letter,
+   titlecase).
+
+   For example, see the word "Python" written in Punjabi:
+
+   .. doctest::
+
+      >>> 'ازگر'.lower().islower()
+      False
+
+
    The lowercasing algorithm used is `described in section 3.13.2 'Default Case
    Conversion' of the Unicode Standard
    <https://www.unicode.org/versions/Unicode18.0.0/core-spec/chapter-3/#G34078>`__.
+
+   See also :meth:`islower` and :meth:`upper`.
 
 
 .. method:: str.lstrip(chars=None, /)
@@ -3179,14 +3218,32 @@ expression support in the :mod:`re` module).
 .. method:: str.upper()
 
    Return a copy of the string with all the cased characters [4]_ converted to
-   uppercase.  Note that ``s.upper().isupper()`` might be ``False`` if ``s``
-   contains uncased characters or if the Unicode category of the resulting
-   character(s) is not "Lu" (Letter, uppercase), but e.g. "Lt" (Letter,
+   uppercase.
+
+   For example:
+
+   .. doctest::
+
+      >>> 'Upper Method Example'.upper()
+      'UPPER METHOD EXAMPLE'
+
+   Note that ``s.upper().isupper()`` might be ``False`` if ``s``
+   contains no cased characters or if the Unicode category of the resulting
+   character(s) is not "Lu" (Letter, uppercase), but for instance "Lt" (Letter,
    titlecase).
+
+   For example, see the word "Python" written in Punjabi:
+
+   .. doctest::
+
+      >>> 'ازگر'.upper().isupper()
+      False
 
    The uppercasing algorithm used is `described in section 3.13.2 'Default Case
    Conversion' of the Unicode Standard
    <https://www.unicode.org/versions/Unicode18.0.0/core-spec/chapter-3/#G34078>`__.
+
+   See also :meth:`isupper` and :meth:`lower`.
 
 
 .. method:: str.zfill(width, /)
@@ -3537,9 +3594,8 @@ The conversion types are:
 |            | character in the result.                            |       |
 +------------+-----------------------------------------------------+-------+
 
-For floating-point formats, the result should be correctly rounded to a given
-precision ``p`` of digits after the decimal point.  The rounding mode matches
-that of the :func:`round` builtin.
+For floating-point formats, the result should be correctly rounded to the
+specified precision.  The rounding mode matches that of the :func:`round` builtin.
 
 Notes:
 
@@ -5928,8 +5984,9 @@ can be used interchangeably to index the same dictionary entry.
 
 
    .. seealso::
-      :class:`frozendict` and :class:`types.MappingProxyType` can be used to
-      create a read-only view of a :class:`dict`.
+      :class:`types.MappingProxyType` can be used to create a read-only view
+      of a :class:`dict`.  :class:`frozendict` is an immutable version of
+      :class:`dict`.
 
 .. seealso::
 
@@ -6082,8 +6139,7 @@ Frozen dictionaries
 
       Similar to :meth:`dict.fromkeys`, but call again the type constructor
       with an initialized :class:`frozendict` if the type is a
-      :class:`frozendict` subclass or if the constructor returned a
-      :class:`frozendict`.
+      :class:`frozendict` subclass.
 
    .. versionadded:: 3.15
 
@@ -6532,8 +6588,8 @@ The user-exposed type for the union object can be accessed from
 
 .. note::
    The :meth:`!__or__` method for type objects was added to support the syntax
-   ``X | Y``.  If a metaclass implements :meth:`!__or__`, the Union may
-   override it:
+   ``X | Y``.  If a metaclass implements :meth:`!__or__`, it may override
+   the default behavior of creating a union:
 
    .. doctest::
 
