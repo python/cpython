@@ -930,6 +930,38 @@ class TypeParamsManglingTest(unittest.TestCase):
         self.assertIs(base1.__arg__, T)
         self.assertIs(base2.__arg__(), T)
 
+    def test_later_type_params_are_mangled(self):
+        # gh-162597: a bound, constraint or default that refers to a later
+        # private type parameter.
+        ns = run_code("""
+            class C[T: __U, __U]:
+                pass
+            class D[__U, T: __U]:
+                pass
+            class E[T: (__Ts, __P), *__Ts, **__P]:
+                pass
+        """)
+        T, U = ns["C"].__type_params__
+        self.assertIs(T.__bound__, U)
+        U, T = ns["D"].__type_params__
+        self.assertIs(T.__bound__, U)
+        T, Ts, P = ns["E"].__type_params__
+        self.assertEqual(T.__constraints__, (Ts, P))
+
+        ns = run_code("""
+            __U = "global"
+
+            class Foo[T: __U, __U, V: (__W, int) = __W, __W = __U, **__P = [__U]]:
+                pass
+        """)
+        Foo = ns["Foo"]
+        T, U, V, W, P = Foo.__type_params__
+        self.assertIs(T.__bound__, U)
+        self.assertEqual(V.__constraints__, (W, int))
+        self.assertIs(V.__default__, W)
+        self.assertIs(W.__default__, U)
+        self.assertEqual(P.__default__, [U])
+
 
 class TypeParamsComplexCallsTest(unittest.TestCase):
     def test_defaults(self):
