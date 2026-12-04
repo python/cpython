@@ -1,0 +1,4 @@
+Fix a misleading :exc:`SyntaxError` for a missing comma between assignment
+targets, such as ``a, b c, d = x``. It suggested replacing a later ``=`` with
+``==`` or ``:=``; it now reports invalid syntax at the token after the missing
+comma.

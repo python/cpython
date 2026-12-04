@@ -2281,6 +2281,12 @@ SyntaxError: only single target (not tuple) can be annotated
 >>> ([]): int
 Traceback (most recent call last):
 SyntaxError: only single target (not list) can be annotated
+>>> a, b: int
+Traceback (most recent call last):
+SyntaxError: only single target (not tuple) can be annotated
+>>> a, b, c: int
+Traceback (most recent call last):
+SyntaxError: only single target (not tuple) can be annotated
 
 >>> 1: int
 Traceback (most recent call last):
@@ -3536,6 +3542,14 @@ case(34)
             "Perhaps you forgot a comma",
             lineno=4,  # Points to "line3", the last string
         )
+
+    def test_missing_comma_in_assignment_targets(self):
+        # gh-162621: A missing comma between two targets must not be reported
+        # as an '=' that should be '==' further along the line.
+        for code in ("a, b c, d = x", "a, b c = x", "a, b c: int"):
+            with self.subTest(code=code):
+                self._check_error(code, r"^invalid syntax \(",
+                                  lineno=1, offset=6)
 
     @support.cpython_only
     def test_syntax_error_on_deeply_nested_blocks(self):
