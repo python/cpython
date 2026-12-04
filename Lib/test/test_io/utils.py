@@ -252,7 +252,6 @@ class CMockNonBlockWriterIO(MockNonBlockWriterIO, io.RawIOBase):
     BlockingIOError = io.BlockingIOError
 
 
-# Build classes which point to all the right mocks per io implementation
 class CTestCase(unittest.TestCase):
     io = io
 
