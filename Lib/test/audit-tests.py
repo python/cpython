@@ -9,7 +9,7 @@ import contextlib
 import os
 import sys
 import unittest.mock
-from test.support import swap_item
+from test.support import SHORT_TIMEOUT, swap_item
 
 
 class TestHook:
@@ -668,11 +668,18 @@ def test_winapi_createprocess(command_line):
             print(event, args)
 
     sys.addaudithook(hook)
+
     hp, ht, _, _ = _winapi.CreateProcess(
         sys.executable, command_line, None, None, False, 0, None, None,
         subprocess.STARTUPINFO())
     _winapi.CloseHandle(ht)
+
+    timeout = SHORT_TIMEOUT
+    timeout = int(timeout * 1000)
+    result = _winapi.WaitForSingleObject(hp, timeout)
     _winapi.CloseHandle(hp)
+    if result == _winapi.WAIT_TIMEOUT:
+        raise TimeoutError(f"process still running after {timeout} ms")
 
 
 def test_assert_unicode():
