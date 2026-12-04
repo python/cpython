@@ -1,3 +1,2 @@
 Support shlex parsing byte streams for posix=False or whitespace_split=True.
-Removes the annoying limitation that byte arrays are not supported by shlex.
-Unlike python shlex actual shells use byte arrays, not python strings.
+Removes the limitation that byte arrays are not supported by shlex.

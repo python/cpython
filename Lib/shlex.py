@@ -20,7 +20,7 @@ class shlex:
 
         if isinstance(instream, str):
             instream = StringIO(instream)
-        if isinstance(instream, bytes):
+        elif isinstance(instream, bytes):
             instream = BytesIO(instream)
         if instream is not None:
             self.instream = instream
@@ -92,7 +92,7 @@ class shlex:
         "Push an input source onto the lexer's input source stack."
         if isinstance(newstream, str):
             newstream = StringIO(newstream)
-        if isinstance(newstream, bytes):
+        elif isinstance(newstream, bytes):
             newstream = BytesIO(newstream)
         binary = isinstance(newstream.read(0), bytes)
         if binary != self.binary:
@@ -168,7 +168,7 @@ class shlex:
                 break
             elif self.state == self.space:
                 if not nextchar:
-                    self.state = None    # end of file
+                    self.state = None  # end of file
                     break
                 elif nextchar in self.whitespace:
                     if self.debug >= 2:
@@ -330,7 +330,7 @@ class shlex:
         return token
 
 def split(s, comments=False, posix=True):
-    """Split the string or byte array *s* using shell-like syntax."""
+    """Split the string or byte-like object *s* using shell-like syntax."""
     if s is None:
         raise ValueError("s argument must not be None")
     lex = shlex(s, posix=posix)
@@ -357,8 +357,8 @@ def quote(s, *, force=False):
     if not s:
         return b"''" if is_bytes else "''"
 
-    if not isinstance(s, str) and not isinstance(s, bytes):
-        raise TypeError(f"expected string or byte array object, got {type(s).__name__!r}")
+    if not isinstance(s, str) and not is_bytes:
+        raise TypeError(f"expected string or bytes object, got {type(s).__name__!r}")
 
     # Use bytes.translate() for performance
     safe_chars = (b'%+,-./0123456789:=@'
