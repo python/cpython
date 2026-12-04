@@ -370,7 +370,7 @@ _PyFunction_ClearCodeByVersion(uint32_t version)
 uint32_t
 _PyFunction_GetVersionForCurrentState(PyFunctionObject *func)
 {
-    return FT_ATOMIC_LOAD_UINT32_RELAXED(func->func_version);
+    return FT_ATOMIC_LOAD_UINT32_ACQUIRE(func->func_version);
 }
 
 PyObject *
@@ -453,15 +453,15 @@ PyFunction_SetVectorcall(PyFunctionObject *func, vectorcallfunc vectorcall)
     assert(func != NULL);
     PyInterpreterState *interp = _PyInterpreterState_GET();
 
+    FT_ATOMIC_STORE_PTR_RELAXED(func->vectorcall, vectorcall);
 #ifdef Py_GIL_DISABLED
     // As documented functions using PyFunction_SetVectorcall shouldn't be
     // altering the behavior of the unmodified vectorcall function. We can
     // race with the update but it will be seen eventually.
-    FT_ATOMIC_STORE_UINT32_RELAXED(func->func_version, FUNC_VERSION_UNSET);
+    FT_ATOMIC_STORE_UINT32_RELEASE(func->func_version, FUNC_VERSION_UNSET);
 #else
     func_clear_version(interp, func);
 #endif
-    FT_ATOMIC_STORE_PTR_RELAXED(func->vectorcall, vectorcall);
 }
 
 PyObject *
