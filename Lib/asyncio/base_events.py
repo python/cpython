@@ -1119,10 +1119,14 @@ class BaseEventLoop(events.AbstractEventLoop):
             raise ValueError(
                 'ssl_shutdown_timeout is only meaningful with ssl')
 
+        sslproto._check_ssl_timeouts(ssl_handshake_timeout,
+                                     ssl_shutdown_timeout)
+
         if sock is not None:
             _check_ssl_socket(sock)
 
-        if happy_eyeballs_delay is not None and math.isnan(happy_eyeballs_delay):
+        if (happy_eyeballs_delay is not None
+                and math.isnan(happy_eyeballs_delay)):
             raise ValueError("happy_eyeballs_delay cannot be NaN")
 
         if happy_eyeballs_delay is not None and interleave is None:
@@ -1598,6 +1602,9 @@ class BaseEventLoop(events.AbstractEventLoop):
             raise ValueError(
                 'ssl_shutdown_timeout is only meaningful with ssl')
 
+        sslproto._check_ssl_timeouts(ssl_handshake_timeout,
+                                     ssl_shutdown_timeout)
+
         if sock is not None:
             _check_ssl_socket(sock)
 
@@ -1718,6 +1725,9 @@ class BaseEventLoop(events.AbstractEventLoop):
         if ssl_shutdown_timeout is not None and not ssl:
             raise ValueError(
                 'ssl_shutdown_timeout is only meaningful with ssl')
+
+        sslproto._check_ssl_timeouts(ssl_handshake_timeout,
+                                     ssl_shutdown_timeout)
 
         _check_ssl_socket(sock)
 

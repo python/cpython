@@ -595,8 +595,10 @@ Opening network connections
       and ``server_hostname`` is not supplied.
 
    .. versionchanged:: next
-      Raises :exc:`ValueError` if *happy_eyeballs_delay*,
-      *ssl_handshake_timeout* or *ssl_shutdown_timeout* is :data:`~math.nan`.
+      Raises :exc:`ValueError` if *happy_eyeballs_delay* is :data:`~math.nan`.
+      An *ssl_handshake_timeout* or *ssl_shutdown_timeout* that is not a
+      positive number, :data:`~math.nan` included, is rejected when the
+      method is called rather than when the TLS handshake starts.
 
    .. seealso::
 
@@ -843,6 +845,11 @@ Creating network servers
    .. versionchanged:: 3.11
 
       Added the *ssl_shutdown_timeout* parameter.
+
+   .. versionchanged:: next
+      An *ssl_handshake_timeout* or *ssl_shutdown_timeout* that is not a
+      positive number, :data:`~math.nan` included, is rejected when the
+      method is called rather than when a client connects.
 
    .. seealso::
 

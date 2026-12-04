@@ -4,7 +4,6 @@
 
 import collections
 import enum
-import math
 import warnings
 try:
     import ssl
@@ -57,6 +56,15 @@ def _create_transport_context(server_side, server_hostname):
     if not server_hostname:
         sslcontext.check_hostname = False
     return sslcontext
+
+
+def _check_ssl_timeouts(ssl_handshake_timeout, ssl_shutdown_timeout):
+    """Reject an SSL timeout that is not a positive number, NaN included."""
+    for name, timeout in (("ssl_handshake_timeout", ssl_handshake_timeout),
+                          ("ssl_shutdown_timeout", ssl_shutdown_timeout)):
+        if timeout is not None and not (timeout > 0):
+            raise ValueError(
+                f"{name} should be a positive number, got {timeout}")
 
 
 def add_flowcontrol_defaults(high, low, kb):
@@ -277,18 +285,11 @@ class SSLProtocol(protocols.BufferedProtocol):
         self._ssl_buffer = bytearray(self.max_size)
         self._ssl_buffer_view = memoryview(self._ssl_buffer)
 
+        _check_ssl_timeouts(ssl_handshake_timeout, ssl_shutdown_timeout)
         if ssl_handshake_timeout is None:
             ssl_handshake_timeout = constants.SSL_HANDSHAKE_TIMEOUT
-        elif ssl_handshake_timeout <= 0 or math.isnan(ssl_handshake_timeout):
-            raise ValueError(
-                f"ssl_handshake_timeout should be a positive number, "
-                f"got {ssl_handshake_timeout}")
         if ssl_shutdown_timeout is None:
             ssl_shutdown_timeout = constants.SSL_SHUTDOWN_TIMEOUT
-        elif ssl_shutdown_timeout <= 0 or math.isnan(ssl_shutdown_timeout):
-            raise ValueError(
-                f"ssl_shutdown_timeout should be a positive number, "
-                f"got {ssl_shutdown_timeout}")
 
         if not sslcontext:
             sslcontext = _create_transport_context(

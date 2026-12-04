@@ -1808,8 +1808,8 @@ class BaseEventLoopWithSelectorTests(test_utils.TestCase):
 
         self.loop._make_ssl_transport.side_effect = mock_make_ssl_transport
         ANY = mock.ANY
-        handshake_timeout = object()
-        shutdown_timeout = object()
+        handshake_timeout = 11.0
+        shutdown_timeout = 22.0
         # First try the default server_hostname.
         self.loop._make_ssl_transport.reset_mock()
         coro = self.loop.create_connection(
@@ -1886,6 +1886,39 @@ class BaseEventLoopWithSelectorTests(test_utils.TestCase):
                 ValueError,
                 'ssl_handshake_timeout is only meaningful with ssl'):
             self.loop.run_until_complete(coro)
+
+    def check_ssl_timeouts_rejected(self, connect):
+        # A timeout that isn't positive, NaN included, is rejected before
+        # any connection is made, not when the TLS handshake starts.
+        self.loop._process_events = mock.Mock()
+        for name in ('ssl_handshake_timeout', 'ssl_shutdown_timeout'):
+            for timeout in (0, -1, float('nan')):
+                with self.subTest(name=name, timeout=timeout):
+                    with self.assertRaisesRegex(
+                            ValueError, f'{name} should be a positive number'):
+                        self.loop.run_until_complete(
+                            connect(**{name: timeout}))
+
+    def test_create_connection_ssl_timeout_not_positive(self):
+        self.loop.getaddrinfo = mock.Mock()
+        self.check_ssl_timeouts_rejected(
+            lambda **kw: self.loop.create_connection(
+                MyProto, 'example.com', 443, ssl=True, **kw))
+        self.loop.getaddrinfo.assert_not_called()
+
+    def test_create_server_ssl_timeout_not_positive(self):
+        self.loop.getaddrinfo = mock.Mock()
+        self.check_ssl_timeouts_rejected(
+            lambda **kw: self.loop.create_server(
+                MyProto, 'example.com', 443, ssl=mock.Mock(), **kw))
+        self.loop.getaddrinfo.assert_not_called()
+
+    def test_connect_accepted_socket_ssl_timeout_not_positive(self):
+        sock = mock.Mock(type=socket.SOCK_STREAM)
+        self.check_ssl_timeouts_rejected(
+            lambda **kw: self.loop.connect_accepted_socket(
+                MyProto, sock, ssl=mock.Mock(), **kw))
+        sock.setblocking.assert_not_called()
 
     def test_create_server_empty_host(self):
         # if host is empty string use None instead
