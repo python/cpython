@@ -8192,7 +8192,7 @@
             }
             assert(PyFunction_Check(getitem_o));
             uint32_t cached_version = FT_ATOMIC_LOAD_UINT32_RELAXED(ht->_spec_cache.getitem_version);
-            if (((PyFunctionObject *)getitem_o)->func_version != cached_version) {
+            if (FT_ATOMIC_LOAD_UINT32_RELAXED(((PyFunctionObject *)getitem_o)->func_version) != cached_version) {
                 UOP_STAT_INC(uopcode, miss);
                 _tos_cache1 = _stack_item_1;
                 _tos_cache0 = container;
@@ -12844,7 +12844,7 @@
             assert((oparg & 1) == 0);
             assert(Py_IS_TYPE(fget, &PyFunction_Type));
             PyFunctionObject *f = (PyFunctionObject *)fget;
-            if (f->func_version != func_version) {
+            if (FT_ATOMIC_LOAD_UINT32_RELAXED(f->func_version) != func_version) {
                 UOP_STAT_INC(uopcode, miss);
                 SET_CURRENT_CACHED_VALUES(0);
                 JUMP_TO_JUMP_TARGET();
@@ -12880,7 +12880,7 @@
             assert((oparg & 1) == 0);
             assert(Py_IS_TYPE(fget, &PyFunction_Type));
             PyFunctionObject *f = (PyFunctionObject *)fget;
-            if (f->func_version != func_version) {
+            if (FT_ATOMIC_LOAD_UINT32_RELAXED(f->func_version) != func_version) {
                 UOP_STAT_INC(uopcode, miss);
                 _tos_cache0 = owner;
                 SET_CURRENT_CACHED_VALUES(1);
@@ -12917,7 +12917,7 @@
             assert((oparg & 1) == 0);
             assert(Py_IS_TYPE(fget, &PyFunction_Type));
             PyFunctionObject *f = (PyFunctionObject *)fget;
-            if (f->func_version != func_version) {
+            if (FT_ATOMIC_LOAD_UINT32_RELAXED(f->func_version) != func_version) {
                 UOP_STAT_INC(uopcode, miss);
                 _tos_cache1 = owner;
                 _tos_cache0 = _stack_item_0;
@@ -12958,7 +12958,7 @@
             assert((oparg & 1) == 0);
             assert(Py_IS_TYPE(fget, &PyFunction_Type));
             PyFunctionObject *f = (PyFunctionObject *)fget;
-            if (f->func_version != func_version) {
+            if (FT_ATOMIC_LOAD_UINT32_RELAXED(f->func_version) != func_version) {
                 UOP_STAT_INC(uopcode, miss);
                 _tos_cache2 = owner;
                 _tos_cache1 = _stack_item_1;
@@ -20038,7 +20038,7 @@
                 JUMP_TO_JUMP_TARGET();
             }
             PyFunctionObject *func = (PyFunctionObject *)callable_o;
-            if (func->func_version != func_version) {
+            if (FT_ATOMIC_LOAD_UINT32_RELAXED(func->func_version) != func_version) {
                 UOP_STAT_INC(uopcode, miss);
                 _tos_cache0 = _stack_item_0;
                 SET_CURRENT_CACHED_VALUES(1);
@@ -20074,7 +20074,7 @@
                 SET_CURRENT_CACHED_VALUES(1);
                 JUMP_TO_JUMP_TARGET();
             }
-            if (((PyFunctionObject *)func)->func_version != func_version) {
+            if (FT_ATOMIC_LOAD_UINT32_RELAXED(((PyFunctionObject *)func)->func_version) != func_version) {
                 UOP_STAT_INC(uopcode, miss);
                 _tos_cache0 = _stack_item_0;
                 SET_CURRENT_CACHED_VALUES(1);

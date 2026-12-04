@@ -16,8 +16,7 @@ PyAPI_FUNC(PyObject *) _PyFunction_Vectorcall(
 
 
 #define FUNC_VERSION_UNSET 0
-#define FUNC_VERSION_CLEARED 1
-#define FUNC_VERSION_FIRST_VALID 2
+#define FUNC_VERSION_FIRST_VALID 1
 
 extern PyFunctionObject* _PyFunction_FromConstructor(PyFrameConstructor *constr);
 
