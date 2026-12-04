@@ -8,7 +8,7 @@ import libclinic
 from libclinic import fail, NullType, unspecified, NULL, c_bytes_repr, c_unichar_repr
 from libclinic.function import (
     Function, Parameter,
-    CALLABLE, STATIC_METHOD, CLASS_METHOD, METHOD_INIT, METHOD_NEW,
+    CALLABLE, STATIC_METHOD, CLASS_METHOD, METHOD_INIT, METHOD_NEW, SLOT,
     ACCESSORS)
 from libclinic.codegen import CRenderData, TemplateDict
 from libclinic.converter import (
@@ -468,27 +468,13 @@ class Py_ssize_t_converter(CConverter):
                 argname=argname,
             )
         if self.format_unit == 'n':
-            if limited_capi:
-                PyNumber_Index = 'PyNumber_Index'
-            else:
-                PyNumber_Index = '_PyNumber_Index'
-                self.add_include('pycore_abstract.h', '_PyNumber_Index()')
             return self.format_code("""
-                {{{{
-                    Py_ssize_t ival = -1;
-                    PyObject *iobj = {PyNumber_Index}({argname});
-                    if (iobj != NULL) {{{{
-                        ival = PyLong_AsSsize_t(iobj);
-                        Py_DECREF(iobj);
-                    }}}}
-                    if (ival == -1 && PyErr_Occurred()) {{{{
-                        goto exit;
-                    }}}}
-                    {paramname} = ival;{non_negative_check}
-                }}}}
+                {paramname} = PyNumber_AsSsize_t({argname}, PyExc_OverflowError);
+                if ({paramname} == -1 && PyErr_Occurred()) {{{{
+                    goto exit;
+                }}}}{non_negative_check}
                 """,
                 argname=argname,
-                PyNumber_Index=PyNumber_Index,
                 non_negative_check=non_negative_check,
             )
         if not limited_capi:
@@ -1197,7 +1183,7 @@ def correct_name_for_self(
         f: Function,
         parser: bool = False
 ) -> tuple[str, str]:
-    if f.kind in {CALLABLE, METHOD_INIT} | ACCESSORS:
+    if f.kind in {CALLABLE, METHOD_INIT, SLOT} | ACCESSORS:
         if f.cls:
             return "PyObject *", "self"
         return "PyObject *", "module"
@@ -1352,7 +1338,16 @@ class varpos_tuple_converter(VarPosCConverter):
     type = 'PyObject *'
     c_init_default = 'NULL'
 
+    @property
+    def borrowed(self) -> bool:
+        f = self.function
+        return (not f.fastcall and not f.vectorcall
+                # skip self, next is this converter
+                and list(f.parameters.values())[1].is_vararg())
+
     def cleanup(self) -> str:
+        if self.borrowed:
+            return ''
         return f"""Py_XDECREF({self.parser_name});\n"""
 
     def parse_vararg(self, *, pos_only: int, min_pos: int, max_pos: int,
@@ -1400,6 +1395,8 @@ class varpos_tuple_converter(VarPosCConverter):
                         goto exit;
                     }}}}
                     """
+            elif self.borrowed:
+                return f"{paramname} = args;\n"
             else:
                 return f"{paramname} = Py_NewRef(args);\n"
 
@@ -1437,7 +1434,7 @@ class VarKeywordCConverter(CConverter):
     def parse_arg(self, argname: str, displayname: str, *, limited_capi: bool) -> str | None:
         raise AssertionError('should never be called')
 
-    def parse_var_keyword(self) -> str:
+    def parse_var_keyword(self, *, stackargs: bool) -> str:
         raise NotImplementedError
 
 
@@ -1446,18 +1443,23 @@ class var_keyword_dict_converter(VarKeywordCConverter):
     c_init_default = 'NULL'
 
     def cleanup(self) -> str:
+        # Only the vectorcall builds a dict.
+        if not self.function.vectorcall:
+            return ''
         return f'Py_XDECREF({self.parser_name});\n'
 
-    def parse_var_keyword(self) -> str:
+    def parse_var_keyword(self, *, stackargs: bool) -> str:
+        # NULL when there are no keywords: no call allocates an empty dict.
         param_name = self.parser_name
-        return f"""
-            if (kwargs == NULL) {{{{
-                {param_name} = PyDict_New();
-                if ({param_name} == NULL) {{{{
-                    goto exit;
+        if stackargs:
+            return f"""
+                if (kwnames != NULL) {{{{
+                    {param_name} = _PyStack_AsDict(args + nargs, kwnames);
+                    if ({param_name} == NULL) {{{{
+                        goto exit;
+                    }}}}
                 }}}}
-            }}}}
-            else {{{{
-                {param_name} = Py_NewRef(kwargs);
-            }}}}
-            """
+                """
+        if not self.function.vectorcall:
+            return f"{param_name} = kwargs;\n"
+        return f"{param_name} = Py_XNewRef(kwargs);\n"

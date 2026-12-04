@@ -189,6 +189,7 @@ objects are either directly shared or copied efficiently.  For example:
 * :class:`str`
 * :class:`int`
 * :class:`float`
+* :class:`complex`
 * :class:`tuple` (of similarly supported objects)
 
 There are a small number of Python types that actually share mutable
@@ -243,6 +244,16 @@ Interpreter objects
 
    Generally, :class:`Interpreter` shouldn't be called directly.
    Instead, use :func:`create` or one of the other module functions.
+
+   :class:`!Interpreter` objects support the :term:`context manager`
+   protocol. Exiting the :keyword:`with` block calls :meth:`close`::
+
+      with interpreters.create() as interp:
+          interp.exec('print("hello")')
+
+   .. versionchanged:: 3.16
+      Added support for using :class:`!Interpreter` objects in
+      a :term:`context manager`.
 
    .. attribute:: id
 
