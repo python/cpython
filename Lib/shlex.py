@@ -330,7 +330,7 @@ class shlex:
         return token
 
 def split(s, comments=False, posix=True):
-    """Split the string or byte-like object *s* using shell-like syntax."""
+    """Split the string or bytes *s* using shell-like syntax."""
     if s is None:
         raise ValueError("s argument must not be None")
     lex = shlex(s, posix=posix)
@@ -341,14 +341,14 @@ def split(s, comments=False, posix=True):
 
 
 def join(split_command):
-    """Return a shell-escaped string from *split_command*."""
+    """Return a shell-escaped string or bytes from *split_command*."""
     split_command = list(split_command)
     space = b' ' if split_command and isinstance(split_command[0], bytes) else ' '
     return space.join(quote(arg) for arg in split_command)
 
 
 def quote(s, *, force=False):
-    """Return a shell-escaped version of the string *s*.
+    """Return a shell-escaped version of the string or bytes *s*.
 
     If *force* is *True*, then *s* is unconditionally quoted,
     even if it is already safe for a shell without being quoted.
