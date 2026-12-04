@@ -788,6 +788,19 @@ func_set_code(PyObject *self, PyObject *value, void *Py_UNUSED(ignored))
         }
     }
 
+    int res = 0;
+    Py_BEGIN_CRITICAL_SECTION(op);
+    if (op->func_annotate != NULL && PyTuple_CheckExact(op->func_annotate)) {
+        PyObject *annotate = get_annotate_function(op);
+        if (annotate == NULL) {
+            res = -1;
+        }
+        Py_XDECREF(annotate);
+    }
+    Py_END_CRITICAL_SECTION();
+    if (res < 0) {
+        return -1;
+    }
     handle_func_event(PyFunction_EVENT_MODIFY_CODE, op, value);
     PyInterpreterState *interp = _PyInterpreterState_GET();
     _PyEval_StopTheWorld(interp);
