@@ -164,12 +164,17 @@ class Server(object):
         self.id_to_refcount = {}
         self.id_to_local_proxy_obj = {}
         self.mutex = threading.Lock()
+        # gh-159986: decrefs from proxy finalizers running in this process.
+        self._local_decrefs = queue.SimpleQueue()
 
     def serve_forever(self):
         '''
         Run the server forever
         '''
         self.stop_event = threading.Event()
+        decrefer = threading.Thread(target=self._local_decrefer,
+                                    name='ManagerLocalDecrefer', daemon=True)
+        decrefer.start()
         process.current_process()._manager_server = self
         try:
             accepter = threading.Thread(target=self.accepter)
@@ -196,6 +201,17 @@ class Server(object):
             t = threading.Thread(target=self.handle_request, args=(c,))
             t.daemon = True
             t.start()
+
+    def _local_decrefer(self):
+        # A proxy finalizer must not call back into a server running in the
+        # same process: it can run on the accepter thread, or while
+        # Server.create() holds self.mutex, and deadlock the server.
+        while True:
+            ident = self._local_decrefs.get()
+            try:
+                self.decref(None, ident)
+            except Exception as e:
+                util.debug('... local decref failed %s', e)
 
     def _handle_request(self, c):
         request = None
@@ -882,12 +898,21 @@ class BaseProxy(object):
         # check whether manager is still alive
         if state is None or state.value == State.STARTED:
             # tell manager this process no longer cares about referent
-            try:
-                util.debug('DECREF %r', token.id)
-                conn = _Client(token.address, authkey=authkey)
-                dispatch(conn, None, 'decref', (token.id,))
-            except Exception as e:
-                util.debug('... decref failed %s', e)
+            server = getattr(process.current_process(), '_manager_server',
+                             None)
+            if server and server.address == token.address:
+                # gh-159986: the server runs in this process, so let its
+                # own thread do the decref.  SimpleQueue.put() is safe to
+                # call from a finalizer.
+                util.debug('DECREF %r (local)', token.id)
+                server._local_decrefs.put(token.id)
+            else:
+                try:
+                    util.debug('DECREF %r', token.id)
+                    conn = _Client(token.address, authkey=authkey)
+                    dispatch(conn, None, 'decref', (token.id,))
+                except Exception as e:
+                    util.debug('... decref failed %s', e)
 
         else:
             util.debug('DECREF %r -- manager already shutdown', token.id)
