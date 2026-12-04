@@ -3115,10 +3115,58 @@ PyCData_traverse(PyObject *op, visitproc visit, void *arg)
     return 0;
 }
 
+/* gh-162539: a sub-object (for example s.field or array[i] of a structure,
+   union or array type) points into its base's memory block, so it pins the
+   block for as long as it lives; see PyCData_FromBaseObj().
+
+   The pin is counted on the immediate base, not on the block's owner: every
+   object on the b_base chain holds a reference to the next one, so the
+   owner stays pinned while any sub-object is alive.  This also keeps the
+   unpin in PyCData_clear() right when the garbage collector clears the base
+   (and sets its b_ptr to NULL) before the sub-object; the owner found from
+   the addresses at that point would be the wrong object.
+
+   As in _PyCData_MemoryOwner(), a sub-object whose memory is not inside
+   the base's block (a pointer's .contents or p[i]) does not pin the base. */
+static int
+PyCData_SubObjectPinsBase(CDataObject *base, char *adr, Py_ssize_t size)
+{
+    return (base->b_ptr != NULL
+            && adr >= base->b_ptr
+            && adr + size <= base->b_ptr + base->b_size);
+}
+
+static void
+PyCData_PinBase(CDataObject *base)
+{
+#ifdef Py_GIL_DISABLED
+    _Py_atomic_add_int(&base->b_pins, 1);
+#else
+    base->b_pins++;
+#endif
+}
+
+static void
+PyCData_UnpinBase(CDataObject *base)
+{
+#ifdef Py_GIL_DISABLED
+    int old = _Py_atomic_add_int(&base->b_pins, -1);
+#else
+    int old = base->b_pins--;
+#endif
+    assert(old > 0);
+    (void)old;
+}
+
 static int
 PyCData_clear(PyObject *op)
 {
     CDataObject *self = _CDataObject_CAST(op);
+    if (self->b_base != NULL
+        && PyCData_SubObjectPinsBase(self->b_base, self->b_ptr, self->b_size))
+    {
+        PyCData_UnpinBase(self->b_base);
+    }
     Py_CLEAR(self->b_objects);
     if ((self->b_needsfree)
         && _CDataObject_HasExternalBuffer(self))
@@ -3401,15 +3449,28 @@ PyCData_FromBaseObj(ctypes_state *st,
     }
 
     stginfo_set_dict_final(info);
+    // gh-162539: pin before tp_alloc(), which can run the GC and so let
+    // another thread resize base between computing adr and pinning.
+    int pinned = 0;
+    if (base) {
+        assert(CDataObject_Check(st, base));
+        pinned = PyCData_SubObjectPinsBase((CDataObject *)base, adr,
+                                           info->size);
+        if (pinned) {
+            PyCData_PinBase((CDataObject *)base);
+        }
+    }
     cmem = (CDataObject *)((PyTypeObject *)type)->tp_alloc((PyTypeObject *)type, 0);
     if (cmem == NULL) {
+        if (pinned) {
+            PyCData_UnpinBase((CDataObject *)base);
+        }
         return NULL;
     }
     assert(CDataObject_Check(st, cmem));
     cmem->b_length = info->length;
     cmem->b_size = info->size;
     if (base) { /* use base's buffer */
-        assert(CDataObject_Check(st, base));
         cmem->b_ptr = adr;
         cmem->b_needsfree = 0;
         cmem->b_base = (CDataObject *)Py_NewRef(base);
