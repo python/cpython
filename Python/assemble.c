@@ -620,32 +620,45 @@ compute_localsplus_info(_PyCompile_CodeUnitMetadata *umd, int nlocalsplus,
     return SUCCESS;
 }
 
-static PyCodeObject *
-makecode(_PyCompile_CodeUnitMetadata *umd, struct assembler *a, PyObject *const_cache,
-         PyObject *constslist, int maxdepth, int nlocalsplus, int code_flags,
-         PyObject *filename)
+static void
+clear_code_constructor(struct _PyCodeConstructor *con)
 {
-    PyCodeObject *co = NULL;
-    PyObject *names = NULL;
-    PyObject *consts = NULL;
-    PyObject *localsplusnames = NULL;
-    PyObject *localspluskinds = NULL;
-    names = dict_keys_inorder(umd->u_names, 0);
-    if (!names) {
-        goto error;
-    }
-    intern_names(names);
-    if (_PyCompile_ConstCacheMergeOne(const_cache, &names) < 0) {
-        goto error;
-    }
+    Py_XDECREF(con->names);
+    Py_XDECREF(con->consts);
+    Py_XDECREF(con->localsplusnames);
+    Py_XDECREF(con->localspluskinds);
+}
 
-    consts = PyList_AsTuple(constslist); /* PyCode_New requires a tuple */
-    if (consts == NULL) {
-        goto error;
+static int
+prepare_code_constructor(_PyCompile_CodeUnitMetadata *umd, struct assembler *a,
+                         PyObject *const_cache, PyObject *constslist,
+                         int maxdepth, int nlocalsplus, int code_flags,
+                         PyObject *filename, struct _PyCodeConstructor *con)
+{
+    *con = (struct _PyCodeConstructor){
+        .filename = filename,
+        .name = umd->u_name,
+        .qualname = umd->u_qualname ? umd->u_qualname : umd->u_name,
+        .flags = code_flags,
+        .code = a->a_bytecode,
+        .firstlineno = umd->u_firstlineno,
+        .linetable = a->a_linetable,
+        .stacksize = maxdepth,
+        .exceptiontable = a->a_except_table,
+    };
+
+    con->names = dict_keys_inorder(umd->u_names, 0);
+    if (con->names == NULL) {
+        return ERROR;
     }
-    if (_PyCompile_ConstCacheMergeOne(const_cache, &consts) < 0) {
-        goto error;
+    intern_names(con->names);
+    RETURN_IF_ERROR(_PyCompile_ConstCacheMergeOne(const_cache, &con->names));
+
+    con->consts = PyList_AsTuple(constslist);
+    if (con->consts == NULL) {
+        return ERROR;
     }
+    RETURN_IF_ERROR(_PyCompile_ConstCacheMergeOne(const_cache, &con->consts));
 
     assert(umd->u_posonlyargcount < INT_MAX);
     assert(umd->u_argcount < INT_MAX);
@@ -653,71 +666,46 @@ makecode(_PyCompile_CodeUnitMetadata *umd, struct assembler *a, PyObject *const_
     int posonlyargcount = (int)umd->u_posonlyargcount;
     int posorkwargcount = (int)umd->u_argcount;
     assert(INT_MAX - posonlyargcount - posorkwargcount > 0);
-    int kwonlyargcount = (int)umd->u_kwonlyargcount;
+    con->argcount = posonlyargcount + posorkwargcount;
+    con->posonlyargcount = posonlyargcount;
+    con->kwonlyargcount = (int)umd->u_kwonlyargcount;
 
-    localsplusnames = PyTuple_New(nlocalsplus);
-    if (localsplusnames == NULL) {
-        goto error;
+    con->localsplusnames = PyTuple_New(nlocalsplus);
+    if (con->localsplusnames == NULL) {
+        return ERROR;
     }
-    localspluskinds = PyBytes_FromStringAndSize(NULL, nlocalsplus);
-    if (localspluskinds == NULL) {
-        goto error;
+    con->localspluskinds = PyBytes_FromStringAndSize(NULL, nlocalsplus);
+    if (con->localspluskinds == NULL) {
+        return ERROR;
     }
-    if (compute_localsplus_info(
-            umd, nlocalsplus, code_flags,
-            localsplusnames, localspluskinds) == ERROR)
-    {
-        goto error;
-    }
-
-    struct _PyCodeConstructor con = {
-        .filename = filename,
-        .name = umd->u_name,
-        .qualname = umd->u_qualname ? umd->u_qualname : umd->u_name,
-        .flags = code_flags,
-
-        .code = a->a_bytecode,
-        .firstlineno = umd->u_firstlineno,
-        .linetable = a->a_linetable,
-
-        .consts = consts,
-        .names = names,
-
-        .localsplusnames = localsplusnames,
-        .localspluskinds = localspluskinds,
-
-        .argcount = posonlyargcount + posorkwargcount,
-        .posonlyargcount = posonlyargcount,
-        .kwonlyargcount = kwonlyargcount,
-
-        .stacksize = maxdepth,
-
-        .exceptiontable = a->a_except_table,
-    };
-
-   if (_PyCode_Validate(&con) < 0) {
-        goto error;
-    }
-
-    intern_names(localsplusnames);
-    if (_PyCompile_ConstCacheMergeOne(const_cache, &localsplusnames) < 0) {
-        goto error;
-    }
-    con.localsplusnames = localsplusnames;
-
-    co = _PyCode_New(&con);
-    if (co == NULL) {
-        goto error;
-    }
-
-error:
-    Py_XDECREF(names);
-    Py_XDECREF(consts);
-    Py_XDECREF(localsplusnames);
-    Py_XDECREF(localspluskinds);
-    return co;
+    return compute_localsplus_info(umd, nlocalsplus, code_flags,
+                                   con->localsplusnames, con->localspluskinds);
 }
 
+static int
+finalize_code_constructor(struct _PyCodeConstructor *con, PyObject *const_cache)
+{
+    RETURN_IF_ERROR(_PyCode_Validate(con));
+    intern_names(con->localsplusnames);
+    return _PyCompile_ConstCacheMergeOne(const_cache, &con->localsplusnames);
+}
+
+static PyCodeObject *
+makecode(_PyCompile_CodeUnitMetadata *umd, struct assembler *a, PyObject *const_cache,
+         PyObject *constslist, int maxdepth, int nlocalsplus, int code_flags,
+         PyObject *filename)
+{
+    struct _PyCodeConstructor con;
+    PyCodeObject *co = NULL;
+    if (prepare_code_constructor(umd, a, const_cache, constslist, maxdepth,
+                                 nlocalsplus, code_flags, filename, &con) == SUCCESS &&
+        finalize_code_constructor(&con, const_cache) == SUCCESS)
+    {
+        co = _PyCode_New(&con);
+    }
+    clear_code_constructor(&con);
+    return co;
+}
 
 // The offset (in code units) of the END_SEND from the SEND in the `yield from` sequence.
 #define END_SEND_OFFSET 6
@@ -826,25 +814,24 @@ resolve_unconditional_jumps(instr_sequence *instrs)
     return SUCCESS;
 }
 
+static int
+assemble_instructions(struct assembler *a, instr_sequence *instrs,
+                      int firstlineno, PyObject *const_cache)
+{
+    RETURN_IF_ERROR(_PyInstructionSequence_ApplyLabelMap(instrs));
+    RETURN_IF_ERROR(resolve_unconditional_jumps(instrs));
+    RETURN_IF_ERROR(resolve_jump_offsets(instrs));
+    return assemble_emit(a, instrs, firstlineno, const_cache);
+}
+
 PyCodeObject *
 _PyAssemble_MakeCodeObject(_PyCompile_CodeUnitMetadata *umd, PyObject *const_cache,
                            PyObject *consts, int maxdepth, instr_sequence *instrs,
                            int nlocalsplus, int code_flags, PyObject *filename)
 {
-    if (_PyInstructionSequence_ApplyLabelMap(instrs) < 0) {
-        return NULL;
-    }
-    if (resolve_unconditional_jumps(instrs) < 0) {
-        return NULL;
-    }
-    if (resolve_jump_offsets(instrs) < 0) {
-        return NULL;
-    }
+    struct assembler a = {0};
     PyCodeObject *co = NULL;
-
-    struct assembler a;
-    int res = assemble_emit(&a, instrs, umd->u_firstlineno, const_cache);
-    if (res == SUCCESS) {
+    if (assemble_instructions(&a, instrs, umd->u_firstlineno, const_cache) == SUCCESS) {
         co = makecode(umd, &a, const_cache, consts, maxdepth, nlocalsplus,
                       code_flags, filename);
     }
