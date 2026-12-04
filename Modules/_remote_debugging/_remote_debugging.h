@@ -103,6 +103,8 @@ typedef struct {
 
 #ifdef MS_WINDOWS
 #define STATUS_SUCCESS                   ((NTSTATUS)0x00000000L)
+#define STATUS_INVALID_INFO_CLASS        ((NTSTATUS)0xC0000003L)
+#define STATUS_INFO_LENGTH_MISMATCH      ((NTSTATUS)0xC0000004L)
 #define STATUS_NO_MORE_ENTRIES           ((NTSTATUS)0x8000001AL)
 #endif
 
@@ -371,6 +373,12 @@ typedef struct {
     UnwinderStats stats;  // statistics for performance analysis
     InterpreterTstateCacheEntry cached_tstates[INTERPRETER_THREAD_CACHE_SIZE];
     InterpreterGenerationCacheEntry cached_generations[INTERPRETER_THREAD_CACHE_SIZE];
+#ifdef MS_WINDOWS
+    int win_use_process_snapshot;
+    ULONG win_process_buffer_size;
+    void *win_process_buffer;
+    SYSTEM_PROCESS_INFORMATION *win_process_info;  // Points into win_process_buffer
+#endif
 #ifdef Py_GIL_DISABLED
     uint32_t tlbc_generation;
     _Py_hashtable_t *tlbc_cache;
