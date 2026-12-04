@@ -1,0 +1,2 @@
+Remove the private :mod:`!_pyio` module, the pure Python implementation of
+:mod:`io`.
