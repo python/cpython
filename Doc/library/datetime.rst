@@ -732,8 +732,7 @@ Instance methods:
        >>> d.replace(day=26)
        datetime.date(2002, 12, 26)
 
-   The generic function :func:`copy.replace` also supports :class:`date`
-   objects.
+   :class:`date` objects also support :func:`copy.replace`.
 
 
 .. method:: date.timetuple()
@@ -1391,8 +1390,7 @@ Instance methods:
    to create a naive datetime from an aware datetime with no conversion of date
    and time data.
 
-   :class:`.datetime` objects are also supported by generic function
-   :func:`copy.replace`.
+   :class:`.datetime` objects also support :func:`copy.replace`.
 
    .. versionchanged:: 3.6
       Added the *fold* parameter.
@@ -1996,8 +1994,7 @@ Instance methods:
    naive :class:`!time` from an aware :class:`!time`, without conversion of the
    time data.
 
-   :class:`.time` objects are also supported by generic function
-   :func:`copy.replace`.
+   :class:`.time` objects also support :func:`copy.replace`.
 
    .. versionchanged:: 3.6
       Added the *fold* parameter.
