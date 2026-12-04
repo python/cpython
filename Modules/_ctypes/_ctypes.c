@@ -3621,6 +3621,52 @@ _PyCData_set(ctypes_state *st,
     return NULL;
 }
 
+/* gh-162539: pinning the memory block of a ctypes object; see ctypes.h. */
+
+static CDataObject *
+cdata_memory_owner(CDataObject *obj)
+{
+    CDataObject *base = obj->b_base;
+    while (base != NULL
+           && obj->b_ptr >= base->b_ptr
+           && obj->b_ptr + obj->b_size <= base->b_ptr + base->b_size)
+    {
+        obj = base;
+        base = obj->b_base;
+    }
+    return obj;
+}
+
+void
+_PyCData_Pin(CDataObject *obj)
+{
+    CDataObject *owner = cdata_memory_owner(obj);
+#ifdef Py_GIL_DISABLED
+    _Py_atomic_add_int(&owner->b_pins, 1);
+#else
+    owner->b_pins++;
+#endif
+}
+
+void
+_PyCData_Unpin(CDataObject *obj)
+{
+    CDataObject *owner = cdata_memory_owner(obj);
+#ifdef Py_GIL_DISABLED
+    int old = _Py_atomic_add_int(&owner->b_pins, -1);
+#else
+    int old = owner->b_pins--;
+#endif
+    assert(old > 0);
+    (void)old;
+}
+
+int
+_PyCData_IsPinned(CDataObject *obj)
+{
+    return FT_ATOMIC_LOAD_INT(obj->b_pins) > 0;
+}
+
 /*
  * Set a slice in object 'dst', which has the type 'type',
  * to the value 'value'.

@@ -269,49 +269,9 @@ extern int PyObject_stginfo(PyObject *self, Py_ssize_t *psize, Py_ssize_t *palig
    Every _PyCData_Pin() must be balanced by exactly one _PyCData_Unpin() on
    the same object, on every path including errors. */
 
-static inline CDataObject *
-_PyCData_MemoryOwner(CDataObject *obj)
-{
-    CDataObject *base = obj->b_base;
-    while (base != NULL
-           && obj->b_ptr >= base->b_ptr
-           && obj->b_ptr + obj->b_size <= base->b_ptr + base->b_size)
-    {
-        obj = base;
-        base = obj->b_base;
-    }
-    return obj;
-}
-
-static inline void
-_PyCData_Pin(CDataObject *obj)
-{
-    CDataObject *owner = _PyCData_MemoryOwner(obj);
-#ifdef Py_GIL_DISABLED
-    _Py_atomic_add_int(&owner->b_pins, 1);
-#else
-    owner->b_pins++;
-#endif
-}
-
-static inline void
-_PyCData_Unpin(CDataObject *obj)
-{
-    CDataObject *owner = _PyCData_MemoryOwner(obj);
-#ifdef Py_GIL_DISABLED
-    int old = _Py_atomic_add_int(&owner->b_pins, -1);
-#else
-    int old = owner->b_pins--;
-#endif
-    assert(old > 0);
-    (void)old;
-}
-
-static inline int
-_PyCData_IsPinned(CDataObject *obj)
-{
-    return FT_ATOMIC_LOAD_INT(obj->b_pins) > 0;
-}
+extern void _PyCData_Pin(CDataObject *obj);
+extern void _PyCData_Unpin(CDataObject *obj);
+extern int _PyCData_IsPinned(CDataObject *obj);
 
 #define PyCSimpleTypeObject_CheckExact(st, v)  Py_IS_TYPE((v), (st)->PyCSimpleType_Type)
 #define PyCSimpleTypeObject_Check(st, v)       PyObject_TypeCheck((v), (st)->PyCSimpleType_Type)
