@@ -1,0 +1,3 @@
+Fix :attr:`!_pyio.TextIOWrapper.newlines` raising :exc:`AttributeError`
+instead of returning ``None`` when *newline* is ``'\n'``, ``'\r'`` or
+``'\r\n'``.
