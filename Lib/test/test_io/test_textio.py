@@ -458,6 +458,8 @@ class TextIOWrapperTest:
             buf = self.BytesIO(testdata)
             txt = self.TextIOWrapper(buf, encoding="ascii", newline=newline)
             self.assertEqual(txt.readlines(), expected)
+            self.assertEqual(txt.newlines,
+                             None if newline else ("\r", "\n", "\r\n"))
             txt.seek(0)
             self.assertEqual(txt.read(), "".join(expected))
 

@@ -799,6 +799,12 @@ class TextIOTestMixin:
         force_decode()
         self.assertEqual(memio.newlines, ("\r", "\n", "\r\n"))
 
+    def test_newlines_property_without_universal_newlines(self):
+        for newline in ("\n", "\r", "\r\n"):
+            memio = self.ioclass("a\r\nb\rc\n", newline=newline)
+            memio.read()
+            self.assertIsNone(memio.newlines)
+
     def test_relative_seek(self):
         memio = self.ioclass()
 

@@ -2778,7 +2778,8 @@ class TextIOWrapper(TextIOBase):
 
     @property
     def newlines(self):
-        return self._decoder.newlines if self._decoder else None
+        # Without universal newlines, the decoder has no newlines attribute.
+        return getattr(self._decoder, "newlines", None)
 
     def _dealloc_warn(self, source):
         if dealloc_warn := getattr(self.buffer, "_dealloc_warn", None):
