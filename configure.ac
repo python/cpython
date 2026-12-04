@@ -4838,6 +4838,7 @@ dnl hence CPPFLAGS instead of CFLAGS.
       ])
       dnl Reject APIs unavailable on the deployment target, even if they link.
       CFLAGS="$CFLAGS $CFLAGS_NODIST"
+      LDFLAGS="$LDFLAGS $LDFLAGS_NODIST"
       AC_CACHE_CHECK([for usable sqlite3_changes64],
         [ac_cv_lib_sqlite3_sqlite3_changes64], [
         AC_LINK_IFELSE([
@@ -4848,7 +4849,7 @@ dnl hence CPPFLAGS instead of CFLAGS.
            [ac_cv_lib_sqlite3_sqlite3_changes64=no])
       ])
       AS_VAR_IF([ac_cv_lib_sqlite3_sqlite3_changes64], [yes], [
-        AC_DEFINE([HAVE_SQLITE3_CHANGES64], [1],
+        AC_DEFINE([_PY_SQLITE_HAVE_CHANGES64], [1],
           [Define to 1 if you have a usable 'sqlite3_changes64' function.])
       ])
     ], [

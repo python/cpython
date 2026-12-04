@@ -1266,9 +1266,6 @@
 /* Define to 1 if you have the 'splice' function. */
 #undef HAVE_SPLICE
 
-/* Define to 1 if you have a usable 'sqlite3_changes64' function. */
-#undef HAVE_SQLITE3_CHANGES64
-
 /* Define to 1 if the system has the type 'ssize_t'. */
 #undef HAVE_SSIZE_T
 
@@ -2029,6 +2026,9 @@
 
 /* Maximum length in bytes of a thread name */
 #undef _PYTHREAD_NAME_MAXLEN
+
+/* Define to 1 if you have a usable 'sqlite3_changes64' function. */
+#undef _PY_SQLITE_HAVE_CHANGES64
 
 /* Defined if _Complex C type can be used with libffi. */
 #undef _Py_FFI_SUPPORT_C_COMPLEX

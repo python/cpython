@@ -18355,6 +18355,7 @@ printf "%s\n" "#define PY_SQLITE_HAVE_SERIALIZE 1" >>confdefs.h
 fi
 
             CFLAGS="$CFLAGS $CFLAGS_NODIST"
+      LDFLAGS="$LDFLAGS $LDFLAGS_NODIST"
       { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for usable sqlite3_changes64" >&5
 printf %s "checking for usable sqlite3_changes64... " >&6; }
 if test ${ac_cv_lib_sqlite3_sqlite3_changes64+y}
@@ -18395,7 +18396,7 @@ printf "%s\n" "$ac_cv_lib_sqlite3_sqlite3_changes64" >&6; }
 then :
 
 
-printf "%s\n" "#define HAVE_SQLITE3_CHANGES64 1" >>confdefs.h
+printf "%s\n" "#define _PY_SQLITE_HAVE_CHANGES64 1" >>confdefs.h
 
 
 fi
