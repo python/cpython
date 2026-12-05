@@ -1,0 +1,3 @@
+:meth:`zoneinfo.ZoneInfo.from_file` now raises :exc:`ValueError` instead of
+:exc:`struct.error` or :exc:`AssertionError` for truncated TZif data or a
+footer that does not start with a newline.
