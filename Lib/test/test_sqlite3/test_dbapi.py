@@ -609,6 +609,7 @@ class UninitialisedConnectionTests(unittest.TestCase):
         funcs = (
             lambda: self.cx.isolation_level,
             lambda: self.cx.total_changes,
+            lambda: self.cx.changes,
             lambda: self.cx.in_transaction,
             lambda: self.cx.iterdump(),
             lambda: self.cx.cursor(),
@@ -1021,6 +1022,19 @@ class CursorTests(unittest.TestCase):
         self.cu.execute("insert into test(name) values ('foo')")
         self.cu.execute("insert into test(name) values ('foo')")
         self.assertLess(2, self.cx.total_changes, msg='total changes reported wrong value')
+
+    def test_changes(self):
+        self.cu.execute("delete from test")
+        self.cu.executemany("insert into test(name) values (?)",
+                            [("a",), ("b",), ("c",)])
+        self.assertEqual(self.cx.changes, 1)
+        self.cu.execute("update test set name = 'x' where name in ('a', 'b')")
+        self.assertEqual(self.cx.changes, 2)
+        # SELECT statements do not reset the count.
+        self.cu.execute("select * from test").fetchall()
+        self.assertEqual(self.cx.changes, 2)
+        self.cu.execute("delete from test")
+        self.assertEqual(self.cx.changes, 3)
 
     # Checks for executemany:
     # Sequences are required by the DB-API, iterators
