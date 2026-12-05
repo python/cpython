@@ -1075,11 +1075,9 @@ class HTTPConnection:
 
     def get_proxy_response_headers(self):
         """
-        Returns a dictionary with the headers of the response
-        received from the proxy server to the CONNECT request
-        sent to set the tunnel.
-
-        If the CONNECT request was not sent, the method returns None.
+        Returns the response headers received from the proxy server as an
+        HTTPMessage instance. If the CONNECT request was not sent, the method
+        returns None.
         """
         return (
             _parse_header_lines(self._raw_proxy_headers)
