@@ -1,0 +1,3 @@
+Prevent :class:`contextlib.ExitStack` and :class:`contextlib.AsyncExitStack`
+from creating a self-referential exception context when an exit callback
+re-raises the pending exception.

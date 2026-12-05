@@ -1170,6 +1170,25 @@ class TestBaseExitStack:
         self.assertIsInstance(inner_exc, ValueError)
         self.assertIsInstance(inner_exc.__context__, ZeroDivisionError)
 
+    def test_exit_exception_reraise_preserves_context(self):
+        def reraise(exc_type, exc, tb):
+            raise exc
+
+        def raise_cleanup_error():
+            raise cleanup_error
+
+        body_error = ValueError("body")
+        cleanup_error = LookupError("cleanup")
+        with self.assertRaises(LookupError) as caught:
+            with self.exit_stack() as stack:
+                stack.push(reraise)
+                stack.callback(raise_cleanup_error)
+                raise body_error
+
+        self.assertIs(caught.exception, cleanup_error)
+        self.assertIs(cleanup_error.__context__, body_error)
+        self.assertIsNone(body_error.__context__)
+
     def test_exit_exception_explicit_none_context(self):
         # Ensure ExitStack chaining matches actual nested `with` statements
         # regarding explicit __context__ = None.
