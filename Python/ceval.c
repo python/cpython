@@ -1865,6 +1865,7 @@ initialize_locals(PyThreadState *tstate, PyFunctionObject *func,
             co_varnames = ((PyTupleObject *)(co->co_localsplusnames))->ob_item;
             for (j = co->co_posonlyargcount; j < total_args; j++) {
                 PyObject *varname = co_varnames[j];
+                assert(PyUnicode_CHECK_INTERNED(varname));
                 if (varname == keyword) {
                     goto kw_found;
                 }
