@@ -286,7 +286,7 @@ using different quoting conventions, are allowed, and their meaning is the same
 as their concatenation::
 
    >>> "hello" 'world'
-   "helloworld"
+   'helloworld'
 
 This feature is defined at the syntactical level, so it only works with literals.
 To concatenate string expressions at run time, the '+' operator may be used::
@@ -302,7 +302,7 @@ and formatted string literals.
 For example::
 
    >>> "Hello" r', ' f"{name}!"
-   "Hello, Blaise!"
+   'Hello, Blaise!'
 
 This feature can be used to reduce the number of backslashes
 needed, to split long strings conveniently across long lines, or even to add
@@ -797,7 +797,8 @@ filtered to only include names that start with ``a``::
    ...     for name in vars(module)
    ...     if name.startswith('a')
    ... ]
-   ['array', 'acos', 'acosh', 'asin', 'asinh', 'atan', 'atan2', 'atanh']
+   ['array', 'acos', 'acosh', 'acospi', 'asin', 'asinh', 'asinpi', 'atan', 'atan2',
+    'atanh', 'atan2pi', 'atanpi']
 
 At run time, this roughly corresponds to defining and calling::
 
