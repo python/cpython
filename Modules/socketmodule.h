@@ -92,6 +92,13 @@ typedef int socklen_t;
 #  define AF_HYPERV 34
 # endif
 # include <hvsocket.h>
+
+/* <afunix.h> is only available in Windows 10 SDK 10.0.17134 and later. */
+# ifdef __has_include
+#  if __has_include(<afunix.h>)
+#   define HAVE_AFUNIX_H
+#  endif
+# endif
 #endif /* MS_WINDOWS */
 
 #ifdef HAVE_SYS_UN_H
