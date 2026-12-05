@@ -455,8 +455,8 @@ class WindowsConsole(Console):
     @property
     def screen_xy(self) -> tuple[int, int]:
         assert _winapi is not None  # to make mypy happy
-        _, cursor, _, _, _ = _winapi.GetConsoleScreenBufferInfo(OutHandle)
-        return cursor
+        _, (x, y), _, _, _ = _winapi.GetConsoleScreenBufferInfo(OutHandle)
+        return x, y
 
     def _erase_to_end(self) -> None:
         self.__write(ERASE_IN_LINE)
@@ -532,7 +532,7 @@ class WindowsConsole(Console):
     def _getscrollbacksize(self) -> int:
         assert _winapi is not None  # to make mypy happy
         _, _, _, window, _ = _winapi.GetConsoleScreenBufferInfo(OutHandle)
-        _, _, _, bottom = window
+        bottom: int = window[3]
         return bottom
 
     def _read_input(self) -> INPUT_RECORD | None:
