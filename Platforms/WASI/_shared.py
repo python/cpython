@@ -192,6 +192,10 @@ class Context:
         return args
 
     @functools.cached_property
+    def test_args(self):
+        return getattr(self, "_args", [])
+
+    @functools.cached_property
     def log_path(self):
         if self._log_path is not None:
             if not (path := self._log_path).is_absolute():
