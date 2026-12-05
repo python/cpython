@@ -1060,7 +1060,8 @@ _PyCompile_LookupCellvar(compiler *c, PyObject *name)
 }
 
 int
-_PyCompile_LookupArg(compiler *c, PyCodeObject *co, PyObject *name)
+_PyCompile_LookupArg(compiler *c, PyObject *name, PyObject *code_name,
+                     PyObject *names, Py_ssize_t nfree)
 {
     /* Special case: If a class contains a method with a
      * free variable that has the same name as a method,
@@ -1080,18 +1081,15 @@ _PyCompile_LookupArg(compiler *c, PyCodeObject *co, PyObject *name)
         arg = dict_lookup_arg(c->u->u_metadata.u_freevars, name);
     }
     if (arg == -1 && !PyErr_Occurred()) {
-        PyObject *freevars = _PyCode_GetFreevars(co);
+        Py_ssize_t size = PyTuple_GET_SIZE(names);
+        PyObject *freevars = PyTuple_GetSlice(names, size - nfree, size);
         if (freevars == NULL) {
             PyErr_Clear();
         }
         PyErr_Format(PyExc_SystemError,
             "compiler_lookup_arg(name=%R) with reftype=%d failed in %S; "
             "freevars of code %S: %R",
-            name,
-            reftype,
-            c->u->u_metadata.u_name,
-            co->co_name,
-            freevars);
+            name, reftype, c->u->u_metadata.u_name, code_name, freevars);
         Py_XDECREF(freevars);
         return ERROR;
     }
@@ -1612,56 +1610,55 @@ compute_code_flags(compiler *c)
     return flags;
 }
 
-static PyCodeObject *
-optimize_and_assemble_code_unit(struct compiler_unit *u, PyObject *const_cache,
-                                int code_flags, PyObject *filename)
+static PyObject *
+optimize_code_unit(struct compiler_unit *u, PyObject *const_cache,
+                   instr_sequence *optimized_instrs, int *stackdepth, int *nlocalsplus)
 {
-    cfg_builder *g = NULL;
-    instr_sequence optimized_instrs;
-    memset(&optimized_instrs, 0, sizeof(instr_sequence));
-
-    PyCodeObject *co = NULL;
     PyObject *consts = consts_dict_keys_inorder(u->u_metadata.u_consts);
     if (consts == NULL) {
-        goto error;
+        return NULL;
     }
-    g = _PyCfg_FromInstructionSequence(u->u_instr_sequence);
+    cfg_builder *g = _PyCfg_FromInstructionSequence(u->u_instr_sequence);
     if (g == NULL) {
-        goto error;
+        Py_DECREF(consts);
+        return NULL;
     }
+
     int nlocals = (int)PyDict_GET_SIZE(u->u_metadata.u_varnames);
     int nparams = (int)PyList_GET_SIZE(u->u_ste->ste_varnames);
     assert(u->u_metadata.u_firstlineno);
 
     if (_PyCfg_OptimizeCodeUnit(g, consts, const_cache, nlocals,
-                                nparams, u->u_metadata.u_firstlineno) < 0) {
-        goto error;
+                                nparams, u->u_metadata.u_firstlineno) < 0 ||
+        _PyCfg_OptimizedCfgToInstructionSequence(g, &u->u_metadata,
+                                                 stackdepth, nlocalsplus,
+                                                 optimized_instrs) < 0 ||
+        intern_final_constants(const_cache, consts) < 0)
+    {
+        Py_CLEAR(consts);
     }
-
-    int stackdepth;
-    int nlocalsplus;
-    if (_PyCfg_OptimizedCfgToInstructionSequence(g, &u->u_metadata,
-                                                 &stackdepth, &nlocalsplus,
-                                                 &optimized_instrs) < 0) {
-        goto error;
-    }
-
-    if (intern_final_constants(const_cache, consts) < 0) {
-        goto error;
-    }
-
-    /** Assembly **/
-    co = _PyAssemble_MakeCodeObject(&u->u_metadata, const_cache, consts,
-                                    stackdepth, &optimized_instrs, nlocalsplus,
-                                    code_flags, filename);
-
-error:
-    Py_XDECREF(consts);
-    PyInstructionSequence_Fini(&optimized_instrs);
     _PyCfgBuilder_Free(g);
-    return co;
+    return consts;
 }
 
+static PyCodeObject *
+optimize_and_assemble_code_unit(struct compiler_unit *u, PyObject *const_cache,
+                                int code_flags, PyObject *filename)
+{
+    instr_sequence optimized_instrs = {0};
+    int stackdepth, nlocalsplus;
+    PyObject *consts = optimize_code_unit(u, const_cache, &optimized_instrs,
+                                         &stackdepth, &nlocalsplus);
+    PyCodeObject *co = NULL;
+    if (consts != NULL) {
+        co = _PyAssemble_MakeCodeObject(&u->u_metadata, const_cache, consts,
+                                        stackdepth, &optimized_instrs, nlocalsplus,
+                                        code_flags, filename);
+        Py_DECREF(consts);
+    }
+    PyInstructionSequence_Fini(&optimized_instrs);
+    return co;
+}
 
 PyCodeObject *
 _PyCompile_OptimizeAndAssemble(compiler *c, int addNone)
@@ -1677,6 +1674,30 @@ _PyCompile_OptimizeAndAssemble(compiler *c, int addNone)
     }
 
     return optimize_and_assemble_code_unit(u, const_cache, code_flags, filename);
+}
+
+PyObject *
+_PyCompile_AssembleAnnotator(compiler *c)
+{
+    int code_flags = compute_code_flags(c);
+    assert(code_flags >= 0);
+    if (_PyCodegen_AddReturnAtEnd(c, 1) < 0) {
+        return NULL;
+    }
+
+    instr_sequence optimized_instrs = {0};
+    int stackdepth, nlocalsplus;
+    PyObject *consts = optimize_code_unit(c->u, c->c_const_cache, &optimized_instrs,
+                                         &stackdepth, &nlocalsplus);
+    PyObject *data = NULL;
+    if (consts != NULL) {
+        data = _PyAssemble_MakeAnnotator(&c->u->u_metadata, c->c_const_cache, consts,
+                                         stackdepth, &optimized_instrs, nlocalsplus,
+                                         code_flags, c->c_filename);
+        Py_DECREF(consts);
+    }
+    PyInstructionSequence_Fini(&optimized_instrs);
+    return data;
 }
 
 PyCodeObject *

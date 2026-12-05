@@ -12,6 +12,7 @@
 #include "pycore_pyerrors.h"      // _PyErr_Occurred()
 #include "pycore_setobject.h"     // _PySet_NextEntry()
 #include "pycore_stats.h"
+#include "pycore_tuple.h"
 #include "pycore_weakref.h"       // FT_CLEAR_WEAKREFS()
 
 static const char *
@@ -555,20 +556,106 @@ func_set_annotations_and_annotate(PyFunctionObject *op, PyObject *annotations,
     }
 }
 
+static PyCodeObject *
+code_from_annotator_data(PyObject *data, PyObject *filename, PyObject **closure)
+{
+    if (PyTuple_CheckExact(data) && !_PyCode_IsAnnotatorData(data)) {
+        PyObject *payload = data;
+        data = PyTuple_GetItem(payload, 0);
+        if (data == NULL) {
+            return NULL;
+        }
+        *closure = PyTuple_GetSlice(payload, 1, PyTuple_GET_SIZE(payload));
+        if (*closure == NULL) {
+            return NULL;
+        }
+    }
+    if (PyCode_Check(data)) {
+        return (PyCodeObject *)Py_NewRef(data);
+    }
+    return _PyCode_FromAnnotatorData(data, filename);
+}
+
+static PyObject *
+get_annotate_function(PyFunctionObject *op)
+{
+    _Py_CRITICAL_SECTION_ASSERT_OBJECT_LOCKED(op);
+    PyObject *deferred_annotator_data = op->func_annotate;
+    if (deferred_annotator_data == NULL || Py_IsNone(deferred_annotator_data)) {
+        Py_RETURN_NONE;
+    }
+    if (PyCallable_Check(deferred_annotator_data)) {
+        return Py_NewRef(deferred_annotator_data);
+    }
+
+    // Keep the compiler data alive across allocations and function watchers.
+    Py_INCREF(deferred_annotator_data);
+    PyObject *filename = Py_NewRef(((PyCodeObject *)op->func_code)->co_filename);
+    PyObject *closure = NULL;
+    PyObject *func = NULL;
+    PyCodeObject *co = code_from_annotator_data(
+        deferred_annotator_data, filename, &closure);
+    if (co == NULL) {
+        goto done;
+    }
+    PyFrameConstructor constructor = {
+        .fc_globals = op->func_globals,
+        .fc_builtins = op->func_builtins,
+        .fc_name = co->co_name,
+        .fc_qualname = co->co_qualname,
+        .fc_code = (PyObject *)co,
+        .fc_closure = closure,
+    };
+    func = (PyObject *)_PyFunction_FromConstructor(&constructor);
+    Py_DECREF(co);
+    if (func != NULL && op->func_annotate == deferred_annotator_data) {
+        _PyObject_XSetRefDelayed(&op->func_annotate, Py_NewRef(func));
+    }
+done:
+    Py_XDECREF(closure);
+    Py_DECREF(filename);
+    Py_DECREF(deferred_annotator_data);
+    return func;
+}
+
 static PyObject *
 func_get_annotation_dict(PyFunctionObject *op)
 {
     _Py_CRITICAL_SECTION_ASSERT_OBJECT_LOCKED(op);
-    if (op->func_annotations == NULL) {
-        PyObject *annotate = op->func_annotate;
-        if (annotate == NULL || !PyCallable_Check(annotate)) {
-            Py_RETURN_NONE;
+    PyObject *deferred_annotator_data = op->func_annotate;
+    if (op->func_annotations == NULL && deferred_annotator_data != NULL &&
+        _PyCode_IsAnnotatorData(deferred_annotator_data) &&
+        PyTuple_GET_SIZE(deferred_annotator_data) ==
+            _Py_ANNOTATOR_FIELDS_WITH_STRING_PAIRS)
+    {
+        PyObject *pairs = PyTuple_GET_ITEM(
+            deferred_annotator_data, _Py_ANNOTATOR_STRING_PAIRS);
+        Py_ssize_t size = PyTuple_Size(pairs);
+        if (size < 0) {
+            return NULL;
         }
-        // Calling __annotate__ can run arbitrary code which may replace
-        // func_annotate or func_annotations, either directly or from another
-        // thread while the critical section is suspended.  Keep the callable
-        // alive during the call.
-        Py_INCREF(annotate);
+        Py_INCREF(deferred_annotator_data);
+        PyObject **items = _PyTuple_ITEMS(pairs);
+        PyObject *dict = _PyDict_FromItems(items, 2, items + 1, 2, size / 2);
+        if (dict == NULL) {
+            Py_DECREF(deferred_annotator_data);
+            return NULL;
+        }
+        if (op->func_annotate == deferred_annotator_data &&
+            op->func_annotations == NULL)
+        {
+            FT_ATOMIC_STORE_PTR_RELEASE(op->func_annotations, dict);
+        }
+        else {
+            Py_DECREF(dict);
+        }
+        Py_DECREF(deferred_annotator_data);
+    }
+    if (op->func_annotations == NULL) {
+        PyObject *annotate = get_annotate_function(op);
+        if (annotate == NULL || Py_IsNone(annotate)) {
+            return annotate;
+        }
         PyObject *one = _PyLong_GetOne();
         PyObject *ann_dict = _PyObject_CallOneArg(annotate, one);
         Py_DECREF(annotate);
@@ -731,6 +818,19 @@ func_set_code(PyObject *self, PyObject *value, void *Py_UNUSED(ignored))
         }
     }
 
+    int res = 0;
+    Py_BEGIN_CRITICAL_SECTION(op);
+    if (op->func_annotate != NULL && PyTuple_CheckExact(op->func_annotate)) {
+        PyObject *annotate = get_annotate_function(op);
+        if (annotate == NULL) {
+            res = -1;
+        }
+        Py_XDECREF(annotate);
+    }
+    Py_END_CRITICAL_SECTION();
+    if (res < 0) {
+        return -1;
+    }
     handle_func_event(PyFunction_EVENT_MODIFY_CODE, op, value);
     PyInterpreterState *interp = _PyInterpreterState_GET();
     _PyEval_StopTheWorld(interp);
@@ -944,10 +1044,7 @@ static PyObject *
 function___annotate___get_impl(PyFunctionObject *self)
 /*[clinic end generated code: output=5ec7219ff2bda9e6 input=7f3db11e3c3329f3]*/
 {
-    if (self->func_annotate == NULL) {
-        Py_RETURN_NONE;
-    }
-    return Py_NewRef(self->func_annotate);
+    return get_annotate_function(self);
 }
 
 /*[clinic input]
@@ -989,7 +1086,7 @@ function___annotations___get_impl(PyFunctionObject *self)
 {
     PyObject *d = NULL;
     if (self->func_annotations == NULL &&
-        (self->func_annotate == NULL || !PyCallable_Check(self->func_annotate))) {
+        (self->func_annotate == NULL || Py_IsNone(self->func_annotate))) {
         PyObject *ann_dict = PyDict_New();
         if (ann_dict == NULL)
             return NULL;

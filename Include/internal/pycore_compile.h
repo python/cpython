@@ -157,7 +157,9 @@ int _PyCompile_ResolveNameop(struct _PyCompiler *c, PyObject *mangled,
 int _PyCompile_IsInteractiveTopLevel(struct _PyCompiler *c);
 int _PyCompile_ScopeType(struct _PyCompiler *c);
 int _PyCompile_OptimizationLevel(struct _PyCompiler *c);
-int _PyCompile_LookupArg(struct _PyCompiler *c, PyCodeObject *co, PyObject *name);
+int _PyCompile_LookupArg(struct _PyCompiler *c, PyObject *name,
+                         PyObject *code_name, PyObject *names,
+                         Py_ssize_t nfree);
 PyObject *_PyCompile_Qualname(struct _PyCompiler *c);
 _PyCompile_CodeUnitMetadata *_PyCompile_Metadata(struct _PyCompiler *c);
 PyObject *_PyCompile_StaticAttributesAsTuple(struct _PyCompiler *c);
@@ -200,6 +202,7 @@ int _PyCodegen_Module(struct _PyCompiler *c, _Py_SourceLocation loc, asdl_stmt_s
 
 int _PyCompile_ConstCacheMergeOne(PyObject *const_cache, PyObject **obj);
 
+PyObject *_PyCompile_AssembleAnnotator(struct _PyCompiler *c);
 PyCodeObject *_PyCompile_OptimizeAndAssemble(struct _PyCompiler *c, int addNone);
 
 Py_ssize_t _PyCompile_DictAddObj(PyObject *dict, PyObject *o);

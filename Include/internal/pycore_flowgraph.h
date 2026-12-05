@@ -35,6 +35,11 @@ _PyAssemble_MakeCodeObject(_PyCompile_CodeUnitMetadata *u, PyObject *const_cache
                            PyObject *consts, int maxdepth, _PyInstructionSequence *instrs,
                            int nlocalsplus, int code_flags, PyObject *filename);
 
+PyObject *
+_PyAssemble_MakeAnnotator(_PyCompile_CodeUnitMetadata *u, PyObject *const_cache,
+                         PyObject *consts, int maxdepth, _PyInstructionSequence *instrs,
+                         int nlocalsplus, int code_flags, PyObject *filename);
+
 // Export for '_testinternalcapi' shared extension
 PyAPI_FUNC(PyObject*) _PyCompile_OptimizeCfg(
         PyObject *instructions,

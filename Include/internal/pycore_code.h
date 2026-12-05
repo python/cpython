@@ -264,6 +264,24 @@ struct _PyCodeConstructor {
 extern int _PyCode_Validate(struct _PyCodeConstructor *);
 extern PyCodeObject* _PyCode_New(struct _PyCodeConstructor *);
 
+#define _Py_ANNOTATOR_CONSTS 1
+#define _Py_ANNOTATOR_LOCALSPLUSNAMES 3
+#define _Py_ANNOTATOR_FIELDS 11
+#define _Py_ANNOTATOR_STRING_PAIRS _Py_ANNOTATOR_FIELDS
+#define _Py_ANNOTATOR_FIELDS_WITH_STRING_PAIRS 12
+
+static inline bool
+_PyCode_IsAnnotatorData(PyObject *obj)
+{
+    return PyTuple_CheckExact(obj) &&
+           (PyTuple_GET_SIZE(obj) == _Py_ANNOTATOR_FIELDS ||
+            PyTuple_GET_SIZE(obj) == _Py_ANNOTATOR_FIELDS_WITH_STRING_PAIRS) &&
+           PyBytes_CheckExact(PyTuple_GET_ITEM(obj, 0));
+}
+
+extern PyObject *_PyCode_PackAnnotatorDataIntoTuple(struct _PyCodeConstructor *con);
+extern PyCodeObject *_PyCode_FromAnnotatorData(PyObject *data, PyObject *filename);
+
 
 /* Private API */
 

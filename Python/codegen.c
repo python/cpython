@@ -993,20 +993,66 @@ _PyCodegen_EnterAnonymousScope(compiler* c, mod_ty mod)
 }
 
 static int
+codegen_load_closure_cells(compiler *c, location loc, PyObject *code_name,
+                           PyObject *names, Py_ssize_t nfree)
+{
+    Py_ssize_t size = PyTuple_GET_SIZE(names);
+    for (Py_ssize_t i = size - nfree; i < size; i++) {
+        /* Bypass com_addop_varname because it will generate
+           LOAD_DEREF but LOAD_CLOSURE is needed.
+        */
+        PyObject *name = PyTuple_GET_ITEM(names, i);
+        int arg = _PyCompile_LookupArg(c, name, code_name, names, nfree);
+        RETURN_IF_ERROR(arg);
+        ADDOP_I(c, loc, LOAD_CLOSURE, arg);
+    }
+    return SUCCESS;
+}
+
+static int
+codegen_defer_annotator(compiler *c, location loc, PyObject *strings)
+{
+    ADDOP_IN_SCOPE(c, loc, RETURN_VALUE);
+    Py_ssize_t nfree = PyDict_GET_SIZE(METADATA(c)->u_freevars);
+    PyObject *data = _PyCompile_AssembleAnnotator(c);
+    _PyCompile_ExitScope(c);
+    if (data == NULL) {
+        return ERROR;
+    }
+    if (strings != NULL) {
+        assert(nfree == 0);
+        PyObject *pairs = PyList_AsTuple(strings);
+        if (pairs == NULL) {
+            Py_DECREF(data);
+            return ERROR;
+        }
+        if (_PyTuple_Resize(&data, _Py_ANNOTATOR_FIELDS_WITH_STRING_PAIRS) < 0) {
+            Py_DECREF(pairs);
+            return ERROR;
+        }
+        PyTuple_SET_ITEM(data, _Py_ANNOTATOR_STRING_PAIRS, pairs);
+    }
+    int ret = codegen_addop_load_const(c, loc, data);
+    if (ret == SUCCESS && nfree) {
+        PyObject *names = PyTuple_GET_ITEM(data, _Py_ANNOTATOR_LOCALSPLUSNAMES);
+        ret = codegen_load_closure_cells(c, loc, &_Py_ID(__annotate__),
+                                         names, nfree);
+    }
+    Py_DECREF(data);
+    RETURN_IF_ERROR(ret);
+    if (nfree) {
+        ADDOP_I(c, loc, BUILD_TUPLE, nfree + 1);
+    }
+    return SUCCESS;
+}
+
+static int
 codegen_make_closure(compiler *c, location loc,
                      PyCodeObject *co, Py_ssize_t flags)
 {
     if (co->co_nfreevars) {
-        int i = PyUnstable_Code_GetFirstFree(co);
-        for (; i < co->co_nlocalsplus; ++i) {
-            /* Bypass com_addop_varname because it will generate
-               LOAD_DEREF but LOAD_CLOSURE is needed.
-            */
-            PyObject *name = PyTuple_GET_ITEM(co->co_localsplusnames, i);
-            int arg = _PyCompile_LookupArg(c, co, name);
-            RETURN_IF_ERROR(arg);
-            ADDOP_I(c, loc, LOAD_CLOSURE, arg);
-        }
+        RETURN_IF_ERROR(codegen_load_closure_cells(
+            c, loc, co->co_name, co->co_localsplusnames, co->co_nfreevars));
         flags |= MAKE_FUNCTION_CLOSURE;
         ADDOP_I(c, loc, BUILD_TUPLE, co->co_nfreevars);
     }
@@ -1098,22 +1144,40 @@ codegen_visit_annexpr(compiler *c, expr_ty annotation)
     return SUCCESS;
 }
 
+// when future annoations are used, this keeps track of how many annotations
+// the final annotations dict needs and refs to the strings that make up that
+// string dictionary
+typedef struct {
+    Py_ssize_t count;
+    PyObject *strings;
+} function_annotations;
+
+static int
+codegen_annotation_const(compiler *c, location loc, PyObject *value, PyObject *strings)
+{
+    if (value == NULL) {
+        return ERROR;
+    }
+    if (strings != NULL && PyList_Append(strings, value) < 0) {
+        Py_DECREF(value);
+        return ERROR;
+    }
+    return codegen_addop_load_const_new(c, loc, value);
+}
+
 static int
 codegen_argannotation(compiler *c, identifier id,
-    expr_ty annotation, Py_ssize_t *annotations_len, location loc)
+    expr_ty annotation, function_annotations *annotations, location loc)
 {
     if (!annotation) {
         return SUCCESS;
     }
-    PyObject *mangled = _PyCompile_MaybeMangle(c, id);
-    if (!mangled) {
-        return ERROR;
-    }
-    ADDOP_LOAD_CONST(c, loc, mangled);
-    Py_DECREF(mangled);
+    RETURN_IF_ERROR(codegen_annotation_const(
+        c, loc, _PyCompile_MaybeMangle(c, id), annotations->strings));
 
-    if (FUTURE_FEATURES(c) & CO_FUTURE_ANNOTATIONS) {
-        VISIT(c, annexpr, annotation);
+    if (annotations->strings != NULL) {
+        RETURN_IF_ERROR(codegen_annotation_const(
+            c, LOC(annotation), _PyAST_ExprAsUnicode(annotation), annotations->strings));
     }
     else {
         if (annotation->kind == Starred_kind) {
@@ -1128,13 +1192,13 @@ codegen_argannotation(compiler *c, identifier id,
             VISIT(c, expr, annotation);
         }
     }
-    *annotations_len += 1;
+    annotations->count++;
     return SUCCESS;
 }
 
 static int
 codegen_argannotations(compiler *c, asdl_arg_seq* args,
-                       Py_ssize_t *annotations_len, location loc)
+                       function_annotations *annotations, location loc)
 {
     int i;
     for (i = 0; i < asdl_seq_LEN(args); i++) {
@@ -1144,7 +1208,7 @@ codegen_argannotations(compiler *c, asdl_arg_seq* args,
                         c,
                         arg->arg,
                         arg->annotation,
-                        annotations_len,
+                        annotations,
                         loc));
     }
     return SUCCESS;
@@ -1153,33 +1217,34 @@ codegen_argannotations(compiler *c, asdl_arg_seq* args,
 static int
 codegen_annotations_in_scope(compiler *c, location loc,
                              arguments_ty args, expr_ty returns,
-                             Py_ssize_t *annotations_len)
+                             function_annotations *annotations)
 {
-    RETURN_IF_ERROR(
-        codegen_argannotations(c, args->posonlyargs, annotations_len, loc));
+    RETURN_IF_ERROR_IN_SCOPE(c,
+        codegen_argannotations(c, args->posonlyargs, annotations, loc));
 
-    RETURN_IF_ERROR(
-        codegen_argannotations(c, args->args, annotations_len, loc));
+    RETURN_IF_ERROR_IN_SCOPE(c,
+        codegen_argannotations(c, args->args, annotations, loc));
 
     if (args->vararg && args->vararg->annotation) {
-        RETURN_IF_ERROR(
+        RETURN_IF_ERROR_IN_SCOPE(c,
             codegen_argannotation(c, args->vararg->arg,
-                                     args->vararg->annotation, annotations_len, loc));
+                                     args->vararg->annotation, annotations, loc));
     }
 
-    RETURN_IF_ERROR(
-        codegen_argannotations(c, args->kwonlyargs, annotations_len, loc));
+    RETURN_IF_ERROR_IN_SCOPE(c,
+        codegen_argannotations(c, args->kwonlyargs, annotations, loc));
 
     if (args->kwarg && args->kwarg->annotation) {
-        RETURN_IF_ERROR(
+        RETURN_IF_ERROR_IN_SCOPE(c,
             codegen_argannotation(c, args->kwarg->arg,
-                                     args->kwarg->annotation, annotations_len, loc));
+                                     args->kwarg->annotation, annotations, loc));
     }
 
-    RETURN_IF_ERROR(
-        codegen_argannotation(c, &_Py_ID(return), returns, annotations_len, loc));
+    RETURN_IF_ERROR_IN_SCOPE(c,
+        codegen_argannotation(c, &_Py_ID(return), returns, annotations, loc));
 
-    return 0;
+    ADDOP_I_IN_SCOPE(c, loc, BUILD_MAP, annotations->count);
+    return codegen_defer_annotator(c, loc, annotations->strings);
 }
 
 static int
@@ -1191,8 +1256,6 @@ codegen_function_annotations(compiler *c, location loc,
 
        Return -1 on error, or a combination of flags to add to the function.
        */
-    Py_ssize_t annotations_len = 0;
-
     PySTEntryObject *ste;
     RETURN_IF_ERROR(_PySymtable_LookupOptional(SYMTABLE(c), args, &ste));
     assert(ste != NULL);
@@ -1201,11 +1264,17 @@ codegen_function_annotations(compiler *c, location loc,
         int err = codegen_setup_annotations_scope(c, loc, (void *)args, ste->ste_name);
         Py_DECREF(ste);
         RETURN_IF_ERROR(err);
-        RETURN_IF_ERROR_IN_SCOPE(
-            c, codegen_annotations_in_scope(c, loc, args, returns, &annotations_len)
-        );
-        ADDOP_I_IN_SCOPE(c, loc, BUILD_MAP, annotations_len);
-        RETURN_IF_ERROR(codegen_finish_annotations_scope(c, loc));
+        function_annotations annotations = {0};
+        if (FUTURE_FEATURES(c) & CO_FUTURE_ANNOTATIONS) {
+            annotations.strings = PyList_New(0);
+            if (annotations.strings == NULL) {
+                _PyCompile_ExitScope(c);
+                return ERROR;
+            }
+        }
+        err = codegen_annotations_in_scope(c, loc, args, returns, &annotations);
+        Py_XDECREF(annotations.strings);
+        RETURN_IF_ERROR(err);
         return MAKE_FUNCTION_ANNOTATE;
     }
     else {

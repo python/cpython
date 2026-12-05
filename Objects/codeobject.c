@@ -714,6 +714,51 @@ error:
     return -1;
 }
 
+PyObject *
+_PyCode_PackAnnotatorDataIntoTuple(struct _PyCodeConstructor *con)
+{
+    PyObject *linetable;
+    if (_Py_GetConfig()->code_debug_ranges) {
+        linetable = Py_NewRef(con->linetable);
+    }
+    else {
+        linetable = remove_column_info(con->linetable);
+        if (linetable == NULL) {
+            return NULL;
+        }
+    }
+    PyObject *data = Py_BuildValue("(OOOOONOOiii)", con->code, con->consts,
+                                   con->names, con->localsplusnames,
+                                   con->localspluskinds, linetable,
+                                   con->exceptiontable, con->qualname, con->flags,
+                                   con->firstlineno, con->stacksize);
+    assert(data == NULL || _PyCode_IsAnnotatorData(data));
+    return data;
+}
+
+PyCodeObject *
+_PyCode_FromAnnotatorData(PyObject *data, PyObject *filename)
+{
+    struct _PyCodeConstructor con = {
+        .filename = filename,
+        .name = &_Py_ID(__annotate__),
+        .argcount = 1,
+        .posonlyargcount = 1,
+    };
+    PyObject *strings;
+    // the final field here is optional and used to store the string annotation
+    // pairs refs when __future__ annotations are used. the annotation dict can
+    // be built from these string pairs, without creating an annotate object
+    if (!PyArg_ParseTuple(data, "OOOOOOOOiii|O!", &con.code, &con.consts, &con.names,
+                          &con.localsplusnames, &con.localspluskinds, &con.linetable,
+                          &con.exceptiontable, &con.qualname, &con.flags,
+                          &con.firstlineno, &con.stacksize, &PyTuple_Type, &strings) ||
+        _PyCode_Validate(&con) < 0) {
+        return NULL;
+    }
+    return _PyCode_New(&con);
+}
+
 /* The caller is responsible for ensuring that the given data is valid. */
 
 PyCodeObject *

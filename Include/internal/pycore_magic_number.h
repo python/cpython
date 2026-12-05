@@ -315,7 +315,7 @@ Known values:
 
 */
 
-#define PYC_MAGIC_NUMBER 3708
+#define PYC_MAGIC_NUMBER 3717
 /* This is equivalent to converting PYC_MAGIC_NUMBER to 2 bytes
    (little-endian) and then appending b'\r\n'. */
 #define PYC_MAGIC_NUMBER_TOKEN \

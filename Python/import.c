@@ -3,6 +3,7 @@
 #include "Python.h"
 #include "pycore_audit.h"         // _PySys_Audit()
 #include "pycore_ceval.h"
+#include "pycore_code.h"
 #include "pycore_critical_section.h"  // Py_BEGIN_CRITICAL_SECTION()
 #include "pycore_dict.h"          // _PyDict_Contains_KnownHash()
 #include "pycore_hashtable.h"     // _Py_hashtable_new_full()
@@ -2945,9 +2946,22 @@ update_code_filenames(PyCodeObject *co, PyObject *oldname, PyObject *newname)
     n = PyTuple_GET_SIZE(constants);
     for (i = 0; i < n; i++) {
         tmp = PyTuple_GET_ITEM(constants, i);
-        if (PyCode_Check(tmp))
-            update_code_filenames((PyCodeObject *)tmp,
-                                  oldname, newname);
+        if (PyCode_Check(tmp)) {
+            update_code_filenames((PyCodeObject *)tmp, oldname, newname);
+        }
+        // teh defferent annotate data tuple may have a constnt that's a nested
+        // function, we're ensuring it correctly gets the filename change
+        else if (_PyCode_IsAnnotatorData(tmp)) {
+            PyObject *consts = PyTuple_GET_ITEM(tmp, _Py_ANNOTATOR_CONSTS);
+            if (PyTuple_CheckExact(consts)) {
+                for (Py_ssize_t j = 0; j < PyTuple_GET_SIZE(consts); j++) {
+                    PyObject *item = PyTuple_GET_ITEM(consts, j);
+                    if (PyCode_Check(item)) {
+                        update_code_filenames((PyCodeObject *)item, oldname, newname);
+                    }
+                }
+            }
+        }
     }
 }
 

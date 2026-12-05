@@ -1160,6 +1160,12 @@ Optimizations
   about 30% faster.
   (Contributed by Shamil Abdulaev in :gh:`158304`.)
 
+* To reduce memory use, CPython creates annotation helpers and their code
+  objects on demand for functions. For functions defined with
+  ``from __future__ import annotations``, reading :attr:`~function.__annotations__`
+  can return the annotation strings without creating the helper or its code object.
+  (Contributed by Jelle Zijlstra and David Uzumaki in :gh:`124157`.)
+
 
 ast
 ---
