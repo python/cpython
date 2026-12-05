@@ -1,0 +1,2 @@
+:class:`urllib.request.HTTPRedirectHandler` no longer reads the body of a
+redirect response before following the redirect.
