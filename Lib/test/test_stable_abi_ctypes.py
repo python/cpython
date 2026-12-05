@@ -393,6 +393,7 @@ SYMBOL_NAMES = (
     "PyListBuilder_ExtendArray",
     "PyListBuilder_ExtendArraySteal",
     "PyListBuilder_Finish",
+    "PyListBuilder_FromBuffer",
     "PyListIter_Type",
     "PyListRevIter_Type",
     "PyList_Append",

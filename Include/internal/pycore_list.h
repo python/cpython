@@ -89,6 +89,32 @@ PyAPI_FUNC(PyObject *)_PyList_AsTupleAndClear(PyListObject *v);
 #  define _PyListBuilder_INIT_ITEMS 0
 #endif
 
+extern int _PyListBuilder_Resize(
+    PyListBuilder *builder,
+    Py_ssize_t new_size);
+extern void _PyListBuilder_ResetSize(
+    PyListBuilder *builder,
+    Py_ssize_t old_size);
+
+
+// The caller is reponsible to allocate enough items.
+// A writer list item must be set exactly once.
+// item must not be NULL.
+static inline void
+_PyListBuilder_SET_ITEM_STEAL(PyListBuilder *writer, Py_ssize_t index,
+                              PyObject *item)
+{
+    assert(item != NULL);
+
+    PyListObject *list = (PyListObject*)writer;
+    assert(0 <= index && index < Py_SIZE(list));
+#if _PyListBuilder_INIT_ITEMS
+    assert(list->ob_item[index] == NULL);
+#endif
+
+    list->ob_item[index] = item;
+}
+
 #ifdef __cplusplus
 }
 #endif

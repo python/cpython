@@ -331,3 +331,15 @@ created list.
    Both on success and on error, these references are transferred to the builder;
    the caller must not use them after the call.
    (To clarify: on error, the references are "lost".)
+
+.. c:function:: int PyListBuilder_FromBuffer(PyListBuilder *builder, Py_buffer *view)
+
+   Add values from a buffer.
+
+   *view* must have 1 dimension.
+
+   On success, return ``0``.
+   On error, set an exception, leave the builder unchanged, and return ``-1``.
+
+   On failure, the builder is restored to its previous state. That is, items
+   added by a failed call are discarded from the builder.
