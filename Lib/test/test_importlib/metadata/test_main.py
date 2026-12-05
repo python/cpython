@@ -87,6 +87,40 @@ class ImportTests(fixtures.DistInfoPkg, unittest.TestCase):
         assert ep.load() is importlib.metadata
 
 
+class EntryPointLazyValidationTests(unittest.TestCase):
+    def test_construction_does_not_validate(self):
+        # Construction must not touch the value; a malformed value is only
+        # reported when the entry point is accessed or loaded.
+        ep = EntryPoint(name='bad', value='!!', group='grp')
+        with self.assertRaises(ValueError):
+            ep.module
+        with self.assertRaises(ValueError):
+            ep.load()
+
+
+class MalformedEntryPointTests(fixtures.OnSysPath, fixtures.SiteDir,
+                               unittest.TestCase):
+    def test_malformed_entry_point_does_not_break_other_groups(self):
+        fixtures.build_files(
+            {
+                'bad-1.0.dist-info': {
+                    'METADATA':
+                        'Metadata-Version: 2.1\nName: bad\nVersion: 1.0\n',
+                    'entry_points.txt': '[console_scripts]\nbad = !!\n',
+                },
+                'good-1.0.dist-info': {
+                    'METADATA':
+                        'Metadata-Version: 2.1\nName: good\nVersion: 1.0\n',
+                    'entry_points.txt': '[entries]\ngood = os:getcwd\n',
+                },
+            },
+            self.site_dir,
+        )
+
+        eps = entry_points(group='entries')
+        self.assertEqual([ep.name for ep in eps], ['good'])
+
+
 class NameNormalizationTests(fixtures.OnSysPath, fixtures.SiteDir, unittest.TestCase):
     @staticmethod
     def make_pkg(name):

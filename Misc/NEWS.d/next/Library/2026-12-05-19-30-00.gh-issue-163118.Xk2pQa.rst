@@ -1,0 +1,3 @@
+Fix :func:`importlib.metadata.entry_points` so that a distribution with a
+malformed entry point no longer prevents entry points in other groups from
+being selected.
