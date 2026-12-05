@@ -16,13 +16,9 @@ import zipfile
 
 from test.support.import_helper import DirsOnSysPath
 from test.support.os_helper import FakePath
+from test.support.script_helper import make_pkg, make_script
 from test.test_importlib.util import uncache
 
-# Note: pkgutil.walk_packages is currently tested in test_runpy. This is
-# a hack to get a major issue resolved for 3.3b2. Longer term, it should
-# be moved back here, perhaps by factoring out the helper code for
-# creating interesting package layouts to a separate module.
-# Issue #15348 declares this is indeed a dodgy hack ;)
 
 class PkgutilTests(unittest.TestCase):
 
@@ -187,6 +183,54 @@ class PkgutilTests(unittest.TestCase):
             if pkg.endswith('mod'):
                 continue
             del sys.modules[pkg]
+
+    def test_walkpackages_nested(self):
+        max_depth = 4
+        base_name = "__pkgutil_pkg__"
+        package_suffixes = ["uncle", "uncle.cousin"]
+        module_suffixes = ["uncle.cousin.nephew", base_name + ".sibling"]
+        expected_packages = set()
+        expected_modules = set()
+        for depth in range(1, max_depth):
+            pkg_name = ".".join([base_name] * depth)
+            expected_packages.add(pkg_name)
+            for name in package_suffixes:
+                expected_packages.add(pkg_name + "." + name)
+            for name in module_suffixes:
+                expected_modules.add(pkg_name + "." + name)
+        pkg_name = ".".join([base_name] * max_depth)
+        expected_packages.add(pkg_name)
+        expected_modules.add(pkg_name + ".pkgutil_test")
+
+        package_dirs = []
+        package_dir = Path(self.dirname)
+        for _ in range(max_depth):
+            package_dir = package_dir / base_name
+            make_pkg(package_dir)
+            package_dirs.append(package_dir)
+        make_script(package_dirs[-1], "pkgutil_test", "")
+
+        for parent_dir, sibling_dir in zip(package_dirs, package_dirs[1:]):
+            make_script(sibling_dir, "sibling", "")
+            uncle_dir = parent_dir / "uncle"
+            make_pkg(uncle_dir)
+            cousin_dir = uncle_dir / "cousin"
+            make_pkg(cousin_dir)
+            make_script(cousin_dir, "nephew", "")
+
+        for package in expected_packages:
+            self.addCleanup(unload, package)
+
+        for moduleinfo in pkgutil.walk_packages([self.dirname]):
+            self.assertIsInstance(moduleinfo, pkgutil.ModuleInfo)
+            self.assertIsInstance(moduleinfo.module_finder,
+                                  importlib.machinery.FileFinder)
+            if moduleinfo.ispkg:
+                expected_packages.remove(moduleinfo.name)
+            else:
+                expected_modules.remove(moduleinfo.name)
+        self.assertEqual(expected_packages, set())
+        self.assertEqual(expected_modules, set())
 
     def test_walkpackages_zipfile(self):
         """Tests the same as test_walkpackages_filesys, only with a zip file."""
