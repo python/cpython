@@ -259,6 +259,7 @@ static PyType_Spec md5_type_spec = {
 /* The single module-level function: new() */
 
 /*[clinic input]
+@text_signature "($module, /, data=b'', *, usedforsecurity=True)"
 _md5.md5
 
     data: object(c_default="NULL") = b''
@@ -272,7 +273,7 @@ Return a new MD5 hash object; optionally initialized with a string.
 static PyObject *
 _md5_md5_impl(PyObject *module, PyObject *data, int usedforsecurity,
               PyObject *string_obj)
-/*[clinic end generated code: output=d45e187d3d16f3a8 input=7ea5c5366dbb44bf]*/
+/*[clinic end generated code: output=d45e187d3d16f3a8 input=8972c77b57ff5eda]*/
 {
     PyObject *string;
     if (_Py_hashlib_data_argument(&string, data, string_obj) < 0) {
