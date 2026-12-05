@@ -1,0 +1,4 @@
+Improve the performance of :func:`tokenize.tokenize` and
+:func:`tokenize.generate_tokens` by creating tokens without calling the
+:meth:`!TokenInfo._make` class method. On the :term:`free-threaded build`,
+tokenizing in several threads at once now scales with the number of threads.

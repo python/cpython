@@ -22,12 +22,14 @@
 #
 
 import copy
+import io
 import math
 import os
 import queue
 import sys
 import threading
 import time
+import tokenize
 from collections import namedtuple
 from dataclasses import dataclass
 from operator import methodcaller
@@ -324,6 +326,19 @@ def enum_attr():
         MyEnum.X
         MyEnum.Y
         MyEnum.Z
+
+TOKENIZE_SOURCE = '''\
+def f(a, b=1, *args, c: int = 2, **kwargs):
+    """Docstring."""
+    x = [i * 2 for i in range(10) if i % 3]
+    return {"a": a, "b": b, "x": x}  # comment
+'''
+
+@register_benchmark
+def tokenize_source():
+    for _ in range(10 * WORK_SCALE):
+        for _ in tokenize.generate_tokens(io.StringIO(TOKENIZE_SOURCE).readline):
+            pass
 
 _MCACHE_NUM_TYPES = 1 << 14
 _MCACHE_PAIRS = [
