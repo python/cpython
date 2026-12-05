@@ -1,0 +1,1 @@
+Fix a build failure on Cygwin when ``strerror_r()`` uses the GNU return type.
