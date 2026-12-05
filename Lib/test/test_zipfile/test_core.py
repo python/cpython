@@ -4998,6 +4998,43 @@ class AbstractBoundedDecompressTests:
             with zf.open("big") as f:
                 self.assertLessEqual(len(f._read1(100)), f.MIN_READ_SIZE)
 
+    def test_read_stops_at_file_size(self):
+        # read() without a size returns no more than the file_size of the
+        # member, and should not decompress the rest of it to get there.
+        data = b"\0" * (4 * 1024 * 1024)
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", compression=self.compression) as zf:
+            zf.writestr("big", data)
+
+        class Recorder:
+            def __init__(self, decompressor):
+                self.decompressor = decompressor
+                self.largest = 0
+
+            def decompress(self, data, max_length):
+                data = self.decompressor.decompress(data, max_length)
+                self.largest = max(self.largest, len(data))
+                return data
+
+            def __getattr__(self, name):
+                return getattr(self.decompressor, name)
+
+        for read in "read", "read1":
+            with self.subTest(read=read):
+                with zipfile.ZipFile(io.BytesIO(buf.getvalue())) as zf:
+                    zinfo = zf.getinfo("big")
+                    zinfo.file_size = 100
+                    zinfo.CRC = zipfile.crc32(data[:100])
+                    with zf.open(zinfo) as f:
+                        if f._decompressor is not None:
+                            f._decompressor = recorder = Recorder(f._decompressor)
+                        else:
+                            recorder = None
+                        self.assertEqual(getattr(f, read)(-1), data[:100])
+                        self.assertEqual(f.read(), b"")
+                    if recorder is not None:
+                        self.assertLessEqual(recorder.largest, f.MIN_READ_SIZE)
+
 
 class StoredBoundedDecompressTests(AbstractBoundedDecompressTests,
                                    unittest.TestCase):

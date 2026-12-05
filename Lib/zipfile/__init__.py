@@ -1206,11 +1206,14 @@ class ZipExtFile(io.BufferedIOBase):
             else:
                 data = b''
 
+        # Do not decompress more than the member still has to give: read()
+        # asks for MAX_N, and the rest is dropped below anyway.
+        max_length = max(min(n, self._left), self.MIN_READ_SIZE)
+
         if self._compress_type == ZIP_STORED:
             self._eof = self._compress_left <= 0
         elif self._compress_type == ZIP_DEFLATED:
-            n = max(n, self.MIN_READ_SIZE)
-            data = self._decompressor.decompress(data, n)
+            data = self._decompressor.decompress(data, max_length)
             self._eof = (self._decompressor.eof or
                          self._compress_left <= 0 and
                          not self._decompressor.unconsumed_tail)
@@ -1221,7 +1224,7 @@ class ZipExtFile(io.BufferedIOBase):
             # DEFLATE path above) so that a small compressed member cannot
             # expand into one unbounded read.
             try:
-                data = self._decompressor.decompress(data, max(n, self.MIN_READ_SIZE))
+                data = self._decompressor.decompress(data, max_length)
             except TypeError:
                 # See MonkeypatchedDecompressorTests in test_core.py
                 warnings._deprecated(
