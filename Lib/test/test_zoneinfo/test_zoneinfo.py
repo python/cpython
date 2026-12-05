@@ -1730,6 +1730,25 @@ class ZoneInfoCacheTest(TzPathUserMixin, ZoneInfoTestBase):
 
         self.assertIs(la0, la1)
 
+    def test_clear_cache_reentrant_key_del(self):
+        # gh-163188: a key whose __del__ calls clear_cache() must not
+        # make clear_cache() use or free cache entries twice.
+        klass = self.klass
+        calls = []
+
+        class EvilKey(str):
+            def __del__(self):
+                calls.append(str(self))
+                klass.clear_cache()
+
+        for name in ("America/Los_Angeles", "Europe/Dublin", "Asia/Tokyo"):
+            klass(EvilKey(name))
+        klass.clear_cache()
+        self.assertEqual(len(calls), 3)
+
+        la = klass("America/Los_Angeles")
+        self.assertIs(klass("America/Los_Angeles"), la)
+
     def test_weak_cache_descriptor_use_after_free(self):
         class BombDescriptor:
             def __get__(self, obj, owner):

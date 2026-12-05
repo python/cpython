@@ -2584,8 +2584,12 @@ clear_strong_cache(zoneinfo_state *state, const PyTypeObject *const type)
         return;
     }
 
-    strong_cache_free(state->ZONEINFO_STRONG_CACHE);
+    /* Detach the cache before freeing it: releasing a node's key or zone
+       can run arbitrary code (e.g. a str subclass's __del__) that re-enters
+       clear_cache(). */
+    StrongCacheNode *cache = state->ZONEINFO_STRONG_CACHE;
     state->ZONEINFO_STRONG_CACHE = NULL;
+    strong_cache_free(cache);
 }
 
 static PyObject *

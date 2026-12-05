@@ -1,0 +1,2 @@
+Fix a use-after-free and double-free in :meth:`zoneinfo.ZoneInfo.clear_cache`
+when the ``__del__`` method of a cache key calls ``clear_cache()`` again.
