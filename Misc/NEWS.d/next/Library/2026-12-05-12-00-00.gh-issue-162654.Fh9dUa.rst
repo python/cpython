@@ -1,0 +1,8 @@
+Fix use-after-free crashes in :mod:`tkinter` when the callback or the file
+object of a file handler is finalized while running Python code that
+services the Tcl event loop or deletes other file handlers,
+and when file handlers for the same file descriptor are created or deleted
+in different threads.
+Replacing a file handler with
+:meth:`!createfilehandler` now releases the previous callback and file
+object immediately.
