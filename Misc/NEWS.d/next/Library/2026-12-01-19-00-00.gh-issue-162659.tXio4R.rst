@@ -1,3 +1,4 @@
-Fix a heap buffer overflow in :class:`io.TextIOWrapper` when
-:meth:`!__init__` is called again on an object and clearing its pending
-writes runs code which writes to the same object.
+Fix crashes in :class:`io.TextIOWrapper` when :meth:`!__init__` is called
+again on an object while it is being initialized, which now raises
+:exc:`RuntimeError`, and when :meth:`~io.TextIOWrapper.reconfigure` is
+called on an uninitialized object.

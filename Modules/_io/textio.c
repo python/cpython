@@ -1192,7 +1192,19 @@ _io_TextIOWrapper___init___impl(textio *self, PyObject *buffer,
     PyObject *res;
     int r;
 
-    self->ok = 0;
+    /* gh-162659: __init__() runs arbitrary code (it releases the previous
+       state, looks up the codec and calls methods of the buffer) which can
+       call __init__() on this object again.  The two calls would then work
+       on the same fields, so reject the nested one.  ok < 0 marks an
+       initialization in progress; all other methods treat the object as
+       uninitialized until __init__() succeeds. */
+    if (self->ok < 0) {
+        PyErr_Format(PyExc_RuntimeError,
+                     "reentrant call inside %.100s.__init__",
+                     Py_TYPE(self)->tp_name);
+        return -1;
+    }
+    self->ok = -1;
     self->detached = 0;
 
     if (encoding == NULL) {
@@ -1200,7 +1212,7 @@ _io_TextIOWrapper___init___impl(textio *self, PyObject *buffer,
         if (_PyInterpreterState_GetConfig(interp)->warn_default_encoding) {
             if (PyErr_WarnEx(PyExc_EncodingWarning,
                              "'encoding' argument not specified", 1)) {
-                return -1;
+                goto error;
             }
         }
     }
@@ -1215,36 +1227,32 @@ _io_TextIOWrapper___init___impl(textio *self, PyObject *buffer,
             PyExc_TypeError,
             "TextIOWrapper() argument 'errors' must be str or None, not %.50s",
             Py_TYPE(errors)->tp_name);
-        return -1;
+        goto error;
     }
     else if (io_check_errors(errors)) {
-        return -1;
+        goto error;
     }
     const char *errors_str = _PyUnicode_AsUTF8NoNUL(errors);
     if (errors_str == NULL) {
-        return -1;
+        goto error;
     }
 
     if (validate_newline(newline) < 0) {
-        return -1;
+        goto error;
     }
 
-    /* gh-162659: Clearing pending_bytes can run arbitrary code which calls
-       __init__() and write() on this object again.  Reset the count first
-       so that it stays consistent with the pending bytes, and clear them
-       before the other attributes so that these are cleared afterwards. */
-    self->pending_bytes_count = 0;
-    Py_CLEAR(self->pending_bytes);
     Py_CLEAR(self->buffer);
     Py_CLEAR(self->encoding);
     Py_CLEAR(self->encoder);
     Py_CLEAR(self->decoder);
     Py_CLEAR(self->readnl);
     Py_CLEAR(self->decoded_chars);
+    Py_CLEAR(self->pending_bytes);
     Py_CLEAR(self->snapshot);
     Py_CLEAR(self->errors);
     Py_CLEAR(self->raw);
     self->decoded_chars_used = 0;
+    self->pending_bytes_count = 0;
     self->encodefunc = NULL;
     self->b2cratio = 0.0;
 
@@ -1350,6 +1358,7 @@ _io_TextIOWrapper___init___impl(textio *self, PyObject *buffer,
 
   error:
     Py_XDECREF(codec_info);
+    self->ok = 0;
     return -1;
 }
 
@@ -1437,6 +1446,32 @@ textiowrapper_change_encoding(textio *self, PyObject *encoding,
     return _textiowrapper_fix_encoder_state(self);
 }
 
+#define CHECK_INITIALIZED(self) \
+    if (self->ok <= 0) { \
+        PyErr_SetString(PyExc_ValueError, \
+            "I/O operation on uninitialized object"); \
+        return NULL; \
+    }
+
+#define CHECK_ATTACHED(self) \
+    CHECK_INITIALIZED(self); \
+    if (self->detached) { \
+        PyErr_SetString(PyExc_ValueError, \
+             "underlying buffer has been detached"); \
+        return NULL; \
+    }
+
+#define CHECK_ATTACHED_INT(self) \
+    if (self->ok <= 0) { \
+        PyErr_SetString(PyExc_ValueError, \
+            "I/O operation on uninitialized object"); \
+        return -1; \
+    } else if (self->detached) { \
+        PyErr_SetString(PyExc_ValueError, \
+             "underlying buffer has been detached"); \
+        return -1; \
+    }
+
 /*[clinic input]
 @critical_section
 _io.TextIOWrapper.reconfigure
@@ -1464,6 +1499,7 @@ _io_TextIOWrapper_reconfigure_impl(textio *self, PyObject *encoding,
     int write_through;
     const char *newline = NULL;
 
+    CHECK_ATTACHED(self);
     if (encoding != Py_None && !PyUnicode_Check(encoding)) {
         PyErr_Format(PyExc_TypeError,
                 "reconfigure() argument 'encoding' must be str or None, not %s",
@@ -1515,6 +1551,9 @@ _io_TextIOWrapper_reconfigure_impl(textio *self, PyObject *encoding,
     if (_PyFile_Flush((PyObject *)self) < 0) {
         return NULL;
     }
+    /* flush() can be overridden; it could detach the buffer or leave the
+       object uninitialized before returning. */
+    CHECK_ATTACHED(self);
     self->b2cratio = 0;
 
     if (newline_obj != NULL && set_newline(self, newline) < 0) {
@@ -1615,32 +1654,6 @@ _io_TextIOWrapper_closed_get_impl(textio *self);
         else if (_PyIOBase_check_closed((PyObject *)self, Py_True) == NULL) \
             return NULL; \
     } while (0)
-
-#define CHECK_INITIALIZED(self) \
-    if (self->ok <= 0) { \
-        PyErr_SetString(PyExc_ValueError, \
-            "I/O operation on uninitialized object"); \
-        return NULL; \
-    }
-
-#define CHECK_ATTACHED(self) \
-    CHECK_INITIALIZED(self); \
-    if (self->detached) { \
-        PyErr_SetString(PyExc_ValueError, \
-             "underlying buffer has been detached"); \
-        return NULL; \
-    }
-
-#define CHECK_ATTACHED_INT(self) \
-    if (self->ok <= 0) { \
-        PyErr_SetString(PyExc_ValueError, \
-            "I/O operation on uninitialized object"); \
-        return -1; \
-    } else if (self->detached) { \
-        PyErr_SetString(PyExc_ValueError, \
-             "underlying buffer has been detached"); \
-        return -1; \
-    }
 
 
 /*[clinic input]

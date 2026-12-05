@@ -1772,10 +1772,9 @@ class CTextIOWrapperTest(TextIOWrapperTest, CTestCase):
         wrapper.seek(0)
         self.assertIsInstance(wrapper.tell(), int)
 
-    def test_reentrant_write_during_init(self):
-        # gh-162659: __init__() clears the pending bytes, which can run
-        # arbitrary code. If that code initializes the wrapper and writes
-        # to it again, the pending bytes and their size must stay in sync.
+    def test_reentrant_init(self):
+        # gh-162659: __init__() runs arbitrary code. Calling __init__()
+        # again from that code is an error and must not crash.
         wrapper = None
 
         class WriteOnDel(str):
@@ -1788,10 +1787,60 @@ class CTextIOWrapperTest(TextIOWrapperTest, CTestCase):
         wrapper.write(WriteOnDel("x" * 1000))
         wrapper.write("y")
         buffer = self.BytesIO()
-        wrapper.__init__(buffer, encoding="ascii")
+        with support.catch_unraisable_exception() as cm:
+            wrapper.__init__(buffer, encoding="ascii")
+            self.assertIs(cm.unraisable.exc_type, RuntimeError)
         wrapper.write("B")
-        wrapper.flush()  # should not crash
-        self.assertEqual(buffer.getvalue(), b"A" * 1000 + b"B")
+        wrapper.flush()
+        self.assertEqual(buffer.getvalue(), b"B")
+
+        class InitOnDel(self.BytesIO):
+            def __del__(slf):
+                wrapper.__init__(self.BytesIO(), encoding="ascii")
+
+        wrapper = self.TextIOWrapper(InitOnDel(), encoding="ascii")
+        with support.catch_unraisable_exception() as cm:
+            with self.assertRaises(LookupError):
+                wrapper.__init__(self.BytesIO(), encoding="bogus")
+            self.assertIs(cm.unraisable.exc_type, RuntimeError)
+        with self.assertRaisesRegex(ValueError, "uninitialized"):
+            wrapper.errors
+
+        class InitOnSeekable(self.BytesIO):
+            def seekable(slf):
+                wrapper.__init__(self.BytesIO(), encoding="ascii")
+
+        wrapper = self.TextIOWrapper(self.BytesIO(), encoding="ascii")
+        with self.assertRaisesRegex(RuntimeError, "reentrant"):
+            wrapper.__init__(InitOnSeekable(), encoding="ascii")
+        with self.assertRaisesRegex(ValueError, "uninitialized"):
+            wrapper.errors
+        # The wrapper can be initialized again.
+        wrapper.__init__(self.BytesIO(), encoding="ascii")
+        self.assertEqual(wrapper.errors, "strict")
+
+    def test_reconfigure_uninitialized(self):
+        # gh-162659: reconfigure() must not crash if the object is not
+        # initialized, even if flush() is overridden.
+        mode = None
+
+        class NoFlush(self.TextIOWrapper):
+            def flush(slf):
+                if mode == "init":
+                    with self.assertRaises(LookupError):
+                        slf.__init__(self.BytesIO(), encoding="bogus")
+
+        wrapper = NoFlush.__new__(NoFlush)
+        with self.assertRaisesRegex(ValueError, "uninitialized"):
+            wrapper.reconfigure(errors="ignore")
+
+        wrapper = NoFlush(self.BytesIO(), encoding="ascii")
+        wrapper.reconfigure(errors="ignore")
+        self.assertEqual(wrapper.errors, "ignore")
+        mode = "init"
+        with self.assertRaisesRegex(ValueError, "uninitialized"):
+            wrapper.reconfigure(errors="replace")
+        mode = None
 
 
 class IncrementalNewlineDecoderTest:
