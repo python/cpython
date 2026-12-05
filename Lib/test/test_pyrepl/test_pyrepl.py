@@ -1036,6 +1036,45 @@ class TestPyReplModuleCompleter(TestCase):
             ("from importlib import res\t\n", "from importlib import resources"),
             ("from importlib.res\t import a\t\n", "from importlib.resources import abc"),
             ("from __phello__ import s\t\n", "from __phello__ import spam"),  # frozen module
+            ("import importlib .res\t\n", "import importlib .resources"),
+            ("import importlib. res\t\n", "import importlib. resources"),
+            ("import importlib . res\t\n", "import importlib . resources"),
+            ("import importlib  .metadata.\t\n", "import importlib  .metadata.diagnose"),
+            ("import importlib .metadata   .\t\n", "import importlib .metadata   .diagnose"),
+            ("from importlib .resources .a\t\n", "from importlib .resources .abc"),
+        )
+        for code, expected in cases:
+            with self.subTest(code=code):
+                events = code_to_events(code)
+                reader = self.prepare_reader(events, namespace={})
+                output = reader.readline()
+                self.assertEqual(output, expected)
+
+    @patch("pkgutil.iter_modules", lambda: [ModuleInfo(None, "apkg", True)])
+    @patch(
+        "_pyrepl._module_completer.ModuleCompleter.iter_submodules",
+        lambda *_: [
+            ModuleInfo(None, "foofoo", False),
+            ModuleInfo(None, "bar", False),
+            ModuleInfo(None, "barbar", False),
+        ],
+    )
+    def test_import_completions_with_spaces(self):
+        cases = (
+            ("import ap\t\n", "import apkg"),
+            ("import apkg .f\t\n", "import apkg .foofoo"),
+            ("import apkg. f\t\n", "import apkg. foofoo"),
+            ("import apkg . f\t\n", "import apkg . foofoo"),
+            ("import apkg .b\t\n", "import apkg .bar"),
+            ("import apkg. b\t\n", "import apkg. bar"),
+            ("import apkg . b\t\n", "import apkg . bar"),
+            ("import apkg .barb\t\n", "import apkg .barbar"),
+            ("import apkg. barb\t\n", "import apkg. barbar"),
+            ("import apkg .bar .f\t\n", "import apkg .bar .foofoo"),
+            ("import apkg .bar. f\t\n", "import apkg .bar. foofoo"),
+            ("import apkg .bar .b\t\n", "import apkg .bar .bar"),
+            ("import apkg .bar. b\t\n", "import apkg .bar. bar"),
+            ("import apkg . bar . barb\t\n", "import apkg . bar . barbar"),
         )
         for code, expected in cases:
             with self.subTest(code=code):
@@ -1313,8 +1352,13 @@ class TestPyReplModuleCompleter(TestCase):
             ('import a.b.c, foo.bar, ', (None, '')),
             ('from foo', ('foo', None)),
             ('from a.', ('a.', None)),
+            ('from a .', ('a.', None)),
+            ('from a   .', ('a.', None)),
+            ('from a .', ('a.', None)),
             ('from a.b', ('a.b', None)),
             ('from a.b.', ('a.b.', None)),
+            ('from a. b.', ('a.b.', None)),
+            ('from a  .  b  .', ('a.b.', None)),
             ('from a.b.c', ('a.b.c', None)),
             ('from foo import ', ('foo', '')),
             ('from foo import a', ('foo', 'a')),
