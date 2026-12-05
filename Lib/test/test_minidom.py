@@ -2475,6 +2475,7 @@ class MinidomTest(unittest.TestCase):
             ("", "p:e"),
             ("http://xml.python.org/ns", "p:p:e"),   # malformed
             ("http://xml.python.org/ns", "p:"),
+            ("http://xml.python.org/ns", ":e"),
             ("http://xml.python.org/ns", "p:1e"),
             ("http://xml.python.org/ns", "xml:e"),   # the xml prefix
         ]:
