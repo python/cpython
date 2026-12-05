@@ -576,7 +576,9 @@ class _TestProcess(BaseTestCase):
     @classmethod
     def _sleep_some_event(cls, event):
         event.set()
-        time.sleep(100)
+        # Return to Python regularly to handle a pending SIGINT.
+        for _ in support.sleeping_retry(100, error=False):
+            pass
 
     @classmethod
     def _sleep_no_int_handler(cls, event):
