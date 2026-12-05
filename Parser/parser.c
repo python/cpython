@@ -9549,7 +9549,7 @@ pattern_capture_target_rule(Parser *p)
     return _res;
 }
 
-// wildcard_pattern: "_"
+// wildcard_pattern: "_" !'='
 static pattern_ty
 wildcard_pattern_rule(Parser *p)
 {
@@ -9571,18 +9571,20 @@ wildcard_pattern_rule(Parser *p)
     UNUSED(_start_lineno); // Only used by EXTRA macro
     int _start_col_offset = p->tokens[_mark]->col_offset;
     UNUSED(_start_col_offset); // Only used by EXTRA macro
-    { // "_"
+    { // "_" !'='
         if (p->error_indicator) {
             p->level--;
             return NULL;
         }
-        D(fprintf(stderr, "%*c> wildcard_pattern[%d-%d]: %s\n", p->level, ' ', _mark, p->mark, "\"_\""));
+        D(fprintf(stderr, "%*c> wildcard_pattern[%d-%d]: %s\n", p->level, ' ', _mark, p->mark, "\"_\" !'='"));
         expr_ty _keyword;
         if (
             (_keyword = _PyPegen_expect_soft_keyword(p, "_"))  // soft_keyword='"_"'
+            &&
+            _PyPegen_lookahead_with_int(0, _PyPegen_expect_token, p, 22)  // token='='
         )
         {
-            D(fprintf(stderr, "%*c+ wildcard_pattern[%d-%d]: %s succeeded!\n", p->level, ' ', _mark, p->mark, "\"_\""));
+            D(fprintf(stderr, "%*c+ wildcard_pattern[%d-%d]: %s succeeded!\n", p->level, ' ', _mark, p->mark, "\"_\" !'='"));
             Token *_token = _PyPegen_get_last_nonnwhitespace_token(p);
             if (_token == NULL) {
                 p->level--;
@@ -9602,7 +9604,7 @@ wildcard_pattern_rule(Parser *p)
         }
         p->mark = _mark;
         D(fprintf(stderr, "%*c%s wildcard_pattern[%d-%d]: %s failed!\n", p->level, ' ',
-                  p->error_indicator ? "ERROR!" : "-", _mark, p->mark, "\"_\""));
+                  p->error_indicator ? "ERROR!" : "-", _mark, p->mark, "\"_\" !'='"));
     }
     _res = NULL;
   done:
