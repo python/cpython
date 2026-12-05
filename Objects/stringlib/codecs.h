@@ -90,18 +90,42 @@ STRINGLIB(utf8_decode)(const char **inptr, const char *end,
         ch = (unsigned char)*s;
 
         if (ch < 0x80) {
+            if (end - s >= 2 && (unsigned char)s[1] >= 0x80) {
+                *p++ = ch;
+                s++;
+                ch = (unsigned char)*s;
+                goto DecodeNonASCII;
+            }
             while (end - s >= 8) {
                 uint64_t v;
                 memcpy(&v, s, sizeof(v));
                 uint32_t first = (uint32_t)(v >> (PY_LITTLE_ENDIAN ? 0 : 32));
                 if (v & ASCII_CHAR_MASK) {
-                    if (first & UINT32_C(0x80808080)) {
-                        break;
+                    ch = (unsigned char)*s;
+                    if (ch >= 0x80) {
+                        goto TryMultibyteRun;
                     }
-                    STRINGLIB(utf8_ascii4)(p, first);
-                    s += 4;
-                    p += 4;
-                    break;
+                    /* Copy the ASCII prefix in groups of four, two, and one. */
+                    uint64_t bytes = PY_LITTLE_ENDIAN ? v : _Py_bswap64(v);
+                    if (!(bytes & UINT32_C(0x80808080))) {
+                        STRINGLIB(utf8_ascii4)(p, first);
+                        s += 4;
+                        p += 4;
+                        bytes >>= 32;
+                    }
+                    if (!(bytes & UINT32_C(0x8080))) {
+                        p[0] = (uint8_t)bytes;
+                        p[1] = (uint8_t)(bytes >> 8);
+                        s += 2;
+                        p += 2;
+                        bytes >>= 16;
+                    }
+                    if (!(bytes & 0x80)) {
+                        *p++ = (uint8_t)bytes;
+                        s++;
+                    }
+                    ch = (unsigned char)*s;
+                    goto DecodeNonASCII;
                 }
                 uint32_t second = (uint32_t)(v >> (PY_LITTLE_ENDIAN ? 32 : 0));
                 STRINGLIB(utf8_ascii4)(p, first);
@@ -120,9 +144,9 @@ STRINGLIB(utf8_decode)(const char **inptr, const char *end,
             }
         }
 
-        if (ch < 0xE0) {
-            /* \xC2\x80-\xDF\xBF -- 0080-07FF */
+TryMultibyteRun:
 #if PY_LITTLE_ENDIAN && STRINGLIB_MAX_CHAR >= 0xff
+        if (ch < 0xE0) {
             const char *run = s;
             while (end - s >= 8) {
                 uint64_t v;
@@ -149,7 +173,36 @@ STRINGLIB(utf8_decode)(const char **inptr, const char *end,
             if (s != run) {
                 continue;
             }
+        }
+# if STRINGLIB_SIZEOF_CHAR >= 2
+        else if (ch < 0xF0) {
+            const char *run = s;
+            while (end - s >= 8) {
+                uint64_t v;
+                memcpy(&v, s, sizeof(v));
+                if (!utf8_two_triples(v)) {
+                    break;
+                }
+                uint64_t chars = ((v & UTF8_LANES24(0x0f)) << 12) |
+                                 ((v >> 2) & UTF8_LANES24(0xfc0)) |
+                                 ((v >> 16) & UTF8_LANES24(0x3f));
+                p[0] = (uint16_t)chars;
+                p[1] = (uint16_t)(chars >> 24);
+                p += 2;
+                s += 6;
+            }
+            if (s != run) {
+                continue;
+            }
+        }
+# endif
 #endif
+
+        /* After a partial ASCII word, decode one multibyte character before
+           looking for a run of characters of the same width. */
+DecodeNonASCII:
+        if (ch < 0xE0) {
+            /* \xC2\x80-\xDF\xBF -- 0080-07FF */
             Py_UCS4 ch2;
             if (ch < 0xC2) {
                 /* invalid sequence
@@ -180,26 +233,6 @@ STRINGLIB(utf8_decode)(const char **inptr, const char *end,
 
         if (ch < 0xF0) {
             /* \xE0\xA0\x80-\xEF\xBF\xBF -- 0800-FFFF */
-#if PY_LITTLE_ENDIAN && STRINGLIB_SIZEOF_CHAR >= 2
-            const char *run = s;
-            while (end - s >= 8) {
-                uint64_t v;
-                memcpy(&v, s, sizeof(v));
-                if (!utf8_two_triples(v)) {
-                    break;
-                }
-                uint64_t chars = ((v & UTF8_LANES24(0x0f)) << 12) |
-                                 ((v >> 2) & UTF8_LANES24(0xfc0)) |
-                                 ((v >> 16) & UTF8_LANES24(0x3f));
-                p[0] = (uint16_t)chars;
-                p[1] = (uint16_t)(chars >> 24);
-                p += 2;
-                s += 6;
-            }
-            if (s != run) {
-                continue;
-            }
-#endif
             Py_UCS4 ch2, ch3;
             if (end - s < 3) {
                 /* unexpected end of data: the caller will decide whether

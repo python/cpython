@@ -1951,6 +1951,10 @@ class StrTest(string_tests.StringLikeTest,
             data = memoryview(b"." + text.encode())[1:]
             self.assertEqual(str(data, "utf-8"), text)
 
+        for char in ("é", "日", "🙂"):
+            text = "".join(char + "abcdefgh"[:n] for n in range(9)) * 2
+            self.assertEqual(text.encode().decode(), text)
+
     def test_utf8_decode_invalid_sequences(self):
         # continuation bytes in a sequence of 2, 3, or 4 bytes
         continuation_bytes = [bytes([x]) for x in range(0x80, 0xC0)]

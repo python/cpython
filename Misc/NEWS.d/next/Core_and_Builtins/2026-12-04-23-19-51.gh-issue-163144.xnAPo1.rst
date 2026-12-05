@@ -1,2 +1,2 @@
-Speed up UTF-8 decoding for short non-ASCII strings and for long runs of
-two-byte or three-byte characters.
+Speed up UTF-8 decoding for short non-ASCII strings, long runs of two-byte
+or three-byte characters, and text that mixes ASCII with accented letters.
