@@ -14834,9 +14834,12 @@ then
 		LDCXXSHARED='$(CXX) -dynamiclib -F . -framework $(PYTHONFRAMEWORK)'
 		BLDSHARED="$LDSHARED"
 		;;
-	Emscripten*|WASI*)
+	Emscripten*)
 		LDSHARED='$(CC) -shared'
 		LDCXXSHARED='$(CXX) -shared';;
+	WASI*)
+						LDSHARED='$(CC) -shared -Wl,--unresolved-symbols=import-dynamic'
+		LDCXXSHARED='$(CXX) -shared -Wl,--unresolved-symbols=import-dynamic';;
 	Linux*|GNU*|QNX*|VxWorks*|Haiku*)
 		LDSHARED='$(CC) -shared'
 		LDCXXSHARED='$(CXX) -shared';;
@@ -14867,12 +14870,6 @@ then
 	NetBSD*|DragonFly*)
 		LDSHARED='$(CC) -shared'
 		LDCXXSHARED='$(CXX) -shared';;
-	WASI*)
-		if test "x$enable_wasm_dynamic_linking" = xyes
-then :
-
-
-fi;;
 	CYGWIN*)
 		LDSHARED='$(CC) -shared -Wl,--enable-auto-image-base'
 		LDCXXSHARED='$(CXX) -shared -Wl,--enable-auto-image-base';;
@@ -14978,6 +14975,15 @@ printf "%s\n" "#define THREAD_STACK_SIZE 0x$stack_size" >>confdefs.h
 		then
 			LINKFORSHARED="-Wl,--export-dynamic"
 		fi;;
+	WASI*)
+												case $enable_wasm_dynamic_linking/$host in #(
+  yes/*-wasi|yes/*-wasip1*) :
+
+				LINKFORSHARED="-Wl,-pie -Wl,--import-memory -Wl,--export-dynamic -Wl,--export=__main_argc_argv"
+			 ;; #(
+  *) :
+     ;;
+esac;;
     SunOS/5*) if test "$ac_cv_gcc_compat" = "yes"; then
 		    if $CC -Xlinker --help 2>&1 | grep export-dynamic >/dev/null
 		    then

@@ -1,0 +1,3 @@
+:option:`--enable-wasm-dynamic-linking` now works for WASI 0.1 without extra
+linker flags: ``python.wasm`` is linked as a position-independent executable,
+and ``LDSHARED`` links extension modules that a dynamic loader can load.
