@@ -1260,6 +1260,12 @@ functools
   deprecated since Python 3.14.  These parameters are now positional-only.
   (Contributed by Nikita Sobolev in :gh:`149537`.)
 
+io
+--
+
+* Remove the :mod:`!_pyio` pure Python implementation of :mod:`io`.
+  (Contributed by Cody Maloney in :gh:`163124`)
+
 logging
 -------
 
