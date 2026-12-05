@@ -1772,6 +1772,27 @@ class CTextIOWrapperTest(TextIOWrapperTest, CTestCase):
         wrapper.seek(0)
         self.assertIsInstance(wrapper.tell(), int)
 
+    def test_reentrant_write_during_init(self):
+        # gh-162659: __init__() clears the pending bytes, which can run
+        # arbitrary code. If that code initializes the wrapper and writes
+        # to it again, the pending bytes and their size must stay in sync.
+        wrapper = None
+
+        class WriteOnDel(str):
+            def __del__(slf):
+                wrapper.__init__(self.BytesIO(), encoding="ascii")
+                wrapper.write("A" * 1000)
+
+        wrapper = self.TextIOWrapper(self.BytesIO(), encoding="ascii")
+        # Only the pending bytes keep the WriteOnDel object alive.
+        wrapper.write(WriteOnDel("x" * 1000))
+        wrapper.write("y")
+        buffer = self.BytesIO()
+        wrapper.__init__(buffer, encoding="ascii")
+        wrapper.write("B")
+        wrapper.flush()  # should not crash
+        self.assertEqual(buffer.getvalue(), b"A" * 1000 + b"B")
+
 
 class IncrementalNewlineDecoderTest:
 
