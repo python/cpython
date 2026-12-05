@@ -3086,13 +3086,6 @@ class TestDetectionOfThreadStatus(RemoteInspectionTestBase):
             finally:
                 _cleanup_sockets(client_socket, server_socket)
 
-    @unittest.skipIf(
-        sys.platform not in ("linux", "darwin", "win32"),
-        "Test only runs on supported platforms (Linux, macOS, or Windows)",
-    )
-    @unittest.skipIf(
-        sys.platform == "android", "Android raises Linux-specific exception"
-    )
     def test_thread_status_detection(self):
         def check_cpu_status(statuses, sleeper_tid, busy_tid):
             return (
@@ -3117,13 +3110,6 @@ class TestDetectionOfThreadStatus(RemoteInspectionTestBase):
             "Busy thread should be on CPU",
         )
 
-    @unittest.skipIf(
-        sys.platform not in ("linux", "darwin", "win32"),
-        "Test only runs on supported platforms (Linux, macOS, or Windows)",
-    )
-    @unittest.skipIf(
-        sys.platform == "android", "Android raises Linux-specific exception"
-    )
     def test_thread_status_gil_detection(self):
         def check_gil_status(statuses, sleeper_tid, busy_tid):
             return (
@@ -3148,13 +3134,6 @@ class TestDetectionOfThreadStatus(RemoteInspectionTestBase):
             "Busy thread should have GIL",
         )
 
-    @unittest.skipIf(
-        sys.platform not in ("linux", "darwin", "win32"),
-        "Test only runs on supported platforms (Linux, macOS, or Windows)",
-    )
-    @unittest.skipIf(
-        sys.platform == "android", "Android raises Linux-specific exception"
-    )
     def test_thread_status_all_mode_detection(self):
         port = find_unused_port()
         script = textwrap.dedent(
@@ -3350,13 +3329,6 @@ class TestDetectionOfThreadStatus(RemoteInspectionTestBase):
             finally:
                 _cleanup_sockets(*client_sockets, server_socket)
 
-    @unittest.skipIf(
-        sys.platform not in ("linux", "darwin", "win32"),
-        "Test only runs on supported platforms (Linux, macOS, or Windows)",
-    )
-    @unittest.skipIf(
-        sys.platform == "android", "Android raises Linux-specific exception"
-    )
     def test_thread_status_exception_detection(self):
         """Test that THREAD_STATUS_HAS_EXCEPTION is set when thread has an active exception."""
         with self._run_exception_test_process() as (p, exception_tid, normal_tid):
@@ -3394,13 +3366,6 @@ class TestDetectionOfThreadStatus(RemoteInspectionTestBase):
                 "Normal thread should not have HAS_EXCEPTION flag",
             )
 
-    @unittest.skipIf(
-        sys.platform not in ("linux", "darwin", "win32"),
-        "Test only runs on supported platforms (Linux, macOS, or Windows)",
-    )
-    @unittest.skipIf(
-        sys.platform == "android", "Android raises Linux-specific exception"
-    )
     def test_thread_status_exception_mode_filtering(self):
         """Test that PROFILING_MODE_EXCEPTION correctly filters threads."""
         with self._run_exception_test_process() as (p, exception_tid, normal_tid):
@@ -3623,13 +3588,6 @@ t.join()
             condition_name=f"expect_exception={expect_exception}"
         )
 
-    @unittest.skipIf(
-        sys.platform not in ("linux", "darwin", "win32"),
-        "Test only runs on supported platforms (Linux, macOS, or Windows)",
-    )
-    @unittest.skipIf(
-        sys.platform == "android", "Android raises Linux-specific exception"
-    )
     def test_except_block_has_exception(self):
         """Test that thread inside except block has HAS_EXCEPTION flag.
 
@@ -3640,13 +3598,6 @@ t.join()
             self.assertIsNotNone(thread_tid, "Thread ID not received")
             self._check_exception_status(p, thread_tid, expect_exception=True)
 
-    @unittest.skipIf(
-        sys.platform not in ("linux", "darwin", "win32"),
-        "Test only runs on supported platforms (Linux, macOS, or Windows)",
-    )
-    @unittest.skipIf(
-        sys.platform == "android", "Android raises Linux-specific exception"
-    )
     def test_finally_propagating_has_exception(self):
         """Test that finally block with propagating exception has HAS_EXCEPTION flag.
 
@@ -3657,13 +3608,6 @@ t.join()
             self.assertIsNotNone(thread_tid, "Thread ID not received")
             self._check_exception_status(p, thread_tid, expect_exception=True)
 
-    @unittest.skipIf(
-        sys.platform not in ("linux", "darwin", "win32"),
-        "Test only runs on supported platforms (Linux, macOS, or Windows)",
-    )
-    @unittest.skipIf(
-        sys.platform == "android", "Android raises Linux-specific exception"
-    )
     def test_finally_after_except_no_exception(self):
         """Test that finally block after except has NO HAS_EXCEPTION flag.
 
@@ -3675,13 +3619,6 @@ t.join()
             self.assertIsNotNone(thread_tid, "Thread ID not received")
             self._check_exception_status(p, thread_tid, expect_exception=False)
 
-    @unittest.skipIf(
-        sys.platform not in ("linux", "darwin", "win32"),
-        "Test only runs on supported platforms (Linux, macOS, or Windows)",
-    )
-    @unittest.skipIf(
-        sys.platform == "android", "Android raises Linux-specific exception"
-    )
     def test_finally_no_exception_no_flag(self):
         """Test that finally block with no exception has NO HAS_EXCEPTION flag.
 
