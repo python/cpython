@@ -456,9 +456,10 @@ HTTPConnection Objects
 
 .. method:: HTTPConnection.get_proxy_response_headers()
 
-   Returns the response headers received from the proxy server as an
-   :class:`http.client.HTTPMessage` instance. If the CONNECT request was not
-   sent, the method returns ``None``.
+   Returns a dictionary with the headers of the response received from
+   the proxy server to the CONNECT request.
+
+   If the CONNECT request was not sent, the method returns ``None``.
 
    .. versionadded:: 3.12
 
