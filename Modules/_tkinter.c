@@ -2879,7 +2879,11 @@ typedef struct _fhcdata {
     struct _fhcdata *next;
 } FileHandler_ClientData;
 
-static FileHandler_ClientData *HeadFHCD;
+/* Tcl file handlers are per-thread, so is the list of their data. */
+static Tcl_ThreadDataKey HeadFHCD_key;
+#define HeadFHCD \
+    (*(FileHandler_ClientData **)Tcl_GetThreadData(&HeadFHCD_key, \
+                                    sizeof(FileHandler_ClientData *)))
 
 static FileHandler_ClientData *
 NewFHCD(PyObject *func, PyObject *file, int id)
@@ -2896,21 +2900,22 @@ NewFHCD(PyObject *func, PyObject *file, int id)
     return p;
 }
 
+/* Delete the entry for the file descriptor id, except keep. */
 static void
-DeleteFHCD(int id)
+DeleteFHCD(int id, FileHandler_ClientData *keep)
 {
     FileHandler_ClientData *p, **pp;
 
-    pp = &HeadFHCD;
-    while ((p = *pp) != NULL) {
-        if (p->id == id) {
+    for (pp = &HeadFHCD; (p = *pp) != NULL; pp = &p->next) {
+        if (p->id == id && p != keep) {
+            /* Unlink the entry before releasing the references: it can
+               run arbitrary Python code which can modify the list. */
             *pp = p->next;
             Py_XDECREF(p->func);
             Py_XDECREF(p->file);
             PyMem_Free(p);
+            return;
         }
-        else
-            pp = &p->next;
     }
 }
 
@@ -2921,14 +2926,17 @@ FileHandler(ClientData clientData, int mask)
     PyObject *func, *file, *res;
 
     ENTER_PYTHON
-    func = data->func;
-    file = data->file;
+    /* The callback can delete the handler and free the data. */
+    func = Py_NewRef(data->func);
+    file = Py_NewRef(data->file);
 
     res = PyObject_CallFunction(func, "Oi", file, mask);
     if (res == NULL) {
         Py_XSETREF(excInCmd, PyErr_GetRaisedException());
     }
     Py_XDECREF(res);
+    Py_DECREF(func);
+    Py_DECREF(file);
     LEAVE_PYTHON
 }
 
@@ -2970,6 +2978,10 @@ _tkinter_tkapp_createfilehandler_impl(TkappObject *self, PyObject *file,
     ENTER_TCL
     Tcl_CreateFileHandler(tfile, mask, FileHandler, (ClientData) data);
     LEAVE_TCL
+
+    /* Tcl replaced the previous handler for this file descriptor, if any.
+       Release its data. */
+    DeleteFHCD(tfile, data);
     Py_RETURN_NONE;
 }
 
@@ -2995,12 +3007,14 @@ _tkinter_tkapp_deletefilehandler_impl(TkappObject *self, PyObject *file)
 
     TRACE(self, ("((ssi))", "#", "deletefilehandler", tfile));
 
-    DeleteFHCD(tfile);
-
     /* Ought to check for null Tcl_File object... */
     ENTER_TCL
     Tcl_DeleteFileHandler(tfile);
     LEAVE_TCL
+
+    /* Release the references only after Tcl no longer can call
+       the handler. */
+    DeleteFHCD(tfile, NULL);
     Py_RETURN_NONE;
 }
 #endif /* HAVE_CREATEFILEHANDLER */
