@@ -37,7 +37,7 @@ extern "C" {
 //  Py_END_CRITICAL_SECTION2();
 
 // NOTE: the contents of this struct are private and their meaning may
-// change betweeen Python releases without a deprecation period.
+// change between Python releases without a deprecation period.
 typedef struct PyCriticalSection {
     // Tagged pointer to an outer active critical section (or 0).
     uintptr_t _cs_prev;
@@ -48,7 +48,7 @@ typedef struct PyCriticalSection {
 
 // A critical section protected by two mutexes. Use
 // Py_BEGIN_CRITICAL_SECTION2 and Py_END_CRITICAL_SECTION2.
-// NOTE: the contents of this struct are private and may change betweeen
+// NOTE: the contents of this struct are private and may change between
 // Python releases without a deprecation period.
 typedef struct PyCriticalSection2 {
     PyCriticalSection _cs_base;

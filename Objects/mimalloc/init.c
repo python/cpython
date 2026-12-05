@@ -665,7 +665,7 @@ static void mi_process_done_once(void) {
   if (process_done) return;
   process_done = true;
 
-  // get the default heap so we don't need to acces thread locals anymore
+  // get the default heap so we don't need to access thread locals anymore
   mi_heap_t* heap = mi_prim_get_default_heap();  // use prim to not initialize any heap
   mi_assert_internal(heap != NULL);
 

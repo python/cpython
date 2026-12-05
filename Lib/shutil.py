@@ -158,7 +158,7 @@ def _fastcopy_copy_file_range(fsrc, fdst):
         try:
             n_copied = os.copy_file_range(infd, outfd, blocksize, offset_dst=offset)
         except OSError as err:
-            # ...in oder to have a more informative exception.
+            # ...in order to have a more informative exception.
             err.filename = fsrc.name
             err.filename2 = fdst.name
 

@@ -75,8 +75,8 @@ static void more_core(void)
                                            PAGE_EXECUTE_READWRITE);
 #else // UWP
     /* Due security restrictions, UWP not allows request Read-Write-Execute permissions at once.
-       The correct flow in UWP for execute dynamic code in memmory is:
-         1. Alloate as Read-Write (PAGE_READWRITE) and write dynamic code to memmory.
+       The correct flow in UWP for execute dynamic code in memory is:
+         1. Allocate as Read-Write (PAGE_READWRITE) and write dynamic code to memory.
          2. Change to Executable (PAGE_EXECUTE_READ) with 'VirtualProtectFromApp'.
          3. Flush cache with 'FlushInstructionCache' to ensure CPU instruction cache coherency
             before executing the generated code.

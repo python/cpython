@@ -89,7 +89,7 @@ class ResourceTracker(object):
             "Reentrant call into the multiprocessing resource tracker")
 
     def __del__(self):
-        # making sure child processess are cleaned before ResourceTracker
+        # making sure child processes are cleaned before ResourceTracker
         # gets destructed.
         # see https://github.com/python/cpython/issues/88887
         # gh-146313: use a timeout to avoid deadlocking if a forked child
@@ -359,7 +359,7 @@ class ResourceTracker(object):
         # With json.dump(..., ensure_ascii=True) every non-ASCII byte becomes a 6-char
         # escape like \uDC80.
         # As we want the overall message to be kept atomic and therefore smaller than 512,
-        # we encode encode the raw name bytes with URL-safe Base64 - so a 255 long name
+        # we encode the raw name bytes with URL-safe Base64 - so a 255 long name
         # will not exceed 340 bytes.
         b = name.encode('utf-8', 'surrogateescape')
         if len(b) > 255:

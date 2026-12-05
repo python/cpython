@@ -975,7 +975,7 @@ decompress_buf(Decompressor *d, Py_ssize_t max_length)
             /* Need to check lzs->avail_out before lzs->avail_in.
                Maybe lzs's internal state still have a few bytes
                can be output, grow the output buffer and continue
-               if max_lengh < 0. */
+               if max_length < 0. */
             if (OutputBuffer_GetDataSize(&buffer, lzs->avail_out) == max_length) {
                 break;
             }

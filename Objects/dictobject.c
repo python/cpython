@@ -8017,7 +8017,7 @@ set_dict_inline_values(PyObject *obj, PyDictObject *new_dict)
 
 #ifdef Py_GIL_DISABLED
 
-// Trys and sets the dictionary for an object in the easy case when our current
+// Tries and sets the dictionary for an object in the easy case when our current
 // dictionary is either completely not materialized or is a dictionary which
 // does not point at the inline values.
 static bool

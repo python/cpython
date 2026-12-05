@@ -429,7 +429,7 @@ partial_vectorcall(PyObject *self, PyObject *const *args,
         }
 
         /* Copy pto_keywords with overlapping call keywords merged
-         * Note, tail is already coppied. */
+         * Note, tail is already copied. */
         Py_ssize_t pos = 0, i = 0;
         PyObject *keyword_dict = n_merges ? pto_kw_merged : partial_keywords;
         Py_BEGIN_CRITICAL_SECTION(keyword_dict);
@@ -443,7 +443,7 @@ partial_vectorcall(PyObject *self, PyObject *const *args,
         assert(i == pto_nkwds);
         Py_XDECREF(pto_kw_merged);
 
-        /* Resize Stack if the removing overallocation saves some noticable memory
+        /* Resize Stack if the removing overallocation saves some noticeable memory
          * NOTE: This whole block can be removed without breaking anything */
         Py_ssize_t noveralloc = n_merges + nkwds;
         if (stack != small_stack && noveralloc > 6 && noveralloc > init_stack_size / 10) {

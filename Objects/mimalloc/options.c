@@ -680,5 +680,5 @@ static void mi_option_init(mi_option_desc_t* desc) {
   else if (err==ENOENT) {
     desc->init = DEFAULTED;
   }
-  // and on another error, keep unitialized to try again (can happen during preloading if getenv is not available)
+  // and on another error, keep uninitialized to try again (can happen during preloading if getenv is not available)
 }

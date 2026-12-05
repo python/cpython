@@ -292,7 +292,7 @@ def _dnsname_match(dn, hostname):
     - Hostnames are compared lower-case.
     - For IDNA, both dn and hostname must be encoded as IDN A-label (ACE).
     - Partial wildcards like 'www*.example.org', multiple wildcards, sole
-      wildcard or wildcards in labels other then the left-most label are not
+      wildcard or wildcards in labels other than the left-most label are not
       supported and a CertificateError is raised.
     - A wildcard must match at least one character.
     """

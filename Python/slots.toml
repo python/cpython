@@ -690,7 +690,7 @@ nulls = 'deprecated'
 name = 'Py_mod_exec'
 kind = 'mod'
 dtype = 'func'
-duplicates = 'allow'  # only alowed in PyModuleDef.m_slots
+duplicates = 'allow'  # only allowed in PyModuleDef.m_slots
 nulls = 'reject'
 
 [86]

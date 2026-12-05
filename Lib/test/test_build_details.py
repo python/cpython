@@ -176,7 +176,7 @@ class CPythonBuildDetailsTests(unittest.TestCase, FormatTestsBase):
         self.assertEqual(self.key('suffixes.extensions'),
                          importlib.machinery.EXTENSION_SUFFIXES)
 
-    # Override generic format tests with tests for our specific implemenation.
+    # Override generic format tests with tests for our specific implementation.
 
     @needs_installed_python
     @unittest.skipIf(

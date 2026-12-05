@@ -3409,7 +3409,7 @@ _io_TextIOWrapper_closed_get_impl(textio *self)
        buffer is closed.
 
        The code managing the transition is responsible for closing. The closed
-       attribute is often called in re-initalization, as part of repr in error
+       attribute is often called in re-initialization, as part of repr in error
        cases, and when the I/O stack is garbage collected. */
     if (self->ok <= 0) {
         Py_RETURN_TRUE;

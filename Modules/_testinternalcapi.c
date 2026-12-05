@@ -3286,7 +3286,7 @@ test_interp_guard_countdown(PyObject *self, PyObject *unused)
     // This test assumes that the interpreter has no guards active.
     // While this is currently true for the main interpreter as of writing,
     // this won't necessarily be true in the future. For the sake of
-    // maintainance, we create a new interpreter to be sure that there aren't
+    // maintenance, we create a new interpreter to be sure that there aren't
     // any other guards.
     PyThreadState *interp_tstate = Py_NewInterpreter();
     assert(interp_tstate != NULL);

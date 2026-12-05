@@ -394,7 +394,7 @@ if not py_setpath:
 
     # Search for the 'home' key in pyvenv.cfg. If a home key isn't found,
     # then it means a venv is active and home is based on the venv's
-    # executable (if its a symlink, home is where the symlink points).
+    # executable (if it's a symlink, home is where the symlink points).
     for line in pyvenvcfg:
         key, had_equ, value = line.partition('=')
         if had_equ and key.strip().lower() == 'home':

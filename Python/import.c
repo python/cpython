@@ -2100,7 +2100,7 @@ import_run_modexport(PyThreadState *tstate, PyModExportFunction ex0,
                      PyObject *spec)
 {
     /* This is like import_run_extension, but avoids interpreter switching
-     * and code for for single-phase modules.
+     * and code for single-phase modules.
      */
     PySlot *slots = ex0();
     if (!slots) {
@@ -3375,7 +3375,7 @@ bootstrap_imp(PyThreadState *tstate)
     // Mock a ModuleSpec object just good enough for PyModule_FromDefAndSpec():
     // an object with just a name attribute.
     //
-    // _imp.__spec__ is overridden by importlib._bootstrap._instal() anyway.
+    // _imp.__spec__ is overridden by importlib._bootstrap._install() anyway.
     PyObject *attrs = Py_BuildValue("{sO}", "name", name);
     if (attrs == NULL) {
         goto error;

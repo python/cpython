@@ -811,7 +811,7 @@ class CosmeticTestCase(ASTTestCase):
         for prefix in docstring_prefixes:
             for negative in docstrings_negative:
                 # this cases should be result with single quote
-                # rather then triple quoted docstring
+                # rather than triple quoted docstring
                 src = f"{prefix}{negative}"
                 self.check_ast_roundtrip(src)
                 self.check_src_dont_roundtrip(src)

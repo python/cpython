@@ -303,7 +303,7 @@ class Future:
 
     def __await__(self):
         # Return an object that exposes fi_future in addition to being
-        # a generator, for compatability with the C version.
+        # a generator, for compatibility with the C version.
         return _FutureIter(self)
 
     __iter__ = __await__  # make compatible with 'yield from'.

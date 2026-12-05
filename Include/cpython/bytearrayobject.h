@@ -9,7 +9,7 @@ typedef struct {
 
        In the current implementation this is equivalent to Py_SIZE(ob_bytes_object).
        The value is always loaded and stored atomically for thread safety.
-       There are API compatibilty concerns with removing so keeping for now. */
+       There are API compatibility concerns with removing so keeping for now. */
     Py_ssize_t ob_alloc;
     char *ob_bytes;        /* Physical backing buffer */
     char *ob_start;        /* Logical start inside ob_bytes */

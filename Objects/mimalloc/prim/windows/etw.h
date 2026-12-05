@@ -96,7 +96,7 @@ extern "C" {
 // - Set to 0 to disable the use of EventSetInformation
 //   (McGenEventSetInformation will always return an error).
 // - Set to 1 to directly invoke MCGEN_EVENTSETINFORMATION.
-// - Set to 2 to to locate EventSetInformation at runtime via GetProcAddress
+// - Set to 2 to locate EventSetInformation at runtime via GetProcAddress
 //   (user-mode) or MmGetSystemRoutineAddress (kernel-mode).
 // Default is determined as follows:
 // - If MCGEN_EVENTSETINFORMATION has been customized, set to 1
@@ -136,7 +136,7 @@ extern "C" {
 // - MCGEN_EVENTSETINFORMATION
 // - MCGEN_EVENTWRITETRANSFER
 //
-// If the the macro is undefined, the MC implementation will default to the
+// If the macro is undefined, the MC implementation will default to the
 // corresponding ETW APIs. For example, if the MCGEN_EVENTREGISTER macro is
 // undefined, the EventRegister[MyProviderName] macro will use EventRegister
 // in user mode and will use EtwRegister in kernel mode.

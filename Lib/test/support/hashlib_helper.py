@@ -901,7 +901,7 @@ def _block_openssl_hmac_digest(blocked_name):
 
 
 def _block_builtin_hash_new(name):
-    """Block a buitin-in hash name from the hashlib.new() interface."""
+    """Block a builtin hash name from the hashlib.new() interface."""
     assert isinstance(name, str), name
     assert name.lower() == name, f"invalid name: {name}"
     assert name in _HashId, f"invalid hash: {name}"

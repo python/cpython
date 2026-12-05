@@ -812,7 +812,7 @@ class ConditionTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(err.exception, raised)
 
     async def test_cancelled_error_re_aquire(self):
-        # Test that a cancelled error, received when re-aquiring lock,
+        # Test that a cancelled error, received when reacquiring lock,
         # will be re-raised un-modified.
         wake = False
         raised = None
@@ -913,7 +913,7 @@ class ConditionTests(unittest.IsolatedAsyncioTestCase):
             condition.notify(1)
 
             # now we sleep for a bit.  This allows the target task to wake up and
-            # settle on re-aquiring the lock
+            # settle on reacquiring the lock
             await asyncio.sleep(0)
 
             # Cancel it while awaiting the lock

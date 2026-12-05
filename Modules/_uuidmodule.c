@@ -185,7 +185,7 @@ typedef struct {
     size_t freelist_size;
 
     // We overfetch entropy to speed up successive uuid generations;
-    // this enables 10x peformance boost.
+    // this enables 10x performance boost.
     uint8_t random_buf[RANDOM_BUF_SIZE];
     Py_ssize_t random_idx;
     uint64_t random_last_pid;
@@ -509,7 +509,7 @@ _uuid__install_c_hooks_impl(PyObject *module, PyObject *random_func,
 {
     uuid_state *state = get_uuid_state(module);
 
-    // Reset bufferred entropy -- tests need to always start fresh
+    // Reset buffered entropy -- tests need to always start fresh
     // when the random function is changed. Reset last_timestamp_v7 --
     // important for repeatable tests
     state->random_idx = RANDOM_BUF_SIZE;
@@ -1779,7 +1779,7 @@ static PyType_Spec Uuid_spec = {
     // We use "uuid.UUID" here and not "_uuid.UUID" to have full
     // compatibility with old pickled UUIDs. There's no workaround
     // if we want both to produce compatible pickles that can be read
-    // by older Pythons (using ancient pickle protocol verions) and
+    // by older Pythons (using ancient pickle protocol versions) and
     // restore from pickles produced by old Python versions.
     .name = "uuid.UUID",
 

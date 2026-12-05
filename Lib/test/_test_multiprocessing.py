@@ -6560,7 +6560,7 @@ class TestStartMethod(unittest.TestCase):
         os.W_OK # write-only directory _without_ permissions for creating files
     ])
     def test_forkserver_requires_writeable_tempdir(self, mode):
-        # Regression test to ensure that the defualt start method is
+        # Regression test to ensure that the default start method is
         # not 'forkserver' when the temporary directory is not writeable.
         #
         # See https://github.com/python/cpython/issues/155717.

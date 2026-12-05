@@ -1338,7 +1338,7 @@ Z_get(void *ptr, Py_ssize_t size)
 
 
 #ifdef MS_WIN32
-/* X: COM BSTR (wide-char string to be handled handled using Windows API) */
+/* X: COM BSTR (wide-char string to be handled using Windows API) */
 static PyObject *
 X_set(void *ptr, PyObject *value, Py_ssize_t size)
 {

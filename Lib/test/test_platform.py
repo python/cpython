@@ -491,7 +491,7 @@ class PlatformTest(unittest.TestCase):
     def test_ios_ver(self):
         result = platform.ios_ver()
 
-        # ios_ver is only fully available on Apple mobile platorms where ctypes is available.
+        # ios_ver is only fully available on Apple mobile platforms where ctypes is available.
         if sys.platform in {"ios", "tvos", "visionos", "watchos"} and _ctypes:
             system, release, model, is_simulator = result
             # Result is a namedtuple

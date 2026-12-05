@@ -554,7 +554,7 @@ def spec_from_file_location(name, location=None, *, loader=None,
 
     To indicate that the module is a package, set
     submodule_search_locations to a list of directory paths.  An
-    empty list is sufficient, though its not otherwise useful to the
+    empty list is sufficient, though it's not otherwise useful to the
     import system.
 
     The loader must take a spec as its only __init__() arg.

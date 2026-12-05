@@ -54,7 +54,7 @@ if not MSVC:
         )
     INTERNAL_CFLAGS = [
         *BASE_CFLAGS,
-        # Do not complain about unused parameteres in the internal C API
+        # Do not complain about unused parameters in the internal C API
         '-Wno-unused-parameter',
     ]
 else:
@@ -102,7 +102,7 @@ if not MSVC:
         '-Werror=undef',
     ]
     INTERNAL_CXXFLAGS = [
-        # Do not complain about unused parameteres in the internal C API
+        # Do not complain about unused parameters in the internal C API
         '-Wno-unused-parameter',
     ]
 else:

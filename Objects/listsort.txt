@@ -484,7 +484,7 @@ Detail: why is Py_ssize_t "wide enough" in `powerloop()`?  We do, after all,
 shift integers of that width left by 1.  How do we know that won't spill into
 the sign bit?  The trick is that we have some slop. `n` (the total list
 length) is the number of list elements, which is at most 4 times (on a 32-box,
-with 4-byte pointers) smaller than than the largest size_t. So at least the
+with 4-byte pointers) smaller than the largest size_t. So at least the
 leading two bits of the integers we're using are clear.
 
 Since we can't compute a run's power before seeing the run that follows it,

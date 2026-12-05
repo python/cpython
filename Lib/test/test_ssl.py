@@ -1106,7 +1106,7 @@ class ContextTests(unittest.TestCase):
 
     def test_set_groups(self):
         ctx = ssl.create_default_context()
-        # We use P-256 and P-384 (FIPS 186-4) that are alloed by OpenSSL
+        # We use P-256 and P-384 (FIPS 186-4) that are allowed by OpenSSL
         # even if FIPS module is enabled. Ignoring unknown groups is only
         # supported since OpenSSL 3.3.
         self.assertIsNone(ctx.set_groups('P-256:P-384'))
