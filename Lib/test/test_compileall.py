@@ -776,6 +776,19 @@ class CommandLineTestsBase:
         self.assertNotCompiled(self.barfn)
         self.assertCompiled(self.initfn)
 
+    def test_missing_dir(self):
+        missing = os.path.join(self.directory, 'missing')
+        rc, out, err = self.assertRunNotOK('-q', missing, self.pkgdir)
+        self.assertEqual(rc, 1)
+        self.assertIn(b"Can't list", out)
+        self.assertEqual(err, b'')
+        self.assertCompiled(self.barfn)
+
+        rc, out, err = self.assertRunNotOK('-qq', missing)
+        self.assertEqual(rc, 1)
+        self.assertEqual(out, b'')
+        self.assertEqual(err, b'')
+
     def test_multiple_dirs(self):
         pkgdir2 = os.path.join(self.directory, 'foo2')
         os.mkdir(pkgdir2)
@@ -864,8 +877,10 @@ class CommandLineTestsBase:
         self.assertCompiled(self.barfn)
 
     def test_invalid_arg_produces_message(self):
-        out = self.assertRunOK('badfilename')
+        rc, out, err = self.assertRunNotOK('badfilename')
+        self.assertEqual(rc, 1)
         self.assertRegex(out, b"Can't list 'badfilename'")
+        self.assertEqual(err, b'')
 
     def test_pyc_invalidation_mode(self):
         script_helper.make_script(self.pkgdir, 'f1', '')

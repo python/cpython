@@ -451,6 +451,10 @@ def main():
                                         limit_sl_dest=args.limit_sl_dest,
                                         hardlink_dupes=args.hardlink_dupes):
                         success = False
+                elif dest and not os.path.exists(dest):
+                    if args.quiet < 2:
+                        print("Can't list {!r}".format(dest))
+                    success = False
                 else:
                     if not compile_dir(dest, maxlevels, args.ddir,
                                        args.force, args.rx, args.quiet,
