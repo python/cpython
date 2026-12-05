@@ -1047,6 +1047,16 @@ uuid
   (Contributed by Yury Selivanov in :gh:`139123`.)
 
 
+winreg
+------
+
+* Add *options* and *exist_ok* parameters to :func:`winreg.CreateKeyEx`.
+  (Contributed by An Long in :gh:`129903`.)
+
+* Add *options* parameter to :func:`winreg.OpenKeyEx`.
+  (Contributed by An Long in :gh:`129903`.)
+
+
 xml
 ---
 
