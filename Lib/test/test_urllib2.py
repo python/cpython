@@ -991,10 +991,9 @@ class HandlerTests(unittest.TestCase):
             parsed._replace(netloc='localhost:80').geturl(),
             "file:///file_does_not_exist.txt",
             "file://not-a-local-host.com//dir/file.txt",
-            "file://%s:80%s" % (socket.gethostbyname('localhost'),
-                                urllib.request.pathname2url(os.path.join(os.getcwd(), TESTFN))),
-            "file://somerandomhost.ontheinternet.com%s" %
-            urllib.request.pathname2url(os.path.join(os.getcwd(), TESTFN)),
+            parsed._replace(
+                netloc=socket.gethostbyname('localhost') + ':80').geturl(),
+            parsed._replace(netloc='somerandomhost.ontheinternet.com').geturl(),
             ]:
             self.assertRaises(urllib.error.URLError, h.file_open, Request(url))
 
