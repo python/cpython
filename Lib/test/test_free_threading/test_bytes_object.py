@@ -32,6 +32,43 @@ class BytesThreading(unittest.TestCase):
 
             barrier.reset()
 
+    def test_bytearray_from_list_item_replaced(self):
+        # gh-162822: bytearray() must keep list items alive while converting
+        # them when another thread replaces them.
+        source = [1 << 1000]
+
+        def writer():
+            value = 1 << 1000
+            for _ in range(10_000):
+                source[0] = value
+                value += 1
+
+        def reader():
+            for _ in range(10_000):
+                with self.assertRaises(ValueError):
+                    bytearray(source)
+
+        threading_helper.run_concurrently([writer] + [reader] * 4)
+
+    def test_bytearray_from_resizing_list(self):
+        # gh-162822: bytearray() must safely access a list while another
+        # thread changes its size.
+        small = [1] * 100
+        large = [1] * 10_000
+        source = small.copy()
+
+        def writer():
+            for i in range(10_000):
+                source[:] = large if i % 2 else small
+
+        def reader():
+            for _ in range(10_000):
+                result = bytearray(source)
+                self.assertIn(len(result), (100, 10_000))
+                self.assertEqual(result.count(1), len(result))
+
+        threading_helper.run_concurrently([writer] + [reader] * 4)
+
     def test_racing_join_replace(self):
         # gh-158803: join() must not use a list item that another thread
         # replaces (and frees) concurrently.
