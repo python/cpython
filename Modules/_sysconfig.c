@@ -93,7 +93,9 @@ _sysconfig_get_platform_impl(PyObject *module)
 /*[clinic end generated code: output=4ecbbe2b77633f3e input=c0b43abda44f9a01]*/
 {
 #ifdef MS_WIN64
-#  if defined(_M_X64) || defined(_M_AMD64)
+#  if defined(_M_ARM64EC)
+#    define SYSCONFIG_PLATFORM "win-arm64ec"
+#  elif defined(_M_X64) || defined(_M_AMD64)
 #    define SYSCONFIG_PLATFORM "win-amd64"
 #  elif defined(_M_ARM64)
 #    define SYSCONFIG_PLATFORM "win-arm64"

@@ -47,6 +47,7 @@ exit /b 127
 set arg="%~1"
 if %arg%=="-x64" (set rt_opts=%rt_opts% %1) & shift & goto CheckOpts
 if %arg%=="-arm64" (set rt_opts=%rt_opts% %1) & shift & goto CheckOpts
+if %arg%=="-arm64ec" (set rt_opts=%rt_opts% %1) & shift & goto CheckOpts
 if %arg%=="-arm32" (set rt_opts=%rt_opts% %1) & (set arm32_ssh=true) & shift & goto CheckOpts
 if %arg%=="-d" (set rt_opts=%rt_opts% %1) & shift & goto CheckOpts
 if %arg%=="-O" (set rt_opts=%rt_opts% %1) & shift & goto CheckOpts

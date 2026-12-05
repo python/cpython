@@ -5,9 +5,9 @@
 // types. Note that long and int are both 32-bits even on 64-bit Windows,
 // so operations on int are cast to long.
 //
-// The volatile keyword has additional memory ordering semantics on MSVC. On
-// x86 and x86-64, volatile accesses have acquire-release semantics. On ARM64,
-// volatile accesses behave like C11's memory_order_relaxed.
+// The x86 and x64 implementations rely on the acquire/release semantics
+// of MSVC volatile accesses. ARM64 and ARM64EC use explicit load-acquire
+// and store-release intrinsics and hardware fences.
 
 #ifndef Py_ATOMIC_MSC_H
 #  error "this header file must not be included directly"
@@ -45,7 +45,7 @@ _Py_atomic_add_int32(int32_t *obj, int32_t value)
 static inline int64_t
 _Py_atomic_add_int64(int64_t *obj, int64_t value)
 {
-#if defined(_M_X64) || defined(_M_ARM64)
+#if defined(PY_M_X64) || defined(PY_M_ARM64)
     _Py_atomic_ASSERT_ARG_TYPE(__int64);
     return (int64_t)_InterlockedExchangeAdd64((volatile __int64 *)obj, (__int64)value);
 #else
@@ -626,7 +626,7 @@ _Py_atomic_exchange_int32(int32_t *obj, int32_t value)
 static inline int64_t
 _Py_atomic_exchange_int64(int64_t *obj, int64_t value)
 {
-#if defined(_M_X64) || defined(_M_ARM64)
+#if defined(PY_M_X64) || defined(PY_M_ARM64)
     _Py_atomic_ASSERT_ARG_TYPE(__int64);
     return (int64_t)_InterlockedExchange64((volatile __int64 *)obj, (__int64)value);
 #else
@@ -741,7 +741,7 @@ _Py_atomic_and_uint32(uint32_t *obj, uint32_t value)
 static inline uint64_t
 _Py_atomic_and_uint64(uint64_t *obj, uint64_t value)
 {
-#if defined(_M_X64) || defined(_M_ARM64)
+#if defined(PY_M_X64) || defined(PY_M_ARM64)
     _Py_atomic_ASSERT_ARG_TYPE(__int64);
     return (uint64_t)_InterlockedAnd64((volatile __int64 *)obj, (__int64)value);
 #else
@@ -796,7 +796,7 @@ _Py_atomic_or_uint32(uint32_t *obj, uint32_t value)
 static inline uint64_t
 _Py_atomic_or_uint64(uint64_t *obj, uint64_t value)
 {
-#if defined(_M_X64) || defined(_M_ARM64)
+#if defined(PY_M_X64) || defined(PY_M_ARM64)
     _Py_atomic_ASSERT_ARG_TYPE(__int64);
     return (uint64_t)_InterlockedOr64((volatile __int64 *)obj, (__int64)value);
 #else
@@ -831,9 +831,9 @@ _Py_atomic_or_uintptr(uintptr_t *obj, uintptr_t value)
 static inline uint8_t
 _Py_atomic_load_uint8(const uint8_t *obj)
 {
-#if defined(_M_X64) || defined(_M_IX86)
+#if defined(PY_M_X64) || defined(PY_M_X86)
     return *(volatile uint8_t *)obj;
-#elif defined(_M_ARM64)
+#elif defined(PY_M_ARM64)
     return (uint8_t)__ldar8((unsigned __int8 volatile *)obj);
 #else
 #  error "no implementation of _Py_atomic_load_uint8"
@@ -843,9 +843,9 @@ _Py_atomic_load_uint8(const uint8_t *obj)
 static inline uint16_t
 _Py_atomic_load_uint16(const uint16_t *obj)
 {
-#if defined(_M_X64) || defined(_M_IX86)
+#if defined(PY_M_X64) || defined(PY_M_X86)
     return *(volatile uint16_t *)obj;
-#elif defined(_M_ARM64)
+#elif defined(PY_M_ARM64)
     return (uint16_t)__ldar16((unsigned __int16 volatile *)obj);
 #else
 #  error "no implementation of _Py_atomic_load_uint16"
@@ -855,9 +855,9 @@ _Py_atomic_load_uint16(const uint16_t *obj)
 static inline uint32_t
 _Py_atomic_load_uint32(const uint32_t *obj)
 {
-#if defined(_M_X64) || defined(_M_IX86)
+#if defined(PY_M_X64) || defined(PY_M_X86)
     return *(volatile uint32_t *)obj;
-#elif defined(_M_ARM64)
+#elif defined(PY_M_ARM64)
     return (uint32_t)__ldar32((unsigned __int32 volatile *)obj);
 #else
 #  error "no implementation of _Py_atomic_load_uint32"
@@ -867,9 +867,9 @@ _Py_atomic_load_uint32(const uint32_t *obj)
 static inline uint64_t
 _Py_atomic_load_uint64(const uint64_t *obj)
 {
-#if defined(_M_X64) || defined(_M_IX86)
+#if defined(PY_M_X64) || defined(PY_M_X86)
     return *(volatile uint64_t *)obj;
-#elif defined(_M_ARM64)
+#elif defined(PY_M_ARM64)
     return (uint64_t)__ldar64((unsigned __int64 volatile *)obj);
 #else
 #  error "no implementation of _Py_atomic_load_uint64"
@@ -1321,9 +1321,9 @@ _Py_atomic_store_llong_relaxed(long long *obj, long long value)
 static inline void *
 _Py_atomic_load_ptr_acquire(const void *obj)
 {
-#if defined(_M_X64) || defined(_M_IX86)
+#if defined(PY_M_X64) || defined(PY_M_X86)
     return *(void * volatile *)obj;
-#elif defined(_M_ARM64)
+#elif defined(PY_M_ARM64)
     return (void *)__ldar64((unsigned __int64 volatile *)obj);
 #else
 #  error "no implementation of _Py_atomic_load_ptr_acquire"
@@ -1333,9 +1333,9 @@ _Py_atomic_load_ptr_acquire(const void *obj)
 static inline uintptr_t
 _Py_atomic_load_uintptr_acquire(const uintptr_t *obj)
 {
-#if defined(_M_X64) || defined(_M_IX86)
+#if defined(PY_M_X64) || defined(PY_M_X86)
     return *(uintptr_t volatile *)obj;
-#elif defined(_M_ARM64)
+#elif defined(PY_M_ARM64)
     return (uintptr_t)__ldar64((unsigned __int64 volatile *)obj);
 #else
 #  error "no implementation of _Py_atomic_load_uintptr_acquire"
@@ -1345,9 +1345,9 @@ _Py_atomic_load_uintptr_acquire(const uintptr_t *obj)
 static inline void
 _Py_atomic_store_ptr_release(void *obj, void *value)
 {
-#if defined(_M_X64) || defined(_M_IX86)
+#if defined(PY_M_X64) || defined(PY_M_X86)
     *(void * volatile *)obj = value;
-#elif defined(_M_ARM64)
+#elif defined(PY_M_ARM64)
     __stlr64((unsigned __int64 volatile *)obj, (uintptr_t)value);
 #else
 #  error "no implementation of _Py_atomic_store_ptr_release"
@@ -1357,9 +1357,9 @@ _Py_atomic_store_ptr_release(void *obj, void *value)
 static inline void
 _Py_atomic_store_uintptr_release(uintptr_t *obj, uintptr_t value)
 {
-#if defined(_M_X64) || defined(_M_IX86)
+#if defined(PY_M_X64) || defined(PY_M_X86)
     *(uintptr_t volatile *)obj = value;
-#elif defined(_M_ARM64)
+#elif defined(PY_M_ARM64)
     _Py_atomic_ASSERT_ARG_TYPE(unsigned __int64);
     __stlr64((unsigned __int64 volatile *)obj, (unsigned __int64)value);
 #else
@@ -1370,9 +1370,9 @@ _Py_atomic_store_uintptr_release(uintptr_t *obj, uintptr_t value)
 static inline void
 _Py_atomic_store_int_release(int *obj, int value)
 {
-#if defined(_M_X64) || defined(_M_IX86)
+#if defined(PY_M_X64) || defined(PY_M_X86)
     *(int volatile *)obj = value;
-#elif defined(_M_ARM64)
+#elif defined(PY_M_ARM64)
     _Py_atomic_ASSERT_ARG_TYPE(unsigned __int32);
     __stlr32((unsigned __int32 volatile *)obj, (unsigned __int32)value);
 #else
@@ -1383,9 +1383,9 @@ _Py_atomic_store_int_release(int *obj, int value)
 static inline void
 _Py_atomic_store_int8_release(int8_t *obj, int8_t value)
 {
-#if defined(_M_X64) || defined(_M_IX86)
+#if defined(PY_M_X64) || defined(PY_M_X86)
     *(int8_t volatile *)obj = value;
-#elif defined(_M_ARM64)
+#elif defined(PY_M_ARM64)
     _Py_atomic_ASSERT_ARG_TYPE(unsigned __int8);
     __stlr8((unsigned __int8 volatile *)obj, (unsigned __int8)value);
 #else
@@ -1396,9 +1396,9 @@ _Py_atomic_store_int8_release(int8_t *obj, int8_t value)
 static inline void
 _Py_atomic_store_uint8_release(uint8_t *obj, uint8_t value)
 {
-#if defined(_M_X64) || defined(_M_IX86)
+#if defined(PY_M_X64) || defined(PY_M_X86)
     *(uint8_t volatile *)obj = value;
-#elif defined(_M_ARM64)
+#elif defined(PY_M_ARM64)
     _Py_atomic_ASSERT_ARG_TYPE(unsigned __int8);
     __stlr8((unsigned __int8 volatile *)obj, (unsigned __int8)value);
 #else
@@ -1409,9 +1409,9 @@ _Py_atomic_store_uint8_release(uint8_t *obj, uint8_t value)
 static inline void
 _Py_atomic_store_uint_release(unsigned int *obj, unsigned int value)
 {
-#if defined(_M_X64) || defined(_M_IX86)
+#if defined(PY_M_X64) || defined(PY_M_X86)
     *(volatile unsigned int *)obj = value;
-#elif defined(_M_ARM64)
+#elif defined(PY_M_ARM64)
     _Py_atomic_ASSERT_ARG_TYPE(unsigned __int32);
     __stlr32((unsigned __int32 volatile *)obj, (unsigned __int32)value);
 #else
@@ -1422,9 +1422,9 @@ _Py_atomic_store_uint_release(unsigned int *obj, unsigned int value)
 static inline void
 _Py_atomic_store_ssize_release(Py_ssize_t *obj, Py_ssize_t value)
 {
-#if defined(_M_X64) || defined(_M_IX86)
+#if defined(PY_M_X64) || defined(PY_M_X86)
     *(Py_ssize_t volatile *)obj = value;
-#elif defined(_M_ARM64)
+#elif defined(PY_M_ARM64)
     __stlr64((unsigned __int64 volatile *)obj, (unsigned __int64)value);
 #else
 #  error "no implementation of _Py_atomic_store_ssize_release"
@@ -1434,9 +1434,9 @@ _Py_atomic_store_ssize_release(Py_ssize_t *obj, Py_ssize_t value)
 static inline int
 _Py_atomic_load_int_acquire(const int *obj)
 {
-#if defined(_M_X64) || defined(_M_IX86)
+#if defined(PY_M_X64) || defined(PY_M_X86)
     return *(int volatile *)obj;
-#elif defined(_M_ARM64)
+#elif defined(PY_M_ARM64)
     _Py_atomic_ASSERT_ARG_TYPE(unsigned __int32);
     return (int)__ldar32((unsigned __int32 volatile *)obj);
 #else
@@ -1447,9 +1447,9 @@ _Py_atomic_load_int_acquire(const int *obj)
 static inline void
 _Py_atomic_store_uint32_release(uint32_t *obj, uint32_t value)
 {
-#if defined(_M_X64) || defined(_M_IX86)
+#if defined(PY_M_X64) || defined(PY_M_X86)
     *(uint32_t volatile *)obj = value;
-#elif defined(_M_ARM64)
+#elif defined(PY_M_ARM64)
     _Py_atomic_ASSERT_ARG_TYPE(unsigned __int32);
     __stlr32((unsigned __int32 volatile *)obj, (unsigned __int32)value);
 #else
@@ -1460,9 +1460,9 @@ _Py_atomic_store_uint32_release(uint32_t *obj, uint32_t value)
 static inline void
 _Py_atomic_store_uint64_release(uint64_t *obj, uint64_t value)
 {
-#if defined(_M_X64) || defined(_M_IX86)
+#if defined(PY_M_X64) || defined(PY_M_X86)
     *(uint64_t volatile *)obj = value;
-#elif defined(_M_ARM64)
+#elif defined(PY_M_ARM64)
     _Py_atomic_ASSERT_ARG_TYPE(unsigned __int64);
     __stlr64((unsigned __int64 volatile *)obj, (unsigned __int64)value);
 #else
@@ -1473,9 +1473,9 @@ _Py_atomic_store_uint64_release(uint64_t *obj, uint64_t value)
 static inline uint64_t
 _Py_atomic_load_uint64_acquire(const uint64_t *obj)
 {
-#if defined(_M_X64) || defined(_M_IX86)
+#if defined(PY_M_X64) || defined(PY_M_X86)
     return *(uint64_t volatile *)obj;
-#elif defined(_M_ARM64)
+#elif defined(PY_M_ARM64)
     _Py_atomic_ASSERT_ARG_TYPE(__int64);
     return (uint64_t)__ldar64((unsigned __int64 volatile *)obj);
 #else
@@ -1486,9 +1486,9 @@ _Py_atomic_load_uint64_acquire(const uint64_t *obj)
 static inline uint32_t
 _Py_atomic_load_uint32_acquire(const uint32_t *obj)
 {
-#if defined(_M_X64) || defined(_M_IX86)
+#if defined(PY_M_X64) || defined(PY_M_X86)
     return *(uint32_t volatile *)obj;
-#elif defined(_M_ARM64)
+#elif defined(PY_M_ARM64)
     return (uint32_t)__ldar32((uint32_t volatile *)obj);
 #else
 #  error "no implementation of _Py_atomic_load_uint32_acquire"
@@ -1498,9 +1498,9 @@ _Py_atomic_load_uint32_acquire(const uint32_t *obj)
 static inline Py_ssize_t
 _Py_atomic_load_ssize_acquire(const Py_ssize_t *obj)
 {
-#if defined(_M_X64) || defined(_M_IX86)
+#if defined(PY_M_X64) || defined(PY_M_X86)
     return *(Py_ssize_t volatile *)obj;
-#elif defined(_M_ARM64)
+#elif defined(PY_M_ARM64)
     return (Py_ssize_t)__ldar64((unsigned __int64 volatile *)obj);
 #else
 #  error "no implementation of _Py_atomic_load_ssize_acquire"
@@ -1512,11 +1512,11 @@ _Py_atomic_load_ssize_acquire(const Py_ssize_t *obj)
  static inline void
 _Py_atomic_fence_seq_cst(void)
 {
-#if defined(_M_ARM64)
+#if defined(PY_M_ARM64)
     __dmb(_ARM64_BARRIER_ISH);
-#elif defined(_M_X64)
+#elif defined(PY_M_X64)
     __faststorefence();
-#elif defined(_M_IX86)
+#elif defined(PY_M_X86)
     _mm_mfence();
 #else
 #  error "no implementation of _Py_atomic_fence_seq_cst"
@@ -1526,9 +1526,9 @@ _Py_atomic_fence_seq_cst(void)
  static inline void
 _Py_atomic_fence_acquire(void)
 {
-#if defined(_M_ARM64)
+#if defined(PY_M_ARM64)
     __dmb(_ARM64_BARRIER_ISHLD);
-#elif defined(_M_X64) || defined(_M_IX86)
+#elif defined(PY_M_X64) || defined(PY_M_X86)
     _ReadBarrier();
 #else
 #  error "no implementation of _Py_atomic_fence_acquire"
@@ -1538,9 +1538,9 @@ _Py_atomic_fence_acquire(void)
  static inline void
 _Py_atomic_fence_release(void)
 {
-#if defined(_M_ARM64)
+#if defined(PY_M_ARM64)
     __dmb(_ARM64_BARRIER_ISH);
-#elif defined(_M_X64) || defined(_M_IX86)
+#elif defined(PY_M_X64) || defined(PY_M_X86)
     _ReadWriteBarrier();
 #else
 #  error "no implementation of _Py_atomic_fence_release"

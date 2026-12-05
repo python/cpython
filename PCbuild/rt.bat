@@ -6,7 +6,7 @@ rem -O   Run python.exe or python_d.exe (see -d) with -O.
 rem -q   "quick" -- normally the tests are run twice, the first time
 rem      after deleting all the .pyc files reachable from Lib/.
 rem      -q runs the tests just once, and without deleting .pyc files.
-rem -p <Win32|x64|ARM|ARM64> or -win32, -x64, -arm32, -arm64
+rem -p <Win32|x64|ARM|ARM64|ARM64EC> or -win32, -x64, -arm32, -arm64, -arm64ec
 rem      Run the specified architecture of python (or python_d if -d
 rem      was specified). If omitted, uses %PREFIX% if set or 64-bit.
 rem --disable-gil Run free-threaded build.
@@ -47,6 +47,7 @@ if "%~1"=="-win32" (set prefix=%pcbuild%win32) & shift & goto CheckOpts
 if "%~1"=="-x64" (set prefix=%pcbuild%amd64) & shift & goto CheckOpts
 if "%~1"=="-amd64" (set prefix=%pcbuild%amd64) & shift & goto CheckOpts
 if "%~1"=="-arm64" (set prefix=%pcbuild%arm64) & shift & goto CheckOpts
+if "%~1"=="-arm64ec" (set prefix=%pcbuild%arm64ec) & shift & goto CheckOpts
 if "%~1"=="-arm32" (set prefix=%pcbuild%arm32) & shift & goto CheckOpts
 if "%~1"=="-p" (call :SetPlatform %~2) & shift & shift & goto CheckOpts
 if NOT "%~1"=="" (set regrtestargs=%regrtestargs% %~1) & shift & goto CheckOpts
@@ -74,6 +75,7 @@ goto Qmode
 if /I %1 EQU Win32 (set prefix=%pcbuild%win32) & exit /B 0
 if /I %1 EQU x64 (set prefix=%pcbuild%amd64) & exit /B 0
 if /I %1 EQU ARM64 (set prefix=%pcbuild%arm64) & exit /B 0
+if /I %1 EQU ARM64EC (set prefix=%pcbuild%arm64ec) & exit /B 0
 if /I %1 EQU ARM (set prefix=%pcbuild%arm32) & exit /B 0
 echo Invalid platform "%1"
 exit /B 1
