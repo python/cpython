@@ -489,7 +489,6 @@ class TestSelfStackTrace(RemoteInspectionTestBase):
             for task in info.awaited_by
         }
 
-    @skip_if_not_supported
     def test_async_awaited_info(self):
         async def main():
             task = asyncio.current_task()
@@ -506,7 +505,6 @@ class TestSelfStackTrace(RemoteInspectionTestBase):
 
         asyncio.run(main())
 
-    @skip_if_not_supported
     def test_long_task_name_is_truncated(self):
         # gh-157788
         async def main():
@@ -523,7 +521,6 @@ class TestSelfStackTrace(RemoteInspectionTestBase):
         self.assertIn(main_name, names)
         self.assertEqual([len(n) for n in names if n.startswith("x")], [255])
 
-    @skip_if_not_supported
     def test_recursive_coroutine_stack_is_not_truncated(self):
         # gh-158522
         async def rec(n):
@@ -539,7 +536,6 @@ class TestSelfStackTrace(RemoteInspectionTestBase):
 
         self.assertEqual(asyncio.run(rec(3)), ["rec"] * 4)
 
-    @skip_if_not_supported
     def test_future_waiter_has_empty_stack(self):
         async def main():
             task = asyncio.current_task()
@@ -555,7 +551,6 @@ class TestSelfStackTrace(RemoteInspectionTestBase):
 
         asyncio.run(main())
 
-    @skip_if_not_supported
     def test_async_generator_stack_is_not_truncated(self):
         # gh-159620
         async def agen():
@@ -594,7 +589,6 @@ class TestSelfStackTrace(RemoteInspectionTestBase):
         self.assertEqual(stacks["anext"], ["sleep", "agen"])
         self.assertEqual(stacks["aclose"], ["sleep", "agen_with_cleanup"])
 
-    @skip_if_not_supported
     def test_async_generator_waiter_in_async_stack_trace(self):
         # gh-159620
         async def agen(task):
@@ -610,7 +604,6 @@ class TestSelfStackTrace(RemoteInspectionTestBase):
         stacks = self._extract_coroutine_funcnames(asyncio.run(main()))
         self.assertEqual(stacks["anext"], ["agen"])
 
-    @skip_if_not_supported
     def test_future_between_tasks(self):
         # gh-161502
         from asyncio.tools import build_async_tree
@@ -649,7 +642,6 @@ class TestSelfStackTrace(RemoteInspectionTestBase):
                 }
                 self.assertEqual(relationships, expected)
 
-    @skip_if_not_supported
     def test_shared_future_waiter(self):
         async def main():
             layers = [[asyncio.current_task()]]
@@ -677,7 +669,6 @@ class TestSelfStackTrace(RemoteInspectionTestBase):
 
         asyncio.run(main())
 
-    @skip_if_not_supported
     def test_async_generator_running_task_stack(self):
         # gh-159620
         async def agen():
@@ -689,7 +680,6 @@ class TestSelfStackTrace(RemoteInspectionTestBase):
         stacks = self._extract_coroutine_funcnames(asyncio.run(main()))
         self.assertEqual(stacks["anext"], ["agen"])
 
-    @skip_if_not_supported
     def test_generator_awaitable_stack_is_not_truncated(self):
         def wait():
             yield from asyncio.get_running_loop().create_future()
@@ -721,7 +711,6 @@ class TestSelfStackTrace(RemoteInspectionTestBase):
         self.assertEqual(stacks["types.coroutine"],
                          ["sleep", "inner", "legacy", "consumer"])
 
-    @skip_if_not_supported
     def test_generator_awaitable_running_task_stack(self):
         class Awaitable:
             def __await__(self):
@@ -737,7 +726,6 @@ class TestSelfStackTrace(RemoteInspectionTestBase):
         stacks = self._extract_coroutine_funcnames(asyncio.run(main()))
         self.assertEqual(stacks["consumer"], ["__await__", "consumer"])
 
-    @skip_if_not_supported
     def test_class_named_like_async_generator_wrapper_is_not_walked(self):
         # gh-159620
         async def decoy():
@@ -765,7 +753,6 @@ class TestSelfStackTrace(RemoteInspectionTestBase):
         stacks = self._extract_coroutine_funcnames(asyncio.run(main()))
         self.assertEqual(stacks["consumer"], ["consumer"])
 
-    @skip_if_not_supported
     def test_running_task_stack_between_steps(self):
         # gh-159645
         traces = []
@@ -789,7 +776,6 @@ class TestSelfStackTrace(RemoteInspectionTestBase):
         self.assertIn([["__sleep0", "sleep", "child"], ["main"]], stacks)
         self.assertIn([[], ["main"]], stacks)
 
-    @skip_if_not_supported
     def test_running_task_frame_not_in_thread_stack(self):
         # gh-159645
         ready = threading.Event()
@@ -819,7 +805,6 @@ class TestSelfStackTrace(RemoteInspectionTestBase):
         stacks = self._extract_coroutine_funcnames(asyncio.run(main()))
         self.assertEqual(stacks["child"], ["child"])
 
-    @skip_if_not_supported
     def test_running_task_with_non_native_coroutine(self):
         # gh-159645
         class Wrapper(collections.abc.Coroutine):
@@ -843,7 +828,6 @@ class TestSelfStackTrace(RemoteInspectionTestBase):
         stacks = self._extract_coroutine_funcnames(asyncio.run(main()))
         self.assertEqual(stacks["wrapper"], [])
 
-    @skip_if_not_supported
     def test_self_trace_with_empty_linetable(self):
         def sample():
             return RemoteUnwinder(os.getpid()).get_stack_trace()
@@ -854,7 +838,6 @@ class TestSelfStackTrace(RemoteInspectionTestBase):
         )
         self.assertEqual(frame.location, (-1, -1, -1, -1))
 
-    @skip_if_not_supported
     @unittest.skipIf(
         sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
         "Test only runs on Linux with process_vm_readv support",
@@ -904,7 +887,6 @@ class TestSelfStackTrace(RemoteInspectionTestBase):
 
 @requires_remote_subprocess_debugging()
 class TestGetStackTrace(RemoteInspectionTestBase):
-    @skip_if_not_supported
     @unittest.skipIf(
         sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
         "Test only runs on Linux with process_vm_readv support",
@@ -981,7 +963,6 @@ class TestGetStackTrace(RemoteInspectionTestBase):
             finally:
                 _cleanup_sockets(client_socket, server_socket)
 
-    @skip_if_not_supported
     @unittest.skipIf(
         sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
         "Test only runs on Linux with process_vm_readv support",
@@ -1023,7 +1004,6 @@ class TestGetStackTrace(RemoteInspectionTestBase):
             f"stdout: {result.stdout}\nstderr: {result.stderr}"
         )
 
-    @skip_if_not_supported
     @unittest.skipIf(
         sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
         "Test only runs on Linux with process_vm_readv support",
@@ -1092,7 +1072,6 @@ class TestGetStackTrace(RemoteInspectionTestBase):
             )
             self.assertEqual(target.filename, script_name)
 
-    @skip_if_not_supported
     @unittest.skipIf(
         sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
         "Test only runs on Linux with process_vm_readv support",
@@ -1121,7 +1100,6 @@ class TestGetStackTrace(RemoteInspectionTestBase):
         self.assertEqual(result.returncode, 0, result)
         self.assertIn("<unknown function>", result.stdout)
 
-    @skip_if_not_supported
     @unittest.skipIf(
         sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
         "Test only runs on Linux with process_vm_readv support",
@@ -1325,7 +1303,6 @@ class TestGetStackTrace(RemoteInspectionTestBase):
                 finally:
                     _cleanup_sockets(client_socket, server_socket)
 
-    @skip_if_not_supported
     @unittest.skipIf(
         sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
         "Test only runs on Linux with process_vm_readv support",
@@ -1406,7 +1383,6 @@ class TestGetStackTrace(RemoteInspectionTestBase):
             finally:
                 _cleanup_sockets(client_socket, server_socket)
 
-    @skip_if_not_supported
     @unittest.skipIf(
         sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
         "Test only runs on Linux with process_vm_readv support",
@@ -1529,7 +1505,6 @@ class TestGetStackTrace(RemoteInspectionTestBase):
             finally:
                 _cleanup_sockets(client_socket, server_socket)
 
-    @skip_if_not_supported
     @unittest.skipIf(
         sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
         "Test only runs on Linux with process_vm_readv support",
@@ -1662,7 +1637,6 @@ class TestGetStackTrace(RemoteInspectionTestBase):
             finally:
                 _cleanup_sockets(client_socket, server_socket)
 
-    @skip_if_not_supported
     @unittest.skipIf(
         sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
         "Test only runs on Linux with process_vm_readv support",
@@ -1935,7 +1909,6 @@ class TestGetStackTrace(RemoteInspectionTestBase):
             finally:
                 _cleanup_sockets(client_socket, server_socket)
 
-    @skip_if_not_supported
     @unittest.skipIf(
         sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
         "Test only runs on Linux with process_vm_readv support",
@@ -2000,7 +1973,6 @@ class TestGetStackTrace(RemoteInspectionTestBase):
 
             client_socket.sendall(b"done")
 
-    @skip_if_not_supported
     @unittest.skipIf(
         sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
         "Test only runs on Linux with process_vm_readv support",
@@ -2074,7 +2046,6 @@ class TestGetStackTrace(RemoteInspectionTestBase):
             finally:
                 _cleanup_sockets(client_socket, server_socket)
 
-    @skip_if_not_supported
     @unittest.skipIf(
         sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
         "Test only runs on Linux with process_vm_readv support",
@@ -2154,7 +2125,6 @@ class TestGetStackTrace(RemoteInspectionTestBase):
             finally:
                 _cleanup_sockets(client_socket, server_socket)
 
-    @skip_if_not_supported
     @unittest.skipIf(
         sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
         "Test only runs on Linux with process_vm_readv support",
@@ -2179,7 +2149,6 @@ class TestGetStackTrace(RemoteInspectionTestBase):
         self.assertEqual(this_thread_stack[1].funcname, "TestGetStackTrace.test_self_trace")
         self.assertTrue(this_thread_stack[1].filename.endswith("test_external_inspection.py"))
 
-    @skip_if_not_supported
     @unittest.skipIf(
         sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
         "Test only runs on Linux with process_vm_readv support",
@@ -2214,7 +2183,6 @@ class TestGetStackTrace(RemoteInspectionTestBase):
             lock.release()
             _testcapi.join_temporary_c_thread()
 
-    @skip_if_not_supported
     @unittest.skipIf(
         sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
         "Test only runs on Linux with process_vm_readv support",
@@ -2257,7 +2225,6 @@ while True:
                 self.assertNotIn(("leaf", "<native>"), zip(names, names[1:]))
             self.assertGreater(samples, 1000)
 
-    @skip_if_not_supported
     @unittest.skipIf(
         sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
         "Test only runs on Linux with process_vm_readv support",
@@ -2386,7 +2353,6 @@ while True:
             finally:
                 _cleanup_sockets(*client_sockets, server_socket)
 
-    @skip_if_not_supported
     @unittest.skipIf(
         sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
         "Test only runs on Linux with process_vm_readv support",
@@ -2575,7 +2541,6 @@ while True:
             finally:
                 _cleanup_sockets(*client_sockets, server_socket)
 
-    @skip_if_not_supported
     @unittest.skipIf(
         sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
         "Test only runs on Linux with process_vm_readv support",
@@ -2696,7 +2661,6 @@ while True:
             finally:
                 _cleanup_sockets(client_socket, server_socket)
 
-    @skip_if_not_supported
     @unittest.skipIf(
         sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
         "Test only runs on Linux with process_vm_readv support",
@@ -2733,7 +2697,6 @@ while True:
         self.assertIsInstance(foo_frame.opcode, int)
         self.assertGreaterEqual(foo_frame.opcode, 0)
 
-    @skip_if_not_supported
     @unittest.skipIf(
         sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
         "Test only runs on Linux with process_vm_readv support",
@@ -2782,7 +2745,6 @@ while True:
         self.assertIsInstance(end_col_offset, int)
         self.assertGreaterEqual(end_col_offset, col_offset)
 
-    @skip_if_not_supported
     @unittest.skipIf(
         sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
         "Test only runs on Linux with process_vm_readv support",
@@ -2826,7 +2788,6 @@ while True:
                   location.col_offset, location.end_col_offset)
         self.assertIn(actual, valid_locations)
 
-    @skip_if_not_supported
     @unittest.skipIf(sys._is_gil_enabled(), "Requires free-threading")
     @unittest.skipIf(
         sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
@@ -2893,7 +2854,6 @@ while True:
             f"stdout: {result.stdout}\nstderr: {result.stderr}",
         )
 
-    @skip_if_not_supported
     @unittest.skipIf(sys._is_gil_enabled(), "Requires free-threading")
     @unittest.skipIf(
         sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
@@ -3931,7 +3891,6 @@ class TestFrameCaching(RemoteInspectionTestBase):
         client_socket.sendall(send_ack)
         return frames
 
-    @skip_if_not_supported
     @unittest.skipIf(
         sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
         "Test only runs on Linux with process_vm_readv support",
@@ -3999,7 +3958,6 @@ class TestFrameCaching(RemoteInspectionTestBase):
                 f2, f3, f"Frame {i}: samples 2-3 must be same object"
             )
 
-    @skip_if_not_supported
     @unittest.skipIf(
         sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
         "Test only runs on Linux with process_vm_readv support",
@@ -4070,7 +4028,6 @@ class TestFrameCaching(RemoteInspectionTestBase):
             inner_c.location.lineno, inner_d.location.lineno, "Line D should be after line C"
         )
 
-    @skip_if_not_supported
     @unittest.skipIf(
         sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
         "Test only runs on Linux with process_vm_readv support",
@@ -4119,7 +4076,6 @@ class TestFrameCaching(RemoteInspectionTestBase):
         self.assertNotIn("inner", funcs_shallow)
         self.assertIn("outer", funcs_shallow)
 
-    @skip_if_not_supported
     @unittest.skipIf(
         sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
         "Test only runs on Linux with process_vm_readv support",
@@ -4178,7 +4134,6 @@ class TestFrameCaching(RemoteInspectionTestBase):
         self.assertIn("middle", funcs_after)
         self.assertIn("top", funcs_after)
 
-    @skip_if_not_supported
     @unittest.skipIf(
         sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
         "Test only runs on Linux with process_vm_readv support",
@@ -4256,7 +4211,6 @@ class TestFrameCaching(RemoteInspectionTestBase):
             self.assertIsNotNone(f2, f"{name} missing from sample 2")
             self.assertIs(f1, f2, f"{name} should be reused from cache")
 
-    @skip_if_not_supported
     @unittest.skipIf(
         sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
         "Test only runs on Linux with process_vm_readv support",
@@ -4310,7 +4264,6 @@ class TestFrameCaching(RemoteInspectionTestBase):
                 f"Frame {i}: recursive frames must be same object",
             )
 
-    @skip_if_not_supported
     @unittest.skipIf(
         sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
         "Test only runs on Linux with process_vm_readv support",
@@ -4388,7 +4341,6 @@ class TestFrameCaching(RemoteInspectionTestBase):
                 # Parent frames: must match exactly
                 self.assertEqual(loc_cached, loc_no_cache)
 
-    @skip_if_not_supported
     @unittest.skipIf(
         sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
         "Test only runs on Linux with process_vm_readv support",
@@ -4533,7 +4485,6 @@ class TestFrameCaching(RemoteInspectionTestBase):
             # No cross-contamination
             self.assertNotIn("blech1", t2_blech)
 
-    @skip_if_not_supported
     @unittest.skipIf(
         sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
         "Test only runs on Linux with process_vm_readv support",
@@ -4597,7 +4548,6 @@ class TestFrameCaching(RemoteInspectionTestBase):
             "New unwinder should return complete stack despite stale last_profiled_frame",
         )
 
-    @skip_if_not_supported
     @unittest.skipIf(
         sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
         "Test only runs on Linux with process_vm_readv support",
@@ -4673,7 +4623,6 @@ recurse({depth})
             "Cache exhaustion should not affect stack completeness",
         )
 
-    @skip_if_not_supported
     @unittest.skipIf(
         sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
         "Test only runs on Linux with process_vm_readv support",
@@ -4717,7 +4666,6 @@ recurse({depth})
 
         self.assertEqual(stats["total_samples"], 1)
 
-    @skip_if_not_supported
     @unittest.skipIf(
         sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
         "Test only runs on Linux with process_vm_readv support",
@@ -4742,7 +4690,6 @@ recurse({depth})
 
 
 @requires_remote_subprocess_debugging()
-@skip_if_not_supported
 @unittest.skipIf(
     sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
     "Test only runs on Linux with process_vm_readv support",
@@ -4896,7 +4843,6 @@ class TestFrameChainLimits(RemoteInspectionTestBase):
             f"{last_error!r}"
         )
 
-    @skip_if_not_supported
     def test_get_all_awaited_by_at_waiter_limit(self):
         # gh-161502
         async def main():
@@ -4927,7 +4873,6 @@ class TestFrameChainLimits(RemoteInspectionTestBase):
 
         asyncio.run(main())
 
-    @skip_if_not_supported
     @unittest.skipIf(
         sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
         "Test only runs on Linux with process_vm_readv support",
@@ -4956,7 +4901,6 @@ class TestFrameChainLimits(RemoteInspectionTestBase):
             )
             client_socket.sendall(b"done")
 
-    @skip_if_not_supported
     @unittest.skipIf(
         sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
         "Test only runs on Linux with process_vm_readv support",
@@ -4986,7 +4930,6 @@ class TestFrameChainLimits(RemoteInspectionTestBase):
             )
             client_socket.sendall(b"done")
 
-    @skip_if_not_supported
     @unittest.skipIf(
         sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
         "Test only runs on Linux with process_vm_readv support",
@@ -5018,7 +4961,6 @@ class TestFrameChainLimits(RemoteInspectionTestBase):
             )
             client_socket.sendall(b"done")
 
-    @skip_if_not_supported
     @unittest.skipIf(
         sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
         "Test only runs on Linux with process_vm_readv support",
