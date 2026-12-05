@@ -172,10 +172,11 @@ class Server(object):
         Run the server forever
         '''
         self.stop_event = threading.Event()
+        # Register first: starting the thread below can run proxy finalizers.
+        process.current_process()._manager_server = self
         decrefer = threading.Thread(target=self._local_decrefer,
                                     name='ManagerLocalDecrefer', daemon=True)
         decrefer.start()
-        process.current_process()._manager_server = self
         try:
             accepter = threading.Thread(target=self.accepter)
             accepter.daemon = True
