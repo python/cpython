@@ -2288,6 +2288,12 @@ Corner-cases that used to crash:
     SyntaxError: positional patterns follow keyword patterns
 
     >>> match ...:
+    ...   case Foo(a, _=1, x):
+    ...     ...
+    Traceback (most recent call last):
+    SyntaxError: positional patterns follow keyword patterns
+
+    >>> match ...:
     ...   case Foo(z=1, x, y=2):
     ...     ...
     Traceback (most recent call last):
