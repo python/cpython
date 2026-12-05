@@ -30,6 +30,8 @@ from .mocks import (
 
 try:
     import _remote_debugging  # noqa: F401
+    from _remote_debugging import AwaitedInfo, CoroInfo, TaskInfo
+    from asyncio.tools import CycleFoundException
 except ImportError:
     _remote_debugging = None
 
@@ -341,6 +343,18 @@ class TestStackDumpFormatting(unittest.TestCase):
             output,
         )
         self.assertIn('  File "task.py", line 5, in waiter', output)
+
+    @unittest.skipIf(_remote_debugging is None, "requires _remote_debugging")
+    def test_format_stack_dump_async_cycle(self):
+        tasks = [
+            TaskInfo((1, "Task-1", [], [CoroInfo(([], 2))])),
+            TaskInfo((2, "worker", [], [CoroInfo(([], 1))])),
+            TaskInfo((3, "independent", [], [])),
+        ]
+        with self.assertRaises(CycleFoundException) as cm:
+            format_stack_dump([AwaitedInfo((123, tasks))], colorize=False)
+
+        self.assertEqual(cm.exception.cycles, [[2, 1, 2]])
 
     def test_format_stack_dump_strips_source_like_traceback(self):
         stack_frames = [

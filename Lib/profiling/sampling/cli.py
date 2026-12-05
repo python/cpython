@@ -11,6 +11,7 @@ import subprocess
 import sys
 import time
 import webbrowser
+from asyncio.tools import CycleFoundException, _print_cycle_exception
 from contextlib import nullcontext
 
 from .errors import SamplingUnknownProcessError, SamplingModuleNotFoundError, SamplingScriptNotFoundError
@@ -1252,7 +1253,11 @@ def _handle_dump(args):
             "its stack could be read."
         )
 
-    print_stack_dump(stack_frames, pid=args.pid)
+    try:
+        print_stack_dump(stack_frames, pid=args.pid)
+    except CycleFoundException as err:
+        _print_cycle_exception(err, description="a stack dump")
+        sys.exit(1)
 
 
 def _handle_run(args):
