@@ -19771,6 +19771,11 @@ _loop0_1_rule(Parser *p)
         p->mark = _mark;
         D(fprintf(stderr, "%*c%s _loop0_1[%d-%d]: %s failed!\n", p->level, ' ',
                   p->error_indicator ? "ERROR!" : "-", _mark, p->mark, "NEWLINE"));
+        if (p->error_indicator) {
+            PyMem_Free(_children);
+            p->level--;
+            return NULL;
+        }
     }
     asdl_seq *_seq = (asdl_seq*)_Py_asdl_generic_seq_new(_n, p->arena);
     if (!_seq) {
@@ -19829,6 +19834,11 @@ _loop1_2_rule(Parser *p)
         p->mark = _mark;
         D(fprintf(stderr, "%*c%s _loop1_2[%d-%d]: %s failed!\n", p->level, ' ',
                   p->error_indicator ? "ERROR!" : "-", _mark, p->mark, "statement"));
+        if (p->error_indicator) {
+            PyMem_Free(_children);
+            p->level--;
+            return NULL;
+        }
     }
     if (_n == 0 || p->error_indicator) {
         PyMem_Free(_children);
@@ -19901,6 +19911,11 @@ _loop0_3_rule(Parser *p)
         p->mark = _mark;
         D(fprintf(stderr, "%*c%s _loop0_3[%d-%d]: %s failed!\n", p->level, ' ',
                   p->error_indicator ? "ERROR!" : "-", _mark, p->mark, "';' simple_stmt"));
+        if (p->error_indicator) {
+            PyMem_Free(_children);
+            p->level--;
+            return NULL;
+        }
     }
     asdl_seq *_seq = (asdl_seq*)_Py_asdl_generic_seq_new(_n, p->arena);
     if (!_seq) {
@@ -20437,6 +20452,11 @@ _loop1_12_rule(Parser *p)
         p->mark = _mark;
         D(fprintf(stderr, "%*c%s _loop1_12[%d-%d]: %s failed!\n", p->level, ' ',
                   p->error_indicator ? "ERROR!" : "-", _mark, p->mark, "(star_targets '=')"));
+        if (p->error_indicator) {
+            PyMem_Free(_children);
+            p->level--;
+            return NULL;
+        }
     }
     if (_n == 0 || p->error_indicator) {
         PyMem_Free(_children);
@@ -20509,6 +20529,11 @@ _loop0_13_rule(Parser *p)
         p->mark = _mark;
         D(fprintf(stderr, "%*c%s _loop0_13[%d-%d]: %s failed!\n", p->level, ' ',
                   p->error_indicator ? "ERROR!" : "-", _mark, p->mark, "',' NAME"));
+        if (p->error_indicator) {
+            PyMem_Free(_children);
+            p->level--;
+            return NULL;
+        }
     }
     asdl_seq *_seq = (asdl_seq*)_Py_asdl_generic_seq_new(_n, p->arena);
     if (!_seq) {
@@ -20711,6 +20736,11 @@ _loop0_17_rule(Parser *p)
         p->mark = _mark;
         D(fprintf(stderr, "%*c%s _loop0_17[%d-%d]: %s failed!\n", p->level, ' ',
                   p->error_indicator ? "ERROR!" : "-", _mark, p->mark, "('.' | '...')"));
+        if (p->error_indicator) {
+            PyMem_Free(_children);
+            p->level--;
+            return NULL;
+        }
     }
     asdl_seq *_seq = (asdl_seq*)_Py_asdl_generic_seq_new(_n, p->arena);
     if (!_seq) {
@@ -20769,6 +20799,11 @@ _loop1_18_rule(Parser *p)
         p->mark = _mark;
         D(fprintf(stderr, "%*c%s _loop1_18[%d-%d]: %s failed!\n", p->level, ' ',
                   p->error_indicator ? "ERROR!" : "-", _mark, p->mark, "('.' | '...')"));
+        if (p->error_indicator) {
+            PyMem_Free(_children);
+            p->level--;
+            return NULL;
+        }
     }
     if (_n == 0 || p->error_indicator) {
         PyMem_Free(_children);
@@ -20841,6 +20876,11 @@ _loop0_19_rule(Parser *p)
         p->mark = _mark;
         D(fprintf(stderr, "%*c%s _loop0_19[%d-%d]: %s failed!\n", p->level, ' ',
                   p->error_indicator ? "ERROR!" : "-", _mark, p->mark, "',' import_from_as_name"));
+        if (p->error_indicator) {
+            PyMem_Free(_children);
+            p->level--;
+            return NULL;
+        }
     }
     asdl_seq *_seq = (asdl_seq*)_Py_asdl_generic_seq_new(_n, p->arena);
     if (!_seq) {
@@ -20995,6 +21035,11 @@ _loop0_22_rule(Parser *p)
         p->mark = _mark;
         D(fprintf(stderr, "%*c%s _loop0_22[%d-%d]: %s failed!\n", p->level, ' ',
                   p->error_indicator ? "ERROR!" : "-", _mark, p->mark, "',' dotted_as_name"));
+        if (p->error_indicator) {
+            PyMem_Free(_children);
+            p->level--;
+            return NULL;
+        }
     }
     asdl_seq *_seq = (asdl_seq*)_Py_asdl_generic_seq_new(_n, p->arena);
     if (!_seq) {
@@ -21094,6 +21139,11 @@ _loop1_24_rule(Parser *p)
         p->mark = _mark;
         D(fprintf(stderr, "%*c%s _loop1_24[%d-%d]: %s failed!\n", p->level, ' ',
                   p->error_indicator ? "ERROR!" : "-", _mark, p->mark, "('@' named_expression NEWLINE)"));
+        if (p->error_indicator) {
+            PyMem_Free(_children);
+            p->level--;
+            return NULL;
+        }
     }
     if (_n == 0 || p->error_indicator) {
         PyMem_Free(_children);
@@ -21252,6 +21302,11 @@ _loop0_27_rule(Parser *p)
         p->mark = _mark;
         D(fprintf(stderr, "%*c%s _loop0_27[%d-%d]: %s failed!\n", p->level, ' ',
                   p->error_indicator ? "ERROR!" : "-", _mark, p->mark, "param_no_default"));
+        if (p->error_indicator) {
+            PyMem_Free(_children);
+            p->level--;
+            return NULL;
+        }
     }
     asdl_seq *_seq = (asdl_seq*)_Py_asdl_generic_seq_new(_n, p->arena);
     if (!_seq) {
@@ -21310,6 +21365,11 @@ _loop0_28_rule(Parser *p)
         p->mark = _mark;
         D(fprintf(stderr, "%*c%s _loop0_28[%d-%d]: %s failed!\n", p->level, ' ',
                   p->error_indicator ? "ERROR!" : "-", _mark, p->mark, "param_with_default"));
+        if (p->error_indicator) {
+            PyMem_Free(_children);
+            p->level--;
+            return NULL;
+        }
     }
     asdl_seq *_seq = (asdl_seq*)_Py_asdl_generic_seq_new(_n, p->arena);
     if (!_seq) {
@@ -21368,6 +21428,11 @@ _loop1_29_rule(Parser *p)
         p->mark = _mark;
         D(fprintf(stderr, "%*c%s _loop1_29[%d-%d]: %s failed!\n", p->level, ' ',
                   p->error_indicator ? "ERROR!" : "-", _mark, p->mark, "param_no_default"));
+        if (p->error_indicator) {
+            PyMem_Free(_children);
+            p->level--;
+            return NULL;
+        }
     }
     if (_n == 0 || p->error_indicator) {
         PyMem_Free(_children);
@@ -21431,6 +21496,11 @@ _loop1_30_rule(Parser *p)
         p->mark = _mark;
         D(fprintf(stderr, "%*c%s _loop1_30[%d-%d]: %s failed!\n", p->level, ' ',
                   p->error_indicator ? "ERROR!" : "-", _mark, p->mark, "param_with_default"));
+        if (p->error_indicator) {
+            PyMem_Free(_children);
+            p->level--;
+            return NULL;
+        }
     }
     if (_n == 0 || p->error_indicator) {
         PyMem_Free(_children);
@@ -21494,6 +21564,11 @@ _loop0_31_rule(Parser *p)
         p->mark = _mark;
         D(fprintf(stderr, "%*c%s _loop0_31[%d-%d]: %s failed!\n", p->level, ' ',
                   p->error_indicator ? "ERROR!" : "-", _mark, p->mark, "param_maybe_default"));
+        if (p->error_indicator) {
+            PyMem_Free(_children);
+            p->level--;
+            return NULL;
+        }
     }
     asdl_seq *_seq = (asdl_seq*)_Py_asdl_generic_seq_new(_n, p->arena);
     if (!_seq) {
@@ -21552,6 +21627,11 @@ _loop1_32_rule(Parser *p)
         p->mark = _mark;
         D(fprintf(stderr, "%*c%s _loop1_32[%d-%d]: %s failed!\n", p->level, ' ',
                   p->error_indicator ? "ERROR!" : "-", _mark, p->mark, "param_maybe_default"));
+        if (p->error_indicator) {
+            PyMem_Free(_children);
+            p->level--;
+            return NULL;
+        }
     }
     if (_n == 0 || p->error_indicator) {
         PyMem_Free(_children);
@@ -21624,6 +21704,11 @@ _loop0_33_rule(Parser *p)
         p->mark = _mark;
         D(fprintf(stderr, "%*c%s _loop0_33[%d-%d]: %s failed!\n", p->level, ' ',
                   p->error_indicator ? "ERROR!" : "-", _mark, p->mark, "',' with_item"));
+        if (p->error_indicator) {
+            PyMem_Free(_children);
+            p->level--;
+            return NULL;
+        }
     }
     asdl_seq *_seq = (asdl_seq*)_Py_asdl_generic_seq_new(_n, p->arena);
     if (!_seq) {
@@ -21799,6 +21884,11 @@ _loop1_36_rule(Parser *p)
         p->mark = _mark;
         D(fprintf(stderr, "%*c%s _loop1_36[%d-%d]: %s failed!\n", p->level, ' ',
                   p->error_indicator ? "ERROR!" : "-", _mark, p->mark, "except_block"));
+        if (p->error_indicator) {
+            PyMem_Free(_children);
+            p->level--;
+            return NULL;
+        }
     }
     if (_n == 0 || p->error_indicator) {
         PyMem_Free(_children);
@@ -21862,6 +21952,11 @@ _loop1_37_rule(Parser *p)
         p->mark = _mark;
         D(fprintf(stderr, "%*c%s _loop1_37[%d-%d]: %s failed!\n", p->level, ' ',
                   p->error_indicator ? "ERROR!" : "-", _mark, p->mark, "except_star_block"));
+        if (p->error_indicator) {
+            PyMem_Free(_children);
+            p->level--;
+            return NULL;
+        }
     }
     if (_n == 0 || p->error_indicator) {
         PyMem_Free(_children);
@@ -21925,6 +22020,11 @@ _loop1_38_rule(Parser *p)
         p->mark = _mark;
         D(fprintf(stderr, "%*c%s _loop1_38[%d-%d]: %s failed!\n", p->level, ' ',
                   p->error_indicator ? "ERROR!" : "-", _mark, p->mark, "case_block"));
+        if (p->error_indicator) {
+            PyMem_Free(_children);
+            p->level--;
+            return NULL;
+        }
     }
     if (_n == 0 || p->error_indicator) {
         PyMem_Free(_children);
@@ -21997,6 +22097,11 @@ _loop0_39_rule(Parser *p)
         p->mark = _mark;
         D(fprintf(stderr, "%*c%s _loop0_39[%d-%d]: %s failed!\n", p->level, ' ',
                   p->error_indicator ? "ERROR!" : "-", _mark, p->mark, "'|' closed_pattern"));
+        if (p->error_indicator) {
+            PyMem_Free(_children);
+            p->level--;
+            return NULL;
+        }
     }
     asdl_seq *_seq = (asdl_seq*)_Py_asdl_generic_seq_new(_n, p->arena);
     if (!_seq) {
@@ -22314,6 +22419,11 @@ _loop0_44_rule(Parser *p)
         p->mark = _mark;
         D(fprintf(stderr, "%*c%s _loop0_44[%d-%d]: %s failed!\n", p->level, ' ',
                   p->error_indicator ? "ERROR!" : "-", _mark, p->mark, "',' maybe_star_pattern"));
+        if (p->error_indicator) {
+            PyMem_Free(_children);
+            p->level--;
+            return NULL;
+        }
     }
     asdl_seq *_seq = (asdl_seq*)_Py_asdl_generic_seq_new(_n, p->arena);
     if (!_seq) {
@@ -22422,6 +22532,11 @@ _loop0_46_rule(Parser *p)
         p->mark = _mark;
         D(fprintf(stderr, "%*c%s _loop0_46[%d-%d]: %s failed!\n", p->level, ' ',
                   p->error_indicator ? "ERROR!" : "-", _mark, p->mark, "',' key_value_pattern"));
+        if (p->error_indicator) {
+            PyMem_Free(_children);
+            p->level--;
+            return NULL;
+        }
     }
     asdl_seq *_seq = (asdl_seq*)_Py_asdl_generic_seq_new(_n, p->arena);
     if (!_seq) {
@@ -22587,6 +22702,11 @@ _loop0_49_rule(Parser *p)
         p->mark = _mark;
         D(fprintf(stderr, "%*c%s _loop0_49[%d-%d]: %s failed!\n", p->level, ' ',
                   p->error_indicator ? "ERROR!" : "-", _mark, p->mark, "',' pattern"));
+        if (p->error_indicator) {
+            PyMem_Free(_children);
+            p->level--;
+            return NULL;
+        }
     }
     asdl_seq *_seq = (asdl_seq*)_Py_asdl_generic_seq_new(_n, p->arena);
     if (!_seq) {
@@ -22695,6 +22815,11 @@ _loop0_51_rule(Parser *p)
         p->mark = _mark;
         D(fprintf(stderr, "%*c%s _loop0_51[%d-%d]: %s failed!\n", p->level, ' ',
                   p->error_indicator ? "ERROR!" : "-", _mark, p->mark, "',' keyword_pattern"));
+        if (p->error_indicator) {
+            PyMem_Free(_children);
+            p->level--;
+            return NULL;
+        }
     }
     asdl_seq *_seq = (asdl_seq*)_Py_asdl_generic_seq_new(_n, p->arena);
     if (!_seq) {
@@ -22803,6 +22928,11 @@ _loop0_53_rule(Parser *p)
         p->mark = _mark;
         D(fprintf(stderr, "%*c%s _loop0_53[%d-%d]: %s failed!\n", p->level, ' ',
                   p->error_indicator ? "ERROR!" : "-", _mark, p->mark, "',' type_param"));
+        if (p->error_indicator) {
+            PyMem_Free(_children);
+            p->level--;
+            return NULL;
+        }
     }
     asdl_seq *_seq = (asdl_seq*)_Py_asdl_generic_seq_new(_n, p->arena);
     if (!_seq) {
@@ -22902,6 +23032,11 @@ _loop1_55_rule(Parser *p)
         p->mark = _mark;
         D(fprintf(stderr, "%*c%s _loop1_55[%d-%d]: %s failed!\n", p->level, ' ',
                   p->error_indicator ? "ERROR!" : "-", _mark, p->mark, "(',' expression)"));
+        if (p->error_indicator) {
+            PyMem_Free(_children);
+            p->level--;
+            return NULL;
+        }
     }
     if (_n == 0 || p->error_indicator) {
         PyMem_Free(_children);
@@ -22965,6 +23100,11 @@ _loop1_56_rule(Parser *p)
         p->mark = _mark;
         D(fprintf(stderr, "%*c%s _loop1_56[%d-%d]: %s failed!\n", p->level, ' ',
                   p->error_indicator ? "ERROR!" : "-", _mark, p->mark, "(',' star_expression)"));
+        if (p->error_indicator) {
+            PyMem_Free(_children);
+            p->level--;
+            return NULL;
+        }
     }
     if (_n == 0 || p->error_indicator) {
         PyMem_Free(_children);
@@ -23037,6 +23177,11 @@ _loop0_57_rule(Parser *p)
         p->mark = _mark;
         D(fprintf(stderr, "%*c%s _loop0_57[%d-%d]: %s failed!\n", p->level, ' ',
                   p->error_indicator ? "ERROR!" : "-", _mark, p->mark, "',' star_named_expression"));
+        if (p->error_indicator) {
+            PyMem_Free(_children);
+            p->level--;
+            return NULL;
+        }
     }
     asdl_seq *_seq = (asdl_seq*)_Py_asdl_generic_seq_new(_n, p->arena);
     if (!_seq) {
@@ -23136,6 +23281,11 @@ _loop1_59_rule(Parser *p)
         p->mark = _mark;
         D(fprintf(stderr, "%*c%s _loop1_59[%d-%d]: %s failed!\n", p->level, ' ',
                   p->error_indicator ? "ERROR!" : "-", _mark, p->mark, "('or' conjunction)"));
+        if (p->error_indicator) {
+            PyMem_Free(_children);
+            p->level--;
+            return NULL;
+        }
     }
     if (_n == 0 || p->error_indicator) {
         PyMem_Free(_children);
@@ -23199,6 +23349,11 @@ _loop1_60_rule(Parser *p)
         p->mark = _mark;
         D(fprintf(stderr, "%*c%s _loop1_60[%d-%d]: %s failed!\n", p->level, ' ',
                   p->error_indicator ? "ERROR!" : "-", _mark, p->mark, "('and' inversion)"));
+        if (p->error_indicator) {
+            PyMem_Free(_children);
+            p->level--;
+            return NULL;
+        }
     }
     if (_n == 0 || p->error_indicator) {
         PyMem_Free(_children);
@@ -23262,6 +23417,11 @@ _loop1_61_rule(Parser *p)
         p->mark = _mark;
         D(fprintf(stderr, "%*c%s _loop1_61[%d-%d]: %s failed!\n", p->level, ' ',
                   p->error_indicator ? "ERROR!" : "-", _mark, p->mark, "compare_op_bitwise_or_pair"));
+        if (p->error_indicator) {
+            PyMem_Free(_children);
+            p->level--;
+            return NULL;
+        }
     }
     if (_n == 0 || p->error_indicator) {
         PyMem_Free(_children);
@@ -23377,6 +23537,11 @@ _loop0_63_rule(Parser *p)
         p->mark = _mark;
         D(fprintf(stderr, "%*c%s _loop0_63[%d-%d]: %s failed!\n", p->level, ' ',
                   p->error_indicator ? "ERROR!" : "-", _mark, p->mark, "',' (slice | starred_expression)"));
+        if (p->error_indicator) {
+            PyMem_Free(_children);
+            p->level--;
+            return NULL;
+        }
     }
     asdl_seq *_seq = (asdl_seq*)_Py_asdl_generic_seq_new(_n, p->arena);
     if (!_seq) {
@@ -23807,6 +23972,11 @@ _loop0_70_rule(Parser *p)
         p->mark = _mark;
         D(fprintf(stderr, "%*c%s _loop0_70[%d-%d]: %s failed!\n", p->level, ' ',
                   p->error_indicator ? "ERROR!" : "-", _mark, p->mark, "lambda_param_no_default"));
+        if (p->error_indicator) {
+            PyMem_Free(_children);
+            p->level--;
+            return NULL;
+        }
     }
     asdl_seq *_seq = (asdl_seq*)_Py_asdl_generic_seq_new(_n, p->arena);
     if (!_seq) {
@@ -23865,6 +24035,11 @@ _loop0_71_rule(Parser *p)
         p->mark = _mark;
         D(fprintf(stderr, "%*c%s _loop0_71[%d-%d]: %s failed!\n", p->level, ' ',
                   p->error_indicator ? "ERROR!" : "-", _mark, p->mark, "lambda_param_with_default"));
+        if (p->error_indicator) {
+            PyMem_Free(_children);
+            p->level--;
+            return NULL;
+        }
     }
     asdl_seq *_seq = (asdl_seq*)_Py_asdl_generic_seq_new(_n, p->arena);
     if (!_seq) {
@@ -23923,6 +24098,11 @@ _loop1_72_rule(Parser *p)
         p->mark = _mark;
         D(fprintf(stderr, "%*c%s _loop1_72[%d-%d]: %s failed!\n", p->level, ' ',
                   p->error_indicator ? "ERROR!" : "-", _mark, p->mark, "lambda_param_no_default"));
+        if (p->error_indicator) {
+            PyMem_Free(_children);
+            p->level--;
+            return NULL;
+        }
     }
     if (_n == 0 || p->error_indicator) {
         PyMem_Free(_children);
@@ -23986,6 +24166,11 @@ _loop1_73_rule(Parser *p)
         p->mark = _mark;
         D(fprintf(stderr, "%*c%s _loop1_73[%d-%d]: %s failed!\n", p->level, ' ',
                   p->error_indicator ? "ERROR!" : "-", _mark, p->mark, "lambda_param_with_default"));
+        if (p->error_indicator) {
+            PyMem_Free(_children);
+            p->level--;
+            return NULL;
+        }
     }
     if (_n == 0 || p->error_indicator) {
         PyMem_Free(_children);
@@ -24049,6 +24234,11 @@ _loop0_74_rule(Parser *p)
         p->mark = _mark;
         D(fprintf(stderr, "%*c%s _loop0_74[%d-%d]: %s failed!\n", p->level, ' ',
                   p->error_indicator ? "ERROR!" : "-", _mark, p->mark, "lambda_param_maybe_default"));
+        if (p->error_indicator) {
+            PyMem_Free(_children);
+            p->level--;
+            return NULL;
+        }
     }
     asdl_seq *_seq = (asdl_seq*)_Py_asdl_generic_seq_new(_n, p->arena);
     if (!_seq) {
@@ -24107,6 +24297,11 @@ _loop1_75_rule(Parser *p)
         p->mark = _mark;
         D(fprintf(stderr, "%*c%s _loop1_75[%d-%d]: %s failed!\n", p->level, ' ',
                   p->error_indicator ? "ERROR!" : "-", _mark, p->mark, "lambda_param_maybe_default"));
+        if (p->error_indicator) {
+            PyMem_Free(_children);
+            p->level--;
+            return NULL;
+        }
     }
     if (_n == 0 || p->error_indicator) {
         PyMem_Free(_children);
@@ -24170,6 +24365,11 @@ _loop0_76_rule(Parser *p)
         p->mark = _mark;
         D(fprintf(stderr, "%*c%s _loop0_76[%d-%d]: %s failed!\n", p->level, ' ',
                   p->error_indicator ? "ERROR!" : "-", _mark, p->mark, "fstring_format_spec"));
+        if (p->error_indicator) {
+            PyMem_Free(_children);
+            p->level--;
+            return NULL;
+        }
     }
     asdl_seq *_seq = (asdl_seq*)_Py_asdl_generic_seq_new(_n, p->arena);
     if (!_seq) {
@@ -24228,6 +24428,11 @@ _loop0_77_rule(Parser *p)
         p->mark = _mark;
         D(fprintf(stderr, "%*c%s _loop0_77[%d-%d]: %s failed!\n", p->level, ' ',
                   p->error_indicator ? "ERROR!" : "-", _mark, p->mark, "fstring_middle"));
+        if (p->error_indicator) {
+            PyMem_Free(_children);
+            p->level--;
+            return NULL;
+        }
     }
     asdl_seq *_seq = (asdl_seq*)_Py_asdl_generic_seq_new(_n, p->arena);
     if (!_seq) {
@@ -24286,6 +24491,11 @@ _loop0_78_rule(Parser *p)
         p->mark = _mark;
         D(fprintf(stderr, "%*c%s _loop0_78[%d-%d]: %s failed!\n", p->level, ' ',
                   p->error_indicator ? "ERROR!" : "-", _mark, p->mark, "tstring_format_spec"));
+        if (p->error_indicator) {
+            PyMem_Free(_children);
+            p->level--;
+            return NULL;
+        }
     }
     asdl_seq *_seq = (asdl_seq*)_Py_asdl_generic_seq_new(_n, p->arena);
     if (!_seq) {
@@ -24344,6 +24554,11 @@ _loop0_79_rule(Parser *p)
         p->mark = _mark;
         D(fprintf(stderr, "%*c%s _loop0_79[%d-%d]: %s failed!\n", p->level, ' ',
                   p->error_indicator ? "ERROR!" : "-", _mark, p->mark, "tstring_middle"));
+        if (p->error_indicator) {
+            PyMem_Free(_children);
+            p->level--;
+            return NULL;
+        }
     }
     asdl_seq *_seq = (asdl_seq*)_Py_asdl_generic_seq_new(_n, p->arena);
     if (!_seq) {
@@ -24402,6 +24617,11 @@ _loop1_80_rule(Parser *p)
         p->mark = _mark;
         D(fprintf(stderr, "%*c%s _loop1_80[%d-%d]: %s failed!\n", p->level, ' ',
                   p->error_indicator ? "ERROR!" : "-", _mark, p->mark, "(fstring | string)"));
+        if (p->error_indicator) {
+            PyMem_Free(_children);
+            p->level--;
+            return NULL;
+        }
     }
     if (_n == 0 || p->error_indicator) {
         PyMem_Free(_children);
@@ -24465,6 +24685,11 @@ _loop1_81_rule(Parser *p)
         p->mark = _mark;
         D(fprintf(stderr, "%*c%s _loop1_81[%d-%d]: %s failed!\n", p->level, ' ',
                   p->error_indicator ? "ERROR!" : "-", _mark, p->mark, "tstring"));
+        if (p->error_indicator) {
+            PyMem_Free(_children);
+            p->level--;
+            return NULL;
+        }
     }
     if (_n == 0 || p->error_indicator) {
         PyMem_Free(_children);
@@ -24537,6 +24762,11 @@ _loop0_82_rule(Parser *p)
         p->mark = _mark;
         D(fprintf(stderr, "%*c%s _loop0_82[%d-%d]: %s failed!\n", p->level, ' ',
                   p->error_indicator ? "ERROR!" : "-", _mark, p->mark, "',' display_item"));
+        if (p->error_indicator) {
+            PyMem_Free(_children);
+            p->level--;
+            return NULL;
+        }
     }
     asdl_seq *_seq = (asdl_seq*)_Py_asdl_generic_seq_new(_n, p->arena);
     if (!_seq) {
@@ -24694,6 +24924,11 @@ _loop0_85_rule(Parser *p)
         p->mark = _mark;
         D(fprintf(stderr, "%*c%s _loop0_85[%d-%d]: %s failed!\n", p->level, ' ',
                   p->error_indicator ? "ERROR!" : "-", _mark, p->mark, "',' double_starred_kvpair"));
+        if (p->error_indicator) {
+            PyMem_Free(_children);
+            p->level--;
+            return NULL;
+        }
     }
     asdl_seq *_seq = (asdl_seq*)_Py_asdl_generic_seq_new(_n, p->arena);
     if (!_seq) {
@@ -24793,6 +25028,11 @@ _loop1_87_rule(Parser *p)
         p->mark = _mark;
         D(fprintf(stderr, "%*c%s _loop1_87[%d-%d]: %s failed!\n", p->level, ' ',
                   p->error_indicator ? "ERROR!" : "-", _mark, p->mark, "for_if_clause"));
+        if (p->error_indicator) {
+            PyMem_Free(_children);
+            p->level--;
+            return NULL;
+        }
     }
     if (_n == 0 || p->error_indicator) {
         PyMem_Free(_children);
@@ -24856,6 +25096,11 @@ _loop0_88_rule(Parser *p)
         p->mark = _mark;
         D(fprintf(stderr, "%*c%s _loop0_88[%d-%d]: %s failed!\n", p->level, ' ',
                   p->error_indicator ? "ERROR!" : "-", _mark, p->mark, "('if' disjunction)"));
+        if (p->error_indicator) {
+            PyMem_Free(_children);
+            p->level--;
+            return NULL;
+        }
     }
     asdl_seq *_seq = (asdl_seq*)_Py_asdl_generic_seq_new(_n, p->arena);
     if (!_seq) {
@@ -25001,6 +25246,11 @@ _loop0_90_rule(Parser *p)
         p->mark = _mark;
         D(fprintf(stderr, "%*c%s _loop0_90[%d-%d]: %s failed!\n", p->level, ' ',
                   p->error_indicator ? "ERROR!" : "-", _mark, p->mark, "',' (starred_expression | (assignment_expression | expression !':=') !'=')"));
+        if (p->error_indicator) {
+            PyMem_Free(_children);
+            p->level--;
+            return NULL;
+        }
     }
     asdl_seq *_seq = (asdl_seq*)_Py_asdl_generic_seq_new(_n, p->arena);
     if (!_seq) {
@@ -25156,6 +25406,11 @@ _loop0_93_rule(Parser *p)
         p->mark = _mark;
         D(fprintf(stderr, "%*c%s _loop0_93[%d-%d]: %s failed!\n", p->level, ' ',
                   p->error_indicator ? "ERROR!" : "-", _mark, p->mark, "',' kwarg_or_starred"));
+        if (p->error_indicator) {
+            PyMem_Free(_children);
+            p->level--;
+            return NULL;
+        }
     }
     asdl_seq *_seq = (asdl_seq*)_Py_asdl_generic_seq_new(_n, p->arena);
     if (!_seq) {
@@ -25310,6 +25565,11 @@ _loop0_96_rule(Parser *p)
         p->mark = _mark;
         D(fprintf(stderr, "%*c%s _loop0_96[%d-%d]: %s failed!\n", p->level, ' ',
                   p->error_indicator ? "ERROR!" : "-", _mark, p->mark, "',' kwarg_or_double_starred"));
+        if (p->error_indicator) {
+            PyMem_Free(_children);
+            p->level--;
+            return NULL;
+        }
     }
     asdl_seq *_seq = (asdl_seq*)_Py_asdl_generic_seq_new(_n, p->arena);
     if (!_seq) {
@@ -25409,6 +25669,11 @@ _loop0_98_rule(Parser *p)
         p->mark = _mark;
         D(fprintf(stderr, "%*c%s _loop0_98[%d-%d]: %s failed!\n", p->level, ' ',
                   p->error_indicator ? "ERROR!" : "-", _mark, p->mark, "(',' star_target)"));
+        if (p->error_indicator) {
+            PyMem_Free(_children);
+            p->level--;
+            return NULL;
+        }
     }
     asdl_seq *_seq = (asdl_seq*)_Py_asdl_generic_seq_new(_n, p->arena);
     if (!_seq) {
@@ -25592,6 +25857,11 @@ _loop0_101_rule(Parser *p)
         p->mark = _mark;
         D(fprintf(stderr, "%*c%s _loop0_101[%d-%d]: %s failed!\n", p->level, ' ',
                   p->error_indicator ? "ERROR!" : "-", _mark, p->mark, "',' del_target"));
+        if (p->error_indicator) {
+            PyMem_Free(_children);
+            p->level--;
+            return NULL;
+        }
     }
     asdl_seq *_seq = (asdl_seq*)_Py_asdl_generic_seq_new(_n, p->arena);
     if (!_seq) {
@@ -25700,6 +25970,11 @@ _loop0_103_rule(Parser *p)
         p->mark = _mark;
         D(fprintf(stderr, "%*c%s _loop0_103[%d-%d]: %s failed!\n", p->level, ' ',
                   p->error_indicator ? "ERROR!" : "-", _mark, p->mark, "',' expression"));
+        if (p->error_indicator) {
+            PyMem_Free(_children);
+            p->level--;
+            return NULL;
+        }
     }
     asdl_seq *_seq = (asdl_seq*)_Py_asdl_generic_seq_new(_n, p->arena);
     if (!_seq) {
