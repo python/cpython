@@ -42,8 +42,11 @@ class WaitTests:
                     [CANCELLED_FUTURE, future1, future2],
                      return_when=futures.FIRST_COMPLETED)
 
-            self.assertEqual(set([future1]), done)
-            self.assertEqual(set([CANCELLED_FUTURE, future2]), not_done)
+            # CANCELLED_FUTURE is already done when wait() is entered, so
+            # wait() may return before future1 finishes; future2 is the only
+            # future that cannot be done yet.
+            self.assertIn(CANCELLED_FUTURE, done)
+            self.assertIn(future2, not_done)
         finally:
             event.set()
         future2.result()  # wait for job to finish
@@ -111,9 +114,10 @@ class WaitTests:
                     return_when=futures.FIRST_EXCEPTION)
 
             self.assertEqual(set([SUCCESSFUL_FUTURE,
+                                  CANCELLED_FUTURE,
                                   CANCELLED_AND_NOTIFIED_FUTURE,
                                   future1]), finished)
-            self.assertEqual(set([CANCELLED_FUTURE, future2]), pending)
+            self.assertEqual(set([future2]), pending)
         finally:
             event.set()
         future2.result()  # wait for job to finish
@@ -153,6 +157,21 @@ class WaitTests:
                               future1,
                               future2]), finished)
         self.assertEqual(set(), pending)
+
+    def test_cancelled_pending_future_is_done(self):
+        # gh-92001: a future in state CANCELLED is done, even if no executor
+        # has processed (and notified) the cancellation yet.
+        future = futures.Future()
+        self.assertTrue(future.cancel())
+
+        done, not_done = futures.wait([future], timeout=10)
+        self.assertEqual(set([future]), done)
+        self.assertEqual(set(), not_done)
+
+        done, not_done = futures.wait(
+                [future], return_when=futures.FIRST_COMPLETED, timeout=10)
+        self.assertEqual(set([future]), done)
+        self.assertEqual(set(), not_done)
 
     @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
     def test_timeout(self):

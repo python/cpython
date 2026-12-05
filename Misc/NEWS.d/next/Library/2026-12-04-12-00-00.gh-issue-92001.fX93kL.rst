@@ -1,0 +1,5 @@
+Fix :func:`concurrent.futures.wait` and :func:`concurrent.futures.as_completed`
+indefinitely waiting on futures that were cancelled while still pending: a
+future in state ``CANCELLED`` now counts as done, consistently with
+:meth:`concurrent.futures.Future.done`, instead of only once the executor has
+processed the cancellation.
