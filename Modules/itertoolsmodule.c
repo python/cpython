@@ -572,23 +572,34 @@ groupby_next(PyObject *op)
             Py_DECREF(tgtkey);
             Py_DECREF(currkey);
 
-            if (rcmp == -1)
+            if (rcmp == -1) {
                 return NULL;
-            else if (rcmp == 0)
-                break;
+            }
+            else if (rcmp == 0) {
+                /* __eq__ can re-enter and consume gbo->currkey; if it did,
+                   fetch the next key instead of starting a group
+                   without one. */
+                if (gbo->currkey != NULL) {
+                    break;
+                }
+            }
         }
 
         if (groupby_step(gbo) < 0)
             return NULL;
     }
-    Py_INCREF(gbo->currkey);
-    Py_XSETREF(gbo->tgtkey, gbo->currkey);
+    /* Releasing the old tgtkey can run arbitrary code that clears
+       gbo->currkey, so keep our own reference to the new key. */
+    PyObject *key = Py_NewRef(gbo->currkey);
+    Py_XSETREF(gbo->tgtkey, Py_NewRef(key));
 
-    grouper = _grouper_create(gbo, gbo->tgtkey);
-    if (grouper == NULL)
+    grouper = _grouper_create(gbo, key);
+    if (grouper == NULL) {
+        Py_DECREF(key);
         return NULL;
+    }
 
-    return _PyTuple_FromPairSteal(Py_NewRef(gbo->currkey), grouper);
+    return _PyTuple_FromPairSteal(key, grouper);
 }
 
 static PyType_Slot groupby_slots[] = {

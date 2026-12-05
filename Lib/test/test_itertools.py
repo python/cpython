@@ -786,6 +786,31 @@ class TestBasicOps(unittest.TestCase):
         items = list(grouper_iter)
         self.assertEqual(len(items), 1)
 
+    def test_groupby_reentrant_eq_consumes_currkey(self):
+        # regression test for gh-163183
+        armed = False
+
+        class Key:
+            def __init__(self, value):
+                self.value = value
+
+            def __eq__(self, other):
+                nonlocal armed
+                if armed:
+                    armed = False
+                    _, grouper = next(g)
+                    next(grouper, None)
+                    return False
+                return isinstance(other, Key) and self.value == other.value
+
+        g = itertools.groupby([Key(1), Key(2), Key(3)])
+        next(g)
+        armed = True
+        key, grouper = next(g)  # must not crash
+        self.assertEqual(key.value, 3)
+        self.assertEqual([k.value for k in grouper], [3])
+        self.assertEqual(list(g), [])
+
     def test_filter(self):
         self.assertEqual(list(filter(isEven, range(6))), [0,2,4])
         self.assertEqual(list(filter(None, [0,1,0,2,0])), [1,2])

@@ -1,0 +1,2 @@
+Fix a crash in :func:`itertools.groupby` when a key's :meth:`~object.__eq__`
+re-entrantly advances the group iterator.
