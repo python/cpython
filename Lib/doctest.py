@@ -1379,7 +1379,7 @@ class DocTestRunner:
     # DocTest Running
     #/////////////////////////////////////////////////////////////////
 
-    def __run(self, test, compileflags, out):
+    def __run(self, test, compileflags, out, original_optionflags):
         """
         Run the examples in `test`.  Write the outcome of each example
         with one of the `DocTestRunner.report_*` methods, using the
@@ -1389,10 +1389,6 @@ class DocTestRunner:
         """
         # Keep track of the number of failed, attempted, skipped examples.
         failures = attempted = skips = 0
-
-        # Save the option flags (since option directives can be used
-        # to modify them).
-        original_optionflags = self.optionflags
 
         SUCCESS, FAILURE, BOOM = range(3) # `outcome` state
 
@@ -1515,9 +1511,6 @@ class DocTestRunner:
             if failures and self.optionflags & FAIL_FAST:
                 break
 
-        # Restore the option flags (in case they were modified)
-        self.optionflags = original_optionflags
-
         # Record and return the number of failures and attempted.
         self.__record_outcome(test, failures, attempted, skips)
         return TestResults(failures, attempted, skipped=skips)
@@ -1601,7 +1594,11 @@ class DocTestRunner:
         for key in color_variables:
             color_variables[key] = os.environ.pop(key, None)
         try:
-            return self.__run(test, compileflags, out)
+            original_optionflags = self.optionflags
+            try:
+                return self.__run(test, compileflags, out, original_optionflags)
+            finally:
+                self.optionflags = original_optionflags
         finally:
             sys.stdout = save_stdout
             pdb.set_trace = save_set_trace
