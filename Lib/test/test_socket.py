@@ -3231,6 +3231,9 @@ class BasicTCPTest(SocketConnectedTest):
     def testFromFdError(self):
         # Make sure that the fromfd() duplicated socket is closed on error.
         fd = self.cli_conn.fileno()
+        # Wait for the client thread to close its socket, otherwise
+        # fd_count() can race with clientTearDown().
+        self.done.wait()
         fd_count_before = os_helper.fd_count()
 
         with self.assertRaises(TypeError):
@@ -4339,7 +4342,8 @@ class SCMRightsTest(SendrecvmsgServerTimeoutBase):
             nbytes = self.sendmsgToServer([msg])
         self.assertEqual(nbytes, len(msg))
 
-    @unittest.skipIf(is_apple, "skipping, see issue #12958")
+    @unittest.skipIf(support.is_apple_mobile, "skipping, see issue gh-57167")
+    @support.requires_mac_ver(14, 0)
     def testFDPassEmpty(self):
         # Try to pass an empty FD array.  Can receive either no array
         # or an empty array.
