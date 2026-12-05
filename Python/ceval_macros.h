@@ -354,6 +354,25 @@ static void dtrace_function_return(_PyInterpreterFrame *);
 #define ADAPTIVE_COUNTER_TRIGGERS(COUNTER) \
     backoff_counter_triggers(forge_backoff_counter((COUNTER)))
 
+#ifdef Py_GIL_DISABLED
+/* Counters are unreachable when thread-local bytecode is disabled,
+ * so there is no need to update them. */
+#define ADVANCE_ADAPTIVE_COUNTER(COUNTER) \
+    do { \
+        _Py_BackoffCounter cnt = (COUNTER); \
+        if (!backoff_counter_is_unreachable(cnt)) { \
+            (COUNTER) = advance_backoff_counter(cnt); \
+        } \
+    } while (0);
+
+#define PAUSE_ADAPTIVE_COUNTER(COUNTER) \
+    do { \
+        _Py_BackoffCounter cnt = (COUNTER); \
+        if (!backoff_counter_is_unreachable(cnt)) { \
+            (COUNTER) = pause_backoff_counter(cnt); \
+        } \
+    } while (0);
+#else
 #define ADVANCE_ADAPTIVE_COUNTER(COUNTER) \
     do { \
         (COUNTER) = advance_backoff_counter((COUNTER)); \
@@ -363,9 +382,15 @@ static void dtrace_function_return(_PyInterpreterFrame *);
     do { \
         (COUNTER) = pause_backoff_counter((COUNTER)); \
     } while (0);
+#endif
 
-#ifdef ENABLE_SPECIALIZATION
-/* Multiple threads may execute these concurrently if thread-local bytecode is
+#if defined(ENABLE_SPECIALIZATION) && defined(_Py_TIER2)
+/* The branch history is only used by the tier 2 optimizer. Don't record it
+ * otherwise: in the free-threaded build the main thread's bytecode is stored
+ * inline in the code object, so the store would cause false sharing with
+ * threads reading the code object's other fields.
+ *
+ * Multiple threads may execute these concurrently if thread-local bytecode is
  * disabled and they all execute the main copy of the bytecode. Specialization
  * is disabled in that case so the value is unused, but the RMW cycle should be
  * free of data races.
