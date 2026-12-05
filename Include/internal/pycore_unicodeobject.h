@@ -251,6 +251,9 @@ extern PyObject* _PyUnicode_FromASCII(
     const char *buffer,
     Py_ssize_t size);
 
+/* Scan actual code points, including in a partially constructed string. */
+extern Py_UCS4 _PyUnicode_ScanMaxChar(PyObject *unicode, Py_ssize_t start,
+                                     Py_ssize_t end);
 /* Compute the maximum character of the substring unicode[start:end].
    Return 127 for an empty string. */
 extern Py_UCS4 _PyUnicode_FindMaxChar (
