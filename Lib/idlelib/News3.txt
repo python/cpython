@@ -1,8 +1,197 @@
+What's New in IDLE 3.16.0
+(since 3.15.0)
+Released on 2027-10-05
+=========================
+
+
+gh-161477: Fix repr() of idlelib.redirector.WidgetRedirector and
+idlelib.redirector.OriginalCommand, which displayed a spurious
+one-element tuple.
+
+gh-159517: Fix the completion list and the call tip grabbing the focus
+on macOS with Tcl/Tk 9.1.
+
+gh-56596: Make IDLE keyboard shortcuts with ascii letters work when
+Caps Lock is on even when only one of the upper and lowercase versions
+are defined.
+
+gh-64007: IDLE no longer applies syntax coloring to the text entered
+for input() in the Shell.
+
+gh-85560: Fix IDLE failing to find the opening parenthesis when a
+continuation line inside the parentheses starts with the 'else' of a
+conditional expression or with yield.
+
+gh-75487: Fix saving a truncated number when an integer entry in the
+IDLE Settings dialog is blanked with the Backspace key.
+
+gh-74112: Ctrl-C in the IDLE Shell now interrupts blocking calls such
+as time.sleep() and socket.recv.
+
+gh-151471: Colorize the soft keyword 'type' in IDLE.
+
+gh-103089: IDLE no longer hangs when opening a file with very long
+lines. Only the first 2,000 characters of a line are colorized.
+
+gh-70331: IDLE no longer fails to start with 'python -m idlelib', and
+its user process no longer fails to start, when the current directory
+contains user files with the same names as standard library modules
+that IDLE imports, such as random.py or tkinter.py.
+
+gh-93016: Fix parsing of command line arguments in the IDLE "Run…
+Customized" dialog on Windows: backslashes are no longer treated as
+escape characters. Fix also display of the previous arguments in
+the dialog.
+
+gh-69365: The IDLE search dialogs now show a regular expression error
+below the entry instead of in a message box.
+
+gh-105689: Fix calltips, parenthesis matching, and auto-indent in the
+IDLE Shell after output containing unbalanced quotes or parentheses.
+
+gh-60402: In IDLE, Tab in a string that is not the start of a file name
+inserts a tab instead of opening the completion list.
+
+gh-68453: Fix running IDLE with the -s option together with -c, -r or
+-: the command or script now runs after the startup file, without an
+error dialog and without restarting the shell.
+
+gh-69919: IDLE now reports any exception raised by compiling code, such
+as MemoryError for too deeply nesting, instead of hanging the Shell.
+
+gh-91398: Remove the border around the IDLE Shell sidebar, which was
+drawn in the window background color and stood out with dark themes.
+
+gh-71136: Fix a hang of the IDLE Shell when code run under the debugger
+raises KeyboardInterrupt.
+
+gh-154511: Consolidate IDLE's mouse wheel handling in idlelib.util.
+wheel_event moves there from idlelib.tree and joins x11_buttons, which
+tells whether Tk reports wheel rotations to a widget as <Button-4>/
+<Button-5> events, and bind_wheel, which binds the events Tk sends.
+
+gh-156896: Stop deleting tkinter submodules when idlelib.run is imported.
+
+gh-153480: Fix IDLE failing to start when opening a file which does not
+exist yet. Fix a traceback when a file open in the IDLE editor is
+deleted by another program; IDLE now asks whether to close the window,
+save the file elsewhere, or ignore it.
+
+gh-66172: IDLE no longer fails to start when a user configuration file
+is corrupt. The unparsable file is renamed with a “.bad” suffix,
+default settings are used instead, and a warning lists the affected
+files.
+
+gh-90304: Start IDLE even when a font reports a zero width for the '0'
+character. Such a broken font caused a ZeroDivisionError; the editor
+now falls back to the configured width.
+
+gh-135511: Fix display of a NameError or AttributeError with a
+multi-line message.
+
+What's New in IDLE 3.15.0
+(since 3.14.0)
+Released on 2026-10-09
+=========================
+
+gh-158067: Fix the IDLE File Open dialog listing text files before
+Python files when opened from the Shell or an Output window.
+
+gh-75512: Output from a thread printed in the IDLE Shell while a
+statement is being entered no longer takes over the prompt of the
+statement.
+
+gh-89544: Fix IDLE hanging after Restart Shell while receiving a large
+output from the user process.
+
+gh-59568: Fix "Save As" and "Open" dialogs in IDLE for a file whose
+name starts with '~' on Windows and X11 with Tcl/Tk older than 9.
+
+gh-69004: The Debugger item of the IDLE Debug menu is now disabled
+while user code runs, like Stack Viewer.
+
+gh-93966: The highlighting of a syntax error in the IDLE Shell is now
+removed when the next statement is entered, not only when the next
+syntax error occurs.
+
+gh-75234: Fix editing help sources and key bindings in the IDLE
+Settings dialog after selecting them with the keyboard.
+
+gh-55646: Fix IDLE crash at startup when the user configuration
+contains an invalid key binding, such as <Alt-Key-up> instead of
+<Alt-Key-Up>. The invalid binding is now ignored with a warning.
+
+gh-82183: Selecting "Run... Customized" with "Restart shell" unchecked
+while Shell is running code, including waiting for an input('prompt:')
+response, now reports just once that the shell is executing, instead of
+reporting twice and restarting anyway.  Patch by Serhiy Storchaka.
+
+gh-83653: Blanking an integer entry in IDLE's Settings dialog, such as
+"Auto squeeze min lines", no longer saves an empty string as an invalid
+configuration value.
+
+gh-65339: Saving the IDLE Shell or an Output window now defaults to a
+.txt extension and lists text files before Python files, since their
+content is not Python source.
+
+gh-80504: Fill the "In files:" field of IDLE's Find in Files dialog
+with a full directory path, even for an unsaved editor or the Shell.
+In the grep output show which directory was searched.  Patch by Serhiy
+Storchaka and Claude Code.
+
+gh-134300: Omit the idlelib directory from the path of the IDLE user
+process. User code imports such as 'import help' can no longer import
+an idlelib submodule (here idlelib.help) instead of the intended
+top-level module.  Patch by Serhiy Storchaka and Claude Code.
+
+gh-89360: Fix a rare crash in the IDLE editor when the completion window
+is closed: deleting a key binding for a sequence that is not bound to
+the virtual event is now ignored instead of raising a ValueError.
+
+gh-71956: Fix Replace All in the IDLE editor's Replace dialog when the
+search direction is Up and "Wrap around" is off: it now replaces all
+matches above the current position instead of only the first one.
+
+gh-152728: Move functions run.fix_scaling, editor.fixwordbreaks
+(as 'fix_word_breaks') and pyshell.fix_x11_paste to module util.
+Patch by Terry J. Reedy.
+
+gh-66331: Set the WM_CLASS window property of IDLE's windows to Idle on
+X11, so that window managers group and label them correctly, instead of
+using the default Toplevel.
+
+gh-85320: IDLE now reads and writes its configuration files and the
+breakpoints file using UTF-8 instead of the locale encoding.
+Files with non-ASCII characters and non-UTF-8 encoding may need
+to be opened in an editor and resaved with UTF-8 encoding.
+
+bpo-6699: Warn the user if a file will be overwritten when saving.
+
+gh-94523: Detect file if modified at local disk and prompt to ask
+refresh. Patch by Shixian Li.
+
+gh-139551: Support rendering BaseExceptionGroup in IDLE.
+
+gh-89520: Make IDLE extension configuration look at user config files,
+allowing user-installed extensions to have settings and key bindings
+defined in ~/.idlerc.
+
+gh-143774: Better explain the operation of Format / Format Paragraph.
+Patch by Terry J. Reedy.
+
+gh-96491: Deduplicate version number in IDLE shell title bar after
+saving to a file.
+
+gh-139742: Colorize t-string prefixes for template strings in IDLE,
+as done for f-string prefixes.  Patch by Anuradha Agrawal.
+
 What's New in IDLE 3.14.0
 (since 3.13.0)
 Released on 2025-10-07
 =========================
 
+gh-129873: Simplify displaying the IDLE doc by only copying the text
+section of idle.html to idlelib/help.html. Patch by Stan Ulbrych.
 
 gh-112936: IDLE - Include Shell menu in single-process mode,
 though with Restart Shell and View Last Restart disabled.
@@ -25,9 +214,6 @@ Released on 2024-10-07
 =========================
 
 gh-120104: Fix padding in config and search dialog windows in IDLE.
-
-gh-129873: Simplify displaying the IDLE doc by only copying the text
-section of idle.html to idlelib/help.html. Patch by Stan Ulbrych.
 
 gh-120083: Add explicit black IDLE Hovertip foreground color needed for
 recent macOS. Fixes Sonoma showing unreadable white on pale yellow.

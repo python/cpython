@@ -13,9 +13,9 @@ the most common way of invoking the import machinery, but it is not the only
 way.  Functions such as :func:`importlib.import_module` and built-in
 :func:`__import__` can also be used to invoke the import machinery.
 
-The :keyword:`import` statement combines two operations; it searches for the
-named module, then it binds the results of that search to a name in the local
-scope.  The search operation of the :keyword:`!import` statement is defined as
+An eager :keyword:`import` statement performs two operations.
+It searches for the named module, then binds the result to a name in the local
+scope. The search operation of the :keyword:`!import` statement is defined as
 a call to the :func:`__import__` function, with the appropriate arguments.
 The return value of :func:`__import__` is used to perform the name
 binding operation of the :keyword:`!import` statement.  See the
@@ -28,8 +28,8 @@ such as the importing of parent packages, and the updating of various caches
 (including :data:`sys.modules`), only the :keyword:`import` statement performs
 a name binding operation.
 
-When an :keyword:`import` statement is executed, the standard builtin
-:func:`__import__` function is called. Other mechanisms for invoking the
+When an eager :keyword:`import` statement executes, Python calls the standard
+built-in :func:`__import__` function. Other mechanisms for invoking the
 import system (such as :func:`importlib.import_module`) may choose to bypass
 :func:`__import__` and use their own solutions to implement import semantics.
 
@@ -45,6 +45,13 @@ described in the sections below.
    of :pep:`302`. There is no longer any implicit import machinery - the full
    import system is exposed through :data:`sys.meta_path`. In addition,
    native namespace package support has been implemented (see :pep:`420`).
+
+With :ref:`lazy imports <lazy-imports>`, an import statement can bind a proxy
+before the module search and execution occur. The first use of the imported
+name resolves the proxy through the import system.
+The sections below describe the module search and execution at that point.
+Direct calls to :func:`__import__` and :func:`importlib.import_module`
+remain eager in both lazy import modes.
 
 
 :mod:`importlib`
@@ -122,6 +129,12 @@ Importing ``parent.one`` will implicitly execute ``parent/__init__.py`` and
 ``parent.three`` will execute ``parent/two/__init__.py`` and
 ``parent/three/__init__.py`` respectively.
 
+A subdirectory inside a regular package that does not contain an
+``__init__.py`` file is treated as an implicit
+:ref:`namespace package <reference-namespace-package>` (a "namespace
+subpackage") rooted in that parent.  See :pep:`420` for the underlying
+specification.
+
 
 .. _reference-namespace-package:
 
@@ -152,6 +165,12 @@ each one is provided by a different portion.  Thus ``parent/one`` may not be
 physically located next to ``parent/two``.  In this case, Python will create a
 namespace package for the top-level ``parent`` package whenever it or one of
 its subpackages is imported.
+
+Namespace packages may also be nested inside a regular package.  When the
+import system searches a regular package's ``__path__`` and encounters a
+subdirectory that does not contain an ``__init__.py`` file, that
+subdirectory becomes a :term:`portion` contributing to a namespace
+subpackage of the enclosing regular package.
 
 See also :pep:`420` for the namespace package specification.
 
@@ -244,6 +263,8 @@ import machinery.
    In previous versions of Python, finders returned :term:`loaders <loader>`
    directly, whereas now they return module specs which *contain* loaders.
    Loaders are still used during import but have fewer responsibilities.
+
+.. _import-hooks:
 
 Import hooks
 ------------
@@ -359,21 +380,16 @@ of what happens during the loading portion of import::
     if spec.loader is None:
         # unsupported
         raise ImportError
-    if spec.origin is None and spec.submodule_search_locations is not None:
-        # namespace package
-        sys.modules[spec.name] = module
-    elif not hasattr(spec.loader, 'exec_module'):
-        module = spec.loader.load_module(spec.name)
-    else:
-        sys.modules[spec.name] = module
+
+    sys.modules[spec.name] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
         try:
-            spec.loader.exec_module(module)
-        except BaseException:
-            try:
-                del sys.modules[spec.name]
-            except KeyError:
-                pass
-            raise
+            del sys.modules[spec.name]
+        except KeyError:
+            pass
+        raise
     return sys.modules[spec.name]
 
 Note the following details:
@@ -408,7 +424,10 @@ Note the following details:
 .. versionchanged:: 3.4
    The import system has taken over the boilerplate responsibilities of
    loaders.  These were previously performed by the
-   :meth:`importlib.abc.Loader.load_module` method.
+   ``importlib.abc.Loader.load_module`` method.
+
+.. versionchanged:: 3.15
+    The ``load_module`` method is no longer used.
 
 Loaders
 -------
@@ -443,7 +462,7 @@ import machinery will create the new module itself.
    The :meth:`~importlib.abc.Loader.create_module` method of loaders.
 
 .. versionchanged:: 3.4
-   The :meth:`~importlib.abc.Loader.load_module` method was replaced by
+   The ``importlib.abc.Loader.load_module`` method was replaced by
    :meth:`~importlib.abc.Loader.exec_module` and the import
    machinery assumed all the boilerplate responsibilities of loading.
 
@@ -655,6 +674,15 @@ shared libraries (e.g. ``.so`` files). When supported by the :mod:`zipimport`
 module in the standard library, the default path entry finders also handle
 loading all of these file types (other than shared libraries) from zipfiles.
 
+Within a single :term:`path entry`, the default path entry finders check for a
+:term:`regular package` first, then for extension modules, then for source
+files, and finally for bytecode files. For example, if the same directory
+contains both ``spam/__init__.py`` and ``spam.py``, ``import spam`` will
+import the package from ``spam/__init__.py``. A directory without an
+``__init__.py`` file is treated as a :term:`namespace package` portion only if
+no matching module is found. Note that this does not override the order of the
+:term:`import path`.
+
 Path entries need not be limited to file system locations.  They can refer to
 URLs, database queries, or any other location that can be specified as a
 string.
@@ -834,9 +862,7 @@ entirely with a custom meta path hook.
 
 If it is acceptable to only alter the behaviour of import statements
 without affecting other APIs that access the import system, then replacing
-the builtin :func:`__import__` function may be sufficient. This technique
-may also be employed at the module level to only alter the behaviour of
-import statements within that module.
+the builtin :func:`__import__` function may be sufficient.
 
 To selectively prevent the import of some modules from a hook early on the
 meta path (rather than disabling the standard import system entirely),

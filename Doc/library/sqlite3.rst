@@ -4,8 +4,6 @@
 .. module:: sqlite3
    :synopsis: A DB-API 2.0 implementation using SQLite 3.x.
 
-.. sectionauthor:: Gerhard Häring <gh@ghaering.de>
-
 **Source code:** :source:`Lib/sqlite3/`
 
 .. Make sure we always doctest the tutorial with an empty database.
@@ -31,7 +29,9 @@ PostgreSQL or Oracle.
 
 The :mod:`!sqlite3` module was written by Gerhard Häring.  It provides an SQL interface
 compliant with the DB-API 2.0 specification described by :pep:`249`, and
-requires SQLite 3.15.2 or newer.
+requires the third-party `SQLite <https://sqlite.org/>`_ library.
+
+.. include:: ../includes/optional-module.rst
 
 This document includes four main sections:
 
@@ -55,7 +55,7 @@ This document includes four main sections:
       PEP written by Marc-André Lemburg.
 
 
-.. We use the following practises for SQL code:
+.. We use the following practices for SQL code:
    - UPPERCASE for keywords
    - snake_case for schema
    - single quotes for string literals
@@ -289,7 +289,7 @@ Module functions
        Set it to any combination (using ``|``, bitwise or) of
        :const:`PARSE_DECLTYPES` and :const:`PARSE_COLNAMES`
        to enable this.
-       Column names takes precedence over declared types if both flags are set.
+       Column names take precedence over declared types if both flags are set.
        By default (``0``), type detection is disabled.
 
    :param isolation_level:
@@ -443,9 +443,9 @@ Module constants
    .. code-block:: sql
 
       CREATE TABLE test(
-         i integer primary key,  ! will look up a converter named "integer"
-         p point,                ! will look up a converter named "point"
-         n number(10)            ! will look up a converter named "number"
+         i integer primary key,  -- will look up a converter named "integer"
+         p point,                -- will look up a converter named "point"
+         n number(10)            -- will look up a converter named "number"
        )
 
    This flag may be combined with :const:`PARSE_COLNAMES` using the ``|``
@@ -453,8 +453,9 @@ Module constants
 
    .. note::
 
-      Generated fields (for example ``MAX(p)``) are returned as :class:`str`.
-      Use :const:`!PARSE_COLNAMES` to enforce types for such queries.
+      Expressions such as ``MAX(p)`` have no declared type, so their results use
+      the :ref:`default type conversions <sqlite3-types>`.
+      Use :const:`!PARSE_COLNAMES` to specify a converter for such expressions.
 
 .. data:: PARSE_COLNAMES
 
@@ -467,7 +468,7 @@ Module constants
 
    .. code-block:: sql
 
-      SELECT MAX(p) as "p [point]" FROM test;  ! will look up converter "point"
+      SELECT MAX(p) as "p [point]" FROM test;  -- will look up converter "point"
 
    This flag may be combined with :const:`PARSE_DECLTYPES` using the ``|``
    (bitwise or) operator.
@@ -498,14 +499,40 @@ Module constants
 
       The ``named`` DB-API parameter style is also supported.
 
+.. data:: SQLITE_VERSION
+
+   The version string of the SQLite library that was used for building
+   the module.
+   This may be different from the SQLite library actually used at runtime,
+   which is available as :const:`sqlite_version`.
+
+   .. versionadded:: 3.16
+
 .. data:: sqlite_version
 
    Version number of the runtime SQLite library as a :class:`string <str>`.
 
+.. data:: SQLITE_VERSION_INFO
+
+   A named tuple containing the three components of the SQLite library
+   version that was used for building the module:
+   *major*, *minor*, and *patch*.
+   All values are integers.
+   The components can also be accessed by name,
+   so ``sqlite3.SQLITE_VERSION_INFO[0]`` is equivalent to
+   ``sqlite3.SQLITE_VERSION_INFO.major`` and so on.
+   This may be different from the SQLite library actually used at runtime,
+   which is available as :const:`sqlite_version_info`.
+
+   .. versionadded:: 3.16
+
 .. data:: sqlite_version_info
 
-   Version number of the runtime SQLite library as a :class:`tuple` of
-   :class:`integers <int>`.
+   A named tuple containing the version of the runtime SQLite library,
+   with the same fields as :const:`SQLITE_VERSION_INFO`.
+
+   .. versionchanged:: 3.16
+      It is now a named tuple.
 
 .. data:: SQLITE_KEYWORDS
 
@@ -514,7 +541,7 @@ Module constants
    This constant is only available if Python was compiled with SQLite
    3.24.0 or greater.
 
-   .. versionadded:: next
+   .. versionadded:: 3.15
 
 .. data:: threadsafety
 
@@ -620,7 +647,7 @@ Connection objects
       supplied, this must be a :term:`callable` returning
       an instance of :class:`Cursor` or its subclasses.
 
-   .. method:: blobopen(table, column, row, /, *, readonly=False, name="main")
+   .. method:: blobopen(table, column, rowid, /, *, readonly=False, name="main")
 
       Open a :class:`Blob` handle to an existing
       :abbr:`BLOB (Binary Large OBject)`.
@@ -631,8 +658,8 @@ Connection objects
       :param str column:
           The name of the column where the blob is located.
 
-      :param str row:
-          The name of the row where the blob is located.
+      :param int rowid:
+          The row id where the blob is located.
 
       :param bool readonly:
           Set to ``True`` if the blob should be opened without write
@@ -820,7 +847,7 @@ Connection objects
           * ``finalize()``: Return the final result of the aggregate as
             :ref:`a type natively supported by SQLite <sqlite3-types>`.
 
-          The number of arguments that the ``step()`` and ``value()`` methods
+          The number of arguments that the ``step()`` and ``inverse()`` methods
           must accept is controlled by *num_params*.
 
           Set to ``None`` to remove an existing SQL aggregate window function.
@@ -1160,8 +1187,8 @@ Connection objects
           ``ATTACH DATABASE`` SQL statement.
 
       :param float sleep:
-          The number of seconds to sleep between successive attempts
-          to back up remaining pages.
+          The number of seconds to wait before retrying a backup step
+          when the database is busy or locked.
 
       Example 1, copy an existing database into another:
 
@@ -1381,8 +1408,7 @@ Connection objects
       This read-only attribute corresponds to the low-level SQLite
       `autocommit mode`_.
 
-      ``True`` if a transaction is active (there are uncommitted changes),
-      ``False`` otherwise.
+      ``True`` if a transaction is active, ``False`` otherwise.
 
       .. versionadded:: 3.2
 
@@ -1417,6 +1443,9 @@ Connection objects
 
       See :ref:`sqlite3-howto-row-factory` for more details.
 
+      .. versionchanged:: 3.16
+         Deleting the ``row_factory`` attribute is no longer allowed.
+
    .. attribute:: text_factory
 
       A :term:`callable` that accepts a :class:`bytes` parameter
@@ -1425,6 +1454,9 @@ Connection objects
       By default, this attribute is set to :class:`str`.
 
       See :ref:`sqlite3-howto-encoding` for more details.
+
+      .. versionchanged:: 3.16
+         Deleting the ``text_factory`` attribute is no longer allowed.
 
    .. attribute:: total_changes
 
@@ -1611,6 +1643,9 @@ Cursor objects
       If the *size* parameter is used, then it is best for it to retain the same
       value from one :meth:`fetchmany` call to the next.
 
+      .. versionchanged:: 3.15
+         Negative *size* values are rejected by raising :exc:`ValueError`.
+
    .. method:: fetchall()
 
       Return all (remaining) rows of a query result as a :class:`list`.
@@ -1637,6 +1672,9 @@ Cursor objects
 
       Read/write attribute that controls the number of rows returned by :meth:`fetchmany`.
       The default value is 1 which means a single row would be fetched per call.
+
+      .. versionchanged:: 3.15
+         Negative values are rejected by raising :exc:`ValueError`.
 
    .. attribute:: connection
 
@@ -1703,6 +1741,9 @@ Cursor objects
 
       See :ref:`sqlite3-howto-row-factory` for more details.
 
+      .. versionchanged:: 3.16
+         Deleting the ``row_factory`` attribute is no longer allowed.
+
 
 .. The sqlite3.Row example used to be a how-to. It has now been incorporated
    into the Row reference. We keep the anchor here in order not to break
@@ -1744,6 +1785,10 @@ Blob objects
 .. class:: Blob
 
    .. versionadded:: 3.11
+
+   .. versionchanged:: 3.16
+      :class:`Blob` now supports negative-step slices
+      (e.g. ``blob[9:0:-2]``) for both reading and writing.
 
    A :class:`Blob` instance is a :term:`file-like object`
    that can read and write data in an SQLite :abbr:`BLOB (Binary Large OBject)`.
@@ -2127,7 +2172,7 @@ The coordinate pair will be stored as a text string in the database,
 using a semicolon to separate the coordinates.
 This can be implemented by adding a ``__conform__(self, protocol)``
 method which returns the adapted value.
-The object passed to *protocol* will be of type :class:`PrepareProtocol`.
+The parameter *protocol* will be :class:`PrepareProtocol`.
 
 .. testcode::
 
@@ -2279,7 +2324,7 @@ This section shows recipes for common adapters and converters.
 
 .. testcode::
 
-   import datetime
+   import datetime as dt
    import sqlite3
 
    def adapt_date_iso(val):
@@ -2294,21 +2339,21 @@ This section shows recipes for common adapters and converters.
        """Adapt datetime.datetime to Unix timestamp."""
        return int(val.timestamp())
 
-   sqlite3.register_adapter(datetime.date, adapt_date_iso)
-   sqlite3.register_adapter(datetime.datetime, adapt_datetime_iso)
-   sqlite3.register_adapter(datetime.datetime, adapt_datetime_epoch)
+   sqlite3.register_adapter(dt.date, adapt_date_iso)
+   sqlite3.register_adapter(dt.datetime, adapt_datetime_iso)
+   sqlite3.register_adapter(dt.datetime, adapt_datetime_epoch)
 
    def convert_date(val):
        """Convert ISO 8601 date to datetime.date object."""
-       return datetime.date.fromisoformat(val.decode())
+       return dt.date.fromisoformat(val.decode())
 
    def convert_datetime(val):
        """Convert ISO 8601 datetime to datetime.datetime object."""
-       return datetime.datetime.fromisoformat(val.decode())
+       return dt.datetime.fromisoformat(val.decode())
 
    def convert_timestamp(val):
        """Convert Unix epoch timestamp to datetime.datetime object."""
-       return datetime.datetime.fromtimestamp(int(val))
+       return dt.datetime.fromtimestamp(int(val))
 
    sqlite3.register_converter("date", convert_date)
    sqlite3.register_converter("datetime", convert_datetime)
@@ -2317,17 +2362,17 @@ This section shows recipes for common adapters and converters.
 .. testcode::
    :hide:
 
-   dt = datetime.datetime(2019, 5, 18, 15, 17, 8, 123456)
+   when = dt.datetime(2019, 5, 18, 15, 17, 8, 123456)
 
-   assert adapt_date_iso(dt.date()) == "2019-05-18"
-   assert convert_date(b"2019-05-18") == dt.date()
+   assert adapt_date_iso(when.date()) == "2019-05-18"
+   assert convert_date(b"2019-05-18") == when.date()
 
-   assert adapt_datetime_iso(dt) == "2019-05-18T15:17:08.123456"
-   assert convert_datetime(b"2019-05-18T15:17:08.123456") == dt
+   assert adapt_datetime_iso(when) == "2019-05-18T15:17:08.123456"
+   assert convert_datetime(b"2019-05-18T15:17:08.123456") == when
 
    # Using current time as fromtimestamp() returns local date/time.
    # Dropping microseconds as adapt_datetime_epoch truncates fractional second part.
-   now = datetime.datetime.now().replace(microsecond=0)
+   now = dt.datetime.now().replace(microsecond=0)
    current_timestamp = int(now.timestamp())
 
    assert adapt_datetime_epoch(now) == current_timestamp
@@ -2398,7 +2443,7 @@ or if :attr:`~Connection.autocommit` is ``True``,
 the context manager does nothing.
 
 .. note::
-   The context manager neither implicitly opens a new transaction
+   The context manager neither implicitly opens a new transaction on entry
    nor closes the connection. If you need a closing context manager, consider
    using :meth:`contextlib.closing`.
 
@@ -2446,8 +2491,8 @@ Some useful URI tricks include:
    OperationalError: attempt to write a readonly database
    >>> con.close()
 
-* Do not implicitly create a new database file if it does not already exist;
-  will raise :exc:`~sqlite3.OperationalError` if unable to create a new file:
+* Open an existing database in read/write mode.
+  If the file does not exist, :func:`connect` raises :exc:`OperationalError`:
 
 .. doctest::
 

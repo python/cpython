@@ -7,7 +7,7 @@ Classes
 Classes provide a means of bundling data and functionality together.  Creating
 a new class creates a new *type* of object, allowing new *instances* of that
 type to be made.  Each class instance can have attributes attached to it for
-maintaining its state.  Class instances can also have methods (defined by its
+maintaining its state.  Class instances can also have methods (defined by their
 class) for modifying its state.
 
 Compared with other programming languages, Python's class mechanism adds classes
@@ -73,7 +73,7 @@ implemented as Python dictionaries, but that's normally not noticeable in any
 way (except for performance), and it may change in the future.  Examples of
 namespaces are: the set of built-in names (containing functions such as :func:`abs`, and
 built-in exception names); the global names in a module; and the local names in
-a function invocation.  In a sense the set of attributes of an object also form
+a function invocation.  In a sense the set of attributes of an object also forms
 a namespace.  The important thing to know about namespaces is that there is
 absolutely no relation between names in different namespaces; for instance, two
 different modules may both define a function ``maximize`` without confusion ---
@@ -229,7 +229,7 @@ The simplest form of class definition looks like this::
        .
        <statement-N>
 
-Class definitions, like function definitions (:keyword:`def` statements) must be
+Class definitions, like function definitions (:keyword:`def` statements), must be
 executed before they have any effect.  (You could conceivably place a class
 definition in a branch of an :keyword:`if` statement, or inside a function.)
 
@@ -420,7 +420,7 @@ of the class::
     'Buddy'
 
 As discussed in :ref:`tut-object`, shared data can have possibly surprising
-effects with involving :term:`mutable` objects such as lists and dictionaries.
+effects involving :term:`mutable` objects such as lists and dictionaries.
 For example, the *tricks* list in the following code should not be used as a
 class variable because just a single list would be shared by all *Dog*
 instances::
@@ -642,7 +642,7 @@ attributes inherited from a parent class as depth-first, left-to-right, not
 searching twice in the same class where there is an overlap in the hierarchy.
 Thus, if an attribute is not found in :class:`!DerivedClassName`, it is searched
 for in :class:`!Base1`, then (recursively) in the base classes of :class:`!Base1`,
-and if it was not found there, it was searched for in :class:`!Base2`, and so on.
+and if it is not found there, it is searched for in :class:`!Base2`, and so on.
 
 In fact, it is slightly more complex than that; the method resolution order
 changes dynamically to support cooperative calls to :func:`super`.  This
@@ -889,8 +889,8 @@ compact is that the :meth:`~iterator.__iter__` and :meth:`~generator.__next__` m
 are created automatically.
 
 Another key feature is that the local variables and execution state are
-automatically saved between calls.  This made the function easier to write and
-much more clear than an approach using instance variables like ``self.index``
+automatically saved between calls.  This makes the function easier to write and
+much clearer than an approach using instance variables like ``self.index``
 and ``self.data``.
 
 In addition to automatic method creation and saving program state, when
@@ -929,6 +929,25 @@ Examples::
    >>> list(data[i] for i in range(len(data)-1, -1, -1))
    ['f', 'l', 'o', 'g']
 
+   >>> x = [[1,2,3], [], [4, 5]]
+   >>> g = (*i for i in x)
+   >>> list(g)
+   [1, 2, 3, 4, 5]
+
+In most cases, generator expressions must be wrapped in parentheses.  As a
+special case, however, when provided as the sole argument to a function (as in
+the examples involving ``sum``, ``set``, ``max``, and ``list`` above), the
+generator expression does not need to be wrapped in an additional set of
+parentheses.  That is to say, the following two pieces of code are semantically
+equivalent::
+
+   >>> f(x for x in y)
+   >>> f((x for x in y))
+
+as are the following::
+
+   >>> f(*x for x in y)
+   >>> f((*x for x in y))
 
 
 .. rubric:: Footnotes

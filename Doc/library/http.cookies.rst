@@ -4,14 +4,11 @@
 .. module:: http.cookies
    :synopsis: Support for HTTP state management (cookies).
 
-.. moduleauthor:: Timothy O'Malley <timo@alum.mit.edu>
-.. sectionauthor:: Moshe Zadka <moshez@zadka.site.co.il>
-
 **Source code:** :source:`Lib/http/cookies.py`
 
 --------------
 
-The :mod:`http.cookies` module defines classes for abstracting the concept of
+The :mod:`!http.cookies` module defines classes for abstracting the concept of
 cookies, an HTTP state management mechanism. It supports both simple string-only
 cookies, and provides an abstraction for having any serializable data-type as
 cookie value.
@@ -28,10 +25,8 @@ The character set, :data:`string.ascii_letters`, :data:`string.digits` and
 in a cookie name (as :attr:`~Morsel.key`).
 
 .. versionchanged:: 3.3
-   Allowed '``:``' as a valid cookie name character.
+   Allowed ':' as a valid cookie name character.
 
-.. versionchanged:: next
-   Allowed '``"``' as a valid cookie value character.
 
 .. note::
 
@@ -67,7 +62,7 @@ in a cookie name (as :attr:`~Morsel.key`).
 
    Module :mod:`http.cookiejar`
       HTTP cookie handling for web *clients*.  The :mod:`http.cookiejar` and
-      :mod:`http.cookies` modules do not depend on each other.
+      :mod:`!http.cookies` modules do not depend on each other.
 
    :rfc:`2109` - HTTP State Management Mechanism
       This is the state management specification implemented by this module.
@@ -111,6 +106,12 @@ Cookie Objects
    supports JavaScript, will act the same as if the HTTP headers was sent.
 
    The meaning for *attrs* is the same as in :meth:`output`.
+
+   .. deprecated-removed:: 3.15 3.19
+      This method generates a JavaScript snippet to set cookies in the browser,
+      which is no longer considered a standard or recommended approach.
+      Use :meth:`~http.cookies.BaseCookie.output` instead to generate HTTP
+      headers.
 
 
 .. method:: BaseCookie.load(rawdata)
@@ -162,7 +163,7 @@ Morsel Objects
    that the cookie was first set in. For this to be accepted by the user agent,
    you **must** also set ``Secure``.
 
-   In addition, it is recommended to use the ``__Host`` prefix when setting
+   In addition, it is recommended to use the ``__Host-`` prefix when setting
    partitioned cookies to make them bound to the hostname and not the
    registrable domain. Read
    `CHIPS (Cookies Having Independent Partitioned State)`_
@@ -187,6 +188,11 @@ Morsel Objects
    .. versionchanged:: 3.14
       Added support for the :attr:`partitioned` attribute.
 
+   .. versionchanged:: next
+      :meth:`!__setitem__` and :meth:`!__ior__` now raise :exc:`CookieError` if
+      a value string for any attribute except :attr:`comment` contains the
+      reserved separator character ``;``. (If :attr:`comment` contains ``;``
+      it will be escaped in the output.)
 
 .. attribute:: Morsel.value
 
@@ -228,6 +234,12 @@ Morsel Objects
 
    The meaning for *attrs* is the same as in :meth:`output`.
 
+   .. deprecated-removed:: 3.15 3.19
+      This method generates a JavaScript snippet to set cookies in the browser,
+      which is no longer considered a standard or recommended approach.
+      Use :meth:`~http.cookies.Morsel.output` instead to generate HTTP
+      headers.
+
 
 .. method:: Morsel.OutputString(attrs=None)
 
@@ -246,6 +258,10 @@ Morsel Objects
    .. versionchanged:: 3.5
       an error is raised for invalid keys.
 
+   .. versionchanged:: next
+      :exc:`CookieError` is now raised if a value string for any attribute
+      except :attr:`comment` contains the reserved separator character ``;``.
+      (If :attr:`comment` contains ``;`` it will be escaped in the output.)
 
 .. method:: Morsel.copy(value)
 
@@ -260,13 +276,17 @@ Morsel Objects
    Raise an error if key is not a valid :rfc:`2109` attribute, otherwise
    behave the same as :meth:`dict.setdefault`.
 
+   .. versionchanged:: next
+      :exc:`CookieError` is now raised if the value string for any attribute
+      except :attr:`comment` contains the reserved separator character ``;``.
+      (If :attr:`comment` contains ``;`` it will be escaped in the output.)
 
 .. _cookie-example:
 
 Example
 -------
 
-The following example demonstrates how to use the :mod:`http.cookies` module.
+The following example demonstrates how to use the :mod:`!http.cookies` module.
 
 .. doctest::
    :options: +NORMALIZE_WHITESPACE
@@ -294,9 +314,9 @@ The following example demonstrates how to use the :mod:`http.cookies` module.
    Set-Cookie: chips=ahoy
    Set-Cookie: vienna=finger
    >>> C = cookies.SimpleCookie()
-   >>> C.load('keebler="E=everybody; L=\\"Loves\\"; fudge=\\012;";')
+   >>> C.load('keebler="E=everybody; L=\\"Loves\\"; fudge=;";')
    >>> print(C)
-   Set-Cookie: keebler="E=everybody; L=\"Loves\"; fudge=\012;"
+   Set-Cookie: keebler="E=everybody; L=\"Loves\"; fudge=;"
    >>> C = cookies.SimpleCookie()
    >>> C["oreo"] = "doublestuff"
    >>> C["oreo"]["path"] = "/"
@@ -316,10 +336,3 @@ The following example demonstrates how to use the :mod:`http.cookies` module.
    >>> print(C)
    Set-Cookie: number=7
    Set-Cookie: string=seven
-   >>> import json
-   >>> C = cookies.SimpleCookie()
-   >>> C.load(f'cookies=7; mixins="{json.dumps({"chips": "dark chocolate"})}"; state=gooey')
-   >>> print(C)
-   Set-Cookie: cookies=7
-   Set-Cookie: mixins="{"chips": "dark chocolate"}"
-   Set-Cookie: state=gooey
