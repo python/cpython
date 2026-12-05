@@ -1848,25 +1848,25 @@ typedef struct {
 Py_LOCAL_INLINE(void)
 sortslice_copy(sortslice *s1, Py_ssize_t i, sortslice *s2, Py_ssize_t j)
 {
-    s1->keys[i] = s2->keys[j];
+    FT_ATOMIC_STORE_PTR_RELAXED(s1->keys[i], s2->keys[j]);
     if (s1->values != NULL)
-        s1->values[i] = s2->values[j];
+        FT_ATOMIC_STORE_PTR_RELAXED(s1->values[i], s2->values[j]);
 }
 
 Py_LOCAL_INLINE(void)
 sortslice_copy_incr(sortslice *dst, sortslice *src)
 {
-    *dst->keys++ = *src->keys++;
+    FT_ATOMIC_STORE_PTR_RELAXED(*dst->keys++, *src->keys++);
     if (dst->values != NULL)
-        *dst->values++ = *src->values++;
+        FT_ATOMIC_STORE_PTR_RELAXED(*dst->values++, *src->values++);
 }
 
 Py_LOCAL_INLINE(void)
 sortslice_copy_decr(sortslice *dst, sortslice *src)
 {
-    *dst->keys-- = *src->keys--;
+    FT_ATOMIC_STORE_PTR_RELAXED(*dst->keys--, *src->keys--);
     if (dst->values != NULL)
-        *dst->values-- = *src->values--;
+        FT_ATOMIC_STORE_PTR_RELAXED(*dst->values--, *src->values--);
 }
 
 
@@ -2110,13 +2110,13 @@ binarysort(MergeState *ms, const sortslice *ss, Py_ssize_t n, Py_ssize_t ok)
            usually moving many slots. Years later: under Visual Studio 2022,
            memmove seems just slightly slower than doing it "by hand". */
         for (M = ok; M > L; --M)
-            a[M] = a[M - 1];
-        a[L] = pivot;
+            FT_ATOMIC_STORE_PTR_RELAXED(a[M], a[M - 1]);
+        FT_ATOMIC_STORE_PTR_RELAXED(a[L], pivot);
         if (has_values) {
             pivot = v[ok];
             for (M = ok; M > L; --M)
-                v[M] = v[M - 1];
-            v[L] = pivot;
+                FT_ATOMIC_STORE_PTR_RELAXED(v[M], v[M - 1]);
+            FT_ATOMIC_STORE_PTR_RELAXED(v[L], pivot);
         }
     }
 #endif // pick binary or regular insertion sort
