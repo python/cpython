@@ -1,0 +1,5 @@
+Fix quadratic-time cost in :mod:`urllib.robotparser` when groups that
+repeat a ``User-agent:`` line are merged, and when many user agents of one
+group also have their own groups. A group for a user agent now also merges
+with a group that spells it in different case for product tokens with a
+version, such as ``FooBot/1.0``.
