@@ -112,6 +112,30 @@ class FunctionCalls(unittest.TestCase):
                     pass
         # BOOM!
 
+    def test_keywords_matched_by_value(self):
+        # Keywords are matched to the parameter names by value: a keyword
+        # need not be the interned string that names the parameter.
+        def f(spam, /, eggs, *, ham=0, **kwargs):
+            return spam, eggs, ham, kwargs
+
+        class Str(str):
+            pass
+
+        for cls in (str, Str):
+            with self.subTest(cls=cls):
+                # Not interned.
+                spam = cls(''.join(['sp', 'am']))
+                eggs = cls(''.join(['eg', 'gs']))
+                ham = cls(''.join(['h', 'am']))
+                other = cls(''.join(['ot', 'her']))
+                self.assertEqual(f(1, **{eggs: 2, ham: 3, spam: 4, other: 5}),
+                                 (1, 2, 3, {'spam': 4, 'other': 5}))
+                with self.assertRaisesRegex(TypeError, "multiple values"):
+                    f(1, 2, **{eggs: 3})
+        # Interned.
+        self.assertEqual(f(1, **{'eggs': 2, 'ham': 3, 'spam': 4, 'other': 5}),
+                         (1, 2, 3, {'spam': 4, 'other': 5}))
+
 
 @cpython_only
 class CFunctionCallsErrorMessages(unittest.TestCase):

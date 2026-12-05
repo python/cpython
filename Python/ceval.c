@@ -1870,15 +1870,19 @@ initialize_locals(PyThreadState *tstate, PyFunctionObject *func,
                 }
             }
 
-            /* Slow fallback, just in case */
-            for (j = co->co_posonlyargcount; j < total_args; j++) {
-                PyObject *varname = co_varnames[j];
-                int cmp = PyObject_RichCompareBool( keyword, varname, Py_EQ);
-                if (cmp > 0) {
-                    goto kw_found;
-                }
-                else if (cmp < 0) {
-                    goto kw_fail;
+            /* Slow fallback, just in case.  Parameter names are interned,
+               so an interned keyword that the loop above did not find
+               cannot be equal to any of them. */
+            if (!PyUnicode_CHECK_INTERNED(keyword)) {
+                for (j = co->co_posonlyargcount; j < total_args; j++) {
+                    PyObject *varname = co_varnames[j];
+                    int cmp = PyObject_RichCompareBool( keyword, varname, Py_EQ);
+                    if (cmp > 0) {
+                        goto kw_found;
+                    }
+                    else if (cmp < 0) {
+                        goto kw_fail;
+                    }
                 }
             }
 
