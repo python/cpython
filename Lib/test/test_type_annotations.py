@@ -293,6 +293,35 @@ class TestSetupAnnotations(unittest.TestCase):
 class AnnotateTests(unittest.TestCase):
     """See PEP 649."""
 
+    def test_future_annotation_helper_and_cache(self):
+        namespace = {}
+        exec(textwrap.dedent("""\
+            from __future__ import annotations
+            class C:
+                @staticmethod
+                def f(__x: Missing) -> str: pass
+        """), namespace)
+        f = namespace["C"].f
+
+        annotate_func = f.__annotate__
+        self.assertEqual(annotate_func.__qualname__, "C.f.__annotate__")
+        self.assertEqual(annotate_func.__code__.co_firstlineno,
+                         f.__code__.co_firstlineno + 1)
+        self.assertEqual(str(inspect.signature(annotate_func)), "(format, /)")
+        self.assertEqual(
+            annotate_func(annotationlib.Format.VALUE),
+            {"_C__x": "Missing", "return": "str"},
+        )
+
+        with self.assertRaises(NotImplementedError):
+            annotate_func(annotationlib.Format.STRING)
+
+        annotate_func.__code__ = (lambda format: {"changed": int}).__code__
+        self.assertEqual(f.__annotations__, {"changed": int})
+
+        f.__annotate__ = lambda format: {"new": str}
+        self.assertEqual(f.__annotations__, {"new": str})
+
     @cpython_only
     def test_deferred_annotate_filename(self):
         import _imp
