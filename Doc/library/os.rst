@@ -5551,6 +5551,12 @@ written in Python, such as a mail server's external command delivery program.
    the *args* parameter.  In either case, the arguments to the child process must
    start with the name of the command being run.
 
+   The first of these arguments is passed to the new program as its own name
+   (``argv[0]`` for the C programmer) rather than as an argument a user may have
+   typed on a command line.  It is required even if no other arguments are
+   passed to the program, as in ``os.spawnl(os.P_WAIT, '/bin/ls', 'ls')``, and
+   :exc:`ValueError` is raised if it is missing or empty.
+
    The variants which include a second "p" near the end (:func:`spawnlp`,
    :func:`spawnlpe`, :func:`spawnvp`, and :func:`spawnvpe`) will use the
    :envvar:`PATH` environment variable to locate the program *file*.  When the
