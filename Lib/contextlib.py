@@ -633,6 +633,9 @@ class ExitStack(_BaseExitStack, AbstractContextManager):
         # we were actually nesting multiple with statements
         frame_exc = sys.exception()
         def _fix_exception_context(new_exc, old_exc):
+            if new_exc is old_exc:
+                # Re-raising the pending exception preserves its context.
+                return
             # Context may not be correct, so find the end of the chain
             while 1:
                 exc_context = new_exc.__context__
@@ -764,6 +767,9 @@ class AsyncExitStack(_BaseExitStack, AbstractAsyncContextManager):
         # we were actually nesting multiple with statements
         frame_exc = sys.exception()
         def _fix_exception_context(new_exc, old_exc):
+            if new_exc is old_exc:
+                # Re-raising the pending exception preserves its context.
+                return
             # Context may not be correct, so find the end of the chain
             while 1:
                 exc_context = new_exc.__context__
