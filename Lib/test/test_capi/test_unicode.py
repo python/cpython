@@ -610,9 +610,16 @@ class CAPITest(unittest.TestCase):
                      b'%.3S', '\u20acABCDEF')
         check_format('\u20acAB',
                      b'%.3U', '\u20acABCDEF')
+        check_format('', b'%.0A', 'abc')
+        check_format('', b'%.0R', 'abc')
+        check_format('', b'%.0S', 'abc')
+        check_format('', b'%.0U', 'abc')
+        check_format('', b'%.0T', py_object('abc'))
+        check_format('', b'%.0N', py_object(str))
 
         check_format('\u20acAB',
                      b'%.3V', '\u20acABCDEF', None)
+        check_format('', b'%.0V', 'abc', None)
         check_format('abc[',
                      b'%.6V', None, 'abc[\u20ac]'.encode('utf8'))
         check_format('abc[\u20ac',
