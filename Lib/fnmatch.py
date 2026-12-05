@@ -98,6 +98,7 @@ def _translate(pat, star, question_mark):
     star_indices = []
 
     i, n = 0, len(pat)
+    last_close = pat.rfind(']')
     while i < n:
         c = pat[i]
         i = i+1
@@ -111,6 +112,10 @@ def _translate(pat, star, question_mark):
         elif c == '?':
             add(question_mark)
         elif c == '[':
+            if i > last_close:
+                # No ']' after this point: every later '[' is a literal too.
+                add('\\[')
+                continue
             j = i
             if j < n and pat[j] == '!':
                 j = j+1
