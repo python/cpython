@@ -5,6 +5,9 @@ import types
 
 import unittest
 
+from test.support import cpython_only
+from test.support.import_helper import ensure_lazy_imports
+
 class Test_TestLoader(unittest.TestCase):
 
     ### Basic object tests
@@ -1535,6 +1538,37 @@ class Test_TestLoader(unittest.TestCase):
 
         test_names = ['test_partial']
         self.assertEqual(loader.getTestCaseNames(Foo), test_names)
+
+
+class TestLazyImports(unittest.TestCase):
+    @cpython_only
+    def test_lazy_imports(self):
+        ensure_lazy_imports(
+            "unittest",
+            {
+                "argparse",
+                "difflib",
+                "fnmatch",
+                "inspect",
+                "io",
+                "pprint",
+                "re",
+                "signal",
+                "traceback",
+                "warnings",
+            },
+        )
+
+    def test_valid_module_name(self):
+        # Compiled on first access, via the module's __getattr__.
+        from unittest import loader
+
+        pattern = loader.VALID_MODULE_NAME
+        self.assertIs(pattern, loader.VALID_MODULE_NAME)
+        self.assertTrue(pattern.match("test_spam.py"))
+        self.assertIsNone(pattern.match("1spam.py"))
+        with self.assertRaises(AttributeError):
+            loader.NO_SUCH_NAME
 
 
 class TestObsoleteFunctions(unittest.TestCase):

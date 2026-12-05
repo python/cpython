@@ -2,15 +2,15 @@
 
 import sys
 import functools
-import difflib
-import pprint
-import re
-import warnings
 import collections
 import contextlib
-import traceback
 import time
 import types
+lazy import difflib
+lazy import pprint
+lazy import re
+lazy import traceback
+lazy import warnings
 
 from . import result
 from .util import (strclass, safe_repr, _count_diff_all_purpose,
