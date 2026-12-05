@@ -1,0 +1,2 @@
+Make :mod:`compileall` exit with a nonzero status when an explicitly named
+path does not exist.
