@@ -2076,11 +2076,9 @@ class GrammarTests(unittest.TestCase):
         self.assertEqual(c ?? 2, 2)
         self.assertEqual(a.v1 ?? 2, "Hello")
         self.assertEqual(c ?? 0 or None ?? 2 ?? 3, 2)
-        try:
-            self.assertEqual(c ?? 2 ** c ?? 3, 8)
-            self.fail("should produce TypeError")
-        except TypeError:
-            pass
+        with self.assertRaises(TypeError):
+            # Exponentiation binds tighter than ??
+            c ?? 2 ** c ?? 3
 
         if (a.v1 ?? 2) == None:
             self.fail("test should be false")
