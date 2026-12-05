@@ -601,6 +601,7 @@ _PyUnicode_InitStaticStrings(PyInterpreterState *interp) {
         offsetof(struct _Py_global_strings, identifiers._py_locals._ascii.ob_base),
         offsetof(struct _Py_global_strings, identifiers._py_logoption._ascii.ob_base),
         offsetof(struct _Py_global_strings, identifiers._py_loop._ascii.ob_base),
+        offsetof(struct _Py_global_strings, identifiers._py_lower._ascii.ob_base),
         offsetof(struct _Py_global_strings, identifiers._py_manual_reset._ascii.ob_base),
         offsetof(struct _Py_global_strings, identifiers._py_mapping._ascii.ob_base),
         offsetof(struct _Py_global_strings, identifiers._py_markers._ascii.ob_base),

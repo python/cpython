@@ -23,7 +23,9 @@
 #endif
 
 #include "Python.h"
+#include "pycore_global_strings.h"       // _Py_ID()
 #include "pycore_hashtable.h"
+#include "pycore_runtime.h"              // _PyRuntime
 #include "pycore_strhex.h"               // _Py_strhex()
 #include "pycore_pyatomic_ft_wrappers.h" // FT_ATOMIC_LOAD_PTR_RELAXED
 #include "hashlib.h"
@@ -656,13 +658,46 @@ get_openssl_utf8name_by_nid(int nid)
 }
 #endif
 
-/* Same as get_hashlib_utf8name_by_nid() but using an EVP_MD object. */
+/*
+ * Same as get_hashlib_utf8name_by_nid() but using an EVP_MD object.
+ *
+ * With OpenSSL 3, a provider digest without NID, such as SHA2-256/192,
+ * is named by its provider, if any, and is named as NID_undef otherwise.
+ */
 static const char *
 get_hashlib_utf8name_by_evp_md(const EVP_MD *md)
 {
     assert(md != NULL);
-    return get_hashlib_utf8name_by_nid(EVP_MD_nid(md));
+    int nid = EVP_MD_nid(md);
+#ifdef Py_HAS_OPENSSL3_SUPPORT
+    if (nid == NID_undef) {
+        const char *name = EVP_MD_get0_name(md);
+        if (name != NULL) {
+            return name;
+        }
+    }
+#endif
+    return get_hashlib_utf8name_by_nid(nid);
 }
+
+#ifdef Py_HAS_OPENSSL3_SUPPORT
+/*
+ * Convert the UTF-8 name of a provider digest into a lowercase string.
+ *
+ * On error, set an exception and return NULL.
+ */
+static PyObject *
+get_hashlib_lowercase_name(const char *name)
+{
+    PyObject *str = PyUnicode_FromString(name);
+    if (str == NULL) {
+        return NULL;
+    }
+    PyObject *res = PyObject_CallMethodNoArgs(str, &_Py_ID(lower));
+    Py_DECREF(str);
+    return res;
+}
+#endif
 
 /*
  * Return 1 if the property query clause [1] must be "-fips" and 0 otherwise.
@@ -1043,7 +1078,15 @@ _hashlib_HASH_get_name(PyObject *op, void *Py_UNUSED(closure))
     }
     const char *name = get_hashlib_utf8name_by_evp_md(md);
     assert(name != NULL || PyErr_Occurred());
-    return name == NULL ? NULL : PyUnicode_FromString(name);
+    if (name == NULL) {
+        return NULL;
+    }
+#ifdef Py_HAS_OPENSSL3_SUPPORT
+    if (EVP_MD_nid(md) == NID_undef) {
+        return get_hashlib_lowercase_name(name);
+    }
+#endif
+    return PyUnicode_FromString(name);
 }
 
 static PyGetSetDef HASH_getsets[] = {
