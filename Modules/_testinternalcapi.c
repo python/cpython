@@ -3193,7 +3193,8 @@ set_vectorcall_nop(PyObject *self, PyObject *func)
         return NULL;
     }
 
-    ((PyFunctionObject*)func)->vectorcall = vectorcall_nop;
+    FT_ATOMIC_STORE_PTR_RELAXED(((PyFunctionObject*)func)->vectorcall,
+                                vectorcall_nop);
     Py_RETURN_NONE;
 }
 
