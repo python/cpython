@@ -1,0 +1,2 @@
+Fix a use-after-free in :func:`functools.cmp_to_key` when the comparison
+function replaces the ``obj`` attribute of a key.

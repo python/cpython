@@ -5,6 +5,7 @@ import collections
 import collections.abc
 import copy
 from itertools import permutations
+import operator
 import pickle
 from random import choice
 import re
@@ -1236,6 +1237,25 @@ class TestCmpToKey:
             return BadCmp()
         with self.assertRaises(ZeroDivisionError):
             key(3) > key(1)
+
+    def test_cmp_replaces_obj(self):
+        # regression test for gh-163185
+        k2 = None
+
+        class Left:
+            def __lt__(self, other):
+                k2.obj = None
+                del other
+                return NotImplemented
+
+        class Right:
+            def __gt__(self, other):
+                return True
+
+        key = self.cmp_to_key(operator.lt)
+        k1 = key(Left())
+        k2 = key(Right())
+        self.assertIs(k1 < k2, False)  # must not crash
 
     def test_obj_field(self):
         def cmp1(x, y):

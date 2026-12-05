@@ -944,9 +944,18 @@ keyobject_richcompare(PyObject *self, PyObject *other, int op)
 
     PyObject *compare = lhs->cmp;
     assert(compare != NULL);
-    PyObject *x = lhs->object;
-    PyObject *y = rhs->object;
+    /* Hold strong references: the comparison can replace the obj
+     * attribute of either key and free the wrapped object while it is
+     * still in use.
+     */
+    PyObject *x, *y;
+    Py_BEGIN_CRITICAL_SECTION2(self, other);
+    x = Py_XNewRef(lhs->object);
+    y = Py_XNewRef(rhs->object);
+    Py_END_CRITICAL_SECTION2();
     if (!x || !y){
+        Py_XDECREF(x);
+        Py_XDECREF(y);
         PyErr_Format(PyExc_AttributeError, "object");
         return NULL;
     }
@@ -956,6 +965,8 @@ keyobject_richcompare(PyObject *self, PyObject *other, int op)
      */
     PyObject* args[2] = {x, y};
     PyObject *res = PyObject_Vectorcall(compare, args, 2, NULL);
+    Py_DECREF(x);
+    Py_DECREF(y);
     if (res == NULL) {
         return NULL;
     }
