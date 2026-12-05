@@ -4,7 +4,7 @@
 .. module:: winreg
    :synopsis: Routines and objects for manipulating the Windows registry.
 
-**Source code:** :source:`PC/winreg.c`
+**Source code:** :source:`Modules/winreg.c`
 
 --------------
 

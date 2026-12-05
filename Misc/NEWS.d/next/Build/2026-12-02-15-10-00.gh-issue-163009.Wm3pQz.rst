@@ -1,0 +1,3 @@
+Move the Windows-only extension modules :mod:`msvcrt`, :mod:`winreg`,
+:mod:`winsound`, ``_wmi`` and ``_testconsole`` from :file:`PC/` to
+:file:`Modules/`. Patch by Hugo van Kemenade.
