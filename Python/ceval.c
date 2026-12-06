@@ -1951,7 +1951,8 @@ initialize_locals(PyThreadState *tstate, PyFunctionObject *func,
     /* Check the number of positional arguments */
     if ((argcount > co->co_argcount) && !(co->co_flags & CO_VARARGS)) {
         int missing_self_hint = suggest_missing_self(func, co, first_argument, argcount);
-        too_many_positional(tstate, co, argcount, func->func_defaults, localsplus,
+        PyObject *defaults = PyFunction_GET_DEFAULTS(func);
+        too_many_positional(tstate, co, argcount, defaults, localsplus,
                             FT_ATOMIC_LOAD_PTR_ACQUIRE(func->func_qualname),
                             missing_self_hint);
         goto fail_post_args;
@@ -1959,7 +1960,8 @@ initialize_locals(PyThreadState *tstate, PyFunctionObject *func,
 
     /* Add missing positional arguments (copy default values from defs) */
     if (argcount < co->co_argcount) {
-        Py_ssize_t defcount = func->func_defaults == NULL ? 0 : PyTuple_GET_SIZE(func->func_defaults);
+        PyObject *defaults = PyFunction_GET_DEFAULTS(func);
+        Py_ssize_t defcount = defaults == NULL ? 0 : PyTuple_GET_SIZE(defaults);
         Py_ssize_t m = co->co_argcount - defcount;
         Py_ssize_t missing = 0;
         for (i = argcount; i < m; i++) {
@@ -1977,7 +1979,7 @@ initialize_locals(PyThreadState *tstate, PyFunctionObject *func,
         else
             i = 0;
         if (defcount) {
-            PyObject **defs = &PyTuple_GET_ITEM(func->func_defaults, 0);
+            PyObject **defs = &PyTuple_GET_ITEM(defaults, 0);
             for (; i < defcount; i++) {
                 if (PyStackRef_AsPyObjectBorrow(localsplus[m+i]) == NULL) {
                     PyObject *def = defs[i];

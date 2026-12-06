@@ -259,7 +259,6 @@ The Tier 1 specializer generates CALL variants that can be invalidated
 by changes to critical function attributes:
 
 - __code__
-- __defaults__
 - __kwdefaults__
 
 For this purpose function objects have a 32-bit func_version member
@@ -415,7 +414,7 @@ PyFunction_GetDefaults(PyObject *op)
         PyErr_BadInternalCall();
         return NULL;
     }
-    return ((PyFunctionObject *) op) -> func_defaults;
+    return PyFunction_GET_DEFAULTS(op);
 }
 
 int
@@ -436,13 +435,9 @@ PyFunction_SetDefaults(PyObject *op, PyObject *defaults)
     }
     PyFunctionObject *func = (PyFunctionObject *)op;
     handle_func_event(PyFunction_EVENT_MODIFY_DEFAULTS, func, defaults);
-    PyInterpreterState *interp = _PyInterpreterState_GET();
-    _PyEval_StopTheWorld(interp);
-    func_clear_version(interp, func);
-    PyObject *old_defaults = func->func_defaults;
-    func->func_defaults = defaults;
-    _PyEval_StartTheWorld(interp);
-    Py_XDECREF(old_defaults);
+    Py_BEGIN_CRITICAL_SECTION(func);
+    _PyObject_XSetRefDelayed(&func->func_defaults, defaults);
+    Py_END_CRITICAL_SECTION();
     return 0;
 }
 
@@ -839,10 +834,11 @@ func_get_defaults(PyObject *self, void *Py_UNUSED(ignored))
     if (PySys_Audit("object.__getattr__", "Os", op, "__defaults__") < 0) {
         return NULL;
     }
-    if (op->func_defaults == NULL) {
+    PyObject *defaults = PyFunction_GET_DEFAULTS(op);
+    if (defaults == NULL) {
         Py_RETURN_NONE;
     }
-    return Py_NewRef(op->func_defaults);
+    return Py_NewRef(defaults);
 }
 
 static int
@@ -869,13 +865,9 @@ func_set_defaults(PyObject *self, PyObject *value, void *Py_UNUSED(ignored))
     }
 
     handle_func_event(PyFunction_EVENT_MODIFY_DEFAULTS, op, value);
-    PyInterpreterState *interp = _PyInterpreterState_GET();
-    _PyEval_StopTheWorld(interp);
-    func_clear_version(interp, op);
-    PyObject *old_defaults = op->func_defaults;
-    op->func_defaults = Py_XNewRef(value);
-    _PyEval_StartTheWorld(interp);
-    Py_XDECREF(old_defaults);
+    Py_BEGIN_CRITICAL_SECTION(op);
+    _PyObject_XSetRefDelayed(&op->func_defaults, Py_XNewRef(value));
+    Py_END_CRITICAL_SECTION();
     return 0;
 }
 
