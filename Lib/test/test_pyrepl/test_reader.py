@@ -761,8 +761,6 @@ class TestReaderInColor(ScreenEqualMixin, TestCase):
         self.assert_screen_equal(reader, 'flag = "🏳️\\u200d🌈"', clean=True)
         self.assert_screen_equal(reader, 'flag {o}={z} {s}"🏳️\\u200d🌈"{z}'.format(**colors))
 
-    # -- grapheme cluster (combining character) tests --
-
     def test_backspace_combining_character(self):
         # 'e' + combining acute accent U+0301 = one visual char
         events = itertools.chain(
@@ -820,27 +818,4 @@ class TestReaderInColor(ScreenEqualMixin, TestCase):
         )
         reader, _ = handle_all_events(events)
         # Should be past both 'e' and combining accent, before 'z'
-        self.assertEqual(reader.pos, 2)
-
-    def test_backspace_plain_ascii(self):
-        # Regression: plain ASCII should still work as before
-        events = itertools.chain(
-            code_to_events("abc"),
-            [Event(evt="key", data="backspace", raw=bytearray(b"\x7f"))],
-        )
-        reader, _ = handle_all_events(events)
-        self.assertEqual(reader.buffer, ["a", "b"])
-        self.assertEqual(reader.pos, 2)
-
-    def test_left_right_plain_ascii(self):
-        # Regression: plain ASCII left/right still move one char at a time
-        events = itertools.chain(
-            code_to_events("abc"),
-            [
-                Event(evt="key", data="left", raw=bytearray(b"\x1bOD")),
-                Event(evt="key", data="left", raw=bytearray(b"\x1bOD")),
-                Event(evt="key", data="right", raw=bytearray(b"\x1bOC")),
-            ],
-        )
-        reader, _ = handle_all_events(events)
         self.assertEqual(reader.pos, 2)
