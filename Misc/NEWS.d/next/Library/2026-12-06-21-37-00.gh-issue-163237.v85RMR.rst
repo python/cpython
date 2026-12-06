@@ -1,2 +1,2 @@
-Fix thread-safety race conditions in :mod:mimetypes during lazy
-initialization and concurrent :func:mimetypes.add_type calls.
+Fix thread-safety race conditions in :mod:`mimetypes` during lazy
+initialization and concurrent :func:`mimetypes.add_type` calls.
