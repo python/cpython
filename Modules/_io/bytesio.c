@@ -172,7 +172,12 @@ unshare_buffer_lock_held(bytesio *self, size_t size, PyObject **old_buf)
     _Py_CRITICAL_SECTION_ASSERT_OBJECT_LOCKED(self);
 
     PyObject *new_buf;
+#ifndef Py_GIL_DISABLED
+    /* In free-threaded builds, another thread may drop its external reference
+       to self->buf between the caller's SHARED_BUF(self) check and here,
+       making _PyObject_IsUniquelyReferenced(self->buf) concurrently true. */
     assert(SHARED_BUF(self));
+#endif
     assert(FT_ATOMIC_LOAD_SSIZE_RELAXED(self->exports) == 0);
     assert(size >= (size_t)self->string_size);
     assert(*old_buf == NULL);

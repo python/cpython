@@ -190,7 +190,7 @@ class CBytesIOTest(ThreadSafetyMixin, TestCase):
         data = bytes(range(256)) * 4
         shared = [self.ioclass(data)]
         nthreads = 4
-        loops = 2000
+        loops = 30000
         barrier = threading.Barrier(nthreads)
 
         def worker(tid):
@@ -216,7 +216,7 @@ class CBytesIOTest(ThreadSafetyMixin, TestCase):
         data = bytes(range(256)) * 4
         shared = [self.ioclass(data)]
         nthreads = 4
-        loops = 1000
+        loops = 5000
         barrier = threading.Barrier(nthreads)
 
         def worker(tid):
