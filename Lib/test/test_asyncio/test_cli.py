@@ -57,12 +57,6 @@ class TestAsyncioCLI(unittest.TestCase):
         self.assertIn(b"invalid choice", stderr)
 
     def test_command_dispatch(self):
-        expected_kwargs = (
-            {"retries": 3}
-            if sys.version_info >= (3, 15)
-            else {}
-        )
-
         for command, display_function in (
             ("ps", "display_awaited_by_tasks_table"),
             ("pstree", "display_awaited_by_tasks_tree"),
@@ -72,12 +66,8 @@ class TestAsyncioCLI(unittest.TestCase):
                     tools, display_function
                 ) as display:
                     self.run_dispatch(command, "1234")
-                display.assert_called_once_with(1234, **expected_kwargs)
+                display.assert_called_once_with(1234, retries=3)
 
-    @unittest.skipIf(
-        sys.version_info < (3, 15),
-        "--retries was added in Python 3.15",
-    )
     def test_custom_retries(self):
         for command, display_function in (
             ("ps", "display_awaited_by_tasks_table"),
@@ -90,10 +80,6 @@ class TestAsyncioCLI(unittest.TestCase):
                     self.run_dispatch(command, "1234", "--retries", "5")
                 display.assert_called_once_with(1234, retries=5)
 
-    @unittest.skipIf(
-        sys.version_info < (3, 15),
-        "--retries was added in Python 3.15",
-    )
     def test_invalid_retries(self):
         for command in ("ps", "pstree"):
             with self.subTest(command=command):
@@ -103,10 +89,6 @@ class TestAsyncioCLI(unittest.TestCase):
                 )
                 self.assertIn(b"invalid", stderr)
 
-    @unittest.skipIf(
-        sys.version_info < (3, 15),
-        "--retries was added in Python 3.15",
-    )
     def test_subcommand_help_shows_retries(self):
         for command in ("ps", "pstree"):
             with self.subTest(command=command):
