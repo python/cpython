@@ -714,8 +714,9 @@ specialize_dict_access(
         int res;
         Py_BEGIN_CRITICAL_SECTION(owner);
         PyDictObject *dict = _PyObject_GetManagedDict(owner);
-        if (dict == NULL) {
-            // managed dict, not materialized, inline values valid
+        if (dict == NULL || base_op != STORE_ATTR) {
+            // Inline values valid.  A store requires that the dict is not
+            // materialized; a load reads the inline values either way.
             res = specialize_dict_access_inline(owner, instr, type, name,
                                                 tp_version, base_op, values_op);
         }
