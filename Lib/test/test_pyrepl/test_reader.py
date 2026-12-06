@@ -170,6 +170,26 @@ class TestReader(ScreenEqualMixin, TestCase):
         reader, _ = handle_all_events(events)
         self.assert_screen_equal(reader, "aa")
 
+    def test_calc_screen_backspace_combining_character(self):
+        events = itertools.chain(
+            # 'e' + U+0301 = 'é'
+            code_to_events("aae\u0301"),
+            [Event(evt="key", data="backspace", raw=bytearray(b"\x7f"))],
+        )
+        reader, _ = handle_all_events(events)
+        self.assert_screen_equal(reader, "aa")
+
+    def test_calc_screen_delete_combining_character(self):
+        events = itertools.chain(
+            code_to_events("e\u0301aa"),
+            [
+                Event(evt="key", data="home", raw=bytearray(b"\x1b[H")),
+                Event(evt="key", data="delete", raw=bytearray(b"\x7f")),
+            ],
+        )
+        reader, _ = handle_all_events(events)
+        self.assert_screen_equal(reader, "aa")
+
     def test_refresh_escapes_control_bytes_in_buffer(self):
         console = prepare_console(())
         config = ReadlineConfig(readline_completer=None)
@@ -760,44 +780,3 @@ class TestReaderInColor(ScreenEqualMixin, TestCase):
         reader, _ = handle_all_events(events)
         self.assert_screen_equal(reader, 'flag = "🏳️\\u200d🌈"', clean=True)
         self.assert_screen_equal(reader, 'flag {o}={z} {s}"🏳️\\u200d🌈"{z}'.format(**colors))
-
-    def test_backspace_combining_character(self):
-        events = itertools.chain(
-            # 'e' + combining acute accent U+0301 = one visual char é
-            code_to_events("e\u0301"),
-            [Event(evt="key", data="backspace", raw=bytearray(b"\x7f"))],
-        )
-        reader, _ = handle_all_events(events)
-        self.assertEqual(reader.buffer, [])
-        self.assertEqual(reader.pos, 0)
-
-    def test_delete_combining_character(self):
-        events = itertools.chain(
-            code_to_events("e\u0301"),
-            [
-                Event(evt="key", data="home", raw=bytearray(b"\x1b[H")),
-                Event(evt="key", data="delete", raw=bytearray(b"\x7f")),
-            ],
-        )
-        reader, _ = handle_all_events(events)
-        self.assertEqual(reader.buffer, [])
-        self.assertEqual(reader.pos, 0)
-
-    def test_left_skips_combining_character(self):
-        events = itertools.chain(
-            code_to_events("ae\u0301"),
-            [Event(evt="key", data="left", raw=bytearray(b"\x1bOD"))],
-        )
-        reader, _ = handle_all_events(events)
-        self.assertEqual(reader.pos, 1)
-
-    def test_right_skips_combining_character(self):
-        events = itertools.chain(
-            code_to_events("e\u0301z"),
-            [
-                Event(evt="key", data="home", raw=bytearray(b"\x1b[H")),
-                Event(evt="key", data="right", raw=bytearray(b"\x1bOC")),
-            ],
-        )
-        reader, _ = handle_all_events(events)
-        self.assertEqual(reader.pos, 2)

@@ -235,6 +235,30 @@ class TestCursorPosition(TestCase):
         self.assertEqual(reader.cxy, (4, 0))
         console.move_cursor.assert_called_once_with(4, 0)
 
+    def test_left_arrow_combining_character(self):
+        events = itertools.chain(
+            # 'e' + U+0301 = 'é'
+            code_to_events("e\u0301"),
+            [
+                Event(evt="key", data="left", raw=bytearray(b"\x1bOD")),
+            ],
+        )
+        reader, console = handle_all_events(events)
+        self.assertEqual(reader.cxy, (0, 0))
+        console.move_cursor.assert_called_once_with(0, 0)
+
+    def test_right_arrow_combining_character(self):
+        events = itertools.chain(
+            code_to_events("e\u0301e\u0301"),
+            [
+                Event(evt="key", data="home", raw=bytearray(b"\x1b[H")),
+                Event(evt="key", data="right", raw=bytearray(b"\x1bOC")),
+            ],
+        )
+        reader, console = handle_all_events(events)
+        self.assertEqual(reader.cxy, (1, 0))
+        console.move_cursor.assert_called_with(1, 0)
+
     def test_right_arrow_end_of_line(self):
         events = itertools.chain(
             code_to_events("11+11"),
