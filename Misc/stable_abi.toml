@@ -2960,3 +2960,5 @@
     added = '3.16'
 [function.PyListBuilder_ExtendArraySteal]
     added = '3.16'
+[function.PyListBuilder_FromBuffer]
+    added = '3.16'
