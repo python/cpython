@@ -56,7 +56,7 @@ check_closed(bytesio *self)
 static int
 check_exports(bytesio *self)
 {
-    if (FT_ATOMIC_LOAD_SSIZE_RELAXED(self->exports) > 0) {
+    if (FT_ATOMIC_LOAD_SSIZE_ACQUIRE(self->exports) > 0) {
         PyErr_SetString(PyExc_BufferError,
                         "Existing exports of data: object cannot be re-sized");
         return 1;
@@ -438,7 +438,7 @@ _io_BytesIO_getvalue_impl(bytesio *self)
 /*[clinic end generated code: output=b3f6a3233c8fd628 input=c91bff398df0c352]*/
 {
     CHECK_CLOSED(self);
-    if (self->string_size <= 1 || FT_ATOMIC_LOAD_SSIZE_RELAXED(self->exports) > 0)
+    if (self->string_size <= 1 || FT_ATOMIC_LOAD_SSIZE_ACQUIRE(self->exports) > 0)
         return PyBytes_FromStringAndSize(PyBytes_AS_STRING(self->buf),
                                          self->string_size);
 
@@ -1150,7 +1150,7 @@ static int
 _io_BytesIO___init___impl(bytesio *self, PyObject *initvalue)
 /*[clinic end generated code: output=65c0c51e24c5b621 input=a6dc38082204df28]*/
 {
-    if (FT_ATOMIC_LOAD_SSIZE_RELAXED(self->exports) > 0) {
+    if (FT_ATOMIC_LOAD_SSIZE_ACQUIRE(self->exports) > 0) {
         PyErr_SetString(PyExc_BufferError,
                         "Existing exports of data: object cannot be re-sized");
         return -1;
@@ -1301,7 +1301,7 @@ bytesiobuf_getbuffer_lock_held(PyObject *op, Py_buffer *view, int flags)
         return -1;
     }
     PyObject *old_buf = NULL;
-    if (FT_ATOMIC_LOAD_SSIZE_RELAXED(b->exports) == 0 && SHARED_BUF(b)) {
+    if (FT_ATOMIC_LOAD_SSIZE_ACQUIRE(b->exports) == 0 && SHARED_BUF(b)) {
         if (unshare_buffer_lock_held(b, b->string_size, &old_buf) < 0)
             return -1;
     }
@@ -1339,8 +1339,11 @@ bytesiobuf_releasebuffer(PyObject *op, Py_buffer *view)
 {
     bytesiobuf *obj = bytesiobuf_CAST(op);
     bytesio *b = bytesio_CAST(obj->source);
-    FT_ATOMIC_ADD_SSIZE(b->exports, -1);
+    /* Drop the buffer reference before decrementing exports so that
+       a thread observing exports == 0 via an acquire load cannot race
+       with Py_DECREF when resizing b->buf in-place. */
     Py_CLEAR(view->internal);
+    FT_ATOMIC_ADD_SSIZE(b->exports, -1);
 }
 
 static int
