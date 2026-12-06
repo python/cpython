@@ -1,0 +1,3 @@
+Fix a deadlock in :mod:`multiprocessing.managers` when a proxy is garbage
+collected in the same process as the manager server it refers to, for example
+one started with ``BaseManager.get_server().serve_forever()`` on a thread.

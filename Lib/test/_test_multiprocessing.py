@@ -3974,6 +3974,65 @@ class TestManagerExceptions(unittest.TestCase):
             wr = weakref.ref(e)
         self.assertEqual(wr(), None)
 
+
+class TestManagerLocalDecref(unittest.TestCase):
+    # gh-159986: a proxy finalizer must not deadlock a manager server
+    # running in the same process.  Run in a subprocess, since the server
+    # threads never exit.
+    @only_run_in_spawn_testsuite("avoids redundant testing.")
+    def test_gc_in_server_threads(self):
+        cmd = textwrap.dedent('''
+            import faulthandler, gc, sys, time
+            import threading
+            from multiprocessing.managers import BaseManager
+
+            faulthandler.dump_traceback_later(float(sys.argv[1]), exit=True)
+            gc.disable()
+
+            class Counter:
+                pass
+
+            def collecting_counter():
+                # Runs in Server.create() while it holds the server mutex.
+                gc.collect()
+                return Counter()
+
+            class Manager(BaseManager):
+                pass
+
+            Manager.register('Counter', Counter)
+            Manager.register('CollectingCounter', collecting_counter)
+
+            server = Manager(address=('127.0.0.1', 0),
+                             authkey=b'secret').get_server()
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            manager = Manager(address=server.address, authkey=b'secret')
+            manager.connect()
+
+            def make_garbage():
+                cycle = [manager.Counter()]
+                cycle.append(cycle)
+
+            make_garbage()
+            proxy1 = manager.CollectingCounter()
+
+            # Collect on the accepter thread, before it starts a new thread.
+            accept = server.listener.accept
+            def accept_and_collect():
+                conn = accept()
+                gc.collect()
+                return conn
+            server.listener.accept = accept_and_collect
+
+            make_garbage()
+            proxy2 = manager.Counter()
+
+            del proxy1, proxy2
+            while server.id_to_refcount:
+                time.sleep(0.01)
+        ''')
+        script_helper.assert_python_ok('-c', cmd, str(support.SHORT_TIMEOUT))
+
 #
 #
 #
