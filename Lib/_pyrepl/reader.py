@@ -735,8 +735,8 @@ class Reader:
             return p
         line = "".join(self.buffer[bol:p])
         # Find the last grapheme cluster in the line up to pos
-        *_, last = unicodedata.iter_graphemes(line)  # type: ignore[attr-defined, ty:missing-attribute]
-        return bol + last.start  # type: ignore[no-any-return]
+        *_, last = unicodedata.iter_graphemes(line)
+        return bol + last.start  # type: ignore[attr-defined, no-any-return]
 
     def next_grapheme_boundary(self, p: int | None = None) -> int:
         """Return the position just past the grapheme cluster starting
@@ -752,8 +752,8 @@ class Reader:
         if p >= eol:
             return p
         tail = "".join(self.buffer[p:eol])
-        first = next(unicodedata.iter_graphemes(tail))  # type: ignore[attr-defined, ty:missing-attribute]
-        return p + first.end  # type: ignore[no-any-return]
+        first = next(unicodedata.iter_graphemes(tail))
+        return p + first.end  # type: ignore[attr-defined, no-any-return]
 
     def max_column(self, y: int) -> int:
         """Return the last x-offset for line y"""
