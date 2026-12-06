@@ -1,0 +1,2 @@
+Improve import time of :mod:`unittest` and :mod:`unittest.mock` by around 4
+times. Patch by Hugo van Kemenade.
