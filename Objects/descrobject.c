@@ -754,7 +754,7 @@ PyTypeObject PyMethodDescr_Type = {
     sizeof(PyMethodDescrObject),
     0,
     descr_dealloc,                              /* tp_dealloc */
-    offsetof(PyMethodDescrObject, vectorcall),  /* tp_vectorcall_offset */
+    offsetof(PyDescrObject, vectorcall),        /* tp_vectorcall_offset */
     0,                                          /* tp_getattr */
     0,                                          /* tp_setattr */
     0,                                          /* tp_as_async */
@@ -905,7 +905,7 @@ PyTypeObject PyWrapperDescr_Type = {
     sizeof(PyWrapperDescrObject),
     0,
     descr_dealloc,                              /* tp_dealloc */
-    offsetof(PyWrapperDescrObject, vectorcall), /* tp_vectorcall_offset */
+    offsetof(PyDescrObject, vectorcall),        /* tp_vectorcall_offset */
     0,                                          /* tp_getattr */
     0,                                          /* tp_setattr */
     0,                                          /* tp_as_async */
@@ -998,7 +998,7 @@ PyDescr_NewMethod(PyTypeObject *type, PyMethodDef *method)
                                              type, method->ml_name);
     if (descr != NULL) {
         descr->d_method = method;
-        descr->vectorcall = vectorcall;
+        descr->d_common.vectorcall = vectorcall;
     }
     return (PyObject *)descr;
 }
@@ -1058,7 +1058,7 @@ PyDescr_NewWrapper(PyTypeObject *type, struct wrapperbase *base, void *wrapped)
         /* Like METH_VARARGS functions, wrappers taking a keywords dict
            (__init__, __call__) are faster through tp_call */
         if (!(base->flags & PyWrapperFlag_KEYWORDS)) {
-            descr->vectorcall = wrapperdescr_vectorcall;
+            descr->d_common.vectorcall = wrapperdescr_vectorcall;
         }
     }
     return (PyObject *)descr;
