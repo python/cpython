@@ -2980,10 +2980,6 @@ class TestUnsupportedPlatformHandling(unittest.TestCase):
 
 @requires_remote_subprocess_debugging()
 class TestDetectionOfThreadStatus(RemoteInspectionTestBase):
-    @unittest.skipIf(
-        sys.platform not in ("linux", "darwin", "win32"),
-        "Test only runs on supported platforms (Linux, macOS, or Windows)",
-    )
     def test_cpu_mode_refreshes_thread_status(self):
         script = """\
             sock.recv(1)
