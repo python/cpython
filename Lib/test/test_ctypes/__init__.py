@@ -24,15 +24,17 @@ class TestModule(unittest.TestCase):
         interpreters = import_helper.import_module('concurrent.interpreters')
         from concurrent.futures import ThreadPoolExecutor
 
-        def import_ctypes(_):
-            interp = interpreters.create()
+        for _ in range(20):
+            interps = []
             try:
-                interp.exec('import ctypes')
+                for _ in range(16):
+                    interps.append(interpreters.create())
+                with ThreadPoolExecutor(16) as executor:
+                    list(executor.map(lambda interp: interp.exec('import ctypes'),
+                                      interps))
             finally:
-                interp.close()
-
-        with ThreadPoolExecutor(16) as executor:
-            list(executor.map(import_ctypes, range(1600)))
+                for interp in interps:
+                    interp.close()
 
 
 def load_tests(*args):
