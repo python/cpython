@@ -1,0 +1,2 @@
+Fix a crash in :func:`functools.cmp_to_key` when ``obj`` is modified during the
+compare.
