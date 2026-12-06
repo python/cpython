@@ -823,6 +823,11 @@ sqlite3
   :const:`~sqlite3.sqlite_version_info` is now a named tuple.
   (Contributed by Serhiy Storchaka in :gh:`157470`.)
 
+* Add the :attr:`sqlite3.Connection.changes` attribute, which returns the
+  number of rows modified, inserted, or deleted by the most recently completed
+  ``INSERT``, ``UPDATE``, or ``DELETE`` statement.
+  (Contributed by Charles Machalow in :gh:`163106`.)
+
 
 ssl
 ---
