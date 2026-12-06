@@ -5199,6 +5199,9 @@ written in Python, such as a mail server's external command delivery program.
    status of the command run; on systems using a non-native shell, consult your
    shell documentation.
 
+   The executed command inherits file descriptors according to their
+   inheritable flag, as described in :ref:`fd_inheritance`.
+
    The :mod:`subprocess` module provides more powerful facilities for spawning
    new processes and retrieving their results; using that module is recommended
    to using this function.  See the :ref:`subprocess-replacements` section in
