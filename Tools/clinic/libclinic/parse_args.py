@@ -1171,7 +1171,7 @@ class ParseArgsCodeGen:
             libclinic.normalize_snippet(f"""
                 if ({argname_fmt % i}) {{{{
                     PyErr_Format(PyExc_TypeError,
-                            "argument for {self.func.name}() given by "
+                            "argument for {self.func.displayname}() given by "
                             "name ('{p.name}') and {other}"{arg});
                     goto exit;
                 }}}}
