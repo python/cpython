@@ -2402,19 +2402,87 @@ class MockTest(unittest.TestCase):
             with patch.multiple(
                 f'{__name__}.Something', meth=DEFAULT, set_spec=True): pass
 
-        with patch(f'{__name__}.Something.meth', unsafe=True, autospect=True):
-            pass
-        with patch.object(Foo, 'one', unsafe=True, autospect=True): pass
-        with patch(f'{__name__}.Something.meth', unsafe=True, auto_spec=True):
-            pass
-        with patch.object(Foo, 'one', unsafe=True, auto_spec=True): pass
-        with patch(f'{__name__}.Something.meth', unsafe=True, set_spec=True):
-            pass
-        with patch.object(Foo, 'one', unsafe=True, set_spec=True): pass
+        with patch(
+            f'{__name__}.Something.meth', unsafe=True, autospect=True
+        ) as patched:
+            patched.assret_called_once()
+        with patch.object(
+            Foo, 'one', unsafe=True, autospect=True
+        ) as patched:
+            patched.assret_called_once()
+        with patch(
+            f'{__name__}.Something.meth', unsafe=True, auto_spec=True
+        ) as patched:
+            patched.assret_called_once()
+        with patch.object(
+            Foo, 'one', unsafe=True, auto_spec=True
+        ) as patched:
+            patched.assret_called_once()
+        with patch(
+            f'{__name__}.Something.meth', unsafe=True, set_spec=True
+        ) as patched:
+            patched.assret_called_once()
+        with patch.object(
+            Foo, 'one', unsafe=True, set_spec=True
+        ) as patched:
+            patched.assret_called_once()
         m = create_autospec(Foo, set_spec=True, unsafe=True)
+        self.assertTrue(m._mock_unsafe)
+        self.assertTrue(m()._mock_unsafe)
         with patch.multiple(
             f'{__name__}.Typos', autospect=True, set_spec=True, auto_spec=True):
             pass
+
+    def test_patch_and_autospec_propagate_unsafe(self):
+        class Foo:
+            one = 'one'
+            prop = property(lambda self: self.one)
+
+        with patch(f'{__name__}.Something.meth') as m:
+            with self.assertRaisesRegex(AttributeError, "not a valid assertion"):
+                m.assret_called_once()
+
+        with patch(f'{__name__}.Something.meth', unsafe=True) as m:
+            m.assret_called_once()
+
+        with patch.object(Foo, 'one', unsafe=True) as m:
+            m.assret_called_once()
+
+        with patch(f'{__name__}.Something', spec=True, unsafe=True) as m:
+            self.assertTrue(m._mock_unsafe)
+            self.assertTrue(m()._mock_unsafe)
+
+        with patch(f'{__name__}.Something', autospec=True, unsafe=True) as m:
+            self.assertTrue(m._mock_unsafe)
+            self.assertTrue(m()._mock_unsafe)
+
+        with patch(f'{__name__}.Something', autospec=True, unsafe=True,
+                   autospect=True) as m:
+            self.assertTrue(m._mock_unsafe)
+            self.assertTrue(m()._mock_unsafe)
+
+        for spec in (None, Foo.prop):
+            with self.subTest(spec=spec):
+                m_default = create_autospec(spec)
+                with self.assertRaisesRegex(AttributeError, "not a valid assertion"):
+                    m_default.assret_called_once()
+                m_unsafe = create_autospec(spec, unsafe=True)
+                m_unsafe.assret_called_once()
+
+        # Class decoration copies the _patcher and must preserve unsafe=True
+        @patch(f'{__name__}.Something.meth', unsafe=True, autospect=True)
+        class TestDecorated:
+            def test_method(self, patched):
+                patched.assret_called_once()
+
+        TestDecorated().test_method()
+
+        # unsafe=True must not leak into non-Mock new_callable or new=...
+        sentinel_obj = object()
+        with patch(f'{__name__}.Something.meth', new=sentinel_obj, unsafe=True) as m:
+            self.assertIs(m, sentinel_obj)
+        with patch(f'{__name__}.Something.meth', new_callable=dict, unsafe=True) as m:
+            self.assertEqual(m, {})
 
     def test_property_not_called_with_spec_mock(self):
         obj = SomethingElse()
