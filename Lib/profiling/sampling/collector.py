@@ -166,11 +166,20 @@ def iter_async_frames(awaited_info_list):
     leaf_task_ids = _find_leaf_tasks(all_task_ids, all_parent_ids)
     covered = set()
     yield from _build_linear_stacks(leaf_task_ids, task_map, child_to_parent, covered)
-    if missed := all_task_ids - covered:
-        yield from _build_linear_stacks(
-            missed & _find_cycle_dependents(task_map, leaf_task_ids),
-            task_map, child_to_parent, covered, skip_covered=True,
-        )
+    missed = all_task_ids - covered
+    if not missed:
+        return
+    missed &= _find_cycle_dependents(task_map, leaf_task_ids)
+    parents = {
+        child_to_parent[task_id][0] for task_id in missed if task_id in child_to_parent
+    }
+    # second pass for situations where we have cycle awaiter, e.g: X->(A->B, B->A)
+    start_task_ids = missed - parents
+    yield from _build_linear_stacks(start_task_ids, task_map, child_to_parent, covered)
+    # third pass for situations where we have cycle and independent task, e.g: X(no awaits) (A->B, B->A)
+    yield from _build_linear_stacks(
+        missed, task_map, child_to_parent, covered, skip_covered=True,
+    )
 
 
 class Collector(ABC):

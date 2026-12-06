@@ -167,6 +167,19 @@ class TestAsyncStackReconstruction(unittest.TestCase):
         ]
         self.assertCountEqual(names_by_stack, [["A", "B", "a", "b"], ["independent"]])
 
+    def test_cycle_with_external_waiter(self):
+        x = MockTaskInfo(32, "X", [])
+        b = MockTaskInfo(96, "B", [], [MockCoroInfo(64, [])])
+        for waiters in [(32, 96), (96, 32)]:
+            with self.subTest(waiters=waiters):
+                a = MockTaskInfo(64, "A", [], [MockCoroInfo(i, []) for i in waiters])
+                collector = CollapsedStackCollector(sample_interval_usec=1000)
+                collector.collect([MockAwaitedInfo(400, [x, a, b])])
+                stacks = [
+                    [name for _, _, name in frames] for frames, _ in collector.stack_counter
+                ]
+                self.assertEqual(stacks, [["X", "A (2 parents)", "B"]])
+
     def test_orphaned_parent_reference(self):
         """Test _build_linear_stacks: handles parent ID not in task_map."""
         collector = PstatsCollector(sample_interval_usec=1000)
