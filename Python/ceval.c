@@ -2183,6 +2183,7 @@ _PyEvalFramePushAndInit_Ex(PyThreadState *tstate, _PyStackRef func,
     Py_XDECREF(kwargs);
     return new_frame;
 error:
+    Py_XDECREF(locals);
     Py_DECREF(callargs);
     Py_XDECREF(kwargs);
     return NULL;
