@@ -581,7 +581,7 @@ _PyUnicodeWriter_Finish(_PyUnicodeWriter *writer)
     }
 
     if (writer->recheck_maxchar) {
-        Py_UCS4 maxchar = _PyUnicode_FindMaxChar(str, 0, final_size);
+        Py_UCS4 maxchar = _PyUnicode_ScanMaxChar(str, 0, final_size);
         if (maxchar != writer->maxchar) {
             // Adjust the string kind
             PyObject *str2 = PyUnicode_New(final_size, maxchar);
@@ -591,7 +591,7 @@ _PyUnicodeWriter_Finish(_PyUnicodeWriter *writer)
             }
             _PyUnicode_FastCopyCharacters(str2, 0, str, 0, final_size);
             Py_SETREF(str, str2);
-            goto done;
+            return _PyUnicode_Result(str);
         }
     }
 
