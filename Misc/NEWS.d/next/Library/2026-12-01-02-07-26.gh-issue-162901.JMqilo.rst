@@ -1,0 +1,2 @@
+Fix :func:`csv.reader` merging records after an escaped newline in an
+unquoted field.
