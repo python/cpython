@@ -876,12 +876,25 @@ class TestGzip(BaseTest):
         compressed_data = gzip.compress(data1)
         truncated = compressed_data[:-8]
         self.assertEqual(gzip.decompress(truncated, partial=True), data1)
-        try:
+        with self.assertRaises(EOFError) as cm:
             gzip.decompress(truncated)
-        except EOFError as exc:
-            self.assertEqual(getattr(exc, "partial_data", None), data1)
-        else:
-            self.fail("EOFError was not raised")
+        self.assertEqual(cm.exception.partial_data, data1)
+
+        with gzip.GzipFile(fileobj=io.BytesIO(truncated)) as f:
+            with self.assertRaises(EOFError) as cm:
+                f.read()
+        self.assertEqual(cm.exception.partial_data, data1)
+
+        header_only = compressed_data[:10]
+        self.assertEqual(gzip.decompress(header_only, partial=True), b"")
+        with self.assertRaises(EOFError) as cm:
+            gzip.decompress(header_only)
+        self.assertEqual(cm.exception.partial_data, b"")
+
+        with gzip.GzipFile(fileobj=io.BytesIO(header_only)) as f:
+            with self.assertRaises(EOFError) as cm:
+                f.read()
+        self.assertEqual(cm.exception.partial_data, b"")
 
     def test_truncated_header(self):
         truncated_headers = [
