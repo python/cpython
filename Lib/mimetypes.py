@@ -24,6 +24,7 @@ read_mime_types(file) -- parse one file, return a dictionary or None
 """
 
 import sys
+from _thread import RLock as _RLock
 lazy import os
 lazy import posixpath
 lazy import urllib.parse
@@ -67,7 +68,9 @@ else:
         ]
 
 inited = False
+_in_init = False
 _db = None
+_lock = _RLock()
 
 
 class MimeTypes:
@@ -80,7 +83,9 @@ class MimeTypes:
 
     def __init__(self, filenames=(), strict=True):
         if not inited:
-            init()
+            with _lock:
+                if not inited and not _in_init:
+                    init()
         self.encodings_map = _encodings_map_default.copy()
         self.suffix_map = _suffix_map_default.copy()
         self.types_map = ({}, {}) # dict for (non-strict, strict)
@@ -230,9 +235,9 @@ class MimeTypes:
         but non-standard types.
         """
         type = type.lower()
-        extensions = list(self.types_map_inv[True].get(type, []))
+        extensions = list(self.types_map_inv[True].get(type, ()))
         if not strict:
-            for ext in self.types_map_inv[False].get(type, []):
+            for ext in list(self.types_map_inv[False].get(type, ())):
                 if ext not in extensions:
                     extensions.append(ext)
         return extensions
@@ -338,6 +343,17 @@ class MimeTypes:
                 except OSError:
                     continue
 
+def _get_db():
+    db = _db
+    if db is None:
+        with _lock:
+            db = _db
+            if db is None:
+                init()
+                db = _db
+    return db
+
+
 def guess_type(url, strict=True):
     """Guess the type of a file based on its URL.
 
@@ -356,9 +372,7 @@ def guess_type(url, strict=True):
     Optional 'strict' argument when false adds a bunch of commonly found, but
     non-standard types.
     """
-    if _db is None:
-        init()
-    return _db.guess_type(url, strict)
+    return _get_db().guess_type(url, strict)
 
 
 def guess_file_type(path, *, strict=True):
@@ -366,9 +380,7 @@ def guess_file_type(path, *, strict=True):
 
     Similar to guess_type(), but takes file path instead of URL.
     """
-    if _db is None:
-        init()
-    return _db.guess_file_type(path, strict=strict)
+    return _get_db().guess_file_type(path, strict=strict)
 
 
 def guess_all_extensions(type, strict=True):
@@ -384,9 +396,7 @@ def guess_all_extensions(type, strict=True):
     Optional 'strict' argument when false adds a bunch of commonly found,
     but non-standard types.
     """
-    if _db is None:
-        init()
-    return _db.guess_all_extensions(type, strict)
+    return _get_db().guess_all_extensions(type, strict)
 
 def guess_extension(type, strict=True):
     """Guess the extension for a file based on its MIME type.
@@ -400,9 +410,7 @@ def guess_extension(type, strict=True):
     Optional 'strict' argument when false adds a bunch of commonly found,
     but non-standard types.
     """
-    if _db is None:
-        init()
-    return _db.guess_extension(type, strict)
+    return _get_db().guess_extension(type, strict)
 
 def add_type(type, ext, strict=True):
     """Add a mapping between a type and an extension.
@@ -419,37 +427,40 @@ def add_type(type, ext, strict=True):
     list of standard types, else to the list of non-standard
     types.
     """
-    if _db is None:
-        init()
-    return _db.add_type(type, ext, strict)
+    with _lock:
+        return _get_db().add_type(type, ext, strict)
 
 
 def init(files=None):
     global suffix_map, types_map, encodings_map, common_types
-    global inited, _db
-    inited = True    # so that MimeTypes.__init__() doesn't call us again
+    global inited, _db, _in_init
+    with _lock:
+        _in_init = True
+        try:
+            if files is None or _db is None:
+                db = MimeTypes()
+                # Quick return if not supported
+                db.read_windows_registry()
 
-    if files is None or _db is None:
-        db = MimeTypes()
-        # Quick return if not supported
-        db.read_windows_registry()
+                if files is None:
+                    files = knownfiles
+                else:
+                    files = knownfiles + list(files)
+            else:
+                db = _db
 
-        if files is None:
-            files = knownfiles
-        else:
-            files = knownfiles + list(files)
-    else:
-        db = _db
-
-    for file in files:
-        if os.path.isfile(file):
-            db.read(file)
-    encodings_map = db.encodings_map
-    suffix_map = db.suffix_map
-    types_map = db.types_map[True]
-    common_types = db.types_map[False]
-    # Make the DB a global variable now that it is fully initialized
-    _db = db
+            for file in files:
+                if os.path.isfile(file):
+                    db.read(file)
+            encodings_map = db.encodings_map
+            suffix_map = db.suffix_map
+            types_map = db.types_map[True]
+            common_types = db.types_map[False]
+            # Make the DB a global variable now that it is fully initialized
+            _db = db
+            inited = True
+        finally:
+            _in_init = False
 
 
 def read_mime_types(file):
