@@ -295,7 +295,7 @@
     <ClCompile Include="..\Objects\moduleobject.c">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="..\PC\msvcrtmodule.c">
+    <ClCompile Include="..\Modules\msvcrtmodule.c">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="..\Parser\myreadline.c">
@@ -538,7 +538,7 @@
     <ClCompile Include="..\Modules\_io\winconsoleio.c">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="..\PC\winreg.c">
+    <ClCompile Include="..\Modules\winreg.c">
       <Filter>Source Files</Filter>
     </ClCompile>
   </ItemGroup>

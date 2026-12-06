@@ -188,6 +188,11 @@ Tools/wasm/wasi               @brettcannon @emmatyping @savannahostrowski
 # Windows
 PC/                           @python/windows-team
 PCbuild/                      @python/windows-team
+Modules/_testconsole.c        @python/windows-team
+Modules/_wmimodule.cpp        @python/windows-team
+Modules/msvcrtmodule.c        @python/windows-team
+Modules/winreg.c              @python/windows-team
+Modules/winsound.c            @python/windows-team
 
 # Windows Venv launcher/redirector
 PC/venvlauncher.c             @python/windows-team @vsajip
@@ -675,7 +680,6 @@ Modules/_zstd/                @AA-Turner @emmatyping
 # Exclude Argument Clinic directories
 Modules/**/clinic/
 Objects/**/clinic/
-PC/**/clinic/
 Python/**/clinic/
 
 # Exclude Lazy Imports=all CI carve out file

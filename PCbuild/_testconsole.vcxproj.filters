@@ -11,7 +11,7 @@
     </Filter>
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="..\PC\_testconsole.c">
+    <ClCompile Include="..\Modules\_testconsole.c">
       <Filter>Source Files</Filter>
     </ClCompile>
   </ItemGroup>
