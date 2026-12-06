@@ -372,6 +372,18 @@ Glossary
       :keyword:`async with` keywords.  These were introduced
       by :pep:`492`.
 
+   CPU-bound
+      Describes a task that spends most of its time computing, which keeps a
+      CPU core busy. Running such tasks :term:`concurrently <concurrency>` on
+      one core does not finish the work sooner, because they take turns using
+      that core, but running them in :term:`parallel <parallelism>` on several
+      cores can. For example, if sorting a large list takes one second,
+      sorting three of them takes about three seconds on one core and can take
+      as little as one second on three cores. With the
+      :term:`global interpreter lock`, only one thread runs Python bytecode at
+      a time, so threads do not speed up CPU-bound Python code. See also
+      :term:`I/O-bound`.
+
    CPython
       The canonical implementation of the Python programming language, as
       distributed on `python.org <https://www.python.org>`_.  The term "CPython"
@@ -766,6 +778,15 @@ Glossary
       instances of user-defined classes are hashable by default.  They all
       compare unequal (except with themselves), and their hash value is derived
       from their :func:`id`.
+
+   I/O-bound
+      Describes a task that spends most of its time waiting for input or
+      output, such as a network response or a disk read, and little of it using
+      the CPU.  While one I/O-bound task waits, the program can work on
+      another, so running such tasks :term:`concurrently <concurrency>` lets
+      their waits overlap, even on a single CPU core.  For example, three
+      downloads that each take one second can finish in about one second when
+      run concurrently, instead of three.  See also :term:`CPU-bound`.
 
    IDLE
       An Integrated Development and Learning Environment for Python.
