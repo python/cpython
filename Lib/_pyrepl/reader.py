@@ -690,10 +690,10 @@ class Reader:
         p defaults to self.pos."""
         if p is None:
             p = self.pos
-        eol = self.eol(p)
-        if p >= eol:
+        eow = self.eow(p)
+        if p >= eow:
             return p
-        tail = "".join(self.buffer[p:eol])
+        tail = "".join(self.buffer[p:eow])
         first = next(unicodedata.iter_graphemes(tail))
         return p + first.end  # type: ignore[attr-defined, no-any-return]
 
