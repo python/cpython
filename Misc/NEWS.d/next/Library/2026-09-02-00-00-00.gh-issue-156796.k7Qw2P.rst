@@ -1,0 +1,2 @@
+Fix :mod:`xml.sax` silently accepting an external entity whose content is not
+well-formed.
