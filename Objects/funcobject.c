@@ -261,7 +261,6 @@ by changes to critical function attributes:
 - __code__
 - __defaults__
 - __kwdefaults__
-- __closure__
 
 For this purpose function objects have a 32-bit func_version member
 that the specializer writes to the specialized instruction's inline
@@ -504,7 +503,7 @@ PyFunction_GetClosure(PyObject *op)
         PyErr_BadInternalCall();
         return NULL;
     }
-    return ((PyFunctionObject *) op) -> func_closure;
+    return PyFunction_GET_CLOSURE(op);
 }
 
 int
@@ -526,13 +525,9 @@ PyFunction_SetClosure(PyObject *op, PyObject *closure)
         return -1;
     }
     PyFunctionObject *func = (PyFunctionObject *)op;
-    PyInterpreterState *interp = _PyInterpreterState_GET();
-    _PyEval_StopTheWorld(interp);
-    func_clear_version(interp, func);
-    PyObject *old_closure = func->func_closure;
-    func->func_closure = closure;
-    _PyEval_StartTheWorld(interp);
-    Py_XDECREF(old_closure);
+    Py_BEGIN_CRITICAL_SECTION(func);
+    _PyObject_XSetRefDelayed(&func->func_closure, closure);
+    Py_END_CRITICAL_SECTION();
     return 0;
 }
 
@@ -707,8 +702,8 @@ func_set_code(PyObject *self, PyObject *value, void *Py_UNUSED(ignored))
     }
 
     int nfree = ((PyCodeObject *)value)->co_nfreevars;
-    Py_ssize_t nclosure = (op->func_closure == NULL ? 0 :
-                                        PyTuple_GET_SIZE(op->func_closure));
+    PyObject *closure = PyFunction_GET_CLOSURE(op);
+    Py_ssize_t nclosure = (closure == NULL ? 0 : PyTuple_GET_SIZE(closure));
     if (nclosure != nfree) {
         PyObject *name = FT_ATOMIC_LOAD_PTR_ACQUIRE(op->func_name);
         PyErr_Format(PyExc_ValueError,
