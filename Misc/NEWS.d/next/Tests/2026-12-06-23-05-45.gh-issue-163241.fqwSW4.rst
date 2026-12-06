@@ -1,0 +1,2 @@
+Skip ``test_socket.GeneralModuleTests.testHostnameRes`` when the reverse
+DNS lookup is unavailable instead of failing.
