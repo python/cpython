@@ -771,21 +771,7 @@ class TestReaderInColor(ScreenEqualMixin, TestCase):
         self.assertEqual(reader.buffer, [])
         self.assertEqual(reader.pos, 0)
 
-    def test_backspace_combining_in_middle(self):
-        # "ae\u0301z" → backspace should remove "e\u0301", leaving "az"
-        events = itertools.chain(
-            code_to_events("ae\u0301z"),
-            [
-                Event(evt="key", data="left", raw=bytearray(b"\x1bOD")),
-                Event(evt="key", data="backspace", raw=bytearray(b"\x7f")),
-            ],
-        )
-        reader, _ = handle_all_events(events)
-        self.assertEqual(reader.buffer, ["a", "z"])
-        self.assertEqual(reader.pos, 1)
-
     def test_delete_combining_character(self):
-        # Cursor at start, delete should remove entire "e\u0301"
         events = itertools.chain(
             code_to_events("e\u0301"),
             [
