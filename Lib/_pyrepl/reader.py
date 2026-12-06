@@ -661,6 +661,42 @@ class Reader:
         prompt_content = build_prompt_content(prompt)
         return prompt_content.text, prompt_content.width
 
+    def boc(self, p: int | None = None) -> int:
+        """Return the 0-based index of the start of the grapheme cluster
+        preceding p most immediately.
+
+        For plain ASCII this is just p - 1.  For combining characters
+        (e.g. 'e' + U+0301 COMBINING ACUTE ACCENT) it skips the whole
+        cluster so that one Backspace/Left deletes the visual character.
+
+        p defaults to self.pos."""
+        if p is None:
+            p = self.pos
+        bol = self.bol(p)
+        if p <= bol:
+            return p
+        line = "".join(self.buffer[bol:p])
+        # Find the last grapheme cluster in the line up to pos
+        *_, last = unicodedata.iter_graphemes(line)
+        return bol + last.start  # type: ignore[attr-defined, no-any-return]
+
+    def eoc(self, p: int | None = None) -> int:
+        """Return the 0-based index of the end of the grapheme cluster
+        starting at p most immediately.
+
+        For plain ASCII this is just p + 1.  For combining characters
+        it skips the whole cluster.
+
+        p defaults to self.pos."""
+        if p is None:
+            p = self.pos
+        eol = self.eol(p)
+        if p >= eol:
+            return p
+        tail = "".join(self.buffer[p:eol])
+        first = next(unicodedata.iter_graphemes(tail))
+        return p + first.end  # type: ignore[attr-defined, no-any-return]
+
     def bow(self, p: int | None = None) -> int:
         """Return the 0-based index of the word break preceding p most
         immediately.
@@ -718,42 +754,6 @@ class Reader:
         while p < len(b) and b[p] != "\n":
             p += 1
         return p
-
-    def prev_grapheme_boundary(self, p: int | None = None) -> int:
-        """Return the position at the start of the grapheme cluster
-        preceding p.
-
-        For plain ASCII this is just pos - 1.  For combining characters
-        (e.g. 'e' + U+0301 COMBINING ACUTE ACCENT) it skips the whole
-        cluster so that one Backspace/Left deletes the visual character.
-
-        p defaults to self.pos."""
-        if p is None:
-            p = self.pos
-        bol = self.bol(p)
-        if p <= bol:
-            return p
-        line = "".join(self.buffer[bol:p])
-        # Find the last grapheme cluster in the line up to pos
-        *_, last = unicodedata.iter_graphemes(line)
-        return bol + last.start  # type: ignore[attr-defined, no-any-return]
-
-    def next_grapheme_boundary(self, p: int | None = None) -> int:
-        """Return the position just past the grapheme cluster starting
-        at p.
-
-        For plain ASCII this is just pos + 1.  For combining characters
-        it skips the whole cluster.
-
-        p defaults to self.pos."""
-        if p is None:
-            p = self.pos
-        eol = self.eol(p)
-        if p >= eol:
-            return p
-        tail = "".join(self.buffer[p:eol])
-        first = next(unicodedata.iter_graphemes(tail))
-        return p + first.end  # type: ignore[attr-defined, no-any-return]
 
     def max_column(self, y: int) -> int:
         """Return the last x-offset for line y"""

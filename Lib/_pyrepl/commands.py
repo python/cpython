@@ -317,7 +317,7 @@ class left(MotionCommand):
         r = self.reader
         for _ in range(r.get_arg()):
             if r.pos > 0:
-                r.pos = r.prev_grapheme_boundary()
+                r.pos = r.boc()
             else:
                 self.reader.debug("start of buffer")
 
@@ -328,7 +328,7 @@ class right(MotionCommand):
         b = r.buffer
         for _ in range(r.get_arg()):
             if r.pos < len(b):
-                r.pos = r.next_grapheme_boundary()
+                r.pos = r.eoc()
             else:
                 self.reader.debug("end of buffer")
 
@@ -413,7 +413,7 @@ class backspace(EditCommand):
         changed_from: int | None = None
         for i in range(r.get_arg()):
             if r.pos > 0:
-                prev = r.prev_grapheme_boundary()
+                prev = r.boc()
                 del b[prev:r.pos]
                 r.pos = prev
                 changed_from = r.pos if changed_from is None else min(changed_from, r.pos)
@@ -441,7 +441,7 @@ class delete(EditCommand):
         changed_from: int | None = None
         for i in range(r.get_arg()):
             if r.pos != len(b):
-                next_pos = r.next_grapheme_boundary()
+                next_pos = r.eoc()
                 del b[r.pos:next_pos]
                 changed_from = r.pos if changed_from is None else min(changed_from, r.pos)
             else:

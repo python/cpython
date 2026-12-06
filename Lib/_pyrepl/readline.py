@@ -339,7 +339,7 @@ class backspace_dedent(commands.Command):
                             break
             if repeat == 1:
                 # Use grapheme-aware deletion for non-dedent case
-                prev = r.prev_grapheme_boundary()
+                prev = r.boc()
                 del b[prev:r.pos]
                 r.pos = prev
             else:
