@@ -52,9 +52,18 @@ class TestBreakContinueReturnInExceptStarBlock(unittest.TestCase):
     MSG = (r"'break', 'continue' and 'return'"
            r" cannot appear in an except\* block")
 
-    def check_invalid(self, src):
-        with self.assertRaisesRegex(SyntaxError, self.MSG):
+    def check_invalid(self, src, lineno=None, offset=None,
+                      end_lineno=None, end_offset=None):
+        with self.assertRaisesRegex(SyntaxError, self.MSG) as cm:
             compile(textwrap.dedent(src), "<string>", "exec")
+        if lineno is not None:
+            self.assertEqual(cm.exception.lineno, lineno)
+        if offset is not None:
+            self.assertEqual(cm.exception.offset, offset)
+        if end_lineno is not None:
+            self.assertEqual(cm.exception.end_lineno, end_lineno)
+        if end_offset is not None:
+            self.assertEqual(cm.exception.end_offset, end_offset)
 
     def test_break_in_except_star(self):
         self.check_invalid(
@@ -87,6 +96,16 @@ class TestBreakContinueReturnInExceptStarBlock(unittest.TestCase):
                     pass
                 return 0
             """)
+
+        self.check_invalid(
+            """
+            for i in range(5):
+                try:
+                    pass
+                except* ValueError:
+                    with open("f"):
+                        break
+            """, lineno=7, offset=13, end_lineno=7, end_offset=18)
 
 
     def test_continue_in_except_star_block_invalid(self):
@@ -122,6 +141,17 @@ class TestBreakContinueReturnInExceptStarBlock(unittest.TestCase):
                 return 0
             """)
 
+        self.check_invalid(
+            """
+            async def f():
+                for i in range(5):
+                    try:
+                        pass
+                    except* ValueError:
+                        async with ctx:
+                            continue
+            """, lineno=8, offset=17, end_lineno=8, end_offset=25)
+
     def test_return_in_except_star_block_invalid(self):
         self.check_invalid(
             """
@@ -142,6 +172,18 @@ class TestBreakContinueReturnInExceptStarBlock(unittest.TestCase):
                 finally:
                     finished = True
             """)
+
+        self.check_invalid(
+            """
+            def f():
+                try:
+                    pass
+                except* ValueError:
+                    try:
+                        return 42
+                    finally:
+                        pass
+            """, lineno=7, offset=13, end_lineno=7, end_offset=22)
 
     def test_break_continue_in_except_star_block_valid(self):
         try:
