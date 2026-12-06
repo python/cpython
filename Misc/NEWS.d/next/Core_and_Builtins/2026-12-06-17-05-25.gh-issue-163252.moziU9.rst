@@ -1,0 +1,3 @@
+Avoid stopping the world in the :term:`free-threaded build` when setting a
+function's :attr:`~function.__defaults__`, :attr:`~function.__kwdefaults__`
+or closure.
