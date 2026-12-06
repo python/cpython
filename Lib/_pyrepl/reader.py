@@ -672,13 +672,13 @@ class Reader:
         p defaults to self.pos."""
         if p is None:
             p = self.pos
-        bol = self.bol(p)
-        if p <= bol:
+        bow = self.bow(p)
+        if p <= bow:
             return p
-        line = "".join(self.buffer[bol:p])
-        # Find the last grapheme cluster in the line up to pos
+        line = "".join(self.buffer[bow:p])
+        # Find the last grapheme cluster in the line up to p
         *_, last = unicodedata.iter_graphemes(line)
-        return bol + last.start  # type: ignore[attr-defined, no-any-return]
+        return bow + last.start  # type: ignore[attr-defined, no-any-return]
 
     def eoc(self, p: int | None = None) -> int:
         """Return the 0-based index of the end of the grapheme cluster
