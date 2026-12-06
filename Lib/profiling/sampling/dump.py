@@ -8,13 +8,6 @@ from traceback import _byte_offset_to_character_offset
 
 import _colorize
 
-try:
-    from asyncio.tools import _check_await_graph
-except ImportError as exc:
-    if exc.name != "_remote_debugging":
-        raise
-    _check_await_graph = None
-
 from .collector import extract_lineno, filter_internal_frames, iter_async_frames
 from .constants import (
     THREAD_STATUS_GIL_REQUESTED,
@@ -97,9 +90,6 @@ def _iter_dump_sections(stack_frames):
         return
 
     if _is_async_dump(stack_frames):
-        if _check_await_graph is None:
-            raise ImportError("Async stack dumps require _remote_debugging")
-        _check_await_graph(stack_frames)
         for frames, thread_id, leaf_id in iter_async_frames(stack_frames):
             frames = filter_internal_frames(frames)
             if frames:

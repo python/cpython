@@ -12,7 +12,7 @@ import unittest
 try:
     import _remote_debugging  # noqa: F401
     from profiling.sampling.pstats_collector import PstatsCollector
-    from profiling.sampling.stack_collector import FlamegraphCollector
+    from profiling.sampling.stack_collector import CollapsedStackCollector, FlamegraphCollector
     from profiling.sampling.sample import sample, sample_live, SampleProfiler
 except ImportError:
     raise unittest.SkipTest(
@@ -142,15 +142,8 @@ class TestAsyncStackReconstruction(unittest.TestCase):
         self.assertEqual(leaf_ids, {10, 20})
 
     def test_cycle_detection(self):
-        """Test _build_linear_stacks: cycle detection prevents infinite loops.
-
-        Task graph (cyclic dependency):
-
-            A (id=1) <---> B (id=2)
-
-        Neither task is a leaf (both have parents), so no stacks are produced.
-        """
-        collector = PstatsCollector(sample_interval_usec=1000)
+        """Collapsed stacks include a cycle alongside an independent task."""
+        collector = CollapsedStackCollector(sample_interval_usec=1000)
         task_a = MockTaskInfo(
             task_id=1,
             task_name="A",
@@ -165,11 +158,14 @@ class TestAsyncStackReconstruction(unittest.TestCase):
             awaited_by=[MockCoroInfo(task_name=1, call_stack=[MockFrameInfo("a.py", 15, "a")])]
         )
 
-        awaited_info_list = [MockAwaitedInfo(thread_id=400, awaited_by=[task_a, task_b])]
-        stacks = list(collector._iter_async_frames(awaited_info_list))
+        independent = MockTaskInfo(3, "independent", [])
+        collector.collect([MockAwaitedInfo(400, [task_a, task_b, independent])])
 
-        # No leaves (both have parents), should return empty
-        self.assertEqual(len(stacks), 0)
+        names_by_stack = [
+            sorted(name for _, _, name in frames)
+            for frames, _ in collector.stack_counter
+        ]
+        self.assertCountEqual(names_by_stack, [["A", "B", "a", "b"], ["independent"]])
 
     def test_orphaned_parent_reference(self):
         """Test _build_linear_stacks: handles parent ID not in task_map."""

@@ -106,21 +106,12 @@ def _roots(id2label, children):
     return [n for n in id2label if n not in all_children]
 
 # ─── detect cycles in the task-to-task graph ───────────────────────
-def _check_await_graph(result):
-    """Raise CycleFoundException if the await graph contains a cycle."""
-    graph = defaultdict(set)
-    for awaited_info in result:
-        for task in awaited_info.awaited_by:
-            for waiter in task.awaited_by:
-                graph[waiter.task_name].add(task.task_id)
-
-    if cycles := _find_cycles(graph):
-        id2name = {
-            task.task_id: task.task_name
-            for awaited_info in result
-            for task in awaited_info.awaited_by
-        }
-        raise CycleFoundException(cycles, id2name)
+def _task_graph(awaits):
+    """Return {parent_task_id: {child_task_id, …}, …}."""
+    g = defaultdict(set)
+    for parent_id, _stack, child_id in awaits:
+        g[parent_id].add(child_id)
+    return g
 
 
 def _find_cycles(graph):
@@ -174,8 +165,11 @@ def build_async_tree(result, task_emoji="(T)", cor_emoji="", fut_emoji="(F)"):
     with `task_emoji`, futures with `fut_emoji`, and coroutine frames with
     `cor_emoji`.
     """
-    _check_await_graph(result)
     id2name, awaits, task_stacks = _index(result)
+    g = _task_graph(awaits)
+    cycles = _find_cycles(g)
+    if cycles:
+        raise CycleFoundException(cycles, id2name)
     labels, children = _build_tree(id2name, awaits, task_stacks)
     future_ids = {
         node.task_id
@@ -241,8 +235,8 @@ def build_task_table(result):
 
     return table
 
-def _print_cycle_exception(exception: CycleFoundException, description: str = "a tree"):
-    print(f"ERROR: await-graph contains cycles - cannot print {description}!", file=sys.stderr)
+def _print_cycle_exception(exception: CycleFoundException):
+    print("ERROR: await-graph contains cycles - cannot print a tree!", file=sys.stderr)
     print("", file=sys.stderr)
     for c in exception.cycles:
         inames = " → ".join(exception.id2name.get(tid, hex(tid)) for tid in c)
