@@ -581,6 +581,79 @@ class BufferedReaderTest(CommonBufferedTests):
 class CBufferedReaderTest(BufferedReaderTest, SizeofTest, CTestCase):
     tp = io.BufferedReader
 
+    @threading_helper.requires_working_threading()
+    def test_read_after_waiting_for_buffer_lock(self):
+        # gh-163243: readline(), read1(), readinto(), readinto1() and
+        # __next__() looked at the buffer before waiting for the buffer lock
+        # and kept using that view afterwards, so the bytes another thread
+        # had buffered in the meantime were lost or returned twice.
+        class GatedRaw(io.RawIOBase):
+            def __init__(self):
+                self.chunks = [b"abcdefgh", b"ijk\n"]
+                self.entered = threading.Event()
+                self.gate = threading.Event()
+                self.calls = 0
+
+            def readable(self):
+                return True
+
+            def readinto(self, b):
+                self.calls += 1
+                if self.calls == 1:
+                    self.entered.set()
+                    self.gate.wait(support.LONG_TIMEOUT)
+                if not self.chunks:
+                    return 0
+                chunk = self.chunks.pop(0)
+                b[:len(chunk)] = chunk
+                return len(chunk)
+
+        def readinto(bufio):
+            b = bytearray(100)
+            return bytes(b[:bufio.readinto(b)])
+
+        def readinto1(bufio):
+            b = bytearray(100)
+            return bytes(b[:bufio.readinto1(b)])
+
+        ops = {
+            "readline": lambda bufio: bufio.readline(),
+            "read1": lambda bufio: bufio.read1(100),
+            "readinto": readinto,
+            "readinto1": readinto1,
+            "next": next,
+        }
+        stream = b"abcdefghijk\n"
+        for name, op in ops.items():
+            with self.subTest(op=name):
+                raw = GatedRaw()
+                bufio = self.tp(raw, 8)
+                results = {}
+
+                def first():
+                    # Takes the buffer lock, blocks in raw.readinto(), then
+                    # leaves b"defgh" in the buffer.
+                    results["first"] = bufio.read(3)
+
+                def second():
+                    # Sees an empty buffer, then waits for the lock.
+                    results["second"] = op(bufio)
+
+                t1 = threading.Thread(target=first)
+                t1.start()
+                self.assertTrue(raw.entered.wait(support.LONG_TIMEOUT))
+                t2 = threading.Thread(target=second)
+                t2.start()
+                time.sleep(0.1)  # let t2 block on the buffer lock
+                raw.gate.set()
+                t1.join()
+                t2.join()
+                self.assertEqual(results["first"], b"abc")
+                got = results["first"] + results["second"]
+                self.assertEqual(got, stream[:len(got)])
+                self.assertTrue(results["second"].startswith(b"defgh"),
+                                results["second"])
+
     def test_initialization(self):
         rawio = self.MockRawIO([b"abc"])
         bufio = self.tp(rawio)

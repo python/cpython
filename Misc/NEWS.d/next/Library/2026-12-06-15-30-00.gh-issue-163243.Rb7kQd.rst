@@ -1,0 +1,6 @@
+Fix :class:`io.BufferedReader` and :class:`io.BufferedRandom` losing data
+when :meth:`~io.BufferedReader.readline`, :meth:`~io.BufferedReader.read1`,
+:meth:`~io.BufferedReader.readinto`, :meth:`~io.BufferedReader.readinto1` or
+iteration waited for the buffer lock while another thread was filling the
+buffer: they now use the buffer contents as they are once the lock is held,
+instead of the contents they saw before waiting.

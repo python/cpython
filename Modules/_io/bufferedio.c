@@ -1080,6 +1080,17 @@ _io__Buffered_read1_impl(buffered *self, Py_ssize_t n)
         return NULL;
     }
 
+    /* Another thread may have buffered data while we waited for the lock:
+       return it instead of throwing it away with the reset below. */
+    have = Py_SAFE_DOWNCAST(READAHEAD(self), Py_off_t, Py_ssize_t);
+    if (have > 0) {
+        n = Py_MIN(have, n);
+        PyObject *res = _bufferedreader_read_fast(self, n);
+        assert(res != Py_None);
+        LEAVE_BUFFERED(self)
+        return res;
+    }
+
     /* Flush the write buffer if necessary */
     if (self->writable) {
         PyObject *res = buffered_flush_and_rewind_unlocked(self);
@@ -1134,6 +1145,20 @@ _buffered_readinto_generic(buffered *self, Py_buffer *buffer, char readinto1)
 
     if (!ENTER_BUFFERED(self))
         return NULL;
+
+    /* Another thread may have buffered data while we waited for the lock:
+       take it before the buffer is reset below. */
+    n = Py_SAFE_DOWNCAST(READAHEAD(self), Py_off_t, Py_ssize_t);
+    if (n > 0) {
+        n = Py_MIN(n, buffer->len - written);
+        memcpy((char *) buffer->buf + written, self->buffer + self->pos, n);
+        self->pos += n;
+        written += n;
+        if (written == buffer->len) {
+            res = PyLong_FromSsize_t(written);
+            goto end;
+        }
+    }
 
     if (self->writable) {
         res = buffered_flush_and_rewind_unlocked(self);
@@ -1263,6 +1288,35 @@ _buffered_readline(buffered *self, Py_ssize_t limit)
         goto error;
     }
     locked = 1;
+
+    /* ENTER_BUFFERED() may have waited for another thread that holds the
+       buffer lock while it reads from the raw stream.  That releases the
+       GIL (or suspends the critical section), so the other thread may have
+       consumed, refilled or discarded the buffer in the meantime and n and
+       start above are stale.  Search the buffer again now that we own it. */
+    n = Py_SAFE_DOWNCAST(READAHEAD(self), Py_off_t, Py_ssize_t);
+    if (limit >= 0 && n > limit) {
+        n = limit;
+    }
+    start = self->buffer + self->pos;
+    s = memchr(start, '\n', n);
+    if (s != NULL) {
+        n = s - start + 1;
+        PyObject *res = PyBytes_FromStringAndSize(start, n);
+        if (res != NULL) {
+            self->pos += n;
+        }
+        LEAVE_BUFFERED(self)
+        return res;
+    }
+    if (n == limit) {
+        PyObject *res = PyBytes_FromStringAndSize(start, n);
+        if (res != NULL) {
+            self->pos += n;
+        }
+        LEAVE_BUFFERED(self)
+        return res;
+    }
 
     /* Now we try to get some more from the raw stream */
     writer = PyBytesWriter_Create(0);
