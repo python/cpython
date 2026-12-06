@@ -4,7 +4,7 @@ import threading
 from unittest import SkipTest, TestCase
 from test.support import Py_GIL_DISABLED, threading_helper
 from test.support.threading_helper import run_concurrently
-from random import randint
+from random import Random, randint
 from sys import getsizeof
 
 if not Py_GIL_DISABLED:
@@ -178,6 +178,72 @@ class CBytesIOTest(ThreadSafetyMixin, TestCase):
 
         threads = [threading.Thread(target=writer) for _ in range(writers)]
         threads += [threading.Thread(target=reader) for _ in range(readers)]
+        with threading_helper.start_threads(threads):
+            pass
+
+    @threading_helper.requires_working_threading()
+    @threading_helper.reap_threads
+    def test_concurrent_write_and_replace_shared_bytes(self):
+        # gh-163204: Detaching a shared bytes buffer in unshare_buffer_lock_held()
+        # must not decref the replaced buffer before write() finishes, because
+        # Py_DECREF can suspend the critical section in free-threaded builds.
+        data = bytes(range(256)) * 4
+        shared = [self.ioclass(data)]
+        nthreads = 4
+        loops = 2000
+        barrier = threading.Barrier(nthreads)
+
+        def worker(tid):
+            rng = Random(501 * 1000 + tid)
+            barrier.wait()
+            for _ in range(loops):
+                if rng.randrange(2):
+                    shared[0].write(b"x" * rng.randrange(1024))
+                else:
+                    shared[0] = self.ioclass(data)
+
+        threads = [threading.Thread(target=worker, args=(i,))
+                   for i in range(nthreads)]
+        with threading_helper.start_threads(threads):
+            pass
+
+    @threading_helper.requires_working_threading()
+    @threading_helper.reap_threads
+    def test_concurrent_unshare_getvalue_getbuffer_and_close(self):
+        # gh-163204: Sibling paths (getvalue, getbuffer, truncate, __init__)
+        # must also defer Py_DECREF of the replaced shared buffer until locked
+        # state updates complete.
+        data = bytes(range(256)) * 4
+        shared = [self.ioclass(data)]
+        nthreads = 4
+        loops = 1000
+        barrier = threading.Barrier(nthreads)
+
+        def worker(tid):
+            rng = Random(163204 * 100 + tid)
+            barrier.wait()
+            for _ in range(loops):
+                bio = shared[0]
+                op = rng.randrange(6)
+                try:
+                    if op == 0:
+                        bio.write(b"x" * rng.randrange(512))
+                    elif op == 1:
+                        bio.truncate(rng.randrange(256))
+                    elif op == 2:
+                        bio.getvalue()
+                    elif op == 3:
+                        with bio.getbuffer():
+                            pass
+                    elif op == 4:
+                        bio.close()
+                    else:
+                        shared[0] = self.ioclass(data)
+                except (ValueError, BufferError):
+                    pass
+
+        threads = [threading.Thread(target=worker, args=(i,))
+                   for i in range(nthreads)]
         with threading_helper.start_threads(threads):
             pass
 
