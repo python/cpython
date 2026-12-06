@@ -1784,6 +1784,7 @@ initialize_locals(PyThreadState *tstate, PyFunctionObject *func,
     PyObject *kwdict;
     Py_ssize_t i;
     PyObject *first_argument = NULL;
+    PyObject *kwdefaults = NULL;
     if (co->co_flags & CO_VARKEYWORDS) {
         kwdict = PyDict_New();
         if (kwdict == NULL) {
@@ -1992,13 +1993,14 @@ initialize_locals(PyThreadState *tstate, PyFunctionObject *func,
     /* Add missing keyword arguments (copy default values from kwdefs) */
     if (co->co_kwonlyargcount > 0) {
         Py_ssize_t missing = 0;
+        kwdefaults = Py_XNewRef(PyFunction_GET_KW_DEFAULTS(func));
         for (i = co->co_argcount; i < total_args; i++) {
             if (PyStackRef_AsPyObjectBorrow(localsplus[i]) != NULL)
                 continue;
             PyObject *varname = PyTuple_GET_ITEM(co->co_localsplusnames, i);
-            if (func->func_kwdefaults != NULL) {
+            if (kwdefaults != NULL) {
                 PyObject *def;
-                if (PyDict_GetItemRef(func->func_kwdefaults, varname, &def) < 0) {
+                if (PyDict_GetItemRef(kwdefaults, varname, &def) < 0) {
                     goto fail_post_args;
                 }
                 if (def) {
@@ -2013,6 +2015,7 @@ initialize_locals(PyThreadState *tstate, PyFunctionObject *func,
                               FT_ATOMIC_LOAD_PTR_ACQUIRE(func->func_qualname));
             goto fail_post_args;
         }
+        Py_CLEAR(kwdefaults);
     }
     Py_XDECREF(first_argument);
     return 0;
@@ -2032,6 +2035,7 @@ fail_post_positional:
     /* fall through */
 fail_post_args:
     Py_XDECREF(first_argument);
+    Py_XDECREF(kwdefaults);
     return -1;
 }
 
