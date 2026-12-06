@@ -729,7 +729,16 @@ struct callable_cache {
    appropriate to declare fixed-size arrays for this. */
 #define MAX_EQUIV 10
 
-typedef struct wrapperbase pytype_slotdef;
+typedef PyObject *(*_Py_wrapperfunc_fast)(PyObject *self,
+                                          PyObject *const *args,
+                                          Py_ssize_t nargs, void *wrapped);
+
+typedef struct {
+    // What d_base of the slot's wrapper descriptor points to (public)
+    struct wrapperbase base;
+    // base.wrapper with the fastcall calling convention
+    _Py_wrapperfunc_fast fast;
+} pytype_slotdef;
 
 
 struct _Py_interp_cached_objects {
