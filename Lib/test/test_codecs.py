@@ -6,7 +6,9 @@ import importlib
 import io
 import pickle
 import os
+import subprocess
 import sys
+import textwrap
 import unittest
 import encodings
 from unittest import mock
@@ -3771,6 +3773,41 @@ _ICONV_SHIFT_STATE = [('ISO-2022-CN-EXT', 'ABC\u4e2dDEF'),
 @unittest.skipUnless(hasattr(codecs, 'iconv_encode'),
                      'the iconv codec is not available')
 class IconvTest(unittest.TestCase):
+
+    @support.requires_subprocess()
+    @unittest.skipIf(sys.platform == 'darwin', 'macOS uses UTF-8 for paths')
+    @support.run_with_locale('LC_CTYPE', 'hy_AM.armscii8', 'hy_AM.ARMSCII-8')
+    def test_filesystem_encoding_after_cache_clear(self):
+        import locale
+
+        self.require('ARMSCII-8')
+        code = textwrap.dedent(r"""
+            import codecs
+            import encodings
+            import os
+            import sys
+
+            assert sys.getfilesystemencoding() == 'armscii-8'
+            path = '\u0531'
+            encoded = os.fsencode(path)
+
+            def search(name):
+                return None
+
+            encodings._cache.clear()
+            codecs.register(search)
+            codecs.unregister(search)
+
+            assert os.fsencode(path) == encoded
+            assert os.fsdecode(encoded) == path
+        """)
+        result = subprocess.run(
+            [sys.executable, '-I', '-X', 'utf8=0', '-c', code],
+            env={**os.environ, 'LC_ALL': locale.setlocale(locale.LC_CTYPE)},
+            capture_output=True, timeout=support.SHORT_TIMEOUT,
+        )
+        self.assertEqual(result.returncode, 0,
+                         result.stderr[-1500:].decode(errors='replace'))
 
     def require(self, *names):
         for name in names:

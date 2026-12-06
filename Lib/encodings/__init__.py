@@ -38,6 +38,7 @@ _MAXCACHE = 500
 _unknown = '--unknown--'
 _import_tail = ['*']
 _aliases = aliases.aliases
+_iconv_filesystem_encoding = None
 
 class CodecRegistryError(LookupError, SystemError):
     pass
@@ -71,6 +72,10 @@ def search_function(encoding):
     entry = _cache.get(encoding, _unknown)
     if entry is not _unknown:
         return entry
+
+    # An import would need this same codec to encode the module path.
+    if encoding == _iconv_filesystem_encoding:
+        return None
 
     # Import the module:
     #
@@ -188,6 +193,7 @@ else:
     # any encoding iconv knows that Python has no built-in codec for.  Registered
     # last, so it never shadows a built-in; an "iconv:" prefix forces it.
     def iconv_search_function(encoding):
+        global _iconv_filesystem_encoding
         if encoding.startswith('iconv:'):
             name = encoding[len('iconv:'):]
         else:
@@ -200,6 +206,11 @@ else:
         except (LookupError, OSError):
             return None
 
-        return create_iconv_codec(encoding, name)
+        codec = create_iconv_codec(encoding, name)
+        if _cache.get(encoding, _unknown) is None:
+            fs_encoding = sys.getfilesystemencoding().lower().replace(' ', '-')
+            if encoding == fs_encoding:
+                _iconv_filesystem_encoding = encoding
+        return codec
 
     codecs.register(iconv_search_function)
