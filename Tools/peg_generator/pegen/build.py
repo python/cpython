@@ -98,14 +98,13 @@ def compile_c_extension(
     grammar files (see included_output_files()).
     """
     import setuptools.command.build_ext
-    import setuptools.logging
     from setuptools import Distribution, Extension
     from setuptools._distutils.ccompiler import new_compiler
     from setuptools._distutils.sysconfig import customize_compiler
     from setuptools.modified import newer_group
 
     if verbose:
-        setuptools.logging.set_threshold(logging.DEBUG)
+        logging.basicConfig(format="%(message)s", level=logging.DEBUG)
 
     extension_name = generated_source_path.stem
     extra_compile_args = get_extra_flags("CFLAGS", "PY_CFLAGS_NODIST")
