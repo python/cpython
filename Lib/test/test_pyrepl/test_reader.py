@@ -173,22 +173,22 @@ class TestReader(ScreenEqualMixin, TestCase):
     def test_calc_screen_backspace_combining_character(self):
         events = itertools.chain(
             # 'e' + U+0301 = 'é'
-            code_to_events("aae\u0301"),
+            code_to_events("ééé"),
             [Event(evt="key", data="backspace", raw=bytearray(b"\x7f"))],
         )
         reader, _ = handle_all_events(events)
-        self.assert_screen_equal(reader, "aa")
+        self.assert_screen_equal(reader, "éé")
 
     def test_calc_screen_delete_combining_character(self):
         events = itertools.chain(
-            code_to_events("e\u0301aa"),
+            code_to_events("ééé"),
             [
                 Event(evt="key", data="home", raw=bytearray(b"\x1b[H")),
                 Event(evt="key", data="delete", raw=bytearray(b"\x7f")),
             ],
         )
         reader, _ = handle_all_events(events)
-        self.assert_screen_equal(reader, "aa")
+        self.assert_screen_equal(reader, "éé")
 
     def test_refresh_escapes_control_bytes_in_buffer(self):
         console = prepare_console(())

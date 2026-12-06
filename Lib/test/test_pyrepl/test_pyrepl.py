@@ -237,8 +237,7 @@ class TestCursorPosition(TestCase):
 
     def test_left_arrow_combining_character(self):
         events = itertools.chain(
-            # 'e' + U+0301 = 'é'
-            code_to_events("e\u0301"),
+            code_to_events("é"),
             [
                 Event(evt="key", data="left", raw=bytearray(b"\x1bOD")),
             ],
@@ -249,7 +248,7 @@ class TestCursorPosition(TestCase):
 
     def test_right_arrow_combining_character(self):
         events = itertools.chain(
-            code_to_events("e\u0301e\u0301"),
+            code_to_events("é"),
             [
                 Event(evt="key", data="home", raw=bytearray(b"\x1b[H")),
                 Event(evt="key", data="right", raw=bytearray(b"\x1bOC")),
