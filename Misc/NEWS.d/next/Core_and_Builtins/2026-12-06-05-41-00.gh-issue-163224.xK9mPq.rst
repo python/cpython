@@ -1,0 +1,5 @@
+Fix the :exc:`SyntaxError` location reported for :keyword:`break`,
+:keyword:`continue`, and :keyword:`return` inside an
+:keyword:`except* <except_star>` block when nested in a :keyword:`with`,
+:keyword:`async with`, or :keyword:`try` block with a :keyword:`finally`
+clause.

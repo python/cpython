@@ -656,7 +656,7 @@ codegen_unwind_fblock(compiler *c, location *ploc,
 
 /** Unwind block stack. If loop is not NULL, then stop when the first loop is encountered. */
 static int
-codegen_unwind_fblock_stack(compiler *c, location *ploc,
+codegen_unwind_fblock_stack(compiler *c, location *ploc, location origin_loc,
                             int preserve_tos, fblockinfo **loop)
 {
     fblockinfo *top = _PyCompile_TopFBlock(c);
@@ -665,7 +665,7 @@ codegen_unwind_fblock_stack(compiler *c, location *ploc,
     }
     if (top->fb_type == COMPILE_FBLOCK_EXCEPTION_GROUP_HANDLER) {
         return _PyCompile_Error(
-            c, *ploc, "'break', 'continue' and 'return' cannot appear in an except* block");
+            c, origin_loc, "'break', 'continue' and 'return' cannot appear in an except* block");
     }
     if (loop != NULL && (top->fb_type == COMPILE_FBLOCK_WHILE_LOOP ||
                          top->fb_type == COMPILE_FBLOCK_FOR_LOOP ||
@@ -676,7 +676,7 @@ codegen_unwind_fblock_stack(compiler *c, location *ploc,
     fblockinfo copy = *top;
     _PyCompile_PopFBlock(c, top->fb_type, top->fb_block);
     RETURN_IF_ERROR(codegen_unwind_fblock(c, ploc, &copy, preserve_tos));
-    RETURN_IF_ERROR(codegen_unwind_fblock_stack(c, ploc, preserve_tos, loop));
+    RETURN_IF_ERROR(codegen_unwind_fblock_stack(c, ploc, origin_loc, preserve_tos, loop));
     RETURN_IF_ERROR(_PyCompile_PushFBlock(c, copy.fb_loc, copy.fb_type, copy.fb_block,
                           copy.fb_exit, copy.fb_datum));
     return SUCCESS;
@@ -2306,7 +2306,7 @@ codegen_return(compiler *c, stmt_ty s)
         ADDOP(c, loc, NOP);
     }
 
-    RETURN_IF_ERROR(codegen_unwind_fblock_stack(c, &loc, preserve_tos, NULL));
+    RETURN_IF_ERROR(codegen_unwind_fblock_stack(c, &loc, LOC(s), preserve_tos, NULL));
     if (s->v.Return.value == NULL) {
         ADDOP_LOAD_CONST(c, loc, Py_None);
     }
@@ -2325,7 +2325,7 @@ codegen_break(compiler *c, location loc)
     location origin_loc = loc;
     /* Emit instruction with line number */
     ADDOP(c, loc, NOP);
-    RETURN_IF_ERROR(codegen_unwind_fblock_stack(c, &loc, 0, &loop));
+    RETURN_IF_ERROR(codegen_unwind_fblock_stack(c, &loc, origin_loc, 0, &loop));
     if (loop == NULL) {
         return _PyCompile_Error(c, origin_loc, "'break' outside loop");
     }
@@ -2341,7 +2341,7 @@ codegen_continue(compiler *c, location loc)
     location origin_loc = loc;
     /* Emit instruction with line number */
     ADDOP(c, loc, NOP);
-    RETURN_IF_ERROR(codegen_unwind_fblock_stack(c, &loc, 0, &loop));
+    RETURN_IF_ERROR(codegen_unwind_fblock_stack(c, &loc, origin_loc, 0, &loop));
     if (loop == NULL) {
         return _PyCompile_Error(c, origin_loc, "'continue' not properly in loop");
     }
