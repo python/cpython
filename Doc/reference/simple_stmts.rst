@@ -945,6 +945,8 @@ The module search occurs at resolution time. Changes to :data:`sys.path`
 or import hooks before resolution can change which module Python imports.
 Direct calls to :func:`__import__` and :func:`importlib.import_module`
 are eager.
+The :func:`__lazy_import__` built-in function provides programmatic access
+to lazy imports.
 
 Module code executes when resolution loads the module.
 Side effects, such as plugin registration, occur at that time.
