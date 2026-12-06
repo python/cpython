@@ -169,7 +169,7 @@ SHA512Type_update(PyObject *self, PyObject *obj)
 }
 
 PyDoc_STRVAR(_sha2_sha256__doc__,
-"sha256($module, /, data=b\'\', *, usedforsecurity=True, string=None)\n"
+"sha256($module, /, data=b\'\', *, usedforsecurity=True)\n"
 "--\n"
 "\n"
 "Return a new SHA-256 hash object; optionally initialized with a string.");
@@ -254,7 +254,7 @@ exit:
 }
 
 PyDoc_STRVAR(_sha2_sha224__doc__,
-"sha224($module, /, data=b\'\', *, usedforsecurity=True, string=None)\n"
+"sha224($module, /, data=b\'\', *, usedforsecurity=True)\n"
 "--\n"
 "\n"
 "Return a new SHA-224 hash object; optionally initialized with a string.");
@@ -339,7 +339,7 @@ exit:
 }
 
 PyDoc_STRVAR(_sha2_sha512__doc__,
-"sha512($module, /, data=b\'\', *, usedforsecurity=True, string=None)\n"
+"sha512($module, /, data=b\'\', *, usedforsecurity=True)\n"
 "--\n"
 "\n"
 "Return a new SHA-512 hash object; optionally initialized with a string.");
@@ -424,7 +424,7 @@ exit:
 }
 
 PyDoc_STRVAR(_sha2_sha384__doc__,
-"sha384($module, /, data=b\'\', *, usedforsecurity=True, string=None)\n"
+"sha384($module, /, data=b\'\', *, usedforsecurity=True)\n"
 "--\n"
 "\n"
 "Return a new SHA-384 hash object; optionally initialized with a string.");
@@ -507,4 +507,4 @@ skip_optional_kwonly:
 exit:
     return return_value;
 }
-/*[clinic end generated code: output=90625b237c774a9f input=a9049054013a1b77]*/
+/*[clinic end generated code: output=f0391f6e473774d2 input=a9049054013a1b77]*/
