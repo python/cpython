@@ -719,39 +719,41 @@ class Reader:
             p += 1
         return p
 
-    def prev_grapheme_boundary(self, pos: int | None = None) -> int:
+    def prev_grapheme_boundary(self, p: int | None = None) -> int:
         """Return the position at the start of the grapheme cluster
-        preceding pos (or self.pos).
+        preceding p.
 
         For plain ASCII this is just pos - 1.  For combining characters
         (e.g. 'e' + U+0301 COMBINING ACUTE ACCENT) it skips the whole
         cluster so that one Backspace/Left deletes the visual character.
-        """
-        if pos is None:
-            pos = self.pos
-        bol = self.bol(pos)
-        if pos <= bol:
-            return pos
-        line = "".join(self.buffer[bol:pos])
+
+        p defaults to self.pos."""
+        if p is None:
+            p = self.pos
+        bol = self.bol(p)
+        if p <= bol:
+            return p
+        line = "".join(self.buffer[bol:p])
         # Find the last grapheme cluster in the line up to pos
-        *_, last = unicodedata.iter_graphemes(line)  # type: ignore[attr-defined]
+        *_, last = unicodedata.iter_graphemes(line)  # type: ignore[attr-defined, ty:missing-attribute]
         return bol + last.start  # type: ignore[no-any-return]
 
-    def next_grapheme_boundary(self, pos: int | None = None) -> int:
+    def next_grapheme_boundary(self, p: int | None = None) -> int:
         """Return the position just past the grapheme cluster starting
-        at pos (or self.pos).
+        at p.
 
         For plain ASCII this is just pos + 1.  For combining characters
         it skips the whole cluster.
-        """
-        if pos is None:
-            pos = self.pos
-        eol = self.eol(pos)
-        if pos >= eol:
-            return pos
-        tail = "".join(self.buffer[pos:eol])
-        first = next(unicodedata.iter_graphemes(tail))  # type: ignore[attr-defined]
-        return pos + first.end  # type: ignore[no-any-return]
+
+        p defaults to self.pos."""
+        if p is None:
+            p = self.pos
+        eol = self.eol(p)
+        if p >= eol:
+            return p
+        tail = "".join(self.buffer[p:eol])
+        first = next(unicodedata.iter_graphemes(tail))  # type: ignore[attr-defined, ty:missing-attribute]
+        return p + first.end  # type: ignore[no-any-return]
 
     def max_column(self, y: int) -> int:
         """Return the last x-offset for line y"""
