@@ -762,8 +762,8 @@ class TestReaderInColor(ScreenEqualMixin, TestCase):
         self.assert_screen_equal(reader, 'flag {o}={z} {s}"🏳️\\u200d🌈"{z}'.format(**colors))
 
     def test_backspace_combining_character(self):
-        # 'e' + combining acute accent U+0301 = one visual char
         events = itertools.chain(
+            # 'e' + combining acute accent U+0301 = one visual char é
             code_to_events("e\u0301"),
             [Event(evt="key", data="backspace", raw=bytearray(b"\x7f"))],
         )
@@ -784,17 +784,14 @@ class TestReaderInColor(ScreenEqualMixin, TestCase):
         self.assertEqual(reader.pos, 0)
 
     def test_left_skips_combining_character(self):
-        # After typing "e\u0301", left should move past both codepoints
         events = itertools.chain(
             code_to_events("ae\u0301"),
             [Event(evt="key", data="left", raw=bytearray(b"\x1bOD"))],
         )
         reader, _ = handle_all_events(events)
-        # Should land before 'e', not between 'e' and combining accent
         self.assertEqual(reader.pos, 1)
 
     def test_right_skips_combining_character(self):
-        # Move to start, then right should skip "e\u0301" as one unit
         events = itertools.chain(
             code_to_events("e\u0301z"),
             [
@@ -803,5 +800,4 @@ class TestReaderInColor(ScreenEqualMixin, TestCase):
             ],
         )
         reader, _ = handle_all_events(events)
-        # Should be past both 'e' and combining accent, before 'z'
         self.assertEqual(reader.pos, 2)
