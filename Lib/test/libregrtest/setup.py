@@ -112,7 +112,8 @@ def setup_tests(runtests: RunTests) -> None:
     support.PGO = runtests.pgo
     support.PGO_EXTENDED = runtests.pgo_extended
 
-    set_match_tests(runtests.match_tests, runtests.match_labels)
+    set_match_tests(runtests.match_tests, runtests.match_labels,
+                    exact=runtests.match_exact)
 
     reporter = get_reporter()
     reporter.run_started(runtests)

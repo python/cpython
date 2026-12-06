@@ -7,6 +7,7 @@ import sys
 # By default, don't filter tests
 _test_matchers = ()
 _test_patterns = ()
+_test_exact = False
 _match_labels = ()
 
 # Sentinel returned by _get_label() when the test has no such label.
@@ -72,8 +73,8 @@ def get_match_tests():
     return _test_patterns
 
 
-def set_match_tests(patterns=None, match_labels=None):
-    global _test_matchers, _test_patterns, _match_labels
+def set_match_tests(patterns=None, match_labels=None, *, exact=False):
+    global _test_matchers, _test_patterns, _test_exact, _match_labels
 
     if not patterns:
         _test_matchers = ()
@@ -81,12 +82,14 @@ def set_match_tests(patterns=None, match_labels=None):
     else:
         itemgetter = operator.itemgetter
         patterns = tuple(patterns)
-        if patterns != _test_patterns:
+        if patterns != _test_patterns or exact != _test_exact:
             _test_matchers = [
-                (_compile_match_function(map(itemgetter(0), it)), result)
+                (_compile_match_function(map(itemgetter(0), it), exact),
+                 result)
                 for result, it in itertools.groupby(patterns, itemgetter(1))
             ]
             _test_patterns = patterns
+            _test_exact = exact
 
     if not match_labels:
         _match_labels = ()
@@ -100,10 +103,10 @@ def set_match_tests(patterns=None, match_labels=None):
         )
 
 
-def _compile_match_function(patterns):
+def _compile_match_function(patterns, exact=False):
     patterns = list(patterns)
 
-    if all(map(_is_full_match_test, patterns)):
+    if exact or all(map(_is_full_match_test, patterns)):
         # Simple case: all patterns are full test identifier.
         # The test.bisect_cmd utility only uses such full test identifiers.
         return set(patterns).__contains__
