@@ -352,12 +352,12 @@ class Printer:
         self.write("static")
         with self.indent():
             with self.block("struct"):
-                self.write("PyObject ob_base;")
-                self.write("uintptr_t lv_tag;")
+                self.write("PyVarObject ob_base;")
+                self.write("uint16_t lv_tag;")
                 self.write(f"digit ob_digit[{max(1, len(digits))}];")
         with self.block(f"{name} =", ";"):
-            self.object_head("PyLong_Type")
-            self.write(f".lv_tag = TAG_FROM_SIGN_AND_SIZE({sign}, {len(digits)}),")
+            self.object_var_head("PyLong_Type", max(1, len(digits)))
+            self.write(f".lv_tag = TAG_FROM_SIGN({sign}),")
             if digits:
                 ds = ", ".join(map(str, digits))
                 self.write(f".ob_digit = {{ {ds} }},")

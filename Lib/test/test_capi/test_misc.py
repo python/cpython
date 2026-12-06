@@ -681,6 +681,15 @@ class CAPITest(unittest.TestCase):
         inst = _testcapi.HeapCTypeWithNegativeDict()
         self.assertEqual({}, inst.__dict__)
 
+    def test_int_subclass_with_negative_dict(self):
+        cls = _testcapi.HeapCTypeLongWithNegativeDict
+        for value in (0, 1, -5, 2**100, -2**200):
+            with self.subTest(value=value):
+                inst = cls(value)
+                inst.foo = 42
+                self.assertEqual(inst.foo, 42)
+                self.assertEqual(inst, value)
+
     def test_heaptype_with_weakref(self):
         for cls in (
             _testcapi.HeapCTypeWithWeakref,

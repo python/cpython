@@ -207,6 +207,7 @@ typedef struct _Py_DebugOffsets {
     // PyLong object offset;
     struct _long_object {
         uint64_t size;
+        uint64_t ob_size;
         uint64_t lv_tag;
         uint64_t ob_digit;
     } long_object;
@@ -374,6 +375,7 @@ typedef struct _Py_DebugOffsets {
     }, \
     .long_object = { \
         .size = sizeof(PyLongObject), \
+        .ob_size = offsetof(PyLongObject, ob_base.ob_size), \
         .lv_tag = offsetof(PyLongObject, long_value.lv_tag), \
         .ob_digit = offsetof(PyLongObject, long_value.ob_digit), \
     }, \
