@@ -1130,6 +1130,20 @@ make_gen(PyTypeObject *type, PyFunctionObject *func)
 PyObject *
 _Py_MakeCoro(PyFunctionObject *func)
 {
+    PyThreadState *tstate = _PyThreadState_GET();
+    assert(tstate->current_frame);
+    assert(_PyFrame_IsIncomplete(tstate->current_frame));
+    return _PyGen_NewFromFunction(tstate, func,
+                                  tstate->current_frame->previous);
+}
+
+/* Create a generator, coroutine or async generator for 'func' without
+   initializing its frame.  'caller' is the frame that called 'func'; it is
+   used to compute cr_origin when coroutine origin tracking is enabled. */
+PyObject *
+_PyGen_NewFromFunction(PyThreadState *tstate, PyFunctionObject *func,
+                       _PyInterpreterFrame *caller)
+{
     int coro_flags = ((PyCodeObject *)func->func_code)->co_flags &
         (CO_GENERATOR | CO_COROUTINE | CO_ASYNC_GENERATOR);
     assert(coro_flags);
@@ -1154,16 +1168,12 @@ _Py_MakeCoro(PyFunctionObject *func)
     if (!coro) {
         return NULL;
     }
-    PyThreadState *tstate = _PyThreadState_GET();
     int origin_depth = tstate->coroutine_origin_tracking_depth;
 
     if (origin_depth == 0) {
         ((PyCoroObject *)coro)->cr_origin_or_finalizer = NULL;
     } else {
-        _PyInterpreterFrame *frame = tstate->current_frame;
-        assert(frame);
-        assert(_PyFrame_IsIncomplete(frame));
-        frame = _PyFrame_GetFirstComplete(frame->previous);
+        _PyInterpreterFrame *frame = _PyFrame_GetFirstComplete(caller);
         PyObject *cr_origin = _PyCoro_ComputeOrigin(origin_depth, frame);
         ((PyCoroObject *)coro)->cr_origin_or_finalizer = cr_origin;
         if (!cr_origin) {

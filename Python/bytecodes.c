@@ -4326,6 +4326,10 @@ dummy_func(
             CALL_PY_GENERAL,
             CALL_BOUND_METHOD_GENERAL,
             CALL_NON_PY_GENERAL,
+            CALL_PY_GEN_EXACT_ARGS,
+            CALL_PY_GEN_GENERAL,
+            CALL_BOUND_METHOD_GEN_EXACT_ARGS,
+            CALL_BOUND_METHOD_GEN_GENERAL,
         };
 
         specializing op(_SPECIALIZE_CALL, (counter/1, callable, self_or_null, unused[oparg] -- callable, self_or_null, unused[oparg])) {
@@ -4639,6 +4643,79 @@ dummy_func(
             _INIT_CALL_PY_EXACT_ARGS +
             _SAVE_RETURN_OFFSET +
             _PUSH_FRAME;
+
+        op(_PY_GEN_EXACT_ARGS, (callable, self_or_null, args[oparg] -- res)) {
+            int total_args = oparg;
+            _PyStackRef *arguments = args;
+            if (!PyStackRef_IsNull(self_or_null)) {
+                arguments--;
+                total_args++;
+            }
+            STAT_INC(CALL, hit);
+            PyObject *gen = _PyEval_MakeGenStackRefSteal(
+                tstate, callable, arguments, total_args, NULL, 1);
+            DEAD(args);
+            DEAD(self_or_null);
+            DEAD(callable);
+            ERROR_IF(gen == NULL);
+            res = PyStackRef_FromPyObjectStealMortal(gen);
+        }
+
+        op(_PY_GEN_GENERAL, (callable, self_or_null, args[oparg] -- res)) {
+            int total_args = oparg;
+            _PyStackRef *arguments = args;
+            if (!PyStackRef_IsNull(self_or_null)) {
+                arguments--;
+                total_args++;
+            }
+            STAT_INC(CALL, hit);
+            PyObject *gen = _PyEval_MakeGenStackRefSteal(
+                tstate, callable, arguments, total_args, NULL, 0);
+            DEAD(args);
+            DEAD(self_or_null);
+            DEAD(callable);
+            ERROR_IF(gen == NULL);
+            res = PyStackRef_FromPyObjectStealMortal(gen);
+        }
+
+        macro(CALL_PY_GEN_EXACT_ARGS) =
+            _RECORD_CALLABLE +
+            unused/1 + // Skip over the counter
+            _CHECK_PEP_523 +
+            _CHECK_FUNCTION_VERSION +
+            _CHECK_FUNCTION_EXACT_ARGS +
+            _PY_GEN_EXACT_ARGS +
+            _CHECK_PERIODIC_AT_END;
+
+        macro(CALL_PY_GEN_GENERAL) =
+            _RECORD_CALLABLE +
+            unused/1 + // Skip over the counter
+            _CHECK_PEP_523 +
+            _CHECK_FUNCTION_VERSION +
+            _PY_GEN_GENERAL +
+            _CHECK_PERIODIC_AT_END;
+
+        macro(CALL_BOUND_METHOD_GEN_EXACT_ARGS) =
+            _RECORD_BOUND_METHOD +
+            unused/1 + // Skip over the counter
+            _CHECK_PEP_523 +
+            _CHECK_CALL_BOUND_METHOD_EXACT_ARGS +
+            _INIT_CALL_BOUND_METHOD_EXACT_ARGS +
+            flush + // In case the following deopt
+            _CHECK_FUNCTION_VERSION +
+            _CHECK_FUNCTION_EXACT_ARGS +
+            _PY_GEN_EXACT_ARGS +
+            _CHECK_PERIODIC_AT_END;
+
+        macro(CALL_BOUND_METHOD_GEN_GENERAL) =
+            _RECORD_BOUND_METHOD +
+            unused/1 + // Skip over the counter
+            _CHECK_PEP_523 +
+            _CHECK_METHOD_VERSION +
+            _EXPAND_METHOD +
+            flush + // so that self is in the argument array
+            _PY_GEN_GENERAL +
+            _CHECK_PERIODIC_AT_END;
 
         op(_GUARD_NOS_NULL, (null, unused -- null, unused)) {
             EXIT_IF(!PyStackRef_IsNull(null));
@@ -5362,6 +5439,8 @@ dummy_func(
             CALL_KW_BOUND_METHOD,
             CALL_KW_PY,
             CALL_KW_NON_PY,
+            CALL_KW_PY_GEN,
+            CALL_KW_BOUND_METHOD_GEN,
         };
 
         op(_MONITOR_CALL_KW, (callable, self_or_null, args[oparg], unused -- callable, self_or_null, args[oparg], unused)) {
@@ -5528,6 +5607,44 @@ dummy_func(
             _PY_FRAME_KW +
             _SAVE_RETURN_OFFSET +
             _PUSH_FRAME;
+
+        op(_PY_GEN_KW, (callable, self_or_null, args[oparg], kwnames -- res)) {
+            int total_args = oparg;
+            _PyStackRef *arguments = args;
+            if (!PyStackRef_IsNull(self_or_null)) {
+                arguments--;
+                total_args++;
+            }
+            PyObject *kwnames_o = PyStackRef_AsPyObjectBorrow(kwnames);
+            int positional_args = total_args - (int)PyTuple_GET_SIZE(kwnames_o);
+            STAT_INC(CALL_KW, hit);
+            PyObject *gen = _PyEval_MakeGenStackRefSteal(
+                tstate, callable, arguments, positional_args, kwnames_o, 0);
+            PyStackRef_CLOSE(kwnames);
+            DEAD(args);
+            DEAD(self_or_null);
+            DEAD(callable);
+            ERROR_IF(gen == NULL);
+            res = PyStackRef_FromPyObjectStealMortal(gen);
+        }
+
+        macro(CALL_KW_PY_GEN) =
+            _RECORD_CALLABLE_KW +
+            unused/1 + // Skip over the counter
+            _CHECK_PEP_523 +
+            _CHECK_FUNCTION_VERSION_KW +
+            _PY_GEN_KW +
+            _CHECK_PERIODIC_AT_END;
+
+        macro(CALL_KW_BOUND_METHOD_GEN) =
+            _RECORD_CALLABLE_KW +
+            unused/1 + // Skip over the counter
+            _CHECK_PEP_523 +
+            _CHECK_METHOD_VERSION_KW +
+            _EXPAND_METHOD_KW +
+            flush + // so that self is in the argument array
+            _PY_GEN_KW +
+            _CHECK_PERIODIC_AT_END;
 
         specializing op(_SPECIALIZE_CALL_KW, (counter/1, callable, self_or_null, unused[oparg], unused -- callable, self_or_null, unused[oparg], unused)) {
             #if ENABLE_SPECIALIZATION

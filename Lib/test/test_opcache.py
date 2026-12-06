@@ -2,11 +2,13 @@ import collections
 import copy
 import pickle
 import dis
+import inspect
 import sys
 import threading
 import types
 import unittest
-from test.support import (threading_helper, check_impl_detail,
+import warnings
+from test.support import (threading_helper, check_impl_detail, gc_collect,
                           requires_specialization,
                           cpython_only, requires_jit_disabled, reset_code)
 from test.support.import_helper import import_module
@@ -576,6 +578,347 @@ class TestCallCache(TestBase):
         _testinternalcapi.set_vectorcall_nop(f)
         for _ in range(_testinternalcapi.SPECIALIZATION_THRESHOLD):
             f()
+
+    @staticmethod
+    def run_coro(coro):
+        try:
+            coro.send(None)
+        except StopIteration as e:
+            return e.value
+        raise AssertionError("coroutine did not finish")
+
+    @requires_jit_disabled
+    @requires_specialization
+    def test_specialize_call_py_async_exact_args(self):
+        async def f(a, b):
+            return a + b
+
+        def call(a, b):
+            return f(a, b)
+
+        for i in range(_testinternalcapi.SPECIALIZATION_THRESHOLD):
+            self.assertEqual(self.run_coro(call(i, 1)), i + 1)
+        self.assert_specialized(call, "CALL_PY_GEN_EXACT_ARGS")
+        self.assertEqual(self.run_coro(call("a", "b")), "ab")
+
+    @requires_jit_disabled
+    @requires_specialization
+    def test_specialize_call_py_async_general(self):
+        async def f(a, b=2, *args, k=3, **kwargs):
+            return a, b, args, k, kwargs
+
+        def call(*args):
+            return f(*args)
+
+        def call1(a):
+            return f(a)
+
+        def call3(a, b, c):
+            return f(a, b, c)
+
+        for i in range(_testinternalcapi.SPECIALIZATION_THRESHOLD):
+            self.assertEqual(self.run_coro(call1(i)), (i, 2, (), 3, {}))
+            self.assertEqual(self.run_coro(call3(i, 5, 6)),
+                             (i, 5, (6,), 3, {}))
+        self.assert_specialized(call1, "CALL_PY_GEN_GENERAL")
+        self.assert_specialized(call3, "CALL_PY_GEN_GENERAL")
+        self.assertEqual(self.run_coro(call1(-1)), (-1, 2, (), 3, {}))
+
+    @requires_jit_disabled
+    @requires_specialization
+    def test_specialize_call_bound_method_async(self):
+        class C:
+            async def exact(self, x):
+                return self, x
+            async def general(self, x, y=10):
+                return self, x + y
+
+        c = C()
+        exact = c.exact
+        general = c.general
+
+        def call_exact(x):
+            return exact(x)
+
+        def call_general(x):
+            return general(x)
+
+        for i in range(_testinternalcapi.SPECIALIZATION_THRESHOLD):
+            self.assertEqual(self.run_coro(call_exact(i)), (c, i))
+            self.assertEqual(self.run_coro(call_general(i)), (c, i + 10))
+        self.assert_specialized(call_exact, "CALL_BOUND_METHOD_GEN_EXACT_ARGS")
+        self.assert_specialized(call_general, "CALL_BOUND_METHOD_GEN_GENERAL")
+
+    @requires_jit_disabled
+    @requires_specialization
+    def test_specialize_call_kw_py_async(self):
+        async def f(a, b=2, *, k=3, **kwargs):
+            return a, b, k, kwargs
+
+        class C:
+            async def meth(self, x, *, y):
+                return self, x, y
+
+        c = C()
+        meth = c.meth
+
+        def call_kw(i):
+            return f(i, k=i + 1, z=0)
+
+        def call_kw_method(i):
+            return meth(i, y=i * 2)
+
+        for i in range(_testinternalcapi.SPECIALIZATION_THRESHOLD):
+            self.assertEqual(self.run_coro(call_kw(i)),
+                             (i, 2, i + 1, {"z": 0}))
+            self.assertEqual(self.run_coro(call_kw_method(i)), (c, i, i * 2))
+        self.assert_specialized(call_kw, "CALL_KW_PY_GEN")
+        self.assert_specialized(call_kw_method, "CALL_KW_BOUND_METHOD_GEN")
+
+        def call_kw_bad(i):
+            return f(i, a=i)
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", RuntimeWarning)
+            for i in range(_testinternalcapi.SPECIALIZATION_THRESHOLD + 1):
+                with self.assertRaisesRegex(
+                    TypeError, "got multiple values for argument 'a'"
+                ):
+                    call_kw_bad(i)
+            gc_collect()
+        self.assert_specialized(call_kw_bad, "CALL_KW_PY_GEN")
+
+    @requires_jit_disabled
+    @requires_specialization
+    def test_call_py_async_wrong_args(self):
+        async def f(a, *, k):
+            return a
+
+        def call(a):
+            return f(a)
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", RuntimeWarning)
+            for i in range(_testinternalcapi.SPECIALIZATION_THRESHOLD + 1):
+                with self.assertRaisesRegex(
+                    TypeError, "missing 1 required keyword-only argument"
+                ):
+                    call(i)
+            gc_collect()
+        self.assert_specialized(call, "CALL_PY_GEN_GENERAL")
+
+    @requires_jit_disabled
+    @requires_specialization
+    def test_call_py_async_coroutine_state(self):
+        async def f(a):
+            return a
+
+        def call(a):
+            return f(a)
+
+        reference = f(0)
+        for i in range(_testinternalcapi.SPECIALIZATION_THRESHOLD):
+            self.run_coro(call(i))
+        self.assert_specialized(call, "CALL_PY_GEN_EXACT_ARGS")
+        coro = call(1)
+        self.assertEqual(inspect.getcoroutinestate(coro),
+                         inspect.CORO_CREATED)
+        self.assertEqual(coro.cr_frame.f_lasti, reference.cr_frame.f_lasti)
+        self.assertEqual(coro.cr_frame.f_lineno, reference.cr_frame.f_lineno)
+        self.assertEqual(coro.cr_frame.f_locals, {"a": 1})
+        self.assertEqual(coro.__qualname__, reference.__qualname__)
+        reference.close()
+        with self.assertRaisesRegex(TypeError, "non-None"):
+            coro.send(1)
+        with self.assertRaises(ValueError):
+            coro.throw(ValueError)
+        self.assertEqual(inspect.getcoroutinestate(coro),
+                         inspect.CORO_CLOSED)
+
+        # Never awaited coroutines still warn.
+        coro = call(2)
+        with self.assertWarnsRegex(RuntimeWarning, "never awaited"):
+            del coro
+            gc_collect()
+
+    @requires_jit_disabled
+    @requires_specialization
+    def test_call_py_async_origin_tracking(self):
+        async def f():
+            pass
+
+        def call():
+            return f()
+
+        for _ in range(_testinternalcapi.SPECIALIZATION_THRESHOLD):
+            self.run_coro(call())
+        self.assert_specialized(call, "CALL_PY_GEN_EXACT_ARGS")
+        old_depth = sys.get_coroutine_origin_tracking_depth()
+        sys.set_coroutine_origin_tracking_depth(1)
+        try:
+            coro = call()
+        finally:
+            sys.set_coroutine_origin_tracking_depth(old_depth)
+        self.assertEqual(len(coro.cr_origin), 1)
+        self.assertEqual(coro.cr_origin[0][2], "call")
+        self.assertEqual(coro.cr_origin[0][1], call.__code__.co_firstlineno + 1)
+        coro.close()
+
+    @requires_jit_disabled
+    @requires_specialization
+    def test_call_py_gen_not_specialized(self):
+        # Functions whose code starts with MAKE_CELL, not RETURN_GENERATOR.
+        async def coro_with_cell(a):
+            def inner():
+                return a
+            return inner()
+
+        def gen_with_cell(a):
+            def inner():
+                return a
+            yield inner()
+
+        def call_coro(a):
+            return coro_with_cell(a)
+
+        def call_gen(a):
+            return gen_with_cell(a)
+
+        for f in (coro_with_cell, gen_with_cell):
+            self.assertNotEqual(next(dis.get_instructions(f)).opname,
+                                "RETURN_GENERATOR")
+        for i in range(_testinternalcapi.SPECIALIZATION_THRESHOLD):
+            self.assertEqual(self.run_coro(call_coro(i)), i)
+            self.assertEqual(next(call_gen(i)), i)
+        self.assert_specialized(call_coro, "CALL_PY_EXACT_ARGS")
+        self.assert_specialized(call_gen, "CALL_PY_EXACT_ARGS")
+
+    @requires_jit_disabled
+    @requires_specialization
+    def test_specialize_call_py_gen_generator(self):
+        def gen(a, b=10):
+            x = yield a
+            yield x, b
+
+        class C:
+            def meth(self, a):
+                yield self, a
+
+        c = C()
+        meth = c.meth
+
+        def call_exact(a, b):
+            return gen(a, b)
+
+        def call_general(a):
+            return gen(a)
+
+        def call_kw(a):
+            return gen(a, b=a)
+
+        def call_method(a):
+            return meth(a)
+
+        def consume(a):
+            return list(gen(a, a))
+
+        for i in range(_testinternalcapi.SPECIALIZATION_THRESHOLD):
+            g = call_exact(i, 1)
+            self.assertEqual(next(g), i)
+            self.assertEqual(g.send("x"), ("x", 1))
+            self.assertEqual(list(call_general(i)), [i, (None, 10)])
+            self.assertEqual(list(call_kw(i)), [i, (None, i)])
+            self.assertEqual(list(call_method(i)), [(c, i)])
+            self.assertEqual(consume(i), [i, (None, i)])
+        self.assert_specialized(call_exact, "CALL_PY_GEN_EXACT_ARGS")
+        self.assert_specialized(call_general, "CALL_PY_GEN_GENERAL")
+        self.assert_specialized(call_kw, "CALL_KW_PY_GEN")
+        self.assert_specialized(call_method, "CALL_BOUND_METHOD_GEN_EXACT_ARGS")
+        self.assert_specialized(consume, "CALL_PY_GEN_EXACT_ARGS")
+
+        reference = gen(0, 0)
+        g = call_exact(1, 2)
+        self.assertEqual(inspect.getgeneratorstate(g), inspect.GEN_CREATED)
+        self.assertEqual(g.gi_frame.f_lasti, reference.gi_frame.f_lasti)
+        self.assertEqual(g.gi_frame.f_lineno, reference.gi_frame.f_lineno)
+        self.assertEqual(g.gi_frame.f_locals, {"a": 1, "b": 2})
+        self.assertEqual(g.__qualname__, reference.__qualname__)
+        reference.close()
+        with self.assertRaisesRegex(TypeError, "just-started generator"):
+            g.send(1)
+        with self.assertRaises(ValueError):
+            g.throw(ValueError)
+        self.assertEqual(inspect.getgeneratorstate(g), inspect.GEN_CLOSED)
+
+        g = call_exact(1, 2)
+        g.close()
+        self.assertEqual(inspect.getgeneratorstate(g), inspect.GEN_CLOSED)
+
+        with self.assertRaisesRegex(TypeError, "missing 1 required"):
+            call_general()
+
+    @requires_jit_disabled
+    @requires_specialization
+    def test_specialize_call_py_gen_async_generator(self):
+        async def agen(a, *, k=1):
+            x = yield a
+            yield x, k
+
+        def call_exact(a):
+            return agen(a)
+
+        def call_kw(a):
+            return agen(a, k=a)
+
+        def drive(ag):
+            async def main():
+                first = await ag.asend(None)
+                second = await ag.asend("x")
+                await ag.aclose()
+                return first, second
+            return self.run_coro(main())
+
+        for i in range(_testinternalcapi.SPECIALIZATION_THRESHOLD):
+            self.assertEqual(drive(call_exact(i)), (i, ("x", 1)))
+            self.assertEqual(drive(call_kw(i)), (i, ("x", i)))
+        self.assert_specialized(call_exact, "CALL_PY_GEN_GENERAL")
+        self.assert_specialized(call_kw, "CALL_KW_PY_GEN")
+
+        ag = call_exact(5)
+        self.assertEqual(inspect.getasyncgenstate(ag), inspect.AGEN_CREATED)
+        self.assertEqual(ag.ag_frame.f_locals, {"a": 5, "k": 1})
+        # Closing a never-started async generator runs no code.
+        self.assertIsNone(self.run_coro(ag.aclose()))
+        self.assertEqual(inspect.getasyncgenstate(ag), inspect.AGEN_CLOSED)
+
+        # A never-started async generator can be dropped silently.
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            ag = call_exact(6)
+            del ag
+            gc_collect()
+
+    @requires_jit_disabled
+    @requires_specialization
+    def test_call_py_async_code_changed(self):
+        async def f(a):
+            return a
+
+        def call(a):
+            return f(a)
+
+        for i in range(_testinternalcapi.SPECIALIZATION_THRESHOLD):
+            self.run_coro(call(i))
+        self.assert_specialized(call, "CALL_PY_GEN_EXACT_ARGS")
+
+        # The new code starts with MAKE_CELL, not RETURN_GENERATOR.
+        async def with_cell(a):
+            def inner():
+                return a * 2
+            return inner()
+
+        f.__code__ = with_cell.__code__
+        self.assertEqual(self.run_coro(call(21)), 42)
 
     @requires_jit_disabled
     @requires_specialization
