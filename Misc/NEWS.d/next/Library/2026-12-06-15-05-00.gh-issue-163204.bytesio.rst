@@ -1,0 +1,4 @@
+Fix a race condition in :class:`io.BytesIO` in free-threaded builds where
+detaching a shared internal buffer could suspend the active critical section
+during ``Py_DECREF`` of the replaced ``bytes`` object, leading to buffer
+overflows or crashes during concurrent writes and buffer operations.
