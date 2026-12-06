@@ -450,6 +450,15 @@ class AST_Tests(unittest.TestCase):
         self.assertEqual(ast.AST._field_types, {})
         self.assertEqual(ast.mod._field_types, {})
 
+    def test_field_types_are_not_shared(self):
+        # Each class owns its dictionary, so mutating it through a subclass
+        # cannot leak into the parent or into an unrelated node class.
+        classes = [ast.AST, ast.mod, ast.stmt, ast.expr, ast.Name, ast.Module]
+        self.assertEqual(len({id(cls._field_types) for cls in classes}),
+                         len(classes))
+        self.assertIsNot(ast.Name._field_types, ast.expr._field_types)
+        self.assertIsNot(ast.AST._field_types, ast.mod._field_types)
+
     def test_dynamic_attr(self):
         for name, item in ast.__dict__.items():
             # constructor has a different signature
@@ -3451,6 +3460,62 @@ class ASTConstructorTests(unittest.TestCase):
         self.assertIs(obj.a, None)
         obj = FieldsAndTypes(a=1)
         self.assertEqual(obj.a, 1)
+
+    def test_subclass_inherits_field_types(self):
+        class Sub(ast.Name):
+            pass
+
+        # The subclass does not define _field_types, so it inherits the one of
+        # ast.Name and the defaults for the remaining fields still apply.
+        self.assertIs(Sub._field_types, ast.Name._field_types)
+        obj = Sub(id='x')
+        self.assertIsInstance(obj.ctx, ast.Load)
+
+    def test_subclass_empties_field_types(self):
+        class Empty(ast.Name):
+            _field_types = {}
+
+        # An empty dictionary is indistinguishable from a missing one, as it
+        # was before 3.13: the fields that were not passed simply do not exist.
+        with self.assertRaises(AttributeError):
+            Empty(id='x').ctx
+        self.assertEqual(Empty(id='x', ctx=ast.Load()).ctx.__class__, ast.Load)
+
+    def test_subclass_incomplete_field_types(self):
+        class Partial(ast.Name):
+            _field_types = {'id': str}
+
+        msg = "Field 'ctx' is missing from .*Partial._field_types"
+        with self.assertRaisesRegex(TypeError, msg):
+            Partial(id='x')
+
+    def test_subclass_extra_field_without_type(self):
+        class Extra(ast.Name):
+            _fields = ('id', 'ctx', 'extra')
+
+        msg = "Field 'extra' is missing from .*Extra._field_types"
+        with self.assertRaisesRegex(TypeError, msg):
+            Extra(id='x')
+
+    def test_subclass_list_field_type(self):
+        class ListCtx(ast.Name):
+            _field_types = {'id': str, 'ctx': list[ast.expr]}
+
+        # A list field is initialized to a fresh empty list, and each instance
+        # gets its own.
+        obj = ListCtx(id='x')
+        self.assertEqual(obj.ctx, [])
+        self.assertIsNot(obj.ctx, ListCtx(id='y').ctx)
+
+    def test_abstract_subclass_with_fields(self):
+        class MyMod(ast.mod):
+            _fields = ('x',)
+
+        # ast.mod has an empty _field_types, so this behaves like a user class
+        # that declares _fields without types: 'x' does not get a default.
+        obj = MyMod()
+        self.assertFalse(hasattr(obj, 'x'))
+        self.assertEqual(MyMod(x=1).x, 1)
 
     def test_custom_attributes(self):
         class MyAttrs(ast.AST):

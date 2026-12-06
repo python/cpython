@@ -1706,30 +1706,24 @@ make_type(struct ast_state *state, const char *type, PyObject* base,
         }
         PyTuple_SET_ITEM(fnames, i, field);
     }
-    result = PyObject_CallFunction((PyObject*)&PyType_Type, "s(O){OOOOOOOs}",
-                    type, base,
-                    state->_fields, fnames,
-                    state->__match_args__, fnames,
-                    state->__module__,
-                    state->ast,
-                    state->__doc__, doc);
-    Py_DECREF(fnames);
-    if (result == NULL) {
-        return NULL;
-    }
     // Every AST class owns a _field_types dictionary.  Classes without fields,
     // such as the abstract sum types, simply have an empty one.  The
     // dictionaries of concrete classes are filled in by add_ast_annotations().
     field_types = PyDict_New();
     if (field_types == NULL) {
-        Py_DECREF(result);
+        Py_DECREF(fnames);
         return NULL;
     }
-    if (PyObject_SetAttrString(result, "_field_types", field_types) < 0) {
-        Py_DECREF(field_types);
-        Py_DECREF(result);
-        return NULL;
-    }
+    result = PyObject_CallFunction((PyObject*)&PyType_Type,
+                    "s(O){OOOOOOOsOO}",
+                    type, base,
+                    state->_fields, fnames,
+                    state->__match_args__, fnames,
+                    state->__module__,
+                    state->ast,
+                    state->__doc__, doc,
+                    &_Py_ID(_field_types), field_types);
+    Py_DECREF(fnames);
     Py_DECREF(field_types);
     return result;
 }
@@ -1860,25 +1854,21 @@ static int obj2ast_int(struct ast_state* Py_UNUSED(state), PyObject* obj, int* o
 
 static int add_ast_fields(struct ast_state *state)
 {
-    PyObject *empty_tuple, *empty_dict;
-    empty_tuple = PyTuple_New(0);
-    if (!empty_tuple) {
-        return -1;
-    }
-    empty_dict = PyDict_New();
-    if (empty_dict == NULL) {
-        Py_DECREF(empty_tuple);
-        return -1;
-    }
-    if (PyObject_SetAttrString(state->AST_type, "_fields", empty_tuple) < 0 ||
-        PyObject_SetAttrString(state->AST_type, "_field_types", empty_dict) < 0 ||
+    PyObject *empty_tuple = PyTuple_New(0);
+    if (!empty_tuple ||
+        PyObject_SetAttrString(state->AST_type, "_fields", empty_tuple) < 0 ||
         PyObject_SetAttrString(state->AST_type, "__match_args__", empty_tuple) < 0 ||
         PyObject_SetAttrString(state->AST_type, "_attributes", empty_tuple) < 0) {
-        Py_DECREF(empty_tuple);
-        Py_DECREF(empty_dict);
+        Py_XDECREF(empty_tuple);
         return -1;
     }
     Py_DECREF(empty_tuple);
+    PyObject *empty_dict = PyDict_New();
+    if (!empty_dict ||
+        PyObject_SetAttrString(state->AST_type, "_field_types", empty_dict) < 0) {
+        Py_XDECREF(empty_dict);
+        return -1;
+    }
     Py_DECREF(empty_dict);
     return 0;
 }

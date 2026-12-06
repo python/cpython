@@ -86,7 +86,7 @@ Node classes
 
       .. versionadded:: 3.13
 
-      .. versionchanged:: 3.16
+      .. versionchanged:: next
          The attribute is now also available on abstract classes and on other
          classes without fields.
 
