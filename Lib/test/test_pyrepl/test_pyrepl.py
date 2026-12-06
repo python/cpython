@@ -248,15 +248,16 @@ class TestCursorPosition(TestCase):
 
     def test_right_arrow_combining_character(self):
         events = itertools.chain(
-            code_to_events("é"),
+            code_to_events("éé"),
             [
                 Event(evt="key", data="home", raw=bytearray(b"\x1b[H")),
+                Event(evt="key", data="right", raw=bytearray(b"\x1bOC")),
                 Event(evt="key", data="right", raw=bytearray(b"\x1bOC")),
             ],
         )
         reader, console = handle_all_events(events)
-        self.assertEqual(reader.cxy, (1, 0))
-        console.move_cursor.assert_called_with(1, 0)
+        self.assertEqual(reader.cxy, (2, 0))
+        console.move_cursor.assert_called_with(2, 0)
 
     def test_right_arrow_end_of_line(self):
         events = itertools.chain(
