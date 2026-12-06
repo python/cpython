@@ -6406,24 +6406,24 @@ class LoggerTest(BaseTest, AssertErrorMessage):
         # Set root logger level and ensure cache is empty
         root.setLevel(logging.ERROR)
         self.assertEqual(logger2.getEffectiveLevel(), logging.ERROR)
-        self.assertEqual(logger2._cache, {})
+        self.assertIsNone(logger2._min_level)
 
         # Ensure cache is populated and calls are consistent
         self.assertTrue(logger2.isEnabledFor(logging.ERROR))
         self.assertFalse(logger2.isEnabledFor(logging.DEBUG))
-        self.assertEqual(logger2._cache, {logging.ERROR: True, logging.DEBUG: False})
-        self.assertEqual(root._cache, {})
+        self.assertEqual(logger2._min_level, logging.ERROR)
+        self.assertIsNone(root._min_level)
         self.assertTrue(logger2.isEnabledFor(logging.ERROR))
 
         # Ensure root cache gets populated
-        self.assertEqual(root._cache, {})
+        self.assertIsNone(root._min_level)
         self.assertTrue(root.isEnabledFor(logging.ERROR))
-        self.assertEqual(root._cache, {logging.ERROR: True})
+        self.assertEqual(root._min_level, logging.ERROR)
 
         # Set parent logger level and ensure caches are emptied
         logger1.setLevel(logging.CRITICAL)
         self.assertEqual(logger2.getEffectiveLevel(), logging.CRITICAL)
-        self.assertEqual(logger2._cache, {})
+        self.assertIsNone(logger2._min_level)
 
         # Ensure logger2 uses parent logger's effective level
         self.assertFalse(logger2.isEnabledFor(logging.ERROR))
@@ -6431,9 +6431,9 @@ class LoggerTest(BaseTest, AssertErrorMessage):
         # Set level to NOTSET and ensure caches are empty
         logger2.setLevel(logging.NOTSET)
         self.assertEqual(logger2.getEffectiveLevel(), logging.CRITICAL)
-        self.assertEqual(logger2._cache, {})
-        self.assertEqual(logger1._cache, {})
-        self.assertEqual(root._cache, {})
+        self.assertIsNone(logger2._min_level)
+        self.assertIsNone(logger1._min_level)
+        self.assertIsNone(root._min_level)
 
         # Verify logger2 follows parent and not root
         self.assertFalse(logger2.isEnabledFor(logging.ERROR))
@@ -6442,12 +6442,20 @@ class LoggerTest(BaseTest, AssertErrorMessage):
         self.assertTrue(logger1.isEnabledFor(logging.CRITICAL))
         self.assertTrue(root.isEnabledFor(logging.ERROR))
 
+        # Direct mutation of manager.disable invalidates cached thresholds
+        old_disable = root.manager.disable
+        self.addCleanup(setattr, root.manager, "disable", old_disable)
+        root.manager.disable = logging.ERROR
+        self.assertIsNone(logger2._min_level)
+        self.assertFalse(root.isEnabledFor(logging.ERROR))
+        self.assertTrue(logger2.isEnabledFor(logging.CRITICAL))
+
         # Disable logging in manager and ensure caches are clear
         logging.disable()
         self.assertEqual(logger2.getEffectiveLevel(), logging.CRITICAL)
-        self.assertEqual(logger2._cache, {})
-        self.assertEqual(logger1._cache, {})
-        self.assertEqual(root._cache, {})
+        self.assertIsNone(logger2._min_level)
+        self.assertIsNone(logger1._min_level)
+        self.assertIsNone(root._min_level)
 
         # Ensure no loggers are enabled
         self.assertFalse(logger1.isEnabledFor(logging.CRITICAL))
