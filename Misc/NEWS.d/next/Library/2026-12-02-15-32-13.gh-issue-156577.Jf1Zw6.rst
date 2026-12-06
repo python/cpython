@@ -1,0 +1,3 @@
+:meth:`argparse.ArgumentParser.add_argument` now raises :exc:`ValueError`
+when *metavar* is given with the ``'store_const'``, ``'store_true'`` or
+``'store_false'`` action. Patch by Bénédikt Tran.
