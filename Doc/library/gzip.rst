@@ -244,9 +244,10 @@ The module defines the following items:
 
    If *partial* is ``True``, any data decompressed before an unexpected end of
    stream is returned instead of raising :exc:`EOFError`. When *partial* is
-   ``False``, an :exc:`EOFError` raised on a truncated stream (or by
-   :meth:`GzipFile.read`) carries a ``partial_data`` attribute containing the
-   decompressed :class:`bytes` (empty if no data was decompressed).
+   ``False``, an :exc:`EOFError` raised on a truncated stream (or by a
+   :class:`GzipFile` object's :meth:`!read` method) carries a ``partial_data``
+   attribute containing the decompressed :class:`bytes` (empty if no data was
+   decompressed).
 
    .. versionadded:: 3.2
    .. versionchanged:: 3.11
