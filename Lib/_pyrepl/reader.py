@@ -20,8 +20,8 @@
 # CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 import sys
-import unicodedata
 import _colorize
+lazy import unicodedata
 
 from contextlib import contextmanager
 from dataclasses import dataclass, field, fields, replace
