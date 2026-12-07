@@ -1,0 +1,3 @@
+Specialize :opcode:`LOAD_ATTR` to ``LOAD_ATTR_INSTANCE_VALUE`` for objects
+whose ``__dict__`` has been materialized but still shares the inline values,
+for example after :func:`vars` or :func:`functools.cached_property`.

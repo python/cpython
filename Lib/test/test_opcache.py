@@ -888,6 +888,33 @@ class TestRacesDoNotCrash(TestBase):
         self.assert_races_do_not_crash(opname, get_items, read, write)
 
     @requires_specialization
+    def test_load_attr_instance_value_materialized_dict(self):
+        def get_items():
+            class C:
+                pass
+
+            items = []
+            for _ in range(self.ITEMS):
+                item = C()
+                item.a = None
+                # Materialize __dict__ without writing to it, so the inline
+                # values stay valid.
+                item.__dict__
+                items.append(item)
+            return items
+
+        def read(items):
+            for item in items:
+                item.a
+
+        def write(items):
+            for item in items:
+                item.__dict__[None] = None
+
+        opname = "LOAD_ATTR_INSTANCE_VALUE"
+        self.assert_races_do_not_crash(opname, get_items, read, write)
+
+    @requires_specialization
     def test_load_attr_method_lazy_dict(self):
         def get_items():
             class C(Exception):
@@ -2287,6 +2314,71 @@ class TestSpecializer(TestBase):
                 for _ in range(10):
                     self.assertEqual(f(func, *args), expected)
                 self.assertEqual(call_site(f), before)
+
+    @cpython_only
+    @requires_specialization
+    def test_load_attr_instance_value_materialized_dict(self):
+        # Materializing __dict__ (here via vars()) creates a dict that shares
+        # the object's inline values, so LOAD_ATTR can still specialize to
+        # LOAD_ATTR_INSTANCE_VALUE.  Check that after every mutation, through
+        # the attribute or through the dict, the previously specialized site
+        # returns the current value, and that a fresh specialization only
+        # picks LOAD_ATTR_INSTANCE_VALUE while the inline values stay valid.
+        class C:
+            def __init__(self):
+                self.a = 1
+
+        def load_a(obj):
+            return obj.a
+
+        def specialize(obj):
+            reset_code(load_a)
+            for _ in range(_testinternalcapi.SPECIALIZATION_THRESHOLD):
+                load_a(obj)
+
+        def check(obj, expected, *, inline_values=True):
+            # The site specialized in the previous state must not return a
+            # stale value ...
+            self.assertEqual(load_a(obj), expected)
+            # ... and specializing afresh must pick the right instruction.
+            specialize(obj)
+            if inline_values:
+                self.assert_specialized(load_a, "LOAD_ATTR_INSTANCE_VALUE")
+            else:
+                self.assert_no_opcode(load_a, "LOAD_ATTR_INSTANCE_VALUE")
+            self.assertEqual(load_a(obj), expected)
+
+        # A materialized __dict__ shares the inline values, so loads still
+        # specialize.
+        obj = C()
+        d = vars(obj)  # materializes __dict__
+        specialize(obj)
+        self.assert_specialized(load_a, "LOAD_ATTR_INSTANCE_VALUE")
+        self.assertEqual(load_a(obj), 1)
+
+        # Writes through the attribute and the dict are both visible.
+        obj.a = 2
+        check(obj, 2)
+        d["a"] = 3
+        check(obj, 3)
+
+        # Deleting leaves an empty slot, which must raise.
+        del obj.a
+        with self.assertRaises(AttributeError):
+            load_a(obj)
+        reset_code(load_a)
+        with self.assertRaises(AttributeError):
+            load_a(obj)
+        d["a"] = 4
+        check(obj, 4)
+
+        # Detaching the dict from the inline values invalidates them.
+        d[None] = None
+        check(obj, 4, inline_values=False)
+        d["a"] = 5
+        check(obj, 5, inline_values=False)
+        obj.__dict__ = {"a": 6}
+        check(obj, 6, inline_values=False)
 
     @cpython_only
     @requires_specialization
