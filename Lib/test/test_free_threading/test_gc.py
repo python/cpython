@@ -267,7 +267,10 @@ class TestGC(TestCase):
             gc.collect()
 
             marker = "gh-163250-" + str(len(keep))
-            t = (marker,)
+            # A tuple of untracked objects that is still tracked by the GC.
+            # (A tuple display like (marker,) would not be tracked at all.)
+            t = tuple(iter([marker]))
+            assert gc.is_tracked(t)
             assert _testcapi.pyobject_enable_deferred_refcount(t) == 1
             refcount = sys.getrefcount(marker)
             gc.collect()
