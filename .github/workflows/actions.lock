@@ -49,6 +49,9 @@ workflows:
         - 'actions/cache@v6.1.0'
         - 'actions/checkout@v7.0.1'
         - 'actions/upload-artifact@v7.0.1'
+    '.github/workflows/reusable-ubuntu-ssltests.yml':
+        - 'actions/cache@v6.1.0'
+        - 'actions/checkout@v7.0.1'
     '.github/workflows/reusable-ubuntu.yml':
         - 'actions/cache@v6.1.0'
         - 'actions/checkout@v7.0.1'
