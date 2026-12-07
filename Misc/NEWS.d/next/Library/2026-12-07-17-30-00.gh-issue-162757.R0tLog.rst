@@ -1,0 +1,4 @@
+Fixed :class:`logging.handlers.RotatingFileHandler` so a failed rollover
+(for example when renaming the current log file is blocked) no longer
+deletes existing backup files. The current log is staged aside first; if
+that fails, backups are left untouched.

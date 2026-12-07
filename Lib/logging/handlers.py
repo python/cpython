@@ -171,18 +171,41 @@ class RotatingFileHandler(BaseRotatingHandler):
             self.stream.close()
             self.stream = None
         if self.backupCount > 0:
-            for i in range(self.backupCount - 1, 0, -1):
-                sfn = self.rotation_filename("%s.%d" % (self.baseFilename, i))
-                dfn = self.rotation_filename("%s.%d" % (self.baseFilename,
-                                                        i + 1))
-                if os.path.exists(sfn):
-                    if os.path.exists(dfn):
-                        os.remove(dfn)
-                    os.rename(sfn, dfn)
-            dfn = self.rotation_filename(self.baseFilename + ".1")
-            if os.path.exists(dfn):
-                os.remove(dfn)
-            self.rotate(self.baseFilename, dfn)
+            # Stage the current log aside first. If that rename fails (for
+            # example on Windows while another process holds the file open),
+            # existing backups must stay untouched. See gh-162757.
+            tmp = self.baseFilename + ".rolling"
+            moved = []
+            try:
+                if os.path.exists(self.baseFilename):
+                    os.rename(self.baseFilename, tmp)
+                    moved.append((self.baseFilename, tmp))
+                for i in range(self.backupCount - 1, 0, -1):
+                    sfn = self.rotation_filename("%s.%d" % (self.baseFilename, i))
+                    dfn = self.rotation_filename("%s.%d" % (self.baseFilename,
+                                                            i + 1))
+                    if os.path.exists(sfn):
+                        if os.path.exists(dfn):
+                            os.remove(dfn)
+                        os.rename(sfn, dfn)
+                        moved.append((sfn, dfn))
+                dfn = self.rotation_filename(self.baseFilename + ".1")
+                if os.path.exists(dfn):
+                    os.remove(dfn)
+                if os.path.exists(tmp):
+                    # Call rotate() with the final destination so a custom
+                    # rotator still sees e.g. "app.log.1" / "app.log.1.gz",
+                    # not the temporary staging name.
+                    self.rotate(tmp, dfn)
+                    if os.path.exists(tmp):
+                        os.remove(tmp)
+            except OSError:
+                for src, dst in reversed(moved):
+                    try:
+                        if os.path.exists(dst) and not os.path.exists(src):
+                            os.rename(dst, src)
+                    except OSError:
+                        pass
         if not self.delay:
             self.stream = self._open()
 
