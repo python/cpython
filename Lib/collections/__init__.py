@@ -1614,8 +1614,8 @@ class UserString(_collections_abc.Sequence):
     def partition(self, sep):
         return self.data.partition(sep)
 
-    # The 'maxsplit' keyword parameter can be removed in Python 3.21.
     def replace(self, old, new, count=_MISSING, *, maxsplit=_MISSING):
+        # The 'maxsplit' keyword parameter can be removed in Python 3.21.
         if maxsplit is not _MISSING:
             if count is not _MISSING:
                 raise TypeError("'count' and 'maxsplit' are mutually exclusive "
