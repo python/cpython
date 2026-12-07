@@ -23,13 +23,12 @@ and opendir), and leave all pathname manipulation to os.path
 
 #'
 import abc
+lazy import builtins
+lazy import math
 import sys
 import stat as st
 
 from _collections_abc import _check_methods
-
-lazy import builtins
-lazy import math
 
 GenericAlias = type(list[int])
 
