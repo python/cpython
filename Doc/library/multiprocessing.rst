@@ -43,6 +43,10 @@ will print to standard output ::
 
    [1, 4, 9]
 
+This example will not work when typed directly into the interactive
+interpreter, because the ``__main__`` module must be importable by the
+children.  See :ref:`multiprocessing-pool` below for details.
+
 The :mod:`!multiprocessing` module also introduces APIs which do not have
 analogs in the :mod:`threading` module, like the ability to :meth:`terminate
 <Process.terminate>`, :meth:`interrupt <Process.interrupt>` or :meth:`kill
@@ -440,6 +444,8 @@ However, if you really do need to use some shared data then
    manager can be shared by processes on different computers over a network.
    They are, however, slower than using shared memory.
 
+
+.. _multiprocessing-pool:
 
 Using a pool of workers
 ^^^^^^^^^^^^^^^^^^^^^^^
