@@ -1987,6 +1987,9 @@ codegen_jump_if(compiler *c, location loc,
         asdl_expr_seq *s = e->v.BoolOp.values;
         Py_ssize_t i, n = asdl_seq_LEN(s) - 1;
         assert(n >= 0);
+        if (e->v.BoolOp.op == Coalesce) {
+            break;
+        }
         int cond2 = e->v.BoolOp.op == Or;
         jump_target_label next2 = next;
         if (!cond2 != !cond) {
