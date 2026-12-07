@@ -8,7 +8,7 @@ import gc
 import weakref
 
 from test import support
-from test.support import threading_helper
+from test.support import import_helper, threading_helper
 from test.support.script_helper import assert_python_ok
 
 
@@ -251,6 +251,32 @@ class TestGC(TestCase):
 
         with threading_helper.start_threads(threads):
             pass
+
+    def test_deferred_tuple_not_untracked_with_prefetch(self):
+        # gh-163250: when there are many long-lived objects, the GC marks
+        # objects alive using prefetching.  That path must not untrack tuples
+        # that use deferred reference counting, otherwise they are leaked.
+        import_helper.import_module("_testcapi")
+        code = """if 1:
+            import gc
+            import sys
+            import _testcapi
+
+            # Enough long-lived objects for the GC to use prefetching.
+            keep = [[] for _ in range(250_000)]
+            gc.collect()
+
+            marker = "gh-163250-" + str(len(keep))
+            t = (marker,)
+            assert _testcapi.pyobject_enable_deferred_refcount(t) == 1
+            refcount = sys.getrefcount(marker)
+            gc.collect()
+            assert gc.is_tracked(t)
+            del t
+            gc.collect()
+            assert sys.getrefcount(marker) == refcount - 1
+            """
+        assert_python_ok("-c", code)
 
 
 if __name__ == "__main__":
