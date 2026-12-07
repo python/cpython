@@ -1946,13 +1946,30 @@ _io_TextIOWrapper_write_impl(textio *self, PyObject *text)
     return textiowrapper_write_text(self, text);
 }
 
-/* Steal a reference to chars and store it in the decoded_char buffer;
+/* Steal a reference to chars and store it in the decoded_char buffer, with
+   the first `used` characters of it already used.
+
+   Both fields are updated before the old string is released.  Releasing it
+   can run a finalizer or, in the free-threaded build, block (for example when
+   another thread created the string), and a thread that blocks gives up its
+   critical sections.  Another thread can then use the object, and it must see
+   a consistent state.  For the same reason the caller must not use
+   self->decoded_chars after this call.
  */
+static void
+textiowrapper_set_decoded_chars_used(textio *self, PyObject *chars,
+                                     Py_ssize_t used)
+{
+    PyObject *old = self->decoded_chars;
+    self->decoded_chars = chars;
+    self->decoded_chars_used = used;
+    Py_XDECREF(old);
+}
+
 static void
 textiowrapper_set_decoded_chars(textio *self, PyObject *chars)
 {
-    Py_XSETREF(self->decoded_chars, chars);
-    self->decoded_chars_used = 0;
+    textiowrapper_set_decoded_chars_used(self, chars, 0);
 }
 
 static PyObject *
@@ -2840,14 +2857,17 @@ _io_TextIOWrapper_seek_impl(textio *self, PyObject *cookieObj, int whence)
         if (check_decoded(decoded) < 0)
             goto fail;
 
-        textiowrapper_set_decoded_chars(self, decoded);
-
-        /* Skip chars_to_skip of the decoded characters. */
-        if (PyUnicode_GetLength(self->decoded_chars) < cookie.chars_to_skip) {
+        /* Skip chars_to_skip of the decoded characters.  Use the length of
+           the string that is installed here: releasing the previous string
+           can let another thread replace or clear self->decoded_chars. */
+        Py_ssize_t skip = cookie.chars_to_skip;
+        int too_short = PyUnicode_GET_LENGTH(decoded) < skip;
+        textiowrapper_set_decoded_chars_used(self, decoded,
+                                             too_short ? 0 : skip);
+        if (too_short) {
             PyErr_SetString(PyExc_OSError, "can't restore logical file position");
             goto fail;
         }
-        self->decoded_chars_used = cookie.chars_to_skip;
     }
     else {
         snapshot = Py_BuildValue("iy", cookie.dec_flags, "");
