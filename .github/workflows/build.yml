@@ -250,7 +250,7 @@ jobs:
     uses: $/.github/workflows/reusable-install.yml
 
   build-ubuntu-ssltests:
-    name: 'Ubuntu SSL tests'
+    name: Ubuntu SSL tests${{ matrix.ssllib.fips && ' (FIPS)' || '' }}
     needs: build-context
     if: needs.build-context.outputs.run-ubuntu == 'true'
     strategy:

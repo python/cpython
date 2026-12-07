@@ -33,7 +33,7 @@ jobs:
       build and test
       (${{ inputs.os }},
       ${{ inputs.ssllib-name }},
-      ${{ inputs.ssllib-version }}${{ inputs.fips && ', FIPS' || '' }})
+      ${{ inputs.ssllib-version }})
     runs-on: ${{ inputs.os }}
     timeout-minutes: 60
     env:
