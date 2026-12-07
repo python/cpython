@@ -26,10 +26,10 @@ The :mod:`!multiprocessing` module also introduces the
 :class:`~multiprocessing.pool.Pool` object which offers a convenient means of
 parallelizing the execution of a function across multiple input values,
 distributing the input data across processes (data parallelism).  The following
-example demonstrates the common practice of defining such functions in a module
-so that child processes can successfully import that module.  This basic example
-of data parallelism using :class:`~multiprocessing.pool.Pool` (this example
-needs to be executed as a standalone script), ::
+example (which must be executed as a standalone script) illustrates data
+parallelism using :class:`~multiprocessing.pool.Pool`, and demonstrates the
+common practice of defining such functions in a module so that child processes
+can successfully import that module::
 
    from multiprocessing import Pool
 
