@@ -77,6 +77,13 @@ PyAPI_FUNC(PyObject *) _PyBytes_Repeat(PyObject *self, Py_ssize_t n);
 
 extern int _PyBytes_ResizeKeepOnError(PyObject **pv, Py_ssize_t newsize);
 
+// Resize or release the bytes object used as the storage of a bytearray.
+// The caller owns the only reference to the object and holds a lock which
+// protects it, so these functions can be called by a thread other than the
+// one which created the object without releasing a reference to it.
+extern int _PyBytes_ResizeStorage(PyObject **pv, Py_ssize_t newsize);
+extern void _PyBytes_ResetStorage(PyObject **pv);
+
 #ifndef NDEBUG
 extern int _PyBytes_IsMutable(PyObject *obj);
 #endif

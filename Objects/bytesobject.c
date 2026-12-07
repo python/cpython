@@ -3538,6 +3538,57 @@ _PyBytes_ResizeKeepOnError(PyObject **pv, Py_ssize_t newsize)
 }
 
 
+// Resize the storage of a bytearray: *pv is the empty bytes singleton or a
+// mutable bytes object referenced only by the bytearray, and newsize >= 1.
+//
+// _PyBytes_ResizeKeepOnError() copies the object and releases the old one if
+// it was created by another thread.  Releasing an object owned by another
+// thread can block, and a blocked thread drops the critical section of the
+// bytearray in the middle of the resize.  Resize in place instead.
+int
+_PyBytes_ResizeStorage(PyObject **pv, Py_ssize_t newsize)
+{
+    assert(newsize >= 1);
+#ifdef Py_GIL_DISABLED
+    PyObject *v = *pv;
+    Py_ssize_t oldsize = PyBytes_GET_SIZE(v);
+    if (oldsize >= 1 && oldsize != newsize) {
+        return bytes_resize_inplace(pv, newsize);
+    }
+#endif
+    return _PyBytes_ResizeKeepOnError(pv, newsize);
+}
+
+
+// Replace the storage of a bytearray with the empty bytes singleton and
+// release the old storage.  The old storage is freed directly: no reference
+// is released, so nothing is queued to the thread which created it.
+void
+_PyBytes_ResetStorage(PyObject **pv)
+{
+    PyObject *v = *pv;
+    *pv = bytes_get_empty();
+#ifdef Py_GIL_DISABLED
+    if (!_Py_IsImmortal(v)) {
+        assert(_PyBytes_IsMutable(v));
+#ifdef Py_DEBUG
+        _PyBytes_CheckOverflow(v, v, "bytes");
+#endif
+#ifdef Py_REF_DEBUG
+        _Py_DecRefTotal(_PyThreadState_GET());
+#endif
+#ifdef Py_TRACE_REFS
+        _Py_ForgetReference(v);
+#endif
+        _PyReftracerTrack(v, PyRefTracer_DESTROY);
+        PyObject_Free(v);
+        return;
+    }
+#endif
+    Py_DECREF(v);
+}
+
+
 int
 _PyBytes_Resize(PyObject **pv, Py_ssize_t newsize)
 {
