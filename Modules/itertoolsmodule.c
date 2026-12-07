@@ -2077,6 +2077,69 @@ static PyType_Spec chain_spec = {
 };
 
 
+/* Items replaced in a result tuple *****************************************/
+
+/* product, combinations, combinations_with_replacement and permutations update
+   their result tuple in place.  They must not release a replaced item while
+   they update the iterator: in the free-threaded build, releasing an object
+   that another thread owns can block or run arbitrary code (see
+   _Py_brc_queue_object()), which suspends the critical section of the
+   iterator and lets another thread use the half-updated iterator.  So the
+   replaced items are kept here and released once the iterator is up to
+   date. */
+
+#define REPLACED_ITEMS_SMALL 16
+
+typedef struct {
+    PyObject *small[REPLACED_ITEMS_SMALL];
+    PyObject **items;
+    Py_ssize_t len;
+    Py_ssize_t size;
+} replaced_items;
+
+/* Make room for up to size items.  Return -1 with an exception set on
+   failure. */
+static int
+replaced_items_init(replaced_items *ri, Py_ssize_t size)
+{
+    ri->items = ri->small;
+    ri->len = 0;
+    ri->size = REPLACED_ITEMS_SMALL;
+    if (size > REPLACED_ITEMS_SMALL) {
+        PyObject **items = PyMem_New(PyObject *, size);
+        if (items == NULL) {
+            PyErr_NoMemory();
+            return -1;
+        }
+        ri->items = items;
+        ri->size = size;
+    }
+    return 0;
+}
+
+/* Keep a replaced item (steals the reference). */
+static inline void
+replaced_items_add(replaced_items *ri, PyObject *item)
+{
+    assert(ri->len < ri->size);
+    ri->items[ri->len++] = item;
+}
+
+/* Release the replaced items.  This can run arbitrary code. */
+static void
+replaced_items_release(replaced_items *ri)
+{
+    for (Py_ssize_t i = 0; i < ri->len; i++) {
+        Py_DECREF(ri->items[i]);
+    }
+    ri->len = 0;
+    if (ri->items != ri->small) {
+        PyMem_Free(ri->items);
+        ri->items = ri->small;
+    }
+}
+
+
 /* product object ************************************************************/
 
 struct productobject {
@@ -2221,10 +2284,14 @@ product_next_impl(productobject *self)
     PyObject *oldelem;
     PyObject *pools = lz->pools;
     PyObject *result = lz->result;
+    PyObject *old_result = NULL;
+    replaced_items old_items;
     Py_ssize_t npools = PyTuple_GET_SIZE(pools);
     Py_ssize_t i;
 
     if (lz->stopped)
+        return NULL;
+    if (replaced_items_init(&old_items, npools) < 0)
         return NULL;
 
     if (result == NULL) {
@@ -2247,12 +2314,15 @@ product_next_impl(productobject *self)
 
         /* Copy the previous result tuple or re-use it if available */
         if (!_PyObject_IsUniquelyReferenced(result)) {
-            PyObject *old_result = result;
-            result = PyTuple_FromArray(_PyTuple_ITEMS(old_result), npools);
-            if (result == NULL)
+            PyObject *new_result = PyTuple_FromArray(_PyTuple_ITEMS(result),
+                                                     npools);
+            if (new_result == NULL)
                 goto empty;
-            lz->result = result;
-            Py_DECREF(old_result);
+            lz->result = new_result;
+            // Releasing the old result can suspend the critical section when
+            // another thread owns it. Do it once the iterator is up to date.
+            old_result = result;
+            result = new_result;
         }
         // bpo-42536: The GC may have untracked this result tuple. Since we're
         // recycling it, make sure it's tracked again:
@@ -2274,14 +2344,14 @@ product_next_impl(productobject *self)
                 Py_INCREF(elem);
                 oldelem = PyTuple_GET_ITEM(result, i);
                 PyTuple_SET_ITEM(result, i, elem);
-                Py_DECREF(oldelem);
+                replaced_items_add(&old_items, oldelem);
             } else {
                 /* No rollover. Just increment and stop here. */
                 elem = PyTuple_GET_ITEM(pool, indices[i]);
                 Py_INCREF(elem);
                 oldelem = PyTuple_GET_ITEM(result, i);
                 PyTuple_SET_ITEM(result, i, elem);
-                Py_DECREF(oldelem);
+                replaced_items_add(&old_items, oldelem);
                 break;
             }
         }
@@ -2292,10 +2362,15 @@ product_next_impl(productobject *self)
             goto empty;
     }
 
-    return Py_NewRef(result);
+    Py_INCREF(result);
+    replaced_items_release(&old_items);
+    Py_XDECREF(old_result);
+    return result;
 
 empty:
     lz->stopped = 1;
+    replaced_items_release(&old_items);
+    Py_XDECREF(old_result);
     return NULL;
 }
 
@@ -2457,11 +2532,15 @@ combinations_next_impl(combinationsobject *self)
     PyObject *pool = co->pool;
     Py_ssize_t *indices = co->indices;
     PyObject *result = co->result;
+    PyObject *old_result = NULL;
+    replaced_items old_items;
     Py_ssize_t n = PyTuple_GET_SIZE(pool);
     Py_ssize_t r = co->r;
     Py_ssize_t i, j, index;
 
     if (co->stopped)
+        return NULL;
+    if (replaced_items_init(&old_items, r) < 0)
         return NULL;
 
     if (result == NULL) {
@@ -2479,12 +2558,14 @@ combinations_next_impl(combinationsobject *self)
     } else {
         /* Copy the previous result tuple or re-use it if available */
         if (!_PyObject_IsUniquelyReferenced(result)) {
-            PyObject *old_result = result;
-            result = PyTuple_FromArray(_PyTuple_ITEMS(old_result), r);
-            if (result == NULL)
+            PyObject *new_result = PyTuple_FromArray(_PyTuple_ITEMS(result), r);
+            if (new_result == NULL)
                 goto empty;
-            co->result = result;
-            Py_DECREF(old_result);
+            co->result = new_result;
+            // Releasing the old result can suspend the critical section when
+            // another thread owns it. Do it once the iterator is up to date.
+            old_result = result;
+            result = new_result;
         }
         // bpo-42536: The GC may have untracked this result tuple. Since we're
         // recycling it, make sure it's tracked again:
@@ -2523,14 +2604,19 @@ combinations_next_impl(combinationsobject *self)
             Py_INCREF(elem);
             oldelem = PyTuple_GET_ITEM(result, i);
             PyTuple_SET_ITEM(result, i, elem);
-            Py_DECREF(oldelem);
+            replaced_items_add(&old_items, oldelem);
         }
     }
 
-    return Py_NewRef(result);
+    Py_INCREF(result);
+    replaced_items_release(&old_items);
+    Py_XDECREF(old_result);
+    return result;
 
 empty:
     co->stopped = 1;
+    replaced_items_release(&old_items);
+    Py_XDECREF(old_result);
     return NULL;
 }
 
@@ -2707,11 +2793,15 @@ cwr_next_impl(cwrobject *self)
     PyObject *pool = co->pool;
     Py_ssize_t *indices = co->indices;
     PyObject *result = co->result;
+    PyObject *old_result = NULL;
+    replaced_items old_items;
     Py_ssize_t n = PyTuple_GET_SIZE(pool);
     Py_ssize_t r = co->r;
     Py_ssize_t i, index;
 
     if (co->stopped)
+        return NULL;
+    if (replaced_items_init(&old_items, r) < 0)
         return NULL;
 
     if (result == NULL) {
@@ -2731,12 +2821,14 @@ cwr_next_impl(cwrobject *self)
     } else {
         /* Copy the previous result tuple or re-use it if available */
         if (!_PyObject_IsUniquelyReferenced(result)) {
-            PyObject *old_result = result;
-            result = PyTuple_FromArray(_PyTuple_ITEMS(old_result), r);
-            if (result == NULL)
+            PyObject *new_result = PyTuple_FromArray(_PyTuple_ITEMS(result), r);
+            if (new_result == NULL)
                 goto empty;
-            co->result = result;
-            Py_DECREF(old_result);
+            co->result = new_result;
+            // Releasing the old result can suspend the critical section when
+            // another thread owns it. Do it once the iterator is up to date.
+            old_result = result;
+            result = new_result;
         }
         // bpo-42536: The GC may have untracked this result tuple. Since we're
         // recycling it, make sure it's tracked again:
@@ -2767,14 +2859,19 @@ cwr_next_impl(cwrobject *self)
             Py_INCREF(elem);
             oldelem = PyTuple_GET_ITEM(result, i);
             PyTuple_SET_ITEM(result, i, elem);
-            Py_DECREF(oldelem);
+            replaced_items_add(&old_items, oldelem);
         }
     }
 
-    return Py_NewRef(result);
+    Py_INCREF(result);
+    replaced_items_release(&old_items);
+    Py_XDECREF(old_result);
+    return result;
 
 empty:
     co->stopped = 1;
+    replaced_items_release(&old_items);
+    Py_XDECREF(old_result);
     return NULL;
 }
 
@@ -2975,11 +3072,15 @@ permutations_next_impl(permutationsobject *self)
     Py_ssize_t *indices = po->indices;
     Py_ssize_t *cycles = po->cycles;
     PyObject *result = po->result;
+    PyObject *old_result = NULL;
+    replaced_items old_items;
     Py_ssize_t n = PyTuple_GET_SIZE(pool);
     Py_ssize_t r = po->r;
     Py_ssize_t i, j, k, index;
 
     if (po->stopped)
+        return NULL;
+    if (replaced_items_init(&old_items, r) < 0)
         return NULL;
 
     if (result == NULL) {
@@ -3000,12 +3101,14 @@ permutations_next_impl(permutationsobject *self)
 
         /* Copy the previous result tuple or re-use it if available */
         if (!_PyObject_IsUniquelyReferenced(result)) {
-            PyObject *old_result = result;
-            result = PyTuple_FromArray(_PyTuple_ITEMS(old_result), r);
-            if (result == NULL)
+            PyObject *new_result = PyTuple_FromArray(_PyTuple_ITEMS(result), r);
+            if (new_result == NULL)
                 goto empty;
-            po->result = result;
-            Py_DECREF(old_result);
+            po->result = new_result;
+            // Releasing the old result can suspend the critical section when
+            // another thread owns it. Do it once the iterator is up to date.
+            old_result = result;
+            result = new_result;
         }
         // bpo-42536: The GC may have untracked this result tuple. Since we're
         // recycling it, make sure it's tracked again:
@@ -3039,7 +3142,7 @@ permutations_next_impl(permutationsobject *self)
                     Py_INCREF(elem);
                     oldelem = PyTuple_GET_ITEM(result, k);
                     PyTuple_SET_ITEM(result, k, elem);
-                    Py_DECREF(oldelem);
+                    replaced_items_add(&old_items, oldelem);
                 }
                 break;
             }
@@ -3049,10 +3152,15 @@ permutations_next_impl(permutationsobject *self)
         if (i < 0)
             goto empty;
     }
-    return Py_NewRef(result);
+    Py_INCREF(result);
+    replaced_items_release(&old_items);
+    Py_XDECREF(old_result);
+    return result;
 
 empty:
     po->stopped = 1;
+    replaced_items_release(&old_items);
+    Py_XDECREF(old_result);
     return NULL;
 }
 
