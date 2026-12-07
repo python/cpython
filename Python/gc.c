@@ -960,14 +960,12 @@ handle_weakref_callbacks(PyGC_Head *unreachable, PyGC_Head *old,
 static void
 clear_weakrefs(PyGC_Head *unreachable)
 {
-    PyGC_Head *gc;
-    PyGC_Head *next;
-
-    for (gc = GC_NEXT(unreachable); gc != unreachable; gc = next) {
+    // Clearing weakrefs leaves the GC list intact.
+    PyGC_Head *gc = unreachable;
+    while ((gc = GC_NEXT(gc)) != unreachable) {
         PyWeakReference **wrlist;
 
         PyObject *op = FROM_GC(gc);
-        next = GC_NEXT(gc);
 
         if (PyWeakref_Check(op)) {
             /* A weakref inside the unreachable set is always cleared. See
