@@ -28,7 +28,8 @@ parallelizing the execution of a function across multiple input values,
 distributing the input data across processes (data parallelism).  The following
 example demonstrates the common practice of defining such functions in a module
 so that child processes can successfully import that module.  This basic example
-of data parallelism using :class:`~multiprocessing.pool.Pool`, ::
+of data parallelism using :class:`~multiprocessing.pool.Pool` (this example
+needs to be executed as a standalone script), ::
 
    from multiprocessing import Pool
 
@@ -42,10 +43,6 @@ of data parallelism using :class:`~multiprocessing.pool.Pool`, ::
 will print to standard output ::
 
    [1, 4, 9]
-
-This example will not work when typed directly into the interactive
-interpreter, because the ``__main__`` module must be importable by the
-children.  See :ref:`multiprocessing-pool` below for details.
 
 The :mod:`!multiprocessing` module also introduces APIs which do not have
 analogs in the :mod:`threading` module, like the ability to :meth:`terminate
@@ -444,8 +441,6 @@ However, if you really do need to use some shared data then
    manager can be shared by processes on different computers over a network.
    They are, however, slower than using shared memory.
 
-
-.. _multiprocessing-pool:
 
 Using a pool of workers
 ^^^^^^^^^^^^^^^^^^^^^^^
