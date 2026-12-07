@@ -1,4 +1,4 @@
-:mod:`urllib.robotparser` now merges groups for the same user agent spelled
-in different case (such as ``FooBot`` and ``foobot``) also for product
-tokens with a version, such as ``FooBot/1.0``. Before, such a token could
-fall back to the ``*`` group.
+Fix :mod:`urllib.robotparser` so that a product token with a version, such
+as ``FooBot/1.0``, matches the merged group when groups for the same user
+agent differ in case (such as ``FooBot`` and ``foobot``). Before, such a
+token could fall back to the ``*`` group.
