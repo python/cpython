@@ -312,12 +312,6 @@ jobs:
           --with-ssl-default-suites=openssl
     - name: Build CPython
       run: make -j4
-    - name: Display build info
-      run: make pythoninfo
-    - name: Verify python is linked to the right lib
-      run: |
-        ./python -c 'import ssl; print(ssl.OPENSSL_VERSION)' \
-          | grep -iE '${{ matrix.ssllib.name }}.*${{ matrix.ssllib.version }}'
     - name: Enable FIPS mode for the tests
       if: ${{ matrix.ssllib.fips }}
       run: |
@@ -330,6 +324,12 @@ jobs:
     - name: Verify FIPS mode is enabled
       if: ${{ matrix.ssllib.fips }}
       run: ./python -c 'import _hashlib; assert _hashlib.get_fips_mode()'
+    - name: Display build info
+      run: make pythoninfo
+    - name: Verify python is linked to the right lib
+      run: |
+        ./python -c 'import ssl; print(ssl.OPENSSL_VERSION)' \
+          | grep -iE '${{ matrix.ssllib.name }}.*${{ matrix.ssllib.version }}'
     - name: SSL tests
       run: ./python Lib/test/ssltests.py
 
