@@ -6293,7 +6293,7 @@ Miscellaneous System Information
 
    .. versionadded:: 3.13
 
-   .. versionchanged:: 3.16
+   .. versionchanged:: next
       Previously cgroups CPU limits were not used.
 
 

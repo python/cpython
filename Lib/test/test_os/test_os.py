@@ -4764,7 +4764,7 @@ class CPUCountTests(unittest.TestCase):
         def get_systemd_args(
             num_cpus,
             cpu_period_ms=None,
-            python_code="import os; print(os.process_cpu_count())"
+            python_code="import os; print(os.process_cpu_count())",
         ):
             result = [
                 "systemd-run",

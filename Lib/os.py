@@ -1232,7 +1232,7 @@ if sys.platform == "linux":
     def _unquote_mount_path(path):
         """Decode quoted characters in /etc/fstab, /proc/mounts, and the like.
 
-        See https://man7.org/linux/man-pages/man5/fstab.5.html
+        See https://man7.org/linux/man-pages/man5/fstab.5.html.
         """
         for quoted, value in [
             (r"\040", " "),
