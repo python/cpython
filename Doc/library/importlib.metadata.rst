@@ -464,10 +464,15 @@ The same applies for :func:`entry_points` and :func:`files`.
    accordingly have the same attributes.
 
    .. staticmethod:: at(path)
+
+      Return a :class:`!Distribution` instance for the indicated metadata
+      path.  *path* is a string or path-like object giving the location of
+      the distribution's metadata, typically a ``.dist-info`` or
+      ``.egg-info`` directory.
+
    .. classmethod:: from_name(name)
 
-      Return a :class:`!Distribution` instance at the given path or
-      with the given name.
+      Return a :class:`!Distribution` instance with the given name.
 
    .. classmethod:: discover(*, context=None, **kwargs)
 
