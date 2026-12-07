@@ -166,7 +166,7 @@ class WinAPITests(unittest.TestCase):
             pipe2.flush()
             self.assertEqual((b'testdata', 8), _winapi.PeekNamedPipe(pipe, 8)[:2])
 
-    def test_console_mode_non_console_handle(self):
+    def test_console_non_console_handle(self):
         rfd, wfd = _winapi.CreatePipe(None, 0)
         self.addCleanup(_winapi.CloseHandle, rfd)
         self.addCleanup(_winapi.CloseHandle, wfd)
