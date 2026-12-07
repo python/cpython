@@ -99,8 +99,7 @@ class RobotFileParser:
             if old is None:
                 self.groups[agent] = entry
             elif old is not entry:
-                # A dict keeps the agents in order and drops repeats.
-                to_merge.setdefault(old, {})[agent] = None
+                to_merge.setdefault(old, set()).add(agent)
         if not to_merge:
             return
         refs = self._merged_refs
@@ -108,10 +107,9 @@ class RobotFileParser:
             if refs.get(old) == len(agents):
                 # No other agent shares this merged entry, so it can be
                 # extended in place instead of being copied again.
+                old.useragents = list(agents)
                 _merge_into(old, entry)
                 continue
-            # The merged entry applies to exactly the agents moved to it.
-            # Don't filter the old agent list: that is quadratic.
             new = merge_entries(old, entry, list(agents))
             for agent in agents:
                 self.groups[agent] = new
@@ -387,6 +385,7 @@ def translate_pattern(path):
     return ''.join(parts)
 
 def merge_entries(e1, e2, useragents):
+    """Return a new entry for useragents with the rules of e1 and e2."""
     entry = Entry()
     entry.useragents = useragents
     entry.rulelines = e1.rulelines.copy()
@@ -396,6 +395,7 @@ def merge_entries(e1, e2, useragents):
     return entry
 
 def _merge_into(e1, e2):
+    """Add the rules of e2 to e1 in place."""
     e1.rulelines.extend(e2.rulelines)
     if e2.delay is not None:
         e1.delay = e2.delay

@@ -999,6 +999,30 @@ Disallow: /
                 self.assertFalse(parser.can_fetch(useragent, "/b"))
                 self.assertTrue(parser.can_fetch(useragent, "/c"))
 
+    def test_merged_group_extended_in_place(self):
+        # The group shared by b and a is extended in place for b after a
+        # got its own group, so it must no longer list a.
+        parser = urllib.robotparser.RobotFileParser()
+        parser.parse("""\
+User-agent: b
+User-agent: a
+Disallow: /x
+
+User-agent: b
+User-agent: a
+Disallow: /y
+
+User-agent: a
+Disallow: /z
+
+User-agent: b
+Disallow: /w
+""".splitlines())
+        self.assertFalse(parser.can_fetch("a/1.0", "/z"))
+        self.assertTrue(parser.can_fetch("a/1.0", "/w"))
+        self.assertFalse(parser.can_fetch("b/1.0", "/w"))
+        self.assertTrue(parser.can_fetch("b/1.0", "/z"))
+
 
 if __name__=='__main__':
     unittest.main()
