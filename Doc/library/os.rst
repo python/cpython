@@ -6294,7 +6294,7 @@ Miscellaneous System Information
    .. versionadded:: 3.13
 
    .. versionchanged:: next
-      Previously cgroups CPU limits were not used.
+      :manpage:`cgroups(7)` CPU limits are now honored.
 
 
 .. function:: sysconf(name, /)
