@@ -29,7 +29,6 @@ import threading
 import time
 import types
 import unittest
-import unittest.mock
 import uuid
 import warnings
 from test import support
@@ -41,6 +40,7 @@ from test.support import requires_non_root_user
 from test.support import threading_helper
 from test.support import warnings_helper
 from platform import win32_is_iot
+from unittest import mock
 from .utils import create_file
 
 try:
@@ -4686,75 +4686,72 @@ class CPUCountTests(unittest.TestCase):
 
     @unittest.skipUnless(sys.platform == "linux", "Requires Linux")
     def test_missing_cgroups_files(self):
-        original_open = builtins.open
-        original_exists = os.path.exists
+        open = builtins.open
+        path_exists = os.path.exists
 
         def force_proc_mounts_parsing_exists(path):
             if path == "/sys/fs/cgroup/cgroup.controllers":
                 return False
-            return original_exists(path)
+            return path_exists(path)
 
-        with unittest.mock.patch(
-            "os.path.exists",
-            force_proc_mounts_parsing_exists
-        ):
+        with mock.patch("os.path.exists", force_proc_mounts_parsing_exists):
             # /proc/mounts parsing correctly identifies where cgroup sysfs is
             # mounted
             sysfs_cgroup_path = os._get_cgroup2_mount_point()
             if sysfs_cgroup_path is None:
                 # 99% of the time will be /sys/fs/cgroup, so if we failed to
                 # find it, that better not exist!
-                self.assertFalse(original_exists("/sys/fs/cgroup"))
+                self.assertFalse(path_exists("/sys/fs/cgroup"))
             else:
-                self.assertTrue(
-                    original_exists(
-                        os.path.join(sysfs_cgroup_path, "cgroup.controllers")
-                    )
+                controllers_path = os.path.join(
+                    sysfs_cgroup_path,
+                    "cgroup.controllers"
                 )
+                self.assertTrue(path_exists(controllers_path))
 
             for path_to_fail in [
                 "/proc/self/cgroup",
                 "/proc/mounts",
-                os._get_cgroup2_mount_point()
+                sysfs_cgroup_path,
             ]:
                 def might_fail_to_open(path, *args, **kwargs):
                     if path.startswith(path_to_fail):
                         raise OSError("disabled for test")
-                    else:
-                        return original_open(path, *args, **kwargs)
-                with unittest.mock.patch("builtins.open", might_fail_to_open):
+                    return open(path, *args, **kwargs)
+
+                with mock.patch("builtins.open", might_fail_to_open):
                     self.assertIsNone(os._cpu_count_cgroups())
 
     @unittest.skipUnless(sys.platform == "linux", "Requires Linux")
-    def test_cpu_count_parse_cpu_max(self):
-        for cpu_max_contents, expected_n_cpus in [
-            # max means all cores
-            ("max 100000", os.cpu_count()),
-            # garbage
-            ("garbage garbage", None),
-            # too many numbers
-            ("123 123 123", None),
-            # less than one core means one core
-            ("1000 100000", 1),
-            # One or more cores, rounding up:
-            ("100000 100000", 1),
-            ("200000 100000", 2),
-            ("230000 100000", 3),
-            # Divide by quota:
-            ("100000  50000", 2),
-        ]:
-            with tempfile.NamedTemporaryFile("w") as f:
-                f.write(cpu_max_contents)
-                f.flush()
-                result = os._parse_cgroup2_cpu_max(f.name)
-                self.assertEqual(result, expected_n_cpus)
+    @support.subTests(("cpu_max_contents", "expected_n_cpus"), [
+        # max means all cores
+        ("max 100000", os.cpu_count()),
+        # garbage
+        ("garbage garbage", None),
+        # too many numbers
+        ("123 123 123", None),
+        # less than one core means one core
+        ("1000 100000", 1),
+        # One or more cores, rounding up:
+        ("100000 100000", 1),
+        ("200000 100000", 2),
+        ("230000 100000", 3),
+        # Divide by quota:
+        ("100000  50000", 2),
+    ])
+    def test_cpu_count_parse_cpu_max(self, cpu_max_contents, expected_n_cpus):
+        with tempfile.NamedTemporaryFile("w") as f:
+            f.write(cpu_max_contents)
+            f.flush()
+            result = os._parse_cgroup2_cpu_max(f.name)
+            self.assertEqual(result, expected_n_cpus)
 
     @unittest.skipUnless(
         sys.platform == "linux" and shutil.which("systemd-run") is not None,
         "testing cgroups requires Linux with systemd-run",
     )
     def test_process_cpu_count_cgroups_end_to_end(self):
-        """``os.process_cpu_count()`` respects cgroups v2 limits."""
+         # Ensure `os.process_cpu_count()`` respects cgroups v2 limits.
         base_count = os.process_cpu_count()
         if base_count is None:
             self.skipTest("Could not determine the number of CPUs")
@@ -4780,14 +4777,9 @@ class CPUCountTests(unittest.TestCase):
             if cpu_period_ms is not None:
                 result.extend([
                     "--property",
-                    f"CPUQuotaPeriodSec={cpu_period_ms}ms"
+                    f"CPUQuotaPeriodSec={cpu_period_ms}ms",
                 ])
-            result.extend([
-                "--",
-                sys.executable,
-                "-c",
-                python_code,
-            ])
+            result.extend(["--", sys.executable, "-c", python_code])
             return result
 
         def run_and_get_int(command_args):
@@ -4826,7 +4818,7 @@ print(os.process_cpu_count())
         sys.platform == "linux", "Linux-specific functionality",
     )
     def test_unquote_mount_path(self):
-        """``os._unquote_mount_path()`` decodes correctly."""
+        # Ensure ``os._unquote_mount_path()`` decodes correctly.
         original_path = "/foo/bar\\\n \t"
         encoded_path = r"/foo/bar\134\012\040\011"
         self.assertEqual(os._unquote_mount_path(encoded_path), original_path)
