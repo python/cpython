@@ -201,14 +201,14 @@ def _wrap_strftime(object, format, timetuple):
                     if freplace is None:
                         freplace = '%06d' % getattr(object,
                                                     'microsecond', 0)
-                    newformat.append(freplace)
+                    push(freplace)
                 elif ch in '123456' and format[i:i+1] == 'f':
                     i += 1
                     if freplace is None:
                         freplace = '%06d' % getattr(object,
                                                     'microsecond', 0)
                     precision = int(ch)
-                    newformat.append(freplace[:precision])
+                    push(freplace[:precision])
                 elif ch == 'z':
                     if zreplace is None:
                         if hasattr(object, "utcoffset"):
@@ -216,7 +216,7 @@ def _wrap_strftime(object, format, timetuple):
                         else:
                             zreplace = ""
                     assert '%' not in zreplace
-                    newformat.append(zreplace)
+                    push(zreplace)
                 elif ch == ':':
                     if i < n:
                         ch2 = format[i]
@@ -228,7 +228,7 @@ def _wrap_strftime(object, format, timetuple):
                                 else:
                                     colonzreplace = ""
                             assert '%' not in colonzreplace
-                            newformat.append(colonzreplace)
+                            push(colonzreplace)
                         else:
                             push('%')
                             push(ch)
@@ -241,7 +241,7 @@ def _wrap_strftime(object, format, timetuple):
                             if s is not None:
                                 # strftime is going to have at this: escape %
                                 Zreplace = s.replace('%', '%%')
-                    newformat.append(Zreplace)
+                    push(Zreplace)
                 # Note that datetime(1000, 1, 1).strftime('%G') == '1000' so
                 # year 1000 for %G can go on the fast path.
                 elif (ch in 'YGFC' and timetuple[0] < 1000 and
