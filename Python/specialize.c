@@ -647,7 +647,8 @@ specialize_dict_access_inline(
         return 0;
     }
     assert(index >= 0);
-    assert(_PyObject_InlineValues(owner)->valid);
+    // The inline values can be invalidated concurrently through a
+    // materialized dict; the specialized instruction checks them.
     char *value_addr = (char *)&_PyObject_InlineValues(owner)->values[index];
     Py_ssize_t offset = value_addr - (char *)owner;
     if (offset != (uint16_t)offset) {
