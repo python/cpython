@@ -520,10 +520,7 @@ def read_bracketed_paste(reader: Reader) -> str:
         l=len(data),
         s=time.time() - start,
     )
-    paste, _, trailing = data.partition(done)
-    if trailing:
-        reader.console.pushback(trailing)
-    return paste
+    return data.replace(done, "")
 
 
 class perform_bracketed_paste(Command):
