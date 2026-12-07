@@ -853,22 +853,26 @@ class ParameterizedHeaderValue(TokenList):
 
 class ContentType(ParameterizedHeaderValue):
     token_type = 'content-type'
+    as_ew_allowed = False
     maintype = 'text'
     subtype = 'plain'
 
 
 class ContentDisposition(ParameterizedHeaderValue):
     token_type = 'content-disposition'
+    as_ew_allowed = False
     content_disposition = None
 
 
 class ContentTransferEncoding(TokenList):
     token_type = 'content-transfer-encoding'
+    as_ew_allowed = False
     cte = '7bit'
 
 
 class HeaderLabel(TokenList):
     token_type = 'header-label'
+    as_ew_allowed = False
 
 
 class MsgID(TokenList):
@@ -2859,6 +2863,10 @@ def _refold_without_ew(parse_tree, lines, maxlen, encoding, *, policy):
     parts = list(parse_tree)
     while parts:
         part = parts.pop(0)
+        if part.token_type == 'mime-parameters':
+            # Mime parameter folding (using RFC2231) is extra special.
+            _fold_mime_parameters(part, lines, maxlen, encoding)
+            continue
         tstr = str(part)
         try:
             tstr.encode(encoding)
