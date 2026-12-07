@@ -62,6 +62,7 @@ Summary -- Release highlights
 .. This section singles out the most important changes in Python 3.16.
    Brevity is key.
 
+* :pep:`824`: :ref:`None-coalescing operator <whatsnew316-none-coalescing-operator>`.
 * :ref:`Set operations and Unicode properties in regular expressions
   <whatsnew316-re-set-operations-and-unicode-properties>`.
 * :ref:`Encrypted Client Hello support in ssl <whatsnew316-ssl-ech>`.
@@ -75,6 +76,20 @@ Summary -- Release highlights
 
 New features
 ============
+
+.. _whatsnew316-none-coalescing-operator:
+
+:pep:`824`: ``None``-coalescing operator
+----------------------------------------
+
+A new boolean operator :keyword:`??` is added. For the expression ``x ?? y``
+it first evaluates *x*; if *x* is not ``None``, its value is returned;
+otherwise, *y* is evaluated and the resulting value is returned.
+
+(Contributed by Marc Mueller in :gh:`162540`)
+
+.. seealso:: :pep:`824` for further details.
+
 
 .. _whatsnew316-improved-error-messages:
 
@@ -138,6 +153,13 @@ Other language changes
   now plain coroutines, so introspection tools such as
   :func:`asyncio.print_call_graph` can see through them into the awaited code.
   (Contributed by Kumar Aditya in :gh:`157361`.)
+
+* Functions that take timestamp or timeout arguments
+  no longer convert numbers other than integers and floats
+  (such as :class:`~decimal.Decimal` and :class:`~fractions.Fraction`)
+  to :class:`float`.
+  They are converted exactly, which avoids the precision loss.
+  (Contributed by Serhiy Storchaka in :gh:`67795`.)
 
 
 Default interactive shell
@@ -247,6 +269,17 @@ copy
   :func:`csv.get_dialect`).
   (Contributed by Serhiy Storchaka and Stan Ulbrych in :gh:`155043`,
   :gh:`155044`, :gh:`155041`, :gh:`155040`, and :gh:`155033`.)
+
+
+copyreg
+-------
+
+* Add :class:`copyreg.Proxy`, a wrapper that is pickled as the wrapped object.
+  Reduction functions can use it to pickle objects
+  to which the reconstructed object only holds weak references.
+  The wrapped object must be strongly referenced elsewhere in the same pickle;
+  otherwise pickling raises :exc:`pickle.PicklingError`.
+  (Contributed by Serhiy Storchaka in :gh:`74876`.)
 
 
 csv
@@ -1367,6 +1400,13 @@ New deprecations
     instead.
     (Contributed by Bartosz Sławecki in :gh:`143465`.)
 
+* :mod:`mimetypes`:
+
+  * Passing a file path (or :term:`path-like object`) to
+    :func:`mimetypes.guess_type` is now deprecated.
+    Use :func:`mimetypes.guess_file_type` instead.
+    (Contributed by Naveen Kumar G and Stephen Rosen in :gh:`151575`.)
+
 * :mod:`struct`:
 
   * The ``'F'`` and ``'D'`` type codes, soft-deprecated since Python 3.15,
@@ -1525,6 +1565,12 @@ Build changes
 
   (Contributed by Stefano Rivera in :gh:`131372`.)
 
+* The paths in the installed ``build-details.json`` file (:pep:`739`) are
+  now relative to the file's location instead of absolute, so the file stays
+  correct when the installation is moved.
+
+  (Contributed by Itamar Oren in :gh:`119696`.)
+
 * Add the :option:`--with-curses` :program:`configure` option to select the
   curses backend for the :mod:`curses` and :mod:`curses.panel` modules.
   In addition to ``ncursesw`` and ``ncurses``, it can now build against the
@@ -1589,6 +1635,23 @@ New features
 
 * Add :c:func:`Py_HashBuffer` to the limited C API.
   (Contributed by Victor Stinner in :gh:`148233`.)
+
+* Add a new :ref:`PyListBuilder <pylistbuilder>` API to the limited C API
+  to create a :class:`list` object.
+  On the free-threaded build, it's more efficient than the ``PyList`` C
+  API to create a :class:`list`, because it can avoid locking the
+  list as it's being built. Add functions:
+
+  * :c:func:`PyListBuilder_Create`
+  * :c:func:`PyListBuilder_Finish`
+  * :c:func:`PyListBuilder_Discard`
+  * :c:func:`PyListBuilder_Append`
+  * :c:func:`PyListBuilder_AppendSteal`
+  * :c:func:`PyListBuilder_Extend`
+  * :c:func:`PyListBuilder_ExtendArray`
+  * :c:func:`PyListBuilder_ExtendArraySteal`
+
+  (Contributed by Victor Stinner in :gh:`158660`.)
 
 * Add :c:macro:`Py_SETREF` and :c:macro:`Py_XSETREF` macros to the limited C
   API.

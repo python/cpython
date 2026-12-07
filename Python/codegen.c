@@ -3426,10 +3426,19 @@ codegen_boolop(compiler *c, expr_ty e)
 
     location loc = LOC(e);
     assert(e->kind == BoolOp_kind);
-    if (e->v.BoolOp.op == And)
-        jumpi = JUMP_IF_FALSE;
-    else
-        jumpi = JUMP_IF_TRUE;
+    switch (e->v.BoolOp.op) {
+        case And:
+            jumpi = JUMP_IF_FALSE;
+            break;
+        case Or:
+            jumpi = JUMP_IF_TRUE;
+            break;
+        case Coalesce:
+            jumpi = JUMP_IF_NOT_NONE;
+            break;
+        default:
+            Py_UNREACHABLE();
+    }
     NEW_JUMP_TARGET_LABEL(c, end);
     s = e->v.BoolOp.values;
     n = asdl_seq_LEN(s) - 1;
@@ -4025,6 +4034,20 @@ maybe_optimize_function_call(compiler *c, expr_ty e, jump_target_label end)
 
     if (_PyUnicode_EqualToASCIIString(func->v.Name.id, "frozenset")
         && (arg_expr->kind == Set_kind || arg_expr->kind == SetComp_kind)) {
+        if (arg_expr->kind == SetComp_kind) {
+            /* A comprehension that is not inlined returns its set from a
+               call, so a trace function may still hold a reference to it. */
+            PySTEntryObject *entry = _PySymtable_Lookup(SYMTABLE(c),
+                                                        (void *)arg_expr);
+            if (entry == NULL) {
+                return ERROR;
+            }
+            int is_inlined = (entry->ste_type == InlinedComprehensionBlock);
+            Py_DECREF(entry);
+            if (!is_inlined) {
+                return 0;
+            }
+        }
         NEW_JUMP_TARGET_LABEL(c, skip_optimization);
 
         ADDOP_I(c, loc, COPY, 1);
@@ -4034,7 +4057,7 @@ maybe_optimize_function_call(compiler *c, expr_ty e, jump_target_label end)
         ADDOP(c, loc, POP_TOP);
 
         VISIT(c, expr, arg_expr);
-        ADDOP_I(c, loc, CALL_INTRINSIC_1, INTRINSIC_BUILD_FROZENSET);
+        ADDOP_I(c, loc, CALL_INTRINSIC_1, INTRINSIC_FREEZE_SET);
 
         ADDOP_JUMP(c, loc, JUMP, end);
 
@@ -4133,7 +4156,7 @@ maybe_optimize_function_call(compiler *c, expr_ty e, jump_target_label end)
             // result is already a set
         }
         else if (const_oparg == CONSTANT_BUILTIN_FROZENSET) {
-            ADDOP_I(c, loc, CALL_INTRINSIC_1, INTRINSIC_BUILD_FROZENSET);
+            ADDOP_I(c, loc, CALL_INTRINSIC_1, INTRINSIC_FREEZE_SET);
         }
         else {
             ADDOP_LOAD_CONST(c, loc, initial_res);
