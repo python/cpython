@@ -56,7 +56,7 @@ check_closed(bytesio *self)
 static int
 check_exports(bytesio *self)
 {
-    if (FT_ATOMIC_LOAD_SSIZE_RELAXED(self->exports) > 0) {
+    if (FT_ATOMIC_LOAD_SSIZE_ACQUIRE(self->exports) > 0) {
         PyErr_SetString(PyExc_BufferError,
                         "Existing exports of data: object cannot be re-sized");
         return 1;
@@ -162,22 +162,32 @@ scan_eol_lock_held(bytesio *self, Py_ssize_t len)
 
 /* Internal routine for detaching the shared buffer of BytesIO objects.
    The caller should ensure that the 'size' argument is non-negative and
-   not lesser than self->string_size.  Returns 0 on success, -1 otherwise. */
+   not lesser than self->string_size.  Returns 0 on success, -1 otherwise.
+   On success, *old_buf receives a strong reference to the replaced buffer so
+   the caller can defer Py_XDECREF() until after it finishes using locked
+   state (in free-threaded builds, Py_DECREF can suspend critical sections). */
 static int
-unshare_buffer_lock_held(bytesio *self, size_t size)
+unshare_buffer_lock_held(bytesio *self, size_t size, PyObject **old_buf)
 {
     _Py_CRITICAL_SECTION_ASSERT_OBJECT_LOCKED(self);
 
     PyObject *new_buf;
+#ifndef Py_GIL_DISABLED
+    /* In free-threaded builds, another thread may drop its external reference
+       to self->buf between the caller's SHARED_BUF(self) check and here,
+       making _PyObject_IsUniquelyReferenced(self->buf) concurrently true. */
     assert(SHARED_BUF(self));
+#endif
     assert(FT_ATOMIC_LOAD_SSIZE_RELAXED(self->exports) == 0);
     assert(size >= (size_t)self->string_size);
+    assert(*old_buf == NULL);
     new_buf = PyBytes_FromStringAndSize(NULL, size);
     if (new_buf == NULL)
         return -1;
     memcpy(PyBytes_AS_STRING(new_buf), PyBytes_AS_STRING(self->buf),
            self->string_size);
-    Py_SETREF(self->buf, new_buf);
+    *old_buf = self->buf;
+    self->buf = new_buf;
     clear_shared_buf(self);
     return 0;
 }
@@ -186,7 +196,7 @@ unshare_buffer_lock_held(bytesio *self, size_t size)
    The caller should ensure that the 'size' argument is non-negative.  Returns
    0 on success, -1 otherwise. */
 static int
-resize_buffer_lock_held(bytesio *self, size_t size)
+resize_buffer_lock_held(bytesio *self, size_t size, PyObject **old_buf)
 {
     _Py_CRITICAL_SECTION_ASSERT_OBJECT_LOCKED(self);
 
@@ -223,7 +233,7 @@ resize_buffer_lock_held(bytesio *self, size_t size)
     }
 
     if (SHARED_BUF(self)) {
-        if (unshare_buffer_lock_held(self, alloc) < 0)
+        if (unshare_buffer_lock_held(self, alloc, old_buf) < 0)
             return -1;
     }
     else {
@@ -250,6 +260,7 @@ write_bytes_lock_held(bytesio *self, PyObject *b)
 
     Py_buffer buf;
     Py_ssize_t len;
+    PyObject *old_buf = NULL;
     if (PyObject_GetBuffer(b, &buf, PyBUF_CONTIG_RO) < 0) {
         return -1;
     }
@@ -267,13 +278,14 @@ write_bytes_lock_held(bytesio *self, PyObject *b)
     assert(self->pos >= 0);
     size_t endpos = (size_t)self->pos + len;
     if (endpos > (size_t)PyBytes_GET_SIZE(self->buf)) {
-        if (resize_buffer_lock_held(self, endpos) < 0) {
+        if (resize_buffer_lock_held(self, endpos, &old_buf) < 0) {
             len = -1;
             goto done;
         }
     }
     else if (SHARED_BUF(self)) {
-        if (unshare_buffer_lock_held(self, Py_MAX(endpos, (size_t)self->string_size)) < 0) {
+        if (unshare_buffer_lock_held(self, Py_MAX(endpos, (size_t)self->string_size),
+                                     &old_buf) < 0) {
             len = -1;
             goto done;
         }
@@ -305,6 +317,7 @@ write_bytes_lock_held(bytesio *self, PyObject *b)
 
   done:
     PyBuffer_Release(&buf);
+    Py_XDECREF(old_buf);
     return len;
 }
 
@@ -425,13 +438,14 @@ _io_BytesIO_getvalue_impl(bytesio *self)
 /*[clinic end generated code: output=b3f6a3233c8fd628 input=c91bff398df0c352]*/
 {
     CHECK_CLOSED(self);
-    if (self->string_size <= 1 || FT_ATOMIC_LOAD_SSIZE_RELAXED(self->exports) > 0)
+    if (self->string_size <= 1 || FT_ATOMIC_LOAD_SSIZE_ACQUIRE(self->exports) > 0)
         return PyBytes_FromStringAndSize(PyBytes_AS_STRING(self->buf),
                                          self->string_size);
 
+    PyObject *old_buf = NULL;
     if (self->string_size != PyBytes_GET_SIZE(self->buf)) {
         if (SHARED_BUF(self)) {
-            if (unshare_buffer_lock_held(self, self->string_size) < 0)
+            if (unshare_buffer_lock_held(self, self->string_size, &old_buf) < 0)
                 return NULL;
         }
         else {
@@ -440,7 +454,9 @@ _io_BytesIO_getvalue_impl(bytesio *self)
         }
     }
     set_shared_buf(self);
-    return Py_NewRef(self->buf);
+    PyObject *res = Py_NewRef(self->buf);
+    Py_XDECREF(old_buf);
+    return res;
 }
 
 /*[clinic input]
@@ -770,11 +786,13 @@ _io_BytesIO_truncate_impl(bytesio *self, PyObject *size)
 
     if (new_size < self->string_size) {
         Py_ssize_t old_string_size = self->string_size;
+        PyObject *old_buf = NULL;
         self->string_size = new_size;
-        if (resize_buffer_lock_held(self, new_size) < 0) {
+        if (resize_buffer_lock_held(self, new_size, &old_buf) < 0) {
             self->string_size = old_string_size;
             return NULL;
         }
+        Py_XDECREF(old_buf);
     }
 
     return PyLong_FromSsize_t(new_size);
@@ -1132,7 +1150,7 @@ static int
 _io_BytesIO___init___impl(bytesio *self, PyObject *initvalue)
 /*[clinic end generated code: output=65c0c51e24c5b621 input=a6dc38082204df28]*/
 {
-    if (FT_ATOMIC_LOAD_SSIZE_RELAXED(self->exports) > 0) {
+    if (FT_ATOMIC_LOAD_SSIZE_ACQUIRE(self->exports) > 0) {
         PyErr_SetString(PyExc_BufferError,
                         "Existing exports of data: object cannot be re-sized");
         return -1;
@@ -1144,9 +1162,11 @@ _io_BytesIO___init___impl(bytesio *self, PyObject *initvalue)
 
     if (initvalue && initvalue != Py_None) {
         if (PyBytes_CheckExact(initvalue)) {
-            Py_XSETREF(self->buf, Py_NewRef(initvalue));
+            PyObject *old_buf = self->buf;
+            self->buf = Py_NewRef(initvalue);
             clear_shared_buf(self);
             self->string_size = PyBytes_GET_SIZE(initvalue);
+            Py_XDECREF(old_buf);
         }
         else {
             PyObject *res;
@@ -1280,8 +1300,9 @@ bytesiobuf_getbuffer_lock_held(PyObject *op, Py_buffer *view, int flags)
     if (check_closed(b)) {
         return -1;
     }
-    if (FT_ATOMIC_LOAD_SSIZE_RELAXED(b->exports) == 0 && SHARED_BUF(b)) {
-        if (unshare_buffer_lock_held(b, b->string_size) < 0)
+    PyObject *old_buf = NULL;
+    if (FT_ATOMIC_LOAD_SSIZE_ACQUIRE(b->exports) == 0 && SHARED_BUF(b)) {
+        if (unshare_buffer_lock_held(b, b->string_size, &old_buf) < 0)
             return -1;
     }
 
@@ -1293,6 +1314,7 @@ bytesiobuf_getbuffer_lock_held(PyObject *op, Py_buffer *view, int flags)
        while the buffer is exported. */
     view->internal = Py_NewRef(b->buf);
     FT_ATOMIC_ADD_SSIZE(b->exports, 1);
+    Py_XDECREF(old_buf);
     return 0;
 }
 
@@ -1317,8 +1339,11 @@ bytesiobuf_releasebuffer(PyObject *op, Py_buffer *view)
 {
     bytesiobuf *obj = bytesiobuf_CAST(op);
     bytesio *b = bytesio_CAST(obj->source);
-    FT_ATOMIC_ADD_SSIZE(b->exports, -1);
+    /* Drop the buffer reference before decrementing exports so that
+       a thread observing exports == 0 via an acquire load cannot race
+       with Py_DECREF when resizing b->buf in-place. */
     Py_CLEAR(view->internal);
+    FT_ATOMIC_ADD_SSIZE(b->exports, -1);
 }
 
 static int
