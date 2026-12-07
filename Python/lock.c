@@ -18,9 +18,19 @@
 #endif
 
 // If a thread waits on a lock for longer than TIME_TO_BE_FAIR_NS (1 ms), then
-// the unlocking thread directly hands off ownership of the lock. This avoids
-// starvation.
+// the unlocking thread may directly hand off ownership of the lock. This
+// avoids starvation.
 static const PyTime_t TIME_TO_BE_FAIR_NS = 1000*1000;
+
+// Handing off a lock is expensive: the lock is held but idle until the woken
+// thread is running again. If every unlock is a handoff, the waiting times
+// stay above TIME_TO_BE_FAIR_NS and the lock never recovers. To avoid that,
+// the handoffs of a lock are rate limited, like in WebKit's ParkingLot: after
+// a handoff, the next one is not allowed until a random delay between zero
+// and TIME_TO_BE_FAIR_NS has passed. The timers are shared by the mutexes
+// that hash to the same entry.
+#define NUM_FAIR_TIMERS 257
+static PyTime_t next_fair_time[NUM_FAIR_TIMERS];
 
 // Spin for a bit before parking the thread. This is only enabled for
 // `--disable-gil` builds because it is unlikely to be helpful if the GIL is
@@ -168,6 +178,18 @@ mutex_unpark(void *arg, void *park_arg, int has_more_waiters)
         // silently ignore error: cannot report error to the caller
         (void)PyTime_MonotonicRaw(&now);
         int should_be_fair = now > entry->time_to_be_fair;
+        if (should_be_fair) {
+            PyTime_t *next = &next_fair_time[(uintptr_t)m % NUM_FAIR_TIMERS];
+            if (now > _Py_atomic_load_int64_relaxed(next)) {
+                // The clock value is hashed to get the random delay.
+                uint64_t r = (uint64_t)now * UINT64_C(0x9E3779B97F4A7C15);
+                PyTime_t delay = (PyTime_t)((r >> 32) % TIME_TO_BE_FAIR_NS);
+                _Py_atomic_store_int64_relaxed(next, now + delay);
+            }
+            else {
+                should_be_fair = 0;
+            }
+        }
 
         entry->handed_off = should_be_fair;
         if (should_be_fair) {
