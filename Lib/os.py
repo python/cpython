@@ -24,7 +24,6 @@ and opendir), and leave all pathname manipulation to os.path
 #'
 import abc
 lazy import builtins
-lazy import math
 import sys
 import stat as st
 
@@ -1233,14 +1232,8 @@ if sys.platform == "linux":
 
         See https://man7.org/linux/man-pages/man5/fstab.5.html.
         """
-        for quoted, value in [
-            (r"\040", " "),
-            (r"\011", "\t"),
-            (r"\012", "\n"),
-            (r"\134", "\\"),
-        ]:
-            path = path.replace(quoted, value)
-        return path
+        return path.replace(r"\040", " ").replace(r"\011", "\t").replace(
+            r"\012", "\n").replace(r"\134", "\\")
 
     def _get_cgroup2_mount_point():
         if path.exists("/sys/fs/cgroup/cgroup.controllers"):
@@ -1256,12 +1249,8 @@ if sys.platform == "linux":
         except OSError:
             return None
 
-
     def _parse_cgroup2_cpu_max(filename):
-        """
-        Returns None if file not found or a parsing error, or a number of cores
-        if successful.
-        """
+        # None indicates the information is unavailable.
         try:
             with builtins.open(filename) as fp:
                 line = fp.readline()
@@ -1282,8 +1271,8 @@ if sys.platform == "linux":
             return None
 
         # Rounds up in order to saturate CPUs if the quota is fractional:
-        return max(math.ceil(quota / period), 1)
-
+        count = (quota + (period - 1)) // period
+        return max(count, 1)
 
     def _cpu_count_cgroups():
         sched = sched_getscheduler(0)
