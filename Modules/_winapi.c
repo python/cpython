@@ -2913,6 +2913,7 @@ _winapi_FlushConsoleInputBuffer_impl(PyObject *module, HANDLE handle)
     Py_RETURN_NONE;
 }
 
+// https://learn.microsoft.com/windows/console/getconsolescreenbufferinfo
 /*[clinic input]
 _winapi.GetConsoleScreenBufferInfo
 
