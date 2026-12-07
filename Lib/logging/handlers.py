@@ -286,14 +286,20 @@ class TimedRotatingFileHandler(BaseRotatingHandler):
             # the base of the rollover calculation
             creation_time = modification_time = None
             if hasattr(os, 'statx'):
-                statx_result = os.statx(filename,
-                        os.STATX_BTIME|os.STATX_CTIME|os.STATX_MTIME)
-                # Use stx_btime whenever it is available or use stx_ctime
-                # instead otherwise
-                creation_time = statx_result.stx_btime
-                if creation_time is None:
-                    creation_time = statx_result.stx_ctime
-                modification_time = statx_result.stx_mtime
+                try:
+                    statx_result = os.statx(filename,
+                            os.STATX_BTIME|os.STATX_CTIME|os.STATX_MTIME)
+                except OSError:
+                    # The kernel may lack statx or a security policy may
+                    # prevent its use.
+                    pass
+                else:
+                    # Use stx_btime whenever it is available or use stx_ctime
+                    # instead otherwise
+                    creation_time = statx_result.stx_btime
+                    if creation_time is None:
+                        creation_time = statx_result.stx_ctime
+                    modification_time = statx_result.stx_mtime
             if creation_time is None or modification_time is None:
                 stat_result = os.stat(filename)
                 # Use st_birthtime whenever it is available or use st_ctime
@@ -459,16 +465,20 @@ class TimedRotatingFileHandler(BaseRotatingHandler):
             timeTuple = time.gmtime(t)
         else:
             timeTuple = time.localtime(t)
-            dstNow = time.localtime(currentTime)[-1]
-            dstThen = timeTuple[-1]
-            if dstNow != dstThen:
-                if dstNow:
-                    addend = 3600
-                else:
-                    addend = -3600
-                timeTuple = time.localtime(t + addend)
+            # DST affects calendar-based intervals, not fixed-duration ones.
+            if self.when == 'MIDNIGHT' or self.when.startswith('W'):
+                # A record can arrive well after the scheduled rollover.
+                dstAtRollover = time.localtime(self.rolloverAt)[-1]
+                dstThen = timeTuple[-1]
+                if dstAtRollover != dstThen:
+                    if dstAtRollover:
+                        addend = 3600
+                    else:
+                        addend = -3600
+                    timeTuple = time.localtime(t + addend)
         dfn = self.rotation_filename(self.baseFilename + "." +
                                      time.strftime(self.suffix, timeTuple))
+        self.rolloverAt = self.computeRollover(currentTime)
         if os.path.exists(dfn):
             # Already rolled over.
             return
@@ -482,7 +492,6 @@ class TimedRotatingFileHandler(BaseRotatingHandler):
                 os.remove(s)
         if not self.delay:
             self.stream = self._open()
-        self.rolloverAt = self.computeRollover(currentTime)
 
 class WatchedFileHandler(logging.FileHandler):
     """

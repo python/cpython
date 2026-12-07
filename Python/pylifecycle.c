@@ -3211,8 +3211,14 @@ init_sys_streams(PyThreadState *tstate)
                        config->stdio_errors);
     if (std == NULL)
         goto error;
-    PySys_SetObject("__stdin__", std);
-    _PySys_SetAttr(&_Py_ID(stdin), std);
+    if (PySys_SetObject("__stdin__", std) < 0) {
+        Py_DECREF(std);
+        goto error;
+    }
+    if (_PySys_SetAttr(&_Py_ID(stdin), std) < 0) {
+        Py_DECREF(std);
+        goto error;
+    }
     Py_DECREF(std);
 
     /* Set sys.stdout */
@@ -3222,8 +3228,14 @@ init_sys_streams(PyThreadState *tstate)
                        config->stdio_errors);
     if (std == NULL)
         goto error;
-    PySys_SetObject("__stdout__", std);
-    _PySys_SetAttr(&_Py_ID(stdout), std);
+    if (PySys_SetObject("__stdout__", std) < 0) {
+        Py_DECREF(std);
+        goto error;
+    }
+    if (_PySys_SetAttr(&_Py_ID(stdout), std) < 0) {
+        Py_DECREF(std);
+        goto error;
+    }
     Py_DECREF(std);
 
 #if 1 /* Disable this if you have trouble debugging bootstrap stuff */
@@ -3500,7 +3512,8 @@ fatal_output_debug(const char *msg)
 
 
 static void
-fatal_error_dump_runtime(int fd, _PyRuntimeState *runtime)
+fatal_error_dump_runtime(int fd, _PyRuntimeState *runtime,
+                         PyInterpreterState *interp)
 {
     PUTS(fd, "Python runtime state: ");
     PyThreadState *finalizing = _PyRuntimeState_GetFinalizing(runtime);
@@ -3508,6 +3521,9 @@ fatal_error_dump_runtime(int fd, _PyRuntimeState *runtime)
         PUTS(fd, "finalizing (tstate=0x");
         _Py_DumpHexadecimal(fd, (uintptr_t)finalizing, sizeof(finalizing) * 2);
         PUTS(fd, ")");
+    }
+    else if (interp != NULL && interp->finalizing) {
+        PUTS(fd, "finalizing");
     }
     else if (_PyRuntimeState_GetInitialized(runtime)) {
         PUTS(fd, "initialized");
@@ -3714,9 +3730,6 @@ fatal_error(int fd, int header, const char *prefix, const char *msg,
         PUTS(fd, "\n");
     }
 
-    _PyRuntimeState *runtime = &_PyRuntime;
-    fatal_error_dump_runtime(fd, runtime);
-
     /* Check if the current thread has a Python thread state
        and holds the GIL.
 
@@ -3734,8 +3747,11 @@ fatal_error(int fd, int header, const char *prefix, const char *msg,
     else if (tss_tstate != NULL) {
         interp = tss_tstate->interp;
     }
-    int has_tstate_and_gil = (tss_tstate != NULL && tss_tstate == tstate);
 
+    _PyRuntimeState *runtime = &_PyRuntime;
+    fatal_error_dump_runtime(fd, runtime, interp);
+
+    int has_tstate_and_gil = (tss_tstate != NULL && tss_tstate == tstate);
     if (has_tstate_and_gil) {
         /* If an exception is set, print the exception with its traceback */
         if (!_Py_FatalError_PrintExc(tss_tstate)) {
@@ -3987,8 +4003,8 @@ PyOS_getsig(int sig)
     return context.sa_handler;
 #else
     PyOS_sighandler_t handler;
-/* Special signal handling for the secure CRT in Visual Studio 2005 */
-#if defined(_MSC_VER) && _MSC_VER >= 1400
+/* Special signal handling for the secure CRT */
+#if defined(_MSC_VER)
     switch (sig) {
     /* Only these signals are valid */
     case SIGINT:
@@ -4003,7 +4019,7 @@ PyOS_getsig(int sig)
     default:
         return SIG_ERR;
     }
-#endif /* _MSC_VER && _MSC_VER >= 1400 */
+#endif /* _MSC_VER */
     handler = signal(sig, SIG_IGN);
     if (handler != SIG_ERR)
         signal(sig, handler);

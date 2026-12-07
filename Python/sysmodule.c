@@ -64,6 +64,10 @@ extern const char *PyWin_DLLVersionString;
 #  include <emscripten.h>
 #endif
 
+#ifdef __wasi__
+#  include <wasi/version.h>
+#endif
+
 #ifdef HAVE_FCNTL_H
 #  include <fcntl.h>
 #endif
@@ -444,7 +448,7 @@ _PySys_ClearAuditHooks(PyThreadState *ts)
     runtime->audit_hooks.head = NULL;
     while (e) {
         n = e->next;
-        PyMem_RawFree(e);
+        free(e);
         e = n;
     }
 }
@@ -492,7 +496,11 @@ PySys_AddAuditHook(Py_AuditHookFunction hook, void *userData)
         }
     }
 
-    _Py_AuditHookEntry *e = (_Py_AuditHookEntry*)PyMem_RawMalloc(
+    /* Use malloc(), not PyMem_RawMalloc(): a hook can be added before
+       Py_Initialize(), and the entry is freed during finalization, after
+       PYTHONMALLOC may have changed the raw allocator (and, in debug builds,
+       the allocator under the debug hooks). */
+    _Py_AuditHookEntry *e = (_Py_AuditHookEntry*)malloc(
             sizeof(_Py_AuditHookEntry));
     if (!e) {
         if (tstate != NULL) {
@@ -2778,18 +2786,20 @@ sys.set_lazy_imports_filter
 
 Set the lazy imports filter callback.
 
-The filter is a callable which disables lazy imports when they
-would otherwise be enabled. Returns True if the import is still enabled
-or False to disable it. The callable is called with:
+The filter receives three positional arguments:
 
-(importing_module_name, resolved_imported_module_name, [fromlist])
+(importing_module_name, resolved_imported_module_name, fromlist)
+
+The filter returns True to allow a lazy import, or False to force an
+eager import.
+The filter runs when the import statement executes.
 
 Pass None to clear the filter.
 [clinic start generated code]*/
 
 static PyObject *
 sys_set_lazy_imports_filter_impl(PyObject *module, PyObject *filter)
-/*[clinic end generated code: output=10251d49469c278c input=fd51ed8df6ab54b7]*/
+/*[clinic end generated code: output=10251d49469c278c input=c19391861fdd55d5]*/
 {
     if (PyImport_SetLazyImportsFilter(filter) < 0) {
         return NULL;
@@ -2823,21 +2833,19 @@ sys.set_lazy_imports
 
     mode: object
 
-Sets the global lazy imports mode.
+Set the lazy import mode for the current interpreter.
 
-The mode parameter must be one of the following strings:
-- "all": All top-level imports become potentially lazy
-- "normal": Only explicitly marked imports (with 'lazy' keyword) are
-  lazy
+The mode parameter must be one of these strings:
+- "all": Make eligible module-scope imports potentially lazy.
+- "normal": Respect the 'lazy' keyword and __lazy_modules__.
 
-In addition to the mode, lazy imports can be controlled via the filter
-provided to sys.set_lazy_imports_filter
+The filter from sys.set_lazy_imports_filter can force an eager import.
 
 [clinic start generated code]*/
 
 static PyObject *
 sys_set_lazy_imports_impl(PyObject *module, PyObject *mode)
-/*[clinic end generated code: output=1ff34ba6c4feaf73 input=db3242f0ff6e5dcc]*/
+/*[clinic end generated code: output=1ff34ba6c4feaf73 input=b8d9528c12efa7f0]*/
 {
     PyImport_LazyImportsMode lazy_mode;
     if (!PyUnicode_Check(mode)) {
@@ -2866,16 +2874,17 @@ sys_set_lazy_imports_impl(PyObject *module, PyObject *mode)
 /*[clinic input]
 sys.get_lazy_imports
 
-Gets the global lazy imports mode.
+Return the lazy import mode for the current interpreter.
 
-Returns "all" if all top level imports are potentially lazy.
-Returns "normal" if only explicitly marked imports are lazy.
+The mode is "all" if eligible module-scope imports are potentially lazy.
+The default mode, "normal", respects the 'lazy' keyword and
+__lazy_modules__.
 
 [clinic start generated code]*/
 
 static PyObject *
 sys_get_lazy_imports_impl(PyObject *module)
-/*[clinic end generated code: output=4147dec48c51ae99 input=6f8dd4f2c82893f2]*/
+/*[clinic end generated code: output=4147dec48c51ae99 input=ca95d71297deea55]*/
 {
     switch (PyImport_GetLazyImportsMode()) {
         case PyImport_LAZY_NORMAL:
@@ -3845,6 +3854,49 @@ error:
 }
 
 
+#ifdef __wasi__
+
+static PyObject *
+make_wasi_info(void)
+{
+#if defined(__wasip1__)
+    const char *wasi_version = "p1";
+#elif defined(__wasip2__)
+    const char *wasi_version = "p2";
+#elif defined(__wasip3__)
+    const char *wasi_version = "p3";
+#else
+#  error "Unknown WASI target version"
+#endif
+
+    // The SDK version is only defined for SDK builds of wasi-libc.
+#ifdef __wasi_sdk_version__
+    const char *wasi_sdk_version = __wasi_sdk_version__;
+#else
+#  error "Unknown WASI SDK version"
+#endif
+
+#ifdef __wasi_cooperative_threads__
+    PyObject *cooperative_threads = Py_True;
+#else
+    PyObject *cooperative_threads = Py_False;
+#endif
+
+    PyObject *wasi_info = Py_BuildValue(
+        "{s:s,s:s,s:O}",
+        "wasi_version", wasi_version,
+        "wasi_sdk_version", wasi_sdk_version,
+        "cooperative_threads", cooperative_threads);
+    if (wasi_info == NULL) {
+        return NULL;
+    }
+    PyObject *ns = _PyNamespace_New(wasi_info);
+    Py_DECREF(wasi_info);
+    return ns;
+}
+
+#endif // __wasi__
+
 #ifdef __EMSCRIPTEN__
 
 PyDoc_STRVAR(emscripten_info__doc__,
@@ -4092,6 +4144,10 @@ _PySys_InitCore(PyThreadState *tstate, PyObject *sysdict)
 
     SET_SYS("abi_info", make_abi_info());
 
+#ifdef __wasi__
+    SET_SYS("_wasi_info", make_wasi_info());
+#endif
+
     /* initialize asyncgen_hooks */
     if (_PyStructSequence_InitBuiltin(interp, &AsyncGenHooksType,
                                       &asyncgen_hooks_desc) < 0)
@@ -4113,6 +4169,8 @@ _PySys_InitCore(PyThreadState *tstate, PyObject *sysdict)
     SET_SYS("meta_path", PyList_New(0));
     SET_SYS("path_importer_cache", PyDict_New());
     SET_SYS("path_hooks", PyList_New(0));
+
+    SET_SYS("_path0", Py_None);
 
     if (_PyErr_Occurred(tstate)) {
         goto err_occurred;
@@ -4336,6 +4394,13 @@ _PySys_Create(PyThreadState *tstate, PyObject **sysmod_p)
 #ifdef Py_GIL_DISABLED
     PyUnstable_Module_SetGIL(sysmod, Py_MOD_GIL_NOT_USED);
 #endif
+
+    if (PyModule_AddIntMacro(sysmod, EXIT_SUCCESS) < 0) {
+        goto error;
+    }
+    if (PyModule_AddIntMacro(sysmod, EXIT_FAILURE) < 0) {
+        goto error;
+    }
 
     PyObject *sysdict = PyModule_GetDict(sysmod);
     if (sysdict == NULL) {
