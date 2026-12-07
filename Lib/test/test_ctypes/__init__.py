@@ -1,10 +1,31 @@
 import os
+import unittest
 from test import support
-from test.support import import_helper
+from test.support import import_helper, threading_helper
 
 
 # skip tests if the _ctypes extension was not built
 import_helper.import_module('ctypes')
+
+
+class TestModule(unittest.TestCase):
+    @threading_helper.requires_working_threading()
+    def test_parallel_import_in_subinterpreters(self):
+        interpreters = import_helper.import_module('concurrent.interpreters')
+        from concurrent.futures import ThreadPoolExecutor
+
+        for _ in range(20):
+            interps = []
+            try:
+                for _ in range(16):
+                    interps.append(interpreters.create())
+                with ThreadPoolExecutor(16) as executor:
+                    list(executor.map(lambda interp: interp.exec('import ctypes'),
+                                      interps))
+            finally:
+                for interp in interps:
+                    interp.close()
+
 
 def load_tests(*args):
     return support.load_package_tests(os.path.dirname(__file__), *args)
