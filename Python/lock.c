@@ -89,6 +89,8 @@ _PyMutex_LockTimed(PyMutex *m, PyTime_t timeout, _PyLockFlags flags)
     };
 
     Py_ssize_t spin_count = 0;
+    // Set once we have been woken up without getting the lock.
+    int woken = 0;
     for (;;) {
         if ((v & _Py_LOCKED) == 0) {
             // The lock is unlocked. Try to grab it.
@@ -130,9 +132,16 @@ _PyMutex_LockTimed(PyMutex *m, PyTime_t timeout, _PyLockFlags flags)
             }
         }
 
-        int ret = _PyParkingLot_Park(&m->_bits, &newv, sizeof(newv), timeout,
-                                     &entry, (flags & _PY_LOCK_DETACH) != 0);
+        // A thread that was woken up and lost the race for the lock parks
+        // at the front of the queue again. At the back, it would only be
+        // handed the lock if it is first in line again when the handoff
+        // timer expires, which can take many timer periods.
+        int ret = _PyParkingLot_ParkEx(&m->_bits, &newv, sizeof(newv),
+                                       timeout, &entry,
+                                       (flags & _PY_LOCK_DETACH) != 0,
+                                       woken);
         if (ret == Py_PARK_OK) {
+            woken = 1;
             if (entry.handed_off) {
                 // We own the lock now. thread.Lock allows other threads
                 // to concurrently release the lock so we cannot assert that

@@ -265,9 +265,16 @@ _PySemaphore_Wakeup(_PySemaphore *sema)
 }
 
 static void
-enqueue(Bucket *bucket, const void *address, struct wait_entry *wait)
+enqueue(Bucket *bucket, const void *address, struct wait_entry *wait,
+        int front)
 {
-    llist_insert_tail(&bucket->root, &wait->node);
+    if (front) {
+        // insert before the first entry
+        llist_insert_tail(bucket->root.next, &wait->node);
+    }
+    else {
+        llist_insert_tail(&bucket->root, &wait->node);
+    }
     ++bucket->num_waiters;
 }
 
@@ -323,6 +330,15 @@ int
 _PyParkingLot_Park(const void *addr, const void *expected, size_t size,
                    PyTime_t timeout_ns, void *park_arg, int detach)
 {
+    return _PyParkingLot_ParkEx(addr, expected, size, timeout_ns, park_arg,
+                                detach, 0);
+}
+
+int
+_PyParkingLot_ParkEx(const void *addr, const void *expected, size_t size,
+                     PyTime_t timeout_ns, void *park_arg, int detach,
+                     int front)
+{
     struct wait_entry wait = {
         .park_arg = park_arg,
         .addr = (uintptr_t)addr,
@@ -337,7 +353,7 @@ _PyParkingLot_Park(const void *addr, const void *expected, size_t size,
         return Py_PARK_AGAIN;
     }
     _PySemaphore_Init(&wait.sema);
-    enqueue(bucket, addr, &wait);
+    enqueue(bucket, addr, &wait, front);
     _PyRawMutex_Unlock(&bucket->mutex);
 
     PyThreadState *tstate = NULL;
