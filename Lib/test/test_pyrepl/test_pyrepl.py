@@ -1253,6 +1253,7 @@ class TestPyReplModuleCompleter(TestCase):
             ("from importlib.resources.ab\t\n", "from importlib.resources.abc"),
             ("from importlib import mac\t\n", "from importlib import machinery"),
             ("from importlib import res\t\n", "from importlib import resources"),
+            ("from textwrap import d\t\n", "from textwrap import dedent"),
             ("from importlib.res\t import a\t\n", "from importlib.resources import abc"),
             ("from importlib.res\t\ta\t\n", "from importlib.resources import abc"),
             ("from __phello__ import s\t\n", "from __phello__ import spam"),  # frozen module

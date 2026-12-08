@@ -362,6 +362,8 @@ class ModuleCompleter:
         last_word = line.split(" ")[-1]
         if not last_word:
             return completion
+        if completion.startswith(last_word):
+            return completion
         index = completion.rfind(last_word)
         if index > 0:
             return completion[index:]
