@@ -3192,16 +3192,7 @@ finally:
  * tracks the WASM linear stack.  The engine's own call stack can overflow on
  * a long tp_dealloc chain while that margin is still high, so on these
  * platforms the nesting depth of GC deallocations is also bounded by an
- * explicit counter, as the trashcan did up to Python 3.12:
- *
- * - py_dealloc() defers an object once _PY_TRASHCAN_UNWIND_LEVEL
- *   deallocations are already in progress;
- * - only the outermost py_dealloc() destroys the deferred objects, and
- *   _PyTrash_thread_destroy_chain() counts as a nesting level itself, so the
- *   chain is never destroyed recursively.  Destroying it from a nested
- *   deallocation would leave that deallocation's frames on the stack for
- *   every batch of deferred objects, and the stack would still grow with the
- *   length of the chain. */
+ * explicit counter, as the trashcan did up to Python 3.12. */
 #if defined(__EMSCRIPTEN__) || defined(__wasi__)
 #define _PY_USE_TRASHCAN_NESTING
 /* Node/browser stacks are shallow; each tp_dealloc may use several frames. */
@@ -3336,7 +3327,6 @@ next" object in the chain to 0.  This can easily lead to stack overflows.
 To avoid that, if the C stack is nearing its limit, instead of calling
 dealloc on the object, it is added to a queue to be freed later when the
 stack is shallower */
-
 static Py_NO_INLINE void
 py_dealloc(PyObject *op)
 {
@@ -3345,16 +3335,11 @@ py_dealloc(PyObject *op)
     destructor dealloc = type->tp_dealloc;
     PyThreadState *tstate = NULL;
     intptr_t margin = 0;
-#ifdef _PY_USE_TRASHCAN_NESTING
-    _PyThreadStateImpl *tstate_impl = NULL;
-#endif
     if (gc_flag) {
         tstate = _PyThreadState_GET();
-#ifdef _PY_USE_TRASHCAN_NESTING
-        tstate_impl = (_PyThreadStateImpl *)tstate;
-#endif
         margin = _Py_RecursionLimit_GetMargin(tstate);
 #ifdef _PY_USE_TRASHCAN_NESTING
+        _PyThreadStateImpl *tstate_impl = (_PyThreadStateImpl *)tstate;
         if (tstate_impl->trash_dealloc_nesting >= _PY_TRASHCAN_UNWIND_LEVEL) {
             _PyTrash_thread_deposit_object(tstate, (PyObject *)op);
             return;
@@ -3393,7 +3378,7 @@ py_dealloc(PyObject *op)
 
 #ifdef _PY_USE_TRASHCAN_NESTING
     if (gc_flag) {
-        assert(tstate_impl != NULL);
+        _PyThreadStateImpl *tstate_impl = (_PyThreadStateImpl *)tstate;
         assert(tstate_impl->trash_dealloc_nesting > 0);
         tstate_impl->trash_dealloc_nesting--;
     }
@@ -3423,7 +3408,7 @@ py_dealloc(PyObject *op)
 #endif
     if (gc_flag && tstate->delete_later && margin >= 4) {
 #ifdef _PY_USE_TRASHCAN_NESTING
-        if (tstate_impl->trash_dealloc_nesting == 0) {
+        if (((_PyThreadStateImpl *)tstate)->trash_dealloc_nesting == 0) {
             _PyTrash_thread_destroy_chain(tstate);
         }
 #else
