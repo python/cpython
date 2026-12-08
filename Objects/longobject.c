@@ -2314,60 +2314,48 @@ long_to_decimal_string_internal(PyObject *aa,
     return 0;
 }
 
-// Format a C long long as decimal.
-// See also format_writer_longlong().
+static inline char*
+format_longlong_impl(char *buffer, const size_t bufsize,
+                     long long value, Py_ssize_t *len)
+{
+    char *p = buffer + bufsize;
+    if (value < 0) {
+        unsigned long long n = (unsigned long long)(-(value + 1)) + 1;
+        do {
+            *--p = '0' + (n % 10);
+            n /= 10;
+        } while (n);
+        *--p = '-';
+    }
+    else {
+        unsigned long long n = (unsigned long long)value;
+        do {
+            *--p = '0' + (n % 10);
+            n /= 10;
+        } while (n);
+    }
+    assert(p >= buffer);  // Make sure that sizeof(buffer) was big enough
+
+    *len = (buffer + bufsize) - p;
+    assert(*len >= 1);
+    return p;
+}
+
 static PyObject*
 format_longlong(long long value)
 {
     char buffer[_Py_MAX_INTMAX_CHARS];
-    char *p = buffer + sizeof(buffer);
-    if (value < 0) {
-        unsigned long long n = (unsigned long long)(-(value + 1)) + 1;
-        do {
-            *--p = '0' + (n % 10);
-            n /= 10;
-        } while (n);
-        *--p = '-';
-    }
-    else {
-        unsigned long long n = (unsigned long long)value;
-        do {
-            *--p = '0' + (n % 10);
-            n /= 10;
-        } while (n);
-    }
-    assert(p >= buffer);  // Make sure that sizeof(buffer) was big enough
-
-    Py_ssize_t len = (buffer + sizeof(buffer)) - p;
-    assert(len >= 1);
+    Py_ssize_t len;
+    char *p = format_longlong_impl(buffer, sizeof(buffer), value, &len);
     return _PyUnicode_FromASCII(p, len);
 }
 
-// Similar to format_longlong(), but write directly into writer.
 static int
 format_writer_longlong(_PyUnicodeWriter *writer, long long value)
 {
     char buffer[_Py_MAX_INTMAX_CHARS];
-    char *p = buffer + sizeof(buffer);
-    if (value < 0) {
-        unsigned long long n = (unsigned long long)(-(value + 1)) + 1;
-        do {
-            *--p = '0' + (n % 10);
-            n /= 10;
-        } while (n);
-        *--p = '-';
-    }
-    else {
-        unsigned long long n = (unsigned long long)value;
-        do {
-            *--p = '0' + (n % 10);
-            n /= 10;
-        } while (n);
-    }
-    assert(p >= buffer);  // Make sure that sizeof(buffer) was big enough
-
-    Py_ssize_t len = (buffer + sizeof(buffer)) - p;
-    assert(len >= 1);
+    Py_ssize_t len;
+    char *p = format_longlong_impl(buffer, sizeof(buffer), value, &len);
     return _PyUnicodeWriter_WriteASCIIString(writer, p, len);
 }
 
