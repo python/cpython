@@ -2120,7 +2120,7 @@ fail:
 }
 
 /* Same as _PyEvalFramePushAndInit but takes an args tuple and kwargs dict.
-   Steals references to func, callargs and kwargs.
+   Steals references to func, locals, callargs and kwargs.
 */
 _PyInterpreterFrame *
 _PyEvalFramePushAndInit_Ex(PyThreadState *tstate, _PyStackRef func,
