@@ -3681,43 +3681,112 @@ _testcapi_exec(PyObject *m)
     Py_INCREF(&MethStatic_Type);
     PyModule_AddObject(m, "MethStatic", (PyObject *)&MethStatic_Type);
 
-    PyModule_AddObject(m, "CHAR_MAX", PyLong_FromLong(CHAR_MAX));
-    PyModule_AddObject(m, "CHAR_MIN", PyLong_FromLong(CHAR_MIN));
-    PyModule_AddObject(m, "UCHAR_MAX", PyLong_FromLong(UCHAR_MAX));
-    PyModule_AddObject(m, "SHRT_MAX", PyLong_FromLong(SHRT_MAX));
-    PyModule_AddObject(m, "SHRT_MIN", PyLong_FromLong(SHRT_MIN));
-    PyModule_AddObject(m, "USHRT_MAX", PyLong_FromLong(USHRT_MAX));
-    PyModule_AddObject(m, "INT_MAX",  PyLong_FromLong(INT_MAX));
-    PyModule_AddObject(m, "INT_MIN",  PyLong_FromLong(INT_MIN));
-    PyModule_AddObject(m, "UINT_MAX",  PyLong_FromUnsignedLong(UINT_MAX));
-    PyModule_AddObject(m, "LONG_MAX", PyLong_FromLong(LONG_MAX));
-    PyModule_AddObject(m, "LONG_MIN", PyLong_FromLong(LONG_MIN));
-    PyModule_AddObject(m, "ULONG_MAX", PyLong_FromUnsignedLong(ULONG_MAX));
-    PyModule_AddObject(m, "FLT_MAX", PyFloat_FromDouble(FLT_MAX));
-    PyModule_AddObject(m, "FLT_MIN", PyFloat_FromDouble(FLT_MIN));
-    PyModule_AddObject(m, "DBL_MAX", PyFloat_FromDouble(DBL_MAX));
-    PyModule_AddObject(m, "DBL_MIN", PyFloat_FromDouble(DBL_MIN));
-    PyModule_AddObject(m, "LLONG_MAX", PyLong_FromLongLong(LLONG_MAX));
-    PyModule_AddObject(m, "LLONG_MIN", PyLong_FromLongLong(LLONG_MIN));
-    PyModule_AddObject(m, "ULLONG_MAX", PyLong_FromUnsignedLongLong(ULLONG_MAX));
-    PyModule_AddObject(m, "PY_SSIZE_T_MAX", PyLong_FromSsize_t(PY_SSIZE_T_MAX));
-    PyModule_AddObject(m, "PY_SSIZE_T_MIN", PyLong_FromSsize_t(PY_SSIZE_T_MIN));
-    PyModule_AddObject(m, "SIZE_MAX", PyLong_FromSize_t(SIZE_MAX));
-    PyModule_AddObject(m, "SIZEOF_WCHAR_T", PyLong_FromSsize_t(sizeof(wchar_t)));
-    PyModule_AddObject(m, "SIZEOF_VOID_P", PyLong_FromSsize_t(sizeof(void*)));
-    PyModule_AddObject(m, "SIZEOF_TIME_T", PyLong_FromSsize_t(sizeof(time_t)));
-    PyModule_AddObject(m, "SIZEOF_PID_T", PyLong_FromSsize_t(sizeof(pid_t)));
-    PyModule_AddObject(m, "Py_Version", PyLong_FromUnsignedLong(Py_Version));
-    Py_INCREF(&PyInstanceMethod_Type);
-    PyModule_AddObject(m, "instancemethod", (PyObject *)&PyInstanceMethod_Type);
+    if (PyModule_Add(m, "CHAR_MAX", PyLong_FromLong(CHAR_MAX)) < 0) {
+        return -1;
+    }
+    if (PyModule_Add(m, "CHAR_MIN", PyLong_FromLong(CHAR_MIN)) < 0) {
+        return -1;
+    }
+    if (PyModule_Add(m, "UCHAR_MAX", PyLong_FromLong(UCHAR_MAX)) < 0) {
+        return -1;
+    }
+    if (PyModule_Add(m, "SHRT_MAX", PyLong_FromLong(SHRT_MAX)) < 0) {
+        return -1;
+    }
+    if (PyModule_Add(m, "SHRT_MIN", PyLong_FromLong(SHRT_MIN)) < 0) {
+        return -1;
+    }
+    if (PyModule_Add(m, "USHRT_MAX", PyLong_FromLong(USHRT_MAX)) < 0) {
+        return -1;
+    }
+    if (PyModule_Add(m, "INT_MAX", PyLong_FromLong(INT_MAX)) < 0) {
+        return -1;
+    }
+    if (PyModule_Add(m, "INT_MIN", PyLong_FromLong(INT_MIN)) < 0) {
+        return -1;
+    }
+    if (PyModule_Add(m, "UINT_MAX", PyLong_FromUnsignedLong(UINT_MAX)) < 0) {
+        return -1;
+    }
+    if (PyModule_Add(m, "LONG_MAX", PyLong_FromLong(LONG_MAX)) < 0) {
+        return -1;
+    }
+    if (PyModule_Add(m, "LONG_MIN", PyLong_FromLong(LONG_MIN)) < 0) {
+        return -1;
+    }
+    if (PyModule_Add(m, "ULONG_MAX", PyLong_FromUnsignedLong(ULONG_MAX)) < 0) {
+        return -1;
+    }
+    if (PyModule_Add(m, "FLT_MAX", PyFloat_FromDouble(FLT_MAX)) < 0) {
+        return -1;
+    }
+    if (PyModule_Add(m, "FLT_MIN", PyFloat_FromDouble(FLT_MIN)) < 0) {
+        return -1;
+    }
+    if (PyModule_Add(m, "DBL_MAX", PyFloat_FromDouble(DBL_MAX)) < 0) {
+        return -1;
+    }
+    if (PyModule_Add(m, "DBL_MIN", PyFloat_FromDouble(DBL_MIN)) < 0) {
+        return -1;
+    }
+    if (PyModule_Add(m, "LLONG_MAX", PyLong_FromLongLong(LLONG_MAX)) < 0) {
+        return -1;
+    }
+    if (PyModule_Add(m, "LLONG_MIN", PyLong_FromLongLong(LLONG_MIN)) < 0) {
+        return -1;
+    }
+    if (PyModule_Add(m, "ULLONG_MAX", PyLong_FromUnsignedLongLong(ULLONG_MAX)) < 0) {
+        return -1;
+    }
+    if (PyModule_Add(m, "PY_SSIZE_T_MAX", PyLong_FromSsize_t(PY_SSIZE_T_MAX)) < 0) {
+        return -1;
+    }
+    if (PyModule_Add(m, "PY_SSIZE_T_MIN", PyLong_FromSsize_t(PY_SSIZE_T_MIN)) < 0) {
+        return -1;
+    }
+    if (PyModule_Add(m, "SIZE_MAX", PyLong_FromSize_t(SIZE_MAX)) < 0) {
+        return -1;
+    }
+    if (PyModule_Add(m, "SIZEOF_WCHAR_T", PyLong_FromSsize_t(sizeof(wchar_t))) < 0) {
+        return -1;
+    }
+    if (PyModule_Add(m, "SIZEOF_VOID_P", PyLong_FromSsize_t(sizeof(void*))) < 0) {
+        return -1;
+    }
+    if (PyModule_Add(m, "SIZEOF_TIME_T", PyLong_FromSsize_t(sizeof(time_t))) < 0) {
+        return -1;
+    }
+    if (PyModule_Add(m, "SIZEOF_PID_T", PyLong_FromSsize_t(sizeof(pid_t))) < 0) {
+        return -1;
+    }
+    if (PyModule_Add(m, "Py_Version", PyLong_FromUnsignedLong(Py_Version)) < 0) {
+        return -1;
+    }
+    if (PyModule_AddObjectRef(m, "instancemethod", (PyObject *)&PyInstanceMethod_Type) < 0) {
+        return -1;
+    }
 
-    PyModule_AddIntConstant(m, "the_number_three", 3);
-    PyModule_AddObject(m, "INT32_MIN", PyLong_FromInt32(INT32_MIN));
-    PyModule_AddObject(m, "INT32_MAX", PyLong_FromInt32(INT32_MAX));
-    PyModule_AddObject(m, "UINT32_MAX", PyLong_FromUInt32(UINT32_MAX));
-    PyModule_AddObject(m, "INT64_MIN", PyLong_FromInt64(INT64_MIN));
-    PyModule_AddObject(m, "INT64_MAX", PyLong_FromInt64(INT64_MAX));
-    PyModule_AddObject(m, "UINT64_MAX", PyLong_FromUInt64(UINT64_MAX));
+    if (PyModule_AddIntConstant(m, "the_number_three", 3) < 0) {
+        return -1;
+    }
+    if (PyModule_Add(m, "INT32_MIN", PyLong_FromInt32(INT32_MIN)) < 0) {
+        return -1;
+    }
+    if (PyModule_Add(m, "INT32_MAX", PyLong_FromInt32(INT32_MAX)) < 0) {
+        return -1;
+    }
+    if (PyModule_Add(m, "UINT32_MAX", PyLong_FromUInt32(UINT32_MAX)) < 0) {
+        return -1;
+    }
+    if (PyModule_Add(m, "INT64_MIN", PyLong_FromInt64(INT64_MIN)) < 0) {
+        return -1;
+    }
+    if (PyModule_Add(m, "INT64_MAX", PyLong_FromInt64(INT64_MAX)) < 0) {
+        return -1;
+    }
+    if (PyModule_Add(m, "UINT64_MAX", PyLong_FromUInt64(UINT64_MAX)) < 0) {
+        return -1;
+    }
 
 #ifdef HAVE_PPOLL
     if (PyModule_AddObjectRef(m, "HAVE_PPOLL", Py_True) < 0) {
@@ -3741,7 +3810,10 @@ _testcapi_exec(PyObject *m)
 
     testcapistate_t *state = get_testcapi_state(m);
     state->error = PyErr_NewException("_testcapi.error", NULL, NULL);
-    PyModule_AddObject(m, "error", state->error);
+    if (PyModule_Add(m, "error", state->error) < 0) {
+        state->error = NULL;
+        return -1;
+    }
 
     if (PyType_Ready(&ContainerNoGC_type) < 0) {
         return -1;
