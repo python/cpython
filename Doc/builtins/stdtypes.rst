@@ -6895,6 +6895,11 @@ to mitigate denial of service attacks. This limit *only* applies to decimal or
 other non-power-of-two number bases. Hexadecimal, octal, and binary conversions
 are unlimited. The limit :ref:`can be configured <configuring-the-intlen-limit>`.
 
+The :class:`int` type in CPython is an arbitrary length number stored in binary
+form (commonly known as a "bignum"). CPython's algorithms can't convert
+a string to a binary integer or a binary integer to a string in quasilinear time,
+*unless* the base is a power of 2.
+
 Limiting conversion size offers a practical way to avoid :cve:`2020-10735`.
 
 The limit is applied to the number of digit characters in the input or output
