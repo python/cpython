@@ -1751,6 +1751,14 @@ specialize_method_descriptor(PyMethodDescrObject *descr, PyObject *self_or_null,
     return 0;
 }
 
+static bool
+is_simple_gen(PyCodeObject *code)
+{
+    int flags = code->co_flags & (CO_GENERATOR | CO_COROUTINE | CO_ASYNC_GENERATOR);
+    return flags != 0 &&
+        _Py_GetBaseCodeUnit(code, 0).op.code == RETURN_GENERATOR;
+}
+
 static int
 specialize_py_call(PyFunctionObject *func, _Py_CODEUNIT *instr, int nargs,
                    bool bound_method)
@@ -1782,7 +1790,18 @@ specialize_py_call(PyFunctionObject *func, _Py_CODEUNIT *instr, int nargs,
     }
     write_u32(cache->func_version, version);
     uint8_t opcode;
-    if (argcount == nargs + bound_method) {
+    bool exact_args = (argcount == nargs + bound_method);
+    if (is_simple_gen(code)) {
+        if (exact_args) {
+            opcode = bound_method ? CALL_BOUND_METHOD_GEN_EXACT_ARGS
+                                  : CALL_PY_GEN_EXACT_ARGS;
+        }
+        else {
+            opcode = bound_method ? CALL_BOUND_METHOD_GEN_GENERAL
+                                  : CALL_PY_GEN_GENERAL;
+        }
+    }
+    else if (exact_args) {
         opcode =
             bound_method ? CALL_BOUND_METHOD_EXACT_ARGS : CALL_PY_EXACT_ARGS;
     }
@@ -1820,7 +1839,13 @@ specialize_py_call_kw(PyFunctionObject *func, _Py_CODEUNIT *instr, int nargs,
         return -1;
     }
     write_u32(cache->func_version, version);
-    specialize(instr, bound_method ? CALL_KW_BOUND_METHOD : CALL_KW_PY);
+    if (is_simple_gen(code)) {
+        specialize(instr, bound_method ? CALL_KW_BOUND_METHOD_GEN
+                                       : CALL_KW_PY_GEN);
+    }
+    else {
+        specialize(instr, bound_method ? CALL_KW_BOUND_METHOD : CALL_KW_PY);
+    }
     return 0;
 }
 

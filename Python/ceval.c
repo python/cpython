@@ -2119,6 +2119,59 @@ fail:
     return NULL;
 }
 
+/* Create the generator object for a call of 'func', as RETURN_GENERATOR
+   would, without pushing a frame.  Steals func and args, not kwnames. */
+PyObject *
+_PyEval_MakeGenStackRefSteal(PyThreadState *tstate, _PyStackRef func,
+                             _PyStackRef *args, int argcount,
+                             PyObject *kwnames, int exact_args)
+{
+    PyFunctionObject *func_obj = (PyFunctionObject *)PyStackRef_AsPyObjectBorrow(func);
+    PyCodeObject *code = (PyCodeObject *)func_obj->func_code;
+    assert(_Py_GetBaseCodeUnit(code, 0).op.code == RETURN_GENERATOR);
+    PyGenObject *gen = (PyGenObject *)_PyGen_NewFromFunction(
+        tstate, func_obj, tstate->current_frame);
+    if (gen == NULL) {
+        PyStackRef_CLOSE(func);
+        Py_ssize_t total_args = argcount;
+        if (kwnames != NULL) {
+            total_args += PyTuple_GET_SIZE(kwnames);
+        }
+        for (Py_ssize_t i = 0; i < total_args; i++) {
+            PyStackRef_CLOSE(args[i]);
+        }
+        return NULL;
+    }
+    assert(gen->gi_frame_state == FRAME_CLEARED);
+    _PyInterpreterFrame *gen_frame = &gen->gi_iframe;
+    _PyFrame_Initialize(tstate, gen_frame, PyStackRef_MakeHeapSafe(func),
+                        NULL, code, exact_args ? argcount : 0, NULL);
+    gen_frame->owner = FRAME_OWNED_BY_GENERATOR;
+    if (exact_args) {
+        assert(kwnames == NULL);
+        assert(argcount == code->co_argcount);
+        for (int i = 0; i < argcount; i++) {
+            gen_frame->localsplus[i] = PyStackRef_MakeHeapSafe(args[i]);
+        }
+    }
+    else {
+        if (initialize_locals(tstate, func_obj, gen_frame->localsplus,
+                              args, argcount, kwnames)) {
+            _PyFrame_ClearExceptCode(gen_frame);
+            Py_DECREF(gen);
+            return NULL;
+        }
+        for (int i = 0; i < code->co_nlocalsplus; i++) {
+            gen_frame->localsplus[i] =
+                PyStackRef_MakeHeapSafe(gen_frame->localsplus[i]);
+        }
+    }
+    // Skip RETURN_GENERATOR, as executing it would.
+    gen_frame->instr_ptr++;
+    gen->gi_frame_state = FRAME_CREATED;
+    return (PyObject *)gen;
+}
+
 /* Same as _PyEvalFramePushAndInit but takes an args tuple and kwargs dict.
    Steals references to func, callargs and kwargs.
 */
