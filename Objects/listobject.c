@@ -1581,145 +1581,122 @@ static inline Py_ALWAYS_INLINE int
 _list_extend_impl(PyListObject *self, PyObject *iterable,
                   const int builder_api)
 {
-    const int lock_self = !builder_api;
     const int can_shrink = !builder_api;
+
+/* Local versions of CRITICAL_SECTION macros, with an `if (lock_self)` to
+ * skip locking *self*, but still lock the other input if necessary.
+ */
+#ifdef Py_GIL_DISABLED
+    const int lock_self = !builder_api;
+#define BEGIN_CS()                                                            \
+    {                                                                         \
+        PyCriticalSection _cs;                                                \
+        if (lock_self) {                                                      \
+            PyCriticalSection_Begin(&_cs, (PyObject*)self);                   \
+        }
+#define END_CS()                                                              \
+        if (lock_self) {                                                      \
+            PyCriticalSection_End(&_cs);                                      \
+        }                                                                     \
+    }
+#define BEGIN_CS2(O)                                                          \
+    {                                                                         \
+        PyCriticalSection _cs;                                                \
+        PyCriticalSection2 _cs2;                                              \
+        if (lock_self) {                                                      \
+            PyCriticalSection2_Begin(&_cs2, (PyObject*)self, (PyObject*)(O)); \
+        }                                                                     \
+        else {                                                                \
+            PyCriticalSection_Begin(&_cs, (PyObject*)(O));                    \
+        }
+#define END_CS2()                                                             \
+        if (lock_self) {                                                      \
+            PyCriticalSection2_End(&_cs2);                                    \
+            (void)_cs;  /* unused */                                          \
+        }                                                                     \
+        else {                                                                \
+            PyCriticalSection_End(&_cs);                                      \
+            (void)_cs2;  /* unused */                                         \
+        }                                                                     \
+    }
+#else
+#define BEGIN_CS() {
+#define END_CS() }
+#define BEGIN_CS2(O) {
+#define END_CS2() }
+#endif
 
     // Special case:
     // lists and tuples which can use PySequence_Fast ops
     int res = -1;
     if ((PyObject *)self == iterable) {
-        if (lock_self) {
-            Py_BEGIN_CRITICAL_SECTION(self);
-            res = list_inplace_repeat_lock_held(self, 2, can_shrink);
-            Py_END_CRITICAL_SECTION();
-        }
-        else {
-            res = list_inplace_repeat_lock_held(self, 2, can_shrink);
-        }
+        BEGIN_CS();
+        res = list_inplace_repeat_lock_held(self, 2, can_shrink);
+        END_CS();
     }
     else if (PyList_CheckExact(iterable)) {
-        if (lock_self) {
-            Py_BEGIN_CRITICAL_SECTION2(self, iterable);
-            res = list_extend_lock_held(self, iterable, can_shrink);
-            Py_END_CRITICAL_SECTION2();
-        }
-        else {
-            Py_BEGIN_CRITICAL_SECTION(iterable);
-            res = list_extend_lock_held(self, iterable, can_shrink);
-            Py_END_CRITICAL_SECTION();
-        }
+        BEGIN_CS2(iterable);
+        res = list_extend_lock_held(self, iterable, can_shrink);
+        END_CS2();
     }
     else if (PyTuple_CheckExact(iterable)) {
         // Similar to PyList_CheckExact() above, but don't lock iterable
-        if (lock_self) {
-            Py_BEGIN_CRITICAL_SECTION(self);
-            res = list_extend_lock_held(self, iterable, can_shrink);
-            Py_END_CRITICAL_SECTION();
-        }
-        else {
-            res = list_extend_lock_held(self, iterable, can_shrink);
-        }
+        BEGIN_CS();
+        res = list_extend_lock_held(self, iterable, can_shrink);
+        END_CS();
     }
     else if (PySet_CheckExact(iterable)) {
-        if (lock_self) {
-            Py_BEGIN_CRITICAL_SECTION2(self, iterable);
-            res = list_extend_set(self, (PySetObject *)iterable, can_shrink);
-            Py_END_CRITICAL_SECTION2();
-        }
-        else {
-            Py_BEGIN_CRITICAL_SECTION(iterable);
-            res = list_extend_set(self, (PySetObject *)iterable, can_shrink);
-            Py_END_CRITICAL_SECTION();
-        }
+        BEGIN_CS2(iterable);
+        res = list_extend_set(self, (PySetObject *)iterable, can_shrink);
+        END_CS2();
     }
     else if (PyFrozenSet_CheckExact(iterable)) {
         // Similar to PySet_CheckExact() above, but don't lock iterable
-        if (lock_self) {
-            Py_BEGIN_CRITICAL_SECTION(self);
-            res = list_extend_set(self, (PySetObject *)iterable, can_shrink);
-            Py_END_CRITICAL_SECTION();
-        }
-        else {
-            res = list_extend_set(self, (PySetObject *)iterable, can_shrink);
-        }
+        BEGIN_CS();
+        res = list_extend_set(self, (PySetObject *)iterable, can_shrink);
+        END_CS();
     }
     else if (PyDict_CheckExact(iterable)) {
-        if (lock_self) {
-            Py_BEGIN_CRITICAL_SECTION2(self, iterable);
-            res = list_extend_dict(self, (PyDictObject *)iterable,
-                                   0 /*keys*/, can_shrink);
-            Py_END_CRITICAL_SECTION2();
-        }
-        else {
-            Py_BEGIN_CRITICAL_SECTION(iterable);
-            res = list_extend_dict(self, (PyDictObject *)iterable,
-                                   0 /*keys*/, can_shrink);
-            Py_END_CRITICAL_SECTION();
-        }
+        BEGIN_CS2(iterable);
+        res = list_extend_dict(self, (PyDictObject *)iterable,
+                                0 /*keys*/, can_shrink);
+        END_CS2();
     }
     else if (PyFrozenDict_CheckExact(iterable)) {
         // Similar to PyDict_CheckExact() above, but don't lock iterable
-        if (lock_self) {
-            Py_BEGIN_CRITICAL_SECTION(self);
-            res = list_extend_dict(self, (PyDictObject *)iterable,
-                                   0 /*keys*/, can_shrink);
-            Py_END_CRITICAL_SECTION();
-        }
-        else {
-            res = list_extend_dict(self, (PyDictObject *)iterable,
-                                   0 /*keys*/, can_shrink);
-        }
+        BEGIN_CS();
+        res = list_extend_dict(self, (PyDictObject *)iterable,
+                                0 /*keys*/, can_shrink);
+        END_CS();
     }
     else if (Py_IS_TYPE(iterable, &PyDictKeys_Type)) {
         PyDictObject *dict = ((_PyDictViewObject *)iterable)->dv_dict;
-        if (lock_self) {
-            Py_BEGIN_CRITICAL_SECTION2(self, dict);
-            res = list_extend_dict(self, dict, 0 /*keys*/, can_shrink);
-            Py_END_CRITICAL_SECTION2();
-        }
-        else {
-            Py_BEGIN_CRITICAL_SECTION(dict);
-            res = list_extend_dict(self, dict, 0 /*keys*/, can_shrink);
-            Py_END_CRITICAL_SECTION();
-        }
+        BEGIN_CS2(dict);
+        res = list_extend_dict(self, dict, 0 /*keys*/, can_shrink);
+        END_CS2();
     }
     else if (Py_IS_TYPE(iterable, &PyDictValues_Type)) {
         PyDictObject *dict = ((_PyDictViewObject *)iterable)->dv_dict;
-        if (lock_self) {
-            Py_BEGIN_CRITICAL_SECTION2(self, dict);
-            res = list_extend_dict(self, dict, 1 /*values*/, can_shrink);
-            Py_END_CRITICAL_SECTION2();
-        }
-        else {
-            Py_BEGIN_CRITICAL_SECTION(dict);
-            res = list_extend_dict(self, dict, 1 /*values*/, can_shrink);
-            Py_END_CRITICAL_SECTION();
-        }
+        BEGIN_CS2(dict);
+        res = list_extend_dict(self, dict, 1 /*values*/, can_shrink);
+        END_CS2();
     }
     else if (Py_IS_TYPE(iterable, &PyDictItems_Type)) {
         PyDictObject *dict = ((_PyDictViewObject *)iterable)->dv_dict;
-        if (lock_self) {
-            Py_BEGIN_CRITICAL_SECTION2(self, dict);
-            res = list_extend_dictitems(self, dict, can_shrink);
-            Py_END_CRITICAL_SECTION2();
-        }
-        else {
-            Py_BEGIN_CRITICAL_SECTION(dict);
-            res = list_extend_dictitems(self, dict, can_shrink);
-            Py_END_CRITICAL_SECTION();
-        }
+        BEGIN_CS2(dict);
+        res = list_extend_dictitems(self, dict, can_shrink);
+        END_CS2();
     }
     else {
-        if (lock_self) {
-            Py_BEGIN_CRITICAL_SECTION(self);
-            res = list_extend_iter_lock_held(self, iterable, can_shrink);
-            Py_END_CRITICAL_SECTION();
-        }
-        else {
-            res = list_extend_iter_lock_held(self, iterable, can_shrink);
-        }
+        BEGIN_CS();
+        res = list_extend_iter_lock_held(self, iterable, can_shrink);
+        END_CS();
     }
     return res;
+#undef BEGIN_CS
+#undef END_CS
+#undef BEGIN_CS2
+#undef END_CS2
 }
 
 static int

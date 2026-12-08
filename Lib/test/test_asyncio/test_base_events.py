@@ -280,6 +280,18 @@ class BaseEventLoopTests(test_utils.TestCase):
         finally:
             event.set()
 
+    def test_shutdown_default_executor_nan_timeout(self):
+        self.loop._process_events = mock.Mock()
+        executor = mock.Mock(spec=concurrent.futures.ThreadPoolExecutor)
+        self.loop._default_executor = executor
+        with self.assertRaisesRegex(ValueError, "NaN"):
+            self.loop.run_until_complete(
+                self.loop.shutdown_default_executor(timeout=float("nan")))
+        # The executor is left alone, and can still be shut down.
+        executor.shutdown.assert_not_called()
+        self.assertFalse(self.loop._executor_shutdown_called)
+        self.loop._default_executor = None
+
     def test_call_soon(self):
         def cb():
             pass
@@ -304,6 +316,8 @@ class BaseEventLoopTests(test_utils.TestCase):
         self.assertNotIn(h, self.loop._ready)
         with self.assertRaises(TypeError, msg="delay must not be None"):
             self.loop.call_later(None, cb)
+        with self.assertRaisesRegex(ValueError, "NaN"):
+            self.loop.call_later(float("nan"), cb)
 
     def test_call_later_negative_delays(self):
         calls = []
@@ -334,6 +348,9 @@ class BaseEventLoopTests(test_utils.TestCase):
         self.assertGreaterEqual(dt, delay - test_utils.CLOCK_RES)
         with self.assertRaises(TypeError, msg="when cannot be None"):
             self.loop.call_at(None, cb)
+        with self.assertRaisesRegex(ValueError, "NaN"):
+            self.loop.call_at(float("nan"), cb)
+        self.assertEqual(self.loop._scheduled, [])
 
     def check_thread(self, loop, debug):
         def cb():
@@ -1167,6 +1184,16 @@ class BaseEventLoopTests(test_utils.TestCase):
             test_utils.run_briefly(loop)  # allow transport to close
             loop.close()
 
+    def test_create_connection_happy_eyeballs_nan_delay(self):
+        self.loop._process_events = mock.Mock()
+        self.loop.getaddrinfo = mock.Mock()
+        coro = self.loop.create_connection(
+            asyncio.Protocol, 'example.com', 80,
+            happy_eyeballs_delay=float("nan"))
+        with self.assertRaisesRegex(ValueError, "NaN"):
+            self.loop.run_until_complete(coro)
+        self.loop.getaddrinfo.assert_not_called()
+
     @patch_socket
     def test_create_connection_happy_eyeballs_ipv4_only(self, m_socket):
 
@@ -1781,8 +1808,8 @@ class BaseEventLoopWithSelectorTests(test_utils.TestCase):
 
         self.loop._make_ssl_transport.side_effect = mock_make_ssl_transport
         ANY = mock.ANY
-        handshake_timeout = object()
-        shutdown_timeout = object()
+        handshake_timeout = 11.0
+        shutdown_timeout = 22.0
         # First try the default server_hostname.
         self.loop._make_ssl_transport.reset_mock()
         coro = self.loop.create_connection(
@@ -1859,6 +1886,39 @@ class BaseEventLoopWithSelectorTests(test_utils.TestCase):
                 ValueError,
                 'ssl_handshake_timeout is only meaningful with ssl'):
             self.loop.run_until_complete(coro)
+
+    def check_ssl_timeouts_rejected(self, connect):
+        # A timeout that isn't positive, NaN included, is rejected before
+        # any connection is made, not when the TLS handshake starts.
+        self.loop._process_events = mock.Mock()
+        for name in ('ssl_handshake_timeout', 'ssl_shutdown_timeout'):
+            for timeout in (0, -1, float('nan')):
+                with self.subTest(name=name, timeout=timeout):
+                    with self.assertRaisesRegex(
+                            ValueError, f'{name} should be a positive number'):
+                        self.loop.run_until_complete(
+                            connect(**{name: timeout}))
+
+    def test_create_connection_ssl_timeout_not_positive(self):
+        self.loop.getaddrinfo = mock.Mock()
+        self.check_ssl_timeouts_rejected(
+            lambda **kw: self.loop.create_connection(
+                MyProto, 'example.com', 443, ssl=True, **kw))
+        self.loop.getaddrinfo.assert_not_called()
+
+    def test_create_server_ssl_timeout_not_positive(self):
+        self.loop.getaddrinfo = mock.Mock()
+        self.check_ssl_timeouts_rejected(
+            lambda **kw: self.loop.create_server(
+                MyProto, 'example.com', 443, ssl=mock.Mock(), **kw))
+        self.loop.getaddrinfo.assert_not_called()
+
+    def test_connect_accepted_socket_ssl_timeout_not_positive(self):
+        sock = mock.Mock(type=socket.SOCK_STREAM)
+        self.check_ssl_timeouts_rejected(
+            lambda **kw: self.loop.connect_accepted_socket(
+                MyProto, sock, ssl=mock.Mock(), **kw))
+        sock.setblocking.assert_not_called()
 
     def test_create_server_empty_host(self):
         # if host is empty string use None instead
