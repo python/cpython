@@ -1235,7 +1235,7 @@ class TestPyReplModuleCompleter(TestCase):
                 {"importlib.resources": object()})  # don't propose to import it
     def test_completions(self):
         # Simplify the name of the test modules folder for test strings
-        repl_tests = "test.test_pyrepl.pyrepl_test_modules"
+        repl_tests = "test.test_pyrepl.data"
 
         cases = (
             ("import path\t\n", "import pathlib"),
@@ -1275,8 +1275,9 @@ class TestPyReplModuleCompleter(TestCase):
         )
         # Needs to be imported for 'from' test to work correctly
         # and used to appease ruff.
-        import test.test_pyrepl.pyrepl_test_modules.alphabet
-        _ = test.test_pyrepl.pyrepl_test_modules.alphabet
+
+        import test.test_pyrepl.data.alphabet
+        _ = test.test_pyrepl.data.alphabet
 
         for code, expected in cases:
             with self.subTest(code=code):

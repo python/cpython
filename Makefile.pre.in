@@ -2784,6 +2784,8 @@ TESTSUBDIRS=	idlelib/idle_test \
 		test/test_profiling/test_sampling_profiler \
 		test/test_pydoc \
 		test/test_pyrepl \
+		test/test_pyrepl/data \
+		test/test_pyrepl/data/submod \
 		test/test_string \
 		test/test_sqlite3 \
 		test/test_tkinter \
