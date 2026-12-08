@@ -2104,7 +2104,7 @@ long_to_decimal_string_internal(PyObject *aa,
     int d;
 
     // writer or bytes_writer can be used, but not both at the same time.
-    assert(writer == NULL || bytes_writer == NULL);
+    assert(!(writer != NULL && bytes_writer != NULL));
 
     a = (PyLongObject *)aa;
     if (a == NULL || !PyLong_Check(a)) {
@@ -2314,9 +2314,78 @@ long_to_decimal_string_internal(PyObject *aa,
     return 0;
 }
 
+// Format a C long long as decimal.
+// See also long_format_writer_longlong().
+static PyObject*
+long_format_longlong(long long value)
+{
+    char buffer[_Py_MAX_INTMAX_CHARS];
+    char *p = buffer + sizeof(buffer);
+    if (value < 0) {
+        unsigned long long n = (unsigned long long)(-(value + 1)) + 1;
+        do {
+            *--p = '0' + (n % 10);
+            n /= 10;
+        } while (n);
+        *--p = '-';
+    }
+    else {
+        unsigned long long n = (unsigned long long)value;
+        do {
+            *--p = '0' + (n % 10);
+            n /= 10;
+        } while (n);
+    }
+    assert(p >= buffer);  // Make sure that sizeof(buffer) was big enough
+
+    Py_ssize_t len = (buffer + sizeof(buffer)) - p;
+    assert(len >= 1);
+    return _PyUnicode_FromASCII(p, len);
+}
+
+// Similar to long_format_longlong(), but write directly into writer.
+static int
+long_format_writer_longlong(_PyUnicodeWriter *writer, long long value)
+{
+    char buffer[_Py_MAX_INTMAX_CHARS];
+    char *p = buffer + sizeof(buffer);
+    if (value < 0) {
+        unsigned long long n = (unsigned long long)(-(value + 1)) + 1;
+        do {
+            *--p = '0' + (n % 10);
+            n /= 10;
+        } while (n);
+        *--p = '-';
+    }
+    else {
+        unsigned long long n = (unsigned long long)value;
+        do {
+            *--p = '0' + (n % 10);
+            n /= 10;
+        } while (n);
+    }
+    assert(p >= buffer);  // Make sure that sizeof(buffer) was big enough
+
+    Py_ssize_t len = (buffer + sizeof(buffer)) - p;
+    assert(len >= 1);
+    return _PyUnicodeWriter_WriteASCIIString(writer, p, len);
+}
+
 static PyObject *
 long_to_decimal_string(PyObject *aa)
 {
+    if (PyLong_CheckExact(aa)) {
+        // Fast-path for exact integers
+        int overflow = 0;
+        long long value = PyLong_AsLongLongAndOverflow(aa, &overflow);
+        if (!overflow) {
+            return long_format_longlong(value);
+        }
+        // type(obj) is int, PyLong_AsLongLongAndOverflow() must not
+        // raise an exception.
+        assert(!PyErr_Occurred());
+    }
+
     PyObject *v;
     if (long_to_decimal_string_internal(aa, &v, NULL, NULL, NULL) == -1)
         return NULL;
@@ -2502,39 +2571,27 @@ _PyLong_Format(PyObject *obj, int base)
 {
     PyObject *str;
     int err;
-    if (base == 10)
+    if (base == 10) {
+        if (PyLong_CheckExact(obj)) {
+            // Fast-path for exact integers
+            int overflow = 0;
+            long long value = PyLong_AsLongLongAndOverflow(obj, &overflow);
+            if (!overflow) {
+                return long_format_longlong(value);
+            }
+            // type(obj) is int, PyLong_AsLongLongAndOverflow() must not
+            // raise an exception.
+            assert(!PyErr_Occurred());
+        }
+
         err = long_to_decimal_string_internal(obj, &str, NULL, NULL, NULL);
-    else
+    }
+    else {
         err = long_format_binary(obj, base, 1, &str, NULL, NULL, NULL);
+    }
     if (err == -1)
         return NULL;
     return str;
-}
-
-static int
-long_format_decimal_longlong(_PyUnicodeWriter *writer, long long value)
-{
-    char buffer[_Py_MAX_INTMAX_CHARS];
-    char *p = buffer + sizeof(buffer);
-    if (value < 0) {
-        unsigned long long n = (unsigned long long)(-(value + 1)) + 1;
-        do {
-            *--p = '0' + (n % 10);
-            n /= 10;
-        } while (n);
-        *--p = '-';
-    }
-    else {
-        unsigned long long n = (unsigned long long)value;
-        do {
-            *--p = '0' + (n % 10);
-            n /= 10;
-        } while (n);
-    }
-    assert(p >= buffer);  // Make sure that sizeof(buffer) was big enough
-
-    Py_ssize_t len = (buffer + sizeof(buffer)) - p;
-    return _PyUnicodeWriter_WriteASCIIString(writer, p, len);
 }
 
 int
@@ -2550,7 +2607,7 @@ _PyLong_FormatWriter(_PyUnicodeWriter *writer,
             int overflow = 0;
             long long value = PyLong_AsLongLongAndOverflow(obj, &overflow);
             if (!overflow) {
-                return long_format_decimal_longlong(writer, value);
+                return long_format_writer_longlong(writer, value);
             }
             // type(obj) is int, PyLong_AsLongLongAndOverflow() must not
             // raise an exception.
@@ -2571,6 +2628,8 @@ _PyLong_FormatBytesWriter(PyBytesWriter *writer, char *str,
                           PyObject *obj,
                           int base, int alternate)
 {
+    assert(writer != NULL);
+
     char *str2;
     int res;
     str2 = str;
