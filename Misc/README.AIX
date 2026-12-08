@@ -13,7 +13,7 @@ this document.
 ----------------------------------------------------------------------
 
 You can compile Python with gcc or the native AIX compiler. The native
-compiler used to give better performances on this system with older
+compiler used to give better performance on this system with older
 versions of Python.  With Python 3.2 it may not be the case anymore,
 as this compiler does not allow compiling Python with computed gotos.
 Some benchmarks need to be done.
@@ -102,7 +102,7 @@ Those issues are currently affecting Python on AIX:
 		Implementation details for developers
 ----------------------------------------------------------------------
 
-Python and python modules can now be built as shared libraries on AIX
+Python and Python modules can now be built as shared libraries on AIX
 as usual.
 
 AIX shared libraries require that an "export" and "import" file be
