@@ -434,6 +434,7 @@ if sys.platform.startswith("win"):
 
                 # The emulation cache can keep an image mapped after its
                 # subprocess has exited.
+                # See https://github.com/python/cpython/pull/163023
                 for _ in support.sleeping_retry(1.0, max_delay=0.1, error=False):
                     try:
                         os.unlink(filename)
