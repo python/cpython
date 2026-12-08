@@ -3308,6 +3308,16 @@ next" object in the chain to 0.  This can easily lead to stack overflows.
 To avoid that, if the C stack is nearing its limit, instead of calling
 dealloc on the object, it is added to a queue to be freed later when the
 stack is shallower */
+
+/* Machine-stack margin in py_dealloc tracks the WASM linear stack on
+ * Emscripten/WASI, but browser/JS engines can still overflow on long
+ * tp_dealloc chains before margin gets low.  Use explicit nesting like the
+ * pre-3.14 trashcan (~50 frames). */
+#if defined(__EMSCRIPTEN__) || defined(__wasi__)
+#define _PY_USE_TRASHCAN_NESTING
+#define _PY_TRASHCAN_UNWIND_LEVEL 50
+#endif
+
 static Py_NO_INLINE void
 py_dealloc(PyObject *op)
 {
@@ -3316,13 +3326,24 @@ py_dealloc(PyObject *op)
     destructor dealloc = type->tp_dealloc;
     PyThreadState *tstate = NULL;
     intptr_t margin = 0;
+    _PyThreadStateImpl *tstate_impl = NULL;
     if (gc_flag) {
         tstate = _PyThreadState_GET();
+        tstate_impl = (_PyThreadStateImpl *)tstate;
         margin = _Py_RecursionLimit_GetMargin(tstate);
+#ifdef _PY_USE_TRASHCAN_NESTING
+        if (tstate_impl->trash_dealloc_nesting >= _PY_TRASHCAN_UNWIND_LEVEL) {
+            _PyTrash_thread_deposit_object(tstate, (PyObject *)op);
+            return;
+        }
+#endif
         if (margin < 2) {
             _PyTrash_thread_deposit_object(tstate, (PyObject *)op);
             return;
         }
+#ifdef _PY_USE_TRASHCAN_NESTING
+        tstate_impl->trash_dealloc_nesting++;
+#endif
     }
 #ifdef Py_DEBUG
     if (tstate == NULL) {
@@ -3347,6 +3368,14 @@ py_dealloc(PyObject *op)
     _PyReftracerTrack(op, PyRefTracer_DESTROY);
     (*dealloc)(op);
 
+#ifdef _PY_USE_TRASHCAN_NESTING
+    if (gc_flag) {
+        assert(tstate_impl != NULL);
+        assert(tstate_impl->trash_dealloc_nesting > 0);
+        tstate_impl->trash_dealloc_nesting--;
+    }
+#endif
+
 #ifdef Py_DEBUG
     // gh-89373: The tp_dealloc function must leave the current exception
     // unchanged.
@@ -3369,7 +3398,11 @@ py_dealloc(PyObject *op)
     Py_XDECREF(old_exc);
     Py_DECREF(type);
 #endif
-    if (gc_flag && tstate->delete_later && margin >= 4) {
+    if (gc_flag && tstate->delete_later && margin >= 4
+#ifdef _PY_USE_TRASHCAN_NESTING
+        && tstate_impl->trash_dealloc_nesting < _PY_TRASHCAN_UNWIND_LEVEL - 1
+#endif
+    ) {
         _PyTrash_thread_destroy_chain(tstate);
     }
 }

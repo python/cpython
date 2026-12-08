@@ -48,6 +48,9 @@ typedef struct _PyThreadStateImpl {
     uintptr_t c_stack_init_base;
     uintptr_t c_stack_init_top;
 
+    /* Depth of nested GC deallocations for trashcan on WASM (see py_dealloc). */
+    uint16_t trash_dealloc_nesting;
+
     PyObject *asyncio_running_loop; // Strong reference
     PyObject *asyncio_running_task; // Strong reference
 
