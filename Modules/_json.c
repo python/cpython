@@ -1599,6 +1599,29 @@ encoder_listencode_obj(PyEncoderObject *s, PyUnicodeWriter *writer,
     else if (PyLong_Check(obj)) {
         if (PyLong_CheckExact(obj)) {
             // Fast-path for exact integers
+            int overflow = 0;
+            long long value = PyLong_AsLongLongAndOverflow(obj, &overflow);
+            if (overflow == 0) {
+                char buffer[20];
+                char *p = buffer + sizeof(buffer);
+                if (value < 0) {
+                    unsigned long long n = (unsigned long long)(-(value + 1)) + 1;
+                    do {
+                        *--p = '0' + (n % 10);
+                        n /= 10;
+                    } while (n);
+                    *--p = '-';
+                }
+                else {
+                    unsigned long long n = (unsigned long long)value;
+                    do {
+                        *--p = '0' + (n % 10);
+                        n /= 10;
+                    } while (n);
+                }
+
+                return _PyUnicodeWriter_WriteASCIIString(writer, p, (Py_ssize_t)(buffer + sizeof(buffer) - p));
+            }
             return PyUnicodeWriter_WriteRepr(writer, obj);
         }
         PyObject *encoded = PyLong_Type.tp_repr(obj);
