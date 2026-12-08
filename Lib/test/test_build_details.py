@@ -5,11 +5,12 @@ import os.path
 import sys
 import sysconfig
 import string
+import textwrap
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from test.support import is_android, is_apple_mobile, is_wasm32
+from test.support import is_android, is_apple_mobile, is_wasm32, os_helper
 
 BASE_PATH = Path(
     __file__,  # Lib/test/test_build_details.py
@@ -138,9 +139,31 @@ class CPythonBuildDetailsTests(unittest.TestCase, FormatTestsBase):
         with open(self.location, 'r', encoding='utf-8') as f:
             return f.read()
 
+    def resolve(self, value):
+        """Resolve a path from the file, as a PEP 739 consumer would."""
+        base_prefix = os.path.join(os.path.dirname(self.location),
+                                   self.key('base_prefix'))
+        return os.path.normpath(os.path.join(base_prefix, value))
+
     @needs_installed_python
     def test_location(self):
         self.assertTrue(os.path.isfile(self.location))
+
+    @needs_installed_python
+    def test_paths_are_relative(self):
+        self.assertFalse(os.path.isabs(self.key('base_prefix')))
+        self.assertEqual(os.path.realpath(self.resolve('.')),
+                         os.path.realpath(sys.base_prefix))
+
+        for name in ('base_interpreter', 'libpython.dynamic',
+                     'libpython.dynamic_stableabi', 'libpython.static',
+                     'c_api.headers', 'c_api.pkgconfig_path'):
+            with self.subTest(key=name):
+                try:
+                    value = self.key(name)
+                except KeyError:
+                    continue
+                self.assertFalse(os.path.isabs(value))
 
     def test_abi(self):
         self.assertEqual(self.key('abi.flags'), list(sys.abiflags))
@@ -161,11 +184,7 @@ class CPythonBuildDetailsTests(unittest.TestCase, FormatTestsBase):
         'Android and iOS run tests via a custom testbed method that changes sys.executable'
     )
     def test_base_interpreter(self):
-        value = self.key('base_interpreter')
-
-        # Skip check if installation is relocated
-        if sysconfig._installation_is_relocated():
-            self.skipTest("Installation is relocated")
+        value = self.resolve(self.key('base_interpreter'))
 
         self.assertEqual(os.path.realpath(value), os.path.realpath(sys.executable))
 
@@ -177,13 +196,11 @@ class CPythonBuildDetailsTests(unittest.TestCase, FormatTestsBase):
     def test_c_api(self):
         value = self.key('c_api')
 
-        # Skip check if installation is relocated
-        if sysconfig._installation_is_relocated():
-            self.skipTest("Installation is relocated")
-
-        self.assertTrue(os.path.exists(os.path.join(value['headers'], 'Python.h')))
+        headers = self.resolve(value['headers'])
+        self.assertTrue(os.path.exists(os.path.join(headers, 'Python.h')))
         version = sysconfig.get_config_var('VERSION')
-        self.assertTrue(os.path.exists(os.path.join(value['pkgconfig_path'], f'python-{version}.pc')))
+        pkgconfig_path = self.resolve(value['pkgconfig_path'])
+        self.assertTrue(os.path.exists(os.path.join(pkgconfig_path, f'python-{version}.pc')))
 
     @needs_installed_python
     @unittest.skipIf(
@@ -195,11 +212,8 @@ class CPythonBuildDetailsTests(unittest.TestCase, FormatTestsBase):
         if 'static' not in value:
             self.skipTest("No static libpython")
 
-        if sysconfig._installation_is_relocated():
-            self.skipTest("Installation is relocated")
-
         # The path must name an installed static library (an 'ar' archive).
-        with open(value['static'], 'rb') as f:
+        with open(self.resolve(value['static']), 'rb') as f:
             self.assertEqual(f.read(8), b'!<arch>\n')
 
     @needs_installed_python
@@ -217,10 +231,7 @@ class CPythonBuildDetailsTests(unittest.TestCase, FormatTestsBase):
         if 'dynamic' not in value:
             self.skipTest("No dynamic libpython")
 
-        if sysconfig._installation_is_relocated():
-            self.skipTest("Installation is relocated")
-
-        self.assertTrue(os.path.isfile(value['dynamic']))
+        self.assertTrue(os.path.isfile(self.resolve(value['dynamic'])))
 
 
 @unittest.skipIf(
@@ -354,6 +365,44 @@ class BuildDetailsTargetTests(unittest.TestCase):
         self.assertNotIn('stable_abi_suffix', data['abi'])
         self.assertFalse(
             data['implementation']['supports_isolated_interpreters'])
+
+
+@unittest.skipIf(
+    generate_build_details is None,
+    "Failed to import generate-build-details"
+)
+class BuildDetailsVersionTests(unittest.TestCase):
+    def test_native(self):
+        version_info = generate_build_details.get_version_info()
+        self.assertEqual(version_info,
+                         generate_build_details.version_info_to_dict(
+                             sys.version_info))
+        self.assertEqual(generate_build_details.hexversion(version_info),
+                         sys.hexversion)
+
+    def test_patchlevel(self):
+        patchlevel_h = os.path.join(os_helper.TESTFN, 'patchlevel.h')
+        self.addCleanup(os_helper.rmtree, os_helper.TESTFN)
+        os.mkdir(os_helper.TESTFN)
+        with open(patchlevel_h, 'w', encoding='utf-8') as f:
+            f.write(textwrap.dedent('''\
+                #define PY_RELEASE_LEVEL_GAMMA  0xC     /* For release candidates */
+                #define PY_MAJOR_VERSION        3
+                #define PY_MINOR_VERSION        99
+                #define PY_MICRO_VERSION        7
+                #define PY_RELEASE_LEVEL        PY_RELEASE_LEVEL_GAMMA
+                #define PY_RELEASE_SERIAL       2
+                #define PY_VERSION              "3.99.7rc2"
+            '''))
+        with mock.patch.object(generate_build_details, 'PATCHLEVEL_H',
+                               patchlevel_h):
+            version_info = generate_build_details.get_version_info()
+        self.assertEqual(version_info, {
+            'major': 3, 'minor': 99, 'micro': 7,
+            'releaselevel': 'candidate', 'serial': 2,
+        })
+        self.assertEqual(generate_build_details.hexversion(version_info),
+                         0x036307c2)
 
 
 @unittest.skipIf(
