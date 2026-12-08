@@ -1,3 +1,0 @@
-Fix an assertion failure in a debug build when :c:func:`PyUnicode_FromFormat`
-is given a zero precision for ``%U``, ``%S``, ``%R``, ``%A``, ``%V``, ``%T`` or
-``%N``.
