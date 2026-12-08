@@ -38,7 +38,7 @@ class Timeout:
           iteration of the event loop.
         """
         if when is not None and math.isnan(when):
-            raise ValueError("Invalid deadline: NaN (not a number)")
+            raise ValueError("deadline cannot be NaN")
         self._state = _State.CREATED
 
         self._timeout_handler: events.TimerHandle | None = None
@@ -58,7 +58,7 @@ class Timeout:
                 f"Cannot change state of {self._state.value} Timeout",
             )
         if when is not None and math.isnan(when):
-            raise ValueError("Invalid deadline: NaN (not a number)")
+            raise ValueError("deadline cannot be NaN")
 
         self._when = when
 

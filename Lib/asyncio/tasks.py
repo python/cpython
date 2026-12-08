@@ -705,7 +705,7 @@ def as_completed(fs, *, timeout=None):
         )
 
     if timeout is not None and math.isnan(timeout):
-        raise ValueError("Invalid timeout: NaN (not a number)")
+        raise ValueError("timeout cannot be NaN")
     return _AsCompletedIterator(fs, timeout)
 
 

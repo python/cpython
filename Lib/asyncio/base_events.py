@@ -611,7 +611,7 @@ class BaseEventLoop(events.AbstractEventLoop):
         that the executor will be given an unlimited amount of time.
         """
         if timeout is not None and math.isnan(timeout):
-            raise ValueError("Invalid timeout: NaN (not a number)")
+            raise ValueError("timeout cannot be NaN")
         self._executor_shutdown_called = True
         if self._default_executor is None:
             return
