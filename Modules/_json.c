@@ -1602,6 +1602,8 @@ encoder_listencode_obj(PyEncoderObject *s, PyUnicodeWriter *writer,
             int overflow = 0;
             long long value = PyLong_AsLongLongAndOverflow(obj, &overflow);
             if (overflow == 0) {
+                /* long long fits in at most 19 digits (excluding
+                   sign) (10 ** 18 - 1 < 2 ** 63 <= 10 ** 19 - 1) */
                 char buffer[20];
                 char *p = buffer + sizeof(buffer);
                 if (value < 0) {
