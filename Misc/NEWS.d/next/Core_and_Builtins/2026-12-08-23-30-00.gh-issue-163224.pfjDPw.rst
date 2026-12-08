@@ -1,0 +1,5 @@
+Fix the :exc:`SyntaxError` for :keyword:`break`, :keyword:`continue` or
+:keyword:`return` in an :keyword:`except* <except_star>` block being reported
+at line ``-1`` when the statement is inside a :keyword:`with` or
+:keyword:`async with` block, or inside a :keyword:`try` statement with a
+:keyword:`finally` clause.
