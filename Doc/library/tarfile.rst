@@ -1129,7 +1129,7 @@ reused in custom filters:
 
      Filenames containing ``..`` components are now normalized.
 
-  .. versionchanged:: next
+  .. versionchanged:: 3.15.3
 
      Filenames with a drive that are not absolute are now refused.
 
@@ -1180,7 +1180,7 @@ reused in custom filters:
 
      Link targets are now normalized.
 
-  .. versionchanged:: next
+  .. versionchanged:: 3.15.3
 
      Link targets with a drive that are not absolute are now refused.
 

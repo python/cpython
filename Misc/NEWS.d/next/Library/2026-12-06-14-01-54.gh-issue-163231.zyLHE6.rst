@@ -1,2 +1,0 @@
-Fix :exc:`AttributeError` when concurrently importing :mod:`ctypes` from
-multiple interpreters or on the :term:`free-threaded build`.

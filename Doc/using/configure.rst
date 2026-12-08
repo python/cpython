@@ -733,7 +733,7 @@ also be used to improve performance.
    than macOS, configure tries ``-fuse-ld=lld`` if the configured linker cannot
    link a Clang LTO program.
 
-   .. versionchanged:: next
+   .. versionchanged:: 3.15.3
       Fall back to ``lld`` when the configured linker cannot link Clang LTO
       programs.
 
