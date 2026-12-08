@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 from functools import partial
+from pathlib import Path
 from pkgutil import ModuleInfo
 from unittest import TestCase, skipUnless, SkipTest
 from unittest.mock import Mock, patch
@@ -24,7 +25,7 @@ from test.support import (
     Py_DEBUG,
 )
 from test.support import has_subprocess_support, SHORT_TIMEOUT, STDLIB_DIR
-from test.support.import_helper import import_module
+from test.support.import_helper import DirsOnSysPath, import_module, isolated_modules
 from test.support.os_helper import EnvironmentVarGuard, unlink
 
 from .support import (
@@ -1234,6 +1235,9 @@ class TestPyReplModuleCompleter(TestCase):
     @patch.dict(sys.modules,
                 {"importlib.resources": object()})  # don't propose to import it
     def test_completions(self):
+        # Simplify the name of the test modules folder for test strings
+        repl_tests = "test.test_pyrepl.pyrepl_test_modules"
+
         cases = (
             ("import path\t\n", "import pathlib"),
             ("import importlib.\t\tres\t\n", "import importlib.resources"),
@@ -1262,7 +1266,17 @@ class TestPyReplModuleCompleter(TestCase):
             ("import importlib  .metadata.\t\n", "import importlib  .metadata.diagnose"),
             ("import importlib .metadata   .\t\n", "import importlib .metadata   .diagnose"),
             ("from importlib .resources .a\t\n", "from importlib .resources .abc"),
+
+            (f"from {repl_tests}.alphabet import a\t\n", f"from {repl_tests}.alphabet import abcd_abc_ab_a"),
+            (f"import {repl_tests}.s\t\n", f"import {repl_tests}.submod"),
+            (f"import {repl_tests}.submod.s\t\n", f"import {repl_tests}.submod.subsubmod"),
+            (f"import {repl_tests}.submod. s\t\n", f"import {repl_tests}.submod. subsubmod"),
+            (f"import {repl_tests}.submod .s\t\n", f"import {repl_tests}.submod .subsubmod"),
+            (f"import {repl_tests}.submod . s\t\n", f"import {repl_tests}.submod . subsubmod"),
         )
+        # Needs to be imported for 'from' test
+        import test.test_pyrepl.pyrepl_test_modules.alphabet
+
         for code, expected in cases:
             with self.subTest(code=code):
                 events = code_to_events(code)

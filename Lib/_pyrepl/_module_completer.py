@@ -362,9 +362,17 @@ class ModuleCompleter:
         last_word = line.split(" ")[-1]
         if not last_word:
             return completion
-        index = completion.rfind(last_word)
-        if index > 0:
-            return completion[index:]
+
+        # Spaces are only ignored at '.' separations, split on '.'
+        # and rebuild by segment to match.
+        dot_count = last_word.count(".")
+        segments = completion.split(".")
+        if last_word.startswith("."):
+            completion = "." + ".".join(segments[-dot_count:])
+        else:
+            dot_count += 1
+            completion = ".".join(segments[-dot_count:])
+
         return completion
 
 
