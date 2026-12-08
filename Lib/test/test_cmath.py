@@ -420,8 +420,6 @@ class CMathTests(ComplexesAreIdenticalMixin, unittest.TestCase):
         with self.assertRaises(ValueError):
             cmath.log(2, 1)
 
-    @unittest.skipIf(sys.platform.startswith("sunos"),
-                     "skipping, see gh-138573")
     def test_phase(self):
         self.assertAlmostEqual(phase(0), 0.)
         self.assertAlmostEqual(phase(1.), 0.)
