@@ -1273,8 +1273,10 @@ class TestPyReplModuleCompleter(TestCase):
             (f"import {repl_tests}.submod .s\t\n", f"import {repl_tests}.submod .subsubmod"),
             (f"import {repl_tests}.submod . s\t\n", f"import {repl_tests}.submod . subsubmod"),
         )
-        # Needs to be imported for 'from' test
+        # Needs to be imported for 'from' test to work correctly
+        # and used to appease ruff.
         import test.test_pyrepl.pyrepl_test_modules.alphabet
+        _ = test.test_pyrepl.pyrepl_test_modules.alphabet
 
         for code, expected in cases:
             with self.subTest(code=code):
