@@ -16,12 +16,7 @@
     </h{{ loop.index0 + 3 }}>
 {%- endfor %}
 {%- else %}
-    <h3>
-      <a href="{{ pathto('index')|e }}"
-         title="{{ docstitle|striptags|e }}">
-         {{ docstitle|e }}
-      </a>
-    </h3>
+    <h3><a href="{{ pathto('index')|e }}">{{ docstitle|e }}</a></h3>
 {%- endif %}
     {{ toc }}
   </div>
