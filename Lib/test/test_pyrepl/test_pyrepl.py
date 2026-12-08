@@ -12,7 +12,6 @@ import subprocess
 import sys
 import tempfile
 from functools import partial
-from pathlib import Path
 from pkgutil import ModuleInfo
 from unittest import TestCase, skipUnless, SkipTest
 from unittest.mock import Mock, patch
@@ -25,7 +24,7 @@ from test.support import (
     Py_DEBUG,
 )
 from test.support import has_subprocess_support, SHORT_TIMEOUT, STDLIB_DIR
-from test.support.import_helper import DirsOnSysPath, import_module, isolated_modules
+from test.support.import_helper import import_module
 from test.support.os_helper import EnvironmentVarGuard, unlink
 
 from .support import (
