@@ -25,6 +25,7 @@ except ImportError:
     _testinternalcapi = None
 
 from test import support
+from test.support import isolation
 from test.support import os_helper
 from test.support import (skip_emscripten_stack_overflow,
                           skip_wasi_stack_overflow,
@@ -104,6 +105,10 @@ class AST_Tests(unittest.TestCase):
             ast.AST(2)
 
     @unittest.skipIf(_testinternalcapi is None, "requires _testinternalcapi")
+    # gh-161354: Run the test in a subprocess to make it more deterministic.
+    # Inline values depend on Constant_type.ht_cached_keys which changes when
+    # ast.Constant instances are created, so they depend on other run tests.
+    @isolation.runInSubprocess()
     def test_nodes_have_inline_values(self):
         tree = ast.parse("x = f(y, z=1)")
         for node in ast.walk(tree):
@@ -994,6 +999,11 @@ class AST_Tests(unittest.TestCase):
         with self.assertRaises(SyntaxError):
             ast.parse(code, feature_version=(3, 13))
 
+    def test_none_coalescing_operator_feature_version(self):
+        ast.parse("a ?? b", feature_version=(3, 16))
+        with self.assertRaises(SyntaxError):
+            ast.parse("a ?? b", feature_version=(3, 15))
+
     def test_conditional_context_managers_parse_with_low_feature_version(self):
         # regression test for gh-115881
         ast.parse('with (x() if y else z()): ...', feature_version=(3, 8))
@@ -1103,6 +1113,7 @@ class AST_Tests(unittest.TestCase):
             TUPLE = enum.auto()           # <expr1>, <expr2>
             YIELD = enum.auto()           # 'yield', 'yield from'
             TEST = enum.auto()            # 'if'-'else', 'lambda'
+            COALESCE = enum.auto()        # '??'
             OR = enum.auto()              # 'or'
             AND = enum.auto()             # 'and'
             NOT = enum.auto()             # 'not'
