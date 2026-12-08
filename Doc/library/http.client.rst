@@ -312,7 +312,7 @@ HTTPConnection Objects
    but there is a request body, one of those
    header fields will be added automatically.  If
    *body* is ``None``, the Content-Length header is set to ``0`` for
-   methods that expect a body (``PUT``, ``POST``, and ``PATCH``).  If
+   methods that expect a body (``PUT``, ``POST``, ``PATCH``, and ``QUERY``).  If
    *body* is a string or a bytes-like object that is not also a
    :term:`file <file object>`, the Content-Length header is
    set to its length.  Any other type of *body* (files
@@ -368,6 +368,9 @@ HTTPConnection Objects
 
       *continue_timeout* value must be greater than zero, otherwise
       :exc:`ValueError` is raised.
+
+   .. versionchanged:: next
+      ``QUERY`` was added to the methods that expect a body.
 
 .. method:: HTTPConnection.getresponse(support_continue=False)
 
@@ -556,7 +559,7 @@ also send your request step by step, by using the four functions below.
    .. versionchanged:: next
       If an ``Expect: 100-Continue`` header has been sent, the body will not be
       sent until a ``100 Continue`` response is received from the server, or a
-      contine_timeout has elapsed. If the response code is not 100, the body
+      *continue_timeout* has elapsed. If the response code is not 100, the body
       will not be sent at all.
 
 
