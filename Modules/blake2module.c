@@ -36,7 +36,7 @@
 
 #if defined(__x86_64__) && defined(__GNUC__)
 #include <cpuid.h>
-#elif defined(PY_M_X64)
+#elif defined(_Py_M_X64)
 #include <intrin.h>
 #endif
 
@@ -137,7 +137,7 @@ blake2module_init_cpu_features(Blake2State *state)
 #if defined(__x86_64__) && defined(__GNUC__)
     __cpuid_count(1, 0, eax1, ebx1, ecx1, edx1);
     __cpuid_count(7, 0, eax7, ebx7, ecx7, edx7);
-#elif defined(PY_M_X64)
+#elif defined(_Py_M_X64)
     int info1[4] = {0};
     __cpuidex(info1, 1, 0);
     eax1 = info1[0], ebx1 = info1[1], ecx1 = info1[2], edx1 = info1[3];

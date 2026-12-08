@@ -111,11 +111,11 @@ WIN32 is still required for the locale module.
 /* Instruction set targeted by the compiler. ARM64EC targets ARM64 even
  * though it also defines _M_X64 for ABI compatibility. */
 #if defined(_M_ARM64) || defined(_M_ARM64EC)
-#  define PY_M_ARM64 1
+#  define _Py_M_ARM64 1
 #elif defined(_M_X64)
-#  define PY_M_X64 1
+#  define _Py_M_X64 1
 #elif defined(_M_IX86)
-#  define PY_M_X86 1
+#  define _Py_M_X86 1
 #endif
 
 /* Compiler specific defines */
