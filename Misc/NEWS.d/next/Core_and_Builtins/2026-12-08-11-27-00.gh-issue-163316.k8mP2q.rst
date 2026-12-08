@@ -1,0 +1,4 @@
+Promote probed non-immortal :class:`dict` keys to shared refcounting (via
+``_PyObject_SetMaybeWeakref()``) on the locked fallback paths of free-threaded
+dictionary lookups so subsequent cross-thread reads stay lock-free instead of
+repeatedly contending on the per-dict critical section.

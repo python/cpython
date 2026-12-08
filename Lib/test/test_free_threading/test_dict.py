@@ -13,6 +13,16 @@ try:
 except ImportError:
     _testcapi = None
 
+try:
+    import _testinternalcapi
+except ImportError:
+    _testinternalcapi = None
+
+try:
+    import ctypes
+except ImportError:
+    ctypes = None
+
 from test.support import threading_helper
 
 
@@ -632,6 +642,246 @@ class TestDict(TestCase):
                     pass
 
         threading_helper.run_concurrently([writer] + [reader] * 4)
+
+    def test_concurrent_read_non_immortal_keys(self):
+        # Verify concurrent lock-free lookups and subsequent key deallocation
+        # for non-immortal keys created on another thread (unicode, unicode-
+        # generic, hash-colliding generic, and split dict keys).
+        class CollidingKey:
+            def __init__(self, value):
+                self.value = value
+
+            def __hash__(self):
+                return 0x12345
+
+            def __eq__(self, other):
+                return (
+                    isinstance(other, CollidingKey)
+                    and self.value == other.value
+                )
+
+        class SplitTarget:
+            pass
+
+        def make_str(prefix, i):
+            return "".join(list(prefix)) + str(i)
+
+        n_keys = 64
+        n_split_keys = 16
+        d_unicode = {make_str("non_immortal_key_", i): i for i in range(n_keys)}
+        d_generic = {CollidingKey(i): i for i in range(8)}
+        d_mutating = {make_str("mut_key_", i): i for i in range(n_keys)}
+
+        # Populate split dict via __dict__[...] so keys stay non-immortal
+        # (setattr interns attribute names) and stay within SHARED_KEYS_MAX_SIZE.
+        split_obj = SplitTarget()
+        split_obj.anchor = 0
+        d_split = split_obj.__dict__
+        for i in range(n_split_keys):
+            d_split[make_str("split_non_immortal_key_", i)] = i
+        if _testinternalcapi is not None:
+            self.assertTrue(_testinternalcapi.has_split_table(d_split))
+
+        n_readers = 8
+        barrier = Barrier(n_readers)
+
+        def reader():
+            local_strs = [
+                make_str("non_immortal_key_", i) for i in range(n_keys)
+            ]
+            local_split_strs = [
+                make_str("split_non_immortal_key_", i)
+                for i in range(n_split_keys)
+            ]
+            missing_split_str = make_str("split_missing_", 999)
+            local_mut = [make_str("mut_key_", i) for i in range(n_keys)]
+            local_generic = [CollidingKey(i) for i in range(8)]
+            missing_generic = CollidingKey(999)
+            barrier.wait()
+            for _ in range(200):
+                for i, k in enumerate(local_strs):
+                    self.assertEqual(d_unicode.get(k), i)
+                # Non-str lookup against unicode-keyed dict
+                self.assertIsNone(d_unicode.get(123456))
+                # Split dict with non-immortal unicode keys (hit + miss)
+                for i, k in enumerate(local_split_strs):
+                    self.assertEqual(d_split.get(k), i)
+                    self.assertEqual(getattr(split_obj, k), i)
+                self.assertIsNone(d_split.get(missing_split_str))
+                self.assertIsNone(getattr(split_obj, missing_split_str, None))
+                # Generic dict with hash collisions (hit + miss)
+                for i, k in enumerate(local_generic):
+                    self.assertEqual(d_generic.get(k), i)
+                self.assertIsNone(d_generic.get(missing_generic))
+                # Concurrent reads against a dict whose keys are replaced/freed
+                for k in local_mut:
+                    d_mutating.get(k)
+
+        def writer():
+            for _ in range(50):
+                for i in range(n_keys):
+                    k = make_str("mut_key_", i)
+                    d_mutating[k] = i
+                    d_mutating.pop(k, None)
+
+        threads = [Thread(target=reader) for _ in range(n_readers)]
+        threads.append(Thread(target=writer))
+        with threading_helper.start_threads(threads):
+            pass
+
+        d_unicode.clear()
+        d_generic.clear()
+        d_mutating.clear()
+        d_split.clear()
+
+    @unittest.skipUnless(
+        ctypes is not None and hasattr(ctypes.pythonapi, "PyUnstable_TryIncRef"),
+        "requires ctypes and PyUnstable_TryIncRef",
+    )
+    def test_lookup_promotes_key_to_shared(self):
+        # Verify that a cross-thread lookup promotes probed non-immortal keys
+        # to shared refcounting across unicode, unicode-generic, generic, and
+        # split dict paths so subsequent lookups stay lock-free.
+        try_incref = ctypes.pythonapi.PyUnstable_TryIncRef
+        try_incref.argtypes = [ctypes.c_void_p]
+        try_incref.restype = ctypes.c_int
+        decref = ctypes.pythonapi.Py_DecRef
+        decref.argtypes = [ctypes.c_void_p]
+        decref.restype = None
+
+        def make_str(prefix, i):
+            return "".join(list(prefix)) + str(i)
+
+        def run_in_thread(fn):
+            exc = []
+            def target():
+                try:
+                    fn()
+                except BaseException as e:
+                    exc.append(e)
+            t = Thread(target=target)
+            t.start()
+            t.join()
+            if exc:
+                raise exc[0]
+
+        def try_incref_from_other_thread(addr):
+            res = []
+            def check():
+                r = try_incref(addr)
+                if r:
+                    decref(addr)
+                res.append(r)
+            run_in_thread(check)
+            return res[0]
+
+        # 1. Combined unicode dict
+        k_uni = make_str("promote_uni_key_", 1)
+        k_uni_id = id(k_uni)
+        d_unicode = {k_uni: 10}
+        self.assertEqual(try_incref_from_other_thread(k_uni_id), 0)
+        run_in_thread(
+            lambda: self.assertEqual(
+                d_unicode.get(make_str("promote_uni_key_", 1)), 10
+            )
+        )
+        self.assertEqual(try_incref_from_other_thread(k_uni_id), 1)
+
+        # 2. Unicode-generic lookup against a unicode dict
+        class ProbeHashKey:
+            def __init__(self, target_hash):
+                self._hash = target_hash
+
+            def __hash__(self):
+                return self._hash
+
+            def __eq__(self, other):
+                return False
+
+        k_ug = make_str("promote_ug_key_", 2)
+        k_ug_id = id(k_ug)
+        k_ug_hash = hash(k_ug)
+        d_unicode_gen = {k_ug: 20}
+        self.assertEqual(try_incref_from_other_thread(k_ug_id), 0)
+        run_in_thread(
+            lambda: self.assertIsNone(
+                d_unicode_gen.get(ProbeHashKey(k_ug_hash))
+            )
+        )
+        self.assertEqual(try_incref_from_other_thread(k_ug_id), 1)
+
+        # 3. Generic dict with hash collisions
+        class CollidingKey:
+            def __init__(self, value):
+                self.value = value
+
+            def __hash__(self):
+                return 0x12345
+
+            def __eq__(self, other):
+                return (
+                    isinstance(other, CollidingKey)
+                    and self.value == other.value
+                )
+
+        k_gen1 = CollidingKey(1)
+        k_gen2 = CollidingKey(2)
+        k_gen1_id = id(k_gen1)
+        k_gen2_id = id(k_gen2)
+        d_generic = {k_gen1: 100, k_gen2: 200}
+        self.assertEqual(try_incref_from_other_thread(k_gen1_id), 0)
+        self.assertEqual(try_incref_from_other_thread(k_gen2_id), 0)
+        run_in_thread(
+            lambda: self.assertIsNone(d_generic.get(CollidingKey(999)))
+        )
+        self.assertEqual(try_incref_from_other_thread(k_gen1_id), 1)
+        self.assertEqual(try_incref_from_other_thread(k_gen2_id), 1)
+
+        # 4a. Split dict lookup via dict.get()
+        class SplitTarget1:
+            pass
+
+        obj1 = SplitTarget1()
+        obj1.anchor = 0
+        d_split = obj1.__dict__
+        k_split1 = make_str("promote_split_get_", 3)
+        k_split1_id = id(k_split1)
+        d_split[k_split1] = 30
+        if _testinternalcapi is not None:
+            self.assertTrue(_testinternalcapi.has_split_table(d_split))
+        self.assertEqual(try_incref_from_other_thread(k_split1_id), 0)
+        run_in_thread(
+            lambda: self.assertEqual(
+                d_split.get(make_str("promote_split_get_", 3)), 30
+            )
+        )
+        self.assertEqual(try_incref_from_other_thread(k_split1_id), 1)
+
+        # 4b. Fresh split dict lookup via getattr() (unicodekeys_lookup_split)
+        class SplitTarget2:
+            pass
+
+        obj2 = SplitTarget2()
+        obj2.anchor = 0
+        d_split2 = obj2.__dict__
+        k_split2 = make_str("promote_split_attr_", 4)
+        k_split2_id = id(k_split2)
+        d_split2[k_split2] = 40
+        if _testinternalcapi is not None:
+            self.assertTrue(_testinternalcapi.has_split_table(d_split2))
+        self.assertEqual(try_incref_from_other_thread(k_split2_id), 0)
+        run_in_thread(
+            lambda: self.assertEqual(
+                getattr(obj2, make_str("promote_split_attr_", 4)), 40
+            )
+        )
+        self.assertEqual(try_incref_from_other_thread(k_split2_id), 1)
+
+        d_unicode.clear()
+        d_unicode_gen.clear()
+        d_generic.clear()
+        d_split.clear()
+        d_split2.clear()
 
 if __name__ == "__main__":
     unittest.main()
