@@ -1620,7 +1620,7 @@ encoder_listencode_obj(PyEncoderObject *s, PyUnicodeWriter *writer,
                     } while (n);
                 }
 
-                return _PyUnicodeWriter_WriteASCIIString(writer, p, (Py_ssize_t)(buffer + sizeof(buffer) - p));
+                return PyUnicodeWriter_WriteASCII(writer, p, (Py_ssize_t)(buffer + sizeof(buffer) - p));
             }
             return PyUnicodeWriter_WriteRepr(writer, obj);
         }
