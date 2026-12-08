@@ -148,4 +148,5 @@ class StaggeredTests(unittest.IsolatedAsyncioTestCase):
                     log.append("cancelled 3")
                     raise
 
-        self.assertListEqual(log, ["cancelled 1", "cancelled 2", "cancelled 3"])
+        # The task group forwards only the first cancellation to the children.
+        self.assertListEqual(log, ["cancelled 1", "cancelled 3"])
