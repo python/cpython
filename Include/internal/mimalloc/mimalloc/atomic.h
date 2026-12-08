@@ -14,8 +14,15 @@ terms of the MIT license. A copy of the license can be found in the file
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
-#elif !defined(__wasi__) && (!defined(__EMSCRIPTEN__) || defined(__EMSCRIPTEN_PTHREADS__))
-#define  MI_USE_PTHREADS
+#endif
+#if !defined(MI_USE_PTHREADS)
+#if !defined(_WIN32) && !defined(__wasi__) && (!defined(__EMSCRIPTEN__) || defined(__EMSCRIPTEN_PTHREADS__))
+#define MI_USE_PTHREADS  1
+#else
+#define MI_USE_PTHREADS  0
+#endif
+#endif
+#if MI_USE_PTHREADS
 #include <pthread.h>
 #endif
 
@@ -512,7 +519,7 @@ static inline void mi_atomic_yield_sleep( size_t* ticks, const size_t ticks_unti
 // These should be light-weight in-process only locks.
 // Only used for reserving arena's and to maintain the abandoned list.
 // ----------------------------------------------------------------------
-#if _MSC_VER
+#if defined(_MSC_VER)
 #pragma warning(disable:26110)  // unlock with holding lock
 #endif
 
@@ -544,7 +551,7 @@ static inline void mi_lock_done(mi_lock_t* lock) {
   (void)(lock);
 }
 
-#elif defined(MI_USE_PTHREADS)
+#elif MI_USE_PTHREADS
 
 #include <string.h> // memcpy
 void _mi_error_message(int err, const char* fmt, ...);
