@@ -6311,13 +6311,13 @@ cast_lock_held(void *ptr, PyObject *src, PyObject *ctype)
             goto failed;
 
         /* But we need a dictionary! */
-        if (obj->b_objects == Py_None) {
+        if (container->b_objects == Py_None) {
             Py_DECREF(Py_None);
-            obj->b_objects = PyDict_New();
-            if (obj->b_objects == NULL)
+            container->b_objects = PyDict_New();
+            if (container->b_objects == NULL)
                 goto failed;
         }
-        result->b_objects = Py_XNewRef(obj->b_objects);
+        result->b_objects = Py_XNewRef(container->b_objects);
         if (result->b_objects && PyDict_CheckExact(result->b_objects)) {
             PyObject *index;
             int rc;
