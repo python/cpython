@@ -3188,6 +3188,16 @@ finally:
 
 /* Trashcan support. */
 
+/* Machine-stack margin in py_dealloc tracks the WASM linear stack on
+ * Emscripten/WASI, but browser/JS engines can still overflow on long
+ * tp_dealloc chains before margin gets low.  Use explicit nesting like the
+ * pre-3.14 trashcan (~50 frames). */
+#if defined(__EMSCRIPTEN__) || defined(__wasi__)
+#define _PY_USE_TRASHCAN_NESTING
+/* Node/browser stacks are shallow; each tp_dealloc may use several frames. */
+#define _PY_TRASHCAN_UNWIND_LEVEL 25
+#endif
+
 /* Add op to the tstate->delete_later list.  Called when the current
  * call-stack depth gets large.  op must be a gc'ed object, with refcount 0.
  *  Py_DECREF must already have been called on it.
@@ -3309,16 +3319,6 @@ To avoid that, if the C stack is nearing its limit, instead of calling
 dealloc on the object, it is added to a queue to be freed later when the
 stack is shallower */
 
-/* Machine-stack margin in py_dealloc tracks the WASM linear stack on
- * Emscripten/WASI, but browser/JS engines can still overflow on long
- * tp_dealloc chains before margin gets low.  Use explicit nesting like the
- * pre-3.14 trashcan (~50 frames). */
-#if defined(__EMSCRIPTEN__) || defined(__wasi__)
-#define _PY_USE_TRASHCAN_NESTING
-/* Node/browser stacks are shallow; each tp_dealloc may use several frames. */
-#define _PY_TRASHCAN_UNWIND_LEVEL 25
-#endif
-
 static Py_NO_INLINE void
 py_dealloc(PyObject *op)
 {
@@ -3404,7 +3404,13 @@ py_dealloc(PyObject *op)
     Py_DECREF(type);
 #endif
     if (gc_flag && tstate->delete_later && margin >= 4) {
+#ifdef _PY_USE_TRASHCAN_NESTING
+        if (tstate_impl->trash_dealloc_nesting < _PY_TRASHCAN_UNWIND_LEVEL - 1) {
+            _PyTrash_thread_destroy_chain(tstate);
+        }
+#else
         _PyTrash_thread_destroy_chain(tstate);
+#endif
     }
 }
 
