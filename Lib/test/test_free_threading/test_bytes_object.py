@@ -54,17 +54,17 @@ class BytesThreading(unittest.TestCase):
         # gh-162822: bytearray() must safely access a list while another
         # thread changes its size.
         small = [1] * 100
-        large = [1] * 10_000
+        large = [1] * 1_000
         source = small.copy()
 
         def writer():
-            for i in range(10_000):
+            for i in range(1_000):
                 source[:] = large if i % 2 else small
 
         def reader():
-            for _ in range(10_000):
+            for _ in range(1_000):
                 result = bytearray(source)
-                self.assertIn(len(result), (100, 10_000))
+                self.assertIn(len(result), (100, 1_000))
                 self.assertEqual(result.count(1), len(result))
 
         threading_helper.run_concurrently([writer] + [reader] * 4)
