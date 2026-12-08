@@ -578,6 +578,19 @@ class _TestProcess(BaseTestCase):
         time.sleep(100)
 
     @classmethod
+    def _wait_for_sigint(cls, event):
+        # time.sleep() can miss a SIGINT whose Python handler runs after the
+        # last check for pending signals but before the sleep syscall: it
+        # then sleeps for the whole delay.  The wakeup fd records the
+        # signal whenever it arrives, so the read returns and the pending
+        # KeyboardInterrupt is raised.
+        r, w = os.pipe()
+        os.set_blocking(w, False)
+        signal.set_wakeup_fd(w)
+        event.set()
+        os.read(r, 1)
+
+    @classmethod
     def _sleep_no_int_handler(cls, event):
         signal.signal(signal.SIGINT, signal.SIG_DFL)
         cls._sleep_some_event(event)
@@ -647,7 +660,8 @@ class _TestProcess(BaseTestCase):
     @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
     @unittest.skipIf(os.name == 'nt', "POSIX only")
     def test_interrupt(self):
-        exitcode = self._kill_process(multiprocessing.Process.interrupt)
+        exitcode = self._kill_process(multiprocessing.Process.interrupt,
+                                      target=self._wait_for_sigint)
         self.assertEqual(exitcode, 1)
         # exit code 1 is hard-coded for uncaught exceptions
         # (KeyboardInterrupt in this case)
