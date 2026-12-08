@@ -203,6 +203,22 @@ class CmdLineTest(unittest.TestCase):
             ],
         )
 
+    def test_stdin_syntax_error_at_eof(self):
+        p = spawn_python('-')
+        try:
+            p.stdin.write(b"if x:\n")
+        finally:
+            out = kill_python(p)
+        self.assertEqual(
+            out.splitlines()[-3:],
+            [
+                b'    if x:',
+                b'         ^',
+                b"IndentationError: expected an indented block "
+                b"after 'if' statement on line 1",
+            ],
+        )
+
     @contextlib.contextmanager
     def interactive_python(self, separate_stderr=False):
         if separate_stderr:
