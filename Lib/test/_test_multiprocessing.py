@@ -1346,18 +1346,16 @@ class _TestQueue(BaseTestCase):
         for i in range(10):
             queue.put(i)
 
-        # Wait for the feeder thread to write to the pipe before forking.
-        for _ in support.sleeping_retry(support.SHORT_TIMEOUT):
-            if not queue_empty(queue):
-                break
+        # Drain the parent items before starting the worker.
+        for i in range(10):
+            self.assertEqual(queue.get(), i)
 
         # fork process
         p = self.Process(target=self._test_fork, args=(queue,))
         p.daemon = True
         p.start()
 
-        # check that all expected items are in the queue
-        for i in range(20):
+        for i in range(10, 20):
             self.assertEqual(queue.get(), i)
         self.assertRaises(pyqueue.Empty, queue.get, False)
 
