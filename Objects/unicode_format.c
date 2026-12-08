@@ -192,24 +192,10 @@ formatfloat(PyObject *v,
 PyObject *
 _PyUnicode_FormatLong(PyObject *val, int alt, int prec, int type)
 {
-    PyObject *result = NULL;
-    char *buf;
-    Py_ssize_t i;
-    int sign;           /* 1 if '-', else 0 */
-    int len;            /* number of characters */
-    Py_ssize_t llen;
-    int numdigits;      /* len == numnondigits + numdigits */
-    int numnondigits = 0;
-
-    /* Avoid exceeding SSIZE_T_MAX */
-    if (prec > INT_MAX-3) {
-        PyErr_SetString(PyExc_OverflowError,
-                        "precision too large");
-        return NULL;
-    }
-
     assert(PyLong_Check(val));
 
+    int base;
+    int numnondigits;
     switch (type) {
     default:
         Py_UNREACHABLE();
@@ -218,98 +204,111 @@ _PyUnicode_FormatLong(PyObject *val, int alt, int prec, int type)
     case 'u':
         /* int and int subclasses should print numerically when a numeric */
         /* format code is used (see issue18780) */
-        result = PyNumber_ToBase(val, 10);
+        base = 10;
+        numnondigits = 0;
         break;
     case 'o':
+        base = 8;
         numnondigits = 2;
-        result = PyNumber_ToBase(val, 8);
         break;
     case 'x':
     case 'X':
+        base = 16;
         numnondigits = 2;
-        result = PyNumber_ToBase(val, 16);
         break;
     }
-    if (!result)
-        return NULL;
 
-    assert(_PyUnicode_IsModifiable(result));
+    PyObject *result = PyNumber_ToBase(val, base);
+    if (!result) {
+        return NULL;
+    }
+
+    // PyNumber_ToBase() can return a singleton string for single digit result
+    // (ex: '0'): in this case, if we have to modify it, copy the string.
+    int need_copy = !_PyObject_IsUniquelyReferenced(result);
+    if (!need_copy) {
+        assert(_PyUnicode_IsModifiable(result));
+    }
     assert(PyUnicode_IS_ASCII(result));
 
-    /* To modify the string in-place, there can only be one reference. */
-    if (!_PyObject_IsUniquelyReferenced(result)) {
-        Py_DECREF(result);
-        PyErr_BadInternalCall();
-        return NULL;
-    }
-    buf = PyUnicode_DATA(result);
-    llen = PyUnicode_GET_LENGTH(result);
-    if (llen > INT_MAX) {
-        Py_DECREF(result);
-        PyErr_SetString(PyExc_ValueError,
-                        "string too large in _PyUnicode_FormatLong");
-        return NULL;
-    }
-    len = (int)llen;
-    sign = buf[0] == '-';
+    char *buf = PyUnicode_DATA(result);
+    Py_ssize_t len = PyUnicode_GET_LENGTH(result);  /* number of characters */
+    int sign = (buf[0] == '-');  /* 1 if '-', else 0 */
     numnondigits += sign;
-    numdigits = len - numnondigits;
+    Py_ssize_t numdigits = len - numnondigits;  /* len == numnondigits + numdigits */
     assert(numdigits > 0);
 
     /* Get rid of base marker unless F_ALT */
-    if (((alt) == 0 &&
+    if ((alt == 0 &&
         (type == 'o' || type == 'x' || type == 'X'))) {
         assert(buf[sign] == '0');
-        assert(buf[sign+1] == 'x' || buf[sign+1] == 'X' ||
-               buf[sign+1] == 'o');
+        assert(buf[sign+1] == 'x' || buf[sign+1] == 'X' || buf[sign+1] == 'o');
         numnondigits -= 2;
         buf += 2;
         len -= 2;
-        if (sign)
+        if (sign) {
             buf[0] = '-';
+        }
         assert(len == numnondigits + numdigits);
         assert(numdigits > 0);
     }
 
     /* Fill with leading zeroes to meet minimum width. */
     if (prec > numdigits) {
-        PyObject *r1 = PyBytes_FromStringAndSize(NULL,
-                                numnondigits + prec);
-        char *b1;
+        if (prec > PY_SSIZE_T_MAX - numnondigits) {
+            PyErr_SetString(PyExc_OverflowError, "precision too large");
+            Py_DECREF(result);
+            return NULL;
+        }
+
+        PyObject *r1 = PyBytes_FromStringAndSize(NULL, numnondigits + prec);
         if (!r1) {
             Py_DECREF(result);
             return NULL;
         }
-        b1 = PyBytes_AS_STRING(r1);
-        for (i = 0; i < numnondigits; ++i)
+        char *b1 = PyBytes_AS_STRING(r1);
+        for (Py_ssize_t i = 0; i < numnondigits; ++i) {
             *b1++ = *buf++;
-        for (i = 0; i < prec - numdigits; i++)
+        }
+        for (Py_ssize_t i = 0; i < prec - numdigits; i++) {
             *b1++ = '0';
-        for (i = 0; i < numdigits; i++)
+        }
+        for (Py_ssize_t i = 0; i < numdigits; i++) {
             *b1++ = *buf++;
-        *b1 = '\0';
+        }
         Py_SETREF(result, r1);
         buf = PyBytes_AS_STRING(result);
         len = numnondigits + prec;
     }
 
     /* Fix up case for hex conversions. */
-    if (type == 'X') {
+    if (type == 'X' && base > 10) {
+        if (need_copy && PyUnicode_Check(result)) {
+            PyObject *bytes = PyBytes_FromStringAndSize(NULL, len);
+            if (bytes == NULL) {
+                Py_DECREF(result);
+                return NULL;
+            }
+            memcpy(PyBytes_AS_STRING(result), buf, len);
+            Py_SETREF(result, bytes);
+            buf = PyBytes_AS_STRING(result);
+        }
+
         /* Need to convert all lower case letters to upper case.
            and need to convert 0x to 0X (and -0x to -0X). */
-        for (i = 0; i < len; i++)
-            if (buf[i] >= 'a' && buf[i] <= 'x')
+        for (Py_ssize_t i = 0; i < len; i++) {
+            if (buf[i] >= 'a' && buf[i] <= 'x') {
                 buf[i] -= 'a'-'A';
+            }
+        }
     }
-    if (!PyUnicode_Check(result)
-        || buf != PyUnicode_DATA(result)) {
-        PyObject *unicode;
-        unicode = _PyUnicode_FromASCII(buf, len);
+
+    if (!PyUnicode_Check(result) || buf != PyUnicode_DATA(result)) {
+        PyObject *unicode = _PyUnicode_FromASCII(buf, len);
         Py_SETREF(result, unicode);
     }
-    else if (len != PyUnicode_GET_LENGTH(result)) {
-        if (PyUnicode_Resize(&result, len) < 0)
-            Py_CLEAR(result);
+    else {
+        assert(len == PyUnicode_GET_LENGTH(result));
     }
     return result;
 }
