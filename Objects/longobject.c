@@ -2374,7 +2374,7 @@ format_writer_longlong(_PyUnicodeWriter *writer, long long value)
 static PyObject *
 long_to_decimal_string(PyObject *aa)
 {
-    if (PyLong_CheckExact(aa)) {
+    if (PyLong_Check(aa)) {
         // Fast-path for exact integers
         int overflow = 0;
         long long value = PyLong_AsLongLongAndOverflow(aa, &overflow);
@@ -2572,7 +2572,7 @@ _PyLong_Format(PyObject *obj, int base)
     PyObject *str;
     int err;
     if (base == 10) {
-        if (PyLong_CheckExact(obj)) {
+        if (PyLong_Check(obj)) {
             // Fast-path for exact integers
             int overflow = 0;
             long long value = PyLong_AsLongLongAndOverflow(obj, &overflow);
@@ -2602,7 +2602,7 @@ _PyLong_FormatWriter(_PyUnicodeWriter *writer,
     assert(writer != NULL);
 
     if (base == 10) {
-        if (PyLong_CheckExact(obj)) {
+        if (PyLong_Check(obj)) {
             // Fast-path for decimal and exact integers
             int overflow = 0;
             long long value = PyLong_AsLongLongAndOverflow(obj, &overflow);
