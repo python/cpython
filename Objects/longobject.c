@@ -2370,7 +2370,7 @@ long_repr(PyObject *aa)
     if (!overflow) {
         return format_longlong(value);
     }
-    // type(obj) is int, PyLong_AsLongLongAndOverflow() cannot raise
+    // PyLong_Check() is true, so PyLong_AsLongLongAndOverflow() cannot raise
     // an exception.
     assert(!PyErr_Occurred());
 
@@ -2569,8 +2569,8 @@ _PyLong_Format(PyObject *obj, int base)
         if (!overflow) {
             return format_longlong(value);
         }
-        // type(obj) is int, PyLong_AsLongLongAndOverflow() cannot raise
-        // an exception.
+        // PyLong_Check() is true, so PyLong_AsLongLongAndOverflow() cannot
+        // raise an exception.
         assert(!PyErr_Occurred());
 
         err = long_to_decimal_string_internal(obj, &str, NULL, NULL, NULL);
@@ -2598,8 +2598,8 @@ _PyLong_FormatWriter(_PyUnicodeWriter *writer,
         if (!overflow) {
             return format_writer_longlong(writer, value);
         }
-        // type(obj) is int, PyLong_AsLongLongAndOverflow() cannot raise
-        // an exception.
+        // PyLong_Check() is true, so PyLong_AsLongLongAndOverflow() cannot
+        // raise an exception.
         assert(!PyErr_Occurred());
 
         return long_to_decimal_string_internal(obj, NULL, writer,
