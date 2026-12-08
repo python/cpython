@@ -2151,32 +2151,39 @@ new_mmap_object(PyTypeObject *type, PyObject *args, PyObject *kwdict)
     off_lo = (DWORD)(offset & 0xFFFFFFFF);
     /* For files, it would be sufficient to pass 0 as size.
        For anonymous maps, we have to pass the size explicitly. */
+    HANDLE map_handle;
+    char *data = NULL;
     Py_BEGIN_ALLOW_THREADS
-    m_obj->map_handle = CreateFileMappingW(fh,
-                                           NULL,
-                                           flProtect,
-                                           size_hi,
-                                           size_lo,
-                                           m_obj->tagname);
-    Py_END_ALLOW_THREADS
-    if (m_obj->map_handle != NULL) {
-        m_obj->data = (char *) MapViewOfFile(m_obj->map_handle,
-                                             dwDesiredAccess,
-                                             off_hi,
-                                             off_lo,
-                                             m_obj->size);
-        if (m_obj->data != NULL)
-            return (PyObject *)m_obj;
-        else {
+    map_handle = CreateFileMappingW(fh,
+                                    NULL,
+                                    flProtect,
+                                    size_hi,
+                                    size_lo,
+                                    m_obj->tagname);
+    if (map_handle != NULL) {
+        data = (char *) MapViewOfFile(map_handle,
+                                      dwDesiredAccess,
+                                      off_hi,
+                                      off_lo,
+                                      m_obj->size);
+        if (data == NULL) {
             dwErr = GetLastError();
-            CloseHandle(m_obj->map_handle);
-            m_obj->map_handle = NULL;
+            CloseHandle(map_handle);
+            map_handle = NULL;
         }
-    } else
+    }
+    else {
         dwErr = GetLastError();
-    Py_DECREF(m_obj);
-    PyErr_SetFromWindowsErr(dwErr);
-    return NULL;
+    }
+    Py_END_ALLOW_THREADS
+    if (data == NULL) {
+        Py_DECREF(m_obj);
+        PyErr_SetFromWindowsErr(dwErr);
+        return NULL;
+    }
+    m_obj->map_handle = map_handle;
+    m_obj->data = data;
+    return (PyObject *)m_obj;
 }
 #endif /* MS_WINDOWS */
 
