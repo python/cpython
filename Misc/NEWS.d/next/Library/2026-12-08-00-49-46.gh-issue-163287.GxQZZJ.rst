@@ -1,1 +1,1 @@
-Fix a memory leak in :meth:`io.FileIO.readall` on memory allocation failure.
+Fix a memory leak in :class:`io.FileIO` :meth:`~io.RawIOBase.readall` on allocation failure.
