@@ -364,14 +364,12 @@ class ModuleCompleter:
             return completion
 
         # Spaces are only ignored at '.' separations, split on '.'
-        # and rebuild by segment to match.
-        dot_count = last_word.count(".")
+        # and rebuild by segment to match. Ignore leading dot for count.
+        segment_count = 1 + last_word.removeprefix(".").count(".")
         segments = completion.split(".")
+        completion = ".".join(segments[-segment_count:])
         if last_word.startswith("."):
-            completion = "." + ".".join(segments[-dot_count:])
-        else:
-            dot_count += 1
-            completion = ".".join(segments[-dot_count:])
+            completion = f".{completion}"
 
         return completion
 
