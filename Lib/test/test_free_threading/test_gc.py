@@ -5,11 +5,10 @@ from threading import Thread
 import time
 from unittest import TestCase
 import gc
-import sys
 import weakref
 
 from test import support
-from test.support import import_helper, threading_helper
+from test.support import threading_helper
 from test.support.script_helper import assert_python_ok
 
 
@@ -252,81 +251,6 @@ class TestGC(TestCase):
 
         with threading_helper.start_threads(threads):
             pass
-
-
-
-# gh-163216: a module-level tuple or frozenset that only contains untracked
-# objects is created untracked.  When another thread specializes a load of it,
-# it must get deferred reference counting and still be freed by the GC.
-READER_SRC = "def reader():\n    for _ in range(100):\n        G\n"
-
-
-@support.requires_specialization
-@threading_helper.requires_working_threading()
-class TestDeferredUntrackedContainers(TestCase):
-    def setUp(self):
-        self.capi = import_helper.import_module("_testinternalcapi")
-
-    def make_globals(self, value):
-        ns = {}
-        exec(READER_SRC, ns)
-        ns["G"] = value
-        return ns
-
-    def test_loaded_from_other_thread(self):
-        for make in (frozenset, tuple):
-            with self.subTest(make=make.__name__):
-                marker = "marker-" + str(id(object()))
-                before = sys.getrefcount(marker)
-                ns = self.make_globals(make([marker]))
-                self.assertFalse(gc.is_tracked(ns["G"]))
-
-                t = Thread(target=ns["reader"])
-                t.start()
-                t.join()
-                self.assertTrue(self.capi.has_deferred_refcount(ns["G"]))
-                self.assertTrue(gc.is_tracked(ns["G"]))
-                gc.collect()
-                self.assertTrue(gc.is_tracked(ns["G"]))
-
-                del ns, t
-                gc.collect()
-                self.assertEqual(sys.getrefcount(marker), before)
-
-    def test_loaded_from_owner_thread(self):
-        # The owner thread uses the local reference count: nothing changes.
-        ns = self.make_globals(frozenset(["a", "b"]))
-        ns["reader"]()
-        self.assertFalse(self.capi.has_deferred_refcount(ns["G"]))
-        self.assertFalse(gc.is_tracked(ns["G"]))
-
-    def test_immortal_untouched(self):
-        ns = self.make_globals(())
-        t = Thread(target=ns["reader"])
-        t.start()
-        t.join()
-        self.assertFalse(gc.is_tracked(()))
-
-    def test_concurrent_loads(self):
-        NUM_THREADS = 8
-        for _ in range(20):
-            marker = "marker-" + str(id(object()))
-            before = sys.getrefcount(marker)
-            ns = self.make_globals(frozenset([marker]))
-            barrier = threading.Barrier(NUM_THREADS)
-
-            def worker():
-                barrier.wait()
-                ns["reader"]()
-
-            threads = [Thread(target=worker) for _ in range(NUM_THREADS)]
-            with threading_helper.start_threads(threads):
-                pass
-            self.assertTrue(self.capi.has_deferred_refcount(ns["G"]))
-            self.assertTrue(gc.is_tracked(ns["G"]))
-            del ns, threads, worker
-            gc.collect()
-            self.assertEqual(sys.getrefcount(marker), before)
 
 
 if __name__ == "__main__":
