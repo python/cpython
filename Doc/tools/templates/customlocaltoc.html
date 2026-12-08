@@ -5,7 +5,7 @@
     rather than link to the global contents
   - When parents are absent, display a link to the homepage using the docstitle
 #}
-  <div>
+  <div role="navigation" aria-label="{{ _('Table of Contents') }}">
 {%- if parents %}
 {%- for parent in parents[-4:] %}
     <h{{ loop.index0 + 3 }}>
