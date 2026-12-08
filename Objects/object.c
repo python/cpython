@@ -3315,7 +3315,8 @@ stack is shallower */
  * pre-3.14 trashcan (~50 frames). */
 #if defined(__EMSCRIPTEN__) || defined(__wasi__)
 #define _PY_USE_TRASHCAN_NESTING
-#define _PY_TRASHCAN_UNWIND_LEVEL 50
+/* Node/browser stacks are shallow; each tp_dealloc may use several frames. */
+#define _PY_TRASHCAN_UNWIND_LEVEL 25
 #endif
 
 static Py_NO_INLINE void
@@ -3326,10 +3327,14 @@ py_dealloc(PyObject *op)
     destructor dealloc = type->tp_dealloc;
     PyThreadState *tstate = NULL;
     intptr_t margin = 0;
+#ifdef _PY_USE_TRASHCAN_NESTING
     _PyThreadStateImpl *tstate_impl = NULL;
+#endif
     if (gc_flag) {
         tstate = _PyThreadState_GET();
+#ifdef _PY_USE_TRASHCAN_NESTING
         tstate_impl = (_PyThreadStateImpl *)tstate;
+#endif
         margin = _Py_RecursionLimit_GetMargin(tstate);
 #ifdef _PY_USE_TRASHCAN_NESTING
         if (tstate_impl->trash_dealloc_nesting >= _PY_TRASHCAN_UNWIND_LEVEL) {
@@ -3398,11 +3403,7 @@ py_dealloc(PyObject *op)
     Py_XDECREF(old_exc);
     Py_DECREF(type);
 #endif
-    if (gc_flag && tstate->delete_later && margin >= 4
-#ifdef _PY_USE_TRASHCAN_NESTING
-        && tstate_impl->trash_dealloc_nesting < _PY_TRASHCAN_UNWIND_LEVEL - 1
-#endif
-    ) {
+    if (gc_flag && tstate->delete_later && margin >= 4) {
         _PyTrash_thread_destroy_chain(tstate);
     }
 }
