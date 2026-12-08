@@ -1814,19 +1814,16 @@ class GeneralModuleTests(unittest.TestCase):
     @unittest.skipUnless(support.is_resource_enabled('network'),
                          'network is not enabled')
     def test_idna(self):
-        # Check for internet access before running test
-        # (issue #12804, issue #25138).
-        with socket_helper.transient_internet('python.org'):
-            socket.gethostbyname('python.org')
-
-        # these should all be successful
         domain = 'испытание.pythontest.net'
-        socket.gethostbyname(domain)
-        socket.gethostbyname_ex(domain)
-        socket.getaddrinfo(domain,0,socket.AF_UNSPEC,socket.SOCK_STREAM)
-        # this may not work if the forward lookup chooses the IPv6 address, as that doesn't
-        # have a reverse entry yet
-        # socket.gethostbyaddr('испытание.python.org')
+
+        # gh-163274: Ignore transient internet issues
+        with socket_helper.transient_internet('python.org'):
+            socket.gethostbyname(domain)
+            socket.gethostbyname_ex(domain)
+            socket.getaddrinfo(domain,0,socket.AF_UNSPEC,socket.SOCK_STREAM)
+            # this may not work if the forward lookup chooses the IPv6 address,
+            # as that doesn't have a reverse entry yet
+            # socket.gethostbyaddr('испытание.python.org')
 
     def check_sendall_interrupted(self, with_timeout):
         # socketpair() is not strictly required, but it makes things easier.
