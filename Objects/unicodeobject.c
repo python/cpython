@@ -2589,6 +2589,9 @@ unicode_fromformat_write_str(_PyUnicodeWriter *writer, PyObject *str,
         length = Py_MIN(precision, length);
 
     arglen = Py_MAX(length, width);
+    if (arglen == 0) {
+        return 0;
+    }
     if (PyUnicode_MAX_CHAR_VALUE(str) > writer->maxchar)
         maxchar = _PyUnicode_FindMaxChar(str, 0, length);
     else
