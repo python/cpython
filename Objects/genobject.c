@@ -785,18 +785,20 @@ int
 _PyGen_SetStopIterationValue(PyObject *value)
 {
     assert(!PyErr_Occurred());
-    // Construct an exception instance manually with PyObject_CallOneArg()
-    // but use PyErr_SetRaisedException() instead of PyErr_SetObject() as
-    // PyErr_SetObject(exc_type, value) has a fast path when 'value'
-    // is a tuple, where the value of the StopIteration exception would be
-    // set to 'value[0]' instead of 'value'.
+    // Construct the instance first to avoid PyErr_SetObject()'s tuple
+    // fast-path: PyErr_SetObject(StopIteration, (a, b)) would set
+    // args=(a,) instead of args=((a, b),).  Passing the already-constructed
+    // instance back through PyErr_SetObject() gets us implicit __context__
+    // chaining for free; the tuple fast-path is bypassed because the value
+    // is already a StopIteration instance, not a raw tuple.
     PyObject *exc = value == NULL
         ? PyObject_CallNoArgs(PyExc_StopIteration)
         : PyObject_CallOneArg(PyExc_StopIteration, value);
     if (exc == NULL) {
         return -1;
     }
-    PyErr_SetRaisedException(exc /* stolen */);
+    PyErr_SetObject(PyExc_StopIteration, exc);
+    Py_DECREF(exc);
     return 0;
 }
 

@@ -330,6 +330,24 @@ class GeneratorTest(unittest.TestCase):
         g.gi_frame.clear()
         self.assertTrue(DetectDelete.deleted)
 
+    def test_return_value_stopiteration_context(self):
+        # gh-162576: StopIteration raised when a generator returns a non-None
+        # value must have __context__ set when raised inside an except block.
+        def gen(v):
+            return v
+            yield
+
+        for v in (5, 'x', [], (1, 2), False, 0, b'bytes'):
+            with self.subTest(v=v):
+                try:
+                    try:
+                        raise KeyError('handled')
+                    except KeyError:
+                        next(gen(v))
+                except StopIteration as e:
+                    self.assertIsInstance(e.__context__, KeyError)
+                    self.assertEqual(e.value, v)
+
 class ModifyUnderlyingIterableTest(unittest.TestCase):
     iterables = [
         range(0),
