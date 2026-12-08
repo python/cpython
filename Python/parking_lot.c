@@ -265,9 +265,16 @@ _PySemaphore_Wakeup(_PySemaphore *sema)
 }
 
 static void
-enqueue(Bucket *bucket, const void *address, struct wait_entry *wait)
+enqueue(Bucket *bucket, const void *address, struct wait_entry *wait,
+        int front)
 {
-    llist_insert_tail(&bucket->root, &wait->node);
+    if (front) {
+        // insert before the first entry
+        llist_insert_tail(bucket->root.next, &wait->node);
+    }
+    else {
+        llist_insert_tail(&bucket->root, &wait->node);
+    }
     ++bucket->num_waiters;
 }
 
@@ -283,6 +290,21 @@ dequeue(Bucket *bucket, const void *address)
             llist_remove(node);
             --bucket->num_waiters;
             wait->is_unparking = true;
+            return wait;
+        }
+    }
+    return NULL;
+}
+
+static struct wait_entry *
+find_first(Bucket *bucket, const void *address)
+{
+    // find the first waiter that is waiting on `address`, without removing it
+    struct llist_node *root = &bucket->root;
+    struct llist_node *node;
+    llist_for_each(node, root) {
+        struct wait_entry *wait = llist_data(node, struct wait_entry, node);
+        if (wait->addr == (uintptr_t)address) {
             return wait;
         }
     }
@@ -323,6 +345,15 @@ int
 _PyParkingLot_Park(const void *addr, const void *expected, size_t size,
                    PyTime_t timeout_ns, void *park_arg, int detach)
 {
+    return _PyParkingLot_ParkEx(addr, expected, size, timeout_ns, park_arg,
+                                detach, 0);
+}
+
+int
+_PyParkingLot_ParkEx(const void *addr, const void *expected, size_t size,
+                     PyTime_t timeout_ns, void *park_arg, int detach,
+                     int front)
+{
     struct wait_entry wait = {
         .park_arg = park_arg,
         .addr = (uintptr_t)addr,
@@ -337,7 +368,7 @@ _PyParkingLot_Park(const void *addr, const void *expected, size_t size,
         return Py_PARK_AGAIN;
     }
     _PySemaphore_Init(&wait.sema);
-    enqueue(bucket, addr, &wait);
+    enqueue(bucket, addr, &wait, front);
     _PyRawMutex_Unlock(&bucket->mutex);
 
     PyThreadState *tstate = NULL;
@@ -394,6 +425,35 @@ _PyParkingLot_Unpark(const void *addr, _Py_unpark_fn_t *fn, void *arg)
     if (waiter) {
         int has_more_waiters = (bucket->num_waiters > 0);
         fn(arg, waiter->park_arg, has_more_waiters);
+    }
+    else {
+        fn(arg, NULL, 0);
+    }
+    _PyRawMutex_Unlock(&bucket->mutex);
+
+    if (waiter) {
+        // Wakeup the waiter outside of the bucket lock
+        _PySemaphore_Wakeup(&waiter->sema);
+    }
+}
+
+void
+_PyParkingLot_UnparkIf(const void *addr, _Py_unpark_if_fn_t *fn, void *arg)
+{
+    Bucket *bucket = &buckets[((uintptr_t)addr) % NUM_BUCKETS];
+
+    _PyRawMutex_Lock(&bucket->mutex);
+    struct wait_entry *waiter = find_first(bucket, addr);
+    if (waiter) {
+        int has_more_waiters = (bucket->num_waiters > 1);
+        if (fn(arg, waiter->park_arg, has_more_waiters)) {
+            llist_remove(&waiter->node);
+            --bucket->num_waiters;
+            waiter->is_unparking = true;
+        }
+        else {
+            waiter = NULL;
+        }
     }
     else {
         fn(arg, NULL, 0);

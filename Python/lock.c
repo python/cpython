@@ -18,9 +18,33 @@
 #endif
 
 // If a thread waits on a lock for longer than TIME_TO_BE_FAIR_NS (1 ms), then
-// the unlocking thread directly hands off ownership of the lock. This avoids
-// starvation.
+// the unlocking thread may directly hand off ownership of the lock. This
+// avoids starvation.
 static const PyTime_t TIME_TO_BE_FAIR_NS = 1000*1000;
+
+// Handing off a lock is expensive: the lock is held but idle until the woken
+// thread is running again. If every unlock is a handoff, the waiting times
+// stay above TIME_TO_BE_FAIR_NS and the lock never recovers. To avoid that,
+// the handoffs of a lock are rate limited, like in WebKit's ParkingLot: after
+// a handoff, the next one is not allowed until a random delay between zero
+// and TIME_TO_BE_FAIR_NS has passed.
+//
+// Unlocking with waiters is "release-first": LOCKED is cleared before the
+// bucket lock is taken to wake a waiter, so other threads can take the lock
+// in the meantime. If the first waiter is due a handoff, the unlocking
+// thread takes the lock back and hands it off. If another thread took the
+// lock first, the waiter stays parked and `fair_request` is set. The next
+// unlock then keeps LOCKED set while it wakes the waiter, which hands off
+// the lock.
+//
+// The entries are shared by the mutexes that hash to the same entry.
+#define NUM_FAIR_ENTRIES 257
+static struct {
+    PyTime_t next_fair_time;
+    uint8_t fair_request;
+} fair_state[NUM_FAIR_ENTRIES];
+
+#define FAIR_STATE(m) (&fair_state[(uintptr_t)(m) % NUM_FAIR_ENTRIES])
 
 // Spin for a bit before parking the thread. This is only enabled for
 // `--disable-gil` builds because it is unlikely to be helpful if the GIL is
@@ -39,6 +63,21 @@ struct mutex_entry {
     // Set to 1 if the lock was handed off. Written by the unlocking thread.
     int handed_off;
 };
+
+static int mutex_unpark_released(void *arg, void *park_arg,
+                                 int has_more_waiters);
+
+// Called by a woken thread that gives up (timeout, finalization) before it
+// took the lock or parked again: unlocks may have skipped waking a waiter
+// because _Py_WOKEN was set, so wake one now if the lock is free.
+static void
+mutex_give_up_woken(PyMutex *m)
+{
+    uint8_t old = _Py_atomic_and_uint8(&m->_bits, (uint8_t)~_Py_WOKEN);
+    if ((old & (_Py_LOCKED|_Py_HAS_PARKED)) == _Py_HAS_PARKED) {
+        _PyParkingLot_UnparkIf(&m->_bits, mutex_unpark_released, m);
+    }
+}
 
 void
 _Py_yield(void)
@@ -79,10 +118,19 @@ _PyMutex_LockTimed(PyMutex *m, PyTime_t timeout, _PyLockFlags flags)
     };
 
     Py_ssize_t spin_count = 0;
+    // Set once we have been woken up: park at the front of the queue again.
+    int woken = 0;
+    // Set while we are the woken thread that _Py_WOKEN stands for: we must
+    // clear it when we take the lock, park again or give up.
+    int clear_woken = 0;
     for (;;) {
         if ((v & _Py_LOCKED) == 0) {
             // The lock is unlocked. Try to grab it.
-            if (_Py_atomic_compare_exchange_uint8(&m->_bits, &v, v|_Py_LOCKED)) {
+            uint8_t newv = v|_Py_LOCKED;
+            if (clear_woken) {
+                newv &= ~_Py_WOKEN;
+            }
+            if (_Py_atomic_compare_exchange_uint8(&m->_bits, &v, newv)) {
                 return PY_LOCK_ACQUIRED;
             }
             continue;
@@ -96,6 +144,9 @@ _PyMutex_LockTimed(PyMutex *m, PyTime_t timeout, _PyLockFlags flags)
         }
 
         if (timeout == 0) {
+            if (clear_woken) {
+                mutex_give_up_woken(m);
+            }
             return PY_LOCK_FAILURE;
         }
         if ((flags & _PY_LOCK_PYTHONLOCK) && Py_IsFinalizing()) {
@@ -106,23 +157,38 @@ _PyMutex_LockTimed(PyMutex *m, PyTime_t timeout, _PyLockFlags flags)
             // running this code, and no other thread can unlock.
             // Raise rather than hang. (_PY_LOCK_PYTHONLOCK allows raising
             // exceptons.)
+            if (clear_woken) {
+                mutex_give_up_woken(m);
+            }
             PyErr_SetString(PyExc_PythonFinalizationError,
                             "cannot acquire lock at interpreter finalization");
             return PY_LOCK_FAILURE;
         }
 
-        uint8_t newv = v;
-        if (!(v & _Py_HAS_PARKED)) {
-            // We are the first waiter. Set the _Py_HAS_PARKED flag.
-            newv = v | _Py_HAS_PARKED;
+        // Set the _Py_HAS_PARKED flag if we are the first waiter, and clear
+        // _Py_WOKEN if we were the woken thread. The lock is held, so its
+        // owner's unlock will wake a waiter.
+        uint8_t newv = v | _Py_HAS_PARKED;
+        if (clear_woken) {
+            newv &= ~_Py_WOKEN;
+        }
+        if (newv != v) {
             if (!_Py_atomic_compare_exchange_uint8(&m->_bits, &v, newv)) {
                 continue;
             }
         }
+        clear_woken = 0;
 
-        int ret = _PyParkingLot_Park(&m->_bits, &newv, sizeof(newv), timeout,
-                                     &entry, (flags & _PY_LOCK_DETACH) != 0);
+        // A thread that was woken up and lost the race for the lock parks
+        // at the front of the queue again: at the back it could wait for
+        // many handoff timer periods before it is first in line.
+        int ret = _PyParkingLot_ParkEx(&m->_bits, &newv, sizeof(newv),
+                                       timeout, &entry,
+                                       (flags & _PY_LOCK_DETACH) != 0,
+                                       woken);
         if (ret == Py_PARK_OK) {
+            woken = 1;
+            clear_woken = !entry.handed_off;
             if (entry.handed_off) {
                 // We own the lock now. thread.Lock allows other threads
                 // to concurrently release the lock so we cannot assert that
@@ -157,27 +223,123 @@ _PyMutex_LockTimed(PyMutex *m, PyTime_t timeout, _PyLockFlags flags)
     }
 }
 
+// Returns 1 if the lock should be handed off to the waiter: it has waited
+// for longer than TIME_TO_BE_FAIR_NS and the mutex's handoff timer has
+// expired.
+static int
+should_be_fair(PyMutex *m, struct mutex_entry *entry, PyTime_t now)
+{
+    PyTime_t next = _Py_atomic_load_int64_relaxed(
+        &FAIR_STATE(m)->next_fair_time);
+    return now > entry->time_to_be_fair && now > next;
+}
+
+// Called on a handoff: the next one is allowed after a random delay.
+static void
+reset_fair_timer(PyMutex *m, PyTime_t now)
+{
+    // The clock value is hashed to get the random delay.
+    uint64_t r = (uint64_t)now * UINT64_C(0x9E3779B97F4A7C15);
+    PyTime_t delay = (PyTime_t)((r >> 32) % TIME_TO_BE_FAIR_NS);
+    _Py_atomic_store_int64_relaxed(&FAIR_STATE(m)->next_fair_time,
+                                   now + delay);
+}
+
+// Unpark callback for an unlock that keeps LOCKED set until a waiter is
+// dequeued. The lock is held and the bucket is locked, so the only change
+// that another thread can make to the bits in the meantime is a woken thread
+// clearing _Py_WOKEN. They are written with a plain store: this can drop
+// _Py_WOKEN while a woken thread is still pending, which only means that an
+// unlock wakes up one more waiter than needed.
 static void
 mutex_unpark(void *arg, void *park_arg, int has_more_waiters)
 {
     PyMutex *m = (PyMutex*)arg;
     struct mutex_entry *entry = (struct mutex_entry*)park_arg;
     uint8_t v = 0;
+    if (_Py_atomic_load_uint8_relaxed(&FAIR_STATE(m)->fair_request)) {
+        _Py_atomic_store_uint8_relaxed(&FAIR_STATE(m)->fair_request, 0);
+    }
     if (entry) {
         PyTime_t now;
         // silently ignore error: cannot report error to the caller
         (void)PyTime_MonotonicRaw(&now);
-        int should_be_fair = now > entry->time_to_be_fair;
-
-        entry->handed_off = should_be_fair;
-        if (should_be_fair) {
+        int handoff = should_be_fair(m, entry, now);
+        if (handoff) {
+            reset_fair_timer(m, now);
             v |= _Py_LOCKED;
         }
+        else {
+            v |= _Py_WOKEN;
+        }
+        entry->handed_off = handoff;
         if (has_more_waiters) {
             v |= _Py_HAS_PARKED;
         }
     }
     _Py_atomic_store_uint8(&m->_bits, v);
+}
+
+// Unpark callback for a release-first unlock: LOCKED was cleared before the
+// bucket lock was taken, so other threads may have locked the mutex since.
+// The bits must be changed with atomic read-modify-write operations: a plain
+// store could unlock the mutex for another owner.
+static int
+mutex_unpark_released(void *arg, void *park_arg, int has_more_waiters)
+{
+    PyMutex *m = (PyMutex*)arg;
+    struct mutex_entry *entry = (struct mutex_entry*)park_arg;
+    if (entry == NULL) {
+        // No waiters (a thread set _Py_HAS_PARKED but has not parked yet,
+        // or it timed out). It will see the change and retry.
+        _Py_atomic_and_uint8(&m->_bits, (uint8_t)~_Py_HAS_PARKED);
+        return 0;
+    }
+
+    PyTime_t now;
+    // silently ignore error: cannot report error to the caller
+    (void)PyTime_MonotonicRaw(&now);
+    int fair = should_be_fair(m, entry, now);
+    uint8_t v = _Py_atomic_load_uint8(&m->_bits);
+    for (;;) {
+        if (v & _Py_WOKEN) {
+            // Another unlock woke up a thread since we checked. That thread
+            // makes sure that a waiter is woken up later.
+            return 0;
+        }
+        if (v & _Py_LOCKED) {
+            // Another thread took the lock: its unlock wakes up the waiter.
+            // If the waiter is due a handoff, have that unlock hand off the
+            // lock.
+            if (fair) {
+                _Py_atomic_store_uint8_relaxed(&FAIR_STATE(m)->fair_request,
+                                               1);
+            }
+            return 0;
+        }
+        uint8_t newv;
+        if (fair) {
+            // Take the lock back and hand it off.
+            newv = _Py_LOCKED;
+        }
+        else {
+            newv = _Py_WOKEN;
+        }
+        if (has_more_waiters) {
+            newv |= _Py_HAS_PARKED;
+        }
+        if (_Py_atomic_compare_exchange_uint8(&m->_bits, &v, newv)) {
+            break;
+        }
+    }
+    if (fair) {
+        reset_fair_timer(m, now);
+        if (_Py_atomic_load_uint8_relaxed(&FAIR_STATE(m)->fair_request)) {
+            _Py_atomic_store_uint8_relaxed(&FAIR_STATE(m)->fair_request, 0);
+        }
+    }
+    entry->handed_off = fair;
+    return 1;
 }
 
 int
@@ -190,12 +352,27 @@ _PyMutex_TryUnlock(PyMutex *m)
             return -1;
         }
         else if ((v & _Py_HAS_PARKED)) {
-            // wake up a single thread
-            _PyParkingLot_Unpark(&m->_bits, mutex_unpark, m);
+            if (_Py_atomic_load_uint8_relaxed(&FAIR_STATE(m)->fair_request)) {
+                // A waiter is due a handoff: wake it with the lock held.
+                _PyParkingLot_Unpark(&m->_bits, mutex_unpark, m);
+                return 0;
+            }
+            uint8_t old = _Py_atomic_and_uint8(&m->_bits,
+                                               (uint8_t)~_Py_LOCKED);
+            if ((old & _Py_LOCKED) == 0) {
+                // error: the mutex is not locked
+                return -1;
+            }
+            if ((old & (_Py_HAS_PARKED|_Py_WOKEN)) == _Py_HAS_PARKED) {
+                // Wake up a single thread, unless a woken thread has not
+                // taken the lock or parked again yet.
+                _PyParkingLot_UnparkIf(&m->_bits, mutex_unpark_released, m);
+            }
             return 0;
         }
-        else if (_Py_atomic_compare_exchange_uint8(&m->_bits, &v, _Py_UNLOCKED)) {
-            // fast-path: no waiters
+        else if (_Py_atomic_compare_exchange_uint8(&m->_bits, &v,
+                                                   v & ~_Py_LOCKED)) {
+            // fast-path: no waiters (keep _Py_WOKEN)
             return 0;
         }
     }
