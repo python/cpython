@@ -1080,10 +1080,8 @@ For an example of the usage of queues for interprocess communication see
 
    .. method:: put(item)
 
-      Put *item* into the queue.
-
-      This method may block if the underlying pipe's buffer is full,
-      even when putting relatively small items.
+      Put *item* into the queue.  This method may block if the underlying
+      pipe's buffer is full.
 
 
 .. class:: JoinableQueue([maxsize])
@@ -1321,9 +1319,7 @@ Connection objects are usually created using
 
       The object must be picklable.  Very large pickles (approximately 32 MiB+,
       though it depends on the OS) may raise a :exc:`ValueError` exception.
-
-      This method may block if the underlying connection's buffer is full,
-      even when sending relatively small messages.
+      This method may block if the underlying connection's buffer is full.
 
    .. method:: recv()
 
@@ -1360,10 +1356,8 @@ Connection objects are usually created using
       If *offset* is given then data is read from that position in *buf*.  If
       *size* is given then that many bytes will be read from *buf*.  Very large
       buffers (approximately 32 MiB+, though it depends on the OS) may raise a
-      :exc:`ValueError` exception.
-
-      This method may block if the underlying connection's buffer is full,
-      even when sending relatively small messages.
+      :exc:`ValueError` exception.  This method may block if the underlying
+      connection's buffer is full.
 
    .. method:: recv_bytes([maxlength])
 
