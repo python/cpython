@@ -2563,7 +2563,6 @@ _PyLong_Format(PyObject *obj, int base)
     PyObject *str;
     int err;
     if (base == 10) {
-        // Fast-path for exact integers
         int overflow = 0;
         long long value = PyLong_AsLongLongAndOverflow(obj, &overflow);
         if (!overflow) {
@@ -2592,7 +2591,6 @@ _PyLong_FormatWriter(_PyUnicodeWriter *writer,
     assert(PyLong_Check(obj));
 
     if (base == 10) {
-        // Fast-path for decimal and exact integers
         int overflow = 0;
         long long value = PyLong_AsLongLongAndOverflow(obj, &overflow);
         if (!overflow) {
