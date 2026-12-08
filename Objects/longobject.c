@@ -5053,8 +5053,7 @@ long_pow(PyObject *v, PyObject *w, PyObject *x)
             temp = (PyLongObject *)_PyLong_Copy(c);
             if (temp == NULL)
                 goto Error;
-            Py_SETREF(c, temp);
-            temp = NULL;
+            Py_MOVEREF(c, temp);
             _PyLong_Negate(&c);
             if (c == NULL)
                 goto Error;
@@ -5073,8 +5072,7 @@ long_pow(PyObject *v, PyObject *w, PyObject *x)
             temp = (PyLongObject *)_PyLong_Copy(b);
             if (temp == NULL)
                 goto Error;
-            Py_SETREF(b, temp);
-            temp = NULL;
+            Py_MOVEREF(b, temp);
             _PyLong_Negate(&b);
             if (b == NULL)
                 goto Error;
@@ -5082,8 +5080,7 @@ long_pow(PyObject *v, PyObject *w, PyObject *x)
             temp = long_invmod(a, c);
             if (temp == NULL)
                 goto Error;
-            Py_SETREF(a, temp);
-            temp = NULL;
+            Py_MOVEREF(a, temp);
         }
 
         /* Reduce base by modulus in some cases:
@@ -5098,8 +5095,7 @@ long_pow(PyObject *v, PyObject *w, PyObject *x)
         if (_PyLong_IsNegative(a) || _PyLong_DigitCount(a) > _PyLong_DigitCount(c)) {
             if (l_mod(a, c, &temp) < 0)
                 goto Error;
-            Py_SETREF(a, temp);
-            temp = NULL;
+            Py_MOVEREF(a, temp);
         }
     }
 
@@ -5251,8 +5247,7 @@ long_pow(PyObject *v, PyObject *w, PyObject *x)
         temp = long_sub(z, c);
         if (temp == NULL)
             goto Error;
-        Py_SETREF(z, temp);
-        temp = NULL;
+        Py_MOVEREF(z, temp);
     }
     goto Done;
 

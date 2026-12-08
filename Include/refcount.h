@@ -597,6 +597,84 @@ static inline Py_ALWAYS_INLINE void Py_DECREF(PyObject *op)
     } while (0)
 #endif
 
+/* Safely decref `dst`, set `dst` to `src`, and set `src` to NULL.
+ *
+ * For example, Py_MOVEREF(dst, src) corresponds roughly to:
+ *
+ *     old_dst = dst;
+ *     dst = src;
+ *     src = NULL;
+ *     Py_DECREF(old_dst);
+ *
+ * See Py_SETREF() for notes on the implementation.
+ */
+#ifdef _Py_TYPEOF
+#define Py_MOVEREF(dst, src) \
+    do { \
+        _Py_TYPEOF(&(src)) _tmp_src_ptr = &(src); \
+        _Py_TYPEOF(&(dst)) _tmp_dst_ptr = &(dst); \
+        _Py_TYPEOF(dst) _tmp_old_dst = (*_tmp_dst_ptr); \
+        *_tmp_dst_ptr = *_tmp_src_ptr; \
+        *_tmp_src_ptr = _Py_NULL; \
+        Py_DECREF(_PyObject_CAST(_tmp_old_dst)); \
+    } while (0)
+#elif defined(__cplusplus) && (__cplusplus >= 201103L ||  _MSVC_LANG >= 201103L)
+#define Py_MOVEREF(dst, src) \
+    do { \
+        auto _tmp_src_ptr = &(src); \
+        auto _tmp_dst_ptr = &(dst); \
+        auto _tmp_old_dst = (*_tmp_dst_ptr); \
+        *_tmp_dst_ptr = *_tmp_src_ptr; \
+        *_tmp_src_ptr = _Py_NULL; \
+        Py_DECREF(_PyObject_CAST(_tmp_old_dst)); \
+    } while (0)
+#else
+#define Py_MOVEREF(dst, src) \
+    do { \
+        PyObject **_tmp_src_ptr = _Py_CAST(PyObject**, &(src)); \
+        PyObject **_tmp_dst_ptr = _Py_CAST(PyObject**, &(dst)); \
+        PyObject *_tmp_old_dst; \
+        memcpy(&_tmp_old_dst, _tmp_dst_ptr, sizeof(PyObject*)); \
+        memcpy(_tmp_dst_ptr, _tmp_src_ptr, sizeof(PyObject*)); \
+        *_tmp_src_ptr = _Py_NULL; \
+        Py_DECREF(_tmp_old_dst); \
+    } while (0)
+#endif
+
+// Py_XMOVEREF(): Similar to Py_MOVEREF(), but dst can be NULL.
+#ifdef _Py_TYPEOF
+#define Py_XMOVEREF(dst, src) \
+    do { \
+        _Py_TYPEOF(&(src)) _tmp_src_ptr = &(src); \
+        _Py_TYPEOF(&(dst)) _tmp_dst_ptr = &(dst); \
+        _Py_TYPEOF(dst) _tmp_old_dst = (*_tmp_dst_ptr); \
+        *_tmp_dst_ptr = *_tmp_src_ptr; \
+        *_tmp_src_ptr = _Py_NULL; \
+        Py_XDECREF(_PyObject_CAST(_tmp_old_dst)); \
+    } while (0)
+#elif defined(__cplusplus) && (__cplusplus >= 201103L ||  _MSVC_LANG >= 201103L)
+#define Py_XMOVEREF(dst, src) \
+    do { \
+        auto _tmp_src_ptr = &(src); \
+        auto _tmp_dst_ptr = &(dst); \
+        auto _tmp_old_dst = (*_tmp_dst_ptr); \
+        *_tmp_dst_ptr = *_tmp_src_ptr; \
+        *_tmp_src_ptr = _Py_NULL; \
+        Py_XDECREF(_PyObject_CAST(_tmp_old_dst)); \
+    } while (0)
+#else
+#define Py_XMOVEREF(dst, src) \
+    do { \
+        PyObject **_tmp_src_ptr = _Py_CAST(PyObject**, &(src)); \
+        PyObject **_tmp_dst_ptr = _Py_CAST(PyObject**, &(dst)); \
+        PyObject *_tmp_old_dst; \
+        memcpy(&_tmp_old_dst, _tmp_dst_ptr, sizeof(PyObject*)); \
+        memcpy(_tmp_dst_ptr, _tmp_src_ptr, sizeof(PyObject*)); \
+        *_tmp_src_ptr = _Py_NULL; \
+        Py_XDECREF(_tmp_old_dst); \
+    } while (0)
+#endif
+
 
 /* Function to use in case the object pointer can be NULL: */
 static inline void Py_XINCREF(PyObject *op)

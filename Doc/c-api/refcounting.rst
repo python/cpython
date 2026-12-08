@@ -215,6 +215,8 @@ of Python objects.
    of *dst* getting torn down no longer believes *dst* points
    to a valid object.
 
+   See also :macro:`Py_MOVEREF` and :macro:`Py_CLEAR` macros.
+
    .. versionadded:: 3.6
 
    .. versionchanged:: 3.12
@@ -227,8 +229,42 @@ of Python objects.
    Variant of :c:macro:`Py_SETREF` macro that uses :c:func:`Py_XDECREF` instead
    of :c:func:`Py_DECREF`.
 
+   See also :macro:`Py_XMOVEREF` and :macro:`Py_CLEAR` macros.
+
    .. versionadded:: 3.6
 
    .. versionchanged:: 3.12
       The macro arguments are now only evaluated once. If an argument has side
       effects, these are no longer duplicated.
+
+
+.. c:macro:: Py_MOVEREF(dst, src)
+
+   Macro safely releasing a :term:`strong reference` to object *dst*,
+   setting *dst* to *src*, and setting *src* to ``NULLL``.
+
+   For example, ``Py_MOVEREF(dst, src)`` corresponds roughly to::
+
+       old_dst = dst;
+       dst = src;
+       src = NULL;
+       Py_DECREF(old_dst);
+
+   That arranges to set *dst* to *src* and set *src* to ``NULL`` *before*
+   releasing the reference to the old value of *dst*, so that any code
+   triggered as a side-effect of *dst* getting torn down no longer believes
+   *dst* or *src* points to a valid object.
+
+   See also :macro:`Py_SETREF` and :macro:`Py_CLEAR` macros.
+
+   .. versionadded:: next
+
+
+.. c:macro:: Py_XMOVEREF(dst, src)
+
+   Variant of :c:macro:`Py_MOVEREF` macro that uses :c:func:`Py_XDECREF`
+   instead of :c:func:`Py_DECREF`: *dst* can be ``NULL``.
+
+   See also :macro:`Py_XSETREF` and :macro:`Py_CLEAR` macros.
+
+   .. versionadded:: next

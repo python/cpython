@@ -1642,6 +1642,11 @@ New features
 * Add :c:func:`Py_HashBuffer` to the limited C API.
   (Contributed by Victor Stinner in :gh:`148233`.)
 
+* Add new :c:macro:`Py_MOVEREF` and :c:macro:`Py_XMOVEREF` macros to safely
+  releasing a :term:`strong reference` to object *dst*, setting *dst* to *src*,
+  and setting *src* to ``NULLL``.
+  (Contributed by Victor Stinner in :gh:`163341`.)
+
 * Add a new :ref:`PyListBuilder <pylistbuilder>` API to the limited C API
   to create a :class:`list` object.
   On the free-threaded build, it's more efficient than the ``PyList`` C

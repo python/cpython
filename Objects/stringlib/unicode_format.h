@@ -826,8 +826,7 @@ output_markup(SubString *field_name, SubString *format_spec,
             goto done;
 
         /* do the assignment, transferring ownership: fieldobj = tmp */
-        Py_SETREF(fieldobj, tmp);
-        tmp = NULL;
+        Py_MOVEREF(fieldobj, tmp);
     }
 
     /* if needed, recursively compute the format_spec */
