@@ -1,1 +1,1 @@
-Speed up `json.dumps()` for a :class:`str` requiring no escapes.
+Speed up :func:`json.dumps` for a :class:`str` requiring no escapes.
