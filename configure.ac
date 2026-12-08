@@ -4849,7 +4849,7 @@ dnl hence CPPFLAGS instead of CFLAGS.
            [ac_cv_lib_sqlite3_sqlite3_changes64=no])
       ])
       AS_VAR_IF([ac_cv_lib_sqlite3_sqlite3_changes64], [yes], [
-        AC_DEFINE([_PY_SQLITE_HAVE_CHANGES64], [1],
+        AC_DEFINE([_Py_SQLITE_HAVE_CHANGES64], [1],
           [Define to 1 if you have a usable 'sqlite3_changes64' function.])
       ])
     ], [

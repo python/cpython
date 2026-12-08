@@ -1822,7 +1822,7 @@ pysqlite_connection_get_changes(PyObject *op, void *Py_UNUSED(closure))
     if (!pysqlite_check_connection(self)) {
         return NULL;
     }
-#ifdef _PY_SQLITE_HAVE_CHANGES64
+#ifdef _Py_SQLITE_HAVE_CHANGES64
     return PyLong_FromLongLong(sqlite3_changes64(self->db));
 #else
     return PyLong_FromLong(sqlite3_changes(self->db));

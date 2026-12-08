@@ -2027,9 +2027,6 @@
 /* Maximum length in bytes of a thread name */
 #undef _PYTHREAD_NAME_MAXLEN
 
-/* Define to 1 if you have a usable 'sqlite3_changes64' function. */
-#undef _PY_SQLITE_HAVE_CHANGES64
-
 /* Defined if _Complex C type can be used with libffi. */
 #undef _Py_FFI_SUPPORT_C_COMPLEX
 
@@ -2182,6 +2179,9 @@
 
 /* Thread stack size set by the linker (in bytes). */
 #undef _Py_LINKER_THREAD_STACK_SIZE
+
+/* Define to 1 if you have a usable 'sqlite3_changes64' function. */
+#undef _Py_SQLITE_HAVE_CHANGES64
 
 /* Define to 1 if the machine stack grows down (default); 0 if it grows up. */
 #undef _Py_STACK_GROWS_DOWN

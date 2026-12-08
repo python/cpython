@@ -18396,7 +18396,7 @@ printf "%s\n" "$ac_cv_lib_sqlite3_sqlite3_changes64" >&6; }
 then :
 
 
-printf "%s\n" "#define _PY_SQLITE_HAVE_CHANGES64 1" >>confdefs.h
+printf "%s\n" "#define _Py_SQLITE_HAVE_CHANGES64 1" >>confdefs.h
 
 
 fi
