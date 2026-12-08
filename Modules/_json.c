@@ -165,8 +165,22 @@ ascii_escape_size(const void *input, int kind, Py_ssize_t input_chars)
     Py_ssize_t i;
     Py_ssize_t output_size;
 
+    /* Find the first character that needs escaping */
+    for (i = 0; i < input_chars; i++) {
+        Py_UCS4 c = PyUnicode_READ(kind, input, i);
+        if (!S_CHAR(c)) {
+            goto found;
+        }
+    }
+
+found:
+    if (i > PY_SSIZE_T_MAX - 2) {
+        PyErr_SetString(PyExc_OverflowError, "string is too long to escape");
+        return -1;
+    }
+
     /* Compute the output size */
-    for (i = 0, output_size = 2; i < input_chars; i++) {
+    for (output_size = i + 2; i < input_chars; i++) {
         Py_UCS4 c = PyUnicode_READ(kind, input, i);
         Py_ssize_t d;
         if (S_CHAR(c)) {
@@ -282,8 +296,27 @@ escape_size(const void *input, int kind, Py_ssize_t input_chars)
     Py_ssize_t i;
     Py_ssize_t output_size;
 
+    /* Find the first character that needs escaping */
+    for (i = 0; i < input_chars; i++) {
+        Py_UCS4 c = PyUnicode_READ(kind, input, i);
+        switch (c) {
+        case '\\': case '"': case '\b': case '\f':
+        case '\n': case '\r': case '\t':
+            goto found;
+        default:
+            if (c <= 0x1f)
+                goto found;
+        }
+    }
+
+found:
+    if (i > PY_SSIZE_T_MAX - 2) {
+        PyErr_SetString(PyExc_OverflowError, "string is too long to escape");
+        return -1;
+    }
+
     /* Compute the output size */
-    for (i = 0, output_size = 2; i < input_chars; i++) {
+    for (output_size = i + 2; i < input_chars; i++) {
         Py_UCS4 c = PyUnicode_READ(kind, input, i);
         Py_ssize_t d;
         switch (c) {
