@@ -2023,7 +2023,7 @@ rem1(PyLongObject *a, digit n)
 }
 
 #ifdef WITH_PYLONG_MODULE
-/* asymptotically faster long_to_decimal_string, using _pylong.py */
+/* asymptotically faster long_repr(), using _pylong.py */
 static int
 pylong_int_to_decimal_string(PyObject *aa,
                              PyObject **p_output,
@@ -2096,7 +2096,7 @@ long_to_decimal_string_internal(PyObject *aa,
                                 PyBytesWriter *bytes_writer,
                                 char **bytes_str)
 {
-    PyLongObject *scratch, *a;
+    PyLongObject *scratch;
     PyObject *str = NULL;
     Py_ssize_t size, strlen, size_a, i, j;
     digit *pout, *pin, rem, tenpow;
@@ -2106,11 +2106,11 @@ long_to_decimal_string_internal(PyObject *aa,
     // writer or bytes_writer can be used, but not both at the same time.
     assert(!(writer != NULL && bytes_writer != NULL));
 
-    a = (PyLongObject *)aa;
-    if (a == NULL || !PyLong_Check(a)) {
+    if (aa == NULL || !PyLong_Check(aa)) {
         PyErr_BadInternalCall();
         return -1;
     }
+    PyLongObject *a = (PyLongObject *)aa;
     size_a = _PyLong_DigitCount(a);
     negative = _PyLong_IsNegative(a);
 
@@ -2371,24 +2371,25 @@ format_writer_longlong(_PyUnicodeWriter *writer, long long value)
     return _PyUnicodeWriter_WriteASCIIString(writer, p, len);
 }
 
+// Format to decimal
 static PyObject *
-long_to_decimal_string(PyObject *aa)
+long_repr(PyObject *aa)
 {
-    if (PyLong_Check(aa)) {
-        // Fast-path for exact integers
-        int overflow = 0;
-        long long value = PyLong_AsLongLongAndOverflow(aa, &overflow);
-        if (!overflow) {
-            return format_longlong(value);
-        }
-        // type(obj) is int, PyLong_AsLongLongAndOverflow() cannot raise
-        // an exception.
-        assert(!PyErr_Occurred());
+    assert(PyLong_Check(aa));
+
+    int overflow = 0;
+    long long value = PyLong_AsLongLongAndOverflow(aa, &overflow);
+    if (!overflow) {
+        return format_longlong(value);
     }
+    // type(obj) is int, PyLong_AsLongLongAndOverflow() cannot raise
+    // an exception.
+    assert(!PyErr_Occurred());
 
     PyObject *v;
-    if (long_to_decimal_string_internal(aa, &v, NULL, NULL, NULL) == -1)
+    if (long_to_decimal_string_internal(aa, &v, NULL, NULL, NULL) == -1) {
         return NULL;
+    }
     return v;
 }
 
@@ -2402,7 +2403,7 @@ long_format_binary(PyObject *aa, int base, int alternate,
                    PyObject **p_output, _PyUnicodeWriter *writer,
                    PyBytesWriter *bytes_writer, char **bytes_str)
 {
-    PyLongObject *a = (PyLongObject *)aa;
+    PyLongObject *a = _PyLong_CAST(aa);
     PyObject *v = NULL;
     Py_ssize_t sz;
     Py_ssize_t size_a;
@@ -2569,20 +2570,20 @@ long_format_binary(PyObject *aa, int base, int alternate,
 PyObject *
 _PyLong_Format(PyObject *obj, int base)
 {
+    assert(PyLong_Check(obj));
+
     PyObject *str;
     int err;
     if (base == 10) {
-        if (PyLong_Check(obj)) {
-            // Fast-path for exact integers
-            int overflow = 0;
-            long long value = PyLong_AsLongLongAndOverflow(obj, &overflow);
-            if (!overflow) {
-                return format_longlong(value);
-            }
-            // type(obj) is int, PyLong_AsLongLongAndOverflow() cannot raise
-            // an exception.
-            assert(!PyErr_Occurred());
+        // Fast-path for exact integers
+        int overflow = 0;
+        long long value = PyLong_AsLongLongAndOverflow(obj, &overflow);
+        if (!overflow) {
+            return format_longlong(value);
         }
+        // type(obj) is int, PyLong_AsLongLongAndOverflow() cannot raise
+        // an exception.
+        assert(!PyErr_Occurred());
 
         err = long_to_decimal_string_internal(obj, &str, NULL, NULL, NULL);
     }
@@ -2600,19 +2601,18 @@ _PyLong_FormatWriter(_PyUnicodeWriter *writer,
                      int base, int alternate)
 {
     assert(writer != NULL);
+    assert(PyLong_Check(obj));
 
     if (base == 10) {
-        if (PyLong_Check(obj)) {
-            // Fast-path for decimal and exact integers
-            int overflow = 0;
-            long long value = PyLong_AsLongLongAndOverflow(obj, &overflow);
-            if (!overflow) {
-                return format_writer_longlong(writer, value);
-            }
-            // type(obj) is int, PyLong_AsLongLongAndOverflow() cannot raise
-            // an exception.
-            assert(!PyErr_Occurred());
+        // Fast-path for decimal and exact integers
+        int overflow = 0;
+        long long value = PyLong_AsLongLongAndOverflow(obj, &overflow);
+        if (!overflow) {
+            return format_writer_longlong(writer, value);
         }
+        // type(obj) is int, PyLong_AsLongLongAndOverflow() cannot raise
+        // an exception.
+        assert(!PyErr_Occurred());
 
         return long_to_decimal_string_internal(obj, NULL, writer,
                                                NULL, NULL);
@@ -2629,6 +2629,7 @@ _PyLong_FormatBytesWriter(PyBytesWriter *writer, char *str,
                           int base, int alternate)
 {
     assert(writer != NULL);
+    assert(PyLong_Check(obj));
 
     char *str2;
     int res;
@@ -6789,7 +6790,7 @@ PyTypeObject PyLong_Type = {
     0,                                          /* tp_getattr */
     0,                                          /* tp_setattr */
     0,                                          /* tp_as_async */
-    long_to_decimal_string,                     /* tp_repr */
+    long_repr,                                  /* tp_repr */
     &long_as_number,                            /* tp_as_number */
     0,                                          /* tp_as_sequence */
     0,                                          /* tp_as_mapping */
