@@ -575,6 +575,7 @@ class CAPITest(unittest.TestCase):
         # truncated string
         check_format('abc',
                      b'%.3s', b'abcdef')
+        check_format('', b'%.0s', b'abcdef')
         check_format('abc[',
                      b'%.6s', 'abc[\u20ac]'.encode('utf8'))
         check_format('abc[\u20ac',
@@ -620,6 +621,7 @@ class CAPITest(unittest.TestCase):
         check_format('\u20acAB',
                      b'%.3V', '\u20acABCDEF', None)
         check_format('', b'%.0V', 'abc', None)
+        check_format('', b'%.0V', None, b'abc')
         check_format('abc[',
                      b'%.6V', None, 'abc[\u20ac]'.encode('utf8'))
         check_format('abc[\u20ac',
@@ -836,6 +838,7 @@ class CAPITest(unittest.TestCase):
                      b'%.1ls', c_wchar_p('\U0001f4bb+\U0001f40d'))
         check_format('\U0001f4bb+' if sizeof(c_wchar) > 2 else '\U0001f4bb',
                      b'%.2ls', c_wchar_p('\U0001f4bb+\U0001f40d'))
+        check_format('', b'%.0ls', c_wchar_p('abc'))
 
         # test %lV
         check_format('abc',
@@ -858,6 +861,7 @@ class CAPITest(unittest.TestCase):
                      b'%.1lV', None, c_wchar_p('\U0001f4bb+\U0001f40d'))
         check_format('\U0001f4bb+' if sizeof(c_wchar) > 2 else '\U0001f4bb',
                      b'%.2lV', None, c_wchar_p('\U0001f4bb+\U0001f40d'))
+        check_format('', b'%.0lV', None, c_wchar_p('abc'))
 
         # test %T
         check_format('type: str',
