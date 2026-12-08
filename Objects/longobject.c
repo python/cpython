@@ -2315,9 +2315,9 @@ long_to_decimal_string_internal(PyObject *aa,
 }
 
 // Format a C long long as decimal.
-// See also long_format_writer_longlong().
+// See also format_writer_longlong().
 static PyObject*
-long_format_longlong(long long value)
+format_longlong(long long value)
 {
     char buffer[_Py_MAX_INTMAX_CHARS];
     char *p = buffer + sizeof(buffer);
@@ -2343,9 +2343,9 @@ long_format_longlong(long long value)
     return _PyUnicode_FromASCII(p, len);
 }
 
-// Similar to long_format_longlong(), but write directly into writer.
+// Similar to format_longlong(), but write directly into writer.
 static int
-long_format_writer_longlong(_PyUnicodeWriter *writer, long long value)
+format_writer_longlong(_PyUnicodeWriter *writer, long long value)
 {
     char buffer[_Py_MAX_INTMAX_CHARS];
     char *p = buffer + sizeof(buffer);
@@ -2379,10 +2379,10 @@ long_to_decimal_string(PyObject *aa)
         int overflow = 0;
         long long value = PyLong_AsLongLongAndOverflow(aa, &overflow);
         if (!overflow) {
-            return long_format_longlong(value);
+            return format_longlong(value);
         }
-        // type(obj) is int, PyLong_AsLongLongAndOverflow() must not
-        // raise an exception.
+        // type(obj) is int, PyLong_AsLongLongAndOverflow() cannot raise
+        // an exception.
         assert(!PyErr_Occurred());
     }
 
@@ -2577,10 +2577,10 @@ _PyLong_Format(PyObject *obj, int base)
             int overflow = 0;
             long long value = PyLong_AsLongLongAndOverflow(obj, &overflow);
             if (!overflow) {
-                return long_format_longlong(value);
+                return format_longlong(value);
             }
-            // type(obj) is int, PyLong_AsLongLongAndOverflow() must not
-            // raise an exception.
+            // type(obj) is int, PyLong_AsLongLongAndOverflow() cannot raise
+            // an exception.
             assert(!PyErr_Occurred());
         }
 
@@ -2607,10 +2607,10 @@ _PyLong_FormatWriter(_PyUnicodeWriter *writer,
             int overflow = 0;
             long long value = PyLong_AsLongLongAndOverflow(obj, &overflow);
             if (!overflow) {
-                return long_format_writer_longlong(writer, value);
+                return format_writer_longlong(writer, value);
             }
-            // type(obj) is int, PyLong_AsLongLongAndOverflow() must not
-            // raise an exception.
+            // type(obj) is int, PyLong_AsLongLongAndOverflow() cannot raise
+            // an exception.
             assert(!PyErr_Occurred());
         }
 
