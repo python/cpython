@@ -425,6 +425,25 @@ if sys.platform.startswith("win"):
     def _rmtree(path):
         from test.support import _force_run
 
+        def _unlink_inner(filename):
+            try:
+                _force_run(filename, os.unlink, filename)
+            except PermissionError as exc:
+                if exc.winerror != _winapi.ERROR_ACCESS_DENIED:
+                    raise
+
+                # The emulation cache can keep an image mapped after its
+                # subprocess has exited.
+                for _ in support.sleeping_retry(1.0, max_delay=0.1, error=False):
+                    try:
+                        os.unlink(filename)
+                    except PermissionError as retry_exc:
+                        if retry_exc.winerror != _winapi.ERROR_ACCESS_DENIED:
+                            raise
+                    else:
+                        return
+                raise
+
         def _rmtree_inner(path):
             for name in _force_run(path, os.listdir, path):
                 fullname = os.path.join(path, name)
@@ -442,7 +461,7 @@ if sys.platform.startswith("win"):
                         _waitfor(_rmtree_inner, fullname, waitall=True)
                     _force_run(fullname, os.rmdir, fullname)
                 else:
-                    _force_run(fullname, os.unlink, fullname)
+                    _unlink_inner(fullname)
         _waitfor(_rmtree_inner, path, waitall=True)
         _waitfor(lambda p: _force_run(p, os.rmdir, p), path)
 
