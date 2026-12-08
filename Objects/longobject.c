@@ -2511,17 +2511,59 @@ _PyLong_Format(PyObject *obj, int base)
     return str;
 }
 
+static int
+long_format_decimal_longlong(_PyUnicodeWriter *writer, long long value)
+{
+    char buffer[_Py_MAX_INTMAX_CHARS];
+    char *p = buffer + sizeof(buffer);
+    if (value < 0) {
+        unsigned long long n = (unsigned long long)(-(value + 1)) + 1;
+        do {
+            *--p = '0' + (n % 10);
+            n /= 10;
+        } while (n);
+        *--p = '-';
+    }
+    else {
+        unsigned long long n = (unsigned long long)value;
+        do {
+            *--p = '0' + (n % 10);
+            n /= 10;
+        } while (n);
+    }
+    assert(p >= buffer);  // Make sure that sizeof(buffer) was big enough
+
+    Py_ssize_t len = (buffer + sizeof(buffer)) - p;
+    return _PyUnicodeWriter_WriteASCIIString(writer, p, len);
+}
+
 int
 _PyLong_FormatWriter(_PyUnicodeWriter *writer,
                      PyObject *obj,
                      int base, int alternate)
 {
-    if (base == 10)
+    assert(writer != NULL);
+
+    if (base == 10) {
+        if (PyLong_CheckExact(obj)) {
+            // Fast-path for decimal and exact integers
+            int overflow = 0;
+            long long value = PyLong_AsLongLongAndOverflow(obj, &overflow);
+            if (!overflow) {
+                return long_format_decimal_longlong(writer, value);
+            }
+            // type(obj) is int, PyLong_AsLongLongAndOverflow() must not
+            // raise an exception.
+            assert(!PyErr_Occurred());
+        }
+
         return long_to_decimal_string_internal(obj, NULL, writer,
                                                NULL, NULL);
-    else
+    }
+    else {
         return long_format_binary(obj, base, alternate, NULL, writer,
                                   NULL, NULL);
+    }
 }
 
 char*

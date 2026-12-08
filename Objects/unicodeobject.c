@@ -2563,12 +2563,6 @@ PyUnicode_AsUCS4Copy(PyObject *string)
     return as_ucs4(string, NULL, 0, 1);
 }
 
-/* maximum number of characters required for output of %jo or %jd or %p.
-   We need at most ceil(log8(256)*sizeof(intmax_t)) digits,
-   plus 1 for the sign, plus 2 for the 0x prefix (for %p),
-   plus 1 for the terminal NUL. */
-#define MAX_INTMAX_CHARS (5 + (sizeof(intmax_t)*8-1) / 3)
-
 static int
 unicode_fromformat_write_str(_PyUnicodeWriter *writer, PyObject *str,
                              Py_ssize_t width, Py_ssize_t precision, int flags)
@@ -2831,7 +2825,7 @@ unicode_fromformat_arg(_PyUnicodeWriter *writer,
     case 'd': case 'i':
     case 'o': case 'u': case 'x': case 'X':
     {
-        char buffer[MAX_INTMAX_CHARS];
+        char buffer[_Py_MAX_INTMAX_CHARS];
 
         // Fill buffer using sprinf, with one of many possible format
         // strings, like "%llX" for `long long` in hexadecimal.
@@ -2918,7 +2912,7 @@ unicode_fromformat_arg(_PyUnicodeWriter *writer,
 
     case 'p':
     {
-        char number[MAX_INTMAX_CHARS];
+        char number[_Py_MAX_INTMAX_CHARS];
 
         len = sprintf(number, "%p", va_arg(*vargs, void*));
         assert(len >= 0);
