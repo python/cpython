@@ -136,8 +136,13 @@ _PyMutex_LockTimed(PyMutex *m, PyTime_t timeout, _PyLockFlags flags)
             continue;
         }
 
-        if (!(v & _Py_HAS_PARKED) && spin_count < MAX_SPIN_COUNT) {
-            // Spin for a bit.
+        if (spin_count < MAX_SPIN_COUNT) {
+            // Yield for a bit before parking, also if there are parked
+            // threads. `v` is not reloaded: this is a backoff, the lock is
+            // looked at again once it is over. Spinning threads keep the
+            // lock busy while a woken thread is on its way. They do not set
+            // _Py_WOKEN: an unlock would then not wake up a waiter although
+            // the spinning thread is not ready to take the lock.
             _Py_yield();
             spin_count++;
             continue;
@@ -189,6 +194,7 @@ _PyMutex_LockTimed(PyMutex *m, PyTime_t timeout, _PyLockFlags flags)
         if (ret == Py_PARK_OK) {
             woken = 1;
             clear_woken = !entry.handed_off;
+            spin_count = 0;
             if (entry.handed_off) {
                 // We own the lock now. thread.Lock allows other threads
                 // to concurrently release the lock so we cannot assert that
