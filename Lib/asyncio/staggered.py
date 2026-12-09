@@ -6,6 +6,7 @@ import contextlib
 
 from . import locks
 from . import taskgroups
+from . import tasks
 from . import timeouts
 
 
@@ -64,6 +65,15 @@ async def staggered_race(coro_fns, delay, *, loop=None):
     winner_result = None
     winner_index = None
     exceptions = []
+    running_tasks = set()
+
+    def start_task(tg, previous_failed):
+        task = tg.create_task(
+            run_one_coro(tg, previous_failed),
+            eager_start=False,
+        )
+        running_tasks.add(task)
+        task.add_done_callback(running_tasks.discard)
 
     async def run_one_coro(tg, previous_failed) -> None:
         # Wait for the previous task to finish, or for delay seconds
@@ -78,7 +88,7 @@ async def staggered_race(coro_fns, delay, *, loop=None):
             return
         # Start task that will run the next coroutine
         this_failed = locks.Event()
-        tg.create_task(run_one_coro(tg, this_failed), eager_start=False)
+        start_task(tg, this_failed)
         # Prepare place to put this coroutine's exceptions if not won
         exceptions.append(None)
         assert len(exceptions) == this_index + 1
@@ -96,14 +106,17 @@ async def staggered_race(coro_fns, delay, *, loop=None):
             assert winner_index is None
             winner_index = this_index
             winner_result = result
-            # Cancel all other tasks. The current task is cancelled as well,
-            # which is harmless: there is no await after this point, and
-            # cancelled tasks are ignored by the task group.
-            tg.cancel()
+            # Cancel the other tasks. Don't use tg.cancel(): it also cancels
+            # the calling task, and if that task is already being cancelled
+            # the task group re-raises CancelledError and loses the winner.
+            current_task = tasks.current_task()
+            for t in running_tasks:
+                if t is not current_task:
+                    t.cancel()
 
     try:
         async with taskgroups.TaskGroup() as tg:
-            tg.create_task(run_one_coro(tg, None), eager_start=False)
+            start_task(tg, None)
         return winner_result, winner_index, exceptions
     finally:
         del exceptions
