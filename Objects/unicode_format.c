@@ -276,7 +276,7 @@ _PyUnicode_FormatLong(PyObject *val, int alt, int prec, int type)
     }
 
     /* Fix up case for hex conversions. */
-    if (type == 'X' && base > 10) {
+    if (type == 'X') {
         if (PyUnicode_Check(result)) {
             // PyNumber_ToBase(base=16) cannot return a singleton string:
             // it always create a new fresh string object starting with "0x"
