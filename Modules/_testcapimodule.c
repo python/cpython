@@ -3613,26 +3613,20 @@ _testcapi_exec(PyObject *m)
     if (PyType_Ready(&_HashInheritanceTester_Type) < 0) {
         return -1;
     }
-    if (PyType_Ready(&matmulType) < 0)
-        return -1;
-    Py_INCREF(&matmulType);
-    PyModule_AddObject(m, "matmulType", (PyObject *)&matmulType);
-    if (PyType_Ready(&ipowType) < 0) {
+    if (PyModule_AddType(m, &matmulType) < 0) {
         return -1;
     }
-    Py_INCREF(&ipowType);
-    PyModule_AddObject(m, "ipowType", (PyObject *)&ipowType);
-
-    if (PyType_Ready(&awaitType) < 0)
+    if (PyModule_AddType(m, &ipowType) < 0) {
         return -1;
-    Py_INCREF(&awaitType);
-    PyModule_AddObject(m, "awaitType", (PyObject *)&awaitType);
+    }
+    if (PyModule_AddType(m, &awaitType) < 0) {
+        return -1;
+    }
 
     MyList_Type.tp_base = &PyList_Type;
-    if (PyType_Ready(&MyList_Type) < 0)
+    if (PyModule_AddType(m, &MyList_Type) < 0) {
         return -1;
-    Py_INCREF(&MyList_Type);
-    PyModule_AddObject(m, "MyList", (PyObject *)&MyList_Type);
+    }
 
     MyListDictSubclass_Type.tp_base = &PyList_Type;
     if (MyListDictSubclass_Type.tp_dict == NULL) {
@@ -3656,30 +3650,21 @@ _testcapi_exec(PyObject *m)
         return -1;
     }
 
-    if (PyType_Ready(&GenericAlias_Type) < 0)
+    if (PyModule_AddType(m, &GenericAlias_Type) < 0) {
         return -1;
-    Py_INCREF(&GenericAlias_Type);
-    PyModule_AddObject(m, "GenericAlias", (PyObject *)&GenericAlias_Type);
-
-    if (PyType_Ready(&Generic_Type) < 0)
+    }
+    if (PyModule_AddType(m, &Generic_Type) < 0) {
         return -1;
-    Py_INCREF(&Generic_Type);
-    PyModule_AddObject(m, "Generic", (PyObject *)&Generic_Type);
-
-    if (PyType_Ready(&MethInstance_Type) < 0)
+    }
+    if (PyModule_AddType(m, &MethInstance_Type) < 0) {
         return -1;
-    Py_INCREF(&MethInstance_Type);
-    PyModule_AddObject(m, "MethInstance", (PyObject *)&MethInstance_Type);
-
-    if (PyType_Ready(&MethClass_Type) < 0)
+    }
+    if (PyModule_AddType(m, &MethClass_Type) < 0) {
         return -1;
-    Py_INCREF(&MethClass_Type);
-    PyModule_AddObject(m, "MethClass", (PyObject *)&MethClass_Type);
-
-    if (PyType_Ready(&MethStatic_Type) < 0)
+    }
+    if (PyModule_AddType(m, &MethStatic_Type) < 0) {
         return -1;
-    Py_INCREF(&MethStatic_Type);
-    PyModule_AddObject(m, "MethStatic", (PyObject *)&MethStatic_Type);
+    }
 
     if (PyModule_Add(m, "CHAR_MAX", PyLong_FromLong(CHAR_MAX)) < 0) {
         return -1;
@@ -3815,13 +3800,9 @@ _testcapi_exec(PyObject *m)
         return -1;
     }
 
-    if (PyType_Ready(&ContainerNoGC_type) < 0) {
+    if (PyModule_AddType(m, &ContainerNoGC_type) < 0) {
         return -1;
     }
-    Py_INCREF(&ContainerNoGC_type);
-    if (PyModule_AddObject(m, "ContainerNoGC",
-                           (PyObject *) &ContainerNoGC_type) < 0)
-        return -1;
 
     PyObject *manual_heap_type = create_manual_heap_type();
     if (manual_heap_type == NULL) {
