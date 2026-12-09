@@ -26,7 +26,7 @@ multitasking). Here's an overview:
    * - Waits on many network connections, or needs cancellation and timeouts
      - :mod:`asyncio`
      - :mod:`asyncio`
-   * - CPU-bound work in :term:`native code` that releases the
+   * - :term:`CPU-bound` work in :term:`native code` that releases the
        :term:`global interpreter lock`
      - Threads
      - Threads
