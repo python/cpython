@@ -134,6 +134,30 @@ class FinalizationTest(unittest.TestCase):
         self.assertEqual(len(resurrected), 1)
         self.assertIsInstance(resurrected[0].gi_code, types.CodeType)
 
+    def test_generator_resurrect_weakref(self):
+        # gh-59139: weak references to a generator must not be cleared
+        # if the generator is resurrected by its finalizer.
+        resurrected = []
+        callbacks = []
+
+        def gen():
+            try:
+                yield
+            finally:
+                resurrected.append(sys._getframe().f_generator)
+
+        g = gen()
+        next(g)
+        wr = weakref.ref(g, callbacks.append)
+        del g
+        self.assertEqual(len(resurrected), 1)
+        self.assertIs(wr(), resurrected[0])
+        self.assertEqual(callbacks, [])
+        resurrected.clear()
+        support.gc_collect()
+        self.assertIsNone(wr())
+        self.assertEqual(callbacks, [wr])
+
     def test_exhausted_generator_frame_cycle(self):
         def g():
             yield
@@ -329,6 +353,45 @@ class GeneratorTest(unittest.TestCase):
         g = generator(DetectDelete())
         g.gi_frame.clear()
         self.assertTrue(DetectDelete.deleted)
+
+    def test_code_reassigned_before_generator_created(self):
+        # A generator must be created from the code object of the frame being
+        # run, even if __code__ was reassigned after that frame was pushed.
+        # Here a keyword default lookup runs __eq__ during argument binding,
+        # and swaps in a code object with a much smaller frame.
+        def small():
+            yield 'small'
+
+        src = ('def big(*, x):\n'
+               + ''.join(f'    v{i} = {i}\n' for i in range(1000))
+               + '    yield x\n')
+        ns = {}
+        exec(src, ns)
+        big = ns['big']
+        big_code = big.__code__
+
+        class Key(str):
+            __hash__ = str.__hash__
+
+            def __eq__(self, other):
+                big.__code__ = small.__code__
+                return str.__eq__(self, other)
+
+        gens = []
+        for i in range(10):
+            big.__code__ = big_code
+            big.__kwdefaults__ = {Key('x'): i}
+            gens.append(big())
+            self.assertIs(big.__code__, small.__code__)
+
+        # Run a GC pass to touch memory and increase the chance of a crash if
+        # the generators trampled over memory when they copied their frames.
+        support.gc_collect()
+
+        for i, gen in enumerate(gens):
+            self.assertIs(gen.gi_code, big_code)
+            self.assertEqual(list(gen), [i])
+
 
 class ModifyUnderlyingIterableTest(unittest.TestCase):
     iterables = [
