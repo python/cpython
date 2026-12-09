@@ -22,6 +22,7 @@ class TestModule(unittest.TestCase):
                     getattr(mod, "__version__")
                 self.assertEqual(cm.filename, __file__)
 
+    @support.skip_if_sanitizer("too slow with ThreadSanitizer", thread=True)
     @threading_helper.requires_working_threading()
     def test_parallel_import_in_subinterpreters(self):
         interpreters = import_helper.import_module('concurrent.interpreters')
