@@ -205,6 +205,16 @@ class JSONEncoder(object):
         return ''.join(chunks)
 
     def writerencode(self, o, fp):
+        """Encode the given object, and write the resulting string
+        representations incrementally.
+
+        This method is particularly useful when encoding large objects
+        or writing directly to a stream.
+
+        For example::
+
+            json.JSONEncoder().writerencode(bigobject, mysocket)
+        """
         chunks = self.iterencode(o, _one_shot=True, _writer=fp.write)
         if not isinstance(chunks, (list, tuple)):
             # could accelerate with writelines in some versions of Python, at
@@ -213,14 +223,11 @@ class JSONEncoder(object):
                 fp.write(chunk)
 
     def iterencode(self, o, _one_shot=False, _writer=None):
-        """Encode the given object and yield each string
-        representation as available.
+        """Encode the given object, and yield the resulting string
+        representations incrementally.
 
-        For example::
-
-            for chunk in JSONEncoder().iterencode(bigobject):
-                mysocket.write(chunk)
-
+        This method provides an iterator-based interface and uses the
+        Python implementation, which is slower than :meth:`writerencode`.
         """
         if self.check_circular:
             markers = {}

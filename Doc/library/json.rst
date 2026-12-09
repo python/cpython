@@ -600,14 +600,25 @@ Encoders and Decoders
         '{"foo": ["bar", "baz"]}'
 
 
+   .. method:: writerencode(o, fp)
+
+      Encode the given object, *o*, and write the resulting string
+      representations to *fp* incrementally.
+
+      This method is particularly useful when encoding large objects
+      or writing directly to a stream. For example::
+
+            json.JSONEncoder().writerencode(bigobject, mysocket)
+
+      .. versionadded:: next
+
    .. method:: iterencode(o)
 
-      Encode the given object, *o*, and yield each string representation as
-      available.  For example::
+      Encode the given object, *o*, and yield the resulting string
+      representations incrementally.
 
-            for chunk in json.JSONEncoder().iterencode(bigobject):
-                mysocket.write(chunk)
-
+      This method provides an iterator-based interface and uses the
+      Python implementation, which is slower than :meth:`writerencode`.
 
 Exceptions
 ----------
