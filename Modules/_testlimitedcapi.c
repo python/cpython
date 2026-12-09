@@ -32,6 +32,9 @@ PyInit__testlimitedcapi(void)
     if (_PyTestLimitedCAPI_Init_Abstract(mod) < 0) {
         return NULL;
     }
+    if (_PyTestLimitedCAPI_Init_Buffer(mod) < 0) {
+        return NULL;
+    }
     if (_PyTestLimitedCAPI_Init_ByteArray(mod) < 0) {
         return NULL;
     }
