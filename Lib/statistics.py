@@ -832,8 +832,18 @@ def normal_kernel():
 @register('logistic')
 def logistic_kernel():
     # 1.0 / (exp(t) + 2.0 + exp(-t))
-    pdf = lambda t: 1/2 / (1.0 + cosh(t))
-    cdf = lambda t: 1.0 - 1.0 / (exp(t) + 1.0)
+    def pdf(t):
+        try:
+            return 1/2 / (1.0 + cosh(t))
+        except OverflowError:
+            return exp(-fabs(t))
+
+    def cdf(t):
+        try:
+            return 1.0 / (1.0 + exp(-t))
+        except OverflowError:
+            return exp(t)
+
     invcdf = lambda p: log(p / (1.0 - p))
     support = None
     return pdf, cdf, invcdf, support
@@ -842,8 +852,20 @@ def logistic_kernel():
 def sigmoid_kernel():
     # (2/pi) / (exp(t) + exp(-t))
     recip_pi = 1 / pi
-    pdf = lambda t: recip_pi / cosh(t)
-    cdf = lambda t: 2.0 * atanpi(exp(t))
+    two_over_pi = 2.0 / pi
+
+    def pdf(t):
+        try:
+            return recip_pi / cosh(t)
+        except OverflowError:
+            return two_over_pi * exp(-fabs(t))
+
+    def cdf(t):
+        try:
+            return 2.0 * atanpi(exp(t))
+        except OverflowError:
+            return 1.0
+
     invcdf = lambda p: log(tanpi(p * 0.5))
     support = None
     return pdf, cdf, invcdf, support
