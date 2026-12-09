@@ -1,0 +1,3 @@
+Fix a heap buffer overflow when creating a generator, coroutine or
+asynchronous generator for a function whose :attr:`~function.__code__`
+was reassigned after the call began.

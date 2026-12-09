@@ -62,6 +62,7 @@ Summary -- Release highlights
 .. This section singles out the most important changes in Python 3.16.
    Brevity is key.
 
+* :pep:`824`: :ref:`None-coalescing operator <whatsnew316-none-coalescing-operator>`.
 * :ref:`Set operations and Unicode properties in regular expressions
   <whatsnew316-re-set-operations-and-unicode-properties>`.
 * :ref:`Encrypted Client Hello support in ssl <whatsnew316-ssl-ech>`.
@@ -75,6 +76,20 @@ Summary -- Release highlights
 
 New features
 ============
+
+.. _whatsnew316-none-coalescing-operator:
+
+:pep:`824`: ``None``-coalescing operator
+----------------------------------------
+
+A new boolean operator :keyword:`??` is added. For the expression ``x ?? y``
+it first evaluates *x*; if *x* is not ``None``, its value is returned;
+otherwise, *y* is evaluated and the resulting value is returned.
+
+(Contributed by Marc Mueller in :gh:`162540`)
+
+.. seealso:: :pep:`824` for further details.
+
 
 .. _whatsnew316-improved-error-messages:
 
@@ -1260,6 +1275,12 @@ functools
   deprecated since Python 3.14.  These parameters are now positional-only.
   (Contributed by Nikita Sobolev in :gh:`149537`.)
 
+io
+--
+
+* Remove the :mod:`!_pyio` pure Python implementation of :mod:`io`.
+  (Contributed by Cody Maloney in :gh:`163124`)
+
 logging
 -------
 
@@ -1384,6 +1405,13 @@ New deprecations
     Annotate the dispatch parameter or pass the dispatch type explicitly
     instead.
     (Contributed by Bartosz Sławecki in :gh:`143465`.)
+
+* :mod:`mimetypes`:
+
+  * Passing a file path (or :term:`path-like object`) to
+    :func:`mimetypes.guess_type` is now deprecated.
+    Use :func:`mimetypes.guess_file_type` instead.
+    (Contributed by Naveen Kumar G and Stephen Rosen in :gh:`151575`.)
 
 * :mod:`struct`:
 
