@@ -415,13 +415,13 @@ class HTTPResponse(io.BufferedIOBase):
         # the field value is not part of the value.
         lengths = [v.strip(' \t') for v in lengths_csv.split(",")]
         length = lengths.pop() if lengths else ""
-        # NOTE: RFC 2616, S4.4, #3 says we ignore this if tr_enc is "chunked"
         if self.chunked:
+            # NOTE: RFC 2616, S4.4, #3 says we ignore this if tr_enc is "chunked"
             self.length = None
-        # RFC 9112, section 6.3: An invalid Content-Length is an
-        # unrecoverable error unless it's a comma-separated list of all
-        # the same value.
         elif not all(v == length for v in lengths):
+            # RFC 9112, section 6.3: An invalid Content-Length is an
+            # unrecoverable error unless it's a comma-separated list of all
+            # the same value.
             raise HTTPException(f"got conflicting Content-Length values")
         elif _is_legal_content_length(length):
             self.length = int(length)
