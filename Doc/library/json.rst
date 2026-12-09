@@ -599,6 +599,13 @@ Encoders and Decoders
         >>> json.JSONEncoder().encode({"foo": ["bar", "baz"]})
         '{"foo": ["bar", "baz"]}'
 
+   .. method:: iterencode(o)
+
+      Encode the given object, *o*, and yield the resulting string
+      representations incrementally.
+
+      This method provides an iterator-based interface and uses the
+      Python implementation, which is slower than :meth:`writerencode`.
 
    .. method:: writerencode(o, fp)
 
@@ -611,14 +618,6 @@ Encoders and Decoders
             json.JSONEncoder().writerencode(bigobject, mysocket)
 
       .. versionadded:: next
-
-   .. method:: iterencode(o)
-
-      Encode the given object, *o*, and yield the resulting string
-      representations incrementally.
-
-      This method provides an iterator-based interface and uses the
-      Python implementation, which is slower than :meth:`writerencode`.
 
 Exceptions
 ----------

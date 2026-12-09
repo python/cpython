@@ -204,24 +204,6 @@ class JSONEncoder(object):
             chunks = list(chunks)
         return ''.join(chunks)
 
-    def writerencode(self, o, fp):
-        """Encode the given object, and write the resulting string
-        representations incrementally.
-
-        This method is particularly useful when encoding large objects
-        or writing directly to a stream.
-
-        For example::
-
-            json.JSONEncoder().writerencode(bigobject, mysocket)
-        """
-        chunks = self.iterencode(o, _one_shot=True, _writer=fp.write)
-        if not isinstance(chunks, (list, tuple)):
-            # could accelerate with writelines in some versions of Python, at
-            # a debuggability cost
-            for chunk in chunks:
-                fp.write(chunk)
-
     def iterencode(self, o, _one_shot=False, _writer=None):
         """Encode the given object, and yield the resulting string
         representations incrementally.
@@ -275,6 +257,24 @@ class JSONEncoder(object):
                 self.key_separator, self.item_separator, self.sort_keys,
                 self.skipkeys, _one_shot)
         return _iterencode(o, 0, _writer)
+
+    def writerencode(self, o, fp):
+        """Encode the given object, and write the resulting string
+        representations incrementally.
+
+        This method is particularly useful when encoding large objects
+        or writing directly to a stream.
+
+        For example::
+
+            json.JSONEncoder().writerencode(bigobject, mysocket)
+        """
+        chunks = self.iterencode(o, _one_shot=True, _writer=fp.write)
+        if not isinstance(chunks, (list, tuple)):
+            # could accelerate with writelines in some versions of Python, at
+            # a debuggability cost
+            for chunk in chunks:
+                fp.write(chunk)
 
 def _make_iterencode(markers, _default, _encoder, _indent, _floatstr,
         _key_separator, _item_separator, _sort_keys, _skipkeys, _one_shot,
@@ -462,7 +462,7 @@ def _make_iterencode(markers, _default, _encoder, _indent, _floatstr,
             if markers is not None:
                 del markers[markerid]
 
-    def _iterencode_once(o, _current_indent_level, _writer=None):
+    def _iterencode_once(o, _current_indent_level, _writer):
         nonlocal _iterencode, _iterencode_dict, _iterencode_list
         try:
             yield from _iterencode(o, _current_indent_level)
