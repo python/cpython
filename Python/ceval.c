@@ -2176,7 +2176,7 @@ _PyEvalFramePushAndInit_Ex(PyThreadState *tstate, _PyStackRef func,
     else if (nargs > 8) {
        PyMem_Free((void *)newargs);
     }
-    /* No need to decref func here because the reference has been stolen by
+    /* No need to decref func or locals here because the references have been stolen by
        _PyEvalFramePushAndInit.
     */
     Py_DECREF(callargs);
