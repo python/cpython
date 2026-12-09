@@ -1504,11 +1504,11 @@ encoder_call(PyObject *op, PyObject *args, PyObject *kwds)
 {
     /* Python callable interface to encoder_listencode_obj */
     static char *kwlist[] = {"obj", "_current_indent_level", "_writer", NULL};
-    PyObject *obj, *writefunc;
+    PyObject *obj, *writefunc = Py_None;
     Py_ssize_t indent_level;
     PyEncoderObject *self = PyEncoderObject_CAST(op);
 
-    if (!PyArg_ParseTupleAndKeywords(args, kwds, "OnO:_iterencode", kwlist,
+    if (!PyArg_ParseTupleAndKeywords(args, kwds, "On|O:_iterencode", kwlist,
                                      &obj, &indent_level, &writefunc))
         return NULL;
 
