@@ -1120,7 +1120,12 @@ Running in threads
       :term:`native code` often do. With the GIL disabled on the
       :term:`free-threaded build`, the two threads do not have to take turns,
       and several CPU-bound functions can make progress in
-      :term:`parallel <parallelism>` with the event loop.
+      :term:`parallel <parallelism>` with the event loop. Also see the
+      interpreter pool example in
+      :meth:`loop.run_in_executor() <asyncio.loop.run_in_executor>`, which
+      shows how to run CPU-bound code using
+      :ref:`subinterpreters <interp-concurrency>` in parallel with the event
+      loop.
 
    .. versionadded:: 3.9
 
