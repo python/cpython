@@ -154,8 +154,9 @@ special_type(double d)
 #define N Py_NAN
 #define U -9.5426319407711027e33 /* unlikely value, used as placeholder */
 
-/* First, the C functions that do the real work.  Each of the c_*
-   functions computes and returns the C99 Annex G recommended result
+/* First, the C functions that do the real work.  Each of the *_impl
+   functions with the Py_complex_protected return converter
+   computes and returns the C99 Annex G recommended result
    and also sets errno as follows: errno = 0 if no floating-point
    exception is associated with the result; errno = EDOM if C99 Annex
    G recommends raising divide-by-zero or invalid for this result; and
