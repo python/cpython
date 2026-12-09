@@ -1331,23 +1331,7 @@ For example::
 At runtime, the primary expression is evaluated, and the result's
 :meth:`~object.__getattribute__` :term:`special method` is called to produce
 the attribute of the given name.
-By default, :meth:`!__getattribute__` looks attributes up
-in several places, such as the object's :term:`instance dictionary`,
-its type's attributes and descriptors, and the type's
-:meth:`~object.__getattr__` method, if any.
-Typically, :meth:`!__getattribute__` raises :exc:`AttributeError` if
-the attribute is not found, and it returns the same object each time
-it's called with a given object and name.
-However, the method is called each time an attribute access is evaluated,
-and it can raise different errors or return a different object each time.
-
-.. note::
-
-   When customizing the behavior of attribute references on a class you define,
-   consider adding a descriptor (for example, using :class:`property`)
-   or overriding :meth:`~object.__getattr__`, rather than replacing the entire
-   attribute lookup mechanism by overriding :meth:`!__getattribute__` itself.
-   See :ref:`attribute-access` for details.
+The attribute reference evaluates to the result of this call.
 
 Attribute references may also be used as targets in
 :ref:`assignment <assignment>` or :ref:`deletion <del>` statements.

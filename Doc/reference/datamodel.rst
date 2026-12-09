@@ -2365,12 +2365,25 @@ access (use of, assignment to, or deletion of ``x.name``) for class instances.
    method with the same name to access any attributes it needs, for example,
    ``object.__getattribute__(self, name)``.
 
+   The default implementation (``object.__getattribute__``) looks up attributes
+   in several places, such as the object's :term:`instance dictionary`,
+   its type's attributes and descriptors, and the type's
+   :meth:`~object.__getattr__` method, if any.
+
    .. note::
 
       This method may still be bypassed when looking up special methods as the
       result of implicit invocation via language syntax or
       :ref:`built-in functions <builtin-functions>`.
       See :ref:`special-lookup`.
+
+   .. note::
+
+      When customizing the behavior of attribute references,
+      consider adding a descriptor (for example, using :class:`property`)
+      or overriding :meth:`~object.__getattr__`, rather than replacing
+      the entire attribute lookup mechanism by overriding
+      :meth:`!__getattribute__` itself.
 
    .. audit-event:: object.__getattr__ obj,name object.__getattribute__
 
