@@ -86,7 +86,19 @@ class ModuleCompleter:
             names, values, action = self.complete(
                 *result, include_values=include_values
             )
-            names = [self._remove_separated_words(line, c) for c in names]
+            from_name, name, _ = result
+            # An imported attribute is unqualified, so preserve its full name
+            # when it starts with the typed prefix (which may repeat later).
+            from_import_prefix = name if from_name is not None else None
+            names = [
+                completion
+                if (
+                    from_import_prefix is not None
+                    and completion.startswith(from_import_prefix)
+                )
+                else self._remove_separated_words(line, completion)
+                for completion in names
+            ]
             return names, values, action
         except Exception:
             # Some unexpected error occurred, make it look like
@@ -361,8 +373,6 @@ class ModuleCompleter:
         """
         last_word = line.split(" ")[-1]
         if not last_word:
-            return completion
-        if completion.startswith(last_word):
             return completion
         index = completion.rfind(last_word)
         if index > 0:
