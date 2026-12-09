@@ -697,6 +697,29 @@ class TestTimeDelta(HarmlessMixedComparison, unittest.TestCase):
             td = timedelta(microseconds=ms)
             self.assertEqual(td.total_seconds(), td / timedelta(seconds=1))
 
+        # Converting to double before division would lose the +1.
+        us = 2**53 + 1
+        td = timedelta(microseconds=us)
+        self.assertEqual(td.total_seconds(), us / 1_000_000)
+
+    def test_to_microseconds_int64_boundary(self):
+        us_per_day = 86_400 * 1_000_000
+        max_seconds = (2**63 - 1) // 1_000_000 - 1
+        first_fast = -max_seconds * 1_000_000
+        last_fast = max_seconds * 1_000_000 + 999_999
+
+        for value in (
+            timedelta.min.days * us_per_day,
+            -2**63 - 1, -2**63,
+            first_fast - 1, first_fast,
+            last_fast, last_fast + 1,
+            2**63 - 1, 2**63,
+            (timedelta.max.days + 1) * us_per_day - 1,
+        ):
+            with self.subTest(value=value):
+                td = timedelta(microseconds=value)
+                self.assertEqual(td // timedelta.resolution, value)
+
     def test_carries(self):
         t1 = timedelta(days=100,
                        weeks=-7,
@@ -1434,6 +1457,23 @@ class TestDate(HarmlessMixedComparison, unittest.TestCase):
                     self.assertEqual(d, self.theclass.fromordinal(n))
                     n += 1
 
+        # Check the first and last days of every month in years at the
+        # start and the end of the 4-, 100- and 400-year cycles.
+        for year in (1, 3, 4, 5, 99, 100, 101, 399, 400, 401, 1899, 1900,
+                     1901, 1999, 2001, 2100, 2399, 2400, 9996, 9999):
+            isleap = year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
+            n = self.theclass(year, 1, 1).toordinal()
+            for month, maxday in zip(range(1, 13), dim):
+                if month == 2 and isleap:
+                    maxday += 1
+                for day, ordinal in (1, n), (maxday, n + maxday - 1):
+                    with self.subTest(year=year, month=month, day=day):
+                        d = self.theclass(year, month, day)
+                        self.assertEqual(d.toordinal(), ordinal)
+                        self.assertEqual(d, self.theclass.fromordinal(ordinal))
+                n += maxday
+            self.assertEqual(n, self.theclass(year, 12, 31).toordinal() + 1)
+
     def test_extreme_ordinals(self):
         a = self.theclass.min
         a = self.theclass(a.year, a.month, a.day)  # get rid of time parts
@@ -1454,6 +1494,13 @@ class TestDate(HarmlessMixedComparison, unittest.TestCase):
         self.assertEqual(a, b)
 
         self.assertRaises(ValueError, lambda: a.fromordinal(aord + 1))
+
+        # Past the maximum, the error still reports the year of the ordinal.
+        for n, year in ((aord + 1, 10000), (aord + 146097 + 1, 10400),
+                        (2**31 - 1, 5879611)):
+            with self.subTest(n=n):
+                with self.assertRaisesRegex(ValueError, rf"\b{year}\b"):
+                    self.theclass.fromordinal(n)
 
         b = a - timedelta(days=1)
         self.assertEqual(b.toordinal(), aord - 1)
@@ -1589,6 +1636,15 @@ class TestDate(HarmlessMixedComparison, unittest.TestCase):
         for insane in -1e200, 1e200:
             self.assertRaises(OverflowError, self.theclass.fromtimestamp,
                               insane)
+
+    def test_fromtimestamp_large_year(self):
+        timestamp = 67_767_976_249_084_800  # Year 2147483648.
+        try:
+            year = _time.localtime(timestamp).tm_year
+        except (OverflowError, OSError):
+            self.skipTest('timestamp out of range on this platform')
+        with self.assertRaisesRegex(ValueError, rf'\b{year}\b'):
+            self.theclass.fromtimestamp(timestamp)
 
     def test_fromtimestamp_with_none_arg(self):
         # See gh-120268 for more details
@@ -2243,6 +2299,10 @@ class TestDate(HarmlessMixedComparison, unittest.TestCase):
             '2020-W 5',         # space in the week number
             '2020061',          # 7 chars: day slice reads a 1-character tail
             '2020-W2',          # 1-digit week number
+            # gh-158500: trailing characters must not be ignored
+            '2020010112',       # YYYYMMDD followed by two characters
+            '2020W011xx',       # YYYYWwwD followed by two characters
+            '20200101\u00e9',   # 9 characters, but 10 bytes in UTF-8
             '٢025-03-09',       # Unicode characters
             '2009\ud80002\ud80028',     # Separators are surrogate codepoints
         ]
@@ -2939,11 +2999,11 @@ class TestDateTime(TestDate):
             self.assertEqual(t, zero)
             t = fts(D('0.000_000_5'))
             self.assertEqual(t, zero)
-            t = fts(D('0.000_000_500_000_000_000_000_1'))
+            t = fts(D('0.000_000_500_000_000_000_000_000_000_000_000_000_001'))
             self.assertEqual(t, one)
             t = fts(D('0.000_000_9'))
             self.assertEqual(t, one)
-            t = fts(D('0.999_999_499_999_999_9'))
+            t = fts(D('0.999_999_499_999_999_999_999_999_999_999_999_999_999'))
             self.assertEqual(t.second, 0)
             self.assertEqual(t.microsecond, 999_999)
             t = fts(D('0.999_999_5'))
@@ -2955,6 +3015,21 @@ class TestDateTime(TestDate):
             t = fts(D(1)/2**7)
             self.assertEqual(t.second, 0)
             self.assertEqual(t.microsecond, 7812)
+
+            t = fts(D('2_147_475_000.000_000_5'))
+            self.assertEqual(t.second, 0)
+            self.assertEqual(t.microsecond, 0)
+            t = fts(D('2_147_475_000'
+                      '.000_000_500_000_000_000_000_000_000_000_000_000_001'))
+            self.assertEqual(t.second, 0)
+            self.assertEqual(t.microsecond, 1)
+            t = fts(D('2_147_475_000'
+                      '.999_999_499_999_999_999_999_999_999_999_999_999_999'))
+            self.assertEqual(t.second, 0)
+            self.assertEqual(t.microsecond, 999_999)
+            t = fts(D('2_147_475_000.999_999_5'))
+            self.assertEqual(t.second, 1)
+            self.assertEqual(t.microsecond, 0)
 
     @support.run_with_tz('MSK-03')  # Something east of Greenwich
     def test_microsecond_rounding_fraction(self):
@@ -2986,11 +3061,13 @@ class TestDateTime(TestDate):
             self.assertEqual(t, zero)
             t = fts(F(5, 10_000_000))
             self.assertEqual(t, zero)
-            t = fts(F(5_000_000_000, 9_999_999_999_999_999))
+            t = fts(F(        5_000_000_000_000_000_000_000_000_000_000_000,
+                      9_999_999_999_999_999_999_999_999_999_999_999_999_999))
             self.assertEqual(t, one)
             t = fts(F(9, 10_000_000))
             self.assertEqual(t, one)
-            t = fts(F(9_999_995_000_000_000, 10_000_000_000_000_001))
+            t = fts(F( 9_999_995_000_000_000_000_000_000_000_000_000_000_000,
+                      10_000_000_000_000_000_000_000_000_000_000_000_000_001))
             self.assertEqual(t.second, 0)
             self.assertEqual(t.microsecond, 999_999)
             t = fts(F(9_999_995, 10_000_000))
@@ -3002,6 +3079,48 @@ class TestDateTime(TestDate):
             t = fts(F(1, 2**7))
             self.assertEqual(t.second, 0)
             self.assertEqual(t.microsecond, 7812)
+
+            t = fts(2_147_475_000 + F(5, 10_000_000))
+            self.assertEqual(t.second, 0)
+            self.assertEqual(t.microsecond, 0)
+            t = fts(2_147_475_000 +
+                    F(        5_000_000_000_000_000_000_000_000_000_000_000,
+                      9_999_999_999_999_999_999_999_999_999_999_999_999_999))
+            self.assertEqual(t.second, 0)
+            self.assertEqual(t.microsecond, 1)
+            t = fts(2_147_475_000 +
+                    F( 9_999_995_000_000_000_000_000_000_000_000_000_000_000,
+                      10_000_000_000_000_000_000_000_000_000_000_000_000_001))
+            self.assertEqual(t.second, 0)
+            self.assertEqual(t.microsecond, 999_999)
+            t = fts(2_147_475_000 + F(9_999_995, 10_000_000))
+            self.assertEqual(t.second, 1)
+            self.assertEqual(t.microsecond, 0)
+
+    @support.run_with_tz('MSK-03')  # Something east of Greenwich
+    def test_microsecond_rounding_ratio(self):
+        # A number which only has the numerator and denominator attributes.
+        class Ratio:
+            def __init__(self, fraction):
+                self.numerator = fraction.numerator
+                self.denominator = fraction.denominator
+
+        F = fractions.Fraction
+        fts = self.theclass.fromtimestamp
+        for value in [
+            F(0), F(1, 1_000_000), F(-1, 1_000_000),
+            F(5, 10_000_000), F(-5, 10_000_000), F(15, 10_000_000),
+            2_147_475_000 + F(5, 10_000_000),
+            2_147_475_000 +
+                F(        5_000_000_000_000_000_000_000_000_000_000_000,
+                  9_999_999_999_999_999_999_999_999_999_999_999_999_999),
+            2_147_475_000 +
+                F( 9_999_995_000_000_000_000_000_000_000_000_000_000_000,
+                  10_000_000_000_000_000_000_000_000_000_000_000_000_001),
+            2_147_475_000 + F(9_999_995, 10_000_000),
+        ]:
+            with self.subTest(value=value):
+                self.assertEqual(fts(Ratio(value)), fts(value))
 
     def test_timestamp_limits(self):
         with self.subTest("minimum UTC"):
@@ -3914,7 +4033,8 @@ class TestDateTime(TestDate):
                            tzinfo=timezone(timedelta(seconds=10)))),
             ('2025-01-02T24:00:00', self.theclass(2025, 1, 3, 0, 0, 0)),
             ('2025-01-31T24:00:00', self.theclass(2025, 2, 1, 0, 0, 0)),
-            ('2025-12-31T24:00:00', self.theclass(2026, 1, 1, 0, 0, 0))
+            ('2025-12-31T24:00:00', self.theclass(2026, 1, 1, 0, 0, 0)),
+            ('0000-12-31T24:00:00', self.theclass(1, 1, 1, 0, 0, 0)),
         ]
 
         for input_str, expected in examples:
@@ -3984,6 +4104,11 @@ class TestDateTime(TestDate):
             '2009-04-19T12:30:45.-05:00',   # Empty fraction before offset
             '2009-04-19T12:30:45.Z',        # Empty fraction before Z
             '2009-04-19T12:30:45,+05:00',   # Empty fraction (comma) before offset
+            # gh-158500: a separator must be followed by a time
+            '2009-04-19T',                  # Separator without a time
+            '20090419T',                    # Separator without a time
+            '2009-W16-7T',                  # Separator without a time
+            '2009W167T',                    # Separator without a time
         ]
 
         for bad_str in bad_strs:
@@ -4011,9 +4136,12 @@ class TestDateTime(TestDate):
                     self.theclass.fromisoformat(bad_str)
 
         # days out of range have their own error message, see issue 70647
-        with self.assertRaises(ValueError) as msg:
-            self.theclass.fromisoformat("2009-04-32T24:00:00")
-        self.assertIn(f"day 32 must be in range 1..30 for month 4 in year 2009", str(msg.exception))
+        for day in (0, 32):
+            with self.subTest(day=day):
+                with self.assertRaises(ValueError) as msg:
+                    self.theclass.fromisoformat(f"2009-04-{day:02d}T24:00:00")
+                self.assertIn(f"day {day} must be in range 1..30 for month 4 in year 2009",
+                              str(msg.exception))
 
     def test_fromisoformat_fails_surrogate(self):
         # Test that when fromisoformat() fails with a surrogate character as

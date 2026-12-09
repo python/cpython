@@ -1,19 +1,21 @@
 # A test suite for pdb; not very comprehensive at the moment.
 
 import _colorize
+import bdb
+import codecs
 import doctest
 import gc
 import io
+import linecache
 import os
 import pdb
 import re
-import sys
-import types
-import codecs
-import unittest
+import signal
 import subprocess
+import sys
 import textwrap
-import linecache
+import types
+import unittest
 import zipapp
 import zipfile
 
@@ -2973,6 +2975,68 @@ def test_pdb_with_inline_breakpoint():
     (Pdb) c
     """
 
+def test_pdb_sigint():
+    """SIGINT should pause continue, next, until and return
+
+    >>> def interrupt():
+    ...     signal.raise_signal(signal.SIGINT)
+
+    >>> def test_function():
+    ...     import pdb; pdb.Pdb(readrc=False).set_trace()
+    ...     interrupt()
+    ...     interrupt()
+    ...     interrupt()
+    ...     interrupt()
+
+    >>> with PdbTestInput([
+    ...     'n',
+    ...     'n',
+    ...     'up',
+    ...     'until 5',
+    ...     'up',
+    ...     'r',
+    ...     'up',
+    ...     'c',
+    ...     'c',
+    ... ]):
+    ...     test_function()
+    > <doctest test.test_pdb.test_pdb_sigint[1]>(2)test_function()
+    -> import pdb; pdb.Pdb(readrc=False).set_trace()
+    (Pdb) n
+    > <doctest test.test_pdb.test_pdb_sigint[1]>(3)test_function()
+    -> interrupt()
+    (Pdb) n
+    <BLANKLINE>
+    Program interrupted. (Use 'cont' to resume).
+    > <doctest test.test_pdb.test_pdb_sigint[0]>(2)interrupt()
+    -> signal.raise_signal(signal.SIGINT)
+    (Pdb) up
+    > <doctest test.test_pdb.test_pdb_sigint[1]>(3)test_function()
+    -> interrupt()
+    (Pdb) until 5
+    <BLANKLINE>
+    Program interrupted. (Use 'cont' to resume).
+    > <doctest test.test_pdb.test_pdb_sigint[0]>(2)interrupt()
+    -> signal.raise_signal(signal.SIGINT)
+    (Pdb) up
+    > <doctest test.test_pdb.test_pdb_sigint[1]>(4)test_function()
+    -> interrupt()
+    (Pdb) r
+    <BLANKLINE>
+    Program interrupted. (Use 'cont' to resume).
+    > <doctest test.test_pdb.test_pdb_sigint[0]>(2)interrupt()
+    -> signal.raise_signal(signal.SIGINT)
+    (Pdb) up
+    > <doctest test.test_pdb.test_pdb_sigint[1]>(5)test_function()
+    -> interrupt()
+    (Pdb) c
+    <BLANKLINE>
+    Program interrupted. (Use 'cont' to resume).
+    > <doctest test.test_pdb.test_pdb_sigint[0]>(2)interrupt()
+    -> signal.raise_signal(signal.SIGINT)
+    (Pdb) c
+    """
+
 def test_pdb_issue_20766():
     """Test for reference leaks when the SIGINT handler is set.
 
@@ -3582,9 +3646,51 @@ def test_pdb_commands_last_breakpoint():
     """
 
 
+class PdbTestBase(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls, test=None):
+        # The positional 'test' parameter is used by DocTest
+        if test is None:
+            test = cls
+        test.original_sigint_handler = signal.getsignal(signal.SIGINT)
+        test.previous_sigint_handler = pdb.Pdb._previous_sigint_handler
+
+    @classmethod
+    def tearDownClass(cls, test=None):
+        # The positional 'test' parameter is used by DocTest
+        if test is None:
+            test = cls
+        # Restore signal state even if a SIGINT test fails.
+        signal.signal(signal.SIGINT, test.original_sigint_handler)
+        pdb.Pdb._previous_sigint_handler = test.previous_sigint_handler
+
+        # Ensure that asyncio state has been cleared at the end of the test.
+        # This prevents a "test altered the execution environment" warning if
+        # asyncio features are used.
+        set_event_loop(None)
+
+        # A doctest of pdb could have residues. For example, pdb could still
+        # be running, or breakpoints might be left uncleared. These residues
+        # could potentially interfere with the following test, especially
+        # when we switch backends. Here we clear all the residues to restore
+        # to its pre-test state.
+
+        # clear all the breakpoints left
+        bdb.Breakpoint.clearBreakpoints()
+
+        # Stop tracing and clear the pdb instance cache
+        if pdb.Pdb._last_pdb_instance:
+            pdb.Pdb._last_pdb_instance.stop_trace()
+            pdb.Pdb._last_pdb_instance = None
+
+        # If garbage objects are collected right after we start tracing, we
+        # could stop at __del__ of the object which would fail the test.
+        gc.collect()
+
+
 @support.force_not_colorized_test_class
 @support.requires_subprocess()
-class PdbTestCase(unittest.TestCase):
+class PdbTestCase(PdbTestBase):
     def tearDown(self):
         os_helper.unlink(os_helper.TESTFN)
 
@@ -4887,7 +4993,7 @@ def bœr():
                 self.assertTrue(pdb._pyrepl_available())
 
 
-class ChecklineTests(unittest.TestCase):
+class ChecklineTests(PdbTestBase):
     def setUp(self):
         linecache.clearcache()  # Pdb.checkline() uses linecache.getline()
 
@@ -4925,7 +5031,7 @@ class ChecklineTests(unittest.TestCase):
 
 
 @support.requires_subprocess()
-class PdbTestInline(unittest.TestCase):
+class PdbTestInline(PdbTestBase):
     @unittest.skipIf(sys.flags.safe_path,
                      'PYTHONSAFEPATH changes default sys.path')
     def _run_script(self, script, commands,
@@ -5084,7 +5190,7 @@ class PdbTestInline(unittest.TestCase):
 
 
 @support.force_colorized_test_class
-class PdbTestColorize(unittest.TestCase):
+class PdbTestColorize(PdbTestBase):
     def setUp(self):
         self._original_can_colorize = _colorize.can_colorize
         # Force colorize to be enabled because we are sending data
@@ -5152,7 +5258,7 @@ class PdbTestColorize(unittest.TestCase):
 
 @support.force_not_colorized_test_class
 @support.requires_subprocess()
-class TestREPLSession(unittest.TestCase):
+class TestREPLSession(PdbTestBase):
     def test_return_from_inline_mode_to_REPL(self):
         # GH-124703: Raise BdbQuit when exiting pdb in REPL session.
         # This allows the REPL session to continue.
@@ -5175,10 +5281,11 @@ class TestREPLSession(unittest.TestCase):
 
 @support.force_not_colorized_test_class
 @support.requires_subprocess()
-class PdbTestReadline(unittest.TestCase):
+class PdbTestReadline(PdbTestBase):
 
     @classmethod
     def setUpClass(cls):
+        super().setUpClass()
         # Ensure that the readline module is loaded
         # If this fails, the test is skipped because SkipTest will be raised
         readline = import_module('readline')
@@ -5432,45 +5539,21 @@ def load_tests(loader, tests, pattern):
         def setUp(test):
             import pdb
             pdb.set_default_backend(backend)
+            PdbTestBase.setUpClass(test)
         return setUp
-
-    def tearDown(test):
-        # Ensure that asyncio state has been cleared at the end of the test.
-        # This prevents a "test altered the execution environment" warning if
-        # asyncio features are used.
-        set_event_loop(None)
-
-        # A doctest of pdb could have residues. For example, pdb could still
-        # be running, or breakpoints might be left uncleared. These residues
-        # could potentially interfere with the following test, especially
-        # when we switch backends. Here we clear all the residues to restore
-        # to its pre-test state.
-
-        # clear all the breakpoints left
-        import bdb
-        bdb.Breakpoint.clearBreakpoints()
-
-        # Stop tracing and clear the pdb instance cache
-        if pdb.Pdb._last_pdb_instance:
-            pdb.Pdb._last_pdb_instance.stop_trace()
-            pdb.Pdb._last_pdb_instance = None
-
-        # If garbage objects are collected right after we start tracing, we
-        # could stop at __del__ of the object which would fail the test.
-        gc.collect()
 
     tests.addTest(
         doctest.DocTestSuite(
             test_pdb,
             setUp=setUpPdbBackend('monitoring'),
-            tearDown=tearDown,
+            tearDown=PdbTestBase.tearDownClass,
         )
     )
     tests.addTest(
         doctest.DocTestSuite(
             test_pdb,
             setUp=setUpPdbBackend('settrace'),
-            tearDown=tearDown,
+            tearDown=PdbTestBase.tearDownClass,
         )
     )
     return tests

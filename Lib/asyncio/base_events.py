@@ -188,7 +188,12 @@ def _run_until_complete_cb(fut):
             # Issue #22429: run_forever() already finished, no need to
             # stop it.
             return
-    futures._get_loop(fut).stop()
+    loop = futures._get_loop(fut)
+    # gh-158406: the callback can outlive the run_until_complete() call
+    # that registered it; it must not stop a later run of the loop.
+    current = loop._run_until_complete_fut
+    if current is not None and current.done():
+        loop.stop()
 
 
 if hasattr(socket, 'TCP_NODELAY'):
@@ -196,7 +201,13 @@ if hasattr(socket, 'TCP_NODELAY'):
         if (sock.family in {socket.AF_INET, socket.AF_INET6} and
                 sock.type == socket.SOCK_STREAM and
                 sock.proto == socket.IPPROTO_TCP):
-            sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            try:
+                sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            except OSError:
+                # TCP_NODELAY is only a latency optimization.  It can fail
+                # on a connection already reset by the peer (e.g. EINVAL
+                # on macOS); the error will surface on the next I/O.
+                pass
 else:
     def _set_nodelay(sock):
         pass
@@ -425,6 +436,7 @@ class BaseEventLoop(events.AbstractEventLoop):
         self._timer_cancelled_count = 0
         self._closed = False
         self._stopping = False
+        self._run_until_complete_fut = None
         self._ready = collections.deque()
         self._scheduled = []
         self._default_executor = None
@@ -604,6 +616,8 @@ class BaseEventLoop(events.AbstractEventLoop):
         be given to finish joining. The default value is None, which means
         that the executor will be given an unlimited amount of time.
         """
+        if timeout is not None and math.isnan(timeout):
+            raise ValueError("timeout cannot be NaN")
         self._executor_shutdown_called = True
         if self._default_executor is None:
             return
@@ -707,6 +721,7 @@ class BaseEventLoop(events.AbstractEventLoop):
             future._log_destroy_pending = False
 
         future.add_done_callback(_run_until_complete_cb)
+        self._run_until_complete_fut = future
         try:
             self.run_forever()
         except:
@@ -717,6 +732,7 @@ class BaseEventLoop(events.AbstractEventLoop):
                 future.exception()
             raise
         finally:
+            self._run_until_complete_fut = None
             future.remove_done_callback(_run_until_complete_cb)
         if not future.done():
             raise RuntimeError('Event loop stopped before Future completed.')
@@ -808,6 +824,8 @@ class BaseEventLoop(events.AbstractEventLoop):
         """
         if when is None:
             raise TypeError("when cannot be None")
+        if math.isnan(when):
+            raise ValueError("when cannot be NaN")
         self._check_closed()
         if self._debug:
             self._check_thread()
@@ -1109,8 +1127,15 @@ class BaseEventLoop(events.AbstractEventLoop):
             raise ValueError(
                 'ssl_shutdown_timeout is only meaningful with ssl')
 
+        sslproto._check_ssl_timeouts(ssl_handshake_timeout,
+                                     ssl_shutdown_timeout)
+
         if sock is not None:
             _check_ssl_socket(sock)
+
+        if (happy_eyeballs_delay is not None
+                and math.isnan(happy_eyeballs_delay)):
+            raise ValueError("happy_eyeballs_delay cannot be NaN")
 
         if happy_eyeballs_delay is not None and interleave is None:
             # If using happy eyeballs, default to interleave addresses by family
@@ -1585,6 +1610,9 @@ class BaseEventLoop(events.AbstractEventLoop):
             raise ValueError(
                 'ssl_shutdown_timeout is only meaningful with ssl')
 
+        sslproto._check_ssl_timeouts(ssl_handshake_timeout,
+                                     ssl_shutdown_timeout)
+
         if sock is not None:
             _check_ssl_socket(sock)
 
@@ -1705,6 +1733,9 @@ class BaseEventLoop(events.AbstractEventLoop):
         if ssl_shutdown_timeout is not None and not ssl:
             raise ValueError(
                 'ssl_shutdown_timeout is only meaningful with ssl')
+
+        sslproto._check_ssl_timeouts(ssl_handshake_timeout,
+                                     ssl_shutdown_timeout)
 
         _check_ssl_socket(sock)
 

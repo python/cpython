@@ -1860,19 +1860,16 @@ class GeneralModuleTests(unittest.TestCase):
     @unittest.skipUnless(support.is_resource_enabled('network'),
                          'network is not enabled')
     def test_idna(self):
-        # Check for internet access before running test
-        # (issue #12804, issue #25138).
-        with socket_helper.transient_internet('python.org'):
-            socket.gethostbyname('python.org')
-
-        # these should all be successful
         domain = 'испытание.pythontest.net'
-        socket.gethostbyname(domain)
-        socket.gethostbyname_ex(domain)
-        socket.getaddrinfo(domain,0,socket.AF_UNSPEC,socket.SOCK_STREAM)
-        # this may not work if the forward lookup chooses the IPv6 address, as that doesn't
-        # have a reverse entry yet
-        # socket.gethostbyaddr('испытание.python.org')
+
+        # gh-163274: Ignore transient internet issues
+        with socket_helper.transient_internet('python.org'):
+            socket.gethostbyname(domain)
+            socket.gethostbyname_ex(domain)
+            socket.getaddrinfo(domain,0,socket.AF_UNSPEC,socket.SOCK_STREAM)
+            # this may not work if the forward lookup chooses the IPv6 address,
+            # as that doesn't have a reverse entry yet
+            # socket.gethostbyaddr('испытание.python.org')
 
     def check_sendall_interrupted(self, with_timeout):
         # socketpair() is not strictly required, but it makes things easier.
@@ -4342,7 +4339,8 @@ class SCMRightsTest(SendrecvmsgServerTimeoutBase):
             nbytes = self.sendmsgToServer([msg])
         self.assertEqual(nbytes, len(msg))
 
-    @unittest.skipIf(is_apple, "skipping, see issue #12958")
+    @unittest.skipIf(support.is_apple_mobile, "skipping, see issue gh-57167")
+    @support.requires_mac_ver(14, 0)
     def testFDPassEmpty(self):
         # Try to pass an empty FD array.  Can receive either no array
         # or an empty array.

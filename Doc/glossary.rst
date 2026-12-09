@@ -29,9 +29,10 @@ Glossary
       Abstract base classes complement :term:`duck-typing` by
       providing a way to define interfaces when other techniques like
       :func:`hasattr` would be clumsy or subtly wrong (for example with
-      :ref:`magic methods <special-lookup>`).  ABCs introduce virtual
-      subclasses, which are classes that don't inherit from a class but are
-      still recognized by :func:`isinstance` and :func:`issubclass`; see the
+      :ref:`magic methods <special-lookup>`).  ABCs introduce
+      :term:`virtual subclasses <virtual subclass>`, which are classes that
+      don't inherit from a class but are still recognized by
+      :func:`isinstance` and :func:`issubclass`; see the
       :mod:`abc` module documentation.  Python comes with many built-in ABCs for
       data structures (in the :mod:`collections.abc` module), numbers (in the
       :mod:`numbers` module), streams (in the :mod:`io` module), import finders
@@ -370,6 +371,20 @@ Glossary
       and may contain :keyword:`await`, :keyword:`async for`, and
       :keyword:`async with` keywords.  These were introduced
       by :pep:`492`.
+
+   CPU-bound
+      Describes a task that spends most of its time computing, which keeps a
+      CPU core busy. Running multiple such tasks :term:`concurrently
+      <concurrency>` on one core does not finish the work sooner, because
+      they take turns using that core, but running them in :term:`parallel
+      <parallelism>` on several cores can. For example, suppose a Python
+      loop takes one second to sum the squares of the integers in a
+      list. Three such calculations take about three seconds on one core,
+      but can take as little as one second if each loop runs in parallel on
+      its own core. With the :term:`global interpreter lock` enabled, only one
+      thread per interpreter runs Python bytecode at a time, so threads in
+      the same interpreter do not speed up CPU-bound Python code.  See also
+      :term:`I/O-bound`.
 
    CPython
       The canonical implementation of the Python programming language, as
@@ -766,6 +781,15 @@ Glossary
       compare unequal (except with themselves), and their hash value is derived
       from their :func:`id`.
 
+   I/O-bound
+      Describes a task that spends most of its time waiting for input or
+      output, such as a network response or a disk read, and little of it using
+      the CPU.  While one I/O-bound task waits, the program can work on
+      another, so running such tasks :term:`concurrently <concurrency>` lets
+      their waits overlap, even on a single CPU core.  For example, three
+      downloads that each take one second can finish in about one second when
+      run concurrently, instead of three.  See also :term:`CPU-bound`.
+
    IDLE
       An Integrated Development and Learning Environment for Python.
       :ref:`idle` is a basic editor and interpreter environment
@@ -927,6 +951,11 @@ Glossary
       An anonymous inline function consisting of a single :term:`expression`
       which is evaluated when the function is called.  The syntax to create
       a lambda function is ``lambda [parameters]: expression``
+
+   lazy import
+      An import that delays module search and execution until the first use
+      of the imported name. A proxy represents the imported object until
+      resolution. See :ref:`lazy-imports`.
 
    LBYL
       Look before you leap.  This coding style explicitly tests for
@@ -1726,6 +1755,12 @@ Glossary
    virtual machine
       A computer defined entirely in software.  Python's virtual machine
       executes the :term:`bytecode` emitted by the bytecode compiler.
+
+   virtual subclass
+      A class that :func:`issubclass` and :func:`isinstance` treat as a
+      subclass of an :term:`abstract base class` even though it does not
+      inherit from it.  A class is made a virtual subclass by registering
+      it with the ABC's :meth:`~abc.ABCMeta.register` method.
 
    walrus operator
       A light-hearted way to refer to the :ref:`assignment expression

@@ -579,6 +579,19 @@ class _TestProcess(BaseTestCase):
         time.sleep(100)
 
     @classmethod
+    def _wait_for_sigint(cls, event):
+        # time.sleep() can miss a SIGINT whose Python handler runs after the
+        # last check for pending signals but before the sleep syscall: it
+        # then sleeps for the whole delay.  The wakeup fd records the
+        # signal whenever it arrives, so the read returns and the pending
+        # KeyboardInterrupt is raised.
+        r, w = os.pipe()
+        os.set_blocking(w, False)
+        signal.set_wakeup_fd(w)
+        event.set()
+        os.read(r, 1)
+
+    @classmethod
     def _sleep_no_int_handler(cls, event):
         signal.signal(signal.SIGINT, signal.SIG_DFL)
         cls._sleep_some_event(event)
@@ -648,7 +661,8 @@ class _TestProcess(BaseTestCase):
     @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
     @unittest.skipIf(os.name == 'nt', "POSIX only")
     def test_interrupt(self):
-        exitcode = self._kill_process(multiprocessing.Process.interrupt)
+        exitcode = self._kill_process(multiprocessing.Process.interrupt,
+                                      target=self._wait_for_sigint)
         self.assertEqual(exitcode, 1)
         # exit code 1 is hard-coded for uncaught exceptions
         # (KeyboardInterrupt in this case)
@@ -4996,6 +5010,42 @@ class _TestSharedMemory(BaseTestCase):
 
                 with self.assertRaises(FileNotFoundError):
                     pickle.loads(pickled_sms)
+
+    def test_shared_memory_del_with_live_buffer(self):
+        # gh-155003: Garbage collecting a SharedMemory must not release a
+        # buffer that is still in use, and must still close the file
+        # descriptor.
+        cases = {
+            'buf': lambda sms: sms.buf,
+            'cast': lambda sms: sms.buf.cast('i'),
+        }
+        if c_int is not None:
+            # Holds a buffer on the memoryview object itself (as a NumPy
+            # array would), so releasing the memoryview fails, not just
+            # closing the mmap.
+            cases['ctypes'] = lambda sms: (c_int * 4).from_buffer(sms.buf)
+        for case, make_view in cases.items():
+            with self.subTest(case=case):
+                sms = shared_memory.SharedMemory(create=True, size=16)
+                name = sms.name
+                fd = sms._fd
+                sms.buf[0] = 42
+                kept = make_view(sms)
+                with support.catch_unraisable_exception() as cm:
+                    del sms
+                    support.gc_collect()
+                    self.assertIsNone(cm.unraisable)
+                with memoryview(kept) as mv, mv.cast('B') as view:
+                    self.assertEqual(view[0], 42)
+                    view[1] = 43
+                if shared_memory._USE_POSIX:
+                    with self.assertRaises(OSError):
+                        os.fstat(fd)
+                    other = shared_memory.SharedMemory(name)
+                    self.assertEqual(bytes(other.buf[:2]), b'\x2a\x2b')
+                    other.unlink()
+                    other.close()
+                del kept
 
     @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
     def test_shared_memory_across_processes(self):

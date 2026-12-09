@@ -666,6 +666,10 @@ Eager task factory
         changes to existing applications. For example,
         the application's task execution order is likely to change.
 
+        During the eager step, call graph introspection reports the creating
+        task as an awaiter, even for a plain :func:`create_task` call.
+        This relationship is removed when the eager step finishes.
+
     .. versionadded:: 3.12
 
 .. function:: create_eager_task_factory(custom_task_constructor)
@@ -836,6 +840,9 @@ Timeouts
 
     .. versionadded:: 3.11
 
+    .. versionchanged:: next
+       Raises :exc:`ValueError` if *delay* is :data:`~math.nan`.
+
 .. function:: timeout_at(when)
 
    Similar to :func:`asyncio.timeout`, except *when* is the absolute time
@@ -855,6 +862,9 @@ Timeouts
           print("This statement will run regardless.")
 
    .. versionadded:: 3.11
+
+   .. versionchanged:: next
+      Raises :exc:`ValueError` if *when* is :data:`~math.nan`.
 
 .. function:: wait_for(fut, timeout)
    :async:
@@ -912,6 +922,9 @@ Timeouts
    .. versionchanged:: 3.12
       Implemented using :func:`asyncio.timeout`, a coroutine passed as *fut*
       is no longer wrapped in a :class:`Task` when *timeout* is positive.
+
+   .. versionchanged:: next
+      Raises :exc:`ValueError` if *timeout* is :data:`~math.nan`.
 
 
 Waiting primitives
@@ -973,6 +986,9 @@ Waiting primitives
 
    .. versionchanged:: 3.12
       Added support for generators yielding tasks.
+
+   .. versionchanged:: next
+      Raises :exc:`ValueError` if *timeout* is :data:`~math.nan`.
 
 
 .. function:: as_completed(fs, *, timeout=None)
@@ -1040,6 +1056,9 @@ Waiting primitives
       The result can now be used as either an :term:`asynchronous iterator`
       or as a plain :term:`iterator` (previously it was only a plain iterator).
 
+   .. versionchanged:: next
+      Raises :exc:`ValueError` if *timeout* is :data:`~math.nan`.
+
 
 Running in threads
 ==================
@@ -1057,13 +1076,14 @@ Running in threads
    Return a coroutine that can be awaited to get the eventual result of *func*.
 
    This coroutine function is primarily intended to be used for executing
-   IO-bound functions/methods that would otherwise block the event loop if
+   :term:`I/O-bound` functions/methods that would otherwise block
+   the event loop if
    they were run in the main thread. For example::
 
        def blocking_io():
            print(f"start blocking_io at {time.strftime('%X')}")
            # Note that time.sleep() can be replaced with any blocking
-           # IO-bound operation, such as file operations.
+           # I/O-bound operation, such as file operations.
            time.sleep(1)
            print(f"blocking_io complete at {time.strftime('%X')}")
 
@@ -1094,9 +1114,10 @@ Running in threads
    .. note::
 
       Due to the :term:`GIL`, ``asyncio.to_thread()`` can typically only be used
-      to make IO-bound functions non-blocking. However, for extension modules
+      to make I/O-bound functions non-blocking. However, for extension modules
       that release the GIL or alternative Python implementations that don't
-      have one, ``asyncio.to_thread()`` can also be used for CPU-bound functions.
+      have one, ``asyncio.to_thread()`` can also be used for
+      :term:`CPU-bound` functions.
 
    .. versionadded:: 3.9
 
