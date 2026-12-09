@@ -1114,18 +1114,17 @@ Running in threads
 
       ``asyncio.to_thread()`` lets the event loop keep running while *func*
       runs in another thread. With the :term:`GIL` enabled, the two threads
-      take turns running Python code, so a CPU-bound function slows the event
-      loop down. The event loop is not slowed down while the function is in a
-      call that releases the GIL, which long-running calls into
-      :term:`native code` often do. With the GIL disabled on the
-      :term:`free-threaded build`, the two threads do not have to take turns,
-      and several CPU-bound functions can make progress in
+      take turns running Python code, so a :term:`CPU-bound` function slows
+      the event loop down. The event loop is not slowed down while the
+      function is in a call that releases the GIL, which long-running calls
+      into :term:`native code` often do. With the GIL disabled on the
+      :term:`free-threaded build`, the two threads do not have to take
+      turns, and several CPU-bound functions can make progress in
       :term:`parallel <parallelism>` with the event loop. Also see the
-      interpreter pool example in
-      :meth:`loop.run_in_executor() <asyncio.loop.run_in_executor>`, which
-      shows how to run CPU-bound code using
-      :ref:`subinterpreters <interp-concurrency>` in parallel with the event
-      loop.
+      interpreter pool example in :meth:`loop.run_in_executor()
+      <asyncio.loop.run_in_executor>`, which shows how to run CPU-bound code
+      using :ref:`subinterpreters <interp-concurrency>` in parallel with the
+      event loop.
 
    .. versionadded:: 3.9
 
