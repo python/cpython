@@ -904,7 +904,6 @@ class BasicSocketTests(unittest.TestCase):
 
         threading_helper.run_concurrently([worker] * 4)
 
-
     def test_asn1object(self):
         expected = (129, 'serverAuth', 'TLS Web Server Authentication',
                     '1.3.6.1.5.5.7.3.1')

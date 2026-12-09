@@ -1,2 +1,3 @@
-Release the GIL around Windows ``CertOpenStore`` and ``CertCloseStore`` calls
-in :func:`ssl.enum_certificates` and :func:`ssl.enum_crls`.
+Release the GIL around Windows certificate store access in
+:func:`ssl.enum_certificates` and :func:`ssl.enum_crls`, making them faster
+in multithreaded programs on Windows.
