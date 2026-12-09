@@ -6931,6 +6931,13 @@ When an operation would exceed the limit, a :exc:`ValueError` is raised:
    7144
    >>> assert int(hex(i_squared), base=16) == i*i  # Hexadecimal is unlimited.
 
+.. impl-detail::
+
+   The default limit is 4300 digits as provided in
+   :data:`sys.int_info.default_max_str_digits <sys.int_info>`.
+   The lowest limit that can be configured is 640 digits as provided in
+   :data:`sys.int_info.str_digits_check_threshold <sys.int_info>`.
+
 .. versionadded:: 3.11
 
 Affected APIs
