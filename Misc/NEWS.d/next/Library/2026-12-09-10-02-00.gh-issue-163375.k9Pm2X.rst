@@ -1,0 +1,2 @@
+Release the GIL around Windows ``CertOpenStore`` and ``CertCloseStore`` calls
+in :func:`ssl.enum_certificates` and :func:`ssl.enum_crls`.
