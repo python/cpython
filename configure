@@ -35211,6 +35211,7 @@ SRCDIRS="\
   Parser/lexer \
   Programs \
   Python \
+  Python/cpu \
   Python/frozen_modules"
 { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for build directories" >&5
 printf %s "checking for build directories... " >&6; }
