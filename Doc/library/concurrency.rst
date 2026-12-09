@@ -6,7 +6,8 @@ Concurrent Execution
 
 The modules described in this chapter provide support for concurrent
 execution of code. The appropriate choice of tool will depend on the
-task to be executed (CPU bound vs IO bound) and preferred style of
+task to be executed (:term:`CPU-bound` vs :term:`I/O-bound`) and
+preferred style of
 development (event driven cooperative multitasking vs preemptive
 multitasking). Here's an overview:
 
@@ -25,7 +26,7 @@ multitasking). Here's an overview:
    * - Waits on many network connections, or needs cancellation and timeouts
      - :mod:`asyncio`
      - :mod:`asyncio`
-   * - CPU-bound work in :term:`native code` that releases the
+   * - :term:`CPU-bound` work in :term:`native code` that releases the
        :term:`global interpreter lock`
      - Threads
      - Threads

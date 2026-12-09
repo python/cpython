@@ -1076,13 +1076,14 @@ Running in threads
    Return a coroutine that can be awaited to get the eventual result of *func*.
 
    This coroutine function is primarily intended to be used for executing
-   IO-bound functions/methods that would otherwise block the event loop if
+   :term:`I/O-bound` functions/methods that would otherwise block
+   the event loop if
    they were run in the main thread. For example::
 
        def blocking_io():
            print(f"start blocking_io at {time.strftime('%X')}")
            # Note that time.sleep() can be replaced with any blocking
-           # IO-bound operation, such as file operations.
+           # I/O-bound operation, such as file operations.
            time.sleep(1)
            print(f"blocking_io complete at {time.strftime('%X')}")
 
@@ -1113,9 +1114,10 @@ Running in threads
    .. note::
 
       Due to the :term:`GIL`, ``asyncio.to_thread()`` can typically only be used
-      to make IO-bound functions non-blocking. However, for extension modules
+      to make I/O-bound functions non-blocking. However, for extension modules
       that release the GIL or alternative Python implementations that don't
-      have one, ``asyncio.to_thread()`` can also be used for CPU-bound functions.
+      have one, ``asyncio.to_thread()`` can also be used for
+      :term:`CPU-bound` functions.
 
    .. versionadded:: 3.9
 

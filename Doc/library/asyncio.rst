@@ -26,7 +26,7 @@ asyncio is used as a foundation for multiple Python asynchronous
 frameworks that provide high-performance network and web-servers,
 database connection libraries, distributed task queues, etc.
 
-asyncio is often a perfect fit for IO-bound and high-level
+asyncio is often a perfect fit for :term:`I/O-bound` and high-level
 **structured** network code.
 
 .. seealso::
