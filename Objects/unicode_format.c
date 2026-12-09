@@ -277,12 +277,9 @@ _PyUnicode_FormatLong(PyObject *val, int alt, int prec, int type)
 
     /* Fix up case for hex conversions. */
     if (type == 'X') {
-        if (PyUnicode_Check(result)) {
-            // PyNumber_ToBase(base=16) cannot return a singleton string:
-            // it always create a new fresh string object starting with "0x"
-            // prefix.
-            assert(_PyUnicode_IsModifiable(result));
-        }
+        // PyNumber_ToBase(base=16) cannot return a singleton string: it always
+        // creates a new fresh string object starting with "0x" prefix.
+        assert(!PyUnicode_Check(result) || _PyUnicode_IsModifiable(result));
 
         /* Need to convert all lower case letters to upper case.
            and need to convert 0x to 0X (and -0x to -0X). */

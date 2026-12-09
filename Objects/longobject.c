@@ -2135,10 +2135,10 @@ long_to_decimal_string_internal(PyObject *aa,
     if (size_a > 1000) {
         /* Switch to _pylong.int_to_decimal_string(). */
         return pylong_int_to_decimal_string(aa,
-                                         p_output,
-                                         writer,
-                                         bytes_writer,
-                                         bytes_str);
+                                            p_output,
+                                            writer,
+                                            bytes_writer,
+                                            bytes_str);
     }
 #endif
 
@@ -2357,6 +2357,24 @@ format_writer_longlong(_PyUnicodeWriter *writer, long long value)
     Py_ssize_t len;
     char *p = format_longlong_impl(buffer, sizeof(buffer), value, &len);
     return _PyUnicodeWriter_WriteASCIIString(writer, p, len);
+}
+
+static char*
+format_bytes_writer_longlong(PyBytesWriter *writer, char *str,
+                             long long value)
+{
+    char buffer[_Py_MAX_INTMAX_CHARS];
+    Py_ssize_t len;
+    char *p = format_longlong_impl(buffer, sizeof(buffer), value, &len);
+
+    str = PyBytesWriter_GrowAndUpdatePointer(writer, len, str);
+    if (str == NULL) {
+        return NULL;
+    }
+
+    memcpy(str, p, len);
+    str += len;
+    return str;
 }
 
 // Format to decimal
@@ -2620,12 +2638,23 @@ _PyLong_FormatBytesWriter(PyBytesWriter *writer, char *str,
     char *str2;
     int res;
     str2 = str;
-    if (base == 10)
+    if (base == 10) {
+        int overflow = 0;
+        long long value = PyLong_AsLongLongAndOverflow(obj, &overflow);
+        if (!overflow) {
+            return format_bytes_writer_longlong(writer, str, value);
+        }
+        // PyLong_Check() is true, so PyLong_AsLongLongAndOverflow() cannot
+        // raise an exception.
+        assert(!PyErr_Occurred());
+
         res = long_to_decimal_string_internal(obj, NULL, NULL,
                                               writer, &str2);
-    else
+    }
+    else {
         res = long_format_binary(obj, base, alternate, NULL, NULL,
                                  writer, &str2);
+    }
     if (res < 0)
         return NULL;
     assert(str2 != NULL);
