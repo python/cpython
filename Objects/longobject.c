@@ -2096,7 +2096,7 @@ long_to_decimal_string_internal(PyObject *aa,
                                 PyBytesWriter *bytes_writer,
                                 char **bytes_str)
 {
-    PyLongObject *scratch;
+    PyLongObject *scratch, *a;
     PyObject *str = NULL;
     Py_ssize_t size, strlen, size_a, i, j;
     digit *pout, *pin, rem, tenpow;
@@ -2104,13 +2104,13 @@ long_to_decimal_string_internal(PyObject *aa,
     int d;
 
     // writer or bytes_writer can be used, but not both at the same time.
-    assert(!(writer != NULL && bytes_writer != NULL));
+    assert(writer == NULL || bytes_writer == NULL);
 
-    if (aa == NULL || !PyLong_Check(aa)) {
+    a = (PyLongObject *)aa;
+    if (a == NULL || !PyLong_Check(a)) {
         PyErr_BadInternalCall();
         return -1;
     }
-    PyLongObject *a = (PyLongObject *)aa;
     size_a = _PyLong_DigitCount(a);
     negative = _PyLong_IsNegative(a);
 
