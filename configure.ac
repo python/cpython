@@ -4836,11 +4836,21 @@ dnl hence CPPFLAGS instead of CFLAGS.
           [Define if SQLite was compiled with the serialize API]
         )
       ])
-      AC_CHECK_LIB([sqlite3], [sqlite3_changes64], [
-        AC_DEFINE(
-          [_Py_SQLITE_HAVE_CHANGES64], [1],
-          [Define to 1 if you have a usable 'sqlite3_changes64' function.]
-        )
+      dnl Reject APIs unavailable on the deployment target, even if they link.
+      CFLAGS="$CFLAGS $CFLAGS_NODIST"
+      LDFLAGS="$LDFLAGS $LDFLAGS_NODIST"
+      AC_CACHE_CHECK([for usable sqlite3_changes64],
+        [ac_cv_lib_sqlite3_sqlite3_changes64], [
+        AC_LINK_IFELSE([
+          AC_LANG_PROGRAM([#include <sqlite3.h>], [
+            (void)sqlite3_changes64(0);
+          ])
+        ], [ac_cv_lib_sqlite3_sqlite3_changes64=yes],
+           [ac_cv_lib_sqlite3_sqlite3_changes64=no])
+      ])
+      AS_VAR_IF([ac_cv_lib_sqlite3_sqlite3_changes64], [yes], [
+        AC_DEFINE([_Py_SQLITE_HAVE_CHANGES64], [1],
+          [Define to 1 if you have a usable 'sqlite3_changes64' function.])
       ])
     ], [
       have_supported_sqlite3=no
