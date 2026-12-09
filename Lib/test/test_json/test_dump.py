@@ -4,11 +4,12 @@ from test.test_json import PyTest, CTest
 from test.support import bigmemtest, _1G
 
 class TestDump:
-    def test_dump(self):
+    def dumps(self, obj, **kwargs):
         sio = StringIO()
-        self.json.dump({}, sio)
-        self.assertEqual(sio.getvalue(), '{}')
+        self.json.dump(obj, sio, **kwargs)
+        return sio.getvalue()
 
+class TestDumps:
     def test_dumps(self):
         self.assertEqual(self.dumps({}), '{}')
 
@@ -27,20 +28,20 @@ class TestDump:
     def test_dump_skipkeys(self):
         v = {b'invalid_key': False, 'valid_key': True}
         with self.assertRaises(TypeError):
-            self.json.dumps(v)
+            self.dumps(v)
 
-        s = self.json.dumps(v, skipkeys=True)
+        s = self.dumps(v, skipkeys=True)
         o = self.json.loads(s)
         self.assertIn('valid_key', o)
         self.assertNotIn(b'invalid_key', o)
 
     def test_dump_skipkeys_indent_empty(self):
         v = {b'invalid_key': False}
-        self.assertEqual(self.json.dumps(v, skipkeys=True, indent=4), '{}')
+        self.assertEqual(self.dumps(v, skipkeys=True, indent=4), '{}')
 
     def test_skipkeys_indent(self):
         v = {b'invalid_key': False, 'valid_key': True}
-        self.assertEqual(self.json.dumps(v, skipkeys=True, indent=4), '{\n    "valid_key": true\n}')
+        self.assertEqual(self.dumps(v, skipkeys=True, indent=4), '{\n    "valid_key": true\n}')
 
     def test_encode_truefalse(self):
         self.assertEqual(self.dumps(
@@ -97,7 +98,7 @@ class TestDump:
             raise TypeError("not serializable")
 
         with self.assertRaises(TypeError):
-            self.json.dumps(target, default=evil_default,
+            self.dumps(target, default=evil_default,
                             check_circular=False)
 
     def test_dumps_str_subclass(self):
@@ -131,9 +132,10 @@ class TestDump:
                          '{"key": "nonascii:\\u00e9"}')
 
 
-class TestPyDump(TestDump, PyTest): pass
+class TestPyDumps(TestDumps, PyTest): pass
+class TestPyDump(TestPyDumps, TestDump): pass
 
-class TestCDump(TestDump, CTest):
+class TestCDumps(TestDumps, CTest):
 
     # The size requirement here is hopefully over-estimated (actual
     # memory consumption depending on implementation details, and also
@@ -149,3 +151,5 @@ class TestCDump(TestDump, CTest):
         self.assertEqual(encoded[:1], "[")
         self.assertEqual(encoded[-2:], "1]")
         self.assertEqual(encoded[1:-2], "1, " * (N - 1))
+
+class TestCDump(TestCDumps, TestDump): pass
