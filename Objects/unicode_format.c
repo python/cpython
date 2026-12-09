@@ -223,12 +223,6 @@ _PyUnicode_FormatLong(PyObject *val, int alt, int prec, int type)
         return NULL;
     }
 
-    // PyNumber_ToBase() can return a singleton string for single digit result
-    // (ex: '0'): in this case, if we have to modify it, copy the string.
-    int need_copy = !_PyObject_IsUniquelyReferenced(result);
-    if (!need_copy) {
-        assert(_PyUnicode_IsModifiable(result));
-    }
     assert(PyUnicode_IS_ASCII(result));
 
     char *buf = PyUnicode_DATA(result);
@@ -283,15 +277,11 @@ _PyUnicode_FormatLong(PyObject *val, int alt, int prec, int type)
 
     /* Fix up case for hex conversions. */
     if (type == 'X' && base > 10) {
-        if (need_copy && PyUnicode_Check(result)) {
-            PyObject *bytes = PyBytes_FromStringAndSize(NULL, len);
-            if (bytes == NULL) {
-                Py_DECREF(result);
-                return NULL;
-            }
-            memcpy(PyBytes_AS_STRING(result), buf, len);
-            Py_SETREF(result, bytes);
-            buf = PyBytes_AS_STRING(result);
+        if (PyUnicode_Check(result)) {
+            // PyNumber_ToBase(base=16) cannot return a singleton string:
+            // it always create a new fresh string object starting with "0x"
+            // prefix.
+            assert(_PyUnicode_IsModifiable(result));
         }
 
         /* Need to convert all lower case letters to upper case.
