@@ -2,7 +2,6 @@
 preserve
 [clinic start generated code]*/
 
-#include "pycore_abstract.h"      // _PyNumber_Index()
 #include "pycore_modsupport.h"    // _PyArg_CheckPositional()
 #include "pycore_tuple.h"         // _PyTuple_ITEMS()
 
@@ -1446,17 +1445,9 @@ _operator_length_hint(PyObject *module, PyObject *const *args, Py_ssize_t nargs)
     if (nargs < 2) {
         goto skip_optional;
     }
-    {
-        Py_ssize_t ival = -1;
-        PyObject *iobj = _PyNumber_Index(args[1]);
-        if (iobj != NULL) {
-            ival = PyLong_AsSsize_t(iobj);
-            Py_DECREF(iobj);
-        }
-        if (ival == -1 && PyErr_Occurred()) {
-            goto exit;
-        }
-        default_value = ival;
+    default_value = PyNumber_AsSsize_t(args[1], PyExc_OverflowError);
+    if (default_value == -1 && PyErr_Occurred()) {
+        goto exit;
     }
 skip_optional:
     _return_value = _operator_length_hint_impl(module, obj, default_value);
@@ -1604,4 +1595,4 @@ attrgetter_type_vectorcall(PyObject *type, PyObject *const *args,
 exit:
     return return_value;
 }
-/*[clinic end generated code: output=a009773fbb99d7f3 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=5190f27b9386eccb input=a9049054013a1b77]*/

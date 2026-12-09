@@ -704,6 +704,8 @@ def as_completed(fs, *, timeout=None):
             f"expects an iterable of awaitables, not {type(fs).__name__}"
         )
 
+    if timeout is not None and math.isnan(timeout):
+        raise ValueError("timeout cannot be NaN")
     return _AsCompletedIterator(fs, timeout)
 
 
