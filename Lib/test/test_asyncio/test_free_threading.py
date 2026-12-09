@@ -303,7 +303,6 @@ class TestCFreeThreading(TestFreeThreading, TestCase):
         asyncio.Future = asyncio.futures.Future = self._old_Future
         return super().tearDown()
 
-    @unittest.skipUnless(support.Py_GIL_DISABLED, "requires free-threaded task registration")
     def test_dealloc_reregistered_completed_task(self):
         loop = asyncio.new_event_loop()
         self.addCleanup(loop.close)
