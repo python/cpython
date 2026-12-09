@@ -1,0 +1,3 @@
+Add ``-fprofile-partial-training`` to the compilation of ``Python/ceval.c``
+in GCC builds to keep the interpreter eval loop out of the cold section of PGO
+(``--enable-optimizations``) builds.

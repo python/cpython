@@ -2392,6 +2392,19 @@ case "$ac_cv_cc_name" in
     ])
 
     PGO_PROF_USE_FLAG="-fprofile-use -fprofile-correction"
+
+    # gh-163369: PGO does not instrument computed-goto targets, so the
+    # interpreter dispatch loop (Python/ceval.c) has zero profile coverage and
+    # GCC moves it into the .cold section, slowing interpreter benchmarks
+    # (e.g. the pyperformance "coroutines" benchmark). Add
+    # -fprofile-partial-training so uncovered blocks are treated as "guessed
+    # zero" instead of "precise zero", but only for ceval.c: a global flag
+    # also regresses other code such as gc_traversal.
+    AX_CHECK_COMPILE_FLAG(
+        [-fprofile-partial-training],
+        [CFLAGS_CEVAL="$CFLAGS_CEVAL -fprofile-partial-training"],
+        [])
+
     LLVM_PROF_MERGER="true"
     LLVM_PROF_FILE=""
     ;;

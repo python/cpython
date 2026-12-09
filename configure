@@ -9736,6 +9736,56 @@ fi
 fi
 
     PGO_PROF_USE_FLAG="-fprofile-use -fprofile-correction"
+
+    # gh-163369: PGO does not instrument computed-goto targets, so the
+    # interpreter dispatch loop (Python/ceval.c) has zero profile coverage and
+    # GCC moves it into the .cold section, slowing interpreter benchmarks
+    # (e.g. the pyperformance "coroutines" benchmark). Add
+    # -fprofile-partial-training so uncovered blocks are treated as "guessed
+    # zero" instead of "precise zero", but only for ceval.c: a global flag
+    # also regresses other code such as gc_traversal.
+    { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking whether C compiler accepts -fprofile-partial-training" >&5
+printf %s "checking whether C compiler accepts -fprofile-partial-training... " >&6; }
+if test ${ax_cv_check_cflags___fprofile_partial_training+y}
+then :
+  printf %s "(cached) " >&6
+else case e in #(
+  e)
+  ax_check_save_flags=$CFLAGS
+  CFLAGS="$CFLAGS  -fprofile-partial-training"
+  cat confdefs.h - <<_ACEOF >conftest.$ac_ext
+/* end confdefs.h.  */
+
+int
+main (void)
+{
+
+  ;
+  return 0;
+}
+_ACEOF
+if ac_fn_c_try_compile "$LINENO"
+then :
+  ax_cv_check_cflags___fprofile_partial_training=yes
+else case e in #(
+  e) ax_cv_check_cflags___fprofile_partial_training=no ;;
+esac
+fi
+rm -f core conftest.err conftest.$ac_objext conftest.beam conftest.$ac_ext
+  CFLAGS=$ax_check_save_flags ;;
+esac
+fi
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $ax_cv_check_cflags___fprofile_partial_training" >&5
+printf "%s\n" "$ax_cv_check_cflags___fprofile_partial_training" >&6; }
+if test "x$ax_cv_check_cflags___fprofile_partial_training" = xyes
+then :
+  CFLAGS_CEVAL="$CFLAGS_CEVAL -fprofile-partial-training"
+else case e in #(
+  e) : ;;
+esac
+fi
+
+
     LLVM_PROF_MERGER="true"
     LLVM_PROF_FILE=""
     ;;
