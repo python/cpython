@@ -212,6 +212,7 @@ class JSONEncoder(object):
 
             for chunk in JSONEncoder().iterencode(bigobject):
                 mysocket.write(chunk)
+
         """
         if self.check_circular:
             markers = {}
@@ -267,6 +268,7 @@ class JSONEncoder(object):
         For example::
 
             json.JSONEncoder().writerencode(bigobject, mysocket)
+
         """
         chunks = self.iterencode(o, _one_shot=True, _writer=fp.write)
         if not isinstance(chunks, (list, tuple)):
