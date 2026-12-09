@@ -244,7 +244,7 @@ write_ASCII(PyUnicodeWriter *writer, PyObject *writefunc, PyObject *pystr, const
         return PyUnicodeWriter_WriteASCII(writer, str, len);
     }
     PyObject *encoded;
-    if (pystr != Py_None) {
+    if (pystr != NULL) {
         // pystr is a borrowed reference, while encoded is a strong one
         encoded = Py_NewRef(pystr);
     }
@@ -312,7 +312,7 @@ write_escaped_ascii(PyUnicodeWriter *writer, PyObject *writefunc, PyObject *pyst
             return -1;
         }
         assert(PyUnicode_IS_ASCII(pystr));
-        if (write_ASCII(writer, writefunc, Py_None, input, input_chars) < 0) {
+        if (write_ASCII(writer, writefunc, NULL, input, input_chars) < 0) {
             return -1;
         }
         return write_char(writer, writefunc, _Py_LATIN1_CHR('"'), '"');
@@ -1867,7 +1867,7 @@ encoder_listencode_dict(PyEncoderObject *s, PyUnicodeWriter *writer,
     // the mapping is non-empty (gh-110941).
     if (PyAnyDict_CheckExact(dct) && PyDict_GET_SIZE(dct) == 0) {
         /* Fast path */
-        return write_ASCII(writer, writefunc, Py_None, "{}", 2);
+        return write_ASCII(writer, writefunc, NULL, "{}", 2);
     }
 
     if (s->markers != Py_None) {
@@ -1987,7 +1987,7 @@ encoder_listencode_list(PyEncoderObject *s, PyUnicodeWriter *writer,
         return -1;
     if (PySequence_Fast_GET_SIZE(s_fast) == 0) {
         Py_DECREF(s_fast);
-        return write_ASCII(writer, writefunc, Py_None, "[]", 2);
+        return write_ASCII(writer, writefunc, NULL, "[]", 2);
     }
 
     if (s->markers != Py_None) {
