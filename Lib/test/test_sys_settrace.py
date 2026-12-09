@@ -1778,6 +1778,25 @@ class TraceTestCase(unittest.TestCase):
 
         self.run_and_compare(f, EXPECTED_EVENTS)
 
+    def test_genexp_iter_raises(self):
+        # gh-163365: when iter() fails while creating a generator
+        # expression, the enclosing frame gets one 'exception' event
+        # and no extra 'return' event.
+        def func():
+            try:
+                (x for x in None)
+            except TypeError:
+                pass
+
+        self.run_and_compare(func,
+            [(0, 'call'),
+             (1, 'line'),
+             (2, 'line'),
+             (2, 'exception'),
+             (3, 'line'),
+             (4, 'line'),
+             (4, 'return')])
+
 
 EVENT_NAMES = [
     'call',
