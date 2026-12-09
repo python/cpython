@@ -215,7 +215,7 @@ of Python objects.
    of *dst* getting torn down no longer believes *dst* points
    to a valid object.
 
-   See also :macro:`Py_MOVEREF` and :macro:`Py_CLEAR` macros.
+   See also :c:macro:`Py_MOVEREF` and :c:macro:`Py_CLEAR` macros.
 
    .. versionadded:: 3.6
 
@@ -229,7 +229,7 @@ of Python objects.
    Variant of :c:macro:`Py_SETREF` macro that uses :c:func:`Py_XDECREF` instead
    of :c:func:`Py_DECREF`.
 
-   See also :macro:`Py_XMOVEREF` and :macro:`Py_CLEAR` macros.
+   See also :c:macro:`Py_XMOVEREF` and :c:macro:`Py_CLEAR` macros.
 
    .. versionadded:: 3.6
 
@@ -255,7 +255,7 @@ of Python objects.
    triggered as a side-effect of *dst* getting torn down no longer believes
    *dst* or *src* points to a valid object.
 
-   See also :macro:`Py_SETREF` and :macro:`Py_CLEAR` macros.
+   See also :c:macro:`Py_SETREF` and :c:macro:`Py_CLEAR` macros.
 
    .. versionadded:: next
 
@@ -265,6 +265,6 @@ of Python objects.
    Variant of :c:macro:`Py_MOVEREF` macro that uses :c:func:`Py_XDECREF`
    instead of :c:func:`Py_DECREF`: *dst* can be ``NULL``.
 
-   See also :macro:`Py_XSETREF` and :macro:`Py_CLEAR` macros.
+   See also :c:macro:`Py_XSETREF` and :c:macro:`Py_CLEAR` macros.
 
    .. versionadded:: next
