@@ -1340,7 +1340,7 @@ are not permitted as part of the implicitly defined scopes used to
 implement :ref:`comprehensions <comprehensions>` and
 :ref:`generator expressions <genexpr>`.
 
-`yield`` expressions are also not permitted in
+:keyword:`!yield` expressions are also not permitted in
 :ref:`annotation scopes <annotation-scopes>`.
 
 For :keyword:`!yield from` expressions, the same restrictions apply.
