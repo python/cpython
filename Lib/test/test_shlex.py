@@ -143,10 +143,17 @@ class ShlexTest(unittest.TestCase):
     def setUp(self):
         self.data = [x.split("|")[:-1]
                      for x in data.splitlines()]
+        self.bdata = [x.split(b'|')[:-1]
+                     for x in data.encode().splitlines()]
         self.posix_data = [x.split("|")[:-1]
                            for x in posix_data.splitlines()]
         for item in self.data:
             item[0] = item[0].replace(r"\n", "\n")
+        for item in self.bdata:
+            item[0] = item[0].replace(rb"\n", b"\n")
+        # The last line with unicode characters is split differently
+        unicode_test = self.bdata.pop()[0]
+        self.bdata.append([unicode_test] + [bytes([c]) for c in unicode_test])
         for item in self.posix_data:
             item[0] = item[0].replace(r"\n", "\n")
 
@@ -159,7 +166,7 @@ class ShlexTest(unittest.TestCase):
 
     def oldSplit(self, s):
         ret = []
-        lex = shlex.shlex(io.StringIO(s))
+        lex = shlex.shlex(s)
         tok = lex.get_token()
         while tok:
             ret.append(tok)
@@ -181,6 +188,14 @@ class ShlexTest(unittest.TestCase):
             self.assertEqual(l, self.data[i][1:],
                              "%s: %s != %s" %
                              (self.data[i][0], l, self.data[i][1:]))
+
+    def testCompatBytes(self):
+        """Test compatibility interface with bytes"""
+        for i in range(len(self.bdata)):
+            l = self.oldSplit(self.bdata[i][0])
+            self.assertEqual(l, self.bdata[i][1:],
+                             "%r: %r != %r" %
+                             (self.bdata[i][0], l, self.bdata[i][1:]))
 
     def testSyntaxSplitAmpersandAndPipe(self):
         """Test handling of syntax splitting of &, |"""
