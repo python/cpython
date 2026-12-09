@@ -2967,3 +2967,15 @@ C API changes
   API versions.  Previously, they were only implemented as function calls on
   the limited C API version 3.12 or newer. Patch by Victor Stinner:
   (Contributed by Victor Stinner in :gh:`158401`.)
+
+
+Notable changes in 3.15.4
+=========================
+
+Build changes
+-------------
+
+* Add a :option:`--with-build-details-suffix` configure flag to allow
+  Linux distributions that co-install multiple versions of Python in the
+  same tree to avoid ``build-details.json`` clashes.
+  (Contributed by Stefano Rivera in :gh:`131372`.)
