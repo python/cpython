@@ -56,14 +56,14 @@ Thread safety
 
 APIs that behave correctly when several threads use functions, objects, and
 types provided the API concurrently are called :term:`thread-safe`. The rest of
-this HOWTO explains how to recognize code that is not thread-safe and how to fix
-it.
+this guide explains how to recognize code that is not thread-safe and how to
+fix it.
 
 
-What this HOWTO covers
+What this guide covers
 ======================
 
-After reading this HOWTO, you should be able to answer these questions:
+After reading this guide, you should be able to answer these questions:
 
 - Should my program use threads or a different form of concurrency?
 - Why does my threaded program give different results from run to run and how
@@ -73,7 +73,7 @@ After reading this HOWTO, you should be able to answer these questions:
   cost?
 - How do I coordinate work between the threads in my program?
 
-This HOWTO is for Python programmers who are new to writing multi-threaded
+This guide is for Python programmers who are new to writing multi-threaded
 code. It assumes you know Python's built-in types and how to write functions and
 classes, and it does not assume any experience with threads.
 
@@ -90,8 +90,6 @@ in multiple threads.
    the glossary has: atomic operation, concurrent modification, data race,
    deadlock, global interpreter lock, global state, immutable, lock-free,
    mutable, per-object lock, reentrant, synchronization primitive.
-   https://github.com/python/cpython/pull/162886 adds CPU-bound and
-   I/O-bound. Link those two terms once that PR is merged.
 
 The advice applies both to the default build of CPython and to the
 :term:`free-threaded build`. Places where the two builds
@@ -107,7 +105,7 @@ behave differently are marked with a box titled "Free-threaded build".
       from several threads.
 
    :mod:`threading`, :mod:`queue` and :mod:`concurrent.futures`
-      The reference documentation for the modules used in this HOWTO.
+      The reference documentation for the modules used in this guide.
 
 .. TODO: every "Build difference" item in the notes below becomes a titled
    admonition, placed where the difference matters. Use the same title
@@ -118,67 +116,6 @@ behave differently are marked with a box titled "Free-threaded build".
 
          Concurrent calls to ``next()`` on one iterator can skip or
          duplicate items.
-
-
-Should I use threads at all?
-============================
-
-.. TODO: keep this to a few paragraphs, with links rather than detail.
-   - Two questions decide which form of concurrency to use. What does the
-     program do: wait on many connections, call blocking functions, or
-     compute? Does the work share data?
-   - asyncio or threads? Prefer asyncio for a program that mostly waits on
-     many network connections, that needs cancellation and timeouts, or
-     whose libraries are async. Prefer threads when the program or its
-     libraries use ordinary blocking functions, or when the work is
-     CPU-bound. Link to "asyncio and free-threaded Python"
-     (library/asyncio-threading.rst) for combining asyncio with threads.
-   - In an asyncio program, using threads means asyncio.to_thread() or
-     loop.run_in_executor(). A blocking call stalls the event loop even if
-     it releases the GIL, because the loop runs every task on one thread.
-   - Threads or multiprocessing and concurrent.interpreters? CPU-bound
-     Python code is the only case where the default build and the
-     free-threaded build call for different tools. Refer back to "Threads
-     and parallelism" for why.
-   - multiprocessing and concurrent.interpreters: prefer them when the work
-     shares little data, or needs isolation from crashes or from code that
-     is not thread-safe. The cost is starting workers and copying data
-     between them.
-   - No concurrency: a single-threaded program that is fast enough is the
-     easiest to get right. Measure before adding threads.
-   - Sharing implies synchronization, and synchronization has a cost even
-     when the program takes no locks of its own. On the default build the
-     GIL synchronizes: only one thread runs Python code at a time. On the
-     free-threaded build the interpreter synchronizes per object (reference
-     counts, per-object locks), so threads that use the same objects slow
-     each other down. Weigh the cost of synchronization against the cost of
-     copying data between processes or interpreters.
-   - Do not name QSBR or other interpreter internals here.
-   - https://github.com/python/cpython/pull/162888 adds a table of which
-     form of concurrency to use to library/concurrency.rst, with the label
-     concurrency-choosing. Once that PR is merged, link to the table from
-     this section and cut from this section whatever the table already says.
-
-
-Understanding race conditions
-=============================
-
-.. TODO:
-   - Motivating example: a counter. Show the serial version giving a
-     consistent result, then an unsynchronized threaded version giving
-     results that vary from run to run.
-   - The example has to fail on both builds. A bare ``counter += 1`` loop
-     almost never loses updates under the GIL since 3.10, because thread
-     switches only happen at backward jumps and calls. Use a check-then-act
-     with a call in the middle, or use the difference to show that the GIL
-     hides races without removing them.
-   - Define "data race" and "race condition" and keep them distinct.
-     Link the glossary entries for both, and for "atomic operation".
-   - Compound operations: check-then-act and read-modify-write.
-   - What built-in types guarantee: single operations are safe, sequences of
-     them are not. Link to the thread safety reference.
-   - Wording: reserve "guarantee" for documented behaviour on both builds.
-     Anything else that happens to hold under the GIL is not to be relied on.
 
 
 Running threads
@@ -218,6 +155,130 @@ from outside, and a thread stopped at an arbitrary point could leave a lock
 held or shared data half updated. Cancelling a thread therefore requires
 coordination, for example by having the thread periodically check a
 :class:`threading.Event` and return when the event is set.
+
+
+.. _multi-threading-counter-example:
+
+Understanding race conditions
+=============================
+
+.. TODO:
+   - Motivating example: a counter. Show the serial version giving a
+     consistent result, then an unsynchronized threaded version giving
+     results that vary from run to run.
+   - The example has to fail on both builds. A bare ``counter += 1`` loop
+     almost never loses updates under the GIL since 3.10, because thread
+     switches only happen at backward jumps and calls. Use a check-then-act
+     with a call in the middle, or use the difference to show that the GIL
+     hides races without removing them.
+   - Define "data race" and "race condition" and keep them distinct.
+     Link the glossary entries for both, and for "atomic operation".
+   - Compound operations: check-then-act and read-modify-write.
+   - What built-in types guarantee: single operations are safe, sequences of
+     them are not. Link to the thread safety reference.
+   - Wording: reserve "guarantee" for documented behaviour on both builds.
+     Anything else that happens to hold under the GIL is not to be relied on.
+
+
+Should I use threads at all?
+============================
+
+.. TODO: keep this to a few paragraphs, with links rather than detail.
+   The :ref:`example of two threads updating a shared counter
+   <multi-threading-counter-example>` is deliberately simple, but it
+   illustrates a problem that comes up in many real programs. Even when each
+   thread has a clear job to do, you still need to think about how the threads
+   use the data they share. The table below shows how threads can help with a
+   variety of common programming tasks.
+
+..
+   .. list-table::
+      :header-rows: 1
+      :widths: 40 60
+
+      * - Programming task
+        - How threads can help
+      * - **Data processing**
+
+          Calculate monthly sales totals from daily data files
+        - Each worker reads a different day's CSV file and returns a subtotal.
+          While one worker waits for data from disk, another can process rows
+          from its own file. With the free-threaded build, workers can also
+          compute their subtotals in parallel. The main thread adds the
+          subtotals.
+      * - **Web development**
+
+          Display a package's expected delivery date on an order page
+        - Suppose a shipping company provides a Python library for tracking
+          packages. Its lookup function sends a tracking number and waits for
+          a response. An :mod:`asyncio` web application can run that function
+          in a worker thread with :func:`asyncio.to_thread` so the event loop
+          can handle other requests while the worker waits.
+      * - **Automation**
+
+          Move a robot from plant to plant and photograph each one
+        - The thread that controls the robot can put each photograph on a
+          queue. A worker thread saves it to disk while the control thread
+          moves the robot to the next plant.
+      * - **Machine learning**
+
+          Load batches of training data for a machine learning model
+        - A worker thread can read the next batch from disk while the
+          training loop processes the current batch. A bounded
+          :class:`queue.Queue` limits how many batches wait in memory for
+          the training loop.
+      * - **Image processing**
+
+          Apply a filter to a stack of images and store the results in an array
+        - Each worker can filter a different image and write to a separate
+          slice of the output array. The workers can process images in
+          parallel on the free-threaded build, or on the default build if
+          the filter releases the GIL.
+      * - **Desktop applications**
+
+          Open a large file in a graphical desktop application
+        - A worker thread can read the file while the user interface thread
+          continues to process keyboard and mouse input. With the
+          free-threaded build, the worker can parse the file in Python on one
+          core while a Python event handler responds to a keystroke on another.
+      * - **Continuous integration testing**
+
+          Identify broken external links before publishing a documentation site
+        - Worker threads can check links from different pages concurrently.
+          If a request fails, the worker sends the source page, URL, and
+          error to the main thread through a queue. The main thread groups
+          failures by source page. Passing these results directly avoids
+          interprocess communication (IPC) and pickling.
+      * - **Batch scoring**
+
+          Grade thousands of multiple-choice examinations
+        - Each worker reads the same answer key and grades a separate batch.
+          With the free-threaded build, the workers can execute the Python
+          grading code on separate CPU cores.
+
+.. TODO: compare the shared counter with the link checker, where only the
+   main thread updates the report.
+   - Sharing implies synchronization, and synchronization has a cost even when
+     the program takes no locks of its own. On the default build the GIL
+     synchronizes: only one thread runs Python code at a time. On the
+     free-threaded build the interpreter synchronizes per object (reference
+     counts, per-object locks), so threads that use the same objects slow each
+     other down. Measure and weigh the cost of synchronization against the cost
+     of copying data between processes or interpreters.
+   - Processes and interpreters can use a results queue too. Sending ordinary
+     Python objects usually involves serialization and copying. If workers
+     update their own copies of a dict, the program has to decide how to
+     combine their changes.
+   - Do not name QSBR or other interpreter internals here.
+   - Use a separate process when you need isolation from crashes.
+   - No concurrency: a single-threaded program that is fast enough is the
+     easiest to get right. Measure before adding threads.
+   - See the :ref:`table of concurrency options <concurrency-choosing>` for
+     :term:`CPU-bound` and :term:`I/O-bound` work. Refer back to "Threads
+     and parallelism" for why the build matters for CPU-bound Python code.
+   - Link to "asyncio and free-threaded Python"
+     (library/asyncio-threading.rst) for combining asyncio with threads.
+     See also the interpreter pool example in loop.run_in_executor().
 
 
 Strategies for sharing data
