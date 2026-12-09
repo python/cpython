@@ -1329,7 +1329,7 @@ For example::
    3.0
 
 At runtime, the primary expression is evaluated, and the result's
-:meth:`~object.__getattribute__` :term:`special method` is called to to produce
+:meth:`~object.__getattribute__` :term:`special method` is called to produce
 the attribute of the given name.
 By default, :meth:`!__getattribute__` looks attributes up
 in several places, such as the object's :term:`instance dictionary`,
@@ -1339,7 +1339,7 @@ Typically, :meth:`!__getattribute__` raises :exc:`AttributeError` if
 the attribute is not found, and it returns the same object each time
 it's called with a given object and name.
 However, the method is called each time an attribute access is evaluated,
-and it can raise different errors or return a differerent object each time.
+and it can raise different errors or return a different object each time.
 
 .. note::
 
