@@ -737,6 +737,7 @@ else:
             # abspath() is used instead of join(cwd, path), because the path
             # can be relative to another drive (gh-102475).
             path = abspath(path)
+        initial_path = path
         try:
             path = _getfinalpathname(path)
             initial_winerror = 0
@@ -748,6 +749,7 @@ else:
             if strict:
                 raise OSError(str(ex)) from None
             path = normpath(path)
+            initial_path = None
         except ignored_error as ex:
             if strict is ALL_BUT_LAST:
                 dirname, basename = split(path)
@@ -772,9 +774,12 @@ else:
             else:
                 spath = None
             if spath is not None:
-                # Ensure that the non-prefixed path resolves to the same path
+                # Ensure that the non-prefixed path resolves to the same path.
+                # If spath matches initial_path, its _getfinalpathname()
+                # result (or error) was already observed above.
                 try:
-                    if _getfinalpathname(spath) == path:
+                    if (spath == initial_path
+                            or _getfinalpathname(spath) == path):
                         path = spath
                 except ValueError:
                     # Unexpected, as an invalid path should not have gained a

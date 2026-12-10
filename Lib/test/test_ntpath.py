@@ -6,6 +6,7 @@ import string
 import subprocess
 import sys
 import unittest
+from unittest import mock
 import warnings
 from ntpath import ALL_BUT_LAST, ALLOW_MISSING
 from test import support
@@ -1645,6 +1646,91 @@ class TestNtpath(NtpathTestCase):
                         realpath = ntpath.realpath(path)
                         self.assertStartsWith(realpath, '\\\\?\\Volume{')
                         self.assertTrue(ntpath.isabs(realpath), realpath)
+
+    @unittest.skipUnless(HAVE_GETFINALPATHNAME, 'need _getfinalpathname')
+    def test_realpath_single_getfinalpathname(self):
+        # Canonical UNC paths (str and bytes) need only a single call.
+        for unc_path, unc_final in (
+            (r'\\server\share\file.txt', r'\\?\UNC\server\share\file.txt'),
+            (rb'\\server\share\file.txt', rb'\\?\UNC\server\share\file.txt'),
+        ):
+            with self.subTest(unc_path=unc_path):
+                with mock.patch.object(ntpath, '_getfinalpathname',
+                                       return_value=unc_final) as m:
+                    self.assertEqual(ntpath.realpath(unc_path), unc_path)
+                    self.assertEqual(m.call_count, 1)
+
+        # When spath differs from initial_path and cannot be resolved
+        # without \\?\, the \\?\ prefix must still be preserved.
+        def fake_gfp(p):
+            if p == r'C:\short_link':
+                return r'\\?\C:\target\very_long_path'
+            raise FileNotFoundError(errno.ENOENT, 'not found', p, 3)
+
+        with mock.patch.object(ntpath, '_getfinalpathname',
+                               side_effect=fake_gfp) as m:
+            self.assertEqual(ntpath.realpath(r'C:\short_link'),
+                             r'\\?\C:\target\very_long_path')
+            self.assertEqual(m.call_count, 2)
+
+        with os_helper.temp_dir() as d:
+            real_dir = ntpath.realpath(d)
+            real_file = ntpath.join(real_dir, 'MixedCase.txt')
+            with open(real_file, 'wb') as f:
+                f.write(b'content')
+            real_file = ntpath.realpath(real_file)
+            if real_file.startswith('\\\\?\\'):
+                self.skipTest('temp_dir requires \\\\?\\ prefix')
+
+            with mock.patch.object(ntpath, '_getfinalpathname',
+                                   wraps=ntpath._getfinalpathname) as m:
+                # Canonical str and bytes paths need only a single call.
+                for path in (real_file, os.fsencode(real_file)):
+                    for strict in (False, True, ALLOW_MISSING, ALL_BUT_LAST):
+                        with self.subTest(path=path, strict=strict):
+                            m.reset_mock()
+                            self.assertEqual(
+                                ntpath.realpath(path, strict=strict), path)
+                            self.assertEqual(m.call_count, 1)
+
+                # Forward slashes and relative paths normalize to the canonical
+                # path before the first call, so they also need only one call.
+                m.reset_mock()
+                self.assertEqual(ntpath.realpath(real_file.replace('\\', '/')),
+                                 real_file)
+                self.assertEqual(m.call_count, 1)
+
+                with os_helper.change_cwd(real_dir):
+                    m.reset_mock()
+                    self.assertEqual(
+                        ntpath.realpath('MixedCase.txt'), real_file)
+                    self.assertEqual(m.call_count, 1)
+
+                # Non-existent leaf under a canonical directory skips the
+                # post-strip verification call (last call resolves parent).
+                missing = ntpath.join(real_dir, 'missing.txt')
+                for strict in (False, ALLOW_MISSING, ALL_BUT_LAST):
+                    with self.subTest(missing=missing, strict=strict):
+                        m.reset_mock()
+                        self.assertEqual(
+                            ntpath.realpath(missing, strict=strict), missing)
+                        self.assertEqual(
+                            m.call_args_list[-1], mock.call(real_dir))
+
+                # Different case requires the second verification call.
+                wrong_case = ntpath.join(real_dir, 'mixedcase.txt')
+                if ntpath.exists(wrong_case):
+                    m.reset_mock()
+                    self.assertEqual(ntpath.realpath(wrong_case), real_file)
+                    self.assertEqual(m.call_count, 2)
+
+                # Symlink target differs from input, so re-verify spath.
+                if os_helper.can_symlink():
+                    link = ntpath.join(real_dir, 'link.txt')
+                    os.symlink(real_file, link)
+                    m.reset_mock()
+                    self.assertEqual(ntpath.realpath(link), real_file)
+                    self.assertEqual(m.call_count, 2)
 
     def test_isfile_invalid_paths(self):
         isfile = ntpath.isfile
