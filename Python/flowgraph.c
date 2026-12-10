@@ -2756,7 +2756,11 @@ static void
 load_fast_push_block(basicblock ***sp, basicblock *target,
                      Py_ssize_t start_depth)
 {
-    assert(target->b_startdepth >= 0 && target->b_startdepth == start_depth);
+    if (target->b_startdepth < 0) {
+        assert(target->b_iused == 0);
+        target->b_startdepth = (int)start_depth;
+    }
+    assert(target->b_startdepth == start_depth);
     if (!target->b_visited) {
         target->b_visited = 1;
         *(*sp)++ = target;
