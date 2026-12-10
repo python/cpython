@@ -3055,6 +3055,13 @@ class TestNormalDist:
         self.assertEqual(X.pdf(float('Inf')), 0.0)
         self.assertTrue(math.isnan(X.pdf(float('NaN'))))
 
+    def test_pdf_large_sigma(self):
+        sigma = 1e308
+        X = self.module.NormalDist(0, sigma)
+        Z = self.module.NormalDist()
+        for z in (0.0, 1.0):
+            self.assertAlmostEqual(X.pdf(z * sigma) * sigma, Z.pdf(z), places=14)
+
     def test_cdf(self):
         NormalDist = self.module.NormalDist
         X = NormalDist(100, 15)

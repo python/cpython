@@ -1,0 +1,2 @@
+Fix :meth:`statistics.NormalDist.pdf` returning zero for very large
+standard deviations when the density is representable.

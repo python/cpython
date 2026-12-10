@@ -1260,7 +1260,12 @@ class NormalDist:
         if not sigma:
             raise StatisticsError('pdf() not defined when sigma is zero')
         z = (x - self._mu) / sigma
-        return exp(-0.5 * z * z) / (_SQRT2PI * sigma)
+        numerator = exp(-0.5 * z * z)
+        denominator = _SQRT2PI * sigma
+        if isinf(denominator):
+            # The density can still be representable if the product overflows.
+            return numerator / _SQRT2PI / sigma
+        return numerator / denominator
 
     def cdf(self, x):
         "Cumulative distribution function.  P(X <= x)"
