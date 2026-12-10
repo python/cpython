@@ -239,7 +239,7 @@ _sqlite3
         https://www.sqlite.org/
 
 _tkinter
-    Wraps version 9.0.4 of the Tk windowing system, which is downloaded
+    Wraps version 9.0.5 of the Tk windowing system, which is downloaded
     from our binaries repository at
     https://github.com/python/cpython-bin-deps.
 
@@ -260,7 +260,7 @@ _tkinter
     is able to load Tcl/Tk without having to change your PATH.
 
 _zstd
-    Python wrapper for version 1.5.7 of the zstd compression library
+    Python wrapper for version 1.6.0 of the zstd compression library
     Homepage:
         https://facebook.github.io/zstd/
 
