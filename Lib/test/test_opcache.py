@@ -2246,9 +2246,8 @@ class TestSpecializer(TestBase):
                          "deferred refcounting needs the free-threaded build")
     @threading_helper.requires_working_threading()
     def test_load_attr_class_mutable_value_deferred_non_owning_threading(self):
-        # Ensure load attributes from class mutable values
-        # are still enabled for deferred referencing
-        # counting from a non owning thread
+        # Ensure class attributes from heap types are set to deferred
+        # reference counting when used from a non owning thread
         class Value:
             pass
 
@@ -2256,6 +2255,7 @@ class TestSpecializer(TestBase):
             attr = Value()
 
         value = Holder.attr
+        self.assertFalse(_testinternalcapi.has_deferred_refcount(value))
 
         def load_class_attr():
             for _ in range(_testinternalcapi.SPECIALIZATION_THRESHOLD):
@@ -2263,7 +2263,6 @@ class TestSpecializer(TestBase):
 
         # Ensure we specialise from a non owning thread
         threading_helper.run_concurrently(load_class_attr, nthreads=1)
-        self.assert_no_opcode(load_class_attr, "LOAD_ATTR_CLASS")
         self.assertTrue(_testinternalcapi.has_deferred_refcount(value))
 
 

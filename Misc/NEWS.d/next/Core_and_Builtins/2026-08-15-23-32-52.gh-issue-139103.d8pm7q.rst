@@ -1,1 +1,1 @@
-Enable deferred reference counting for mutable class attributes to improve free-threading scaling
+Improve the scaling of class attribute loads (``Cls.attr``) in the :term:`free-threaded build`.
