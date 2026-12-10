@@ -427,8 +427,10 @@ Standard names are defined for the following types:
 
    .. describe:: proxy[key]
 
-      Return the item of the underlying mapping with key *key*.  Raises a
-      :exc:`KeyError` if *key* is not in the underlying mapping.
+      Return the item of the underlying mapping with key *key*.  The lookup
+      is delegated to the underlying mapping's :meth:`~object.__getitem__`, so
+      its exception for a missing key propagates unchanged (:exc:`KeyError` for
+      a :class:`dict`).
 
    .. describe:: iter(proxy)
 
