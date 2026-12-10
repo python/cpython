@@ -1,8 +1,8 @@
 .. _urllib-howto:
 
-***********************************************************
-  Fetching Internet Resources Using The urllib Package
-***********************************************************
+***************************************
+Fetching internet resources with urllib
+***************************************
 
 Introduction
 ============

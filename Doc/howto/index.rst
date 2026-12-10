@@ -1,7 +1,7 @@
 .. _how-tos:
 
 ************
-Topic Guides
+Topic guides
 ************
 
 Python topic guides cover specific areas in depth.

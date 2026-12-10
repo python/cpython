@@ -1,8 +1,8 @@
 .. _unicode-howto:
 
-*****************
-  Unicode Guide
-*****************
+*************
+Unicode guide
+*************
 
 This guide discusses Python's support for the Unicode specification
 for representing textual data, and explains various problems that

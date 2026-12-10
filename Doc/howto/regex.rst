@@ -1,8 +1,8 @@
 .. _regex-howto:
 
-****************************
-  Regular Expression Guide
-****************************
+************************
+Regular expression guide
+************************
 
 .. TODO:
    Document lookbehind assertions

@@ -1,8 +1,8 @@
 .. _socket-howto:
 
-****************************
-  Socket Programming Guide
-****************************
+************************
+Socket programming guide
+************************
 
 .. topic:: Abstract
 

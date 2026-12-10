@@ -1,7 +1,7 @@
 .. _timerfd-howto:
 
 ***************************
-Timer File Descriptor Guide
+Timer file descriptor guide
 ***************************
 
 This guide discusses Python's support for the Linux timer file descriptor.

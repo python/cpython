@@ -1,7 +1,7 @@
 .. _enum-howto:
 
 ==========
-Enum Guide
+Enum guide
 ==========
 
 .. _enum-basic-tutorial:

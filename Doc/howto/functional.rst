@@ -1,8 +1,8 @@
 .. _functional-howto:
 
-********************************
-  Functional Programming Guide
-********************************
+****************************
+Functional programming guide
+****************************
 
 In this document, we'll take a tour of Python's features suitable for
 implementing programs in a functional style.  After an introduction to the

@@ -1,8 +1,8 @@
 .. _curses-howto:
 
-**********************************
-  Curses Programming with Python
-**********************************
+******************************
+Curses programming with Python
+******************************
 
 .. currentmodule:: curses
 
