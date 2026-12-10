@@ -694,7 +694,7 @@ class WeirdZoneTest(ZoneInfoTestBase):
                 dt_utc = datetime(2022, 11, 30, 6, 30, tzinfo=timezone.utc)
                 dt_local = dt_utc.astimezone(zi)
 
-                self.assertEqual(dt_local.replace(tzinfo=None), 
+                self.assertEqual(dt_local.replace(tzinfo=None),
                                  datetime(2022, 11, 29, 23, 30))
                 self.assertEqual(dt_local.fold, 1)
                 self.assertEqual(dt_local.utcoffset(), MST.utcoffset)
