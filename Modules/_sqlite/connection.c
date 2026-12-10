@@ -45,6 +45,20 @@
 #define HAVE_WINDOW_FUNCTIONS
 #endif
 
+#if defined(__APPLE__) && defined(__has_builtin)
+// __builtin_available check for sqlite3_changes64 runtime availability
+// See Modules/posixmodule.c for more examples of this pattern
+#  if __has_builtin(__builtin_available)
+#    define HAVE_SQLITE3_CHANGES64_RUNTIME \
+        __builtin_available(macOS 12.3, iOS 15.4, tvOS 15.4, watchOS 8.5, *)
+#  endif
+#endif
+#if !defined(HAVE_SQLITE3_CHANGES64_RUNTIME) && SQLITE_VERSION_NUMBER >= 3037000
+#  define HAVE_SQLITE3_CHANGES64_RUNTIME 1
+#else
+#  define HAVE_SQLITE3_CHANGES64_RUNTIME 0
+#endif
+
 static const char *
 get_isolation_level(const char *level)
 {
@@ -1823,10 +1837,11 @@ pysqlite_connection_get_changes(PyObject *op, void *Py_UNUSED(closure))
         return NULL;
     }
 #ifdef _Py_SQLITE_HAVE_CHANGES64
-    return PyLong_FromLongLong(sqlite3_changes64(self->db));
-#else
-    return PyLong_FromLong(sqlite3_changes(self->db));
+    if (HAVE_SQLITE3_CHANGES64_RUNTIME) {
+        return PyLong_FromLongLong(sqlite3_changes64(self->db));
+    }
 #endif
+    return PyLong_FromLong(sqlite3_changes(self->db));
 }
 
 static PyObject *
