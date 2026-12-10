@@ -468,7 +468,7 @@ latex_documents = [
         'howto',
     ),
 ]
-# Collect all HOWTOs individually
+# Collect all topic guides individually
 latex_documents.extend(
     (
         'howto/' + fn[:-4],

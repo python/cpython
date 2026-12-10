@@ -6,7 +6,6 @@ preserve
 #  include "pycore_gc.h"          // PyGC_Head
 #  include "pycore_runtime.h"     // _Py_ID()
 #endif
-#include "pycore_abstract.h"      // _PyNumber_Index()
 #include "pycore_fileutils.h"     // _Py_Off_t_Converter()
 #include "pycore_long.h"          // _PyLong_UnsignedInt_Converter()
 #include "pycore_modsupport.h"    // _PyArg_UnpackKeywords()
@@ -188,7 +187,7 @@ exit:
     return return_value;
 }
 
-#if defined(HAVE_STATX)
+#if defined(_Py_HAVE_STATX)
 
 PyDoc_STRVAR(os_statx__doc__,
 "statx($module, /, path, mask, *, flags=0, dir_fd=None,\n"
@@ -320,7 +319,7 @@ exit:
     return return_value;
 }
 
-#endif /* defined(HAVE_STATX) */
+#endif /* defined(_Py_HAVE_STATX) */
 
 PyDoc_STRVAR(os_access__doc__,
 "access($module, /, path, mode, *, dir_fd=None, effective_ids=False,\n"
@@ -5706,17 +5705,9 @@ os_kill(PyObject *module, PyObject *const *args, Py_ssize_t nargs)
     if (pid == (pid_t)(-1) && PyErr_Occurred()) {
         goto exit;
     }
-    {
-        Py_ssize_t ival = -1;
-        PyObject *iobj = _PyNumber_Index(args[1]);
-        if (iobj != NULL) {
-            ival = PyLong_AsSsize_t(iobj);
-            Py_DECREF(iobj);
-        }
-        if (ival == -1 && PyErr_Occurred()) {
-            goto exit;
-        }
-        signal = ival;
+    signal = PyNumber_AsSsize_t(args[1], PyExc_OverflowError);
+    if (signal == -1 && PyErr_Occurred()) {
+        goto exit;
     }
     return_value = os_kill_impl(module, pid, signal);
 
@@ -7833,17 +7824,9 @@ os_read(PyObject *module, PyObject *const *args, Py_ssize_t nargs)
     if (fd == -1 && PyErr_Occurred()) {
         goto exit;
     }
-    {
-        Py_ssize_t ival = -1;
-        PyObject *iobj = _PyNumber_Index(args[1]);
-        if (iobj != NULL) {
-            ival = PyLong_AsSsize_t(iobj);
-            Py_DECREF(iobj);
-        }
-        if (ival == -1 && PyErr_Occurred()) {
-            goto exit;
-        }
-        length = ival;
+    length = PyNumber_AsSsize_t(args[1], PyExc_OverflowError);
+    if (length == -1 && PyErr_Occurred()) {
+        goto exit;
     }
     return_value = os_read_impl(module, fd, length);
 
@@ -7989,17 +7972,9 @@ os_pread(PyObject *module, PyObject *const *args, Py_ssize_t nargs)
     if (fd == -1 && PyErr_Occurred()) {
         goto exit;
     }
-    {
-        Py_ssize_t ival = -1;
-        PyObject *iobj = _PyNumber_Index(args[1]);
-        if (iobj != NULL) {
-            ival = PyLong_AsSsize_t(iobj);
-            Py_DECREF(iobj);
-        }
-        if (ival == -1 && PyErr_Occurred()) {
-            goto exit;
-        }
-        length = ival;
+    length = PyNumber_AsSsize_t(args[1], PyExc_OverflowError);
+    if (length == -1 && PyErr_Occurred()) {
+        goto exit;
     }
     if (!_Py_Off_t_Converter(args[2], &offset)) {
         goto exit;
@@ -8308,23 +8283,15 @@ os_sendfile(PyObject *module, PyObject *const *args, Py_ssize_t nargs, PyObject 
     if (!_Py_Off_t_Converter(args[2], &offset)) {
         goto exit;
     }
-    {
-        Py_ssize_t ival = -1;
-        PyObject *iobj = _PyNumber_Index(args[3]);
-        if (iobj != NULL) {
-            ival = PyLong_AsSsize_t(iobj);
-            Py_DECREF(iobj);
-        }
-        if (ival == -1 && PyErr_Occurred()) {
-            goto exit;
-        }
-        count = ival;
+    count = PyNumber_AsSsize_t(args[3], PyExc_OverflowError);
+    if (count == -1 && PyErr_Occurred()) {
+        goto exit;
+    }
         if (count < 0) {
             PyErr_SetString(PyExc_ValueError,
                             "count cannot be negative");
             goto exit;
         }
-    }
     if (!noptargs) {
         goto skip_optional_pos;
     }
@@ -8419,23 +8386,15 @@ os_sendfile(PyObject *module, PyObject *const *args, Py_ssize_t nargs, PyObject 
         goto exit;
     }
     offobj = args[2];
-    {
-        Py_ssize_t ival = -1;
-        PyObject *iobj = _PyNumber_Index(args[3]);
-        if (iobj != NULL) {
-            ival = PyLong_AsSsize_t(iobj);
-            Py_DECREF(iobj);
-        }
-        if (ival == -1 && PyErr_Occurred()) {
-            goto exit;
-        }
-        count = ival;
+    count = PyNumber_AsSsize_t(args[3], PyExc_OverflowError);
+    if (count == -1 && PyErr_Occurred()) {
+        goto exit;
+    }
         if (count < 0) {
             PyErr_SetString(PyExc_ValueError,
                             "count cannot be negative");
             goto exit;
         }
-    }
     return_value = os_sendfile_impl(module, out_fd, in_fd, offobj, count);
 
 exit:
@@ -8912,23 +8871,15 @@ os_copy_file_range(PyObject *module, PyObject *const *args, Py_ssize_t nargs, Py
     if (dst == -1 && PyErr_Occurred()) {
         goto exit;
     }
-    {
-        Py_ssize_t ival = -1;
-        PyObject *iobj = _PyNumber_Index(args[2]);
-        if (iobj != NULL) {
-            ival = PyLong_AsSsize_t(iobj);
-            Py_DECREF(iobj);
-        }
-        if (ival == -1 && PyErr_Occurred()) {
-            goto exit;
-        }
-        count = ival;
+    count = PyNumber_AsSsize_t(args[2], PyExc_OverflowError);
+    if (count == -1 && PyErr_Occurred()) {
+        goto exit;
+    }
         if (count < 0) {
             PyErr_SetString(PyExc_ValueError,
                             "count cannot be negative");
             goto exit;
         }
-    }
     if (!noptargs) {
         goto skip_optional_pos;
     }
@@ -9035,23 +8986,15 @@ os_splice(PyObject *module, PyObject *const *args, Py_ssize_t nargs, PyObject *k
     if (dst == -1 && PyErr_Occurred()) {
         goto exit;
     }
-    {
-        Py_ssize_t ival = -1;
-        PyObject *iobj = _PyNumber_Index(args[2]);
-        if (iobj != NULL) {
-            ival = PyLong_AsSsize_t(iobj);
-            Py_DECREF(iobj);
-        }
-        if (ival == -1 && PyErr_Occurred()) {
-            goto exit;
-        }
-        count = ival;
+    count = PyNumber_AsSsize_t(args[2], PyExc_OverflowError);
+    if (count == -1 && PyErr_Occurred()) {
+        goto exit;
+    }
         if (count < 0) {
             PyErr_SetString(PyExc_ValueError,
                             "count cannot be negative");
             goto exit;
         }
-    }
     if (!noptargs) {
         goto skip_optional_pos;
     }
@@ -11501,23 +11444,15 @@ os_urandom(PyObject *module, PyObject *arg)
     PyObject *return_value = NULL;
     Py_ssize_t size;
 
-    {
-        Py_ssize_t ival = -1;
-        PyObject *iobj = _PyNumber_Index(arg);
-        if (iobj != NULL) {
-            ival = PyLong_AsSsize_t(iobj);
-            Py_DECREF(iobj);
-        }
-        if (ival == -1 && PyErr_Occurred()) {
-            goto exit;
-        }
-        size = ival;
+    size = PyNumber_AsSsize_t(arg, PyExc_OverflowError);
+    if (size == -1 && PyErr_Occurred()) {
+        goto exit;
+    }
         if (size < 0) {
             PyErr_SetString(PyExc_ValueError,
                             "size cannot be negative");
             goto exit;
         }
-    }
     return_value = os_urandom_impl(module, size);
 
 exit:
@@ -12637,17 +12572,9 @@ os_getrandom(PyObject *module, PyObject *const *args, Py_ssize_t nargs, PyObject
     if (!args) {
         goto exit;
     }
-    {
-        Py_ssize_t ival = -1;
-        PyObject *iobj = _PyNumber_Index(args[0]);
-        if (iobj != NULL) {
-            ival = PyLong_AsSsize_t(iobj);
-            Py_DECREF(iobj);
-        }
-        if (ival == -1 && PyErr_Occurred()) {
-            goto exit;
-        }
-        size = ival;
+    size = PyNumber_AsSsize_t(args[0], PyExc_OverflowError);
+    if (size == -1 && PyErr_Occurred()) {
+        goto exit;
     }
     if (!noptargs) {
         goto skip_optional_pos;
@@ -13745,4 +13672,4 @@ exit:
 #ifndef OS__EMSCRIPTEN_LOG_METHODDEF
     #define OS__EMSCRIPTEN_LOG_METHODDEF
 #endif /* !defined(OS__EMSCRIPTEN_LOG_METHODDEF) */
-/*[clinic end generated code: output=5a277059c453f1d1 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=5b89a5deeb07e292 input=a9049054013a1b77]*/
