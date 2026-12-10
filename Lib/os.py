@@ -1250,7 +1250,9 @@ if sys.platform == "linux":
             return None
 
     def _parse_cgroup2_cpu_max(filename):
-        # None indicates the information is unavailable.
+        # None indicates either the information is unavailable, or the setting
+        # is explicitly to use all cores. In either case no restriction is
+        # needed.
         try:
             with builtins.open(filename) as fp:
                 line = fp.readline()
@@ -1262,7 +1264,7 @@ if sys.platform == "linux":
             return None
 
         if parts[0] == "max":
-            return cpu_count()
+            return None
 
         try:
             quota = int(parts[0])
