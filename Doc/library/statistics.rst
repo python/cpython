@@ -765,9 +765,7 @@ However, for reading convenience, most of the examples show sorted sequences.
    not to be constant, otherwise :exc:`StatisticsError` is raised.
 
    The result is computed with floating-point arithmetic and is always a
-   :class:`float`.  :class:`~decimal.Decimal` inputs are not supported with
-   the default *method* ``'linear'``; with ``'ranked'`` the data is replaced
-   by ranks before the computation.
+   :class:`float`.  :class:`~decimal.Decimal` inputs are not supported.
 
    Example with `Kepler's laws of planetary motion
    <https://en.wikipedia.org/wiki/Kepler's_laws_of_planetary_motion>`_:
