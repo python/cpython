@@ -4705,7 +4705,7 @@ class CPUCountTests(unittest.TestCase):
             else:
                 controllers_path = os.path.join(
                     sysfs_cgroup_path,
-                    "cgroup.controllers"
+                    "cgroup.controllers",
                 )
                 self.assertTrue(path_exists(controllers_path))
 
@@ -4751,7 +4751,7 @@ class CPUCountTests(unittest.TestCase):
         "testing cgroups requires Linux with systemd-run",
     )
     def test_process_cpu_count_cgroups_end_to_end(self):
-         # Ensure `os.process_cpu_count()`` respects cgroups v2 limits.
+        # Ensure `os.process_cpu_count()`` respects cgroups v2 limits.
         base_count = os.process_cpu_count()
         if base_count is None:
             self.skipTest("Could not determine the number of CPUs")
@@ -4783,9 +4783,8 @@ class CPUCountTests(unittest.TestCase):
             return result
 
         def run_and_get_int(command_args):
-            return int(
-                subprocess.check_output(command_args, encoding="utf-8").strip()
-            )
+            res = subprocess.check_output(command_args, encoding="utf-8")
+            return int(res.strip())
 
         # Base setting of number of cores:
         result = run_and_get_int(get_systemd_args(1))

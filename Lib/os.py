@@ -1260,12 +1260,8 @@ if sys.platform == "linux":
             return None
 
         parts = line.split()
-        if len(parts) != 2:
+        if len(parts) != 2 or parts[0] == "max":
             return None
-
-        if parts[0] == "max":
-            return None
-
         try:
             quota = int(parts[0])
             period = int(parts[1])
@@ -1308,7 +1304,7 @@ if sys.platform == "linux":
             cpu_max_filename = path.join(
                 cgroup2_mount_point,
                 cgroup_subpath[1:],
-                "cpu.max"
+                "cpu.max",
             )
             num_cpus = _parse_cgroup2_cpu_max(cpu_max_filename)
             if num_cpus is not None:
