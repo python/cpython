@@ -4763,7 +4763,7 @@ class CPUCountTests(unittest.TestCase):
         if base_count < 2:
             self.skipTest("require at least 2 CPU cores to test")
 
-        def run(
+        def get_cores(
             num_cpus,
             cpu_period_ms=None,
             code="import os; print(os.process_cpu_count())",
@@ -4789,13 +4789,13 @@ class CPUCountTests(unittest.TestCase):
             return int(res.strip())
 
         # Base setting of number of cores:
-        result = run(1)
+        result = get_cores(1)
         self.assertEqual(result, 1)
-        result = run(2)
+        result = get_cores(2)
         self.assertEqual(result, 2)
 
         # Changes to the quota's period are taken into account:
-        result = run(1, cpu_period_ms=30)
+        result = get_cores(1, cpu_period_ms=30)
         self.assertEqual(result, 1)
 
         # Result is minimum of sched affinity and quota:
@@ -4810,7 +4810,7 @@ mask = os.sched_getaffinity(0)
 os.sched_setaffinity(0, list(mask)[:{affinity_cores}])
 print(os.process_cpu_count())
 """
-            result = run(cgroups_cores, code=code)
+            result = get_cores(cgroups_cores, code=code)
             self.assertEqual(result, expected)
 
     @unittest.skipUnless(
