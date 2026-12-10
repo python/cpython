@@ -1614,8 +1614,7 @@ encoder_write_string(PyEncoderObject *s, PyUnicodeWriter *writer, PyObject *writ
 static int
 _steal_accumulate(PyUnicodeWriter *writer, PyObject *writefunc, PyObject *stolen)
 {
-    /* Append stolen and then decrement its reference count.
-       gh-148241: */
+    /* Append stolen and then decrement its reference count. */
     assert(PyUnicode_Check(stolen));
     int rval = write_str(writer, writefunc, stolen);
     Py_DECREF(stolen);

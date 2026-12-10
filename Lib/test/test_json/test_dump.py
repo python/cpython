@@ -133,7 +133,7 @@ class TestDumps:
 
 
 class TestPyDumps(TestDumps, PyTest): pass
-class TestPyDump(TestPyDumps, TestDump): pass
+class TestPyDump(TestDump, TestPyDumps): pass
 
 class TestCDumps(TestDumps, CTest):
 
@@ -152,4 +152,4 @@ class TestCDumps(TestDumps, CTest):
         self.assertEqual(encoded[-2:], "1]")
         self.assertEqual(encoded[1:-2], "1, " * (N - 1))
 
-class TestCDump(TestCDumps, TestDump): pass
+class TestCDump(TestDump, TestCDumps): pass
