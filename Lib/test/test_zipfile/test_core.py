@@ -535,6 +535,44 @@ class StoredTestsWithSourceFile(AbstractTestsWithSourceFile,
             zipfp.writestr("strfile", self.data)
             self.assertEqual(zipfp.namelist(), [TESTFN, "strfile"])
 
+    def test_append_mode_file_object(self):
+        for mode in ('w', 'x', 'a'):
+            with self.subTest(mode=mode):
+                unlink(TESTFN2)
+                with open(TESTFN2, 'ab') as f, zipfile.ZipFile(f, mode) as zf:
+                    zf.writestr('first', b'one')
+                    zf.writestr('second', b'two')
+                with zipfile.ZipFile(TESTFN2) as zf:
+                    self.assertEqual(zf.read('first'), b'one')
+                    self.assertEqual(zf.read('second'), b'two')
+
+    def test_append_mode_file_object_existing_archive(self):
+        with zipfile.ZipFile(TESTFN2, 'w') as zf:
+            zf.writestr('first', b'one')
+
+        with open(TESTFN2, 'ab') as f:
+            with self.assertRaises(io.UnsupportedOperation):
+                zipfile.ZipFile(f, 'a')
+
+        with open(TESTFN2, 'a+b') as f, zipfile.ZipFile(f, 'a') as zf:
+            self.assertEqual(zf.namelist(), ['first'])
+
+        with open(TESTFN2, 'a+b') as f, zipfile.ZipFile(f, 'a') as zf:
+            self.assertEqual(zf.read('first'), b'one')
+            zf.writestr('second', b'two')
+            self.assertEqual(zf.read('first'), b'one')
+            zf.mkdir('dir')
+            with self.assertRaises(io.UnsupportedOperation):
+                zf.repack()
+
+        with zipfile.ZipFile(TESTFN2) as zf:
+            self.assertEqual(zf.namelist(), ['first', 'second', 'dir/'])
+            self.assertEqual(zf.read('first'), b'one')
+            self.assertEqual(zf.read('second'), b'two')
+            self.assertEqual(zf.read('dir/'), b'')
+        with open(TESTFN2, 'rb') as f:
+            self.assertEqual(f.read().count(zipfile.stringEndArchive), 1)
+
     def test_append_to_non_zip_file(self):
         """Test appending to an existing file that is not a zipfile."""
         # NOTE: this test fails if len(d) < 22 because of the first

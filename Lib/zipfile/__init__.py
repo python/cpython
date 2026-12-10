@@ -1980,9 +1980,12 @@ class ZipFile:
             self._filePassed = 1
             self.fp = file
             self.filename = getattr(file, 'name', None)
+            filemode = getattr(file, 'mode', None) if mode != 'r' else None
         self._fileRefCnt = 1
         self._lock = threading.RLock()
         self._seekable = True
+        self._append_only = filemode in ('ab', 'ab+', 'a+b')
+        self._truncate_before_write = False
         self._writing = False
 
         try:
@@ -2001,7 +2004,11 @@ class ZipFile:
                 else:
                     # Some file-like objects can provide tell() but not seek()
                     try:
-                        self.fp.seek(self.start_dir)
+                        if self._append_only:
+                            self.fp.seek(0, 2)
+                            self.start_dir = self.fp.tell()
+                        else:
+                            self.fp.seek(self.start_dir)
                     except (AttributeError, OSError):
                         self._seekable = False
             elif mode == 'a':
@@ -2010,6 +2017,7 @@ class ZipFile:
                     self._RealGetContents()
                     # seek to start of directory and overwrite
                     self.fp.seek(self.start_dir)
+                    self._truncate_before_write = self._append_only
                 except BadZipFile:
                     # file is not a zip file, just append
                     self.fp.seek(0, 2)
@@ -2018,6 +2026,10 @@ class ZipFile:
                     # even if no files are added to the archive
                     self._didModify = True
                     self.start_dir = self.fp.tell()
+                    if self.start_dir and filemode == 'ab':
+                        raise io.UnsupportedOperation(
+                            "Appending to a nonempty file requires read access"
+                        ) from None
             else:
                 raise ValueError("Mode must be 'r', 'w', 'x', or 'a'")
         except:
@@ -2332,7 +2344,7 @@ class ZipFile:
         if zinfo.compress_type == ZIP_LZMA:
             # Compressed data includes an end-of-stream (EOS) marker
             zinfo.flag_bits |= _MASK_COMPRESS_OPTION_1
-        if not self._seekable:
+        if not self._seekable or self._append_only:
             zinfo.flag_bits |= _MASK_USE_DATA_DESCRIPTOR
 
         if not zinfo.external_attr:
@@ -2343,14 +2355,7 @@ class ZipFile:
         if not self._allowZip64 and zip64:
             raise LargeZipFile("Filesize would require ZIP64 extensions")
 
-        if self._seekable:
-            self.fp.seek(self.start_dir)
-        zinfo.header_offset = self.fp.tell()
-
-        self._writecheck(zinfo)
-        self._didModify = True
-
-        self.fp.write(zinfo.FileHeader(zip64))
+        self._write_local_header(zinfo, zip64)
 
         self._writing = True
         return _ZipWriteFile(self, zinfo, zip64)
@@ -2448,6 +2453,9 @@ class ZipFile:
                 raise ValueError(
                     "Can't repack ZIP archive while an open handle exists"
                 )
+            if self._append_only:
+                raise io.UnsupportedOperation(
+                    "repack() requires a file that supports overwriting")
 
             self._writing = True
             try:
@@ -2536,7 +2544,7 @@ class ZipFile:
     def _writecheck(self, zinfo):
         """Check for errors before writing a file to the archive."""
         if zinfo.filename in self.NameToInfo:
-            warnings.warn('Duplicate name: %r' % zinfo.filename, stacklevel=3)
+            warnings.warn('Duplicate name: %r' % zinfo.filename, stacklevel=4)
         if self.mode not in ('w', 'x', 'a'):
             raise ValueError("write() requires mode 'w', 'x', or 'a'")
         if not self.fp:
@@ -2554,6 +2562,23 @@ class ZipFile:
             if requires_zip64:
                 raise LargeZipFile(requires_zip64 +
                                    " would require ZIP64 extensions")
+
+    def _seek_for_write(self):
+        if self._seekable:
+            self.fp.seek(self.start_dir)
+            if self._truncate_before_write:
+                # Writes always go to EOF. Discard the old central directory
+                # only when we are about to replace it.
+                self.fp.truncate()
+                self._truncate_before_write = False
+
+    def _write_local_header(self, zinfo, zip64):
+        zinfo.header_offset = self.start_dir if self._seekable else self.fp.tell()
+        self._writecheck(zinfo)
+        header = zinfo.FileHeader(zip64)
+        self._seek_for_write()
+        self._didModify = True
+        self.fp.write(header)
 
     def write(self, filename, arcname=None,
               compress_type=None, compresslevel=None):
@@ -2650,19 +2675,14 @@ class ZipFile:
             )
 
         with self._lock:
-            if self._seekable:
-                self.fp.seek(self.start_dir)
-            zinfo.header_offset = self.fp.tell()  # Start of header bytes
             if zinfo.compress_type == ZIP_LZMA:
             # Compressed data includes an end-of-stream (EOS) marker
                 zinfo.flag_bits |= _MASK_COMPRESS_OPTION_1
 
-            self._writecheck(zinfo)
-            self._didModify = True
+            self._write_local_header(zinfo, False)
 
             self.filelist.append(zinfo)
             self.NameToInfo[zinfo.filename] = zinfo
-            self.fp.write(zinfo.FileHeader(False))
             self.start_dir = self.fp.tell()
 
     def __del__(self, _warn=warnings.warn):
@@ -2692,8 +2712,7 @@ class ZipFile:
         try:
             if self.mode in ('w', 'x', 'a') and self._didModify: # write ending records
                 with self._lock:
-                    if self._seekable:
-                        self.fp.seek(self.start_dir)
+                    self._seek_for_write()
                     self._write_end_record()
         finally:
             fp = self.fp

@@ -194,6 +194,8 @@ ZipFile objects
    adding a ZIP archive to another file (such as :file:`python.exe`).  If
    *mode* is ``'a'`` and the file does not exist at all, it is created.
    If *mode* is ``'r'`` or ``'a'``, the file should be seekable.
+   To append to an existing ZIP archive using a file object, open it for
+   both reading and writing (for example, with ``'r+b'`` or ``'a+b'``).
 
    *compression* is the ZIP compression method to use when writing the archive,
    and should be :const:`ZIP_STORED`, :const:`ZIP_DEFLATED`,
@@ -588,6 +590,7 @@ ZipFile objects
    its file size.  The archive must be opened with mode ``'a'``, and any file
    object returned by :meth:`ZipFile.open` must be closed first, since
    repacking moves the member data such objects refer to.
+   A file object used for repacking must support overwriting existing data.
 
    If *removed* is provided, it must be a sequence of :class:`ZipInfo` objects
    representing the recently removed members, and only their corresponding

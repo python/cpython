@@ -1,0 +1,2 @@
+Fix :class:`zipfile.ZipFile` writing invalid archives when passed a file
+object opened in append mode.
