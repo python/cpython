@@ -24,7 +24,6 @@ and opendir), and leave all pathname manipulation to os.path
 #'
 import abc
 lazy import builtins
-lazy import re
 import sys
 import stat as st
 
@@ -1236,8 +1235,6 @@ if sys.platform == "linux":
         return path.replace(r"\040", " ").replace(r"\011", "\t").replace(
             r"\012", "\n").replace(r"\134", "\\")
 
-    _SPACE_OR_TAB = re.compile("[ \t]+")
-
     def _get_cgroup2_mount_point():
         if path.exists("/sys/fs/cgroup/cgroup.controllers"):
             return "/sys/fs/cgroup"
@@ -1245,7 +1242,7 @@ if sys.platform == "linux":
         try:
             with builtins.open("/proc/mounts") as fp:
                 for line in fp:
-                    parts = _SPACE_OR_TAB.split(line)
+                    parts = line.split(" ")
                     _, mount_dir, mount_type, *_ = parts
                     if mount_type == "cgroup2":
                         return _unquote_mount_path(mount_dir)
