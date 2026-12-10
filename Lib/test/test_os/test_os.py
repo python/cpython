@@ -4724,8 +4724,8 @@ class CPUCountTests(unittest.TestCase):
 
     @unittest.skipUnless(sys.platform == "linux", "Requires Linux")
     @support.subTests(("cpu_max_contents", "expected_n_cpus"), [
-        # max means all cores
-        ("max 100000", os.cpu_count()),
+        # max means all cores, and None means "no restriction"
+        ("max 100000", None),
         # garbage
         ("garbage garbage", None),
         # too many numbers
