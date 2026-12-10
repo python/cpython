@@ -40,31 +40,33 @@ def _complete(con, text, state):
             # escape '_' which can appear in attached database names
             select_clauses = (
                 f"""\
-                SELECT name || ' ' FROM {_quote_identifier(schema)}.sqlite_master
+                SELECT name FROM {_quote_identifier(schema)}.sqlite_master
                 WHERE name LIKE REPLACE(:text, '_', '^_') || '%' ESCAPE '^'"""
                 for schema in schemata
             )
             _completion_matches.extend(
-                row[0]
-                for row in cursor.execute(
+                name + " "
+                for (name,) in cursor.execute(
                     " UNION ".join(select_clauses), {"text": text}
                 )
+                if name.isidentifier()
             )
             # columns
             try:
                 select_clauses = (
                     f"""\
-                    SELECT pti.name || ' ' FROM {_quote_identifier(schema)}.sqlite_master AS sm
+                    SELECT pti.name FROM {_quote_identifier(schema)}.sqlite_master AS sm
                     JOIN pragma_table_xinfo(sm.name,{_quote_string_literal(schema)}) AS pti
                     WHERE sm.type IN ('table', 'view') AND
                     pti.name LIKE REPLACE(:text, '_', '^_') || '%' ESCAPE '^'"""
                     for schema in schemata
                 )
                 _completion_matches.extend(
-                    row[0]
-                    for row in cursor.execute(
+                    name + " "
+                    for (name,) in cursor.execute(
                         " UNION ".join(select_clauses), {"text": text}
                     )
+                    if name.isidentifier()
                 )
             except OperationalError:
                 # skip on SQLite<3.16.0 where pragma table-valued function is
@@ -73,21 +75,23 @@ def _complete(con, text, state):
             # functions
             try:
                 _completion_matches.extend(
-                    row[0] for row in cursor.execute("""\
-                    SELECT DISTINCT UPPER(name) || '('
+                    name + "(" for (name,) in cursor.execute("""\
+                    SELECT DISTINCT UPPER(name)
                     FROM pragma_function_list()
-                    WHERE name NOT IN ('->', '->>') AND
-                    name LIKE REPLACE(:text, '_', '^_') || '%' ESCAPE '^'""",
+                    WHERE name LIKE REPLACE(:text, '_', '^_') || '%' ESCAPE '^'""",
                     {"text": text},
                     )
+                    if name.isidentifier()
                 )
             except OperationalError:
                 # skip on SQLite<3.30.0 where function_list is not supported yet
                 pass
             # schemata
             text_lower = text.lower()
-            _completion_matches.extend(c for c in schemata
-                                       if c.lower().startswith(text_lower))
+            _completion_matches.extend(
+                c for c in schemata
+                if c.isidentifier() and c.lower().startswith(text_lower)
+            )
             _completion_matches = sorted(set(_completion_matches))
     try:
         return _completion_matches[state]

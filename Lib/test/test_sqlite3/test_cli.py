@@ -301,6 +301,7 @@ class Completion(unittest.TestCase):
 
             ATTACH ':memory:' AS "double""quote";
             CREATE TABLE "double""quote"._Double_quote (id);
+            CREATE TABLE "double""quote"."_Table_with""quote" (id);
             ATTACH ':memory:' AS "single'quote";
             CREATE TABLE "single'quote"._Single_quote (id);
 
@@ -348,7 +349,7 @@ class Completion(unittest.TestCase):
             CREATE TABLE attached._attached_table (_col_attached);
 
             ATTACH ':memory:' AS "double""quote";
-            CREATE TABLE "double""quote"._double_quote (_col_double_quote);
+            CREATE TABLE "double""quote"._double_quote (_col_double_quote, "_col_with""quote");
             ATTACH ':memory:' AS "single'quote";
             CREATE TABLE "single'quote"._single_quote (_col_single_quote);
 
@@ -391,6 +392,7 @@ class Completion(unittest.TestCase):
     def test_complete_schemata(self):
         input_ = textwrap.dedent("""\
             ATTACH ':memory:' AS MixedCase;
+            ATTACH ':memory:' AS "schema""quote";
             -- Test '_' is escaped in Like pattern filtering
             ATTACH ':memory:' AS _underscore;
             -- Let database_list pragma have a 'temp' schema entry
@@ -406,6 +408,7 @@ class Completion(unittest.TestCase):
         ]
         start, end = indices[-4], indices[-3]
         candidates = [l.strip() for l in lines[start+1:end]]
+        self.assertNotIn('schema"quote', candidates)
         self.assertIn("MixedCase", candidates)
         self.assertIn("_underscore", candidates)
         self.assertIn("main", candidates)

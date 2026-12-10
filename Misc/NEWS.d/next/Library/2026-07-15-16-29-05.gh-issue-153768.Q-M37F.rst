@@ -1,1 +1,2 @@
 Fix :mod:`sqlite3` CLI completion for attached database names containing quotes.
+Tab completion now skips names that are not valid Python identifiers.
