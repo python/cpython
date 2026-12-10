@@ -53,10 +53,12 @@
         __builtin_available(macOS 12.3, iOS 15.4, tvOS 15.4, watchOS 8.5, *)
 #  endif
 #endif
-#if !defined(HAVE_SQLITE3_CHANGES64_RUNTIME) && SQLITE_VERSION_NUMBER >= 3037000
-#  define HAVE_SQLITE3_CHANGES64_RUNTIME 1
-#else
-#  define HAVE_SQLITE3_CHANGES64_RUNTIME 0
+#ifndef HAVE_SQLITE3_CHANGES64_RUNTIME
+#  if SQLITE_VERSION_NUMBER >= 3037000
+#    define HAVE_SQLITE3_CHANGES64_RUNTIME 1
+#  else
+#    define HAVE_SQLITE3_CHANGES64_RUNTIME 0
+#  endif
 #endif
 
 static const char *
