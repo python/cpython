@@ -735,9 +735,16 @@ def correlation(x, y, /, *, method='linear'):
     syy = sumprod(y, y)
 
     try:
-        return sxy / _sqrtprod(sxx, syy)
+        r = sxy / _sqrtprod(sxx, syy)
     except ZeroDivisionError:
         raise StatisticsError('at least one of the inputs is constant')
+
+    # gh-163030: Rounding can push the result one ulp outside [-1, 1]
+    # for nearly collinear inputs. Clamp finite results to the
+    # documented range, preserving NaN for non-finite inputs.
+    if isfinite(r):
+        r = max(-1.0, min(1.0, r))
+    return r
 
 
 LinearRegression = namedtuple('LinearRegression', ('slope', 'intercept'))
