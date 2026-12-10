@@ -571,27 +571,24 @@ class SequenceMatcher:
         """
 
         codes = self.get_opcodes()
-        if not codes:
-            codes = [("equal", 0, 1, 0, 1)]
 
         nn = n + n
         group = []
         last = len(codes) - 1
         for k, (tag, i1, i2, j1, j2) in enumerate(codes):
-            # Fixup leading and trailing groups if they show no changes.
-            # Don't modify codes: it is the list cached by get_opcodes().
             if tag == 'equal':
+                # Fixup leading and trailing groups if they show no changes.
                 if k == 0:
                     i1, j1 = max(i1, i2-n), max(j1, j2-n)
                 if k == last:
                     i2, j2 = min(i2, i1+n), min(j2, j1+n)
-            # End the current group and start a new one whenever
-            # there is a large range with no changes.
-            if tag == 'equal' and i2-i1 > nn:
-                group.append((tag, i1, min(i2, i1+n), j1, min(j2, j1+n)))
-                yield group
-                group = []
-                i1, j1 = max(i1, i2-n), max(j1, j2-n)
+                # End the current group and start a new one whenever
+                # there is a large range with no changes.
+                if i2-i1 > nn:
+                    group.append((tag, i1, min(i2, i1+n), j1, min(j2, j1+n)))
+                    yield group
+                    group = []
+                    i1, j1 = max(i1, i2-n), max(j1, j2-n)
             group.append((tag, i1, i2, j1 ,j2))
         if group and not (len(group)==1 and group[0][0] == 'equal'):
             yield group
