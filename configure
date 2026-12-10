@@ -962,6 +962,7 @@ LINK_PYTHON_DEPS
 LIBRARY_DEPS
 HOSTRUNNER
 NODE
+RELOCATABLE
 STATIC_LIBPYTHON
 GNULD
 EXPORTSFROM
@@ -1042,6 +1043,7 @@ FREEZE_MODULE
 FREEZE_MODULE_BOOTSTRAP_DEPS
 FREEZE_MODULE_BOOTSTRAP
 PYTHON_FOR_FREEZE
+MODULE_CHECK_COMMAND
 PYTHON_FOR_BUILD
 host_os
 host_vendor
@@ -1114,6 +1116,7 @@ enable_shared
 with_static_libpython
 enable_static_libpython_for_interpreter
 enable_profiling
+enable_relocatable
 enable_gil
 with_pydebug
 with_trace_refs
@@ -1866,6 +1869,8 @@ Optional Features:
                           library)
   --enable-profiling      enable C-level code profiling with gprof (default is
                           no)
+  --enable-relocatable    make the installation easier to relocate (work in
+                          progress; default is no)
   --disable-gil           enable support for running without the GIL (default
                           is no)
   --enable-pystats        enable internal statistics gathering (default is no)
@@ -3853,6 +3858,17 @@ fi
 esac
 fi
 
+
+
+# Module import checks must run with the target interpreter on native builds.
+if test "x$cross_compiling" = xyes
+then :
+  MODULE_CHECK_COMMAND='$(PYTHON_FOR_BUILD) $(srcdir)/Tools/build/check_extension_modules.py --cross-compiling'
+else case e in #(
+  e) MODULE_CHECK_COMMAND='$(RUNSHARED) ./$(BUILDPYTHON) -E $(srcdir)/Tools/build/check_extension_modules.py --no-cross-compiling'
+ ;;
+esac
+fi
 
 
 { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for Python interpreter freezing" >&5
@@ -8139,6 +8155,28 @@ if test "x$enable_profiling" = xyes; then
   LDFLAGS="-pg $LDFLAGS"
 fi
 
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for --enable-relocatable" >&5
+printf %s "checking for --enable-relocatable... " >&6; }
+# Check whether --enable-relocatable was given.
+if test ${enable_relocatable+y}
+then :
+  enableval=$enable_relocatable;
+else case e in #(
+  e) enable_relocatable=no ;;
+esac
+fi
+
+case $enable_relocatable in #(
+  yes|no) :
+     ;; #(
+  *) :
+    as_fn_error $? "--enable-relocatable must be yes or no" "$LINENO" 5 ;;
+esac
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $enable_relocatable" >&5
+printf "%s\n" "$enable_relocatable" >&6; }
+RELOCATABLE=$enable_relocatable
+
+
 { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking LDLIBRARY" >&5
 printf %s "checking LDLIBRARY... " >&6; }
 
@@ -12316,6 +12354,12 @@ ac_fn_c_check_header_compile "$LINENO" "linux/sched.h" "ac_cv_header_linux_sched
 if test "x$ac_cv_header_linux_sched_h" = xyes
 then :
   printf "%s\n" "#define HAVE_LINUX_SCHED_H 1" >>confdefs.h
+
+fi
+ac_fn_c_check_header_compile "$LINENO" "linux/stat.h" "ac_cv_header_linux_stat_h" "$ac_includes_default"
+if test "x$ac_cv_header_linux_stat_h" = xyes
+then :
+  printf "%s\n" "#define HAVE_LINUX_STAT_H 1" >>confdefs.h
 
 fi
 ac_fn_c_check_header_compile "$LINENO" "linux/tipc.h" "ac_cv_header_linux_tipc_h" "$ac_includes_default"
@@ -22063,6 +22107,80 @@ fi
 
 
 
+# Detect musl's behaviour of reporting the current allocated stack size for
+# the main thread, rather than the max size, in pthread_getattr_np.
+if test "$ac_cv_func_pthread_getattr_np" = yes
+then :
+  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking whether pthread_getattr_np reports the main thread stack unreliably" >&5
+printf %s "checking whether pthread_getattr_np reports the main thread stack unreliably... " >&6; }
+if test ${ac_cv_unreliable_pthread_getattr_np+y}
+then :
+  printf %s "(cached) " >&6
+else case e in #(
+  e) # Run the test with a finite stack limit (1 MiB),
+     # so the result does not depend on the limit configure runs under.
+     py_save_stack_limit=`ulimit -S -s 2>/dev/null`
+     ulimit -S -s 1024 2>/dev/null
+     if test "$cross_compiling" = yes
+then :
+  ac_cv_unreliable_pthread_getattr_np=no
+else case e in #(
+  e) cat confdefs.h - <<_ACEOF >conftest.$ac_ext
+/* end confdefs.h.  */
+
+#define _GNU_SOURCE
+#include <pthread.h>
+#include <stdlib.h>
+#include <sys/resource.h>
+
+int main(void) {
+    pthread_attr_t attr;
+    void *stack_addr;
+    size_t stack_size, guard_size;
+    struct rlimit rl;
+
+    if (pthread_getattr_np(pthread_self(), &attr) != 0) return 1;
+    if (pthread_attr_getstack(&attr, &stack_addr, &stack_size) != 0 ||
+        pthread_attr_getguardsize(&attr, &guard_size) != 0) {
+        pthread_attr_destroy(&attr);
+        return 1;
+    }
+    pthread_attr_destroy(&attr);
+    if (getrlimit(RLIMIT_STACK, &rl) != 0) return 1;
+    if (rl.rlim_cur == RLIM_INFINITY) return 0;
+    return (stack_size >= rl.rlim_cur / 2) ? 0 : 1;
+}
+
+_ACEOF
+if ac_fn_c_try_run "$LINENO"
+then :
+  ac_cv_unreliable_pthread_getattr_np=no
+else case e in #(
+  e) ac_cv_unreliable_pthread_getattr_np=yes ;;
+esac
+fi
+rm -f core *.core core.conftest.* gmon.out bb.out conftest$ac_exeext \
+  conftest.$ac_objext conftest.beam conftest.$ac_ext ;;
+esac
+fi
+
+     if test -n "$py_save_stack_limit"
+then :
+  ulimit -S -s "$py_save_stack_limit" 2>/dev/null
+fi ;;
+esac
+fi
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $ac_cv_unreliable_pthread_getattr_np" >&5
+printf "%s\n" "$ac_cv_unreliable_pthread_getattr_np" >&6; }
+   if test "x$ac_cv_unreliable_pthread_getattr_np" = xyes
+then :
+
+printf "%s\n" "#define _Py_HAVE_UNRELIABLE_PTHREAD_GETATTR_NP 1" >>confdefs.h
+
+fi
+fi
+
+
 
   { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for getdents64" >&5
 printf %s "checking for getdents64... " >&6; }
@@ -27334,11 +27452,35 @@ printf "%s\n" "#define HAVE_SIGINFO_T_SI_BAND 1" >>confdefs.h
 fi
 
 
-if test "$ac_cv_func_statx" = yes; then
+case $ac_sys_system in #(
+  Linux*) :
+
+  # Older libc headers may lack struct statx even when the kernel headers
+  # provide it for use with the syscall.
+  ac_fn_c_check_type "$LINENO" "struct statx" "ac_cv_type_struct_statx" "#include <sys/stat.h>
+"
+if test "x$ac_cv_type_struct_statx" = xyes
+then :
+
+printf "%s\n" "#define HAVE_STRUCT_STATX 1" >>confdefs.h
+
+
+fi
+
+
   # Some systems have the definitions of the mask bits without having the
   # corresponding members in struct statx.  Check for members added after Linux
-  # 4.11 (when statx itself was added).
-  ac_fn_c_check_member "$LINENO" "struct statx" "stx_mnt_id" "ac_cv_member_struct_statx_stx_mnt_id" "$ac_includes_default"
+  # 4.11 (when statx itself was added).  stx_dio_offset_align was added with
+  # stx_dio_mem_align; stx_atomic_write_unit_max and
+  # stx_atomic_write_segments_max were added with stx_atomic_write_unit_min.
+  # The mask bit for stx_atomic_write_unit_max_opt predates that member.
+  ac_fn_c_check_member "$LINENO" "struct statx" "stx_mnt_id" "ac_cv_member_struct_statx_stx_mnt_id" "
+    #include <sys/stat.h>
+    #if !defined(HAVE_STRUCT_STATX) && defined(HAVE_LINUX_STAT_H)
+    #  include <linux/stat.h>
+    #endif
+
+"
 if test "x$ac_cv_member_struct_statx_stx_mnt_id" = xyes
 then :
 
@@ -27346,8 +27488,13 @@ printf "%s\n" "#define HAVE_STRUCT_STATX_STX_MNT_ID 1" >>confdefs.h
 
 
 fi
+ac_fn_c_check_member "$LINENO" "struct statx" "stx_dio_mem_align" "ac_cv_member_struct_statx_stx_dio_mem_align" "
+    #include <sys/stat.h>
+    #if !defined(HAVE_STRUCT_STATX) && defined(HAVE_LINUX_STAT_H)
+    #  include <linux/stat.h>
+    #endif
 
-  ac_fn_c_check_member "$LINENO" "struct statx" "stx_dio_mem_align" "ac_cv_member_struct_statx_stx_dio_mem_align" "$ac_includes_default"
+"
 if test "x$ac_cv_member_struct_statx_stx_dio_mem_align" = xyes
 then :
 
@@ -27355,9 +27502,13 @@ printf "%s\n" "#define HAVE_STRUCT_STATX_STX_DIO_MEM_ALIGN 1" >>confdefs.h
 
 
 fi
+ac_fn_c_check_member "$LINENO" "struct statx" "stx_subvol" "ac_cv_member_struct_statx_stx_subvol" "
+    #include <sys/stat.h>
+    #if !defined(HAVE_STRUCT_STATX) && defined(HAVE_LINUX_STAT_H)
+    #  include <linux/stat.h>
+    #endif
 
-  # stx_dio_offset_align was added together with stx_dio_mem_align
-  ac_fn_c_check_member "$LINENO" "struct statx" "stx_subvol" "ac_cv_member_struct_statx_stx_subvol" "$ac_includes_default"
+"
 if test "x$ac_cv_member_struct_statx_stx_subvol" = xyes
 then :
 
@@ -27365,8 +27516,13 @@ printf "%s\n" "#define HAVE_STRUCT_STATX_STX_SUBVOL 1" >>confdefs.h
 
 
 fi
+ac_fn_c_check_member "$LINENO" "struct statx" "stx_atomic_write_unit_min" "ac_cv_member_struct_statx_stx_atomic_write_unit_min" "
+    #include <sys/stat.h>
+    #if !defined(HAVE_STRUCT_STATX) && defined(HAVE_LINUX_STAT_H)
+    #  include <linux/stat.h>
+    #endif
 
-  ac_fn_c_check_member "$LINENO" "struct statx" "stx_atomic_write_unit_min" "ac_cv_member_struct_statx_stx_atomic_write_unit_min" "$ac_includes_default"
+"
 if test "x$ac_cv_member_struct_statx_stx_atomic_write_unit_min" = xyes
 then :
 
@@ -27374,10 +27530,13 @@ printf "%s\n" "#define HAVE_STRUCT_STATX_STX_ATOMIC_WRITE_UNIT_MIN 1" >>confdefs
 
 
 fi
+ac_fn_c_check_member "$LINENO" "struct statx" "stx_dio_read_offset_align" "ac_cv_member_struct_statx_stx_dio_read_offset_align" "
+    #include <sys/stat.h>
+    #if !defined(HAVE_STRUCT_STATX) && defined(HAVE_LINUX_STAT_H)
+    #  include <linux/stat.h>
+    #endif
 
-  # stx_atomic_write_unit_max and stx_atomic_write_segments_max were added
-  # together with stx_atomic_write_unit_min
-  ac_fn_c_check_member "$LINENO" "struct statx" "stx_dio_read_offset_align" "ac_cv_member_struct_statx_stx_dio_read_offset_align" "$ac_includes_default"
+"
 if test "x$ac_cv_member_struct_statx_stx_dio_read_offset_align" = xyes
 then :
 
@@ -27385,11 +27544,13 @@ printf "%s\n" "#define HAVE_STRUCT_STATX_STX_DIO_READ_OFFSET_ALIGN 1" >>confdefs
 
 
 fi
+ac_fn_c_check_member "$LINENO" "struct statx" "stx_atomic_write_unit_max_opt" "ac_cv_member_struct_statx_stx_atomic_write_unit_max_opt" "
+    #include <sys/stat.h>
+    #if !defined(HAVE_STRUCT_STATX) && defined(HAVE_LINUX_STAT_H)
+    #  include <linux/stat.h>
+    #endif
 
-  # stx_atomic_write_unit_max_opt was added in Linux 6.16, but is controlled by
-  # the STATX_WRITE_ATOMIC mask bit added in Linux 6.11, so having the mask bit
-  # doesn't imply having the member.
-  ac_fn_c_check_member "$LINENO" "struct statx" "stx_atomic_write_unit_max_opt" "ac_cv_member_struct_statx_stx_atomic_write_unit_max_opt" "$ac_includes_default"
+"
 if test "x$ac_cv_member_struct_statx_stx_atomic_write_unit_max_opt" = xyes
 then :
 
@@ -27398,7 +27559,10 @@ printf "%s\n" "#define HAVE_STRUCT_STATX_STX_ATOMIC_WRITE_UNIT_MAX_OPT 1" >>conf
 
 fi
 
-fi
+ ;; #(
+  *) :
+     ;;
+esac
 
 { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for time.h that defines altzone" >&5
 printf %s "checking for time.h that defines altzone... " >&6; }

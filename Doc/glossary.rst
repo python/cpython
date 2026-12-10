@@ -372,6 +372,20 @@ Glossary
       :keyword:`async with` keywords.  These were introduced
       by :pep:`492`.
 
+   CPU-bound
+      Describes a task that spends most of its time computing, which keeps a
+      CPU core busy. Running multiple such tasks :term:`concurrently
+      <concurrency>` on one core does not finish the work sooner, because
+      they take turns using that core, but running them in :term:`parallel
+      <parallelism>` on several cores can. For example, suppose a Python
+      loop takes one second to sum the squares of the integers in a
+      list. Three such calculations take about three seconds on one core,
+      but can take as little as one second if each loop runs in parallel on
+      its own core. With the :term:`global interpreter lock` enabled, only one
+      thread per interpreter runs Python bytecode at a time, so threads in
+      the same interpreter do not speed up CPU-bound Python code.  See also
+      :term:`I/O-bound`.
+
    CPython
       The canonical implementation of the Python programming language, as
       distributed on `python.org <https://www.python.org>`_.  The term "CPython"
@@ -447,7 +461,7 @@ Glossary
       and reference to super classes.
 
       For more information about descriptors' methods, see :ref:`descriptors`
-      or the :ref:`Descriptor How To Guide <descriptorhowto>`.
+      or the :ref:`descriptor guide <descriptorhowto>`.
 
    dictionary
       An associative array, where arbitrary keys are mapped to values.  The
@@ -767,6 +781,15 @@ Glossary
       compare unequal (except with themselves), and their hash value is derived
       from their :func:`id`.
 
+   I/O-bound
+      Describes a task that spends most of its time waiting for input or
+      output, such as a network response or a disk read, and little of it using
+      the CPU.  While one I/O-bound task waits, the program can work on
+      another, so running such tasks :term:`concurrently <concurrency>` lets
+      their waits overlap, even on a single CPU core.  For example, three
+      downloads that each take one second can finish in about one second when
+      run concurrently, instead of three.  See also :term:`CPU-bound`.
+
    IDLE
       An Integrated Development and Learning Environment for Python.
       :ref:`idle` is a basic editor and interpreter environment
@@ -918,8 +941,9 @@ Glossary
       sorts.  Alternatively, a key function can be built from a
       :keyword:`lambda` expression such as ``lambda r: (r[0], r[2])``.  Also,
       :func:`operator.attrgetter`, :func:`operator.itemgetter`, and
-      :func:`operator.methodcaller` are three key function constructors.  See the :ref:`Sorting HOW TO
-      <sortinghowto>` for examples of how to create and use key functions.
+      :func:`operator.methodcaller` are three key function constructors.
+      See the :ref:`sorting guide <sortinghowto>` for examples of how to create
+      and use key functions.
 
    keyword argument
       See :term:`argument`.
@@ -928,6 +952,11 @@ Glossary
       An anonymous inline function consisting of a single :term:`expression`
       which is evaluated when the function is called.  The syntax to create
       a lambda function is ``lambda [parameters]: expression``
+
+   lazy import
+      An import that delays module search and execution until the first use
+      of the imported name. A proxy represents the imported object until
+      resolution. See :ref:`lazy-imports`.
 
    LBYL
       Look before you leap.  This coding style explicitly tests for
