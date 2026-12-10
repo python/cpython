@@ -666,6 +666,40 @@ class WeirdZoneTest(ZoneInfoTestBase):
         self.assertEqual(dt_local.utcoffset(), N03.utcoffset)
         self.assertEqual(dt_local.astimezone(timezone.utc), dt_utc)
 
+    def test_fold_at_last_transition_before_tzstr_rules(self):
+        # gh-159707: A fold created by the last explicit transition must
+        # Be detected even when the TZ string has DST rules.
+        LMT = ZoneOffset("LMT", -timedelta(hours=7, minutes=5))
+        CST = ZoneOffset("CST", -timedelta(hours=6))
+        MST = ZoneOffset("MST", -timedelta(hours=7))
+
+        after = "MST7MDT,M3.2.0,M11.1.0"
+        last_transition = ZoneTransition(datetime(2022, 11, 30), CST, MST)
+        transitions_cases = [
+            ("one transition", [last_transition]),
+            (
+                "two transitions",
+                [
+                    ZoneTransition(datetime(1922, 1, 1), LMT, CST),
+                    last_transition,
+                ]
+            )
+        ]
+
+        for name, transitions in transitions_cases:
+            with self.subTest(name):
+                zf = self.construct_zone(transitions, after)
+                zi = self.klass.from_file(zf)
+
+                dt_utc = datetime(2022, 11, 30, 6, 30, tzinfo=timezone.utc)
+                dt_local = dt_utc.astimezone(zi)
+
+                self.assertEqual(dt_local.replace(tzinfo=None), 
+                                 datetime(2022, 11, 29, 23, 30))
+                self.assertEqual(dt_local.fold, 1)
+                self.assertEqual(dt_local.utcoffset(), MST.utcoffset)
+                self.assertEqual(dt_local.astimezone(timezone.utc), dt_utc)
+
     def test_one_zone_dst(self):
         DST = ZoneOffset("DST", ONE_H, ONE_H)
         transitions = [

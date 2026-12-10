@@ -1,0 +1,3 @@
+Fix the pure-Python :class:`zoneinfo.ZoneInfo` returning the wrong fold
+value for times right after the last explicit transition when the TZ string
+has DST rules.
