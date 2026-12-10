@@ -1,7 +1,7 @@
 .. _functional-howto:
 
 ********************************
-  Functional Programming HOWTO
+  Functional Programming Guide
 ********************************
 
 In this document, we'll take a tour of Python's features suitable for
@@ -1183,7 +1183,7 @@ about whether this lambda-free style is better.
 Revision History and Acknowledgements
 =====================================
 
-This HOWTO was originally written by A. M. Kuchling. The author would like to
+This guide was originally written by A. M. Kuchling. The author would like to
 thank the following people for offering suggestions,
 corrections and assistance with various drafts of this article: Ian Bicking,
 Nick Coghlan, Nick Efford, Raymond Hettinger, Jim Jewett, Mike Krell, Leandro

@@ -1,7 +1,7 @@
 .. _urllib-howto:
 
 ***********************************************************
-  HOWTO Fetch Internet Resources Using The urllib Package
+  Fetching Internet Resources Using The urllib Package
 ***********************************************************
 
 Introduction
@@ -32,7 +32,7 @@ For straightforward situations *urlopen* is very easy to use. But as soon as you
 encounter errors or non-trivial cases when opening HTTP URLs, you will need some
 understanding of the HyperText Transfer Protocol. The most comprehensive and
 authoritative reference to HTTP is :rfc:`2616`. This is a technical document and
-not intended to be easy to read. This HOWTO aims to illustrate using *urllib*,
+not intended to be easy to read. This guide aims to illustrate using *urllib*,
 with enough detail about HTTP to help you through. It is not intended to replace
 the :mod:`urllib.request` docs, but is supplementary to them.
 

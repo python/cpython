@@ -1,12 +1,10 @@
 .. _timerfd-howto:
 
-*****************************
-  timer file descriptor HOWTO
-*****************************
+***************************
+Timer File Descriptor Guide
+***************************
 
-:Release: 1.13
-
-This HOWTO discusses Python's support for the linux timer file descriptor.
+This guide discusses Python's support for the Linux timer file descriptor.
 
 
 Examples
