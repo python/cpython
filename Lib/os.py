@@ -1295,6 +1295,7 @@ if sys.platform == "linux":
                 # /proc/pid/cgroups
                 if line.startswith("0::/"):
                     cgroup_subpath = line[3:].rstrip("\n")
+                    break
 
         if cgroup_subpath is None:
             return None
