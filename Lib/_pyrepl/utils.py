@@ -101,7 +101,7 @@ def str_width(c: str) -> int:
     if unicodedata.combining(c):
         return 0
     category = unicodedata.category(c)
-    if category == "Cf" and c != "\u00ad":
+    if category in ("Mn", "Me") or (category == "Cf" and c != "\u00ad"):
         return 0
     w = unicodedata.east_asian_width(c)
     if w in ("N", "Na", "H", "A"):
