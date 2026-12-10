@@ -4300,17 +4300,11 @@ The following flags are used in :attr:`statvfs_result.f_flag`.
    recurse into the subdirectories whose names remain in *dirnames*; this can be
    used to prune the search, impose a specific order of visiting, or even to inform
    :func:`walk` about directories the caller creates or renames before it resumes
-   :func:`walk` again.  Modifying *dirnames* when *topdown* is ``False`` has
+   :func:`walk` again.  Do not delete names from *dirnames* while looping over
+   it, as some names may then be skipped; loop over a copy instead.
+   Modifying *dirnames* when *topdown* is ``False`` has
    no effect on the behavior of the walk, because in bottom-up mode the directories
    in *dirnames* are generated before *dirpath* itself is generated.
-
-   .. note::
-
-      When *topdown* is ``True``, modifying *dirnames* while iterating over it
-      (for example, removing entries inside a ``for`` loop over *dirnames*) may
-      skip some subdirectories, because removing an item shifts the following
-      ones.  Iterate over a copy, or build a new list and assign it back to
-      *dirnames*.
 
    By default, errors from the :func:`scandir` call are ignored.  If optional
    argument *onerror* is specified, it should be a function; it will be called with
