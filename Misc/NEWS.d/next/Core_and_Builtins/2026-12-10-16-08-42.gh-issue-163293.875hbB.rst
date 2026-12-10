@@ -1,0 +1,2 @@
+Improve scaling of attribute lookups on instances of classes that define
+:meth:`~object.__getattr__` in the :term:`free-threaded build`.

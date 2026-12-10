@@ -11111,16 +11111,22 @@ call_attribute(PyObject *self, PyObject *attr, PyObject *name)
 PyObject *
 _Py_slot_tp_getattr_hook(PyObject *self, PyObject *name)
 {
+    PyThreadState *tstate = _PyThreadState_GET();
     PyTypeObject *tp = Py_TYPE(self);
     PyObject *getattr, *getattribute, *res;
 
     /* speed hack: we could use lookup_maybe, but that would resolve the
        method fully for each attribute lookup for classes with
        __getattr__, even when the attribute is present. So we use
-       _PyType_LookupRef and create the method only when needed, with
-       call_attribute. */
-    getattr = _PyType_LookupRef(tp, &_Py_ID(__getattr__));
+       _PyType_LookupStackRefAndVersion and create the method only when
+       needed, with call_attribute. */
+    _PyCStackRef getattr_ref;
+    _PyThreadState_PushCStackRef(tstate, &getattr_ref);
+    _PyType_LookupStackRefAndVersion(tp, &_Py_ID(__getattr__),
+                                     &getattr_ref.ref);
+    getattr = PyStackRef_AsPyObjectBorrow(getattr_ref.ref);
     if (getattr == NULL) {
+        _PyThreadState_PopCStackRef(tstate, &getattr_ref);
         /* No __getattr__ hook: use a simpler dispatcher */
 #ifndef Py_GIL_DISABLED
         // Replacing the slot is only thread-safe if there is a GIL.
@@ -11131,14 +11137,18 @@ _Py_slot_tp_getattr_hook(PyObject *self, PyObject *name)
     /* speed hack: we could use lookup_maybe, but that would resolve the
        method fully for each attribute lookup for classes with
        __getattr__, even when self has the default __getattribute__
-       method. So we use _PyType_LookupRef and create the method only when
-       needed, with call_attribute. */
-    getattribute = _PyType_LookupRef(tp, &_Py_ID(__getattribute__));
+       method. So we use _PyType_LookupStackRefAndVersion and create the
+       method only when needed, with call_attribute. */
+    _PyCStackRef getattribute_ref;
+    _PyThreadState_PushCStackRef(tstate, &getattribute_ref);
+    _PyType_LookupStackRefAndVersion(tp, &_Py_ID(__getattribute__),
+                                     &getattribute_ref.ref);
+    getattribute = PyStackRef_AsPyObjectBorrow(getattribute_ref.ref);
     if (getattribute == NULL ||
         (Py_IS_TYPE(getattribute, &PyWrapperDescr_Type) &&
          ((PyWrapperDescrObject *)getattribute)->d_wrapped ==
              (void *)PyObject_GenericGetAttr)) {
-        Py_XDECREF(getattribute);
+        _PyThreadState_PopCStackRef(tstate, &getattribute_ref);
         res = _PyObject_GenericGetAttrWithDict(self, name, NULL, 1);
         /* if res == NULL with no exception set, then it must be an
            AttributeError suppressed by us. */
@@ -11148,14 +11158,14 @@ _Py_slot_tp_getattr_hook(PyObject *self, PyObject *name)
     }
     else {
         res = call_attribute(self, getattribute, name);
-        Py_DECREF(getattribute);
+        _PyThreadState_PopCStackRef(tstate, &getattribute_ref);
         if (res == NULL && PyErr_ExceptionMatches(PyExc_AttributeError)) {
             PyErr_Clear();
             res = call_attribute(self, getattr, name);
         }
     }
 
-    Py_DECREF(getattr);
+    _PyThreadState_PopCStackRef(tstate, &getattr_ref);
     return res;
 }
 

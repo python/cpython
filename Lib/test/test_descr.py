@@ -5094,6 +5094,38 @@ class ClassPropertiesAndMethods(unittest.TestCase):
 
         self.assertRaises(AttributeError, getattr, EvilGetattribute(), "attr")
 
+        # gh-163293: __getattr__ must stay alive when it is deleted while
+        # the default __getattribute__ runs a property getter.
+        class EvilProperty:
+            def __getattr__(self, name):
+                return f"getattr {name}"
+            @property
+            def attr(self):
+                del EvilProperty.__getattr__
+                for i in range(5):
+                    gc.collect()
+                raise AttributeError("attr")
+
+        self.assertEqual(EvilProperty().attr, "getattr attr")
+        self.assertNotIn("__getattr__", EvilProperty.__dict__)
+
+        # gh-163293: same with a __getattr__ that is a plain callable object
+        # (not a function or descriptor).
+        class Getattr:
+            def __call__(self, name):
+                return f"getattr {name}"
+
+        class EvilGetattributeCallable:
+            __getattr__ = Getattr()
+            def __getattribute__(self, name):
+                del EvilGetattributeCallable.__getattr__
+                for i in range(5):
+                    gc.collect()
+                raise AttributeError(name)
+
+        self.assertEqual(getattr(EvilGetattributeCallable(), "attr"),
+                         "getattr attr")
+
     def test_type___getattribute__(self):
         self.assertRaises(TypeError, type.__getattribute__, list, type)
 
