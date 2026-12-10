@@ -74,10 +74,24 @@ List Objects
    Like :c:func:`PyList_GetItemRef`, but returns a
    :term:`borrowed reference` instead of a :term:`strong reference`.
 
+   .. note::
+
+      In the :term:`free-threaded build`, the returned
+      :term:`borrowed reference` may become invalid if another thread modifies
+      the list concurrently. Prefer :c:func:`PyList_GetItemRef`, which returns
+      a :term:`strong reference`.
+
 
 .. c:function:: PyObject* PyList_GET_ITEM(PyObject *list, Py_ssize_t i)
 
    Similar to :c:func:`PyList_GetItem`, but without error checking.
+
+   .. note::
+
+      In the :term:`free-threaded build`, the returned
+      :term:`borrowed reference` may become invalid if another thread modifies
+      the list concurrently. Prefer :c:func:`PyList_GetItemRef`, which returns
+      a :term:`strong reference`.
 
 
 .. c:function:: int PyList_SetItem(PyObject *list, Py_ssize_t index, PyObject *item)
@@ -88,8 +102,10 @@ List Objects
 
    .. note::
 
-      This function "steals" a reference to *item* and discards a reference to
-      an item already in the list at the affected position.
+      This function ":term:`steals <steal>`" a reference to *item*,
+      even on error.
+      On success, it discards a reference to an item already in the list
+      at the affected position (unless it was ``NULL``).
 
 
 .. c:function:: void PyList_SET_ITEM(PyObject *list, Py_ssize_t i, PyObject *o)
@@ -103,10 +119,18 @@ List Objects
 
    .. note::
 
-      This macro "steals" a reference to *item*, and, unlike
+      This macro ":term:`steals <steal>`" a reference to *item*, and, unlike
       :c:func:`PyList_SetItem`, does *not* discard a reference to any item that
       is being replaced; any reference in *list* at position *i* will be
       leaked.
+
+   .. note::
+
+      In the :term:`free-threaded build`, this macro has no internal
+      synchronization. It is normally only used to fill in new lists where no
+      other thread has a reference to the list. If the list may be shared,
+      use :c:func:`PyList_SetItem` instead, which uses a :term:`per-object
+      lock`.
 
 
 .. c:function:: int PyList_Insert(PyObject *list, Py_ssize_t index, PyObject *item)
@@ -138,6 +162,12 @@ List Objects
    Return ``0`` on success, ``-1`` on failure.  Indexing from the end of the
    list is not supported.
 
+   .. note::
+
+      In the :term:`free-threaded build`, when *itemlist* is a :class:`list`,
+      both *list* and *itemlist* are locked for the duration of the operation.
+      For other iterables (or ``NULL``), only *list* is locked.
+
 
 .. c:function:: int PyList_Extend(PyObject *list, PyObject *iterable)
 
@@ -149,6 +179,14 @@ List Objects
    object. Return 0 on success.
 
    .. versionadded:: 3.13
+
+   .. note::
+
+      In the :term:`free-threaded build`, when *iterable* is a :class:`list`,
+      :class:`set`, :class:`dict`, or dict view, both *list* and *iterable*
+      (or its underlying dict) are locked for the duration of the operation.
+      For other iterables, only *list* is locked; *iterable* may be
+      concurrently modified by another thread.
 
 
 .. c:function:: int PyList_Clear(PyObject *list)
@@ -168,6 +206,14 @@ List Objects
    Sort the items of *list* in place.  Return ``0`` on success, ``-1`` on
    failure.  This is equivalent to ``list.sort()``.
 
+   .. note::
+
+      In the :term:`free-threaded build`, element comparison via
+      :meth:`~object.__lt__` can execute arbitrary Python code, during which
+      the :term:`per-object lock` may be temporarily released. For built-in
+      types (:class:`str`, :class:`int`, :class:`float`), the lock is not
+      released during comparison.
+
 
 .. c:function:: int PyList_Reverse(PyObject *list)
 
@@ -181,3 +227,107 @@ List Objects
 
    Return a new tuple object containing the contents of *list*; equivalent to
    ``tuple(list)``.
+
+
+.. _pylistbuilder:
+
+PyListBuilder
+-------------
+
+The :c:type:`PyListBuilder` API can be used to create a Python :class:`list`
+object.
+
+On the free-threaded build, it's more efficient than the ``PyList`` C API to
+create a :class:`list`, because it can avoid the critical section on the
+created list.
+
+.. versionadded:: next
+
+
+.. c:type:: PyListBuilder
+
+   A list builder object.
+
+   The API is **not thread safe**. To share a builder with multiple threads,
+   external synchronization is needed.
+
+   The instance must be destroyed by :c:func:`PyListBuilder_Finish` on
+   success, or :c:func:`PyListBuilder_Discard` on error.
+
+
+.. c:function:: PyListBuilder* PyListBuilder_Create(Py_ssize_t size)
+
+   Create a :c:type:`PyListBuilder` and preallocate *size* items.
+
+   On error, set an exception and return ``NULL``.
+
+   *size* must be positive or zero.
+
+.. c:function:: PyObject* PyListBuilder_Finish(PyListBuilder *builder)
+
+   Finish a :c:type:`PyListBuilder` created by
+   :c:func:`PyListBuilder_Create`.
+
+   On success, return a Python :class:`list` object.
+   On error, set an exception and return ``NULL``.
+
+   The builder instance is invalid after the call in any case.
+   No API can be called on the builder after :c:func:`PyListBuilder_Finish`.
+
+.. c:function:: void PyListBuilder_Discard(PyListBuilder *builder)
+
+   Discard a :c:type:`PyListBuilder` created by :c:func:`PyListBuilder_Create`.
+
+   Do nothing if *builder* is ``NULL``.
+
+   The builder instance is invalid after the call.
+   No API can be called on the builder after :c:func:`PyListBuilder_Discard`.
+
+.. c:function:: int PyListBuilder_Append(PyListBuilder *builder, PyObject *item)
+
+   Append an item to the list builder.
+   Similar to :c:func:`PyList_Append`.
+
+   On success, return ``0``.
+   On error, set an exception, leave the builder unchanged, and return ``-1``.
+
+.. c:function:: int PyListBuilder_AppendSteal(PyListBuilder *builder, PyObject *item)
+
+   Same as :c:func:`PyListBuilder_Append`, except this function
+   :term:`steals <steal>` the reference to *item*.
+
+.. c:function:: int PyListBuilder_Extend(PyListBuilder *builder, PyObject *iterable)
+
+   Extend the list builder with the contents of *iterable*.
+   Similar to :c:func:`PyList_Extend`.
+
+   On success, return ``0``.
+   On error, set an exception, leave the builder unchanged, and return ``-1``.
+
+   If consuming *iterable* raises an exception, the builder is restored to its
+   previous state, that is, items added by a failed call are discarded.
+   However, note that *iterable* is not reverted: items consumed from an
+   iterator are not added back.
+
+.. c:function:: int PyListBuilder_ExtendArray(PyListBuilder *builder, PyObject *const *items, Py_ssize_t nitem)
+
+   Extend the list builder with the contents of *items*: copy references from
+   *items* to the list builder.
+
+   On success, return ``0``.
+   On error, set an exception, leave the builder unchanged, and return ``-1``.
+
+   *nitem* must not be negative.
+
+   On failure, the builder is restored to its previous state. That is, items
+   added by a failed call are discarded from the builder.
+
+.. c:function:: int PyListBuilder_ExtendArraySteal(PyListBuilder *builder, PyObject *const *items, Py_ssize_t nitem)
+
+   Same as :c:func:`PyListBuilder_ExtendArray`, but :term:`steal` references
+   instead of copying them.
+
+   The caller must hold a strong reference to each item in *item*.
+   Both on success and on error, these references are transferred to the builder;
+   the caller must not use them after the call.
+   (To clarify: on error, the references are "lost".)

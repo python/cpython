@@ -58,6 +58,9 @@ class AuditTest(unittest.TestCase):
     def test_block_add_hook_baseexception(self):
         self.do_test("test_block_add_hook_baseexception")
 
+    def test_block_add_hook_valueerror(self):
+        self.do_test("test_block_add_hook_valueerror")
+
     def test_marshal(self):
         import_helper.import_module("marshal")
 
@@ -313,6 +316,22 @@ class AuditTest(unittest.TestCase):
             print(*events, sep='\n')
         actual = [(ev[0], ev[2]) for ev in events]
         expected = [("_winapi.CreateNamedPipe", f"({pipe_name!r}, 3, 8)")]
+
+        self.assertEqual(actual, expected)
+
+    def test_winapi_createprocess(self):
+        winapi = import_helper.import_module("_winapi")
+
+        command_line = "python -c pass"
+        returncode, events, stderr = self.run_python("test_winapi_createprocess", command_line)
+        if returncode:
+            self.fail(stderr)
+
+        if support.verbose:
+            print(*events, sep='\n')
+        actual = [(ev[0], ev[2]) for ev in events]
+        expected = [("_winapi.CreateProcess",
+                     f"({sys.executable!r}, {command_line!r}, None)")]
 
         self.assertEqual(actual, expected)
 

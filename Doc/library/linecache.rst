@@ -4,8 +4,6 @@
 .. module:: linecache
    :synopsis: Provides random access to individual lines from text files.
 
-.. sectionauthor:: Moshe Zadka <moshez@zadka.site.co.il>
-
 **Source code:** :source:`Lib/linecache.py`
 
 --------------
@@ -71,5 +69,5 @@ The :mod:`!linecache` module defines the following functions:
 Example::
 
    >>> import linecache
-   >>> linecache.getline(linecache.__file__, 8)
-   'import sys\n'
+   >>> linecache.getline(linecache.__file__, 1)
+   '"""Cache lines from Python source files.\n'

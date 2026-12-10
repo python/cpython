@@ -457,6 +457,8 @@ Some names are only reserved under specific contexts. These are known as
 
 - ``match``, ``case``, and ``_``, when used in the :keyword:`match` statement.
 - ``type``, when used in the :keyword:`type` statement.
+- ``lazy``, when used before :keyword:`import` or :keyword:`from` in a
+  :ref:`lazy import <lazy-imports>` statement.
 
 These syntactically act as keywords in their specific contexts,
 but this distinction is done at the parser level, not when tokenizing.
@@ -467,6 +469,9 @@ identifier names.
 
 .. versionchanged:: 3.12
    ``type`` is now a soft keyword.
+
+.. versionchanged:: 3.15
+   ``lazy`` is now a soft keyword.
 
 .. index::
    single: _, identifiers
@@ -556,7 +561,7 @@ start with a character in the "letter-like" set ``xid_start``,
 and the remaining characters must be in the "letter- and digit-like" set
 ``xid_continue``.
 
-These sets based on the *XID_Start* and *XID_Continue* sets as defined by the
+These sets are based on the *XID_Start* and *XID_Continue* sets as defined by the
 Unicode standard annex `UAX-31`_.
 Python's ``xid_start`` additionally includes the underscore (``_``).
 Note that Python does not necessarily conform to `UAX-31`_.
@@ -598,8 +603,8 @@ Unicode categories use the version of the Unicode Character Database as
 included in the :mod:`unicodedata` module.
 
 .. _UAX-31: https://www.unicode.org/reports/tr31/
-.. _PropList.txt: https://www.unicode.org/Public/17.0.0/ucd/PropList.txt
-.. _DerivedCoreProperties.txt: https://www.unicode.org/Public/17.0.0/ucd/DerivedCoreProperties.txt
+.. _PropList.txt: https://www.unicode.org/Public/18.0.0/ucd/PropList.txt
+.. _DerivedCoreProperties.txt: https://www.unicode.org/Public/18.0.0/ucd/DerivedCoreProperties.txt
 .. _normalization form: https://www.unicode.org/reports/tr15/#Norm_Forms
 
 .. seealso::
@@ -912,7 +917,7 @@ with the given *name*::
 This sequence cannot appear in :ref:`bytes literals <bytes-literal>`.
 
 .. versionchanged:: 3.3
-   Support for `name aliases <https://www.unicode.org/Public/17.0.0/ucd/NameAliases.txt>`__
+   Support for `name aliases <https://www.unicode.org/Public/18.0.0/ucd/NameAliases.txt>`__
    has been added.
 
 .. _string-escape-long-hex:
@@ -1340,8 +1345,10 @@ Integer literals denote whole numbers. For example::
    3
    2147483647
 
-There is no limit for the length of integer literals apart from what can be
-stored in available memory::
+There is a limit on the length of decimal integer literals via the
+:ref:`integer string conversion length limitation <int_max_str_digits>` (4300
+digits by default). If using binary, octal or hex bases there is no limit apart
+from what can be stored in available memory::
 
    7922816251426433759354395033679228162514264337593543950336
 
