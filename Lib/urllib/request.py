@@ -85,8 +85,8 @@ import base64
 import bisect
 import contextlib
 import email
-import hashlib
-import http.client
+lazy import hashlib
+lazy import http.client
 import io
 import os
 import re
@@ -94,17 +94,17 @@ import socket
 import string
 import sys
 import time
-import tempfile
+lazy import tempfile
 
 
-from urllib.error import URLError, HTTPError, ContentTooShortError
+lazy from urllib.error import URLError, HTTPError, ContentTooShortError
 from urllib.parse import (
     urlparse, urlsplit, urljoin, unwrap, quote, unquote,
     _splittype, _splithost, _splitport, _splituser, _splitpasswd,
     _splitattr, _splitvalue, _splittag, _splitnetloc,
     _WHATWG_C0_CONTROL_OR_SPACE, _UNSAFE_URL_BYTES_TO_REMOVE,
     unquote_to_bytes, urlunparse)
-from urllib.response import addinfourl, addclosehook
+lazy from urllib.response import addinfourl, addclosehook
 
 # check for SSL
 try:
@@ -1526,7 +1526,7 @@ class HTTPHandler(AbstractHTTPHandler):
 
     http_request = AbstractHTTPHandler.do_request_
 
-if hasattr(http.client, 'HTTPSConnection'):
+if _have_ssl:
 
     class HTTPSHandler(AbstractHTTPHandler):
 

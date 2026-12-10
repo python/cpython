@@ -1,0 +1,4 @@
+Improve import time of :mod:`urllib.request` by lazily importing
+:mod:`http.client`, :mod:`hashlib`, :mod:`tempfile`, :mod:`urllib.error`
+and :mod:`urllib.response`. This also speeds up the first call to
+:meth:`pathlib.Path.as_uri` and the first :func:`dbm.sqlite3.open`.
