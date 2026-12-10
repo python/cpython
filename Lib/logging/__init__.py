@@ -1353,7 +1353,7 @@ class Manager(object):
         Initialize the manager with the root node of the logger hierarchy.
         """
         self.root = rootnode
-        self.disable = 0
+        self._disable = 0
         self.emittedNoHandlerWarning = False
         self.loggerDict = {}
         self.loggerClass = None
@@ -1366,8 +1366,7 @@ class Manager(object):
     @disable.setter
     def disable(self, value):
         self._disable = _checkLevel(value)
-        if hasattr(self, 'loggerDict'):
-            self._clear_cache()
+        self._clear_cache()
 
     def getLogger(self, name):
         """
@@ -1476,8 +1475,7 @@ class Manager(object):
             for logger in self.loggerDict.values():
                 if isinstance(logger, Logger):
                     logger._min_level = None
-            if self.root is not None:
-                self.root._min_level = None
+            self.root._min_level = None
 
 #---------------------------------------------------------------------------
 #   Logger classes and functions
