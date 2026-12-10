@@ -1,7 +1,7 @@
 .. _logging-cookbook:
 
 ================
-Logging Cookbook
+Logging cookbook
 ================
 
 :Author: Vinay Sajip <vinay_sajip at red-dove dot com>

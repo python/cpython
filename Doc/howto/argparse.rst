@@ -1,7 +1,7 @@
 .. _argparse-tutorial:
 
 *****************
-Argparse Tutorial
+Argparse tutorial
 *****************
 
 :author: Tshepang Mbambo
