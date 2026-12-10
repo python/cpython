@@ -1,0 +1,3 @@
+:meth:`unittest.TestLoader.loadTestsFromModule` no longer loads tests of a
+package twice if the package's ``load_tests()`` function calls
+:meth:`~unittest.TestLoader.discover` on the package directory.

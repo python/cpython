@@ -113,6 +113,14 @@ class TestLoader(object):
         load_tests = getattr(module, 'load_tests', None)
         tests = self.suiteClass(tests)
         if load_tests is not None:
+            # Mark a package as being in load_tests, so that if load_tests
+            # calls discover() on the package directory, discovery does not
+            # load the package and call load_tests a second time.
+            loading = (getattr(module, '__path__', None) is not None
+                       and module.__name__ not in self._loading_packages)
+            if loading:
+                name = module.__name__
+                self._loading_packages.add(name)
             try:
                 return load_tests(self, tests, pattern)
             except Exception as e:
@@ -120,6 +128,9 @@ class TestLoader(object):
                     module.__name__, e, self.suiteClass)
                 self.errors.append(error_message)
                 return error_case
+            finally:
+                if loading:
+                    self._loading_packages.discard(name)
         return tests
 
     def loadTestsFromName(self, name, module=None):
