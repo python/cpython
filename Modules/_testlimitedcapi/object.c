@@ -398,7 +398,7 @@ static PyMethodDef test_methods[] = {
     {"test_min_max_abs_macros", test_min_max_abs_macros, METH_NOARGS},
     {"test_py_is_macros", test_py_is_macros, METH_NOARGS},
     {"test_py_is_funcs", test_py_is_funcs, METH_NOARGS},
-    {"test_constant_defines", test_constants, METH_NOARGS},
+    {"test_constant_defines", test_constant_defines, METH_NOARGS},
     {NULL},
 };
 

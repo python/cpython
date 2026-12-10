@@ -76,7 +76,7 @@ provide no additional functions. They are here for completeness.
 
    These objects are part of the :ref:`Stable ABI <stable>`.
    When compiling for Stable ABI 3.16 and above, they are defined as
-   macros that call :c:func:`Py_GetConstant`.
+   macros that call :c:func:`Py_GetConstantBorrowed`.
 
 .. omit-stable-abi-notes::
 

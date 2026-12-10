@@ -109,7 +109,9 @@
 
 #define PyExc_EnvironmentError PyExc_OSError
 #define PyExc_IOError PyExc_OSError
+#ifdef MS_WINDOWS
 #define PyExc_WindowsError PyExc_OSError
+#endif
 
 #endif  // limited API >= 3.16
 #endif  // !_Py_LIMITED_API_REDEFINITIONS_H

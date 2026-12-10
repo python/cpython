@@ -1137,7 +1137,7 @@ Exception types
    Exceptions marked N/A are *not* part of the Stable ABI.
 
    When compiling for Stable ABI 3.16 and above, these are defined as
-   macros that call :c:func:`Py_GetConstant`.
+   macros that call :c:func:`Py_GetConstantBorrowed`.
 
 .. omit-stable-abi-notes::
 
@@ -1352,7 +1352,7 @@ to :c:data:`PyExc_OSError`.
    version in the *S.ABI* column (or since 3.2 when *S.ABI* is empty).
 
    When compiling for Stable ABI 3.16 and above, they are defined as
-   aliases of :c:func:`PyExc_OSError`.
+   aliases of :c:data:`PyExc_OSError`.
 
 
 .. omit-stable-abi-notes::
@@ -1386,7 +1386,7 @@ Warning types
    version in the *S.ABI* column (or since 3.2 when *S.ABI* is empty).
 
    When compiling for Stable ABI 3.16 and above, they are defined as
-   macros that call :c:func:`Py_GetConstant`.
+   macros that call :c:func:`Py_GetConstantBorrowed`.
 
 .. omit-stable-abi-notes::
 

@@ -428,7 +428,6 @@
     abi_only = true
 [data.PyByteArrayIter_Type]
     added = '3.2'
-    abi_only = true
 [function.PyByteArray_AsString]
     added = '3.2'
 [function.PyByteArray_Concat]
@@ -446,7 +445,6 @@
     abi_only = true
 [data.PyBytesIter_Type]
     added = '3.2'
-    abi_only = true
 [function.PyBytes_AsString]
     added = '3.2'
 [function.PyBytes_AsStringAndSize]
@@ -492,7 +490,6 @@
     added = '3.2'
 [data.PyCallIter_Type]
     added = '3.2'
-    abi_only = true
 [function.PyCallable_Check]
     added = '3.2'
 [function.PyCapsule_GetContext]
@@ -576,19 +573,14 @@
     added = '3.2'
 [data.PyDictItems_Type]
     added = '3.2'
-    abi_only = true
 [data.PyDictIterItem_Type]
     added = '3.2'
-    abi_only = true
 [data.PyDictIterKey_Type]
     added = '3.2'
-    abi_only = true
 [data.PyDictIterValue_Type]
     added = '3.2'
-    abi_only = true
 [data.PyDictKeys_Type]
     added = '3.2'
-    abi_only = true
 [function.PyDictProxy_New]
     added = '3.2'
 [data.PyDictProxy_Type]
@@ -596,7 +588,6 @@
     abi_only = true
 [data.PyDictValues_Type]
     added = '3.2'
-    abi_only = true
 [function.PyDict_Clear]
     added = '3.2'
 [function.PyDict_Contains]
@@ -987,10 +978,8 @@
     added = '3.2'
 [data.PyListIter_Type]
     added = '3.2'
-    abi_only = true
 [data.PyListRevIter_Type]
     added = '3.2'
-    abi_only = true
 [function.PyList_Append]
     added = '3.2'
 [function.PyList_AsTuple]
@@ -1018,7 +1007,6 @@
     abi_only = true
 [data.PyLongRangeIter_Type]
     added = '3.2'
-    abi_only = true
 [function.PyLong_AsDouble]
     added = '3.2'
 [function.PyLong_AsLong]
@@ -1208,7 +1196,6 @@
     ifdef = 'HAVE_FORK'
 [data.PyOS_InputHook]
     added = '3.2'
-    abi_only = true
 [function.PyOS_InterruptOccurred]
     added = '3.2'
 [function.PyOS_double_to_string]
@@ -1330,7 +1317,6 @@
     abi_only = true
 [data.PyRangeIter_Type]
     added = '3.2'
-    abi_only = true
 [data.PyRange_Type]
     added = '3.2'
     abi_only = true
@@ -1341,7 +1327,6 @@
     added = '3.2'
 [data.PySeqIter_Type]
     added = '3.2'
-    abi_only = true
 [function.PySequence_Check]
     added = '3.2'
 [function.PySequence_Concat]
@@ -1384,7 +1369,6 @@
     added = '3.2'
 [data.PySetIter_Type]
     added = '3.2'
-    abi_only = true
 [function.PySet_Add]
     added = '3.2'
 [function.PySet_Clear]
@@ -1483,7 +1467,6 @@
     abi_only = true
 [data.PyTupleIter_Type]
     added = '3.2'
-    abi_only = true
 [function.PyTuple_GetItem]
     added = '3.2'
 [function.PyTuple_GetSlice]
@@ -1552,7 +1535,6 @@
     added = '3.2'
 [data.PyUnicodeIter_Type]
     added = '3.2'
-    abi_only = true
 [function.PyUnicodeTranslateError_GetEnd]
     added = '3.2'
 [function.PyUnicodeTranslateError_GetObject]
@@ -2326,13 +2308,10 @@
     added = '3.8'
 [data.PyDictRevIterItem_Type]
     added = '3.8'
-    abi_only = true
 [data.PyDictRevIterKey_Type]
     added = '3.8'
-    abi_only = true
 [data.PyDictRevIterValue_Type]
     added = '3.8'
-    abi_only = true
 [function.PyInterpreterState_GetDict]
     added = '3.8'
 [function.Py_BytesMain]
@@ -2479,13 +2458,13 @@
 
 [data.PyExc_BaseExceptionGroup]
     added = '3.11'
+    abi_only = true
 [function.PyType_GetName]
     added = '3.11'
 [function.PyType_GetQualName]
     added = '3.11'
 [data.PyStructSequence_UnnamedField]
     added = '3.11'
-    abi_only = true
 
 # Add stable Py_buffer API in Python 3.11 (https://bugs.python.org/issue45459)
 [struct.Py_buffer]
@@ -2570,7 +2549,6 @@
 
 [data.Py_Version]
     added = '3.11'
-    abi_only = true
 [function.PyErr_GetHandledException]
     added = '3.11'
 [function.PyErr_SetHandledException]
