@@ -163,45 +163,48 @@ static Py_ssize_t
 ascii_escape_size(const void *input, int kind, Py_ssize_t input_chars)
 {
     Py_ssize_t i;
+    Py_ssize_t n2;
+    Py_ssize_t n6;
+    Py_ssize_t n12;
     Py_ssize_t output_size;
 
-    /* Find the first character that needs escaping */
-    for (i = 0; i < input_chars; i++) {
-        Py_UCS4 c = PyUnicode_READ(kind, input, i);
-        if (!S_CHAR(c)) {
-            goto found;
-        }
-    }
-
-found:
-    if (i > PY_SSIZE_T_MAX - 2) {
-        PyErr_SetString(PyExc_OverflowError, "string is too long to escape");
-        return -1;
-    }
-
     /* Compute the output size */
-    for (output_size = i + 2; i < input_chars; i++) {
+    for (i = 0, output_size = 2; i < input_chars; i++) {
         Py_UCS4 c = PyUnicode_READ(kind, input, i);
-        Py_ssize_t d;
         if (S_CHAR(c)) {
-            d = 1;
+            continue;
         }
         else {
             switch(c) {
             case '\\': case '"': case '\b': case '\f':
             case '\n': case '\r': case '\t':
-                d = 2; break;
+                n2++; break;
             default:
-                d = c >= 0x10000 ? 12 : 6;
+                c >= 0x10000 ? n12++ : n6++;
             }
         }
-        if (output_size > PY_SSIZE_T_MAX - d) {
-            PyErr_SetString(PyExc_OverflowError, "string is too long to escape");
-            return -1;
-        }
-        output_size += d;
     }
 
+    if (output_size > PY_SSIZE_T_MAX - input_chars) {
+        PyErr_SetString(PyExc_OverflowError, "string is too long to escape");
+        return -1;
+    }
+    output_size += input_chars;
+    if (output_size > PY_SSIZE_T_MAX - n2) {
+        PyErr_SetString(PyExc_OverflowError, "string is too long to escape");
+        return -1;
+    }
+    output_size += n2;
+    if (n6 > (PY_SSIZE_T_MAX - output_size) / 5) {
+        PyErr_SetString(PyExc_OverflowError, "string is too long to escape");
+        return NULL;
+    }
+    output_size += 5 * n6;
+    if (n12 > (PY_SSIZE_T_MAX - output_size) / 11) {
+        PyErr_SetString(PyExc_OverflowError, "string is too long to escape");
+        return NULL;
+    }
+    output_size += 11 * n12;
     return output_size;
 }
 
@@ -294,49 +297,39 @@ static Py_ssize_t
 escape_size(const void *input, int kind, Py_ssize_t input_chars)
 {
     Py_ssize_t i;
+    Py_ssize_t n2;
+    Py_ssize_t n6;
     Py_ssize_t output_size;
 
-    /* Find the first character that needs escaping */
-    for (i = 0; i < input_chars; i++) {
-        Py_UCS4 c = PyUnicode_READ(kind, input, i);
-        switch (c) {
-        case '\\': case '"': case '\b': case '\f':
-        case '\n': case '\r': case '\t':
-            goto found;
-        default:
-            if (c <= 0x1f)
-                goto found;
-        }
-    }
-
-found:
-    if (i > PY_SSIZE_T_MAX - 2) {
-        PyErr_SetString(PyExc_OverflowError, "string is too long to escape");
-        return -1;
-    }
-
     /* Compute the output size */
-    for (output_size = i + 2; i < input_chars; i++) {
+    for (i = 0, output_size = 2; i < input_chars; i++) {
         Py_UCS4 c = PyUnicode_READ(kind, input, i);
-        Py_ssize_t d;
         switch (c) {
         case '\\': case '"': case '\b': case '\f':
         case '\n': case '\r': case '\t':
-            d = 2;
+            n2++;
             break;
         default:
             if (c <= 0x1f)
-                d = 6;
-            else
-                d = 1;
+                n6++;
         }
-        if (output_size > PY_SSIZE_T_MAX - d) {
-            PyErr_SetString(PyExc_OverflowError, "string is too long to escape");
-            return -1;
-        }
-        output_size += d;
     }
 
+    if (output_size > PY_SSIZE_T_MAX - input_chars) {
+        PyErr_SetString(PyExc_OverflowError, "string is too long to escape");
+        return -1;
+    }
+    output_size += input_chars;
+    if (output_size > PY_SSIZE_T_MAX - n2) {
+        PyErr_SetString(PyExc_OverflowError, "string is too long to escape");
+        return -1;
+    }
+    output_size += n2;
+    if (n6 > (PY_SSIZE_T_MAX - output_size) / 5) {
+        PyErr_SetString(PyExc_OverflowError, "string is too long to escape");
+        return NULL;
+    }
+    output_size += 5 * n6;
     return output_size;
 }
 
