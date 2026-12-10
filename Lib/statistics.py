@@ -852,13 +852,12 @@ def logistic_kernel():
 def sigmoid_kernel():
     # (2/pi) / (exp(t) + exp(-t))
     recip_pi = 1 / pi
-    two_over_pi = 2.0 / pi
 
     def pdf(t):
         try:
             return recip_pi / cosh(t)
         except OverflowError:
-            return two_over_pi * exp(-fabs(t))
+            return (2.0 / pi) * exp(-fabs(t))
 
     def cdf(t):
         try:
