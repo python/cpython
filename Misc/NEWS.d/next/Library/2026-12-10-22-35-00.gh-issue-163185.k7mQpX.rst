@@ -1,0 +1,1 @@
+Fix use-after-free in :func:`functools.cmp_to_key` rich comparisons when ``obj`` is modified or deleted during comparison.

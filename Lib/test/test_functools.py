@@ -5,6 +5,7 @@ import collections
 import collections.abc
 import copy
 from itertools import permutations
+import operator
 import pickle
 from random import choice
 import re
@@ -1275,6 +1276,71 @@ class TestCmpToKey:
             return y - x
         sig = Signature.from_callable(self.cmp_to_key(mycmp))
         self.assertEqual(str(sig), '(obj)')
+
+    def test_richcompare_mutates_obj(self):
+        class Left:
+            def __init__(self, value):
+                self.value = value
+
+            def __lt__(self, other):
+                k1.obj = None
+                k2.obj = None
+                return NotImplemented
+
+        class Right:
+            def __init__(self, value):
+                self.value = value
+
+            def __gt__(self, other):
+                return self.value - other.value
+
+        Key = self.cmp_to_key(operator.lt)
+        k1 = Key(Left(1))
+        k2 = Key(Right(2))
+        self.assertFalse(k1 < k2)
+
+        k1 = Key(Left(3))
+        k2 = Key(Right(1))
+        self.assertTrue(k1 < k2)
+
+        del k1.obj
+        with self.assertRaises(AttributeError):
+            _ = k1 < k2
+
+    @threading_helper.requires_working_threading()
+    def test_richcompare_concurrent_obj_mutation(self):
+        Key = self.cmp_to_key(lambda x, y: (x[0] > y[0]) - (x[0] < y[0]))
+        k1 = Key((0,))
+        k2 = Key((1,))
+        stop = threading.Event()
+        errors = []
+
+        def writer():
+            try:
+                for i in range(500):
+                    k1.obj = (i,)
+                    k2.obj = (i + 1,)
+            except BaseException as exc:
+                errors.append(exc)
+            finally:
+                stop.set()
+
+        def reader():
+            try:
+                while not stop.is_set():
+                    res = k1 < k2
+                    self.assertIsInstance(res, bool)
+            except BaseException as exc:
+                errors.append(exc)
+
+        threads = [
+            threading.Thread(target=writer),
+            threading.Thread(target=reader),
+            threading.Thread(target=reader),
+        ]
+        with threading_helper.start_threads(threads):
+            pass
+        self.assertEqual(errors, [])
 
 
 

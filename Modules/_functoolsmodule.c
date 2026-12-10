@@ -932,6 +932,25 @@ keyobject_call(PyObject *self, PyObject *args, PyObject *kwds)
 }
 
 static PyObject *
+keyobject_get_object(keyobject *ko)
+{
+    PyObject *obj = FT_ATOMIC_LOAD_PTR(ko->object);
+    if (obj != NULL) {
+#ifdef Py_GIL_DISABLED
+        if (!_Py_TryIncrefCompare(&ko->object, obj)) {
+            Py_BEGIN_CRITICAL_SECTION((PyObject *)ko);
+            obj = FT_ATOMIC_LOAD_PTR(ko->object);
+            Py_XINCREF(obj);
+            Py_END_CRITICAL_SECTION();
+        }
+#else
+        Py_INCREF(obj);
+#endif
+    }
+    return obj;
+}
+
+static PyObject *
 keyobject_richcompare(PyObject *self, PyObject *other, int op)
 {
     if (!Py_IS_TYPE(other, Py_TYPE(self))) {
@@ -942,11 +961,14 @@ keyobject_richcompare(PyObject *self, PyObject *other, int op)
     keyobject *lhs = keyobject_CAST(self);
     keyobject *rhs = keyobject_CAST(other);
 
-    PyObject *compare = lhs->cmp;
-    assert(compare != NULL);
-    PyObject *x = lhs->object;
-    PyObject *y = rhs->object;
-    if (!x || !y){
+    assert(lhs->cmp != NULL);
+    PyObject *compare = Py_NewRef(lhs->cmp);
+    PyObject *x = keyobject_get_object(lhs);
+    PyObject *y = keyobject_get_object(rhs);
+    if (!x || !y) {
+        Py_DECREF(compare);
+        Py_XDECREF(x);
+        Py_XDECREF(y);
         PyErr_Format(PyExc_AttributeError, "object");
         return NULL;
     }
@@ -954,8 +976,11 @@ keyobject_richcompare(PyObject *self, PyObject *other, int op)
     /* Call the user's comparison function and translate the 3-way
      * result into true or false (or error).
      */
-    PyObject* args[2] = {x, y};
+    PyObject *args[2] = {x, y};
     PyObject *res = PyObject_Vectorcall(compare, args, 2, NULL);
+    Py_DECREF(compare);
+    Py_DECREF(x);
+    Py_DECREF(y);
     if (res == NULL) {
         return NULL;
     }
