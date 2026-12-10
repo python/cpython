@@ -1,0 +1,3 @@
+Avoid a redundant :func:`!nt._getfinalpathname` call in
+:func:`os.path.realpath` on Windows when stripping the ``\\?\`` or
+``\\?\UNC\`` prefix yields the same path as the initial input.
