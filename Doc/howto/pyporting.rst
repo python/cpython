@@ -3,7 +3,7 @@
 .. _pyporting-howto:
 
 *************************************
-How to port Python 2 Code to Python 3
+How to port Python 2 code to Python 3
 *************************************
 
 :author: Brett Cannon

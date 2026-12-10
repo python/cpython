@@ -1,6 +1,6 @@
 .. _sortinghowto:
 
-Sorting Techniques
+Sorting techniques
 ******************
 
 :Author: Andrew Dalke and Raymond Hettinger

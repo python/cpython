@@ -1,7 +1,7 @@
 .. _annotations-howto:
 
 **************************
-Annotations Best Practices
+Annotations best practices
 **************************
 
 :author: Larry Hastings

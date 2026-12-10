@@ -1,7 +1,7 @@
 .. _logging-howto:
 
 =============
-Logging HOWTO
+Logging guide
 =============
 
 :Author: Vinay Sajip <vinay_sajip at red-dove dot com>

@@ -1653,7 +1653,7 @@ argument::
    >>> parser.parse_args(['--', '-f'])
    Namespace(foo='-f', one=None)
 
-See also :ref:`the argparse howto on ambiguous arguments <specifying-ambiguous-arguments>`
+See also :ref:`the argparse guide on ambiguous arguments <specifying-ambiguous-arguments>`
 for more details.
 
 .. versionchanged:: 3.14
