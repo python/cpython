@@ -83,10 +83,8 @@ f = urllib.request.urlopen('https://www.python.org/')
 
 import base64
 import bisect
-import contextlib
+lazy import contextlib
 import email
-lazy import hashlib
-lazy import http.client
 import io
 import os
 import re
@@ -94,11 +92,13 @@ import socket
 import string
 import sys
 import time
+lazy import hashlib
+lazy import http.client
 lazy import tempfile
 
 
 lazy from urllib.error import URLError, HTTPError, ContentTooShortError
-from urllib.parse import (
+lazy from urllib.parse import (
     urlparse, urlsplit, urljoin, unwrap, quote, unquote,
     _splittype, _splithost, _splitport, _splituser, _splitpasswd,
     _splitattr, _splitvalue, _splittag, _splitnetloc,
