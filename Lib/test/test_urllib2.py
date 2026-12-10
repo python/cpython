@@ -60,8 +60,8 @@ class TrivialTests(unittest.TestCase):
     @support.cpython_only
     def test_lazy_import(self):
         import_helper.ensure_lazy_imports("urllib.request", {
-            "hashlib", "http.client", "tempfile",
-            "urllib.error", "urllib.response",
+            "contextlib", "hashlib", "http.client", "tempfile",
+            "urllib.error", "urllib.parse", "urllib.response",
         })
 
     def test_trivial(self):

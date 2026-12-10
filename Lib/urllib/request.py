@@ -83,7 +83,6 @@ f = urllib.request.urlopen('https://www.python.org/')
 
 import base64
 import bisect
-lazy import contextlib
 import email
 import io
 import os
@@ -92,6 +91,7 @@ import socket
 import string
 import sys
 import time
+lazy import contextlib
 lazy import hashlib
 lazy import http.client
 lazy import tempfile
