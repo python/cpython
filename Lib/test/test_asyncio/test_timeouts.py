@@ -9,7 +9,7 @@ from test.test_asyncio.utils import await_without_task
 
 
 def tearDownModule():
-    asyncio.events._set_event_loop_policy(None)
+    asyncio.set_event_loop(None)
 
 class TimeoutTests(unittest.IsolatedAsyncioTestCase):
 
@@ -79,6 +79,20 @@ class TimeoutTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertFalse(cm.expired())
         self.assertIsNone(cm.when())
+
+    async def test_timeout_nan(self):
+        # The deadline is rejected when the timeout is created,
+        # not when it is entered.
+        with self.assertRaisesRegex(ValueError, "NaN"):
+            asyncio.timeout(float("nan"))
+
+    async def test_timeout_at_nan(self):
+        with self.assertRaisesRegex(ValueError, "NaN"):
+            asyncio.timeout_at(float("nan"))
+
+    def test_timeout_class_nan(self):
+        with self.assertRaisesRegex(ValueError, "NaN"):
+            asyncio.Timeout(float("nan"))
 
     async def test_timeout_zero(self):
         loop = asyncio.get_running_loop()
@@ -244,12 +258,27 @@ class TimeoutTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(cm.when(), deadline2)
         cm.reschedule(None)
         self.assertIsNone(cm.when())
+        with self.assertRaisesRegex(ValueError, "NaN"):
+            cm.reschedule(float("nan"))
+        self.assertIsNone(cm.when())
 
         task.cancel()
 
         with self.assertRaises(asyncio.CancelledError):
             await task
         self.assertFalse(cm.expired())
+
+    async def test_reschedule_nan_keeps_armed_timeout(self):
+        with self.assertRaises(TimeoutError):
+            async with asyncio.timeout(0) as cm:
+                when = cm.when()
+                handle = cm._timeout_handler
+                with self.assertRaisesRegex(ValueError, "NaN"):
+                    cm.reschedule(float("nan"))
+                self.assertEqual(cm.when(), when)
+                self.assertIs(cm._timeout_handler, handle)
+                self.assertFalse(handle.cancelled())
+                await asyncio.sleep(0)
 
     async def test_repr_active(self):
         async with asyncio.timeout(10) as cm:
@@ -397,6 +426,39 @@ class TimeoutTests(unittest.IsolatedAsyncioTestCase):
         # Expect ZeroDivisionError raised during handling of TimeoutError
         # caused by CancelledError (it is a different CancelledError).
         self.assertIsInstance(e1, ZeroDivisionError)
+        self.assertIsNone(e1.__cause__)
+        e2 = e1.__context__
+        self.assertIsInstance(e2, TimeoutError)
+        e3 = e2.__cause__
+        self.assertIsInstance(e3, asyncio.CancelledError)
+        self.assertIsNone(e3.__context__)
+        self.assertIsNone(e3.__cause__)
+        self.assertIs(e2.__context__, e3)
+
+    async def test_timeout_taskgroup_base_exception_group(self):
+        class MyBaseError(BaseException):
+            pass
+
+        async def task():
+            try:
+                await asyncio.sleep(2)  # Will be interrupted after 0.01 second
+            finally:
+                raise MyBaseError  # Crash in cleanup
+
+        with self.assertRaises(BaseExceptionGroup) as cm:
+            async with asyncio.timeout(0.01):
+                async with asyncio.TaskGroup() as tg:
+                    tg.create_task(task())
+                    await asyncio.sleep(1)
+        eg = cm.exception
+        self.assertNotIsInstance(eg, ExceptionGroup)
+        self.assertIsInstance(eg.__context__, TimeoutError)
+
+        self.assertEqual(len(eg.exceptions), 1, eg)
+        e1 = eg.exceptions[0]
+        # Expect MyBaseError raised during handling of TimeoutError
+        # caused by CancelledError.
+        self.assertIsInstance(e1, MyBaseError)
         self.assertIsNone(e1.__cause__)
         e2 = e1.__context__
         self.assertIsInstance(e2, TimeoutError)

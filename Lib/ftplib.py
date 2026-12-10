@@ -818,7 +818,15 @@ def parse227(resp):
     global _227_re
     if _227_re is None:
         import re
-        _227_re = re.compile(r'(\d+),(\d+),(\d+),(\d+),(\d+),(\d+)', re.ASCII)
+        # Each field is an unsigned 8-bit value (0..255): optional leading
+        # zeros (0*) followed by at most three significant digits.  The leading
+        # r'\b' anchors the first field to a word boundary, so re.search() only
+        # attempts a match at the start of a run of digits rather than at every
+        # position; that keeps parsing linear in the length of the reply.
+        # The leading 0* keeps zero-padded fields such as 00123
+        # accepted, for backwards compatibility.
+        field = r'(0*\d{1,3})'
+        _227_re = re.compile(r'\b' + ','.join([field] * 6), re.ASCII)
     m = _227_re.search(resp)
     if not m:
         raise error_proto(resp)
@@ -883,7 +891,16 @@ def ftpcp(source, sourcename, target, targetname = '', type = 'I'):
     type = 'TYPE ' + type
     source.voidcmd(type)
     target.voidcmd(type)
-    sourcehost, sourceport = parse227(source.sendcmd('PASV'))
+    # Don't trust the IPv4 address the source server advertises in its PASV
+    # reply: a malicious source could otherwise point the target's data
+    # connection at an arbitrary host (SSRF).  A caller that needs the old
+    # behavior can set trust_server_pasv_ipv4_address on the source FTP
+    # object.  See FTP.makepasv(), which applies the same rule.
+    untrusted_host, sourceport = parse227(source.sendcmd('PASV'))
+    if source.trust_server_pasv_ipv4_address:
+        sourcehost = untrusted_host
+    else:
+        sourcehost = source.sock.getpeername()[0]
     target.sendport(sourcehost, sourceport)
     # RFC 959: the user must "listen" [...] BEFORE sending the
     # transfer request.

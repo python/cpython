@@ -26,7 +26,7 @@ asyncio is used as a foundation for multiple Python asynchronous
 frameworks that provide high-performance network and web-servers,
 database connection libraries, distributed task queues, etc.
 
-asyncio is often a perfect fit for IO-bound and high-level
+asyncio is often a perfect fit for :term:`I/O-bound` and high-level
 **structured** network code.
 
 .. seealso::
@@ -46,6 +46,13 @@ asyncio provides a set of **high-level** APIs to:
 * distribute tasks via :ref:`queues <asyncio-queues>`;
 
 * :ref:`synchronize <asyncio-sync>` concurrent code;
+
+For **introspection**, asyncio provides APIs and tools for:
+
+* inspecting the :ref:`async call graph <asyncio-graph>` of tasks and futures;
+
+* inspecting tasks in another running Python process with
+  :ref:`command-line tools <asyncio-introspection-tools>`;
 
 Additionally, there are **low-level** APIs for
 *library and framework developers* to:
@@ -108,7 +115,13 @@ for full functionality and the latest features.
    asyncio-subprocess.rst
    asyncio-queue.rst
    asyncio-exceptions.rst
+
+.. toctree::
+   :caption: Introspection APIs
+   :maxdepth: 1
+
    asyncio-graph.rst
+   asyncio-tools.rst
 
 .. toctree::
    :caption: Low-level APIs
@@ -117,7 +130,6 @@ for full functionality and the latest features.
    asyncio-eventloop.rst
    asyncio-future.rst
    asyncio-protocol.rst
-   asyncio-policy.rst
    asyncio-platforms.rst
    asyncio-extending.rst
 
@@ -128,6 +140,7 @@ for full functionality and the latest features.
    asyncio-api-index.rst
    asyncio-llapi-index.rst
    asyncio-dev.rst
+   asyncio-threading.rst
 
 .. note::
    The source code for asyncio can be found in :source:`Lib/asyncio/`.

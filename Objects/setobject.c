@@ -72,6 +72,62 @@ static PyObject _dummy_struct;
 typedef int (*compare_func)(PySetObject *so, setentry *table, setentry *ep,
                             PyObject *key, Py_hash_t hash);
 
+// Check if it's safe to modify a set or a frozenset.
+// Similar to ASSERT_SET_LOCKED(), but stricter on frozenset.
+static inline void
+ASSERT_CAN_MODIFY_SET(PyObject *so)
+{
+    // Make sure that the assertion is only used on set or frozenset
+    assert(PyAnySet_Check(so));
+
+    if (PyFrozenSet_Check(so)) {
+        // No locking required to modify a newly created frozenset
+        // since it's only accessible from the current thread.
+        // See also PySet_Add() checks on frozenset.
+        assert(_PyObject_IsUniquelyReferenced(so));
+    }
+    else {
+        // Locking is only required if the set refcount is greater than 1
+        _Py_CRITICAL_SECTION_ASSERT_OBJECT_LOCKED(so);
+    }
+}
+#define ASSERT_CAN_MODIFY_SET(so) ASSERT_CAN_MODIFY_SET(_PyObject_CAST(so))
+
+// Check if it's safe to read a set or a frozenset.
+// Check if a set critical section is locked. Do nothing if it's a frozenset.
+static inline void
+ASSERT_SET_LOCKED(PyObject *so)
+{
+    // Make sure that the function is only used on set or frozenset
+    assert(PyAnySet_Check(so));
+
+    if (PyFrozenSet_CheckExact(so)) {
+        // Locking is not needed to read an immutable frozenset
+    }
+    else {
+        // Locking is only required if the set refcount is greater than 1
+        _Py_CRITICAL_SECTION_ASSERT_OBJECT_LOCKED(so);
+    }
+}
+#define ASSERT_SET_LOCKED(so) ASSERT_SET_LOCKED(_PyObject_CAST(so))
+
+// Check if it's safe to read the "other" object (method second argument).
+// Check if the object critical section is locked. Do nothing if it's
+// a frozenset or a frozendict.
+static inline void
+ASSERT_OTHER_LOCKED(PyObject *op)
+{
+    if (PyFrozenSet_CheckExact(op) || PyFrozenDict_CheckExact(op)) {
+        // Locking is not needed to use an immutable frozenset or frozendict
+    }
+    else {
+        // Locking is only required if the object refcount is greater than 1
+        _Py_CRITICAL_SECTION_ASSERT_OBJECT_LOCKED(op);
+    }
+}
+#define ASSERT_OTHER_LOCKED(op) ASSERT_OTHER_LOCKED(_PyObject_CAST(op))
+
+
 #ifdef Py_GIL_DISABLED
 
 #define SET_IS_SHARED(so) _PyObject_GC_IS_SHARED(so)
@@ -138,7 +194,8 @@ static inline Py_ALWAYS_INLINE int
 set_compare_entry_lock_held(PySetObject *so, setentry *table, setentry *entry,
                             PyObject *key, Py_hash_t hash)
 {
-    _Py_CRITICAL_SECTION_ASSERT_OBJECT_LOCKED(so);
+    ASSERT_SET_LOCKED(so);
+
     if (entry->hash == 0 && entry->key == NULL)
         return SET_LOOKKEY_EMPTY;
     if (entry->hash == hash) {
@@ -170,7 +227,7 @@ set_compare_entry_lock_held(PySetObject *so, setentry *table, setentry *entry,
 // doesn't help much for frozensets.
 static inline Py_ALWAYS_INLINE int
 set_compare_frozenset(PySetObject *so, setentry *table, setentry *ep,
-                                 PyObject *key, Py_hash_t hash)
+                      PyObject *key, Py_hash_t hash)
 {
     assert(PyFrozenSet_Check(so));
     PyObject *startkey = ep->key;
@@ -252,6 +309,8 @@ static int set_table_resize(PySetObject *, Py_ssize_t);
 static int
 set_add_entry_takeref(PySetObject *so, PyObject *key, Py_hash_t hash)
 {
+    ASSERT_CAN_MODIFY_SET(so);
+
     setentry *table;
     setentry *freeslot;
     setentry *entry;
@@ -337,8 +396,6 @@ set_add_entry_takeref(PySetObject *so, PyObject *key, Py_hash_t hash)
 static int
 set_add_entry(PySetObject *so, PyObject *key, Py_hash_t hash)
 {
-    _Py_CRITICAL_SECTION_ASSERT_OBJECT_LOCKED(so);
-
     return set_add_entry_takeref(so, Py_NewRef(key), hash);
 }
 
@@ -361,7 +418,7 @@ set_unhashable_type(PyObject *key)
 int
 _PySet_AddTakeRef(PySetObject *so, PyObject *key)
 {
-    Py_hash_t hash = _PyObject_HashFast(key);
+    Py_hash_t hash = PyObject_Hash(key);
     if (hash == -1) {
         set_unhashable_type(key);
         Py_DECREF(key);
@@ -483,6 +540,8 @@ actually be smaller than the old one.
 static int
 set_table_resize(PySetObject *so, Py_ssize_t minused)
 {
+    ASSERT_CAN_MODIFY_SET(so);
+
     setentry *oldtable, *newtable, *entry;
     Py_ssize_t oldmask = so->mask;
     Py_ssize_t oldsize = (size_t)oldmask + 1;
@@ -579,6 +638,8 @@ set_contains_entry(PySetObject *so, PyObject *key, Py_hash_t hash)
 static int
 set_discard_entry(PySetObject *so, PyObject *key, Py_hash_t hash)
 {
+    ASSERT_CAN_MODIFY_SET(so);
+
     setentry *entry;
     PyObject *old_key;
     int status = set_lookkey(so, key, hash, &entry);
@@ -600,7 +661,7 @@ set_discard_entry(PySetObject *so, PyObject *key, Py_hash_t hash)
 static int
 set_add_key(PySetObject *so, PyObject *key)
 {
-    Py_hash_t hash = _PyObject_HashFast(key);
+    Py_hash_t hash = PyObject_Hash(key);
     if (hash == -1) {
         set_unhashable_type(key);
         return -1;
@@ -611,7 +672,7 @@ set_add_key(PySetObject *so, PyObject *key)
 static int
 set_contains_key(PySetObject *so, PyObject *key)
 {
-    Py_hash_t hash = _PyObject_HashFast(key);
+    Py_hash_t hash = PyObject_Hash(key);
     if (hash == -1) {
         set_unhashable_type(key);
         return -1;
@@ -622,7 +683,7 @@ set_contains_key(PySetObject *so, PyObject *key)
 static int
 set_discard_key(PySetObject *so, PyObject *key)
 {
-    Py_hash_t hash = _PyObject_HashFast(key);
+    Py_hash_t hash = PyObject_Hash(key);
     if (hash == -1) {
         set_unhashable_type(key);
         return -1;
@@ -645,6 +706,10 @@ set_empty_to_minsize(PySetObject *so)
 static int
 set_clear_internal(PyObject *self)
 {
+    // Do not check if the set is locked since this function is called by
+    // the garbage collector (via tp_clear) and by _PySet_ClearInternal()
+    // which don't lock the set.
+
     PySetObject *so = _PySet_CAST(self);
     setentry *entry;
     setentry *table = so->table;
@@ -753,9 +818,19 @@ set_dealloc(PyObject *self)
     Py_TYPE(so)->tp_free(so);
 }
 
+/*[clinic input]
+@critical_section
+set.__repr__
+
+    so: setobject
+[clinic start generated code]*/
+
 static PyObject *
-set_repr_lock_held(PySetObject *so)
+set_repr_impl(PySetObject *so)
+/*[clinic end generated code: output=5dfbb5e7f7c947ad input=f6743ec76163d7b3]*/
 {
+    ASSERT_SET_LOCKED(so);
+
     PyObject *result=NULL, *keys, *listrepr, *tmp;
     int status = Py_ReprEnter((PyObject*)so);
 
@@ -807,17 +882,6 @@ done:
     return result;
 }
 
-static PyObject *
-set_repr(PyObject *self)
-{
-    PySetObject *so = _PySet_CAST(self);
-    PyObject *result;
-    Py_BEGIN_CRITICAL_SECTION(so);
-    result = set_repr_lock_held(so);
-    Py_END_CRITICAL_SECTION();
-    return result;
-}
-
 static Py_ssize_t
 set_len(PyObject *self)
 {
@@ -828,15 +892,14 @@ set_len(PyObject *self)
 static int
 set_merge_lock_held(PySetObject *so, PyObject *otherset)
 {
+    ASSERT_CAN_MODIFY_SET(so);
+    ASSERT_SET_LOCKED(otherset);
+
     PySetObject *other;
     PyObject *key;
     Py_ssize_t i;
     setentry *so_entry;
     setentry *other_entry;
-
-    assert (PyAnySet_Check(so));
-    _Py_CRITICAL_SECTION_ASSERT_OBJECT_LOCKED(so);
-    _Py_CRITICAL_SECTION_ASSERT_OBJECT_LOCKED(otherset);
 
     other = _PySet_CAST(otherset);
     if (other == so || other->used == 0)
@@ -911,6 +974,8 @@ static PyObject *
 set_pop_impl(PySetObject *so)
 /*[clinic end generated code: output=4d65180f1271871b input=9296c84921125060]*/
 {
+    ASSERT_CAN_MODIFY_SET(so);
+
     /* Make sure the search finger is in bounds */
     setentry *entry = so->table + (so->finger & so->mask);
     setentry *limit = so->table + so->mask;
@@ -1030,7 +1095,10 @@ frozenset_hash(PyObject *self)
 
 typedef struct {
     PyObject_HEAD
-    PySetObject *si_set; /* Set to NULL when iterator is exhausted */
+    /* Set to NULL when the iterator is exhausted, except in the free-threaded
+       build, where the reference is kept until the iterator is deallocated
+       (see setiter_set_exhausted()). */
+    PySetObject *si_set;
     Py_ssize_t si_used;
     Py_ssize_t si_pos;
     Py_ssize_t len;
@@ -1059,8 +1127,14 @@ setiter_len(PyObject *op, PyObject *Py_UNUSED(ignored))
 {
     setiterobject *si = (setiterobject*)op;
     Py_ssize_t len = 0;
-    if (si->si_set != NULL && si->si_used == si->si_set->used)
-        len = si->len;
+    PySetObject *so = si->si_set;
+    if (so != NULL) {
+        Py_ssize_t so_used = FT_ATOMIC_LOAD_SSIZE_RELAXED(so->used);
+        Py_ssize_t si_used = FT_ATOMIC_LOAD_SSIZE_RELAXED(si->si_used);
+        if (si_used == so_used) {
+            len = FT_ATOMIC_LOAD_SSIZE_RELAXED(si->len);
+        }
+    }
     return PyLong_FromSsize_t(len);
 }
 
@@ -1092,6 +1166,25 @@ static PyMethodDef setiter_methods[] = {
     {NULL,              NULL}           /* sentinel */
 };
 
+/* Mark the iterator as exhausted.  In the free-threaded build an iterator
+   may be advanced by several threads at once, each holding a borrowed
+   pointer to si_set, so the iterator keeps its reference to the set until
+   it is deallocated (as list and tuple iterators do) and records exhaustion
+   by setting si_pos to SETITER_EXHAUSTED. */
+#define SETITER_EXHAUSTED (-1)
+
+static void
+setiter_set_exhausted(setiterobject *si, PySetObject *so)
+{
+#ifdef Py_GIL_DISABLED
+    FT_ATOMIC_STORE_SSIZE_RELAXED(si->si_pos, SETITER_EXHAUSTED);
+    FT_ATOMIC_STORE_SSIZE_RELAXED(si->len, 0);
+#else
+    si->si_set = NULL;
+    Py_DECREF(so);
+#endif
+}
+
 static PyObject *setiter_iternext(PyObject *self)
 {
     setiterobject *si = (setiterobject*)self;
@@ -1104,34 +1197,43 @@ static PyObject *setiter_iternext(PyObject *self)
         return NULL;
     assert (PyAnySet_Check(so));
 
+#ifdef Py_GIL_DISABLED
+    if (FT_ATOMIC_LOAD_SSIZE_RELAXED(si->si_pos) == SETITER_EXHAUSTED) {
+        return NULL;
+    }
+#endif
+
     Py_ssize_t so_used = FT_ATOMIC_LOAD_SSIZE_RELAXED(so->used);
     Py_ssize_t si_used = FT_ATOMIC_LOAD_SSIZE_RELAXED(si->si_used);
     if (si_used != so_used) {
         PyErr_SetString(PyExc_RuntimeError,
                         "Set changed size during iteration");
-        si->si_used = -1; /* Make this state sticky */
+        /* Make this state sticky */
+        FT_ATOMIC_STORE_SSIZE_RELAXED(si->si_used, -1);
         return NULL;
     }
 
+    /* si_pos and len are only written with the set locked, so that an
+       iterator marked as exhausted by another thread stays exhausted. */
     Py_BEGIN_CRITICAL_SECTION(so);
     i = si->si_pos;
-    assert(i>=0);
-    entry = so->table;
-    mask = so->mask;
-    while (i <= mask && (entry[i].key == NULL || entry[i].key == dummy)) {
-        i++;
-    }
-    if (i <= mask) {
-        key = Py_NewRef(entry[i].key);
+    if (i != SETITER_EXHAUSTED) {
+        assert(i >= 0);
+        entry = so->table;
+        mask = so->mask;
+        while (i <= mask && (entry[i].key == NULL || entry[i].key == dummy)) {
+            i++;
+        }
+        if (i <= mask) {
+            key = Py_NewRef(entry[i].key);
+            FT_ATOMIC_STORE_SSIZE_RELAXED(si->si_pos, i + 1);
+            FT_ATOMIC_STORE_SSIZE_RELAXED(si->len, si->len - 1);
+        }
+        else {
+            setiter_set_exhausted(si, so);
+        }
     }
     Py_END_CRITICAL_SECTION();
-    si->si_pos = i+1;
-    if (key == NULL) {
-        si->si_set = NULL;
-        Py_DECREF(so);
-        return NULL;
-    }
-    si->len--;
     return key;
 }
 
@@ -1186,14 +1288,9 @@ set_iter(PyObject *so)
 static int
 set_update_dict_lock_held(PySetObject *so, PyObject *other)
 {
+    ASSERT_CAN_MODIFY_SET(so);
     assert(PyAnyDict_CheckExact(other));
-
-    _Py_CRITICAL_SECTION_ASSERT_OBJECT_LOCKED(so);
-#ifdef Py_DEBUG
-    if (!PyFrozenDict_CheckExact(other)) {
-        _Py_CRITICAL_SECTION_ASSERT_OBJECT_LOCKED(other);
-    }
-#endif
+    ASSERT_OTHER_LOCKED(other);
 
     /* Do one big resize at the start, rather than
     * incrementally resizing as we insert new keys.  Expect
@@ -1221,7 +1318,7 @@ set_update_dict_lock_held(PySetObject *so, PyObject *other)
 static int
 set_update_iterable_lock_held(PySetObject *so, PyObject *other)
 {
-    _Py_CRITICAL_SECTION_ASSERT_OBJECT_LOCKED(so);
+    ASSERT_CAN_MODIFY_SET(so);
 
     PyObject *it = PyObject_GetIter(other);
     if (it == NULL) {
@@ -1345,23 +1442,26 @@ set_update_impl(PySetObject *so, PyObject * const *others,
    can be retrieved or updated in a single cache line.
 */
 
+// Build a set/frozenset left GC-untracked; the caller must _PyObject_GC_TRACK()
+// it once fully built, so a half-built set is never exposed during filling.
 static PyObject *
-make_new_set(PyTypeObject *type, PyObject *iterable)
+make_new_set_untracked(PyTypeObject *type, PyObject *iterable)
 {
     assert(PyType_Check(type));
-    PySetObject *so;
 
-    so = (PySetObject *)type->tp_alloc(type, 0);
-    if (so == NULL)
+    // fields are zero-initialized by _PyType_AllocNoTrack
+    PySetObject *so = (PySetObject *)_PyType_AllocNoTrack(type, 0);
+    if (so == NULL) {
         return NULL;
+    }
 
-    so->fill = 0;
-    so->used = 0;
+    assert(so->fill == 0);
+    assert(so->used == 0);
     so->mask = PySet_MINSIZE - 1;
     so->table = so->smalltable;
     so->hash = -1;
-    so->finger = 0;
-    so->weakreflist = NULL;
+    assert(so->finger == 0);
+    assert(so->weakreflist == NULL);
 
     if (iterable != NULL) {
         if (set_update_local(so, iterable)) {
@@ -1374,7 +1474,17 @@ make_new_set(PyTypeObject *type, PyObject *iterable)
 }
 
 static PyObject *
-make_new_set_basetype(PyTypeObject *type, PyObject *iterable)
+make_new_set(PyTypeObject *type, PyObject *iterable)
+{
+    PyObject *so = make_new_set_untracked(type, iterable);
+    if (so != NULL) {
+        _PyObject_GC_TRACK(so);
+    }
+    return so;
+}
+
+static PyObject *
+make_new_set_basetype_untracked(PyTypeObject *type, PyObject *iterable)
 {
     if (type != &PySet_Type && type != &PyFrozenSet_Type) {
         if (PyType_IsSubtype(type, &PySet_Type))
@@ -1382,13 +1492,25 @@ make_new_set_basetype(PyTypeObject *type, PyObject *iterable)
         else
             type = &PyFrozenSet_Type;
     }
-    return make_new_set(type, iterable);
+    return make_new_set_untracked(type, iterable);
+}
+
+static PyObject *
+make_new_set_basetype(PyTypeObject *type, PyObject *iterable)
+{
+    PyObject *so = make_new_set_basetype_untracked(type, iterable);
+    if (so != NULL) {
+        _PyObject_GC_TRACK(so);
+    }
+    return so;
 }
 
 // gh-140232: check whether a frozenset can be untracked from the GC
 static void
 _PyFrozenSet_MaybeUntrack(PyObject *op)
 {
+    assert(_PyObject_IsUniquelyReferenced(op));
+
     assert(op != NULL);
     // subclasses of a frozenset can generate reference cycles, so do not untrack
     if (!PyFrozenSet_CheckExact(op)) {
@@ -1545,6 +1667,33 @@ set_swap_bodies(PySetObject *a, PySetObject *b)
     FT_ATOMIC_STORE_PTR_RELEASE(b->table, b_table);
 }
 
+PyObject *
+_PySet_Freeze(PyObject *set)
+{
+    assert(set != NULL);
+    assert(PySet_CheckExact(set));
+    assert(_PyObject_IsUniquelyReferenced(set));
+    set->ob_type = &PyFrozenSet_Type;
+    _PyFrozenSet_MaybeUntrack(set);
+    return Py_NewRef(set);
+}
+
+static PyObject *
+set_copy_untracked_lock_held(PySetObject *so)
+{
+    ASSERT_SET_LOCKED(so);
+
+    PyObject *copy = make_new_set_basetype_untracked(Py_TYPE(so), NULL);
+    if (copy == NULL) {
+        return NULL;
+    }
+    if (set_merge_lock_held((PySetObject *)copy, (PyObject *)so) < 0) {
+        Py_DECREF(copy);
+        return NULL;
+    }
+    return copy;
+}
+
 /*[clinic input]
 @critical_section
 set.copy
@@ -1557,14 +1706,9 @@ static PyObject *
 set_copy_impl(PySetObject *so)
 /*[clinic end generated code: output=c9223a1e1cc6b041 input=c169a4fbb8209257]*/
 {
-    _Py_CRITICAL_SECTION_ASSERT_OBJECT_LOCKED(so);
-    PyObject *copy = make_new_set_basetype(Py_TYPE(so), NULL);
-    if (copy == NULL) {
-        return NULL;
-    }
-    if (set_merge_lock_held((PySetObject *)copy, (PyObject *)so) < 0) {
-        Py_DECREF(copy);
-        return NULL;
+    PyObject *copy = set_copy_untracked_lock_held(so);
+    if (copy != NULL) {
+        _PyObject_GC_TRACK(copy);
     }
     return copy;
 }
@@ -1599,6 +1743,7 @@ static PyObject *
 set_clear_impl(PySetObject *so)
 /*[clinic end generated code: output=4e71d5a83904161a input=c6f831b366111950]*/
 {
+    ASSERT_CAN_MODIFY_SET(so);
     set_clear_internal((PyObject*)so);
     Py_RETURN_NONE;
 }
@@ -1620,7 +1765,8 @@ set_union_impl(PySetObject *so, PyObject * const *others,
     PyObject *other;
     Py_ssize_t i;
 
-    result = (PySetObject *)set_copy((PyObject *)so, NULL);
+    result = (PySetObject *)make_new_set_basetype_untracked(Py_TYPE(so),
+                                                            (PyObject *)so);
     if (result == NULL)
         return NULL;
 
@@ -1633,6 +1779,7 @@ set_union_impl(PySetObject *so, PyObject * const *others,
             return NULL;
         }
     }
+    _PyObject_GC_TRACK(result);
     return (PyObject *)result;
 }
 
@@ -1674,6 +1821,9 @@ set_ior(PyObject *self, PyObject *other)
 static PyObject *
 set_intersection(PySetObject *so, PyObject *other)
 {
+    ASSERT_SET_LOCKED(so);
+    ASSERT_OTHER_LOCKED(other);
+
     PySetObject *result;
     PyObject *key, *it, *tmp;
     Py_hash_t hash;
@@ -1682,7 +1832,7 @@ set_intersection(PySetObject *so, PyObject *other)
     if ((PyObject *)so == other)
         return set_copy_impl(so);
 
-    result = (PySetObject *)make_new_set_basetype(Py_TYPE(so), NULL);
+    result = (PySetObject *)make_new_set_basetype_untracked(Py_TYPE(so), NULL);
     if (result == NULL)
         return NULL;
 
@@ -1715,6 +1865,7 @@ set_intersection(PySetObject *so, PyObject *other)
             }
             Py_DECREF(key);
         }
+        _PyObject_GC_TRACK(result);
         return (PyObject *)result;
     }
 
@@ -1746,6 +1897,7 @@ set_intersection(PySetObject *so, PyObject *other)
         Py_DECREF(result);
         return NULL;
     }
+    _PyObject_GC_TRACK(result);
     return (PyObject *)result;
   error:
     Py_DECREF(it);
@@ -1875,6 +2027,9 @@ static PyObject *
 set_isdisjoint_impl(PySetObject *so, PyObject *other)
 /*[clinic end generated code: output=273493f2d57c565e input=32f8dcab5e0fc7d6]*/
 {
+    ASSERT_SET_LOCKED(so);
+    ASSERT_OTHER_LOCKED(other);
+
     PyObject *key, *it, *tmp;
     int rv;
 
@@ -1934,8 +2089,8 @@ set_isdisjoint_impl(PySetObject *so, PyObject *other)
 static int
 set_difference_update_internal(PySetObject *so, PyObject *other)
 {
-    _Py_CRITICAL_SECTION_ASSERT_OBJECT_LOCKED(so);
-    _Py_CRITICAL_SECTION_ASSERT_OBJECT_LOCKED(other);
+    ASSERT_CAN_MODIFY_SET(so);
+    ASSERT_OTHER_LOCKED(other);
 
     if ((PyObject *)so == other)
         return set_clear_internal((PyObject*)so);
@@ -2021,11 +2176,11 @@ set_difference_update_impl(PySetObject *so, PyObject * const *others,
 }
 
 static PyObject *
-set_copy_and_difference(PySetObject *so, PyObject *other)
+set_copy_and_difference_untracked(PySetObject *so, PyObject *other)
 {
     PyObject *result;
 
-    result = set_copy_impl(so);
+    result = set_copy_untracked_lock_held(so);
     if (result == NULL)
         return NULL;
     if (set_difference_update_internal((PySetObject *) result, other) == 0)
@@ -2035,8 +2190,11 @@ set_copy_and_difference(PySetObject *so, PyObject *other)
 }
 
 static PyObject *
-set_difference(PySetObject *so, PyObject *other)
+set_difference_untracked(PySetObject *so, PyObject *other)
 {
+    ASSERT_SET_LOCKED(so);
+    ASSERT_OTHER_LOCKED(other);
+
     PyObject *result;
     PyObject *key;
     Py_hash_t hash;
@@ -2051,16 +2209,16 @@ set_difference(PySetObject *so, PyObject *other)
         other_size = PyDict_GET_SIZE(other);
     }
     else {
-        return set_copy_and_difference(so, other);
+        return set_copy_and_difference_untracked(so, other);
     }
 
     /* If len(so) much more than len(other), it's more efficient to simply copy
      * so and then iterate other looking for common elements. */
     if ((PySet_GET_SIZE(so) >> 2) > other_size) {
-        return set_copy_and_difference(so, other);
+        return set_copy_and_difference_untracked(so, other);
     }
 
-    result = make_new_set_basetype(Py_TYPE(so), NULL);
+    result = make_new_set_basetype_untracked(Py_TYPE(so), NULL);
     if (result == NULL)
         return NULL;
 
@@ -2111,6 +2269,7 @@ set_difference(PySetObject *so, PyObject *other)
 }
 
 /*[clinic input]
+@permit_long_summary
 set.difference as set_difference_multi
     so: setobject
     *others: array
@@ -2121,7 +2280,7 @@ Return a new set with elements in the set that are not in the others.
 static PyObject *
 set_difference_multi_impl(PySetObject *so, PyObject * const *others,
                           Py_ssize_t others_length)
-/*[clinic end generated code: output=b0d33fb05d5477a7 input=c1eb448d483416ad]*/
+/*[clinic end generated code: output=b0d33fb05d5477a7 input=e0fbedbf79d91d4e]*/
 {
     Py_ssize_t i;
     PyObject *result, *other;
@@ -2132,7 +2291,7 @@ set_difference_multi_impl(PySetObject *so, PyObject * const *others,
 
     other = others[0];
     Py_BEGIN_CRITICAL_SECTION2(so, other);
-    result = set_difference(so, other);
+    result = set_difference_untracked(so, other);
     Py_END_CRITICAL_SECTION2();
     if (result == NULL)
         return NULL;
@@ -2148,6 +2307,7 @@ set_difference_multi_impl(PySetObject *so, PyObject * const *others,
             return NULL;
         }
     }
+    _PyObject_GC_TRACK(result);
     return result;
 }
 
@@ -2160,8 +2320,11 @@ set_sub(PyObject *self, PyObject *other)
 
     PyObject *rv;
     Py_BEGIN_CRITICAL_SECTION2(so, other);
-    rv = set_difference(so, other);
+    rv = set_difference_untracked(so, other);
     Py_END_CRITICAL_SECTION2();
+    if (rv != NULL) {
+        _PyObject_GC_TRACK(rv);
+    }
     return rv;
 }
 
@@ -2185,12 +2348,9 @@ set_isub(PyObject *self, PyObject *other)
 static int
 set_symmetric_difference_update_dict(PySetObject *so, PyObject *other)
 {
-    _Py_CRITICAL_SECTION_ASSERT_OBJECT_LOCKED(so);
-#ifdef Py_DEBUG
-    if (!PyFrozenDict_CheckExact(other)) {
-        _Py_CRITICAL_SECTION_ASSERT_OBJECT_LOCKED(other);
-    }
-#endif
+    ASSERT_CAN_MODIFY_SET(so);
+    assert(PyAnyDict_CheckExact(other));
+    ASSERT_OTHER_LOCKED(other);
 
     Py_ssize_t pos = 0;
     PyObject *key, *value;
@@ -2216,8 +2376,8 @@ set_symmetric_difference_update_dict(PySetObject *so, PyObject *other)
 static int
 set_symmetric_difference_update_set(PySetObject *so, PySetObject *other)
 {
-    _Py_CRITICAL_SECTION_ASSERT_OBJECT_LOCKED(so);
-    _Py_CRITICAL_SECTION_ASSERT_OBJECT_LOCKED(other);
+    ASSERT_CAN_MODIFY_SET(so);
+    ASSERT_SET_LOCKED(other);
 
     Py_ssize_t pos = 0;
     setentry *entry;
@@ -2293,6 +2453,7 @@ set_symmetric_difference_update_impl(PySetObject *so, PyObject *other)
 }
 
 /*[clinic input]
+@permit_long_summary
 @critical_section so other
 set.symmetric_difference
     so: setobject
@@ -2304,9 +2465,10 @@ Return a new set with elements in either the set or other but not both.
 
 static PyObject *
 set_symmetric_difference_impl(PySetObject *so, PyObject *other)
-/*[clinic end generated code: output=270ee0b5d42b0797 input=624f6e7bbdf70db1]*/
+/*[clinic end generated code: output=270ee0b5d42b0797 input=8c29b0be90d47feb]*/
 {
-    PySetObject *result = (PySetObject *)make_new_set_basetype(Py_TYPE(so), NULL);
+    PySetObject *result =
+        (PySetObject *)make_new_set_basetype_untracked(Py_TYPE(so), NULL);
     if (result == NULL) {
         return NULL;
     }
@@ -2318,6 +2480,7 @@ set_symmetric_difference_impl(PySetObject *so, PyObject *other)
         Py_DECREF(result);
         return NULL;
     }
+    _PyObject_GC_TRACK(result);
     return (PyObject *)result;
 }
 
@@ -2360,6 +2523,8 @@ static PyObject *
 set_issubset_impl(PySetObject *so, PyObject *other)
 /*[clinic end generated code: output=b2b59d5f314555ce input=f2a4fd0f2537758b]*/
 {
+    ASSERT_SET_LOCKED(so);
+
     setentry *entry;
     Py_ssize_t pos = 0;
     int rv;
@@ -2502,7 +2667,7 @@ _PySet_Contains(PySetObject *so, PyObject *key)
 {
     assert(so);
 
-    Py_hash_t hash = _PyObject_HashFast(key);
+    Py_hash_t hash = PyObject_Hash(key);
     if (hash == -1) {
         if (!PySet_Check(key) || !PyErr_ExceptionMatches(PyExc_TypeError)) {
             set_unhashable_type(key);
@@ -2562,7 +2727,7 @@ static PyObject *
 frozenset___contains___impl(PySetObject *so, PyObject *key)
 /*[clinic end generated code: output=2301ed91bc3a6dd5 input=2f04922a98d8bab7]*/
 {
-    Py_hash_t hash = _PyObject_HashFast(key);
+    Py_hash_t hash = PyObject_Hash(key);
     if (hash == -1) {
         if (!PySet_Check(key) || !PyErr_ExceptionMatches(PyExc_TypeError)) {
             set_unhashable_type(key);
@@ -2790,7 +2955,8 @@ static PyMethodDef set_methods[] = {
     SET_SYMMETRIC_DIFFERENCE_UPDATE_METHODDEF
     SET_UNION_METHODDEF
     SET_UPDATE_METHODDEF
-    {"__class_getitem__", Py_GenericAlias, METH_O|METH_CLASS, PyDoc_STR("See PEP 585")},
+    {"__class_getitem__", Py_GenericAlias, METH_O|METH_CLASS,
+     PyDoc_STR("sets are generic over the type of their elements")},
     {NULL,              NULL}   /* sentinel */
 };
 
@@ -2872,7 +3038,7 @@ PyTypeObject PySet_Type = {
     0,                                  /* tp_descr_set */
     0,                                  /* tp_dictoffset */
     set_init,                           /* tp_init */
-    PyType_GenericAlloc,                /* tp_alloc */
+    _PyType_AllocNoTrack,               /* tp_alloc */
     set_new,                            /* tp_new */
     PyObject_GC_Del,                    /* tp_free */
     .tp_vectorcall = set_vectorcall,
@@ -2894,7 +3060,8 @@ static PyMethodDef frozenset_methods[] = {
     SET___SIZEOF___METHODDEF
     SET_SYMMETRIC_DIFFERENCE_METHODDEF
     SET_UNION_METHODDEF
-    {"__class_getitem__", Py_GenericAlias, METH_O|METH_CLASS, PyDoc_STR("See PEP 585")},
+    {"__class_getitem__", Py_GenericAlias, METH_O|METH_CLASS,
+     PyDoc_STR("frozensets are generic over the type of their elements")},
     {NULL,              NULL}   /* sentinel */
 };
 
@@ -2963,7 +3130,7 @@ PyTypeObject PyFrozenSet_Type = {
     0,                                  /* tp_descr_set */
     0,                                  /* tp_dictoffset */
     0,                                  /* tp_init */
-    PyType_GenericAlloc,                /* tp_alloc */
+    _PyType_AllocNoTrack,               /* tp_alloc */
     frozenset_new,                      /* tp_new */
     PyObject_GC_Del,                    /* tp_free */
     .tp_vectorcall = frozenset_vectorcall,
@@ -3010,9 +3177,12 @@ PySet_Clear(PyObject *set)
     return 0;
 }
 
+// Clears the set without acquiring locks. Used by _PyCode_Fini().
 void
 _PySet_ClearInternal(PySetObject *so)
 {
+    // Do not check if the set is locked, since this internal function
+    // is called without the lock on purpose.
     (void)set_clear_internal((PyObject*)so);
 }
 
@@ -3025,7 +3195,7 @@ PySet_Contains(PyObject *anyset, PyObject *key)
     }
 
     PySetObject *so = (PySetObject *)anyset;
-    Py_hash_t hash = _PyObject_HashFast(key);
+    Py_hash_t hash = PyObject_Hash(key);
     if (hash == -1) {
         set_unhashable_type(key);
         return -1;
@@ -3079,14 +3249,16 @@ PySet_Add(PyObject *anyset, PyObject *key)
 int
 _PySet_NextEntry(PyObject *set, Py_ssize_t *pos, PyObject **key, Py_hash_t *hash)
 {
-    setentry *entry;
-
     if (!PyAnySet_Check(set)) {
         PyErr_BadInternalCall();
         return -1;
     }
-    if (set_next((PySetObject *)set, pos, &entry) == 0)
+    ASSERT_SET_LOCKED(set);
+
+    setentry *entry;
+    if (set_next((PySetObject *)set, pos, &entry) == 0) {
         return 0;
+    }
     *key = entry->key;
     *hash = entry->hash;
     return 1;
@@ -3095,15 +3267,16 @@ _PySet_NextEntry(PyObject *set, Py_ssize_t *pos, PyObject **key, Py_hash_t *hash
 int
 _PySet_NextEntryRef(PyObject *set, Py_ssize_t *pos, PyObject **key, Py_hash_t *hash)
 {
-    setentry *entry;
-
     if (!PyAnySet_Check(set)) {
         PyErr_BadInternalCall();
         return -1;
     }
-    _Py_CRITICAL_SECTION_ASSERT_OBJECT_LOCKED(set);
-    if (set_next((PySetObject *)set, pos, &entry) == 0)
+    ASSERT_SET_LOCKED(set);
+
+    setentry *entry;
+    if (set_next((PySetObject *)set, pos, &entry) == 0) {
         return 0;
+    }
     *key = Py_NewRef(entry->key);
     *hash = entry->hash;
     return 1;
