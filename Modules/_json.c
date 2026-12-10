@@ -197,12 +197,12 @@ ascii_escape_size(const void *input, int kind, Py_ssize_t input_chars)
     output_size += n2;
     if (n6 > (PY_SSIZE_T_MAX - output_size) / 5) {
         PyErr_SetString(PyExc_OverflowError, "string is too long to escape");
-        return NULL;
+        return -1;
     }
     output_size += 5 * n6;
     if (n12 > (PY_SSIZE_T_MAX - output_size) / 11) {
         PyErr_SetString(PyExc_OverflowError, "string is too long to escape");
-        return NULL;
+        return -1;
     }
     output_size += 11 * n12;
     return output_size;
@@ -327,7 +327,7 @@ escape_size(const void *input, int kind, Py_ssize_t input_chars)
     output_size += n2;
     if (n6 > (PY_SSIZE_T_MAX - output_size) / 5) {
         PyErr_SetString(PyExc_OverflowError, "string is too long to escape");
-        return NULL;
+        return -1;
     }
     output_size += 5 * n6;
     return output_size;
