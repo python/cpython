@@ -1,0 +1,3 @@
+Fix :meth:`asyncio.loop.getaddrinfo` failing in debug mode with
+:class:`~concurrent.futures.InterpreterPoolExecutor`. Patch by Timofei
+Ivankov.

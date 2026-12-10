@@ -3,6 +3,7 @@ import asyncio
 import contextlib
 import io
 import os
+import socket
 import subprocess
 import sys
 import textwrap
@@ -581,6 +582,19 @@ class AsyncioTest(InterpretersMixin, testasyncio_utils.TestCase):
         interpid, = self.loop.run_until_complete(fut)
 
         self.assertNotEqual(interpid, unexpected)
+
+    def test_getaddrinfo_debug(self):
+        # gh-163431
+        self.loop.set_default_executor(self.executor)
+        self.loop.set_debug(True)
+        with self.assertLogs('asyncio', level='DEBUG') as logs:
+            result = self.loop.run_until_complete(
+                self.loop.getaddrinfo('127.0.0.1', 80))
+
+        self.assertEqual(result, socket.getaddrinfo('127.0.0.1', 80))
+        self.assertTrue(any(
+            record.getMessage().startswith('Getting address info ')
+            for record in logs.records))
 
 
 def setUpModule():

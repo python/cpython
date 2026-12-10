@@ -430,6 +430,12 @@ class Server(events.AbstractServer):
         await waiter
 
 
+def _getaddrinfo_with_duration(host, port, family, type, proto, flags):
+    t0 = time.monotonic()
+    addrinfo = socket.getaddrinfo(host, port, family, type, proto, flags)
+    return addrinfo, time.monotonic() - t0
+
+
 class BaseEventLoop(events.AbstractEventLoop):
 
     def __init__(self):
@@ -925,7 +931,7 @@ class BaseEventLoop(events.AbstractEventLoop):
             raise TypeError('executor must be ThreadPoolExecutor instance')
         self._default_executor = executor
 
-    def _getaddrinfo_debug(self, host, port, family, type, proto, flags):
+    async def _getaddrinfo_debug(self, host, port, family, type, proto, flags):
         msg = [f"{host}:{port!r}"]
         if family:
             msg.append(f'family={family!r}')
@@ -938,9 +944,8 @@ class BaseEventLoop(events.AbstractEventLoop):
         msg = ', '.join(msg)
         logger.debug('Get address info %s', msg)
 
-        t0 = self.time()
-        addrinfo = socket.getaddrinfo(host, port, family, type, proto, flags)
-        dt = self.time() - t0
+        addrinfo, dt = await self.run_in_executor(
+            None, _getaddrinfo_with_duration, host, port, family, type, proto, flags)
 
         msg = f'Getting address info {msg} took {dt * 1e3:.3f}ms: {addrinfo!r}'
         if dt >= self.slow_callback_duration:
@@ -952,12 +957,11 @@ class BaseEventLoop(events.AbstractEventLoop):
     async def getaddrinfo(self, host, port, *,
                           family=0, type=0, proto=0, flags=0):
         if self._debug:
-            getaddr_func = self._getaddrinfo_debug
-        else:
-            getaddr_func = socket.getaddrinfo
+            return await self._getaddrinfo_debug(
+                host, port, family, type, proto, flags)
 
         return await self.run_in_executor(
-            None, getaddr_func, host, port, family, type, proto, flags)
+            None, socket.getaddrinfo, host, port, family, type, proto, flags)
 
     async def getnameinfo(self, sockaddr, flags=0):
         return await self.run_in_executor(
