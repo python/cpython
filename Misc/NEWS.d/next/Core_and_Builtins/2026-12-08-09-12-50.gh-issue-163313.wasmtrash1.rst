@@ -1,4 +1,1 @@
-Defer nested GC object deallocations at a shallow nesting limit on Emscripten
-and WASI when the machine-stack margin stays high during long ``tp_dealloc``
-chains. Fixes stack overflows when releasing deeply linked objects in
-WebAssembly builds.
+Fixed stack overflows when releasing deeply linked objects in WebAssembly builds.
