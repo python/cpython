@@ -3027,6 +3027,10 @@ class BugsTest(unittest.TestCase):
 
 class BasicElementTest(ElementTestCase, unittest.TestCase):
 
+    def test_extra_keys_must_be_strings(self):
+        with self.assertRaisesRegex(TypeError, "keywords must be strings"):
+            ET.Element("tag", **{ET.QName("key"): "value"})
+
     def test___init__(self):
         tag = "foo"
         attrib = { "zix": "wyp" }
@@ -4068,6 +4072,19 @@ class ElementFindTest(unittest.TestCase):
         e = ET.XML(SAMPLE_XML)
         with self.assertRaisesRegex(SyntaxError, 'cannot use absolute path'):
             e.findall('/tag')
+
+    def test_find_invalid_path(self):
+        e = ET.XML(SAMPLE_XML)
+        paths = ('@', './x=y', './(', './)', './]', './!=', './::',
+                 './()', "./'tag'", './"tag"', 'tag/@')
+        for obj in (e, ET.ElementTree(e)):
+            for method in ('find', 'findall', 'findtext', 'iterfind'):
+                for path in paths:
+                    with self.subTest(type=type(obj).__name__,
+                                      method=method, path=path):
+                        self.assertRaisesRegex(
+                            SyntaxError, '^invalid path$',
+                            getattr(obj, method), path)
 
     def test_find_through_ElementTree(self):
         e = ET.XML(SAMPLE_XML)
