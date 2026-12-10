@@ -4763,12 +4763,12 @@ class CPUCountTests(unittest.TestCase):
         if base_count < 2:
             self.skipTest("require at least 2 CPU cores to test")
 
-        def get_systemd_args(
+        def run(
             num_cpus,
             cpu_period_ms=None,
-            python_code="import os; print(os.process_cpu_count())",
+            code="import os; print(os.process_cpu_count())",
         ):
-            result = [
+            args = [
                 "systemd-run",
                 "--user",
                 # Technically only necessary for nested systemd-run, where we
@@ -4780,25 +4780,22 @@ class CPUCountTests(unittest.TestCase):
                 f"CPUQuota={int(100 * num_cpus)}%",
             ]
             if cpu_period_ms is not None:
-                result.extend([
+                args.extend([
                     "--property",
                     f"CPUQuotaPeriodSec={cpu_period_ms}ms",
                 ])
-            result.extend(["--", sys.executable, "-c", python_code])
-            return result
-
-        def run_and_get_int(command_args):
-            res = subprocess.check_output(command_args, encoding="utf-8")
+            args.extend(["--", sys.executable, "-c", code])
+            res = subprocess.check_output(args, encoding="utf-8")
             return int(res.strip())
 
         # Base setting of number of cores:
-        result = run_and_get_int(get_systemd_args(1))
+        result = run(1)
         self.assertEqual(result, 1)
-        result = run_and_get_int(get_systemd_args(2))
+        result = run(2)
         self.assertEqual(result, 2)
 
         # Changes to the quota's period are taken into account:
-        result = run_and_get_int(get_systemd_args(1, cpu_period_ms=30))
+        result = run(1, cpu_period_ms=30)
         self.assertEqual(result, 1)
 
         # Result is minimum of sched affinity and quota:
@@ -4813,9 +4810,7 @@ mask = os.sched_getaffinity(0)
 os.sched_setaffinity(0, list(mask)[:{affinity_cores}])
 print(os.process_cpu_count())
 """
-            result = run_and_get_int(
-                get_systemd_args(cgroups_cores, python_code=code)
-            )
+            result = run(cgroups_cores, code=code)
             self.assertEqual(result, expected)
 
     @unittest.skipUnless(
