@@ -909,7 +909,7 @@ move_legacy_finalizer_reachable(PyGC_Head *finalizers)
  * - `unreachable`: collecting list with an untagged head; member _gc_next links must all be normalized or all carry NEXT_MASK_UNREACHABLE.
  * - `wrcb_to_call`: initialized list receiving weakrefs whose callbacks are safe to invoke.
  * - `collectable_count_out`: receives the number of objects in `unreachable`.
- * - `needs_weakref_cleanup_out`: receives whether garbage weakrefs or remaining incoming weakrefs may need cleanup.
+ * - `needs_weakref_cleanup_out`: receives whether garbage weakrefs or incoming weakrefs may need cleanup.
  *
  * Return whether any finalizer is pending or a weakref callback is queued.
  * On return, `unreachable` is normalized. This function does not invoke callbacks.
@@ -944,20 +944,19 @@ prepare_callbacks(PyGC_Head *unreachable, PyGC_Head *wrcb_to_call,
         gc->_gc_next &= ~NEXT_MASK_UNREACHABLE;
         next = GC_NEXT(gc);
 
-        // Garbage weakrefs need clearing even if their referents are outside
-        // this collection (bpo-38006).
-        needs_weakref_cleanup |= PyWeakref_Check(op);
-
-        if (! _PyType_SUPPORTS_WEAKREFS(type)) {
+        // Static types never reach this scan.
+        wrlist = _PyType_SUPPORTS_WEAKREFS(type)
+            ? _PyObject_GET_WEAKREFS_LISTPTR_FROM_OFFSET(op) : NULL;
+        if (wrlist == NULL || *wrlist == NULL) {
+            // A garbage weakref may refer outside this collection (bpo-38006).
+            if (!needs_weakref_cleanup) {
+                needs_weakref_cleanup = PyWeakref_Check(op);
+            }
             continue;
         }
 
-        /* It supports weakrefs.  Does it have any?
-         *
-         * This is never triggered for static types so we can avoid the
-         * (slightly) more costly _PyObject_GET_WEAKREFS_LISTPTR().
-         */
-        wrlist = _PyObject_GET_WEAKREFS_LISTPTR_FROM_OFFSET(op);
+        // With incoming weakrefs, leave the remaining type checks to cleanup.
+        needs_weakref_cleanup = true;
 
         /* `op` may have some weakrefs.  March over the list and move the
          * weakrefs with callbacks that must be called into wrcb_to_call.
@@ -1025,8 +1024,6 @@ prepare_callbacks(PyGC_Head *unreachable, PyGC_Head *wrcb_to_call,
             _PyObject_ASSERT((PyObject *)wr, wrasgc != next);
             gc_list_move(wrasgc, wrcb_to_call);
         }
-        // Callback-free weakrefs remain linked until finalization.
-        needs_weakref_cleanup |= *wrlist != NULL;
     }
 
     validate_list(unreachable, collecting_set_unreachable_clear);
