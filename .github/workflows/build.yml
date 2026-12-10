@@ -232,6 +232,9 @@ jobs:
         free-threading:
         - false
         - true
+        interpreter:
+        - switch-case
+        - tail-call
         os:
         - ubuntu-26.04
         - ubuntu-26.04-arm
@@ -247,11 +250,13 @@ jobs:
         - os: ubuntu-26.04-arm
           bolt: false
           free-threading: false
+          interpreter: switch-case
           test-opts: '-u cpu'
     uses: $/.github/workflows/reusable-ubuntu.yml
     with:
       bolt-optimizations: ${{ matrix.bolt }}
       free-threading: ${{ matrix.free-threading }}
+      interpreter: ${{ matrix.interpreter }}
       os: ${{ matrix.os }}
       test-opts: ${{ matrix.test-opts || '' }}
 

@@ -13,6 +13,10 @@ on:
         required: false
         type: boolean
         default: false
+      interpreter:
+        description: Which interpreter to build (switch-case or tail-call)
+        required: true
+        type: string
       os:
         description: OS to run the job
         required: true
@@ -31,7 +35,7 @@ env:
 
 jobs:
   build-ubuntu-reusable:
-    name: build and test (${{ inputs.os }})
+    name: build and test (${{ inputs.os }}, ${{ inputs.interpreter }})
     runs-on: ${{ inputs.os }}
     timeout-minutes: 60
     env:
@@ -78,31 +82,34 @@ jobs:
       run: echo "IMAGE_OS_VERSION=${ImageOS}-${ImageVersion}" >> "$GITHUB_ENV"
     - name: Configure CPython out-of-tree
       working-directory: ${{ env.CPYTHON_BUILDDIR }}
+      env:
+        CC: ${{ inputs.interpreter == 'tail-call' && 'clang-21' || 'gcc' }}
       # `test_unpickle_module_race` writes to the source directory, which is
       # read-only during builds — so we exclude it from profiling with BOLT.
       run: >-
         PROFILE_TASK='-m test --pgo --ignore test_unpickle_module_race'
         ../cpython-ro-srcdir/configure
         --config-cache
-        --with-pydebug
+        ${{ !(inputs.interpreter == 'tail-call' && inputs.free-threading) && '--with-pydebug' || '' }}
         --enable-slower-safety
         --enable-safety
         --with-openssl="$OPENSSL_DIR"
         ${{ inputs.free-threading && '--disable-gil' || '' }}
         ${{ inputs.bolt-optimizations && '--enable-bolt' || '' }}
+        ${{ inputs.interpreter == 'tail-call' && '--with-tail-call-interp' || '' }}
     - name: Build CPython out-of-tree
-      if: inputs.free-threading
+      if: inputs.free-threading || inputs.interpreter == 'tail-call'
       working-directory: ${{ env.CPYTHON_BUILDDIR }}
       run: make -j
     - name: Build CPython out-of-tree (for compiler warning check)
-      if: ${{ !inputs.free-threading }}
+      if: ${{ !inputs.free-threading && inputs.interpreter != 'tail-call' }}
       working-directory: ${{ env.CPYTHON_BUILDDIR }}
       run: set -o pipefail; make -j --output-sync 2>&1 | tee compiler_output_ubuntu.txt
     - name: Display build info
       working-directory: ${{ env.CPYTHON_BUILDDIR }}
       run: make pythoninfo
     - name: Check compiler warnings
-      if: ${{ !inputs.free-threading }}
+      if: ${{ !inputs.free-threading && inputs.interpreter != 'tail-call' }}
       run: >-
         python Tools/build/check_warnings.py
         --compiler-output-file-path="${CPYTHON_BUILDDIR}/compiler_output_ubuntu.txt"
