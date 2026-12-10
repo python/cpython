@@ -4,7 +4,7 @@
 A conceptual overview of :mod:`!asyncio`
 ****************************************
 
-This :ref:`HOWTO <how-tos>` article seeks to help you build a sturdy mental
+This guide seeks to help you build a sturdy mental
 model of how :mod:`asyncio` fundamentally works, helping you understand the
 how and why behind the recommended patterns.
 
@@ -21,7 +21,7 @@ By the end of this article, you'll be able to comfortably answer these questions
 .. seealso::
 
    * The `guide <https://github.com/anordin95/a-conceptual-overview-of-asyncio/
-     tree/main>`_ that inspired this HOWTO article, by Alexander Nordin.
+     tree/main>`_ by Alexander Nordin that inspired this guide.
    * This in-depth `YouTube tutorial series <https://www.youtube.com/
      watch?v=Xbl7XjFYsN4&list=PLhNSoGM2ik6SIkVGXWBwerucXjgP1rHmB>`_ on
      ``asyncio`` created by Python core team member, Łukasz Langa.
