@@ -923,6 +923,35 @@ class HTTPPasswordMgrWithPriorAuth(HTTPPasswordMgrWithDefaultRealm):
                     return self.authenticated[uri]
 
 
+def _rewind_auth_retry_body(request):
+    """Rewind a streaming body before resending it on an auth retry.
+
+    Returns True if the request may be retried. If Request.data is a file-like
+    object, it is rewound to the position it was in before the original request
+    was sent (recorded by AbstractHTTPHandler.do_open). If that position is
+    unknown (the body is not seekable) or the rewind fails, returns False.
+    A one-shot iterator body cannot be replayed either, so returns False.
+    """
+    data = request.data
+    if data is None:
+        return True
+    if not hasattr(data, 'read'):
+        # Not file-like: bytes, a list of bytes, or an iterator of bytes.
+        if hasattr(data, '__next__'):
+            # An iterator is consumed by the first send and cannot be
+            # replayed, so the request must not be retried.
+            return False
+        return True
+    start_pos = getattr(request, '_body_start_pos', None)
+    if start_pos is None:
+        return False
+    try:
+        data.seek(start_pos)
+    except (OSError, ValueError):
+        return False
+    return True
+
+
 class AbstractBasicAuthHandler:
 
     # XXX this allows for multiple auth-schemes, but will stupidly pick
@@ -1003,6 +1032,8 @@ class AbstractBasicAuthHandler:
             raw = "%s:%s" % (user, pw)
             auth = "Basic " + base64.b64encode(raw.encode()).decode("ascii")
             if req.get_header(self.auth_header, None) == auth:
+                return None
+            if not _rewind_auth_retry_body(req):
                 return None
             req.add_unredirected_header(self.auth_header, auth)
             return self.parent.open(req, timeout=req.timeout)
@@ -1180,6 +1211,8 @@ class AbstractDigestAuthHandler:
         if auth:
             auth_val = 'Digest %s' % auth
             if req.headers.get(self.auth_header, None) == auth_val:
+                return None
+            if not _rewind_auth_retry_body(req):
                 return None
             req.add_unredirected_header(self.auth_header, auth_val)
             resp = self.parent.open(req, timeout=req.timeout)
@@ -1439,6 +1472,18 @@ class AbstractHTTPHandler(BaseHandler):
                 # server.
                 del headers[proxy_auth_hdr]
             h.set_tunnel(req._tunnel_host, headers=tunnel_headers)
+
+        # Record the body's starting position so that, if this request is
+        # retried after an authentication challenge, the body can be rewound
+        # and resent from the same place.
+        data = req.data
+        if data is not None and hasattr(data, 'read') and hasattr(data, 'seek'):
+            try:
+                req._body_start_pos = data.tell()
+            except (OSError, ValueError):
+                req._body_start_pos = None
+        else:
+            req._body_start_pos = None
 
         try:
             try:
