@@ -4304,6 +4304,14 @@ The following flags are used in :attr:`statvfs_result.f_flag`.
    no effect on the behavior of the walk, because in bottom-up mode the directories
    in *dirnames* are generated before *dirpath* itself is generated.
 
+   .. note::
+
+      When *topdown* is ``True``, modifying *dirnames* while iterating over it
+      (for example, removing entries inside a ``for`` loop over *dirnames*) may
+      skip some subdirectories, because removing an item shifts the following
+      ones.  Iterate over a copy, or build a new list and assign it back to
+      *dirnames*.
+
    By default, errors from the :func:`scandir` call are ignored.  If optional
    argument *onerror* is specified, it should be a function; it will be called with
    one argument, an :exc:`OSError` instance.  It can report the error to continue
