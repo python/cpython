@@ -461,7 +461,7 @@ Glossary
       and reference to super classes.
 
       For more information about descriptors' methods, see :ref:`descriptors`
-      or the :ref:`Descriptor guide <descriptorhowto>`.
+      or the :ref:`descriptor guide <descriptorhowto>`.
 
    dictionary
       An associative array, where arbitrary keys are mapped to values.  The
@@ -941,8 +941,9 @@ Glossary
       sorts.  Alternatively, a key function can be built from a
       :keyword:`lambda` expression such as ``lambda r: (r[0], r[2])``.  Also,
       :func:`operator.attrgetter`, :func:`operator.itemgetter`, and
-      :func:`operator.methodcaller` are three key function constructors.  See the :ref:`Sorting guide
-      <sortinghowto>` for examples of how to create and use key functions.
+      :func:`operator.methodcaller` are three key function constructors.
+      See the :ref:`sorting guide <sortinghowto>` for examples of how to create
+      and use key functions.
 
    keyword argument
       See :term:`argument`.
