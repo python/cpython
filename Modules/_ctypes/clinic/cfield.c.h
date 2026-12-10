@@ -6,7 +6,6 @@ preserve
 #  include "pycore_gc.h"          // PyGC_Head
 #  include "pycore_runtime.h"     // _Py_ID()
 #endif
-#include "pycore_abstract.h"      // _PyNumber_Index()
 #include "pycore_modsupport.h"    // _PyArg_UnpackKeywords()
 
 static PyObject *
@@ -70,41 +69,17 @@ PyCField_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
     }
     name = fastargs[0];
     proto = fastargs[1];
-    {
-        Py_ssize_t ival = -1;
-        PyObject *iobj = _PyNumber_Index(fastargs[2]);
-        if (iobj != NULL) {
-            ival = PyLong_AsSsize_t(iobj);
-            Py_DECREF(iobj);
-        }
-        if (ival == -1 && PyErr_Occurred()) {
-            goto exit;
-        }
-        byte_size = ival;
+    byte_size = PyNumber_AsSsize_t(fastargs[2], PyExc_OverflowError);
+    if (byte_size == -1 && PyErr_Occurred()) {
+        goto exit;
     }
-    {
-        Py_ssize_t ival = -1;
-        PyObject *iobj = _PyNumber_Index(fastargs[3]);
-        if (iobj != NULL) {
-            ival = PyLong_AsSsize_t(iobj);
-            Py_DECREF(iobj);
-        }
-        if (ival == -1 && PyErr_Occurred()) {
-            goto exit;
-        }
-        byte_offset = ival;
+    byte_offset = PyNumber_AsSsize_t(fastargs[3], PyExc_OverflowError);
+    if (byte_offset == -1 && PyErr_Occurred()) {
+        goto exit;
     }
-    {
-        Py_ssize_t ival = -1;
-        PyObject *iobj = _PyNumber_Index(fastargs[4]);
-        if (iobj != NULL) {
-            ival = PyLong_AsSsize_t(iobj);
-            Py_DECREF(iobj);
-        }
-        if (ival == -1 && PyErr_Occurred()) {
-            goto exit;
-        }
-        index = ival;
+    index = PyNumber_AsSsize_t(fastargs[4], PyExc_OverflowError);
+    if (index == -1 && PyErr_Occurred()) {
+        goto exit;
     }
     _internal_use = PyObject_IsTrue(fastargs[5]);
     if (_internal_use < 0) {
@@ -126,4 +101,4 @@ skip_optional_kwonly:
 exit:
     return return_value;
 }
-/*[clinic end generated code: output=7eb1621e22ea2e05 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=f0e5a4d1e8236428 input=a9049054013a1b77]*/
