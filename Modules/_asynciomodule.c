@@ -70,6 +70,9 @@ typedef struct TaskObj {
        an array on the loop's registry. There is no per-thread list any more. */
     unsigned task_registered: 1;
     unsigned task_foreign: 1;
+    /* gh-91887: set by whichever path reports this task as destroyed while
+       pending, so close() and the finalizer cannot both report it. */
+    unsigned task_reported: 1;
     /* gh-91887: the registry this task is in, cached at registration so that
        unregister does no attribute lookup and no module-state lookup. */
     PyObject *task_registry;
@@ -2428,19 +2431,40 @@ registry_for_loop(asyncio_state *state, PyObject *loop, int create)
     if (!create) {
         Py_RETURN_NONE;
     }
+    /* A loop that cannot hold an instance attribute keeps today's behaviour.
+       The dict is touched directly, so a loop's own __setattr__ or __getattr__
+       is never run for this one private key: publication has to be pure C to be
+       a single atomic step. */
+    PyObject **dictptr = _PyObject_GetDictPtr(loop);
+    if (dictptr == NULL || *dictptr == NULL) {
+        Py_RETURN_NONE;
+    }
     registry = (PyObject *)new_registry(state);
     if (registry == NULL) {
         return NULL;
     }
-    if (PyObject_SetAttr(loop, &_Py_ID(_asyncio_tasks), registry) < 0) {
-        PyErr_Clear();
-        Py_DECREF(registry);
-        Py_RETURN_NONE;
-    }
-    /* Link into the interpreter's index only after the loop owns it. */
     LoopTaskSetObject *reg = (LoopTaskSetObject *)registry;
     PyInterpreterState *interp = _PyInterpreterState_GET();
+    PyObject *winner = NULL;
     PyMutex_Lock(&interp->asyncio_registries_lock);
+    int found = PyDict_GetItemRef(*dictptr, &_Py_ID(_asyncio_tasks), &winner);
+    if (found < 0) {
+        PyMutex_Unlock(&interp->asyncio_registries_lock);
+        Py_DECREF(registry);
+        return NULL;
+    }
+    if (found > 0 && Py_IS_TYPE(winner, state->LoopTaskSetType)) {
+        /* Someone else published first: use theirs and never link ours. */
+        PyMutex_Unlock(&interp->asyncio_registries_lock);
+        Py_DECREF(registry);
+        return winner;
+    }
+    Py_XDECREF(winner);
+    if (PyDict_SetItem(*dictptr, &_Py_ID(_asyncio_tasks), registry) < 0) {
+        PyMutex_Unlock(&interp->asyncio_registries_lock);
+        Py_DECREF(registry);
+        return NULL;
+    }
     if (reg->node.next == NULL) {
         llist_insert_tail(&interp->asyncio_registries_head, &reg->node);
     }
@@ -3283,6 +3307,19 @@ TaskObj_finalize(PyObject *op)
 
     if (task->task_state != STATE_PENDING || !task->task_log_destroy_pending) {
         goto done;
+    }
+    /* Whoever reports first claims the task: close() may already have done so
+       in the same collection, or a task can outlive its loop and be finalised
+       much later. */
+    {
+        int already;
+        Py_BEGIN_CRITICAL_SECTION(task);
+        already = task->task_reported;
+        task->task_reported = 1;
+        Py_END_CRITICAL_SECTION();
+        if (already) {
+            goto done;
+        }
     }
 
     /* Save the current exception, if any. */
@@ -4977,6 +5014,27 @@ registry_snapshot(LoopTaskSetObject *reg)
     return list;
 }
 
+/* Claim the destroy-pending report for a task. Returns True if this call is
+ * the one that should report it, False if some other path already did. close()
+ * uses this instead of disarming _log_destroy_pending, which is the user's
+ * opt-out and not ours to reuse for bookkeeping. */
+static PyObject *
+_asyncio_mark_task_reported(PyObject *module, PyObject *task)
+{
+    asyncio_state *state = get_asyncio_state(module);
+    if (!PyObject_TypeCheck(task, state->TaskType)) {
+        /* Not one of ours: the Python path has no flag to set, so let the
+           caller report it. */
+        Py_RETURN_TRUE;
+    }
+    int already;
+    Py_BEGIN_CRITICAL_SECTION(task);
+    already = ((TaskObj *)task)->task_reported;
+    ((TaskObj *)task)->task_reported = 1;
+    Py_END_CRITICAL_SECTION();
+    return PyBool_FromLong(!already);
+}
+
 static PyObject *
 _asyncio_pending_tasks(PyObject *module, PyObject *args)
 {
@@ -5142,6 +5200,7 @@ static PyMethodDef asyncio_methods[] = {
     {"_unregister_py_task", _asyncio_unregister_py_task, METH_VARARGS, NULL},
     {"_release_loop_tasks", _asyncio_release_loop_tasks, METH_VARARGS, NULL},
     {"_pending_tasks", _asyncio_pending_tasks, METH_VARARGS, NULL},
+    {"_mark_task_reported", _asyncio_mark_task_reported, METH_O, NULL},
     _ASYNCIO_CURRENT_TASK_METHODDEF
     _ASYNCIO_GET_EVENT_LOOP_METHODDEF
     _ASYNCIO_GET_RUNNING_LOOP_METHODDEF

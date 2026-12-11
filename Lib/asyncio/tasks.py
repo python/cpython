@@ -102,6 +102,18 @@ def _pending_tasks_snapshot(loop):
     return _pending_tasks_c(loop)
 
 
+def _mark_task_reported(task):
+    """Claim the destroy-pending report for a task.
+
+    Returns True if this call should report it. The C implementation keeps a
+    per-task flag so close() and the task's own finalizer cannot both report the
+    same task, whichever of them runs first.
+    """
+    if _mark_task_reported_c is None:
+        return True
+    return _mark_task_reported_c(task)
+
+
 def _release_loop_tasks(loop):
     """Release and return the tasks a loop still owns.
 
@@ -1172,6 +1184,7 @@ _register_py_task_c = None
 _unregister_py_task_c = None
 _release_loop_tasks_c = None
 _pending_tasks_c = None
+_mark_task_reported_c = None
 
 # Dictionary containing tasks that are currently active in
 # all running event loops.  {EventLoop: Task}
@@ -1263,7 +1276,8 @@ try:
                           _register_py_task as _register_py_task_c,
                           _unregister_py_task as _unregister_py_task_c,
                           _release_loop_tasks as _release_loop_tasks_c,
-                          _pending_tasks as _pending_tasks_c)
+                          _pending_tasks as _pending_tasks_c,
+                          _mark_task_reported as _mark_task_reported_c)
 except ImportError:
     pass
 else:

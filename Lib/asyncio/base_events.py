@@ -791,7 +791,8 @@ class BaseEventLoop(events.AbstractEventLoop):
                         continue
                     if task.done():
                         continue
-                    task._log_destroy_pending = False
+                    if not tasks._mark_task_reported(task):
+                        continue
                     context = {
                         # The classic sentence, unchanged: user code and log
                         # parsers match on it. What changed is when it arrives
