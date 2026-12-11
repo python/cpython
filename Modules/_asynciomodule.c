@@ -2250,23 +2250,27 @@ static  PyMethodDef TaskWakeupDef = {
  * A loop that cannot hold the attribute (a mock, a foreign loop type) falls
  * back to the module's weak set, so nothing is leaked and nothing crashes.
  */
-/* gh-91887: one registry per event loop, held in the interpreter's map keyed by
- * a weak reference to the loop, not as an attribute on the loop.
+/* gh-91887: one registry per event loop, stored on the loop itself in its
+ * instance dict under `_asyncio_tasks`, created on the first registration.
  *
- * Membership is the intrusive list plus the task_registered flag: there is no
- * set, so nothing hashes a Task subclass on the registration path.
+ * Membership is the registry's own array plus the task_registered flag: there
+ * is no set, so nothing hashes a Task subclass on the registration path.
  *
- *   - `node` chains every registry of the interpreter together, so the
- *     async-aware sampling profiler can find the loops;
- *   - `tasks_head` is the circular list of the tasks this loop owns, so the
- *     profiler walks loops and then each loop's tasks;
+ *   - `node` chains every registry of the interpreter together. That chain is
+ *     not a lookup, the loop's attribute is: it exists so the async-aware
+ *     sampling profiler can find the loops, and so module_clear can release
+ *     each registry while its interpreter is still alive;
+ *   - `tasks` is the array of the tasks this loop owns, so the profiler walks
+ *     loops and then each loop's tasks;
  *   - `py_tasks` holds the tasks registered through the private Python path
  *     (asyncio.tasks._py_register_task), so all_tasks() and close() see them
  *     too without either path touching the other's structure.
  *
- * All mutation happens under PyInterpreterState.asyncio_registries_lock. No
- * Python code runs under that lock: no hashing, no task methods, no attribute
- * access.
+ * Publication is a get-or-create inside one hold of the interpreter's index
+ * lock, writing the instance dict directly so no user __setattr__ runs for this
+ * one private key, and a thread that loses the race drops its registry before
+ * linking it anywhere. No Python code runs under that lock: no hashing, no task
+ * methods, no attribute access.
  */
 
 /* Dealloc never dereferences the interpreter: unlinking needs only the node's

@@ -123,7 +123,7 @@ The loop owns the tasks it has not finished: it holds a strong reference
 to each of them until the task completes or the loop is closed. A task
 that is only referenced by its loop therefore stays alive.
 
-For a task registered with :class:`asyncio.BaseEventLoop`, the
+For a task on a :class:`asyncio.BaseEventLoop`, the
 "Task was destroyed but it is pending!" message is reported when the loop is
 closed and releases the task, rather than when the garbage collector happens
 to run. The report runs after the release, one task at a time, and a task or
@@ -133,7 +133,8 @@ replaces ``close()`` must call ``asyncio.tasks._release_loop_tasks`` from its
 own ``close()`` to get the same behaviour; without it the tasks stay strongly
 held and the message is reported when each task is deallocated.
 
-A loop that cannot be tracked this way keeps the old behaviour: it holds no
+A loop whose instances cannot hold the registry attribute keeps the old
+behaviour: it holds no
 reference to its unfinished tasks, so a task that nothing else references can
 be collected while it is still running, and its "Task was destroyed but it is
 pending!" message is reported when it is collected rather than when the loop
