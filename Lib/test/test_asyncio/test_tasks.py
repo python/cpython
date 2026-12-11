@@ -3618,12 +3618,21 @@ class BaseTaskIntrospectionTests:
         asyncio._set_running_loop(None)
 
     def test__unregister_task(self):
-        task = mock.Mock()
+        class TaskLike:
+            def __init__(self, loop):
+                self._loop = loop
+
+            def done(self):
+                return False
+
         loop = mock.Mock()
-        task.get_loop = lambda: loop
+        task = TaskLike(loop)
         self._register_task(task)
+        # Registration has to have happened for the removal below to mean
+        # anything: a task that was never registered is also absent afterwards.
+        self.assertIn(task, self.all_tasks(loop))
         self._unregister_task(task)
-        self.assertEqual(self.all_tasks(loop), set())
+        self.assertNotIn(task, self.all_tasks(loop))
 
     def test__unregister_task_not_registered(self):
         task = mock.Mock()
