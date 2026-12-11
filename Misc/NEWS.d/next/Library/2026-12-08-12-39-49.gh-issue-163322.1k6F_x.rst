@@ -1,1 +1,1 @@
-Speed up :func:`json.dumps` for :class:`str`.
+Speed up :func:`json.dumps` for a long :class:`str`.

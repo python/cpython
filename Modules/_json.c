@@ -307,8 +307,9 @@ escape_size(const void *input, int kind, Py_ssize_t input_chars)
             n2++;
             break;
         default:
-            if (c <= 0x1f)
+            if (c <= 0x1f) {
                 n6++;
+            }
         }
     }
 
