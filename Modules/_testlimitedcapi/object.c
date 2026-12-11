@@ -1,10 +1,6 @@
 #include "pyconfig.h"   // Py_GIL_DISABLED
-#ifdef Py_GIL_DISABLED
-#  define Py_TARGET_ABI3T 0x030f0000
-#else
-   // Need limited C API version 3.13 for Py_GetConstant()
-#  define Py_LIMITED_API 0x030d0000
-#endif
+// Need limited C API version 3.16 for Py_GetConstant() values
+#  define Py_LIMITED_API 0x03100000
 
 #include "parts.h"
 #include "util.h"
@@ -359,6 +355,33 @@ test_py_is_funcs(PyObject *self, PyObject *Py_UNUSED(ignored))
 }
 
 
+static PyObject *
+test_constant_defines(PyObject *Py_UNUSED(module), PyObject *Py_UNUSED(args))
+{
+    // Test that definitions of `PyExc_*` and `Py*_Type` macros are usable
+
+    // Positive type checks
+    assert(PyObject_IsInstance(Py_True,
+                               (PyObject*)&PyBool_Type));
+    assert(PyBool_Check(Py_True));
+    assert(PyObject_IsInstance(Py_GetConstant(Py_CONSTANT_ONE),
+                               (PyObject*)&PyLong_Type));
+    // Negative type checks
+    assert(!PyObject_IsInstance(Py_True,
+                                (PyObject*)&PyUnicode_Type));
+    assert(!PyUnicode_Check(Py_True));
+    assert(!PyObject_IsInstance(Py_GetConstant(Py_CONSTANT_ONE),
+                                (PyObject*)&PyZip_Type));
+    // Exception checks
+    assert(Py_GetConstant((unsigned int)-1) == NULL); // raises SystemError
+    assert(PyErr_ExceptionMatches(PyExc_SystemError));
+    assert(PyErr_ExceptionMatches(Py_GetConstant(Py_CONSTANT_Exc_SystemError)));
+    assert(!PyErr_ExceptionMatches(PyExc_ValueError));
+    assert(!PyErr_ExceptionMatches(Py_GetConstant(Py_CONSTANT_Exc_ValueError)));
+    PyErr_Clear();
+    Py_RETURN_NONE;
+}
+
 static PyMethodDef test_methods[] = {
     {"get_constant", get_constant, METH_VARARGS},
     {"get_constant_borrowed", get_constant_borrowed, METH_VARARGS},
@@ -375,6 +398,7 @@ static PyMethodDef test_methods[] = {
     {"test_min_max_abs_macros", test_min_max_abs_macros, METH_NOARGS},
     {"test_py_is_macros", test_py_is_macros, METH_NOARGS},
     {"test_py_is_funcs", test_py_is_funcs, METH_NOARGS},
+    {"test_constant_defines", test_constant_defines, METH_NOARGS},
     {NULL},
 };
 
@@ -385,5 +409,132 @@ _PyTestLimitedCAPI_Init_Object(PyObject *m)
         return -1;
     }
 
+#define ADD(MACRO) \
+        if (PyModule_AddIntConstant(m, #MACRO, MACRO) < 0) { \
+            return -1; \
+        }
+
+    ADD(Py_CONSTANT_NONE);
+    ADD(Py_CONSTANT_NONE);
+    ADD(Py_CONSTANT_FALSE);
+    ADD(Py_CONSTANT_TRUE);
+    ADD(Py_CONSTANT_ELLIPSIS);
+    ADD(Py_CONSTANT_NOT_IMPLEMENTED);
+    ADD(Py_CONSTANT_ZERO);
+    ADD(Py_CONSTANT_ONE);
+    ADD(Py_CONSTANT_EMPTY_STR);
+    ADD(Py_CONSTANT_EMPTY_BYTES);
+    ADD(Py_CONSTANT_EMPTY_TUPLE);
+
+    ADD(Py_CONSTANT_Exc_ArithmeticError);
+    ADD(Py_CONSTANT_Exc_AssertionError);
+    ADD(Py_CONSTANT_Exc_AttributeError);
+    ADD(Py_CONSTANT_Exc_BaseException);
+    ADD(Py_CONSTANT_Exc_BaseExceptionGroup);
+    ADD(Py_CONSTANT_Exc_BlockingIOError);
+    ADD(Py_CONSTANT_Exc_BrokenPipeError);
+    ADD(Py_CONSTANT_Exc_BufferError);
+    ADD(Py_CONSTANT_Exc_BytesWarning);
+    ADD(Py_CONSTANT_Exc_ChildProcessError);
+    ADD(Py_CONSTANT_Exc_ConnectionAbortedError);
+    ADD(Py_CONSTANT_Exc_ConnectionError);
+    ADD(Py_CONSTANT_Exc_ConnectionRefusedError);
+    ADD(Py_CONSTANT_Exc_ConnectionResetError);
+    ADD(Py_CONSTANT_Exc_DeprecationWarning);
+    ADD(Py_CONSTANT_Exc_EOFError);
+    ADD(Py_CONSTANT_Exc_EncodingWarning);
+    ADD(Py_CONSTANT_Exc_Exception);
+    ADD(Py_CONSTANT_Exc_FileExistsError);
+    ADD(Py_CONSTANT_Exc_FileNotFoundError);
+    ADD(Py_CONSTANT_Exc_FloatingPointError);
+    ADD(Py_CONSTANT_Exc_FutureWarning);
+    ADD(Py_CONSTANT_Exc_GeneratorExit);
+    ADD(Py_CONSTANT_Exc_ImportError);
+    ADD(Py_CONSTANT_Exc_ImportWarning);
+    ADD(Py_CONSTANT_Exc_IndentationError);
+    ADD(Py_CONSTANT_Exc_IndexError);
+    ADD(Py_CONSTANT_Exc_InterruptedError);
+    ADD(Py_CONSTANT_Exc_IsADirectoryError);
+    ADD(Py_CONSTANT_Exc_KeyError);
+    ADD(Py_CONSTANT_Exc_KeyboardInterrupt);
+    ADD(Py_CONSTANT_Exc_LookupError);
+    ADD(Py_CONSTANT_Exc_MemoryError);
+    ADD(Py_CONSTANT_Exc_ModuleNotFoundError);
+    ADD(Py_CONSTANT_Exc_NameError);
+    ADD(Py_CONSTANT_Exc_NotADirectoryError);
+    ADD(Py_CONSTANT_Exc_NotImplementedError);
+    ADD(Py_CONSTANT_Exc_OSError);
+    ADD(Py_CONSTANT_Exc_OverflowError);
+    ADD(Py_CONSTANT_Exc_PendingDeprecationWarning);
+    ADD(Py_CONSTANT_Exc_PermissionError);
+    ADD(Py_CONSTANT_Exc_ProcessLookupError);
+    ADD(Py_CONSTANT_Exc_RecursionError);
+    ADD(Py_CONSTANT_Exc_ReferenceError);
+    ADD(Py_CONSTANT_Exc_ResourceWarning);
+    ADD(Py_CONSTANT_Exc_RuntimeError);
+    ADD(Py_CONSTANT_Exc_RuntimeWarning);
+    ADD(Py_CONSTANT_Exc_StopAsyncIteration);
+    ADD(Py_CONSTANT_Exc_StopIteration);
+    ADD(Py_CONSTANT_Exc_SyntaxError);
+    ADD(Py_CONSTANT_Exc_SyntaxWarning);
+    ADD(Py_CONSTANT_Exc_SystemError);
+    ADD(Py_CONSTANT_Exc_SystemExit);
+    ADD(Py_CONSTANT_Exc_TabError);
+    ADD(Py_CONSTANT_Exc_TimeoutError);
+    ADD(Py_CONSTANT_Exc_TypeError);
+    ADD(Py_CONSTANT_Exc_UnboundLocalError);
+    ADD(Py_CONSTANT_Exc_UnicodeDecodeError);
+    ADD(Py_CONSTANT_Exc_UnicodeEncodeError);
+    ADD(Py_CONSTANT_Exc_UnicodeError);
+    ADD(Py_CONSTANT_Exc_UnicodeTranslateError);
+    ADD(Py_CONSTANT_Exc_UnicodeWarning);
+    ADD(Py_CONSTANT_Exc_UserWarning);
+    ADD(Py_CONSTANT_Exc_ValueError);
+    ADD(Py_CONSTANT_Exc_Warning);
+    ADD(Py_CONSTANT_Exc_ZeroDivisionError);
+
+    ADD(Py_CONSTANT_BaseObject_Type);
+    ADD(Py_CONSTANT_Bool_Type);
+    ADD(Py_CONSTANT_ByteArray_Type);
+    ADD(Py_CONSTANT_Bytes_Type);
+    ADD(Py_CONSTANT_CFunction_Type);
+    ADD(Py_CONSTANT_Capsule_Type);
+    ADD(Py_CONSTANT_ClassMethodDescr_Type);
+    ADD(Py_CONSTANT_Complex_Type);
+    ADD(Py_CONSTANT_DictProxy_Type);
+    ADD(Py_CONSTANT_Dict_Type);
+    ADD(Py_CONSTANT_Ellipsis_Type);
+    ADD(Py_CONSTANT_Enum_Type);
+    ADD(Py_CONSTANT_Filter_Type);
+    ADD(Py_CONSTANT_Float_Type);
+    ADD(Py_CONSTANT_FrozenSet_Type);
+    ADD(Py_CONSTANT_GetSetDescr_Type);
+    ADD(Py_CONSTANT_List_Type);
+    ADD(Py_CONSTANT_Long_Type);
+    ADD(Py_CONSTANT_Map_Type);
+    ADD(Py_CONSTANT_MemberDescr_Type);
+    ADD(Py_CONSTANT_MemoryView_Type);
+    ADD(Py_CONSTANT_MethodDescr_Type);
+    ADD(Py_CONSTANT_Module_Type);
+    ADD(Py_CONSTANT_Property_Type);
+    ADD(Py_CONSTANT_Range_Type);
+    ADD(Py_CONSTANT_Reversed_Type);
+    ADD(Py_CONSTANT_Set_Type);
+    ADD(Py_CONSTANT_Slice_Type);
+    ADD(Py_CONSTANT_Super_Type);
+    ADD(Py_CONSTANT_TraceBack_Type);
+    ADD(Py_CONSTANT_Tuple_Type);
+    ADD(Py_CONSTANT_Type_Type);
+    ADD(Py_CONSTANT_Unicode_Type);
+    ADD(Py_CONSTANT_WrapperDescr_Type);
+    ADD(Py_CONSTANT_Zip_Type);
+    ADD(Py_CONSTANT_GenericAliasType);
+    ADD(Py_CONSTANT_Method_Type);
+    ADD(Py_CONSTANT_FrozenDict_Type);
+
+    ADD(_Py_CONSTANT_END);
+
     return 0;
+
+#undef ADD
 }

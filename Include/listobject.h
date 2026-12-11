@@ -17,7 +17,11 @@
 extern "C" {
 #endif
 
+#if !defined(Py_LIMITED_API) || Py_LIMITED_API+0 < _Py_PACK_VERSION(3, 16)
 PyAPI_DATA(PyTypeObject) PyList_Type;
+#else
+#define PyList_Type (*(PyTypeObject*)Py_GetConstantBorrowed(Py_CONSTANT_List_Type))
+#endif
 PyAPI_DATA(PyTypeObject) PyListIter_Type;
 PyAPI_DATA(PyTypeObject) PyListRevIter_Type;
 

@@ -170,6 +170,30 @@ struct _object {
 /* Cast argument to PyObject* type. */
 #define _PyObject_CAST(op) _Py_CAST(PyObject*, (op))
 
+/* Basic types */
+
+#if !defined(Py_LIMITED_API) || Py_LIMITED_API+0 >= _Py_PACK_VERSION(3, 13)
+// Needed for Limited API definitions
+PyAPI_FUNC(PyObject*) Py_GetConstant(unsigned int constant_id);
+PyAPI_FUNC(PyObject*) Py_GetConstantBorrowed(unsigned int constant_id);
+#endif
+
+#if !defined(Py_LIMITED_API) || Py_LIMITED_API+0 < _Py_PACK_VERSION(3, 16)
+PyAPI_DATA(PyTypeObject) PyType_Type; /* built-in 'type' */
+PyAPI_DATA(PyTypeObject) PyBaseObject_Type; /* built-in 'object' */
+PyAPI_DATA(PyTypeObject) PySuper_Type; /* built-in 'super' */
+PyAPI_DATA(PyTypeObject) PyLong_Type;
+PyAPI_DATA(PyTypeObject) PyBool_Type;
+#else
+#define PyType_Type (*(PyTypeObject*)Py_GetConstantBorrowed(Py_CONSTANT_Type_Type))
+#define PyBaseObject_Type (*(PyTypeObject*)Py_GetConstantBorrowed(Py_CONSTANT_BaseObject_Type))
+#define PySuper_Type (*(PyTypeObject*)Py_GetConstantBorrowed(Py_CONSTANT_Super_Type))
+#define PyLong_Type (*(PyTypeObject*)Py_GetConstantBorrowed(Py_CONSTANT_Long_Type))
+#define PyBool_Type (*(PyTypeObject*)Py_GetConstantBorrowed(Py_CONSTANT_Bool_Type))
+#define PyMethod_Type (*(PyTypeObject*)Py_GetConstantBorrowed(Py_CONSTANT_Method_Type))
+#endif
+
+
 #ifndef _Py_OPAQUE_PYOBJECT
 struct PyVarObject {
     PyObject ob_base;
@@ -185,9 +209,6 @@ typedef struct PyVarObject PyVarObject;
 // Test if the 'x' object is the 'y' object, the same as "x is y" in Python.
 PyAPI_FUNC(int) Py_Is(PyObject *x, PyObject *y);
 #define Py_Is(x, y) ((x) == (y))
-
-PyAPI_DATA(PyTypeObject) PyLong_Type;
-PyAPI_DATA(PyTypeObject) PyBool_Type;
 
 /* Definitions for the stable ABI */
 #if !defined(Py_LIMITED_API) || Py_LIMITED_API+0 >= _Py_PACK_VERSION(3, 14)
@@ -377,10 +398,6 @@ static inline int PyObject_TypeCheck(PyObject *ob, PyTypeObject *type) {
 #if !defined(Py_LIMITED_API) || Py_LIMITED_API+0 < _Py_PACK_VERSION(3, 11)
 #  define PyObject_TypeCheck(ob, type) PyObject_TypeCheck(_PyObject_CAST(ob), (type))
 #endif
-
-PyAPI_DATA(PyTypeObject) PyType_Type; /* built-in 'type' */
-PyAPI_DATA(PyTypeObject) PyBaseObject_Type; /* built-in 'object' */
-PyAPI_DATA(PyTypeObject) PySuper_Type; /* built-in 'super' */
 
 PyAPI_FUNC(unsigned long) PyType_GetFlags(PyTypeObject*);
 
@@ -586,23 +603,6 @@ given type object has a specified feature.
 #    define _Py_TYPE_REVEALED_FLAG (1 << 3)
 #  endif
 #endif
-
-#define Py_CONSTANT_NONE 0
-#define Py_CONSTANT_FALSE 1
-#define Py_CONSTANT_TRUE 2
-#define Py_CONSTANT_ELLIPSIS 3
-#define Py_CONSTANT_NOT_IMPLEMENTED 4
-#define Py_CONSTANT_ZERO 5
-#define Py_CONSTANT_ONE 6
-#define Py_CONSTANT_EMPTY_STR 7
-#define Py_CONSTANT_EMPTY_BYTES 8
-#define Py_CONSTANT_EMPTY_TUPLE 9
-
-#if !defined(Py_LIMITED_API) || Py_LIMITED_API+0 >= _Py_PACK_VERSION(3, 13)
-PyAPI_FUNC(PyObject*) Py_GetConstant(unsigned int constant_id);
-PyAPI_FUNC(PyObject*) Py_GetConstantBorrowed(unsigned int constant_id);
-#endif
-
 
 /*
 _Py_NoneStruct is an object of undefined type which can be used in contexts

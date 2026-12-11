@@ -11,7 +11,11 @@ extern "C" {
    not Python methods in user-defined classes.  See classobject.h
    for the latter. */
 
+#if !defined(Py_LIMITED_API) || Py_LIMITED_API+0 < _Py_PACK_VERSION(3, 16)
 PyAPI_DATA(PyTypeObject) PyCFunction_Type;
+#else
+#define PyCFunction_Type (*(PyTypeObject*)Py_GetConstantBorrowed(Py_CONSTANT_CFunction_Type))
+#endif
 
 #define PyCFunction_CheckExact(op) Py_IS_TYPE((op), &PyCFunction_Type)
 #define PyCFunction_Check(op) PyObject_TypeCheck((op), &PyCFunction_Type)

@@ -21,7 +21,11 @@ variant that assumes a zero-terminated string.  Note that none of the
 functions should be applied to NULL pointer.
 */
 
+#if !defined(Py_LIMITED_API) || Py_LIMITED_API+0 < _Py_PACK_VERSION(3, 16)
 PyAPI_DATA(PyTypeObject) PyBytes_Type;
+#else
+#define PyBytes_Type (*(PyTypeObject*)Py_GetConstantBorrowed(Py_CONSTANT_Bytes_Type))
+#endif
 PyAPI_DATA(PyTypeObject) PyBytesIter_Type;
 
 #define PyBytes_Check(op) \

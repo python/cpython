@@ -1,8 +1,10 @@
+import builtins
 import enum
 import os
 import pickle
 import sys
 import textwrap
+import types
 import unittest
 from test import support
 from test.support import import_helper
@@ -19,43 +21,103 @@ NULL = None
 STDERR_FD = 2
 
 
-class Constant(enum.IntEnum):
-    Py_CONSTANT_NONE = 0
-    Py_CONSTANT_FALSE = 1
-    Py_CONSTANT_TRUE = 2
-    Py_CONSTANT_ELLIPSIS = 3
-    Py_CONSTANT_NOT_IMPLEMENTED = 4
-    Py_CONSTANT_ZERO = 5
-    Py_CONSTANT_ONE = 6
-    Py_CONSTANT_EMPTY_STR = 7
-    Py_CONSTANT_EMPTY_BYTES = 8
-    Py_CONSTANT_EMPTY_TUPLE = 9
-
-    INVALID_CONSTANT = Py_CONSTANT_EMPTY_TUPLE + 1
-
-
 class GetConstantTest(unittest.TestCase):
-    def check_get_constant(self, get_constant):
-        self.assertIs(get_constant(Constant.Py_CONSTANT_NONE), None)
-        self.assertIs(get_constant(Constant.Py_CONSTANT_FALSE), False)
-        self.assertIs(get_constant(Constant.Py_CONSTANT_TRUE), True)
-        self.assertIs(get_constant(Constant.Py_CONSTANT_ELLIPSIS), Ellipsis)
-        self.assertIs(get_constant(Constant.Py_CONSTANT_NOT_IMPLEMENTED), NotImplemented)
+    CONSTANTS = {name: getattr(_testlimitedcapi, name)
+                 for name in dir(_testlimitedcapi)
+                 if name.startswith('Py_CONSTANT')}
 
-        for constant_id, constant_type, value in (
-            (Constant.Py_CONSTANT_ZERO, int, 0),
-            (Constant.Py_CONSTANT_ONE, int, 1),
-            (Constant.Py_CONSTANT_EMPTY_STR, str, ""),
-            (Constant.Py_CONSTANT_EMPTY_BYTES, bytes, b""),
-            (Constant.Py_CONSTANT_EMPTY_TUPLE, tuple, ()),
+    def check_get_constant(self, _get_constant):
+        CONSTANTS = self.CONSTANTS
+        tested = set()
+
+        def get_constant(constant_id):
+            value = _get_constant(constant_id)
+            tested.add(constant_id)
+            return value
+
+        for name, value in (
+            ('Py_CONSTANT_NONE', None),
+            ('Py_CONSTANT_FALSE', False),
+            ('Py_CONSTANT_TRUE', True),
+            ('Py_CONSTANT_ELLIPSIS', Ellipsis),
+            ('Py_CONSTANT_NOT_IMPLEMENTED', NotImplemented),
+            ('Py_CONSTANT_ZERO', 0),
+            ('Py_CONSTANT_ONE', 1),
+            ('Py_CONSTANT_EMPTY_STR', ""),
+            ('Py_CONSTANT_EMPTY_BYTES', b""),
+            ('Py_CONSTANT_EMPTY_TUPLE', ()),
         ):
-            with self.subTest(constant_id=constant_id):
+            with self.subTest(name=name, value=value):
+                constant_id = CONSTANTS[name]
                 obj = get_constant(constant_id)
-                self.assertEqual(type(obj), constant_type, obj)
-                self.assertEqual(obj, value)
+                self.assertIs(obj, value)
+
+        # Test Py_CONSTANT_Exc_xxx constants
+        for name in CONSTANTS:
+            if not name.startswith('Py_CONSTANT_Exc_'):
+                continue
+            with self.subTest(name=name):
+                constant_id = CONSTANTS[name]
+                builtin_name = name.removeprefix('Py_CONSTANT_Exc_')
+                expected = getattr(builtins, builtin_name)
+                self.assertIs(get_constant(constant_id), expected)
+
+        # Test Py_CONSTANT_xxx_Type constants
+        test_types = {
+            'Py_CONSTANT_BaseObject_Type': object,
+            'Py_CONSTANT_Bool_Type': bool,
+            'Py_CONSTANT_ByteArray_Type': bytearray,
+            'Py_CONSTANT_Bytes_Type': bytes,
+            'Py_CONSTANT_CFunction_Type': types.BuiltinFunctionType ,
+            'Py_CONSTANT_Capsule_Type': types.CapsuleType,
+            'Py_CONSTANT_ClassMethodDescr_Type': types.ClassMethodDescriptorType ,
+            'Py_CONSTANT_Complex_Type': complex,
+            'Py_CONSTANT_DictProxy_Type': types.MappingProxyType ,
+            'Py_CONSTANT_Dict_Type': dict,
+            'Py_CONSTANT_Ellipsis_Type': type(...),
+            'Py_CONSTANT_Enum_Type': enumerate,
+            'Py_CONSTANT_Filter_Type': filter,
+            'Py_CONSTANT_Float_Type': float,
+            'Py_CONSTANT_FrozenDict_Type': frozendict,
+            'Py_CONSTANT_FrozenSet_Type': frozenset,
+            'Py_CONSTANT_GenericAliasType': types.GenericAlias ,
+            'Py_CONSTANT_GetSetDescr_Type': types.GetSetDescriptorType ,
+            'Py_CONSTANT_List_Type': list,
+            'Py_CONSTANT_Long_Type': int,
+            'Py_CONSTANT_Map_Type': map,
+            'Py_CONSTANT_MemberDescr_Type': types.MemberDescriptorType ,
+            'Py_CONSTANT_MemoryView_Type': memoryview,
+            'Py_CONSTANT_MethodDescr_Type': types.MethodDescriptorType ,
+            'Py_CONSTANT_Method_Type': types.MethodType,
+            'Py_CONSTANT_Module_Type': types.ModuleType ,
+            'Py_CONSTANT_Property_Type': property,
+            'Py_CONSTANT_Range_Type': range,
+            'Py_CONSTANT_Reversed_Type': reversed,
+            'Py_CONSTANT_Set_Type': set,
+            'Py_CONSTANT_Slice_Type': slice,
+            'Py_CONSTANT_Super_Type': super,
+            'Py_CONSTANT_TraceBack_Type': types.TracebackType ,
+            'Py_CONSTANT_Tuple_Type': tuple,
+            'Py_CONSTANT_Type_Type': type,
+            'Py_CONSTANT_Unicode_Type': str,
+            'Py_CONSTANT_WrapperDescr_Type': types.WrapperDescriptorType ,
+            'Py_CONSTANT_Zip_Type': zip,
+        }
+        for name, expected in test_types.items():
+            with self.subTest(name=name, expected=expected):
+                constant_id = CONSTANTS[name]
+                self.assertIs(get_constant(constant_id), expected)
 
         with self.assertRaises(SystemError):
-            get_constant(Constant.INVALID_CONSTANT)
+            get_constant(-1)
+        with self.assertRaises(SystemError):
+            get_constant(_testlimitedcapi._Py_CONSTANT_END)
+        with self.assertRaises(SystemError):
+            get_constant(800)
+
+        # Make sure that all constants have been tested.
+        # (Get the constant list from _testlimitedcapi.)
+        self.assertSetEqual(set(CONSTANTS.values()), tested)
 
     def test_get_constant(self):
         self.check_get_constant(_testlimitedcapi.get_constant)

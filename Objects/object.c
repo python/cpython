@@ -3482,17 +3482,65 @@ PyRefTracer PyRefTracer_GetTracer(void** data) {
 
 
 
-static PyObject* constants[] = {
-    &_Py_NoneStruct,                   // Py_CONSTANT_NONE
-    (PyObject*)(&_Py_FalseStruct),     // Py_CONSTANT_FALSE
-    (PyObject*)(&_Py_TrueStruct),      // Py_CONSTANT_TRUE
-    &_Py_EllipsisObject,               // Py_CONSTANT_ELLIPSIS
-    &_Py_NotImplementedStruct,         // Py_CONSTANT_NOT_IMPLEMENTED
-    NULL,  // Py_CONSTANT_ZERO
-    NULL,  // Py_CONSTANT_ONE
-    NULL,  // Py_CONSTANT_EMPTY_STR
-    NULL,  // Py_CONSTANT_EMPTY_BYTES
-    NULL,  // Py_CONSTANT_EMPTY_TUPLE
+static PyObject* constants[_Py_CONSTANT_END] = {
+    [Py_CONSTANT_NONE] = &_Py_NoneStruct,
+    [Py_CONSTANT_FALSE] = (PyObject*)(&_Py_FalseStruct),
+    [Py_CONSTANT_TRUE] = (PyObject*)(&_Py_TrueStruct),
+    [Py_CONSTANT_ELLIPSIS] = &_Py_EllipsisObject,
+    [Py_CONSTANT_NOT_IMPLEMENTED] = &_Py_NotImplementedStruct,
+
+    // Objects that are not accessible here at compile time are added
+    // in _Py_GetConstant_Init below.
+
+// Constant with "PyXYZ" prefix, like PyBool_Type
+#define CONSTANT_TYPE(NAME) [Py_CONSTANT_ ## NAME] = (PyObject*)(&Py ## NAME)
+
+    CONSTANT_TYPE(BaseObject_Type),
+    CONSTANT_TYPE(Bool_Type),
+    CONSTANT_TYPE(ByteArray_Type),
+    CONSTANT_TYPE(Bytes_Type),
+    CONSTANT_TYPE(CFunction_Type),
+    CONSTANT_TYPE(Capsule_Type),
+    CONSTANT_TYPE(ClassMethodDescr_Type),
+    CONSTANT_TYPE(Complex_Type),
+    CONSTANT_TYPE(DictProxy_Type),
+    CONSTANT_TYPE(Dict_Type),
+    CONSTANT_TYPE(Ellipsis_Type),
+    CONSTANT_TYPE(Enum_Type),
+    CONSTANT_TYPE(Filter_Type),
+    CONSTANT_TYPE(Float_Type),
+    CONSTANT_TYPE(FrozenSet_Type),
+    CONSTANT_TYPE(GetSetDescr_Type),
+    CONSTANT_TYPE(List_Type),
+    CONSTANT_TYPE(Long_Type),
+    CONSTANT_TYPE(Map_Type),
+    CONSTANT_TYPE(MemberDescr_Type),
+    CONSTANT_TYPE(MemoryView_Type),
+    CONSTANT_TYPE(MethodDescr_Type),
+    CONSTANT_TYPE(Module_Type),
+    CONSTANT_TYPE(Property_Type),
+    CONSTANT_TYPE(Range_Type),
+    CONSTANT_TYPE(Reversed_Type),
+    CONSTANT_TYPE(Set_Type),
+    CONSTANT_TYPE(Slice_Type),
+    CONSTANT_TYPE(Super_Type),
+    CONSTANT_TYPE(TraceBack_Type),
+    CONSTANT_TYPE(Tuple_Type),
+    CONSTANT_TYPE(Type_Type),
+    CONSTANT_TYPE(Unicode_Type),
+    CONSTANT_TYPE(WrapperDescr_Type),
+    CONSTANT_TYPE(Zip_Type),
+    CONSTANT_TYPE(Method_Type),
+    CONSTANT_TYPE(FrozenDict_Type),
+
+    /* Slight naming difference */
+    [Py_CONSTANT_GenericAlias_Type] = (PyObject*)(&Py_GenericAliasType)
+
+#undef CONSTANT_TYPE
+
+    // Exceptions are added in _Py_GetConstant_Init.
+    // (PyExc_* are pointers, not the objects themselves, so they cannot be
+    // used in an initializer.)
 };
 
 void
@@ -3503,8 +3551,79 @@ _Py_GetConstant_Init(void)
     constants[Py_CONSTANT_EMPTY_STR] = PyUnicode_New(0, 0);
     constants[Py_CONSTANT_EMPTY_BYTES] = PyBytes_FromStringAndSize("", 0);
     constants[Py_CONSTANT_EMPTY_TUPLE] = PyTuple_New(0);
+
+#define CONSTANT_EXC(NAME) \
+        constants[Py_CONSTANT_ ## NAME] = Py ## NAME
+    CONSTANT_EXC(Exc_ArithmeticError);
+    CONSTANT_EXC(Exc_AssertionError);
+    CONSTANT_EXC(Exc_AttributeError);
+    CONSTANT_EXC(Exc_BaseException);
+    CONSTANT_EXC(Exc_BaseExceptionGroup);
+    CONSTANT_EXC(Exc_BlockingIOError);
+    CONSTANT_EXC(Exc_BrokenPipeError);
+    CONSTANT_EXC(Exc_BufferError);
+    CONSTANT_EXC(Exc_BytesWarning);
+    CONSTANT_EXC(Exc_ChildProcessError);
+    CONSTANT_EXC(Exc_ConnectionAbortedError);
+    CONSTANT_EXC(Exc_ConnectionError);
+    CONSTANT_EXC(Exc_ConnectionRefusedError);
+    CONSTANT_EXC(Exc_ConnectionResetError);
+    CONSTANT_EXC(Exc_DeprecationWarning);
+    CONSTANT_EXC(Exc_EOFError);
+    CONSTANT_EXC(Exc_EncodingWarning);
+    CONSTANT_EXC(Exc_Exception);
+    CONSTANT_EXC(Exc_FileExistsError);
+    CONSTANT_EXC(Exc_FileNotFoundError);
+    CONSTANT_EXC(Exc_FloatingPointError);
+    CONSTANT_EXC(Exc_FutureWarning);
+    CONSTANT_EXC(Exc_GeneratorExit);
+    CONSTANT_EXC(Exc_ImportError);
+    CONSTANT_EXC(Exc_ImportWarning);
+    CONSTANT_EXC(Exc_IndentationError);
+    CONSTANT_EXC(Exc_IndexError);
+    CONSTANT_EXC(Exc_InterruptedError);
+    CONSTANT_EXC(Exc_IsADirectoryError);
+    CONSTANT_EXC(Exc_KeyError);
+    CONSTANT_EXC(Exc_KeyboardInterrupt);
+    CONSTANT_EXC(Exc_LookupError);
+    CONSTANT_EXC(Exc_MemoryError);
+    CONSTANT_EXC(Exc_ModuleNotFoundError);
+    CONSTANT_EXC(Exc_NameError);
+    CONSTANT_EXC(Exc_NotADirectoryError);
+    CONSTANT_EXC(Exc_NotImplementedError);
+    CONSTANT_EXC(Exc_OSError);
+    CONSTANT_EXC(Exc_OverflowError);
+    CONSTANT_EXC(Exc_PendingDeprecationWarning);
+    CONSTANT_EXC(Exc_PermissionError);
+    CONSTANT_EXC(Exc_ProcessLookupError);
+    CONSTANT_EXC(Exc_RecursionError);
+    CONSTANT_EXC(Exc_ReferenceError);
+    CONSTANT_EXC(Exc_ResourceWarning);
+    CONSTANT_EXC(Exc_RuntimeError);
+    CONSTANT_EXC(Exc_RuntimeWarning);
+    CONSTANT_EXC(Exc_StopAsyncIteration);
+    CONSTANT_EXC(Exc_StopIteration);
+    CONSTANT_EXC(Exc_SyntaxError);
+    CONSTANT_EXC(Exc_SyntaxWarning);
+    CONSTANT_EXC(Exc_SystemError);
+    CONSTANT_EXC(Exc_SystemExit);
+    CONSTANT_EXC(Exc_TabError);
+    CONSTANT_EXC(Exc_TimeoutError);
+    CONSTANT_EXC(Exc_TypeError);
+    CONSTANT_EXC(Exc_UnboundLocalError);
+    CONSTANT_EXC(Exc_UnicodeDecodeError);
+    CONSTANT_EXC(Exc_UnicodeEncodeError);
+    CONSTANT_EXC(Exc_UnicodeError);
+    CONSTANT_EXC(Exc_UnicodeTranslateError);
+    CONSTANT_EXC(Exc_UnicodeWarning);
+    CONSTANT_EXC(Exc_UserWarning);
+    CONSTANT_EXC(Exc_ValueError);
+    CONSTANT_EXC(Exc_Warning);
+    CONSTANT_EXC(Exc_ZeroDivisionError);
+#undef CONSTANT_EXC
+
 #ifndef NDEBUG
-    for (size_t i=0; i < Py_ARRAY_LENGTH(constants); i++) {
+    for (size_t i=0; i < _Py_CONSTANT_END; i++) {
         assert(constants[i] != NULL);
         assert(_Py_IsImmortal(constants[i]));
     }
@@ -3514,7 +3633,7 @@ _Py_GetConstant_Init(void)
 PyObject*
 Py_GetConstant(unsigned int constant_id)
 {
-    if (constant_id < Py_ARRAY_LENGTH(constants)) {
+    if (constant_id < _Py_CONSTANT_END) {
         return constants[constant_id];
     }
     else {
