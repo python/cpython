@@ -1198,9 +1198,24 @@ _mark_task_reported_c = None
 _current_tasks = {}
 
 
+def _is_registrable(task):
+    """Whether the per-loop registry can hold this object.
+
+    gh-91887: the registry keeps a strong reference to everything it is given
+    and reports what is still pending when the loop is closed, so it only
+    accepts objects that answer done(). Tasks, the Python Task and the
+    duck-typed tasks the tests register all do; an arbitrary object would be
+    stored and then break all_tasks() or the close report.
+    """
+    return callable(getattr(task, "done", None))
+
+
 def _register_task(task):
     """Register an asyncio Task scheduled to run on an event loop."""
     loop = futures._get_loop(task)
+    if not _is_registrable(task):
+        raise TypeError(
+            f"cannot register {task!r}: the task registry needs done()")
     if loop is not None and _register_py_task_c is not None:
         # gh-91887: the loop owns its tasks. The private Python path keeps its
         # own list on the loop's registry, so nothing here hashes the task and
@@ -1250,8 +1265,11 @@ def _unregister_task(task):
     """Unregister a completed, scheduled Task."""
     loop = futures._get_loop(task)
     if loop is not None and _unregister_py_task_c is not None:
-        _unregister_py_task_c(loop, task)
-        return
+        # The C registry returns True only when it held the task. When it did
+        # not, the task was registered in the Python-level registry below and
+        # has to be removed there.
+        if _unregister_py_task_c(loop, task):
+            return
     if loop is not None:
         registry = _loop_task_registry(loop)
         if registry is not None:

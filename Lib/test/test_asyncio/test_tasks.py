@@ -3487,8 +3487,11 @@ class BaseTaskIntrospectionTests:
         task = TaskLike(loop)
         try:
             self._register_task(task)
+            # Registration is visible, not merely tolerated.
+            self.assertEqual(self.all_tasks(loop), {task})
         finally:
             self._unregister_task(task)
+        self.assertEqual(self.all_tasks(loop), set())
 
     def test__register_task_1(self):
         class TaskLike:
@@ -3782,6 +3785,20 @@ class MixedRegistrationTests(test_utils.TestCase):
 
 class PyIntrospectionTests(test_utils.TestCase, BaseTaskIntrospectionTests):
     _register_task = staticmethod(tasks._py_register_task)
+
+    def test_register_task_rejects_object_the_registry_cannot_report(self):
+        # gh-91887: the registry keeps a strong reference to what it is given
+        # and reports what is still pending when the loop is closed, so it
+        # refuses an object that cannot answer done().
+        class NotATask:
+            def __init__(self, loop):
+                self._loop = loop
+
+        loop = asyncio.new_event_loop()
+        self.addCleanup(loop.close)
+        with self.assertRaises(TypeError):
+            self._register_task(NotATask(loop))
+        self.assertEqual(self.all_tasks(loop), set())
     _unregister_task = staticmethod(tasks._py_unregister_task)
     _enter_task = staticmethod(tasks._py_enter_task)
     _leave_task = staticmethod(tasks._py_leave_task)

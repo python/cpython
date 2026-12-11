@@ -5145,7 +5145,7 @@ _asyncio_unregister_py_task_impl(PyObject *module, PyObject *loop, PyObject *tas
     }
     if (registry == Py_None) {
         Py_DECREF(registry);
-        Py_RETURN_NONE;
+        Py_RETURN_FALSE;
     }
     LoopTaskSetObject *reg = (LoopTaskSetObject *)registry;
     PyMutex_Lock(&reg->lock);
@@ -5154,19 +5154,24 @@ _asyncio_unregister_py_task_impl(PyObject *module, PyObject *loop, PyObject *tas
     PyMutex_Unlock(&reg->lock);
     Py_DECREF(registry);
     if (py_tasks == NULL) {
-        Py_RETURN_NONE;
+        Py_RETURN_FALSE;
     }
+    /* True when this call removed the task. The caller falls back to the
+       Python-level registry when it did not, so that a task registered there
+       is unregistered there too instead of staying in all_tasks() for good. */
+    int removed = 0;
     for (Py_ssize_t i = 0, n = PyList_Size(py_tasks); i < n; i++) {
         if (PyList_GetItem(py_tasks, i) == task) {
             if (PyList_SetSlice(py_tasks, i, i + 1, NULL) < 0) {
                 Py_DECREF(py_tasks);
                 return NULL;
             }
+            removed = 1;
             break;
         }
     }
     Py_DECREF(py_tasks);
-    Py_RETURN_NONE;
+    return PyBool_FromLong(removed);
 }
 
 /* The supported release hook: a loop implementation that replaces close() must
