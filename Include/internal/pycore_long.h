@@ -105,7 +105,7 @@ PyAPI_DATA(PyObject*) _PyLong_DivmodNear(PyObject *, PyObject *);
 // _PyLong_Format: Convert the long to a string object with given base,
 // appending a base prefix of 0[box] if base is 2, 8 or 16.
 // Export for '_tkinter' shared extension.
-PyAPI_DATA(PyObject*) _PyLong_Format(PyObject *obj, int base);
+PyAPI_DATA(PyObject*) _PyLong_Format(PyObject *obj, int base, int alternate);
 
 // Export for 'math' shared extension
 PyAPI_DATA(PyObject*) _PyLong_Rshift(PyObject *, int64_t);

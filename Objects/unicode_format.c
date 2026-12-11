@@ -195,7 +195,7 @@ _PyUnicode_FormatLong(PyObject *val, int alt, int prec, int type)
     assert(PyLong_Check(val));
 
     int base;
-    int numnondigits;
+    int numnondigits = 0;
     switch (type) {
     default:
         Py_UNREACHABLE();
@@ -205,47 +205,36 @@ _PyUnicode_FormatLong(PyObject *val, int alt, int prec, int type)
         /* int and int subclasses should print numerically when a numeric */
         /* format code is used (see issue18780) */
         base = 10;
-        numnondigits = 0;
         break;
     case 'o':
         base = 8;
-        numnondigits = 2;
+        if (alt) {
+            numnondigits = 2;
+        }
         break;
     case 'x':
     case 'X':
         base = 16;
-        numnondigits = 2;
+        if (alt) {
+            numnondigits = 2;
+        }
         break;
     }
 
-    PyObject *result = PyNumber_ToBase(val, base);
+    PyObject *result = _PyLong_Format(val, base, alt);
     if (!result) {
         return NULL;
     }
 
     assert(PyUnicode_IS_ASCII(result));
+    char *buf = (char*)PyUnicode_1BYTE_DATA(result);
 
-    char *buf = PyUnicode_DATA(result);
     Py_ssize_t len = PyUnicode_GET_LENGTH(result);  /* number of characters */
     int sign = (buf[0] == '-');  /* 1 if '-', else 0 */
+    /* len == numnondigits + numdigits */
     numnondigits += sign;
-    Py_ssize_t numdigits = len - numnondigits;  /* len == numnondigits + numdigits */
+    Py_ssize_t numdigits = len - numnondigits;
     assert(numdigits > 0);
-
-    /* Get rid of base marker unless F_ALT */
-    if ((alt == 0 &&
-        (type == 'o' || type == 'x' || type == 'X'))) {
-        assert(buf[sign] == '0');
-        assert(buf[sign+1] == 'x' || buf[sign+1] == 'X' || buf[sign+1] == 'o');
-        numnondigits -= 2;
-        buf += 2;
-        len -= 2;
-        if (sign) {
-            buf[0] = '-';
-        }
-        assert(len == numnondigits + numdigits);
-        assert(numdigits > 0);
-    }
 
     /* Fill with leading zeroes to meet minimum width. */
     if (prec > numdigits) {
@@ -255,31 +244,33 @@ _PyUnicode_FormatLong(PyObject *val, int alt, int prec, int type)
             return NULL;
         }
 
-        PyObject *r1 = PyBytes_FromStringAndSize(NULL, numnondigits + prec);
+        PyObject *r1 = PyUnicode_New(numnondigits + prec, 127);
         if (!r1) {
             Py_DECREF(result);
             return NULL;
         }
-        char *b1 = PyBytes_AS_STRING(r1);
+        char *b1 = (char*)PyUnicode_1BYTE_DATA(r1);
         for (Py_ssize_t i = 0; i < numnondigits; ++i) {
             *b1++ = *buf++;
         }
-        for (Py_ssize_t i = 0; i < prec - numdigits; i++) {
-            *b1++ = '0';
+        Py_ssize_t zeros = prec - numdigits;
+        if (zeros) {
+            memset(b1, '0', zeros);
+            b1 += zeros;
         }
         for (Py_ssize_t i = 0; i < numdigits; i++) {
             *b1++ = *buf++;
         }
         Py_SETREF(result, r1);
-        buf = PyBytes_AS_STRING(result);
         len = numnondigits + prec;
+        buf = (char*)PyUnicode_1BYTE_DATA(result);
     }
 
     /* Fix up case for hex conversions. */
     if (type == 'X') {
         // PyNumber_ToBase(base=16) cannot return a singleton string: it always
         // creates a new fresh string object starting with "0x" prefix.
-        assert(!PyUnicode_Check(result) || _PyUnicode_IsModifiable(result));
+        assert(_PyUnicode_IsModifiable(result));
 
         /* Need to convert all lower case letters to upper case.
            and need to convert 0x to 0X (and -0x to -0X). */
@@ -290,13 +281,6 @@ _PyUnicode_FormatLong(PyObject *val, int alt, int prec, int type)
         }
     }
 
-    if (!PyUnicode_Check(result) || buf != PyUnicode_DATA(result)) {
-        PyObject *unicode = _PyUnicode_FromASCII(buf, len);
-        Py_SETREF(result, unicode);
-    }
-    else {
-        assert(len == PyUnicode_GET_LENGTH(result));
-    }
     return result;
 }
 
@@ -1019,6 +1003,7 @@ unicode_format_arg(struct unicode_formatter_t *ctx)
 }
 
 
+// str % args implementation
 PyObject *
 PyUnicode_Format(PyObject *format, PyObject *args)
 {

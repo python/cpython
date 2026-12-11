@@ -1068,7 +1068,7 @@ asBignumObj(PyObject *value)
 
     assert(PyLong_Check(value));
     neg = _PyLong_IsNegative((PyLongObject *)value);
-    hexstr = _PyLong_Format(value, 16);
+    hexstr = _PyLong_Format(value, 16, 0);
     if (hexstr == NULL)
         return NULL;
     hexchars = PyUnicode_AsUTF8(hexstr);
@@ -1076,7 +1076,7 @@ asBignumObj(PyObject *value)
         Py_DECREF(hexstr);
         return NULL;
     }
-    hexchars += neg + 2; /* skip sign and "0x" */
+    hexchars += neg; /* skip sign */
     if (mp_init(&bigValue) != MP_OKAY ||
         mp_read_radix(&bigValue, hexchars, 16) != MP_OKAY)
     {
