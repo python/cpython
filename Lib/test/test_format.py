@@ -72,8 +72,8 @@ def testcommon(formatstr, args, output=None, limit=None,
         else:
             b_output = output
         ba_output = bytearray(b_output)
-    testformat(b_format, args, b_output, limit, overflowok)
-    testformat(ba_format, args, ba_output, limit, overflowok)
+    testformat(b_format, args, b_output, limit, overflowok, memoryerrorok)
+    testformat(ba_format, args, ba_output, limit, overflowok, memoryerrorok)
 
 
 class FormatTest(unittest.TestCase):
