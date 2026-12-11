@@ -400,7 +400,7 @@ identifiers.
       - * .. c:macro:: Py_CONSTANT_FrozenDict_Type
         * 3.16
         * ``113``
-        * :c:data:`PyFrozenSet_Type`
+        * :c:data:`PyFrozenDict_Type`
       - * .. c:macro:: Py_CONSTANT_FrozenSet_Type
         * 3.16
         * ``90``

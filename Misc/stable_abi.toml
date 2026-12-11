@@ -3408,3 +3408,5 @@
     corresponding_object = "Py_GenericAliasType"
 [const.Py_CONSTANT_Method_Type]
     added = "3.16"
+[const.Py_CONSTANT_FrozenDict_Type]
+    added = "3.16"

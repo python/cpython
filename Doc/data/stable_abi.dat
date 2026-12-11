@@ -951,6 +951,7 @@ data,PyExc_ZeroDivisionError,3.2,,,Py_CONSTANT_Exc_ZeroDivisionError
 const,Py_CONSTANT_FALSE,3.13,,,
 data,PyFilter_Type,3.2,,,Py_CONSTANT_Filter_Type
 data,PyFloat_Type,3.2,,,Py_CONSTANT_Float_Type
+const,Py_CONSTANT_FrozenDict_Type,3.16,,,
 data,PyFrozenSet_Type,3.2,,,Py_CONSTANT_FrozenSet_Type
 data,Py_GenericAliasType,3.9,,,Py_CONSTANT_GenericAliasType
 data,PyGetSetDescr_Type,3.2,,,Py_CONSTANT_GetSetDescr_Type
