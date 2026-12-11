@@ -617,7 +617,7 @@ Available Functions
    .. versionadded:: 3.13
       See :pep:`702`.
 
-   .. versionchanged:: 3.16
+   .. versionchanged:: next
       Added *skip_file_prefixes*.
 
 
