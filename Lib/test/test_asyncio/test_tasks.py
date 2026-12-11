@@ -3621,108 +3621,63 @@ class BaseTaskIntrospectionTests:
 
 
 class OwnerThreadTests(test_utils.TestCase):
-    # gh-91887: the profiler reports, per thread, the loop registries that hold
-    # tasks, so a loop's tasks are attributed to the thread that registered
-    # them. The ids are the C-level native thread ids, which are pthread_self()
-    # on this platform and not what threading.get_native_id() returns, so they
-    # are compared with each other and never with a Python-visible number.
+    # gh-91887: the profiler reports, per registry, the native id of the thread
+    # that registered the loop's tasks. Loops registered on one thread must all
+    # report the same id, and a loop registered on another thread must report a
+    # different one. The ids are pthread_self() values on this platform, not
+    # what threading.get_native_id() returns, so they are only ever compared
+    # with each other.
 
-    def _ids(self):
+    def _tids(self):
         import _remote_debugging
         infos = _remote_debugging.RemoteUnwinder(
             os.getpid()).get_all_awaited_by()
         return {info[0] for info in infos}
 
-    def test_loop_is_attributed_to_the_thread_running_it(self):
+    def test_loops_report_the_thread_that_registered_their_tasks(self):
         if tasks._pending_tasks_c is None:
             self.skipTest('needs the accelerator: the profiler walks the C registry')
         try:
-            import _remote_debugging
+            import _remote_debugging  # noqa: F401
         except ImportError:
             self.skipTest('needs _remote_debugging')
-        if not hasattr(_remote_debugging, 'RemoteUnwinder'):
-            self.skipTest('needs RemoteUnwinder')
-
-        loop = asyncio.new_event_loop()
 
         async def coro():
             await asyncio.sleep(10)
 
-        first = loop.create_task(coro())
-        result = {}
+        before = self._tids()
 
-        def run():
-            async def main():
-                second = loop.create_task(coro())
-                try:
-                    result['ids'] = self._ids()
-                    result['again'] = self._ids()
-                except Exception as exc:
-                    result['skip'] = repr(exc)
-                second.cancel()
-                first.cancel()
-                await asyncio.sleep(0)
-
-            loop.run_until_complete(main())
-
-        thread = threading.Thread(target=run)
-        thread.start()
-        thread.join(30)
-        loop.close()
-
-        if 'skip' in result:
-            self.skipTest(result['skip'])
-        self.assertTrue(result['ids'])
-        # Stable across repeated calls.
-        self.assertEqual(result['ids'], result['again'])
-
-    def test_a_new_thread_adds_its_own_id(self):
-        # A build that attributed every loop to one thread would show no new id
-        # when a second thread starts a loop with a task on it.
-        if tasks._pending_tasks_c is None:
-            self.skipTest('needs the accelerator: the profiler walks the C registry')
+        # Two loops on this thread: both registries must report this thread.
+        loops = [asyncio.new_event_loop(), asyncio.new_event_loop()]
         try:
-            import _remote_debugging
-        except ImportError:
-            self.skipTest('needs _remote_debugging')
-        if not hasattr(_remote_debugging, 'RemoteUnwinder'):
-            self.skipTest('needs RemoteUnwinder')
+            pending = [loop.create_task(coro()) for loop in loops]
+            mine = self._tids() - before
+            self.assertEqual(len(mine), 1, mine)
+        finally:
+            for task in pending:
+                task.cancel()
+            for loop in loops:
+                loop.close()
 
-        async def coro():
-            await asyncio.sleep(10)
-
-        before = self._ids()
-        held = {}
-        ready = threading.Event()
-        done = threading.Event()
+        # One loop on another thread: its registry must report a different id.
+        other = {}
 
         def run():
             loop = asyncio.new_event_loop()
             try:
                 task = loop.create_task(coro())
-                held['loop'] = loop
-                held['task'] = task
-                ready.set()
-                done.wait(30)
+                other['ids'] = self._tids() - before - mine
                 task.cancel()
-                try:
-                    loop.run_until_complete(asyncio.sleep(0))
-                except Exception:
-                    pass
             finally:
                 loop.close()
 
         thread = threading.Thread(target=run)
         thread.start()
-        ready.wait(30)
-        try:
-            during = self._ids()
-        finally:
-            done.set()
         thread.join(30)
 
-        self.assertTrue(during - before, 'no new thread id appeared')
-        self.assertTrue(before <= during)
+        self.assertTrue(other.get('ids'), 'no id from the second thread')
+        self.assertFalse(other['ids'] & mine,
+                         (mine, other['ids']))
 
 
 class MixedRegistrationTests(test_utils.TestCase):

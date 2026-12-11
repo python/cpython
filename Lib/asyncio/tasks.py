@@ -110,6 +110,9 @@ def _mark_task_reported(task):
     same task, whichever of them runs first.
     """
     if _mark_task_reported_c is None:
+        if getattr(task, '_reported_destroyed', False):
+            return False
+        task._reported_destroyed = True
         return True
     return _mark_task_reported_c(task)
 
@@ -203,7 +206,11 @@ class Task(futures._PyFuture):  # Inherit Python Task implementation
             _py_register_task(self)
 
     def __del__(self):
-        if self._state == futures._PENDING and self._log_destroy_pending:
+        # gh-91887: close() may already have reported this task, and the C path
+        # claims the report through the same flag, so the two cannot disagree
+        # about how many times a pending task is reported.
+        if (self._state == futures._PENDING and self._log_destroy_pending
+                and _mark_task_reported(self)):
             context = {
                 'task': self,
                 'message': 'Task was destroyed but it is pending!',
