@@ -2632,7 +2632,9 @@ class BaseTaskTests:
         self.loop.close()
 
         mock_handler.assert_called_with(self.loop, {
-            'message': 'Task was destroyed but it is pending!',
+            'message': ('Task was destroyed but it is pending! '
+                        'The loop was closed while this task was '
+                        'still pending.'),
             'task': mock.ANY,
             'source_traceback': source_traceback,
         })
@@ -3651,12 +3653,9 @@ class OwnerThreadTests(test_utils.TestCase):
 
 
 class MixedRegistrationTests(test_utils.TestCase):
-    # InternalDocs/asyncio.md states the invariant: the C registration path
-    # maintains both the registry set and the intrusive task list, while the
-    # private Python path (asyncio.tasks._py_register_task) maintains the set
-    # only, exactly as it did before the per-loop registry. This test pins that
-    # known divergence so that changing it is a deliberate act, not an
-    # accident. It does not claim a guarantee we do not provide.
+    # gh-91887: a task registered through the C path and a task registered
+    # through the private Python path are both owned by the loop, both appear in
+    # asyncio.all_tasks(), and both are reported when the loop is closed.
 
     def setUp(self):
         super().setUp()
@@ -3667,26 +3666,68 @@ class MixedRegistrationTests(test_utils.TestCase):
         self.loop.close()
         super().tearDown()
 
-    def test_python_registration_is_visible_to_the_set_only(self):
+    def test_both_registration_paths_are_visible_and_reported(self):
         if not hasattr(tasks, '_c_register_task'):
             self.skipTest('needs the C accelerator for the mixed case')
+
+        reported = []
+        self.loop.set_exception_handler(
+            lambda loop, ctx: reported.append(ctx['task']))
 
         async def coro():
             await asyncio.sleep(10)
 
-        c_task = self.loop.create_task(coro())          # set and list
-        py_task = tasks._PyTask(coro(), loop=self.loop)  # set only
-        self.addCleanup(py_task.cancel)
-        self.addCleanup(c_task.cancel)
+        c_task = self.loop.create_task(coro())            # C path
+        py_task = tasks._PyTask(coro(), loop=self.loop)   # Python path
+        self.assertIsNot(c_task, py_task)
 
-        registry = self.loop._asyncio_tasks
-        self.assertEqual(len(registry), 2)
-        # The C all_tasks walks the list, so it does not see the task that the
-        # Python path registered. That is the documented divergence.
-        self.assertEqual(tasks._c_all_tasks(self.loop), {c_task})
-        # The Python all_tasks reads the set, so it sees both.
-        self.assertEqual(tasks._py_all_tasks(self.loop),
-                         {c_task, py_task})
+        self.assertEqual(tasks._c_all_tasks(self.loop), {c_task, py_task})
+        self.assertEqual(tasks._py_all_tasks(self.loop), {c_task, py_task})
+        self.assertEqual(asyncio.all_tasks(self.loop), {c_task, py_task})
+
+        self.loop.close()
+        self.assertEqual(set(reported), {c_task, py_task})
+
+
+class OwnerThreadTests(test_utils.TestCase):
+    # gh-91887: the profiler reports the thread that most recently registered
+    # a task on the loop, which is the thread running the loop even when the
+    # loop was created on another thread. Driven through the public
+    # _remote_debugging entry point rather than a new accessor.
+
+    def test_loop_is_attributed_to_the_thread_running_it(self):
+        try:
+            import _remote_debugging
+        except ImportError:
+            self.skipTest('needs _remote_debugging')
+        if not hasattr(_remote_debugging, 'RemoteUnwinder'):
+            self.skipTest('needs RemoteUnwinder')
+
+        loop = asyncio.new_event_loop()          # created on this thread
+        result = {}
+        started = threading.Event()
+
+        def run():
+            async def main():
+                task = loop.create_task(asyncio.sleep(5))
+                infos = _remote_debugging.RemoteUnwinder(
+                    os.getpid()).get_all_awaited_by()
+                result['thread_ids'] = {i.thread_id for i in infos}
+                result['expected'] = threading.get_native_id()
+                task.cancel()
+                await asyncio.sleep(0)
+
+            loop.run_until_complete(main())
+
+        thread = threading.Thread(target=run)
+        thread.start()
+        started.set()
+        thread.join(30)
+        loop.close()
+
+        self.assertIn('expected', result)
+        self.assertIn(result['expected'], result['thread_ids'])
+
 
 class PyIntrospectionTests(test_utils.TestCase, BaseTaskIntrospectionTests):
     _register_task = staticmethod(tasks._py_register_task)

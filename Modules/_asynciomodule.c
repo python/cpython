@@ -90,12 +90,16 @@ typedef struct TaskObj {
  * `owner_tid` is the native id of the thread that created the registry, which
  * is what the profiler reports as the thread a loop's tasks belong to.
  */
+
 typedef struct {
-    PySetObject set;
-    struct llist_node node;
-    struct llist_node tasks_head;
-    uint64_t owner_tid;
-    PyInterpreterState *interp;   /* interpreter `node` is linked into */
+    PyObject_HEAD
+    struct llist_node node;        /* interpreter's list of registries */
+    struct llist_node tasks_head;  /* tasks registered by the C path */
+    PyObject *py_tasks;            /* list: tasks registered by the Python path */
+    PyObject *loop_ref;            /* weak reference to the loop */
+    PyInterpreterState *interp;    /* interpreter `node` is linked into */
+    uint64_t owner_tid;            /* thread that last registered a task here */
+    int released;                  /* set by release_registry() */
 } LoopTaskSetObject;
 
 typedef struct {
@@ -183,8 +187,13 @@ typedef struct {
     PyTypeObject *FutureType;
     PyTypeObject *TaskType;
 
-    /* gh-91887: type of the per-loop task registry (a set subclass). */
+    /* gh-91887: type of the per-loop task registry. */
     PyTypeObject *LoopTaskSetType;
+
+    /* gh-91887: loop -> registry, keyed by the loop itself and holding a weak
+       reference to it inside the registry, so a dropped loop does not keep its
+       registry alive. Created on the first registration. */
+    PyObject *task_registries;
 
     PyObject *asyncio_mod;
     PyObject *context_kwname;
@@ -272,7 +281,7 @@ static PyObject * future_new_iter(PyObject *);
 
 static PyObject *
 task_step_handle_result_impl(asyncio_state *state, TaskObj *task, PyObject *result);
-static void unregister_task(TaskObj *task);
+static void unregister_task(TaskObj *task, int from_dealloc);
 
 static void
 clear_task_coro(TaskObj *task)
@@ -469,7 +478,7 @@ future_schedule_callbacks(asyncio_state *state, FutureObj *fut)
         // remove task from linked-list of tasks
         // as it is finished now
         TaskObj *task = (TaskObj *)fut;
-        unregister_task(task);
+        unregister_task(task, 0);
     }
 
     if (fut->fut_callback0 != NULL) {
@@ -2233,160 +2242,167 @@ static  PyMethodDef TaskWakeupDef = {
  * A loop that cannot hold the attribute (a mock, a foreign loop type) falls
  * back to the module's weak set, so nothing is leaked and nothing crashes.
  */
-/* gh-91887: the loop attribute name is interned once at module init and kept
- * in module state, so registration allocates no string and the module keeps no
- * mutable C globals. */
+/* gh-91887: one registry per event loop, held in the interpreter's map keyed by
+ * a weak reference to the loop, not as an attribute on the loop.
+ *
+ * Membership is the intrusive list plus the task_registered flag: there is no
+ * set, so nothing hashes a Task subclass on the registration path.
+ *
+ *   - `node` chains every registry of the interpreter together, so the
+ *     async-aware sampling profiler can find the loops;
+ *   - `tasks_head` is the circular list of the tasks this loop owns, so the
+ *     profiler walks loops and then each loop's tasks;
+ *   - `py_tasks` holds the tasks registered through the private Python path
+ *     (asyncio.tasks._py_register_task), so all_tasks() and close() see them
+ *     too without either path touching the other's structure.
+ *
+ * All mutation happens under PyInterpreterState.asyncio_registries_lock. No
+ * Python code runs under that lock: no hashing, no task methods, no attribute
+ * access.
+ */
 
+/* Dealloc never dereferences the interpreter: every registry is unlinked while
+ * its interpreter is still running, in release_registry() from close() and in
+ * module_clear() at teardown, which walks the map and releases each one. If a
+ * node is still linked here, that is a bug in one of those two, not a state
+ * this function may try to repair with a pointer that could be dead. */
 static void
 loop_task_registry_dealloc(PyObject *op)
 {
     LoopTaskSetObject *registry = (LoopTaskSetObject *)op;
     PyTypeObject *tp = Py_TYPE(op);
-    if (registry->node.next != NULL) {
-        /* The interpreter the node was linked into, not whichever one happens
-           to be current when the last reference goes away. */
-        PyInterpreterState *interp = registry->interp;
-        PyMutex_Lock(&interp->asyncio_registries_lock);
-        llist_remove(&registry->node);
-        PyMutex_Unlock(&interp->asyncio_registries_lock);
-    }
-    /* set_dealloc frees the instance but, because our Py_tp_dealloc replaces
-       subtype_dealloc, nothing else drops the heap type's reference. */
-    PySet_Type.tp_dealloc(op);
+    assert(registry->node.next == NULL);
+    Py_CLEAR(registry->py_tasks);
+    Py_CLEAR(registry->loop_ref);
+    PyObject_Free(op);
     Py_DECREF(tp);
 }
 
-/* Close a registry: unlink its tasks and drop it from the interpreter's list.
-   The loop calls this from close(), so a closed loop stops reporting the tasks
-   user code still holds, and no registry outlives its loop. The tasks keep
-   their bookkeeping so unregister_task() still balances the references. */
+/* Look up the loop's registry. With create set, make one and store it in the
+ * interpreter's map under the loop's weak reference. Returns a new reference,
+ * or NULL with the caller's exception untouched if the loop cannot be tracked
+ * (no weak reference support), which is the documented degradation. */
 static PyObject *
-loop_task_registry_close(PyObject *self, PyObject *Py_UNUSED(ignored))
+registry_for_loop(asyncio_state *state, PyObject *loop, int create)
 {
-    LoopTaskSetObject *registry = (LoopTaskSetObject *)self;
-    PyInterpreterState *interp = registry->interp;
-    struct llist_node *node;
-    Py_BEGIN_CRITICAL_SECTION(self);
-    llist_for_each_safe(node, &registry->tasks_head) {
-        TaskObj *task = llist_data(node, TaskObj, task_node);
-        llist_remove(&task->task_node);
+    if (state->task_registries == NULL) {
+        if (!create) {
+            return NULL;
+        }
+        state->task_registries = PyDict_New();
+        if (state->task_registries == NULL) {
+            return NULL;
+        }
     }
-    Py_END_CRITICAL_SECTION();
-    PyMutex_Lock(&interp->asyncio_registries_lock);
-    if (registry->node.next != NULL) {
-        llist_remove(&registry->node);
-    }
-    PyMutex_Unlock(&interp->asyncio_registries_lock);
-    Py_RETURN_NONE;
-}
-
-static PyMethodDef loop_task_registry_methods[] = {
-    {"_close", loop_task_registry_close, METH_NOARGS, NULL},
-    {NULL, NULL}
-};
-
-/* Create the registry for one loop and chain it onto the interpreter's list.
-   The caller stores it on the loop. */
-static PyObject *
-new_loop_task_registry(asyncio_state *state)
-{
     PyInterpreterState *interp = _PyInterpreterState_GET();
-    PyObject *registry = PyObject_CallNoArgs((PyObject *)state->LoopTaskSetType);
+    PyMutex_Lock(&interp->asyncio_registries_lock);
+    PyObject *registry = PyDict_GetItemWithError(state->task_registries, loop);
+    Py_XINCREF(registry);
+    PyMutex_Unlock(&interp->asyncio_registries_lock);
+    if (registry != NULL || !create) {
+        return registry;
+    }
+    if (PyErr_Occurred()) {
+        return NULL;
+    }
+    /* A loop that cannot be weak-referenced cannot be keyed safely: a strong
+     * key would keep the loop, and its registry, alive forever. Such a loop's
+     * tasks stay in the module weak set, exactly as before this change. */
+    PyObject *loop_ref = PyWeakref_NewRef(loop, NULL);
+    if (loop_ref == NULL) {
+        PyErr_Clear();
+        Py_RETURN_NONE;
+    }
+    registry = PyObject_CallNoArgs((PyObject *)state->LoopTaskSetType);
     if (registry == NULL) {
+        Py_DECREF(loop_ref);
         return NULL;
     }
     LoopTaskSetObject *reg = (LoopTaskSetObject *)registry;
     llist_init(&reg->tasks_head);
     reg->interp = interp;
     reg->owner_tid = (uint64_t)_PyThreadState_GET()->native_thread_id;
+    reg->py_tasks = PyList_New(0);
+    reg->loop_ref = loop_ref;
+    if (reg->py_tasks == NULL) {
+        Py_DECREF(registry);
+        return NULL;
+    }
     PyMutex_Lock(&interp->asyncio_registries_lock);
-    llist_insert_tail(&interp->asyncio_registries_head, &reg->node);
+    int rc = PyDict_SetItem(state->task_registries, loop, registry);
+    if (rc == 0) {
+        llist_insert_tail(&interp->asyncio_registries_head, &reg->node);
+    }
     PyMutex_Unlock(&interp->asyncio_registries_lock);
+    if (rc < 0) {
+        Py_DECREF(registry);
+        return NULL;
+    }
     return registry;
 }
 
+/* Release a loop's registry: unlink every task it still holds, drop the Python
+ * list, and remove it from the interpreter's map and list. Returns a list of
+ * the tasks that were still pending so the caller can report them after the
+ * release, because reporting must not be able to abort the release.
+ *
+ * The tasks keep task_registered and their cached registry pointer so that
+ * unregister_task() still balances the references.
+ */
 static PyObject *
-loop_task_set(asyncio_state *state, PyObject *loop, int create)
+release_registry(asyncio_state *state, LoopTaskSetObject *registry)
 {
-    /* Fast path: the registry lives in the loop instance dict, so one dict
-       probe beats a full attribute lookup on every task creation. A loop
-       without an instance dict falls through to the attribute protocol. */
-    PyObject **dictptr = _PyObject_GetDictPtr(loop);
-    PyObject *set;
-    if (dictptr != NULL && *dictptr != NULL) {
-        /* PyDict_GetItemRef, not PyDict_GetItemWithError: the borrowed
-           reference could be released by another thread that closes the loop
-           between the lookup and the incref. */
-        if (PyDict_GetItemRef(*dictptr, &_Py_ID(_asyncio_tasks), &set) < 0) {
-            return NULL;
-        }
-        if (set != NULL) {
-            if (!PySet_Check(set)) {
-                Py_DECREF(set);
-                Py_RETURN_NONE;
-            }
-            return set;
-        }
-    }
-    set = PyObject_GetAttr(loop, &_Py_ID(_asyncio_tasks));
-    if (set != NULL) {
-        if (!PySet_Check(set)) {
-            Py_DECREF(set);
-            Py_RETURN_NONE;
-        }
-        return set;
-    }
-    if (!PyErr_ExceptionMatches(PyExc_AttributeError)) {
+    PyObject *pending = PyList_New(0);
+    if (pending == NULL) {
         return NULL;
     }
-    PyErr_Clear();
-    if (!create) {
-        Py_RETURN_NONE;
+    PyInterpreterState *interp = registry->interp;
+    PyMutex_Lock(&interp->asyncio_registries_lock);
+    registry->released = 1;
+    struct llist_node *node;
+    llist_for_each_safe(node, &registry->tasks_head) {
+        TaskObj *task = llist_data(node, TaskObj, task_node);
+        llist_remove(&task->task_node);
+        /* The registry's reference moves to the returned list, which the
+           caller drops once it has reported the tasks. */
+        if (PyList_Append(pending, (PyObject *)task) < 0) {
+            Py_DECREF(task);
+            break;
+        }
+        Py_DECREF(task);
     }
-    set = new_loop_task_registry(state);
-    if (set == NULL) {
-        return NULL;
-    }
-    if (PyObject_SetAttr(loop, &_Py_ID(_asyncio_tasks), set) < 0) {
-        Py_DECREF(set);
-        /* A loop that cannot hold the attribute at all (no instance dict, a
-           __slots__ duck type, a raising __setattr__) is the documented
-           fallback case: report "no registry" so the task still lands in the
-           module's weak set instead of the caller getting a SystemError. */
-        if (PyErr_ExceptionMatches(PyExc_AttributeError) ||
-            PyErr_ExceptionMatches(PyExc_TypeError))
-        {
+    if (registry->py_tasks != NULL) {
+        if (PyList_Extend(pending, registry->py_tasks) < 0) {
             PyErr_Clear();
-            Py_RETURN_NONE;
         }
-        return NULL;
+        PyList_SetSlice(registry->py_tasks, 0, PyList_GET_SIZE(registry->py_tasks), NULL);
     }
-    /* Two threads can create the registry at the same time. Whoever stored
-       last wins and both use that one, so no task ends up in a set the loop
-       has already forgotten about. */
-    PyObject *stored = PyObject_GetAttr(loop, &_Py_ID(_asyncio_tasks));
-    if (stored == NULL) {
-        PyErr_Clear();
-        return set;
+    if (registry->node.next != NULL) {
+        llist_remove(&registry->node);
     }
-    if (stored != set) {
-        Py_DECREF(set);
-        set = stored;
+    if (state->task_registries != NULL && registry->loop_ref != NULL) {
+        PyObject *loop = NULL;
+        if (PyWeakref_GetRef(registry->loop_ref, &loop) < 0) {
+            PyErr_Clear();
+        }
+        else if (loop != NULL) {
+            if (PyDict_GetItemWithError(state->task_registries, loop) ==
+                    (PyObject *)registry) {
+                PyDict_DelItem(state->task_registries, loop);
+                PyErr_Clear();
+            }
+            Py_DECREF(loop);
+        }
     }
-    else {
-        Py_DECREF(stored);
-    }
-    if (!PySet_Check(set)) {
-        Py_DECREF(set);
-        Py_RETURN_NONE;
-    }
-    return set;
+    PyMutex_Unlock(&interp->asyncio_registries_lock);
+    return pending;
 }
 
 /* register_task() runs inside Task.__init__ and inside the eager start path,
- * where an exception may already be set; unregister_task() runs from dealloc.
- * Neither may disturb the caller's exception state, and the attribute access
- * can run arbitrary Python on a custom loop. */
+ * where an exception may already be set, and it runs before the task is
+ * scheduled, so a failure raises before the coroutine is queued. It must not
+ * disturb the caller's exception state and it must not run Python while the
+ * registry lock is held. */
 static int
 register_task(TaskObj *task)
 {
@@ -2397,29 +2413,6 @@ register_task(TaskObj *task)
         task->task_registered = 1;
         return 0;
     }
-    /* A closed loop owns nothing: close() has already reported and released
-       its tasks. Without this check, another thread closing the loop between
-       the check in Task.__init__ and this call would create a registry that no
-       later close() ever clears. */
-    PyObject *closed = PyObject_GetAttrString(task->task_loop, "_closed");
-    if (closed == NULL) {
-        PyErr_Clear();
-    }
-    else {
-        /* Identity, not truth: a mock or a duck-typed loop may answer any
-           attribute with a truthy object, and only a real closed loop owns
-           nothing. */
-        int is_closed = (closed == Py_True);
-        Py_DECREF(closed);
-        if (is_closed) {
-            task->task_registered = 1;
-            return 0;
-        }
-    }
-    /* One attribute lookup per task, at registration only. The caller's
-       exception state is preserved, and a real failure is returned rather than
-       downgraded to the weak set: that path is only for a loop type which
-       deliberately cannot hold a set. */
     PyObject *saved = PyErr_GetRaisedException();
     asyncio_state *state = get_asyncio_state_by_def((PyObject *)task);
     if (state == NULL) {
@@ -2429,19 +2422,22 @@ register_task(TaskObj *task)
                         "_asyncio module state is not available");
         return -1;
     }
-    PyObject *set = loop_task_set(state, task->task_loop, 1);
-    if (set == NULL) {
+    PyObject *registry = registry_for_loop(state, task->task_loop, 1);
+    if (registry == NULL) {
         if (saved == NULL) {
-            /* No caller exception to restore: keep the real failure instead of
-               discarding it and leaving the caller to raise SystemError. */
+            /* Keep the real failure instead of leaving the caller to raise
+               SystemError from a NULL exception. */
             return -1;
         }
         PyErr_Clear();
         PyErr_SetRaisedException(saved);
         return -1;
     }
-    if (set == Py_None) {
-        Py_DECREF(set);
+    if (registry == Py_None) {
+        /* The loop cannot be tracked (it does not support weak references):
+           the task goes to the module's weak set, which is the documented
+           degradation. */
+        Py_DECREF(registry);
         if (state->non_asyncio_tasks == NULL) {
             PyErr_SetRaisedException(saved);
             PyErr_SetString(PyExc_RuntimeError,
@@ -2461,42 +2457,41 @@ register_task(TaskObj *task)
         PyErr_SetRaisedException(saved);
         return 0;
     }
-    int rc;
-    Py_BEGIN_CRITICAL_SECTION(set);
-    rc = PySet_Add(set, (PyObject *)task);
-    if (rc == 0) {
-        /* Publish the bookkeeping under the same lock that publishes the
-           registration, so unregister_task on another thread cannot see a
-           registered task with no registry recorded. */
-        /* The reference loop_task_set() returned is transferred to the task;
-           unregister_task() releases it. */
+    LoopTaskSetObject *reg = (LoopTaskSetObject *)registry;
+    PyInterpreterState *interp = reg->interp;
+    PyMutex_Lock(&interp->asyncio_registries_lock);
+    int released = reg->released;
+    if (!released) {
+        /* The registry owns one reference per linked task: the intrusive list
+           links the task but does not own it. */
+        Py_INCREF(task);
+        llist_insert_tail(&reg->tasks_head, &task->task_node);
+        reg->owner_tid = (uint64_t)_PyThreadState_GET()->native_thread_id;
         task->task_registered = 1;
-        task->task_registry = set;
+        task->task_registry = registry;   /* the reference is transferred */
     }
-    if (rc == 0 && Py_IS_TYPE(set, state->LoopTaskSetType)) {
-        /* The registry's task list is only changed under the set's critical
-           section, so the sampling profiler never sees a half-linked task. */
-        llist_insert_tail(&((LoopTaskSetObject *)set)->tasks_head,
-                          &task->task_node);
-        /* gh-91887: a loop can move between threads, so the owner is the
-           thread that most recently registered a task on it, not the one that
-           happened to create the registry. */
-        ((LoopTaskSetObject *)set)->owner_tid =
-            (uint64_t)_PyThreadState_GET()->native_thread_id;
-    }
-    Py_END_CRITICAL_SECTION();
-    if (rc < 0) {
-        Py_DECREF(set);
+    PyMutex_Unlock(&interp->asyncio_registries_lock);
+    if (released) {
+        /* The loop is closing or closed and owns nothing. Refuse clearly
+           rather than dropping the task silently: this is the same answer
+           create_task() gives for a closed loop. */
+        Py_DECREF(registry);
         PyErr_Clear();
         PyErr_SetRaisedException(saved);
+        PyErr_SetString(PyExc_RuntimeError,
+                        "cannot register a task on a closing event loop");
         return -1;
     }
     PyErr_SetRaisedException(saved);
     return 0;
 }
 
+/* unregister_task() may run from TaskObj_dealloc, so it must not call into
+ * Python when it does: the foreign branch's WeakSet.discard would run a
+ * finalizer from a dealloc and abort the interpreter. A weak set drops its
+ * entry when the object dies anyway, so skipping the discard there is safe. */
 static void
-unregister_task(TaskObj *task)
+unregister_task(TaskObj *task, int from_dealloc)
 {
     if (!task->task_registered) {
         return;
@@ -2504,6 +2499,9 @@ unregister_task(TaskObj *task)
     task->task_registered = 0;
     if (task->task_foreign) {
         task->task_foreign = 0;
+        if (from_dealloc) {
+            return;
+        }
         asyncio_state *state = get_asyncio_state_by_def((PyObject *)task);
         if (state != NULL && state->non_asyncio_tasks != NULL) {
             PyObject *saved = PyErr_GetRaisedException();
@@ -2515,20 +2513,22 @@ unregister_task(TaskObj *task)
         }
         return;
     }
-    /* The cached registry is used directly: no attribute lookup, no string
-       allocation, no module state lookup, no exception juggling. */
-    PyObject *set = task->task_registry;
-    if (set != NULL) {
+    PyObject *registry = task->task_registry;
+    if (registry != NULL) {
         task->task_registry = NULL;
-        int rc;
-        Py_BEGIN_CRITICAL_SECTION(set);
-        rc = PySet_Discard(set, (PyObject *)task);
-        if (task->task_node.next != NULL) {
+        LoopTaskSetObject *reg = (LoopTaskSetObject *)registry;
+        PyInterpreterState *interp = reg->interp;
+        int was_linked;
+        PyMutex_Lock(&interp->asyncio_registries_lock);
+        was_linked = (task->task_node.next != NULL);
+        if (was_linked) {
             llist_remove(&task->task_node);
         }
-        Py_END_CRITICAL_SECTION();
-        (void)rc;
-        Py_DECREF(set);
+        PyMutex_Unlock(&interp->asyncio_registries_lock);
+        if (was_linked) {
+            Py_DECREF(task);
+        }
+        Py_DECREF(registry);
     }
 }
 
@@ -3293,7 +3293,7 @@ TaskObj_dealloc(PyObject *self)
 
     // unregister the task after finalization so that
     // if the task gets resurrected, it remains registered
-    unregister_task((TaskObj *)self);
+    unregister_task((TaskObj *)self, 1);
 
     PyTypeObject *tp = Py_TYPE(self);
     PyObject_ClearWeakRefs(self);
@@ -3801,7 +3801,7 @@ task_eager_start(_PyThreadStateImpl *ts, asyncio_state *state, TaskObj *task)
         task->task_log_destroy_pending = 0;
         PyObject *curtask = swap_current_task(ts, task->task_loop, prevtask);
         Py_XDECREF(curtask);
-        unregister_task(task);
+        unregister_task(task, 0);
         Py_DECREF(prevtask);
         return -1;
     }
@@ -3817,7 +3817,7 @@ task_eager_start(_PyThreadStateImpl *ts, asyncio_state *state, TaskObj *task)
     {
         eager_edge = 0;
         task->task_log_destroy_pending = 0;
-        unregister_task(task);
+        unregister_task(task, 0);
         stepres = NULL;
     }
     else {
@@ -4124,7 +4124,7 @@ _asyncio__unregister_task_impl(PyObject *module, PyObject *task)
 {
     asyncio_state *state = get_asyncio_state(module);
     if (Task_Check(state, task)) {
-        unregister_task((TaskObj *)task);
+        unregister_task((TaskObj *)task, 0);
         Py_RETURN_NONE;
     }
     if (state->non_asyncio_tasks == NULL) {
@@ -4157,7 +4157,7 @@ _asyncio__unregister_eager_task_impl(PyObject *module, PyObject *task)
     if (Task_Check(state, task)) {
         // task is an asyncio.Task instance or subclass, use efficient
         // linked-list implementation.
-        unregister_task((TaskObj *)task);
+        unregister_task((TaskObj *)task, 0);
         Py_RETURN_NONE;
     }
 
@@ -4374,63 +4374,81 @@ _asyncio_all_tasks_impl(PyObject *module, PyObject *loop)
         Py_DECREF(loop);
         return NULL;
     }
-    /* A closed loop owns no tasks, so report nothing for it. */
-    PyObject *closed = PyObject_GetAttrString(loop, "_closed");
-    if (closed == NULL) {
+    /* gh-91887: one snapshot of the loop's tasks, taken under the interpreter's
+       registry lock, then filtered outside it, because done() and get_loop()
+       can run Python. Nothing allocates while the lock is held: the array is
+       sized by a counting pass and grown outside the lock if the count moved. */
+    PyObject *registry = registry_for_loop(state, loop, 0);
+    if (registry == NULL) {
         PyErr_Clear();
     }
-    else {
-        int is_closed = (closed == Py_True);
-        Py_DECREF(closed);
-        if (is_closed) {
-            Py_DECREF(loop);
-            return res;
-        }
-    }
-    PyObject *loop_set = loop_task_set(state, loop, 0);
-    if (loop_set == NULL) {
-        PyErr_Clear();
-    }
-    else if (loop_set != Py_None) {
-        /* Snapshot the registry under its own lock, then read each task's
-           state under that task's lock. Reading task_state while holding the
-           registry lock would invert the order unregister_task() uses (task
-           lock, then registry lock) and can deadlock. Anything that is not an
-           exact Task is deferred, because add_one_task can run Python. */
-        PyObject *snapshot;
-        if (Py_IS_TYPE(loop_set, state->LoopTaskSetType)) {
-            /* The registry keeps the loop's tasks in a linked list, so walk
-               that under the registry lock instead of iterating the set: a
-               set iterator checks the size on every step and another thread
-               registering a task would make it raise. */
-            LoopTaskSetObject *registry = (LoopTaskSetObject *)loop_set;
-            snapshot = PyList_New(0);
-            if (snapshot != NULL) {
-                Py_BEGIN_CRITICAL_SECTION(loop_set);
-                struct llist_node *node;
-                llist_for_each(node, &registry->tasks_head) {
-                    PyObject *item =
-                        (PyObject *)llist_data(node, TaskObj, task_node);
-                    if (PyList_Append(snapshot, item) < 0) {
-                        break;
+    else if (registry != Py_None) {
+        LoopTaskSetObject *reg = (LoopTaskSetObject *)registry;
+        PyInterpreterState *interp = reg->interp;
+        TaskObj **items = NULL;
+        Py_ssize_t cap = 0;
+        Py_ssize_t count = 0;
+        for (;;) {
+            PyMutex_Lock(&interp->asyncio_registries_lock);
+            Py_ssize_t n = 0;
+            struct llist_node *node;
+            llist_for_each(node, &reg->tasks_head) {
+                n++;
+            }
+            if (reg->py_tasks != NULL) {
+                n += PyList_Size(reg->py_tasks);
+            }
+            if (n <= cap) {
+                Py_ssize_t i = 0;
+                llist_for_each(node, &reg->tasks_head) {
+                    TaskObj *task = llist_data(node, TaskObj, task_node);
+                    Py_INCREF(task);
+                    items[i++] = task;
+                }
+                if (reg->py_tasks != NULL) {
+                    for (Py_ssize_t j = 0; j < PyList_Size(reg->py_tasks); j++) {
+                        PyObject *item = PyList_GetItem(reg->py_tasks, j);
+                        if (item == NULL) {
+                            break;
+                        }
+                        Py_INCREF(item);
+                        items[i++] = (TaskObj *)item;
                     }
                 }
-                Py_END_CRITICAL_SECTION();
+                count = i;
+                PyMutex_Unlock(&interp->asyncio_registries_lock);
+                break;
             }
+            PyMutex_Unlock(&interp->asyncio_registries_lock);
+            PyMem_Free(items);
+            items = PyMem_New(TaskObj *, n);
+            if (items == NULL) {
+                Py_DECREF(registry);
+                Py_DECREF(res);
+                Py_DECREF(loop);
+                return PyErr_NoMemory();
+            }
+            cap = n;
         }
-        else {
-            /* A plain set, which only a loop that cannot hold our registry
-               has. Copy it first: set.copy() runs under the set's own lock, so
-               iterating the copy cannot race with another thread. */
-            PyObject *copy = PyObject_CallMethod(loop_set, "copy", NULL);
-            snapshot = copy == NULL ? NULL : PySequence_List(copy);
-            Py_XDECREF(copy);
+        Py_DECREF(registry);
+        PyObject *snapshot = PyList_New(count);
+        if (snapshot == NULL) {
+            for (Py_ssize_t i = 0; i < count; i++) {
+                Py_DECREF(items[i]);
+            }
+            PyMem_Free(items);
+            Py_DECREF(res);
+            Py_DECREF(loop);
+            return NULL;
         }
-        Py_DECREF(loop_set);
+        for (Py_ssize_t i = 0; i < count; i++) {
+            PyList_SET_ITEM(snapshot, i, (PyObject *)items[i]);
+        }
+        PyMem_Free(items);
+
         PyObject *deferred = PyList_New(0);
-        if (snapshot == NULL || deferred == NULL) {
-            Py_XDECREF(snapshot);
-            Py_XDECREF(deferred);
+        if (deferred == NULL) {
+            Py_DECREF(snapshot);
             Py_DECREF(res);
             Py_DECREF(loop);
             return NULL;
@@ -4467,9 +4485,6 @@ _asyncio_all_tasks_impl(PyObject *module, PyObject *loop)
             }
         }
         Py_DECREF(deferred);
-    }
-    else {
-        Py_DECREF(loop_set);
     }
     // Foreign weak sets are copied before filtering: add_one_task can run
     // Python that would mutate them mid-iteration.
@@ -4600,6 +4615,7 @@ module_traverse(PyObject *mod, visitproc visit, void *arg)
     Py_VISIT(state->non_asyncio_eager_tasks);
     Py_VISIT(state->iscoroutine_typecache);
     Py_VISIT(state->LoopTaskSetType);
+    Py_VISIT(state->task_registries);
 
     Py_VISIT(state->context_kwname);
 
@@ -4630,6 +4646,20 @@ module_clear(PyObject *mod)
     Py_CLEAR(state->non_asyncio_tasks);
     Py_CLEAR(state->non_asyncio_eager_tasks);
     Py_CLEAR(state->iscoroutine_typecache);
+    /* Every registry must be unlinked while its interpreter is still alive;
+       the registry dealloc must never touch the interpreter. */
+    if (state->task_registries != NULL) {
+        PyObject *key, *value;
+        Py_ssize_t pos = 0;
+        while (PyDict_Next(state->task_registries, &pos, &key, &value)) {
+            if (Py_IS_TYPE(value, state->LoopTaskSetType)) {
+                PyObject *pending = release_registry(
+                    state, (LoopTaskSetObject *)value);
+                Py_XDECREF(pending);
+            }
+        }
+    }
+    Py_CLEAR(state->task_registries);
     Py_CLEAR(state->LoopTaskSetType);
 
     Py_CLEAR(state->context_kwname);
@@ -4725,10 +4755,6 @@ module_init(asyncio_state *state)
        stay a set for all_tasks() while the registry also carries the two C-side
        links the sampling profiler walks. */
     if (state->LoopTaskSetType == NULL) {
-        PyObject *bases = PyTuple_Pack(1, (PyObject *)&PySet_Type);
-        if (bases == NULL) {
-            goto fail;
-        }
         /* No Py_tp_traverse: an instance holds a real reference to its heap
            type, and the type is module state that module_clear() releases, so
            the type cannot die while an instance is alive. Adding a traverse
@@ -4736,7 +4762,6 @@ module_init(asyncio_state *state)
            because the heap-type allocation path already tracks it. */
         PyType_Slot registry_slots[] = {
             {Py_tp_dealloc, (void *)loop_task_registry_dealloc},
-            {Py_tp_methods, (void *)loop_task_registry_methods},
             {0, NULL},
         };
         PyType_Spec registry_spec = {
@@ -4746,9 +4771,9 @@ module_init(asyncio_state *state)
             .flags = Py_TPFLAGS_DEFAULT,
             .slots = registry_slots,
         };
-        state->LoopTaskSetType = (PyTypeObject *)PyType_FromSpecWithBases(
-            &registry_spec, bases);
-        Py_DECREF(bases);
+        /* A plain object, not a set subclass: the registry's membership is the
+           intrusive list, so nothing hashes a Task subclass. */
+        state->LoopTaskSetType = (PyTypeObject *)PyType_FromSpec(&registry_spec);
         if (state->LoopTaskSetType == NULL) {
             goto fail;
         }
@@ -4769,7 +4794,222 @@ fail:
 
 PyDoc_STRVAR(module_doc, "Accelerator module for asyncio");
 
+/* Snapshot of everything the registry holds, taken under the interpreter's
+ * registry lock with no allocation inside it. */
+static PyObject *
+registry_snapshot(LoopTaskSetObject *reg)
+{
+    PyInterpreterState *interp = reg->interp;
+    TaskObj **items = NULL;
+    Py_ssize_t cap = 0;
+    Py_ssize_t count = 0;
+    for (;;) {
+        PyMutex_Lock(&interp->asyncio_registries_lock);
+        Py_ssize_t n = 0;
+        struct llist_node *node;
+        llist_for_each(node, &reg->tasks_head) {
+            n++;
+        }
+        if (reg->py_tasks != NULL) {
+            n += PyList_Size(reg->py_tasks);
+        }
+        if (n <= cap) {
+            Py_ssize_t i = 0;
+            llist_for_each(node, &reg->tasks_head) {
+                TaskObj *task = llist_data(node, TaskObj, task_node);
+                Py_INCREF(task);
+                items[i++] = task;
+            }
+            if (reg->py_tasks != NULL) {
+                for (Py_ssize_t j = 0; j < PyList_Size(reg->py_tasks); j++) {
+                    PyObject *item = PyList_GetItem(reg->py_tasks, j);
+                    if (item == NULL) {
+                        break;
+                    }
+                    Py_INCREF(item);
+                    items[i++] = (TaskObj *)item;
+                }
+            }
+            count = i;
+            PyMutex_Unlock(&interp->asyncio_registries_lock);
+            break;
+        }
+        PyMutex_Unlock(&interp->asyncio_registries_lock);
+        PyMem_Free(items);
+        items = PyMem_New(TaskObj *, n);
+        if (items == NULL) {
+            return PyErr_NoMemory();
+        }
+        cap = n;
+    }
+    PyObject *list = PyList_New(count);
+    if (list == NULL) {
+        for (Py_ssize_t i = 0; i < count; i++) {
+            Py_DECREF(items[i]);
+        }
+        PyMem_Free(items);
+        return NULL;
+    }
+    for (Py_ssize_t i = 0; i < count; i++) {
+        PyList_SET_ITEM(list, i, (PyObject *)items[i]);
+    }
+    PyMem_Free(items);
+    return list;
+}
+
+static PyObject *
+_asyncio_pending_tasks(PyObject *module, PyObject *args)
+{
+    PyObject *loop;
+    if (!PyArg_ParseTuple(args, "O:_pending_tasks", &loop)) {
+        return NULL;
+    }
+    asyncio_state *state = get_asyncio_state(module);
+    PyObject *registry = registry_for_loop(state, loop, 0);
+    if (registry == NULL) {
+        if (PyErr_Occurred()) {
+            return NULL;
+        }
+        return PyList_New(0);
+    }
+    if (registry == Py_None) {
+        Py_DECREF(registry);
+        return PyList_New(0);
+    }
+    PyObject *list = registry_snapshot((LoopTaskSetObject *)registry);
+    Py_DECREF(registry);
+    return list;
+}
+
+/* gh-91887: the private Python registration path keeps its tasks in the
+ * registry's own list. The list is only ever mutated with the list's own
+ * per-object lock (PyList_Append / PyList_SetSlice), never with the registry
+ * lock held, because allocation under the registry lock could run a collection
+ * and a finalizer that unregisters a task. Returns True if the task was
+ * recorded, False if the loop has no registry (the caller then falls back). */
+static PyObject *
+_asyncio_register_py_task_impl(PyObject *module, PyObject *loop, PyObject *task)
+{
+    asyncio_state *state = get_asyncio_state(module);
+    PyObject *registry = registry_for_loop(state, loop, 1);
+    if (registry == NULL) {
+        return NULL;
+    }
+    if (registry == Py_None) {
+        Py_DECREF(registry);
+        Py_RETURN_FALSE;
+    }
+    LoopTaskSetObject *reg = (LoopTaskSetObject *)registry;
+    PyObject *py_tasks = reg->py_tasks;
+    Py_XINCREF(py_tasks);
+    Py_DECREF(registry);
+    if (py_tasks == NULL) {
+        Py_RETURN_FALSE;
+    }
+    int rc = PyList_Append(py_tasks, task);
+    Py_DECREF(py_tasks);
+    if (rc < 0) {
+        return NULL;
+    }
+    Py_RETURN_TRUE;
+}
+
+/* Remove a task from the Python path's list by identity, never by equality:
+ * list.remove() would call a user __eq__ and could remove the wrong object. */
+static PyObject *
+_asyncio_unregister_py_task_impl(PyObject *module, PyObject *loop, PyObject *task)
+{
+    asyncio_state *state = get_asyncio_state(module);
+    PyObject *registry = registry_for_loop(state, loop, 0);
+    if (registry == NULL) {
+        if (PyErr_Occurred()) {
+            return NULL;
+        }
+        Py_RETURN_NONE;
+    }
+    if (registry == Py_None) {
+        Py_DECREF(registry);
+        Py_RETURN_NONE;
+    }
+    LoopTaskSetObject *reg = (LoopTaskSetObject *)registry;
+    PyObject *py_tasks = reg->py_tasks;
+    Py_XINCREF(py_tasks);
+    Py_DECREF(registry);
+    if (py_tasks == NULL) {
+        Py_RETURN_NONE;
+    }
+    for (Py_ssize_t i = 0, n = PyList_Size(py_tasks); i < n; i++) {
+        if (PyList_GetItem(py_tasks, i) == task) {
+            if (PyList_SetSlice(py_tasks, i, i + 1, NULL) < 0) {
+                Py_DECREF(py_tasks);
+                return NULL;
+            }
+            break;
+        }
+    }
+    Py_DECREF(py_tasks);
+    Py_RETURN_NONE;
+}
+
+/* The supported release hook: a loop implementation that replaces close() must
+ * call asyncio.tasks._release_loop_tasks(loop), which lands here. Returns the
+ * list of tasks that were still pending so the caller can report them after
+ * the release. */
+static PyObject *
+_asyncio_release_loop_tasks_impl(PyObject *module, PyObject *loop)
+{
+    asyncio_state *state = get_asyncio_state(module);
+    PyObject *registry = registry_for_loop(state, loop, 0);
+    if (registry == NULL) {
+        if (PyErr_Occurred()) {
+            return NULL;
+        }
+        return PyList_New(0);
+    }
+    if (registry == Py_None) {
+        Py_DECREF(registry);
+        return PyList_New(0);
+    }
+    PyObject *pending = release_registry(state, (LoopTaskSetObject *)registry);
+    Py_DECREF(registry);
+    return pending;
+}
+
+static PyObject *
+_asyncio_register_py_task(PyObject *module, PyObject *args)
+{
+    PyObject *loop, *task;
+    if (!PyArg_ParseTuple(args, "OO:_register_py_task", &loop, &task)) {
+        return NULL;
+    }
+    return _asyncio_register_py_task_impl(module, loop, task);
+}
+
+static PyObject *
+_asyncio_unregister_py_task(PyObject *module, PyObject *args)
+{
+    PyObject *loop, *task;
+    if (!PyArg_ParseTuple(args, "OO:_unregister_py_task", &loop, &task)) {
+        return NULL;
+    }
+    return _asyncio_unregister_py_task_impl(module, loop, task);
+}
+
+static PyObject *
+_asyncio_release_loop_tasks(PyObject *module, PyObject *args)
+{
+    PyObject *loop;
+    if (!PyArg_ParseTuple(args, "O:_release_loop_tasks", &loop)) {
+        return NULL;
+    }
+    return _asyncio_release_loop_tasks_impl(module, loop);
+}
+
 static PyMethodDef asyncio_methods[] = {
+    {"_register_py_task", _asyncio_register_py_task, METH_VARARGS, NULL},
+    {"_unregister_py_task", _asyncio_unregister_py_task, METH_VARARGS, NULL},
+    {"_release_loop_tasks", _asyncio_release_loop_tasks, METH_VARARGS, NULL},
+    {"_pending_tasks", _asyncio_pending_tasks, METH_VARARGS, NULL},
     _ASYNCIO_CURRENT_TASK_METHODDEF
     _ASYNCIO_GET_EVENT_LOOP_METHODDEF
     _ASYNCIO_GET_RUNNING_LOOP_METHODDEF

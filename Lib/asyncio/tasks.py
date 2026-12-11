@@ -44,40 +44,42 @@ def current_task(loop=None):
 def all_tasks(loop=None):
     """Return a set of all tasks for the loop.
 
-    A closed loop owns no tasks, so this returns an empty set for it.
+    A loop that has been closed owns no tasks, so this returns an empty set for
+    it. A teardown assertion like ``assert not all_tasks(loop)`` therefore does
+    not detect a leaked task after close(); the close-time report is what
+    reports those.
     """
     if loop is None:
         loop = events.get_running_loop()
-    if getattr(loop, "_closed", False) is True:
-        return set()
     # capturing the set of eager tasks first, so if an eager task "graduates"
     # to a regular task in another thread, we don't risk missing it.
     eager_tasks = list(_eager_tasks)
-    # gh-91887: the loop owns the tasks it has not finished, so this is the
-    # same per-loop registry the C accelerator uses. It is a live set, so take
-    # a copy first: a task finishing on another thread must not resize it while
-    # this thread iterates.
-    registered = _loop_tasks(loop)
-    if isinstance(registered, set):
-        registered = registered.copy()
+    registered = _pending_tasks_snapshot(loop)
 
     return {t for t in itertools.chain(registered, _scheduled_tasks, eager_tasks)
             if futures._get_loop(t) is loop and not t.done()}
 
 
-def _loop_tasks(loop):
-    """Return the loop's task registry, creating it if needed."""
-    try:
-        registered = loop._asyncio_tasks
-    except AttributeError:
-        registered = set()
-        try:
-            loop._asyncio_tasks = registered
-        except AttributeError:
-            return ()
-    if not isinstance(registered, set):
+def _pending_tasks_snapshot(loop):
+    """Return the tasks the loop's registry still holds."""
+    if _pending_tasks_c is None:
         return ()
-    return registered
+    return _pending_tasks_c(loop)
+
+
+def _release_loop_tasks(loop):
+    """Release and return the tasks a loop still owns.
+
+    This is the supported hook for event loop implementations that replace
+    ``close()``: call it from your own ``close()``, report the returned tasks
+    the way ``BaseEventLoop.close()`` does, and the loop stops holding them. A
+    loop that does not call it keeps its tasks until they are otherwise
+    released, and the pending-task message is reported when the task itself is
+    deallocated instead.
+    """
+    if _release_loop_tasks_c is None:
+        return []
+    return _release_loop_tasks_c(loop)
 
 
 class Task(futures._PyFuture):  # Inherit Python Task implementation
@@ -1124,6 +1126,12 @@ eager_task_factory = create_eager_task_factory(Task)
 # its first step unregisters itself immediately.
 _scheduled_tasks = weakref.WeakSet()
 _eager_tasks = weakref.WeakSet()
+# gh-91887: the C entry points for the per-loop registry. They stay None when
+# the accelerator is unavailable, and the fallback is used instead.
+_register_py_task = None
+_unregister_py_task = None
+_release_loop_tasks_c = None
+_pending_tasks_c = None
 
 # Dictionary containing tasks that are currently active in
 # all running event loops.  {EventLoop: Task}
@@ -1133,10 +1141,11 @@ _current_tasks = {}
 def _register_task(task):
     """Register an asyncio Task scheduled to run on an event loop."""
     loop = futures._get_loop(task)
-    if loop is not None:
-        registered = _loop_tasks(loop)
-        if isinstance(registered, set):
-            registered.add(task)
+    if loop is not None and _register_py_task_c is not None:
+        # gh-91887: the loop owns its tasks. The private Python path keeps its
+        # own list on the loop's registry, so nothing here hashes the task and
+        # asyncio.all_tasks() still sees it.
+        if _register_py_task_c(loop, task):
             return
     _scheduled_tasks.add(task)
 
@@ -1174,14 +1183,9 @@ def _swap_current_task(loop, task):
 def _unregister_task(task):
     """Unregister a completed, scheduled Task."""
     loop = futures._get_loop(task)
-    if loop is not None:
-        try:
-            registered = loop._asyncio_tasks
-        except AttributeError:
-            registered = None
-        if isinstance(registered, set):
-            registered.discard(task)
-            return
+    if loop is not None and _unregister_py_task_c is not None:
+        _unregister_py_task_c(loop, task)
+        return
     _scheduled_tasks.discard(task)
 
 
@@ -1204,7 +1208,11 @@ try:
     from _asyncio import (_register_task, _register_eager_task,
                           _unregister_task, _unregister_eager_task,
                           _enter_task, _leave_task, _swap_current_task,
-                          current_task, all_tasks)
+                          current_task, all_tasks,
+                          _register_py_task as _register_py_task_c,
+                          _unregister_py_task as _unregister_py_task_c,
+                          _release_loop_tasks as _release_loop_tasks_c,
+                          _pending_tasks as _pending_tasks_c)
 except ImportError:
     pass
 else:

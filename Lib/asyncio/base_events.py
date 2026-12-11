@@ -769,35 +769,36 @@ class BaseEventLoop(events.AbstractEventLoop):
         self._scheduled.clear()
         # gh-91887: the loop owns a strong reference to every task it has not
         # finished, so this is the single release point for them.
-        task_set = getattr(self, "_asyncio_tasks", None)
-        if isinstance(task_set, set):
-            # gh-91887: the loop owns the tasks it has not finished, so close()
-            # is where they are reported. Each one is reported once: clearing
-            # the flag keeps deallocation from warning a second time.
+        # gh-91887: the loop owns the tasks it has not finished, so close() is
+        # where they are released, and then reported. The release happens in a
+        # finally because a task subclass whose done() raises, or a SystemExit
+        # from a handler, must not leave the loop holding its tasks with no way
+        # to retry: the release is what makes the second close() a no-op.
+        try:
+            pending = tasks._release_loop_tasks(self)
+        finally:
+            self._executor_shutdown_called = True
+        # Report after the release, one task at a time, so nothing a task or a
+        # handler does can stop the remaining reports.
+        for task in pending:
+            if getattr(task, '_log_destroy_pending', True) is False:
+                continue
             try:
-                pending = list(task_set)
-            except RuntimeError:  # mutated by another thread
-                pending = []
-            for task in pending:
                 if task.done():
                     continue
                 task._log_destroy_pending = False
-                self.call_exception_handler({
-                    'message': 'Task was destroyed but it is pending!',
+                context = {
+                    'message': ('Task was destroyed but it is pending! '
+                                'The loop was closed while this task was '
+                                'still pending.'),
                     'task': task,
-                    'source_traceback': getattr(task, '_source_traceback', None),
-                })
-            # Unlink the registry before releasing the tasks, so a closed loop
-            # stops reporting the tasks user code still holds.
-            close_registry = getattr(task_set, "_close", None)
-            if close_registry is not None:
-                close_registry()
-            task_set.clear()
-            try:
-                del self._asyncio_tasks
-            except AttributeError:
-                pass
-        self._executor_shutdown_called = True
+                }
+                source_traceback = getattr(task, '_source_traceback', None)
+                if source_traceback:
+                    context['source_traceback'] = source_traceback
+                self.call_exception_handler(context)
+            except (SystemExit, KeyboardInterrupt):
+                continue
         executor = self._default_executor
         if executor is not None:
             self._default_executor = None
