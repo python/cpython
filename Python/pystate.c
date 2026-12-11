@@ -23,7 +23,7 @@
 #include "pycore_runtime.h"       // _PyRuntime
 #include "pycore_runtime_init.h"  // _PyRuntimeState_INIT
 #include "pycore_stackref.h"      // PyStackRef_AsPyObjectBorrow()
-#include "pycore_stats.h"         // FT_STAT_WORLD_STOP_INC()
+#include "pycore_stats.h"         // _PyStats_ThreadInit()
 #include "pycore_time.h"          // _PyTime_Init()
 #include "pycore_uniqueid.h"      // _PyObject_FinalizePerThreadRefcounts()
 
@@ -2454,10 +2454,11 @@ stop_the_world(struct _stoptheworld_state *stw)
     stw->thread_countdown = 0;
     stw->stop_event = (PyEvent){0};  // zero-initialize (unset)
     stw->requester = _PyThreadState_GET();  // may be NULL
-    FT_STAT_WORLD_STOP_INC();
 #ifdef Py_STATS
-    // silently ignore error: cannot report error to the caller
-    (void)PyTime_MonotonicRaw(&stw->start_time);
+    stw->stats_enabled = _PyStats_GET() != NULL;
+    if (stw->stats_enabled && PyTime_MonotonicRaw(&stw->start_time) < 0) {
+        stw->start_time = -1;
+    }
 #endif
 
     _Py_FOR_EACH_STW_INTERP(stw, i) {
@@ -2496,6 +2497,40 @@ stop_the_world(struct _stoptheworld_state *stw)
     stw->world_stopped = 1;
 }
 
+#ifdef Py_STATS
+static void
+record_world_stop(struct _stoptheworld_state *stw)
+{
+    PyStats *stats = _PyStats_GET();
+    if (stats == NULL || !stw->stats_enabled) {
+        return;
+    }
+
+    FTStats *ft = &stats->ft_stats;
+    ft->world_stops++;
+    PyTime_t now;
+    if (stw->start_time < 0 || PyTime_MonotonicRaw(&now) < 0 ||
+        now < stw->start_time)
+    {
+        return;
+    }
+
+    uint64_t ns = (uint64_t)(now - stw->start_time);
+    ft->world_stop_total_ns += ns;
+    if (ns > ft->world_stop_max_ns) {
+        ft->world_stop_max_ns = ns;
+    }
+
+    // Round up to a power of two. _Py_bit_length() takes unsigned long,
+    // which can be 32 bits even when PyTime_t is 64 bits.
+    uint64_t value = ns > 0 ? ns - 1 : 0;
+    uint32_t high = (uint32_t)(value >> 32);
+    int bucket = high ? 32 + _Py_bit_length(high)
+                      : _Py_bit_length((uint32_t)value);
+    ft->world_stop_hist[bucket]++;
+}
+#endif
+
 static void
 start_the_world(struct _stoptheworld_state *stw)
 {
@@ -2504,12 +2539,7 @@ start_the_world(struct _stoptheworld_state *stw)
 
     HEAD_LOCK(runtime);
 #ifdef Py_STATS
-    // Records the full pause, from the stop request until the threads are
-    // about to be resumed.
-    PyTime_t now;
-    if (PyTime_MonotonicRaw(&now) == 0) {
-        FT_STAT_WORLD_STOP_TIME(now - stw->start_time);
-    }
+    record_world_stop(stw);
 #endif
     stw->requested = 0;
     stw->world_stopped = 0;

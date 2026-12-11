@@ -424,6 +424,7 @@ struct _stoptheworld_state {
     PyThreadState *requester; // Thread that requested the pause (may be NULL).
 
 #ifdef Py_STATS
+    bool stats_enabled; // Whether the pause began with pystats enabled.
     PyTime_t start_time; // When the current pause was requested (for pystats).
 #endif
 };

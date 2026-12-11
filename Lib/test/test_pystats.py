@@ -244,6 +244,7 @@ class TestFreeThreadingStats(unittest.TestCase):
     WORLD_STOPS = 'World stops (world_stops)'
     TOTAL_NS = 'World stop total ns (world_stop_total_ns)'
     MAX_NS = 'World stop max ns (world_stop_max_ns)'
+    BUCKETS = tuple(f'World stop duration ns[{1 << i}]' for i in range(64))
 
     def collect_in_threads(self):
         """Stop the world from several threads, then report the counters.
@@ -265,7 +266,7 @@ class TestFreeThreadingStats(unittest.TestCase):
         return run_test_code(
             code,
             args=['-X', 'pystats'],
-            stat_names=(self.WORLD_STOPS, self.TOTAL_NS, self.MAX_NS),
+            stat_names=(self.WORLD_STOPS, self.TOTAL_NS, self.MAX_NS, *self.BUCKETS),
         )
 
     def test_counters_are_summed_over_threads(self):
@@ -284,6 +285,7 @@ class TestFreeThreadingStats(unittest.TestCase):
         stops = int(stats[self.WORLD_STOPS])
         total = int(stats[self.TOTAL_NS])
         longest = int(stats[self.MAX_NS])
+        histogram = [int(stats[bucket]) for bucket in self.BUCKETS]
 
         self.assertGreater(stops, 0)
         # Pauses that were counted must also have been timed.
@@ -291,6 +293,10 @@ class TestFreeThreadingStats(unittest.TestCase):
         self.assertGreater(longest, 0)
         # A single pause cannot last longer than all of them put together.
         self.assertLessEqual(longest, total)
+        self.assertEqual(sum(histogram), stops)
+        max_bucket = (longest - 1).bit_length()
+        self.assertGreater(histogram[max_bucket], 0)
+        self.assertFalse(any(histogram[max_bucket + 1:]))
 
 
 if __name__ == "__main__":

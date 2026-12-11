@@ -249,15 +249,17 @@ print_gc_stats(FILE *out, GCStats *stats)
     }
 }
 
-#ifdef _Py_TIER2
+#if defined(_Py_TIER2) || defined(Py_GIL_DISABLED)
 static void
-print_histogram(FILE *out, const char *name, uint64_t hist[_Py_UOP_HIST_SIZE])
+print_histogram(FILE *out, const char *name, const uint64_t *hist, int size)
 {
-    for (int i = 0; i < _Py_UOP_HIST_SIZE; i++) {
+    for (int i = 0; i < size; i++) {
         fprintf(out, "%s[%" PRIu64"]: %" PRIu64 "\n", name, (uint64_t)1 << i, hist[i]);
     }
 }
+#endif
 
+#ifdef _Py_TIER2
 extern const char *_PyUOpName(int index);
 
 static void
@@ -278,9 +280,10 @@ print_optimization_stats(FILE *out, OptimizationStats *stats)
     fprintf(out, "Executors invalidated: %" PRIu64 "\n", stats->executors_invalidated);
     fprintf(out, "Optimization fitness terminated: %" PRIu64 "\n", stats->fitness_terminated_traces);
 
-    print_histogram(out, "Trace length", stats->trace_length_hist);
-    print_histogram(out, "Trace run length", stats->trace_run_length_hist);
-    print_histogram(out, "Optimized trace length", stats->optimized_trace_length_hist);
+    print_histogram(out, "Trace length", stats->trace_length_hist, _Py_UOP_HIST_SIZE);
+    print_histogram(out, "Trace run length", stats->trace_run_length_hist, _Py_UOP_HIST_SIZE);
+    print_histogram(out, "Optimized trace length", stats->optimized_trace_length_hist,
+                    _Py_UOP_HIST_SIZE);
 
     fprintf(out, "Optimization optimizer attempts: %" PRIu64 "\n", stats->optimizer_attempts);
     fprintf(out, "Optimization optimizer successes: %" PRIu64 "\n", stats->optimizer_successes);
@@ -332,7 +335,8 @@ print_optimization_stats(FILE *out, OptimizationStats *stats)
     fprintf(out, "JIT padding size: %" PRIu64 "\n", stats->jit_padding_size);
     fprintf(out, "JIT freed memory size: %" PRIu64 "\n", stats->jit_freed_memory_size);
 
-    print_histogram(out, "Trace total memory size", stats->trace_total_memory_hist);
+    print_histogram(out, "Trace total memory size", stats->trace_total_memory_hist,
+                    _Py_UOP_HIST_SIZE);
 }
 #endif
 
@@ -347,6 +351,7 @@ print_ft_stats(FILE *out, FTStats *stats)
             stats->world_stop_total_ns);
     fprintf(out, "World stop max ns (world_stop_max_ns): %" PRIu64 "\n",
             stats->world_stop_max_ns);
+    print_histogram(out, "World stop duration ns", stats->world_stop_hist, _Py_STW_HIST_SIZE);
 }
 #endif
 
@@ -516,6 +521,9 @@ merge_ft_stats(FTStats *dest, const FTStats *src)
     dest->world_stop_total_ns += src->world_stop_total_ns;
     if (src->world_stop_max_ns > dest->world_stop_max_ns) {
         dest->world_stop_max_ns = src->world_stop_max_ns;
+    }
+    for (int i = 0; i < _Py_STW_HIST_SIZE; i++) {
+        dest->world_stop_hist[i] += src->world_stop_hist[i];
     }
 }
 
