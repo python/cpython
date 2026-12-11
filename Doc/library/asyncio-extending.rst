@@ -82,12 +82,24 @@ visible by :func:`asyncio.all_tasks` and :func:`asyncio.current_task`:
 
    Registration gives the task's loop a strong reference to the task, which
    it releases when the task finishes or when the loop is closed. The registry
-   lives in an attribute on the loop object, so a loop implementation that
-   does not accept new attributes (for example one with ``__slots__``, or one
-   whose ``__setattr__`` raises :exc:`AttributeError`) is supported through a
-   module-level weak set instead. A loop that cannot hold the registry
-   attribute therefore keeps working, but its tasks are not kept alive by the
-   loop.
+   is kept by the interpreter in a map keyed by a weak reference to the loop,
+   so a loop implementation does not need to accept new attributes (a loop
+   with ``__slots__``, or one whose ``__setattr__`` raises
+   :exc:`AttributeError`, is supported). A loop must support weak references
+   to be tracked this way; a loop that does not keeps working through a
+   module-level weak set, but its tasks are neither kept alive by the loop nor
+   visible to the profiler.
+
+.. function:: _release_loop_tasks(loop)
+
+   Release the tasks the *loop* still owns and return them as a list.
+
+   :class:`asyncio.BaseEventLoop` calls this from its ``close()`` before
+   reporting the pending tasks. An event loop implementation that replaces
+   ``close()`` must call it too, from its own ``close()``, or its tasks stay
+   strongly held by the loop after it is closed and the "Task was destroyed
+   but it is pending!" message is reported when each task is deallocated
+   instead of when the loop is closed.
 
 .. function:: _unregister_task(task)
 

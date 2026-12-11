@@ -121,10 +121,17 @@ the same time is not supported.
 
 The loop owns the tasks it has not finished: it holds a strong reference
 to each of them until the task completes or the loop is closed. A task
-that is only referenced by its loop therefore stays alive, and the
+that is only referenced by its loop therefore stays alive.
+
+For a task registered with :class:`asyncio.BaseEventLoop`, the
 "Task was destroyed but it is pending!" message is reported when the loop is
-closed and releases the task rather than when the garbage collector happens
-to run.
+closed and releases the task, rather than when the garbage collector happens
+to run. The report runs after the release, one task at a time, and it is
+delivered in the pending task's context, so a handler that reads
+:mod:`contextvars` sees that task's context. A loop implementation that
+replaces ``close()`` must call ``asyncio.tasks._release_loop_tasks`` from its
+own ``close()`` to get the same behaviour; without it the tasks stay strongly
+held and the message is reported when each task is deallocated.
 
 .. _asyncio-handle-blocking:
 

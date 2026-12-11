@@ -889,10 +889,10 @@ Get awaited_by relationships for tasks in the remote process.
 Returns:
     A list of AwaitedInfo objects, where each object contains:
 
-    - thread_id (int): Identifier of the thread that created the loop's task
-      registry, normally the thread running that loop.
-    - awaited_by (list[TaskInfo]): Tasks registered with this thread and
-      intermediate futures in their awaited_by chains.
+    - thread_id (int): Native identifier of the thread that most recently
+      registered a task on that loop, normally the thread running the loop.
+    - awaited_by (list[TaskInfo]): The loop's pending tasks and intermediate
+      futures in their awaited_by chains.
 
 Each TaskInfo contains:
     - task_id (int): Identifier of the task.

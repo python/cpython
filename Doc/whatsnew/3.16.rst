@@ -203,17 +203,30 @@ asyncio
   (Contributed by Andrew Svetlov in :gh:`128289`.)
 
 * A pending :class:`asyncio.Task` is now kept alive by the event loop that owns
-  it instead of being collected while it is still running. The "Task was
-  destroyed but it is pending!" message is now reported when the loop is
-  closed and releases the task, rather than when the garbage collector happens
-  to collect it, and :meth:`asyncio.all_tasks` is a per-loop lookup instead of
-  a walk of every thread's task list.
+  it instead of being collected while it is still running.
+  :meth:`asyncio.all_tasks` is a per-loop lookup instead of a walk of every
+  thread's task list.
+
+  For a task registered with an :class:`asyncio.BaseEventLoop`, the "Task was
+  destroyed but it is pending!" message is now reported when the loop is closed
+  and releases the task, rather than when the garbage collector happens to
+  collect it. A task owned by another loop implementation, or one that is only
+  in the module's weak set, is still reported when the task is deallocated: an
+  event loop implementation that replaces ``close()`` must call
+  ``asyncio.tasks._release_loop_tasks`` to get the close-time report.
+
+  Two consequences worth knowing. A loop that is never closed keeps its
+  pending tasks, and their frames, alive until the loop itself is collected.
+  And :meth:`asyncio.all_tasks` reports nothing for a closed loop, so a
+  teardown check like ``assert not asyncio.all_tasks(loop)`` no longer detects
+  a leaked task after ``close()``; the close-time report is what reports
+  those.
   (Contributed by Rajendra Rao in :gh:`91887`.)
 
-* The async-aware sampling profiler and the external inspection helpers now
-  report one entry per event loop, carrying the thread ID of the thread that
-  owns that loop's task registry, instead of one entry per thread plus the
-  interpreter's fallback list.
+* The async-aware sampling profiler reports one entry per event loop, carrying
+  the native thread ID of the thread that most recently registered a task on
+  that loop, instead of one entry per thread plus the interpreter's fallback
+  list.
   (Contributed by Rajendra Rao in :gh:`91887`.)
 
 

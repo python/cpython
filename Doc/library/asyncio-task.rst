@@ -1243,7 +1243,14 @@ Introspection
    If *loop* is ``None``, :func:`get_running_loop` is used for getting
    current loop.
 
+   A loop that has been closed owns no tasks, so this returns an empty set for
+   it.
+
    .. versionadded:: 3.7
+
+   .. versionchanged:: 3.16
+      Tasks are tracked per event loop rather than per thread, and a closed
+      loop reports nothing.
 
 
 .. function:: iscoroutine(obj)

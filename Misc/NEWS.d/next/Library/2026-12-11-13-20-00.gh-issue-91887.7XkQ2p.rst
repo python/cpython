@@ -4,11 +4,13 @@ per-thread list. A task that is only referenced by its loop can no longer be
 collected while it is still pending, and closing the loop releases the tasks
 it still owns.
 
-Two visible consequences. The "Task was destroyed but it is pending!" message
-is now reported when the loop is closed, for every task the loop still owns,
-whether or not other code holds a reference to that task; it is no longer
-reported by the garbage collector at deallocation. And :func:`asyncio.all_tasks`
-reports nothing for a closed loop, because the loop no longer owns any task.
+Two visible consequences. For a task registered with a
+:class:`asyncio.BaseEventLoop`, the "Task was destroyed but it is pending!"
+message is now reported when the loop is closed, for every task the loop still
+owns, whether or not other code holds a reference to that task; a task owned by
+another loop implementation, or one only in the module's weak set, is still
+reported when the task is deallocated. And :func:`asyncio.all_tasks` reports
+nothing for a closed loop, because the loop no longer owns any task.
 The private debug section
 ``_Py_AsyncioModuleDebugOffsets`` now publishes the per-loop task registries
 instead of the per-thread task lists; the async-aware sampling profiler walks
