@@ -3193,7 +3193,7 @@ finally:
  * a long tp_dealloc chain while that margin is still high, so on these
  * platforms the nesting depth of GC deallocations is also bounded by an
  * explicit counter, as the trashcan did up to Python 3.12. */
-#ifdef __wasm32__
+#ifdef __wasm__
 #define TRASH_NESTING(tstate) (((_PyThreadStateImpl *)(tstate))->trash_dealloc_nesting)
 /* Node/browser stacks are shallow; each tp_dealloc may use several frames. */
 #define _PY_TRASHCAN_UNWIND_LEVEL 25
@@ -3230,7 +3230,7 @@ _PyTrash_thread_deposit_object(PyThreadState *tstate, PyObject *op)
 void
 _PyTrash_thread_destroy_chain(PyThreadState *tstate)
 {
-#ifdef __wasm32__
+#ifdef __wasm__
     TRASH_NESTING(tstate)++;
 #endif
     while (tstate->delete_later) {
@@ -3262,7 +3262,7 @@ _PyTrash_thread_destroy_chain(PyThreadState *tstate)
         _PyReftracerTrack(op, PyRefTracer_DESTROY);
         (*dealloc)(op);
     }
-#ifdef __wasm32__
+#ifdef __wasm__
     assert(TRASH_NESTING(tstate) > 0);
     TRASH_NESTING(tstate)--;
 #endif
@@ -3337,7 +3337,7 @@ py_dealloc(PyObject *op)
     if (gc_flag) {
         tstate = _PyThreadState_GET();
         margin = _Py_RecursionLimit_GetMargin(tstate);
-#ifdef __wasm32__
+#ifdef __wasm__
         if (TRASH_NESTING(tstate) >= _PY_TRASHCAN_UNWIND_LEVEL) {
             _PyTrash_thread_deposit_object(tstate, (PyObject *)op);
             return;
@@ -3347,7 +3347,7 @@ py_dealloc(PyObject *op)
             _PyTrash_thread_deposit_object(tstate, (PyObject *)op);
             return;
         }
-#ifdef __wasm32__
+#ifdef __wasm__
         TRASH_NESTING(tstate)++;
 #endif
     }
@@ -3374,7 +3374,7 @@ py_dealloc(PyObject *op)
     _PyReftracerTrack(op, PyRefTracer_DESTROY);
     (*dealloc)(op);
 
-#ifdef __wasm32__
+#ifdef __wasm__
     if (gc_flag) {
         assert(TRASH_NESTING(tstate) > 0);
         TRASH_NESTING(tstate)--;
@@ -3404,7 +3404,7 @@ py_dealloc(PyObject *op)
     Py_DECREF(type);
 #endif
     if (gc_flag && tstate->delete_later && margin >= 4) {
-#ifdef __wasm32__
+#ifdef __wasm__
         if (TRASH_NESTING(tstate) == 0) {
             _PyTrash_thread_destroy_chain(tstate);
         }

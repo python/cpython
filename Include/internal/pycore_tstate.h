@@ -48,7 +48,7 @@ typedef struct _PyThreadStateImpl {
     uintptr_t c_stack_init_base;
     uintptr_t c_stack_init_top;
 
-#ifdef __wasm32__
+#ifdef __wasm__
     /* Depth of nested GC deallocations for trashcan on WASM (see py_dealloc). */
     uint16_t trash_dealloc_nesting;
 #endif
