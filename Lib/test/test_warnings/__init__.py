@@ -2257,17 +2257,20 @@ class DeprecatedTests(PyPublicAPITests):
 from warnings import deprecated
 
 @deprecated("good as gone", skip_file_prefixes=(__file__,))
-def nested_func() -> Outer:
+def nested_func():
     pass
+
+def caller():
+    nested_func()
 """
         mod = types.ModuleType("mod")
         mod.__file__ = "/fictional/path/my_test_file.py"
-        exec(code, mod.__dict__)
+        exec(compile(code, mod.__file__, "exec"), mod.__dict__)
 
         with py_warnings.catch_warnings(record=True) as record:
             py_warnings.simplefilter("always")
             lineno_expected = sys._getframe().f_lineno + 1  # next line
-            mod.nested_func()
+            mod.caller()
 
         assert (record[0].filename, record[0].lineno) == (__file__, lineno_expected)
 
