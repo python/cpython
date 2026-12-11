@@ -1,0 +1,3 @@
+Fix :c:func:`PyLong_FromString` not setting *\*pend* on some errors, such as an
+invalid *base* or exceeding the :ref:`integer string conversion length limit
+<int_max_str_digits>`. It now points to the start of the string in these cases.
