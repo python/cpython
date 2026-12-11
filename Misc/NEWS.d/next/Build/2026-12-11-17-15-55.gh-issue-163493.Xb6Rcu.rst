@@ -1,0 +1,3 @@
+Set ``CCSHARED`` to ``-fPIC`` on QNX, so C extensions built through
+``sysconfig`` (for example by setuptools) are compiled as position-independent
+code and link into shared objects.
