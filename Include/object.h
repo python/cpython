@@ -314,6 +314,7 @@ PyAPI_DATA(PyTypeObject) PyBool_Type;
 #define PySuper_Type (*(PyTypeObject*)Py_GetConstantBorrowed(Py_CONSTANT_Super_Type))
 #define PyLong_Type (*(PyTypeObject*)Py_GetConstantBorrowed(Py_CONSTANT_Long_Type))
 #define PyBool_Type (*(PyTypeObject*)Py_GetConstantBorrowed(Py_CONSTANT_Bool_Type))
+#define PyMethod_Type (*(PyTypeObject*)Py_GetConstantBorrowed(Py_CONSTANT_Method_Type))
 #endif
 
 

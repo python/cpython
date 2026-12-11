@@ -17,11 +17,7 @@ typedef struct {
     vectorcallfunc vectorcall;
 } PyMethodObject;
 
-#if !defined(Py_LIMITED_API) || Py_LIMITED_API+0 < _Py_PACK_VERSION(3, 16)
 PyAPI_DATA(PyTypeObject) PyMethod_Type;
-#else
-#define PyMethod_Type (*(PyTypeObject*)Py_GetConstantBorrowed(Py_CONSTANT_Method_Type))
-#endif
 
 #define PyMethod_Check(op) Py_IS_TYPE((op), &PyMethod_Type)
 
