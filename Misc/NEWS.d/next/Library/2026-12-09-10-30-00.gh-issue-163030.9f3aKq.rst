@@ -1,3 +1,1 @@
-Clamp the result of :func:`statistics.correlation` to the range [-1, 1].
-Floating-point rounding could return a value one ulp outside the documented
-range for nearly collinear inputs.
+Clamp the result of :func:`statistics.correlation` to the range ``[-1, 1]``.
