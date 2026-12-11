@@ -384,6 +384,26 @@ class SelectorEventLoopUnixSocketTests(test_utils.TestCase):
                 'ssl_handshake_timeout is only meaningful with ssl'):
             self.loop.run_until_complete(coro)
 
+    def check_ssl_timeouts_rejected(self, connect):
+        for name in ('ssl_handshake_timeout', 'ssl_shutdown_timeout'):
+            for timeout in (0, -1, float('nan')):
+                with self.subTest(name=name, timeout=timeout):
+                    with self.assertRaisesRegex(
+                            ValueError, f'{name} should be a positive number'):
+                        self.loop.run_until_complete(
+                            connect(**{name: timeout}))
+
+    def test_create_unix_server_ssl_timeout_not_positive(self):
+        self.check_ssl_timeouts_rejected(
+            lambda **kw: self.loop.create_unix_server(
+                lambda: None, path='spam', ssl=mock.Mock(), **kw))
+
+    def test_create_unix_connection_ssl_timeout_not_positive(self):
+        self.check_ssl_timeouts_rejected(
+            lambda **kw: self.loop.create_unix_connection(
+                lambda: None, path=os.devnull, ssl=True,
+                server_hostname='spam', **kw))
+
     def test_create_unix_connection_path_inetsock(self):
         sock = socket.socket()
         with sock:
