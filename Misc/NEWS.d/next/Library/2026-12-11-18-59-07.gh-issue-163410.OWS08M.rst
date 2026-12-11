@@ -1,0 +1,4 @@
+Fix an out-of-bounds write in :mod:`ctypes` on platforms where libffi stores
+trampoline-table pointers in the closure itself, such as macOS on Apple
+silicon. The allocation that initializes libffi's closure allocator was too
+small to hold an ``ffi_closure``.
