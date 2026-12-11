@@ -78,14 +78,22 @@ and a piece of C code describing its semantics:
 
 ```
   file:
-    (definition | family | pseudo)+
+    (definition | family | pseudo | label)+
 
   definition:
-    "inst" "(" NAME "," stack_effect ")" "{" C-code "}"
+    annotation* "inst" "(" NAME "," stack_effect ")" "{" C-code "}"
     |
-    "op" "(" NAME "," stack_effect ")" "{" C-code "}"
+    annotation* "op" "(" NAME "," stack_effect ")" "{" C-code "}"
     |
     "macro" "(" NAME ")" "=" uop ("+" uop)* ";"
+
+  annotation:
+    "specializing" | "override" | "register" | "replaced"
+    | "pure" | "tier1" | "tier2" | "no_save_ip"
+    | "replicate" "(" [INTEGER ":"] INTEGER ")"
+
+  label:
+    ["spilled"] "label" "(" NAME ")" "{" C-code "}"
 
   stack_effect:
     "(" [inputs] "--" [outputs] ")"
@@ -97,19 +105,16 @@ and a piece of C code describing its semantics:
     output ("," output)*
 
   input:
-    object | stream | array
+    stream | object | array
 
   output:
     object | array
 
   uop:
-    NAME | stream
+    NAME | NAME "/" ["-"] INTEGER
 
   object:
-    NAME [":" type] [ "if" "(" C-expression ")" ]
-
-  type:
-    NAME ["*"]
+    NAME
 
   stream:
     NAME "/" size
@@ -121,13 +126,18 @@ and a piece of C code describing its semantics:
     object "[" C-expression "]"
 
   family:
-    "family" "(" NAME ")" = "{" NAME ("," NAME)+ [","] "}" ";"
+    "family" "(" NAME ["," (NAME | INTEGER)] ")" "=" "{" NAME ("," NAME)* [","] "}" ";"
 
   pseudo:
-    "pseudo" "(" NAME "," stack_effect ["," "(" flags ")"]")" = "{" NAME ("," NAME)+ [","] "}" ";"
+    "pseudo" "(" NAME "," stack_effect ["," "(" flags ")"] ")" "=" members ";"
+
+  members:
+    "{" NAME ("," NAME)* [","] "}"
+    |
+    "[" NAME ("," NAME)* [","] "]"
 
   flags:
-    flag ("|" flag)*
+    flag ("," flag)* [","]
 
   flag:
     HAS_ARG | HAS_DEOPT | etc..
@@ -138,19 +148,16 @@ The following definitions may occur:
 * `inst`: A normal instruction, as previously defined by `TARGET(NAME)` in `ceval.c`.
 * `op`: A part instruction from which macros can be constructed.
 * `macro`: A bytecode instruction constructed from ops and cache effects.
+* `label`: A jump target label defined for error handling or shared control flow.
+  Prefixing with `spilled` indicates that the stack pointer is spilled to the
+  frame on entry.
 
 `NAME` can be any ASCII identifier that is a C identifier and not a C or Python keyword.
 `foo_1` is legal. `$` is not legal, nor is `struct` or `class`.
 
-The optional `type` in an `object` is the C type. It defaults to `PyObject *`.
 The objects before the "--" are the objects on top of the stack at the start of
 the instruction. Those after the "--" are the objects on top of the stack at the
 end of the instruction.
-
-
-An `inst` without `stack_effect` is a transitional form to allow the original C code
-definitions to be copied. It lacks information to generate anything other than the
-interpreter, but is useful for initial porting of code.
 
 Stack effect names may be `unused`, indicating the space is to be reserved
 but no use of it will be made in the instruction definition.
@@ -168,18 +175,20 @@ The name `oparg` is pre-defined as a 32 bit value fetched from the instruction s
 
 ### Special instruction annotations
 
-Instruction headers may be prefixed by one or more annotations. The non-exhaustive
-list of annotations and their meanings are as follows:
+Instruction headers may be prefixed by one or more annotations. The supported
+annotations and their meanings are as follows:
 
 * `override`. For external use by other interpreter definitions to override the current
    instruction definition.
 * `pure`. This instruction has no side effects.
-* `tierN`. This instruction is only used by the tier N interpreter.
+* `tier1`. This instruction is only used by the tier 1 interpreter.
+* `tier2`. This instruction is only used by the tier 2 interpreter.
 * `specializing`. A prefix for an instructions related to adaptive interpreter.
 * `replaced`. This instruction will be replaced in the final bytecode by its directed
    version (either forward or backward).
 * `register`. Currently does nothing.
-* `replicate(N)`. Replicate the instruction N times to store the oparg "inside" the instruction.
+* `replicate(N)` or `replicate(M:N)`. Replicate the instruction for indices `0` to
+  `N - 1` (or `M` to `N - 1`) to store the oparg "inside" the instruction.
 * `no_save_ip`. This instruction does not affect the instruction pointer.
 
 ### Special functions/macros
@@ -189,10 +198,17 @@ part of the DSL.
 
 Those include:
 
-* `DEOPT_IF(cond, instruction)`. Deoptimize if `cond` is met.
+* `DEOPT_IF(cond)`. Deoptimize if `cond` is met.
+* `EXIT_IF(cond)`. Side-exit from tier 2 execution if `cond` is met (behaves like
+  `DEOPT_IF(cond)` in tier 1).
 * `ERROR_IF(cond)`. Jump to error handler if `cond` is true.
+* `ERROR_NO_POP()`. Jump to error handler without popping inputs.
 * `DECREF_INPUTS()`. Generate `Py_DECREF()` calls for the input stack effects.
+* `DEAD(name)`. Mark input variable `name` as dead so it will not be decrefed.
+* `INPUTS_DEAD()`. Mark all input variables as dead.
 * `SYNC_SP()`. Synchronizes the physical stack pointer with the stack effects.
+* `SAVE_STACK()`. Flush and save the stack pointer to the frame.
+* `RELOAD_STACK()`. Reload the stack pointer from the frame.
 * `INSTRUCTION_SIZE`. Replaced with the size of the instruction which is equal
 to `1 + INLINE_CACHE_ENTRIES`.
 
@@ -388,7 +404,7 @@ A _pseudo instruction_ is used by the bytecode compiler to represent a set of po
 
 Example: `JUMP` may expand to `JUMP_FORWARD` or `JUMP_BACKWARD`:
 ```C
-    pseudo(JUMP) = { JUMP_FORWARD, JUMP_BACKWARD };
+    pseudo(JUMP, (--)) = { JUMP_FORWARD, JUMP_BACKWARD };
 ```
 
 
