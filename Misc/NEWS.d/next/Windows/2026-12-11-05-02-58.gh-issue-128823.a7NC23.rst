@@ -1,0 +1,3 @@
+Python no longer warns "Failed to find real location" at startup when it
+is installed on a volume that cannot report its final path, such as an
+ImDisk RAM disk.

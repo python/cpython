@@ -212,6 +212,52 @@ class MockGetPathTests(unittest.TestCase):
         actual = getpath(ns, expected)
         self.assertEqual(expected, actual)
 
+    def _unresolvable_win32(self, winerror):
+        ns = MockNTNamespace(
+            argv0=r"R:\Python\python.exe",
+            real_executable=r"R:\Python\python.exe",
+        )
+        ns.add_known_xfile(r"R:\Python\python.exe")
+        ns.add_known_file(r"R:\Python\Lib\os.py")
+        ns.add_known_dir(r"R:\Python\DLLs")
+
+        def realpath(path):
+            err = OSError(22, "realpath failed", path)
+            err.winerror = winerror
+            raise err
+
+        ns["realpath"] = realpath
+        expected = dict(
+            executable=r"R:\Python\python.exe",
+            base_executable=r"R:\Python\python.exe",
+            prefix=r"R:\Python",
+            exec_prefix=r"R:\Python",
+            module_search_paths_set=1,
+            module_search_paths=[
+                r"R:\Python\python98.zip",
+                r"R:\Python\DLLs",
+                r"R:\Python\Lib",
+                r"R:\Python",
+            ],
+        )
+        actual = getpath(ns, expected)
+        self.assertEqual(expected, actual)
+        return ns._warnings
+
+    def test_unresolvable_volume_win32(self):
+        "Test an install on a volume that cannot report its final path."
+        # GetFinalPathNameByHandleW fails with ERROR_INVALID_FUNCTION on
+        # volumes not created through the Mount Manager (gh-128823).
+        self.assertEqual(self._unresolvable_win32(winerror=1), [])
+
+    def test_unresolvable_executable_win32(self):
+        "Test that other realpath failures still warn on Windows."
+        # ERROR_ACCESS_DENIED
+        self.assertEqual(
+            self._unresolvable_win32(winerror=5),
+            [r"Failed to find real location of R:\Python\python.exe"],
+        )
+
     def test_buildtree_pythonhome_win32(self):
         "Test an out-of-build-tree layout on Windows with PYTHONHOME override."
         ns = MockNTNamespace(
