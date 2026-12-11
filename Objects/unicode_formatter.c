@@ -687,6 +687,7 @@ typedef struct {
    calc_number_widths() for details */
 typedef struct {
     Py_ssize_t n_lpadding;
+    Py_ssize_t n_prefix;
     Py_ssize_t n_spadding;
     Py_ssize_t n_rpadding;
     char sign;
@@ -755,7 +756,7 @@ parse_number(PyObject *s, Py_ssize_t pos, Py_ssize_t end,
    and more efficient enough to justify a little obfuscation?
    Return -1 on error. */
 static Py_ssize_t
-calc_number_widths(NumberFieldWidths *spec,
+calc_number_widths(NumberFieldWidths *spec, Py_ssize_t n_prefix,
                    Py_UCS4 sign_char, Py_ssize_t n_start,
                    Py_ssize_t n_end, Py_ssize_t n_remainder, Py_ssize_t n_frac,
                    int has_decimal, const LocaleInfo *locale,
@@ -766,6 +767,7 @@ calc_number_widths(NumberFieldWidths *spec,
 
     spec->n_digits = n_end - n_start - n_frac - n_remainder - (has_decimal?1:0);
     spec->n_lpadding = 0;
+    spec->n_prefix = n_prefix;
     spec->n_decimal = has_decimal ? PyUnicode_GET_LENGTH(locale->decimal_point) : 0;
     spec->n_remainder = n_remainder;
     spec->n_frac = n_frac;
@@ -829,7 +831,7 @@ calc_number_widths(NumberFieldWidths *spec,
     }
 
     /* The number of chars used for non-digits and non-padding. */
-    n_non_digit_non_padding = spec->n_sign + spec->n_decimal +
+    n_non_digit_non_padding = spec->n_sign + spec->n_prefix + spec->n_decimal +
         + spec->n_frac + spec->n_remainder;
 
     /* min_width can go negative, that's okay. format->width == -1 means
@@ -895,7 +897,7 @@ calc_number_widths(NumberFieldWidths *spec,
         *maxchar = Py_MAX(*maxchar, point_maxchar);
     }
 
-    return spec->n_lpadding + spec->n_sign +
+    return spec->n_lpadding + spec->n_sign + spec->n_prefix +
         spec->n_spadding + spec->n_grouped_digits + spec->n_decimal +
         spec->n_grouped_frac_digits + spec->n_remainder + spec->n_rpadding;
 }
@@ -924,6 +926,21 @@ fill_number(_PyUnicodeWriter *writer, const NumberFieldWidths *spec,
     if (spec->n_sign == 1) {
         PyUnicode_WRITE(kind, data, writer->pos, spec->sign);
         writer->pos++;
+    }
+    if (spec->n_prefix) {
+        _PyUnicode_FastCopyCharacters(writer->buffer, writer->pos,
+                                      prefix, p_start,
+                                      spec->n_prefix);
+        if (toupper) {
+            Py_ssize_t t;
+            for (t = 0; t < spec->n_prefix; t++) {
+                Py_UCS4 c = PyUnicode_READ(kind, data, writer->pos + t);
+                c = Py_TOUPPER(c);
+                assert (c <= 127);
+                PyUnicode_WRITE(kind, data, writer->pos + t, c);
+            }
+        }
+        writer->pos += spec->n_prefix;
     }
     if (spec->n_spadding) {
         _PyUnicode_FastFill(writer->buffer,
@@ -1191,6 +1208,7 @@ format_long_internal(PyObject *value, const InternalFormatSpec *format,
                                   string */
     Py_ssize_t n_remainder = 0; /* Used only for 'c' formatting, which
                                    produces non-digits */
+    Py_ssize_t n_prefix = 0;   /* Count of prefix chars, (e.g., '0x') */
     Py_ssize_t n_total;
     Py_ssize_t prefix = 0;
     NumberFieldWidths spec;
@@ -1267,13 +1285,22 @@ format_long_internal(PyObject *value, const InternalFormatSpec *format,
         switch (format->type) {
         case 'b':
             base = 2;
+            if (format->alternate) {
+                leading_chars_to_skip = 2; /* 0b */
+            }
             break;
         case 'o':
             base = 8;
+            if (format->alternate) {
+                leading_chars_to_skip = 2; /* 0o */
+            }
             break;
         case 'x':
         case 'X':
             base = 16;
+            if (format->alternate) {
+                leading_chars_to_skip = 2; /* 0x */
+            }
             break;
         default:  /* shouldn't be needed, but stops a compiler warning */
         case 'd':
@@ -1290,6 +1317,11 @@ format_long_internal(PyObject *value, const InternalFormatSpec *format,
             /* Fast path */
             return _PyLong_FormatWriter(writer, value, base, format->alternate);
         }
+
+        /* The number of prefix chars is the same as the leading
+           chars to skip */
+        if (format->alternate)
+            n_prefix = leading_chars_to_skip;
 
         /* Do the hard part, converting to a string in a given base */
         tmp = _PyLong_Format(value, base, format->alternate);
@@ -1321,7 +1353,7 @@ format_long_internal(PyObject *value, const InternalFormatSpec *format,
         goto done;
 
     /* Calculate how much memory we'll need. */
-    n_total = calc_number_widths(&spec, sign_char, inumeric_chars,
+    n_total = calc_number_widths(&spec, n_prefix, sign_char, inumeric_chars,
                                  inumeric_chars + n_digits, n_remainder, 0, 0,
                                  &locale, format, &maxchar);
     if (n_total == -1) {
@@ -1476,7 +1508,7 @@ format_float_internal(PyObject *value,
         goto done;
 
     /* Calculate how much memory we'll need. */
-    n_total = calc_number_widths(&spec, sign_char, index,
+    n_total = calc_number_widths(&spec, 0, sign_char, index,
                                  index + n_digits, n_remainder, n_frac,
                                  has_decimal, &locale, format, &maxchar);
     if (n_total == -1) {
@@ -1667,7 +1699,7 @@ format_complex_internal(PyObject *value,
     tmp_format.width = -1;
 
     /* Calculate how much memory we'll need. */
-    n_re_total = calc_number_widths(&re_spec, re_sign_char,
+    n_re_total = calc_number_widths(&re_spec, 0, re_sign_char,
                                     i_re, i_re + n_re_digits, n_re_remainder,
                                     n_re_frac, re_has_decimal, &locale,
                                     &tmp_format, &maxchar);
@@ -1680,7 +1712,7 @@ format_complex_internal(PyObject *value,
      * requested by the original format. */
     if (!skip_re)
         tmp_format.sign = '+';
-    n_im_total = calc_number_widths(&im_spec, im_sign_char,
+    n_im_total = calc_number_widths(&im_spec, 0, im_sign_char,
                                     i_im, i_im + n_im_digits, n_im_remainder,
                                     n_im_frac, im_has_decimal, &locale,
                                     &tmp_format, &maxchar);
