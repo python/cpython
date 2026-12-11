@@ -3746,6 +3746,125 @@ class ForkTests(test_utils.TestCase):
             loop.run_until_complete(task)
 
 
+class IssueScenarioTests(test_utils.TestCase):
+    # gh-91887: the three shapes from the issue. In each one the only reference
+    # to a pending task is the one asyncio itself keeps, so on a build where
+    # that reference is a weak set the collector tears the task down mid-flight:
+    # the coroutine is closed, its finally blocks run at a random point, and the
+    # "destroyed but it is pending" report arrives then instead of at close.
+    # Each test builds the task inside a function of its own, so no reference of
+    # the test's is left holding it while gc runs.
+
+    def _loop_with_handler(self, reported):
+        loop = asyncio.new_event_loop()
+        self.addCleanup(loop.close)
+        loop.set_exception_handler(lambda loop, ctx: reported.append(ctx))
+        return loop
+
+    def _assert_untouched_by_gc(self, ref, cleanup):
+        for _ in range(3):
+            gc.collect()
+        task = ref()
+        self.assertIsNotNone(
+            task, 'the pending task was collected while it was still running')
+        self.assertEqual(cleanup, [],
+                         'the pending task was torn down while it was running')
+        self.assertFalse(task.done())
+        self.assertIsNotNone(task.get_coro().cr_frame,
+                             'the coroutine was closed')
+
+    def test_shielded_task_with_no_outside_reference(self):
+        reported = []
+        cleanup = []
+        loop = self._loop_with_handler(reported)
+
+        async def body():
+            try:
+                # The shield's inner future has no reference outside this task.
+                await asyncio.shield(loop.create_future())
+            finally:
+                cleanup.append('body')
+
+        def make():
+            task = loop.create_task(body())
+            loop.run_until_complete(asyncio.sleep(0))
+            loop.run_until_complete(asyncio.sleep(0))
+            return weakref.ref(task)
+
+        ref = make()
+        self._assert_untouched_by_gc(ref, cleanup)
+        self.assertEqual(reported, [], 'reported before the loop was closed')
+        loop.close()
+        self.assertEqual(len(reported), 1, reported)
+        self.assertIn('destroyed but it is pending',
+                      reported[0].get('message', ''))
+        self.assertEqual(cleanup, [])
+
+    def test_gather_sibling_with_no_outside_reference(self):
+        reported = []
+        cleanup = []
+        loop = self._loop_with_handler(reported)
+
+        async def bad():
+            await asyncio.sleep(0)
+            raise ValueError
+
+        async def slow():
+            try:
+                await loop.create_future()
+            finally:
+                cleanup.append('slow')
+
+        async def main():
+            # return_exceptions=False: the gather completes with the error and
+            # the sibling it started is left with no reference outside the loop.
+            try:
+                await asyncio.gather(bad(), slow())
+            except ValueError:
+                pass
+
+        def make():
+            loop.run_until_complete(main())
+            (sibling,) = asyncio.all_tasks(loop)
+            return weakref.ref(sibling)
+
+        ref = make()
+        self._assert_untouched_by_gc(ref, cleanup)
+        loop.close()
+        # gather disables the destroy-pending message for the tasks it starts
+        # itself (tasks.py, "the caller can't control it"), so the task is
+        # released at close without a report.
+        self.assertEqual(reported, [])
+
+    def test_read_with_no_reference_to_the_reader(self):
+        reported = []
+        cleanup = []
+        loop = self._loop_with_handler(reported)
+
+        async def body():
+            # The reader is reachable only from this task's own frame.
+            reader = asyncio.StreamReader()
+            try:
+                await reader.read(10)
+            finally:
+                cleanup.append('body')
+
+        def make():
+            task = loop.create_task(body())
+            loop.run_until_complete(asyncio.sleep(0))
+            loop.run_until_complete(asyncio.sleep(0))
+            return weakref.ref(task)
+
+        ref = make()
+        self._assert_untouched_by_gc(ref, cleanup)
+        self.assertEqual(reported, [], 'reported before the loop was closed')
+        loop.close()
+        self.assertEqual(len(reported), 1, reported)
+        self.assertIn('destroyed but it is pending',
+                      reported[0].get('message', ''))
+        self.assertEqual(cleanup, [])
+
+
 class MixedRegistrationTests(test_utils.TestCase):
     # gh-91887: a task registered through the C path and a task registered
     # through the private Python path are both owned by the loop, both appear in
