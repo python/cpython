@@ -230,7 +230,7 @@ class BaseXYTestCase(unittest.TestCase):
         self.assertEqual(urlsafe_b64encode(b'\xfb\xff\xbf', padded=False),
                          b'-_-_')
 
-    def _common_test_wrapcol(self, func, data):
+    def _common_test_wrapcol(self, func, data, decoder=None):
         eq = self.assertEqual
         expected = func(data)
         eq(func(data, wrapcol=0), expected)
@@ -238,6 +238,13 @@ class BaseXYTestCase(unittest.TestCase):
         eq(func(b'', wrapcol=0), func(b''))
         eq(func(b'', wrapcol=1), func(b''))
         eq(func(data, wrapcol=sys.maxsize), expected)
+        if decoder is not None:
+            # Whatever wrapcol produces must be readable by the matching
+            # decoder with its default arguments.
+            for wrapcol in (1, 2, 3, 4, 5, 8, 80):
+                with self.subTest(wrapcol=wrapcol):
+                    eq(decoder(func(data, wrapcol=wrapcol)), data)
+            eq(decoder(func(b'', wrapcol=1)), b'')
         if check_impl_detail():
             eq(func(data, wrapcol=sys.maxsize*2), expected)
             with self.assertRaises(OverflowError):
@@ -255,7 +262,7 @@ class BaseXYTestCase(unittest.TestCase):
     def test_b64encode_wrapcol(self):
         eq = self.assertEqual
         b = b'www.python.org'
-        self._common_test_wrapcol(base64.b64encode, b)
+        self._common_test_wrapcol(base64.b64encode, b, base64.b64decode)
         eq(base64.b64encode(b, wrapcol=8), b'd3d3LnB5\ndGhvbi5v\ncmc=')
         eq(base64.b64encode(b, wrapcol=11), b'd3d3LnB5\ndGhvbi5v\ncmc=')
         eq(base64.b64encode(b, wrapcol=1), b'd3d3\nLnB5\ndGhv\nbi5v\ncmc=')
@@ -553,7 +560,7 @@ class BaseXYTestCase(unittest.TestCase):
     def test_b32encode_wrapcol(self):
         eq = self.assertEqual
         b = b'www.python.org'
-        self._common_test_wrapcol(base64.b32encode, b)
+        self._common_test_wrapcol(base64.b32encode, b, base64.b32decode)
         eq(base64.b32encode(b, wrapcol=16), b'O53XOLTQPF2GQ33O\nFZXXEZY=')
         eq(base64.b32encode(b, wrapcol=23), b'O53XOLTQPF2GQ33O\nFZXXEZY=')
         eq(base64.b32encode(b, wrapcol=1), b'O53XOLTQ\nPF2GQ33O\nFZXXEZY=')
@@ -736,7 +743,8 @@ class BaseXYTestCase(unittest.TestCase):
     def test_b32hexencode_wrapcol(self):
         eq = self.assertEqual
         b = b'www.python.org'
-        self._common_test_wrapcol(base64.b32hexencode, b)
+        self._common_test_wrapcol(base64.b32hexencode, b,
+                                  base64.b32hexdecode)
         eq(base64.b32hexencode(b, wrapcol=16), b'ETRNEBJGF5Q6GRRE\n5PNN4PO=')
         eq(base64.b32hexencode(b, wrapcol=23), b'ETRNEBJGF5Q6GRRE\n5PNN4PO=')
         eq(base64.b32hexencode(b, wrapcol=1), b'ETRNEBJG\nF5Q6GRRE\n5PNN4PO=')
@@ -861,7 +869,7 @@ class BaseXYTestCase(unittest.TestCase):
     def test_b16encode_wrapcol(self):
         eq = self.assertEqual
         b = b'\x01\x02\xab\xcd\xef'
-        self._common_test_wrapcol(base64.b16encode, b)
+        self._common_test_wrapcol(base64.b16encode, b, base64.b16decode)
         eq(base64.b16encode(b, wrapcol=4), b'0102\nABCD\nEF')
         eq(base64.b16encode(b, wrapcol=5), b'0102\nABCD\nEF')
         eq(base64.b16encode(b, wrapcol=1), b'01\n02\nAB\nCD\nEF')
@@ -958,7 +966,7 @@ class BaseXYTestCase(unittest.TestCase):
     def test_a85encode_wrapcol(self):
         eq = self.assertEqual
         b = b'www.python.org'
-        self._common_test_wrapcol(base64.a85encode, b)
+        self._common_test_wrapcol(base64.a85encode, b, base64.a85decode)
         eq(base64.a85encode(b, wrapcol=7), b'GB\\6`E-\nZP=Df.1\nGEb>')
         eq(base64.a85encode(b"\0\0\0\0www.python.org", wrapcol=7),
            b'zGB\\6`E\n-ZP=Df.\n1GEb>')
@@ -1014,7 +1022,7 @@ class BaseXYTestCase(unittest.TestCase):
     def test_b85encode_wrapcol(self):
         eq = self.assertEqual
         b = b'www.python.org'
-        self._common_test_wrapcol(base64.b85encode, b)
+        self._common_test_wrapcol(base64.b85encode, b, base64.b85decode)
         eq(base64.b85encode(b, wrapcol=10), b'cXxL#aCvlS\nZ*DGca%T')
         eq(base64.b85encode(b, wrapcol=14), b'cXxL#aCvlS\nZ*DGca%T')
         eq(base64.b85encode(b, wrapcol=1), b'cXxL#\naCvlS\nZ*DGc\na%T')
@@ -1057,7 +1065,7 @@ class BaseXYTestCase(unittest.TestCase):
     def test_z85encode_wrapcol(self):
         eq = self.assertEqual
         b = b'www.python.org'
-        self._common_test_wrapcol(base64.z85encode, b)
+        self._common_test_wrapcol(base64.z85encode, b, base64.z85decode)
         eq(base64.z85encode(b, wrapcol=10), b'CxXl-AcVLs\nz/dgCA+t')
         eq(base64.z85encode(b, wrapcol=14), b'CxXl-AcVLs\nz/dgCA+t')
         eq(base64.z85encode(b, wrapcol=1), b'CxXl-\nAcVLs\nz/dgC\nA+t')
@@ -1271,9 +1279,11 @@ class BaseXYTestCase(unittest.TestCase):
         self._common_test_ignorechars(base64.a85decode)
 
     def test_b85decode_errors(self):
-        illegal = list(range(33)) + \
-                  list(b'"\',./:[\\]') + \
-                  list(range(128, 256))
+        # b'\n' is ignored by default so that data produced by
+        # b85encode(..., wrapcol=N) can be decoded again.
+        illegal = [c for c in list(range(33)) +
+                   list(b'"\',./:[\\]') +
+                   list(range(128, 256)) if c != 0x0a]
         for c in illegal:
             b = bytes([c])
             with self.assertRaises(ValueError, msg=b):
@@ -1290,9 +1300,11 @@ class BaseXYTestCase(unittest.TestCase):
         self.assertRaises(ValueError, base64.b85decode, b'|NsC1')
 
     def test_z85decode_errors(self):
-        illegal = list(range(33)) + \
-                  list(b'"\',;_`|\\~') + \
-                  list(range(128, 256))
+        # b'\n' is ignored by default so that data produced by
+        # z85encode(..., wrapcol=N) can be decoded again.
+        illegal = [c for c in list(range(33)) +
+                   list(b'"\',;_`|\\~') +
+                   list(range(128, 256)) if c != 0x0a]
         for c in illegal:
             b = bytes([c])
             with self.assertRaises(ValueError, msg=b):

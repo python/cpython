@@ -232,7 +232,7 @@ def b32encode(s, *, padded=True, wrapcol=0):
     return binascii.b2a_base32(s, padded=padded, wrapcol=wrapcol)
 b32encode.__doc__ = _B32_ENCODE_DOCSTRING.format(encoding='base32')
 
-def b32decode(s, casefold=False, map01=None, *, padded=True, ignorechars=b'',
+def b32decode(s, casefold=False, map01=None, *, padded=True, ignorechars=b'\n',
               canonical=False):
     s = _bytes_from_decode_data(s)
     # Handle section 2.4 zero and one mapping.  The flag map01 will be either
@@ -253,7 +253,7 @@ def b32hexencode(s, *, padded=True, wrapcol=0):
                                alphabet=binascii.BASE32HEX_ALPHABET)
 b32hexencode.__doc__ = _B32_ENCODE_DOCSTRING.format(encoding='base32hex')
 
-def b32hexdecode(s, casefold=False, *, padded=True, ignorechars=b'',
+def b32hexdecode(s, casefold=False, *, padded=True, ignorechars=b'\n',
                  canonical=False):
     s = _bytes_from_decode_data(s)
     # base32hex does not have the 01 mapping
@@ -284,7 +284,7 @@ def b16encode(s, *, wrapcol=0):
     return binascii.hexlify(s, bytes_per_sep=-(wrapcol//2), sep=b'\n').upper()
 
 
-def b16decode(s, casefold=False, *, ignorechars=b''):
+def b16decode(s, casefold=False, *, ignorechars=b'\n'):
     """Decode the Base16 encoded bytes-like object or ASCII string s.
 
     Optional casefold is a flag specifying whether a lowercase alphabet is
@@ -372,7 +372,7 @@ def b85encode(b, pad=False, *, wrapcol=0):
     """
     return binascii.b2a_base85(b, wrapcol=wrapcol, pad=pad)
 
-def b85decode(b, *, ignorechars=b'', canonical=False):
+def b85decode(b, *, ignorechars=b'\n', canonical=False):
     """Decode the base85-encoded bytes-like object or ASCII string b
 
     If canonical is true, non-canonical encodings are rejected.
@@ -396,7 +396,7 @@ def z85encode(s, pad=False, *, wrapcol=0):
     return binascii.b2a_base85(s, wrapcol=wrapcol, pad=pad,
                                alphabet=binascii.Z85_ALPHABET)
 
-def z85decode(s, *, ignorechars=b'', canonical=False):
+def z85decode(s, *, ignorechars=b'\n', canonical=False):
     """Decode the z85-encoded bytes-like object or ASCII string b
 
     If canonical is true, non-canonical encodings are rejected.
