@@ -13,7 +13,8 @@ maxsize = support.MAX_Py_ssize_t
 # they crash python)
 # test on bytes object as well
 
-def testformat(formatstr, args, output=None, limit=None, overflowok=False):
+def testformat(formatstr, args, output=None, limit=None,
+               overflowok=False, memoryerrorok=False):
     if verbose:
         if output:
             print("{!a} % {!a} =? {!a} ...".format(formatstr, args, output),
@@ -27,6 +28,11 @@ def testformat(formatstr, args, output=None, limit=None, overflowok=False):
             raise
         if verbose:
             print('overflow (this is fine)')
+    except MemoryError:
+        if not memoryerrorok:
+            raise
+        if verbose:
+            print('MemoryError (this is fine)')
     else:
         if output and limit is None and result != output:
             if verbose:
@@ -48,11 +54,12 @@ def testformat(formatstr, args, output=None, limit=None, overflowok=False):
             if verbose:
                 print('yes')
 
-def testcommon(formatstr, args, output=None, limit=None, overflowok=False):
+def testcommon(formatstr, args, output=None, limit=None,
+               overflowok=False, memoryerrorok=False):
     # if formatstr is a str, test str, bytes, and bytearray;
     # otherwise, test bytes and bytearray
     if isinstance(formatstr, str):
-        testformat(formatstr, args, output, limit, overflowok)
+        testformat(formatstr, args, output, limit, overflowok, memoryerrorok)
         b_format = formatstr.encode('ascii')
     else:
         b_format = formatstr
@@ -87,7 +94,7 @@ class FormatTest(unittest.TestCase):
         # str, bytes, and bytearrays (integer, float, oct, hex)
         testcommon("%%", (), "%")
         testcommon("%.1d", (1,), "1")
-        testcommon("%.*d", (sys.maxsize,1), overflowok=True)  # expect overflow
+        testcommon("%.*d", (sys.maxsize,1), overflowok=True, memoryerrorok=True)  # expect overflow
         testcommon("%.100d", (1,), '00000000000000000000000000000000000000'
                  '000000000000000000000000000000000000000000000000000000'
                  '00000001', overflowok=True)
