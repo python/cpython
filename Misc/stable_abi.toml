@@ -770,6 +770,7 @@
     abi_only = true
 [data.PyExc_EnvironmentError]
     added = '3.2'
+    abi_only = true
 [data.PyExc_Exception]
     added = '3.2'
     abi_only = true
@@ -784,6 +785,7 @@
     abi_only = true
 [data.PyExc_IOError]
     added = '3.2'
+    abi_only = true
 [data.PyExc_ImportError]
     added = '3.2'
     abi_only = true

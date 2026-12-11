@@ -16,6 +16,7 @@ struct PyGetSetDef {
     void *closure;
 };
 
+#if !defined(Py_LIMITED_API) || Py_LIMITED_API+0 < _Py_PACK_VERSION(3, 16)
 PyAPI_DATA(PyTypeObject) PyClassMethodDescr_Type;
 PyAPI_DATA(PyTypeObject) PyGetSetDescr_Type;
 PyAPI_DATA(PyTypeObject) PyMemberDescr_Type;
@@ -23,6 +24,15 @@ PyAPI_DATA(PyTypeObject) PyMethodDescr_Type;
 PyAPI_DATA(PyTypeObject) PyWrapperDescr_Type;
 PyAPI_DATA(PyTypeObject) PyDictProxy_Type;
 PyAPI_DATA(PyTypeObject) PyProperty_Type;
+#else
+#define PyClassMethodDescr_Type (*(PyTypeObject*)Py_GetConstantBorrowed(Py_CONSTANT_ClassMethodDescr_Type))
+#define PyGetSetDescr_Type (*(PyTypeObject*)Py_GetConstantBorrowed(Py_CONSTANT_GetSetDescr_Type))
+#define PyMemberDescr_Type (*(PyTypeObject*)Py_GetConstantBorrowed(Py_CONSTANT_MemberDescr_Type))
+#define PyMethodDescr_Type (*(PyTypeObject*)Py_GetConstantBorrowed(Py_CONSTANT_MethodDescr_Type))
+#define PyWrapperDescr_Type (*(PyTypeObject*)Py_GetConstantBorrowed(Py_CONSTANT_WrapperDescr_Type))
+#define PyDictProxy_Type (*(PyTypeObject*)Py_GetConstantBorrowed(Py_CONSTANT_DictProxy_Type))
+#define PyProperty_Type (*(PyTypeObject*)Py_GetConstantBorrowed(Py_CONSTANT_Property_Type))
+#endif
 
 PyAPI_FUNC(PyObject *) PyDescr_NewMethod(PyTypeObject *, PyMethodDef *);
 PyAPI_FUNC(PyObject *) PyDescr_NewClassMethod(PyTypeObject *, PyMethodDef *);

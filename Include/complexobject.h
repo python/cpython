@@ -8,7 +8,11 @@ extern "C" {
 
 /* Complex object interface */
 
+#if !defined(Py_LIMITED_API) || Py_LIMITED_API+0 < _Py_PACK_VERSION(3, 16)
 PyAPI_DATA(PyTypeObject) PyComplex_Type;
+#else
+#define PyComplex_Type (*(PyTypeObject*)Py_GetConstantBorrowed(Py_CONSTANT_Complex_Type))
+#endif
 
 #define PyComplex_Check(op) PyObject_TypeCheck((op), &PyComplex_Type)
 #define PyComplex_CheckExact(op) Py_IS_TYPE((op), &PyComplex_Type)
