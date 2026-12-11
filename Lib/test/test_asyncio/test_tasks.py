@@ -11,6 +11,8 @@ import re
 import sys
 import traceback
 import types
+import os
+import threading
 import unittest
 import inspect
 from unittest import mock
@@ -3606,6 +3608,46 @@ class BaseTaskIntrospectionTests:
         loop = mock.Mock()
         self._unregister_task(task)
         self.assertEqual(self.all_tasks(loop), set())
+
+
+class OwnerThreadTests(test_utils.TestCase):
+    # gh-91887: the profiler reports the thread that most recently registered
+    # a task on the loop, which is the thread running the loop even when the
+    # loop was created on another thread. Driven through the public
+    # _remote_debugging entry point rather than a new accessor.
+
+    def test_loop_is_attributed_to_the_thread_running_it(self):
+        try:
+            import _remote_debugging
+        except ImportError:
+            self.skipTest('needs _remote_debugging')
+        if not hasattr(_remote_debugging, 'RemoteUnwinder'):
+            self.skipTest('needs RemoteUnwinder')
+
+        loop = asyncio.new_event_loop()          # created on this thread
+        result = {}
+        started = threading.Event()
+
+        def run():
+            async def main():
+                task = loop.create_task(asyncio.sleep(5))
+                infos = _remote_debugging.RemoteUnwinder(
+                    os.getpid()).get_all_awaited_by()
+                result['thread_ids'] = {i.thread_id for i in infos}
+                result['expected'] = threading.get_native_id()
+                task.cancel()
+                await asyncio.sleep(0)
+
+            loop.run_until_complete(main())
+
+        thread = threading.Thread(target=run)
+        thread.start()
+        started.set()
+        thread.join(30)
+        loop.close()
+
+        self.assertIn('expected', result)
+        self.assertIn(result['expected'], result['thread_ids'])
 
 
 class MixedRegistrationTests(test_utils.TestCase):
