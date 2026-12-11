@@ -4655,6 +4655,13 @@ listbuilder_resize(PyListBuilder *builder, Py_ssize_t new_size)
 
 
 int
+_PyListBuilder_Resize(PyListBuilder *builder, Py_ssize_t new_size)
+{
+    return listbuilder_resize(builder, new_size);
+}
+
+
+int
 PyListBuilder_AppendSteal(PyListBuilder *builder, PyObject *item)
 {
     assert(listbuilder_check_consistency(builder));
@@ -4719,6 +4726,13 @@ listbuilder_reset_size(PyListBuilder *builder, Py_ssize_t old_size)
         items[i] = NULL;
 #endif
     }
+}
+
+
+void
+_PyListBuilder_ResetSize(PyListBuilder *builder, Py_ssize_t old_size)
+{
+    listbuilder_reset_size(builder, old_size);
 }
 
 
