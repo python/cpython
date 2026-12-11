@@ -159,6 +159,14 @@ ascii_escape_unichar(Py_UCS4 c, unsigned char *output, Py_ssize_t chars)
     return chars;
 }
 
+#define ADD_MULTIPLE(a, n, b) do { \
+        if (b > (PY_SSIZE_T_MAX - a) / n) { \
+            PyErr_SetString(PyExc_OverflowError, "string is too long to escape"); \
+            return -1; \
+        } \
+        a += n * b; \
+    } while (0)
+
 static Py_ssize_t
 ascii_escape_size(const void *input, int kind, Py_ssize_t input_chars)
 {
@@ -188,19 +196,10 @@ ascii_escape_size(const void *input, int kind, Py_ssize_t input_chars)
         }
     }
 
-#define ADD_MULTIPLE(n, b) do { \
-        if (b > (PY_SSIZE_T_MAX - output_size) / n) { \
-            PyErr_SetString(PyExc_OverflowError, "string is too long to escape"); \
-            return -1; \
-        } \
-        output_size += n * b; \
-    } while (0)
-
-    ADD_MULTIPLE(1, input_chars);
-    ADD_MULTIPLE(1, n2);
-    ADD_MULTIPLE(5, n6);
-    ADD_MULTIPLE(11, n12);
-#undef ADD_MULTIPLE
+    ADD_MULTIPLE(output_size, 1, input_chars);
+    ADD_MULTIPLE(output_size, 1, n2);
+    ADD_MULTIPLE(output_size, 5, n6);
+    ADD_MULTIPLE(output_size, 11, n12);
     return output_size;
 }
 
@@ -313,18 +312,9 @@ escape_size(const void *input, int kind, Py_ssize_t input_chars)
         }
     }
 
-#define ADD_MULTIPLE(n, b) do { \
-        if (b > (PY_SSIZE_T_MAX - output_size) / n) { \
-            PyErr_SetString(PyExc_OverflowError, "string is too long to escape"); \
-            return -1; \
-        } \
-        output_size += n * b; \
-    } while (0)
-
-    ADD_MULTIPLE(1, input_chars);
-    ADD_MULTIPLE(1, n2);
-    ADD_MULTIPLE(5, n6);
-#undef ADD_MULTIPLE
+    ADD_MULTIPLE(output_size, 1, input_chars);
+    ADD_MULTIPLE(output_size, 1, n2);
+    ADD_MULTIPLE(output_size, 5, n6);
     return output_size;
 }
 
