@@ -431,6 +431,28 @@ class SelectorEventLoopUnixSocketTests(test_utils.TestCase):
             self.loop.run_until_complete(coro)
         self.assertTrue(sock.close.called)
 
+    @mock.patch('asyncio.unix_events.socket')
+    def test_create_unix_server_empty_path(self, m_socket):
+        # An empty path is passed to bind(), and the socket is closed
+        # if bind() fails.
+        sock = mock.Mock()
+        m_socket.socket.return_value = sock
+        sock.bind.side_effect = OSError
+
+        coro = self.loop.create_unix_server(lambda: None, path='')
+        with self.assertRaises(OSError):
+            self.loop.run_until_complete(coro)
+        sock.bind.assert_called_once_with('')
+        self.assertTrue(sock.close.called)
+
+    def test_create_unix_server_unbound_sock(self):
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        coro = self.loop.create_unix_server(lambda: None, sock=sock,
+                                            start_serving=False)
+        srv = self.loop.run_until_complete(coro)
+        srv.close()
+        self.loop.run_until_complete(srv.wait_closed())
+
     @socket_helper.skip_unless_bind_unix_socket
     def test_create_unix_server_mode(self):
         # Two distinct modes: whatever the umask, at most one of them

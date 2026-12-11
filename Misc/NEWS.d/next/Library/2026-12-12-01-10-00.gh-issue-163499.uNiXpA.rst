@@ -1,0 +1,2 @@
+:meth:`asyncio.loop.create_unix_server` no longer raises :exc:`IndexError`
+and leaks the socket when *path* is empty, or when *sock* is an unbound socket.
