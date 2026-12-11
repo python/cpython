@@ -1,0 +1,3 @@
+Quote ``comspec`` when forming the command line for ``shell=True`` on Windows
+in :mod:`subprocess`, so shell executable paths containing spaces are parsed
+correctly.

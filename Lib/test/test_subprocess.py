@@ -3917,6 +3917,71 @@ class Win32ProcessTestCase(BaseTestCase):
         self.assertTrue(default.dwFlags & subprocess.STARTF_USESHOWWINDOW)
         self.assertEqual(default.wShowWindow, subprocess.SW_HIDE)
 
+    def test_shell_quotes_comspec(self):
+        # gh-101718: comspec must be quoted in the command line so paths
+        # containing spaces are parsed as argv[0] by the shell process.
+        import _winapi
+
+        class StopCreateProcess(Exception):
+            pass
+
+        recorded = []
+        create_process = _winapi.CreateProcess
+
+        def spy(executable, args, *rest):
+            recorded.append((executable, args))
+            return create_process(executable, args, *rest)
+
+        with mock.patch.object(_winapi, 'CreateProcess', spy):
+            rc = subprocess.call(ZERO_RETURN_CMD, shell=True)
+            self.assertEqual(rc, 0)
+
+        comspec = os.environ.get('ComSpec') or os.path.join(
+            os.environ.get('SystemRoot', ''), 'System32', 'cmd.exe'
+        )
+        expected_comspec = (
+            comspec
+            if (len(comspec) >= 2
+                and comspec.startswith('"')
+                and comspec.endswith('"'))
+            else f'"{comspec}"'
+        )
+        self.assertEqual(len(recorded), 1)
+        self.assertTrue(
+            recorded[0][1].startswith(f'{expected_comspec} /c '),
+            recorded[0][1],
+        )
+
+        def abort_spy(executable, args, *rest):
+            recorded.append((executable, args))
+            raise StopCreateProcess
+
+        spaced_comspec = r'C:\Program Files\Custom Shell\cmd.exe'
+        with mock.patch.object(_winapi, 'CreateProcess', abort_spy):
+            for env_comspec, exp_exe in (
+                (spaced_comspec, spaced_comspec),
+                (f'"{spaced_comspec}"', None),
+            ):
+                recorded.clear()
+                with os_helper.EnvironmentVarGuard() as env:
+                    env['ComSpec'] = env_comspec
+                    with self.assertRaises(StopCreateProcess):
+                        subprocess.Popen('echo ok', shell=True)
+                self.assertEqual(
+                    recorded,
+                    [(exp_exe, f'"{spaced_comspec}" /c "echo ok"')],
+                )
+
+            recorded.clear()
+            with self.assertRaises(StopCreateProcess):
+                subprocess.Popen(
+                    'echo ok', executable=spaced_comspec, shell=True
+                )
+            self.assertEqual(
+                recorded,
+                [(spaced_comspec, f'"{spaced_comspec}" /c "echo ok"')],
+            )
+
     # CREATE_NEW_CONSOLE creates a "popup" window.
     @support.requires_resource('gui')
     def test_creationflags(self):
