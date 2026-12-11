@@ -4350,6 +4350,32 @@ class CompatibilityTests(test_utils.TestCase):
         super().tearDown()
 
 
+class CollectedLoopTests(test_utils.TestCase):
+    # gh-91887: a pending task holds its loop strongly, so the only way a loop
+    # dropped with pending tasks can be collected is if the ownership edge back
+    # to the tasks is visible to the collector. That is the claim the registry's
+    # traverse exists for, and this is the test that fails without it.
+
+    def test_dropped_loop_with_pending_tasks_is_collected(self):
+        reported = []
+        loop = asyncio.new_event_loop()
+        loop.set_exception_handler(lambda l, ctx: reported.append(ctx['message']))
+        ref = weakref.ref(loop)
+
+        async def park():
+            await asyncio.sleep(100)
+
+        loop.create_task(park())
+        loop.run_until_complete(asyncio.sleep(0))
+        del loop
+        support.gc_collect()
+        self.assertIsNone(ref(), 'the loop was not collected')
+        # And the pending task was reported on the way out, from the loop's
+        # own close(), not from a destructor running user code.
+        self.assertTrue(reported)
+        self.assertIn('destroyed but it is pending', reported[0])
+
+
 class NoAcceleratorTests(test_utils.TestCase):
     # gh-91887: the fallback must have the same observable behaviour as the C
     # path, and the only way to know is to run it with the accelerator blocked.
