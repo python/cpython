@@ -7,6 +7,7 @@
 #include "pycore_genobject.h"
 #include "pycore_llist.h"         // struct llist_node
 #include "pycore_list.h"          // _PyList_AppendTakeRef()
+#include "pycore_lock.h"          // _PyMutex_at_fork_reinit()
 #include "pycore_modsupport.h"    // _PyArg_CheckPositional()
 #include "pycore_moduleobject.h"  // _PyModule_GetState()
 #include "pycore_object.h"        // _PyObject_SetMaybeWeakref
@@ -5035,6 +5036,33 @@ _asyncio_mark_task_reported(PyObject *module, PyObject *task)
     return PyBool_FromLong(!already);
 }
 
+#ifdef HAVE_FORK
+/* gh-91887: a forked child inherits every registry of the parent, and with them
+ * any lock a thread of the parent was holding when fork() was called. The child
+ * has only the forking thread, so those locks are reset here, the way
+ * threading and multiprocessing reset theirs through
+ * _thread.lock._at_fork_reinit. Lib/asyncio/events.py calls this from its
+ * after-in-child hook.
+ *
+ * Only the locks this module owns are reset. The locks of inherited container
+ * objects (the loop's dict, the registry's list) are CPython's general
+ * after-fork problem and are not reachable from here. */
+static PyObject *
+_asyncio_reinit_locks_after_fork(PyObject *module, PyObject *Py_UNUSED(ignored))
+{
+    PyInterpreterState *interp = _PyInterpreterState_GET();
+    _PyMutex_at_fork_reinit(&interp->asyncio_registries_lock);
+    PyMutex_Lock(&interp->asyncio_registries_lock);
+    struct llist_node *head = &interp->asyncio_registries_head;
+    for (struct llist_node *n = head->next; n != head; n = n->next) {
+        LoopTaskSetObject *registry = llist_data(n, LoopTaskSetObject, node);
+        _PyMutex_at_fork_reinit(&registry->lock);
+    }
+    PyMutex_Unlock(&interp->asyncio_registries_lock);
+    Py_RETURN_NONE;
+}
+#endif  /* HAVE_FORK */
+
 static PyObject *
 _asyncio_pending_tasks(PyObject *module, PyObject *args)
 {
@@ -5201,6 +5229,10 @@ static PyMethodDef asyncio_methods[] = {
     {"_release_loop_tasks", _asyncio_release_loop_tasks, METH_VARARGS, NULL},
     {"_pending_tasks", _asyncio_pending_tasks, METH_VARARGS, NULL},
     {"_mark_task_reported", _asyncio_mark_task_reported, METH_O, NULL},
+#ifdef HAVE_FORK
+    {"_reinit_locks_after_fork", _asyncio_reinit_locks_after_fork,
+     METH_NOARGS, NULL},
+#endif
     _ASYNCIO_CURRENT_TASK_METHODDEF
     _ASYNCIO_GET_EVENT_LOOP_METHODDEF
     _ASYNCIO_GET_RUNNING_LOOP_METHODDEF

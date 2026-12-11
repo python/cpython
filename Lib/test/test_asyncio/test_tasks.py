@@ -8,6 +8,7 @@ import gc
 import io
 import random
 import re
+import signal
 import sys
 import traceback
 import types
@@ -3678,6 +3679,68 @@ class OwnerThreadTests(test_utils.TestCase):
         self.assertTrue(other.get('ids'), 'no id from the second thread')
         self.assertFalse(other['ids'] & mine,
                          (mine, other['ids']))
+
+
+@support.requires_fork()
+class ForkTests(test_utils.TestCase):
+    # gh-91887: a forked child inherits the parent's registries, and with them
+    # any registry lock a thread of the parent was holding at fork(). The child
+    # has only the forking thread, so asyncio.events resets those locks from its
+    # after-in-child hook. These tests use os.fork() directly; the child always
+    # ends with os._exit() so no cleanup runs on a half-reset interpreter.
+
+    def _fork_and_report(self, body):
+        r, w = os.pipe()
+        self.addCleanup(os.close, r)
+        self.addCleanup(os.close, w)
+        pid = os.fork()
+        if pid == 0:
+            # child
+            try:
+                signal.signal(signal.SIGALRM, signal.SIG_DFL)
+                signal.alarm(30)      # never hang the suite on a stuck lock
+                os.write(w, body())
+            except BaseException as exc:
+                os.write(w, b'ERROR:' + ascii(exc).encode())
+            finally:
+                os._exit(0)
+        result = os.read(r, 100)
+        support.wait_process(pid, exitcode=0, timeout=60)
+        return result
+
+    def test_child_runs_the_lock_reset_hook(self):
+        # Discriminating: with the hook unpatched the child reports that it ran,
+        # and nothing else in the child would have called it.
+        seen = []
+        orig = asyncio.events._reinit_locks_after_fork
+        asyncio.events._reinit_locks_after_fork = lambda: seen.append(1)
+        self.addCleanup(setattr, asyncio.events,
+                        '_reinit_locks_after_fork', orig)
+
+        result = self._fork_and_report(
+            lambda: b'RAN:%d' % len(seen))
+        self.assertEqual(result, b'RAN:1')
+
+    def test_child_can_use_the_inherited_registry(self):
+        # The real hook, on a registry the child inherited: locking it must not
+        # wait on a lock no thread in the child can release.
+        if asyncio.events._reinit_locks_after_fork is None:
+            self.skipTest('needs the C accelerator')
+
+        async def coro():
+            await asyncio.sleep(10)
+
+        loop = asyncio.new_event_loop()
+        self.addCleanup(loop.close)
+        task = loop.create_task(coro())
+
+        result = self._fork_and_report(
+            lambda: b'OK:%d' % len(asyncio.all_tasks(loop)))
+        self.assertEqual(result, b'OK:1')
+
+        task.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            loop.run_until_complete(task)
 
 
 class MixedRegistrationTests(test_utils.TestCase):
