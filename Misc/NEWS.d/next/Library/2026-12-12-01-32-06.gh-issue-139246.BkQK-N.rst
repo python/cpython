@@ -1,0 +1,2 @@
+Fix backspacing on zero-width non-combining Mark group characters erases
+prompt in the new :term:`REPL` (:mod:`!_pyrepl`).
