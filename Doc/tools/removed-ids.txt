@@ -139,3 +139,15 @@ howto/regex.html: regular-expression-howto
 howto/sockets.html: socket-programming-howto
 howto/timerfd.html: timer-file-descriptor-howto
 howto/urllib2.html: howto-fetch-internet-resources-using-the-urllib-package
+
+# Documented on a separate page
+c-api/object.html: c.Py_CONSTANT_ELLIPSIS
+c-api/object.html: c.Py_CONSTANT_EMPTY_BYTES
+c-api/object.html: c.Py_CONSTANT_EMPTY_STR
+c-api/object.html: c.Py_CONSTANT_EMPTY_TUPLE
+c-api/object.html: c.Py_CONSTANT_FALSE
+c-api/object.html: c.Py_CONSTANT_NONE
+c-api/object.html: c.Py_CONSTANT_NOT_IMPLEMENTED
+c-api/object.html: c.Py_CONSTANT_ONE
+c-api/object.html: c.Py_CONSTANT_TRUE
+c-api/object.html: c.Py_CONSTANT_ZERO
