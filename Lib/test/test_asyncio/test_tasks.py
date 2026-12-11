@@ -4350,6 +4350,30 @@ class CompatibilityTests(test_utils.TestCase):
         super().tearDown()
 
 
+class ReportOnceTests(test_utils.TestCase):
+    # gh-91887: close() reports the tasks it releases, and disarms the task's
+    # own destroy-pending report so the same task is not reported a second time
+    # when it is finally collected.
+
+    def test_pending_task_is_reported_once(self):
+        reported = []
+        loop = asyncio.new_event_loop()
+        loop.set_exception_handler(lambda l, ctx: reported.append(ctx['message']))
+
+        async def park():
+            await asyncio.sleep(100)
+
+        task = loop.create_task(park())
+        loop.run_until_complete(asyncio.sleep(0))
+        loop.close()
+        self.assertEqual(len(reported), 1, reported)
+        self.assertIn('destroyed but it is pending', reported[0])
+
+        del task, loop
+        support.gc_collect()
+        self.assertEqual(len(reported), 1, reported)
+
+
 class CollectedLoopTests(test_utils.TestCase):
     # gh-91887: a pending task holds its loop strongly, so the only way a loop
     # dropped with pending tasks can be collected is if the ownership edge back
