@@ -648,7 +648,7 @@ def parseOptions(args=None):
         args = sys.argv[1:]
 
     try:
-        options, args = getopt.getopt(args, '?hb',
+        options, args = getopt.getopt(args, '?hb:',
                 [ 'build-dir=', 'third-party=', 'sdk-path=' , 'src-dir=',
                   'dep-target=', 'universal-archs=', 'help' ])
     except getopt.GetoptError:
@@ -665,7 +665,7 @@ def parseOptions(args=None):
             print(USAGE)
             sys.exit(0)
 
-        elif k in ('-d', '--build-dir'):
+        elif k in ('-b', '--build-dir'):
             WORKDIR=v
 
         elif k in ('--third-party',):

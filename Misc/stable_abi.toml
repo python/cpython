@@ -3085,6 +3085,20 @@
     added = '3.16'
 [function.PyListBuilder_ExtendArraySteal]
     added = '3.16'
+[macro.PyFrozenDict_Check]
+    added = '3.16'
+[macro.PyFrozenDict_CheckExact]
+    added = '3.16'
+[macro.PyAnyDict_CheckExact]
+    added = '3.16'
+[macro.PyAnyDict_Check]
+    added = '3.16'
+[function.PyFrozenDict_New]
+    added = '3.16'
+[data.PyFrozenDict_Type]
+    added = '3.16'
+[function.PyDict_AsFrozenDictAndClear]
+    added = '3.16'
 
 [const.Py_CONSTANT_Exc_ArithmeticError]
     added = "3.16"
