@@ -798,6 +798,7 @@ PyAPI_FUNC(PyObject*) Py_GetConstantBorrowed(unsigned int constant_id);
 #define Py_CONSTANT_EMPTY_TUPLE 9
 
 #if !defined(Py_LIMITED_API) || Py_LIMITED_API+0 >= _Py_PACK_VERSION(3, 16)
+
 #define Py_CONSTANT_Exc_ArithmeticError 10
 #define Py_CONSTANT_Exc_AssertionError 11
 #define Py_CONSTANT_Exc_AttributeError 12
@@ -903,7 +904,10 @@ PyAPI_FUNC(PyObject*) Py_GetConstantBorrowed(unsigned int constant_id);
 #define Py_CONSTANT_GenericAliasType 111
 #define Py_CONSTANT_Method_Type 112
 #define Py_CONSTANT_FrozenDict_Type 113
+
 #endif
+
+#define _Py_CONSTANT_END 114
 
 #ifdef __cplusplus
 }
