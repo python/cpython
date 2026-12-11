@@ -397,6 +397,10 @@ identifiers.
         * 3.16
         * ``89``
         * :c:data:`PyFloat_Type`
+      - * .. c:macro:: Py_CONSTANT_FrozenDict_Type
+        * 3.16
+        * ``113``
+        * :c:data:`PyFrozenSet_Type`
       - * .. c:macro:: Py_CONSTANT_FrozenSet_Type
         * 3.16
         * ``90``
@@ -489,3 +493,11 @@ identifiers.
         * 3.16
         * ``110``
         * :c:data:`PyZip_Type`
+
+.. versionadded:: 3.13
+
+.. versionchanged:: 3.16
+
+   Added over 100 ``Py_CONSTANT_Exc_*`` and ``Py_CONSTANT_*_Type`` constants
+   for types, including exception types.
+   See the "Added in" column in the table above.

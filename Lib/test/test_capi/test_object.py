@@ -38,9 +38,11 @@ class Constant(enum.IntEnum):
     mass_exc_stop = 76
     mass_type_start = mass_exc_stop
     mass_type_stop = 113
-    # (When adding new ones, use individual entries again.)
 
-    INVALID_CONSTANT = mass_type_stop
+    # (When adding new ones, use individual entries again.)
+    Py_CONSTANT_FrozenDict_Type = 113
+
+    _Py_CONSTANT_LAST = 114
 
 
 class GetConstantTest(unittest.TestCase):
@@ -50,6 +52,7 @@ class GetConstantTest(unittest.TestCase):
         self.assertIs(get_constant(Constant.Py_CONSTANT_TRUE), True)
         self.assertIs(get_constant(Constant.Py_CONSTANT_ELLIPSIS), Ellipsis)
         self.assertIs(get_constant(Constant.Py_CONSTANT_NOT_IMPLEMENTED), NotImplemented)
+        self.assertIs(get_constant(Constant.Py_CONSTANT_FrozenDict_Type), frozendict)
 
         for constant_id, constant_type, value in (
             (Constant.Py_CONSTANT_ZERO, int, 0),
@@ -82,7 +85,9 @@ class GetConstantTest(unittest.TestCase):
         with self.assertRaises(SystemError):
             get_constant(-1)
         with self.assertRaises(SystemError):
-            get_constant(Constant.INVALID_CONSTANT)
+            get_constant(Constant._Py_CONSTANT_LAST)
+        with self.assertRaises(SystemError):
+            get_constant(800)
 
     def test_get_constant(self):
         self.check_get_constant(_testlimitedcapi.get_constant)
