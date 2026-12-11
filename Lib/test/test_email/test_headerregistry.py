@@ -1829,18 +1829,26 @@ class TestFolding(TestHeaderBase):
             ('Content-Type',
              'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
              'Content-Type: application/vnd.openxmlformats-officedocument.'
-             'spreadsheetml.sheet\n'),
+                 'spreadsheetml.sheet\n',
+             ),
             ('Content-Type',
              'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;'
-             ' name="a.xlsx"',
+                 ' name="a.xlsx"',
              'Content-Type: application/vnd.openxmlformats-officedocument.'
-             'spreadsheetml.sheet;\n name="a.xlsx"\n'),
-            ('Content-Disposition', 'x-' + 'disposition.' * 7,
-             'Content-Disposition:\n x-' + 'disposition.' * 7 + '\n'),
-            ('Content-Transfer-Encoding', 'x-' + 'encoding.' * 9,
-             'Content-Transfer-Encoding:\n x-' + 'encoding.' * 9 + '\n'),
-            ('X-' + 'Long-Header-Name' * 5, 'value',
-             'X-' + 'Long-Header-Name' * 5 + ':\n value\n'),
+                 'spreadsheetml.sheet;\n name="a.xlsx"\n',
+             ),
+            ('Content-Disposition',
+             'x-' + 'disposition.' * 7,
+             'Content-Disposition:\n x-' + 'disposition.' * 7 + '\n',
+             ),
+            ('Content-Transfer-Encoding',
+             'x-' + 'encoding.' * 9,
+             'Content-Transfer-Encoding:\n x-' + 'encoding.' * 9 + '\n',
+             ),
+            ('X-' + 'Long-Header-Name' * 5,
+             'value',
+             'X-' + 'Long-Header-Name' * 5 + ':\n value\n',
+             ),
         ):
             with self.subTest(name=name, value=value):
                 h = self.make_header(name, value)
