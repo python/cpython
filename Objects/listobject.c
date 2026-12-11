@@ -36,10 +36,13 @@ typedef struct {
 static _PyListArray *
 list_allocate_array(size_t capacity)
 {
-    if (capacity > PY_SSIZE_T_MAX/sizeof(PyObject*) - 1) {
+    size_t size = sizeof(_PyListArray);
+    if (capacity > (PY_SSIZE_T_MAX - size) / sizeof(PyObject *)) {
         return NULL;
     }
-    _PyListArray *array = PyMem_Malloc(sizeof(_PyListArray) + capacity * sizeof(PyObject *));
+    size += capacity * sizeof(PyObject *);
+
+    _PyListArray *array = PyMem_Malloc(size);
     if (array == NULL) {
         return NULL;
     }
