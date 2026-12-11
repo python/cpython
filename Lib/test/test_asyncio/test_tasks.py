@@ -4315,3 +4315,60 @@ class CompatibilityTests(test_utils.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+class CloseReportTests(test_utils.TestCase):
+    # gh-91887: close() releases through a supported hook and then reports.
+
+    def test_release_hook_returns_the_pending_tasks(self):
+        loop = asyncio.new_event_loop()
+        self.addCleanup(loop.close)
+
+        async def coro():
+            await asyncio.sleep(10)
+
+        task = loop.create_task(coro())
+        released = tasks._release_loop_tasks(loop)
+        self.assertEqual(released, [task])
+        self.assertEqual(asyncio.all_tasks(loop), set())
+        self.assertEqual(tasks._release_loop_tasks(loop), [])
+        task.cancel()
+
+    def test_opt_out_is_honoured_at_close(self):
+        loop = asyncio.new_event_loop()
+        self.addCleanup(loop.close)
+        reported = []
+        loop.set_exception_handler(lambda l, ctx: reported.append(ctx['task']))
+
+        async def coro():
+            await asyncio.sleep(10)
+
+        quiet = loop.create_task(coro())
+        quiet._log_destroy_pending = False
+        loud = loop.create_task(coro())
+        loop.close()
+        self.assertEqual(reported, [loud])
+
+    def test_task_on_loop_that_rejects_attributes(self):
+        # The registry is not an attribute on the loop, so a loop that cannot
+        # take one is tracked like any other instead of falling back.
+        loop = asyncio.new_event_loop()
+        self.addCleanup(loop.close)
+
+        async def coro():
+            await asyncio.sleep(10)
+
+        task = loop.create_task(coro())
+        real_setattr = type(loop).__setattr__
+
+        def refuse(self, name, value):
+            raise AttributeError(name)
+
+        type(loop).__setattr__ = refuse
+        try:
+            other = loop.create_task(coro())
+        finally:
+            type(loop).__setattr__ = real_setattr
+
+        self.assertEqual(asyncio.all_tasks(loop), {task, other})
+        self.assertEqual(set(tasks._release_loop_tasks(loop)), {task, other})
+
