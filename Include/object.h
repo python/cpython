@@ -864,6 +864,7 @@ PyAPI_FUNC(PyObject*) Py_GetConstantBorrowed(unsigned int constant_id);
 #define Py_CONSTANT_Exc_ValueError 73
 #define Py_CONSTANT_Exc_Warning 74
 #define Py_CONSTANT_Exc_ZeroDivisionError 75
+
 #define Py_CONSTANT_BaseObject_Type 76
 #define Py_CONSTANT_Bool_Type 77
 #define Py_CONSTANT_ByteArray_Type 78

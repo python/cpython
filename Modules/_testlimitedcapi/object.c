@@ -358,7 +358,7 @@ test_py_is_funcs(PyObject *self, PyObject *Py_UNUSED(ignored))
 static PyObject *
 test_constant_defines(PyObject *Py_UNUSED(module), PyObject *Py_UNUSED(args))
 {
-    // Test that definitions of `PyExc_*` and `Py*_Type` are usable
+    // Test that definitions of `PyExc_*` and `Py*_Type` macros are usable
 
     // Positive type checks
     assert(PyObject_IsInstance(Py_True,
@@ -373,7 +373,7 @@ test_constant_defines(PyObject *Py_UNUSED(module), PyObject *Py_UNUSED(args))
     assert(!PyObject_IsInstance(Py_GetConstant(Py_CONSTANT_ONE),
                                 (PyObject*)&PyZip_Type));
     // Exception checks
-    assert(Py_GetConstant(-1) == NULL); // raises SystemError
+    assert(Py_GetConstant((unsigned int)-1) == NULL); // raises SystemError
     assert(PyErr_ExceptionMatches(PyExc_SystemError));
     assert(PyErr_ExceptionMatches(Py_GetConstant(Py_CONSTANT_Exc_SystemError)));
     assert(!PyErr_ExceptionMatches(PyExc_ValueError));
