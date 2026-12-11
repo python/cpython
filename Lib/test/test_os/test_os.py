@@ -84,6 +84,19 @@ else:
 HAVE_WHEEL_GROUP = sys.platform.startswith('freebsd') and os.getgid() == 0
 
 
+def _get_file_attribute_mask():
+    mask = 0
+    for name in dir(stat):
+        if name.startswith("FILE_ATTRIBUTE_"):
+            mask |= getattr(stat, name)
+    return mask
+
+
+# gh-126253: Ignore unknown attributes, such as 0x1_000_0000
+# (Directory flag of DOS file attribute in NTFS)
+FILE_ATTRIBUTE_MASK = _get_file_attribute_mask()
+
+
 def requires_os_func(name):
     return unittest.skipUnless(hasattr(os, name), 'requires os.%s' % name)
 
@@ -1168,16 +1181,12 @@ class UtimeTests(unittest.TestCase):
     @staticmethod
     def ns_to_sec_decimal(ns):
         # Convert a number of nanosecond (int) to a number of seconds (Decimal).
-        # Round towards infinity by adding 0.5 nanosecond to avoid rounding
-        # issue, os.utime() rounds towards minus infinity.
-        return decimal.Decimal('1e-9') * ns + decimal.Decimal('0.5e-9')
+        return decimal.Decimal('1e-9') * ns
 
     @staticmethod
     def ns_to_sec_fraction(ns):
         # Convert a number of nanosecond (int) to a number of seconds (Fraction).
-        # Round towards infinity by adding 0.5 nanosecond to avoid rounding
-        # issue, os.utime() rounds towards minus infinity.
-        return fractions.Fraction(ns, 10**9) + fractions.Fraction(1, 2*10**9)
+        return fractions.Fraction(ns, 10**9)
 
     def test_utime_by_indexed(self):
         # pass times as floating-point seconds as the second indexed parameter
@@ -4546,6 +4555,15 @@ class TimerfdTests(unittest.TestCase):
         total_time_ns = initial_expiration_ns + interval_ns * (count - 1)
         self.assertGreater(t, total_time_ns - self.CLOCK_RES_NS)
 
+    def test_timerfd_settime_nan(self):
+        fd = self.timerfd_create(time.CLOCK_REALTIME)
+
+        with self.assertRaises(ValueError):
+            os.timerfd_settime(fd, initial=float("nan"))
+        with self.assertRaises(ValueError):
+            os.timerfd_settime(fd, interval=float("nan"))
+
+
 class OSErrorTests(unittest.TestCase):
     def setUp(self):
         class Str(str):
@@ -5045,8 +5063,15 @@ class TestScandir(unittest.TestCase):
                 if attr in ("st_dev", "st_ino", "st_nlink", "st_ctime",
                             "st_ctime_ns"):
                     continue
-                self.assertEqual(getattr(stat1, attr),
-                                 getattr(stat2, attr),
+                value1 = getattr(stat1, attr)
+                value2 = getattr(stat2, attr)
+                if attr == "st_file_attributes":
+                    # Filesystems may report attribute bits that aren't
+                    # exposed by the stat module.
+                    value1 &= FILE_ATTRIBUTE_MASK
+                    value2 &= FILE_ATTRIBUTE_MASK
+                self.assertEqual(value1,
+                                 value2,
                                  (stat1, stat2, attr))
         else:
             self.assertEqual(stat1, stat2)

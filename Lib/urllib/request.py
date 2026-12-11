@@ -101,7 +101,8 @@ from urllib.error import URLError, HTTPError, ContentTooShortError
 from urllib.parse import (
     urlparse, urlsplit, urljoin, unwrap, quote, unquote,
     _splittype, _splithost, _splitport, _splituser, _splitpasswd,
-    _splitattr, _splitvalue, _splittag,
+    _splitattr, _splitvalue, _splittag, _splitnetloc,
+    _WHATWG_C0_CONTROL_OR_SPACE, _UNSAFE_URL_BYTES_TO_REMOVE,
     unquote_to_bytes, urlunparse)
 from urllib.response import addinfourl, addclosehook
 
@@ -356,8 +357,10 @@ class Request:
         return self.full_url
 
     def set_proxy(self, host, type):
-        if self.type == 'https' and not self._tunnel_host:
-            self._tunnel_host = self.host
+        if self.type == 'https':
+            # A retried request keeps the tunnel host set on the first pass.
+            if not self._tunnel_host:
+                self._tunnel_host = self.host
         else:
             self.type= type
             self.selector = self.full_url
@@ -920,6 +923,35 @@ class HTTPPasswordMgrWithPriorAuth(HTTPPasswordMgrWithDefaultRealm):
                     return self.authenticated[uri]
 
 
+def _rewind_auth_retry_body(request):
+    """Rewind a streaming body before resending it on an auth retry.
+
+    Returns True if the request may be retried. If Request.data is a file-like
+    object, it is rewound to the position it was in before the original request
+    was sent (recorded by AbstractHTTPHandler.do_open). If that position is
+    unknown (the body is not seekable) or the rewind fails, returns False.
+    A one-shot iterator body cannot be replayed either, so returns False.
+    """
+    data = request.data
+    if data is None:
+        return True
+    if not hasattr(data, 'read'):
+        # Not file-like: bytes, a list of bytes, or an iterator of bytes.
+        if hasattr(data, '__next__'):
+            # An iterator is consumed by the first send and cannot be
+            # replayed, so the request must not be retried.
+            return False
+        return True
+    start_pos = getattr(request, '_body_start_pos', None)
+    if start_pos is None:
+        return False
+    try:
+        data.seek(start_pos)
+    except (OSError, ValueError):
+        return False
+    return True
+
+
 class AbstractBasicAuthHandler:
 
     # XXX this allows for multiple auth-schemes, but will stupidly pick
@@ -1001,6 +1033,8 @@ class AbstractBasicAuthHandler:
             auth = "Basic " + base64.b64encode(raw.encode()).decode("ascii")
             if req.get_header(self.auth_header, None) == auth:
                 return None
+            if not _rewind_auth_retry_body(req):
+                return None
             req.add_unredirected_header(self.auth_header, auth)
             return self.parent.open(req, timeout=req.timeout)
         else:
@@ -1048,6 +1082,9 @@ class ProxyBasicAuthHandler(AbstractBasicAuthHandler, BaseHandler):
     auth_header = 'Proxy-authorization'
 
     def http_error_407(self, req, fp, code, msg, headers):
+        # gh-158907: a 407 from a direct origin is not a proxy challenge
+        if not req.has_proxy() and not req._tunnel_host:
+            return None
         # http_error_auth_reqed requires that there is no userinfo component in
         # authority.  Assume there isn't one, since urllib.request does not (and
         # should not, RFC 3986 s. 3.2.1) support requests for URLs containing
@@ -1175,6 +1212,8 @@ class AbstractDigestAuthHandler:
             auth_val = 'Digest %s' % auth
             if req.headers.get(self.auth_header, None) == auth_val:
                 return None
+            if not _rewind_auth_retry_body(req):
+                return None
             req.add_unredirected_header(self.auth_header, auth_val)
             resp = self.parent.open(req, timeout=req.timeout)
             return resp
@@ -1227,10 +1266,19 @@ class AbstractDigestAuthHandler:
         # HTTP proxy.  RFC 7616, Section 3.4 allows both.  An empty path is
         # sent as '/' by http.client, so use the same here.
 
-        uri = req.selector or '/'
+        if self.auth_header == 'Proxy-Authorization' and req._tunnel_host:
+            # For an https URL the proxy authenticates the CONNECT request,
+            # whose request-target is host:port, as sent by http.client.
+            method = 'CONNECT'
+            host, port = _splitport(req._tunnel_host)
+            uri = '%s:%s' % (host.encode('idna').decode('ascii'),
+                             port or http.client.HTTPS_PORT)
+        else:
+            method = req.get_method()
+            uri = req.selector or '/'
 
         A1 = "%s:%s:%s" % (user, realm, pw)
-        A2 = "%s:%s" % (req.get_method(), uri)
+        A2 = "%s:%s" % (method, uri)
         # NOTE: As per  RFC 2617, when server sends "auth,auth-int", the client could use either `auth`
         #     or `auth-int` to the response back. we use `auth` to send the response back.
         if qop is None:
@@ -1307,11 +1355,34 @@ class ProxyDigestAuthHandler(BaseHandler, AbstractDigestAuthHandler):
     handler_order = 490  # before Basic auth
 
     def http_error_407(self, req, fp, code, msg, headers):
+        # gh-158907: a 407 from a direct origin is not a proxy challenge
+        if not req.has_proxy() and not req._tunnel_host:
+            return None
         host = req.host
         retry = self.http_error_auth_reqed('proxy-authenticate',
                                            host, req, headers)
         self.reset_retry_count()
         return retry
+
+class _ProxyTunnelResponse(io.BytesIO):
+    """The proxy's error response to CONNECT, as an empty-bodied response."""
+
+    def __init__(self, err, url):
+        super().__init__()
+        self.url = url
+        self.code = self.status = err.code
+        self.msg = self.reason = err.reason
+        self.headers = err.headers
+
+    def info(self):
+        return self.headers
+
+    def geturl(self):
+        return self.url
+
+    def getcode(self):
+        return self.code
+
 
 class AbstractHTTPHandler(BaseHandler):
 
@@ -1402,10 +1473,28 @@ class AbstractHTTPHandler(BaseHandler):
                 del headers[proxy_auth_hdr]
             h.set_tunnel(req._tunnel_host, headers=tunnel_headers)
 
+        # Record the body's starting position so that, if this request is
+        # retried after an authentication challenge, the body can be rewound
+        # and resent from the same place.
+        data = req.data
+        if data is not None and hasattr(data, 'read') and hasattr(data, 'seek'):
+            try:
+                req._body_start_pos = data.tell()
+            except (OSError, ValueError):
+                req._body_start_pos = None
+        else:
+            req._body_start_pos = None
+
         try:
             try:
                 h.request(req.get_method(), req.selector, req.data, headers,
                           encode_chunked=req.has_header('Transfer-encoding'))
+            except http.client.ProxyTunnelError as err:
+                if err.code != 407:
+                    raise URLError(err)
+                # Pass the proxy's challenge to CONNECT on to the
+                # http_error_407 handlers, like any other error response.
+                return _ProxyTunnelResponse(err, req.full_url)
             except OSError as err: # timeout error
                 raise URLError(err)
             r = h.getresponse()
@@ -1753,7 +1842,22 @@ def url2pathname(url, *, require_scheme=False, resolve_host=False):
     """
     if not require_scheme:
         url = 'file:' + url
-    scheme, authority, url = urlsplit(url)[:3]  # Discard query and fragment.
+    # Match urlsplit()'s own control-character handling up front, so the
+    # except branch below can reuse this same cleaned-up string.
+    url = url.lstrip(_WHATWG_C0_CONTROL_OR_SPACE)
+    for b in _UNSAFE_URL_BYTES_TO_REMOVE:
+        url = url.replace(b, '')
+    try:
+        scheme, authority, url = urlsplit(url)[:3]  # Discard query and fragment.
+    except ValueError:
+        # The authority here is not a real host[:port] pair -- it may
+        # hold a Windows drive letter (e.g. 'C:\\') -- so urlsplit()'s
+        # eager port check doesn't apply; split without it instead.
+        scheme, _, url = url.partition(':')
+        scheme = scheme.lower()
+        authority = ''
+        if url[:2] == '//':
+            authority, url = _splitnetloc(url, 2)
     if scheme != 'file':
         raise URLError("URL is missing a 'file:' scheme")
     if os.name == 'nt':

@@ -498,6 +498,11 @@ Lib/_markupbase.py                  @ezio-melotti
 Lib/test/test_html*.py              @ezio-melotti
 Tools/build/parse_html5_entities.py @ezio-melotti
 
+# HTTP
+Doc/library/http*             @orsenthil
+Lib/http/                     @orsenthil
+Lib/test/test_http*.py        @orsenthil
+
 # IDLE
 Doc/library/idle.rst          @terryjreedy
 Lib/idlelib/                  @terryjreedy
@@ -516,7 +521,6 @@ Lib/test/test_importlib/resources/        @jaraco @warsaw @FFY00
 
 # IO
 Doc/library/io.rst            @cmaloney
-Lib/_pyio.py                  @cmaloney
 Lib/io.py                     @cmaloney
 Lib/test/test_io/             @cmaloney
 Modules/_io/                  @cmaloney
@@ -632,6 +636,11 @@ Modules/_typesmodule.c        @AA-Turner
 # Unittest
 Lib/unittest/mock.py             @cjw296
 Lib/test/test_unittest/testmock/ @cjw296
+
+# Urllib
+Doc/library/urllib*           @orsenthil
+Lib/urllib/                   @orsenthil
+Lib/test/test_urllib*.py      @orsenthil
 
 # Venv
 **/*venv*                     @vsajip @FFY00
