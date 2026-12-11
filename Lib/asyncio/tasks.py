@@ -372,12 +372,11 @@ class Task(futures._PyFuture):  # Inherit Python Task implementation
                     self = None  # Needed to break cycles when an exception occurs.
                 elif stepped:
                     _py_register_task(self)
-                else:
-                    # The eager step raised before it could suspend, so
-                    # nothing will ever schedule __step for this task. Handing
-                    # it to the loop would make asyncio.run() wait on a task
-                    # that can never complete (gh-91887).
-                    self._log_destroy_pending = False
+                # Not stepped and not done: the eager step raised before it
+                # could suspend. The exception leaves __eager_start, and
+                # __init__ clears _log_destroy_pending before it re-raises, so
+                # the task is not handed to the loop and does not report
+                # itself as pending. Nothing to do here.
 
     def __step(self, exc=None):
         if self.done():

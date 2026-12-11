@@ -3,6 +3,7 @@
 import asyncio
 import contextvars
 import gc
+import threading
 import unittest
 import weakref
 
@@ -313,14 +314,35 @@ class EagerTaskFactoryLoopTests:
             counts = []
 
             def enter():
-                with self.assertRaises(RuntimeError):
-                    self.Task(coro(), loop=loop, context=ctx, eager_start=True)
+                coro_obj = coro()
+                try:
+                    with self.assertRaises(RuntimeError):
+                        self.Task(coro_obj, loop=loop, context=ctx,
+                                  eager_start=True)
+                finally:
+                    # The failed task never took ownership of the coroutine.
+                    coro_obj.close()
                 counts.append(len(asyncio.all_tasks(loop)))
 
             ctx.run(enter)
             self.assertEqual(counts, [1])
 
-        asyncio.run(main())
+        # Bounded: when the failed task is wrongly registered, asyncio.run()
+        # waits on it forever, and this has to fail rather than hang the suite.
+        errors = []
+
+        def run():
+            try:
+                asyncio.run(main())
+            except BaseException as exc:
+                errors.append(exc)
+
+        thread = threading.Thread(target=run, daemon=True)
+        thread.start()
+        thread.join(30)
+        self.assertFalse(thread.is_alive(), 'asyncio.run() did not finish')
+        if errors:
+            raise errors[0]
 
 class PyEagerTaskFactoryLoopTests(EagerTaskFactoryLoopTests, test_utils.TestCase):
     Task = tasks._PyTask

@@ -29,6 +29,15 @@ from test.support import threading_helper
 from test.support.script_helper import assert_python_ok
 
 
+def _close_coro(task):
+    # A task the loop never steps leaves its coroutine open, and closing the
+    # loop does not close it. Close it here so the suite does not warn about
+    # coroutines that were never awaited.
+    coro = task.get_coro()
+    if coro.cr_frame is not None:
+        coro.close()
+
+
 def tearDownModule():
     asyncio.set_event_loop(None)
 
@@ -3660,6 +3669,7 @@ class OwnerThreadTests(test_utils.TestCase):
         finally:
             for task in pending:
                 task.cancel()
+                _close_coro(task)
             for loop in loops:
                 loop.close()
 
@@ -3672,6 +3682,7 @@ class OwnerThreadTests(test_utils.TestCase):
                 task = loop.create_task(coro())
                 other['ids'] = self._tids() - before - mine
                 task.cancel()
+                _close_coro(task)
             finally:
                 loop.close()
 
@@ -3900,10 +3911,17 @@ class MixedRegistrationTests(test_utils.TestCase):
 
         self.loop.close()
         self.assertEqual(set(reported), {c_task, py_task})
+        _close_coro(c_task)
+        _close_coro(py_task)
 
 
 class PyIntrospectionTests(test_utils.TestCase, BaseTaskIntrospectionTests):
     _register_task = staticmethod(tasks._py_register_task)
+    _unregister_task = staticmethod(tasks._py_unregister_task)
+    _enter_task = staticmethod(tasks._py_enter_task)
+    _leave_task = staticmethod(tasks._py_leave_task)
+    all_tasks = staticmethod(tasks._py_all_tasks)
+    current_task = staticmethod(tasks._py_current_task)
 
     def test_register_task_rejects_object_the_registry_cannot_report(self):
         # gh-91887: the registry keeps a strong reference to what it is given
@@ -3918,11 +3936,6 @@ class PyIntrospectionTests(test_utils.TestCase, BaseTaskIntrospectionTests):
         with self.assertRaises(TypeError):
             self._register_task(NotATask(loop))
         self.assertEqual(self.all_tasks(loop), set())
-    _unregister_task = staticmethod(tasks._py_unregister_task)
-    _enter_task = staticmethod(tasks._py_enter_task)
-    _leave_task = staticmethod(tasks._py_leave_task)
-    all_tasks = staticmethod(tasks._py_all_tasks)
-    current_task = staticmethod(tasks._py_current_task)
     Task = tasks._PyTask
 
 
@@ -4620,6 +4633,7 @@ class EagerRegistrationTests(test_utils.TestCase):
 class CloseReportTests(test_utils.TestCase):
     # gh-91887: close() releases through a supported hook and then reports.
 
+
     def test_release_hook_returns_the_pending_tasks(self):
         loop = asyncio.new_event_loop()
         self.addCleanup(loop.close)
@@ -4633,6 +4647,7 @@ class CloseReportTests(test_utils.TestCase):
         self.assertEqual(asyncio.all_tasks(loop), set())
         self.assertEqual(tasks._release_loop_tasks(loop), [])
         task.cancel()
+        _close_coro(task)
 
     def test_closed_loop_owns_nothing(self):
         if tasks._register_py_task_c is None:
@@ -4651,6 +4666,7 @@ class CloseReportTests(test_utils.TestCase):
         # will ever release.
         self.assertFalse(tasks._register_py_task_c(loop, object()))
         self.assertEqual(tasks._pending_tasks_snapshot(loop), [])
+        _close_coro(task)
 
     def test_opt_out_is_honoured_at_close(self):
         loop = asyncio.new_event_loop()
@@ -4666,6 +4682,8 @@ class CloseReportTests(test_utils.TestCase):
         loud = loop.create_task(coro())
         loop.close()
         self.assertEqual(reported, [loud])
+        _close_coro(quiet)
+        _close_coro(loud)
 
     def test_task_on_loop_that_rejects_attributes(self):
         # The registry is not an attribute on the loop, so a loop that cannot
@@ -4690,3 +4708,5 @@ class CloseReportTests(test_utils.TestCase):
 
         self.assertEqual(asyncio.all_tasks(loop), {task, other})
         self.assertEqual(set(tasks._release_loop_tasks(loop)), {task, other})
+        _close_coro(task)
+        _close_coro(other)
