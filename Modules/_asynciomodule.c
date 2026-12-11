@@ -2302,6 +2302,21 @@ registry_for_loop(asyncio_state *state, PyObject *loop, int create)
     if (registry != NULL || !create) {
         return registry;
     }
+    /* A closed loop owns nothing, and its registry is gone from the map. Do not
+       build a new one for it: a task registered after close() would never be
+       released or reported. Identity, not truth: a mock loop answers every
+       attribute with a truthy object. */
+    PyObject *closed = PyObject_GetAttrString(loop, "_closed");
+    if (closed != NULL) {
+        int is_closed = (closed == Py_True);
+        Py_DECREF(closed);
+        if (is_closed) {
+            Py_RETURN_NONE;
+        }
+    }
+    else {
+        PyErr_Clear();
+    }
     if (PyErr_Occurred()) {
         return NULL;
     }

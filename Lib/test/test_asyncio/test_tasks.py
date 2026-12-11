@@ -4325,6 +4325,22 @@ class CloseReportTests(test_utils.TestCase):
         self.assertEqual(tasks._release_loop_tasks(loop), [])
         task.cancel()
 
+    def test_closed_loop_owns_nothing(self):
+        loop = asyncio.new_event_loop()
+
+        async def coro():
+            await asyncio.sleep(10)
+
+        task = loop.create_task(coro())
+        loop.close()
+
+        self.assertEqual(tasks._pending_tasks_snapshot(loop), [])
+        self.assertEqual(tasks._release_loop_tasks(loop), [])
+        # Registering after close() must not build a registry that no close()
+        # will ever release.
+        self.assertFalse(tasks._register_py_task_c(loop, object()))
+        self.assertEqual(tasks._pending_tasks_snapshot(loop), [])
+
     def test_opt_out_is_honoured_at_close(self):
         loop = asyncio.new_event_loop()
         self.addCleanup(loop.close)
