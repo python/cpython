@@ -5,58 +5,64 @@ on:
     types:
       - opened
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
   notify-new-bugs-announce:
     runs-on: ubuntu-latest
-    permissions:
-      issues: read
     timeout-minutes: 10
     steps:
-      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
-        with:
-          node-version: 20
-      - run: npm install mailgun.js form-data
       - name: Send notification
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           MAILGUN_API_KEY: ${{ secrets.MAILGUN_PYTHON_ORG_MAILGUN_KEY }}
-        with:
-          script: |
-            const Mailgun = require("mailgun.js");
-            const formData = require('form-data');
-            const mailgun = new Mailgun(formData);
-            const DOMAIN = "mailgun.python.org";
-            const mg = mailgun.client({username: 'api', key: process.env.MAILGUN_API_KEY});
-            github.rest.issues.get({
-              issue_number: context.issue.number,
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-            })
-            .then(function(issue) {
-              const payload = {
-                author : issue.data.user.login,
-                issue  : issue.data.number,
-                title  : issue.data.title,
-                url    : issue.data.html_url,
-                labels : issue.data.labels.map(label => { return label.name }).join(", "),
-                assignee : issue.data.assignees.map(assignee => { return assignee.login }),
-                // We need to truncate the body size, because the max size for
-                // the whole payload is 16kb. We want to be safe and assume that
-                // body can take up to ~8kb of space.
-                body   : (issue.data.body || "").substring(0, 8000)
-              };
+        shell: python
+        run: |
+          import base64
+          import json
+          import os
+          import urllib.error
+          import urllib.parse
+          import urllib.request
 
-              const data = {
-                from: "CPython Issues <github@mailgun.python.org>",
-                to: "new-bugs-announce@python.org",
-                subject: `[Issue ${issue.data.number}] ${issue.data.title}`,
-                template: "new-github-issue",
-                'o:tracking-clicks': 'no',
-                'h:X-Mailgun-Variables': JSON.stringify(payload)
-              };
-              return mg.messages.create(DOMAIN, data)
-            })
-            .then(msg => console.log(msg));
+          with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as f:
+              issue = json.load(f)["issue"]
+
+          payload = {
+              "author": issue["user"]["login"],
+              "issue": issue["number"],
+              "title": issue["title"],
+              "url": issue["html_url"],
+              "labels": ", ".join(label["name"] for label in issue["labels"]),
+              "assignee": [assignee["login"] for assignee in issue["assignees"]],
+              # We need to truncate the body size, because the max size for
+              # the whole payload is 16 kB. We want to be safe and assume that
+              # body can take up to ~8 kB of space. Truncate by bytes, not
+              # characters, so non-ASCII text can't exceed that.
+              "body": (issue["body"] or "").encode()[:8000].decode(errors="ignore"),
+          }
+
+          data = urllib.parse.urlencode(
+              {
+                  "from": "CPython Issues <github@mailgun.python.org>",
+                  "to": "new-bugs-announce@python.org",
+                  "subject": f"[Issue {issue['number']}] {issue['title']}",
+                  "template": "new-github-issue",
+                  "o:tracking-clicks": "no",
+                  "h:X-Mailgun-Variables": json.dumps(payload, ensure_ascii=False),
+              }
+          ).encode()
+
+          credentials = b"api:" + os.environ["MAILGUN_API_KEY"].encode()
+          request = urllib.request.Request(
+              "https://api.mailgun.net/v3/mailgun.python.org/messages",
+              data=data,
+              headers={
+                  "Authorization": "Basic " + base64.b64encode(credentials).decode(),
+              },
+          )
+          try:
+              with urllib.request.urlopen(request) as response:
+                  print(response.read().decode())
+          except urllib.error.HTTPError as e:
+              print(f"Mailgun returned HTTP {e.code}: {e.read().decode()}")
+              raise SystemExit(1)

@@ -113,8 +113,8 @@ PyCode_ClearWatcher(int watcher_id)
 
 #define _PyCodeObject_CAST(op)  (assert(PyCode_Check(op)), (PyCodeObject *)(op))
 
-static int
-should_intern_string(PyObject *o)
+int
+_PyCode_ShouldInternString(PyObject *o)
 {
 #ifdef Py_GIL_DISABLED
     // The free-threaded build interns (and immortalizes) all string constants
@@ -173,8 +173,16 @@ should_immortalize_constant(PyObject *v)
                 _Py_IsImmortal(slice->stop) &&
                 _Py_IsImmortal(slice->step));
     }
-    return (PyLong_CheckExact(v) || PyFloat_CheckExact(v) ||
-            PyComplex_Check(v) || PyBytes_CheckExact(v));
+    // The hash of a NaN depends on its address, so the table would keep every
+    // NaN object it gets (and merging them would shrink frozensets).
+    if (PyFloat_CheckExact(v)) {
+        return !isnan(PyFloat_AS_DOUBLE(v));
+    }
+    if (PyComplex_CheckExact(v)) {
+        Py_complex c = ((PyComplexObject *)v)->cval;
+        return !isnan(c.real) && !isnan(c.imag);
+    }
+    return PyLong_CheckExact(v) || PyBytes_CheckExact(v);
 }
 #endif
 
@@ -206,7 +214,7 @@ intern_constants(PyObject *tuple, int *modified)
     for (Py_ssize_t i = PyTuple_GET_SIZE(tuple); --i >= 0; ) {
         PyObject *v = PyTuple_GET_ITEM(tuple, i);
         if (PyUnicode_CheckExact(v)) {
-            if (should_intern_string(v)) {
+            if (_PyCode_ShouldInternString(v)) {
                 PyObject *w = v;
                 _PyUnicode_InternMortal(interp, &v);
                 if (w != v) {
@@ -647,19 +655,19 @@ remove_column_info(PyObject *locations)
 {
     Py_ssize_t offset = 0;
     const uint8_t *data = (const uint8_t *)PyBytes_AS_STRING(locations);
-    PyObject *res = PyBytes_FromStringAndSize(NULL, 32);
+    PyBytesWriter *res = PyBytesWriter_Create(32);
     if (res == NULL) {
-        PyErr_NoMemory();
         return NULL;
     }
-    uint8_t *output = (uint8_t *)PyBytes_AS_STRING(res);
+    uint8_t *output = (uint8_t *)PyBytesWriter_GetData(res);
     while (offset < PyBytes_GET_SIZE(locations)) {
-        Py_ssize_t write_offset = output - (uint8_t *)PyBytes_AS_STRING(res);
-        if (write_offset + 16 >= PyBytes_GET_SIZE(res)) {
-            if (_PyBytes_Resize(&res, PyBytes_GET_SIZE(res) * 2) < 0) {
+        Py_ssize_t write_offset = output - (uint8_t *)PyBytesWriter_GetData(res);
+        if (write_offset + 16 >= PyBytesWriter_GetSize(res)) {
+            if (PyBytesWriter_Resize(res, PyBytesWriter_GetSize(res) * 2) < 0) {
+                PyBytesWriter_Discard(res);
                 return NULL;
             }
-            output = (uint8_t *)PyBytes_AS_STRING(res) + write_offset;
+            output = (uint8_t *)PyBytesWriter_GetData(res) + write_offset;
         }
         int code = (data[offset] >> 3) & 15;
         if (code == PY_CODE_LOCATION_INFO_NONE) {
@@ -678,11 +686,7 @@ remove_column_info(PyObject *locations)
             offset++;
         }
     }
-    Py_ssize_t write_offset = output - (uint8_t *)PyBytes_AS_STRING(res);
-    if (_PyBytes_Resize(&res, write_offset)) {
-        return NULL;
-    }
-    return res;
+    return PyBytesWriter_FinishWithPointer(res, output);
 }
 
 static int
@@ -731,12 +735,7 @@ _PyCode_New(struct _PyCodeConstructor *con)
     }
 
     Py_ssize_t size = PyBytes_GET_SIZE(con->code) / sizeof(_Py_CODEUNIT);
-    PyCodeObject *co;
-#ifdef Py_GIL_DISABLED
-    co = PyObject_GC_NewVar(PyCodeObject, &PyCode_Type, size);
-#else
-    co = PyObject_NewVar(PyCodeObject, &PyCode_Type, size);
-#endif
+    PyCodeObject *co = PyObject_GC_NewVar(PyCodeObject, &PyCode_Type, size);
     if (co == NULL) {
         Py_XDECREF(replacement_locations);
         PyErr_NoMemory();
@@ -748,14 +747,15 @@ _PyCode_New(struct _PyCodeConstructor *con)
 #endif
 
     if (init_code(co, con) < 0) {
+        Py_XDECREF(replacement_locations);
         Py_DECREF(co);
         return NULL;
     }
 
 #ifdef Py_GIL_DISABLED
     co->_co_unique_id = _PyObject_AssignUniqueId((PyObject *)co);
-    _PyObject_GC_TRACK(co);
 #endif
+    _PyObject_GC_TRACK(co);
     Py_XDECREF(replacement_locations);
     return co;
 }
@@ -2406,9 +2406,7 @@ code_dealloc(PyObject *self)
         return;
     }
 
-#ifdef Py_GIL_DISABLED
     PyObject_GC_UnTrack(co);
-#endif
 
     _PyFunction_ClearCodeByVersion(co->co_version);
     if (co->co_extra != NULL) {
@@ -2465,10 +2463,9 @@ code_dealloc(PyObject *self)
         PyMem_Free(co->co_tlbc);
     }
 #endif
-    PyObject_Free(co);
+    PyObject_GC_Del(co);
 }
 
-#ifdef Py_GIL_DISABLED
 static int
 code_traverse(PyObject *self, visitproc visit, void *arg)
 {
@@ -2476,7 +2473,6 @@ code_traverse(PyObject *self, visitproc visit, void *arg)
     Py_VISIT(co->co_consts);
     return 0;
 }
-#endif
 
 static PyObject *
 code_repr(PyObject *self)
@@ -2896,17 +2892,9 @@ PyTypeObject PyCode_Type = {
     PyObject_GenericGetAttr,            /* tp_getattro */
     0,                                  /* tp_setattro */
     0,                                  /* tp_as_buffer */
-#ifdef Py_GIL_DISABLED
     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC, /* tp_flags */
-#else
-    Py_TPFLAGS_DEFAULT,                 /* tp_flags */
-#endif
     code_new__doc__,                    /* tp_doc */
-#ifdef Py_GIL_DISABLED
     code_traverse,                      /* tp_traverse */
-#else
-    0,                                  /* tp_traverse */
-#endif
     0,                                  /* tp_clear */
     code_richcompare,                   /* tp_richcompare */
     offsetof(PyCodeObject, co_weakreflist),     /* tp_weaklistoffset */
@@ -3313,12 +3301,18 @@ _Py_ReserveTLBCIndex(PyInterpreterState *interp)
 }
 
 void
+_Py_UnreserveTLBCIndex(PyInterpreterState *interp, int32_t index)
+{
+    if (interp->config.tlbc_enabled) {
+        _PyIndexPool_FreeIndex(&interp->tlbc_indices, index);
+    }
+}
+
+void
 _Py_ClearTLBCIndex(_PyThreadStateImpl *tstate)
 {
     PyInterpreterState *interp = ((PyThreadState *)tstate)->interp;
-    if (interp->config.tlbc_enabled) {
-        _PyIndexPool_FreeIndex(&interp->tlbc_indices, tstate->tlbc_index);
-    }
+    _Py_UnreserveTLBCIndex(interp, tstate->tlbc_index);
 }
 
 static _PyCodeArray *

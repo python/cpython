@@ -8,12 +8,14 @@
 #endif
 
 #include "Python.h"
+#include "pycore_abstract.h"      // _PyNumber_Index()
 #include "pycore_bytesobject.h"   // _PyBytes_RepeatBuffer
 #include "pycore_call.h"          // _PyObject_CallMethod()
 #include "pycore_ceval.h"         // _PyEval_GetBuiltin()
 #include "pycore_floatobject.h"   // _PY_FLOAT_BIG_ENDIAN
 #include "pycore_modsupport.h"    // _PyArg_NoKeywords()
 #include "pycore_moduleobject.h"  // _PyModule_GetState()
+#include "pycore_object.h"        // _PyObject_GC_TRACK()
 #include "pycore_tuple.h"         // _PyTuple_FromPairSteal
 #include "pycore_weakref.h"       // FT_CLEAR_WEAKREFS()
 
@@ -132,7 +134,9 @@ enum machine_format_code {
  * Must come after arrayobject, arrayiterobject,
  * and enum machine_code_type definitions.
  */
+#define clinic_state() (find_array_state_by_type(type))
 #include "clinic/arraymodule.c.h"
+#undef clinic_state
 
 #define array_Check(op, state) PyObject_TypeCheck(op, state->ArrayType)
 
@@ -583,8 +587,8 @@ e_getitem(arrayobject *ap, Py_ssize_t i)
 static int
 e_setitem(arrayobject *ap, Py_ssize_t i, PyObject *v)
 {
-    float x;
-    if (!PyArg_Parse(v, "f;array item must be float", &x)) {
+    double x;
+    if (!PyArg_Parse(v, "d;array item must be float", &x)) {
         return -1;
     }
 
@@ -606,14 +610,16 @@ f_getitem(arrayobject *ap, Py_ssize_t i)
 static int
 f_setitem(arrayobject *ap, Py_ssize_t i, PyObject *v)
 {
-    float x;
-    if (!PyArg_Parse(v, "f;array item must be float", &x))
+    double x;
+    if (!PyArg_Parse(v, "d;array item must be float", &x))
         return -1;
 
     CHECK_ARRAY_BOUNDS(ap, i);
 
-    if (i >= 0)
-                 ((float *)ap->ob_item)[i] = x;
+    if (i >= 0) {
+        return PyFloat_Pack4(x, ap->ob_item + sizeof(float)*i,
+                             PY_LITTLE_ENDIAN);
+    }
     return 0;
 }
 
@@ -650,7 +656,6 @@ static int
 cf_setitem(arrayobject *ap, Py_ssize_t i, PyObject *v)
 {
     Py_complex x;
-    float f[2];
 
     if (!PyArg_Parse(v, "D;array item must be complex", &x)) {
         return -1;
@@ -658,10 +663,18 @@ cf_setitem(arrayobject *ap, Py_ssize_t i, PyObject *v)
 
     CHECK_ARRAY_BOUNDS(ap, i);
 
-    f[0] = (float)x.real;
-    f[1] = (float)x.imag;
     if (i >= 0) {
-        memcpy(ap->ob_item + i*sizeof(f), &f, sizeof(f));
+        char f[8];
+        int ret = PyFloat_Pack4(x.real, f, PY_LITTLE_ENDIAN);
+
+        if (ret) {
+            return ret;
+        }
+        ret = PyFloat_Pack4(x.imag, f + sizeof(float), PY_LITTLE_ENDIAN);
+        if (!ret) {
+            memcpy(ap->ob_item + i*sizeof(f), &f, sizeof(f));
+        }
+        return ret;
     }
     return 0;
 }
@@ -747,12 +760,13 @@ static const struct arraydescr descriptors[] = {
 Implementations of array object methods.
 ****************************************************************************/
 /*[clinic input]
-class array.array "arrayobject *" "ArrayType"
+class array.array "arrayobject *" "clinic_state()->ArrayType"
 [clinic start generated code]*/
-/*[clinic end generated code: output=da39a3ee5e6b4b0d input=a5c29edf59f176a3]*/
+/*[clinic end generated code: output=da39a3ee5e6b4b0d input=f7199c1c2db75905]*/
 
 static PyObject *
-newarrayobject(PyTypeObject *type, Py_ssize_t size, const struct arraydescr *descr)
+newarrayobject_untracked(PyTypeObject *type, Py_ssize_t size,
+                         const struct arraydescr *descr)
 {
     arrayobject *op;
     size_t nbytes;
@@ -767,7 +781,7 @@ newarrayobject(PyTypeObject *type, Py_ssize_t size, const struct arraydescr *des
         return PyErr_NoMemory();
     }
     nbytes = size * descr->itemsize;
-    op = (arrayobject *) type->tp_alloc(type, 0);
+    op = (arrayobject *) _PyType_AllocNoTrack(type, 0);
     if (op == NULL) {
         return NULL;
     }
@@ -787,6 +801,16 @@ newarrayobject(PyTypeObject *type, Py_ssize_t size, const struct arraydescr *des
     }
     op->ob_exports = 0;
     return (PyObject *) op;
+}
+
+static PyObject *
+newarrayobject(PyTypeObject *type, Py_ssize_t size, const struct arraydescr *descr)
+{
+    PyObject *op = newarrayobject_untracked(type, size, descr);
+    if (op != NULL) {
+        _PyObject_GC_TRACK(op);
+    }
+    return op;
 }
 
 static PyObject *
@@ -990,13 +1014,14 @@ array_slice(arrayobject *a, Py_ssize_t ilow, Py_ssize_t ihigh)
         ihigh = ilow;
     else if (ihigh > Py_SIZE(a))
         ihigh = Py_SIZE(a);
-    np = (arrayobject *) newarrayobject(state->ArrayType, ihigh - ilow, a->ob_descr);
+    np = (arrayobject *) newarrayobject_untracked(state->ArrayType, ihigh - ilow, a->ob_descr);
     if (np == NULL)
         return NULL;
     if (ihigh > ilow) {
         memcpy(np->ob_item, a->ob_item + ilow * a->ob_descr->itemsize,
                (ihigh-ilow) * a->ob_descr->itemsize);
     }
+    _PyObject_GC_TRACK(np);
     return (PyObject *)np;
 }
 
@@ -1067,7 +1092,7 @@ array_concat(PyObject *op, PyObject *bb)
         return PyErr_NoMemory();
     }
     size = Py_SIZE(a) + Py_SIZE(b);
-    np = (arrayobject *) newarrayobject(state->ArrayType, size, a->ob_descr);
+    np = (arrayobject *) newarrayobject_untracked(state->ArrayType, size, a->ob_descr);
     if (np == NULL) {
         return NULL;
     }
@@ -1078,6 +1103,7 @@ array_concat(PyObject *op, PyObject *bb)
         memcpy(np->ob_item + Py_SIZE(a)*a->ob_descr->itemsize,
                b->ob_item, Py_SIZE(b)*b->ob_descr->itemsize);
     }
+    _PyObject_GC_TRACK(np);
     return (PyObject *)np;
 #undef b
 }
@@ -1095,16 +1121,19 @@ array_repeat(PyObject *op, Py_ssize_t n)
         return PyErr_NoMemory();
     }
     Py_ssize_t size = array_length * n;
-    arrayobject* np = (arrayobject *) newarrayobject(state->ArrayType, size, a->ob_descr);
+    arrayobject* np = (arrayobject *) newarrayobject_untracked(state->ArrayType, size, a->ob_descr);
     if (np == NULL)
         return NULL;
-    if (size == 0)
+    if (size == 0) {
+        _PyObject_GC_TRACK(np);
         return (PyObject *)np;
+    }
 
     const Py_ssize_t oldbytes = array_length * a->ob_descr->itemsize;
     const Py_ssize_t newbytes = oldbytes * n;
     _PyBytes_RepeatBuffer(np->ob_item, newbytes, a->ob_item, oldbytes);
 
+    _PyObject_GC_TRACK(np);
     return (PyObject *)np;
 }
 
@@ -1600,7 +1629,7 @@ array_array_byteswap_impl(arrayobject *self)
         break;
     case 16:
         assert(strcmp(self->ob_descr->typecode, "Zd") == 0);
-        for (p = self->ob_item, i = Py_SIZE(self); --i >= 0; p += 8) {
+        for (p = self->ob_item, i = Py_SIZE(self); --i >= 0; p += 16) {
             char t0 = p[0];
             char t1 = p[1];
             char t2 = p[2];
@@ -2140,47 +2169,6 @@ typecode_to_mformat_code(const char *typecode)
     }
 }
 
-/* Forward declaration. */
-static PyObject *array_new(PyTypeObject *type, PyObject *args, PyObject *kwds);
-
-/*
- * Internal: This function wraps the array constructor--i.e., array_new()--to
- * allow the creation of array objects from C code without having to deal
- * directly the tuple argument of array_new(). The typecode argument is a
- * string, like "i" or "f" for example, representing an array
- * type code. The items argument is a bytes or a list object from which
- * contains the initial value of the array.
- *
- * On success, this functions returns the array object created. Otherwise,
- * NULL is returned to indicate a failure.
- */
-static PyObject *
-make_array(PyTypeObject *arraytype, const char *typecode, PyObject *items)
-{
-    PyObject *new_args;
-    PyObject *array_obj;
-    PyObject *typecode_obj;
-
-    assert(arraytype != NULL);
-    assert(items != NULL);
-
-    typecode_obj = PyUnicode_FromString(typecode);
-    if (typecode_obj == NULL)
-        return NULL;
-
-    new_args = _PyTuple_FromPairSteal(typecode_obj, Py_NewRef(items));
-    if (new_args == NULL) {
-        return NULL;
-    }
-
-    array_obj = array_new(arraytype, new_args, NULL);
-    Py_DECREF(new_args);
-    if (array_obj == NULL)
-        return NULL;
-
-    return array_obj;
-}
-
 /*
  * This functions is a special constructor used when unpickling an array. It
  * provides a portable way to rebuild an array from its memory representation.
@@ -2247,7 +2235,7 @@ array__array_reconstructor_impl(PyObject *module, PyTypeObject *arraytype,
     /* Fast path: No decoding has to be done. */
     if (mformat_code == typecode_to_mformat_code(typecode) ||
         mformat_code == UNKNOWN_FORMAT) {
-        return make_array(arraytype, typecode, items);
+        return array_new_impl(arraytype, typecode, items);
     }
 
     /* Slow path: Decode the byte string according to the given machine
@@ -2264,7 +2252,7 @@ array__array_reconstructor_impl(PyObject *module, PyTypeObject *arraytype,
     case IEEE_754_FLOAT16_LE:
     case IEEE_754_FLOAT16_BE: {
         Py_ssize_t i;
-        int le = (mformat_code == IEEE_754_FLOAT_LE) ? 1 : 0;
+        int le = (mformat_code == IEEE_754_FLOAT16_LE) ? 1 : 0;
         Py_ssize_t itemcount = Py_SIZE(items) / 2;
         const char *memstr = PyBytes_AS_STRING(items);
 
@@ -2460,7 +2448,7 @@ array__array_reconstructor_impl(PyObject *module, PyTypeObject *arraytype,
         return NULL;
     }
 
-    result = make_array(arraytype, typecode, converted_items);
+    result = array_new_impl(arraytype, typecode, converted_items);
     Py_DECREF(converted_items);
     return result;
 }
@@ -2666,17 +2654,17 @@ array_subscr(PyObject *op, PyObject *item)
             return newarrayobject(state->ArrayType, 0, self->ob_descr);
         }
         else if (step == 1) {
-            PyObject *result = newarrayobject(state->ArrayType,
-                                    slicelength, self->ob_descr);
+            PyObject *result = newarrayobject_untracked(state->ArrayType, slicelength, self->ob_descr);
             if (result == NULL)
                 return NULL;
             memcpy(((arrayobject *)result)->ob_item,
                    self->ob_item + start * itemsize,
                    slicelength * itemsize);
+            _PyObject_GC_TRACK(result);
             return result;
         }
         else {
-            result = newarrayobject(state->ArrayType, slicelength, self->ob_descr);
+            result = newarrayobject_untracked(state->ArrayType, slicelength, self->ob_descr);
             if (!result) return NULL;
 
             ar = (arrayobject*)result;
@@ -2688,6 +2676,7 @@ array_subscr(PyObject *op, PyObject *item)
                        itemsize);
             }
 
+            _PyObject_GC_TRACK(result);
             return result;
         }
     }
@@ -2903,21 +2892,79 @@ array_buffer_relbuf(PyObject *op, Py_buffer *Py_UNUSED(view))
     self->ob_exports--;
 }
 
+/*[clinic input]
+@vectorcall
+@classmethod
+array.array.__new__ as array_new
+    typecode as s: str
+    initializer as initial: object(c_default="NULL") = ()
+    /
+
+Create array object.
+
+Return a new array whose items are restricted by typecode, and
+initialized from the optional initializer value, which must be a list,
+string or iterable over elements of the appropriate type.
+
+Arrays represent basic values and behave very much like lists, except
+the type of objects stored in them is constrained. The type is specified
+at object creation time by using a type code, which is a string.
+The following type codes are defined:
+
+    Type code   C Type             Minimum size in bytes
+    'b'         signed integer     1
+    'B'         unsigned integer   1
+    'w'         Py_UCS4            4
+    'h'         signed integer     2
+    'H'         unsigned integer   2
+    'i'         signed integer     2
+    'I'         unsigned integer   2
+    'l'         signed integer     4
+    'L'         unsigned integer   4
+    'q'         signed integer     8 (see note)
+    'Q'         unsigned integer   8 (see note)
+    'e'         16-bit IEEE floats 2
+    'f'         floating-point     4
+    'd'         floating-point     8
+    'Zf'        float complex      8
+    'Zd'        double complex     16
+
+NOTE: The 'q' and 'Q' type codes are only available if the platform
+C compiler used to build Python supports 'long long', or, on Windows,
+'__int64'.
+
+Methods:
+
+append() -- append a new item to the end of the array
+buffer_info() -- return information giving the current memory info
+byteswap() -- byteswap all the items of the array
+count() -- return number of occurrences of an object
+extend() -- extend array by appending multiple elements from an iterable
+fromfile() -- read items from a file object
+fromlist() -- append items from the list
+frombytes() -- append items from the string
+index() -- return index of first occurrence of an object
+insert() -- insert a new item into the array at a provided position
+pop() -- remove and return item (default last)
+remove() -- remove first occurrence of an object
+reverse() -- reverse the order of the items in the array
+tofile() -- write all items to a file object
+tolist() -- return the array converted to an ordinary list
+tobytes() -- return the array converted to a string
+
+Attributes:
+
+typecode -- the typecode character used to create the array
+itemsize -- the length in bytes of one array item
+[clinic start generated code]*/
+
 static PyObject *
-array_new(PyTypeObject *type, PyObject *args, PyObject *kwds)
+array_new_impl(PyTypeObject *type, const char *s, PyObject *initial)
+/*[clinic end generated code: output=4b6a68b7540f8f3f input=23a2e91f05deccff]*/
 {
     array_state *state = find_array_state_by_type(type);
-    const char *s;
-    PyObject *initial = NULL, *it = NULL;
+    PyObject *it = NULL;
     const struct arraydescr *descr;
-
-    if ((type == state->ArrayType ||
-         type->tp_init == state->ArrayType->tp_init) &&
-        !_PyArg_NoKeywords("array.array", kwds))
-        return NULL;
-
-    if (!PyArg_ParseTuple(args, "s|O:array", &s, &initial))
-        return NULL;
 
     if (PySys_Audit("array.__new__", "sO",
                     s, initial ? initial : Py_None) < 0) {
@@ -2973,7 +3020,7 @@ array_new(PyTypeObject *type, PyObject *args, PyObject *kwds)
             else
                 len = 0;
 
-            a = newarrayobject(type, len, descr);
+            a = newarrayobject_untracked(type, len, descr);
             if (a == NULL) {
                 Py_XDECREF(it);
                 return NULL;
@@ -3039,6 +3086,8 @@ array_new(PyTypeObject *type, PyObject *args, PyObject *kwds)
                 }
                 Py_DECREF(it);
             }
+            // Track only once fully built.
+            _PyObject_GC_TRACK(a);
             return a;
         }
     }
@@ -3065,64 +3114,6 @@ an array of basic values: characters, integers, floating-point\n\
 numbers, complex numbers.  Arrays are sequence types and behave very much like lists,\n\
 except that the type of objects stored in them is constrained.\n");
 
-PyDoc_STRVAR(arraytype_doc,
-"array(typecode [, initializer]) -> array\n\
-\n\
-Return a new array whose items are restricted by typecode, and\n\
-initialized from the optional initializer value, which must be a list,\n\
-string or iterable over elements of the appropriate type.\n\
-\n\
-Arrays represent basic values and behave very much like lists, except\n\
-the type of objects stored in them is constrained. The type is specified\n\
-at object creation time by using a type code, which is a string.\n\
-The following type codes are defined:\n\
-\n\
-    Type code   C Type             Minimum size in bytes\n\
-    'b'         signed integer     1\n\
-    'B'         unsigned integer   1\n\
-    'h'         signed integer     2\n\
-    'H'         unsigned integer   2\n\
-    'i'         signed integer     2\n\
-    'I'         unsigned integer   2\n\
-    'l'         signed integer     4\n\
-    'L'         unsigned integer   4\n\
-    'q'         signed integer     8 (see note)\n\
-    'Q'         unsigned integer   8 (see note)\n\
-    'e'         16-bit IEEE floats 2\n\
-    'f'         floating-point     4\n\
-    'd'         floating-point     8\n\
-    'Zf'        float complex      8\n\
-    'Zd'        double complex     16\n\
-\n\
-NOTE: The 'q' and 'Q' type codes are only available if the platform\n\
-C compiler used to build Python supports 'long long', or, on Windows,\n\
-'__int64'.\n\
-\n\
-Methods:\n\
-\n\
-append() -- append a new item to the end of the array\n\
-buffer_info() -- return information giving the current memory info\n\
-byteswap() -- byteswap all the items of the array\n\
-count() -- return number of occurrences of an object\n\
-extend() -- extend array by appending multiple elements from an iterable\n\
-fromfile() -- read items from a file object\n\
-fromlist() -- append items from the list\n\
-frombytes() -- append items from the string\n\
-index() -- return index of first occurrence of an object\n\
-insert() -- insert a new item into the array at a provided position\n\
-pop() -- remove and return item (default last)\n\
-remove() -- remove first occurrence of an object\n\
-reverse() -- reverse the order of the items in the array\n\
-tofile() -- write all items to a file object\n\
-tolist() -- return the array converted to an ordinary list\n\
-tobytes() -- return the array converted to a string\n\
-\n\
-Attributes:\n\
-\n\
-typecode -- the typecode character used to create the array\n\
-itemsize -- the length in bytes of one array item\n\
-");
-
 static PyObject *array_iter(PyObject *op);
 
 static struct PyMemberDef array_members[] = {
@@ -3134,15 +3125,16 @@ static PyType_Slot array_slots[] = {
     {Py_tp_dealloc, array_dealloc},
     {Py_tp_repr, array_repr},
     {Py_tp_getattro, PyObject_GenericGetAttr},
-    {Py_tp_doc, (void *)arraytype_doc},
+    {Py_tp_doc, (void *)array_new__doc__},
     {Py_tp_richcompare, array_richcompare},
     {Py_tp_iter, array_iter},
     {Py_tp_methods, array_methods},
     {Py_tp_members, array_members},
     {Py_tp_getset, array_getsets},
-    {Py_tp_alloc, PyType_GenericAlloc},
+    {Py_tp_alloc, _PyType_AllocNoTrack},
     {Py_tp_new, array_new},
     {Py_tp_traverse, _PyObject_VisitType},
+    {Py_tp_vectorcall, array_vectorcall},
 
     /* as sequence */
     {Py_sq_length, array_length},
@@ -3401,6 +3393,7 @@ array_modexec(PyObject *m)
     CREATE_TYPE(m, state->ArrayIterType, &arrayiter_spec);
     Py_SET_TYPE(state->ArrayIterType, &PyType_Type);
 
+    // Older undocumented alias:
     if (PyModule_AddObjectRef(m, "ArrayType",
                               (PyObject *)state->ArrayType) < 0) {
         return -1;
@@ -3409,14 +3402,12 @@ array_modexec(PyObject *m)
     PyObject *mutablesequence = PyImport_ImportModuleAttrString(
             "collections.abc", "MutableSequence");
     if (!mutablesequence) {
-        Py_DECREF((PyObject *)state->ArrayType);
         return -1;
     }
     PyObject *res = PyObject_CallMethod(mutablesequence, "register", "O",
                                         (PyObject *)state->ArrayType);
     Py_DECREF(mutablesequence);
     if (!res) {
-        Py_DECREF((PyObject *)state->ArrayType);
         return -1;
     }
     Py_DECREF(res);
