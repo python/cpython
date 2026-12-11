@@ -250,26 +250,32 @@ containing the virtual environment):
    PowerShell activation scripts installed under POSIX for PowerShell Core
    support.
 
-You don't specifically *need* to activate a virtual environment,
-as you can just specify the full path to that environment's
-Python interpreter when invoking Python.
-Furthermore, all scripts installed in the environment
-should be runnable without activating it.
+.. warning::
+   Do not write code that assumes a virtual environment will be activated.
+   Explicitly activating a virtual environment is optional: you can invoke the
+   environment's Python interpreter directly by its full path, and scripts
+   installed in the environment are runnable without activating it.
 
-In order to achieve this, scripts installed into virtual environments have
-a "shebang" line which points to the environment's Python interpreter,
-:samp:`#!/{<path-to-venv>}/bin/python`.
+   Because activation may not have occurred:
+
+   * Do not rely on :envvar:`!VIRTUAL_ENV` to determine whether a virtual
+     environment is being used or to locate it. That environment variable is
+     only set when an activation script is run. Instead, check
+     ``sys.prefix != sys.base_prefix`` to determine whether Python is running
+     in a virtual environment, and use :data:`sys.prefix` to find its
+     location.
+   * Do not assume :envvar:`PATH` includes the virtual environment's
+     executables directory. When spawning Python from code, use
+     :data:`sys.executable` rather than invoking bare ``python``.
+
+To support running without activating the environment, scripts installed into
+virtual environments have a "shebang" line which points to the environment's
+Python interpreter, :samp:`#!/{<path-to-venv>}/bin/python`.
 This means that the script will run with that interpreter regardless of the
 value of :envvar:`PATH`. On Windows, "shebang" line processing is supported if
 you have the :ref:`launcher` installed. Thus, double-clicking an installed
 script in a Windows Explorer window should run it with the correct interpreter
 without the environment needing to be activated or on the :envvar:`PATH`.
-
-When a virtual environment has been activated, the :envvar:`!VIRTUAL_ENV`
-environment variable is set to the path of the environment.
-Since explicitly activating a virtual environment is not required to use it,
-:envvar:`!VIRTUAL_ENV` cannot be relied upon to determine
-whether a virtual environment is being used.
 
 .. warning:: Because scripts installed in environments should not expect the
    environment to be activated, their shebang lines contain the absolute paths
