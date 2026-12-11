@@ -1,0 +1,3 @@
+Fix thread-safety of :attr:`frame.f_locals` on executing frames in the
+:term:`free-threaded build` when thread-local bytecode (TLBC) is disabled
+(``-X tlbc=0``).
