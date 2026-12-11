@@ -308,6 +308,14 @@ class SelectorEventLoopUnixSocketTests(test_utils.TestCase):
             srv.close()
             self.loop.run_until_complete(srv.wait_closed())
 
+    def test_create_unix_server_empty_path(self):
+        with mock.patch('asyncio.unix_events.socket.socket') as socket_mock:
+            with self.assertRaisesRegex(ValueError, 'path must not be empty'):
+                self.loop.run_until_complete(
+                    self.loop.create_unix_server(lambda: None, ''))
+
+        socket_mock.assert_not_called()
+
     def test_create_unix_connection_pathlike(self):
         with test_utils.unix_socket_path() as path:
             path = os_helper.FakePath(path)

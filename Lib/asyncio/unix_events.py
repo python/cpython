@@ -300,7 +300,9 @@ class _UnixSelectorEventLoop(selector_events.BaseSelectorEventLoop):
                     'path and sock can not be specified at the same time')
 
             path = os.fspath(path)
-            if mode is not None and path and path[0] in (0, '\x00'):
+            if not path:
+                raise ValueError('path must not be empty')
+            if mode is not None and path[0] in (0, '\x00'):
                 raise ValueError(
                     'mode is not supported for abstract sockets')
             sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
