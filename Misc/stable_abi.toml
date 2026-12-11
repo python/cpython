@@ -3403,7 +3403,7 @@
 [const.Py_CONSTANT_Zip_Type]
     added = "3.16"
     corresponding_object = "PyZip_Type"
-[const.Py_CONSTANT_GenericAliasType]
+[const.Py_CONSTANT_GenericAlias_Type]
     added = "3.16"
     corresponding_object = "Py_GenericAliasType"
 [const.Py_CONSTANT_Method_Type]

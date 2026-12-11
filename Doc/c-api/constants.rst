@@ -405,7 +405,7 @@ identifiers.
         * 3.16
         * ``90``
         * :c:data:`PyFrozenSet_Type`
-      - * .. c:macro:: Py_CONSTANT_GenericAliasType
+      - * .. c:macro:: Py_CONSTANT_GenericAlias_Type
         * 3.16
         * ``111``
         * :c:data:`Py_GenericAliasType`

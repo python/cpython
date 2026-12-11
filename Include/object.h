@@ -120,7 +120,7 @@ extern "C" {
 #define Py_CONSTANT_Unicode_Type 108
 #define Py_CONSTANT_WrapperDescr_Type 109
 #define Py_CONSTANT_Zip_Type 110
-#define Py_CONSTANT_GenericAliasType 111
+#define Py_CONSTANT_GenericAlias_Type 111
 #define Py_CONSTANT_Method_Type 112
 #define Py_CONSTANT_FrozenDict_Type 113
 

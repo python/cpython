@@ -3495,10 +3495,6 @@ static PyObject* constants[_Py_CONSTANT_END] = {
 // Constant with "PyXYZ" prefix, like PyBool_Type
 #define CONSTANT_TYPE(NAME) [Py_CONSTANT_ ## NAME] = (PyObject*)(&Py ## NAME)
 
-// Constant with "Py_XYZ" prefix, like Py_GenericAliasType
-// (note the underscore)
-#define CONSTANT_TYPE_(NAME) [Py_CONSTANT_ ## NAME] = (PyObject*)(&Py_ ## NAME)
-
     CONSTANT_TYPE(BaseObject_Type),
     CONSTANT_TYPE(Bool_Type),
     CONSTANT_TYPE(ByteArray_Type),
@@ -3534,12 +3530,13 @@ static PyObject* constants[_Py_CONSTANT_END] = {
     CONSTANT_TYPE(Unicode_Type),
     CONSTANT_TYPE(WrapperDescr_Type),
     CONSTANT_TYPE(Zip_Type),
-    CONSTANT_TYPE_(GenericAliasType),
     CONSTANT_TYPE(Method_Type),
     CONSTANT_TYPE(FrozenDict_Type),
 
+    /* Slight naming difference */
+    [Py_CONSTANT_GenericAlias_Type] = (PyObject*)(&Py_GenericAliasType)
+
 #undef CONSTANT_TYPE
-#undef CONSTANT_TYPE_
 
     // Exceptions are added in _Py_GetConstant_Init.
     // (PyExc_* are pointers, not the objects themselves, so they cannot be
