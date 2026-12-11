@@ -1021,8 +1021,13 @@ def _zip_display_width(line, carets):
 def _str_width(c: str) -> int:
     # copied from _pyrepl.utils to fix gh-130273
 
-    if ord(c) < 128:
+    code = ord(c)
+    if code < 128:
         return 1
+    # U+1160-U+11FF: Hangul Jamo Jungseong
+    # U+D7B0-U+D7FF: Undefined Character of Hangul Jamo Extended-B
+    if 0x1160 <= code <= 0x11FF or 0xD7B0 <= code <= 0xD7FF:
+        return 0
     import unicodedata
     # gh-139246 for zero-width joiner and combining characters
     if unicodedata.combining(c):
