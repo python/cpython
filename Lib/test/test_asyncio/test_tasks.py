@@ -3470,26 +3470,6 @@ class BaseTaskIntrospectionTests:
             self.Task(coro, loop=loop)
 
 
-    def test_register_task_on_loop_without_attribute_space(self):
-        # gh-91887: a loop that cannot hold the registry attribute (a
-        # __slots__ duck type here) must fall back to the module weak set
-        # instead of raising SystemError from a NULL exception.
-        class SlotsLoop:
-            __slots__ = ()
-
-        class TaskLike:
-            def __init__(self, loop):
-                self._loop = loop
-
-            def done(self):
-                return False
-
-        loop = SlotsLoop()
-        task = TaskLike(loop)
-        try:
-            self._register_task(task)
-        finally:
-            self._unregister_task(task)
 
     def test_register_task_on_loop_without_attribute_space(self):
         # gh-91887: the registry is not an attribute on the loop, so a loop
