@@ -1128,8 +1128,8 @@ _scheduled_tasks = weakref.WeakSet()
 _eager_tasks = weakref.WeakSet()
 # gh-91887: the C entry points for the per-loop registry. They stay None when
 # the accelerator is unavailable, and the fallback is used instead.
-_register_py_task = None
-_unregister_py_task = None
+_register_py_task_c = None
+_unregister_py_task_c = None
 _release_loop_tasks_c = None
 _pending_tasks_c = None
 
