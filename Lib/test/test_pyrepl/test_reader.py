@@ -14,6 +14,7 @@ from _pyrepl.console import Event
 from _pyrepl.layout import LayoutMap
 from _pyrepl.readline import ReadlineAlikeReader, ReadlineConfig
 from _pyrepl.reader import Reader
+from _pyrepl.render import diff_render_lines
 from _colorize import default_theme
 
 
@@ -169,6 +170,45 @@ class TestReader(ScreenEqualMixin, TestCase):
         )
         reader, _ = handle_all_events(events)
         self.assert_screen_equal(reader, "aa")
+
+    def test_dont_erase_prompt_on_backspace(self):
+        clusters = (
+            "\N{HEAVY BLACK HEART}\N{VARIATION SELECTOR-15}",  # ❤︎
+            "\N{HANGUL CHOSEONG KIYEOK}\N{HANGUL JUNGSEONG A}",  # 가
+        )
+
+        def prepare_prompted_reader(console):
+            reader = prepare_reader(console)
+            reader.get_prompt = lambda lineno, cursor_on_line: ">>> "
+            return reader
+
+        for cluster in clusters:
+            with self.subTest(cluster=cluster):
+                # Get render line before ctrl-u
+                reader, _ = handle_all_events(
+                    code_to_events(cluster),
+                    prepare_reader=prepare_prompted_reader,
+                )
+                line = reader.rendered_screen.composed_lines[0]
+
+                # Get render line after ctrl-u
+                events = itertools.chain(
+                    code_to_events(cluster),
+                    [Event(evt="key", data="\x15", raw=bytearray(b"\x15"))],
+                )
+                reader, _ = handle_all_events(
+                    events, prepare_reader=prepare_prompted_reader
+                )
+                cleared_line = reader.rendered_screen.composed_lines[0]
+
+                diff = diff_render_lines(line, cleared_line)
+                self.assertIsNotNone(diff)
+                self.assertEqual((diff.start_cell, diff.start_x), (4, 4))
+                self.assertEqual(cleared_line.text, ">>> ")
+                self.assertEqual(reader.buffer, [])
+                self.assertEqual(reader.pos, 0)
+                self.assertEqual(reader.screen, [">>> "])
+                self.assertEqual(reader.cxy, (4, 0))
 
     def test_refresh_escapes_control_bytes_in_buffer(self):
         console = prepare_console(())

@@ -95,13 +95,18 @@ def _ascii_control_repr(c: str) -> str | None:
 
 @functools.cache
 def str_width(c: str) -> int:
-    if ord(c) < 128:
+    code = ord(c)
+    if code < 128:
         return 1
+    # U+1160-U+11FF: Hangul Jamo Jungseong
+    # U+D7B0-U+D7FF: Undefined Character of Hangul Jamo Extended-B
+    if 0x1160 <= code <= 0x11FF or 0xD7B0 <= code <= 0xD7FF:
+        return 0
     # gh-139246 for zero-width joiner and combining characters
     if unicodedata.combining(c):
         return 0
     category = unicodedata.category(c)
-    if category == "Cf" and c != "\u00ad":
+    if category in ("Mn", "Me") or (category == "Cf" and c != "\u00ad"):
         return 0
     w = unicodedata.east_asian_width(c)
     if w in ("N", "Na", "H", "A"):
