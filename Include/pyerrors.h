@@ -165,6 +165,81 @@ PyAPI_DATA(PyObject *) PyExc_BytesWarning;
 PyAPI_DATA(PyObject *) PyExc_EncodingWarning;
 PyAPI_DATA(PyObject *) PyExc_ResourceWarning;
 
+#else
+
+#define PyExc_ArithmeticError (Py_GetConstantBorrowed(Py_CONSTANT_Exc_ArithmeticError))
+#define PyExc_AssertionError (Py_GetConstantBorrowed(Py_CONSTANT_Exc_AssertionError))
+#define PyExc_AttributeError (Py_GetConstantBorrowed(Py_CONSTANT_Exc_AttributeError))
+#define PyExc_BaseException (Py_GetConstantBorrowed(Py_CONSTANT_Exc_BaseException))
+#define PyExc_BaseExceptionGroup (Py_GetConstantBorrowed(Py_CONSTANT_Exc_BaseExceptionGroup))
+#define PyExc_BlockingIOError (Py_GetConstantBorrowed(Py_CONSTANT_Exc_BlockingIOError))
+#define PyExc_BrokenPipeError (Py_GetConstantBorrowed(Py_CONSTANT_Exc_BrokenPipeError))
+#define PyExc_BufferError (Py_GetConstantBorrowed(Py_CONSTANT_Exc_BufferError))
+#define PyExc_BytesWarning (Py_GetConstantBorrowed(Py_CONSTANT_Exc_BytesWarning))
+#define PyExc_ChildProcessError (Py_GetConstantBorrowed(Py_CONSTANT_Exc_ChildProcessError))
+#define PyExc_ConnectionAbortedError (Py_GetConstantBorrowed(Py_CONSTANT_Exc_ConnectionAbortedError))
+#define PyExc_ConnectionError (Py_GetConstantBorrowed(Py_CONSTANT_Exc_ConnectionError))
+#define PyExc_ConnectionRefusedError (Py_GetConstantBorrowed(Py_CONSTANT_Exc_ConnectionRefusedError))
+#define PyExc_ConnectionResetError (Py_GetConstantBorrowed(Py_CONSTANT_Exc_ConnectionResetError))
+#define PyExc_DeprecationWarning (Py_GetConstantBorrowed(Py_CONSTANT_Exc_DeprecationWarning))
+#define PyExc_EOFError (Py_GetConstantBorrowed(Py_CONSTANT_Exc_EOFError))
+#define PyExc_EncodingWarning (Py_GetConstantBorrowed(Py_CONSTANT_Exc_EncodingWarning))
+#define PyExc_Exception (Py_GetConstantBorrowed(Py_CONSTANT_Exc_Exception))
+#define PyExc_FileExistsError (Py_GetConstantBorrowed(Py_CONSTANT_Exc_FileExistsError))
+#define PyExc_FileNotFoundError (Py_GetConstantBorrowed(Py_CONSTANT_Exc_FileNotFoundError))
+#define PyExc_FloatingPointError (Py_GetConstantBorrowed(Py_CONSTANT_Exc_FloatingPointError))
+#define PyExc_FutureWarning (Py_GetConstantBorrowed(Py_CONSTANT_Exc_FutureWarning))
+#define PyExc_GeneratorExit (Py_GetConstantBorrowed(Py_CONSTANT_Exc_GeneratorExit))
+#define PyExc_ImportError (Py_GetConstantBorrowed(Py_CONSTANT_Exc_ImportError))
+#define PyExc_ImportWarning (Py_GetConstantBorrowed(Py_CONSTANT_Exc_ImportWarning))
+#define PyExc_IndentationError (Py_GetConstantBorrowed(Py_CONSTANT_Exc_IndentationError))
+#define PyExc_IndexError (Py_GetConstantBorrowed(Py_CONSTANT_Exc_IndexError))
+#define PyExc_InterruptedError (Py_GetConstantBorrowed(Py_CONSTANT_Exc_InterruptedError))
+#define PyExc_IsADirectoryError (Py_GetConstantBorrowed(Py_CONSTANT_Exc_IsADirectoryError))
+#define PyExc_KeyError (Py_GetConstantBorrowed(Py_CONSTANT_Exc_KeyError))
+#define PyExc_KeyboardInterrupt (Py_GetConstantBorrowed(Py_CONSTANT_Exc_KeyboardInterrupt))
+#define PyExc_LookupError (Py_GetConstantBorrowed(Py_CONSTANT_Exc_LookupError))
+#define PyExc_MemoryError (Py_GetConstantBorrowed(Py_CONSTANT_Exc_MemoryError))
+#define PyExc_ModuleNotFoundError (Py_GetConstantBorrowed(Py_CONSTANT_Exc_ModuleNotFoundError))
+#define PyExc_NameError (Py_GetConstantBorrowed(Py_CONSTANT_Exc_NameError))
+#define PyExc_NotADirectoryError (Py_GetConstantBorrowed(Py_CONSTANT_Exc_NotADirectoryError))
+#define PyExc_NotImplementedError (Py_GetConstantBorrowed(Py_CONSTANT_Exc_NotImplementedError))
+#define PyExc_OSError (Py_GetConstantBorrowed(Py_CONSTANT_Exc_OSError))
+#define PyExc_OverflowError (Py_GetConstantBorrowed(Py_CONSTANT_Exc_OverflowError))
+#define PyExc_PendingDeprecationWarning (Py_GetConstantBorrowed(Py_CONSTANT_Exc_PendingDeprecationWarning))
+#define PyExc_PermissionError (Py_GetConstantBorrowed(Py_CONSTANT_Exc_PermissionError))
+#define PyExc_ProcessLookupError (Py_GetConstantBorrowed(Py_CONSTANT_Exc_ProcessLookupError))
+#define PyExc_RecursionError (Py_GetConstantBorrowed(Py_CONSTANT_Exc_RecursionError))
+#define PyExc_ReferenceError (Py_GetConstantBorrowed(Py_CONSTANT_Exc_ReferenceError))
+#define PyExc_ResourceWarning (Py_GetConstantBorrowed(Py_CONSTANT_Exc_ResourceWarning))
+#define PyExc_RuntimeError (Py_GetConstantBorrowed(Py_CONSTANT_Exc_RuntimeError))
+#define PyExc_RuntimeWarning (Py_GetConstantBorrowed(Py_CONSTANT_Exc_RuntimeWarning))
+#define PyExc_StopAsyncIteration (Py_GetConstantBorrowed(Py_CONSTANT_Exc_StopAsyncIteration))
+#define PyExc_StopIteration (Py_GetConstantBorrowed(Py_CONSTANT_Exc_StopIteration))
+#define PyExc_SyntaxError (Py_GetConstantBorrowed(Py_CONSTANT_Exc_SyntaxError))
+#define PyExc_SyntaxWarning (Py_GetConstantBorrowed(Py_CONSTANT_Exc_SyntaxWarning))
+#define PyExc_SystemError (Py_GetConstantBorrowed(Py_CONSTANT_Exc_SystemError))
+#define PyExc_SystemExit (Py_GetConstantBorrowed(Py_CONSTANT_Exc_SystemExit))
+#define PyExc_TabError (Py_GetConstantBorrowed(Py_CONSTANT_Exc_TabError))
+#define PyExc_TimeoutError (Py_GetConstantBorrowed(Py_CONSTANT_Exc_TimeoutError))
+#define PyExc_TypeError (Py_GetConstantBorrowed(Py_CONSTANT_Exc_TypeError))
+#define PyExc_UnboundLocalError (Py_GetConstantBorrowed(Py_CONSTANT_Exc_UnboundLocalError))
+#define PyExc_UnicodeDecodeError (Py_GetConstantBorrowed(Py_CONSTANT_Exc_UnicodeDecodeError))
+#define PyExc_UnicodeEncodeError (Py_GetConstantBorrowed(Py_CONSTANT_Exc_UnicodeEncodeError))
+#define PyExc_UnicodeError (Py_GetConstantBorrowed(Py_CONSTANT_Exc_UnicodeError))
+#define PyExc_UnicodeTranslateError (Py_GetConstantBorrowed(Py_CONSTANT_Exc_UnicodeTranslateError))
+#define PyExc_UnicodeWarning (Py_GetConstantBorrowed(Py_CONSTANT_Exc_UnicodeWarning))
+#define PyExc_UserWarning (Py_GetConstantBorrowed(Py_CONSTANT_Exc_UserWarning))
+#define PyExc_ValueError (Py_GetConstantBorrowed(Py_CONSTANT_Exc_ValueError))
+#define PyExc_Warning (Py_GetConstantBorrowed(Py_CONSTANT_Exc_Warning))
+#define PyExc_ZeroDivisionError (Py_GetConstantBorrowed(Py_CONSTANT_Exc_ZeroDivisionError))
+
+#define PyExc_EnvironmentError PyExc_OSError
+#define PyExc_IOError PyExc_OSError
+#ifdef MS_WINDOWS
+#define PyExc_WindowsError PyExc_OSError
+#endif
+
 #endif  // limited API < 3.16
 
 /* Convenience functions */
