@@ -3608,6 +3608,44 @@ class BaseTaskIntrospectionTests:
         self.assertEqual(self.all_tasks(loop), set())
 
 
+class MixedRegistrationTests(test_utils.TestCase):
+    # InternalDocs/asyncio.md states the invariant: the C registration path
+    # maintains both the registry set and the intrusive task list, while the
+    # private Python path (asyncio.tasks._py_register_task) maintains the set
+    # only, exactly as it did before the per-loop registry. This test pins that
+    # known divergence so that changing it is a deliberate act, not an
+    # accident. It does not claim a guarantee we do not provide.
+
+    def setUp(self):
+        super().setUp()
+        self.loop = asyncio.new_event_loop()
+        self.set_event_loop(self.loop)
+
+    def tearDown(self):
+        self.loop.close()
+        super().tearDown()
+
+    def test_python_registration_is_visible_to_the_set_only(self):
+        if not hasattr(tasks, '_c_register_task'):
+            self.skipTest('needs the C accelerator for the mixed case')
+
+        async def coro():
+            await asyncio.sleep(10)
+
+        c_task = self.loop.create_task(coro())          # set and list
+        py_task = tasks._PyTask(coro(), loop=self.loop)  # set only
+        self.addCleanup(py_task.cancel)
+        self.addCleanup(c_task.cancel)
+
+        registry = self.loop._asyncio_tasks
+        self.assertEqual(len(registry), 2)
+        # The C all_tasks walks the list, so it does not see the task that the
+        # Python path registered. That is the documented divergence.
+        self.assertEqual(tasks._c_all_tasks(self.loop), {c_task})
+        # The Python all_tasks reads the set, so it sees both.
+        self.assertEqual(tasks._py_all_tasks(self.loop),
+                         {c_task, py_task})
+
 class PyIntrospectionTests(test_utils.TestCase, BaseTaskIntrospectionTests):
     _register_task = staticmethod(tasks._py_register_task)
     _unregister_task = staticmethod(tasks._py_unregister_task)
