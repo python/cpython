@@ -33,17 +33,19 @@ The module defines the following user-callable items:
 .. function:: TemporaryFile(mode='w+b', buffering=-1, encoding=None, newline=None, suffix=None, prefix=None, dir=None, *, errors=None)
 
    Return a :term:`file-like object` that can be used as a temporary storage area.
-   The file is created securely, using the same rules as :func:`mkstemp`. It will be destroyed as soon
-   as it is closed (including an implicit close when the object is garbage
-   collected).  Under Unix, the directory entry for the file is either not created at all or is removed
-   immediately after the file is created.  Other platforms do not support
+   The file is created securely, using the same rules as :func:`mkstemp`.
+
+   The object can be used as a context manager
+   (see :ref:`tempfile-examples`).
+   Exiting the context manager closes the file.
+
+   Under Unix, the directory entry for the file is either not created at all or is
+   removed immediately after the file is created.  Other platforms do not support
    this; your code should not rely on a temporary file created using this
    function having or not having a visible name in the file system.
 
-   The resulting object can be used as a :term:`context manager` (see
-   :ref:`tempfile-examples`).  On completion of the context or
-   destruction of the file object the temporary file will be removed
-   from the filesystem.
+   The file will be removed from the file system when the object is closed
+   (including an implicit close when the object is garbage collected).
 
    The *mode* parameter defaults to ``'w+b'`` so that the file created can
    be read and written without being closed.  Binary mode is used so that it
@@ -107,6 +109,11 @@ The module defines the following user-callable items:
    The latter approach is recommended as it provides assistance in automatic
    cleaning of the temporary file upon the context manager exit.
 
+   .. warning::
+
+      Reopening the temporary file by name is only safe when the file's
+      directory is trusted. See :cwe:`377` for more information.
+
    Opening the temporary file again by its name while it is still open works as
    follows:
 
@@ -167,7 +174,7 @@ The module defines the following user-callable items:
       deprecated alias for this class.
       It will be removed in Python 3.21
 
-   .. versionadded:: next
+   .. versionadded:: 3.16
 
 
 .. class:: SpooledTemporaryFile(max_size=0, mode='w+b', buffering=-1, encoding=None, newline=None, suffix=None, prefix=None, dir=None, *, errors=None)
@@ -233,6 +240,15 @@ The module defines the following user-callable items:
    to disable the action taken when exiting the context, it can be useful during
    debugging or when you need your cleanup behavior to be conditional based on
    other logic.
+
+   .. warning::
+
+      Cleanup is not robust against the tree being modified while it is removed.
+      Files outside of the tree may have their permissions and file flags reset.
+
+      On systems where :data:`shutil.rmtree.avoids_symlink_attacks` is
+      false, manipulating symbolic links during cleanup
+      may cause files outside of the tree to be removed.
 
    .. audit-event:: tempfile.mkdtemp fullpath tempfile.TemporaryDirectory
 
@@ -442,6 +458,7 @@ Here are some examples of typical usage of the :mod:`!tempfile` module::
 
     # create a temporary file using a context manager
     # close the file, use the name to open the file again
+    # this is only safe if the directory cannot be modified by untrusted users
     >>> with tempfile.NamedTemporaryFile(delete_on_close=False) as fp:
     ...     fp.write(b'Hello world!')
     ...     fp.close()
