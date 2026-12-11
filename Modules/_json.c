@@ -164,22 +164,17 @@ ascii_escape_unichar(Py_UCS4 c, unsigned char *output, Py_ssize_t chars)
             PyErr_SetString(PyExc_OverflowError, "string is too long to escape"); \
             return -1; \
         } \
-        a += n * b; \
+        a += n*b; \
     } while (0)
 
 static Py_ssize_t
 ascii_escape_size(const void *input, int kind, Py_ssize_t input_chars)
 {
     Py_ssize_t i;
-    Py_ssize_t n2;
-    Py_ssize_t n6;
-    Py_ssize_t n12;
+    Py_ssize_t n2 = 0, n6 = 0, n12 = 0;
     Py_ssize_t output_size;
-
+ 
     /* Compute the output size */
-    n2 = 0;
-    n6 = 0;
-    n12 = 0;
     for (i = 0, output_size = 2; i < input_chars; i++) {
         Py_UCS4 c = PyUnicode_READ(kind, input, i);
         if (S_CHAR(c)) {
@@ -292,13 +287,10 @@ static Py_ssize_t
 escape_size(const void *input, int kind, Py_ssize_t input_chars)
 {
     Py_ssize_t i;
-    Py_ssize_t n2;
-    Py_ssize_t n6;
+    Py_ssize_t n2 = 0, n6 = 0;
     Py_ssize_t output_size;
-
+ 
     /* Compute the output size */
-    n2 = 0;
-    n6 = 0;
     for (i = 0, output_size = 2; i < input_chars; i++) {
         Py_UCS4 c = PyUnicode_READ(kind, input, i);
         switch (c) {
