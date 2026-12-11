@@ -14,6 +14,7 @@ import types
 import os
 import threading
 import unittest
+import weakref
 import inspect
 from unittest import mock
 from types import GenericAlias
@@ -4316,6 +4317,25 @@ class CompatibilityTests(test_utils.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+class EagerRegistrationTests(test_utils.TestCase):
+    # gh-91887: the eager set holds weak references, so registering a task that
+    # is not an _asyncio.Task does not keep it alive.
+
+    def test_eager_registration_does_not_keep_a_foreign_task_alive(self):
+        class TaskLike:
+            pass
+
+        task = TaskLike()
+        ref = weakref.ref(task)
+        # The private Python path's own container, which is what the fallback
+        # build uses; the C path keeps a WeakSet in module state.
+        tasks._py_register_eager_task(task)
+        self.assertIsNotNone(ref())
+        del task
+        support.gc_collect()
+        self.assertIsNone(ref())
+
 
 class CloseReportTests(test_utils.TestCase):
     # gh-91887: close() releases through a supported hook and then reports.
