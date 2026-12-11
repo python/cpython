@@ -435,6 +435,9 @@ class BaseEventLoop(events.AbstractEventLoop):
     def __init__(self):
         self._timer_cancelled_count = 0
         self._closed = False
+        # gh-91887: the registry of tasks this loop still owns is created
+        # lazily by the C accelerator, which also chains it onto the
+        # interpreter's list of loop registries.
         self._stopping = False
         self._run_until_complete_fut = None
         self._ready = collections.deque()
@@ -764,6 +767,15 @@ class BaseEventLoop(events.AbstractEventLoop):
         self._closed = True
         self._ready.clear()
         self._scheduled.clear()
+        # gh-91887: the loop owns a strong reference to every task it has not
+        # finished, so this is the single release point for them.
+        task_set = getattr(self, "_asyncio_tasks", None)
+        if isinstance(task_set, set):
+            task_set.clear()
+            try:
+                del self._asyncio_tasks
+            except AttributeError:
+                pass
         self._executor_shutdown_called = True
         executor = self._default_executor
         if executor is not None:

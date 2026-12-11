@@ -1756,12 +1756,12 @@ class TestGetStackTrace(RemoteInspectionTestBase):
 
                     all_awaited_by = get_all_awaited_by(p.pid)
 
-                    # Expected: a list of two elements: 1 thread, 1 interp
-                    self.assertEqual(len(all_awaited_by), 2)
+                    # gh-91887: tasks are registered per event loop, so there
+                    # is one entry per loop rather than one per thread plus the
+                    # interpreter's fallback task list.
+                    self.assertEqual(len(all_awaited_by), 1)
                     # Expected: a tuple with the thread ID and the awaited_by list
                     self.assertEqual(len(all_awaited_by[0]), 2)
-                    # Expected: no tasks in the fallback per-interp task list
-                    self.assertEqual(all_awaited_by[1], (0, []))
 
                     entries = all_awaited_by[0][1]
                     # Expected: at least NUM_TASKS pending tasks

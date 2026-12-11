@@ -2619,7 +2619,15 @@ class BaseTaskTests:
         source_traceback = task._source_traceback
         task = None
 
-        # no more reference to kill_me() task: the task is destroyed by the GC
+        # gh-91887: the loop owns a strong reference to every task it has not
+        # finished, so dropping the last outside reference neither destroys the
+        # task nor lets the GC collect it. That is the fix.
+        support.gc_collect()
+        mock_handler.assert_not_called()
+        self.assertEqual(len(self.all_tasks(loop=self.loop)), 1)
+        # closing the loop is the single release point; the released task is
+        # destroyed on the next collection and that is what reports the warning
+        self.loop.close()
         support.gc_collect()
 
         mock_handler.assert_called_with(self.loop, {

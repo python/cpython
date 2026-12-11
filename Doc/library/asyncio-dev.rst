@@ -115,6 +115,10 @@ aforementioned :meth:`loop.run_in_executor` method can also be used
 with a :class:`concurrent.futures.ProcessPoolExecutor` to execute
 code in a different process.
 
+An event loop can be moved to another thread while it is not running,
+and it can then be run there. Using one event loop from two threads at
+the same time is not supported.
+
 .. _asyncio-handle-blocking:
 
 Running Blocking Code

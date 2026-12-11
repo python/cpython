@@ -32,7 +32,7 @@
 
 enum {
     PY_REMOTE_DEBUG_OFFSETS_TOTAL_SIZE = 888,
-    PY_REMOTE_ASYNC_DEBUG_OFFSETS_TOTAL_SIZE = 104,
+    PY_REMOTE_ASYNC_DEBUG_OFFSETS_TOTAL_SIZE = 128,
 };
 
 /*
@@ -332,12 +332,16 @@ validate_fixed_field(
     APPLY(asyncio_task_object, task_node, SIZEOF_LLIST_NODE, _Alignof(struct llist_node), buffer_size)
 
 #define PY_REMOTE_DEBUG_ASYNC_INTERPRETER_STATE_FIELDS(APPLY, buffer_size) \
-    APPLY(asyncio_interpreter_state, asyncio_tasks_head, SIZEOF_LLIST_NODE, _Alignof(struct llist_node), buffer_size)
+    APPLY(asyncio_interpreter_state, asyncio_registries_head, SIZEOF_LLIST_NODE, _Alignof(struct llist_node), buffer_size)
+
+#define PY_REMOTE_DEBUG_ASYNC_REGISTRY_FIELDS(APPLY, buffer_size) \
+    APPLY(asyncio_registry, node, SIZEOF_LLIST_NODE, _Alignof(struct llist_node), buffer_size); \
+    APPLY(asyncio_registry, tasks_head, SIZEOF_LLIST_NODE, _Alignof(struct llist_node), buffer_size); \
+    APPLY(asyncio_registry, owner_tid, sizeof(uint64_t), _Alignof(uint64_t), buffer_size)
 
 #define PY_REMOTE_DEBUG_ASYNC_THREAD_STATE_FIELDS(APPLY, buffer_size) \
     APPLY(asyncio_thread_state, asyncio_running_loop, sizeof(uintptr_t), _Alignof(uintptr_t), buffer_size); \
-    APPLY(asyncio_thread_state, asyncio_running_task, sizeof(uintptr_t), _Alignof(uintptr_t), buffer_size); \
-    APPLY(asyncio_thread_state, asyncio_tasks_head, SIZEOF_LLIST_NODE, _Alignof(struct llist_node), buffer_size)
+    APPLY(asyncio_thread_state, asyncio_running_task, sizeof(uintptr_t), _Alignof(uintptr_t), buffer_size)
 
 /* Called once after reading _Py_DebugOffsets, before any hot-path use. */
 static inline int
@@ -481,6 +485,10 @@ _PyRemoteDebug_ValidateAsyncDebugOffsets(
     PY_REMOTE_DEBUG_ASYNC_INTERPRETER_STATE_FIELDS(
         PY_REMOTE_DEBUG_VALIDATE_FIELD,
         sizeof(PyInterpreterState));
+    PY_REMOTE_DEBUG_VALIDATE_SECTION(asyncio_registry);
+    PY_REMOTE_DEBUG_ASYNC_REGISTRY_FIELDS(
+        PY_REMOTE_DEBUG_VALIDATE_FIELD,
+        debug_offsets->asyncio_registry.size);
     PY_REMOTE_DEBUG_VALIDATE_SECTION(asyncio_thread_state);
     PY_REMOTE_DEBUG_ASYNC_THREAD_STATE_FIELDS(
         PY_REMOTE_DEBUG_VALIDATE_FIELD,

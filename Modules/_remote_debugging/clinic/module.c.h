@@ -293,8 +293,8 @@ PyDoc_STRVAR(_remote_debugging_RemoteUnwinder_get_all_awaited_by__doc__,
 "Returns:\n"
 "    A list of AwaitedInfo objects, where each object contains:\n"
 "\n"
-"    - thread_id (int): Identifier of the thread, or 0 for tasks in the\n"
-"      interpreter\'s fallback task list.\n"
+"    - thread_id (int): Identifier of the thread that created the loop\'s task\n"
+"      registry, normally the thread running that loop.\n"
 "    - awaited_by (list[TaskInfo]): Tasks registered with this thread and\n"
 "      intermediate futures in their awaited_by chains.\n"
 "\n"
@@ -1747,4 +1747,4 @@ skip_optional_kwonly:
 exit:
     return return_value;
 }
-/*[clinic end generated code: output=2be4cb3f27f6c8d8 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=6a2ede85b2f8e1ad input=a9049054013a1b77]*/

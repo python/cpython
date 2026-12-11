@@ -191,13 +191,18 @@ struct _Py_AsyncioModuleDebugOffsets {
     } asyncio_task_object;
     struct _asyncio_interpreter_state {
         uint64_t size;
-        uint64_t asyncio_tasks_head;
+        uint64_t asyncio_registries_head;
     } asyncio_interpreter_state;
+    struct _asyncio_registry {
+        uint64_t size;
+        uint64_t node;
+        uint64_t tasks_head;
+        uint64_t owner_tid;
+    } asyncio_registry;
     struct _asyncio_thread_state {
         uint64_t size;
         uint64_t asyncio_running_loop;
         uint64_t asyncio_running_task;
-        uint64_t asyncio_tasks_head;
     } asyncio_thread_state;
 };
 
@@ -733,14 +738,15 @@ extern int append_awaited_by(
     PyObject *result
 );
 
-/* Thread processors for asyncio */
-extern int process_thread_for_awaited_by(
+/* Walk the interpreter's list of per-loop asyncio task registries and append
+ * the awaited_by graph of every loop's tasks. */
+extern int append_awaited_by_registries(
     RemoteUnwinderObject *unwinder,
-    uintptr_t thread_state_addr,
-    unsigned long tid,
-    void *context
+    uintptr_t head_addr,
+    PyObject *result
 );
 
+/* Thread processors for asyncio */
 extern int process_thread_for_async_stack_trace(
     RemoteUnwinderObject *unwinder,
     uintptr_t thread_state_addr,

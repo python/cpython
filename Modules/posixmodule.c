@@ -771,7 +771,8 @@ reset_remotedebug_data(PyThreadState *tstate)
 static void
 reset_asyncio_state(_PyThreadStateImpl *tstate)
 {
-    llist_init(&tstate->asyncio_tasks_head);
+    // gh-91887: there is no per-thread task list to reset. Task ownership now
+    // lives on the loop, in a set guarded by that set's own critical section.
     tstate->asyncio_running_loop = NULL;
     tstate->asyncio_running_task = NULL;
 }

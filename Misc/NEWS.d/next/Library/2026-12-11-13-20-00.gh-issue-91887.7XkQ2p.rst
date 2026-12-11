@@ -1,0 +1,12 @@
+:mod:`asyncio` now keeps a strong reference to every :class:`asyncio.Task`
+that has not finished, in a registry owned by the event loop instead of a
+per-thread list. A task that is only referenced by its loop can no longer be
+collected while it is still pending, and closing the loop releases the tasks
+it still owns.
+
+Two visible consequences. The "Task was destroyed but it is pending!" message
+is now reported when the loop is closed, not when the garbage collector
+happens to collect the task. And the private debug section
+``_Py_AsyncioModuleDebugOffsets`` now publishes the per-loop task registries
+instead of the per-thread task lists; the async-aware sampling profiler walks
+the loops and then each loop's tasks, and reports one entry per loop.

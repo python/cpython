@@ -48,9 +48,31 @@ def all_tasks(loop=None):
     # capturing the set of eager tasks first, so if an eager task "graduates"
     # to a regular task in another thread, we don't risk missing it.
     eager_tasks = list(_eager_tasks)
+    # gh-91887: the loop owns the tasks it has not finished, so this is the
+    # same per-loop registry the C accelerator uses. It is a live set, so take
+    # a copy first: a task finishing on another thread must not resize it while
+    # this thread iterates.
+    registered = _loop_tasks(loop)
+    if isinstance(registered, set):
+        registered = registered.copy()
 
-    return {t for t in itertools.chain(_scheduled_tasks, eager_tasks)
+    return {t for t in itertools.chain(registered, _scheduled_tasks, eager_tasks)
             if futures._get_loop(t) is loop and not t.done()}
+
+
+def _loop_tasks(loop):
+    """Return the loop's task registry, creating it if needed."""
+    try:
+        registered = loop._asyncio_tasks
+    except AttributeError:
+        registered = set()
+        try:
+            loop._asyncio_tasks = registered
+        except AttributeError:
+            return ()
+    if not isinstance(registered, set):
+        return ()
+    return registered
 
 
 class Task(futures._PyFuture):  # Inherit Python Task implementation
@@ -308,17 +330,22 @@ class Task(futures._PyFuture):  # Inherit Python Task implementation
                 # Task is cancelled right before coro stops.
                 self._must_cancel = False
                 super().cancel(msg=self._cancel_message)
+                _py_unregister_task(self)
             else:
                 super().set_result(exc.value)
+                _py_unregister_task(self)
         except exceptions.CancelledError as exc:
             # Save the original exception so we can chain it later.
             self._cancelled_exc = exc
             super().cancel()  # I.e., Future.cancel(self).
+            _py_unregister_task(self)
         except (KeyboardInterrupt, SystemExit) as exc:
             super().set_exception(exc)
+            _py_unregister_task(self)
             raise
         except BaseException as exc:
             super().set_exception(exc)
+            _py_unregister_task(self)
         else:
             blocking = getattr(result, '_asyncio_future_blocking', None)
             if blocking is not None:
@@ -1083,6 +1110,12 @@ _current_tasks = {}
 
 def _register_task(task):
     """Register an asyncio Task scheduled to run on an event loop."""
+    loop = futures._get_loop(task)
+    if loop is not None:
+        registered = _loop_tasks(loop)
+        if isinstance(registered, set):
+            registered.add(task)
+            return
     _scheduled_tasks.add(task)
 
 
@@ -1118,6 +1151,15 @@ def _swap_current_task(loop, task):
 
 def _unregister_task(task):
     """Unregister a completed, scheduled Task."""
+    loop = futures._get_loop(task)
+    if loop is not None:
+        try:
+            registered = loop._asyncio_tasks
+        except AttributeError:
+            registered = None
+        if isinstance(registered, set):
+            registered.discard(task)
+            return
     _scheduled_tasks.discard(task)
 
 

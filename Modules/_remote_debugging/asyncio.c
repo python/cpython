@@ -983,15 +983,70 @@ append_awaited_by(
  * ============================================================================ */
 
 int
-process_thread_for_awaited_by(
+append_awaited_by_registries(
     RemoteUnwinderObject *unwinder,
-    uintptr_t thread_state_addr,
-    unsigned long tid,
-    void *context
+    uintptr_t head_addr,
+    PyObject *result
 ) {
-    PyObject *result = (PyObject *)context;
-    uintptr_t head_addr = thread_state_addr + (uintptr_t)unwinder->async_debug_offsets.asyncio_thread_state.asyncio_tasks_head;
-    return append_awaited_by(unwinder, tid, head_addr, result);
+    char registry_node[SIZEOF_LLIST_NODE];
+
+    if (_Py_RemoteDebug_PagedReadRemoteMemory(&unwinder->handle, head_addr,
+                                              sizeof(registry_node), registry_node) < 0) {
+        set_exception_cause(unwinder, PyExc_RuntimeError, "Failed to read loop registry list head");
+        return -1;
+    }
+
+    size_t iteration_count = 0;
+    const size_t MAX_ITERATIONS = 2 << 15;
+
+    while (GET_MEMBER(uintptr_t, registry_node, unwinder->debug_offsets.llist_node.next) != head_addr) {
+        if (++iteration_count > MAX_ITERATIONS) {
+            PyErr_SetString(PyExc_RuntimeError, "Loop registry list appears corrupted");
+            set_exception_cause(unwinder, PyExc_RuntimeError, "Loop registry list iteration limit exceeded");
+            return -1;
+        }
+
+        uintptr_t next_node = GET_MEMBER(uintptr_t, registry_node, unwinder->debug_offsets.llist_node.next);
+        if (next_node == 0) {
+            PyErr_SetString(PyExc_RuntimeError,
+                           "Invalid linked list structure reading remote memory");
+            set_exception_cause(unwinder, PyExc_RuntimeError, "NULL pointer in loop registry linked list");
+            return -1;
+        }
+
+        uintptr_t registry_addr = next_node
+            - (uintptr_t)unwinder->async_debug_offsets.asyncio_registry.node;
+
+        uint64_t owner_tid = 0;
+        if (_Py_RemoteDebug_PagedReadRemoteMemory(
+                &unwinder->handle,
+                registry_addr + (uintptr_t)unwinder->async_debug_offsets.asyncio_registry.owner_tid,
+                sizeof(owner_tid),
+                (char *)&owner_tid) < 0) {
+            set_exception_cause(unwinder, PyExc_RuntimeError, "Failed to read loop registry owner thread id");
+            return -1;
+        }
+
+        uintptr_t tasks_head = registry_addr
+            + (uintptr_t)unwinder->async_debug_offsets.asyncio_registry.tasks_head;
+
+        if (append_awaited_by(unwinder, (unsigned long)owner_tid, tasks_head, result) < 0) {
+            set_exception_cause(unwinder, PyExc_RuntimeError, "Failed to append awaited_by for a loop registry");
+            return -1;
+        }
+
+        // Read next node
+        if (_Py_RemoteDebug_PagedReadRemoteMemory(
+                &unwinder->handle,
+                next_node,
+                sizeof(registry_node),
+                registry_node) < 0) {
+            set_exception_cause(unwinder, PyExc_RuntimeError, "Failed to read next loop registry node");
+            return -1;
+        }
+    }
+
+    return 0;
 }
 
 static int

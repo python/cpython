@@ -86,97 +86,56 @@ overhead of attribute lookups on the loop object and several other
 calls on the performance critical path of adding and removing tasks
 from the per-loop task list.
 
-## Per-thread double linked list for tasks
+## Per-loop task registry
 
-This implementation uses a circular doubly linked list to store tasks
-on the thread states.  This is used for all tasks which are instances
-of `asyncio.Task` or subclasses of it, for third-party tasks a
-fallback `WeakSet` implementation is used. The linked list is
-implemented using an embedded `llist_node` structure within each
-`TaskObj`. By embedding the list node directly into the task object,
-the implementation avoids additional memory allocations for linked
-list nodes.
+Each event loop owns a registry of the tasks it has not finished yet, stored on
+the loop object as `loop._asyncio_tasks`. The registry is a `set` subclass
+(`_asyncio._LoopTaskSet`), so `asyncio.all_tasks(loop)` is a per-loop lookup
+instead of a scan of every thread, and it carries two C-level links:
 
-The `PyThreadState` structure gained a new field `asyncio_tasks_head`,
-which serves as the head of the circular linked list of tasks. This
-allows for lock free addition and removal of tasks from the list.
+```c
+typedef struct {
+    PySetObject set;
+    struct llist_node node;        // interpreter's list of registries
+    struct llist_node tasks_head;  // this loop's tasks
+    uint64_t owner_tid;            // native id of the creating thread
+} LoopTaskSetObject;
+```
 
-It is possible that when a thread state is deallocated, there are
-lingering tasks in its list; this can happen if another thread has
-references to the tasks of this thread. Therefore, the
-`PyInterpreterState` structure also gains a new `asyncio_tasks_head`
-field to store any lingering tasks. When a thread state is
-deallocated, any remaining lingering tasks are moved to the
-interpreter state tasks list, and the thread state tasks list is
-cleared.  The `asyncio_tasks_lock` is used protect the interpreter's
-tasks list from concurrent modifications.
+`node` chains every registry of an interpreter onto
+`PyInterpreterState.asyncio_registries_head`, protected by
+`asyncio_registries_lock`, because registries are created and destroyed from
+any thread. `tasks_head` is the head of a circular doubly linked list of that
+loop's tasks, using the embedded `llist_node` in each `TaskObj`:
 
 ```c
 typedef struct TaskObj {
     ...
-    struct llist_node asyncio_node;
+    struct llist_node task_node;
 } TaskObj;
-
-typedef struct PyThreadState {
-    ...
-    struct llist_node asyncio_tasks_head;
-} PyThreadState;
-
-typedef struct PyInterpreterState {
-    ...
-    struct llist_node asyncio_tasks_head;
-    PyMutex asyncio_tasks_lock;
-} PyInterpreterState;
 ```
 
-When a task is created, it is added to the current thread's list of
-tasks by the `register_task` function. When the task is done, it is
-removed from the list by the `unregister_task` function. In
-free-threading, the thread id of the thread which created the task is
-stored in `task_tid` field of the `TaskObj`. This is used to check if
-the task is being removed from the correct thread's task list. If the
-current thread is same as the thread which created it then no locking
-is required, otherwise in free-threading, the `stop-the-world` pause
-is used to pause all other threads and then safely remove the task
-from the tasks list.
+`register_task()` adds the task to the loop's set and links it into
+`tasks_head` under the set's own critical section; `unregister_task()` removes
+it from both under the same critical section. There is therefore no per-thread
+task list, no transfer of lingering tasks when a thread state is deallocated,
+and no thread id stored on the task: the loop owns the task, and
+`loop.close()` is the single release point. A loop that cannot hold the
+attribute (a mock or a foreign loop type) falls back to the module's
+`non_asyncio_tasks` `WeakSet`.
 
-```mermaid
+The registry is created lazily by the first task registration on the loop and
+unlinks itself from the interpreter's list when it is deallocated.
 
-flowchart TD
-    subgraph one["Executing Thread"]
-        A["task = asyncio.create_task(coro())"] -->B("register_task(task)")
-        B --> C{"task->task_state?"}
-        C -->|pending| D["task_step(task)"]
-        C -->|done| F["unregister_task(task)"]
-        C -->|cancelled| F["unregister_task(task)"]
-        D --> C
-        F --> G{"free-threading?"}
-        G --> |false| H["unregister_task_safe(task)"]
-        G --> |true| J{"correct thread? <br>task->task_tid == _Py_ThreadId()"}
-        J --> |true| H
-        J --> |false| I["stop the world <br> pause all threads"]
-        I --> H["unregister_task_safe(task)"]
-    end
-    subgraph two["Thread deallocating"]
-        A1{"thread's task list empty? <br> llist_empty(tstate->asyncio_tasks_head)"}
-        A1 --> |true| B1["deallocate thread<br>free_threadstate(tstate)"]
-        A1 --> |false| C1["add tasks to interpreter's task list<br> llist_concat(&tstate->interp->asyncio_tasks_head,
-        &tstate->asyncio_tasks_head)"]
-        C1 --> B1
-    end
+### Async-aware sampling
 
-    one --> two
-```
-
-`asyncio.all_tasks` now iterates over the per-thread task lists of all
-threads and the interpreter's task list to get all the tasks. In
-free-threading, this is done by pausing all the threads using the
-`stop-the-world` pause to ensure that no tasks are being added or
-removed while iterating over the lists. This allows for a consistent
-view of all task lists across all threads and is thread safe.
-
-This design allows for lock free execution and scales well in
-free-threading with multiple event loops running in different threads.
+The async-aware sampling profiler in `_remote_debugging`
+(`get_all_awaited_by()`) walks `PyInterpreterState.asyncio_registries_head`,
+then each registry's `tasks_head`, and reports one entry per loop. The
+`thread_id` of that entry is the native id of the thread that created the
+registry, normally the thread running the loop. The `node`, `tasks_head` and
+`owner_tid` offsets are published in the `AsyncioDebug` debug section next to
+the `TaskObj` offsets, so the profiler needs no per-thread task list.
 
 ## Per-thread current task
 
