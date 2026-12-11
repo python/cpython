@@ -133,6 +133,12 @@ replaces ``close()`` must call ``asyncio.tasks._release_loop_tasks`` from its
 own ``close()`` to get the same behaviour; without it the tasks stay strongly
 held and the message is reported when each task is deallocated.
 
+A loop that cannot be tracked this way keeps the old behaviour: it holds no
+reference to its unfinished tasks, so a task that nothing else references can
+be collected while it is still running, and its "Task was destroyed but it is
+pending!" message is reported when it is collected rather than when the loop
+is closed.
+
 .. _asyncio-handle-blocking:
 
 Running Blocking Code

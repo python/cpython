@@ -88,7 +88,9 @@ visible by :func:`asyncio.all_tasks` and :func:`asyncio.current_task`:
    :exc:`AttributeError`, is supported). A loop must support weak references
    to be tracked this way; a loop that does not keeps working through a
    module-level weak set, but its tasks are neither kept alive by the loop nor
-   visible to the profiler.
+   visible to the profiler, and the "Task was destroyed but it is pending!"
+   message for them is reported when a task is collected rather than when the
+   loop is closed.
 
 .. function:: _release_loop_tasks(loop)
 
