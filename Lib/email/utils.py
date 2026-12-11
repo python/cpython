@@ -374,6 +374,13 @@ def unquote(str):
     return str
 
 
+def _unquote_double_quotes(str):
+    """Only remove surrounding double quotes from a string."""
+    if len(str) > 1:
+        if str.startswith('"') and str.endswith('"'):
+            return str[1:-1].replace('\\\\', '\\').replace('\\"', '"')
+    return str
+
 
 # RFC2231-related functions - parameter encoding and decoding
 def decode_rfc2231(s):
@@ -414,7 +421,7 @@ def decode_params(params):
     rfc2231_params = {}
     for name, value in params[1:]:
         encoded = name.endswith('*')
-        value = unquote(value)
+        value = _unquote_double_quotes(value)
         mo = rfc2231_continuation.match(name)
         if mo:
             name, num = mo.group('name', 'num')
@@ -459,7 +466,7 @@ def decode_params(params):
 def collapse_rfc2231_value(value, errors='replace',
                            fallback_charset='us-ascii'):
     if not isinstance(value, tuple) or len(value) != 3:
-        return unquote(value)
+        return _unquote_double_quotes(value)
     # While value comes to us as a string, we need it to be a bytes
     # object.  We do not want bytes() normal utf-8 decoder, we want a straight
     # interpretation of the string as character bytes.
@@ -477,7 +484,7 @@ def collapse_rfc2231_value(value, errors='replace',
         return str(rawbytes, charset, errors)
     except LookupError:
         # charset is not a known codec.
-        return unquote(text)
+        return _unquote_double_quotes(text)
 
 
 #
