@@ -231,9 +231,8 @@ _PyUnicode_FormatLong(PyObject *val, int alt, int prec, int type)
     char *buf = (char*)PyUnicode_1BYTE_DATA(result);
     Py_ssize_t len = PyUnicode_GET_LENGTH(result);  /* number of characters */
     int sign = (buf[0] == '-');  /* 1 if '-', else 0 */
-    /* len == numnondigits + numdigits */
     numnondigits += sign;
-    Py_ssize_t numdigits = len - numnondigits;
+    Py_ssize_t numdigits = len - numnondigits;  /* len == numnondigits + numdigits */
     assert(numdigits > 0);
 
     /* Fill with leading zeroes to meet minimum width. */
