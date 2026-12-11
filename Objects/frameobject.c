@@ -56,6 +56,19 @@ _frame_is_on_other_thread(PyFrameObject *frame)
     _PyInterpreterFrame *iframe = frame->f_frame;
     if (iframe->owner == FRAME_OWNED_BY_THREAD) {
         PyThreadState *tstate = _PyThreadState_GET();
+        if (!tstate->interp->config.tlbc_enabled) {
+            for (_PyStackChunk *chunk = tstate->datastack_chunk;
+                 chunk != NULL;
+                 chunk = chunk->previous)
+            {
+                uintptr_t start = (uintptr_t)&chunk->data[0];
+                uintptr_t end = (uintptr_t)chunk + chunk->size;
+                if ((uintptr_t)iframe >= start && (uintptr_t)iframe < end) {
+                    return 0;
+                }
+            }
+            return 1;
+        }
         int32_t our_tlbc = ((_PyThreadStateImpl *)tstate)->tlbc_index;
         return iframe->tlbc_index != our_tlbc;
     }

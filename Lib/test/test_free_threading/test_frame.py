@@ -1,10 +1,11 @@
 import functools
 import gc
 import sys
+import textwrap
 import threading
 import unittest
 
-from test.support import import_helper, threading_helper
+from test.support import import_helper, script_helper, threading_helper
 
 threading_helper.requires_working_threading(module=True)
 
@@ -407,6 +408,64 @@ class TestFrameRaces(unittest.TestCase):
             frame.clear()
 
         threading_helper.run_concurrently([reader, reader, clearer])
+
+
+    def test_concurrent_f_locals_write_executing_fast_local(self):
+        # gh-163436: concurrent writes to a fast local via f_locals while
+        # the frame is actively executing STORE_FAST on another thread.
+        ready = threading.Event()
+        stop = threading.Event()
+        frame = None
+
+        def loop():
+            nonlocal frame
+            frame = sys._getframe()
+            ready.set()
+            while not stop.is_set():
+                x = object()
+
+        t = threading.Thread(target=loop)
+        t.start()
+        try:
+            self.assertTrue(ready.wait(timeout=10))
+            proxy = frame.f_locals
+            for _ in range(10_000):
+                proxy["x"] = object()
+        finally:
+            stop.set()
+            t.join()
+
+    def test_concurrent_f_locals_write_executing_fast_local_no_tlbc(self):
+        # gh-163436: verify the same race with -X tlbc=0, where all threads
+        # share tlbc_index == 0.
+        code = textwrap.dedent('''
+            import sys
+            import threading
+
+            assert not sys._is_gil_enabled()
+            ready = threading.Event()
+            stop = threading.Event()
+            frame = None
+
+            def loop():
+                global frame
+                frame = sys._getframe()
+                ready.set()
+                while not stop.is_set():
+                    x = object()
+
+            t = threading.Thread(target=loop)
+            t.start()
+            try:
+                assert ready.wait(timeout=10)
+                proxy = frame.f_locals
+                for _ in range(10_000):
+                    proxy["x"] = object()
+            finally:
+                stop.set()
+                t.join()
+        ''')
+        script_helper.assert_python_ok("-X", "tlbc=0", "-c", code)
 
 
 if __name__ == "__main__":
