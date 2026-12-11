@@ -2,7 +2,9 @@
 
 import asyncio
 import contextvars
+import gc
 import unittest
+import weakref
 
 from unittest import mock
 from asyncio import tasks
@@ -297,6 +299,28 @@ class EagerTaskFactoryLoopTests:
 
         self.run_coro(main())
 
+
+    def test_failed_eager_start_does_not_register_the_task(self):
+        # gh-91887: a task whose eager step raised before it could suspend is
+        # never stepped again, so the loop must not own it. Otherwise
+        # asyncio.run() waits on a task that can never complete.
+        async def coro():
+            return 1
+
+        async def main():
+            loop = asyncio.get_running_loop()
+            ctx = contextvars.Context()
+            counts = []
+
+            def enter():
+                with self.assertRaises(RuntimeError):
+                    self.Task(coro(), loop=loop, context=ctx, eager_start=True)
+                counts.append(len(asyncio.all_tasks(loop)))
+
+            ctx.run(enter)
+            self.assertEqual(counts, [1])
+
+        asyncio.run(main())
 
 class PyEagerTaskFactoryLoopTests(EagerTaskFactoryLoopTests, test_utils.TestCase):
     Task = tasks._PyTask
@@ -617,6 +641,37 @@ class DefaultTaskFactoryEagerStart(test_utils.TestCase):
             await t
 
         asyncio.run(main(), loop_factory=asyncio.EventLoop)
+
+@unittest.skipUnless(hasattr(tasks, '_c_register_eager_task'),
+                     'requires the C accelerator')
+class NonTaskEagerRegistrationTests(test_utils.TestCase):
+    """gh-91887: the eager hooks keep a task that is not an _asyncio.Task in the
+    module weak set, so they must accept any object."""
+
+    def test_register_and_unregister_non_task_object(self):
+        class Dummy:
+            pass
+
+        obj = Dummy()
+        # Neither call may raise SystemError: the weak set is updated through
+        # its own API, not through the set C API.
+        tasks._c_register_eager_task(obj)
+        tasks._c_unregister_eager_task(obj)
+        # Unregistering something that was never registered is a no-op.
+        tasks._c_unregister_eager_task(obj)
+
+    def test_non_task_object_is_held_weakly(self):
+        class Dummy:
+            pass
+
+        obj = Dummy()
+        tasks._c_register_eager_task(obj)
+        ref = weakref.ref(obj)
+        del obj
+        gc.collect()
+        # A weak set must not keep a foreign eager task alive.
+        self.assertIsNone(ref())
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -80,6 +80,15 @@ visible by :func:`asyncio.all_tasks` and :func:`asyncio.current_task`:
 
    Call the function from a task constructor.
 
+   Registration gives the task's loop a strong reference to the task, which
+   it releases when the task finishes or when the loop is closed. The registry
+   lives in an attribute on the loop object, so a loop implementation that
+   does not accept new attributes (for example one with ``__slots__``, or one
+   whose ``__setattr__`` raises :exc:`AttributeError`) is supported through a
+   module-level weak set instead. A loop that cannot hold the registry
+   attribute therefore keeps working, but its tasks are not kept alive by the
+   loop.
+
 .. function:: _unregister_task(task)
 
    Unregister a *task* from *asyncio* internal structures.

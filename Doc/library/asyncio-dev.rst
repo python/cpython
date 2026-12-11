@@ -119,6 +119,13 @@ An event loop can be moved to another thread while it is not running,
 and it can then be run there. Using one event loop from two threads at
 the same time is not supported.
 
+The loop owns the tasks it has not finished: it holds a strong reference
+to each of them until the task completes or the loop is closed. A task
+that is only referenced by its loop therefore stays alive, and the
+"Task was destroyed but it is pending!" message is reported when the loop is
+closed and releases the task rather than when the garbage collector happens
+to run.
+
 .. _asyncio-handle-blocking:
 
 Running Blocking Code

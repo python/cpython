@@ -48,10 +48,11 @@ While asyncio is designed to be thread-safe in a free-threaded Python
 environment, there are still some considerations to keep in mind when
 using asyncio with threads:
 
-1. **Event loop**: Each thread should have its own event loop which
-   should not be shared across threads. This ensures that the event loop
-   can manage its own tasks and callbacks without interference from
-   other threads.
+1. **Event loop**: Each thread should have its own event loop. Running one
+   loop from several threads at the same time is not supported. A loop may be
+   moved from one thread to another while it is not running, and it keeps the
+   tasks it owns when it moves; see :ref:`asyncio-multithreading` for the
+   ownership rules.
 
 2. **Task management**: Tasks and futures created in one thread should
    not be awaited or manipulated from another thread.

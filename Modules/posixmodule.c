@@ -818,6 +818,10 @@ PyOS_AfterFork_Child(void)
     _Py_jit_debug_mutex = (PyMutex){0};
 #endif
 
+    // asyncio task registries are created and destroyed from any thread, so
+    // the child can inherit this mutex locked.
+    tstate->interp->asyncio_registries_lock = (PyMutex){0};
+
     // Thread-state cleanup can run finalizers that issue warnings.
     _PyWarnings_AfterFork(tstate->interp);
 

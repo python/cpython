@@ -2625,10 +2625,9 @@ class BaseTaskTests:
         support.gc_collect()
         mock_handler.assert_not_called()
         self.assertEqual(len(self.all_tasks(loop=self.loop)), 1)
-        # closing the loop is the single release point; the released task is
-        # destroyed on the next collection and that is what reports the warning
+        # closing the loop is the single release point, and it reports the
+        # task it still owns immediately, without waiting for a collection
         self.loop.close()
-        support.gc_collect()
 
         mock_handler.assert_called_with(self.loop, {
             'message': 'Task was destroyed but it is pending!',
@@ -3465,6 +3464,27 @@ class BaseTaskIntrospectionTests:
         with self.assertRaises(AttributeError):
             self.Task(coro, loop=loop)
 
+
+    def test_register_task_on_loop_without_attribute_space(self):
+        # gh-91887: a loop that cannot hold the registry attribute (a
+        # __slots__ duck type here) must fall back to the module weak set
+        # instead of raising SystemError from a NULL exception.
+        class SlotsLoop:
+            __slots__ = ()
+
+        class TaskLike:
+            def __init__(self, loop):
+                self._loop = loop
+
+            def done(self):
+                return False
+
+        loop = SlotsLoop()
+        task = TaskLike(loop)
+        try:
+            self._register_task(task)
+        finally:
+            self._unregister_task(task)
 
     def test__register_task_1(self):
         class TaskLike:

@@ -61,9 +61,6 @@ typedef struct _PyThreadStateImpl {
         GENERATOR_YIELD = 1,
     } generator_return_kind;
 
-    /* Head of circular linked-list of all tasks which are instances of `asyncio.Task`
-       or subclasses of it used in `asyncio.all_tasks`.
-    */
     struct _qsbr_thread_state *qsbr;  // only used by free-threaded build
     struct llist_node mem_free_queue; // delayed free queue
 

@@ -2056,7 +2056,8 @@ static void
 decrement_stoptheworld_countdown(struct _stoptheworld_state *stw);
 
 // `release_gil` releases the current thread's GIL. For states already removed
-// by _PyThreadState_RemoveExcept(), `is_unlinked` limits cleanup to task transfer.
+// by _PyThreadState_RemoveExcept(), `is_unlinked` limits cleanup to the
+// bookkeeping that still has to happen for an unlinked state.
 static void
 tstate_delete_common(PyThreadState *tstate, int release_gil, int is_unlinked)
 {
@@ -2064,8 +2065,8 @@ tstate_delete_common(PyThreadState *tstate, int release_gil, int is_unlinked)
     assert(!is_unlinked || !release_gil);
 
 #if defined(Py_REF_DEBUG) && defined(Py_GIL_DISABLED)
-    // gh-91887: there is no per-thread asyncio task list to transfer any more,
-    // but the free-threaded refleak accounting below still needs this.
+    // The free-threaded refleak accounting below needs the impl pointer. Tasks
+    // are no longer moved off a dying thread state: the loop owns them.
     _PyThreadStateImpl *tstate_impl = (_PyThreadStateImpl *)tstate;
 #endif
     if (is_unlinked) {

@@ -42,9 +42,14 @@ def current_task(loop=None):
 
 
 def all_tasks(loop=None):
-    """Return a set of all tasks for the loop."""
+    """Return a set of all tasks for the loop.
+
+    A closed loop owns no tasks, so this returns an empty set for it.
+    """
     if loop is None:
         loop = events.get_running_loop()
+    if getattr(loop, "_closed", False) is True:
+        return set()
     # capturing the set of eager tasks first, so if an eager task "graduates"
     # to a regular task in another thread, we don't risk missing it.
     eager_tasks = list(_eager_tasks)
@@ -277,15 +282,25 @@ class Task(futures._PyFuture):  # Inherit Python Task implementation
 
     def __eager_start(self):
         prev_task = _py_swap_current_task(self._loop, self)
+        stepped = False
         try:
-            _py_register_eager_task(self)
-            # gh-157299: the eager step must record the awaited_by edge
-            futures.future_add_to_awaited_by(self, prev_task)
+            # gh-91887: the eager registration is always released, so a failure
+            # between registering and stepping cannot pin the task in the
+            # module's eager set.
             try:
-                self._context.run(self.__step_run_and_handle_result, None)
+                _py_register_eager_task(self)
+                try:
+                    # gh-157299: the eager step must record the awaited_by edge
+                    futures.future_add_to_awaited_by(self, prev_task)
+                    try:
+                        self._context.run(self.__step_run_and_handle_result, None)
+                        stepped = True
+                    finally:
+                        futures.future_discard_from_awaited_by(self, prev_task)
+                finally:
+                    _py_unregister_eager_task(self)
             finally:
-                futures.future_discard_from_awaited_by(self, prev_task)
-                _py_unregister_eager_task(self)
+                pass
         finally:
             try:
                 curtask = _py_swap_current_task(self._loop, prev_task)
@@ -294,8 +309,14 @@ class Task(futures._PyFuture):  # Inherit Python Task implementation
                 if self.done():
                     self._coro = None
                     self = None  # Needed to break cycles when an exception occurs.
-                else:
+                elif stepped:
                     _py_register_task(self)
+                else:
+                    # The eager step raised before it could suspend, so
+                    # nothing will ever schedule __step for this task. Handing
+                    # it to the loop would make asyncio.run() wait on a task
+                    # that can never complete (gh-91887).
+                    self._log_destroy_pending = False
 
     def __step(self, exc=None):
         if self.done():
@@ -1098,10 +1119,11 @@ eager_task_factory = create_eager_task_factory(Task)
 
 
 # Collectively these two sets hold references to the complete set of active
-# tasks. Eagerly executed tasks use a faster regular set as an optimization
-# but may graduate to a WeakSet if the task blocks on IO.
+# tasks. Both are weak: a task that is still running is owned by its loop (see
+# gh-91887), so module state must not pin it, and an eager task that finishes
+# its first step unregisters itself immediately.
 _scheduled_tasks = weakref.WeakSet()
-_eager_tasks = set()
+_eager_tasks = weakref.WeakSet()
 
 # Dictionary containing tasks that are currently active in
 # all running event loops.  {EventLoop: Task}

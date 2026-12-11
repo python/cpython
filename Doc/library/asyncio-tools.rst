@@ -130,7 +130,8 @@ Command-line options
 .. option:: ps PID
 
    Display a flat table of all pending tasks in the process *PID*.  Each row
-   shows the event-loop thread ID, task ID and name, coroutine stack, and the
+   shows the thread ID of the thread that owns the loop's task registry, task
+   ID and name, coroutine stack, and the
    awaiting task's stack, name, and ID, if any.
 
    This subcommand prints all tasks regardless of whether the await graph

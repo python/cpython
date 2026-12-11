@@ -202,6 +202,20 @@ asyncio
   :class:`asyncio.Runner` class constructor.
   (Contributed by Andrew Svetlov in :gh:`128289`.)
 
+* A pending :class:`asyncio.Task` is now kept alive by the event loop that owns
+  it instead of being collected while it is still running. The "Task was
+  destroyed but it is pending!" message is now reported when the loop is
+  closed and releases the task, rather than when the garbage collector happens
+  to collect it, and :meth:`asyncio.all_tasks` is a per-loop lookup instead of
+  a walk of every thread's task list.
+  (Contributed by Rajendra Rao in :gh:`91887`.)
+
+* The async-aware sampling profiler and the external inspection helpers now
+  report one entry per event loop, carrying the thread ID of the thread that
+  owns that loop's task registry, instead of one entry per thread plus the
+  interpreter's fallback list.
+  (Contributed by Rajendra Rao in :gh:`91887`.)
+
 
 bdb
 ---

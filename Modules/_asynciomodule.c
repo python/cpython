@@ -95,6 +95,7 @@ typedef struct {
     struct llist_node node;
     struct llist_node tasks_head;
     uint64_t owner_tid;
+    PyInterpreterState *interp;   /* interpreter `node` is linked into */
 } LoopTaskSetObject;
 
 typedef struct {
@@ -188,9 +189,6 @@ typedef struct {
     PyObject *asyncio_mod;
     PyObject *context_kwname;
 
-    /* gh-91887: interned name of the loop attribute that holds the loop's task
-       registry ("_asyncio_tasks"). */
-    PyObject *loop_tasks_attr;
 
     /* WeakSet containing scheduled 3rd party tasks which don't
        inherit from native asyncio.Task */
@@ -2243,14 +2241,49 @@ static void
 loop_task_registry_dealloc(PyObject *op)
 {
     LoopTaskSetObject *registry = (LoopTaskSetObject *)op;
+    PyTypeObject *tp = Py_TYPE(op);
     if (registry->node.next != NULL) {
-        PyInterpreterState *interp = _PyInterpreterState_GET();
+        /* The interpreter the node was linked into, not whichever one happens
+           to be current when the last reference goes away. */
+        PyInterpreterState *interp = registry->interp;
         PyMutex_Lock(&interp->asyncio_registries_lock);
         llist_remove(&registry->node);
         PyMutex_Unlock(&interp->asyncio_registries_lock);
     }
+    /* set_dealloc frees the instance but, because our Py_tp_dealloc replaces
+       subtype_dealloc, nothing else drops the heap type's reference. */
     PySet_Type.tp_dealloc(op);
+    Py_DECREF(tp);
 }
+
+/* Close a registry: unlink its tasks and drop it from the interpreter's list.
+   The loop calls this from close(), so a closed loop stops reporting the tasks
+   user code still holds, and no registry outlives its loop. The tasks keep
+   their bookkeeping so unregister_task() still balances the references. */
+static PyObject *
+loop_task_registry_close(PyObject *self, PyObject *Py_UNUSED(ignored))
+{
+    LoopTaskSetObject *registry = (LoopTaskSetObject *)self;
+    PyInterpreterState *interp = registry->interp;
+    struct llist_node *node;
+    Py_BEGIN_CRITICAL_SECTION(self);
+    llist_for_each_safe(node, &registry->tasks_head) {
+        TaskObj *task = llist_data(node, TaskObj, task_node);
+        llist_remove(&task->task_node);
+    }
+    Py_END_CRITICAL_SECTION();
+    PyMutex_Lock(&interp->asyncio_registries_lock);
+    if (registry->node.next != NULL) {
+        llist_remove(&registry->node);
+    }
+    PyMutex_Unlock(&interp->asyncio_registries_lock);
+    Py_RETURN_NONE;
+}
+
+static PyMethodDef loop_task_registry_methods[] = {
+    {"_close", loop_task_registry_close, METH_NOARGS, NULL},
+    {NULL, NULL}
+};
 
 /* Create the registry for one loop and chain it onto the interpreter's list.
    The caller stores it on the loop. */
@@ -2264,6 +2297,7 @@ new_loop_task_registry(asyncio_state *state)
     }
     LoopTaskSetObject *reg = (LoopTaskSetObject *)registry;
     llist_init(&reg->tasks_head);
+    reg->interp = interp;
     reg->owner_tid = (uint64_t)_PyThreadState_GET()->native_thread_id;
     PyMutex_Lock(&interp->asyncio_registries_lock);
     llist_insert_tail(&interp->asyncio_registries_head, &reg->node);
@@ -2274,30 +2308,27 @@ new_loop_task_registry(asyncio_state *state)
 static PyObject *
 loop_task_set(asyncio_state *state, PyObject *loop, int create)
 {
-    PyObject *attr = state->loop_tasks_attr;
-    if (attr == NULL) {
-        Py_RETURN_NONE;
-    }
     /* Fast path: the registry lives in the loop instance dict, so one dict
        probe beats a full attribute lookup on every task creation. A loop
        without an instance dict falls through to the attribute protocol. */
     PyObject **dictptr = _PyObject_GetDictPtr(loop);
     PyObject *set;
     if (dictptr != NULL && *dictptr != NULL) {
-        set = PyDict_GetItemWithError(*dictptr, attr);
+        /* PyDict_GetItemRef, not PyDict_GetItemWithError: the borrowed
+           reference could be released by another thread that closes the loop
+           between the lookup and the incref. */
+        if (PyDict_GetItemRef(*dictptr, &_Py_ID(_asyncio_tasks), &set) < 0) {
+            return NULL;
+        }
         if (set != NULL) {
-            Py_INCREF(set);
             if (!PySet_Check(set)) {
                 Py_DECREF(set);
                 Py_RETURN_NONE;
             }
             return set;
         }
-        if (PyErr_Occurred()) {
-            return NULL;
-        }
     }
-    set = PyObject_GetAttr(loop, attr);
+    set = PyObject_GetAttr(loop, &_Py_ID(_asyncio_tasks));
     if (set != NULL) {
         if (!PySet_Check(set)) {
             Py_DECREF(set);
@@ -2316,14 +2347,24 @@ loop_task_set(asyncio_state *state, PyObject *loop, int create)
     if (set == NULL) {
         return NULL;
     }
-    if (PyObject_SetAttr(loop, attr, set) < 0) {
+    if (PyObject_SetAttr(loop, &_Py_ID(_asyncio_tasks), set) < 0) {
         Py_DECREF(set);
+        /* A loop that cannot hold the attribute at all (no instance dict, a
+           __slots__ duck type, a raising __setattr__) is the documented
+           fallback case: report "no registry" so the task still lands in the
+           module's weak set instead of the caller getting a SystemError. */
+        if (PyErr_ExceptionMatches(PyExc_AttributeError) ||
+            PyErr_ExceptionMatches(PyExc_TypeError))
+        {
+            PyErr_Clear();
+            Py_RETURN_NONE;
+        }
         return NULL;
     }
     /* Two threads can create the registry at the same time. Whoever stored
        last wins and both use that one, so no task ends up in a set the loop
        has already forgotten about. */
-    PyObject *stored = PyObject_GetAttr(loop, attr);
+    PyObject *stored = PyObject_GetAttr(loop, &_Py_ID(_asyncio_tasks));
     if (stored == NULL) {
         PyErr_Clear();
         return set;
@@ -2356,6 +2397,25 @@ register_task(TaskObj *task)
         task->task_registered = 1;
         return 0;
     }
+    /* A closed loop owns nothing: close() has already reported and released
+       its tasks. Without this check, another thread closing the loop between
+       the check in Task.__init__ and this call would create a registry that no
+       later close() ever clears. */
+    PyObject *closed = PyObject_GetAttrString(task->task_loop, "_closed");
+    if (closed == NULL) {
+        PyErr_Clear();
+    }
+    else {
+        /* Identity, not truth: a mock or a duck-typed loop may answer any
+           attribute with a truthy object, and only a real closed loop owns
+           nothing. */
+        int is_closed = (closed == Py_True);
+        Py_DECREF(closed);
+        if (is_closed) {
+            task->task_registered = 1;
+            return 0;
+        }
+    }
     /* One attribute lookup per task, at registration only. The caller's
        exception state is preserved, and a real failure is returned rather than
        downgraded to the weak set: that path is only for a loop type which
@@ -2371,6 +2431,11 @@ register_task(TaskObj *task)
     }
     PyObject *set = loop_task_set(state, task->task_loop, 1);
     if (set == NULL) {
+        if (saved == NULL) {
+            /* No caller exception to restore: keep the real failure instead of
+               discarding it and leaving the caller to raise SystemError. */
+            return -1;
+        }
         PyErr_Clear();
         PyErr_SetRaisedException(saved);
         return -1;
@@ -2399,11 +2464,25 @@ register_task(TaskObj *task)
     int rc;
     Py_BEGIN_CRITICAL_SECTION(set);
     rc = PySet_Add(set, (PyObject *)task);
+    if (rc == 0) {
+        /* Publish the bookkeeping under the same lock that publishes the
+           registration, so unregister_task on another thread cannot see a
+           registered task with no registry recorded. */
+        /* The reference loop_task_set() returned is transferred to the task;
+           unregister_task() releases it. */
+        task->task_registered = 1;
+        task->task_registry = set;
+    }
     if (rc == 0 && Py_IS_TYPE(set, state->LoopTaskSetType)) {
         /* The registry's task list is only changed under the set's critical
            section, so the sampling profiler never sees a half-linked task. */
         llist_insert_tail(&((LoopTaskSetObject *)set)->tasks_head,
                           &task->task_node);
+        /* gh-91887: a loop can move between threads, so the owner is the
+           thread that most recently registered a task on it, not the one that
+           happened to create the registry. */
+        ((LoopTaskSetObject *)set)->owner_tid =
+            (uint64_t)_PyThreadState_GET()->native_thread_id;
     }
     Py_END_CRITICAL_SECTION();
     if (rc < 0) {
@@ -2412,8 +2491,6 @@ register_task(TaskObj *task)
         PyErr_SetRaisedException(saved);
         return -1;
     }
-    task->task_registered = 1;
-    task->task_registry = set;   /* the cache owns this reference */
     PyErr_SetRaisedException(saved);
     return 0;
 }
@@ -3710,6 +3787,11 @@ task_eager_start(_PyThreadStateImpl *ts, asyncio_state *state, TaskObj *task)
     // in future_schedule_callbacks when done, otherwise
     // it will continue as a regular (non-eager) asyncio task
     if (register_task(task) < 0) {
+        /* Same unwind as the _PyContext_Enter failure below: leave the thread
+           pointing at the task that was current before this one. */
+        PyObject *curtask = swap_current_task(ts, task->task_loop, prevtask);
+        Py_XDECREF(curtask);
+        Py_DECREF(prevtask);
         return -1;
     }
 
@@ -4013,10 +4095,15 @@ _asyncio__register_eager_task_impl(PyObject *module, PyObject *task)
                         "_asyncio module state was cleared");
         return NULL;
     }
-    if (PySet_Add(state->non_asyncio_eager_tasks, task) < 0) {
+    /* gh-91887: non_asyncio_eager_tasks is a WeakSet, so it is updated through
+       its own API. PySet_Add would raise SystemError on it, which is the path
+       every eager task that is not an _asyncio.Task takes. */
+    PyObject *res = PyObject_CallMethodOneArg(
+        state->non_asyncio_eager_tasks, &_Py_ID(add), task);
+    if (res == NULL) {
         return NULL;
     }
-
+    Py_DECREF(res);
     Py_RETURN_NONE;
 }
 
@@ -4077,10 +4164,12 @@ _asyncio__unregister_eager_task_impl(PyObject *module, PyObject *task)
     if (state->non_asyncio_eager_tasks == NULL) {
         Py_RETURN_NONE;
     }
-    if (PySet_Discard(state->non_asyncio_eager_tasks, task) < 0) {
+    PyObject *res = PyObject_CallMethodOneArg(
+        state->non_asyncio_eager_tasks, &_Py_ID(discard), task);
+    if (res == NULL) {
         return NULL;
     }
-
+    Py_DECREF(res);
     Py_RETURN_NONE;
 }
 
@@ -4284,6 +4373,19 @@ _asyncio_all_tasks_impl(PyObject *module, PyObject *loop)
     if (res == NULL) {
         Py_DECREF(loop);
         return NULL;
+    }
+    /* A closed loop owns no tasks, so report nothing for it. */
+    PyObject *closed = PyObject_GetAttrString(loop, "_closed");
+    if (closed == NULL) {
+        PyErr_Clear();
+    }
+    else {
+        int is_closed = (closed == Py_True);
+        Py_DECREF(closed);
+        if (is_closed) {
+            Py_DECREF(loop);
+            return res;
+        }
     }
     PyObject *loop_set = loop_task_set(state, loop, 0);
     if (loop_set == NULL) {
@@ -4497,7 +4599,6 @@ module_traverse(PyObject *mod, visitproc visit, void *arg)
     Py_VISIT(state->non_asyncio_tasks);
     Py_VISIT(state->non_asyncio_eager_tasks);
     Py_VISIT(state->iscoroutine_typecache);
-    Py_VISIT(state->loop_tasks_attr);
     Py_VISIT(state->LoopTaskSetType);
 
     Py_VISIT(state->context_kwname);
@@ -4529,7 +4630,6 @@ module_clear(PyObject *mod)
     Py_CLEAR(state->non_asyncio_tasks);
     Py_CLEAR(state->non_asyncio_eager_tasks);
     Py_CLEAR(state->iscoroutine_typecache);
-    Py_CLEAR(state->loop_tasks_attr);
     Py_CLEAR(state->LoopTaskSetType);
 
     Py_CLEAR(state->context_kwname);
@@ -4608,6 +4708,7 @@ module_init(asyncio_state *state)
     GET_MOD_ATTR(weak_set, "WeakSet");
     state->non_asyncio_tasks = PyObject_CallNoArgs(weak_set);
     if (state->non_asyncio_tasks == NULL) {
+        Py_CLEAR(weak_set);
         goto fail;
     }
 
@@ -4620,13 +4721,6 @@ module_init(asyncio_state *state)
     }
 
 
-    if (state->loop_tasks_attr == NULL) {
-        state->loop_tasks_attr = PyUnicode_InternFromString("_asyncio_tasks");
-        if (state->loop_tasks_attr == NULL) {
-            goto fail;
-        }
-    }
-
     /* gh-91887: the per-loop task registry is a set subclass, so a loop's tasks
        stay a set for all_tasks() while the registry also carries the two C-side
        links the sampling profiler walks. */
@@ -4635,8 +4729,14 @@ module_init(asyncio_state *state)
         if (bases == NULL) {
             goto fail;
         }
+        /* No Py_tp_traverse: an instance holds a real reference to its heap
+           type, and the type is module state that module_clear() releases, so
+           the type cannot die while an instance is alive. Adding a traverse
+           slot makes setobject.c track the instance twice in a debug build,
+           because the heap-type allocation path already tracks it. */
         PyType_Slot registry_slots[] = {
             {Py_tp_dealloc, (void *)loop_task_registry_dealloc},
+            {Py_tp_methods, (void *)loop_task_registry_methods},
             {0, NULL},
         };
         PyType_Spec registry_spec = {

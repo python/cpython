@@ -771,6 +771,27 @@ class BaseEventLoop(events.AbstractEventLoop):
         # finished, so this is the single release point for them.
         task_set = getattr(self, "_asyncio_tasks", None)
         if isinstance(task_set, set):
+            # gh-91887: the loop owns the tasks it has not finished, so close()
+            # is where they are reported. Each one is reported once: clearing
+            # the flag keeps deallocation from warning a second time.
+            try:
+                pending = list(task_set)
+            except RuntimeError:  # mutated by another thread
+                pending = []
+            for task in pending:
+                if task.done():
+                    continue
+                task._log_destroy_pending = False
+                self.call_exception_handler({
+                    'message': 'Task was destroyed but it is pending!',
+                    'task': task,
+                    'source_traceback': getattr(task, '_source_traceback', None),
+                })
+            # Unlink the registry before releasing the tasks, so a closed loop
+            # stops reporting the tasks user code still holds.
+            close_registry = getattr(task_set, "_close", None)
+            if close_registry is not None:
+                close_registry()
             task_set.clear()
             try:
                 del self._asyncio_tasks

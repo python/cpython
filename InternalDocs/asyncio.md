@@ -57,16 +57,13 @@ dictionary.
 To address these issues, Python 3.14 implements several changes to
 improve the performance and thread safety of tasks management.
 
-- **Per-thread double linked list for tasks**: Python 3.14 introduces
-  a per-thread circular double linked list implementation for
-  storing tasks. This allows each thread to maintain its own list of
-  tasks and allows for lock free addition and removal of tasks. This
-  is designed to be efficient, and thread-safe and scales well with
-  the number of threads in free-threading. This also allows external
-  introspection tools such as `python -m asyncio pstree` to inspect
-  tasks running in all threads and was implemented as part of [Audit
-  asyncio thread
-  safety](https://github.com/python/cpython/issues/128002).
+- **Task storage**: Python 3.14 stored tasks in a per-thread circular
+  double linked list, so each thread maintained its own list and
+  addition and removal were lock free. Python 3.16 replaced that with a
+  registry owned by the event loop; see "Per-loop task registry" below.
+  The per-thread list was introduced in [Audit asyncio thread
+  safety](https://github.com/python/cpython/issues/128002) and removed
+  in :gh:`91887`.
 
 - **Per-thread current task**: Python 3.14 stores the current task on
   the current thread state instead of a global dictionary. This
@@ -75,16 +72,15 @@ improve the performance and thread safety of tasks management.
   which is stored in the `PyThreadState` structure. This was
   implemented in https://github.com/python/cpython/issues/129898.
 
-Storing the current task and list of all tasks per-thread instead of
-storing it per-loop was chosen primarily to support external
-introspection tools such as `python -m asyncio pstree` as looking up
-arbitrary attributes on the loop object is not possible
-externally. Storing data per-thread also makes it easy to support
-third party event loop implementations such as `uvloop`, and is more
-efficient for the single threaded asyncio use-case as it avoids the
-overhead of attribute lookups on the loop object and several other
-calls on the performance critical path of adding and removing tasks
-from the per-loop task list.
+The current task is still stored per thread, which keeps the fast path
+free of a loop attribute lookup. The task list moved back to the loop in
+Python 3.16: the loop owns a strong reference to every task it has not
+finished, and external introspection does not need to look up arbitrary
+attributes on the loop, because the interpreter chains the loops' task
+registries together and publishes their offsets in the ``AsyncioDebug``
+debug section. Third party event loop implementations such as `uvloop`
+are supported by the same mechanism: a loop that cannot hold the
+registry attribute falls back to the module's weak set.
 
 ## Per-loop task registry
 
@@ -98,7 +94,8 @@ typedef struct {
     PySetObject set;
     struct llist_node node;        // interpreter's list of registries
     struct llist_node tasks_head;  // this loop's tasks
-    uint64_t owner_tid;            // native id of the creating thread
+    uint64_t owner_tid;            // native id of the thread that last
+                                   // registered a task on this loop
 } LoopTaskSetObject;
 ```
 
@@ -121,8 +118,28 @@ it from both under the same critical section. There is therefore no per-thread
 task list, no transfer of lingering tasks when a thread state is deallocated,
 and no thread id stored on the task: the loop owns the task, and
 `loop.close()` is the single release point. A loop that cannot hold the
-attribute (a mock or a foreign loop type) falls back to the module's
+attribute at all (a mock, a `__slots__` duck type, a raising `__setattr__`),
+or that holds something which is not a set, falls back to the module's
 `non_asyncio_tasks` `WeakSet`.
+
+The ownership edge is strong in both directions: a task holds its loop
+through its future's `_loop`, and the loop holds every task it has not
+finished. A loop with pending tasks is therefore a reference cycle, and it is
+collected as one: `del loop` while a task is pending does not finalize the
+loop, and `close()` is what releases the tasks. `close()` reports each task it
+still owns to the loop's exception handler before releasing it, so the
+"Task was destroyed but it is pending!" message no longer waits for a
+collection or for the last outside reference to go away, and it sets
+`_log_destroy_pending` on those tasks so deallocation does not repeat the
+message. After `close()`, `asyncio.all_tasks(loop)` reports nothing: the loop
+no longer owns any task.
+
+Invariant: the C registration path maintains both the set and the
+`tasks_head` list. The private Python path (`asyncio.tasks._py_register_task`)
+adds to the set only, exactly as it did before this change, so a task
+registered that way is visible to `all_tasks()` but not to the profiler's list
+walk. Nothing may add a third structure to keep in sync; a design that makes
+the list the single source of truth is a separate change.
 
 The registry is created lazily by the first task registration on the loop and
 unlinks itself from the interpreter's list when it is deallocated.
@@ -132,8 +149,9 @@ unlinks itself from the interpreter's list when it is deallocated.
 The async-aware sampling profiler in `_remote_debugging`
 (`get_all_awaited_by()`) walks `PyInterpreterState.asyncio_registries_head`,
 then each registry's `tasks_head`, and reports one entry per loop. The
-`thread_id` of that entry is the native id of the thread that created the
-registry, normally the thread running the loop. The `node`, `tasks_head` and
+`thread_id` of that entry is the native id of the thread that most recently
+registered a task on that loop, which is the thread running it in the usual
+case and follows the loop when it is moved between threads. The `node`, `tasks_head` and
 `owner_tid` offsets are published in the `AsyncioDebug` debug section next to
 the `TaskObj` offsets, so the profiler needs no per-thread task list.
 
