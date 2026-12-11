@@ -1449,7 +1449,6 @@ class Entity(Identified, Node):
 
 class EntityReference(Node):
     nodeType = Node.ENTITY_REFERENCE_NODE
-    nodeValue = None
     attributes = None
 
     _child_node_types = (Node.ELEMENT_NODE,
