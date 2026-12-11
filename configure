@@ -9482,6 +9482,68 @@ LIBS=$save_LIBS
   LDFLAGS_NODIST="$LDFLAGS_NODIST $LTOFLAGS"
 fi
 
+# gh-163489: On Linux x86-64, use the gnu2 TLSDESC dialect instead of classic
+# GD/LD (__tls_get_addr) or initial-exec (DF_STATIC_TLS): startup-loaded DSOs
+# get a register-preserving static offset, static builds relax to local-exec,
+# and late dlopen falls back to dynamic TLS when static TLS surplus is full.
+case "$ac_sys_system/$host_cpu" in
+  Linux/x86_64)
+    if test "x$ac_cv_gcc_compat" = xyes
+then :
+
+      { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking whether C compiler accepts -mtls-dialect=gnu2" >&5
+printf %s "checking whether C compiler accepts -mtls-dialect=gnu2... " >&6; }
+if test ${ax_cv_check_cflags__Werror__mtls_dialect_gnu2+y}
+then :
+  printf %s "(cached) " >&6
+else case e in #(
+  e)
+  ax_check_save_flags=$CFLAGS
+  CFLAGS="$CFLAGS -Werror -mtls-dialect=gnu2"
+  cat confdefs.h - <<_ACEOF >conftest.$ac_ext
+/* end confdefs.h.  */
+
+int
+main (void)
+{
+
+  ;
+  return 0;
+}
+_ACEOF
+if ac_fn_c_try_compile "$LINENO"
+then :
+  ax_cv_check_cflags__Werror__mtls_dialect_gnu2=yes
+else case e in #(
+  e) ax_cv_check_cflags__Werror__mtls_dialect_gnu2=no ;;
+esac
+fi
+rm -f core conftest.err conftest.$ac_objext conftest.beam conftest.$ac_ext
+  CFLAGS=$ax_check_save_flags ;;
+esac
+fi
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $ax_cv_check_cflags__Werror__mtls_dialect_gnu2" >&5
+printf "%s\n" "$ax_cv_check_cflags__Werror__mtls_dialect_gnu2" >&6; }
+if test "x$ax_cv_check_cflags__Werror__mtls_dialect_gnu2" = xyes
+then :
+
+        CFLAGS_NODIST="$CFLAGS_NODIST -mtls-dialect=gnu2"
+        # Clang does not record the TLS dialect in LTO bitcode, so it must
+        # also be passed at link time, where LTO code generation happens.
+        if test "$Py_LTO" = 'true' && test "$ac_cv_cc_name" = 'clang'; then
+          LDFLAGS_NODIST="$LDFLAGS_NODIST -mtls-dialect=gnu2"
+        fi
+
+else case e in #(
+  e) : ;;
+esac
+fi
+
+
+fi
+    ;;
+esac
+
 # Enable PGO flags.
 
 
