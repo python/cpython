@@ -277,7 +277,7 @@ class _AsyncGeneratorContextManager(
             del self.args, self.kwds, self.func
         except AttributeError:
             # Already entered once: don't touch the generator again.
-            raise RuntimeError("generator didn't yield") from None
+            raise RuntimeError("async generator didn't yield") from None
         try:
             return await anext(self.gen)
         except StopAsyncIteration:
