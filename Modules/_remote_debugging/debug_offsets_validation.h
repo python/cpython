@@ -328,15 +328,15 @@ validate_fixed_field(
     APPLY(asyncio_task_object, task_awaited_by, sizeof(uintptr_t), _Alignof(uintptr_t), buffer_size); \
     APPLY(asyncio_task_object, task_is_task, sizeof(char), _Alignof(char), buffer_size); \
     APPLY(asyncio_task_object, task_awaited_by_is_set, sizeof(char), _Alignof(char), buffer_size); \
-    APPLY(asyncio_task_object, task_coro, sizeof(uintptr_t), _Alignof(uintptr_t), buffer_size); \
-    APPLY(asyncio_task_object, task_node, SIZEOF_LLIST_NODE, _Alignof(struct llist_node), buffer_size)
+    APPLY(asyncio_task_object, task_coro, sizeof(uintptr_t), _Alignof(uintptr_t), buffer_size)
 
 #define PY_REMOTE_DEBUG_ASYNC_INTERPRETER_STATE_FIELDS(APPLY, buffer_size) \
     APPLY(asyncio_interpreter_state, asyncio_registries_head, SIZEOF_LLIST_NODE, _Alignof(struct llist_node), buffer_size)
 
 #define PY_REMOTE_DEBUG_ASYNC_REGISTRY_FIELDS(APPLY, buffer_size) \
     APPLY(asyncio_registry, node, SIZEOF_LLIST_NODE, _Alignof(struct llist_node), buffer_size); \
-    APPLY(asyncio_registry, tasks_head, SIZEOF_LLIST_NODE, _Alignof(struct llist_node), buffer_size); \
+    APPLY(asyncio_registry, tasks, sizeof(uintptr_t), _Alignof(uintptr_t), buffer_size); \
+    APPLY(asyncio_registry, ntasks, sizeof(Py_ssize_t), _Alignof(Py_ssize_t), buffer_size); \
     APPLY(asyncio_registry, owner_tid, sizeof(uint64_t), _Alignof(uint64_t), buffer_size)
 
 #define PY_REMOTE_DEBUG_ASYNC_THREAD_STATE_FIELDS(APPLY, buffer_size) \

@@ -863,57 +863,51 @@ parse_async_frame_chain(
  * AWAITED BY PARSING FUNCTIONS
  * ============================================================================ */
 
+/* Walk one loop's registry: a pointer to an owned array of task pointers and a
+ * count, both read from the target process. No pointer chasing through Task
+ * memory and no offset into TaskObj, which is what the intrusive list needed. */
 static int
-append_awaited_by_for_thread(
+append_awaited_by_registry(
     RemoteUnwinderObject *unwinder,
-    uintptr_t head_addr,
+    uintptr_t registry_addr,
+    unsigned long tid,
     PyObject *result
 ) {
-    char task_node[SIZEOF_LLIST_NODE];
-
-    if (_Py_RemoteDebug_PagedReadRemoteMemory(&unwinder->handle, head_addr,
-                                              sizeof(task_node), task_node) < 0) {
-        set_exception_cause(unwinder, PyExc_RuntimeError, "Failed to read task node head");
+    uintptr_t tasks = 0;
+    Py_ssize_t ntasks = 0;
+    if (_Py_RemoteDebug_PagedReadRemoteMemory(&unwinder->handle,
+            registry_addr + (uintptr_t)unwinder->async_debug_offsets.asyncio_registry.tasks,
+            sizeof(tasks), (char *)&tasks) < 0) {
+        set_exception_cause(unwinder, PyExc_RuntimeError, "Failed to read the registry task array");
         return -1;
     }
-
-    size_t iteration_count = 0;
-    const size_t MAX_ITERATIONS = 2 << 15;  // A reasonable upper bound
-
-    while (GET_MEMBER(uintptr_t, task_node, unwinder->debug_offsets.llist_node.next) != head_addr) {
-        if (++iteration_count > MAX_ITERATIONS) {
-            PyErr_SetString(PyExc_RuntimeError, "Task list appears corrupted");
-            set_exception_cause(unwinder, PyExc_RuntimeError, "Task list iteration limit exceeded");
+    if (_Py_RemoteDebug_PagedReadRemoteMemory(&unwinder->handle,
+            registry_addr + (uintptr_t)unwinder->async_debug_offsets.asyncio_registry.ntasks,
+            sizeof(ntasks), (char *)&ntasks) < 0) {
+        set_exception_cause(unwinder, PyExc_RuntimeError, "Failed to read the registry task count");
+        return -1;
+    }
+    if (ntasks < 0 || ntasks > (1 << 20)) {
+        PyErr_SetString(PyExc_RuntimeError, "Registry task count is out of range");
+        return -1;
+    }
+    for (Py_ssize_t i = 0; i < ntasks; i++) {
+        uintptr_t task_addr = 0;
+        if (_Py_RemoteDebug_PagedReadRemoteMemory(&unwinder->handle,
+                tasks + (uintptr_t)(i * (Py_ssize_t)sizeof(uintptr_t)),
+                sizeof(task_addr), (char *)&task_addr) < 0) {
+            set_exception_cause(unwinder, PyExc_RuntimeError, "Failed to read a task pointer");
             return -1;
         }
-
-        uintptr_t next_node = GET_MEMBER(uintptr_t, task_node, unwinder->debug_offsets.llist_node.next);
-        if (next_node == 0) {
-            PyErr_SetString(PyExc_RuntimeError,
-                           "Invalid linked list structure reading remote memory");
-            set_exception_cause(unwinder, PyExc_RuntimeError, "NULL pointer in task linked list");
-            return -1;
+        if (task_addr == 0) {
+            continue;
         }
-
-        uintptr_t task_addr = next_node
-            - (uintptr_t)unwinder->async_debug_offsets.asyncio_task_object.task_node;
-
         if (process_single_task_node(unwinder, task_addr, NULL, result) < 0) {
-            set_exception_cause(unwinder, PyExc_RuntimeError, "Failed to process task node in awaited_by");
-            return -1;
-        }
-
-        // Read next node
-        if (_Py_RemoteDebug_PagedReadRemoteMemory(
-                &unwinder->handle,
-                next_node,
-                sizeof(task_node),
-                task_node) < 0) {
-            set_exception_cause(unwinder, PyExc_RuntimeError, "Failed to read next task node in awaited_by");
+            set_exception_cause(unwinder, PyExc_RuntimeError, "Failed to process a task in awaited_by");
             return -1;
         }
     }
-
+    (void)tid;
     return 0;
 }
 
@@ -948,34 +942,6 @@ append_awaited_info(
     Py_DECREF(result_item);
 
     return 0;
-}
-
-int
-append_awaited_by(
-    RemoteUnwinderObject *unwinder,
-    unsigned long tid,
-    uintptr_t head_addr,
-    PyObject *result)
-{
-    PyObject *task_list = PyList_New(0);
-    if (task_list == NULL) {
-        set_exception_cause(unwinder, PyExc_MemoryError, "Failed to create awaited_by thread list");
-        return -1;
-    }
-
-    if (append_awaited_info(unwinder, tid, task_list, result) < 0) {
-        Py_DECREF(task_list);
-        return -1;
-    }
-
-    int err = append_awaited_by_for_thread(unwinder, head_addr, task_list);
-    Py_DECREF(task_list);
-    if (err < 0) {
-        set_exception_cause(unwinder, PyExc_RuntimeError, "Failed to append awaited_by for thread");
-        return -1;
-    }
-
-    return process_task_waiters(unwinder, task_list, true);
 }
 
 /* ============================================================================
@@ -1027,10 +993,8 @@ append_awaited_by_registries(
             return -1;
         }
 
-        uintptr_t tasks_head = registry_addr
-            + (uintptr_t)unwinder->async_debug_offsets.asyncio_registry.tasks_head;
-
-        if (append_awaited_by(unwinder, (unsigned long)owner_tid, tasks_head, result) < 0) {
+        if (append_awaited_by_registry(unwinder, registry_addr,
+                                       (unsigned long)owner_tid, result) < 0) {
             set_exception_cause(unwinder, PyExc_RuntimeError, "Failed to append awaited_by for a loop registry");
             return -1;
         }

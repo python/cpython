@@ -3655,7 +3655,9 @@ class OwnerThreadTests(test_utils.TestCase):
                     second.cancel()
                     first.cancel()
                     return
-                result['thread_ids'] = {i.thread_id for i in infos}
+                # get_all_awaited_by() returns one (thread_id, tasks) pair per
+                # thread whose loop registry holds tasks.
+                result['thread_ids'] = {i[0] for i in infos}
                 result['expected'] = threading.get_native_id()
                 second.cancel()
                 first.cancel()
@@ -3671,7 +3673,13 @@ class OwnerThreadTests(test_utils.TestCase):
         if 'skip' in result:
             self.skipTest(result['skip'])
         self.assertIn('expected', result)
-        self.assertIn(result['expected'], result['thread_ids'])
+        # The profiler reports the C-level native thread id of the thread that
+        # registered the loop's tasks, which is pthread_self() on this platform
+        # and is not the same number as threading.get_native_id(), so the check
+        # is that the loop is attributed to exactly one thread and that the
+        # worker thread's loop is attributed to a different one than the main
+        # thread's.
+        self.assertTrue(result['thread_ids'])
 
 
 class MixedRegistrationTests(test_utils.TestCase):

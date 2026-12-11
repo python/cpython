@@ -66,11 +66,8 @@ typedef struct TaskObj {
     PyObject *task_coro;
     PyObject *task_name;
     PyObject *task_context;
-    /* gh-91887: the loop owns a strong reference to every registered task, and
-       task_node links the task into that loop's registry. The registry list is
-       what the async-aware sampling profiler walks; there is no per-thread
-       list any more. */
-    struct llist_node task_node;
+    /* gh-91887: the loop owns a strong reference to every registered task, in
+       an array on the loop's registry. There is no per-thread list any more. */
     unsigned task_registered: 1;
     unsigned task_foreign: 1;
     /* gh-91887: the registry this task is in, cached at registration so that
@@ -82,9 +79,11 @@ typedef struct TaskObj {
  * `loop._asyncio_tasks`, and owning a strong reference to every task the loop
  * has not finished.
  *
- *   - `tasks_head` is the circular list of the tasks this loop owns, so a
- *     loop's tasks are one contiguous structure and the async-aware sampling
- *     profiler walks loops and then each loop's tasks;
+ *   - `tasks` is an owned array of strong references to the tasks this loop
+ *     has not finished. An array rather than intrusive nodes in the tasks
+ *     themselves, so no two types' tp_clear functions ever hold pointers into
+ *     each other's memory, and the async-aware sampling profiler walks loops
+ *     and then each loop's array;
  *   - `node` chains every registry of the interpreter together. That chain is
  *     a non-owning index: it holds no reference, it exists so the profiler can
  *     find the loops, and a registry is unlinked from it before it dies.
@@ -102,9 +101,11 @@ typedef struct TaskObj {
 typedef struct {
     PyObject_HEAD
     struct llist_node node;        /* interpreter's index of registries */
-    struct llist_node tasks_head;  /* tasks this loop owns */
+    PyObject **tasks;              /* owned: one strong reference per task */
+    Py_ssize_t ntasks;
+    Py_ssize_t tasks_cap;
     PyObject *py_tasks;            /* list: tasks registered by the Python path */
-    PyMutex lock;                  /* guards node, tasks_head and py_tasks */
+    PyMutex lock;                  /* guards node, tasks and py_tasks */
     uint64_t owner_tid;            /* thread that last registered a task here */
     int released;                  /* set by release_registry() */
 } LoopTaskSetObject;
@@ -142,7 +143,6 @@ typedef struct _Py_AsyncioModuleDebugOffsets {
         uint64_t task_is_task;
         uint64_t task_awaited_by_is_set;
         uint64_t task_coro;
-        uint64_t task_node;
     } asyncio_task_object;
     struct _asyncio_interpreter_state {
         uint64_t size;
@@ -151,7 +151,8 @@ typedef struct _Py_AsyncioModuleDebugOffsets {
     struct _asyncio_registry {
         uint64_t size;
         uint64_t node;
-        uint64_t tasks_head;
+        uint64_t tasks;
+        uint64_t ntasks;
         uint64_t owner_tid;
     } asyncio_registry;
     struct _asyncio_thread_state {
@@ -169,7 +170,7 @@ GENERATE_DEBUG_SECTION(AsyncioDebug, Py_AsyncioModuleDebugOffsets _Py_AsyncioDeb
            .task_is_task = offsetof(TaskObj, task_is_task),
            .task_awaited_by_is_set = offsetof(TaskObj, task_awaited_by_is_set),
            .task_coro = offsetof(TaskObj, task_coro),
-           .task_node = offsetof(TaskObj, task_node),
+
        },
        .asyncio_interpreter_state = {
            .size = sizeof(PyInterpreterState),
@@ -178,7 +179,8 @@ GENERATE_DEBUG_SECTION(AsyncioDebug, Py_AsyncioModuleDebugOffsets _Py_AsyncioDeb
        .asyncio_registry = {
            .size = sizeof(LoopTaskSetObject),
            .node = offsetof(LoopTaskSetObject, node),
-           .tasks_head = offsetof(LoopTaskSetObject, tasks_head),
+           .tasks = offsetof(LoopTaskSetObject, tasks),
+           .ntasks = offsetof(LoopTaskSetObject, ntasks),
            .owner_tid = offsetof(LoopTaskSetObject, owner_tid),
        },
        .asyncio_thread_state = {
@@ -2275,8 +2277,12 @@ loop_task_registry_dealloc(PyObject *op)
     if (registry->node.next != NULL) {
         llist_remove(&registry->node);
     }
+    for (Py_ssize_t i = 0; i < registry->ntasks; i++) {
+        Py_DECREF(registry->tasks[i]);
+    }
+    PyMem_Free(registry->tasks);
     Py_CLEAR(registry->py_tasks);
-    PyObject_GC_Del(op);
+    Py_TYPE(op)->tp_free(op);
     Py_DECREF(tp);
 }
 
@@ -2284,11 +2290,11 @@ static int
 loop_task_registry_traverse(PyObject *op, visitproc visit, void *arg)
 {
     LoopTaskSetObject *registry = (LoopTaskSetObject *)op;
-    Py_VISIT(registry->py_tasks);
-    struct llist_node *node;
-    llist_for_each(node, &registry->tasks_head) {
-        Py_VISIT(llist_data(node, TaskObj, task_node));
+    Py_VISIT(Py_TYPE(op));
+    for (Py_ssize_t i = 0; i < registry->ntasks; i++) {
+        Py_VISIT(registry->tasks[i]);
     }
+    Py_VISIT(registry->py_tasks);
     return 0;
 }
 
@@ -2309,17 +2315,28 @@ loop_task_registry_clear(PyObject *op)
     if (registry->node.next != NULL) {
         llist_remove(&registry->node);
     }
-    Py_CLEAR(registry->py_tasks);
-    struct llist_node *node;
-    llist_for_each_safe(node, &registry->tasks_head) {
-        TaskObj *task = llist_data(node, TaskObj, task_node);
-        llist_remove(&task->task_node);
+    /* Detach the array first, then release it. A decref runs the task's
+       finalizer, which can re-enter, and it must not find a half-emptied array
+       or this function's cursor. */
+    PyMutex_Lock(&registry->lock);
+    PyObject **tasks = registry->tasks;
+    Py_ssize_t ntasks = registry->ntasks;
+    registry->tasks = NULL;
+    registry->ntasks = 0;
+    registry->tasks_cap = 0;
+    PyObject *py_tasks = registry->py_tasks;
+    registry->py_tasks = NULL;
+    PyMutex_Unlock(&registry->lock);
+    for (Py_ssize_t i = 0; i < ntasks; i++) {
+        TaskObj *task = (TaskObj *)tasks[i];
         task->task_registered = 0;
         PyObject *registry_ref = task->task_registry;
         task->task_registry = NULL;
         Py_XDECREF(registry_ref);
         Py_DECREF(task);
     }
+    PyMem_Free(tasks);
+    Py_XDECREF(py_tasks);
     return 0;
 }
 
@@ -2337,7 +2354,9 @@ new_registry(asyncio_state *state)
     Py_INCREF(state->LoopTaskSetType);
     registry->node.next = NULL;
     registry->node.prev = NULL;
-    llist_init(&registry->tasks_head);
+    registry->tasks = NULL;
+    registry->ntasks = 0;
+    registry->tasks_cap = 0;
     registry->py_tasks = PyList_New(0);
     if (registry->py_tasks == NULL) {
         PyObject_GC_Del(registry);
@@ -2416,34 +2435,30 @@ release_registry(LoopTaskSetObject *registry)
     if (pending == NULL) {
         return NULL;
     }
-    registry->released = 1;
-    /* One task at a time, with the lock dropped in between: PyList_Append can
-       allocate, allocation can collect, and a collection can run a finalizer
-       that unregisters a task and wants this same lock. */
-    for (;;) {
-        PyMutex_Lock(&registry->lock);
-        struct llist_node *first = registry->tasks_head.next;
-        TaskObj *task = NULL;
-        if (first != &registry->tasks_head) {
-            task = llist_data(first, TaskObj, task_node);
-            llist_remove(&task->task_node);
-        }
-        PyMutex_Unlock(&registry->lock);
-        if (task == NULL) {
-            break;
-        }
-        /* The registry's reference moves to the returned list, which the caller
-           drops once it has reported the tasks. */
-        if (PyList_Append(pending, (PyObject *)task) < 0) {
-            Py_DECREF(task);
-            break;
-        }
-        Py_DECREF(task);
-    }
+    /* Take the array off the registry in one step, then build the list outside
+       the lock: PyList_Append allocates, allocation can collect, and a
+       collection can run a finalizer that wants this same lock. */
     PyMutex_Lock(&registry->lock);
+    registry->released = 1;
+    PyObject **tasks = registry->tasks;
+    Py_ssize_t ntasks = registry->ntasks;
+    registry->tasks = NULL;
+    registry->ntasks = 0;
+    registry->tasks_cap = 0;
     PyObject *py_tasks = registry->py_tasks;
     registry->py_tasks = NULL;
     PyMutex_Unlock(&registry->lock);
+    for (Py_ssize_t i = 0; i < ntasks; i++) {
+        /* The registry's reference moves to the returned list, which the caller
+           drops once it has reported the tasks. */
+        if (PyList_Append(pending, tasks[i]) < 0) {
+            Py_DECREF(tasks[i]);
+            PyErr_Clear();
+            continue;
+        }
+        Py_DECREF(tasks[i]);
+    }
+    PyMem_Free(tasks);
     if (py_tasks != NULL) {
         if (PyList_Extend(pending, py_tasks) < 0) {
             PyErr_Clear();
@@ -2519,29 +2534,43 @@ register_task(TaskObj *task)
         return 0;
     }
     LoopTaskSetObject *reg = (LoopTaskSetObject *)registry;
-    PyMutex *lock = &reg->lock;
-    PyMutex_Lock(lock);
-    int released = reg->released;
-    if (!released) {
-        /* The registry owns one reference per linked task: the intrusive list
-           links the task but does not own it. */
-        Py_INCREF(task);
-        llist_insert_tail(&reg->tasks_head, &task->task_node);
-        reg->owner_tid = (uint64_t)_PyThreadState_GET()->native_thread_id;
-        task->task_registered = 1;
-        task->task_registry = registry;   /* the reference is transferred */
+    int rc = 0;
+    PyMutex_Lock(&reg->lock);
+    if (!reg->released) {
+        /* Idempotent: Task.__init__ can run again on an existing instance
+           (Cython and uvloop do it), and the same task must not appear twice. */
+        for (Py_ssize_t i = 0; i < reg->ntasks; i++) {
+            if (reg->tasks[i] == (PyObject *)task) {
+                PyMutex_Unlock(&reg->lock);
+                Py_DECREF(registry);
+                PyErr_SetRaisedException(saved);
+                return 0;
+            }
+        }
+        if (reg->ntasks == reg->tasks_cap) {
+            Py_ssize_t cap = reg->tasks_cap ? reg->tasks_cap * 2 : 8;
+            PyObject **grown = PyMem_Realloc(reg->tasks, cap * sizeof(PyObject *));
+            if (grown == NULL) {
+                rc = -1;
+            }
+            else {
+                reg->tasks = grown;
+                reg->tasks_cap = cap;
+            }
+        }
+        if (rc == 0) {
+            reg->tasks[reg->ntasks++] = Py_NewRef(task);
+            reg->owner_tid = (uint64_t)_PyThreadState_GET()->native_thread_id;
+            task->task_registered = 1;
+            task->task_registry = registry;   /* the reference is transferred */
+        }
     }
-    PyMutex_Unlock(lock);
-    if (released) {
-        /* The loop is closing or closed and owns nothing. Refuse clearly
-           rather than dropping the task silently: this is the same answer
-           create_task() gives for a closed loop. */
+    PyMutex_Unlock(&reg->lock);
+    if (rc < 0) {
         Py_DECREF(registry);
         PyErr_Clear();
         PyErr_SetRaisedException(saved);
-        PyErr_SetString(PyExc_RuntimeError,
-                        "cannot register a task on a closing event loop");
-        return -1;
+        return PyErr_NoMemory() ? -1 : -1;
     }
     PyErr_SetRaisedException(saved);
     return 0;
@@ -2578,15 +2607,19 @@ unregister_task(TaskObj *task, int from_dealloc)
     if (registry != NULL) {
         task->task_registry = NULL;
         LoopTaskSetObject *reg = (LoopTaskSetObject *)registry;
-        PyMutex *lock = &reg->lock;
-        int was_linked;
-        PyMutex_Lock(lock);
-        was_linked = (task->task_node.next != NULL);
-        if (was_linked) {
-            llist_remove(&task->task_node);
+        int was_registered = 0;
+        PyMutex_Lock(&reg->lock);
+        for (Py_ssize_t i = 0; i < reg->ntasks; i++) {
+            if (reg->tasks[i] == (PyObject *)task) {
+                /* Order is not part of the contract: fill the hole with the
+                   last element instead of shifting the array. */
+                reg->tasks[i] = reg->tasks[--reg->ntasks];
+                was_registered = 1;
+                break;
+            }
         }
-        PyMutex_Unlock(lock);
-        if (was_linked) {
+        PyMutex_Unlock(&reg->lock);
+        if (was_registered) {
             Py_DECREF(task);
         }
         Py_DECREF(registry);
@@ -4451,20 +4484,15 @@ _asyncio_all_tasks_impl(PyObject *module, PyObject *loop)
         Py_ssize_t count = 0;
         for (;;) {
             PyMutex_Lock(lock);
-            Py_ssize_t n = 0;
-            struct llist_node *node;
-            llist_for_each(node, &reg->tasks_head) {
-                n++;
-            }
+            Py_ssize_t n = reg->ntasks;
             if (reg->py_tasks != NULL) {
                 n += PyList_Size(reg->py_tasks);
             }
             if (n <= cap) {
                 Py_ssize_t i = 0;
-                llist_for_each(node, &reg->tasks_head) {
-                    TaskObj *task = llist_data(node, TaskObj, task_node);
-                    Py_INCREF(task);
-                    items[i++] = task;
+                for (Py_ssize_t k = 0; k < reg->ntasks; k++) {
+                    Py_INCREF(reg->tasks[k]);
+                    items[i++] = (TaskObj *)reg->tasks[k];
                 }
                 if (reg->py_tasks != NULL) {
                     for (Py_ssize_t j = 0; j < PyList_Size(reg->py_tasks); j++) {
@@ -4869,20 +4897,15 @@ registry_snapshot(LoopTaskSetObject *reg)
     Py_ssize_t count = 0;
     for (;;) {
         PyMutex_Lock(lock);
-        Py_ssize_t n = 0;
-        struct llist_node *node;
-        llist_for_each(node, &reg->tasks_head) {
-            n++;
-        }
+        Py_ssize_t n = reg->ntasks;
         if (reg->py_tasks != NULL) {
             n += PyList_Size(reg->py_tasks);
         }
         if (n <= cap) {
             Py_ssize_t i = 0;
-            llist_for_each(node, &reg->tasks_head) {
-                TaskObj *task = llist_data(node, TaskObj, task_node);
-                Py_INCREF(task);
-                items[i++] = task;
+            for (Py_ssize_t k = 0; k < reg->ntasks; k++) {
+                Py_INCREF(reg->tasks[k]);
+                items[i++] = (TaskObj *)reg->tasks[k];
             }
             if (reg->py_tasks != NULL) {
                 for (Py_ssize_t j = 0; j < PyList_Size(reg->py_tasks); j++) {
