@@ -54,11 +54,7 @@
 #  endif
 #endif
 #ifndef HAVE_SQLITE3_CHANGES64_RUNTIME
-#  if SQLITE_VERSION_NUMBER >= 3037000
-#    define HAVE_SQLITE3_CHANGES64_RUNTIME 1
-#  else
-#    define HAVE_SQLITE3_CHANGES64_RUNTIME 0
-#  endif
+#  define HAVE_SQLITE3_CHANGES64_RUNTIME 1
 #endif
 
 static const char *
