@@ -944,9 +944,9 @@ keyobject_richcompare(PyObject *self, PyObject *other, int op)
 
     PyObject *compare = lhs->cmp;
     assert(compare != NULL);
-    /* gh-162856: cmp can replace .obj, which is writable. */
-    PyObject *x = Py_XNewRef(lhs->object);
-    PyObject *y = Py_XNewRef(rhs->object);
+    /* gh-162856: .obj is writable, by cmp or by another thread. */
+    PyObject *x = _Py_XGetRefOrLock(self, &lhs->object);
+    PyObject *y = _Py_XGetRefOrLock(other, &rhs->object);
     if (!x || !y){
         Py_XDECREF(x);
         Py_XDECREF(y);

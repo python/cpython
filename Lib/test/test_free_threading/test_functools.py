@@ -1,7 +1,8 @@
+import operator
 import random
 import unittest
 
-from functools import lru_cache
+from functools import cmp_to_key, lru_cache
 from threading import Barrier, Thread
 
 from test.support import threading_helper
@@ -69,6 +70,33 @@ class TestLRUCache(unittest.TestCase):
 
     def test_reentrant_cache_clear_bounded(self):
         self._test_reentrant_cache_clear(maxsize=128)
+
+
+@threading_helper.requires_working_threading()
+class TestCmpToKey(unittest.TestCase):
+
+    def test_concurrent_obj_replace(self):
+        # gh-162856: compare while another thread replaces .obj
+        num_threads = 4
+        b = Barrier(num_threads + 1)
+        key = cmp_to_key(operator.is_)
+        k1, k2 = key(object()), key(object())
+
+        def compare():
+            b.wait()
+            for _ in range(1000):
+                k1 < k2
+
+        def replace():
+            b.wait()
+            for _ in range(1000):
+                k1.obj = object()
+                k2.obj = object()
+
+        threads = [Thread(target=compare) for _ in range(num_threads)]
+        threads.append(Thread(target=replace))
+        with threading_helper.start_threads(threads):
+            pass
 
 
 if __name__ == "__main__":

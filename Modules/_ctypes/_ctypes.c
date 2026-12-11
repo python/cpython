@@ -3710,32 +3710,6 @@ atomic_xsetref(PyObject **field, PyObject *value)
     Py_XSETREF(*field, value);
 #endif
 }
-/*
-    This function atomically loads the reference from *field, and
-    tries to get a new reference to it. If the incref fails,
-    it acquires critical section of obj and returns a new reference to the *field.
-    In the general case, this avoids contention on acquiring the critical section.
-*/
-static inline PyObject *
-atomic_xgetref(PyObject *obj, PyObject **field)
-{
-#ifdef Py_GIL_DISABLED
-    PyObject *value = _Py_atomic_load_ptr(field);
-    if (value == NULL) {
-        return NULL;
-    }
-    if (_Py_TryIncrefCompare(field, value)) {
-        return value;
-    }
-    Py_BEGIN_CRITICAL_SECTION(obj);
-    value = Py_XNewRef(*field);
-    Py_END_CRITICAL_SECTION();
-    return value;
-#else
-    return Py_XNewRef(*field);
-#endif
-}
-
 static int
 _validate_paramflags(ctypes_state *st, PyTypeObject *type, PyObject *paramflags, PyObject *argtypes);
 
@@ -4700,24 +4674,24 @@ PyCFuncPtr_call(PyObject *op, PyObject *inargs, PyObject *kwds)
     }
     assert(info); /* Cannot be NULL for PyCFuncPtrObject instances */
 
-    PyObject *restype = atomic_xgetref(op, &self->restype);
+    PyObject *restype = _Py_XGetRefOrLock(op, &self->restype);
     if (restype == NULL) {
         restype = Py_XNewRef(info->restype);
     }
-    PyObject *converters = atomic_xgetref(op, &self->converters);
+    PyObject *converters = _Py_XGetRefOrLock(op, &self->converters);
     if (converters == NULL) {
         converters = Py_XNewRef(info->converters);
     }
-    PyObject *checker = atomic_xgetref(op, &self->checker);
+    PyObject *checker = _Py_XGetRefOrLock(op, &self->checker);
     if (checker == NULL) {
         checker = Py_XNewRef(info->checker);
     }
-    PyObject *argtypes = atomic_xgetref(op, &self->argtypes);
+    PyObject *argtypes = _Py_XGetRefOrLock(op, &self->argtypes);
     if (argtypes == NULL) {
         argtypes = Py_XNewRef(info->argtypes);
     }
     /* later, we probably want to have an errcheck field in stginfo */
-    PyObject *errcheck = atomic_xgetref(op, &self->errcheck);
+    PyObject *errcheck = _Py_XGetRefOrLock(op, &self->errcheck);
 
     pProc = *(void **)self->b_ptr;
 #ifdef MS_WIN32
