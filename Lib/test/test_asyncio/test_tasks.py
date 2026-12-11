@@ -4350,6 +4350,49 @@ class CompatibilityTests(test_utils.TestCase):
         super().tearDown()
 
 
+class NoAcceleratorTests(test_utils.TestCase):
+    # gh-91887: the fallback must have the same observable behaviour as the C
+    # path, and the only way to know is to run it with the accelerator blocked.
+    # It has to be a subprocess: asyncio imports _asyncio once, at import time.
+
+    SCRIPT = """
+import sys
+sys.modules['_asyncio'] = None
+import asyncio
+from asyncio import tasks
+
+assert tasks._register_py_task_c is None, 'the accelerator was not blocked'
+
+# The fallback still runs.
+async def main():
+    task = asyncio.ensure_future(asyncio.sleep(0))
+    await task
+asyncio.run(main())
+
+# The loop owns the task, all_tasks sees it, and close() releases and reports
+# it with the same message the C path uses.
+reported = []
+loop = asyncio.new_event_loop()
+loop.set_exception_handler(lambda l, ctx: reported.append(ctx['message']))
+
+async def park():
+    await asyncio.sleep(100)
+
+loop.create_task(park())
+loop.run_until_complete(asyncio.sleep(0))
+assert len(asyncio.all_tasks(loop)) == 1, asyncio.all_tasks(loop)
+loop.close()
+assert len(reported) == 1, reported
+assert 'destroyed but it is pending' in reported[0], reported
+assert asyncio.all_tasks(loop) == set(), asyncio.all_tasks(loop)
+print('ok')
+"""
+
+    def test_fallback_owns_reports_and_releases(self):
+        _, out, err = assert_python_ok('-c', self.SCRIPT)
+        self.assertIn(b'ok', out)
+
+
 if __name__ == '__main__':
     unittest.main()
 
