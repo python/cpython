@@ -2402,9 +2402,9 @@ new_registry(asyncio_state *state)
  * for the same loop cannot both win, and the loser discards its own before it
  * is ever linked into the interpreter's index.
  *
- * Returns a new reference, Py_None if the loop cannot hold the attribute (the
- * documented degradation: such a loop keeps today's behaviour), or NULL with an
- * exception set. */
+ * Returns a new reference, Py_None if the loop cannot hold the attribute or if
+ * that name is already used for something else (the documented degradation:
+ * such a loop keeps today's behaviour), or NULL with an exception set. */
 static PyObject *
 registry_for_loop(asyncio_state *state, PyObject *loop, int create)
 {
@@ -2429,8 +2429,11 @@ registry_for_loop(asyncio_state *state, PyObject *loop, int create)
             }
             return registry;
         }
-        /* Something else lives under that name: treat it as absent rather than
-           arguing with the loop. */
+        /* Something that is not our registry came back from the attribute
+           lookup. That may be a value the loop really stores under this name, or
+           an attribute a loop fabricates on lookup (a mock). Only the instance
+           dictionary can tell the two apart, so the decision is made there,
+           below. */
         Py_DECREF(registry);
     }
     if (!create) {
@@ -2458,13 +2461,21 @@ registry_for_loop(asyncio_state *state, PyObject *loop, int create)
         Py_DECREF(registry);
         return NULL;
     }
-    if (found > 0 && Py_IS_TYPE(winner, state->LoopTaskSetType)) {
-        /* Someone else published first: use theirs and never link ours. */
+    if (found > 0) {
+        if (Py_IS_TYPE(winner, state->LoopTaskSetType)) {
+            /* Someone else published first: use theirs and never link ours. */
+            PyMutex_Unlock(&interp->asyncio_registries_lock);
+            Py_DECREF(registry);
+            return winner;
+        }
+        /* The loop uses this name for something of its own. Leave the value
+           exactly as it is and treat the loop as untrackable: it keeps today's
+           behaviour through the module weak set rather than being overwritten. */
         PyMutex_Unlock(&interp->asyncio_registries_lock);
+        Py_DECREF(winner);
         Py_DECREF(registry);
-        return winner;
+        Py_RETURN_NONE;
     }
-    Py_XDECREF(winner);
     if (PyDict_SetItem(*dictptr, &_Py_ID(_asyncio_tasks), registry) < 0) {
         PyMutex_Unlock(&interp->asyncio_registries_lock);
         Py_DECREF(registry);

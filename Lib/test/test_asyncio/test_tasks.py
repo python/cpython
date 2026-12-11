@@ -4710,3 +4710,25 @@ class CloseReportTests(test_utils.TestCase):
         self.assertEqual(set(tasks._release_loop_tasks(loop)), {task, other})
         _close_coro(task)
         _close_coro(other)
+
+    def test_loop_that_uses_the_private_name_keeps_it(self):
+        # gh-91887: when the loop already uses the private name for something of
+        # its own, the registry leaves that value alone and the loop falls back
+        # to the module weak set instead of being tracked.
+        loop = asyncio.new_event_loop()
+        self.addCleanup(loop.close)
+        mine = object()
+        loop._asyncio_tasks = mine
+        ran = []
+
+        async def coro():
+            ran.append('ran')
+
+        task = loop.create_task(coro())
+        self.assertIs(loop._asyncio_tasks, mine)
+        self.assertEqual(asyncio.all_tasks(loop), {task})
+
+        loop.run_until_complete(task)
+        self.assertEqual(ran, ['ran'])
+        self.assertIs(loop._asyncio_tasks, mine)
+        self.assertEqual(asyncio.all_tasks(loop), set())
