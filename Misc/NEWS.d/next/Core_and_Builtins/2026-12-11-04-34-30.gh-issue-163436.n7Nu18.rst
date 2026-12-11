@@ -1,0 +1,3 @@
+Fix a crash in the :term:`free-threaded build` when writing to
+:attr:`frame.f_locals` of a frame running in another thread while
+thread-local bytecode is disabled (:option:`-X tlbc=0 <-X>`).

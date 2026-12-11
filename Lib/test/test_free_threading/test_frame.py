@@ -1,10 +1,12 @@
 import functools
 import gc
 import sys
+import textwrap
 import threading
 import unittest
 
 from test.support import import_helper, threading_helper
+from test.support.script_helper import assert_python_ok
 
 threading_helper.requires_working_threading(module=True)
 
@@ -407,6 +409,42 @@ class TestFrameRaces(unittest.TestCase):
             frame.clear()
 
         threading_helper.run_concurrently([reader, reader, clearer])
+
+    def test_f_locals_write_running_frame_tlbc_disabled(self):
+        # gh-163436: With thread-local bytecode disabled, every thread uses
+        # the same bytecode index, so a frame running in another thread was
+        # mistaken for one of the current thread's frames and written to
+        # without stopping the world. Run in a subprocess, since the race
+        # crashes the interpreter.
+        code = textwrap.dedent("""
+            import sys
+            import threading
+
+            assert not sys._is_gil_enabled()
+
+            def worker(started, stop, frames):
+                frames.append(sys._getframe())
+                started.set()
+                while not stop.is_set():
+                    x = object()
+
+            for _ in range(10):
+                started = threading.Event()
+                stop = threading.Event()
+                frames = []
+                t = threading.Thread(target=worker,
+                                     args=(started, stop, frames))
+                t.start()
+                try:
+                    started.wait()
+                    proxy = frames[0].f_locals
+                    for _ in range(200):
+                        proxy["x"] = object()
+                finally:
+                    stop.set()
+                    t.join()
+        """)
+        assert_python_ok("-X", "tlbc=0", "-c", code)
 
 
 if __name__ == "__main__":

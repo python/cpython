@@ -57,7 +57,20 @@ _frame_is_on_other_thread(PyFrameObject *frame)
     if (iframe->owner == FRAME_OWNED_BY_THREAD) {
         PyThreadState *tstate = _PyThreadState_GET();
         int32_t our_tlbc = ((_PyThreadStateImpl *)tstate)->tlbc_index;
-        return iframe->tlbc_index != our_tlbc;
+        if (iframe->tlbc_index != our_tlbc) {
+            return 1;
+        }
+        // The TLBC index does not identify a thread: all threads share
+        // index 0 when thread-local bytecode is disabled.  The frame is ours
+        // only if it is on the current thread's frame stack.
+        for (_PyInterpreterFrame *f = tstate->current_frame;
+             f != NULL; f = f->previous)
+        {
+            if (f == iframe) {
+                return 0;
+            }
+        }
+        return 1;
     }
     if (iframe->owner == FRAME_OWNED_BY_GENERATOR) {
         // Another thread may be running or resume the generator.
