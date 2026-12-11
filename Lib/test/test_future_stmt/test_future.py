@@ -453,6 +453,14 @@ class AnnotationsFutureTestCase(unittest.TestCase):
         eq("f'{x}'")
         eq("f'{x!r}'")
         eq("f'{x!a}'")
+        # Quotes and backslashes in the replacement fields are not escaped
+        # (PEP 701).
+        eq(r'''f"{'\n'.join(x)}"''')
+        eq("""f'{x['"']}'""")
+        eq("""f'{f"{'s'}"}'""")
+        eq("""f'{x:{'"'}}'""")
+        eq(r"""f'it\'s "{x}"'""")
+        eq(r'''t"{'\n'.join(x)}"''')
         eq('[x for x in (a if b else c)]')
         eq('[x for x in a if (b if c else d)]')
         eq('f(x for x in a)')
