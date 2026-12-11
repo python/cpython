@@ -4300,8 +4300,7 @@ The following flags are used in :attr:`statvfs_result.f_flag`.
    recurse into the subdirectories whose names remain in *dirnames*; this can be
    used to prune the search, impose a specific order of visiting, or even to inform
    :func:`walk` about directories the caller creates or renames before it resumes
-   :func:`walk` again.  Do not add or remove entries from *dirnames* while iterating
-   over it, or some names may be skipped; iterate over a copy instead.
+   :func:`walk` again.  When removing entries, iterate over a copy of *dirnames*.
    Modifying *dirnames* when *topdown* is ``False`` has
    no effect on the behavior of the walk, because in bottom-up mode the directories
    in *dirnames* are generated before *dirpath* itself is generated.
