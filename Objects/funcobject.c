@@ -453,7 +453,7 @@ PyFunction_SetVectorcall(PyFunctionObject *func, vectorcallfunc vectorcall)
     assert(func != NULL);
     PyInterpreterState *interp = _PyInterpreterState_GET();
 
-    FT_ATOMIC_STORE_PTR_RELAXED(func->vectorcall, vectorcall);
+    FT_ATOMIC_STORE_PTR_RELEASE(func->vectorcall, vectorcall);
 #ifdef Py_GIL_DISABLED
     // As documented functions using PyFunction_SetVectorcall shouldn't be
     // altering the behavior of the unmodified vectorcall function. We can
