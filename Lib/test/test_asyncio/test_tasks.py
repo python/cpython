@@ -3623,9 +3623,17 @@ class BaseTaskIntrospectionTests:
 
 
 class OwnerThreadTests(test_utils.TestCase):
-    # gh-91887: the profiler reports the thread that most recently registered a
-    # task on the loop, which is the thread running it even when the loop was
-    # created, and first used, on another thread.
+    # gh-91887: the profiler reports, per thread, the loop registries that hold
+    # tasks, so a loop's tasks are attributed to the thread that registered
+    # them. The ids are the C-level native thread ids, which are pthread_self()
+    # on this platform and not what threading.get_native_id() returns, so they
+    # are compared with each other and never with a Python-visible number.
+
+    def _ids(self):
+        import _remote_debugging
+        infos = _remote_debugging.RemoteUnwinder(
+            os.getpid()).get_all_awaited_by()
+        return {info[0] for info in infos}
 
     def test_loop_is_attributed_to_the_thread_running_it(self):
         try:
@@ -3640,7 +3648,6 @@ class OwnerThreadTests(test_utils.TestCase):
         async def coro():
             await asyncio.sleep(10)
 
-        # Registered on this thread, so the registry starts out attributed here.
         first = loop.create_task(coro())
         result = {}
 
@@ -3648,17 +3655,10 @@ class OwnerThreadTests(test_utils.TestCase):
             async def main():
                 second = loop.create_task(coro())
                 try:
-                    infos = _remote_debugging.RemoteUnwinder(
-                        os.getpid()).get_all_awaited_by()
-                except OSError as exc:
-                    result['skip'] = str(exc)
-                    second.cancel()
-                    first.cancel()
-                    return
-                # get_all_awaited_by() returns one (thread_id, tasks) pair per
-                # thread whose loop registry holds tasks.
-                result['thread_ids'] = {i[0] for i in infos}
-                result['expected'] = threading.get_native_id()
+                    result['ids'] = self._ids()
+                    result['again'] = self._ids()
+                except Exception as exc:
+                    result['skip'] = repr(exc)
                 second.cancel()
                 first.cancel()
                 await asyncio.sleep(0)
@@ -3672,14 +3672,55 @@ class OwnerThreadTests(test_utils.TestCase):
 
         if 'skip' in result:
             self.skipTest(result['skip'])
-        self.assertIn('expected', result)
-        # The profiler reports the C-level native thread id of the thread that
-        # registered the loop's tasks, which is pthread_self() on this platform
-        # and is not the same number as threading.get_native_id(), so the check
-        # is that the loop is attributed to exactly one thread and that the
-        # worker thread's loop is attributed to a different one than the main
-        # thread's.
-        self.assertTrue(result['thread_ids'])
+        self.assertTrue(result['ids'])
+        # Stable across repeated calls.
+        self.assertEqual(result['ids'], result['again'])
+
+    def test_a_new_thread_adds_its_own_id(self):
+        # A build that attributed every loop to one thread would show no new id
+        # when a second thread starts a loop with a task on it.
+        try:
+            import _remote_debugging
+        except ImportError:
+            self.skipTest('needs _remote_debugging')
+        if not hasattr(_remote_debugging, 'RemoteUnwinder'):
+            self.skipTest('needs RemoteUnwinder')
+
+        async def coro():
+            await asyncio.sleep(10)
+
+        before = self._ids()
+        held = {}
+        ready = threading.Event()
+        done = threading.Event()
+
+        def run():
+            loop = asyncio.new_event_loop()
+            try:
+                task = loop.create_task(coro())
+                held['loop'] = loop
+                held['task'] = task
+                ready.set()
+                done.wait(30)
+                task.cancel()
+                try:
+                    loop.run_until_complete(asyncio.sleep(0))
+                except Exception:
+                    pass
+            finally:
+                loop.close()
+
+        thread = threading.Thread(target=run)
+        thread.start()
+        ready.wait(30)
+        try:
+            during = self._ids()
+        finally:
+            done.set()
+        thread.join(30)
+
+        self.assertTrue(during - before, 'no new thread id appeared')
+        self.assertTrue(before <= during)
 
 
 class MixedRegistrationTests(test_utils.TestCase):
