@@ -901,6 +901,7 @@ PyAPI_FUNC(PyObject*) Py_GetConstantBorrowed(unsigned int constant_id);
 #define Py_CONSTANT_Zip_Type 110
 #define Py_CONSTANT_GenericAliasType 111
 #define Py_CONSTANT_Method_Type 112
+#define Py_CONSTANT_FrozenDict_Type 113
 #endif
 
 #ifdef __cplusplus

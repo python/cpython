@@ -106,6 +106,7 @@
 #define PyZip_Type (*(PyTypeObject*)Py_GetConstantBorrowed(Py_CONSTANT_Zip_Type))
 #define Py_GenericAliasType (*(PyTypeObject*)Py_GetConstantBorrowed(Py_CONSTANT_GenericAliasType))
 #define PyMethod_Type (*(PyTypeObject*)Py_GetConstantBorrowed(Py_CONSTANT_Method_Type))
+#define PyFrozenDict_Type (*(PyTypeObject*)Py_GetConstantBorrowed(Py_CONSTANT_FrozenDict_Type))
 
 #define PyExc_EnvironmentError PyExc_OSError
 #define PyExc_IOError PyExc_OSError
