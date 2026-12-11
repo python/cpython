@@ -3636,6 +3636,8 @@ class OwnerThreadTests(test_utils.TestCase):
         return {info[0] for info in infos}
 
     def test_loop_is_attributed_to_the_thread_running_it(self):
+        if tasks._pending_tasks_c is None:
+            self.skipTest('needs the accelerator: the profiler walks the C registry')
         try:
             import _remote_debugging
         except ImportError:
@@ -3679,6 +3681,8 @@ class OwnerThreadTests(test_utils.TestCase):
     def test_a_new_thread_adds_its_own_id(self):
         # A build that attributed every loop to one thread would show no new id
         # when a second thread starts a loop with a task on it.
+        if tasks._pending_tasks_c is None:
+            self.skipTest('needs the accelerator: the profiler walks the C registry')
         try:
             import _remote_debugging
         except ImportError:
@@ -3843,6 +3847,8 @@ class GenericTaskTests(test_utils.TestCase):
 
     @support.cpython_only
     def test_asyncio_module_compiled(self):
+        if sys.modules.get('_asyncio', 1) is None:
+            self.skipTest('the accelerator is blocked for this run')
         # Because of circular imports it's easy to make _asyncio
         # module non-importable.  This is a simple test that will
         # fail on systems where C modules were successfully compiled
@@ -4384,6 +4390,8 @@ class CloseReportTests(test_utils.TestCase):
         task.cancel()
 
     def test_closed_loop_owns_nothing(self):
+        if tasks._register_py_task_c is None:
+            self.skipTest('needs the accelerator')
         loop = asyncio.new_event_loop()
 
         async def coro():

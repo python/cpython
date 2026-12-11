@@ -60,10 +60,45 @@ def all_tasks(loop=None):
             if futures._get_loop(t) is loop and not t.done()}
 
 
+class _LoopTaskRegistry:
+    """The fallback's per-loop task container.
+
+    The Python counterpart of the C registry, under the same attribute name and
+    with the same lifetime rules: the loop owns it, ``close()`` releases and
+    reports it, and a loop collected without ``close()`` lets each task report
+    from its own finalizer. It exists only when the accelerator is absent.
+    """
+
+    __slots__ = ('tasks',)
+
+    def __init__(self):
+        self.tasks = []
+
+
+def _loop_task_registry(loop, create=False):
+    """Return the loop's fallback registry, or None if it cannot hold one."""
+    registry = getattr(loop, '_asyncio_tasks', None)
+    if isinstance(registry, _LoopTaskRegistry):
+        return registry
+    if not create:
+        return None
+    registry = _LoopTaskRegistry()
+    try:
+        loop._asyncio_tasks = registry
+    except (AttributeError, TypeError):
+        # A loop that cannot hold the attribute keeps today's behaviour: its
+        # tasks stay in the module's weak set.
+        return None
+    return registry
+
+
 def _pending_tasks_snapshot(loop):
     """Return the tasks the loop's registry still holds."""
     if _pending_tasks_c is None:
-        return ()
+        registry = _loop_task_registry(loop)
+        if registry is None:
+            return ()
+        return list(registry.tasks)
     return _pending_tasks_c(loop)
 
 
@@ -78,7 +113,12 @@ def _release_loop_tasks(loop):
     deallocated instead.
     """
     if _release_loop_tasks_c is None:
-        return []
+        registry = _loop_task_registry(loop)
+        if registry is None:
+            return []
+        pending = registry.tasks
+        registry.tasks = []
+        return pending
     return _release_loop_tasks_c(loop)
 
 
@@ -1147,6 +1187,12 @@ def _register_task(task):
         # asyncio.all_tasks() still sees it.
         if _register_py_task_c(loop, task):
             return
+    if loop is not None:
+        registry = _loop_task_registry(loop, create=True)
+        if registry is not None:
+            if not any(t is task for t in registry.tasks):
+                registry.tasks.append(task)
+            return
     _scheduled_tasks.add(task)
 
 
@@ -1186,6 +1232,11 @@ def _unregister_task(task):
     if loop is not None and _unregister_py_task_c is not None:
         _unregister_py_task_c(loop, task)
         return
+    if loop is not None:
+        registry = _loop_task_registry(loop)
+        if registry is not None:
+            registry.tasks = [t for t in registry.tasks if t is not task]
+            return
     _scheduled_tasks.discard(task)
 
 
