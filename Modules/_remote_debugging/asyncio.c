@@ -993,11 +993,30 @@ append_awaited_by_registries(
             return -1;
         }
 
+        /* One (thread_id, tasks) pair per registry, and the awaited_by tree
+           built from that registry's tasks, which is what the old
+           append_awaited_by did for a thread. */
+        PyObject *task_list = PyList_New(0);
+        if (task_list == NULL) {
+            return -1;
+        }
         if (append_awaited_by_registry(unwinder, registry_addr,
-                                       (unsigned long)owner_tid, result) < 0) {
+                                       (unsigned long)owner_tid, task_list) < 0) {
+            Py_DECREF(task_list);
             set_exception_cause(unwinder, PyExc_RuntimeError, "Failed to append awaited_by for a loop registry");
             return -1;
         }
+        if (append_awaited_info(unwinder, (unsigned long)owner_tid,
+                                task_list, result) < 0) {
+            Py_DECREF(task_list);
+            set_exception_cause(unwinder, PyExc_RuntimeError, "Failed to append awaited_by info for a loop registry");
+            return -1;
+        }
+        if (process_task_waiters(unwinder, task_list, true) < 0) {
+            Py_DECREF(task_list);
+            return -1;
+        }
+        Py_DECREF(task_list);
 
         // Read next node
         if (_Py_RemoteDebug_PagedReadRemoteMemory(
