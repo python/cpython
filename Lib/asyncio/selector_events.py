@@ -38,6 +38,10 @@ if _HAS_SENDMSG:
     except OSError:
         # Fallback to send
         _HAS_SENDMSG = False
+    else:
+        if SC_IOV_MAX <= 0:
+            # sysconf() returns -1 when the limit is indeterminate.
+            SC_IOV_MAX = 16  # _XOPEN_IOV_MAX, the POSIX minimum
 
 def _test_selector_event(selector, fd, event):
     # Test if the selector is monitoring 'event' events

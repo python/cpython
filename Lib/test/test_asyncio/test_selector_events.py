@@ -5,6 +5,7 @@ import errno
 import selectors
 import socket
 import sys
+import textwrap
 import unittest
 from asyncio import selector_events
 from unittest import mock
@@ -19,6 +20,7 @@ from asyncio.selector_events import (BaseSelectorEventLoop,
                                      _SelectorDatagramTransport,
                                      _SelectorSocketTransport,
                                      _SelectorTransport)
+from test.support.script_helper import assert_python_ok
 from test.test_asyncio import utils as test_utils
 
 MOCK_ANY = mock.ANY
@@ -1259,6 +1261,18 @@ class SelectorSocketTransportTests(test_utils.TestCase):
 
         self.assertEqual(self.protocol.connection_lost.call_count, 1)
         self.loop.call_exception_handler.assert_not_called()
+
+    @unittest.skipUnless(selector_events._HAS_SENDMSG, 'no sendmsg')
+    def test_sendmsg_indeterminate_iov_max(self):
+        # gh-163474: sysconf() may return -1 for SC_IOV_MAX.
+        code = textwrap.dedent("""
+            import os
+            sysconf = os.sysconf
+            os.sysconf = lambda name: -1 if name == 'SC_IOV_MAX' else sysconf(name)
+            from asyncio import selector_events
+            assert selector_events.SC_IOV_MAX == 16, selector_events.SC_IOV_MAX
+        """)
+        assert_python_ok('-c', code)
 
 
 class SelectorSocketTransportBufferedProtocolTests(test_utils.TestCase):
