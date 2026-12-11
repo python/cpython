@@ -233,7 +233,6 @@ function,PyEval_GetLocals,3.2,,,
 function,PyEval_ReleaseThread,3.2,,,
 function,PyEval_RestoreThread,3.2,,,
 function,PyEval_SaveThread,3.2,,,
-data,PyExc_WindowsError,3.7,on Windows,,
 function,PyExceptionClass_Name,3.8,,,
 function,PyException_GetArgs,3.12,,,
 function,PyException_GetCause,3.2,,,
@@ -953,7 +952,7 @@ data,PyFilter_Type,3.2,,,Py_CONSTANT_Filter_Type
 data,PyFloat_Type,3.2,,,Py_CONSTANT_Float_Type
 const,Py_CONSTANT_FrozenDict_Type,3.16,,,
 data,PyFrozenSet_Type,3.2,,,Py_CONSTANT_FrozenSet_Type
-data,Py_GenericAliasType,3.9,,,Py_CONSTANT_GenericAliasType
+data,Py_GenericAliasType,3.9,,,Py_CONSTANT_GenericAlias_Type
 data,PyGetSetDescr_Type,3.2,,,Py_CONSTANT_GetSetDescr_Type
 data,PyList_Type,3.2,,,Py_CONSTANT_List_Type
 data,PyLong_Type,3.2,,,Py_CONSTANT_Long_Type

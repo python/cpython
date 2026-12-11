@@ -2234,6 +2234,7 @@
 [data.PyExc_WindowsError]
     added = '3.7'  # (and 3.6.1 and 3.5.3)
     ifdef = 'MS_WINDOWS'
+    abi_only = true
 [function.PyOS_CheckStack]
     added = '3.7'  # (and 3.6.1 and 3.5.3)
     ifdef = 'USE_STACKCHECK'
