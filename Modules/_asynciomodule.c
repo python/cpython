@@ -2275,7 +2275,14 @@ loop_task_registry_dealloc(PyObject *op)
     PyTypeObject *tp = Py_TYPE(op);
     PyObject_GC_UnTrack(op);
     if (registry->node.next != NULL) {
-        llist_remove(&registry->node);
+        /* Dealloc is reached by an ordinary DECREF on any thread, while insert
+           and release both take this lock. */
+        PyInterpreterState *interp = _PyInterpreterState_GET();
+        PyMutex_Lock(&interp->asyncio_registries_lock);
+        if (registry->node.next != NULL) {
+            llist_remove(&registry->node);
+        }
+        PyMutex_Unlock(&interp->asyncio_registries_lock);
     }
     for (Py_ssize_t i = 0; i < registry->ntasks; i++) {
         Py_DECREF(registry->tasks[i]);
@@ -2291,9 +2298,13 @@ loop_task_registry_traverse(PyObject *op, visitproc visit, void *arg)
 {
     LoopTaskSetObject *registry = (LoopTaskSetObject *)op;
     Py_VISIT(Py_TYPE(op));
+    /* The array can be reallocated by a concurrent registration, so take the
+       lock for the walk rather than reading a pointer that can be freed. */
+    PyMutex_Lock(&registry->lock);
     for (Py_ssize_t i = 0; i < registry->ntasks; i++) {
         Py_VISIT(registry->tasks[i]);
     }
+    PyMutex_Unlock(&registry->lock);
     Py_VISIT(registry->py_tasks);
     return 0;
 }
@@ -2345,13 +2356,20 @@ loop_task_registry_clear(PyObject *op)
 static LoopTaskSetObject *
 new_registry(asyncio_state *state)
 {
+    if (state->LoopTaskSetType == NULL) {
+        /* The module has been cleared: a task created from a finalizer or a
+           weakref callback must not dereference the type we no longer have. */
+        PyErr_SetString(PyExc_RuntimeError,
+                        "_asyncio module state is not available");
+        return NULL;
+    }
+    /* PyObject_GC_New increfs the heap type through _PyObject_Init, and
+       dealloc drops that one reference. */
     LoopTaskSetObject *registry = PyObject_GC_New(
         LoopTaskSetObject, state->LoopTaskSetType);
     if (registry == NULL) {
         return NULL;
     }
-    /* An instance of a heap type owns a reference to it, and dealloc drops it. */
-    Py_INCREF(state->LoopTaskSetType);
     registry->node.next = NULL;
     registry->node.prev = NULL;
     registry->tasks = NULL;
@@ -2391,6 +2409,16 @@ registry_for_loop(asyncio_state *state, PyObject *loop, int create)
     }
     if (registry != NULL) {
         if (Py_IS_TYPE(registry, state->LoopTaskSetType)) {
+            LoopTaskSetObject *existing = (LoopTaskSetObject *)registry;
+            PyMutex_Lock(&existing->lock);
+            int released = existing->released;
+            PyMutex_Unlock(&existing->lock);
+            if (released && create) {
+                /* The loop is closed and its registry owns nothing. Do not
+                   build a second one that no close() will ever release. */
+                Py_DECREF(registry);
+                Py_RETURN_NONE;
+            }
             return registry;
         }
         /* Something else lives under that name: treat it as absent rather than
@@ -2537,16 +2565,10 @@ register_task(TaskObj *task)
     int rc = 0;
     PyMutex_Lock(&reg->lock);
     if (!reg->released) {
-        /* Idempotent: Task.__init__ can run again on an existing instance
-           (Cython and uvloop do it), and the same task must not appear twice. */
-        for (Py_ssize_t i = 0; i < reg->ntasks; i++) {
-            if (reg->tasks[i] == (PyObject *)task) {
-                PyMutex_Unlock(&reg->lock);
-                Py_DECREF(registry);
-                PyErr_SetRaisedException(saved);
-                return 0;
-            }
-        }
+        /* Idempotent without scanning: task_registered is the flag that says
+           this task is already in a registry, and register_task returns early
+           on it. Searching the array here made building a loop's task set
+           quadratic. */
         if (reg->ntasks == reg->tasks_cap) {
             Py_ssize_t cap = reg->tasks_cap ? reg->tasks_cap * 2 : 8;
             PyObject **grown = PyMem_Realloc(reg->tasks, cap * sizeof(PyObject *));
@@ -2570,7 +2592,10 @@ register_task(TaskObj *task)
         Py_DECREF(registry);
         PyErr_Clear();
         PyErr_SetRaisedException(saved);
-        return PyErr_NoMemory() ? -1 : -1;
+        if (saved == NULL) {
+            PyErr_NoMemory();
+        }
+        return -1;
     }
     PyErr_SetRaisedException(saved);
     return 0;
@@ -4747,6 +4772,9 @@ module_clear(PyObject *mod)
         LoopTaskSetObject *registry = NULL;
         if (first != &interp->asyncio_registries_head) {
             registry = llist_data(first, LoopTaskSetObject, node);
+            /* Hold a reference across the gap: the loop that owns it may be
+               freed while the lock is not held. */
+            Py_INCREF(registry);
         }
         PyMutex_Unlock(&interp->asyncio_registries_lock);
         if (registry == NULL) {
@@ -4754,6 +4782,7 @@ module_clear(PyObject *mod)
         }
         PyObject *pending = release_registry(registry);
         Py_XDECREF(pending);
+        Py_DECREF(registry);
     }
     Py_CLEAR(state->LoopTaskSetType);
 
@@ -4991,11 +5020,21 @@ _asyncio_register_py_task_impl(PyObject *module, PyObject *loop, PyObject *task)
         Py_RETURN_FALSE;
     }
     LoopTaskSetObject *reg = (LoopTaskSetObject *)registry;
+    PyMutex_Lock(&reg->lock);
     PyObject *py_tasks = reg->py_tasks;
     Py_XINCREF(py_tasks);
+    PyMutex_Unlock(&reg->lock);
     Py_DECREF(registry);
     if (py_tasks == NULL) {
         Py_RETURN_FALSE;
+    }
+    /* Idempotent by identity: the C array dedupes, so the Python list must
+       too, or a second registration leaves a reference nothing removes. */
+    for (Py_ssize_t i = 0, n = PyList_Size(py_tasks); i < n; i++) {
+        if (PyList_GetItem(py_tasks, i) == task) {
+            Py_DECREF(py_tasks);
+            Py_RETURN_TRUE;
+        }
     }
     int rc = PyList_Append(py_tasks, task);
     Py_DECREF(py_tasks);
@@ -5023,8 +5062,10 @@ _asyncio_unregister_py_task_impl(PyObject *module, PyObject *loop, PyObject *tas
         Py_RETURN_NONE;
     }
     LoopTaskSetObject *reg = (LoopTaskSetObject *)registry;
+    PyMutex_Lock(&reg->lock);
     PyObject *py_tasks = reg->py_tasks;
     Py_XINCREF(py_tasks);
+    PyMutex_Unlock(&reg->lock);
     Py_DECREF(registry);
     if (py_tasks == NULL) {
         Py_RETURN_NONE;

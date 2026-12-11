@@ -780,29 +780,38 @@ class BaseEventLoop(events.AbstractEventLoop):
             self._executor_shutdown_called = True
         # Report after the release, one task at a time, so nothing a task or a
         # handler does can stop the remaining reports.
-        for task in pending:
-            if getattr(task, '_log_destroy_pending', True) is False:
-                continue
-            try:
-                if task.done():
+        # Report after the release, one task at a time. Everything a task or a
+        # handler can raise is caught here, because a raising task must not stop
+        # the remaining reports and must not skip the executor shutdown: close()
+        # could not raise from user code before this change and must not now.
+        try:
+            for task in pending:
+                try:
+                    if getattr(task, '_log_destroy_pending', True) is False:
+                        continue
+                    if task.done():
+                        continue
+                    task._log_destroy_pending = False
+                    context = {
+                        # The classic sentence, unchanged: user code and log
+                        # parsers match on it. What changed is when it arrives
+                        # (at close rather than at collection), not the words.
+                        'message': 'Task was destroyed but it is pending!',
+                        'task': task,
+                    }
+                    source_traceback = getattr(task, '_source_traceback', None)
+                    if source_traceback:
+                        context['source_traceback'] = source_traceback
+                    self.call_exception_handler(context)
+                except (SystemExit, KeyboardInterrupt):
                     continue
-                task._log_destroy_pending = False
-                context = {
-                    'message': ('Task was destroyed but it is pending! '
-                                'The loop was closed while this task was '
-                                'still pending.'),
-                    'task': task,
-                }
-                source_traceback = getattr(task, '_source_traceback', None)
-                if source_traceback:
-                    context['source_traceback'] = source_traceback
-                self.call_exception_handler(context)
-            except (SystemExit, KeyboardInterrupt):
-                continue
-        executor = self._default_executor
-        if executor is not None:
-            self._default_executor = None
-            executor.shutdown(wait=False)
+                except Exception:
+                    continue
+        finally:
+            executor = self._default_executor
+            if executor is not None:
+                self._default_executor = None
+                executor.shutdown(wait=False)
 
     def is_closed(self):
         """Returns True if the event loop was closed."""

@@ -2633,9 +2633,7 @@ class BaseTaskTests:
         self.loop.close()
 
         mock_handler.assert_called_with(self.loop, {
-            'message': ('Task was destroyed but it is pending! '
-                        'The loop was closed while this task was '
-                        'still pending.'),
+            'message': 'Task was destroyed but it is pending!',
             'task': mock.ANY,
             'source_traceback': source_traceback,
         })
