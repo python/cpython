@@ -165,6 +165,10 @@ _contains_disallowed_url_pchar_re = re.compile('[\x00-\x20\x7f]')
 # to prevent http header injection.
 _contains_disallowed_method_pchar_re = re.compile('[\x00-\x1f]')
 
+# RFC 9112: Content-Length = 1*DIGIT and chunk-size = 1*HEXDIG.
+# int() is more permissive, so we match against the grammar before calling it.
+_is_legal_content_length = re.compile(r'[0-9]+').fullmatch
+
 # We always set the Content-Length header for these methods because some
 # servers will otherwise respond with a 411
 _METHODS_EXPECTING_BODY = {'PATCH', 'POST', 'PUT'}
@@ -374,17 +378,21 @@ class HTTPResponse(io.BufferedIOBase):
         self.will_close = self._check_close()
 
         # do we have a Content-Length?
-        # NOTE: RFC 2616, S4.4, #3 says we ignore this if tr_enc is "chunked"
-        self.length = None
-        length = self.headers.get("content-length")
-        if length and not self.chunked:
-            try:
-                self.length = int(length)
-            except ValueError:
-                self.length = None
-            else:
-                if self.length < 0:  # ignore nonsensical negative lengths
-                    self.length = None
+        lengths_csv = ",".join(self.headers.get_all("content-length", ()))
+        # RFC 9112, section 5.1: optional whitespace (SP / HTAB) around
+        # the field value is not part of the value.
+        lengths = [v.strip(' \t') for v in lengths_csv.split(",")]
+        length = lengths.pop() if lengths else ""
+        if self.chunked:
+            # NOTE: RFC 2616, S4.4, #3 says we ignore this if tr_enc is "chunked"
+            self.length = None
+        elif not all(v == length for v in lengths):
+            # RFC 9112, section 6.3: An invalid Content-Length is an
+            # unrecoverable error unless it's a comma-separated list of all
+            # the same value.
+            raise HTTPException(f"got conflicting Content-Length values")
+        elif _is_legal_content_length(length):
+            self.length = int(length)
         else:
             self.length = None
 
