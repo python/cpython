@@ -53,10 +53,10 @@ Object Protocol
         * 3.13
         * ``()``
       - * :samp:`Py_CONSTANT_Exc_{name}`
-        *
+        * 3.16
         * (see below)
       - * :samp:`Py_CONSTANT_{name}_Type`
-        *
+        * 3.16
         * (see below)
 
    Additional identifiers are defined for the following, with a complete list
