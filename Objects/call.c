@@ -307,7 +307,15 @@ PyVectorcall_Call(PyObject *callable, PyObject *tuple, PyObject *kwargs)
     assert(PyCallable_Check(callable));
 
     vectorcallfunc func;
-    memcpy(&func, (char *) callable + offset, sizeof(func));
+    const void *slot = (const char *)callable + offset;
+    assert(_Py_IS_ALIGNED(slot, _Alignof(vectorcallfunc)));
+  #ifdef Py_GIL_DISABLED
+    // Pairs with FT_ATOMIC_STORE_PTR_RELEASE() in func_set_vectorcall etc.
+    func = (vectorcallfunc)_Py_atomic_load_ptr_acquire(slot);
+  #else
+    vectorcallfunc ptr;
+    memcpy(&func, slot, sizeof(ptr));
+  #endif
     if (func == NULL) {
         _PyErr_Format(tstate, PyExc_TypeError,
                       "'%.200s' object does not support vectorcall",
