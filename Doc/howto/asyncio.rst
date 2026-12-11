@@ -51,6 +51,7 @@ spends most of its time waiting, which is simulated here using
    import time
 
    async def fetch(name, delay):
+       """Simulate downloading a page which takes *delay* seconds."""
        print(f"{name}: request sent")
        await asyncio.sleep(delay)  # Stand-in for waiting on the network.
        print(f"{name}: response received")
@@ -82,7 +83,14 @@ spends most of its time waiting, which is simulated here using
 The three downloads took 3 seconds in total, which is the time taken by
 the slowest one, instead of the 6 seconds it would take to run them one
 after another. When ``fetch("a", 2)`` reached its ``await``, the event
-loop switched to ``fetch("b", 1)`` and so on.
+loop switched to ``fetch("b", 1)``, and when that reached its ``await``,
+to ``fetch("c", 3)``. At this point all three requests were sent and all
+three downloads were waiting at the same time. ``fetch("b", 1)`` has the
+shortest delay so it received its response first, after 1 second,
+followed by ``fetch("a", 2)`` after 2 seconds and ``fetch("c", 3)``
+after 3 seconds. Once all three were done, :func:`asyncio.gather`
+returned their results as a list, in the order in which they were passed
+and not the order in which they finished.
 
 It is important to understand that the event loop is a *cooperative*
 scheduler. The operating system can interrupt a thread at any point to
@@ -104,8 +112,8 @@ For scheduling, the event loop primarily stores three pieces of state:
 When the event loop is running, it repeats the following steps:
 
 1. Compute the timeout for waiting on I/O. If there are callbacks in the
-   ready queue then the timeout is zero, otherwise it is the time
-   remaining until the earliest timer is due.
+   ready queue then the timeout is zero. Otherwise, the timeout is the
+   time remaining until the earliest timer is due.
 
 2. Wait for the monitored sockets to become ready, for at most the
    computed timeout. The event loop leverages platform-specific support
@@ -143,10 +151,10 @@ Callbacks can be scheduled directly using :meth:`loop.call_soon` and
 Note that the event loop only executes callbacks, which are regular
 functions, and it has no knowledge of coroutines.
 
-The event loop is rarely created manually as in the example above.
-Usually :func:`asyncio.run` is used, which creates a new event loop,
-runs the given coroutine until it completes and then closes the event
-loop.
+In practice, the event loop is rarely created manually as in the
+example above. Usually :func:`asyncio.run` is used, which creates a new
+event loop, runs the given coroutine until it completes and then closes
+the event loop.
 
 
 Coroutines
