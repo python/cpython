@@ -227,8 +227,8 @@ _PyUnicode_FormatLong(PyObject *val, int alt, int prec, int type)
     }
 
     assert(PyUnicode_IS_ASCII(result));
-    char *buf = (char*)PyUnicode_1BYTE_DATA(result);
 
+    char *buf = (char*)PyUnicode_1BYTE_DATA(result);
     Py_ssize_t len = PyUnicode_GET_LENGTH(result);  /* number of characters */
     int sign = (buf[0] == '-');  /* 1 if '-', else 0 */
     /* len == numnondigits + numdigits */
@@ -262,8 +262,8 @@ _PyUnicode_FormatLong(PyObject *val, int alt, int prec, int type)
             *b1++ = *buf++;
         }
         Py_SETREF(result, r1);
-        len = numnondigits + prec;
         buf = (char*)PyUnicode_1BYTE_DATA(result);
+        len = numnondigits + prec;
     }
 
     /* Fix up case for hex conversions. */
