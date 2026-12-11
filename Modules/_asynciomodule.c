@@ -4484,23 +4484,25 @@ _asyncio_all_tasks_impl(PyObject *module, PyObject *loop)
         Py_ssize_t count = 0;
         for (;;) {
             PyMutex_Lock(lock);
-            Py_ssize_t n = reg->ntasks;
-            if (reg->py_tasks != NULL) {
-                n += PyList_Size(reg->py_tasks);
-            }
+            /* Count once and fill with the counted values: the Python list is
+               not protected by this lock, so its size can change between the
+               count and the fill. */
+            Py_ssize_t ntasks = reg->ntasks;
+            Py_ssize_t npy = reg->py_tasks != NULL ? PyList_Size(reg->py_tasks) : 0;
+            Py_ssize_t n = ntasks + npy;
             if (n <= cap) {
                 Py_ssize_t i = 0;
-                for (Py_ssize_t k = 0; k < reg->ntasks; k++) {
+                for (Py_ssize_t k = 0; k < ntasks; k++) {
                     Py_INCREF(reg->tasks[k]);
                     items[i++] = (TaskObj *)reg->tasks[k];
                 }
                 if (reg->py_tasks != NULL) {
-                    for (Py_ssize_t j = 0; j < PyList_Size(reg->py_tasks); j++) {
-                        PyObject *item = PyList_GetItem(reg->py_tasks, j);
+                    for (Py_ssize_t j = 0; j < npy && i < cap; j++) {
+                        PyObject *item = PyList_GetItemRef(reg->py_tasks, j);
                         if (item == NULL) {
+                            PyErr_Clear();
                             break;
                         }
-                        Py_INCREF(item);
                         items[i++] = (TaskObj *)item;
                     }
                 }
@@ -4897,23 +4899,25 @@ registry_snapshot(LoopTaskSetObject *reg)
     Py_ssize_t count = 0;
     for (;;) {
         PyMutex_Lock(lock);
-        Py_ssize_t n = reg->ntasks;
-        if (reg->py_tasks != NULL) {
-            n += PyList_Size(reg->py_tasks);
-        }
+        /* Count once and fill with the counted values: the Python list is
+           not protected by this lock, so its size can change between the
+           count and the fill. */
+        Py_ssize_t ntasks = reg->ntasks;
+        Py_ssize_t npy = reg->py_tasks != NULL ? PyList_Size(reg->py_tasks) : 0;
+        Py_ssize_t n = ntasks + npy;
         if (n <= cap) {
             Py_ssize_t i = 0;
-            for (Py_ssize_t k = 0; k < reg->ntasks; k++) {
+            for (Py_ssize_t k = 0; k < ntasks; k++) {
                 Py_INCREF(reg->tasks[k]);
                 items[i++] = (TaskObj *)reg->tasks[k];
             }
             if (reg->py_tasks != NULL) {
-                for (Py_ssize_t j = 0; j < PyList_Size(reg->py_tasks); j++) {
-                    PyObject *item = PyList_GetItem(reg->py_tasks, j);
+                for (Py_ssize_t j = 0; j < npy && i < cap; j++) {
+                    PyObject *item = PyList_GetItemRef(reg->py_tasks, j);
                     if (item == NULL) {
+                        PyErr_Clear();
                         break;
                     }
-                    Py_INCREF(item);
                     items[i++] = (TaskObj *)item;
                 }
             }

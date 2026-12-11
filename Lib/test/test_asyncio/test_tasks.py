@@ -4538,4 +4538,3 @@ class CloseReportTests(test_utils.TestCase):
 
         self.assertEqual(asyncio.all_tasks(loop), {task, other})
         self.assertEqual(set(tasks._release_loop_tasks(loop)), {task, other})
-
