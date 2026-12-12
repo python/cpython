@@ -398,13 +398,29 @@ static uint32_t function_get_version(PyObject *o, int opcode);
 static void
 maybe_enable_deferred_ref_count(PyObject *op)
 {
-    if (!_Py_IsOwnedByCurrentThread(op) && _PyObject_GC_IS_TRACKED(op)) {
-        // For module level variables that are heavily used from multiple
-        // threads, deferred reference counting provides good scaling
-        // benefits.  The downside is that the object will only be deallocated
-        // by a GC run.
-        PyUnstable_Object_EnableDeferredRefcount(op);
+    if (_Py_IsOwnedByCurrentThread(op)) {
+        return;
     }
+    if (!_PyObject_GC_IS_TRACKED(op)) {
+        // gh-163216: Exact tuples and frozensets that only contain untracked
+        // objects are untracked to save GC work.  Deferred reference counting
+        // requires the object to be tracked, otherwise it is never freed.
+        // Track such a container again so that loading it from several
+        // threads does not contend on its shared reference count.  Use an
+        // atomic OR: another thread may be setting _PyGC_BITS_DEFERRED in
+        // the same byte.
+        if (_Py_IsImmortal(op) ||
+            !(PyTuple_CheckExact(op) || PyFrozenSet_CheckExact(op)))
+        {
+            return;
+        }
+        _Py_atomic_or_uint8(&op->ob_gc_bits, _PyGC_BITS_TRACKED);
+    }
+    // For module level variables that are heavily used from multiple
+    // threads, deferred reference counting provides good scaling
+    // benefits.  The downside is that the object will only be deallocated
+    // by a GC run.
+    PyUnstable_Object_EnableDeferredRefcount(op);
 }
 #endif
 
