@@ -1,4 +1,2 @@
-The C implementation of :class:`uuid.UUID` now raises :exc:`ValueError` with
-the message "badly formed hexadecimal UUID string" for hex strings that
-decode to more or fewer than 16 bytes, matching the pure-Python
-implementation.
+The C implementation of :class:`uuid.UUID` now raises the same exception
+message as the pure-Python implementation for badly formed hex strings.
