@@ -26,6 +26,7 @@ from asyncio import tasks
 from test.test_asyncio import utils as test_utils
 from test import support
 from test.support import threading_helper
+from test.support import warnings_helper
 from test.support.script_helper import assert_python_ok
 
 
@@ -3722,6 +3723,7 @@ class ForkTests(test_utils.TestCase):
         support.wait_process(pid, exitcode=0, timeout=60)
         return result
 
+    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
     def test_child_runs_the_lock_reset_hook(self):
         # Discriminating: with the hook unpatched the child reports that it ran,
         # and nothing else in the child would have called it.
@@ -3735,6 +3737,7 @@ class ForkTests(test_utils.TestCase):
             lambda: b'RAN:%d' % len(seen))
         self.assertEqual(result, b'RAN:1')
 
+    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
     def test_child_can_use_the_inherited_registry(self):
         # The real hook, on a registry the child inherited: locking it must not
         # wait on a lock no thread in the child can release.
