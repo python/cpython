@@ -281,6 +281,7 @@ class WorkerThread(threading.Thread):
         if module_name is not None and test_name != module_name:
             tests = (module_name,)
             kwargs['match_tests'] = [(test_name, True)]
+            kwargs['match_exact'] = True
         else:
             tests = (test_name,)
             if self.runtests.rerun:

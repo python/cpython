@@ -1,0 +1,3 @@
+Fix ``python -m test --single-process-per-case`` running no test for a case id
+containing brackets, and several tests for a case id without a dot. The case is
+now selected by its exact id.

@@ -106,6 +106,7 @@ class RunTests:
     parallel_threads: int | None
     single_process_per_case: bool
     case_groups: tuple[tuple[TestName, tuple[TestName, ...]], ...] | None
+    match_exact: bool
 
     def copy(self, **override) -> 'RunTests':
         state = dataclasses.asdict(self)
