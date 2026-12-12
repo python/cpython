@@ -425,21 +425,21 @@ class BuildDetailsV1(SchemaBase, schema=(1, 0)):
         def make_path(value: str | None):
             return pathlib.Path(value) if value else None
 
-        LDLIBRARY = config_vars['LDLIBRARY']
-        LIBRARY = config_vars['LIBRARY']
-        PY3LIBRARY = config_vars['PY3LIBRARY']
-        LIBPYTHON = config_vars['LIBPYTHON']
-        STATIC_LIBPYTHON = config_vars['STATIC_LIBPYTHON']
-        PYTHONFRAMEWORK = config_vars['PYTHONFRAMEWORK']
+        LDLIBRARY = config_vars.get('LDLIBRARY')
+        LIBRARY = config_vars.get('LIBRARY')
+        PY3LIBRARY = config_vars.get('PY3LIBRARY')
+        LIBPYTHON = config_vars.get('LIBPYTHON')
+        STATIC_LIBPYTHON = config_vars.get('STATIC_LIBPYTHON')
+        PYTHONFRAMEWORK = config_vars.get('PYTHONFRAMEWORK')
 
         LIBDIR = make_path(config_vars['LIBDIR'])
         INCLUDEPY = make_path(config_vars['INCLUDEPY'])
-        PYTHONFRAMEWORKPREFIX = make_path(config_vars['PYTHONFRAMEWORKPREFIX'])
-        LIBPC = make_path(config_vars['LIBPC'])
-        LIBPL = make_path(config_vars['LIBPL'])
+        PYTHONFRAMEWORKPREFIX = make_path(config_vars.get('PYTHONFRAMEWORKPREFIX'))
+        LIBPC = make_path(config_vars.get('LIBPC'))
+        LIBPL = make_path(config_vars.get('LIBPL'))
 
         interpreter_name = 'python'
-        if LDVERSION := config_vars['LDVERSION']:
+        if LDVERSION := config_vars.get('LDVERSION'):
             interpreter_name += LDVERSION
         interpreter_name += config_vars['EXE']
 
