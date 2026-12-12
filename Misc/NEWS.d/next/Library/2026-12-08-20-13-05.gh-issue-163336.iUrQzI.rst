@@ -1,0 +1,3 @@
+Fix autocomplete for imports in PyREPL giving incomplete names when the
+input string matched both the start and a substring in the middle of a
+potential name.
