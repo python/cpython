@@ -807,8 +807,16 @@ typevar_typing_prepare_subst_impl(typevarobject *self, PyObject *alias,
             return NULL;
         }
         if (dflt != &_Py_NoDefaultStruct) {
-            PyObject *new_args = PyTuple_Pack(1, dflt);
+            PyObject *resolve_args[] = {(PyObject *)self, params, args, dflt};
+            PyObject *resolved = call_typing_func_object(
+                "_resolve_typevar_default", resolve_args, 4);
             Py_DECREF(dflt);
+            if (resolved == NULL) {
+                Py_DECREF(params);
+                return NULL;
+            }
+            PyObject *new_args = PyTuple_Pack(1, resolved);
+            Py_DECREF(resolved);
             if (new_args == NULL) {
                 Py_DECREF(params);
                 return NULL;
