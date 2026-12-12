@@ -4725,6 +4725,31 @@ class CollectedLoopTests(test_utils.TestCase):
         self.assertIn('destroyed but it is pending', reported[0])
 
 
+class RegistryGrowthTests(test_utils.TestCase):
+    # gh-91887: the registry's array is replaced when it fills up. The
+    # replacement must not lose a task, install a half-copied array, or leave
+    # an unregister unable to find its task in the array that replaced it.
+
+    def test_growing_the_array_keeps_every_task(self):
+        loop = asyncio.new_event_loop()
+        self.addCleanup(loop.close)
+
+        async def coro():
+            await asyncio.sleep(10)
+
+        # Well past the first allocation, so the array is replaced several
+        # times (8, 16, 32, 64, 128).
+        created = [loop.create_task(coro()) for _ in range(100)]
+        self.assertEqual(len(asyncio.all_tasks(loop)), 100)
+
+        for task in created:
+            task.cancel()
+        loop.run_until_complete(asyncio.sleep(0))
+        self.assertEqual(asyncio.all_tasks(loop), set())
+        for task in created:
+            self.assertTrue(task.done())
+
+
 class NoAcceleratorTests(test_utils.TestCase):
     # gh-91887: the fallback must have the same observable behaviour as the C
     # path, and the only way to know is to run it with the accelerator blocked.

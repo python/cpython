@@ -2311,8 +2311,13 @@ loop_task_registry_traverse(PyObject *op, visitproc visit, void *arg)
 {
     LoopTaskSetObject *registry = (LoopTaskSetObject *)op;
     Py_VISIT(Py_TYPE(op));
-    /* The array can be reallocated by a concurrent registration, so take the
-       lock for the walk rather than reading a pointer that can be freed. */
+    /* This lock is here for the array, not for the tasks. A registration that
+       finds the array full replaces it and frees the old one, so a walk that
+       read registry->tasks without the lock could end up walking freed memory.
+       The lock makes the pointer and the elements it points at consistent for
+       the duration of the walk, and that is all it does: the tasks themselves
+       are kept alive by the array's references, not by this lock, and nothing
+       the walk does can run Python. */
     PyMutex_Lock(&registry->lock);
     for (Py_ssize_t i = 0; i < registry->ntasks; i++) {
         Py_VISIT(registry->tasks[i]);
@@ -2638,40 +2643,75 @@ register_task(TaskObj *task)
     LoopTaskSetObject *reg = (LoopTaskSetObject *)registry;
     int rc = 0;
     int released = 0;
-    PyMutex_Lock(&reg->lock);
-    if (reg->released) {
-        /* The loop was closed between the lookup and this lock. Registering
-           here would put the task in a registry that owns nothing and that
-           close() has already reported, so it falls back to the weak set
-           instead: in no container at all, with the registry reference still
-           held, is the one outcome that loses the task and leaks the
-           registry. */
-        released = 1;
-    }
-    else {
+    for (;;) {
+        PyMutex_Lock(&reg->lock);
+        if (reg->released) {
+            /* The loop was closed between the lookup and this lock.
+               Registering here would put the task in a registry that owns
+               nothing and that close() has already reported, so it falls back
+               to the weak set instead: in no container at all, with the
+               registry reference still held, is the one outcome that loses the
+               task and leaks the registry. */
+            released = 1;
+            PyMutex_Unlock(&reg->lock);
+            break;
+        }
         /* Idempotent without scanning: task_registered is the flag that says
            this task is already in a registry, and register_task returns early
            on it. Searching the array here made building a loop's task set
            quadratic. */
-        if (reg->ntasks == reg->tasks_cap) {
-            Py_ssize_t cap = reg->tasks_cap ? reg->tasks_cap * 2 : 8;
-            PyObject **grown = PyMem_Realloc(reg->tasks, cap * sizeof(PyObject *));
-            if (grown == NULL) {
-                rc = -1;
-            }
-            else {
-                reg->tasks = grown;
-                reg->tasks_cap = cap;
-            }
-        }
-        if (rc == 0) {
+        if (reg->ntasks < reg->tasks_cap) {
             reg->tasks[reg->ntasks++] = Py_NewRef(task);
             reg->owner_tid = (uint64_t)_PyThreadState_GET()->native_thread_id;
             task->task_registered = 1;
             task->task_registry = registry;   /* the reference is transferred */
+            PyMutex_Unlock(&reg->lock);
+            break;
         }
+        /* Full. Grow outside the lock, because the lock is held for pointer
+           surgery only and never across an allocation: that is also what keeps
+           a concurrent traverse from blocking behind malloc.
+
+           The order below is what makes this safe. The new array is filled
+           completely, from the old one, while it is still invisible; only then
+           is the pointer published, under the lock, and only if the pointer is
+           still the array this thread copied from and its length has not
+           changed, so a walk can never see a half-copied array. A thread that
+           loses that race frees its own array and looks again: it neither
+           leaks it nor installs it.
+
+           The old array is freed after the lock is released, never while it is
+           held. That is safe because every reader of registry->tasks reads it
+           under this same lock: once the pointer has been replaced under the
+           lock, no reader can obtain the old array again, and any reader that
+           already had it has finished before this thread could take the lock
+           to swap. */
+        Py_ssize_t cap = reg->tasks_cap ? reg->tasks_cap * 2 : 8;
+        Py_ssize_t ntasks = reg->ntasks;
+        PyObject **old = reg->tasks;
+        PyMutex_Unlock(&reg->lock);
+        PyObject **fresh = PyMem_Malloc(cap * sizeof(PyObject *));
+        if (fresh == NULL) {
+            rc = -1;
+            break;
+        }
+        memcpy(fresh, old, ntasks * sizeof(PyObject *));
+        int swapped = 0;
+        PyMutex_Lock(&reg->lock);
+        if (reg->tasks == old && reg->ntasks == ntasks) {
+            reg->tasks = fresh;
+            reg->tasks_cap = cap;
+            swapped = 1;
+        }
+        PyMutex_Unlock(&reg->lock);
+        if (!swapped) {
+            /* Another thread grew or released the registry first: drop this
+               copy and look again. */
+            PyMem_Free(fresh);
+            continue;
+        }
+        PyMem_Free(old);
     }
-    PyMutex_Unlock(&reg->lock);
     if (released) {
         Py_DECREF(registry);
         return register_task_in_weak_set(state, task, saved);
