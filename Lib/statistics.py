@@ -735,9 +735,14 @@ def correlation(x, y, /, *, method='linear'):
     syy = sumprod(y, y)
 
     try:
-        return sxy / _sqrtprod(sxx, syy)
+        r = sxy / _sqrtprod(sxx, syy)
     except ZeroDivisionError:
         raise StatisticsError('at least one of the inputs is constant')
+
+    # gh-163030: Clamp the result to [-1, 1].
+    if not math.isnan(r):
+        r = max(-1.0, min(1.0, r))
+    return r
 
 
 LinearRegression = namedtuple('LinearRegression', ('slope', 'intercept'))
