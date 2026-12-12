@@ -112,6 +112,7 @@ typedef struct {
     PyMutex lock;                  /* guards node, tasks and py_tasks */
     uint64_t owner_tid;            /* thread that last registered a task here */
     int released;                  /* set by release_registry() */
+    PyInterpreterState *interp;    /* the interpreter this registry is linked in */
 } LoopTaskSetObject;
 
 typedef struct {
@@ -2273,9 +2274,13 @@ static  PyMethodDef TaskWakeupDef = {
  * methods, no attribute access.
  */
 
-/* Dealloc never dereferences the interpreter: unlinking needs only the node's
- * two neighbours, and the index head is a sentinel inside the interpreter state
- * that a registry never has to look at. */
+/* Dealloc never looks up an interpreter: it uses the one this registry was
+ * linked into, recorded when the registry was created. Looking one up would
+ * give whatever interpreter the freeing thread happens to run in, which is not
+ * necessarily the one whose list holds this node, and unlinking from the wrong
+ * list corrupts both. module_clear unlinks every registry while its interpreter
+ * is still alive, so a node still linked here means that interpreter is alive
+ * too. */
 static void
 loop_task_registry_dealloc(PyObject *op)
 {
@@ -2285,7 +2290,7 @@ loop_task_registry_dealloc(PyObject *op)
     if (registry->node.next != NULL) {
         /* Dealloc is reached by an ordinary DECREF on any thread, while insert
            and release both take this lock. */
-        PyInterpreterState *interp = _PyInterpreterState_GET();
+        PyInterpreterState *interp = registry->interp;
         PyMutex_Lock(&interp->asyncio_registries_lock);
         if (registry->node.next != NULL) {
             llist_remove(&registry->node);
@@ -2396,6 +2401,7 @@ new_registry(asyncio_state *state)
     registry->lock = (PyMutex){0};
     registry->owner_tid = 0;
     registry->released = 0;
+    registry->interp = _PyInterpreterState_GET();
     PyObject_GC_Track(registry);
     return registry;
 }
