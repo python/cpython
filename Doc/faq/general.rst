@@ -408,7 +408,9 @@ modules such as PyGame are also helpful in extending the students' reach.
 Python's interactive interpreter enables students to test language features
 while they're programming.  They can keep a window with the interpreter running
 while they enter their program's source in another window.  If they can't
-remember the methods for a list, they can do something like this::
+remember the methods for a list, they can do something like this:
+
+.. doctest::
 
    >>> L = []
    >>> dir(L) # doctest: +NORMALIZE_WHITESPACE
