@@ -1,0 +1,4 @@
+Fix stringized annotations under ``from __future__ import annotations`` for
+f-strings and t-strings whose replacement fields contain backslashes or
+quotes. Previously, the resulting string could evaluate to a different value
+or fail with :exc:`SyntaxError`.
