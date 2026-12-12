@@ -307,12 +307,21 @@ class EagerTaskFactoryLoopTests:
         async def coro():
             return 1
 
+        async def park():
+            await asyncio.sleep(10)
+
         async def main():
             loop = asyncio.get_running_loop()
             ctx = contextvars.Context()
             counts = []
 
             def enter():
+                # Control first: an eager task that starts and suspends is
+                # owned by the loop, so 2 is what "registered" looks like here.
+                # Without it, a count of 1 would also be right on an
+                # implementation that never registers anything.
+                control = self.Task(park(), loop=loop, eager_start=True)
+                before = len(asyncio.all_tasks(loop))
                 coro_obj = coro()
                 try:
                     with self.assertRaises(RuntimeError):
@@ -321,10 +330,12 @@ class EagerTaskFactoryLoopTests:
                 finally:
                     # The failed task never took ownership of the coroutine.
                     coro_obj.close()
-                counts.append(len(asyncio.all_tasks(loop)))
+                after = len(asyncio.all_tasks(loop))
+                counts.append((before, after))
+                control.cancel()
 
             ctx.run(enter)
-            self.assertEqual(counts, [1])
+            self.assertEqual(counts, [(2, 2)])
 
         # Bounded: when the failed task is wrongly registered, asyncio.run()
         # waits on it forever, and this has to fail rather than hang the suite.
