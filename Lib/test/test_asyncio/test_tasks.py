@@ -4946,6 +4946,24 @@ else:
 finally:
     coro_obj.close()
 assert sys.getrefcount(registry) == before, (before, sys.getrefcount(registry))
+
+# A task type the loop cannot own keeps the pre-3.16 behaviour in this build
+# too: it goes to the module weak set and is still visible to all_tasks(),
+# which is what the C build does with the same object.
+class Duck:
+    def __init__(self, loop):
+        self._loop = loop
+
+    def done(self):
+        return False
+
+loop = asyncio.new_event_loop()
+duck = Duck(loop)
+tasks._py_register_task(duck)
+assert duck in asyncio.all_tasks(loop), asyncio.all_tasks(loop)
+tasks._py_unregister_task(duck)
+assert duck not in asyncio.all_tasks(loop), asyncio.all_tasks(loop)
+loop.close()
 print('ok')
 """
 
