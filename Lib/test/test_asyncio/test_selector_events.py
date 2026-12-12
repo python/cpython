@@ -1274,6 +1274,26 @@ class SelectorSocketTransportTests(test_utils.TestCase):
         """)
         assert_python_ok('-c', code)
 
+    @unittest.skipUnless(selector_events._HAS_SENDMSG, 'no sendmsg')
+    @mock.patch.object(selector_events, 'SC_IOV_MAX', 16)
+    def test_writelines_sendmsg_more_buffers_than_iov_max(self):
+        data = [b'%02d' % i for i in range(17)]
+        sent = []
+        def sendmsg(buffers):
+            buffers = list(buffers)
+            sent.append(buffers)
+            return sum(map(len, buffers))
+        self.sock.sendmsg = mock.Mock(side_effect=sendmsg)
+
+        transport = self.socket_transport(sendmsg=True)
+        transport.writelines(data)
+        self.assertEqual(len(sent[0]), 16)
+        self.assertTrue(self.loop.writers)
+
+        transport._write_ready()
+        self.assertFalse(self.loop.writers)
+        self.assertEqual(b''.join(b''.join(call) for call in sent), b''.join(data))
+
 
 class SelectorSocketTransportBufferedProtocolTests(test_utils.TestCase):
 
