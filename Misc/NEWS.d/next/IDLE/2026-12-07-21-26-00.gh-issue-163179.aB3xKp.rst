@@ -1,0 +1,1 @@
+Group IDLE paste over selection into a single undo/redo step.
