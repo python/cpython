@@ -4057,7 +4057,10 @@ def _turtle_docrevise(docstr):
     if docstr is None:
         return None
     turtlename = _CFG["exampleturtle"]
-    newdocstr = docstr.replace("%s." % turtlename,"")
+    # Only the code of the examples refers to the example object.
+    newdocstr = re.sub(r'^\s*(?:>>>|\.\.\.).*',
+                       lambda m: m[0].replace("%s." % turtlename, ""),
+                       docstr, flags=re.MULTILINE)
     parexp = re.compile(r' \(.+ %s\):' % turtlename)
     newdocstr = parexp.sub(":", newdocstr)
     return newdocstr
@@ -4068,7 +4071,10 @@ def _screen_docrevise(docstr):
     if docstr is None:
         return None
     screenname = _CFG["examplescreen"]
-    newdocstr = docstr.replace("%s." % screenname,"")
+    # Only the code of the examples refers to the example object.
+    newdocstr = re.sub(r'^\s*(?:>>>|\.\.\.).*',
+                       lambda m: m[0].replace("%s." % screenname, ""),
+                       docstr, flags=re.MULTILINE)
     parexp = re.compile(r' \(.+ %s\):' % screenname)
     newdocstr = parexp.sub(":", newdocstr)
     return newdocstr

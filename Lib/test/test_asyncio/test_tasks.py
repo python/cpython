@@ -2554,6 +2554,29 @@ class BaseTaskTests:
             self.loop.run_until_complete(try_async_iterator(coro))
         coro.close()
 
+    def test_as_completed_nan_timeout(self):
+        fut = self.new_future(self.loop)
+        coro = coroutine_function()
+        with self.assertRaisesRegex(ValueError, "NaN"):
+            asyncio.as_completed([fut, coro], timeout=float("nan"))
+        # Nothing was scheduled: no task wraps the coroutine, and the
+        # future has no callback to an iterator that was never created.
+        self.assertEqual(asyncio.all_tasks(self.loop), set())
+        self.assertFalse(fut._callbacks)
+        coro.close()
+
+    def test_wait_nan_timeout(self):
+        def gen():
+            yield
+            yield 0  # The test loop records the rejected NaN timer too.
+
+        loop = self.new_test_loop(gen)
+        fut = self.new_future(loop)
+        with self.assertRaisesRegex(ValueError, "NaN"):
+            loop.run_until_complete(
+                asyncio.wait([fut], timeout=float("nan")))
+        self.assertFalse(fut._callbacks)
+
     def test_wait_invalid_args(self):
         fut = self.new_future(self.loop)
 

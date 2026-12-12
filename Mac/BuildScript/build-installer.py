@@ -264,10 +264,10 @@ def library_recipes():
             tk_patches = ['backport_gh71383_fix.patch', 'tk868_on_10_8_10_9.patch', 'backport_gh110950_fix.patch']
 
         else:
-            tcl_tk_ver='9.0.4'
-            tcl_checksum='d0aed49230bc02a65c1e0229e65f34590a4b037ec40d546f32573b467f7551ea'
+            tcl_tk_ver='9.0.5'
+            tcl_checksum='30976086a2aa577dca715736085d089ba32b4171f4fdac1798e115cf1b4e678d'
 
-            tk_checksum='d7a146d2917eb8b5cc95276dbf0e3d03c7464d2b19c1675357857c989301dbb4'
+            tk_checksum='89034276e316d4b0df9c94f3e7437e574d574751fc74880fc8bf0fffed69c629'
             tk_patches = []
 
 
@@ -648,7 +648,7 @@ def parseOptions(args=None):
         args = sys.argv[1:]
 
     try:
-        options, args = getopt.getopt(args, '?hb',
+        options, args = getopt.getopt(args, '?hb:',
                 [ 'build-dir=', 'third-party=', 'sdk-path=' , 'src-dir=',
                   'dep-target=', 'universal-archs=', 'help' ])
     except getopt.GetoptError:
@@ -665,7 +665,7 @@ def parseOptions(args=None):
             print(USAGE)
             sys.exit(0)
 
-        elif k in ('-d', '--build-dir'):
+        elif k in ('-b', '--build-dir'):
             WORKDIR=v
 
         elif k in ('--third-party',):

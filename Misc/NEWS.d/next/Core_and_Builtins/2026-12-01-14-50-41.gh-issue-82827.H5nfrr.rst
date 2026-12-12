@@ -1,0 +1,2 @@
+Fix :c:func:`Py_Initialize` failing with "no current thread ident" on NetBSD
+when libpython is loaded into a program not linked with libpthread.
