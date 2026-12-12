@@ -118,6 +118,7 @@ typedef struct {
     uint64_t owner_tid;            /* thread that last registered a task here */
     int released;                  /* set by release_registry() */
     PyInterpreterState *interp;    /* the interpreter this registry is linked in */
+    uint64_t version;              /* bumped under lock on every change */
 } LoopTaskSetObject;
 
 typedef struct {
@@ -2364,6 +2365,7 @@ loop_task_registry_clear(PyObject *op)
        does: a task created by a finalizer below must not be registered into a
        registry the collector is about to free. */
     registry->released = 1;
+    registry->version++;
     PyMutex_Unlock(&registry->lock);
     for (Py_ssize_t i = 0; i < ntasks; i++) {
         TaskObj *task = (TaskObj *)tasks[i];
@@ -2412,6 +2414,7 @@ new_registry(asyncio_state *state)
     registry->owner_tid = 0;
     registry->released = 0;
     registry->interp = _PyInterpreterState_GET();
+    registry->version = 0;
     PyObject_GC_Track(registry);
     return registry;
 }
@@ -2527,6 +2530,7 @@ release_registry(LoopTaskSetObject *registry)
        can run a finalizer that wants this same lock. */
     PyMutex_Lock(&registry->lock);
     registry->released = 1;
+    registry->version++;
     PyObject **tasks = registry->tasks;
     Py_ssize_t ntasks = registry->ntasks;
     registry->tasks = NULL;
@@ -2549,12 +2553,25 @@ release_registry(LoopTaskSetObject *registry)
        and leave it in no list at all, which lost the report close() owes it.
        The registry's reference moves into the list, which the caller drops once
        it has reported the tasks. */
-    Py_ssize_t npy = 0;
+    /* The Python path's list is guarded by its own critical section, not by the
+       registry lock, so its size and its contents are taken in one hold. Taking
+       the size in one hold and filling in another would size the list below
+       from a count that no longer holds: PyList_SET_ITEM does no bounds check,
+       so an append in between writes past the end, and a removal leaves NULL
+       holes that close() then iterates. */
+    PyObject *py_copy = NULL;
     if (py_tasks != NULL) {
         Py_BEGIN_CRITICAL_SECTION(py_tasks);
-        npy = PyList_GET_SIZE(py_tasks);
+        py_copy = PyList_GetSlice(py_tasks, 0, PyList_GET_SIZE(py_tasks));
         Py_END_CRITICAL_SECTION();
+        if (py_copy == NULL) {
+            /* Degrade rather than fail the release: the tasks on the C array
+               are still released and reported here, and the Python path's
+               tasks report from their own finalizers. */
+            PyErr_Clear();
+        }
     }
+    Py_ssize_t npy = py_copy != NULL ? PyList_GET_SIZE(py_copy) : 0;
     PyObject *pending = PyList_New(ntasks + npy);
     if (pending == NULL) {
         /* Out of memory is the one case where the list cannot be built. The
@@ -2577,15 +2594,12 @@ release_registry(LoopTaskSetObject *registry)
             }
             PyList_SET_ITEM(pending, i, tasks[i]);
         }
-        if (py_tasks != NULL) {
-            Py_BEGIN_CRITICAL_SECTION(py_tasks);
-            for (Py_ssize_t i = 0; i < PyList_GET_SIZE(py_tasks); i++) {
-                PyList_SET_ITEM(pending, ntasks + i,
-                                Py_NewRef(PyList_GET_ITEM(py_tasks, i)));
-            }
-            Py_END_CRITICAL_SECTION();
+        for (Py_ssize_t i = 0; i < npy; i++) {
+            PyList_SET_ITEM(pending, ntasks + i,
+                            Py_NewRef(PyList_GET_ITEM(py_copy, i)));
         }
     }
+    Py_XDECREF(py_copy);
     PyMem_Free(tasks);
     Py_XDECREF(py_tasks);
     return pending;
@@ -2678,6 +2692,7 @@ register_task(TaskObj *task)
            quadratic. */
         if (reg->ntasks < reg->tasks_cap) {
             reg->tasks[reg->ntasks++] = Py_NewRef(task);
+            reg->version++;
             reg->owner_tid = (uint64_t)_PyThreadState_GET()->native_thread_id;
             task->task_registered = 1;
             task->task_registry = registry;   /* the reference is transferred */
@@ -2703,20 +2718,26 @@ register_task(TaskObj *task)
            already had it has finished before this thread could take the lock
            to swap. */
         Py_ssize_t cap = reg->tasks_cap ? reg->tasks_cap * 2 : 8;
-        Py_ssize_t ntasks = reg->ntasks;
         PyObject **old = reg->tasks;
+        uint64_t version = reg->version;
         PyMutex_Unlock(&reg->lock);
         PyObject **fresh = PyMem_Malloc(cap * sizeof(PyObject *));
         if (fresh == NULL) {
             rc = -1;
             break;
         }
-        memcpy(fresh, old, ntasks * sizeof(PyObject *));
         int swapped = 0;
         PyMutex_Lock(&reg->lock);
-        if (reg->tasks == old && reg->ntasks == ntasks) {
+        /* A version, not a length: an unregister and a register in the window
+           restore the same ntasks with different contents, and the copy would
+           then carry a task whose reference unregister already dropped and
+           miss the one just added. The copy is made here, under the lock, so
+           that it never reads an array another grower has replaced and freed. */
+        if (reg->tasks == old && reg->version == version) {
+            memcpy(fresh, old, reg->ntasks * sizeof(PyObject *));
             reg->tasks = fresh;
             reg->tasks_cap = cap;
+            reg->version++;
             swapped = 1;
         }
         PyMutex_Unlock(&reg->lock);
@@ -2791,6 +2812,7 @@ unregister_task(TaskObj *task, int from_dealloc)
                 /* Order is not part of the contract: fill the hole with the
                    last element instead of shifting the array. */
                 reg->tasks[i] = reg->tasks[--reg->ntasks];
+                reg->version++;
                 was_registered = 1;
                 break;
             }
@@ -3008,6 +3030,11 @@ static int
 TaskObj_traverse(PyObject *op, visitproc visit, void *arg)
 {
     TaskObj *task = (TaskObj*)op;
+    /* gh-91887: task_registry is read here without a critical section on the
+       task, and that is safe only because a traverse runs during a collection
+       and a collection stops the world before it walks: no other thread can be
+       clearing that pointer while this walk runs. If that pause is ever
+       removed, this read and the ones below it become unsafe. */
     Py_VISIT(Py_TYPE(task));
     Py_VISIT(task->task_context);
     Py_VISIT(task->task_registry);
