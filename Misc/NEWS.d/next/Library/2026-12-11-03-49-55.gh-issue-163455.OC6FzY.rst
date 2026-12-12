@@ -1,0 +1,4 @@
+:func:`base64.b16decode`, :func:`base64.b32decode`, :func:`base64.b32hexdecode`,
+:func:`base64.b85decode` and :func:`base64.z85decode` now ignore newlines by
+default, so they can read back output produced by the matching encoder's
+*wrapcol* parameter. Other invalid characters are still rejected.
