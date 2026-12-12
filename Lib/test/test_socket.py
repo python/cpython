@@ -1138,6 +1138,11 @@ class GeneralModuleTests(unittest.TestCase):
             self.skipTest('name lookup failure')
         all_host_names = [hostname, hname] + aliases
         fqhn = socket.getfqdn(ip)
+        if fqhn == ip:
+            # getfqdn() returns the input IP unchanged when the reverse lookup
+            # fails; skip in that case, as the environment has no usable
+            # reverse DNS.
+            self.skipTest('name lookup failure')
         if not fqhn in all_host_names:
             self.fail("Error testing host resolution mechanisms. (fqdn: %s, all: %s)" % (fqhn, repr(all_host_names)))
 
