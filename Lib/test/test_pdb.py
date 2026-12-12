@@ -4266,6 +4266,15 @@ def bœr():
         stdout, stderr = self.run_pdb_script(script, 'q\n', pdbrc=pdbrc, remove_home=True)
         self.assertIn("-> b = 2", stdout)
 
+    def test_help_groups_aliases(self):
+        out = io.StringIO()
+        p = pdb.Pdb(stdout=out)
+        p.do_help('')
+        output = out.getvalue()
+        self.assertIn("help (h)", output)
+        self.assertIn("quit (exit, q)", output)
+        self.assertIn("where (bt, w)", output)
+
     def test_pdbrc_commands(self):
         script = textwrap.dedent("""
             class A:

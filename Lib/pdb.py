@@ -2698,7 +2698,7 @@ class Pdb(bdb.Bdb, cmd.Cmd):
         "help exec" gives help on the ! command.
         """
         if not arg:
-            return cmd.Cmd.do_help(self, arg)
+            return self._print_help_topics()
         try:
             try:
                 topic = getattr(self, 'help_' + arg)
@@ -2718,6 +2718,45 @@ class Pdb(bdb.Bdb, cmd.Cmd):
             self.message(self._help_message_from_doc(command.__doc__))
 
     do_h = do_help
+
+    def _print_help_topics(self):
+        names = self.get_names()
+        # Group command aliases by their underlying method's canonical name.
+        groups = {}
+        topics = {}
+        for name in names:
+            if name.startswith('help_'):
+                topics[name[5:]] = 1
+            elif name.startswith('do_'):
+                cmd_name = name[3:]
+                if cmd_name == 'EOF':
+                    # Keep EOF in documented/undocumented list as-is.
+                    pass
+                func = getattr(self, name)
+                canonical = getattr(func, '__name__', name)
+                if canonical.startswith('do_'):
+                    canonical = canonical[3:]
+                else:
+                    canonical = cmd_name
+                groups.setdefault(canonical, [func, set()])[1].add(cmd_name)
+
+        cmds_doc = []
+        cmds_undoc = []
+        for canonical in sorted(groups):
+            func, all_names = groups[canonical]
+            aliases = sorted(all_names - {canonical})
+            label = f"{canonical} ({', '.join(aliases)})" if aliases else canonical
+            if canonical in topics:
+                topics.pop(canonical, None)
+            if func.__doc__:
+                cmds_doc.append(label)
+            else:
+                cmds_undoc.append(label)
+
+        self.stdout.write("%s\n" % str(self.doc_leader))
+        self.print_topics(self.doc_header, cmds_doc, 15, 80)
+        self.print_topics(self.misc_header, sorted(topics), 15, 80)
+        self.print_topics(self.undoc_header, cmds_undoc, 15, 80)
 
     def help_exec(self):
         """(!) statement
@@ -3229,6 +3268,45 @@ class _PdbServer(Pdb):
         self._send(help=arg)
 
     do_h = do_help
+
+    def _print_help_topics(self):
+        names = self.get_names()
+        # Group command aliases by their underlying method's canonical name.
+        groups = {}
+        topics = {}
+        for name in names:
+            if name.startswith('help_'):
+                topics[name[5:]] = 1
+            elif name.startswith('do_'):
+                cmd_name = name[3:]
+                if cmd_name == 'EOF':
+                    # Keep EOF in documented/undocumented list as-is.
+                    pass
+                func = getattr(self, name)
+                canonical = getattr(func, '__name__', name)
+                if canonical.startswith('do_'):
+                    canonical = canonical[3:]
+                else:
+                    canonical = cmd_name
+                groups.setdefault(canonical, [func, set()])[1].add(cmd_name)
+
+        cmds_doc = []
+        cmds_undoc = []
+        for canonical in sorted(groups):
+            func, all_names = groups[canonical]
+            aliases = sorted(all_names - {canonical})
+            label = f"{canonical} ({', '.join(aliases)})" if aliases else canonical
+            if canonical in topics:
+                topics.pop(canonical, None)
+            if func.__doc__:
+                cmds_doc.append(label)
+            else:
+                cmds_undoc.append(label)
+
+        self.stdout.write("%s\n" % str(self.doc_leader))
+        self.print_topics(self.doc_header, cmds_doc, 15, 80)
+        self.print_topics(self.misc_header, sorted(topics), 15, 80)
+        self.print_topics(self.undoc_header, cmds_undoc, 15, 80)
 
     def _interact_displayhook(self, obj):
         # Like the default `sys.displayhook` except sending a socket message.
