@@ -734,11 +734,11 @@
       "checksums": [
         {
           "algorithm": "SHA1",
-          "checksumValue": "7f23693151d5409623cbe886e5b45a0e4f0d3c72"
+          "checksumValue": "bad464c40c17a3156ff7abf728d404e16bb16c74"
         },
         {
           "algorithm": "SHA256",
-          "checksumValue": "1c9bee7ac4b987c73cc3aba6b7ceed8ec7e75c9a741810e4411f35602490e0d8"
+          "checksumValue": "2c2b1523f4cff3dea4c8a0a838100dc58fdb2d60e2d3343c50a70722b0265d8b"
         }
       ],
       "fileName": "Modules/_hacl/include/krml/fstar_uint128_struct_endianness.h"
@@ -776,11 +776,11 @@
       "checksums": [
         {
           "algorithm": "SHA1",
-          "checksumValue": "b4e6c5fc5e17864cc2bf452db2688be733d6df72"
+          "checksumValue": "73bf7b7af730a1ff212b382452059f8b3327e761"
         },
         {
           "algorithm": "SHA256",
-          "checksumValue": "404691cf9b2269ecc754ceca27bb8f8f029f1c8deaa4d967990dcf5ce08cd016"
+          "checksumValue": "de3f94d030c0b52f023b4d31ebe0358bc9bc21b7b1a66ea8262a631f76972a4f"
         }
       ],
       "fileName": "Modules/_hacl/include/krml/internal/types.h"
