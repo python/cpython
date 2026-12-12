@@ -4589,10 +4589,14 @@ class ReportOnceTests(test_utils.TestCase):
 
         quiet = tasks._PyTask(park(), loop=loop)
         quiet._log_destroy_pending = 0
+        loud = tasks._PyTask(park(), loop=loop)
         loop.run_until_complete(asyncio.sleep(0))
         loop.close()
-        self.assertEqual(reported, [])
+        # The loud task is the control: without it this test would pass on a
+        # build where close() reports nothing at all.
+        self.assertEqual(reported, [loud])
         _close_coro(quiet)
+        _close_coro(loud)
 
     def test_an_exception_from_a_handler_propagates_out_of_close(self):
         # gh-91887: close() contains its own release and report machinery, not
@@ -4632,6 +4636,9 @@ class ReportOnceTests(test_utils.TestCase):
         # A loop whose attribute access raises for the private name cannot
         # release its tasks. close() must not raise, as it did not before the
         # loop owned tasks, and the executor shutdown must still happen.
+        async def park_coro():
+            await asyncio.sleep(100)
+
         base = asyncio.new_event_loop()
         self.addCleanup(base.close)
         loop_type = type(base)
@@ -4652,6 +4659,19 @@ class ReportOnceTests(test_utils.TestCase):
         executor.shutdown.assert_called_once_with(wait=False)
         self.assertIsNone(loop._default_executor)
         self.assertTrue(loop._executor_shutdown_called)
+
+        # Control: on a loop that can release, close() does release and report,
+        # so the assertions above cannot pass by close() doing nothing at all.
+        control_reported = []
+        control = asyncio.new_event_loop()
+        self.addCleanup(control.close)
+        control.set_exception_handler(
+            lambda loop_, ctx: control_reported.append(ctx['task']))
+        control_task = control.create_task(park_coro())
+        control.run_until_complete(asyncio.sleep(0))
+        control.close()
+        self.assertEqual(control_reported, [control_task])
+        _close_coro(control_task)
 
     def test_both_registration_paths_agree(self):
         # gh-91887: both registries report what is still pending at close(), so
