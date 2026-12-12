@@ -64,7 +64,7 @@ typedef struct _PyEncoderObject {
     char sort_keys;
     char skipkeys;
     int allow_nan;
-    int (*fast_encode)(PyUnicodeWriter *, PyObject *);
+    int (*fast_encode)(PyUnicodeWriter *, PyObject *, PyObject *);
 } PyEncoderObject;
 
 #define PyEncoderObject_CAST(op)    ((PyEncoderObject *)(op))
@@ -104,19 +104,19 @@ encoder_dealloc(PyObject *self);
 static int
 encoder_clear(PyObject *self);
 static int
-encoder_listencode_list(PyEncoderObject *s, PyUnicodeWriter *writer, PyObject *seq, Py_ssize_t indent_level, PyObject *indent_cache);
+encoder_listencode_list(PyEncoderObject *s, PyUnicodeWriter *writer, PyObject *writefunc, PyObject *seq, Py_ssize_t indent_level, PyObject *indent_cache);
 static int
-encoder_listencode_obj(PyEncoderObject *s, PyUnicodeWriter *writer, PyObject *obj, Py_ssize_t indent_level, PyObject *indent_cache);
+encoder_listencode_obj(PyEncoderObject *s, PyUnicodeWriter *writer, PyObject *writefunc, PyObject *obj, Py_ssize_t indent_level, PyObject *indent_cache);
 static int
-encoder_listencode_dict(PyEncoderObject *s, PyUnicodeWriter *writer, PyObject *dct, Py_ssize_t indent_level, PyObject *indent_cache);
+encoder_listencode_dict(PyEncoderObject *s, PyUnicodeWriter *writer, PyObject *writefunc, PyObject *dct, Py_ssize_t indent_level, PyObject *indent_cache);
 static PyObject *
 _encoded_const(PyObject *obj);
 static void
 raise_errmsg(const char *msg, PyObject *s, Py_ssize_t end);
 static int
-_steal_accumulate(PyUnicodeWriter *writer, PyObject *stolen);
+_steal_accumulate(PyUnicodeWriter *writer, PyObject *writefunc, PyObject *stolen);
 static int
-encoder_write_string(PyEncoderObject *s, PyUnicodeWriter *writer, PyObject *obj);
+encoder_write_string(PyEncoderObject *s, PyUnicodeWriter *writer, PyObject *writefunc, PyObject *obj);
 static PyObject *
 encoder_encode_float(PyEncoderObject *s, PyObject *obj);
 
@@ -239,7 +239,59 @@ ascii_escape_unicode(PyObject *pystr)
 }
 
 static int
-write_escaped_ascii(PyUnicodeWriter *writer, PyObject *pystr)
+write_ASCII(PyUnicodeWriter *writer, PyObject *writefunc, PyObject *pystr, const char *str, size_t len) {
+    if (writefunc == Py_None) {
+        return PyUnicodeWriter_WriteASCII(writer, str, len);
+    }
+    PyObject *encoded;
+    if (pystr != NULL) {
+        // pystr is a borrowed reference, while encoded is a strong one
+        encoded = Py_NewRef(pystr);
+    }
+    else {
+        encoded = PyUnicode_FromStringAndSize(str, len);
+        if (encoded == NULL) {
+            return -1;
+        }
+    }
+    Py_SETREF(encoded, PyObject_CallOneArg(writefunc, encoded));
+    if (encoded == NULL) {
+        return -1;
+    }
+    Py_DECREF(encoded);
+    return 0;
+}
+
+static int
+write_str(PyUnicodeWriter *writer, PyObject *writefunc, PyObject *pystr) {
+    if (writefunc == Py_None) {
+        // gh-148241: Avoid PyUnicodeWriter_WriteStr() which calls str(obj)
+        // on str subclasses
+        return _PyUnicodeWriter_WriteStr((_PyUnicodeWriter*)writer, pystr);
+    }
+    PyObject *encoded = PyObject_CallOneArg(writefunc, pystr);
+    if (encoded == NULL) {
+        return -1;
+    }
+    Py_DECREF(encoded);
+    return 0;
+}
+
+static int
+write_char(PyUnicodeWriter *writer, PyObject *writefunc, PyObject *pystr, Py_UCS4 ch) {
+    if (writefunc == Py_None) {
+        return PyUnicodeWriter_WriteChar(writer, ch);
+    }
+    PyObject *encoded = PyObject_CallOneArg(writefunc, pystr);
+    if (encoded == NULL) {
+        return -1;
+    }
+    Py_DECREF(encoded);
+    return 0;
+}
+
+static int
+write_escaped_ascii(PyUnicodeWriter *writer, PyObject *writefunc, PyObject *pystr)
 {
     Py_ssize_t input_chars;
     const void *input;
@@ -256,16 +308,14 @@ write_escaped_ascii(PyUnicodeWriter *writer, PyObject *pystr)
 
     if (output_size == input_chars + 2) {
         /* No need to escape anything */
-        if (PyUnicodeWriter_WriteChar(writer, '"') < 0) {
+        if (write_char(writer, writefunc, _Py_LATIN1_CHR('"'), '"') < 0) {
             return -1;
         }
-        // gh-148241: Avoid PyUnicodeWriter_WriteStr() which calls str(obj)
-        // on str subclasses
         assert(PyUnicode_IS_ASCII(pystr));
-        if (PyUnicodeWriter_WriteASCII(writer, input, input_chars) < 0) {
+        if (write_ASCII(writer, writefunc, NULL, input, input_chars) < 0) {
             return -1;
         }
-        return PyUnicodeWriter_WriteChar(writer, '"');
+        return write_char(writer, writefunc, _Py_LATIN1_CHR('"'), '"');
     }
 
     PyObject *rval = ascii_escape_unicode_and_size(input, kind, input_chars, output_size);
@@ -273,7 +323,7 @@ write_escaped_ascii(PyUnicodeWriter *writer, PyObject *pystr)
         return -1;
     }
 
-    return _steal_accumulate(writer, rval);
+    return _steal_accumulate(writer, writefunc, rval);
 }
 
 static Py_ssize_t
@@ -386,7 +436,7 @@ escape_unicode(PyObject *pystr)
 }
 
 static int
-write_escaped_unicode(PyUnicodeWriter *writer, PyObject *pystr)
+write_escaped_unicode(PyUnicodeWriter *writer, PyObject *writefunc, PyObject *pystr)
 {
     Py_ssize_t input_chars = PyUnicode_GET_LENGTH(pystr);
     const void *input = PyUnicode_DATA(pystr);
@@ -400,15 +450,13 @@ write_escaped_unicode(PyUnicodeWriter *writer, PyObject *pystr)
 
     if (output_size == input_chars + 2) {
         /* No need to escape anything */
-        if (PyUnicodeWriter_WriteChar(writer, '"') < 0) {
+        if (write_char(writer, writefunc, _Py_LATIN1_CHR('"'), '"') < 0) {
             return -1;
         }
-        // gh-148241: Avoid PyUnicodeWriter_WriteStr() which calls str(obj)
-        // on str subclasses
-        if (_PyUnicodeWriter_WriteStr((_PyUnicodeWriter*)writer, pystr) < 0) {
+        if (write_str(writer, writefunc, pystr) < 0) {
             return -1;
         }
-        return PyUnicodeWriter_WriteChar(writer, '"');
+        return write_char(writer, writefunc, _Py_LATIN1_CHR('"'), '"');
     }
 
     PyObject *rval = escape_unicode_and_size(input, kind, maxchar, input_chars, output_size);
@@ -416,7 +464,7 @@ write_escaped_unicode(PyUnicodeWriter *writer, PyObject *pystr)
         return -1;
     }
 
-    return _steal_accumulate(writer, rval);
+    return _steal_accumulate(writer, writefunc, rval);
 }
 
 static void
@@ -1443,11 +1491,11 @@ get_item_separator(PyEncoderObject *s,
 }
 
 static int
-write_newline_indent(PyUnicodeWriter *writer,
+write_newline_indent(PyUnicodeWriter *writer, PyObject *writefunc,
                      Py_ssize_t indent_level, PyObject *indent_cache)
 {
     PyObject *newline_indent = PyList_GET_ITEM(indent_cache, indent_level * 2);
-    return PyUnicodeWriter_WriteStr(writer, newline_indent);
+    return write_str(writer, writefunc, newline_indent);
 }
 
 
@@ -1455,13 +1503,13 @@ static PyObject *
 encoder_call(PyObject *op, PyObject *args, PyObject *kwds)
 {
     /* Python callable interface to encoder_listencode_obj */
-    static char *kwlist[] = {"obj", "_current_indent_level", NULL};
-    PyObject *obj;
+    static char *kwlist[] = {"obj", "_current_indent_level", "_writer", NULL};
+    PyObject *obj, *writefunc = Py_None;
     Py_ssize_t indent_level;
     PyEncoderObject *self = PyEncoderObject_CAST(op);
 
-    if (!PyArg_ParseTupleAndKeywords(args, kwds, "On:_iterencode", kwlist,
-                                     &obj, &indent_level))
+    if (!PyArg_ParseTupleAndKeywords(args, kwds, "On|O:_iterencode", kwlist,
+                                     &obj, &indent_level, &writefunc))
         return NULL;
 
     PyUnicodeWriter *writer = PyUnicodeWriter_Create(0);
@@ -1478,7 +1526,7 @@ encoder_call(PyObject *op, PyObject *args, PyObject *kwds)
         }
     }
     indent_level = 0;
-    if (encoder_listencode_obj(self, writer, obj, indent_level, indent_cache)) {
+    if (encoder_listencode_obj(self, writer, writefunc, obj, indent_level, indent_cache)) {
         PyUnicodeWriter_Discard(writer);
         Py_XDECREF(indent_cache);
         return NULL;
@@ -1541,13 +1589,13 @@ encoder_encode_float(PyEncoderObject *s, PyObject *obj)
 }
 
 static int
-encoder_write_string(PyEncoderObject *s, PyUnicodeWriter *writer, PyObject *obj)
+encoder_write_string(PyEncoderObject *s, PyUnicodeWriter *writer, PyObject *writefunc, PyObject *obj)
 {
     /* Return the JSON representation of a string */
     PyObject *encoded;
 
     if (s->fast_encode) {
-        return s->fast_encode(writer, obj);
+        return s->fast_encode(writer, writefunc, obj);
     }
     encoded = PyObject_CallOneArg(s->encoder, obj);
     if (encoded == NULL) {
@@ -1560,24 +1608,22 @@ encoder_write_string(PyEncoderObject *s, PyUnicodeWriter *writer, PyObject *obj)
         Py_DECREF(encoded);
         return -1;
     }
-    return _steal_accumulate(writer, encoded);
+    return _steal_accumulate(writer, writefunc, encoded);
 }
 
 static int
-_steal_accumulate(PyUnicodeWriter *writer, PyObject *stolen)
+_steal_accumulate(PyUnicodeWriter *writer, PyObject *writefunc, PyObject *stolen)
 {
-    /* Append stolen and then decrement its reference count.
-       gh-148241: Avoid PyUnicodeWriter_WriteStr() which calls str(obj)
-       on str subclasses. */
+    /* Append stolen and then decrement its reference count. */
     assert(PyUnicode_Check(stolen));
-    int rval = _PyUnicodeWriter_WriteStr((_PyUnicodeWriter*)writer, stolen);
+    int rval = write_str(writer, writefunc, stolen);
     Py_DECREF(stolen);
     return rval;
 }
 
 static int
 encoder_listencode_obj(PyEncoderObject *s, PyUnicodeWriter *writer,
-                       PyObject *obj,
+                       PyObject *writefunc, PyObject *obj,
                        Py_ssize_t indent_level, PyObject *indent_cache)
 {
     /* Encode Python object obj to a JSON term */
@@ -1585,44 +1631,44 @@ encoder_listencode_obj(PyEncoderObject *s, PyUnicodeWriter *writer,
     int rv;
 
     if (obj == Py_None) {
-      return PyUnicodeWriter_WriteASCII(writer, "null", 4);
+      return write_ASCII(writer, writefunc, &_Py_ID(null), "null", 4);
     }
     else if (obj == Py_True) {
-      return PyUnicodeWriter_WriteASCII(writer, "true", 4);
+      return write_ASCII(writer, writefunc, &_Py_ID(true), "true", 4);
     }
     else if (obj == Py_False) {
-      return PyUnicodeWriter_WriteASCII(writer, "false", 5);
+      return write_ASCII(writer, writefunc, &_Py_ID(false), "false", 5);
     }
     else if (PyUnicode_Check(obj)) {
-        return encoder_write_string(s, writer, obj);
+        return encoder_write_string(s, writer, writefunc, obj);
     }
     else if (PyLong_Check(obj)) {
-        if (PyLong_CheckExact(obj)) {
+        if (PyLong_CheckExact(obj) && writefunc == Py_None) {
             // Fast-path for exact integers
             return PyUnicodeWriter_WriteRepr(writer, obj);
         }
         PyObject *encoded = PyLong_Type.tp_repr(obj);
         if (encoded == NULL)
             return -1;
-        return _steal_accumulate(writer, encoded);
+        return _steal_accumulate(writer, writefunc, encoded);
     }
     else if (PyFloat_Check(obj)) {
         PyObject *encoded = encoder_encode_float(s, obj);
         if (encoded == NULL)
             return -1;
-        return _steal_accumulate(writer, encoded);
+        return _steal_accumulate(writer, writefunc, encoded);
     }
     else if (PyList_Check(obj) || PyTuple_Check(obj)) {
         if (_Py_EnterRecursiveCall(" while encoding a JSON object"))
             return -1;
-        rv = encoder_listencode_list(s, writer, obj, indent_level, indent_cache);
+        rv = encoder_listencode_list(s, writer, writefunc, obj, indent_level, indent_cache);
         _Py_LeaveRecursiveCall();
         return rv;
     }
     else if (PyAnyDict_Check(obj)) {
         if (_Py_EnterRecursiveCall(" while encoding a JSON object"))
             return -1;
-        rv = encoder_listencode_dict(s, writer, obj, indent_level, indent_cache);
+        rv = encoder_listencode_dict(s, writer, writefunc, obj, indent_level, indent_cache);
         _Py_LeaveRecursiveCall();
         return rv;
     }
@@ -1656,7 +1702,7 @@ encoder_listencode_obj(PyEncoderObject *s, PyUnicodeWriter *writer,
             Py_XDECREF(ident);
             return -1;
         }
-        rv = encoder_listencode_obj(s, writer, newobj, indent_level, indent_cache);
+        rv = encoder_listencode_obj(s, writer, writefunc, newobj, indent_level, indent_cache);
         _Py_LeaveRecursiveCall();
 
         Py_DECREF(newobj);
@@ -1677,8 +1723,9 @@ encoder_listencode_obj(PyEncoderObject *s, PyUnicodeWriter *writer,
 }
 
 static int
-encoder_encode_key_value(PyEncoderObject *s, PyUnicodeWriter *writer, bool *first,
-                         PyObject *dct, PyObject *key, PyObject *value,
+encoder_encode_key_value(PyEncoderObject *s, PyUnicodeWriter *writer,
+                         PyObject *writefunc, bool *first, PyObject *dct,
+                         PyObject *key, PyObject *value,
                          Py_ssize_t indent_level, PyObject *indent_cache,
                          PyObject *item_separator)
 {
@@ -1716,31 +1763,29 @@ encoder_encode_key_value(PyEncoderObject *s, PyUnicodeWriter *writer, bool *firs
     if (*first) {
         *first = false;
         if (s->indent != Py_None) {
-            if (write_newline_indent(writer, indent_level, indent_cache) < 0) {
+            if (write_newline_indent(writer, writefunc, indent_level, indent_cache) < 0) {
                 Py_DECREF(keystr);
                 return -1;
             }
         }
     }
     else {
-        if (_PyUnicodeWriter_WriteStr((_PyUnicodeWriter*)writer,
-                                      item_separator) < 0) {
+        if (write_str(writer, writefunc, item_separator) < 0) {
             Py_DECREF(keystr);
             return -1;
         }
     }
 
-    rv = encoder_write_string(s, writer, keystr);
+    rv = encoder_write_string(s, writer, writefunc, keystr);
     Py_DECREF(keystr);
 
     if (rv < 0) {
         return -1;
     }
-    if (_PyUnicodeWriter_WriteStr((_PyUnicodeWriter*)writer,
-                                  s->key_separator) < 0) {
+    if (write_str(writer, writefunc, s->key_separator) < 0) {
         return -1;
     }
-    if (encoder_listencode_obj(s, writer, value, indent_level, indent_cache) < 0) {
+    if (encoder_listencode_obj(s, writer, writefunc, value, indent_level, indent_cache) < 0) {
         _PyErr_FormatNote("when serializing %T item %R", dct, key);
         return -1;
     }
@@ -1749,9 +1794,9 @@ encoder_encode_key_value(PyEncoderObject *s, PyUnicodeWriter *writer, bool *firs
 
 static inline int
 _encoder_iterate_mapping_lock_held(PyEncoderObject *s, PyUnicodeWriter *writer,
-                            bool *first, PyObject *dct, PyObject *items,
-                            Py_ssize_t indent_level, PyObject *indent_cache,
-                            PyObject *separator)
+                            PyObject *writefunc, bool *first, PyObject *dct,
+                            PyObject *items, Py_ssize_t indent_level,
+                            PyObject *indent_cache, PyObject *separator)
 {
     _Py_CRITICAL_SECTION_ASSERT_OBJECT_LOCKED(items);
     PyObject *key, *value;
@@ -1768,8 +1813,8 @@ _encoder_iterate_mapping_lock_held(PyEncoderObject *s, PyUnicodeWriter *writer,
 
         key = PyTuple_GET_ITEM(item, 0);
         value = PyTuple_GET_ITEM(item, 1);
-        if (encoder_encode_key_value(s, writer, first, dct, key, value,
-                                     indent_level, indent_cache,
+        if (encoder_encode_key_value(s, writer, writefunc, first, dct, key,
+                                     value, indent_level, indent_cache,
                                      separator) < 0) {
             Py_DECREF(item);
             return -1;
@@ -1782,8 +1827,9 @@ _encoder_iterate_mapping_lock_held(PyEncoderObject *s, PyUnicodeWriter *writer,
 
 static inline int
 _encoder_iterate_dict_lock_held(PyEncoderObject *s, PyUnicodeWriter *writer,
-                         bool *first, PyObject *dct, Py_ssize_t indent_level,
-                         PyObject *indent_cache, PyObject *separator)
+                         PyObject *writefunc, bool *first, PyObject *dct,
+                         Py_ssize_t indent_level, PyObject *indent_cache,
+                         PyObject *separator)
 {
     _Py_CRITICAL_SECTION_ASSERT_OBJECT_LOCKED(dct);
     PyObject *key, *value;
@@ -1793,8 +1839,8 @@ _encoder_iterate_dict_lock_held(PyEncoderObject *s, PyUnicodeWriter *writer,
         // that mutates the dict, invalidating these borrowed refs.
         Py_INCREF(key);
         Py_INCREF(value);
-        if (encoder_encode_key_value(s, writer, first, dct, key, value,
-                                    indent_level, indent_cache,
+        if (encoder_encode_key_value(s, writer, writefunc, first, dct, key,
+                                    value, indent_level, indent_cache,
                                     separator) < 0) {
             Py_DECREF(key);
             Py_DECREF(value);
@@ -1808,7 +1854,7 @@ _encoder_iterate_dict_lock_held(PyEncoderObject *s, PyUnicodeWriter *writer,
 
 static int
 encoder_listencode_dict(PyEncoderObject *s, PyUnicodeWriter *writer,
-                       PyObject *dct,
+                       PyObject *writefunc, PyObject *dct,
                        Py_ssize_t indent_level, PyObject *indent_cache)
 {
     /* Encode Python dict dct a JSON term */
@@ -1820,7 +1866,7 @@ encoder_listencode_dict(PyEncoderObject *s, PyUnicodeWriter *writer,
     // the mapping is non-empty (gh-110941).
     if (PyAnyDict_CheckExact(dct) && PyDict_GET_SIZE(dct) == 0) {
         /* Fast path */
-        return PyUnicodeWriter_WriteASCII(writer, "{}", 2);
+        return write_ASCII(writer, writefunc, NULL, "{}", 2);
     }
 
     if (s->markers != Py_None) {
@@ -1839,7 +1885,7 @@ encoder_listencode_dict(PyEncoderObject *s, PyUnicodeWriter *writer,
         }
     }
 
-    if (PyUnicodeWriter_WriteChar(writer, '{')) {
+    if (write_char(writer, writefunc, _Py_LATIN1_CHR('{'), '{')) {
         goto bail;
     }
 
@@ -1860,8 +1906,8 @@ encoder_listencode_dict(PyEncoderObject *s, PyUnicodeWriter *writer,
 
         int result;
         Py_BEGIN_CRITICAL_SECTION_SEQUENCE_FAST(items);
-        result = _encoder_iterate_mapping_lock_held(s, writer, &first, dct,
-                    items, indent_level, indent_cache, separator);
+        result = _encoder_iterate_mapping_lock_held(s, writer, writefunc,
+                    &first, dct, items, indent_level, indent_cache, separator);
         Py_END_CRITICAL_SECTION_SEQUENCE_FAST();
         Py_DECREF(items);
         if (result < 0) {
@@ -1871,8 +1917,8 @@ encoder_listencode_dict(PyEncoderObject *s, PyUnicodeWriter *writer,
     } else {
         int result;
         Py_BEGIN_CRITICAL_SECTION(dct);
-        result = _encoder_iterate_dict_lock_held(s, writer, &first, dct,
-                            indent_level, indent_cache, separator);
+        result = _encoder_iterate_dict_lock_held(s, writer, writefunc, &first,
+                            dct, indent_level, indent_cache, separator);
         Py_END_CRITICAL_SECTION();
         if (result < 0) {
             goto bail;
@@ -1886,12 +1932,12 @@ encoder_listencode_dict(PyEncoderObject *s, PyUnicodeWriter *writer,
     }
     if (s->indent != Py_None && !first) {
         indent_level--;
-        if (write_newline_indent(writer, indent_level, indent_cache) < 0) {
+        if (write_newline_indent(writer, writefunc, indent_level, indent_cache) < 0) {
             goto bail;
         }
     }
 
-    if (PyUnicodeWriter_WriteChar(writer, '}')) {
+    if (write_char(writer, writefunc, _Py_LATIN1_CHR('}'), '}')) {
         goto bail;
     }
     return 0;
@@ -1903,7 +1949,7 @@ bail:
 
 static inline int
 _encoder_iterate_fast_seq_lock_held(PyEncoderObject *s, PyUnicodeWriter *writer,
-    PyObject *seq, PyObject *s_fast,
+    PyObject *writefunc, PyObject *seq, PyObject *s_fast,
     Py_ssize_t indent_level, PyObject *indent_cache, PyObject *separator)
 {
     for (Py_ssize_t i = 0; i < PySequence_Fast_GET_SIZE(s_fast); i++) {
@@ -1912,13 +1958,12 @@ _encoder_iterate_fast_seq_lock_held(PyEncoderObject *s, PyUnicodeWriter *writer,
         // that mutates the sequence, invalidating this borrowed ref.
         Py_INCREF(obj);
         if (i) {
-            if (_PyUnicodeWriter_WriteStr((_PyUnicodeWriter*)writer,
-                                          separator) < 0) {
+            if (write_str(writer, writefunc, separator) < 0) {
                 Py_DECREF(obj);
                 return -1;
             }
         }
-        if (encoder_listencode_obj(s, writer, obj, indent_level, indent_cache)) {
+        if (encoder_listencode_obj(s, writer, writefunc, obj, indent_level, indent_cache)) {
             _PyErr_FormatNote("when serializing %T item %zd", seq, i);
             Py_DECREF(obj);
             return -1;
@@ -1930,7 +1975,7 @@ _encoder_iterate_fast_seq_lock_held(PyEncoderObject *s, PyUnicodeWriter *writer,
 
 static int
 encoder_listencode_list(PyEncoderObject *s, PyUnicodeWriter *writer,
-                        PyObject *seq,
+                        PyObject *writefunc, PyObject *seq,
                         Py_ssize_t indent_level, PyObject *indent_cache)
 {
     PyObject *ident = NULL;
@@ -1941,7 +1986,7 @@ encoder_listencode_list(PyEncoderObject *s, PyUnicodeWriter *writer,
         return -1;
     if (PySequence_Fast_GET_SIZE(s_fast) == 0) {
         Py_DECREF(s_fast);
-        return PyUnicodeWriter_WriteASCII(writer, "[]", 2);
+        return write_ASCII(writer, writefunc, NULL, "[]", 2);
     }
 
     if (s->markers != Py_None) {
@@ -1960,7 +2005,7 @@ encoder_listencode_list(PyEncoderObject *s, PyUnicodeWriter *writer,
         }
     }
 
-    if (PyUnicodeWriter_WriteChar(writer, '[')) {
+    if (write_char(writer, writefunc, _Py_LATIN1_CHR('['), '[')) {
         goto bail;
     }
 
@@ -1969,15 +2014,15 @@ encoder_listencode_list(PyEncoderObject *s, PyUnicodeWriter *writer,
         indent_level++;
         separator = get_item_separator(s, indent_level, indent_cache);
         if (separator == NULL ||
-            write_newline_indent(writer, indent_level, indent_cache) < 0)
+            write_newline_indent(writer, writefunc, indent_level, indent_cache) < 0)
         {
             goto bail;
         }
     }
     int result;
     Py_BEGIN_CRITICAL_SECTION_SEQUENCE_FAST(seq);
-    result = _encoder_iterate_fast_seq_lock_held(s, writer, seq, s_fast,
-                     indent_level, indent_cache, separator);
+    result = _encoder_iterate_fast_seq_lock_held(s, writer, writefunc, seq,
+                     s_fast, indent_level, indent_cache, separator);
     Py_END_CRITICAL_SECTION_SEQUENCE_FAST();
     if (result < 0) {
         goto bail;
@@ -1990,12 +2035,12 @@ encoder_listencode_list(PyEncoderObject *s, PyUnicodeWriter *writer,
 
     if (s->indent != Py_None) {
         indent_level--;
-        if (write_newline_indent(writer, indent_level, indent_cache) < 0) {
+        if (write_newline_indent(writer, writefunc, indent_level, indent_cache) < 0) {
             goto bail;
         }
     }
 
-    if (PyUnicodeWriter_WriteChar(writer, ']')) {
+    if (write_char(writer, writefunc, _Py_LATIN1_CHR(']'), ']')) {
         goto bail;
     }
     Py_DECREF(s_fast);
