@@ -1131,6 +1131,7 @@ PyMemoryView_GetContiguous(PyObject *obj, int buffertype, char order)
 
 
 /*[clinic input]
+@vectorcall
 @classmethod
 memoryview.__new__
 
@@ -1141,7 +1142,7 @@ Create a new memoryview object which references the given object.
 
 static PyObject *
 memoryview_impl(PyTypeObject *type, PyObject *object)
-/*[clinic end generated code: output=7de78e184ed66db8 input=f04429eb0bdf8c6e]*/
+/*[clinic end generated code: output=7de78e184ed66db8 input=8e10a66aebe8e657]*/
 {
     return PyMemoryView_FromObject(object);
 }
@@ -1945,21 +1946,6 @@ pylong_as_llu(PyObject *item)
     return llu;
 }
 
-static Py_ssize_t
-pylong_as_zd(PyObject *item)
-{
-    PyObject *tmp;
-    Py_ssize_t zd;
-
-    tmp = _PyNumber_Index(item);
-    if (tmp == NULL)
-        return -1;
-
-    zd = PyLong_AsSsize_t(tmp);
-    Py_DECREF(tmp);
-    return zd;
-}
-
 static size_t
 pylong_as_zu(PyObject *item)
 {
@@ -2186,7 +2172,7 @@ pack_single(PyMemoryViewObject *self, char *ptr, PyObject *item, const char *fmt
 
     /* ssize_t and size_t */
     case 'n':
-        zd = pylong_as_zd(item);
+        zd = PyNumber_AsSsize_t(item, PyExc_OverflowError);
         if (zd == -1 && PyErr_Occurred())
             goto err_occurred;
         CHECK_RELEASED_INT_AGAIN(self);
@@ -4136,4 +4122,5 @@ PyTypeObject PyMemoryView_Type = {
     0,                                        /* tp_init */
     0,                                        /* tp_alloc */
     memoryview,                               /* tp_new */
+    .tp_vectorcall = memoryview_vectorcall,
 };

@@ -1,0 +1,4 @@
+Optimize :meth:`list.extend` for :class:`frozenset` and :class:`frozendict`.
+Do not lock the immutable containers to increase threading scalability and
+performance. Previously, :class:`frozendict` used the slow generic iterator
+protocol. Patch by Victor Stinner.

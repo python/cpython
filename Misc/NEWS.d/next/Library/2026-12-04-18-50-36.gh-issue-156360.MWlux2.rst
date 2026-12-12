@@ -1,0 +1,3 @@
+Fix the docstrings of the :mod:`turtle` functions generated from methods. The
+names of the example turtle and screen are now only removed from the example
+code, and no longer from the prose.

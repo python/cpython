@@ -304,6 +304,13 @@ class ProxyTests_withOrderedEnv(unittest.TestCase):
 class urlopen_HttpTests(unittest.TestCase, FakeHTTPMixin):
     """Test urlopen() opening a fake http connection."""
 
+    @classmethod
+    def setUpClass(cls):
+        urllib.request.install_opener(
+            urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        )
+        cls.addClassCleanup(urllib.request.urlcleanup)
+
     def check_read(self, ver):
         self.fakehttp(b"HTTP/" + ver + b" 200 OK\r\n\r\nHello!")
         try:

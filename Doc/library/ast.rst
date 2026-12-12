@@ -613,10 +613,10 @@ Expressions
 
 .. class:: BoolOp(op, values)
 
-   A boolean operation, 'or' or 'and'. ``op`` is :class:`Or` or :class:`And`.
-   ``values`` are the values involved. Consecutive operations with the same
-   operator, such as ``a or b or c``, are collapsed into one node with several
-   values.
+   A boolean operation, 'and', 'or' or '??'. ``op`` is :class:`And`,
+   :class:`Or` or :class:`Coalesce`. ``values`` are the values involved.
+   Consecutive operations with the same operator, such as ``a or b or c``,
+   are collapsed into one node with several values.
 
    This doesn't include ``not``, which is a :class:`UnaryOp`.
 
@@ -633,8 +633,12 @@ Expressions
 
 .. class:: And
            Or
+           Coalesce
 
    Boolean operator tokens.
+
+   .. versionadded:: next
+      Added the ``Coalesce`` operator token. See :pep:`824`.
 
 
 .. class:: Compare(left, ops, comparators)
@@ -1128,9 +1132,11 @@ described in other sections.
 Imports
 ~~~~~~~
 
-.. class:: Import(names)
+.. class:: Import(names, is_lazy)
 
    An import statement. ``names`` is a list of :class:`alias` nodes.
+   ``is_lazy`` is ``1`` for ``lazy import`` and ``0`` for ``import``.
+   The field records the source syntax and does not reflect runtime controls.
 
    .. doctest::
 
@@ -1145,12 +1151,22 @@ Imports
                     is_lazy=0)])
 
 
-.. class:: ImportFrom(module, names, level)
+   .. versionchanged:: 3.15
+      Added ``is_lazy`` for :ref:`lazy imports <lazy-imports>`.
+
+
+.. class:: ImportFrom(module, names, level, is_lazy)
 
    Represents ``from x import y``. ``module`` is a raw string of the 'from' name,
    without any leading dots, or ``None`` for statements such as ``from . import foo``.
    ``level`` is an integer holding the level of the relative import (0 means
    absolute import).
+   ``is_lazy`` is ``1`` for ``lazy from ... import`` and ``0`` for
+   ``from ... import``.
+
+   The ``is_lazy`` field records the source syntax. It does not reflect
+   runtime controls such as :func:`sys.set_lazy_imports` or
+   :attr:`module.__lazy_modules__`.
 
    .. doctest::
 
@@ -1165,6 +1181,10 @@ Imports
                         alias(name='z')],
                     level=0,
                     is_lazy=0)])
+
+
+   .. versionchanged:: 3.15
+      Added ``is_lazy`` for :ref:`lazy imports <lazy-imports>`.
 
 
 .. class:: alias(name, asname)

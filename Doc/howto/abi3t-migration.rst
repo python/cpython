@@ -3,7 +3,7 @@
 .. _abi3t-migration-howto:
 
 ******************************************************
-Migrating to Stable ABI for free threading (``abi3t``)
+Migrating to stable ABI for free threading (``abi3t``)
 ******************************************************
 
 Starting with the 3.15 release, CPython supports a variant of the Stable ABI
@@ -256,7 +256,7 @@ See the :ref:`PyInit documentation <extension-pyinit>` for related information.
 The function references a ``PyModuleDef`` object (``<moddef>`` in the code
 above).
 Its definition should be similar to the following, with different values
-and perhaps some fields unnnamed or left out:
+and perhaps some fields unnamed or left out:
 
 .. code-block::
    :class: bad

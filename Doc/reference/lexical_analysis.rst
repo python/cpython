@@ -457,7 +457,8 @@ Some names are only reserved under specific contexts. These are known as
 
 - ``match``, ``case``, and ``_``, when used in the :keyword:`match` statement.
 - ``type``, when used in the :keyword:`type` statement.
-- ``lazy``, when used before an :keyword:`import` statement.
+- ``lazy``, when used before :keyword:`import` or :keyword:`from` in a
+  :ref:`lazy import <lazy-imports>` statement.
 
 These syntactically act as keywords in their specific contexts,
 but this distinction is done at the parser level, not when tokenizing.
@@ -1344,8 +1345,10 @@ Integer literals denote whole numbers. For example::
    3
    2147483647
 
-There is no limit for the length of integer literals apart from what can be
-stored in available memory::
+There is a limit on the length of decimal integer literals via the
+:ref:`integer string conversion length limitation <int_max_str_digits>` (4300
+digits by default). If using binary, octal or hex bases there is no limit apart
+from what can be stored in available memory::
 
    7922816251426433759354395033679228162514264337593543950336
 

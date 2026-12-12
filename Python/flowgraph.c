@@ -2478,6 +2478,36 @@ optimize_basic_block(PyObject *const_cache, basicblock *bb, PyObject *consts,
                         i -= jump_thread(bb, inst, target, inst->i_opcode);
                 }
                 break;
+            case JUMP_IF_NONE:
+                switch (target->i_opcode) {
+                    case JUMP:
+                    case JUMP_IF_NONE:
+                        i -= jump_thread(bb, inst, target, JUMP_IF_NONE);
+                        continue;
+                    case JUMP_IF_NOT_NONE:
+                        // No need to check for loops here, a block's b_next
+                        // cannot point to itself.
+                        assert(inst->i_target != inst->i_target->b_next);
+                        inst->i_target = inst->i_target->b_next;
+                        i--;
+                        continue;
+                }
+                break;
+            case JUMP_IF_NOT_NONE:
+                switch (target->i_opcode) {
+                    case JUMP:
+                    case JUMP_IF_NOT_NONE:
+                        i -= jump_thread(bb, inst, target, JUMP_IF_NOT_NONE);
+                        continue;
+                    case JUMP_IF_NONE:
+                        // No need to check for loops here, a block's b_next
+                        // cannot point to itself.
+                        assert(inst->i_target != inst->i_target->b_next);
+                        inst->i_target = inst->i_target->b_next;
+                        i--;
+                        continue;
+                }
+                break;
             case POP_JUMP_IF_FALSE:
                 switch (target->i_opcode) {
                     case JUMP:
@@ -2855,7 +2885,11 @@ static void
 load_fast_push_block(basicblock ***sp, basicblock *target,
                      Py_ssize_t start_depth)
 {
-    assert(target->b_startdepth >= 0 && target->b_startdepth == start_depth);
+    if (target->b_startdepth < 0) {
+        assert(target->b_iused == 0);
+        target->b_startdepth = (int)start_depth;
+    }
+    assert(target->b_startdepth == start_depth);
     if (!target->b_visited) {
         target->b_visited = 1;
         *(*sp)++ = target;
@@ -3646,6 +3680,21 @@ convert_pseudo_conditional_jumps(cfg_builder *g)
                             .i_except = except,
                 };
                 RETURN_IF_ERROR(basicblock_insert_instruction(b, i++, &to_bool));
+            }
+            else if (instr->i_opcode == JUMP_IF_NONE || instr->i_opcode == JUMP_IF_NOT_NONE) {
+                assert(i == b->b_iused - 1);
+                instr->i_opcode = instr->i_opcode == JUMP_IF_NONE ?
+                                          POP_JUMP_IF_NONE : POP_JUMP_IF_NOT_NONE;
+                location loc = instr->i_loc;
+                basicblock *except = instr->i_except;
+                cfg_instr copy = {
+                            .i_opcode = COPY,
+                            .i_oparg = 1,
+                            .i_loc = loc,
+                            .i_target = NULL,
+                            .i_except = except,
+                };
+                RETURN_IF_ERROR(basicblock_insert_instruction(b, i++, &copy));
             }
         }
     }
