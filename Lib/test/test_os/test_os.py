@@ -2924,6 +2924,34 @@ class TestInvalidFD(unittest.TestCase):
                 "Unable to acquire a range of invalid file descriptors")
         self.assertEqual(os.closerange(fd, fd + i-1), None)
 
+    @unittest.skipUnless(hasattr(os, 'closerange'), 'test needs os.closerange()')
+    def test_closerange_empty_range(self):
+        # An empty range must be a no-op: closing descriptor 0 must not make
+        # close_range() close every descriptor above the lower bound.
+        # Run in a child process so a regression cannot close the test
+        # runner's own file descriptors.
+        script = textwrap.dedent("""
+            import os, sys
+            fd = os.open(os.devnull, os.O_RDONLY)
+            if sys.argv[1] == "empty":
+                os.closerange(0, 0)
+            os.fstat(fd)
+            """)
+        for case in ("control", "empty"):
+            with self.subTest(case=case):
+                result = subprocess.run(
+                    [sys.executable, "-I", "-c", script, case],
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.PIPE,
+                    close_fds=True,
+                    timeout=support.SHORT_TIMEOUT,
+                )
+                self.assertEqual(
+                    result.returncode, 0,
+                    result.stderr.decode('utf-8', 'replace'),
+                )
+
     @unittest.skipUnless(hasattr(os, 'dup2'), 'test needs os.dup2()')
     def test_dup2(self):
         self.check(os.dup2, 20)

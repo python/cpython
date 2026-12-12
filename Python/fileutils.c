@@ -3195,6 +3195,12 @@ void
 _Py_closerange(int first, int last)
 {
     first = Py_MAX(first, 0);
+    if (last < first) {
+        /* Empty range, e.g. os.closerange(0, 0).  close_range() treats the
+         * endpoints as unsigned, so a negative 'last' would close every
+         * descriptor from 'first' upwards. */
+        return;
+    }
     _Py_BEGIN_SUPPRESS_IPH
 #ifdef HAVE_CLOSE_RANGE
     if (close_range(first, last, 0) == 0) {

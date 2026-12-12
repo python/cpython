@@ -1,0 +1,2 @@
+Fix :func:`os.closerange` closing every file descriptor from ``fd_low``
+upwards when the range is empty, for example ``os.closerange(0, 0)``.
