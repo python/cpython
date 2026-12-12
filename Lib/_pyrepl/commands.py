@@ -192,9 +192,11 @@ class yank(YankCommand):
     def do(self) -> None:
         r = self.reader
         if not r.kill_ring:
+            r.last_yank_succeeded = False
             r.error("nothing to yank")
             return
         r.insert(r.kill_ring[-1])
+        r.last_yank_succeeded = True
 
 
 class yank_pop(YankCommand):
@@ -202,17 +204,18 @@ class yank_pop(YankCommand):
         r = self.reader
         b = r.buffer
         if not r.kill_ring:
+            r.last_yank_succeeded = False
             r.error("nothing to yank")
             return
-        if not is_yank(r.last_command):
+        if not is_yank(r.last_command) or not r.last_yank_succeeded:
+            r.last_yank_succeeded = False
             r.error("previous command was not a yank")
             return
-        repl = len(r.kill_ring[-1])
+        start = r.pos - len(r.kill_ring[-1])
         r.kill_ring.insert(0, r.kill_ring.pop())
         t = r.kill_ring[-1]
-        start = r.pos - repl
-        b[r.pos - repl : r.pos] = t
-        r.pos = r.pos - repl + len(t)
+        b[start : r.pos] = t
+        r.pos = start + len(t)
         r.invalidate_buffer(start)
 
 

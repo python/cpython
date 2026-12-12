@@ -258,6 +258,8 @@ class Reader:
         argument has been provided.
       * kill_ring:
         The emacs-style kill-ring; manipulated with yank & yank-pop
+      * last_yank_succeeded:
+        Whether the most recent yank or yank-pop succeeded.
       * ps1, ps2, ps3, ps4:
         prompts.  ps1 is the prompt for a one-line input; for a
         multiline input it looks like:
@@ -308,6 +310,7 @@ class Reader:
     gen_colors: Callable[[str], Iterator[ColorSpan]] = gen_colors
     threading_hook: Callback | None = None
     invalidation: RefreshInvalidation = field(init=False)
+    last_yank_succeeded: bool = False
 
     ## cached metadata to speed up screen refreshes
     @dataclass
@@ -832,6 +835,7 @@ class Reader:
             self.rendered_screen = RenderedScreen.empty()
             self.invalidate_full()
             self.last_command = None
+            self.last_yank_succeeded = False
             base_screen = self.calc_screen()
             self.rendered_screen = self.compose_rendered_screen(base_screen)
             self.invalidation = RefreshInvalidation.empty()
