@@ -4579,6 +4579,38 @@ class ReportOnceTests(test_utils.TestCase):
         self.assertEqual(reported, [])
         _close_coro(quiet)
 
+    def test_an_exception_from_a_handler_propagates_out_of_close(self):
+        # gh-91887: close() contains its own release and report machinery, not
+        # the user's exception handler. A handler that raises is not swallowed,
+        # and the executor shutdown still happens.
+        loop = asyncio.new_event_loop()
+        self.addCleanup(asyncio.set_event_loop, None)
+        executor = mock.Mock()
+        loop._default_executor = executor
+        seen = []
+
+        def handler(loop_, context):
+            seen.append(context['message'])
+            raise SystemExit(7)
+
+        loop.set_exception_handler(handler)
+
+        async def coro():
+            await asyncio.sleep(10)
+
+        task = loop.create_task(coro())
+        try:
+            with self.assertRaises(SystemExit) as cm:
+                loop.close()
+            self.assertEqual(cm.exception.code, 7)
+        finally:
+            if not loop.is_closed():
+                loop.close()
+            task.cancel()
+            del task
+        self.assertEqual(seen, ['Task was destroyed but it is pending!'])
+        executor.shutdown.assert_called_once_with(wait=False)
+
     def test_close_does_not_raise_when_the_release_fails(self):
         # A loop whose attribute access raises for the private name cannot
         # release its tasks. close() must not raise, as it did not before the

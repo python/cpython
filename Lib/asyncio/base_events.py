@@ -768,12 +768,10 @@ class BaseEventLoop(events.AbstractEventLoop):
         self._ready.clear()
         self._scheduled.clear()
         # gh-91887: the loop owns a strong reference to every task it has not
-        # finished, so this is the single release point for them.
-        # gh-91887: the loop owns the tasks it has not finished, so close() is
-        # where they are released, and then reported. The release happens in a
-        # finally because a task subclass whose done() raises, or a SystemExit
-        # from a handler, must not leave the loop holding its tasks with no way
-        # to retry: the release is what makes the second close() a no-op.
+        # finished, so this is the single release point for them, and then the
+        # report point. The executor shutdown happens in a finally because
+        # nothing above may leave the loop holding its tasks with no way to
+        # retry: the release is what makes the second close() a no-op.
         try:
             pending = tasks._release_loop_tasks(self)
         except Exception:
@@ -786,12 +784,12 @@ class BaseEventLoop(events.AbstractEventLoop):
             pending = []
         finally:
             self._executor_shutdown_called = True
-        # Report after the release, one task at a time, so nothing a task or a
-        # handler does can stop the remaining reports.
-        # Report after the release, one task at a time. Everything a task or a
-        # handler can raise is caught here, because a raising task must not stop
-        # the remaining reports and must not skip the executor shutdown: close()
-        # could not raise from user code before this change and must not now.
+        # Report after the release, one task at a time, so a raising task does
+        # not stop the remaining reports. What is contained here is our own
+        # machinery: the release and the per-task checks. An exception raised by
+        # the user's exception handler is not contained: it propagates out of
+        # close(), as it does everywhere else in asyncio. The executor shutdown
+        # runs either way.
         try:
             for task in pending:
                 try:
@@ -811,11 +809,9 @@ class BaseEventLoop(events.AbstractEventLoop):
                     source_traceback = getattr(task, '_source_traceback', None)
                     if source_traceback:
                         context['source_traceback'] = source_traceback
-                    self.call_exception_handler(context)
-                except (SystemExit, KeyboardInterrupt):
-                    continue
                 except Exception:
                     continue
+                self.call_exception_handler(context)
         finally:
             executor = self._default_executor
             if executor is not None:
