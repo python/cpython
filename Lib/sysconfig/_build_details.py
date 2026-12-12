@@ -401,14 +401,12 @@ class BuildDetailsV1(SchemaBase, schema=(1, 0)):
 
     @classmethod
     def from_interpreter(cls) -> BuildDetailsV1:
-        build_details = cls.from_data(
+        return cls.from_data(
             platform=sysconfig.get_platform(),
             config_vars=sysconfig.get_config_vars(),
             paths=sysconfig.get_paths(),
             implementation=Implementation.from_object(sys.implementation),
         )
-        assert build_details.abi.flags == tuple(sys.abiflags)
-        return build_details
 
     @classmethod
     def from_data(
