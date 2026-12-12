@@ -2769,6 +2769,14 @@ unregister_task(TaskObj *task, int from_dealloc)
     }
     PyObject *registry = task->task_registry;
     if (registry != NULL) {
+        /* The pointer is cleared before the entry is removed, so for a moment
+           the array holds this task with no pointer back to the registry. The
+           reference that pointer held stays alive in this local until the
+           entry is gone, which is what keeps "a populated array implies at
+           least that many references to the registry" true across the window:
+           every entry's reference is held either by its task or by the thread
+           removing it. release_registry's conditional drop exists for that
+           moment. */
         task->task_registry = NULL;
         LoopTaskSetObject *reg = (LoopTaskSetObject *)registry;
         int was_registered = 0;
