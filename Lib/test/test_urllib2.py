@@ -57,6 +57,13 @@ class TrivialTests(unittest.TestCase):
                     "%r is exposed in 'urllib.%s' but defined in %r" %
                     (k, module, v.__module__))
 
+    @support.cpython_only
+    def test_lazy_import(self):
+        import_helper.ensure_lazy_imports("urllib.request", {
+            "contextlib", "hashlib", "http.client", "tempfile",
+            "urllib.error", "urllib.parse", "urllib.response",
+        })
+
     def test_trivial(self):
         # A couple trivial tests
 
