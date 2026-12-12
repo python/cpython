@@ -4722,7 +4722,13 @@ _asyncio_all_tasks_impl(PyObject *module, PyObject *loop)
     if (registry == NULL) {
         PyErr_Clear();
     }
-    else if (registry != Py_None) {
+    else if (registry == Py_None) {
+        /* registry_for_loop() returns a new reference even for None, and this
+           branch used to fall through without releasing it. None is immortal
+           today, which hid it; the other three callers decref it. */
+        Py_DECREF(registry);
+    }
+    else {
         LoopTaskSetObject *reg = (LoopTaskSetObject *)registry;
         PyMutex *lock = &reg->lock;
         TaskObj **items = NULL;
