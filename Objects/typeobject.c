@@ -4839,7 +4839,7 @@ type_new_set_attrs(const type_new_ctx *ctx, PyTypeObject *type)
             func = _PyClassMethod_GetFunc(value);
         }
         else if (Py_IS_TYPE(value, &PyStaticMethod_Type)) {
-            func = _PStaticMethod_GetFunc(value);
+            func = _PyStaticMethod_GetFunc(value);
         }
         if (func != NULL && PyFunction_Check(func)) {
             PyUnstable_Object_EnableDeferredRefcount(func);

@@ -245,8 +245,7 @@ def instantiate_typing_namedtuple():
         obj = MyTypingNamedTuple(x=1, y=2, z=3)
 
 
-# Calls of closures shared by all threads: _make is a classmethod whose
-# function is a closure created by namedtuple().
+# Closures shared by all threads; namedtuple's _make is one.
 @register_benchmark
 def namedtuple_make():
     values = (1, 2, 3)
@@ -286,8 +285,7 @@ def decorated_call():
         decorated(1)
 
 
-# Typical uses of namedtuple _make(): rows from csv and sqlite3, and the
-# tokens of tokenize (TokenInfo._make).
+# Typical uses of namedtuple _make().
 Row = namedtuple("Row", "id name email city score active")
 ROWS = [(i, f"name{i}", f"user{i}@example.com", f"city{i % 50}", i * 7 % 100, i % 2)
         for i in range(100)]

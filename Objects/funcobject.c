@@ -508,7 +508,9 @@ PyFunction_GetClosure(PyObject *op)
     return ((PyFunctionObject *) op) -> func_closure;
 }
 
-a
+// Make the frames running func own the closure cells they borrowed (see
+// COPY_FREE_VARS), so that the old closure can be freed.  Generators
+// already own theirs.  The world must be stopped.
 static void
 own_borrowed_closure_cells(PyInterpreterState *interp, PyObject *func)
 {
