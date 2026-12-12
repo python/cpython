@@ -41,12 +41,33 @@ module _wmi
 
 
 struct _query_data {
-    LPCWSTR query;
+    BSTR query;
     HANDLE writePipe;
-    HANDLE readPipe;
     HANDLE initEvent;
     HANDLE connectEvent;
 };
+
+
+static void
+_query_data_free(struct _query_data *data)
+{
+    if (!data) {
+        return;
+    }
+    if (data->connectEvent) {
+        CloseHandle(data->connectEvent);
+    }
+    if (data->initEvent) {
+        CloseHandle(data->initEvent);
+    }
+    if (data->writePipe) {
+        CloseHandle(data->writePipe);
+    }
+    if (data->query) {
+        SysFreeString(data->query);
+    }
+    HeapFree(GetProcessHeap(), 0, data);
+}
 
 
 static DWORD WINAPI
@@ -56,25 +77,11 @@ _query_thread(LPVOID param)
     IWbemServices *services = NULL;
     IEnumWbemClassObject* enumerator = NULL;
     HRESULT hr = S_OK;
-    BSTR bstrQuery = NULL;
-    _query_data data = *(struct _query_data*)param;
+    struct _query_data *data = (struct _query_data*)param;
 
-    // gh-125315: Copy the query string first, so that if the main thread gives
-    // up on waiting we aren't left with a dangling pointer (and a likely crash)
-    bstrQuery = SysAllocString(data.query);
-    if (!bstrQuery) {
-        hr = HRESULT_FROM_WIN32(ERROR_NOT_ENOUGH_MEMORY);
-    }
-
-    if (SUCCEEDED(hr)) {
-        hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-    }
-
+    hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     if (FAILED(hr)) {
-        CloseHandle(data.writePipe);
-        if (bstrQuery) {
-            SysFreeString(bstrQuery);
-        }
+        _query_data_free(data);
         return (DWORD)hr;
     }
 
@@ -96,7 +103,7 @@ _query_thread(LPVOID param)
             IID_IWbemLocator, (LPVOID *)&locator
         );
     }
-    if (SUCCEEDED(hr) && !SetEvent(data.initEvent)) {
+    if (SUCCEEDED(hr) && !SetEvent(data->initEvent)) {
         hr = HRESULT_FROM_WIN32(GetLastError());
     }
     if (SUCCEEDED(hr)) {
@@ -105,7 +112,7 @@ _query_thread(LPVOID param)
             NULL, NULL, 0, NULL, 0, 0, &services
         );
     }
-    if (SUCCEEDED(hr) && !SetEvent(data.connectEvent)) {
+    if (SUCCEEDED(hr) && !SetEvent(data->connectEvent)) {
         hr = HRESULT_FROM_WIN32(GetLastError());
     }
     if (SUCCEEDED(hr)) {
@@ -118,7 +125,7 @@ _query_thread(LPVOID param)
     if (SUCCEEDED(hr)) {
         hr = services->ExecQuery(
             bstr_t("WQL"),
-            bstrQuery,
+            data->query,
             WBEM_FLAG_FORWARD_ONLY | WBEM_FLAG_RETURN_IMMEDIATELY,
             NULL,
             &enumerator
@@ -143,7 +150,7 @@ _query_thread(LPVOID param)
         if (FAILED(hr) || got != 1 || !value) {
             continue;
         }
-        if (!startOfEnum && !WriteFile(data.writePipe, (LPVOID)L"\0", 2, &written, NULL)) {
+        if (!startOfEnum && !WriteFile(data->writePipe, (LPVOID)L"\0", 2, &written, NULL)) {
             hr = HRESULT_FROM_WIN32(GetLastError());
             break;
         }
@@ -171,10 +178,10 @@ _query_thread(LPVOID param)
                     DWORD cbStr1, cbStr2;
                     cbStr1 = (DWORD)(wcslen(propName) * sizeof(propName[0]));
                     cbStr2 = (DWORD)(wcslen(propStr) * sizeof(propStr[0]));
-                    if (!WriteFile(data.writePipe, propName, cbStr1, &written, NULL) ||
-                        !WriteFile(data.writePipe, (LPVOID)L"=", 2, &written, NULL) ||
-                        !WriteFile(data.writePipe, propStr, cbStr2, &written, NULL) ||
-                        !WriteFile(data.writePipe, (LPVOID)L"\0", 2, &written, NULL)
+                    if (!WriteFile(data->writePipe, propName, cbStr1, &written, NULL) ||
+                        !WriteFile(data->writePipe, (LPVOID)L"=", 2, &written, NULL) ||
+                        !WriteFile(data->writePipe, propStr, cbStr2, &written, NULL) ||
+                        !WriteFile(data->writePipe, (LPVOID)L"\0", 2, &written, NULL)
                     ) {
                         hr = HRESULT_FROM_WIN32(GetLastError());
                     }
@@ -187,9 +194,6 @@ _query_thread(LPVOID param)
         value->Release();
     }
 
-    if (bstrQuery) {
-        SysFreeString(bstrQuery);
-    }
     if (enumerator) {
         enumerator->Release();
     }
@@ -200,7 +204,7 @@ _query_thread(LPVOID param)
         locator->Release();
     }
     CoUninitialize();
-    CloseHandle(data.writePipe);
+    _query_data_free(data);
     return (DWORD)hr;
 }
 
@@ -245,38 +249,71 @@ _wmi_exec_query_impl(PyObject *module, PyObject *query)
     WCHAR buffer[8192];
     DWORD offset = 0;
     DWORD bytesRead;
-    struct _query_data data = {0};
+    HANDLE readPipe = NULL;
+    HANDLE initEvent = NULL;
+    HANDLE connectEvent = NULL;
+    struct _query_data *data = NULL;
+    LPCWSTR queryBuffer;
 
     if (PySys_Audit("_wmi.exec_query", "O", query) < 0) {
         return NULL;
     }
 
-    data.query = PyUnicode_AsWideCharString(query, NULL);
-    if (!data.query) {
+    queryBuffer = PyUnicode_AsWideCharString(query, NULL);
+    if (!queryBuffer) {
         return NULL;
     }
 
-    if (0 != _wcsnicmp(data.query, L"select ", 7)) {
-        PyMem_Free((void *)data.query);
+    if (0 != _wcsnicmp(queryBuffer, L"select ", 7)) {
+        PyMem_Free((void *)queryBuffer);
         PyErr_SetString(PyExc_ValueError, "only SELECT queries are supported");
         return NULL;
     }
 
+    // The worker thread frees this, possibly after the interpreter has
+    // finalized, so it must not use the Python allocators.
+    data = (struct _query_data*)HeapAlloc(
+        GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*data));
+    if (!data) {
+        PyMem_Free((void *)queryBuffer);
+        return PyErr_NoMemory();
+    }
+    // Copy the string into a BSTR, which is what the WMI API expects.
+    data->query = SysAllocString(queryBuffer);
+    PyMem_Free((void *)queryBuffer);
+    if (!data->query) {
+        _query_data_free(data);
+        return PyErr_NoMemory();
+    }
+
     Py_BEGIN_ALLOW_THREADS
 
-    data.initEvent = CreateEvent(NULL, TRUE, FALSE, NULL);
-    data.connectEvent = CreateEvent(NULL, TRUE, FALSE, NULL);
-    if (!data.initEvent || !data.connectEvent ||
-        !CreatePipe(&data.readPipe, &data.writePipe, NULL, 0))
+    initEvent = CreateEvent(NULL, TRUE, FALSE, NULL);
+    connectEvent = CreateEvent(NULL, TRUE, FALSE, NULL);
+    // These events must not be freed until both threads are done using them.
+    // We duplicate the handles so that each thread can close its own copy.
+    // (this way the kernel does reference counting for us)
+    if (!initEvent || !connectEvent ||
+        !DuplicateHandle(
+            GetCurrentProcess(), initEvent,
+            GetCurrentProcess(), &data->initEvent,
+            0, FALSE, DUPLICATE_SAME_ACCESS
+        ) ||
+        !DuplicateHandle(
+            GetCurrentProcess(), connectEvent,
+            GetCurrentProcess(), &data->connectEvent,
+            0, FALSE, DUPLICATE_SAME_ACCESS
+        ) ||
+        !CreatePipe(&readPipe, &data->writePipe, NULL, 0))
     {
         err = GetLastError();
     } else {
-        hThread = CreateThread(NULL, 0, _query_thread, (LPVOID*)&data, 0, NULL);
+        hThread = CreateThread(NULL, 0, _query_thread, (LPVOID)data, 0, NULL);
         if (!hThread) {
             err = GetLastError();
-            // Normally the thread proc closes this handle, but since we never started
-            // we need to close it here.
-            CloseHandle(data.writePipe);
+        } else {
+            // The worker thread now owns data and frees it when it exits.
+            data = NULL;
         }
     }
 
@@ -287,15 +324,15 @@ _wmi_exec_query_impl(PyObject *module, PyObject *query)
     // take a longer time when first initialized.  The connectEvent will be set
     // after connected to WMI.
     if (!err) {
-        err = wait_event(data.initEvent, 1000);
+        err = wait_event(initEvent, 1000);
         if (!err) {
-            err = wait_event(data.connectEvent, 100);
+            err = wait_event(connectEvent, 100);
         }
     }
 
     while (!err) {
         if (ReadFile(
-            data.readPipe,
+            readPipe,
             (LPVOID)&buffer[offset / sizeof(buffer[0])],
             sizeof(buffer) - offset,
             &bytesRead,
@@ -310,8 +347,8 @@ _wmi_exec_query_impl(PyObject *module, PyObject *query)
         }
     }
 
-    if (data.readPipe) {
-        CloseHandle(data.readPipe);
+    if (readPipe) {
+        CloseHandle(readPipe);
     }
 
     if (hThread) {
@@ -341,13 +378,16 @@ _wmi_exec_query_impl(PyObject *module, PyObject *query)
         CloseHandle(hThread);
     }
 
-    CloseHandle(data.initEvent);
-    CloseHandle(data.connectEvent);
+    if (initEvent) {
+        CloseHandle(initEvent);
+    }
+    if (connectEvent) {
+        CloseHandle(connectEvent);
+    }
+    _query_data_free(data);
     hThread = NULL;
 
     Py_END_ALLOW_THREADS
-
-    PyMem_Free((void *)data.query);
 
     if (err == ERROR_MORE_DATA) {
         PyErr_Format(PyExc_OSError, "Query returns more than %zd characters", Py_ARRAY_LENGTH(buffer));
