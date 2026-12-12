@@ -21,6 +21,10 @@ def sleep_and_print(t, msg):
     sys.stdout.flush()
 
 
+def _noop_gh_131598():
+    return 1
+
+
 class ExecutorShutdownTest:
     def test_run_after_shutdown(self):
         self.executor.shutdown()
@@ -399,6 +403,58 @@ class ProcessPoolShutdownTest(ExecutorShutdownTest):
         # when shutdown(wait=False) is called.
         result = self._run_test_issue_gh_132969(4)
         self.assertEqual(result, 1)
+
+    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
+    def test_shutdown_from_done_callback_gh_131598(self):
+        # gh-131598: ProcessPoolExecutor invokes Future done callbacks on the
+        # executor manager thread.  shutdown(wait=True) from such a callback
+        # must not raise RuntimeError("cannot join current thread") and must
+        # return so the manager thread can exit.
+        executor = futures.ProcessPoolExecutor(
+            max_workers=1, mp_context=self.get_context())
+        errors = []
+        finished = threading.Event()
+
+        def on_done(fut):
+            try:
+                executor.shutdown(wait=True)
+            except Exception as exc:
+                errors.append(exc)
+            finally:
+                finished.set()
+
+        fut = executor.submit(_noop_gh_131598)
+        fut.add_done_callback(on_done)
+        self.assertTrue(finished.wait(support.SHORT_TIMEOUT),
+                        "shutdown() from the done callback did not return")
+        self.assertEqual(errors, [])
+        self.assertEqual(fut.result(), 1)
+
+    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
+    def test_shutdown_from_done_callback_pending_work_gh_131598(self):
+        # gh-131598: shutdown(wait=True) from a done callback must not tear
+        # down the manager's queues while other work is still pending.
+        executor = futures.ProcessPoolExecutor(
+            max_workers=1, mp_context=self.get_context())
+        errors = []
+        finished = threading.Event()
+
+        def on_done(fut):
+            try:
+                executor.shutdown(wait=True)
+            except Exception as exc:
+                errors.append(exc)
+            finally:
+                finished.set()
+
+        fut1 = executor.submit(_noop_gh_131598)
+        fut2 = executor.submit(_noop_gh_131598)
+        fut1.add_done_callback(on_done)
+        self.assertTrue(finished.wait(support.SHORT_TIMEOUT),
+                        "shutdown() from the done callback did not return")
+        self.assertEqual(errors, [])
+        self.assertEqual(fut1.result(), 1)
+        self.assertEqual(fut2.result(timeout=support.SHORT_TIMEOUT), 1)
 
 
 create_executor_tests(globals(), ProcessPoolShutdownTest,
