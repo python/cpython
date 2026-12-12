@@ -197,7 +197,7 @@ lock:
 		--exclude-newer-package python-docs-theme=PT0S \
 		--exclude-newer-package sphinx_linklint=PT0S \
 		--no-cache --output-file $(REQUIREMENTS) \
-		--python-version 3.12 --universal \
+		--python-version 3.13 --universal \
 		--custom-compile-command="make lock"
 
 .PHONY: dist-no-html
