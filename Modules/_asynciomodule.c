@@ -2508,8 +2508,11 @@ registry_for_loop(asyncio_state *state, PyObject *loop, int create)
  * the tasks that were still pending so the caller can report them after the
  * release, because reporting must not be able to abort the release.
  *
- * The tasks keep task_registered and their cached registry pointer so that
- * unregister_task() still balances the references.
+ * Each released task keeps task_registered set but loses its cached registry
+ * pointer here, and this function drops the reference that pointer held. That
+ * is what keeps a released registry out of unregister_task(): with no pointer
+ * there is nothing to remove and no lock to take, which also means a child
+ * forked while some thread held that lock can still unregister these tasks.
  */
 static PyObject *
 release_registry(LoopTaskSetObject *registry)
@@ -2559,6 +2562,14 @@ release_registry(LoopTaskSetObject *registry)
     }
     else {
         for (Py_ssize_t i = 0; i < ntasks; i++) {
+            TaskObj *task = (TaskObj *)tasks[i];
+            /* The list took the array's reference; the task's own reference to
+               the registry is dropped here, so a later unregister_task() finds
+               no pointer and does not need the registry's lock. */
+            if (task->task_registry != NULL) {
+                task->task_registry = NULL;
+                Py_DECREF(registry);
+            }
             PyList_SET_ITEM(pending, i, tasks[i]);
         }
         if (py_tasks != NULL) {
