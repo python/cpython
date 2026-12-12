@@ -3166,8 +3166,8 @@ long_from_string_base(const char **str, int base, PyLongObject **res)
  *
  * If unsuccessful, NULL will be returned.
  */
-PyObject *
-PyLong_FromString(const char *str, char **pend, int base)
+static PyObject *
+long_from_string_impl(const char *str, char **pend, int base)
 {
     int sign = 1, error_if_nonzero = 0;
     const char *orig_str = str;
@@ -3272,6 +3272,15 @@ PyLong_FromString(const char *str, char **pend, int base)
     return NULL;
 }
 
+PyObject *
+PyLong_FromString(const char *str, char **pend, int base)
+{
+    if (pend != NULL) {
+        *pend = (char *)str;
+    }
+    return long_from_string_impl(str, pend, base);
+}
+
 /* Since PyLong_FromString doesn't have a length parameter,
  * check here for possible NULs in the string.
  *
@@ -3283,7 +3292,7 @@ _PyLong_FromBytes(const char *s, Py_ssize_t len, int base)
     PyObject *result, *strobj;
     char *end = NULL;
 
-    result = PyLong_FromString(s, &end, base);
+    result = long_from_string_impl(s, &end, base);
     if (end == NULL || (result != NULL && end == s + len))
         return result;
     Py_XDECREF(result);
@@ -3313,7 +3322,7 @@ PyLong_FromUnicodeObject(PyObject *u, int base)
     buffer = PyUnicode_AsUTF8AndSize(asciidig, &buflen);
     assert(buffer != NULL);
 
-    result = PyLong_FromString(buffer, &end, base);
+    result = long_from_string_impl(buffer, &end, base);
     if (end == NULL || (result != NULL && end == buffer + buflen)) {
         Py_DECREF(asciidig);
         return result;

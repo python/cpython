@@ -577,10 +577,30 @@ pylong_fromstring(PyObject *module, PyObject *args)
 
     PyObject *result = PyLong_FromString(str, &end, base);
     if (result == NULL) {
-        // XXX 'end' is not always set.
         return NULL;
     }
     return Py_BuildValue("Nn", result, (Py_ssize_t)(end - str));
+}
+
+static PyObject *
+pylong_fromstring_pend(PyObject *module, PyObject *args)
+{
+    const char *str;
+    int base;
+    char *end = UNINITIALIZED_PTR;
+    if (!PyArg_ParseTuple(args, "yi", &str, &base)) {
+        return NULL;
+    }
+
+    PyObject *result = PyLong_FromString(str, &end, base);
+    if (result == NULL) {
+        PyErr_Clear();
+    }
+    Py_XDECREF(result);
+    if (end == UNINITIALIZED_PTR) {
+        Py_RETURN_NONE;
+    }
+    return PyLong_FromSsize_t(end - str);
 }
 
 static PyObject *
@@ -822,6 +842,7 @@ static PyMethodDef test_methods[] = {
     {"pylong_checkexact",           pylong_checkexact,          METH_O},
     {"pylong_fromdouble",           pylong_fromdouble,          METH_O},
     {"pylong_fromstring",           pylong_fromstring,          METH_VARARGS},
+    {"pylong_fromstring_pend",      pylong_fromstring_pend,     METH_VARARGS},
     {"pylong_fromvoidptr",          pylong_fromvoidptr,         METH_O},
     _TESTLIMITEDCAPI_PYLONG_ASINT_METHODDEF
     {"pylong_aslong",               pylong_aslong,              METH_O},
