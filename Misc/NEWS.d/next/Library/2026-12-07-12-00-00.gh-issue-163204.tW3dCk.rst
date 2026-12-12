@@ -1,0 +1,1 @@
+Fix wrong results, and a failed assertion in debug builds, when several threads read from the same :class:`io.TextIOWrapper` at the same time in the :term:`free-threaded build`.
