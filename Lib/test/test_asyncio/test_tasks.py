@@ -3730,8 +3730,12 @@ class ForkTests(test_utils.TestCase):
 
     @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
     def test_child_runs_the_lock_reset_hook(self):
-        # Discriminating: with the hook unpatched the child reports that it ran,
-        # and nothing else in the child would have called it.
+        # This covers the wiring, not the effect: it fails if asyncio.events
+        # stops calling the hook in the child, and it would still pass if the
+        # hook itself did nothing, because nothing here can hold a registry lock
+        # in the parent at fork time. The effect needs a thread inside
+        # register_task when the fork happens, which no Python code can arrange;
+        # TSan and the free-threaded suite are what exercise that.
         seen = []
         orig = asyncio.events._reinit_locks_after_fork
         asyncio.events._reinit_locks_after_fork = lambda: seen.append(1)
@@ -3744,8 +3748,11 @@ class ForkTests(test_utils.TestCase):
 
     @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
     def test_child_can_use_the_inherited_registry(self):
-        # The real hook, on a registry the child inherited: locking it must not
-        # wait on a lock no thread in the child can release.
+        # The real hook, on a registry the child inherited: the child takes the
+        # registry's lock and must not wait on one that no thread in the child
+        # can release. This is a smoke test for that path, not a proof of the
+        # reset: the parent holds no registry lock when it forks, so a hook that
+        # did nothing would pass it too.
         if asyncio.events._reinit_locks_after_fork is None:
             self.skipTest('needs the C accelerator')
 
@@ -3918,6 +3925,9 @@ class MixedRegistrationTests(test_utils.TestCase):
         self.assertEqual(asyncio.all_tasks(self.loop), {c_task, py_task})
 
         self.loop.close()
+        # Length first: a set comparison alone cannot tell one report of each
+        # task from two reports of one of them.
+        self.assertEqual(len(reported), 2, reported)
         self.assertEqual(set(reported), {c_task, py_task})
         _close_coro(c_task)
         _close_coro(py_task)
