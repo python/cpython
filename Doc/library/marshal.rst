@@ -187,17 +187,15 @@ Comparison with ``pickle``
 
 Although :mod:`pickle` appears to be very similar to :mod:`!marshal`, it serves
 a different audience and set of needs.
+:mod:`!pickle` aims to be a complete and extensible tool for users of Python,
+whereas :mod:`!marshal` is meant to be limited, and therefore less complex.
 
-* Unlike :mod:`!marshal`'s restricted set of supported datatypes, :mod:`!pickle`
-  can be customized to support any user-defined types.
+* While :mod:`!marshal` supports a restricted set of supported datatypes,
+  :mod:`!pickle` can be customized to support any user-defined types.
 
-* :mod:`!pickle` is produces and consumes data in a format which is independent
-  from Python versions, whereas :mod:`!marshal`'s data is specific to the
-  interpreter version.
-
-* :mod:`!pickle` is aims to be a complete and extensible tool for users of
-  Python, whereas :mod:`!marshal` is intended to be narrow and support only
-  limited use cases.
+* While :mod:`!marshal` produces data specific to the interpreter version,
+  :mod:`!pickle` produces data in a format which is independent from Python
+  versions.
 
 
 .. rubric:: Footnotes
