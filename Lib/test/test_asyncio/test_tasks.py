@@ -3649,6 +3649,10 @@ class OwnerThreadTests(test_utils.TestCase):
             os.getpid()).get_all_awaited_by()
         return {info[0] for info in infos}
 
+    # The profiler reads the PyRuntime section of this process, so this needs
+    # what the _remote_debugging tests themselves need: a platform and the
+    # permissions to inspect a process. It is their guard, not a list of ours.
+    @support.requires_remote_subprocess_debugging()
     def test_loops_report_the_thread_that_registered_their_tasks(self):
         if tasks._pending_tasks_c is None:
             self.skipTest('needs the accelerator: the profiler walks the C registry')

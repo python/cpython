@@ -5144,15 +5144,27 @@ _asyncio_register_py_task_impl(PyObject *module, PyObject *loop, PyObject *task)
         Py_RETURN_FALSE;
     }
     /* Idempotent by identity: the C array dedupes, so the Python list must
-       too, or a second registration leaves a reference nothing removes. */
+       too, or a second registration leaves a reference nothing removes. The
+       scan and the append are one step: another thread can be appending to or
+       removing from this same list, so the check-then-act has to be atomic on
+       the list itself rather than on the registry. */
+    int already = 0;
+    int rc = 0;
+    Py_BEGIN_CRITICAL_SECTION(py_tasks);
     for (Py_ssize_t i = 0, n = PyList_Size(py_tasks); i < n; i++) {
         if (PyList_GetItem(py_tasks, i) == task) {
-            Py_DECREF(py_tasks);
-            Py_RETURN_TRUE;
+            already = 1;
+            break;
         }
     }
-    int rc = PyList_Append(py_tasks, task);
+    if (!already) {
+        rc = PyList_Append(py_tasks, task);
+    }
+    Py_END_CRITICAL_SECTION();
     Py_DECREF(py_tasks);
+    if (already) {
+        Py_RETURN_TRUE;
+    }
     if (rc < 0) {
         return NULL;
     }
@@ -5189,17 +5201,24 @@ _asyncio_unregister_py_task_impl(PyObject *module, PyObject *loop, PyObject *tas
        Python-level registry when it did not, so that a task registered there
        is unregistered there too instead of staying in all_tasks() for good. */
     int removed = 0;
+    int rc = 0;
+    Py_BEGIN_CRITICAL_SECTION(py_tasks);
     for (Py_ssize_t i = 0, n = PyList_Size(py_tasks); i < n; i++) {
         if (PyList_GetItem(py_tasks, i) == task) {
             if (PyList_SetSlice(py_tasks, i, i + 1, NULL) < 0) {
-                Py_DECREF(py_tasks);
-                return NULL;
+                rc = -1;
             }
-            removed = 1;
+            else {
+                removed = 1;
+            }
             break;
         }
     }
+    Py_END_CRITICAL_SECTION();
     Py_DECREF(py_tasks);
+    if (rc < 0) {
+        return NULL;
+    }
     return PyBool_FromLong(removed);
 }
 
