@@ -1039,7 +1039,7 @@ A raw string ending with an odd number of backslashes will escape the string's q
      File "<stdin>", line 1
        r'C:\this\will\not\work\'
        ^
-   SyntaxError: unterminated string literal (detected at line 1)
+   SyntaxError: unterminated string literal (detected at line 1); perhaps you escaped the end quote?
 
 There are several workarounds for this. One is to use regular strings and double
 the backslashes::
@@ -1836,26 +1836,18 @@ Why does the result of ``id()`` appear to be not unique?
 --------------------------------------------------------
 
 The :func:`id` builtin returns an integer that is guaranteed to be unique during
-the lifetime of the object.  Since in CPython, this is the object's memory
-address, it happens frequently that after an object is deleted from memory, the
-next freshly created object is allocated at the same position in memory.  This
-is illustrated by this example:
+the lifetime of the object.  In CPython, this is the object's memory address.
+The first temporary list below can be freed before the second is created,
+so CPython may reuse its address:
 
->>> id(1000) # doctest: +SKIP
-13901272
->>> id(2000) # doctest: +SKIP
-13901272
+>>> id([1]) == id([2])  # doctest: +SKIP
+True
 
-The two ids belong to different integer objects that are created before, and
-deleted immediately after execution of the ``id()`` call.  To be sure that
-objects whose id you want to examine are still alive, create another reference
-to the object:
+If you keep both lists alive, their IDs must differ:
 
->>> a = 1000; b = 2000
->>> id(a) # doctest: +SKIP
-13901272
->>> id(b) # doctest: +SKIP
-13891296
+>>> a, b = [1], [2]
+>>> id(a) == id(b)
+False
 
 
 .. _faq-identity-with-is:
