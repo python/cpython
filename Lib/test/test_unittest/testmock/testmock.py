@@ -1908,6 +1908,14 @@ class MockTest(unittest.TestCase):
         m.reset_mock(side_effect=True)
         self.assertEqual(m.f.side_effect, None)
 
+    def test_reset_side_effect_on_return_value(self):
+        factory = Mock()
+        result = factory()
+        result.read.side_effect = ValueError
+        factory.reset_mock(side_effect=True)
+        self.assertIs(factory(), result)
+        self.assertIsNone(result.read.side_effect)
+
     def test_mock_add_spec(self):
         class _One(object):
             one = 1

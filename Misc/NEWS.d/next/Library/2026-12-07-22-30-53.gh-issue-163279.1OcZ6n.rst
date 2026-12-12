@@ -1,0 +1,2 @@
+Make :meth:`unittest.mock.Mock.reset_mock` clear side effects on the mock
+return value when called with ``side_effect=True``.
