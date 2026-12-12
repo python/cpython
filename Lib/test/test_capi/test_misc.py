@@ -852,6 +852,117 @@ class CAPITest(unittest.TestCase):
         with self.assertRaisesRegex(TypeError, msg):
             sub = _testcapi.make_type_with_base(Base)
 
+    def test_heaptype_inherit_dict(self):
+        # gh-108595: The type has __dict__ if any base has __dict__.
+        # A classic __dict__ is preferred to a managed __dict__.
+        MANAGED_DICT = 1 << 4
+        MANAGED_WEAKREF = 1 << 3
+        class NoDict:
+            __slots__ = ()
+        class NoDict2:
+            __slots__ = ()
+        class Managed:
+            __slots__ = ('__dict__',)
+        Classic = _testcapi.HeapCTypeWithDict
+        classic_offset = Classic.__dictoffset__
+        self.assertGreater(classic_offset, 0)
+
+        Sub = _testcapi.make_type_with_base((NoDict, NoDict2))
+        self.assertEqual(Sub.__dictoffset__, 0)
+        self.assertFalse(Sub.__flags__ & MANAGED_DICT)
+        obj = Sub()
+        self.assertNotHasAttr(obj, '__dict__')
+        with self.assertRaises(AttributeError):
+            obj.attr = 1
+
+        for bases, dictoffset in [
+            ((NoDict, Managed), -1),
+            ((Managed, NoDict), -1),
+            ((NoDict, Classic), classic_offset),
+            ((Classic, NoDict), classic_offset),
+            ((Managed, Classic), classic_offset),
+            ((Classic, Managed), classic_offset),
+        ]:
+            with self.subTest(bases=[b.__name__ for b in bases]):
+                Sub = _testcapi.make_type_with_base(bases)
+                self.assertEqual(Sub.__dictoffset__, dictoffset)
+                self.assertEqual(bool(Sub.__flags__ & MANAGED_DICT),
+                                 dictoffset == -1)
+                # No pre-header for a classic __dict__.
+                self.assertFalse(Sub.__flags__ & MANAGED_WEAKREF)
+                obj = Sub()
+                obj.attr = obj
+                self.assertIs(obj.attr, obj)
+                self.assertEqual(obj.__dict__, {'attr': obj})
+                del obj.attr
+
+    def test_heaptype_inherit_weakref(self):
+        # gh-108595: The type supports weak references if any base does.
+        MANAGED_DICT = 1 << 4
+        MANAGED_WEAKREF = 1 << 3
+        class NoWeak:
+            __slots__ = ()
+        class NoWeak2:
+            __slots__ = ()
+        class Managed:
+            __slots__ = ('__weakref__',)
+        Classic = _testcapi.HeapCTypeWithWeakref
+        managed_offset = Managed.__weakrefoffset__
+        classic_offset = Classic.__weakrefoffset__
+        self.assertLess(managed_offset, 0)
+        self.assertGreater(classic_offset, 0)
+
+        Sub = _testcapi.make_type_with_base((NoWeak, NoWeak2))
+        self.assertEqual(Sub.__weakrefoffset__, 0)
+        self.assertFalse(Sub.__flags__ & MANAGED_WEAKREF)
+        with self.assertRaises(TypeError):
+            weakref.ref(Sub())
+
+        for bases, weakrefoffset in [
+            ((NoWeak, Managed), managed_offset),
+            ((Managed, NoWeak), managed_offset),
+            ((NoWeak, Classic), classic_offset),
+            ((Classic, NoWeak), classic_offset),
+            ((Managed, Classic), classic_offset),
+            ((Classic, Managed), classic_offset),
+        ]:
+            with self.subTest(bases=[b.__name__ for b in bases]):
+                Sub = _testcapi.make_type_with_base(bases)
+                self.assertEqual(Sub.__weakrefoffset__, weakrefoffset)
+                self.assertEqual(bool(Sub.__flags__ & MANAGED_WEAKREF),
+                                 weakrefoffset == managed_offset)
+                # No pre-header for a classic __weakref__.
+                self.assertFalse(Sub.__flags__ & MANAGED_DICT)
+                obj = Sub()
+                ref = weakref.ref(obj)
+                self.assertIs(ref(), obj)
+                del obj
+                support.gc_collect()
+                self.assertIsNone(ref())
+
+    def test_heaptype_inherit_dict_custom_dealloc(self):
+        # gh-108595: A managed __dict__ of a base other than the best base
+        # cannot be added to a type with its own tp_dealloc.
+        class NoDict:
+            __slots__ = ()
+        class ManagedDict:
+            __slots__ = ('__dict__',)
+        class ManagedWeak:
+            __slots__ = ('__weakref__',)
+
+        with self.assertRaisesRegex(TypeError, 'Py_TPFLAGS_MANAGED_DICT'):
+            _testcapi.make_type_with_dealloc((NoDict, ManagedDict))
+
+        # Inherited from the best base.
+        Sub = _testcapi.make_type_with_dealloc((ManagedDict, NoDict))
+        self.assertEqual(Sub.__dictoffset__, -1)
+
+        # Not having __weakref__ is not an error.
+        Sub = _testcapi.make_type_with_dealloc((NoDict, ManagedWeak))
+        self.assertEqual(Sub.__weakrefoffset__, 0)
+        with self.assertRaises(TypeError):
+            weakref.ref(Sub())
+
     def test_heaptype_with_tp_vectorcall(self):
         tp = _testcapi.HeapCTypeVectorcall
         v0 = tp.__new__(tp)
