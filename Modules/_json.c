@@ -159,35 +159,42 @@ ascii_escape_unichar(Py_UCS4 c, unsigned char *output, Py_ssize_t chars)
     return chars;
 }
 
+#define ADD_MULTIPLE(a, n, b) do {                                                \
+        if (b > (PY_SSIZE_T_MAX - a) / n) {                                       \
+            PyErr_SetString(PyExc_OverflowError, "string is too long to escape"); \
+            return -1;                                                            \
+        }                                                                         \
+        a += n*b;                                                                 \
+    } while (0)
+
 static Py_ssize_t
 ascii_escape_size(const void *input, int kind, Py_ssize_t input_chars)
 {
     Py_ssize_t i;
+    Py_ssize_t n2 = 0, n6 = 0, n12 = 0;
     Py_ssize_t output_size;
 
     /* Compute the output size */
     for (i = 0, output_size = 2; i < input_chars; i++) {
         Py_UCS4 c = PyUnicode_READ(kind, input, i);
-        Py_ssize_t d;
         if (S_CHAR(c)) {
-            d = 1;
+            continue;
         }
         else {
             switch(c) {
             case '\\': case '"': case '\b': case '\f':
             case '\n': case '\r': case '\t':
-                d = 2; break;
+                n2++; break;
             default:
-                d = c >= 0x10000 ? 12 : 6;
+                c >= 0x10000 ? n12++ : n6++;
             }
         }
-        if (output_size > PY_SSIZE_T_MAX - d) {
-            PyErr_SetString(PyExc_OverflowError, "string is too long to escape");
-            return -1;
-        }
-        output_size += d;
     }
 
+    ADD_MULTIPLE(output_size, 1, input_chars);
+    ADD_MULTIPLE(output_size, 1, n2);
+    ADD_MULTIPLE(output_size, 5, n6);
+    ADD_MULTIPLE(output_size, 11, n12);
     return output_size;
 }
 
@@ -280,30 +287,27 @@ static Py_ssize_t
 escape_size(const void *input, int kind, Py_ssize_t input_chars)
 {
     Py_ssize_t i;
+    Py_ssize_t n2 = 0, n6 = 0;
     Py_ssize_t output_size;
 
     /* Compute the output size */
     for (i = 0, output_size = 2; i < input_chars; i++) {
         Py_UCS4 c = PyUnicode_READ(kind, input, i);
-        Py_ssize_t d;
         switch (c) {
         case '\\': case '"': case '\b': case '\f':
         case '\n': case '\r': case '\t':
-            d = 2;
+            n2++;
             break;
         default:
-            if (c <= 0x1f)
-                d = 6;
-            else
-                d = 1;
+            if (c <= 0x1f) {
+                n6++;
+            }
         }
-        if (output_size > PY_SSIZE_T_MAX - d) {
-            PyErr_SetString(PyExc_OverflowError, "string is too long to escape");
-            return -1;
-        }
-        output_size += d;
     }
 
+    ADD_MULTIPLE(output_size, 1, input_chars);
+    ADD_MULTIPLE(output_size, 1, n2);
+    ADD_MULTIPLE(output_size, 5, n6);
     return output_size;
 }
 
