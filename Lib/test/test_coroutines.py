@@ -8,6 +8,7 @@ import types
 import traceback
 import unittest
 import warnings
+import weakref
 from test import support
 from test.support import import_helper
 from test.support import warnings_helper
@@ -2396,6 +2397,71 @@ class CoroutineTest(unittest.TestCase):
         yielded, result = run_async(coro())
         self.assertEqual(yielded, [])
         self.assertEqual(result, 42)
+
+    def test_dealloc_finalization(self):
+        # Deallocating a finished coroutine skips the finalizer, but an
+        # unawaited one must still warn and a suspended one must be closed.
+        async def returns():
+            return 1
+
+        async def raises():
+            raise ZeroDivisionError
+
+        closed = []
+        async def suspends():
+            try:
+                await AsyncYield(1)
+            finally:
+                closed.append(True)
+
+        def check_dealloc(make_coro):
+            coro = make_coro()
+            freed = []
+            ref = weakref.ref(coro, freed.append)
+            del coro
+            support.gc_collect()
+            self.assertEqual(freed, [ref])
+
+        def finished(corofn):
+            def make_coro():
+                coro = corofn()
+                try:
+                    coro.send(None)
+                except (StopIteration, ZeroDivisionError):
+                    pass
+                return coro
+            return make_coro
+
+        def suspended():
+            coro = suspends()
+            coro.send(None)
+            return coro
+
+        def closed_after_suspend():
+            coro = suspended()
+            coro.close()
+            return coro
+
+        with warnings.catch_warnings(record=True) as w:
+            warnings.simplefilter("always")
+            check_dealloc(finished(returns))
+            check_dealloc(finished(raises))
+            check_dealloc(closed_after_suspend)
+            self.assertEqual(closed, [True])
+            depth = sys.get_coroutine_origin_tracking_depth()
+            sys.set_coroutine_origin_tracking_depth(1)
+            try:
+                check_dealloc(finished(returns))
+            finally:
+                sys.set_coroutine_origin_tracking_depth(depth)
+            check_dealloc(suspended)
+            self.assertEqual(closed, [True, True])
+        self.assertEqual(w, [])
+
+        # The warning keeps the coroutine alive as its source.
+        with self.assertWarnsRegex(RuntimeWarning, "was never awaited"):
+            returns()
+            support.gc_collect()
 
 @unittest.skipIf(
     support.is_emscripten or support.is_wasi,
