@@ -1822,6 +1822,30 @@ class TestFolding(TestHeaderBase):
         self.assertEqual(h.fold(policy=policy.default),
                         'Date: Sat, 02 Feb 2002 17:00:06 -0800\n')
 
+    def test_fold_overlong_mime_headers_without_RFC2047(self):
+        # gh-163270: RFC 2047 encoded words are not allowed in these
+        # headers, so an overlong ASCII value is written unencoded.
+        for name, value, folded in (
+            ('Content-Type',
+             'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+             'Content-Type: application/vnd.openxmlformats-officedocument.'
+             'spreadsheetml.sheet\n'),
+            ('Content-Type',
+             'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;'
+             ' name="a.xlsx"',
+             'Content-Type: application/vnd.openxmlformats-officedocument.'
+             'spreadsheetml.sheet;\n name="a.xlsx"\n'),
+            ('Content-Disposition', 'x-' + 'disposition.' * 7,
+             'Content-Disposition:\n x-' + 'disposition.' * 7 + '\n'),
+            ('Content-Transfer-Encoding', 'x-' + 'encoding.' * 9,
+             'Content-Transfer-Encoding:\n x-' + 'encoding.' * 9 + '\n'),
+            ('X-' + 'Long-Header-Name' * 5, 'value',
+             'X-' + 'Long-Header-Name' * 5 + ':\n value\n'),
+        ):
+            with self.subTest(name=name, value=value):
+                h = self.make_header(name, value)
+                self.assertEqual(h.fold(policy=policy.default), folded)
+
     def test_fold_overlong_words_using_RFC2047(self):
         h = self.make_header(
             'X-Report-Abuse',
