@@ -2315,6 +2315,11 @@ class TestHelper(unittest.TestCase):
                 pydoc.Helper(output=buf).showsymbol(symbol)
                 self.assertNotIn('no documentation found', buf.getvalue())
 
+    def test_none_coalescing_symbol(self):
+        buf = StringIO()
+        pydoc.Helper(output=buf).help('??')
+        self.assertIn('Boolean operations', buf.getvalue())
+
     def test_interact_empty_line_continues(self):
         # gh-138568: test pressing Enter without input should continue in help session
         self.assertEqual(

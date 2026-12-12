@@ -2010,6 +2010,7 @@ class Helper:
         '@': 'def class',
         '\\': 'STRINGS',
         ':=': 'ASSIGNMENTEXPRESSIONS',
+        '??': 'BOOLEAN',
         '_': 'PRIVATENAMES',
         '__': 'PRIVATENAMES SPECIALMETHODS',
         '(': 'TUPLES FUNCTIONS CALLS',
