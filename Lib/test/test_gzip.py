@@ -872,6 +872,30 @@ class TestGzip(BaseTest):
             self.assertEqual(gzip.decompress(datac * 2000), b'')
         self.assertLess(fed, fed1 * 3)
 
+    def test_decompress_truncated_partial(self):
+        compressed_data = gzip.compress(data1)
+        truncated = compressed_data[:-8]
+        self.assertEqual(gzip.decompress(truncated, partial=True), data1)
+        with self.assertRaises(EOFError) as cm:
+            gzip.decompress(truncated)
+        self.assertEqual(cm.exception.partial_data, data1)
+
+        with gzip.GzipFile(fileobj=io.BytesIO(truncated)) as f:
+            with self.assertRaises(EOFError) as cm:
+                f.read()
+        self.assertEqual(cm.exception.partial_data, data1)
+
+        header_only = compressed_data[:10]
+        self.assertEqual(gzip.decompress(header_only, partial=True), b"")
+        with self.assertRaises(EOFError) as cm:
+            gzip.decompress(header_only)
+        self.assertEqual(cm.exception.partial_data, b"")
+
+        with gzip.GzipFile(fileobj=io.BytesIO(header_only)) as f:
+            with self.assertRaises(EOFError) as cm:
+                f.read()
+        self.assertEqual(cm.exception.partial_data, b"")
+
     def test_truncated_header(self):
         truncated_headers = [
             b"\x1f\x8b\x08\x00\x00\x00\x00\x00\x00",             # Missing OS byte
