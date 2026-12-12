@@ -1297,7 +1297,8 @@ class self_converter(CConverter):
         kind = self.function.kind
         cls = self.function.cls
 
-        if kind.new_or_init and cls and cls.typedef:
+        if (kind.new_or_init and cls and cls.typedef
+                and not self.always_reject_kwargs):
             if kind is METHOD_NEW:
                 type_check = (
                     '({0} == base_tp || {0}->tp_init == base_tp->tp_init)'
