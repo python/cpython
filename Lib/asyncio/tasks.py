@@ -82,6 +82,17 @@ def _loop_task_registry(loop, create=False):
         return registry
     if not create:
         return None
+    # A loop that already holds anything under this private name keeps it. The
+    # C path treats such a loop as untrackable and leaves the value alone, and
+    # the two paths have to agree, so the instance dictionary decides here too:
+    # a value that a loop fabricates on lookup is not a collision, a stored one
+    # is.
+    try:
+        attributes = object.__getattribute__(loop, '__dict__')
+    except AttributeError:
+        attributes = None
+    if attributes is not None and '_asyncio_tasks' in attributes:
+        return None
     registry = _LoopTaskRegistry()
     try:
         loop._asyncio_tasks = registry

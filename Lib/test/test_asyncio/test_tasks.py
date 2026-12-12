@@ -4780,6 +4780,74 @@ class RegistryGrowthTests(test_utils.TestCase):
             self.assertTrue(task.done())
 
 
+class FinishedTaskTests(test_utils.TestCase):
+    # gh-91887: completion must remove the task from the registry itself.
+    # all_tasks() filters done() tasks, so a registry that never dropped a
+    # finished task would pass the rest of the suite; this asserts the snapshot
+    # directly, for both Task classes and every way a task can finish.
+
+    def _run_to_error(self, loop, task):
+        with self.assertRaises(ValueError):
+            loop.run_until_complete(task)
+
+    def _run_to_cancel(self, loop, task):
+        task.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            loop.run_until_complete(task)
+
+    def test_completed_task_leaves_the_registry(self):
+        async def returns():
+            return 1
+
+        async def raises():
+            raise ValueError
+
+        async def sleeps():
+            await asyncio.sleep(10)
+
+        shapes = {
+            'return': (returns, lambda loop, task: loop.run_until_complete(task)),
+            'raise': (raises, self._run_to_error),
+            'cancel': (sleeps, self._run_to_cancel),
+        }
+        classes = (('Task', asyncio.Task), ('_PyTask', tasks._PyTask))
+        for label, cls in classes:
+            for name, (make_coro, complete) in shapes.items():
+                with self.subTest(task=label, shape=name):
+                    loop = asyncio.new_event_loop()
+                    self.addCleanup(loop.close)
+                    task = cls(make_coro(), loop=loop)
+                    ref = weakref.ref(task)
+                    self.assertEqual(len(asyncio.all_tasks(loop)), 1)
+                    complete(loop, task)
+                    self.assertEqual(list(tasks._pending_tasks_snapshot(loop)), [])
+                    del task
+                    support.gc_collect()
+                    self.assertIsNone(
+                        ref(), 'the loop still holds a finished task')
+
+    def test_eager_task_that_completes_leaves_the_registry(self):
+        async def returns():
+            return 1
+
+        loop = asyncio.new_event_loop()
+        self.addCleanup(loop.close)
+        loop.set_task_factory(asyncio.eager_task_factory)
+
+        async def main():
+            task = asyncio.ensure_future(returns())
+            ref = weakref.ref(task)
+            self.assertTrue(task.done())
+            # main() itself is pending here, so the snapshot is not empty; the
+            # finished eager task must not be in it.
+            self.assertNotIn(task, list(tasks._pending_tasks_snapshot(loop)))
+            del task
+            support.gc_collect()
+            self.assertIsNone(ref(), 'the loop still holds a finished eager task')
+
+        loop.run_until_complete(main())
+
+
 class NoAcceleratorTests(test_utils.TestCase):
     # gh-91887: the fallback must have the same observable behaviour as the C
     # path, and the only way to know is to run it with the accelerator blocked.
@@ -4815,6 +4883,36 @@ loop.close()
 assert len(reported) == 1, reported
 assert 'destroyed but it is pending' in reported[0], reported
 assert asyncio.all_tasks(loop) == set(), asyncio.all_tasks(loop)
+
+# A loop that already uses the private name keeps it, exactly as the C path
+# does: the fallback must not overwrite a value the loop stores there.
+loop = asyncio.new_event_loop()
+mine = object()
+loop._asyncio_tasks = mine
+loop.create_task(park())
+loop.run_until_complete(asyncio.sleep(0))
+assert loop._asyncio_tasks is mine, loop._asyncio_tasks
+loop.close()
+assert loop._asyncio_tasks is mine, loop._asyncio_tasks
+
+# And a released registry stays released: a task created after close() is not
+# tracked by it, and the registry's reference count does not grow.
+loop = asyncio.new_event_loop()
+seed = loop.create_task(park())
+loop.run_until_complete(asyncio.sleep(0))
+loop.close()
+registry = loop.__dict__['_asyncio_tasks']
+before = sys.getrefcount(registry)
+coro_obj = park()
+try:
+    loop.create_task(coro_obj)
+except RuntimeError:
+    pass
+else:
+    raise AssertionError('a closed loop accepted a task')
+finally:
+    coro_obj.close()
+assert sys.getrefcount(registry) == before, (before, sys.getrefcount(registry))
 print('ok')
 """
 
