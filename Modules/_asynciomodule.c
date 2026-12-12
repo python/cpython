@@ -2321,7 +2321,7 @@ loop_task_registry_dealloc(PyObject *op)
     for (Py_ssize_t i = 0; i < ntasks; i++) {
         TaskObj *task = (TaskObj *)tasks[i];
         task->task_registered = 0;
-        if (task->task_registry == registry) {
+        if (task->task_registry == (PyObject *)registry) {
             /* Never decref this registry from its own dealloc: with the
                registry's refcount at zero no task can hold a reference to it,
                so this is defensive, and decref'ing here would be a
@@ -2813,12 +2813,29 @@ register_task(TaskObj *task)
 static void
 unregister_task(TaskObj *task, int from_dealloc)
 {
-    if (!task->task_registered) {
+    /* Claim the unregistration under the task's own critical section: two
+       threads can reach this for the same task (a step completing on one and a
+       finalizer on another), and both would otherwise see task_registered set,
+       both remove the entry, and both drop the array's reference. The flags and
+       the pointer are taken together so the claim happens exactly once.
+       Nothing that can run Python happens while the section is held. */
+    int registered;
+    int foreign;
+    PyObject *registry;
+    Py_BEGIN_CRITICAL_SECTION(task);
+    registered = task->task_registered;
+    if (registered) {
+        task->task_registered = 0;
+        foreign = task->task_foreign;
+        task->task_foreign = 0;
+        registry = task->task_registry;
+        task->task_registry = NULL;
+    }
+    Py_END_CRITICAL_SECTION();
+    if (!registered) {
         return;
     }
-    task->task_registered = 0;
-    if (task->task_foreign) {
-        task->task_foreign = 0;
+    if (foreign) {
         if (from_dealloc) {
             return;
         }
@@ -2833,17 +2850,15 @@ unregister_task(TaskObj *task, int from_dealloc)
         }
         return;
     }
-    PyObject *registry = task->task_registry;
     if (registry != NULL) {
-        /* The pointer is cleared before the entry is removed, so for a moment
-           the array holds this task with no pointer back to the registry. The
-           reference that pointer held stays alive in this local until the
-           entry is gone, which is what keeps "a populated array implies at
-           least that many references to the registry" true across the window:
-           every entry's reference is held either by its task or by the thread
-           removing it. release_registry's conditional drop exists for that
-           moment. */
-        task->task_registry = NULL;
+        /* The pointer was cleared above, before the entry is removed, so for a
+           moment the array holds this task with no pointer back to the
+           registry. The reference that pointer held stays alive in this local
+           until the entry is gone, which is what keeps "a populated array
+           implies at least that many references to the registry" true across
+           the window: every entry's reference is held either by its task or by
+           the thread removing it. release_registry's conditional drop exists
+           for that moment. */
         LoopTaskSetObject *reg = (LoopTaskSetObject *)registry;
         int was_registered = 0;
         PyMutex_Lock(&reg->lock);

@@ -5311,6 +5311,41 @@ class RegistrationFailureTests(test_utils.TestCase):
         loop.run_until_complete(task)
         self.assertEqual(asyncio.all_tasks(loop), set())
 
+    def test_python_task_unregisters_when_the_step_cannot_be_queued(self):
+        # gh-91887: the Python Task registers before it queues its first step
+        # and takes the registration back when queueing fails, the way the C
+        # Task does. Queueing first left a task whose registration raised still
+        # scheduled to run, with nothing tracking it.
+        loop_type = self._loop_type()
+
+        class RefusingLoop(loop_type):
+            refusing = True
+
+            def __getattr__(self, name):
+                if name == '_asyncio_tasks' and self.refusing:
+                    raise RuntimeError('no registry for you')
+                return super().__getattribute__(name)
+
+        loop = RefusingLoop()
+        self.addCleanup(loop.close)
+
+        async def coro():
+            return 1
+
+        c = coro()
+        self.addCleanup(c.close)
+        # The registration is what fails here. Queueing the step first would
+        # leave it scheduled, and the coroutine would then run untracked.
+        with self.assertRaisesRegex(RuntimeError, 'no registry'):
+            tasks._PyTask(c, loop=loop)
+        loop.refusing = False
+        # Nothing was left behind: the loop holds no task and has nothing
+        # queued, and the coroutine was never started.
+        self.assertEqual(list(tasks._pending_tasks_snapshot(loop)), [])
+        self.assertEqual(asyncio.all_tasks(loop), set())
+        self.assertEqual(len(loop._ready), 0, loop._ready)
+        self.assertEqual(inspect.getcoroutinestate(c), inspect.CORO_CREATED)
+
     def test_create_task_unregisters_when_the_step_cannot_be_queued(self):
         if not hasattr(tasks, '_CTask'):
             self.skipTest('needs the C accelerator: this is the C unwind')

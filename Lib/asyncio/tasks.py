@@ -228,8 +228,17 @@ class Task(futures._PyFuture):  # Inherit Python Task implementation
                 self._log_destroy_pending = False
                 raise
         else:
-            self._loop.call_soon(self.__step, context=self._context)
+            # gh-91887: register before the first step is queued, and take the
+            # registration back if queueing fails, the way Task_init does in
+            # the C implementation. Queueing first left a task whose
+            # registration raised still scheduled to run, with nothing
+            # tracking it.
             _py_register_task(self)
+            try:
+                self._loop.call_soon(self.__step, context=self._context)
+            except BaseException:
+                _py_unregister_task(self)
+                raise
 
     def __del__(self):
         # gh-91887: close() may already have reported this task, and the C path
