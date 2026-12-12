@@ -109,12 +109,17 @@ def _mark_task_reported(task):
     per-task flag so close() and the task's own finalizer cannot both report the
     same task, whichever of them runs first.
     """
-    if _mark_task_reported_c is None:
-        if getattr(task, '_reported_destroyed', False):
-            return False
+    if _mark_task_reported_c is not None and isinstance(task, _CTask):
+        return _mark_task_reported_c(task)
+    if getattr(task, '_reported_destroyed', False):
+        return False
+    try:
         task._reported_destroyed = True
+    except AttributeError:
+        # A task whose class refuses new attributes cannot record the claim.
+        # Report it: a duplicate is better than losing the message.
         return True
-    return _mark_task_reported_c(task)
+    return True
 
 
 def _release_loop_tasks(loop):
@@ -1183,7 +1188,7 @@ eager_task_factory = create_eager_task_factory(Task)
 # gh-91887), so module state must not pin it, and an eager task that finishes
 # its first step unregisters itself immediately.
 _scheduled_tasks = weakref.WeakSet()
-_eager_tasks = weakref.WeakSet()
+_eager_tasks = set()
 # gh-91887: the C entry points for the per-loop registry. They stay None when
 # the accelerator is unavailable, and the fallback is used instead.
 _register_py_task_c = None
@@ -1211,10 +1216,10 @@ def _is_registrable(task):
 
 def _register_task(task):
     """Register an asyncio Task scheduled to run on an event loop."""
-    loop = futures._get_loop(task)
     if not _is_registrable(task):
         raise TypeError(
             f"cannot register {task!r}: the task registry needs done()")
+    loop = futures._get_loop(task)
     if loop is not None and _register_py_task_c is not None:
         # gh-91887: the loop owns its tasks. The private Python path keeps its
         # own list on the loop's registry, so nothing here hashes the task and

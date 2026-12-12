@@ -776,6 +776,14 @@ class BaseEventLoop(events.AbstractEventLoop):
         # to retry: the release is what makes the second close() a no-op.
         try:
             pending = tasks._release_loop_tasks(self)
+        except Exception:
+            # The release can fail: a loop whose attribute access raises for the
+            # private name is the case we know of. close() could not raise from
+            # user code before this change and must not now, and the executor
+            # shutdown below must still run. Whatever the release did not take
+            # stays held by the loop until the registry itself is freed, which
+            # is the same degradation as a loop that never calls the hook.
+            pending = []
         finally:
             self._executor_shutdown_called = True
         # Report after the release, one task at a time, so nothing a task or a
@@ -787,7 +795,7 @@ class BaseEventLoop(events.AbstractEventLoop):
         try:
             for task in pending:
                 try:
-                    if getattr(task, '_log_destroy_pending', True) is False:
+                    if not getattr(task, '_log_destroy_pending', True):
                         continue
                     if task.done():
                         continue

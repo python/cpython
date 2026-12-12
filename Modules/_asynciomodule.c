@@ -4213,6 +4213,28 @@ _asyncio__register_task_impl(PyObject *module, PyObject *task)
 /*[clinic end generated code: output=8672dadd69a7d4e2 input=21075aaea14dfbad]*/
 {
     asyncio_state *state = get_asyncio_state(module);
+    /* The registry keeps a strong reference to what it is given and reports what
+       is still pending at close(), so an object that cannot answer done() is
+       refused here exactly as asyncio.tasks._register_task refuses it. */
+    PyObject *done = PyObject_GetAttr(task, &_Py_ID(done));
+    if (done == NULL) {
+        if (!PyErr_ExceptionMatches(PyExc_AttributeError)) {
+            return NULL;
+        }
+        PyErr_Clear();
+        PyErr_Format(PyExc_TypeError,
+                     "cannot register %R: the task registry needs done()",
+                     task);
+        return NULL;
+    }
+    int callable = PyCallable_Check(done);
+    Py_DECREF(done);
+    if (!callable) {
+        PyErr_Format(PyExc_TypeError,
+                     "cannot register %R: the task registry needs done()",
+                     task);
+        return NULL;
+    }
     if (Task_Check(state, task)) {
         // task is an asyncio.Task instance or subclass, use efficient
         // linked-list implementation.
@@ -4267,15 +4289,9 @@ _asyncio__register_eager_task_impl(PyObject *module, PyObject *task)
                         "_asyncio module state was cleared");
         return NULL;
     }
-    /* gh-91887: non_asyncio_eager_tasks is a WeakSet, so it is updated through
-       its own API. PySet_Add would raise SystemError on it, which is the path
-       every eager task that is not an _asyncio.Task takes. */
-    PyObject *res = PyObject_CallMethodOneArg(
-        state->non_asyncio_eager_tasks, &_Py_ID(add), task);
-    if (res == NULL) {
+    if (PySet_Add(state->non_asyncio_eager_tasks, task) < 0) {
         return NULL;
     }
-    Py_DECREF(res);
     Py_RETURN_NONE;
 }
 
@@ -4336,12 +4352,9 @@ _asyncio__unregister_eager_task_impl(PyObject *module, PyObject *task)
     if (state->non_asyncio_eager_tasks == NULL) {
         Py_RETURN_NONE;
     }
-    PyObject *res = PyObject_CallMethodOneArg(
-        state->non_asyncio_eager_tasks, &_Py_ID(discard), task);
-    if (res == NULL) {
+    if (PySet_Discard(state->non_asyncio_eager_tasks, task) < 0) {
         return NULL;
     }
-    Py_DECREF(res);
     Py_RETURN_NONE;
 }
 
@@ -4919,10 +4932,11 @@ module_init(asyncio_state *state)
         goto fail;
     }
 
-    /* gh-91887: weak, like non_asyncio_tasks, so a foreign eager task is not
-       pinned by module state and close() can release what the loop owns. */
-    state->non_asyncio_eager_tasks = PyObject_CallNoArgs(weak_set);
     Py_CLEAR(weak_set);
+    /* Strong, like it was before gh-91887: an eager task that is not an
+       _asyncio.Task is held by this set across its first step, and a set does
+       not require the object to be weak-referenceable. */
+    state->non_asyncio_eager_tasks = PySet_New(NULL);
     if (state->non_asyncio_eager_tasks == NULL) {
         goto fail;
     }

@@ -4541,6 +4541,104 @@ class ReportOnceTests(test_utils.TestCase):
         support.gc_collect()
         self.assertEqual(len(reported), 1, reported)
 
+    def test_pending_python_task_is_reported_once(self):
+        # gh-91887: the Python Task claims the report through the same single
+        # place the C Task uses, so close() and __del__ cannot both report it.
+        reported = []
+        loop = asyncio.new_event_loop()
+        loop.set_exception_handler(lambda l, ctx: reported.append(ctx['message']))
+
+        async def park():
+            await asyncio.sleep(100)
+
+        task = tasks._PyTask(park(), loop=loop)
+        loop.run_until_complete(asyncio.sleep(0))
+        loop.close()
+        self.assertEqual(len(reported), 1, reported)
+        self.assertIn('destroyed but it is pending', reported[0])
+
+        del task, loop
+        support.gc_collect()
+        self.assertEqual(len(reported), 1, reported)
+
+    def test_falsy_opt_out_is_honoured_at_close(self):
+        # The opt-out is read for truth, which is how the finalizer has always
+        # read it, so a value that is falsy without being False still suppresses
+        # the message.
+        reported = []
+        loop = asyncio.new_event_loop()
+        loop.set_exception_handler(lambda l, ctx: reported.append(ctx['task']))
+
+        async def park():
+            await asyncio.sleep(100)
+
+        quiet = tasks._PyTask(park(), loop=loop)
+        quiet._log_destroy_pending = 0
+        loop.run_until_complete(asyncio.sleep(0))
+        loop.close()
+        self.assertEqual(reported, [])
+        _close_coro(quiet)
+
+    def test_close_does_not_raise_when_the_release_fails(self):
+        # A loop whose attribute access raises for the private name cannot
+        # release its tasks. close() must not raise, as it did not before the
+        # loop owned tasks, and the executor shutdown must still happen.
+        base = asyncio.new_event_loop()
+        self.addCleanup(base.close)
+        loop_type = type(base)
+
+        class AngryLoop(loop_type):
+            def __getattr__(self, name):
+                if name == '_asyncio_tasks':
+                    raise RuntimeError('no registry for you')
+                return super().__getattribute__(name)
+
+        loop = AngryLoop()
+        self.addCleanup(loop.close)
+        executor = mock.Mock()
+        loop._default_executor = executor
+
+        loop.close()
+
+        executor.shutdown.assert_called_once_with(wait=False)
+        self.assertIsNone(loop._default_executor)
+        self.assertTrue(loop._executor_shutdown_called)
+
+    def test_both_registration_paths_agree(self):
+        # gh-91887: both registries report what is still pending at close(), so
+        # both paths accept and refuse the same objects.
+        class NoDone:
+            def __init__(self, loop):
+                self._loop = loop
+
+        class Duck:
+            def __init__(self, loop):
+                self._loop = loop
+
+            def done(self):
+                return False
+
+        if not hasattr(tasks, '_c_register_task'):
+            self.skipTest('needs the C accelerator')
+        loop = asyncio.new_event_loop()
+        self.addCleanup(loop.close)
+
+        for register in (tasks._py_register_task, tasks._c_register_task):
+            with self.assertRaises(TypeError):
+                register(NoDone(loop))
+
+        duck = Duck(loop)
+        tasks._py_register_task(duck)
+        try:
+            self.assertIn(duck, asyncio.all_tasks(loop))
+        finally:
+            tasks._py_unregister_task(duck)
+        tasks._c_register_task(duck)
+        try:
+            self.assertIn(duck, asyncio.all_tasks(loop))
+        finally:
+            tasks._c_unregister_task(duck)
+
 
 class CollectedLoopTests(test_utils.TestCase):
     # gh-91887: a pending task holds its loop strongly, so the only way a loop
@@ -4618,19 +4716,30 @@ class EagerRegistrationTests(test_utils.TestCase):
     # gh-91887: the eager set holds weak references, so registering a task that
     # is not an _asyncio.Task does not keep it alive.
 
-    def test_eager_registration_does_not_keep_a_foreign_task_alive(self):
-        class TaskLike:
-            pass
+    def test_eager_registration_holds_a_foreign_task_strongly(self):
+        # gh-91887: a task that is not an _asyncio.Task is held by the module
+        # across its first eager step, as it was before, and need not support
+        # weak references.
+        class NotWeakrefable:
+            __slots__ = ()
 
-        task = TaskLike()
-        ref = weakref.ref(task)
-        # The private Python path's own container, which is what the fallback
-        # build uses; the C path keeps a WeakSet in module state.
+            def done(self):
+                return False
+
+        task = NotWeakrefable()
+        # The Python path holds it in a plain set, which does not need the
+        # object to support weak references...
         tasks._py_register_eager_task(task)
-        self.assertIsNotNone(ref())
-        del task
-        support.gc_collect()
-        self.assertIsNone(ref())
+        try:
+            self.assertIn(task, tasks._eager_tasks)
+        finally:
+            tasks._py_unregister_eager_task(task)
+        self.assertNotIn(task, tasks._eager_tasks)
+        # ...and the C path accepts the same object, which it could not while
+        # its set was a WeakSet.
+        tasks._register_eager_task(task)
+        tasks._unregister_eager_task(task)
+
 
 
 class CloseReportTests(test_utils.TestCase):

@@ -682,17 +682,28 @@ class NonTaskEagerRegistrationTests(test_utils.TestCase):
         # Unregistering something that was never registered is a no-op.
         tasks._c_unregister_eager_task(obj)
 
-    def test_non_task_object_is_held_weakly(self):
+    def test_non_task_object_is_held_strongly(self):
         class Dummy:
-            pass
+            __slots__ = ('_loop',)
 
-        obj = Dummy()
+            def __init__(self, loop):
+                self._loop = loop
+
+            def done(self):
+                return False
+
+        loop = asyncio.new_event_loop()
+        self.addCleanup(loop.close)
+        obj = Dummy(loop)
+        # The object cannot be weak-referenced, so only a strong container can
+        # hold it across its first eager step.
+        self.assertRaises(TypeError, weakref.ref, obj)
         tasks._c_register_eager_task(obj)
-        ref = weakref.ref(obj)
-        del obj
-        gc.collect()
-        # A weak set must not keep a foreign eager task alive.
-        self.assertIsNone(ref())
+        try:
+            self.assertIn(obj, asyncio.all_tasks(loop))
+        finally:
+            tasks._c_unregister_eager_task(obj)
+        self.assertNotIn(obj, asyncio.all_tasks(loop))
 
 
 if __name__ == '__main__':
