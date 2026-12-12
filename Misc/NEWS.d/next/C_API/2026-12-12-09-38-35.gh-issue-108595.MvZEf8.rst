@@ -1,0 +1,5 @@
+:c:func:`PyType_FromMetaclass` and related functions
+now raise :exc:`TypeError` if the type would inherit a managed
+:attr:`~object.__dict__` from a base other than the best base,
+instead of creating a type that leads to invalid memory accesses.
+Set :c:macro:`Py_TPFLAGS_MANAGED_DICT` explicitly in this case.

@@ -388,10 +388,11 @@ make_immutable_type_with_base(PyObject *self, PyObject *base)
 static PyObject *
 make_type_with_base(PyObject *self, PyObject *base)
 {
-    assert(PyType_Check(base));
+    // base is a type or a tuple of types
+    assert(PyType_Check(base) || PyTuple_Check(base));
     PyType_Spec ImmutableSubclass_spec = {
         .name = "_testcapi.Subclass",
-        .basicsize = (int)((PyTypeObject*)base)->tp_basicsize,
+        .basicsize = PyType_Check(base) ? (int)((PyTypeObject*)base)->tp_basicsize : 0,
         .slots = empty_type_slots,
         .flags = Py_TPFLAGS_DEFAULT,
     };
