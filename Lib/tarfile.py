@@ -44,6 +44,7 @@ import time
 import struct
 import copy
 import re
+from collections import ChainMap
 lazy import warnings
 
 try:
@@ -977,9 +978,10 @@ class TarInfo(object):
         devminor = 'Device minor number.',
         offset = 'The tar header starts here.',
         offset_data = "The file's data starts here.",
-        pax_headers = ('A dictionary containing key-value pairs of an '
-                       'associated pax\n'
-                       'extended header.'),
+        _pax_headers = ('A dictionary containing key-value pairs of an '
+                        'associated pax\n'
+                        'extended header.'),
+        _pax_headers_shared = None,
         sparse = 'Sparse member information.',
         _sparse_structs = None,
         _link_target = None,
@@ -1007,7 +1009,42 @@ class TarInfo(object):
         self.offset_data = 0    # the file's data starts here
 
         self.sparse = None      # sparse member information
-        self.pax_headers = {}   # pax header information
+        self._pax_headers = {}  # pax header information
+        self._pax_headers_shared = False
+
+    @property
+    def pax_headers(self):
+        if self._pax_headers_shared:
+            self._pax_headers = dict(self._pax_headers)
+            self._pax_headers_shared = False
+        return self._pax_headers
+
+    @pax_headers.setter
+    def pax_headers(self, pax_headers):
+        self._pax_headers = pax_headers
+        self._pax_headers_shared = False
+
+    def __copy__(self):
+        cls = self.__class__
+        result = cls.__new__(cls)
+        for base in cls.__mro__:
+            slots = base.__dict__.get("__slots__", ())
+            if isinstance(slots, str):
+                slots = (slots,)
+            elif isinstance(slots, dict):
+                slots = slots.keys()
+            for slot in slots:
+                if slot in ("__dict__", "__weakref__", "__slots__",
+                            "_pax_headers", "_pax_headers_shared"):
+                    continue
+                try:
+                    setattr(result, slot, getattr(self, slot))
+                except AttributeError:
+                    pass
+        pax_headers = self.pax_headers
+        result._pax_headers = pax_headers
+        result._pax_headers_shared = False
+        return result
 
     @property
     def path(self):
@@ -1466,7 +1503,7 @@ class TarInfo(object):
 
         # Patch the TarInfo object with saved global
         # header information.
-        self._apply_pax_info(tarfile.pax_headers, tarfile.encoding, tarfile.errors)
+        self._apply_pax_info(tarfile._pax_headers, tarfile.encoding, tarfile.errors)
 
         # Remove redundant slashes from directories. This is to be consistent
         # with frombuf().
@@ -1541,9 +1578,9 @@ class TarInfo(object):
         # the following file (extended) or all following files
         # (global).
         if self.type == XGLTYPE:
-            pax_headers = tarfile.pax_headers
+            pax_headers = tarfile._pax_headers.copy()
         else:
-            pax_headers = tarfile.pax_headers.copy()
+            pax_headers = ChainMap({}, tarfile._pax_headers)
 
         # Parse pax header information. A record looks like that:
         # "%d %s=%s\n" % (length, keyword, value). length is the size
@@ -1615,6 +1652,12 @@ class TarInfo(object):
                         tarfile.errors)
 
             pax_headers[keyword] = value
+
+            if self.type == XGLTYPE:
+                tarfile.pax_headers[keyword] = value
+
+        if self.type == XGLTYPE:
+            tarfile._pax_headers = pax_headers
 
         # Fetch the next header.
         try:
@@ -1712,24 +1755,31 @@ class TarInfo(object):
         """Replace fields with supplemental information from a previous
            pax extended or global header.
         """
-        for keyword, value in pax_headers.items():
+        for keyword in ("GNU.sparse.name", "GNU.sparse.size",
+                        "GNU.sparse.realsize"):
+            if keyword not in pax_headers:
+                continue
+            value = pax_headers[keyword]
             if keyword == "GNU.sparse.name":
                 setattr(self, "path", value)
-            elif keyword == "GNU.sparse.size":
+            else:
                 setattr(self, "size", int(value))
-            elif keyword == "GNU.sparse.realsize":
-                setattr(self, "size", int(value))
-            elif keyword in PAX_FIELDS:
-                if keyword in PAX_NUMBER_FIELDS:
-                    try:
-                        value = PAX_NUMBER_FIELDS[keyword](value)
-                    except ValueError:
-                        value = 0
-                if keyword == "path":
-                    value = value.rstrip("/")
-                setattr(self, keyword, value)
 
-        self.pax_headers = pax_headers.copy()
+        for keyword in PAX_FIELDS:
+            if keyword not in pax_headers:
+                continue
+            value = pax_headers[keyword]
+            if keyword in PAX_NUMBER_FIELDS:
+                try:
+                    value = PAX_NUMBER_FIELDS[keyword](value)
+                except ValueError:
+                    value = 0
+            if keyword == "path":
+                value = value.rstrip("/")
+            setattr(self, keyword, value)
+
+        self._pax_headers = pax_headers
+        self._pax_headers_shared = True
 
     def _decode_pax_field(self, value, encoding, fallback_encoding, fallback_errors):
         """Decode a single field from a pax record.
@@ -1879,6 +1929,7 @@ class TarFile(object):
             self.pax_headers = pax_headers
         else:
             self.pax_headers = {}
+        self._pax_headers = self.pax_headers.copy()
 
         if debug is not None:
             self.debug = debug
