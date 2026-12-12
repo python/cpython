@@ -2120,7 +2120,7 @@ fail:
 }
 
 /* Same as _PyEvalFramePushAndInit but takes an args tuple and kwargs dict.
-   Steals references to func, callargs and kwargs.
+   Steals references to func, locals, callargs and kwargs.
 */
 _PyInterpreterFrame *
 _PyEvalFramePushAndInit_Ex(PyThreadState *tstate, _PyStackRef func,
@@ -2176,13 +2176,14 @@ _PyEvalFramePushAndInit_Ex(PyThreadState *tstate, _PyStackRef func,
     else if (nargs > 8) {
        PyMem_Free((void *)newargs);
     }
-    /* No need to decref func here because the reference has been stolen by
+    /* No need to decref func or locals here because the references have been stolen by
        _PyEvalFramePushAndInit.
     */
     Py_DECREF(callargs);
     Py_XDECREF(kwargs);
     return new_frame;
 error:
+    Py_XDECREF(locals);
     Py_DECREF(callargs);
     Py_XDECREF(kwargs);
     return NULL;
