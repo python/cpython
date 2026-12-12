@@ -270,10 +270,17 @@ class SuffixesV1(SchemaBase, schema=(1, 0)):
             bytecode=importlib.machinery.BYTECODE_SUFFIXES,
             #optimized_bytecode=importlib.machinery.OPTIMIZED_BYTECODE_SUFFIXES,
             #debug_bytecode=importlib.machinery.DEBUG_BYTECODE_SUFFIXES,
-            # TODO: Add dedicated from_sysconfig_vars(?) constructor, instead of
-            #       relying on from_interpreter to honor patched sysconfig vars.
-            extensions=cls._calculate_extension_suffixes(sysconfig.get_config_vars()),
-            #extensions=importlib.machinery.EXTENSION_SUFFIXES,
+            extensions=importlib.machinery.EXTENSION_SUFFIXES,
+        )
+
+    @classmethod
+    def from_data(cls, config_vars: dict[str, str]) -> SuffixesV1:
+        return cls(
+            source=importlib.machinery.SOURCE_SUFFIXES,
+            bytecode=importlib.machinery.BYTECODE_SUFFIXES,
+            #optimized_bytecode=importlib.machinery.OPTIMIZED_BYTECODE_SUFFIXES,
+            #debug_bytecode=importlib.machinery.DEBUG_BYTECODE_SUFFIXES,
+            extensions=cls._calculate_extension_suffixes(config_vars),
         )
 
     @classmethod
@@ -452,7 +459,7 @@ class BuildDetailsV1(SchemaBase, schema=(1, 0)):
             flags=tuple(config_vars['ABIFLAGS']),
         )
         data.libpython = LibpythonV1()
-        data.suffixes = SuffixesV1.from_interpreter()
+        data.suffixes = SuffixesV1.from_data(config_vars)
         data.c_api = CAPIV1(
             headers=INCLUDEPY,
         )
