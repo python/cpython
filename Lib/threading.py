@@ -1141,9 +1141,13 @@ class Thread:
             # Start joinable thread
             _start_joinable_thread(self._bootstrap, handle=self._os_thread_handle,
                                    daemon=self.daemon)
-        except Exception:
-            with _active_limbo_lock:
-                del _limbo[self]
+        except BaseException:
+            # If the OS thread was created before the exception (for example
+            # a KeyboardInterrupt as the call returns), the new thread removes
+            # itself from _limbo in _bootstrap_inner().
+            if not self._os_thread_handle.ident:
+                with _active_limbo_lock:
+                    del _limbo[self]
             raise
         self._started.wait()  # Will set ident and native_id
 
