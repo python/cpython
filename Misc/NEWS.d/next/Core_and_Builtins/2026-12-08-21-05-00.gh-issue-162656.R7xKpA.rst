@@ -1,0 +1,3 @@
+Fix a stack use-after-return crash in ``_interpchannels`` when a channel is
+closed while a receiver is still deserializing the item it popped and the
+sender's timeout expires.
