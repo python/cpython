@@ -4881,6 +4881,49 @@ class FinishedTaskTests(test_utils.TestCase):
         loop.run_until_complete(main())
 
 
+class FallbackContainerTests(test_utils.TestCase):
+    # gh-91887: with the accelerator present, _pending_tasks() and
+    # _release_loop_tasks() are the C hooks and they read the loop's own
+    # container, so a Python fallback container under the same name would be
+    # write-only: nothing would read it, close() would neither release nor
+    # report from it, and the loop attribute would pin the task for the loop's
+    # lifetime. It must therefore never be created beside the C one.
+
+    class Taskish:
+        def __init__(self, loop):
+            self._loop = loop
+
+        def done(self):
+            return False
+
+    def test_the_fallback_container_is_never_created_beside_the_c_one(self):
+        if not hasattr(tasks, '_register_py_task_c'):
+            self.skipTest('needs the C accelerator')
+
+        class FakeLoop:
+            pass
+
+        class Foreign:
+            pass
+
+        # The C side accepts the loop: it creates its own container under the
+        # private name, and the fallback must leave that alone.
+        loop = FakeLoop()
+        self.assertTrue(tasks._register_py_task_c(loop, self.Taskish(loop)))
+        self.assertIsNone(tasks._loop_task_registry(loop, create=True))
+        self.assertEqual(type(loop._asyncio_tasks).__name__, '_LoopTaskSet')
+
+        # The C side refuses the loop: the fallback must refuse it too rather
+        # than create a container no hook would ever read.
+        stuck = Foreign()
+        stuck._asyncio_tasks = object()
+        self.assertFalse(
+            tasks._register_py_task_c(stuck, self.Taskish(stuck)))
+        self.assertIsNone(tasks._loop_task_registry(stuck, create=True))
+        self.assertNotIsInstance(
+            stuck._asyncio_tasks, tasks._LoopTaskRegistry)
+
+
 class NoAcceleratorTests(test_utils.TestCase):
     # gh-91887: the fallback must have the same observable behaviour as the C
     # path, and the only way to know is to run it with the accelerator blocked.
