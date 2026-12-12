@@ -252,25 +252,38 @@ When the generator is resumed, the interpreter pushes its `_PyInterpreterFrame`
 onto the frame stack and resumes execution.
 See also the [generators](generators.md) section.
 
-<!--
-
 ## All sorts of variables
 
-The bytecode compiler determines the scope in which each variable name is defined,
-and generates instructions accordingly.  For example, loading a local variable
-onto the stack is done using `LOAD_FAST`, while loading a global is done using
-`LOAD_GLOBAL`.
-The key types of variables are:
+Why does the interpreter use three different instructions to load the
+three names in the return expression of `scale`?
 
-- fast locals: used in functions
-- (slow or regular) locals: used in classes and at the top level
-- globals and builtins: the compiler cannot distinguish between globals and
-builtins (though at runtime, the specializing interpreter can)
-- cells: used for nonlocal references
+```python
+def make_scaler(factor):
+    def scale(value):
+        return round(value * factor)
+    return scale
+```
 
-(TODO: Write the rest of this section. Alas, the author got distracted and won't have time to continue this for a while.)
+The [compiler](compiler.md) determines the scope of each name and uses
+it to [choose an instruction](../Python/codegen.c) to load the value
+onto the evaluation stack.
 
--->
+- `value` is a **fast local**.  The compiler knows which slot in the
+  [frame](frames.md) holds this argument.  `LOAD_FAST` and its variants,
+  such as `LOAD_FAST_BORROW`, read the slot directly.
+- `factor` is a **cell variable** in `make_scaler` and a **free variable**
+  in `scale`.  When `make_scaler` creates `scale`, it puts the cell for
+  `factor` in the closure of `scale`.  This lets `LOAD_DEREF` read the
+  current contents of the cell even after `make_scaler` returns.
+- `round` is an **implicit global**.  `LOAD_GLOBAL` looks in the function's
+  globals and then in the builtins.  If we define our own `round` in
+  the module, the next call to `scale` will use it instead of the builtin.
+
+Module and class bodies usually use `LOAD_NAME`.  It looks in the
+local namespace first, then in the globals and builtins.  For example, in
+a class body, `y = x` can read an `x` assigned earlier in the same class
+body.  If the class namespace has no `x`, the search continues in the
+module globals.
 
 <!--
 
