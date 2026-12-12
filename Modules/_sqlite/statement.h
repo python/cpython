@@ -28,14 +28,41 @@
 #include "connection.h"
 #include "sqlite3.h"
 
-typedef struct
+typedef struct pysqlite_Statement
 {
     PyObject_HEAD
     sqlite3_stmt* st;
     int is_dml;
+#ifdef Py_GIL_DISABLED
+    struct pysqlite_pending_stmts *pending;  // owned ref, shared with the connection
+    struct pysqlite_Statement *next_pending;
+    int on_reset_list;  // protected by pending->mutex
+#endif
 } pysqlite_Statement;
 
 pysqlite_Statement *pysqlite_statement_create(pysqlite_Connection *connection, PyObject *sql);
+
+#ifdef Py_GIL_DISABLED
+/* Statements waiting to be reset or finalized by a thread that is using the
+ * connection; see statement.c.  Shared by a connection and all of its
+ * statements, since a statement can outlive the connection object. */
+typedef struct pysqlite_pending_stmts
+{
+    Py_ssize_t refcnt;
+    PyMutex mutex;
+    int closed;                 // protected by mutex
+    int processing;             // protected by mutex; see statement.c
+    // Lists linked through next_pending, written with mutex held.
+    pysqlite_Statement *head;       // dead statements, to finalize
+    pysqlite_Statement *reset_head; // live statements (owned refs), to reset
+} pysqlite_pending_stmts;
+
+pysqlite_pending_stmts *pysqlite_pending_stmts_new(void);
+void pysqlite_pending_stmts_close(pysqlite_pending_stmts *pending,
+                                  sqlite3 *db);
+void pysqlite_pending_stmts_process(pysqlite_pending_stmts *pending);
+void pysqlite_statement_reset_later(pysqlite_Statement *stmt);
+#endif
 
 int pysqlite_statement_setup_types(PyObject *module);
 
