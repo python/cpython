@@ -80,18 +80,20 @@ visible by :func:`asyncio.all_tasks` and :func:`asyncio.current_task`:
 
    Call the function from a task constructor.
 
-   Registration gives the task's loop a strong reference to the task, which
-   it releases when the task finishes or when the loop is closed. The registry
-   is created on the loop's first registration and stored in the loop's
-   instance dictionary under the private name ``_asyncio_tasks``, so a loop
-   that accepts attributes needs no code change, and a loop whose
+   The loop holds a strong reference to an :class:`asyncio.Task` or an
+   instance of one of its subclasses, and releases it when the task finishes
+   or when the loop is closed. Any other task type goes to a module-level
+   weak set, exactly as it did before Python 3.16, in both the C and the
+   pure-Python implementations: the loop does not keep such a task alive, it
+   is not reported when the loop is closed, and the profiler does not see it.
+
+   The registry is created on the loop's first registration and stored in the
+   loop's instance dictionary under the private name ``_asyncio_tasks``, so a
+   loop that accepts attributes needs no code change. A loop whose
    ``__setattr__`` raises :exc:`AttributeError` is supported too, because the
    dictionary is written directly. A loop whose instances have no instance
-   dictionary at all (a loop with ``__slots__``, or a C loop) keeps working
-   through a module-level weak set: its tasks are neither kept alive by the
-   loop nor visible to the profiler, and the "Task was destroyed but it is
-   pending!" message for them is reported when a task is collected rather than
-   when the loop is closed.
+   dictionary at all (a loop with ``__slots__``, or a C loop) cannot hold the
+   registry, so its tasks go to the module-level weak set too.
 
 .. function:: _release_loop_tasks(loop)
 
@@ -103,6 +105,20 @@ visible by :func:`asyncio.all_tasks` and :func:`asyncio.current_task`:
    strongly held by the loop after it is closed and the "Task was destroyed
    but it is pending!" message is reported when each task is deallocated
    instead of when the loop is closed.
+
+   Report what it returns the way ``BaseEventLoop.close()`` does, claiming
+   each report so that deallocating the task does not report it again::
+
+      def close(self):
+          for task in asyncio.tasks._release_loop_tasks(self):
+              if not getattr(task, '_log_destroy_pending', True):
+                  continue
+              if task.done() or not asyncio.tasks._mark_task_reported(task):
+                  continue
+              self.call_exception_handler({
+                  'message': 'Task was destroyed but it is pending!',
+                  'task': task,
+              })
 
 .. function:: _unregister_task(task)
 

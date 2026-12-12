@@ -1225,11 +1225,32 @@ def _is_registrable(task):
     return callable(getattr(task, "done", None))
 
 
+def _is_loop_owned(task):
+    """Whether the loop's registry may hold this object.
+
+    gh-91887: the loop owns asyncio.Task and its subclasses. Every other task
+    type keeps the pre-3.16 behaviour - the module weak set, no strong
+    reference and no close-time report - in both builds. The C registry cannot
+    take such an object anyway, because its array is cast to TaskObj for the
+    profiler, so the pure-Python implementation has to refuse it too or the two
+    builds would disagree about the same call.
+    """
+    return isinstance(task, _loop_task_types)
+
+
 def _register_task(task):
     """Register an asyncio Task scheduled to run on an event loop."""
     if not _is_registrable(task):
         raise TypeError(
             f"cannot register {task!r}: the task registry needs done()")
+    if _register_py_task_c is None and not _is_loop_owned(task):
+        # Only reachable in the no-accelerator build: with the C module
+        # present this function is only ever called for the Python Task, and
+        # the module weak set written here is not the one the C all_tasks()
+        # reads. Here the Python all_tasks() is the one that runs, so the weak
+        # set is the right place for a task type the loop cannot own.
+        _scheduled_tasks.add(task)
+        return
     loop = futures._get_loop(task)
     if loop is not None and _register_py_task_c is not None:
         # gh-91887: the loop owns its tasks. The private Python path keeps its
@@ -1278,6 +1299,9 @@ def _swap_current_task(loop, task):
 
 def _unregister_task(task):
     """Unregister a completed, scheduled Task."""
+    if _unregister_py_task_c is None and not _is_loop_owned(task):
+        _scheduled_tasks.discard(task)
+        return
     loop = futures._get_loop(task)
     if loop is not None and _unregister_py_task_c is not None:
         # The C registry returns True only when it held the task. When it did
@@ -1330,3 +1354,9 @@ else:
     _c_leave_task = _leave_task
     _c_swap_current_task = _swap_current_task
     _c_all_tasks = all_tasks
+
+
+# gh-91887: the task types the loop's registry may hold: the C Task when the
+# accelerator is available and the Python one either way. Assigned here because
+# the import above rebinds ``Task``.
+_loop_task_types = (Task, _PyTask)

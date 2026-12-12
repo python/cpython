@@ -1249,14 +1249,19 @@ Introspection
    If *loop* is ``None``, :func:`get_running_loop` is used for getting
    current loop.
 
-   A loop that has been closed owns no tasks, so this returns an empty set for
-   it.
+   A loop that has been closed by :meth:`loop.close` owns no tasks, because
+   ``close()`` releases them, so this returns an empty set for it.
+
+   This is not true of every loop implementation. A loop that replaces
+   ``close()`` without calling ``asyncio.tasks._release_loop_tasks`` still
+   holds its unfinished tasks, and this returns them; a loop whose instances
+   cannot hold the registry tracks its tasks in a module-level weak set
+   instead, and this returns the ones that are still alive.
 
    .. versionadded:: 3.7
 
    .. versionchanged:: 3.16
-      Tasks are tracked per event loop rather than per thread, and a closed
-      loop reports nothing.
+      Tasks are tracked per event loop rather than per thread.
 
 
 .. function:: iscoroutine(obj)

@@ -78,9 +78,12 @@ Python 3.16: the loop owns a strong reference to every task it has not
 finished, and external introspection does not need to look up arbitrary
 attributes on the loop, because the interpreter chains the loops' task
 registries together and publishes their offsets in the ``AsyncioDebug``
-debug section. Third party event loop implementations such as `uvloop`
-are supported by the same mechanism: a loop that cannot hold the
-registry attribute falls back to the module's weak set.
+debug section. Third party event loop implementations are supported by the
+same mechanism: a loop that cannot hold the registry attribute falls back to
+the module's weak set. `uvloop`'s `Loop` is a Cython `cdef class` with no
+Python base class and no instance dictionary, so it gets no registry: its
+tasks stay in the module's weak set and its behaviour is unchanged, with no
+strong retention, no close-time report and no profiler visibility.
 
 ## Per-loop task registry
 
@@ -157,8 +160,9 @@ raises cannot leave the loop holding its tasks, and the executor shutdown runs
 either way. The report names each task the loop still owns, honours
 `_log_destroy_pending` as an opt-out by truth test, and claims the report
 through a per-task flag so deallocation does not repeat the message.
-Exceptions raised by a user's exception handler are not contained: they
-propagate out of `close()`, as they do everywhere else in asyncio. A loop
+An ordinary exception raised by a user's exception handler is contained by
+`call_exception_handler` and does not stop the remaining reports;
+`SystemExit` and `KeyboardInterrupt` propagate out of `close()`. A loop
 implementation that replaces `close()` must call the hook itself; a loop that
 does not keeps its tasks until they are otherwise released, and the message is
 reported when each task is deallocated.

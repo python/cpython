@@ -4930,7 +4930,9 @@ class NoAcceleratorTests(test_utils.TestCase):
     # It has to be a subprocess: asyncio imports _asyncio once, at import time.
 
     SCRIPT = """
+import gc
 import sys
+import weakref
 sys.modules['_asyncio'] = None
 import asyncio
 from asyncio import tasks
@@ -5006,6 +5008,18 @@ tasks._py_register_task(duck)
 assert duck in asyncio.all_tasks(loop), asyncio.all_tasks(loop)
 tasks._py_unregister_task(duck)
 assert duck not in asyncio.all_tasks(loop), asyncio.all_tasks(loop)
+
+# And it is not kept alive: the module weak set holds it weakly, so the last
+# reference going away collects it while the loop is still open, which is what
+# "the loop does not own a task type that is not an asyncio.Task" means.
+duck = Duck(loop)
+tasks._py_register_task(duck)
+assert duck in asyncio.all_tasks(loop), asyncio.all_tasks(loop)
+ref = weakref.ref(duck)
+del duck
+gc.collect()
+assert ref() is None, ref()
+assert asyncio.all_tasks(loop) == set(), asyncio.all_tasks(loop)
 loop.close()
 print('ok')
 """

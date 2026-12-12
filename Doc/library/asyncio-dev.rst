@@ -115,10 +115,6 @@ aforementioned :meth:`loop.run_in_executor` method can also be used
 with a :class:`concurrent.futures.ProcessPoolExecutor` to execute
 code in a different process.
 
-An event loop can be moved to another thread while it is not running,
-and it can then be run there. Using one event loop from two threads at
-the same time is not supported.
-
 The loop owns the tasks it has not finished: it holds a strong reference
 to each of them until the task completes or the loop is closed. A task
 that is only referenced by its loop therefore stays alive.
@@ -126,12 +122,14 @@ that is only referenced by its loop therefore stays alive.
 For a task on a :class:`asyncio.BaseEventLoop`, the
 "Task was destroyed but it is pending!" message is reported when the loop is
 closed and releases the task, rather than when the garbage collector happens
-to run. The report runs after the release, one task at a time, and a task or
-exception handler that raises does not stop the remaining reports. A loop
-implementation that
-replaces ``close()`` must call ``asyncio.tasks._release_loop_tasks`` from its
-own ``close()`` to get the same behaviour; without it the tasks stay strongly
-held and the message is reported when each task is deallocated.
+to run. The report runs after the release, one task at a time. An ordinary
+exception raised by the exception handler is contained by
+:meth:`loop.call_exception_handler` and does not stop the remaining reports;
+:exc:`SystemExit` and :exc:`KeyboardInterrupt` are not contained, and
+propagate out of ``close()``. A loop implementation that replaces ``close()``
+must call ``asyncio.tasks._release_loop_tasks`` from its own ``close()`` to
+get the same behaviour; without it the tasks stay strongly held and the
+message is reported when each task is deallocated.
 
 A loop whose instances cannot hold the registry attribute keeps the old
 behaviour: it holds no
