@@ -1477,7 +1477,8 @@ class ParseArgsCodeGen:
             raise ValueError("Slot methods cannot access their defining class.")
 
         if not parses_keywords:
-            self.declarations = '{base_type_ptr}'
+            if not self.self_parameter_converter.always_reject_kwargs:
+                self.declarations = '{base_type_ptr}'
             self.codegen.add_include('pycore_modsupport.h',
                                      '_PyArg_NoKeywords()')
             fields.insert(0, libclinic.normalize_snippet("""
@@ -1804,6 +1805,10 @@ class ParseArgsCodeGen:
             self.parse_pos_only()
         else:
             self.parse_general(clang)
+
+        if (self.self_parameter_converter.always_reject_kwargs
+                and 'METH_KEYWORDS' in self.flags):
+            fail("always_reject_kwargs is incompatible with keyword parameters")
 
         self.copy_includes()
         if self.is_new_or_init():
