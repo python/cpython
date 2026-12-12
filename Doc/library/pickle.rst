@@ -29,15 +29,7 @@ avoid confusion, the terms used here are "pickling" and "unpickling".
 
    The ``pickle`` module **is not secure**. Only unpickle data you trust.
 
-   It is possible to construct malicious pickle data which will **execute
-   arbitrary code during unpickling**. Never unpickle data that could have come
-   from an untrusted source, or that could have been tampered with.
-
-   Consider signing data with :mod:`hmac` if you need to ensure that it has not
-   been tampered with.
-
-   Safer serialization formats such as :mod:`json` may be more appropriate if
-   you are processing untrusted data. See :ref:`comparison-with-json`.
+   For more detail, read the :ref:`security considerations <pickle-security>`.
 
 
 Relationship to other Python modules
@@ -1077,42 +1069,63 @@ processes or systems.
 .. seealso:: :pep:`574` -- Pickle protocol 5 with out-of-band data
 
 
+.. _pickle-security:
+
+Security Considerations
+-----------------------
+
+:mod:`pickle` is not suitable for use with untrusted data.  Other data
+serialization formats, like JSON, encode data but do not encode instructions on
+how to load those data.  The pickle protocol, by contrast, includes code for the
+unpickler to run when reconstituting objects from their pickled format.
+
+Treat unpickling as executing arbitrary code.  A pickled object is a set of
+instructions -- a subroutine -- for reconstructing the original object.
+
+Only unpickle data from sources that you control, and ensure that your pickled
+data are not susceptible to tampering by malicious actors.  If you must use
+:mod:`pickle` in a context which you do not tightly control, consider signing
+data (for example, with :mod:`hmac`) or encrypting it.
+
+Prefer other serialization and deserialization libraries, like :mod:`json`, when
+you do not need the full capabilities of :mod:`pickle`.
+
 .. _pickle-restrict:
 
 Restricting Globals
--------------------
+^^^^^^^^^^^^^^^^^^^
 
 .. index::
    single: find_class() (pickle protocol)
 
 By default, unpickling will import any class or function that it finds in the
-pickle data.  For many applications, this behaviour is unacceptable as it
-permits the unpickler to import and invoke arbitrary code.  Just consider what
-this hand-crafted pickle data stream does when loaded::
+pickle data.  This allows for some trivial malicious data.  Consider what this
+payload does when loaded::
 
     >>> import pickle
     >>> pickle.loads(b"cos\nsystem\n(S'echo hello world'\ntR.")
     hello world
     0
 
-In this example, the unpickler imports the :func:`os.system` function and then
-apply the string argument "echo hello world".  Although this example is
-inoffensive, it is not difficult to imagine one that could damage your system.
+In this example, the unpickler imports the :func:`os.system` function and passes
+the string argument "echo hello world".  It is easy to imagine similar examples
+with harmful effects.
 
-For this reason, you may want to control what gets unpickled by customizing
-:meth:`Unpickler.find_class`.  Unlike its name suggests,
-:meth:`Unpickler.find_class` is called whenever a global (i.e., a class or
-a function) is requested.  Thus it is possible to either completely forbid
-globals or restrict them to a safe subset.
+You can gain some protection against these types of bad pickle payloads
+by customizing :meth:`Unpickler.find_class`.  Although its name suggests that
+it is only used for classes, :meth:`Unpickler.find_class` is called whenever
+a global is requested.  This makes it is possible to completely forbid globals
+or restrict them to a subset -- in effect, :meth:`Unpickler.find_class` allows
+us to implement a security sandbox.
 
-Here is an example of an unpickler allowing only few safe classes from the
+Here is an example of an unpickler allowing only few classes from the
 :mod:`builtins` module to be loaded::
 
    import builtins
    import io
    import pickle
 
-   safe_builtins = {
+   allowed_builtins = {
        'range',
        'complex',
        'set',
@@ -1123,8 +1136,8 @@ Here is an example of an unpickler allowing only few safe classes from the
    class RestrictedUnpickler(pickle.Unpickler):
 
        def find_class(self, module, name):
-           # Only allow safe classes from builtins.
-           if module == "builtins" and name in safe_builtins:
+           # Only allow specific classes from builtins.
+           if module == "builtins" and name in allowed_builtins:
                return getattr(builtins, name)
            # Forbid everything else.
            raise pickle.UnpicklingError("global '%s.%s' is forbidden" %
@@ -1153,10 +1166,10 @@ A sample usage of our unpickler working as intended::
 .. XXX Add note about how extension codes could evade our protection
    mechanism (e.g. cached classes do not invokes find_class()).
 
-As our examples shows, you have to be careful with what you allow to be
-unpickled.  Therefore if security is a concern, you may want to consider
-alternatives such as the marshalling API in :mod:`xmlrpc.client` or
-third-party solutions.
+Even with this extra layer of protection in place, it is best to assume that
+a malicious pickle data stream can find ways to execute arbitrary code.  The
+pickle protocol is not designed to be used with untrusted data, and sandboxing
+in Python is notoriously difficult.
 
 
 Performance
