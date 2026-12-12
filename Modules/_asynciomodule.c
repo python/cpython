@@ -2303,10 +2303,37 @@ loop_task_registry_dealloc(PyObject *op)
         }
         PyMutex_Unlock(&interp->asyncio_registries_lock);
     }
-    for (Py_ssize_t i = 0; i < registry->ntasks; i++) {
-        Py_DECREF(registry->tasks[i]);
+    /* Detach the array before releasing anything, the way
+       loop_task_registry_clear() does. A decref runs the task's finalizer, and a
+       finalizer that re-enters unregister_task() must not find the task still
+       in an array this loop is walking: it would swap-remove from that array
+       and decref the same task a second time. Nothing can observe the detached
+       array, because a registry is only deallocated once no reference to it
+       remains. The back-pointers are cleared too, so a task that somehow
+       outlives its registry cannot keep a pointer to freed memory. */
+    PyObject **tasks = registry->tasks;
+    Py_ssize_t ntasks = registry->ntasks;
+    registry->tasks = NULL;
+    registry->ntasks = 0;
+    registry->tasks_cap = 0;
+    registry->released = 1;
+    registry->version++;
+    for (Py_ssize_t i = 0; i < ntasks; i++) {
+        TaskObj *task = (TaskObj *)tasks[i];
+        task->task_registered = 0;
+        if (task->task_registry == registry) {
+            /* Never decref this registry from its own dealloc: with the
+               registry's refcount at zero no task can hold a reference to it,
+               so this is defensive, and decref'ing here would be a
+               use-after-free. */
+            task->task_registry = NULL;
+        }
+        else {
+            Py_CLEAR(task->task_registry);
+        }
+        Py_DECREF(task);
     }
-    PyMem_Free(registry->tasks);
+    PyMem_Free(tasks);
     Py_CLEAR(registry->py_tasks);
     Py_TYPE(op)->tp_free(op);
     Py_DECREF(tp);
