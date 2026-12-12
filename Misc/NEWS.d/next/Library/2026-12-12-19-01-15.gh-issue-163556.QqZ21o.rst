@@ -1,0 +1,4 @@
+Speed up :mod:`imaplib` response parsing: a line containing many quotation
+marks that are never closed made the parenthesis nesting scan quadratic in the
+length of the line, so a server could stall the client for minutes.  The scan
+is now linear.

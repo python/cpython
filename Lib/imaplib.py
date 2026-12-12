@@ -141,8 +141,44 @@ _quoted = re.compile(br'"(?:[^"\\]|\\.)*+"')
 
 def _paren_depth(data, depth=0):
     # Net parenthesis nesting of data, ignoring parentheses in quoted strings.
-    data = _quoted.sub(b'', data)
-    return depth + data.count(b'(') - data.count(b')')
+    #
+    # This is done by hand rather than with _quoted.sub(): a line holding many
+    # quotes that are never closed makes the regex engine restart the quoted
+    # string match at every quote and rescan the rest of the line each time,
+    # which is quadratic in the length of the line.  A server chooses the
+    # length of that line, so the scan has to be linear no matter what it
+    # sends.
+    if b'"' not in data:
+        return depth + data.count(b'(') - data.count(b')')
+    n = len(data)
+    i = 0
+    while i < n:
+        c = data[i]
+        if c == 0x22:                   # '"'
+            j = i + 1
+            while j < n:
+                if data[j] == 0x5c:     # '\\'
+                    j += 2
+                elif data[j] == 0x22:
+                    j += 1
+                    break
+                else:
+                    j += 1
+            else:
+                # Unterminated quote: it is not a quoted string, so the rest
+                # of the line counts as ordinary text.
+                depth += data.count(b'(', i) - data.count(b')', i)
+                break
+            i = j
+        elif c == 0x28:                 # '('
+            depth += 1
+            i += 1
+        elif c == 0x29:                 # ')'
+            depth -= 1
+            i += 1
+        else:
+            i += 1
+    return depth
 
 
 def _seq_number(n):

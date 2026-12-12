@@ -124,6 +124,28 @@ class TestImaplib(unittest.TestCase):
             imaplib.Internaldate2tuple(
                 b'25 (INTERNALDATE "02-Apr-2000 03:30:00 +0000")'))
 
+    def test_paren_depth(self):
+        paren_depth = imaplib._paren_depth
+        self.assertEqual(paren_depth(b''), 0)
+        self.assertEqual(paren_depth(b'(('), 2)
+        self.assertEqual(paren_depth(b'(( "(" ))'), 0)
+        self.assertEqual(paren_depth(b'"a\\"(b" )'), -1)
+        # An unclosed quote is not a quoted string, so what follows it
+        # counts as ordinary text.
+        self.assertEqual(paren_depth(b'"unclosed(('), 2)
+        self.assertEqual(paren_depth(b'"(("', depth=5), 5)
+
+    def test_paren_depth_many_unclosed_quotes(self):
+        # gh-163556: every quote that never closes used to make the quoted
+        # string match rescan the rest of the line, so a line of them took
+        # minutes.  The server chooses the line, so the scan must be linear
+        # in its length.
+        line = b'"\\' * 65536
+        t0 = time.perf_counter()
+        self.assertEqual(imaplib._paren_depth(line), 0)
+        elapsed = time.perf_counter() - t0
+        self.assertLess(elapsed, 2.0, f'_paren_depth took {elapsed:.1f}s')
+
     def timevalues(self):
         return [2000000000, 2000000000.0, time.localtime(2000000000),
                 (2033, 5, 18, 5, 33, 20, -1, -1, -1),
