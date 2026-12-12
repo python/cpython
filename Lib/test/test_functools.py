@@ -610,6 +610,28 @@ class TestPartial:
         expected = ("new_function", ("new_arg",), {"new_keyword": None})
         self.assertEqual(result, expected)
 
+    def test_keywords_mutated_during_call(self):
+        # Keywords cleared by the callee.
+        class ClearingKey:
+            def __call__(self, item):
+                sort_by_key.keywords.clear()
+                return item
+
+        sort_by_key = self.partial(sorted, key=ClearingKey())
+        self.assertEqual(sort_by_key([3, 2, 1]), [1, 2, 3])
+
+        # Keywords cleared while merging the call's keywords: whether
+        # the call still sees them differs between implementations.
+        class ClearingName(str):
+            def __hash__(self):
+                return hash('a')
+            def __eq__(self, other):
+                collect_values.keywords.clear()
+                return False
+
+        collect_values = self.partial(lambda **kwargs: sorted(kwargs.values()), a=1)
+        collect_values(**{ClearingName('b'): 2})
+
 @unittest.skipUnless(c_functools, 'requires the C _functools module')
 class TestPartialC(TestPartial, unittest.TestCase):
     if c_functools:

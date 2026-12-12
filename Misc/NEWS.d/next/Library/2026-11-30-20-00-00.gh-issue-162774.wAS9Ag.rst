@@ -1,0 +1,2 @@
+Fix a crash when a :class:`functools.partial` object's
+:attr:`~functools.partial.keywords` are modified during a call.
