@@ -1,0 +1,2 @@
+Reject :class:`~concurrent.futures.InterpreterPoolExecutor` in
+:meth:`asyncio.loop.set_default_executor`
