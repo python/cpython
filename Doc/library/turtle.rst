@@ -496,8 +496,9 @@ Move and draw
    of the turtle; *extent*, an angle, determines which part of the circle is
    drawn. If *extent* is not given, draw the entire circle. If *extent* is
    not a full circle, one endpoint of the arc is the current pen position.
-   Draw the arc in the counterclockwise direction if *radius* is positive,
-   otherwise in the clockwise direction. Finally, the turtle's heading is
+   Draw the arc in the counterclockwise direction if *radius* and *extent*
+   have the same sign, otherwise in the clockwise direction. Finally, the
+   turtle's heading is
    changed by *extent*.
 
    As the circle is approximated by an inscribed regular polygon, *steps*
