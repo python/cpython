@@ -533,6 +533,52 @@ class HeaderTests(TestCase):
             response = conn.getresponse()
             self.assertEqual(response.read(), chunked_expected)
 
+    def test_inconsistent_content_lengths_refused(self):
+        for header in [
+                b"content-length: 66",
+                b"Content-length:\t\t4",
+                b"Content-Length:\t600 ",
+        ]:
+            with self.subTest(header=header):
+                body = (
+                    b"HTTP/1.1 200 OK\r\n"
+                    + b"Content-Length: 6\r\n"
+                    + header
+                    + b"\r\n\r\nbody\r\n"
+                )
+                conn = client.HTTPConnection("example.com")
+                conn.sock = FakeSocket(body)
+                conn.request("GET", "/")
+                with self.assertRaisesRegex(
+                    client.HTTPException,
+                    f"got conflicting Content-Length values",
+                ):
+                    conn.getresponse()
+
+    def test_redundant_content_lengths_accepted(self):
+        for header in [
+                b"content-length: 6",
+                b"Content-length:\t\t6",
+                b"Content-Length:\t6 ",
+                b"Content-Length: 6,\t 6\t",
+        ]:
+            with self.subTest(header=header):
+                body = (
+                    b"HTTP/1.1 200 OK\r\n"
+                    + b"Content-Length: 6\r\n"
+                    + header
+                    + b"\r\n\r\nbody\r\n"
+                )
+                conn = client.HTTPConnection("example.com")
+                conn.sock = FakeSocket(body)
+                conn.request("GET", "/")
+                with conn.getresponse() as response:
+                    actual = response.getheader("content-length")
+                    expected = f"6, {header[16:].decode('ascii').lstrip(' \t')}"
+                    self.assertEqual(actual, expected)
+                    self.assertEqual(response.read(), b"body\r\n")
+
+
 class HttpMethodTests(TestCase):
     def test_invalid_method_names(self):
         methods = (
