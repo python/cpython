@@ -2885,6 +2885,27 @@ class TestModule(unittest.TestCase):
             self, imaplib, "__version__", remove=(3, 20),
         )
 
+    def test_parse_flags(self):
+        self.assertEqual(imaplib.ParseFlags(b'1 (FLAGS (\\Seen \\Draft))'),
+                         (b'\\Seen', b'\\Draft'))
+        self.assertEqual(imaplib.ParseFlags(b'1 (FLAGS ())'), ())
+        # the last flags list of the first line wins
+        self.assertEqual(imaplib.ParseFlags(b'FLAGS (\\Seen) FLAGS (\\Draft)'),
+                         (b'\\Draft',))
+        # a list must start on the first line, but it may span lines
+        self.assertEqual(imaplib.ParseFlags(b'1 (\nFLAGS (\\Seen))'), ())
+        self.assertEqual(imaplib.ParseFlags(b'1 (FLAGS (\n\\Seen))'), (b'\\Seen',))
+        # an unclosed list is not a list
+        self.assertEqual(imaplib.ParseFlags(b'1 (FLAGS (\\Seen'), ())
+        self.assertEqual(imaplib.ParseFlags(b'1 (BODY[] {12}'), ())
+        self.assertEqual(imaplib.ParseFlags(b''), ())
+
+    def test_parse_flags_many_unclosed_lists(self):
+        # gh-163557: this used to take quadratic time, which made a single
+        # FETCH response able to hold the GIL for minutes.
+        resp = b'1 (' + b'FLAGS (' * 5000
+        self.assertEqual(imaplib.ParseFlags(resp), ())
+
 
 if __name__ == "__main__":
     unittest.main()

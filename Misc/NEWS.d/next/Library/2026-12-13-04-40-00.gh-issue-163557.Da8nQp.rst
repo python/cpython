@@ -1,0 +1,2 @@
+:func:`imaplib.ParseFlags` no longer takes quadratic time on a response that
+contains many unclosed ``FLAGS (`` sequences.

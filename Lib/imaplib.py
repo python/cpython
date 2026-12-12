@@ -106,6 +106,9 @@ Commands = {
 
 Continuation = re.compile(br'\+( (?P<data>.*))?')
 Flags = re.compile(br'.*FLAGS \((?P<flags>[^\)]*)\)')
+# Same flags list as ``Flags`` matches, without the leading ``.*``: it is
+# applied at the position ``ParseFlags()`` finds the last "FLAGS (" in.
+FlagsList = re.compile(br'FLAGS \((?P<flags>[^\)]*)\)')
 InternalDate = re.compile(br'.*INTERNALDATE "'
         br'(?P<day>[ 0123][0-9])-(?P<mon>[A-Z][a-z][a-z])-(?P<year>[0-9][0-9][0-9][0-9])'
         br' (?P<hour>[0-9][0-9]):(?P<min>[0-9][0-9]):(?P<sec>[0-9][0-9])'
@@ -2247,7 +2250,23 @@ def ParseFlags(resp):
 
     """Convert IMAP4 flags response to python tuple."""
 
-    mo = Flags.match(resp)
+    # The greedy ``.*`` of ``Flags`` backtracks over every "FLAGS (" of a
+    # response that never closes one, and each attempt rescans the rest of the
+    # response, so the match is quadratic in the length of the response. The
+    # same result is found by locating the candidates by hand: the list must
+    # start on the first line (``.`` does not match a newline) and it must be
+    # closed by a ``)``, so the last "FLAGS (" before both the first newline
+    # and the last ")" is the one ``Flags`` would have settled on.
+    line_end = resp.find(b'\n')
+    if line_end == -1:
+        line_end = len(resp)
+    end = resp.rfind(b')')
+    if end == -1:
+        return ()
+    start = resp.rfind(b'FLAGS (', 0, min(line_end, end))
+    if start == -1:
+        return ()
+    mo = FlagsList.match(resp, start, end + 1)
     if not mo:
         return ()
 
