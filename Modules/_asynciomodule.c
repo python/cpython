@@ -2520,23 +2520,47 @@ release_registry(LoopTaskSetObject *registry)
     PyObject *py_tasks = registry->py_tasks;
     registry->py_tasks = NULL;
     PyMutex_Unlock(&registry->lock);
-    for (Py_ssize_t i = 0; i < ntasks; i++) {
-        /* The registry's reference moves to the returned list, which the caller
-           drops once it has reported the tasks. */
-        if (PyList_Append(pending, tasks[i]) < 0) {
+    /* The returned list is allocated at its final size, so moving a task into
+       it cannot fail: an append that failed used to drop the task's reference
+       and leave it in no list at all, which lost the report close() owes it.
+       The registry's reference moves into the list, which the caller drops once
+       it has reported the tasks. */
+    Py_ssize_t npy = 0;
+    if (py_tasks != NULL) {
+        Py_BEGIN_CRITICAL_SECTION(py_tasks);
+        npy = PyList_GET_SIZE(py_tasks);
+        Py_END_CRITICAL_SECTION();
+    }
+    PyObject *released = PyList_New(ntasks + npy);
+    if (released == NULL) {
+        /* Out of memory is the one case where the list cannot be built. The
+           tasks are still dropped here, and each one reports from its own
+           finalizer, so nothing is lost even then. */
+        PyErr_Clear();
+        for (Py_ssize_t i = 0; i < ntasks; i++) {
             Py_DECREF(tasks[i]);
-            PyErr_Clear();
-            continue;
         }
-        Py_DECREF(tasks[i]);
+    }
+    else {
+        for (Py_ssize_t i = 0; i < ntasks; i++) {
+            PyList_SET_ITEM(released, i, tasks[i]);
+        }
+        if (py_tasks != NULL) {
+            Py_BEGIN_CRITICAL_SECTION(py_tasks);
+            for (Py_ssize_t i = 0; i < PyList_GET_SIZE(py_tasks); i++) {
+                PyList_SET_ITEM(released, ntasks + i,
+                                Py_NewRef(PyList_GET_ITEM(py_tasks, i)));
+            }
+            Py_END_CRITICAL_SECTION();
+        }
     }
     PyMem_Free(tasks);
-    if (py_tasks != NULL) {
-        if (PyList_Extend(pending, py_tasks) < 0) {
-            PyErr_Clear();
-        }
-        Py_DECREF(py_tasks);
+    Py_XDECREF(py_tasks);
+    Py_DECREF(pending);
+    if (released == NULL) {
+        Py_RETURN_NONE;
     }
+    pending = released;
     PyInterpreterState *interp = _PyInterpreterState_GET();
     PyMutex_Lock(&interp->asyncio_registries_lock);
     if (registry->node.next != NULL) {
