@@ -58,6 +58,33 @@ class BaseTest(unittest.TestCase):
         super().tearDown()
 
 
+class RunnerCloseTests(BaseTest):
+
+    def test_a_raising_loop_close_still_closes_the_runner(self):
+        # gh-91887: close() runs inside asyncio.run()'s finally, so a loop whose
+        # own close() raises must still leave the Runner CLOSED: a second
+        # close() is then the documented no-op, not a second failure.
+        loop = self.new_loop()
+        runner = asyncio.Runner(loop_factory=lambda: loop)
+        runner._lazy_init()
+        real_close = loop.close
+
+        def bad_close():
+            raise RuntimeError('close boom')
+
+        loop.close = bad_close
+        try:
+            with self.assertRaises(RuntimeError):
+                runner.close()
+            self.assertIs(runner._state, asyncio.runners._State.CLOSED)
+            self.assertIsNone(runner._loop)
+            runner.close()
+        finally:
+            loop.close = real_close
+            if not loop.is_closed():
+                loop.close()
+
+
 class RunTests(BaseTest):
 
     def test_asyncio_run_return(self):
