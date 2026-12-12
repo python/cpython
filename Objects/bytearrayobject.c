@@ -251,7 +251,7 @@ bytearray_resize_storage(PyByteArrayObject *self,
         self->ob_start = self->ob_bytes;
     }
 
-    if (_PyBytes_ResizeKeepOnError(&self->ob_bytes_object, alloc) < 0) {
+    if (_PyBytes_ResizeStorage(&self->ob_bytes_object, alloc) < 0) {
         if (old_start != self->ob_bytes && new_size < size) {
             // Move remaining bytes
             Py_ssize_t moved = new_size;
@@ -293,8 +293,7 @@ bytearray_resize_unchecked(PyByteArrayObject *obj, Py_ssize_t requested_size)
 
     /* Resize to 0 resets to empty bytes (see issue #153419). */
     if (requested_size == 0) {
-        Py_SETREF(obj->ob_bytes_object,
-                   Py_GetConstant(Py_CONSTANT_EMPTY_BYTES));
+        _PyBytes_ResetStorage(&obj->ob_bytes_object);
         bytearray_reinit_from_bytes(obj, 0);
         return 0;
     }

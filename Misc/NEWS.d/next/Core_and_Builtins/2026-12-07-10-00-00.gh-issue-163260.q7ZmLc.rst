@@ -1,0 +1,3 @@
+Fix a crash in the :term:`free-threaded build` when several threads resize the
+same :class:`bytearray` at the same time, for example with slice assignment or
+:meth:`bytearray.clear`.
