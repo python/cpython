@@ -37,66 +37,7 @@ avoid confusion, the terms used here are "pickling" and "unpickling".
    been tampered with.
 
    Safer serialization formats such as :mod:`json` may be more appropriate if
-   you are processing untrusted data. See :ref:`comparison-with-json`.
-
-
-Relationship to other Python modules
-------------------------------------
-
-Comparison with ``marshal``
-^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-Python has a more primitive serialization module called :mod:`marshal`, but in
-general :mod:`!pickle` should always be the preferred way to serialize Python
-objects.  :mod:`marshal` exists primarily to support Python's :file:`.pyc`
-files.
-
-The :mod:`!pickle` module differs from :mod:`marshal` in several significant ways:
-
-* :mod:`marshal` cannot be used to serialize user-defined classes and their
-  instances.  :mod:`!pickle` can save and restore class instances transparently,
-  however the class definition must be importable and live in the same module as
-  when the object was pickled.
-
-* The :mod:`marshal` serialization format is not guaranteed to be portable
-  across Python versions.  Because its primary job in life is to support
-  :file:`.pyc` files, the Python implementers reserve the right to change the
-  serialization format in non-backwards compatible ways should the need arise.
-  The :mod:`!pickle` serialization format is guaranteed to be backwards compatible
-  across Python releases provided a compatible pickle protocol is chosen and
-  pickling and unpickling code deals with Python 2 to Python 3 type differences
-  if your data is crossing that unique breaking change language boundary.
-
-
-.. _comparison-with-json:
-
-Comparison with ``json``
-^^^^^^^^^^^^^^^^^^^^^^^^
-
-There are fundamental differences between the pickle protocols and
-`JSON (JavaScript Object Notation) <https://json.org>`_:
-
-* JSON is a text serialization format (it outputs unicode text, although
-  most of the time it is then encoded to ``utf-8``), while pickle is
-  a binary serialization format;
-
-* JSON is human-readable, while pickle is not;
-
-* JSON is interoperable and widely used outside of the Python ecosystem,
-  while pickle is Python-specific;
-
-* JSON, by default, can only represent a subset of the Python built-in
-  types, and no custom classes; pickle can represent an extremely large
-  number of Python types (many of them automatically, by clever usage
-  of Python's introspection facilities; complex cases can be tackled by
-  implementing :ref:`specific object APIs <pickle-inst>`);
-
-* Unlike pickle, deserializing untrusted JSON does not in itself create an
-  arbitrary code execution vulnerability.
-
-.. seealso::
-   The :mod:`json` module: a standard library module allowing JSON
-   serialization and deserialization.
+   you are processing untrusted data.
 
 
 .. _pickle-protocols:

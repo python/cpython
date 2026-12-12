@@ -20,17 +20,14 @@ rarely does). [#]_
 
 This is not a general "persistence" module.  For general persistence and
 transfer of Python objects through RPC calls, see the modules :mod:`pickle` and
-:mod:`shelve`.  The :mod:`!marshal` module exists mainly to support reading and
-writing the "pseudo-compiled" code for Python modules of :file:`.pyc` files.
-Therefore, the Python maintainers reserve the right to modify the marshal format
-in backward incompatible ways should the need arise.
+:mod:`shelve`.  Read the :ref:`comparison with pickle <marshal-compare-pickle>`
+for more detail.
+
+The Python maintainers reserve the right to modify the marshal format
+in backward incompatible ways.
 The format of code objects is not compatible between Python versions,
 even if the version of the format is the same.
 De-serializing a code object in the incorrect Python version has undefined behavior.
-If you're serializing and
-de-serializing Python objects, use the :mod:`pickle` module instead -- the
-performance is comparable, version independence is guaranteed, and pickle
-supports a substantially wider range of objects than marshal.
 
 .. warning::
 
@@ -181,6 +178,26 @@ In addition, the following constants are defined:
    ------- --------------- ----------------------------------------------------
    6       Python 3.15     Support for :class:`frozendict` objects
    ======= =============== ====================================================
+
+
+.. _marshal-compare-pickle:
+
+Comparison with ``pickle``
+--------------------------
+
+Although :mod:`pickle` appears to be very similar to :mod:`!marshal`, it serves
+a different audience and set of needs.
+
+* Unlike :mod:`!marshal`'s restricted set of supported datatypes, :mod:`!pickle`
+  can be customized to support any user-defined types.
+
+* :mod:`!pickle` is produces and consumes data in a format which is independent
+  from Python versions, whereas :mod:`!marshal`'s data is specific to the
+  interpreter version.
+
+* :mod:`!pickle` is aims to be a complete and extensible tool for users of
+  Python, whereas :mod:`!marshal` is intended to be narrow and support only
+  limited use cases.
 
 
 .. rubric:: Footnotes
