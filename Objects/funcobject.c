@@ -259,9 +259,7 @@ The Tier 1 specializer generates CALL variants that can be invalidated
 by changes to critical function attributes:
 
 - __code__
-- __defaults__
-- __kwdefaults__
-- __closure__
+- vectorcall
 
 For this purpose function objects have a 32-bit func_version member
 that the specializer writes to the specialized instruction's inline
@@ -416,7 +414,7 @@ PyFunction_GetDefaults(PyObject *op)
         PyErr_BadInternalCall();
         return NULL;
     }
-    return ((PyFunctionObject *) op) -> func_defaults;
+    return PyFunction_GET_DEFAULTS(op);
 }
 
 int
@@ -437,13 +435,9 @@ PyFunction_SetDefaults(PyObject *op, PyObject *defaults)
     }
     PyFunctionObject *func = (PyFunctionObject *)op;
     handle_func_event(PyFunction_EVENT_MODIFY_DEFAULTS, func, defaults);
-    PyInterpreterState *interp = _PyInterpreterState_GET();
-    _PyEval_StopTheWorld(interp);
-    func_clear_version(interp, func);
-    PyObject *old_defaults = func->func_defaults;
-    func->func_defaults = defaults;
-    _PyEval_StartTheWorld(interp);
-    Py_XDECREF(old_defaults);
+    Py_BEGIN_CRITICAL_SECTION(func);
+    _PyObject_XSetRefDelayed(&func->func_defaults, defaults);
+    Py_END_CRITICAL_SECTION();
     return 0;
 }
 
@@ -465,7 +459,7 @@ PyFunction_GetKwDefaults(PyObject *op)
         PyErr_BadInternalCall();
         return NULL;
     }
-    return ((PyFunctionObject *) op) -> func_kwdefaults;
+    return PyFunction_GET_KW_DEFAULTS(op);
 }
 
 int
@@ -487,13 +481,9 @@ PyFunction_SetKwDefaults(PyObject *op, PyObject *defaults)
     }
     PyFunctionObject *func = (PyFunctionObject *)op;
     handle_func_event(PyFunction_EVENT_MODIFY_KWDEFAULTS, func, defaults);
-    PyInterpreterState *interp = _PyInterpreterState_GET();
-    _PyEval_StopTheWorld(interp);
-    func_clear_version(interp, func);
-    PyObject *old_kwdefaults = func->func_kwdefaults;
-    func->func_kwdefaults = defaults;
-    _PyEval_StartTheWorld(interp);
-    Py_XDECREF(old_kwdefaults);
+    Py_BEGIN_CRITICAL_SECTION(func);
+    _PyObject_XSetRefDelayed(&func->func_kwdefaults, defaults);
+    Py_END_CRITICAL_SECTION();
     return 0;
 }
 
@@ -504,7 +494,7 @@ PyFunction_GetClosure(PyObject *op)
         PyErr_BadInternalCall();
         return NULL;
     }
-    return ((PyFunctionObject *) op) -> func_closure;
+    return PyFunction_GET_CLOSURE(op);
 }
 
 int
@@ -526,13 +516,9 @@ PyFunction_SetClosure(PyObject *op, PyObject *closure)
         return -1;
     }
     PyFunctionObject *func = (PyFunctionObject *)op;
-    PyInterpreterState *interp = _PyInterpreterState_GET();
-    _PyEval_StopTheWorld(interp);
-    func_clear_version(interp, func);
-    PyObject *old_closure = func->func_closure;
-    func->func_closure = closure;
-    _PyEval_StartTheWorld(interp);
-    Py_XDECREF(old_closure);
+    Py_BEGIN_CRITICAL_SECTION(func);
+    _PyObject_XSetRefDelayed(&func->func_closure, closure);
+    Py_END_CRITICAL_SECTION();
     return 0;
 }
 
@@ -707,8 +693,8 @@ func_set_code(PyObject *self, PyObject *value, void *Py_UNUSED(ignored))
     }
 
     int nfree = ((PyCodeObject *)value)->co_nfreevars;
-    Py_ssize_t nclosure = (op->func_closure == NULL ? 0 :
-                                        PyTuple_GET_SIZE(op->func_closure));
+    PyObject *closure = PyFunction_GET_CLOSURE(op);
+    Py_ssize_t nclosure = (closure == NULL ? 0 : PyTuple_GET_SIZE(closure));
     if (nclosure != nfree) {
         PyObject *name = FT_ATOMIC_LOAD_PTR_ACQUIRE(op->func_name);
         PyErr_Format(PyExc_ValueError,
@@ -844,10 +830,11 @@ func_get_defaults(PyObject *self, void *Py_UNUSED(ignored))
     if (PySys_Audit("object.__getattr__", "Os", op, "__defaults__") < 0) {
         return NULL;
     }
-    if (op->func_defaults == NULL) {
+    PyObject *defaults = PyFunction_GET_DEFAULTS(op);
+    if (defaults == NULL) {
         Py_RETURN_NONE;
     }
-    return Py_NewRef(op->func_defaults);
+    return Py_NewRef(defaults);
 }
 
 static int
@@ -874,13 +861,9 @@ func_set_defaults(PyObject *self, PyObject *value, void *Py_UNUSED(ignored))
     }
 
     handle_func_event(PyFunction_EVENT_MODIFY_DEFAULTS, op, value);
-    PyInterpreterState *interp = _PyInterpreterState_GET();
-    _PyEval_StopTheWorld(interp);
-    func_clear_version(interp, op);
-    PyObject *old_defaults = op->func_defaults;
-    op->func_defaults = Py_XNewRef(value);
-    _PyEval_StartTheWorld(interp);
-    Py_XDECREF(old_defaults);
+    Py_BEGIN_CRITICAL_SECTION(op);
+    _PyObject_XSetRefDelayed(&op->func_defaults, Py_XNewRef(value));
+    Py_END_CRITICAL_SECTION();
     return 0;
 }
 
@@ -892,10 +875,11 @@ func_get_kwdefaults(PyObject *self, void *Py_UNUSED(ignored))
                     op, "__kwdefaults__") < 0) {
         return NULL;
     }
-    if (op->func_kwdefaults == NULL) {
+    PyObject *kwdefaults = PyFunction_GET_KW_DEFAULTS(op);
+    if (kwdefaults == NULL) {
         Py_RETURN_NONE;
     }
-    return Py_NewRef(op->func_kwdefaults);
+    return Py_NewRef(kwdefaults);
 }
 
 static int
@@ -920,15 +904,10 @@ func_set_kwdefaults(PyObject *self, PyObject *value, void *Py_UNUSED(ignored))
                            op, "__kwdefaults__") < 0) {
         return -1;
     }
-
     handle_func_event(PyFunction_EVENT_MODIFY_KWDEFAULTS, op, value);
-    PyInterpreterState *interp = _PyInterpreterState_GET();
-    _PyEval_StopTheWorld(interp);
-    func_clear_version(interp, op);
-    PyObject *old_kwdefaults = op->func_kwdefaults;
-    op->func_kwdefaults = Py_XNewRef(value);
-    _PyEval_StartTheWorld(interp);
-    Py_XDECREF(old_kwdefaults);
+    Py_BEGIN_CRITICAL_SECTION(op);
+    _PyObject_XSetRefDelayed(&op->func_kwdefaults, Py_XNewRef(value));
+    Py_END_CRITICAL_SECTION();
     return 0;
 }
 

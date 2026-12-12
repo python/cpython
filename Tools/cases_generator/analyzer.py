@@ -534,6 +534,7 @@ NON_ESCAPING_FUNCTIONS = (
     "PyException_GetTraceback",
     "PyFloat_AS_DOUBLE",
     "PyFloat_FromDouble",
+    "PyFunction_GET_CLOSURE",
     "PyFunction_GET_CODE",
     "PyFunction_GET_GLOBALS",
     "PyList_GET_ITEM",
