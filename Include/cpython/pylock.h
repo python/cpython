@@ -25,11 +25,12 @@ extern "C" {
 //
 // The contents of the PyMutex are not part of the public API, but are
 // described to aid in understanding the implementation and debugging. Only
-// the two least significant bits are used. The remaining bits are always zero:
-// 0b00: unlocked
-// 0b01: locked
-// 0b10: unlocked and has parked threads
-// 0b11: locked and has parked threads
+// the two least significant bits and the fourth bit are used. The remaining
+// bits are always zero:
+// 0b0001: locked
+// 0b0010: has parked threads
+// 0b1000: a parked thread was woken up and has not yet taken the lock or
+//         parked again
 typedef struct PyMutex {
     uint8_t _bits;  // (private)
 } PyMutex;
