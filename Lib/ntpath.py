@@ -737,6 +737,7 @@ else:
             # abspath() is used instead of join(cwd, path), because the path
             # can be relative to another drive (gh-102475).
             path = abspath(path)
+        queried_path = path
         try:
             path = _getfinalpathname(path)
             initial_winerror = 0
@@ -771,7 +772,11 @@ else:
             # For all others, e.g. volume GUID paths, it cannot be stripped.
             else:
                 spath = None
-            if spath is not None:
+            if spath == queried_path:
+                # This is the path we started from, so the lookup above
+                # already gave the answer (or the error) for it.
+                path = spath
+            elif spath is not None:
                 # Ensure that the non-prefixed path resolves to the same path
                 try:
                     if _getfinalpathname(spath) == path:
