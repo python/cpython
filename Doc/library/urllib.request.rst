@@ -936,6 +936,11 @@ HTTPRedirectHandler Objects
       do allow automatic redirection of these responses, changing the POST to a
       ``GET``, and the default implementation reproduces this behavior.
 
+   .. versionchanged:: next
+      The caller's ``Authorization`` and ``Cookie`` headers are no longer
+      copied onto the redirected request when the redirect target's scheme,
+      host or port differs from the original.
+
 
 .. method:: HTTPRedirectHandler.http_error_301(req, fp, code, msg, hdrs)
 

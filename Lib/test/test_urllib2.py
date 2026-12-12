@@ -1699,6 +1699,38 @@ class HandlerTests(unittest.TestCase):
         new_req = h.redirect_request(req, fp, 302, "Found", {}, to_url)
         self.assertEqual(new_req.get_method(), "HEAD")
 
+    def test_redirect_credentials(self):
+        from_url = "http://example.com/a.html"
+        h = urllib.request.HTTPRedirectHandler()
+        fp = MockFile()
+
+        def redirect_to(to_url):
+            req = Request(from_url)
+            req.add_header("Authorization", "Basic dXNlcjpwYXNz")
+            req.add_header("Cookie", "session=secret")
+            req.add_header("Nonsense", "viking=withhold")
+            return h.redirect_request(req, fp, 302, "Found", {}, to_url)
+
+        # A different scheme, host or port is a different origin.
+        for to_url in ("http://other.example.com/b.html",
+                       "https://example.com/b.html",
+                       "http://example.com:8080/b.html"):
+            with self.subTest(to_url=to_url):
+                new_req = redirect_to(to_url)
+                self.assertIsNone(new_req.get_header("Authorization"))
+                self.assertIsNone(new_req.get_header("Cookie"))
+                self.assertEqual(new_req.get_header("Nonsense"),
+                                 "viking=withhold")
+
+        for to_url in ("http://example.com/b.html",
+                       "http://EXAMPLE.com:80/b.html"):
+            with self.subTest(to_url=to_url):
+                new_req = redirect_to(to_url)
+                self.assertEqual(new_req.get_header("Authorization"),
+                                 "Basic dXNlcjpwYXNz")
+                self.assertEqual(new_req.get_header("Cookie"),
+                                 "session=secret")
+
     def test_proxy(self):
         u = "proxy.example.com:3128"
         for d in dict(http=u), dict(HTTP=u):

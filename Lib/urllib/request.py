@@ -615,6 +615,24 @@ class HTTPDefaultErrorHandler(BaseHandler):
     def http_error_default(self, req, fp, code, msg, hdrs):
         raise HTTPError(req.full_url, code, msg, hdrs, fp)
 
+
+def _url_origin(url):
+    """Return the (scheme, host, port) origin of *url*, for comparison."""
+    parts = urlsplit(url)
+    try:
+        port = parts.port
+    except ValueError:
+        # Not a port that can be compared numerically; compare the
+        # authority as it was given instead.
+        return parts.scheme, parts.netloc.lower(), None
+    if port is None:
+        port = {"http": 80,
+                "https": 443,
+                "ftp": 21,
+                }.get(parts.scheme)
+    return parts.scheme, parts.hostname, port
+
+
 class HTTPRedirectHandler(BaseHandler):
     # maximum number of redirections to any single URL
     # this is needed because of the state that cookies introduce
@@ -650,8 +668,16 @@ class HTTPRedirectHandler(BaseHandler):
         newurl = newurl.replace(' ', '%20')
 
         CONTENT_HEADERS = ("content-length", "content-type")
+        # Credentials the caller scoped to the original origin must not be
+        # replayed to a different one.  The authentication handlers and the
+        # cookie processor use add_unredirected_header(), so what they add is
+        # not in req.headers and never reaches a redirect target anyway.
+        CREDENTIAL_HEADERS = ("authorization", "cookie")
+        drop_headers = CONTENT_HEADERS
+        if _url_origin(newurl) != _url_origin(req.full_url):
+            drop_headers += CREDENTIAL_HEADERS
         newheaders = {k: v for k, v in req.headers.items()
-                      if k.lower() not in CONTENT_HEADERS}
+                      if k.lower() not in drop_headers}
         return Request(newurl,
                        method="HEAD" if m == "HEAD" else "GET",
                        headers=newheaders,
