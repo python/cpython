@@ -2581,6 +2581,13 @@ release_registry(LoopTaskSetObject *registry)
         for (Py_ssize_t i = 0; i < ntasks; i++) {
             Py_DECREF(tasks[i]);
         }
+        /* Returning NULL from here with no exception set broke this function's
+           contract, and the method wrapper turned that into SystemError. An
+           empty list says what happened: nothing to report from this call, and
+           each task reports from its own finalizer. If even an empty list
+           cannot be allocated, PyList_New leaves MemoryError set, which is a
+           contract the caller can act on. */
+        pending = PyList_New(0);
     }
     else {
         for (Py_ssize_t i = 0; i < ntasks; i++) {
