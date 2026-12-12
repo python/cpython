@@ -1,4 +1,3 @@
-import _pyio
 import array
 import contextlib
 import errno
@@ -4415,6 +4414,17 @@ class OtherTests(unittest.TestCase):
         caught."""
         self.assertRaises(NotImplementedError, zipfile.ZipFile, TESTFN, "w", -1)
 
+    def test_mismatched_compression_method(self):
+        fp = io.BytesIO()
+        with zipfile.ZipFile(fp, "w", zipfile.ZIP_STORED) as zipf:
+            zipf.writestr("foo.txt", b"hello")
+
+        fp.seek(8)  # Compression method in the local file header.
+        fp.write(struct.pack("<H", zipfile.ZIP_DEFLATED))
+        with zipfile.ZipFile(fp) as zipf:
+            with self.assertRaisesRegex(zipfile.BadZipFile, "Compression method"):
+                zipf.open("foo.txt")
+
     def test_unsupported_compression(self):
         # data is declared as shrunk, but actually deflated
         data = (b'PK\x03\x04.\x00\x00\x00\x01\x00\xe4C\xa1@\x00\x00\x00'
@@ -6156,7 +6166,7 @@ class StripExtraTests(unittest.TestCase):
             b"zzz", zipfile._Extra.strip(b"zzz", (self.ZIP64_EXTRA,)))
 
 
-class StatIO(_pyio.BytesIO):
+class StatIO(io.BytesIO):
     """Buffer which remembers the number of bytes that were read."""
 
     def __init__(self):

@@ -2129,12 +2129,15 @@ built-in types.
   involved, they compare mathematically (algorithmically) correct without loss
   of precision.
 
-  The not-a-number values ``float('NaN')`` and ``decimal.Decimal('NaN')`` are
+  The not-a-number floating-point numbers, like ``float('NaN')``, are
   special.  Any ordered comparison of a number to a not-a-number value is false.
   A counter-intuitive implication is that not-a-number values are not equal to
   themselves.  For example, if ``x = float('NaN')``, ``3 < x``, ``x < 3`` and
   ``x == x`` are all false, while ``x != x`` is true.  This behavior is
-  compliant with IEEE 754.
+  compliant with IEEE 754.  Similar behavior holds for
+  :class:`decimal.Decimal`'s not-a-number values, like ``Decimal('NaN')``.
+  Refer to the :ref:`Special values <decimal-notes-specials>` section
+  of the :mod:`decimal` documentation.
 
 * ``None`` and :data:`NotImplemented` are singletons.  :PEP:`8` advises that
   comparisons for singletons should always be done with ``is`` or ``is not``,
@@ -2310,6 +2313,7 @@ truth value. [#]_
 .. _and:
 .. _or:
 .. _not:
+.. _??:
 
 Boolean operations
 ==================
@@ -2319,6 +2323,7 @@ Boolean operations
    pair: Boolean; operation
 
 .. productionlist:: python-grammar
+   coalesce_test: `or_test` | `coalesce_test` "??" `or_test`
    or_test: `and_test` | `or_test` "or" `and_test`
    and_test: `not_test` | `and_test` "and" `not_test`
    not_test: `comparison` | "not" `not_test`
@@ -2345,6 +2350,12 @@ returned; otherwise, *y* is evaluated and the resulting value is returned.
 The expression ``x or y`` first evaluates *x*; if *x* is true, its value is
 returned; otherwise, *y* is evaluated and the resulting value is returned.
 
+.. index:: pair: operator; ??
+
+The expression ``x ?? y`` first evaluates *x*; if *x* is not ``None``, its
+value is returned; otherwise, *y* is evaluated and the resulting value is
+returned.
+
 Note that neither :keyword:`and` nor :keyword:`or` restrict the value and type
 they return to ``False`` and ``True``, but rather return the last evaluated
 argument.  This is sometimes useful, e.g., if ``s`` is a string that should be
@@ -2352,6 +2363,9 @@ replaced by a default value if it is empty, the expression ``s or 'foo'`` yields
 the desired value.  Because :keyword:`not` has to create a new value, it
 returns a boolean value regardless of the type of its argument
 (for example, ``not 'foo'`` produces ``False`` rather than ``''``.)
+
+.. versionadded:: next
+   Added the ``None``-coalescing operator :keyword:`??`. See :pep:`824`.
 
 
 .. index::
@@ -2422,6 +2436,15 @@ and can appear as a sub-expression.
 The expression ``x if C else y`` first evaluates the condition, *C* rather than *x*.
 If *C* is true, *x* is evaluated and its value is returned; otherwise, *y* is
 evaluated and its value is returned.
+
+Conditional expressions group from right to left, so
+``a if b else c if d else e`` means ``a if b else (c if d else e)``::
+
+   >>> n = 2
+   >>> print('positive' if n > 0
+   ...       else 'negative' if n < 0
+   ...       else 'zero')
+   positive
 
 See :pep:`308` for more details about conditional expressions.
 
@@ -2601,6 +2624,8 @@ precedence and have a left-to-right chaining feature as described in the
 | :keyword:`and`                                | Boolean AND                         |
 +-----------------------------------------------+-------------------------------------+
 | :keyword:`or`                                 | Boolean OR                          |
++-----------------------------------------------+-------------------------------------+
+| :keyword:`??`                                 | Boolean COALESCE                    |
 +-----------------------------------------------+-------------------------------------+
 | :keyword:`if <if_expr>` -- :keyword:`!else`   | Conditional expression              |
 +-----------------------------------------------+-------------------------------------+
