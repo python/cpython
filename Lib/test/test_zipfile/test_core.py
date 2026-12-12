@@ -15,6 +15,7 @@ import unittest
 import unittest.mock as mock
 import warnings
 import zipfile
+import zlib
 
 
 from tempfile import TemporaryFile
@@ -6177,6 +6178,54 @@ class StatIO(io.BytesIO):
         bs = super().read(size)
         self.bytes_read += len(bs)
         return bs
+
+
+class SeekPastEndOfDataTest(unittest.TestCase):
+    """gh-163558: seeking must stop at the end of a member's data."""
+
+    @staticmethod
+    def archive_with_declared_size(declared_size, name=b"a", data=b"hello"):
+        """One deflated member whose central directory entry claims a ZIP64
+        uncompressed size of `declared_size`, while the real size is
+        `len(data)`."""
+        compressor = zlib.compressobj(9, zlib.DEFLATED, -15)
+        compressed = compressor.compress(data) + compressor.flush()
+        crc = zlib.crc32(data)
+        local = struct.pack("<4s5H3L2H", b"PK\x03\x04", 45, 0, 8, 0, 0, crc,
+                            len(compressed), len(data), len(name), 0)
+        local += name + compressed
+        extra = struct.pack("<HHQ", 1, 8, declared_size)  # ZIP64: file size only
+        central = struct.pack("<4sHHHHHHLLLHHHHHLL", b"PK\x01\x02", 45, 45, 0, 8,
+                              0, 0, crc, len(compressed), 0xFFFFFFFF,
+                              len(name), len(extra), 0, 0, 0, 0, 0)
+        central += name + extra
+        end = struct.pack("<4sHHHHLLH", b"PK\x05\x06", 0, 0, 1, 1,
+                          len(central), len(local), 0)
+        return local + central + end
+
+    @requires_zlib()
+    def test_seek_to_end_of_data(self):
+        # The member's data ends long before its declared size, so every read
+        # past the end returns b''. seek() used to keep counting down to the
+        # declared size, which a ZIP64 field can set to 2**64-1.
+        with zipfile.ZipFile(
+                io.BytesIO(self.archive_with_declared_size(2**60))) as zipf:
+            self.assertIsNone(zipf.testzip())
+            self.assertEqual(zipf.read("a"), b"hello")
+            with zipf.open("a") as fp:
+                self.assertEqual(fp.seek(0, os.SEEK_END), 5)
+                self.assertEqual(fp.tell(), 5)
+                self.assertEqual(fp.seek(3), 3)
+                self.assertEqual(fp.read(), b"lo")
+
+    @requires_zlib()
+    def test_nested_archive_of_short_member(self):
+        # Opening the member as a nested archive seeks to its end as well.
+        with zipfile.ZipFile(
+                io.BytesIO(self.archive_with_declared_size(2**60))) as zipf:
+            with zipf.open("a") as fp:
+                with self.assertRaises(zipfile.BadZipFile):
+                    zipfile.ZipFile(fp)
 
 
 class StoredZipExtFileRandomReadTest(unittest.TestCase):

@@ -1,0 +1,4 @@
+zipfile: :meth:`zipfile.ZipExtFile.seek` no longer keeps reading until the
+declared uncompressed size when a member's data ends before that size. A
+crafted archive could declare up to 2**64-1 bytes in a ZIP64 field, which made
+``seek()`` spin on empty reads for days.

@@ -1335,6 +1335,12 @@ class ZipExtFile(io.BufferedIOBase):
             read_len = min(self.MAX_SEEK_READ, read_offset)
             self.read(read_len)
             read_offset -= read_len
+            if self._eof:
+                # The member's data ended before its declared size (a crafted
+                # archive can declare up to 2**64-1 bytes). Every further read
+                # returns b'' immediately, so keep going would only spin on
+                # empty reads until the declared size is counted down.
+                break
 
         return self.tell()
 
