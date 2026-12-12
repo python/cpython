@@ -4833,6 +4833,17 @@ type_new_set_attrs(const type_new_ctx *ctx, PyTypeObject *type)
         if (PyFunction_Check(value) || Py_TYPE(value)->tp_descr_get != NULL) {
             PyUnstable_Object_EnableDeferredRefcount(value);
         }
+        // Also functions wrapped by classmethod or staticmethod
+        PyObject *func = NULL;
+        if (Py_IS_TYPE(value, &PyClassMethod_Type)) {
+            func = _PyClassMethod_GetFunc(value);
+        }
+        else if (Py_IS_TYPE(value, &PyStaticMethod_Type)) {
+            func = _PStaticMethod_GetFunc(value);
+        }
+        if (func != NULL && PyFunction_Check(func)) {
+            PyUnstable_Object_EnableDeferredRefcount(func);
+        }
     }
 #endif
 

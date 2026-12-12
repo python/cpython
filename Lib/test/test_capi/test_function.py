@@ -1,8 +1,16 @@
+import threading
 import unittest
-from test.support import import_helper
+import weakref
+from test.support import import_helper, threading_helper
+from types import CellType
 
 
 _testcapi = import_helper.import_module('_testcapi')
+
+
+def new_cells():
+    # Reuse the memory of freed cells.
+    return [CellType([i]) for i in range(1000)]
 
 
 class FunctionTest(unittest.TestCase):
@@ -312,6 +320,111 @@ class FunctionTest(unittest.TestCase):
         self.assertEqual(
             _testcapi.function_get_closure(function_without_closure), (1, 2))
         self.assertEqual(function_without_closure.__closure__, (1, 2))
+
+    def test_function_set_closure_while_running(self):
+        # Running frames keep the closure they started with.
+        def make():
+            payload = ['old']
+            def inner(func, depth):
+                if depth:
+                    return func(func, depth - 1), payload
+                _testcapi.function_set_closure(func, (CellType(['new']),))
+                junk = new_cells()
+                return payload
+            return inner
+
+        func = make()
+        self.assertEqual(func.__code__.co_freevars, ('payload',))
+        self.assertEqual(func(func, 0), ['old'])
+        self.assertEqual(func(func, 0), ['new'])
+
+        func = make()
+        self.assertEqual(func(func, 2), ((['old'], ['old']), ['old']))
+
+        # New calls use the new closure.
+        def make_nested():
+            payload = ['old']
+            def inner(func, replace):
+                if not replace:
+                    return payload
+                _testcapi.function_set_closure(func, (CellType(['new']),))
+                nested = func(func, False)
+                junk = new_cells()
+                return payload, nested
+            return inner
+
+        func = make_nested()
+        self.assertEqual(func(func, True), (['old'], ['new']))
+
+    @threading_helper.requires_working_threading()
+    def test_function_set_closure_running_in_other_thread(self):
+        def make():
+            payload = ['old']
+            def inner(started, replaced):
+                started.set()
+                replaced.wait()
+                return payload
+            return inner
+
+        func = make()
+        started = threading.Event()
+        replaced = threading.Event()
+        result = []
+        t = threading.Thread(
+            target=lambda: result.append(func(started, replaced)))
+        with threading_helper.start_threads([t]):
+            started.wait()
+            _testcapi.function_set_closure(func, (CellType(['new']),))
+            junk = new_cells()
+            replaced.set()
+        self.assertEqual(result, [['old']])
+
+    def test_function_set_closure_generator(self):
+        # Generators keep their closure, started or not.
+        def make():
+            payload = ['old']
+            def gen():
+                yield payload
+                yield payload
+            return gen
+
+        gen_func = make()
+        started = gen_func()
+        self.assertEqual(next(started), ['old'])
+        not_started = gen_func()
+        _testcapi.function_set_closure(gen_func, (CellType(['new']),))
+        junk = new_cells()
+        self.assertEqual(next(started), ['old'])
+        self.assertEqual(next(not_started), ['old'])
+        self.assertEqual(next(gen_func()), ['new'])
+
+    def test_function_set_closure_releases_old_closure(self):
+        # The old closure is freed at once, or when the last frame using
+        # it returns.
+        class Obj:
+            pass
+
+        def make(obj):
+            def inner(func=None):
+                if func is not None:
+                    _testcapi.function_set_closure(func, (CellType(None),))
+                return obj
+            return inner
+
+        obj = Obj()
+        ref = weakref.ref(obj)
+        func = make(obj)
+        del obj
+        _testcapi.function_set_closure(func, (CellType(None),))
+        self.assertIsNone(ref())
+
+        obj = Obj()
+        ref = weakref.ref(obj)
+        func = make(obj)
+        del obj
+        self.assertIs(type(func(func)), Obj)
+        self.assertIsNone(ref())
+        self.assertIsNone(func())
 
     def test_function_get_annotations(self):
         # Test PyFunction_GetAnnotations()

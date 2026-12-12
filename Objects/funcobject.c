@@ -4,6 +4,7 @@
 #include "pycore_code.h"          // _PyCode_VerifyStateless()
 #include "pycore_dict.h"          // _Py_INCREF_DICT()
 #include "pycore_function.h"      // _PyFunction_Vectorcall
+#include "pycore_interpframe.h"   // _PyFrame_GetCode()
 #include "pycore_long.h"          // _PyLong_GetOne()
 #include "pycore_modsupport.h"    // _PyArg_NoKeywords()
 #include "pycore_object.h"        // _PyObject_GC_UNTRACK()
@@ -507,6 +508,30 @@ PyFunction_GetClosure(PyObject *op)
     return ((PyFunctionObject *) op) -> func_closure;
 }
 
+a
+static void
+own_borrowed_closure_cells(PyInterpreterState *interp, PyObject *func)
+{
+    _Py_FOR_EACH_TSTATE_BEGIN(interp, p) {
+        for (_PyInterpreterFrame *f = p->current_frame; f != NULL; f = f->previous) {
+            if (f->owner >= FRAME_OWNED_BY_INTERPRETER
+                || PyStackRef_AsPyObjectBorrow(f->f_funcobj) != func)
+            {
+                continue;
+            }
+            PyCodeObject *co = _PyFrame_GetCode(f);
+            int offset = co->co_nlocalsplus - co->co_nfreevars;
+            for (int i = 0; i < co->co_nfreevars; i++) {
+                _PyStackRef *slot = &f->localsplus[offset + i];
+                if (!PyStackRef_IsNull(*slot)) {
+                    *slot = PyStackRef_MakeHeapSafe(*slot);
+                }
+            }
+        }
+    }
+    _Py_FOR_EACH_TSTATE_END(interp);
+}
+
 int
 PyFunction_SetClosure(PyObject *op, PyObject *closure)
 {
@@ -529,6 +554,7 @@ PyFunction_SetClosure(PyObject *op, PyObject *closure)
     PyInterpreterState *interp = _PyInterpreterState_GET();
     _PyEval_StopTheWorld(interp);
     func_clear_version(interp, func);
+    own_borrowed_closure_cells(interp, op);
     PyObject *old_closure = func->func_closure;
     func->func_closure = closure;
     _PyEval_StartTheWorld(interp);

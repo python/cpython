@@ -22,12 +22,15 @@
 #
 
 import copy
+import csv
+import io
 import math
 import os
 import queue
 import sys
 import threading
 import time
+import tokenize
 from collections import namedtuple
 from dataclasses import dataclass
 from operator import methodcaller
@@ -240,6 +243,88 @@ class MyTypingNamedTuple(NamedTuple):
 def instantiate_typing_namedtuple():
     for _ in range(1000 * WORK_SCALE):
         obj = MyTypingNamedTuple(x=1, y=2, z=3)
+
+
+# Calls of closures shared by all threads: _make is a classmethod whose
+# function is a closure created by namedtuple().
+@register_benchmark
+def namedtuple_make():
+    values = (1, 2, 3)
+    for _ in range(1000 * WORK_SCALE):
+        obj = MyNamedTuple._make(values)
+
+@register_benchmark
+def namedtuple_map():
+    rows = [(i, i, i) for i in range(100)]
+    for _ in range(10 * WORK_SCALE):
+        objs = list(map(MyNamedTuple._make, rows))
+
+def make_adder(n):
+    def add(x):
+        return x + n
+    return add
+
+add_one = make_adder(1)
+
+@register_benchmark
+def closure_call():
+    for _ in range(1000 * WORK_SCALE):
+        add_one(1)
+
+def passthrough(func):
+    def wrapper(*args, **kwargs):
+        return func(*args, **kwargs)
+    return wrapper
+
+@passthrough
+def decorated(x):
+    return x
+
+@register_benchmark
+def decorated_call():
+    for _ in range(1000 * WORK_SCALE):
+        decorated(1)
+
+
+# Typical uses of namedtuple _make(): rows from csv and sqlite3, and the
+# tokens of tokenize (TokenInfo._make).
+Row = namedtuple("Row", "id name email city score active")
+ROWS = [(i, f"name{i}", f"user{i}@example.com", f"city{i % 50}", i * 7 % 100, i % 2)
+        for i in range(100)]
+CSV_DATA = "".join(",".join(map(str, row)) + "\n" for row in ROWS)
+
+@register_benchmark
+def csv_namedtuple():
+    for _ in range(10 * WORK_SCALE):
+        for row in map(Row._make, csv.reader(io.StringIO(CSV_DATA))):
+            pass
+
+@register_benchmark
+def sqlite_namedtuple():
+    try:
+        import sqlite3
+    except ImportError:
+        return
+    db = sqlite3.connect(":memory:")
+    db.execute("create table t (id, name, email, city, score, active)")
+    db.executemany("insert into t values (?, ?, ?, ?, ?, ?)", ROWS)
+    db.row_factory = lambda cursor, row: Row._make(row)
+    for _ in range(5 * WORK_SCALE):
+        db.execute("select * from t").fetchall()
+    db.close()
+
+TOKENIZE_SOURCE = """\
+def f(a, b=1, *args, c: int = 2, **kwargs):
+    \"\"\"Docstring.\"\"\"
+    x = [i * 2 for i in range(10) if i % 3]
+    return {"a": a, "b": b, "x": x}  # comment
+"""
+
+@register_benchmark
+def tokenize_source():
+    for _ in range(10 * WORK_SCALE):
+        for _ in tokenize.generate_tokens(io.StringIO(TOKENIZE_SOURCE).readline):
+            pass
 
 @register_benchmark
 def super_call():

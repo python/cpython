@@ -5845,7 +5845,7 @@
             int offset = co->co_nlocalsplus - oparg;
             for (int i = 0; i < oparg; ++i) {
                 PyObject *o = PyTuple_GET_ITEM(closure, i);
-                frame->localsplus[offset + i] = PyStackRef_FromPyObjectNew(o);
+                frame->localsplus[offset + i] = PyStackRef_FromPyObjectBorrow(o);
             }
             DISPATCH();
         }
