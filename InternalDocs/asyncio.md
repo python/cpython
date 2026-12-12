@@ -84,96 +84,120 @@ registry attribute falls back to the module's weak set.
 
 ## Per-loop task registry
 
-Each event loop owns a registry of the tasks it has not finished yet. The
-registry is not stored on the loop: it lives in a per-interpreter map keyed by
-a weak reference to the loop, so a loop type that cannot hold an attribute is
-tracked like any other, and a dropped loop does not keep its registry alive.
-`asyncio.all_tasks(loop)` is a per-loop lookup instead of a scan of every
-thread.
+Each event loop owns a registry of the tasks it has not finished yet, and the
+registry lives on the loop: it is published in the loop's instance dictionary
+under the private name `_asyncio_tasks`. `asyncio.all_tasks(loop)` is a
+per-loop lookup instead of a scan of every thread.
+
+Publication is a get-or-create inside one hold of the interpreter's
+`asyncio_registries_lock`. The dictionary is written directly, so a loop's own
+`__setattr__` is never run for this key, and a thread that loses the race drops
+its own registry before linking it anywhere. A loop that cannot hold an
+instance attribute, or that already stores something else under that name, is
+treated as untrackable rather than being overwritten: its tasks go to the
+module's `non_asyncio_tasks` `WeakSet`, which is the behaviour such a loop had
+before this registry existed.
 
 ```c
 typedef struct {
     PyObject_HEAD
-    struct llist_node node;        // interpreter's list of registries
-    struct llist_node tasks_head;  // tasks registered by the C path
-    PyObject *py_tasks;            // list: tasks registered by the Python path
-    PyObject *loop_ref;            // weak reference to the loop
-    PyInterpreterState *interp;
-    uint64_t owner_tid;            // native id of the thread that last
-                                   // registered a task on this loop
-    int released;
+    struct llist_node node;        /* interpreter's index of registries */
+    PyObject **tasks;              /* owned: one strong reference per task */
+    Py_ssize_t ntasks;
+    Py_ssize_t tasks_cap;
+    PyObject *py_tasks;            /* list: tasks registered by the Python path */
+    PyMutex lock;                  /* guards node, tasks and py_tasks */
+    uint64_t owner_tid;            /* thread that last registered a task here */
+    int released;                  /* set by release_registry() */
+    PyInterpreterState *interp;    /* the interpreter this registry is linked in */
 } LoopTaskSetObject;
 ```
 
-There is no set. Membership is the intrusive list plus the task's
-`task_registered` flag, so registering a task never hashes it and a `Task`
-subclass that defines `__eq__` without `__hash__` still registers.
-
-```c
-typedef struct TaskObj {
-    ...
-    struct llist_node task_node;
-} TaskObj;
-```
+There is no set and no linked list of tasks. Membership is the `tasks` array
+plus the task's own `task_registered` flag, so registering a task never hashes
+it and a `Task` subclass that defines `__eq__` without `__hash__` still
+registers. While a task is registered it caches the registry in its
+`task_registry` field, and that cached pointer is a reference: the registry
+cannot be freed while a task still points at it.
 
 `node` chains every registry of an interpreter onto
-`PyInterpreterState.asyncio_registries_head`, so the async-aware sampling
-profiler can find the loops. `tasks_head` is the head of a circular doubly
-linked list of that loop's tasks. The registry owns one reference per linked
-task, because the list links a task but does not own it.
+`PyInterpreterState.asyncio_registries_head`. The chain is an index, not an
+ownership edge: it holds no reference, it exists so the async-aware sampling
+profiler can find the loops and so interpreter teardown can find every
+registry, and a registry is unlinked before it dies, by `release_registry()`,
+by the collector's `tp_clear` and by its own dealloc.
 
-All mutation happens under `PyInterpreterState.asyncio_registries_lock`, one
-lock for the whole registry: there is no per-registry mutex, no lock order to
-get wrong, and nothing to reset in a forked child beyond that one lock. No
-Python code runs under it: no hashing, no task methods, no attribute access.
-Snapshots are collected into an array sized outside the lock, and the Python
-path's list is only touched with its own per-object lock, because allocating
-under the registry lock could run a collection and a finalizer that
-unregisters a task.
+Two locks are involved and they are never held at the same time. The
+interpreter's `asyncio_registries_lock` covers publication and the index; each
+registry's `lock` covers its two containers. Neither is held across anything
+that can run Python: no hashing, no task methods, no attribute access, and no
+allocation either, because the array is grown outside the lock and published
+inside it, which also means a `tp_traverse` walking the array never waits
+behind a `malloc`. The Python path's list is touched under a critical section
+on the list object itself, since that is the object being mutated.
 
-`register_task()` links the task and takes the registry's reference;
-`unregister_task()` unlinks it and drops that reference. There is no
-per-thread task list, no transfer of lingering tasks when a thread state is
-deallocated, and no thread id stored on the task: the loop owns the task.
+`register_task()` adds the task to the array and takes the registry's
+reference; `unregister_task()` removes it and drops that reference. The
+removal clears the task's cached pointer first and moves that reference into a
+local, then takes the lock and swap-removes the entry, so a populated array
+always implies at least that many references to the registry, held either by an
+entry's task or by the thread removing it.
 
 The ownership edge is strong in both directions: a task holds its loop through
 its future's `_loop`, and the loop holds every task it has not finished. A loop
 with pending tasks is therefore a reference cycle and is collected as one, so a
 loop that is never closed keeps its tasks, and those tasks keep their frames,
-until the loop itself is collected.
+until the loop itself is collected. The registry is GC-tracked with a real
+`tp_traverse` and `tp_clear` for exactly that reason.
 
-`close()` is the release point. It releases first, through
-`asyncio.tasks._release_loop_tasks(loop)`, and reports afterwards, so nothing
-in the report can stop the release: a task subclass whose `done()` raises, or a
-`SystemExit` from a handler, cannot leave the loop holding its tasks. The
-report names each task the loop still owns, honours `_log_destroy_pending` as
-an opt-out, and clears the flag so deallocation does not repeat the message.
-A loop implementation that replaces `close()` must call the hook itself; a loop
-that does not keeps its tasks until they are otherwise released, and the
-message is reported when the task is deallocated.
+`close()` is the release point for a `BaseEventLoop`. It releases first,
+through `asyncio.tasks._release_loop_tasks(loop)`, and reports afterwards, so
+nothing in the report can stop the release: a task subclass whose `done()`
+raises cannot leave the loop holding its tasks, and the executor shutdown runs
+either way. The report names each task the loop still owns, honours
+`_log_destroy_pending` as an opt-out by truth test, and claims the report
+through a per-task flag so deallocation does not repeat the message.
+Exceptions raised by a user's exception handler are not contained: they
+propagate out of `close()`, as they do everywhere else in asyncio. A loop
+implementation that replaces `close()` must call the hook itself; a loop that
+does not keeps its tasks until they are otherwise released, and the message is
+reported when each task is deallocated.
+
+`release_registry()` marks the registry released and detaches both containers
+under its lock, then builds the list of tasks it took. A task that registers
+against a released registry, which can only happen if the loop is closed
+between the lookup and the lock, falls back to the module's `non_asyncio_tasks`
+`WeakSet` instead of being dropped, and a released task loses its cached
+pointer so that a later `unregister_task()` needs no lock on that registry at
+all.
 
 `owner_tid` is the native id of the thread that most recently registered a task
 on that loop, which is the thread running the loop in the usual case. A loop
 moved between threads while it holds only tasks that are already registered
 keeps reporting the previous thread until something registers on it.
 
-The registry is created by the first registration or query for a loop and is
-unlinked from the interpreter's list and the map by `close()`, and by
-`module_clear()` at interpreter teardown. A loop that cannot be
-weak-referenced cannot be keyed safely, because a strong key would keep it and
-its registry alive forever; such a loop's tasks go to the module's
-`non_asyncio_tasks` `WeakSet` and are not visible to the profiler.
+After a `fork()`, the child has only the forking thread, so
+`_asyncio._reinit_locks_after_fork()` resets the interpreter's
+`asyncio_registries_lock` and the lock of every registry still in the index.
+Registries of other interpreters are not reset; a non-isolated interpreter that
+allows fork and runs asyncio can therefore inherit a locked registry from a
+thread that no longer exists.
 
 ### Async-aware sampling
 
 The async-aware sampling profiler in `_remote_debugging`
 (`get_all_awaited_by()`) walks `PyInterpreterState.asyncio_registries_head`,
-then each registry's `tasks_head`, and reports one entry per loop. The
-`thread_id` of that entry is the native id of the thread that most recently
-registered a task on that loop, which is the thread running it in the usual
-case and follows the loop when it is moved between threads. The `node`, `tasks_head` and
-`owner_tid` offsets are published in the `AsyncioDebug` debug section next to
-the `TaskObj` offsets, so the profiler needs no per-thread task list.
+then each registry's `tasks` array and `ntasks`, and reports one entry per
+loop. The `thread_id` of that entry is the native id of the thread that most
+recently registered a task on that loop, which is the thread running it in the
+usual case and follows the loop when it is moved between threads. The `node`,
+`tasks`, `ntasks` and `owner_tid` offsets are published in the `AsyncioDebug`
+debug section next to the `TaskObj` offsets, so the profiler needs no
+per-thread task list.
+
+A loop that cannot hold the registry attribute is invisible to the profiler,
+where the per-thread walk used to see it: there is no registry to find, and its
+tasks are in the module's weak set instead.
 
 ## Per-thread current task
 
