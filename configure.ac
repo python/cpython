@@ -924,7 +924,7 @@ if test "$cross_compiling" = yes; then
 
 		# TVOS_DEPLOYMENT_TARGET is the minimum supported tvOS version
 		AC_MSG_CHECKING([tvOS deployment target])
-		TVOS_DEPLOYMENT_TARGET=${_host_os:4}
+		TVOS_DEPLOYMENT_TARGET=$(echo ${_host_os} | cut -c5-)
 		TVOS_DEPLOYMENT_TARGET=${TVOS_DEPLOYMENT_TARGET:=12.0}
 		AC_MSG_RESULT([$TVOS_DEPLOYMENT_TARGET])
 
@@ -944,7 +944,7 @@ if test "$cross_compiling" = yes; then
 
 		# XROS_DEPLOYMENT_TARGET is the minimum supported visionOS version
 		AC_MSG_CHECKING([visionOS deployment target])
-		XROS_DEPLOYMENT_TARGET=${_host_os:8}
+		XROS_DEPLOYMENT_TARGET=$(echo ${_host_os} | cut -c9-)
 		XROS_DEPLOYMENT_TARGET=${XROS_DEPLOYMENT_TARGET:=2.0}
 		AC_MSG_RESULT([$XROS_DEPLOYMENT_TARGET])
 		AC_MSG_CHECKING([exporting flag of visionOS deployment target])
@@ -968,7 +968,7 @@ if test "$cross_compiling" = yes; then
 
 		# WATCHOS_DEPLOYMENT_TARGET is the minimum supported watchOS version
 		AC_MSG_CHECKING([watchOS deployment target])
-		WATCHOS_DEPLOYMENT_TARGET=${_host_os:7}
+		WATCHOS_DEPLOYMENT_TARGET=$(echo ${_host_os} | cut -c8-)
 		WATCHOS_DEPLOYMENT_TARGET=${WATCHOS_DEPLOYMENT_TARGET:=9.0}
 		AC_MSG_RESULT([$WATCHOS_DEPLOYMENT_TARGET])
 
