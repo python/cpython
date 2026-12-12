@@ -309,6 +309,24 @@ class ParseTest(unittest.TestCase):
             parser.ParseFile(payload_buffer)
         CharacterDataHandler.assert_called_once_with("x")
 
+    def test_parse_file_reentrant_read(self):
+        # gh-163186: file.read() calling Parse() on the same parser must not
+        # invalidate the buffer that ParseFile() copies the data into.
+        parser = expat.ParserCreate()
+        attrs = []
+        parser.StartElementHandler = lambda name, a: attrs.append(a)
+        chunks = [b"B" * 1024 + b"'/>", b""]
+
+        class File:
+            def read(self, size):
+                if len(chunks) == 2:
+                    # A long unfinished tag makes Expat grow its buffer.
+                    parser.Parse(b"<root attr='" + b"A" * 10000, False)
+                return chunks.pop(0)
+
+        parser.ParseFile(File())
+        self.assertEqual(attrs, [{"attr": "A" * 10000 + "B" * 1024}])
+
     @support.subTests("encoding", ("utf-8", "utf-16"))
     def test_parse_reentrancy_allowed_for_external_parser(self, encoding):
         parser = expat.ParserCreate(encoding=encoding)
