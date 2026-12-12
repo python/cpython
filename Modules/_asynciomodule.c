@@ -2741,7 +2741,13 @@ register_task(TaskObj *task)
            miss the one just added. The copy is made here, under the lock, so
            that it never reads an array another grower has replaced and freed. */
         if (reg->tasks == old && reg->version == version) {
-            memcpy(fresh, old, reg->ntasks * sizeof(PyObject *));
+            /* A fresh registry has no array yet, and copying zero bytes from a
+               NULL source is undefined behaviour even though the length is
+               zero: UBSan reports it as a null pointer passed to a parameter
+               declared never to be null. Copy only what exists. */
+            if (reg->ntasks) {
+                memcpy(fresh, old, reg->ntasks * sizeof(PyObject *));
+            }
             reg->tasks = fresh;
             reg->tasks_cap = cap;
             reg->version++;
