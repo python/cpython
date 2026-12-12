@@ -1,0 +1,3 @@
+Add :ref:`vectorcall` and :c:macro:`METH_FASTCALL` slots to descriptor objects
+that should be used when call protocol overhead is a substantial portion of
+descriptor runtime.
