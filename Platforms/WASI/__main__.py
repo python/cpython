@@ -102,6 +102,14 @@ def main():
         help="Test the build (the default), gathered distribution, or release archive; "
         "'archive' replaces the distribution directory with the archive's contents",
     )
+    test.add_argument(
+        "_args",
+        nargs="*",
+        metavar="NAME=VALUE",
+        help="Extra make variable assignments, e.g. `EXTRATESTOPTS=-u-cpu`; "
+        "TESTPYTHON, TESTOPTS, and TESTRUNNER cannot be set for the "
+        "'dist' and 'archive' targets",
+    )
     path = subcommands.add_parser(
         "path", help="Print the path to a build or distribution directory"
     )
