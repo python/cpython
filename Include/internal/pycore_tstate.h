@@ -16,6 +16,14 @@ extern "C" {
 #include "pycore_uop.h"             // struct _PyUOpInstruction
 #include "pycore_structs.h"
 
+/* On WebAssembly the C stack margin does not track the engine's own call
+ * stack, so also bound the nesting depth of GC deallocations (see
+ * py_dealloc() in Objects/object.c). */
+#ifdef __wasm__
+/* Node/browser stacks are shallow; each tp_dealloc may use several frames. */
+#  define _Py_TRASHCAN_UNWIND_LIMIT 25
+#endif
+
 #ifdef Py_GIL_DISABLED
 struct _gc_thread_state {
     /* Thread-local allocation count. */
@@ -47,6 +55,11 @@ typedef struct _PyThreadStateImpl {
     // PyUnstable_ThreadState_ResetStackProtection() values
     uintptr_t c_stack_init_base;
     uintptr_t c_stack_init_top;
+
+#ifdef _Py_TRASHCAN_UNWIND_LIMIT
+    /* Depth of nested GC deallocations for trashcan, if limited. */
+    uint16_t trash_dealloc_nesting;
+#endif
 
     PyObject *asyncio_running_loop; // Strong reference
     PyObject *asyncio_running_task; // Strong reference

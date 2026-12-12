@@ -1,0 +1,1 @@
+Fixed stack overflows when releasing deeply linked objects in WebAssembly builds.

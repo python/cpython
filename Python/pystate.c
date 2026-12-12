@@ -1737,6 +1737,9 @@ init_threadstate(_PyThreadStateImpl *_tstate,
 
     _tstate->c_stack_init_base = 0;
     _tstate->c_stack_init_top = 0;
+#ifdef _Py_TRASHCAN_UNWIND_LIMIT
+    _tstate->trash_dealloc_nesting = 0;
+#endif
 
     _tstate->asyncio_running_loop = NULL;
     _tstate->asyncio_running_task = NULL;

@@ -3188,6 +3188,15 @@ finally:
 
 /* Trashcan support. */
 
+/* On Emscripten and WASI the machine-stack margin used by py_dealloc() only
+ * tracks the WASM linear stack.  The engine's own call stack can overflow on
+ * a long tp_dealloc chain while that margin is still high, so on these
+ * platforms the nesting depth of GC deallocations is also bounded by an
+ * explicit counter, as the trashcan did up to Python 3.12. */
+#ifdef _Py_TRASHCAN_UNWIND_LIMIT
+#define TRASH_NESTING(tstate) (((_PyThreadStateImpl *)(tstate))->trash_dealloc_nesting)
+#endif
+
 /* Add op to the tstate->delete_later list.  Called when the current
  * call-stack depth gets large.  op must be a gc'ed object, with refcount 0.
  *  Py_DECREF must already have been called on it.
@@ -3219,6 +3228,9 @@ _PyTrash_thread_deposit_object(PyThreadState *tstate, PyObject *op)
 void
 _PyTrash_thread_destroy_chain(PyThreadState *tstate)
 {
+#ifdef _Py_TRASHCAN_UNWIND_LIMIT
+    TRASH_NESTING(tstate)++;
+#endif
     while (tstate->delete_later) {
         PyObject *op = tstate->delete_later;
         destructor dealloc = Py_TYPE(op)->tp_dealloc;
@@ -3248,6 +3260,10 @@ _PyTrash_thread_destroy_chain(PyThreadState *tstate)
         _PyReftracerTrack(op, PyRefTracer_DESTROY);
         (*dealloc)(op);
     }
+#ifdef _Py_TRASHCAN_UNWIND_LIMIT
+    assert(TRASH_NESTING(tstate) > 0);
+    TRASH_NESTING(tstate)--;
+#endif
 }
 
 void _Py_NO_RETURN
@@ -3319,10 +3335,19 @@ py_dealloc(PyObject *op)
     if (gc_flag) {
         tstate = _PyThreadState_GET();
         margin = _Py_RecursionLimit_GetMargin(tstate);
+#ifdef _Py_TRASHCAN_UNWIND_LIMIT
+        if (TRASH_NESTING(tstate) >= _Py_TRASHCAN_UNWIND_LIMIT) {
+            _PyTrash_thread_deposit_object(tstate, (PyObject *)op);
+            return;
+        }
+#endif
         if (margin < 2) {
             _PyTrash_thread_deposit_object(tstate, (PyObject *)op);
             return;
         }
+#ifdef _Py_TRASHCAN_UNWIND_LIMIT
+        TRASH_NESTING(tstate)++;
+#endif
     }
 #ifdef Py_DEBUG
     if (tstate == NULL) {
@@ -3347,6 +3372,13 @@ py_dealloc(PyObject *op)
     _PyReftracerTrack(op, PyRefTracer_DESTROY);
     (*dealloc)(op);
 
+#ifdef _Py_TRASHCAN_UNWIND_LIMIT
+    if (gc_flag) {
+        assert(TRASH_NESTING(tstate) > 0);
+        TRASH_NESTING(tstate)--;
+    }
+#endif
+
 #ifdef Py_DEBUG
     // gh-89373: The tp_dealloc function must leave the current exception
     // unchanged.
@@ -3370,7 +3402,13 @@ py_dealloc(PyObject *op)
     Py_DECREF(type);
 #endif
     if (gc_flag && tstate->delete_later && margin >= 4) {
+#ifdef _Py_TRASHCAN_UNWIND_LIMIT
+        if (TRASH_NESTING(tstate) == 0) {
+            _PyTrash_thread_destroy_chain(tstate);
+        }
+#else
         _PyTrash_thread_destroy_chain(tstate);
+#endif
     }
 }
 
