@@ -4686,30 +4686,29 @@ class CloseReportTests(test_utils.TestCase):
         _close_coro(loud)
 
     def test_task_on_loop_that_rejects_attributes(self):
-        # The registry is not an attribute on the loop, so a loop that cannot
-        # take one is tracked like any other instead of falling back.
+        # The registry is written to the loop's instance dictionary directly, so
+        # a loop whose __setattr__ raises still gets one. The patch goes on
+        # before the first registration, which is the only registration that
+        # publishes the registry.
         loop = asyncio.new_event_loop()
         self.addCleanup(loop.close)
+        real_setattr = type(loop).__setattr__
 
         async def coro():
             await asyncio.sleep(10)
-
-        task = loop.create_task(coro())
-        real_setattr = type(loop).__setattr__
 
         def refuse(self, name, value):
             raise AttributeError(name)
 
         type(loop).__setattr__ = refuse
         try:
-            other = loop.create_task(coro())
+            task = loop.create_task(coro())
         finally:
             type(loop).__setattr__ = real_setattr
 
-        self.assertEqual(asyncio.all_tasks(loop), {task, other})
-        self.assertEqual(set(tasks._release_loop_tasks(loop)), {task, other})
+        self.assertEqual(asyncio.all_tasks(loop), {task})
+        self.assertEqual(tasks._release_loop_tasks(loop), [task])
         _close_coro(task)
-        _close_coro(other)
 
     def test_loop_that_uses_the_private_name_keeps_it(self):
         # gh-91887: when the loop already uses the private name for something of
