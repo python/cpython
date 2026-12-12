@@ -7558,12 +7558,17 @@
             frame->instr_ptr = next_instr;
             next_instr += 1;
             INSTRUCTION_STATS(INSTRUMENTED_END_ASYNC_FOR);
+            _PyStackRef *exc_slot;
             _PyStackRef awaitable_st;
             _PyStackRef exc_st;
             // _MONITOR_END_ASYNC_FOR
             {
+                exc_slot = &stack_pointer[-1];
                 assert((next_instr-oparg)->op.code == END_SEND || (next_instr-oparg)->op.code >= MIN_INSTRUMENTED_OPCODE);
-                INSTRUMENTED_JUMP(next_instr-oparg, this_instr+1, PY_MONITORING_EVENT_BRANCH_RIGHT);
+                PyObject *exc = PyStackRef_AsPyObjectBorrow(exc_slot[0]);
+                if (PyErr_GivenExceptionMatches(exc, PyExc_StopAsyncIteration)) {
+                    INSTRUMENTED_JUMP(next_instr-oparg, this_instr+1, PY_MONITORING_EVENT_BRANCH_RIGHT);
+                }
             }
             // _END_ASYNC_FOR
             {
