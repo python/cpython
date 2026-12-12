@@ -1369,6 +1369,7 @@ class _patch(object):
         self.spec_set = spec_set
         self.autospec = autospec
         self.kwargs = kwargs
+        self.unsafe = unsafe
         self.additional_patchers = []
         self.is_started = False
 
@@ -1377,7 +1378,8 @@ class _patch(object):
         patcher = _patch(
             self.getter, self.attribute, self.new, self.spec,
             self.create, self.spec_set,
-            self.autospec, self.new_callable, self.kwargs
+            self.autospec, self.new_callable, self.kwargs,
+            unsafe=self.unsafe
         )
         patcher.attribute_name = self.attribute_name
         patcher.additional_patchers = [
@@ -1561,10 +1563,12 @@ class _patch(object):
             if spec_set is not None:
                 _kwargs['spec_set'] = spec_set
 
-            # add a name to mocks
-            if (isinstance(Klass, type) and
-                issubclass(Klass, NonCallableMock) and self.attribute):
-                _kwargs['name'] = self.attribute
+            # add a name and unsafe flag to mocks
+            if isinstance(Klass, type) and issubclass(Klass, NonCallableMock):
+                if self.attribute:
+                    _kwargs['name'] = self.attribute
+                if self.unsafe:
+                    _kwargs['unsafe'] = self.unsafe
 
             _kwargs.update(kwargs)
             new = Klass(**_kwargs)
@@ -1610,7 +1614,8 @@ class _patch(object):
                     f'[target={self.target!r}, attr={autospec!r}]')
 
             new = create_autospec(autospec, spec_set=spec_set,
-                                  _name=self.attribute, **kwargs)
+                                  _name=self.attribute, unsafe=self.unsafe,
+                                  **kwargs)
         elif kwargs:
             # can't set keyword args when we aren't creating the mock
             # XXXX If new is a Mock we could call new.configure_mock(**kwargs)
@@ -2818,7 +2823,7 @@ def create_autospec(spec, spec_set=False, instance=False, _parent=None,
         Klass = NonCallableMagicMock
 
     mock = Klass(parent=_parent, _new_parent=_parent, _new_name=_new_name,
-                 name=_name, **_kwargs)
+                 name=_name, unsafe=unsafe, **_kwargs)
     if is_dataclass_spec:
         mock._mock_extend_spec_methods(dataclass_spec_list)
 
@@ -2840,7 +2845,7 @@ def create_autospec(spec, spec_set=False, instance=False, _parent=None,
     if is_type and not instance and 'return_value' not in kwargs:
         mock.return_value = create_autospec(spec, spec_set, instance=True,
                                             _name='()', _parent=mock,
-                                            wraps=wrapped)
+                                            wraps=wrapped, unsafe=unsafe)
 
     for entry, original in entries:
         if _is_magic(entry):
