@@ -1,2 +1,2 @@
-Improve :class:`int` performance on 64-bit builds by allowing up to 60-bit ints,
-which fit in existing spare space, to use the freelist.
+Speed up creating :class:`int` objects of up to 64 bits, such as results of
+:func:`time.time_ns` and :func:`hash`, by reusing freed objects.
