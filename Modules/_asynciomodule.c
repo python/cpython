@@ -100,6 +100,11 @@ typedef struct TaskObj {
  *
  * `lock` guards the two containers and is only ever held for pointer surgery:
  * no allocation, no Python, no task methods.
+ *
+ * The registry is deliberately not weak-referenceable. It has no Python-visible
+ * identity: the only handle is the loop's own instance attribute, which owns
+ * it, and nothing in the design needs to observe it separately. A weakref would
+ * add a slot to every registry to support a lifetime question nothing asks.
  */
 
 typedef struct {
