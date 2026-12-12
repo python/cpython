@@ -106,6 +106,13 @@ class VersionInfo(typing.NamedTuple):
             int(defines['PY_RELEASE_SERIAL']),
         )
 
+    @classmethod
+    def from_data(cls, paths: dict[str, str]) -> VersionInfo:
+        patchlevel = pathlib.Path(paths['include']) / 'patchlevel.h'
+        if not patchlevel.is_file():
+            raise FileNotFoundError('Could not find patchlevel.h for this installation')
+        return cls._from_patchlevel(patchlevel)
+
 
 @dataclasses.dataclass(kw_only=True)
 class Implementation:
@@ -145,6 +152,48 @@ class Implementation:
             bases=(cls,),
         )
         return new_cls(**fields_dict)
+
+    @staticmethod
+    def _calculate_hexversion(version_info: VersionInfo) -> int:
+        level = {name: value for value, name in _RELEASE_LEVELS.items()}
+        return int(
+            version_info.major << 24
+            | version_info.minor << 16
+            | version_info.micro << 8
+            | level[version_info.releaselevel] << 4
+            | version_info.serial
+        )
+
+    @classmethod
+    def from_data(cls, config_vars: dict[str, str], paths: dict[str, str]) -> Implementation:
+        extra_fields = {}
+
+        if config_vars['SOABI'].startswith('cpython-'):
+            name = 'cpython'
+        else:
+            raise NotImplementedError('Unsupported implementation')
+
+        version_info = VersionInfo.from_data(paths)
+
+        # TODO: Expose this information in sysconfig.get_config_vars, so that we
+        #       don't have to rely on mirroring the sysmodule.c logic.
+        extra_fields['supports_isolated_interpreters'] = config_vars['MACHDEP'] not in ('wasi', 'emscripten')
+
+        if config_vars['MULTIARCH']:
+            extra_fields['_multiarch'] = config_vars['MULTIARCH']
+
+        new_cls = dataclasses.make_dataclass(
+            cls_name=f'Implementation{id((config_vars, paths))}',
+            fields=extra_fields,
+            bases=(cls,),
+        )
+        return new_cls(
+            name=name,
+            version=version_info,
+            hexversion=cls._calculate_hexversion(version_info),
+            cache_tag=f'{name}-{config_vars['py_version_nodot']}',
+            **extra_fields,
+        )
 
 
 # Base schema data structure definitions.
@@ -345,61 +394,62 @@ class BuildDetailsV1(SchemaBase, schema=(1, 0)):
 
     @classmethod
     def from_interpreter(cls) -> BuildDetailsV1:
+        build_details = cls.from_data(
+            platform=sysconfig.get_platform(),
+            config_vars=sysconfig.get_config_vars(),
+            paths=sysconfig.get_paths(),
+            implementation=Implementation.from_object(sys.implementation),
+        )
+        assert build_details.abi.flags == tuple(sys.abiflags)
+        return build_details
+
+    @classmethod
+    def from_data(
+        cls,
+        platform: str,
+        config_vars: dict[str, str],
+        paths: dict[str, str],
+        implementation: Implementation | None = None,
+    ) -> BuildDetailsV1:
         """Generate the build-details.json data for the running interpreter."""
-        # TODO: Abstract data sources, in order to be able to re-use this code for other environments.
         default_scheme_paths = types.SimpleNamespace({
             key: pathlib.Path(value)
-            for key, value in sysconfig.get_paths().items()
+            for key, value in paths.items()
         })
 
         def make_path(value: str | None):
             return pathlib.Path(value) if value else None
 
-        LDLIBRARY = sysconfig.get_config_var('LDLIBRARY')
-        LIBRARY = sysconfig.get_config_var('LIBRARY')
-        PY3LIBRARY = sysconfig.get_config_var('PY3LIBRARY')
-        LIBPYTHON = sysconfig.get_config_var('LIBPYTHON')
-        STATIC_LIBPYTHON = sysconfig.get_config_var('STATIC_LIBPYTHON')
-        PYTHONFRAMEWORK = sysconfig.get_config_var('PYTHONFRAMEWORK')
+        LDLIBRARY = config_vars['LDLIBRARY']
+        LIBRARY = config_vars['LIBRARY']
+        PY3LIBRARY = config_vars['PY3LIBRARY']
+        LIBPYTHON = config_vars['LIBPYTHON']
+        STATIC_LIBPYTHON = config_vars['STATIC_LIBPYTHON']
+        PYTHONFRAMEWORK = config_vars['PYTHONFRAMEWORK']
 
-        LIBDIR = make_path(sysconfig.get_config_var('LIBDIR'))
-        INCLUDEPY = make_path(sysconfig.get_config_var('INCLUDEPY'))
-        PYTHONFRAMEWORKPREFIX = make_path(sysconfig.get_config_var('PYTHONFRAMEWORKPREFIX'))
-        LIBPC = make_path(sysconfig.get_config_var('LIBPC'))
-        LIBPL = make_path(sysconfig.get_config_var('LIBPL'))
+        LIBDIR = make_path(config_vars['LIBDIR'])
+        INCLUDEPY = make_path(config_vars['INCLUDEPY'])
+        PYTHONFRAMEWORKPREFIX = make_path(config_vars['PYTHONFRAMEWORKPREFIX'])
+        LIBPC = make_path(config_vars['LIBPC'])
+        LIBPL = make_path(config_vars['LIBPL'])
 
         interpreter_name = 'python'
-        if LDVERSION := sysconfig.get_config_var('LDVERSION'):
+        if LDVERSION := config_vars['LDVERSION']:
             interpreter_name += LDVERSION
-        interpreter_name += sysconfig.get_config_var('EXE')
-
-        # XXX: Workaround for cross compilation. Ideally we should always use
-        #      VersionInfo.from_object here, and VersionInfo._from_patchlevel in
-        #      a separate API (eg. from_data).
-        try:
-            version_info = VersionInfo._from_patchlevel(default_scheme_paths.include / 'patchlevel.h')
-        except FileNotFoundError:
-            version_info = VersionInfo.from_object(sys.version_info)
+        interpreter_name += config_vars['EXE']
 
         data = types.SimpleNamespace()
 
-        data.base_prefix = sysconfig.get_config_var('installed_base')
+        data.base_prefix = config_vars['installed_base']
         data.base_interpreter = default_scheme_paths.scripts / interpreter_name
         data.platform = sysconfig.get_platform()
+        data.implementation = implementation or Implementation.from_data(config_vars, paths)
         data.language = LanguageV1(
-            version=sysconfig.get_python_version(),
-            # XXX: Workaround for cross compilation — build version_info from
-            #      patchlevel.h. Ideally this should be split into a separate
-            #      API (eg. from_data).
-            version_info=version_info,
-            #version_info=VersionInfo.from_object(sys.version_info),
+            version=config_vars['VERSION'],
+            version_info=data.implementation.version,
         )
-        data.implementation = Implementation.from_object(sys.implementation)
         data.abi = ABIV1(
-            # XXX: Workaround for cross compilation. Ideally this should be
-            #      split into a separate API (eg. from_data).
-            flags=tuple(sysconfig.get_config_var('ABIFLAGS')),
-            #flags=tuple(sys.abiflags),
+            flags=tuple(config_vars['ABIFLAGS']),
         )
         data.libpython = LibpythonV1()
         data.suffixes = SuffixesV1.from_interpreter()
@@ -407,29 +457,16 @@ class BuildDetailsV1(SchemaBase, schema=(1, 0)):
             headers=INCLUDEPY,
         )
 
-        # XXX: Workaround for cross compilation — override values based on
-        #      sysconfig.get_config_var(s). Ideally, this should be provided by
-        #      a different API instead (eg. from_data).
-        if '_multiarch' in vars(data.implementation):
-            data.implementation._multiarch = sysconfig.get_config_var('MULTIARCH')
-        if 'supports_isolated_interpreters' in vars(data.implementation):
-            # Mirrors Python/sysmodule.c.
-            data.implementation.supports_isolated_interpreters = (
-                sysconfig.get_config_var('MACHDEP') not in ('wasi', 'emscripten')
-            )
-        # XXX: Workaround for cross compilation — override hexversion with the
-        #      values from the version_info computed above, as it might not
-        #      match sys.version_info.
-        level = {name: value for value, name in _RELEASE_LEVELS.items()}
-        data.implementation.hexversion = int(
-            data.language.version_info.major << 24
-            | data.language.version_info.minor << 16
-            | data.language.version_info.micro << 8
-            | level[data.language.version_info.releaselevel] << 4
-            | data.language.version_info.serial
-        )
-
-        if os.name == 'posix':
+        if platform.startswith(('win-', 'win32-')):
+            # Windows can only use a dynamic library or a static library.
+            # If it's using a dynamic library, sys.dllhandle will be set.
+            # Static builds on Windows are not really well supported, though.
+            # More context: https://github.com/python/cpython/issues/110234
+            has_dynamic_library = hasattr(sys, 'dllhandle')
+            has_static_library = not has_dynamic_library
+            static_library_dir = LIBDIR
+            dynamic_library_dir = LIBDIR
+        else:
             # On POSIX, LIBRARY is always the static library, while LDLIBRARY is the
             # dynamic library if enabled, otherwise it's the static library.
             # If LIBRARY != LDLIBRARY, support for the dynamic library is enabled.
@@ -443,17 +480,6 @@ class BuildDetailsV1(SchemaBase, schema=(1, 0)):
             # relative to PYTHONFRAMEWORKPREFIX (e.g.
             # Python.framework/Versions/3.X/Python), not a file in LIBDIR.
             dynamic_library_dir = PYTHONFRAMEWORKPREFIX if PYTHONFRAMEWORK else LIBDIR
-        elif os.name == 'nt':
-            # Windows can only use a dynamic library or a static library.
-            # If it's using a dynamic library, sys.dllhandle will be set.
-            # Static builds on Windows are not really well supported, though.
-            # More context: https://github.com/python/cpython/issues/110234
-            has_dynamic_library = hasattr(sys, 'dllhandle')
-            has_static_library = not has_dynamic_library
-            static_library_dir = LIBDIR
-            dynamic_library_dir = LIBDIR
-        else:
-            raise NotADirectoryError(f'Unknown platform: {os.name}')
 
         # On POSIX, EXT_SUFFIX is set regardless if extension modules are supported
         # or not, and on Windows older versions of CPython only set EXT_SUFFIX when
@@ -463,7 +489,7 @@ class BuildDetailsV1(SchemaBase, schema=(1, 0)):
         # We only want to set abi.extension_suffix and stable_abi_suffix if
         # extension modules are supported.
         if data.suffixes.extensions:
-            data.abi.extension_suffix = sysconfig.get_config_var('EXT_SUFFIX')
+            data.abi.extension_suffix = config_vars['EXT_SUFFIX']
 
             # EXTENSION_SUFFIXES has been constant for a long time, and currently we
             # don't have a better information source to find the stable ABI suffix.

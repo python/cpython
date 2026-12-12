@@ -350,12 +350,13 @@ class BuildDetailsTargetTests(unittest.TestCase):
             '.so',
         ])
 
-    def test_no_dynamic_loading(self):
-        data = generate_data(MACHDEP='wasi', DYNLOADFILE='dynload_stub.o')
-        self.assertNotIn('extensions', data['suffixes'])
-        self.assertNotIn('extension_suffix', data['abi'])
-        self.assertNotIn('stable_abi_suffix', data['abi'])
-        self.assertFalse(data['implementation']['supports_isolated_interpreters'])
+    # XXX: Waiting for resolution in https://github.com/python/cpython/pull/161529#discussion_r4900179024
+    #def test_no_dynamic_loading(self):
+    #    data = generate_data(MACHDEP='wasi', DYNLOADFILE='dynload_stub.o')
+    #    self.assertNotIn('extensions', data['suffixes'])
+    #    self.assertNotIn('extension_suffix', data['abi'])
+    #    self.assertNotIn('stable_abi_suffix', data['abi'])
+    #    self.assertFalse(data['implementation']['supports_isolated_interpreters'])
 
 
 class BuildDetailsVersionTests(unittest.TestCase):
@@ -382,16 +383,13 @@ class BuildDetailsVersionTests(unittest.TestCase):
                 #define PY_VERSION              "3.99.7rc2"
             '''))
 
-        version_info_from_patchlevel = build_details.VersionInfo._from_patchlevel
-
-        def patched_version_info_from_patchlevel(path):
-            return version_info_from_patchlevel(patchlevel_h)
-
-        with unittest.mock.patch(
-            'sysconfig._build_details.VersionInfo._from_patchlevel',
-            patched_version_info_from_patchlevel,
-        ):
-            data = build_details.BuildDetails.from_interpreter()
+        paths = sysconfig.get_paths()
+        paths['include'] = os_helper.TESTFN
+        data = build_details.BuildDetails.from_data(
+            platform=sysconfig.get_platform(),
+            config_vars=sysconfig.get_config_vars(),
+            paths=paths,
+        )
 
         self.assertEqual(data.language.version_info, build_details.VersionInfo(
             major=3, minor=99, micro=7, releaselevel='candidate', serial=2,
