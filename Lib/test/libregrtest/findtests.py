@@ -95,12 +95,17 @@ def list_cases(tests: TestTuple, *,
                match_labels: TestFilter | None = None,
                test_dir: StrPath | None = None) -> None:
     support.verbose = False
-    cases_by_module, skipped = collect_cases(tests, match_tests=match_tests,
-                                             match_labels=match_labels,
-                                             test_dir=test_dir)
-    for cases in cases_by_module.values():
-        for case_id in cases:
-            print(case_id)
+    set_match_tests(match_tests, match_labels)
+
+    skipped = []
+    for test_name in tests:
+        module_name = abs_module_name(test_name, test_dir)
+        try:
+            suite = unittest.defaultTestLoader.loadTestsFromName(module_name)
+            _list_cases(suite)
+        except unittest.SkipTest:
+            skipped.append(test_name)
+
     if skipped:
         sys.stdout.flush()
         stderr = sys.stderr
