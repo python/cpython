@@ -923,6 +923,10 @@ class BaseEventLoop(events.AbstractEventLoop):
     def set_default_executor(self, executor):
         if not isinstance(executor, concurrent.futures.ThreadPoolExecutor):
             raise TypeError('executor must be ThreadPoolExecutor instance')
+        if (hasattr(concurrent.futures, 'InterpreterPoolExecutor') and
+                isinstance(executor, concurrent.futures.InterpreterPoolExecutor)):
+            raise TypeError(
+                'InterpreterPoolExecutor cannot be the default executor')
         self._default_executor = executor
 
     def _getaddrinfo_debug(self, host, port, family, type, proto, flags):
