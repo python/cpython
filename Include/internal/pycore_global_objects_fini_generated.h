@@ -365,6 +365,7 @@ _PyStaticObjects_CheckAll(PyInterpreterState *interp) {
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(capture_features), "capture_features", 16);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(category), "category", 8);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(cb_type), "cb_type", 7);
+    _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(cdata_factory), "cdata_factory", 13);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(certfile), "certfile", 8);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(chain), "chain", 5);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(check_same_thread), "check_same_thread", 17);
@@ -575,6 +576,7 @@ _PyStaticObjects_CheckAll(PyInterpreterState *interp) {
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(initval), "initval", 7);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(inner_size), "inner_size", 10);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(input), "input", 5);
+    _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(insert_cdata), "insert_cdata", 12);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(insert_comments), "insert_comments", 15);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(insert_pis), "insert_pis", 10);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(instructions), "instructions", 12);
