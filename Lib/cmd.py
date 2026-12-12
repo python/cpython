@@ -330,6 +330,7 @@ class Cmd:
             names.sort()
             # There can be duplicates if routines overridden
             prevname = ''
+            cmd_aliases = {}
             for name in names:
                 if name[:3] == 'do_':
                     if name == prevname:
@@ -340,9 +341,24 @@ class Cmd:
                         cmds_doc.append(cmd)
                         topics.remove(cmd)
                     elif getattr(self, name).__doc__:
-                        cmds_doc.append(cmd)
+                        key = getattr(self.__class__, name, cmd)
+                        if key in cmd_aliases:
+                            cmd_aliases[key].append(cmd)
+                        else:
+                            cmd_aliases[key] = [cmd]
+                            cmds_doc.append(key)
                     else:
                         cmds_undoc.append(cmd)
+
+            def format_cmd(key):
+                group = cmd_aliases.get(key)
+                if not group or len(group) == 1:
+                    return key if not group else group[0]
+                primary = max(group, key=len)
+                aliases = sorted(s for s in group if s != primary)
+                return f"{primary} ({', '.join(aliases)})"
+
+            cmds_doc = sorted(format_cmd(x) for x in cmds_doc)
             self.stdout.write("%s\n"%str(self.doc_leader))
             self.print_topics(self.doc_header,   cmds_doc,   15,80)
             self.print_topics(self.misc_header,  sorted(topics),15,80)

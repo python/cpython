@@ -269,6 +269,45 @@ class CmdPrintExceptionClass(cmd.Cmd):
         print(sys.exc_info()[:2])
 
 
+class CmdTestHelpAlias(unittest.TestCase):
+
+    class AliasCmd(cmd.Cmd):
+        def do_no_alias(self, arg):
+            """Command with no aliases."""
+
+        def do_single(self, arg):
+            """Command with one alias."""
+        do_s = do_single
+
+        def do_multi(self, arg):
+            """Command with multiple aliases."""
+        do_m = do_multi
+        do_mu = do_multi
+
+        def do_quit(self, arg):
+            """Equal-length alias."""
+        do_exit = do_quit
+
+        def do_undoc(self, arg):
+            pass
+
+    def test_help_groups_aliases(self):
+        output = io.StringIO()
+        c = self.AliasCmd(stdout=output)
+        c.do_help("")
+        expected = textwrap.dedent("""
+            Documented commands (type help <topic>):
+            ========================================
+            exit (quit)  help  multi (m, mu)  no_alias  single (s)
+
+            Undocumented commands:
+            ======================
+            undoc
+
+        """)
+        self.assertEqual(output.getvalue(), expected)
+
+
 @support.requires_subprocess()
 class CmdTestReadline(unittest.TestCase):
     def setUpClass():
