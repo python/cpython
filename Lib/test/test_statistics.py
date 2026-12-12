@@ -2445,6 +2445,49 @@ class TestKDE(unittest.TestCase):
                 for p in parr:
                     self.assertAlmostEqual(cdf(invcdf(p)), p, places=11)
 
+    @support.subTests('kernel', ('normal', 'logistic', 'sigmoid'))
+    def test_kde_extreme_tails(self, kernel):
+        # gh-158631: unbounded kernels must not raise OverflowError far from
+        # the data.
+        kde = statistics.kde
+        pdf = kde([0.0], h=1.0, kernel=kernel)
+        cdf = kde([0.0], h=1.0, kernel=kernel, cumulative=True)
+        self.assertEqual(pdf(-1000.0), 0.0)
+        self.assertEqual(pdf(1000.0), 0.0)
+        self.assertEqual(cdf(-1000.0), 0.0)
+        self.assertEqual(cdf(1000.0), 1.0)
+        self.assertEqual(pdf(float('-inf')), 0.0)
+        self.assertEqual(pdf(float('inf')), 0.0)
+        self.assertEqual(cdf(float('-inf')), 0.0)
+        self.assertEqual(cdf(float('inf')), 1.0)
+        self.assertTrue(math.isnan(pdf(float('nan'))))
+        self.assertTrue(math.isnan(cdf(float('nan'))))
+
+        small_h_pdf = kde([0.0], h=0.01, kernel=kernel)
+        small_h_cdf = kde([0.0], h=0.01, kernel=kernel, cumulative=True)
+        self.assertEqual(small_h_pdf(8.0), 0.0)
+        self.assertEqual(small_h_pdf(-8.0), 0.0)
+        self.assertEqual(small_h_cdf(8.0), 1.0)
+        self.assertEqual(small_h_cdf(-8.0), 0.0)
+
+    def test_kde_extreme_tail_accuracy(self):
+        # gh-158631: subnormal tail continuity past the cosh/exp overflow
+        # threshold (~710), and left-tail accuracy for logistic cdf
+        # (previously collapsed to 0.0).
+        kde = statistics.kde
+        log_pdf = kde([0.0], h=1.0, kernel='logistic')
+        log_cdf = kde([0.0], h=1.0, kernel='logistic', cumulative=True)
+        sig_pdf = kde([0.0], h=1.0, kernel='sigmoid')
+        self.assertEqual(log_pdf(710.0), math.exp(-710.0))
+        self.assertEqual(log_pdf(-710.0), math.exp(-710.0))
+        self.assertEqual(log_cdf(-710.0), math.exp(-710.0))
+        self.assertEqual(sig_pdf(710.0), (2.0 / math.pi) * math.exp(-710.0))
+        self.assertEqual(sig_pdf(-710.0), (2.0 / math.pi) * math.exp(-710.0))
+        self.assertAlmostEqual(
+            log_cdf(-40.0), math.exp(-40.0),
+            delta=math.exp(-40.0) * 1e-12,
+        )
+
     @support.requires_resource('cpu')
     def test_kde_random(self):
         kde_random = statistics.kde_random
