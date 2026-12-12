@@ -658,6 +658,41 @@ class TestRmTree(BaseTest, unittest.TestCase):
             self.assertFalse(shutil.rmtree.avoids_symlink_attacks)
 
     @unittest.skipUnless(shutil.rmtree.avoids_symlink_attacks, "requires safe rmtree")
+    @support.requires_subprocess()
+    def test_rmtree_deep_tree_with_low_fd_limit(self):
+        # A tree deeper than the open-file limit must still be removable.
+        # Parents are released and re-opened as needed instead of holding a
+        # descriptor per level.  A child process is used because the limit is
+        # per-process.
+        try:
+            import resource
+        except ImportError:
+            self.skipTest("requires the resource module")
+        if not hasattr(resource, "RLIMIT_NOFILE"):
+            self.skipTest("requires RLIMIT_NOFILE")
+        script = "\n".join([
+            "import os, resource, shutil",
+            "os.mkdir('deep')",
+            "fd = os.open('deep', os.O_RDONLY)",
+            "try:",
+            "    for i in range(300):",
+            "        os.mkdir('d', dir_fd=fd)",
+            "        new_fd = os.open('d', os.O_RDONLY, dir_fd=fd)",
+            "        os.close(fd)",
+            "        fd = new_fd",
+            "finally:",
+            "    os.close(fd)",
+            "soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)",
+            "resource.setrlimit(resource.RLIMIT_NOFILE, (64, hard))",
+            "shutil.rmtree('deep')",
+            "assert not os.path.exists('deep'), 'tree was not removed'",
+        ])
+        tmp = self.mkdtemp()
+        proc = subprocess.run([sys.executable, "-c", script], cwd=tmp,
+                              capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    @unittest.skipUnless(shutil.rmtree.avoids_symlink_attacks, "requires safe rmtree")
     def test_rmtree_fails_on_close(self):
         # Test that the error handler is called for failed os.close() and that
         # os.close() is only called once for a file descriptor.

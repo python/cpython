@@ -746,7 +746,7 @@ def _rmtree_safe_fd(path, dir_fd, onexc):
     stack = [(os.lstat, dir_fd, path, None)]
     try:
         while stack:
-            _rmtree_safe_fd_step(stack, onexc)
+            _rmtree_safe_fd_step(stack, onexc, dir_fd)
     finally:
         # Close any file descriptors still on the stack.
         while stack:
@@ -758,7 +758,103 @@ def _rmtree_safe_fd(path, dir_fd, onexc):
             except OSError as err:
                 onexc(os.close, path, err)
 
-def _rmtree_safe_fd_step(stack, onexc):
+# Marker for a directory that is still to be removed, but whose parent
+# descriptor was released to stay under the open-file limit.  The directory
+# is removed through a re-opened and verified parent descriptor instead.
+_RMDIR_BY_PATH = object()
+
+
+def _free_descriptors(stack, keep, base_dir_fd):
+    """Release descriptors held for parent directories that we no longer need.
+
+    Calling os.rmdir() only needs the parent descriptor until the moment the
+    directory itself is removed, which happens after its contents are gone.
+    Rewriting such an entry as _RMDIR_BY_PATH lets us close the descriptor now
+    and re-open the parent later, which keeps the number of open descriptors
+    from growing with the depth of the tree.
+    """
+    needed = set(keep)
+    candidates = []
+    for index, (func, dirfd, path, entry) in enumerate(stack):
+        if dirfd is None or func is os.close:
+            continue
+        if func is os.rmdir:
+            candidates.append(index)
+        else:
+            needed.add(dirfd)
+
+    freed = []
+    for index in candidates:
+        _, dirfd, path, entry = stack[index]
+        if dirfd in needed:
+            continue
+        try:
+            st = os.fstat(dirfd)
+        except OSError:
+            continue
+        parent = os.path.dirname(path) or os.curdir
+        stack[index] = (_RMDIR_BY_PATH, (parent, st.st_dev, st.st_ino), path, entry)
+        freed.append(dirfd)
+
+    if not freed:
+        return 0
+
+    freed = set(freed)
+    stack[:] = [
+        item for item in stack
+        if not (item[0] is os.close and item[1] in freed)
+    ]
+    for dirfd in freed:
+        try:
+            os.close(dirfd)
+        except OSError:
+            pass
+    return len(freed)
+
+
+def _rmdir_reopened(info, path, onexc, base_dir_fd):
+    """Remove path after re-opening its parent and checking its identity."""
+    parent, st_dev, st_ino = info
+    name = os.path.basename(path)
+    flags = os.O_RDONLY | os.O_NONBLOCK
+    if hasattr(os, "O_DIRECTORY"):
+        flags |= os.O_DIRECTORY
+    if hasattr(os, "O_NOFOLLOW"):
+        flags |= os.O_NOFOLLOW
+    try:
+        if os.path.isabs(parent):
+            parent_fd = os.open(parent, flags)
+        else:
+            parent_fd = os.open(parent, flags, dir_fd=base_dir_fd)
+    except FileNotFoundError:
+        return
+    except OSError as err:
+        err.filename = path
+        onexc(os.rmdir, path, err, direntry=None, dir_fd=base_dir_fd)
+        return
+    try:
+        st = os.fstat(parent_fd)
+        if (st.st_dev, st.st_ino) != (st_dev, st_ino):
+            # The directory we descended into is no longer here.  Refuse to
+            # remove anything rather than operate on a replacement.
+            err = OSError(errno.ENOTDIR, "Parent directory changed", path)
+            onexc(os.rmdir, path, err, direntry=None, dir_fd=base_dir_fd)
+            return
+        try:
+            os.rmdir(name, dir_fd=parent_fd)
+        except FileNotFoundError:
+            pass
+        except OSError as err:
+            err.filename = path
+            onexc(os.rmdir, path, err, direntry=None, dir_fd=base_dir_fd)
+    finally:
+        try:
+            os.close(parent_fd)
+        except OSError:
+            pass
+
+
+def _rmtree_safe_fd_step(stack, onexc, base_dir_fd):
     # Each stack item has four elements:
     # * func: The first operation to perform: os.lstat, os.close or os.rmdir.
     #   Walking a directory starts with an os.lstat() to detect symlinks; in
@@ -772,6 +868,9 @@ def _rmtree_safe_fd_step(stack, onexc):
     #   directory given to rmtree(). We used the cached stat() of the entry to
     #   save a call to os.lstat() when walking subdirectories.
     func, dirfd, path, orig_entry = stack.pop()
+    if func is _RMDIR_BY_PATH:
+        _rmdir_reopened(dirfd, path, onexc, base_dir_fd)
+        return
     name = path if orig_entry is None else orig_entry.name
     parent_fd = None if func is os.close else dirfd
     try:
@@ -791,7 +890,17 @@ def _rmtree_safe_fd_step(stack, onexc):
             orig_st = orig_entry.stat(follow_symlinks=False)
 
         func = os.open  # For error reporting.
-        topfd = os.open(name, os.O_RDONLY | os.O_NONBLOCK, dir_fd=dirfd)
+        try:
+            topfd = os.open(name, os.O_RDONLY | os.O_NONBLOCK, dir_fd=dirfd)
+        except OSError as err:
+            # A deep tree can exhaust the open-file limit.  Release the
+            # descriptors held for parents we can finish by path, then retry.
+            if err.errno not in (errno.EMFILE, errno.ENFILE):
+                raise
+            keep = {fd for fd in (dirfd, base_dir_fd) if fd is not None}
+            if not _free_descriptors(stack, keep, base_dir_fd):
+                raise
+            topfd = os.open(name, os.O_RDONLY | os.O_NONBLOCK, dir_fd=dirfd)
 
         func = os.path.islink  # For error reporting.
         try:
@@ -803,7 +912,18 @@ def _rmtree_safe_fd_step(stack, onexc):
             stack.append((os.close, topfd, path, orig_entry))
 
         func = os.scandir  # For error reporting.
-        with os.scandir(topfd) as scandir_it:
+        try:
+            scandir_it = os.scandir(topfd)
+        except OSError as err:
+            # os.scandir() needs a descriptor of its own, so a deep tree can
+            # run out here even though the open above succeeded.
+            if err.errno not in (errno.EMFILE, errno.ENFILE):
+                raise
+            keep = {fd for fd in (topfd, base_dir_fd) if fd is not None}
+            if not _free_descriptors(stack, keep, base_dir_fd):
+                raise
+            scandir_it = os.scandir(topfd)
+        with scandir_it:
             entries = list(scandir_it)
         for entry in entries:
             fullname = os.path.join(path, entry.name)

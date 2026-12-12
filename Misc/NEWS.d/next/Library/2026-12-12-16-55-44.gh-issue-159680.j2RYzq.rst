@@ -1,0 +1,5 @@
+Fix :func:`shutil.rmtree` raising :exc:`OSError` with ``EMFILE`` when
+the tree is deeper than the open file limit.  The descriptors held for parent
+directories are now released and those directories are removed through a
+re-opened parent, so ``rmtree()`` handles trees of any depth while still
+refusing to follow symbolic links.
