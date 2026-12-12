@@ -772,7 +772,9 @@ static void
 reset_asyncio_state(_PyThreadStateImpl *tstate)
 {
     // gh-91887: there is no per-thread task list to reset. Task ownership now
-    // lives on the loop, in a set guarded by that set's own critical section.
+    // lives on the loop, in a registry guarded by that registry's own mutex,
+    // which _asyncio resets for every registry still linked when it runs its
+    // after-fork hook.
     tstate->asyncio_running_loop = NULL;
     tstate->asyncio_running_task = NULL;
 }

@@ -870,7 +870,6 @@ static int
 append_awaited_by_registry(
     RemoteUnwinderObject *unwinder,
     uintptr_t registry_addr,
-    unsigned long tid,
     PyObject *result
 ) {
     uintptr_t tasks = 0;
@@ -907,7 +906,6 @@ append_awaited_by_registry(
             return -1;
         }
     }
-    (void)tid;
     return 0;
 }
 
@@ -1000,8 +998,7 @@ append_awaited_by_registries(
         if (task_list == NULL) {
             return -1;
         }
-        if (append_awaited_by_registry(unwinder, registry_addr,
-                                       (unsigned long)owner_tid, task_list) < 0) {
+        if (append_awaited_by_registry(unwinder, registry_addr, task_list) < 0) {
             Py_DECREF(task_list);
             set_exception_cause(unwinder, PyExc_RuntimeError, "Failed to append awaited_by for a loop registry");
             return -1;
