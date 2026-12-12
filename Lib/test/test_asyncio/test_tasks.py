@@ -8,6 +8,7 @@ import gc
 import io
 import random
 import re
+import select
 import signal
 import sys
 import traceback
@@ -2623,6 +2624,7 @@ class BaseTaskTests:
         # schedule the task
         coro = kill_me(self.loop)
         task = self.new_task(self.loop, coro)
+        task_ref = weakref.ref(task)
 
         self.assertEqual(self.all_tasks(loop=self.loop), {task})
 
@@ -2653,7 +2655,12 @@ class BaseTaskTests:
         # task got resurrected by the exception handler
         support.gc_collect()
 
-        self.assertEqual(self.all_tasks(loop=self.loop), set())
+        # gh-91887: all_tasks() is empty on every closed loop, so comparing it
+        # with an empty set proves nothing. The task is gone for good, and its
+        # own finalizer did not report it a second time: close() claimed the
+        # report without disarming _log_destroy_pending.
+        self.assertIsNone(task_ref(), 'the released task is still alive')
+        mock_handler.assert_not_called()
 
     def test_task_not_crash_without_finalization(self):
         Task = self.__class__.Task
@@ -3639,9 +3646,10 @@ class OwnerThreadTests(test_utils.TestCase):
     # gh-91887: the profiler reports, per registry, the native id of the thread
     # that registered the loop's tasks. Loops registered on one thread must all
     # report the same id, and a loop registered on another thread must report a
-    # different one. The ids are pthread_self() values on this platform, not
-    # what threading.get_native_id() returns, so they are only ever compared
-    # with each other.
+    # different one. The id is the thread's native id, the same value
+    # threading.get_native_id() returns (gettid() on Linux), so it is not a
+    # pthread_self() value; the tests still only compare the ids with each
+    # other, because that is all the profiler's contract promises.
 
     def _tids(self):
         import _remote_debugging
@@ -3711,8 +3719,19 @@ class ForkTests(test_utils.TestCase):
 
     def _fork_and_report(self, body):
         r, w = os.pipe()
-        self.addCleanup(os.close, r)
-        self.addCleanup(os.close, w)
+        open_fds = [r, w]
+
+        def close_fds():
+            # The parent closes its write end itself below, so this must not
+            # close that number a second time: by the end of the test it may
+            # belong to something else.
+            while open_fds:
+                try:
+                    os.close(open_fds.pop())
+                except OSError:
+                    pass
+
+        self.addCleanup(close_fds)
         pid = os.fork()
         if pid == 0:
             # child
@@ -3724,9 +3743,34 @@ class ForkTests(test_utils.TestCase):
                 os.write(w, b'ERROR:' + ascii(exc).encode())
             finally:
                 os._exit(0)
-        result = os.read(r, 100)
-        support.wait_process(pid, exitcode=0, timeout=60)
+        # The parent's copy of the write end is closed before the read. While
+        # it stayed open the pipe never reached EOF, so a child that died
+        # without writing left the parent blocked in read() for the rest of the
+        # run: a dead child has to surface as a failed assertion, not as a hung
+        # suite. With the write end closed, such a child gives b'' here and the
+        # caller's assertion is what fails.
+        os.close(w)
+        open_fds.remove(w)
+        try:
+            # The deadline is the second guard: a child that never gets to its
+            # own alarm still fails this read instead of stopping the suite.
+            ready, _, _ = select.select([r], [], [], 60)
+            if not ready:
+                self.fail('the forked child did not answer within 60 seconds')
+            result = os.read(r, 100)
+        finally:
+            support.wait_process(pid, exitcode=0, timeout=60)
         return result
+
+    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
+    def test_child_that_dies_without_writing_does_not_block_the_parent(self):
+        # gh-91887: the helper must end its read when the child is gone,
+        # whether or not the child wrote anything. Before the parent closed its
+        # own write end, this call blocked forever instead of returning.
+        def die_without_writing():
+            os._exit(0)
+
+        self.assertEqual(self._fork_and_report(die_without_writing), b'')
 
     @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
     def test_child_runs_the_lock_reset_hook(self):
@@ -4551,6 +4595,11 @@ class ReportOnceTests(test_utils.TestCase):
         loop.close()
         self.assertEqual(len(reported), 1, reported)
         self.assertIn('destroyed but it is pending', reported[0])
+        # gh-91887: the report is claimed without touching the user's opt-out,
+        # so the attribute still says what the user set and a second claim is
+        # refused. A close() that disarmed the flag would fail both of these.
+        self.assertIs(task._log_destroy_pending, True)
+        self.assertFalse(tasks._mark_task_reported(task))
 
         del task, loop
         support.gc_collect()
@@ -4571,6 +4620,10 @@ class ReportOnceTests(test_utils.TestCase):
         loop.close()
         self.assertEqual(len(reported), 1, reported)
         self.assertIn('destroyed but it is pending', reported[0])
+        # The Python task keeps the same contract: the claim is separate from
+        # the user's opt-out, which close() leaves alone.
+        self.assertIs(task._log_destroy_pending, True)
+        self.assertFalse(tasks._mark_task_reported(task))
 
         del task, loop
         support.gc_collect()
@@ -4668,30 +4721,57 @@ class ReportOnceTests(test_utils.TestCase):
     def test_close_does_not_raise_when_the_release_fails(self):
         # A loop whose attribute access raises for the private name cannot
         # release its tasks. close() must not raise, as it did not before the
-        # loop owned tasks, and the executor shutdown must still happen.
-        async def park_coro():
-            await asyncio.sleep(100)
-
+        # loop owned tasks, and the executor shutdown must still happen. The
+        # loop holds a real pending task here, so an empty release and a failed
+        # one cannot be confused: a close() that released nothing at all would
+        # leave the snapshot below empty too.
         base = asyncio.new_event_loop()
         self.addCleanup(base.close)
         loop_type = type(base)
 
-        class AngryLoop(loop_type):
-            def __getattr__(self, name):
-                if name == '_asyncio_tasks':
-                    raise RuntimeError('no registry for you')
-                return super().__getattribute__(name)
+        async def park():
+            await asyncio.sleep(100)
 
-        loop = AngryLoop()
+        def refuse(self, name):
+            if name == '_asyncio_tasks':
+                raise RuntimeError('no registry for you')
+            return object.__getattribute__(self, name)
+
+        loop = loop_type()
         self.addCleanup(loop.close)
         executor = mock.Mock()
         loop._default_executor = executor
+        reported = []
+        loop.set_exception_handler(lambda l, ctx: reported.append(ctx['task']))
+        task = loop.create_task(park())
 
-        loop.close()
+        # The registry is published by the first registration, so the refusal
+        # has to start after the task exists. That is the only way to get a
+        # real pending task onto a loop whose release then fails.
+        loop_type.__getattribute__ = refuse
+        try:
+            loop.close()
+        finally:
+            del loop_type.__getattribute__
 
+        # close() ran past the failed release to its end: it reported nothing
+        # (it released nothing to report) and shut the executor down anyway.
         executor.shutdown.assert_called_once_with(wait=False)
         self.assertIsNone(loop._default_executor)
         self.assertTrue(loop._executor_shutdown_called)
+        self.assertEqual(reported, [])
+        # The release never happened, so the loop still owns the task. This is
+        # the assertion an empty release cannot satisfy.
+        self.assertEqual(list(tasks._pending_tasks_snapshot(loop)), [task])
+        self.assertFalse(task.done())
+
+        # Only the lookup failed: with it working again the loop releases the
+        # task it was still holding, so nothing was lost.
+        self.assertEqual(tasks._release_loop_tasks(loop), [task])
+        # The loop is closed, so this task will never run and never be
+        # reported; silence the finalizer that runs when it is collected.
+        task._log_destroy_pending = False
+        _close_coro(task)
 
         # Control: on a loop that can release, close() does release and report,
         # so the assertions above cannot pass by close() doing nothing at all.
@@ -4700,7 +4780,7 @@ class ReportOnceTests(test_utils.TestCase):
         self.addCleanup(control.close)
         control.set_exception_handler(
             lambda loop_, ctx: control_reported.append(ctx['task']))
-        control_task = control.create_task(park_coro())
+        control_task = control.create_task(park())
         control.run_until_complete(asyncio.sleep(0))
         control.close()
         self.assertEqual(control_reported, [control_task])
@@ -5021,6 +5101,25 @@ gc.collect()
 assert ref() is None, ref()
 assert asyncio.all_tasks(loop) == set(), asyncio.all_tasks(loop)
 loop.close()
+
+# gh-91887: a registration that arrives after close() must not revive the
+# released registry. The task goes nowhere all_tasks() reports, and a second
+# release has nothing left to give back. The C path refuses the loop here, and
+# the fallback has to answer the same way.
+loop = asyncio.new_event_loop()
+loop.create_task(park())
+loop.run_until_complete(asyncio.sleep(0))
+loop.close()
+late = Duck(loop)
+tasks._py_register_task(late)
+# The released container is not revived: the loop's registry stays empty and a
+# second release has nothing to give back. The duck is not loop-owned, so it
+# goes to the module weak set, where all_tasks() still reports it - the C build
+# does the same with a closed loop, which refuses the registry for the same
+# reason.
+assert tasks._pending_tasks_snapshot(loop) == [], tasks._pending_tasks_snapshot(loop)
+assert tasks._loop_task_registry(loop, create=True) is None
+assert tasks._release_loop_tasks(loop) == [], tasks._release_loop_tasks(loop)
 print('ok')
 """
 
@@ -5161,6 +5260,92 @@ class CloseReportTests(test_utils.TestCase):
         self.assertEqual(ran, ['ran'])
         self.assertIs(loop._asyncio_tasks, mine)
         self.assertEqual(asyncio.all_tasks(loop), set())
+
+
+class RegistrationFailureTests(test_utils.TestCase):
+    # gh-91887: the C path registers a task before it queues the task's first
+    # step, and takes the registration back when either step fails. A loop that
+    # refuses one of the two is the only way to reach those unwinds from
+    # Python. Each test asserts all three outcomes: create_task raises, the
+    # loop is left with nothing to run, and the coroutine was never started.
+
+    def _loop_type(self):
+        base = asyncio.new_event_loop()
+        self.addCleanup(base.close)
+        return type(base)
+
+    def test_create_task_raises_when_the_registry_lookup_fails(self):
+        if not hasattr(tasks, '_CTask'):
+            self.skipTest('needs the C accelerator: this is the C unwind')
+        loop_type = self._loop_type()
+
+        class RefusingLoop(loop_type):
+            refusing = True
+
+            def __getattr__(self, name):
+                if name == '_asyncio_tasks' and self.refusing:
+                    raise RuntimeError('no registry for you')
+                return super().__getattribute__(name)
+
+        loop = RefusingLoop()
+        self.addCleanup(loop.close)
+
+        async def coro():
+            return 1
+
+        c = coro()
+        self.addCleanup(c.close)
+        with self.assertRaisesRegex(RuntimeError, 'no registry'):
+            loop.create_task(c)
+        # The step was never queued...
+        self.assertEqual(len(loop._ready), 0, loop._ready)
+        self.assertEqual(len(loop._scheduled), 0, loop._scheduled)
+        # ...and the coroutine was never started, so it never ran.
+        self.assertEqual(inspect.getcoroutinestate(c), inspect.CORO_CREATED)
+
+        # The failure left nothing behind: the same loop tracks a task created
+        # afterwards, and runs it.
+        loop.refusing = False
+        task = loop.create_task(coro())
+        self.assertEqual(asyncio.all_tasks(loop), {task})
+        loop.run_until_complete(task)
+        self.assertEqual(asyncio.all_tasks(loop), set())
+
+    def test_create_task_unregisters_when_the_step_cannot_be_queued(self):
+        if not hasattr(tasks, '_CTask'):
+            self.skipTest('needs the C accelerator: this is the C unwind')
+        loop_type = self._loop_type()
+
+        class RefusingCallSoon(loop_type):
+            def call_soon(self, callback, *args, context=None):
+                raise RuntimeError('no step for you')
+
+        loop = RefusingCallSoon()
+        self.addCleanup(loop.close)
+        reported = []
+        loop.set_exception_handler(
+            lambda l, ctx: reported.append(ctx['message']))
+
+        async def coro():
+            return 1
+
+        c = coro()
+        self.addCleanup(c.close)
+        with self.assertRaisesRegex(RuntimeError, 'no step'):
+            loop.create_task(c)
+        # The registration was taken back, so the loop holds nothing and
+        # all_tasks() does not report a task that can never run.
+        self.assertEqual(list(tasks._pending_tasks_snapshot(loop)), [])
+        self.assertEqual(asyncio.all_tasks(loop), set())
+        self.assertEqual(len(loop._ready), 0, loop._ready)
+        self.assertEqual(inspect.getcoroutinestate(c), inspect.CORO_CREATED)
+        # Nothing owns the task, so it died at once and its own finalizer
+        # reported it, which is what a task that never reached the loop has
+        # always done.
+        support.gc_collect()
+        self.assertEqual(len(reported), 1, reported)
+        self.assertIn('destroyed but it is pending', reported[0])
+
 
 if __name__ == '__main__':
     unittest.main()

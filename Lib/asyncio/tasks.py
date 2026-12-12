@@ -69,16 +69,25 @@ class _LoopTaskRegistry:
     from its own finalizer. It exists only when the accelerator is absent.
     """
 
-    __slots__ = ('tasks',)
+    __slots__ = ('tasks', 'released')
 
     def __init__(self):
         self.tasks = []
+        # gh-91887: set when close() has taken the tasks away, so a
+        # registration that arrives afterwards cannot revive the container the
+        # loop has already released. The C registry has the same flag and
+        # refuses the same way.
+        self.released = False
 
 
 def _loop_task_registry(loop, create=False):
     """Return the loop's fallback registry, or None if it cannot hold one."""
     registry = getattr(loop, '_asyncio_tasks', None)
     if isinstance(registry, _LoopTaskRegistry):
+        if create and registry.released:
+            # Already released by close(): a task created now must not be added
+            # to a container nothing will ever read or release again.
+            return None
         return registry
     if not create:
         return None
@@ -149,6 +158,7 @@ def _release_loop_tasks(loop):
             return []
         pending = registry.tasks
         registry.tasks = []
+        registry.released = True
         return pending
     return _release_loop_tasks_c(loop)
 
