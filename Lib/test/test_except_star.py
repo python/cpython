@@ -53,8 +53,9 @@ class TestBreakContinueReturnInExceptStarBlock(unittest.TestCase):
            r" cannot appear in an except\* block")
 
     def check_invalid(self, src):
-        with self.assertRaisesRegex(SyntaxError, self.MSG):
+        with self.assertRaisesRegex(SyntaxError, self.MSG) as cm:
             compile(textwrap.dedent(src), "<string>", "exec")
+        return cm.exception
 
     def test_break_in_except_star(self):
         self.check_invalid(
@@ -142,6 +143,55 @@ class TestBreakContinueReturnInExceptStarBlock(unittest.TestCase):
                 finally:
                     finished = True
             """)
+
+    def test_location_after_unwinding_a_block(self):
+        # gh-163224: unwinding a with, async with or try/finally block
+        # before the error must not lose the location of the statement.
+        cases = [
+            ("""
+             for x in []:
+                 try:
+                     pass
+                 except* ValueError:
+                     with a:
+                         break
+             """, 7, 13),
+            ("""
+             async def f():
+                 for x in []:
+                     try:
+                         pass
+                     except* ValueError:
+                         async with a:
+                             continue
+             """, 8, 17),
+            ("""
+             def f():
+                 try:
+                     pass
+                 except* ValueError:
+                     try:
+                         return
+                     finally:
+                         pass
+             """, 7, 13),
+            ("""
+             def f():
+                 try:
+                     pass
+                 except* ValueError:
+                     try:
+                         pass
+                     except Exception:
+                         return x
+                     finally:
+                         pass
+             """, 9, 13),
+        ]
+        for src, lineno, offset in cases:
+            with self.subTest(src=src):
+                exc = self.check_invalid(src)
+                self.assertEqual((exc.lineno, exc.offset), (lineno, offset))
 
     def test_break_continue_in_except_star_block_valid(self):
         try:
