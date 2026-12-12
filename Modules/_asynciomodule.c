@@ -2899,10 +2899,22 @@ _asyncio_Task___init___impl(TaskObj *self, PyObject *coro, PyObject *loop,
         }
     }
 
-    if (task_call_step_soon(state, self, NULL)) {
+    /* Registered before the step is queued, not after: a registration that
+       failed used to leave the step already queued, so the task ran to
+       completion while no registry knew about it, invisible to all_tasks() and
+       absent from the close-time report. */
+    if (register_task(self) < 0) {
         return -1;
     }
-    return register_task(self);
+    if (task_call_step_soon(state, self, NULL)) {
+        /* The step was never queued, so this task will never run: take it back
+           out of the registry. It keeps task_log_destroy_pending, so its own
+           finalizer still reports it as destroyed while pending, which is what
+           a task that was never handed to the loop has always done. */
+        unregister_task(self, 0);
+        return -1;
+    }
+    return 0;
 }
 
 static int
