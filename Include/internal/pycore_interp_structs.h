@@ -965,13 +965,13 @@ struct _is {
     PyMutex weakref_locks[NUM_WEAKREF_LIST_LOCKS];
     _PyIndexPool tlbc_indices;
 #endif
-    // Per-interpreter list of tasks, any lingering tasks from thread
-    // states gets added here and removed from the corresponding
-    // thread state's list.
-    struct llist_node asyncio_tasks_head;
-    // `asyncio_tasks_lock` is used when tasks are moved
-    // from thread's list to interpreter's list.
-    PyMutex asyncio_tasks_lock;
+    // gh-91887: circular list of the asyncio task registries of this
+    // interpreter. Each entry is a `_asyncio._LoopTaskSet` owned by one event
+    // loop: it holds the tasks that loop still owns and the task list the
+    // async-aware sampling profiler walks.
+    struct llist_node asyncio_registries_head;
+    // Guards insertion into and removal from `asyncio_registries_head`.
+    PyMutex asyncio_registries_lock;
 
     // Per-interpreter state for the obmalloc allocator.  For the main
     // interpreter and for all interpreters that don't have their

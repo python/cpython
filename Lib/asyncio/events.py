@@ -787,6 +787,11 @@ else:
     _c_get_running_loop = get_running_loop
     _c_get_event_loop = get_event_loop
 
+try:
+    from _asyncio import _reinit_locks_after_fork
+except ImportError:
+    _reinit_locks_after_fork = None
+
 
 if hasattr(os, 'fork'):
     def on_fork():
@@ -795,5 +800,10 @@ if hasattr(os, 'fork'):
         _local = _Local()
         _set_running_loop(None)
         signal.set_wakeup_fd(-1)
+        if _reinit_locks_after_fork is not None:
+            # Locks the parent's registries were holding at fork() are
+            # released here; without this a child that touches an inherited
+            # loop would wait on a lock no thread in the child can release.
+            _reinit_locks_after_fork()
 
     os.register_at_fork(after_in_child=on_fork)

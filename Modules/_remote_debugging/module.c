@@ -889,10 +889,10 @@ Get awaited_by relationships for tasks in the remote process.
 Returns:
     A list of AwaitedInfo objects, where each object contains:
 
-    - thread_id (int): Identifier of the thread, or 0 for tasks in the
-      interpreter's fallback task list.
-    - awaited_by (list[TaskInfo]): Tasks registered with this thread and
-      intermediate futures in their awaited_by chains.
+    - thread_id (int): Native identifier of the thread that most recently
+      registered a task on that loop, normally the thread running the loop.
+    - awaited_by (list[TaskInfo]): The loop's pending tasks and intermediate
+      futures in their awaited_by chains.
 
 Each TaskInfo contains:
     - task_id (int): Identifier of the task.
@@ -932,7 +932,7 @@ Example output:
 
 static PyObject *
 _remote_debugging_RemoteUnwinder_get_all_awaited_by_impl(RemoteUnwinderObject *self)
-/*[clinic end generated code: output=6a49cd345e8aec53 input=17fcd3d7bb835624]*/
+/*[clinic end generated code: output=6a49cd345e8aec53 input=2cb613d693f81151]*/
 {
     if (ensure_async_debug_offsets(self) < 0) {
         return NULL;
@@ -947,22 +947,15 @@ _remote_debugging_RemoteUnwinder_get_all_awaited_by_impl(RemoteUnwinderObject *s
         goto result_err;
     }
 
-    // Process all threads
-    if (iterate_threads(self, process_thread_for_awaited_by, result) < 0) {
-        goto result_err;
-    }
-
+    // gh-91887: every event loop owns a registry of the tasks it has not
+    // finished, and the interpreter chains those registries together. Walk the
+    // registries, then each loop's task list.
     uintptr_t head_addr = self->interpreter_addr
-        + (uintptr_t)self->async_debug_offsets.asyncio_interpreter_state.asyncio_tasks_head;
+        + (uintptr_t)self->async_debug_offsets.asyncio_interpreter_state.asyncio_registries_head;
 
-    // On top of a per-thread task lists used by default by asyncio to avoid
-    // contention, there is also a fallback per-interpreter list of tasks;
-    // any tasks still pending when a thread is destroyed will be moved to the
-    // per-interpreter task list.  It's unlikely we'll find anything here, but
-    // interesting for debugging.
-    if (append_awaited_by(self, 0, head_addr, result))
+    if (append_awaited_by_registries(self, head_addr, result) < 0)
     {
-        set_exception_cause(self, PyExc_RuntimeError, "Failed to append interpreter awaited_by in get_all_awaited_by");
+        set_exception_cause(self, PyExc_RuntimeError, "Failed to append loop registries awaited_by in get_all_awaited_by");
         goto result_err;
     }
 

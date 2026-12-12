@@ -1,0 +1,10 @@
+:mod:`asyncio` now keeps a strong reference to every :class:`asyncio.Task`
+that has not finished, in a registry owned by the event loop instead of a
+per-thread list. A pending task that only its loop references can no longer be
+collected, and closing the loop releases the tasks it still owns.
+
+Two visible changes. The "Task was destroyed but it is pending!" message is now
+reported when the loop is closed, for every task the loop still owns; a task
+owned by another loop implementation, or one only in the module's weak set, is
+still reported when the task is deallocated. And :func:`asyncio.all_tasks`
+reports nothing for a loop whose ``close()`` has released its tasks.

@@ -42,15 +42,125 @@ def current_task(loop=None):
 
 
 def all_tasks(loop=None):
-    """Return a set of all tasks for the loop."""
+    """Return a set of all tasks for the loop.
+
+    A loop that has been closed owns no tasks, so this returns an empty set for
+    it. A teardown assertion like ``assert not all_tasks(loop)`` therefore does
+    not detect a leaked task after close(); the close-time report is what
+    reports those.
+    """
     if loop is None:
         loop = events.get_running_loop()
     # capturing the set of eager tasks first, so if an eager task "graduates"
     # to a regular task in another thread, we don't risk missing it.
     eager_tasks = list(_eager_tasks)
+    registered = _pending_tasks_snapshot(loop)
 
-    return {t for t in itertools.chain(_scheduled_tasks, eager_tasks)
+    return {t for t in itertools.chain(registered, _scheduled_tasks, eager_tasks)
             if futures._get_loop(t) is loop and not t.done()}
+
+
+class _LoopTaskRegistry:
+    """The fallback's per-loop task container.
+
+    The Python counterpart of the C registry, under the same attribute name and
+    with the same lifetime rules: the loop owns it, ``close()`` releases and
+    reports it, and a loop collected without ``close()`` lets each task report
+    from its own finalizer. It exists only when the accelerator is absent.
+    """
+
+    __slots__ = ('tasks', 'released')
+
+    def __init__(self):
+        self.tasks = []
+        # gh-91887: set when close() has taken the tasks away, so a
+        # registration that arrives afterwards cannot revive the container the
+        # loop has already released. The C registry has the same flag and
+        # refuses the same way.
+        self.released = False
+
+
+def _loop_task_registry(loop, create=False):
+    """Return the loop's fallback registry, or None if it cannot hold one."""
+    registry = getattr(loop, '_asyncio_tasks', None)
+    if isinstance(registry, _LoopTaskRegistry):
+        if create and registry.released:
+            # Already released by close(): a task created now must not be added
+            # to a container nothing will ever read or release again.
+            return None
+        return registry
+    if not create:
+        return None
+    # A loop that already holds anything under this private name keeps it. The
+    # C path treats such a loop as untrackable and leaves the value alone, and
+    # the two paths have to agree, so the instance dictionary decides here too:
+    # a value that a loop fabricates on lookup is not a collision, a stored one
+    # is.
+    try:
+        attributes = object.__getattribute__(loop, '__dict__')
+    except AttributeError:
+        attributes = None
+    if attributes is not None and '_asyncio_tasks' in attributes:
+        return None
+    registry = _LoopTaskRegistry()
+    try:
+        loop._asyncio_tasks = registry
+    except (AttributeError, TypeError):
+        # A loop that cannot hold the attribute keeps today's behaviour: its
+        # tasks stay in the module's weak set.
+        return None
+    return registry
+
+
+def _pending_tasks_snapshot(loop):
+    """Return the tasks the loop's registry still holds."""
+    if _pending_tasks_c is None:
+        registry = _loop_task_registry(loop)
+        if registry is None:
+            return ()
+        return list(registry.tasks)
+    return _pending_tasks_c(loop)
+
+
+def _mark_task_reported(task):
+    """Claim the destroy-pending report for a task.
+
+    Returns True if this call should report it. The C implementation keeps a
+    per-task flag so close() and the task's own finalizer cannot both report the
+    same task, whichever of them runs first.
+    """
+    if _mark_task_reported_c is not None and isinstance(task, _CTask):
+        return _mark_task_reported_c(task)
+    if getattr(task, '_reported_destroyed', False):
+        return False
+    try:
+        task._reported_destroyed = True
+    except AttributeError:
+        # A task whose class refuses new attributes cannot record the claim.
+        # Report it: a duplicate is better than losing the message.
+        return True
+    return True
+
+
+def _release_loop_tasks(loop):
+    """Release and return the tasks a loop still owns.
+
+    This is the supported hook for event loop implementations that replace
+    ``close()``: call it from your own ``close()``, report the returned tasks
+    the way ``BaseEventLoop.close()`` does, and the loop stops holding them. A
+    loop that does not call it keeps its tasks until they are otherwise
+    released, and the pending-task message is reported when the task itself is
+    deallocated instead.
+    """
+    if _release_loop_tasks_c is None:
+        registry = _loop_task_registry(loop)
+        if registry is None:
+            return []
+        pending = registry.tasks
+        registry.tasks = []
+        registry.released = True
+        return pending
+    return _release_loop_tasks_c(loop)
 
 
 class Task(futures._PyFuture):  # Inherit Python Task implementation
@@ -118,11 +228,24 @@ class Task(futures._PyFuture):  # Inherit Python Task implementation
                 self._log_destroy_pending = False
                 raise
         else:
-            self._loop.call_soon(self.__step, context=self._context)
+            # gh-91887: register before the first step is queued, and take the
+            # registration back if queueing fails, the way Task_init does in
+            # the C implementation. Queueing first left a task whose
+            # registration raised still scheduled to run, with nothing
+            # tracking it.
             _py_register_task(self)
+            try:
+                self._loop.call_soon(self.__step, context=self._context)
+            except BaseException:
+                _py_unregister_task(self)
+                raise
 
     def __del__(self):
-        if self._state == futures._PENDING and self._log_destroy_pending:
+        # gh-91887: close() may already have reported this task, and the C path
+        # claims the report through the same flag, so the two cannot disagree
+        # about how many times a pending task is reported.
+        if (self._state == futures._PENDING and self._log_destroy_pending
+                and _mark_task_reported(self)):
             context = {
                 'task': self,
                 'message': 'Task was destroyed but it is pending!',
@@ -255,15 +378,25 @@ class Task(futures._PyFuture):  # Inherit Python Task implementation
 
     def __eager_start(self):
         prev_task = _py_swap_current_task(self._loop, self)
+        stepped = False
         try:
-            _py_register_eager_task(self)
-            # gh-157299: the eager step must record the awaited_by edge
-            futures.future_add_to_awaited_by(self, prev_task)
+            # gh-91887: the eager registration is always released, so a failure
+            # between registering and stepping cannot pin the task in the
+            # module's eager set.
             try:
-                self._context.run(self.__step_run_and_handle_result, None)
+                _py_register_eager_task(self)
+                try:
+                    # gh-157299: the eager step must record the awaited_by edge
+                    futures.future_add_to_awaited_by(self, prev_task)
+                    try:
+                        self._context.run(self.__step_run_and_handle_result, None)
+                        stepped = True
+                    finally:
+                        futures.future_discard_from_awaited_by(self, prev_task)
+                finally:
+                    _py_unregister_eager_task(self)
             finally:
-                futures.future_discard_from_awaited_by(self, prev_task)
-                _py_unregister_eager_task(self)
+                pass
         finally:
             try:
                 curtask = _py_swap_current_task(self._loop, prev_task)
@@ -272,8 +405,13 @@ class Task(futures._PyFuture):  # Inherit Python Task implementation
                 if self.done():
                     self._coro = None
                     self = None  # Needed to break cycles when an exception occurs.
-                else:
+                elif stepped:
                     _py_register_task(self)
+                # Not stepped and not done: the eager step raised before it
+                # could suspend. The exception leaves __eager_start, and
+                # __init__ clears _log_destroy_pending before it re-raises, so
+                # the task is not handed to the loop and does not report
+                # itself as pending. Nothing to do here.
 
     def __step(self, exc=None):
         if self.done():
@@ -308,17 +446,22 @@ class Task(futures._PyFuture):  # Inherit Python Task implementation
                 # Task is cancelled right before coro stops.
                 self._must_cancel = False
                 super().cancel(msg=self._cancel_message)
+                _py_unregister_task(self)
             else:
                 super().set_result(exc.value)
+                _py_unregister_task(self)
         except exceptions.CancelledError as exc:
             # Save the original exception so we can chain it later.
             self._cancelled_exc = exc
             super().cancel()  # I.e., Future.cancel(self).
+            _py_unregister_task(self)
         except (KeyboardInterrupt, SystemExit) as exc:
             super().set_exception(exc)
+            _py_unregister_task(self)
             raise
         except BaseException as exc:
             super().set_exception(exc)
+            _py_unregister_task(self)
         else:
             blocking = getattr(result, '_asyncio_future_blocking', None)
             if blocking is not None:
@@ -1071,18 +1214,75 @@ eager_task_factory = create_eager_task_factory(Task)
 
 
 # Collectively these two sets hold references to the complete set of active
-# tasks. Eagerly executed tasks use a faster regular set as an optimization
-# but may graduate to a WeakSet if the task blocks on IO.
+# tasks. Both are weak: a task that is still running is owned by its loop (see
+# gh-91887), so module state must not pin it, and an eager task that finishes
+# its first step unregisters itself immediately.
 _scheduled_tasks = weakref.WeakSet()
 _eager_tasks = set()
+# gh-91887: the C entry points for the per-loop registry. They stay None when
+# the accelerator is unavailable, and the fallback is used instead.
+_register_py_task_c = None
+_unregister_py_task_c = None
+_release_loop_tasks_c = None
+_pending_tasks_c = None
+_mark_task_reported_c = None
 
 # Dictionary containing tasks that are currently active in
 # all running event loops.  {EventLoop: Task}
 _current_tasks = {}
 
 
+def _is_registrable(task):
+    """Whether the per-loop registry can hold this object.
+
+    gh-91887: the registry keeps a strong reference to everything it is given
+    and reports what is still pending when the loop is closed, so it only
+    accepts objects that answer done(). Tasks, the Python Task and the
+    duck-typed tasks the tests register all do; an arbitrary object would be
+    stored and then break all_tasks() or the close report.
+    """
+    return callable(getattr(task, "done", None))
+
+
+def _is_loop_owned(task):
+    """Whether the loop's registry may hold this object.
+
+    gh-91887: the loop owns asyncio.Task and its subclasses. Every other task
+    type keeps the pre-3.16 behaviour - the module weak set, no strong
+    reference and no close-time report - in both builds. The C registry cannot
+    take such an object anyway, because its array is cast to TaskObj for the
+    profiler, so the pure-Python implementation has to refuse it too or the two
+    builds would disagree about the same call.
+    """
+    return isinstance(task, _loop_task_types)
+
+
 def _register_task(task):
     """Register an asyncio Task scheduled to run on an event loop."""
+    if not _is_registrable(task):
+        raise TypeError(
+            f"cannot register {task!r}: the task registry needs done()")
+    if _register_py_task_c is None and not _is_loop_owned(task):
+        # Only reachable in the no-accelerator build: with the C module
+        # present this function is only ever called for the Python Task, and
+        # the module weak set written here is not the one the C all_tasks()
+        # reads. Here the Python all_tasks() is the one that runs, so the weak
+        # set is the right place for a task type the loop cannot own.
+        _scheduled_tasks.add(task)
+        return
+    loop = futures._get_loop(task)
+    if loop is not None and _register_py_task_c is not None:
+        # gh-91887: the loop owns its tasks. The private Python path keeps its
+        # own list on the loop's registry, so nothing here hashes the task and
+        # asyncio.all_tasks() still sees it.
+        if _register_py_task_c(loop, task):
+            return
+    if loop is not None:
+        registry = _loop_task_registry(loop, create=True)
+        if registry is not None:
+            if not any(t is task for t in registry.tasks):
+                registry.tasks.append(task)
+            return
     _scheduled_tasks.add(task)
 
 
@@ -1118,6 +1318,21 @@ def _swap_current_task(loop, task):
 
 def _unregister_task(task):
     """Unregister a completed, scheduled Task."""
+    if _unregister_py_task_c is None and not _is_loop_owned(task):
+        _scheduled_tasks.discard(task)
+        return
+    loop = futures._get_loop(task)
+    if loop is not None and _unregister_py_task_c is not None:
+        # The C registry returns True only when it held the task. When it did
+        # not, the task was registered in the Python-level registry below and
+        # has to be removed there.
+        if _unregister_py_task_c(loop, task):
+            return
+    if loop is not None:
+        registry = _loop_task_registry(loop)
+        if registry is not None:
+            registry.tasks = [t for t in registry.tasks if t is not task]
+            return
     _scheduled_tasks.discard(task)
 
 
@@ -1140,7 +1355,12 @@ try:
     from _asyncio import (_register_task, _register_eager_task,
                           _unregister_task, _unregister_eager_task,
                           _enter_task, _leave_task, _swap_current_task,
-                          current_task, all_tasks)
+                          current_task, all_tasks,
+                          _register_py_task as _register_py_task_c,
+                          _unregister_py_task as _unregister_py_task_c,
+                          _release_loop_tasks as _release_loop_tasks_c,
+                          _pending_tasks as _pending_tasks_c,
+                          _mark_task_reported as _mark_task_reported_c)
 except ImportError:
     pass
 else:
@@ -1153,3 +1373,9 @@ else:
     _c_leave_task = _leave_task
     _c_swap_current_task = _swap_current_task
     _c_all_tasks = all_tasks
+
+
+# gh-91887: the task types the loop's registry may hold: the C Task when the
+# accelerator is available and the Python one either way. Assigned here because
+# the import above rebinds ``Task``.
+_loop_task_types = (Task, _PyTask)

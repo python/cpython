@@ -2,7 +2,9 @@
 
 import asyncio
 import contextvars
+import threading
 import unittest
+import weakref
 
 from unittest import mock
 from asyncio import tasks
@@ -297,6 +299,60 @@ class EagerTaskFactoryLoopTests:
 
         self.run_coro(main())
 
+
+    def test_failed_eager_start_does_not_register_the_task(self):
+        # gh-91887: a task whose eager step raised before it could suspend is
+        # never stepped again, so the loop must not own it. Otherwise
+        # asyncio.run() waits on a task that can never complete.
+        async def coro():
+            return 1
+
+        async def park():
+            await asyncio.sleep(10)
+
+        async def main():
+            loop = asyncio.get_running_loop()
+            ctx = contextvars.Context()
+            counts = []
+
+            def enter():
+                # Control first: an eager task that starts and suspends is
+                # owned by the loop, so 2 is what "registered" looks like here.
+                # Without it, a count of 1 would also be right on an
+                # implementation that never registers anything.
+                control = self.Task(park(), loop=loop, eager_start=True)
+                before = len(asyncio.all_tasks(loop))
+                coro_obj = coro()
+                try:
+                    with self.assertRaises(RuntimeError):
+                        self.Task(coro_obj, loop=loop, context=ctx,
+                                  eager_start=True)
+                finally:
+                    # The failed task never took ownership of the coroutine.
+                    coro_obj.close()
+                after = len(asyncio.all_tasks(loop))
+                counts.append((before, after))
+                control.cancel()
+
+            ctx.run(enter)
+            self.assertEqual(counts, [(2, 2)])
+
+        # Bounded: when the failed task is wrongly registered, asyncio.run()
+        # waits on it forever, and this has to fail rather than hang the suite.
+        errors = []
+
+        def run():
+            try:
+                asyncio.run(main())
+            except BaseException as exc:
+                errors.append(exc)
+
+        thread = threading.Thread(target=run, daemon=True)
+        thread.start()
+        thread.join(30)
+        self.assertFalse(thread.is_alive(), 'asyncio.run() did not finish')
+        if errors:
+            raise errors[0]
 
 class PyEagerTaskFactoryLoopTests(EagerTaskFactoryLoopTests, test_utils.TestCase):
     Task = tasks._PyTask
@@ -617,6 +673,48 @@ class DefaultTaskFactoryEagerStart(test_utils.TestCase):
             await t
 
         asyncio.run(main(), loop_factory=asyncio.EventLoop)
+
+@unittest.skipUnless(hasattr(tasks, '_c_register_eager_task'),
+                     'requires the C accelerator')
+class NonTaskEagerRegistrationTests(test_utils.TestCase):
+    """gh-91887: the eager hooks keep a task that is not an _asyncio.Task in the
+    module weak set, so they must accept any object."""
+
+    def test_register_and_unregister_non_task_object(self):
+        class Dummy:
+            pass
+
+        obj = Dummy()
+        # Neither call may raise SystemError: the weak set is updated through
+        # its own API, not through the set C API.
+        tasks._c_register_eager_task(obj)
+        tasks._c_unregister_eager_task(obj)
+        # Unregistering something that was never registered is a no-op.
+        tasks._c_unregister_eager_task(obj)
+
+    def test_non_task_object_is_held_strongly(self):
+        class Dummy:
+            __slots__ = ('_loop',)
+
+            def __init__(self, loop):
+                self._loop = loop
+
+            def done(self):
+                return False
+
+        loop = asyncio.new_event_loop()
+        self.addCleanup(loop.close)
+        obj = Dummy(loop)
+        # The object cannot be weak-referenced, so only a strong container can
+        # hold it across its first eager step.
+        self.assertRaises(TypeError, weakref.ref, obj)
+        tasks._c_register_eager_task(obj)
+        try:
+            self.assertIn(obj, asyncio.all_tasks(loop))
+        finally:
+            tasks._c_unregister_eager_task(obj)
+        self.assertNotIn(obj, asyncio.all_tasks(loop))
+
 
 if __name__ == '__main__':
     unittest.main()

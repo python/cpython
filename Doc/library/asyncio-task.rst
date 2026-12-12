@@ -271,12 +271,12 @@ Creating tasks
 
    .. important::
 
-      Save a reference to the result of this function, to avoid
-      a task disappearing mid-execution. The event loop only keeps
-      weak references to tasks. A task that isn't referenced elsewhere
-      may get garbage collected at any time, even before it's done.
-      For reliable "fire-and-forget" background tasks, gather them in
-      a collection::
+      Save a reference to the result of this function if you need to use it
+      later. The event loop holds a strong reference to every task that has
+      not finished, so a task nothing else references keeps running: it is
+      not cancelled and it is not collected, and it is reported as pending
+      when the loop is closed. Keep the tasks you may want to cancel or await
+      in a collection::
 
           background_tasks = set()
 
@@ -301,6 +301,12 @@ Creating tasks
           async with asyncio.TaskGroup() as tg:
               for i in range(10):
                   tg.create_task(some_coro(param=i))
+
+   .. versionchanged:: next
+      The event loop now holds a strong reference to every task that has not
+      finished, until the task finishes or the loop is closed.  It used to
+      hold weak references only, so a task that nothing else referenced could
+      be collected while it was still running.
 
    .. versionadded:: 3.7
 
@@ -728,10 +734,10 @@ Shielding from cancellation
 
    .. important::
 
-      Save a reference to tasks passed to this function, to avoid
-      a task disappearing mid-execution. The event loop only keeps
-      weak references to tasks. A task that isn't referenced elsewhere
-      may get garbage collected at any time, even before it's done.
+      Save a reference to the task passed to this function if you need to
+      cancel it later. The event loop holds a strong reference to a task that
+      has not finished, so the task keeps running; what the loop does not keep
+      is a way for your code to reach it.
 
    .. versionchanged:: 3.10
       Removed the *loop* parameter.
@@ -1243,7 +1249,19 @@ Introspection
    If *loop* is ``None``, :func:`get_running_loop` is used for getting
    current loop.
 
+   A loop that has been closed by :meth:`loop.close` owns no tasks, because
+   ``close()`` releases them, so this returns an empty set for it.
+
+   This is not true of every loop implementation. A loop that replaces
+   ``close()`` without calling ``asyncio.tasks._release_loop_tasks`` still
+   holds its unfinished tasks, and this returns them; a loop whose instances
+   cannot hold the registry tracks its tasks in a module-level weak set
+   instead, and this returns the ones that are still alive.
+
    .. versionadded:: 3.7
+
+   .. versionchanged:: 3.16
+      Tasks are tracked per event loop rather than per thread.
 
 
 .. function:: iscoroutine(obj)

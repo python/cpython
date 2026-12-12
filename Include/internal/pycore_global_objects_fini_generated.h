@@ -249,6 +249,7 @@ _PyStaticObjects_CheckAll(PyInterpreterState *interp) {
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(_argtypes_), "_argtypes_", 10);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(_as_parameter_), "_as_parameter_", 14);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(_asyncio_future_blocking), "_asyncio_future_blocking", 24);
+    _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(_asyncio_tasks), "_asyncio_tasks", 14);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(_blksize), "_blksize", 8);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(_bootstrap), "_bootstrap", 10);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(_bootstrap_external), "_bootstrap_external", 19);

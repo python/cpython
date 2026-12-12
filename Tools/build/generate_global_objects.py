@@ -20,6 +20,9 @@ IGNORED = {
     'NAME',  # Objects/typeobject.c
 }
 IDENTIFIERS = [
+    # from registry_for_loop() in Modules/_asynciomodule.c
+    '_asyncio_tasks',
+
     # from ADD() Python/_warnings.c
     'default',
     'ignore',

@@ -230,7 +230,13 @@ class LiveStatsCollector(Collector):
         return time.strftime("%H:%M:%S")
 
     def _get_or_create_thread_data(self, thread_id):
-        """Get or create ThreadData for a thread ID."""
+        """Get or create ThreadData for a thread ID.
+
+        gh-91887: in async-aware mode the ID comes from the awaited_by entry
+        of a loop's task registry, so it is the thread that owns that loop
+        rather than a thread that happens to run tasks. Two loops owned by the
+        same thread share one row, which is the grouping the display wants.
+        """
         if thread_id not in self.per_thread_data:
             self.per_thread_data[thread_id] = ThreadData(thread_id=thread_id)
         return self.per_thread_data[thread_id]

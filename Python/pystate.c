@@ -686,8 +686,8 @@ init_interpreter(PyInterpreterState *interp,
 #endif
 
     llist_init(&interp->mem_free_queue.head);
-    llist_init(&interp->asyncio_tasks_head);
-    interp->asyncio_tasks_lock = (PyMutex){0};
+    llist_init(&interp->asyncio_registries_head);
+    interp->asyncio_registries_lock = (PyMutex){0};
     for (int i = 0; i < _PY_MONITORING_UNGROUPED_EVENTS; i++) {
         interp->monitors.tools[i] = 0;
     }
@@ -1748,7 +1748,6 @@ init_threadstate(_PyThreadStateImpl *_tstate,
     tstate->delete_later = NULL;
 
     llist_init(&_tstate->mem_free_queue);
-    llist_init(&_tstate->asyncio_tasks_head);
 
     tstate->_status.initialized = 1;
 }
@@ -2057,25 +2056,19 @@ static void
 decrement_stoptheworld_countdown(struct _stoptheworld_state *stw);
 
 // `release_gil` releases the current thread's GIL. For states already removed
-// by _PyThreadState_RemoveExcept(), `is_unlinked` limits cleanup to task transfer.
+// by _PyThreadState_RemoveExcept(), `is_unlinked` limits cleanup to the
+// bookkeeping that still has to happen for an unlinked state.
 static void
 tstate_delete_common(PyThreadState *tstate, int release_gil, int is_unlinked)
 {
     assert(tstate->_status.cleared && !tstate->_status.finalized);
     assert(!is_unlinked || !release_gil);
 
+#if defined(Py_REF_DEBUG) && defined(Py_GIL_DISABLED)
+    // The free-threaded refleak accounting below needs the impl pointer. Tasks
+    // are no longer moved off a dying thread state: the loop owns them.
     _PyThreadStateImpl *tstate_impl = (_PyThreadStateImpl *)tstate;
-    // Finalizers may register tasks during or after PyThreadState_Clear().
-    // Transfer them before normal unlinking or GIL release: cross-thread task
-    // removal uses stop-the-world or the GIL, not asyncio_tasks_lock.
-    if (!llist_empty(&tstate_impl->asyncio_tasks_head)) {
-        // Serialize transfers from concurrently exiting threads.
-        PyMutex_Lock(&tstate->interp->asyncio_tasks_lock);
-        llist_concat(&tstate->interp->asyncio_tasks_head,
-                     &tstate_impl->asyncio_tasks_head);
-        PyMutex_Unlock(&tstate->interp->asyncio_tasks_lock);
-    }
-    assert(llist_empty(&tstate_impl->asyncio_tasks_head));
+#endif
     if (is_unlinked) {
         return;
     }

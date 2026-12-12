@@ -157,6 +157,13 @@ Running and stopping the loop
    This method is idempotent and irreversible.  No other methods
    should be called after the event loop is closed.
 
+   .. versionchanged:: 3.16
+
+      The loop now releases the tasks it has not finished when it is closed,
+      and reports each one that is still pending through the exception
+      handler.  A loop implementation that replaces ``close()`` must call
+      ``asyncio.tasks._release_loop_tasks`` to get the same behaviour.
+
 .. method:: loop.shutdown_asyncgens()
    :async:
 

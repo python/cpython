@@ -435,6 +435,9 @@ class BaseEventLoop(events.AbstractEventLoop):
     def __init__(self):
         self._timer_cancelled_count = 0
         self._closed = False
+        # gh-91887: the registry of tasks this loop still owns is created
+        # lazily by the C accelerator, which also chains it onto the
+        # interpreter's list of loop registries.
         self._stopping = False
         self._run_until_complete_fut = None
         self._ready = collections.deque()
@@ -764,11 +767,56 @@ class BaseEventLoop(events.AbstractEventLoop):
         self._closed = True
         self._ready.clear()
         self._scheduled.clear()
-        self._executor_shutdown_called = True
-        executor = self._default_executor
-        if executor is not None:
-            self._default_executor = None
-            executor.shutdown(wait=False)
+        # gh-91887: the loop owns a strong reference to every task it has not
+        # finished, so this is the single release point for them, and then the
+        # report point. The executor shutdown happens in a finally because
+        # nothing above may leave the loop holding its tasks with no way to
+        # retry: the release is what makes the second close() a no-op.
+        try:
+            pending = tasks._release_loop_tasks(self)
+        except Exception:
+            # The release can fail: a loop whose attribute access raises for the
+            # private name is the case we know of. close() could not raise from
+            # user code before this change and must not now, and the executor
+            # shutdown below must still run. Whatever the release did not take
+            # stays held by the loop until the registry itself is freed, which
+            # is the same degradation as a loop that never calls the hook.
+            pending = []
+        finally:
+            self._executor_shutdown_called = True
+        # Report after the release, one task at a time, so a raising task does
+        # not stop the remaining reports. What is contained here is our own
+        # machinery: the release and the per-task checks. An exception raised by
+        # the user's exception handler is not contained: it propagates out of
+        # close(), as it does everywhere else in asyncio. The executor shutdown
+        # runs either way.
+        try:
+            for task in pending:
+                try:
+                    if not getattr(task, '_log_destroy_pending', True):
+                        continue
+                    if task.done():
+                        continue
+                    if not tasks._mark_task_reported(task):
+                        continue
+                    context = {
+                        # The classic sentence, unchanged: user code and log
+                        # parsers match on it. What changed is when it arrives
+                        # (at close rather than at collection), not the words.
+                        'message': 'Task was destroyed but it is pending!',
+                        'task': task,
+                    }
+                    source_traceback = getattr(task, '_source_traceback', None)
+                    if source_traceback:
+                        context['source_traceback'] = source_traceback
+                except Exception:
+                    continue
+                self.call_exception_handler(context)
+        finally:
+            executor = self._default_executor
+            if executor is not None:
+                self._default_executor = None
+                executor.shutdown(wait=False)
 
     def is_closed(self):
         """Returns True if the event loop was closed."""

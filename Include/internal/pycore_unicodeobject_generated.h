@@ -213,6 +213,7 @@ _PyUnicode_InitStaticStrings(PyInterpreterState *interp) {
         offsetof(struct _Py_global_strings, identifiers._py__argtypes_._ascii.ob_base),
         offsetof(struct _Py_global_strings, identifiers._py__as_parameter_._ascii.ob_base),
         offsetof(struct _Py_global_strings, identifiers._py__asyncio_future_blocking._ascii.ob_base),
+        offsetof(struct _Py_global_strings, identifiers._py__asyncio_tasks._ascii.ob_base),
         offsetof(struct _Py_global_strings, identifiers._py__blksize._ascii.ob_base),
         offsetof(struct _Py_global_strings, identifiers._py__bootstrap._ascii.ob_base),
         offsetof(struct _Py_global_strings, identifiers._py__bootstrap_external._ascii.ob_base),

@@ -8,10 +8,16 @@ import gc
 import io
 import random
 import re
+import select
+import signal
 import sys
 import traceback
 import types
+import os
+import threading
 import unittest
+import warnings
+import weakref
 import inspect
 from unittest import mock
 from types import GenericAlias
@@ -22,7 +28,17 @@ from asyncio import tasks
 from test.test_asyncio import utils as test_utils
 from test import support
 from test.support import threading_helper
+from test.support import warnings_helper
 from test.support.script_helper import assert_python_ok
+
+
+def _close_coro(task):
+    # A task the loop never steps leaves its coroutine open, and closing the
+    # loop does not close it. Close it here so the suite does not warn about
+    # coroutines that were never awaited.
+    coro = task.get_coro()
+    if coro.cr_frame is not None:
+        coro.close()
 
 
 def tearDownModule():
@@ -2608,6 +2624,7 @@ class BaseTaskTests:
         # schedule the task
         coro = kill_me(self.loop)
         task = self.new_task(self.loop, coro)
+        task_ref = weakref.ref(task)
 
         self.assertEqual(self.all_tasks(loop=self.loop), {task})
 
@@ -2619,8 +2636,15 @@ class BaseTaskTests:
         source_traceback = task._source_traceback
         task = None
 
-        # no more reference to kill_me() task: the task is destroyed by the GC
+        # gh-91887: the loop owns a strong reference to every task it has not
+        # finished, so dropping the last outside reference neither destroys the
+        # task nor lets the GC collect it. That is the fix.
         support.gc_collect()
+        mock_handler.assert_not_called()
+        self.assertEqual(len(self.all_tasks(loop=self.loop)), 1)
+        # closing the loop is the single release point, and it reports the
+        # task it still owns immediately, without waiting for a collection
+        self.loop.close()
 
         mock_handler.assert_called_with(self.loop, {
             'message': 'Task was destroyed but it is pending!',
@@ -2631,7 +2655,12 @@ class BaseTaskTests:
         # task got resurrected by the exception handler
         support.gc_collect()
 
-        self.assertEqual(self.all_tasks(loop=self.loop), set())
+        # gh-91887: all_tasks() is empty on every closed loop, so comparing it
+        # with an empty set proves nothing. The task is gone for good, and its
+        # own finalizer did not report it a second time: close() claimed the
+        # report without disarming _log_destroy_pending.
+        self.assertIsNone(task_ref(), 'the released task is still alive')
+        mock_handler.assert_not_called()
 
     def test_task_not_crash_without_finalization(self):
         Task = self.__class__.Task
@@ -3458,6 +3487,30 @@ class BaseTaskIntrospectionTests:
             self.Task(coro, loop=loop)
 
 
+
+    def test_register_task_on_loop_without_attribute_space(self):
+        # gh-91887: the registry is not an attribute on the loop, so a loop
+        # that cannot hold one is tracked like any other.
+        class SlotsLoop:
+            __slots__ = ()
+
+        class TaskLike:
+            def __init__(self, loop):
+                self._loop = loop
+
+            def done(self):
+                return False
+
+        loop = SlotsLoop()
+        task = TaskLike(loop)
+        try:
+            self._register_task(task)
+            # Registration is visible, not merely tolerated.
+            self.assertEqual(self.all_tasks(loop), {task})
+        finally:
+            self._unregister_task(task)
+        self.assertEqual(self.all_tasks(loop), set())
+
     def test__register_task_1(self):
         class TaskLike:
             @property
@@ -3566,18 +3619,362 @@ class BaseTaskIntrospectionTests:
         asyncio._set_running_loop(None)
 
     def test__unregister_task(self):
-        task = mock.Mock()
+        class TaskLike:
+            def __init__(self, loop):
+                self._loop = loop
+
+            def done(self):
+                return False
+
         loop = mock.Mock()
-        task.get_loop = lambda: loop
+        task = TaskLike(loop)
         self._register_task(task)
+        # Registration has to have happened for the removal below to mean
+        # anything: a task that was never registered is also absent afterwards.
+        self.assertIn(task, self.all_tasks(loop))
         self._unregister_task(task)
-        self.assertEqual(self.all_tasks(loop), set())
+        self.assertNotIn(task, self.all_tasks(loop))
 
     def test__unregister_task_not_registered(self):
         task = mock.Mock()
         loop = mock.Mock()
         self._unregister_task(task)
         self.assertEqual(self.all_tasks(loop), set())
+
+
+class OwnerThreadTests(test_utils.TestCase):
+    # gh-91887: the profiler reports, per registry, the native id of the thread
+    # that registered the loop's tasks. Loops registered on one thread must all
+    # report the same id, and a loop registered on another thread must report a
+    # different one. The id is the thread's native id, the same value
+    # threading.get_native_id() returns (gettid() on Linux), so it is not a
+    # pthread_self() value; the tests still only compare the ids with each
+    # other, because that is all the profiler's contract promises.
+
+    def _tids(self):
+        import _remote_debugging
+        infos = _remote_debugging.RemoteUnwinder(
+            os.getpid()).get_all_awaited_by()
+        return {info[0] for info in infos}
+
+    # The profiler reads the PyRuntime section of this process, so this needs
+    # what the _remote_debugging tests themselves need: a platform and the
+    # permissions to inspect a process. It is their guard, not a list of ours.
+    @support.requires_remote_subprocess_debugging()
+    def test_loops_report_the_thread_that_registered_their_tasks(self):
+        if tasks._pending_tasks_c is None:
+            self.skipTest('needs the accelerator: the profiler walks the C registry')
+        try:
+            import _remote_debugging  # noqa: F401
+        except ImportError:
+            self.skipTest('needs _remote_debugging')
+
+        async def coro():
+            await asyncio.sleep(10)
+
+        before = self._tids()
+
+        # Two loops on this thread: both registries must report this thread.
+        loops = [asyncio.new_event_loop(), asyncio.new_event_loop()]
+        try:
+            pending = [loop.create_task(coro()) for loop in loops]
+            mine = self._tids() - before
+            self.assertEqual(len(mine), 1, mine)
+        finally:
+            for task in pending:
+                task.cancel()
+                _close_coro(task)
+            for loop in loops:
+                loop.close()
+
+        # One loop on another thread: its registry must report a different id.
+        other = {}
+
+        def run():
+            loop = asyncio.new_event_loop()
+            try:
+                task = loop.create_task(coro())
+                other['ids'] = self._tids() - before - mine
+                task.cancel()
+                _close_coro(task)
+            finally:
+                loop.close()
+
+        thread = threading.Thread(target=run)
+        thread.start()
+        thread.join(30)
+
+        self.assertTrue(other.get('ids'), 'no id from the second thread')
+        self.assertFalse(other['ids'] & mine,
+                         (mine, other['ids']))
+
+
+@support.requires_fork()
+class ForkTests(test_utils.TestCase):
+    # gh-91887: a forked child inherits the parent's registries, and with them
+    # any registry lock a thread of the parent was holding at fork(). The child
+    # has only the forking thread, so asyncio.events resets those locks from its
+    # after-in-child hook. These tests use os.fork() directly; the child always
+    # ends with os._exit() so no cleanup runs on a half-reset interpreter.
+
+    def _fork_and_report(self, body):
+        r, w = os.pipe()
+        open_fds = [r, w]
+
+        def close_fds():
+            # The parent closes its write end itself below, so this must not
+            # close that number a second time: by the end of the test it may
+            # belong to something else.
+            while open_fds:
+                try:
+                    os.close(open_fds.pop())
+                except OSError:
+                    pass
+
+        self.addCleanup(close_fds)
+        pid = os.fork()
+        if pid == 0:
+            # child
+            try:
+                signal.signal(signal.SIGALRM, signal.SIG_DFL)
+                signal.alarm(30)      # never hang the suite on a stuck lock
+                os.write(w, body())
+            except BaseException as exc:
+                os.write(w, b'ERROR:' + ascii(exc).encode())
+            finally:
+                os._exit(0)
+        # The parent's copy of the write end is closed before the read. While
+        # it stayed open the pipe never reached EOF, so a child that died
+        # without writing left the parent blocked in read() for the rest of the
+        # run: a dead child has to surface as a failed assertion, not as a hung
+        # suite. With the write end closed, such a child gives b'' here and the
+        # caller's assertion is what fails.
+        os.close(w)
+        open_fds.remove(w)
+        try:
+            # The deadline is the second guard: a child that never gets to its
+            # own alarm still fails this read instead of stopping the suite.
+            ready, _, _ = select.select([r], [], [], 60)
+            if not ready:
+                self.fail('the forked child did not answer within 60 seconds')
+            result = os.read(r, 100)
+        finally:
+            support.wait_process(pid, exitcode=0, timeout=60)
+        return result
+
+    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
+    def test_child_that_dies_without_writing_does_not_block_the_parent(self):
+        # gh-91887: the helper must end its read when the child is gone,
+        # whether or not the child wrote anything. Before the parent closed its
+        # own write end, this call blocked forever instead of returning.
+        def die_without_writing():
+            os._exit(0)
+
+        self.assertEqual(self._fork_and_report(die_without_writing), b'')
+
+    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
+    def test_child_runs_the_lock_reset_hook(self):
+        # This covers the wiring, not the effect: it fails if asyncio.events
+        # stops calling the hook in the child, and it would still pass if the
+        # hook itself did nothing, because nothing here can hold a registry lock
+        # in the parent at fork time. The effect needs a thread inside
+        # register_task when the fork happens, which no Python code can arrange;
+        # TSan and the free-threaded suite are what exercise that.
+        seen = []
+        orig = asyncio.events._reinit_locks_after_fork
+        asyncio.events._reinit_locks_after_fork = lambda: seen.append(1)
+        self.addCleanup(setattr, asyncio.events,
+                        '_reinit_locks_after_fork', orig)
+
+        result = self._fork_and_report(
+            lambda: b'RAN:%d' % len(seen))
+        self.assertEqual(result, b'RAN:1')
+
+    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
+    def test_child_can_use_the_inherited_registry(self):
+        # The real hook, on a registry the child inherited: the child takes the
+        # registry's lock and must not wait on one that no thread in the child
+        # can release. This is a smoke test for that path, not a proof of the
+        # reset: the parent holds no registry lock when it forks, so a hook that
+        # did nothing would pass it too.
+        if asyncio.events._reinit_locks_after_fork is None:
+            self.skipTest('needs the C accelerator')
+
+        async def coro():
+            await asyncio.sleep(10)
+
+        loop = asyncio.new_event_loop()
+        self.addCleanup(loop.close)
+        task = loop.create_task(coro())
+
+        result = self._fork_and_report(
+            lambda: b'OK:%d' % len(asyncio.all_tasks(loop)))
+        self.assertEqual(result, b'OK:1')
+
+        task.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            loop.run_until_complete(task)
+
+
+class IssueScenarioTests(test_utils.TestCase):
+    # gh-91887: the three shapes from the issue. In each one the only reference
+    # to a pending task is the one asyncio itself keeps, so on a build where
+    # that reference is a weak set the collector tears the task down mid-flight:
+    # the coroutine is closed, its finally blocks run at a random point, and the
+    # "destroyed but it is pending" report arrives then instead of at close.
+    # Each test builds the task inside a function of its own, so no reference of
+    # the test's is left holding it while gc runs.
+
+    def _loop_with_handler(self, reported):
+        loop = asyncio.new_event_loop()
+        self.addCleanup(loop.close)
+        loop.set_exception_handler(lambda loop, ctx: reported.append(ctx))
+        return loop
+
+    def _assert_untouched_by_gc(self, ref, cleanup):
+        for _ in range(3):
+            gc.collect()
+        task = ref()
+        self.assertIsNotNone(
+            task, 'the pending task was collected while it was still running')
+        self.assertEqual(cleanup, [],
+                         'the pending task was torn down while it was running')
+        self.assertFalse(task.done())
+        self.assertIsNotNone(task.get_coro().cr_frame,
+                             'the coroutine was closed')
+
+    def test_shielded_task_with_no_outside_reference(self):
+        reported = []
+        cleanup = []
+        loop = self._loop_with_handler(reported)
+
+        async def body():
+            try:
+                # The shield's inner future has no reference outside this task.
+                await asyncio.shield(loop.create_future())
+            finally:
+                cleanup.append('body')
+
+        def make():
+            task = loop.create_task(body())
+            loop.run_until_complete(asyncio.sleep(0))
+            loop.run_until_complete(asyncio.sleep(0))
+            return weakref.ref(task)
+
+        ref = make()
+        self._assert_untouched_by_gc(ref, cleanup)
+        self.assertEqual(reported, [], 'reported before the loop was closed')
+        loop.close()
+        self.assertEqual(len(reported), 1, reported)
+        self.assertIn('destroyed but it is pending',
+                      reported[0].get('message', ''))
+        self.assertEqual(cleanup, [])
+
+    def test_gather_sibling_with_no_outside_reference(self):
+        reported = []
+        cleanup = []
+        loop = self._loop_with_handler(reported)
+
+        async def bad():
+            await asyncio.sleep(0)
+            raise ValueError
+
+        async def slow():
+            try:
+                await loop.create_future()
+            finally:
+                cleanup.append('slow')
+
+        async def main():
+            # return_exceptions=False: the gather completes with the error and
+            # the sibling it started is left with no reference outside the loop.
+            try:
+                await asyncio.gather(bad(), slow())
+            except ValueError:
+                pass
+
+        def make():
+            loop.run_until_complete(main())
+            (sibling,) = asyncio.all_tasks(loop)
+            return weakref.ref(sibling)
+
+        ref = make()
+        self._assert_untouched_by_gc(ref, cleanup)
+        loop.close()
+        # gather disables the destroy-pending message for the tasks it starts
+        # itself (tasks.py, "the caller can't control it"), so the task is
+        # released at close without a report.
+        self.assertEqual(reported, [])
+
+    def test_read_with_no_reference_to_the_reader(self):
+        reported = []
+        cleanup = []
+        loop = self._loop_with_handler(reported)
+
+        async def body():
+            # The reader is reachable only from this task's own frame.
+            reader = asyncio.StreamReader()
+            try:
+                await reader.read(10)
+            finally:
+                cleanup.append('body')
+
+        def make():
+            task = loop.create_task(body())
+            loop.run_until_complete(asyncio.sleep(0))
+            loop.run_until_complete(asyncio.sleep(0))
+            return weakref.ref(task)
+
+        ref = make()
+        self._assert_untouched_by_gc(ref, cleanup)
+        self.assertEqual(reported, [], 'reported before the loop was closed')
+        loop.close()
+        self.assertEqual(len(reported), 1, reported)
+        self.assertIn('destroyed but it is pending',
+                      reported[0].get('message', ''))
+        self.assertEqual(cleanup, [])
+
+
+class MixedRegistrationTests(test_utils.TestCase):
+    # gh-91887: a task registered through the C path and a task registered
+    # through the private Python path are both owned by the loop, both appear in
+    # asyncio.all_tasks(), and both are reported when the loop is closed.
+
+    def setUp(self):
+        super().setUp()
+        self.loop = asyncio.new_event_loop()
+        self.set_event_loop(self.loop)
+
+    def tearDown(self):
+        self.loop.close()
+        super().tearDown()
+
+    def test_both_registration_paths_are_visible_and_reported(self):
+        if not hasattr(tasks, '_c_register_task'):
+            self.skipTest('needs the C accelerator for the mixed case')
+
+        reported = []
+        self.loop.set_exception_handler(
+            lambda loop, ctx: reported.append(ctx['task']))
+
+        async def coro():
+            await asyncio.sleep(10)
+
+        c_task = self.loop.create_task(coro())            # C path
+        py_task = tasks._PyTask(coro(), loop=self.loop)   # Python path
+        self.assertIsNot(c_task, py_task)
+
+        self.assertEqual(tasks._c_all_tasks(self.loop), {c_task, py_task})
+        self.assertEqual(tasks._py_all_tasks(self.loop), {c_task, py_task})
+        self.assertEqual(asyncio.all_tasks(self.loop), {c_task, py_task})
+
+        self.loop.close()
+        # Length first: a set comparison alone cannot tell one report of each
+        # task from two reports of one of them.
+        self.assertEqual(len(reported), 2, reported)
+        self.assertEqual(set(reported), {c_task, py_task})
+        _close_coro(c_task)
+        _close_coro(py_task)
 
 
 class PyIntrospectionTests(test_utils.TestCase, BaseTaskIntrospectionTests):
@@ -3587,6 +3984,20 @@ class PyIntrospectionTests(test_utils.TestCase, BaseTaskIntrospectionTests):
     _leave_task = staticmethod(tasks._py_leave_task)
     all_tasks = staticmethod(tasks._py_all_tasks)
     current_task = staticmethod(tasks._py_current_task)
+
+    def test_register_task_rejects_object_the_registry_cannot_report(self):
+        # gh-91887: the registry keeps a strong reference to what it is given
+        # and reports what is still pending when the loop is closed, so it
+        # refuses an object that cannot answer done().
+        class NotATask:
+            def __init__(self, loop):
+                self._loop = loop
+
+        loop = asyncio.new_event_loop()
+        self.addCleanup(loop.close)
+        with self.assertRaises(TypeError):
+            self._register_task(NotATask(loop))
+        self.assertEqual(self.all_tasks(loop), set())
     Task = tasks._PyTask
 
 
@@ -3663,6 +4074,8 @@ class GenericTaskTests(test_utils.TestCase):
 
     @support.cpython_only
     def test_asyncio_module_compiled(self):
+        if sys.modules.get('_asyncio', 1) is None:
+            self.skipTest('the accelerator is blocked for this run')
         # Because of circular imports it's easy to make _asyncio
         # module non-importable.  This is a simple test that will
         # fail on systems where C modules were successfully compiled
@@ -4162,6 +4575,811 @@ class CompatibilityTests(test_utils.TestCase):
         self.loop.close()
         self.loop = None
         super().tearDown()
+
+
+class ReportOnceTests(test_utils.TestCase):
+    # gh-91887: close() reports the tasks it releases, and disarms the task's
+    # own destroy-pending report so the same task is not reported a second time
+    # when it is finally collected.
+
+    def test_pending_task_is_reported_once(self):
+        reported = []
+        loop = asyncio.new_event_loop()
+        loop.set_exception_handler(lambda l, ctx: reported.append(ctx['message']))
+
+        async def park():
+            await asyncio.sleep(100)
+
+        task = loop.create_task(park())
+        loop.run_until_complete(asyncio.sleep(0))
+        loop.close()
+        self.assertEqual(len(reported), 1, reported)
+        self.assertIn('destroyed but it is pending', reported[0])
+        # gh-91887: the report is claimed without touching the user's opt-out,
+        # so the attribute still says what the user set and a second claim is
+        # refused. A close() that disarmed the flag would fail both of these.
+        self.assertIs(task._log_destroy_pending, True)
+        self.assertFalse(tasks._mark_task_reported(task))
+
+        del task, loop
+        support.gc_collect()
+        self.assertEqual(len(reported), 1, reported)
+
+    def test_pending_python_task_is_reported_once(self):
+        # gh-91887: the Python Task claims the report through the same single
+        # place the C Task uses, so close() and __del__ cannot both report it.
+        reported = []
+        loop = asyncio.new_event_loop()
+        loop.set_exception_handler(lambda l, ctx: reported.append(ctx['message']))
+
+        async def park():
+            await asyncio.sleep(100)
+
+        task = tasks._PyTask(park(), loop=loop)
+        loop.run_until_complete(asyncio.sleep(0))
+        loop.close()
+        self.assertEqual(len(reported), 1, reported)
+        self.assertIn('destroyed but it is pending', reported[0])
+        # The Python task keeps the same contract: the claim is separate from
+        # the user's opt-out, which close() leaves alone.
+        self.assertIs(task._log_destroy_pending, True)
+        self.assertFalse(tasks._mark_task_reported(task))
+
+        del task, loop
+        support.gc_collect()
+        self.assertEqual(len(reported), 1, reported)
+
+    def test_falsy_opt_out_is_honoured_at_close(self):
+        # The opt-out is read for truth, which is how the finalizer has always
+        # read it, so a value that is falsy without being False still suppresses
+        # the message.
+        reported = []
+        loop = asyncio.new_event_loop()
+        loop.set_exception_handler(lambda l, ctx: reported.append(ctx['task']))
+
+        async def park():
+            await asyncio.sleep(100)
+
+        quiet = tasks._PyTask(park(), loop=loop)
+        quiet._log_destroy_pending = 0
+        loud = tasks._PyTask(park(), loop=loop)
+        loop.run_until_complete(asyncio.sleep(0))
+        loop.close()
+        # The loud task is the control: without it this test would pass on a
+        # build where close() reports nothing at all.
+        self.assertEqual(reported, [loud])
+        _close_coro(quiet)
+        _close_coro(loud)
+
+    def test_an_exception_from_a_handler_propagates_out_of_close(self):
+        # gh-91887: close() contains its own release and report machinery, not
+        # the user's exception handler. A handler that raises is not swallowed,
+        # and the executor shutdown still happens.
+        loop = asyncio.new_event_loop()
+        self.addCleanup(asyncio.set_event_loop, None)
+        executor = mock.Mock()
+        loop._default_executor = executor
+        seen = []
+
+        def handler(loop_, context):
+            seen.append(context['message'])
+            raise SystemExit(7)
+
+        loop.set_exception_handler(handler)
+
+        async def coro():
+            await asyncio.sleep(10)
+
+        task = loop.create_task(coro())
+        try:
+            with self.assertRaises(SystemExit) as cm:
+                loop.close()
+            self.assertEqual(cm.exception.code, 7)
+        finally:
+            if not loop.is_closed():
+                loop.close()
+            task.cancel()
+            # The loop never stepped this task, so its coroutine is still open
+            # and closing the loop does not close it.
+            _close_coro(task)
+        self.assertEqual(seen, ['Task was destroyed but it is pending!'])
+        executor.shutdown.assert_called_once_with(wait=False)
+
+    def test_an_ordinary_handler_error_does_not_escape_close(self):
+        # gh-91887: close() runs inside asyncio.run()'s finally, so an ordinary
+        # error from the handler must not replace the program's real exception.
+        # It is contained, the remaining tasks are still reported, and the
+        # executor is still shut down.
+        loop = asyncio.new_event_loop()
+        self.addCleanup(asyncio.set_event_loop, None)
+        executor = mock.Mock()
+        loop._default_executor = executor
+        seen = []
+
+        def handler(loop_, context):
+            seen.append(context['task'])
+            raise RuntimeError('handler boom')
+
+        loop.set_exception_handler(handler)
+
+        async def coro():
+            await asyncio.sleep(10)
+
+        first = loop.create_task(coro())
+        second = loop.create_task(coro())
+        try:
+            loop.close()
+        finally:
+            if not loop.is_closed():
+                loop.close()
+            for task in (first, second):
+                task.cancel()
+                _close_coro(task)
+        self.assertEqual(seen, [first, second])
+        executor.shutdown.assert_called_once_with(wait=False)
+
+    def test_close_does_not_raise_when_the_release_fails(self):
+        # A loop whose attribute access raises for the private name cannot
+        # release its tasks. close() must not raise, as it did not before the
+        # loop owned tasks, and the executor shutdown must still happen. The
+        # loop holds a real pending task here, so an empty release and a failed
+        # one cannot be confused: a close() that released nothing at all would
+        # leave the snapshot below empty too.
+        base = asyncio.new_event_loop()
+        self.addCleanup(base.close)
+        loop_type = type(base)
+
+        async def park():
+            await asyncio.sleep(100)
+
+        def refuse(self, name):
+            if name == '_asyncio_tasks':
+                raise RuntimeError('no registry for you')
+            return object.__getattribute__(self, name)
+
+        loop = loop_type()
+        self.addCleanup(loop.close)
+        executor = mock.Mock()
+        loop._default_executor = executor
+        reported = []
+        loop.set_exception_handler(lambda l, ctx: reported.append(ctx['task']))
+        task = loop.create_task(park())
+
+        # The registry is published by the first registration, so the refusal
+        # has to start after the task exists. That is the only way to get a
+        # real pending task onto a loop whose release then fails.
+        loop_type.__getattribute__ = refuse
+        try:
+            loop.close()
+        finally:
+            del loop_type.__getattribute__
+
+        # close() ran past the failed release to its end: it reported nothing
+        # (it released nothing to report) and shut the executor down anyway.
+        executor.shutdown.assert_called_once_with(wait=False)
+        self.assertIsNone(loop._default_executor)
+        self.assertTrue(loop._executor_shutdown_called)
+        self.assertEqual(reported, [])
+        # The release never happened, so the loop still owns the task. This is
+        # the assertion an empty release cannot satisfy.
+        self.assertEqual(list(tasks._pending_tasks_snapshot(loop)), [task])
+        self.assertFalse(task.done())
+
+        # Only the lookup failed: with it working again the loop releases the
+        # task it was still holding, so nothing was lost.
+        self.assertEqual(tasks._release_loop_tasks(loop), [task])
+        # The loop is closed, so this task will never run and never be
+        # reported; silence the finalizer that runs when it is collected.
+        task._log_destroy_pending = False
+        _close_coro(task)
+
+        # Control: on a loop that can release, close() does release and report,
+        # so the assertions above cannot pass by close() doing nothing at all.
+        control_reported = []
+        control = asyncio.new_event_loop()
+        self.addCleanup(control.close)
+        control.set_exception_handler(
+            lambda loop_, ctx: control_reported.append(ctx['task']))
+        control_task = control.create_task(park())
+        control.run_until_complete(asyncio.sleep(0))
+        control.close()
+        self.assertEqual(control_reported, [control_task])
+        _close_coro(control_task)
+
+    def test_both_registration_paths_agree(self):
+        # gh-91887: both registries report what is still pending at close(), so
+        # both paths accept and refuse the same objects.
+        class NoDone:
+            def __init__(self, loop):
+                self._loop = loop
+
+        class Duck:
+            def __init__(self, loop):
+                self._loop = loop
+
+            def done(self):
+                return False
+
+        if not hasattr(tasks, '_c_register_task'):
+            self.skipTest('needs the C accelerator')
+        loop = asyncio.new_event_loop()
+        self.addCleanup(loop.close)
+
+        for register in (tasks._py_register_task, tasks._c_register_task):
+            with self.assertRaises(TypeError):
+                register(NoDone(loop))
+
+        duck = Duck(loop)
+        tasks._py_register_task(duck)
+        try:
+            self.assertIn(duck, asyncio.all_tasks(loop))
+        finally:
+            tasks._py_unregister_task(duck)
+        tasks._c_register_task(duck)
+        try:
+            self.assertIn(duck, asyncio.all_tasks(loop))
+        finally:
+            tasks._c_unregister_task(duck)
+
+
+class CollectedLoopTests(test_utils.TestCase):
+    # gh-91887: a pending task holds its loop strongly, so the only way a loop
+    # dropped with pending tasks can be collected is if the ownership edge back
+    # to the tasks is visible to the collector. That is the claim the registry's
+    # traverse exists for, and this is the test that fails without it.
+
+    def test_dropped_loop_with_pending_tasks_is_collected(self):
+        reported = []
+        loop = asyncio.new_event_loop()
+        loop.set_exception_handler(lambda l, ctx: reported.append(ctx['message']))
+        ref = weakref.ref(loop)
+
+        async def park():
+            await asyncio.sleep(100)
+
+        loop.create_task(park())
+        loop.run_until_complete(asyncio.sleep(0))
+        # The loop is dropped on purpose: close() is what releases the
+        # registry, so this test must not call it. Two things follow from that,
+        # and both are handled here rather than left to chance.
+        #
+        # The loop's destructor warns that it was never closed. Under -W error
+        # that warning is raised inside __del__, which aborts the destructor
+        # before its own close() and leaves the self-pipe sockets open for
+        # their finalizers to complain about, which is how this test turned
+        # into unraisable warnings on CI. So the warning is filtered for the
+        # collection, the way test_windows_events handles a deliberately
+        # unclosed resource, and the destructor gets to finish.
+        #
+        # The self-pipe is held here for the same reason: while these two
+        # sockets are alive their finalizers cannot run, so the destructor's
+        # close() is the only thing that closes them.
+        self_pipe = (loop._ssock, loop._csock)
+        del loop
+        with warnings.catch_warnings():
+            warnings.simplefilter('ignore', ResourceWarning)
+            support.gc_collect()
+        for sock in self_pipe:
+            sock.close()
+        self.assertIsNone(ref(), 'the loop was not collected')
+        # And the pending task was reported on the way out, from the loop's
+        # own close(), not from a destructor running user code.
+        self.assertTrue(reported)
+        self.assertIn('destroyed but it is pending', reported[0])
+
+
+class RegistryGrowthTests(test_utils.TestCase):
+    # gh-91887: the registry's array is replaced when it fills up. The
+    # replacement must not lose a task, install a half-copied array, or leave
+    # an unregister unable to find its task in the array that replaced it.
+
+    def test_growing_the_array_keeps_every_task(self):
+        loop = asyncio.new_event_loop()
+        self.addCleanup(loop.close)
+
+        async def coro():
+            await asyncio.sleep(10)
+
+        # Well past the first allocation, so the array is replaced several
+        # times (8, 16, 32, 64, 128).
+        created = [loop.create_task(coro()) for _ in range(100)]
+        self.assertEqual(len(asyncio.all_tasks(loop)), 100)
+
+        for task in created:
+            task.cancel()
+        loop.run_until_complete(asyncio.sleep(0))
+        self.assertEqual(asyncio.all_tasks(loop), set())
+        for task in created:
+            self.assertTrue(task.done())
+
+
+class FinishedTaskTests(test_utils.TestCase):
+    # gh-91887: completion must remove the task from the registry itself.
+    # all_tasks() filters done() tasks, so a registry that never dropped a
+    # finished task would pass the rest of the suite; this asserts the snapshot
+    # directly, for both Task classes and every way a task can finish.
+
+    def _run_to_error(self, loop, task):
+        with self.assertRaises(ValueError):
+            loop.run_until_complete(task)
+
+    def _run_to_cancel(self, loop, task):
+        task.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            loop.run_until_complete(task)
+
+    def test_completed_task_leaves_the_registry(self):
+        async def returns():
+            return 1
+
+        async def raises():
+            raise ValueError
+
+        async def sleeps():
+            await asyncio.sleep(10)
+
+        shapes = {
+            'return': (returns, lambda loop, task: loop.run_until_complete(task)),
+            'raise': (raises, self._run_to_error),
+            'cancel': (sleeps, self._run_to_cancel),
+        }
+        classes = (('Task', asyncio.Task), ('_PyTask', tasks._PyTask))
+        for label, cls in classes:
+            for name, (make_coro, complete) in shapes.items():
+                with self.subTest(task=label, shape=name):
+                    loop = asyncio.new_event_loop()
+                    self.addCleanup(loop.close)
+                    task = cls(make_coro(), loop=loop)
+                    ref = weakref.ref(task)
+                    self.assertEqual(len(asyncio.all_tasks(loop)), 1)
+                    complete(loop, task)
+                    self.assertEqual(list(tasks._pending_tasks_snapshot(loop)), [])
+                    del task
+                    support.gc_collect()
+                    self.assertIsNone(
+                        ref(), 'the loop still holds a finished task')
+
+    def test_eager_task_that_completes_leaves_the_registry(self):
+        async def returns():
+            return 1
+
+        loop = asyncio.new_event_loop()
+        self.addCleanup(loop.close)
+        loop.set_task_factory(asyncio.eager_task_factory)
+
+        async def main():
+            task = asyncio.ensure_future(returns())
+            ref = weakref.ref(task)
+            self.assertTrue(task.done())
+            # main() itself is pending here, so the snapshot is not empty; the
+            # finished eager task must not be in it.
+            self.assertNotIn(task, list(tasks._pending_tasks_snapshot(loop)))
+            del task
+            support.gc_collect()
+            self.assertIsNone(ref(), 'the loop still holds a finished eager task')
+
+        loop.run_until_complete(main())
+
+
+class FallbackContainerTests(test_utils.TestCase):
+    # gh-91887: with the accelerator present, _pending_tasks() and
+    # _release_loop_tasks() are the C hooks and they read the loop's own
+    # container, so a Python fallback container under the same name would be
+    # write-only: nothing would read it, close() would neither release nor
+    # report from it, and the loop attribute would pin the task for the loop's
+    # lifetime. It must therefore never be created beside the C one.
+
+    class Taskish:
+        def __init__(self, loop):
+            self._loop = loop
+
+        def done(self):
+            return False
+
+    def test_the_fallback_container_is_never_created_beside_the_c_one(self):
+        if not hasattr(tasks, '_register_py_task_c'):
+            self.skipTest('needs the C accelerator')
+
+        class FakeLoop:
+            pass
+
+        class Foreign:
+            pass
+
+        # The C side accepts the loop: it creates its own container under the
+        # private name, and the fallback must leave that alone.
+        loop = FakeLoop()
+        self.assertTrue(tasks._register_py_task_c(loop, self.Taskish(loop)))
+        self.assertIsNone(tasks._loop_task_registry(loop, create=True))
+        self.assertEqual(type(loop._asyncio_tasks).__name__, '_LoopTaskSet')
+
+        # The C side refuses the loop: the fallback must refuse it too rather
+        # than create a container no hook would ever read.
+        stuck = Foreign()
+        stuck._asyncio_tasks = object()
+        self.assertFalse(
+            tasks._register_py_task_c(stuck, self.Taskish(stuck)))
+        self.assertIsNone(tasks._loop_task_registry(stuck, create=True))
+        self.assertNotIsInstance(
+            stuck._asyncio_tasks, tasks._LoopTaskRegistry)
+
+
+class NoAcceleratorTests(test_utils.TestCase):
+    # gh-91887: the fallback must have the same observable behaviour as the C
+    # path, and the only way to know is to run it with the accelerator blocked.
+    # It has to be a subprocess: asyncio imports _asyncio once, at import time.
+
+    SCRIPT = """
+import gc
+import sys
+import weakref
+sys.modules['_asyncio'] = None
+import asyncio
+from asyncio import tasks
+
+assert tasks._register_py_task_c is None, 'the accelerator was not blocked'
+
+# The fallback still runs.
+async def main():
+    task = asyncio.ensure_future(asyncio.sleep(0))
+    await task
+asyncio.run(main())
+
+# The loop owns the task, all_tasks sees it, and close() releases and reports
+# it with the same message the C path uses.
+reported = []
+loop = asyncio.new_event_loop()
+loop.set_exception_handler(lambda l, ctx: reported.append(ctx['message']))
+
+async def park():
+    await asyncio.sleep(100)
+
+loop.create_task(park())
+loop.run_until_complete(asyncio.sleep(0))
+assert len(asyncio.all_tasks(loop)) == 1, asyncio.all_tasks(loop)
+loop.close()
+assert len(reported) == 1, reported
+assert 'destroyed but it is pending' in reported[0], reported
+assert asyncio.all_tasks(loop) == set(), asyncio.all_tasks(loop)
+
+# A loop that already uses the private name keeps it, exactly as the C path
+# does: the fallback must not overwrite a value the loop stores there.
+loop = asyncio.new_event_loop()
+mine = object()
+loop._asyncio_tasks = mine
+loop.create_task(park())
+loop.run_until_complete(asyncio.sleep(0))
+assert loop._asyncio_tasks is mine, loop._asyncio_tasks
+loop.close()
+assert loop._asyncio_tasks is mine, loop._asyncio_tasks
+
+# And a released registry stays released: a task created after close() is not
+# tracked by it, and the registry's reference count does not grow.
+loop = asyncio.new_event_loop()
+seed = loop.create_task(park())
+loop.run_until_complete(asyncio.sleep(0))
+loop.close()
+registry = loop.__dict__['_asyncio_tasks']
+before = sys.getrefcount(registry)
+coro_obj = park()
+try:
+    loop.create_task(coro_obj)
+except RuntimeError:
+    pass
+else:
+    raise AssertionError('a closed loop accepted a task')
+finally:
+    coro_obj.close()
+assert sys.getrefcount(registry) == before, (before, sys.getrefcount(registry))
+
+# A task type the loop cannot own keeps the pre-3.16 behaviour in this build
+# too: it goes to the module weak set and is still visible to all_tasks(),
+# which is what the C build does with the same object.
+class Duck:
+    def __init__(self, loop):
+        self._loop = loop
+
+    def done(self):
+        return False
+
+loop = asyncio.new_event_loop()
+duck = Duck(loop)
+tasks._py_register_task(duck)
+assert duck in asyncio.all_tasks(loop), asyncio.all_tasks(loop)
+tasks._py_unregister_task(duck)
+assert duck not in asyncio.all_tasks(loop), asyncio.all_tasks(loop)
+
+# And it is not kept alive: the module weak set holds it weakly, so the last
+# reference going away collects it while the loop is still open, which is what
+# "the loop does not own a task type that is not an asyncio.Task" means.
+duck = Duck(loop)
+tasks._py_register_task(duck)
+assert duck in asyncio.all_tasks(loop), asyncio.all_tasks(loop)
+ref = weakref.ref(duck)
+del duck
+gc.collect()
+assert ref() is None, ref()
+assert asyncio.all_tasks(loop) == set(), asyncio.all_tasks(loop)
+loop.close()
+
+# gh-91887: a registration that arrives after close() must not revive the
+# released registry. The task goes nowhere all_tasks() reports, and a second
+# release has nothing left to give back. The C path refuses the loop here, and
+# the fallback has to answer the same way.
+loop = asyncio.new_event_loop()
+loop.create_task(park())
+loop.run_until_complete(asyncio.sleep(0))
+loop.close()
+late = Duck(loop)
+tasks._py_register_task(late)
+# The released container is not revived: the loop's registry stays empty and a
+# second release has nothing to give back. The duck is not loop-owned, so it
+# goes to the module weak set, where all_tasks() still reports it - the C build
+# does the same with a closed loop, which refuses the registry for the same
+# reason.
+assert tasks._pending_tasks_snapshot(loop) == [], tasks._pending_tasks_snapshot(loop)
+assert tasks._loop_task_registry(loop, create=True) is None
+assert tasks._release_loop_tasks(loop) == [], tasks._release_loop_tasks(loop)
+print('ok')
+"""
+
+    def test_fallback_owns_reports_and_releases(self):
+        _, out, err = assert_python_ok('-c', self.SCRIPT)
+        self.assertIn(b'ok', out)
+
+
+
+class EagerRegistrationTests(test_utils.TestCase):
+    # gh-91887: the eager set holds weak references, so registering a task that
+    # is not an _asyncio.Task does not keep it alive.
+
+    def test_eager_registration_holds_a_foreign_task_strongly(self):
+        # gh-91887: a task that is not an _asyncio.Task is held by the module
+        # across its first eager step, as it was before, and need not support
+        # weak references.
+        class NotWeakrefable:
+            __slots__ = ()
+
+            def done(self):
+                return False
+
+        task = NotWeakrefable()
+        # The Python path holds it in a plain set, which does not need the
+        # object to support weak references...
+        tasks._py_register_eager_task(task)
+        try:
+            self.assertIn(task, tasks._eager_tasks)
+        finally:
+            tasks._py_unregister_eager_task(task)
+        self.assertNotIn(task, tasks._eager_tasks)
+        # ...and the C path accepts the same object, which it could not while
+        # its set was a WeakSet.
+        tasks._register_eager_task(task)
+        tasks._unregister_eager_task(task)
+
+
+
+class CloseReportTests(test_utils.TestCase):
+    # gh-91887: close() releases through a supported hook and then reports.
+
+
+    def test_release_hook_returns_the_pending_tasks(self):
+        loop = asyncio.new_event_loop()
+        self.addCleanup(loop.close)
+
+        async def coro():
+            await asyncio.sleep(10)
+
+        task = loop.create_task(coro())
+        released = tasks._release_loop_tasks(loop)
+        self.assertEqual(released, [task])
+        self.assertEqual(asyncio.all_tasks(loop), set())
+        self.assertEqual(tasks._release_loop_tasks(loop), [])
+        task.cancel()
+        _close_coro(task)
+
+    def test_closed_loop_owns_nothing(self):
+        if tasks._register_py_task_c is None:
+            self.skipTest('needs the accelerator')
+        loop = asyncio.new_event_loop()
+
+        async def coro():
+            await asyncio.sleep(10)
+
+        task = loop.create_task(coro())
+        loop.close()
+
+        self.assertEqual(tasks._pending_tasks_snapshot(loop), [])
+        self.assertEqual(tasks._release_loop_tasks(loop), [])
+        # Registering after close() must not build a registry that no close()
+        # will ever release.
+        self.assertFalse(tasks._register_py_task_c(loop, object()))
+        self.assertEqual(tasks._pending_tasks_snapshot(loop), [])
+        _close_coro(task)
+
+    def test_opt_out_is_honoured_at_close(self):
+        loop = asyncio.new_event_loop()
+        self.addCleanup(loop.close)
+        reported = []
+        loop.set_exception_handler(lambda l, ctx: reported.append(ctx['task']))
+
+        async def coro():
+            await asyncio.sleep(10)
+
+        quiet = loop.create_task(coro())
+        quiet._log_destroy_pending = False
+        loud = loop.create_task(coro())
+        loop.close()
+        self.assertEqual(reported, [loud])
+        _close_coro(quiet)
+        _close_coro(loud)
+
+    def test_task_on_loop_that_rejects_attributes(self):
+        # The registry is written to the loop's instance dictionary directly, so
+        # a loop whose __setattr__ raises still gets one. The patch goes on
+        # before the first registration, which is the only registration that
+        # publishes the registry.
+        loop = asyncio.new_event_loop()
+        self.addCleanup(loop.close)
+        real_setattr = type(loop).__setattr__
+
+        async def coro():
+            await asyncio.sleep(10)
+
+        def refuse(self, name, value):
+            raise AttributeError(name)
+
+        type(loop).__setattr__ = refuse
+        try:
+            task = loop.create_task(coro())
+        finally:
+            type(loop).__setattr__ = real_setattr
+
+        self.assertEqual(asyncio.all_tasks(loop), {task})
+        self.assertEqual(tasks._release_loop_tasks(loop), [task])
+        _close_coro(task)
+
+    def test_loop_that_uses_the_private_name_keeps_it(self):
+        # gh-91887: when the loop already uses the private name for something of
+        # its own, the registry leaves that value alone and the loop falls back
+        # to the module weak set instead of being tracked.
+        loop = asyncio.new_event_loop()
+        self.addCleanup(loop.close)
+        mine = object()
+        loop._asyncio_tasks = mine
+        ran = []
+
+        async def coro():
+            ran.append('ran')
+
+        task = loop.create_task(coro())
+        self.assertIs(loop._asyncio_tasks, mine)
+        self.assertEqual(asyncio.all_tasks(loop), {task})
+
+        loop.run_until_complete(task)
+        self.assertEqual(ran, ['ran'])
+        self.assertIs(loop._asyncio_tasks, mine)
+        self.assertEqual(asyncio.all_tasks(loop), set())
+
+
+class RegistrationFailureTests(test_utils.TestCase):
+    # gh-91887: the C path registers a task before it queues the task's first
+    # step, and takes the registration back when either step fails. A loop that
+    # refuses one of the two is the only way to reach those unwinds from
+    # Python. Each test asserts all three outcomes: create_task raises, the
+    # loop is left with nothing to run, and the coroutine was never started.
+
+    def _loop_type(self):
+        base = asyncio.new_event_loop()
+        self.addCleanup(base.close)
+        return type(base)
+
+    def test_create_task_raises_when_the_registry_lookup_fails(self):
+        if not hasattr(tasks, '_CTask'):
+            self.skipTest('needs the C accelerator: this is the C unwind')
+        loop_type = self._loop_type()
+
+        class RefusingLoop(loop_type):
+            refusing = True
+
+            def __getattr__(self, name):
+                if name == '_asyncio_tasks' and self.refusing:
+                    raise RuntimeError('no registry for you')
+                return super().__getattribute__(name)
+
+        loop = RefusingLoop()
+        self.addCleanup(loop.close)
+
+        async def coro():
+            return 1
+
+        c = coro()
+        self.addCleanup(c.close)
+        with self.assertRaisesRegex(RuntimeError, 'no registry'):
+            loop.create_task(c)
+        # The step was never queued...
+        self.assertEqual(len(loop._ready), 0, loop._ready)
+        self.assertEqual(len(loop._scheduled), 0, loop._scheduled)
+        # ...and the coroutine was never started, so it never ran.
+        self.assertEqual(inspect.getcoroutinestate(c), inspect.CORO_CREATED)
+
+        # The failure left nothing behind: the same loop tracks a task created
+        # afterwards, and runs it.
+        loop.refusing = False
+        task = loop.create_task(coro())
+        self.assertEqual(asyncio.all_tasks(loop), {task})
+        loop.run_until_complete(task)
+        self.assertEqual(asyncio.all_tasks(loop), set())
+
+    def test_python_task_unregisters_when_the_step_cannot_be_queued(self):
+        # gh-91887: the Python Task registers before it queues its first step
+        # and takes the registration back when queueing fails, the way the C
+        # Task does. Queueing first left a task whose registration raised still
+        # scheduled to run, with nothing tracking it.
+        loop_type = self._loop_type()
+
+        class RefusingLoop(loop_type):
+            refusing = True
+
+            def __getattr__(self, name):
+                if name == '_asyncio_tasks' and self.refusing:
+                    raise RuntimeError('no registry for you')
+                return super().__getattribute__(name)
+
+        loop = RefusingLoop()
+        self.addCleanup(loop.close)
+
+        async def coro():
+            return 1
+
+        c = coro()
+        self.addCleanup(c.close)
+        # The registration is what fails here. Queueing the step first would
+        # leave it scheduled, and the coroutine would then run untracked.
+        with self.assertRaisesRegex(RuntimeError, 'no registry'):
+            tasks._PyTask(c, loop=loop)
+        loop.refusing = False
+        # Nothing was left behind: the loop holds no task and has nothing
+        # queued, and the coroutine was never started.
+        self.assertEqual(list(tasks._pending_tasks_snapshot(loop)), [])
+        self.assertEqual(asyncio.all_tasks(loop), set())
+        self.assertEqual(len(loop._ready), 0, loop._ready)
+        self.assertEqual(inspect.getcoroutinestate(c), inspect.CORO_CREATED)
+
+    def test_create_task_unregisters_when_the_step_cannot_be_queued(self):
+        if not hasattr(tasks, '_CTask'):
+            self.skipTest('needs the C accelerator: this is the C unwind')
+        loop_type = self._loop_type()
+
+        class RefusingCallSoon(loop_type):
+            def call_soon(self, callback, *args, context=None):
+                raise RuntimeError('no step for you')
+
+        loop = RefusingCallSoon()
+        self.addCleanup(loop.close)
+        reported = []
+        loop.set_exception_handler(
+            lambda l, ctx: reported.append(ctx['message']))
+
+        async def coro():
+            return 1
+
+        c = coro()
+        self.addCleanup(c.close)
+        with self.assertRaisesRegex(RuntimeError, 'no step'):
+            loop.create_task(c)
+        # The registration was taken back, so the loop holds nothing and
+        # all_tasks() does not report a task that can never run.
+        self.assertEqual(list(tasks._pending_tasks_snapshot(loop)), [])
+        self.assertEqual(asyncio.all_tasks(loop), set())
+        self.assertEqual(len(loop._ready), 0, loop._ready)
+        self.assertEqual(inspect.getcoroutinestate(c), inspect.CORO_CREATED)
+        # Nothing owns the task, so it died at once and its own finalizer
+        # reported it, which is what a task that never reached the loop has
+        # always done.
+        support.gc_collect()
+        self.assertEqual(len(reported), 1, reported)
+        self.assertIn('destroyed but it is pending', reported[0])
 
 
 if __name__ == '__main__':

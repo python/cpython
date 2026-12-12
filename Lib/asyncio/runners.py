@@ -76,11 +76,16 @@ class Runner:
             loop.run_until_complete(
                 loop.shutdown_default_executor(constants.THREAD_JOIN_TIMEOUT))
         finally:
-            if self._set_event_loop:
-                events.set_event_loop(None)
-            loop.close()
-            self._loop = None
-            self._state = _State.CLOSED
+            # The state change is in its own finally so that a loop whose
+            # close() raises still leaves the Runner closed: a second close()
+            # is then the documented no-op instead of a second failure.
+            try:
+                if self._set_event_loop:
+                    events.set_event_loop(None)
+                loop.close()
+            finally:
+                self._loop = None
+                self._state = _State.CLOSED
 
     def get_loop(self):
         """Return embedded event loop."""

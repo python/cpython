@@ -771,7 +771,10 @@ reset_remotedebug_data(PyThreadState *tstate)
 static void
 reset_asyncio_state(_PyThreadStateImpl *tstate)
 {
-    llist_init(&tstate->asyncio_tasks_head);
+    // gh-91887: there is no per-thread task list to reset. Task ownership now
+    // lives on the loop, in a registry guarded by that registry's own mutex,
+    // which _asyncio resets for every registry still linked when it runs its
+    // after-fork hook.
     tstate->asyncio_running_loop = NULL;
     tstate->asyncio_running_task = NULL;
 }
@@ -816,6 +819,10 @@ PyOS_AfterFork_Child(void)
     // Reinitialize it before any executor cleanup can unregister JIT code.
     _Py_jit_debug_mutex = (PyMutex){0};
 #endif
+
+    // asyncio task registries are created and destroyed from any thread, so
+    // the child can inherit this mutex locked.
+    tstate->interp->asyncio_registries_lock = (PyMutex){0};
 
     // Thread-state cleanup can run finalizers that issue warnings.
     _PyWarnings_AfterFork(tstate->interp);
