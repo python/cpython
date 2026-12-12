@@ -4612,7 +4612,9 @@ class ReportOnceTests(test_utils.TestCase):
             if not loop.is_closed():
                 loop.close()
             task.cancel()
-            del task
+            # The loop never stepped this task, so its coroutine is still open
+            # and closing the loop does not close it.
+            _close_coro(task)
         self.assertEqual(seen, ['Task was destroyed but it is pending!'])
         executor.shutdown.assert_called_once_with(wait=False)
 
