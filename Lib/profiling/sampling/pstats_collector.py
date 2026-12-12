@@ -233,6 +233,9 @@ class PstatsCollector(Collector):
                 f"{nsamples_str}  {sample_pct_str}  {tottime}  {cum_pct_str}  {cumtime}  {func_name}"
             )
 
+        if not show_summary:
+            return
+
         # Print legend
         print(f"\n{ANSIColors.BOLD_BLUE}Legend:{ANSIColors.RESET}")
         print(

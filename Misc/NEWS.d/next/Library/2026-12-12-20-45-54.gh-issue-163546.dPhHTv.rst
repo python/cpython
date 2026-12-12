@@ -1,0 +1,1 @@
+Fix --no-summary in :mod:profiling.sampling to suppress the legend.
