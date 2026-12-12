@@ -1,0 +1,2 @@
+Fix :term:`REPL` completions inserted incorrectly in some edge cases
+when there was spaces in import statements.
