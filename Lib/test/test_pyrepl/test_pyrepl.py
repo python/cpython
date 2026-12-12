@@ -13,6 +13,7 @@ import sys
 import tempfile
 from functools import partial
 from pkgutil import ModuleInfo
+from types import ModuleType
 from unittest import TestCase, skipUnless, SkipTest
 from unittest.mock import Mock, patch
 import warnings
@@ -1269,6 +1270,25 @@ class TestPyReplModuleCompleter(TestCase):
                 reader = self.prepare_reader(events, namespace={})
                 output = reader.readline()
                 self.assertEqual(output, expected)
+
+    def test_completion_with_repeated_prefix(self):
+        module_name = "_pyrepl_test_repeated_prefix"
+        module = ModuleType(module_name)
+        module.abc_abc = True
+        with patch.dict(sys.modules, {module_name: module}):
+            events = code_to_events(f"from {module_name} import a\t\n")
+            reader = self.prepare_reader(events, namespace={})
+            self.assertEqual(
+                reader.readline(),
+                f"from {module_name} import abc_abc",
+            )
+
+    @patch.object(ModuleCompleter, "find_modules", return_value=["managers"])
+    def test_module_completion_with_separated_word(self, _):
+        line = "import package .m\t\n"
+        events = code_to_events(line)
+        reader = self.prepare_reader(events, namespace={})
+        self.assertEqual(reader.readline(), "import package .managers")
 
     @patch("pkgutil.iter_modules", lambda: [ModuleInfo(None, "public", True),
                                             ModuleInfo(None, "_private", True)])
