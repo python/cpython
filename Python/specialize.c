@@ -647,7 +647,6 @@ specialize_dict_access_inline(
         return 0;
     }
     assert(index >= 0);
-    assert(_PyObject_InlineValues(owner)->valid);
     char *value_addr = (char *)&_PyObject_InlineValues(owner)->values[index];
     Py_ssize_t offset = value_addr - (char *)owner;
     if (offset != (uint16_t)offset) {
@@ -719,9 +718,18 @@ specialize_dict_access(
             res = specialize_dict_access_inline(owner, instr, type, name,
                                                 tp_version, base_op, values_op);
         }
+        else if (base_op == LOAD_ATTR &&
+                 FT_ATOMIC_LOAD_UINT8(_PyObject_InlineValues(owner)->valid))
+        {
+            // The materialized dict still shares the inline values.  It may
+            // be detached concurrently (under the dict's lock), but the
+            // specialized instruction checks that the values are valid.
+            res = specialize_dict_access_inline(owner, instr, type, name,
+                                                tp_version, base_op, values_op);
+        }
         else {
-            // lost race and dict was created, fail specialization
-            SPECIALIZATION_FAIL(STORE_ATTR, SPEC_FAIL_OTHER);
+            // lost race and dict was created or detached, fail specialization
+            SPECIALIZATION_FAIL(base_op, SPEC_FAIL_OTHER);
             res = 0;
         }
         Py_END_CRITICAL_SECTION();
