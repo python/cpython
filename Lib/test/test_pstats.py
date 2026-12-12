@@ -7,6 +7,7 @@ from pstats import SortKey
 from enum import StrEnum, _test_simple_enum
 
 import os
+import marshal
 import pstats
 import tempfile
 import cProfile
@@ -50,10 +51,37 @@ class StatsTestCase(unittest.TestCase):
         try:
             self.stats.dump_stats(filename=temp_storage_new.name)
             tmp_stats = pstats.Stats(temp_storage_new.name)
+            self.assertIs(type(tmp_stats), pstats.Stats)
             self.assertEqual(self.stats.stats, tmp_stats.stats)
         finally:
             temp_storage_new.close()
             os.remove(temp_storage_new.name)
+
+    def test_dump_and_load_sampled_stats(self):
+        expected_stats = {
+            ('example.py', 1, 'run'): (2, 2, 0.2, 0.2, {}),
+        }
+        sampled_stats = expected_stats | {('__sampled__',): True}
+        with tempfile.TemporaryDirectory() as directory:
+            source = os.path.join(directory, 'sampled.stats')
+            copy = os.path.join(directory, 'copy.stats')
+            with open(source, 'wb') as f:
+                marshal.dump(sampled_stats, f)
+
+            stats = pstats.Stats(source)
+            stats.dump_stats(copy)
+            stream = StringIO()
+            loaded = pstats.Stats(copy, stream=stream)
+            loaded.print_stats()
+
+        self.assertIn(
+            'nsamples  tottime persample cumtime persample',
+            stream.getvalue(),
+        )
+        self.assertIsInstance(stats, pstats.SampledStats)
+        self.assertIsInstance(loaded, pstats.SampledStats)
+        self.assertEqual(stats.stats, expected_stats)
+        self.assertEqual(loaded.stats, expected_stats)
 
     def test_load_equivalent_to_init(self):
         stats = pstats.Stats()
