@@ -2455,8 +2455,7 @@ math_sumprod_impl(PyObject *module, PyObject *p, PyObject *q)
                 if (new_total == NULL) {
                     goto err_exit;
                 }
-                Py_SETREF(total, new_total);
-                new_total = NULL;
+                Py_MOVEREF(total, new_total);
                 Py_CLEAR(term_i);
                 int_total = 0;   // An ounce of prevention, ...
                 int_total_in_use = false;
@@ -2515,8 +2514,7 @@ math_sumprod_impl(PyObject *module, PyObject *p, PyObject *q)
                 if (new_total == NULL) {
                     goto err_exit;
                 }
-                Py_SETREF(total, new_total);
-                new_total = NULL;
+                Py_MOVEREF(total, new_total);
                 Py_CLEAR(term_i);
                 flt_total = tl_zero;
                 flt_total_in_use = false;
@@ -2536,8 +2534,7 @@ math_sumprod_impl(PyObject *module, PyObject *p, PyObject *q)
         if (new_total == NULL) {
             goto err_exit;
         }
-        Py_SETREF(total, new_total);
-        new_total = NULL;
+        Py_MOVEREF(total, new_total);
         Py_CLEAR(p_i);
         Py_CLEAR(q_i);
         Py_CLEAR(term_i);
@@ -2933,7 +2930,7 @@ math_prod_impl(PyObject *module, PyObject *iterable, PyObject *start)
         long i_result = PyLong_AsLongAndOverflow(result, &overflow);
         /* If this already overflowed, don't even enter the loop. */
         if (overflow == 0) {
-            Py_SETREF(result, NULL);
+            Py_CLEAR(result);
         }
         /* Loop over all the items in the iterable until we finish, we overflow
          * or we found a non integer element */
@@ -2980,7 +2977,7 @@ math_prod_impl(PyObject *module, PyObject *iterable, PyObject *start)
     */
     if (PyFloat_CheckExact(result)) {
         double f_result = PyFloat_AS_DOUBLE(result);
-        Py_SETREF(result, NULL);
+        Py_CLEAR(result);
         while(result == NULL) {
             item = PyIter_Next(iter);
             if (item == NULL) {
@@ -3029,7 +3026,7 @@ math_prod_impl(PyObject *module, PyObject *iterable, PyObject *start)
         if (item == NULL) {
             /* error, or end-of-sequence */
             if (PyErr_Occurred()) {
-                Py_SETREF(result, NULL);
+                Py_CLEAR(result);
             }
             break;
         }

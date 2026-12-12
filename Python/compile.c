@@ -1187,9 +1187,7 @@ _PyCompile_ExitInlinedComprehensionScope(compiler *c,
                                         _PyCompile_InlinedComprehensionState *state)
 {
     assert(state->saved_ste != NULL);
-    Py_DECREF(c->u->u_ste);
-    c->u->u_ste = state->saved_ste;
-    state->saved_ste = NULL;
+    Py_MOVEREF(c->u->u_ste, state->saved_ste);
     return SUCCESS;
 }
 

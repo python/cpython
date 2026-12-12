@@ -1,0 +1,3 @@
+Add new :c:macro:`Py_MOVEREF` and :c:macro:`Py_XMOVEREF` macros to safely
+releasing a :term:`strong reference` to object *dst*, setting *dst* to
+*src*, and setting *src* to ``NULLL``. Patch by Victor Stinner.

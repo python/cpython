@@ -836,8 +836,7 @@ encoder_encode_stateful(MultibyteStatefulEncoderContext *ctx,
                               ctx->errors, final ? MBENC_FLUSH | MBENC_RESET : 0);
     if (r == NULL) {
         /* recover the original pending buffer */
-        Py_XSETREF(ctx->pending, origpending);
-        origpending = NULL;
+        Py_XMOVEREF(ctx->pending, origpending);
         goto errorexit;
     }
     Py_XDECREF(origpending);

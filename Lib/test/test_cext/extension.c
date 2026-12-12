@@ -81,7 +81,7 @@ test_add(PyObject *Py_UNUSED(module), PyObject *args)
 static PyObject *
 test_macros(PyObject *Py_UNUSED(module), PyObject *Py_UNUSED(args))
 {
-    PyObject *obj, *dict;
+    PyObject *obj, *obj2, *dict;
     PyObject *slots[1];
     int small_array[] = {2, 5, 7};
 
@@ -124,6 +124,44 @@ test_macros(PyObject *Py_UNUSED(module), PyObject *Py_UNUSED(args))
     Py_XSETREF(slots[0], _Py_NULL);
     assert(slots[0] == _Py_NULL);
 
+    // Test Py_MOVEREF(): use typeof()/__typeof__() if available, or memcpy()
+    obj = Py_None;
+    obj2 = Py_True;
+    Py_MOVEREF(obj, obj2);
+    assert(obj == Py_True);
+    assert(obj2 == NULL);
+
+    slots[0] = Py_None;
+    obj2 = Py_True;
+    Py_MOVEREF(slots[0], obj2);
+    assert(slots[0] == Py_True);
+    assert(obj2 == NULL);
+
+    // Test Py_XMOVEREF(): use typeof()/__typeof__() if available, or memcpy()
+    obj = Py_None;
+    obj2 = Py_True;
+    Py_XMOVEREF(obj, obj2);
+    assert(obj == Py_True);
+    assert(obj2 == NULL);
+
+    slots[0] = Py_None;
+    obj2 = Py_True;
+    Py_XMOVEREF(obj, obj2);
+    assert(obj == Py_True);
+    assert(obj2 == NULL);
+
+    obj = NULL;
+    obj2 = Py_True;
+    Py_XMOVEREF(obj, obj2);
+    assert(obj == Py_True);
+    assert(obj2 == NULL);
+
+    slots[0] = NULL;
+    obj2 = Py_True;
+    Py_XMOVEREF(slots[0], obj2);
+    assert(slots[0] == Py_True);
+    assert(obj2 == NULL);
+
     // Test that Py_BEGIN_CRITICAL_SECTION is available
     dict = PyDict_New();
     if (dict == NULL) {
@@ -147,7 +185,6 @@ pyclear_strict_aliasing(PyTypeObject **a, PyTypeObject **b)
     *b = NULL;
 }
 
-
 Py_NO_INLINE static void
 setref_strict_aliasing(PyTypeObject **a, PyTypeObject **b,
                        PyTypeObject *first, PyTypeObject *second)
@@ -155,7 +192,6 @@ setref_strict_aliasing(PyTypeObject **a, PyTypeObject **b,
     *a = first;
     Py_SETREF(*b, second);
 }
-
 
 Py_NO_INLINE static void
 xsetref_strict_aliasing(PyTypeObject **a, PyTypeObject **b,
@@ -165,6 +201,21 @@ xsetref_strict_aliasing(PyTypeObject **a, PyTypeObject **b,
     Py_XSETREF(*b, second);
 }
 
+Py_NO_INLINE static void
+moveref_strict_aliasing(PyTypeObject **a, PyTypeObject **b,
+                        PyTypeObject *first, PyTypeObject *second)
+{
+    *a = first;
+    Py_MOVEREF(*b, second);
+}
+
+Py_NO_INLINE static void
+xmoveref_strict_aliasing(PyTypeObject **a, PyTypeObject **b,
+                         PyTypeObject *first, PyTypeObject *second)
+{
+    *a = first;
+    Py_XMOVEREF(*b, second);
+}
 
 // gh-161185: Test that Py_SETREF(), Py_XSETREF() and Py_CLEAR() macros
 // have no strict aliasing issue
@@ -201,21 +252,41 @@ test_setref_strict_aliasing(PyObject *Py_UNUSED(module), PyObject *Py_UNUSED(arg
     assert(Py_REFCNT(first) == first_refcnt);
     assert(Py_REFCNT(second) == (second_refcnt + 1));
 
+    // Test Py_CLEAR()
     pyclear_strict_aliasing(&slot, &slot);
     assert(slot == NULL);
     assert(Py_REFCNT(first) == first_refcnt);
     assert(Py_REFCNT(second) == second_refcnt);
 
+    // Test Py_XSETREF()
     xsetref_strict_aliasing(&slot, &slot,
                             (PyTypeObject*)Py_NewRef(first),
                             (PyTypeObject*)Py_NewRef(second));
     assert((PyObject*)slot == second);
     assert(Py_REFCNT(first) == first_refcnt);
     assert(Py_REFCNT(second) == (second_refcnt + 1));
+    Py_CLEAR(slot);
+
+    // Test Py_MOVEREF()
+    moveref_strict_aliasing(&slot, &slot,
+                            (PyTypeObject*)Py_NewRef(first),
+                            (PyTypeObject*)Py_NewRef(second));
+    assert((PyObject*)slot == second);
+    assert(Py_REFCNT(first) == first_refcnt);
+    assert(Py_REFCNT(second) == (second_refcnt + 1));
+    Py_CLEAR(slot);
+
+    // Test Py_XMOVEREF()
+    xmoveref_strict_aliasing(&slot, &slot,
+                             (PyTypeObject*)Py_NewRef(first),
+                             (PyTypeObject*)Py_NewRef(second));
+    assert((PyObject*)slot == second);
+    assert(Py_REFCNT(first) == first_refcnt);
+    assert(Py_REFCNT(second) == (second_refcnt + 1));
+    Py_CLEAR(slot);
 
     Py_DECREF(first);
     Py_DECREF(second);
-    Py_DECREF((PyObject*)slot);
 
     Py_RETURN_NONE;
 }
