@@ -131,3 +131,11 @@ c-api/exceptions.html: win
 library/os.html: os.stat_result.st_creator
 library/os.html: os.stat_result.st_rsize
 library/os.html: os.stat_result.st_type
+
+# Renaming HOWTOs to Guides changed titles, but the IDs were unused:
+howto/index.html: python-howtos
+howto/functional.html: functional-programming-howto
+howto/regex.html: regular-expression-howto
+howto/sockets.html: socket-programming-howto
+howto/timerfd.html: timer-file-descriptor-howto
+howto/urllib2.html: howto-fetch-internet-resources-using-the-urllib-package

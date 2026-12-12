@@ -82,7 +82,7 @@ test_PyTime_AsTimeval(PyObject *self, PyObject *args)
     return Py_BuildValue("Nl", seconds, (long)tv.tv_usec);
 }
 
-// Test _PyTime_AsTimeval_clamup()
+// Test _PyTime_AsTimeval_clamp()
 static PyObject *
 test_PyTime_AsTimeval_clamp(PyObject *self, PyObject *args)
 {

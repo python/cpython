@@ -3328,6 +3328,10 @@ _PyDict_Next(PyObject *op, Py_ssize_t *ppos, PyObject **pkey,
             value = entry_ptr->me_value;
         }
     }
+
+    // On success, key and value cannot be NULL
+    assert(key != NULL);
+    assert(value != NULL);
     *ppos = i+1;
     if (pkey)
         *pkey = key;

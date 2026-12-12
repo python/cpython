@@ -1480,6 +1480,12 @@ PyNumber_AsSsize_t(PyObject *item, PyObject *err)
 {
     Py_ssize_t result;
     PyObject *runerr;
+    if (item != NULL && PyLong_Check(item)
+        && _PyLong_IsCompact((PyLongObject *)item))
+    {
+        /* Fast path: a compact int always fits, no new reference needed. */
+        return _PyLong_CompactValue((PyLongObject *)item);
+    }
     PyObject *value = _PyNumber_Index(item);
     if (value == NULL)
         return -1;

@@ -559,7 +559,7 @@ also send your request step by step, by using the four functions below.
    .. versionchanged:: next
       If an ``Expect: 100-Continue`` header has been sent, the body will not be
       sent until a ``100 Continue`` response is received from the server, or a
-      contine_timeout has elapsed. If the response code is not 100, the body
+      *continue_timeout* has elapsed. If the response code is not 100, the body
       will not be sent at all.
 
 

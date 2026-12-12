@@ -1,7 +1,7 @@
 .. _gdb:
 
 =========================================================
-Debugging C API extensions and CPython Internals with GDB
+Debugging C API extensions and CPython internals with GDB
 =========================================================
 
 .. highlight:: none

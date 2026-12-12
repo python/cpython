@@ -1,6 +1,6 @@
 .. _sortinghowto:
 
-Sorting Techniques
+Sorting techniques
 ******************
 
 Python lists have a built-in :meth:`list.sort` method that modifies the list
