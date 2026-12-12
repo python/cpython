@@ -69,11 +69,16 @@ typedef struct TaskObj {
     PyObject *task_context;
     /* gh-91887: the loop owns a strong reference to every registered task, in
        an array on the loop's registry. There is no per-thread list any more. */
-    unsigned task_registered: 1;
-    unsigned task_foreign: 1;
+    /* gh-91887: separate storage, not three bitfields in one word. A bitfield
+       write is a read-modify-write of the whole unit, so a thread setting
+       task_reported while another clears task_registered could lose one of the
+       two updates. These flags are written from the step, from a finalizer and
+       from close(), which can be different threads. */
+    unsigned char task_registered;
+    unsigned char task_foreign;
     /* gh-91887: set by whichever path reports this task as destroyed while
        pending, so close() and the finalizer cannot both report it. */
-    unsigned task_reported: 1;
+    unsigned char task_reported;
     /* gh-91887: the registry this task is in, cached at registration so that
        unregister does no attribute lookup and no module-state lookup. */
     PyObject *task_registry;
