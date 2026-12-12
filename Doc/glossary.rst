@@ -656,7 +656,7 @@ Glossary
 
          >>> import __future__
          >>> __future__.division
-         _Feature((2, 2, 0, 'alpha', 2), (3, 0, 0, 'alpha', 0), 8192)
+         _Feature((2, 2, 0, 'alpha', 2), (3, 0, 0, 'alpha', 0), 131072)
 
    garbage collection
       The process of freeing memory when it is not used anymore.  Python
