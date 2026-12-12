@@ -739,6 +739,49 @@ class CAPITest(unittest.TestCase):
         with self.assertRaisesRegex(TypeError, msg):
             sub = _testcapi.make_type_with_base(Base)
 
+    def test_heaptype_inherit_dict(self):
+        # gh-108595: A managed __dict__ can only be inherited
+        # from the best base.
+        MANAGED_DICT = 1 << 4
+        class NoDict:
+            __slots__ = ()
+        class NoDict2:
+            __slots__ = ()
+        class Managed:
+            __slots__ = ('__dict__',)
+        Classic = _testcapi.HeapCTypeWithDict
+        classic_offset = Classic.__dictoffset__
+        self.assertGreater(classic_offset, 0)
+
+        Sub = _testcapi.make_type_with_base((NoDict, NoDict2))
+        self.assertEqual(Sub.__dictoffset__, 0)
+        self.assertFalse(Sub.__flags__ & MANAGED_DICT)
+        obj = Sub()
+        self.assertNotHasAttr(obj, '__dict__')
+        with self.assertRaises(AttributeError):
+            obj.attr = 1
+
+        for bases, dictoffset in [
+            ((Managed, NoDict), -1),
+            ((NoDict, Classic), classic_offset),
+            ((Classic, NoDict), classic_offset),
+            ((Managed, Classic), classic_offset),
+            ((Classic, Managed), classic_offset),
+        ]:
+            with self.subTest(bases=[b.__name__ for b in bases]):
+                Sub = _testcapi.make_type_with_base(bases)
+                self.assertEqual(Sub.__dictoffset__, dictoffset)
+                self.assertEqual(bool(Sub.__flags__ & MANAGED_DICT),
+                                 dictoffset == -1)
+                obj = Sub()
+                obj.attr = obj
+                self.assertIs(obj.attr, obj)
+                self.assertEqual(obj.__dict__, {'attr': obj})
+                del obj.attr
+
+        with self.assertRaisesRegex(TypeError, 'Py_TPFLAGS_MANAGED_DICT'):
+            _testcapi.make_type_with_base((NoDict, Managed))
+
     def test_heaptype_with_tp_vectorcall(self):
         tp = _testcapi.HeapCTypeVectorcall
         v0 = tp.__new__(tp)
