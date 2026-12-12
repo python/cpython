@@ -2980,6 +2980,22 @@ class TestUnsupportedPlatformHandling(unittest.TestCase):
 
 @requires_remote_subprocess_debugging()
 class TestDetectionOfThreadStatus(RemoteInspectionTestBase):
+    def test_cpu_mode_refreshes_thread_status(self):
+        script = """\
+            sock.recv(1)
+            while True:
+                pass
+        """
+        with self._target_process(script) as (p, sock, _):
+            unwinder = RemoteUnwinder(p.pid, mode=PROFILING_MODE_CPU)
+            _get_stack_trace_with_retry(
+                unwinder, condition=lambda traces: not traces[0].threads
+            )
+            sock.sendall(b"x")
+            _get_stack_trace_with_retry(
+                unwinder, condition=lambda traces: bool(traces[0].threads)
+            )
+
     def _run_thread_status_test(self, mode, check_condition):
         """
         Common pattern for thread status detection tests.

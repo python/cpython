@@ -166,6 +166,60 @@ find_running_frame(
  * THREAD STATUS FUNCTIONS
  * ============================================================================ */
 
+#ifdef MS_WINDOWS
+static SYSTEM_PROCESS_INFORMATION *
+win32_get_process_info(RemoteUnwinderObject *unwinder)
+{
+    for (;;) {
+        ULONG needed;
+        NTSTATUS status = NtQuerySystemInformation(
+            SystemProcessInformation, unwinder->win_process_buffer,
+            unwinder->win_process_buffer_size, &needed);
+        if (status == STATUS_SUCCESS) {
+            break;
+        }
+        if (status != STATUS_INFO_LENGTH_MISMATCH ||
+            needed <= unwinder->win_process_buffer_size) {
+            return NULL;
+        }
+        void *buffer = PyMem_Realloc(unwinder->win_process_buffer, needed);
+        if (buffer == NULL) {
+            return NULL;
+        }
+        unwinder->win_process_buffer = buffer;
+        unwinder->win_process_buffer_size = needed;
+    }
+
+    SYSTEM_PROCESS_INFORMATION *process = unwinder->win_process_buffer;
+    while ((ULONG_PTR)process->UniqueProcessId != (ULONG_PTR)unwinder->handle.pid) {
+        if (process->NextEntryOffset == 0) {
+            return NULL;
+        }
+        process = (SYSTEM_PROCESS_INFORMATION *)((char *)process + process->NextEntryOffset);
+    }
+    return process;
+}
+
+static int
+get_snapshot_thread_status(RemoteUnwinderObject *unwinder, unsigned long tid)
+{
+    if (unwinder->win_process_info == NULL) {
+        unwinder->win_process_info = win32_get_process_info(unwinder);
+    }
+    SYSTEM_PROCESS_INFORMATION *process = unwinder->win_process_info;
+    if (process != NULL) {
+        SYSTEM_THREAD_INFORMATION *threads = (SYSTEM_THREAD_INFORMATION *)(process + 1);
+        for (ULONG i = 0; i < process->NumberOfThreads; i++) {
+            if ((ULONG_PTR)threads[i].ClientId.UniqueThread == tid) {
+                return threads[i].ThreadState == WIN32_THREAD_RUNNING
+                    ? THREAD_STATE_RUNNING : THREAD_STATE_IDLE;
+            }
+        }
+    }
+    return THREAD_STATE_UNKNOWN;
+}
+#endif
+
 static int
 get_thread_status(RemoteUnwinderObject *unwinder, unsigned long tid) {
 #if defined(__APPLE__) && TARGET_OS_OSX
@@ -217,6 +271,9 @@ get_thread_status(RemoteUnwinderObject *unwinder, unsigned long tid) {
             return THREAD_STATE_UNKNOWN;
     }
 #elif defined(MS_WINDOWS)
+    if (unwinder->win_use_process_snapshot) {
+        return get_snapshot_thread_status(unwinder, tid);
+    }
     HANDLE thread = OpenThread(THREAD_QUERY_LIMITED_INFORMATION, FALSE, (DWORD)tid);
     if (thread == NULL) {
         return THREAD_STATE_UNKNOWN;
@@ -227,6 +284,11 @@ get_thread_status(RemoteUnwinderObject *unwinder, unsigned long tid) {
         thread, (THREADINFOCLASS)WIN32_THREAD_SYSTEM_INFORMATION,
         &info, sizeof(info), &size);
     CloseHandle(thread);
+    if (result == STATUS_INVALID_INFO_CLASS) {
+        // WOW64 on Windows Server 2022 does not support this information class.
+        unwinder->win_use_process_snapshot = 1;
+        return get_snapshot_thread_status(unwinder, tid);
+    }
     if (result != STATUS_SUCCESS || size != sizeof(info) ||
         (ULONG_PTR)info.ClientId.UniqueProcess != (ULONG_PTR)unwinder->handle.pid ||
         (ULONG_PTR)info.ClientId.UniqueThread != tid)
