@@ -226,7 +226,10 @@ asyncio
 * The async-aware sampling profiler reports one entry per event loop, carrying
   the native thread ID of the thread that most recently registered a task on
   that loop, instead of one entry per thread plus the interpreter's fallback
-  list.
+  list. A loop whose instances cannot hold an instance attribute is not
+  tracked by a registry, so it does not appear in the profiler output where
+  the per-thread walk used to report it, and its tasks stay in the module's
+  weak set.
   (Contributed by Rajendra Rao in :gh:`91887`.)
 
 

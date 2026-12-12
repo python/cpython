@@ -1,8 +1,8 @@
 :mod:`asyncio` now keeps a strong reference to every :class:`asyncio.Task`
 that has not finished, in a registry owned by the event loop instead of a
 per-thread list. A task that is only referenced by its loop can no longer be
-collected while it is still pending, and closing the loop releases the tasks
-it still owns.
+collected while it is still pending, and :meth:`asyncio.BaseEventLoop.close`
+releases the tasks the loop still owns.
 
 Two visible consequences. For a task registered with a
 :class:`asyncio.BaseEventLoop`, the "Task was destroyed but it is pending!"
