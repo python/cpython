@@ -348,6 +348,12 @@ do_monitor_exc(PyThreadState *tstate, _PyInterpreterFrame *frame,
     if (_PyFrame_GetCode(frame)->co_flags & CO_NO_MONITORING_EVENTS) {
         return 0;
     }
+    /* A frame that fails before its first traceable instruction (for
+     * example, a generator expression whose iter() call raises) never had
+     * a PY_START event, so it must not report exception events either. */
+    if (_PyFrame_IsIncomplete(frame)) {
+        return 0;
+    }
     PyObject *exc = PyErr_GetRaisedException();
     assert(exc != NULL);
     int err = _Py_call_instrumentation_arg(tstate, event, frame, instr, exc);
