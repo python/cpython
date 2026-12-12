@@ -2,7 +2,6 @@
 preserve
 [clinic start generated code]*/
 
-#include "pycore_abstract.h"      // _PyNumber_Index()
 #include "pycore_modsupport.h"    // _PyArg_CheckPositional()
 
 PyDoc_STRVAR(_testinternalcapi_benchmark_locks__doc__,
@@ -40,17 +39,9 @@ _testinternalcapi_benchmark_locks(PyObject *module, PyObject *const *args, Py_ss
     if (!_PyArg_CheckPositional("benchmark_locks", nargs, 1, 8)) {
         goto exit;
     }
-    {
-        Py_ssize_t ival = -1;
-        PyObject *iobj = _PyNumber_Index(args[0]);
-        if (iobj != NULL) {
-            ival = PyLong_AsSsize_t(iobj);
-            Py_DECREF(iobj);
-        }
-        if (ival == -1 && PyErr_Occurred()) {
-            goto exit;
-        }
-        num_threads = ival;
+    num_threads = PyNumber_AsSsize_t(args[0], PyExc_OverflowError);
+    if (num_threads == -1 && PyErr_Occurred()) {
+        goto exit;
     }
     if (nargs < 2) {
         goto skip_optional;
@@ -83,32 +74,16 @@ _testinternalcapi_benchmark_locks(PyObject *module, PyObject *const *args, Py_ss
     if (nargs < 6) {
         goto skip_optional;
     }
-    {
-        Py_ssize_t ival = -1;
-        PyObject *iobj = _PyNumber_Index(args[5]);
-        if (iobj != NULL) {
-            ival = PyLong_AsSsize_t(iobj);
-            Py_DECREF(iobj);
-        }
-        if (ival == -1 && PyErr_Occurred()) {
-            goto exit;
-        }
-        total_iters = ival;
+    total_iters = PyNumber_AsSsize_t(args[5], PyExc_OverflowError);
+    if (total_iters == -1 && PyErr_Occurred()) {
+        goto exit;
     }
     if (nargs < 7) {
         goto skip_optional;
     }
-    {
-        Py_ssize_t ival = -1;
-        PyObject *iobj = _PyNumber_Index(args[6]);
-        if (iobj != NULL) {
-            ival = PyLong_AsSsize_t(iobj);
-            Py_DECREF(iobj);
-        }
-        if (ival == -1 && PyErr_Occurred()) {
-            goto exit;
-        }
-        num_locks = ival;
+    num_locks = PyNumber_AsSsize_t(args[6], PyExc_OverflowError);
+    if (num_locks == -1 && PyErr_Occurred()) {
+        goto exit;
     }
     if (nargs < 8) {
         goto skip_optional;
@@ -123,4 +98,4 @@ skip_optional:
 exit:
     return return_value;
 }
-/*[clinic end generated code: output=6cfed9fc081313ef input=a9049054013a1b77]*/
+/*[clinic end generated code: output=63f14f81a70cff81 input=a9049054013a1b77]*/

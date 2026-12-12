@@ -355,6 +355,7 @@ class PyObjectPtr(object):
                     'frozendict' : PyDictObjectPtr,
                     'builtin_function_or_method' : PyCFunctionObjectPtr,
                     'method-wrapper': wrapperobject,
+                    'float': PyFloatObjectPtr,
                     }
         if tp_name in name_map:
             return name_map[tp_name]
@@ -977,6 +978,16 @@ class PyNoneStructPtr(PyObjectPtr):
 
     def proxyval(self, visited):
         return None
+
+class PyFloatObjectPtr(PyObjectPtr):
+    """
+    Class wrapping a gdb.Value that's a PyFloatObject*.
+    """
+    _typename = 'PyFloatObject'
+
+    def proxyval(self, visited):
+        fval = float(self.field('ob_fval'))
+        return fval
 
 class PyFrameObjectPtr(PyObjectPtr):
     _typename = 'PyFrameObject'

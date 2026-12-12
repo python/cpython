@@ -1,0 +1,3 @@
+Fix a race condition in ``test_interrupt`` of the :mod:`multiprocessing`
+tests: the child process could miss the :const:`~signal.SIGINT` sent by the
+parent if the signal arrived just before :func:`time.sleep` started to wait.

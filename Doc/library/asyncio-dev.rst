@@ -120,7 +120,8 @@ code in a different process.
 Running Blocking Code
 =====================
 
-Blocking (CPU-bound) code should not be called directly.  For example,
+Blocking code, whether :term:`CPU-bound` or :term:`I/O-bound`, should not
+be called directly from the event loop thread.  For example,
 if a function performs a CPU-intensive calculation for 1 second,
 all concurrent asyncio Tasks and IO operations would be delayed
 by 1 second.
