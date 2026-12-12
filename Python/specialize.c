@@ -647,7 +647,8 @@ specialize_dict_access_inline(
         return 0;
     }
     assert(index >= 0);
-    assert(_PyObject_InlineValues(owner)->valid);
+    // The inline values can be invalidated concurrently through a
+    // materialized dict; the specialized instruction checks them.
     char *value_addr = (char *)&_PyObject_InlineValues(owner)->values[index];
     Py_ssize_t offset = value_addr - (char *)owner;
     if (offset != (uint16_t)offset) {
@@ -714,8 +715,9 @@ specialize_dict_access(
         int res;
         Py_BEGIN_CRITICAL_SECTION(owner);
         PyDictObject *dict = _PyObject_GetManagedDict(owner);
-        if (dict == NULL) {
-            // managed dict, not materialized, inline values valid
+        if (dict == NULL || base_op != STORE_ATTR) {
+            // Inline values valid.  A store requires that the dict is not
+            // materialized; a load reads the inline values either way.
             res = specialize_dict_access_inline(owner, instr, type, name,
                                                 tp_version, base_op, values_op);
         }
