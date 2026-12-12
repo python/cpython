@@ -1,7 +1,10 @@
+import _thread
 import builtins
 import codecs
+import functools
 import gc
 import io
+import itertools
 import locale
 import operator
 import os
@@ -485,6 +488,22 @@ class SysModuleTest(unittest.TestCase):
             SysModuleTest.test_getframe.__code__ \
             is sys._getframe().f_code
         )
+
+    @threading_helper.requires_working_threading()
+    def test_getframe_without_python_frame(self):
+        # gh-163292: A thread started directly on a C callable has no
+        # Python frame. sys._getframe() must raise ValueError there instead
+        # of returning the thread state's base frame.
+        seen = []
+        # iter(), map() and islice() are all implemented in C, so
+        # sys._getframe() is called with no Python frame on the stack.
+        frames = map(type, iter(sys._getframe, None))
+        func = functools.partial(seen.extend, itertools.islice(frames, 1))
+        with support.catch_unraisable_exception() as cm:
+            _thread.start_joinable_thread(func).join()
+            self.assertEqual(seen, [])
+            self.assertIsNotNone(cm.unraisable)
+            self.assertIs(cm.unraisable.exc_type, ValueError)
 
     def test_getframemodulename(self):
         # Default depth gets ourselves

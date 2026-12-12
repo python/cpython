@@ -1,0 +1,4 @@
+Fix :func:`sys._getframe` returning an invalid frame object instead of
+raising :exc:`ValueError` when the calling thread has no Python frame, for
+example when it is called from a thread created by an extension module.
+Accessing attributes of that frame object could crash the interpreter.
