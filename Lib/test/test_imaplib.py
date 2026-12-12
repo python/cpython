@@ -339,6 +339,20 @@ class TestImaplib(unittest.TestCase):
         # '??' is a literal '?'.
         self.assertEqual(sub('a?? b', []), 'a? b')
 
+    def test_substitute_charset(self):
+        sub = imaplib._substitute
+        # A value is quoted after it is encoded to the charset, so a
+        # backslash or quote byte inside a multibyte character is escaped.
+        self.assertEqual(sub('SUBJECT ?', ['表'], 'shift_jis'),
+                         b'SUBJECT "\x95\\\\"')
+        self.assertEqual(sub('SUBJECT ?', ['但'], 'iso2022_jp'),
+                         b'SUBJECT "\x1b$BC\\"\x1b(B"')
+        self.assertEqual(sub('SUBJECT ? FROM ?', ['許', 'John Smith'], b'big5'),
+                         b'SUBJECT "\xb3\\\\" FROM "John Smith"')
+        # The text around the placeholders is encoded to the charset too.
+        self.assertEqual(sub('TEXT 表 FROM ?', ['me@host'], 'shift_jis'),
+                         b'TEXT \x95\\ FROM me@host')
+
     def test_substitute_errors(self):
         sub = imaplib._substitute
         self.assertRaises(TypeError, sub, '? ?', ['x'])    # too few parameters
@@ -1767,6 +1781,13 @@ class NewIMAPTestsMixin:
         self.assertEqual(typ, 'OK')
         self.assertEqual(server.args,
                          ['FROM', 'me@host', 'SUBJECT', '"trip report"'])
+
+        # A parameter is quoted after it is encoded to the declared charset.
+        typ, data = client.search('SHIFT_JIS', 'SUBJECT ? FROM ?',
+                                  params=['表', 'John Smith'])
+        self.assertEqual(typ, 'OK')
+        self.assertIn(b' SEARCH CHARSET SHIFT_JIS SUBJECT "\x95\\\\" '
+                      b'FROM "John Smith"', server.line)
 
         # Without 'params', a literal '?' is sent unchanged.
         typ, data = client.search(None, 'SUBJECT', '"what?"')

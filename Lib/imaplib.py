@@ -184,9 +184,9 @@ _flag = re.compile(r'\\?[^(){ %*"\\\]\x00-\x1f\x7f-\U0010ffff]+')
 _placeholder = re.compile(r'\?[?fs]?')
 
 
-def _format_astring(value):
+def _format_astring(value, charset=None):
     if isinstance(value, (list, tuple)):
-        return '(' + ' '.join(map(_format_astring, value)) + ')'
+        return '(' + ' '.join(_format_astring(v, charset) for v in value) + ')'
     if not isinstance(value, bool) and isinstance(value, int):
         return str(value)
     if isinstance(value, (bytes, bytearray)):
@@ -199,6 +199,8 @@ def _format_astring(value):
     if _control_chars_str.search(value):
         raise ValueError('NUL, CR and LF cannot be represented inline: %r'
                          % value)
+    if charset is not None:
+        value = str(value.encode(charset), 'latin-1')
     return '"' + value.replace('\\', r'\\').replace('"', r'\"') + '"'
 
 
@@ -217,7 +219,9 @@ def _format_flags(value):
     return value
 
 
-def _substitute(format, params):
+def _substitute(format, params, charset=None):
+    if isinstance(charset, (bytes, bytearray)):
+        charset = str(charset, 'ascii')
     params = iter(params)
     def replace(match):
         spec = match.group()
@@ -232,8 +236,16 @@ def _substitute(format, params):
             return _format_flags(value)
         if spec == '?s':                # a message sequence set
             return _format_sequence_set(value)
-        return _format_astring(value)   # an astring or a list of astrings
-    result = _placeholder.sub(replace, format)
+        # an astring or a list of astrings
+        return _format_astring(value, charset)
+    if charset is None:
+        result = _placeholder.sub(replace, format)
+    else:
+        literals = _placeholder.split(format)
+        result = literals[0].encode(charset) + b''.join(
+            replace(match).encode('latin-1') + literal.encode(charset)
+            for match, literal in zip(_placeholder.finditer(format),
+                                      literals[1:]))
     for value in params:
         raise TypeError('too many parameters for the format string')
     return result
@@ -1060,7 +1072,7 @@ class IMAP4:
         """
         name = 'SEARCH'
         if params is not None:
-            criteria = (_substitute(' '.join(criteria), params),)
+            criteria = (_substitute(' '.join(criteria), params, charset),)
         if charset is not None:
             if self.utf8_enabled:
                 raise IMAP4.error("Non-None charset not valid in UTF8 mode")
@@ -1151,7 +1163,8 @@ class IMAP4:
         #       raise self.error('unimplemented extension command: %s' % name)
         sort_criteria = self._set_quote(sort_criteria)
         if params is not None:
-            search_criteria = (_substitute(' '.join(search_criteria), params),)
+            search_criteria = (_substitute(' '.join(search_criteria),
+                                                params, charset),)
         search_criteria = self._encode_criteria(charset, search_criteria)
         if charset is not None:
             charset = self._astring(charset)
@@ -1245,7 +1258,8 @@ class IMAP4:
         """
         name = 'THREAD'
         if params is not None:
-            search_criteria = (_substitute(' '.join(search_criteria), params),)
+            search_criteria = (_substitute(' '.join(search_criteria),
+                                                params, charset),)
         search_criteria = self._encode_criteria(charset, search_criteria)
         if charset is not None:
             charset = self._astring(charset)
@@ -1296,7 +1310,7 @@ class IMAP4:
             sort_criteria, charset, *search_criteria = args
             if params is not None:
                 search_criteria = (_substitute(' '.join(search_criteria),
-                                                    params),)
+                                                    params, charset),)
             search_criteria = self._encode_criteria(charset, search_criteria)
             if charset is not None:
                 charset = self._astring(charset)
@@ -1306,7 +1320,7 @@ class IMAP4:
             threading_algorithm, charset, *search_criteria = args
             if params is not None:
                 search_criteria = (_substitute(' '.join(search_criteria),
-                                                    params),)
+                                                    params, charset),)
             search_criteria = self._encode_criteria(charset, search_criteria)
             if charset is not None:
                 charset = self._astring(charset)
