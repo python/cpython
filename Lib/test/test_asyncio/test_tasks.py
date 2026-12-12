@@ -15,6 +15,7 @@ import types
 import os
 import threading
 import unittest
+import warnings
 import weakref
 import inspect
 from unittest import mock
@@ -4689,8 +4690,28 @@ class CollectedLoopTests(test_utils.TestCase):
 
         loop.create_task(park())
         loop.run_until_complete(asyncio.sleep(0))
+        # The loop is dropped on purpose: close() is what releases the
+        # registry, so this test must not call it. Two things follow from that,
+        # and both are handled here rather than left to chance.
+        #
+        # The loop's destructor warns that it was never closed. Under -W error
+        # that warning is raised inside __del__, which aborts the destructor
+        # before its own close() and leaves the self-pipe sockets open for
+        # their finalizers to complain about, which is how this test turned
+        # into unraisable warnings on CI. So the warning is filtered for the
+        # collection, the way test_windows_events handles a deliberately
+        # unclosed resource, and the destructor gets to finish.
+        #
+        # The self-pipe is held here for the same reason: while these two
+        # sockets are alive their finalizers cannot run, so the destructor's
+        # close() is the only thing that closes them.
+        self_pipe = (loop._ssock, loop._csock)
         del loop
-        support.gc_collect()
+        with warnings.catch_warnings():
+            warnings.simplefilter('ignore', ResourceWarning)
+            support.gc_collect()
+        for sock in self_pipe:
+            sock.close()
         self.assertIsNone(ref(), 'the loop was not collected')
         # And the pending task was reported on the way out, from the loop's
         # own close(), not from a destructor running user code.
@@ -4741,8 +4762,6 @@ print('ok')
         self.assertIn(b'ok', out)
 
 
-if __name__ == '__main__':
-    unittest.main()
 
 class EagerRegistrationTests(test_utils.TestCase):
     # gh-91887: the eager set holds weak references, so registering a task that
@@ -4875,3 +4894,6 @@ class CloseReportTests(test_utils.TestCase):
         self.assertEqual(ran, ['ran'])
         self.assertIs(loop._asyncio_tasks, mine)
         self.assertEqual(asyncio.all_tasks(loop), set())
+
+if __name__ == '__main__':
+    unittest.main()
