@@ -1,0 +1,1 @@
+Correct the ``turtle.circle()`` documentation: the arc direction depends on the signs of both *radius* and *extent*, not on *radius* alone.
