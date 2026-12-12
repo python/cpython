@@ -1001,6 +1001,10 @@ are always available.  They are listed here in alphabetical order.
       note that :func:`hash`
       truncates the return value based on the bit width of the host machine.
 
+   .. note::
+
+      Hash values may differ between Python processes.
+
 .. function:: help()
               help(request)
 
