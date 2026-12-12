@@ -1,23 +1,18 @@
 """Loading unittests."""
 
-import inspect
 import os
-import re
 import sys
-import traceback
 import types
 import functools
+lazy import inspect
+lazy import re
+lazy import traceback
 
-from fnmatch import fnmatch, fnmatchcase
+lazy from fnmatch import fnmatch, fnmatchcase
 
 from . import case, suite, util
 
 __unittest = True
-
-# what about .pyc (etc)
-# we would need to avoid loading the same tests multiple times
-# from '.py', *and* '.pyc'
-VALID_MODULE_NAME = re.compile(r'[_a-z]\w*\.py$', re.IGNORECASE)
 
 
 class _FailedTest(case.TestCase):
@@ -422,7 +417,7 @@ class TestLoader(object):
         """
         basename = os.path.basename(full_path)
         if os.path.isfile(full_path):
-            if not VALID_MODULE_NAME.match(basename):
+            if not sys.modules[__name__].VALID_MODULE_NAME.match(basename):
                 # valid Python identifiers only
                 return None, False
             if not self._match_path(basename, full_path, pattern):
@@ -486,6 +481,18 @@ class TestLoader(object):
                     self._loading_packages.discard(name)
         else:
             return None, False
+
+
+def __getattr__(name):
+    if name == "VALID_MODULE_NAME":
+        # Compiled on first use so that importing unittest doesn't import re.
+        global VALID_MODULE_NAME
+        # what about .pyc (etc)
+        # we would need to avoid loading the same tests multiple times
+        # from '.py', *and* '.pyc'
+        VALID_MODULE_NAME = re.compile(r"[_a-z]\w*\.py$", re.IGNORECASE)
+        return VALID_MODULE_NAME
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 defaultTestLoader = TestLoader()

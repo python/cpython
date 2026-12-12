@@ -1,5 +1,5 @@
-import signal
 import weakref
+lazy import signal
 
 from functools import wraps
 
