@@ -5076,7 +5076,7 @@ dump(PickleState *state, PicklerObject *self, PyObject *obj)
 }
 
 /*[clinic input]
-
+@critical_section
 _pickle.Pickler.clear_memo
 
 Clears the pickler's "memo".
@@ -5089,7 +5089,7 @@ re-using picklers.
 
 static PyObject *
 _pickle_Pickler_clear_memo_impl(PicklerObject *self)
-/*[clinic end generated code: output=8665c8658aaa094b input=01bdad52f3d93e56]*/
+/*[clinic end generated code: output=8665c8658aaa094b input=0e0e8d412099eee4]*/
 {
     if (self->memo)
         PyMemoTable_Clear(self->memo);
@@ -5099,7 +5099,7 @@ _pickle_Pickler_clear_memo_impl(PicklerObject *self)
 }
 
 /*[clinic input]
-
+@critical_section
 _pickle.Pickler.dump
 
   cls: defining_class
@@ -5112,7 +5112,7 @@ Write a pickled representation of the given object to the open file.
 static PyObject *
 _pickle_Pickler_dump_impl(PicklerObject *self, PyTypeObject *cls,
                           PyObject *obj)
-/*[clinic end generated code: output=952cf7f68b1445bb input=f949d84151983594]*/
+/*[clinic end generated code: output=952cf7f68b1445bb input=010fbd498bedd60f]*/
 {
     PickleState *st = _Pickle_GetStateByClass(cls);
     /* Check whether the Pickler was initialized correctly (issue3664).
@@ -5144,7 +5144,7 @@ error:
 }
 
 /*[clinic input]
-
+@critical_section
 _pickle.Pickler.__sizeof__ -> size_t
 
 Returns size in memory, in bytes.
@@ -5152,7 +5152,7 @@ Returns size in memory, in bytes.
 
 static size_t
 _pickle_Pickler___sizeof___impl(PicklerObject *self)
-/*[clinic end generated code: output=23ad75658d3b59ff input=d8127c8e7012ebd7]*/
+/*[clinic end generated code: output=23ad75658d3b59ff input=5c4b06bc5f4ad4f5]*/
 {
     size_t res = _PyObject_SIZE(Py_TYPE(self));
     if (self->memo != NULL) {
@@ -5354,27 +5354,21 @@ static PyObject *
 _pickle_PicklerMemoProxy_clear_impl(PicklerMemoProxyObject *self)
 /*[clinic end generated code: output=5fb9370d48ae8b05 input=ccc186dacd0f1405]*/
 {
-    if (self->pickler->memo)
-        PyMemoTable_Clear(self->pickler->memo);
+    PicklerObject *pickler = self->pickler;
+    Py_BEGIN_CRITICAL_SECTION(pickler);
+    if (pickler->memo)
+        PyMemoTable_Clear(pickler->memo);
+    Py_END_CRITICAL_SECTION();
     Py_RETURN_NONE;
 }
 
-/*[clinic input]
-_pickle.PicklerMemoProxy.copy
-
-Copy the memo to a new object.
-[clinic start generated code]*/
-
 static PyObject *
-_pickle_PicklerMemoProxy_copy_impl(PicklerMemoProxyObject *self)
-/*[clinic end generated code: output=bb83a919d29225ef input=b73043485ac30b36]*/
+picklermemoproxy_copy_lock_held(PyMemoTable *memo)
 {
-    PyMemoTable *memo;
     PyObject *new_memo = PyDict_New();
     if (new_memo == NULL)
         return NULL;
 
-    memo = self->pickler->memo;
     for (size_t i = 0; i < memo->mt_allocated; ++i) {
         PyMemoEntry entry = memo->mt_table[i];
         if (entry.me_key != NULL) {
@@ -5400,6 +5394,23 @@ _pickle_PicklerMemoProxy_copy_impl(PicklerMemoProxyObject *self)
   error:
     Py_XDECREF(new_memo);
     return NULL;
+}
+
+/*[clinic input]
+_pickle.PicklerMemoProxy.copy
+
+Copy the memo to a new object.
+[clinic start generated code]*/
+
+static PyObject *
+_pickle_PicklerMemoProxy_copy_impl(PicklerMemoProxyObject *self)
+/*[clinic end generated code: output=bb83a919d29225ef input=b73043485ac30b36]*/
+{
+    PyObject *new_memo;
+    Py_BEGIN_CRITICAL_SECTION(self->pickler);
+    new_memo = picklermemoproxy_copy_lock_held(self->pickler->memo);
+    Py_END_CRITICAL_SECTION();
+    return new_memo;
 }
 
 /*[clinic input]
@@ -5518,7 +5529,9 @@ Pickler_set_memo(PyObject *op, PyObject *obj, void *Py_UNUSED(closure))
         PicklerObject *pickler = /* safe fast cast for 'obj' */
             ((PicklerMemoProxyObject *)obj)->pickler;
 
+        Py_BEGIN_CRITICAL_SECTION(pickler);
         new_memo = PyMemoTable_Copy(pickler->memo);
+        Py_END_CRITICAL_SECTION();
         if (new_memo == NULL)
             return -1;
     }
@@ -5554,8 +5567,14 @@ Pickler_set_memo(PyObject *op, PyObject *obj, void *Py_UNUSED(closure))
         return -1;
     }
 
-    PyMemoTable_Del(self->memo);
+    PyMemoTable *old_memo;
+    Py_BEGIN_CRITICAL_SECTION(self);
+    old_memo = self->memo;
     self->memo = new_memo;
+    Py_END_CRITICAL_SECTION();
+    /* Free the old memo after releasing the lock: it may run arbitrary code
+       when the memoized objects are released. */
+    PyMemoTable_Del(old_memo);
 
     return 0;
 

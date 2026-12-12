@@ -6,6 +6,7 @@ preserve
 #  include "pycore_gc.h"          // PyGC_Head
 #  include "pycore_runtime.h"     // _Py_ID()
 #endif
+#include "pycore_critical_section.h"// Py_BEGIN_CRITICAL_SECTION()
 #include "pycore_modsupport.h"    // _PyArg_CheckPositional()
 #include "pycore_unicodeobject.h" // _PyUnicode_AsUTF8NoNUL()
 
@@ -29,7 +30,13 @@ _pickle_Pickler_clear_memo_impl(PicklerObject *self);
 static PyObject *
 _pickle_Pickler_clear_memo(PyObject *self, PyObject *Py_UNUSED(ignored))
 {
-    return _pickle_Pickler_clear_memo_impl((PicklerObject *)self);
+    PyObject *return_value = NULL;
+
+    Py_BEGIN_CRITICAL_SECTION(self);
+    return_value = _pickle_Pickler_clear_memo_impl((PicklerObject *)self);
+    Py_END_CRITICAL_SECTION();
+
+    return return_value;
 }
 
 PyDoc_STRVAR(_pickle_Pickler_dump__doc__,
@@ -58,7 +65,9 @@ _pickle_Pickler_dump(PyObject *self, PyTypeObject *cls, PyObject *const *args, P
         goto exit;
     }
     obj = args[0];
+    Py_BEGIN_CRITICAL_SECTION(self);
     return_value = _pickle_Pickler_dump_impl((PicklerObject *)self, cls, obj);
+    Py_END_CRITICAL_SECTION();
 
 exit:
     return return_value;
@@ -82,7 +91,9 @@ _pickle_Pickler___sizeof__(PyObject *self, PyObject *Py_UNUSED(ignored))
     PyObject *return_value = NULL;
     size_t _return_value;
 
+    Py_BEGIN_CRITICAL_SECTION(self);
     _return_value = _pickle_Pickler___sizeof___impl((PicklerObject *)self);
+    Py_END_CRITICAL_SECTION();
     if ((_return_value == (size_t)-1) && PyErr_Occurred()) {
         goto exit;
     }
@@ -1030,4 +1041,4 @@ skip_optional_kwonly:
 exit:
     return return_value;
 }
-/*[clinic end generated code: output=df810fb55415996f input=a9049054013a1b77]*/
+/*[clinic end generated code: output=a8e81786a2f5f250 input=a9049054013a1b77]*/
