@@ -4632,6 +4632,39 @@ class ReportOnceTests(test_utils.TestCase):
         self.assertEqual(seen, ['Task was destroyed but it is pending!'])
         executor.shutdown.assert_called_once_with(wait=False)
 
+    def test_an_ordinary_handler_error_does_not_escape_close(self):
+        # gh-91887: close() runs inside asyncio.run()'s finally, so an ordinary
+        # error from the handler must not replace the program's real exception.
+        # It is contained, the remaining tasks are still reported, and the
+        # executor is still shut down.
+        loop = asyncio.new_event_loop()
+        self.addCleanup(asyncio.set_event_loop, None)
+        executor = mock.Mock()
+        loop._default_executor = executor
+        seen = []
+
+        def handler(loop_, context):
+            seen.append(context['task'])
+            raise RuntimeError('handler boom')
+
+        loop.set_exception_handler(handler)
+
+        async def coro():
+            await asyncio.sleep(10)
+
+        first = loop.create_task(coro())
+        second = loop.create_task(coro())
+        try:
+            loop.close()
+        finally:
+            if not loop.is_closed():
+                loop.close()
+            for task in (first, second):
+                task.cancel()
+                _close_coro(task)
+        self.assertEqual(seen, [first, second])
+        executor.shutdown.assert_called_once_with(wait=False)
+
     def test_close_does_not_raise_when_the_release_fails(self):
         # A loop whose attribute access raises for the private name cannot
         # release its tasks. close() must not raise, as it did not before the
