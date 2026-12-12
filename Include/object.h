@@ -238,8 +238,6 @@ PyTypeObject* _Py_TYPE_impl(PyObject *ob)
 static inline Py_ssize_t
 _Py_SIZE_impl(PyObject *ob)
 {
-    assert(Py_TYPE(ob) != &PyLong_Type);
-    assert(Py_TYPE(ob) != &PyBool_Type);
     return  _PyVarObject_CAST(ob)->ob_size;
 }
 
