@@ -1413,6 +1413,12 @@ New deprecations
     Use :func:`mimetypes.guess_file_type` instead.
     (Contributed by Naveen Kumar G and Stephen Rosen in :gh:`151575`.)
 
+* :mod:`re`:
+
+  * The :const:`~re.LOCALE` flag and the inline flag ``(?L)`` are
+    deprecated.  Decode the input and match str patterns instead.
+    (Contributed by Serhiy Storchaka in :gh:`153177`.)
+
 * :mod:`struct`:
 
   * The ``'F'`` and ``'D'`` type codes, soft-deprecated since Python 3.15,

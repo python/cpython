@@ -11,6 +11,12 @@ Pending removal in Python 3.18
     C implementation, has been deprecated since Python 3.13.
     (Contributed by Serhiy Storchaka in :gh:`89902`.)
 
+* :mod:`re`:
+
+  * The :const:`~re.LOCALE` flag and the inline flag ``(?L)``.
+    Decode the input and match str patterns instead.
+    (Contributed by Serhiy Storchaka in :gh:`153177`.)
+
 * :mod:`urllib.parse`:
 
   * Accepting objects with false values (like ``0`` and ``[]``) except empty
