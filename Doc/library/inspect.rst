@@ -1002,8 +1002,7 @@ function.
          >>> str(new_sig)
          "(a, b) -> 'new return anno'"
 
-      :class:`Signature` objects are also supported by the generic function
-      :func:`copy.replace`.
+      :class:`Signature` objects also support :func:`copy.replace`.
 
    .. method:: format(*, max_width=None, quote_annotation_strings=True)
 
@@ -1178,8 +1177,7 @@ function.
          >>> str(param.replace(default=Parameter.empty, annotation='spam'))
          "foo: 'spam'"
 
-      :class:`Parameter` objects are also supported by the generic function
-      :func:`copy.replace`.
+      :class:`Parameter` objects also support :func:`copy.replace`.
 
    .. versionchanged:: 3.4
       In Python 3.3 :class:`Parameter` objects were allowed to have ``name`` set

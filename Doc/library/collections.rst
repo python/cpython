@@ -1008,7 +1008,7 @@ field names, the method and attribute names start with an underscore.
         >>> for partnum, record in inventory.items():
         ...     inventory[partnum] = record._replace(price=newprices[partnum], timestamp=time.now())
 
-    Named tuples are also supported by generic function :func:`copy.replace`.
+    Named tuples also support :func:`copy.replace`.
 
     .. versionchanged:: 3.13
        Raise :exc:`TypeError` instead of :exc:`ValueError` for invalid
