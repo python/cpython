@@ -1333,8 +1333,10 @@ class ZipExtFile(io.BufferedIOBase):
 
         while read_offset > 0:
             read_len = min(self.MAX_SEEK_READ, read_offset)
-            self.read(read_len)
-            read_offset -= read_len
+            data = self.read(read_len)
+            if not data:
+                break
+            read_offset -= len(data)
 
         return self.tell()
 
