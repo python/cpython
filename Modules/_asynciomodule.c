@@ -2916,7 +2916,11 @@ TaskObj_clear(PyObject *op)
 {
     TaskObj *task = (TaskObj*)op;
     (void)FutureObj_clear(op);
-    Py_CLEAR(task->task_registry);
+    /* unregister_task() owns the flag and the pointer together. Clearing the
+       pointer here and leaving task_registered set left a task the registry
+       could never drop: the array entry that refers to it is only removed by
+       unregister_task(), so the registry pinned it for the rest of its life. */
+    unregister_task(task, 1);
     clear_task_coro(task);
     Py_CLEAR(task->task_context);
     Py_CLEAR(task->task_name);
