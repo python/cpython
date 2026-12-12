@@ -3,6 +3,7 @@
 # portable than they had been thought to be.
 
 import asyncio
+import builtins
 import codecs
 import contextlib
 import decimal
@@ -39,6 +40,7 @@ from test.support import requires_non_root_user
 from test.support import threading_helper
 from test.support import warnings_helper
 from platform import win32_is_iot
+from unittest import mock
 from .utils import create_file
 
 try:
@@ -4686,6 +4688,139 @@ class CPUCountTests(unittest.TestCase):
         # test process_cpu_count()
         affinity2 = os.process_cpu_count()
         self.assertEqual(affinity2, affinity1 - 1)
+
+    @unittest.skipUnless(sys.platform == "linux", "Requires Linux")
+    def test_missing_cgroups_files(self):
+        open = builtins.open
+        path_exists = os.path.exists
+
+        def force_proc_mounts_parsing_exists(path):
+            if path == "/sys/fs/cgroup/cgroup.controllers":
+                return False
+            return path_exists(path)
+
+        with mock.patch("os.path.exists", force_proc_mounts_parsing_exists):
+            # /proc/mounts parsing correctly identifies where cgroup sysfs is
+            # mounted
+            sysfs_cgroup_path = os._get_cgroup2_mount_point()
+            if sysfs_cgroup_path is None:
+                # 99% of the time will be /sys/fs/cgroup, so if we failed to
+                # find it, that better not exist!
+                self.assertFalse(path_exists("/sys/fs/cgroup"))
+            else:
+                controllers_path = os.path.join(
+                    sysfs_cgroup_path,
+                    "cgroup.controllers",
+                )
+                self.assertTrue(path_exists(controllers_path))
+
+            for path_to_fail in [
+                "/proc/self/cgroup",
+                "/proc/mounts",
+                sysfs_cgroup_path,
+            ]:
+                def might_fail_to_open(path, *args, **kwargs):
+                    if path.startswith(path_to_fail):
+                        raise OSError("disabled for test")
+                    return open(path, *args, **kwargs)
+
+                with mock.patch("builtins.open", might_fail_to_open):
+                    self.assertIsNone(os._cpu_count_cgroups())
+
+    @unittest.skipUnless(sys.platform == "linux", "Requires Linux")
+    @support.subTests(("cpu_max_contents", "expected_n_cpus"), [
+        # max means all cores, and None means "no restriction"
+        ("max 100000", None),
+        # garbage
+        ("garbage garbage", None),
+        # too many numbers
+        ("123 123 123", None),
+        # less than one core means one core
+        ("1000 100000", 1),
+        # One or more cores, rounding up:
+        ("100000 100000", 1),
+        ("200000 100000", 2),
+        ("230000 100000", 3),
+        # Divide by quota:
+        ("100000  50000", 2),
+    ])
+    def test_cpu_count_parse_cpu_max(self, cpu_max_contents, expected_n_cpus):
+        with tempfile.NamedTemporaryFile("w") as f:
+            f.write(cpu_max_contents)
+            f.flush()
+            result = os._parse_cgroup2_cpu_max(f.name)
+            self.assertEqual(result, expected_n_cpus)
+
+    @unittest.skipUnless(
+        sys.platform == "linux" and shutil.which("systemd-run") is not None,
+        "testing cgroups requires Linux with systemd-run",
+    )
+    def test_process_cpu_count_cgroups_end_to_end(self):
+        # Ensure `os.process_cpu_count()`` respects cgroups v2 limits.
+        base_count = os.process_cpu_count()
+        if base_count is None:
+            self.skipTest("Could not determine the number of CPUs")
+        if base_count < 2:
+            self.skipTest("require at least 2 CPU cores to test")
+
+        def get_cores(
+            num_cpus,
+            cpu_period_ms=None,
+            code="import os; print(os.process_cpu_count())",
+        ):
+            args = [
+                "systemd-run",
+                "--user",
+                # Technically only necessary for nested systemd-run, where we
+                # get the same auto-generat()ed unit name:
+                f"--unit=python-tests-{os.urandom(16).hex()}",
+                "--scope",
+                "--quiet",
+                "--property",
+                f"CPUQuota={int(100 * num_cpus)}%",
+            ]
+            if cpu_period_ms is not None:
+                args.extend([
+                    "--property",
+                    f"CPUQuotaPeriodSec={cpu_period_ms}ms",
+                ])
+            args.extend(["--", sys.executable, "-c", code])
+            res = subprocess.check_output(args, encoding="utf-8")
+            return int(res.strip())
+
+        # Base setting of number of cores:
+        result = get_cores(1)
+        self.assertEqual(result, 1)
+        result = get_cores(2)
+        self.assertEqual(result, 2)
+
+        # Changes to the quota's period are taken into account:
+        result = get_cores(1, cpu_period_ms=30)
+        self.assertEqual(result, 1)
+
+        # Result is minimum of sched affinity and quota:
+        for affinity_cores, cgroups_cores, expected in [
+            (1, 2, 1),
+            (2, 1, 1),
+            (2, 2, 2),
+        ]:
+            code = f"""\
+import os
+mask = os.sched_getaffinity(0)
+os.sched_setaffinity(0, list(mask)[:{affinity_cores}])
+print(os.process_cpu_count())
+"""
+            result = get_cores(cgroups_cores, code=code)
+            self.assertEqual(result, expected)
+
+    @unittest.skipUnless(
+        sys.platform == "linux", "Linux-specific functionality",
+    )
+    def test_unquote_mount_path(self):
+        # Ensure ``os._unquote_mount_path()`` decodes correctly.
+        original_path = "/foo/bar\\\n \t"
+        encoded_path = r"/foo/bar\134\012\040\011"
+        self.assertEqual(os._unquote_mount_path(encoded_path), original_path)
 
 
 # FD inheritance check is only useful for systems with process support.
