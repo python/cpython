@@ -1,0 +1,5 @@
+On Linux x86-64, build Python with the ``gnu2`` (TLS descriptor) thread-local
+storage dialect when the compiler supports ``-mtls-dialect=gnu2``. This makes
+accessing the current thread state much cheaper in shared library builds
+(``--enable-shared``), which otherwise call ``__tls_get_addr()`` on every
+access.
