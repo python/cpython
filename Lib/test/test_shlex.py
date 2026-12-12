@@ -143,10 +143,17 @@ class ShlexTest(unittest.TestCase):
     def setUp(self):
         self.data = [x.split("|")[:-1]
                      for x in data.splitlines()]
+        self.bdata = [x.split(b'|')[:-1]
+                     for x in data.encode().splitlines()]
         self.posix_data = [x.split("|")[:-1]
                            for x in posix_data.splitlines()]
         for item in self.data:
             item[0] = item[0].replace(r"\n", "\n")
+        for item in self.bdata:
+            item[0] = item[0].replace(rb"\n", b"\n")
+        # The last line with unicode characters is split differently
+        unicode_test = self.bdata.pop()[0]
+        self.bdata.append([unicode_test] + [bytes([c]) for c in unicode_test])
         for item in self.posix_data:
             item[0] = item[0].replace(r"\n", "\n")
 
@@ -159,7 +166,7 @@ class ShlexTest(unittest.TestCase):
 
     def oldSplit(self, s):
         ret = []
-        lex = shlex.shlex(io.StringIO(s))
+        lex = shlex.shlex(s)
         tok = lex.get_token()
         while tok:
             ret.append(tok)
@@ -181,6 +188,14 @@ class ShlexTest(unittest.TestCase):
             self.assertEqual(l, self.data[i][1:],
                              "%s: %s != %s" %
                              (self.data[i][0], l, self.data[i][1:]))
+
+    def testCompatBytes(self):
+        """Test compatibility interface with bytes"""
+        for i in range(len(self.bdata)):
+            l = self.oldSplit(self.bdata[i][0])
+            self.assertEqual(l, self.bdata[i][1:],
+                             "%r: %r != %r" %
+                             (self.bdata[i][0], l, self.bdata[i][1:]))
 
     def testSyntaxSplitAmpersandAndPipe(self):
         """Test handling of syntax splitting of &, |"""
@@ -294,6 +309,18 @@ class ShlexTest(unittest.TestCase):
         # white space
         self.assertEqual(list(s), ['a', '&&', 'b', '||', 'c'])
 
+    def testPunctuationWithWhitespaceSplitBytes(self):
+        """Test that with whitespace_split, behaviour is as expected with bytes"""
+        s = shlex.shlex(b'a  && b  ||  c', punctuation_chars=b'&')
+        # whitespace_split is False, so splitting will be based on
+        # punctuation_chars
+        self.assertEqual(list(s), [b'a', b'&&', b'b', b'|', b'|', b'c'])
+        s = shlex.shlex(b'a  && b  ||  c', punctuation_chars=b'&')
+        s.whitespace_split = True
+        # whitespace_split is True, so splitting will be based on
+        # white space
+        self.assertEqual(list(s), [b'a', b'&&', b'b', b'||', b'c'])
+
     def testPunctuationWithPosix(self):
         """Test that punctuation_chars and posix behave correctly together."""
         # see Issue #29132
@@ -333,17 +360,21 @@ class ShlexTest(unittest.TestCase):
         unsafe = '"`$\\!' + unicode_sample
 
         self.assertEqual(shlex.quote(''), "''")
+        self.assertEqual(shlex.quote(b''), b"''")
         self.assertEqual(shlex.quote(None), "''")
         self.assertEqual(shlex.quote(safeunquoted), safeunquoted)
+        self.assertEqual(shlex.quote(safeunquoted.encode()), safeunquoted.encode())
         self.assertEqual(shlex.quote('test file name'), "'test file name'")
+        self.assertEqual(shlex.quote(b'test file name'), b"'test file name'")
         for u in unsafe:
             self.assertEqual(shlex.quote('test%sname' % u),
                              "'test%sname'" % u)
+            self.assertEqual(shlex.quote(b'test%sname' % u.encode()),
+                             b"'test%sname'" % u.encode())
         for u in unsafe:
             self.assertEqual(shlex.quote("test%s'name'" % u),
                              "'test%s'\"'\"'name'\"'\"''" % u)
         self.assertRaises(TypeError, shlex.quote, 42)
-        self.assertRaises(TypeError, shlex.quote, b"abc")
 
     def testForceQuote(self):
         self.assertEqual(shlex.quote("spam"), "spam")
@@ -459,11 +490,20 @@ class ShlexTest(unittest.TestCase):
         result = s.error_leader()
         self.assertEqual(result, f'"{infile_label}", line 2: ')
 
+    def testErrorLeaderTracksPositionBytes(self):
+        infile_label = "test.sh"
+        s = shlex.shlex("line 1\nline 2", infile=infile_label.encode())
+        list(s)
+        result = s.error_leader()
+        self.assertEqual(result, f'"{infile_label}", line 2: ')
+
     def testErrorLeaderOverrides(self):
         s = shlex.shlex("foo", infile="original.sh")
         infile_label_override = "override.sh"
         lineno_override = 42
         result = s.error_leader(infile=infile_label_override, lineno=lineno_override)
+        self.assertEqual(result, f'"{infile_label_override}", line {lineno_override}: ')
+        result = s.error_leader(infile=infile_label_override.encode(), lineno=lineno_override)
         self.assertEqual(result, f'"{infile_label_override}", line {lineno_override}: ')
 
     def testNoClosingQuotation(self):
