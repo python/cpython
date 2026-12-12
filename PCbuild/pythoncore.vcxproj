@@ -611,9 +611,9 @@
     <ClCompile Include="..\Parser\string_parser.c" />
     <ClCompile Include="..\Parser\peg_api.c" />
     <ClCompile Include="..\PC\invalid_parameter_handler.c" />
-    <ClCompile Include="..\PC\winreg.c" />
+    <ClCompile Include="..\Modules\winreg.c" />
     <ClCompile Include="..\PC\config.c" />
-    <ClCompile Include="..\PC\msvcrtmodule.c" />
+    <ClCompile Include="..\Modules\msvcrtmodule.c" />
     <ClCompile Include="..\Python\pyhash.c" />
     <ClCompile Include="..\Python\_contextvars.c" />
     <ClCompile Include="..\Python\_strptime.c" />

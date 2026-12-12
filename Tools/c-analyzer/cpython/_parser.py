@@ -51,9 +51,13 @@ EXCLUDED = format_conf_lines([
     'Modules/_scproxy.c',              # SystemConfiguration/SystemConfiguration.h
 
     # Windows
+    'Modules/_testconsole.c',          # windows.h
     'Modules/_winapi.c',               # windows.h
     'Modules/expat/winconfig.h',
+    'Modules/msvcrtmodule.c',          # windows.h
     'Modules/overlapped.c',            # winsock.h
+    'Modules/winreg.c',                # windows.h
+    'Modules/winsound.c',              # windows.h
     'Python/dynload_win.c',            # windows.h
     'Python/thread_nt.h',
 
