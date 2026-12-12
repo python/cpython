@@ -68,7 +68,7 @@ typedef struct TaskObj {
     PyObject *task_context;
     struct llist_node task_node;
 #ifdef Py_GIL_DISABLED
-    // unique id of the thread state where the task was registered
+    // ID of the registering thread state, or zero if the task is unregistered.
     uint64_t task_tstate_id;
 #endif
 } TaskObj;
@@ -2182,13 +2182,18 @@ static  PyMethodDef TaskWakeupDef = {
 static void
 register_task(_PyThreadStateImpl *ts, TaskObj *task)
 {
+#ifdef Py_GIL_DISABLED
+    // Claim the node only after any previous owner has finished unlinking.
+    uint64_t expected = 0;
+    if (!_Py_atomic_compare_exchange_uint64(&task->task_tstate_id, &expected, ts->base.id)) {
+        return;
+    }
+#else
     if (task->task_node.next != NULL) {
         // already registered
         assert(task->task_node.prev != NULL);
         return;
     }
-#ifdef Py_GIL_DISABLED
-    task->task_tstate_id = ts->base.id;
 #endif
     struct llist_node *head = &ts->asyncio_tasks_head;
     llist_insert_tail(head, &task->task_node);
@@ -2203,16 +2208,26 @@ unregister_task_safe(TaskObj *task)
         return;
     }
     llist_remove(&task->task_node);
+#ifdef Py_GIL_DISABLED
+    _Py_atomic_store_uint64_release(&task->task_tstate_id, 0);
+#endif
 }
 
 static void
 unregister_task(TaskObj *task)
 {
 #ifdef Py_GIL_DISABLED
+    // Registration sets the ID before linking, and removal clears it after
+    // unlinking. An unregistered task needs no list synchronization. Its
+    // links cannot be inspected here: neighbors may modify them while linked.
+    uint64_t owner = _Py_atomic_load_uint64_relaxed(&task->task_tstate_id);
+    if (owner == 0) {
+        return;
+    }
     PyThreadState *tstate = _PyThreadState_GET();
     // The task can only be on this thread's list if this thread state
     // registered it, in which case no locking is needed.
-    if (task->task_tstate_id == tstate->id) {
+    if (owner == tstate->id) {
         unregister_task_safe(task);
     }
     else {
