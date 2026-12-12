@@ -316,9 +316,8 @@ class left(MotionCommand):
     def do(self) -> None:
         r = self.reader
         for _ in range(r.get_arg()):
-            p = r.pos - 1
-            if p >= 0:
-                r.pos = p
+            if r.pos > 0:
+                r.pos = r.boc()
             else:
                 self.reader.debug("start of buffer")
 
@@ -328,9 +327,8 @@ class right(MotionCommand):
         r = self.reader
         b = r.buffer
         for _ in range(r.get_arg()):
-            p = r.pos + 1
-            if p <= len(b):
-                r.pos = p
+            if r.pos < len(b):
+                r.pos = r.eoc()
             else:
                 self.reader.debug("end of buffer")
 
@@ -415,8 +413,9 @@ class backspace(EditCommand):
         changed_from: int | None = None
         for i in range(r.get_arg()):
             if r.pos > 0:
-                r.pos -= 1
-                del b[r.pos]
+                prev = r.boc()
+                del b[prev:r.pos]
+                r.pos = prev
                 changed_from = r.pos if changed_from is None else min(changed_from, r.pos)
             else:
                 self.reader.debug("can't backspace at start")
@@ -442,7 +441,8 @@ class delete(EditCommand):
         changed_from: int | None = None
         for i in range(r.get_arg()):
             if r.pos != len(b):
-                del b[r.pos]
+                next_pos = r.eoc()
+                del b[r.pos:next_pos]
                 changed_from = r.pos if changed_from is None else min(changed_from, r.pos)
             else:
                 self.reader.debug("end of buffer")

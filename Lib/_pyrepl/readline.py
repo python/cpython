@@ -337,8 +337,16 @@ class backspace_dedent(commands.Command):
                         if pi is not None and pi < indent:
                             repeat = indent - pi
                             break
-            r.pos -= repeat
-            del b[r.pos : r.pos + repeat]
+            if repeat == 1:
+                prev = r.boc()
+                del b[prev:r.pos]
+                r.pos = prev
+            else:
+                # Dedent only removes whitespace, where each character is
+                # its own grapheme cluster, so delete the codepoints directly
+                # instead of computing the same boundaries with iter_graphemes().
+                r.pos -= repeat
+                del b[r.pos : r.pos + repeat]
             r.invalidate_buffer(r.pos)
         else:
             self.reader.debug("can't backspace at start")
