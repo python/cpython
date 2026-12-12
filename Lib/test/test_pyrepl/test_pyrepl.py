@@ -2471,6 +2471,25 @@ class TestMain(ReplTestCase):
             self.assertNotIn("sleep", history)
             self.assertNotIn("quit", history)
 
+    def test_history_file_keeps_first_entry(self):
+        # gh-163367: the history written on exit must not drop the first entry
+        env = os.environ.copy()
+        with tempfile.TemporaryDirectory() as tmpdir:
+            hfile = pathlib.Path(tmpdir) / "history"
+            env["PYTHON_HISTORY"] = str(hfile)
+
+            output, exit_code = self.run_repl("x = 10\ny = 3\nexit()\n",
+                                              env=env, skip=True)
+            self.assertEqual(exit_code, 0)
+            self.assertEqual(hfile.read_text().splitlines(),
+                             ["x = 10", "y = 3", "exit()"])
+
+            output, exit_code = self.run_repl("z = 4\nexit()\n",
+                                              env=env, skip=True)
+            self.assertEqual(exit_code, 0)
+            self.assertEqual(hfile.read_text().splitlines(),
+                             ["x = 10", "y = 3", "exit()", "z = 4", "exit()"])
+
     def test_keyboard_interrupt_after_isearch(self):
         output, exit_code = self.run_repl("\x12\x03exit\n")
         self.assertEqual(exit_code, 0)

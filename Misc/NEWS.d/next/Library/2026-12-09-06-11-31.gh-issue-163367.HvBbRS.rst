@@ -1,0 +1,2 @@
+Fix the :term:`REPL` dropping the oldest entry from the history file on
+exit, for example after leaving with ``quit()``.
