@@ -466,9 +466,14 @@ _check_xidata(PyThreadState *tstate, _PyXIData_t *xidata)
     return 0;
 }
 
+// When requested, return this status for an unregistered type without
+// creating NotShareableError. Other failures still raise an exception.
+enum { XIDATA_LOOKUP_MISS = 1 };
+
 static int
 _get_xidata(PyThreadState *tstate,
-            PyObject *obj, xidata_fallback_t fallback, _PyXIData_t *xidata)
+            PyObject *obj, xidata_fallback_t fallback,
+            bool defer_lookup_error, _PyXIData_t *xidata)
 {
     PyInterpreterState *interp = tstate->interp;
 
@@ -491,9 +496,11 @@ _get_xidata(PyThreadState *tstate,
             Py_DECREF(obj);
             return -1;
         }
-        // Fall back to obj
         Py_DECREF(obj);
         if (!_PyErr_Occurred(tstate)) {
+            if (defer_lookup_error) {
+                return XIDATA_LOOKUP_MISS;
+            }
             _set_xid_lookup_failure(tstate, obj, NULL, NULL);
         }
         return -1;
@@ -524,7 +531,7 @@ int
 _PyObject_GetXIDataNoFallback(PyThreadState *tstate,
                               PyObject *obj, _PyXIData_t *xidata)
 {
-    return _get_xidata(tstate, obj, _PyXIDATA_XIDATA_ONLY, xidata);
+    return _get_xidata(tstate, obj, _PyXIDATA_XIDATA_ONLY, false, xidata);
 }
 
 int
@@ -534,54 +541,34 @@ _PyObject_GetXIData(PyThreadState *tstate,
 {
     switch (fallback) {
         case _PyXIDATA_XIDATA_ONLY:
-            return _get_xidata(tstate, obj, fallback, xidata);
+            return _get_xidata(tstate, obj, fallback, false, xidata);
         case _PyXIDATA_FULL_FALLBACK:
         {
-            // Check the type registry first to avoid unnecessary exception
-            // creation when falling back to pickle for unregistered types.
-            dlcontext_t ctx;
-            if (get_lookup_context(tstate, &ctx) < 0) {
-                return -1;
+            int res = _get_xidata(tstate, obj, fallback, true, xidata);
+            if (res == 0) {
+                return 0;
             }
-            _PyXIData_getdata_t getdata = lookup_getdata(&ctx, obj);
-            if (getdata.basic != NULL || getdata.fallback != NULL) {
-                // Type is in the registry.  Use the normal path which may
-                // still fail (e.g. a tuple with non-shareable elements).
-                if (_get_xidata(tstate, obj, fallback, xidata) == 0) {
-                    return 0;
-                }
-                // Save the exception to restore if all fallbacks fail.
-                PyObject *exc = _PyErr_GetRaisedException(tstate);
-                if (PyFunction_Check(obj)) {
-                    if (_PyFunction_GetXIData(tstate, obj, xidata) == 0) {
-                        Py_DECREF(exc);
-                        return 0;
-                    }
-                    _PyErr_Clear(tstate);
-                }
-                if (_PyPickle_GetXIData(tstate, obj, xidata) == 0) {
-                    Py_DECREF(exc);
-                    return 0;
-                }
-                _PyErr_SetRaisedException(tstate, exc);
-                return -1;
-            }
-            // Type is NOT in the registry.  Skip _get_xidata() entirely
-            // to avoid creating and discarding a NotShareableError.
+            PyObject *exc = res == XIDATA_LOOKUP_MISS
+                ? NULL : _PyErr_GetRaisedException(tstate);
             if (PyFunction_Check(obj)) {
                 if (_PyFunction_GetXIData(tstate, obj, xidata) == 0) {
+                    Py_XDECREF(exc);
                     return 0;
                 }
                 _PyErr_Clear(tstate);
             }
             // We could try _PyMarshal_GetXIData() but we won't for now.
             if (_PyPickle_GetXIData(tstate, obj, xidata) == 0) {
+                Py_XDECREF(exc);
                 return 0;
             }
-            // All fallbacks failed.  Raise the same NotShareableError
-            // as the non-optimized path would.
-            _PyErr_Clear(tstate);
-            _set_xid_lookup_failure(tstate, obj, NULL, NULL);
+            if (res == XIDATA_LOOKUP_MISS) {
+                _PyErr_Clear(tstate);
+                _set_xid_lookup_failure(tstate, obj, NULL, NULL);
+            }
+            else {
+                _PyErr_SetRaisedException(tstate, exc);
+            }
             return -1;
         }
         default:
