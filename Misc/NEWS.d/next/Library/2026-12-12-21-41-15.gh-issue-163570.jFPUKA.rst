@@ -1,0 +1,3 @@
+:func:`subprocess.run` and :meth:`subprocess.Popen.communicate` no longer
+raise :exc:`OverflowError` for very large *timeout* values, such as
+``float('inf')``, when the standard streams are pipes.

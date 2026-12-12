@@ -304,6 +304,11 @@ else:
                                   or stdin_backoff < remaining):
                 ready = selector.select(stdin_backoff)
             else:
+                if remaining is not None:
+                    # Clamp very large timeouts (e.g. float('inf')): they
+                    # overflow the C timestamp conversion in select().
+                    # The loop re-checks the real deadline.
+                    remaining = min(remaining, _MAXIMUM_WAIT_TIMEOUT)
                 ready = selector.select(remaining)
 
             # Check timeout after select (may have woken spuriously)

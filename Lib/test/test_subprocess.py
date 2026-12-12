@@ -4467,6 +4467,18 @@ class FastWaitTestCase(BaseTestCase):
         cp = subprocess.run(ZERO_RETURN_CMD, timeout=1e10)
         self.assertEqual(cp.returncode, 0)
 
+    @unittest.skipIf(mswindows, "requires the POSIX communicate implementation")
+    def test_communicate_huge_timeout(self):
+        # Same as test_run_huge_timeout, but with pipes, so that
+        # communicate() goes through the selector loop.
+        for timeout in (10**10, sys.maxsize, float('inf')):
+            with self.subTest(timeout=timeout):
+                cp = subprocess.run(
+                    [sys.executable, "-c", "print('spam')"],
+                    capture_output=True, timeout=timeout)
+                self.assertEqual(cp.returncode, 0)
+                self.assertEqual(cp.stdout.strip(), b'spam')
+
     @unittest.skipIf(mswindows, "requires the POSIX wait implementation")
     def test_wait_slices_do_not_expire_early(self):
         # A clamped wait slice must not raise TimeoutExpired before the
