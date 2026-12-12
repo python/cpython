@@ -2345,6 +2345,10 @@ loop_task_registry_clear(PyObject *op)
     registry->tasks_cap = 0;
     PyObject *py_tasks = registry->py_tasks;
     registry->py_tasks = NULL;
+    /* Marked released with the detach, for the same reason release_registry
+       does: a task created by a finalizer below must not be registered into a
+       registry the collector is about to free. */
+    registry->released = 1;
     PyMutex_Unlock(&registry->lock);
     for (Py_ssize_t i = 0; i < ntasks; i++) {
         TaskObj *task = (TaskObj *)tasks[i];
@@ -2542,6 +2546,29 @@ release_registry(LoopTaskSetObject *registry)
     return pending;
 }
 
+static int
+register_task_in_weak_set(asyncio_state *state, TaskObj *task, PyObject *saved)
+{
+    if (state->non_asyncio_tasks == NULL) {
+        PyErr_SetRaisedException(saved);
+        PyErr_SetString(PyExc_RuntimeError,
+                        "_asyncio module state is not available");
+        return -1;
+    }
+    PyObject *res = PyObject_CallMethodOneArg(
+        state->non_asyncio_tasks, &_Py_ID(add), (PyObject *)task);
+    if (res == NULL) {
+        PyErr_Clear();
+        PyErr_SetRaisedException(saved);
+        return -1;
+    }
+    Py_DECREF(res);
+    task->task_registered = 1;
+    task->task_foreign = 1;
+    PyErr_SetRaisedException(saved);
+    return 0;
+}
+
 /* register_task() runs inside Task.__init__ and inside the eager start path,
  * where an exception may already be set, and it runs before the task is
  * scheduled, so a failure raises before the coroutine is queued. It must not
@@ -2582,29 +2609,22 @@ register_task(TaskObj *task)
            the task goes to the module's weak set, which is the documented
            degradation. */
         Py_DECREF(registry);
-        if (state->non_asyncio_tasks == NULL) {
-            PyErr_SetRaisedException(saved);
-            PyErr_SetString(PyExc_RuntimeError,
-                            "_asyncio module state is not available");
-            return -1;
-        }
-        PyObject *res = PyObject_CallMethodOneArg(
-            state->non_asyncio_tasks, &_Py_ID(add), (PyObject *)task);
-        if (res == NULL) {
-            PyErr_Clear();
-            PyErr_SetRaisedException(saved);
-            return -1;
-        }
-        Py_DECREF(res);
-        task->task_registered = 1;
-        task->task_foreign = 1;
-        PyErr_SetRaisedException(saved);
-        return 0;
+        return register_task_in_weak_set(state, task, saved);
     }
     LoopTaskSetObject *reg = (LoopTaskSetObject *)registry;
     int rc = 0;
+    int released = 0;
     PyMutex_Lock(&reg->lock);
-    if (!reg->released) {
+    if (reg->released) {
+        /* The loop was closed between the lookup and this lock. Registering
+           here would put the task in a registry that owns nothing and that
+           close() has already reported, so it falls back to the weak set
+           instead: in no container at all, with the registry reference still
+           held, is the one outcome that loses the task and leaks the
+           registry. */
+        released = 1;
+    }
+    else {
         /* Idempotent without scanning: task_registered is the flag that says
            this task is already in a registry, and register_task returns early
            on it. Searching the array here made building a loop's task set
@@ -2628,6 +2648,10 @@ register_task(TaskObj *task)
         }
     }
     PyMutex_Unlock(&reg->lock);
+    if (released) {
+        Py_DECREF(registry);
+        return register_task_in_weak_set(state, task, saved);
+    }
     if (rc < 0) {
         Py_DECREF(registry);
         PyErr_Clear();
