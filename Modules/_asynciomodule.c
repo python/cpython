@@ -2503,13 +2503,9 @@ registry_for_loop(asyncio_state *state, PyObject *loop, int create)
 static PyObject *
 release_registry(LoopTaskSetObject *registry)
 {
-    PyObject *pending = PyList_New(0);
-    if (pending == NULL) {
-        return NULL;
-    }
     /* Take the array off the registry in one step, then build the list outside
-       the lock: PyList_Append allocates, allocation can collect, and a
-       collection can run a finalizer that wants this same lock. */
+       the lock: the list allocates, allocation can collect, and a collection
+       can run a finalizer that wants this same lock. */
     PyMutex_Lock(&registry->lock);
     registry->released = 1;
     PyObject **tasks = registry->tasks;
@@ -2520,6 +2516,15 @@ release_registry(LoopTaskSetObject *registry)
     PyObject *py_tasks = registry->py_tasks;
     registry->py_tasks = NULL;
     PyMutex_Unlock(&registry->lock);
+    /* Unlinked before anything that can fail, because module_clear walks the
+       index until it is empty: a registry that stayed linked when this
+       function returned NULL would make that walk spin forever. */
+    PyInterpreterState *interp = _PyInterpreterState_GET();
+    PyMutex_Lock(&interp->asyncio_registries_lock);
+    if (registry->node.next != NULL) {
+        llist_remove(&registry->node);
+    }
+    PyMutex_Unlock(&interp->asyncio_registries_lock);
     /* The returned list is allocated at its final size, so moving a task into
        it cannot fail: an append that failed used to drop the task's reference
        and leave it in no list at all, which lost the report close() owes it.
@@ -2531,8 +2536,8 @@ release_registry(LoopTaskSetObject *registry)
         npy = PyList_GET_SIZE(py_tasks);
         Py_END_CRITICAL_SECTION();
     }
-    PyObject *released = PyList_New(ntasks + npy);
-    if (released == NULL) {
+    PyObject *pending = PyList_New(ntasks + npy);
+    if (pending == NULL) {
         /* Out of memory is the one case where the list cannot be built. The
            tasks are still dropped here, and each one reports from its own
            finalizer, so nothing is lost even then. */
@@ -2543,12 +2548,12 @@ release_registry(LoopTaskSetObject *registry)
     }
     else {
         for (Py_ssize_t i = 0; i < ntasks; i++) {
-            PyList_SET_ITEM(released, i, tasks[i]);
+            PyList_SET_ITEM(pending, i, tasks[i]);
         }
         if (py_tasks != NULL) {
             Py_BEGIN_CRITICAL_SECTION(py_tasks);
             for (Py_ssize_t i = 0; i < PyList_GET_SIZE(py_tasks); i++) {
-                PyList_SET_ITEM(released, ntasks + i,
+                PyList_SET_ITEM(pending, ntasks + i,
                                 Py_NewRef(PyList_GET_ITEM(py_tasks, i)));
             }
             Py_END_CRITICAL_SECTION();
@@ -2556,17 +2561,6 @@ release_registry(LoopTaskSetObject *registry)
     }
     PyMem_Free(tasks);
     Py_XDECREF(py_tasks);
-    Py_DECREF(pending);
-    if (released == NULL) {
-        Py_RETURN_NONE;
-    }
-    pending = released;
-    PyInterpreterState *interp = _PyInterpreterState_GET();
-    PyMutex_Lock(&interp->asyncio_registries_lock);
-    if (registry->node.next != NULL) {
-        llist_remove(&registry->node);
-    }
-    PyMutex_Unlock(&interp->asyncio_registries_lock);
     return pending;
 }
 
@@ -4860,29 +4854,16 @@ module_clear(PyObject *mod)
 {
     asyncio_state *state = get_asyncio_state(mod);
 
-    Py_CLEAR(state->FutureIterType);
-    Py_CLEAR(state->TaskStepMethWrapper_Type);
-    Py_CLEAR(state->FutureType);
-    Py_CLEAR(state->TaskType);
-
-    Py_CLEAR(state->asyncio_mod);
-    Py_CLEAR(state->traceback_extract_stack);
-    Py_CLEAR(state->asyncio_future_repr_func);
-    Py_CLEAR(state->asyncio_get_event_loop);
-    Py_CLEAR(state->asyncio_iscoroutine_func);
-    Py_CLEAR(state->asyncio_task_get_stack_func);
-    Py_CLEAR(state->asyncio_task_print_stack_func);
-    Py_CLEAR(state->asyncio_task_repr_func);
-    Py_CLEAR(state->asyncio_InvalidStateError);
-    Py_CLEAR(state->asyncio_CancelledError);
-
-    Py_CLEAR(state->non_asyncio_tasks);
-    Py_CLEAR(state->non_asyncio_eager_tasks);
-    Py_CLEAR(state->iscoroutine_typecache);
     /* Every registry must be unlinked while its interpreter is still alive;
        the registry dealloc must never touch the interpreter. Walk the index and
        release each registry in it. A registry stays alive while the lock is not
-       held because its loop owns it. */
+       held because its loop owns it.
+       This runs first, before anything is cleared, because releasing the tasks
+       drops the last reference to each of them: their finalizers run, and a
+       finalizer calls the exception handler, which is Python code that reads
+       this module's state. Running it after the Py_CLEARs below would run that
+       code against a half-cleared module. release_registry unlinks before it
+       can fail, so this walk always makes progress. */
     PyInterpreterState *interp = _PyInterpreterState_GET();
     for (;;) {
         PyMutex_Lock(&interp->asyncio_registries_lock);
@@ -4902,6 +4883,26 @@ module_clear(PyObject *mod)
         Py_XDECREF(pending);
         Py_DECREF(registry);
     }
+
+    Py_CLEAR(state->FutureIterType);
+    Py_CLEAR(state->TaskStepMethWrapper_Type);
+    Py_CLEAR(state->FutureType);
+    Py_CLEAR(state->TaskType);
+
+    Py_CLEAR(state->asyncio_mod);
+    Py_CLEAR(state->traceback_extract_stack);
+    Py_CLEAR(state->asyncio_future_repr_func);
+    Py_CLEAR(state->asyncio_get_event_loop);
+    Py_CLEAR(state->asyncio_iscoroutine_func);
+    Py_CLEAR(state->asyncio_task_get_stack_func);
+    Py_CLEAR(state->asyncio_task_print_stack_func);
+    Py_CLEAR(state->asyncio_task_repr_func);
+    Py_CLEAR(state->asyncio_InvalidStateError);
+    Py_CLEAR(state->asyncio_CancelledError);
+
+    Py_CLEAR(state->non_asyncio_tasks);
+    Py_CLEAR(state->non_asyncio_eager_tasks);
+    Py_CLEAR(state->iscoroutine_typecache);
     Py_CLEAR(state->LoopTaskSetType);
 
     Py_CLEAR(state->context_kwname);
