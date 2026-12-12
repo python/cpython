@@ -1,12 +1,11 @@
 .. _how-tos:
 
-***************
- Python HOWTOs
-***************
+************
+Topic guides
+************
 
-Python HOWTOs are documents that cover a specific topic in-depth.
-Modeled on the Linux Documentation Project's HOWTO collection, this collection is an
-effort to foster documentation that's more detailed than the
+Python topic guides cover specific areas in depth.
+They provide documentation that's more detailed than the
 Python Library Reference.
 
 .. toctree::

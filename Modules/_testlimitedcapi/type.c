@@ -17,7 +17,7 @@ static PyType_Slot HeapTypeNameType_slots[] = {
 };
 
 static PyType_Spec HeapTypeNameType_Spec = {
-    .name = "_testcapi.HeapTypeNameType",
+    .name = MODULE_NAME ".HeapTypeNameType",
     .basicsize = sizeof(PyObject),
     .flags = Py_TPFLAGS_DEFAULT,
     .slots = HeapTypeNameType_slots,
@@ -185,7 +185,7 @@ getmodulebytoken_dealloc_dealloc(PyObject *op)
 }
 
 static PyType_Spec getmodulebytoken_dealloc_spec = {
-    .name = "_testlimitedcapi.GetModuleByTokenInDealloc",
+    .name = MODULE_NAME ".GetModuleByTokenInDealloc",
     .flags = Py_TPFLAGS_BASETYPE | Py_TPFLAGS_HAVE_GC,
     .slots = (PyType_Slot[]) {
         {Py_tp_traverse, getmodulebytoken_dealloc_traverse},
