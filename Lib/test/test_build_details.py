@@ -218,6 +218,7 @@ class CPythonBuildDetailsTests(unittest.TestCase, FormatTestsBase):
 @unittest.skipIf('_PYTHON_SYSCONFIGDATA_NAME' in os.environ, 'Cross-compiling')
 @unittest.skipIf(os.name != 'posix', 'Feature only implemented on POSIX right now')
 @unittest.skipIf(is_wasm32, 'Feature not available on WebAssembly builds')
+@unittest.skipIf(sys.platform in ['ios'], 'Feature not available on iOS builds')
 class BuildDetailsRelativePathsTests(unittest.TestCase):
     @property
     def build_details_absolute_paths(self):
