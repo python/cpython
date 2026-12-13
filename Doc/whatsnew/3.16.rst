@@ -141,6 +141,12 @@ Other language changes
   libraries.
   (Contributed by Serhiy Storchaka in :gh:`78959`.)
 
+* Slicing a multi-dimensional :class:`memoryview`, or indexing it with a
+  combination of integers, slices and an ellipsis, now returns a sub-view,
+  and such sub-views support slice assignment.
+  Previously these operations raised :exc:`NotImplementedError`.
+  (Contributed by Serhiy Storchaka in :gh:`58338`.)
+
 * :ref:`Frame objects <frame-objects>` now support :mod:`weak references
   <weakref>`.  This allows associating extra data with active frames,
   for example in debuggers, without keeping the frames (and everything
