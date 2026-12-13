@@ -5950,9 +5950,9 @@ class TestInvalidArgumentConstructors(TestCase):
     def test_no_argument_actions_reject_metavar(self):
         for action in ['store_const', 'store_true', 'store_false']:
             with self.subTest(action=action):
-                self.assertValueError(
+                self.assertTypeError(
                     '-x', action=action, metavar='X',
-                    errmsg=f'metavar is not supported by {action} actions')
+                    errmsg="unexpected keyword argument 'metavar'")
 
     def test_no_argument_no_const_actions(self):
         # options with zero arguments

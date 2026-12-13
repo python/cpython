@@ -1339,8 +1339,8 @@ arguments::
 
 .. versionchanged:: next
    Passing ``metavar`` with the ``'store_const'``, ``'store_true'`` or
-   ``'store_false'`` action raises :exc:`ValueError`. Previously,
-   ``'store_const'`` ignored it and the other two raised :exc:`TypeError`.
+   ``'store_false'`` action raises :exc:`TypeError`. Previously,
+   ``'store_const'`` ignored it.
 
 
 .. _dest:

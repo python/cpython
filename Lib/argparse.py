@@ -1140,10 +1140,7 @@ class _StoreConstAction(Action):
                  default=None,
                  required=False,
                  help=None,
-                 metavar=None,
                  deprecated=False):
-        if metavar is not None:
-            raise ValueError('metavar is not supported by store_const actions')
         super(_StoreConstAction, self).__init__(
             option_strings=option_strings,
             dest=dest,
@@ -1166,10 +1163,7 @@ class _StoreTrueAction(_StoreConstAction):
                  default=False,
                  required=False,
                  help=None,
-                 metavar=None,
                  deprecated=False):
-        if metavar is not None:
-            raise ValueError('metavar is not supported by store_true actions')
         super(_StoreTrueAction, self).__init__(
             option_strings=option_strings,
             dest=dest,
@@ -1188,10 +1182,7 @@ class _StoreFalseAction(_StoreConstAction):
                  default=True,
                  required=False,
                  help=None,
-                 metavar=None,
                  deprecated=False):
-        if metavar is not None:
-            raise ValueError('metavar is not supported by store_false actions')
         super(_StoreFalseAction, self).__init__(
             option_strings=option_strings,
             dest=dest,
