@@ -52,10 +52,13 @@ class TestBreakContinueReturnInExceptStarBlock(unittest.TestCase):
     MSG = (r"'break', 'continue' and 'return'"
            r" cannot appear in an except\* block")
 
-    def check_invalid(self, src):
+    def check_invalid(self, src, expected_lineno=None, expected_offset=None):
         with self.assertRaisesRegex(SyntaxError, self.MSG) as cm:
             compile(textwrap.dedent(src), "<string>", "exec")
-        return cm.exception
+        if expected_lineno is not None:
+            self.assertEqual(cm.exception.lineno, expected_lineno)
+        if expected_offset is not None:
+            self.assertEqual(cm.exception.offset, expected_offset)
 
     def test_break_in_except_star(self):
         self.check_invalid(
@@ -190,8 +193,8 @@ class TestBreakContinueReturnInExceptStarBlock(unittest.TestCase):
         ]
         for src, lineno, offset in cases:
             with self.subTest(src=src):
-                exc = self.check_invalid(src)
-                self.assertEqual((exc.lineno, exc.offset), (lineno, offset))
+                self.check_invalid(src, expected_lineno=lineno,
+                                   expected_offset=offset)
 
     def test_break_continue_in_except_star_block_valid(self):
         try:
