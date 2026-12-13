@@ -3039,6 +3039,38 @@ delta_reduce(PyObject *op, PyObject *Py_UNUSED(dummy))
     return Py_BuildValue("ON", Py_TYPE(self), delta_getstate(self));
 }
 
+
+/*[clinic input]
+datetime.timedelta.__format__
+
+    self: self(type="PyObject *")
+    format: unicode
+    /
+
+Formats self as a string.
+[clinic start generated code]*/
+
+static PyObject *
+datetime_timedelta___format___impl(PyObject *self, PyObject *format)
+/*[clinic end generated code: output=b28058ec26115563 input=cbef520adcd60a61]*/
+{
+    /* if the format is zero length, return str(self) */
+    if (PyUnicode_GetLength(format) == 0)
+        return PyObject_Str(self);
+
+
+    if (PyUnicode_GET_LENGTH(format) == 1 &&
+        PyUnicode_READ_CHAR(format, 0) == 'g') {
+            return delta_str(self);
+    }
+
+
+    return PyErr_Format(PyExc_TypeError,
+                    "unsupported format specifier %R for timedelta",
+                    format);
+}
+
+
 #define OFFSET(field)  offsetof(PyDateTime_Delta, field)
 
 static PyMemberDef delta_members[] = {
@@ -3055,6 +3087,8 @@ static PyMemberDef delta_members[] = {
 };
 
 static PyMethodDef delta_methods[] = {
+    DATETIME_TIMEDELTA___FORMAT___METHODDEF
+
     {"total_seconds", delta_total_seconds, METH_NOARGS,
      PyDoc_STR("Total seconds in the duration.")},
 

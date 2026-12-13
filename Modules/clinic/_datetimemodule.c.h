@@ -185,6 +185,35 @@ skip_optional:
     return return_value;
 }
 
+PyDoc_STRVAR(datetime_timedelta___format____doc__,
+"__format__($self, format, /)\n"
+"--\n"
+"\n"
+"Formats self with strftime.");
+
+#define DATETIME_TIMEDELTA___FORMAT___METHODDEF    \
+    {"__format__", (PyCFunction)datetime_timedelta___format__, METH_O, datetime_timedelta___format____doc__},
+
+static PyObject *
+datetime_timedelta___format___impl(PyObject *self, PyObject *format);
+
+static PyObject *
+datetime_timedelta___format__(PyObject *self, PyObject *arg)
+{
+    PyObject *return_value = NULL;
+    PyObject *format;
+
+    if (!PyUnicode_Check(arg)) {
+        _PyArg_BadArgument("__format__", "argument", "str", arg);
+        goto exit;
+    }
+    format = arg;
+    return_value = datetime_timedelta___format___impl(self, format);
+
+exit:
+    return return_value;
+}
+
 PyDoc_STRVAR(datetime_date__doc__,
 "date(year, month, day)\n"
 "--\n"
@@ -2195,4 +2224,4 @@ datetime_datetime___reduce__(PyObject *self, PyObject *Py_UNUSED(ignored))
 {
     return datetime_datetime___reduce___impl((PyDateTime_DateTime *)self);
 }
-/*[clinic end generated code: output=380121f4e088e032 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=73124a4e50f08c7a input=a9049054013a1b77]*/

@@ -822,6 +822,13 @@ class TestTimeDelta(HarmlessMixedComparison, unittest.TestCase):
         # test the Doc/library/datetime.rst recipe
         eq(f'-({-td(hours=-1)!s})', "-(1:00:00)")
 
+    def test_format(self):
+        delta = timedelta(hours=1)
+        self.assertEqual(format(delta, "g"), str(delta))
+        self.assertEqual(format(delta, ""), str(delta))
+        with self.assertRaises(TypeError):
+            format(delta, "q")
+
     def test_repr(self):
         name = 'datetime.' + self.theclass.__name__
         self.assertEqual(repr(self.theclass(1)),
