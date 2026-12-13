@@ -71,6 +71,22 @@ class SslProtoHandshakeTests(test_utils.TestCase):
             sslproto.SSLProtocol(self.loop, app_proto, sslcontext, waiter,
                                  ssl_handshake_timeout=-10)
 
+    def test_handshake_timeout_nan(self):
+        sslcontext = test_utils.dummy_ssl_context()
+        app_proto = mock.Mock()
+        waiter = mock.Mock()
+        with self.assertRaisesRegex(ValueError, 'a positive number'):
+            sslproto.SSLProtocol(self.loop, app_proto, sslcontext, waiter,
+                                 ssl_handshake_timeout=float('nan'))
+
+    def test_shutdown_timeout_nan(self):
+        sslcontext = test_utils.dummy_ssl_context()
+        app_proto = mock.Mock()
+        waiter = mock.Mock()
+        with self.assertRaisesRegex(ValueError, 'a positive number'):
+            sslproto.SSLProtocol(self.loop, app_proto, sslcontext, waiter,
+                                 ssl_shutdown_timeout=float('nan'))
+
     def test_check_hostname_accepts_server_hostname(self):
         # Supplying a server_hostname succeeds with check_hostname enabled.
         sslcontext = test_utils.simple_client_sslcontext(disable_verify=False)

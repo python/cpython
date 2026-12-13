@@ -1197,6 +1197,8 @@ static int
 format_long_internal(PyObject *value, const InternalFormatSpec *format,
                      _PyUnicodeWriter *writer)
 {
+    assert(PyLong_Check(value));
+
     int result = -1;
     Py_UCS4 maxchar = 127;
     PyObject *tmp = NULL;
@@ -1304,8 +1306,7 @@ format_long_internal(PyObject *value, const InternalFormatSpec *format,
         if (format->sign != '+' && format->sign != ' '
             && format->width == -1
             && format->type != 'X' && format->type != 'n'
-            && !format->thousands_separators
-            && PyLong_CheckExact(value))
+            && !format->thousands_separators)
         {
             /* Fast path */
             return _PyLong_FormatWriter(writer, value, base, format->alternate);

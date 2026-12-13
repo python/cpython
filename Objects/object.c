@@ -468,7 +468,12 @@ _Py_MergeZeroLocalRefcount(PyObject *op)
 Py_ssize_t
 _Py_ExplicitMergeRefcount(PyObject *op, Py_ssize_t extra)
 {
-    assert(!_Py_IsImmortal(op));
+    if (_Py_IsImmortal(op)) {
+        // The object may have become immortal after it was queued to be
+        // merged (for example, by sys.intern()). There is nothing to merge
+        // and the reference total no longer includes the object.
+        return _Py_IMMORTAL_INITIAL_REFCNT;
+    }
 
 #ifdef Py_REF_DEBUG
     _Py_AddRefTotal(_PyThreadState_GET(), extra);
@@ -785,8 +790,8 @@ PyObject_Repr(PyObject *v)
     res = (*Py_TYPE(v)->tp_repr)(v);
     _Py_LeaveRecursiveCallTstate(tstate);
 
-    if (res == NULL) {
-        return NULL;
+    if (res == NULL || PyUnicode_CheckExact(res)) {
+        return res;
     }
     if (!PyUnicode_Check(res)) {
         _PyErr_Format(tstate, PyExc_TypeError,
@@ -794,6 +799,7 @@ PyObject_Repr(PyObject *v)
         Py_DECREF(res);
         return NULL;
     }
+    Py_SETREF(res, _PyUnicode_Copy(res));
     return res;
 }
 
@@ -830,6 +836,10 @@ PyObject_Str(PyObject *v)
     if (res == NULL) {
         return NULL;
     }
+    if (PyUnicode_CheckExact(res)) {
+        assert(_PyUnicode_CheckConsistency(res, 1));
+        return res;
+    }
     if (!PyUnicode_Check(res)) {
         _PyErr_Format(tstate, PyExc_TypeError,
                       "%T.__str__() must return a str, not %T", v, res);
@@ -837,6 +847,7 @@ PyObject_Str(PyObject *v)
         return NULL;
     }
     assert(_PyUnicode_CheckConsistency(res, 1));
+    Py_SETREF(res, _PyUnicode_Copy(res));
     return res;
 }
 
@@ -885,6 +896,9 @@ PyObject_Bytes(PyObject *v)
         Py_DECREF(func);
         if (result == NULL)
             return NULL;
+        if (PyBytes_CheckExact(result)) {
+            return result;
+        }
         if (!PyBytes_Check(result)) {
             PyErr_Format(PyExc_TypeError,
                          "%T.__bytes__() must return a bytes, not %T",
@@ -892,6 +906,8 @@ PyObject_Bytes(PyObject *v)
             Py_DECREF(result);
             return NULL;
         }
+        Py_SETREF(result, PyBytes_FromStringAndSize(PyBytes_AS_STRING(result),
+                                                    PyBytes_GET_SIZE(result)));
         return result;
     }
     else if (PyErr_Occurred())
