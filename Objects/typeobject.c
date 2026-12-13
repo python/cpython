@@ -9419,6 +9419,17 @@ type_ready_fill_dict(PyTypeObject *type)
 static int
 type_ready_preheader(PyTypeObject *type)
 {
+    /* A managed __dict__ inherited from a base other than the best base
+       in inherit_slots(). */
+    if (type->tp_dictoffset == -1
+        && !(type->tp_flags & Py_TPFLAGS_MANAGED_DICT))
+    {
+        PyErr_Format(PyExc_TypeError,
+                     "type %s must set Py_TPFLAGS_MANAGED_DICT "
+                     "to inherit a managed __dict__",
+                     type->tp_name);
+        return -1;
+    }
     if (type->tp_flags & Py_TPFLAGS_MANAGED_DICT) {
         if (type->tp_dictoffset > 0 || type->tp_dictoffset < -1) {
             PyErr_Format(PyExc_TypeError,

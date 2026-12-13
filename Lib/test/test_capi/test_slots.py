@@ -335,7 +335,7 @@ class ModuleSlotsTests(unittest.TestCase):
 
         # Tuple of bases works
         class Custom:
-            pass
+            __slots__ = ()
         cls = create(bases=int)
         sub = create(base=float, bases=(Custom, cls, int))
         self.assertEqual(sub.mro(), [sub, Custom, cls, int, object])
