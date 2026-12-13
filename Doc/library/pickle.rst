@@ -29,7 +29,9 @@ avoid confusion, the terms used here are "pickling" and "unpickling".
 
    The ``pickle`` module **is not secure**. Only unpickle data you trust.
 
-   For more detail, read the :ref:`security considerations <pickle-security>`.
+   It is possible to construct malicious pickle data which will **execute
+   arbitrary code during unpickling**.  For more detail, read the
+   :ref:`security considerations <pickle-security>`.
 
 
 Relationship to other Python modules
@@ -1085,7 +1087,7 @@ instructions -- a subroutine -- for reconstructing the original object.
 Only unpickle data from sources that you control, and ensure that your pickled
 data are not susceptible to tampering by malicious actors.  If you must use
 :mod:`pickle` in a context which you do not tightly control, consider signing
-data (for example, with :mod:`hmac`) or encrypting it.
+data (for example, with :mod:`hmac`).
 
 Prefer other serialization and deserialization libraries, like :mod:`json`, when
 you do not need the full capabilities of :mod:`pickle`.
@@ -1115,8 +1117,7 @@ You can gain some protection against these types of bad pickle payloads
 by customizing :meth:`Unpickler.find_class`.  Although its name suggests that
 it is only used for classes, :meth:`Unpickler.find_class` is called whenever
 a global is requested.  This makes it is possible to completely forbid globals
-or restrict them to a subset -- in effect, :meth:`Unpickler.find_class` allows
-us to implement a security sandbox.
+or restrict them to a subset.
 
 Here is an example of an unpickler allowing only few classes from the
 :mod:`builtins` module to be loaded::
@@ -1168,8 +1169,7 @@ A sample usage of our unpickler working as intended::
 
 Even with this extra layer of protection in place, it is best to assume that
 a malicious pickle data stream can find ways to execute arbitrary code.  The
-pickle protocol is not designed to be used with untrusted data, and sandboxing
-in Python is notoriously difficult.
+pickle protocol is not designed to be used with untrusted data.
 
 
 Performance
