@@ -379,7 +379,7 @@ class TestCallingConventions(unittest.TestCase):
     def test_o_error_arg_kw(self):
         msg = r"meth_o\(\) takes no keyword arguments"
         self.assertRaisesRegex(
-            TypeError, msg, lambda: self.obj.meth_o(k=1),
+            TypeError, msg, lambda: self.obj.meth_o(1, k=1),
         )
 
     def test_noargs(self):
