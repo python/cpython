@@ -1690,6 +1690,18 @@ class TestAddressAndGroup(TestEmailBase):
 
 class TestFolding(TestHeaderBase):
 
+    def test_long_content_type_with_non_ascii_parameter(self):
+        mime_type = (
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+        )
+        header = self.make_header('Content-Type', f'{mime_type}; name="résumé.xlsx"')
+
+        folded = header.fold(policy=policy.default)
+
+        self.assertIn(mime_type, folded)
+        self.assertIn("name*=utf-8''r%C3%A9sum%C3%A9.xlsx", folded)
+        self.assertNotIn('=?', folded)
+
     def test_address_display_names(self):
         """Test the folding and encoding of address headers."""
         for name, result in (

@@ -968,6 +968,11 @@ class ValueTerminal(Terminal):
         return False
 
 
+class MimeSyntaxTerminal(ValueTerminal):
+    # MIME tokens and delimiters cannot be RFC 2047 encoded words.
+    as_ew_allowed = False
+
+
 class EWWhiteSpaceTerminal(WhiteSpaceTerminal):
 
     @property
@@ -2330,7 +2335,9 @@ def get_ttext(value):
             "expected ttext but found '{}'".format(value))
     ttext = m.group()
     value = value[len(ttext):]
-    ttext = ValueTerminal(ttext, 'ttext')
+    # Preserve the existing encoding behavior for malformed non-ASCII tokens.
+    terminal_type = MimeSyntaxTerminal if ttext.isascii() else ValueTerminal
+    ttext = terminal_type(ttext, 'ttext')
     _validate_xtext(ttext)
     return ttext, value
 
@@ -2680,7 +2687,7 @@ def parse_mime_parameters(value):
                 "parameter with invalid trailing text {!r}".format(token)))
         if value:
             # Must be a ';' at this point.
-            mime_parameters.append(ValueTerminal(';', 'parameter-separator'))
+            mime_parameters.append(MimeSyntaxTerminal(';', 'parameter-separator'))
             value = value[1:]
     return mime_parameters
 
@@ -2697,7 +2704,7 @@ def _find_mime_parameters(tokenlist, value):
             tokenlist.append(token)
     if not value:
         return
-    tokenlist.append(ValueTerminal(';', 'parameter-separator'))
+    tokenlist.append(MimeSyntaxTerminal(';', 'parameter-separator'))
     tokenlist.append(parse_mime_parameters(value[1:]))
 
 def parse_content_type_header(value):
@@ -2729,7 +2736,7 @@ def parse_content_type_header(value):
             _find_mime_parameters(ctype, value)
         return ctype
     ctype.maintype = token.value.strip().lower()
-    ctype.append(ValueTerminal('/', 'content-type-separator'))
+    ctype.append(MimeSyntaxTerminal('/', 'content-type-separator'))
     value = value[1:]
     try:
         token, value = get_token(value)
@@ -2752,7 +2759,7 @@ def parse_content_type_header(value):
         del ctype.maintype, ctype.subtype
         _find_mime_parameters(ctype, value)
         return ctype
-    ctype.append(ValueTerminal(';', 'parameter-separator'))
+    ctype.append(MimeSyntaxTerminal(';', 'parameter-separator'))
     ctype.append(parse_mime_parameters(value[1:]))
     return ctype
 
@@ -2782,7 +2789,7 @@ def parse_content_disposition_header(value):
             "found {!r}".format(value)))
         _find_mime_parameters(disp_header, value)
         return disp_header
-    disp_header.append(ValueTerminal(';', 'parameter-separator'))
+    disp_header.append(MimeSyntaxTerminal(';', 'parameter-separator'))
     disp_header.append(parse_mime_parameters(value[1:]))
     return disp_header
 

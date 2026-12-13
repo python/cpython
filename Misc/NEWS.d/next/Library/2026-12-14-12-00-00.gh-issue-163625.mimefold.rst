@@ -1,0 +1,1 @@
+Fix email header folding to preserve long MIME types when encoding non-ASCII header parameters.
