@@ -5,6 +5,7 @@ import errno
 import selectors
 import socket
 import sys
+import textwrap
 import unittest
 from asyncio import selector_events
 from unittest import mock
@@ -19,6 +20,7 @@ from asyncio.selector_events import (BaseSelectorEventLoop,
                                      _SelectorDatagramTransport,
                                      _SelectorSocketTransport,
                                      _SelectorTransport)
+from test.support.script_helper import assert_python_ok
 from test.test_asyncio import utils as test_utils
 
 MOCK_ANY = mock.ANY
@@ -855,14 +857,23 @@ class SelectorSocketTransportTests(test_utils.TestCase):
         self.assertEqual(list_to_buffer([b'data']), transport._buffer)
 
     def test_write_tryagain(self):
-        self.sock.send.side_effect = BlockingIOError
-
         data = b'data'
-        transport = self.socket_transport()
-        transport.write(data)
+        for buf in data, bytearray(data), memoryview(data):
+            with self.subTest(type=type(buf).__name__):
+                self.sock.send.side_effect = BlockingIOError
 
-        self.loop.assert_writer(7, transport._write_ready)
-        self.assertEqual(list_to_buffer([b'data']), transport._buffer)
+                transport = self.socket_transport()
+                transport.write(buf)
+
+                self.loop.assert_writer(7, transport._write_ready)
+                self.assertEqual(list_to_buffer([b'data']), transport._buffer)
+                # gh-159503: the data is buffered as a view, not a copy
+                self.assertIsInstance(transport._buffer[0], memoryview)
+                self.assertIs(transport._buffer[0].obj, memoryview(buf).obj)
+                if isinstance(buf, bytearray):
+                    # The buffered view pins the bytearray against resizing.
+                    with self.assertRaises(BufferError):
+                        buf.append(0)
 
     def test_write_sendmsg_no_data(self):
         self.sock.sendmsg = mock.Mock()
@@ -914,6 +925,18 @@ class SelectorSocketTransportTests(test_utils.TestCase):
         transport.writelines([data])
         self.assertTrue(self.sock.send.called)
         self.assertTrue(self.loop.writers)
+
+    def test_writelines_send_tryagain(self):
+        self.sock.send.side_effect = BlockingIOError
+
+        transport = self.socket_transport()
+        transport.write(b'data1')
+        transport.writelines([b'data2', b'data3'])
+
+        self.loop.assert_writer(7, transport._write_ready)
+        self.assertEqual(list_to_buffer([b'data1', b'data2', b'data3']),
+                         transport._buffer)
+        self.assertEqual(transport.get_write_buffer_size(), 15)
 
     def test_writelines_pauses_protocol(self):
         data = memoryview(b'data')
@@ -1096,13 +1119,15 @@ class SelectorSocketTransportTests(test_utils.TestCase):
         self.sock.send.side_effect = BlockingIOError
 
         transport = self.socket_transport()
-        buffer = list_to_buffer([b'data1', b'data2'])
-        transport._buffer = buffer
+        transport._buffer = list_to_buffer([b'data1', b'data2'])
+        transport._buffer_size = 10
         self.loop._add_writer(7, transport._write_ready)
         transport._write_ready()
 
         self.loop.assert_writer(7, transport._write_ready)
-        self.assertEqual(buffer, transport._buffer)
+        self.assertEqual(list_to_buffer([b'data1', b'data2']),
+                         transport._buffer)
+        self.assertEqual(transport.get_write_buffer_size(), 10)
 
     def test_write_ready_exception(self):
         err = self.sock.send.side_effect = OSError()
@@ -1194,6 +1219,81 @@ class SelectorSocketTransportTests(test_utils.TestCase):
 
         self.assertEqual(transport.get_write_buffer_size(), 0)
         self.assertTrue(self.protocol.connection_lost.called)
+
+    def test_write_ready_resume_writing_closes(self):
+        # gh-156512: closing from resume_writing() must not lose the connection twice
+        self.sock.send.return_value = 2
+
+        def _resume_writing():
+            transport.close()
+
+        self.protocol.resume_writing.side_effect = _resume_writing
+        self.loop.call_exception_handler = mock.Mock()
+
+        transport = self.socket_transport()
+        transport.set_write_buffer_limits(high=1, low=0)
+        transport.write(b'data')
+
+        self.loop.writers[7]._run()
+        test_utils.run_briefly(self.loop)
+
+        self.assertEqual(self.protocol.connection_lost.call_count, 1)
+        self.loop.call_exception_handler.assert_not_called()
+
+    @unittest.skipUnless(selector_events._HAS_SENDMSG, 'no sendmsg')
+    def test_write_sendmsg_resume_writing_closes(self):
+        # gh-156512: same as above, for the sendmsg write path
+        self.sock.send.return_value = 2
+        self.sock.sendmsg.return_value = 2
+
+        def _resume_writing():
+            transport.close()
+
+        self.protocol.resume_writing.side_effect = _resume_writing
+        self.loop.call_exception_handler = mock.Mock()
+
+        transport = self.socket_transport(sendmsg=True)
+        transport.set_write_buffer_limits(high=1, low=0)
+        transport.write(b'data')
+
+        self.loop.writers[7]._run()
+        test_utils.run_briefly(self.loop)
+
+        self.assertEqual(self.protocol.connection_lost.call_count, 1)
+        self.loop.call_exception_handler.assert_not_called()
+
+    @unittest.skipUnless(selector_events._HAS_SENDMSG, 'no sendmsg')
+    def test_sendmsg_indeterminate_iov_max(self):
+        # gh-163474: sysconf() may return -1 for SC_IOV_MAX.
+        code = textwrap.dedent("""
+            import os
+            sysconf = os.sysconf
+            os.sysconf = lambda name: -1 if name == 'SC_IOV_MAX' else sysconf(name)
+            from asyncio import selector_events
+            assert selector_events.SC_IOV_MAX == 16, selector_events.SC_IOV_MAX
+        """)
+        assert_python_ok('-c', code)
+
+    @unittest.skipUnless(selector_events._HAS_SENDMSG, 'no sendmsg')
+    @mock.patch.object(selector_events, 'SC_IOV_MAX', 16)
+    def test_writelines_sendmsg_more_buffers_than_iov_max(self):
+        data = [b'%02d' % i for i in range(17)]
+        sent = []
+        def sendmsg(buffers):
+            buffers = list(buffers)
+            sent.append(buffers)
+            return sum(map(len, buffers))
+        self.sock.sendmsg = mock.Mock(side_effect=sendmsg)
+
+        transport = self.socket_transport(sendmsg=True)
+        transport.writelines(data)
+        self.assertEqual(len(sent[0]), 16)
+        self.assertTrue(self.loop.writers)
+
+        transport._write_ready()
+        self.assertFalse(self.loop.writers)
+        self.assertEqual(b''.join(b''.join(call) for call in sent), b''.join(data))
+
 
 class SelectorSocketTransportBufferedProtocolTests(test_utils.TestCase):
 

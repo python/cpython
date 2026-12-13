@@ -83,8 +83,10 @@ and debuggers.
 .. function:: format_call_graph(future=None, /, *, depth=1, limit=None)
 
    Like :func:`print_call_graph`, but returns a string.
-   If *future* is ``None`` and there's no current task,
-   the function returns an empty string.
+   If *future* is ``None`` and there's no current task in the running
+   event loop, the function returns an empty string.
+   If *future* is ``None`` and there's no running event loop,
+   the function raises :exc:`RuntimeError`.
 
 
 .. function:: capture_call_graph(future=None, /, *, depth=1, limit=None)
@@ -94,7 +96,9 @@ and debuggers.
 
    The function receives an optional *future* argument.
    If not passed, the current running task will be used. If there's no
-   current task, the function returns ``None``.
+   current task in the running event loop, the function returns ``None``.
+   If *future* is ``None`` and there's no running event loop,
+   the function raises :exc:`RuntimeError`.
 
    If the function is called on *the current task*, the optional
    keyword-only *depth* argument can be used to skip the specified
