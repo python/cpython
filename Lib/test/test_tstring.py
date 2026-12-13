@@ -1,4 +1,5 @@
 import unittest
+import weakref
 
 from test import support
 from test.support.os_helper import temp_cwd
@@ -274,6 +275,21 @@ class TestTString(unittest.TestCase, TStringBaseCase):
         t = t"{value:{rf'\xFF'}}\n"
         self.assertTStringEqual(
             t, ("", "\n"), [(value, "value", None, '\\xFF')])
+
+    def test_interpolated_value_lifetime(self):
+        class Value:
+            pass
+
+        value = Value()
+        ref = weakref.ref(value)
+        template = t"{value:spec}" + t"!"
+        del value
+        support.gc_collect()
+        self.assertIsNotNone(ref())
+        self.assertIs(template.interpolations[0].value, ref())
+        del template
+        support.gc_collect()
+        self.assertIsNone(ref())
 
     def test_template_concatenation(self):
         # Test template + template
