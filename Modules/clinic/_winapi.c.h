@@ -1657,76 +1657,31 @@ exit:
     return return_value;
 }
 
-PyDoc_STRVAR(_winapi_OpenThread__doc__,
-"OpenThread($module, desired_access, inherit_handle, thread_id, /)\n"
-"--\n"
-"\n");
-
-#define _WINAPI_OPENTHREAD_METHODDEF    \
-    {"OpenThread", _PyCFunction_CAST(_winapi_OpenThread), METH_FASTCALL, _winapi_OpenThread__doc__},
-
-static HANDLE
-_winapi_OpenThread_impl(PyObject *module, DWORD desired_access,
-                        BOOL inherit_handle, DWORD thread_id);
-
-static PyObject *
-_winapi_OpenThread(PyObject *module, PyObject *const *args, Py_ssize_t nargs)
-{
-    PyObject *return_value = NULL;
-    DWORD desired_access;
-    BOOL inherit_handle;
-    DWORD thread_id;
-    HANDLE _return_value;
-
-    if (!_PyArg_CheckPositional("OpenThread", nargs, 3, 3)) {
-        goto exit;
-    }
-    if (!_PyLong_UnsignedLong_Converter(args[0], &desired_access)) {
-        goto exit;
-    }
-    inherit_handle = PyLong_AsInt(args[1]);
-    if (inherit_handle == -1 && PyErr_Occurred()) {
-        goto exit;
-    }
-    if (!_PyLong_UnsignedLong_Converter(args[2], &thread_id)) {
-        goto exit;
-    }
-    _return_value = _winapi_OpenThread_impl(module, desired_access, inherit_handle, thread_id);
-    if ((_return_value == INVALID_HANDLE_VALUE) && PyErr_Occurred()) {
-        goto exit;
-    }
-    if (_return_value == NULL) {
-        Py_RETURN_NONE;
-    }
-    return_value = HANDLE_TO_PYNUM(_return_value);
-
-exit:
-    return return_value;
-}
-
-PyDoc_STRVAR(_winapi_CancelSynchronousIo__doc__,
-"CancelSynchronousIo($module, thread, /)\n"
+PyDoc_STRVAR(_winapi_CancelIoEx__doc__,
+"CancelIoEx($module, handle, /)\n"
 "--\n"
 "\n"
-"Cancel pending synchronous I/O issued by the specified thread.");
+"Cancel all pending I/O operations issued by this process for the handle.\n"
+"\n"
+"This includes synchronous I/O operations issued by other threads.");
 
-#define _WINAPI_CANCELSYNCHRONOUSIO_METHODDEF    \
-    {"CancelSynchronousIo", (PyCFunction)_winapi_CancelSynchronousIo, METH_O, _winapi_CancelSynchronousIo__doc__},
+#define _WINAPI_CANCELIOEX_METHODDEF    \
+    {"CancelIoEx", (PyCFunction)_winapi_CancelIoEx, METH_O, _winapi_CancelIoEx__doc__},
 
 static PyObject *
-_winapi_CancelSynchronousIo_impl(PyObject *module, HANDLE thread);
+_winapi_CancelIoEx_impl(PyObject *module, HANDLE handle);
 
 static PyObject *
-_winapi_CancelSynchronousIo(PyObject *module, PyObject *arg)
+_winapi_CancelIoEx(PyObject *module, PyObject *arg)
 {
     PyObject *return_value = NULL;
-    HANDLE thread;
+    HANDLE handle;
 
-    thread = PyLong_AsVoidPtr(arg);
-    if (!thread && PyErr_Occurred()) {
+    handle = PyLong_AsVoidPtr(arg);
+    if (!handle && PyErr_Occurred()) {
         goto exit;
     }
-    return_value = _winapi_CancelSynchronousIo_impl(module, thread);
+    return_value = _winapi_CancelIoEx_impl(module, handle);
 
 exit:
     return return_value;
@@ -3253,4 +3208,4 @@ _winapi_GetTickCount64(PyObject *module, PyObject *Py_UNUSED(ignored))
 #ifndef _WINAPI_GETSHORTPATHNAME_METHODDEF
     #define _WINAPI_GETSHORTPATHNAME_METHODDEF
 #endif /* !defined(_WINAPI_GETSHORTPATHNAME_METHODDEF) */
-/*[clinic end generated code: output=3d04080c240e30db input=a9049054013a1b77]*/
+/*[clinic end generated code: output=d3afe7d54c13cb96 input=a9049054013a1b77]*/

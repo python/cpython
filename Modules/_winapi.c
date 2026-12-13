@@ -1937,54 +1937,24 @@ _winapi_OpenProcess_impl(PyObject *module, DWORD desired_access,
 }
 
 /*[clinic input]
-_winapi.OpenThread -> HANDLE
+_winapi.CancelIoEx
 
-    desired_access: DWORD
-    inherit_handle: BOOL
-    thread_id: DWORD
-    /
-[clinic start generated code]*/
-
-static HANDLE
-_winapi_OpenThread_impl(PyObject *module, DWORD desired_access,
-                        BOOL inherit_handle, DWORD thread_id)
-/*[clinic end generated code: output=4eac45e975925ec0 input=ee54a437060f9b59]*/
-{
-    HANDLE handle;
-
-    if (PySys_Audit("_winapi.OpenThread", "kk",
-                    thread_id, desired_access) < 0) {
-        return INVALID_HANDLE_VALUE;
-    }
-
-    Py_BEGIN_ALLOW_THREADS
-    handle = OpenThread(desired_access, inherit_handle, thread_id);
-    Py_END_ALLOW_THREADS
-    if (handle == NULL) {
-        PyErr_SetFromWindowsErr(0);
-        handle = INVALID_HANDLE_VALUE;
-    }
-
-    return handle;
-}
-
-/*[clinic input]
-_winapi.CancelSynchronousIo
-
-    thread: HANDLE
+    handle: HANDLE
     /
 
-Cancel pending synchronous I/O issued by the specified thread.
+Cancel all pending I/O operations issued by this process for the handle.
+
+This includes synchronous I/O operations issued by other threads.
 [clinic start generated code]*/
 
 static PyObject *
-_winapi_CancelSynchronousIo_impl(PyObject *module, HANDLE thread)
-/*[clinic end generated code: output=a15680598ffc526b input=40cdf5a637ed95da]*/
+_winapi_CancelIoEx_impl(PyObject *module, HANDLE handle)
+/*[clinic end generated code: output=10344b0acb6469d3 input=ba7639c91f42eee1]*/
 {
     BOOL result;
 
     Py_BEGIN_ALLOW_THREADS
-    result = CancelSynchronousIo(thread);
+    result = CancelIoEx(handle, NULL);
     Py_END_ALLOW_THREADS
 
     if (!result) {
@@ -3332,6 +3302,7 @@ _winapi_GetTickCount64_impl(PyObject *module)
 
 
 static PyMethodDef winapi_functions[] = {
+    _WINAPI_CANCELIOEX_METHODDEF
     _WINAPI_CLOSEHANDLE_METHODDEF
     _WINAPI_CONNECTNAMEDPIPE_METHODDEF
     _WINAPI_CREATEEVENTW_METHODDEF
@@ -3367,8 +3338,6 @@ static PyMethodDef winapi_functions[] = {
     _WINAPI_RESETEVENT_METHODDEF
     _WINAPI_SETEVENT_METHODDEF
     _WINAPI_SETNAMEDPIPEHANDLESTATE_METHODDEF
-    _WINAPI_OPENTHREAD_METHODDEF
-    _WINAPI_CANCELSYNCHRONOUSIO_METHODDEF
     _WINAPI_TERMINATEPROCESS_METHODDEF
     _WINAPI_UNMAPVIEWOFFILE_METHODDEF
     _WINAPI_VIRTUALQUERYSIZE_METHODDEF
@@ -3483,7 +3452,6 @@ static int winapi_exec(PyObject *m)
     WINAPI_CONSTANT(F_DWORD, PIPE_WAIT);
     WINAPI_CONSTANT(F_DWORD, PROCESS_ALL_ACCESS);
     WINAPI_CONSTANT(F_DWORD, SYNCHRONIZE);
-    WINAPI_CONSTANT(F_DWORD, THREAD_TERMINATE);
     WINAPI_CONSTANT(F_DWORD, PROCESS_DUP_HANDLE);
     WINAPI_CONSTANT(F_DWORD, PROCESS_QUERY_LIMITED_INFORMATION);
     WINAPI_CONSTANT(F_DWORD, SEC_COMMIT);

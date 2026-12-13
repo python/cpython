@@ -4126,15 +4126,22 @@ class Win32ProcessTestCase(BaseTestCase):
     # child process, e.g. with shell=True.  Reading them should not wait for
     # that process, neither in communicate() nor when closing them.
 
-    def _inherited_pipe_cmd(self, sentinel):
+    def _inherited_pipe_cmd(self, sentinel, chatty=False):
         # Run the code in a grandchild process which lives while the
         # sentinel file exists, but not longer than SHORT_TIMEOUT.
+        # It can outlive the test for a moment, so it changes the current
+        # directory to one which is not removed after the test.
+        # If chatty is true, it continues to write to stdout.
+        delay = 0.01 if chatty else 0.05
+        step = "print('ham', flush=True), " if chatty else ""
         code = ("import os, sys, time; "
+                "os.chdir(%a); "
                 "print('spam'); sys.stdout.flush(); "
                 "print('eggs', file=sys.stderr); sys.stderr.flush(); "
-                "[time.sleep(0.05) for _ in range(%s) "
+                "[(%stime.sleep(%s)) for _ in range(%s) "
                 "if os.path.exists(%a)]"
-                % (int(support.SHORT_TIMEOUT / 0.05), sentinel))
+                % (tempfile.gettempdir(), step, delay,
+                   int(support.SHORT_TIMEOUT / delay), sentinel))
         cmd = '"%s" -c "%s"' % (sys.executable, code)
         return cmd
 
@@ -4169,6 +4176,44 @@ class Win32ProcessTestCase(BaseTestCase):
                                 support.LOOPBACK_TIMEOUT)
                 self.assertEqual(cm.exception.stdout, 'spam\n')
                 self.assertEqual(cm.exception.stderr, 'eggs\n')
+            finally:
+                os.unlink(sentinel)
+
+    def test_run_timeout_inherited_pipe_chatty(self):
+        # The output is read continuously, so the cancellation can happen
+        # between reads.
+        with os_helper.temp_dir() as dirname:
+            sentinel = os.path.join(dirname, 'sentinel')
+            open(sentinel, 'wb').close()
+            cmd = self._inherited_pipe_cmd(sentinel, chatty=True)
+            try:
+                start = time.monotonic()
+                with self.assertRaises(subprocess.TimeoutExpired) as cm:
+                    subprocess.run(cmd, shell=True, capture_output=True,
+                                   timeout=0.5)
+                self.assertLess(time.monotonic() - start,
+                                support.LOOPBACK_TIMEOUT)
+                self.assertStartsWith(cm.exception.stdout,
+                                      b'spam\r\nham\r\n')
+                self.assertEqual(cm.exception.stderr, b'eggs\r\n')
+            finally:
+                os.unlink(sentinel)
+
+    def test_run_timeout_inherited_stdin(self):
+        # The grandchild does not read stdin, so writing blocks when the
+        # pipe is full.
+        with os_helper.temp_dir() as dirname:
+            sentinel = os.path.join(dirname, 'sentinel')
+            open(sentinel, 'wb').close()
+            cmd = self._inherited_pipe_cmd(sentinel)
+            try:
+                start = time.monotonic()
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    subprocess.run(cmd, shell=True, capture_output=True,
+                                   input=b'x' * support.PIPE_MAX_SIZE,
+                                   timeout=0.5)
+                self.assertLess(time.monotonic() - start,
+                                support.LOOPBACK_TIMEOUT)
             finally:
                 os.unlink(sentinel)
 

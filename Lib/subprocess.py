@@ -706,7 +706,7 @@ def run(*popenargs,
                 # timeout being done in a join() on those threads.
                 # communicate() _after_ kill() is required to collect that
                 # and add it to the exception.  The pipes can be inherited
-                # by other processes, so cancel pending reads to not wait
+                # by other processes, so cancel pending I/O to not wait
                 # for them (gh-87512).
                 process._cancel_io()
                 exc.stdout, exc.stderr = process.communicate()
@@ -1547,6 +1547,8 @@ class Popen:
         #
         # Windows methods
         #
+        _io_cancelled = False
+
         def _get_handles(self, stdin, stdout, stderr):
             """Construct and return tuple with IO objects:
             p2cread, p2cwrite, c2pread, c2pwrite, errread, errwrite
@@ -1836,35 +1838,35 @@ class Popen:
 
         def _cancel_io(self):
             # The communication threads can be blocked in a synchronous read
-            # or write on a pipe which is not closed by the child process.
-            # Closing such pipe blocks too, so cancel the I/O first.
-            for name in ('stdout_thread', 'stderr_thread', '_stdin_thread'):
+            # or write on a pipe which is kept open by another process.
+            # Closing such pipe blocks too, so cancel the I/O first and wait
+            # for the threads to finish.  Repeat the cancellation, since the
+            # thread can start a new I/O operation in the meantime.
+            self._io_cancelled = True
+            for name, fileobj in (('stdout_thread', self.stdout),
+                                  ('stderr_thread', self.stderr),
+                                  ('_stdin_thread', self.stdin)):
                 thread = getattr(self, name, None)
-                if thread is None or not thread.is_alive():
+                if thread is None:
                     continue
-                try:
-                    handle = _winapi.OpenThread(_winapi.THREAD_TERMINATE,
-                                                False, thread.ident)
-                except OSError:
-                    continue
-                try:
-                    _winapi.CancelSynchronousIo(handle)
-                except OSError:
-                    # ERROR_NOT_FOUND if there is no pending I/O.
-                    pass
-                finally:
-                    _winapi.CloseHandle(handle)
+                while thread.is_alive():
+                    try:
+                        handle = msvcrt.get_osfhandle(fileobj.fileno())
+                        _winapi.CancelIoEx(handle)
+                    except (OSError, ValueError):
+                        # No pending I/O, or the file was closed.
+                        pass
+                    thread.join(0.01)
 
 
         def _readerthread(self, fh, buffer):
-            # Read what is available, or block for a single byte, so that
-            # the read can be canceled and does not wait for the pipe to be
-            # closed by all processes which inherited it (gh-87512).
+            # Read by chunks instead of a single fh.read(), so that the read
+            # can be cancelled and does not wait for the pipe to be closed by
+            # all processes which inherited it (gh-87512).
             handle = msvcrt.get_osfhandle(fh.fileno())
-            while True:
+            while not self._io_cancelled:
                 try:
-                    size = _winapi.PeekNamedPipe(handle)[0] or 1
-                    data = _winapi.ReadFile(handle, size)[0]
+                    data = _winapi.ReadFile(handle, 32768)[0]
                 except BrokenPipeError:
                     break
                 except OSError as exc:
@@ -1874,7 +1876,6 @@ class Popen:
                 if not data:
                     break
                 buffer.append(data)
-            fh.close()
 
 
         def _writerthread(self, input):
