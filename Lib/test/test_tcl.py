@@ -969,6 +969,31 @@ class FileHandlerTest(unittest.TestCase):
         self.assertEqual(calls, [(self.fd, tkinter.READABLE)])
         self.tk.deletefilehandler(self.fd)
 
+    @threading_helper.requires_working_threading()
+    def test_thread_exit(self):
+        # Handlers which were not deleted are released at thread exit.
+        deleted = []
+        class Callback:
+            def __call__(self, file, mask):
+                pass
+            def __del__(self):
+                deleted.append('callback')
+        class File:
+            def __init__(self, fd):
+                self.fd = fd
+            def fileno(self):
+                return self.fd
+            def __del__(self):
+                deleted.append('file')
+        def run():
+            tk = Tcl().tk
+            tk.createfilehandler(File(self.fd), tkinter.READABLE, Callback())
+        t = threading.Thread(target=run)
+        with threading_helper.start_threads([t]):
+            pass
+        support.gc_collect()
+        self.assertCountEqual(deleted, ['callback', 'file'])
+
     def test_delete_handler_in_callback(self):
         test = self
         calls = []

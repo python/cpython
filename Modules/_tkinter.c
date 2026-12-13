@@ -429,11 +429,18 @@ static Tcl_ThreadDataKey interp_count_key;
 
 #define THREAD_FINALIZER_NAME "_tkinter.thread_finalizer"
 
+#ifdef HAVE_CREATEFILEHANDLER
+static void DeleteAllFHCD(void);
+#endif
+
 static void
 thread_finalizer(PyObject *capsule)
 {
     void *thread_id = PyCapsule_GetPointer(capsule, THREAD_FINALIZER_NAME);
     if (thread_id == (void *)Tcl_GetCurrentThread() && interp_count == 0) {
+#ifdef HAVE_CREATEFILEHANDLER
+        DeleteAllFHCD();
+#endif
         Tcl_FinalizeThread();
     }
 }
@@ -2916,6 +2923,21 @@ DeleteFHCD(int id, FileHandler_ClientData *keep)
             PyMem_Free(p);
             return;
         }
+    }
+}
+
+/* Delete the file handlers which were not deleted explicitly. */
+static void
+DeleteAllFHCD(void)
+{
+    FileHandler_ClientData *p;
+
+    while ((p = HeadFHCD) != NULL) {
+        HeadFHCD = p->next;
+        Tcl_DeleteFileHandler(p->id);
+        Py_XDECREF(p->func);
+        Py_XDECREF(p->file);
+        PyMem_Free(p);
     }
 }
 

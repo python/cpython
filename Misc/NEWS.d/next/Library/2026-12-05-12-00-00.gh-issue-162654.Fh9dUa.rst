@@ -6,3 +6,4 @@ in different threads.
 Replacing a file handler with
 :meth:`!createfilehandler` now releases the previous callback and file
 object immediately.
+File handlers which were not deleted are now released at thread exit.
