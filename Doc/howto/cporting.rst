@@ -3,7 +3,7 @@
 .. _cporting-howto:
 
 *************************************
-Porting Extension Modules to Python 3
+Porting extension modules to Python 3
 *************************************
 
 We recommend the following resources for porting extension modules to Python 3:

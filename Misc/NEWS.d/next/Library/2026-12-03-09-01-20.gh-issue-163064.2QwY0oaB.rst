@@ -1,0 +1,4 @@
+Reusing a single-use context manager created by
+:func:`contextlib.contextmanager` or :func:`contextlib.asynccontextmanager`
+now raises the documented :exc:`RuntimeError` instead of an
+:exc:`AttributeError`.

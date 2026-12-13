@@ -332,14 +332,13 @@ argument in a special way (like `FORMAT_VALUE` or `MAKE_FUNCTION`).
 
 If you make a change here that can affect the output of bytecode that
 is already in existence and you do not change the magic number, make
-sure to delete your old .py(c|o) files!  Even though you will end up changing
+sure to delete your old .pyc files!  Even though you will end up changing
 the magic number if you change the bytecode, while you are debugging your work
 you may be changing the bytecode output without constantly bumping up the
 magic number.  This can leave you with stale .pyc files that will not be
 recreated.
-Running `find . -name '*.py[co]' -exec rm -f '{}' +` should delete all .pyc
-files you have, forcing new ones to be created and thus allow you test out your
-new bytecode properly.  Run `make regen-importlib` for updating the
+Run `make pycremoval` to delete the .pyc files in your source tree before
+testing your new bytecode.  Run `make regen-importlib` for updating the
 bytecode of frozen importlib files.  You have to run `make` again after this
 to recompile the generated C files.
 
@@ -525,8 +524,9 @@ There are three different types of interpreters to choose from based on compiler
    [preserve_none](https://clang.llvm.org/docs/AttributeReference.html#preserve-none)
    calling convention between the small C functions that implement individual Python opcodes.
 
-   Not all compilers support these and if they do not all targets might be supported (for example,
-   MSVC currently only supports x64 and only in optimized builds).
+   Support depends on the compiler and target architecture. With MSVC, the
+   tail-calling interpreter is available only in optimized builds. The minimum
+   MSVC version is 14.50 for x64 and 14.52 for ARM64.
 
    In addition, compilers must do [escape analysis](https://gcc.gnu.org/onlinedocs/gcc/Common-Attributes.html#index-musttail)
    of the lifetimes of automatic variables, function parameters, and temporaries to ensure proper tail-calls. They

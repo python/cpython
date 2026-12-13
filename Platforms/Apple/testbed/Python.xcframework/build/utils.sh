@@ -14,8 +14,9 @@
 # * There is an `app_packages` folder that contains installed Python packages.
 # -----
 #   set -e
-#   source $PROJECT_DIR/Python.xcframework/build/build_utils.sh
-#   install_python Python.xcframework app app_packages
+#   source "$PROJECT_DIR/Python.xcframework/build/utils.sh"
+#   install_python Python.xcframework app
+#   install_site_packages Python.xcframework app_packages
 # -----
 
 # Copy the standard library from the XCframework into the app bundle.
@@ -34,9 +35,38 @@ install_stdlib() {
         else
             SLICE_FOLDER="ios-arm64_x86_64-simulator"
         fi
-    else
+    elif [ "$EFFECTIVE_PLATFORM_NAME" = "-iphoneos" ]; then
         echo "Installing Python modules for iOS Device"
         SLICE_FOLDER="ios-arm64"
+    elif [ "$EFFECTIVE_PLATFORM_NAME" = "-appletvsimulator" ]; then
+        echo "Installing Python modules for tvOS Simulator"
+        if [ -d "$PROJECT_DIR/$PYTHON_XCFRAMEWORK_PATH/tvos-arm64-simulator" ]; then
+            SLICE_FOLDER="tvos-arm64-simulator"
+        else
+            SLICE_FOLDER="tvos-arm64_x86_64-simulator"
+        fi
+    elif [ "$EFFECTIVE_PLATFORM_NAME" = "-appletvos" ]; then
+        echo "Installing Python modules for tvOS Device"
+        SLICE_FOLDER="tvos-arm64"
+    elif [ "$EFFECTIVE_PLATFORM_NAME" = "-watchsimulator" ]; then
+        echo "Installing Python modules for watchOS Simulator"
+        if [ -d "$PROJECT_DIR/$PYTHON_XCFRAMEWORK_PATH/watchos-arm64-simulator" ]; then
+            SLICE_FOLDER="watchos-arm64-simulator"
+        else
+            SLICE_FOLDER="watchos-arm64_x86_64-simulator"
+        fi
+    elif [ "$EFFECTIVE_PLATFORM_NAME" = "-watchos" ]; then
+        echo "Installing Python modules for watchOS Device"
+        SLICE_FOLDER="watchos-arm64_32"
+    elif [ "$EFFECTIVE_PLATFORM_NAME" = "-xrsimulator" ]; then
+        echo "Installing Python modules for visionOS Simulator"
+        SLICE_FOLDER="xros-arm64-simulator"
+    elif [ "$EFFECTIVE_PLATFORM_NAME" = "-xros" ]; then
+        echo "Installing Python modules for visionOS Device"
+        SLICE_FOLDER="xros-arm64"
+    else
+        echo "Unsupported platform name $EFFECTIVE_PLATFORM_NAME"
+        exit 1
     fi
 
     # If the XCframework has a shared lib folder, then it's a full framework.
@@ -72,9 +102,9 @@ install_dylib () {
     MODULE_PATH=$(dirname "$FULL_EXT")
     MODULE_NAME=$(echo $EXT | cut -d "." -f 1)
     # The location of the extension file, relative to the bundle
-    RELATIVE_EXT=${FULL_EXT#$CODESIGNING_FOLDER_PATH/}
+    RELATIVE_EXT=${FULL_EXT#"$CODESIGNING_FOLDER_PATH"/}
     # The path to the extension file, relative to the install base
-    PYTHON_EXT=${RELATIVE_EXT/$INSTALL_BASE/}
+    PYTHON_EXT=${RELATIVE_EXT/"$INSTALL_BASE"/}
     # The full dotted name of the extension module, constructed from the file path.
     FULL_MODULE_NAME=$(echo $PYTHON_EXT | cut -d "." -f 1 | tr "/" ".");
     # A bundle identifier; not actually used, but required by Xcode framework packaging
@@ -123,8 +153,8 @@ install_dylib () {
 process_dylibs () {
     PYTHON_XCFRAMEWORK_PATH=$1
     LIB_PATH=$2
-    find "$CODESIGNING_FOLDER_PATH/$LIB_PATH" -name "*.so" | while read FULL_EXT; do
-        install_dylib $PYTHON_XCFRAMEWORK_PATH "$LIB_PATH/" "$FULL_EXT"
+    find "$CODESIGNING_FOLDER_PATH/$LIB_PATH" -name "*.so" | while read -r FULL_EXT; do
+        install_dylib "$PYTHON_XCFRAMEWORK_PATH" "$LIB_PATH/" "$FULL_EXT"
     done
 }
 
@@ -132,20 +162,39 @@ process_dylibs () {
 #
 # Accepts 1 or more arguments:
 # 1. The path, relative to the root of the Xcode project, where the Python
-#    XCframework can be found. If the XCframework is in the root of the project,
-# 2+. The path of a package, relative to the root of the packaged app, that contains
-#     library content that should be processed for binary libraries.
+#    XCframework can be found.
+# 2+. The path of any package, relative to the root of the Xcode project, that contains
+#     user-space Python code that should be processed for binary libraries.
 install_python() {
     PYTHON_XCFRAMEWORK_PATH=$1
     shift
 
-    install_stdlib $PYTHON_XCFRAMEWORK_PATH
-    PYTHON_VER=$(ls -1 "$CODESIGNING_FOLDER_PATH/python/lib" | grep -E "^python3\.\d+$")
-    echo "Install Python $PYTHON_VER standard library extension modules..."
-    process_dylibs $PYTHON_XCFRAMEWORK_PATH python/lib/$PYTHON_VER/lib-dynload
+    install_stdlib "$PYTHON_XCFRAMEWORK_PATH"
+    PYTHON_LIBDIR=$(ls -1 "$CODESIGNING_FOLDER_PATH/python/lib" | grep -E "^python3\.\d+[a-z]*$")
 
-    for package_path in $@; do
+    echo "Install Python $PYTHON_LIBDIR standard library extension modules..."
+    process_dylibs "$PYTHON_XCFRAMEWORK_PATH" python/lib/$PYTHON_LIBDIR/lib-dynload
+
+    for package_path in "$@"; do
         echo "Installing $package_path extension modules ..."
-        process_dylibs $PYTHON_XCFRAMEWORK_PATH $package_path
+        process_dylibs "$PYTHON_XCFRAMEWORK_PATH" "$package_path"
     done
+}
+
+# The entry point for post-processing the site packages for a Python XCframework.
+#
+# Accepts 2 arguments:
+# 1. The path, relative to the root of the Xcode project, where the Python
+#    XCframework can be found.
+# 2. The path, relative to the root of the Xcode project, that contains
+#    the site-packages content for the app.
+install_site_packages() {
+    PYTHON_XCFRAMEWORK_PATH=$1
+    APP_PACKAGES_PATH=$2
+    PYTHON_LIBDIR=$(ls -1 "$CODESIGNING_FOLDER_PATH/python/lib" | grep -E "^python3\.\d+[a-z]*$")
+
+    echo "Install Python $PYTHON_LIBDIR site-packages extension modules..."
+    rm -rf "$CODESIGNING_FOLDER_PATH/python/lib/$PYTHON_LIBDIR/site-packages"
+    mv "$CODESIGNING_FOLDER_PATH/$APP_PACKAGES_PATH" "$CODESIGNING_FOLDER_PATH/python/lib/$PYTHON_LIBDIR/site-packages"
+    process_dylibs "$PYTHON_XCFRAMEWORK_PATH" python/lib/$PYTHON_LIBDIR/site-packages
 }

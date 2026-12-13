@@ -384,6 +384,26 @@ class SelectorEventLoopUnixSocketTests(test_utils.TestCase):
                 'ssl_handshake_timeout is only meaningful with ssl'):
             self.loop.run_until_complete(coro)
 
+    def check_ssl_timeouts_rejected(self, connect):
+        for name in ('ssl_handshake_timeout', 'ssl_shutdown_timeout'):
+            for timeout in (0, -1, float('nan')):
+                with self.subTest(name=name, timeout=timeout):
+                    with self.assertRaisesRegex(
+                            ValueError, f'{name} should be a positive number'):
+                        self.loop.run_until_complete(
+                            connect(**{name: timeout}))
+
+    def test_create_unix_server_ssl_timeout_not_positive(self):
+        self.check_ssl_timeouts_rejected(
+            lambda **kw: self.loop.create_unix_server(
+                lambda: None, path='spam', ssl=mock.Mock(), **kw))
+
+    def test_create_unix_connection_ssl_timeout_not_positive(self):
+        self.check_ssl_timeouts_rejected(
+            lambda **kw: self.loop.create_unix_connection(
+                lambda: None, path=os.devnull, ssl=True,
+                server_hostname='spam', **kw))
+
     def test_create_unix_connection_path_inetsock(self):
         sock = socket.socket()
         with sock:
@@ -409,6 +429,57 @@ class SelectorEventLoopUnixSocketTests(test_utils.TestCase):
         coro = self.loop.create_unix_server(lambda: None, path="/test")
         with self.assertRaises(MemoryError):
             self.loop.run_until_complete(coro)
+        self.assertTrue(sock.close.called)
+
+    @socket_helper.skip_unless_bind_unix_socket
+    def test_create_unix_server_mode(self):
+        # Two distinct modes: whatever the umask, at most one of them
+        # can coincide with the default permissions, so a no-op chmod
+        # cannot pass both subtests.
+        for mode in (0o600, 0o644):
+            with self.subTest(mode=mode):
+                with test_utils.unix_socket_path() as path:
+                    srv = self.loop.run_until_complete(
+                        self.loop.create_unix_server(
+                            lambda: None, path, mode=mode))
+                    try:
+                        self.assertEqual(
+                            stat.S_IMODE(os.stat(path).st_mode), mode)
+                    finally:
+                        srv.close()
+                        self.loop.run_until_complete(srv.wait_closed())
+
+    def test_create_unix_server_mode_sock(self):
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        with sock:
+            coro = self.loop.create_unix_server(lambda: None, path=None,
+                                                sock=sock, mode=0o600)
+            with self.assertRaisesRegex(ValueError,
+                                        'mode is only meaningful with path'):
+                self.loop.run_until_complete(coro)
+
+    def test_create_unix_server_mode_abstract(self):
+        # The check is a pure string test, so it runs on all platforms.
+        for path in ('\x00spam', b'\x00spam'):
+            with self.subTest(path=path):
+                coro = self.loop.create_unix_server(lambda: None, path,
+                                                    mode=0o600)
+                with self.assertRaisesRegex(
+                        ValueError, 'mode is not supported for abstract'):
+                    self.loop.run_until_complete(coro)
+
+    @mock.patch('asyncio.unix_events.socket')
+    def test_create_unix_server_chmod_error(self, m_socket):
+        # Ensure that the socket is closed when os.chmod() fails
+        sock = mock.Mock()
+        m_socket.socket.return_value = sock
+
+        with mock.patch('asyncio.unix_events.os.chmod',
+                        side_effect=PermissionError):
+            coro = self.loop.create_unix_server(lambda: None, path='/test',
+                                                mode=0o600)
+            with self.assertRaises(PermissionError):
+                self.loop.run_until_complete(coro)
         self.assertTrue(sock.close.called)
 
     def test_create_unix_connection_path_sock(self):
@@ -512,9 +583,9 @@ class SelectorEventLoopUnixSockSendfileTests(test_utils.TestCase):
     def prepare(self):
         sock = self.make_socket()
         proto = self.MyProto(self.loop)
-        port = socket_helper.find_unused_port()
         srv_sock = self.make_socket(cleanup=False)
-        srv_sock.bind((socket_helper.HOST, port))
+        srv_sock.bind((socket_helper.HOST, 0))
+        port = srv_sock.getsockname()[1]
         server = self.run_loop(self.loop.create_server(
             lambda: proto, sock=srv_sock))
         self.run_loop(self.loop.sock_connect(sock, (socket_helper.HOST, port)))

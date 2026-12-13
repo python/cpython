@@ -1,3 +1,4 @@
+// Need limited C API version 3.15 for PyType_FromSlots()
 #define Py_LIMITED_API 0x030f0000
 
 #include "parts.h"
@@ -74,7 +75,7 @@ type_from_slots(PyObject* module, PyObject *args)
 #define CASE(NAME)                                                          \
     if (strcmp(case_name, NAME) == 0) {                                     \
         return PyType_FromSlots((PySlot[]) {                                \
-            PySlot_DATA(Py_tp_name, "_testlimitedcapi.MyType"),             \
+            PySlot_DATA(Py_tp_name, MODULE_NAME ".MyType"),                 \
             PySlot_DATA(Py_tp_module, module),                              \
     /////////////////////////////////////////////////////////////////////////
 #define ENDCASE()                                                           \
@@ -306,7 +307,7 @@ type_from_null_slot(PyObject* module, PyObject *args)
         return NULL;
     }
     return PyType_FromSlots((PySlot[]) {
-        PySlot_DATA(Py_tp_name, "_testlimitedcapi.MyType"),
+        PySlot_DATA(Py_tp_name, MODULE_NAME ".MyType"),
         PySlot_DATA(Py_tp_module, module),
         PySlot_PTR_STATIC((uint16_t)slot_number, NULL),
         PySlot_END
@@ -321,7 +322,7 @@ type_from_null_spec_slot(PyObject* Py_UNUSED(module), PyObject *args)
         return NULL;
     }
     return PyType_FromSpec(&(PyType_Spec) {
-        .name = "_testlimitedcapi.MyType",
+        .name = MODULE_NAME ".MyType",
         .slots = (PyType_Slot[]) {
             {slot_number, NULL},
             {0},
@@ -638,7 +639,7 @@ type_from_base_slots(
     };
 
     PySlot slots[] = {
-        PySlot_STATIC_DATA(Py_tp_name, "_testcapi.HeapCTypeWithBases"),
+        PySlot_STATIC_DATA(Py_tp_name, MODULE_NAME ".HeapCTypeWithBases"),
         PySlot_UINT64(Py_tp_flags, Py_TPFLAGS_BASETYPE),
         PySlot_DATA(Py_slot_subslots, base ? base_slots: empty_slots),
         PySlot_DATA(Py_slot_subslots, bases ? bases_slots: empty_slots),
