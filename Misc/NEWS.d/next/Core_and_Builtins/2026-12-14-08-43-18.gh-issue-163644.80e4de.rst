@@ -1,0 +1,1 @@
+Speed up small-integer addition by force-inlining ``_PyCompactLong_Add``.
