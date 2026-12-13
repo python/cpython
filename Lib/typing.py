@@ -3151,7 +3151,8 @@ NamedTuple.__mro_entries__ = _namedtuple_mro_entries
 NoExtraItems = sentinel("NoExtraItems")
 
 
-def _get_typeddict_qualifiers(annotation_type):
+def _get_typeddict_qualifiers(annotation_type, total):
+    required = optional = readonly = False
     while True:
         annotation_origin = get_origin(annotation_type)
         if annotation_origin is Annotated:
@@ -3161,16 +3162,17 @@ def _get_typeddict_qualifiers(annotation_type):
             else:
                 break
         elif annotation_origin is Required:
-            yield Required
+            required = True
             (annotation_type,) = get_args(annotation_type)
         elif annotation_origin is NotRequired:
-            yield NotRequired
+            optional = True
             (annotation_type,) = get_args(annotation_type)
         elif annotation_origin is ReadOnly:
-            yield ReadOnly
+            readonly = True
             (annotation_type,) = get_args(annotation_type)
         else:
             break
+    return required or (not optional and total), readonly
 
 
 class _TypedDictMeta(type):
@@ -3235,13 +3237,13 @@ class _TypedDictMeta(type):
             mutable_keys.update(base.__dict__.get('__mutable_keys__', ()))
 
         for annotation_key, annotation_type in own_checked_annotations.items():
-            qualifiers = set(_get_typeddict_qualifiers(annotation_type))
-            if Required in qualifiers:
-                is_required = True
-            elif NotRequired in qualifiers:
-                is_required = False
-            else:
+            if type(annotation_type) is type:
                 is_required = total
+                is_readonly = False
+            else:
+                is_required, is_readonly = _get_typeddict_qualifiers(
+                    annotation_type, total
+                )
 
             if is_required:
                 required_keys.add(annotation_key)
@@ -3250,7 +3252,7 @@ class _TypedDictMeta(type):
                 optional_keys.add(annotation_key)
                 required_keys.discard(annotation_key)
 
-            if ReadOnly in qualifiers:
+            if is_readonly:
                 if annotation_key in mutable_keys:
                     raise TypeError(
                         f"Cannot override mutable key {annotation_key!r}"

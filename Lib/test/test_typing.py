@@ -9400,6 +9400,14 @@ class TypedDictTests(BaseTestCase):
         self.assertEqual(Child.__readonly_keys__, frozenset())
         self.assertEqual(Child.__mutable_keys__, frozenset({'a'}))
 
+    def test_plain_field_after_qualified_field(self):
+        class Movie(TypedDict, total=False):
+            title: Required[ReadOnly[str]]
+            year: int
+
+        self.assertEqual(Movie.__optional_keys__, frozenset({'year'}))
+        self.assertEqual(Movie.__mutable_keys__, frozenset({'year'}))
+
     def test_combine_qualifiers(self):
         class AllTheThings(TypedDict):
             a: Annotated[Required[ReadOnly[int]], "why not"]
