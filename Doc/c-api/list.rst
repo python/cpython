@@ -102,8 +102,10 @@ List Objects
 
    .. note::
 
-      This function "steals" a reference to *item* and discards a reference to
-      an item already in the list at the affected position.
+      This function ":term:`steals <steal>`" a reference to *item*,
+      even on error.
+      On success, it discards a reference to an item already in the list
+      at the affected position (unless it was ``NULL``).
 
 
 .. c:function:: void PyList_SET_ITEM(PyObject *list, Py_ssize_t i, PyObject *o)
@@ -117,7 +119,7 @@ List Objects
 
    .. note::
 
-      This macro "steals" a reference to *item*, and, unlike
+      This macro ":term:`steals <steal>`" a reference to *item*, and, unlike
       :c:func:`PyList_SetItem`, does *not* discard a reference to any item that
       is being replaced; any reference in *list* at position *i* will be
       leaked.
@@ -225,3 +227,107 @@ List Objects
 
    Return a new tuple object containing the contents of *list*; equivalent to
    ``tuple(list)``.
+
+
+.. _pylistbuilder:
+
+PyListBuilder
+-------------
+
+The :c:type:`PyListBuilder` API can be used to create a Python :class:`list`
+object.
+
+On the free-threaded build, it's more efficient than the ``PyList`` C API to
+create a :class:`list`, because it can avoid the critical section on the
+created list.
+
+.. versionadded:: next
+
+
+.. c:type:: PyListBuilder
+
+   A list builder object.
+
+   The API is **not thread safe**. To share a builder with multiple threads,
+   external synchronization is needed.
+
+   The instance must be destroyed by :c:func:`PyListBuilder_Finish` on
+   success, or :c:func:`PyListBuilder_Discard` on error.
+
+
+.. c:function:: PyListBuilder* PyListBuilder_Create(Py_ssize_t size)
+
+   Create a :c:type:`PyListBuilder` and preallocate *size* items.
+
+   On error, set an exception and return ``NULL``.
+
+   *size* must be positive or zero.
+
+.. c:function:: PyObject* PyListBuilder_Finish(PyListBuilder *builder)
+
+   Finish a :c:type:`PyListBuilder` created by
+   :c:func:`PyListBuilder_Create`.
+
+   On success, return a Python :class:`list` object.
+   On error, set an exception and return ``NULL``.
+
+   The builder instance is invalid after the call in any case.
+   No API can be called on the builder after :c:func:`PyListBuilder_Finish`.
+
+.. c:function:: void PyListBuilder_Discard(PyListBuilder *builder)
+
+   Discard a :c:type:`PyListBuilder` created by :c:func:`PyListBuilder_Create`.
+
+   Do nothing if *builder* is ``NULL``.
+
+   The builder instance is invalid after the call.
+   No API can be called on the builder after :c:func:`PyListBuilder_Discard`.
+
+.. c:function:: int PyListBuilder_Append(PyListBuilder *builder, PyObject *item)
+
+   Append an item to the list builder.
+   Similar to :c:func:`PyList_Append`.
+
+   On success, return ``0``.
+   On error, set an exception, leave the builder unchanged, and return ``-1``.
+
+.. c:function:: int PyListBuilder_AppendSteal(PyListBuilder *builder, PyObject *item)
+
+   Same as :c:func:`PyListBuilder_Append`, except this function
+   :term:`steals <steal>` the reference to *item*.
+
+.. c:function:: int PyListBuilder_Extend(PyListBuilder *builder, PyObject *iterable)
+
+   Extend the list builder with the contents of *iterable*.
+   Similar to :c:func:`PyList_Extend`.
+
+   On success, return ``0``.
+   On error, set an exception, leave the builder unchanged, and return ``-1``.
+
+   If consuming *iterable* raises an exception, the builder is restored to its
+   previous state, that is, items added by a failed call are discarded.
+   However, note that *iterable* is not reverted: items consumed from an
+   iterator are not added back.
+
+.. c:function:: int PyListBuilder_ExtendArray(PyListBuilder *builder, PyObject *const *items, Py_ssize_t nitem)
+
+   Extend the list builder with the contents of *items*: copy references from
+   *items* to the list builder.
+
+   On success, return ``0``.
+   On error, set an exception, leave the builder unchanged, and return ``-1``.
+
+   *nitem* must not be negative.
+
+   On failure, the builder is restored to its previous state. That is, items
+   added by a failed call are discarded from the builder.
+
+.. c:function:: int PyListBuilder_ExtendArraySteal(PyListBuilder *builder, PyObject *const *items, Py_ssize_t nitem)
+
+   Same as :c:func:`PyListBuilder_ExtendArray`, but :term:`steal` references
+   instead of copying them.
+
+   The caller must hold a strong reference to each item in *item*.
+   Both on success and on error, these references are transferred to the builder;
+   the caller must not use them after the call.
+   (To clarify: on error, the references are "lost".)
