@@ -1,0 +1,2 @@
+Fix ``pydoc -w`` failing to import modules and packages when documenting
+a directory other than the current directory.

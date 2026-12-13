@@ -30,7 +30,8 @@ from test import support
 from test.support import import_helper
 from test.support import os_helper
 from test.support.script_helper import (assert_python_ok,
-                                        assert_python_failure, spawn_python)
+                                        assert_python_failure, spawn_python,
+                                        make_pkg, make_script)
 from test.support import threading_helper
 from test.support import (reap_children, captured_stdout,
                           captured_stderr, is_wasm32,
@@ -1078,6 +1079,22 @@ class PydocDocTest(unittest.TestCase):
             # ...and the page can be written and served as UTF-8.
             with open('undecodable_mod.html', encoding='utf-8') as f:
                 self.assertIn('undecodable_mod', f.read())
+
+    def test_writedocs_directory(self):
+        with os_helper.temp_cwd():
+            os.mkdir('src')
+            pkg = os.path.join('src', 'pydoc_pkg')
+            make_pkg(pkg)
+            make_script(pkg, 'submodule', '')
+            make_script('src', 'pydoc_mod', '"""Source module."""')
+            make_script('.', 'pydoc_mod', '"""Local module."""')
+
+            run_pydoc(os.path.join('.', 'src'), '-w')
+
+            self.assertTrue(os.path.isfile('pydoc_pkg.html'))
+            self.assertTrue(os.path.isfile('pydoc_pkg.submodule.html'))
+            with open('pydoc_mod.html', encoding='utf-8') as f:
+                self.assertIn('Source module.', f.read())
 
     def test_splitdoc_with_description(self):
         example_string = "I Am A Doc\n\n\nHere is my description"

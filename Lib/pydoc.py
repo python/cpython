@@ -1809,9 +1809,14 @@ def writedoc(thing, forceload=0):
 def writedocs(dir, pkgpath='', done=None):
     """Write out HTML documentation for all modules in a directory tree."""
     if done is None: done = {}
-    for importer, modname, ispkg in pkgutil.walk_packages([dir], pkgpath):
-        writedoc(modname)
-    return
+    # Both walk_packages() and writedoc() import modules by name.
+    old_path = sys.path
+    sys.path = [os.path.abspath(dir), *old_path]
+    try:
+        for importer, modname, ispkg in pkgutil.walk_packages([dir], pkgpath):
+            writedoc(modname)
+    finally:
+        sys.path = old_path
 
 
 def _introdoc():
