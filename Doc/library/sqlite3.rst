@@ -443,9 +443,9 @@ Module constants
    .. code-block:: sql
 
       CREATE TABLE test(
-         i integer primary key,  ! will look up a converter named "integer"
-         p point,                ! will look up a converter named "point"
-         n number(10)            ! will look up a converter named "number"
+         i integer primary key,  -- will look up a converter named "integer"
+         p point,                -- will look up a converter named "point"
+         n number(10)            -- will look up a converter named "number"
        )
 
    This flag may be combined with :const:`PARSE_COLNAMES` using the ``|``
@@ -453,8 +453,9 @@ Module constants
 
    .. note::
 
-      Generated fields (for example ``MAX(p)``) are returned as :class:`str`.
-      Use :const:`!PARSE_COLNAMES` to enforce types for such queries.
+      Expressions such as ``MAX(p)`` have no declared type, so their results use
+      the :ref:`default type conversions <sqlite3-types>`.
+      Use :const:`!PARSE_COLNAMES` to specify a converter for such expressions.
 
 .. data:: PARSE_COLNAMES
 
@@ -467,7 +468,7 @@ Module constants
 
    .. code-block:: sql
 
-      SELECT MAX(p) as "p [point]" FROM test;  ! will look up converter "point"
+      SELECT MAX(p) as "p [point]" FROM test;  -- will look up converter "point"
 
    This flag may be combined with :const:`PARSE_DECLTYPES` using the ``|``
    (bitwise or) operator.
@@ -498,14 +499,40 @@ Module constants
 
       The ``named`` DB-API parameter style is also supported.
 
+.. data:: SQLITE_VERSION
+
+   The version string of the SQLite library that was used for building
+   the module.
+   This may be different from the SQLite library actually used at runtime,
+   which is available as :const:`sqlite_version`.
+
+   .. versionadded:: 3.16
+
 .. data:: sqlite_version
 
    Version number of the runtime SQLite library as a :class:`string <str>`.
 
+.. data:: SQLITE_VERSION_INFO
+
+   A named tuple containing the three components of the SQLite library
+   version that was used for building the module:
+   *major*, *minor*, and *patch*.
+   All values are integers.
+   The components can also be accessed by name,
+   so ``sqlite3.SQLITE_VERSION_INFO[0]`` is equivalent to
+   ``sqlite3.SQLITE_VERSION_INFO.major`` and so on.
+   This may be different from the SQLite library actually used at runtime,
+   which is available as :const:`sqlite_version_info`.
+
+   .. versionadded:: 3.16
+
 .. data:: sqlite_version_info
 
-   Version number of the runtime SQLite library as a :class:`tuple` of
-   :class:`integers <int>`.
+   A named tuple containing the version of the runtime SQLite library,
+   with the same fields as :const:`SQLITE_VERSION_INFO`.
+
+   .. versionchanged:: 3.16
+      It is now a named tuple.
 
 .. data:: SQLITE_KEYWORDS
 
@@ -820,7 +847,7 @@ Connection objects
           * ``finalize()``: Return the final result of the aggregate as
             :ref:`a type natively supported by SQLite <sqlite3-types>`.
 
-          The number of arguments that the ``step()`` and ``value()`` methods
+          The number of arguments that the ``step()`` and ``inverse()`` methods
           must accept is controlled by *num_params*.
 
           Set to ``None`` to remove an existing SQL aggregate window function.
@@ -1160,8 +1187,8 @@ Connection objects
           ``ATTACH DATABASE`` SQL statement.
 
       :param float sleep:
-          The number of seconds to sleep between successive attempts
-          to back up remaining pages.
+          The number of seconds to wait before retrying a backup step
+          when the database is busy or locked.
 
       Example 1, copy an existing database into another:
 
@@ -1381,8 +1408,7 @@ Connection objects
       This read-only attribute corresponds to the low-level SQLite
       `autocommit mode`_.
 
-      ``True`` if a transaction is active (there are uncommitted changes),
-      ``False`` otherwise.
+      ``True`` if a transaction is active, ``False`` otherwise.
 
       .. versionadded:: 3.2
 
@@ -1417,7 +1443,7 @@ Connection objects
 
       See :ref:`sqlite3-howto-row-factory` for more details.
 
-      .. versionchanged:: next
+      .. versionchanged:: 3.16
          Deleting the ``row_factory`` attribute is no longer allowed.
 
    .. attribute:: text_factory
@@ -1429,7 +1455,7 @@ Connection objects
 
       See :ref:`sqlite3-howto-encoding` for more details.
 
-      .. versionchanged:: next
+      .. versionchanged:: 3.16
          Deleting the ``text_factory`` attribute is no longer allowed.
 
    .. attribute:: total_changes
@@ -1715,7 +1741,7 @@ Cursor objects
 
       See :ref:`sqlite3-howto-row-factory` for more details.
 
-      .. versionchanged:: next
+      .. versionchanged:: 3.16
          Deleting the ``row_factory`` attribute is no longer allowed.
 
 
@@ -1759,6 +1785,10 @@ Blob objects
 .. class:: Blob
 
    .. versionadded:: 3.11
+
+   .. versionchanged:: 3.16
+      :class:`Blob` now supports negative-step slices
+      (e.g. ``blob[9:0:-2]``) for both reading and writing.
 
    A :class:`Blob` instance is a :term:`file-like object`
    that can read and write data in an SQLite :abbr:`BLOB (Binary Large OBject)`.
@@ -2142,7 +2172,7 @@ The coordinate pair will be stored as a text string in the database,
 using a semicolon to separate the coordinates.
 This can be implemented by adding a ``__conform__(self, protocol)``
 method which returns the adapted value.
-The object passed to *protocol* will be of type :class:`PrepareProtocol`.
+The parameter *protocol* will be :class:`PrepareProtocol`.
 
 .. testcode::
 
@@ -2413,7 +2443,7 @@ or if :attr:`~Connection.autocommit` is ``True``,
 the context manager does nothing.
 
 .. note::
-   The context manager neither implicitly opens a new transaction
+   The context manager neither implicitly opens a new transaction on entry
    nor closes the connection. If you need a closing context manager, consider
    using :meth:`contextlib.closing`.
 
@@ -2461,8 +2491,8 @@ Some useful URI tricks include:
    OperationalError: attempt to write a readonly database
    >>> con.close()
 
-* Do not implicitly create a new database file if it does not already exist;
-  will raise :exc:`~sqlite3.OperationalError` if unable to create a new file:
+* Open an existing database in read/write mode.
+  If the file does not exist, :func:`connect` raises :exc:`OperationalError`:
 
 .. doctest::
 
