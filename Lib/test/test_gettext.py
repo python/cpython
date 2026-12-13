@@ -1,12 +1,14 @@
 import os
 import base64
 import gettext
+import io
 import unittest
 import unittest.mock
 from functools import partial
 
 from test import support
-from test.support import os_helper
+from test.support import cpython_only, os_helper
+from test.support.import_helper import ensure_lazy_imports
 
 
 # TODO:
@@ -38,7 +40,7 @@ bmsgd2luayAoaW4gIm15IG90aGVyIGNvbnRleHQiKQB3aW5rIHdpbmsA
 '''
 
 # .mo file with an invalid magic number
-GNU_MO_DATA_BAD_MAGIC_NUMBER = base64.b64encode(b'ABCD')
+GNU_MO_DATA_BAD_MAGIC_NUMBER = base64.b64encode(b'ABCD' + bytes(16))
 
 # This data contains an invalid major version number (5)
 # An unexpected major version number should be treated as an error when
@@ -312,6 +314,39 @@ class GettextTestCase2(GettextBaseTest):
             self.assertEqual(exception.errno, 0)
             self.assertEqual(exception.strerror, "File is corrupt")
             self.assertEqual(exception.filename, MOFILE_CORRUPT)
+
+    def test_truncated_header(self):
+        magic = b'\xde\x12\x04\x95'
+        for buf in (b'', magic, magic + bytes(15)):
+            with self.subTest(buflen=len(buf)):
+                with self.assertRaises(OSError) as cm:
+                    gettext.GNUTranslations(io.BytesIO(buf))
+                self.assertEqual(cm.exception.errno, 0)
+                self.assertEqual(cm.exception.strerror, "File is corrupt")
+
+    def test_offsets_out_of_bounds(self):
+        buf = bytes([
+            0xde, 0x12, 0x04, 0x95,  # Magic
+            0x00, 0x00, 0x00, 0x00,  # Version
+            0x01, 0x00, 0x00, 0x00,  # Message count
+            0xe8, 0x03, 0x00, 0x00,  # Message offset (past EOF)
+            0xd0, 0x07, 0x00, 0x00,  # Translation offset (past EOF)
+        ])
+        with self.assertRaises(OSError) as cm:
+            gettext.GNUTranslations(io.BytesIO(buf))
+        self.assertEqual(cm.exception.errno, 0)
+        self.assertEqual(cm.exception.strerror, "File is corrupt")
+
+    def test_empty_catalog(self):
+        buf = bytes([
+            0xde, 0x12, 0x04, 0x95,  # Magic
+            0x00, 0x00, 0x00, 0x00,  # Version
+            0x00, 0x00, 0x00, 0x00,  # Message count
+            0x14, 0x00, 0x00, 0x00,  # Message offset
+            0x14, 0x00, 0x00, 0x00,  # Translation offset
+        ])
+        t = gettext.GNUTranslations(io.BytesIO(buf))
+        self.assertEqual(t.gettext('foo'), 'foo')
 
     def test_big_endian_file(self):
         with open(MOFILE_BIG_ENDIAN, 'rb') as fp:
@@ -611,6 +646,23 @@ class PluralFormsInternalTestCase(unittest.TestCase):
         self.assertEqual(f(0), 1)
         self.assertEqual(f(1), 0)
         self.assertEqual(f(2), 0)
+
+    def test_negation_precedence(self):
+        # gh-157451: in C the unary '!' binds tighter than any binary
+        # operator, so '!n + 1' is '(!n) + 1', not '!(n + 1)'.
+        f = gettext.c2py('!n + 1')
+        self.assertEqual(f(0), 2)
+        self.assertEqual(f(1), 1)
+        self.assertEqual(gettext.c2py('!n < 3')(0), 1)
+        self.assertEqual(gettext.c2py('!n * 2')(0), 2)
+        self.assertEqual(gettext.c2py('!n * 2')(1), 0)
+        # Double negation still normalises to 0/1 (C semantics).
+        self.assertEqual(gettext.c2py('!!n')(5), 1)
+        self.assertEqual(gettext.c2py('!!n')(0), 0)
+        # '!' as a right operand also binds tighter than the binary operator,
+        # so '2 * !n + 1' is '2 * (!n) + 1' rather than a SyntaxError.
+        self.assertEqual(gettext.c2py('2 * !n + 1')(0), 3)
+        self.assertEqual(gettext.c2py('2 * !n + 1')(1), 1)
 
     def test_nested_condition_operator(self):
         self.assertEqual(gettext.c2py('n?1?2:3:4')(0), 4)
@@ -930,6 +982,17 @@ class MiscTestCase(unittest.TestCase):
     def test__all__(self):
         support.check__all__(self, gettext,
                              not_exported={'c2py', 'ENOENT'})
+
+    @cpython_only
+    def test_lazy_import(self):
+        ensure_lazy_imports("gettext", {"re", "warnings", "locale"})
+
+
+class TranslationFallbackTestCase(unittest.TestCase):
+    def test_translation_fallback(self):
+        with os_helper.temp_cwd() as tempdir:
+            t = gettext.translation('gettext', localedir=tempdir, fallback=True)
+            self.assertIsInstance(t, gettext.NullTranslations)
 
 
 if __name__ == '__main__':

@@ -11,8 +11,14 @@ import unittest
 import io
 import textwrap
 from test import support
-from test.support.import_helper import import_module
+from test.support.import_helper import ensure_lazy_imports, import_module
 from test.support.pty_helper import run_pty
+
+class LazyImportTest(unittest.TestCase):
+    @support.cpython_only
+    def test_lazy_import(self):
+        ensure_lazy_imports("cmd", {"inspect", "string"})
+
 
 class samplecmdclass(cmd.Cmd):
     """
@@ -310,7 +316,10 @@ class CmdTestReadline(unittest.TestCase):
         for input in [b"! h\t\n", b"!h\t\n"]:
             with self.subTest(input=input):
                 output = run_pty(script, input)
-                self.assertIn(b'hello', output)
+                # libedit redraws only the untyped suffix after a
+                # cursor-forward escape, unlike GNU readline which retypes
+                # the whole completed word, so check the common suffix.
+                self.assertIn(b'ello', output)
                 self.assertIn(b'tab completion success', output)
 
 def load_tests(loader, tests, pattern):

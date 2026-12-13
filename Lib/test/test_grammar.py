@@ -1,8 +1,6 @@
 # Python test set -- part 1, grammar.
 # This just tests whether the parser accepts them all.
 
-from test.support import check_syntax_error
-from test.support import import_helper
 import annotationlib
 import inspect
 import unittest
@@ -18,6 +16,12 @@ import test.typinganndata.ann_module as ann_module
 import typing
 from test.typinganndata import ann_module2
 import test
+from test.support import (
+    check_syntax_error,
+    import_helper,
+    skip_emscripten_stack_overflow,
+    skip_wasi_stack_overflow,
+)
 from test.support.numbers import (
     VALID_UNDERSCORE_LITERALS,
     INVALID_UNDERSCORE_LITERALS,
@@ -248,6 +252,19 @@ the \'lazy\' dog.\n\
             with self.assertRaises(SyntaxError) as cm:
                 compile(s, "<test>", "exec")
             self.assertIn("was never closed", str(cm.exception))
+
+    @skip_wasi_stack_overflow()
+    @skip_emscripten_stack_overflow()
+    def test_max_level(self):
+        # Macro defined in Parser/lexer/state.h
+        MAXLEVEL = 200
+
+        result = eval("(" * MAXLEVEL + ")" * MAXLEVEL)
+        self.assertEqual(result, ())
+
+        with self.assertRaises(SyntaxError) as cm:
+            eval("(" * (MAXLEVEL + 1) + ")" * (MAXLEVEL + 1))
+        self.assertStartsWith(str(cm.exception), 'too many nested parentheses')
 
 var_annot_global: int # a global annotated is necessary for test_var_annot
 
@@ -1542,6 +1559,8 @@ class GrammarTests(unittest.TestCase):
         check('[None [i, j]]')
         check('[True [i, j]]')
         check('[... [i, j]]')
+        check('[t"{x}" [i, j]]')
+        check('[t"x={x}" [i, j]]')
 
         msg=r'indices must be integers or slices, not tuple; perhaps you missed a comma\?'
         check('[(1, 2) [i, j]]')
@@ -1552,8 +1571,6 @@ class GrammarTests(unittest.TestCase):
         check('[f"x={x}" [i, j]]')
         check('["abc" [i, j]]')
         check('[b"abc" [i, j]]')
-        check('[t"{x}" [i, j]]')
-        check('[t"x={x}" [i, j]]')
 
         msg=r'indices must be integers or slices, not tuple;'
         check('[[1, 2] [3, 4]]')
@@ -1574,6 +1591,7 @@ class GrammarTests(unittest.TestCase):
         check('[[1, 2] [f"{x}"]]')
         check('[[1, 2] [f"x={x}"]]')
         check('[[1, 2] ["abc"]]')
+        msg=r'indices must be integers or slices, not string.templatelib.Template;'
         check('[[1, 2] [t"{x}"]]')
         check('[[1, 2] [t"x={x}"]]')
         msg=r'indices must be integers or slices, not'
@@ -2044,6 +2062,36 @@ class GrammarTests(unittest.TestCase):
             )}"
 
         self.assertEqual(test2(), "")
+
+    def test_none_coalescing_operator(self):
+        class A:
+            v1 = "Hello"
+            v2 = None
+
+        a = A()
+        b = "World"
+        c = None
+
+        self.assertEqual(b ?? 2, "World")
+        self.assertEqual(c ?? 2, 2)
+        self.assertEqual(a.v1 ?? 2, "Hello")
+        self.assertEqual(c ?? 0 or None ?? 2 ?? 3, 2)
+        self.assertEqual(True if 0 ?? True else False, False)
+        self.assertEqual(True if c ?? True else False, True)
+        self.assertEqual(
+            [v for v, cond in zip(range(3), (True, False, None)) if (cond ?? True)],
+            [0, 2])
+        self.assertEqual(
+            [v for v, cond in zip(range(3), (True, False, None)) if (cond ?? False)],
+            [0])
+        with self.assertRaises(TypeError):
+            # Exponentiation binds tighter than ??
+            c ?? 2 ** c ?? 3
+
+        if (a.v1 ?? 2) == None:
+            self.fail("test should be false")
+        else:
+            self.assertTrue(True)
 
 
 if __name__ == '__main__':

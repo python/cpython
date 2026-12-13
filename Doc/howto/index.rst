@@ -1,16 +1,18 @@
-***************
- Python HOWTOs
-***************
+.. _how-tos:
 
-Python HOWTOs are documents that cover a specific topic in-depth.
-Modeled on the Linux Documentation Project's HOWTO collection, this collection is an
-effort to foster documentation that's more detailed than the
+************
+Topic guides
+************
+
+Python topic guides cover specific areas in depth.
+They provide documentation that's more detailed than the
 Python Library Reference.
 
 .. toctree::
    :maxdepth: 1
    :hidden:
 
+   asyncio.rst
    cporting.rst
    curses.rst
    descriptor.rst
@@ -34,10 +36,12 @@ Python Library Reference.
    mro.rst
    free-threading-python.rst
    free-threading-extensions.rst
+   abi3t-migration.rst
    remote_debugging.rst
 
 General:
 
+* :ref:`asyncio-howto`
 * :ref:`annotations-howto`
 * :ref:`argparse-tutorial`
 * :ref:`descriptorhowto`
@@ -57,6 +61,7 @@ Advanced development:
 * :ref:`freethreading-python-howto`
 * :ref:`freethreading-extensions-howto`
 * :ref:`isolating-extensions-howto`
+* :ref:`abi3t-migration-howto`
 * :ref:`python_2.3_mro`
 * :ref:`socket-howto`
 * :ref:`timerfd-howto`

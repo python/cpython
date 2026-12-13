@@ -5,6 +5,13 @@
 #include "pycore_runtime.h"       // _Py_STR()
 #include "pycore_template.h"
 
+#include "clinic/templateobject.c.h"
+
+/*[clinic input]
+class Template "templateobject *" "&_PyTemplate_Type"
+[clinic start generated code]*/
+/*[clinic end generated code: output=da39a3ee5e6b4b0d input=ee41f8d8c49f0271]*/
+
 typedef struct {
     PyObject_HEAD
     PyObject *stringsiter;
@@ -23,11 +30,15 @@ templateiter_next(PyObject *op)
     if (self->from_strings) {
         item = PyIter_Next(self->stringsiter);
         self->from_strings = 0;
+        if (item == NULL) {
+            return NULL;
+        }
         if (PyUnicode_GET_LENGTH(item) == 0) {
             Py_SETREF(item, PyIter_Next(self->interpolationsiter));
             self->from_strings = 1;
         }
-    } else {
+    }
+    else {
         item = PyIter_Next(self->interpolationsiter);
         self->from_strings = 1;
     }
@@ -85,21 +96,24 @@ typedef struct {
 #define templateobject_CAST(op) \
     (assert(_PyTemplate_CheckExact(op)), _Py_CAST(templateobject*, (op)))
 
-static PyObject *
-template_new(PyTypeObject *type, PyObject *args, PyObject *kwds)
-{
-    if (kwds != NULL) {
-        PyErr_SetString(PyExc_TypeError, "Template.__new__ only accepts *args arguments");
-        return NULL;
-    }
+/*[clinic input]
+@vectorcall
+@classmethod
+Template.__new__ as template_new
+    *args: array
+[clinic start generated code]*/
 
-    Py_ssize_t argslen = PyTuple_GET_SIZE(args);
+static PyObject *
+template_new_impl(PyTypeObject *type, PyObject * const *args,
+                  Py_ssize_t args_length)
+/*[clinic end generated code: output=5831a1056a1a68d5 input=65f04e91969ffccd]*/
+{
     Py_ssize_t stringslen = 0;
     Py_ssize_t interpolationslen = 0;
     int last_was_str = 0;
 
-    for (Py_ssize_t i = 0; i < argslen; i++) {
-        PyObject *item = PyTuple_GET_ITEM(args, i);
+    for (Py_ssize_t i = 0; i < args_length; i++) {
+        PyObject *item = args[i];
         if (PyUnicode_Check(item)) {
             if (!last_was_str) {
                 stringslen++;
@@ -138,19 +152,20 @@ template_new(PyTypeObject *type, PyObject *args, PyObject *kwds)
 
     last_was_str = 0;
     Py_ssize_t stringsidx = 0, interpolationsidx = 0;
-    for (Py_ssize_t i = 0; i < argslen; i++) {
-        PyObject *item = PyTuple_GET_ITEM(args, i);
+    for (Py_ssize_t i = 0; i < args_length; i++) {
+        PyObject *item = args[i];
         if (PyUnicode_Check(item)) {
             if (last_was_str) {
                 PyObject *laststring = PyTuple_GET_ITEM(strings, stringsidx - 1);
                 PyObject *concat = PyUnicode_Concat(laststring, item);
-                Py_DECREF(laststring);
                 if (!concat) {
                     Py_DECREF(strings);
                     Py_DECREF(interpolations);
                     return NULL;
                 }
+                /* Replace laststring with concat */
                 PyTuple_SET_ITEM(strings, stringsidx - 1, concat);
+                Py_DECREF(laststring);
             }
             else {
                 PyTuple_SET_ITEM(strings, stringsidx++, Py_NewRef(item));
@@ -221,6 +236,8 @@ template_iter(PyObject *op)
     if (iter == NULL) {
         return NULL;
     }
+    iter->stringsiter = NULL;
+    iter->interpolationsiter = NULL;
 
     PyObject *stringsiter = PyObject_GetIter(self->strings);
     if (stringsiter == NULL) {
@@ -240,54 +257,6 @@ template_iter(PyObject *op)
     iter->from_strings = 1;
     PyObject_GC_Track(iter);
     return (PyObject *)iter;
-}
-
-static PyObject *
-template_strings_append_str(PyObject *strings, PyObject *str)
-{
-    Py_ssize_t stringslen = PyTuple_GET_SIZE(strings);
-    PyObject *string = PyTuple_GET_ITEM(strings, stringslen - 1);
-    PyObject *concat = PyUnicode_Concat(string, str);
-    if (concat == NULL) {
-        return NULL;
-    }
-
-    PyObject *newstrings = PyTuple_New(stringslen);
-    if (newstrings == NULL) {
-        Py_DECREF(concat);
-        return NULL;
-    }
-
-    for (Py_ssize_t i = 0; i < stringslen - 1; i++) {
-        PyTuple_SET_ITEM(newstrings, i, Py_NewRef(PyTuple_GET_ITEM(strings, i)));
-    }
-    PyTuple_SET_ITEM(newstrings, stringslen - 1, concat);
-
-    return newstrings;
-}
-
-static PyObject *
-template_strings_prepend_str(PyObject *strings, PyObject *str)
-{
-    Py_ssize_t stringslen = PyTuple_GET_SIZE(strings);
-    PyObject *string = PyTuple_GET_ITEM(strings, 0);
-    PyObject *concat = PyUnicode_Concat(str, string);
-    if (concat == NULL) {
-        return NULL;
-    }
-
-    PyObject *newstrings = PyTuple_New(stringslen);
-    if (newstrings == NULL) {
-        Py_DECREF(concat);
-        return NULL;
-    }
-
-    PyTuple_SET_ITEM(newstrings, 0, concat);
-    for (Py_ssize_t i = 1; i < stringslen; i++) {
-        PyTuple_SET_ITEM(newstrings, i, Py_NewRef(PyTuple_GET_ITEM(strings, i)));
-    }
-
-    return newstrings;
 }
 
 static PyObject *
@@ -341,47 +310,17 @@ template_concat_templates(templateobject *self, templateobject *other)
     return newtemplate;
 }
 
-static PyObject *
-template_concat_template_str(templateobject *self, PyObject *other)
-{
-    PyObject *newstrings = template_strings_append_str(self->strings, other);
-    if (newstrings == NULL) {
-        return NULL;
-    }
-
-    PyObject *newtemplate = _PyTemplate_Build(newstrings, self->interpolations);
-    Py_DECREF(newstrings);
-    return newtemplate;
-}
-
-static PyObject *
-template_concat_str_template(templateobject *self, PyObject *other)
-{
-    PyObject *newstrings = template_strings_prepend_str(self->strings, other);
-    if (newstrings == NULL) {
-        return NULL;
-    }
-
-    PyObject *newtemplate = _PyTemplate_Build(newstrings, self->interpolations);
-    Py_DECREF(newstrings);
-    return newtemplate;
-}
-
 PyObject *
 _PyTemplate_Concat(PyObject *self, PyObject *other)
 {
     if (_PyTemplate_CheckExact(self) && _PyTemplate_CheckExact(other)) {
         return template_concat_templates((templateobject *) self, (templateobject *) other);
     }
-    else if ((_PyTemplate_CheckExact(self)) && PyUnicode_Check(other)) {
-        return template_concat_template_str((templateobject *) self, other);
-    }
-    else if (PyUnicode_Check(self) && (_PyTemplate_CheckExact(other))) {
-        return template_concat_str_template((templateobject *) other, self);
-    }
-    else {
-        Py_RETURN_NOTIMPLEMENTED;
-    }
+
+    PyErr_Format(PyExc_TypeError,
+        "can only concatenate string.templatelib.Template (not \"%T\") to string.templatelib.Template",
+        other);
+    return NULL;
 }
 
 static PyObject *
@@ -444,6 +383,12 @@ template_reduce(PyObject *op, PyObject *Py_UNUSED(dummy))
 
 static PyMethodDef template_methods[] = {
     {"__reduce__", template_reduce, METH_NOARGS, NULL},
+    {"__class_getitem__", Py_GenericAlias,
+     METH_O|METH_CLASS,
+     // note that this is not supported in typeshed, and it is not clear if the
+     // type for this is a simple TypeVar or a TypeVarTuple
+     // for details, see: https://github.com/python/typeshed/issues/14878
+     PyDoc_STR("Template supports [] for generic usage")},
     {NULL, NULL},
 };
 
@@ -456,6 +401,7 @@ PyTypeObject _PyTemplate_Type = {
     .tp_flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC,
     .tp_as_sequence = &template_as_sequence,
     .tp_new = template_new,
+    .tp_vectorcall = template_vectorcall,
     .tp_alloc = PyType_GenericAlloc,
     .tp_dealloc = template_dealloc,
     .tp_clear = template_clear,

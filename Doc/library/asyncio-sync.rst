@@ -92,7 +92,11 @@ Lock
 
    .. method:: locked()
 
-      Return ``True`` if the lock is *locked*.
+      Return ``True`` if the lock can not be acquired immediately.
+
+      .. versionchanged:: next
+         Also return ``True`` if the lock is *unlocked* but other tasks are
+         waiting to acquire it.
 
 
 Event
@@ -157,7 +161,7 @@ Event
 
       Clear (unset) the event.
 
-      Tasks awaiting on :meth:`~Event.wait` will now block until the
+      Subsequent tasks awaiting on :meth:`~Event.wait` will now block until the
       :meth:`~Event.set` method is called again.
 
    .. method:: is_set()
