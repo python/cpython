@@ -860,9 +860,9 @@ In order to translate these strings, they must first be extracted
 into a ``.po`` file. For example, using `Babel <https://babel.pocoo.org/>`__,
 run this command:
 
-.. code-block:: shell-session
+.. parsed-literal::
 
-  $ pybabel extract -o messages.po /usr/lib/python3.12/argparse.py
+  pybabel extract -o messages.po /usr/lib/python\ |version|/argparse.py
 
 This command will extract all translatable strings from the :mod:`argparse`
 module and output them into a file named ``messages.po``. This command assumes
