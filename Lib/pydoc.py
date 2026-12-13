@@ -725,7 +725,8 @@ class HTMLDoc(Doc):
                                 r'RFC[- ]?(\d+)|'
                                 r'PEP[- ]?(\d+)|'
                                 r'(self\.)?(\w+))|'
-                                r'\n*^(?P<indent>[ ]*)>>>(?:[ ].*)?$'
+                                r'(?:(?<!\n)\n+|^)'
+                                r'(?P<indent>[ ]*)>>>(?:[ ].*)?$'
                                 r'(?:\n(?P=indent)(?=.*\S).*)*\n*',
                              re.MULTILINE)
         while match := pattern.search(text, here):

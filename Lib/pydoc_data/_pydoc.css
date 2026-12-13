@@ -125,7 +125,6 @@ section section {
 .docstring {
     white-space: pre-wrap;
     margin: 0.3em 0;
-    max-width: 50em;
 }
 
 pre.topic, pre.keyword, pre.symbol, pre.repl {
