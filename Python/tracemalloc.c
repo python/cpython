@@ -41,6 +41,12 @@ static int _PyTraceMalloc_TraceRef(PyObject *op, PyRefTracerEvent event,
 #define TABLES_LOCK() PyMutex_LockFlags(&tables_lock, _Py_LOCK_DONT_DETACH)
 #define TABLES_UNLOCK() PyMutex_Unlock(&tables_lock)
 
+/* This lock serializes tracemalloc.start() and tracemalloc.stop() called
+   from different threads.  It detaches the thread state while waiting,
+   since PyRefTracer_SetTracer() stops the world. */
+#define START_STOP_LOCK() PyMutex_Lock(&_PyRuntime.tracemalloc.start_stop_lock)
+#define START_STOP_UNLOCK() PyMutex_Unlock(&_PyRuntime.tracemalloc.start_stop_lock)
+
 
 #define DEFAULT_DOMAIN 0
 
@@ -849,16 +855,9 @@ tracemalloc_deinit(void)
 }
 
 
-int
-_PyTraceMalloc_Start(int max_nframe)
+static int
+tracemalloc_start_lock_held(int max_nframe)
 {
-    if (max_nframe < 1 || max_nframe > MAX_NFRAME) {
-        PyErr_Format(PyExc_ValueError,
-                     "the number of frames must be in range [1; %i]",
-                     MAX_NFRAME);
-        return -1;
-    }
-
     if (_PyTraceMalloc_IsTracing()) {
         /* hooks already installed: do nothing */
         return 0;
@@ -881,6 +880,10 @@ _PyTraceMalloc_Start(int max_nframe)
     alloc.realloc = tracemalloc_realloc;
     alloc.free = tracemalloc_free;
 
+    // Other threads must not call the allocator functions while they are
+    // replaced, since they read the function and its context separately.
+    _PyEval_StopTheWorldAll(&_PyRuntime);
+
     alloc.ctx = &allocators.raw;
     PyMem_GetAllocator(PYMEM_DOMAIN_RAW, &allocators.raw);
     PyMem_SetAllocator(PYMEM_DOMAIN_RAW, &alloc);
@@ -892,6 +895,8 @@ _PyTraceMalloc_Start(int max_nframe)
     alloc.ctx = &allocators.obj;
     PyMem_GetAllocator(PYMEM_DOMAIN_OBJ, &allocators.obj);
     PyMem_SetAllocator(PYMEM_DOMAIN_OBJ, &alloc);
+
+    _PyEval_StartTheWorldAll(&_PyRuntime);
 
     if (PyRefTracer_SetTracer(_PyTraceMalloc_TraceRef, NULL) < 0) {
         return -1;
@@ -906,13 +911,39 @@ _PyTraceMalloc_Start(int max_nframe)
 }
 
 
-void
-_PyTraceMalloc_Stop(void)
+int
+_PyTraceMalloc_Start(int max_nframe)
 {
+    if (max_nframe < 1 || max_nframe > MAX_NFRAME) {
+        PyErr_Format(PyExc_ValueError,
+                     "the number of frames must be in range [1; %i]",
+                     MAX_NFRAME);
+        return -1;
+    }
+
+    START_STOP_LOCK();
+    int res = tracemalloc_start_lock_held(max_nframe);
+    START_STOP_UNLOCK();
+    return res;
+}
+
+
+static void
+tracemalloc_stop_lock_held(void)
+{
+    if (!_PyTraceMalloc_IsTracing()) {
+        return;
+    }
+
+    // Other threads must not call the allocator functions while they are
+    // replaced.  Stop the world before TABLES_LOCK(), since the threads
+    // waiting for it do not detach the thread state.
+    _PyEval_StopTheWorldAll(&_PyRuntime);
     TABLES_LOCK();
 
     if (!tracemalloc_config.tracing) {
         TABLES_UNLOCK();
+        _PyEval_StartTheWorldAll(&_PyRuntime);
         return;
     }
 
@@ -931,11 +962,21 @@ _PyTraceMalloc_Stop(void)
     tracemalloc_traceback = NULL;
 
     TABLES_UNLOCK();
+    _PyEval_StartTheWorldAll(&_PyRuntime);
 
     // Call it after TABLES_UNLOCK() since it calls _PyEval_StopTheWorldAll()
     // which would lead to a deadlock with TABLES_LOCK() which doesn't detach
     // the thread state.
     (void)PyRefTracer_SetTracer(NULL, NULL);
+}
+
+
+void
+_PyTraceMalloc_Stop(void)
+{
+    START_STOP_LOCK();
+    tracemalloc_stop_lock_held();
+    START_STOP_UNLOCK();
 }
 
 
