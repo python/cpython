@@ -1,0 +1,2 @@
+Support the ``g`` format specifier for :class:`datetime.timedelta`,
+producing the same output as :func:`str`.
