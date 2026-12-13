@@ -1,3 +1,0 @@
-Fix ``AuthorizerRaiseExceptionTests.test_column_access()`` of
-``test_sqlite3`` calling ``super().test_table_access()`` instead of
-``super().test_column_access()``.
