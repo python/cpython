@@ -466,9 +466,9 @@ _check_xidata(PyThreadState *tstate, _PyXIData_t *xidata)
     return 0;
 }
 
-// When requested, return this status for an unregistered type without
-// creating NotShareableError. Other failures still raise an exception.
-enum { XIDATA_LOOKUP_MISS = 1 };
+// Return 0 on success, or -1 with an exception set on failure.
+// If defer_lookup_error is true and the type is not registered,
+// return 1 without setting an exception.
 
 static int
 _get_xidata(PyThreadState *tstate,
@@ -499,7 +499,7 @@ _get_xidata(PyThreadState *tstate,
         Py_DECREF(obj);
         if (!_PyErr_Occurred(tstate)) {
             if (defer_lookup_error) {
-                return XIDATA_LOOKUP_MISS;
+                return 1;
             }
             _set_xid_lookup_failure(tstate, obj, NULL, NULL);
         }
@@ -548,7 +548,7 @@ _PyObject_GetXIData(PyThreadState *tstate,
             if (res == 0) {
                 return 0;
             }
-            PyObject *exc = res == XIDATA_LOOKUP_MISS
+            PyObject *exc = res == 1
                 ? NULL : _PyErr_GetRaisedException(tstate);
             if (PyFunction_Check(obj)) {
                 if (_PyFunction_GetXIData(tstate, obj, xidata) == 0) {
@@ -562,7 +562,7 @@ _PyObject_GetXIData(PyThreadState *tstate,
                 Py_XDECREF(exc);
                 return 0;
             }
-            if (res == XIDATA_LOOKUP_MISS) {
+            if (res == 1) {
                 _PyErr_Clear(tstate);
                 _set_xid_lookup_failure(tstate, obj, NULL, NULL);
             }
