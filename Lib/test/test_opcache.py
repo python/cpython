@@ -2386,6 +2386,33 @@ class TestSpecializer(TestBase):
         self.assert_specialized(load_enum_member,
                                 "LOAD_ATTR_CLASS_WITH_METACLASS_CHECK")
 
+    @cpython_only
+    @requires_specialization
+    def test_load_attr_materialized_dict(self):
+        class C:
+            def __init__(self):
+                self.x = 1
+
+        c = C()
+        # Materializing the __dict__ keeps the inline values valid.
+        self.assertEqual(c.__dict__, {'x': 1})
+
+        def load_x():
+            for _ in range(_testinternalcapi.SPECIALIZATION_THRESHOLD):
+                self.assertEqual(c.x, 1)
+
+        load_x()
+        self.assert_specialized(load_x, "LOAD_ATTR_INSTANCE_VALUE")
+
+        # A store through the dict is seen by the specialized instruction.
+        c.__dict__['x'] = 2
+        self.assertEqual(c.x, 2)
+        def load_x2():
+            for _ in range(_testinternalcapi.SPECIALIZATION_THRESHOLD):
+                self.assertEqual(c.x, 2)
+        load_x2()
+        self.assert_specialized(load_x2, "LOAD_ATTR_INSTANCE_VALUE")
+
 
 if __name__ == "__main__":
     unittest.main()
