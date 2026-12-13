@@ -2857,6 +2857,31 @@ class BaseTaskTests:
 
         self.loop.run_until_complete(coro())
 
+    def test_add_done_callback_context_none(self):
+        # context=None must capture the caller's context at registration time,
+        # not the task's own context in which it completes.
+        cvar = contextvars.ContextVar('cvar', default='unset')
+        seen = []
+
+        async def coro():
+            cvar.set('inside-task')
+
+        async def main():
+            t = self.new_task(loop, coro())
+            cvar.set('at-add-time')
+            t.add_done_callback(lambda _: seen.append(cvar.get()),
+                                context=None)
+            await t
+            await asyncio.sleep(0)
+
+        loop = asyncio.new_event_loop()
+        try:
+            loop.run_until_complete(self.new_task(loop, main()))
+        finally:
+            loop.close()
+
+        self.assertEqual(seen, ['at-add-time'])
+
     def test_context_1(self):
         cvar = contextvars.ContextVar('cvar', default='nope')
 
