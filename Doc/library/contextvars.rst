@@ -8,11 +8,11 @@
 
 This module provides APIs to manage, store, and access context-local
 state.  The :class:`~contextvars.ContextVar` class is used to declare
-and work with *Context Variables*.  The :func:`~contextvars.copy_context`
+and work with *context variables*.  The :func:`~contextvars.copy_context`
 function and the :class:`~contextvars.Context` class should be used to
 manage the current context in asynchronous frameworks.
 
-Context managers that have state should use Context Variables
+Context managers that have state should use context variables
 instead of :func:`threading.local` to prevent their state from
 bleeding to other code unexpectedly, when used in concurrent code.
 
@@ -26,7 +26,7 @@ Context Variables
 
 .. class:: ContextVar(name, [*, default])
 
-   This class is used to declare a new Context Variable, e.g.::
+   This class is used to declare a new context variable, e.g.::
 
        var: ContextVar[int] = ContextVar('var', default=42)
 
@@ -37,7 +37,7 @@ Context Variables
    :meth:`ContextVar.get` when no value for the variable is found
    in the current context.
 
-   **Important:** Context Variables should be created at the top module
+   **Important:** context variables should be created at the top module
    level and never in closures.  :class:`Context` objects hold strong
    references to context variables which prevents context variables
    from being properly garbage collected.
