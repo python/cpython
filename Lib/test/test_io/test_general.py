@@ -21,10 +21,9 @@ from test.support import (
     import_helper, is_apple, os_helper, threading_helper, warnings_helper,
 )
 from test.support.os_helper import FakePath
-from .utils import byteslike, CTestCase, PyTestCase
+from .utils import byteslike, CTestCase
 
 import io  # C implementation of io
-import _pyio as pyio # Python implementation of io
 
 
 class IOTest:
@@ -1007,24 +1006,6 @@ class TestIOCTypes(unittest.TestCase):
         obj.__setstate__(('', '', 0, {}))
         self.assertEqual(obj.getvalue(), '')
 
-class PyIOTest(IOTest, PyTestCase):
-    pass
-
-
-@support.cpython_only
-class APIMismatchTest(unittest.TestCase):
-
-    def test_RawIOBase_io_in_pyio_match(self):
-        """Test that pyio RawIOBase class has all c RawIOBase methods"""
-        mismatch = support.detect_api_mismatch(pyio.RawIOBase, io.RawIOBase,
-                                               ignore=('__weakref__', '__static_attributes__'))
-        self.assertEqual(mismatch, set(), msg='Python RawIOBase does not have all C RawIOBase methods')
-
-    def test_RawIOBase_pyio_in_io_match(self):
-        """Test that c RawIOBase class has all pyio RawIOBase methods"""
-        mismatch = support.detect_api_mismatch(io.RawIOBase, pyio.RawIOBase)
-        self.assertEqual(mismatch, set(), msg='C RawIOBase does not have all Python RawIOBase methods')
-
 
 # XXX Tests for open()
 
@@ -1487,12 +1468,6 @@ class CMiscIOTest(MiscIOTest, CTestCase):
     @support.requires_resource('walltime')
     def test_daemon_threads_shutdown_stderr_deadlock(self):
         self.check_daemon_threads_shutdown_deadlock('stderr')
-
-
-class PyMiscIOTest(MiscIOTest, PyTestCase):
-    name_of_module = "_pyio", "io"
-    extra_exported = "BlockingIOError", "open_code",
-    not_exported = "valid_seek_flags",
 
 
 class ProtocolsTest(unittest.TestCase):

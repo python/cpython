@@ -3,7 +3,7 @@
 .. _abi3t-migration-howto:
 
 ******************************************************
-Migrating to Stable ABI for free threading (``abi3t``)
+Migrating to stable ABI for free threading (``abi3t``)
 ******************************************************
 
 Starting with the 3.15 release, CPython supports a variant of the Stable ABI

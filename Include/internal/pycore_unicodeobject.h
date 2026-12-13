@@ -258,6 +258,12 @@ extern Py_UCS4 _PyUnicode_FindMaxChar (
     Py_ssize_t start,
     Py_ssize_t end);
 
+/* Maximum number of characters required for output of %jo or %jd or %p.
+   We need at most ceil(log8(256)*sizeof(intmax_t)) digits,
+   plus 1 for the sign, plus 2 for the 0x prefix (for %p),
+   plus 1 for the terminal NUL. */
+#define _Py_MAX_INTMAX_CHARS (5 + (sizeof(intmax_t)*8-1) / 3)
+
 /* --- _PyUnicodeWriter API ----------------------------------------------- */
 
 /* Format the object based on the format_spec, as defined in PEP 3101
