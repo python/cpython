@@ -286,14 +286,20 @@ class TimedRotatingFileHandler(BaseRotatingHandler):
             # the base of the rollover calculation
             creation_time = modification_time = None
             if hasattr(os, 'statx'):
-                statx_result = os.statx(filename,
-                        os.STATX_BTIME|os.STATX_CTIME|os.STATX_MTIME)
-                # Use stx_btime whenever it is available or use stx_ctime
-                # instead otherwise
-                creation_time = statx_result.stx_btime
-                if creation_time is None:
-                    creation_time = statx_result.stx_ctime
-                modification_time = statx_result.stx_mtime
+                try:
+                    statx_result = os.statx(filename,
+                            os.STATX_BTIME|os.STATX_CTIME|os.STATX_MTIME)
+                except OSError:
+                    # The kernel may lack statx or a security policy may
+                    # prevent its use.
+                    pass
+                else:
+                    # Use stx_btime whenever it is available or use stx_ctime
+                    # instead otherwise
+                    creation_time = statx_result.stx_btime
+                    if creation_time is None:
+                        creation_time = statx_result.stx_ctime
+                    modification_time = statx_result.stx_mtime
             if creation_time is None or modification_time is None:
                 stat_result = os.stat(filename)
                 # Use st_birthtime whenever it is available or use st_ctime

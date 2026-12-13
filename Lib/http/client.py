@@ -410,14 +410,20 @@ class HTTPResponse(io.BufferedIOBase):
         self.will_close = self._check_close()
 
         # do we have a Content-Length?
-        # NOTE: RFC 2616, S4.4, #3 says we ignore this if tr_enc is "chunked"
-        self.length = None
-        length = self.headers.get("content-length")
-        if length is not None:
-            # RFC 9112, section 5.1: optional whitespace (SP / HTAB) around
-            # the field value is not part of the value.
-            length = length.strip(' \t')
-        if length and not self.chunked and _is_legal_content_length(length):
+        lengths_csv = ",".join(self.headers.get_all("content-length", ()))
+        # RFC 9112, section 5.1: optional whitespace (SP / HTAB) around
+        # the field value is not part of the value.
+        lengths = [v.strip(' \t') for v in lengths_csv.split(",")]
+        length = lengths.pop() if lengths else ""
+        if self.chunked:
+            # NOTE: RFC 2616, S4.4, #3 says we ignore this if tr_enc is "chunked"
+            self.length = None
+        elif not all(v == length for v in lengths):
+            # RFC 9112, section 6.3: An invalid Content-Length is an
+            # unrecoverable error unless it's a comma-separated list of all
+            # the same value.
+            raise HTTPException(f"got conflicting Content-Length values")
+        elif _is_legal_content_length(length):
             self.length = int(length)
         else:
             self.length = None

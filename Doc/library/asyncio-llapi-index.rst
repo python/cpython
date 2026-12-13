@@ -102,7 +102,7 @@ See also the main documentation section about the
     :class: full-width-table
 
     * - ``await`` :meth:`loop.run_in_executor`
-      - Run a CPU-bound or other blocking function in
+      - Run a :term:`CPU-bound` or other blocking function in
         a :mod:`concurrent.futures` executor.
 
     * - :meth:`loop.set_default_executor`
