@@ -7,6 +7,7 @@ Programming FAQ
 .. only:: html
 
    .. contents::
+      :local:
 
 General questions
 =================
@@ -1038,7 +1039,7 @@ A raw string ending with an odd number of backslashes will escape the string's q
      File "<stdin>", line 1
        r'C:\this\will\not\work\'
        ^
-   SyntaxError: unterminated string literal (detected at line 1)
+   SyntaxError: unterminated string literal (detected at line 1); perhaps you escaped the end quote?
 
 There are several workarounds for this. One is to use regular strings and double
 the backslashes::
@@ -1197,8 +1198,7 @@ Use the :func:`reversed` built-in function::
    for x in reversed(sequence):
        ...  # do something with x ...
 
-This won't touch your original sequence, but build a new copy with reversed
-order to iterate over.
+This returns a reverse iterator without modifying your original sequence.
 
 
 How do you remove duplicates from a list?
@@ -1641,8 +1641,8 @@ Use the built-in :func:`super` function::
 
 In the example, :func:`super` will automatically determine the instance from
 which it was called (the ``self`` value), look up the :term:`method resolution
-order` (MRO) with ``type(self).__mro__``, and return the next in line after
-``Derived`` in the MRO: ``Base``.
+order` (MRO) with ``type(self).__mro__``, and return a proxy that searches for
+methods starting with the next class after ``Derived`` in the MRO: ``Base``.
 
 
 How can I organize my code to make it easier to change the base class?
@@ -1685,7 +1685,7 @@ C)`` holds, unless overridden by ``c`` itself or by some class on the base-class
 search path from ``c.__class__`` back to ``C``.
 
 Caution: within a method of C, an assignment like ``self.count = 42`` creates a
-new and unrelated instance named "count" in ``self``'s own dict.  Rebinding of a
+new and unrelated attribute named "count" in ``self``'s own dict.  Rebinding of a
 class-static data name must always specify the class whether inside a method or
 not::
 
@@ -1836,26 +1836,18 @@ Why does the result of ``id()`` appear to be not unique?
 --------------------------------------------------------
 
 The :func:`id` builtin returns an integer that is guaranteed to be unique during
-the lifetime of the object.  Since in CPython, this is the object's memory
-address, it happens frequently that after an object is deleted from memory, the
-next freshly created object is allocated at the same position in memory.  This
-is illustrated by this example:
+the lifetime of the object.  In CPython, this is the object's memory address.
+The first temporary list below can be freed before the second is created,
+so CPython may reuse its address:
 
->>> id(1000) # doctest: +SKIP
-13901272
->>> id(2000) # doctest: +SKIP
-13901272
+>>> id([1]) == id([2])  # doctest: +SKIP
+True
 
-The two ids belong to different integer objects that are created before, and
-deleted immediately after execution of the ``id()`` call.  To be sure that
-objects whose id you want to examine are still alive, create another reference
-to the object:
+If you keep both lists alive, their IDs must differ:
 
->>> a = 1000; b = 2000
->>> id(a) # doctest: +SKIP
-13901272
->>> id(b) # doctest: +SKIP
-13891296
+>>> a, b = [1], [2]
+>>> id(a) == id(b)
+False
 
 
 .. _faq-identity-with-is:
@@ -2053,30 +2045,6 @@ The above example assumes that the *station_id* never changes.  If the
 relevant instance attributes are mutable, the ``cached_property`` approach
 can't be made to work because it cannot detect changes to the
 attributes.
-
-To make the ``lru_cache`` approach work when the *station_id* is mutable,
-the class needs to define the :meth:`~object.__eq__` and :meth:`~object.__hash__`
-methods so that the cache can detect relevant attribute updates::
-
-    class Weather:
-        "Example with a mutable station identifier"
-
-        def __init__(self, station_id):
-            self.station_id = station_id
-
-        def change_station(self, station_id):
-            self.station_id = station_id
-
-        def __eq__(self, other):
-            return self.station_id == other.station_id
-
-        def __hash__(self):
-            return hash(self.station_id)
-
-        @lru_cache(maxsize=20)
-        def historic_rainfall(self, date, units='cm'):
-            'Rainfall on a given date'
-            # Depends on the station_id, date, and units.
 
 
 Modules

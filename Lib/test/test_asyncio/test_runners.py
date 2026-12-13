@@ -271,6 +271,20 @@ class RunTests(BaseTest):
 
         asyncio.run(main(), loop_factory=asyncio.EventLoop)
 
+    def test_default_task_factory(self):
+        async def main():
+            factory = asyncio.get_running_loop().get_task_factory()
+            self.assertIsNone(factory)
+
+        asyncio.run(main())
+
+    def test_eager_task_factory(self):
+        async def main():
+            factory = asyncio.get_running_loop().get_task_factory()
+            self.assertIs(factory, asyncio.eager_task_factory)
+
+        asyncio.run(main(), eager_tasks=True)
+
 
 class RunnerTests(BaseTest):
 
@@ -461,6 +475,18 @@ class RunnerTests(BaseTest):
             with self.assertRaises(asyncio.CancelledError):
                 runner.run(coro())
 
+    def test_interrupt_after_main_task_done(self):
+        async def coro():
+            nonlocal task
+            task = asyncio.create_task(asyncio.Event().wait())
+            asyncio.get_running_loop().call_soon(interrupt_self)
+
+        task = None
+        with asyncio.Runner(loop_factory=self.new_loop) as runner:
+            with self.assertRaises(KeyboardInterrupt):
+                runner.run(coro())
+        self.assertTrue(task.cancelled())
+
     def test_signal_install_not_supported_ok(self):
         # signal.signal() can throw if the "main thread" doesn't have signals enabled
         assert threading.current_thread() is threading.main_thread()
@@ -512,6 +538,22 @@ class RunnerTests(BaseTest):
             result = runner.run(coro())
 
         self.assertEqual(0, result.repr_count)
+
+    def test_default_task_factory(self):
+        async def main():
+            factory = asyncio.get_running_loop().get_task_factory()
+            self.assertIsNone(factory)
+
+        with asyncio.Runner() as runner:
+            runner.run(main())
+
+    def test_eager_task_factory(self):
+        async def main():
+            factory = asyncio.get_running_loop().get_task_factory()
+            self.assertIs(factory, asyncio.eager_task_factory)
+
+        with asyncio.Runner(eager_tasks=True) as runner:
+            runner.run(main())
 
 
 if __name__ == '__main__':
