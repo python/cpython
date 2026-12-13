@@ -559,7 +559,8 @@ _PyTokenizer_RetainedSource(const struct tok_state *tok)
     if (tok->reader->kind == _PYTOK_READER_PREPARED) {
         return _PyTok_SourceData(&tok->source);
     }
-    if (tok->reader->kind == _PYTOK_READER_INTERACTIVE) {
+    if (tok->reader->kind == _PYTOK_READER_INTERACTIVE ||
+        (tok->reader->kind == _PYTOK_READER_FILE && tok->reader->fp == stdin)) {
         return tok->source.bytes;
     }
     return NULL;
@@ -607,7 +608,7 @@ _PyTok_ReaderUnderflow(struct tok_state *tok)
     _PyTok_Reader *reader = tok->reader;
     _PyTok_ReaderKind kind = reader->kind;
     int prepared = kind == _PYTOK_READER_PREPARED;
-    int streaming = reader_is_streaming(kind);
+    int streaming = reader_is_streaming(kind) && reader->fp != stdin;
     int reset_buffer = tok->start < 0 &&
         _PyLexer_CurrentFTString(tok) == NULL;
 
