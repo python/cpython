@@ -739,8 +739,13 @@ Functions
    *prefix* is a namespace prefix.  *uri* is a namespace uri.  Tags and
    attributes in this namespace will be serialized with the given prefix, if at
    all possible.
+   :exc:`ValueError` is raised if *prefix* is invalid or reserved
+   (``ns`` followed by digits is reserved for the serializer).
 
    .. versionadded:: 3.2
+
+   .. versionchanged:: next
+      Invalid and reserved prefixes are now rejected.
 
 
 .. function:: SubElement(parent, tag, /, attrib={}, **extra)
@@ -857,7 +862,8 @@ Here's an example that demonstrates use of the XInclude module. To include an XM
 
 By default, the **href** attribute is treated as a file name. You can use custom loaders to override this behaviour. Also note that the standard helper does not support XPointer syntax.
 
-To process this file, load it as usual, and pass the root element to the :mod:`!xml.etree.ElementTree` module:
+To process this file, load it as usual, and pass the root element to the
+:mod:`xml.etree.ElementInclude` module:
 
 .. code-block:: python
 

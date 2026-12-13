@@ -1324,6 +1324,11 @@ class ElementTreeTest(unittest.TestCase):
             ET.fromstring('<r>%s<</r>' % ('x' * size))
         self.assertEqual(cm.exception.position, (1, size + 4))
 
+    def test_parse_error_msg_is_string(self):
+        with self.assertRaises(ET.ParseError) as cm:
+            ET.XML("<")
+        self.assertIsInstance(cm.exception.msg, str)
+        self.assertEqual(cm.exception.msg, "unclosed token: line 1, column 0")
 
     @support.subTests('sample,exception', [
         (b'<x> \xa1</x>', UnicodeDecodeError),  # crashed
@@ -2848,6 +2853,36 @@ class BugsTest(unittest.TestCase):
         self.assertEqual(ET.tostring(e),
             b'<dc:title xmlns:dc="http://purl.org/dc/elements/1.1/" />')
 
+    def test_register_namespace_invalid(self):
+        # gh-157518
+        xml_ns = 'http://www.w3.org/XML/1998/namespace'
+        xmlns_ns = 'http://www.w3.org/2000/xmlns/'
+        nsmap = ET.register_namespace._namespace_map
+        saved = dict(nsmap)
+        for prefix, uri in [
+            ('ns0', 'u'), ('ns12', 'u'),
+            ('xml', 'u'), ('foo', xml_ns),
+            ('xmlns', 'u'), ('foo', xmlns_ns),
+            ('a:b', 'u'), ('1', 'u'), ('a b', 'u'), ('a\xa0b', 'u'),
+        ]:
+            with self.subTest(prefix=prefix, uri=uri):
+                with self.assertRaises(ValueError):
+                    ET.register_namespace(prefix, uri)
+                # the registry is not changed
+                self.assertEqual(nsmap, saved)
+        for prefix, uri in [(1, 'u'), (b'a', 'u'), ('a', 1), ('a', None)]:
+            with self.subTest(prefix=prefix, uri=uri):
+                with self.assertRaises(TypeError):
+                    ET.register_namespace(prefix, uri)
+        # the xml prefix can be registered for its namespace
+        ET.register_namespace('xml', xml_ns)
+        self.assertEqual(ET.register_namespace._namespace_map[xml_ns], 'xml')
+        # non-ASCII names are valid
+        self.addCleanup(ET.register_namespace._namespace_map.pop, 'u', None)
+        ET.register_namespace('\xe9', 'u')
+        self.assertEqual(ET.tostring(ET.Element('{u}a'), encoding='unicode'),
+                         '<\xe9:a xmlns:\xe9="u" />')
+
     def test_bug_200709_element_comment(self):
         # Not sure if this can be fixed, really (since the serializer needs
         # ET.Comment, not cET.comment).
@@ -3021,6 +3056,10 @@ class BugsTest(unittest.TestCase):
 
 
 class BasicElementTest(ElementTestCase, unittest.TestCase):
+
+    def test_extra_keys_must_be_strings(self):
+        with self.assertRaisesRegex(TypeError, "keywords must be strings"):
+            ET.Element("tag", **{ET.QName("key"): "value"})
 
     def test___init__(self):
         tag = "foo"
@@ -4064,6 +4103,19 @@ class ElementFindTest(unittest.TestCase):
         with self.assertRaisesRegex(SyntaxError, 'cannot use absolute path'):
             e.findall('/tag')
 
+    def test_find_invalid_path(self):
+        e = ET.XML(SAMPLE_XML)
+        paths = ('@', './x=y', './(', './)', './]', './!=', './::',
+                 './()', "./'tag'", './"tag"', 'tag/@')
+        for obj in (e, ET.ElementTree(e)):
+            for method in ('find', 'findall', 'findtext', 'iterfind'):
+                for path in paths:
+                    with self.subTest(type=type(obj).__name__,
+                                      method=method, path=path):
+                        self.assertRaisesRegex(
+                            SyntaxError, '^invalid path$',
+                            getattr(obj, method), path)
+
     def test_find_through_ElementTree(self):
         e = ET.XML(SAMPLE_XML)
         self.assertEqual(ET.ElementTree(e).find('tag').tag, 'tag')
@@ -4134,6 +4186,55 @@ class ElementIterTest(unittest.TestCase):
         self.assertEqual(list(e.iter('root')), [e])
         self.assertEqual(''.join(pi.itertext()), '')
         self.assertEqual(list(pi.iter()), [pi])
+
+    def test_itertext_qname_tag(self):
+        # gh-161809: elements with a QName tag are not comments or
+        # processing instructions, so their text must not be skipped.
+        ns = 'http://example.com/ns'
+        root = ET.Element(ET.QName(ns, 'doc'))
+        root.text = 'hello '
+        b = ET.SubElement(root, 'b')
+        b.text = 'world'
+        b.tail = '!'
+        i = ET.SubElement(root, ET.QName(ns, 'i'))
+        i.text = 'QTEXT'
+        i.tail = '?'
+        self.assertEqual(list(root.itertext()),
+                         ['hello ', 'world', '!', 'QTEXT', '?'])
+        self.assertEqual(list(i.itertext()), ['QTEXT'])
+        self.assertEqual(ET.tostring(root, encoding='unicode', method='text'),
+                         'hello world!QTEXT?')
+
+        # Comments and processing instructions are still skipped.
+        root.append(ET.Comment('comment'))
+        root.append(ET.PI('target', 'data'))
+        self.assertEqual(list(root.itertext()),
+                         ['hello ', 'world', '!', 'QTEXT', '?'])
+
+    def test_itertext_custom_factories(self):
+        # Elements made by custom comment/PI factories use a callable tag
+        # and must be skipped like regular comments and PIs.
+        def my_comment(text):
+            e = ET.Element(my_comment)
+            e.text = text
+            return e
+
+        def my_pi(target, text=None):
+            e = ET.Element(my_pi)
+            e.text = target
+            return e
+
+        tb = ET.TreeBuilder(insert_comments=True, insert_pis=True,
+                            comment_factory=my_comment, pi_factory=my_pi)
+        tb.start('a', {})
+        tb.data('x')
+        tb.comment('c')
+        tb.data('y')
+        tb.pi('target', 'data')
+        tb.data('z')
+        tb.end('a')
+        root = tb.close()
+        self.assertEqual(list(root.itertext()), ['x', 'y', 'z'])
 
     def test_corners(self):
         # single root, no subelements

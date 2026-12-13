@@ -335,6 +335,55 @@ class BaseTaskTests:
 
         self.loop.run_until_complete(runner())
 
+    def test_print_stack_exception_lineno(self):
+        # gh-161166
+        async def coro():
+            try:
+                1 / 0
+            finally:
+                cleaned = True
+
+        task = self.new_task(self.loop, coro())
+        test_utils.run_briefly(self.loop)
+        task.exception()
+        file = io.StringIO()
+        task.print_stack(file=file)
+        self.assertIn('    1 / 0\n', file.getvalue())
+
+    def test_get_stack_async_generator(self):
+        # gh-161178
+        async def gen():
+            try:
+                yield
+            except ValueError:
+                pass
+            finally:
+                await asyncio.sleep(0)
+            yield
+
+        async def runner(method, args):
+            agen = gen()
+            await anext(agen)
+            task = self.new_task(self.loop, getattr(agen, method)(*args))
+            await asyncio.sleep(0)
+            frame = agen.ag_frame
+            stack = task.get_stack()
+            await task
+            try:
+                self.assertEqual(stack, [frame])
+                self.assertEqual(task.get_stack(), [])
+            finally:
+                await agen.aclose()
+
+        for method, args in (
+            ('__anext__', ()),
+            ('asend', (None,)),
+            ('athrow', (ValueError(),)),
+            ('aclose', ()),
+        ):
+            with self.subTest(method=method):
+                self.loop.run_until_complete(runner(method, args))
+
     def test_task_repr(self):
         self.loop.set_debug(False)
 
@@ -1276,6 +1325,18 @@ class BaseTaskTests:
                                return_when=asyncio.FIRST_COMPLETED)
             self.assertFalse(immortal._asyncio_awaited_by)
             immortal.cancel()
+
+        self.loop.run_until_complete(self.new_task(self.loop, coro()))
+
+    def test_gather_invalid_arg_does_not_add_awaited_by(self):
+        async def coro():
+            task = self.new_task(self.loop, asyncio.sleep(0))
+            try:
+                with self.assertRaises(TypeError):
+                    asyncio.gather(task, None)
+                self.assertFalse(task._asyncio_awaited_by)
+            finally:
+                await task
 
         self.loop.run_until_complete(self.new_task(self.loop, coro()))
 
@@ -2492,6 +2553,29 @@ class BaseTaskTests:
         with self.assertRaises(TypeError):
             self.loop.run_until_complete(try_async_iterator(coro))
         coro.close()
+
+    def test_as_completed_nan_timeout(self):
+        fut = self.new_future(self.loop)
+        coro = coroutine_function()
+        with self.assertRaisesRegex(ValueError, "NaN"):
+            asyncio.as_completed([fut, coro], timeout=float("nan"))
+        # Nothing was scheduled: no task wraps the coroutine, and the
+        # future has no callback to an iterator that was never created.
+        self.assertEqual(asyncio.all_tasks(self.loop), set())
+        self.assertFalse(fut._callbacks)
+        coro.close()
+
+    def test_wait_nan_timeout(self):
+        def gen():
+            yield
+            yield 0  # The test loop records the rejected NaN timer too.
+
+        loop = self.new_test_loop(gen)
+        fut = self.new_future(loop)
+        with self.assertRaisesRegex(ValueError, "NaN"):
+            loop.run_until_complete(
+                asyncio.wait([fut], timeout=float("nan")))
+        self.assertFalse(fut._callbacks)
 
     def test_wait_invalid_args(self):
         fut = self.new_future(self.loop)

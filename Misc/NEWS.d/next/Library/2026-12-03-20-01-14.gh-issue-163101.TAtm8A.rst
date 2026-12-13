@@ -1,0 +1,15 @@
+Raise :exc:`ValueError` if a timeout or delay passed to :mod:`asyncio` is a
+NaN, matching :func:`asyncio.sleep`. This covers :func:`asyncio.timeout`,
+:func:`asyncio.timeout_at`, :class:`asyncio.Timeout`,
+:meth:`asyncio.Timeout.reschedule`, :func:`asyncio.wait_for`,
+:func:`asyncio.wait`, :func:`asyncio.as_completed`,
+:meth:`loop.call_at() <asyncio.loop.call_at>`,
+:meth:`loop.call_later() <asyncio.loop.call_later>`,
+:meth:`loop.shutdown_default_executor()
+<asyncio.loop.shutdown_default_executor>` and the *happy_eyeballs_delay*
+parameter. Previously a NaN made the event loop fail later, far from the
+call that passed it. An *ssl_handshake_timeout* or *ssl_shutdown_timeout*
+that is not a positive number, NaN included, is now rejected when
+:meth:`loop.create_connection() <asyncio.loop.create_connection>`,
+:meth:`loop.create_server() <asyncio.loop.create_server>` and the other
+methods that take it are called, rather than when a connection is made.

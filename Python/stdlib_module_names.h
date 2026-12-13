@@ -68,7 +68,6 @@ static const char* _Py_stdlib_module_names[] = {
 "_pybuiltins",
 "_pydatetime",
 "_pydecimal",
-"_pyio",
 "_pylong",
 "_pyrepl",
 "_queue",

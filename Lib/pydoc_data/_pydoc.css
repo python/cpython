@@ -128,7 +128,7 @@ section section {
     max-width: 50em;
 }
 
-pre.topic, pre.keyword, pre.repl {
+pre.topic, pre.keyword, pre.symbol, pre.repl {
     background-color: var(--block-background-color);
     border: 1px solid var(--block-border-color);
     border-radius: 3px;
