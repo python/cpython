@@ -8,9 +8,6 @@ typedef PyObject *(*wrapperfunc)(PyObject *self, PyObject *args,
 typedef PyObject *(*wrapperfunc_kwds)(PyObject *self, PyObject *args,
                                       void *wrapped, PyObject *kwds);
 
-typedef PyObject *(*Py_wrapperfunc_fast)(PyObject *self, PyObject *const *args,
-                                         Py_ssize_t nargs, void *wrapped);
-
 struct wrapperbase {
     const char *name;
     int offset;
@@ -19,12 +16,12 @@ struct wrapperbase {
     const char *doc;
     int flags;
     PyObject *name_strobj;
-    /* wrapper taking an array, used instead of it when set */
-    Py_wrapperfunc_fast fast;
 };
 
-/* Flags for above struct */
+/* Flags for above struct.  Unknown flags mean wrapper has an unknown
+   signature: don't call it. */
 #define PyWrapperFlag_KEYWORDS 1 /* wrapper function takes keyword args */
+#define PyWrapperFlag_VECTORCALL 2 /* wrapper is a vectorcallfunc */
 
 /* Various kinds of descriptor objects */
 
@@ -33,7 +30,6 @@ typedef struct {
     PyTypeObject *d_type;
     PyObject *d_name;
     PyObject *d_qualname;
-    vectorcallfunc vectorcall;
 } PyDescrObject;
 
 #define PyDescr_COMMON PyDescrObject d_common
@@ -44,6 +40,7 @@ typedef struct {
 typedef struct {
     PyDescr_COMMON;
     PyMethodDef *d_method;
+    vectorcallfunc vectorcall;
 } PyMethodDescrObject;
 
 typedef struct {
@@ -60,6 +57,7 @@ typedef struct {
     PyDescr_COMMON;
     struct wrapperbase *d_base;
     void *d_wrapped; /* This can be any function pointer */
+    vectorcallfunc vectorcall;
 } PyWrapperDescrObject;
 
 PyAPI_FUNC(PyObject *) PyDescr_NewWrapper(PyTypeObject *,

@@ -259,10 +259,44 @@ _testcapi_has_vectorcall_flag_impl(PyObject *module, PyTypeObject *type)
     return PyType_HasFeature(type, Py_TPFLAGS_HAVE_VECTORCALL);
 }
 
+static PyObject *
+call_wrapped(PyObject *callable, PyObject *const *args, size_t nargsf,
+             PyObject *kwnames)
+{
+    PyObject *func = ((PyWrapperDescrObject *)callable)->d_wrapped;
+    return PyObject_Vectorcall(func, args, nargsf, kwnames);
+}
+
+static const struct wrapperbase vectorcall_wrapperbases[] = {
+    {"f", 0, NULL, (wrapperfunc)(void(*)(void))call_wrapped, NULL,
+     PyWrapperFlag_VECTORCALL},
+    {"f", 0, NULL, (wrapperfunc)(void(*)(void))call_wrapped, NULL,
+     PyWrapperFlag_VECTORCALL | PyWrapperFlag_KEYWORDS},
+    {"f", 0, NULL, NULL, NULL, 4},
+};
+
+static PyObject *
+vectorcall_wrapper_descr(PyObject *module, PyObject *args)
+{
+    Py_ssize_t i;
+    PyObject *func;
+    PyTypeObject *type = &PyList_Type;
+    if (!PyArg_ParseTuple(args, "nO|O!", &i, &func, &PyType_Type, &type)) {
+        return NULL;
+    }
+    if (i < 0 || i >= (Py_ssize_t)Py_ARRAY_LENGTH(vectorcall_wrapperbases)) {
+        PyErr_SetString(PyExc_IndexError, "no such wrapperbase");
+        return NULL;
+    }
+    return PyDescr_NewWrapper(
+        type, (struct wrapperbase *)&vectorcall_wrapperbases[i], func);
+}
+
 static PyMethodDef TestMethods[] = {
     _TESTCAPI_PYOBJECT_FASTCALLDICT_METHODDEF
     _TESTCAPI_PYOBJECT_VECTORCALL_METHODDEF
     {"function_setvectorcall", function_setvectorcall, METH_O},
+    {"vectorcall_wrapper_descr", vectorcall_wrapper_descr, METH_VARARGS},
     _TESTCAPI_PYVECTORCALL_CALL_METHODDEF
     _TESTCAPI_MAKE_VECTORCALL_CLASS_METHODDEF
     _TESTCAPI_HAS_VECTORCALL_FLAG_METHODDEF

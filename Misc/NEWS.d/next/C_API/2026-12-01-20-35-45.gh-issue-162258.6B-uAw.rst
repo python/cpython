@@ -1,3 +1,3 @@
-Add :ref:`vectorcall` and :c:macro:`METH_FASTCALL` slots to descriptor objects
-that should be used when call protocol overhead is a substantial portion of
-descriptor runtime.
+Add :c:macro:`PyWrapperFlag_VECTORCALL`: a :c:struct:`wrapperbase` with this
+flag has a :c:type:`vectorcallfunc` as its ``wrapper``.
+:c:func:`PyDescr_NewWrapper` now raises :exc:`SystemError` for unknown flags.

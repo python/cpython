@@ -1,0 +1,3 @@
+Calling a slot wrapper such as ``list.__len__`` with no arguments, a wrong
+*self* type or unexpected keyword arguments now raises :exc:`TypeError` with
+the same messages as other builtin methods.

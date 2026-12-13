@@ -1762,19 +1762,19 @@ class SizeofTest(unittest.TestCase):
         # complex
         check(complex(0,1), size('2d'))
         # method_descriptor (descriptor object)
-        check(str.lower, size('4PP'))
+        check(str.lower, size('3PPP'))
         # classmethod_descriptor (descriptor object)
         # XXX
         # member_descriptor (descriptor object)
         import datetime
-        check(datetime.timedelta.days, size('4PP'))
+        check(datetime.timedelta.days, size('3PP'))
         # getset_descriptor (descriptor object)
         import collections
-        check(collections.defaultdict.default_factory, size('4PP'))
+        check(collections.defaultdict.default_factory, size('3PP'))
         # wrapper_descriptor (descriptor object)
-        check(int.__add__, size('4P2P'))
+        check(int.__add__, size('3P3P'))
         # method-wrapper (descriptor object)
-        check({}.__iter__, size('2P'))
+        check({}.__iter__, size('3P'))
         # empty dict
         check({}, size('nQ2P'))
         # dict (string key)

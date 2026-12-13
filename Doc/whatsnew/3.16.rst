@@ -1707,6 +1707,14 @@ Porting to Python 3.16
   but rather leaves it unchanged.
   (Contributed by Sergey B Kirpichev in :gh:`155526`.)
 
+* ``wrapperbase.wrapper`` can now be a :c:type:`vectorcallfunc`,
+  marked by the new :c:macro:`PyWrapperFlag_VECTORCALL` flag.  Code calling
+  ``wrapperbase.wrapper`` directly must check ``wrapperbase.flags``
+  and not call it if they contain an unknown flag.
+  :c:func:`PyDescr_NewWrapper` now raises :exc:`SystemError` for unknown
+  flags.
+  (Contributed by Cody Maloney in :gh:`162258`.)
+
 Deprecated C APIs
 -----------------
 
