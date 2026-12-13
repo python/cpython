@@ -1961,8 +1961,42 @@ dequeiter_dealloc(PyObject *dio)
     Py_DECREF(tp);
 }
 
+// Both iterator slots lock the iterator and its deque. The iterator's deque
+// reference is stable while the iterator is in use.
+/*[clinic input]
+class _collections._deque_iterator "dequeiterobject *" "clinic_state()->dequeiter_type"
+class _collections._deque_reverse_iterator "dequeiterobject *" "clinic_state()->dequereviter_type"
+output push
+# The wrappers use the dequeiterobject definition above.
+output everything block
+
+@critical_section it dequeiterobject_CAST(it)->deque
+_collections._deque_iterator.__next__ as dequeiter_next
+
+    it: self(type="dequeiterobject *")
+[clinic start generated code]*/
+
 static PyObject *
-dequeiter_next_lock_held(dequeiterobject *it, dequeobject *deque)
+dequeiter_next_impl(dequeiterobject *it);
+
+static PyObject *
+dequeiter_next(PyObject *it);
+
+static PyObject *
+dequeiter_next(PyObject *it)
+{
+    PyObject *return_value = NULL;
+
+    Py_BEGIN_CRITICAL_SECTION2(it, dequeiterobject_CAST(it)->deque);
+    return_value = dequeiter_next_impl((dequeiterobject *)it);
+    Py_END_CRITICAL_SECTION2();
+
+    return return_value;
+}
+
+static PyObject *
+dequeiter_next_impl(dequeiterobject *it)
+/*[clinic end generated code: output=abeb3b0c9cbca9d9 input=5ef4daba8b3abe98]*/
 {
     PyObject *item;
 
@@ -1986,21 +2020,6 @@ dequeiter_next_lock_held(dequeiterobject *it, dequeobject *deque)
         it->index = 0;
     }
     return Py_NewRef(item);
-}
-
-static PyObject *
-dequeiter_next(PyObject *op)
-{
-    PyObject *result;
-    dequeiterobject *it = dequeiterobject_CAST(op);
-    // It's safe to access it->deque without holding the per-object lock for it
-    // here; it->deque is only assigned during construction of it.
-    dequeobject *deque = it->deque;
-    Py_BEGIN_CRITICAL_SECTION2(it, deque);
-    result = dequeiter_next_lock_held(it, deque);
-    Py_END_CRITICAL_SECTION2();
-
-    return result;
 }
 
 static PyObject *
@@ -2112,8 +2131,34 @@ deque_reviter(dequeobject *deque)
     return (PyObject *)it;
 }
 
+/*[clinic input]
+@critical_section it dequeiterobject_CAST(it)->deque
+_collections._deque_reverse_iterator.__next__ as dequereviter_next
+
+    it: self(type="dequeiterobject *")
+[clinic start generated code]*/
+
 static PyObject *
-dequereviter_next_lock_held(dequeiterobject *it, dequeobject *deque)
+dequereviter_next_impl(dequeiterobject *it);
+
+static PyObject *
+dequereviter_next(PyObject *it);
+
+static PyObject *
+dequereviter_next(PyObject *it)
+{
+    PyObject *return_value = NULL;
+
+    Py_BEGIN_CRITICAL_SECTION2(it, dequeiterobject_CAST(it)->deque);
+    return_value = dequereviter_next_impl((dequeiterobject *)it);
+    Py_END_CRITICAL_SECTION2();
+
+    return return_value;
+}
+
+static PyObject *
+dequereviter_next_impl(dequeiterobject *it)
+/*[clinic end generated code: output=c5e10e76ed1c3061 input=c01e5821e8240afb]*/
 {
     PyObject *item;
     if (it->counter == 0)
@@ -2139,19 +2184,10 @@ dequereviter_next_lock_held(dequeiterobject *it, dequeobject *deque)
     return Py_NewRef(item);
 }
 
-static PyObject *
-dequereviter_next(PyObject *self)
-{
-    PyObject *item;
-    dequeiterobject *it = dequeiterobject_CAST(self);
-    // It's safe to access it->deque without holding the per-object lock for it
-    // here; it->deque is only assigned during construction of it.
-    dequeobject *deque = it->deque;
-    Py_BEGIN_CRITICAL_SECTION2(it, deque);
-    item = dequereviter_next_lock_held(it, deque);
-    Py_END_CRITICAL_SECTION2();
-    return item;
-}
+/*[clinic input]
+output pop
+[clinic start generated code]*/
+/*[clinic end generated code: output=da39a3ee5e6b4b0d input=e7c7c42daced52b0]*/
 
 static PyObject *
 dequereviter_new(PyTypeObject *type, PyObject *args, PyObject *kwds)
