@@ -1,3 +1,2 @@
-Fix crashes in the Tachyon sampling profiler when writing samples with
-invalid container types or tuple sizes. Patch by Maurycy
-Pawłowski-Wieroński.
+Fix crashes in the Tachyon sampling profiler when writing invalid samples in
+the binary output format. Patch by Maurycy Pawłowski-Wieroński.
