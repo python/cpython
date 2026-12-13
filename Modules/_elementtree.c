@@ -19,6 +19,7 @@
 #include "pycore_ceval.h"         // _Py_EnterRecursiveCall()
 #include "pycore_dict.h"          // _PyDict_CopyAsDict()
 #include "pycore_pyhash.h"        // _Py_HashSecret
+#include "pycore_runtime.h"       // _Py_ID()
 #include "pycore_tuple.h"         // _PyTuple_FromPair
 #include "pycore_weakref.h"       // FT_CLEAR_WEAKREFS()
 
@@ -377,7 +378,7 @@ static PyObject*
 get_attrib_from_keywords(PyObject *kwds)
 {
     PyObject *attrib;
-    if (PyDict_PopString(kwds, "attrib", &attrib) < 0) {
+    if (PyDict_Pop(kwds, &_Py_ID(attrib), &attrib) < 0) {
         return NULL;
     }
 
@@ -393,16 +394,16 @@ get_attrib_from_keywords(PyObject *kwds)
             return NULL;
         }
         Py_SETREF(attrib, _PyDict_CopyAsDict(attrib));
+        if (attrib == NULL) {
+            return NULL;
+        }
+        if (PyDict_Update(attrib, kwds) < 0) {
+            Py_DECREF(attrib);
+            return NULL;
+        }
+        return attrib;
     }
-    else {
-        attrib = PyDict_New();
-    }
-
-    if (attrib != NULL && PyDict_Update(attrib, kwds) < 0) {
-        Py_DECREF(attrib);
-        return NULL;
-    }
-    return attrib;
+    return PyDict_Copy(kwds);
 }
 
 /*[clinic input]
@@ -413,15 +414,37 @@ class _elementtree.XMLParser "XMLParserObject *" "clinic_state()->XMLParser_Type
 [clinic start generated code]*/
 /*[clinic end generated code: output=da39a3ee5e6b4b0d input=6c83ea832d2b0ef1]*/
 
-static int
-element_init(PyObject *self, PyObject *args, PyObject *kwds)
-{
-    PyObject *tag;
-    PyObject *attrib = NULL;
-    ElementObject *self_elem;
+/*[clinic input]
+@vectorcall
+@text_signature "(tag, /, attrib={}, **extra)"
+_elementtree.Element.__init__
 
-    if (!PyArg_ParseTuple(args, "O|O:Element", &tag, &attrib))
-        return -1;
+    tag: object
+    attrib: object(c_default="NULL") = {}
+    /
+    **extra as kwds: dict
+
+An XML element.
+
+This class is the reference implementation of the Element interface.
+
+An element's length is its number of subelements.  That means if you
+want to check if an element is truly empty, you should check BOTH
+its length AND its text attribute.
+
+*tag* is the element name.  *attrib* is an optional dictionary
+containing element attributes. *extra* are additional element
+attributes given as keyword arguments.
+
+Example form:
+    <tag attrib>text<child/>...</tag>tail
+[clinic start generated code]*/
+
+static int
+_elementtree_Element___init___impl(ElementObject *self, PyObject *tag,
+                                   PyObject *attrib, PyObject *kwds)
+/*[clinic end generated code: output=3f81773682edf81e input=58fd874d3a42aca3]*/
+{
     if (attrib != NULL && !PyAnyDict_Check(attrib)) {
         PyErr_Format(PyExc_TypeError,
                      "Element() argument 2 must be dict or frozendict, not %T",
@@ -447,10 +470,8 @@ element_init(PyObject *self, PyObject *args, PyObject *kwds)
             return -1;
     }
 
-    self_elem = (ElementObject *)self;
-
     if (attrib != NULL && !is_empty_dict(attrib)) {
-        if (create_extra(self_elem, attrib) < 0) {
+        if (create_extra(self, attrib) < 0) {
             Py_DECREF(attrib);
             return -1;
         }
@@ -460,10 +481,10 @@ element_init(PyObject *self, PyObject *args, PyObject *kwds)
     Py_XDECREF(attrib);
 
     /* Replace the objects already pointed to by tag, text and tail. */
-    Py_XSETREF(self_elem->tag, Py_NewRef(tag));
+    Py_XSETREF(self->tag, Py_NewRef(tag));
 
-    _set_joined_ptr(&self_elem->text, Py_NewRef(Py_None));
-    _set_joined_ptr(&self_elem->tail, Py_NewRef(Py_None));
+    _set_joined_ptr(&self->text, Py_NewRef(Py_None));
+    _set_joined_ptr(&self->tail, Py_NewRef(Py_None));
 
     return 0;
 }
@@ -640,11 +661,11 @@ _elementtree_SubElement_impl(PyObject *module, PyObject *parent,
         attrib = PyDict_Copy(attrib);
         if (!attrib)
             return NULL;
-        if (PyDict_Update(attrib, extra) < 0) {
+        if (extra && PyDict_Update(attrib, extra) < 0) {
             Py_DECREF(attrib);
             return NULL;
         }
-    } else if (PyDict_GET_SIZE(extra)) {
+    } else if (extra && PyDict_GET_SIZE(extra)) {
         /* have keyword args */
         attrib = get_attrib_from_keywords(extra);
         if (!attrib)
@@ -1497,11 +1518,13 @@ _elementtree_Element_get_impl(ElementObject *self, PyObject *key,
 {
     if (self->extra && self->extra->attrib) {
         PyObject *attrib = Py_NewRef(self->extra->attrib);
-        PyObject *value = Py_XNewRef(PyDict_GetItemWithError(attrib, key));
-        Py_DECREF(attrib);
-        if (value != NULL || PyErr_Occurred()) {
+        PyObject *value;
+        if (PyDict_GetItemRef(attrib, key, &value) != 0) {
+            Py_DECREF(attrib);
+            // The key exists or an error occurred
             return value;
         }
+        Py_DECREF(attrib);
     }
 
     return Py_NewRef(default_value);
@@ -2389,7 +2412,9 @@ elementiter_next(PyObject *op)
         if (it->sought_tag == Py_None)
             return (PyObject *)elem;
 
-        rc = PyObject_RichCompareBool(elem->tag, it->sought_tag, Py_EQ);
+        PyObject *tag = Py_NewRef(elem->tag);
+        rc = PyObject_RichCompareBool(tag, it->sought_tag, Py_EQ);
+        Py_DECREF(tag);
         if (rc > 0)
             return (PyObject *)elem;
 
@@ -3177,56 +3202,58 @@ makeuniversal(XMLParserObject* self, const char* string)
     if (!key)
         return NULL;
 
-    value = Py_XNewRef(PyDict_GetItemWithError(self->names, key));
+    if (PyDict_GetItemRef(self->names, key, &value) != 0) {
+        // The key exists or an error occurred
+        Py_DECREF(key);
+        return value;
+    }
 
-    if (value == NULL && !PyErr_Occurred()) {
-        /* new name.  convert to universal name, and decode as
-           necessary */
+    /* new name.  convert to universal name, and decode as
+       necessary */
 
-        PyObject* tag;
-        Py_ssize_t i;
+    PyObject* tag;
+    Py_ssize_t i;
 
-        /* look for namespace separator */
-        for (i = 0; i < size; i++)
-            if (string[i] == '}')
-                break;
-        if (i != size) {
-            /* convert to universal name */
-            PyBytesWriter *writer = PyBytesWriter_Create(1 + size);
-            if (writer == NULL) {
-                Py_DECREF(key);
-                return NULL;
-            }
-            char *p = PyBytesWriter_GetData(writer);
-            p[0] = '{';
-            memcpy(p+1, string, size);
-            size++;
-
-            tag = PyBytesWriter_Finish(writer);
-            if (tag == NULL) {
-                Py_DECREF(key);
-                return NULL;
-            }
-        } else {
-            /* plain name; use key as tag */
-            tag = Py_NewRef(key);
-        }
-
-        /* decode universal name */
-        const char *p = PyBytes_AS_STRING(tag);
-        value = PyUnicode_DecodeUTF8(p, size, "strict");
-        Py_DECREF(tag);
-        if (!value) {
+    /* look for namespace separator */
+    for (i = 0; i < size; i++)
+        if (string[i] == '}')
+            break;
+    if (i != size) {
+        /* convert to universal name */
+        PyBytesWriter *writer = PyBytesWriter_Create(1 + size);
+        if (writer == NULL) {
             Py_DECREF(key);
             return NULL;
         }
+        char *p = PyBytesWriter_GetData(writer);
+        p[0] = '{';
+        memcpy(p+1, string, size);
+        size++;
 
-        /* add to names dictionary */
-        if (PyDict_SetItem(self->names, key, value) < 0) {
+        tag = PyBytesWriter_Finish(writer);
+        if (tag == NULL) {
             Py_DECREF(key);
-            Py_DECREF(value);
             return NULL;
         }
+    } else {
+        /* plain name; use key as tag */
+        tag = Py_NewRef(key);
+    }
+
+    /* decode universal name */
+    const char *p = PyBytes_AS_STRING(tag);
+    value = PyUnicode_DecodeUTF8(p, size, "strict");
+    Py_DECREF(tag);
+    if (!value) {
+        Py_DECREF(key);
+        return NULL;
+    }
+
+    /* add to names dictionary */
+    if (PyDict_SetItem(self->names, key, value) < 0) {
+        Py_DECREF(key);
+        Py_DECREF(value);
+        return NULL;
     }
 
     Py_DECREF(key);
@@ -3304,7 +3331,11 @@ expat_default_handler(void *op, const XML_Char *data_in, int data_len)
     if (!key)
         return;
 
-    value = PyDict_GetItemWithError(self->entity, key);
+    if (PyDict_GetItemRef(self->entity, key, &value) < 0) {
+        Py_DECREF(key);
+        return;
+    }
+    Py_DECREF(key);
 
     elementtreestate *st = self->state;
     if (value) {
@@ -3316,8 +3347,10 @@ expat_default_handler(void *op, const XML_Char *data_in, int data_len)
             res = PyObject_CallOneArg(self->handle_data, value);
         else
             res = NULL;
+        Py_DECREF(value);
         Py_XDECREF(res);
-    } else if (!PyErr_Occurred()) {
+    }
+    else {
         /* Report the first error, not the last */
         char message[128] = "undefined entity ";
         strncat(message, data_in, data_len < 100?data_len:100);
@@ -3329,8 +3362,6 @@ expat_default_handler(void *op, const XML_Char *data_in, int data_len)
             message
             );
     }
-
-    Py_DECREF(key);
 }
 
 /* Append (action, node) to the list of events of the pull parser. */
@@ -3767,7 +3798,6 @@ ignore_attribute_error(PyObject *value)
 }
 
 /*[clinic input]
-@permit_long_summary
 _elementtree.XMLParser.__init__
 
     *
@@ -3785,7 +3815,7 @@ file: http://www.iana.org/assignments/character-sets
 static int
 _elementtree_XMLParser___init___impl(XMLParserObject *self, PyObject *target,
                                      const char *encoding)
-/*[clinic end generated code: output=3ae45ec6cdf344e4 input=43dcd316382c80a2]*/
+/*[clinic end generated code: output=3ae45ec6cdf344e4 input=a77eb075d276d487]*/
 {
     self->entity = PyDict_New();
     if (!self->entity)
@@ -4278,6 +4308,9 @@ _elementtree_XMLParser__setevents_impl(XMLParserObject *self,
     if (events_to_report == Py_None) {
         /* default is "end" only */
         self->end_event_obj = PyUnicode_FromString("end");
+        if (self->end_event_obj == NULL) {
+            return NULL;
+        }
         Py_RETURN_NONE;
     }
 
@@ -4441,27 +4474,8 @@ static PyGetSetDef element_getsetlist[] = {
     {NULL},
 };
 
-PyDoc_STRVAR(element_doc,
-"Element(tag, attrib={}, **extra)\n"
-"--\n"
-"\n"
-"An XML element.\n"
-"\n"
-"This class is the reference implementation of the Element interface.\n"
-"\n"
-"An element's length is its number of subelements.  That means if you\n"
-"want to check if an element is truly empty, you should check BOTH\n"
-"its length AND its text attribute.\n"
-"\n"
-"*tag* is the element name.  *attrib* is an optional dictionary\n"
-"containing element attributes. *extra* are additional element\n"
-"attributes given as keyword arguments.\n"
-"\n"
-"Example form:\n"
-"    <tag attrib>text<child/>...</tag>tail");
-
 static PyType_Slot element_slots[] = {
-    {Py_tp_doc, (void *)element_doc},
+    {Py_tp_doc, (void *)_elementtree_Element___init____doc__},
     {Py_tp_dealloc, element_dealloc},
     {Py_tp_repr, element_repr},
     {Py_tp_getattro, PyObject_GenericGetAttr},
@@ -4470,7 +4484,8 @@ static PyType_Slot element_slots[] = {
     {Py_tp_methods, element_methods},
     {Py_tp_members, element_members},
     {Py_tp_getset, element_getsetlist},
-    {Py_tp_init, element_init},
+    {Py_tp_init, _elementtree_Element___init__},
+    {Py_tp_vectorcall, _elementtree_Element_vectorcall},
     {Py_tp_alloc, PyType_GenericAlloc},
     {Py_tp_new, element_new},
     {Py_sq_length, element_length},

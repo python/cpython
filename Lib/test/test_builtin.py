@@ -329,6 +329,29 @@ class BuiltinTest(ComplexesAreIdenticalMixin, unittest.TestCase):
                 with self.assertRaises(TypeError):
                     run_yielding_async_fn(f)
 
+    def test_frozenset_optimization_shared_set(self):
+        # gh-158490: frozenset({... for ...}) must not freeze a set that
+        # something else still references, here a trace function
+        kept = []
+        def tracer(frame, event, arg):
+            if event == 'return' and type(arg) is set:
+                kept.append(arg)
+            return tracer
+
+        class C:
+            x: frozenset({i for i in range(3)})
+
+        old_trace = sys.gettrace()
+        sys.settrace(tracer)
+        try:
+            fs = C.__annotations__['x']
+        finally:
+            sys.settrace(old_trace)
+        self.assertEqual(fs, frozenset({0, 1, 2}))
+        self.assertEqual(len(kept), 1)
+        self.assertIs(type(kept[0]), set)
+        self.assertIsNot(kept[0], fs)
+
     def test_ascii(self):
         self.assertEqual(ascii(''), '\'\'')
         self.assertEqual(ascii(0), '0')
@@ -1052,10 +1075,16 @@ class BuiltinTest(ComplexesAreIdenticalMixin, unittest.TestCase):
                                eval, code, ns)
 
     def test_exec_builtins_mapping_import(self):
+        # Globally enabled lazy imports do use different import hooks:
+        if sys.get_lazy_imports() == "all":
+            hook = "__lazy_import__"
+        else:
+            hook = "__import__"
+
         code = compile("import foo.bar", "test", "exec")
         ns = {'__builtins__': types.MappingProxyType({})}
-        self.assertRaisesRegex(ImportError, "__import__ not found", exec, code, ns)
-        ns = {'__builtins__': types.MappingProxyType({'__import__': lambda *args: args})}
+        self.assertRaisesRegex(ImportError, f"{hook} not found", exec, code, ns)
+        ns = {'__builtins__': types.MappingProxyType({hook: lambda *args: args})}
         exec(code, ns)
         self.assertEqual(ns['foo'], ('foo.bar', ns, ns, None, 0))
 
@@ -2251,6 +2280,31 @@ class BuiltinTest(ComplexesAreIdenticalMixin, unittest.TestCase):
                                          complex(2, -0.0))
         self.assertComplexesAreIdentical(sum([1.0, complex(1, -0.0)]),
                                          complex(2, -0.0))
+
+    def test_sum_float_subclass(self):
+        # gh-151060: the C fast-sum loop must not free a float subclass with
+        # the exact-float deallocator.  A generator keeps each item's only
+        # reference in sum(), so the specialized DECREF runs the deallocator.
+        class F(float):
+            count = 0
+            def __del__(self):
+                F.count += 1
+
+        self.assertEqual(sum((F(i) for i in range(5)), 1j), complex(10, 1))
+        self.assertEqual(F.count, 5)
+
+    def test_sum_int_subclass(self):
+        # gh-151060: likewise, the float and complex fast-sum loops must not
+        # free an int subclass with the exact-int deallocator.
+        class I(int):
+            count = 0
+            def __del__(self):
+                I.count += 1
+
+        self.assertEqual(sum((I(i) for i in range(5)), 1.0), 11.0)
+        self.assertEqual(I.count, 5)
+        self.assertEqual(sum((I(i) for i in range(5)), 1j), complex(10, 1))
+        self.assertEqual(I.count, 10)
 
     @requires_IEEE_754
     @skip_if_double_rounding
