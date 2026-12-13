@@ -2089,6 +2089,13 @@ success:
    string.  (Return value is non-shared so that callers can modify the
    returned value if necessary.) */
 
+static const char digit_pairs[201] =
+    "0001020304050607080910111213141516171819"
+    "2021222324252627282930313233343536373839"
+    "4041424344454647484950515253545556575859"
+    "6061626364656667686970717273747576777879"
+    "8081828384858687888990919293949596979899";
+
 static int
 long_to_decimal_string_internal(PyObject *aa,
                                 PyObject **p_output,
@@ -2241,17 +2248,29 @@ long_to_decimal_string_internal(PyObject *aa,
            _PyLong_DECIMAL_SHIFT digits each */                       \
         for (i=0; i < size - 1; i++) {                                \
             rem = pout[i];                                            \
-            for (j = 0; j < _PyLong_DECIMAL_SHIFT; j++) {             \
-                *--p = '0' + rem % 10;                                \
-                rem /= 10;                                            \
+            for (j = 0; j < _PyLong_DECIMAL_SHIFT / 2; j++) {         \
+                p -= 2;                                               \
+                memcpy(p, digit_pairs + 2 * (rem % 100), 2);          \
+                rem /= 100;                                           \
+            }                                                         \
+            if (_PyLong_DECIMAL_SHIFT % 2) {                          \
+                *--p = '0' + rem;                                     \
             }                                                         \
         }                                                             \
         /* pout[size-1]: always produce at least one decimal digit */ \
         rem = pout[i];                                                \
-        do {                                                          \
-            *--p = '0' + rem % 10;                                    \
-            rem /= 10;                                                \
-        } while (rem != 0);                                           \
+        while (rem >= 100) {                                          \
+            p -= 2;                                                   \
+            memcpy(p, digit_pairs + 2 * (rem % 100), 2);              \
+            rem /= 100;                                               \
+        }                                                             \
+        if (rem >= 10) {                                              \
+            p -= 2;                                                   \
+            memcpy(p, digit_pairs + 2 * rem, 2);                      \
+        }                                                             \
+        else {                                                        \
+            *--p = (char)('0' + rem);                                 \
+        }                                                             \
                                                                       \
         /* and sign */                                                \
         if (negative)                                                 \
@@ -2313,13 +2332,6 @@ long_to_decimal_string_internal(PyObject *aa,
     }
     return 0;
 }
-
-static const char digit_pairs[201] =
-    "0001020304050607080910111213141516171819"
-    "2021222324252627282930313233343536373839"
-    "4041424344454647484950515253545556575859"
-    "6061626364656667686970717273747576777879"
-    "8081828384858687888990919293949596979899";
 
 static inline char*
 format_longlong_impl(char *buffer, const size_t bufsize,
