@@ -784,6 +784,9 @@ class TestSysConfig(unittest.TestCase, VirtualEnvironmentMixin):
         # Keys dependent on Python being run from the prefix targetted when building (different on relocatable installs)
         if sysconfig._installation_is_relocated():
             ignore_keys |= {'prefix', 'exec_prefix', 'base', 'platbase', 'installed_base', 'installed_platbase', 'srcdir'}
+            if system_config_vars.get('RELOCATABLE') == 'yes':
+                # Paths inside the installation follow it.
+                json_config_vars = sysconfig._relocate_vars(json_config_vars)
 
         for key in ignore_keys:
             json_config_vars.pop(key, None)
@@ -811,6 +814,66 @@ class TestSysConfig(unittest.TestCase, VirtualEnvironmentMixin):
         self.assertEqual(config_vars['base'], sys.prefix)
         self.assertEqual(config_vars['exec_prefix'], sys.exec_prefix)
         self.assertEqual(config_vars['platbase'], sys.exec_prefix)
+
+    def test_relocate_vars(self):
+        prefix = os.path.normpath(sys.base_prefix)
+        relocated = sysconfig._relocate_vars({
+            'prefix': '/old',
+            'exec_prefix': '/old',
+            'LIBDIR': '/old/lib',
+            'INCLDIRSTOMAKE': '/old/include /old/include/python3',
+            'CONFIG_ARGS': "'--prefix=/old'",
+            'TZPATH': '/old-share/zoneinfo',
+            'SIZEOF_LONG': 8,
+        })
+        self.assertEqual(relocated, {
+            'prefix': prefix,
+            'exec_prefix': prefix,
+            'LIBDIR': f'{prefix}/lib',
+            'INCLDIRSTOMAKE': f'{prefix}/include {prefix}/include/python3',
+            'CONFIG_ARGS': "'--prefix=/old'",
+            'TZPATH': '/old-share/zoneinfo',
+            'SIZEOF_LONG': 8,
+        })
+
+    @unittest.skipUnless(os.name == 'posix', 'requires build-time data')
+    @requires_subprocess()
+    def test_relocate_vars_other_installation(self):
+        # Data loaded from another directory, as cross-compilation tools do.
+        data = {'RELOCATABLE': 'yes', 'prefix': '/old', 'exec_prefix': '/old',
+                'LIBDIR': '/old/lib'}
+        code = 'import sysconfig; print(sysconfig.get_config_var("LIBDIR"))'
+        with temp_dir() as tmpdir:
+            data_file = os.path.join(tmpdir, '_sysconfigdata_other.py')
+            with open(data_file, 'w') as f:
+                f.write(f'build_time_vars = {data!r}\n')
+            env = os.environ | {
+                '_PYTHON_SYSCONFIGDATA_PATH': tmpdir,
+                '_PYTHON_SYSCONFIGDATA_NAME': '_sysconfigdata_other',
+            }
+            out = subprocess.check_output([sys.executable, '-c', code],
+                                          env=env, text=True)
+        self.assertEqual(out.strip(), '/old/lib')
+
+    @unittest.skipIf(get_config_var('RELOCATABLE') != 'yes',
+                     'requires --enable-relocatable')
+    @unittest.skipIf(is_python_build(), 'requires an installed Python')
+    @skip_unless_symlink
+    @requires_subprocess()
+    def test_relocatable_config_vars(self):
+        # A symlink to the installation stands in for a moved copy.
+        code = ('import sysconfig; '
+                'print(*sysconfig.get_config_vars("LIBDIR", "INCLUDEPY"), '
+                'sep="\\n")')
+        with temp_dir() as tmpdir:
+            prefix = os.path.join(tmpdir, 'prefix')
+            os.symlink(sys.base_prefix, prefix)
+            python = os.path.join(
+                prefix, os.path.relpath(sys._base_executable, sys.base_prefix))
+            out = subprocess.check_output([python, '-I', '-c', code],
+                                          text=True)
+        for path in out.splitlines():
+            self.assertStartsWith(path, prefix + os.sep)
 
     @unittest.skipUnless(os.name == 'posix', 'python-config.sh is POSIX only')
     @unittest.skipIf(is_wasi, "Incompatible with WASI mapdir and OOT builds")

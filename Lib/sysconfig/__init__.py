@@ -380,10 +380,44 @@ def _installation_is_relocated():
     )
 
 
+def _relocate_vars(data):
+    """Make paths inside the installation follow its current location."""
+    moved = [(old, new)
+             for old, new in ((data['prefix'], _BASE_PREFIX),
+                              (data['exec_prefix'], _BASE_EXEC_PREFIX))
+             if old != new]
+    if not moved:
+        return data
+    # Try the longer prefix first, in case one is inside the other.
+    moved.sort(key=lambda pair: len(pair[0]), reverse=True)
+
+    def relocate(word):
+        for old, new in moved:
+            if word == old or word.startswith(old + '/'):
+                return new + word[len(old):]
+        return word
+
+    # A value is one path or a space-separated list of paths.
+    return {
+        name: ' '.join(map(relocate, value.split(' ')))
+              if isinstance(value, str) else value
+        for name, value in data.items()
+    }
+
+
 def _init_posix(vars):
     """Initialize the module as appropriate for POSIX systems."""
+    data = _get_sysconfigdata()
+    if data.get('RELOCATABLE') == 'yes':
+        # Only the data installed next to this module describes this
+        # installation: cross-compilation tools load the data of another one.
+        data_file = getattr(sys.modules[_get_sysconfigdata_name()],
+                            '__file__', None)
+        stdlib = os.path.dirname(os.path.dirname(__file__))
+        if data_file and os.path.dirname(data_file) == stdlib:
+            data = _relocate_vars(data)
     # GH-126920: Make sure we don't overwrite any of the keys already set
-    vars.update(_get_sysconfigdata() | vars)
+    vars.update(data | vars)
 
 
 def _init_non_posix(vars):
