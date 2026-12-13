@@ -8560,7 +8560,22 @@ AS_CASE([$ac_sys_system],
   [AIX], [PY_STDLIB_MOD_SET_NA([_scproxy])],
   [VxWorks*], [PY_STDLIB_MOD_SET_NA([_scproxy], [termios], [grp])],
   dnl The _scproxy module is available on macOS
-  [Darwin], [],
+  [Darwin], [
+    dnl The interpreter and _remote_debugging both use Python/remote_debug.h.
+    AC_COMPILE_IFELSE([AC_LANG_PROGRAM([[
+      #include <stdint.h>
+      #include <mach/mach.h>
+      #include <mach-o/dyld_images.h>
+    ]], [[
+      _Static_assert(sizeof(uintptr_t) == sizeof(uint64_t), "64-bit macOS required");
+      (void)sizeof(struct dyld_uuid_info);
+      task_dyld_info_data_t info = {0};
+      return info.all_image_info_format == TASK_DYLD_ALL_IMAGE_INFO_64;
+    ]])], [
+      AC_DEFINE([HAVE_DYLD_IMAGE_INFO_64], [1],
+                [Define if 64-bit dyld image information is available.])
+    ], [PY_STDLIB_MOD_SET_NA([_remote_debugging])])
+  ],
   [iOS|tvOS|visionOS|watchOS], [
     dnl subprocess and multiprocessing are not supported (no fork syscall).
     dnl curses and tkinter user interface are not available.

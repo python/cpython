@@ -329,6 +329,9 @@
 /* Define to 1 if you have the 'dup3' function. */
 #undef HAVE_DUP3
 
+/* Define if 64-bit dyld image information is available. */
+#undef HAVE_DYLD_IMAGE_INFO_64
+
 /* Define if you have the '_dyld_shared_cache_contains_path' function. */
 #undef HAVE_DYLD_SHARED_CACHE_CONTAINS_PATH
 
