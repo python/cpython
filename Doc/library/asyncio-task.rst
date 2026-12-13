@@ -175,6 +175,9 @@ other coroutines::
    * a *coroutine object*: an object returned by calling a
      *coroutine function*.
 
+   Generator-based coroutines, created with :func:`types.coroutine`, are
+   covered by neither term and are not supported by asyncio.
+
 
 .. rubric:: Tasks
 
@@ -356,7 +359,7 @@ and reliable way to wait for all tasks in the group to finish.
       The signature matches that of :func:`asyncio.create_task`.
       If the task group is inactive (e.g. not yet entered,
       already finished, or in the process of shutting down),
-      we will close the given ``coro``.
+      we will close the given ``coro`` and raise :exc:`RuntimeError`.
 
       .. versionchanged:: 3.13
 
@@ -663,6 +666,10 @@ Eager task factory
         changes to existing applications. For example,
         the application's task execution order is likely to change.
 
+        During the eager step, call graph introspection reports the creating
+        task as an awaiter, even for a plain :func:`create_task` call.
+        This relationship is removed when the eager step finishes.
+
     .. versionadded:: 3.12
 
 .. function:: create_eager_task_factory(custom_task_constructor)
@@ -833,6 +840,9 @@ Timeouts
 
     .. versionadded:: 3.11
 
+    .. versionchanged:: next
+       Raises :exc:`ValueError` if *delay* is :data:`~math.nan`.
+
 .. function:: timeout_at(when)
 
    Similar to :func:`asyncio.timeout`, except *when* is the absolute time
@@ -852,6 +862,9 @@ Timeouts
           print("This statement will run regardless.")
 
    .. versionadded:: 3.11
+
+   .. versionchanged:: next
+      Raises :exc:`ValueError` if *when* is :data:`~math.nan`.
 
 .. function:: wait_for(fut, timeout)
    :async:
@@ -909,6 +922,9 @@ Timeouts
    .. versionchanged:: 3.12
       Implemented using :func:`asyncio.timeout`, a coroutine passed as *fut*
       is no longer wrapped in a :class:`Task` when *timeout* is positive.
+
+   .. versionchanged:: next
+      Raises :exc:`ValueError` if *timeout* is :data:`~math.nan`.
 
 
 Waiting primitives
@@ -970,6 +986,9 @@ Waiting primitives
 
    .. versionchanged:: 3.12
       Added support for generators yielding tasks.
+
+   .. versionchanged:: next
+      Raises :exc:`ValueError` if *timeout* is :data:`~math.nan`.
 
 
 .. function:: as_completed(fs, *, timeout=None)
@@ -1037,6 +1056,9 @@ Waiting primitives
       The result can now be used as either an :term:`asynchronous iterator`
       or as a plain :term:`iterator` (previously it was only a plain iterator).
 
+   .. versionchanged:: next
+      Raises :exc:`ValueError` if *timeout* is :data:`~math.nan`.
+
 
 Running in threads
 ==================
@@ -1054,13 +1076,14 @@ Running in threads
    Return a coroutine that can be awaited to get the eventual result of *func*.
 
    This coroutine function is primarily intended to be used for executing
-   IO-bound functions/methods that would otherwise block the event loop if
+   :term:`I/O-bound` functions/methods that would otherwise block
+   the event loop if
    they were run in the main thread. For example::
 
        def blocking_io():
            print(f"start blocking_io at {time.strftime('%X')}")
            # Note that time.sleep() can be replaced with any blocking
-           # IO-bound operation, such as file operations.
+           # I/O-bound operation, such as file operations.
            time.sleep(1)
            print(f"blocking_io complete at {time.strftime('%X')}")
 
@@ -1090,10 +1113,19 @@ Running in threads
 
    .. note::
 
-      Due to the :term:`GIL`, ``asyncio.to_thread()`` can typically only be used
-      to make IO-bound functions non-blocking. However, for extension modules
-      that release the GIL or alternative Python implementations that don't
-      have one, ``asyncio.to_thread()`` can also be used for CPU-bound functions.
+      ``asyncio.to_thread()`` lets the event loop keep running while *func*
+      runs in another thread. With the :term:`GIL` enabled, the two threads
+      take turns running Python code, and a thread running a :term:`CPU-bound` function slows
+      the event loop down. The event loop is not slowed down while the
+      function is in a call that releases the GIL, which long-running calls
+      into :term:`native code` often do. With the GIL disabled on the
+      :term:`free-threaded build`, the two threads do not have to take
+      turns, and several CPU-bound functions can make progress in
+      :term:`parallel <parallelism>` with the event loop. Also see the
+      interpreter pool example in :meth:`loop.run_in_executor()
+      <asyncio.loop.run_in_executor>`, which shows how to run CPU-bound code
+      using :ref:`subinterpreters <interp-concurrency>` in parallel with the
+      event loop.
 
    .. versionadded:: 3.9
 
@@ -1219,6 +1251,10 @@ Introspection
    Return ``True`` if *obj* is a coroutine object.
 
    .. versionadded:: 3.4
+
+   .. versionchanged:: 3.12
+      Generator-based coroutines are no longer supported, and ``False``
+      is returned for them.
 
 .. _asyncio-task-obj:
 

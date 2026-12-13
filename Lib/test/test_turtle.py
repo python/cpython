@@ -7,6 +7,7 @@ import unittest.mock
 from test import support
 from test.support import import_helper
 from test.support import os_helper
+from test.support.script_helper import assert_python_ok
 
 
 turtle = import_helper.import_module('turtle')
@@ -693,6 +694,34 @@ class TestTurtle(unittest.TestCase):
         self.assertRaises(turtle.TurtleGraphicsError, self.turtle.dot, 0, (0, 257, 0))
         self.assertRaises(turtle.TurtleGraphicsError, self.turtle.dot, 0, 0, 257, 0)
 
+    def test_circle_undo(self):
+        self.turtle.circle(50, 90)
+        self.turtle.undo()
+        self.assertEqual(self.turtle.pos(), (0, 0))
+        self.assertEqual(self.turtle.undobufferentries(), 0)
+
+    def test_undo_sequence_resets_after_exception(self):
+        with unittest.mock.patch.object(self.turtle, "_write",
+                                        side_effect=ValueError):
+            self.assertRaises(ValueError, self.turtle.write, "spam")
+        self.assertFalse(self.turtle.undobuffer.cumulate)
+
+    def test_nested_undo_sequence(self):
+        with self.turtle._undo_sequence():
+            self.turtle.teleport(10, 20)
+            self.turtle.forward(10)
+        self.assertEqual(self.turtle.undobufferentries(), 1)
+        self.turtle.undo()
+        self.assertEqual(self.turtle.pos(), (0, 0))
+
+    def test_stamp_without_undobuffer(self):
+        shape = turtle.Shape("polygon", ((0, 0), (5, 9), (-5, 9)))
+        self.turtle.screen._shapes = {self.turtle.shape(): shape}
+        self.turtle.setundobuffer(None)
+        stamp = self.turtle.stamp()
+        self.turtle.clearstamp(stamp)
+        self.assertEqual(self.turtle.stampItems, [])
+
 class TestModuleLevel(unittest.TestCase):
     def test_all_signatures(self):
         import inspect
@@ -711,6 +740,101 @@ class TestModuleLevel(unittest.TestCase):
                 obj = getattr(turtle, name)
                 sig = inspect.signature(obj)
                 self.assertEqual(str(sig), known_signatures[name])
+
+
+class TestFunctionDocstrings(unittest.TestCase):
+
+    def test_turtle_docrevise(self):
+        doc = (
+            "Undo the last action of the turtle.\n"
+            "\n"
+            "Example (for a Turtle instance named turtle):\n"
+            "    >>> turtle.fd(50); turtle.lt(80)\n"
+            "    >>> for i in range(2):\n"
+            "    ...     turtle.undo()\n"
+            "    ...\n"
+            "    >>> turtle.getturtle()\n"
+            "    <turtle.Turtle object at 0x...>\n"
+            "\n"
+            "This does not move any other turtle.\n"
+        )
+        expected = (
+            "Undo the last action of the turtle.\n"
+            "\n"
+            "Example:\n"
+            "    >>> fd(50); lt(80)\n"
+            "    >>> for i in range(2):\n"
+            "    ...     undo()\n"
+            "    ...\n"
+            "    >>> getturtle()\n"
+            "    <turtle.Turtle object at 0x...>\n"
+            "\n"
+            "This does not move any other turtle.\n"
+        )
+        self.assertEqual(turtle._turtle_docrevise(doc), expected)
+        self.assertIsNone(turtle._turtle_docrevise(None))
+
+    def test_screen_docrevise(self):
+        doc = (
+            "Reset all turtles on the screen.\n"
+            "\n"
+            "This method is only available under the name\n"
+            "resetscreen. See also clearscreen.\n"
+            "\n"
+            "Example (for a TurtleScreen instance named screen):\n"
+            "    >>> screen.resetscreen()\n"
+        )
+        expected = (
+            "Reset all turtles on the screen.\n"
+            "\n"
+            "This method is only available under the name\n"
+            "resetscreen. See also clearscreen.\n"
+            "\n"
+            "Example:\n"
+            "    >>> resetscreen()\n"
+        )
+        self.assertEqual(turtle._screen_docrevise(doc), expected)
+        self.assertIsNone(turtle._screen_docrevise(None))
+
+    @support.requires_docstrings
+    def test_summary_lines(self):
+        # The summary line of a function is that of its method.
+        for cls, names in [(turtle.Turtle, turtle._tg_turtle_functions),
+                           (turtle._Screen, turtle._tg_screen_functions)]:
+            for name in names:
+                with self.subTest(name=name):
+                    method_doc = getattr(cls, name).__doc__
+                    func_doc = getattr(turtle, name).__doc__
+                    self.assertEqual(func_doc.partition('\n')[0],
+                                     method_doc.partition('\n')[0])
+
+
+class TurtleDocstringTranslationTest(unittest.TestCase):
+
+    def _make_translation(self, dirname, filename, docstring):
+        with open(os.path.join(dirname, filename), 'w') as f:
+            f.write('docsdict = {"Turtle.forward": %r}\n' % docstring)
+
+    def _get_forward_docstring(self, dirname, lang):
+        rc, out, err = assert_python_ok(
+            '-c', 'import turtle; print(turtle.forward.__doc__)',
+            PYTHONPATH=dirname, PYTHON_TURTLE_LANG=lang)
+        return out.decode()
+
+    def test_translation(self):
+        with os_helper.temp_dir() as dirname:
+            self._make_translation(dirname, 'turtle_docstringdict_ga.py',
+                                  'chun tosaigh')
+
+            out = self._get_forward_docstring(dirname, 'ga')
+            self.assertIn('chun tosaigh', out)
+
+    def test_unknown_language(self):
+        with os_helper.temp_dir() as dirname:
+            out = self._get_forward_docstring(dirname, 'ga')
+
+            self.assertIn('Cannot find docsdict for ga', out)
+            self.assertIn('Move the turtle forward', out)
 
 
 if __name__ == '__main__':
