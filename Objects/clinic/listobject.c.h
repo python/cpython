@@ -438,6 +438,21 @@ list_remove(PyObject *self, PyObject *value)
     return return_value;
 }
 
+static PyObject *
+list_richcompare_impl(PyListObject *vl, PyObject *w, int op);
+
+static PyObject *
+list_richcompare(PyObject *vl, PyObject *w, int op)
+{
+    PyObject *return_value = NULL;
+
+    Py_BEGIN_CRITICAL_SECTION2(vl, w);
+    return_value = list_richcompare_impl((PyListObject *)vl, w, op);
+    Py_END_CRITICAL_SECTION2();
+
+    return return_value;
+}
+
 PyDoc_STRVAR(list___init____doc__,
 "list(iterable=(), /)\n"
 "--\n"
@@ -511,4 +526,4 @@ list___reversed__(PyObject *self, PyObject *Py_UNUSED(ignored))
 {
     return list___reversed___impl((PyListObject *)self);
 }
-/*[clinic end generated code: output=b9a399d4c7d577a4 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=7a7884c0b095be8b input=a9049054013a1b77]*/
