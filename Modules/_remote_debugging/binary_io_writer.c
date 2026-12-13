@@ -1325,20 +1325,24 @@ process_thread_sample(BinaryWriter *writer, PyObject *thread_info,
     }
     uint8_t status = (uint8_t)status_long;
 
-    ThreadEntry *entry = writer_get_or_create_thread_entry(
-        writer, thread_id, interpreter_id);
-    if (!entry) {
-        return -1;
-    }
-
     /* Process frames and build current stack */
     uint32_t curr_stack[MAX_STACK_DEPTH];
     size_t curr_depth;
     if (build_frame_stack(writer, frame_list, curr_stack, &curr_depth) < 0) {
         return -1;
     }
-    return block_add_sample(
-        writer, entry, timestamp_us, status, curr_stack, curr_depth);
+
+    ThreadEntry *entry = writer_get_or_create_thread_entry(
+        writer, thread_id, interpreter_id);
+    if (!entry) {
+        return -1;
+    }
+    if (block_add_sample(writer, entry, timestamp_us, status,
+                         curr_stack, curr_depth) < 0) {
+        writer->state = BINARY_WRITER_BROKEN;
+        return -1;
+    }
+    return 0;
 }
 
 int

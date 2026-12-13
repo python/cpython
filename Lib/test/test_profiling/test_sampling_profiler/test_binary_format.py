@@ -1266,64 +1266,62 @@ class TestBinaryEdgeCases(BinaryFormatTestBase):
         self.assertEqual(os.fspath(cm.exception.filename), os.fspath(missing))
 
     def test_writer_rejects_malformed_samples(self):
-        """Malformed samples raise TypeError and leave the writer broken."""
-        calls = []
-
         class Index:
-            def __index__(self):
-                calls.append("__index__")
-                return 1
+            __index__ = mock.Mock(return_value=1)
 
         class Name(str):
-            def __hash__(self):
-                calls.append("__hash__")
-                return 0
+            __hash__ = mock.Mock(return_value=0)
 
-        cases = (
-            ("stack_frames", 42),
-            ("interp_info", [42]),
-            ("interp_info", [()]),
-            ("interp_info", [(0,)]),
-            ("threads", [(0, 42)]),
-            ("thread_info", [(0, [42])]),
-            ("thread_info", [(0, [()])]),
-            ("thread_info", [(0, [(1,)])]),
-            ("thread_info", [(0, [(1, 0)])]),
-            ("thread_info", [(0, [(1, 0, []), (2, 0)])]),
-            ("status", [(0, [(1, Index(), []), (2, 0, [])])]),
-            ("filename", [(0, [(1, 0, [make_frame(Name("a.py"), 1, "f")])])]),
-            ("funcname", [(0, [(1, 0, [make_frame("a.py", 1, Name("f"))])])]),
-            ("frame_list", [(0, [(1, 0, 42)])]),
-            ("frame_info", [(0, [(1, 0, [42])])]),
-            ("frame_info", [(0, [(1, 0, [()])])]),
-            ("frame_info", [(0, [(1, 0, [("a.py",)])])]),
-            ("frame_info", [(0, [(1, 0, [("a.py", None)])])]),
-            ("frame_info", [(0, [(1, 0, [("a.py", None, "f")])])]),
-            ("location", [(0, [(1, 0, [("a.py", 42, "f", None)])])]),
-            ("location", [(0, [(1, 0, [("a.py", (), "f", None)])])]),
-            ("location", [(0, [(1, 0, [("a.py", (1,), "f", None)])])]),
-            ("location", [(0, [(1, 0, [("a.py", (1, 1), "f", None)])])]),
-            ("location", [(0, [(1, 0, [("a.py", (1, 1, 0), "f", None)])])]),
-        )
-        with tempfile.NamedTemporaryFile(suffix=".bin", delete=False) as f:
-            filename = f.name
-        self.temp_files.append(filename)
+        def with_frames(*frames):
+            return [(0, [(2, 0, list(frames))])]
 
-        for field, sample in cases:
+        def check(field, sample):
             with self.subTest(field=field, sample=sample):
-                with _remote_debugging.BinaryWriter(
-                    filename, 1000, 0, compression=0
-                ) as writer:
-                    writer.write_sample([(0, [(1, 0, [])])], 1000)
-                    with self.assertRaisesRegex(TypeError, field):
-                        writer.write_sample(sample, 2000)
-                    with self.assertRaisesRegex(ValueError, "Writer is broken"):
-                        writer.finalize()
+                with self.assertRaisesRegex(TypeError, field):
+                    writer.write_sample(sample, 2000)
+                self.assertFalse(writer.limit_reached)
+                self.assertEqual(writer.total_samples, 1)
 
-        # Optional numeric fields also must not invoke __index__.
-        frame = make_frame("a.py", Index(), "f", opcode=Index())
-        self.create_binary_file([[(0, [(1, 0, [frame])])]])
-        self.assertEqual(calls, [])
+        filename = self.temp_filename()
+        good = (1, 0, [])
+        with _remote_debugging.BinaryWriter(filename, 1000, 0) as writer:
+            writer.write_sample([(0, [good])], 1000)
+            check("stack_frames", 42)
+            for interp in (42, (), (0,)):
+                check("interp_info", [interp])
+            check("integer", [(None, [])])
+            check("threads", [(0, 42)])
+
+            for thread in (42, (), (1,), (1, 0)):
+                check("thread_info", [(0, [thread])])
+            check("integer", [(0, [(None, 0, [])])])
+            check("status", [(0, [(1, Index(), []), (2, 0, [])])])
+            check("frame_list", [(0, [(1, 0, 42)])])
+
+            check("filename", with_frames(make_frame(Name("a.py"), 1, "f")))
+            check("funcname", with_frames(make_frame("a.py", 1, Name("f"))))
+            check("frame_info", with_frames(42))
+            check("location", with_frames(("a.py", 42, "f", None)))
+            frame = make_frame("a.py", 1, "f")
+            for n in range(4):
+                check("frame_info", with_frames(frame, frame[:n]))
+                location = frame.location[:n]
+                check("location", with_frames(("a.py", location, "f", None)))
+
+            with self.assertRaisesRegex(TypeError, "thread_info"):
+                writer.write_sample([(0, [good, (2, 0)])], 3000)
+            self.assertEqual(writer.total_samples, 2)
+
+            frame = make_frame("a.py", Index(), "f", opcode=Index())
+            writer.write_sample([(0, [(1, 0, [frame])])], 4000)
+
+        Index.__index__.assert_not_called()
+        Name.__hash__.assert_not_called()
+        collector = TimestampCollector()
+        with BinaryReader(filename) as reader:
+            self.assertEqual(reader.get_info()["thread_count"], 1)
+            self.assertEqual(reader.replay_samples(collector), 3)
+        self.assertEqual(collector.all_timestamps, [1000, 3000, 4000])
 
     def test_writer_handles_empty_stack_first_sample(self):
         """BinaryWriter.write_sample tolerates an empty stack on a fresh thread.
