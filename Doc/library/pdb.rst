@@ -431,7 +431,7 @@ can be overridden by the local file.
    argument must be an identifier, ``help exec`` must be entered to get help on
    the ``!`` command.
 
-.. pdbcommand:: w(here) [count]
+.. pdbcommand:: w(here) | bt [count]
 
    Print a stack trace, with the most recent frame at the bottom.  if *count*
    is 0, print the current frame entry. If *count* is negative, print the least
