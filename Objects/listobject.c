@@ -3649,16 +3649,26 @@ list_traverse(PyObject *self, visitproc visit, void *arg)
     return 0;
 }
 
+/*[clinic input]
+@critical_section vl w
+list.__richcompare__
+
+    vl: self(type="PyListObject *")
+    w: object
+    op: int
+    /
+[clinic start generated code]*/
+
 static PyObject *
-list_richcompare_impl(PyObject *v, PyObject *w, int op)
+list_richcompare_impl(PyListObject *vl, PyObject *w, int op)
+/*[clinic end generated code: output=36a3a7ba4234d833 input=caf4d80bc1dde24a]*/
 {
-    PyListObject *vl, *wl;
+    PyListObject *wl;
     Py_ssize_t i;
 
-    if (!PyList_Check(v) || !PyList_Check(w))
+    if (!PyList_Check(w))
         Py_RETURN_NOTIMPLEMENTED;
 
-    vl = (PyListObject *)v;
     wl = (PyListObject *)w;
 
     if (Py_SIZE(vl) != Py_SIZE(wl) && (op == Py_EQ || op == Py_NE)) {
@@ -3713,16 +3723,6 @@ list_richcompare_impl(PyObject *v, PyObject *w, int op)
 
     /* All compared elements were equal -- compare sizes */
     Py_RETURN_RICHCOMPARE(Py_SIZE(vl), Py_SIZE(wl), op);
-}
-
-static PyObject *
-list_richcompare(PyObject *v, PyObject *w, int op)
-{
-    PyObject *ret;
-    Py_BEGIN_CRITICAL_SECTION2(v, w);
-    ret = list_richcompare_impl(v, w, op);
-    Py_END_CRITICAL_SECTION2()
-    return ret;
 }
 
 /*[clinic input]
