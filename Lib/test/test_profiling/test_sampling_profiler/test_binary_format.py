@@ -1266,7 +1266,19 @@ class TestBinaryEdgeCases(BinaryFormatTestBase):
         self.assertEqual(os.fspath(cm.exception.filename), os.fspath(missing))
 
     def test_writer_rejects_malformed_samples(self):
-        """Malformed sample containers raise TypeError instead of crashing."""
+        """Malformed samples raise TypeError and leave the writer broken."""
+        calls = []
+
+        class Index:
+            def __index__(self):
+                calls.append("__index__")
+                return 1
+
+        class Name(str):
+            def __hash__(self):
+                calls.append("__hash__")
+                return 0
+
         cases = (
             ("stack_frames", 42),
             ("interp_info", [42]),
@@ -1278,6 +1290,9 @@ class TestBinaryEdgeCases(BinaryFormatTestBase):
             ("thread_info", [(0, [(1,)])]),
             ("thread_info", [(0, [(1, 0)])]),
             ("thread_info", [(0, [(1, 0, []), (2, 0)])]),
+            ("status", [(0, [(1, Index(), []), (2, 0, [])])]),
+            ("filename", [(0, [(1, 0, [make_frame(Name("a.py"), 1, "f")])])]),
+            ("funcname", [(0, [(1, 0, [make_frame("a.py", 1, Name("f"))])])]),
             ("frame_list", [(0, [(1, 0, 42)])]),
             ("frame_info", [(0, [(1, 0, [42])])]),
             ("frame_info", [(0, [(1, 0, [()])])]),
@@ -1299,8 +1314,16 @@ class TestBinaryEdgeCases(BinaryFormatTestBase):
                 with _remote_debugging.BinaryWriter(
                     filename, 1000, 0, compression=0
                 ) as writer:
+                    writer.write_sample([(0, [(1, 0, [])])], 1000)
                     with self.assertRaisesRegex(TypeError, field):
                         writer.write_sample(sample, 2000)
+                    with self.assertRaisesRegex(ValueError, "Writer is broken"):
+                        writer.finalize()
+
+        # Optional numeric fields also must not invoke __index__.
+        frame = make_frame("a.py", Index(), "f", opcode=Index())
+        self.create_binary_file([[(0, [(1, 0, [frame])])]])
+        self.assertEqual(calls, [])
 
     def test_writer_handles_empty_stack_first_sample(self):
         """BinaryWriter.write_sample tolerates an empty stack on a fresh thread.
@@ -1534,18 +1557,15 @@ class TestBinaryEdgeCases(BinaryFormatTestBase):
                     self.assertEqual(reader.replay_samples(RawCollector()), 3)
 
     def test_collector_does_not_swallow_unrelated_overflow(self):
-        class BadStatus:
-            def __index__(self):
-                raise OverflowError("status conversion failed")
-
         with tempfile.NamedTemporaryFile(suffix=".bin", delete=False) as f:
             filename = f.name
         self.temp_files.append(filename)
         collector = BinaryCollector(filename, 1000, compression="none")
         self.addCleanup(collector._writer.close)
-        sample = [make_interpreter(0, [make_thread(1, [], BadStatus())])]
+        # Overflow the C long conversion before the format limit check.
+        sample = [make_interpreter(0, [make_thread(1, [], status=1 << 100)])]
         with captured_stderr() as stderr:
-            with self.assertRaisesRegex(OverflowError, "status conversion failed"):
+            with self.assertRaisesRegex(OverflowError, "convert to C long"):
                 collector.collect(sample, timestamp_us=1000)
         self.assertEqual(stderr.getvalue(), "")
         self.assertFalse(collector._writer.limit_reached)
