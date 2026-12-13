@@ -1652,32 +1652,16 @@ test_Py_ssize_t_converter(PyObject *module, PyObject *const *args, Py_ssize_t na
     if (nargs < 1) {
         goto skip_optional;
     }
-    {
-        Py_ssize_t ival = -1;
-        PyObject *iobj = _PyNumber_Index(args[0]);
-        if (iobj != NULL) {
-            ival = PyLong_AsSsize_t(iobj);
-            Py_DECREF(iobj);
-        }
-        if (ival == -1 && PyErr_Occurred()) {
-            goto exit;
-        }
-        a = ival;
+    a = PyNumber_AsSsize_t(args[0], PyExc_OverflowError);
+    if (a == -1 && PyErr_Occurred()) {
+        goto exit;
     }
     if (nargs < 2) {
         goto skip_optional;
     }
-    {
-        Py_ssize_t ival = -1;
-        PyObject *iobj = _PyNumber_Index(args[1]);
-        if (iobj != NULL) {
-            ival = PyLong_AsSsize_t(iobj);
-            Py_DECREF(iobj);
-        }
-        if (ival == -1 && PyErr_Occurred()) {
-            goto exit;
-        }
-        b = ival;
+    b = PyNumber_AsSsize_t(args[1], PyExc_OverflowError);
+    if (b == -1 && PyErr_Occurred()) {
+        goto exit;
     }
     if (nargs < 3) {
         goto skip_optional;
@@ -1688,23 +1672,15 @@ test_Py_ssize_t_converter(PyObject *module, PyObject *const *args, Py_ssize_t na
     if (nargs < 4) {
         goto skip_optional;
     }
-    {
-        Py_ssize_t ival = -1;
-        PyObject *iobj = _PyNumber_Index(args[3]);
-        if (iobj != NULL) {
-            ival = PyLong_AsSsize_t(iobj);
-            Py_DECREF(iobj);
-        }
-        if (ival == -1 && PyErr_Occurred()) {
-            goto exit;
-        }
-        d = ival;
+    d = PyNumber_AsSsize_t(args[3], PyExc_OverflowError);
+    if (d == -1 && PyErr_Occurred()) {
+        goto exit;
+    }
         if (d < 0) {
             PyErr_SetString(PyExc_ValueError,
                             "d cannot be negative");
             goto exit;
         }
-    }
     if (nargs < 5) {
         goto skip_optional;
     }
@@ -1714,17 +1690,9 @@ test_Py_ssize_t_converter(PyObject *module, PyObject *const *args, Py_ssize_t na
     if (nargs < 6) {
         goto skip_optional;
     }
-    {
-        Py_ssize_t ival = -1;
-        PyObject *iobj = _PyNumber_Index(args[5]);
-        if (iobj != NULL) {
-            ival = PyLong_AsSsize_t(iobj);
-            Py_DECREF(iobj);
-        }
-        if (ival == -1 && PyErr_Occurred()) {
-            goto exit;
-        }
-        f = ival;
+    f = PyNumber_AsSsize_t(args[5], PyExc_OverflowError);
+    if (f == -1 && PyErr_Occurred()) {
+        goto exit;
     }
     if (nargs < 7) {
         goto skip_optional;
@@ -1743,7 +1711,7 @@ static PyObject *
 test_Py_ssize_t_converter_impl(PyObject *module, Py_ssize_t a, Py_ssize_t b,
                                Py_ssize_t c, Py_ssize_t d, Py_ssize_t e,
                                Py_ssize_t f, Py_ssize_t g)
-/*[clinic end generated code: output=4ae0a56a1447fba9 input=a25bac8ecf2890aa]*/
+/*[clinic end generated code: output=4f744bf0d897e01c input=a25bac8ecf2890aa]*/
 
 
 /*[clinic input]
@@ -5205,19 +5173,16 @@ Test___init__(PyObject *self, PyObject *args, PyObject *kwargs)
         !_PyArg_NoKeywords("Test", kwargs)) {
         goto exit;
     }
-    __clinic_args = Py_NewRef(args);
+    __clinic_args = args;
     return_value = Test___init___impl((TestObj *)self, __clinic_args);
 
 exit:
-    /* Cleanup for args */
-    Py_XDECREF(__clinic_args);
-
     return return_value;
 }
 
 static int
 Test___init___impl(TestObj *self, PyObject *args)
-/*[clinic end generated code: output=0e5836c40dbc2397 input=a615a4485c0fc3e2]*/
+/*[clinic end generated code: output=9bc0cdebce4c710f input=a615a4485c0fc3e2]*/
 
 /*[clinic input]
 @vectorcall

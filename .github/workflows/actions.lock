@@ -19,9 +19,7 @@ workflows:
     '.github/workflows/mypy.yml':
         - 'actions/checkout@v7.0.1'
         - 'astral-sh/setup-uv@v10.2.0'
-    '.github/workflows/new-bugs-announce-notifier.yml':
-        - 'actions/github-script@v9.0.0'
-        - 'actions/setup-node@v7.0.0'
+    '.github/workflows/new-bugs-announce-notifier.yml': []
     '.github/workflows/require-pr-label.yml':
         - 'mheap/github-action-required-labels@v5.6.0'
     '.github/workflows/reusable-check-c-api-docs.yml':
@@ -57,6 +55,9 @@ workflows:
         - 'actions/checkout@v7.0.1'
         - 'actions/upload-artifact@v7.0.1'
     '.github/workflows/reusable-test-lazy-imports-all.yml':
+        - 'actions/checkout@v7.0.1'
+    '.github/workflows/reusable-ubuntu-ssltests.yml':
+        - 'actions/cache@v6.1.0'
         - 'actions/checkout@v7.0.1'
     '.github/workflows/reusable-ubuntu.yml':
         - 'actions/cache@v6.1.0'
@@ -94,11 +95,6 @@ dependencies:
         commit: 'sha1-3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c'
         owner_id: 44036562
         repo_id: 192626254
-    'actions/github-script@v9.0.0':
-        ref: 'v9.0.0'
-        commit: 'sha1-3a2844b7e9c422d3c10d287c895573f7108da1b3'
-        owner_id: 44036562
-        repo_id: 205262760
     'actions/setup-node@v7.0.0':
         ref: 'v7.0.0'
         commit: 'sha1-820762786026740c76f36085b0efc47a31fe5020'

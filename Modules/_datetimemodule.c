@@ -2771,6 +2771,7 @@ accum(const char* tag, PyObject *sofar, PyObject *num, PyObject *factor,
 }
 
 /*[clinic input]
+@vectorcall
 @classmethod
 datetime.timedelta.__new__ as delta_new
 
@@ -2792,14 +2793,24 @@ static PyObject *
 delta_new_impl(PyTypeObject *type, PyObject *days, PyObject *seconds,
                PyObject *microseconds, PyObject *milliseconds,
                PyObject *minutes, PyObject *hours, PyObject *weeks)
-/*[clinic end generated code: output=61d7e02a92a97700 input=e8cd54819295d34b]*/
+/*[clinic end generated code: output=61d7e02a92a97700 input=8aebc4cdef360d1f]*/
 {
+    /* vectorcall passes borrowed references; hold strong references before
+       any conversion can execute arbitrary Python code. */
+    Py_XINCREF(days);
+    Py_XINCREF(seconds);
+    Py_XINCREF(microseconds);
+    Py_XINCREF(milliseconds);
+    Py_XINCREF(minutes);
+    Py_XINCREF(hours);
+    Py_XINCREF(weeks);
+
     PyObject *self = NULL;
 
     PyObject *current_mod;
     datetime_state *st = GET_CURRENT_STATE(current_mod);
     if (st == NULL) {
-        return NULL;
+        goto Done;
     }
 
     PyObject *x = NULL;         /* running sum of microseconds */
@@ -2885,7 +2896,16 @@ delta_new_impl(PyTypeObject *type, PyObject *days, PyObject *seconds,
     Py_DECREF(x);
 
 Done:
-    RELEASE_CURRENT_STATE(st, current_mod);
+    Py_XDECREF(days);
+    Py_XDECREF(seconds);
+    Py_XDECREF(microseconds);
+    Py_XDECREF(milliseconds);
+    Py_XDECREF(minutes);
+    Py_XDECREF(hours);
+    Py_XDECREF(weeks);
+    if (st != NULL) {
+        RELEASE_CURRENT_STATE(st, current_mod);
+    }
     return self;
 
 #undef CLEANUP
@@ -3120,6 +3140,7 @@ static PyTypeObject PyDateTime_DeltaType = {
     0,                                                  /* tp_alloc */
     delta_new,                                          /* tp_new */
     0,                                                  /* tp_free */
+    .tp_vectorcall = delta_vectorcall,
 };
 
 // XXX Can we make this const?
@@ -4332,6 +4353,7 @@ static PyTypeObject PyDateTime_TZInfoType = {
 };
 
 /*[clinic input]
+@vectorcall
 @classmethod
 datetime.timezone.__new__ as timezone_new
 
@@ -4343,7 +4365,7 @@ Fixed offset from UTC implementation of tzinfo.
 
 static PyObject *
 timezone_new_impl(PyTypeObject *type, PyObject *offset, PyObject *name)
-/*[clinic end generated code: output=41a2dda500424187 input=d51255afe60382cd]*/
+/*[clinic end generated code: output=41a2dda500424187 input=8901a8befbc52561]*/
 {
     return new_timezone(offset, name);
 }
@@ -4588,6 +4610,7 @@ static PyTypeObject PyDateTime_TimeZoneType = {
     0,                                /* tp_init */
     0,                                /* tp_alloc */
     timezone_new,                     /* tp_new */
+    .tp_vectorcall = timezone_vectorcall,
 };
 
 // XXX Can we make this const?
@@ -6194,7 +6217,7 @@ datetime_datetime_fromisoformat_impl(PyTypeObject *type, PyObject *string)
 
     if ((hour == 24) && (month >= 1 && month <= 12))  {
         int d_in_month = days_in_month(year, month);
-        if (day <= d_in_month) {
+        if (day >= 1 && day <= d_in_month) {
             if (minute == 0 && second == 0 && microsecond == 0) {
                 // Calculate midnight of the next day
                 hour = 0;
