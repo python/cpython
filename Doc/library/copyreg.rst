@@ -49,10 +49,8 @@ Such constructors may be factory functions or class instances.
    Declares that *function* should be used as the shallow copy function
    for objects of type *type*.
    *function* is called with the object as its only argument
-   and must return the copy,
-   like the :meth:`~object.__copy__` method.
-   Registration is by exact type:
-   it does not apply to subclasses of *type*.
+   and must return the copy, like the :meth:`~object.__copy__` method.
+   Registration is by exact type: it does not apply to subclasses of *type*.
 
    :func:`copy.copy` uses the registered function
    in preference to the :meth:`~object.__copy__` method
@@ -72,8 +70,7 @@ Such constructors may be factory functions or class instances.
    Like :func:`copy`, but registers the deep copy function
    used by :func:`copy.deepcopy`.
    *function* is called with the object and the memo dictionary
-   as its two arguments,
-   like the :meth:`~object.__deepcopy__` method.
+   as its two arguments, like the :meth:`~object.__deepcopy__` method.
    The registered functions are stored in ``deepcopy_dispatch_table``.
 
    .. versionadded:: next
