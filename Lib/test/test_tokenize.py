@@ -1,4 +1,5 @@
 import contextlib
+import _tokenize
 import itertools
 import os
 import re
@@ -7,6 +8,7 @@ import tempfile
 import token
 import tokenize
 import unittest
+import weakref
 from io import BytesIO, StringIO
 from textwrap import dedent
 from unittest import TestCase, mock
@@ -682,7 +684,8 @@ f'''__{
     def test_comparison(self):
         # Comparison
         self.check_tokenize("if 1 < 1 > 1 == 1 >= 5 <= 0x15 <= 0x12 != "
-                            "1 and 5 in 1 not in 1 is 1 or 5 is not 1: pass", """\
+                            "1 and 5 in 1 not in 1 is 1 or 5 is not 1 "
+                            "or None ?? 2: pass", """\
     NAME       'if'          (1, 0) (1, 2)
     NUMBER     '1'           (1, 3) (1, 4)
     OP         '<'           (1, 5) (1, 6)
@@ -713,8 +716,12 @@ f'''__{
     NAME       'is'          (1, 74) (1, 76)
     NAME       'not'         (1, 77) (1, 80)
     NUMBER     '1'           (1, 81) (1, 82)
-    OP         ':'           (1, 82) (1, 83)
-    NAME       'pass'        (1, 84) (1, 88)
+    NAME       'or'          (1, 83) (1, 85)
+    NAME       'None'        (1, 86) (1, 90)
+    OP         '??'          (1, 91) (1, 93)
+    NUMBER     '2'           (1, 94) (1, 95)
+    OP         ':'           (1, 95) (1, 96)
+    NAME       'pass'        (1, 97) (1, 101)
     """)
 
     def test_shift(self):
@@ -1232,6 +1239,20 @@ f'''
     OP         '}'           (2, 1) (2, 2)
     FSTRING_END \'"\'           (2, 2) (2, 3)
     """)
+
+    def test_ineq_tokens(self):
+        self.check_tokenize("1 != 2", """\
+    NUMBER     '1'           (1, 0) (1, 1)
+    OP         '!='          (1, 2) (1, 4)
+    NUMBER     '2'           (1, 5) (1, 6)
+""")
+        self.check_tokenize("1 <> 2", """\
+    NUMBER     '1'           (1, 0) (1, 1)
+    OP         '<'           (1, 2) (1, 3)
+    OP         '>'           (1, 3) (1, 4)
+    NUMBER     '2'           (1, 5) (1, 6)
+""")
+
 
 class GenerateTokensTest(TokenizeTest):
     def check_tokenize(self, s, expected):
@@ -1866,6 +1887,7 @@ class TestTokenize(TestCase):
         self.assertExactTypeEqual('->', token.RARROW)
         self.assertExactTypeEqual('@', token.AT)
         self.assertExactTypeEqual('@=', token.ATEQUAL)
+        self.assertExactTypeEqual('??', token.COALESCE)
 
         self.assertExactTypeEqual('a**2+b**2==c**2',
                                   tokenize.NAME, token.DOUBLESTAR, tokenize.NUMBER,
@@ -2253,6 +2275,18 @@ class CTokenizeTest(TestCase):
             )
             self.assertEqual(result, expected.rstrip().splitlines())
 
+    def test_readline_reference_cycle(self):
+        class Readline:
+            def __call__(self):
+                return ""
+
+        readline = Readline()
+        readline.iterator = _tokenize.TokenizerIter(readline, extra_tokens=True)
+        ref = weakref.ref(readline)
+        del readline
+        support.gc_collect()
+        self.assertIsNone(ref())
+
     def test_encoding(self):
         def readline(encoding):
             yield "1+1".encode(encoding)
@@ -2272,6 +2306,203 @@ class CTokenizeTest(TestCase):
                     encoding=encoding,
                 ))
                 self.assertEqual(tokens, expected)
+
+    def test_stateful_decoder_spans_readline_calls(self):
+        encoded_name = "変数".encode("iso2022_jp")
+        payload = encoded_name[3:-3]
+        lines = iter([
+            b"# \x1b$B" + payload + b"\n",
+            payload + b"\x1b(B\n",
+            b"",
+        ])
+        tokens = list(tokenize._generate_tokens_from_c_tokenizer(
+            lines.__next__,
+            extra_tokens=True,
+            encoding="iso2022_jp",
+        ))
+        self.assertEqual(tokens, [
+            tokenize.TokenInfo(
+                token.COMMENT, "# 変数", (1, 0), (1, 4), "# 変数\n"
+            ),
+            tokenize.TokenInfo(token.NL, "\n", (1, 4), (1, 5), "# 変数\n"),
+            tokenize.TokenInfo(token.NAME, "変数", (2, 0), (2, 2), "変数\n"),
+            tokenize.TokenInfo(token.NEWLINE, "\n", (2, 2), (2, 3), "変数\n"),
+            tokenize.TokenInfo(token.ENDMARKER, "", (3, 0), (3, 0), ""),
+        ])
+
+    def test_utf16_bom_in_each_readline_chunk(self):
+        lines = iter([
+            "x\n".encode("utf-16"),
+            "y\n".encode("utf-16"),
+            b"",
+        ])
+        tokens = _tokenize.TokenizerIter(
+            lines.__next__, encoding="utf-16", extra_tokens=True
+        )
+        self.assertEqual(list(tokens), [
+            (token.NAME, "x", (1, 0), (1, 1), "x\n"),
+            (token.NEWLINE, "\n", (1, 1), (1, 2), "x\n"),
+            (token.NAME, "y", (2, 0), (2, 1), "y\n"),
+            (token.NEWLINE, "\n", (2, 1), (2, 2), "y\n"),
+            (token.ENDMARKER, "", (3, 0), (3, 0), ""),
+        ])
+
+    def test_utf8_decoder_spans_readline_calls(self):
+        lines = iter([b"x\xc3", b"\xa9\n", b""])
+        tokens = list(tokenize._generate_tokens_from_c_tokenizer(
+            lines.__next__,
+            extra_tokens=True,
+            encoding="utf-8",
+        ))
+        self.assertEqual(tokens, [
+            tokenize.TokenInfo(token.NAME, "xé", (1, 0), (1, 2), "xé\n"),
+            tokenize.TokenInfo(token.NEWLINE, "\n", (1, 2), (1, 3), "xé\n"),
+            tokenize.TokenInfo(token.ENDMARKER, "", (2, 0), (2, 0), ""),
+        ])
+
+    def test_utf8_decoder_spans_many_readline_calls(self):
+        for prefix in (b"", b"previous\n"):
+            with self.subTest(prefix=prefix):
+                chunks = ([prefix + b"x\xc3"] + [b"\xa9\xc3"] * 100
+                          + [b"\xa9\n", b"z\xc3", b"\xa9\n", b""])
+                source = b"".join(chunks)
+                expected = list(_tokenize.TokenizerIter(
+                    BytesIO(source).readline, encoding="utf-8", extra_tokens=True
+                ))
+                tokens = list(_tokenize.TokenizerIter(
+                    iter(chunks).__next__, encoding="utf-8", extra_tokens=True
+                ))
+                self.assertEqual(tokens, expected)
+
+    def test_utf8_decoder_replaces_incomplete_input_at_eof(self):
+        expected = [
+            tokenize.TokenInfo(token.NAME, "x�", (1, 0), (1, 2), "x�"),
+            tokenize.TokenInfo(token.NEWLINE, "", (1, 2), (1, 3), "x�"),
+            tokenize.TokenInfo(token.ENDMARKER, "", (2, 0), (2, 0), ""),
+        ]
+        for chunks in ([b"x\xe9", b""], [b"x\xe9"]):
+            with self.subTest(chunks=chunks):
+                lines = iter(chunks)
+                tokens = list(tokenize._generate_tokens_from_c_tokenizer(
+                    lines.__next__,
+                    extra_tokens=True,
+                    encoding="utf-8",
+                ))
+                self.assertEqual(tokens, expected)
+
+    def test_multiline_readline_chunk(self):
+        expected = [
+            tokenize.TokenInfo(token.NAME, "x", (1, 0), (1, 1), "x=1\n"),
+            tokenize.TokenInfo(token.OP, "=", (1, 1), (1, 2), "x=1\n"),
+            tokenize.TokenInfo(token.NUMBER, "1", (1, 2), (1, 3), "x=1\n"),
+            tokenize.TokenInfo(token.NEWLINE, "\n", (1, 3), (1, 4), "x=1\n"),
+            tokenize.TokenInfo(token.NAME, "y", (2, 0), (2, 1), "y=2\n"),
+            tokenize.TokenInfo(token.OP, "=", (2, 1), (2, 2), "y=2\n"),
+            tokenize.TokenInfo(token.NUMBER, "2", (2, 2), (2, 3), "y=2\n"),
+            tokenize.TokenInfo(token.NEWLINE, "\n", (2, 3), (2, 4), "y=2\n"),
+            tokenize.TokenInfo(token.ENDMARKER, "", (3, 0), (3, 0), ""),
+        ]
+        lines = iter([b"x=1\ny=2\n", b""])
+        tokens = list(tokenize._generate_tokens_from_c_tokenizer(
+            lines.__next__,
+            extra_tokens=True,
+            encoding="utf-8",
+        ))
+        self.assertEqual(tokens, expected)
+
+    def test_multiline_readline_chunk_with_unterminated_tail(self):
+        readline = mock.Mock(side_effect=["x\nz", ""])
+        iterator = _tokenize.TokenizerIter(readline, extra_tokens=True)
+        expected = [
+            (token.NAME, "x", (1, 0), (1, 1), "x\n"),
+            (token.NEWLINE, "\n", (1, 1), (1, 2), "x\n"),
+            (token.NAME, "z", (2, 0), (2, 1), "z"),
+            (token.NEWLINE, "", (2, 1), (2, 2), "z"),
+        ]
+        self.assertEqual(readline.call_count, 0)
+        for token_info in expected:
+            self.assertEqual(next(iterator), token_info)
+            self.assertEqual(readline.call_count, 1)
+        self.assertEqual(
+            next(iterator),
+            (token.ENDMARKER, "", (3, 0), (3, 0), ""),
+        )
+        self.assertEqual(readline.call_count, 2)
+
+    def test_readline_memory_error_in_string(self):
+        readline = mock.Mock(side_effect=['"""first\n', MemoryError])
+        iterator = _tokenize.TokenizerIter(readline, extra_tokens=True)
+        with self.assertRaises(MemoryError):
+            next(iterator)
+
+    def test_readline_callback_is_not_read_ahead(self):
+        readline = mock.Mock(side_effect=["x\n", "y\n", ""])
+        iterator = _tokenize.TokenizerIter(readline, extra_tokens=True)
+        expected = [
+            ((token.NAME, "x", (1, 0), (1, 1), "x\n"), 1),
+            ((token.NEWLINE, "\n", (1, 1), (1, 2), "x\n"), 1),
+            ((token.NAME, "y", (2, 0), (2, 1), "y\n"), 2),
+        ]
+        self.assertEqual(readline.call_count, 0)
+        for token_info, calls in expected:
+            self.assertEqual(next(iterator), token_info)
+            self.assertEqual(readline.call_count, calls)
+
+    def test_encoded_readline_replaces_invalid_bytes(self):
+        lines = iter([b"\xff\n", b""])
+        tokens = list(tokenize._generate_tokens_from_c_tokenizer(
+            lines.__next__,
+            extra_tokens=True,
+            encoding="utf-8",
+        ))
+        self.assertEqual(tokens, [
+            tokenize.TokenInfo(token.NAME, "�", (1, 0), (1, 1), "�\n"),
+            tokenize.TokenInfo(token.NEWLINE, "\n", (1, 1), (1, 2), "�\n"),
+            tokenize.TokenInfo(token.ENDMARKER, "", (2, 0), (2, 0), ""),
+        ])
+
+    def test_stop_iteration_skips_encoded_readline_codec_lookup(self):
+        iterator = _tokenize.TokenizerIter(
+            lambda: b"",
+            extra_tokens=True,
+            encoding="missing-tokenizer-codec",
+        )
+        with self.assertRaises(LookupError):
+            next(iterator)
+
+        iterator = _tokenize.TokenizerIter(
+            iter(()).__next__,
+            extra_tokens=True,
+            encoding="missing-tokenizer-codec",
+        )
+        self.assertEqual(
+            next(iterator),
+            (token.ENDMARKER, "", (1, 0), (1, 0), ""),
+        )
+
+    def test_fstring_offsets_survive_buffer_reallocation(self):
+        for prefix in ("f", "t"):
+            for extra_tokens in (False, True):
+                with self.subTest(prefix=prefix, extra_tokens=extra_tokens):
+                    physical_lines = [
+                        prefix + '"""\n',
+                        "{(\n",
+                        " " * 9000 + "1\n",
+                        ")=:>{2}}\n",
+                        '"""\n',
+                    ]
+                    source = "".join(physical_lines)
+                    chunks = iter([
+                        "".join(physical_lines[:2]),
+                        "".join(physical_lines[2:4]),
+                        physical_lines[4],
+                        "",
+                    ])
+                    expected = self._get_tokens(
+                        source, extra_tokens=extra_tokens)
+                    tokens = list(tokenize._generate_tokens_from_c_tokenizer(
+                        chunks.__next__, extra_tokens=extra_tokens))
+                    self.assertEqual(tokens, expected)
 
     def test_extra_tokens_relaxes_lexer_errors(self):
         cases = [
@@ -2395,6 +2626,40 @@ class CTokenizeTest(TestCase):
             ("f-string: single '}' is not allowed", (1, 11)),
         )
 
+    def test_carriage_return_after_debug_comment(self):
+        for prefix in ("f", "t"):
+            with self.subTest(prefix=prefix):
+                tokens = self._get_tokens(f"{prefix}'''{{x=# comment\r}}'''")
+                self.assertEqual(tokens[4].string, "# comment\r}")
+
+    def test_incomplete_formatted_string_comment_after_carriage_return(self):
+        for prefix in ("f", "t"):
+            with self.subTest(prefix=prefix):
+                for extra_tokens in (False, True):
+                    with self.assertRaises(tokenize.TokenError) as caught:
+                        self._get_tokens(
+                            f"{prefix}'{{#\r!", extra_tokens=extra_tokens
+                        )
+                    self.assertEqual(
+                        caught.exception.args,
+                        ("unexpected EOF in multi-line statement", (1, 7)),
+                    )
+
+    def test_formatted_string_nesting_limit(self):
+        def nested_string(depth, prefix):
+            source = "'x'"
+            for _ in range(depth):
+                source = f'{prefix}"{{{source}}}"'
+            return source
+
+        for prefix in ("f", "t"):
+            with self.subTest(prefix=prefix):
+                self._get_tokens(nested_string(149, prefix))
+                with self.assertRaisesRegex(
+                        tokenize.TokenError,
+                        "too many nested f-strings or t-strings"):
+                    self._get_tokens(nested_string(150, prefix))
+
     def test_escaped_fstring_brace_has_a_position_gap(self):
         tokens = self._get_tokens('f"a{{"', extra_tokens=True)
         self.assertEqual(
@@ -2412,19 +2677,21 @@ class CTokenizeTest(TestCase):
             self._get_tokens('bé )tf"2 ', extra_tokens=True)
         self.assertEqual(
             caught.exception.args,
-            ("'f' and 't' prefixes are incompatible", (1, 6)),
+            ("'f' and 't' prefixes are incompatible", (1, 5)),
         )
 
     def test_tolerant_fstring_closer_at_expression_entry_depth(self):
-        source = "f'1:{]]{}}r}''"
-        for extra_tokens, position in ((False, (1, 6)), (True, (1, 7))):
-            with self.subTest(extra_tokens=extra_tokens):
-                with self.assertRaises(tokenize.TokenError) as caught:
-                    self._get_tokens(source, extra_tokens=extra_tokens)
-                self.assertEqual(
-                    caught.exception.args,
-                    ("f-string: unmatched ']'", position),
-                )
+        cases = [
+            ("f'1:{]]{}}r}''", ("f-string: unmatched ']'", (1, 6))),
+            ("f'{]a'", ("f-string: unmatched ']'", (1, 4))),
+            ("t'{\nx)'", ("t-string: unmatched ')'", (2, 2))),
+        ]
+        for source, error in cases:
+            for extra_tokens in (False, True):
+                with self.subTest(source=source, extra_tokens=extra_tokens):
+                    with self.assertRaises(tokenize.TokenError) as caught:
+                        self._get_tokens(source, extra_tokens=extra_tokens)
+                    self.assertEqual(caught.exception.args, error)
 
     def test_int(self):
 
@@ -2852,7 +3119,8 @@ f'''__{
     def test_comparison(self):
 
         self.check_tokenize("if 1 < 1 > 1 == 1 >= 5 <= 0x15 <= 0x12 != "
-                            "1 and 5 in 1 not in 1 is 1 or 5 is not 1: pass", """\
+                            "1 and 5 in 1 not in 1 is 1 or 5 is not 1 "
+                            "or None ?? 2: pass", """\
     NAME       'if'          (1, 0) (1, 2)
     NUMBER     '1'           (1, 3) (1, 4)
     LESS       '<'           (1, 5) (1, 6)
@@ -2883,8 +3151,12 @@ f'''__{
     NAME       'is'          (1, 74) (1, 76)
     NAME       'not'         (1, 77) (1, 80)
     NUMBER     '1'           (1, 81) (1, 82)
-    COLON      ':'           (1, 82) (1, 83)
-    NAME       'pass'        (1, 84) (1, 88)
+    NAME       'or'          (1, 83) (1, 85)
+    NAME       'None'        (1, 86) (1, 90)
+    COALESCE   '??'          (1, 91) (1, 93)
+    NUMBER     '2'           (1, 94) (1, 95)
+    COLON      ':'           (1, 95) (1, 96)
+    NAME       'pass'        (1, 97) (1, 101)
     """)
 
     def test_additive(self):
@@ -3635,6 +3907,13 @@ class StringPrefixTest(unittest.TestCase):
         # Now compute the actual allowed string prefixes and compare
         # to what is defined in the tokenize module.
         self.assertEqual(defined_prefixes, self.determine_valid_prefixes())
+
+
+class TestModule(unittest.TestCase):
+    def test_deprecated_module_attributes(self):
+        support.check_deprecated_module_attributes(
+            self, tokenize, "__author__", "__credits__", remove=(3, 20),
+        )
 
 
 if __name__ == "__main__":

@@ -10,6 +10,7 @@
 
 #include "pycore_bitutils.h"      // _Py_bswap32()
 #include "pycore_call.h"          // _PyObject_CallNoArgs()
+#include "pycore_lock.h"          // _PyOnceFlag_CallOnce()
 
 #include <ffi.h>
 #include "ctypes.h"
@@ -865,14 +866,14 @@ Zf_set_sw(void *ptr, PyObject *value, Py_ssize_t size)
         return NULL;
     }
 #ifdef WORDS_BIGENDIAN
-    if (PyFloat_Pack4(c.real, ptr, 1)
-        || PyFloat_Pack4(c.imag, ptr + sizeof(float), 1))
+    if (PyFloat_Pack4((float)c.real, ptr, 1)
+        || PyFloat_Pack4((float)c.imag, ptr + sizeof(float), 1))
     {
         return NULL;
     }
 #else
-    if (PyFloat_Pack4(c.real, ptr, 0)
-        || PyFloat_Pack4(c.imag, ptr + sizeof(float), 0))
+    if (PyFloat_Pack4((float)c.real, ptr, 0)
+        || PyFloat_Pack4((float)c.imag, ptr + sizeof(float), 0))
     {
         return NULL;
     }
@@ -1560,8 +1561,8 @@ _Py_COMP_DIAG_PUSH
 
 /* Delayed initialization. Windows cannot statically reference dynamically
    loaded addresses from DLLs. */
-void
-_ctypes_init_fielddesc(void)
+static int
+init_fielddesc(void *Py_UNUSED(arg))
 {
     /* Fixed-width integers */
 
@@ -1753,9 +1754,17 @@ print(f"    formattable.simple_type_chars[i] = 0;")
     formattable.simple_type_chars[i] = 0;
 /*[python end generated code: output=b78c8b7eed73d45a input=30ddc50637dd8ee4]*/
 
+    return 0;
 }
 #undef FIXINT_FIELDDESC_FOR
 _Py_COMP_DIAG_POP
+
+void
+_ctypes_init_fielddesc(void)
+{
+    static _PyOnceFlag initialized = {0};
+    (void)_PyOnceFlag_CallOnce(&initialized, init_fielddesc, NULL);
+}
 
 const char*
 _ctypes_get_simple_type_chars(void) {

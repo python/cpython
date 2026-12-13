@@ -299,7 +299,7 @@ always available. Unless explicitly noted otherwise, all variables are read-only
    you might bind it to a function that expects additional arguments
    (positional and/or keyword).  The built-in ``breakpoint()`` function passes
    its ``*args`` and ``**kws`` straight through.  Whatever
-   ``breakpointhooks()`` returns is returned from ``breakpoint()``.
+   ``breakpointhook()`` returns is returned from ``breakpoint()``.
 
    The default implementation first consults the environment variable
    :envvar:`PYTHONBREAKPOINT`.  If that is set to ``"0"`` then this function
@@ -416,6 +416,29 @@ always available. Unless explicitly noted otherwise, all variables are read-only
    .. availability:: Emscripten.
 
    .. versionadded:: 3.11
+
+
+.. data:: _wasi_info
+
+   An object containing information about the build on the WebAssembly WASI
+   platform. The object is provisional and may change in the future.
+
+   .. attribute:: _wasi_info.wasi_version
+
+      The WASI target version as a string: ``'p1'``, ``'p2'``, or ``'p3'``.
+
+   .. attribute:: _wasi_info.wasi_sdk_version
+
+      The full WASI SDK version as a string, such as ``'34.0'``.
+
+   .. attribute:: _wasi_info.cooperative_threads
+
+      ``True`` if wasi-libc was compiled with cooperative multithreading
+      support, ``False`` otherwise.
+
+   .. availability:: WASI.
+
+   .. versionadded:: 3.16
 
 
 .. data:: pycache_prefix
@@ -569,8 +592,8 @@ always available. Unless explicitly noted otherwise, all variables are read-only
    particular, ``sys.exit("some error message")`` is a quick way to exit a
    program when an error occurs.
 
-   Since :func:`exit` ultimately "only" raises an exception, it will only exit
-   the process when called from the main thread, and the exception is not
+   Since :func:`~sys.exit` ultimately "only" raises an exception, it will only
+   exit the process when called from the main thread, and the exception is not
    intercepted. Cleanup actions specified by :keyword:`finally` clauses of
    :keyword:`try` statements are honored, and it is possible to intercept the
    exit attempt at an outer level.
@@ -655,6 +678,11 @@ always available. Unless explicitly noted otherwise, all variables are read-only
         - :option:`-X context_aware_warnings <-X>` and
           :envvar:`PYTHON_CONTEXT_AWARE_WARNINGS`
 
+      * - .. attribute:: flags.lazy_imports
+        - :option:`-X lazy_imports <-X>` and :envvar:`PYTHON_LAZY_IMPORTS`
+          (``1`` for ``all``, ``-1`` otherwise; not changed by
+          :func:`set_lazy_imports`)
+
 
    .. versionchanged:: 3.2
       Added ``quiet`` attribute for the new :option:`-q` flag.
@@ -690,6 +718,9 @@ always available. Unless explicitly noted otherwise, all variables are read-only
 
    .. versionchanged:: 3.14
       Added the ``context_aware_warnings`` attribute.
+
+   .. versionchanged:: 3.15
+      Added the ``lazy_imports`` attribute.
 
 
 .. data:: float_info
@@ -831,9 +862,9 @@ always available. Unless explicitly noted otherwise, all variables are read-only
 
 .. function:: getandroidapilevel()
 
-   Return the build-time API level of Android as an integer. This represents the
-   minimum version of Android this build of Python can run on. For runtime
-   version information, see :func:`platform.android_ver`.
+   Return the major component of the Android API level that Python was built
+   against, as an integer. For runtime version information, see
+   :func:`platform.android_ver`.
 
    .. availability:: Android.
 
@@ -919,11 +950,11 @@ always available. Unless explicitly noted otherwise, all variables are read-only
 
    Returns the current lazy imports mode as a string.
 
-   * ``"normal"``: Only imports explicitly marked with the ``lazy`` keyword
-     are lazy
-   * ``"all"``: All top-level imports are potentially lazy
+   * ``"normal"``: Respect :keyword:`lazy` and
+     :attr:`module.__lazy_modules__`. This is the default mode.
+   * ``"all"``: Make all eligible module-scope imports potentially lazy.
 
-   See also :func:`set_lazy_imports` and :pep:`810`.
+   See also :func:`set_lazy_imports` and :ref:`lazy-imports`.
 
    .. versionadded:: 3.15
 
@@ -1488,13 +1519,26 @@ always available. Unless explicitly noted otherwise, all variables are read-only
 .. data:: lazy_modules
 
    A :class:`set` of fully qualified module name strings that have been lazily
-   imported in the current interpreter but not yet loaded.  When a
-   lazily imported module is accessed for the first time, its name is removed
-   from this set.
+   imported in the current interpreter but not yet loaded.
+   When a lazily imported module is accessed for the first time, its name is
+   typically removed from this set.
 
-   This attribute is intended for debugging and introspection.
+   The set may contain some additional strings.
+   It is intended for debugging and introspection, and consumers are expected
+   to verify each entry's status.
 
-   See also :func:`set_lazy_imports` and :pep:`810`.
+   .. impl-detail::
+
+      Currently, :data:`!lazy_modules` may also contain:
+
+      * names of *attributes* (non-modules), such as ``"pathlib.Path"`` after
+        running ``lazy from pathlib import Path``, and
+      * names of items than have already been accessed.
+
+      In future versions of Python, these may be removed, and/or additional
+      extras may be added.
+
+   See also :func:`set_lazy_imports` and :ref:`lazy-imports`.
 
    .. versionadded:: 3.15
 
@@ -1606,6 +1650,24 @@ always available. Unless explicitly noted otherwise, all variables are read-only
    .. seealso::
       * Module :mod:`site` This describes how to use .pth files to
         extend :data:`sys.path`.
+
+.. data:: _path0
+
+   Path prepended to :data:`sys.path` at Python startup:
+
+   * Current directory if running a module
+     with ``python -m module`` command line.
+   * Script's directory if running a script
+     with ``python script.py``.
+   * Otherwise an empty string, which means the current working directory,
+     for ``python -c code`` or ``python`` (REPL) command line.
+
+   If :option:`-P` or :option:`-I` command line options are used or if
+   :envvar:`PYTHONSAFEPATH` environment variable is used, :data:`sys._path0` is
+   ``None`` and :data:`sys.path` is left unchanged.
+
+   .. versionadded:: 3.16
+
 
 .. data:: path_hooks
 
@@ -1767,12 +1829,16 @@ always available. Unless explicitly noted otherwise, all variables are read-only
 
 .. function:: set_lazy_imports(mode)
 
-   Sets the global lazy imports mode. The *mode* parameter must be one of
-   the following strings:
+   Set the lazy import mode for the current interpreter.
+   The *mode* parameter must be one of these strings:
 
-   * ``"normal"``: Only imports explicitly marked with the ``lazy`` keyword
-     are lazy
-   * ``"all"``: All top-level imports become potentially lazy
+   * ``"normal"``: Respect :keyword:`lazy` and
+     :attr:`module.__lazy_modules__`. This is the default mode.
+   * ``"all"``: Make all eligible module-scope imports potentially lazy.
+
+   The :ref:`lazy import restrictions <lazy-imports>` also apply in
+   ``"all"`` mode. A mode change applies to subsequent import statements.
+   It does not resolve lazy import proxies from earlier statements.
 
    This function is intended for advanced users who need to control lazy
    imports across their entire application. Library developers should
@@ -1782,7 +1848,7 @@ always available. Unless explicitly noted otherwise, all variables are read-only
    In addition to the mode, lazy imports can be controlled via the filter
    provided by :func:`set_lazy_imports_filter`.
 
-   See also :func:`get_lazy_imports` and :pep:`810`.
+   See also :func:`get_lazy_imports` and :ref:`lazy-imports`.
 
    .. versionadded:: 3.15
 
@@ -1796,12 +1862,13 @@ always available. Unless explicitly noted otherwise, all variables are read-only
    determine whether it should actually be lazy. It should have the following
    signature::
 
-      def filter(importing_module: str, imported_module: str,
+      def filter(importing_module: str | None, imported_module: str,
                  fromlist: tuple[str, ...] | None) -> bool
 
    The function is called with three positional arguments:
 
-   * *importing_module* is the name of the module doing the import
+   * *importing_module* is the name of the module that executes the import,
+     or ``None`` if its globals do not contain ``__name__``
    * *imported_module* is the resolved name of the module being imported
      (for example, ``lazy from .spam import eggs`` passes
      ``package.spam``)
@@ -1811,10 +1878,14 @@ always available. Unless explicitly noted otherwise, all variables are read-only
    The filter should return ``True`` to allow the import to be lazy, or
    ``False`` to force an eager import.
 
+   The filter runs when the import statement executes, before proxy creation.
+   If the filter raises an exception, the exception propagates from that
+   statement. The filter cannot make an otherwise eager import lazy.
+
    This is an advanced feature intended for specialized users who need
    fine-grained control over lazy import behavior.
 
-   See also :func:`get_lazy_imports_filter` and :pep:`810`.
+   See also :func:`get_lazy_imports_filter` and :ref:`lazy-imports`.
 
    .. versionadded:: 3.15
 
@@ -2017,7 +2088,7 @@ always available. Unless explicitly noted otherwise, all variables are read-only
    .. versionadded:: 3.6
       See :pep:`525` for more details, and for a reference example of a
       *finalizer* method see the implementation of
-      ``asyncio.Loop.shutdown_asyncgens`` in
+      ``asyncio.BaseEventLoop._asyncgen_finalizer_hook`` in
       :source:`Lib/asyncio/base_events.py`
 
    .. note::
@@ -2100,7 +2171,7 @@ always available. Unless explicitly noted otherwise, all variables are read-only
    See :ref:`remote-debugging` for more information about the remote debugging
    mechanism.
 
-   .. audit-event:: sys.remote_exec pid script_path
+   .. audit-event:: sys.remote_exec pid,script_path
 
       When the code is executed in the remote process, an
       :ref:`auditing event <auditing>` ``sys.remote_exec`` is raised with
@@ -2395,6 +2466,26 @@ always available. Unless explicitly noted otherwise, all variables are read-only
 
    .. versionadded:: 3.2
 
+
+.. data:: EXIT_SUCCESS
+
+    An int you can use to indicate your program ended gracefully.
+
+    .. code-block:: python
+
+        sys.exit(sys.EXIT_SUCCESS)
+
+    .. versionadded:: 3.16
+
+.. data:: EXIT_FAILURE
+
+    An int you can use to indicate your program encountered an error.
+
+    .. code-block:: python
+
+        sys.exit(sys.EXIT_FAILURE)
+
+    .. versionadded:: 3.16
 
 .. rubric:: Citations
 
