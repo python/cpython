@@ -645,6 +645,7 @@ class WindowsConsole(Console):
         y = len(rendered_lines) - 1
         while y >= 0 and not rendered_lines[y].text:
             y -= 1
+        y = max(y, 0)  # rows are all empty
         self._move_relative(0, min(y, self.height + self.__offset - 1))
         self.__write(ANSIColors.RESET)
         self.__write("\r\n")
