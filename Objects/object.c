@@ -1779,7 +1779,10 @@ _PyObject_GetMethodStackRef(PyThreadState *ts, _PyStackRef *self,
     bool has_getattr_hook = false;
     getattrofunc getattro = tp->tp_getattro;
     if (getattro != PyObject_GenericGetAttr || !PyUnicode_CheckExact(name)) {
-        if (getattro != _Py_slot_tp_getattr_hook || !PyUnicode_CheckExact(name)) {
+        if (getattro != _Py_slot_tp_getattr_hook ||
+            !PyUnicode_CheckExact(name) ||
+            !PyUnicode_CHECK_INTERNED(name))
+        {
             goto fallback;
         }
         has_getattr_hook = true;
