@@ -522,6 +522,24 @@ class TestSet(TestJointOps, unittest.TestCase):
                 self.assertEqual(s.intersection_update(C(p), C(t)), None)
                 self.assertEqual(s, set('abcba')&set(p)&set(t))
 
+    @support.cpython_only
+    def test_intersection_update_tracking(self):
+        key = object()
+        s = self.thetype([key])
+
+        def other():
+            # Intermediate intersections must stay private during iteration.
+            for ref in gc.get_referrers(key):
+                if isinstance(ref, set):
+                    self.assertIs(ref, s)
+            yield key
+
+        s.intersection_update()
+        s.intersection_update(s, other())
+        self.assertEqual(s, {key})
+        self.assertTrue(gc.is_tracked(s.intersection(s)))
+        self.assertTrue(gc.is_tracked(s & s))
+
     def test_iand(self):
         self.s &= set(self.otherword)
         for c in (self.word + self.otherword):

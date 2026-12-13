@@ -1603,13 +1603,9 @@ copy_small_table(setentry *dest, setentry *src)
 /* set_replace_body_lock_held() replaces the contents of dst with those of
    src, moving dst's old contents into src for proper cleanup on Py_DECREF.
 
-   The caller holds the critical section on dst and guarantees that src is
-   a uniquely-referenced temporary set that will be discarded immediately
-   afterward.  This allows us to skip atomic operations and shared-marking
-   on src's fields, and to skip the frozenset hash swap (neither argument
-   is ever a frozenset here).
-
-   The function always succeeds and it leaves both objects in a stable state.
+   The caller holds the lock on dst.  src is an untracked temporary set,
+   so writes to its fields need no atomic operations.  If dst is shared,
+   mark src as shared too so the old dst table is freed after readers finish.
 */
 
 static void
@@ -1622,6 +1618,7 @@ set_replace_body_lock_held(PySetObject *dst, PySetObject *src)
     _Py_CRITICAL_SECTION_ASSERT_OBJECT_LOCKED(dst);
     assert(PySet_Check((PyObject *)dst));
     assert(PySet_Check((PyObject *)src));
+    assert(!_PyObject_GC_IS_TRACKED(src));
     assert(_PyObject_IsUniquelyReferenced((PyObject *)src));
 
     setentry *dst_table = dst->table;
@@ -1813,7 +1810,7 @@ set_ior(PyObject *self, PyObject *other)
 }
 
 static PyObject *
-set_intersection(PySetObject *so, PyObject *other)
+set_intersection_untracked(PySetObject *so, PyObject *other)
 {
     ASSERT_SET_LOCKED(so);
     ASSERT_OTHER_LOCKED(other);
@@ -1824,7 +1821,7 @@ set_intersection(PySetObject *so, PyObject *other)
     int rv;
 
     if ((PyObject *)so == other)
-        return set_copy_impl(so);
+        return set_copy_untracked_lock_held(so);
 
     result = (PySetObject *)make_new_set_basetype_untracked(Py_TYPE(so), NULL);
     if (result == NULL)
@@ -1859,7 +1856,6 @@ set_intersection(PySetObject *so, PyObject *other)
             }
             Py_DECREF(key);
         }
-        _PyObject_GC_TRACK(result);
         return (PyObject *)result;
     }
 
@@ -1891,13 +1887,42 @@ set_intersection(PySetObject *so, PyObject *other)
         Py_DECREF(result);
         return NULL;
     }
-    _PyObject_GC_TRACK(result);
     return (PyObject *)result;
   error:
     Py_DECREF(it);
     Py_DECREF(result);
     Py_DECREF(key);
     return NULL;
+}
+
+static PyObject *
+set_intersection_multi_untracked(PySetObject *so, PyObject * const *others,
+                                 Py_ssize_t others_length)
+{
+    Py_ssize_t i;
+
+    if (others_length == 0) {
+        PyObject *copy;
+        Py_BEGIN_CRITICAL_SECTION(so);
+        copy = set_copy_untracked_lock_held(so);
+        Py_END_CRITICAL_SECTION();
+        return copy;
+    }
+
+    PyObject *result = Py_NewRef(so);
+    for (i = 0; i < others_length; i++) {
+        PyObject *other = others[i];
+        PyObject *newresult;
+        Py_BEGIN_CRITICAL_SECTION2(result, other);
+        newresult = set_intersection_untracked((PySetObject *)result, other);
+        Py_END_CRITICAL_SECTION2();
+        if (newresult == NULL) {
+            Py_DECREF(result);
+            return NULL;
+        }
+        Py_SETREF(result, newresult);
+    }
+    return result;
 }
 
 /*[clinic input]
@@ -1913,24 +1938,9 @@ set_intersection_multi_impl(PySetObject *so, PyObject * const *others,
                             Py_ssize_t others_length)
 /*[clinic end generated code: output=db9ff9f875132b6b input=36c7b615694cadae]*/
 {
-    Py_ssize_t i;
-
-    if (others_length == 0) {
-        return set_copy((PyObject *)so, NULL);
-    }
-
-    PyObject *result = Py_NewRef(so);
-    for (i = 0; i < others_length; i++) {
-        PyObject *other = others[i];
-        PyObject *newresult;
-        Py_BEGIN_CRITICAL_SECTION2(result, other);
-        newresult = set_intersection((PySetObject *)result, other);
-        Py_END_CRITICAL_SECTION2();
-        if (newresult == NULL) {
-            Py_DECREF(result);
-            return NULL;
-        }
-        Py_SETREF(result, newresult);
+    PyObject *result = set_intersection_multi_untracked(so, others, others_length);
+    if (result != NULL) {
+        _PyObject_GC_TRACK(result);
     }
     return result;
 }
@@ -1940,7 +1950,7 @@ set_intersection_update(PySetObject *so, PyObject *other)
 {
     PyObject *tmp;
 
-    tmp = set_intersection(so, other);
+    tmp = set_intersection_untracked(so, other);
     if (tmp == NULL)
         return NULL;
     set_replace_body_lock_held(so, (PySetObject *)tmp);
@@ -1963,7 +1973,7 @@ set_intersection_update_multi_impl(PySetObject *so, PyObject * const *others,
 {
     PyObject *tmp;
 
-    tmp = set_intersection_multi_impl(so, others, others_length);
+    tmp = set_intersection_multi_untracked(so, others, others_length);
     if (tmp == NULL)
         return NULL;
     Py_BEGIN_CRITICAL_SECTION(so);
@@ -1982,9 +1992,11 @@ set_and(PyObject *self, PyObject *other)
 
     PyObject *rv;
     Py_BEGIN_CRITICAL_SECTION2(so, other);
-    rv = set_intersection(so, other);
+    rv = set_intersection_untracked(so, other);
     Py_END_CRITICAL_SECTION2();
-
+    if (rv != NULL) {
+        _PyObject_GC_TRACK(rv);
+    }
     return rv;
 }
 
@@ -2098,7 +2110,7 @@ set_difference_update_internal(PySetObject *so, PyObject *other)
            intersection of the two sets.
         */
         if ((PySet_GET_SIZE(other) >> 3) > PySet_GET_SIZE(so)) {
-            other = set_intersection(so, other);
+            other = set_intersection_untracked(so, other);
             if (other == NULL)
                 return -1;
         } else {
@@ -2524,7 +2536,7 @@ set_issubset_impl(PySetObject *so, PyObject *other)
     int rv;
 
     if (!PyAnySet_Check(other)) {
-        PyObject *tmp = set_intersection(so, other);
+        PyObject *tmp = set_intersection_untracked(so, other);
         if (tmp == NULL) {
             return NULL;
         }
