@@ -31,8 +31,8 @@ asyncio is often a perfect fit for :term:`I/O-bound` and high-level
 
 .. seealso::
 
-   :ref:`a-conceptual-overview-of-asyncio`
-      Explanation of the fundamentals of asyncio.
+   :ref:`asyncio-howto`
+      Explanation of how asyncio works internally.
 
 asyncio provides a set of **high-level** APIs to:
 

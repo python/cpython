@@ -2087,11 +2087,9 @@ An obsolete synonym of allocate_lock().");
 static PyObject *
 thread_get_ident(PyObject *self, PyObject *Py_UNUSED(ignored))
 {
+    /* pthread_self() has no error value: on NetBSD it returns
+       (pthread_t)-1 if libpthread was not loaded at program start. */
     PyThread_ident_t ident = PyThread_get_thread_ident_ex();
-    if (ident == PYTHREAD_INVALID_THREAD_ID) {
-        PyErr_SetString(ThreadError, "no current thread ident");
-        return NULL;
-    }
     return PyLong_FromUnsignedLongLong(ident);
 }
 

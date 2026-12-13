@@ -741,5 +741,72 @@ class TestModuleLevel(unittest.TestCase):
                 self.assertEqual(str(sig), known_signatures[name])
 
 
+class TestFunctionDocstrings(unittest.TestCase):
+
+    def test_turtle_docrevise(self):
+        doc = (
+            "Undo the last action of the turtle.\n"
+            "\n"
+            "Example (for a Turtle instance named turtle):\n"
+            "    >>> turtle.fd(50); turtle.lt(80)\n"
+            "    >>> for i in range(2):\n"
+            "    ...     turtle.undo()\n"
+            "    ...\n"
+            "    >>> turtle.getturtle()\n"
+            "    <turtle.Turtle object at 0x...>\n"
+            "\n"
+            "This does not move any other turtle.\n"
+        )
+        expected = (
+            "Undo the last action of the turtle.\n"
+            "\n"
+            "Example:\n"
+            "    >>> fd(50); lt(80)\n"
+            "    >>> for i in range(2):\n"
+            "    ...     undo()\n"
+            "    ...\n"
+            "    >>> getturtle()\n"
+            "    <turtle.Turtle object at 0x...>\n"
+            "\n"
+            "This does not move any other turtle.\n"
+        )
+        self.assertEqual(turtle._turtle_docrevise(doc), expected)
+        self.assertIsNone(turtle._turtle_docrevise(None))
+
+    def test_screen_docrevise(self):
+        doc = (
+            "Reset all turtles on the screen.\n"
+            "\n"
+            "This method is only available under the name\n"
+            "resetscreen. See also clearscreen.\n"
+            "\n"
+            "Example (for a TurtleScreen instance named screen):\n"
+            "    >>> screen.resetscreen()\n"
+        )
+        expected = (
+            "Reset all turtles on the screen.\n"
+            "\n"
+            "This method is only available under the name\n"
+            "resetscreen. See also clearscreen.\n"
+            "\n"
+            "Example:\n"
+            "    >>> resetscreen()\n"
+        )
+        self.assertEqual(turtle._screen_docrevise(doc), expected)
+        self.assertIsNone(turtle._screen_docrevise(None))
+
+    @support.requires_docstrings
+    def test_summary_lines(self):
+        # The summary line of a function is that of its method.
+        for cls, names in [(turtle.Turtle, turtle._tg_turtle_functions),
+                           (turtle._Screen, turtle._tg_screen_functions)]:
+            for name in names:
+                with self.subTest(name=name):
+                    method_doc = getattr(cls, name).__doc__
+                    func_doc = getattr(turtle, name).__doc__
+                    self.assertEqual(func_doc.partition('\n')[0],
+                                     method_doc.partition('\n')[0])
+
+
 if __name__ == '__main__':
     unittest.main()
