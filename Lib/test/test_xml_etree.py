@@ -773,9 +773,10 @@ class ElementTreeTest(unittest.TestCase):
         ET.indent(elem)
         self.assertEqual(ET.tostring(elem), b'<html>\n  <body>text</body>\n</html>')
 
+        # an element with mixed content is not indented
         elem = ET.XML("<html><body>text</body>tail</html>")
         ET.indent(elem)
-        self.assertEqual(ET.tostring(elem), b'<html>\n  <body>text</body>tail</html>')
+        self.assertEqual(ET.tostring(elem), b'<html><body>text</body>tail</html>')
 
         elem = ET.XML("<html><body><p>par</p>\n<p>text</p>\t<p><br/></p></body></html>")
         ET.indent(elem)
@@ -851,8 +852,38 @@ class ElementTreeTest(unittest.TestCase):
         ET.indent(elem)
         self.assertEqual(
             ET.tostring(elem),
-            b'<html>&#160;<body>\n    <p>text</p>&#160;</body>\n</html>'
+            b'<html>&#160;<body><p>text</p>&#160;</body></html>'
         )
+
+    def test_indent_preserve(self):
+        # xml:space="preserve" applies to the whole subtree
+        elem = ET.XML('<html xml:space="preserve"> <body><p>text</p></body> </html>')
+        ET.indent(elem)
+        self.assertEqual(
+            ET.tostring(elem),
+            b'<html xml:space="preserve"> <body><p>text</p></body> </html>'
+        )
+        # other values do not preserve whitespace
+        elem = ET.XML('<html xml:space="default"><body><p>text</p></body></html>')
+        ET.indent(elem)
+        self.assertEqual(
+            ET.tostring(elem),
+            b'<html xml:space="default">\n'
+            b'  <body>\n'
+            b'    <p>text</p>\n'
+            b'  </body>\n'
+            b'</html>'
+        )
+
+    def test_indent_mixed_content(self):
+        # whitespace in an element which contains text is significant
+        elem = ET.XML('<p>hello <b>x</b> <i>y</i></p>')
+        ET.indent(elem)
+        self.assertEqual(ET.tostring(elem), b'<p>hello <b>x</b> <i>y</i></p>')
+        # the subtree of such element is not indented either
+        elem = ET.XML('<p>hello <b><i>y</i></b></p>')
+        ET.indent(elem)
+        self.assertEqual(ET.tostring(elem), b'<p>hello <b><i>y</i></b></p>')
 
     def test_indent_level(self):
         elem = ET.XML("<html><body><p>pre<br/>post</p><p>text</p></body></html>")
@@ -909,6 +940,70 @@ class ElementTreeTest(unittest.TestCase):
         EXPECTED_MSG = '^cannot use non-qualified names with default_namespace option$'
         with self.assertRaisesRegex(ValueError, EXPECTED_MSG):
             ET.tostring(elem, encoding='unicode', default_namespace='foobar')
+
+    def test_tostring_default_namespace_attributes(self):
+        # gh-61290: the default namespace does not apply to attribute names
+        elem = ET.XML('<body xmlns="http://effbot.org/ns" attr="value">'
+                      '<tag attr="value" /></body>')
+        self.assertEqual(
+            ET.tostring(elem, encoding='unicode',
+                        default_namespace='http://effbot.org/ns'),
+            '<body xmlns="http://effbot.org/ns" attr="value">'
+            '<tag attr="value" /></body>'
+        )
+
+    def test_tostring_default_namespace_qualified_attributes(self):
+        # a qualified attribute name always needs a prefix, even if it is
+        # in the default namespace
+        elem = ET.Element('{http://effbot.org/ns}body',
+                          {'{http://effbot.org/ns}attr': 'value'})
+        self.assertEqual(
+            ET.tostring(elem, encoding='unicode',
+                        default_namespace='http://effbot.org/ns'),
+            '<body xmlns="http://effbot.org/ns" '
+            'xmlns:ns1="http://effbot.org/ns" ns1:attr="value" />'
+        )
+        # an attribute in another namespace uses the prefix of that namespace
+        elem = ET.Element('{http://effbot.org/ns}body',
+                          {'{foobar}attr': 'value', 'plain': 'value'})
+        self.assertEqual(
+            ET.tostring(elem, encoding='unicode',
+                        default_namespace='http://effbot.org/ns'),
+            '<body xmlns="http://effbot.org/ns" xmlns:ns1="foobar" '
+            'ns1:attr="value" plain="value" />'
+        )
+
+    def test_tostring_default_namespace_attributes_round_trip(self):
+        xml = ('<body xmlns="http://effbot.org/ns" xmlns:ns1="foobar" '
+               'attr="1"><tag ns1:attr="2" /></body>')
+        elem = ET.XML(xml)
+        self.assertEqual(
+            ET.tostring(elem, encoding='unicode',
+                        default_namespace='http://effbot.org/ns'),
+            xml
+        )
+        self.assertEqual(
+            [sorted(e.attrib.items()) for e in ET.XML(xml).iter()],
+            [sorted(e.attrib.items()) for e in elem.iter()]
+        )
+
+    def test_tostring_default_namespace_registered_empty_prefix(self):
+        # gh-118416: the empty prefix is registered for other namespace,
+        # so it cannot be used for the default namespace
+        nsmap = ET.register_namespace._namespace_map
+        self.addCleanup(nsmap.pop, 'default', None)
+        ET.register_namespace('', 'default')
+        elem = ET.Element('{default}elem')
+        self.assertEqual(
+            ET.tostring(elem, encoding='unicode',
+                        default_namespace='otherdefault'),
+            '<ns1:elem xmlns="otherdefault" xmlns:ns1="default" />'
+        )
+        # without the option the registered prefix is used
+        self.assertEqual(
+            ET.tostring(elem, encoding='unicode'),
+            '<elem xmlns="default" />'
+        )
 
     def test_tostring_no_xml_declaration(self):
         elem = ET.XML('<body><tag/></body>')
@@ -978,6 +1073,14 @@ class ElementTreeTest(unittest.TestCase):
                     ),
                     expected_retval
                 )
+
+    def test_tostring_default_namespace_attributes_html(self):
+        elem = ET.XML('<body xmlns="http://effbot.org/ns" attr="value" />')
+        self.assertEqual(
+            ET.tostring(elem, encoding='unicode', method='html',
+                        default_namespace='http://effbot.org/ns'),
+            '<body xmlns="http://effbot.org/ns" attr="value"></body>'
+        )
 
     def test_tostring_standalone(self):
         elem = ET.XML('<body><tag/></body>')
@@ -1221,6 +1324,11 @@ class ElementTreeTest(unittest.TestCase):
             ET.fromstring('<r>%s<</r>' % ('x' * size))
         self.assertEqual(cm.exception.position, (1, size + 4))
 
+    def test_parse_error_msg_is_string(self):
+        with self.assertRaises(ET.ParseError) as cm:
+            ET.XML("<")
+        self.assertIsInstance(cm.exception.msg, str)
+        self.assertEqual(cm.exception.msg, "unclosed token: line 1, column 0")
 
     @support.subTests('sample,exception', [
         (b'<x> \xa1</x>', UnicodeDecodeError),  # crashed
@@ -2745,6 +2853,36 @@ class BugsTest(unittest.TestCase):
         self.assertEqual(ET.tostring(e),
             b'<dc:title xmlns:dc="http://purl.org/dc/elements/1.1/" />')
 
+    def test_register_namespace_invalid(self):
+        # gh-157518
+        xml_ns = 'http://www.w3.org/XML/1998/namespace'
+        xmlns_ns = 'http://www.w3.org/2000/xmlns/'
+        nsmap = ET.register_namespace._namespace_map
+        saved = dict(nsmap)
+        for prefix, uri in [
+            ('ns0', 'u'), ('ns12', 'u'),
+            ('xml', 'u'), ('foo', xml_ns),
+            ('xmlns', 'u'), ('foo', xmlns_ns),
+            ('a:b', 'u'), ('1', 'u'), ('a b', 'u'), ('a\xa0b', 'u'),
+        ]:
+            with self.subTest(prefix=prefix, uri=uri):
+                with self.assertRaises(ValueError):
+                    ET.register_namespace(prefix, uri)
+                # the registry is not changed
+                self.assertEqual(nsmap, saved)
+        for prefix, uri in [(1, 'u'), (b'a', 'u'), ('a', 1), ('a', None)]:
+            with self.subTest(prefix=prefix, uri=uri):
+                with self.assertRaises(TypeError):
+                    ET.register_namespace(prefix, uri)
+        # the xml prefix can be registered for its namespace
+        ET.register_namespace('xml', xml_ns)
+        self.assertEqual(ET.register_namespace._namespace_map[xml_ns], 'xml')
+        # non-ASCII names are valid
+        self.addCleanup(ET.register_namespace._namespace_map.pop, 'u', None)
+        ET.register_namespace('\xe9', 'u')
+        self.assertEqual(ET.tostring(ET.Element('{u}a'), encoding='unicode'),
+                         '<\xe9:a xmlns:\xe9="u" />')
+
     def test_bug_200709_element_comment(self):
         # Not sure if this can be fixed, really (since the serializer needs
         # ET.Comment, not cET.comment).
@@ -2918,6 +3056,10 @@ class BugsTest(unittest.TestCase):
 
 
 class BasicElementTest(ElementTestCase, unittest.TestCase):
+
+    def test_extra_keys_must_be_strings(self):
+        with self.assertRaisesRegex(TypeError, "keywords must be strings"):
+            ET.Element("tag", **{ET.QName("key"): "value"})
 
     def test___init__(self):
         tag = "foo"
@@ -3960,6 +4102,19 @@ class ElementFindTest(unittest.TestCase):
         e = ET.XML(SAMPLE_XML)
         with self.assertRaisesRegex(SyntaxError, 'cannot use absolute path'):
             e.findall('/tag')
+
+    def test_find_invalid_path(self):
+        e = ET.XML(SAMPLE_XML)
+        paths = ('@', './x=y', './(', './)', './]', './!=', './::',
+                 './()', "./'tag'", './"tag"', 'tag/@')
+        for obj in (e, ET.ElementTree(e)):
+            for method in ('find', 'findall', 'findtext', 'iterfind'):
+                for path in paths:
+                    with self.subTest(type=type(obj).__name__,
+                                      method=method, path=path):
+                        self.assertRaisesRegex(
+                            SyntaxError, '^invalid path$',
+                            getattr(obj, method), path)
 
     def test_find_through_ElementTree(self):
         e = ET.XML(SAMPLE_XML)
@@ -5426,13 +5581,10 @@ class C14NTest(unittest.TestCase):
 
 
 class TestModule(unittest.TestCase):
-    def test_deprecated_version(self):
-        with self.assertWarnsRegex(
-            DeprecationWarning,
-            "'VERSION' is deprecated and slated for removal in Python 3.20",
-        ) as cm:
-                getattr(ET, "VERSION")
-        self.assertEqual(cm.filename, __file__)
+    def test_deprecated_module_attributes(self):
+        support.check_deprecated_module_attributes(
+            self, ET, "VERSION", remove=(3, 20),
+        )
 
 
 # --------------------------------------------------------------------

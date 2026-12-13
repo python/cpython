@@ -1,8 +1,8 @@
 .. _curses-howto:
 
-**********************************
-  Curses Programming with Python
-**********************************
+******************************
+Curses programming with Python
+******************************
 
 .. currentmodule:: curses
 
@@ -67,7 +67,7 @@ Python interface makes things simpler by merging different C functions such as
 :meth:`~curses.window.addstr` method.  You'll see this covered in more
 detail later.
 
-This HOWTO is an introduction to writing text-mode programs with curses
+This guide is an introduction to writing text-mode programs with curses
 and Python. It doesn't attempt to be a complete guide to the curses API; for
 that, see the Python library guide's section on ncurses, and the C manual pages
 for ncurses.  It will, however, give you the basic ideas.
@@ -536,7 +536,7 @@ See the library documentation on :mod:`curses.textpad` for more details.
 For More Information
 ====================
 
-This HOWTO doesn't cover some advanced topics, such as reading the
+This guide doesn't cover some advanced topics, such as reading the
 contents of the screen or capturing mouse events from an xterm
 instance, but the Python library page for the :mod:`curses` module is now
 reasonably complete.  You should browse it next.

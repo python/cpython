@@ -5,7 +5,7 @@ import threading
 import unittest
 from test import support
 from test.support import import_helper
-from .utils import PyTestCase, CTestCase
+from .utils import CTestCase
 
 
 requires_alarm = unittest.skipUnless(
@@ -44,11 +44,6 @@ class SignalsTest:
         #   actively closed).  When wio.__del__ is finally called, it
         #   will close the other's test file...  To trigger this with
         #   CPython, try adding "global wio" in this function.
-
-        # - This happens only for streams created by the _pyio module,
-        #   because a wio.close() that fails still consider that the
-        #   file needs to be closed again.  You can try adding an
-        #   "assert wio.closed" at the end of the function.
 
         # Fortunately, a little gc.collect() seems to be enough to
         # work around all these issues.
@@ -270,11 +265,3 @@ class SignalsTest:
 
 class CSignalsTest(SignalsTest, CTestCase):
     pass
-
-class PySignalsTest(SignalsTest, PyTestCase):
-    pass
-
-    # Handling reentrancy issues would slow down _pyio even more, so the
-    # tests are disabled.
-    test_reentrant_write_buffered = None
-    test_reentrant_write_text = None
