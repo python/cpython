@@ -1477,15 +1477,21 @@ class ParseArgsCodeGen:
             raise ValueError("Slot methods cannot access their defining class.")
 
         if not parses_keywords:
-            if not self.self_parameter_converter.always_reject_kwargs:
+            # always_reject_kwargs only affects the keyword check.
+            reject_kwargs = self.self_parameter_converter.always_reject_kwargs
+            if not reject_kwargs or not parses_positional:
                 self.declarations = '{base_type_ptr}'
             self.codegen.add_include('pycore_modsupport.h',
                                      '_PyArg_NoKeywords()')
-            fields.insert(0, libclinic.normalize_snippet("""
+            no_kwargs_check = """
                 if ({self_type_check}!_PyArg_NoKeywords("{name}", kwargs)) {{
                     goto exit;
                 }}
-                """, indent=4))
+                """
+            if reject_kwargs:
+                no_kwargs_check = no_kwargs_check.replace('{self_type_check}', '')
+            fields.insert(0, libclinic.normalize_snippet(no_kwargs_check,
+                                                         indent=4))
             if not parses_positional:
                 self.codegen.add_include('pycore_modsupport.h',
                                          '_PyArg_NoPositional()')
