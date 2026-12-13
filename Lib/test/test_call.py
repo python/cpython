@@ -852,6 +852,61 @@ class TestPEP590(unittest.TestCase):
                 self.assertEqual(expected, meth(*args1, **kwargs))
                 self.assertEqual(expected, wrapped(*args, **kwargs))
 
+    def test_wrapper_vectorcall_flag(self):
+        # No builtin slot sets PyWrapperFlag_VECTORCALL, so only a wrapperbase
+        # defined in C reaches these paths.  Its wrapper forwards the
+        # vectorcall it gets to f, so f returns what the wrapper received.
+        from _testcapi import vectorcall_wrapper_descr
+        def f(*args, **kwargs):
+            return args, kwargs
+        l = []
+        # Index 0 is PyWrapperFlag_VECTORCALL, 1 adds PyWrapperFlag_KEYWORDS.
+        for keywords in False, True:
+            d = vectorcall_wrapper_descr(int(keywords), f)
+            m = d.__get__(l)
+            # name: (call, the same call with a=2, positional args f gets)
+            calls = {
+                'descr': (lambda: d(l, 1), lambda: d(l, 1, a=2), (l, 1)),
+                'descr tp_call': (
+                    lambda: type(d).__call__(d, l, 1),
+                    lambda: type(d).__call__(d, l, 1, a=2),
+                    (l, 1)),
+                # The method-wrapper copies the arguments to prepend self:
+                # into a small array on the C stack, or on the heap if
+                # there are too many.
+                'method-wrapper': (lambda: m(1), lambda: m(1, a=2), (l, 1)),
+                'method-wrapper no args': (lambda: m(), lambda: m(a=2), (l,)),
+                'method-wrapper heap copy': (
+                    lambda: m(1, 2, 3, 4, 5),
+                    lambda: m(1, 2, 3, 4, 5, a=2),
+                    (l, 1, 2, 3, 4, 5)),
+                'method-wrapper tp_call': (
+                    lambda: type(m).__call__(m, 1),
+                    lambda: type(m).__call__(m, 1, a=2),
+                    (l, 1)),
+            }
+            for name, (call, call_kw, args) in calls.items():
+                with self.subTest(name, keywords=keywords):
+                    self.assertEqual(call(), (args, {}))
+                    if keywords:
+                        self.assertEqual(call_kw(), (args, {'a': 2}))
+                    else:
+                        msg = r"list\.f\(\) takes no keyword arguments"
+                        with self.assertRaisesRegex(TypeError, msg):
+                            call_kw()
+
+        # Index 2 has an unknown flag
+        with self.assertRaisesRegex(SystemError, "bad call flags"):
+            vectorcall_wrapper_descr(2, f)
+
+        # The type of self is checked when binding, not when calling
+        class A: pass
+        class B: pass
+        a = A()
+        m = vectorcall_wrapper_descr(0, f, A).__get__(a)
+        a.__class__ = B
+        self.assertEqual(m(1), ((a, 1), {}))
+
     def test_setvectorcall(self):
         from _testcapi import function_setvectorcall
         _testinternalcapi = import_helper.import_module("_testinternalcapi")
