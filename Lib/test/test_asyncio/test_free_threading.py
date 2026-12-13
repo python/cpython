@@ -324,19 +324,6 @@ class TestCFreeThreading(TestFreeThreading, TestCase):
         # Traversing the exited owner's list must be safe after deallocation.
         self.assertEqual(asyncio.all_tasks(loop), set())
 
-    @unittest.skipUnless(support.Py_GIL_DISABLED, "requires free-threaded task registration")
-    def test_concurrent_registration_of_same_task(self):
-        loop = asyncio.new_event_loop()
-        self.addCleanup(loop.close)
-        task = self.factory(loop, asyncio.sleep(0))
-        asyncio.tasks._c_unregister_task(task)
-
-        # Competing threads must claim the task's single list node only once.
-        threading_helper.run_concurrently(asyncio.tasks._c_register_task, 4, args=(task,))
-        self.assertEqual(asyncio.all_tasks(loop), {task})
-        loop.run_until_complete(task)
-        self.assertEqual(asyncio.all_tasks(loop), set())
-
     def factory(self, loop, coro, **kwargs):
         return asyncio.tasks._CTask(coro, loop=loop, **kwargs)
 

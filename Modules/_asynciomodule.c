@@ -2182,18 +2182,13 @@ static  PyMethodDef TaskWakeupDef = {
 static void
 register_task(_PyThreadStateImpl *ts, TaskObj *task)
 {
-#ifdef Py_GIL_DISABLED
-    // Claim the node only after any previous owner has finished unlinking.
-    uint64_t expected = 0;
-    if (!_Py_atomic_compare_exchange_uint64(&task->task_tstate_id, &expected, ts->base.id)) {
-        return;
-    }
-#else
     if (task->task_node.next != NULL) {
         // already registered
         assert(task->task_node.prev != NULL);
         return;
     }
+#ifdef Py_GIL_DISABLED
+    _Py_atomic_store_uint64_relaxed(&task->task_tstate_id, ts->base.id);
 #endif
     struct llist_node *head = &ts->asyncio_tasks_head;
     llist_insert_tail(head, &task->task_node);
