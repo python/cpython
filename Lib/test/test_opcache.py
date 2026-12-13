@@ -2438,6 +2438,7 @@ class TestSpecializer(TestBase):
         poly_b.__dict__ = {"b": 2}
 
         cases = [
+            # Control: already specialized without this optimization.
             ("inline", [(obj_inline, 2)]),
             ("replaced_dict", [(obj_replaced, 2)]),
             ("many_attrs", [(obj_many, 2)]),

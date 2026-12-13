@@ -752,11 +752,11 @@ class TestType(TestCase):
             try:
                 while not stop.is_set():
                     try:
-                        assert obj.m() in valid_m
+                        self.assertIn(obj.m(), valid_m)
                     except AttributeError:
                         pass
                     try:
-                        assert obj.missing() == "ga"
+                        self.assertEqual(obj.missing(), "ga")
                     except AttributeError:
                         pass
             except BaseException as exc:
@@ -775,10 +775,20 @@ class TestType(TestCase):
                 errors.append(exc)
 
         def class_mutator():
-            m1 = lambda self: "m1"
-            m2 = lambda self: "m2"
-            ga = lambda self, name: (lambda: "ga") if name in ("m", "missing") else (_ for _ in ()).throw(AttributeError(name))
-            geta = lambda self, name: object.__getattribute__(self, name)
+            def m1(self):
+                return "m1"
+
+            def m2(self):
+                return "m2"
+
+            def ga(self, name):
+                if name in ("m", "missing"):
+                    return lambda: "ga"
+                raise AttributeError(name)
+
+            def geta(self, name):
+                return object.__getattribute__(self, name)
+
             try:
                 for i in range(200):
                     C.m = m2 if (i & 1) else m1

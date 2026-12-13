@@ -6424,23 +6424,40 @@ class GetMethodWithGetAttrTests(unittest.TestCase):
         calls = []
 
         class DataRaise:
-            def __get__(self, obj, tp=None): raise AttributeError("data")
-            def __set__(self, obj, value): pass
+            def __get__(self, obj, tp=None):
+                raise AttributeError("data")
+
+            def __set__(self, obj, value):
+                pass
 
         class NonDataRaise:
-            def __get__(self, obj, tp=None): raise AttributeError("nondata")
+            def __get__(self, obj, tp=None):
+                raise AttributeError("nondata")
 
         class CallableObj:
-            def __call__(self, x): return ("callable", x)
+            def __call__(self, x):
+                return ("callable", x)
 
         class C:
             data_raise = DataRaise()
             nondata_raise = NonDataRaise()
             callable_attr = CallableObj()
-            prop_raise = property(lambda self: (_ for _ in ()).throw(AttributeError("prop")))
-            prop_ok = property(lambda self: (lambda x: ("prop_ok", x)))
-            cm = classmethod(lambda cls, x: ("cm", cls.__name__, x))
-            sm = staticmethod(lambda x: ("sm", x))
+
+            @property
+            def prop_raise(self):
+                raise AttributeError("prop")
+
+            @property
+            def prop_ok(self):
+                return lambda x: ("prop_ok", x)
+
+            @classmethod
+            def cm(cls, x):
+                return ("cm", cls.__name__, x)
+
+            @staticmethod
+            def sm(x):
+                return ("sm", x)
 
             def __getattr__(self, name):
                 calls.append(name)
@@ -6481,14 +6498,17 @@ class GetMethodWithGetAttrTests(unittest.TestCase):
                     ["missing", "prop_raise", "data_raise", "nondata_raise", "raise_err"],
                 )
 
-    def test_custom_getattribute_and_special_bases(self):
-        ga_calls, getattr_calls = [], []
+    def test_custom_getattribute(self):
+        ga_calls = []
+        getattr_calls = []
 
         class OnlyGA:
             def __getattribute__(self, name):
                 ga_calls.append(name)
                 return object.__getattribute__(self, name)
-            def m(self, x): return x + 1
+
+            def m(self, x):
+                return x + 1
 
         class BothHooks(OnlyGA):
             def __getattr__(self, name):
@@ -6496,24 +6516,29 @@ class GetMethodWithGetAttrTests(unittest.TestCase):
                 return lambda x: ("getattr", name, x)
 
         for cls in (OnlyGA, BothHooks):
-            ga_calls.clear()
-            getattr_calls.clear()
-            obj = cls()
-            obj.__dict__ = {}
-            ga_calls.clear()
-            self.assertEqual(obj.m(1), 2)
-            self.assertEqual(ga_calls, ["m"])
-            self.assertEqual(getattr_calls, [])
-            if cls is BothHooks:
-                self.assertEqual(obj.missing(2), ("getattr", "missing", 2))
-                self.assertEqual(getattr_calls, ["missing"])
-            else:
-                with self.assertRaises(AttributeError):
-                    obj.missing()
+            with self.subTest(cls=cls.__name__):
+                ga_calls.clear()
+                getattr_calls.clear()
+                obj = cls()
+                obj.__dict__ = {}
+                ga_calls.clear()
+                self.assertEqual(obj.m(1), 2)
+                self.assertEqual(ga_calls, ["m"])
+                self.assertEqual(getattr_calls, [])
+                if cls is BothHooks:
+                    self.assertEqual(obj.missing(2), ("getattr", "missing", 2))
+                    self.assertEqual(getattr_calls, ["missing"])
+                else:
+                    with self.assertRaises(AttributeError):
+                        obj.missing()
 
+    def test_special_bases_and_slots(self):
         class Meta(type):
-            def __getattr__(cls, name): return lambda: ("meta_ga", cls.__name__, name)
-            def meta_m(cls): return ("meta_m", cls.__name__)
+            def __getattr__(cls, name):
+                return lambda: ("meta_ga", cls.__name__, name)
+
+            def meta_m(cls):
+                return ("meta_m", cls.__name__)
 
         class MC(metaclass=Meta):
             pass
@@ -6522,15 +6547,21 @@ class GetMethodWithGetAttrTests(unittest.TestCase):
         self.assertEqual(MC.missing(), ("meta_ga", "MC", "missing"))
 
         class ModSub(types.ModuleType):
-            def __getattr__(self, name): return lambda: ("mod_ga", name)
-            def m(self): return "mod_m"
+            def __getattr__(self, name):
+                return lambda: ("mod_ga", name)
+
+            def m(self):
+                return "mod_m"
 
         mod = ModSub("test_mod_sub")
         self.assertEqual((mod.m(), mod.missing()), ("mod_m", ("mod_ga", "missing")))
 
         class IntSub(int):
-            def __getattr__(self, name): return lambda: ("int_ga", name)
-            def m(self): return int(self) + 10
+            def __getattr__(self, name):
+                return lambda: ("int_ga", name)
+
+            def m(self):
+                return int(self) + 10
 
         n = IntSub(7)
         self.assertEqual((n.m(), n.bit_length(), n.__add__(5), n.missing()),
@@ -6538,18 +6569,19 @@ class GetMethodWithGetAttrTests(unittest.TestCase):
 
         class SlotsOnly:
             __slots__ = ("x",)
-            def __getattr__(self, name): return lambda: ("slots_ga", name)
-            def m(self): return "slots_m"
+
+            def __getattr__(self, name):
+                return lambda: ("slots_ga", name)
+
+            def m(self):
+                return "slots_m"
 
         so = SlotsOnly()
         self.assertEqual((so.m(), so.x()), ("slots_m", ("slots_ga", "x")))
         so.x = lambda: "slot_fn"
         self.assertEqual((so.x(), so.missing()), ("slot_fn", ("slots_ga", "missing")))
 
-    def test_dict_lookup_error_dynamic_mutations_and_capi(self):
-        import operator
-        from test.support.import_helper import import_module
-
+    def test_dict_lookup_error(self):
         calls = []
 
         class BadKey:
@@ -6557,7 +6589,10 @@ class GetMethodWithGetAttrTests(unittest.TestCase):
                 self.target = target
                 self.exc_types = exc_types
                 self.calls = 0
-            def __hash__(self): return hash(self.target)
+
+            def __hash__(self):
+                return hash(self.target)
+
             def __eq__(self, other):
                 exc = self.exc_types[min(self.calls, len(self.exc_types) - 1)]
                 self.calls += 1
@@ -6567,7 +6602,9 @@ class GetMethodWithGetAttrTests(unittest.TestCase):
             def __getattr__(self, name):
                 calls.append(name)
                 return lambda *a, **kw: ("getattr", name, a, kw)
-            def f(self, a=0, *, baz=None): return ("f", a, baz)
+
+            def f(self, a=0, *, baz=None):
+                return ("f", a, baz)
 
         obj = C()
         key = BadKey("f", AttributeError, RuntimeError)
@@ -6580,34 +6617,64 @@ class GetMethodWithGetAttrTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "from eq"):
             obj_err.f()
 
-        # Dynamic mutations
+    def test_dynamic_class_mutations(self):
         class D:
-            def m(self): return "m1"
+            def m(self):
+                return "m1"
+
+        def dynamic_getattr(self, name):
+            return lambda: ("ga", name)
+
+        ga_calls = []
+
+        def dynamic_getattribute(self, name):
+            ga_calls.append(name)
+            return object.__getattribute__(self, name)
+
+        def raising_prop(self):
+            raise AttributeError("prop")
 
         d = D()
         d.__dict__ = {}
-        D.__getattr__ = lambda self, name: lambda: ("ga", name)
+        D.__getattr__ = dynamic_getattr
         self.assertEqual((d.m(), d.missing()), ("m1", ("ga", "missing")))
-        ga_calls = []
-        D.__getattribute__ = lambda self, name: (ga_calls.append(name), object.__getattribute__(self, name))[1]
+
+        D.__getattribute__ = dynamic_getattribute
         self.assertEqual(d.m(), "m1")
         self.assertEqual(ga_calls, ["m"])
+
         del D.__getattribute__
-        D.m = property(lambda self: (_ for _ in ()).throw(AttributeError("prop")))
+        D.m = property(raising_prop)
         self.assertEqual(d.m(), ("ga", "m"))
+
         del D.__getattr__
         with self.assertRaises(AttributeError):
             d.m()
 
-        # C API paths (methodcaller / PyObject_VectorcallMethod)
+    def test_capi_method_calls(self):
+        import operator
+        from test.support.import_helper import import_module
+
+        class C:
+            def __getattr__(self, name):
+                return lambda *a, **kw: ("getattr", name, a, kw)
+
+            def f(self, a=0, *, baz=None):
+                return ("f", a, baz)
+
         c = C()
         c.__dict__ = {}
         self.assertEqual(operator.methodcaller("f", 1, baz=3)(c), ("f", 1, 3))
-        self.assertEqual(operator.methodcaller("missing", 1, baz=2)(c), ("getattr", "missing", (1,), {"baz": 2}))
+        self.assertEqual(
+            operator.methodcaller("missing", 1, baz=2)(c),
+            ("getattr", "missing", (1,), {"baz": 2}),
+        )
         _testlimitedcapi = import_module("_testlimitedcapi")
         self.assertEqual(_testlimitedcapi.call_vectorcall_method(c), ("f", "foo", "bar"))
         c.__dict__["f"] = lambda a, *, baz=None: ("shadow", a, baz)
-        self.assertEqual(_testlimitedcapi.call_vectorcall_method(c), ("shadow", "foo", "bar"))
+        self.assertEqual(
+            _testlimitedcapi.call_vectorcall_method(c), ("shadow", "foo", "bar")
+        )
 
 
 if __name__ == "__main__":

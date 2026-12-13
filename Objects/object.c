@@ -1782,23 +1782,32 @@ _PyObject_GetMethodStackRef(PyThreadState *ts, _PyStackRef *self,
         if (getattro != _Py_slot_tp_getattr_hook || !PyUnicode_CheckExact(name)) {
             goto fallback;
         }
-        /* Match analyze_descriptor_load() in Python/specialize.c. */
-        _PyType_LookupStackRefAndVersion(tp, &_Py_ID(__getattribute__), method);
-        PyObject *getattribute = PyStackRef_AsPyObjectBorrow(*method);
-        has_getattr_hook =
-            (getattribute != NULL &&
-             getattribute == ts->interp->callable_cache.object__getattribute__);
-        PyStackRef_CLEAR(*method);
-        if (!has_getattr_hook) {
-            goto fallback;
-        }
+        has_getattr_hook = true;
     }
 
-    _PyType_LookupStackRefAndVersion(tp, name, method);
+    unsigned int tp_version = _PyType_LookupStackRefAndVersion(tp, name, method);
     PyObject *descr = PyStackRef_AsPyObjectBorrow(*method);
     descrgetfunc f = NULL;
     if (descr != NULL) {
         if (_PyType_HasFeature(Py_TYPE(descr), Py_TPFLAGS_METHOD_DESCRIPTOR)) {
+            if (has_getattr_hook) {
+                /* Match analyze_descriptor_load() in Python/specialize.c. */
+                _PyCStackRef getattribute_ref;
+                _PyThreadState_PushCStackRef(ts, &getattribute_ref);
+                unsigned int ga_version = _PyType_LookupStackRefAndVersion(
+                    tp, &_Py_ID(__getattribute__), &getattribute_ref.ref);
+                PyObject *getattribute =
+                    PyStackRef_AsPyObjectBorrow(getattribute_ref.ref);
+                bool is_default =
+                    (getattribute != NULL &&
+                     getattribute == ts->interp->callable_cache.object__getattribute__ &&
+                     tp_version != 0 && ga_version == tp_version);
+                _PyThreadState_PopCStackRef(ts, &getattribute_ref);
+                if (!is_default) {
+                    PyStackRef_CLEAR(*method);
+                    goto fallback;
+                }
+            }
             meth_found = 1;
         }
         else if (has_getattr_hook) {
