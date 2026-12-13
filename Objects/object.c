@@ -1848,13 +1848,14 @@ _PyObject_GetMethodStackRef(PyThreadState *ts, _PyStackRef *self,
         assert(PyUnicode_CheckExact(name));
         int found = _PyDict_GetMethodStackRef((PyDictObject *)dict, name, method);
         if (found < 0) {
-            assert(PyStackRef_IsNull(*method));
             if (has_getattr_hook && PyErr_ExceptionMatches(PyExc_AttributeError)) {
                 PyErr_Clear();
-                goto fallback;
             }
-            PyStackRef_CLEAR(*self);
-            return -1;
+            else {
+                PyStackRef_CLEAR(*method);
+                PyStackRef_CLEAR(*self);
+                return -1;
+            }
         }
         else if (found) {
             PyStackRef_CLEAR(*self);

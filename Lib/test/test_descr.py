@@ -6553,10 +6553,15 @@ class GetMethodWithGetAttrTests(unittest.TestCase):
         calls = []
 
         class BadKey:
-            def __init__(self, target, exc_type):
-                self.target, self.exc_type = target, exc_type
+            def __init__(self, target, *exc_types):
+                self.target = target
+                self.exc_types = exc_types
+                self.calls = 0
             def __hash__(self): return hash(self.target)
-            def __eq__(self, other): raise self.exc_type("from eq")
+            def __eq__(self, other):
+                exc = self.exc_types[min(self.calls, len(self.exc_types) - 1)]
+                self.calls += 1
+                raise exc("from eq")
 
         class C:
             def __getattr__(self, name):
@@ -6565,9 +6570,10 @@ class GetMethodWithGetAttrTests(unittest.TestCase):
             def f(self, a=0, *, baz=None): return ("f", a, baz)
 
         obj = C()
-        obj.__dict__[BadKey("f", AttributeError)] = lambda: "shadow"
+        key = BadKey("f", AttributeError, RuntimeError)
+        obj.__dict__[key] = lambda: "shadow"
         self.assertEqual(obj.f(1), ("f", 1, None))
-        self.assertEqual(calls, [])
+        self.assertEqual((key.calls, calls), (1, []))
 
         obj_err = C()
         obj_err.__dict__[BadKey("f", RuntimeError)] = lambda: "shadow"
