@@ -316,7 +316,7 @@ Here is what is happening:
 Short options
 -------------
 
-If you are familiar with command line usage,
+If you are familiar with command-line usage,
 you will notice that I haven't yet touched on the topic of short
 versions of the options. It's quite simple::
 
