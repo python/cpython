@@ -833,9 +833,9 @@ How to translate the argparse output
 The output of the :mod:`argparse` module such as its help text and error
 messages are all made translatable using the :mod:`gettext` module. This
 allows applications to easily localize messages produced by
-:mod:`argparse`. See also :ref:`i18n-howto`.
+:mod:`!argparse`. See also :ref:`i18n-howto`.
 
-For instance, in this :mod:`argparse` output:
+For instance, in this :mod:`!argparse` output:
 
 .. code-block:: shell-session
 
@@ -864,21 +864,21 @@ run this command:
 
   pybabel extract -o messages.po /usr/lib/python\ |version|/argparse.py
 
-This command will extract all translatable strings from the :mod:`argparse`
+This command will extract all translatable strings from the :mod:`!argparse`
 module and output them into a file named ``messages.po``. This command assumes
 that your Python installation is in ``/usr/lib``.
 
-You can find out the location of the :mod:`argparse` module on your system
+You can find out the location of the :mod:`!argparse` module on your system
 using this script::
 
    import argparse
    print(argparse.__file__)
 
 Once the messages in the ``.po`` file are translated and the translations are
-installed using :mod:`gettext`, :mod:`argparse` will be able to display the
+installed using :mod:`!gettext`, :mod:`!argparse` will be able to display the
 translated messages.
 
-To translate your own strings in the :mod:`argparse` output, use :mod:`gettext`.
+To translate your own strings in the :mod:`!argparse` output, use :mod:`gettext`.
 
 Custom type converters
 ======================
