@@ -359,12 +359,16 @@ class NamedPipeTransport(Transport):
             handles.append(self._accept_op.event)
         for conn in self._connections:
             if conn.read_op is None:
-                ready.append((conn, selectors.EVENT_READ))
-            else:
+                conn.read_op = self._start_read(conn)
+            if conn.read_op is not None:
                 handles.append(conn.read_op.event)
+            else:
+                ready.append((conn, selectors.EVENT_READ))
             if conn.write_op is not None:
                 handles.append(conn.write_op.event)
         if not handles:
+            if not ready and timeout > 0:
+                time.sleep(timeout)
             return ready
 
         milliseconds = 0 if ready else max(0, int(timeout * 1000))
@@ -400,21 +404,22 @@ class NamedPipeTransport(Transport):
         if error:
             _winapi.CloseHandle(handle)
             return None
-        conn = _PipeConnection(handle)
-        self._arm_read(conn)
-        return conn
+        return _PipeConnection(handle)
 
     @staticmethod
-    def _arm_read(conn):
+    def _start_read(conn):
         try:
             op, _ = _winapi.ReadFile(
                 conn.handle, _MAX_INBUF_BYTES, overlapped=True
             )
-        except OSError:
-            # Defer EOF until the next poll so we can process any
-            # data we just read.
-            op = None
-        conn.read_op = op
+        except OSError as exc:
+            if exc.winerror in (
+                _winapi.ERROR_BROKEN_PIPE,
+                _winapi.ERROR_NO_DATA,
+            ):
+                return None
+            raise
+        return op
 
     def _recv(self, conn):
         op = conn.read_op
@@ -423,7 +428,7 @@ class NamedPipeTransport(Transport):
         _, error = op.GetOverlappedResult(False)
         if error:
             raise OSError(error, "pipe read failed")
-        self._arm_read(conn)
+        conn.read_op = None
         # A zero-byte write can complete a read without signaling EOF.
         return op.getbuffer() or None
 

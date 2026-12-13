@@ -594,6 +594,22 @@ class NamedPipeControlServerTests(ControlServerTests, unittest.TestCase):
         self.assertIsNone(transport._listener)
         self.assertFalse(transport._connections)
 
+    def test_read_failure_closes_accepted_pipe(self):
+        server = self.start_server()
+        client = self.connect()
+        error = OSError("access denied")
+        error.winerror = _winapi.ERROR_ACCESS_DENIED
+        with (
+            mock.patch.object(_winapi, "ReadFile", side_effect=error),
+            captured_stderr() as stderr,
+        ):
+            server.poll(timeout=SHORT_TIMEOUT)
+            server.poll(timeout=0)
+        self.assertIn("control pipe failed", stderr.getvalue())
+        self.assertTrue(server.running)
+        client.close()
+        self.start_server()
+
 
 class ControlAddressTests(unittest.TestCase):
     def test_missing_path_or_name(self):
