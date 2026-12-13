@@ -207,6 +207,9 @@ Running and stopping the loop
    .. versionchanged:: 3.12
       Added the *timeout* parameter.
 
+   .. versionchanged:: next
+      Raises :exc:`ValueError` if *timeout* is :data:`~math.nan`.
+
 Scheduling callbacks
 ^^^^^^^^^^^^^^^^^^^^
 
@@ -309,6 +312,9 @@ clocks to track time.
       the *delay* could not exceed one day.
       This has been fixed in Python 3.8.
 
+   .. versionchanged:: next
+      Raises :exc:`ValueError` if *delay* is :data:`~math.nan`.
+
 .. method:: loop.call_at(when, callback, *args, context=None)
 
    Schedule *callback* to be called at the given absolute timestamp
@@ -334,6 +340,9 @@ clocks to track time.
       In Python 3.7 and earlier with the default event loop implementation,
       the difference between *when* and the current time could not exceed
       one day.  This has been fixed in Python 3.8.
+
+   .. versionchanged:: next
+      Raises :exc:`ValueError` if *when* is :data:`~math.nan`.
 
 .. method:: loop.time()
 
@@ -581,6 +590,16 @@ Opening network connections
    .. versionchanged:: 3.12
       *all_errors* was added.
 
+   .. versionchanged:: 3.16
+      Raises a ``ValueError`` if ``ssl.check_hostname`` is ``True``
+      and ``server_hostname`` is not supplied.
+
+   .. versionchanged:: next
+      Raises :exc:`ValueError` if *happy_eyeballs_delay* is :data:`~math.nan`.
+      An *ssl_handshake_timeout* or *ssl_shutdown_timeout* that is not a
+      positive number, :data:`~math.nan` included, is rejected when the
+      method is called rather than when the TLS handshake starts.
+
    .. seealso::
 
       The :func:`open_connection` function is a high-level alternative
@@ -827,6 +846,11 @@ Creating network servers
 
       Added the *ssl_shutdown_timeout* parameter.
 
+   .. versionchanged:: next
+      An *ssl_handshake_timeout* or *ssl_shutdown_timeout* that is not a
+      positive number, :data:`~math.nan` included, is rejected when the
+      method is called rather than when a client connects.
+
    .. seealso::
 
       The :func:`start_server` function is a higher-level alternative API
@@ -838,7 +862,7 @@ Creating network servers
                  *, sock=None, backlog=100, ssl=None, \
                  ssl_handshake_timeout=None, \
                  ssl_shutdown_timeout=None, \
-                 start_serving=True, cleanup_socket=True)
+                 start_serving=True, cleanup_socket=True, mode=None)
    :async:
 
    Similar to :meth:`loop.create_server` but works with the
@@ -852,6 +876,13 @@ Creating network servers
    If *cleanup_socket* is true then the Unix socket will automatically
    be removed from the filesystem when the server is closed, unless the
    socket has been replaced after the server has been created.
+
+   If *mode* is not ``None``, the permissions of the socket file created
+   for *path* are changed to *mode* (as accepted by :func:`os.chmod`)
+   right after binding, before the server starts accepting connections,
+   so a connection can never be accepted while the default,
+   umask-derived permissions are still in effect.  *mode* cannot be
+   combined with *sock* and is not supported for abstract Unix sockets.
 
    See the documentation of the :meth:`loop.create_server` method
    for information about arguments to this method.
@@ -870,6 +901,10 @@ Creating network servers
    .. versionchanged:: 3.13
 
       Added the *cleanup_socket* parameter.
+
+   .. versionchanged:: 3.16
+
+      Added the *mode* parameter.
 
 
 .. method:: loop.connect_accepted_socket(protocol_factory, \
@@ -1522,7 +1557,7 @@ Allows customizing how exceptions are handled in the event loop.
    * 'source_traceback' (optional): Traceback of the source;
    * 'handle_traceback' (optional): Traceback of the handle;
    * 'asyncgen' (optional): Asynchronous generator that caused
-                            the exception.
+     the exception.
 
    .. note::
 
@@ -1952,6 +1987,17 @@ By default asyncio is configured to use :class:`EventLoop`.
    methods that an alternative implementation of ``AbstractEventLoop``
    should have defined.
 
+.. class:: BaseEventLoop
+
+   A base class that partially implements :class:`AbstractEventLoop`
+   to simplify writing custom event loops.
+
+   It provides default implementations of many :class:`AbstractEventLoop`
+   methods, so subclasses have fewer methods to implement themselves.
+   In return, a subclass is expected to implement a number of internal,
+   protected methods.
+   See :ref:`writing_custom_event_loop` for more information.
+
 
 Examples
 ========
@@ -2003,7 +2049,7 @@ Display the current date with call_later()
 
 An example of a callback displaying the current date every second. The
 callback uses the :meth:`loop.call_later` method to reschedule itself
-after 5 seconds, and then stops the event loop::
+after 1 second, and eventually stops the event loop::
 
     import asyncio
     import datetime as dt
