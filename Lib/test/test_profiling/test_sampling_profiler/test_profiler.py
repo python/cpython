@@ -625,6 +625,7 @@ class TestPrintSampledStats(unittest.TestCase):
             result = output.getvalue()
 
         # Summary should not be present
+        self.assertIn("func1", result)
         self.assertNotIn("Legend:", result)
         self.assertNotIn("Summary of Interesting Functions:", result)
 
