@@ -20,6 +20,7 @@ pytime_from_nanoseconds(PyTime_t *tp, PyObject *obj)
 }
 
 
+// Test PyTime_AsSecondsDouble()
 static PyObject *
 test_pytime_assecondsdouble(PyObject *Py_UNUSED(self), PyObject *args)
 {
