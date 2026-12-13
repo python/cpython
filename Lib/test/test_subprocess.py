@@ -4467,7 +4467,8 @@ class FastWaitTestCase(BaseTestCase):
         cp = subprocess.run(ZERO_RETURN_CMD, timeout=1e10)
         self.assertEqual(cp.returncode, 0)
 
-    @unittest.skipIf(mswindows, "requires the POSIX communicate implementation")
+    @unittest.skipIf(mswindows,
+                     "gh-163570: the Windows communicate() path still overflows")
     def test_communicate_huge_timeout(self):
         # Same as test_run_huge_timeout, but with pipes, so that
         # communicate() goes through the selector loop.
