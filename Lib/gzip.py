@@ -746,10 +746,6 @@ def _create_output(filename, infile):
 
 def main():
     from argparse import ArgumentParser
-    import runpy
-
-    # Prevent shadowing a stdlib module from the extracted file
-    runpy._remove_sys_path0()
 
     parser = ArgumentParser(description=
         "A simple command line interface for the `gzip` module: act like `gzip`, "
@@ -804,4 +800,7 @@ def main():
             f.close()
 
 if __name__ == '__main__':
+    import runpy
+    # Prevent shadowing a stdlib module from the extracted file
+    runpy._remove_sys_path0()
     main()

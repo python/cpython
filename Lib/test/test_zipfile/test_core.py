@@ -6,6 +6,7 @@ import io
 import itertools
 import os
 import posixpath
+import runpy
 import stat
 import struct
 import subprocess
@@ -25,7 +26,7 @@ from test.support import script_helper
 from test.support import (
     findfile, requires_zlib, requires_bz2, requires_lzma,
     requires_zstd, captured_stdout, captured_stderr, requires_subprocess,
-    cpython_only, gc_collect, catch_unraisable_exception
+    cpython_only, gc_collect, catch_unraisable_exception, swap_attr
 )
 from test.support.os_helper import (
     TESTFN, unlink, rmtree, temp_dir, temp_cwd, fd_count, FakePath,
@@ -5856,6 +5857,27 @@ class CommandLineTest(unittest.TestCase):
         zip_name = findfile('testtar.tar')
         rc, out, err = self.zipfilecmd_failure('-t', zip_name)
         self.assertEqual(out, b'')
+
+    def test_main_keeps_sys_path(self):
+        # main() called in-process must not change sys.path
+        zip_name = findfile('zipdir.zip', subdir='archivetestdata')
+        path0 = os.path.abspath('path0')
+        with (swap_attr(sys, '_path0', path0),
+              swap_attr(sys, 'path', [path0, *sys.path]),
+              captured_stdout()):
+            zipfile.main(['-l', zip_name])
+            self.assertIn(path0, sys.path)
+
+    def test_cli_removes_sys_path0(self):
+        # gh-161705: running as __main__ removes sys._path0 from sys.path
+        zip_name = findfile('zipdir.zip', subdir='archivetestdata')
+        path0 = os.path.abspath('path0')
+        with (swap_attr(sys, '_path0', path0),
+              swap_attr(sys, 'path', [path0, *sys.path]),
+              swap_attr(sys, 'argv', ['zipfile', '-l', zip_name]),
+              captured_stdout()):
+            runpy.run_module('zipfile', run_name='__main__')
+            self.assertNotIn(path0, sys.path)
 
     def test_list_command(self):
         zip_name = findfile('zipdir.zip', subdir='archivetestdata')
