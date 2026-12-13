@@ -1,5 +1,6 @@
 """Tests for proactor_events.py"""
 
+import errno
 import io
 import socket
 import unittest
@@ -348,6 +349,15 @@ class ProactorSocketTransportTests(test_utils.TestCase):
         server._detach.assert_called_once_with(tr)
         self.assertIsNone(tr._sock)
         self.assertTrue(tr._called_connection_lost)
+
+    def test_call_connection_lost_shutdown_enotconn(self):
+        server = mock.Mock()
+        tr = _ProactorSocketTransport(self.loop, self.sock, self.protocol,
+                                      server=server)
+        self.sock.shutdown.side_effect = OSError(errno.ENOTCONN, '')
+        tr._call_connection_lost(None)
+        self.sock.close.assert_called_once_with()
+        server._detach.assert_called_once_with(tr)
 
     def test_write_eof(self):
         tr = self.socket_transport()

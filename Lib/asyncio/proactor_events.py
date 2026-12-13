@@ -6,6 +6,7 @@ proactor is only implemented on Windows with IOCP.
 
 __all__ = 'BaseProactorEventLoop',
 
+import errno
 import io
 import os
 import socket
@@ -170,6 +171,10 @@ class _ProactorBasePipeTransport(transports._FlowControlMixin,
                     # The connection is already gone.
                     # The peer has already reset the connection.
                     pass
+                except OSError as err:
+                    # ENOTCONN: the connection is already fully closed.
+                    if err.errno != errno.ENOTCONN:
+                        raise
             self._sock.close()
             self._sock = None
             server = self._server
