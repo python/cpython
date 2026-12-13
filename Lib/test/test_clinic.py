@@ -894,6 +894,38 @@ class ClinicWholeFileTest(TestCase):
             }
         """), generated)
 
+    def test_slot_richcompare(self):
+        # tp_richcompare takes the operator as its last parameter and
+        # usually locks both operands.
+        block = """
+            /*[clinic input]
+            output everything block
+            class Foo "FooObject *" "&Foo_Type"
+            [clinic start generated code]*/
+            /*[clinic input]
+            @critical_section self other
+            Foo.__richcompare__
+                other: object
+                op: int
+                /
+            [clinic start generated code]*/
+        """
+        generated = self.clinic.parse(dedent(block))
+        self.assertIn(dedent("""
+            static PyObject *
+            Foo_richcompare(PyObject *self, PyObject *other, int op)
+            {
+                PyObject *return_value = NULL;
+
+                Py_BEGIN_CRITICAL_SECTION2(self, other);
+                return_value = Foo_richcompare_impl((FooObject *)self, other, op);
+                Py_END_CRITICAL_SECTION2();
+
+                return return_value;
+            }
+        """), generated)
+        self.assertNotIn("FOO_RICHCOMPARE_METHODDEF", generated)
+
     def test_slot_cannot_be_cloned(self):
         block = """
             /*[clinic input]
