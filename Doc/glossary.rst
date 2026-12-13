@@ -324,7 +324,7 @@ Glossary
 
       * The temporary state or environment established by a :term:`context
         manager` via a :keyword:`with` statement.
-      * The collection of key­value bindings associated with a particular
+      * The collection of key-value bindings associated with a particular
         :class:`contextvars.Context` object and accessed via
         :class:`~contextvars.ContextVar` objects.  Also see :term:`context
         variable`.
@@ -656,7 +656,7 @@ Glossary
 
          >>> import __future__
          >>> __future__.division
-         _Feature((2, 2, 0, 'alpha', 2), (3, 0, 0, 'alpha', 0), 8192)
+         _Feature((2, 2, 0, 'alpha', 2), (3, 0, 0, 'alpha', 0), 131072)
 
    garbage collection
       The process of freeing memory when it is not used anymore.  Python

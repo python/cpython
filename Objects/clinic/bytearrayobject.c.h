@@ -574,6 +574,21 @@ exit:
     return return_value;
 }
 
+static int
+bytearray_contains_impl(PyByteArrayObject *self, PyObject *arg);
+
+static int
+bytearray_contains(PyObject *self, PyObject *arg)
+{
+    int return_value = -1;
+
+    Py_BEGIN_CRITICAL_SECTION(self);
+    return_value = bytearray_contains_impl((PyByteArrayObject *)self, arg);
+    Py_END_CRITICAL_SECTION();
+
+    return return_value;
+}
+
 PyDoc_STRVAR(bytearray_startswith__doc__,
 "startswith($self, prefix[, start[, end]], /)\n"
 "--\n"
@@ -1980,4 +1995,4 @@ bytearray_sizeof(PyObject *self, PyObject *Py_UNUSED(ignored))
 {
     return bytearray_sizeof_impl((PyByteArrayObject *)self);
 }
-/*[clinic end generated code: output=7661925edf2428d1 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=929000ece26fc1d3 input=a9049054013a1b77]*/
