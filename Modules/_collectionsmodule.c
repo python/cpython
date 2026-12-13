@@ -54,6 +54,17 @@ class _collections.defaultdict "PyObject *" "type"
 
 typedef struct dequeobject dequeobject;
 
+typedef struct {
+    PyObject_HEAD
+    struct BLOCK *b;
+    Py_ssize_t index;
+    dequeobject *deque;
+    size_t state;          /* state when the iterator is created */
+    Py_ssize_t counter;    /* number of items remaining for iteration */
+} dequeiterobject;
+
+#define dequeiterobject_CAST(op)    ((dequeiterobject *)(op))
+
 /* We can safely assume type to be the defining class,
  * since tuplegetter is not a base type */
 #define clinic_state() (get_module_state_by_cls(type))
@@ -1901,17 +1912,6 @@ static PyType_Spec deque_spec = {
 
 /*********************** Deque Iterator **************************/
 
-typedef struct {
-    PyObject_HEAD
-    block *b;
-    Py_ssize_t index;
-    dequeobject *deque;
-    size_t state;          /* state when the iterator is created */
-    Py_ssize_t counter;    /* number of items remaining for iteration */
-} dequeiterobject;
-
-#define dequeiterobject_CAST(op)    ((dequeiterobject *)(op))
-
 static PyObject *
 deque_iter(PyObject *self)
 {
@@ -1966,9 +1966,6 @@ dequeiter_dealloc(PyObject *dio)
 /*[clinic input]
 class _collections._deque_iterator "dequeiterobject *" "clinic_state()->dequeiter_type"
 class _collections._deque_reverse_iterator "dequeiterobject *" "clinic_state()->dequereviter_type"
-output push
-# The wrappers use the dequeiterobject definition above.
-output everything block
 
 @critical_section it dequeiterobject_CAST(it)->deque
 _collections._deque_iterator.__next__ as dequeiter_next
@@ -1977,26 +1974,8 @@ _collections._deque_iterator.__next__ as dequeiter_next
 [clinic start generated code]*/
 
 static PyObject *
-dequeiter_next_impl(dequeiterobject *it);
-
-static PyObject *
-dequeiter_next(PyObject *it);
-
-static PyObject *
-dequeiter_next(PyObject *it)
-{
-    PyObject *return_value = NULL;
-
-    Py_BEGIN_CRITICAL_SECTION2(it, dequeiterobject_CAST(it)->deque);
-    return_value = dequeiter_next_impl((dequeiterobject *)it);
-    Py_END_CRITICAL_SECTION2();
-
-    return return_value;
-}
-
-static PyObject *
 dequeiter_next_impl(dequeiterobject *it)
-/*[clinic end generated code: output=abeb3b0c9cbca9d9 input=5ef4daba8b3abe98]*/
+/*[clinic end generated code: output=8bd86854a345a553 input=94c395b1257ee13f]*/
 {
     PyObject *item;
 
@@ -2139,26 +2118,8 @@ _collections._deque_reverse_iterator.__next__ as dequereviter_next
 [clinic start generated code]*/
 
 static PyObject *
-dequereviter_next_impl(dequeiterobject *it);
-
-static PyObject *
-dequereviter_next(PyObject *it);
-
-static PyObject *
-dequereviter_next(PyObject *it)
-{
-    PyObject *return_value = NULL;
-
-    Py_BEGIN_CRITICAL_SECTION2(it, dequeiterobject_CAST(it)->deque);
-    return_value = dequereviter_next_impl((dequeiterobject *)it);
-    Py_END_CRITICAL_SECTION2();
-
-    return return_value;
-}
-
-static PyObject *
 dequereviter_next_impl(dequeiterobject *it)
-/*[clinic end generated code: output=c5e10e76ed1c3061 input=c01e5821e8240afb]*/
+/*[clinic end generated code: output=c5a32b01ff4dfd58 input=c01e5821e8240afb]*/
 {
     PyObject *item;
     if (it->counter == 0)
@@ -2183,11 +2144,6 @@ dequereviter_next_impl(dequeiterobject *it)
     }
     return Py_NewRef(item);
 }
-
-/*[clinic input]
-output pop
-[clinic start generated code]*/
-/*[clinic end generated code: output=da39a3ee5e6b4b0d input=e7c7c42daced52b0]*/
 
 static PyObject *
 dequereviter_new(PyTypeObject *type, PyObject *args, PyObject *kwds)
