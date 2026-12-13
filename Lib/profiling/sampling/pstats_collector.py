@@ -258,7 +258,7 @@ class PstatsCollector(Collector):
         )
 
         # Print summary of interesting functions if enabled
-        if show_summary and stats_list:
+        if stats_list:
             self._print_summary(stats_list, total_samples)
 
     @staticmethod
