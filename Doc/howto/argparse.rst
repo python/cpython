@@ -517,7 +517,7 @@ to count the number of occurrences of specific options.
 
 * Sadly, our help output isn't very informative on the new ability our script
   has acquired, but that can always be fixed by improving the documentation for
-  our script (e.g. via the ``help`` keyword argument).
+  our script (for example, via the ``help`` keyword argument).
 
 * That last output exposes a bug in our program.
 
@@ -746,7 +746,7 @@ demonstration. Anyway, here's the output:
    prog.py: error: argument -q/--quiet: not allowed with argument -v/--verbose
 
 That should be easy to follow. I've added that last output so you can see the
-sort of flexibility you get, i.e. mixing long form options with short form
+sort of flexibility you get when mixing long-form options with short-form
 ones.
 
 Before we conclude, you probably want to tell your users the main purpose of
