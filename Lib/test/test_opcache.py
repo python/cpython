@@ -2386,6 +2386,49 @@ class TestSpecializer(TestBase):
         self.assert_specialized(load_enum_member,
                                 "LOAD_ATTR_CLASS_WITH_METACLASS_CHECK")
 
+    @cpython_only
+    @requires_specialization
+    @requires_jit_disabled
+    def test_call_method_with_getattr_no_bound_method(self):
+        class A:
+            def __getattr__(self, name):
+                raise AttributeError(name)
+            def m(self, x):
+                return x + 1
+
+        class B:
+            def __getattr__(self, name):
+                raise AttributeError(name)
+            def m(self, x):
+                return x + 2
+
+        obj_inline = A()
+        obj_replaced = A()
+        obj_replaced.__dict__ = {"a": 1}
+        obj_many = A()
+        for i in range(40):
+            setattr(obj_many, f"a{i}", i)
+        poly_a, poly_b = A(), B()
+        poly_a.__dict__ = {"a": 1}
+        poly_b.__dict__ = {"b": 2}
+
+        cases = [
+            ("inline", [(obj_inline, 2)]),
+            ("replaced_dict", [(obj_replaced, 2)]),
+            ("many_attrs", [(obj_many, 2)]),
+            ("polymorphic", [(poly_a, 2), (poly_b, 3)]),
+        ]
+        for label, pairs in cases:
+            with self.subTest(case=label):
+                ns = {}
+                exec("def call(obj): return obj.m(1)", ns)
+                call = ns["call"]
+                for _ in range(_testinternalcapi.SPECIALIZATION_THRESHOLD):
+                    for obj, expected in pairs:
+                        self.assertEqual(call(obj), expected)
+                self.assert_specialized(call, "CALL_PY_EXACT_ARGS")
+                self.assert_no_opcode(call, "CALL_BOUND_METHOD_EXACT_ARGS")
+
 
 if __name__ == "__main__":
     unittest.main()
