@@ -886,11 +886,18 @@ class FileHandlerTest(unittest.TestCase):
     def service(self):
         self.tk.dooneevent(_tkinter.DONT_WAIT | _tkinter.FILE_EVENTS)
 
+    def wait_for(self, calls):
+        # The macOS notifier detects ready files in a separate thread.
+        for _ in support.sleeping_retry(support.SHORT_TIMEOUT):
+            self.service()
+            if calls:
+                break
+
     def test_callback(self):
         calls = []
         self.tk.createfilehandler(self.fd, tkinter.READABLE,
                                   lambda *args: calls.append(args))
-        self.service()
+        self.wait_for(calls)
         self.assertEqual(calls, [(self.fd, tkinter.READABLE)])
         self.tk.deletefilehandler(self.fd)
         self.service()
@@ -926,7 +933,7 @@ class FileHandlerTest(unittest.TestCase):
         self.tk.createfilehandler(self.fd, tkinter.READABLE, Callback(2))
         support.gc_collect()
         self.assertEqual(deleted, [1])
-        self.service()
+        self.wait_for(calls)
         self.assertEqual(calls, [2])
         self.tk.deletefilehandler(self.fd)
         support.gc_collect()
@@ -965,7 +972,7 @@ class FileHandlerTest(unittest.TestCase):
         t = threading.Thread(target=run)
         with threading_helper.start_threads([t]):
             pass
-        self.service()
+        self.wait_for(calls)
         self.assertEqual(calls, [(self.fd, tkinter.READABLE)])
         self.tk.deletefilehandler(self.fd)
 
@@ -1005,7 +1012,7 @@ class FileHandlerTest(unittest.TestCase):
             test.tk.deletefilehandler(file)
         self.tk.createfilehandler(File(), tkinter.READABLE, callback)
         del callback
-        self.service()
+        self.wait_for(calls)
         self.service()
         self.assertEqual(calls, [tkinter.READABLE])
 
