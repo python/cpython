@@ -1,7 +1,7 @@
 .. _logging-howto:
 
 =============
-Logging HOWTO
+Logging guide
 =============
 
 .. _logging-basic-tutorial:
