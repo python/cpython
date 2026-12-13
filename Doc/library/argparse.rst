@@ -1338,7 +1338,7 @@ arguments::
     --foo bar baz
 
 .. versionchanged:: next
-   Passing ``metavar`` with the ``'store_const'`` action raises
+   Passing ``metavar`` with the ``'store_const'`` action now raises
    :exc:`TypeError`, as it already did with the ``'store_true'`` and
    ``'store_false'`` actions. Previously, ``'store_const'`` ignored it.
 
