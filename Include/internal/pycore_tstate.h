@@ -16,11 +16,11 @@ extern "C" {
 #include "pycore_uop.h"             // struct _PyUOpInstruction
 #include "pycore_structs.h"
 
-/* On WebAssembly the C stack margin does not track the engine's own call
- * stack, so also bound the nesting depth of GC deallocations (see
- * py_dealloc() in Objects/object.c). */
 #ifdef __wasm__
-/* Node/browser stacks are shallow; each tp_dealloc may use several frames. */
+/* On WebAssembly the machine-stack margin only tracks the linear stack,
+ * not the engine's own call stack. A long tp_dealloc chain can overflow
+ * the engine stack while that margin is still high. Each tp_dealloc may
+ * use several frames, so impose an explicit nesting limit. */
 #  define _Py_TRASHCAN_UNWIND_LIMIT 25
 #endif
 
@@ -57,7 +57,7 @@ typedef struct _PyThreadStateImpl {
     uintptr_t c_stack_init_top;
 
 #ifdef _Py_TRASHCAN_UNWIND_LIMIT
-    /* Depth of nested GC deallocations for trashcan, if limited. */
+    /* Depth of nested deallocations of GC-capable objects. */
     uint16_t trash_dealloc_nesting;
 #endif
 

@@ -3188,10 +3188,8 @@ finally:
 
 /* Trashcan support. */
 
-/* On Emscripten and WASI the machine-stack margin used by py_dealloc() only
- * tracks the WASM linear stack.  The engine's own call stack can overflow on
- * a long tp_dealloc chain while that margin is still high, so on these
- * platforms the nesting depth of GC deallocations is also bounded by an
+/* On platforms where the machine-stack margin is insufficient to prevent
+ * stack overflows, bound the nesting depth of deallocations using an
  * explicit counter, as the trashcan did up to Python 3.12. */
 #ifdef _Py_TRASHCAN_UNWIND_LIMIT
 #define TRASH_NESTING(tstate) (((_PyThreadStateImpl *)(tstate))->trash_dealloc_nesting)
