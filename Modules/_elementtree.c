@@ -2404,8 +2404,10 @@ elementiter_next(PyObject *op)
             return NULL;
         }
         if (it->gettext) {
-            if (elem->tag != Py_None && !PyUnicode_Check(elem->tag)) {
-                /* the content of a CDATA section is character data */
+            /* Comments, processing instructions and elements created by
+             * custom factories use a callable as their tag.
+             * The content of a CDATA section is character data. */
+            if (PyCallable_Check(elem->tag)) {
                 elementtreestate *st =
                     get_elementtree_state_by_type(Py_TYPE(op));
                 if (elem->tag != st->cdata_factory) {
