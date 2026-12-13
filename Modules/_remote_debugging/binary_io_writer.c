@@ -95,8 +95,8 @@ column_write_varint(SampleBlock *block, unsigned column, uint64_t value)
 /* Helper macro: convert PyLong to int32, using default_val if conversion fails */
 #define PYLONG_TO_INT32_OR_DEFAULT(obj, var, default_val) \
     do { \
-        (var) = (int32_t)PyLong_AsLong(obj); \
-        if (UNLIKELY(PyErr_Occurred() != NULL)) { \
+        (var) = PyLong_Check(obj) ? (int32_t)PyLong_AsLong(obj) : (default_val); \
+        if (UNLIKELY((var) == -1 && PyErr_Occurred())) { \
             PyErr_Clear(); \
             (var) = (default_val); \
         } \
@@ -1214,6 +1214,13 @@ build_frame_stack(BinaryWriter *writer, PyObject *frame_list,
         PyObject *funcname = PyStructSequence_GET_ITEM(frame_info, 2);
         PyObject *opcode_obj = PyStructSequence_GET_ITEM(frame_info, 3);
 
+        /* Don't run user-defined __hash__ or __index__ while walking lists. */
+        if (!PyUnicode_CheckExact(filename) || !PyUnicode_CheckExact(funcname)) {
+            PyErr_SetString(PyExc_TypeError,
+                            "filename and funcname must be exact str objects");
+            return -1;
+        }
+
         /* Extract location fields (can be None for synthetic frames) */
         int32_t lineno = LOCATION_NOT_AVAILABLE;
         int32_t end_lineno = LOCATION_NOT_AVAILABLE;
@@ -1237,9 +1244,9 @@ build_frame_stack(BinaryWriter *writer, PyObject *frame_list,
 
         /* Extract opcode (can be None) */
         uint8_t opcode = OPCODE_NONE;
-        if (opcode_obj != Py_None) {
+        if (PyLong_Check(opcode_obj)) {
             long opcode_long = PyLong_AsLong(opcode_obj);
-            if (UNLIKELY(PyErr_Occurred() != NULL)) {
+            if (UNLIKELY(opcode_long == -1 && PyErr_Occurred())) {
                 PyErr_Clear();
                 opcode = OPCODE_NONE;
             } else if (opcode_long >= 0 && opcode_long <= MAX_REAL_OPCODE) {
@@ -1299,6 +1306,10 @@ process_thread_sample(BinaryWriter *writer, PyObject *thread_info,
 
     uint64_t thread_id = PyLong_AsUnsignedLongLong(thread_id_obj);
     if (thread_id == (uint64_t)-1 && PyErr_Occurred()) {
+        return -1;
+    }
+    if (!PyLong_Check(status_obj)) {
+        PyErr_SetString(PyExc_TypeError, "thread status must be an integer");
         return -1;
     }
     long status_long = PyLong_AsLong(status_obj);
