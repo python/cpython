@@ -2277,6 +2277,7 @@ sock.close()
             '''))
 
         # The new subinterpreter is at the head of the interpreter list.
+        self.addCleanup(interpreters.create().close)
         interp = interpreters.create()
         self.addCleanup(interp.close)
         for running in (False, True):
