@@ -1,0 +1,5 @@
+Fix :meth:`subprocess.Popen.wait`, :meth:`~subprocess.Popen.communicate`
+and :func:`subprocess.run` on Windows with very large *timeout* values:
+``float('inf')`` raised :exc:`OverflowError`, and timeouts of 2**32
+milliseconds or more wrapped around, so :meth:`~subprocess.Popen.wait`
+could time out at once.

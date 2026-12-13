@@ -402,6 +402,22 @@ def _deadline_remaining(endtime):
     return endtime - _time()
 
 
+def _join_until(thread, endtime):
+    """Join *thread* until it exits or the deadline *endtime* passes.
+
+    Join in bounded slices: very large timeouts (e.g. float('inf'))
+    overflow the C timestamp conversion in Thread.join().
+    """
+    if endtime is None:
+        thread.join()
+        return
+    while thread.is_alive():
+        remaining = _deadline_remaining(endtime)
+        if remaining <= 0:
+            return
+        thread.join(min(remaining, _MAXIMUM_WAIT_TIMEOUT))
+
+
 def _flush_stdin(stdin):
     """Flush stdin, ignoring BrokenPipeError and closed file ValueError."""
     try:
@@ -1814,19 +1830,27 @@ class Popen:
 
         def _wait(self, timeout):
             """Internal implementation of wait() on Windows."""
+            if self.returncode is not None:
+                return self.returncode
             if timeout is None:
-                timeout_millis = _winapi.INFINITE
-            elif timeout <= 0:
-                timeout_millis = 0
+                _winapi.WaitForSingleObject(self._handle, _winapi.INFINITE)
             else:
-                timeout_millis = int(timeout * 1000)
-            if self.returncode is None:
-                # API note: Returns immediately if timeout_millis == 0.
-                result = _winapi.WaitForSingleObject(self._handle,
-                                                     timeout_millis)
-                if result == _winapi.WAIT_TIMEOUT:
-                    raise TimeoutExpired(self.args, timeout)
-                self.returncode = _winapi.GetExitCodeProcess(self._handle)
+                endtime = _time() + timeout
+                while True:
+                    # Wait in bounded slices: the timeout is passed as a
+                    # 32-bit number of milliseconds, so larger values used
+                    # to wrap around, and float('inf') raised
+                    # OverflowError.
+                    delay = min(_deadline_remaining(endtime),
+                                _MAXIMUM_WAIT_TIMEOUT)
+                    # API note: Returns immediately if the timeout is 0.
+                    result = _winapi.WaitForSingleObject(
+                        self._handle, max(int(delay * 1000), 0))
+                    if result != _winapi.WAIT_TIMEOUT:
+                        break
+                    if _deadline_remaining(endtime) <= 0:
+                        raise TimeoutExpired(self.args, timeout)
+            self.returncode = _winapi.GetExitCodeProcess(self._handle)
             return self.returncode
 
 
@@ -1871,7 +1895,7 @@ class Popen:
             # thread remains writing and the fd left open in case the user
             # calls communicate again.
             if hasattr(self, "_stdin_thread"):
-                self._stdin_thread.join(_deadline_remaining(endtime))
+                _join_until(self._stdin_thread, endtime)
                 if self._stdin_thread.is_alive():
                     raise TimeoutExpired(self.args, orig_timeout)
 
@@ -1879,11 +1903,11 @@ class Popen:
             # threads remain reading and the fds left open in case the user
             # calls communicate again.
             if self.stdout is not None:
-                self.stdout_thread.join(_deadline_remaining(endtime))
+                _join_until(self.stdout_thread, endtime)
                 if self.stdout_thread.is_alive():
                     raise TimeoutExpired(self.args, orig_timeout)
             if self.stderr is not None:
-                self.stderr_thread.join(_deadline_remaining(endtime))
+                _join_until(self.stderr_thread, endtime)
                 if self.stderr_thread.is_alive():
                     raise TimeoutExpired(self.args, orig_timeout)
 
