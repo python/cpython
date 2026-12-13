@@ -80,7 +80,7 @@ Let us start with a very simple example which does (almost) nothing::
    parser = argparse.ArgumentParser()
    parser.parse_args()
 
-Following is a result of running the code:
+Here is the result of running the code:
 
 .. code-block:: shell-session
 
@@ -188,7 +188,7 @@ Now, how about doing something even more useful::
    args = parser.parse_args()
    print(args.square**2)
 
-Following is a result of running the code:
+Here is the result of running the code:
 
 .. code-block:: shell-session
 
@@ -209,7 +209,7 @@ give it as strings, unless we tell it otherwise. So, let's tell
    args = parser.parse_args()
    print(args.square**2)
 
-Following is a result of running the code:
+Here is the result of running the code:
 
 .. code-block:: shell-session
 
@@ -380,7 +380,7 @@ And now the output:
 
 * Note that the order does not matter.
 
-How about we give this program of ours back the ability to have
+How about we give back this program of ours the ability to have
 multiple verbosity values, and actually get to use them::
 
    import argparse
@@ -728,7 +728,7 @@ which will be the opposite of the ``--verbose`` one::
        print(f"{args.x}^{args.y} == {answer}")
 
 Our program is now simpler, and we've lost some functionality for the sake of
-demonstration. Anyways, here's the output:
+demonstration. Anyway, here's the output:
 
 .. code-block:: shell-session
 
