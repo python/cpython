@@ -8572,7 +8572,7 @@ AS_CASE([$ac_sys_system],
       task_dyld_info_data_t info = {0};
       return info.all_image_info_format == TASK_DYLD_ALL_IMAGE_INFO_64;
     ]])], [
-      AC_DEFINE([HAVE_DYLD_IMAGE_INFO_64], [1],
+      AC_DEFINE([_Py_HAVE_DYLD_IMAGE_INFO_64], [1],
                 [Define if 64-bit dyld image information is available.])
     ], [PY_STDLIB_MOD_SET_NA([_remote_debugging])])
   ],

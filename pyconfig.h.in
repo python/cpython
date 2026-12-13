@@ -329,9 +329,6 @@
 /* Define to 1 if you have the 'dup3' function. */
 #undef HAVE_DUP3
 
-/* Define if 64-bit dyld image information is available. */
-#undef HAVE_DYLD_IMAGE_INFO_64
-
 /* Define if you have the '_dyld_shared_cache_contains_path' function. */
 #undef HAVE_DYLD_SHARED_CACHE_CONTAINS_PATH
 
@@ -2125,6 +2122,9 @@
 
 /* Define if you have the 'wcolor_set' function. */
 #undef _Py_HAVE_CURSES_WCOLOR_SET
+
+/* Define if 64-bit dyld image information is available. */
+#undef _Py_HAVE_DYLD_IMAGE_INFO_64
 
 /* Define if compiler supports __builtin_shufflevector with 128-bit vectors
    AND the target architecture has native SIMD (not just API availability) */

@@ -388,7 +388,7 @@ void _Py_unset_eval_breaker_bit_all(PyInterpreterState *interp, uintptr_t bit);
     #     define TARGET_OS_OSX 1
     #  endif
     #endif
-    #if (defined(__APPLE__) && TARGET_OS_OSX && defined(HAVE_DYLD_IMAGE_INFO_64)) \
+    #if (defined(__APPLE__) && TARGET_OS_OSX && defined(_Py_HAVE_DYLD_IMAGE_INFO_64)) \
         || defined(MS_WINDOWS) || (defined(__linux__) && HAVE_PROCESS_VM_READV)
     #    define Py_SUPPORTS_REMOTE_DEBUG 1
     #endif

@@ -36290,7 +36290,7 @@ if ac_fn_c_try_compile "$LINENO"
 then :
 
 
-printf "%s\n" "#define HAVE_DYLD_IMAGE_INFO_64 1" >>confdefs.h
+printf "%s\n" "#define _Py_HAVE_DYLD_IMAGE_INFO_64 1" >>confdefs.h
 
 
 else case e in #(
