@@ -51,7 +51,8 @@ __getstate__() and __setstate__().  See the documentation for module
 
 import types
 import weakref
-from copyreg import dispatch_table, copy_dispatch_table, deepcopy_dispatch_table
+from copyreg import (dispatch_table, copy_dispatch_table,
+                     deepcopy_dispatch_table, Proxy)
 
 class Error(Exception):
     pass
@@ -114,6 +115,10 @@ copy_dispatch_table.setdefault(dict, dict.copy)
 copy_dispatch_table.setdefault(set, set.copy)
 copy_dispatch_table.setdefault(bytearray, bytearray.copy)
 
+def _copy_proxy(x):
+    return x.obj
+copy_dispatch_table.setdefault(Proxy, _copy_proxy)
+
 def deepcopy(x, memo=None):
     """Deep copy operation on arbitrary Python objects.
 
@@ -129,9 +134,8 @@ def deepcopy(x, memo=None):
     if memo is None:
         memo = {}
     else:
-        y = memo.get(d, None)
-        if y is not None:
-            return y
+        if d in memo:
+            return memo[d]
 
     copier = deepcopy_dispatch_table.get(cls)
     if copier is not None:
@@ -225,6 +229,10 @@ deepcopy_dispatch_table.setdefault(frozendict, _deepcopy_frozendict)
 def _deepcopy_method(x, memo): # Copy instance methods
     return type(x)(x.__func__, deepcopy(x.__self__, memo))
 deepcopy_dispatch_table.setdefault(types.MethodType, _deepcopy_method)
+
+def _deepcopy_proxy(x, memo, deepcopy=deepcopy):
+    return deepcopy(x.obj, memo)
+deepcopy_dispatch_table.setdefault(Proxy, _deepcopy_proxy)
 
 
 def _keep_alive(x, memo):
