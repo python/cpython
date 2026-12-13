@@ -196,6 +196,7 @@ Here is the result of running the code:
    Traceback (most recent call last):
      File "prog.py", line 5, in <module>
        print(args.square**2)
+             ~~~~~~~~~~~^^~
    TypeError: unsupported operand type(s) for ** or pow(): 'str' and 'int'
 
 That didn't go so well. That's because :mod:`argparse` treats the options we
@@ -553,6 +554,7 @@ And this is what it gives:
    Traceback (most recent call last):
      File "prog.py", line 11, in <module>
        if args.verbosity >= 2:
+          ^^^^^^^^^^^^^^^^^^^
    TypeError: '>=' not supported between instances of 'NoneType' and 'int'
 
 
