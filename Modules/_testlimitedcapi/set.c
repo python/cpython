@@ -192,7 +192,7 @@ test_frozenset_add_in_capi_tracking(PyObject *self, PyObject *Py_UNUSED(ignored)
         return NULL;
     }
 
-    PyObject *tracked_obj = PyErr_NewException("_testlimitedcapi.py_set_add", NULL, NULL);
+    PyObject *tracked_obj = PyErr_NewException(MODULE_NAME ".py_set_add", NULL, NULL);
     if (tracked_obj == NULL) {
         goto error;
     }
