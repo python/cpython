@@ -720,6 +720,15 @@ class timedelta:
             s = s + ".%06d" % self._microseconds
         return s
 
+    def __format__(self, fmt):
+        if not isinstance(fmt, str):
+            raise TypeError("must be str, not %s" % type(fmt).__name__)
+        if len(fmt) == 0:
+            return str(self)
+        if len(fmt) == 1 and fmt == "g":
+            return str(self)
+        raise TypeError(f"unsupported format specifier {fmt!r} for timedelta")
+
     def total_seconds(self):
         """Total seconds in the duration."""
         return ((self.days * 86400 + self.seconds) * 10**6 +
