@@ -4827,7 +4827,7 @@ printf "%s\n" "$IPHONEOS_DEPLOYMENT_TARGET" >&6; }
 		# TVOS_DEPLOYMENT_TARGET is the minimum supported tvOS version
 		{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking tvOS deployment target" >&5
 printf %s "checking tvOS deployment target... " >&6; }
-		TVOS_DEPLOYMENT_TARGET=${_host_os:4}
+		TVOS_DEPLOYMENT_TARGET=$(echo ${_host_os} | cut -c5-)
 		TVOS_DEPLOYMENT_TARGET=${TVOS_DEPLOYMENT_TARGET:=12.0}
 		{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $TVOS_DEPLOYMENT_TARGET" >&5
 printf "%s\n" "$TVOS_DEPLOYMENT_TARGET" >&6; }
@@ -4849,7 +4849,7 @@ printf "%s\n" "$TVOS_DEPLOYMENT_TARGET" >&6; }
 		# XROS_DEPLOYMENT_TARGET is the minimum supported visionOS version
 		{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking visionOS deployment target" >&5
 printf %s "checking visionOS deployment target... " >&6; }
-		XROS_DEPLOYMENT_TARGET=${_host_os:8}
+		XROS_DEPLOYMENT_TARGET=$(echo ${_host_os} | cut -c9-)
 		XROS_DEPLOYMENT_TARGET=${XROS_DEPLOYMENT_TARGET:=2.0}
 		{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $XROS_DEPLOYMENT_TARGET" >&5
 printf "%s\n" "$XROS_DEPLOYMENT_TARGET" >&6; }
@@ -4877,7 +4877,7 @@ printf "%s\n" "$EXPORT_XROS_DEPLOYMENT_TARGET" >&6; }
 		# WATCHOS_DEPLOYMENT_TARGET is the minimum supported watchOS version
 		{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking watchOS deployment target" >&5
 printf %s "checking watchOS deployment target... " >&6; }
-		WATCHOS_DEPLOYMENT_TARGET=${_host_os:7}
+		WATCHOS_DEPLOYMENT_TARGET=$(echo ${_host_os} | cut -c8-)
 		WATCHOS_DEPLOYMENT_TARGET=${WATCHOS_DEPLOYMENT_TARGET:=9.0}
 		{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $WATCHOS_DEPLOYMENT_TARGET" >&5
 printf "%s\n" "$WATCHOS_DEPLOYMENT_TARGET" >&6; }

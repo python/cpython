@@ -131,3 +131,23 @@ c-api/exceptions.html: win
 library/os.html: os.stat_result.st_creator
 library/os.html: os.stat_result.st_rsize
 library/os.html: os.stat_result.st_type
+
+# Renaming HOWTOs to Guides changed titles, but the IDs were unused:
+howto/index.html: python-howtos
+howto/functional.html: functional-programming-howto
+howto/regex.html: regular-expression-howto
+howto/sockets.html: socket-programming-howto
+howto/timerfd.html: timer-file-descriptor-howto
+howto/urllib2.html: howto-fetch-internet-resources-using-the-urllib-package
+
+# Replaced by howto/asyncio (gh-143727)
+howto/a-conceptual-overview-of-asyncio.html: a-conceptual-overview-of-asyncio
+howto/a-conceptual-overview-of-asyncio.html: a-conceptual-overview-part-1-the-high-level
+howto/a-conceptual-overview-of-asyncio.html: a-conceptual-overview-part-2-the-nuts-and-bolts
+howto/a-conceptual-overview-of-asyncio.html: a-homemade-asyncio-sleep
+howto/a-conceptual-overview-of-asyncio.html: asynchronous-functions-and-coroutines
+howto/a-conceptual-overview-of-asyncio.html: await
+howto/a-conceptual-overview-of-asyncio.html: awaiting-coroutines
+howto/a-conceptual-overview-of-asyncio.html: awaiting-tasks
+howto/a-conceptual-overview-of-asyncio.html: event-loop
+howto/a-conceptual-overview-of-asyncio.html: the-inner-workings-of-coroutines

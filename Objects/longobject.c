@@ -2023,7 +2023,7 @@ rem1(PyLongObject *a, digit n)
 }
 
 #ifdef WITH_PYLONG_MODULE
-/* asymptotically faster long_to_decimal_string, using _pylong.py */
+/* asymptotically faster long_repr(), using _pylong.py */
 static int
 pylong_int_to_decimal_string(PyObject *aa,
                              PyObject **p_output,
@@ -2135,10 +2135,10 @@ long_to_decimal_string_internal(PyObject *aa,
     if (size_a > 1000) {
         /* Switch to _pylong.int_to_decimal_string(). */
         return pylong_int_to_decimal_string(aa,
-                                         p_output,
-                                         writer,
-                                         bytes_writer,
-                                         bytes_str);
+                                            p_output,
+                                            writer,
+                                            bytes_writer,
+                                            bytes_str);
     }
 #endif
 
@@ -2314,12 +2314,88 @@ long_to_decimal_string_internal(PyObject *aa,
     return 0;
 }
 
-static PyObject *
-long_to_decimal_string(PyObject *aa)
+static inline char*
+format_longlong_impl(char *buffer, const size_t bufsize,
+                     long long value, Py_ssize_t *len)
 {
-    PyObject *v;
-    if (long_to_decimal_string_internal(aa, &v, NULL, NULL, NULL) == -1)
+    char *p = buffer + bufsize;
+    if (value < 0) {
+        unsigned long long n = (unsigned long long)(-(value + 1)) + 1;
+        do {
+            *--p = '0' + (n % 10);
+            n /= 10;
+        } while (n);
+        *--p = '-';
+    }
+    else {
+        unsigned long long n = (unsigned long long)value;
+        do {
+            *--p = '0' + (n % 10);
+            n /= 10;
+        } while (n);
+    }
+    assert(p >= buffer);  // Make sure that sizeof(buffer) was big enough
+
+    *len = (buffer + bufsize) - p;
+    assert(*len >= 1);
+    return p;
+}
+
+static PyObject*
+format_longlong(long long value)
+{
+    char buffer[_Py_MAX_INTMAX_CHARS];
+    Py_ssize_t len;
+    char *p = format_longlong_impl(buffer, sizeof(buffer), value, &len);
+    return _PyUnicode_FromASCII(p, len);
+}
+
+static int
+format_writer_longlong(_PyUnicodeWriter *writer, long long value)
+{
+    char buffer[_Py_MAX_INTMAX_CHARS];
+    Py_ssize_t len;
+    char *p = format_longlong_impl(buffer, sizeof(buffer), value, &len);
+    return _PyUnicodeWriter_WriteASCIIString(writer, p, len);
+}
+
+static char*
+format_bytes_writer_longlong(PyBytesWriter *writer, char *str,
+                             long long value)
+{
+    char buffer[_Py_MAX_INTMAX_CHARS];
+    Py_ssize_t len;
+    char *p = format_longlong_impl(buffer, sizeof(buffer), value, &len);
+
+    str = PyBytesWriter_GrowAndUpdatePointer(writer, len, str);
+    if (str == NULL) {
         return NULL;
+    }
+
+    memcpy(str, p, len);
+    str += len;
+    return str;
+}
+
+// Format to decimal
+static PyObject *
+long_repr(PyObject *aa)
+{
+    assert(PyLong_Check(aa));
+
+    int overflow = 0;
+    long long value = PyLong_AsLongLongAndOverflow(aa, &overflow);
+    if (!overflow) {
+        return format_longlong(value);
+    }
+    // PyLong_Check() is true, so PyLong_AsLongLongAndOverflow() cannot raise
+    // an exception.
+    assert(!PyErr_Occurred());
+
+    PyObject *v;
+    if (long_to_decimal_string_internal(aa, &v, NULL, NULL, NULL) == -1) {
+        return NULL;
+    }
     return v;
 }
 
@@ -2333,7 +2409,7 @@ long_format_binary(PyObject *aa, int base, int alternate,
                    PyObject **p_output, _PyUnicodeWriter *writer,
                    PyBytesWriter *bytes_writer, char **bytes_str)
 {
-    PyLongObject *a = (PyLongObject *)aa;
+    PyLongObject *a = _PyLong_CAST(aa);
     PyObject *v = NULL;
     Py_ssize_t sz;
     Py_ssize_t size_a;
@@ -2500,12 +2576,25 @@ long_format_binary(PyObject *aa, int base, int alternate,
 PyObject *
 _PyLong_Format(PyObject *obj, int base)
 {
+    assert(PyLong_Check(obj));
+
     PyObject *str;
     int err;
-    if (base == 10)
+    if (base == 10) {
+        int overflow = 0;
+        long long value = PyLong_AsLongLongAndOverflow(obj, &overflow);
+        if (!overflow) {
+            return format_longlong(value);
+        }
+        // PyLong_Check() is true, so PyLong_AsLongLongAndOverflow() cannot
+        // raise an exception.
+        assert(!PyErr_Occurred());
+
         err = long_to_decimal_string_internal(obj, &str, NULL, NULL, NULL);
-    else
+    }
+    else {
         err = long_format_binary(obj, base, 1, &str, NULL, NULL, NULL);
+    }
     if (err == -1)
         return NULL;
     return str;
@@ -2516,12 +2605,26 @@ _PyLong_FormatWriter(_PyUnicodeWriter *writer,
                      PyObject *obj,
                      int base, int alternate)
 {
-    if (base == 10)
+    assert(writer != NULL);
+    assert(PyLong_Check(obj));
+
+    if (base == 10) {
+        int overflow = 0;
+        long long value = PyLong_AsLongLongAndOverflow(obj, &overflow);
+        if (!overflow) {
+            return format_writer_longlong(writer, value);
+        }
+        // PyLong_Check() is true, so PyLong_AsLongLongAndOverflow() cannot
+        // raise an exception.
+        assert(!PyErr_Occurred());
+
         return long_to_decimal_string_internal(obj, NULL, writer,
                                                NULL, NULL);
-    else
+    }
+    else {
         return long_format_binary(obj, base, alternate, NULL, writer,
                                   NULL, NULL);
+    }
 }
 
 char*
@@ -2529,15 +2632,29 @@ _PyLong_FormatBytesWriter(PyBytesWriter *writer, char *str,
                           PyObject *obj,
                           int base, int alternate)
 {
+    assert(writer != NULL);
+    assert(PyLong_Check(obj));
+
     char *str2;
     int res;
     str2 = str;
-    if (base == 10)
+    if (base == 10) {
+        int overflow = 0;
+        long long value = PyLong_AsLongLongAndOverflow(obj, &overflow);
+        if (!overflow) {
+            return format_bytes_writer_longlong(writer, str, value);
+        }
+        // PyLong_Check() is true, so PyLong_AsLongLongAndOverflow() cannot
+        // raise an exception.
+        assert(!PyErr_Occurred());
+
         res = long_to_decimal_string_internal(obj, NULL, NULL,
                                               writer, &str2);
-    else
+    }
+    else {
         res = long_format_binary(obj, base, alternate, NULL, NULL,
                                  writer, &str2);
+    }
     if (res < 0)
         return NULL;
     assert(str2 != NULL);
@@ -6688,7 +6805,7 @@ PyTypeObject PyLong_Type = {
     0,                                          /* tp_getattr */
     0,                                          /* tp_setattr */
     0,                                          /* tp_as_async */
-    long_to_decimal_string,                     /* tp_repr */
+    long_repr,                                  /* tp_repr */
     &long_as_number,                            /* tp_as_number */
     0,                                          /* tp_as_sequence */
     0,                                          /* tp_as_mapping */
