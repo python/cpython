@@ -1,0 +1,3 @@
+Fix an extra blank line after the ``From`` line when copying messages from
+an LF-terminated :class:`mailbox.mbox` file on Windows. This could cause
+message headers to be treated as part of the body.
