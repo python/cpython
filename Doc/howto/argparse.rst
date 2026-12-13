@@ -111,7 +111,7 @@ Here is what is happening:
   also for free.
 
 
-Introducing Positional arguments
+Introducing positional arguments
 ================================
 
 An example::
@@ -223,7 +223,7 @@ That went well. The program now even helpfully quits on bad illegal input
 before proceeding.
 
 
-Introducing Optional arguments
+Introducing optional arguments
 ==============================
 
 So far we have been playing with positional arguments. Let us
@@ -344,7 +344,7 @@ And here goes:
 Note that the new ability is also reflected in the help text.
 
 
-Combining Positional and Optional arguments
+Combining positional and optional arguments
 ===========================================
 
 Our program keeps growing in complexity::
