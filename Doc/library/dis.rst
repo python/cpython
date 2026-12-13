@@ -1602,6 +1602,12 @@ iterations of the loop.
    .. versionchanged:: 3.11
       ``i`` is no longer offset by the length of :attr:`~codeobject.co_varnames`.
 
+   .. versionchanged:: 3.16
+      If the popped value is ``NULL``, the cell is cleared as part of a
+      :keyword:`del` statement.  Deleting an empty cell raises
+      :exc:`UnboundLocalError` for a local variable or :exc:`NameError` for
+      a free variable.
+
 
 .. opcode:: COPY_FREE_VARS (n)
 
