@@ -7966,27 +7966,24 @@ encode_code_page_lossy(UINT code_page,
     wchar_t *decoded;
     int n, lossy;
 
-    n = MultiByteToWideChar(code_page, 0, out, outsize, NULL, 0);
-    if (n <= 0) {
-        PyErr_SetFromWindowsErr(0);
-        return -1;
-    }
-    if (n != size) {
-        return 1;
-    }
-
-    decoded = PyMem_New(wchar_t, n);
+    /* A result which does not fit in size characters differs from
+       the original string. */
+    decoded = PyMem_New(wchar_t, size);
     if (decoded == NULL) {
         PyErr_NoMemory();
         return -1;
     }
-    n = MultiByteToWideChar(code_page, 0, out, outsize, decoded, n);
-    if (n <= 0) {
-        PyErr_SetFromWindowsErr(0);
-        lossy = -1;
+    n = MultiByteToWideChar(code_page, 0, out, outsize, decoded, size);
+    if (n > 0) {
+        lossy = (n != size ||
+                 memcmp(decoded, p, (size_t)size * sizeof(wchar_t)) != 0);
+    }
+    else if (GetLastError() == ERROR_INSUFFICIENT_BUFFER) {
+        lossy = 1;
     }
     else {
-        lossy = (memcmp(decoded, p, (size_t)size * sizeof(wchar_t)) != 0);
+        PyErr_SetFromWindowsErr(0);
+        lossy = -1;
     }
     PyMem_Free(decoded);
     return lossy;
