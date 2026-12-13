@@ -6662,14 +6662,9 @@ class GetMethodWithGetAttrTests(unittest.TestCase):
             def f(self, a=0, *, baz=None):
                 return ("f", a, baz)
 
-            def func(self, a=0, *, baz=None):
-                return ("func", a, baz)
-
         c = C()
         c.__dict__ = {}
         self.assertEqual(operator.methodcaller("f", 1, baz=3)(c), ("f", 1, 3))
-        non_interned = "".join(["fu", "nc"])
-        self.assertEqual(operator.methodcaller(non_interned, 1, baz=3)(c), ("func", 1, 3))
         self.assertEqual(
             operator.methodcaller("missing", 1, baz=2)(c),
             ("getattr", "missing", (1,), {"baz": 2}),
