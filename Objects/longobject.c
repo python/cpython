@@ -2314,25 +2314,35 @@ long_to_decimal_string_internal(PyObject *aa,
     return 0;
 }
 
+static const char digit_pairs[201] =
+    "0001020304050607080910111213141516171819"
+    "2021222324252627282930313233343536373839"
+    "4041424344454647484950515253545556575859"
+    "6061626364656667686970717273747576777879"
+    "8081828384858687888990919293949596979899";
+
 static inline char*
 format_longlong_impl(char *buffer, const size_t bufsize,
                      long long value, Py_ssize_t *len)
 {
     char *p = buffer + bufsize;
-    if (value < 0) {
-        unsigned long long n = (unsigned long long)(-(value + 1)) + 1;
-        do {
-            *--p = '0' + (n % 10);
-            n /= 10;
-        } while (n);
-        *--p = '-';
+    unsigned long long n = value < 0
+        ? (unsigned long long)(-(value + 1)) + 1
+        : (unsigned long long)value;
+    while (n >= 100) {
+        p -= 2;
+        memcpy(p, digit_pairs + 2 * (n % 100), 2);
+        n /= 100;
+    }
+    if (n >= 10) {
+        p -= 2;
+        memcpy(p, digit_pairs + 2 * n, 2);
     }
     else {
-        unsigned long long n = (unsigned long long)value;
-        do {
-            *--p = '0' + (n % 10);
-            n /= 10;
-        } while (n);
+        *--p = (char)('0' + n);
+    }
+    if (value < 0) {
+        *--p = '-';
     }
     assert(p >= buffer);  // Make sure that sizeof(buffer) was big enough
 
