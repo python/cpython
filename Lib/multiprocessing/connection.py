@@ -1109,7 +1109,9 @@ if sys.platform == 'win32':
         elif timeout < 0:
             timeout = 0
         else:
-            timeout = int(timeout * 1000 + 0.5)
+            # WaitForMultipleObjects() takes the timeout in milliseconds as
+            # a DWORD.  Wait forever if it does not fit (e.g. float('inf')).
+            timeout = int(min(timeout * 1000 + 0.5, INFINITE))
         waithandle_to_obj = {}
         ov_list = []
         ready_objects = set()
