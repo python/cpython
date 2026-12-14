@@ -2574,7 +2574,7 @@ long_format_binary(PyObject *aa, int base, int alternate,
 }
 
 PyObject *
-_PyLong_Format(PyObject *obj, int base)
+_PyLong_Format(PyObject *obj, int base, int alternate)
 {
     assert(PyLong_Check(obj));
 
@@ -2593,7 +2593,7 @@ _PyLong_Format(PyObject *obj, int base)
         err = long_to_decimal_string_internal(obj, &str, NULL, NULL, NULL);
     }
     else {
-        err = long_format_binary(obj, base, 1, &str, NULL, NULL, NULL);
+        err = long_format_binary(obj, base, alternate, &str, NULL, NULL, NULL);
     }
     if (err == -1)
         return NULL;
