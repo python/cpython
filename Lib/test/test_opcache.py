@@ -113,6 +113,37 @@ class TestLoadAttrCache(unittest.TestCase):
         }
         self.assertNotIn("LOAD_ATTR_WITH_HINT", opnames)
 
+    def test_load_attr_general_dict_does_not_call_eq(self):
+        # The specializer must not look up the name in a dictionary with
+        # non-string keys: it would call __eq__().
+        eq_calls = 0
+
+        class Key:
+            def __hash__(self):
+                return hash("attr")
+            def __eq__(self, other):
+                nonlocal eq_calls
+                eq_calls += 1
+                return False
+
+        class Descr:
+            def __get__(self, obj, objtype=None):
+                return 1
+
+        class C:
+            attr = Descr()
+
+        c = C()
+        c.__dict__[Key()] = 0
+
+        def get_attr():
+            return c.attr
+
+        for _ in range(_testinternalcapi.SPECIALIZATION_THRESHOLD):
+            eq_calls = 0
+            self.assertEqual(get_attr(), 1)
+            self.assertEqual(eq_calls, 1)
+
     @requires_specialization
     def test_load_attr_replaced_dict_ignores_stale_shared_key(self):
         class C:
