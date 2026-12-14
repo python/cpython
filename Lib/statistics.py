@@ -740,7 +740,7 @@ def correlation(x, y, /, *, method='linear'):
         raise StatisticsError('at least one of the inputs is constant')
 
     # gh-163030: Clamp the result to [-1, 1].
-    if not math.isnan(r):
+    if math.isfinite(r):
         r = max(-1.0, min(1.0, r))
     return r
 
