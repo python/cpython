@@ -416,7 +416,7 @@ class BuildDetailsV1(SchemaBase, schema=(1, 0)):
         paths: dict[str, str],
         implementation: Implementation | None = None,
     ) -> BuildDetailsV1:
-        """Generate the build-details.json data for the running interpreter."""
+        """Generate the build-details.json data from the specified interpreter data."""
         default_scheme_paths = types.SimpleNamespace({
             key: pathlib.Path(value)
             for key, value in paths.items()
