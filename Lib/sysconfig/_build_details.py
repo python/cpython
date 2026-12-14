@@ -168,11 +168,6 @@ class Implementation:
     def from_data(cls, config_vars: dict[str, str], paths: dict[str, str]) -> Implementation:
         extra_fields = {}
 
-        if config_vars['SOABI'].startswith('cpython-'):
-            name = 'cpython'
-        else:
-            raise NotImplementedError('Unsupported implementation')
-
         version_info = VersionInfo.from_data(paths)
 
         # TODO: Expose this information in sysconfig.get_config_vars, so that we
@@ -188,7 +183,7 @@ class Implementation:
             bases=(cls,),
         )
         return new_cls(
-            name=name,
+            name=config_vars['implementation_lower'],
             version=version_info,
             hexversion=cls._calculate_hexversion(version_info),
             cache_tag=f'{name}-{config_vars['py_version_nodot']}',
