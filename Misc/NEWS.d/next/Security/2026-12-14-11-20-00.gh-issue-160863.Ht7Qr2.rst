@@ -1,0 +1,4 @@
+:func:`tarfile.data_filter` and :func:`tarfile.tar_filter` again refuse link
+members whose path resolves to the destination directory itself, not only
+members named ``.``.  Such a member replaces the destination with a link and
+redirects every member extracted after it.

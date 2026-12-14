@@ -4842,6 +4842,24 @@ class TestExtractionFilters(unittest.TestCase):
 
     @symlink_test
     @os_helper.skip_unless_symlink
+    def test_link_resolving_to_destination(self):
+        # A link member whose name is not '.' but whose path still resolves
+        # to the destination directory must be rejected as well.
+        destname = self.destdir.name
+        for type in tarfile.SYMTYPE, tarfile.LNKTYPE:
+            with ArchiveMaker() as arc:
+                t = tarfile.TarInfo(f'../{destname}')
+                t.type = type
+                t.linkname = f'{destname}/dummy'
+                arc.tar_w.addfile(t)
+
+            for filter in 'tar', 'data':
+                with self.subTest(type=type, filter=filter):
+                    with self.check_context(arc.open(), filter):
+                        self.expect_exception(tarfile.OutsideDestinationError)
+
+    @symlink_test
+    @os_helper.skip_unless_symlink
     def test_empty_name_symlink_chain(self):
         # Regression test for a chain of empty-named symlinks that
         # incrementally redirects the destination outwards.
