@@ -2074,7 +2074,7 @@ class _ProxyFile:
             size = -1
         self._file.seek(self._pos)
         result = read_method(size)
-        self._pos = self._file.tell()
+        self._pos += len(result)
         return result
 
     def __enter__(self):
