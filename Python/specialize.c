@@ -1775,7 +1775,8 @@ specialize_py_call(PyFunctionObject *func, _Py_CODEUNIT *instr, int nargs,
         SPECIALIZATION_FAIL(CALL, SPEC_FAIL_CALL_PEP_523);
         return -1;
     }
-    if (func->vectorcall != _PyFunction_Vectorcall) {
+    int version = _PyFunction_GetVersionForCurrentState(func);
+    if (FT_ATOMIC_LOAD_PTR_RELAXED(func->vectorcall) != _PyFunction_Vectorcall) {
         SPECIALIZATION_FAIL(CALL, SPEC_FAIL_CALL_VECTORCALL);
         return -1;
     }
@@ -1787,7 +1788,6 @@ specialize_py_call(PyFunctionObject *func, _Py_CODEUNIT *instr, int nargs,
     if (kind == SIMPLE_FUNCTION) {
         argcount = code->co_argcount;
     }
-    int version = _PyFunction_GetVersionForCurrentState(func);
     if (!_PyFunction_IsVersionValid(version)) {
         SPECIALIZATION_FAIL(CALL, SPEC_FAIL_OUT_OF_VERSIONS);
         return -1;
@@ -1818,7 +1818,8 @@ specialize_py_call_kw(PyFunctionObject *func, _Py_CODEUNIT *instr, int nargs,
         SPECIALIZATION_FAIL(CALL, SPEC_FAIL_CALL_PEP_523);
         return -1;
     }
-    if (func->vectorcall != _PyFunction_Vectorcall) {
+    int version = _PyFunction_GetVersionForCurrentState(func);
+    if (FT_ATOMIC_LOAD_PTR_RELAXED(func->vectorcall) != _PyFunction_Vectorcall) {
         SPECIALIZATION_FAIL(CALL, SPEC_FAIL_CALL_VECTORCALL);
         return -1;
     }
@@ -1826,7 +1827,6 @@ specialize_py_call_kw(PyFunctionObject *func, _Py_CODEUNIT *instr, int nargs,
         SPECIALIZATION_FAIL(CALL, SPEC_FAIL_CODE_NOT_OPTIMIZED);
         return -1;
     }
-    int version = _PyFunction_GetVersionForCurrentState(func);
     if (!_PyFunction_IsVersionValid(version)) {
         SPECIALIZATION_FAIL(CALL, SPEC_FAIL_OUT_OF_VERSIONS);
         return -1;
@@ -2787,7 +2787,7 @@ _Py_Specialize_CallFunctionEx(_PyStackRef func_st, _Py_CODEUNIT *instr)
     assert(_PyOpcode_Caches[CALL_FUNCTION_EX] == INLINE_CACHE_ENTRIES_CALL_FUNCTION_EX);
 
     if (Py_TYPE(func) == &PyFunction_Type &&
-        ((PyFunctionObject *)func)->vectorcall == _PyFunction_Vectorcall) {
+        FT_ATOMIC_LOAD_PTR_RELAXED(((PyFunctionObject *)func)->vectorcall) == _PyFunction_Vectorcall) {
         if (!_PyInterpreterState_IsSpecializationEnabled(_PyInterpreterState_GET())) {
             goto failure;
         }
