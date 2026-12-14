@@ -2084,17 +2084,18 @@ class BaseEventLoop(events.AbstractEventLoop):
         event_list = None
 
         # Handle 'later' callbacks that are ready.
-        now = self.time()
-        # Ensure that `end_time` is strictly increasing
-        # when the clock resolution is too small.
-        end_time = now + max(constants.CLOCK_RESOLUTION, math.ulp(now))
-        while self._scheduled:
-            handle = self._scheduled[0]
-            if handle._when >= end_time:
-                break
-            handle = heapq.heappop(self._scheduled)
-            handle._scheduled = False
-            self._ready.append(handle)
+        if self._scheduled:
+            now = self.time()
+            # Ensure that `end_time` is strictly increasing
+            # when the clock resolution is too small.
+            end_time = now + max(constants.CLOCK_RESOLUTION, math.ulp(now))
+            while self._scheduled:
+                handle = self._scheduled[0]
+                if handle._when >= end_time:
+                    break
+                handle = heapq.heappop(self._scheduled)
+                handle._scheduled = False
+                self._ready.append(handle)
 
         # This is the only place where callbacks are actually *called*.
         # All other places just add them to ready.
