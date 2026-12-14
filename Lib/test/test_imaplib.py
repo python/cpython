@@ -107,8 +107,10 @@ def _read_literal(handler, marker):
 
 
 class _BytesConvertible:
+    def __init__(self, value):
+        self.value = value
     def __bytes__(self):
-        return b'1 (FLAGS (\\Seen))'
+        return self.value
 
 
 class TestImaplib(unittest.TestCase):
@@ -161,7 +163,7 @@ class TestImaplib(unittest.TestCase):
         sys.maxsize,
         '1 (FLAGS (\\Seen))',
         [ord('F')],
-        _BytesConvertible(),
+        _BytesConvertible(b'1 (FLAGS (\\Seen))'),
     ])
     def test_parse_flags_not_bytes_like(self, resp):
         # The response is never converted with bytes(): bytes(sys.maxsize)
