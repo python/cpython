@@ -235,9 +235,9 @@ class MimeTypes:
         but non-standard types.
         """
         type = type.lower()
-        extensions = list(self.types_map_inv[True].get(type, ()))
+        extensions = list(self.types_map_inv[True].get(type, []))
         if not strict:
-            for ext in list(self.types_map_inv[False].get(type, ())):
+            for ext in self.types_map_inv[False].get(type, []):
                 if ext not in extensions:
                     extensions.append(ext)
         return extensions
