@@ -410,7 +410,8 @@ Balloc(int k)
     unsigned int len;
 
 #ifndef Py_USING_MEMORY_DEBUGGER
-    if (k <= Bigint_Kmax && (rv = _Py_FREELIST_POP_MEM(dtoa_bigints[k]))) {
+    if (k < Py_dtoa_bigints_NFREELISTS &&
+        (rv = _Py_FREELIST_POP_MEM(dtoa_bigints[k]))) {
         rv->sign = rv->wds = 0;
         return rv;
     }
@@ -436,7 +437,7 @@ Bfree(Bigint *v)
 {
     if (v) {
 #ifndef Py_USING_MEMORY_DEBUGGER
-        if (v->k <= Bigint_Kmax &&
+        if (v->k < Py_dtoa_bigints_NFREELISTS &&
             _Py_FREELIST_PUSH(dtoa_bigints[v->k], v, Py_dtoa_bigints_MAXFREELIST)) {
             return;
         }

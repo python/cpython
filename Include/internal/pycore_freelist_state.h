@@ -33,11 +33,10 @@ extern "C" {
 #  define Py_pymethodobjects_MAXFREELIST 20
 #  define Py_tracebacks_MAXFREELIST 8
 #ifdef Py_GIL_DISABLED
+// One freelist for each power-of-two size up to 128 words.
+#  define Py_dtoa_bigints_NFREELISTS 8
 #  define Py_dtoa_bigints_MAXFREELIST 8  // Per size class
 #endif
-
-// Largest size class cached by both the interpreter and thread Bigint freelists.
-#define Bigint_Kmax 7
 
 // A generic freelist of either PyObjects or other data structures.
 struct _Py_freelist {
@@ -75,7 +74,7 @@ struct _Py_freelists {
     struct _Py_freelist pymethodobjects;
     struct _Py_freelist tracebacks;
 #ifdef Py_GIL_DISABLED
-    struct _Py_freelist dtoa_bigints[Bigint_Kmax + 1];
+    struct _Py_freelist dtoa_bigints[Py_dtoa_bigints_NFREELISTS];
 #endif
 };
 
