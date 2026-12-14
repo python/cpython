@@ -1314,16 +1314,19 @@ class TestMbox(_TestMboxMMDF, unittest.TestCase):
         self.assertEqual(message.get_payload(), 'No newline at the end\n')
 
     def test_from_line_endings(self):
-        data = b'From foo@bar blah\nSubject: simple\n\nbody\n'
-        for ending in (b'\n', b'\r\n'):
-            with self.subTest(ending=ending):
+        def check(from_line, ending):
+            with self.subTest(from_line=from_line, ending=ending):
                 self._box.close()
                 with open(self._path, 'wb') as f:
-                    f.write(data.replace(b'\n', ending))
+                    f.write(b'From ' + from_line.encode('ascii') + ending)
                 self._box = self._factory(self._path)
                 msg = self._box[0]
-                self.assertEqual(msg.get_from(), 'foo@bar blah')
-                self.assertEqual(msg.get_unixfrom(), 'From foo@bar blah')
+                self.assertEqual(msg.get_from(), from_line)
+                self.assertEqual(msg.get_unixfrom(), 'From ' + from_line)
+
+        for ending in (b'\n', b'\r\n', b'\r', b'\r\r\n', b''):
+            check('foo@bar blah', ending)
+        check('foo\r@bar blah', b'\n')
 
     def test_message_separator(self):
         # Check there's always a single blank line after each message
