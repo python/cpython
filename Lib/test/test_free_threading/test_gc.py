@@ -252,6 +252,82 @@ class TestGC(TestCase):
         with threading_helper.start_threads(threads):
             pass
 
+_MI_SMALL_PAGE_SIZE = 64 * 1024
+
+
+def _page_ids(objects):
+    """Return the 64 KiB mimalloc page IDs holding `objects`."""
+    return {id(obj) // _MI_SMALL_PAGE_SIZE for obj in objects}
+
+
+@support.cpython_only
+@threading_helper.requires_working_threading()
+class TestAbandonedPageQSBR(TestCase):
+    """Verify empty abandoned use_qsbr pages wait for a quiescent state."""
+
+    ABANDONED_OBJECT_SIZE = 200
+    ABANDONED_OBJECT_COUNT = 160_000
+    RECLAIM_OBJECT_SIZE = 500
+    RECLAIM_OBJECT_COUNT = 80_000
+
+    def _abandon_qsbr_pages(self):
+        """Allocate bytes on a worker thread that exits while they stay alive."""
+        objects = []
+
+        def allocate():
+            size = self.ABANDONED_OBJECT_SIZE
+            objects.extend(
+                bytes(size) for _ in range(self.ABANDONED_OBJECT_COUNT)
+            )
+
+        worker = Thread(target=allocate)
+        worker.start()
+        worker.join()
+        return objects
+
+    def test_abandoned_qsbr_pages_wait_for_quiescent_state(self):
+        if gc.isenabled():
+            gc.disable()
+            self.addCleanup(gc.enable)
+
+        # Prebuild one large buffer so split() allocates all reclaim objects in
+        # a single C call. While inside split(), this thread never reports a
+        # quiescent state, so QSBR cannot complete any grace period.
+        reclaim_buffer = b"\n".join(
+            [bytes(self.RECLAIM_OBJECT_SIZE)] * self.RECLAIM_OBJECT_COUNT
+        )
+
+        # 1. Allocate on a worker thread and exit so mimalloc abandons its
+        #    use_qsbr pages with qsbr_goal == 0.
+        abandoned_objects = self._abandon_qsbr_pages()
+        abandoned_pages = _page_ids(abandoned_objects)
+
+        # 2. Free the abandoned objects from this thread so those pages become
+        #    empty when mimalloc collects deferred frees.
+        abandoned_objects.clear()
+
+        # 3. Allocate a different size class in one C call. Mimalloc must not
+        #    clear and reuse the abandoned use_qsbr pages before a quiescent
+        #    state.
+        reclaimed_objects = reclaim_buffer.split(b"\n")
+        reclaimed_pages = _page_ids(reclaimed_objects)
+
+        reused_pages = abandoned_pages.intersection(reclaimed_pages)
+        self.assertEqual(
+            len(reused_pages),
+            0,
+            f"{len(reused_pages)} of {len(abandoned_pages)} abandoned "
+            "QSBR pages were reused before a quiescent state",
+        )
+
+        # 4. After returning to Python, gc.collect() reports a quiescent state
+        #    and drains the parked QSBR pages.
+        gc.collect()
+        if _testinternalcapi is not None:
+            self.assertLess(
+                _testinternalcapi.get_qsbr_page_list_length(), 50
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
