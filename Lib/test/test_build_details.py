@@ -351,13 +351,12 @@ class BuildDetailsTargetTests(unittest.TestCase):
             '.so',
         ])
 
-    # XXX: Waiting for resolution in https://github.com/python/cpython/pull/161529#discussion_r4900179024
-    #def test_no_dynamic_loading(self):
-    #    data = generate_data(MACHDEP='wasi', DYNLOADFILE='dynload_stub.o')
-    #    self.assertNotIn('extensions', data['suffixes'])
-    #    self.assertNotIn('extension_suffix', data['abi'])
-    #    self.assertNotIn('stable_abi_suffix', data['abi'])
-    #    self.assertFalse(data['implementation']['supports_isolated_interpreters'])
+    def test_no_dynamic_loading(self):
+        data = generate_data(MACHDEP='wasi', DYNLOADFILE='dynload_stub.o')
+        self.assertNotIn('extensions', data['suffixes'])
+        self.assertNotIn('extension_suffix', data['abi'])
+        self.assertNotIn('stable_abi_suffix', data['abi'])
+        self.assertFalse(data['implementation']['supports_isolated_interpreters'])
 
 
 class BuildDetailsVersionTests(unittest.TestCase):
