@@ -3,6 +3,8 @@ from test.support import socket_helper
 
 from contextlib import contextmanager
 from email.message import EmailMessage
+import array
+import functools
 import imaplib
 import os.path
 import socketserver
@@ -12,6 +14,7 @@ import threading
 import re
 import select
 import socket
+import sys
 
 from test.support import verbose, run_with_tz, run_with_locale, cpython_only
 from test.support import hashlib_helper, threading_helper
@@ -103,6 +106,11 @@ def _read_literal(handler, marker):
     return handler.rfile.read(size)
 
 
+class _BytesConvertible:
+    def __bytes__(self):
+        return b'1 (FLAGS (\\Seen))'
+
+
 class TestImaplib(unittest.TestCase):
 
     def test_Internaldate2tuple(self):
@@ -123,6 +131,50 @@ class TestImaplib(unittest.TestCase):
             b'25 (INTERNALDATE "02-Apr-2000 02:30:00 +0000")'),
             imaplib.Internaldate2tuple(
                 b'25 (INTERNALDATE "02-Apr-2000 03:30:00 +0000")'))
+
+    @support.subTests(('resp', 'expected'), [
+        (b'', ()),
+        (b'1 (FLAGS ())', ()),
+        (b'1 (FLAGS (\\Seen \\Draft))', (b'\\Seen', b'\\Draft')),
+        (b'1 (FLAGS (\\Seen) FLAGS (\\Draft))', (b'\\Draft',)),
+        (b'1 (FLAGS (a FLAGS (\\Seen))', (b'\\Seen',)),
+        (b'1 (FLAGS (\n\\Seen))', (b'\\Seen',)),
+        (b'1 (\nFLAGS (\\Seen))', ()),
+        (b'1 (FLAGS (\\Seen', ()),
+        (b')FLAGS (\\Seen', ()),
+    ])
+    def test_parse_flags(self, resp, expected):
+        self.assertEqual(imaplib.ParseFlags(resp), expected)
+
+    @support.subTests('response_class', [
+        bytes,
+        bytearray,
+        memoryview,
+        functools.partial(array.array, 'B'),
+    ])
+    def test_parse_flags_bytes_like(self, response_class):
+        resp = response_class(b'1 (FLAGS (\\Seen \\Draft))')
+        self.assertEqual(imaplib.ParseFlags(resp), (b'\\Seen', b'\\Draft'))
+
+    @support.subTests('resp', [
+        None,
+        sys.maxsize,
+        '1 (FLAGS (\\Seen))',
+        [ord('F')],
+        _BytesConvertible(),
+    ])
+    def test_parse_flags_not_bytes_like(self, resp):
+        # The response is never converted with bytes(): bytes(sys.maxsize)
+        # would raise OverflowError and a __bytes__() result would parse.
+        self.assertRaises(TypeError, imaplib.ParseFlags, resp)
+
+    @support.subTests('resp', [
+        b'1 (' + b'FLAGS (' * 100_000,
+        b')' + b'FLAGS (' * 100_000,
+    ])
+    def test_parse_flags_unclosed_lists(self, resp):
+        # gh-163557: must stay linear in the response length
+        self.assertEqual(imaplib.ParseFlags(resp), ())
 
     def timevalues(self):
         return [2000000000, 2000000000.0, time.localtime(2000000000),
