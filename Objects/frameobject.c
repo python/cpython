@@ -2498,8 +2498,10 @@ PyUnstable_InterpreterFrame_GetLocal(_PyInterpreterFrame *frame,
     {
         PyFunctionObject *func = _PyFrame_GetFunction(frame);
         PyObject *closure = PyFunction_GET_CLOSURE(func);
-        PyObject *cell = PyTuple_GET_ITEM(closure, index - offset);
+        // Strong ref in case PyCell_GetRef() blocks and detaches the thread.
+        PyObject *cell = Py_NewRef(PyTuple_GET_ITEM(closure, index - offset));
         PyObject *value = PyCell_GetRef((PyCellObject *)cell);
+        Py_DECREF(cell);
         if (value == NULL) {
             return 0;
         }
