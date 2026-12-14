@@ -418,6 +418,12 @@ class BaseEventLoopTests(test_utils.TestCase):
         # check disabled if debug mode is disabled
         test_thread(self.loop, False, create_loop=True)
 
+    def test__run_once_no_scheduled_timers(self):
+        self.loop._process_events = mock.Mock()
+        with mock.patch.object(self.loop, 'time', wraps=self.loop.time) as clock:
+            self.loop._run_once()
+            clock.assert_not_called()
+
     def test__run_once(self):
         h1 = asyncio.TimerHandle(time.monotonic() + 5.0, lambda: True, (),
                                  self.loop, None)
