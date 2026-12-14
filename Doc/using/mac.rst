@@ -218,7 +218,7 @@ GUI programming
 There are several options for building GUI applications on the Mac with Python.
 
 The standard Python GUI toolkit is :mod:`tkinter`, based on the cross-platform
-Tk toolkit (https://www.tcl.tk). A macOS-native version of Tk is included with
+Tk toolkit (https://www.tcl-lang.org/). A macOS-native version of Tk is included with
 the installer.
 
 *PyObjC* is a Python binding to Apple's Objective-C/Cocoa framework.
@@ -240,6 +240,9 @@ A number of alternative macOS GUI toolkits are available including:
 
 * `wxPython <https://wxpython.org>`_: A cross-platform toolkit that
   supports desktop operating systems.
+
+* `Flet <https://flet.dev/>`_: A framework for building cross-platform desktop,
+  mobile, and web applications in Python.
 
 
 Advanced topics
@@ -377,7 +380,7 @@ interpreter option:
 
 .. parsed-literal::
 
-    RELEASE="python-\ |version|\ 0b2-macos11.pkg"
+    RELEASE="python-\ |version|\ .0b2-macos11.pkg"
 
     # download installer pkg
     curl -O \https://www.python.org/ftp/python/\ |version|\ .0/${RELEASE}
