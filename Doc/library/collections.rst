@@ -268,6 +268,15 @@ For example::
         >>> c['sausage'] = 0                        # counter entry with a zero count
         >>> del c['sausage']                        # del actually removes the entry
 
+    Counters maintain insertion order internally but display from most common to
+    least common when possible:
+
+        >>> c = Counter(a=1, b=2, c=3)
+        >>> c                                       # display most common to least
+        Counter({'c': 3, 'b': 2, 'a': 1})
+        >>> list(c.items())                         # original insertion order
+        [('a', 1), ('b', 2), ('c', 3)]
+
     .. versionadded:: 3.1
 
     .. versionchanged:: 3.7 As a :class:`dict` subclass, :class:`Counter`
@@ -690,7 +699,7 @@ added elements by appending to the right and popping to the left::
 A `round-robin scheduler
 <https://en.wikipedia.org/wiki/Round-robin_scheduling>`_ can be implemented with
 input iterators stored in a :class:`deque`.  Values are yielded from the active
-iterator in position zero.  If that iterator is exhausted, it can be removed
+iterator in position zero.  If that iterator is :term:`exhausted`, it can be removed
 with :meth:`~deque.popleft`; otherwise, it can be cycled back to the end with
 the :meth:`~deque.rotate` method::
 
@@ -940,8 +949,9 @@ by the :mod:`csv` or :mod:`sqlite3` modules::
     EmployeeRecord = namedtuple('EmployeeRecord', 'name, age, title, department, paygrade')
 
     import csv
-    for emp in map(EmployeeRecord._make, csv.reader(open("employees.csv", "rb"))):
-        print(emp.name, emp.title)
+    with open("employees.csv", newline="") as f:
+        for emp in map(EmployeeRecord._make, csv.reader(f)):
+            print(emp.name, emp.title)
 
     import sqlite3
     conn = sqlite3.connect('/companydata')
@@ -949,6 +959,7 @@ by the :mod:`csv` or :mod:`sqlite3` modules::
     cursor.execute('SELECT name, age, title, department, paygrade FROM employees')
     for emp in map(EmployeeRecord._make, cursor.fetchall()):
         print(emp.name, emp.title)
+    conn.close()
 
 In addition to the methods inherited from tuples, named tuples support
 three additional methods and two attributes.  To prevent conflicts with

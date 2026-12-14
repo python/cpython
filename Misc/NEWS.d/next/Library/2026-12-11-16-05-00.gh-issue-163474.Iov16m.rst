@@ -1,0 +1,2 @@
+:mod:`asyncio` no longer fails to write with :exc:`ValueError` when
+``os.sysconf("SC_IOV_MAX")`` returns -1. It falls back to the POSIX minimum of 16.
