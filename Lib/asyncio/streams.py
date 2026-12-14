@@ -277,7 +277,11 @@ class StreamReaderProtocol(FlowControlMixin, protocols.Protocol):
             else:
                 reader.set_exception(exc)
         if not self._closed.done():
-            if exc is None:
+            # wait_closed() must not raise if the peer closed the
+            # connection, the error is reported by the reader and drain().
+            if exc is None or isinstance(exc, (BrokenPipeError,
+                                               ConnectionResetError,
+                                               ConnectionAbortedError)):
                 self._closed.set_result(None)
             else:
                 self._closed.set_exception(exc)
