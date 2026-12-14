@@ -160,10 +160,11 @@ ascii_escape_unichar(Py_UCS4 c, unsigned char *output, Py_ssize_t chars)
 }
 
 #define ADD_MULTIPLE(a, n, b) do {                                                \
-        if (b > (PY_SSIZE_T_MAX - a) / n) {                                       \
+        if (SIZEOF_SIZE_T < 8 && b > (PY_SSIZE_T_MAX - a) / n) {                  \
             PyErr_SetString(PyExc_OverflowError, "string is too long to escape"); \
             return -1;                                                            \
         }                                                                         \
+        assert(b <= (PY_SSIZE_T_MAX - a) / n);                                    \
         a += n*b;                                                                 \
     } while (0)
 
