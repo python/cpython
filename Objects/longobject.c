@@ -2103,11 +2103,10 @@ long_to_decimal_string_internal(PyObject *aa,
                                 PyBytesWriter *bytes_writer,
                                 char **bytes_str)
 {
-    PyLongObject *a;
+    PyLongObject *scratch, *a;
     PyObject *str = NULL;
     Py_ssize_t size, strlen, size_a, i, j;
-    digit scratch_buffer[100];
-    digit *scratch, *pout, *pin, rem, tenpow;
+    digit *pout, *pin, rem, tenpow;
     int negative;
     int d;
 
@@ -2168,26 +2167,15 @@ long_to_decimal_string_internal(PyObject *aa,
         (10 * PyLong_SHIFT - 33 * _PyLong_DECIMAL_SHIFT);
     assert(size_a < PY_SSIZE_T_MAX/2);
     size = 1 + size_a + size_a / d;
-    if (size <= (Py_ssize_t)Py_ARRAY_LENGTH(scratch_buffer)) {
-        scratch = scratch_buffer;
-    }
-    else {
-        if (size > MAX_LONG_DIGITS) {
-            PyErr_SetString(PyExc_OverflowError, "too many digits in integer");
-            return -1;
-        }
-        scratch = PyMem_Malloc(size * sizeof(digit));
-        if (scratch == NULL) {
-            PyErr_NoMemory();
-            return -1;
-        }
-    }
+    scratch = long_alloc(size);
+    if (scratch == NULL)
+        return -1;
 
     /* convert array of base _PyLong_BASE digits in pin to an array of
        base _PyLong_DECIMAL_BASE digits in pout, following Knuth (TAOCP,
        Volume 2 (3rd edn), section 4.4, Method 1b). */
     pin = a->long_value.ob_digit;
-    pout = scratch;
+    pout = scratch->long_value.ob_digit;
     size = 0;
     for (i = size_a; --i >= 0; ) {
         digit hi = pin[i];
@@ -2203,9 +2191,7 @@ long_to_decimal_string_internal(PyObject *aa,
         }
         /* check for keyboard interrupt */
         SIGCHECK({
-                if (scratch != scratch_buffer) {
-                    PyMem_Free(scratch);
-                }
+                Py_DECREF(scratch);
                 return -1;
             });
     }
@@ -2227,9 +2213,7 @@ long_to_decimal_string_internal(PyObject *aa,
         int max_str_digits = _Py_atomic_load_int(&interp->long_state.max_str_digits);
         Py_ssize_t strlen_nosign = strlen - negative;
         if ((max_str_digits > 0) && (strlen_nosign > max_str_digits)) {
-            if (scratch != scratch_buffer) {
-                PyMem_Free(scratch);
-            }
+            Py_DECREF(scratch);
             PyErr_Format(PyExc_ValueError, _MAX_STR_DIGITS_ERROR_FMT_TO_STR,
                          max_str_digits);
             return -1;
@@ -2237,9 +2221,7 @@ long_to_decimal_string_internal(PyObject *aa,
     }
     if (writer) {
         if (_PyUnicodeWriter_Prepare(writer, strlen, 127) == -1) {
-            if (scratch != scratch_buffer) {
-                PyMem_Free(scratch);
-            }
+            Py_DECREF(scratch);
             return -1;
         }
         assert(_PyUnicodeWriter_CanWrite(writer));
@@ -2248,18 +2230,14 @@ long_to_decimal_string_internal(PyObject *aa,
         *bytes_str = PyBytesWriter_GrowAndUpdatePointer(bytes_writer, strlen,
                                                         *bytes_str);
         if (*bytes_str == NULL) {
-            if (scratch != scratch_buffer) {
-                PyMem_Free(scratch);
-            }
+            Py_DECREF(scratch);
             return -1;
         }
     }
     else {
         str = PyUnicode_New(strlen, 127);
         if (str == NULL) {
-            if (scratch != scratch_buffer) {
-                PyMem_Free(scratch);
-            }
+            Py_DECREF(scratch);
             return -1;
         }
     }
@@ -2341,9 +2319,7 @@ long_to_decimal_string_internal(PyObject *aa,
 #undef WRITE_DIGITS
 #undef WRITE_UNICODE_DIGITS
 
-    if (scratch != scratch_buffer) {
-        PyMem_Free(scratch);
-    }
+    _Py_DECREF_INT(scratch);
     if (writer) {
         writer->pos += strlen;
     }
