@@ -1,0 +1,4 @@
+Fix :exc:`OverflowError` in :func:`multiprocessing.connection.wait`,
+:meth:`multiprocessing.connection.Connection.poll` and
+:meth:`multiprocessing.Queue.get` when the timeout is longer than about 24.8
+days.

@@ -6107,6 +6107,20 @@ class TestWait(unittest.TestCase):
         a.close()
         b.close()
 
+    def test_huge_timeout(self):
+        # timeouts too large for poll() must not overflow
+        from multiprocessing.connection import wait
+        for timeout in (30 * 24 * 3600, 1e12, float('inf')):
+            with self.subTest(timeout=timeout):
+                a, b = multiprocessing.Pipe()
+                try:
+                    b.send('x')
+                    self.assertEqual(wait([a], timeout=timeout), [a])
+                    self.assertTrue(a.poll(timeout))
+                finally:
+                    a.close()
+                    b.close()
+
 #
 # Issue 14151: Test invalid family on invalid environment
 #

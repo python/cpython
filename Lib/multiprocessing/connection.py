@@ -38,6 +38,11 @@ except ImportError:
 #
 #
 
+# poll() takes the timeout in milliseconds as a C int, so a very large
+# timeout overflows.  wait() waits in slices of at most this many seconds
+# until the real deadline.
+_MAX_WAIT_TIMEOUT = 24 * 3600
+
 # 64 KiB is the default PIPE buffer size of most POSIX platforms.
 BUFSIZE = 64 * 1024
 
@@ -1195,7 +1200,10 @@ else:
                 deadline = time.monotonic() + timeout
 
             while True:
-                ready = selector.select(timeout)
+                if timeout is not None:
+                    ready = selector.select(min(timeout, _MAX_WAIT_TIMEOUT))
+                else:
+                    ready = selector.select(None)
                 if ready:
                     return [key.fileobj for (key, events) in ready]
                 else:
