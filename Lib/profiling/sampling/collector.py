@@ -177,8 +177,9 @@ def iter_async_frames(awaited_info_list):
     start_task_ids = missed - parents
     yield from _build_linear_stacks(start_task_ids, task_map, child_to_parent, covered)
     # third pass for situations where we have cycle and independent task, e.g: X(no awaits) (A->B, B->A)
+    # Sort by task ID so each cycle starts at the same task across samples.
     yield from _build_linear_stacks(
-        missed, task_map, child_to_parent, covered, skip_covered=True,
+        sorted(missed - covered), task_map, child_to_parent, covered, skip_covered=True,
     )
 
 

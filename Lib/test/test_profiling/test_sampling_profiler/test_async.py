@@ -167,18 +167,36 @@ class TestAsyncStackReconstruction(unittest.TestCase):
         ]
         self.assertCountEqual(names_by_stack, [["A", "B", "a", "b"], ["independent"]])
 
+    def test_cycle_stack_is_stable_across_samples(self):
+        a = MockTaskInfo(32, "A", [], [MockCoroInfo(64, [])])
+        b = MockTaskInfo(64, "B", [], [MockCoroInfo(32, [])])
+        collector = CollapsedStackCollector(sample_interval_usec=1000)
+
+        for tasks in ([a, b], [b, a]):
+            collector.collect([MockAwaitedInfo(400, tasks)])
+
+        self.assertEqual(list(collector.stack_counter.values()), [2])
+
     def test_cycle_with_external_waiter(self):
-        x = MockTaskInfo(32, "X", [])
-        b = MockTaskInfo(96, "B", [], [MockCoroInfo(64, [])])
+        def get_stacks(x_id, b_id, waiters):
+            x = MockTaskInfo(x_id, "X", [])
+            a = MockTaskInfo(64, "A", [], [MockCoroInfo(i, []) for i in waiters])
+            b = MockTaskInfo(b_id, "B", [], [MockCoroInfo(64, [])])
+            collector = CollapsedStackCollector(sample_interval_usec=1000)
+            collector.collect([MockAwaitedInfo(400, [x, a, b])])
+            return [
+                [name for _, _, name in frames]
+                for frames, _ in collector.stack_counter
+            ]
+
         for waiters in [(32, 96), (96, 32)]:
             with self.subTest(waiters=waiters):
-                a = MockTaskInfo(64, "A", [], [MockCoroInfo(i, []) for i in waiters])
-                collector = CollapsedStackCollector(sample_interval_usec=1000)
-                collector.collect([MockAwaitedInfo(400, [x, a, b])])
-                stacks = [
-                    [name for _, _, name in frames] for frames, _ in collector.stack_counter
-                ]
-                self.assertEqual(stacks, [["X", "A (2 parents)", "B"]])
+                self.assertEqual(
+                    get_stacks(32, 96, waiters), [["X", "A (2 parents)", "B"]]
+                )
+                self.assertCountEqual(
+                    get_stacks(96, 32, waiters), [["X"], ["A (2 parents)", "B"]]
+                )
 
     def test_orphaned_parent_reference(self):
         """Test _build_linear_stacks: handles parent ID not in task_map."""
