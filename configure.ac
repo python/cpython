@@ -7201,7 +7201,8 @@ dnl Check for libreadline and libedit
 dnl - libreadline provides "readline/readline.h" header and "libreadline"
 dnl   shared library. pkg-config file is readline.pc
 dnl - libedit provides "editline/readline.h" header and "libedit" shared
-dnl   library. pkg-config file ins libedit.pc
+dnl   library. pkg-config file ins libedit.pc. NetBSD, where libedit comes
+dnl   from, installs the same header as "readline/readline.h" instead.
 dnl - editline is not supported ("readline.h" and "libeditline" shared library)
 dnl
 dnl NOTE: In the past we checked if readline needs an additional termcap
@@ -7247,7 +7248,6 @@ AS_VAR_IF([with_readline], [readline], [
 
 AS_VAR_IF([with_readline], [edit], [
   PKG_CHECK_MODULES([LIBEDIT], [libedit], [
-    AC_DEFINE([WITH_EDITLINE], [1])
     LIBREADLINE=edit
     READLINE_CFLAGS=$LIBEDIT_CFLAGS
     READLINE_LIBS=$LIBEDIT_LIBS
@@ -7255,16 +7255,24 @@ AS_VAR_IF([with_readline], [edit], [
     WITH_SAVE_ENV([
       CPPFLAGS="$CPPFLAGS $LIBEDIT_CFLAGS"
       LIBS="$LIBS $LIBEDIT_LIBS"
-      AC_CHECK_HEADERS([editline/readline.h], [
-        AC_CHECK_LIB([edit], [readline], [
-          LIBREADLINE=edit
-          AC_DEFINE([WITH_EDITLINE], [1])
-          READLINE_CFLAGS=${LIBEDIT_CFLAGS-""}
-          READLINE_LIBS=${LIBEDIT_LIBS-"-ledit"}
-        ], [with_readline=no])
+      AC_CHECK_LIB([edit], [readline], [
+        LIBREADLINE=edit
+        READLINE_CFLAGS=${LIBEDIT_CFLAGS-""}
+        READLINE_LIBS=${LIBEDIT_LIBS-"-ledit"}
       ], [with_readline=no])
     ])
   ])
+])
+
+AS_VAR_IF([with_readline], [edit], [
+  WITH_SAVE_ENV([
+    CPPFLAGS="$CPPFLAGS $READLINE_CFLAGS"
+    AC_CHECK_HEADERS([editline/readline.h readline/readline.h], [break])
+  ])
+  AS_IF([test "$ac_cv_header_editline_readline_h" = yes ||
+         test "$ac_cv_header_readline_readline_h" = yes], [
+    AC_DEFINE([WITH_EDITLINE], [1])
+  ], [with_readline=no])
 ])
 
 dnl pyconfig.h defines _XOPEN_SOURCE=700
@@ -7283,8 +7291,10 @@ AS_VAR_IF([with_readline], [no], [
 
     m4_define([readline_includes], [
       #include <stdio.h> /* Must be first for Gnu Readline */
-      #ifdef WITH_EDITLINE
+      #if defined(WITH_EDITLINE) && defined(HAVE_EDITLINE_READLINE_H)
       # include <editline/readline.h>
+      #elif defined(WITH_EDITLINE)
+      # include <readline/readline.h>
       #else
       # include <readline/readline.h>
       # include <readline/history.h>
