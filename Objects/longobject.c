@@ -2096,10 +2096,12 @@ long_to_decimal_string_internal(PyObject *aa,
                                 PyBytesWriter *bytes_writer,
                                 char **bytes_str)
 {
-#define FREE_SCRATCH() \
-        if (scratch != scratch_stack) { \
-            PyMem_Free(scratch); \
-        }
+#define FREE_SCRATCH()                        \
+        do {                                  \
+            if (scratch != scratch_stack) {   \
+                PyMem_Free(scratch);          \
+            }                                 \
+        } while (0)
 
     digit scratch_stack[8], *scratch;
     PyLongObject *a;
