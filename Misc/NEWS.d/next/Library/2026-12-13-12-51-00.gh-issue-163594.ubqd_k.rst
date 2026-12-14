@@ -1,3 +1,3 @@
 Pressing :kbd:`Enter` on an empty line with an empty :data:`sys.ps1` in
-the REPL now moves to a new line, and no longer raises an
+the REPL now moves to a new line. On Unix, this also no longer raises an
 :exc:`AssertionError` after clearing the screen. Patch by Bénédikt Tran.
