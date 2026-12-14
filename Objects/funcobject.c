@@ -259,7 +259,6 @@ The Tier 1 specializer generates CALL variants that can be invalidated
 by changes to critical function attributes:
 
 - __code__
-- vectorcall
 
 For this purpose function objects have a 32-bit func_version member
 that the specializer writes to the specialized instruction's inline
