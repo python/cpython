@@ -50,6 +50,10 @@
 
 #include <stdbool.h>              // bool
 
+#ifdef __OpenBSD__
+#  include <pthread_np.h>         // pthread_stackseg_np()
+#endif
+
 #if !defined(Py_BUILD_CORE)
 #  error "ceval.c must be build with Py_BUILD_CORE define for best performance"
 #endif
@@ -460,6 +464,15 @@ hardware_stack_limits(uintptr_t *base, uintptr_t *top, uintptr_t sp)
     *top = (uintptr_t)stack_addr;
     *base = ((uintptr_t)stack_addr) - stack_size;
 #else
+#  ifdef __OpenBSD__
+    stack_t ss;
+    if (pthread_stackseg_np(pthread_self(), &ss) == 0) {
+        // ss_sp is the top of the stack
+        *top = (uintptr_t)ss.ss_sp;
+        *base = (uintptr_t)ss.ss_sp - ss.ss_size;
+        return;
+    }
+#  endif
     // musl supports HAVE_PTHREAD_GETATTR_NP, but the resulting stack size
     // (on alpine at least) is much smaller than expected and imposes undue
     // limits compared to the old stack size estimation. musl doesn't give
