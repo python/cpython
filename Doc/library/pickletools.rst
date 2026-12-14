@@ -1,5 +1,5 @@
-:mod:`pickletools` --- Tools for pickle developers
-==================================================
+:mod:`!pickletools` --- Tools for pickle developers
+===================================================
 
 .. module:: pickletools
    :synopsis: Contains extensive comments about the pickle protocols and
@@ -15,9 +15,11 @@ This module contains various constants relating to the intimate details of the
 few useful functions for analyzing pickled data.  The contents of this module
 are useful for Python core developers who are working on the :mod:`pickle`;
 ordinary users of the :mod:`pickle` module probably won't find the
-:mod:`pickletools` module relevant.
+:mod:`!pickletools` module relevant.
 
-Command line usage
+.. _pickletools-cli:
+
+Command-line usage
 ------------------
 
 .. versionadded:: 3.2
@@ -46,40 +48,48 @@ For example, with a tuple ``(1, 2)`` pickled in file ``x.pickle``:
         9: .    STOP
     highest protocol among opcodes = 2
 
-Command line options
+Command-line options
 ^^^^^^^^^^^^^^^^^^^^
 
 .. program:: pickletools
 
-.. cmdoption:: -a, --annotate
+.. option:: -a, --annotate
 
    Annotate each line with a short opcode description.
 
-.. cmdoption:: -o, --output=<file>
+.. option:: -o, --output=<file>
 
    Name of a file where the output should be written.
 
-.. cmdoption:: -l, --indentlevel=<num>
+.. option:: -l, --indentlevel=<num>
 
    The number of blanks by which to indent a new MARK level.
 
-.. cmdoption:: -m, --memo
+.. option:: -m, --memo
 
    When multiple objects are disassembled, preserve memo between
    disassemblies.
 
-.. cmdoption:: -p, --preamble=<preamble>
+.. option:: -p, --preamble=<preamble>
 
-   When more than one pickle file are specified, print given preamble
+   When more than one pickle file is specified, print given preamble
    before each disassembly.
 
+.. option:: pickle_file
+
+   A pickle file to read, or ``-`` to indicate reading from standard input.
+
+.. versionadded:: 3.15
+   Output is in color by default and can be
+   :ref:`controlled using environment variables <using-on-controlling-color>`.
 
 
-Programmatic Interface
+Programmatic interface
 ----------------------
 
 
-.. function:: dis(pickle, out=None, memo=None, indentlevel=4, annotate=0)
+.. function:: dis(pickle, out=None, memo=None, indentlevel=4, annotate=0, *, \
+                  check_frames=False)
 
    Outputs a symbolic disassembly of the pickle to the file-like
    object *out*, defaulting to ``sys.stdout``.  *pickle* can be a
@@ -92,16 +102,29 @@ Programmatic Interface
    a short description.  The value of *annotate* is used as a hint for
    the column where annotation should start.
 
-   .. versionadded:: 3.2
-      The *annotate* argument.
+   Framing (:pep:`3154`) is ignored by default, as an unpickler is free to do.
+   If *check_frames* is true, an argument that straddles a frame boundary, or a
+   frame that begins before the previous one ends, raises a :exc:`ValueError`,
+   as in the standard unpickler.
 
-.. function:: genops(pickle)
+   .. versionchanged:: 3.2
+      Added the *annotate* parameter.
+
+   .. versionchanged:: next
+      Added the *check_frames* parameter.
+
+.. function:: genops(pickle, *, check_frames=False)
 
    Provides an :term:`iterator` over all of the opcodes in a pickle, returning a
    sequence of ``(opcode, arg, pos)`` triples.  *opcode* is an instance of an
    :class:`OpcodeInfo` class; *arg* is the decoded value, as a Python object, of
    the opcode's argument; *pos* is the position at which this opcode is located.
    *pickle* can be a string or a file-like object.
+
+   The *check_frames* argument has the same meaning as in :func:`dis`.
+
+   .. versionchanged:: next
+      Added the *check_frames* parameter.
 
 .. function:: optimize(picklestring)
 

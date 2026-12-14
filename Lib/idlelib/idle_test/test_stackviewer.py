@@ -5,20 +5,13 @@ import unittest
 from test.support import requires
 from tkinter import Tk
 
-from idlelib.tree import TreeNode, ScrolledCanvas
-import sys
+from idlelib.tree import TreeWidget
 
 
 class StackBrowserTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        svs = stackviewer.sys
-        try:
-            abc
-        except NameError:
-            svs.last_type, svs.last_value, svs.last_traceback = (
-                sys.exc_info())
 
         requires('gui')
         cls.root = Tk()
@@ -26,21 +19,28 @@ class StackBrowserTest(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        svs = stackviewer.sys
-        del svs.last_traceback, svs.last_type, svs.last_value
 
         cls.root.update_idletasks()
-##        for id in cls.root.tk.call('after', 'info'):
+##        for id in cls.root.after_info():
 ##            cls.root.after_cancel(id)  # Need for EditorWindow.
         cls.root.destroy()
         del cls.root
 
     def test_init(self):
-        sb = stackviewer.StackBrowser(self.root)
+        try:
+            abc
+        except NameError as exc:
+            stackviewer.StackBrowser(self.root, exc)
+        widget = stackviewer.tree
         isi = self.assertIsInstance
-        isi(stackviewer.sc, ScrolledCanvas)
+        isi(widget, TreeWidget)
         isi(stackviewer.item, stackviewer.StackTreeItem)
-        isi(stackviewer.node, TreeNode)
+        top = widget.winfo_toplevel()
+        self.assertEqual(top.winfo_class(), 'Idle')
+        # The root row is the exception; its children are the frames.
+        self.assertEqual(widget.tree.item(widget.root, 'text'),
+                         "NameError: name 'abc' is not defined")
+        self.assertEqual(len(widget.tree.get_children(widget.root)), 1)
 
 
 if __name__ == '__main__':
