@@ -198,6 +198,37 @@ class TestAsyncStackReconstruction(unittest.TestCase):
                     get_stacks(96, 32, waiters), [["X"], ["A (2 parents)", "B"]]
                 )
 
+    def _collect_stacks(self, *samples):
+        collector = CollapsedStackCollector(sample_interval_usec=1000)
+        for tasks in samples:
+            collector.collect([MockAwaitedInfo(400, tasks)])
+        return [
+            ([name for _, _, name in frames], count)
+            for (frames, _), count in collector.stack_counter.items()
+        ]
+
+    def test_self_cycle(self):
+        a = MockTaskInfo(1, "A", [], [MockCoroInfo(1, [])])
+        self.assertEqual(self._collect_stacks([a]), [(["A"], 1)])
+
+    def test_two_independent_cycles(self):
+        a = MockTaskInfo(32, "A", [], [MockCoroInfo(64, [])])
+        b = MockTaskInfo(64, "B", [], [MockCoroInfo(32, [])])
+        c = MockTaskInfo(96, "C", [], [MockCoroInfo(128, [])])
+        d = MockTaskInfo(128, "D", [], [MockCoroInfo(96, [])])
+
+        stacks = self._collect_stacks([a, b, c, d], [d, c, b, a])
+        self.assertCountEqual(stacks, [(["B", "A"], 2), (["D", "C"], 2)])
+
+    def test_cycle_with_two_leaves(self):
+        a = MockTaskInfo(1, "A", [], [MockCoroInfo(2, [])])
+        b = MockTaskInfo(2, "B", [], [MockCoroInfo(1, [])])
+        c = MockTaskInfo(3, "C", [], [MockCoroInfo(1, [])])
+        d = MockTaskInfo(4, "D", [], [MockCoroInfo(1, [])])
+
+        stacks = self._collect_stacks([a, b, c, d])
+        self.assertCountEqual(stacks, [(["B", "A", "C"], 1), (["B", "A", "D"], 1)])
+
     def test_orphaned_parent_reference(self):
         """Test _build_linear_stacks: handles parent ID not in task_map."""
         collector = PstatsCollector(sample_interval_usec=1000)
