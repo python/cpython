@@ -2548,6 +2548,67 @@ class HandlerTests(unittest.TestCase):
                 self.assertEqual(mock.log[-1][2:], (None, None))
 
     @skip_libssl_fips_mode
+    def test_digest_auth_percent_encoded_dot_segments(self):
+        for second in ['http://h/1/%2e%2e/2/secret',
+                       'http://h/1/%2E%2E/2/secret',
+                       'http://h/1/.%2e/2/secret',
+                       'http://h/1/%2e./2/secret']:
+            with self.subTest(second=second):
+                opener, handler, mock = self._digest_opener(
+                    [self._chal('N1')])
+                opener.open('http://h/1/a').close()
+                opener.open(second).close()
+                self.assertEqual(mock.log[-1][2:], (None, None))
+
+    def test_digest_normalize_path(self):
+        norm = urllib.request._normalize_digest_path
+        for path, expected in [
+                ('', '/'), ('/a/.', '/a/'), ('/a/..', '/'),
+                ('/a/%2e', '/a/'), ('/a/%2E%2e', '/'),
+                ('/1/../2/secret', '/2/secret'),
+                ('/1/%2e%2E/2/secret', '/2/secret'),
+                ('/a/%2ex', '/a/%2ex')]:
+            with self.subTest(path=path):
+                self.assertEqual(norm(path), expected)
+
+    @skip_libssl_fips_mode
+    def test_digest_auth_sessions_are_bounded(self):
+        opener, handler, mock = self._digest_opener(
+            [self._chal('N1'), (200, '')])
+        handler._max_prefixes = 3
+        handler._max_sessions = 2
+        for i in range(10):
+            mock.script[:] = [self._chal('N%d' % i, realm='r%d' % i),
+                              (200, '')]
+            opener.open('http://h/d%d/a' % i).close()
+        self.assertEqual(len(handler._sessions), 2)
+        self.assertLessEqual(len(handler._prefixes[('http', 'h', 80)]), 2)
+        # The most recent session is kept and still used.
+        mock.script[:] = []
+        opener.open('http://h/d9/b').close()
+        self.assertEqual(mock.log[-1][2:], ('N9', '00000002'))
+
+    @skip_libssl_fips_mode
+    def test_digest_auth_prefixes_are_bounded(self):
+        opener, handler, mock = self._digest_opener([])
+        handler._max_prefixes = 3
+        for i in range(10):
+            mock.script[:] = [self._chal('N1'), (200, '')]
+            opener.open('http://h/d%d/a' % i).close()
+        self.assertEqual(
+            len(handler._prefixes[('http', 'h', 80)]), 3)
+
+    def test_proxy_digest_sessions_are_bounded(self):
+        handler = urllib.request.ProxyDigestAuthHandler()
+        handler._max_sessions = 2
+        for i in range(5):
+            session = urllib.request._DigestSession({}, i)
+            handler._save_session(Request('http://proxy%d:3128/' % i),
+                                  'r', session)
+        self.assertEqual(
+            [k[0] for k in handler._sessions], ['proxy3', 'proxy4'])
+
+    @skip_libssl_fips_mode
     def test_digest_auth_origin_normalization(self):
         opener, handler, mock = self._digest_opener([self._chal('N1')])
         handler.add_password(None, 'http://H:80/', 'wile', 'coyote')

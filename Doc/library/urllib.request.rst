@@ -1170,7 +1170,9 @@ HTTPDigestAuthHandler Objects
    last nonce and an incremented nonce count, instead of waiting for another
    ``401`` response.  A new or stale nonce is picked up from the next
    ``401`` response.  The information is kept per handler instance and is
-   never copied to a redirected request for another location.
+   never copied to a redirected request for another location.  Only the most
+   recently used challenges are kept; older ones are forgotten and cost one
+   extra round trip if they are needed again.
 
    .. versionchanged:: next
       Later requests are sent with ``Authorization`` up front.  A repeated

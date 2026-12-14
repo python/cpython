@@ -1100,21 +1100,26 @@ _randombytes = os.urandom
 
 
 def _normalize_digest_path(path):
-    # Resolve '.' and '..', so '/1/../2/x' is not treated as under '/1/'
+    # Resolve '.' and '..', so '/1/../2/x' is not treated as under '/1/'.
+    # A percent-encoded dot ('%2e' or '%2E') counts as a dot, since a server
+    # decodes it before mapping the path.
     if not path.startswith('/'):
         return '/'
 
     segments = []
+    last_was_dot = False
     for seg in path.split('/')[1:]:
-        if seg == '.':
+        dots = seg.replace('%2e', '.').replace('%2E', '.')
+        last_was_dot = dots in ('.', '..')
+        if dots == '.':
             continue
-        if seg == '..':
+        if dots == '..':
             if segments:
                 segments.pop()
             continue
         segments.append(seg)
     norm = '/' + '/'.join(segments)
-    if path.endswith(('/.', '/..')) and not norm.endswith('/'):
+    if last_was_dot and not norm.endswith('/'):
         norm += '/'
     return norm
 
@@ -1175,6 +1180,11 @@ class AbstractDigestAuthHandler:
 
     # HTTP status of this handler's auth challenge; set by subclasses.
     _auth_failed_code = None
+
+    # Upper bounds on the remembered state.  When exceeded, the least
+    # recently saved entries are dropped; they cost a round trip to rebuild.
+    _max_sessions = 128
+    _max_prefixes = 64
 
     def reset_retry_count(self):
         self.retried = 0
@@ -1481,12 +1491,24 @@ class HTTPDigestAuthHandler(BaseHandler, AbstractDigestAuthHandler):
 
     def _save_session(self, req, realm, session):
         origin, path = _digest_origin_and_path(req.full_url)
-        self._sessions[(origin, realm)] = session
+        # Re-insert, so that dict order is least to most recently saved.
+        key = (origin, realm)
+        self._sessions.pop(key, None)
+        self._sessions[key] = session
         parent_dir = path[:path.rfind('/') + 1] # keeps the trailing /
-        self._prefixes.setdefault(origin, {})[parent_dir] = realm
+        prefixes = self._prefixes.setdefault(origin, {})
+        prefixes.pop(parent_dir, None)
+        prefixes[parent_dir] = realm
+        while len(prefixes) > self._max_prefixes:
+            del prefixes[next(iter(prefixes))]
+        while len(self._sessions) > self._max_sessions:
+            self._drop_session(*next(iter(self._sessions)))
 
     def _clear_session(self, req, realm):
         origin, _ = _digest_origin_and_path(req.full_url)
+        self._drop_session(origin, realm)
+
+    def _drop_session(self, origin, realm):
         self._sessions.pop((origin, realm), None)
         prefixes = self._prefixes.get(origin)
         if prefixes:
@@ -1528,7 +1550,11 @@ class ProxyDigestAuthHandler(BaseHandler, AbstractDigestAuthHandler):
         return self._sessions.get(_digest_proxy_key(req.host))
 
     def _save_session(self, req, realm, session):
-        self._sessions[_digest_proxy_key(req.host)] = session
+        key = _digest_proxy_key(req.host)
+        self._sessions.pop(key, None)
+        self._sessions[key] = session
+        while len(self._sessions) > self._max_sessions:
+            del self._sessions[next(iter(self._sessions))]
 
     def _clear_session(self, req, realm):
         self._sessions.pop(_digest_proxy_key(req.host), None)
