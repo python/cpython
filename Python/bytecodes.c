@@ -1201,10 +1201,13 @@ dummy_func(
 
             assert(PyLong_CheckExact(sub));
             assert(PyUnicode_CheckExact(str));
-            Py_ssize_t index = _PyLong_CompactValue((PyLongObject *)sub);
             Py_ssize_t len = PyUnicode_GET_LENGTH(str);
-            if (index < 0) {
-                index += len;
+            Py_ssize_t index;
+            if (_PyLong_IsNonNegativeCompact((PyLongObject *)sub)) {
+                index = ((PyLongObject *)sub)->long_value.ob_digit[0];
+            }
+            else {
+                index = _PyLong_CompactValue((PyLongObject *)sub) + len;
             }
             EXIT_IF(index < 0 || len <= index);
             uint8_t c = PyUnicode_1BYTE_DATA(str)[index];
@@ -1227,10 +1230,13 @@ dummy_func(
 
             assert(PyLong_CheckExact(sub));
             assert(PyUnicode_CheckExact(str));
-            Py_ssize_t index = _PyLong_CompactValue((PyLongObject *)sub);
             Py_ssize_t len = PyUnicode_GET_LENGTH(str);
-            if (index < 0) {
-                index += len;
+            Py_ssize_t index;
+            if (_PyLong_IsNonNegativeCompact((PyLongObject *)sub)) {
+                index = ((PyLongObject *)sub)->long_value.ob_digit[0];
+            }
+            else {
+                index = _PyLong_CompactValue((PyLongObject *)sub) + len;
             }
             EXIT_IF(index < 0 || len <= index);
             // Specialize for reading an ASCII character from any string:
@@ -1271,10 +1277,13 @@ dummy_func(
             assert(PyLong_CheckExact(sub));
             assert(PyTuple_CheckExact(tuple));
 
-            Py_ssize_t index = _PyLong_CompactValue((PyLongObject *)sub);
             Py_ssize_t len = PyTuple_GET_SIZE(tuple);
-            if (index < 0) {
-                index += len;
+            Py_ssize_t index;
+            if (_PyLong_IsNonNegativeCompact((PyLongObject *)sub)) {
+                index = ((PyLongObject *)sub)->long_value.ob_digit[0];
+            }
+            else {
+                index = _PyLong_CompactValue((PyLongObject *)sub) + len;
             }
             EXIT_IF(index < 0 || index >= len);
         }
@@ -1287,9 +1296,13 @@ dummy_func(
             assert(PyTuple_CheckExact(tuple));
 
             STAT_INC(BINARY_OP, hit);
-            Py_ssize_t index = _PyLong_CompactValue((PyLongObject *)sub);
-            if (index < 0) {
-                index += PyTuple_GET_SIZE(tuple);
+            Py_ssize_t index;
+            if (_PyLong_IsNonNegativeCompact((PyLongObject *)sub)) {
+                index = ((PyLongObject *)sub)->long_value.ob_digit[0];
+            }
+            else {
+                index = _PyLong_CompactValue((PyLongObject *)sub) +
+                        PyTuple_GET_SIZE(tuple);
             }
             PyObject *res_o = PyTuple_GET_ITEM(tuple, index);
             assert(res_o != NULL);
@@ -1430,12 +1443,6 @@ dummy_func(
         }
 
         macro(STORE_SUBSCR) = _SPECIALIZE_STORE_SUBSCR + _STORE_SUBSCR;
-
-        op(_GUARD_TOS_NON_NEGATIVE_COMPACT_INT, (value -- value)) {
-            PyObject *value_o = PyStackRef_AsPyObjectBorrow(value);
-            assert(PyLong_CheckExact(value_o));
-            EXIT_IF(!_PyLong_IsNonNegativeCompact((PyLongObject *)value_o));
-        }
 
         macro(STORE_SUBSCR_LIST_INT) =
             _GUARD_TOS_INT + _GUARD_NOS_LIST + unused/1 +

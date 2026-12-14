@@ -1036,10 +1036,13 @@
                 PyObject *str = PyStackRef_AsPyObjectBorrow(str_st);
                 assert(PyLong_CheckExact(sub));
                 assert(PyUnicode_CheckExact(str));
-                Py_ssize_t index = _PyLong_CompactValue((PyLongObject *)sub);
                 Py_ssize_t len = PyUnicode_GET_LENGTH(str);
-                if (index < 0) {
-                    index += len;
+                Py_ssize_t index;
+                if (_PyLong_IsNonNegativeCompact((PyLongObject *)sub)) {
+                    index = ((PyLongObject *)sub)->long_value.ob_digit[0];
+                }
+                else {
+                    index = _PyLong_CompactValue((PyLongObject *)sub) + len;
                 }
                 if (index < 0 || len <= index) {
                     UPDATE_MISS_STATS(BINARY_OP);
@@ -1118,10 +1121,13 @@
                 PyObject *tuple = PyStackRef_AsPyObjectBorrow(tuple_st);
                 assert(PyLong_CheckExact(sub));
                 assert(PyTuple_CheckExact(tuple));
-                Py_ssize_t index = _PyLong_CompactValue((PyLongObject *)sub);
                 Py_ssize_t len = PyTuple_GET_SIZE(tuple);
-                if (index < 0) {
-                    index += len;
+                Py_ssize_t index;
+                if (_PyLong_IsNonNegativeCompact((PyLongObject *)sub)) {
+                    index = ((PyLongObject *)sub)->long_value.ob_digit[0];
+                }
+                else {
+                    index = _PyLong_CompactValue((PyLongObject *)sub) + len;
                 }
                 if (index < 0 || index >= len) {
                     UPDATE_MISS_STATS(BINARY_OP);
@@ -1137,9 +1143,13 @@
                 assert(PyLong_CheckExact(sub));
                 assert(PyTuple_CheckExact(tuple));
                 STAT_INC(BINARY_OP, hit);
-                Py_ssize_t index = _PyLong_CompactValue((PyLongObject *)sub);
-                if (index < 0) {
-                    index += PyTuple_GET_SIZE(tuple);
+                Py_ssize_t index;
+                if (_PyLong_IsNonNegativeCompact((PyLongObject *)sub)) {
+                    index = ((PyLongObject *)sub)->long_value.ob_digit[0];
+                }
+                else {
+                    index = _PyLong_CompactValue((PyLongObject *)sub) +
+                    PyTuple_GET_SIZE(tuple);
                 }
                 PyObject *res_o = PyTuple_GET_ITEM(tuple, index);
                 assert(res_o != NULL);
@@ -1214,10 +1224,13 @@
                 PyObject *str = PyStackRef_AsPyObjectBorrow(str_st);
                 assert(PyLong_CheckExact(sub));
                 assert(PyUnicode_CheckExact(str));
-                Py_ssize_t index = _PyLong_CompactValue((PyLongObject *)sub);
                 Py_ssize_t len = PyUnicode_GET_LENGTH(str);
-                if (index < 0) {
-                    index += len;
+                Py_ssize_t index;
+                if (_PyLong_IsNonNegativeCompact((PyLongObject *)sub)) {
+                    index = ((PyLongObject *)sub)->long_value.ob_digit[0];
+                }
+                else {
+                    index = _PyLong_CompactValue((PyLongObject *)sub) + len;
                 }
                 if (index < 0 || len <= index) {
                     UPDATE_MISS_STATS(BINARY_OP);
