@@ -2380,6 +2380,20 @@ class TestCurses(unittest.TestCase):
             screen.use(lambda sc, flag: (sc is screen, flag), flag=True),
             (True, True))
 
+    @requires_curses_func('newterm')
+    @requires_curses_func('new_prescr')
+    @unittest.skipIf(_ncurses_version is None
+                     or _ncurses_version >= (6, 0, 20170701),
+                     'requires ncurses older than 6.0.20170701')
+    def test_newterm_single_screen(self):
+        # ncurses with new_prescr() builds every screen in the same SCREEN
+        # before 20170701, so a second screen is refused.
+        fd = sys.__stdout__.fileno()
+        with self.assertRaisesRegex(curses.error, 'only one screen'):
+            curses.newterm(term, fd, fd)
+        with self.assertRaisesRegex(curses.error, 'only one screen'):
+            curses.new_prescr()
+
     @requires_curses_func('assume_default_colors')
     @requires_colors
     def test_assume_default_colors(self):
