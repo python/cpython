@@ -189,6 +189,18 @@ class DumpTests(MemoryDatabaseMixin, unittest.TestCase):
                     rows = res.fetchall()
                     self.assertEqual(rows[0][0], seq)
 
+    def test_dump_autoincrement_sequence_values(self):
+        self.cu.execute("""CREATE TABLE "a'b" (id INTEGER PRIMARY KEY AUTOINCREMENT)""")
+        self.cu.execute("""INSERT INTO "a'b" DEFAULT VALUES""")
+        for value in (1, 1.5, "two", "it's a value", b"\x00\xff", None):
+            with self.subTest(value=value):
+                self.cu.execute("UPDATE sqlite_sequence SET seq = ?", (value,))
+                sql = "SELECT name, seq, typeof(seq) FROM sqlite_sequence"
+                expected = self.cu.execute(sql).fetchall()
+                with memory_database() as cx2:
+                    cx2.executescript("".join(self.cx.iterdump()))
+                    self.assertEqual(cx2.execute(sql).fetchall(), expected)
+
     def test_unorderable_row(self):
         # iterdump() should be able to cope with unorderable row types (issue #15545)
         class UnorderableRow:

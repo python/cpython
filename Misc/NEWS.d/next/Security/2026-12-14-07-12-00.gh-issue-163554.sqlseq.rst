@@ -1,0 +1,2 @@
+Fix :meth:`sqlite3.Connection.iterdump` to quote values from the
+``sqlite_sequence`` table when generating SQL dumps.
