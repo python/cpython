@@ -1,0 +1,2 @@
+Raise :exc:`plistlib.InvalidFileException` for signed NaN values in XML
+property lists, matching the behavior of macOS ``plutil``.

@@ -289,7 +289,10 @@ class _PlistParser:
             self.add_object(int(raw))
 
     def end_real(self):
-        self.add_object(float(self.get_data()))
+        value = self.get_data()
+        if value.strip().lower() in ('+nan', '-nan'):
+            raise InvalidFileException("Invalid plist real")
+        self.add_object(float(value))
 
     def end_string(self):
         self.add_object(self.get_data())

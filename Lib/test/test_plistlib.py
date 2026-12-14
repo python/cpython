@@ -904,6 +904,20 @@ class TestPlistlib(unittest.TestCase):
         value = plistlib.loads(pl)
         self.assertEqual(value, 123)
 
+    def test_signed_xml_nan(self):
+        for value in (b"+nan", b"-nan", b" +NaN "):
+            with self.subTest(value=value):
+                with self.assertRaises(plistlib.InvalidFileException):
+                    plistlib.loads(b"<plist><real>" + value + b"</real></plist>")
+        value = plistlib.loads(b"<plist><real>nan</real></plist>")
+        self.assertNotEqual(value, value)
+        for value in (b"+inf", b"-inf"):
+            with self.subTest(value=value):
+                self.assertEqual(
+                    plistlib.loads(b"<plist><real>" + value + b"</real></plist>"),
+                    float(value),
+                )
+
     def test_xml_encodings(self):
         base = TESTDATA[plistlib.FMT_XML]
 
