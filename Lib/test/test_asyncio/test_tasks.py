@@ -2866,19 +2866,15 @@ class BaseTaskTests:
         async def coro():
             cvar.set('inside-task')
 
-        async def main():
-            t = self.new_task(loop, coro())
-            cvar.set('at-add-time')
-            t.add_done_callback(lambda _: seen.append(cvar.get()),
-                                context=None)
-            await t
-            await asyncio.sleep(0)
+        task = self.new_task(self.loop, coro())
 
-        loop = asyncio.new_event_loop()
-        try:
-            loop.run_until_complete(self.new_task(loop, main()))
-        finally:
-            loop.close()
+        def add_callback():
+            cvar.set('at-add-time')
+            task.add_done_callback(lambda _: seen.append(cvar.get()),
+                                   context=None)
+
+        contextvars.copy_context().run(add_callback)
+        self.loop.run_until_complete(task)
 
         self.assertEqual(seen, ['at-add-time'])
 
