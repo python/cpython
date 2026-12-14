@@ -2036,7 +2036,7 @@ binary_op_fail_kind(int oparg, PyObject *lhs, PyObject *rhs)
                 }
             }
             if (PyTuple_CheckExact(lhs)) {
-                if (PyLong_CheckExact(rhs) && !_PyLong_CheckExactAndCompact(rhs)) {
+                if (PyLong_CheckExact(rhs) && !_PyLong_IsNonNegativeCompact((PyLongObject *)rhs)) {
                     return SPEC_FAIL_OUT_OF_RANGE;
                 }
                 if (PySlice_Check(rhs)) {
@@ -2416,7 +2416,11 @@ _Py_Specialize_BinaryOp(_PyStackRef lhs_st, _PyStackRef rhs_st, _Py_CODEUNIT *in
                 return;
             }
             if (_PyLong_CheckExactAndCompact(rhs)) {
-                if (PyTuple_CheckExact(lhs)) {
+                // Tuples only specialize non-negative indices: handling negative
+                // ones measurably slows down the common non-negative case.
+                if (PyTuple_CheckExact(lhs) &&
+                    _PyLong_IsNonNegativeCompact((PyLongObject *)rhs))
+                {
                     specialize(instr, BINARY_OP_SUBSCR_TUPLE_INT);
                     return;
                 }

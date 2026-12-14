@@ -1277,15 +1277,10 @@ dummy_func(
             assert(PyLong_CheckExact(sub));
             assert(PyTuple_CheckExact(tuple));
 
-            Py_ssize_t len = PyTuple_GET_SIZE(tuple);
-            Py_ssize_t index;
-            if (_PyLong_IsNonNegativeCompact((PyLongObject *)sub)) {
-                index = ((PyLongObject *)sub)->long_value.ob_digit[0];
-            }
-            else {
-                index = _PyLong_CompactValue((PyLongObject *)sub) + len;
-            }
-            EXIT_IF(index < 0 || index >= len);
+            // Deopt unless 0 <= sub < PyTuple_Size(list)
+            EXIT_IF(!_PyLong_IsNonNegativeCompact((PyLongObject *)sub));
+            Py_ssize_t index = ((PyLongObject*)sub)->long_value.ob_digit[0];
+            EXIT_IF(index >= PyTuple_GET_SIZE(tuple));
         }
 
         op(_BINARY_OP_SUBSCR_TUPLE_INT, (tuple_st, sub_st -- res, ts, ss)) {
@@ -1296,14 +1291,7 @@ dummy_func(
             assert(PyTuple_CheckExact(tuple));
 
             STAT_INC(BINARY_OP, hit);
-            Py_ssize_t index;
-            if (_PyLong_IsNonNegativeCompact((PyLongObject *)sub)) {
-                index = ((PyLongObject *)sub)->long_value.ob_digit[0];
-            }
-            else {
-                index = _PyLong_CompactValue((PyLongObject *)sub) +
-                        PyTuple_GET_SIZE(tuple);
-            }
+            Py_ssize_t index = ((PyLongObject*)sub)->long_value.ob_digit[0];
             PyObject *res_o = PyTuple_GET_ITEM(tuple, index);
             assert(res_o != NULL);
             res = PyStackRef_FromPyObjectNew(res_o);
