@@ -110,15 +110,8 @@ class WeakSet:
     def intersection_update(self, other):
         self.__iand__(other)
     def __iand__(self, other):
-        if self is other:
-            return self
-        existing = {wr: wr for wr in self.data.copy()}
-        keep = set()
-        for item in other:
-            wr = existing.get(ref(item))
-            if wr is not None:
-                keep.add(wr)
-        self.data.intersection_update(keep)
+        self.data.difference_update(
+            self.data.difference(ref(item) for item in other))
         return self
 
     def issubset(self, other):
