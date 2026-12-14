@@ -106,7 +106,7 @@ def _read_literal(handler, marker):
     return handler.rfile.read(size)
 
 
-class _BytesConvertible:
+class BytesConvertible:
     def __init__(self, value):
         self.value = value
     def __bytes__(self):
