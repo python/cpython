@@ -7187,6 +7187,8 @@ _curses_newterm_impl(PyObject *module, const char *type, PyObject *fd,
 
     SCREEN *screen = newterm((char *)type, outfp, infp);
     cursesmodule_state *state = get_cursesmodule_state(module);
+    /* newterm() consumes the pending new_prescr() screen even when it fails,
+       so its wrapper must no longer delete it. */
     if (state->prescreen != NULL) {
         PyCursesScreenObject *prescreen =
             _PyCursesScreenObject_CAST(state->prescreen);

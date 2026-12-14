@@ -3635,8 +3635,7 @@ class ScreenTests(NewtermTestBase):
         screen.stdscr.addstr(0, 0, 'x')
         screen.stdscr.refresh()
 
-    @unittest.skipUnless(hasattr(curses, 'new_prescr'),
-                         'requires curses.new_prescr()')
+    @requires_curses_func('new_prescr')
     def test_failed_newterm_after_new_prescr(self):
         # A failed newterm() also consumes the pending new_prescr() screen,
         # so new_prescr() returns a new one and the next newterm() works.
