@@ -74,7 +74,7 @@ typedef int (*compare_func)(PySetObject *so, setentry *table, setentry *ep,
 
 // Check if the table should be resized when growing the set.
 // No resize needed if fill < mask * 3/5 (load factor of 0.6).
-static Py_ssize_t
+static inline Py_ssize_t
 set_need_grow(Py_ssize_t fill, size_t mask)
 {
     assert(fill >= 0);
@@ -83,19 +83,19 @@ set_need_grow(Py_ssize_t fill, size_t mask)
 
 // Check if the table should be resized when shrinking the set.
 // If more than 1/4th are dummies, then resize them away.
-static Py_ssize_t
+static inline Py_ssize_t
 set_need_shrink(PySetObject *so)
 {
     return ((size_t)(so->fill - so->used) > (size_t)so->mask / 4);
 }
 
-static Py_ssize_t
+static inline Py_ssize_t
 set_table_size_add(Py_ssize_t used)
 {
     return (used > 50000) ? used * 2 : used * 4;
 }
 
-static Py_ssize_t
+static inline Py_ssize_t
 set_table_size_update(Py_ssize_t used)
 {
     return used * 2;
