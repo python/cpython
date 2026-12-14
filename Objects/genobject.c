@@ -209,8 +209,13 @@ gen_dealloc(PyObject *self)
 {
     PyGenObject *gen = _PyGen_CAST(self);
 
-    if (PyObject_CallFinalizerFromDealloc(self))
+    /* gen_finalize() does nothing for a finished generator, so skip the
+       finalizer protocol and its temporary resurrection. */
+    if (!FRAME_STATE_FINISHED(gen->gi_frame_state)
+        && PyObject_CallFinalizerFromDealloc(self))
+    {
         return;                     /* resurrected.  :( */
+    }
 
     _PyObject_GC_UNTRACK(self);
     /* Clear weakrefs only after the finalizer, which can resurrect

@@ -57,6 +57,13 @@ class TrivialTests(unittest.TestCase):
                     "%r is exposed in 'urllib.%s' but defined in %r" %
                     (k, module, v.__module__))
 
+    @support.cpython_only
+    def test_lazy_import(self):
+        import_helper.ensure_lazy_imports("urllib.request", {
+            "contextlib", "hashlib", "http.client", "tempfile",
+            "urllib.error", "urllib.parse", "urllib.response",
+        })
+
     def test_trivial(self):
         # A couple trivial tests
 
@@ -1093,26 +1100,18 @@ class HandlerTests(unittest.TestCase):
             self.assertEqual(headers["Last-modified"], modified)
             self.assertEqual(respurl, canonurl)
 
+        with open(TESTFN, "wb") as f:
+            f.write(towrite)
+        self.addCleanup(os.remove, TESTFN)
         for url in [
             parsed._replace(netloc='localhost:80').geturl(),
             "file:///file_does_not_exist.txt",
             "file://not-a-local-host.com//dir/file.txt",
-            "file://%s:80/%s/%s" % (socket.gethostbyname('localhost'),
-                                   os.getcwd(), TESTFN),
-            "file://somerandomhost.ontheinternet.com/%s/%s" %
-            (os.getcwd(), TESTFN),
+            parsed._replace(
+                netloc=socket.gethostbyname('localhost') + ':80').geturl(),
+            parsed._replace(netloc='somerandomhost.ontheinternet.com').geturl(),
             ]:
-            try:
-                f = open(TESTFN, "wb")
-                try:
-                    f.write(towrite)
-                finally:
-                    f.close()
-
-                self.assertRaises(urllib.error.URLError,
-                                  h.file_open, Request(url))
-            finally:
-                os.remove(TESTFN)
+            self.assertRaises(urllib.error.URLError, h.file_open, Request(url))
 
         h = urllib.request.FileHandler()
         o = h.parent = MockOpener()

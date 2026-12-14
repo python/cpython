@@ -1277,7 +1277,7 @@ format_long_internal(PyObject *value, const InternalFormatSpec *format,
     else {
         int base;
         int leading_chars_to_skip = 0;  /* Number of characters added by
-                                           PyNumber_ToBase that we want to
+                                           _PyLong_Format() that we want to
                                            skip over. */
 
         /* Compute the base and how many characters will be added by
@@ -1285,16 +1285,22 @@ format_long_internal(PyObject *value, const InternalFormatSpec *format,
         switch (format->type) {
         case 'b':
             base = 2;
-            leading_chars_to_skip = 2; /* 0b */
+            if (format->alternate) {
+                leading_chars_to_skip = 2; /* 0b */
+            }
             break;
         case 'o':
             base = 8;
-            leading_chars_to_skip = 2; /* 0o */
+            if (format->alternate) {
+                leading_chars_to_skip = 2; /* 0o */
+            }
             break;
         case 'x':
         case 'X':
             base = 16;
-            leading_chars_to_skip = 2; /* 0x */
+            if (format->alternate) {
+                leading_chars_to_skip = 2; /* 0x */
+            }
             break;
         default:  /* shouldn't be needed, but stops a compiler warning */
         case 'd':
@@ -1318,7 +1324,7 @@ format_long_internal(PyObject *value, const InternalFormatSpec *format,
             n_prefix = leading_chars_to_skip;
 
         /* Do the hard part, converting to a string in a given base */
-        tmp = _PyLong_Format(value, base);
+        tmp = _PyLong_Format(value, base, format->alternate);
         if (tmp == NULL)
             goto done;
 
@@ -1780,19 +1786,6 @@ done:
 /************************************************************************/
 /*********** built in formatters ****************************************/
 /************************************************************************/
-static int
-format_obj(PyObject *obj, _PyUnicodeWriter *writer)
-{
-    PyObject *str;
-    int err;
-
-    str = PyObject_Str(obj);
-    if (str == NULL)
-        return -1;
-    err = _PyUnicodeWriter_WriteStr(writer, str);
-    Py_DECREF(str);
-    return err;
-}
 
 int
 _PyUnicode_FormatAdvancedWriter(_PyUnicodeWriter *writer,
@@ -1807,10 +1800,7 @@ _PyUnicode_FormatAdvancedWriter(_PyUnicodeWriter *writer,
     /* check for the special case of zero length format spec, make
        it equivalent to str(obj) */
     if (start == end) {
-        if (PyUnicode_CheckExact(obj))
-            return _PyUnicodeWriter_WriteStr(writer, obj);
-        else
-            return format_obj(obj, writer);
+        return PyUnicodeWriter_WriteStr((PyUnicodeWriter*)writer, obj);
     }
 
     /* parse the format_spec */
@@ -1843,10 +1833,7 @@ _PyLong_FormatAdvancedWriter(_PyUnicodeWriter *writer,
     /* check for the special case of zero length format spec, make
        it equivalent to str(obj) */
     if (start == end) {
-        if (PyLong_CheckExact(obj))
-            return _PyLong_FormatWriter(writer, obj, 10, 0);
-        else
-            return format_obj(obj, writer);
+        return PyUnicodeWriter_WriteStr((PyUnicodeWriter*)writer, obj);
     }
 
     /* parse the format_spec */
@@ -1903,7 +1890,7 @@ _PyFloat_FormatAdvancedWriter(_PyUnicodeWriter *writer,
     /* check for the special case of zero length format spec, make
        it equivalent to str(obj) */
     if (start == end)
-        return format_obj(obj, writer);
+        return PyUnicodeWriter_WriteStr((PyUnicodeWriter*)writer, obj);
 
     /* parse the format_spec */
     if (!parse_internal_render_format_spec(obj, format_spec, start, end,
@@ -1942,7 +1929,7 @@ _PyComplex_FormatAdvancedWriter(_PyUnicodeWriter *writer,
     /* check for the special case of zero length format spec, make
        it equivalent to str(obj) */
     if (start == end)
-        return format_obj(obj, writer);
+        return PyUnicodeWriter_WriteStr((PyUnicodeWriter*)writer, obj);
 
     /* parse the format_spec */
     if (!parse_internal_render_format_spec(obj, format_spec, start, end,
