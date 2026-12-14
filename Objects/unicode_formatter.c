@@ -1780,19 +1780,6 @@ done:
 /************************************************************************/
 /*********** built in formatters ****************************************/
 /************************************************************************/
-static int
-format_obj(PyObject *obj, _PyUnicodeWriter *writer)
-{
-    PyObject *str;
-    int err;
-
-    str = PyObject_Str(obj);
-    if (str == NULL)
-        return -1;
-    err = _PyUnicodeWriter_WriteStr(writer, str);
-    Py_DECREF(str);
-    return err;
-}
 
 int
 _PyUnicode_FormatAdvancedWriter(_PyUnicodeWriter *writer,
@@ -1807,10 +1794,7 @@ _PyUnicode_FormatAdvancedWriter(_PyUnicodeWriter *writer,
     /* check for the special case of zero length format spec, make
        it equivalent to str(obj) */
     if (start == end) {
-        if (PyUnicode_CheckExact(obj))
-            return _PyUnicodeWriter_WriteStr(writer, obj);
-        else
-            return format_obj(obj, writer);
+        return PyUnicodeWriter_WriteStr((PyUnicodeWriter*)writer, obj);
     }
 
     /* parse the format_spec */
@@ -1843,10 +1827,7 @@ _PyLong_FormatAdvancedWriter(_PyUnicodeWriter *writer,
     /* check for the special case of zero length format spec, make
        it equivalent to str(obj) */
     if (start == end) {
-        if (PyLong_CheckExact(obj))
-            return _PyLong_FormatWriter(writer, obj, 10, 0);
-        else
-            return format_obj(obj, writer);
+        return PyUnicodeWriter_WriteStr((PyUnicodeWriter*)writer, obj);
     }
 
     /* parse the format_spec */
@@ -1903,7 +1884,7 @@ _PyFloat_FormatAdvancedWriter(_PyUnicodeWriter *writer,
     /* check for the special case of zero length format spec, make
        it equivalent to str(obj) */
     if (start == end)
-        return format_obj(obj, writer);
+        return PyUnicodeWriter_WriteStr((PyUnicodeWriter*)writer, obj);
 
     /* parse the format_spec */
     if (!parse_internal_render_format_spec(obj, format_spec, start, end,
@@ -1942,7 +1923,7 @@ _PyComplex_FormatAdvancedWriter(_PyUnicodeWriter *writer,
     /* check for the special case of zero length format spec, make
        it equivalent to str(obj) */
     if (start == end)
-        return format_obj(obj, writer);
+        return PyUnicodeWriter_WriteStr((PyUnicodeWriter*)writer, obj);
 
     /* parse the format_spec */
     if (!parse_internal_render_format_spec(obj, format_spec, start, end,
