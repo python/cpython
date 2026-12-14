@@ -1487,12 +1487,18 @@ Executing code in thread or process pools
 
    Set *executor* as the default executor used by :meth:`run_in_executor`.
    *executor* must be an instance of
-   :class:`~concurrent.futures.ThreadPoolExecutor`, which includes
-   :class:`~concurrent.futures.InterpreterPoolExecutor`.
+   :class:`~concurrent.futures.ThreadPoolExecutor` that runs calls in the
+   same interpreter as the event loop.  To use an
+   :class:`~concurrent.futures.InterpreterPoolExecutor`, pass it explicitly
+   to :meth:`loop.run_in_executor`.
 
    .. versionchanged:: 3.11
       *executor* must be an instance of
       :class:`~concurrent.futures.ThreadPoolExecutor`.
+
+   .. versionchanged:: next
+      Passing an :class:`~concurrent.futures.InterpreterPoolExecutor`
+      now raises :exc:`TypeError`.
 
 
 Error handling API
