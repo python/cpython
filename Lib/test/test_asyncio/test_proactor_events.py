@@ -359,6 +359,20 @@ class ProactorSocketTransportTests(test_utils.TestCase):
         self.sock.close.assert_called_once_with()
         server._detach.assert_called_once_with(tr)
 
+    def test_call_connection_lost_shutdown_other_error(self):
+        # Other shutdown() errors propagate, but the socket is still
+        # closed and the transport detached from its server.
+        server = mock.Mock()
+        tr = _ProactorSocketTransport(self.loop, self.sock, self.protocol,
+                                      server=server)
+        self.sock.shutdown.side_effect = OSError(errno.EINVAL, '')
+        with self.assertRaises(OSError):
+            tr._call_connection_lost(None)
+        self.sock.close.assert_called_once_with()
+        server._detach.assert_called_once_with(tr)
+        self.assertIsNone(tr._sock)
+        self.assertTrue(tr._called_connection_lost)
+
     def test_write_eof(self):
         tr = self.socket_transport()
         self.assertTrue(tr.can_write_eof())
