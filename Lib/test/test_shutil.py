@@ -1681,6 +1681,15 @@ class TestCopy(BaseTest, unittest.TestCase):
                                    shutil.copyfile, TESTFN, TESTFN2)
             self.assertRaisesRegex(shutil.SpecialFileError, 'is a named pipe',
                                    shutil.copyfile, __file__, TESTFN)
+            self.assertRaises(SameFileError, shutil.copyfile, TESTFN, TESTFN)
+
+            # A failed same-file check must not bypass the pipe check.
+            results = [OSError(), os.stat(TESTFN)]
+            with (unittest.mock.patch('os.stat', side_effect=results),
+                  unittest.mock.patch('shutil.open', create=True,
+                                      side_effect=AssertionError)):
+                self.assertRaises(shutil.SpecialFileError,
+                                  shutil.copyfile, TESTFN, TESTFN2)
         finally:
             os.remove(TESTFN)
 

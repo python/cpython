@@ -294,16 +294,30 @@ def copyfile(src, dst, *, follow_symlinks=True):
     """
     sys.audit("shutil.copyfile", src, dst)
 
-    if _samefile(src, dst):
+    src_stat = dst_stat = None
+    if isinstance(src, os.DirEntry) or isinstance(dst, os.DirEntry):
+        # Keep using the DirEntry cache for copytree().
+        same_file = _samefile(src, dst)
+    else:
+        try:
+            src_stat = os.stat(src)
+            dst_stat = os.stat(dst)
+        except OSError:
+            # Retry failed lookups below when checking for special files.
+            same_file = False
+        else:
+            same_file = os.path.samestat(src_stat, dst_stat)
+    if same_file:
         raise SameFileError("{!r} and {!r} are the same file".format(src, dst))
 
     copy_symlink = not follow_symlinks and _islink(src)
     file_size = 0
-    for i, fn in enumerate([src, dst]):
+    for i, (fn, st) in enumerate(((src, src_stat), (dst, dst_stat))):
         if copy_symlink and i == 0:
             continue
         try:
-            st = _stat(fn)
+            if st is None:
+                st = _stat(fn)
         except OSError:
             # File most likely does not exist
             pass
