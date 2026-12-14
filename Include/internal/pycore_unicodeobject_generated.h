@@ -440,6 +440,7 @@ _PyUnicode_InitStaticStrings(PyInterpreterState *interp) {
         offsetof(struct _Py_global_strings, identifiers._py_exc_value._ascii.ob_base),
         offsetof(struct _Py_global_strings, identifiers._py_excepthook._ascii.ob_base),
         offsetof(struct _Py_global_strings, identifiers._py_exception._ascii.ob_base),
+        offsetof(struct _Py_global_strings, identifiers._py_exist_ok._ascii.ob_base),
         offsetof(struct _Py_global_strings, identifiers._py_existing_file_name._ascii.ob_base),
         offsetof(struct _Py_global_strings, identifiers._py_exit._ascii.ob_base),
         offsetof(struct _Py_global_strings, identifiers._py_exp._ascii.ob_base),

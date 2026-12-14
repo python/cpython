@@ -476,6 +476,7 @@ _PyStaticObjects_CheckAll(PyInterpreterState *interp) {
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(exc_value), "exc_value", 9);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(excepthook), "excepthook", 10);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(exception), "exception", 9);
+    _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(exist_ok), "exist_ok", 8);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(existing_file_name), "existing_file_name", 18);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(exit), "exit", 4);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(exp), "exp", 3);
