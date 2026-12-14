@@ -17,7 +17,6 @@ try:
 except ImportError:
     _testinternalcapi = None
 import struct
-import sys
 import collections
 import itertools
 import gc
@@ -97,17 +96,13 @@ class FunctionCalls(unittest.TestCase):
                          ['b', 'a', 'c'])
 
     @cpython_only
-    def test_failed_call_ex_does_not_leak_locals(self):
+    def test_failed_call_ex_locals_refleak(self):
         # gh-163172: a failing CALL_FUNCTION_EX on a function whose code is
         # not CO_OPTIMIZED (its frame takes the globals as locals) must not
-        # leak a reference to that mapping.
-        ns = {}
-        func = types.FunctionType(compile("pass", "<test>", "exec"), ns)
-        before = sys.getrefcount(ns)
-        for _ in range(10):
-            with self.assertRaisesRegex(TypeError, "keywords must be strings"):
-                func(**{1: 2})
-        self.assertEqual(sys.getrefcount(ns), before)
+        # leak a reference to that mapping. Checked with "-R :".
+        func = types.FunctionType(compile("pass", "<test>", "exec"), {})
+        with self.assertRaisesRegex(TypeError, "keywords must be strings"):
+            func(**{1: 2})
 
     def test_frames_are_popped_after_failed_calls(self):
         # GH-93252: stuff blows up if we don't pop the new frame after
