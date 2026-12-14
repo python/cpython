@@ -4888,9 +4888,8 @@ class TestUopsOptimization(unittest.TestCase):
         self.assertNotIn("_GUARD_TOS_TUPLE", uops)
 
     def test_binary_op_extend_wide_int_subtract(self):
-        # Non-compact int - int is specialized via BINARY_OP_EXTEND. The
-        # result is known to be an int, so the second subtraction only needs
-        # to guard its rhs.
+        # Non-compact int - int is specialized via BINARY_OP_EXTEND. Its
+        # guard also checks compactness, so it is kept for both subtractions.
         def testfunc(n):
             a = 10**20
             b = 10**19
@@ -4905,8 +4904,7 @@ class TestUopsOptimization(unittest.TestCase):
         self.assertIsNotNone(ex)
         uops = get_opnames(ex)
         self.assertEqual(uops.count("_BINARY_OP_EXTEND"), 2)
-        self.assertEqual(uops.count("_GUARD_BINARY_OP_EXTEND"), 1)
-        self.assertIn("_GUARD_BINARY_OP_EXTEND_RHS", uops)
+        self.assertEqual(uops.count("_GUARD_BINARY_OP_EXTEND"), 2)
         self.assertNotIn("_BINARY_OP_SUBTRACT_INT", uops)
 
     def test_compact_int_ops_see_non_compact_operands(self):

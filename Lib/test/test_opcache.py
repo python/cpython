@@ -1569,6 +1569,20 @@ class TestSpecializer(TestBase):
         self.assertEqual(wide_int_extend_mixed(-10**20, 10**20),
                          (-2 * 10**20, 0))
 
+        def wide_then_compact(a, b):
+            return a - b, a + b
+
+        # A site specialized on wide operands deoptimizes on compact ones and
+        # respecializes to the compact int instructions.
+        for _ in range(100):
+            wide_then_compact(10**20, 1)
+        self.assert_specialized(wide_then_compact, "BINARY_OP_EXTEND")
+        for _ in range(100):
+            self.assertEqual(wide_then_compact(5, 7), (-2, 12))
+        self.assert_specialized(wide_then_compact, "BINARY_OP_SUBTRACT_INT")
+        self.assert_specialized(wide_then_compact, "BINARY_OP_ADD_INT")
+        self.assert_no_opcode(wide_then_compact, "BINARY_OP_EXTEND")
+
     @cpython_only
     @requires_specialization
     def test_load_super_attr(self):
