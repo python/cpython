@@ -3917,6 +3917,110 @@ class Win32ProcessTestCase(BaseTestCase):
         self.assertTrue(default.dwFlags & subprocess.STARTF_USESHOWWINDOW)
         self.assertEqual(default.wShowWindow, subprocess.SW_HIDE)
 
+    def test_no_std_handle_passed_as_null(self):
+        # gh-128424: stdout or stderr left as None, when this process has no
+        # such standard handle (for example, under pythonw.exe), is passed to
+        # the child as NULL, not as the write end of a closed pipe.  Standard
+        # input still gets the read end of a closed pipe, so the child reads
+        # EOF.
+        import _winapi
+        used = []
+        create_process = _winapi.CreateProcess
+
+        def spy(*args):
+            # The startup info is the last argument of CreateProcess()
+            used.append(args[-1])
+            return create_process(*args)
+
+        PIPE, STDOUT = subprocess.PIPE, subprocess.STDOUT
+        cases = [
+            # (stdin, stdout, stderr), and which of the child's handles
+            # (hStdInput, hStdOutput, hStdError) must be NULL
+            ((PIPE, PIPE, None), (False, False, True)),
+            ((None, PIPE, None), (False, False, True)),
+            ((None, None, PIPE), (False, True, False)),
+            ((PIPE, None, STDOUT), (False, True, True)),
+            ((None, None, STDOUT), (False, True, True)),
+        ]
+        with mock.patch.object(_winapi, 'GetStdHandle', return_value=None), \
+             mock.patch.object(_winapi, 'CreateProcess', spy):
+            for (stdin, stdout, stderr), null in cases:
+                with self.subTest(stdin=stdin, stdout=stdout, stderr=stderr):
+                    used.clear()
+                    with subprocess.Popen(ZERO_RETURN_CMD, stdin=stdin,
+                                          stdout=stdout, stderr=stderr) as proc:
+                        proc.communicate()
+                    self.assertEqual(proc.returncode, 0)
+                    startupinfo, = used
+                    self.assertTrue(startupinfo.dwFlags
+                                    & subprocess.STARTF_USESTDHANDLES)
+                    handles = (startupinfo.hStdInput,
+                               startupinfo.hStdOutput,
+                               startupinfo.hStdError)
+                    self.assertEqual(tuple(h is None for h in handles), null)
+                    # Only the handles that were passed are inherited
+                    self.assertEqual(
+                        sorted(startupinfo.lpAttributeList["handle_list"]),
+                        sorted({int(h) for h in handles if h is not None}))
+
+    def test_no_std_handles_in_parent(self):
+        # gh-128424: a process with no standard handles (for example, one run
+        # by pythonw.exe) redirects only some streams of its child.  The
+        # child can still write to the others, and reads EOF from stdin.
+        grandchild = textwrap.dedent("""
+            import sys
+            sys.stdin.read()
+            for stream in (sys.stdout, sys.stderr):
+                if stream is not None:
+                    stream.write('spam')
+                    stream.flush()
+        """)
+        parent = textwrap.dedent("""
+            import _winapi, json, subprocess, sys, traceback
+            result_path, piped, output = sys.argv[1:]
+            result = {}
+            try:
+                result['std_handles'] = [
+                    _winapi.GetStdHandle(std)
+                    for std in (_winapi.STD_INPUT_HANDLE,
+                                _winapi.STD_OUTPUT_HANDLE,
+                                _winapi.STD_ERROR_HANDLE)]
+                proc = subprocess.run(
+                    [sys.executable, '-c', %r],
+                    creationflags=subprocess.CREATE_NO_WINDOW,
+                    text=True, timeout=%r,
+                    **{name: subprocess.PIPE for name in piped.split(',')})
+                result['returncode'] = proc.returncode
+                result['output'] = getattr(proc, output)
+            except BaseException:
+                result['error'] = traceback.format_exc()
+            with open(result_path, 'w') as f:
+                json.dump(result, f)
+        """ % (grandchild, support.SHORT_TIMEOUT))
+        # Run the parent with no console and no standard handles.
+        startupinfo = subprocess.STARTUPINFO(
+            dwFlags=subprocess.STARTF_USESTDHANDLES)
+        cases = [
+            # (the child's streams that are piped, the one to check)
+            ('stdin,stdout', 'stdout'),
+            ('stdin,stderr', 'stderr'),
+            ('stdout,stderr', 'stdout'),
+        ]
+        for piped, output in cases:
+            with self.subTest(piped=piped), os_helper.temp_dir() as tmp:
+                result_path = os.path.join(tmp, 'result.json')
+                rc = subprocess.call(
+                    [sys.executable, '-c', parent, result_path, piped, output],
+                    startupinfo=startupinfo,
+                    creationflags=subprocess.DETACHED_PROCESS)
+                self.assertEqual(rc, 0)
+                with open(result_path) as f:
+                    result = json.load(f)
+                self.assertNotIn('error', result, result.get('error'))
+                self.assertEqual(result['std_handles'], [None, None, None])
+                self.assertEqual(result['returncode'], 0)
+                self.assertEqual(result['output'], 'spam')
+
     # CREATE_NEW_CONSOLE creates a "popup" window.
     @support.requires_resource('gui')
     def test_creationflags(self):

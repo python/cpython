@@ -1501,9 +1501,9 @@ class Popen:
             if _mswindows:
                 if p2cread != -1:
                     stack.callback(p2cread.Close)
-                if c2pwrite != -1:
+                if c2pwrite != -1 and c2pwrite is not None:
                     stack.callback(c2pwrite.Close)
-                if errwrite != -1:
+                if errwrite != -1 and errwrite is not None:
                     stack.callback(errwrite.Close)
             else:
                 if p2cread != -1 and p2cwrite != -1 and p2cread != devnull_fd:
@@ -1558,6 +1558,9 @@ class Popen:
                 if stdin is None:
                     p2cread = _winapi.GetStdHandle(_winapi.STD_INPUT_HANDLE)
                     if p2cread is None:
+                        # This process has no standard input (for example,
+                        # under pythonw.exe): give the child the read end of
+                        # a closed pipe, so that it reads EOF.
                         p2cread, _ = _winapi.CreatePipe(None, 0)
                         p2cread = Handle(p2cread)
                         err_close_fds.append(p2cread)
@@ -1575,13 +1578,12 @@ class Popen:
                     p2cread = msvcrt.get_osfhandle(stdin.fileno())
                 p2cread = self._make_inheritable(p2cread)
 
+                # gh-128424: if this process has no standard output or error,
+                # c2pwrite or errwrite stays None and the child gets a NULL
+                # handle, as when no stream is redirected: Windows gives it
+                # the handle of its new console, if it gets one.
                 if stdout is None:
                     c2pwrite = _winapi.GetStdHandle(_winapi.STD_OUTPUT_HANDLE)
-                    if c2pwrite is None:
-                        _, c2pwrite = _winapi.CreatePipe(None, 0)
-                        c2pwrite = Handle(c2pwrite)
-                        err_close_fds.append(c2pwrite)
-                        _winapi.CloseHandle(_)
                 elif stdout == PIPE:
                     c2pread, c2pwrite = _winapi.CreatePipe(None, 0)
                     c2pread, c2pwrite = Handle(c2pread), Handle(c2pwrite)
@@ -1593,15 +1595,11 @@ class Popen:
                 else:
                     # Assuming file-like object
                     c2pwrite = msvcrt.get_osfhandle(stdout.fileno())
-                c2pwrite = self._make_inheritable(c2pwrite)
+                if c2pwrite is not None:
+                    c2pwrite = self._make_inheritable(c2pwrite)
 
                 if stderr is None:
                     errwrite = _winapi.GetStdHandle(_winapi.STD_ERROR_HANDLE)
-                    if errwrite is None:
-                        _, errwrite = _winapi.CreatePipe(None, 0)
-                        errwrite = Handle(errwrite)
-                        err_close_fds.append(errwrite)
-                        _winapi.CloseHandle(_)
                 elif stderr == PIPE:
                     errread, errwrite = _winapi.CreatePipe(None, 0)
                     errread, errwrite = Handle(errread), Handle(errwrite)
@@ -1615,7 +1613,8 @@ class Popen:
                 else:
                     # Assuming file-like object
                     errwrite = msvcrt.get_osfhandle(stderr.fileno())
-                errwrite = self._make_inheritable(errwrite)
+                if errwrite is not None:
+                    errwrite = self._make_inheritable(errwrite)
 
             return (p2cread, p2cwrite,
                     c2pread, c2pwrite,
@@ -1713,7 +1712,9 @@ class Popen:
                     list(attribute_list.get("handle_list", []))
 
                 if use_std_handles:
-                    handle_list += [int(p2cread), int(c2pwrite), int(errwrite)]
+                    handle_list += [int(handle)
+                                    for handle in (p2cread, c2pwrite, errwrite)
+                                    if handle is not None]
 
                 handle_list[:] = self._filter_handle_list(handle_list)
 
