@@ -395,8 +395,11 @@ Bfree(Bigint *v)
 
 #else
 
-/* Use heap-backed per-thread freelists in free-threaded builds.
-   Memory debuggers bypass the freelists. */
+/* Alternative versions of Balloc and Bfree that use PyMem_Malloc and
+   PyMem_Free directly in place of the custom memory allocation scheme above.
+   These are provided for the benefit of memory debugging tools like
+   Valgrind.  Free-threaded builds also use these versions, with per-thread
+   freelists when memory debugging is disabled. */
 
 /* Allocate space for a Bigint with up to 1<<k digits */
 
