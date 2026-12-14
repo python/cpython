@@ -3,6 +3,7 @@
 #include <Python.h>
 #include "pycore_dtoa.h"          // _Py_dg_strtod()
 #include "pycore_pymath.h"        // _PY_SHORT_FLOAT_REPR
+#include "pycore_scratch.h"       // _Py_SCRATCH_DECLARE()
 
 #include <locale.h>               // localeconv()
 
@@ -348,7 +349,8 @@ _Py_string_to_number_with_underscores(
 {
     char prev;
     const char *p, *last;
-    char *dup, *end;
+    char *end;
+    _Py_SCRATCH_DECLARE(char, dup, 64);
     PyObject *result;
 
     assert(s[orig_len] == '\0');
@@ -357,9 +359,8 @@ _Py_string_to_number_with_underscores(
         return innerfunc(s, orig_len, arg);
     }
 
-    dup = PyMem_Malloc(orig_len + 1);
-    if (dup == NULL) {
-        return PyErr_NoMemory();
+    if (_Py_SCRATCH_ALLOC(dup, orig_len + 1) == NULL) {
+        return NULL;
     }
     end = dup;
     prev = '\0';
@@ -390,11 +391,11 @@ _Py_string_to_number_with_underscores(
     }
     *end = '\0';
     result = innerfunc(dup, end - dup, arg);
-    PyMem_Free(dup);
+    _Py_SCRATCH_FREE(dup);
     return result;
 
   error:
-    PyMem_Free(dup);
+    _Py_SCRATCH_FREE(dup);
     PyErr_Format(PyExc_ValueError,
                  "could not convert string to %s: "
                  "%R", what, obj);

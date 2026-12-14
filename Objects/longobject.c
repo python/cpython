@@ -11,6 +11,7 @@
 #include "pycore_long.h"          // _Py_SmallInts
 #include "pycore_object.h"        // _PyObject_Init()
 #include "pycore_runtime.h"       // _PY_NSMALLPOSINTS
+#include "pycore_scratch.h"       // _Py_SCRATCH_DECLARE()
 #include "pycore_stackref.h"
 #include "pycore_structseq.h"     // _PyStructSequence_FiniBuiltin()
 #include "pycore_tuple.h"         // _PyTuple_FromPairSteal
@@ -2096,14 +2097,7 @@ long_to_decimal_string_internal(PyObject *aa,
                                 PyBytesWriter *bytes_writer,
                                 char **bytes_str)
 {
-#define FREE_SCRATCH()                        \
-        do {                                  \
-            if (scratch != scratch_stack) {   \
-                PyMem_Free(scratch);          \
-            }                                 \
-        } while (0)
-
-    digit scratch_stack[8], *scratch;
+    _Py_SCRATCH_DECLARE(digit, scratch, 8);
     PyLongObject *a;
     PyObject *str = NULL;
     Py_ssize_t size, strlen, size_a, i, j;
@@ -2168,15 +2162,8 @@ long_to_decimal_string_internal(PyObject *aa,
         (10 * PyLong_SHIFT - 33 * _PyLong_DECIMAL_SHIFT);
     assert(size_a < PY_SSIZE_T_MAX/2);
     size = 1 + size_a + size_a / d;
-    if (size <= (Py_ssize_t)Py_ARRAY_LENGTH(scratch_stack)) {
-        scratch = scratch_stack;
-    }
-    else {
-        scratch = PyMem_Malloc(size * sizeof(digit));
-        if (scratch == NULL) {
-            PyErr_NoMemory();
-            return -1;
-        }
+    if (_Py_SCRATCH_ALLOC(scratch, size) == NULL) {
+        return -1;
     }
 
     /* convert array of base _PyLong_BASE digits in pin to an array of
@@ -2199,7 +2186,7 @@ long_to_decimal_string_internal(PyObject *aa,
         }
         /* check for keyboard interrupt */
         SIGCHECK({
-                FREE_SCRATCH();
+                _Py_SCRATCH_FREE(scratch);
                 return -1;
             });
     }
@@ -2221,7 +2208,7 @@ long_to_decimal_string_internal(PyObject *aa,
         int max_str_digits = _Py_atomic_load_int(&interp->long_state.max_str_digits);
         Py_ssize_t strlen_nosign = strlen - negative;
         if ((max_str_digits > 0) && (strlen_nosign > max_str_digits)) {
-            FREE_SCRATCH();
+            _Py_SCRATCH_FREE(scratch);
             PyErr_Format(PyExc_ValueError, _MAX_STR_DIGITS_ERROR_FMT_TO_STR,
                          max_str_digits);
             return -1;
@@ -2229,7 +2216,7 @@ long_to_decimal_string_internal(PyObject *aa,
     }
     if (writer) {
         if (_PyUnicodeWriter_Prepare(writer, strlen, 127) == -1) {
-            FREE_SCRATCH();
+            _Py_SCRATCH_FREE(scratch);
             return -1;
         }
         assert(_PyUnicodeWriter_CanWrite(writer));
@@ -2238,14 +2225,14 @@ long_to_decimal_string_internal(PyObject *aa,
         *bytes_str = PyBytesWriter_GrowAndUpdatePointer(bytes_writer, strlen,
                                                         *bytes_str);
         if (*bytes_str == NULL) {
-            FREE_SCRATCH();
+            _Py_SCRATCH_FREE(scratch);
             return -1;
         }
     }
     else {
         str = PyUnicode_New(strlen, 127);
         if (str == NULL) {
-            FREE_SCRATCH();
+            _Py_SCRATCH_FREE(scratch);
             return -1;
         }
     }
@@ -2315,7 +2302,7 @@ long_to_decimal_string_internal(PyObject *aa,
 #undef WRITE_DIGITS
 #undef WRITE_UNICODE_DIGITS
 
-    FREE_SCRATCH();
+    _Py_SCRATCH_FREE(scratch);
     if (writer) {
         writer->pos += strlen;
     }
@@ -2327,8 +2314,6 @@ long_to_decimal_string_internal(PyObject *aa,
         *p_output = (PyObject *)str;
     }
     return 0;
-
-#undef FREE_SCRATCH
 }
 
 static inline char*
@@ -3455,7 +3440,10 @@ long_rem(PyLongObject *a, PyLongObject *b, PyLongObject **prem)
 static PyLongObject *
 x_divrem(PyLongObject *v1, PyLongObject *w1, PyLongObject **prem)
 {
-    PyLongObject *v, *w, *a;
+    PyLongObject *w, *a;
+    /* v is only used in this function: avoid a heap allocation if it is
+       small. */
+    _Py_SCRATCH_DECLARE(digit, v, 16);
     Py_ssize_t i, k, size_v, size_w;
     int d;
     digit wm1, wm2, carry, q, r, vtop, *v0, *vk, *w0, *ak;
@@ -3468,18 +3456,18 @@ x_divrem(PyLongObject *v1, PyLongObject *w1, PyLongObject **prem)
        digit is >= PyLong_BASE: the max value for q is PyLong_BASE+1, and
        that won't overflow a digit. */
 
-    /* allocate space; w will also be used to hold the final remainder */
+    /* allocate space; v is a scratch buffer, w will also be used to hold the
+       final remainder */
     size_v = _PyLong_DigitCount(v1);
     size_w = _PyLong_DigitCount(w1);
     assert(size_v >= size_w && size_w >= 2); /* Assert checks by div() */
-    v = long_alloc(size_v+1);
-    if (v == NULL) {
+    if (_Py_SCRATCH_ALLOC(v, size_v+1) == NULL) {
         *prem = NULL;
         return NULL;
     }
     w = long_alloc(size_w);
     if (w == NULL) {
-        Py_DECREF(v);
+        _Py_SCRATCH_FREE(v);
         *prem = NULL;
         return NULL;
     }
@@ -3489,25 +3477,25 @@ x_divrem(PyLongObject *v1, PyLongObject *w1, PyLongObject **prem)
     d = PyLong_SHIFT - bit_length_digit(w1->long_value.ob_digit[size_w-1]);
     carry = v_lshift(w->long_value.ob_digit, w1->long_value.ob_digit, size_w, d);
     assert(carry == 0);
-    carry = v_lshift(v->long_value.ob_digit, v1->long_value.ob_digit, size_v, d);
-    if (carry != 0 || v->long_value.ob_digit[size_v-1] >= w->long_value.ob_digit[size_w-1]) {
-        v->long_value.ob_digit[size_v] = carry;
+    carry = v_lshift(v, v1->long_value.ob_digit, size_v, d);
+    if (carry != 0 || v[size_v-1] >= w->long_value.ob_digit[size_w-1]) {
+        v[size_v] = carry;
         size_v++;
     }
 
-    /* Now v->long_value.ob_digit[size_v-1] < w->long_value.ob_digit[size_w-1], so quotient has
+    /* Now v[size_v-1] < w->long_value.ob_digit[size_w-1], so quotient has
        at most (and usually exactly) k = size_v - size_w digits. */
     k = size_v - size_w;
     assert(k >= 0);
     a = long_alloc(k);
     if (a == NULL) {
         Py_DECREF(w);
-        Py_DECREF(v);
+        _Py_SCRATCH_FREE(v);
         *prem = NULL;
         return NULL;
     }
     a->long_value.ob_digit[0] = 0;
-    v0 = v->long_value.ob_digit;
+    v0 = v;
     w0 = w->long_value.ob_digit;
     wm1 = w0[size_w-1];
     wm2 = w0[size_w-2];
@@ -3518,7 +3506,7 @@ x_divrem(PyLongObject *v1, PyLongObject *w1, PyLongObject **prem)
         SIGCHECK({
                 Py_DECREF(a);
                 Py_DECREF(w);
-                Py_DECREF(v);
+                _Py_SCRATCH_FREE(v);
                 *prem = NULL;
                 return NULL;
             });
@@ -3576,7 +3564,7 @@ x_divrem(PyLongObject *v1, PyLongObject *w1, PyLongObject **prem)
     /* unshift remainder; we reuse w to store the result */
     carry = v_rshift(w0, v0, size_w, d);
     assert(carry==0);
-    Py_DECREF(v);
+    _Py_SCRATCH_FREE(v);
 
     *prem = long_normalize(w);
     return long_normalize(a);
@@ -5741,8 +5729,11 @@ long_bitwise(PyLongObject *a,
     Py_ssize_t size_a, size_b, size_z, i;
     PyLongObject *z;
 
-    PyLongObject *new_a = NULL;
-    PyLongObject *new_b = NULL;
+    /* Digits of a and b: either the digits of the operand, or its two's
+       complement stored in a scratch buffer. */
+    digit *digits_a, *digits_b;
+    _Py_SCRATCH_DECLARE(digit, new_a, 8);
+    _Py_SCRATCH_DECLARE(digit, new_b, 8);
 
     /* Bitwise operations for negative numbers operate as though
        on a two's complement representation.  So convert arguments
@@ -5759,26 +5750,25 @@ long_bitwise(PyLongObject *a,
 
     /* If a is negative, replace it by its two's complement. */
     nega = _PyLong_IsNegative(a);
+    digits_a = a->long_value.ob_digit;
     if (nega) {
-        z = long_alloc(size_a);
-        if (z == NULL)
+        if (_Py_SCRATCH_ALLOC(new_a, size_a) == NULL) {
             return NULL;
-        v_complement(z->long_value.ob_digit, a->long_value.ob_digit, size_a);
-        new_a = z; // reference to decrement instead of a itself
-        a = z;
+        }
+        v_complement(new_a, digits_a, size_a);
+        digits_a = new_a;
     }
 
     /* Same for b. */
     negb = _PyLong_IsNegative(b);
+    digits_b = b->long_value.ob_digit;
     if (negb) {
-        z = long_alloc(size_b);
-        if (z == NULL) {
-            Py_XDECREF(new_a);
+        if (_Py_SCRATCH_ALLOC(new_b, size_b) == NULL) {
+            _Py_SCRATCH_FREE(new_a);
             return NULL;
         }
-        v_complement(z->long_value.ob_digit, b->long_value.ob_digit, size_b);
-        new_b = z; // reference to decrement instead of b itself
-        b = z;
+        v_complement(new_b, digits_b, size_b);
+        digits_b = new_b;
     }
 
     /* JRH: The original logic here was to allocate the result value (z)
@@ -5806,8 +5796,8 @@ long_bitwise(PyLongObject *a,
     }
 
     if ((size_z + negz) == 0) {
-        Py_XDECREF(new_a);
-        Py_XDECREF(new_b);
+        _Py_SCRATCH_FREE(new_a);
+        _Py_SCRATCH_FREE(new_b);
         return get_small_int(0);
     }
 
@@ -5815,8 +5805,8 @@ long_bitwise(PyLongObject *a,
        the final two's complement of z doesn't overflow. */
     z = long_alloc(size_z + negz);
     if (z == NULL) {
-        Py_XDECREF(new_a);
-        Py_XDECREF(new_b);
+        _Py_SCRATCH_FREE(new_a);
+        _Py_SCRATCH_FREE(new_b);
         return NULL;
     }
 
@@ -5824,15 +5814,15 @@ long_bitwise(PyLongObject *a,
     switch(op) {
     case '&':
         for (i = 0; i < size_b; ++i)
-            z->long_value.ob_digit[i] = a->long_value.ob_digit[i] & b->long_value.ob_digit[i];
+            z->long_value.ob_digit[i] = digits_a[i] & digits_b[i];
         break;
     case '|':
         for (i = 0; i < size_b; ++i)
-            z->long_value.ob_digit[i] = a->long_value.ob_digit[i] | b->long_value.ob_digit[i];
+            z->long_value.ob_digit[i] = digits_a[i] | digits_b[i];
         break;
     case '^':
         for (i = 0; i < size_b; ++i)
-            z->long_value.ob_digit[i] = a->long_value.ob_digit[i] ^ b->long_value.ob_digit[i];
+            z->long_value.ob_digit[i] = digits_a[i] ^ digits_b[i];
         break;
     default:
         Py_UNREACHABLE();
@@ -5841,9 +5831,9 @@ long_bitwise(PyLongObject *a,
     /* Copy any remaining digits of a, inverting if necessary. */
     if (op == '^' && negb)
         for (; i < size_z; ++i)
-            z->long_value.ob_digit[i] = a->long_value.ob_digit[i] ^ PyLong_MASK;
+            z->long_value.ob_digit[i] = digits_a[i] ^ PyLong_MASK;
     else if (i < size_z)
-        memcpy(&z->long_value.ob_digit[i], &a->long_value.ob_digit[i],
+        memcpy(&z->long_value.ob_digit[i], &digits_a[i],
                (size_z-i)*sizeof(digit));
 
     /* Complement result if negative. */
@@ -5853,8 +5843,8 @@ long_bitwise(PyLongObject *a,
         v_complement(z->long_value.ob_digit, z->long_value.ob_digit, size_z+1);
     }
 
-    Py_XDECREF(new_a);
-    Py_XDECREF(new_b);
+    _Py_SCRATCH_FREE(new_a);
+    _Py_SCRATCH_FREE(new_b);
     return (PyObject *)maybe_small_long(long_normalize(z));
 }
 

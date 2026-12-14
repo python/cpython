@@ -12,6 +12,7 @@
 #include "pycore_modsupport.h"    // _PyArg_NoKwnames()
 #include "pycore_object.h"        // _PyObject_GC_TRACK(), _PyDebugAllocatorStats()
 #include "pycore_pyatomic_ft_wrappers.h"
+#include "pycore_scratch.h"       // _Py_SCRATCH_DECLARE()
 #include "pycore_setobject.h"     // _PySet_NextEntryRef()
 #include "pycore_stackref.h"      // _Py_TryIncrefCompareStackRef()
 #include "pycore_tuple.h"         // _PyTuple_FromArraySteal()
@@ -3973,7 +3974,7 @@ list_ass_subscript_lock_held(PyObject *_self, PyObject *item, PyObject *value)
 
         if (value == NULL) {
             /* delete slice */
-            PyObject **garbage;
+            _Py_SCRATCH_DECLARE(PyObject *, garbage, 8);
             size_t cur;
             Py_ssize_t i;
 
@@ -3992,10 +3993,7 @@ list_ass_subscript_lock_held(PyObject *_self, PyObject *item, PyObject *value)
                 step = -step;
             }
 
-            garbage = (PyObject**)
-                PyMem_Malloc(slicelength*sizeof(PyObject*));
-            if (!garbage) {
-                PyErr_NoMemory();
+            if (_Py_SCRATCH_ALLOC(garbage, slicelength) == NULL) {
                 return -1;
             }
 
@@ -4030,14 +4028,15 @@ list_ass_subscript_lock_held(PyObject *_self, PyObject *item, PyObject *value)
             for (i = 0; i < slicelength; i++) {
                 Py_DECREF(garbage[i]);
             }
-            PyMem_Free(garbage);
+            _Py_SCRATCH_FREE(garbage);
 
             return 0;
         }
         else {
             /* assign slice */
             PyObject *ins, *seq;
-            PyObject **garbage, **seqitems, **selfitems;
+            PyObject **seqitems, **selfitems;
+            _Py_SCRATCH_DECLARE(PyObject *, garbage, 8);
             Py_ssize_t i;
             size_t cur;
 
@@ -4079,11 +4078,8 @@ list_ass_subscript_lock_held(PyObject *_self, PyObject *item, PyObject *value)
                 return 0;
             }
 
-            garbage = (PyObject**)
-                PyMem_Malloc(slicelength*sizeof(PyObject*));
-            if (!garbage) {
+            if (_Py_SCRATCH_ALLOC(garbage, slicelength) == NULL) {
                 Py_DECREF(seq);
-                PyErr_NoMemory();
                 return -1;
             }
 
@@ -4100,7 +4096,7 @@ list_ass_subscript_lock_held(PyObject *_self, PyObject *item, PyObject *value)
                 Py_DECREF(garbage[i]);
             }
 
-            PyMem_Free(garbage);
+            _Py_SCRATCH_FREE(garbage);
             Py_DECREF(seq);
 
             return 0;

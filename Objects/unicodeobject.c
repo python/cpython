@@ -55,6 +55,7 @@ OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 #include "pycore_pyhash.h"        // _Py_HashSecret_t
 #include "pycore_pylifecycle.h"   // _Py_SetFileSystemEncoding()
 #include "pycore_pystate.h"       // _PyInterpreterState_GET()
+#include "pycore_scratch.h"       // _Py_SCRATCH_DECLARE()
 #include "pycore_ucnhash.h"       // _PyUnicode_Name_CAPI
 #include "pycore_unicodectype.h"  // _PyUnicode_IsXidStart
 #include "pycore_unicodeobject.h" // struct _Py_unicode_state
@@ -10380,7 +10381,8 @@ case_operation(PyObject *self,
     int kind, outkind;
     const void *data;
     void *outdata;
-    Py_UCS4 maxchar = 0, *tmp, *tmpend;
+    Py_UCS4 maxchar = 0, *tmpend;
+    _Py_SCRATCH_DECLARE(Py_UCS4, tmp, 96);
 
     kind = PyUnicode_KIND(self);
     data = PyUnicode_DATA(self);
@@ -10389,9 +10391,9 @@ case_operation(PyObject *self,
         PyErr_SetString(PyExc_OverflowError, "string is too long");
         return NULL;
     }
-    tmp = PyMem_Malloc(sizeof(Py_UCS4) * 3 * length);
-    if (tmp == NULL)
-        return PyErr_NoMemory();
+    if (_Py_SCRATCH_ALLOC(tmp, 3 * length) == NULL) {
+        return NULL;
+    }
     newlength = perform(kind, data, length, tmp, &maxchar);
     res = PyUnicode_New(newlength, maxchar);
     if (res == NULL)
@@ -10413,7 +10415,7 @@ case_operation(PyObject *self,
         Py_UNREACHABLE();
     }
   leave:
-    PyMem_Free(tmp);
+    _Py_SCRATCH_FREE(tmp);
     return res;
 }
 
