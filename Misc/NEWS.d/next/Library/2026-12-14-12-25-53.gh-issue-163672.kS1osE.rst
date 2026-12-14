@@ -1,0 +1,2 @@
+Skip the timer deadline calculation in the :mod:`asyncio` event loop when
+no timers are scheduled.
