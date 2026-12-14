@@ -248,12 +248,49 @@ class ItertoolsThreading(unittest.TestCase):
                 and results.get("del_in_next")):
             self.skipTest("could not make the destructor run inside next() "
                           "in the worker thread")
-        mine, other = results["mine"], results["other"]
-        self.assertNotIsInstance(mine, BaseException)
-        self.assertNotIsInstance(other, BaseException)
-        self.assertIn([mine, other], [expected[1:3], expected[2:0:-1]])
-        self.assertIsNot(mine, other)
-        self.assertEqual(list(it), expected[3:])
+        # The running next() returns the next value, the other one raises.
+        self.assertEqual(results["mine"], expected[1])
+        other = results["other"]
+        self.assertIsInstance(other, RuntimeError)
+        self.assertEqual(str(other),
+                         f"cannot re-enter the {type(it).__name__} iterator")
+        self.assertEqual(list(it), expected[2:])
+
+    @threading_helper.reap_threads
+    def test_shared_iterator(self):
+        # Each next() returns the next value or raises RuntimeError.
+        for factory in FACTORIES:
+            expected = sorted(factory(range(6)))
+            for _ in range(20):
+                it = factory([Item(i) for i in range(6)])
+                got = []
+                def worker():
+                    while True:
+                        try:
+                            got.append(next(it))
+                        except RuntimeError:
+                            pass
+                        except StopIteration:
+                            return
+                threading_helper.run_concurrently(worker, nthreads=8)
+                self.assertEqual(sorted(tuple(x.value for x in t)
+                                        for t in got), expected)
+
+    @support.thread_unsafe("uses global memory allocator hooks")
+    @support.nomemtest
+    def test_running_flag_released(self):
+        # After an error or StopIteration, next() does not raise
+        # RuntimeError.
+        _testcapi = import_helper.import_module("_testcapi")
+        # Their first result tuple is too large for the tuple free list.
+        large = [product(range(2), repeat=25), combinations(range(25), 25),
+                 combinations_with_replacement(range(1), 25),
+                 permutations(range(25))]
+        for it in large:
+            self.assertRaises(MemoryError,
+                              _testcapi.call_with_nomemory, 0, 0, next, it)
+            self.assertRaises(StopIteration, next, it)
+            self.assertRaises(StopIteration, next, it)
 
 
 if __name__ == "__main__":
