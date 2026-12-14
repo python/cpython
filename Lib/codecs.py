@@ -872,8 +872,12 @@ class StreamRecoder:
     def __getattr__(self, name,
                     getattr=getattr):
 
-        """ Inherit all other methods from the underlying stream.
+        """ Delegate unimplemented operations to the underlying stream.
         """
+        if name == 'read1':
+            # TextIOWrapper prefers read1() to read() for bounded reads.
+            # The underlying stream's read1() would return unconverted bytes.
+            raise AttributeError(name)
         return getattr(self.stream, name)
 
     def __enter__(self):
