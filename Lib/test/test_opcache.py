@@ -113,17 +113,21 @@ class TestLoadAttrCache(unittest.TestCase):
         }
         self.assertNotIn("LOAD_ATTR_WITH_HINT", opnames)
 
-    def test_load_attr_general_dict_does_not_call_eq(self):
-        # The specializer must not look up the name in a dictionary with
-        # non-string keys: it would call __eq__().
-        eq_calls = 0
-
+    def test_load_attr_specializer_does_not_call_key_eq(self):
+        # Specializing LOAD_ATTR must not look up the name in an instance
+        # dictionary with non-string keys: the lookup calls the __eq__()
+        # method of a key with the same hash, which can run arbitrary code.
+        # Here, __eq__() removes the class attribute being loaded.  The load
+        # must still find the descriptor, as on its first (unspecialized)
+        # execution.
         class Key:
             def __hash__(self):
                 return hash("attr")
             def __eq__(self, other):
-                nonlocal eq_calls
-                eq_calls += 1
+                try:
+                    del C.attr
+                except AttributeError:
+                    pass
                 return False
 
         class Descr:
@@ -131,7 +135,7 @@ class TestLoadAttrCache(unittest.TestCase):
                 return 1
 
         class C:
-            attr = Descr()
+            pass
 
         c = C()
         c.__dict__[Key()] = 0
@@ -139,10 +143,11 @@ class TestLoadAttrCache(unittest.TestCase):
         def get_attr():
             return c.attr
 
-        for _ in range(_testinternalcapi.SPECIALIZATION_THRESHOLD):
-            eq_calls = 0
-            self.assertEqual(get_attr(), 1)
-            self.assertEqual(eq_calls, 1)
+        for i in range(2 * _testinternalcapi.SPECIALIZATION_THRESHOLD):
+            with self.subTest(i=i):
+                C.attr = Descr()
+                self.assertEqual(get_attr(), 1)
+                self.assertNotHasAttr(C, "attr")
 
     @requires_specialization
     def test_load_attr_replaced_dict_ignores_stale_shared_key(self):
