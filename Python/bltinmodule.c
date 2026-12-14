@@ -1458,19 +1458,18 @@ map_new_impl(PyTypeObject *type, PyObject *function, PyObject *iterable,
         return NULL;
     }
 
-    PyObject *it = PyObject_GetIter(iterable);
-    if (it == NULL) {
-        Py_DECREF(iters);
-        return NULL;
-    }
-    PyTuple_SET_ITEM(iters, 0, it);
-    for (Py_ssize_t i = 0; i < iterables_length; i++) {
-        it = PyObject_GetIter(iterables[i]);
+    PyObject *src = iterable;
+    for (Py_ssize_t i = 0; ; i++) {
+        PyObject *it = PyObject_GetIter(src);
         if (it == NULL) {
             Py_DECREF(iters);
             return NULL;
         }
-        PyTuple_SET_ITEM(iters, i + 1, it);
+        PyTuple_SET_ITEM(iters, i, it);
+        if (i == iterables_length) {
+            break;
+        }
+        src = iterables[i];
     }
 
     mapobject *lz = (mapobject *)type->tp_alloc(type, 0);
