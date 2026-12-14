@@ -2042,6 +2042,7 @@ class IpaddrUnitTest(unittest.TestCase):
                     self.assertNotEqual(a > b, b > a, msg=(a, b))
         self.assertTrue(plain < eth0)
         self.assertTrue(eth0 < eth1)
+        self.assertLess(eth1, ipaddress.ip_address('fe80::2%eth0'))
         self.assertTrue(eth0 > plain)
         self.assertFalse(plain > eth0)
         self.assertTrue(plain <= eth0)
