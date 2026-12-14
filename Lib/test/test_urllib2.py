@@ -9,6 +9,7 @@ from unittest import mock
 
 import os
 import io
+import re
 import hashlib
 import ftplib
 import socket
@@ -612,6 +613,34 @@ class MockHTTPHandlerRedirect(urllib.request.BaseHandler):
             self.req = req
             msg = email.message_from_string("\r\n\r\n")
             return MockResponse(200, "OK", msg, "", req.get_full_url())
+
+
+class MockHTTPHandlerScripted(urllib.request.BaseHandler):
+    # Answers each request with the next scripted (code, headers) pair and
+    # logs what was sent.  Once the script is exhausted, answers 200 OK.
+    def __init__(self, script=()):
+        self.script = list(script)
+        self.log = []
+
+    def http_open(self, req):
+        import email
+        auth = (req.get_header('Authorization')
+                or req.get_header('Proxy-authorization') or '')
+        nonce = re.search(r'nonce="([^"]*)"', auth)
+        nc = re.search(r'\bnc=(\w+)', auth)
+        self.log.append((req.full_url, req.host,
+                         nonce and nonce.group(1), nc and nc.group(1)))
+        if self.script:
+            code, headers = self.script.pop(0)
+        else:
+            code, headers = 200, ''
+        msg = email.message_from_string(headers + '\r\n\r\n')
+        if code == 200:
+            return MockResponse(200, "OK", msg, "", req.get_full_url())
+        return self.parent.error("http", req, MockFile(), code,
+                                 http.client.responses[code], msg)
+
+    https_open = http_open
 
 
 if hasattr(http.client, 'HTTPSConnection'):
@@ -1878,6 +1907,37 @@ class HandlerTests(unittest.TestCase):
                 self.assertEqual(httpconn.selector, "/path")
 
     @unittest.skipUnless(hasattr(http.client, 'HTTPSConnection'), 'HTTPSConnection required for HTTPS tests.')
+    @skip_libssl_fips_mode  # Uses MD5 algorithm in challenge
+    def test_proxy_https_digest_auth_reuse(self):
+        # gh-52000: the second CONNECT carries the credentials up front,
+        # with the same nonce and the next nonce count; the origin request
+        # never sees them.
+        password_mgr = urllib.request.HTTPPasswordMgr()
+        password_mgr.add_password("proxy", "proxy.example.com:3128",
+                                  "user", "pass")
+        httpconn = MockHTTPTunnelClass(
+            challenge='Digest realm="proxy", nonce="abc", qop="auth"')
+        https_handler = MockHTTPSHandler()
+        https_handler.httpconn = httpconn
+        opener = urllib.request.build_opener(
+            urllib.request.ProxyHandler(dict(https="proxy.example.com:3128")),
+            urllib.request.ProxyDigestAuthHandler(password_mgr),
+            https_handler)
+        opener.open("https://www.example.com/one").close()
+        opener.open("https://other.example.com/two").close()
+
+        tunnels = httpconn.tunnel_requests
+        self.assertEqual(len(tunnels), 3)
+        self.assertNotIn("Proxy-Authorization", tunnels[0])
+        self.assertIn("nc=00000001", tunnels[1]["Proxy-Authorization"])
+        auth = tunnels[2]["Proxy-Authorization"]
+        self.assertIn('nonce="abc"', auth)
+        self.assertIn("nc=00000002", auth)
+        self.assertIn('uri="other.example.com:443"', auth)
+        self.assertNotIn("Proxy-authorization",
+                         {k.capitalize() for k, v in httpconn.req_headers})
+
+    @unittest.skipUnless(hasattr(http.client, 'HTTPSConnection'), 'HTTPSConnection required for HTTPS tests.')
     def test_proxy_https_origin_407(self):
         # A 407 sent by the origin through the tunnel is retried like one
         # from the proxy, but the credentials only go on the CONNECT
@@ -2400,6 +2460,253 @@ class HandlerTests(unittest.TestCase):
                                                   req, headers)
                 self.assertEqual(cm.exception.code, code)
                 cm.exception.close()
+
+    # Digest session reuse (gh-52000)
+
+    def _digest_opener(self, script, proxy=None, realms=None, **kw):
+        opener = OpenerDirector()
+        if proxy:
+            opener.add_handler(urllib.request.ProxyHandler({'http': proxy}))
+            handler = urllib.request.ProxyDigestAuthHandler(
+                urllib.request.HTTPPasswordMgrWithDefaultRealm())
+        else:
+            handler = urllib.request.HTTPDigestAuthHandler(
+                urllib.request.HTTPPasswordMgrWithDefaultRealm())
+        handler.add_password(None, proxy or 'http://h/', 'wile', 'coyote')
+        if not proxy:
+            handler.add_password(None, 'https://h/', 'wile', 'coyote')
+            handler.add_password(None, 'http://other/', 'wile', 'coyote')
+        mock = MockHTTPHandlerScripted(script)
+        opener.add_handler(urllib.request.HTTPRedirectHandler())
+        opener.add_handler(urllib.request.HTTPDefaultErrorHandler())
+        opener.add_handler(handler)
+        opener.add_handler(mock)
+        return opener, handler, mock
+
+    @staticmethod
+    def _chal(nonce, realm='r', proxy=False, qop=True, extra=''):
+        name = 'Proxy-Authenticate' if proxy else 'WWW-Authenticate'
+        value = 'Digest realm="%s", nonce="%s"%s%s' % (
+            realm, nonce, ', qop="auth"' if qop else '', extra)
+        return (407 if proxy else 401, '%s: %s\r\n' % (name, value))
+
+    @staticmethod
+    def _redirect(url, code=301):
+        return code, 'Location: %s\r\n' % url
+
+    @skip_libssl_fips_mode
+    def test_digest_auth_nonce_reuse(self):
+        opener, handler, mock = self._digest_opener([self._chal('N1')])
+        opener.open('http://h/docs/a').close()
+        opener.open('http://h/docs/b').close()
+        self.assertEqual(mock.log, [
+            ('http://h/docs/a', 'h', None, None),
+            ('http://h/docs/a', 'h', 'N1', '00000001'),
+            ('http://h/docs/b', 'h', 'N1', '00000002'),
+        ])
+
+    @skip_libssl_fips_mode
+    def test_digest_auth_issue_example_1(self):
+        opener, handler, mock = self._digest_opener([
+            self._chal('N1'), self._redirect('http://h/2/1.htm'),
+            self._chal('N2'), self._redirect('http://h/1/2.htm'),
+        ])
+        opener.open('http://h/1/1.htm').close()
+        self.assertEqual(mock.log, [
+            ('http://h/1/1.htm', 'h', None, None),
+            ('http://h/1/1.htm', 'h', 'N1', '00000001'),
+            ('http://h/2/1.htm', 'h', None, None),
+            ('http://h/2/1.htm', 'h', 'N2', '00000001'),
+            ('http://h/1/2.htm', 'h', 'N2', '00000002'),
+        ])
+
+    @skip_libssl_fips_mode
+    def test_digest_auth_issue_example_2(self):
+        opener, handler, mock = self._digest_opener([
+            self._chal('N1'), self._redirect('http://h/1/1.htm'),
+            self._redirect('http://h/2/1.htm'),
+        ])
+        opener.open('http://h/1.htm').close()
+        self.assertEqual(mock.log, [
+            ('http://h/1.htm', 'h', None, None),
+            ('http://h/1.htm', 'h', 'N1', '00000001'),
+            ('http://h/1/1.htm', 'h', 'N1', '00000002'),
+            ('http://h/2/1.htm', 'h', 'N1', '00000003'),
+        ])
+
+    @skip_libssl_fips_mode
+    def test_digest_auth_prefix_boundary_and_dot_segments(self):
+        for first, second in [('http://h/1/a', 'http://h/10/x'),
+                              ('http://h/1/a', 'http://h/1/../2/secret'),
+                              ('http://h/1/a', 'https://h/1/b'),
+                              ('http://h/1/a', 'http://h:8080/1/b')]:
+            with self.subTest(second=second):
+                opener, handler, mock = self._digest_opener(
+                    [self._chal('N1')])
+                opener.open(first).close()
+                opener.open(second).close()
+                self.assertEqual(mock.log[-1][2:], (None, None))
+
+    @skip_libssl_fips_mode
+    def test_digest_auth_origin_normalization(self):
+        opener, handler, mock = self._digest_opener([self._chal('N1')])
+        handler.add_password(None, 'http://H:80/', 'wile', 'coyote')
+        opener.open('http://h/1/a').close()
+        opener.open('http://H:80/1/c').close()
+        self.assertEqual(mock.log[-1][2:], ('N1', '00000002'))
+
+    @skip_libssl_fips_mode
+    def test_digest_auth_longest_prefix_wins(self):
+        opener, handler, mock = self._digest_opener([
+            self._chal('NA', realm='A'), (200, ''),
+            self._chal('NB', realm='B'), (200, '')])
+        opener.open('http://h/top').close()
+        opener.open('http://h/admin/first').close()
+        opener.open('http://h/admin/page').close()
+        self.assertEqual(mock.log[-1], ('http://h/admin/page', 'h', 'NB', '00000002'))
+
+    @skip_libssl_fips_mode
+    def test_digest_auth_cross_origin_redirect(self):
+        opener, handler, mock = self._digest_opener([
+            self._chal('N1'), self._redirect('http://other/x')])
+        opener.open('http://h/a').close()
+        self.assertEqual(mock.log[-1], ('http://other/x', 'other', None, None))
+
+    @skip_libssl_fips_mode
+    def test_digest_auth_same_nonce_two_origins(self):
+        opener, handler, mock = self._digest_opener([
+            self._chal('abc'), (200, ''), self._chal('abc'), (200, '')])
+        opener.open('http://h/a').close()
+        opener.open('http://other/a').close()
+        opener.open('http://h/b').close()
+        opener.open('http://other/b').close()
+        self.assertEqual([e[3] for e in mock.log],
+                         [None, '00000001', None, '00000001',
+                          '00000002', '00000002'])
+
+    @skip_libssl_fips_mode
+    def test_digest_auth_stale_nonce(self):
+        opener, handler, mock = self._digest_opener([
+            self._chal('N1'), (200, ''),
+            self._chal('N2', extra=', stale=true')])
+        opener.open('http://h/d/a').close()
+        opener.open('http://h/d/b').close()   # preemptive N1, 401 -> N2
+        opener.open('http://h/d/c').close()
+        self.assertEqual([e[2:] for e in mock.log], [
+            (None, None), ('N1', '00000001'),
+            ('N1', '00000002'), ('N2', '00000001'),
+            ('N2', '00000002')])
+
+    @skip_libssl_fips_mode
+    def test_digest_auth_no_qop(self):
+        opener, handler, mock = self._digest_opener([
+            self._chal('N1', qop=False)])
+        opener.open('http://h/d/a').close()
+        opener.open('http://h/d/b').close()
+        self.assertEqual([e[2:] for e in mock.log],
+                         [(None, None), ('N1', None), ('N1', None)])
+
+    @skip_libssl_fips_mode
+    def test_digest_auth_no_qop_bad_password(self):
+        # A qop-less challenge repeated after the retry is a failure; the
+        # duplicate check must notice the header added by the handler.
+        chal = self._chal('N1', qop=False)
+        opener, handler, mock = self._digest_opener([chal] * 10)
+        with self.assertRaises(urllib.error.HTTPError) as cm:
+            opener.open('http://h/d/a')
+        cm.exception.close()
+        self.assertEqual(len(mock.log), 2)
+        self.assertEqual(handler._sessions, {})
+
+    @skip_libssl_fips_mode
+    def test_digest_auth_user_header_kept(self):
+        opener, handler, mock = self._digest_opener([self._chal('N1')])
+        opener.open('http://h/d/a').close()
+        req = Request('http://h/d/b',
+                      headers={'Authorization': 'Basic Zm9vOmJhcg=='})
+        opener.open(req).close()
+        self.assertEqual(req.get_header('Authorization'),
+                         'Basic Zm9vOmJhcg==')
+        self.assertEqual(handler._sessions[
+            (('http', 'h', 80), 'r')].nonce_count, 1)
+
+    @skip_libssl_fips_mode
+    def test_digest_auth_password_manager_scope(self):
+        opener = OpenerDirector()
+        handler = urllib.request.HTTPDigestAuthHandler()
+        handler.add_password('r', 'http://h/1/', 'wile', 'coyote')
+        mock = MockHTTPHandlerScripted([self._chal('N1')])
+        for h in (handler, mock):
+            opener.add_handler(h)
+        opener.open('http://h/1/a').close()
+        opener.open('http://h/2/x').close()
+        self.assertEqual(mock.log[-1][2:], (None, None))
+
+    @skip_libssl_fips_mode
+    def test_digest_auth_bad_password_cleanup(self):
+        opener, handler, mock = self._digest_opener([self._chal('N1')] * 20)
+        with self.assertRaises(urllib.error.HTTPError) as cm:
+            opener.open('http://h/d/a')
+        self.assertEqual(cm.exception.code, 401)
+        cm.exception.close()
+        self.assertEqual(handler._sessions, {})
+        self.assertEqual(handler._prefixes, {})
+        self.assertEqual(handler.retried, 0)
+        mock.script[:] = [(200, '')]
+        opener.open('http://h/d/a').close()
+
+    @skip_libssl_fips_mode
+    def test_digest_auth_redirect_401_keeps_session(self):
+        # The retried request is redirected to another URL that answers
+        # 401 itself.  That error unwinds through the retry, but it is not
+        # a rejection of our credentials: the session must be kept.
+        opener, handler, mock = self._digest_opener([
+            self._chal('N1'), self._redirect('http://other/y'),
+            (401, 'WWW-Authenticate: Basic realm="x"\r\n')])
+        with self.assertRaises(urllib.error.HTTPError) as cm:
+            opener.open('http://h/d/a')
+        self.assertEqual(cm.exception.code, 401)
+        cm.exception.close()
+        self.assertIn((('http', 'h', 80), 'r'), handler._sessions)
+
+    @skip_libssl_fips_mode
+    def test_proxy_digest_auth_reuse_across_hosts(self):
+        px = 'proxy.example.com:3128'
+        opener, handler, mock = self._digest_opener(
+            [self._chal('P1', proxy=True)], proxy=px)
+        opener.open('http://a.example.com/x').close()
+        opener.open('http://b.example.com/y').close()
+        self.assertEqual([e[2:] for e in mock.log],
+                         [(None, None), ('P1', '00000001'),
+                          ('P1', '00000002')])
+
+    @skip_libssl_fips_mode
+    def test_proxy_digest_auth_redirect(self):
+        # The 2010 report: the proxy is not yet known when request
+        # processors run, so the redirected request needs the proxy hook.
+        px = 'proxy.example.com:3128'
+        opener, handler, mock = self._digest_opener(
+            [self._chal('P1', proxy=True),
+             self._redirect('http://b.example.com/y')], proxy=px)
+        opener.open('http://a.example.com/x').close()
+        self.assertEqual([e[2:] for e in mock.log],
+                         [(None, None), ('P1', '00000001'),
+                          ('P1', '00000002')])
+
+    @skip_libssl_fips_mode
+    def test_proxy_digest_auth_not_sent_when_direct(self):
+        px = 'proxy.example.com:3128'
+        opener, handler, mock = self._digest_opener(
+            [self._chal('P1', proxy=True)], proxy=px)
+        opener.open('http://a.example.com/x').close()
+        # Same handler, but the request does not go through a proxy.
+        direct = OpenerDirector()
+        direct.add_handler(handler)
+        direct.add_handler(mock)
+        req = Request('http://direct.example.com/')
+        direct.open(req).close()
+        self.assertFalse(req.has_header('Proxy-authorization'))
+        self.assertEqual(mock.log[-1][2:], (None, None))
 
     def test_unsupported_auth_basic_handler(self):
         # While using BasicAuthHandler

@@ -1099,6 +1099,58 @@ class ProxyBasicAuthHandler(AbstractBasicAuthHandler, BaseHandler):
 _randombytes = os.urandom
 
 
+def _normalize_digest_path(path):
+    # Resolve '.' and '..', so '/1/../2/x' is not treated as under '/1/'
+    if not path.startswith('/'):
+        return '/'
+
+    segments = []
+    for seg in path.split('/')[1:]:
+        if seg == '.':
+            continue
+        if seg == '..':
+            if segments:
+                segments.pop()
+            continue
+        segments.append(seg)
+    norm = '/' + '/'.join(segments)
+    if path.endswith(('/.', '/..')) and not norm.endswith('/'):
+        norm += '/'
+    return norm
+
+
+def _digest_origin_and_path(url):
+    parts = urlsplit(url)
+    scheme = parts.scheme.lower()
+    host = (parts.hostname or '').lower()
+    try:
+        port = parts.port
+    except ValueError:
+        port = None
+
+    if port is None:
+        if scheme == 'http':
+            port = 80
+        elif scheme == 'https':
+            port = 443
+    return (scheme, host, port), _normalize_digest_path(parts.path)
+
+
+def _digest_proxy_key(host):
+    hostname, port = _splitport(host)
+    return hostname.lower(), port
+
+
+class _DigestSession:
+    __slots__ = ('challenge', 'nonce_count')
+
+    def __init__(self, challenge, nonce_count=0):
+        # parsed dict: realm, nonce, qop, opaque, algorithm
+        self.challenge = challenge
+        # last nc SENT with challenge['nonce']
+        self.nonce_count = nonce_count
+
+
 class AbstractDigestAuthHandler:
     # Digest authentication is specified in RFC 2617/7616.
 
@@ -1118,9 +1170,48 @@ class AbstractDigestAuthHandler:
         self.retried = 0
         self.nonce_count = 0
         self.last_nonce = None
+        self._sessions = {}
+        self._prefixes = {}
+
+    # HTTP status of this handler's auth challenge; set by subclasses.
+    _auth_failed_code = None
 
     def reset_retry_count(self):
         self.retried = 0
+
+    def _find_session(self, req):
+        return None
+
+    def _session_for_realm(self, req, realm):
+        return None
+
+    def _save_session(self, req, realm, session):
+        pass
+
+    def _clear_session(self, req, realm):
+        pass
+
+    def _authorize_with_session(self, req, session):
+        if session.nonce_count:
+            self.last_nonce = session.challenge.get('nonce')
+            self.nonce_count = session.nonce_count
+        else:
+            self.last_nonce = None
+            self.nonce_count = 0
+        auth = self.get_authorization(req, session.challenge)
+        if auth:
+            session.nonce_count = self.nonce_count
+        return auth
+
+    def _add_preemptive_auth(self, req):
+        if req.has_header(self.auth_header.capitalize()):
+            return
+        session = self._find_session(req)
+        if session is None:
+            return
+        auth = self._authorize_with_session(req, session)
+        if auth:
+            req.add_unredirected_header(self.auth_header, 'Digest %s' % auth)
 
     def _parse_challenges(self, header):
         # Yield (scheme, challenge) for each challenge in a WWW-Authenticate
@@ -1207,16 +1298,32 @@ class AbstractDigestAuthHandler:
     def retry_http_digest_auth(self, req, auth):
         token, challenge = auth.split(' ', 1)
         chal = parse_keqv_list(filter(None, parse_http_list(challenge)))
-        auth = self.get_authorization(req, chal)
-        if auth:
-            auth_val = 'Digest %s' % auth
-            if req.headers.get(self.auth_header, None) == auth_val:
-                return None
-            if not _rewind_auth_retry_body(req):
-                return None
-            req.add_unredirected_header(self.auth_header, auth_val)
-            resp = self.parent.open(req, timeout=req.timeout)
-            return resp
+        realm = chal.get('realm')
+        session = self._session_for_realm(req, realm)
+        if session is None or session.challenge.get('nonce') != chal.get('nonce'):
+            # new nonce: nc restarts at 1
+            session = _DigestSession(chal)
+        else:
+            # same nonce: keep counting
+            session.challenge = chal
+        auth = self._authorize_with_session(req, session)
+        if not auth:
+            return None
+        auth_val = 'Digest %s' % auth
+        if req.get_header(self.auth_header.capitalize()) == auth_val:
+            # identical retry: bad credentials or stale nonce. Clear the session
+            self._clear_session(req, realm)
+            return None
+        if not _rewind_auth_retry_body(req):
+            return None
+        req.add_unredirected_header(self.auth_header, auth_val)
+        self._save_session(req, realm, session)
+        try:
+            return self.parent.open(req, timeout=req.timeout)
+        except HTTPError as err:
+            if err.code == self._auth_failed_code and err.filename == req.full_url:
+                self._clear_session(req, realm)
+            raise
 
     def get_cnonce(self, nonce):
         # The cnonce-value is an opaque
@@ -1340,29 +1447,91 @@ class HTTPDigestAuthHandler(BaseHandler, AbstractDigestAuthHandler):
 
     auth_header = 'Authorization'
     handler_order = 490  # before Basic auth
+    _auth_failed_code = 401
 
     def http_error_401(self, req, fp, code, msg, headers):
         host = urlparse(req.full_url).netloc
-        retry = self.http_error_auth_reqed('www-authenticate',
-                                           host, req, headers)
-        self.reset_retry_count()
-        return retry
+        try:
+            return self.http_error_auth_reqed('www-authenticate', host, req, headers)
+        finally:
+            self.reset_retry_count()
+
+    def http_request(self, req):
+        self._add_preemptive_auth(req)
+        return req
+
+    https_request = http_request
+
+    def _find_session(self, req):
+        origin, path = _digest_origin_and_path(req.full_url)
+        prefixes = self._prefixes.get(origin)
+        if not prefixes:
+            return None
+        best = None
+        for prefix in prefixes:
+            if path.startswith(prefix) and (best is None or len(prefix) > len(best)):
+                best = prefix
+        if best is None:
+            return None
+        return self._sessions.get((origin, prefixes[best]))
+
+    def _session_for_realm(self, req, realm):
+        origin, _ = _digest_origin_and_path(req.full_url)
+        return self._sessions.get((origin, realm))
+
+    def _save_session(self, req, realm, session):
+        origin, path = _digest_origin_and_path(req.full_url)
+        self._sessions[(origin, realm)] = session
+        parent_dir = path[:path.rfind('/') + 1] # keeps the trailing /
+        self._prefixes.setdefault(origin, {})[parent_dir] = realm
+
+    def _clear_session(self, req, realm):
+        origin, _ = _digest_origin_and_path(req.full_url)
+        self._sessions.pop((origin, realm), None)
+        prefixes = self._prefixes.get(origin)
+        if prefixes:
+            for prefix in list(prefixes):
+                if prefixes[prefix] == realm:
+                    del prefixes[prefix]
+            if not prefixes:
+                del self._prefixes[origin]
 
 
 class ProxyDigestAuthHandler(BaseHandler, AbstractDigestAuthHandler):
 
     auth_header = 'Proxy-Authorization'
     handler_order = 490  # before Basic auth
+    _auth_failed_code = 407
 
     def http_error_407(self, req, fp, code, msg, headers):
         # gh-158907: a 407 from a direct origin is not a proxy challenge
         if not req.has_proxy() and not req._tunnel_host:
             return None
         host = req.host
-        retry = self.http_error_auth_reqed('proxy-authenticate',
-                                           host, req, headers)
-        self.reset_retry_count()
-        return retry
+        try:
+            return self.http_error_auth_reqed('proxy-authenticate', host, req, headers)
+        finally:
+            self.reset_retry_count()
+
+    def http_open(self, req):
+        # handler_order 490: ProxyHandler(100) has already called set_proxy()
+        if req.has_proxy() or req._tunnel_host:
+            self._add_preemptive_auth(req)
+        return None
+
+    https_open = http_open
+
+    def _find_session(self, req):
+        return self._sessions.get(_digest_proxy_key(req.host))
+
+    def _session_for_realm(self, req, realm):
+        return self._sessions.get(_digest_proxy_key(req.host))
+
+    def _save_session(self, req, realm, session):
+        self._sessions[_digest_proxy_key(req.host)] = session
+
+    def _clear_session(self, req, realm):
+        self._sessions.pop(_digest_proxy_key(req.host), None)
 
 class _ProxyTunnelResponse(io.BytesIO):
     """The proxy's error response to CONNECT, as an empty-bodied response."""
