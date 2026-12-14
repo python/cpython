@@ -1,0 +1,4 @@
+Speed up conversion of :class:`int` arguments to sizes and indices. When
+the value does not fit, the :exc:`OverflowError` message is now ``cannot fit
+'int' into an index-sized integer`` instead of ``Python int too large to
+convert to C ssize_t``.
