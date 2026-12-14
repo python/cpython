@@ -3792,7 +3792,8 @@ UnicodeEncodeError_init_impl(PyUnicodeErrorObject *self, PyObject *encoding,
 /*[clinic end generated code: output=8f616b5e51980e29 input=31d666e47c5c4b2b]*/
 {
     // start and end are kept as given in args
-    PyObject *args = PyTuple_Pack(5, encoding, object, start, end, reason);
+    PyObject *items[] = {encoding, object, start, end, reason};
+    PyObject *args = PyTuple_FromArray(items, Py_ARRAY_LENGTH(items));
     if (args == NULL) {
         return -1;
     }
@@ -3918,7 +3919,8 @@ UnicodeDecodeError_init_impl(PyUnicodeErrorObject *self, PyObject *encoding,
 /*[clinic end generated code: output=6df78e3c02bb5d55 input=170309eeb5f250f7]*/
 {
     // start and end are kept as given in args
-    PyObject *args = PyTuple_Pack(5, encoding, object, start, end, reason);
+    PyObject *items[] = {encoding, object, start, end, reason};
+    PyObject *args = PyTuple_FromArray(items, Py_ARRAY_LENGTH(items));
     if (args == NULL) {
         return -1;
     }
@@ -4058,7 +4060,8 @@ UnicodeTranslateError_init_impl(PyUnicodeErrorObject *self, PyObject *object,
 /*[clinic end generated code: output=9ab6957d096bc556 input=d5f1f6e13d9e5a96]*/
 {
     // start and end are kept as given in args
-    PyObject *args = PyTuple_Pack(4, object, start, end, reason);
+    PyObject *items[] = {object, start, end, reason};
+    PyObject *args = PyTuple_FromArray(items, Py_ARRAY_LENGTH(items));
     if (args == NULL) {
         return -1;
     }
