@@ -1,0 +1,3 @@
+:mod:`!_pyrepl` now reads NetBSD's terminfo database,
+``/usr/share/misc/terminfo.cdb``, so the new REPL finds the terminal
+description there instead of falling back to built-in capabilities.
