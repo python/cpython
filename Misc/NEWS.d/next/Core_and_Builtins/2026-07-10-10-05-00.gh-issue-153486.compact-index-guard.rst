@@ -1,2 +1,3 @@
-Improve optimized handling of non-negative integer indices for lists,
-tuples, and strings.
+Specialized subscripts of :class:`list`, :class:`tuple` and :class:`str`
+with an :class:`int` index now handle negative indices, so code such as
+``seq[-1]`` stays on the specialized path.
