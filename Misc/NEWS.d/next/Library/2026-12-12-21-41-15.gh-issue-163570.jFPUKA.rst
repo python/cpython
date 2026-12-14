@@ -1,3 +1,5 @@
-:func:`subprocess.run` and :meth:`subprocess.Popen.communicate` no longer
-raise :exc:`OverflowError` for very large *timeout* values, such as
-``float('inf')``, when the standard streams are pipes.
+:func:`subprocess.run`, :meth:`subprocess.Popen.communicate` and, on Windows,
+:meth:`subprocess.Popen.wait` no longer fail with very large *timeout*
+values, such as ``float('inf')``.  Previously they raised
+:exc:`OverflowError`, or on Windows a timeout of 2**32 milliseconds or more
+could expire immediately.
