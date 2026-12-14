@@ -4,6 +4,36 @@ Released after 2026-10-09
 =========================
 
 
+gh-83637: Make IDLE tests pass when running with ``-O`` or ``-OO`` or
+without docstrings.
+
+gh-89723: Set ``sys.last_exc`` and friends in the user process for a
+``SyntaxError`` entered in the Shell, as the standard interpreter does.
+Previously they were left unset because IDLE catches the error in its
+GUI process.
+
+gh-69277: Module Browser no longer puts a Python or folder icon on
+every line; the text of a row already says whether it is a class or a
+function. The Path Browser keeps icons, which now tell a directory, a
+package and a module apart, so a package row no longer says ": package".
+
+gh-69184: The Locals and Globals panes of IDLE's Debug Control window
+no longer show values in entries that look editable. Editing them never
+had any effect, as the objects live in the user process.
+
+gh-75733: IDLE's trees are now ``ttk.Treeview`` widgets instead of
+trees drawn on a canvas: the Module and Path browsers, Debug => Stack
+Viewer, the object browsers, and the stack and namespace panes of the
+Debug Control window. Rows are as high as the configured font needs, so
+they are no longer clipped on high-resolution monitors, and the trees
+are navigated with the keyboard. The stack views show the module, the
+function, the line number and the source of a frame in columns of their
+own, and the debugger marks the frame that it stopped in with an arrow
+instead of a "> " in front of the text.
+
+gh-57804: Undo in the IDLE Shell no longer deletes the output and the
+executed statement while the statement is running.
+
 gh-161477: Fix repr() of idlelib.redirector.WidgetRedirector and
 idlelib.redirector.OriginalCommand, which displayed a spurious
 one-element tuple.
