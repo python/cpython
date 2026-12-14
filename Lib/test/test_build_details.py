@@ -297,24 +297,11 @@ class BuildDetailsRelativePathsTests(unittest.TestCase):
 
 def generate_data(**config_vars):
     """Generate build-details data with overridden config vars."""
-    get_config_var = sysconfig.get_config_var
-    get_config_vars = sysconfig.get_config_vars
-
-    def patched_get_config_var(name):
-        if name in config_vars:
-            return config_vars[name]
-        return get_config_var(name)
-
-    def patched_get_config_vars(*args):
-        if args:
-            raise NotImplementedError("Mock get_config_vars doesn't support named lookups.")
-        return get_config_vars() | config_vars
-
-    with (
-        unittest.mock.patch('sysconfig.get_config_var', patched_get_config_var),
-        unittest.mock.patch('sysconfig.get_config_vars', patched_get_config_vars),
-    ):
-        data = build_details.BuildDetails.from_interpreter().as_json()
+    data = build_details.BuildDetails.from_data(
+        platform=sysconfig.get_platform(),
+        config_vars=sysconfig.get_config_vars() | config_vars,
+        paths=sysconfig.get_paths(),
+    ).as_json()
     return json.loads(data)
 
 
