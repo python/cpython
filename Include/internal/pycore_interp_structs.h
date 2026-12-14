@@ -476,9 +476,6 @@ struct _dtoa_state {
 
 #else  // !Py_USING_MEMORY_DEBUGGER && _PY_SHORT_FLOAT_REPR != 0
 
-/* The size of the Bigint freelist */
-#define Bigint_Kmax 7
-
 /* The size of the cached powers of 5 array */
 #define Bigint_Pow5size 8
 
