@@ -398,8 +398,8 @@ And now the output:
 
 * Note that the order does not matter.
 
-How about we give back this program of ours the ability to have
-multiple verbosity values, and actually get to use them::
+How about we let our program accept multiple verbosity levels again,
+and actually make use of them::
 
    import argparse
 
