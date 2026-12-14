@@ -448,9 +448,15 @@ class BuildDetailsV1(SchemaBase, schema=(1, 0)):
         data.base_interpreter = default_scheme_paths.scripts / interpreter_name
         data.platform = sysconfig.get_platform()
         data.implementation = implementation or Implementation.from_data(config_vars, paths)
+
+        if config_vars['implementation_lower'] == 'python':  # cpython
+            version_info = data.implementation.version
+        else:
+            raise NotImplementedError(f'Unsuported implementation: {config_vars['implementation_lower']}')
+
         data.language = LanguageV1(
             version=config_vars['VERSION'],
-            version_info=data.implementation.version,
+            version_info=version_info,
         )
         data.abi = ABIV1(
             flags=tuple(config_vars['ABIFLAGS']),
