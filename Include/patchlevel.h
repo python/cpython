@@ -27,7 +27,7 @@
 #define PY_RELEASE_SERIAL       3
 
 /* Version as a string */
-#define PY_VERSION              "3.16.0a3"
+#define PY_VERSION              "3.16.0a3+dev"
 /*--end constants--*/
 
 
