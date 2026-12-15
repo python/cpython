@@ -129,6 +129,10 @@ Initialization and termination
 
    See :func:`setupterm` for a caveat about calling it before this function.
 
+   Some curses libraries, such as some builds of ncurses older than 6.1,
+   support only one screen;
+   with them, creating a second screen raises :exc:`error`.
+
    .. versionadded:: 3.16
 
 .. function:: new_prescr()
@@ -136,6 +140,7 @@ Initialization and termination
    Return a new :ref:`screen <curses-screen-objects>`
    that can be used to call functions that affect global state
    before :func:`initscr` or :func:`newterm` is called.
+   See :func:`newterm` for a limitation of some curses libraries.
 
    Availability: if the underlying curses library provides ``new_prescr()``.
 
@@ -1032,9 +1037,14 @@ Terminfo database
    Instantiate the bytes object *str* with the supplied parameters, where *str* should
    be a parameterized byte string obtained from the terminfo database.  For example,
    ``tparm(tigetstr("cup"), 5, 3)`` could result in ``b'\033[6;4H'``, the exact
-   result depending on terminal type.  Up to nine integer parameters may be supplied.
+   result depending on terminal type.  Up to nine parameters may be supplied.
+   They are integers, except in a few cases, such as ``Ms`` of xterm,
+   where they must be bytes objects.
 
    :func:`setupterm` (or :func:`initscr`) must be called first.
+
+   .. versionchanged:: next
+      Added support of bytes parameters.
 
 .. function:: putp(str)
 

@@ -1576,7 +1576,7 @@ or `the MSDN <https://msdn.microsoft.com/en-us/library/z0kc8e3z.aspx>`_ on Windo
 
    Combine the functionality of :func:`os.readv` and :func:`os.pread`.
 
-   .. availability:: Linux >= 2.6.30, FreeBSD >= 6.0, OpenBSD >= 2.7, AIX >= 7.1.
+   .. availability:: Unix.
 
       Using flags requires Linux >= 4.6.
 
@@ -1682,7 +1682,7 @@ or `the MSDN <https://msdn.microsoft.com/en-us/library/z0kc8e3z.aspx>`_ on Windo
 
    Combine the functionality of :func:`os.writev` and :func:`os.pwrite`.
 
-   .. availability:: Linux >= 2.6.30, FreeBSD >= 6.0, OpenBSD >= 2.7, AIX >= 7.1.
+   .. availability:: Unix.
 
       Using flags requires Linux >= 4.6.
 
@@ -2851,9 +2851,10 @@ features:
    This function can support :ref:`paths relative to directory descriptors
    <dir_fd>`.
 
-   On Windows, attempting to remove a file that is in use causes an exception to
-   be raised; on Unix, the directory entry is removed but the storage allocated
-   to the file is not made available until the original file is no longer in use.
+   On Windows, attempting to remove a file that is in use may raise
+   :exc:`PermissionError`; on Unix, the directory entry is removed but the
+   storage allocated to the file is not made available until the original file
+   is no longer in use.
 
    This function is semantically identical to :func:`unlink`.
 
@@ -3448,20 +3449,6 @@ features:
       String that uniquely identifies the type of the filesystem that
       contains the file.
 
-   On macOS systems, the following attributes may also be available:
-
-   .. attribute:: st_rsize
-
-      Real size of the file.
-
-   .. attribute:: st_creator
-
-      Creator of the file.
-
-   .. attribute:: st_type
-
-      File type.
-
    On Windows systems, the following attributes are also available:
 
    .. attribute:: st_file_attributes
@@ -3544,9 +3531,13 @@ features:
 
    .. seealso:: The :manpage:`statx(2)` man page.
 
-   .. availability:: Linux >= 4.11 with glibc >= 2.28.
+   .. availability:: Linux >= 4.11 and at build time either glibc >= 2.28 or
+      kernel userspace API headers >= 4.11.
 
    .. versionadded:: 3.15
+
+   .. versionchanged:: next
+      The function can use the syscall directly when libc lacks ``statx()``.
 
 
 .. class:: statx_result
@@ -3576,7 +3567,7 @@ features:
       Equal to ``None`` if :data:`STATX_WRITE_ATOMIC` is missing from
       :attr:`~statx_result.stx_mask`.
 
-      .. availability:: Linux >= 4.11 with glibc >= 2.28 and build-time kernel
+      .. availability:: Linux >= 4.11 and build-time kernel
          userspace API headers >= 6.11.
 
    .. attribute:: stx_atomic_write_unit_max
@@ -3586,7 +3577,7 @@ features:
       Equal to ``None`` if :data:`STATX_WRITE_ATOMIC` is missing from
       :attr:`~statx_result.stx_mask`.
 
-      .. availability:: Linux >= 4.11 with glibc >= 2.28 and build-time kernel
+      .. availability:: Linux >= 4.11 and build-time kernel
          userspace API headers >= 6.11.
 
    .. attribute:: stx_atomic_write_unit_max_opt
@@ -3596,7 +3587,7 @@ features:
       Equal to ``None`` if :data:`STATX_WRITE_ATOMIC` is missing from
       :attr:`~statx_result.stx_mask`.
 
-      .. availability:: Linux >= 4.11 with glibc >= 2.28 and build-time kernel
+      .. availability:: Linux >= 4.11 and build-time kernel
          userspace API headers >= 6.16.
 
    .. attribute:: stx_atomic_write_unit_min
@@ -3606,7 +3597,7 @@ features:
       Equal to ``None`` if :data:`STATX_WRITE_ATOMIC` is missing from
       :attr:`~statx_result.stx_mask`.
 
-      .. availability:: Linux >= 4.11 with glibc >= 2.28 and build-time kernel
+      .. availability:: Linux >= 4.11 and build-time kernel
          userspace API headers >= 6.11.
 
    .. attribute:: stx_attributes
@@ -3680,7 +3671,7 @@ features:
       Equal to ``None`` if :data:`STATX_DIOALIGN` is missing from
       :attr:`~statx_result.stx_mask`.
 
-      .. availability:: Linux >= 4.11 with glibc >= 2.28 and build-time kernel
+      .. availability:: Linux >= 4.11 and build-time kernel
          userspace API headers >= 6.1.
 
    .. attribute:: stx_dio_offset_align
@@ -3690,7 +3681,7 @@ features:
       Equal to ``None`` if :data:`STATX_DIOALIGN` is missing from
       :attr:`~statx_result.stx_mask`.
 
-      .. availability:: Linux >= 4.11 with glibc >= 2.28 and build-time kernel
+      .. availability:: Linux >= 4.11 and build-time kernel
          userspace API headers >= 6.1.
 
    .. attribute:: stx_dio_read_offset_align
@@ -3700,7 +3691,7 @@ features:
       Equal to ``None`` if :data:`STATX_DIO_READ_ALIGN` is missing from
       :attr:`~statx_result.stx_mask`.
 
-      .. availability:: Linux >= 4.11 with glibc >= 2.28 and build-time kernel
+      .. availability:: Linux >= 4.11 and build-time kernel
          userspace API headers >= 6.14.
 
    .. attribute:: stx_gid
@@ -3729,7 +3720,7 @@ features:
       Equal to ``None`` if :data:`STATX_MNT_ID` is missing from
       :attr:`~statx_result.stx_mask`.
 
-      .. availability:: Linux >= 4.11 with glibc >= 2.28 and build-time kernel
+      .. availability:: Linux >= 4.11 and build-time kernel
          userspace API headers >= 5.8.
 
    .. attribute:: stx_mode
@@ -3789,7 +3780,7 @@ features:
       Equal to ``None`` if :data:`STATX_SUBVOL` is missing from
       :attr:`~statx_result.stx_mask`.
 
-      .. availability:: Linux >= 4.11 with glibc >= 2.28 and build-time kernel
+      .. availability:: Linux >= 4.11 and build-time kernel
          userspace API headers >= 6.10.
 
    .. attribute:: stx_uid
@@ -3801,7 +3792,7 @@ features:
 
    .. seealso:: The :manpage:`statx(2)` man page.
 
-   .. availability:: Linux >= 4.11 with glibc >= 2.28.
+   .. availability:: Linux >= 4.11.
 
    .. versionadded:: 3.15
 
@@ -3830,7 +3821,7 @@ features:
    flags may be available even when their corresponding members in
    :class:`statx_result` are not available.
 
-   .. availability:: Linux >= 4.11 with glibc >= 2.28.
+   .. availability:: Linux >= 4.11.
 
    .. versionadded:: 3.15
 
@@ -3840,7 +3831,7 @@ features:
    up-to-date information even when doing so is expensive (for example,
    requiring a round trip to the server for a file on a network filesystem).
 
-   .. availability:: Linux >= 4.11 with glibc >= 2.28.
+   .. availability:: Linux >= 4.11.
 
    .. versionadded:: 3.15
 
@@ -3849,7 +3840,7 @@ features:
    A flag for the :func:`os.statx` function.  Requests that the kernel return
    cached information if possible.
 
-   .. availability:: Linux >= 4.11 with glibc >= 2.28.
+   .. availability:: Linux >= 4.11.
 
    .. versionadded:: 3.15
 
@@ -3861,7 +3852,7 @@ features:
    In the absence of the other two flags, the kernel will generally return
    information as fresh as :func:`os.stat` would return.
 
-   .. availability:: Linux >= 4.11 with glibc >= 2.28.
+   .. availability:: Linux >= 4.11.
 
    .. versionadded:: 3.15
 
@@ -5709,6 +5700,9 @@ written in Python, such as a mail server's external command delivery program.
    :envvar:`COMSPEC`: it is usually :program:`cmd.exe`, which returns the exit
    status of the command run; on systems using a non-native shell, consult your
    shell documentation.
+
+   The executed command inherits file descriptors according to their
+   inheritable flag, as described in :ref:`fd_inheritance`.
 
    The :mod:`subprocess` module provides more powerful facilities for spawning
    new processes and retrieving their results; using that module is recommended

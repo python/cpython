@@ -2508,6 +2508,23 @@ expression support in the :mod:`re` module).
    Return ``True`` if all cased characters [4]_ in the string are lowercase and
    there is at least one cased character, ``False`` otherwise.
 
+   For example:
+
+   .. doctest::
+
+      >>> 'banana'.islower()
+      True
+      >>> 'BANANA'.islower()
+      False
+      >>> 'baNana'.islower()
+      False
+      >>> ' '.islower()
+      False
+      >>> ''.islower()
+      False
+
+   See also :meth:`isupper` and :meth:`lower`.
+
 
 .. method:: str.isnumeric()
 
@@ -2612,6 +2629,10 @@ expression support in the :mod:`re` module).
    Return ``True`` if all cased characters [4]_ in the string are uppercase and
    there is at least one cased character, ``False`` otherwise.
 
+   For example:
+
+   .. doctest::
+
       >>> 'BANANA'.isupper()
       True
       >>> 'banana'.isupper()
@@ -2620,7 +2641,10 @@ expression support in the :mod:`re` module).
       False
       >>> ' '.isupper()
       False
+      >>> ''.isupper()
+      False
 
+   See also :meth:`islower` and :meth:`upper`.
 
 
 .. _meth-str-join:
@@ -2672,9 +2696,24 @@ expression support in the :mod:`re` module).
       >>> 'Lower Method Example'.lower()
       'lower method example'
 
+   Note that ``s.lower().islower()`` might be ``False`` if ``s``
+   contains uncased characters or if the Unicode category of the resulting
+   character(s) is not "Lu" (Letter, uppercase), but for instance "Lt" (Letter,
+   titlecase).
+
+   For example, see the word "Python" written in Punjabi:
+
+   .. doctest::
+
+      >>> 'ازگر'.lower().islower()
+      False
+
+
    The lowercasing algorithm used is `described in section 3.13.2 'Default Case
    Conversion' of the Unicode Standard
    <https://www.unicode.org/versions/Unicode18.0.0/core-spec/chapter-3/#G34078>`__.
+
+   See also :meth:`islower` and :meth:`upper`.
 
 
 .. method:: str.lstrip(chars=None, /)
@@ -3179,14 +3218,32 @@ expression support in the :mod:`re` module).
 .. method:: str.upper()
 
    Return a copy of the string with all the cased characters [4]_ converted to
-   uppercase.  Note that ``s.upper().isupper()`` might be ``False`` if ``s``
+   uppercase.
+
+   For example:
+
+   .. doctest::
+
+      >>> 'Upper Method Example'.upper()
+      'UPPER METHOD EXAMPLE'
+
+   Note that ``s.upper().isupper()`` might be ``False`` if ``s``
    contains no cased characters or if the Unicode category of the resulting
-   character(s) is not "Lu" (Letter, uppercase), but e.g. "Lt" (Letter,
+   character(s) is not "Lu" (Letter, uppercase), but for instance "Lt" (Letter,
    titlecase).
+
+   For example, see the word "Python" written in Punjabi:
+
+   .. doctest::
+
+      >>> 'ازگر'.upper().isupper()
+      False
 
    The uppercasing algorithm used is `described in section 3.13.2 'Default Case
    Conversion' of the Unicode Standard
    <https://www.unicode.org/versions/Unicode18.0.0/core-spec/chapter-3/#G34078>`__.
+
+   See also :meth:`isupper` and :meth:`lower`.
 
 
 .. method:: str.zfill(width, /)
@@ -4956,6 +5013,27 @@ copying.
       >>> m[::2].tolist()
       [-11111111, -33333333]
 
+   Slicing a multi-dimensional memoryview,
+   or indexing it with fewer integers than it has dimensions, also results in a sub-view.
+   A key may mix slices, integers and up to one ellipsis;
+   each integer drops the corresponding dimension,
+   and the ellipsis expands to full slices over the remaining dimensions.
+   An empty tuple or a bare ellipsis therefore selects the whole view::
+
+      >>> m = memoryview(bytearray(range(12))).cast('B', shape=[3, 4])
+      >>> m.tolist()
+      [[0, 1, 2, 3], [4, 5, 6, 7], [8, 9, 10, 11]]
+      >>> m[1].tolist()          # partial index: a row sub-view
+      [4, 5, 6, 7]
+      >>> m[1:3, 1:3].tolist()   # rectangular sub-view
+      [[5, 6], [9, 10]]
+      >>> m[1, 1:3].tolist()     # mix an index and a slice
+      [5, 6]
+      >>> m[..., 1].tolist()     # ellipsis fills the leading dimensions
+      [1, 5, 9]
+      >>> m[...].tolist()        # the whole view
+      [[0, 1, 2, 3], [4, 5, 6, 7], [8, 9, 10, 11]]
+
    If the underlying object is writable, the memoryview supports
    one-dimensional slice assignment. Resizing is not allowed::
 
@@ -4976,6 +5054,20 @@ copying.
       >>> v[2:6] = b'spam'
       >>> data
       bytearray(b'z1spam')
+
+   Multi-dimensional views and sub-views support slice assignment as well,
+   provided the right-hand side is a :term:`bytes-like object`
+   whose shape and format match the selected sub-view.
+   A one-dimensional sub-view accepts any matching bytes-like object,
+   while a multi-dimensional one needs an object of the same shape::
+
+      >>> m = memoryview(bytearray(range(12))).cast('B', shape=[3, 4])
+      >>> m[0] = b'ABCD'              # a one-dimensional row sub-view
+      >>> m.tolist()
+      [[65, 66, 67, 68], [4, 5, 6, 7], [8, 9, 10, 11]]
+      >>> m[1:3, 1:3] = memoryview(bytes([10, 11, 12, 13])).cast('B', shape=[2, 2])
+      >>> m.tolist()
+      [[65, 66, 67, 68], [4, 10, 11, 7], [8, 12, 13, 11]]
 
    One-dimensional memoryviews of :term:`hashable` (read-only) types with formats
    'B', 'b' or 'c' are also hashable. The hash is defined as
@@ -5002,6 +5094,12 @@ copying.
 
    .. versionchanged:: 3.14
       memoryview is now a :term:`generic type`.
+
+   .. versionchanged:: next
+      Slicing a multi-dimensional memoryview,
+      or indexing it with a combination of integers, slices and an ellipsis,
+      now returns a sub-view, and such sub-views support slice assignment.
+      Previously these operations raised :exc:`NotImplementedError`.
 
    :class:`memoryview` has several methods:
 
@@ -6850,6 +6948,9 @@ Limiting conversion size offers a practical way to avoid :cve:`2020-10735`.
 The limit is applied to the number of digit characters in the input or output
 string when a non-linear conversion algorithm would be involved.  Underscores
 and the sign are not counted towards the limit.
+
+For integer to string conversions, the check is based on a lower bound
+of the result size, so the result may slightly exceed the limit.
 
 When an operation would exceed the limit, a :exc:`ValueError` is raised:
 
