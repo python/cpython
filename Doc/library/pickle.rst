@@ -234,12 +234,11 @@ Additionally, :mod:`!pickle` handles:
   provided that the weakly referenced objects are strongly referenced
   elsewhere in the same pickle (see :class:`weakref.ref`)
 
-Note that functions and classes are pickled by fully :term:`qualified name`, not by value.
-[#]_  This means that only the function name is pickled, along with the name of
-the containing module and classes.  Neither the function's code nor any of its
-function attributes are pickled.  The defining module must be importable in the
-unpickling environment, and the module must contain the named object. [#]_
-
+Note that functions and classes are pickled by fully :term:`qualified name`, not
+by value. [#]_  This means that only the function or class name is pickled,
+along with the name of the containing module and classes.  The defining module
+must be importable in the unpickling environment, and the module must contain
+the named object. [#]_
 
 Pickling and unpickling limitations
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -249,10 +248,11 @@ exception.  When this happens, an unspecified number of bytes may have already
 been produced.  Trying to pickle a highly recursive data structure may exceed
 the maximum recursion depth and raise a :exc:`RecursionError`.
 
-Like functions, classes are pickled by fully qualified name, so the same
-restrictions in the unpickling environment apply.  Note that none of the
-class's code or data is pickled, so in the following example the class attribute
-``attr`` is not restored in the unpickling environment::
+Functions and classes are pickled by name, which means that function or class
+code and attributes are not pickled.  This means that function and class
+code can change between the environment which pickles an object and one which
+unpickles it.  For example, in the following example the class attribute
+``attr`` is not stored in the pickled data::
 
    class Foo:
        attr = 'A class attribute'
