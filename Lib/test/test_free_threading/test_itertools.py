@@ -1,6 +1,8 @@
 import unittest
 from itertools import (
     accumulate,
+    batched,
+    chain,
     combinations_with_replacement,
     cycle,
     permutations,
@@ -32,6 +34,15 @@ class ItertoolsThreading(unittest.TestCase):
             )
 
     @threading_helper.reap_threads
+    def test_batched(self):
+        number_of_iterations = 10
+        for _ in range(number_of_iterations):
+            it = batched(tuple(range(1000)), 2)
+            threading_helper.run_concurrently(
+                work_iterator, nthreads=10, args=[it]
+            )
+
+    @threading_helper.reap_threads
     def test_cycle(self):
         def work(it):
             for _ in range(400):
@@ -41,6 +52,15 @@ class ItertoolsThreading(unittest.TestCase):
         for _ in range(number_of_iterations):
             it = cycle((1, 2, 3, 4))
             threading_helper.run_concurrently(work, nthreads=6, args=[it])
+
+    @threading_helper.reap_threads
+    def test_chain(self):
+        number_of_iterations = 10
+        for _ in range(number_of_iterations):
+            it = chain(*[(1,)] * 200)
+            threading_helper.run_concurrently(
+                work_iterator, nthreads=6, args=[it]
+            )
 
     @threading_helper.reap_threads
     def test_combinations_with_replacement(self):

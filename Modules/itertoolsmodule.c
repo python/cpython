@@ -162,7 +162,6 @@ typedef struct {
     PyObject *it;
     Py_ssize_t batch_size;
     bool strict;
-    uint8_t running;
 } batchedobject;
 
 #define batchedobject_CAST(op)  ((batchedobject *)(op))
@@ -250,7 +249,7 @@ batched_traverse(PyObject *op, visitproc visit, void *arg)
 }
 
 static PyObject *
-batched_next_running(PyObject *op)
+batched_next(PyObject *op)
 {
     batchedobject *bo = batchedobject_CAST(op);
     Py_ssize_t i;
@@ -308,18 +307,6 @@ batched_next_running(PyObject *op)
         return NULL;
     }
     _PyTuple_Resize(&result, i);
-    return result;
-}
-
-static PyObject *
-batched_next(PyObject *op)
-{
-    batchedobject *self = batchedobject_CAST(op);
-    if (itertools_running_enter(&self->running, "batched") < 0) {
-        return NULL;
-    }
-    PyObject *result = batched_next_running(op);
-    itertools_running_leave(&self->running);
     return result;
 }
 
@@ -1786,9 +1773,8 @@ islice_traverse(PyObject *op, visitproc visit, void *arg)
 }
 
 static PyObject *
-islice_next_running(PyObject *op)
+islice_next_running(isliceobject *lz)
 {
-    isliceobject *lz = isliceobject_CAST(op);
     PyObject *item;
     PyObject *it = lz->it;
     Py_ssize_t stop = lz->stop;
@@ -1828,12 +1814,12 @@ empty:
 static PyObject *
 islice_next(PyObject *op)
 {
-    isliceobject *self = isliceobject_CAST(op);
-    if (itertools_running_enter(&self->running, "islice") < 0) {
+    isliceobject *lz = isliceobject_CAST(op);
+    if (itertools_running_enter(&lz->running, "islice") < 0) {
         return NULL;
     }
-    PyObject *result = islice_next_running(op);
-    itertools_running_leave(&self->running);
+    PyObject *result = islice_next_running(lz);
+    itertools_running_leave(&lz->running);
     return result;
 }
 
