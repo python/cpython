@@ -963,6 +963,8 @@ class TestGuestRun(GuestTestCase):
         self.assertEqual(fd, wsock.fileno())
 
     @support.cpython_only
+    @unittest.skipIf(sys.platform == 'win32',
+                     'ProactorEventLoop needs the main interpreter')
     def test_subinterpreter(self):
         # signal.set_wakeup_fd() fails outside the main interpreter.
         code = """if True:
