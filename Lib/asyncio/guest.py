@@ -83,7 +83,11 @@ def _save_wakeup_fd():
     if (not hasattr(signal, 'set_wakeup_fd')
             or threading.current_thread() is not threading.main_thread()):
         return None
-    fd = signal.set_wakeup_fd(-1)
+    try:
+        fd = signal.set_wakeup_fd(-1)
+    except ValueError:
+        # A subinterpreter: only the main one can have a wakeup fd.
+        return None
     if fd != -1:
         signal.set_wakeup_fd(fd)
     return fd

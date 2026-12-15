@@ -962,6 +962,30 @@ class TestGuestRun(GuestTestCase):
             signal.set_wakeup_fd(fd)
         self.assertEqual(fd, wsock.fileno())
 
+    @support.cpython_only
+    def test_subinterpreter(self):
+        # signal.set_wakeup_fd() fails outside the main interpreter.
+        code = """if True:
+            import asyncio
+            import queue
+
+            async def coro():
+                await asyncio.sleep(0.01)
+                return 'ok'
+
+            callables = queue.Queue()
+            done = []
+            asyncio.start_guest_run(
+                coro,
+                run_sync_soon_threadsafe=callables.put,
+                done_callback=done.append,
+            )
+            while not done:
+                callables.get(timeout=10)()
+            assert done[0].result() == 'ok'
+            """
+        self.assertEqual(support.run_in_subinterp(code), 0)
+
     # -- final cleanup matches asyncio.run() ---------------------------
 
     def test_background_task_cancelled_on_finish(self):
