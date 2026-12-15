@@ -96,6 +96,53 @@ class itertools.pairwise "pairwiseobject *" "clinic_state()->pairwise_type"
 #undef clinic_state
 
 
+/* Guard against re-entrant and concurrent calls of __next__ ******************/
+
+/* Like a generator, an iterator using this guard cannot be called while it is
+   already executing: neither from the same thread (for example when the input
+   iterator calls next() on it) nor from another thread.  Such a call raises
+   ValueError.  Use the threading.serialize_iterator() wrapper to share the
+   iterator between threads.
+
+   To guard an iterator, add a zero-initialized "uint8_t running" member to
+   its struct and wrap the body of its tp_iternext function:
+
+       static PyObject *
+       spam_next(PyObject *op)
+       {
+           spamobject *so = spamobject_CAST(op);
+           if (itertools_running_enter(&so->running, "spam") < 0) {
+               return NULL;
+           }
+           PyObject *result = spam_next_running(so);
+           itertools_running_leave(&so->running);
+           return result;
+       }
+*/
+
+static inline int
+itertools_running_enter(uint8_t *running, const char *name)
+{
+#ifdef Py_GIL_DISABLED
+    uint8_t was_running = _Py_atomic_exchange_uint8(running, 1);
+#else
+    uint8_t was_running = *running;
+    *running = 1;
+#endif
+    if (was_running) {
+        PyErr_Format(PyExc_ValueError, "%s already executing", name);
+        return -1;
+    }
+    return 0;
+}
+
+static inline void
+itertools_running_leave(uint8_t *running)
+{
+    FT_ATOMIC_STORE_UINT8(*running, 0);
+}
+
+
 /* batched object ************************************************************/
 
 typedef struct {
@@ -346,38 +393,20 @@ pairwise_traverse(PyObject *op, visitproc visit, void *arg)
 }
 
 static PyObject *
-pairwise_next(PyObject *op)
+pairwise_next_running(pairwiseobject *po)
 {
-    pairwiseobject *po = pairwiseobject_CAST(op);
-
-    // Like a generator, a pairwise object cannot be re-entered while it is
-    // executing, neither from the same thread (the input iterator's
-    // __next__ calling back into pairwise.__next__) nor from another thread.
-#ifdef Py_GIL_DISABLED
-    uint8_t running = _Py_atomic_exchange_uint8(&po->running, 1);
-#else
-    uint8_t running = po->running;
-    po->running = 1;
-#endif
-    if (running) {
-        PyErr_SetString(PyExc_ValueError, "pairwise already executing");
-        return NULL;
-    }
-
     PyObject *it = po->it;
     PyObject *old = po->old;
     PyObject *new, *result;
 
     if (it == NULL) {
-        result = NULL;
-        goto done;
+        return NULL;
     }
     if (old == NULL) {
         old = (*Py_TYPE(it)->tp_iternext)(it);
         if (old == NULL) {
             Py_CLEAR(po->it);
-            result = NULL;
-            goto done;
+            return NULL;
         }
         po->old = old;  // po->old was NULL; no decref needed
     }
@@ -385,8 +414,7 @@ pairwise_next(PyObject *op)
     if (new == NULL) {
         Py_CLEAR(po->it);
         Py_CLEAR(po->old);
-        result = NULL;
-        goto done;
+        return NULL;
     }
 
     result = po->result;
@@ -407,9 +435,18 @@ pairwise_next(PyObject *op)
     }
 
     Py_SETREF(po->old, new);  // po->old == old, known non-NULL
+    return result;
+}
 
-done:
-    FT_ATOMIC_STORE_UINT8(po->running, 0);
+static PyObject *
+pairwise_next(PyObject *op)
+{
+    pairwiseobject *po = pairwiseobject_CAST(op);
+    if (itertools_running_enter(&po->running, "pairwise") < 0) {
+        return NULL;
+    }
+    PyObject *result = pairwise_next_running(po);
+    itertools_running_leave(&po->running);
     return result;
 }
 
