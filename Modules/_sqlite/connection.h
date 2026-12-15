@@ -75,7 +75,7 @@ typedef struct
 
     /* Counter for how many blobs were opened in this connection;
      * May be reset to 0 at certain intervals. */
-    int created_blobs;
+    unsigned long long created_blobs;
 
     PyObject* row_factory;
 
