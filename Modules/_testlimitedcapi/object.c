@@ -528,7 +528,7 @@ _PyTestLimitedCAPI_Init_Object(PyObject *m)
     ADD(Py_CONSTANT_Unicode_Type);
     ADD(Py_CONSTANT_WrapperDescr_Type);
     ADD(Py_CONSTANT_Zip_Type);
-    ADD(Py_CONSTANT_GenericAliasType);
+    ADD(Py_CONSTANT_GenericAlias_Type);
     ADD(Py_CONSTANT_Method_Type);
     ADD(Py_CONSTANT_FrozenDict_Type);
 

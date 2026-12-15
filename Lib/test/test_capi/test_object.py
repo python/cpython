@@ -80,7 +80,7 @@ class GetConstantTest(unittest.TestCase):
             'Py_CONSTANT_Float_Type': float,
             'Py_CONSTANT_FrozenDict_Type': frozendict,
             'Py_CONSTANT_FrozenSet_Type': frozenset,
-            'Py_CONSTANT_GenericAliasType': types.GenericAlias ,
+            'Py_CONSTANT_GenericAlias_Type': types.GenericAlias ,
             'Py_CONSTANT_GetSetDescr_Type': types.GetSetDescriptorType ,
             'Py_CONSTANT_List_Type': list,
             'Py_CONSTANT_Long_Type': int,
