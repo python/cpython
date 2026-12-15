@@ -104,7 +104,7 @@ if os.name == "nt":
                         if (name := _get_module_filename(h)) is not None]
         return libraries
 
-elif os.name == "posix" and sys.platform in {"darwin", "ios", "tvos", "watchos"}:
+elif os.name == "posix" and sys.platform in {"darwin", "ios", "tvos", "visionos", "watchos"}:
     from ctypes.macholib.dyld import dyld_find as _dyld_find
     def find_library(name):
         possible = ['lib%s.dylib' % name,
@@ -121,7 +121,7 @@ elif os.name == "posix" and sys.platform in {"darwin", "ios", "tvos", "watchos"}
     # https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man3/dyld.3.html
     import ctypes
 
-    _libc = ctypes.CDLL(find_library("c"))
+    _libc = ctypes.CDLL(None)
     _dyld_get_image_name = _libc["_dyld_get_image_name"]
     _dyld_get_image_name.restype = ctypes.c_char_p
 

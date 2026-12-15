@@ -425,7 +425,7 @@ StreamWriter
       .. versionchanged:: 3.12
          Added the *ssl_shutdown_timeout* parameter.
 
-      .. versionchanged:: next
+      .. versionchanged:: 3.16
          Raises a ``ValueError`` if ``sslcontext.check_hostname`` is ``True``
          and ``server_hostname`` is not supplied.
 
@@ -447,6 +447,11 @@ StreamWriter
       before e.g. exiting the program.
 
       .. versionadded:: 3.7
+
+      .. versionchanged:: next
+         The method no longer raises :exc:`BrokenPipeError`,
+         :exc:`ConnectionResetError` or :exc:`ConnectionAbortedError`
+         if the connection was closed by the peer.
 
 
 Examples

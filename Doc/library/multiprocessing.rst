@@ -26,9 +26,10 @@ The :mod:`!multiprocessing` module also introduces the
 :class:`~multiprocessing.pool.Pool` object which offers a convenient means of
 parallelizing the execution of a function across multiple input values,
 distributing the input data across processes (data parallelism).  The following
-example demonstrates the common practice of defining such functions in a module
-so that child processes can successfully import that module.  This basic example
-of data parallelism using :class:`~multiprocessing.pool.Pool`, ::
+example (which must be executed as a standalone script) illustrates data
+parallelism using :class:`~multiprocessing.pool.Pool`, and demonstrates the
+common practice of defining such functions in a module so that child processes
+can successfully import that module::
 
    from multiprocessing import Pool
 
@@ -167,7 +168,7 @@ to start a process.  These *start methods* are
     .. versionchanged:: 3.14
        This became the default start method on POSIX platforms.
 
-    .. versionchanged:: next
+    .. versionchanged:: 3.16
        *spawn* is now the default start method when there is no writable
        temporary directory, for example on a read-only file system.
        Previously *forkserver* remained the default there and starting a
@@ -2462,10 +2463,11 @@ with the :class:`Pool` class.
    the process which created the pool.
 
    .. warning::
-      :class:`multiprocessing.pool` objects have internal resources that need to be
-      properly managed (like any other resource) by using the pool as a context manager
-      or by calling :meth:`close` and :meth:`terminate` manually. Failure to do this
-      can lead to the process hanging on finalization.
+      :class:`~multiprocessing.pool.Pool` objects have internal resources that
+      need to be properly managed (like any other resource) by using the pool as
+      a context manager or by calling :meth:`close` and :meth:`terminate`
+      manually. Failure to do this can lead to the process hanging on
+      finalization.
 
       Note that it is **not correct** to rely on the garbage collector to destroy the pool
       as CPython does not assure that the finalizer of the pool will be called
@@ -2569,7 +2571,7 @@ with the :class:`Pool` class.
       (to consume *iterable* as you go), or even higher
       (to prefetch the next ``N=buffersize-processes`` arguments).
 
-      .. versionchanged:: next
+      .. versionchanged:: 3.16
          Added the *buffersize* parameter.
 
    .. method:: imap_unordered(func, iterable, chunksize=1, *, buffersize=None)
@@ -2578,7 +2580,7 @@ with the :class:`Pool` class.
       returned iterator should be considered arbitrary.  (Only when there is
       only one worker process is the order guaranteed to be "correct".)
 
-      .. versionchanged:: next
+      .. versionchanged:: 3.16
          Added the *buffersize* parameter.
 
    .. method:: starmap(func, iterable[, chunksize])
@@ -2749,7 +2751,7 @@ multiple connections at the same time.
    assumed to be the fastest available.  See
    :ref:`multiprocessing-address-formats`.  Note that if *family* is
    ``'AF_UNIX'`` and address is ``None`` then the socket will be created in a
-   private temporary directory created using :func:`tempfile.mkstemp`.
+   private temporary directory created using :func:`tempfile.mkdtemp`.
 
    If the listener object uses a socket then *backlog* (1 by default) is passed
    to the :meth:`~socket.socket.listen` method of the socket once it has been

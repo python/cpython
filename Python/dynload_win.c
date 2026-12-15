@@ -12,6 +12,9 @@
 
 const char *_PyImport_DynLoadFiletab[] = {
     PYD_TAGGED_SUFFIX,
+#ifdef PYD_COMPATIBLE_TAGGED_SUFFIX
+    PYD_COMPATIBLE_TAGGED_SUFFIX,
+#endif
     PYD_UNTAGGED_SUFFIX,
     NULL
 };

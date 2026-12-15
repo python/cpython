@@ -1,4 +1,5 @@
 import inspect
+import sys
 import traceback
 import types
 import unittest
@@ -399,6 +400,23 @@ class AsyncGenTest(unittest.TestCase):
                 r"cannot reuse already awaited __anext__\(\)/asend\(\)"):
             an.send(None)
 
+    def test_async_gen_asend_athrow_aga_gen(self):
+        # gh-160837: asend()/athrow() awaitables expose the generator they drive
+        async def gen():
+            yield 1
+
+        g = gen()
+        asend = g.asend(None)
+        athrow = g.athrow(ValueError)
+        try:
+            self.assertIs(asend.aga_gen, g)
+            self.assertIs(athrow.aga_gen, g)
+            with self.assertRaises(AttributeError):
+                asend.aga_gen = None
+        finally:
+            asend.close()
+            athrow.close()
+
     def test_async_gen_asend_throw_concurrent_with_send(self):
         import types
 
@@ -647,6 +665,39 @@ class AsyncGenTest(unittest.TestCase):
         with self.assertRaises(StopIteration) as cm:
             gen.send(None)
         self.assertEqual(cm.exception.value, 2)
+
+    def test_async_gen_dealloc_calls_finalizer_hook(self):
+        # The finalizer hook runs when a suspended async generator is
+        # deallocated, but not when an exhausted one is.
+        async def agenfn():
+            yield 1
+
+        finalized = []
+        old_hooks = sys.get_asyncgen_hooks()
+        sys.set_asyncgen_hooks(firstiter=None, finalizer=finalized.append)
+        try:
+            agen = agenfn()
+            with self.assertRaises(StopIteration):
+                agen.asend(None).send(None)
+            agen_id = id(agen)
+            del agen
+            gc_collect()
+            self.assertEqual([id(g) for g in finalized], [agen_id])
+            # The hook keeps the generator alive; let it be freed.
+            with self.assertRaises(StopIteration):
+                finalized[0].aclose().send(None)
+            finalized.clear()
+
+            agen = agenfn()
+            with self.assertRaises(StopIteration):
+                agen.asend(None).send(None)
+            with self.assertRaises(StopAsyncIteration):
+                agen.asend(None).send(None)
+            del agen
+            gc_collect()
+            self.assertEqual(finalized, [])
+        finally:
+            sys.set_asyncgen_hooks(*old_hooks)
 
 
 class AsyncGenAsyncioTest(unittest.TestCase):

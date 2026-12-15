@@ -1,0 +1,4 @@
+Fix :mod:`asyncio` proactor transports leaving the socket open and
+:meth:`asyncio.Server.wait_closed` hanging when :meth:`socket.socket.shutdown`
+fails while closing. :data:`errno.ENOTCONN` from ``shutdown()`` is now ignored,
+like :exc:`ConnectionResetError`.
