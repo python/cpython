@@ -164,9 +164,6 @@
 
 #if (defined(_Py_STDC_VERSION) && _Py_STDC_VERSION >= 201112L \
      && !defined(__cplusplus) && !defined(_MSC_VER))
-   // Multiply by 0 rather than use the comma operator: a comma expression
-   // is not an integer constant expression, so Py_ARRAY_LENGTH() could not
-   // be used in a static initializer.
 #  define Py_BUILD_ASSERT_EXPR(cond) \
     (0 * sizeof(struct { int dummy; _Static_assert(cond, #cond); }))
 #else
