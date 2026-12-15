@@ -1,0 +1,2 @@
+Fix a crash on deep recursion in a thread on OpenBSD.
+The real C stack size of the thread is now used.

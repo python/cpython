@@ -429,7 +429,6 @@ Modules/_tkinter.c	-	Tkinter_busywaitinterval	-
 Modules/_tkinter.c	-	call_mutex	-
 Modules/_tkinter.c	-	var_mutex	-
 Modules/_tkinter.c	-	command_mutex	-
-Modules/_tkinter.c	-	HeadFHCD	-
 Modules/_tkinter.c	-	stdin_ready	-
 Modules/_tkinter.c	-	event_hook_users	-
 Modules/_tkinter.c	-	event_hook_mutex	-

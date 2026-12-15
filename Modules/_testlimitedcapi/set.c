@@ -1,6 +1,8 @@
 #include "parts.h"
 #include "util.h"
 
+
+// Test PySet_Check()
 static PyObject *
 set_check(PyObject *self, PyObject *obj)
 {
@@ -8,6 +10,7 @@ set_check(PyObject *self, PyObject *obj)
     RETURN_INT(PySet_Check(obj));
 }
 
+// Test PySet_CheckExact()
 static PyObject *
 set_checkexact(PyObject *self, PyObject *obj)
 {
@@ -15,6 +18,7 @@ set_checkexact(PyObject *self, PyObject *obj)
     RETURN_INT(PySet_CheckExact(obj));
 }
 
+// Test PyFrozenSet_Check()
 static PyObject *
 frozenset_check(PyObject *self, PyObject *obj)
 {
@@ -22,6 +26,7 @@ frozenset_check(PyObject *self, PyObject *obj)
     RETURN_INT(PyFrozenSet_Check(obj));
 }
 
+// Test PyFrozenSet_CheckExact()
 static PyObject *
 frozenset_checkexact(PyObject *self, PyObject *obj)
 {
@@ -29,6 +34,7 @@ frozenset_checkexact(PyObject *self, PyObject *obj)
     RETURN_INT(PyFrozenSet_CheckExact(obj));
 }
 
+// Test PyAnySet_Check()
 static PyObject *
 anyset_check(PyObject *self, PyObject *obj)
 {
@@ -36,6 +42,7 @@ anyset_check(PyObject *self, PyObject *obj)
     RETURN_INT(PyAnySet_Check(obj));
 }
 
+// Test PyAnySet_CheckExact()
 static PyObject *
 anyset_checkexact(PyObject *self, PyObject *obj)
 {
@@ -43,16 +50,19 @@ anyset_checkexact(PyObject *self, PyObject *obj)
     RETURN_INT(PyAnySet_CheckExact(obj));
 }
 
+// Test PySet_New()
 static PyObject *
 set_new(PyObject *self, PyObject *args)
 {
-    PyObject *iterable = NULL;
-    if (!PyArg_ParseTuple(args, "|O", &iterable)) {
+    PyObject *iterable;
+    if (!PyArg_ParseTuple(args, "O", &iterable)) {
         return NULL;
     }
+    NULLABLE(iterable);
     return PySet_New(iterable);
 }
 
+// Test PyFrozenSet_New()
 static PyObject *
 frozenset_new(PyObject *self, PyObject *args)
 {
@@ -63,6 +73,7 @@ frozenset_new(PyObject *self, PyObject *args)
     return PyFrozenSet_New(iterable);
 }
 
+// Test PySet_Size()
 static PyObject *
 set_size(PyObject *self, PyObject *obj)
 {
@@ -70,6 +81,7 @@ set_size(PyObject *self, PyObject *obj)
     RETURN_SIZE(PySet_Size(obj));
 }
 
+// Test PySet_Contains()
 static PyObject *
 set_contains(PyObject *self, PyObject *args)
 {
@@ -82,6 +94,7 @@ set_contains(PyObject *self, PyObject *args)
     RETURN_INT(PySet_Contains(obj, item));
 }
 
+// Test PySet_Add()
 static PyObject *
 set_add(PyObject *self, PyObject *args)
 {
@@ -94,6 +107,7 @@ set_add(PyObject *self, PyObject *args)
     RETURN_INT(PySet_Add(obj, item));
 }
 
+// Test PySet_Discard()
 static PyObject *
 set_discard(PyObject *self, PyObject *args)
 {
@@ -106,6 +120,7 @@ set_discard(PyObject *self, PyObject *args)
     RETURN_INT(PySet_Discard(obj, item));
 }
 
+// Test PySet_Pop()
 static PyObject *
 set_pop(PyObject *self, PyObject *obj)
 {
@@ -113,6 +128,7 @@ set_pop(PyObject *self, PyObject *obj)
     return PySet_Pop(obj);
 }
 
+// Test PySet_Clear()
 static PyObject *
 set_clear(PyObject *self, PyObject *obj)
 {
