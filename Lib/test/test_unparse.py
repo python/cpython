@@ -307,6 +307,11 @@ class UnparseTestCase(ASTTestCase):
             '''t"{'foo'!r}"''',
         )
 
+    def test_none_coalescing_operator(self):
+        self.check_ast_roundtrip("a ?? c")
+        self.check_ast_roundtrip("a or b.func() ?? c")
+        self.check_ast_roundtrip("(a if True else b.func()) ?? c ?? c")
+
     def test_strings(self):
         self.check_ast_roundtrip("u'foo'")
         self.check_ast_roundtrip("r'foo'")
@@ -334,6 +339,14 @@ class UnparseTestCase(ASTTestCase):
 
     def test_integer_parens(self):
         self.check_ast_roundtrip("3 .__abs__()")
+
+    def test_attribute_on_bool(self):
+        # gh-158237: True.real should not gain a space
+        self.check_src_roundtrip("x = True.real")
+        self.check_src_roundtrip("x = False.__class__")
+
+    def test_attribute_on_int_still_spaced(self):
+        self.check_src_roundtrip("x = 3 .__abs__()")
 
     def test_huge_float(self):
         self.check_ast_roundtrip("1e1000")
@@ -912,6 +925,12 @@ class CosmeticTestCase(ASTTestCase):
         self.check_ast_roundtrip("""f"{x:\\\\\\n}" """)
 
         self.check_ast_roundtrip("""f"{x:\\\\\\\\ }" """)
+
+    def test_braces_in_format_spec(self):
+        for prefix in "ft":
+            self.check_ast_roundtrip(prefix + r'"{value:\x7b>3}"')
+            self.check_ast_roundtrip(prefix + r'"{value:\x7d>3}"')
+        self.check_ast_roundtrip(r't"{value:\x7bwidth\x7d}"')
 
     def test_quote_in_format_spec(self):
         self.check_ast_roundtrip("""f"{x:'}" """)
