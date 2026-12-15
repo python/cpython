@@ -29,7 +29,7 @@ class CustomError(Exception):
 
 
 def tearDownModule():
-    asyncio.events._set_event_loop_policy(None)
+    asyncio.set_event_loop(None)
 
 
 def mock_socket_module():
@@ -280,6 +280,18 @@ class BaseEventLoopTests(test_utils.TestCase):
         finally:
             event.set()
 
+    def test_shutdown_default_executor_nan_timeout(self):
+        self.loop._process_events = mock.Mock()
+        executor = mock.Mock(spec=concurrent.futures.ThreadPoolExecutor)
+        self.loop._default_executor = executor
+        with self.assertRaisesRegex(ValueError, "NaN"):
+            self.loop.run_until_complete(
+                self.loop.shutdown_default_executor(timeout=float("nan")))
+        # The executor is left alone, and can still be shut down.
+        executor.shutdown.assert_not_called()
+        self.assertFalse(self.loop._executor_shutdown_called)
+        self.loop._default_executor = None
+
     def test_call_soon(self):
         def cb():
             pass
@@ -304,6 +316,8 @@ class BaseEventLoopTests(test_utils.TestCase):
         self.assertNotIn(h, self.loop._ready)
         with self.assertRaises(TypeError, msg="delay must not be None"):
             self.loop.call_later(None, cb)
+        with self.assertRaisesRegex(ValueError, "NaN"):
+            self.loop.call_later(float("nan"), cb)
 
     def test_call_later_negative_delays(self):
         calls = []
@@ -334,6 +348,9 @@ class BaseEventLoopTests(test_utils.TestCase):
         self.assertGreaterEqual(dt, delay - test_utils.CLOCK_RES)
         with self.assertRaises(TypeError, msg="when cannot be None"):
             self.loop.call_at(None, cb)
+        with self.assertRaisesRegex(ValueError, "NaN"):
+            self.loop.call_at(float("nan"), cb)
+        self.assertEqual(self.loop._scheduled, [])
 
     def check_thread(self, loop, debug):
         def cb():
@@ -918,6 +935,56 @@ class BaseEventLoopTests(test_utils.TestCase):
         self.loop.run_forever()
         self.assertTrue(func.called)
 
+    def test_run_until_complete_interrupted_after_done(self):
+        # gh-158406: an interrupt after the future is done must not stop
+        # the next run_until_complete() call early.
+        self.loop._process_events = mock.Mock()
+        for exc in (KeyboardInterrupt, SystemExit):
+            with self.subTest(exc=exc):
+                def interrupt():
+                    raise exc
+
+                async def main():
+                    self.loop.call_soon(interrupt)
+
+                with self.assertRaises(exc):
+                    self.loop.run_until_complete(main())
+                result = self.loop.run_until_complete(asyncio.sleep(0, "ret"))
+                self.assertEqual(result, "ret")
+
+    def test_run_until_complete_stopped_after_done(self):
+        # gh-158406: stop() in the iteration in which the future is done
+        # must not stop the next run_until_complete() call early.
+        async def main():
+            self.loop.stop()
+            return 1
+
+        self.loop._process_events = mock.Mock()
+        self.assertEqual(self.loop.run_until_complete(main()), 1)
+        result = self.loop.run_until_complete(asyncio.sleep(0, "ret"))
+        self.assertEqual(result, "ret")
+
+    def test_run_forever_after_interrupted_run_until_complete(self):
+        # gh-158406: an interrupt after the future is done must not stop
+        # a later run_forever() call early.
+        def interrupt():
+            raise KeyboardInterrupt
+
+        async def main():
+            self.loop.call_soon(interrupt)
+
+        self.loop._process_events = mock.Mock()
+        with self.assertRaises(KeyboardInterrupt):
+            self.loop.run_until_complete(main())
+
+        def func():
+            self.loop.stop()
+            func.called = True
+        func.called = False
+        self.loop.call_soon(self.loop.call_soon, func)
+        self.loop.run_forever()
+        self.assertTrue(func.called)
+
     def test_single_selecter_event_callback_after_stopping(self):
         # Python issue #25593: A stopped event loop may cause event callbacks
         # to run more than once.
@@ -1042,6 +1109,60 @@ class BaseEventLoopTests(test_utils.TestCase):
         asyncio.create_task(iter_one())
         return status
 
+    def test_shutdown_asyncgens_reports_base_exceptions(self):
+        # gh-150866: shutdown_asyncgens silently swallowed exceptions that
+        # don't inherit from Exception raised during aclose() because the
+        # check was isinstance(result, Exception), but CancelledError inherits
+        # from BaseException.
+        self.loop._process_events = mock.Mock()
+        self.loop._write_to_self = mock.Mock()
+
+        class MyBaseException(BaseException):
+            pass
+
+        async def agen_cancel():
+            try:
+                yield 1
+            finally:
+                raise asyncio.CancelledError("agen got cancelled during cleanup")
+
+        async def agen_base():
+            try:
+                yield 1
+            finally:
+                raise MyBaseException("base exc during cleanup")
+
+        async def agen_value_error():
+            try:
+                yield 1
+            finally:
+                raise ValueError("agen failed during cleanup")
+
+        caught = []
+
+        def handler(loop, context):
+            caught.append(context['exception'])
+
+        async def main():
+            loop = asyncio.get_running_loop()
+            loop.set_exception_handler(handler)
+
+            g1 = agen_cancel()
+            g2 = agen_base()
+            g3 = agen_value_error()
+            await g1.__anext__()
+            await g2.__anext__()
+            await g3.__anext__()
+
+            await loop.shutdown_asyncgens()
+
+        self.loop.run_until_complete(main())
+        self.assertEqual(len(caught), 3)
+        self.assertEqual(
+            {type(exc) for exc in caught},
+            {asyncio.CancelledError, MyBaseException, ValueError},
+        )
+
     def test_asyncgen_finalization_by_gc(self):
         # Async generators should be finalized when garbage collected.
         self.loop._process_events = mock.Mock()
@@ -1092,7 +1213,11 @@ class BaseEventLoopTests(test_utils.TestCase):
                 await asyncio.sleep(1)
             sock.connect(address)
 
-        loop = asyncio.new_event_loop()
+        # gh-151540: use a selector event loop instead of the platform
+        # default; the Windows proactor loop would register the mocked
+        # socket with a real IOCP handle instead of the mocked
+        # _add_reader/_add_writer below.
+        loop = asyncio.SelectorEventLoop()
         loop._add_writer = mock.Mock()
         loop._add_writer = mock.Mock()
         loop._add_reader = mock.Mock()
@@ -1109,6 +1234,16 @@ class BaseEventLoopTests(test_utils.TestCase):
             test_utils.run_briefly(loop)  # allow transport to close
             loop.close()
 
+    def test_create_connection_happy_eyeballs_nan_delay(self):
+        self.loop._process_events = mock.Mock()
+        self.loop.getaddrinfo = mock.Mock()
+        coro = self.loop.create_connection(
+            asyncio.Protocol, 'example.com', 80,
+            happy_eyeballs_delay=float("nan"))
+        with self.assertRaisesRegex(ValueError, "NaN"):
+            self.loop.run_until_complete(coro)
+        self.loop.getaddrinfo.assert_not_called()
+
     @patch_socket
     def test_create_connection_happy_eyeballs_ipv4_only(self, m_socket):
 
@@ -1124,7 +1259,8 @@ class BaseEventLoopTests(test_utils.TestCase):
                 await asyncio.sleep(1)
             sock.connect(address)
 
-        loop = asyncio.new_event_loop()
+        # gh-151540: see test_create_connection_happy_eyeballs above.
+        loop = asyncio.SelectorEventLoop()
         loop._add_writer = mock.Mock()
         loop._add_writer = mock.Mock()
         loop._add_reader = mock.Mock()
@@ -1281,6 +1417,47 @@ class BaseEventLoopWithSelectorTests(test_utils.TestCase):
             with self.assertRaises(asyncio.TimeoutError):
                 self.loop.run_until_complete(coro)
             self.assertTrue(sock.close.called)
+
+    def test_create_connection_sock_transport_error_closes_sock(self):
+        # gh-153133: a user-provided socket is closed if the transport is
+        # never created.
+        sock = mock.Mock()
+        sock.type = socket.SOCK_STREAM
+
+        def factory():
+            raise ZeroDivisionError
+
+        coro = self.loop.create_connection(factory, sock=sock)
+        with self.assertRaises(ZeroDivisionError):
+            self.loop.run_until_complete(coro)
+        self.assertTrue(sock.close.called)
+
+    @patch_socket
+    def test_create_connection_transport_error_closes_sock(self, m_socket):
+        # gh-153133: an internally created socket is closed if the transport
+        # is never created.
+        sock = mock.Mock()
+        m_socket.socket.return_value = sock
+
+        def getaddrinfo(*args, **kw):
+            fut = self.loop.create_future()
+            addr = (socket.AF_INET, socket.SOCK_STREAM, 0, '',
+                    ('127.0.0.1', 80))
+            fut.set_result([addr])
+            return fut
+        self.loop.getaddrinfo = getaddrinfo
+
+        async def sock_connect(sock, address):
+            return None
+
+        def factory():
+            raise ZeroDivisionError
+
+        with mock.patch.object(self.loop, 'sock_connect', sock_connect):
+            coro = self.loop.create_connection(factory, '127.0.0.1', 80)
+            with self.assertRaises(ZeroDivisionError):
+                self.loop.run_until_complete(coro)
+        self.assertTrue(sock.close.called)
 
     @patch_socket
     def test_create_connection_happy_eyeballs_empty_exceptions(self, m_socket):
@@ -1681,8 +1858,8 @@ class BaseEventLoopWithSelectorTests(test_utils.TestCase):
 
         self.loop._make_ssl_transport.side_effect = mock_make_ssl_transport
         ANY = mock.ANY
-        handshake_timeout = object()
-        shutdown_timeout = object()
+        handshake_timeout = 11.0
+        shutdown_timeout = 22.0
         # First try the default server_hostname.
         self.loop._make_ssl_transport.reset_mock()
         coro = self.loop.create_connection(
@@ -1759,6 +1936,39 @@ class BaseEventLoopWithSelectorTests(test_utils.TestCase):
                 ValueError,
                 'ssl_handshake_timeout is only meaningful with ssl'):
             self.loop.run_until_complete(coro)
+
+    def check_ssl_timeouts_rejected(self, connect):
+        # A timeout that isn't positive, NaN included, is rejected before
+        # any connection is made, not when the TLS handshake starts.
+        self.loop._process_events = mock.Mock()
+        for name in ('ssl_handshake_timeout', 'ssl_shutdown_timeout'):
+            for timeout in (0, -1, float('nan')):
+                with self.subTest(name=name, timeout=timeout):
+                    with self.assertRaisesRegex(
+                            ValueError, f'{name} should be a positive number'):
+                        self.loop.run_until_complete(
+                            connect(**{name: timeout}))
+
+    def test_create_connection_ssl_timeout_not_positive(self):
+        self.loop.getaddrinfo = mock.Mock()
+        self.check_ssl_timeouts_rejected(
+            lambda **kw: self.loop.create_connection(
+                MyProto, 'example.com', 443, ssl=True, **kw))
+        self.loop.getaddrinfo.assert_not_called()
+
+    def test_create_server_ssl_timeout_not_positive(self):
+        self.loop.getaddrinfo = mock.Mock()
+        self.check_ssl_timeouts_rejected(
+            lambda **kw: self.loop.create_server(
+                MyProto, 'example.com', 443, ssl=mock.Mock(), **kw))
+        self.loop.getaddrinfo.assert_not_called()
+
+    def test_connect_accepted_socket_ssl_timeout_not_positive(self):
+        sock = mock.Mock(type=socket.SOCK_STREAM)
+        self.check_ssl_timeouts_rejected(
+            lambda **kw: self.loop.connect_accepted_socket(
+                MyProto, sock, ssl=mock.Mock(), **kw))
+        sock.setblocking.assert_not_called()
 
     def test_create_server_empty_host(self):
         # if host is empty string use None instead
@@ -1940,6 +2150,43 @@ class BaseEventLoopWithSelectorTests(test_utils.TestCase):
         transport.close()
         self.loop.run_until_complete(protocol.done)
         self.assertEqual('CLOSED', protocol.state)
+
+    def test_create_datagram_endpoint_transport_error_closes_sock(self):
+        # gh-156400: the socket is closed if the transport is never created.
+        sock = mock.Mock()
+        sock.type = socket.SOCK_DGRAM
+
+        def factory():
+            raise ZeroDivisionError
+
+        coro = self.loop.create_datagram_endpoint(factory, sock=sock)
+        with self.assertRaises(ZeroDivisionError):
+            self.loop.run_until_complete(coro)
+        self.assertTrue(sock.close.called)
+
+    def test_connect_read_pipe_transport_error_closes_pipe(self):
+        # gh-156400: the pipe is closed if the transport is never created.
+        pipe = mock.Mock()
+
+        def factory():
+            raise ZeroDivisionError
+
+        coro = self.loop.connect_read_pipe(factory, pipe)
+        with self.assertRaises(ZeroDivisionError):
+            self.loop.run_until_complete(coro)
+        self.assertTrue(pipe.close.called)
+
+    def test_connect_write_pipe_transport_error_closes_pipe(self):
+        # gh-156400: the pipe is closed if the transport is never created.
+        pipe = mock.Mock()
+
+        def factory():
+            raise ZeroDivisionError
+
+        coro = self.loop.connect_write_pipe(factory, pipe)
+        with self.assertRaises(ZeroDivisionError):
+            self.loop.run_until_complete(coro)
+        self.assertTrue(pipe.close.called)
 
     @unittest.skipUnless(hasattr(socket, 'AF_UNIX'), 'No UNIX Sockets')
     def test_create_datagram_endpoint_sock_unix(self):
@@ -2379,6 +2626,17 @@ class TestSelectorUtils(test_utils.TestCase):
         with sock:
             sock.setblocking(False)
             self.check_set_nodelay(sock)
+
+    @unittest.skipUnless(hasattr(socket, 'TCP_NODELAY'),
+                         'need socket.TCP_NODELAY')
+    def test_set_nodelay_error(self):
+        # gh-161076: a failing setsockopt() must not break transport creation.
+        sock = mock.Mock(family=socket.AF_INET, type=socket.SOCK_STREAM,
+                         proto=socket.IPPROTO_TCP)
+        sock.setsockopt.side_effect = OSError(errno.EINVAL, 'Invalid argument')
+        base_events._set_nodelay(sock)
+        sock.setsockopt.assert_called_once_with(
+            socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
 
 
 

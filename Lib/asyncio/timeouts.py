@@ -1,4 +1,5 @@
 import enum
+import math
 
 from types import TracebackType
 
@@ -36,6 +37,8 @@ class Timeout:
         - If `when < loop.time()`, the timeout will trigger on the next
           iteration of the event loop.
         """
+        if when is not None and math.isnan(when):
+            raise ValueError("deadline cannot be NaN")
         self._state = _State.CREATED
 
         self._timeout_handler: events.TimerHandle | None = None
@@ -54,6 +57,8 @@ class Timeout:
             raise RuntimeError(
                 f"Cannot change state of {self._state.value} Timeout",
             )
+        if when is not None and math.isnan(when):
+            raise ValueError("deadline cannot be NaN")
 
         self._when = when
 
@@ -115,7 +120,7 @@ class Timeout:
                     raise TimeoutError from exc_val
                 elif exc_val is not None:
                     self._insert_timeout_error(exc_val)
-                    if isinstance(exc_val, ExceptionGroup):
+                    if isinstance(exc_val, BaseExceptionGroup):
                         for exc in exc_val.exceptions:
                             self._insert_timeout_error(exc)
         elif self._state is _State.ENTERED:
