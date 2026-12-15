@@ -1,0 +1,4 @@
+Fix :meth:`traceback.TracebackException.format` changing the type of the
+:attr:`~traceback.TracebackException.lineno` and
+:attr:`~traceback.TracebackException.end_lineno` attributes from :class:`str`
+to :class:`int` when it suggests a keyword for a :exc:`SyntaxError`.

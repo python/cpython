@@ -1871,6 +1871,18 @@ print(
         self.assertIn("Perhaps you forgot a comma", stderr_text)
         self.assertNotIn("Did you mean", stderr_text)
 
+    def test_keyword_suggestion_keeps_lineno_type(self):
+        # gh-162296: format() must not turn lineno and end_lineno
+        # from str into int when it finds a keyword suggestion.
+        try:
+            compile("whille True:\n    pass\n", "<string>", "exec")
+        except SyntaxError as exc:
+            te = traceback.TracebackException.from_exception(exc)
+        self.assertEqual((te.lineno, te.end_lineno), ("1", "1"))
+        output = "".join(te.format_exception_only())
+        self.assertIn("Did you mean 'while'?", output)
+        self.assertEqual((te.lineno, te.end_lineno), ("1", "1"))
+
 @requires_debug_ranges()
 @force_not_colorized_test_class
 class PurePythonTracebackErrorCaretTests(
