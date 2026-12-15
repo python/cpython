@@ -837,23 +837,30 @@ class TestSysConfig(unittest.TestCase, VirtualEnvironmentMixin):
         })
 
     @unittest.skipUnless(os.name == 'posix', 'requires build-time data')
+    @skip_unless_symlink
     @requires_subprocess()
     def test_relocate_vars_other_installation(self):
-        # Data loaded from another directory, as cross-compilation tools do.
+        # Data loaded from another directory, as cross-compilation tools do,
+        # alone or with the rest of that installation's standard library.
         data = {'RELOCATABLE': 'yes', 'prefix': '/old', 'exec_prefix': '/old',
                 'LIBDIR': '/old/lib'}
         code = 'import sysconfig; print(sysconfig.get_config_var("LIBDIR"))'
         with temp_dir() as tmpdir:
-            data_file = os.path.join(tmpdir, '_sysconfigdata_other.py')
-            with open(data_file, 'w') as f:
+            name = sysconfig._get_default_sysconfigdata_name()
+            with open(os.path.join(tmpdir, f'{name}.py'), 'w') as f:
                 f.write(f'build_time_vars = {data!r}\n')
-            env = os.environ | {
-                '_PYTHON_SYSCONFIGDATA_PATH': tmpdir,
-                '_PYTHON_SYSCONFIGDATA_NAME': '_sysconfigdata_other',
-            }
-            out = subprocess.check_output([sys.executable, '-c', code],
-                                          env=env, text=True)
-        self.assertEqual(out.strip(), '/old/lib')
+            os.symlink(os.path.dirname(sysconfig.__file__),
+                       os.path.join(tmpdir, 'sysconfig'))
+            for env in (
+                {'_PYTHON_SYSCONFIGDATA_PATH': tmpdir},
+                {'_PYTHON_SYSCONFIGDATA_PATH': '', 'PYTHONPATH': tmpdir},
+            ):
+                env['_PYTHON_SYSCONFIGDATA_NAME'] = name
+                with self.subTest(env=env):
+                    out = subprocess.check_output(
+                        [sys.executable, '-c', code],
+                        env=os.environ | env, text=True)
+                    self.assertEqual(out.strip(), '/old/lib')
 
     @unittest.skipIf(get_config_var('RELOCATABLE') != 'yes',
                      'requires --enable-relocatable')
