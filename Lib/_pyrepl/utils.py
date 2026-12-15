@@ -93,6 +93,14 @@ def _ascii_control_repr(c: str) -> str | None:
     return None
 
 
+# Prepended concatenation marks (e.g. U+06DD ARABIC END OF AYAH) are
+# format characters (Cf) that are displayed with a visible glyph.
+_PREPENDED_CONCATENATION_MARKS = frozenset(
+    "\u0600\u0601\u0602\u0603\u0604\u0605\u06dd\u070f"
+    "\u0890\u0891\u08e2\U000110bd\U000110cd"
+)
+
+
 @functools.cache
 def str_width(c: str) -> int:
     if ord(c) < 128:
@@ -101,7 +109,8 @@ def str_width(c: str) -> int:
     if unicodedata.combining(c):
         return 0
     category = unicodedata.category(c)
-    if category == "Cf" and c != "\u00ad":
+    if (category == "Cf" and c != "\u00ad"
+            and c not in _PREPENDED_CONCATENATION_MARKS):
         return 0
     w = unicodedata.east_asian_width(c)
     if w in ("N", "Na", "H", "A"):
