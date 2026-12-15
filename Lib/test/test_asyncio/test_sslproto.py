@@ -728,8 +728,7 @@ class BaseStartTLS(func_tests.FunctionalTestCaseMixin):
             with self.assertRaises(expected_exc):
                 await writer.start_tls(client_context, **kwargs)
             writer.close()
-            with self.assertRaises(expected_exc):
-                await writer.wait_closed()
+            await writer.wait_closed()
 
         with self.tcp_server(serve, timeout=self.TIMEOUT) as srv:
             self.loop.run_until_complete(

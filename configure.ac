@@ -4021,7 +4021,7 @@ then
 		 then CCSHARED="-fPIC";
 		 else CCSHARED="+z";
 		 fi;;
-	Linux*|GNU*) CCSHARED="-fPIC";;
+	Linux*|GNU*|QNX*) CCSHARED="-fPIC";;
 	Emscripten*|WASI*)
 		AS_VAR_IF([enable_wasm_dynamic_linking], [yes], [
 			CCSHARED="-fPIC"
@@ -5076,6 +5076,13 @@ for db in $with_dbmliborder; do
       if test "$have_gdbm_compat" = yes; then
         DBM_CFLAGS="-DUSE_GDBM_COMPAT"
         DBM_LIBS="-lgdbm_compat $GDBM_LIBS"
+        have_dbm=yes
+        break
+      elif test "$ac_cv_ndbm_h_is_gdbm" = yes && test "$have_ndbm" = yes; then
+        dnl Some systems install gdbm's ndbm interface as <ndbm.h> and ship
+        dnl neither <gdbm/ndbm.h> nor <gdbm-ndbm.h>.
+        DBM_CFLAGS="-DUSE_NDBM"
+        DBM_LIBS="$dbm_ndbm $GDBM_LIBS"
         have_dbm=yes
         break
       fi
@@ -8733,7 +8740,8 @@ PY_STDLIB_MOD_SIMPLE([time], [], [$TIMEMODULE_LIB])
 
 dnl always enabled extension modules
 PY_STDLIB_MOD_SIMPLE([array])
-PY_STDLIB_MOD_SIMPLE([_math_integer])
+dnl math.integer, a submodule of the math extension package
+PY_STDLIB_MOD_SIMPLE([math_integer])
 PY_STDLIB_MOD_SIMPLE([_asyncio])
 PY_STDLIB_MOD_SIMPLE([_bisect])
 PY_STDLIB_MOD_SIMPLE([_csv])
