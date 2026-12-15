@@ -1230,9 +1230,19 @@ class ParseArgsCodeGen:
             else:
                 nargs = f"Py_MIN(nargs, {self.max_pos})" if self.max_pos else "0"
 
-            if self.func.vectorcall:
-                self.flags = "METH_FASTCALL|METH_KEYWORDS"
-                self.parser_prototype = PARSER_PROTOTYPE_FASTCALL_KEYWORDS
+            if self.func.vectorcall or self.func.tp_vectorcall:
+                if self.func.tp_vectorcall:
+                    # The __new__ / __init__ helper also gets a dict of
+                    # keyword arguments from the slot.
+                    self.flags = "METH_VARARGS|METH_KEYWORDS"
+                    self.parser_prototype = PARSER_PROTOTYPE_KEYWORD_HELPER
+                    nkw = 'nkw'
+                    kwargs = 'kwargs'
+                else:
+                    self.flags = "METH_FASTCALL|METH_KEYWORDS"
+                    self.parser_prototype = PARSER_PROTOTYPE_FASTCALL_KEYWORDS
+                    nkw = '(kwnames ? PyTuple_GET_SIZE(kwnames) : 0)'
+                    kwargs = 'NULL'
                 self.declarations = declare_parser(self.func, codegen=self.codegen)
                 self.declarations += "\nPyObject *argsbuf[%s];" % (len(self.converters) or 1)
                 if self.varpos:
@@ -1243,23 +1253,8 @@ class ParseArgsCodeGen:
                     argsname = 'args'
                     argname_fmt = 'args[%d]'
                 if has_optional_kw:
-                    self.declarations += "\nPy_ssize_t noptargs = %s + (kwnames ? PyTuple_GET_SIZE(kwnames) : 0) - %d;" % (nargs, self.min_pos + self.min_kw_only)
-                unpack_args = 'args, nargs, NULL, kwnames'
-            elif self.func.tp_vectorcall:
-                # Emit parsing body as a helper that both the slot and the
-                # vectorcall call.
-                self.flags = "METH_VARARGS|METH_KEYWORDS"
-                self.parser_prototype = PARSER_PROTOTYPE_KEYWORD_HELPER
-                argsname = 'fastargs'
-                argname_fmt = 'fastargs[%d]'
-                self.declarations = declare_parser(self.func, codegen=self.codegen)
-                self.declarations += "\nPyObject *argsbuf[%s];" % (len(self.converters) or 1)
-                self.declarations += "\nPyObject * const *fastargs;"
-                if has_optional_kw:
-                    self.declarations += (
-                        "\nPy_ssize_t noptargs = %s + nkw - %d;"
-                        % (nargs, self.min_pos + self.min_kw_only))
-                unpack_args = 'args, nargs, kwargs, kwnames'
+                    self.declarations += "\nPy_ssize_t noptargs = %s + %s - %d;" % (nargs, nkw, self.min_pos + self.min_kw_only)
+                unpack_args = f'args, nargs, {kwargs}, kwnames'
             else:
                 # positional-or-keyword arguments
                 self.flags = "METH_VARARGS|METH_KEYWORDS"
