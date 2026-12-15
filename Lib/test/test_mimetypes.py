@@ -274,6 +274,27 @@ class MimeTypesModuleTestCase(unittest.TestCase):
         mimetypes.init(use_system_defaults=False)
         self.assertEqual(guess_file_type("file.test2")[0], None)
 
+    def test_init_files_without_system_defaults(self):
+        guess_file_type = mimetypes.guess_file_type
+        mimetypes.knownfiles = [support.findfile("mime.types2")]
+        self.addCleanup(mimetypes.knownfiles.clear)
+
+        with os_helper.temp_dir() as directory:
+            filename = os.path.join(directory, "sample.mimetype")
+            with open(filename, "w", encoding="utf-8") as f:
+                f.write("x-application/x-unittest pyunit\n")
+
+            mimetypes.init([filename], use_system_defaults=False)
+            self.assertEqual(guess_file_type("file.pyunit")[0],
+                             "x-application/x-unittest")
+            self.assertEqual(guess_file_type("file.test2")[0], None)
+
+            mimetypes._db = None
+            mimetypes.init([filename])
+            self.assertEqual(guess_file_type("file.pyunit")[0],
+                             "x-application/x-unittest")
+            self.assertEqual(guess_file_type("file.test2")[0], "testing/test2")
+
     @unittest.skipIf(sys.platform == "win32", "non-Windows only")
     def test_default_knownfiles(self):
         self.assertIn("/etc/mime.types", knownfiles)
