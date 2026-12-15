@@ -135,6 +135,11 @@ asynchronous generators and the default executor are shut down, the I/O
 thread is joined, and the loop is closed.  Only then is *done_callback*
 invoked.
 
+If guest code raises :exc:`SystemExit` or :exc:`KeyboardInterrupt`, the
+exception propagates to the host from the callable that the host is running.
+If the host loop goes on, the run then finishes as described above: the main
+task is cancelled if it is not done, and *done_callback* is called.
+
 If the interpreter exits while a guest run is unfinished, the run is
 abandoned: the I/O thread is woken and joined so that interpreter
 shutdown does not hang, pending tasks are not cancelled, and

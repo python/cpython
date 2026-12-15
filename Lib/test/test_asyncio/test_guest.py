@@ -181,6 +181,47 @@ class TestGuestRun(GuestTestCase):
             task.result()
         self.assertEqual(str(cm.exception), "boom")
 
+    def test_interrupt_finishes_run(self):
+        # SystemExit and KeyboardInterrupt propagate to the host, and if
+        # its loop goes on, the run is still cleaned up and finished.
+        async def background(cleaned_up):
+            try:
+                await asyncio.sleep(3600)
+            finally:
+                cleaned_up.append(True)
+
+        def interrupt(exc_type):
+            raise exc_type
+
+        async def coro(exc_type, in_main_task, cleaned_up):
+            task = asyncio.create_task(background(cleaned_up))
+            await asyncio.sleep(0)
+            if in_main_task:
+                raise exc_type
+            asyncio.get_running_loop().call_soon(interrupt, exc_type)
+            await task
+
+        for exc_type in SystemExit, KeyboardInterrupt:
+            for in_main_task in True, False:
+                with self.subTest(exc_type=exc_type,
+                                  in_main_task=in_main_task):
+                    cleaned_up = []
+                    host = MockHost()
+                    task = asyncio.start_guest_run(
+                        coro, exc_type, in_main_task, cleaned_up,
+                        run_sync_soon_threadsafe=host.run_sync_soon_threadsafe,
+                        done_callback=host.done_callback,
+                    )
+                    with self.assertRaises(exc_type):
+                        host.run()
+                    self.assertIs(host.run(), task)
+                    self.assertEqual(cleaned_up, [True])
+                    self.assertTrue(task.get_loop().is_closed())
+                    if in_main_task:
+                        self.assertIsInstance(task.exception(), exc_type)
+                    else:
+                        self.assertTrue(task.cancelled())
+
     # -- cancellation --------------------------------------------------
 
     def test_cancel_from_host(self):

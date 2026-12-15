@@ -235,6 +235,11 @@ def start_guest_run(async_fn, *args,
     RuntimeError.  The host may forward signals into the loop with
     loop.call_soon_threadsafe().
 
+    If guest code raises SystemExit or KeyboardInterrupt, it propagates
+    to the host from the callable that the host is running.  If the host
+    loop goes on, the run then finishes as usual: the main task is
+    cancelled if it is not done, and done_callback is called.
+
     If the interpreter exits while the run is unfinished, the run is
     abandoned: the I/O thread is woken and joined, pending tasks are not
     cancelled, and done_callback is not called.
@@ -276,7 +281,7 @@ def start_guest_run(async_fn, *args,
     def _leave_guest(host):
         # Keep changes made by guest callbacks, e.g. by loop.set_debug().
         # If entering was interrupted, what is kept may be the host's
-        # state, but then the batch raises, and the run is abandoned.
+        # state, but then the batch raises, and the run is finished.
         nonlocal guest_state
         loop._guest_code_running = False
         guest_state = _get_thread_state()
@@ -398,11 +403,14 @@ def start_guest_run(async_fn, *args,
             timeout = loop._poll_timeout()
             deadline = None if timeout is None else loop.time() + timeout
         except BaseException:
-            # Internal loop failure (user callback exceptions are routed
-            # to the exception handler by Handle._run).  Unblock the I/O
-            # thread so it can exit and be joined.
+            # SystemExit or KeyboardInterrupt from guest code, or an
+            # internal loop failure (Handle._run() routes other exceptions
+            # to the exception handler).  It propagates to the host, whose
+            # loop may go on (Tkinter's does on KeyboardInterrupt), so
+            # schedule the final cleanup and done_callback first.
             shutdown.set()
             wakeup.release()
+            run_sync_soon_threadsafe(partial(_finish, main_task))
             raise
         finally:
             _leave_guest(host)
