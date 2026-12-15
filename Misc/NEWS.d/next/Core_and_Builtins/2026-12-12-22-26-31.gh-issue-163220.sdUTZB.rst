@@ -1,0 +1,3 @@
+Improve the performance of closures, and of class and static methods, when
+they are called from several threads at once on the
+:term:`free-threaded build`.
