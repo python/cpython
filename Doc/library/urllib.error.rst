@@ -67,6 +67,12 @@ raised by :mod:`urllib.request`.  The base exception class is :exc:`URLError`.
 
       A file-like object where the HTTP error body can be read from.
 
+   .. method:: close()
+
+      Close the underlying file-like object :attr:`fp` and release any
+      associated resources (such as temporary files) to avoid a
+      :exc:`ResourceWarning`.
+
 .. exception:: ContentTooShortError(msg, content)
 
    This exception is raised when the :func:`~urllib.request.urlretrieve`
