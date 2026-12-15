@@ -1348,8 +1348,9 @@ PyObject_GetAttr(PyObject *v, PyObject *name)
 }
 
 /* Like PyObject_GetAttr but returns a _PyStackRef.
-   For types (tp_getattro == _Py_type_getattro), this can return
-   a deferred reference to reduce reference count contention. */
+   For types (tp_getattro == _Py_type_getattro) and for instances using
+   PyObject_GenericGetAttr, this can return a deferred reference to reduce
+   reference count contention. */
 _PyStackRef
 _PyObject_GetAttrStackRef(PyObject *v, PyObject *name)
 {
@@ -1364,6 +1365,16 @@ _PyObject_GetAttrStackRef(PyObject *v, PyObject *name)
     /* Fast path for types - can return deferred references */
     if (tp->tp_getattro == _Py_type_getattro) {
         _PyStackRef result = _Py_type_getattro_stackref((PyTypeObject *)v, name, NULL);
+        if (PyStackRef_IsNull(result)) {
+            _PyObject_SetAttributeErrorContext(v, name);
+        }
+        return result;
+    }
+
+    /* Fast path for instances using PyObject_GenericGetAttr - can return
+       deferred references for class attributes */
+    if (tp->tp_getattro == PyObject_GenericGetAttr) {
+        _PyStackRef result = _PyObject_GenericGetAttrWithDictStackRef(v, name, NULL, 0);
         if (PyStackRef_IsNull(result)) {
             _PyObject_SetAttributeErrorContext(v, name);
         }
@@ -1890,9 +1901,12 @@ _PyObject_GetMethodStackRef(PyThreadState *ts, _PyStackRef *self,
 
 /* Generic GetAttr functions - put these in your tp_[gs]etattro slot. */
 
-PyObject *
-_PyObject_GenericGetAttrWithDict(PyObject *obj, PyObject *name,
-                                 PyObject *dict, int suppress)
+/* Like _PyObject_GenericGetAttrWithDict but returns a _PyStackRef.
+   A class attribute without __get__ is returned as found in the type cache,
+   so it can be a deferred reference in the free-threaded build. */
+_PyStackRef
+_PyObject_GenericGetAttrWithDictStackRef(PyObject *obj, PyObject *name,
+                                         PyObject *dict, int suppress)
 {
     /* Make sure the logic of _PyObject_GetMethod is in sync with
        this method.
@@ -1909,12 +1923,12 @@ _PyObject_GenericGetAttrWithDict(PyObject *obj, PyObject *name,
         PyErr_Format(PyExc_TypeError,
                      "attribute name must be string, not '%.200s'",
                      Py_TYPE(name)->tp_name);
-        return NULL;
+        return PyStackRef_NULL;
     }
 
     if (!_PyType_IsReady(tp)) {
         if (PyType_Ready(tp) < 0)
-            return NULL;
+            return PyStackRef_NULL;
     }
 
     Py_INCREF(name);
@@ -2008,9 +2022,10 @@ _PyObject_GenericGetAttrWithDict(PyObject *obj, PyObject *name,
     }
 
     if (descr != NULL) {
-        res = PyStackRef_AsPyObjectSteal(cref.ref);
-        cref.ref = PyStackRef_NULL;
-        goto done;
+        /* Return the class attribute without converting it to a new
+           reference: it stays deferred if it is deferred. */
+        Py_DECREF(name);
+        return _PyThreadState_PopCStackRefSteal(tstate, &cref);
     }
 
     if (!suppress) {
@@ -2023,7 +2038,21 @@ _PyObject_GenericGetAttrWithDict(PyObject *obj, PyObject *name,
   done:
     _PyThreadState_PopCStackRef(tstate, &cref);
     Py_DECREF(name);
-    return res;
+    if (res == NULL) {
+        return PyStackRef_NULL;
+    }
+    return PyStackRef_FromPyObjectSteal(res);
+}
+
+PyObject *
+_PyObject_GenericGetAttrWithDict(PyObject *obj, PyObject *name,
+                                 PyObject *dict, int suppress)
+{
+    _PyStackRef ref = _PyObject_GenericGetAttrWithDictStackRef(obj, name, dict, suppress);
+    if (PyStackRef_IsNull(ref)) {
+        return NULL;
+    }
+    return PyStackRef_AsPyObjectSteal(ref);
 }
 
 PyObject *

@@ -990,6 +990,12 @@ specialize_instance_load_attr(PyObject* owner, _Py_CODEUNIT* instr, PyObject* na
     DescriptorClassification kind = analyze_descriptor_load(type, name, &descr, &tp_version);
     uint32_t shared_keys_version = 0;
     bool shadow = instance_has_key(owner, name, &shared_keys_version);
+#ifdef Py_GIL_DISABLED
+    // A class attribute shadowed by the instance dict is not loaded here.
+    if (descr != NULL && !shadow) {
+        maybe_enable_deferred_ref_count(descr);
+    }
+#endif
     int result = do_specialize_instance_load_attr(owner, instr, name, shadow, shared_keys_version, kind, descr, tp_version);
     Py_XDECREF(descr);
     return result;
@@ -1198,6 +1204,11 @@ specialize_class_load_attr(PyObject *owner, _Py_CODEUNIT *instr,
     DescriptorClassification kind = 0;
     unsigned int tp_version = 0;
     kind = analyze_descriptor_load(cls, name, &descr, &tp_version);
+#ifdef Py_GIL_DISABLED
+    if (descr != NULL) {
+        maybe_enable_deferred_ref_count(descr);
+    }
+#endif
     if (tp_version == 0) {
         SPECIALIZATION_FAIL(LOAD_ATTR, SPEC_FAIL_OUT_OF_VERSIONS);
         Py_XDECREF(descr);
@@ -1217,9 +1228,6 @@ specialize_class_load_attr(PyObject *owner, _Py_CODEUNIT *instr,
             // special case for enums which has Py_TYPE(descr) == cls
             // so guarding on type version is sufficient
             if (Py_TYPE(descr) != cls) {
-#ifdef Py_GIL_DISABLED
-                maybe_enable_deferred_ref_count(descr);
-#endif
                 SPECIALIZATION_FAIL(LOAD_ATTR, SPEC_FAIL_ATTR_MUTABLE_CLASS);
                 Py_XDECREF(descr);
                 return -1;
@@ -1232,9 +1240,6 @@ specialize_class_load_attr(PyObject *owner, _Py_CODEUNIT *instr,
             _Py_FALLTHROUGH;
         case METHOD:
         case NON_DESCRIPTOR:
-#ifdef Py_GIL_DISABLED
-            maybe_enable_deferred_ref_count(descr);
-#endif
             write_ptr(cache->descr, descr);
             if (metaclass_check) {
                 write_u32(cache->keys_version, tp_version);

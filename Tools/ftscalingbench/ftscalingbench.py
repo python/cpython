@@ -352,6 +352,18 @@ def class_attribute():
         obj.attr
 
 
+class MyClassWithSharedAttrViaInstance:
+    attr = MyObject()
+
+@register_benchmark
+def instance_class_attribute():
+    obj = MyClassWithSharedAttrViaInstance()
+    for _ in range(1000 * WORK_SCALE):
+        obj.attr
+        obj.attr
+        obj.attr
+
+
 def bench_one_thread(func):
     t0 = time.perf_counter_ns()
     func()
