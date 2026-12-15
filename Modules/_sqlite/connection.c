@@ -640,6 +640,9 @@ blobopen_impl(pysqlite_Connection *self, const char *table, const char *col,
     if (!pysqlite_check_thread(self) || !pysqlite_check_connection(self)) {
         return NULL;
     }
+    if (_pysqlite_drop_unused_blob_references(self) < 0) {
+        return NULL;
+    }
 
     int rc;
     sqlite3_blob *blob;
@@ -677,10 +680,6 @@ blobopen_impl(pysqlite_Connection *self, const char *table, const char *col,
     rc = PyList_Append(self->blobs, weakref);
     Py_DECREF(weakref);
     if (rc < 0) {
-        goto error;
-    }
-
-    if (_pysqlite_drop_unused_blob_references(self) < 0) {
         goto error;
     }
 
