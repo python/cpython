@@ -456,8 +456,7 @@ The :mod:`!pickle` module exports three classes, :class:`Pickler`,
       functions.
 
       Subclasses may override this to gain control over what type of objects and
-      how they can be loaded, potentially reducing security risks. Refer to
-      :ref:`pickle-restrict` for details.
+      how they can be loaded.
 
       .. audit-event:: pickle.find_class module,name pickle.Unpickler.find_class
 
@@ -1091,85 +1090,6 @@ data (for example, with :mod:`hmac`).
 
 Prefer other serialization and deserialization libraries, like :mod:`json`, when
 you do not need the full capabilities of :mod:`pickle`.
-
-.. _pickle-restrict:
-
-Restricting globals
-^^^^^^^^^^^^^^^^^^^
-
-.. index::
-   single: find_class() (pickle protocol)
-
-By default, unpickling will import any class or function that it finds in the
-pickle data.  This allows for some trivial malicious data.  Consider what this
-payload does when loaded::
-
-    >>> import pickle
-    >>> pickle.loads(b"cos\nsystem\n(S'echo hello world'\ntR.")
-    hello world
-    0
-
-In this example, the unpickler imports the :func:`os.system` function and passes
-the string argument "echo hello world".  It is easy to imagine similar examples
-with harmful effects.
-
-You can gain some protection against these types of bad pickle payloads
-by customizing :meth:`Unpickler.find_class`.  Although its name suggests that
-it is only used for classes, :meth:`Unpickler.find_class` is called whenever
-a global is requested.  This makes it is possible to completely forbid globals
-or restrict them to a subset.
-
-Here is an example of an unpickler allowing only a few classes from the
-:mod:`builtins` module to be loaded::
-
-   import builtins
-   import io
-   import pickle
-
-   allowed_builtins = {
-       'range',
-       'complex',
-       'set',
-       'frozenset',
-       'slice',
-   }
-
-   class RestrictedUnpickler(pickle.Unpickler):
-
-       def find_class(self, module, name):
-           # Only allow specific classes from builtins.
-           if module == "builtins" and name in allowed_builtins:
-               return getattr(builtins, name)
-           # Forbid everything else.
-           raise pickle.UnpicklingError("global '%s.%s' is forbidden" %
-                                        (module, name))
-
-   def restricted_loads(s):
-       """Helper function analogous to pickle.loads()."""
-       return RestrictedUnpickler(io.BytesIO(s)).load()
-
-A sample usage of our unpickler working as intended::
-
-    >>> restricted_loads(pickle.dumps([1, 2, range(15)]))
-    [1, 2, range(0, 15)]
-    >>> restricted_loads(b"cos\nsystem\n(S'echo hello world'\ntR.")
-    Traceback (most recent call last):
-      ...
-    pickle.UnpicklingError: global 'os.system' is forbidden
-    >>> restricted_loads(b'cbuiltins\neval\n'
-    ...                  b'(S\'getattr(__import__("os"), "system")'
-    ...                  b'("echo hello world")\'\ntR.')
-    Traceback (most recent call last):
-      ...
-    pickle.UnpicklingError: global 'builtins.eval' is forbidden
-
-
-.. XXX Add note about how extension codes could evade our protection
-   mechanism (e.g. cached classes do not invokes find_class()).
-
-Even with this extra layer of protection in place, it is best to assume that
-a malicious pickle data stream can find ways to execute arbitrary code.  The
-pickle protocol is not designed to be used with untrusted data.
 
 
 Performance
