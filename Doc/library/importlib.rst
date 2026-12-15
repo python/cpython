@@ -1262,7 +1262,7 @@ an :term:`importer`.
    Otherwise a search using :data:`sys.meta_path` is done. ``None`` is
    returned if no spec is found.
 
-   If **name** is for a submodule (contains a dot), the parent module is
+   If **name** is for a submodule (contains one or more dots), the parent module(s) are
    automatically imported.
 
    **name** and **package** work the same as for
