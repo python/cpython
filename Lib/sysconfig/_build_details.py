@@ -562,7 +562,16 @@ def generate(
     steps. If **install_path** is not specified, it will default to
     **output_path**.
     """
-    data = BuildDetails.from_interpreter()
+    # When cross-compiling, generate purely from sysconfig data, as that's more
+    # reliable than introspecting.
+    if '_PYTHON_HOST_PLATFORM' in os.environ:
+        data = BuildDetails.from_data(
+            platform=sysconfig.get_platform(),
+            config_vars=sysconfig.get_config_vars(),
+            paths=sysconfig.get_paths(),
+        )
+    else:
+        data = BuildDetails.from_interpreter()
 
     if not install_path:
         install_path = output_path
