@@ -1564,11 +1564,11 @@ class ErrorNotesTestCase(unittest.TestCase):
             ("dict item", {'a': self.bad_str},
              ["when marshalling dict item 'a'"]),
             ("dict key", {self.bad_str: 1},
-             ["when marshalling dict key 'x'"]),
+             ["when marshalling dict key"]),
             ("frozendict item", frozendict({'a': self.bad_str}),
              ["when marshalling frozendict item 'a'"]),
             ("frozendict key", frozendict({self.bad_str: 1}),
-             ["when marshalling frozendict key 'x'"]),
+             ["when marshalling frozendict key"]),
         ]
         for keyword, obj, notes in cases:
             with self.subTest(keyword):

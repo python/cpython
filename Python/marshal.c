@@ -1107,7 +1107,7 @@ w_complex_object(PyObject *v, WFILE *p)
         while (PyDict_Next(v, &pos, &key, &value)) {
             w_object(key, p);
             if (p->error) {
-                _PyErr_FormatNote("when marshalling %T key %R", v, key);
+                _PyErr_FormatNote("when marshalling %T key", v);
                 return;
             }
             w_object(value, p);
