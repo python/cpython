@@ -114,6 +114,61 @@ class TestPrint(unittest.TestCase):
               file=file)
         file.write.assert_called_once_with('value|2!')
 
+    @support.cpython_only
+    def test_print_large_output(self):
+        limit = 256 * 1024
+        file = Mock()
+        part = '\U0001f4a1' * (limit - 1)
+        print(part, 'x', sep='|', end='!', file=file, flush=True)
+        self.assertEqual(file.method_calls, [
+            call.write(part + '|'), call.write('x!'), call.flush(),
+        ])
+
+        file.reset_mock()
+        large = 'a' * (limit + 1)
+        print('first', large, 'last', file=file)
+        self.assertEqual(file.write.call_args_list, [
+            call('first '), call(large), call(' last\n'),
+        ])
+
+    @support.cpython_only
+    def test_print_large_textio_output(self):
+        limit = 1024 * 1024
+        for char in ('a', 'é', '\n'):
+            with self.subTest(char=char):
+                raw = io.BytesIO()
+                raw.write = Mock(wraps=raw.write)
+                data = char.replace('\n', '\r\n').encode()
+                part = char * (limit // (2 * len(data)))
+                with io.TextIOWrapper(raw, encoding='utf-8', newline='\r\n',
+                                      write_through=True) as file:
+                    print(part, part, 'x', sep='', file=file)
+                    self.assertEqual(raw.write.call_args_list, [
+                        call(data * (2 * len(part))), call(b'x\r\n'),
+                    ])
+
+    @support.cpython_only
+    def test_print_large_output_error(self):
+        file = Mock()
+        large = 'a' * (256 * 1024 + 1)
+        file.write.side_effect = [None, MemoryError]
+        with self.assertRaises(MemoryError):
+            print('first', large, 'last', file=file, flush=True)
+        self.assertEqual(file.method_calls, [
+            call.write('first '), call.write(large),
+        ])
+
+    @support.cpython_only
+    def test_print_many_arguments(self):
+        file = Mock()
+        args = [''] * 10000
+        with self.assertRaises(TypeError):
+            print(*args, ClassWith__str__(42), sep='|', file=file, flush=True)
+        self.assertGreater(file.write.call_count, 1)
+        output = ''.join(c.args[0] for c in file.write.call_args_list)
+        self.assertEqual(output, '|' * len(args))
+        file.flush.assert_called_once_with()
+
     def test_print_str_error(self):
         file = Mock()
         with self.assertRaises(TypeError):

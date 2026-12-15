@@ -2178,6 +2178,91 @@ print_handle_exception(PyObject **exception, PyObject **saved_exception)
     _PyErr_SetHandledException(tstate, *exception);
 }
 
+/* Limit the joined string to 1 MiB even for 4-byte characters. */
+#define PRINT_MAX_CHARS (256 * 1024)
+/* Bound the number of live strings even if all of them are empty. */
+#define PRINT_MAX_PARTS 8192
+
+static int
+print_write_string(PyObject *file, PyObject *text)
+{
+    PyObject *result = PyObject_CallMethodOneArg(file, &_Py_ID(write), text);
+    if (result == NULL) {
+        return -1;
+    }
+    Py_DECREF(result);
+    return 0;
+}
+
+/* Write a batch, including any prefix collected before a conversion error. */
+static int
+print_write_batch(PyObject *file, PyObject *const *parts, Py_ssize_t count,
+                  int flush, int last)
+{
+    PyObject *exception = NULL, *saved_exception = NULL;
+    if (PyErr_Occurred()) {
+        print_handle_exception(&exception, &saved_exception);
+    }
+
+    while (count > 0) {
+        Py_ssize_t n = _PyTextIOWrapper_WriteParts(file, parts, count);
+        if (n < 0) {
+            if (n == -2 && PyErr_ExceptionMatches(PyExc_MemoryError)) {
+                goto write_parts;
+            }
+            goto done;
+        }
+        if (n == 0) {
+            /* Keep individual arguments intact, even oversized ones. */
+            Py_ssize_t remaining = PRINT_MAX_CHARS;
+            remaining -= PyUnicode_GET_LENGTH(parts[0]);
+            n = 1;
+            while (n < count && PyUnicode_GET_LENGTH(parts[n]) <= remaining) {
+                remaining -= PyUnicode_GET_LENGTH(parts[n]);
+                n++;
+            }
+            PyObject *line = n == 1 ? Py_NewRef(parts[0]) :
+                _PyUnicode_JoinArray(&_Py_STR(empty), parts, n);
+            if (line == NULL) {
+                goto write_parts;
+            }
+            int err = print_write_string(file, line);
+            Py_DECREF(line);
+            if (err < 0) {
+                goto done;
+            }
+        }
+        parts += n;
+        count -= n;
+    }
+    goto flush;
+
+write_parts:
+    /* Preparing a batch failed. Only retry parts not yet written. */
+    print_handle_exception(&exception, &saved_exception);
+    for (Py_ssize_t i = 0; i < count; i++) {
+        if (print_write_string(file, parts[i]) < 0) {
+            goto done;
+        }
+    }
+
+flush:
+    if (flush && (last || exception != NULL) && _PyFile_Flush(file) < 0) {
+        goto done;
+    }
+    if (exception != NULL) {
+        PyErr_SetRaisedException(Py_NewRef(exception));
+    }
+
+done:
+    if (exception != NULL) {
+        PyErr_SetHandledException(saved_exception);
+        Py_XDECREF(saved_exception);
+        Py_DECREF(exception);
+    }
+    return PyErr_Occurred() ? -1 : 0;
+}
+
 /*[clinic input]
 print as builtin_print
 
@@ -2238,99 +2323,61 @@ builtin_print_impl(PyObject *module, PyObject * const *objects,
         return NULL;
     }
 
-    if (objects_length > PY_SSIZE_T_MAX / 2) {
-        Py_DECREF(file);
-        return PyErr_NoMemory();
-    }
-    /* Reserve space for the arguments, separators, and terminator. */
-    PyObject *parts = PyList_New(Py_MAX(1, objects_length * 2));
-    if (parts == NULL) {
-        Py_DECREF(file);
-        return NULL;
-    }
-    /* Keep this private list out of GC inspection during callbacks. */
-    PyObject_GC_UnTrack(parts);
-    /* Keep only accumulated parts visible when a conversion fails. */
-    Py_SET_SIZE(parts, 0);
-    PyObject *exception = NULL, *saved_exception = NULL, *line;
-    for (Py_ssize_t i = 0; i < objects_length; i++) {
-        if (i > 0 && PyList_Append(parts, sep) < 0) {
-            goto write;
+    /* Collect arguments and separators. Keep small calls on the stack. */
+    PyObject *small[16];
+    PyObject **parts = small;
+    Py_ssize_t capacity = Py_ARRAY_LENGTH(small);
+    if (objects_length > capacity / 2) {
+        capacity = 2 * Py_MIN(objects_length, PRINT_MAX_PARTS / 2);
+        parts = PyMem_New(PyObject *, capacity);
+        if (parts == NULL) {
+            Py_DECREF(file);
+            return PyErr_NoMemory();
         }
-        PyObject *arg = PyObject_Str(objects[i]);
-        if (arg == NULL) {
-            goto write;
-        }
-        int err = PyList_Append(parts, arg);
-        Py_DECREF(arg);
-        if (err < 0) {
-            goto write;
-        }
-    }
-    if (PyList_Append(parts, end) < 0) {
-        goto write;
     }
 
-write:
-    /* Write the accumulated parts even if converting an argument failed. */
-    if (PyErr_Occurred()) {
-        if (PyList_GET_SIZE(parts) == 0) {
+    Py_ssize_t i = 0;
+    do {
+        Py_ssize_t count = 0;
+        /* Each character needs at least one byte on the fast path. */
+        Py_ssize_t remaining = _Py_PRINT_MAX_BYTES;
+        /* Leave room for the terminator after the last argument. */
+        while (i < objects_length && count + 2 < capacity) {
+            if (i > 0) {
+                parts[count++] = Py_NewRef(sep);
+                remaining -= PyUnicode_GET_LENGTH(sep);
+            }
+            PyObject *arg = PyObject_Str(objects[i]);
+            if (arg == NULL) {
+                break;
+            }
+            parts[count++] = arg;
+            i++;
+            if (PyUnicode_GET_LENGTH(arg) >= remaining) {
+                break;
+            }
+            remaining -= PyUnicode_GET_LENGTH(arg);
+        }
+        int last = i == objects_length;
+        if (last) {
+            parts[count++] = Py_NewRef(end);
+        }
+        if (count == 0) {
             /* An empty write may discard a text stream's buffered input. */
-            goto done;
+            break;
         }
-        print_handle_exception(&exception, &saved_exception);
-    }
-
-    int written = _PyTextIOWrapper_WriteList(file, parts);
-    if (written < 0) {
-        if (written == -2 && PyErr_ExceptionMatches(PyExc_MemoryError)) {
-            goto write_parts;
+        int err = print_write_batch(file, parts, count, flush, last);
+        for (Py_ssize_t j = 0; j < count; j++) {
+            Py_DECREF(parts[j]);
         }
-        goto done;
-    }
-    if (written) {
-        goto flush;
-    }
-
-    line = PyUnicode_Join(&_Py_STR(empty), parts);
-    if (line != NULL) {
-        PyObject *result = PyObject_CallMethodOneArg(file, &_Py_ID(write), line);
-        Py_DECREF(line);
-        if (result == NULL) {
-            goto done;
+        if (err < 0) {
+            break;
         }
-        Py_DECREF(result);
-        goto flush;
-    }
+    } while (i < objects_length);
 
-write_parts:
-    /* If preparing the output fails (usually from lack of memory), try
-       writing the parts separately before propagating the exception. */
-    print_handle_exception(&exception, &saved_exception);
-    for (Py_ssize_t i = 0; i < PyList_GET_SIZE(parts); i++) {
-        PyObject *result = PyObject_CallMethodOneArg(
-            file, &_Py_ID(write), PyList_GET_ITEM(parts, i));
-        if (result == NULL) {
-            goto done;
-        }
-        Py_DECREF(result);
+    if (parts != small) {
+        PyMem_Free(parts);
     }
-
-flush:
-    if (flush && _PyFile_Flush(file) < 0) {
-        goto done;
-    }
-    if (exception != NULL) {
-        PyErr_SetRaisedException(Py_NewRef(exception));
-    }
-
-done:
-    if (exception != NULL) {
-        PyErr_SetHandledException(saved_exception);
-        Py_XDECREF(saved_exception);
-        Py_DECREF(exception);
-    }
-    Py_DECREF(parts);
     Py_DECREF(file);
     if (PyErr_Occurred()) {
         return NULL;

@@ -1,4 +1,2 @@
-:func:`print` now writes its output in a single ``write()`` call whenever
-possible, reducing interleaving between concurrent calls and the overhead of
-repeated writes. If combining the output raises :exc:`MemoryError`,
-:func:`print` may make multiple ``write()`` calls. Patch by Inada Naoki.
+:func:`print` now groups its output into fewer ``write()`` calls when possible,
+reducing interleaving between threads. Patch by Inada Naoki.

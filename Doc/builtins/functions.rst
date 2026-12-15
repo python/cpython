@@ -1748,8 +1748,8 @@ are always available.  They are listed here in alphabetical order.
       Added the *flush* keyword argument.
 
    .. versionchanged:: 3.16
-      The output is now written in a single ``write()`` call whenever possible,
-      instead of writing each argument, separator, and terminator separately.
+      :func:`print` now combines the text of its arguments with *sep* and *end*
+      when possible, reducing the number of calls to ``file.write()``.
 
 
 .. class:: property(fget=None, fset=None, fdel=None, doc=None)

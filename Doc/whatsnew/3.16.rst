@@ -124,14 +124,10 @@ Improved error messages
 Other language changes
 ======================
 
-* :func:`print` now collects its output and writes it with a single ``write()``
-  call whenever possible. This reduces interleaving between concurrent calls
-  and the overhead of streams with expensive ``write()`` methods, such as
-  IDLE's output stream. If combining the output raises :exc:`MemoryError`,
-  :func:`print` attempts to write each part separately before propagating the
-  exception.
-  If converting an argument to a string fails, the output collected so far is
-  written without appending *end*, and the exception is propagated.
+* :func:`print` now batches writes to the output stream.  For example,
+  ``print("a", "b", file=f)`` typically calls ``f.write("a b\n")``.
+  This reduces the overhead of repeated calls to ``write()`` and makes
+  output from different threads less likely to interleave.
   (Contributed by Inada Naoki in :gh:`161934`.)
 
 * The :func:`iter` function now accepts the *stop_exception* parameter.

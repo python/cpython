@@ -1946,8 +1946,9 @@ _io_TextIOWrapper_write_impl(textio *self, PyObject *text)
     return textiowrapper_write_text(self, text);
 }
 
-static int
-textiowrapper_write_list(textio *self, PyObject *strlist)
+static Py_ssize_t
+textiowrapper_write_parts(textio *self, PyObject *const *parts,
+                          Py_ssize_t count)
 {
     /* Let normal method lookup handle a write override or a non-inline dict. */
     PyObject *override;
@@ -1970,28 +1971,56 @@ textiowrapper_write_list(textio *self, PyObject *strlist)
         return -1;
     }
 
-    /* Stateful codecs must see the whole string. */
+    /* Use the regular incremental encoder for stateful codecs. */
     if (!is_asciicompat_encoding(self->encodefunc)) {
         return 0;
     }
 
-    /* Reserve the known byte lengths up front to avoid repeatedly copying
-       large prefixes as the writer grows. For uncached UTF-8, the character
-       count is a lower bound; encoding can still grow the writer as needed. */
+    /* Size the encoded prefix before allocating it. A single oversized
+       part goes through write() without being copied into a batch. */
+    const char *writenl = self->writetranslate ? self->writenl : NULL;
     Py_ssize_t capacity = 0;
-    for (Py_ssize_t i = 0; i < PyList_GET_SIZE(strlist); i++) {
-        PyObject *text = PyList_GET_ITEM(strlist, i);
-        assert(PyUnicode_Check(text));
-        Py_ssize_t size = PyUnicode_GET_LENGTH(text);
-        if (self->encodefunc == utf8_encode && !PyUnicode_IS_ASCII(text) &&
-            _PyUnicode_UTF8(text) != NULL) {
-            (void)PyUnicode_AsUTF8AndSize(text, &size);
+    Py_ssize_t n = 0;
+    for (; n < count; n++) {
+        PyObject *text = parts[n];
+        Py_ssize_t len = PyUnicode_GET_LENGTH(text);
+        if (len > _Py_PRINT_MAX_BYTES - capacity) {
+            break;
         }
-        if (size > PY_SSIZE_T_MAX - capacity) {
-            PyErr_NoMemory();
-            return -2;
+        Py_ssize_t size = len;
+        if (self->encodefunc == utf8_encode && !PyUnicode_IS_ASCII(text)) {
+            if (_PyUnicode_UTF8(text) != NULL) {
+                (void)PyUnicode_AsUTF8AndSize(text, &size);
+            }
+            else {
+                /* Count UTF-8 bytes without populating the cache. Surrogates
+                   need the joined string for the codec error handler. */
+                int kind = PyUnicode_KIND(text);
+                const void *data = PyUnicode_DATA(text);
+                for (Py_ssize_t j = 0; j < len; j++) {
+                    Py_UCS4 ch = PyUnicode_READ(kind, data, j);
+                    if (Py_UNICODE_IS_SURROGATE(ch)) {
+                        return 0;
+                    }
+                    size += (ch >= 0x80) + (ch >= 0x800) + (ch >= 0x10000);
+                }
+            }
+        }
+        if (writenl != NULL && writenl[1] != '\0') {
+            Py_ssize_t extra = PyUnicode_Count(text, _Py_LATIN1_CHR('\n'),
+                                               0, len);
+            if (extra < 0) {
+                return -2;
+            }
+            size += extra;
+        }
+        if (size > _Py_PRINT_MAX_BYTES - capacity) {
+            break;
         }
         capacity += size;
+    }
+    if (n == 0) {
+        return 0;
     }
     PyBytesWriter *writer = PyBytesWriter_Create(capacity);
     if (writer == NULL) {
@@ -2005,8 +2034,8 @@ textiowrapper_write_list(textio *self, PyObject *strlist)
     int needflush = 0;
     if (self->line_buffering) {
         /* print() normally ends with a newline. Check the last part first. */
-        for (Py_ssize_t i = PyList_GET_SIZE(strlist); i > 0; i--) {
-            PyObject *text = PyList_GET_ITEM(strlist, i - 1);
+        for (Py_ssize_t i = n; i > 0; i--) {
+            PyObject *text = parts[i - 1];
             Py_ssize_t size = PyUnicode_GET_LENGTH(text);
             if (PyUnicode_FindChar(text, '\n', 0, size, 1) != -1 ||
                 PyUnicode_FindChar(text, '\r', 0, size, 1) != -1) {
@@ -2016,9 +2045,8 @@ textiowrapper_write_list(textio *self, PyObject *strlist)
         }
     }
 
-    const char *writenl = self->writetranslate ? self->writenl : NULL;
-    for (Py_ssize_t i = 0; i < PyList_GET_SIZE(strlist); i++) {
-        PyObject *text = PyList_GET_ITEM(strlist, i);
+    for (Py_ssize_t i = 0; i < n; i++) {
+        PyObject *text = parts[i];
         assert(PyUnicode_Check(text));
         Py_ssize_t size = PyUnicode_GET_LENGTH(text);
         const char *data;
@@ -2033,20 +2061,6 @@ textiowrapper_write_list(textio *self, PyObject *strlist)
                 data = PyUnicode_AsUTF8AndSize(text, &size);
             }
             else {
-                /* Even the "strict" error handler can be replaced and
-                   reconfigure the stream. Handle surrogates in the fallback
-                   so error handlers only see the entire joined string. */
-                int kind = PyUnicode_KIND(text);
-                if (kind != PyUnicode_1BYTE_KIND) {
-                    const void *unicode_data = PyUnicode_DATA(text);
-                    for (Py_ssize_t j = 0; j < size; j++) {
-                        Py_UCS4 ch = PyUnicode_READ(kind, unicode_data, j);
-                        if (Py_UNICODE_IS_SURROGATE(ch)) {
-                            PyBytesWriter_Discard(writer);
-                            return 0;
-                        }
-                    }
-                }
                 /* Do not populate the cache just for this write. */
                 encoded = _PyUnicode_AsUTF8String(text, "strict");
                 if (encoded == NULL) {
@@ -2086,6 +2100,7 @@ textiowrapper_write_list(textio *self, PyObject *strlist)
             return -2;
         }
     }
+    assert(PyBytesWriter_GetSize(writer) == capacity);
     PyObject *b = PyBytesWriter_Finish(writer);
     if (b == NULL) {
         return -2;
@@ -2094,13 +2109,14 @@ textiowrapper_write_list(textio *self, PyObject *strlist)
     if (textiowrapper_write_bytes(self, b, needflush, self->write_through) < 0) {
         return -1;
     }
-    return 1;
+    return n;
 }
 
-int
-_PyTextIOWrapper_WriteList(PyObject *file, PyObject *strlist)
+Py_ssize_t
+_PyTextIOWrapper_WriteParts(PyObject *file, PyObject *const *parts,
+                            Py_ssize_t count)
 {
-    assert(PyList_CheckExact(strlist));
+    assert(count > 0);
     PyObject *module = PyType_GetModule_DuringGC(Py_TYPE(file));
     if (module == NULL || _PyModule_GetDefOrNull(module) != &_PyIO_Module) {
         return 0;
@@ -2109,9 +2125,9 @@ _PyTextIOWrapper_WriteList(PyObject *file, PyObject *strlist)
     if (!Py_IS_TYPE(file, state->PyTextIOWrapper_Type)) {
         return 0;
     }
-    int res;
+    Py_ssize_t res;
     Py_BEGIN_CRITICAL_SECTION(file);
-    res = textiowrapper_write_list(textio_CAST(file), strlist);
+    res = textiowrapper_write_parts(textio_CAST(file), parts, count);
     Py_END_CRITICAL_SECTION();
     return res;
 }
