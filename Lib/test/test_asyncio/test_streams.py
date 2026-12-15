@@ -4,6 +4,7 @@ import gc
 import queue
 import pickle
 import socket
+import struct
 import threading
 import unittest
 from unittest import mock
@@ -886,9 +887,8 @@ class StreamTests(test_utils.TestCase):
                     test_utils.simple_server_sslcontext(),
                     ssl_handshake_timeout=0.1)
             client_writer.close()
-            with self.assertRaises(ConnectionAbortedError):
-                await asyncio.wait_for(client_writer.wait_closed(),
-                                       support.SHORT_TIMEOUT)
+            await asyncio.wait_for(client_writer.wait_closed(),
+                                   support.SHORT_TIMEOUT)
             handler_done.set()
 
         async def client(addr):
@@ -1146,6 +1146,59 @@ class StreamTests(test_utils.TestCase):
             wr.close()
             self.loop.run_until_complete(wr.wait_closed())
 
+    def test_wait_closed_connection_lost_by_peer(self):
+        # gh-83037: wait_closed() must not raise if the peer
+        # closed the connection first.
+        for exc_type in (BrokenPipeError, ConnectionResetError,
+                         ConnectionAbortedError):
+            with self.subTest(exc_type=exc_type):
+                rd = asyncio.StreamReader(loop=self.loop)
+                protocol = asyncio.StreamReaderProtocol(rd, loop=self.loop)
+                wr = asyncio.StreamWriter(mock.Mock(), protocol, rd, self.loop)
+                protocol.connection_lost(exc_type())
+                self.loop.run_until_complete(wr.wait_closed())
+                with self.assertRaises(exc_type):
+                    self.loop.run_until_complete(rd.read())
+
+    def test_wait_closed_other_error(self):
+        rd = asyncio.StreamReader(loop=self.loop)
+        protocol = asyncio.StreamReaderProtocol(rd, loop=self.loop)
+        wr = asyncio.StreamWriter(mock.Mock(), protocol, rd, self.loop)
+        protocol.connection_lost(OSError('boom'))
+        with self.assertRaisesRegex(OSError, 'boom'):
+            self.loop.run_until_complete(wr.wait_closed())
+
+    def test_wait_closed_connection_reset(self):
+        # gh-83037: wait_closed() must not raise if the peer
+        # resets the connection.
+        async def handle_client(rd, wr):
+            try:
+                with self.assertRaises(ConnectionResetError):
+                    await rd.read()
+                wr.close()
+                await wr.wait_closed()
+            except BaseException as exc:
+                done.set_exception(exc)
+            else:
+                done.set_result(None)
+
+        async def main():
+            server = await asyncio.start_server(
+                handle_client, socket_helper.HOST, 0)
+            addr = server.sockets[0].getsockname()[:2]
+            with socket.create_connection(addr) as sock:
+                await asyncio.sleep(0)
+                # send RST instead of FIN on close
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER,
+                                struct.pack('ii', 1, 0))
+            async with asyncio.timeout(support.SHORT_TIMEOUT):
+                await done
+            server.close()
+            await server.wait_closed()
+
+        done = self.loop.create_future()
+        self.loop.run_until_complete(main())
+
     def test_async_writer_api(self):
         async def inner(httpd):
             rd, wr = await asyncio.open_connection(*httpd.address)
@@ -1370,6 +1423,11 @@ class StreamTests(test_utils.TestCase):
                 sock6.bind((socket_helper.HOSTv6, port))
             except OSError:
                 self.skipTest(f'cannot bind {socket_helper.HOSTv6} port {port}')
+        if support.is_apple:
+            # Apple platforms drop connections to a bound but non-listening
+            # port, so connect() would only time out.
+            for s in reserved:
+                s.close()
 
         async def main():
             exc = None

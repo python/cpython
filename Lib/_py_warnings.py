@@ -874,7 +874,7 @@ _DEPRECATED_MSG = "{name!r} is deprecated and slated for removal in Python {remo
 
 
 def _deprecated(name, message=_DEPRECATED_MSG, *, remove, _version=sys.version_info,
-                stacklevel=3):
+                stacklevel=3, skip_file_prefixes=()):
     """Warn that *name* is deprecated or should be removed.
 
     RuntimeError is raised if *remove* specifies a major/minor tuple older than
@@ -890,7 +890,8 @@ def _deprecated(name, message=_DEPRECATED_MSG, *, remove, _version=sys.version_i
         raise RuntimeError(msg)
     else:
         msg = message.format(name=name, remove=remove_formatted)
-        _wm.warn(msg, DeprecationWarning, stacklevel=stacklevel)
+        _wm.warn(msg, DeprecationWarning, stacklevel=stacklevel,
+                 skip_file_prefixes=skip_file_prefixes)
 
 
 # Private utility function called by _PyErr_WarnUnawaitedCoroutine

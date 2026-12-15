@@ -1,0 +1,8 @@
+Types created by :c:func:`PyType_FromMetaclass` and related functions
+now get a managed :attr:`~object.__dict__` and weak reference support
+from any base, not only from the best base, as classes defined in Python do.
+Previously, a managed :attr:`!__dict__` of another base
+led to invalid memory accesses.
+If the type defines its own deallocation or GC support functions,
+:exc:`TypeError` is now raised instead;
+set :c:macro:`Py_TPFLAGS_MANAGED_DICT` explicitly in this case.
