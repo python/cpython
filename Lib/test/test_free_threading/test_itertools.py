@@ -5,7 +5,6 @@ from itertools import (
     chain,
     combinations_with_replacement,
     cycle,
-    pairwise,
     permutations,
     tee,
     zip_longest,
@@ -71,24 +70,6 @@ class ItertoolsThreading(unittest.TestCase):
             threading_helper.run_concurrently(
                 work_iterator, nthreads=6, args=[it]
             )
-
-    @threading_helper.reap_threads
-    def test_pairwise(self):
-        # Like a generator, a pairwise object raises ValueError when it is
-        # already executing in another thread.
-        def work(it):
-            while True:
-                try:
-                    next(it)
-                except ValueError:
-                    pass
-                except StopIteration:
-                    break
-
-        number_of_iterations = 10
-        for _ in range(number_of_iterations):
-            it = pairwise(tuple(range(100)))
-            threading_helper.run_concurrently(work, nthreads=10, args=[it])
 
     @threading_helper.reap_threads
     def test_permutations(self):

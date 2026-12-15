@@ -1012,6 +1012,35 @@ class TestBasicOps(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "pairwise already executing"):
             list(it)
 
+    @threading_helper.requires_working_threading()
+    @threading_helper.reap_threads
+    def test_pairwise_concurrent(self):
+        # Like a generator, a pairwise object raises ValueError when it is
+        # already executing in another thread.
+        entered = threading.Event()
+        release = threading.Event()
+        def source():
+            yield 1
+            entered.set()
+            release.wait()
+            yield 2
+            yield 3
+
+        it = pairwise(source())
+        results = []
+        thread = threading.Thread(target=lambda: results.append(next(it)))
+        thread.start()
+        try:
+            entered.wait()
+            with self.assertRaisesRegex(ValueError,
+                                        "pairwise already executing"):
+                next(it)
+        finally:
+            release.set()
+            thread.join()
+        self.assertEqual(results, [(1, 2)])
+        self.assertEqual(next(it), (2, 3))
+
     def test_product(self):
         for args, result in [
             ([], [()]),                     # zero iterables
