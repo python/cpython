@@ -3898,10 +3898,7 @@ _PyDict_SubscriptKnownHash(PyObject *self, PyObject *key, Py_hash_t hash)
         return NULL;
     if (ix == DKIX_EMPTY || value == NULL) {
         if (!PyAnyDict_CheckExact(mp)) {
-            /* Look up __missing__ method if we're a subclass.  Avoid taking
-               a reference to the class attribute and creating a bound
-               method: threads using their own dicts of the same class would
-               contend on the method's reference count. */
+            /* Look up __missing__ method if we're a subclass. */
             PyThreadState *tstate = _PyThreadState_GET();
             _PyCStackRef cref;
             _PyThreadState_PushCStackRef(tstate, &cref);
