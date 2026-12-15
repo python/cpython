@@ -350,15 +350,11 @@ def _import_from_directory(path, name):
     return sys.modules[name]
 
 
-def _get_default_sysconfigdata_name():
-    multiarch = getattr(sys.implementation, '_multiarch', '')
-    return f'_sysconfigdata_{sys.abiflags}_{sys.platform}_{multiarch}'
-
-
 def _get_sysconfigdata_name():
+    multiarch = getattr(sys.implementation, '_multiarch', '')
     return os.environ.get(
         '_PYTHON_SYSCONFIGDATA_NAME',
-        _get_default_sysconfigdata_name(),
+        f'_sysconfigdata_{sys.abiflags}_{sys.platform}_{multiarch}',
     )
 
 
@@ -413,15 +409,11 @@ def _relocate_vars(data):
 def _init_posix(vars):
     """Initialize the module as appropriate for POSIX systems."""
     data = _get_sysconfigdata()
-    if data.get('RELOCATABLE') == 'yes':
-        # Cross-compilation tools load the data of another installation, by
-        # name or from another directory. This module can come from there too,
-        # so compare with the interpreter's own standard library.
-        name = _get_sysconfigdata_name()
-        data_file = getattr(sys.modules[name], '__file__', None)
-        if (name == _get_default_sysconfigdata_name() and data_file
-                and os.path.dirname(data_file) == sys._stdlib_dir):
-            data = _relocate_vars(data)
+    # These select the data of another installation, as when cross-compiling.
+    if (data.get('RELOCATABLE') == 'yes'
+            and not os.environ.get('_PYTHON_SYSCONFIGDATA_NAME')
+            and not os.environ.get('_PYTHON_SYSCONFIGDATA_PATH')):
+        data = _relocate_vars(data)
     # GH-126920: Make sure we don't overwrite any of the keys already set
     vars.update(data | vars)
 
