@@ -1612,7 +1612,7 @@ class HalfFloatTest(FPTest, unittest.TestCase):
         self.assertRaises(OverflowError, array.array, self.typecode, [123456])
         # Overflows also float type:
         self.assertRaises(OverflowError, array.array, self.typecode, [1e300])
-        # A failed append, insert or extend leaves the array unchanged:
+        # gh-158345: A failed append, insert or extend leaves the array unchanged:
         for x in 123456, 1e300:
             a = array.array(self.typecode, [1])
             self.assertRaises(OverflowError, a.append, x)
@@ -1626,12 +1626,26 @@ class FloatTest(FPTest, unittest.TestCase):
 
     def test_overflows(self):
         self.assertRaises(OverflowError, array.array, self.typecode, [1e300])
-        # A failed append, insert or extend leaves the array unchanged:
+        # gh-158345: A failed append, insert or extend leaves the array unchanged:
         a = array.array(self.typecode, [1])
         self.assertRaises(OverflowError, a.append, 1e300)
         self.assertRaises(OverflowError, a.insert, 0, 1e300)
         self.assertRaises(OverflowError, a.extend, [1e300])
         self.assertEqual(a, array.array(self.typecode, [1]))
+
+    def test_overflow_while_exporting(self):
+        # gh-158345: If the item exports the array, the new slot cannot be
+        # removed, and the overflow is kept as the context of the BufferError.
+        a = array.array(self.typecode, [1])
+        class F:
+            def __float__(self):
+                self.view = memoryview(a)
+                return 1e300
+        f = F()
+        with self.assertRaises(BufferError) as cm:
+            a.append(f)
+        self.assertIsInstance(cm.exception.__context__, OverflowError)
+        f.view.release()
 
 class DoubleTest(FPTest, unittest.TestCase):
     typecode = 'd'
@@ -1662,7 +1676,7 @@ class ComplexFloatTest(CFPTest, unittest.TestCase):
     def test_overflows(self):
         self.assertRaises(OverflowError, array.array, self.typecode, [1e300])
         self.assertRaises(OverflowError, array.array, self.typecode, [1e300j])
-        # A failed append, insert or extend leaves the array unchanged:
+        # gh-158345: A failed append, insert or extend leaves the array unchanged:
         for x in 1e300, 1e300j:
             a = array.array(self.typecode, [1])
             self.assertRaises(OverflowError, a.append, x)

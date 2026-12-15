@@ -851,7 +851,9 @@ ins1(arrayobject *self, Py_ssize_t where, PyObject *v)
             items + where*self->ob_descr->itemsize,
             (n-where)*self->ob_descr->itemsize);
     if ((*self->ob_descr->setitem)(self, where, v) < 0) {
+        PyObject *exc = PyErr_GetRaisedException();
         array_del_slice(self, where, where+1);
+        _PyErr_ChainExceptions1(exc);
         return -1;
     }
     return 0;
