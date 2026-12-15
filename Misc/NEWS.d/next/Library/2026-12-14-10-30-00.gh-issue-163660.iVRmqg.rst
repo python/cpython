@@ -1,0 +1,4 @@
+Fix a crash in :func:`curses.newterm` with ncurses older than 6.1
+built with the SCREEN-pointer extensions, which supports only one screen.
+Creating a second screen with :func:`curses.newterm` or
+:func:`curses.new_prescr` now raises :exc:`curses.error`.

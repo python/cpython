@@ -86,7 +86,13 @@
 
 /* If no external linkage macros defined by now, create defaults */
 #ifndef PyAPI_FUNC
-#       define PyAPI_FUNC(RTYPE) Py_EXPORTED_SYMBOL RTYPE
+#       if defined(_M_ARM64EC) && defined(Py_ENABLE_SHARED)
+        /* Use the x64-facing forwarding address when taking the address of an
+           exported function, so EC and x64 callers agree on its identity. */
+#               define PyAPI_FUNC(RTYPE) Py_EXPORTED_SYMBOL __declspec(hybrid_patchable) RTYPE
+#       else
+#               define PyAPI_FUNC(RTYPE) Py_EXPORTED_SYMBOL RTYPE
+#       endif
 #endif
 #ifndef PyAPI_DATA
 #       define PyAPI_DATA(RTYPE) extern Py_EXPORTED_SYMBOL RTYPE
