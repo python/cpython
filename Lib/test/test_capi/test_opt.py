@@ -4823,6 +4823,9 @@ class TestUopsOptimization(unittest.TestCase):
         self.assertNotIn("_GUARD_TOS_TUPLE", uops)
 
     def test_binary_slice_type_propagation(self):
+        self.addCleanup(_testinternalcapi.clear_executor_deletion_list)
+
+        @reset_code
         def f(n):
             result = None
             for i in range(n):
