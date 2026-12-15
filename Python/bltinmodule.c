@@ -2164,6 +2164,20 @@ builtin_pow_impl(PyObject *module, PyObject *base, PyObject *exp,
     return PyNumber_Power(base, exp, mod);
 }
 
+/* Handle the pending exception while writing, as in a Python finally block. */
+static void
+print_handle_exception(PyObject **exception, PyObject **saved_exception)
+{
+    PyThreadState *tstate = _PyThreadState_GET();
+    if (*exception == NULL) {
+        /* Save only the current slot. PyErr_GetHandledException() may
+           find an exception in the caller of a generator. */
+        *saved_exception = Py_XNewRef(tstate->exc_info->exc_value);
+    }
+    Py_XSETREF(*exception, _PyErr_GetRaisedException(tstate));
+    _PyErr_SetHandledException(tstate, *exception);
+}
+
 /*[clinic input]
 print as builtin_print
 
@@ -2238,7 +2252,7 @@ builtin_print_impl(PyObject *module, PyObject * const *objects,
     PyObject_GC_UnTrack(parts);
     /* Keep only accumulated parts visible when a conversion fails. */
     Py_SET_SIZE(parts, 0);
-    PyObject *exception, *saved_exception, *line;
+    PyObject *exception = NULL, *saved_exception = NULL, *line;
     for (Py_ssize_t i = 0; i < objects_length; i++) {
         if (i > 0 && PyList_Append(parts, sep) < 0) {
             goto write;
@@ -2258,18 +2272,13 @@ builtin_print_impl(PyObject *module, PyObject * const *objects,
     }
 
 write:
-    /* Write the accumulated parts even if converting an argument failed.
-       Handle that exception while writing, as in a Python finally block. */
-    exception = PyErr_GetRaisedException();
-    saved_exception = PyErr_GetHandledException();
-    if (exception != NULL) {
+    /* Write the accumulated parts even if converting an argument failed. */
+    if (PyErr_Occurred()) {
         if (PyList_GET_SIZE(parts) == 0) {
             /* An empty write may discard a text stream's buffered input. */
-            PyErr_SetRaisedException(exception);
-            exception = NULL;
             goto done;
         }
-        PyErr_SetHandledException(exception);
+        print_handle_exception(&exception, &saved_exception);
     }
 
     int written = _PyTextIOWrapper_WriteList(file, parts);
@@ -2297,8 +2306,7 @@ write:
 write_parts:
     /* If preparing the output fails (usually from lack of memory), try
        writing the parts separately before propagating the exception. */
-    Py_XSETREF(exception, PyErr_GetRaisedException());
-    PyErr_SetHandledException(exception);
+    print_handle_exception(&exception, &saved_exception);
     for (Py_ssize_t i = 0; i < PyList_GET_SIZE(parts); i++) {
         PyObject *result = PyObject_CallMethodOneArg(
             file, &_Py_ID(write), PyList_GET_ITEM(parts, i));
@@ -2312,13 +2320,16 @@ flush:
     if (flush && _PyFile_Flush(file) < 0) {
         goto done;
     }
-    PyErr_SetRaisedException(exception);
-    exception = NULL;
+    if (exception != NULL) {
+        PyErr_SetRaisedException(Py_NewRef(exception));
+    }
 
 done:
-    PyErr_SetHandledException(saved_exception);
-    Py_XDECREF(saved_exception);
-    Py_XDECREF(exception);
+    if (exception != NULL) {
+        PyErr_SetHandledException(saved_exception);
+        Py_XDECREF(saved_exception);
+        Py_DECREF(exception);
+    }
     Py_DECREF(parts);
     Py_DECREF(file);
     if (PyErr_Occurred()) {

@@ -126,6 +126,25 @@ class TestPrint(unittest.TestCase):
             print('first', ClassWith__str__(42), file=file)
         self.assertIsInstance(cm.exception.__context__, TypeError)
 
+    def test_print_generator_exception_state(self):
+        def gen(fail):
+            if fail:
+                with self.assertRaises(TypeError):
+                    print('first', ClassWith__str__(42), file=StringIO())
+            else:
+                print('first', file=StringIO())
+            yield sys.exception()
+            yield sys.exception()
+
+        for fail in (False, True):
+            with self.subTest(fail=fail):
+                g = gen(fail)
+                try:
+                    raise ValueError
+                except ValueError as exc:
+                    self.assertIs(next(g), exc)
+                self.assertIsNone(next(g))
+
     def test_print_str_error_read_ahead(self):
         with io.TextIOWrapper(io.BytesIO(b'abcdef'), encoding='utf-8') as file:
             self.assertEqual(file.read(1), 'a')
