@@ -1073,19 +1073,19 @@ processes or systems.
 
 .. _pickle-security:
 
-Security Considerations
+Security considerations
 -----------------------
 
 :mod:`pickle` is not suitable for use with untrusted data.  Other data
 serialization formats, like JSON, encode data but do not encode instructions on
-how to load those data.  The pickle protocol, by contrast, includes code for the
+how to load that data.  The pickle protocol, by contrast, includes code for the
 unpickler to run when reconstituting objects from their pickled format.
 
 Treat unpickling as executing arbitrary code.  A pickled object is a set of
 instructions -- a subroutine -- for reconstructing the original object.
 
 Only unpickle data from sources that you control, and ensure that your pickled
-data are not susceptible to tampering by malicious actors.  If you must use
+data is not susceptible to tampering by malicious actors.  If you must use
 :mod:`pickle` in a context which you do not tightly control, consider signing
 data (for example, with :mod:`hmac`).
 
@@ -1094,7 +1094,7 @@ you do not need the full capabilities of :mod:`pickle`.
 
 .. _pickle-restrict:
 
-Restricting Globals
+Restricting globals
 ^^^^^^^^^^^^^^^^^^^
 
 .. index::
@@ -1119,7 +1119,7 @@ it is only used for classes, :meth:`Unpickler.find_class` is called whenever
 a global is requested.  This makes it is possible to completely forbid globals
 or restrict them to a subset.
 
-Here is an example of an unpickler allowing only few classes from the
+Here is an example of an unpickler allowing only a few classes from the
 :mod:`builtins` module to be loaded::
 
    import builtins
