@@ -3882,6 +3882,18 @@ class TestSendfile(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.server_buffer, b"abcde123456789")
 
     @requires_headers_trailers
+    async def test_headers_released_on_invalid_trailers(self):
+        # Errors after exporting the header buffers must release them,
+        # otherwise the bytearray cannot be resized.
+        for trailers in object(), [object()], [b"x", object()]:
+            with self.subTest(trailers=trailers):
+                header = bytearray(b"header")
+                with self.assertRaises(TypeError):
+                    os.sendfile(self.sockno, self.fileno, 0, 0,
+                                headers=[header], trailers=trailers)
+                header.append(0)
+
+    @requires_headers_trailers
     @requires_32b
     async def test_headers_overflow_32bits(self):
         with self.assertRaises(OSError) as cm:
