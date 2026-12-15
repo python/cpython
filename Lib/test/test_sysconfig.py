@@ -182,20 +182,25 @@ class TestSysConfig(unittest.TestCase, VirtualEnvironmentMixin):
 
         # Resolve the paths in an imaginary venv/ directory
         binpath = os.path.join('venv', binpath)
-        incpath = os.path.join('venv', incpath)
         libpath = os.path.join('venv', libpath)
 
         # Mimic the venv module, set all bases to the venv directory
-        bases = ('base', 'platbase', 'installed_base', 'installed_platbase')
+        bases = ('base', 'platbase')
         vars = {base: 'venv' for base in bases}
 
         self.assertEqual(binpath, sysconfig.get_path('scripts', scheme='posix_venv', vars=vars))
         self.assertEqual(libpath, sysconfig.get_path('purelib', scheme='posix_venv', vars=vars))
 
-        # The include directory on POSIX isn't exactly the same as before,
-        # but it is "within"
-        sysconfig_includedir = sysconfig.get_path('include', scheme='posix_venv', vars=vars)
-        self.assertStartsWith(sysconfig_includedir, incpath + os.sep)
+        # The include directories are in the system installation, so they must
+        # be the same as in posix_prefix.
+        self.assertEqual(
+            sysconfig.get_path('include', scheme='posix_venv', vars=vars),
+            sysconfig.get_path('include', scheme='posix_prefix'),
+        )
+        self.assertEqual(
+            sysconfig.get_path('platinclude', scheme='posix_venv', vars=vars),
+            sysconfig.get_path('platinclude', scheme='posix_prefix'),
+        )
 
     def test_nt_venv_scheme(self):
         # The following directories were hardcoded in the venv module
@@ -211,12 +216,22 @@ class TestSysConfig(unittest.TestCase, VirtualEnvironmentMixin):
         libpath = os.path.join(venv, libpath)
 
         # Mimic the venv module, set all bases to the venv directory
-        bases = ('base', 'platbase', 'installed_base', 'installed_platbase')
+        bases = ('base', 'platbase')
         vars = {base: 'venv' for base in bases}
 
         self.assertEqual(binpath, sysconfig.get_path('scripts', scheme='nt_venv', vars=vars))
-        self.assertEqual(incpath, sysconfig.get_path('include', scheme='nt_venv', vars=vars))
         self.assertEqual(libpath, sysconfig.get_path('purelib', scheme='nt_venv', vars=vars))
+
+        # The include directories are in the system installation, so they must
+        # be the same as in nt.
+        self.assertEqual(
+            sysconfig.get_path('include', scheme='nt_venv', vars=vars),
+            sysconfig.get_path('include', scheme='nt'),
+        )
+        self.assertEqual(
+            sysconfig.get_path('platinclude', scheme='nt_venv', vars=vars),
+            sysconfig.get_path('platinclude', scheme='nt'),
+        )
 
     def test_venv_scheme(self):
         if sys.platform == 'win32':
