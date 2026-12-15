@@ -2417,7 +2417,8 @@ class TestSpecializer(TestBase):
                          "deferred refcounting needs the free-threaded build")
     @threading_helper.requires_working_threading()
     def test_load_attr_instance_class_value_deferred_non_owning_threading(self):
-        # Same as above, but loaded through an instance (obj.attr)
+        # Ensure class attributes loaded through instances are set to
+        # deferred reference counting when used from a non owning thread
         class Value:
             pass
 
@@ -2433,24 +2434,24 @@ class TestSpecializer(TestBase):
             def __init__(self):
                 self.attr = None
 
+        def load_instance_attr(obj):
+            for _ in range(_testinternalcapi.SPECIALIZATION_THRESHOLD):
+                x = obj.attr
+
         for cls, deferred in ((Holder, True), (SlotsHolder, True),
                               (Shadowed, False)):
-            with self.subTest(cls=cls.__name__):
-                value = cls.__dict__['attr']
-                obj = cls()
+            value = cls.__dict__['attr']
+            obj = cls()
+            reset_code(load_instance_attr)
 
-                @reset_code
-                def load_instance_attr():
-                    for _ in range(_testinternalcapi.SPECIALIZATION_THRESHOLD):
-                        x = obj.attr
+            # The owning thread does not enable deferral
+            load_instance_attr(obj)
+            self.assertFalse(_testinternalcapi.has_deferred_refcount(value))
 
-                # The owning thread does not enable deferral
-                load_instance_attr()
-                self.assertFalse(_testinternalcapi.has_deferred_refcount(value))
-
-                threading_helper.run_concurrently(load_instance_attr, nthreads=1)
-                self.assertEqual(
-                    _testinternalcapi.has_deferred_refcount(value), deferred)
+            threading_helper.run_concurrently(load_instance_attr, nthreads=1,
+                                              args=(obj,))
+            self.assertEqual(_testinternalcapi.has_deferred_refcount(value),
+                             deferred, cls.__name__)
 
 
 if __name__ == "__main__":
