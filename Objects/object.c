@@ -468,7 +468,12 @@ _Py_MergeZeroLocalRefcount(PyObject *op)
 Py_ssize_t
 _Py_ExplicitMergeRefcount(PyObject *op, Py_ssize_t extra)
 {
-    assert(!_Py_IsImmortal(op));
+    if (_Py_IsImmortal(op)) {
+        // The object may have become immortal after it was queued to be
+        // merged (for example, by sys.intern()). There is nothing to merge
+        // and the reference total no longer includes the object.
+        return _Py_IMMORTAL_INITIAL_REFCNT;
+    }
 
 #ifdef Py_REF_DEBUG
     _Py_AddRefTotal(_PyThreadState_GET(), extra);
@@ -583,13 +588,13 @@ PyObject_CallFinalizer(PyObject *self)
     if (tp->tp_finalize == NULL)
         return;
     /* tp_finalize should only be called once. */
-    if (_PyType_IS_GC(tp) && _PyGC_FINALIZED(self))
-        return;
-
-    tp->tp_finalize(self);
     if (_PyType_IS_GC(tp)) {
+        if (_PyGC_FINALIZED(self))
+            return;
+
         _PyGC_SET_FINALIZED(self);
     }
+    tp->tp_finalize(self);
 }
 
 int
@@ -785,8 +790,8 @@ PyObject_Repr(PyObject *v)
     res = (*Py_TYPE(v)->tp_repr)(v);
     _Py_LeaveRecursiveCallTstate(tstate);
 
-    if (res == NULL) {
-        return NULL;
+    if (res == NULL || PyUnicode_CheckExact(res)) {
+        return res;
     }
     if (!PyUnicode_Check(res)) {
         _PyErr_Format(tstate, PyExc_TypeError,
@@ -794,6 +799,7 @@ PyObject_Repr(PyObject *v)
         Py_DECREF(res);
         return NULL;
     }
+    Py_SETREF(res, _PyUnicode_Copy(res));
     return res;
 }
 
@@ -830,6 +836,10 @@ PyObject_Str(PyObject *v)
     if (res == NULL) {
         return NULL;
     }
+    if (PyUnicode_CheckExact(res)) {
+        assert(_PyUnicode_CheckConsistency(res, 1));
+        return res;
+    }
     if (!PyUnicode_Check(res)) {
         _PyErr_Format(tstate, PyExc_TypeError,
                       "%T.__str__() must return a str, not %T", v, res);
@@ -837,6 +847,7 @@ PyObject_Str(PyObject *v)
         return NULL;
     }
     assert(_PyUnicode_CheckConsistency(res, 1));
+    Py_SETREF(res, _PyUnicode_Copy(res));
     return res;
 }
 
@@ -885,6 +896,9 @@ PyObject_Bytes(PyObject *v)
         Py_DECREF(func);
         if (result == NULL)
             return NULL;
+        if (PyBytes_CheckExact(result)) {
+            return result;
+        }
         if (!PyBytes_Check(result)) {
             PyErr_Format(PyExc_TypeError,
                          "%T.__bytes__() must return a bytes, not %T",
@@ -892,6 +906,8 @@ PyObject_Bytes(PyObject *v)
             Py_DECREF(result);
             return NULL;
         }
+        Py_SETREF(result, PyBytes_FromStringAndSize(PyBytes_AS_STRING(result),
+                                                    PyBytes_GET_SIZE(result)));
         return result;
     }
     else if (PyErr_Occurred())
@@ -956,6 +972,7 @@ _PyObject_ClearFreeLists(struct _Py_freelists *freelists, int is_finalization)
     clear_freelist(&freelists->pycfunctionobject, is_finalization, PyObject_GC_Del);
     clear_freelist(&freelists->pycmethodobject, is_finalization, PyObject_GC_Del);
     clear_freelist(&freelists->pymethodobjects, is_finalization, free_object);
+    clear_freelist(&freelists->tracebacks, is_finalization, PyObject_GC_Del);
 }
 
 /*
@@ -1924,6 +1941,19 @@ _PyObject_GenericGetAttrWithDict(PyObject *obj, PyObject *name,
     if (descr != NULL) {
         f = Py_TYPE(descr)->tp_descr_get;
         if (f != NULL && PyDescr_IsData(descr)) {
+            // gh-157840: We special-case member descriptors here to avoid
+            // allocating an extra AttributeError
+            if (suppress && Py_IS_TYPE(descr, &PyMemberDescr_Type)) {
+                PyMemberDef *member = ((PyMemberDescrObject *)descr)->d_member;
+                if (member->type == Py_T_OBJECT_EX
+                    && !(member->flags & Py_AUDIT_READ)
+                    && PyObject_TypeCheck(obj, PyDescr_TYPE(descr))) {
+                    PyObject **addr = _PyMember_GetOffset(obj, member);
+                    if (FT_ATOMIC_LOAD_PTR(*addr) == NULL) {
+                        goto done;
+                    }
+                }
+            }
             res = f(descr, obj, (PyObject *)Py_TYPE(obj));
             if (res == NULL && suppress &&
                     PyErr_ExceptionMatches(PyExc_AttributeError)) {
@@ -2520,9 +2550,6 @@ _PyObject_FiniState(PyInterpreterState *interp)
 }
 
 
-extern PyTypeObject _PyACallIter_Type;
-extern PyTypeObject _PyACallIterAwaitable_Type;
-extern PyTypeObject _PyAnextAwaitable_Type;
 extern PyTypeObject _PyLegacyEventHandler_Type;
 extern PyTypeObject _PyLineIterator;
 extern PyTypeObject _PyMemoryIter_Type;
@@ -2615,9 +2642,6 @@ static PyTypeObject* static_types[_Py_NUM_MANAGED_PREINITIALIZED_TYPES] = {
     &PyWrapperDescr_Type,
     &PyZip_Type,
     &Py_GenericAliasType,
-    &_PyACallIter_Type,
-    &_PyACallIterAwaitable_Type,
-    &_PyAnextAwaitable_Type,
     &_PyAsyncGenASend_Type,
     &_PyAsyncGenAThrow_Type,
     &_PyAsyncGenWrappedValue_Type,
@@ -3175,6 +3199,13 @@ finally:
 
 /* Trashcan support. */
 
+/* On platforms where the machine-stack margin is insufficient to prevent
+ * stack overflows, bound the nesting depth of deallocations using an
+ * explicit counter, as the trashcan did up to Python 3.12. */
+#ifdef _Py_TRASHCAN_UNWIND_LIMIT
+#define TRASH_NESTING(tstate) (((_PyThreadStateImpl *)(tstate))->trash_dealloc_nesting)
+#endif
+
 /* Add op to the tstate->delete_later list.  Called when the current
  * call-stack depth gets large.  op must be a gc'ed object, with refcount 0.
  *  Py_DECREF must already have been called on it.
@@ -3206,6 +3237,9 @@ _PyTrash_thread_deposit_object(PyThreadState *tstate, PyObject *op)
 void
 _PyTrash_thread_destroy_chain(PyThreadState *tstate)
 {
+#ifdef _Py_TRASHCAN_UNWIND_LIMIT
+    TRASH_NESTING(tstate)++;
+#endif
     while (tstate->delete_later) {
         PyObject *op = tstate->delete_later;
         destructor dealloc = Py_TYPE(op)->tp_dealloc;
@@ -3235,6 +3269,10 @@ _PyTrash_thread_destroy_chain(PyThreadState *tstate)
         _PyReftracerTrack(op, PyRefTracer_DESTROY);
         (*dealloc)(op);
     }
+#ifdef _Py_TRASHCAN_UNWIND_LIMIT
+    assert(TRASH_NESTING(tstate) > 0);
+    TRASH_NESTING(tstate)--;
+#endif
 }
 
 void _Py_NO_RETURN
@@ -3295,8 +3333,8 @@ next" object in the chain to 0.  This can easily lead to stack overflows.
 To avoid that, if the C stack is nearing its limit, instead of calling
 dealloc on the object, it is added to a queue to be freed later when the
 stack is shallower */
-void
-_Py_Dealloc(PyObject *op)
+static Py_NO_INLINE void
+py_dealloc(PyObject *op)
 {
     PyTypeObject *type = Py_TYPE(op);
     unsigned long gc_flag = type->tp_flags & Py_TPFLAGS_HAVE_GC;
@@ -3306,10 +3344,19 @@ _Py_Dealloc(PyObject *op)
     if (gc_flag) {
         tstate = _PyThreadState_GET();
         margin = _Py_RecursionLimit_GetMargin(tstate);
+#ifdef _Py_TRASHCAN_UNWIND_LIMIT
+        if (TRASH_NESTING(tstate) >= _Py_TRASHCAN_UNWIND_LIMIT) {
+            _PyTrash_thread_deposit_object(tstate, (PyObject *)op);
+            return;
+        }
+#endif
         if (margin < 2) {
             _PyTrash_thread_deposit_object(tstate, (PyObject *)op);
             return;
         }
+#ifdef _Py_TRASHCAN_UNWIND_LIMIT
+        TRASH_NESTING(tstate)++;
+#endif
     }
 #ifdef Py_DEBUG
     if (tstate == NULL) {
@@ -3334,6 +3381,13 @@ _Py_Dealloc(PyObject *op)
     _PyReftracerTrack(op, PyRefTracer_DESTROY);
     (*dealloc)(op);
 
+#ifdef _Py_TRASHCAN_UNWIND_LIMIT
+    if (gc_flag) {
+        assert(TRASH_NESTING(tstate) > 0);
+        TRASH_NESTING(tstate)--;
+    }
+#endif
+
 #ifdef Py_DEBUG
     // gh-89373: The tp_dealloc function must leave the current exception
     // unchanged.
@@ -3357,8 +3411,36 @@ _Py_Dealloc(PyObject *op)
     Py_DECREF(type);
 #endif
     if (gc_flag && tstate->delete_later && margin >= 4) {
+#ifdef _Py_TRASHCAN_UNWIND_LIMIT
+        if (TRASH_NESTING(tstate) == 0) {
+            _PyTrash_thread_destroy_chain(tstate);
+        }
+#else
         _PyTrash_thread_destroy_chain(tstate);
+#endif
     }
+}
+
+/*
+ * gh-130706: Keep the GC/reftracer path in the non-inlined py_dealloc().
+ * Inlining it makes the compiler save callee-saved registers at entry,
+ * so the non-GC objects path would have unnecessary register spills.
+ */
+void
+_Py_Dealloc(PyObject *op)
+{
+#if !defined(Py_DEBUG) && !defined(Py_TRACE_REFS)
+    // gh-130706: Avoid unnecessary register spills for non-GC objects.
+    PyTypeObject *type = Py_TYPE(op);
+    if (_PyRuntime.ref_tracer.tracer_func == NULL
+        && !(type->tp_flags & Py_TPFLAGS_HAVE_GC))
+    {
+        type->tp_dealloc(op);
+        return;
+    }
+#endif
+    // GC objects (trashcan), reftracer set, or debug builds.
+    py_dealloc(op);
 }
 
 
@@ -3466,7 +3548,7 @@ _Py_GetConstant_Init(void)
     constants[Py_CONSTANT_ZERO] = _PyLong_GetZero();
     constants[Py_CONSTANT_ONE] = _PyLong_GetOne();
     constants[Py_CONSTANT_EMPTY_STR] = PyUnicode_New(0, 0);
-    constants[Py_CONSTANT_EMPTY_BYTES] = PyBytes_FromStringAndSize(NULL, 0);
+    constants[Py_CONSTANT_EMPTY_BYTES] = PyBytes_FromStringAndSize("", 0);
     constants[Py_CONSTANT_EMPTY_TUPLE] = PyTuple_New(0);
 #ifndef NDEBUG
     for (size_t i=0; i < Py_ARRAY_LENGTH(constants); i++) {
