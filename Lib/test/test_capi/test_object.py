@@ -1,5 +1,4 @@
 import builtins
-import enum
 import os
 import pickle
 import sys
