@@ -1332,7 +1332,7 @@ class VarPosCConverter(CConverter):
         raise AssertionError('should never be called')
 
     def parse_vararg(self, *, pos_only: int, min_pos: int, max_pos: int,
-                     fastcall: bool, limited_capi: bool) -> str:
+                     vectorcall: bool, limited_capi: bool) -> str:
         raise NotImplementedError
 
 
@@ -1343,7 +1343,7 @@ class varpos_tuple_converter(VarPosCConverter):
     @property
     def borrowed(self) -> bool:
         f = self.function
-        return (not f.fastcall and not f.vectorcall
+        return (not f.vectorcall and not f.tp_vectorcall
                 # skip self, next is this converter
                 and list(f.parameters.values())[1].is_vararg())
 
@@ -1353,9 +1353,9 @@ class varpos_tuple_converter(VarPosCConverter):
         return f"""Py_XDECREF({self.parser_name});\n"""
 
     def parse_vararg(self, *, pos_only: int, min_pos: int, max_pos: int,
-                     fastcall: bool, limited_capi: bool) -> str:
+                     vectorcall: bool, limited_capi: bool) -> str:
         paramname = self.parser_name
-        if fastcall:
+        if vectorcall:
             if limited_capi:
                 if min(pos_only, min_pos) < max_pos:
                     size = f'Py_MAX(nargs - {max_pos}, 0)'
@@ -1408,12 +1408,12 @@ class varpos_array_converter(VarPosCConverter):
     length = True
 
     def parse_vararg(self, *, pos_only: int, min_pos: int, max_pos: int,
-                     fastcall: bool, limited_capi: bool) -> str:
+                     vectorcall: bool, limited_capi: bool) -> str:
         paramname = self.parser_name
-        if not fastcall:
+        if not vectorcall:
             self.add_include('pycore_tuple.h', '_PyTuple_ITEMS()')
-        start = 'args' if fastcall else '_PyTuple_ITEMS(args)'
-        size = 'nargs' if fastcall else 'PyTuple_GET_SIZE(args)'
+        start = 'args' if vectorcall else '_PyTuple_ITEMS(args)'
+        size = 'nargs' if vectorcall else 'PyTuple_GET_SIZE(args)'
         if max_pos:
             if min(pos_only, min_pos) < max_pos:
                 start = f'{size} > {max_pos} ? {start} + {max_pos} : {start}'
@@ -1436,7 +1436,7 @@ class VarKeywordCConverter(CConverter):
     def parse_arg(self, argname: str, displayname: str, *, limited_capi: bool) -> str | None:
         raise AssertionError('should never be called')
 
-    def parse_var_keyword(self, *, stackargs: bool) -> str:
+    def parse_var_keyword(self, *, vectorcall: bool) -> str:
         raise NotImplementedError
 
 
@@ -1446,14 +1446,14 @@ class var_keyword_dict_converter(VarKeywordCConverter):
 
     def cleanup(self) -> str:
         # Only the vectorcall builds a dict.
-        if not self.function.vectorcall:
+        if not self.function.tp_vectorcall:
             return ''
         return f'Py_XDECREF({self.parser_name});\n'
 
-    def parse_var_keyword(self, *, stackargs: bool) -> str:
+    def parse_var_keyword(self, *, vectorcall: bool) -> str:
         # NULL when there are no keywords: no call allocates an empty dict.
         param_name = self.parser_name
-        if stackargs:
+        if vectorcall:
             return f"""
                 if (kwnames != NULL) {{{{
                     {param_name} = _PyStack_AsDict(args + nargs, kwnames);
@@ -1462,6 +1462,6 @@ class var_keyword_dict_converter(VarKeywordCConverter):
                     }}}}
                 }}}}
                 """
-        if not self.function.vectorcall:
+        if not self.function.tp_vectorcall:
             return f"{param_name} = kwargs;\n"
         return f"{param_name} = Py_XNewRef(kwargs);\n"
