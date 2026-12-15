@@ -1171,36 +1171,26 @@ class StreamTests(test_utils.TestCase):
     def test_wait_closed_connection_reset(self):
         # gh-83037: wait_closed() must not raise if the peer
         # resets the connection.
-        async def handle_client(rd, wr):
-            connected.set()
-            try:
-                with self.assertRaises(ConnectionResetError):
-                    await rd.read()
-                wr.close()
-                await wr.wait_closed()
-            except BaseException as exc:
-                done.set_exception(exc)
-            else:
-                done.set_result(None)
-
         async def main():
+            accepted = self.loop.create_future()
             server = await asyncio.start_server(
-                handle_client, socket_helper.HOST, 0)
-            addr = server.sockets[0].getsockname()[:2]
-            with socket.create_connection(addr) as sock:
-                # the connection must be accepted before it is reset,
-                # otherwise the handler may never run (e.g. on FreeBSD)
-                await connected.wait()
+                lambda rd, wr: accepted.set_result(wr), socket_helper.HOST, 0)
+            async with server:
+                addr = server.sockets[0].getsockname()[:2]
+                rd, wr = await asyncio.open_connection(*addr)
+                peer = await accepted
                 # send RST instead of FIN on close
+                sock = peer.get_extra_info('socket')
                 sock.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER,
                                 struct.pack('ii', 1, 0))
-            async with asyncio.timeout(support.SHORT_TIMEOUT):
-                await done
-            server.close()
-            await server.wait_closed()
+                peer.close()
+                try:
+                    with self.assertRaises(ConnectionResetError):
+                        await rd.read()
+                finally:
+                    wr.close()
+                await wr.wait_closed()
 
-        connected = asyncio.Event()
-        done = self.loop.create_future()
         self.loop.run_until_complete(main())
 
     def test_async_writer_api(self):
