@@ -1723,6 +1723,27 @@ class ZoneInfoCacheTest(TzPathUserMixin, ZoneInfoTestBase):
         except CustomError:
             pass
 
+    def test_clear_cache_reentrant_key_del(self):
+        # gh-163188: releasing a cached key during clear_cache() can run a
+        # __del__ that clears the cache again and adds a new entry to it.
+        klass = self.klass
+        deleted = []
+
+        class Stringy(str):
+            def __del__(self):
+                deleted.append(str(self))
+                klass.clear_cache()
+                klass("UTC")
+
+        keys = ["America/Los_Angeles", "Asia/Tokyo", "Europe/Dublin"]
+        for key in keys:
+            klass(Stringy(key))
+        self.klass.clear_cache()
+
+        self.assertCountEqual(deleted, keys)
+        utc = self.klass("UTC")
+        self.assertIs(self.klass("UTC"), utc)
+
     def test_clear_cache_non_string_keys(self):
         la0 = self.klass("America/Los_Angeles")
         self.klass.clear_cache(only_keys=[None, 1])
