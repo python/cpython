@@ -9,10 +9,9 @@
 
 This module contains functions that can read and write Python values in a binary
 format.  The format is specific to Python, but independent of machine
-architecture issues (e.g., you can write a Python value to a file on a PC,
-transport the file to a Mac, and read it back there).  Details of the format are
-undocumented on purpose; it may change between Python versions (although it
-rarely does). [#]_
+architecture issues.  For example, you can write a Python value to a file on Windows,
+transport the file to macOS, and read it back there.  Details of the format are
+undocumented on purpose; it may change between Python versions. [#]_
 
 .. index::
    pair: module; pickle
