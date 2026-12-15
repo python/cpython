@@ -38,7 +38,12 @@ module _wmi
 [clinic start generated code]*/
 /*[clinic end generated code: output=da39a3ee5e6b4b0d input=7ca95dad1453d10d]*/
 
-
+static void close_handle(HANDLE handle)
+{
+    if (handle) {
+        CloseHandle(handle);
+    }
+}
 
 struct _query_data {
     BSTR query;
@@ -47,22 +52,15 @@ struct _query_data {
     HANDLE connectEvent;
 };
 
-
 static void
 _query_data_free(struct _query_data *data)
 {
     if (!data) {
         return;
     }
-    if (data->connectEvent) {
-        CloseHandle(data->connectEvent);
-    }
-    if (data->initEvent) {
-        CloseHandle(data->initEvent);
-    }
-    if (data->writePipe) {
-        CloseHandle(data->writePipe);
-    }
+    close_handle(data->connectEvent);
+    close_handle(data->initEvent);
+    close_handle(data->writePipe);
     if (data->query) {
         SysFreeString(data->query);
     }
@@ -349,9 +347,7 @@ _wmi_exec_query_impl(PyObject *module, PyObject *query)
         }
     }
 
-    if (readPipe) {
-        CloseHandle(readPipe);
-    }
+    close_handle(readPipe);
 
     if (hThread) {
         // Allow the thread some time to clean up
@@ -376,16 +372,11 @@ _wmi_exec_query_impl(PyObject *module, PyObject *query)
         if (err == 0 || err == ERROR_BROKEN_PIPE) {
             err = thread_err;
         }
-
-        CloseHandle(hThread);
     }
 
-    if (initEvent) {
-        CloseHandle(initEvent);
-    }
-    if (connectEvent) {
-        CloseHandle(connectEvent);
-    }
+    close_handle(hThread);
+    close_handle(initEvent);
+    close_handle(connectEvent);
     _query_data_free(data);
     hThread = NULL;
 
