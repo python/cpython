@@ -2250,6 +2250,5 @@
 #  endif
 #  undef _PYTHON_POSIX_C_SOURCE
 #endif
-
 #endif /*Py_PYCONFIG_H*/
 
