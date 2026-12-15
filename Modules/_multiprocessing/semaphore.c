@@ -115,12 +115,14 @@ _multiprocessing_SemLock_acquire_impl(SemLockObject *self, int blocking,
         timeout *= 1000.0;      /* convert to millisecs */
         if (timeout < 0.0) {
             timeout = 0.0;
-        } else if (timeout >= 0.5 * INFINITE) { /* 25 days */
-            PyErr_SetString(PyExc_OverflowError,
-                            "timeout is too large");
-            return NULL;
         }
-        full_msecs = (DWORD)(timeout + 0.5);
+        if (timeout + 0.5 >= (double)INFINITE) {
+            /* Too large for a DWORD (e.g. infinity): wait forever. */
+            full_msecs = INFINITE;
+        }
+        else {
+            full_msecs = (DWORD)(timeout + 0.5);
+        }
     }
 
     /* check whether we already own the lock */
@@ -335,17 +337,24 @@ _multiprocessing_SemLock_acquire_impl(SemLockObject *self, int blocking,
             timeout = 0.0;
         }
 
-        struct timeval now;
-        if (gettimeofday(&now, NULL) < 0) {
-            PyErr_SetFromErrno(PyExc_OSError);
-            return NULL;
+        if (timeout >= (double)(LONG_MAX / 2)) {
+            /* Such a deadline can never be reached (and infinity cannot
+               be converted to a long), so wait without one. */
+            use_deadline = 0;
         }
-        long sec = (long) timeout;
-        long nsec = (long) (1e9 * (timeout - sec) + 0.5);
-        deadline.tv_sec = now.tv_sec + sec;
-        deadline.tv_nsec = now.tv_usec * 1000 + nsec;
-        deadline.tv_sec += (deadline.tv_nsec / 1000000000);
-        deadline.tv_nsec %= 1000000000;
+        else {
+            struct timeval now;
+            if (gettimeofday(&now, NULL) < 0) {
+                PyErr_SetFromErrno(PyExc_OSError);
+                return NULL;
+            }
+            long sec = (long) timeout;
+            long nsec = (long) (1e9 * (timeout - sec) + 0.5);
+            deadline.tv_sec = now.tv_sec + sec;
+            deadline.tv_nsec = now.tv_usec * 1000 + nsec;
+            deadline.tv_sec += (deadline.tv_nsec / 1000000000);
+            deadline.tv_nsec %= 1000000000;
+        }
     }
 
     /* Check whether we can acquire without releasing the GIL and blocking */
