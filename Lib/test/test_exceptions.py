@@ -1989,6 +1989,7 @@ class ExceptionTests(unittest.TestCase):
         # gh-163590: a MemoryError reused from the freelist must not keep
         # __suppress_context__ from the instance that was freed.
         exc = MemoryError()
+        self.assertFalse(exc.__suppress_context__)
         exc.__suppress_context__ = True
         del exc
         gc_collect()
