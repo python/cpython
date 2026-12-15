@@ -365,21 +365,20 @@ pairwise_next(PyObject *op)
     }
 
     PyObject *it = po->it;
-    PyObject *old = po->old;
     PyObject *new, *result;
 
     if (it == NULL) {
         result = NULL;
         goto done;
     }
-    if (old == NULL) {
-        old = (*Py_TYPE(it)->tp_iternext)(it);
+    if (po->old == NULL) {
+        PyObject *old = (*Py_TYPE(it)->tp_iternext)(it);
         if (old == NULL) {
             Py_CLEAR(po->it);
             result = NULL;
             goto done;
         }
-        po->old = old;  // po->old was NULL; no decref needed
+        po->old = old;
     }
     new = (*Py_TYPE(it)->tp_iternext)(it);
     if (new == NULL) {
@@ -394,7 +393,7 @@ pairwise_next(PyObject *op)
         Py_INCREF(result);
         PyObject *last_old = PyTuple_GET_ITEM(result, 0);
         PyObject *last_new = PyTuple_GET_ITEM(result, 1);
-        PyTuple_SET_ITEM(result, 0, Py_NewRef(old));
+        PyTuple_SET_ITEM(result, 0, Py_NewRef(po->old));
         PyTuple_SET_ITEM(result, 1, Py_NewRef(new));
         Py_DECREF(last_old);
         Py_DECREF(last_new);
@@ -403,10 +402,10 @@ pairwise_next(PyObject *op)
         _PyTuple_Recycle(result);
     }
     else {
-        result = _PyTuple_FromPair(old, new);
+        result = _PyTuple_FromPair(po->old, new);
     }
 
-    Py_SETREF(po->old, new);  // po->old == old, known non-NULL
+    Py_SETREF(po->old, new);
 
 done:
     FT_ATOMIC_STORE_UINT8(po->running, 0);
