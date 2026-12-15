@@ -1172,18 +1172,15 @@ class StreamTests(test_utils.TestCase):
         # gh-83037: wait_closed() must not raise if the peer
         # resets the connection.
         async def main():
-            accepted = self.loop.create_future()
-            server = await asyncio.start_server(
-                lambda rd, wr: accepted.set_result(wr), socket_helper.HOST, 0)
-            async with server:
-                addr = server.sockets[0].getsockname()[:2]
-                rd, wr = await asyncio.open_connection(*addr)
-                peer = await accepted
-                # send RST instead of FIN on close
-                sock = peer.get_extra_info('socket')
-                sock.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER,
+            with socket.create_server((socket_helper.HOST, 0)) as srv:
+                srv.setblocking(False)
+                rd, wr = await asyncio.open_connection(*srv.getsockname()[:2])
+                conn, _ = await self.loop.sock_accept(srv)
+                # Close the socket directly to send RST instead of FIN:
+                # transports shut it down first on some platforms.
+                conn.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER,
                                 struct.pack('ii', 1, 0))
-                peer.close()
+                conn.close()
                 try:
                     with self.assertRaises(ConnectionResetError):
                         await rd.read()
