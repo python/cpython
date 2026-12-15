@@ -323,7 +323,7 @@ _PyFunction_SetVersion(PyFunctionObject *func, uint32_t version)
     assert(version >= FUNC_VERSION_FIRST_VALID);
     // This should only be called from MAKE_FUNCTION. No code is specialized
     // based on the version, so we do not need to stop the world to set it.
-    func->func_version = version;
+    FT_ATOMIC_STORE_UINT32_RELAXED(func->func_version, version);
 #ifndef Py_GIL_DISABLED
     PyInterpreterState *interp = _PyInterpreterState_GET();
     struct _func_version_cache_item *slot = get_cache_item(interp, version);
@@ -347,7 +347,7 @@ func_clear_version(PyInterpreterState *interp, PyFunctionObject *func)
         // Leave slot->code alone, there may be use for it.
     }
 #endif
-    func->func_version = FUNC_VERSION_CLEARED;
+    func->func_version = FUNC_VERSION_UNSET;
 }
 
 void
@@ -370,7 +370,7 @@ _PyFunction_ClearCodeByVersion(uint32_t version)
 uint32_t
 _PyFunction_GetVersionForCurrentState(PyFunctionObject *func)
 {
-    return func->func_version;
+    return FT_ATOMIC_LOAD_UINT32_ACQUIRE(func->func_version);
 }
 
 PyObject *
@@ -452,10 +452,16 @@ PyFunction_SetVectorcall(PyFunctionObject *func, vectorcallfunc vectorcall)
 {
     assert(func != NULL);
     PyInterpreterState *interp = _PyInterpreterState_GET();
-    _PyEval_StopTheWorld(interp);
+
+    FT_ATOMIC_STORE_PTR_RELEASE(func->vectorcall, vectorcall);
+#ifdef Py_GIL_DISABLED
+    // As documented functions using PyFunction_SetVectorcall shouldn't be
+    // altering the behavior of the unmodified vectorcall function. We can
+    // race with the update but it will be seen eventually.
+    FT_ATOMIC_STORE_UINT32_RELEASE(func->func_version, FUNC_VERSION_UNSET);
+#else
     func_clear_version(interp, func);
-    func->vectorcall = vectorcall;
-    _PyEval_StartTheWorld(interp);
+#endif
 }
 
 PyObject *

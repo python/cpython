@@ -1,0 +1,4 @@
+Fix :meth:`asyncio.Future.add_done_callback` and
+:meth:`asyncio.Task.add_done_callback` in the C implementation. An explicit
+``context=None`` now behaves like omitting *context*. The current context is
+copied when the callback is registered, not when the future completes.

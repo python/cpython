@@ -4,7 +4,7 @@
 #include "pycore_long.h"
 
 #ifdef HAVE_PTHREAD_NP_H
-#  include <pthread_np.h>         // pthread_attr_get_np()
+#  include <pthread_np.h>         // pthread_attr_get_np(), pthread_stackseg_np()
 #endif
 
 
@@ -101,6 +101,15 @@ hardware_stack_limits(uintptr_t *base, uintptr_t *top, uintptr_t sp)
     *top = (uintptr_t)stack_addr;
     *base = ((uintptr_t)stack_addr) - stack_size;
 #else
+#  ifdef __OpenBSD__
+    stack_t ss;
+    if (pthread_stackseg_np(pthread_self(), &ss) == 0) {
+        // ss_sp is the top of the stack
+        *top = (uintptr_t)ss.ss_sp;
+        *base = (uintptr_t)ss.ss_sp - ss.ss_size;
+        return;
+    }
+#  endif
 #  if (defined(HAVE_PTHREAD_GETATTR_NP) || defined(_Py_HAVE_PTHREAD_ATTR_GET_NP)) \
         && !defined(_AIX) && !defined(__NetBSD__)
     size_t stack_size, guard_size;
