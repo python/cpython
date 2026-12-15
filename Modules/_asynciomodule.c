@@ -1092,7 +1092,7 @@ _asyncio.Future.add_done_callback
     fn: object
     /
     *
-    context: object = NULL
+    context: object = None
 
 Add a callback to be run when the future becomes done.
 
@@ -1104,10 +1104,10 @@ scheduled with call_soon.
 static PyObject *
 _asyncio_Future_add_done_callback_impl(FutureObj *self, PyTypeObject *cls,
                                        PyObject *fn, PyObject *context)
-/*[clinic end generated code: output=922e9a4cbd601167 input=f4f6adb074cd3e0f]*/
+/*[clinic end generated code: output=922e9a4cbd601167 input=2cb9b22485841753]*/
 {
     asyncio_state *state = get_asyncio_state_by_cls(cls);
-    if (context == NULL) {
+    if (context == Py_None) {
         context = PyContext_CopyCurrent();
         if (context == NULL) {
             return NULL;
