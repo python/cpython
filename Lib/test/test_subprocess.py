@@ -4485,5 +4485,12 @@ class FastWaitTestCase(BaseTestCase):
             p = subprocess.Popen(self.COMMAND)  # sleeps 0.3s
             self.assertEqual(p.wait(timeout=support.SHORT_TIMEOUT), 0)
 
+    def test_communicate_slices_do_not_expire_early(self):
+        # Same as test_wait_slices_do_not_expire_early, for communicate().
+        with mock.patch.object(subprocess, "_MAXIMUM_WAIT_TIMEOUT", 0.01):
+            cp = subprocess.run(self.COMMAND, capture_output=True,
+                                timeout=support.SHORT_TIMEOUT)
+            self.assertEqual(cp.returncode, 0)
+
 if __name__ == "__main__":
     unittest.main()
