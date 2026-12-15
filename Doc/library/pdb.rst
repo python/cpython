@@ -431,7 +431,8 @@ can be overridden by the local file.
    argument must be an identifier, ``help exec`` must be entered to get help on
    the ``!`` command.
 
-.. pdbcommand:: w(here) | bt [count]
+.. pdbcommand:: w(here) [count]
+                bt [count]
 
    Print a stack trace, with the most recent frame at the bottom.  if *count*
    is 0, print the current frame entry. If *count* is negative, print the least
@@ -609,7 +610,8 @@ can be overridden by the local file.
    .. versionchanged:: 3.2
       Added the ``>>`` marker.
 
-.. pdbcommand:: ll | longlist
+.. pdbcommand:: ll
+                longlist
 
    List all source code for the current function or frame.  Interesting lines
    are marked as for :pdbcmd:`list`.
