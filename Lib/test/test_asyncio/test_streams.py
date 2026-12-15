@@ -1172,6 +1172,7 @@ class StreamTests(test_utils.TestCase):
         # gh-83037: wait_closed() must not raise if the peer
         # resets the connection.
         async def handle_client(rd, wr):
+            connected.set()
             try:
                 with self.assertRaises(ConnectionResetError):
                     await rd.read()
@@ -1187,7 +1188,9 @@ class StreamTests(test_utils.TestCase):
                 handle_client, socket_helper.HOST, 0)
             addr = server.sockets[0].getsockname()[:2]
             with socket.create_connection(addr) as sock:
-                await asyncio.sleep(0)
+                # the connection must be accepted before it is reset,
+                # otherwise the handler may never run (e.g. on FreeBSD)
+                await connected.wait()
                 # send RST instead of FIN on close
                 sock.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER,
                                 struct.pack('ii', 1, 0))
@@ -1196,6 +1199,7 @@ class StreamTests(test_utils.TestCase):
             server.close()
             await server.wait_closed()
 
+        connected = asyncio.Event()
         done = self.loop.create_future()
         self.loop.run_until_complete(main())
 
