@@ -1382,7 +1382,8 @@ class Path(PurePath):
         except TypeError:
             pass
         else:
-            ensure_different_files(self, target)
+            # Use fresh path to avoid stale cached file information.
+            ensure_different_files(self.joinpath(), target)
             try:
                 os.replace(self, target)
             except OSError as err:

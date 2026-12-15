@@ -1369,6 +1369,21 @@ class PathTest(PurePathTest):
         self.assertRaises(OSError, source.copy, target)
         self.assertEqual(target.read_bytes(), b'original data')
 
+    @os_helper.skip_unless_hardlink
+    def test_move_file_from_hardlink_with_stale_info(self):
+        base = self.cls(self.base)
+        source = base / 'fileA'
+        target = base / 'moveA'
+        target.write_bytes(b'original data')
+        source.write_bytes(b'old backup')
+        source.info.is_file()
+        source.unlink()
+        source.hardlink_to(target)
+        self.assertTrue(source.samefile(target))
+        self.assertRaises(OSError, source.move, target)
+        self.assertEqual(target.read_bytes(), b'original data')
+        self.assertTrue(source.exists())
+
     @needs_symlinks
     def test_copy_file_to_existing_symlink(self):
         base = self.cls(self.base)
