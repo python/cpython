@@ -481,38 +481,6 @@ copy_single(PyMemoryViewObject *self, const Py_buffer *dest, const Py_buffer *sr
     return 0;
 }
 
-/* Recursively copy src to dest. Both buffers must have the same basic
-   structure. Copying is atomic, the function never fails with a partial
-   copy. */
-static int
-copy_buffer(const Py_buffer *dest, const Py_buffer *src)
-{
-    char *mem = NULL;
-
-    assert(dest->ndim > 0);
-
-    if (!equiv_structure(dest, src))
-        return -1;
-
-    if (!last_dim_is_contiguous(dest, src)) {
-        mem = PyMem_Malloc(dest->shape[dest->ndim-1] * dest->itemsize);
-        if (mem == NULL) {
-            PyErr_NoMemory();
-            return -1;
-        }
-    }
-
-    copy_rec(dest->shape, dest->ndim, dest->itemsize,
-             dest->buf, dest->strides, dest->suboffsets,
-             src->buf, src->strides, src->suboffsets,
-             mem);
-
-    if (mem)
-        PyMem_Free(mem);
-
-    return 0;
-}
-
 /* Initialize strides for a C-contiguous array. */
 static inline void
 init_strides_from_shape(Py_buffer *view)
@@ -537,6 +505,177 @@ init_fortran_strides_from_shape(Py_buffer *view)
     view->strides[0] = view->itemsize;
     for (i = 1; i < view->ndim; i++)
         view->strides[i] = view->strides[i-1] * view->shape[i-1];
+}
+
+/* Compute the half-open byte range [lo, hi) spanned by a non-empty view
+   without suboffsets. Every element in the view lies within [lo, hi). */
+static void
+buffer_byte_bounds(const Py_buffer *view, uintptr_t *lo_out, uintptr_t *hi_out)
+{
+    uintptr_t lo = (uintptr_t)view->buf;
+    uintptr_t hi = lo;
+
+    for (Py_ssize_t i = 0; i < view->ndim; i++) {
+        if (view->shape[i] <= 1) {
+            continue;
+        }
+        uintptr_t count = (uintptr_t)(view->shape[i] - 1);
+        Py_ssize_t stride = view->strides[i];
+        if (stride >= 0) {
+            hi += count * (uintptr_t)stride;
+        }
+        else {
+            lo -= count * ((uintptr_t)0 - (uintptr_t)stride);
+        }
+    }
+    hi += (uintptr_t)view->itemsize;
+    *lo_out = lo;
+    *hi_out = hi;
+}
+
+/* Return 1 if dest and src may overlap in memory, 0 if provably disjoint.
+   Both buffers must be non-empty. */
+static int
+buffers_overlap(const Py_buffer *dest, const Py_buffer *src)
+{
+    if (dest->suboffsets != NULL || src->suboffsets != NULL) {
+        return 1;
+    }
+    uintptr_t dest_lo, dest_hi, src_lo, src_hi;
+    buffer_byte_bounds(dest, &dest_lo, &dest_hi);
+    buffer_byte_bounds(src, &src_lo, &src_hi);
+    return dest_lo < src_hi && src_lo < dest_hi;
+}
+
+/* Copy src to dest when the two multi-dimensional buffers may overlap.
+   Both buffers must be non-empty and have equivalent structure with ndim > 1. */
+static int
+copy_overlapping_buffer(const Py_buffer *dest, const Py_buffer *src)
+{
+    Py_ssize_t nbytes = dest->itemsize;
+    for (Py_ssize_t i = 0; i < dest->ndim; i++) {
+        Py_ssize_t dim = dest->shape[i];
+        assert(dim > 0);
+        if (nbytes > PY_SSIZE_T_MAX / dim) {
+            PyErr_NoMemory();
+            return -1;
+        }
+        nbytes *= dim;
+    }
+
+    if (dest->len == nbytes && src->len == nbytes &&
+        ((PyBuffer_IsContiguous(dest, 'C') &&
+          PyBuffer_IsContiguous(src, 'C')) ||
+         (PyBuffer_IsContiguous(dest, 'F') &&
+          PyBuffer_IsContiguous(src, 'F')))) {
+        if (dest->buf != src->buf) {
+            memmove(dest->buf, src->buf, (size_t)nbytes);
+        }
+        return 0;
+    }
+
+    char *tmp = PyMem_Malloc((size_t)nbytes);
+    if (tmp == NULL) {
+        PyErr_NoMemory();
+        return -1;
+    }
+
+    Py_ssize_t stack_strides[PyBUF_MAX_NDIM];
+    Py_ssize_t *tmp_strides = stack_strides;
+    if (dest->ndim > PyBUF_MAX_NDIM) {
+        tmp_strides = PyMem_Malloc((size_t)dest->ndim * sizeof(*tmp_strides));
+        if (tmp_strides == NULL) {
+            PyMem_Free(tmp);
+            PyErr_NoMemory();
+            return -1;
+        }
+    }
+
+    Py_buffer tmp_view = *dest;
+    tmp_view.buf = tmp;
+    tmp_view.len = nbytes;
+    tmp_view.strides = tmp_strides;
+    tmp_view.suboffsets = NULL;
+    init_strides_from_shape(&tmp_view);
+
+    int need_in = !last_dim_is_contiguous(&tmp_view, src);
+    int need_out = !last_dim_is_contiguous(dest, &tmp_view);
+    char *mem = NULL;
+    if (need_in || need_out) {
+        mem = PyMem_Malloc((size_t)(dest->shape[dest->ndim - 1] * dest->itemsize));
+        if (mem == NULL) {
+            if (tmp_strides != stack_strides) {
+                PyMem_Free(tmp_strides);
+            }
+            PyMem_Free(tmp);
+            PyErr_NoMemory();
+            return -1;
+        }
+    }
+
+    copy_rec(dest->shape, dest->ndim, dest->itemsize,
+             tmp_view.buf, tmp_view.strides, NULL,
+             src->buf, src->strides, src->suboffsets,
+             need_in ? mem : NULL);
+    copy_rec(dest->shape, dest->ndim, dest->itemsize,
+             dest->buf, dest->strides, dest->suboffsets,
+             tmp_view.buf, tmp_view.strides, NULL,
+             need_out ? mem : NULL);
+
+    if (mem != NULL) {
+        PyMem_Free(mem);
+    }
+    if (tmp_strides != stack_strides) {
+        PyMem_Free(tmp_strides);
+    }
+    PyMem_Free(tmp);
+    return 0;
+}
+
+/* Recursively copy src to dest. Both buffers must have the same basic
+   structure. Copying is atomic, the function never fails with a partial
+   copy. */
+static int
+copy_buffer(const Py_buffer *dest, const Py_buffer *src)
+{
+    char *mem = NULL;
+
+    assert(dest->ndim > 0);
+
+    if (!equiv_structure(dest, src))
+        return -1;
+
+    if (dest->ndim > 1) {
+        if (dest->itemsize == 0) {
+            return 0;
+        }
+        for (Py_ssize_t i = 0; i < dest->ndim; i++) {
+            if (dest->shape[i] == 0) {
+                return 0;
+            }
+        }
+        if (buffers_overlap(dest, src)) {
+            return copy_overlapping_buffer(dest, src);
+        }
+    }
+
+    if (!last_dim_is_contiguous(dest, src)) {
+        mem = PyMem_Malloc(dest->shape[dest->ndim-1] * dest->itemsize);
+        if (mem == NULL) {
+            PyErr_NoMemory();
+            return -1;
+        }
+    }
+
+    copy_rec(dest->shape, dest->ndim, dest->itemsize,
+             dest->buf, dest->strides, dest->suboffsets,
+             src->buf, src->strides, src->suboffsets,
+             mem);
+
+    if (mem)
+        PyMem_Free(mem);
+
+    return 0;
 }
 
 /* Copy src to a contiguous representation. order is one of 'C', 'F' (Fortran)

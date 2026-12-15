@@ -918,6 +918,111 @@ class MultidimTest(unittest.TestCase):
         m[0] = m[2]
         self.assertEqual(m[0].tolist(), m[2].tolist())
 
+    def test_assign_overlapping(self):
+        # Shifting rows down (dest overlaps src with dest > src, C-contiguous)
+        m = self.grid()
+        m[1:] = m[:-1]
+        self.assertEqual(m.tolist(),
+                         [[0, 1, 2, 3], [0, 1, 2, 3], [4, 5, 6, 7]])
+
+        # Shifting rows up (dest < src)
+        m = self.grid()
+        m[:-1] = m[1:]
+        self.assertEqual(m.tolist(),
+                         [[4, 5, 6, 7], [8, 9, 10, 11], [8, 9, 10, 11]])
+
+        # Overlapping strided 2D sub-blocks in both directions
+        m = self.grid((4, 4))
+        expected = [row[:] for row in m.tolist()]
+        for r in range(2, -1, -1):
+            for c in range(2, -1, -1):
+                expected[r + 1][c + 1] = expected[r][c]
+        m[1:, 1:] = m[:-1, :-1]
+        self.assertEqual(m.tolist(), expected)
+
+        m = self.grid((4, 4))
+        expected = [row[:] for row in m.tolist()]
+        for r in range(3):
+            for c in range(3):
+                expected[r][c] = expected[r + 1][c + 1]
+        m[:-1, :-1] = m[1:, 1:]
+        self.assertEqual(m.tolist(), expected)
+
+        # In-place reversals (negative strides on rvalue and on lvalue)
+        m = self.grid()
+        m[:] = m[::-1]
+        self.assertEqual(m.tolist(),
+                         [[8, 9, 10, 11], [4, 5, 6, 7], [0, 1, 2, 3]])
+
+        m = self.grid()
+        m[:] = m[:, ::-1]
+        self.assertEqual(m.tolist(),
+                         [[3, 2, 1, 0], [7, 6, 5, 4], [11, 10, 9, 8]])
+
+        m = self.grid()
+        m[:] = m[::-1, ::-1]
+        self.assertEqual(m.tolist(),
+                         [[11, 10, 9, 8], [7, 6, 5, 4], [3, 2, 1, 0]])
+
+        m = self.grid()
+        m[::-1] = m
+        self.assertEqual(m.tolist(),
+                         [[8, 9, 10, 11], [4, 5, 6, 7], [0, 1, 2, 3]])
+
+        # In-place transpose (C-order and F-order views sharing a buffer)
+        buf = bytearray(range(9))
+        mc = memoryview(buf).cast('B', shape=[3, 3])
+        mf = memoryview(buf).cast('B', shape=[3, 3], order='F')
+        mc[:] = mf
+        self.assertEqual(mc.tolist(),
+                         [[0, 3, 6], [1, 4, 7], [2, 5, 8]])
+
+        # F-contiguous overlapping column shift
+        buf = bytearray(range(12))
+        mf = memoryview(buf).cast('B', shape=[3, 4], order='F')
+        before = mf.tolist()
+        mf[:, 1:] = mf[:, :-1]
+        self.assertEqual(mf.tolist(),
+                         [[row[0], row[0], row[1], row[2]] for row in before])
+
+        # Multi-byte format ('i')
+        buf = bytearray(struct.pack('12i', *range(12)))
+        mi = memoryview(buf).cast('i', shape=[3, 4])
+        mi[1:] = mi[:-1]
+        self.assertEqual(mi.tolist(),
+                         [[0, 1, 2, 3], [0, 1, 2, 3], [4, 5, 6, 7]])
+        mi[:] = mi[::-1]
+        self.assertEqual(mi.tolist(),
+                         [[4, 5, 6, 7], [0, 1, 2, 3], [0, 1, 2, 3]])
+
+        # 3-D overlapping shifts and reversal
+        m3 = self.grid((3, 3, 2))
+        expected3 = m3[:-1].tolist()
+        first0 = m3[0].tolist()
+        m3[1:] = m3[:-1]
+        self.assertEqual(m3.tolist(), [first0] + expected3)
+
+        m3 = self.grid((2, 3, 4))
+        expected3 = m3[::-1, ::-1, ::-1].tolist()
+        m3[...] = m3[::-1, ::-1, ::-1]
+        self.assertEqual(m3.tolist(), expected3)
+
+        # Self-assignment and disjoint 2-D sub-slices on the same buffer
+        m = self.grid()
+        m[:] = m
+        self.assertEqual(m.tolist(),
+                         [[0, 1, 2, 3], [4, 5, 6, 7], [8, 9, 10, 11]])
+        m[0:1] = m[2:3]
+        self.assertEqual(m.tolist(),
+                         [[8, 9, 10, 11], [4, 5, 6, 7], [8, 9, 10, 11]])
+
+        # Empty overlapping slices
+        m = self.grid()
+        m[1:1] = m[0:0]
+        m[:, 2:2] = m[:, 1:1]
+        self.assertEqual(m.tolist(),
+                         [[0, 1, 2, 3], [4, 5, 6, 7], [8, 9, 10, 11]])
+
     def test_assign_shape_mismatch(self):
         m = self.grid()
         self.assertRaises(ValueError, m.__setitem__, 0, bytes([1, 2]))
