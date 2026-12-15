@@ -29,8 +29,9 @@ extern "C" {
    _Py_SCRATCH_FREE() can be called before _Py_SCRATCH_ALLOC() and after a
    failed _Py_SCRATCH_ALLOC(), so it can be used in a common error path.
 
-   The fixed size should be small (the array lives on the C stack) and the
-   buffer must not be used in a recursive function. */
+   The fixed size should be small: the array uses C stack space in every
+   active call of the function, also when the heap is used.  Take extra care
+   in functions which can be called recursively. */
 
 /* Declare the scratch buffer NAME with room for FIXED_SIZE items of type TYPE
    on the C stack. */
