@@ -1359,25 +1359,34 @@ class TestRacesDoNotCrash(TestBase):
                 stop = threading.Event()
                 barrier = threading.Barrier(8)
                 errors = []
+                reader_src = (
+                    "def local_read():\n"
+                    "    try:\n"
+                    "        return obj.a\n"
+                    "    except AttributeError:\n"
+                    "        return None\n"
+                )
 
-                def reader():
-                    def local_read():
+                def make_reader():
+                    # Compile a private code object per thread so concurrent
+                    # reset_code() calls do not share a co_names tuple.
+                    ns = {"obj": obj}
+                    exec(reader_src, ns)
+                    local_read = ns["local_read"]
+
+                    def reader():
                         try:
-                            return obj.a
-                        except AttributeError:
-                            return None
+                            barrier.wait()
+                            while not stop.is_set():
+                                for _ in range(_testinternalcapi.SPECIALIZATION_THRESHOLD):
+                                    local_read()
+                                reset_code(local_read)
+                        except BaseException as exc:
+                            errors.append(exc)
+                            stop.set()
+                            barrier.abort()
 
-                    try:
-                        local_read.__code__ = local_read.__code__.replace()
-                        barrier.wait()
-                        while not stop.is_set():
-                            for _ in range(_testinternalcapi.SPECIALIZATION_THRESHOLD):
-                                local_read()
-                            local_read.__code__ = local_read.__code__.replace()
-                    except BaseException as exc:
-                        errors.append(exc)
-                        stop.set()
-                        barrier.abort()
+                    return reader
 
                 def mutator():
                     try:
@@ -1408,7 +1417,7 @@ class TestRacesDoNotCrash(TestBase):
                         stop.set()
 
                 threads = (
-                    [threading.Thread(target=reader) for _ in range(4)]
+                    [threading.Thread(target=make_reader()) for _ in range(4)]
                     + [threading.Thread(target=mutator) for _ in range(2)]
                     + [threading.Thread(target=replacer) for _ in range(2)]
                 )
