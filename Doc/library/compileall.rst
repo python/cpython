@@ -40,7 +40,7 @@ compile Python sources.
 
 .. option:: -f
 
-   Force rebuild even if timestamps or source hashes are up-to-date.
+   Force rebuild even if byte-code files are up to date.
 
 .. option:: -q
 
@@ -181,8 +181,8 @@ Public functions
    cases where the source file does not exist at the time the byte-code file is
    executed.
 
-   If *force* is true, modules are re-compiled even if the timestamps or source
-   hashes are up to date.
+   If *force* is true, modules are re-compiled even if the byte-code files are
+   up to date.
 
    If *rx* is given, its ``search`` method is called on the complete path to each
    file considered for compilation, and if it returns a true value, the file
