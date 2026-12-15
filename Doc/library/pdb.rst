@@ -610,8 +610,8 @@ can be overridden by the local file.
    .. versionchanged:: 3.2
       Added the ``>>`` marker.
 
-.. pdbcommand:: ll
-                longlist
+.. pdbcommand:: longlist
+                ll
 
    List all source code for the current function or frame.  Interesting lines
    are marked as for :pdbcmd:`list`.
