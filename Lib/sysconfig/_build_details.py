@@ -168,17 +168,19 @@ class Implementation:
     def from_data(cls, config_vars: dict[str, str], paths: dict[str, str]) -> Implementation:
         extra_fields = {}
 
-        name = config_vars['implementation_lower']
         version_info = VersionInfo.from_data(paths)
         hexversion = cls._calculate_hexversion(version_info)
 
-        if name == 'python':
+        if config_vars['implementation_lower'] == 'python':
+            name = 'cpython'
             cache_tag = f'cpython-{config_vars['py_version_nodot']}'
             version = version_info
-        #elif name == 'pypy':
+        #elif config_vars['implementation_lower'] == 'pypy':
+        #    name = 'pypy'
         #    cache_tag = f'pypy{config_vars['py_version_nodot']}'
         else:
             raise NotADirectoryError(f'Unsupported implementation: {name}')
+
 
         # TODO: Expose this information in sysconfig.get_config_vars, so that we
         #       don't have to rely on mirroring the sysmodule.c logic.
