@@ -382,10 +382,11 @@ def _installation_is_relocated():
 
 def _relocate_vars(data):
     """Make paths inside the installation follow its current location."""
-    moved = [(old, new)
-             for old, new in ((data['prefix'], _BASE_PREFIX),
-                              (data['exec_prefix'], _BASE_EXEC_PREFIX))
-             if old != new]
+    moved = []
+    if data['prefix'] != _BASE_PREFIX:
+        moved.append((data['prefix'], _BASE_PREFIX))
+    if data['exec_prefix'] != _BASE_EXEC_PREFIX:
+        moved.append((data['exec_prefix'], _BASE_EXEC_PREFIX))
     if not moved:
         return data
     # Try the longer prefix first, in case one is inside the other.
