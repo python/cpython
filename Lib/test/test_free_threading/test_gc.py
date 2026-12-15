@@ -5,10 +5,11 @@ from threading import Thread
 import time
 from unittest import TestCase
 import gc
+import sys
 import weakref
 
 from test import support
-from test.support import threading_helper
+from test.support import import_helper, threading_helper
 from test.support.script_helper import assert_python_ok
 
 
@@ -251,6 +252,25 @@ class TestGC(TestCase):
 
         with threading_helper.start_threads(threads):
             pass
+
+    def test_prefetch_mark_alive_frees_deferred_tuple(self):
+        # A deferred tuple must stay tracked to be freed.
+        _testcapi = import_helper.import_module('_testcapi')
+        big = [[] for _ in range(250_000)]
+        gc.collect()
+        # Starts out tracked, but only holds untracked items.
+        item = object()
+        t = tuple(x for x in [item])
+        self.assertTrue(gc.is_tracked(t))
+
+        # Forcing defferal, this can happen during specialisation
+        self.assertEqual(_testcapi.pyobject_enable_deferred_refcount(t), 1)
+
+        gc.collect()
+        refcount = sys.getrefcount(item)
+        del t
+        gc.collect()
+        self.assertEqual(sys.getrefcount(item), refcount - 1)
 
 
 if __name__ == "__main__":
