@@ -1816,6 +1816,9 @@ class WeakrefTarget:
     # error path must not assume hashable referents.
     __hash__ = None
 
+class WeakrefSubclass(weakref.ref):
+    pass
+
 
 class AbstractPicklingErrorTests:
     # Subclass must define self.dumps, self.pickler.
@@ -1865,6 +1868,25 @@ class AbstractPicklingErrorTests:
         p.dump([obj, wr])
         obj2, wr2 = pickle.loads(f.getvalue())
         self.assertIs(wr2(), obj2)
+
+    def test_proxy_without_strong_ref(self):
+        obj = Object()
+        for proto in protocols:
+            with self.subTest(proto=proto):
+                self.assertRaises(pickle.PicklingError, self.dumps,
+                                  copyreg.Proxy(obj), proto)
+                # Another Proxy is not a strong reference.
+                self.assertRaises(pickle.PicklingError, self.dumps,
+                                  [copyreg.Proxy(obj), copyreg.Proxy(obj)],
+                                  proto)
+
+    def test_weakref_subclass_errors(self):
+        # gh-162644: no infinite recursion with protocols 0 and 1.
+        obj = WeakrefTarget()
+        wr = WeakrefSubclass(obj)
+        for proto in protocols:
+            with self.subTest(proto=proto):
+                self.assertRaises(TypeError, self.dumps, [obj, wr], proto)
 
     def test_bad_reduce_result(self):
         obj = REX([print, ()])
@@ -3684,6 +3706,23 @@ class AbstractPickleTests:
                 support.gc_collect()
                 self.assertIsNone(a())
 
+    def test_proxy(self):
+        # A Proxy is unpickled as the wrapped object.
+        obj = Object()
+        for proto in protocols:
+            with self.subTest(proto=proto):
+                x, y = self.loads(self.dumps([obj, copyreg.Proxy(obj)], proto))
+                self.assertIs(type(x), Object)
+                self.assertIs(y, x)
+                # Identity holds regardless of pickling order.
+                x, y = self.loads(self.dumps([copyreg.Proxy(obj), obj], proto))
+                self.assertIs(type(x), Object)
+                self.assertIs(y, x)
+                # Objects which are not memoized need no strong reference.
+                x = self.loads(self.dumps([copyreg.Proxy(None),
+                                           copyreg.Proxy(42)], proto))
+                self.assertEqual(x, [None, 42])
+
     def test_newobj_overridden_new(self):
         # Test that Python class with C implemented __new__ is pickleable
         for proto in protocols:
@@ -5182,6 +5221,26 @@ class AbstractPickleModuleTests:
 
         self.check_dumps_loads_oob_buffers(dumps, loads)
 
+    def test_load_large_from_file_without_readinto(self):
+        # gh-158841: large data is read by chunks of increasing size.
+        class BytesSubclass(bytes):
+            pass
+
+        obj = 'B' * (3 << 20)
+        for proto in range(1, pickle.HIGHEST_PROTOCOL + 1):
+            with self.subTest(proto=proto):
+                data = self.dumps(obj, proto)
+                self.assertEqual(self.load(MinimalIO(data)), obj)
+
+                f = MinimalIO(data)
+                f.read = lambda n, read=f.read: BytesSubclass(read(n))
+                self.assertEqual(self.load(f), obj)
+
+                f = MinimalIO(data)
+                f.read = lambda n, read=f.read: read(n // 2 if n > 1000 else n)
+                with self.assertRaises((pickle.UnpicklingError, EOFError)):
+                    self.load(f)
+
 
 class AbstractPersistentPicklerTests:
 
@@ -5574,6 +5633,24 @@ class AbstractHookTests:
                 del f
 
                 self.assertIsNone(wr())
+
+    def test_reducer_override_not_called_for_proxy(self):
+        seen = []
+        class MyPickler(self.pickler_class):
+            def reducer_override(self, obj):
+                seen.append(type(obj))
+                return NotImplemented
+
+        obj = Object()
+        for proto in protocols:
+            with self.subTest(proto=proto):
+                seen.clear()
+                bio = io.BytesIO()
+                MyPickler(bio, proto).dump([obj, copyreg.Proxy(obj)])
+                self.assertIn(Object, seen)
+                self.assertNotIn(copyreg.Proxy, seen)
+                obj2, obj3 = pickle.loads(bio.getvalue())
+                self.assertIs(obj3, obj2)
 
 
 class AbstractDispatchTableTests:

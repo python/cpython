@@ -1541,11 +1541,7 @@ class InitConfigTests(EmbeddingTestsMixin, unittest.TestCase):
     @contextlib.contextmanager
     def tmpdir_with_python(self, subdir=None):
         # Temporary directory with a copy of the Python program
-        with tempfile.TemporaryDirectory() as tmpdir:
-            # bpo-38234: On macOS and FreeBSD, the temporary directory
-            # can be symbolic link. For example, /tmp can be a symbolic link
-            # to /var/tmp. Call realpath() to resolve all symbolic links.
-            tmpdir = os.path.realpath(tmpdir)
+        with os_helper.temp_dir() as tmpdir:
             if subdir:
                 tmpdir = os.path.normpath(os.path.join(tmpdir, subdir))
                 os.makedirs(tmpdir)

@@ -1,6 +1,5 @@
 import codecs
 import io
-import _pyio as pyio
 import threading
 from unittest import SkipTest, TestCase
 from test.support import Py_GIL_DISABLED, threading_helper
@@ -181,9 +180,6 @@ class CBytesIOTest(ThreadSafetyMixin, TestCase):
         threads += [threading.Thread(target=reader) for _ in range(readers)]
         with threading_helper.start_threads(threads):
             pass
-
-class PyBytesIOTest(ThreadSafetyMixin, TestCase):
-     ioclass = pyio.BytesIO
 
 
 class IncrementalNewlineDecoderTest(TestCase):

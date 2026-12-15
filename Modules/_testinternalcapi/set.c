@@ -5,6 +5,7 @@
 #include "pycore_setobject.h"
 
 
+// Test _PySet_Update()
 static PyObject *
 set_update(PyObject *self, PyObject *args)
 {
@@ -17,6 +18,7 @@ set_update(PyObject *self, PyObject *args)
     RETURN_INT(_PySet_Update(set, iterable));
 }
 
+// Test _PySet_NextEntryRef()
 static PyObject *
 set_next_entry(PyObject *self, PyObject *args)
 {
@@ -49,7 +51,6 @@ set_next_entry(PyObject *self, PyObject *args)
 static PyMethodDef TestMethods[] = {
     {"set_update", set_update, METH_VARARGS},
     {"set_next_entry", set_next_entry, METH_VARARGS},
-
     {NULL},
 };
 
