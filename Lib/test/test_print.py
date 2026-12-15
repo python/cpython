@@ -147,7 +147,7 @@ class TestPrint(unittest.TestCase):
 
         file = Mock()
         raw = io.BytesIO()
-        with io.TextIOWrapper(raw, encoding='utf-8') as text:
+        with io.TextIOWrapper(raw, encoding='utf-8', newline='\n') as text:
             for dest in (file, text):
                 try:
                     with self.assertRaises(MemoryError):
@@ -163,7 +163,7 @@ class TestPrint(unittest.TestCase):
     def test_print_textio_write_error(self):
         raw = io.BytesIO()
         raw.write = Mock(side_effect=MemoryError)
-        with io.TextIOWrapper(raw, encoding='utf-8',
+        with io.TextIOWrapper(raw, encoding='utf-8', newline='\n',
                               line_buffering=True) as file:
             with self.assertRaises(MemoryError):
                 print('first', 'second', file=file)
@@ -194,7 +194,7 @@ class TestPrint(unittest.TestCase):
         _testcapi.unicode_asutf8(cached, len(data))
         size = sys.getsizeof(uncached)
         raw = io.BytesIO()
-        with io.TextIOWrapper(raw, encoding='utf-8') as file:
+        with io.TextIOWrapper(raw, encoding='utf-8', newline='\n') as file:
             print(cached, uncached, file=file, flush=True)
             self.assertEqual(raw.getvalue(), data + b' ' + data + b'\n')
         self.assertEqual(sys.getsizeof(uncached), size)
