@@ -1,0 +1,3 @@
+In free-threaded builds, deallocating a completed :class:`asyncio.Task`
+on another thread no longer pauses all threads if the task has already
+been unregistered.

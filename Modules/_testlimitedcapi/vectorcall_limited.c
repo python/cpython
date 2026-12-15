@@ -171,7 +171,7 @@ static PyType_Slot LimitedVectorallClass_slots[] = {
 };
 
 static PyType_Spec LimitedVectorCallClass_spec = {
-    .name = "_testlimitedcapi.LimitedVectorCallClass",
+    .name = MODULE_NAME ".LimitedVectorCallClass",
     .basicsize = (int)(sizeof(PyObject) + sizeof(vectorcallfunc)),
     .flags = Py_TPFLAGS_DEFAULT
         | Py_TPFLAGS_HAVE_VECTORCALL
@@ -197,7 +197,7 @@ LimitedRelativeVectorCallClass_new(PyTypeObject *tp, PyObject *a, PyObject *kw)
 
 
 static PyType_Spec LimitedRelativeVectorCallClass_spec = {
-    .name = "_testlimitedcapi.LimitedRelativeVectorCallClass",
+    .name = MODULE_NAME ".LimitedRelativeVectorCallClass",
     .basicsize = -(int)sizeof(LimitedRelativeVectorCallStruct),
     .flags = Py_TPFLAGS_DEFAULT
         | Py_TPFLAGS_HAVE_VECTORCALL,

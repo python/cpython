@@ -2,11 +2,12 @@ import collections
 import copy
 import pickle
 import dis
+import sys
 import threading
 import types
 import unittest
 from test.support import (threading_helper, check_impl_detail,
-                          requires_specialization,
+                          requires_specialization, Py_GIL_DISABLED,
                           cpython_only, requires_jit_disabled, reset_code)
 from test.support.import_helper import import_module
 
@@ -64,6 +65,75 @@ class TestLoadSuperAttrCache(unittest.TestCase):
 
 
 class TestLoadAttrCache(unittest.TestCase):
+    @requires_specialization
+    def test_load_attr_replaced_dict_specializes(self):
+        class C:
+            class_value = "class"
+
+            def method(self):
+                return "class method"
+
+        c = C()
+        c.__dict__ = {
+            "instance_value": 42,
+            "class_value": "instance",
+            "method": "instance method",
+        }
+
+        def get_values():
+            return c.instance_value, c.class_value, c.method
+
+        expected = (42, "instance", "instance method")
+        for _ in range(_testinternalcapi.SPECIALIZATION_THRESHOLD):
+            self.assertEqual(get_values(), expected)
+
+        opnames = [
+            instruction.opname
+            for instruction in dis.get_instructions(get_values, adaptive=True)
+        ]
+        self.assertEqual(opnames.count("LOAD_ATTR_WITH_HINT"), 3)
+
+    @requires_specialization
+    def test_load_attr_replaced_general_dict_does_not_specialize(self):
+        class C:
+            pass
+
+        c = C()
+        c.__dict__ = {"x": 42, 1: None}
+
+        def get_x():
+            return c.x
+
+        for _ in range(_testinternalcapi.SPECIALIZATION_THRESHOLD):
+            self.assertEqual(get_x(), 42)
+
+        opnames = {
+            instruction.opname
+            for instruction in dis.get_instructions(get_x, adaptive=True)
+        }
+        self.assertNotIn("LOAD_ATTR_WITH_HINT", opnames)
+
+    @requires_specialization
+    def test_load_attr_replaced_dict_ignores_stale_shared_key(self):
+        class C:
+            x = "class"
+
+        c = C()
+        c.x = "instance"
+        c.__dict__ = {}
+
+        def get_x():
+            return c.x
+
+        for _ in range(_testinternalcapi.SPECIALIZATION_THRESHOLD):
+            self.assertEqual(get_x(), "class")
+
+        opnames = {
+            instruction.opname
+            for instruction in dis.get_instructions(get_x, adaptive=True)
+        }
+        self.assertNotIn("LOAD_ATTR_NONDESCRIPTOR_WITH_VALUES", opnames)
+
     def test_descriptor_added_after_optimization(self):
         class Descriptor:
             pass
@@ -1082,6 +1152,30 @@ class TestRacesDoNotCrash(TestBase):
         def write(items):
             for item in items:
                 item.__dict__[None] = None
+
+        opname = "LOAD_ATTR_WITH_HINT"
+        self.assert_races_do_not_crash(opname, get_items, read, write)
+
+    @requires_specialization
+    def test_load_attr_with_hint_replaced_dict(self):
+        def get_items():
+            class C:
+                pass
+
+            items = []
+            for _ in range(self.ITEMS):
+                item = C()
+                item.__dict__ = {"a": None}
+                items.append(item)
+            return items
+
+        def read(items):
+            for item in items:
+                item.a
+
+        def write(items):
+            for item in items:
+                item.__dict__ = {"padding": None, "a": None}
 
         opname = "LOAD_ATTR_WITH_HINT"
         self.assert_races_do_not_crash(opname, get_items, read, write)
@@ -2173,6 +2267,122 @@ class TestSpecializer(TestBase):
 
     @cpython_only
     @requires_specialization
+    def test_call_list_append_memory_error(self):
+        # gh-151818: if CALL_LIST_APPEND fails to resize the list,
+        # the argument must be released exactly once.
+        _testcapi = import_module("_testcapi")
+
+        class Holder:
+            pass
+
+        def list_append(l, holder):
+            # holder.item is pushed as a new reference, which
+            # CALL_LIST_APPEND steals.
+            l.append(holder.item)
+
+        holder = Holder()
+        holder.item = item = object()
+        for _ in range(_testinternalcapi.SPECIALIZATION_THRESHOLD):
+            list_append([], holder)
+        self.assert_specialized(list_append, "CALL_LIST_APPEND")
+
+        refcount = sys.getrefcount(item)
+        # An empty list has no spare capacity, so append() must resize it.
+        lst = []
+        with self.assertRaises(MemoryError):
+            _testcapi.set_nomemory(0)
+            try:
+                list_append(lst, holder)
+            finally:
+                _testcapi.remove_mem_hooks()
+        self.assertEqual(lst, [])
+        self.assertEqual(sys.getrefcount(item), refcount)
+
+    @cpython_only
+    @requires_specialization
+    def test_call_c_function_extra_flags(self):
+        # METH_CLASS, METH_STATIC and METH_COEXIST do not change the C
+        # calling convention, so the specialized instructions must not
+        # miss because of them.
+        _testcapi = import_module("_testcapi")
+
+        def call_1(func, arg):
+            return func(arg)
+
+        def call_2(func, arg1, arg2):
+            return func(arg1, arg2)
+
+        def call_3(func, arg1, arg2, arg3):
+            return func(arg1, arg2, arg3)
+
+        def call_method(obj, arg):
+            return obj.__contains__(arg)
+
+        def call_method_noargs(obj):
+            return obj.meth_noargs_coexist()
+
+        def call_method_fast(obj, arg1, arg2):
+            return obj.meth_fastcall_coexist(arg1, arg2)
+
+        def call_method_fast_with_keywords(obj, arg1, arg2):
+            return obj.meth_fastcall_keywords_coexist(arg1, arg2)
+
+        def call_site(f):
+            [call] = [instr for instr in dis.get_instructions(f, adaptive=True)
+                      if instr.baseopname == "CALL"]
+            cache = {name: data for name, _, data in call.cache_info}
+            return call.opname, cache["counter"]
+
+        def label(obj):
+            return getattr(obj, "__qualname__", type(obj).__name__)
+
+        coexist = _testcapi.MethInstance()
+        cases = [
+            # dict.__contains__ has METH_O | METH_COEXIST
+            (call_1, {}.__contains__, ("key",), "CALL_BUILTIN_O"),
+            (call_method, {}, ("key",), "CALL_METHOD_DESCRIPTOR_O"),
+            # meth_noargs_coexist has METH_NOARGS | METH_COEXIST
+            (call_method_noargs, _testcapi.DocStringNoSignatureTest(), (),
+             "CALL_METHOD_DESCRIPTOR_NOARGS"),
+            # METH_FASTCALL, with or without METH_KEYWORDS, and METH_COEXIST
+            (call_method_fast, coexist, (1, 2),
+             "CALL_METHOD_DESCRIPTOR_FAST"),
+            (call_method_fast_with_keywords, coexist, (1, 2),
+             "CALL_METHOD_DESCRIPTOR_FAST_WITH_KEYWORDS"),
+            (call_3, _testcapi.MethInstance.meth_fastcall_coexist,
+             (coexist, 1, 2), "CALL_METHOD_DESCRIPTOR_FAST"),
+            (call_3, _testcapi.MethInstance.meth_fastcall_keywords_coexist,
+             (coexist, 1, 2), "CALL_METHOD_DESCRIPTOR_FAST_WITH_KEYWORDS"),
+            (call_2, coexist.meth_fastcall_coexist, (1, 2),
+             "CALL_BUILTIN_FAST"),
+            (call_2, coexist.meth_fastcall_keywords_coexist, (1, 2),
+             "CALL_BUILTIN_FAST_WITH_KEYWORDS"),
+        ]
+        for owner in (_testcapi.MethClass, _testcapi.MethStatic):
+            cases += [
+                (call_1, owner.meth_o, (1,), "CALL_BUILTIN_O"),
+                (call_2, owner.meth_fastcall, (1, 2), "CALL_BUILTIN_FAST"),
+                (call_2, owner.meth_fastcall_keywords, (1, 2),
+                 "CALL_BUILTIN_FAST_WITH_KEYWORDS"),
+            ]
+
+        for f, func, args, opname in cases:
+            with self.subTest(call=f.__name__, func=label(func)):
+                reset_code(f)
+                expected = f(func, *args)
+                for _ in range(_testinternalcapi.SPECIALIZATION_THRESHOLD):
+                    f(func, *args)
+                self.assertEqual(call_site(f)[0], opname)
+
+                # A hit leaves the counter of the call site unchanged.
+                # A miss decrements it.
+                before = call_site(f)
+                for _ in range(10):
+                    self.assertEqual(f(func, *args), expected)
+                self.assertEqual(call_site(f), before)
+
+    @cpython_only
+    @requires_specialization
     def test_load_attr_module_with_getattr(self):
         module = types.ModuleType("test_module_with_getattr")
         module.__dict__["some_attr"] = "foo"
@@ -2211,6 +2421,35 @@ class TestSpecializer(TestBase):
 
     @cpython_only
     @requires_specialization
+    def test_load_attr_module_subclass_with_data_descriptor(self):
+        # gh-156399: a types.ModuleType subclass inherits
+        # PyModule_Type.tp_getattro, so guarding specialization on tp_getattro
+        # alone let subclasses take LOAD_ATTR_MODULE. That reads the module
+        # dict directly, silently bypassing a data descriptor defined on the
+        # subclass once the instruction had specialized.
+        class Descriptor:
+            def __get__(self, instance, owner=None):
+                return "from descriptor"
+
+            def __set__(self, instance, value):
+                instance.__dict__["attr"] = value
+
+        class Module(types.ModuleType):
+            attr = Descriptor()
+
+        module = Module("test_module_subclass")
+        module.__dict__["attr"] = "from dict"
+
+        def load_module_attr():
+            return module.attr
+
+        for _ in range(_testinternalcapi.SPECIALIZATION_THRESHOLD):
+            self.assertEqual(load_module_attr(), "from descriptor")
+
+        self.assert_no_opcode(load_module_attr, "LOAD_ATTR_MODULE")
+
+    @cpython_only
+    @requires_specialization
     def test_specialized_iter_doesnt_skip_send_check(self):
         def gen_func(seq):
             yield from seq
@@ -2239,6 +2478,31 @@ class TestSpecializer(TestBase):
         load_enum_member()
         self.assert_specialized(load_enum_member,
                                 "LOAD_ATTR_CLASS_WITH_METACLASS_CHECK")
+
+    @cpython_only
+    @requires_specialization
+    @unittest.skipUnless(Py_GIL_DISABLED,
+                         "deferred refcounting needs the free-threaded build")
+    @threading_helper.requires_working_threading()
+    def test_load_attr_class_mutable_value_deferred_non_owning_threading(self):
+        # Ensure class attributes from heap types are set to deferred
+        # reference counting when used from a non owning thread
+        class Value:
+            pass
+
+        class Holder:
+            attr = Value()
+
+        value = Holder.attr
+        self.assertFalse(_testinternalcapi.has_deferred_refcount(value))
+
+        def load_class_attr():
+            for _ in range(_testinternalcapi.SPECIALIZATION_THRESHOLD):
+                x = Holder.attr
+
+        # Ensure we specialise from a non owning thread
+        threading_helper.run_concurrently(load_class_attr, nthreads=1)
+        self.assertTrue(_testinternalcapi.has_deferred_refcount(value))
 
 
 if __name__ == "__main__":
