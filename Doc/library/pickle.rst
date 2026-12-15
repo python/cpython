@@ -99,9 +99,11 @@ There are fundamental differences between the pickle protocols and
    serialization and deserialization.
 
 
+.. _data-stream-format:
 .. _pickle-protocols:
 
 The Pickle Protocol
+The pickle protocol
 -------------------
 
 .. index::
@@ -115,21 +117,17 @@ By default, the :mod:`!pickle` data format uses a relatively compact binary
 representation.  If you need optimal size characteristics, you can
 :doc:`compress <archiving>` pickled data.
 
-There are currently 6 different protocols which can be used for pickling.
+There are six different protocols which can be used for pickling.
 The higher the protocol used, the more recent the version of Python needed
 to read the pickle produced.
-
-The following table describes each protocol version and provides some useful
-historical detail.  It also notes which Python versions use different protocol
-versions as their default.
 
 .. list-table:: **Protcol Versions**
    :header-rows: 1
 
    * - Protocol Version
-     - Default in Python Versions
+     - Default since
      - Description
-     - Added In
+     - Added in
    * - Version 0
      - Python 1.2--2.0
      - The original "human-readable" protocol.
@@ -251,7 +249,7 @@ Additionally, :mod:`!pickle` handles:
   provided that the weakly referenced objects are strongly referenced
   elsewhere in the same pickle (see :class:`weakref.ref`)
 
-Note that functions are pickled by fully :term:`qualified name`, not by value.
+Note that functions and classes are pickled by fully :term:`qualified name`, not by value.
 [#]_  This means that only the function name is pickled, along with the name of
 the containing module and classes.  Neither the function's code nor any of its
 function attributes are pickled.  The defining module must be importable in the
@@ -280,7 +278,7 @@ These restrictions are why picklable functions and classes must be defined at
 the top level of a module.
 
 Relatedly, when class instances are pickled, their class's code and data are not
-pickled along with them.  Only the instance data are pickled.
+pickled along with them.  Only the instance data is pickled.
 
 Pickling and unpickling does not do any checks on user-defined classes to see if
 the class definition has changed.  If you pickle an instance of a class, make
@@ -1310,7 +1308,7 @@ The following option is accepted:
 
 .. rubric:: Footnotes
 
-.. [#] Don't confuse this with the :mod:`marshal` module
+.. [#] Don't confuse this with the :mod:`marshal` module.
 
 .. [#] This is why :keyword:`lambda` functions cannot be pickled:  all
     :keyword:`!lambda` functions share the same name:  ``<lambda>``.
