@@ -628,9 +628,10 @@ be finalized; only the internally used file object will be closed. See the
 
    Extract a member from the archive as a file object. *member* may be
    a filename or a :class:`TarInfo` object. If *member* is a regular file or
-   a link, an :class:`io.BufferedReader` object is returned. For all other
-   existing members, :const:`None` is returned. If *member* does not appear
-   in the archive, :exc:`KeyError` is raised.
+   a link to a member in the archive, an :class:`io.BufferedReader` object
+   is returned. For all other existing members, including a link whose
+   target does not appear in the archive, :const:`None` is returned. If
+   *member* does not appear in the archive, :exc:`KeyError` is raised.
 
    .. versionchanged:: 3.3
       Return an :class:`io.BufferedReader` object.

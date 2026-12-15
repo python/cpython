@@ -1,0 +1,3 @@
+:func:`tarfile.TarFile.extractfile` now returns :const:`None` for a
+symbolic or hard link whose target does not appear in the archive,
+instead of raising :exc:`KeyError`.
