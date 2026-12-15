@@ -10,6 +10,7 @@ from random import Random
 import pathlib
 import shutil
 import re
+import runpy
 import warnings
 import stat
 import time
@@ -3395,6 +3396,26 @@ class CommandLineTest(unittest.TestCase):
                     self.assertEqual(rc, 1)
                 finally:
                     os_helper.unlink(tmpname)
+
+    def test_main_keeps_sys_path(self):
+        # main() called in-process must not change sys.path
+        path0 = os.path.abspath('path0')
+        with (support.swap_attr(sys, '_path0', path0),
+              support.swap_attr(sys, 'path', [path0, *sys.path]),
+              support.swap_attr(sys, 'argv', ['tarfile', '-l', tarname]),
+              support.captured_stdout()):
+            tarfile.main()
+            self.assertIn(path0, sys.path)
+
+    def test_cli_removes_sys_path0(self):
+        # gh-161705: running as __main__ removes sys._path0 from sys.path
+        path0 = os.path.abspath('path0')
+        with (support.swap_attr(sys, '_path0', path0),
+              support.swap_attr(sys, 'path', [path0, *sys.path]),
+              support.swap_attr(sys, 'argv', ['tarfile', '-l', tarname]),
+              support.captured_stdout()):
+            runpy.run_module('tarfile', run_name='__main__')
+            self.assertNotIn(path0, sys.path)
 
     def test_list_command(self):
         for tar_name in testtarnames:

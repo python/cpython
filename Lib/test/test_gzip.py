@@ -6,6 +6,7 @@ import functools
 import gc
 import io
 import os
+import runpy
 import stat
 import struct
 import sys
@@ -15,7 +16,7 @@ from unittest import mock
 from test.support import catch_unraisable_exception
 from test.support import force_not_colorized_test_class, import_helper
 from test.support import os_helper
-from test.support import _4G, bigmemtest, requires_subprocess
+from test.support import _4G, bigmemtest, requires_subprocess, swap_attr
 from test.support.script_helper import assert_python_ok, assert_python_failure
 
 gzip = import_helper.import_module('gzip')
@@ -1216,6 +1217,32 @@ class TestCommandLine(unittest.TestCase):
             self.assertEqual(fp.read(), self.data)
         with open(target, 'rb') as fp:
             self.assertEqual(fp.read(), b'precious')
+
+    @create_and_remove_directory(TEMPDIR)
+    def test_main_keeps_sys_path(self):
+        # main() called in-process must not change sys.path
+        gzipname = os.path.join(TEMPDIR, 'testgzip.gz')
+        with gzip.open(gzipname, mode='wb') as fp:
+            fp.write(self.data)
+        path0 = os.path.abspath('path0')
+        with (swap_attr(sys, '_path0', path0),
+              swap_attr(sys, 'path', [path0, *sys.path]),
+              swap_attr(sys, 'argv', ['gzip', '-d', gzipname])):
+            gzip.main()
+            self.assertIn(path0, sys.path)
+
+    @create_and_remove_directory(TEMPDIR)
+    def test_cli_removes_sys_path0(self):
+        # gh-161705: running as __main__ removes sys._path0 from sys.path
+        gzipname = os.path.join(TEMPDIR, 'testgzip.gz')
+        with gzip.open(gzipname, mode='wb') as fp:
+            fp.write(self.data)
+        path0 = os.path.abspath('path0')
+        with (swap_attr(sys, '_path0', path0),
+              swap_attr(sys, 'path', [path0, *sys.path]),
+              swap_attr(sys, 'argv', ['gzip', '-d', gzipname])):
+            runpy.run_module('gzip', run_name='__main__')
+            self.assertNotIn(path0, sys.path)
 
     def test_decompress_infile_outfile_error(self):
         rc, out, err = assert_python_failure('-m', 'gzip', '-d', 'thisisatest.out')

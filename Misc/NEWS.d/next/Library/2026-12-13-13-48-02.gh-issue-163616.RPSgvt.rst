@@ -1,0 +1,3 @@
+Calling :func:`!zipfile.main`, :func:`!tarfile.main` or :func:`!gzip.main`
+from Python code no longer removes the script directory from :data:`sys.path`.
+It is now only removed when the module is run as a script.
