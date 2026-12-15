@@ -256,7 +256,7 @@ added matters.  To illustrate::
 
       This method is also used by :func:`copy.replace`.
 
-      .. versionchanged:: next
+      .. versionchanged:: 3.16
          Added support for :func:`copy.replace`.
 
 
