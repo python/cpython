@@ -1260,6 +1260,14 @@ uuid
   (Contributed by Yury Selivanov in :gh:`139123`.)
 
 
+CPython bytecode changes
+========================
+
+* Removed the :opcode:`!DELETE_DEREF` opcode. Deletion of closure variables
+  is now compiled as :opcode:`PUSH_NULL`, :opcode:`STORE_DEREF`.
+  (Contributed by Aleksandr Tseluyko in :gh:`145858`.)
+
+
 Removed
 ========
 
@@ -1434,6 +1442,15 @@ New deprecations
     Annotate the dispatch parameter or pass the dispatch type explicitly
     instead.
     (Contributed by Bartosz Sławecki in :gh:`143465`.)
+
+* :mod:`http.client`:
+
+  * :meth:`!http.client.HTTPMessage.getallmatchingheaders` is now deprecated
+    and will be removed in Python 3.18.  It has returned an empty list for
+    every input since Python 3.0, and its only user, the CGI handler, was
+    removed in Python 3.15.  Use :meth:`email.message.Message.get_all`
+    instead.
+    (Contributed by Julian Soreavis in :gh:`153648`.)
 
 * :mod:`mimetypes`:
 
