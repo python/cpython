@@ -1800,6 +1800,22 @@ class _TestSemaphore(BaseTestCase):
         self.assertEqual(acquire(timeout=TIMEOUT3), False)
         self.assertTimingAlmostEqual(acquire.elapsed, TIMEOUT3)
 
+    def test_huge_timeout(self):
+        # A timeout too large for a deadline (such as infinity) must wait
+        # like timeout=None instead of failing.
+        if self.TYPE != 'processes':
+            self.skipTest('test not appropriate for {}'.format(self.TYPE))
+
+        for timeout in (30 * 24 * 3600, 1e19, float('inf')):
+            with self.subTest(timeout=timeout):
+                sem = self.Semaphore(0)
+                timer = threading.Timer(0.1, sem.release)
+                timer.start()
+                try:
+                    self.assertTrue(sem.acquire(timeout=timeout))
+                finally:
+                    timer.join()
+
 
 class _TestCondition(BaseTestCase):
 

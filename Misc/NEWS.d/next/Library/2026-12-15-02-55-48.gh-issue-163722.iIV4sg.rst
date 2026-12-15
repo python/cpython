@@ -1,0 +1,4 @@
+Fix ``acquire()`` of :mod:`multiprocessing` locks and semaphores failing
+with :exc:`OSError` on Linux or :exc:`OverflowError` on Windows when the
+timeout is very large, such as ``float('inf')``. Such timeouts now wait
+like ``timeout=None``.
