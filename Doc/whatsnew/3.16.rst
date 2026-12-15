@@ -219,7 +219,7 @@ asyncio
 * Add :func:`asyncio.start_guest_run` to run asyncio cooperatively inside
   a host event loop, such as a GUI toolkit's main loop, that owns the
   thread.  See :ref:`asyncio-guest`.
-  (Contributed by Cong Zhang in :gh:`145342`.)
+  (Contributed by Cong Zhang and David Lechner in :gh:`145342`.)
 
 
 bdb
