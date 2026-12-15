@@ -1480,6 +1480,9 @@ class TestAlreadyExecuting(unittest.TestCase):
     # Maps the name used in the error message to a callable creating the
     # iterator from a single input iterable.
     iterators = {
+        'batched': lambda it: batched(it, 2),
+        'chain': lambda it: chain.from_iterable([x] for x in it),
+        'islice': lambda it: islice(it, None),
         'pairwise': pairwise,
     }
 

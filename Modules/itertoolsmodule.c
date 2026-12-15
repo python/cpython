@@ -150,6 +150,7 @@ typedef struct {
     PyObject *it;
     Py_ssize_t batch_size;
     bool strict;
+    uint8_t running;
 } batchedobject;
 
 #define batchedobject_CAST(op)  ((batchedobject *)(op))
@@ -236,7 +237,7 @@ batched_traverse(PyObject *op, visitproc visit, void *arg)
 }
 
 static PyObject *
-batched_next(PyObject *op)
+batched_next_running(PyObject *op)
 {
     batchedobject *bo = batchedobject_CAST(op);
     Py_ssize_t i;
@@ -294,6 +295,18 @@ batched_next(PyObject *op)
         return NULL;
     }
     _PyTuple_Resize(&result, i);
+    return result;
+}
+
+static PyObject *
+batched_next(PyObject *op)
+{
+    batchedobject *self = batchedobject_CAST(op);
+    if (itertools_running_enter(&self->running, "batched") < 0) {
+        return NULL;
+    }
+    PyObject *result = batched_next_running(op);
+    itertools_running_leave(&self->running);
     return result;
 }
 
@@ -1634,6 +1647,7 @@ typedef struct {
     Py_ssize_t stop;
     Py_ssize_t step;
     Py_ssize_t cnt;
+    uint8_t running;
 } isliceobject;
 
 #define isliceobject_CAST(op)   ((isliceobject *)(op))
@@ -1746,7 +1760,7 @@ islice_traverse(PyObject *op, visitproc visit, void *arg)
 }
 
 static PyObject *
-islice_next(PyObject *op)
+islice_next_running(PyObject *op)
 {
     isliceobject *lz = isliceobject_CAST(op);
     PyObject *item;
@@ -1783,6 +1797,18 @@ islice_next(PyObject *op)
 empty:
     Py_CLEAR(lz->it);
     return NULL;
+}
+
+static PyObject *
+islice_next(PyObject *op)
+{
+    isliceobject *self = isliceobject_CAST(op);
+    if (itertools_running_enter(&self->running, "islice") < 0) {
+        return NULL;
+    }
+    PyObject *result = islice_next_running(op);
+    itertools_running_leave(&self->running);
+    return result;
 }
 
 PyDoc_STRVAR(islice_doc,
@@ -1933,6 +1959,7 @@ typedef struct {
     PyObject_HEAD
     PyObject *source;                   /* Iterator over input iterables */
     PyObject *active;                   /* Currently running input iterator */
+    uint8_t running;
 } chainobject;
 
 #define chainobject_CAST(op)    ((chainobject *)(op))
@@ -2016,7 +2043,7 @@ chain_traverse(PyObject *op, visitproc visit, void *arg)
 }
 
 static inline PyObject *
-chain_next_lock_held(PyObject *op)
+chain_next_running(PyObject *op)
 {
     chainobject *lz = chainobject_CAST(op);
     PyObject *item;
@@ -2057,10 +2084,12 @@ chain_next_lock_held(PyObject *op)
 static PyObject *
 chain_next(PyObject *op)
 {
-    PyObject *result;
-    Py_BEGIN_CRITICAL_SECTION(op);
-    result = chain_next_lock_held(op);
-    Py_END_CRITICAL_SECTION()
+    chainobject *lz = chainobject_CAST(op);
+    if (itertools_running_enter(&lz->running, "chain") < 0) {
+        return NULL;
+    }
+    PyObject *result = chain_next_running(op);
+    itertools_running_leave(&lz->running);
     return result;
 }
 
