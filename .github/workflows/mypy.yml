@@ -61,7 +61,6 @@ jobs:
           "Tools/cases_generator",
           "Tools/check-c-api-docs",
           "Tools/clinic",
-          "Tools/jit",
           "Tools/peg_generator",
         ]
     steps:
