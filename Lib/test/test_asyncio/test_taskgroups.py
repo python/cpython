@@ -641,6 +641,35 @@ class BaseTestTaskGroup:
         self.assertEqual(len(contexts), 1)
         self.assertIsInstance(contexts[0]['exception'], ZeroDivisionError)
 
+    def test_taskgroup_20c(self):
+        # gh-162492: A SystemExit raised by a child task propagates out of the
+        # TaskGroup, so it must not also be reported to the exception
+        # handler as an exception that was not propagated.
+        async def crash():
+            await asyncio.sleep(0)
+            raise SystemExit(3)
+
+        async def runner():
+            async with taskgroups.TaskGroup() as g:
+                g.create_task(crash())
+                await asyncio.sleep(10)
+
+        loop = self.loop_factory()
+        try:
+            contexts = []
+            loop.set_exception_handler(
+                lambda loop, context: contexts.append(context))
+            task = loop.create_task(runner())
+            # The SystemExit escapes run_until_complete() once from the
+            # child task and once more from the parent task.
+            while not task.done():
+                with self.assertRaises(SystemExit):
+                    loop.run_until_complete(task)
+            self.assertIsInstance(task.exception(), SystemExit)
+            self.assertEqual(contexts, [])
+        finally:
+            loop.close()
+
     async def _test_taskgroup_21(self):
         # This test doesn't work as asyncio, currently, doesn't
         # correctly propagate KeyboardInterrupt (or SystemExit) --
@@ -1187,13 +1216,30 @@ class BaseTestTaskGroup:
             with self.assertRaises(RuntimeError):
                 tg.create_task(asyncio.sleep(1))
 
+    async def test_taskgroup_cancel_from_child_before_first_suspension(self):
+        # gh-155418: an eager task can cancel the group before joining _tasks
+        async def child(tg):
+            tg.cancel()
+            await asyncio.sleep(10)
+            self.fail("the child was not cancelled")
+
+        async with asyncio.TaskGroup() as tg:
+            task = tg.create_task(child(tg))
+        self.assertTrue(task.cancelled())
+
     async def test_taskgroup_cancel_keeps_outer_cancellation(self):
         # gh-155433: any cancellation from outside the group must propagate.
+        cancelling = asyncio.Event()
+        release = asyncio.Event()
+
         async def child():
             try:
                 await asyncio.sleep(10)
             finally:
-                await asyncio.sleep(0.1)
+                # The group is cancelling: it has cancelled its parent task
+                # and is waiting for this task to finish.
+                cancelling.set()
+                await release.wait()
 
         async def body():
             async with asyncio.TaskGroup() as tg:
@@ -1202,8 +1248,9 @@ class BaseTestTaskGroup:
                 tg.cancel()
 
         task = asyncio.create_task(body())
-        await asyncio.sleep(0.01)
+        await cancelling.wait()
         task.cancel('message')
+        release.set()
         with self.assertRaises(asyncio.CancelledError) as cm:
             await task
         self.assertEqual('message', cm.exception.args[0])
