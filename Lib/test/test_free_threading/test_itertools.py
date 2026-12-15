@@ -74,10 +74,23 @@ class ItertoolsThreading(unittest.TestCase):
 
     @threading_helper.reap_threads
     def test_pairwise(self):
+        # Like a generator, a pairwise object raises ValueError when it is
+        # already executing in another thread.
+        def work(it):
+            while True:
+                try:
+                    a, b = next(it)
+                except StopIteration:
+                    break
+                except ValueError as e:
+                    self.assertEqual(e.args[0], "pairwise already executing")
+                else:
+                    self.assertEqual(b, a + 1)
+
         number_of_iterations = 10
         for _ in range(number_of_iterations):
-            it = pairwise(tuple(range(100)))
-            threading_helper.run_concurrently(work_iterator, nthreads=10, args=[it])
+            it = pairwise(iter(range(100)))
+            threading_helper.run_concurrently(work, nthreads=10, args=[it])
 
     @threading_helper.reap_threads
     def test_permutations(self):

@@ -969,8 +969,8 @@ class TestBasicOps(unittest.TestCase):
 
     def test_pairwise_reenter(self):
         # gh-149557: re-entering pairwise.__next__ from within the input
-        # iterator's __next__ now raises RuntimeError, matching the behavior
-        # of itertools.tee and of generators.
+        # iterator's __next__ raises ValueError, matching the behavior
+        # of generators.
         def check(reenter_at):
             class I:
                 count = 0
@@ -983,7 +983,7 @@ class TestBasicOps(unittest.TestCase):
                     return [self.count]  # new object
 
             it = pairwise(I())
-            with self.assertRaisesRegex(RuntimeError, "pairwise"):
+            with self.assertRaisesRegex(ValueError, "pairwise already executing"):
                 list(it)
 
         # Re-entry on any of the first few __next__ calls must raise.
@@ -995,7 +995,7 @@ class TestBasicOps(unittest.TestCase):
         # gh-149557: variant of test_pairwise_reenter where the re-entrant
         # call uses next(it, None) (i.e. supplies a default).  Even with a
         # default that suppresses StopIteration, the re-entry itself must
-        # raise RuntimeError, propagating out of the outer pairwise call.
+        # raise ValueError, propagating out of the outer pairwise call.
         class I:
             count = 0
             def __iter__(self):
@@ -1009,7 +1009,7 @@ class TestBasicOps(unittest.TestCase):
                 return [self.count]  # new object
 
         it = pairwise(I())
-        with self.assertRaisesRegex(RuntimeError, "pairwise"):
+        with self.assertRaisesRegex(ValueError, "pairwise already executing"):
             list(it)
 
     def test_product(self):

@@ -6,6 +6,7 @@
 #include "pycore_moduleobject.h"      // _PyModule_GetState()
 #include "pycore_typeobject.h"        // _PyType_GetModuleState()
 #include "pycore_object.h"            // _PyObject_GC_TRACK()
+#include "pycore_pyatomic_ft_wrappers.h" // FT_ATOMIC_STORE_UINT8()
 #include "pycore_tuple.h"             // _PyTuple_ITEMS()
 
 #include <stddef.h>                   // offsetof()
@@ -345,20 +346,23 @@ pairwise_traverse(PyObject *op, visitproc visit, void *arg)
 }
 
 static PyObject *
-pairwise_next_lock_held(PyObject *op)
+pairwise_next(PyObject *op)
 {
     pairwiseobject *po = pairwiseobject_CAST(op);
 
-    // Re-entrancy guard. The enclosing critical section serializes calls
-    // from different threads; this flag catches same-thread re-entry (the
-    // input iterator's __next__ calling back into pairwise.__next__) and
-    // raises, matching itertools.tee and generators.
-    if (po->running) {
-        PyErr_SetString(PyExc_RuntimeError,
-                        "pairwise() iterator already executing");
+    // Like a generator, a pairwise object cannot be re-entered while it is
+    // executing, neither from the same thread (the input iterator's
+    // __next__ calling back into pairwise.__next__) nor from another thread.
+#ifdef Py_GIL_DISABLED
+    uint8_t running = _Py_atomic_exchange_uint8(&po->running, 1);
+#else
+    uint8_t running = po->running;
+    po->running = 1;
+#endif
+    if (running) {
+        PyErr_SetString(PyExc_ValueError, "pairwise already executing");
         return NULL;
     }
-    po->running = 1;
 
     PyObject *it = po->it;
     PyObject *old = po->old;
@@ -405,17 +409,7 @@ pairwise_next_lock_held(PyObject *op)
     Py_SETREF(po->old, new);  // po->old == old, known non-NULL
 
 done:
-    po->running = 0;
-    return result;
-}
-
-static PyObject *
-pairwise_next(PyObject *op)
-{
-    PyObject *result;
-    Py_BEGIN_CRITICAL_SECTION(op);
-    result = pairwise_next_lock_held(op);
-    Py_END_CRITICAL_SECTION();
+    FT_ATOMIC_STORE_UINT8(po->running, 0);
     return result;
 }
 
