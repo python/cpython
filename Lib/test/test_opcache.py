@@ -1337,6 +1337,85 @@ class TestRacesDoNotCrash(TestBase):
         opname = "UNPACK_SEQUENCE_LIST"
         self.assert_races_do_not_crash(opname, get_items, read, write)
 
+    @cpython_only
+    @requires_specialization
+    @requires_jit_disabled
+    @threading_helper.requires_working_threading()
+    def test_load_attr_replaced_dict_concurrent_mutation(self):
+        # gh-163746: Specializing LOAD_ATTR on an instance with a replaced
+        # __dict__ while mutating and replacing __dict__ concurrently must not
+        # use-after-free the borrowed managed dict across a blocking lock.
+        class C:
+            a = 1
+
+        for class_attr in (True, False):
+            with self.subTest(class_attr=class_attr):
+                obj = C()
+                obj.__dict__ = {"padding": 0} if class_attr else {"a": 1}
+                payload = {f"k{i}": i for i in range(500)}
+                if not class_attr:
+                    payload["a"] = 1
+
+                stop = threading.Event()
+                barrier = threading.Barrier(8)
+                errors = []
+
+                def reader():
+                    def local_read():
+                        try:
+                            return obj.a
+                        except AttributeError:
+                            return None
+
+                    try:
+                        local_read.__code__ = local_read.__code__.replace()
+                        barrier.wait()
+                        while not stop.is_set():
+                            for _ in range(_testinternalcapi.SPECIALIZATION_THRESHOLD):
+                                local_read()
+                            local_read.__code__ = local_read.__code__.replace()
+                    except BaseException as exc:
+                        errors.append(exc)
+                        stop.set()
+                        barrier.abort()
+
+                def mutator():
+                    try:
+                        barrier.wait()
+                        while not stop.is_set():
+                            d = obj.__dict__
+                            d.update(payload)
+                            d.clear()
+                    except BaseException as exc:
+                        errors.append(exc)
+                        stop.set()
+                        barrier.abort()
+
+                def replacer():
+                    try:
+                        barrier.wait()
+                        for i in range(200):
+                            if stop.is_set():
+                                break
+                            if class_attr:
+                                obj.__dict__ = {"padding": i}
+                            else:
+                                obj.__dict__ = {"padding": i, "a": 1}
+                    except BaseException as exc:
+                        errors.append(exc)
+                        barrier.abort()
+                    finally:
+                        stop.set()
+
+                threads = (
+                    [threading.Thread(target=reader) for _ in range(4)]
+                    + [threading.Thread(target=mutator) for _ in range(2)]
+                    + [threading.Thread(target=replacer) for _ in range(2)]
+                )
+                with threading_helper.start_threads(threads):
+                    pass
+                self.assertEqual(errors, [])
+
 class C:
     pass
 
