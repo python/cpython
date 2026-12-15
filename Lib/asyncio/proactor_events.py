@@ -6,6 +6,7 @@ proactor is only implemented on Windows with IOCP.
 
 __all__ = 'BaseProactorEventLoop',
 
+import errno
 import io
 import os
 import socket
@@ -163,20 +164,29 @@ class _ProactorBasePipeTransport(transports._FlowControlMixin,
             # end then it may fail with ERROR_NETNAME_DELETED if we
             # just close our end.  First calling shutdown() seems to
             # cure it, but maybe using DisconnectEx() would be better.
-            if hasattr(self._sock, 'shutdown') and self._sock.fileno() != -1:
-                try:
-                    self._sock.shutdown(socket.SHUT_RDWR)
-                except ConnectionError:
-                    # The connection is already gone.
-                    # The peer has already reset the connection.
-                    pass
-            self._sock.close()
-            self._sock = None
-            server = self._server
-            if server is not None:
-                server._detach(self)
-                self._server = None
-            self._called_connection_lost = True
+            try:
+                if (hasattr(self._sock, 'shutdown')
+                        and self._sock.fileno() != -1):
+                    try:
+                        self._sock.shutdown(socket.SHUT_RDWR)
+                    except ConnectionError:
+                        # The connection is already gone.
+                        # The peer has already reset the connection.
+                        pass
+                    except OSError as err:
+                        # ENOTCONN: e.g. the socket was never connected.
+                        if err.errno != errno.ENOTCONN:
+                            raise
+            finally:
+                # Close and detach even if shutdown() raised, or
+                # Server.wait_closed() hangs.
+                self._sock.close()
+                self._sock = None
+                server = self._server
+                if server is not None:
+                    server._detach(self)
+                    self._server = None
+                self._called_connection_lost = True
 
     def get_write_buffer_size(self):
         size = self._pending_write
