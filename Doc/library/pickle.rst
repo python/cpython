@@ -109,9 +109,9 @@ The pickle protocol
 .. index::
    single: External Data Representation
 
-The "pickle protocol" is a versioned data format, also called a wire protocol,
-for encoding Python objects.  The format is Python-specific: non-Python programs
-are not guaranteed to be able to reconstruct pickled Python objects.
+The "pickle protocol" is a versioned data format for encoding Python objects.
+The format is Python-specific: non-Python programs are not guaranteed to be able
+to reconstruct pickled Python objects.
 
 By default, the :mod:`!pickle` data format uses a relatively compact binary
 representation.  If you need optimal size characteristics, you can
