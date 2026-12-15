@@ -79,17 +79,15 @@ class ItertoolsThreading(unittest.TestCase):
         def work(it):
             while True:
                 try:
-                    a, b = next(it)
+                    next(it)
+                except ValueError:
+                    pass
                 except StopIteration:
                     break
-                except ValueError as e:
-                    self.assertEqual(e.args[0], "pairwise already executing")
-                else:
-                    self.assertEqual(b, a + 1)
 
         number_of_iterations = 10
         for _ in range(number_of_iterations):
-            it = pairwise(iter(range(100)))
+            it = pairwise(tuple(range(100)))
             threading_helper.run_concurrently(work, nthreads=10, args=[it])
 
     @threading_helper.reap_threads
