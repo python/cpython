@@ -275,7 +275,7 @@ _wmi_exec_query_impl(PyObject *module, PyObject *query)
     }
 
     if (0 != _wcsnicmp(queryBuffer, L"select ", 7)) {
-        PyMem_Free((void *)queryBuffer);
+        PyMem_Free(queryBuffer);
         PyErr_SetString(PyExc_ValueError, "only SELECT queries are supported");
         return NULL;
     }
