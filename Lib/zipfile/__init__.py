@@ -2616,6 +2616,8 @@ class ZipFile:
         if compresslevel is not None:
             zinfo.compress_level = compresslevel
 
+        if not isinstance(data, (bytes, bytearray)):
+            data = memoryview(data)
         zinfo.file_size = len(data)            # Uncompressed size
         with self._lock:
             with self.open(zinfo, mode='w') as dest:

@@ -4024,6 +4024,12 @@ class OtherTests(unittest.TestCase):
                 data += zipfp.read(info)
             self.assertIn(data, {b"foobar", b"barfoo"})
 
+    def test_writestr_invalid_data(self):
+        with zipfile.ZipFile(io.BytesIO(), "w") as zipfp:
+            with self.assertRaises(TypeError):
+                zipfp.writestr("x", ())
+            self.assertEqual(zipfp.namelist(), [])
+
     def test_writestr_extended_local_header_issue1202(self):
         with zipfile.ZipFile(TESTFN2, 'w') as orig_zip:
             for data in 'abcdefghijklmnop':
