@@ -1356,74 +1356,37 @@ class TestRacesDoNotCrash(TestBase):
                 if not class_attr:
                     payload["a"] = 1
 
-                stop = threading.Event()
-                barrier = threading.Barrier(8)
-                errors = []
-                reader_src = (
-                    "def local_read():\n"
-                    "    try:\n"
-                    "        return obj.a\n"
-                    "    except AttributeError:\n"
-                    "        return None\n"
-                )
-
                 def make_reader():
                     # Compile a private code object per thread so concurrent
                     # reset_code() calls do not share a co_names tuple.
-                    ns = {"obj": obj}
-                    exec(reader_src, ns)
-                    local_read = ns["local_read"]
+                    local_read = eval("lambda: obj.a", {"obj": obj})
 
                     def reader():
-                        try:
-                            barrier.wait()
-                            while not stop.is_set():
-                                for _ in range(_testinternalcapi.SPECIALIZATION_THRESHOLD):
-                                    local_read()
-                                reset_code(local_read)
-                        except BaseException as exc:
-                            errors.append(exc)
-                            stop.set()
-                            barrier.abort()
+                        for _ in range(50):
+                            for _ in range(_testinternalcapi.SPECIALIZATION_THRESHOLD):
+                                self.assertEqual(local_read(), 1)
+                            reset_code(local_read)
 
                     return reader
 
                 def mutator():
-                    try:
-                        barrier.wait()
-                        while not stop.is_set():
-                            d = obj.__dict__
-                            d.update(payload)
-                            d.clear()
-                    except BaseException as exc:
-                        errors.append(exc)
-                        stop.set()
-                        barrier.abort()
+                    for _ in range(50):
+                        d = obj.__dict__
+                        d.update(payload)
+                        d.clear()
 
                 def replacer():
-                    try:
-                        barrier.wait()
-                        for i in range(200):
-                            if stop.is_set():
-                                break
-                            if class_attr:
-                                obj.__dict__ = {"padding": i}
-                            else:
-                                obj.__dict__ = {"padding": i, "a": 1}
-                    except BaseException as exc:
-                        errors.append(exc)
-                        barrier.abort()
-                    finally:
-                        stop.set()
+                    for i in range(200):
+                        if class_attr:
+                            obj.__dict__ = {"padding": i}
+                        else:
+                            obj.__dict__ = {"padding": i, "a": 1}
 
-                threads = (
-                    [threading.Thread(target=make_reader()) for _ in range(4)]
-                    + [threading.Thread(target=mutator) for _ in range(2)]
-                    + [threading.Thread(target=replacer) for _ in range(2)]
+                threading_helper.run_concurrently(
+                    [make_reader() for _ in range(4)]
+                    + [mutator] * 2
+                    + [replacer] * 2
                 )
-                with threading_helper.start_threads(threads):
-                    pass
-                self.assertEqual(errors, [])
 
 class C:
     pass
