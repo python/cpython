@@ -612,11 +612,12 @@ There are two main ways to get the right class:
   .. code-block::
      :class: good
 
-     PyTypeObject cls;
-     if (PyType_GetBaseByToken(Py_TYPE(obj), my_tp_token, &cls) < 0) {
-         /* handle error */
+     PyTypeObject *cls;
+     if (PyType_GetBaseByToken(Py_TYPE(obj), my_tp_token, &cls) <= 0) {
+         /* handle error, or obj is not an instance of your class */
      }
      CustomObjectData *data = PyObject_GetTypeData(obj, cls);
+     Py_DECREF(cls);
 
   Type tokens work similarly to module tokens covered :ref:`earlier in this
   guide <abi3t-migration-module-token>`.
