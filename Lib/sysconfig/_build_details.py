@@ -182,9 +182,10 @@ class Implementation:
 
         # TODO: Expose this information in sysconfig.get_config_vars, so that we
         #       don't have to rely on mirroring the sysmodule.c logic.
-        extra_fields['supports_isolated_interpreters'] = config_vars['MACHDEP'] not in ('wasi', 'emscripten')
+        if 'MACHDEP' in config_vars:
+            extra_fields['supports_isolated_interpreters'] = config_vars['MACHDEP'] not in ('wasi', 'emscripten')
 
-        if config_vars['MULTIARCH']:
+        if 'MULTIARCH' in config_vars:
             extra_fields['_multiarch'] = config_vars['MULTIARCH']
 
         new_cls = dataclasses.make_dataclass(
