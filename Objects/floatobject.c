@@ -15,6 +15,7 @@
 #include "pycore_object.h"        // _PyObject_Init(), _PyDebugAllocatorStats()
 #include "pycore_pymath.h"        // _PY_SHORT_FLOAT_REPR
 #include "pycore_pystate.h"       // _PyInterpreterState_GET()
+#include "pycore_scratch.h"       // _Py_SCRATCH_DECLARE()
 #include "pycore_stackref.h"      // PyStackRef_AsPyObjectBorrow()
 #include "pycore_structseq.h"     // _PyStructSequence_FiniBuiltin()
 #include "pycore_tuple.h"         // _PyTuple_FromPair
@@ -912,8 +913,9 @@ static PyObject *
 double_round(double x, int ndigits) {
 
     double rounded;
-    Py_ssize_t buflen, mybuflen=100;
-    char *buf, *buf_end, shortbuf[100], *mybuf=shortbuf;
+    Py_ssize_t buflen, mybuflen;
+    char *buf, *buf_end;
+    _Py_SCRATCH_DECLARE(char, mybuf, 100);
     int decpt, sign;
     PyObject *result = NULL;
     _Py_SET_53BIT_PRECISION_HEADER;
@@ -927,16 +929,12 @@ double_round(double x, int ndigits) {
         return NULL;
     }
 
-    /* Get new buffer if shortbuf is too small.  Space needed <= buf_end -
-    buf + 8: (1 extra for '0', 1 for sign, 5 for exp, 1 for '\0').  */
+    /* Space needed <= buf_end - buf + 8: (1 extra for '0', 1 for sign,
+       5 for exp, 1 for '\0').  */
     buflen = buf_end - buf;
-    if (buflen + 8 > mybuflen) {
-        mybuflen = buflen+8;
-        mybuf = (char *)PyMem_Malloc(mybuflen);
-        if (mybuf == NULL) {
-            PyErr_NoMemory();
-            goto exit;
-        }
+    mybuflen = buflen + 8;
+    if (_Py_SCRATCH_ALLOC(mybuf, mybuflen) == NULL) {
+        goto exit;
     }
     /* copy buf to mybuf, adding exponent, sign and leading 0 */
     PyOS_snprintf(mybuf, mybuflen, "%s0%se%d", (sign ? "-" : ""),
@@ -959,8 +957,7 @@ double_round(double x, int ndigits) {
     }
 
     /* done computing value;  now clean up */
-    if (mybuf != shortbuf)
-        PyMem_Free(mybuf);
+    _Py_SCRATCH_FREE(mybuf);
   exit:
     _Py_dg_freedtoa(buf);
     return result;
