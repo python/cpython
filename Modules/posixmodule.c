@@ -12313,6 +12313,7 @@ iov_setup(struct iovec **iov, Py_buffer **buf, PyObject *seq, Py_ssize_t cnt, in
     *buf = PyMem_New(Py_buffer, cnt);
     if (*buf == NULL) {
         PyMem_Free(*iov);
+        *iov = NULL;
         PyErr_NoMemory();
         return -1;
     }
@@ -12333,10 +12334,12 @@ iov_setup(struct iovec **iov, Py_buffer **buf, PyObject *seq, Py_ssize_t cnt, in
 
 fail:
     PyMem_Free(*iov);
+    *iov = NULL;
     for (j = 0; j < i; j++) {
         PyBuffer_Release(&(*buf)[j]);
     }
     PyMem_Free(*buf);
+    *buf = NULL;
     return -1;
 }
 
@@ -12694,7 +12697,6 @@ os_sendfile_impl(PyObject *module, int out_fd, int in_fd, PyObject *offobj,
                 sf.hdr_cnt = (int)i;
                 if (iov_setup(&(sf.headers), &hbuf,
                               headers, sf.hdr_cnt, PyBUF_SIMPLE) < 0) {
-                    sf.headers = NULL;
                     goto cleanup;
                 }
 #ifdef __APPLE__
@@ -12733,7 +12735,6 @@ os_sendfile_impl(PyObject *module, int out_fd, int in_fd, PyObject *offobj,
                 sf.trl_cnt = (int)i;
                 if (iov_setup(&(sf.trailers), &tbuf,
                               trailers, sf.trl_cnt, PyBUF_SIMPLE) < 0) {
-                    sf.trailers = NULL;
                     goto cleanup;
                 }
             }
@@ -12760,8 +12761,9 @@ cleanup:
         iov_cleanup(sf.headers, hbuf, sf.hdr_cnt);
     if (sf.trailers != NULL)
         iov_cleanup(sf.trailers, tbuf, sf.trl_cnt);
-    if (failed)
+    if (failed) {
         return NULL;
+    }
 
     if (ret < 0) {
         if ((saved_errno == EAGAIN) || (saved_errno == EBUSY)) {

@@ -1,2 +1,2 @@
-Fix a leak of header buffer exports in :func:`os.sendfile` on macOS and
-FreeBSD.
+Fix a memory leak and a leak of buffer exports in :func:`os.sendfile` on
+macOS, FreeBSD and DragonFly when arguments are invalid.

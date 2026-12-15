@@ -3942,14 +3942,15 @@ class TestSendfile(unittest.IsolatedAsyncioTestCase):
 
     @requires_headers_trailers
     async def test_headers_released_on_invalid_trailers(self):
-        # Validation errors after iov_setup of headers must still release
-        # the exported buffers, otherwise the bytearray cannot be resized.
-        header = bytearray(b"header")
-        with self.assertRaisesRegex(TypeError,
-                                    r"sendfile\(\) trailers must be a sequence"):
-            os.sendfile(self.sockno, self.fileno, 0, 0,
-                        headers=[header], trailers=object())
-        header.append(0)
+        # Errors after exporting the header buffers must release them,
+        # otherwise the bytearray cannot be resized.
+        for trailers in object(), [object()], [b"x", object()]:
+            with self.subTest(trailers=trailers):
+                header = bytearray(b"header")
+                with self.assertRaises(TypeError):
+                    os.sendfile(self.sockno, self.fileno, 0, 0,
+                                headers=[header], trailers=trailers)
+                header.append(0)
 
     @requires_headers_trailers
     @requires_32b
