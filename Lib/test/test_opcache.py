@@ -2429,6 +2429,8 @@ class TestSpecializer(TestBase):
             __slots__ = ()
             attr = Value()
 
+        # The instance attribute shadows the class attribute, so obj.attr
+        # never loads it from the class and it must not be deferred
         class Shadowed:
             attr = Value()
             def __init__(self):
