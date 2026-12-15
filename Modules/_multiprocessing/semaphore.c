@@ -65,6 +65,10 @@ class _multiprocessing.SemLock "SemLockObject *" "&_PyMp_SemLockType"
 #define SEM_GETVALUE(sem, pval) _GetSemaphoreValue(sem, pval)
 #define SEM_UNLINK(name) 0
 
+/* Longest single wait in acquire(); longer timeouts (up to infinity) are
+   waited for in slices of this size until their deadline (gh-163658). */
+#define MAX_WAIT_SLICE_MSECS (24 * 3600 * 1000)
+
 static int
 _GetSemaphoreValue(HANDLE handle, int *value)
 {
@@ -99,8 +103,9 @@ _multiprocessing_SemLock_acquire_impl(SemLockObject *self, int blocking,
                                       PyObject *timeout_obj)
 /*[clinic end generated code: output=f9998f0b6b0b0872 input=079ca779975f3ad6]*/
 {
-    double timeout;
+    double timeout, deadline = 0.0;
     DWORD res, full_msecs, nhandles;
+    int use_deadline = 0;
     HANDLE handles[2], sigint_event;
 
     /* calculate timeout */
@@ -116,9 +121,12 @@ _multiprocessing_SemLock_acquire_impl(SemLockObject *self, int blocking,
         if (timeout < 0.0) {
             timeout = 0.0;
         }
-        if (timeout + 0.5 >= (double)INFINITE) {
-            /* Too large for a DWORD (e.g. infinity): wait forever. */
-            full_msecs = INFINITE;
+        if (timeout + 0.5 >= MAX_WAIT_SLICE_MSECS) {
+            /* Too large to wait for in one go (e.g. infinity): wait in
+               slices until the deadline. */
+            use_deadline = 1;
+            deadline = (double)GetTickCount64() + timeout;
+            full_msecs = MAX_WAIT_SLICE_MSECS;
         }
         else {
             full_msecs = (DWORD)(timeout + 0.5);
@@ -151,11 +159,23 @@ _multiprocessing_SemLock_acquire_impl(SemLockObject *self, int blocking,
     }
 
     /* do the wait */
-    Py_BEGIN_ALLOW_THREADS
-    if (sigint_event != NULL)
-        ResetEvent(sigint_event);
-    res = WaitForMultipleObjectsEx(nhandles, handles, FALSE, full_msecs, FALSE);
-    Py_END_ALLOW_THREADS
+    for (;;) {
+        Py_BEGIN_ALLOW_THREADS
+        if (sigint_event != NULL)
+            ResetEvent(sigint_event);
+        res = WaitForMultipleObjectsEx(nhandles, handles, FALSE, full_msecs,
+                                       FALSE);
+        Py_END_ALLOW_THREADS
+        if (res != WAIT_TIMEOUT || !use_deadline) {
+            break;
+        }
+        double remaining = deadline - (double)GetTickCount64();
+        if (remaining <= 0.0) {
+            break;
+        }
+        full_msecs = (remaining + 0.5 >= MAX_WAIT_SLICE_MSECS)
+                     ? MAX_WAIT_SLICE_MSECS : (DWORD)(remaining + 0.5);
+    }
 
     /* handle result */
     switch (res) {

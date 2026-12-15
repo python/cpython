@@ -38,8 +38,9 @@ except ImportError:
 #
 #
 
-# poll() takes the timeout in milliseconds as a C int, so a very large
-# timeout overflows.  wait() waits in slices of at most this many seconds
+# poll() and WaitForMultipleObjects() take the timeout in milliseconds (as a
+# C int and a DWORD), and time.sleep() has a limit too, so a very large
+# timeout does not fit.  wait() waits in slices of at most this many seconds
 # until the real deadline.
 _MAX_WAIT_TIMEOUT = 24 * 3600
 
@@ -1101,17 +1102,21 @@ if sys.platform == 'win32':
                 while True:
                     time.sleep(1e6)
             elif timeout > 0:
-                time.sleep(timeout)
+                deadline = time.monotonic() + timeout
+                while (remaining := deadline - time.monotonic()) > 0:
+                    time.sleep(min(remaining, _MAX_WAIT_TIMEOUT))
             return []
 
+        deadline = None
         if timeout is None:
             timeout = INFINITE
         elif timeout < 0:
             timeout = 0
+        elif timeout < _MAX_WAIT_TIMEOUT:
+            timeout = int(timeout * 1000 + 0.5)
         else:
-            # WaitForMultipleObjects() takes the timeout in milliseconds as
-            # a DWORD.  Wait forever if it does not fit (e.g. float('inf')).
-            timeout = int(min(timeout * 1000 + 0.5, INFINITE))
+            deadline = time.monotonic() + timeout
+            timeout = _MAX_WAIT_TIMEOUT * 1000
         waithandle_to_obj = {}
         ov_list = []
         ready_objects = set()
@@ -1150,7 +1155,15 @@ if sys.platform == 'win32':
                         ready_objects.add(o)
                         timeout = 0
 
-            ready_handles = _exhaustive_wait(waithandle_to_obj.keys(), timeout)
+            while True:
+                ready_handles = _exhaustive_wait(waithandle_to_obj.keys(),
+                                                 timeout)
+                if ready_handles or deadline is None or not timeout:
+                    break
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                timeout = int(min(remaining, _MAX_WAIT_TIMEOUT) * 1000 + 0.5)
         finally:
             # request that overlapped reads stop
             for ov in ov_list:
