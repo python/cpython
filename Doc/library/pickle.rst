@@ -125,41 +125,26 @@ to read the pickle produced.
    :header-rows: 1
 
    * - Protocol Version
-     - Default since
-     - Description
      - Added in
+     - Default since
    * - Version 0
-     - Python 1.2--2.0
-     - The original "human-readable" protocol.
+     - Python 1.2
      - Python 1.2
    * - Version 1
-     - Python 2.0--2.2
-     - A binary format, introduced along with a much faster C implementation
-       of pickling.
+     - Python 2.0
      - Python 2.0
    * - Version 2
-     - Python 2.3--2.7
-     - Made pickling of :term:`new-style classes <new-style class>` much more
-       efficient.
      - Python 2.3
-       :pep:`307`
+     - Python 2.3
    * - Version 3
-     - Python 3.0--3.7
-     - A revised format for Python 3. It introduced support for Python 3 features
-       like :class:`bytes` objects.
+     - Python 3.0
      - Python 3.0
    * - Version 4
-     - Python 3.8--3.13
-     - Added support for very large objects and pickling more kinds of objects.
-       Made some data format optimizations.
      - Python 3.4
-       :pep:`3154`
-   * - Version 5
-     - Python 3.14+
-     - Added support for out-of-band data and speedups for in-band data.
      - Python 3.8
-       :pep:`574`
-
+   * - Version 5
+     - Python 3.8
+     - Python 3.14
 
 In order to get the best performance and most up-to-date features, users of
 :mod:`!pickle` should choose the latest version of the protocol that they can,
