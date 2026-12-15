@@ -831,8 +831,7 @@ always available. Unless explicitly noted otherwise, all variables are read-only
    floats.  If the string has value ``'short'`` then for a finite
    float ``x``, ``repr(x)`` aims to produce a shortest string with the
    property that ``float(repr(x)) == x``.  Otherwise, it has value
-   ``'legacy'`` and ``repr(x) == format(x, '.17g')`` behaves in the
-   same way as it did in versions of Python prior to 3.1.
+   ``'legacy'`` and ``repr(x)`` is equivalent to ``format(x, '.17g')``.
 
    .. versionadded:: 3.1
 
