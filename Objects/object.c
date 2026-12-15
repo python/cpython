@@ -1348,9 +1348,8 @@ PyObject_GetAttr(PyObject *v, PyObject *name)
 }
 
 /* Like PyObject_GetAttr but returns a _PyStackRef.
-   For types (tp_getattro == _Py_type_getattro) and for instances using
-   PyObject_GenericGetAttr, this can return a deferred reference to reduce
-   reference count contention. */
+   For types (tp_getattro == _Py_type_getattro), this can return
+   a deferred reference to reduce reference count contention. */
 _PyStackRef
 _PyObject_GetAttrStackRef(PyObject *v, PyObject *name)
 {
@@ -1371,8 +1370,6 @@ _PyObject_GetAttrStackRef(PyObject *v, PyObject *name)
         return result;
     }
 
-    /* Fast path for instances using PyObject_GenericGetAttr - can return
-       deferred references for class attributes */
     if (tp->tp_getattro == PyObject_GenericGetAttr) {
         _PyStackRef result = _PyObject_GenericGetAttrWithDictStackRef(v, name, NULL, 0);
         if (PyStackRef_IsNull(result)) {
@@ -1901,9 +1898,6 @@ _PyObject_GetMethodStackRef(PyThreadState *ts, _PyStackRef *self,
 
 /* Generic GetAttr functions - put these in your tp_[gs]etattro slot. */
 
-/* Like _PyObject_GenericGetAttrWithDict but returns a _PyStackRef.
-   A class attribute without __get__ is returned as found in the type cache,
-   so it can be a deferred reference in the free-threaded build. */
 _PyStackRef
 _PyObject_GenericGetAttrWithDictStackRef(PyObject *obj, PyObject *name,
                                          PyObject *dict, int suppress)
@@ -2022,8 +2016,6 @@ _PyObject_GenericGetAttrWithDictStackRef(PyObject *obj, PyObject *name,
     }
 
     if (descr != NULL) {
-        /* Return the class attribute without converting it to a new
-           reference: it stays deferred if it is deferred. */
         Py_DECREF(name);
         return _PyThreadState_PopCStackRefSteal(tstate, &cref);
     }

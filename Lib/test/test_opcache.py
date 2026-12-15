@@ -2411,6 +2411,47 @@ class TestSpecializer(TestBase):
         threading_helper.run_concurrently(load_class_attr, nthreads=1)
         self.assertTrue(_testinternalcapi.has_deferred_refcount(value))
 
+    @cpython_only
+    @requires_specialization
+    @unittest.skipUnless(Py_GIL_DISABLED,
+                         "deferred refcounting needs the free-threaded build")
+    @threading_helper.requires_working_threading()
+    def test_load_attr_instance_class_value_deferred_non_owning_threading(self):
+        # Same as above, but loaded through an instance (obj.attr)
+        class Value:
+            pass
+
+        class Holder:
+            attr = Value()
+
+        class SlotsHolder:
+            __slots__ = ()
+            attr = Value()
+
+        class Shadowed:
+            attr = Value()
+            def __init__(self):
+                self.attr = None
+
+        for cls, deferred in ((Holder, True), (SlotsHolder, True),
+                              (Shadowed, False)):
+            with self.subTest(cls=cls.__name__):
+                value = cls.__dict__['attr']
+                obj = cls()
+
+                @reset_code
+                def load_instance_attr():
+                    for _ in range(_testinternalcapi.SPECIALIZATION_THRESHOLD):
+                        x = obj.attr
+
+                # The owning thread does not enable deferral
+                load_instance_attr()
+                self.assertFalse(_testinternalcapi.has_deferred_refcount(value))
+
+                threading_helper.run_concurrently(load_instance_attr, nthreads=1)
+                self.assertEqual(
+                    _testinternalcapi.has_deferred_refcount(value), deferred)
+
 
 if __name__ == "__main__":
     unittest.main()
