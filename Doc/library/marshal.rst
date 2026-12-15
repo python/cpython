@@ -187,8 +187,9 @@ Comparison with ``pickle``
 
 Although :mod:`pickle` appears to be very similar to :mod:`!marshal`, it serves
 a different audience and set of needs.
-:mod:`!pickle` aims to be a complete and extensible tool for users of Python,
-whereas :mod:`!marshal` is meant to be limited, and therefore less complex.
+
+* While :mod:`!marshal` is meant to be limited, and therefore less complex,
+  :mod:`!pickle` aims to be a complete and extensible tool.
 
 * While :mod:`!marshal` supports a restricted set of supported datatypes,
   :mod:`!pickle` can be customized to support any user-defined types.
