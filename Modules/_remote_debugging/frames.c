@@ -351,7 +351,7 @@ parsed_frame:
         }
         if (extra_frame) {
             PyObject *extra_frame_info = make_frame_info(
-                unwinder, _Py_LATIN1_CHR('~'), Py_None, extra_frame, Py_None);
+                unwinder, _Py_LATIN1_CHR('~'), Py_None, extra_frame, Py_None, Py_None);
             if (extra_frame_info == NULL) {
                 Py_XDECREF(frame);
                 return -1;

@@ -464,6 +464,8 @@ class TestBinaryRoundTrip(BinaryFormatTestBase):
         threads = {thread["tid"]: thread for thread in profile["threads"]}
         self.assertTrue(threads[1]["isMainThread"])
         self.assertFalse(threads[2]["isMainThread"])
+        self.assertEqual(threads[1]["funcTable"]["lineNumber"], [None])
+        self.assertEqual(threads[1]["frameTable"]["line"], [10])
 
     def test_binary_replay_starts_gecko_at_earliest_sample(self):
         """Binary replay uses the earliest sample as Gecko's time origin."""
