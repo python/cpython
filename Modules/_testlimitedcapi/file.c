@@ -1,5 +1,7 @@
 #include "pyconfig.h"   // Py_GIL_DISABLED
-#ifndef Py_GIL_DISABLED
+#ifdef Py_GIL_DISABLED
+#  define Py_TARGET_ABI3T 0x030f0000
+#else
    // Need limited C API 3.13 for PyLong_AsInt()
 #  define Py_LIMITED_API 0x030d0000
 #endif
@@ -10,9 +12,9 @@
 
 
 /*[clinic input]
-module _testcapi
+module _testlimitedcapi
 [clinic start generated code]*/
-/*[clinic end generated code: output=da39a3ee5e6b4b0d input=6361033e795369fc]*/
+/*[clinic end generated code: output=da39a3ee5e6b4b0d input=2700057f9c1135ba]*/
 
 
 static PyObject *
@@ -43,7 +45,7 @@ pyfile_fromfd(PyObject *module, PyObject *args)
 
 
 /*[clinic input]
-_testcapi.pyfile_getline
+_testlimitedcapi.pyfile_getline
 
     file: object
     n: int
@@ -52,15 +54,15 @@ _testcapi.pyfile_getline
 [clinic start generated code]*/
 
 static PyObject *
-_testcapi_pyfile_getline_impl(PyObject *module, PyObject *file, int n)
-/*[clinic end generated code: output=137fde2774563266 input=df26686148b3657e]*/
+_testlimitedcapi_pyfile_getline_impl(PyObject *module, PyObject *file, int n)
+/*[clinic end generated code: output=9b5d39db87bfdb18 input=cab1c939a1119478]*/
 {
     return PyFile_GetLine(file, n);
 }
 
 
 /*[clinic input]
-_testcapi.pyfile_writeobject
+_testlimitedcapi.pyfile_writeobject
 
     obj: object
     file: object
@@ -70,9 +72,9 @@ _testcapi.pyfile_writeobject
 [clinic start generated code]*/
 
 static PyObject *
-_testcapi_pyfile_writeobject_impl(PyObject *module, PyObject *obj,
-                                  PyObject *file, int flags)
-/*[clinic end generated code: output=ebb4d802e3db489c input=64a34a3e75b9935a]*/
+_testlimitedcapi_pyfile_writeobject_impl(PyObject *module, PyObject *obj,
+                                         PyObject *file, int flags)
+/*[clinic end generated code: output=d58c9818367b6a6a input=62ee04c39ec4d709]*/
 {
     NULLABLE(obj);
     NULLABLE(file);
@@ -96,7 +98,7 @@ pyfile_writestring(PyObject *module, PyObject *args)
 
 
 /*[clinic input]
-_testcapi.pyobject_asfiledescriptor
+_testlimitedcapi.pyobject_asfiledescriptor
 
     obj: object
     /
@@ -104,8 +106,8 @@ _testcapi.pyobject_asfiledescriptor
 [clinic start generated code]*/
 
 static PyObject *
-_testcapi_pyobject_asfiledescriptor(PyObject *module, PyObject *obj)
-/*[clinic end generated code: output=2d640c6a1970c721 input=45fa1171d62b18d7]*/
+_testlimitedcapi_pyobject_asfiledescriptor(PyObject *module, PyObject *obj)
+/*[clinic end generated code: output=d62ac15465900b8c input=2bb4b48ecf4ab4de]*/
 {
     NULLABLE(obj);
     RETURN_INT(PyObject_AsFileDescriptor(obj));
@@ -114,10 +116,10 @@ _testcapi_pyobject_asfiledescriptor(PyObject *module, PyObject *obj)
 
 static PyMethodDef test_methods[] = {
     {"pyfile_fromfd", pyfile_fromfd, METH_VARARGS},
-    _TESTCAPI_PYFILE_GETLINE_METHODDEF
-    _TESTCAPI_PYFILE_WRITEOBJECT_METHODDEF
+    _TESTLIMITEDCAPI_PYFILE_GETLINE_METHODDEF
+    _TESTLIMITEDCAPI_PYFILE_WRITEOBJECT_METHODDEF
     {"pyfile_writestring", pyfile_writestring, METH_VARARGS},
-    _TESTCAPI_PYOBJECT_ASFILEDESCRIPTOR_METHODDEF
+    _TESTLIMITEDCAPI_PYOBJECT_ASFILEDESCRIPTOR_METHODDEF
     {NULL},
 };
 
