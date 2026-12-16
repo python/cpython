@@ -1205,11 +1205,15 @@ class Popen:
             if self.stdin:
                 self._stdin_write(input)
             elif self.stdout:
-                stdout = self.stdout.read()
-                self.stdout.close()
+                try:
+                    stdout = self.stdout.read()
+                finally:
+                    self.stdout.close()
             elif self.stderr:
-                stderr = self.stderr.read()
-                self.stderr.close()
+                try:
+                    stderr = self.stderr.read()
+                finally:
+                    self.stderr.close()
             self.wait()
         else:
             if timeout is not None:
@@ -1611,8 +1615,14 @@ class Popen:
 
 
         def _readerthread(self, fh, buffer):
-            buffer.append(fh.read())
-            fh.close()
+            # Failures such as UnicodeDecodeError in text mode have to reach
+            # the calling thread instead of dying with this one, see gh-158006.
+            try:
+                buffer.append(fh.read())
+            except BaseException as exc:
+                buffer.append(exc)
+            finally:
+                fh.close()
 
 
         def _writerthread(self, input):
@@ -1679,8 +1689,17 @@ class Popen:
                 self.stderr.close()
 
             # All data exchanged.  Translate lists into strings.
-            stdout = stdout[0] if stdout else None
-            stderr = stderr[0] if stderr else None
+            stdout = stdout.pop() if stdout else None
+            stderr = stderr.pop() if stderr else None
+
+            # Re-raise an exception from a reader thread.
+            for value in (stdout, stderr):
+                if isinstance(value, BaseException):
+                    try:
+                        raise value
+                    finally:
+                        # Break reference cycles.
+                        stdout = stderr = value = None
 
             return (stdout, stderr)
 
