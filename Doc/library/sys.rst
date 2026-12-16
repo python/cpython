@@ -1155,8 +1155,8 @@ always available. Unless explicitly noted otherwise, all variables are read-only
 
    .. note::
       *platform_version* derives the version from kernel32.dll which can be of a different
-      version than the OS version. Please use the :mod:`platform` module for achieving accurate
-      OS version.
+      version than the OS. Use the :mod:`platform` module to get
+      the accurate OS version.
 
    .. availability:: Windows.
 
