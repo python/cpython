@@ -2173,6 +2173,11 @@ class ASTValidatorTests(unittest.TestCase):
             return ast.FunctionDef("x", args, [ast.Pass()], [], None, None, [])
         self._check_arguments(fac, self.stmt)
 
+    def test_none_type_param(self):
+        func = ast.parse("async def f(): pass").body[0]
+        func.type_params = [None]
+        self.stmt(func, "None disallowed in type parameter list")
+
     def test_funcdef_pattern_matching(self):
         # gh-104799: New fields on FunctionDef should be added at the end
         def matcher(node):
