@@ -141,6 +141,8 @@ test_macros(PyObject *Py_UNUSED(module), PyObject *Py_UNUSED(args))
     // Test Py_ARRAY_LENGTH()
     assert(Py_ARRAY_LENGTH(small_array) == 3);
     assert(static_array_len == 3);
+    // Use static_array just to avoid warning on unused variable
+    assert(static_array[0] == 2);
 
     Py_RETURN_NONE;
 }
