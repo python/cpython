@@ -11,9 +11,9 @@ from _pyrepl import terminfo
 # Written by NetBSD 11.1's tic(1) from this source:
 #
 #   pytest-term|pyalias|test terminal,
-#   	bel=^G, clear=\E[H\E[2J, cup=\E[%i%p1%d;%p2%dH, el@,
+#       bel=^G, clear=\E[H\E[2J, cup=\E[%i%p1%d;%p2%dH, el@,
 #   pytest-v3|test terminal with 32-bit numbers,
-#   	colors#0x1000000, clear=\E[3J,
+#       colors#0x1000000, clear=\E[3J,
 #
 # tic stores pytest-v3 twice: as "pytest-v3,v3" with 32-bit numbers, and
 # as an empty "pytest-v3" for readers that know only 16-bit numbers.

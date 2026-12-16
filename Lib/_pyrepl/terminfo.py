@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import struct
+from typing import BinaryIO
 
 
 # Terminfo constants
@@ -269,7 +270,7 @@ class _CDBReader:
     lib/libc/cdb/cdbw.c:cdbw_output().
     """
 
-    def __init__(self, f) -> None:
+    def __init__(self, f: BinaryIO) -> None:
         self._f = f
         header = self._read(0, 40)
         if len(header) < 40 or header[:8] != b"NBCDB\n\0\1":
@@ -426,7 +427,7 @@ def _parse_netbsd_terminfo_record(
 
 
 def _netbsd_terminfo_lookup(
-    f, name: str, key: bytes
+    f: BinaryIO, name: str, key: bytes
 ) -> dict[str, bytes] | None:
     """Look up one name in an open database; None if it is not there."""
     db = _CDBReader(f)
