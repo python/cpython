@@ -9400,13 +9400,22 @@ class TypedDictTests(BaseTestCase):
         self.assertEqual(Child.__readonly_keys__, frozenset())
         self.assertEqual(Child.__mutable_keys__, frozenset({'a'}))
 
-    def test_plain_field_after_qualified_field(self):
+    def test_unqualified_fields_after_qualified_field(self):
         class Movie(TypedDict, total=False):
             title: Required[ReadOnly[str]]
             year: int
+            genres: list[str]
+            rating: float | None
+            extra: Any
 
-        self.assertEqual(Movie.__optional_keys__, frozenset({'year'}))
-        self.assertEqual(Movie.__mutable_keys__, frozenset({'year'}))
+        fields = frozenset({'year', 'genres', 'rating', 'extra'})
+        self.assertEqual(Movie.__optional_keys__, fields)
+        self.assertEqual(Movie.__mutable_keys__, fields)
+
+    def test_generic_alias_with_qualifier_origin(self):
+        alias = types.GenericAlias(Required, (int,))
+        Movie = TypedDict('Movie', {'year': alias}, total=False)
+        self.assertEqual(Movie.__required_keys__, frozenset({'year'}))
 
     def test_combine_qualifiers(self):
         class AllTheThings(TypedDict):

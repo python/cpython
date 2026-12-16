@@ -3237,7 +3237,14 @@ class _TypedDictMeta(type):
             mutable_keys.update(base.__dict__.get('__mutable_keys__', ()))
 
         for annotation_key, annotation_type in own_checked_annotations.items():
-            if type(annotation_type) is type:
+            kind = type(annotation_type)
+            if (
+                kind is type
+                or kind is Union
+                or annotation_type is Any
+                # A manually constructed GenericAlias can wrap a qualifier.
+                or (kind is GenericAlias and type(annotation_type.__origin__) is type)
+            ):
                 is_required = total
                 is_readonly = False
             else:
