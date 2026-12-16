@@ -6,7 +6,6 @@ preserve
 #  include "pycore_gc.h"          // PyGC_Head
 #  include "pycore_runtime.h"     // _Py_ID()
 #endif
-#include "pycore_abstract.h"      // _PyNumber_Index()
 #include "pycore_critical_section.h"// Py_BEGIN_CRITICAL_SECTION()
 #include "pycore_modsupport.h"    // _PyArg_UnpackKeywords()
 
@@ -80,17 +79,9 @@ batched_new_helper(PyTypeObject *type, PyObject *const *args,
         goto exit;
     }
     iterable = fastargs[0];
-    {
-        Py_ssize_t ival = -1;
-        PyObject *iobj = _PyNumber_Index(fastargs[1]);
-        if (iobj != NULL) {
-            ival = PyLong_AsSsize_t(iobj);
-            Py_DECREF(iobj);
-        }
-        if (ival == -1 && PyErr_Occurred()) {
-            goto exit;
-        }
-        n = ival;
+    n = PyNumber_AsSsize_t(fastargs[1], PyExc_OverflowError);
+    if (n == -1 && PyErr_Occurred()) {
+        goto exit;
     }
     if (!noptargs) {
         goto skip_optional_kwonly;
@@ -455,23 +446,15 @@ itertools_tee(PyObject *module, PyObject *const *args, Py_ssize_t nargs)
     if (nargs < 2) {
         goto skip_optional;
     }
-    {
-        Py_ssize_t ival = -1;
-        PyObject *iobj = _PyNumber_Index(args[1]);
-        if (iobj != NULL) {
-            ival = PyLong_AsSsize_t(iobj);
-            Py_DECREF(iobj);
-        }
-        if (ival == -1 && PyErr_Occurred()) {
-            goto exit;
-        }
-        n = ival;
+    n = PyNumber_AsSsize_t(args[1], PyExc_OverflowError);
+    if (n == -1 && PyErr_Occurred()) {
+        goto exit;
+    }
         if (n < 0) {
             PyErr_SetString(PyExc_ValueError,
                             "n cannot be negative");
             goto exit;
         }
-    }
 skip_optional:
     return_value = itertools_tee_impl(module, iterable, n);
 
@@ -820,23 +803,15 @@ itertools_combinations_helper(PyTypeObject *type, PyObject *const *args,
         goto exit;
     }
     iterable = fastargs[0];
-    {
-        Py_ssize_t ival = -1;
-        PyObject *iobj = _PyNumber_Index(fastargs[1]);
-        if (iobj != NULL) {
-            ival = PyLong_AsSsize_t(iobj);
-            Py_DECREF(iobj);
-        }
-        if (ival == -1 && PyErr_Occurred()) {
-            goto exit;
-        }
-        r = ival;
+    r = PyNumber_AsSsize_t(fastargs[1], PyExc_OverflowError);
+    if (r == -1 && PyErr_Occurred()) {
+        goto exit;
+    }
         if (r < 0) {
             PyErr_SetString(PyExc_ValueError,
                             "r cannot be negative");
             goto exit;
         }
-    }
     return_value = itertools_combinations_impl(type, iterable, r);
 
 exit:
@@ -871,23 +846,15 @@ itertools_combinations_vectorcall(PyObject *type, PyObject *const *args,
             NULL, kwnames);
     }
     iterable = args[0];
-    {
-        Py_ssize_t ival = -1;
-        PyObject *iobj = _PyNumber_Index(args[1]);
-        if (iobj != NULL) {
-            ival = PyLong_AsSsize_t(iobj);
-            Py_DECREF(iobj);
-        }
-        if (ival == -1 && PyErr_Occurred()) {
-            goto exit;
-        }
-        r = ival;
+    r = PyNumber_AsSsize_t(args[1], PyExc_OverflowError);
+    if (r == -1 && PyErr_Occurred()) {
+        goto exit;
+    }
         if (r < 0) {
             PyErr_SetString(PyExc_ValueError,
                             "r cannot be negative");
             goto exit;
         }
-    }
     return_value = itertools_combinations_impl(_PyType_CAST(type), iterable, r);
 
 exit:
@@ -965,23 +932,15 @@ itertools_combinations_with_replacement_helper(PyTypeObject *type, PyObject *con
         goto exit;
     }
     iterable = fastargs[0];
-    {
-        Py_ssize_t ival = -1;
-        PyObject *iobj = _PyNumber_Index(fastargs[1]);
-        if (iobj != NULL) {
-            ival = PyLong_AsSsize_t(iobj);
-            Py_DECREF(iobj);
-        }
-        if (ival == -1 && PyErr_Occurred()) {
-            goto exit;
-        }
-        r = ival;
+    r = PyNumber_AsSsize_t(fastargs[1], PyExc_OverflowError);
+    if (r == -1 && PyErr_Occurred()) {
+        goto exit;
+    }
         if (r < 0) {
             PyErr_SetString(PyExc_ValueError,
                             "r cannot be negative");
             goto exit;
         }
-    }
     return_value = itertools_combinations_with_replacement_impl(type, iterable, r);
 
 exit:
@@ -1016,23 +975,15 @@ itertools_combinations_with_replacement_vectorcall(PyObject *type, PyObject *con
             NULL, kwnames);
     }
     iterable = args[0];
-    {
-        Py_ssize_t ival = -1;
-        PyObject *iobj = _PyNumber_Index(args[1]);
-        if (iobj != NULL) {
-            ival = PyLong_AsSsize_t(iobj);
-            Py_DECREF(iobj);
-        }
-        if (ival == -1 && PyErr_Occurred()) {
-            goto exit;
-        }
-        r = ival;
+    r = PyNumber_AsSsize_t(args[1], PyExc_OverflowError);
+    if (r == -1 && PyErr_Occurred()) {
+        goto exit;
+    }
         if (r < 0) {
             PyErr_SetString(PyExc_ValueError,
                             "r cannot be negative");
             goto exit;
         }
-    }
     return_value = itertools_combinations_with_replacement_impl(_PyType_CAST(type), iterable, r);
 
 exit:
@@ -1578,4 +1529,4 @@ zip_longest_next(PyObject *self)
 
     return return_value;
 }
-/*[clinic end generated code: output=60939958c9c9348b input=a9049054013a1b77]*/
+/*[clinic end generated code: output=9236985828bf107f input=a9049054013a1b77]*/

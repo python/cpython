@@ -59,10 +59,10 @@ underlying :class:`Popen` interface can be used directly.
    A *timeout* may be specified in seconds, it is internally passed on to
    :meth:`Popen.communicate`. If the timeout expires, the child process will be
    killed and waited for. The :exc:`TimeoutExpired` exception will be
-   re-raised after the child process has terminated. The initial process
-   creation itself cannot be interrupted on many platform APIs so you are not
-   guaranteed to see a timeout exception until at least after however long
-   process creation takes.
+   re-raised after the child process has terminated. On many platform APIs,
+   the initial creation of the process cannot be interrupted; therefore,
+   there is no guarantee that a timeout exception will be raised before the
+   process creation is completed, regardless of how long it takes.
 
    The *input* argument is passed to :meth:`Popen.communicate` and thus to the
    subprocess's stdin.  If used it must be a byte sequence, or a string if
@@ -889,6 +889,10 @@ Instances of the :class:`Popen` class have the following methods:
       On Windows, SIGTERM is an alias for :meth:`terminate`. CTRL_C_EVENT and
       CTRL_BREAK_EVENT can be sent to processes started with a *creationflags*
       parameter which includes ``CREATE_NEW_PROCESS_GROUP``.
+      But a new process group ignores CTRL_C_EVENT,
+      unless the process re-enables it with the Win32 function
+      :c:func:`!SetConsoleCtrlHandler`,
+      so CTRL_BREAK_EVENT is more reliable.
 
 
 .. method:: Popen.terminate()

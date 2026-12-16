@@ -1589,6 +1589,7 @@ extern "C" {
     INIT_ID(all_interpreters), \
     INIT_ID(all_threads), \
     INIT_ID(allow_code), \
+    INIT_ID(allow_nan), \
     INIT_ID(alphabet), \
     INIT_ID(any), \
     INIT_ID(append), \
@@ -1603,6 +1604,7 @@ extern "C" {
     INIT_ID(ast), \
     INIT_ID(athrow), \
     INIT_ID(attr), \
+    INIT_ID(attrib), \
     INIT_ID(attribute), \
     INIT_ID(autocommit), \
     INIT_ID(backtick), \
@@ -1710,11 +1712,14 @@ extern "C" {
     INIT_ID(default), \
     INIT_ID(defaultaction), \
     INIT_ID(delete), \
+    INIT_ID(delimiter), \
+    INIT_ID(denominator), \
     INIT_ID(depth), \
     INIT_ID(desired_access), \
     INIT_ID(detect_types), \
     INIT_ID(deterministic), \
     INIT_ID(device), \
+    INIT_ID(dialect), \
     INIT_ID(dict), \
     INIT_ID(difference_update), \
     INIT_ID(digest), \
@@ -1728,6 +1733,7 @@ extern "C" {
     INIT_ID(doc), \
     INIT_ID(done), \
     INIT_ID(dont_inherit), \
+    INIT_ID(doublequote), \
     INIT_ID(dst), \
     INIT_ID(dst_dir_fd), \
     INIT_ID(duration_sec), \
@@ -1736,6 +1742,7 @@ extern "C" {
     INIT_ID(element_factory), \
     INIT_ID(emptyerror), \
     INIT_ID(encode), \
+    INIT_ID(encoder), \
     INIT_ID(encoding), \
     INIT_ID(end), \
     INIT_ID(end_col_offset), \
@@ -1746,6 +1753,7 @@ extern "C" {
     INIT_ID(env), \
     INIT_ID(error_rate), \
     INIT_ID(errors), \
+    INIT_ID(escapechar), \
     INIT_ID(event), \
     INIT_ID(eventmask), \
     INIT_ID(exc), \
@@ -1839,6 +1847,7 @@ extern "C" {
     INIT_ID(in_fd), \
     INIT_ID(include_aliases), \
     INIT_ID(incoming), \
+    INIT_ID(indent), \
     INIT_ID(index), \
     INIT_ID(indexgroup), \
     INIT_ID(inf), \
@@ -1872,6 +1881,7 @@ extern "C" {
     INIT_ID(isolation_level), \
     INIT_ID(istext), \
     INIT_ID(item), \
+    INIT_ID(item_separator), \
     INIT_ID(items), \
     INIT_ID(iter), \
     INIT_ID(iterable), \
@@ -1881,6 +1891,7 @@ extern "C" {
     INIT_ID(jump), \
     INIT_ID(keepends), \
     INIT_ID(key), \
+    INIT_ID(key_separator), \
     INIT_ID(keyfile), \
     INIT_ID(keys), \
     INIT_ID(kind), \
@@ -1906,6 +1917,7 @@ extern "C" {
     INIT_ID(line), \
     INIT_ID(line_buffering), \
     INIT_ID(lineno), \
+    INIT_ID(lineterminator), \
     INIT_ID(little), \
     INIT_ID(lo), \
     INIT_ID(locale), \
@@ -1914,6 +1926,7 @@ extern "C" {
     INIT_ID(loop), \
     INIT_ID(manual_reset), \
     INIT_ID(mapping), \
+    INIT_ID(markers), \
     INIT_ID(mask), \
     INIT_ID(match), \
     INIT_ID(max_length), \
@@ -1973,6 +1986,7 @@ extern "C" {
     INIT_ID(nt), \
     INIT_ID(null), \
     INIT_ID(number), \
+    INIT_ID(numerator), \
     INIT_ID(obj), \
     INIT_ID(object), \
     INIT_ID(offset), \
@@ -2037,7 +2051,9 @@ extern "C" {
     INIT_ID(qualname), \
     INIT_ID(query), \
     INIT_ID(queuetype), \
+    INIT_ID(quotechar), \
     INIT_ID(quotetabs), \
+    INIT_ID(quoting), \
     INIT_ID(random_func), \
     INIT_ID(raw), \
     INIT_ID(read), \
@@ -2103,9 +2119,12 @@ extern "C" {
     INIT_ID(sizehint), \
     INIT_ID(skip_file_prefixes), \
     INIT_ID(skip_non_matching_threads), \
+    INIT_ID(skipinitialspace), \
+    INIT_ID(skipkeys), \
     INIT_ID(sleep), \
     INIT_ID(sock), \
     INIT_ID(sort), \
+    INIT_ID(sort_keys), \
     INIT_ID(source), \
     INIT_ID(source_traceback), \
     INIT_ID(spam), \

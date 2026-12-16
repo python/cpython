@@ -209,6 +209,30 @@ static int curses_initscr_called = FALSE;
 /* Tells whether start_color() has been called to initialise color usage. */
 static int curses_start_color_called = FALSE;
 
+/* Before 20170701, ncurses with the SCREEN-pointer extensions builds every
+   screen in the same SCREEN, which new_prescr() keeps returning even after it
+   was deleted, so a second screen would share or reuse the first one. */
+#if defined(NCURSES_SP_FUNCS) && NCURSES_SP_FUNCS && NCURSES_VERSION_PATCH+0 < 20170701
+#  define _NCURSES_SINGLE_SCREEN 1
+#else
+#  define _NCURSES_SINGLE_SCREEN 0
+#endif
+
+/* Return -1 with curses.error set if no more screens can be created. */
+static int
+curses_check_new_screen(PyObject *module)
+{
+#if _NCURSES_SINGLE_SCREEN
+    if (curses_initscr_called) {
+        cursesmodule_state *state = get_cursesmodule_state(module);
+        PyErr_SetString(state->error,
+                        "this ncurses version supports only one screen");
+        return -1;
+    }
+#endif
+    return 0;
+}
+
 static int update_lines_cols(PyObject *private_module);
 
 /* Encoding of the initial screen, used by module-level functions that have
@@ -7162,6 +7186,9 @@ _curses_newterm_impl(PyObject *module, const char *type, PyObject *fd,
                      PyObject *infd)
 /*[clinic end generated code: output=62663c31909d796c input=98507fe48c2e93cb]*/
 {
+    if (curses_check_new_screen(module) < 0) {
+        return NULL;
+    }
     /* Duplicate each descriptor right after resolving it: resolving the other
        one runs arbitrary Python code (e.g. a fileno() method) that could close
        this one before it is duplicated. */
@@ -7186,6 +7213,16 @@ _curses_newterm_impl(PyObject *module, const char *type, PyObject *fd,
     }
 
     SCREEN *screen = newterm((char *)type, outfp, infp);
+    cursesmodule_state *state = get_cursesmodule_state(module);
+    /* newterm() consumes the pending new_prescr() screen even when it fails,
+       so its wrapper must no longer delete it. */
+    if (state->prescreen != NULL) {
+        PyCursesScreenObject *prescreen =
+            _PyCursesScreenObject_CAST(state->prescreen);
+        assert(screen == NULL || prescreen->screen == screen);
+        prescreen->screen = NULL;
+        Py_CLEAR(state->prescreen);
+    }
     if (screen == NULL) {
         curses_set_null_error(module, "newterm", NULL);
         fclose(outfp);
@@ -7196,16 +7233,8 @@ _curses_newterm_impl(PyObject *module, const char *type, PyObject *fd,
        to its standard window. */
     curses_initscr_called = curses_setupterm_called = TRUE;
 
-    cursesmodule_state *state = get_cursesmodule_state(module);
     /* The screen object owns the SCREEN and the streams; deleting it (when it
        is no longer referenced) calls delscreen() and closes the streams. */
-    if (state->prescreen != NULL) {
-        PyCursesScreenObject *prescreen =
-            _PyCursesScreenObject_CAST(state->prescreen);
-        assert(prescreen->screen == screen);
-        prescreen->screen = NULL;
-        Py_CLEAR(state->prescreen);
-    }
     PyObject *screenobj = PyCursesScreen_New(state, screen, outfp, infp, NULL);
     if (screenobj == NULL) {
         delscreen(screen);
@@ -7300,6 +7329,9 @@ _curses_new_prescr_impl(PyObject *module)
     cursesmodule_state *state = get_cursesmodule_state(module);
     if (state->prescreen != NULL) {
         return Py_NewRef(state->prescreen);
+    }
+    if (curses_check_new_screen(module) < 0) {
+        return NULL;
     }
 
     SCREEN *screen = new_prescr();

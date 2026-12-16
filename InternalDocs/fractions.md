@@ -363,3 +363,74 @@ require a potentially expensive `gcd` computation. We can use the
 In addition to the above proof, a formal, computer-verified proof
 of correctness (using Lean) of the algorithm can be found here:
 https://github.com/mdickinson/snippets/tree/1f47f8cc33185c646b679647e88cb24f29fd6a4e/proofs/limit_denominator
+
+# Algorithms for rational arithmetic
+
+In the following we assume that rational numbers $\frac{p}{q}$ are
+represented by fractions in lowest terms.  That is, $p$ and $q$
+are coprime, $\gcd(p, q) = 1$.  And, the denominator $q$ is positive.
+
+Consider fractions $a/b$ and $c/d$.
+
+## Addition/subtraction
+
+Let $g = \gcd(b, d)$.  Then\
+$$\frac{a}{b} \pm \frac{c}{d} = \frac{a d \pm b c}{b d}
+=\frac{a (d/g) \pm c (b/g)}{(b d)/g}
+=\frac{p}{q}$$
+
+Now, if $g > 1$, we're working with smaller integers.  Also,
+$p$, $b/g$, $d/g$ are pairwise coprime.
+
+Indeed, $b/g$ and $d/g$ share no common factors (they were
+removed) and $b$ is coprime with $a$ (since input fractions are
+in lowest terms), hence $b/g$ and $a$ are coprime.  By symmetry,
+$d/g$ and $c$ are coprime too.  Then\
+$$\gcd(p, b/g)
+=\gcd(a (d/g) \pm c (b/g), b/g)
+=\gcd(a (d/g), b/g) = 1$$
+
+and similarly\
+$$\gcd(p, d/g) = \gcd(c(b/g), d/g) = 1$$
+
+The above allows us to optimize reduction of the result to lowest
+terms.  Indeed,\
+$$h = \gcd(p, q)
+=\gcd(p, (b/g)(d/g) g)
+=\gcd(p, g)$$
+
+and\
+$$\frac{a}{b}\pm\frac{c}{d}
+=\frac{p/h}{(b/g)(d/g)(g/h)}
+=\frac{(a (d/g) \pm c (b/g) )/h}
+{(b/g)(d/h)}$$
+
+is a normalized fraction.  This is useful because the unnormalized
+denominator $q$ could be much larger than $g$.
+
+We should special-case $g = 1$ and $h = 1$, since 61% of randomly-chosen pairs of integers
+[are coprime](https://en.wikipedia.org/wiki/Coprime_integers#Probability_of_coprimality).
+Note that the second case always holds for fractions, obtained from floats: here
+$g$ is a power of 2 and the unnormalized numerator $p$ is an odd integer.
+
+## Multiplication
+
+Let $g = \gcd(a, d)$ and $h = \gcd(b, c)$, then\
+$$\frac{a}{b}\times\frac{c}{d}
+=\frac{(a/g)(c/h)}
+{(d/g)(b/h)}$$
+
+Note that after divisions we're multiplying smaller integers.
+
+Also, the resulting fraction is normalized, because each of
+two factors in the numerator is coprime to each of the two factors
+in the denominator.
+
+Indeed, pick $a/g$.  It's coprime with $b/h$, because input
+fractions are in lowest terms.  It's also coprime with $d/g$,
+because common factors are removed by $g = \gcd(a, d)$.
+By symmetry, $c/h$ is also coprime with both factors in the denominator.
+
+As for addition/subtraction, we should special-case $g = 1$
+and $h = 1$ for the same reason.  That happens also for multiplying
+rationals, obtained from floats.
