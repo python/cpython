@@ -724,6 +724,11 @@ class UnparseTestCase(ASTTestCase):
         src = 'match x:\n    ' + case + '\n        pass'
         self.check_src_roundtrip(src)
 
+    def test_optimized_complex_mapping_keys(self):
+        for key in ("1+2j", "-5j", "1+1e1000j"):
+            src = f"match x:\n    case {{{key}: _}}:\n        pass"
+            self.check_ast_roundtrip(src, optimize=1)
+
 
 class CosmeticTestCase(ASTTestCase):
     """Test if there are cosmetic issues caused by unnecessary additions"""
