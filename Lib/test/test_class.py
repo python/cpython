@@ -1047,6 +1047,37 @@ class TestInlineValues(unittest.TestCase):
             self.fail("MemoryError was not raised while detaching "
                       f"the dictionary: {seen}")
 
+    @support.nomemtest
+    def test_clear_managed_dict_no_memory_keeps_exception(self):
+        import _testcapi
+
+        empty = iter(())
+
+        def fail():
+            # gh-152083: Leave the last reference on the stack so that
+            # unwinding deallocates the object with StopIteration set.
+            return items.pop(), next(empty)
+
+        for n in range(20):
+            items = [WithAttrs()]
+            d = items[0].__dict__
+            with support.catch_unraisable_exception() as ex:
+                try:
+                    _testcapi.call_with_nomemory(n, n + 1, fail)
+                except MemoryError:
+                    # An allocation failed before or after detaching the dict.
+                    continue
+                except StopIteration:
+                    if ex.unraisable is None:
+                        continue
+                    self.assertIs(ex.unraisable.exc_type, MemoryError)
+                    self.assertEqual(d, {})
+                    break
+                else:
+                    self.fail("StopIteration was lost")
+        else:
+            self.fail("MemoryError was not raised while detaching the dictionary")
+
 class DefinitionOrderTests(unittest.TestCase):
     # PEP 520: Preserving Class Attribute Definition Order
 
@@ -1105,32 +1136,6 @@ class DefinitionOrderTests(unittest.TestCase):
         namespace['a'] = 2
         namespace['b'] = 3
         self.assertEqual(list(namespace), ['b', 'a'])
-
-
-    @support.nomemtest
-    @isolation.runInSubprocess()
-    def test_clear_managed_dict_no_memory_keeps_exception(self):
-        # gh-152083: an exception may already be set when the managed dict is
-        # cleared under low memory.  PyErr_FormatUnraisable() must not clear it.
-        import _testcapi
-
-        class A:
-            def __init__(self):
-                self.a = 1
-                self.b = 2
-
-        def f():
-            a = A()
-            a.__dict__
-            return [None] * 1000
-
-        for start in range(120):
-            _testcapi.set_nomemory(start)
-            try:
-                f()
-            except BaseException:
-                pass
-        _testcapi.remove_mem_hooks()
 
 
 if __name__ == '__main__':
