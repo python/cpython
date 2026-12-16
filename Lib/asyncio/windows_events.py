@@ -946,6 +946,8 @@ class IocpProactor:
         return fut
 
     def _afd_poll_done(self, group, fut):
+        # AFD handles are only closed with the proactor, even if a group
+        # becomes empty, like Trio and wepoll do.
         group.size -= 1
         if group.handle is not None:
             self._vacant_afd_groups.add(group)
