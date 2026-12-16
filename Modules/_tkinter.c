@@ -416,6 +416,57 @@ static Tcl_ThreadDataKey excInCmd_key;
 #define excInCmd \
     (*(PyObject **)Tcl_GetThreadData(&excInCmd_key, sizeof(PyObject *)))
 
+/* The number of live Tcl interpreters created in the current thread. */
+static Tcl_ThreadDataKey interp_count_key;
+#define interp_count \
+    (*(int *)Tcl_GetThreadData(&interp_count_key, sizeof(int)))
+
+/* Tcl allocates per-thread resources (for example an event handle on
+   Windows for every thread which waits for a call to a Tcl interpreter in
+   other thread), which are only freed by Tcl_FinalizeThread().  Call it
+   when the Python thread state is cleared at the end of the thread, unless
+   the thread still has a Tcl interpreter. */
+
+#define THREAD_FINALIZER_NAME "_tkinter.thread_finalizer"
+
+#ifdef HAVE_CREATEFILEHANDLER
+static void DeleteAllFHCD(void);
+#endif
+
+static void
+thread_finalizer(PyObject *capsule)
+{
+    void *thread_id = PyCapsule_GetPointer(capsule, THREAD_FINALIZER_NAME);
+    if (thread_id == (void *)Tcl_GetCurrentThread() && interp_count == 0) {
+#ifdef HAVE_CREATEFILEHANDLER
+        DeleteAllFHCD();
+#endif
+        Tcl_FinalizeThread();
+    }
+}
+
+static int
+register_thread_finalizer(void)
+{
+    PyObject *dict = PyThreadState_GetDict();
+    if (dict == NULL) {
+        return 0;
+    }
+    int r = PyDict_ContainsString(dict, THREAD_FINALIZER_NAME);
+    if (r != 0) {
+        return r < 0 ? -1 : 0;
+    }
+    PyObject *capsule = PyCapsule_New((void *)Tcl_GetCurrentThread(),
+                                      THREAD_FINALIZER_NAME,
+                                      thread_finalizer);
+    if (capsule == NULL) {
+        return -1;
+    }
+    r = PyDict_SetItemString(dict, THREAD_FINALIZER_NAME, capsule);
+    Py_DECREF(capsule);
+    return r;
+}
+
 
 static PyObject *Tkapp_UnicodeResult(TkappObject *);
 
@@ -670,6 +721,11 @@ Tkapp_New(const char *screenName, const char *className,
     v->interp = Tcl_CreateInterp();
     PyMutex_Unlock(&tcl_create_mutex);
     v->thread_id = Tcl_GetCurrentThread();
+    interp_count++;
+    if (register_thread_finalizer() < 0) {
+        Py_DECREF(v);
+        return NULL;
+    }
 #if TCL_MAJOR_VERSION < 9  /* Tcl 9.x is always threaded */
     threaded = Tcl_GetVar2Ex(v->interp,
                              "tcl_platform",
@@ -1019,7 +1075,7 @@ asBignumObj(PyObject *value)
 
     assert(PyLong_Check(value));
     neg = _PyLong_IsNegative((PyLongObject *)value);
-    hexstr = _PyLong_Format(value, 16);
+    hexstr = _PyLong_Format(value, 16, 0);
     if (hexstr == NULL)
         return NULL;
     hexchars = PyUnicode_AsUTF8(hexstr);
@@ -1027,7 +1083,7 @@ asBignumObj(PyObject *value)
         Py_DECREF(hexstr);
         return NULL;
     }
-    hexchars += neg + 2; /* skip sign and "0x" */
+    hexchars += neg; /* skip sign */
     if (mp_init(&bigValue) != MP_OKAY ||
         mp_read_radix(&bigValue, hexchars, 16) != MP_OKAY)
     {
@@ -1745,6 +1801,9 @@ _tkinter_tkapp_call_impl(TkappObject *self, PyObject *args)
         PyObject *exc = NULL;  // init to make static analyzers happy
         if (!WaitForMainloop(self))
             return NULL;
+        if (register_thread_finalizer() < 0) {
+            return NULL;
+        }
         ev = (Tkapp_CallEvent*)attemptckalloc(sizeof(Tkapp_CallEvent));
         if (ev == NULL) {
             PyErr_NoMemory();
@@ -2026,6 +2085,9 @@ var_invoke(EventFunc func, PyObject *selfptr, PyObject *args, int flags)
         if (!WaitForMainloop(self))
             return NULL;
 
+        if (register_thread_finalizer() < 0) {
+            return NULL;
+        }
         ev = (VarEvent*)attemptckalloc(sizeof(VarEvent));
         if (ev == NULL) {
             PyErr_NoMemory();
@@ -2705,7 +2767,7 @@ _tkinter_tkapp_createcommand_impl(TkappObject *self, const char *name,
     }
 
     if (self->thread_id != Tcl_GetCurrentThread() &&
-        !WaitForMainloop(self))
+        (!WaitForMainloop(self) || register_thread_finalizer() < 0))
         return NULL;
 
     TRACE(self, ("((ss()O))", "proc", name, func));
@@ -2781,6 +2843,9 @@ _tkinter_tkapp_deletecommand_impl(TkappObject *self, const char *name)
 
         Tcl_Condition cond = NULL;
         CommandEvent *ev;
+        if (register_thread_finalizer() < 0) {
+            return NULL;
+        }
         ev = (CommandEvent*)attemptckalloc(sizeof(CommandEvent));
         if (ev == NULL) {
             PyErr_NoMemory();
@@ -2821,7 +2886,11 @@ typedef struct _fhcdata {
     struct _fhcdata *next;
 } FileHandler_ClientData;
 
-static FileHandler_ClientData *HeadFHCD;
+/* Tcl file handlers are per-thread, so is the list of their data. */
+static Tcl_ThreadDataKey HeadFHCD_key;
+#define HeadFHCD \
+    (*(FileHandler_ClientData **)Tcl_GetThreadData(&HeadFHCD_key, \
+                                    sizeof(FileHandler_ClientData *)))
 
 static FileHandler_ClientData *
 NewFHCD(PyObject *func, PyObject *file, int id)
@@ -2838,21 +2907,37 @@ NewFHCD(PyObject *func, PyObject *file, int id)
     return p;
 }
 
+/* Delete the entry for the file descriptor id, except keep. */
 static void
-DeleteFHCD(int id)
+DeleteFHCD(int id, FileHandler_ClientData *keep)
 {
     FileHandler_ClientData *p, **pp;
 
-    pp = &HeadFHCD;
-    while ((p = *pp) != NULL) {
-        if (p->id == id) {
+    for (pp = &HeadFHCD; (p = *pp) != NULL; pp = &p->next) {
+        if (p->id == id && p != keep) {
+            /* Unlink the entry before releasing the references: it can
+               run arbitrary Python code which can modify the list. */
             *pp = p->next;
             Py_XDECREF(p->func);
             Py_XDECREF(p->file);
             PyMem_Free(p);
+            return;
         }
-        else
-            pp = &p->next;
+    }
+}
+
+/* Delete the file handlers which were not deleted explicitly. */
+static void
+DeleteAllFHCD(void)
+{
+    FileHandler_ClientData *p;
+
+    while ((p = HeadFHCD) != NULL) {
+        HeadFHCD = p->next;
+        Tcl_DeleteFileHandler(p->id);
+        Py_XDECREF(p->func);
+        Py_XDECREF(p->file);
+        PyMem_Free(p);
     }
 }
 
@@ -2863,14 +2948,17 @@ FileHandler(ClientData clientData, int mask)
     PyObject *func, *file, *res;
 
     ENTER_PYTHON
-    func = data->func;
-    file = data->file;
+    /* The callback can delete the handler and free the data. */
+    func = Py_NewRef(data->func);
+    file = Py_NewRef(data->file);
 
     res = PyObject_CallFunction(func, "Oi", file, mask);
     if (res == NULL) {
         Py_XSETREF(excInCmd, PyErr_GetRaisedException());
     }
     Py_XDECREF(res);
+    Py_DECREF(func);
+    Py_DECREF(file);
     LEAVE_PYTHON
 }
 
@@ -2912,6 +3000,10 @@ _tkinter_tkapp_createfilehandler_impl(TkappObject *self, PyObject *file,
     ENTER_TCL
     Tcl_CreateFileHandler(tfile, mask, FileHandler, (ClientData) data);
     LEAVE_TCL
+
+    /* Tcl replaced the previous handler for this file descriptor, if any.
+       Release its data. */
+    DeleteFHCD(tfile, data);
     Py_RETURN_NONE;
 }
 
@@ -2937,12 +3029,14 @@ _tkinter_tkapp_deletefilehandler_impl(TkappObject *self, PyObject *file)
 
     TRACE(self, ("((ssi))", "#", "deletefilehandler", tfile));
 
-    DeleteFHCD(tfile);
-
     /* Ought to check for null Tcl_File object... */
     ENTER_TCL
     Tcl_DeleteFileHandler(tfile);
     LEAVE_TCL
+
+    /* Release the references only after Tcl no longer can call
+       the handler. */
+    DeleteFHCD(tfile, NULL);
     Py_RETURN_NONE;
 }
 #endif /* HAVE_CREATEFILEHANDLER */
@@ -3385,6 +3479,7 @@ Tkapp_Dealloc(PyObject *op)
         ENTER_TCL
         Tcl_DeleteInterp(Tkapp_Interp(self));
         LEAVE_TCL
+        interp_count--;
     }
     DisableEventHook(self);
     (void)Tkapp_Clear(op);

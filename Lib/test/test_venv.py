@@ -171,6 +171,9 @@ class BasicTest(BaseTest):
         self.assertIn('home = %s' % path, data)
         self.assertIn('executable = %s' %
                       os.path.realpath(sys.executable), data)
+        self.assertIn("python-version = %d.%d" % (sys.version_info.major,
+                                                  sys.version_info.minor),
+                      data)
         cmd = (f'command = {sys.executable} -m venv --without-pip '
                f'--without-scm-ignore-files {self.env_dir}')
         self.assertIn(cmd, data)
@@ -1135,6 +1138,19 @@ class BasicTest(BaseTest):
         bad_itempath = self.env_dir + os.pathsep
         self.assertRaises(ValueError, venv.create, bad_itempath)
         self.assertRaises(ValueError, venv.create, FakePath(bad_itempath))
+
+    def test_line_break_error(self):
+        """
+        Test that venv creation fails when the target directory contains
+        a line break.
+        """
+        rmtree(self.env_dir)
+        for line_break in '\n', '\r':
+            with self.subTest(line_break=line_break):
+                bad_itempath = f'{self.env_dir}{line_break}x'
+                self.assertRaises(ValueError, venv.create, bad_itempath)
+                self.assertRaises(ValueError, venv.create,
+                                  FakePath(bad_itempath))
 
     @unittest.skipIf(os.name == 'nt', 'not relevant on Windows')
     @requireVenvCreate
