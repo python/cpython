@@ -5102,7 +5102,7 @@ copying.
    .. versionchanged:: 3.14
       memoryview is now a :term:`generic type`.
 
-   .. versionchanged:: next
+   .. versionchanged:: 3.16
       Slicing a multi-dimensional memoryview,
       or indexing it with a combination of integers, slices and an ellipsis,
       now returns a sub-view, and such sub-views support slice assignment.

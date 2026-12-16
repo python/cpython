@@ -93,7 +93,7 @@ The :mod:`!csv` module defines the following functions:
       Spam Spam Spam Spam Spam |Baked Beans|
       Spam |Lovely Spam| |Wonderful Spam|
 
-   .. versionadded:: next
+   .. versionadded:: 3.16
       The *converter* parameter.
 
 
@@ -141,7 +141,7 @@ The :mod:`!csv` module defines the following functions:
       Spam Spam Spam Spam Spam |Baked Beans|
       Spam |Lovely Spam| |Wonderful Spam|
 
-   .. versionadded:: next
+   .. versionadded:: 3.16
       The *formatter* parameter.
 
 
@@ -330,7 +330,7 @@ The :mod:`!csv` module defines the following classes:
    Its characters are also preferred, in the given order,
    if several combinations fit the sample equally well.
 
-   .. versionchanged:: next
+   .. versionchanged:: 3.16
       Added the *delimiters* parameter.
 
    The :class:`Sniffer` class provides two methods:
