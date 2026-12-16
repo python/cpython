@@ -172,7 +172,7 @@ that accept user input while other tasks run in the background.  A related use
 case is running I/O in parallel with computations in another thread.
 
 The following code shows how the high level :mod:`threading` module can run
-tasks in background while the main program continues to run::
+tasks in the background while the main program continues to run::
 
    import threading, zipfile
 
