@@ -102,7 +102,6 @@ There are fundamental differences between the pickle protocols and
 .. _data-stream-format:
 .. _pickle-protocols:
 
-The Pickle Protocol
 The pickle protocol
 -------------------
 
