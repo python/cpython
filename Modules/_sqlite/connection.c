@@ -158,7 +158,7 @@ static int connection_close(pysqlite_Connection *self);
 PyObject *_pysqlite_query_execute(pysqlite_Cursor *, int, PyObject *, PyObject *);
 
 static PyObject *
-new_statement_cache(pysqlite_Connection *self, pysqlite_state *state,
+new_statement_cache(PyObject *module, pysqlite_state *state,
                     int maxsize)
 {
     PyObject *args[] = { NULL, PyLong_FromLong(maxsize), };
@@ -173,11 +173,55 @@ new_statement_cache(pysqlite_Connection *self, pysqlite_state *state,
         return NULL;
     }
 
-    args[1] = (PyObject *)self;  // Borrowed ref.
+    static PyMethodDef compile_stmt_def = {
+        "_compile_stmt", _PyCFunction_CAST(pysqlite_compile_stmt),
+        METH_FASTCALL, pysqlite_compile_stmt__doc__
+    };
+    args[1] = PyCFunction_New(&compile_stmt_def, module);
     nargsf = 1 | PY_VECTORCALL_ARGUMENTS_OFFSET;
     PyObject *res = PyObject_Vectorcall(inner, args + 1, nargsf, NULL);
     Py_DECREF(inner);
     return res;
+}
+
+/*[clinic input]
+_sqlite3._compile_stmt as pysqlite_compile_stmt
+
+    connection_wr: object
+    sql: 'U'
+    /
+
+Compile an SQL statement for the given connection
+[clinic start generated code]*/
+
+static PyObject *
+pysqlite_compile_stmt_impl(PyObject *module, PyObject *connection_wr,
+                           PyObject *sql)
+/*[clinic end generated code: output=9fd1c93c6abbcc46 input=52ef0ed524363673]*/
+{
+    int rc;
+    PyObject *conn = NULL;
+    pysqlite_Statement* statement;
+
+    if (!PyWeakref_CheckRefExact(connection_wr)) {
+        PyErr_SetString(PyExc_TypeError, "1st parameter must be weakref");
+        return NULL;
+    }
+    rc = PyWeakref_GetRef(connection_wr, &conn);
+    if (rc < 0) {
+        return NULL;
+    } else if (rc == 0) {
+        PyErr_SetString(PyExc_TypeError, "Connection weakref is dead");
+        return NULL;
+    }
+
+    statement = pysqlite_statement_create(_pysqlite_Connection_CAST(conn), sql);
+    Py_DECREF(conn);
+    if (statement == NULL) {
+        return NULL;
+    }
+
+    return (PyObject*)statement;
 }
 
 static inline int
@@ -285,7 +329,11 @@ pysqlite_connection_init_impl(pysqlite_Connection *self, PyObject *database,
     }
 
     // Create LRU statement cache; returns a new reference.
-    PyObject *statement_cache = new_statement_cache(self, state, cache_size);
+    PyObject *module = PyType_GetModuleByDef(Py_TYPE(self), &_sqlite3module);
+    if (module == NULL) {
+        return -1;
+    }
+    PyObject *statement_cache = new_statement_cache(module, state, cache_size);
     if (statement_cache == NULL) {
         goto error;
     }
@@ -518,6 +566,8 @@ connection_dealloc(PyObject *self)
     if (PyObject_CallFinalizerFromDealloc(self) < 0) {
         return;
     }
+    /* Clear weakrefs first before calling any destructors */
+    PyObject_ClearWeakRefs(self);
     PyTypeObject *tp = Py_TYPE(self);
     PyObject_GC_UnTrack(self);
     (void)tp->tp_clear(self);
@@ -2789,7 +2839,7 @@ static PyType_Spec connection_spec = {
     .name = MODULE_NAME ".Connection",
     .basicsize = sizeof(pysqlite_Connection),
     .flags = (Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE |
-              Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_IMMUTABLETYPE),
+              Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_IMMUTABLETYPE | Py_TPFLAGS_MANAGED_WEAKREF ),
     .slots = connection_slots,
 };
 
