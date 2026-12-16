@@ -1,4 +1,3 @@
-import msvcrt
 import os
 import signal
 import socket
@@ -15,6 +14,7 @@ if sys.platform != 'win32':
 
 import _overlapped
 import _winapi
+import msvcrt
 
 import asyncio
 from asyncio import windows_events
