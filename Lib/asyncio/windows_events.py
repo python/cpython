@@ -7,6 +7,7 @@ if sys.platform != 'win32':  # pragma: no cover
 
 import _overlapped
 import _winapi
+import dataclasses
 import errno
 import functools
 import math
@@ -303,23 +304,20 @@ class _WindowsSelectorEventLoop(selector_events.BaseSelectorEventLoop):
     """Windows version of selector event loop."""
 
 
+@dataclasses.dataclass(slots=True, eq=False)
 class _FdPoll:
     """Reader and writer callbacks registered for one socket."""
 
-    __slots__ = ('fileobj', 'base_socket', 'reader', 'writer',
-                 'future', 'events', 'rearming')
-
-    def __init__(self, fileobj, base_socket):
-        self.fileobj = fileobj
-        self.base_socket = base_socket
-        self.reader = None
-        self.writer = None
-        # The AFD poll in flight, and the events it waits for
-        self.future = None
-        self.events = 0
-        # True between a poll completing and the callbacks it triggered
-        # having run; the next poll is only submitted after that.
-        self.rearming = False
+    fileobj: object
+    base_socket: int
+    reader: events.Handle | None = None
+    writer: events.Handle | None = None
+    # The AFD poll in flight, and the events it waits for
+    future: futures.Future | None = None
+    poll_events: int = 0
+    # True between a poll completing and the callbacks it triggered
+    # having run; the next poll is only submitted after that.
+    rearming: bool = False
 
 
 class ProactorEventLoop(proactor_events.BaseProactorEventLoop):
@@ -433,7 +431,7 @@ class ProactorEventLoop(proactor_events.BaseProactorEventLoop):
             events |= _AFD_POLL_WRITABLE
 
         if state.future is not None:
-            if state.events == events:
+            if state.poll_events == events:
                 return
             fut, state.future = state.future, None
             fut.cancel()
@@ -449,7 +447,7 @@ class ProactorEventLoop(proactor_events.BaseProactorEventLoop):
         fut = self._proactor._afd_poll(state.fileobj, state.base_socket,
                                        events)
         state.future = fut
-        state.events = events
+        state.poll_events = events
         fut.add_done_callback(functools.partial(self._fd_poll_done, fd, state))
 
     def _fd_poll_done(self, fd, state, fut):
