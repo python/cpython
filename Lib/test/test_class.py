@@ -1048,8 +1048,6 @@ class TestInlineValues(unittest.TestCase):
 
     @support.nomemtest
     def test_clear_managed_dict_no_memory_keeps_exception(self):
-        import _testcapi
-
         empty = iter(())
 
         def fail():
@@ -1062,7 +1060,8 @@ class TestInlineValues(unittest.TestCase):
             d = items[0].__dict__
             with support.catch_unraisable_exception() as ex:
                 try:
-                    _testcapi.call_with_nomemory(n, n + 1, fail)
+                    with support.inject_memory_error_cm(n, n + 1):
+                        fail()
                 except MemoryError:
                     # An allocation failed before or after detaching the dict.
                     continue
