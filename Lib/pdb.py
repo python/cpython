@@ -1713,7 +1713,7 @@ class Pdb(bdb.Bdb, cmd.Cmd):
     complete_cl = _complete_location
 
     def do_where(self, arg):
-        """w(here) [count]
+        """w(here) | bt [count]
 
         Print a stack trace. If count is not specified, print the full stack.
         If count is 0, print the current frame entry. If count is positive,
@@ -1884,7 +1884,7 @@ class Pdb(bdb.Bdb, cmd.Cmd):
     do_n = do_next
 
     def do_run(self, arg):
-        """run [args...]
+        """run | restart [args...]
 
         Restart the debugged python program. If a string is supplied
         it is split with "shlex", and the result is used as the new
@@ -2190,7 +2190,7 @@ class Pdb(bdb.Bdb, cmd.Cmd):
     do_l = do_list
 
     def do_longlist(self, arg):
-        """ll | longlist
+        """longlist | ll
 
         List the whole source code for the current function or frame.
         """
