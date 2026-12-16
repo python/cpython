@@ -4778,6 +4778,20 @@ class OtherTests(unittest.TestCase):
                 fp.seek(1, os.SEEK_CUR)
                 self.assertEqual(fp.read(-1), b'men!')
 
+    def test_shared_file_read_updates_position_without_tell(self):
+        with io.BytesIO(b"abcdef") as file:
+            shared = zipfile._SharedFile(
+                file, 2, lambda file: None, contextlib.nullcontext(), lambda: False
+            )
+            with mock.patch.object(file, "tell", wraps=file.tell) as tell:
+                self.assertEqual(shared.read(2), b"cd")
+                self.assertEqual(shared.tell(), 4)
+                self.assertEqual(shared.read(10), b"ef")
+                self.assertEqual(shared.tell(), 6)
+                self.assertEqual(shared.read(), b"")
+                self.assertEqual(shared.tell(), 6)
+                tell.assert_not_called()
+
     def test_uncompressed_interleaved_seek_read(self):
         # gh-127847: Make sure the position in the archive is correct
         # in the special case of seeking in a ZIP_STORED entry.
