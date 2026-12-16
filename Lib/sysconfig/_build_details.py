@@ -173,12 +173,13 @@ class Implementation:
     ) -> Implementation:
         extra_fields = {}
 
+        version_info = version_info or VersionInfo.from_data(paths)
         hexversion = cls._calculate_hexversion(version_info)
 
         if config_vars['implementation_lower'] == 'python':
             name = 'cpython'
             cache_tag = f'cpython-{config_vars['py_version_nodot']}'
-            version = version_info or VersionInfo.from_data(paths)
+            version = version_info
         #elif config_vars['implementation_lower'] == 'pypy':
         #    name = 'pypy'
         #    cache_tag = f'pypy{config_vars['py_version_nodot']}'
