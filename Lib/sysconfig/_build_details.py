@@ -165,16 +165,20 @@ class Implementation:
         )
 
     @classmethod
-    def from_data(cls, config_vars: dict[str, str], paths: dict[str, str]) -> Implementation:
+    def from_data(
+        cls,
+        config_vars: dict[str, str],
+        paths: dict[str, str],
+        version_info: VersionInfo | None = None,
+    ) -> Implementation:
         extra_fields = {}
 
-        version_info = VersionInfo.from_data(paths)
         hexversion = cls._calculate_hexversion(version_info)
 
         if config_vars['implementation_lower'] == 'python':
             name = 'cpython'
             cache_tag = f'cpython-{config_vars['py_version_nodot']}'
-            version = version_info
+            version = version_info or VersionInfo.from_data(paths)
         #elif config_vars['implementation_lower'] == 'pypy':
         #    name = 'pypy'
         #    cache_tag = f'pypy{config_vars['py_version_nodot']}'
@@ -452,7 +456,7 @@ class BuildDetailsV1(SchemaBase, schema=(1, 0)):
         data.base_prefix = config_vars['installed_base']
         data.base_interpreter = default_scheme_paths.scripts / interpreter_name
         data.platform = sysconfig.get_platform()
-        data.implementation = implementation or Implementation.from_data(config_vars, paths)
+        data.implementation = implementation or Implementation.from_data(config_vars, paths, version_info)
 
         if config_vars['implementation_lower'] == 'python':  # cpython
             version_info = data.implementation.version
