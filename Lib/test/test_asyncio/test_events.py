@@ -2701,25 +2701,324 @@ class SubprocessTestsMixin:
             self.loop.run_until_complete(connect(shell=False))
 
 
+class ReaderWriterTestsMixin:
+    # Behaviour of add_reader() and add_writer() shared by all event loops
+    # that implement them (gh-81554).
+
+    def assertNoFdRegistrations(self):
+        # Only the loop's self-pipe is left
+        fds = {key.fd for key in self.loop._selector.get_map().values()}
+        self.assertEqual(fds, {self.loop._ssock.fileno()})
+
+    def count_polls(self):
+        # Context manager yielding a mock which counts readiness polls
+        # submitted, or None if the loop has no such concept
+        return contextlib.nullcontext()
+
+    def socketpair(self):
+        a, b = socket.socketpair()
+        self.addCleanup(a.close)
+        self.addCleanup(b.close)
+        a.setblocking(False)
+        b.setblocking(False)
+        return a, b
+
+    def fill_send_buffer(self, sock):
+        try:
+            while True:
+                sock.send(b'x' * 65536)
+        except BlockingIOError:
+            pass
+
+    def drain(self, sock):
+        try:
+            while sock.recv(65536):
+                pass
+        except BlockingIOError:
+            pass
+
+    def run_briefly(self, n=10):
+        for _ in range(n):
+            test_utils.run_briefly(self.loop)
+
+    def test_reader_level_triggered(self):
+        a, b = self.socketpair()
+        calls = []
+        self.loop.add_reader(a, calls.append, None)
+        self.run_briefly()
+        self.assertEqual(calls, [])
+
+        b.send(b'data')
+        test_utils.run_until(self.loop, lambda: calls)
+        # The data was not consumed: the reader keeps being called
+        test_utils.run_until(self.loop, lambda: len(calls) >= 3)
+
+        self.assertTrue(self.loop.remove_reader(a))
+        self.assertFalse(self.loop.remove_reader(a))
+        del calls[:]
+        self.run_briefly()
+        self.assertEqual(calls, [])
+        self.assertNoFdRegistrations()
+
+    def test_reader_no_spurious_call_after_draining(self):
+        a, b = self.socketpair()
+        received = []
+        spurious = []
+
+        def reader():
+            try:
+                received.append(a.recv(1024))
+            except BlockingIOError:
+                spurious.append(None)
+
+        self.loop.add_reader(a, reader)
+        for i in range(5):
+            b.send(b'%d' % i)
+            test_utils.run_until(self.loop, lambda: len(received) > i)
+            self.run_briefly()
+        self.loop.remove_reader(a)
+        self.assertEqual(b''.join(received), b'01234')
+        self.assertEqual(spurious, [])
+
+    def test_reader_eof(self):
+        a, b = self.socketpair()
+        got = []
+
+        def reader():
+            got.append(a.recv(1024))
+            if not got[-1]:
+                self.loop.remove_reader(a)
+
+        self.loop.add_reader(a, reader)
+        b.send(b'abc')
+        b.close()
+        test_utils.run_until(self.loop, lambda: got and got[-1] == b'')
+        self.assertEqual(b''.join(got), b'abc')
+
+    def test_reader_listening_socket(self):
+        with socket.create_server((socket_helper.HOST, 0)) as server:
+            server.setblocking(False)
+            accepted = []
+
+            def reader():
+                conn, _ = server.accept()
+                accepted.append(conn)
+                self.loop.remove_reader(server)
+
+            self.loop.add_reader(server, reader)
+            with socket.create_connection(server.getsockname()):
+                test_utils.run_until(self.loop, lambda: accepted)
+            accepted[0].close()
+
+    def test_writer(self):
+        a, b = self.socketpair()
+        called = []
+        self.loop.add_writer(b.fileno(), called.append, 1)
+        test_utils.run_until(self.loop, lambda: called)
+        self.assertTrue(self.loop.remove_writer(b.fileno()))
+        self.assertFalse(self.loop.remove_writer(b.fileno()))
+
+    def test_writer_waits_for_buffer_space(self):
+        a, b = self.socketpair()
+        self.fill_send_buffer(b)
+        called = []
+        self.loop.add_writer(b, called.append, None)
+        self.run_briefly()
+        self.assertEqual(called, [])
+
+        self.loop.add_reader(a, self.drain, a)
+        test_utils.run_until(self.loop, lambda: called)
+        self.loop.remove_reader(a)
+        self.loop.remove_writer(b)
+
+    def test_writer_connect(self):
+        with socket.create_server((socket_helper.HOST, 0)) as server:
+            sock = socket.socket()
+            self.addCleanup(sock.close)
+            sock.setblocking(False)
+            try:
+                sock.connect(server.getsockname())
+            except BlockingIOError:
+                pass
+            called = []
+            self.loop.add_writer(sock, called.append, None)
+            test_utils.run_until(self.loop, lambda: called)
+            self.loop.remove_writer(sock)
+            self.assertEqual(sock.getsockopt(socket.SOL_SOCKET,
+                                             socket.SO_ERROR), 0)
+
+    def test_reader_and_writer_same_socket(self):
+        a, b = self.socketpair()
+        self.fill_send_buffer(a)
+        reads = []
+        writes = []
+        self.loop.add_reader(a, reads.append, None)
+        self.loop.add_writer(a, writes.append, None)
+        self.run_briefly()
+        self.assertEqual((reads, writes), ([], []))
+
+        b.send(b'x')
+        test_utils.run_until(self.loop, lambda: reads)
+        self.assertEqual(writes, [])
+
+        # Removing the reader keeps the writer registered
+        self.assertTrue(self.loop.remove_reader(a))
+        self.loop.add_reader(b, self.drain, b)
+        test_utils.run_until(self.loop, lambda: writes)
+        self.assertTrue(self.loop.remove_writer(a))
+        self.assertTrue(self.loop.remove_reader(b))
+        self.assertNoFdRegistrations()
+
+    def test_add_reader_replaces_callback(self):
+        a, b = self.socketpair()
+        first = []
+        second = []
+        self.loop.add_reader(a, first.append, None)
+        self.loop.add_reader(a, second.append, None)
+        b.send(b'x')
+        test_utils.run_until(self.loop, lambda: second)
+        self.assertEqual(first, [])
+        self.loop.remove_reader(a)
+
+    def test_remove_reader_from_writer_callback(self):
+        a, b = self.socketpair()
+        reads = []
+
+        def writer():
+            self.loop.remove_reader(a)
+            self.loop.remove_writer(a)
+
+        b.send(b'x')
+        self.loop.add_reader(a, reads.append, None)
+        self.loop.add_writer(a, writer)
+        self.run_briefly()
+        self.assertLessEqual(len(reads), 1)
+        self.assertNoFdRegistrations()
+
+    def test_remove_closed_socket(self):
+        a, b = self.socketpair()
+        self.loop.add_reader(a, lambda: None)
+        a.close()
+        self.assertTrue(self.loop.remove_reader(a))
+        self.run_briefly()
+        self.assertNoFdRegistrations()
+
+    # The following tests are adapted from GH-141834.
+
+    def test_add_reader_invalid_argument(self):
+        def cb():
+            pass
+
+        with self.assertRaisesRegex(ValueError, "Invalid file object"):
+            self.loop.add_reader(object(), cb)
+        with self.assertRaisesRegex(ValueError, "Invalid file object"):
+            self.loop.add_writer(object(), cb)
+        with self.assertRaisesRegex(ValueError, "Invalid file object"):
+            self.loop.remove_reader(object())
+        with self.assertRaisesRegex(ValueError, "Invalid file object"):
+            self.loop.remove_writer(object())
+
+    def test_slow_reader(self):
+        # While the loop is blocked, readiness is not reported repeatedly
+        # and the poll is not resubmitted in a busy loop.
+        a, b = self.socketpair()
+        received = []
+
+        def reader():
+            received.append(b.recv(100))
+
+        reader = mock.Mock(wraps=reader)
+        a.sendall(b'msg')
+        with self.count_polls() as poll:
+            self.loop.add_reader(b, reader)
+            # The socket is ready, but the loop is blocked for a while
+            time.sleep(0.1)
+            test_utils.run_until(self.loop, lambda: received)
+            self.run_briefly()
+        self.loop.remove_reader(b)
+        self.assertEqual(received, [b'msg'])
+        self.assertEqual(reader.call_count, 1)
+        if poll is not None:
+            # One poll from add_reader() and one re-armed after the callback
+            self.assertLessEqual(poll.call_count, 2)
+
+    def test_reader_error(self):
+        # Exceptions raised by a reader callback are passed to the exception
+        # handler and do not stop the reader from being called again.
+        a, b = self.socketpair()
+        a.sendall(b'to_b')
+        n_failures = 5
+        calls = 0
+        done = []
+
+        def bad_recv(sock):
+            nonlocal calls
+            calls += 1
+            if calls > n_failures:
+                sock.recv(10)
+                done.append(None)
+                return
+            raise Exception('Testing reader error')
+
+        exception_handler = mock.Mock()
+        self.loop.set_exception_handler(exception_handler)
+        self.loop.add_reader(b, bad_recv, b)
+        test_utils.run_until(self.loop, lambda: done)
+        self.loop.remove_reader(b)
+        self.assertEqual(calls, n_failures + 1)
+        self.assertEqual(exception_handler.call_count, n_failures)
+
+    def test_read_write(self):
+        a, b = self.socketpair()
+        sent = b'asdf'
+        received = []
+
+        def write():
+            a.sendall(sent)
+            self.assertTrue(self.loop.remove_writer(a))
+
+        def read():
+            received.append(b.recv(100))
+
+        self.loop.add_reader(b, read)
+        self.loop.add_writer(a, write)
+        test_utils.run_until(self.loop, lambda: received)
+        self.assertFalse(self.loop.remove_writer(a))
+        self.assertTrue(self.loop.remove_reader(b))
+        self.assertEqual(received, [sent])
+        self.assertNoFdRegistrations()
+
+
 if sys.platform == 'win32':
 
     class SelectEventLoopTests(EventLoopTestsMixin,
+                               ReaderWriterTestsMixin,
                                test_utils.TestCase):
 
         def create_event_loop(self):
             return asyncio.SelectorEventLoop()
 
     class ProactorEventLoopTests(EventLoopTestsMixin,
+                                 ReaderWriterTestsMixin,
                                  SubprocessTestsMixin,
                                  test_utils.TestCase):
 
         def create_event_loop(self):
             return asyncio.ProactorEventLoop()
+
+        def assertNoFdRegistrations(self):
+            self.assertEqual(self.loop._fd_polls, {})
+
+        def count_polls(self):
+            proactor = self.loop._proactor
+            return mock.patch.object(proactor, '_afd_poll',
+                                     wraps=proactor._afd_poll)
 else:
     import selectors
 
     if hasattr(selectors, 'KqueueSelector'):
         class KqueueEventLoopTests(EventLoopTestsMixin,
+                                   ReaderWriterTestsMixin,
                                    SubprocessTestsMixin,
                                    test_utils.TestCase):
 
@@ -2745,6 +3044,7 @@ else:
 
     if hasattr(selectors, 'EpollSelector'):
         class EPollEventLoopTests(EventLoopTestsMixin,
+                                  ReaderWriterTestsMixin,
                                   SubprocessTestsMixin,
                                   test_utils.TestCase):
 
@@ -2753,6 +3053,7 @@ else:
 
     if hasattr(selectors, 'PollSelector'):
         class PollEventLoopTests(EventLoopTestsMixin,
+                                 ReaderWriterTestsMixin,
                                  SubprocessTestsMixin,
                                  test_utils.TestCase):
 
@@ -2761,6 +3062,7 @@ else:
 
     # Should always exist.
     class SelectEventLoopTests(EventLoopTestsMixin,
+                               ReaderWriterTestsMixin,
                                SubprocessTestsMixin,
                                test_utils.TestCase):
 
