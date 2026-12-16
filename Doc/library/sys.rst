@@ -803,7 +803,7 @@ always available. Unless explicitly noted otherwise, all variables are read-only
 
    A string indicating how the :func:`repr` function behaves for
    floats.  If the string has value ``'short'`` then for a finite
-   float ``x``, ``repr(x)`` aims to produce a shortest string with the
+   float ``x``, ``repr(x)`` aims to produce the shortest string with the
    property that ``float(repr(x)) == x``.  Otherwise, it has value
    ``'legacy'`` and ``repr(x)`` is equivalent to ``format(x, '.17g')``.
 
