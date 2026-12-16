@@ -7,7 +7,7 @@ from threading import (Thread, Barrier, Lock, current_thread, get_ident,
                        main_thread)
 from itertools import (chain, combinations, combinations_with_replacement,
                        permutations, product)
-from test import support
+from test import support, test_itertools
 from test.support import import_helper, threading_helper
 
 
@@ -34,12 +34,15 @@ def test_concurrent_iteration(iterator, number_of_threads):
     barrier.reset()
 
 
-FACTORIES = [
-    lambda pool: product(pool[:3], repeat=3),
-    lambda pool: combinations(pool[:6], 3),
-    lambda pool: combinations_with_replacement(pool[:4], 3),
-    lambda pool: permutations(pool[:4], 3),
-]
+# Maps the name used in the error message to a callable creating the
+# iterator from a pool of 6 items.
+ITERATORS = {
+    'product': lambda pool: product(pool[:3], repeat=3),
+    'combinations': lambda pool: combinations(pool[:6], 3),
+    'combinations_with_replacement':
+        lambda pool: combinations_with_replacement(pool[:4], 3),
+    'permutations': lambda pool: permutations(pool[:4], 3),
+}
 
 
 class Item:
@@ -56,6 +59,9 @@ def changed(a, b):
 
 
 class ItertoolsThreading(unittest.TestCase):
+
+    assert_already_executing = (
+        test_itertools.TestAlreadyExecuting.assert_already_executing)
 
     @threading_helper.reap_threads
     def test_combinations(self):
@@ -98,8 +104,8 @@ class ItertoolsThreading(unittest.TestCase):
         _testcapi = import_helper.import_module("_testcapi")
         if current_thread() is not main_thread():
             self.skipTest("needs the main thread")
-        for factory in FACTORIES:
-            with self.subTest(iterator=type(factory(range(6))).__name__):
+        for name, factory in ITERATORS.items():
+            with self.subTest(iterator=name):
                 # The GIL can be enabled at run time, and the main thread
                 # spins below without releasing it.
                 if sys._is_gil_enabled():
@@ -250,16 +256,15 @@ class ItertoolsThreading(unittest.TestCase):
                           "in the worker thread")
         # The running next() returns the next value, the other one raises.
         self.assertEqual(results["mine"], expected[1])
-        other = results["other"]
-        self.assertIsInstance(other, RuntimeError)
-        self.assertEqual(str(other),
-                         f"cannot re-enter the {type(it).__name__} iterator")
+        with self.assert_already_executing(type(it).__name__):
+            if isinstance(results["other"], BaseException):
+                raise results["other"]
         self.assertEqual(list(it), expected[2:])
 
     @threading_helper.reap_threads
     def test_shared_iterator(self):
-        # Each next() returns the next value or raises RuntimeError.
-        for factory in FACTORIES:
+        # Each next() returns the next value or raises ValueError.
+        for factory in ITERATORS.values():
             expected = sorted(factory(range(6)))
             for _ in range(20):
                 it = factory([Item(i) for i in range(6)])
@@ -268,7 +273,7 @@ class ItertoolsThreading(unittest.TestCase):
                     while True:
                         try:
                             got.append(next(it))
-                        except RuntimeError:
+                        except ValueError:
                             pass
                         except StopIteration:
                             return
@@ -280,7 +285,7 @@ class ItertoolsThreading(unittest.TestCase):
     @support.nomemtest
     def test_running_flag_released(self):
         # After an error or StopIteration, next() does not raise
-        # RuntimeError.
+        # ValueError.
         _testcapi = import_helper.import_module("_testcapi")
         # Their first result tuple is too large for the tuple free list.
         large = [product(range(2), repeat=25), combinations(range(25), 25),

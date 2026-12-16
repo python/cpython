@@ -154,6 +154,24 @@ itertools_running_leave(uint8_t *running)
     FT_ATOMIC_STORE_UINT8(*running, 0);
 }
 
+/* Same as above, for callers that hold the critical section of the object. */
+static inline int
+itertools_running_enter_locked(uint8_t *running, const char *name)
+{
+    if (*running) {
+        PyErr_Format(PyExc_ValueError, "%s already executing", name);
+        return -1;
+    }
+    *running = 1;
+    return 0;
+}
+
+static inline void
+itertools_running_leave_locked(uint8_t *running)
+{
+    *running = 0;
+}
+
 
 /* batched object ************************************************************/
 
@@ -2146,9 +2164,11 @@ static PyType_Spec chain_spec = {
 /* In the free-threaded build, the next() functions of product,
    combinations, combinations_with_replacement and permutations can suspend
    the critical section of the iterator when they release a replaced item or
-   the previous result.  Like tee, raise RuntimeError instead of running
-   next() again on the half-updated iterator.  The flag is only used with the
-   critical section held, so it needs no atomic operations. */
+   the previous result.  Like pairwise, raise ValueError instead of running
+   next() again on the half-updated iterator.  next() holds the critical
+   section, so it uses itertools_running_enter_locked().  The default build
+   does not need the flag: there, next() never frees an object, so it runs
+   no other code. */
 
 
 /* product object ************************************************************/
@@ -2160,7 +2180,7 @@ struct productobject {
     PyObject *result;       /* most recently returned result tuple */
     int stopped;            /* set to 1 when the iterator is exhausted */
 #ifdef Py_GIL_DISABLED
-    int running;            /* set to 1 while next() is running */
+    uint8_t running;        /* set to 1 while next() is running */
 #endif
 };
 
@@ -2284,7 +2304,7 @@ product_traverse(PyObject *op, visitproc visit, void *arg)
 }
 
 static PyObject *
-product_next_body(productobject *self)
+product_next_running(productobject *self)
 {
     productobject *lz = self;
     PyObject *pool;
@@ -2380,17 +2400,14 @@ product_next_impl(productobject *self)
 /*[clinic end generated code: output=d20b8571608c2043 input=54266fe7ed4a857a]*/
 {
 #ifdef Py_GIL_DISABLED
-    if (self->running) {
-        PyErr_SetString(PyExc_RuntimeError,
-                        "cannot re-enter the product iterator");
+    if (itertools_running_enter_locked(&self->running, "product") < 0) {
         return NULL;
     }
-    self->running = 1;
-    PyObject *result = product_next_body(self);
-    self->running = 0;
+    PyObject *result = product_next_running(self);
+    itertools_running_leave_locked(&self->running);
     return result;
 #else
-    return product_next_body(self);
+    return product_next_running(self);
 #endif
 }
 
@@ -2446,7 +2463,7 @@ struct combinationsobject {
     Py_ssize_t r;           /* size of result tuple */
     int stopped;            /* set to 1 when the iterator is exhausted */
 #ifdef Py_GIL_DISABLED
-    int running;            /* set to 1 while next() is running */
+    uint8_t running;        /* set to 1 while next() is running */
 #endif
 };
 
@@ -2541,7 +2558,7 @@ combinations_traverse(PyObject *op, visitproc visit, void *arg)
 }
 
 static PyObject *
-combinations_next_body(combinationsobject *self)
+combinations_next_running(combinationsobject *self)
 {
     combinationsobject *co = self;
     PyObject *elem;
@@ -2636,17 +2653,14 @@ combinations_next_impl(combinationsobject *self)
 /*[clinic end generated code: output=19965c1a1f4b8f2a input=93000f6ec48380d7]*/
 {
 #ifdef Py_GIL_DISABLED
-    if (self->running) {
-        PyErr_SetString(PyExc_RuntimeError,
-                        "cannot re-enter the combinations iterator");
+    if (itertools_running_enter_locked(&self->running, "combinations") < 0) {
         return NULL;
     }
-    self->running = 1;
-    PyObject *result = combinations_next_body(self);
-    self->running = 0;
+    PyObject *result = combinations_next_running(self);
+    itertools_running_leave_locked(&self->running);
     return result;
 #else
-    return combinations_next_body(self);
+    return combinations_next_running(self);
 #endif
 }
 
@@ -2714,7 +2728,7 @@ struct cwrobject {
     Py_ssize_t r;           /* size of result tuple */
     int stopped;            /* set to 1 when the cwr iterator is exhausted */
 #ifdef Py_GIL_DISABLED
-    int running;            /* set to 1 while next() is running */
+    uint8_t running;        /* set to 1 while next() is running */
 #endif
 };
 
@@ -2812,7 +2826,7 @@ cwr_traverse(PyObject *op, visitproc visit, void *arg)
 }
 
 static PyObject *
-cwr_next_body(cwrobject *self)
+cwr_next_running(cwrobject *self)
 {
     cwrobject *co = self;
     PyObject *elem;
@@ -2901,17 +2915,16 @@ cwr_next_impl(cwrobject *self)
 /*[clinic end generated code: output=760ddcfbf905ee37 input=d9ed46a28a5bb29a]*/
 {
 #ifdef Py_GIL_DISABLED
-    if (self->running) {
-        PyErr_SetString(PyExc_RuntimeError,
-                        "cannot re-enter the combinations_with_replacement iterator");
+    if (itertools_running_enter_locked(&self->running,
+                                       "combinations_with_replacement") < 0)
+    {
         return NULL;
     }
-    self->running = 1;
-    PyObject *result = cwr_next_body(self);
-    self->running = 0;
+    PyObject *result = cwr_next_running(self);
+    itertools_running_leave_locked(&self->running);
     return result;
 #else
-    return cwr_next_body(self);
+    return cwr_next_running(self);
 #endif
 }
 
@@ -2980,7 +2993,7 @@ struct permutationsobject {
     Py_ssize_t r;           /* size of result tuple */
     int stopped;            /* set to 1 when the iterator is exhausted */
 #ifdef Py_GIL_DISABLED
-    int running;            /* set to 1 while next() is running */
+    uint8_t running;        /* set to 1 while next() is running */
 #endif
 };
 
@@ -3100,7 +3113,7 @@ permutations_traverse(PyObject *op, visitproc visit, void *arg)
 }
 
 static PyObject *
-permutations_next_body(permutationsobject *self)
+permutations_next_running(permutationsobject *self)
 {
     permutationsobject *po = self;
     PyObject *elem;
@@ -3200,17 +3213,14 @@ permutations_next_impl(permutationsobject *self)
 /*[clinic end generated code: output=17d8db4465bd3ee5 input=d4c1a1eed76a35e0]*/
 {
 #ifdef Py_GIL_DISABLED
-    if (self->running) {
-        PyErr_SetString(PyExc_RuntimeError,
-                        "cannot re-enter the permutations iterator");
+    if (itertools_running_enter_locked(&self->running, "permutations") < 0) {
         return NULL;
     }
-    self->running = 1;
-    PyObject *result = permutations_next_body(self);
-    self->running = 0;
+    PyObject *result = permutations_next_running(self);
+    itertools_running_leave_locked(&self->running);
     return result;
 #else
-    return permutations_next_body(self);
+    return permutations_next_running(self);
 #endif
 }
 
