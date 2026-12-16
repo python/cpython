@@ -23,7 +23,7 @@ always available. Unless explicitly noted otherwise, all variables are read-only
    For example, it does not encode the base OS (Linux or Windows), but does
    include pointer size since some systems support both 32- and 64-bit builds.
    The available entries are the same on all platforms;
-   e.g. *pointer_bits* is available even on 64-bit-only architectures.
+   for example, *pointer_bits* is available even on 64-bit-only architectures.
 
    The following attributes are available:
 
