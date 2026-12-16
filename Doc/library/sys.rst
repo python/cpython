@@ -1996,7 +1996,7 @@ always available. Unless explicitly noted otherwise, all variables are read-only
    function which would then be used as the local trace function for the scope.
 
    If any error occurs in the trace function, it will be unset, just
-   like ``settrace(None)`` is called.
+   as if ``settrace(None)`` were called.
 
    .. note::
       Tracing is disabled while calling the trace function (e.g. a function set by
