@@ -4511,24 +4511,33 @@ class FastWaitTestCase(BaseTestCase):
             self.assertEqual(p.wait(timeout=support.LONG_TIMEOUT), 0)
         self.assertFalse(m.called)
 
-    @unittest.skipIf(mswindows, "requires the POSIX wait implementation")
     def test_wait_huge_timeout(self):
         # gh-154836: very large timeout values used to overflow the C
         # timestamp conversion in poll() / kqueue.control() and raise
         # OverflowError / TypeError.
-        for timeout in (10**10, sys.maxsize, float('inf')):
+        # 2**32 / 1000 used to wrap around to 0 ms on Windows.
+        for timeout in (2**32 / 1000, 10**10, sys.maxsize, float('inf')):
             with self.subTest(timeout=timeout):
                 p = subprocess.Popen(ZERO_RETURN_CMD)
                 self.assertEqual(p.wait(timeout=timeout), 0)
 
-    @unittest.skipIf(mswindows, "requires the POSIX wait implementation")
     def test_run_huge_timeout(self):
         # gh-154836: same as test_wait_huge_timeout, via the
         # subprocess.run() / communicate() code path.
         cp = subprocess.run(ZERO_RETURN_CMD, timeout=1e10)
         self.assertEqual(cp.returncode, 0)
 
-    @unittest.skipIf(mswindows, "requires the POSIX wait implementation")
+    def test_communicate_huge_timeout(self):
+        # Same as test_run_huge_timeout, but with pipes, so that
+        # communicate() goes through the selector loop.
+        for timeout in (10**10, sys.maxsize, float('inf')):
+            with self.subTest(timeout=timeout):
+                cp = subprocess.run(
+                    [sys.executable, "-c", "print('spam')"],
+                    capture_output=True, timeout=timeout)
+                self.assertEqual(cp.returncode, 0)
+                self.assertEqual(cp.stdout.strip(), b'spam')
+
     def test_wait_slices_do_not_expire_early(self):
         # A clamped wait slice must not raise TimeoutExpired before the
         # real deadline: with a tiny slice limit, a process that
@@ -4536,6 +4545,13 @@ class FastWaitTestCase(BaseTestCase):
         with mock.patch.object(subprocess, "_MAXIMUM_WAIT_TIMEOUT", 0.01):
             p = subprocess.Popen(self.COMMAND)  # sleeps 0.3s
             self.assertEqual(p.wait(timeout=support.SHORT_TIMEOUT), 0)
+
+    def test_communicate_slices_do_not_expire_early(self):
+        # Same as test_wait_slices_do_not_expire_early, for communicate().
+        with mock.patch.object(subprocess, "_MAXIMUM_WAIT_TIMEOUT", 0.01):
+            cp = subprocess.run(self.COMMAND, capture_output=True,
+                                timeout=support.SHORT_TIMEOUT)
+            self.assertEqual(cp.returncode, 0)
 
 if __name__ == "__main__":
     unittest.main()
