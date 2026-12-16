@@ -2696,18 +2696,21 @@ expression support in the :mod:`re` module).
       >>> 'Lower Method Example'.lower()
       'lower method example'
 
-   Note that ``s.lower().islower()`` might be ``False`` if ``s``
-   contains no cased characters or if a cased character in the result
-   is not lowercase, for instance a character in the Unicode category
-   "Lu" (Letter, uppercase).
+   Note that ``s.lower().islower()`` can be ``False`` if ``s`` contains no
+   cased characters or if the result still contains uppercase characters.
 
-   For example, see the word "Python" written in Punjabi:
+   For example, the following Punjabi word has no cased characters, and
+   the mathematical bold capital A (Unicode category "Lu") has no
+   lowercase mapping:
 
    .. doctest::
 
       >>> 'ازگر'.lower().islower()
       False
-
+      >>> '𝐀'.lower()
+      '𝐀'
+      >>> '𝐀'.lower().islower()
+      False
 
    The lowercasing algorithm used is `described in section 3.13.2 'Default Case
    Conversion' of the Unicode Standard
@@ -3227,16 +3230,20 @@ expression support in the :mod:`re` module).
       >>> 'Upper Method Example'.upper()
       'UPPER METHOD EXAMPLE'
 
-   Note that ``s.upper().isupper()`` might be ``False`` if ``s``
-   contains no cased characters or if the Unicode category of the resulting
-   character(s) is not "Lu" (Letter, uppercase), but for instance "Lt" (Letter,
-   titlecase).
+   Note that ``s.upper().isupper()`` can be ``False`` if ``s`` contains no
+   cased characters or if the result still contains lowercase characters.
 
-   For example, see the word "Python" written in Punjabi:
+   For example, the following Punjabi word has no cased characters, and
+   the mathematical bold small a (Unicode category "Ll") has no
+   uppercase mapping:
 
    .. doctest::
 
       >>> 'ازگر'.upper().isupper()
+      False
+      >>> '𝐚'.upper()
+      '𝐚'
+      >>> '𝐚'.upper().isupper()
       False
 
    The uppercasing algorithm used is `described in section 3.13.2 'Default Case
