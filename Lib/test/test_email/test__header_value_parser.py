@@ -3479,6 +3479,26 @@ class TestFolding(TestEmailBase):
             ' =?unknown-8bit?b?5a6i5oi25q2j6KaP5Lqk5w==?= <xyz@abc.com>\n',
             )
 
+    def test_fold_long_unstructured_header(self):
+        # gh-163806: Refolding a long unstructured header must not be quadratic
+        # and must preserve token order across EW and non-EW refold paths.
+        val = ' '.join(f'w{i:04d}' for i in range(2000))
+        folded = self.policy.fold('X-Long', val)
+        lines = folded.splitlines()
+        self.assertTrue(lines[0].startswith('X-Long: '))
+        self.assertTrue(all(len(line) <= 78 for line in lines))
+        self.assertTrue(all(line.startswith(' ') for line in lines[1:]))
+        unfolded = ''.join(lines).removeprefix('X-Long: ')
+        self.assertEqual(unfolded, val)
+
+        outer = parser.TokenList([parser.get_unstructured(val)])
+        outer.as_ew_allowed = False
+        folded_no_ew = outer.fold(policy=self.policy)
+        lines_no_ew = folded_no_ew.splitlines()
+        self.assertTrue(all(len(line) <= 78 for line in lines_no_ew))
+        self.assertTrue(all(line.startswith(' ') for line in lines_no_ew[1:]))
+        self.assertEqual(''.join(lines_no_ew), val)
+
 
 if __name__ == '__main__':
     unittest.main()

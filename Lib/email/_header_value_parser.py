@@ -2857,8 +2857,9 @@ def _refold_parse_tree(parse_tree, *, policy):
 
 def _refold_without_ew(parse_tree, lines, maxlen, encoding, *, policy):
     parts = list(parse_tree)
+    parts.reverse()
     while parts:
-        part = parts.pop(0)
+        part = parts.pop()
         tstr = str(part)
         try:
             tstr.encode(encoding)
@@ -2890,8 +2891,7 @@ def _refold_without_ew(parse_tree, lines, maxlen, encoding, *, policy):
                 continue
         if not hasattr(part, 'encode'):
             # It's not a terminal, try folding the subparts.
-            newparts = list(part)
-            parts = newparts + parts
+            parts.extend(reversed(part))
             continue
         # We can't figure out how to wrap, it, so give up.
         newline = _steal_trailing_WSP_if_exists(lines)
@@ -2915,8 +2915,9 @@ def _refold_with_ew(parse_tree, lines, maxlen, encoding, *, policy):
     want_encoding = False  # This is set to True if we need to encode this part
     end_ew_not_allowed = Terminal('', 'wrap_as_ew_blocked')
     parts = list(parse_tree)
+    parts.reverse()
     while parts:
-        part = parts.pop(0)
+        part = parts.pop()
         if part is end_ew_not_allowed:
             wrap_as_ew_blocked -= 1
             continue
@@ -2971,7 +2972,7 @@ def _refold_with_ew(parse_tree, lines, maxlen, encoding, *, policy):
                 # to unpacking the subparts and wrapping them.
             if not hasattr(part, 'encode'):
                 # It's not a Terminal, do each piece individually.
-                parts = list(part) + parts
+                parts.extend(reversed(part))
                 want_encoding = False
                 continue
             elif part.as_ew_allowed:
@@ -3043,12 +3044,12 @@ def _refold_with_ew(parse_tree, lines, maxlen, encoding, *, policy):
             if not part.as_ew_allowed:
                 wrap_as_ew_blocked += 1
                 newparts.append(end_ew_not_allowed)
-            parts = newparts + parts
+            parts.extend(reversed(newparts))
             continue
         if part.as_ew_allowed and not wrap_as_ew_blocked:
             # It doesn't need CTE encoding, but encode it anyway so we can
             # wrap it.
-            parts.insert(0, part)
+            parts.append(part)
             want_encoding = True
             continue
         # We can't figure out how to wrap, it, so give up.
