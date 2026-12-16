@@ -13,6 +13,8 @@ import unittest
 import warnings
 
 from test import support
+if support.MS_WINDOWS:
+    import _winapi
 
 
 # Filename used for testing
@@ -423,6 +425,26 @@ if sys.platform.startswith("win"):
     def _rmtree(path):
         from test.support import _force_run
 
+        def _unlink_inner(filename):
+            try:
+                _force_run(filename, os.unlink, filename)
+            except PermissionError as exc:
+                if exc.winerror != _winapi.ERROR_ACCESS_DENIED:
+                    raise
+
+                # The emulation cache can keep an image mapped after its
+                # subprocess has exited.
+                # See https://github.com/python/cpython/pull/163023
+                for _ in support.sleeping_retry(1.0, max_delay=0.1, error=False):
+                    try:
+                        os.unlink(filename)
+                    except PermissionError as retry_exc:
+                        if retry_exc.winerror != _winapi.ERROR_ACCESS_DENIED:
+                            raise
+                    else:
+                        return
+                raise
+
         def _rmtree_inner(path):
             for name in _force_run(path, os.listdir, path):
                 fullname = os.path.join(path, name)
@@ -440,7 +462,7 @@ if sys.platform.startswith("win"):
                         _waitfor(_rmtree_inner, fullname, waitall=True)
                     _force_run(fullname, os.rmdir, fullname)
                 else:
-                    _force_run(fullname, os.unlink, fullname)
+                    _unlink_inner(fullname)
         _waitfor(_rmtree_inner, path, waitall=True)
         _waitfor(lambda p: _force_run(p, os.rmdir, p), path)
 
@@ -686,6 +708,24 @@ def fd_count():
         except FileNotFoundError:
             pass
 
+    if sys.platform == "freebsd" and fd_count._dev_fd_mounted:
+        # Check if /dev/fd/ fdescfs file system is mounted. By default, it's
+        # not mounted and /dev/fd/ always contains 3 files (0, 1, 2).
+        try:
+            dirfd = os.open("/dev/fd", os.O_RDONLY)
+            try:
+                if os.path.exists(f"/dev/fd/{dirfd}"):
+                    names = list(os.scandir(dirfd))
+                    # Don't count dirfd
+                    return len(names) - 1
+                else:
+                    # fdescfs is not mounted
+                    fd_count._dev_fd_mounted = False
+            finally:
+                os.close(dirfd)
+        except FileNotFoundError:
+            pass
+
     MAXFD = 256
     if hasattr(os, 'sysconf'):
         try:
@@ -732,6 +772,9 @@ def fd_count():
                 msvcrt.CrtSetReportMode(report_type, old_modes[report_type])
 
     return count
+
+# On FreeBSD, flag set to False if /dev/fd/ is not mounted as fdescfs
+fd_count._dev_fd_mounted = True
 
 
 if hasattr(os, "umask"):
@@ -854,36 +897,72 @@ class SourceDateEpochTestMeta(type(unittest.TestCase)):
 
 try:
     if support.MS_WINDOWS:
-        import ctypes
+        import ctypes.util
         kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
-
-        ERROR_FILE_NOT_FOUND = 2
-        DDD_REMOVE_DEFINITION = 2
-        DDD_EXACT_MATCH_ON_REMOVE = 4
-        DDD_NO_BROADCAST_SYSTEM = 8
     else:
         raise AttributeError
 except (ImportError, AttributeError):
     def subst_drive(path):
         raise unittest.SkipTest('ctypes or kernel32 is not available')
+
+    def handle_count():
+        return 0
 else:
+    ERROR_FILE_NOT_FOUND = 2
+    DDD_REMOVE_DEFINITION = 2
+    DDD_EXACT_MATCH_ON_REMOVE = 4
+    DDD_NO_BROADCAST_SYSTEM = 8
+
+    @ctypes.util.wrap_dll_function(kernel32)
+    def DefineDosDeviceW(
+        dwFlags: ctypes.wintypes.DWORD,
+        lpDeviceName: ctypes.c_wchar_p,
+        lpTargetPath: ctypes.c_wchar_p,
+    ) -> ctypes.wintypes.BOOL:
+        pass
+
+    @ctypes.util.wrap_dll_function(kernel32)
+    def QueryDosDeviceW(
+        lpDeviceName: ctypes.c_wchar_p,
+        lpTargetPath: ctypes.c_wchar_p,
+        ucchMax: ctypes.wintypes.DWORD,
+    ) -> ctypes.wintypes.DWORD:
+        pass
+
     @contextlib.contextmanager
     def subst_drive(path):
         """Temporarily yield a substitute drive for a given path."""
         for c in reversed(string.ascii_uppercase):
             drive = f'{c}:'
-            if (not kernel32.QueryDosDeviceW(drive, None, 0) and
+            if (not QueryDosDeviceW(drive, None, 0) and
                     ctypes.get_last_error() == ERROR_FILE_NOT_FOUND):
                 break
         else:
             raise unittest.SkipTest('no available logical drive')
-        if not kernel32.DefineDosDeviceW(
-                DDD_NO_BROADCAST_SYSTEM, drive, path):
+
+        if not DefineDosDeviceW(DDD_NO_BROADCAST_SYSTEM, drive, path):
             raise ctypes.WinError(ctypes.get_last_error())
+
         try:
             yield drive
         finally:
-            if not kernel32.DefineDosDeviceW(
-                    DDD_REMOVE_DEFINITION | DDD_EXACT_MATCH_ON_REMOVE,
-                    drive, path):
+            flags = DDD_REMOVE_DEFINITION | DDD_EXACT_MATCH_ON_REMOVE
+            if not DefineDosDeviceW(flags, drive, path):
                 raise ctypes.WinError(ctypes.get_last_error())
+
+    @ctypes.util.wrap_dll_function(kernel32)
+    def GetProcessHandleCount(khProcess: ctypes.wintypes.HANDLE,
+                              pdwHandleCount: ctypes.wintypes.LPDWORD) -> ctypes.wintypes.BOOL:
+        pass
+
+    del kernel32
+
+    def handle_count():
+        # Pseudo-handle that doesn't need to be closed
+        hproc = _winapi.GetCurrentProcess()
+
+        handle_count = ctypes.wintypes.DWORD()
+        if not GetProcessHandleCount(hproc, ctypes.byref(handle_count)):
+            raise ctypes.WinError(ctypes.get_last_error())
+
+        return handle_count.value
