@@ -1879,13 +1879,17 @@ class Popen:
                 self.stderr.close()
 
             # All data exchanged.  Translate lists into strings.
-            stdout = stdout[0] if stdout else None
-            stderr = stderr[0] if stderr else None
+            stdout = stdout.pop() if stdout else None
+            stderr = stderr.pop() if stderr else None
 
             # Re-raise an exception from a reader thread.
             for value in (stdout, stderr):
                 if isinstance(value, BaseException):
-                    raise value
+                    try:
+                        raise value
+                    finally:
+                        # Break reference cycles.
+                        stdout = stderr = value = None
 
             return (stdout, stderr)
 
