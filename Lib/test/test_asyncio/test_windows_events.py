@@ -455,8 +455,11 @@ class ProactorReadinessTests(WindowsEventsTestCase):
 
         # The callback stays registered until it is removed
         self.assertTrue(self.loop.remove_reader(a))
-        self.assertFalse(self.loop.remove_reader(a))
         self.assertEqual(self.loop._fd_polls, {})
+        # Like selectors, a closed file object that is no longer registered
+        # cannot be looked up any more
+        with self.assertRaisesRegex(ValueError, "Invalid file descriptor"):
+            self.loop.remove_reader(a)
 
     def test_poll_completing_without_events(self):
         # A poll has no timeout, so one that fails or completes without any
