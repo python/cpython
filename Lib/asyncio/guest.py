@@ -414,7 +414,16 @@ def start_guest_run(async_fn, *args,
             # schedule the final cleanup and done_callback first.
             shutdown.set()
             wakeup.release()
-            run_sync_soon_threadsafe(partial(_finish, main_task))
+            try:
+                run_sync_soon_threadsafe(partial(_finish, main_task))
+            except Exception as exc:
+                # Don't let it replace the exception being propagated.
+                loop.call_exception_handler({
+                    'message': ('asyncio guest run could not schedule its '
+                                'final cleanup on the host'),
+                    'exception': exc,
+                    'task': main_task,
+                })
             raise
         finally:
             _leave_guest(host)

@@ -222,6 +222,55 @@ class TestGuestRun(GuestTestCase):
                     else:
                         self.assertTrue(task.cancelled())
 
+    def test_interrupt_when_host_function_raises(self):
+        # If the final cleanup can't be scheduled on the host, the
+        # SystemExit or KeyboardInterrupt still propagates, and the host
+        # function's exception goes to the loop's exception handler.
+        class HostGone(Exception):
+            pass
+
+        for exc_type in SystemExit, KeyboardInterrupt:
+            with self.subTest(exc_type=exc_type):
+                host = MockHost()
+                host_gone = False
+                refused = []
+                reported = []
+
+                def exception_handler(loop, context):
+                    # Not the exception itself: its traceback would make
+                    # a reference cycle, which keeps the I/O thread alive.
+                    reported.append(
+                        (type(context['exception']), context['task']))
+
+                def run_sync_soon_threadsafe(fn):
+                    if host_gone:
+                        refused.append(fn)
+                        raise HostGone
+                    host.run_sync_soon_threadsafe(fn)
+
+                async def coro():
+                    nonlocal host_gone
+                    asyncio.get_running_loop().set_exception_handler(
+                        exception_handler)
+                    host_gone = True
+                    raise exc_type
+
+                task = asyncio.start_guest_run(
+                    coro,
+                    run_sync_soon_threadsafe=run_sync_soon_threadsafe,
+                    done_callback=host.done_callback,
+                )
+                try:
+                    with self.assertRaises(exc_type):
+                        host.run()
+                finally:
+                    # Finish the run, so it leaves nothing behind.
+                    refused.pop()()
+                self.assertIs(host.run(), task)
+                self.assertIsInstance(task.exception(), exc_type)
+                self.assertEqual(refused, [])
+                self.assertEqual(reported, [(HostGone, task)])
+
     # -- cancellation --------------------------------------------------
 
     def test_cancel_from_host(self):
