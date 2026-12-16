@@ -37,6 +37,7 @@ __all__ = (
 
 NULL = _winapi.NULL
 INFINITE = _winapi.INFINITE
+ERROR_INVALID_HANDLE = 6
 ERROR_CONNECTION_REFUSED = 1225
 ERROR_CONNECTION_ABORTED = 1236
 
@@ -504,16 +505,13 @@ class ProactorEventLoop(proactor_events.BaseProactorEventLoop):
             # the same socket.  Like wepoll, mio and libuv, just re-arm it.
             ready = fut.result()
 
+        if ready & _overlapped.AFD_POLL_LOCAL_CLOSE:
+            self._close_fd_poll(state)
+            return
         if state.reader is not None and ready & _AFD_POLL_READABLE:
             self._add_callback(state.reader)
         if state.writer is not None and ready & _AFD_POLL_WRITABLE:
             self._add_callback(state.writer)
-        if ready & _overlapped.AFD_POLL_LOCAL_CLOSE:
-            # The socket was closed without removing its callbacks.  Stop
-            # polling its handle, but keep the callbacks registered until
-            # they are removed, like the selector event loop does.
-            state.closed = True
-            return
         state.rearming = True
         self.call_soon(self._rearm_fd_poll, fd, state)
 
@@ -522,10 +520,26 @@ class ProactorEventLoop(proactor_events.BaseProactorEventLoop):
         if self._fd_polls.get(fd) is state:
             self._update_fd_poll_or_drop(fd, state)
 
+    def _close_fd_poll(self, state):
+        # The socket was closed without removing its callbacks.  Wake them
+        # once, so that they find out from their next I/O call, and stop
+        # polling its handle, but keep them registered until they are
+        # removed, like the selector event loop does.
+        state.closed = True
+        for handle in (state.reader, state.writer):
+            if handle is not None:
+                self._add_callback(handle)
+
     def _update_fd_poll_or_drop(self, fd, state):
         try:
             self._update_fd_poll(fd, state)
         except OSError as exc:
+            if exc.winerror == ERROR_INVALID_HANDLE:
+                # The socket was closed since the last poll, without
+                # AFD_POLL_LOCAL_CLOSE being reported (as wepoll and mio
+                # also expect).
+                self._close_fd_poll(state)
+                return
             self._drop_fd_poll(fd, state)
             self.call_exception_handler({
                 'message': f'Cannot poll file descriptor {state.fileobj!r}; '

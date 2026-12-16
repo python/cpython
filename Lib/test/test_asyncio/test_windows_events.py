@@ -535,6 +535,38 @@ class ProactorReadinessTests(WindowsEventsTestCase):
         self.assertTrue(self.loop.remove_writer(a))
         self.assertEqual(self.loop._fd_polls, {})
 
+    def test_rearm_invalid_handle(self):
+        # If the socket handle is no longer valid when the poll is re-armed,
+        # the callbacks are woken once and the handle is not polled again,
+        # without calling the exception handler.
+        a, b = socket.socketpair()
+        self.addCleanup(a.close)
+        self.addCleanup(b.close)
+        errors = []
+        self.loop.set_exception_handler(
+            lambda loop, context: errors.append(context))
+        reads, writes = self.register_blocked(a)
+
+        # Make the registration refer to a socket handle that was closed
+        c = socket.socket()
+        dead_handle = _overlapped.GetBaseSocket(c.fileno())
+        c.close()
+        state = self.loop._fd_polls[a.fileno()]
+        state.base_socket = dead_handle
+
+        # An empty completion makes the loop re-arm the poll
+        self.complete_poll(a.fileno(), lambda fut: fut.set_result(0))
+        for _ in range(10):
+            test_utils.run_briefly(self.loop)
+        self.assertEqual((reads, writes), ([None], [None]))
+        self.assertEqual(errors, [])
+        self.assertTrue(state.closed)
+        self.assertIsNone(state.future)
+
+        self.assertTrue(self.loop.remove_reader(a))
+        self.assertTrue(self.loop.remove_writer(a))
+        self.assertEqual(self.loop._fd_polls, {})
+
     def fill_send_buffer(self, sock):
         sock.setblocking(False)
         try:
