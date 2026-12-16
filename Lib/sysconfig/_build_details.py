@@ -568,10 +568,18 @@ def generate(
     # When cross-compiling, generate purely from sysconfig data, as that's more
     # reliable than introspecting.
     if '_PYTHON_HOST_PLATFORM' in os.environ:
+        host_name = os.environ['_PYTHON_HOST_PLATFORM'].split('-')[0]
         data = BuildDetails.from_data(
             platform=sysconfig.get_platform(),
             config_vars=sysconfig.get_config_vars(),
             paths=sysconfig.get_paths(),
+            # On iOS and friends, the the headers aren't available in the
+            # emulator, so we can't build VersionInfo from patchlevel.h.
+            version_info=(
+                VersionInfo.from_object(sys.version_info)
+                if host_name in ('ios', 'tvos', 'watchos', 'visionos')
+                else None
+            )
         )
     else:
         data = BuildDetails.from_interpreter()
