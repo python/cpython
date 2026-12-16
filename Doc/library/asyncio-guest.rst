@@ -158,6 +158,12 @@ In guest mode the *host* owns signal handling:
 * To let asyncio code react to a signal, catch it in the host (with
   :func:`signal.signal` or the host framework's facilities) and forward
   it into the loop with :meth:`loop.call_soon_threadsafe`.
+* Unlike :func:`asyncio.run`, :func:`start_guest_run` does not install a
+  :const:`signal.SIGINT` handler.  The host is expected to install one, for
+  example one that calls ``loop.call_soon_threadsafe(task.cancel)``.
+  Otherwise :kbd:`Ctrl-C` raises :exc:`KeyboardInterrupt` in whatever code
+  the main thread is running, which may be asyncio internals, and the guest
+  run may never finish.
 
 Host Requirements
 =================
