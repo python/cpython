@@ -407,6 +407,7 @@ class BuildDetailsV1(SchemaBase, schema=(1, 0)):
             platform=sysconfig.get_platform(),
             config_vars=sysconfig.get_config_vars(),
             paths=sysconfig.get_paths(),
+            version_info=VersionInfo.from_object(sys.version_info),
             implementation=Implementation.from_object(sys.implementation),
         )
 
@@ -416,8 +417,8 @@ class BuildDetailsV1(SchemaBase, schema=(1, 0)):
         platform: str,
         config_vars: dict[str, str],
         paths: dict[str, str],
-        implementation: Implementation | None = None,
         version_info: VersionInfo | None = None,
+        implementation: Implementation | None = None,
     ) -> BuildDetailsV1:
         """Generate the build-details.json data from the specified interpreter data."""
         default_scheme_paths = types.SimpleNamespace({
