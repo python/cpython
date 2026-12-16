@@ -3512,6 +3512,9 @@ class CallbackError(Exception): pass
 
 class CallbackBaseException(BaseException): pass
 
+def ignore_sigterm():
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+
 def raising():
     raise KeyError("key")
 
@@ -3657,6 +3660,28 @@ class _TestPoolWorkerErrors(BaseTestCase):
 
         p.close()
         p.join()
+
+    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
+    def test_terminate_worker_ignoring_sigterm(self):
+        # gh-87015: terminate() must not wait forever for a worker that
+        # survives SIGTERM.
+        from multiprocessing import pool as pool_module
+        self.addCleanup(setattr, pool_module, '_WORKER_EXIT_TIMEOUT',
+                        pool_module._WORKER_EXIT_TIMEOUT)
+        pool_module._WORKER_EXIT_TIMEOUT = 0.5
+
+        p = multiprocessing.Pool(2, initializer=ignore_sigterm)
+        workers = list(p._pool)
+        res = p.map_async(time.sleep, [support.LONG_TIMEOUT] * 2, chunksize=1)
+        time.sleep(0.5)  # give the tasks a chance to start
+
+        start = time.monotonic()
+        p.terminate()
+        p.join()
+        self.assertLess(time.monotonic() - start, support.SHORT_TIMEOUT)
+        for w in workers:
+            self.assertFalse(w.is_alive())
+        self.assertFalse(res.ready() and res.successful())
 
 class _TestPoolWorkerLifetime(BaseTestCase):
     ALLOWED_TYPES = ('processes', )

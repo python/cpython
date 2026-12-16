@@ -1,0 +1,3 @@
+:meth:`multiprocessing.pool.Pool.terminate` no longer hangs when a worker
+process handles or ignores :data:`~signal.SIGTERM`. Workers still alive
+shortly after being terminated are now killed.

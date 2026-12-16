@@ -38,6 +38,11 @@ RUN = "RUN"
 CLOSE = "CLOSE"
 TERMINATE = "TERMINATE"
 
+# How long terminate() waits for workers to exit after SIGTERM before
+# killing them.  Workers that handle or ignore SIGTERM would otherwise
+# block terminate() forever.
+_WORKER_EXIT_TIMEOUT = 5.0
+
 #
 # Miscellaneous
 #
@@ -750,10 +755,18 @@ class Pool(object):
 
         if pool and hasattr(pool[0], 'terminate'):
             util.debug('joining pool workers')
+            deadline = time.monotonic() + _WORKER_EXIT_TIMEOUT
             for p in pool:
                 if p.is_alive():
                     # worker has not yet exited
                     util.debug('cleaning up worker %d' % p.pid)
+                    p.join(max(0.0, deadline - time.monotonic()))
+            for p in pool:
+                if p.is_alive():
+                    # The worker survived SIGTERM, for example because it
+                    # installed its own handler.
+                    util.debug('killing worker %d' % p.pid)
+                    p.kill()
                     p.join()
 
     def __enter__(self):
