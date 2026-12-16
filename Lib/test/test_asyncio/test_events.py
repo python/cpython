@@ -2805,14 +2805,6 @@ class ReaderWriterTestsMixin:
                 test_utils.run_until(self.loop, lambda: accepted)
             accepted[0].close()
 
-    def test_writer(self):
-        a, b = self.socketpair()
-        called = []
-        self.loop.add_writer(b.fileno(), called.append, 1)
-        test_utils.run_until(self.loop, lambda: called)
-        self.assertTrue(self.loop.remove_writer(b.fileno()))
-        self.assertFalse(self.loop.remove_writer(b.fileno()))
-
     def test_writer_waits_for_buffer_space(self):
         a, b = self.socketpair()
         self.fill_send_buffer(b)

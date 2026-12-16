@@ -53,16 +53,15 @@
 /*
  * Socket readiness polling through the Winsock kernel driver (AFD).
  *
- * IOCTL_AFD_POLL is not part of the public SDK, but it is the documented-by-use
- * mechanism behind WSAPoll() and select() on Windows, and is relied upon by
- * libuv, wepoll, mio and Trio. Issued as an overlapped request on a handle to
- * \Device\Afd, it completes (and posts to the associated completion port)
- * once any of the requested events is pending on the socket.
+ * IOCTL_AFD_POLL is undocumented, but it is the interface behind WSAPoll()
+ * and select() on Windows, and libuv, wepoll, mio and Trio rely on it.
+ * Issued as an overlapped request on a handle to \Device\Afd, it completes
+ * (and posts to the associated completion port) once any of the requested
+ * events is pending on the socket.
  */
 #define IOCTL_AFD_POLL 0x00012024
 
 #define AFD_POLL_RECEIVE           0x0001
-#define AFD_POLL_RECEIVE_EXPEDITED 0x0002
 #define AFD_POLL_SEND              0x0004
 #define AFD_POLL_DISCONNECT        0x0008
 #define AFD_POLL_ABORT             0x0010

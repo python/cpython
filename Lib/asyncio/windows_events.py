@@ -312,9 +312,9 @@ class _FdPoll:
     base_socket: int
     reader: events.Handle | None = None
     writer: events.Handle | None = None
-    # The AFD poll in flight, and the events it waits for
+    # The AFD poll in flight, and the AFD_POLL_* mask it waits for
     future: futures.Future | None = None
-    poll_events: int = 0
+    poll_mask: int = 0
     # True between a poll completing and the callbacks it triggered
     # having run; the next poll is only submitted after that.
     rearming: bool = False
@@ -440,7 +440,7 @@ class ProactorEventLoop(proactor_events.BaseProactorEventLoop):
             mask |= _AFD_POLL_WRITABLE
 
         if state.future is not None:
-            if state.poll_events == mask:
+            if state.poll_mask == mask:
                 return
             fut, state.future = state.future, None
             fut.cancel()
@@ -458,7 +458,7 @@ class ProactorEventLoop(proactor_events.BaseProactorEventLoop):
         fut = self._proactor._afd_poll(state.fileobj, state.base_socket,
                                        mask)
         state.future = fut
-        state.poll_events = mask
+        state.poll_mask = mask
         fut.add_done_callback(functools.partial(self._fd_poll_done, fd, state))
 
     def _fd_poll_done(self, fd, state, fut):
