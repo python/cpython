@@ -1497,7 +1497,7 @@ Since these are three separate tokens, whitespace is allowed between them::
    3 + 4.2j
 
 No whitespace is allowed *within* each token.
-In particular, the ``j`` suffix, may not be separated from the number
+In particular, the ``j`` suffix may not be separated from the number
 before it.
 
 The number before the ``j`` has the same syntax as a floating-point literal.
