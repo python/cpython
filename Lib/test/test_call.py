@@ -99,7 +99,7 @@ class FunctionCalls(unittest.TestCase):
     def test_failed_call_ex_locals_refleak(self):
         # gh-163172: a failing CALL_FUNCTION_EX on a function whose code is
         # not CO_OPTIMIZED (its frame takes the globals as locals) must not
-        # leak a reference to that mapping. Checked with "-R :".
+        # leak a reference to that mapping.
         func = types.FunctionType(compile("pass", "<test>", "exec"), {})
         with self.assertRaisesRegex(TypeError, "keywords must be strings"):
             func(**{1: 2})
