@@ -1510,6 +1510,19 @@ class TestAlreadyExecuting(unittest.TestCase):
                         for _ in range(reenter_at):
                             next(it)
 
+    def test_not_executing_after_exception(self):
+        # An exception raised by the input iterator ends the call.
+        def source():
+            yield 1
+            raise ZeroDivisionError
+
+        for name, make_iterator in self.iterators.items():
+            with self.subTest(name=name):
+                it = make_iterator(source())
+                with self.assertRaises(ZeroDivisionError):
+                    list(it)
+                self.assertEqual(list(it), [])
+
     @threading_helper.requires_working_threading()
     @threading_helper.reap_threads
     def test_concurrent(self):
@@ -1531,7 +1544,7 @@ class TestAlreadyExecuting(unittest.TestCase):
                     target=lambda: results.append(next(it)))
                 thread.start()
                 try:
-                    entered.wait()
+                    self.assertTrue(entered.wait(support.SHORT_TIMEOUT))
                     with self.assert_already_executing(name):
                         next(it)
                 finally:

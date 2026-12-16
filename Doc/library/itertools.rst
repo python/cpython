@@ -527,6 +527,13 @@ loops that truncate the stream.
 
    .. versionadded:: 3.10
 
+   .. versionchanged:: next
+      Like a generator, the iterator now raises :exc:`ValueError` when
+      :meth:`~iterator.__next__` is called while it is already executing,
+      either re-entrantly from the input iterable or concurrently from
+      another thread.  Use :class:`threading.serialize_iterator` to share
+      the iterator between threads.
+
 
 .. function:: permutations(iterable, r=None)
 
