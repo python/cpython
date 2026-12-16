@@ -458,6 +458,62 @@ class ProactorReadinessTests(WindowsEventsTestCase):
         self.assertFalse(self.loop.remove_reader(a))
         self.assertEqual(self.loop._fd_polls, {})
 
+    def test_poll_completing_without_events(self):
+        # A poll has no timeout, so one that fails or completes without any
+        # event means the socket handle is gone: the callbacks are woken
+        # once and the handle is not polled again, rather than re-arming
+        # the poll in a busy loop.
+        def no_events(fut):
+            fut.set_result(0)
+
+        def failed(fut):
+            fut.set_exception(OSError('poll failed'))
+
+        for complete in (no_events, failed):
+            with self.subTest(complete.__name__):
+                a, b = socket.socketpair()
+                self.addCleanup(a.close)
+                self.addCleanup(b.close)
+                fd = a.fileno()
+                reads = []
+                writes = []
+                errors = []
+                self.loop.set_exception_handler(
+                    lambda loop, context: errors.append(context))
+                self.fill_send_buffer(a)
+                self.loop.add_reader(a, reads.append, None)
+                self.loop.add_writer(a, writes.append, None)
+                test_utils.run_briefly(self.loop)
+                self.assertEqual((reads, writes), ([], []))
+
+                # Complete the poll in flight in place of AFD
+                state = self.loop._fd_polls[fd]
+                real_poll = state.future
+                fut = self.loop.create_future()
+                state.future = fut
+                real_poll.cancel()  # now stale, so ignored
+                complete(fut)
+                self.loop._fd_poll_done(fd, state, fut)
+                for _ in range(10):
+                    test_utils.run_briefly(self.loop)
+
+                self.assertEqual((reads, writes), ([None], [None]))
+                self.assertEqual(errors, [])
+                self.assertTrue(state.closed)
+                self.assertIsNone(state.future)
+
+                self.assertTrue(self.loop.remove_reader(a))
+                self.assertTrue(self.loop.remove_writer(a))
+                self.assertEqual(self.loop._fd_polls, {})
+
+    def fill_send_buffer(self, sock):
+        sock.setblocking(False)
+        try:
+            while True:
+                sock.send(b'x' * 65536)
+        except BlockingIOError:
+            pass
+
     def test_add_reader_after_close_replaces_registration(self):
         a, b = socket.socketpair()
         self.addCleanup(b.close)
