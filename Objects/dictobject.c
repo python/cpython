@@ -1613,6 +1613,7 @@ _Py_dict_lookup_threadsafe(PyDictObject *mp, PyObject *key, Py_hash_t hash, PyOb
 
     dk = _Py_atomic_load_ptr(&mp->ma_keys);
     kind = dk->dk_kind;
+    Py_ssize_t usable = _Py_atomic_load_ssize_acquire(&dk->dk_usable);
 
     if (kind != DICT_KEYS_GENERAL) {
         if (PyUnicode_CheckExact(key)) {
@@ -1650,7 +1651,9 @@ _Py_dict_lookup_threadsafe(PyDictObject *mp, PyObject *key, Py_hash_t hash, PyOb
                     goto read_failed;
                 }
 
-                if (dk != _Py_atomic_load_ptr(&mp->ma_keys)) {
+                if (dk != _Py_atomic_load_ptr(&mp->ma_keys) ||
+                    !_PyDictKeys_UsableUnchanged(dk, usable))
+                {
                     Py_DECREF(value);
                     goto read_failed;
                 }
@@ -1670,7 +1673,9 @@ _Py_dict_lookup_threadsafe(PyDictObject *mp, PyObject *key, Py_hash_t hash, PyOb
             if (value == NULL)
                 goto read_failed;
 
-            if (dk != _Py_atomic_load_ptr(&mp->ma_keys)) {
+            if (dk != _Py_atomic_load_ptr(&mp->ma_keys) ||
+                !_PyDictKeys_UsableUnchanged(dk, usable))
+            {
                 Py_DECREF(value);
                 goto read_failed;
             }
@@ -1705,6 +1710,7 @@ lookup_threadsafe_unicode(PyDictKeysObject *dk, PyObject *key, Py_hash_t hash, _
     assert(dk->dk_kind == DICT_KEYS_UNICODE);
     assert(PyUnicode_CheckExact(key));
 
+    Py_ssize_t usable = _Py_atomic_load_ssize_acquire(&dk->dk_usable);
     Py_ssize_t ix = unicodekeys_lookup_unicode_threadsafe(dk, key, hash);
     if (ix == DKIX_EMPTY) {
         *value_addr = PyStackRef_NULL;
@@ -1716,6 +1722,9 @@ lookup_threadsafe_unicode(PyDictKeysObject *dk, PyObject *key, Py_hash_t hash, _
         if (value == NULL) {
             *value_addr = PyStackRef_NULL;
             return DKIX_EMPTY;
+        }
+        if (!_PyDictKeys_UsableUnchanged(dk, usable)) {
+            return DKIX_KEY_CHANGED;
         }
         if (_PyObject_HasDeferredRefcount(value)) {
             *value_addr =  (_PyStackRef){ .bits = (uintptr_t)value | Py_TAG_REFCNT };
@@ -1923,6 +1932,8 @@ insert_combined_dict(PyDictObject *mp,
 
     Py_ssize_t hashpos = find_empty_slot(mp->ma_keys, hash);
     dictkeys_set_index(mp->ma_keys, hashpos, mp->ma_keys->dk_nentries);
+    FT_ATOMIC_STORE_SSIZE_RELEASE(mp->ma_keys->dk_usable,
+                                  mp->ma_keys->dk_usable - 1);
 
     if (DK_IS_UNICODE(mp->ma_keys)) {
         PyDictUnicodeEntry *ep;
@@ -1937,7 +1948,6 @@ insert_combined_dict(PyDictObject *mp,
         STORE_VALUE(ep, value);
         STORE_HASH(ep, hash);
     }
-    STORE_KEYS_USABLE(mp->ma_keys, mp->ma_keys->dk_usable - 1);
     STORE_KEYS_NENTRIES(mp->ma_keys, mp->ma_keys->dk_nentries + 1);
     assert(mp->ma_keys->dk_usable >= 0);
     return 0;

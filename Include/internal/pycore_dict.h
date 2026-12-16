@@ -278,6 +278,15 @@ struct _dictvalues {
     PyObject *values[1];
 };
 
+#ifdef Py_GIL_DISABLED
+static inline int
+_PyDictKeys_UsableUnchanged(PyDictKeysObject *keys, Py_ssize_t usable)
+{
+    _Py_atomic_fence_acquire();
+    return usable == _Py_atomic_load_ssize_relaxed(&keys->dk_usable);
+}
+#endif
+
 #define DK_LOG_SIZE(dk)  _Py_RVALUE((dk)->dk_log2_size)
 #if SIZEOF_VOID_P > 4
 #define DK_SIZE(dk)      (((int64_t)1)<<DK_LOG_SIZE(dk))

@@ -633,5 +633,62 @@ class TestDict(TestCase):
 
         threading_helper.run_concurrently([writer] + [reader] * 4)
 
+    def check_racing_popitem_reuse(self, d, read):
+        # gh-163832: popitem() frees an entry that the next insert reuses,
+        # so a lock-free read must not return the value of the new key.
+        d["a"] = 1
+        done = Event()
+        wrong = []
+
+        def writer():
+            try:
+                for _ in range(20_000):
+                    d.popitem()
+                    d["b"] = 2
+                    for _ in range(20):
+                        pass
+                    d.popitem()
+                    d["a"] = 1
+                    for _ in range(200):
+                        pass
+            finally:
+                done.set()
+
+        def reader():
+            while not done.is_set() and not wrong:
+                for _ in range(100):
+                    try:
+                        value = read()
+                    except (AttributeError, KeyError):
+                        continue
+                    if value != 1:
+                        wrong.append(value)
+                        break
+
+        threading_helper.run_concurrently([writer] + [reader] * 8)
+        self.assertEqual(wrong, [])
+
+    def test_racing_popitem_reuse_subscript(self):
+        d = dict.fromkeys(range(1000))
+        self.check_racing_popitem_reuse(d, lambda: d["a"])
+
+    def test_racing_popitem_reuse_get(self):
+        d = dict.fromkeys(range(1000))
+        self.check_racing_popitem_reuse(d, lambda: d.get("a", 1))
+
+    def test_racing_popitem_reuse_non_string_keys(self):
+        d = dict.fromkeys(range(1000))
+        d[None] = None
+        self.check_racing_popitem_reuse(d, lambda: d["a"])
+
+    def test_racing_popitem_reuse_attribute(self):
+        class C:
+            pass
+
+        obj = C()
+        for i in range(1000):
+            setattr(obj, f"x{i}", None)
+        self.check_racing_popitem_reuse(obj.__dict__, lambda: obj.a)
+
 if __name__ == "__main__":
     unittest.main()

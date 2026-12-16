@@ -2280,9 +2280,10 @@ dummy_func(
             assert(keys->dk_kind == DICT_KEYS_UNICODE);
             PyDictUnicodeEntry *entries = DK_UNICODE_ENTRIES(keys);
             assert(index < DK_SIZE(keys));
-            PyObject *res_o = FT_ATOMIC_LOAD_PTR_CONSUME(entries[index].me_value);
+            PyObject *res_o = FT_ATOMIC_LOAD_PTR_ACQUIRE(entries[index].me_value);
             DEOPT_IF(res_o == NULL);
             #ifdef Py_GIL_DISABLED
+            DEOPT_IF(FT_ATOMIC_LOAD_UINT32_RELAXED(keys->dk_version) != version);
             int increfed = _Py_TryIncrefCompareStackRef(&entries[index].me_value, res_o, &res);
             DEOPT_IF(!increfed);
             #else
@@ -2299,9 +2300,10 @@ dummy_func(
             DEOPT_IF(FT_ATOMIC_LOAD_UINT32_RELAXED(keys->dk_version) != version);
             assert(keys->dk_kind == DICT_KEYS_UNICODE);
             PyDictUnicodeEntry *entries = DK_UNICODE_ENTRIES(keys);
-            PyObject *res_o = FT_ATOMIC_LOAD_PTR_CONSUME(entries[index].me_value);
+            PyObject *res_o = FT_ATOMIC_LOAD_PTR_ACQUIRE(entries[index].me_value);
             DEOPT_IF(res_o == NULL);
             #ifdef Py_GIL_DISABLED
+            DEOPT_IF(FT_ATOMIC_LOAD_UINT32_RELAXED(keys->dk_version) != version);
             int increfed = _Py_TryIncrefCompareStackRef(&entries[index].me_value, res_o, &res);
             DEOPT_IF(!increfed);
             #else
@@ -2903,9 +2905,10 @@ dummy_func(
             assert(keys->dk_kind == DICT_KEYS_UNICODE);
             assert(index < FT_ATOMIC_LOAD_SSIZE_RELAXED(keys->dk_nentries));
             PyDictUnicodeEntry *ep = DK_UNICODE_ENTRIES(keys) + index;
-            PyObject *attr_o = FT_ATOMIC_LOAD_PTR_CONSUME(ep->me_value);
+            PyObject *attr_o = FT_ATOMIC_LOAD_PTR_ACQUIRE(ep->me_value);
             EXIT_IF(attr_o == NULL);
             #ifdef Py_GIL_DISABLED
+            EXIT_IF(FT_ATOMIC_LOAD_UINT32_RELAXED(keys->dk_version) != dict_version);
             int increfed = _Py_TryIncrefCompareStackRef(&ep->me_value, attr_o, &attr);
             if (!increfed) {
                 EXIT_IF(true);
@@ -2945,6 +2948,9 @@ dummy_func(
                 EXIT_IF(true);
             }
             PyDictUnicodeEntry *ep = DK_UNICODE_ENTRIES(dk) + hint;
+            #ifdef Py_GIL_DISABLED
+            Py_ssize_t usable = _Py_atomic_load_ssize_acquire(&dk->dk_usable);
+            #endif
             if (FT_ATOMIC_LOAD_PTR_RELAXED(ep->me_key) != name) {
                 EXIT_IF(true);
             }
@@ -2954,6 +2960,9 @@ dummy_func(
             }
             STAT_INC(LOAD_ATTR, hit);
 #ifdef Py_GIL_DISABLED
+            if (!_PyDictKeys_UsableUnchanged(dk, usable)) {
+                EXIT_IF(true);
+            }
             int increfed = _Py_TryIncrefCompareStackRef(&ep->me_value, attr_o, &attr);
             if (!increfed) {
                 EXIT_IF(true);
