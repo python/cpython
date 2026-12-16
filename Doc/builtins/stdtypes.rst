@@ -2696,10 +2696,12 @@ expression support in the :mod:`re` module).
       >>> 'Lower Method Example'.lower()
       'lower method example'
 
-   ``s.lower().islower()`` returns ``False`` if the result contains no cased
-   characters or if any cased character in the result is not lowercase.
+   Note that ``s.lower().islower()`` might be ``False`` if ``s``
+   contains no cased characters or if a cased character in the result
+   is not lowercase, for instance a character in the Unicode category
+   "Lu" (Letter, uppercase).
 
-   For example, the following Punjabi word contains no cased characters:
+   For example, see the word "Python" written in Punjabi:
 
    .. doctest::
 
@@ -3225,10 +3227,12 @@ expression support in the :mod:`re` module).
       >>> 'Upper Method Example'.upper()
       'UPPER METHOD EXAMPLE'
 
-   ``s.upper().isupper()`` returns ``False`` if the result contains no cased
-   characters or if any cased character in the result is not uppercase.
+   Note that ``s.upper().isupper()`` might be ``False`` if ``s``
+   contains no cased characters or if the Unicode category of the resulting
+   character(s) is not "Lu" (Letter, uppercase), but for instance "Lt" (Letter,
+   titlecase).
 
-   For example, the following Punjabi word contains no cased characters:
+   For example, see the word "Python" written in Punjabi:
 
    .. doctest::
 
