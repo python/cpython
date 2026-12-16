@@ -383,7 +383,9 @@ class ProactorEventLoop(proactor_events.BaseProactorEventLoop):
         handle = events.Handle(callback, args, self, None)
         state = self._fd_polls.get(fd)
         if state is not None and state.closed:
-            # The handle now belongs to another socket
+            # The registered socket was closed, so its callbacks are dead
+            # and the handle number now belongs to another socket, if any.
+            # Drop them even if the new registration below fails.
             self._drop_fd_poll(fd, state)
             state = None
         if state is None:
@@ -404,7 +406,7 @@ class ProactorEventLoop(proactor_events.BaseProactorEventLoop):
                 state.writer = old
             try:
                 self._update_fd_poll(fd, state)
-            except Exception:
+            except OSError:
                 self._drop_fd_poll(fd, state)
             raise
 
@@ -464,18 +466,22 @@ class ProactorEventLoop(proactor_events.BaseProactorEventLoop):
             return  # superseded or dropped
         state.future = None
         if fut.cancelled():
-            # The proactor cancelled the poll because it stopped serving the
-            # socket (loop.close() drops all registrations before this).
+            # The proactor cancelled the poll because the loop stopped
+            # serving the socket, which it is about to close.  Drop the
+            # callbacks without notice, as closing the socket would.
+            # (loop.close() drops all registrations before this point.)
             self._drop_fd_poll(fd, state)
             return
 
-        if fut.exception() is not None:
-            # The poll itself failed, typically because the socket was
-            # closed.  Let the callbacks find out from their next I/O call.
+        ready = None if fut.exception() is not None else fut.result()
+        if not ready:
+            # The poll failed, or completed without any event although it
+            # has no timeout: the socket handle is gone, typically because
+            # the socket was closed.  Treat it like AFD_POLL_LOCAL_CLOSE
+            # rather than re-arming in a busy loop, and let the callbacks
+            # find out from their next I/O call.
             ready = (_AFD_POLL_READABLE | _AFD_POLL_WRITABLE |
                      _overlapped.AFD_POLL_LOCAL_CLOSE)
-        else:
-            ready = fut.result()
 
         if state.reader is not None and ready & _AFD_POLL_READABLE:
             self._add_callback(state.reader)
