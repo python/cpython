@@ -65,8 +65,7 @@ with links to sections that contain more information.
      - * :ref:`Numeric literal <numbers>`
        * :ref:`Operator <operators>`
 
-   * - * question mark (``?``)
-       * dollar (``$``)
+   * - * dollar (``$``)
        *
          .. (the following uses zero-width space characters to render
          .. a literal backquote)
