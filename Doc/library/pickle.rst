@@ -123,7 +123,7 @@ to read the pickle produced.
 .. list-table:: **Protcol Versions**
    :header-rows: 1
 
-   * - Protocol Version
+   * - Protocol
      - Added in
      - Default since
    * - Version 0
