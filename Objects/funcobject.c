@@ -273,45 +273,7 @@ the ability to specialize calls to new functions.
 The func_version is reset to zero when any of the critical attributes
 is modified; after this point the specializer will no longer specialize
 calls to this function, and the guard will always fail.
-
-The function and code version cache
------------------------------------
-
-The Tier 2 optimizer now has a problem, since it needs to find the
-function and code objects given only the version number from the inline
-cache.  Our solution is to maintain a cache mapping version numbers to
-function and code objects.  To limit the cache size we could hash
-the version number, but for now we simply use it modulo the table size.
-
-There are some corner cases (e.g. generator expressions) where we will
-be unable to find the function object in the cache but we can still
-find the code object.  For this reason the cache stores both the
-function object and the code object.
-
-The cache doesn't contain strong references; cache entries are
-invalidated whenever the function or code object is deallocated.
-
-Invariants
-----------
-
-These should hold at any time except when one of the cache-mutating
-functions is running.
-
-- For any slot s at index i:
-    - s->func == NULL or s->func->func_version % FUNC_VERSION_CACHE_SIZE == i
-    - s->code == NULL or s->code->co_version % FUNC_VERSION_CACHE_SIZE == i
-    if s->func != NULL, then s->func->func_code == s->code
-
 */
-
-#ifndef Py_GIL_DISABLED
-static inline struct _func_version_cache_item *
-get_cache_item(PyInterpreterState *interp, uint32_t version)
-{
-    return interp->func_state.func_version_cache +
-           (version % FUNC_VERSION_CACHE_SIZE);
-}
-#endif
 
 void
 _PyFunction_SetVersion(PyFunctionObject *func, uint32_t version)
@@ -321,47 +283,6 @@ _PyFunction_SetVersion(PyFunctionObject *func, uint32_t version)
     // This should only be called from MAKE_FUNCTION. No code is specialized
     // based on the version, so we do not need to stop the world to set it.
     FT_ATOMIC_STORE_UINT32_RELAXED(func->func_version, version);
-#ifndef Py_GIL_DISABLED
-    PyInterpreterState *interp = _PyInterpreterState_GET();
-    struct _func_version_cache_item *slot = get_cache_item(interp, version);
-    slot->func = func;
-    slot->code = func->func_code;
-#endif
-}
-
-static void
-func_clear_version(PyInterpreterState *interp, PyFunctionObject *func)
-{
-    if (func->func_version < FUNC_VERSION_FIRST_VALID) {
-        // Version was never set or has already been cleared.
-        return;
-    }
-#ifndef Py_GIL_DISABLED
-    struct _func_version_cache_item *slot =
-        get_cache_item(interp, func->func_version);
-    if (slot->func == func) {
-        slot->func = NULL;
-        // Leave slot->code alone, there may be use for it.
-    }
-#endif
-    func->func_version = FUNC_VERSION_UNSET;
-}
-
-void
-_PyFunction_ClearCodeByVersion(uint32_t version)
-{
-#ifndef Py_GIL_DISABLED
-    PyInterpreterState *interp = _PyInterpreterState_GET();
-    struct _func_version_cache_item *slot = get_cache_item(interp, version);
-    if (slot->code) {
-        assert(PyCode_Check(slot->code));
-        PyCodeObject *code = (PyCodeObject *)slot->code;
-        if (code->co_version == version) {
-            slot->code = NULL;
-            slot->func = NULL;
-        }
-    }
-#endif
 }
 
 uint32_t
@@ -444,17 +365,12 @@ void
 PyFunction_SetVectorcall(PyFunctionObject *func, vectorcallfunc vectorcall)
 {
     assert(func != NULL);
-    PyInterpreterState *interp = _PyInterpreterState_GET();
 
     FT_ATOMIC_STORE_PTR_RELEASE(func->vectorcall, vectorcall);
-#ifdef Py_GIL_DISABLED
     // As documented functions using PyFunction_SetVectorcall shouldn't be
     // altering the behavior of the unmodified vectorcall function. We can
     // race with the update but it will be seen eventually.
     FT_ATOMIC_STORE_UINT32_RELEASE(func->func_version, FUNC_VERSION_UNSET);
-#else
-    func_clear_version(interp, func);
-#endif
 }
 
 PyObject *
@@ -725,7 +641,7 @@ func_set_code(PyObject *self, PyObject *value, void *Py_UNUSED(ignored))
     handle_func_event(PyFunction_EVENT_MODIFY_CODE, op, value);
     PyInterpreterState *interp = _PyInterpreterState_GET();
     _PyEval_StopTheWorld(interp);
-    func_clear_version(interp, op);
+    op->func_version = FUNC_VERSION_UNSET;
     PyObject *old_code = op->func_code;
     op->func_code = Py_NewRef(value);
     _PyEval_StartTheWorld(interp);
@@ -1182,7 +1098,7 @@ static int
 func_clear(PyObject *self)
 {
     PyFunctionObject *op = _PyFunction_CAST(self);
-    func_clear_version(_PyInterpreterState_GET(), op);
+    op->func_version = FUNC_VERSION_UNSET;
     PyObject *globals = op->func_globals;
     op->func_globals = NULL;
     if (globals != NULL) {

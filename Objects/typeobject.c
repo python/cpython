@@ -1266,8 +1266,6 @@ The Tier 2 interpreter requires looking up the type object by the type version, 
 watchers to understand when they change.
 
 So we add a global cache from type version to borrowed references of type objects.
-
-This is similar to func_version_cache.
 */
 
 void
