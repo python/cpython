@@ -2856,6 +2856,53 @@ class ReaderWriterTestsMixin:
         self.assertTrue(self.loop.remove_reader(b))
         self.assertNoFdRegistrations()
 
+    def test_remove_writer_keeps_reader(self):
+        a, b = self.socketpair()
+        self.fill_send_buffer(a)
+        reads = []
+        writes = []
+        self.loop.add_reader(a, lambda: reads.append(a.recv(100)))
+        self.loop.add_writer(a, writes.append, None)
+        self.run_briefly()
+        self.assertEqual((reads, writes), ([], []))
+
+        self.assertTrue(self.loop.remove_writer(a))
+        b.send(b'x')
+        test_utils.run_until(self.loop, lambda: reads)
+        self.assertEqual(reads, [b'x'])
+        self.assertEqual(writes, [])
+
+        # The writer can be added back
+        self.loop.add_reader(b, self.drain, b)
+        self.loop.add_writer(a, writes.append, None)
+        test_utils.run_until(self.loop, lambda: writes)
+        self.assertTrue(self.loop.remove_writer(a))
+        self.assertTrue(self.loop.remove_reader(a))
+        self.assertTrue(self.loop.remove_reader(b))
+        self.assertNoFdRegistrations()
+
+    def test_many_readers(self):
+        pairs = [self.socketpair() for _ in range(5)]
+        received = []
+
+        def reader(sock):
+            received.append(sock.recv(100))
+
+        for _ in range(2):
+            del received[:]
+            for a, b in pairs:
+                self.loop.add_reader(a, reader, a)
+            for i, (a, b) in enumerate(pairs):
+                b.send(b'%d' % i)
+            test_utils.run_until(self.loop, lambda: len(received) == 5)
+            self.run_briefly()
+            self.assertEqual(sorted(received), [b'0', b'1', b'2', b'3', b'4'])
+
+            # All can be removed, and then added again
+            for a, b in pairs:
+                self.assertTrue(self.loop.remove_reader(a))
+            self.assertNoFdRegistrations()
+
     def test_add_reader_replaces_callback(self):
         a, b = self.socketpair()
         first = []
@@ -2889,6 +2936,10 @@ class ReaderWriterTestsMixin:
         self.assertTrue(self.loop.remove_reader(a))
         self.run_briefly()
         self.assertNoFdRegistrations()
+        # Once it is no longer registered, a closed file object cannot be
+        # looked up any more
+        with self.assertRaisesRegex(ValueError, "Invalid file descriptor"):
+            self.loop.remove_reader(a)
 
     # The following tests are adapted from GH-141834.
 
