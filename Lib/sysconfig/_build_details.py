@@ -458,10 +458,11 @@ class BuildDetailsV1(SchemaBase, schema=(1, 0)):
         data.platform = sysconfig.get_platform()
         data.implementation = implementation or Implementation.from_data(config_vars, paths, version_info)
 
-        if config_vars['implementation_lower'] == 'python':  # cpython
-            version_info = data.implementation.version
-        else:
-            raise NotImplementedError(f'Unsuported implementation: {config_vars['implementation_lower']}')
+        if not version_info:
+            if config_vars['implementation_lower'] == 'python':  # cpython
+                version_info = data.implementation.version
+            else:
+                raise NotImplementedError(f'Unsuported implementation: {config_vars['implementation_lower']}')
 
         data.language = LanguageV1(
             version=config_vars['VERSION'],
