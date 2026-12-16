@@ -1438,6 +1438,20 @@ class ProcessTestCase(BaseTestCase):
                     if popen.stderr:
                         self.assertTrue(popen.stderr.closed)
 
+    def test_communicate_decode_error_in_stderr_reader_thread(self):
+        # gh-158006: errors from the stderr reader thread must be re-raised.
+        code = r"import sys; sys.stderr.buffer.write(b'ok \xff\n')"
+        args = [sys.executable, '-c', code]
+        cases = (({'stderr': subprocess.PIPE}, 10),
+                 ({'stdout': subprocess.PIPE,
+                   'stderr': subprocess.PIPE}, None))
+        for kwargs, timeout in cases:
+            with self.subTest(**kwargs, timeout=timeout):
+                with subprocess.Popen(args, encoding='utf-8', **kwargs) as popen:
+                    with self.assertRaises(UnicodeDecodeError):
+                        popen.communicate(timeout=timeout)
+                    self.assertTrue(popen.stderr.closed)
+
     def test_no_leaking(self):
         # Make sure we leak no resources
         if not mswindows:
