@@ -3593,9 +3593,6 @@ static PyMethodDef module_functions[] = {
     {"get_tlbc_id", get_tlbc_id, METH_O, NULL},
     {"get_long_lived_total", get_long_lived_total, METH_NOARGS},
 #endif
-#ifdef _Py_TIER2
-    {"uop_symbols_test", _Py_uop_symbols_test, METH_NOARGS},
-#endif
     GH_119213_GETARGS_METHODDEF
     {"get_static_builtin_types", get_static_builtin_types, METH_NOARGS},
     {"identify_type_slot_wrappers", identify_type_slot_wrappers, METH_NOARGS},
