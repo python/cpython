@@ -439,6 +439,7 @@ can be overridden by the local file.
    recent - *count* frames. If *count* is positive, print the most recent
    *count* frames.  An arrow (``>``)
    indicates the current frame, which determines the context of most commands.
+   :pdbcmd:`bt` is an alias for :pdbcmd:`where`.
 
    .. versionchanged:: 3.14
       *count* argument is added.
