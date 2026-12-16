@@ -78,6 +78,11 @@ test_add(PyObject *Py_UNUSED(module), PyObject *args)
 }
 
 
+// Py_ARRAY_LENGTH() must be an integer constant expression, usable in
+// the initializer of an object with static storage duration.
+static const int static_array[] = {2, 5, 7};
+static const size_t static_array_len = Py_ARRAY_LENGTH(static_array);
+
 static PyObject *
 test_macros(PyObject *Py_UNUSED(module), PyObject *Py_UNUSED(args))
 {
@@ -140,6 +145,9 @@ test_macros(PyObject *Py_UNUSED(module), PyObject *Py_UNUSED(args))
 
     // Test Py_ARRAY_LENGTH()
     assert(Py_ARRAY_LENGTH(small_array) == 3);
+    assert(static_array_len == 3);
+    // Use static_array just to avoid warning on unused variable
+    assert(static_array[0] == 2);
 
     Py_RETURN_NONE;
 }
