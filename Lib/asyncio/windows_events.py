@@ -419,11 +419,20 @@ class ProactorEventLoop(proactor_events.BaseProactorEventLoop):
 
         try:
             self._update_fd_poll(fd, state)
-        except BaseException:
+        except BaseException as exc:
             if is_reader:
                 state.reader = old
             else:
                 state.writer = old
+            if (isinstance(exc, OSError)
+                    and exc.winerror == ERROR_INVALID_HANDLE
+                    and (state.reader is not None
+                         or state.writer is not None)):
+                # The socket was closed while its other callbacks were
+                # registered.  Handle them as when re-arming the poll
+                # finds this out, then report the error to the caller.
+                self._close_fd_poll(state)
+                raise
             try:
                 self._update_fd_poll(fd, state)
             except OSError:
