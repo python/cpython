@@ -112,7 +112,7 @@ the :ref:`explicit <explicit-joining>` or :ref:`implicit <implicit-joining>`
 Physical lines
 --------------
 
-A physical line is a sequence of characters terminated by one the following
+A physical line is a sequence of characters terminated by one of the following
 end-of-line sequences:
 
 * the Unix form using ASCII LF (linefeed),
@@ -169,7 +169,7 @@ The recommended forms of an encoding expression are ::
 
    # -*- coding: <encoding-name> -*-
 
-which is recognized also by GNU Emacs, and ::
+which is also recognized by GNU Emacs, and ::
 
    # vim:fileencoding=<encoding-name>
 
@@ -206,9 +206,9 @@ Explicit line joining
 
 Two or more physical lines may be joined into logical lines using backslash
 characters (``\``), as follows: when a physical line ends in a backslash that is
-not part of a string literal or comment, it is joined with the following forming
-a single logical line, deleting the backslash and the following end-of-line
-character.  For example::
+not part of a string literal or comment, it is joined with the following line,
+forming a single logical line, deleting the backslash and the following
+end-of-line character.  For example::
 
    if 1900 < year < 2100 and 1 <= month <= 12 \
       and 1 <= day <= 31 and 0 <= hour < 24 \
@@ -250,7 +250,7 @@ Blank lines
 .. index:: single: blank line
 
 A logical line that contains only spaces, tabs, formfeeds and possibly a
-comment, is ignored (i.e., no :data:`~token.NEWLINE` token is generated).
+comment is ignored (i.e., no :data:`~token.NEWLINE` token is generated).
 During interactive input of statements, handling of a blank line may differ
 depending on the implementation of the read-eval-print loop.
 In the standard interactive interpreter, an entirely blank logical line (that
@@ -683,7 +683,7 @@ These are generally referred to as :dfn:`triple-quoted strings`::
 
 In triple-quoted literals, unescaped quotes are allowed (and are
 retained), except that three unescaped quotes in a row terminate the literal,
-if they are of the same kind (``'`` or ``"``) used at the start::
+if they are of the same kind (``'`` or ``"``) as used at the start::
 
    """This string has "quotes" inside."""
 
@@ -1041,10 +1041,10 @@ f-strings
 
 .. versionadded:: 3.6
 .. versionchanged:: 3.7
-   The :keyword:`await` and :keyword:`async for` can be used in expressions
+   :keyword:`await` and :keyword:`async for` can be used in expressions
    within f-strings.
 .. versionchanged:: 3.8
-   Added the debug specifier (``=``)
+   Added the debug specifier (``=``).
 .. versionchanged:: 3.12
    Many restrictions on expressions within f-strings have been removed.
    Notably, nested strings, comments, and backslashes are now permitted.
@@ -1124,10 +1124,10 @@ Portable Python programs should not use more than 5 levels of nesting.
    CPython does not limit nesting of f-strings.
 
 Replacement expressions can contain newlines in both single-quoted and
-triple-quoted f-strings and they can contain comments.
+triple-quoted f-strings, and they can contain comments.
 Everything that comes after a ``#`` inside a replacement field
 is a comment (even closing braces and quotes).
-This means that replacement fields with comments must be closed in a
+This means that replacement fields with comments must be closed on a
 different line:
 
 .. code-block:: text
@@ -1204,7 +1204,7 @@ that is prefixed with '``t``' or '``T``'.
 These strings follow the same syntax rules as
 :ref:`formatted string literals <f-strings>`.
 For differences in evaluation rules, see the
-:ref:`Standard Library section on t-strings <stdtypes-tstrings>`
+:ref:`Standard Library section on t-strings <stdtypes-tstrings>`.
 
 
 Formal grammar for f-strings
@@ -1492,7 +1492,7 @@ Since these are three separate tokens, whitespace is allowed between them::
    3 + 4.2j
 
 No whitespace is allowed *within* each token.
-In particular, the ``j`` suffix, may not be separated from the number
+In particular, the ``j`` suffix may not be separated from the number
 before it.
 
 The number before the ``j`` has the same syntax as a floating-point literal.
@@ -1506,7 +1506,7 @@ Thus, the following are valid imaginary literals::
    3.14e-10j
    3.14_15_93j
 
-Unlike in a floating-point literal the decimal point can be omitted if the
+Unlike in a floating-point literal, the decimal point can be omitted if the
 imaginary number only has an integer part.
 The number is still evaluated as a floating-point number, not an integer::
 
@@ -1573,12 +1573,12 @@ is also available in the :mod:`!token` module documentation.
 
    Some tokens can serve as either operators or delimiters, depending on usage.
    For example, ``*`` is both the multiplication operator and a delimiter used
-   for sequence unpacking, and ``@`` is both the matrix multiplication and
-   a delimiter that introduces decorators.
+   for sequence unpacking, and ``@`` is both the matrix multiplication
+   operator and a delimiter that introduces decorators.
 
    For some tokens, the distinction is unclear.
    For example, some people consider ``.``, ``(``, and ``)`` to be delimiters, while others
-   see the :py:func:`getattr` operator and the function call operator(s).
+   see them as the :py:func:`getattr` operator and the function call operator(s).
 
    Some of Python's operators, like ``and``, ``or``, and ``not in``, use
    :ref:`keyword <keywords>` tokens rather than "symbols" (operator tokens).
