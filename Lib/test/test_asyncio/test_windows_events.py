@@ -1,3 +1,4 @@
+import msvcrt
 import os
 import signal
 import socket
@@ -410,6 +411,222 @@ class ProactorTests(WindowsEventsTestCase):
 
         self.assertTrue(fut.done())
         self.assertEqual(fut.result(), b'data')
+
+
+class ProactorReadinessTests(WindowsEventsTestCase):
+    # gh-81554: add_reader() and add_writer() on ProactorEventLoop
+
+    def setUp(self):
+        super().setUp()
+        self.loop = asyncio.ProactorEventLoop()
+        self.set_event_loop(self.loop)
+
+    def socketpair(self):
+        a, b = socket.socketpair()
+        self.addCleanup(a.close)
+        self.addCleanup(b.close)
+        a.setblocking(False)
+        b.setblocking(False)
+        return a, b
+
+    def fill_send_buffer(self, sock):
+        try:
+            while True:
+                sock.send(b'x' * 65536)
+        except BlockingIOError:
+            pass
+
+    def drain(self, sock):
+        try:
+            while sock.recv(65536):
+                pass
+        except BlockingIOError:
+            pass
+
+    def run_briefly(self, n=10):
+        for _ in range(n):
+            test_utils.run_briefly(self.loop)
+
+    def test_reader_level_triggered(self):
+        a, b = self.socketpair()
+        calls = []
+        self.loop.add_reader(a, calls.append, None)
+        self.run_briefly()
+        self.assertEqual(calls, [])
+
+        b.send(b'data')
+        test_utils.run_until(self.loop, lambda: calls)
+        # The data was not consumed: the reader keeps being called
+        test_utils.run_until(self.loop, lambda: len(calls) >= 3)
+
+        self.assertTrue(self.loop.remove_reader(a))
+        self.assertFalse(self.loop.remove_reader(a))
+        del calls[:]
+        self.run_briefly()
+        self.assertEqual(calls, [])
+        self.assertEqual(self.loop._fd_polls, {})
+
+    def test_reader_no_spurious_call_after_draining(self):
+        a, b = self.socketpair()
+        received = []
+        spurious = []
+
+        def reader():
+            try:
+                received.append(a.recv(1024))
+            except BlockingIOError:
+                spurious.append(None)
+
+        self.loop.add_reader(a, reader)
+        for i in range(5):
+            b.send(b'%d' % i)
+            test_utils.run_until(self.loop, lambda: len(received) > i)
+            self.run_briefly()
+        self.loop.remove_reader(a)
+        self.assertEqual(b''.join(received), b'01234')
+        self.assertEqual(spurious, [])
+
+    def test_reader_eof(self):
+        a, b = self.socketpair()
+        got = []
+
+        def reader():
+            got.append(a.recv(1024))
+            if not got[-1]:
+                self.loop.remove_reader(a)
+
+        self.loop.add_reader(a, reader)
+        b.send(b'abc')
+        b.close()
+        test_utils.run_until(self.loop, lambda: got and got[-1] == b'')
+        self.assertEqual(b''.join(got), b'abc')
+
+    def test_reader_listening_socket(self):
+        with socket.create_server((socket_helper.HOST, 0)) as server:
+            server.setblocking(False)
+            accepted = []
+
+            def reader():
+                conn, _ = server.accept()
+                accepted.append(conn)
+                self.loop.remove_reader(server)
+
+            self.loop.add_reader(server, reader)
+            with socket.create_connection(server.getsockname()):
+                test_utils.run_until(self.loop, lambda: accepted)
+            accepted[0].close()
+
+    def test_writer(self):
+        a, b = self.socketpair()
+        called = []
+        self.loop.add_writer(b.fileno(), called.append, 1)
+        test_utils.run_until(self.loop, lambda: called)
+        self.assertTrue(self.loop.remove_writer(b.fileno()))
+        self.assertFalse(self.loop.remove_writer(b.fileno()))
+
+    def test_writer_waits_for_buffer_space(self):
+        a, b = self.socketpair()
+        self.fill_send_buffer(b)
+        called = []
+        self.loop.add_writer(b, called.append, None)
+        self.run_briefly()
+        self.assertEqual(called, [])
+
+        self.loop.add_reader(a, self.drain, a)
+        test_utils.run_until(self.loop, lambda: called)
+        self.loop.remove_reader(a)
+        self.loop.remove_writer(b)
+
+    def test_writer_connect(self):
+        with socket.create_server((socket_helper.HOST, 0)) as server:
+            sock = socket.socket()
+            self.addCleanup(sock.close)
+            sock.setblocking(False)
+            try:
+                sock.connect(server.getsockname())
+            except BlockingIOError:
+                pass
+            called = []
+            self.loop.add_writer(sock, called.append, None)
+            test_utils.run_until(self.loop, lambda: called)
+            self.loop.remove_writer(sock)
+            self.assertEqual(sock.getsockopt(socket.SOL_SOCKET,
+                                             socket.SO_ERROR), 0)
+
+    def test_reader_and_writer_same_socket(self):
+        a, b = self.socketpair()
+        self.fill_send_buffer(a)
+        reads = []
+        writes = []
+        self.loop.add_reader(a, reads.append, None)
+        self.loop.add_writer(a, writes.append, None)
+        self.run_briefly()
+        self.assertEqual((reads, writes), ([], []))
+
+        b.send(b'x')
+        test_utils.run_until(self.loop, lambda: reads)
+        self.assertEqual(writes, [])
+
+        # Removing the reader keeps the writer registered
+        self.assertTrue(self.loop.remove_reader(a))
+        self.loop.add_reader(b, self.drain, b)
+        test_utils.run_until(self.loop, lambda: writes)
+        self.assertTrue(self.loop.remove_writer(a))
+        self.assertTrue(self.loop.remove_reader(b))
+        self.assertEqual(self.loop._fd_polls, {})
+
+    def test_add_reader_replaces_callback(self):
+        a, b = self.socketpair()
+        first = []
+        second = []
+        self.loop.add_reader(a, first.append, None)
+        self.loop.add_reader(a, second.append, None)
+        b.send(b'x')
+        test_utils.run_until(self.loop, lambda: second)
+        self.assertEqual(first, [])
+        self.loop.remove_reader(a)
+
+    def test_remove_reader_from_writer_callback(self):
+        a, b = self.socketpair()
+        reads = []
+
+        def writer():
+            self.loop.remove_reader(a)
+            self.loop.remove_writer(a)
+
+        b.send(b'x')
+        self.loop.add_reader(a, reads.append, None)
+        self.loop.add_writer(a, writer)
+        self.run_briefly()
+        self.assertLessEqual(len(reads), 1)
+        self.assertEqual(self.loop._fd_polls, {})
+
+    def test_add_reader_not_a_socket(self):
+        r, w = os.pipe()
+        self.addCleanup(os.close, r)
+        self.addCleanup(os.close, w)
+        handle = msvcrt.get_osfhandle(r)
+        with self.assertRaises(OSError):
+            self.loop.add_reader(handle, lambda: None)
+        self.assertEqual(self.loop._fd_polls, {})
+
+    def test_remove_closed_socket(self):
+        a, b = self.socketpair()
+        self.loop.add_reader(a, lambda: None)
+        a.close()
+        self.assertTrue(self.loop.remove_reader(a))
+        self.run_briefly()
+        self.assertEqual(self.loop._fd_polls, {})
+
+    def test_close_loop_with_pending_poll(self):
+        a, b = self.socketpair()
+        proactor = self.loop._proactor
+        self.loop.add_reader(a, lambda: None)
+        self.loop.add_writer(b, lambda: None)
+        self.run_briefly()
+        self.loop.close()
+        self.assertEqual(proactor._cache, {})
+        self.assertIsNone(proactor._afd_handle)
 
 
 class ProactorPipeObjectSupportTests(unittest.TestCase):

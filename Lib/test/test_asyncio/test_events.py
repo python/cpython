@@ -2715,21 +2715,6 @@ if sys.platform == 'win32':
 
         def create_event_loop(self):
             return asyncio.ProactorEventLoop()
-
-        def test_reader_callback(self):
-            raise unittest.SkipTest("IocpEventLoop does not have add_reader()")
-
-        def test_reader_callback_cancel(self):
-            raise unittest.SkipTest("IocpEventLoop does not have add_reader()")
-
-        def test_writer_callback(self):
-            raise unittest.SkipTest("IocpEventLoop does not have add_writer()")
-
-        def test_writer_callback_cancel(self):
-            raise unittest.SkipTest("IocpEventLoop does not have add_writer()")
-
-        def test_remove_fds_after_closing(self):
-            raise unittest.SkipTest("IocpEventLoop does not have add_reader()")
 else:
     import selectors
 
