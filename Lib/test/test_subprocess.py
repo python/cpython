@@ -1461,13 +1461,11 @@ class ProcessTestCase(BaseTestCase):
         with subprocess.Popen([sys.executable, '-c', code],
                               stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE) as popen:
-            orig_wait = popen.wait
             def wait(timeout=None):
-                popen.wait = orig_wait
                 raise subprocess.TimeoutExpired(popen.args, timeout)
-            popen.wait = wait
             with self.assertRaises(subprocess.TimeoutExpired):
-                popen.communicate(timeout=support.SHORT_TIMEOUT)
+                with support.swap_attr(popen, 'wait', wait):
+                    popen.communicate(timeout=support.SHORT_TIMEOUT)
             self.assertEqual(popen.communicate(), (b'out', b'err'))
 
     def test_no_leaking(self):
