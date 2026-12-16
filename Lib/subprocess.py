@@ -1413,11 +1413,15 @@ class Popen:
             if self.stdin:
                 self._stdin_write(input)
             elif self.stdout:
-                stdout = self.stdout.read()
-                self.stdout.close()
+                try:
+                    stdout = self.stdout.read()
+                finally:
+                    self.stdout.close()
             elif self.stderr:
-                stderr = self.stderr.read()
-                self.stderr.close()
+                try:
+                    stderr = self.stderr.read()
+                finally:
+                    self.stderr.close()
             self.wait()
         else:
             if timeout is not None:
@@ -1863,19 +1867,23 @@ class Popen:
             # Read by chunks instead of a single fh.read(), so that the read
             # can be cancelled and does not wait for the pipe to be closed by
             # all processes which inherited it (gh-87512).
-            handle = msvcrt.get_osfhandle(fh.fileno())
-            while not self._io_cancelled:
-                try:
-                    data = _winapi.ReadFile(handle, 32768)[0]
-                except BrokenPipeError:
-                    break
-                except OSError as exc:
-                    if exc.winerror == _winapi.ERROR_OPERATION_ABORTED:
+            # Other errors are re-raised in the calling thread.
+            try:
+                handle = msvcrt.get_osfhandle(fh.fileno())
+                while not self._io_cancelled:
+                    try:
+                        data = _winapi.ReadFile(handle, 32768)[0]
+                    except BrokenPipeError:
                         break
-                    raise
-                if not data:
-                    break
-                buffer.append(data)
+                    except OSError as exc:
+                        if exc.winerror == _winapi.ERROR_OPERATION_ABORTED:
+                            break
+                        raise
+                    if not data:
+                        break
+                    buffer.append(data)
+            except BaseException as exc:
+                buffer.append(exc)
 
 
         def _writerthread(self, input):
@@ -1940,6 +1948,16 @@ class Popen:
             if self.stderr:
                 stderr = self._stderr_buff
                 self.stderr.close()
+
+            # Re-raise an exception from a reader thread.
+            for buff in (stdout, stderr):
+                if buff and isinstance(buff[-1], BaseException):
+                    exc = buff.pop()
+                    try:
+                        raise exc
+                    finally:
+                        # Break reference cycles.
+                        stdout = stderr = buff = exc = None
 
             # All data exchanged.  Translate lists into strings.
             if stdout is not None:
