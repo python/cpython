@@ -466,14 +466,11 @@ _check_xidata(PyThreadState *tstate, _PyXIData_t *xidata)
     return 0;
 }
 
-// Return 0 on success, or -1 with an exception set on failure.
-// If defer_lookup_error is true and the type is not registered,
-// return 1 without setting an exception.
-
+// Return 0 on success, 1 without an exception if the type is not registered,
+// or -1 with an exception set on failure.
 static int
 _get_xidata(PyThreadState *tstate,
-            PyObject *obj, xidata_fallback_t fallback,
-            bool defer_lookup_error, _PyXIData_t *xidata)
+            PyObject *obj, xidata_fallback_t fallback, _PyXIData_t *xidata)
 {
     PyInterpreterState *interp = tstate->interp;
 
@@ -492,18 +489,8 @@ _get_xidata(PyThreadState *tstate,
     Py_INCREF(obj);
     _PyXIData_getdata_t getdata = lookup_getdata(&ctx, obj);
     if (getdata.basic == NULL && getdata.fallback == NULL) {
-        if (PyErr_Occurred()) {
-            Py_DECREF(obj);
-            return -1;
-        }
         Py_DECREF(obj);
-        if (!_PyErr_Occurred(tstate)) {
-            if (defer_lookup_error) {
-                return 1;
-            }
-            _set_xid_lookup_failure(tstate, obj, NULL, NULL);
-        }
-        return -1;
+        return _PyErr_Occurred(tstate) ? -1 : 1;
     }
     int res = getdata.basic != NULL
         ? getdata.basic(tstate, obj, xidata)
@@ -531,7 +518,12 @@ int
 _PyObject_GetXIDataNoFallback(PyThreadState *tstate,
                               PyObject *obj, _PyXIData_t *xidata)
 {
-    return _get_xidata(tstate, obj, _PyXIDATA_XIDATA_ONLY, false, xidata);
+    int res = _get_xidata(tstate, obj, _PyXIDATA_XIDATA_ONLY, xidata);
+    if (res == 1) {
+        _set_xid_lookup_failure(tstate, obj, NULL, NULL);
+        return -1;
+    }
+    return res;
 }
 
 int
@@ -541,10 +533,10 @@ _PyObject_GetXIData(PyThreadState *tstate,
 {
     switch (fallback) {
         case _PyXIDATA_XIDATA_ONLY:
-            return _get_xidata(tstate, obj, fallback, false, xidata);
+            return _PyObject_GetXIDataNoFallback(tstate, obj, xidata);
         case _PyXIDATA_FULL_FALLBACK:
         {
-            int res = _get_xidata(tstate, obj, fallback, true, xidata);
+            int res = _get_xidata(tstate, obj, fallback, xidata);
             if (res == 0) {
                 return 0;
             }
