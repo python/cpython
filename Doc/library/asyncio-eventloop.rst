@@ -207,7 +207,7 @@ Running and stopping the loop
    .. versionchanged:: 3.12
       Added the *timeout* parameter.
 
-   .. versionchanged:: next
+   .. versionchanged:: 3.16
       Raises :exc:`ValueError` if *timeout* is :data:`~math.nan`.
 
 Scheduling callbacks
@@ -312,7 +312,7 @@ clocks to track time.
       the *delay* could not exceed one day.
       This has been fixed in Python 3.8.
 
-   .. versionchanged:: next
+   .. versionchanged:: 3.16
       Raises :exc:`ValueError` if *delay* is :data:`~math.nan`.
 
 .. method:: loop.call_at(when, callback, *args, context=None)
@@ -341,7 +341,7 @@ clocks to track time.
       the difference between *when* and the current time could not exceed
       one day.  This has been fixed in Python 3.8.
 
-   .. versionchanged:: next
+   .. versionchanged:: 3.16
       Raises :exc:`ValueError` if *when* is :data:`~math.nan`.
 
 .. method:: loop.time()
@@ -594,7 +594,7 @@ Opening network connections
       Raises a ``ValueError`` if ``ssl.check_hostname`` is ``True``
       and ``server_hostname`` is not supplied.
 
-   .. versionchanged:: next
+   .. versionchanged:: 3.16
       Raises :exc:`ValueError` if *happy_eyeballs_delay* is :data:`~math.nan`.
       An *ssl_handshake_timeout* or *ssl_shutdown_timeout* that is not a
       positive number, :data:`~math.nan` included, is rejected when the
@@ -846,7 +846,7 @@ Creating network servers
 
       Added the *ssl_shutdown_timeout* parameter.
 
-   .. versionchanged:: next
+   .. versionchanged:: 3.16
       An *ssl_handshake_timeout* or *ssl_shutdown_timeout* that is not a
       positive number, :data:`~math.nan` included, is rejected when the
       method is called rather than when a client connects.
@@ -1496,7 +1496,7 @@ Executing code in thread or process pools
       *executor* must be an instance of
       :class:`~concurrent.futures.ThreadPoolExecutor`.
 
-   .. versionchanged:: next
+   .. versionchanged:: 3.16
       Passing an :class:`~concurrent.futures.InterpreterPoolExecutor`
       now raises :exc:`TypeError`.
 
