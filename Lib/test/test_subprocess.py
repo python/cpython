@@ -1407,6 +1407,67 @@ class ProcessTestCase(BaseTestCase):
             stdout, stderr = popen.communicate(input='')
             self.assertEqual(stdout, '[{}]'.format(expected))
 
+    def test_communicate_decode_error_in_reader_thread(self):
+        # gh-158006: a decode error raised in a reader thread was lost and
+        # communicate() returned None for that stream.
+        code = r"import sys; sys.stdout.buffer.write(b'ok \xff\n')"
+        args = [sys.executable, '-c', code]
+        for kwargs in ({'stdout': subprocess.PIPE},
+                       {'stdout': subprocess.PIPE, 'timeout': 10},
+                       {'capture_output': True}):
+            with self.subTest(**kwargs):
+                with self.assertRaises(UnicodeDecodeError):
+                    subprocess.run(args, encoding='utf-8', **kwargs)
+
+    def test_communicate_decode_error_closes_pipe(self):
+        # gh-158006: the pipe has to be closed even when reading raises.
+        code = r"import sys; sys.stdout.buffer.write(b'ok \xff\n')"
+        args = [sys.executable, '-c', code]
+        cases = (
+            ({'stdout': subprocess.PIPE}, None),
+            ({'stdout': subprocess.PIPE}, 10),
+            ({'stdout': subprocess.PIPE, 'stderr': subprocess.PIPE}, None),
+        )
+        for kwargs, timeout in cases:
+            with self.subTest(**kwargs, timeout=timeout):
+                with subprocess.Popen(args, encoding='utf-8',
+                                      **kwargs) as popen:
+                    with self.assertRaises(UnicodeDecodeError):
+                        popen.communicate(timeout=timeout)
+                    self.assertTrue(popen.stdout.closed)
+                    if popen.stderr:
+                        self.assertTrue(popen.stderr.closed)
+
+    def test_communicate_decode_error_in_stderr_reader_thread(self):
+        # gh-158006: errors from the stderr reader thread must be re-raised.
+        code = r"import sys; sys.stderr.buffer.write(b'ok \xff\n')"
+        args = [sys.executable, '-c', code]
+        cases = (({'stderr': subprocess.PIPE}, 10),
+                 ({'stdout': subprocess.PIPE,
+                   'stderr': subprocess.PIPE}, None))
+        for kwargs, timeout in cases:
+            with self.subTest(**kwargs, timeout=timeout):
+                with subprocess.Popen(args, encoding='utf-8',
+                                      **kwargs) as popen:
+                    with self.assertRaises(UnicodeDecodeError):
+                        popen.communicate(timeout=timeout)
+                    self.assertTrue(popen.stderr.closed)
+
+    def test_communicate_wait_timeout_keeps_output(self):
+        # gh-158006: the output must not be lost if communicate() times out
+        # in wait() after reading the output and is called again.
+        code = ("import sys; sys.stdout.write('out'); "
+                "sys.stderr.write('err')")
+        with subprocess.Popen([sys.executable, '-c', code],
+                              stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE) as popen:
+            def wait(timeout=None):
+                raise subprocess.TimeoutExpired(popen.args, timeout)
+            with self.assertRaises(subprocess.TimeoutExpired):
+                with support.swap_attr(popen, 'wait', wait):
+                    popen.communicate(timeout=support.SHORT_TIMEOUT)
+            self.assertEqual(popen.communicate(), (b'out', b'err'))
+
     def test_no_leaking(self):
         # Make sure we leak no resources
         if not mswindows:
