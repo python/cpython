@@ -1586,12 +1586,13 @@ class CookieJar:
             # attribute does not match the request host (step 6) before an
             # existing cookie is removed (steps 11-12)
             if self._policy.set_ok(cookie, request):
-                try:
-                    self.clear(domain, path, name)
-                except KeyError:
-                    pass
+                for d in {cookie.domain, cookie.domain.removeprefix(".")}:
+                    try:
+                        self.clear(d, path, name)
+                    except KeyError:
+                        pass
                 _debug("Expiring cookie, domain='%s', path='%s', name='%s'",
-                       domain, path, name)
+                       cookie.domain, path, name)
             return None
 
         return cookie
