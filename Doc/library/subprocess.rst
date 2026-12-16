@@ -490,6 +490,11 @@ functions.
    becomes the display name for the executable in utilities such as
    :program:`ps`.  If ``shell=True``, on POSIX the *executable* argument
    specifies a replacement shell for the default :file:`/bin/sh`.
+   On Windows, it replaces the shell specified by :envvar:`COMSPEC`
+   and is run with the ``/c`` option,
+   so it must accept the same command line as :program:`cmd.exe`.
+   To run a command with a different shell, such as :program:`bash`,
+   pass ``[shell, '-c', command]`` with ``shell=False``.
 
    .. versionchanged:: 3.6
       *executable* parameter accepts a :term:`path-like object` on POSIX.
