@@ -1342,48 +1342,74 @@ class TestRacesDoNotCrash(TestBase):
     @requires_jit_disabled
     @threading_helper.requires_working_threading()
     def test_load_attr_replaced_dict_concurrent_mutation(self):
-        # gh-163746: Specializing LOAD_ATTR on an instance with a replaced
-        # __dict__ while mutating and replacing __dict__ concurrently must not
-        # use-after-free the borrowed managed dict across a blocking lock.
+        # gh-163746: Specializing LOAD_ATTR and STORE_ATTR on an instance with
+        # a replaced __dict__ while mutating and replacing __dict__
+        # concurrently must not use-after-free the borrowed managed dict
+        # across a blocking lock.
         class C:
             a = 1
 
-        for class_attr in (True, False):
-            with self.subTest(class_attr=class_attr):
+        n_readers = 4
+        for in_instance_dict in (False, True):
+            with self.subTest(in_instance_dict=in_instance_dict):
                 obj = C()
-                obj.__dict__ = {"padding": 0} if class_attr else {"a": 1}
-                payload = {f"k{i}": i for i in range(500)}
-                if not class_attr:
+                payload = {f"k{i}": i for i in range(2000)}
+                if in_instance_dict:
                     payload["a"] = 1
+                obj.__dict__ = payload.copy()
+
+                stop = threading.Event()
+                remaining_readers = n_readers
+                lock = threading.Lock()
 
                 def make_reader():
                     # Compile a private code object per thread so concurrent
                     # reset_code() calls do not share a co_names tuple.
-                    local_read = eval("lambda: obj.a", {"obj": obj})
+                    # LOAD_ATTR goes through instance_has_key() first, so
+                    # STORE_ATTR is included to exercise
+                    # specialize_dict_access() directly.
+                    ns = {"obj": obj}
+                    exec(
+                        "def local_access():\n"
+                        "    obj.x = 1\n"
+                        "    return obj.a\n",
+                        ns,
+                    )
+                    local_access = ns["local_access"]
 
                     def reader():
-                        for _ in range(50):
-                            for _ in range(_testinternalcapi.SPECIALIZATION_THRESHOLD):
-                                self.assertEqual(local_read(), 1)
-                            reset_code(local_read)
+                        nonlocal remaining_readers
+                        try:
+                            for _ in range(1500):
+                                for _ in range(_testinternalcapi.SPECIALIZATION_THRESHOLD):
+                                    self.assertEqual(local_access(), 1)
+                                reset_code(local_access)
+                        finally:
+                            with lock:
+                                remaining_readers -= 1
+                                if remaining_readers == 0:
+                                    stop.set()
 
                     return reader
 
                 def mutator():
-                    for _ in range(50):
+                    while not stop.is_set():
                         d = obj.__dict__
-                        d.update(payload)
                         d.clear()
+                        # Drop our reference before allocating a new dict: if
+                        # replacer already swapped obj.__dict__, the freed
+                        # dict is immediately popped from this thread's
+                        # freelist and its ob_mutex is zeroed, turning a
+                        # silent UAF into a crash or lock error.
+                        del d
+                        d = {}
 
                 def replacer():
-                    for i in range(200):
-                        if class_attr:
-                            obj.__dict__ = {"padding": i}
-                        else:
-                            obj.__dict__ = {"padding": i, "a": 1}
+                    while not stop.is_set():
+                        obj.__dict__ = payload.copy()
 
                 threading_helper.run_concurrently(
-                    [make_reader() for _ in range(4)]
+                    [make_reader() for _ in range(n_readers)]
                     + [mutator] * 2
                     + [replacer] * 2
                 )
