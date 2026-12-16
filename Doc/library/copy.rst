@@ -14,13 +14,16 @@ mutable items, a copy is sometimes needed so one can change one copy without
 changing the other. This module provides generic shallow and deep copy
 operations, and a function to create a modified copy of an object.
 
-After an assignment, both names refer to the same list, so a change made
-through one name is visible through the other:
+For example, after assigning a list to a second name, both names refer to
+the same list, so a change made through one name is visible through the
+other:
 
 .. doctest::
 
    >>> colors = ['red', 'green']
    >>> same_list = colors
+   >>> same_list is colors
+   True
    >>> colors.append('blue')
    >>> same_list
    ['red', 'green', 'blue']
@@ -31,6 +34,8 @@ To get a separate list, use :func:`copy.copy`:
 
    >>> import copy
    >>> new_list = copy.copy(colors)
+   >>> new_list is colors
+   False
    >>> colors.append('yellow')
    >>> new_list
    ['red', 'green', 'blue']
@@ -43,6 +48,8 @@ This matters when the items can themselves be changed:
 
    >>> rows = [[1, 2], [3, 4]]
    >>> shallow = copy.copy(rows)
+   >>> shallow[0] is rows[0]
+   True
    >>> rows[0].append('new')
    >>> shallow
    [[1, 2, 'new'], [3, 4]]
@@ -53,6 +60,8 @@ To copy the inner lists as well, use :func:`copy.deepcopy`:
 
    >>> rows = [[1, 2], [3, 4]]
    >>> deep = copy.deepcopy(rows)
+   >>> deep[0] is rows[0]
+   False
    >>> rows[0].append('new')
    >>> deep
    [[1, 2], [3, 4]]
@@ -80,9 +89,9 @@ Functions
    from *changes*.
 
    This function is more limited than :func:`copy` and :func:`deepcopy`.
-   It only supports named tuples created by :func:`~collections.namedtuple`,
-   :mod:`dataclasses`, and other classes which define the
-   :meth:`~object.__replace__` method.
+   It only supports classes which define the :meth:`~object.__replace__`
+   method, including :mod:`dataclasses` and named tuples created by
+   :func:`collections.namedtuple`.
    A :exc:`TypeError` is raised for other objects.
 
    .. doctest::
@@ -152,11 +161,15 @@ returns an instance of the same type.
 Customizing copying
 -------------------
 
+.. currentmodule:: None
+
+
+Implementing shallow and deep copies
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
 .. index::
    single: __copy__() (copy protocol)
    single: __deepcopy__() (copy protocol)
-
-.. currentmodule:: None
 
 In order for a class to define its own copy implementation, it can define
 special methods :meth:`~object.__copy__` and :meth:`~object.__deepcopy__`.
@@ -176,8 +189,8 @@ special methods :meth:`~object.__copy__` and :meth:`~object.__deepcopy__`.
    with the component as first argument and the *memo* dictionary as second argument.
    The *memo* dictionary should be treated as an opaque object.
 
-In this example, a shallow copy of a ``Playlist`` gets its own list of songs,
-and a deep copy shares the ``library`` with the original:
+In the following example, a shallow copy of a ``Playlist`` gets its own list
+of songs, and a deep copy shares the ``library`` with the original:
 
 .. testcode::
 
@@ -207,14 +220,20 @@ and a deep copy shares the ``library`` with the original:
    True
 
 
+Copying with the pickle interfaces
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
 .. index:: pair: module; pickle
 
-A class which defines neither :meth:`~object.__copy__` nor
-:meth:`~object.__deepcopy__` is copied using the same interfaces that
+Shallow copies of objects whose class does not define
+:meth:`~object.__copy__`, and deep copies of objects whose class does not
+define :meth:`~object.__deepcopy__`, are made using the same interfaces that
 control pickling.
+A class which defines only one of the two methods still uses these
+interfaces for the other operation.
 The :mod:`!copy` module first looks for a function registered for the class
 with :func:`copyreg.pickle`, and otherwise calls the object's
-:meth:`~object.__reduce_ex__` method with protocol 4.
+:meth:`~object.__reduce_ex__` method.
 The new object is then created from the returned value, and its state is
 restored with :meth:`~object.__setstate__` if the class defines it.
 A deep copy also deep copies the arguments and state in the returned value.
@@ -223,6 +242,9 @@ This means that the :meth:`~object.__getnewargs_ex__`,
 customize both pickling and copying.
 See the description of module :mod:`pickle` for information on these methods.
 
+
+Supporting ``copy.replace()``
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 .. index::
    single: __replace__() (replace protocol)
@@ -239,7 +261,7 @@ it can define the special method :meth:`~object.__replace__`.
 
    .. versionadded:: 3.13
 
-In this example, ``copy.replace()`` works for instances of ``Point``:
+In the following example, ``copy.replace()`` works for instances of ``Point``:
 
 .. testcode::
 
