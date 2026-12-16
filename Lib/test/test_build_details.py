@@ -297,9 +297,6 @@ class BuildDetailsRelativePathsTests(unittest.TestCase):
 
 def generate_data(**config_vars):
     """Generate build-details data with overridden config vars."""
-    # On iOS and friends, the the headers aren't available in the
-    # emulator, so we can't build VersionInfo from patchlevel.h
-    host_name = os.environ.get('_PYTHON_HOST_PLATFORM', '').split('-')[0]
     data = build_details.BuildDetails.from_data(
         platform=sysconfig.get_platform(),
         config_vars=sysconfig.get_config_vars() | config_vars,
@@ -308,9 +305,9 @@ def generate_data(**config_vars):
         # emulator, so we can't build VersionInfo from patchlevel.h.
         version_info=(
             build_details.VersionInfo.from_object(sys.version_info)
-            if host_name in ('ios', 'tvos', 'watchos', 'visionos')
+            if sys.platform in ('ios', 'tvos', 'watchos', 'visionos')
             else None
-        )
+        ),
     ).as_json()
     return json.loads(data)
 
