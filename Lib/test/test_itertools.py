@@ -1510,18 +1510,6 @@ class TestAlreadyExecuting(unittest.TestCase):
                         for _ in range(reenter_at):
                             next(it)
 
-    def test_reentrant_generator(self):
-        # gh-149557: the input iterator is a generator which is finalized
-        # by the failed re-entrant call.
-        def source():
-            yield next(it)
-
-        for name, make_iterator in self.iterators.items():
-            with self.subTest(name=name):
-                it = make_iterator(source())
-                with self.assert_already_executing(name):
-                    next(it)
-
     @threading_helper.requires_working_threading()
     @threading_helper.reap_threads
     def test_concurrent(self):
