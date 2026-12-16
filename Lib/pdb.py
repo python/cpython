@@ -2402,7 +2402,7 @@ class Pdb(bdb.Bdb, cmd.Cmd):
     do_l = do_list
 
     def do_longlist(self, arg):
-        """ll | longlist
+        """longlist | ll
 
         List the whole source code for the current function or frame.
         """
