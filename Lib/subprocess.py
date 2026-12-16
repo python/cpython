@@ -1908,18 +1908,21 @@ class Popen:
                 stderr = self._stderr_buff
                 self.stderr.close()
 
-            # All data exchanged.  Translate lists into strings.
-            stdout = stdout.pop() if stdout else None
-            stderr = stderr.pop() if stderr else None
+            # Re-raise an exception from a reader thread.  Remove all
+            # exceptions from the buffers to break reference cycles.
+            errors = [buff.pop() for buff in (stdout, stderr)
+                      if buff and isinstance(buff[-1], BaseException)]
+            if errors:
+                try:
+                    raise errors[0]
+                finally:
+                    errors = None
 
-            # Re-raise an exception from a reader thread.
-            for value in (stdout, stderr):
-                if isinstance(value, BaseException):
-                    try:
-                        raise value
-                    finally:
-                        # Break reference cycles.
-                        stdout = stderr = value = None
+            # All data exchanged.  Translate lists into strings.
+            # Keep the output in the buffers, since communicate() can still
+            # time out in wait() and be called again.
+            stdout = stdout[0] if stdout else None
+            stderr = stderr[0] if stderr else None
 
             return (stdout, stderr)
 
