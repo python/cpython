@@ -301,6 +301,13 @@ def generate_data(**config_vars):
         platform=sysconfig.get_platform(),
         config_vars=sysconfig.get_config_vars() | config_vars,
         paths=sysconfig.get_paths(),
+        # On iOS and friends, the the headers aren't available in the
+        # emulator, so we can't build VersionInfo from patchlevel.h.
+        version_info=(
+            build_details.VersionInfo.from_object(sys.version_info)
+            if host_name in ('ios', 'tvos', 'watchos', 'visionos')
+            else None
+        )
     ).as_json()
     return json.loads(data)
 
