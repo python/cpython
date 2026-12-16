@@ -98,16 +98,24 @@ WIN32 is still required for the locale module.
 #endif
 
 /* Define to 1 when compiling for experimental free-threaded builds */
-#ifdef Py_GIL_DISABLED
+#if defined(Py_GIL_DISABLED) && Py_GIL_DISABLED == 0
 /* We undefine if it was set to zero because all later checks are #ifdef.
  * Note that non-Windows builds do not do this, and so every effort should
  * be made to avoid defining the variable at all when not desired. However,
  * sysconfig.get_config_var always returns a 1 or a 0, and so it seems likely
  * that a build backend will define it with the value.
  */
-#if Py_GIL_DISABLED == 0
 #undef Py_GIL_DISABLED
 #endif
+
+/* Instruction set targeted by the compiler. ARM64EC targets ARM64 even
+ * though it also defines _M_X64 for ABI compatibility. */
+#if defined(_M_ARM64) || defined(_M_ARM64EC)
+#  define _Py_M_ARM64 1
+#elif defined(_M_X64)
+#  define _Py_M_X64 1
+#elif defined(_M_IX86)
+#  define _Py_M_X86 1
 #endif
 
 /* Compiler specific defines */
@@ -161,7 +169,16 @@ WIN32 is still required for the locale module.
  * other archs and clang-cl/ICC: 0
  */
 #ifdef MS_WIN64
-#if defined(_M_X64) || defined(_M_AMD64)
+#if defined(_M_ARM64EC)
+#if defined(__clang__)
+#define _Py_COMPILER _Py_CLANG_COMPILER("64 bit (ARM64EC)")
+#else
+#define _Py_COMPILER _Py_PASTE_VERSION("64 bit (ARM64EC)")
+#endif
+#define PY_SUPPORT_TIER 0
+#define PYD_PLATFORM_TAG "win_arm64ec"
+#define PYD_COMPATIBLE_PLATFORM_TAG "win_amd64"
+#elif defined(_M_X64) || defined(_M_AMD64)
 #if defined(__clang__)
 #define _Py_COMPILER _Py_CLANG_COMPILER("64 bit (AMD64)")
 #define PY_SUPPORT_TIER 0
@@ -506,8 +523,7 @@ Py_NO_ENABLE_SHARED to find out.  Also support MS_NO_COREDLL for b/w compat */
 /* Define if you have the putenv function.  */
 #define HAVE_PUTENV
 
-/* Define if  you can safely include both <sys/select.h> and <sys/time.h>
-   (which you can't on SCO ODT 3.0). */
+/* Define if  you can safely include both <sys/select.h> and <sys/time.h> */
 /* #undef SYS_SELECT_WITH_SYS_TIME */
 
 /* Define if you want build the _decimal module using a coroutine-local rather

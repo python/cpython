@@ -1010,7 +1010,9 @@ class ProgramsTestCase(BaseTestCase):
         # Tools\buildbot\test.bat
         script = os.path.join(ROOT_DIR, 'Tools', 'buildbot', 'test.bat')
         test_args = ['--testdir=%s' % self.tmptestdir]
-        if platform.machine() == 'ARM64':
+        if sysconfig.get_platform() == 'win-arm64ec':
+            test_args.append('-arm64ec')
+        elif platform.machine() == 'ARM64':
             test_args.append('-arm64') # ARM 64-bit build
         elif platform.machine() == 'ARM':
             test_args.append('-arm32')   # 32-bit ARM build
@@ -1029,7 +1031,9 @@ class ProgramsTestCase(BaseTestCase):
         if not os.path.isfile(script):
             self.skipTest(f'File "{script}" does not exist')
         rt_args = ["-q"]             # Quick, don't run tests twice
-        if platform.machine() == 'ARM64':
+        if sysconfig.get_platform() == 'win-arm64ec':
+            rt_args.append('-arm64ec')
+        elif platform.machine() == 'ARM64':
             rt_args.append('-arm64') # ARM 64-bit build
         elif platform.machine() == 'ARM':
             rt_args.append('-arm32')   # 32-bit ARM build
@@ -2980,6 +2984,21 @@ class TestUtils(unittest.TestCase):
                          'a\n\tb')
         self.assertEqual(sanitize_xml('valid t\xe9xt \u20ac'),
                          'valid t\xe9xt \u20ac')
+
+    def test_cleanup_test_name(self):
+        cleanup_test_name = utils.cleanup_test_name
+
+        # Strip "test." prefix
+        self.assertEqual(cleanup_test_name('test.test_asyncio.test_graph'),
+                         'test_asyncio.test_graph')
+        self.assertEqual(cleanup_test_name('test.test_multiprocessing_spawn.test_manager'),
+                         'test_multiprocessing_spawn.test_manager')
+
+        # No change
+        self.assertEqual(cleanup_test_name('test_cmath'),
+                         'test_cmath')
+        self.assertEqual(cleanup_test_name('test_asyncio.test_graph'),
+                         'test_asyncio.test_graph')
 
 
 class GitHubActionsReporterTestCase(unittest.TestCase):

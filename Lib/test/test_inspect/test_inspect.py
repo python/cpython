@@ -36,6 +36,7 @@ try:
 except ImportError:
     ThreadPoolExecutor = None
 
+from test import support
 from test.support import cpython_only, import_helper
 from test.support import MISSING_C_DOCSTRINGS, ALWAYS_EQ
 from test.support import run_no_yield_async_fn, EqualToForwardRef
@@ -43,7 +44,6 @@ from test.support.import_helper import DirsOnSysPath, ready_to_import
 from test.support.os_helper import TESTFN, TESTFN_UNDECODABLE, temp_cwd
 from test.support.script_helper import assert_python_ok, assert_python_failure, kill_python
 from test.support import has_subprocess_support
-from test import support
 
 from test.test_inspect import inspect_fodder as mod
 from test.test_inspect import inspect_fodder2 as mod2
@@ -6027,6 +6027,32 @@ class TestSignatureBind(unittest.TestCase):
         ):
             self.call(without_var_kwargs, c_po=33, d_po=44)
 
+    def test_signature_bind_omitted_positional_only(self):
+        def f(x=0, y=1, /, **options):
+            return x, y, options
+
+        bound = inspect.signature(f).bind(y=2)
+        self.assertEqual(bound.args, ())
+        self.assertEqual(bound.kwargs, {'y': 2})
+        bound.apply_defaults()
+        self.assertEqual(f(*bound.args, **bound.kwargs), f(y=2))
+
+        bound = inspect.signature(f).bind(3, 4, y=5)
+        self.assertEqual(bound.args, (3, 4))
+        self.assertEqual(bound.kwargs, {'y': 5})
+
+        def g(x=0, y=1, /):
+            pass
+
+        with self.assertRaises(TypeError):
+            inspect.signature(g).bind(y=2)
+
+        def h(x, /, **options):
+            pass
+
+        bound = inspect.signature(h).bind_partial(x=2)
+        self.assertEqual(bound.arguments, {'options': {'x': 2}})
+
     def test_signature_bind_with_self_arg(self):
         # Issue #17071: one of the parameters is named "self
         def test(a, self, b):
@@ -7054,6 +7080,13 @@ class TestRepl(unittest.TestCase):
 
         expected = "The source is: <<<def f():\n    print(0)\n    return 1 + 2\n>>>"
         self.assertIn(expected, output)
+
+
+class TestModule(unittest.TestCase):
+    def test_deprecated_module_attributes(self):
+        support.check_deprecated_module_attributes(
+            self, inspect, "__author__", remove=(3, 20),
+        )
 
 
 if __name__ == "__main__":

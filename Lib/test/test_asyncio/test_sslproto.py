@@ -71,6 +71,22 @@ class SslProtoHandshakeTests(test_utils.TestCase):
             sslproto.SSLProtocol(self.loop, app_proto, sslcontext, waiter,
                                  ssl_handshake_timeout=-10)
 
+    def test_handshake_timeout_nan(self):
+        sslcontext = test_utils.dummy_ssl_context()
+        app_proto = mock.Mock()
+        waiter = mock.Mock()
+        with self.assertRaisesRegex(ValueError, 'a positive number'):
+            sslproto.SSLProtocol(self.loop, app_proto, sslcontext, waiter,
+                                 ssl_handshake_timeout=float('nan'))
+
+    def test_shutdown_timeout_nan(self):
+        sslcontext = test_utils.dummy_ssl_context()
+        app_proto = mock.Mock()
+        waiter = mock.Mock()
+        with self.assertRaisesRegex(ValueError, 'a positive number'):
+            sslproto.SSLProtocol(self.loop, app_proto, sslcontext, waiter,
+                                 ssl_shutdown_timeout=float('nan'))
+
     def test_check_hostname_accepts_server_hostname(self):
         # Supplying a server_hostname succeeds with check_hostname enabled.
         sslcontext = test_utils.simple_client_sslcontext(disable_verify=False)
@@ -288,6 +304,66 @@ class SslProtoHandshakeTests(test_utils.TestCase):
 
         # should not raise
         self.assertIsNone(transp.write(b'data'))
+
+    def test_transport_usable_after_connection_lost_and_close(self):
+        # connection_lost() marks the app transport closed, so the
+        # application's own close() afterwards (often made from its
+        # protocol's connection_lost()) must not be taken as a second
+        # close() that leaves the transport without its SSL protocol.
+        ssl_proto = self.ssl_protocol()
+        self.connection_made(ssl_proto)
+        transp = ssl_proto._app_transport
+        ssl_proto.connection_lost(None)
+        transp.close()
+
+        # should not raise, as after closing a live connection
+        self.assertIsNone(transp.write(b'data'))
+        self.assertEqual(transp.get_write_buffer_size(), 0)
+        new_proto = asyncio.Protocol()
+        transp.set_protocol(new_proto)  # as loop.sendfile()'s fallback does
+        self.assertIs(transp.get_protocol(), new_proto)
+        transp.abort()
+        self.assertTrue(transp.is_closing())
+
+    def test_pause_reading_if_ssl_replies_are_not_read(self):
+        # Output which OpenSSL produces on its own while reading (alerts,
+        # KeyUpdate, ...) must not pile up if the peer does not read it.
+        ssl_proto = self.ssl_protocol()
+        transport = self.connection_made(ssl_proto, do_handshake=mock.Mock())
+        reply = b'x' * (ssl_proto._incoming_high_water // 2)
+
+        def read(*args):
+            ssl_proto._outgoing.write(reply)
+            raise ssl.SSLWantReadError
+        ssl_proto._sslobj.read.side_effect = read
+
+        ssl_proto.pause_writing()
+        ssl_proto.buffer_updated(0)
+        transport.pause_reading.assert_not_called()
+        ssl_proto.buffer_updated(0)
+        transport.pause_reading.assert_called_once_with()
+        transport.resume_reading.assert_not_called()
+        transport.write.assert_not_called()
+
+        ssl_proto.resume_writing()
+        transport.write.assert_called_once_with(reply * 2)
+        transport.resume_reading.assert_called_once_with()
+
+    def test_no_pause_reading_if_app_data_is_not_read(self):
+        # Peers which both write a lot before they read must not deadlock.
+        ssl_proto = self.ssl_protocol()
+        transport = self.connection_made(ssl_proto, do_handshake=mock.Mock())
+        ssl_proto._sslobj.write.side_effect = ssl_proto._outgoing.write
+        data = b'x' * ssl_proto._incoming_high_water
+
+        ssl_proto.pause_writing()
+        ssl_proto._app_transport.write(data)
+        ssl_proto.buffer_updated(0)
+        transport.pause_reading.assert_not_called()
+
+        ssl_proto.resume_writing()
+        transport.write.assert_called_once_with(data)
+        transport.resume_reading.assert_not_called()
 
 
 ##############################################################################
@@ -652,8 +728,7 @@ class BaseStartTLS(func_tests.FunctionalTestCaseMixin):
             with self.assertRaises(expected_exc):
                 await writer.start_tls(client_context, **kwargs)
             writer.close()
-            with self.assertRaises(expected_exc):
-                await writer.wait_closed()
+            await writer.wait_closed()
 
         with self.tcp_server(serve, timeout=self.TIMEOUT) as srv:
             self.loop.run_until_complete(
@@ -1099,7 +1174,15 @@ class BaseStartTLS(func_tests.FunctionalTestCaseMixin):
                 orig_sock.send(b'please corrupt the SSL connection')
                 # the client now closes the connection; although its
                 # TLS shutdown fails on the corrupted record, it must
-                # still send close_notify, completing our unwrap()
+                # still send close_notify, on which recv() returns b''.
+                # Wait for it before sending ours: unwrap() right away
+                # would send close_notify to a peer that is about to
+                # close its socket, which turns that close into a TCP
+                # reset, and on Windows a reset discards the client's
+                # close_notify that is still unread (gh-158646).
+                sock.recv(1)
+                # recv() also returns b'' on a ragged EOF, i.e. without
+                # close_notify, but then unwrap() fails with an SSLError.
                 sock.unwrap()
             except ssl.SSLError as exc:
                 server_err = exc

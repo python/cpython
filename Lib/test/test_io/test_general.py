@@ -21,10 +21,9 @@ from test.support import (
     import_helper, is_apple, os_helper, threading_helper, warnings_helper,
 )
 from test.support.os_helper import FakePath
-from .utils import byteslike, CTestCase, PyTestCase
+from .utils import byteslike, CTestCase
 
 import io  # C implementation of io
-import _pyio as pyio # Python implementation of io
 
 
 class IOTest:
@@ -713,15 +712,18 @@ class IOTest:
     def test_buffered_readinto_mixin(self):
         # Test the implementation provided by BufferedIOBase
         class Stream(self.BufferedIOBase):
+            def __init__(self, data):
+                self.data = data
             def read(self, size):
-                return b"12345"
+                return self.data
             read1 = read
-        stream = Stream()
         for method in ("readinto", "readinto1"):
             with self.subTest(method):
                 buffer = byteslike(5)
-                self.assertEqual(getattr(stream, method)(buffer), 5)
+                self.assertEqual(getattr(Stream(b"12345"), method)(buffer), 5)
                 self.assertEqual(bytes(buffer), b"12345")
+                # Non-blocking stream with no data
+                self.assertIsNone(getattr(Stream(None), method)(buffer))
 
     def test_fspath_support(self):
         def check_path_succeeds(path):
@@ -895,6 +897,41 @@ class TestIOCTypes(unittest.TestCase):
                 with self.assertRaisesRegex(TypeError, "immutable"):
                     tp.foo = "bar"
 
+    def test_managed_dict(self):
+        # The _io types use Py_TPFLAGS_MANAGED_DICT: there is no explicit
+        # dict slot and instance attributes are stored as inline values.
+        _testinternalcapi = import_helper.import_module("_testinternalcapi")
+        _io = self._io
+        no_dict = {_io.IncrementalNewlineDecoder, _io._BytesIOBuffer}
+        for tp in self.types:
+            with self.subTest(tp=tp):
+                if tp in no_dict:
+                    self.assertEqual(tp.__dictoffset__, 0)
+                else:
+                    self.assertEqual(tp.__dictoffset__, -1)
+
+        # Use fresh subclasses: each class has its own shared keys, which
+        # may already be exhausted on the base types by earlier tests.
+        class BytesIO(_io.BytesIO): pass
+        class StringIO(_io.StringIO): pass
+        class BufferedReader(_io.BufferedReader): pass
+        class TextIOWrapper(_io.TextIOWrapper): pass
+        class RawIO(_io._RawIOBase):
+            def __init__(self):
+                self.attr = 1
+        instances = [
+            BytesIO(b"data"),
+            StringIO("data"),
+            BufferedReader(_io.BytesIO(b"data")),
+            TextIOWrapper(_io.BytesIO()),
+            RawIO(),
+        ]
+        for obj in instances:
+            with self.subTest(obj=type(obj).__name__):
+                obj.attr = 1
+                self.assertTrue(_testinternalcapi.has_inline_values(obj))
+                self.assertEqual(obj.__dict__["attr"], 1)
+
     def test_class_hierarchy(self):
         def check_subs(types, base):
             for tp in types:
@@ -968,24 +1005,6 @@ class TestIOCTypes(unittest.TestCase):
 
         obj.__setstate__(('', '', 0, {}))
         self.assertEqual(obj.getvalue(), '')
-
-class PyIOTest(IOTest, PyTestCase):
-    pass
-
-
-@support.cpython_only
-class APIMismatchTest(unittest.TestCase):
-
-    def test_RawIOBase_io_in_pyio_match(self):
-        """Test that pyio RawIOBase class has all c RawIOBase methods"""
-        mismatch = support.detect_api_mismatch(pyio.RawIOBase, io.RawIOBase,
-                                               ignore=('__weakref__', '__static_attributes__'))
-        self.assertEqual(mismatch, set(), msg='Python RawIOBase does not have all C RawIOBase methods')
-
-    def test_RawIOBase_pyio_in_io_match(self):
-        """Test that c RawIOBase class has all pyio RawIOBase methods"""
-        mismatch = support.detect_api_mismatch(io.RawIOBase, pyio.RawIOBase)
-        self.assertEqual(mismatch, set(), msg='C RawIOBase does not have all Python RawIOBase methods')
 
 
 # XXX Tests for open()
@@ -1451,12 +1470,6 @@ class CMiscIOTest(MiscIOTest, CTestCase):
         self.check_daemon_threads_shutdown_deadlock('stderr')
 
 
-class PyMiscIOTest(MiscIOTest, PyTestCase):
-    name_of_module = "_pyio", "io"
-    extra_exported = "BlockingIOError", "open_code",
-    not_exported = "valid_seek_flags",
-
-
 class ProtocolsTest(unittest.TestCase):
     class MyReader:
         def read(self, sz=-1):
@@ -1473,6 +1486,13 @@ class ProtocolsTest(unittest.TestCase):
     def test_writer_subclass(self):
         self.assertIsSubclass(self.MyWriter, io.Writer)
         self.assertNotIsSubclass(str, io.Writer)
+
+
+class TestModule(unittest.TestCase):
+    def test_deprecated_module_attributes(self):
+        support.check_deprecated_module_attributes(
+            self, io, "__author__", remove=(3, 20),
+        )
 
 
 if __name__ == "__main__":
