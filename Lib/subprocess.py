@@ -1882,6 +1882,7 @@ class Popen:
                     if not data:
                         break
                     buffer.append(data)
+                buffer[:] = [b''.join(buffer)]
             except BaseException as exc:
                 buffer.append(exc)
 
@@ -1949,21 +1950,18 @@ class Popen:
                 stderr = self._stderr_buff
                 self.stderr.close()
 
+            # All data exchanged.  Translate lists into strings.
+            stdout = stdout.pop() if stdout else None
+            stderr = stderr.pop() if stderr else None
+
             # Re-raise an exception from a reader thread.
-            for buff in (stdout, stderr):
-                if buff and isinstance(buff[-1], BaseException):
-                    exc = buff.pop()
+            for value in (stdout, stderr):
+                if isinstance(value, BaseException):
                     try:
-                        raise exc
+                        raise value
                     finally:
                         # Break reference cycles.
-                        stdout = stderr = buff = exc = None
-
-            # All data exchanged.  Translate lists into strings.
-            if stdout is not None:
-                stdout = b''.join(stdout)
-            if stderr is not None:
-                stderr = b''.join(stderr)
+                        stdout = stderr = value = None
 
             # Translate newlines, if requested.
             # This also turns bytes into strings.
