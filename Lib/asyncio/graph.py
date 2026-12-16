@@ -51,7 +51,7 @@ def _build_graph_for_future(
 
     coro = None
     if get_coro := getattr(future, 'get_coro', None):
-        coro = get_coro() if limit != 0 and not future.done() else None
+        coro = get_coro() if limit != 0 else None
 
     st: list[FrameCallGraphEntry] = []
     awaited_by: list[FutureCallGraph] = []
@@ -71,8 +71,8 @@ def _build_graph_for_future(
             if coro.gi_frame is not None:
                 st.append(FrameCallGraphEntry(coro.gi_frame))
             coro = coro.gi_yieldfrom
-        elif hasattr(coro, 'aga_gen'):
-            # An asend()/athrow() awaitable: step over it to its generator
+        elif getattr(coro, '_aga_active', False):
+            # Only follow the generator while this awaitable is driving it.
             coro = coro.aga_gen
         else:
             break

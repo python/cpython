@@ -2194,6 +2194,19 @@ async_gen_asend_finalize(PyObject *self)
     }
 }
 
+static PyObject *
+async_gen_asend_get_active(PyObject *self, void *Py_UNUSED(ignored))
+{
+    PyAsyncGenASend *o = _PyAsyncGenASend_CAST(self);
+    int8_t state = FT_ATOMIC_LOAD_INT8_RELAXED(o->ags_state);
+    return PyBool_FromLong(state == AWAITABLE_STATE_ITER);
+}
+
+static PyGetSetDef async_gen_asend_getsetlist[] = {
+    {"_aga_active", async_gen_asend_get_active, NULL, NULL},
+    {NULL}
+};
+
 static PyMemberDef async_gen_asend_memberlist[] = {
     {"aga_gen", Py_T_OBJECT_EX, offsetof(PyAsyncGenASend, ags_gen), Py_READONLY},
     {NULL}      /* Sentinel */
@@ -2244,7 +2257,7 @@ PyTypeObject _PyAsyncGenASend_Type = {
     async_gen_asend_iternext,                   /* tp_iternext */
     async_gen_asend_methods,                    /* tp_methods */
     async_gen_asend_memberlist,                 /* tp_members */
-    0,                                          /* tp_getset */
+    async_gen_asend_getsetlist,                 /* tp_getset */
     0,                                          /* tp_base */
     0,                                          /* tp_dict */
     0,                                          /* tp_descr_get */
@@ -2662,6 +2675,19 @@ async_gen_athrow_finalize(PyObject *op)
     }
 }
 
+static PyObject *
+async_gen_athrow_get_active(PyObject *self, void *Py_UNUSED(ignored))
+{
+    PyAsyncGenAThrow *o = _PyAsyncGenAThrow_CAST(self);
+    int8_t state = FT_ATOMIC_LOAD_INT8_RELAXED(o->agt_state);
+    return PyBool_FromLong(state == AWAITABLE_STATE_ITER);
+}
+
+static PyGetSetDef async_gen_athrow_getsetlist[] = {
+    {"_aga_active", async_gen_athrow_get_active, NULL, NULL},
+    {NULL}
+};
+
 static PyMemberDef async_gen_athrow_memberlist[] = {
     {"aga_gen", Py_T_OBJECT_EX, offsetof(PyAsyncGenAThrow, agt_gen), Py_READONLY},
     {NULL}      /* Sentinel */
@@ -2715,7 +2741,7 @@ PyTypeObject _PyAsyncGenAThrow_Type = {
     async_gen_athrow_iternext,                  /* tp_iternext */
     async_gen_athrow_methods,                   /* tp_methods */
     async_gen_athrow_memberlist,                /* tp_members */
-    0,                                          /* tp_getset */
+    async_gen_athrow_getsetlist,                /* tp_getset */
     0,                                          /* tp_base */
     0,                                          /* tp_dict */
     0,                                          /* tp_descr_get */
