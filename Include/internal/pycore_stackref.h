@@ -721,6 +721,10 @@ static inline void
 PyStackRef_XCLOSE(_PyStackRef ref)
 {
     assert(ref.bits != 0);
+    // Hint for GCC -Wstringop-overflow (free-threaded build), bits is never 0.
+    if (ref.bits == 0) {
+        Py_UNREACHABLE();
+    }
     if (PyStackRef_RefcountOnObject(ref)) {
         assert(!PyStackRef_IsNull(ref));
         Py_DECREF_MORTAL(BITS_TO_PTR(ref));
