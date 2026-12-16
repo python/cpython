@@ -444,8 +444,6 @@ void
 PyFunction_SetVectorcall(PyFunctionObject *func, vectorcallfunc vectorcall)
 {
     assert(func != NULL);
-    PyInterpreterState *interp = _PyInterpreterState_GET();
-
     FT_ATOMIC_STORE_PTR_RELEASE(func->vectorcall, vectorcall);
 #ifdef Py_GIL_DISABLED
     // As documented functions using PyFunction_SetVectorcall shouldn't be
@@ -453,6 +451,7 @@ PyFunction_SetVectorcall(PyFunctionObject *func, vectorcallfunc vectorcall)
     // race with the update but it will be seen eventually.
     FT_ATOMIC_STORE_UINT32_RELEASE(func->func_version, FUNC_VERSION_UNSET);
 #else
+    PyInterpreterState *interp = _PyInterpreterState_GET();
     func_clear_version(interp, func);
 #endif
 }
