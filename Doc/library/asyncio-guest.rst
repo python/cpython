@@ -100,7 +100,7 @@ example that embeds asyncio inside ``tkinter.mainloop()`` using
    This wakes the I/O thread from its selector wait so cancellation is
    processed promptly.
 
-   .. versionadded:: 3.16
+   .. versionadded:: next
 
 .. _asyncio-guest-lifecycle:
 

@@ -2,8 +2,9 @@
 """Minimal demo: asyncio running as a guest inside Tkinter's mainloop.
 
 A progress bar counts from 0 to MAX_COUNT using ``asyncio.sleep()``.
-The Tk GUI stays fully responsive throughout.  Closing the window or
-pressing the Cancel button cancels the async task cleanly.
+The Tk GUI stays fully responsive throughout.  Closing the window,
+pressing the Cancel button or pressing Ctrl+C cancels the async task
+cleanly.
 
 Usage::
 
@@ -12,6 +13,7 @@ Usage::
 
 import asyncio
 import collections
+import signal
 import tkinter as tk
 import tkinter.ttk as ttk
 import traceback
@@ -128,11 +130,19 @@ def main():
 
     host = TkHost(root)
 
-    asyncio.start_guest_run(
+    task = asyncio.start_guest_run(
         count, progress, root,
         run_sync_soon_threadsafe=host.run_sync_soon_threadsafe,
         done_callback=host.done_callback,
     )
+    loop = task.get_loop()
+
+    # Unlike asyncio.run(), guest mode leaves Ctrl+C to the host.  By default
+    # it raises KeyboardInterrupt, which could interrupt asyncio's internals.
+    def on_sigint(signum, frame):
+        loop.call_soon_threadsafe(task.cancel)
+
+    signal.signal(signal.SIGINT, on_sigint)
 
     root.mainloop()
 
