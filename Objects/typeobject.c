@@ -4367,6 +4367,8 @@ type_new_slots(type_new_ctx *ctx, PyObject *dict)
         if (ctx->may_add_weak && ctx->base->tp_itemsize == 0) {
             ctx->add_weak++;
         }
+        /* Secondary bases may provide weakrefs */
+        type_new_slots_bases(ctx);
     }
     else {
         /* Have slots */
@@ -9058,7 +9060,25 @@ inherit_slots(PyTypeObject *type, PyTypeObject *base)
             type_add_flags(type, Py_TPFLAGS_METHOD_DESCRIPTOR);
         }
         COPYSLOT(tp_descr_set);
-        COPYSLOT(tp_dictoffset);
+        /* Inherit __dict__ and __weakref__ from any base.  A classic
+           offset takes precedence over a managed one.  The flags for
+           the managed ones are set in type_ready_preheader(). */
+        if (base->tp_dictoffset != 0
+            && !(type->tp_flags & Py_TPFLAGS_MANAGED_DICT)
+            && (type->tp_dictoffset == 0
+                || (type->tp_dictoffset == -1
+                    && base->tp_dictoffset != -1)))
+        {
+            type->tp_dictoffset = base->tp_dictoffset;
+        }
+        if (base->tp_weaklistoffset != 0
+            && !(type->tp_flags & Py_TPFLAGS_MANAGED_WEAKREF)
+            && (type->tp_weaklistoffset == 0
+                || (type->tp_weaklistoffset == MANAGED_WEAKREF_OFFSET
+                    && base->tp_weaklistoffset != MANAGED_WEAKREF_OFFSET)))
+        {
+            type->tp_weaklistoffset = base->tp_weaklistoffset;
+        }
         COPYSLOT(tp_init);
         COPYSLOT(tp_alloc);
         COPYSLOT(tp_is_gc);
@@ -9271,9 +9291,58 @@ type_ready_fill_dict(PyTypeObject *type)
     return 0;
 }
 
+/* Set the flags for a managed __dict__ or __weakref__ inherited
+   from a base other than the best base in inherit_slots().
+   This is only possible if the type uses the generic slots. */
+static int
+type_ready_inherit_preheader(PyTypeObject *type)
+{
+    int add_dict = (type->tp_dictoffset == -1
+                    && !(type->tp_flags & Py_TPFLAGS_MANAGED_DICT));
+    int add_weak = (type->tp_weaklistoffset == MANAGED_WEAKREF_OFFSET
+                    && !(type->tp_flags & Py_TPFLAGS_MANAGED_WEAKREF));
+    if (!add_dict && !add_weak) {
+        return 0;
+    }
+    PyTypeObject *base = type->tp_base;
+    int generic = (type->tp_dealloc == subtype_dealloc
+                   && (type->tp_traverse == NULL
+                       || type->tp_traverse == base->tp_traverse)
+                   && (type->tp_clear == NULL
+                       || type->tp_clear == base->tp_clear)
+                   && ((type->tp_flags & Py_TPFLAGS_HAVE_GC)
+                       || type->tp_free == PyObject_Free));
+    if (!generic) {
+        if (add_dict) {
+            PyErr_Format(PyExc_TypeError,
+                         "type %s must set Py_TPFLAGS_MANAGED_DICT "
+                         "to inherit a managed __dict__",
+                         type->tp_name);
+            return -1;
+        }
+        /* Such types worked before, only without weak reference
+           support.  Keep it so instead of raising an error. */
+        type->tp_weaklistoffset = 0;
+        return 0;
+    }
+    if (!(type->tp_flags & Py_TPFLAGS_HAVE_GC)) {
+        type_add_flags(type, Py_TPFLAGS_HAVE_GC);
+        type->tp_free = PyObject_GC_Del;
+    }
+    type_add_flags(type,
+                   (add_dict ? Py_TPFLAGS_MANAGED_DICT : 0)
+                   | (add_weak ? Py_TPFLAGS_MANAGED_WEAKREF : 0));
+    type->tp_traverse = subtype_traverse;
+    type->tp_clear = subtype_clear;
+    return 0;
+}
+
 static int
 type_ready_preheader(PyTypeObject *type)
 {
+    if (type_ready_inherit_preheader(type) < 0) {
+        return -1;
+    }
     if (type->tp_flags & Py_TPFLAGS_MANAGED_DICT) {
         if (type->tp_dictoffset > 0 || type->tp_dictoffset < -1) {
             PyErr_Format(PyExc_TypeError,
@@ -10734,14 +10803,9 @@ FUNCNAME(PyObject *self, PyObject *other) \
     SLOT1BINFULL(FUNCNAME, FUNCNAME, SLOTNAME, DUNDER, RDUNDER)
 
 static Py_ssize_t
-slot_sq_length(PyObject *self)
+len_result_as_ssize_t(PyObject *res)
 {
-    PyObject* stack[1] = {self};
-    PyObject *res = vectorcall_method(&_Py_ID(__len__), stack, 1);
     Py_ssize_t len;
-
-    if (res == NULL)
-        return -1;
 
     Py_SETREF(res, _PyNumber_Index(res));
     if (res == NULL)
@@ -10759,6 +10823,19 @@ slot_sq_length(PyObject *self)
     assert(len >= 0 || PyErr_ExceptionMatches(PyExc_OverflowError));
     Py_DECREF(res);
     return len;
+}
+
+static Py_ssize_t
+slot_sq_length(PyObject *self)
+{
+    PyObject* stack[1] = {self};
+    PyObject *res = vectorcall_method(&_Py_ID(__len__), stack, 1);
+
+    if (res == NULL) {
+        return -1;
+    }
+
+    return len_result_as_ssize_t(res);
 }
 
 static PyObject *
@@ -10920,7 +10997,6 @@ SLOT0(slot_nb_absolute, __abs__)
 static int
 slot_nb_bool(PyObject *self)
 {
-    int using_len = 0;
     int attr_is_none = 0;
     PyObject *value = maybe_call_special_no_args(self, &_Py_ID(__bool__),
                                                  &attr_is_none);
@@ -10932,10 +11008,11 @@ slot_nb_bool(PyObject *self)
     }
     else if (value == NULL && !PyErr_Occurred()) {
         value = _PyObject_MaybeCallSpecialNoArgs(self, &_Py_ID(__len__));
-        if (value == NULL && !PyErr_Occurred()) {
-            return 1;
+        if (value == NULL) {
+            return PyErr_Occurred() ? -1 : 1;
         }
-        using_len = 1;
+        Py_ssize_t len = len_result_as_ssize_t(value);
+        return len < 0 ? -1 : len > 0;
     }
 
     if (value == NULL) {
@@ -10943,11 +11020,7 @@ slot_nb_bool(PyObject *self)
     }
 
     int result;
-    if (using_len) {
-        /* bool type enforced by slot_nb_len */
-        result = PyObject_IsTrue(value);
-    }
-    else if (PyBool_Check(value)) {
+    if (PyBool_Check(value)) {
         result = PyObject_IsTrue(value);
     }
     else {

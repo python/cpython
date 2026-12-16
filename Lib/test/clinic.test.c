@@ -1652,32 +1652,16 @@ test_Py_ssize_t_converter(PyObject *module, PyObject *const *args, Py_ssize_t na
     if (nargs < 1) {
         goto skip_optional;
     }
-    {
-        Py_ssize_t ival = -1;
-        PyObject *iobj = _PyNumber_Index(args[0]);
-        if (iobj != NULL) {
-            ival = PyLong_AsSsize_t(iobj);
-            Py_DECREF(iobj);
-        }
-        if (ival == -1 && PyErr_Occurred()) {
-            goto exit;
-        }
-        a = ival;
+    a = PyNumber_AsSsize_t(args[0], PyExc_OverflowError);
+    if (a == -1 && PyErr_Occurred()) {
+        goto exit;
     }
     if (nargs < 2) {
         goto skip_optional;
     }
-    {
-        Py_ssize_t ival = -1;
-        PyObject *iobj = _PyNumber_Index(args[1]);
-        if (iobj != NULL) {
-            ival = PyLong_AsSsize_t(iobj);
-            Py_DECREF(iobj);
-        }
-        if (ival == -1 && PyErr_Occurred()) {
-            goto exit;
-        }
-        b = ival;
+    b = PyNumber_AsSsize_t(args[1], PyExc_OverflowError);
+    if (b == -1 && PyErr_Occurred()) {
+        goto exit;
     }
     if (nargs < 3) {
         goto skip_optional;
@@ -1688,23 +1672,15 @@ test_Py_ssize_t_converter(PyObject *module, PyObject *const *args, Py_ssize_t na
     if (nargs < 4) {
         goto skip_optional;
     }
-    {
-        Py_ssize_t ival = -1;
-        PyObject *iobj = _PyNumber_Index(args[3]);
-        if (iobj != NULL) {
-            ival = PyLong_AsSsize_t(iobj);
-            Py_DECREF(iobj);
-        }
-        if (ival == -1 && PyErr_Occurred()) {
-            goto exit;
-        }
-        d = ival;
+    d = PyNumber_AsSsize_t(args[3], PyExc_OverflowError);
+    if (d == -1 && PyErr_Occurred()) {
+        goto exit;
+    }
         if (d < 0) {
             PyErr_SetString(PyExc_ValueError,
                             "d cannot be negative");
             goto exit;
         }
-    }
     if (nargs < 5) {
         goto skip_optional;
     }
@@ -1714,17 +1690,9 @@ test_Py_ssize_t_converter(PyObject *module, PyObject *const *args, Py_ssize_t na
     if (nargs < 6) {
         goto skip_optional;
     }
-    {
-        Py_ssize_t ival = -1;
-        PyObject *iobj = _PyNumber_Index(args[5]);
-        if (iobj != NULL) {
-            ival = PyLong_AsSsize_t(iobj);
-            Py_DECREF(iobj);
-        }
-        if (ival == -1 && PyErr_Occurred()) {
-            goto exit;
-        }
-        f = ival;
+    f = PyNumber_AsSsize_t(args[5], PyExc_OverflowError);
+    if (f == -1 && PyErr_Occurred()) {
+        goto exit;
     }
     if (nargs < 7) {
         goto skip_optional;
@@ -1743,7 +1711,7 @@ static PyObject *
 test_Py_ssize_t_converter_impl(PyObject *module, Py_ssize_t a, Py_ssize_t b,
                                Py_ssize_t c, Py_ssize_t d, Py_ssize_t e,
                                Py_ssize_t f, Py_ssize_t g)
-/*[clinic end generated code: output=4ae0a56a1447fba9 input=a25bac8ecf2890aa]*/
+/*[clinic end generated code: output=4f744bf0d897e01c input=a25bac8ecf2890aa]*/
 
 
 /*[clinic input]
@@ -5175,6 +5143,7 @@ Test_an_metho_arg_named_arg_impl(TestObj *self, int arg)
 
 /*[clinic input]
 Test.__init__
+    self: self(type="TestObj *", always_reject_kwargs=True)
     *args: tuple
 
 Varargs init method.
@@ -5197,12 +5166,9 @@ static int
 Test___init__(PyObject *self, PyObject *args, PyObject *kwargs)
 {
     int return_value = -1;
-    PyTypeObject *base_tp = TestType;
     PyObject *__clinic_args = NULL;
 
-    if ((Py_IS_TYPE(self, base_tp) ||
-         Py_TYPE(self)->tp_new == base_tp->tp_new) &&
-        !_PyArg_NoKeywords("Test", kwargs)) {
+    if (!_PyArg_NoKeywords("Test", kwargs)) {
         goto exit;
     }
     __clinic_args = args;
@@ -5214,7 +5180,52 @@ exit:
 
 static int
 Test___init___impl(TestObj *self, PyObject *args)
-/*[clinic end generated code: output=9bc0cdebce4c710f input=a615a4485c0fc3e2]*/
+/*[clinic end generated code: output=aed23c4a11467138 input=8e0d779137ce4f66]*/
+
+
+/*[clinic input]
+Test.__init__
+    self: self(type="TestObj *", always_reject_kwargs=True)
+
+Init method without parameters.
+
+always_reject_kwargs does not affect the positional check.
+[clinic start generated code]*/
+
+PyDoc_STRVAR(Test___init____doc__,
+"Test()\n"
+"--\n"
+"\n"
+"Init method without parameters.\n"
+"\n"
+"always_reject_kwargs does not affect the positional check.");
+
+static int
+Test___init___impl(TestObj *self);
+
+static int
+Test___init__(PyObject *self, PyObject *args, PyObject *kwargs)
+{
+    int return_value = -1;
+    PyTypeObject *base_tp = TestType;
+
+    if ((Py_IS_TYPE(self, base_tp) ||
+         Py_TYPE(self)->tp_new == base_tp->tp_new) &&
+        !_PyArg_NoPositional("Test", args)) {
+        goto exit;
+    }
+    if (!_PyArg_NoKeywords("Test", kwargs)) {
+        goto exit;
+    }
+    return_value = Test___init___impl((TestObj *)self);
+
+exit:
+    return return_value;
+}
+
+static int
+Test___init___impl(TestObj *self)
+/*[clinic end generated code: output=a5ca097a3ca02f28 input=486c38b3df68fc6a]*/
 
 /*[clinic input]
 @vectorcall

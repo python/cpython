@@ -3328,6 +3328,10 @@ _PyDict_Next(PyObject *op, Py_ssize_t *ppos, PyObject **pkey,
             value = entry_ptr->me_value;
         }
     }
+
+    // On success, key and value cannot be NULL
+    assert(key != NULL);
+    assert(value != NULL);
     *ppos = i+1;
     if (pkey)
         *pkey = key;
@@ -3895,16 +3899,29 @@ _PyDict_SubscriptKnownHash(PyObject *self, PyObject *key, Py_hash_t hash)
     if (ix == DKIX_EMPTY || value == NULL) {
         if (!PyAnyDict_CheckExact(mp)) {
             /* Look up __missing__ method if we're a subclass. */
-            PyObject *missing, *res;
-            missing = _PyObject_LookupSpecial(
-                    (PyObject *)mp, &_Py_ID(__missing__));
-            if (missing != NULL) {
-                res = PyObject_CallOneArg(missing, key);
-                Py_DECREF(missing);
+            PyThreadState *tstate = _PyThreadState_GET();
+            _PyCStackRef cref;
+            _PyThreadState_PushCStackRef(tstate, &cref);
+            _PyStackRef self_ref = PyStackRef_FromPyObjectBorrow(self);
+            PyObject *res = NULL;
+            int found = _PyObject_LookupSpecialMethod(&_Py_ID(__missing__),
+                                                      &cref.ref, &self_ref);
+            if (found > 0) {
+                PyObject *missing = PyStackRef_AsPyObjectBorrow(cref.ref);
+                PyObject *args[2] = {PyStackRef_AsPyObjectBorrow(self_ref), key};
+                if (args[0] != NULL) {
+                    /* Unbound method: prepend self. */
+                    res = PyObject_Vectorcall(missing, args, 2, NULL);
+                }
+                else {
+                    res = PyObject_Vectorcall(missing, args + 1, 1, NULL);
+                }
+            }
+            PyStackRef_XCLOSE(self_ref);
+            _PyThreadState_PopCStackRef(tstate, &cref);
+            if (found != 0) {
                 return res;
             }
-            else if (PyErr_Occurred())
-                return NULL;
         }
         _PyErr_SetKeyError(key);
         return NULL;
