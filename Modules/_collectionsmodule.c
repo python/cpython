@@ -48,9 +48,11 @@ find_module_state_by_def(PyTypeObject *type)
 module _collections
 class _tuplegetter "_tuplegetterobject *" "clinic_state()->tuplegetter_type"
 class _collections.deque "dequeobject *" "clinic_state()->deque_type"
+class _collections._deque_iterator "dequeiterobject *" "clinic_state()->dequeiter_type"
+class _collections._deque_reverse_iterator "dequeiterobject *" "clinic_state()->dequereviter_type"
 class _collections.defaultdict "PyObject *" "type"
 [clinic start generated code]*/
-/*[clinic end generated code: output=da39a3ee5e6b4b0d input=3488c614fa7c6bd5]*/
+/*[clinic end generated code: output=da39a3ee5e6b4b0d input=f5ae3f723499f62e]*/
 
 typedef struct dequeobject dequeobject;
 
@@ -1961,12 +1963,9 @@ dequeiter_dealloc(PyObject *dio)
     Py_DECREF(tp);
 }
 
-// Both iterator slots lock the iterator and its deque. The iterator's deque
-// reference is stable while the iterator is in use.
+// Both __next__ wrappers can read it->deque before locking the iterator
+// because the reference is set at construction and stays fixed during use.
 /*[clinic input]
-class _collections._deque_iterator "dequeiterobject *" "clinic_state()->dequeiter_type"
-class _collections._deque_reverse_iterator "dequeiterobject *" "clinic_state()->dequereviter_type"
-
 @critical_section it dequeiterobject_CAST(it)->deque
 _collections._deque_iterator.__next__ as dequeiter_next
 
@@ -1975,7 +1974,7 @@ _collections._deque_iterator.__next__ as dequeiter_next
 
 static PyObject *
 dequeiter_next_impl(dequeiterobject *it)
-/*[clinic end generated code: output=8bd86854a345a553 input=94c395b1257ee13f]*/
+/*[clinic end generated code: output=8bd86854a345a553 input=e26bfc181a0e5fdf]*/
 {
     PyObject *item;
 
