@@ -431,6 +431,50 @@ class ProactorReadinessTests(WindowsEventsTestCase):
             self.loop.add_reader(handle, lambda: None)
         self.assertEqual(self.loop._fd_polls, {})
 
+    def test_close_socket_while_registered(self):
+        a, b = socket.socketpair()
+        self.addCleanup(b.close)
+        fd = a.fileno()
+        calls = []
+        errors = []
+        self.loop.set_exception_handler(
+            lambda loop, context: errors.append(context))
+        self.loop.add_reader(a, calls.append, None)
+        test_utils.run_briefly(self.loop)
+        a.close()
+
+        # The callback is told once; the closed handle is not polled again
+        test_utils.run_until(self.loop, lambda: calls)
+        for _ in range(10):
+            test_utils.run_briefly(self.loop)
+        self.assertEqual(calls, [None])
+        self.assertEqual(errors, [])
+        state = self.loop._fd_polls[fd]
+        self.assertTrue(state.closed)
+        self.assertIsNone(state.future)
+
+        # The callback stays registered until it is removed
+        self.assertTrue(self.loop.remove_reader(a))
+        self.assertFalse(self.loop.remove_reader(a))
+        self.assertEqual(self.loop._fd_polls, {})
+
+    def test_add_reader_after_close_replaces_registration(self):
+        a, b = socket.socketpair()
+        self.addCleanup(b.close)
+        fd = a.fileno()
+        calls = []
+        self.loop.add_reader(a, calls.append, None)
+        test_utils.run_briefly(self.loop)
+        a.close()
+        test_utils.run_until(self.loop, lambda: calls)
+        self.assertTrue(self.loop._fd_polls[fd].closed)
+
+        # A new registration for the same handle number does not reuse the
+        # stale state; here the handle is invalid, so it fails cleanly.
+        with self.assertRaises(OSError):
+            self.loop.add_reader(fd, calls.append, None)
+        self.assertEqual(self.loop._fd_polls, {})
+
     def test_close_loop_with_pending_poll(self):
         a, b = socket.socketpair()
         self.addCleanup(a.close)
