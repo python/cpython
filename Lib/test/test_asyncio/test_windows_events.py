@@ -618,6 +618,91 @@ class ProactorReadinessTests(WindowsEventsTestCase):
         self.run_briefly()
         self.assertEqual(self.loop._fd_polls, {})
 
+    # The following tests are adapted from GH-141834.
+
+    def test_add_reader_invalid_argument(self):
+        def cb():
+            pass
+
+        with self.assertRaisesRegex(ValueError, "Invalid file object"):
+            self.loop.add_reader(object(), cb)
+        with self.assertRaisesRegex(ValueError, "Invalid file object"):
+            self.loop.add_writer(object(), cb)
+        with self.assertRaisesRegex(ValueError, "Invalid file object"):
+            self.loop.remove_reader(object())
+        with self.assertRaisesRegex(ValueError, "Invalid file object"):
+            self.loop.remove_writer(object())
+
+    def test_slow_reader(self):
+        # While the loop is blocked, readiness is not reported repeatedly
+        # and the poll is not resubmitted in a busy loop.
+        a, b = self.socketpair()
+        received = []
+
+        def reader():
+            received.append(b.recv(100))
+
+        reader = mock.Mock(wraps=reader)
+        a.sendall(b'msg')
+        with mock.patch.object(self.loop._proactor, '_afd_poll',
+                               wraps=self.loop._proactor._afd_poll) as poll:
+            self.loop.add_reader(b, reader)
+            # The socket is ready, but the loop is blocked for a while
+            time.sleep(0.1)
+            test_utils.run_until(self.loop, lambda: received)
+            self.run_briefly()
+        self.loop.remove_reader(b)
+        self.assertEqual(received, [b'msg'])
+        self.assertEqual(reader.call_count, 1)
+        # One poll from add_reader() and one re-armed after the callback
+        self.assertLessEqual(poll.call_count, 2)
+
+    def test_reader_error(self):
+        # Exceptions raised by a reader callback are passed to the exception
+        # handler and do not stop the reader from being called again.
+        a, b = self.socketpair()
+        a.sendall(b'to_b')
+        n_failures = 5
+        calls = 0
+        done = []
+
+        def bad_recv(sock):
+            nonlocal calls
+            calls += 1
+            if calls > n_failures:
+                sock.recv(10)
+                done.append(None)
+                return
+            raise Exception('Testing reader error')
+
+        exception_handler = mock.Mock()
+        self.loop.set_exception_handler(exception_handler)
+        self.loop.add_reader(b, bad_recv, b)
+        test_utils.run_until(self.loop, lambda: done)
+        self.loop.remove_reader(b)
+        self.assertEqual(calls, n_failures + 1)
+        self.assertEqual(exception_handler.call_count, n_failures)
+
+    def test_read_write(self):
+        a, b = self.socketpair()
+        sent = b'asdf'
+        received = []
+
+        def write():
+            a.sendall(sent)
+            self.assertTrue(self.loop.remove_writer(a))
+
+        def read():
+            received.append(b.recv(100))
+
+        self.loop.add_reader(b, read)
+        self.loop.add_writer(a, write)
+        test_utils.run_until(self.loop, lambda: received)
+        self.assertFalse(self.loop.remove_writer(a))
+        self.assertTrue(self.loop.remove_reader(b))
+        self.assertEqual(received, [sent])
+        self.assertEqual(self.loop._fd_polls, {})
+
     def test_close_loop_with_pending_poll(self):
         a, b = self.socketpair()
         proactor = self.loop._proactor
