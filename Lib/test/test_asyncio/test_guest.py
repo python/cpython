@@ -265,7 +265,8 @@ class TestGuestRun(GuestTestCase):
                         host.run()
                 finally:
                     # Finish the run, so it leaves nothing behind.
-                    refused.pop()()
+                    host_gone = False
+                    host.run_sync_soon_threadsafe(refused.pop())
                 self.assertIs(host.run(), task)
                 self.assertIsInstance(task.exception(), exc_type)
                 self.assertEqual(refused, [])
@@ -1052,6 +1053,104 @@ class TestGuestRun(GuestTestCase):
         task = self._run_guest(coro)
         self.assertIsNone(task.exception())
         self.assertTrue(state['bg'].cancelled())
+
+    def test_cleanup_waits_for_host(self):
+        # The host's loop keeps running during the cleanup, so a cancelled
+        # task, or a thread of the default executor, can wait for it.
+        async def background(loop, host, answers):
+            try:
+                await asyncio.sleep(3600)
+            finally:
+                answer = loop.create_future()
+                host.run_sync_soon_threadsafe(
+                    lambda: loop.call_soon_threadsafe(
+                        answer.set_result, 'task'))
+                answers.append(
+                    await asyncio.wait_for(answer, support.SHORT_TIMEOUT))
+
+        def in_executor(main_done, host, answers):
+            main_done.wait(support.SHORT_TIMEOUT)
+            answer = threading.Event()
+            host.run_sync_soon_threadsafe(answer.set)
+            if answer.wait(support.SHORT_TIMEOUT):
+                answers.append('executor')
+
+        async def coro(wait_in, host, answers):
+            loop = asyncio.get_running_loop()
+            if wait_in == 'task':
+                bg = loop.create_task(background(loop, host, answers))
+                await asyncio.sleep(0)
+                return bg
+            main_done = threading.Event()
+            asyncio.current_task().add_done_callback(
+                lambda task: main_done.set())
+            loop.run_in_executor(None, in_executor, main_done, host, answers)
+
+        for wait_in in 'task', 'executor':
+            with self.subTest(wait_in=wait_in):
+                host = MockHost()
+                answers = []
+                task = asyncio.start_guest_run(
+                    coro, wait_in, host, answers,
+                    run_sync_soon_threadsafe=host.run_sync_soon_threadsafe,
+                    done_callback=host.done_callback,
+                )
+                self.assertIs(host.run(timeout=support.LONG_TIMEOUT), task)
+                self.assertEqual(answers, [wait_in])
+                self.assertTrue(task.get_loop().is_closed())
+
+    def test_interrupt_during_cleanup(self):
+        # SystemExit and KeyboardInterrupt propagate to the host, and the
+        # loop is closed without waiting for the rest of the cleanup.
+        async def background(exc_type):
+            try:
+                await asyncio.sleep(3600)
+            finally:
+                raise exc_type
+
+        async def coro(exc_type, state):
+            state['bg'] = asyncio.create_task(background(exc_type))
+            await asyncio.sleep(0)
+
+        for exc_type in SystemExit, KeyboardInterrupt:
+            with self.subTest(exc_type=exc_type):
+                state = {}
+                host = MockHost()
+                with self.assertNoLogs('asyncio', level='ERROR'):
+                    task = asyncio.start_guest_run(
+                        coro, exc_type, state,
+                        run_sync_soon_threadsafe=host.run_sync_soon_threadsafe,
+                        done_callback=host.done_callback,
+                    )
+                    with self.assertRaises(exc_type):
+                        host.run()
+                    self.assertIs(host.run(), task)
+                    self.assertIsInstance(state['bg'].exception(), exc_type)
+                    self.assertIsNone(task.exception())
+                    self.assertTrue(task.get_loop().is_closed())
+                    del task
+                    gc.collect()
+
+    def test_unhandled_exception_during_cleanup(self):
+        reported = []
+
+        async def background():
+            try:
+                await asyncio.sleep(3600)
+            finally:
+                raise ValueError('boom')
+
+        async def coro():
+            loop = asyncio.get_running_loop()
+            loop.set_exception_handler(
+                lambda loop, context: reported.append(
+                    (repr(context['exception']), context['task'])))
+            bg = loop.create_task(background())
+            await asyncio.sleep(0)
+            return bg
+
+        task = self._run_guest(coro)
+        self.assertEqual(reported, [("ValueError('boom')", task.result())])
 
     def test_abandoned_asyncgen_finalized(self):
         finalized = False

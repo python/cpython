@@ -130,15 +130,18 @@ may itself be an asyncio event loop.  :meth:`loop.is_running()
 <asyncio.loop.is_running>` returns ``True`` for the whole guest run.
 
 When the main task finishes, cleanup equivalent to :func:`asyncio.run`
-takes place on the host thread: remaining tasks are cancelled,
-asynchronous generators and the default executor are shut down, the I/O
-thread is joined, and the loop is closed.  Only then is *done_callback*
-invoked.
+takes place: remaining tasks are cancelled, and asynchronous generators and
+the default executor are shut down.  This runs in batches, as the main task
+does, so it does not block the host, whose loop must keep running until
+*done_callback* is called.  Then the I/O thread is joined and the loop is
+closed.  Only then is *done_callback* invoked.
 
 If guest code raises :exc:`SystemExit` or :exc:`KeyboardInterrupt`, the
 exception propagates to the host from the callable that the host is running.
 If the host loop goes on, the run then finishes as described above: the main
-task is cancelled if it is not done, and *done_callback* is called.
+task is cancelled if it is not done, and *done_callback* is called.  If it
+happens again during the cleanup, the loop is closed without waiting for the
+remaining tasks, as :func:`asyncio.run` does.
 
 If the interpreter exits while a guest run is unfinished, the run is
 abandoned: the I/O thread is woken and joined so that interpreter

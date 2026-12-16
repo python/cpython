@@ -195,7 +195,8 @@ def start_guest_run(async_fn, *args,
     finished: remaining tasks cancelled, asynchronous generators and the
     default executor shut down, and the loop closed (the same cleanup as
     asyncio.run()).  It receives the completed Task as its sole
-    argument.
+    argument.  The cleanup runs in batches, as the main task does, so the
+    host loop must keep running until done_callback is called.
 
     The guest loop is the thread's running loop, with its async
     generator hooks installed, only while guest code runs, such as in
@@ -242,7 +243,9 @@ def start_guest_run(async_fn, *args,
     If guest code raises SystemExit or KeyboardInterrupt, it propagates
     to the host from the callable that the host is running.  If the host
     loop goes on, the run then finishes as usual: the main task is
-    cancelled if it is not done, and done_callback is called.
+    cancelled if it is not done, and done_callback is called.  If it
+    happens again during the cleanup, the loop is closed without waiting
+    for the remaining tasks, as asyncio.run() does.
 
     If the interpreter exits while the run is unfinished, the run is
     abandoned: the I/O thread is woken and joined, pending tasks are not
@@ -258,6 +261,10 @@ def start_guest_run(async_fn, *args,
             loop.close()
         finally:
             _restore_wakeup_fd(fd)
+            if cleanup_task is not None and not cleanup_task.done():
+                # Else it warns that it was never awaited, if the task
+                # never started.
+                cleanup_task.get_coro().close()
 
     shutdown = threading.Event()
     wakeup = threading.Semaphore(0)
@@ -271,6 +278,7 @@ def start_guest_run(async_fn, *args,
     # the host function broke its contract by running the callable.
     batch_ran = False
     backend_thread = None
+    cleanup_task = None
 
     # -- helpers (host thread unless noted) ----------------------------
 
@@ -301,9 +309,9 @@ def start_guest_run(async_fn, *args,
             _enter_guest(host)
             loop._run_forever_cleanup()
         finally:
-            # Not _leave_guest(): the loop's guest code runs to the end of
-            # the final cleanup, so _guest_code_running stays set, and a
-            # guest run this loop hosts may still call it.
+            # Not _leave_guest(): what is left to do, up to closing the
+            # loop, calls its methods as guest code, so
+            # _guest_code_running stays set.
             _restore_host(*host)
 
     def _join_backend():
@@ -319,26 +327,48 @@ def start_guest_run(async_fn, *args,
         if backend_thread is not None and backend_thread.ident is not None:
             backend_thread.join()
 
-    def _deliver(task, *, graceful):
+    def _deliver(task):
         with _lock:
             _stoppers.discard(_stop_at_exit)
         try:
-            if graceful:
-                # Same cleanup as asyncio.run().
-                with _host_loop_hidden():
-                    runners._cancel_all_tasks(loop)
-                    loop.run_until_complete(loop.shutdown_asyncgens())
-                    loop.run_until_complete(
-                        loop.shutdown_default_executor(
-                            constants.THREAD_JOIN_TIMEOUT))
-        finally:
             _close_loop()
+        finally:
             done_callback(task)
 
-    def _finish(task):
+    async def _cleanup():
+        # Same cleanup as asyncio.run(), but as a guest task, so that the
+        # host's loop keeps running meanwhile: guest tasks may need it to
+        # finish, and a slow one must not freeze the host.
+        to_cancel = tasks.all_tasks(loop)
+        to_cancel.discard(cleanup_task)
+        for task in to_cancel:
+            task.cancel()
+        await tasks.gather(*to_cancel, return_exceptions=True)
+        for task in to_cancel:
+            if not task.cancelled() and task.exception() is not None:
+                loop.call_exception_handler({
+                    'message': ('unhandled exception during asyncio guest '
+                                'run shutdown'),
+                    'exception': task.exception(),
+                    'task': task,
+                })
+        await loop.shutdown_asyncgens()
+        await loop.shutdown_default_executor(constants.THREAD_JOIN_TIMEOUT)
+
+    def _start_cleanup():
+        # Runs as guest code.
+        nonlocal cleanup_task
+        if cleanup_task is None:
+            # Not loop.create_task(), which may use a task factory.
+            cleanup_task = tasks.Task(_cleanup(), loop=loop)
+            # An interrupt, or a failed start or poll, may close the loop
+            # before the task is done: see _close_loop().
+            cleanup_task._log_destroy_pending = False
+            cleanup_task.add_done_callback(_on_cleanup_done)
+
+    def _finish():
         # Always scheduled via run_sync_soon_threadsafe, never called
-        # inline from a loop callback: the cleanup below drives the loop
-        # with run_until_complete(), which would re-enter the
+        # inline from a loop callback: the loop can't be closed inside the
         # process_ready() iteration such a callback runs in.
         nonlocal finished
         if finished:
@@ -346,7 +376,7 @@ def start_guest_run(async_fn, *args,
         finished = True
         _join_backend()
         _cleanup_running_state()
-        _deliver(task, graceful=True)
+        _deliver(main_task)
 
     def _abort(exc):
         # The I/O thread died; the loop can no longer be driven through
@@ -390,9 +420,9 @@ def start_guest_run(async_fn, *args,
             'exception': exc,
             'task': main_task,
         })
-        _deliver(main_task, graceful=False)
+        _deliver(main_task)
 
-    def _process_on_host(event_list):
+    def _process_on_host(event_list, *, interrupted=False):
         """Process one batch of asyncio work on the host thread."""
         nonlocal poll_deadline, batch_ran
         if shutdown.is_set() or loop.is_closed():
@@ -401,6 +431,8 @@ def start_guest_run(async_fn, *args,
         host = _save_host()
         try:
             _enter_guest(host)
+            if interrupted:
+                _start_cleanup()
             loop.process_events(event_list)
             event_list = None
             loop.process_ready()
@@ -412,10 +444,16 @@ def start_guest_run(async_fn, *args,
             # to the exception handler).  It propagates to the host, whose
             # loop may go on (Tkinter's does on KeyboardInterrupt), so
             # schedule the final cleanup and done_callback first.
-            shutdown.set()
-            wakeup.release()
+            if cleanup_task is None:
+                # Go on, with the cleanup.
+                next_step = partial(_process_on_host, [], interrupted=True)
+            else:
+                # Interrupted again: like asyncio.run(), just close.
+                shutdown.set()
+                wakeup.release()
+                next_step = _finish
             try:
-                run_sync_soon_threadsafe(partial(_finish, main_task))
+                run_sync_soon_threadsafe(next_step)
             except Exception as exc:
                 # Don't let it replace the exception being propagated.
                 loop.call_exception_handler({
@@ -457,6 +495,17 @@ def start_guest_run(async_fn, *args,
             # eager main task finished at start, and the unwind ran the
             # callback it had queued.
             return
+        _start_cleanup()
+
+    def _on_cleanup_done(task):
+        if finished:
+            return
+        if not task.cancelled() and isinstance(task.exception(), Exception):
+            loop.call_exception_handler({
+                'message': 'asyncio guest run could not finish its cleanup',
+                'exception': task.exception(),
+                'task': task,
+            })
         # Runs inside process_ready() while the host holds the token,
         # so the I/O thread is parked in wakeup.acquire(): the released
         # token wakes it, it observes 'shutdown', and exits without
@@ -464,13 +513,13 @@ def start_guest_run(async_fn, *args,
         shutdown.set()
         wakeup.release()
         try:
-            run_sync_soon_threadsafe(partial(_finish, task))
+            run_sync_soon_threadsafe(_finish)
         except Exception as exc:
             loop.call_exception_handler({
                 'message': ('asyncio guest run could not schedule its '
                             'completion callback on the host'),
                 'exception': exc,
-                'task': task,
+                'task': main_task,
             })
 
     def _backend():

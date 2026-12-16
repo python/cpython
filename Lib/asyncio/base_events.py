@@ -463,7 +463,7 @@ class BaseEventLoop(events.AbstractEventLoop):
         # True while a guest run's own code runs on the loop's thread: set
         # by start_guest_run() around each batch, the start's guest code, the
         # processing of a failed poll's events and the unwind of a failed
-        # start, and from the final cleanup on.
+        # start, and from the end of the final cleanup on.
         self._guest_code_running = False
         self._exception_handler = None
         self.set_debug(coroutines._is_debug_mode())
