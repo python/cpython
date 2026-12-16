@@ -461,53 +461,79 @@ class ProactorReadinessTests(WindowsEventsTestCase):
         with self.assertRaisesRegex(ValueError, "Invalid file descriptor"):
             self.loop.remove_reader(a)
 
+    def complete_poll(self, fd, complete):
+        # Complete the poll in flight in place of AFD.  The real poll is
+        # cancelled first, so that its completion is ignored as stale.
+        state = self.loop._fd_polls[fd]
+        real_poll = state.future
+        fut = self.loop.create_future()
+        state.future = fut
+        real_poll.cancel()
+        complete(fut)
+        self.loop._fd_poll_done(fd, state, fut)
+        return state
+
+    def register_blocked(self, sock):
+        # Register a reader and a writer on sock, neither of which is ready
+        reads = []
+        writes = []
+        self.fill_send_buffer(sock)
+        self.loop.add_reader(sock, reads.append, None)
+        self.loop.add_writer(sock, writes.append, None)
+        test_utils.run_briefly(self.loop)
+        self.assertEqual((reads, writes), ([], []))
+        return reads, writes
+
     def test_poll_completing_without_events(self):
-        # A poll has no timeout, so one that fails or completes without any
-        # event means the socket handle is gone: the callbacks are woken
-        # once and the handle is not polled again, rather than re-arming
-        # the poll in a busy loop.
-        def no_events(fut):
-            fut.set_result(0)
+        # A poll that completes without any event, as when another poll
+        # with Exclusive set is issued for the same socket, is re-armed.
+        a, b = socket.socketpair()
+        self.addCleanup(a.close)
+        self.addCleanup(b.close)
+        errors = []
+        self.loop.set_exception_handler(
+            lambda loop, context: errors.append(context))
+        reads, writes = self.register_blocked(a)
 
-        def failed(fut):
-            fut.set_exception(OSError('poll failed'))
+        state = self.complete_poll(a.fileno(), lambda fut: fut.set_result(0))
+        test_utils.run_briefly(self.loop)
+        self.assertEqual((reads, writes), ([], []))
+        self.assertFalse(state.closed)
+        self.assertIsNotNone(state.future)
+        self.assertFalse(state.future.done())
 
-        for complete in (no_events, failed):
-            with self.subTest(complete.__name__):
-                a, b = socket.socketpair()
-                self.addCleanup(a.close)
-                self.addCleanup(b.close)
-                fd = a.fileno()
-                reads = []
-                writes = []
-                errors = []
-                self.loop.set_exception_handler(
-                    lambda loop, context: errors.append(context))
-                self.fill_send_buffer(a)
-                self.loop.add_reader(a, reads.append, None)
-                self.loop.add_writer(a, writes.append, None)
-                test_utils.run_briefly(self.loop)
-                self.assertEqual((reads, writes), ([], []))
+        # The socket is still polled
+        b.send(b'x')
+        test_utils.run_until(self.loop, lambda: reads)
+        self.assertEqual(writes, [])
+        self.assertEqual(errors, [])
+        self.assertTrue(self.loop.remove_reader(a))
+        self.assertTrue(self.loop.remove_writer(a))
+        self.assertEqual(self.loop._fd_polls, {})
 
-                # Complete the poll in flight in place of AFD
-                state = self.loop._fd_polls[fd]
-                real_poll = state.future
-                fut = self.loop.create_future()
-                state.future = fut
-                real_poll.cancel()  # now stale, so ignored
-                complete(fut)
-                self.loop._fd_poll_done(fd, state, fut)
-                for _ in range(10):
-                    test_utils.run_briefly(self.loop)
+    def test_poll_failing(self):
+        # A poll that fails means the socket handle is gone: the callbacks
+        # are woken once and the handle is not polled again.
+        a, b = socket.socketpair()
+        self.addCleanup(a.close)
+        self.addCleanup(b.close)
+        errors = []
+        self.loop.set_exception_handler(
+            lambda loop, context: errors.append(context))
+        reads, writes = self.register_blocked(a)
 
-                self.assertEqual((reads, writes), ([None], [None]))
-                self.assertEqual(errors, [])
-                self.assertTrue(state.closed)
-                self.assertIsNone(state.future)
+        state = self.complete_poll(
+            a.fileno(), lambda fut: fut.set_exception(OSError('poll failed')))
+        for _ in range(10):
+            test_utils.run_briefly(self.loop)
+        self.assertEqual((reads, writes), ([None], [None]))
+        self.assertEqual(errors, [])
+        self.assertTrue(state.closed)
+        self.assertIsNone(state.future)
 
-                self.assertTrue(self.loop.remove_reader(a))
-                self.assertTrue(self.loop.remove_writer(a))
-                self.assertEqual(self.loop._fd_polls, {})
+        self.assertTrue(self.loop.remove_reader(a))
+        self.assertTrue(self.loop.remove_writer(a))
+        self.assertEqual(self.loop._fd_polls, {})
 
     def fill_send_buffer(self, sock):
         sock.setblocking(False)
