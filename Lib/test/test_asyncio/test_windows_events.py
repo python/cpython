@@ -469,12 +469,17 @@ class ProactorReadinessTests(WindowsEventsTestCase):
         self.loop._fd_poll_done(fd, state, fut)
         return state
 
-    def register_blocked(self, sock):
-        # Register a reader and a writer on sock, neither of which is ready
+    def register_blocked(self, sock, consume=False):
+        # Register a reader and a writer on sock, neither of which is ready.
+        # With consume, the reader receives the data it is woken for, so
+        # that it is not woken again for the same data.
         reads = []
         writes = []
         self.fill_send_buffer(sock)
-        self.loop.add_reader(sock, reads.append, None)
+        if consume:
+            self.loop.add_reader(sock, lambda: reads.append(sock.recv(100)))
+        else:
+            self.loop.add_reader(sock, reads.append, None)
         self.loop.add_writer(sock, writes.append, None)
         test_utils.run_briefly(self.loop)
         self.assertEqual((reads, writes), ([], []))
@@ -603,7 +608,7 @@ class ProactorReadinessTests(WindowsEventsTestCase):
         a, b = socket.socketpair()
         self.addCleanup(a.close)
         self.addCleanup(b.close)
-        reads, writes = self.register_blocked(a)
+        reads, writes = self.register_blocked(a, consume=True)
         state = self.loop._fd_polls[a.fileno()]
         both = state.future
         both_mask = state.poll_mask
@@ -619,6 +624,7 @@ class ProactorReadinessTests(WindowsEventsTestCase):
         b.send(b'x')
         test_utils.run_until(self.loop, lambda: reads)
         test_utils.run_briefly(self.loop)
+        self.assertEqual(reads, [b'x'])
         self.assertEqual(writes, [])
         self.assertIsNot(state.future, both)
         self.assertIsNotNone(state.future)
