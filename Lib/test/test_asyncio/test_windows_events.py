@@ -567,6 +567,65 @@ class ProactorReadinessTests(WindowsEventsTestCase):
         self.assertTrue(self.loop.remove_writer(a))
         self.assertEqual(self.loop._fd_polls, {})
 
+    def test_narrowing_interest_keeps_poll(self):
+        a, b = socket.socketpair()
+        self.addCleanup(a.close)
+        self.addCleanup(b.close)
+        reads, writes = self.register_blocked(a)
+        state = self.loop._fd_polls[a.fileno()]
+        both = state.future
+        both_mask = state.poll_mask
+
+        # Removing the writer does not cancel the poll in flight
+        self.assertTrue(self.loop.remove_writer(a))
+        self.assertIs(state.future, both)
+        self.assertFalse(both.done())
+        self.assertEqual(state.poll_mask, both_mask)
+
+        # The reader is still called, and the poll is then re-armed for
+        # the reader only
+        b.send(b'x')
+        test_utils.run_until(self.loop, lambda: reads)
+        test_utils.run_briefly(self.loop)
+        self.assertEqual(writes, [])
+        self.assertIsNot(state.future, both)
+        self.assertIsNotNone(state.future)
+        self.assertEqual(state.poll_mask, windows_events._AFD_POLL_READABLE)
+
+        # Widening the interest again replaces the poll
+        reader_only = state.future
+        self.loop.add_writer(a, writes.append, None)
+        self.assertTrue(reader_only.cancelled())
+        self.assertEqual(state.poll_mask, both_mask)
+
+        # Removing the last callback cancels the poll
+        last = state.future
+        self.assertTrue(self.loop.remove_reader(a))
+        self.assertTrue(self.loop.remove_writer(a))
+        self.assertTrue(last.cancelled())
+        self.assertEqual(self.loop._fd_polls, {})
+
+    def test_narrowed_poll_ignores_unwanted_event(self):
+        # A poll kept after narrowing the interest may complete with an
+        # event for the removed callback: nobody is called, and the poll
+        # is re-armed with the narrower mask.
+        a, b = socket.socketpair()
+        self.addCleanup(a.close)
+        self.addCleanup(b.close)
+        reads, writes = self.register_blocked(a)
+        state = self.loop._fd_polls[a.fileno()]
+        self.assertTrue(self.loop.remove_writer(a))
+
+        self.complete_poll(
+            a.fileno(),
+            lambda fut: fut.set_result(_overlapped.AFD_POLL_SEND))
+        test_utils.run_briefly(self.loop)
+        test_utils.run_briefly(self.loop)
+        self.assertEqual((reads, writes), ([], []))
+        self.assertIsNotNone(state.future)
+        self.assertEqual(state.poll_mask, windows_events._AFD_POLL_READABLE)
+        self.assertTrue(self.loop.remove_reader(a))
+
     def fill_send_buffer(self, sock):
         sock.setblocking(False)
         try:

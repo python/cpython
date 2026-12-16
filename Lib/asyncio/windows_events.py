@@ -460,7 +460,11 @@ class ProactorEventLoop(proactor_events.BaseProactorEventLoop):
             mask |= _AFD_POLL_WRITABLE
 
         if state.future is not None:
-            if state.poll_mask == mask:
+            if mask and not mask & ~state.poll_mask:
+                # The poll in flight already covers this interest.  Like
+                # wepoll and mio, keep it rather than cancelling it: if it
+                # completes with an event nobody wants any more, it is just
+                # re-armed with the narrower mask.
                 return
             fut, state.future = state.future, None
             fut.cancel()
