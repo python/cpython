@@ -132,6 +132,18 @@ class ClinicWholeFileTest(TestCase):
         )
         self.expect_failure(raw, err, filename="test.c", lineno=3)
 
+    def test_always_reject_kwargs_with_keyword_parameter(self):
+        raw = """
+            /*[clinic input]
+            class Foo "FooObject *" "Foo_Type"
+            Foo.__init__
+                self: self(always_reject_kwargs=True)
+                a: object
+            [clinic start generated code]*/
+        """
+        err = "always_reject_kwargs is incompatible with keyword parameters"
+        self.expect_failure(raw, err)
+
     def test_checksum_mismatch(self):
         raw = """
             /*[clinic input]
@@ -3512,7 +3524,7 @@ class ClinicParserTest(TestCase):
         """
         func = self.parse_function(block, signatures_in_block=3,
                                    function_index=2)
-        self.assertTrue(func.vectorcall)
+        self.assertTrue(func.tp_vectorcall)
 
     def test_vectorcall_on_new(self):
         block = """
@@ -3526,7 +3538,7 @@ class ClinicParserTest(TestCase):
         """
         func = self.parse_function(block, signatures_in_block=3,
                                    function_index=2)
-        self.assertTrue(func.vectorcall)
+        self.assertTrue(func.tp_vectorcall)
 
     def test_vectorcall_takes_no_arguments(self):
         err = "at_vectorcall() takes 1 positional argument but 2 were given"
@@ -3548,7 +3560,7 @@ class ClinicParserTest(TestCase):
         """
         func = self.parse_function(block, signatures_in_block=3,
                                    function_index=2)
-        self.assertTrue(func.vectorcall)
+        self.assertTrue(func.tp_vectorcall)
 
     def test_vectorcall_unsupported_converter(self):
         # str(encoding=...) has no parse_arg() implementation.

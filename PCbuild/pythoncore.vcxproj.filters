@@ -1382,8 +1382,8 @@
     <ClCompile Include="..\Parser\token.c">
       <Filter>Parser</Filter>
     </ClCompile>
-    <ClCompile Include="..\PC\winreg.c">
-      <Filter>PC</Filter>
+    <ClCompile Include="..\Modules\winreg.c">
+      <Filter>Modules</Filter>
     </ClCompile>
     <ClCompile Include="..\PC\config.c">
       <Filter>PC</Filter>
@@ -1391,8 +1391,8 @@
     <ClCompile Include="..\PC\dl_nt.c">
       <Filter>PC</Filter>
     </ClCompile>
-    <ClCompile Include="..\PC\msvcrtmodule.c">
-      <Filter>PC</Filter>
+    <ClCompile Include="..\Modules\msvcrtmodule.c">
+      <Filter>Modules</Filter>
     </ClCompile>
     <ClCompile Include="..\Python\_contextvars.c">
       <Filter>Python</Filter>
