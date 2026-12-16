@@ -1012,6 +1012,16 @@ class TestGuestRun(GuestTestCase):
             signal.set_wakeup_fd(fd)
         self.assertEqual(fd, wsock.fileno())
 
+    @unittest.skipIf(sys.platform == 'win32',
+                     'ProactorEventLoop changes the wakeup fd')
+    @unittest.skipUnless(hasattr(signal, 'set_wakeup_fd'),
+                         'requires signal.set_wakeup_fd')
+    def test_wakeup_fd_untouched(self):
+        # Not even to restore it, which would lose warn_on_full_buffer.
+        with mock.patch.object(signal, 'set_wakeup_fd') as set_wakeup_fd:
+            self._run_guest(asyncio.sleep, 0)
+        set_wakeup_fd.assert_not_called()
+
     @support.cpython_only
     @unittest.skipIf(sys.platform == 'win32',
                      'ProactorEventLoop needs the main interpreter')
@@ -1795,8 +1805,8 @@ class TestDebugHostCheck(GuestTestCase):
         self.assertTrue(loop.is_closed())
         self.assertIsNone(asyncio._get_running_loop())
 
-    @unittest.skipUnless(hasattr(signal, 'set_wakeup_fd'),
-                         'requires signal.set_wakeup_fd')
+    @unittest.skipUnless(sys.platform == 'win32',
+                         'only ProactorEventLoop changes the wakeup fd')
     def test_wakeup_fd_restored_when_loop_creation_fails(self):
         if threading.current_thread() is not threading.main_thread():
             self.skipTest('requires the main thread')

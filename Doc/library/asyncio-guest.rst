@@ -151,9 +151,9 @@ Signal Handling
 
 In guest mode the *host* owns signal handling:
 
-* The guest loop never touches :func:`signal.set_wakeup_fd`, neither to
-  install a file descriptor nor to reset it on close, so the host's
-  signal wake-up pipeline stays intact.
+* The host's signal wakeup file descriptor (see :func:`signal.set_wakeup_fd`)
+  is kept.  On Windows, creating and closing the guest loop replaces it
+  briefly, and then restores it with *warn_on_full_buffer* set to ``True``.
 * :meth:`loop.add_signal_handler` and :meth:`loop.remove_signal_handler`
   raise :exc:`RuntimeError`.
 * To let asyncio code react to a signal, catch it in the host (with

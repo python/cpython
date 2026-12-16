@@ -73,21 +73,21 @@ def _ensure_atexit():
 
 
 def _save_wakeup_fd():
-    """Return the current signal wakeup fd, or None if it cannot be read.
+    """Return the current signal wakeup fd, or None if it needn't be saved.
+
+    Only BaseProactorEventLoop changes it, when created and closed on the
+    main thread, so leave it alone on other platforms.
 
     There is no getter for the wakeup fd, so briefly swapping it out is
     the only way to read it.  A signal arriving between the two calls
     loses its wakeup byte (its Python-level handler still runs); the
-    window is a few instructions wide.
+    window is a few instructions wide.  Its warn_on_full_buffer setting
+    can't be read, so it is reset to true.
     """
-    if (not hasattr(signal, 'set_wakeup_fd')
+    if (sys.platform != 'win32'
             or threading.current_thread() is not threading.main_thread()):
         return None
-    try:
-        fd = signal.set_wakeup_fd(-1)
-    except ValueError:
-        # A subinterpreter: only the main one can have a wakeup fd.
-        return None
+    fd = signal.set_wakeup_fd(-1)
     if fd != -1:
         signal.set_wakeup_fd(fd)
     return fd
@@ -235,9 +235,9 @@ def start_guest_run(async_fn, *args,
     dialog from guest code, post it to the host with
     run_sync_soon_threadsafe and await its answer.
 
-    Signal handling stays with the host: the guest loop never touches
-    signal.set_wakeup_fd(), and loop.add_signal_handler() raises
-    RuntimeError.  The host may forward signals into the loop with
+    Signal handling stays with the host: the host's signal wakeup fd is
+    kept (see signal.set_wakeup_fd()), and loop.add_signal_handler()
+    raises RuntimeError.  The host may forward signals into the loop with
     loop.call_soon_threadsafe().
 
     If guest code raises SystemExit or KeyboardInterrupt, it propagates
