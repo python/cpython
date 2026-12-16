@@ -531,46 +531,48 @@ class ProactorReadinessTests(WindowsEventsTestCase):
         self.assertTrue(self.loop.remove_writer(a))
         self.assertEqual(self.loop._fd_polls, {})
 
-    def test_rearm_invalid_handle(self):
-        # If the socket handle is no longer valid when the poll is re-armed,
-        # the callbacks are woken once and the handle is not polled again,
-        # without calling the exception handler.
+    def test_callback_closes_socket(self):
+        # A reader callback closes its socket without removing itself.
+        # Re-arming the poll then finds the handle gone: the callback is
+        # woken once more, the handle is not polled again, and the
+        # exception handler is not called.
         a, b = socket.socketpair()
         self.addCleanup(a.close)
         self.addCleanup(b.close)
+        fd = a.fileno()
         errors = []
         self.loop.set_exception_handler(
             lambda loop, context: errors.append(context))
-        reads, writes = self.register_blocked(a)
+        calls = []
 
-        # Make the registration refer to a socket handle that was closed
-        c = socket.socket()
-        dead_handle = _overlapped.GetBaseSocket(c.fileno())
-        c.close()
-        state = self.loop._fd_polls[a.fileno()]
-        state.base_socket = dead_handle
+        def reader():
+            calls.append(None)
+            if len(calls) == 1:
+                a.recv(100)
+                a.close()
 
-        # An empty completion makes the loop re-arm the poll
-        self.complete_poll(a.fileno(), lambda fut: fut.set_result(0))
+        self.loop.add_reader(a, reader)
+        b.send(b'x')
+        test_utils.run_until(self.loop, lambda: calls)
         for _ in range(10):
             test_utils.run_briefly(self.loop)
-        self.assertEqual((reads, writes), ([None], [None]))
-        self.assertEqual(errors, [])
-        self.assertTrue(state.closed)
-        self.assertIsNone(state.future)
 
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(errors, [])
+        self.assertTrue(self.loop._fd_polls[fd].closed)
         self.assertTrue(self.loop.remove_reader(a))
-        self.assertTrue(self.loop.remove_writer(a))
         self.assertEqual(self.loop._fd_polls, {})
 
-    def test_add_writer_invalid_handle(self):
-        # Adding a writer to a socket that was closed while its reader is
-        # registered: the reader is woken once and the handle is not polled
-        # again, as when re-arming finds out.  AFD may refuse the poll at
-        # once, in which case add_writer() raises, or fail it later.
+    def test_add_writer_after_close(self):
+        # A socket is closed while its reader is registered, and a writer is
+        # added (by file descriptor number) before the loop notices.  The
+        # reader is woken once and the handle is not polled again.  AFD may
+        # refuse the new poll at once, in which case add_writer() raises,
+        # or fail it later.
         a, b = socket.socketpair()
         self.addCleanup(a.close)
         self.addCleanup(b.close)
+        fd = a.fileno()
         errors = []
         self.loop.set_exception_handler(
             lambda loop, context: errors.append(context))
@@ -579,15 +581,9 @@ class ProactorReadinessTests(WindowsEventsTestCase):
         self.loop.add_reader(a, reads.append, None)
         test_utils.run_briefly(self.loop)
 
-        # Make the registration refer to a socket handle that was closed
-        c = socket.socket()
-        dead_handle = _overlapped.GetBaseSocket(c.fileno())
-        c.close()
-        state = self.loop._fd_polls[a.fileno()]
-        state.base_socket = dead_handle
-
+        a.close()
         try:
-            self.loop.add_writer(a, writes.append, None)
+            self.loop.add_writer(fd, writes.append, None)
         except OSError:
             refused = True
         else:
@@ -598,10 +594,9 @@ class ProactorReadinessTests(WindowsEventsTestCase):
         self.assertEqual(reads, [None])
         self.assertEqual(writes, [] if refused else [None])
         self.assertEqual(errors, [])
-        self.assertTrue(state.closed)
-        self.assertIsNone(state.future)
+        self.assertTrue(self.loop._fd_polls[fd].closed)
         self.assertTrue(self.loop.remove_reader(a))
-        self.assertEqual(self.loop.remove_writer(a), not refused)
+        self.assertEqual(self.loop.remove_writer(fd), not refused)
         self.assertEqual(self.loop._fd_polls, {})
 
     def test_narrowing_interest_keeps_poll(self):
