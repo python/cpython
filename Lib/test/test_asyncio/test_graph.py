@@ -885,6 +885,9 @@ class CallStackTestBase:
         pending_graph = asyncio.capture_call_graph(pending)
         stack = asyncio.capture_call_graph(other).call_stack
         self.assertIs(stack[-1].frame, agen.ag_frame)
+        self.assertEqual(done.get_stack(), [])
+        self.assertEqual(pending.get_stack(), [])
+        self.assertEqual(other.get_stack(), [agen.ag_frame])
 
         await other
         await pending
