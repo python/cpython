@@ -4,11 +4,12 @@ from _colorize import get_colors  # type: ignore[import-not-found]
 lazy from xml.etree.ElementTree import Element
 
 from .runtests import RunTests
-from .result import State, TestResult, TestStats, Location
+from .result import State, TestResult, TestStats, Location, LOG_PEAK_MEMORY_MIN
 from .skipped import expected_to_be_skipped
 from .utils import (
     StrPath, TestName, TestTuple, TestList, FilterDict,
-    printlist, count, format_duration, cleanup_test_name)
+    printlist, count, format_duration, cleanup_test_name,
+    get_peak_memory_usage)
 
 
 # Python uses exit code 1 when an exception is not caught
@@ -42,6 +43,8 @@ class TestResults:
         self.testsuite_xml: list[Element] = []
         # used by -T with -j
         self.covered_lines: set[Location] = set()
+        # Peak memory usage (RSS) in bytes (or None if unknown/not supported)
+        self.peak_memory_usage: int | None = None
 
     def is_all_good(self) -> bool:
         return (not self.bad
@@ -225,6 +228,12 @@ class TestResults:
         reset = ansi.RESET
         yellow = ansi.YELLOW
 
+        peak = self.get_peak_memory_usage()
+        if peak is not None and peak >= LOG_PEAK_MEMORY_MIN:
+            peak_mb = peak / (1024 * 1024)
+            print()
+            print(f'Peak memory usage: {yellow}{peak_mb:.1f} MB{reset}')
+
         if print_slowest:
             self.test_times.sort(reverse=True)
             print()
@@ -341,3 +350,11 @@ class TestResults:
             if tests:
                 report.append(f'{color}{name}={len(tests)}{reset}')
         print(f"Total test files: {' '.join(report)}")
+
+    def get_peak_memory_usage(self):
+        peak_memory_usage = get_peak_memory_usage()
+        if self.peak_memory_usage is None:
+            self.peak_memory_usage = peak_memory_usage
+        elif self.peak_memory_usage < peak_memory_usage:
+            self.peak_memory_usage = peak_memory_usage
+        return self.peak_memory_usage

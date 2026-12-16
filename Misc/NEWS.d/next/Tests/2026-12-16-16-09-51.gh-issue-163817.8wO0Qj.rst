@@ -1,0 +1,2 @@
+regrtest can now log the peak memory usage on some platforms. Patch by
+Victor Stinner.

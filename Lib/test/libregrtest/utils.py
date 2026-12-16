@@ -860,3 +860,30 @@ else:
     def get_process_memory_usage(pid: int) -> int | None:
         return None
 get_process_memory_usage.__doc__ = "Get process memory usage in bytes."
+
+
+def get_peak_memory_usage() -> int | None:
+    """
+    Get the peak memory usage of the current process in bytes.
+    Include memory of child processes.
+
+    Return None if unknown or not supported.
+    """
+    try:
+        import resource
+    except ImportError:
+        return None
+
+    usage = resource.getrusage(resource.RUSAGE_SELF)
+    if sys.platform == 'darwin':
+        peak = usage.ru_maxrss
+    else:
+        peak = usage.ru_maxrss * 1024
+
+    usage = resource.getrusage(resource.RUSAGE_CHILDREN)
+    if sys.platform == 'darwin':
+        peak += usage.ru_maxrss
+    else:
+        peak += usage.ru_maxrss * 1024
+
+    return peak

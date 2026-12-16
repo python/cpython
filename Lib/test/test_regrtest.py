@@ -39,9 +39,10 @@ from test.libregrtest import setup
 from test.libregrtest import utils
 from test.libregrtest.filter import get_match_tests, match_test
 from test.libregrtest.reporter import GitHubActionsReporter
-from test.libregrtest.result import State, TestResult, TestStats
+from test.libregrtest.result import (
+    State, TestResult, TestStats, LOG_PEAK_MEMORY_MIN)
 from test.libregrtest.results import TestResults
-from test.libregrtest.utils import normalize_test_name
+from test.libregrtest.utils import normalize_test_name, get_peak_memory_usage
 
 if not support.has_subprocess_support:
     raise unittest.SkipTest("test module requires subprocess")
@@ -2685,6 +2686,36 @@ class ArgsTestCase(BaseTestCase):
         testname = self.create_test()
         output = self.run_tests('--pythoninfo', testname)
         self.assertIn("Python build information", output)
+
+    def test_peak_memory_usage(self):
+        peak = get_peak_memory_usage()
+        if peak is None:
+            self.skipTest("get_peak_memory_usage() is not supported "
+                          "on this platform")
+
+        alloc_size = int(LOG_PEAK_MEMORY_MIN * 1.5)
+        code = textwrap.dedent(fr"""
+            import unittest
+
+            ALLOC_SIZE = {alloc_size}
+
+            class AllocTests(unittest.TestCase):
+                def test_alloc(self):
+                    large_obj = b'x' * ALLOC_SIZE
+        """)
+        testname = self.create_test(code=code)
+        output = self.run_tests('-j0', testname)
+
+        # Check memory usage of the worker process
+        expected_mb = alloc_size // (1024 * 1024)
+        match = self.regex_search(r'\(peak memory: (.*) MB\)', output)
+        peak = float(match.group(1))
+        self.assertGreaterEqual(peak, expected_mb)
+
+        # Check total memory usage in the final report
+        match = self.regex_search(r'^Peak memory usage: (.*) MB', output)
+        peak = float(match.group(1))
+        self.assertGreaterEqual(peak, expected_mb)
 
 
 class FindTestsTestCase(BaseTestCase):
