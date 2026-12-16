@@ -1813,9 +1813,10 @@ _overlapped_GetBaseSocket_impl(PyObject *module, HANDLE Socket)
     SOCKET base;
     DWORD bytes;
     int ret;
-    int err;
+    int err = WSAEINVAL;
 
-    for (;;) {
+    /* Bound the number of layers, in case of a cycle */
+    for (int layers = 0; layers < 16; layers++) {
         Py_BEGIN_ALLOW_THREADS
         ret = WSAIoctl(sock, SIO_BASE_HANDLE, NULL, 0, &base, sizeof(base),
                        &bytes, NULL, NULL);
@@ -1843,6 +1844,7 @@ _overlapped_GetBaseSocket_impl(PyObject *module, HANDLE Socket)
         }
         sock = base;
     }
+    return SetFromWindowsErr(err);
 }
 
 static PyObject*
@@ -2273,7 +2275,6 @@ overlapped_exec(PyObject *module)
     WINAPI_CONSTANT(F_DWORD,  SO_UPDATE_CONNECT_CONTEXT);
     WINAPI_CONSTANT(F_DWORD,  TF_REUSE_SOCKET);
     WINAPI_CONSTANT(F_DWORD,  AFD_POLL_RECEIVE);
-    WINAPI_CONSTANT(F_DWORD,  AFD_POLL_RECEIVE_EXPEDITED);
     WINAPI_CONSTANT(F_DWORD,  AFD_POLL_SEND);
     WINAPI_CONSTANT(F_DWORD,  AFD_POLL_DISCONNECT);
     WINAPI_CONSTANT(F_DWORD,  AFD_POLL_ABORT);

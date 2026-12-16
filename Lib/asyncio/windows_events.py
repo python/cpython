@@ -404,7 +404,7 @@ class ProactorEventLoop(proactor_events.BaseProactorEventLoop):
                 state.writer = old
             try:
                 self._update_fd_poll(fd, state)
-            except OSError:
+            except Exception:
                 self._drop_fd_poll(fd, state)
             raise
 
@@ -431,19 +431,19 @@ class ProactorEventLoop(proactor_events.BaseProactorEventLoop):
         return True
 
     def _update_fd_poll(self, fd, state):
-        events = 0
+        mask = 0
         if state.reader is not None:
-            events |= _AFD_POLL_READABLE
+            mask |= _AFD_POLL_READABLE
         if state.writer is not None:
-            events |= _AFD_POLL_WRITABLE
+            mask |= _AFD_POLL_WRITABLE
 
         if state.future is not None:
-            if state.poll_events == events:
+            if state.poll_events == mask:
                 return
             fut, state.future = state.future, None
             fut.cancel()
 
-        if not events:
+        if not mask:
             if self._fd_polls.get(fd) is state:
                 del self._fd_polls[fd]
             return
@@ -454,9 +454,9 @@ class ProactorEventLoop(proactor_events.BaseProactorEventLoop):
             return  # nothing left to poll
 
         fut = self._proactor._afd_poll(state.fileobj, state.base_socket,
-                                       events)
+                                       mask)
         state.future = fut
-        state.poll_events = events
+        state.poll_events = mask
         fut.add_done_callback(functools.partial(self._fd_poll_done, fd, state))
 
     def _fd_poll_done(self, fd, state, fut):
@@ -464,7 +464,10 @@ class ProactorEventLoop(proactor_events.BaseProactorEventLoop):
             return  # superseded or dropped
         state.future = None
         if fut.cancelled():
-            return  # the proactor is shutting down
+            # The proactor cancelled the poll because it stopped serving the
+            # socket (loop.close() drops all registrations before this).
+            self._drop_fd_poll(fd, state)
+            return
 
         if fut.exception() is not None:
             # The poll itself failed, typically because the socket was
@@ -860,8 +863,8 @@ class IocpProactor:
 
         return windows_utils.PipeHandle(handle)
 
-    def _afd_poll(self, obj, base_socket, events):
-        """Wait until any of the AFD_POLL_* events is pending on a socket.
+    def _afd_poll(self, obj, base_socket, mask):
+        """Wait until any of the AFD_POLL_* events in mask is pending.
 
         base_socket is the handle returned by _overlapped.GetBaseSocket().
         The result of the returned future is the set of pending events.
@@ -870,14 +873,15 @@ class IocpProactor:
         if self._afd_handle is None:
             afd_handle = _overlapped.CreateAFDHandle()
             try:
-                _overlapped.CreateIoCompletionPort(afd_handle, self._iocp, 0, 0)
+                _overlapped.CreateIoCompletionPort(afd_handle, self._iocp,
+                                                   0, 0)
             except BaseException:
                 _winapi.CloseHandle(afd_handle)
                 raise
             self._afd_handle = afd_handle
 
         ov = _overlapped.Overlapped(NULL)
-        ov.AFDPoll(self._afd_handle, base_socket, events)
+        ov.AFDPoll(self._afd_handle, base_socket, mask)
 
         def finish_afd_poll(trans, key, ov):
             return ov.getresult()
