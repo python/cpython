@@ -316,21 +316,14 @@ class ProactorEventLoop(proactor_events.BaseProactorEventLoop):
                 self._proactor._unregister(ov)
             self._self_reading_future = None
 
-    def _poll_and_process_events(self):
-        # Polls through the proactor's select(), which waits and processes
-        # in one, as proactor subclasses that override it expect (GUI
-        # integrations do), rather than poll_events(), which only waits.
-        event_list = self._proactor.select(self._poll_timeout())
-        self._process_events(event_list)
-        event_list = None       # Needed to break cycles on exception.
-
     def _poll_events(self, timeout):
         # Only waits, so it may run on another thread (as in guest mode):
         # processing a completion runs its callback and completes its
-        # future, which process_events() does, on the loop's thread.
+        # future, which _process_polled_events() does, on the loop's thread.
+        # _run_once() uses the proactor's select(), which does both.
         return self._proactor._wait_for_completion_statuses(timeout)
 
-    def process_events(self, event_list):
+    def _process_polled_events(self, event_list):
         self._process_events(
             self._proactor._process_completion_statuses(event_list))
 

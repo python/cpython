@@ -2073,32 +2073,15 @@ class BaseEventLoop(events.AbstractEventLoop):
         if handle._scheduled:
             self._timer_cancelled_count += 1
 
-    def poll_events(self):
-        """Poll for I/O events without processing them.
-
-        Cleans up cancelled scheduled handles, computes an appropriate
-        timeout from the scheduled callbacks, and waits for I/O events
-        with ``self._selector.select(timeout)``.  Returns the raw event
-        list.  (ProactorEventLoop waits for completion statuses instead,
-        and returns those; its own iterations poll through the proactor's
-        ``select()``, which waits and processes in one.)  Call it on the
-        loop's thread: computing the timeout reads and updates the loop's
-        timers.
-
-        This method, together with :meth:`process_events` and
-        :meth:`process_ready`, decomposes :meth:`_run_once` into
-        independently callable steps so that an external event loop can
-        drive asyncio (see :func:`asyncio.start_guest_run`).
-
-        .. versionadded:: 3.16
-        """
-        return self._poll_events(self._poll_timeout())
-
     def _poll_events(self, timeout):
         # May run on a thread other than the loop's (see
         # asyncio.start_guest_run): it must only wait, and leave
-        # everything that touches the loop to process_events().
+        # everything that touches the loop to _process_polled_events().
         return self._selector.select(timeout)
+
+    def _process_polled_events(self, event_list):
+        # Process what _poll_events() returned, on the loop's thread.
+        self._process_events(event_list)
 
     def _poll_timeout(self):
         """Return the timeout for the next selector poll.
@@ -2142,27 +2125,8 @@ class BaseEventLoop(events.AbstractEventLoop):
 
         return timeout
 
-    def process_events(self, event_list):
-        """Process I/O events returned by :meth:`poll_events`.
-
-        Delegates to the selector-specific :meth:`_process_events`
-        implementation which turns raw selector events into ready
-        callbacks.
-
-        .. versionadded:: 3.16
-        """
-        self._process_events(event_list)
-
-    def process_ready(self):
-        """Process expired timers and execute ready callbacks.
-
-        Moves scheduled callbacks whose deadline has passed into the
-        ready queue, then runs all callbacks that were ready at call
-        time.  Callbacks enqueued *by* running callbacks are left for
-        the next iteration.
-
-        .. versionadded:: 3.16
-        """
+    def _process_ready(self):
+        """Process expired timers and execute ready callbacks."""
         # Handle 'later' callbacks that are ready.
         now = self.time()
         # Ensure that `end_time` is strictly increasing
@@ -2208,13 +2172,11 @@ class BaseEventLoop(events.AbstractEventLoop):
         schedules the resulting callbacks, and finally schedules
         'call_later' callbacks.
         """
-        self._poll_and_process_events()
-        self.process_ready()
-
-    def _poll_and_process_events(self):
-        event_list = self.poll_events()
-        self.process_events(event_list)
-        event_list = None       # Needed to break cycles on exception.
+        event_list = self._selector.select(self._poll_timeout())
+        self._process_events(event_list)
+        # Needed to break cycles when an exception occurs.
+        event_list = None
+        self._process_ready()
 
     def _set_coroutine_origin_tracking(self, enabled):
         if bool(enabled) == bool(self._coroutine_origin_tracking_enabled):

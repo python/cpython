@@ -413,23 +413,20 @@ class ProactorTests(WindowsEventsTestCase):
         self.assertEqual(fut.result(), b'data')
 
     def test_poll_events_only_waits(self):
-        # gh-145342: poll_events() doesn't process completions:
-        # process_events() does, on the loop's thread.  (Its wait,
-        # _poll_events(), may run on another thread, as in guest mode.)
+        # gh-145342: _poll_events() doesn't process completions, as it may
+        # run on another thread in guest mode: _process_polled_events()
+        # does, on the loop's thread.
         a, b = socket.socketpair()
         self.addCleanup(a.close)
         self.addCleanup(b.close)
 
         fut = self.loop._proactor.recv(a, 100)
         b.send(b'data')
-        # A timer bounds the wait, should the completion never come.
-        timer = self.loop.call_later(support.SHORT_TIMEOUT, lambda: None)
-        self.addCleanup(timer.cancel)
-        statuses = self.loop.poll_events()
+        statuses = self.loop._poll_events(support.SHORT_TIMEOUT)
         self.assertTrue(statuses)
         self.assertFalse(fut.done())
 
-        self.loop.process_events(statuses)
+        self.loop._process_polled_events(statuses)
         self.assertEqual(fut.result(), b'data')
 
     def test_wait_for_completion_statuses_keeps_statuses_on_error(self):

@@ -2171,46 +2171,5 @@ class TestDebugHostCheck(GuestTestCase):
                 RuntimeError)
 
 
-class TestBaseEventLoopDecomposition(GuestTestCase):
-    """Verify that poll_events / process_events / process_ready exist
-    and compose correctly (i.e. _run_once still works)."""
-
-    def test_methods_exist(self):
-        loop = asyncio.new_event_loop()
-        try:
-            self.assertTrue(hasattr(loop, 'poll_events'))
-            self.assertTrue(hasattr(loop, 'process_events'))
-            self.assertTrue(hasattr(loop, 'process_ready'))
-        finally:
-            loop.close()
-
-    def test_run_once_still_works(self):
-        """asyncio.run() exercises _run_once(); ensure it still functions
-        after the refactor."""
-        async def coro():
-            await asyncio.sleep(0)
-            return "ok"
-
-        result = asyncio.run(coro())
-        self.assertEqual(result, "ok")
-
-    def test_run_once_uses_overrides(self):
-        # A selector loop's _run_once() goes through poll_events() and
-        # process_events(), so overriding them affects a running loop too.
-        calls = []
-
-        class Loop(asyncio.SelectorEventLoop):
-            def process_events(self, event_list):
-                calls.append(event_list)
-                super().process_events(event_list)
-
-        loop = Loop()
-        try:
-            loop.run_until_complete(asyncio.sleep(0))
-        finally:
-            loop.close()
-        self.assertTrue(calls)
-
-
 if __name__ == '__main__':
     unittest.main()

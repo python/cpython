@@ -5,8 +5,8 @@ cooperatively inside a host event loop such as a GUI toolkit's main loop.
 The host loop stays in control of its thread while asyncio tasks execute
 through a dual-thread architecture:
 
-  Host thread:  process_events() + process_ready() -> hand token to I/O thread
-  I/O thread:   wait for token -> poll_events() -> hand events to host
+  Host thread:  process events, run callbacks -> hand token to I/O thread
+  I/O thread:   wait for token -> poll for events -> hand events to host
 
 A single "token" (semaphore permit) ping-pongs between the two threads,
 so exactly one of them touches the event loop at any moment.  The token
@@ -369,7 +369,7 @@ def start_guest_run(async_fn, *args,
     def _finish():
         # Always scheduled via run_sync_soon_threadsafe, never called
         # inline from a loop callback: the loop can't be closed inside the
-        # process_ready() iteration such a callback runs in.
+        # _process_ready() iteration such a callback runs in.
         nonlocal finished
         if finished:
             return
@@ -394,7 +394,7 @@ def start_guest_run(async_fn, *args,
             host = _save_host()
             try:
                 _enter_guest(host)
-                loop.process_events(event_list)
+                loop._process_polled_events(event_list)
             except Exception as e:
                 loop.call_exception_handler({
                     'message': ('asyncio guest run could not process the '
@@ -433,9 +433,9 @@ def start_guest_run(async_fn, *args,
             _enter_guest(host)
             if interrupted:
                 _start_cleanup()
-            loop.process_events(event_list)
+            loop._process_polled_events(event_list)
             event_list = None
-            loop.process_ready()
+            loop._process_ready()
             timeout = loop._poll_timeout()
             deadline = None if timeout is None else loop.time() + timeout
         except BaseException:
@@ -506,7 +506,7 @@ def start_guest_run(async_fn, *args,
                 'exception': task.exception(),
                 'task': task,
             })
-        # Runs inside process_ready() while the host holds the token,
+        # Runs inside _process_ready() while the host holds the token,
         # so the I/O thread is parked in wakeup.acquire(): the released
         # token wakes it, it observes 'shutdown', and exits without
         # re-entering the selector.

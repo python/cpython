@@ -22,13 +22,11 @@ replacing the host loop, asyncio piggybacks on it:
   When I/O events arrive it hands them back to the host thread via a
   thread-safe callback.  The thread is not a daemon thread; it is joined
   when the guest run finishes.
-* The host thread then runs
-  :meth:`loop.process_events() <asyncio.loop.process_events>` and
-  :meth:`loop.process_ready() <asyncio.loop.process_ready>` to advance
-  the asyncio event loop by one step, then signals the I/O thread to
-  poll again.  If callbacks are already ready or I/O events are pending,
-  the host thread skips the I/O thread and schedules the next step on
-  itself, so busy tasks do not pay for a thread switch on every step.
+* The host thread then processes the events and runs the callbacks that are
+  ready, which advances the asyncio event loop by one step, then signals the
+  I/O thread to poll again.  If callbacks are already ready or I/O events are
+  pending, the host thread skips the I/O thread and schedules the next step
+  on itself, so busy tasks do not pay for a thread switch on every step.
 
 Exactly one of the two threads touches the event loop at any moment, so
 neither the host loop nor the asyncio loop starves the other.
@@ -212,13 +210,3 @@ Host Requirements
   callables the run already posted re-entrantly.  To show a modal dialog
   from guest code, post it to the host with *run_sync_soon_threadsafe*
   and await its answer.
-
-.. rubric:: Low-level Event Loop Methods
-
-:func:`start_guest_run` drives the loop through three low-level methods
--- :meth:`loop.poll_events() <asyncio.loop.poll_events>`,
-:meth:`loop.process_events() <asyncio.loop.process_events>`, and
-:meth:`loop.process_ready() <asyncio.loop.process_ready>` -- which
-decompose a single iteration of the event loop into independently
-callable steps.  See :ref:`asyncio-event-loop` for their reference
-documentation.
