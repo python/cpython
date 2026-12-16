@@ -147,6 +147,8 @@ class TaskGroup:
             # collected task errors silently.  Report them instead of
             # losing them.  See gh-135736.
             for suppressed_exc in self._errors:
+                if suppressed_exc is self._base_error:
+                    continue
                 self._loop.call_exception_handler({
                     'message': 'TaskGroup task exception was not '
                                'propagated because the TaskGroup body '
@@ -239,6 +241,9 @@ class TaskGroup:
         # the current task too early. gh-128550, gh-128588
         self._tasks.add(task)
         task.add_done_callback(self._on_task_done)
+        # gh-155418: an eager task can cancel the group before joining _tasks
+        if self._aborting and not task.done():
+            task.cancel()
         try:
             return task
         finally:
