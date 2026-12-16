@@ -877,6 +877,10 @@ Instances of the :class:`Popen` class have the following methods:
       On Windows, SIGTERM is an alias for :meth:`terminate`. CTRL_C_EVENT and
       CTRL_BREAK_EVENT can be sent to processes started with a *creationflags*
       parameter which includes ``CREATE_NEW_PROCESS_GROUP``.
+      But a new process group ignores CTRL_C_EVENT,
+      unless the process re-enables it with the Win32 function
+      :c:func:`!SetConsoleCtrlHandler`,
+      so CTRL_BREAK_EVENT is more reliable.
 
 
 .. method:: Popen.terminate()
