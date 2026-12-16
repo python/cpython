@@ -534,6 +534,54 @@ class ProactorReadinessTests(WindowsEventsTestCase):
             self.loop.add_reader(fd, calls.append, None)
         self.assertEqual(self.loop._fd_polls, {})
 
+    def test_afd_handle_pool(self):
+        # Polls are spread over a pool of AFD handles, a limited number per
+        # handle, and handles are reused once polls finish.
+        proactor = self.loop._proactor
+        proactor._afd_group_size = 2
+        pairs = []
+        for _ in range(5):
+            a, b = socket.socketpair()
+            self.addCleanup(a.close)
+            self.addCleanup(b.close)
+            pairs.append((a, b))
+
+        received = []
+
+        def reader(sock):
+            received.append(sock.recv(100))
+
+        for a, b in pairs:
+            self.loop.add_reader(a, reader, a)
+        test_utils.run_briefly(self.loop)
+        self.assertEqual(sorted(g.size for g in proactor._afd_groups),
+                         [1, 2, 2])
+
+        for i, (a, b) in enumerate(pairs):
+            b.send(b'%d' % i)
+        test_utils.run_until(self.loop, lambda: len(received) == 5)
+        self.assertEqual(sorted(received), [b'0', b'1', b'2', b'3', b'4'])
+
+        # Readers re-armed after their callbacks still fit in the pool
+        for _ in range(5):
+            test_utils.run_briefly(self.loop)
+        groups = list(proactor._afd_groups)
+        self.assertEqual(len(groups), 3)
+        self.assertEqual(sum(g.size for g in groups), 5)
+
+        for a, b in pairs:
+            self.assertTrue(self.loop.remove_reader(a))
+        test_utils.run_briefly(self.loop)
+        self.assertEqual([g.size for g in groups], [0, 0, 0])
+
+        # The handles are reused rather than new ones being opened
+        for a, b in pairs:
+            self.loop.add_reader(a, reader, a)
+        test_utils.run_briefly(self.loop)
+        self.assertEqual(proactor._afd_groups, groups)
+        for a, b in pairs:
+            self.loop.remove_reader(a)
+
     def test_close_loop_with_pending_poll(self):
         a, b = socket.socketpair()
         self.addCleanup(a.close)
@@ -544,7 +592,7 @@ class ProactorReadinessTests(WindowsEventsTestCase):
         test_utils.run_briefly(self.loop)
         self.loop.close()
         self.assertEqual(proactor._cache, {})
-        self.assertIsNone(proactor._afd_handle)
+        self.assertEqual(proactor._afd_groups, [])
 
 
 class ProactorPipeObjectSupportTests(unittest.TestCase):

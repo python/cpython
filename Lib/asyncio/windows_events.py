@@ -46,9 +46,17 @@ CONNECT_PIPE_INIT_DELAY = 0.001
 # Maximum delay in seconds for connect_pipe() before retrying to connect
 CONNECT_PIPE_MAX_DELAY = 0.100
 
+# Maximum number of AFD polls in flight on one AFD handle.  With N polls on a
+# handle, cancelling any one of them takes about O(N**2) time in the kernel,
+# so polls are spread over a pool of handles.  The approach and the limit
+# come from Trio (MAX_AFD_GROUP_SIZE in trio/_core/_io_windows.py), whose
+# notes say the cubic scaling starts to bite at about 1000.
+_AFD_GROUP_SIZE = 500
+
 # AFD poll events which make a socket "readable" or "writable" for
 # add_reader() and add_writer().  As with select(), errors and hangups wake
 # up both, so that the callback observes them from its next recv()/send().
+# These are the same sets as Trio's READABLE_FLAGS and WRITABLE_FLAGS.
 _AFD_POLL_READABLE = (_overlapped.AFD_POLL_RECEIVE |
                       _overlapped.AFD_POLL_ACCEPT |
                       _overlapped.AFD_POLL_DISCONNECT |
@@ -305,6 +313,14 @@ class _WindowsSelectorEventLoop(selector_events.BaseSelectorEventLoop):
 
 
 @dataclasses.dataclass(slots=True, eq=False)
+class _AFDGroup:
+    """An AFD handle and the number of polls in flight on it."""
+
+    handle: int | None
+    size: int = 0
+
+
+@dataclasses.dataclass(slots=True, eq=False)
 class _FdPoll:
     """Reader and writer callbacks registered for one socket."""
 
@@ -362,6 +378,9 @@ class ProactorEventLoop(proactor_events.BaseProactorEventLoop):
     # union of the reader and writer interest; when that changes, the poll
     # is cancelled and replaced.  Polls are level triggered, so readiness
     # reported by a cancelled poll is picked up again by its replacement.
+    # This follows the design of Trio's Windows backend (_refresh_afd() in
+    # trio/_core/_io_windows.py), which in turn learned from wepoll and
+    # libuv.
     #
     # To match the selector event loop, a poll is only re-armed after the
     # callbacks it triggered have run: a callback which consumes all the
@@ -634,7 +653,10 @@ class IocpProactor:
         self._registered = weakref.WeakSet()
         self._unregistered = []
         self._stopped_serving = weakref.WeakSet()
-        self._afd_handle = None
+        # Pool of AFD handles for _afd_poll(), and those with room left
+        self._afd_groups = []
+        self._vacant_afd_groups = set()
+        self._afd_group_size = _AFD_GROUP_SIZE
 
     def _check_closed(self):
         if self._iocp is None:
@@ -876,23 +898,46 @@ class IocpProactor:
         The result of the returned future is the set of pending events.
         """
         self._check_closed()
-        if self._afd_handle is None:
-            afd_handle = _overlapped.CreateAFDHandle()
-            try:
-                _overlapped.CreateIoCompletionPort(afd_handle, self._iocp,
-                                                   0, 0)
-            except BaseException:
-                _winapi.CloseHandle(afd_handle)
-                raise
-            self._afd_handle = afd_handle
-
+        group = self._get_afd_group()
         ov = _overlapped.Overlapped(NULL)
-        ov.AFDPoll(self._afd_handle, base_socket, mask)
+        ov.AFDPoll(group.handle, base_socket, mask)
+
+        # Count a poll until it finishes in any way: completed, failed or
+        # cancelled.  (A cancelled poll stops being counted when its future
+        # is cancelled, slightly before the kernel completes it.)
+        group.size += 1
+        if group.size >= self._afd_group_size:
+            self._vacant_afd_groups.discard(group)
 
         def finish_afd_poll(trans, key, ov):
             return ov.getresult()
 
-        return self._register(ov, obj, finish_afd_poll)
+        fut = self._register(ov, obj, finish_afd_poll)
+        fut.add_done_callback(functools.partial(self._afd_poll_done, group))
+        return fut
+
+    def _afd_poll_done(self, group, fut):
+        group.size -= 1
+        if group.handle is not None:
+            self._vacant_afd_groups.add(group)
+
+    def _get_afd_group(self):
+        for group in self._vacant_afd_groups:
+            return group
+
+        # Trio also sets FILE_SKIP_SET_EVENT_ON_HANDLE on its AFD handles.
+        # That is not done here: GetOverlappedResult() waits on the file
+        # handle for an Overlapped without an event, and would then hang.
+        handle = _overlapped.CreateAFDHandle()
+        try:
+            _overlapped.CreateIoCompletionPort(handle, self._iocp, 0, 0)
+        except BaseException:
+            _winapi.CloseHandle(handle)
+            raise
+        group = _AFDGroup(handle)
+        self._afd_groups.append(group)
+        self._vacant_afd_groups.add(group)
+        return group
 
     def wait_for_handle(self, handle, timeout=None):
         """Wait for a handle.
@@ -1116,9 +1161,11 @@ class IocpProactor:
 
         self._results = []
 
-        if self._afd_handle is not None:
-            _winapi.CloseHandle(self._afd_handle)
-            self._afd_handle = None
+        for group in self._afd_groups:
+            _winapi.CloseHandle(group.handle)
+            group.handle = None
+        self._afd_groups.clear()
+        self._vacant_afd_groups.clear()
 
         _winapi.CloseHandle(self._iocp)
         self._iocp = None
