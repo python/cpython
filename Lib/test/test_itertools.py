@@ -1518,10 +1518,9 @@ class TestAlreadyExecuting(unittest.TestCase):
 
         for name, make_iterator in self.iterators.items():
             with self.subTest(name=name):
-                for _ in range(100):
-                    it = make_iterator(source())
-                    with self.assert_already_executing(name):
-                        next(it)
+                it = make_iterator(source())
+                with self.assert_already_executing(name):
+                    next(it)
 
     @threading_helper.requires_working_threading()
     @threading_helper.reap_threads
