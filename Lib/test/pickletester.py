@@ -2339,6 +2339,23 @@ class AbstractPicklingErrorTests:
                     f"when serializing {REX_seven.__module__}.REX_seven item 'a'",
                     f'when serializing {REX_seven.__module__}.REX_seven object'])
 
+    def test_unpickleable_object_dict_keys(self):
+        cases = [
+            ('only item', {UNPICKLEABLE: 1}),
+            ('first of two', {UNPICKLEABLE: 1, 'b': 2}),
+            ('second of two', {'a': 1, UNPICKLEABLE: 2}),
+        ]
+        notes = [
+            f"when serializing {REX_seven.__module__}.REX_seven key",
+            f'when serializing {REX_seven.__module__}.REX_seven object']
+        for label, table in cases:
+            obj = REX_seven(table)
+            for proto in protocols:
+                with self.subTest(proto=proto, case=label):
+                    with self.assertRaises(CustomError) as cm:
+                        self.dumps(obj, proto)
+                    self.assertEqual(cm.exception.__notes__, notes)
+
     def test_unpickleable_list_items(self):
         obj = [1, [2, 3, UNPICKLEABLE]]
         for proto in protocols:
@@ -2392,6 +2409,23 @@ class AbstractPicklingErrorTests:
                         self.dumps(obj, proto)
                     self.assertEqual(cm.exception.__notes__, [
                         "when serializing dict item 'a'"])
+
+    def test_unpickleable_dict_keys(self):
+        # C implementation has only two branches:
+        # 'one item left' and 'inside the loop'
+        cases = [
+            ('one item', {UNPICKLEABLE: 1}),
+            ('two items', {UNPICKLEABLE: 1, 'b': 2}),
+        ]
+        notes = [
+            "when serializing dict key"]
+
+        for label, obj in cases:
+            for proto in protocols:
+                with self.subTest(proto=proto, case=label):
+                    with self.assertRaises(CustomError) as cm:
+                        self.dumps(obj, proto)
+                    self.assertEqual(cm.exception.__notes__, notes)
 
     def test_unpickleable_set_items(self):
         obj = {UNPICKLEABLE}
