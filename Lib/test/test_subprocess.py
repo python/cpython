@@ -2140,6 +2140,28 @@ class POSIXProcessTestCase(BaseTestCase):
         super().setUp()
         self._nonexistent_dir = "/_this/pa.th/does/not/exist"
 
+    @unittest.skipUnless(hasattr(os, 'waitid') and hasattr(os, 'WNOWAIT'),
+                         'need os.waitid() and os.WNOWAIT')
+    def test_poll_during_concurrent_wait(self):
+        # gh-127050: poll() must check the child even if another thread
+        # is blocked in wait().
+        p = subprocess.Popen([sys.executable, "-c",
+                              "import os; os.read(0, 1)"],
+                             stdin=subprocess.PIPE)
+        self.addCleanup(p.stdin.close)
+        t = threading.Thread(target=p.wait)
+        t.start()
+        try:
+            os.write(p.stdin.fileno(), b'A')
+            try:
+                os.waitid(os.P_PID, p.pid, os.WEXITED | os.WNOWAIT)
+            except ChildProcessError:
+                pass  # Already reaped by the other thread.
+            self.assertEqual(p.poll(), 0)
+        finally:
+            t.join()
+        self.assertEqual(p.returncode, 0)
+
     def _get_chdir_exception(self):
         try:
             os.chdir(self._nonexistent_dir)
