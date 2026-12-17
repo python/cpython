@@ -3802,6 +3802,30 @@ class Win32ProcessTestCase(BaseTestCase):
             self.assertEqual(startupinfo.wShowWindow, subprocess.SW_HIDE)
             self.assertEqual(startupinfo.lpAttributeList, {"handle_list": []})
 
+    def test_no_std_handles_in_parent(self):
+        # gh-128424: a process with no standard handles (for example,
+        # pythonw.exe) redirects only some streams of its child.
+        # The child can still write to the other one.
+        for name in 'stdout', 'stderr':
+            with self.subTest(name):
+                grandchild = (f'import sys; sys.{name}.write("spam"); '
+                              f'sys.{name}.flush()')
+                parent = textwrap.dedent(f"""
+                    import subprocess, sys
+                    sys.exit(subprocess.call(
+                        [sys.executable, '-c', {grandchild!r}],
+                        stdin=subprocess.PIPE,
+                        {'stderr' if name == 'stdout' else 'stdout'}=subprocess.PIPE,
+                        creationflags=subprocess.CREATE_NO_WINDOW))
+                """)
+                # Run the parent with no console and no standard handles.
+                startupinfo = subprocess.STARTUPINFO(
+                    dwFlags=subprocess.STARTF_USESTDHANDLES)
+                rc = subprocess.call([sys.executable, '-c', parent],
+                                     startupinfo=startupinfo,
+                                     creationflags=subprocess.DETACHED_PROCESS)
+                self.assertEqual(rc, 0)
+
     # CREATE_NEW_CONSOLE creates a "popup" window.
     @support.requires_resource('gui')
     def test_creationflags(self):
