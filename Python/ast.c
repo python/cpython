@@ -1061,6 +1061,11 @@ validate_type_params(asdl_type_param_seq *tps)
             if (!validate_typeparam(tp))
                 return 0;
         }
+        else {
+            PyErr_SetString(PyExc_ValueError,
+                            "None disallowed in type parameter list");
+            return 0;
+        }
     }
     return 1;
 }

@@ -405,6 +405,11 @@ class HeaderTests(TestCase):
             'invalid.host\r\n',
             'invalid.host\x00',
             'invalid host',
+            # The IDNA codec normalizes these to an ASCII space
+            'invalid\xa0host',
+            'invalid\u3000host',
+            # ... and this one to a space and a combining character
+            'invalid\xa8host',
         )
         for tunnel_host in cases:
             with self.subTest(tunnel_host):
@@ -430,6 +435,52 @@ class HeaderTests(TestCase):
         self.assertEqual(lines[1], "header: First: val")
         self.assertEqual(lines[2], "header: Second: val1")
         self.assertEqual(lines[3], "header: Second: val2")
+
+
+    def test_inconsistent_content_lengths_refused(self):
+        for header in [
+                b"content-length: 66",
+                b"Content-length:\t\t4",
+                b"Content-Length:\t600 ",
+        ]:
+            with self.subTest(header=header):
+                body = (
+                    b"HTTP/1.1 200 OK\r\n"
+                    + b"Content-Length: 6\r\n"
+                    + header
+                    + b"\r\n\r\nbody\r\n"
+                )
+                conn = client.HTTPConnection("example.com")
+                conn.sock = FakeSocket(body)
+                conn.request("GET", "/")
+                with self.assertRaisesRegex(
+                    client.HTTPException,
+                    f"got conflicting Content-Length values",
+                ):
+                    conn.getresponse()
+
+    def test_redundant_content_lengths_accepted(self):
+        for header in [
+                b"content-length: 6",
+                b"Content-length:\t\t6",
+                b"Content-Length:\t6 ",
+                b"Content-Length: 6,\t 6\t",
+        ]:
+            with self.subTest(header=header):
+                body = (
+                    b"HTTP/1.1 200 OK\r\n"
+                    + b"Content-Length: 6\r\n"
+                    + header
+                    + b"\r\n\r\nbody\r\n"
+                )
+                conn = client.HTTPConnection("example.com")
+                conn.sock = FakeSocket(body)
+                conn.request("GET", "/")
+                with conn.getresponse() as response:
+                    actual = response.getheader("content-length")
+                    expected = f"6, {header[16:].decode('ascii').lstrip(' \t')}"
+                    self.assertEqual(actual, expected)
+                    self.assertEqual(response.read(), b"body\r\n")
 
 
 class HttpMethodTests(TestCase):
@@ -1272,6 +1323,49 @@ class BasicTest(TestCase):
         resp.begin()
         self.assertEqual(resp.read(), b'Hello\r\n')
         self.assertTrue(resp.isclosed())
+
+    def test_malformed_content_length(self):
+        # RFC 9112: Content-Length = 1*DIGIT.  Values that int() accepts but
+        # the grammar forbids must not be used to frame the body.
+        for value in ('+5', '5_0', '5 0'):
+            with self.subTest(value=value):
+                sock = FakeSocket(
+                    'HTTP/1.1 200 OK\r\nContent-Length: %s\r\n\r\nHello\r\n' % value)
+                resp = client.HTTPResponse(sock, method="GET")
+                resp.begin()
+                self.assertIsNone(resp.length)
+                self.assertEqual(resp.read(), b'Hello\r\n')
+                resp.close()
+
+    def test_content_length_with_whitespace(self):
+        # RFC 9112, section 5.1: optional whitespace (SP / HTAB) around
+        # the field value is not part of the value, so it must not
+        # prevent the Content-Length from being used to frame the body.
+        for value in ('7 ', '7\t', '7 \t ', ' 7 '):
+            with self.subTest(value=value):
+                sock = FakeSocket(
+                    'HTTP/1.1 200 OK\r\nContent-Length: %s\r\n\r\n'
+                    'Hello\r\nextra' % value)
+                resp = client.HTTPResponse(sock, method="GET")
+                resp.begin()
+                self.assertEqual(resp.length, 7)
+                self.assertEqual(resp.read(), b'Hello\r\n')
+                self.assertTrue(resp.isclosed())
+                resp.close()
+
+    def test_malformed_chunk_size(self):
+        # RFC 9112: chunk-size = 1*HEXDIG.  Reject sizes that int(_, 16) accepts
+        # but the grammar forbids (a sign, an "0x" prefix, underscores or
+        # leading whitespace).
+        start = 'HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n'
+        for size in ('-5', '+5', '0x5', '1_f', ' 5'):
+            with self.subTest(size=size):
+                sock = FakeSocket(start + '%s\r\nHELLO\r\n0\r\n\r\n' % size)
+                resp = client.HTTPResponse(sock, method="GET")
+                resp.begin()
+                self.assertRaises(client.IncompleteRead, resp.read)
+                self.assertTrue(resp.isclosed())
+                resp.close()
 
     def test_incomplete_read(self):
         sock = FakeSocket('HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nHello\r\n')

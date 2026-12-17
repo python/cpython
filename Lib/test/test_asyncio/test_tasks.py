@@ -335,6 +335,21 @@ class BaseTaskTests:
 
         self.loop.run_until_complete(runner())
 
+    def test_print_stack_exception_lineno(self):
+        # gh-161166
+        async def coro():
+            try:
+                1 / 0
+            finally:
+                cleaned = True
+
+        task = self.new_task(self.loop, coro())
+        test_utils.run_briefly(self.loop)
+        task.exception()
+        file = io.StringIO()
+        task.print_stack(file=file)
+        self.assertIn('    1 / 0\n', file.getvalue())
+
     def test_task_repr(self):
         self.loop.set_debug(False)
 
@@ -415,6 +430,52 @@ class BaseTaskTests:
         t.set_name(123456789)
         self.assertEqual(t.get_name(), '123456789')
         self.loop.run_until_complete(t)
+
+    # The free-threaded GC publishes allocation counts in batches, so the
+    # collection cannot be scheduled to run inside get_name().
+    @support.requires_gil_enabled("needs precise GC scheduling")
+    def test_task_get_name_reentered_during_formatting(self):
+        # gh-158159: formatting the lazy default name can run the GC, and a
+        # finalizer may call get_name() on the same task, replacing the name
+        # the outer call is still formatting.
+        loop = self.loop
+        observed = {}
+        keep = []
+        task = None
+
+        class Reenter:
+            def __init__(self):
+                self.cycle = self
+
+            def __del__(self):
+                observed['inner'] = task.get_name()
+                # Reuse the memory of a counter that was freed too early.
+                keep.extend(10**9 + i for i in range(8))
+
+        async def notmuch():
+            pass
+
+        async def scenario():
+            gc.collect()
+            Reenter()
+            old_threshold = gc.get_threshold()
+            gc.set_threshold(1)
+            try:
+                scratch = [[0], [0], [0]]  # schedule a collection
+                observed['outer'] = task.get_name()
+            finally:
+                gc.set_threshold(*old_threshold)
+            del scratch
+
+        # Names are only freeable once the counter is past the small ints.
+        for _ in range(1100):
+            loop.run_until_complete(self.new_task(loop, notmuch(), name=None))
+        task = self.new_task(loop, scenario(), name=None)
+        loop.run_until_complete(task)
+
+        self.assertRegex(observed['outer'], r'^Task-\d+$')
+        self.assertEqual(observed['outer'], observed['inner'])
+        self.assertEqual(task.get_name(), observed['outer'])
 
     def test_task_repr_name_not_str(self):
         async def notmuch():
@@ -1233,6 +1294,18 @@ class BaseTaskTests:
 
         self.loop.run_until_complete(self.new_task(self.loop, coro()))
 
+    def test_gather_invalid_arg_does_not_add_awaited_by(self):
+        async def coro():
+            task = self.new_task(self.loop, asyncio.sleep(0))
+            try:
+                with self.assertRaises(TypeError):
+                    asyncio.gather(task, None)
+                self.assertFalse(task._asyncio_awaited_by)
+            finally:
+                await task
+
+        self.loop.run_until_complete(self.new_task(self.loop, coro()))
+
     def test_gather_discards_awaited_by_for_pending(self):
         # gh-157213: a child outliving gather() must lose the awaited-by edge
         async def fail():
@@ -1842,6 +1915,22 @@ class BaseTaskTests:
         with self.assertRaisesRegex(RuntimeError, 'no current event loop'):
             futs = asyncio.as_completed([a])
             list(futs)
+
+    def test_as_completed_outside_running_loop(self):
+        # gh-157856: as_completed() must not require a running event loop
+        # when the iterator is created, only when it is driven.
+        loop = self.new_test_loop()
+        self.addCleanup(asyncio.set_event_loop, None)
+        asyncio.set_event_loop(loop)
+
+        async def coro(v):
+            await asyncio.sleep(0)
+            return v
+
+        tasks = [loop.create_task(coro(v)) for v in (1, 2)]
+        futs = asyncio.as_completed(tasks)
+        results = [loop.run_until_complete(f) for f in futs]
+        self.assertEqual(sorted(results), [1, 2])
 
     def test_as_completed_coroutine_use_running_loop(self):
         loop = self.new_test_loop()
@@ -2706,6 +2795,27 @@ class BaseTaskTests:
 
         self.loop.run_until_complete(coro())
 
+    def test_add_done_callback_context_none(self):
+        # context=None must capture the caller's context at registration time,
+        # not the task's own context in which it completes.
+        cvar = contextvars.ContextVar('cvar', default='unset')
+        seen = []
+
+        async def coro():
+            cvar.set('inside-task')
+
+        task = self.new_task(self.loop, coro())
+
+        def add_callback():
+            cvar.set('at-add-time')
+            task.add_done_callback(lambda _: seen.append(cvar.get()),
+                                   context=None)
+
+        contextvars.copy_context().run(add_callback)
+        self.loop.run_until_complete(task)
+
+        self.assertEqual(seen, ['at-add-time'])
+
     def test_context_1(self):
         cvar = contextvars.ContextVar('cvar', default='nope')
 
@@ -2726,6 +2836,68 @@ class BaseTaskTests:
         try:
             task = self.new_task(loop, main())
             loop.run_until_complete(task)
+        finally:
+            loop.close()
+
+    def test_context_not_a_context(self):
+        # gh-157301
+        async def coro():
+            pass
+
+        loop = asyncio.new_event_loop()
+        c = coro()
+        try:
+            with self.assertRaises(TypeError):
+                self.new_task(loop, c, context='not a context')
+        finally:
+            c.close()
+            loop.close()
+
+    def test_context_not_a_context_leaves_loop_usable(self):
+        # gh-157301
+        async def coro():
+            pass
+
+        async def main():
+            c = coro()
+            try:
+                with self.assertRaises(TypeError):
+                    self.new_task(loop, c, context='not a context',
+                                  eager_start=True)
+            finally:
+                c.close()
+            await asyncio.sleep(0)
+
+        loop = asyncio.new_event_loop()
+        loop.call_later(support.SHORT_TIMEOUT, loop.stop)
+        try:
+            loop.run_until_complete(self.new_task(loop, main()))
+        finally:
+            loop.close()
+
+    def test_context_already_entered_leaves_loop_usable(self):
+        # gh-157301
+        async def coro():
+            pass
+
+        async def main():
+            ctx = contextvars.copy_context()
+
+            def inside():
+                c = coro()
+                try:
+                    with self.assertRaises(RuntimeError):
+                        self.new_task(loop, c, context=ctx, eager_start=True)
+                finally:
+                    c.close()
+
+            ctx.run(inside)
+            await asyncio.sleep(0)
+
+        loop = asyncio.new_event_loop()
+        loop.call_later(support.SHORT_TIMEOUT, loop.stop)
+        try:
+            loop.run_until_complete(self.new_task(loop, main()))
         finally:
             loop.close()
 
@@ -2942,7 +3114,7 @@ class BaseTaskTests:
             def __str__(self):
                 raise RuntimeError("break")
 
-        obj = object()
+        obj = contextvars.copy_context()
         initial_refcount = sys.getrefcount(obj)
 
         coro = coroutine_function()

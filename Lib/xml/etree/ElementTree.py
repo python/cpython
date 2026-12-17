@@ -404,7 +404,9 @@ class Element:
 
         """
         tag = self.tag
-        if not isinstance(tag, str) and tag is not None:
+        if callable(tag):
+            # Comments, processing instructions and elements created by
+            # custom factories use a callable as their tag.
             return
         t = self.text
         if t:
@@ -1636,7 +1638,7 @@ class XMLParser:
                 raise ValueError("unknown event %r" % event_name)
 
     def _raiseerror(self, value):
-        err = ParseError(value)
+        err = ParseError(str(value))
         err.code = value.code
         err.position = value.lineno, value.offset
         raise err

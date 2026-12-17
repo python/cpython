@@ -50,6 +50,10 @@
 
 #include <stdbool.h>              // bool
 
+#ifdef __OpenBSD__
+#  include <pthread_np.h>         // pthread_stackseg_np()
+#endif
+
 #if !defined(Py_BUILD_CORE)
 #  error "ceval.c must be build with Py_BUILD_CORE define for best performance"
 #endif
@@ -229,9 +233,9 @@ lltrace_resume_frame(_PyInterpreterFrame *frame)
     }
     PyFunctionObject *f = (PyFunctionObject *)fobj;
     PyObject *exc = PyErr_GetRaisedException();
-    PyObject *name = f->func_qualname;
+    PyObject *name = Py_XNewRef(FT_ATOMIC_LOAD_PTR_ACQUIRE(f->func_qualname));
     if (name == NULL) {
-        name = f->func_name;
+        name = Py_XNewRef(FT_ATOMIC_LOAD_PTR_ACQUIRE(f->func_name));
     }
     printf("\nResuming frame");
     if (name) {
@@ -239,12 +243,15 @@ lltrace_resume_frame(_PyInterpreterFrame *frame)
         if (PyObject_Print(name, stdout, 0) < 0) {
             PyErr_Clear();
         }
+        Py_DECREF(name);
     }
-    if (f->func_module) {
+    PyObject *module = Py_XNewRef(FT_ATOMIC_LOAD_PTR_ACQUIRE(f->func_module));
+    if (module) {
         printf(" in module ");
-        if (PyObject_Print(f->func_module, stdout, 0) < 0) {
+        if (PyObject_Print(module, stdout, 0) < 0) {
             PyErr_Clear();
         }
+        Py_DECREF(module);
     }
     printf("\n");
     fflush(stdout);
@@ -457,6 +464,15 @@ hardware_stack_limits(uintptr_t *base, uintptr_t *top, uintptr_t sp)
     *top = (uintptr_t)stack_addr;
     *base = ((uintptr_t)stack_addr) - stack_size;
 #else
+#  ifdef __OpenBSD__
+    stack_t ss;
+    if (pthread_stackseg_np(pthread_self(), &ss) == 0) {
+        // ss_sp is the top of the stack
+        *top = (uintptr_t)ss.ss_sp;
+        *base = (uintptr_t)ss.ss_sp - ss.ss_size;
+        return;
+    }
+#  endif
     // musl supports HAVE_PTHREAD_GETATTR_NP, but the resulting stack size
     // (on alpine at least) is much smaller than expected and imposes undue
     // limits compared to the old stack size estimation. musl doesn't give
@@ -1147,7 +1163,13 @@ typedef struct {
     _PyStackRef stack[1];
 } _PyEntryFrame;
 
-PyObject* _Py_HOT_FUNCTION DONT_SLP_VECTORIZE
+/*
+ * _PyEval_EvalFrameDefault must remain a separate frame in the C call stack:
+ * stack unwinders, profilers and other tools that walk the stack use it to
+ * find the interpreter loop. With the tail-calling interpreter it is small
+ * enough to be inlined into its callers, e.g. by Clang with PGO.
+ */
+Py_NO_INLINE PyObject* _Py_HOT_FUNCTION DONT_SLP_VECTORIZE
 _PyEval_EvalFrameDefault(PyThreadState *tstate, _PyInterpreterFrame *frame, int throwflag)
 {
     _Py_EnsureTstateNotNULL(tstate);
@@ -1551,7 +1573,7 @@ too_many_positional(PyThreadState *tstate, PyCodeObject *co,
 static int
 positional_only_passed_as_keyword(PyThreadState *tstate, PyCodeObject *co,
                                   Py_ssize_t kwcount, PyObject* kwnames,
-                                  PyObject *qualname)
+                                  PyFunctionObject *func)
 {
     int posonly_conflicts = 0;
     PyObject* posonly_names = PyList_New(0);
@@ -1598,7 +1620,8 @@ positional_only_passed_as_keyword(PyThreadState *tstate, PyCodeObject *co,
         _PyErr_Format(tstate, PyExc_TypeError,
                       "%U() got some positional-only arguments passed"
                       " as keyword arguments: '%U'",
-                      qualname, error_names);
+                      FT_ATOMIC_LOAD_PTR_ACQUIRE(func->func_qualname),
+                      error_names);
         Py_DECREF(error_names);
         goto fail;
     }
@@ -1757,8 +1780,8 @@ initialize_locals(PyThreadState *tstate, PyFunctionObject *func,
 
             if (keyword == NULL || !PyUnicode_Check(keyword)) {
                 _PyErr_Format(tstate, PyExc_TypeError,
-                            "%U() keywords must be strings",
-                          func->func_qualname);
+                              "%U() keywords must be strings",
+                              FT_ATOMIC_LOAD_PTR_ACQUIRE(func->func_qualname));
                 goto kw_fail;
             }
 
@@ -1790,7 +1813,7 @@ initialize_locals(PyThreadState *tstate, PyFunctionObject *func,
                 if (co->co_posonlyargcount
                     && positional_only_passed_as_keyword(tstate, co,
                                                         kwcount, kwnames,
-                                                        func->func_qualname))
+                                                        func))
                 {
                     goto kw_fail;
                 }
@@ -1811,15 +1834,16 @@ initialize_locals(PyThreadState *tstate, PyFunctionObject *func,
                     }
                 }
 
+                PyObject *qualname = FT_ATOMIC_LOAD_PTR_ACQUIRE(func->func_qualname);
                 if (suggestion_keyword) {
                     _PyErr_Format(tstate, PyExc_TypeError,
                                 "%U() got an unexpected keyword argument '%S'. Did you mean '%S'?",
-                                func->func_qualname, keyword, suggestion_keyword);
+                                qualname, keyword, suggestion_keyword);
                     Py_DECREF(suggestion_keyword);
                 } else {
                     _PyErr_Format(tstate, PyExc_TypeError,
                                 "%U() got an unexpected keyword argument '%S'",
-                                func->func_qualname, keyword);
+                                qualname, keyword);
                 }
 
                 goto kw_fail;
@@ -1840,8 +1864,9 @@ initialize_locals(PyThreadState *tstate, PyFunctionObject *func,
         kw_found:
             if (PyStackRef_AsPyObjectBorrow(localsplus[j]) != NULL) {
                 _PyErr_Format(tstate, PyExc_TypeError,
-                            "%U() got multiple values for argument '%S'",
-                          func->func_qualname, keyword);
+                              "%U() got multiple values for argument '%S'",
+                              FT_ATOMIC_LOAD_PTR_ACQUIRE(func->func_qualname),
+                              keyword);
                 goto kw_fail;
             }
             localsplus[j] = value_stackref;
@@ -1851,7 +1876,7 @@ initialize_locals(PyThreadState *tstate, PyFunctionObject *func,
     /* Check the number of positional arguments */
     if ((argcount > co->co_argcount) && !(co->co_flags & CO_VARARGS)) {
         too_many_positional(tstate, co, argcount, func->func_defaults, localsplus,
-                            func->func_qualname);
+                            FT_ATOMIC_LOAD_PTR_ACQUIRE(func->func_qualname));
         goto fail_post_args;
     }
 
@@ -1867,7 +1892,7 @@ initialize_locals(PyThreadState *tstate, PyFunctionObject *func,
         }
         if (missing) {
             missing_arguments(tstate, co, missing, defcount, localsplus,
-                              func->func_qualname);
+                              FT_ATOMIC_LOAD_PTR_ACQUIRE(func->func_qualname));
             goto fail_post_args;
         }
         if (n > m)
@@ -1906,7 +1931,7 @@ initialize_locals(PyThreadState *tstate, PyFunctionObject *func,
         }
         if (missing) {
             missing_arguments(tstate, co, missing, -1, localsplus,
-                              func->func_qualname);
+                              FT_ATOMIC_LOAD_PTR_ACQUIRE(func->func_qualname));
             goto fail_post_args;
         }
     }
@@ -3042,14 +3067,40 @@ PyEval_MergeCompilerFlags(PyCompilerFlags *cf)
     return result;
 }
 
+static const char *
+functionobject_get_name(PyFunctionObject *f)
+{
+#ifdef Py_GIL_DISABLED
+    for (;;) {
+        PyObject *name = Py_NewRef(FT_ATOMIC_LOAD_PTR_ACQUIRE(f->func_name));
+        // UTF-8 conversion may detach while acquiring the string's lock.
+        // This could result in func_name being freed if func_name was
+        // recently replaced using _PyObject_XSetRefDelayed().  The returned
+        // char* is only valid until the next quiescent point.
+        const char *result = PyUnicode_AsUTF8(name);
+        if (result == NULL) {
+            Py_DECREF(name);
+            return NULL;
+        }
+        int unchanged = name == FT_ATOMIC_LOAD_PTR_ACQUIRE(f->func_name);
+        Py_DECREF(name);
+        if (unchanged) {
+            return result;
+        }
+    }
+#else
+    return PyUnicode_AsUTF8(f->func_name);
+#endif
+}
 
 const char *
 PyEval_GetFuncName(PyObject *func)
 {
     if (PyMethod_Check(func))
         return PyEval_GetFuncName(PyMethod_GET_FUNCTION(func));
-    else if (PyFunction_Check(func))
-        return PyUnicode_AsUTF8(((PyFunctionObject*)func)->func_name);
+    else if (PyFunction_Check(func)) {
+        return functionobject_get_name((PyFunctionObject *)func);
+    }
     else if (PyCFunction_Check(func))
         return ((PyCFunctionObject*)func)->m_ml->ml_name;
     else

@@ -246,7 +246,7 @@ exit:
 }
 
 PyDoc_STRVAR(_asyncio_Future_add_done_callback__doc__,
-"add_done_callback($self, fn, /, *, context=<unrepresentable>)\n"
+"add_done_callback($self, fn, /, *, context=None)\n"
 "--\n"
 "\n"
 "Add a callback to be run when the future becomes done.\n"
@@ -296,7 +296,7 @@ _asyncio_Future_add_done_callback(PyObject *self, PyTypeObject *cls, PyObject *c
     PyObject *argsbuf[2];
     Py_ssize_t noptargs = nargs + (kwnames ? PyTuple_GET_SIZE(kwnames) : 0) - 1;
     PyObject *fn;
-    PyObject *context = NULL;
+    PyObject *context = Py_None;
 
     args = _PyArg_UnpackKeywords(args, nargs, NULL, kwnames, &_parser,
             /*minpos*/ 1, /*maxpos*/ 1, /*minkw*/ 0, /*varpos*/ 0, argsbuf);
@@ -2257,4 +2257,22 @@ _asyncio_future_discard_from_awaited_by(PyObject *module, PyObject *const *args,
 exit:
     return return_value;
 }
-/*[clinic end generated code: output=6a0d02bd421248aa input=a9049054013a1b77]*/
+
+PyDoc_STRVAR(_asyncio__clear_caches__doc__,
+"_clear_caches($module, /)\n"
+"--\n"
+"\n"
+"Clear internal caches. Used for internal tests.");
+
+#define _ASYNCIO__CLEAR_CACHES_METHODDEF    \
+    {"_clear_caches", (PyCFunction)_asyncio__clear_caches, METH_NOARGS, _asyncio__clear_caches__doc__},
+
+static PyObject *
+_asyncio__clear_caches_impl(PyObject *module);
+
+static PyObject *
+_asyncio__clear_caches(PyObject *module, PyObject *Py_UNUSED(ignored))
+{
+    return _asyncio__clear_caches_impl(module);
+}
+/*[clinic end generated code: output=c56e01bf39ca43f6 input=a9049054013a1b77]*/

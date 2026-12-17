@@ -96,8 +96,7 @@
 #if (defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L \
      && !defined(__cplusplus) && !defined(_MSC_VER))
 #  define Py_BUILD_ASSERT_EXPR(cond) \
-    ((void)sizeof(struct { int dummy; _Static_assert(cond, #cond); }), \
-     0)
+    (0 * sizeof(struct { int dummy; _Static_assert(cond, #cond); }))
 #else
    /* Assert a build-time dependency, as an expression.
     *

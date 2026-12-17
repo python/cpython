@@ -542,6 +542,13 @@ class TestTimeDelta(HarmlessMixedComparison, unittest.TestCase):
         eq(td(seconds=0.001), td(milliseconds=1))
         eq(td(milliseconds=0.001), td(microseconds=1))
 
+        # Large float args keep their sub-second part
+        eq(td(weeks=12345678.9), td(86419752, 25920, 225))
+        eq(td(hours=123456789.1), td(5144032, 75959, 999979))
+        eq(td(minutes=1234567890.1), td(857338, 70205, 999994))
+        eq(td(days=1.1, weeks=1000000.1), td(7000001, 69119, 999986))
+        eq(td(seconds=0.5, microseconds=2.0**60), td(13343998, 77407, 346976))
+
         # Check type of args to constructor
         ra(TypeError, lambda: td(weeks='1'))
         ra(TypeError, lambda: td(days='1'))
@@ -2108,6 +2115,10 @@ class TestDate(HarmlessMixedComparison, unittest.TestCase):
             '2020-W 5',         # space in the week number
             '2020061',          # 7 chars: day slice reads a 1-character tail
             '2020-W2',          # 1-digit week number
+            # gh-158500: trailing characters must not be ignored
+            '2020010112',       # YYYYMMDD followed by two characters
+            '2020W011xx',       # YYYYWwwD followed by two characters
+            '20200101\u00e9',   # 9 characters, but 10 bytes in UTF-8
             '٢025-03-09',       # Unicode characters
             '2009\ud80002\ud80028',     # Separators are surrogate codepoints
         ]
@@ -3541,7 +3552,8 @@ class TestDateTime(TestDate):
                            tzinfo=timezone(timedelta(seconds=10)))),
             ('2025-01-02T24:00:00', self.theclass(2025, 1, 3, 0, 0, 0)),
             ('2025-01-31T24:00:00', self.theclass(2025, 2, 1, 0, 0, 0)),
-            ('2025-12-31T24:00:00', self.theclass(2026, 1, 1, 0, 0, 0))
+            ('2025-12-31T24:00:00', self.theclass(2026, 1, 1, 0, 0, 0)),
+            ('0000-12-31T24:00:00', self.theclass(1, 1, 1, 0, 0, 0)),
         ]
 
         for input_str, expected in examples:
@@ -3603,6 +3615,11 @@ class TestDateTime(TestDate):
             '2009-04-19T12:30:45.-05:00',      # Empty fraction before offset
             '2009-04-19T12:30:45.Z',           # Empty fraction before Z
             '2009-04-19T12:30:45,+05:00',      # Empty fraction (comma) before offset
+            # gh-158500: a separator must be followed by a time
+            '2009-04-19T',                     # Separator without a time
+            '20090419T',                       # Separator without a time
+            '2009-W16-7T',                     # Separator without a time
+            '2009W167T',                       # Separator without a time
         ]
 
         for bad_str in bad_strs:
@@ -3630,9 +3647,12 @@ class TestDateTime(TestDate):
                     self.theclass.fromisoformat(bad_str)
 
         # days out of range have their own error message, see issue 70647
-        with self.assertRaises(ValueError) as msg:
-            self.theclass.fromisoformat("2009-04-32T24:00:00")
-        self.assertIn(f"day 32 must be in range 1..30 for month 4 in year 2009", str(msg.exception))
+        for day in (0, 32):
+            with self.subTest(day=day):
+                with self.assertRaises(ValueError) as msg:
+                    self.theclass.fromisoformat(f"2009-04-{day:02d}T24:00:00")
+                self.assertIn(f"day {day} must be in range 1..30 for month 4 in year 2009",
+                              str(msg.exception))
 
     def test_fromisoformat_fails_surrogate(self):
         # Test that when fromisoformat() fails with a surrogate character as

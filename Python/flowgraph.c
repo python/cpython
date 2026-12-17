@@ -2756,7 +2756,11 @@ static void
 load_fast_push_block(basicblock ***sp, basicblock *target,
                      Py_ssize_t start_depth)
 {
-    assert(target->b_startdepth >= 0 && target->b_startdepth == start_depth);
+    if (target->b_startdepth < 0) {
+        assert(target->b_iused == 0);
+        target->b_startdepth = (int)start_depth;
+    }
+    assert(target->b_startdepth == start_depth);
     if (!target->b_visited) {
         target->b_visited = 1;
         *(*sp)++ = target;
@@ -3452,8 +3456,9 @@ push_cold_blocks_to_end(cfg_builder *g) {
             if (!IS_LABEL(b->b_next->b_label)) {
                 b->b_next->b_label.id = next_lbl++;
             }
-            basicblock_addop(explicit_jump, JUMP_NO_INTERRUPT, b->b_next->b_label.id,
-                             NO_LOCATION);
+            RETURN_IF_ERROR(
+                basicblock_addop(explicit_jump, JUMP_NO_INTERRUPT,
+                                 b->b_next->b_label.id, NO_LOCATION));
             explicit_jump->b_cold = 1;
             explicit_jump->b_next = b->b_next;
             explicit_jump->b_predecessors = 1;

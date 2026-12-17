@@ -322,7 +322,7 @@ if any('htmlhelp' in arg for arg in sys.argv):
     print("It may be removed in the future\n")
 
 # Short title used e.g. for <title> HTML tags.
-html_short_title = f'{release} Documentation'
+html_short_title = f'{release} documentation'
 
 # Deployment preview information
 # (See .readthedocs.yml and https://docs.readthedocs.io/en/stable/reference/environment-variables.html)
@@ -473,7 +473,7 @@ latex_documents = [
         'howto',
     ),
 ]
-# Collect all HOWTOs individually
+# Collect all topic guides individually
 latex_documents.extend(
     (
         'howto/' + fn[:-4],
@@ -608,6 +608,11 @@ linkcheck_ignore = [
     r'https://unix.org/version2/whatsnew/lp64_wp.html',
 ]
 
+# Options to adjust search results sorting
+# ----------------------------------------
+
+html_search_scorer = "tools/static/search_scorer.js"
+
 
 # Options for sphinx.ext.extlinks
 # -------------------------------
@@ -670,6 +675,8 @@ rediraffe_redirects = {
     "library/exceptions.rst": "builtins/exceptions.rst",
     "library/threadsafety.rst": "builtins/threadsafety.rst",
     "library/time-complexity.rst": "builtins/time-complexity.rst",
+    # Replaced by howto/asyncio.rst in gh-143727
+    "howto/a-conceptual-overview-of-asyncio.rst": "howto/asyncio.rst",
 }
 
 # Refuse to run the doctest builder under a mismatched Python

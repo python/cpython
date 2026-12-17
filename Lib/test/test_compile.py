@@ -39,6 +39,27 @@ class TestSpecifics(unittest.TestCase):
     def test_empty(self):
         compile("", "<test>", "exec")
 
+    @support.requires_subprocess()
+    @support.nomemtest
+    def test_push_cold_blocks_to_end_allocation_failure(self):
+        code = textwrap.dedent("""
+            from test import support
+
+            source = "async def f():\\n    await x\\n"
+            for n in range(1, 1000):
+                with support.inject_memory_error_cm(n, n + 1):
+                    try:
+                        compile(source, "<test>", "exec")
+                    except MemoryError:
+                        continue
+                break
+            else:
+                raise AssertionError("compile() never succeeded")
+            if n == 1:
+                raise AssertionError("no MemoryError raised")
+        """)
+        script_helper.assert_python_ok('-c', code)
+
     def test_other_newlines(self):
         compile("\r\n", "<test>", "exec")
         compile("\r", "<test>", "exec")
@@ -544,10 +565,10 @@ class TestSpecifics(unittest.TestCase):
         # make all instruction locations the same to create redundancies
         for node in ast.walk(tree):
             if hasattr(node,"lineno"):
-                 del node.lineno
-                 del node.end_lineno
-                 del node.col_offset
-                 del node.end_col_offset
+                del node.lineno
+                del node.end_lineno
+                del node.col_offset
+                del node.end_col_offset
 
         compile(ast.fix_missing_locations(tree), "<file>", "exec")
 
@@ -569,10 +590,35 @@ class TestSpecifics(unittest.TestCase):
         # make all instruction locations the same to create redundancies
         for node in ast.walk(tree):
             if hasattr(node,"lineno"):
-                 del node.lineno
-                 del node.end_lineno
-                 del node.col_offset
-                 del node.end_col_offset
+                del node.lineno
+                del node.end_lineno
+                del node.col_offset
+                del node.end_col_offset
+
+        compile(ast.fix_missing_locations(tree), "<file>", "exec")
+
+    def test_compile_fallthrough_to_unreachable_block_after_convert_pseudo_ops(self):
+        # See gh-162952
+        code=textwrap.dedent("""
+            while name_2:
+                break
+            else:
+                try:
+                    pass
+                finally:
+                    pass
+            lambda: 0
+            """)
+
+        tree = ast.parse(code)
+
+        # make all instruction locations the same to create redundancies
+        for node in ast.walk(tree):
+            if hasattr(node,"lineno"):
+                del node.lineno
+                del node.end_lineno
+                del node.col_offset
+                del node.end_col_offset
 
         compile(ast.fix_missing_locations(tree), "<file>", "exec")
 

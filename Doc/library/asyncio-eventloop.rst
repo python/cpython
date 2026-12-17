@@ -1467,12 +1467,18 @@ Executing code in thread or process pools
 
    Set *executor* as the default executor used by :meth:`run_in_executor`.
    *executor* must be an instance of
-   :class:`~concurrent.futures.ThreadPoolExecutor`, which includes
-   :class:`~concurrent.futures.InterpreterPoolExecutor`.
+   :class:`~concurrent.futures.ThreadPoolExecutor` that runs calls in the
+   same interpreter as the event loop.  To use an
+   :class:`~concurrent.futures.InterpreterPoolExecutor`, pass it explicitly
+   to :meth:`loop.run_in_executor`.
 
    .. versionchanged:: 3.11
       *executor* must be an instance of
       :class:`~concurrent.futures.ThreadPoolExecutor`.
+
+   .. versionchanged:: next
+      Passing an :class:`~concurrent.futures.InterpreterPoolExecutor`
+      now raises :exc:`TypeError`.
 
 
 Error handling API
@@ -1537,7 +1543,7 @@ Allows customizing how exceptions are handled in the event loop.
    * 'source_traceback' (optional): Traceback of the source;
    * 'handle_traceback' (optional): Traceback of the handle;
    * 'asyncgen' (optional): Asynchronous generator that caused
-                            the exception.
+     the exception.
 
    .. note::
 
@@ -1967,6 +1973,17 @@ By default asyncio is configured to use :class:`EventLoop`.
    methods that an alternative implementation of ``AbstractEventLoop``
    should have defined.
 
+.. class:: BaseEventLoop
+
+   A base class that partially implements :class:`AbstractEventLoop`
+   to simplify writing custom event loops.
+
+   It provides default implementations of many :class:`AbstractEventLoop`
+   methods, so subclasses have fewer methods to implement themselves.
+   In return, a subclass is expected to implement a number of internal,
+   protected methods.
+   See :ref:`writing_custom_event_loop` for more information.
+
 
 Examples
 ========
@@ -2018,7 +2035,7 @@ Display the current date with call_later()
 
 An example of a callback displaying the current date every second. The
 callback uses the :meth:`loop.call_later` method to reschedule itself
-after 5 seconds, and then stops the event loop::
+after 1 second, and eventually stops the event loop::
 
     import asyncio
     import datetime as dt

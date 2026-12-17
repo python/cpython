@@ -171,6 +171,7 @@ def clone_testbed(
         "__main__.py",
         "TestbedTests",
         "Testbed.lldbinit",
+        "prepare_python_code.sh",
         f"{platform}Testbed",
         f"{platform}Testbed.xcodeproj",
         f"{platform}Testbed.xctestplan",
