@@ -349,6 +349,7 @@ class ProactorEventLoop(proactor_events.BaseProactorEventLoop):
             proactor = IocpProactor()
         super().__init__(proactor)
         self._fd_polls = {}  # socket handle => _FdPoll
+        self._fd_poll_futures = {}  # AFD poll in flight => (handle, _FdPoll)
 
     def close(self):
         if not self.is_running() and not self.is_closed():
@@ -356,7 +357,15 @@ class ProactorEventLoop(proactor_events.BaseProactorEventLoop):
             # the cancelled polls to complete.
             for fd, state in list(self._fd_polls.items()):
                 self._drop_fd_poll(fd, state)
+            self._fd_poll_futures.clear()
         super().close()
+
+    def _process_events(self, event_list):
+        # Like the selector event loop, handle the polls that completed
+        # before this iteration's ready callbacks run, so that the reader and
+        # writer callbacks they wake run in this iteration too.
+        for fut in event_list:
+            self._fd_poll_completed(fut)
 
     def add_reader(self, fd, callback, *args):
         """Add a reader callback."""
@@ -511,7 +520,19 @@ class ProactorEventLoop(proactor_events.BaseProactorEventLoop):
         fut = self._proactor._afd_poll(obj, state.base_socket, mask)
         state.future = fut
         state.poll_mask = mask
-        fut.add_done_callback(functools.partial(self._fd_poll_done, fd, state))
+        self._fd_poll_futures[fut] = (fd, state)
+        # The proactor reports the polls that complete, but not the ones
+        # that are cancelled.
+        fut.add_done_callback(self._fd_poll_completed)
+        if fut.done():
+            # It completed as it was submitted, so the proactor will not
+            # report it either.
+            self._fd_poll_completed(fut)
+
+    def _fd_poll_completed(self, fut):
+        entry = self._fd_poll_futures.pop(fut, None)
+        if entry is not None:
+            self._fd_poll_done(*entry, fut)
 
     def _fd_poll_done(self, fd, state, fut):
         if state.future is not fut or self._fd_polls.get(fd) is not state:

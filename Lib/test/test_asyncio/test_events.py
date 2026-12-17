@@ -2756,6 +2756,57 @@ class ReaderWriterTestsMixin:
         self.assertEqual(calls, [])
         self.assertNoFdRegistrations()
 
+    def test_reader_called_in_iteration_that_sees_it(self):
+        # Like the selector event loop, the reader runs in the loop iteration
+        # that finds the socket ready, not in a later one.
+        a, b = self.socketpair()
+        b.send(b'x')
+        iterations = 0
+        seen = []
+
+        def tick():
+            nonlocal iterations
+            iterations += 1
+            if not seen:
+                self.loop.call_soon(tick)
+
+        def reader():
+            seen.append(iterations)
+            a.recv(1)
+
+        self.loop.call_soon(tick)
+        self.loop.add_reader(a, reader)
+        test_utils.run_until(self.loop, lambda: seen)
+        self.loop.remove_reader(a)
+        self.assertEqual(seen, [1])
+
+    def test_reader_named_in_debug_mode(self):
+        # In debug mode, the event loop reports each slow callback by name.
+        # The reader must be run as a callback of the event loop itself for
+        # it to be named.
+        a, b = self.socketpair()
+        b.send(b'x')
+        received = []
+
+        def slow_reader():
+            received.append(a.recv(1))
+
+        duration = self.loop.slow_callback_duration
+        self.loop.set_debug(True)
+        self.loop.slow_callback_duration = 0  # report every callback
+        try:
+            with self.assertLogs('asyncio', level='WARNING') as cm:
+                self.loop.add_reader(a, slow_reader)
+                test_utils.run_until(self.loop, lambda: received)
+                self.loop.remove_reader(a)
+        finally:
+            self.loop.set_debug(False)
+            self.loop.slow_callback_duration = duration
+        self.assertTrue(
+            any('Executing' in line and 'slow_reader' in line
+                for line in cm.output),
+            cm.output)
+
     def test_reader_no_spurious_call_after_draining(self):
         a, b = self.socketpair()
         received = []
