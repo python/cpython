@@ -3019,12 +3019,8 @@ class ReaderWriterTestsMixin:
         sock = socket.socket()
         self.addCleanup(sock.close)
         sock.setblocking(False)
-        try:
+        with self.assertRaises(BlockingIOError):
             sock.connect(server.getsockname())
-        except BlockingIOError:
-            pass
-        except ConnectionRefusedError:
-            self.skipTest('connect() failed immediately')
         calls = []
         self.loop.add_writer(sock, calls.append, None)
         test_utils.run_until(self.loop, lambda: calls)
