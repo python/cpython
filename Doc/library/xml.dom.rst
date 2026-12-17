@@ -1078,8 +1078,7 @@ It is a subclass of :class:`CharacterData`.
 .. attribute:: Comment.data
 
    The content of the comment as a string.  The attribute contains all characters
-   between the leading ``<!-``\ ``-`` and trailing ``-``\ ``->``, but does not
-   include them.
+   between the leading ``<!--`` and trailing ``-->``, but does not include them.
 
 
 .. _dom-text-objects:
