@@ -4536,6 +4536,34 @@ class FastWaitTestCase(BaseTestCase):
         self.assertFalse(m.called)
 
     @unittest.skipIf(mswindows, "requires the POSIX wait implementation")
+    def test_wait_timeout_not_shortened_in_reap_race(self):
+        # gh-162438: fast wait reports exit but waitpid(WNOHANG) returns 0
+        p = subprocess.Popen(ZERO_RETURN_CMD)
+        real_try_wait = p._try_wait
+        now = 0.0
+        ncalls = 0
+
+        def fake_time():
+            return now
+
+        def racy_try_wait(flags):
+            nonlocal ncalls
+            ncalls += 1
+            if ncalls <= 2:
+                return (0, 0)
+            return real_try_wait(flags)
+
+        def exit_reported_late(timeout):
+            nonlocal now
+            now = timeout / 2 + 0.05
+            return True
+
+        with mock.patch.object(subprocess, "_time", fake_time), \
+             mock.patch.object(p, "_wait_pidfd", exit_reported_late), \
+             mock.patch.object(p, "_try_wait", racy_try_wait):
+            self.assertEqual(p.wait(timeout=0.4), 0)
+
+    @unittest.skipIf(mswindows, "requires the POSIX wait implementation")
     def test_wait_huge_timeout(self):
         # gh-154836: very large timeout values used to overflow the C
         # timestamp conversion in poll() / kqueue.control() and raise
