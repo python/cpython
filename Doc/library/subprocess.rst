@@ -88,6 +88,8 @@ underlying :class:`Popen` interface can be used directly.
    directly to :class:`Popen`. This mapping can be str to str on any platform
    or bytes to bytes on POSIX platforms much like :data:`os.environ` or
    :data:`os.environb`.
+   On Windows, it is recommended to start from a copy of :data:`os.environ`,
+   because many programs need variables such as ``SystemRoot`` and ``SystemDrive``.
 
    Examples::
 
