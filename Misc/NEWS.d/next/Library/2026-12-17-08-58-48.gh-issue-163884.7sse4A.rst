@@ -1,0 +1,4 @@
+:func:`dataclasses.make_dataclass` now NFKC-normalizes field names, as
+the parser does for identifiers in source code. Before, a name such as
+Arabic text typed with the shadda first gave a class whose generated
+methods did not match its fields.
