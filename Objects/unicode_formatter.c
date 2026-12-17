@@ -892,8 +892,10 @@ calc_number_widths(NumberFieldWidths *spec, Py_ssize_t n_prefix,
     if (spec->n_lpadding || spec->n_spadding || spec->n_rpadding)
         *maxchar = Py_MAX(*maxchar, format->fill_char);
 
-    if (spec->n_decimal)
-        *maxchar = Py_MAX(*maxchar, PyUnicode_MAX_CHAR_VALUE(locale->decimal_point));
+    if (spec->n_decimal) {
+        Py_UCS4 point_maxchar = PyUnicode_MAX_CHAR_VALUE(locale->decimal_point);
+        *maxchar = Py_MAX(*maxchar, point_maxchar);
+    }
 
     return spec->n_lpadding + spec->n_sign + spec->n_prefix +
         spec->n_spadding + spec->n_grouped_digits + spec->n_decimal +
@@ -1195,6 +1197,8 @@ static int
 format_long_internal(PyObject *value, const InternalFormatSpec *format,
                      _PyUnicodeWriter *writer)
 {
+    assert(PyLong_Check(value));
+
     int result = -1;
     Py_UCS4 maxchar = 127;
     PyObject *tmp = NULL;
@@ -1256,6 +1260,9 @@ format_long_internal(PyObject *value, const InternalFormatSpec *format,
             goto done;
         }
         tmp = PyUnicode_FromOrdinal(x);
+        if (tmp == NULL) {
+            goto done;
+        }
         inumeric_chars = 0;
         n_digits = 1;
         maxchar = Py_MAX(maxchar, (Py_UCS4)x);
@@ -1270,7 +1277,7 @@ format_long_internal(PyObject *value, const InternalFormatSpec *format,
     else {
         int base;
         int leading_chars_to_skip = 0;  /* Number of characters added by
-                                           PyNumber_ToBase that we want to
+                                           _PyLong_Format() that we want to
                                            skip over. */
 
         /* Compute the base and how many characters will be added by
@@ -1278,16 +1285,22 @@ format_long_internal(PyObject *value, const InternalFormatSpec *format,
         switch (format->type) {
         case 'b':
             base = 2;
-            leading_chars_to_skip = 2; /* 0b */
+            if (format->alternate) {
+                leading_chars_to_skip = 2; /* 0b */
+            }
             break;
         case 'o':
             base = 8;
-            leading_chars_to_skip = 2; /* 0o */
+            if (format->alternate) {
+                leading_chars_to_skip = 2; /* 0o */
+            }
             break;
         case 'x':
         case 'X':
             base = 16;
-            leading_chars_to_skip = 2; /* 0x */
+            if (format->alternate) {
+                leading_chars_to_skip = 2; /* 0x */
+            }
             break;
         default:  /* shouldn't be needed, but stops a compiler warning */
         case 'd':
@@ -1299,8 +1312,7 @@ format_long_internal(PyObject *value, const InternalFormatSpec *format,
         if (format->sign != '+' && format->sign != ' '
             && format->width == -1
             && format->type != 'X' && format->type != 'n'
-            && !format->thousands_separators
-            && PyLong_CheckExact(value))
+            && !format->thousands_separators)
         {
             /* Fast path */
             return _PyLong_FormatWriter(writer, value, base, format->alternate);
@@ -1312,7 +1324,7 @@ format_long_internal(PyObject *value, const InternalFormatSpec *format,
             n_prefix = leading_chars_to_skip;
 
         /* Do the hard part, converting to a string in a given base */
-        tmp = _PyLong_Format(value, base);
+        tmp = _PyLong_Format(value, base, format->alternate);
         if (tmp == NULL)
             goto done;
 
@@ -1347,6 +1359,7 @@ format_long_internal(PyObject *value, const InternalFormatSpec *format,
     if (n_total == -1) {
         goto done;
     }
+    assert(n_total >= 1);
 
     /* Allocate the memory. */
     if (_PyUnicodeWriter_Prepare(writer, n_total, maxchar) == -1)
@@ -1501,6 +1514,7 @@ format_float_internal(PyObject *value,
     if (n_total == -1) {
         goto done;
     }
+    assert(n_total >= 1);
 
     /* Allocate the memory. */
     if (_PyUnicodeWriter_Prepare(writer, n_total, maxchar) == -1)
@@ -1712,6 +1726,7 @@ format_complex_internal(PyObject *value,
     /* Add 1 for the 'j', and optionally 2 for parens. */
     calc_padding(n_re_total + n_im_total + 1 + add_parens * 2,
                  format->width, format->align, &lpad, &rpad, &total);
+    assert(total >= 1);
 
     if (lpad || rpad)
         maxchar = Py_MAX(maxchar, format->fill_char);
@@ -1771,19 +1786,6 @@ done:
 /************************************************************************/
 /*********** built in formatters ****************************************/
 /************************************************************************/
-static int
-format_obj(PyObject *obj, _PyUnicodeWriter *writer)
-{
-    PyObject *str;
-    int err;
-
-    str = PyObject_Str(obj);
-    if (str == NULL)
-        return -1;
-    err = _PyUnicodeWriter_WriteStr(writer, str);
-    Py_DECREF(str);
-    return err;
-}
 
 int
 _PyUnicode_FormatAdvancedWriter(_PyUnicodeWriter *writer,
@@ -1798,10 +1800,7 @@ _PyUnicode_FormatAdvancedWriter(_PyUnicodeWriter *writer,
     /* check for the special case of zero length format spec, make
        it equivalent to str(obj) */
     if (start == end) {
-        if (PyUnicode_CheckExact(obj))
-            return _PyUnicodeWriter_WriteStr(writer, obj);
-        else
-            return format_obj(obj, writer);
+        return PyUnicodeWriter_WriteStr((PyUnicodeWriter*)writer, obj);
     }
 
     /* parse the format_spec */
@@ -1834,10 +1833,7 @@ _PyLong_FormatAdvancedWriter(_PyUnicodeWriter *writer,
     /* check for the special case of zero length format spec, make
        it equivalent to str(obj) */
     if (start == end) {
-        if (PyLong_CheckExact(obj))
-            return _PyLong_FormatWriter(writer, obj, 10, 0);
-        else
-            return format_obj(obj, writer);
+        return PyUnicodeWriter_WriteStr((PyUnicodeWriter*)writer, obj);
     }
 
     /* parse the format_spec */
@@ -1894,7 +1890,7 @@ _PyFloat_FormatAdvancedWriter(_PyUnicodeWriter *writer,
     /* check for the special case of zero length format spec, make
        it equivalent to str(obj) */
     if (start == end)
-        return format_obj(obj, writer);
+        return PyUnicodeWriter_WriteStr((PyUnicodeWriter*)writer, obj);
 
     /* parse the format_spec */
     if (!parse_internal_render_format_spec(obj, format_spec, start, end,
@@ -1933,7 +1929,7 @@ _PyComplex_FormatAdvancedWriter(_PyUnicodeWriter *writer,
     /* check for the special case of zero length format spec, make
        it equivalent to str(obj) */
     if (start == end)
-        return format_obj(obj, writer);
+        return PyUnicodeWriter_WriteStr((PyUnicodeWriter*)writer, obj);
 
     /* parse the format_spec */
     if (!parse_internal_render_format_spec(obj, format_spec, start, end,

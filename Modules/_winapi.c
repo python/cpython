@@ -48,6 +48,7 @@
 #include <winioctl.h>
 #include <crtdbg.h>
 #include "winreparse.h"
+#include "internal/pycore_fileutils_windows.h"
 
 // PSAPI_VERSION=2 redirects GetProcessMemoryInfo() to
 // K32GetProcessMemoryInfo() in kernel32.dll, so we don't need to link
@@ -543,7 +544,7 @@ _winapi_CreateFile_impl(PyObject *module, LPCWSTR file_name,
     }
 
     Py_BEGIN_ALLOW_THREADS
-    handle = CreateFileW(file_name, desired_access,
+    handle = _Py_WinCreateFile(file_name, desired_access,
                          share_mode, security_attributes,
                          creation_disposition,
                          flags_and_attributes, template_file);
@@ -718,7 +719,7 @@ _winapi_CreateJunction_impl(PyObject *module, LPCWSTR src_path,
     if (!CreateDirectoryW(dst_path, NULL))
         goto cleanup;
 
-    junction = CreateFileW(dst_path, GENERIC_READ | GENERIC_WRITE, 0, NULL,
+    junction = _Py_WinCreateFile(dst_path, GENERIC_READ | GENERIC_WRITE, 0, NULL,
         OPEN_EXISTING,
         FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS, NULL);
     if (junction == INVALID_HANDLE_VALUE)
@@ -1211,6 +1212,7 @@ cleanup:
     return ret;
 }
 
+#ifdef MS_WINDOWS_DESKTOP
 typedef struct {
     LPPROC_THREAD_ATTRIBUTE_LIST attribute_list;
     LPHANDLE handle_list;
@@ -1322,6 +1324,7 @@ cleanup:
 
     return ret;
 }
+#endif
 
 /*[clinic input]
 _winapi.CreateProcess
@@ -1355,6 +1358,9 @@ _winapi_CreateProcess_impl(PyObject *module, const wchar_t *application_name,
                            PyObject *startup_info)
 /*[clinic end generated code: output=a25c8e49ea1d6427 input=84e2175279a3f5c2]*/
 {
+#ifndef MS_WINDOWS_DESKTOP
+    return NULL;
+#else
     PyObject *ret = NULL;
     BOOL result;
     PROCESS_INFORMATION pi;
@@ -1363,7 +1369,7 @@ _winapi_CreateProcess_impl(PyObject *module, const wchar_t *application_name,
     wchar_t *command_line_copy = NULL;
     AttributeList attribute_list = {0};
 
-    if (PySys_Audit("_winapi.CreateProcess", "uuu", application_name,
+    if (PySys_Audit("_winapi.CreateProcess", "uOu", application_name,
                     command_line, current_directory) < 0) {
         return NULL;
     }
@@ -1436,6 +1442,7 @@ cleanup:
     freeattributelist(&attribute_list);
 
     return ret;
+#endif
 }
 
 /*[clinic input]
@@ -2591,7 +2598,9 @@ error:
     while (--thread_count >= 0) {
         HANDLE t = thread_data[thread_count]->thread;
         if (t) {
+#ifdef MS_WINDOWS_DESKTOP
             TerminateThread(t, WAIT_ABANDONED_0);
+#endif
             CloseHandle(t);
         }
         PyMem_Free((void *)thread_data[thread_count]);
@@ -2785,7 +2794,11 @@ static PyObject *
 _winapi_GetOEMCP_impl(PyObject *module)
 /*[clinic end generated code: output=4def5b07a8be1b3b input=e8caf4353a28e28e]*/
 {
+#ifndef MS_WINDOWS_DESKTOP
+    return NULL;
+#else
     return PyLong_FromUnsignedLong(GetOEMCP());
+#endif
 }
 
 /*[clinic input]
@@ -2810,6 +2823,95 @@ _winapi_GetFileType_impl(PyObject *module, HANDLE handle)
     }
 
     return result;
+}
+
+/*[clinic input]
+_winapi.GetConsoleMode -> DWORD
+
+    handle: HANDLE
+    /
+
+Return the current mode of a console buffer.
+
+The handle may refer to a console input buffer or a console screen
+buffer.
+[clinic start generated code]*/
+
+static DWORD
+_winapi_GetConsoleMode_impl(PyObject *module, HANDLE handle)
+/*[clinic end generated code: output=4c0155d4357673ac input=4768c2370a960135]*/
+{
+    DWORD mode;
+    BOOL ret;
+
+    Py_BEGIN_ALLOW_THREADS
+    ret = GetConsoleMode(handle, &mode);
+    Py_END_ALLOW_THREADS
+
+    if (!ret) {
+        PyErr_SetFromWindowsErr(0);
+        return PY_DWORD_MAX;
+    }
+
+    return mode;
+}
+
+/*[clinic input]
+_winapi.SetConsoleMode
+
+    handle: HANDLE
+    mode: DWORD(bitwise=True)
+    /
+
+Set the mode of a console buffer.
+
+The handle may refer to a console input buffer or a console screen
+buffer.
+[clinic start generated code]*/
+
+static PyObject *
+_winapi_SetConsoleMode_impl(PyObject *module, HANDLE handle, DWORD mode)
+/*[clinic end generated code: output=3351f12c46a8938f input=41ffc3f65998d7e1]*/
+{
+    BOOL ret;
+
+    Py_BEGIN_ALLOW_THREADS
+    ret = SetConsoleMode(handle, mode);
+    Py_END_ALLOW_THREADS
+
+    if (!ret) {
+        return PyErr_SetFromWindowsErr(0);
+    }
+
+    Py_RETURN_NONE;
+}
+
+/*[clinic input]
+_winapi.FlushConsoleInputBuffer
+
+    handle: HANDLE
+    /
+
+Flush the console input buffer.
+
+All input records currently in the input buffer are discarded.
+[clinic start generated code]*/
+
+static PyObject *
+_winapi_FlushConsoleInputBuffer_impl(PyObject *module, HANDLE handle)
+/*[clinic end generated code: output=2edaf920d25233ab input=9684cbfada20c237]*/
+{
+    BOOL ret;
+
+    Py_BEGIN_ALLOW_THREADS
+    ret = FlushConsoleInputBuffer(handle);
+    Py_END_ALLOW_THREADS
+
+    if (!ret) {
+        return PyErr_SetFromWindowsErr(0);
+    }
+
+    Py_RETURN_NONE;
 }
 
 
@@ -3173,6 +3275,63 @@ _winapi_GetTickCount64_impl(PyObject *module)
 }
 
 
+/*[clinic input]
+_winapi.GetPerformanceInfo
+
+Retrieves the performance values.
+[clinic start generated code]*/
+
+static PyObject *
+_winapi_GetPerformanceInfo_impl(PyObject *module)
+/*[clinic end generated code: output=532b8156c073b5b4 input=0728d4d6232c3cde]*/
+{
+    PERFORMANCE_INFORMATION pi;
+    if (!GetPerformanceInfo(&pi, sizeof(pi))) {
+        return PyErr_SetFromWindowsErr(0);
+    }
+
+    PyObject *result = PyDict_New();
+    if (result == NULL) {
+        return NULL;
+    }
+
+#define ADD(ATTR) \
+    do { \
+        PyObject *obj = PyLong_FromSize_t(pi.ATTR); \
+        if (obj == NULL) { \
+            goto error; \
+        } \
+        if (PyDict_SetItemString(result, #ATTR, obj) < 0) { \
+            Py_DECREF(obj); \
+            goto error; \
+        } \
+        Py_DECREF(obj); \
+    } while (0)
+
+    ADD(CommitTotal);
+    ADD(CommitLimit);
+    ADD(CommitPeak);
+    ADD(PhysicalTotal);
+    ADD(PhysicalAvailable);
+    ADD(SystemCache);
+    ADD(KernelTotal);
+    ADD(KernelPaged);
+    ADD(KernelNonpaged);
+    ADD(PageSize);
+    ADD(HandleCount);
+    ADD(ProcessCount);
+    ADD(ThreadCount);
+
+#undef ADD
+
+    return result;
+
+error:
+    Py_DECREF(result);
+    return NULL;
+}
+
+
 static PyMethodDef winapi_functions[] = {
     _WINAPI_CLOSEHANDLE_METHODDEF
     _WINAPI_CONNECTNAMEDPIPE_METHODDEF
@@ -3220,11 +3379,15 @@ static PyMethodDef winapi_functions[] = {
     _WINAPI_GETACP_METHODDEF
     _WINAPI_GETOEMCP_METHODDEF
     _WINAPI_GETFILETYPE_METHODDEF
+    _WINAPI_GETCONSOLEMODE_METHODDEF
+    _WINAPI_SETCONSOLEMODE_METHODDEF
+    _WINAPI_FLUSHCONSOLEINPUTBUFFER_METHODDEF
     _WINAPI__MIMETYPES_READ_WINDOWS_REGISTRY_METHODDEF
     _WINAPI_NEEDCURRENTDIRECTORYFOREXEPATH_METHODDEF
     _WINAPI_COPYFILE2_METHODDEF
     _WINAPI_GETPROCESSMEMORYINFO_METHODDEF
     _WINAPI_GETTICKCOUNT64_METHODDEF
+    _WINAPI_GETPERFORMANCEINFO_METHODDEF
     {NULL, NULL}
 };
 
