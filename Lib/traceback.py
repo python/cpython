@@ -1017,9 +1017,11 @@ def _zip_display_width(line, carets):
         yield char, "".join(itertools.islice(carets, char_width))
 
 
-# Prepended concatenation marks (e.g. U+06DD ARABIC END OF AYAH) are
-# format characters (Cf) that are displayed with a visible glyph.
-_PREPENDED_CONCATENATION_MARKS = frozenset(
+# Format characters (Cf) that are displayed with a visible glyph:
+# U+00AD SOFT HYPHEN and the prepended concatenation marks
+# (e.g. U+06DD ARABIC END OF AYAH).
+_VISIBLE_FORMAT_CHARACTERS = frozenset(
+    "\u00ad"
     "\u0600\u0601\u0602\u0603\u0604\u0605\u06dd\u070f"
     "\u0890\u0891\u08e2\U000110bd\U000110cd"
 )
@@ -1036,8 +1038,7 @@ def _str_width(c: str) -> int:
     if unicodedata.combining(c):
         return 0
     category = unicodedata.category(c)
-    if (category == "Cf" and c != "\u00ad"
-            and c not in _PREPENDED_CONCATENATION_MARKS):
+    if category == "Cf" and c not in _VISIBLE_FORMAT_CHARACTERS:
         return 0
     w = unicodedata.east_asian_width(c)
     if w in ("N", "Na", "H", "A"):
