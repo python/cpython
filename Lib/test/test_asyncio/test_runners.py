@@ -6,6 +6,8 @@ import signal
 import sys
 import threading
 import unittest
+import weakref
+from test import support
 from test.test_asyncio import utils as test_utils
 from unittest import mock
 from unittest.mock import patch
@@ -401,6 +403,17 @@ class RunnerTests(BaseTest):
             self.assertEqual(1, runner.run(f(2)))
 
             self.assertEqual(2, runner.run(get_context()).get(cvar))
+
+    def test_close_releases_context(self):
+        async def main():
+            return weakref.ref(asyncio.current_task().get_context())
+
+        with asyncio.Runner() as runner:
+            context_ref = runner.run(main())
+            self.assertIsNotNone(context_ref())
+
+        support.gc_collect()
+        self.assertIsNone(context_ref())
 
     def test_recursive_run(self):
         async def g():
