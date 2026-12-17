@@ -154,6 +154,7 @@ itertools_running_leave(uint8_t *running)
     FT_ATOMIC_STORE_UINT8(*running, 0);
 }
 
+#ifdef Py_GIL_DISABLED
 /* Same as above, for callers that hold the critical section of the object. */
 static inline int
 itertools_running_enter_locked(uint8_t *running, const char *name)
@@ -171,6 +172,7 @@ itertools_running_leave_locked(uint8_t *running)
 {
     *running = 0;
 }
+#endif
 
 
 /* batched object ************************************************************/
