@@ -1,1 +1,2 @@
-Fix :meth:`wsgiref.handlers.BaseHandler.write` skipping its :class:`bytes` type validation when Python is run with :option:`-O`.
+Fix :class:`wsgiref.handlers.BaseHandler` skipping :class:`bytes` type
+validation in ``write()`` when Python is run with :option:`-O`.
