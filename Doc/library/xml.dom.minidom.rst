@@ -148,8 +148,9 @@ module documentation.  This section lists the differences between the API and
    Not stating the argument will omit the declaration from the document.
 
    :exc:`ValueError` is raised if the content of the node cannot be
-   represented in XML, for example if a comment contains ``"--"`` or
-   a CDATA section contains ``"]]>"``.
+   represented in XML,
+   for example if a comment contains ``--`` (double hyphen)
+   or a CDATA section contains ``]]>``.
    The characters are not checked:
    the text, the attribute values and the content of comments,
    processing instructions and CDATA sections are written as is.
