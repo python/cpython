@@ -48,6 +48,7 @@
 #include <winioctl.h>
 #include <crtdbg.h>
 #include "winreparse.h"
+#include "internal/pycore_fileutils_windows.h"
 
 // PSAPI_VERSION=2 redirects GetProcessMemoryInfo() to
 // K32GetProcessMemoryInfo() in kernel32.dll, so we don't need to link
@@ -543,7 +544,7 @@ _winapi_CreateFile_impl(PyObject *module, LPCWSTR file_name,
     }
 
     Py_BEGIN_ALLOW_THREADS
-    handle = CreateFileW(file_name, desired_access,
+    handle = _Py_WinCreateFile(file_name, desired_access,
                          share_mode, security_attributes,
                          creation_disposition,
                          flags_and_attributes, template_file);
@@ -718,7 +719,7 @@ _winapi_CreateJunction_impl(PyObject *module, LPCWSTR src_path,
     if (!CreateDirectoryW(dst_path, NULL))
         goto cleanup;
 
-    junction = CreateFileW(dst_path, GENERIC_READ | GENERIC_WRITE, 0, NULL,
+    junction = _Py_WinCreateFile(dst_path, GENERIC_READ | GENERIC_WRITE, 0, NULL,
         OPEN_EXISTING,
         FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS, NULL);
     if (junction == INVALID_HANDLE_VALUE)
@@ -3274,6 +3275,63 @@ _winapi_GetTickCount64_impl(PyObject *module)
 }
 
 
+/*[clinic input]
+_winapi.GetPerformanceInfo
+
+Retrieves the performance values.
+[clinic start generated code]*/
+
+static PyObject *
+_winapi_GetPerformanceInfo_impl(PyObject *module)
+/*[clinic end generated code: output=532b8156c073b5b4 input=0728d4d6232c3cde]*/
+{
+    PERFORMANCE_INFORMATION pi;
+    if (!GetPerformanceInfo(&pi, sizeof(pi))) {
+        return PyErr_SetFromWindowsErr(0);
+    }
+
+    PyObject *result = PyDict_New();
+    if (result == NULL) {
+        return NULL;
+    }
+
+#define ADD(ATTR) \
+    do { \
+        PyObject *obj = PyLong_FromSize_t(pi.ATTR); \
+        if (obj == NULL) { \
+            goto error; \
+        } \
+        if (PyDict_SetItemString(result, #ATTR, obj) < 0) { \
+            Py_DECREF(obj); \
+            goto error; \
+        } \
+        Py_DECREF(obj); \
+    } while (0)
+
+    ADD(CommitTotal);
+    ADD(CommitLimit);
+    ADD(CommitPeak);
+    ADD(PhysicalTotal);
+    ADD(PhysicalAvailable);
+    ADD(SystemCache);
+    ADD(KernelTotal);
+    ADD(KernelPaged);
+    ADD(KernelNonpaged);
+    ADD(PageSize);
+    ADD(HandleCount);
+    ADD(ProcessCount);
+    ADD(ThreadCount);
+
+#undef ADD
+
+    return result;
+
+error:
+    Py_DECREF(result);
+    return NULL;
+}
+
+
 static PyMethodDef winapi_functions[] = {
     _WINAPI_CLOSEHANDLE_METHODDEF
     _WINAPI_CONNECTNAMEDPIPE_METHODDEF
@@ -3329,6 +3387,7 @@ static PyMethodDef winapi_functions[] = {
     _WINAPI_COPYFILE2_METHODDEF
     _WINAPI_GETPROCESSMEMORYINFO_METHODDEF
     _WINAPI_GETTICKCOUNT64_METHODDEF
+    _WINAPI_GETPERFORMANCEINFO_METHODDEF
     {NULL, NULL}
 };
 

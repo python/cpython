@@ -227,6 +227,17 @@ selected versioned distribution directory inside `dist/`, then restores it
 from the matching `.tar.xz` archive before running the tests.
 The archive and other distributions in `dist/` are left untouched.
 
+Any trailing `NAME=value` arguments after `--` are passed to `make` as variable
+assignments, e.g. to pass extra arguments to the test runner:
+
+```shell
+python3 Platforms/WASI test --slow-ci -- "EXTRATESTOPTS=-u-cpu -j2" TESTTIMEOUT=1200
+```
+
+For the `dist` and `archive` targets, `TESTPYTHON`, `TESTOPTS`, and
+`TESTRUNNER` are used to select the interpreter to test, so they cannot be set;
+use `EXTRATESTOPTS` and `TESTPYTHONOPTS` instead.
+
 You can also run tests more directly. To find out where the WASI build directory
 is, you can run:
 

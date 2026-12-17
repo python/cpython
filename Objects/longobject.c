@@ -2096,7 +2096,15 @@ long_to_decimal_string_internal(PyObject *aa,
                                 PyBytesWriter *bytes_writer,
                                 char **bytes_str)
 {
-    PyLongObject *scratch, *a;
+#define FREE_SCRATCH()                        \
+        do {                                  \
+            if (scratch != scratch_stack) {   \
+                PyMem_Free(scratch);          \
+            }                                 \
+        } while (0)
+
+    digit scratch_stack[8], *scratch;
+    PyLongObject *a;
     PyObject *str = NULL;
     Py_ssize_t size, strlen, size_a, i, j;
     digit *pout, *pin, rem, tenpow;
@@ -2160,15 +2168,22 @@ long_to_decimal_string_internal(PyObject *aa,
         (10 * PyLong_SHIFT - 33 * _PyLong_DECIMAL_SHIFT);
     assert(size_a < PY_SSIZE_T_MAX/2);
     size = 1 + size_a + size_a / d;
-    scratch = long_alloc(size);
-    if (scratch == NULL)
-        return -1;
+    if (size <= (Py_ssize_t)Py_ARRAY_LENGTH(scratch_stack)) {
+        scratch = scratch_stack;
+    }
+    else {
+        scratch = PyMem_Malloc(size * sizeof(digit));
+        if (scratch == NULL) {
+            PyErr_NoMemory();
+            return -1;
+        }
+    }
 
     /* convert array of base _PyLong_BASE digits in pin to an array of
        base _PyLong_DECIMAL_BASE digits in pout, following Knuth (TAOCP,
        Volume 2 (3rd edn), section 4.4, Method 1b). */
     pin = a->long_value.ob_digit;
-    pout = scratch->long_value.ob_digit;
+    pout = scratch;
     size = 0;
     for (i = size_a; --i >= 0; ) {
         digit hi = pin[i];
@@ -2184,7 +2199,7 @@ long_to_decimal_string_internal(PyObject *aa,
         }
         /* check for keyboard interrupt */
         SIGCHECK({
-                Py_DECREF(scratch);
+                FREE_SCRATCH();
                 return -1;
             });
     }
@@ -2206,7 +2221,7 @@ long_to_decimal_string_internal(PyObject *aa,
         int max_str_digits = _Py_atomic_load_int(&interp->long_state.max_str_digits);
         Py_ssize_t strlen_nosign = strlen - negative;
         if ((max_str_digits > 0) && (strlen_nosign > max_str_digits)) {
-            Py_DECREF(scratch);
+            FREE_SCRATCH();
             PyErr_Format(PyExc_ValueError, _MAX_STR_DIGITS_ERROR_FMT_TO_STR,
                          max_str_digits);
             return -1;
@@ -2214,7 +2229,7 @@ long_to_decimal_string_internal(PyObject *aa,
     }
     if (writer) {
         if (_PyUnicodeWriter_Prepare(writer, strlen, 127) == -1) {
-            Py_DECREF(scratch);
+            FREE_SCRATCH();
             return -1;
         }
         assert(_PyUnicodeWriter_CanWrite(writer));
@@ -2223,14 +2238,14 @@ long_to_decimal_string_internal(PyObject *aa,
         *bytes_str = PyBytesWriter_GrowAndUpdatePointer(bytes_writer, strlen,
                                                         *bytes_str);
         if (*bytes_str == NULL) {
-            Py_DECREF(scratch);
+            FREE_SCRATCH();
             return -1;
         }
     }
     else {
         str = PyUnicode_New(strlen, 127);
         if (str == NULL) {
-            Py_DECREF(scratch);
+            FREE_SCRATCH();
             return -1;
         }
     }
@@ -2300,7 +2315,7 @@ long_to_decimal_string_internal(PyObject *aa,
 #undef WRITE_DIGITS
 #undef WRITE_UNICODE_DIGITS
 
-    _Py_DECREF_INT(scratch);
+    FREE_SCRATCH();
     if (writer) {
         writer->pos += strlen;
     }
@@ -2312,6 +2327,8 @@ long_to_decimal_string_internal(PyObject *aa,
         *p_output = (PyObject *)str;
     }
     return 0;
+
+#undef FREE_SCRATCH
 }
 
 static inline char*
@@ -2574,7 +2591,7 @@ long_format_binary(PyObject *aa, int base, int alternate,
 }
 
 PyObject *
-_PyLong_Format(PyObject *obj, int base)
+_PyLong_Format(PyObject *obj, int base, int alternate)
 {
     assert(PyLong_Check(obj));
 
@@ -2593,7 +2610,7 @@ _PyLong_Format(PyObject *obj, int base)
         err = long_to_decimal_string_internal(obj, &str, NULL, NULL, NULL);
     }
     else {
-        err = long_format_binary(obj, base, 1, &str, NULL, NULL, NULL);
+        err = long_format_binary(obj, base, alternate, &str, NULL, NULL, NULL);
     }
     if (err == -1)
         return NULL;
