@@ -844,7 +844,7 @@ def _get_process_memory_usage_linux(pid: int) -> int | None:
         return None
 
 
-def _get_process_memory_usage_windows(pid: int) -> int | None:
+def _get_process_memory_info_windows(pid: int, meminfo_key: str) -> int | None:
     assert _winapi is not None  # to make mypy happy
     try:
         handle = _winapi.OpenProcess(_winapi.PROCESS_QUERY_LIMITED_INFORMATION,
@@ -855,7 +855,12 @@ def _get_process_memory_usage_windows(pid: int) -> int | None:
         mem_info = _winapi.GetProcessMemoryInfo(handle)
     finally:
         _winapi.CloseHandle(handle)
-    return mem_info['WorkingSetSize']
+    return mem_info[meminfo_key]
+
+
+def _get_process_memory_usage_windows(pid: int) -> int | None:
+    # WorkingSetSize: The current working set size, in bytes.
+    return _get_process_memory_info_windows(pid, 'WorkingSetSize')
 
 
 if _get_process_memory_usage is not None:
@@ -879,8 +884,16 @@ def get_peak_memory_usage() -> int | None:
     Get the peak memory usage of the current process in bytes.
     Include memory of child processes.
 
+    On Windows, it doesn't include memory of child processes.
+
     Return None if unknown or not supported.
     """
+    if _winapi is not None:
+        pid = os.getpid()
+        # PeakPagefileUsage: The peak value in bytes of the Commit Charge
+        # during the lifetime of this process.
+        return _get_process_memory_info_windows(pid, 'PeakPagefileUsage')
+
     try:
         import resource
     except ImportError:
