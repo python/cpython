@@ -894,15 +894,15 @@ using ``[]``.
       def greet_proper(cond: bool) -> str | bytes:
           return "hi there!" if cond else b"greetings!"
 
-   .. deprecated-removed:: 3.13 3.18
+   .. deprecated-removed:: 3.13 3.21
       Deprecated in favor of the new :ref:`type parameter syntax <type-params>`.
       Use ``class A[T: (str, bytes)]: ...`` instead of importing ``AnyStr``. See
       :pep:`695` for more details.
 
-      In Python 3.16, ``AnyStr`` will be removed from ``typing.__all__``, and
-      deprecation warnings will be emitted at runtime when it is accessed or
+      Since Python 3.16, ``AnyStr`` is removed from ``typing.__all__``, and
+      deprecation warnings are emitted at runtime when it is accessed or
       imported from ``typing``. ``AnyStr`` will be removed from ``typing``
-      in Python 3.18.
+      in Python 3.21.
 
 .. data:: LiteralString
 
@@ -1810,7 +1810,7 @@ without the dedicated syntax, as documented below.
    However, if desired, reusable type variables can also be constructed manually, like so::
 
       T = TypeVar('T')  # Can be anything
-      S = TypeVar('S', bound=str)  # Can be any subtype of str
+      S = TypeVar('S', bound=str)  # Can be str or any subtype of str (including str itself)
       A = TypeVar('A', str, bytes)  # Must be exactly str or bytes
 
    Type variables exist primarily for the benefit of static type
@@ -2292,8 +2292,8 @@ without the dedicated syntax, as documented below.
       * :data:`Concatenate`
       * :ref:`annotating-callables`
 
-.. data:: ParamSpecArgs
-          ParamSpecKwargs
+.. class:: ParamSpecArgs
+           ParamSpecKwargs
 
    Arguments and keyword arguments attributes of a :class:`ParamSpec`. The
    ``P.args`` attribute of a ``ParamSpec`` is an instance of ``ParamSpecArgs``,
@@ -2583,7 +2583,7 @@ types.
       func(C())  # Passes static type check
 
    See :pep:`544` for more details. Protocol classes decorated with
-   :func:`runtime_checkable` (described later) act as simple-minded runtime
+   :deco:`runtime_checkable` (described later) act as simple-minded runtime
    protocols that check only the presence of given attributes, ignoring their
    type signatures. Protocol classes without this decorator cannot be used
    as the second argument to :func:`isinstance` or :func:`issubclass`.
@@ -2648,7 +2648,7 @@ types.
 
    .. note::
 
-        :func:`!runtime_checkable` will check only the presence of the required
+        :deco:`!runtime_checkable` will check only the presence of the required
         methods or attributes, not their type signatures or types.
         For example, :class:`ssl.SSLObject`
         is a class, therefore it passes an :func:`issubclass`
@@ -2759,8 +2759,9 @@ types.
 
    This means that a ``Point2D`` ``TypedDict`` can have any of the keys
    omitted. A type checker is only expected to support a literal ``False`` or
-   ``True`` as the value of the ``total`` argument. ``True`` is the default,
-   and makes all items defined in the class body required.
+   ``True`` as the value of the ``total`` argument. ``True`` is the default
+   and makes items defined in the class body required unless marked with
+   :data:`NotRequired`.
 
    Individual keys of a ``total=False`` ``TypedDict`` can be marked as
    required using :data:`Required`::
@@ -2861,15 +2862,20 @@ types.
 
    .. attribute:: __total__
 
-      ``Point2D.__total__`` gives the value of the ``total`` argument.
-      Example:
+      This attribute gives the value of the ``total`` class argument.
 
       .. doctest::
 
-         >>> from typing import TypedDict
-         >>> class Point2D(TypedDict): pass
-         >>> Point2D.__total__
+         >>> from typing import NotRequired, TypedDict
+         >>> class LabeledPoint(TypedDict, total=True):
+         ...     x: int
+         ...     y: int
+         ...     label: NotRequired[str]
+         ...
+         >>> LabeledPoint.__total__
          True
+         >>> LabeledPoint.__optional_keys__
+         frozenset({'label'})
          >>> class Point2D(TypedDict, total=False): pass
          >>> Point2D.__total__
          False
@@ -3154,7 +3160,7 @@ Functions and decorators
    Decorator to mark an object as providing
    :func:`dataclass <dataclasses.dataclass>`-like behavior.
 
-   ``dataclass_transform`` may be used to
+   ``@dataclass_transform`` may be used to
    decorate a class, metaclass, or a function that is itself a decorator.
    The presence of ``@dataclass_transform()`` tells a static type checker that the
    decorated object performs runtime "magic" that
@@ -3209,7 +3215,7 @@ Functions and decorators
    ``kw_only``, and ``slots``. It must be possible for the value of these
    arguments (``True`` or ``False``) to be statically evaluated.
 
-   The arguments to the ``dataclass_transform`` decorator can be used to
+   The arguments to the ``@dataclass_transform`` decorator can be used to
    customize the default behaviors of the decorated class, metaclass, or
    function:
 
@@ -3273,8 +3279,8 @@ Functions and decorators
           keyword-only. If ``True``, the field will be keyword-only. If
           ``False``, it will not be keyword-only. If unspecified, the value of
           the ``kw_only`` parameter on the object decorated with
-          ``dataclass_transform`` will be used, or if that is unspecified, the
-          value of ``kw_only_default`` on ``dataclass_transform`` will be used.
+          ``@dataclass_transform`` will be used, or if that is unspecified, the
+          value of ``kw_only_default`` on ``@dataclass_transform`` will be used.
       * - ``alias``
         - Provides an alternative name for the field. This alternative
           name is used in the synthesized ``__init__`` method.

@@ -100,6 +100,39 @@ long_lcm(PyObject *a, PyObject *b)
     return ab;
 }
 
+static PyObject *
+long_array_lcm(PyObject * const *args, Py_ssize_t args_length)
+{
+    if (args_length == 1) {
+        return PyNumber_Index(args[0]);
+    }
+
+    PyObject *left, *right;
+    if (args_length == 2) {
+        left = PyNumber_Index(args[0]);
+        if (left == NULL) {
+            return NULL;
+        }
+        right = PyNumber_Index(args[1]);
+    }
+    else {
+        Py_ssize_t half = args_length / 2;
+        left = long_array_lcm(args, half);
+        if (left == NULL) {
+            return NULL;
+        }
+        right = long_array_lcm(args + half, args_length - half);
+    }
+    if (right == NULL) {
+        Py_DECREF(left);
+        return NULL;
+    }
+    PyObject *res = long_lcm(left, right);
+    Py_DECREF(left);
+    Py_DECREF(right);
+    return res;
+}
+
 
 /*[clinic input]
 math.integer.lcm
@@ -114,43 +147,19 @@ math_integer_lcm_impl(PyObject *module, PyObject * const *args,
                       Py_ssize_t args_length)
 /*[clinic end generated code: output=3e88889b866ccc28 input=261bddc85a136bdf]*/
 {
-    PyObject *res, *x;
-    Py_ssize_t i;
-
     if (args_length == 0) {
         return PyLong_FromLong(1);
     }
-    res = PyNumber_Index(args[0]);
-    if (res == NULL) {
-        return NULL;
-    }
     if (args_length == 1) {
-        Py_SETREF(res, PyNumber_Absolute(res));
-        return res;
-    }
-
-    PyObject *zero = _PyLong_GetZero();  // borrowed ref
-    for (i = 1; i < args_length; i++) {
-        x = PyNumber_Index(args[i]);
-        if (x == NULL) {
-            Py_DECREF(res);
-            return NULL;
-        }
-        if (res == zero) {
-            /* Fast path: just check arguments.
-               It is okay to use identity comparison here. */
-            Py_DECREF(x);
-            continue;
-        }
-        Py_SETREF(res, long_lcm(res, x));
-        Py_DECREF(x);
+        PyObject *res = PyNumber_Index(args[0]);
         if (res == NULL) {
             return NULL;
         }
+        Py_SETREF(res, PyNumber_Absolute(res));
+        return res;
     }
-    return res;
+    return long_array_lcm(args, args_length);
 }
-
 
 /* Integer square root
 
@@ -180,10 +189,9 @@ that the bound `(a - 1)**2 < (n >> s) < (a + 1)**2` is maintained from one
 iteration to the next. A sketch of the proof of this is given below.
 
 In addition to the proof sketch, a formal, computer-verified proof
-of correctness (using Lean) of an equivalent recursive algorithm can be found
-here:
+of correctness (using Lean) of the algorithm can be found here:
 
-    https://github.com/mdickinson/snippets/blob/master/proofs/isqrt/src/isqrt.lean
+    https://github.com/mdickinson/snippets/tree/41ce2d256fef06fb32f24fe7014cfa95173ac5e0/proofs/isqrt
 
 
 Here's Python code equivalent to the C implementation below:
@@ -454,16 +462,20 @@ math_integer_isqrt(PyObject *module, PyObject *n)
     /* The correct result is either a or a - 1. Figure out which, and
        decrement a if necessary. */
 
-    /* a_too_large = n < a * a */
+    /* a_too_large = n < a * a.  Compare by value: n can be an instance
+       of an int subclass with an overridden __lt__ method. */
     b = PyNumber_Multiply(a, a);
     if (b == NULL) {
         goto error;
     }
-    a_too_large = PyObject_RichCompareBool(n, b, Py_LT);
+    PyObject *cmp = PyLong_Type.tp_richcompare(n, b, Py_LT);
     Py_DECREF(b);
-    if (a_too_large == -1) {
+    if (cmp == NULL) {
         goto error;
     }
+    assert(PyBool_Check(cmp));
+    a_too_large = (cmp == Py_True);
+    Py_DECREF(cmp);
 
     if (a_too_large) {
         Py_SETREF(a, PyNumber_Subtract(a, _PyLong_GetOne()));
@@ -1287,8 +1299,17 @@ static struct PyModuleDef math_integer_module = {
     .m_slots = math_integer_slots,
 };
 
+/* Shared, the dynamic loader looks up PyInit_integer (the last component of
+ * the name).  Built into the interpreter (Py_BUILD_CORE_BUILTIN), the inittab
+ * uses PyInit_math_integer instead, so the static symbol stays unique. */
+#ifdef Py_BUILD_CORE_BUILTIN
+#  define MATH_INTEGER_PYINIT PyInit_math_integer
+#else
+#  define MATH_INTEGER_PYINIT PyInit_integer
+#endif
+
 PyMODINIT_FUNC
-PyInit__math_integer(void)
+MATH_INTEGER_PYINIT(void)
 {
     return PyModuleDef_Init(&math_integer_module);
 }

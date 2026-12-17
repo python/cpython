@@ -24,7 +24,6 @@ import warnings
 import sys, array, io, os
 from decimal import Decimal
 from fractions import Fraction
-from test.support import warnings_helper
 
 try:
     from _testbuffer import *
@@ -38,6 +37,7 @@ except ImportError:
 
 try:
     import ctypes
+    import ctypes.util
 except ImportError:
     ctypes = None
 
@@ -1681,8 +1681,8 @@ class TestBufferProtocol(unittest.TestCase):
         self.assertRaises(TypeError, nd.__getitem__, ("@%$", slice(0,1,1)))
         self.assertRaises(TypeError, nd.__getitem__, (slice(0,1,1), {}))
 
-        # memoryview: not implemented
-        self.assertRaises(NotImplementedError, mv.__getitem__,
+        # memoryview: multi-dimensional slicing validates each slice
+        self.assertRaises(ValueError, mv.__getitem__,
                           (slice(0,1,1), slice(0,1,0)))
         self.assertRaises(TypeError, mv.__getitem__, "@%$")
 
@@ -1713,7 +1713,7 @@ class TestBufferProtocol(unittest.TestCase):
         mr = memoryview(xr)
         self.assertRaises(ValueError, xl.__setitem__, slice(0,1,1), xr[7:8])
         self.assertEqual(xl.tolist(), [[1,2,3,4], [5,6,7,8]])
-        self.assertRaises(NotImplementedError, ml.__setitem__, slice(0,1,1),
+        self.assertRaises(ValueError, ml.__setitem__, slice(0,1,1),
                           mr[7:8])
 
         # differing shape
@@ -1789,6 +1789,22 @@ class TestBufferProtocol(unittest.TestCase):
                         self.assertIs(nderr, listerr)
                     else:
                         self.assertEqual(ndsliced.tolist(), sliced)
+
+    def test_memoryview_suboffsets_subview(self):
+        # Sub-views of a buffer with suboffsets (PIL-style indirect buffer)
+        # are not implemented (gh-58338).  A full index and a leading-dimension
+        # slice follow the suboffsets and still work.
+        nd = ndarray(list(range(12)), shape=[3, 4], flags=ND_PIL|ND_WRITABLE)
+        m = memoryview(nd)
+        self.assertIsNotNone(m.suboffsets)
+        self.assertEqual(m[1, 2], 6)
+        self.assertEqual(m[1:3].tolist(), [[4, 5, 6, 7], [8, 9, 10, 11]])
+        self.assertRaises(NotImplementedError, m.__getitem__, 1)
+        self.assertRaises(NotImplementedError, m.__getitem__,
+                          (slice(1, 3), slice(1, 3)))
+        self.assertRaises(NotImplementedError, m.__getitem__, (Ellipsis, 1))
+        self.assertRaises(NotImplementedError, m.__setitem__, 1,
+                          b'\x00\x00\x00\x00')
 
     def test_ndarray_slice_redundant_suboffsets(self):
         shape_t = (2, 3, 5, 2)
@@ -2850,8 +2866,11 @@ class TestBufferProtocol(unittest.TestCase):
 
         if ctypes:
             # format: "T{>l:x:>d:y:}"
-            class BEPoint(ctypes.BigEndianStructure):
-                _fields_ = [("x", ctypes.c_long), ("y", ctypes.c_double)]
+            @ctypes.util.struct(endian='big')
+            class BEPoint:
+                x: ctypes.c_long
+                y: ctypes.c_double
+
             point = BEPoint(100, 200.1)
             m1 = memoryview(point)
             m2 = m1.cast('B')
@@ -2873,6 +2892,32 @@ class TestBufferProtocol(unittest.TestCase):
             self.assertEqual(m2.shape, (m2.nbytes,))
             self.assertEqual(m2.strides, (1,))
             self.assertEqual(m2.suboffsets, ())
+
+    def test_memoryview_cast_f_contiguous_ND_1D(self):
+        nd = ndarray(list(range(12)), shape=[3, 4], format='B', flags=ND_FORTRAN)
+        m = memoryview(nd)
+        self.assertTrue(m.f_contiguous)
+        self.assertTrue(m.contiguous)
+
+        m1 = m.cast('B')
+        self.assertEqual(m1.ndim, 1)
+        self.assertEqual(m1.shape, (m.nbytes,))
+        self.assertEqual(m1.strides, (1,))
+        self.assertTrue(m1.c_contiguous)
+        self.assertTrue(m1.contiguous)
+        self.assertEqual(m1.tobytes(), memoryview(nd).tobytes(order='F'))
+
+        for fmt in ('B', 'b', 'c', 'H', 'I'):
+            size = struct.calcsize(fmt)
+            if m.nbytes % size == 0:
+                m2 = m.cast(fmt)
+                self.assertEqual(m2.ndim, 1)
+                self.assertEqual(m2.shape, (m.nbytes // size,))
+                self.assertTrue(m2.contiguous)
+
+        m3 = m[::-1]
+        with self.assertRaises(TypeError):
+            m3.cast('B')
 
     def test_memoryview_tolist(self):
 
@@ -2983,9 +3028,15 @@ class TestBufferProtocol(unittest.TestCase):
         self.assertRaises(TypeError, m.__getitem__, (0, 0, 0))
         self.assertRaises(TypeError, m.__getitem__, (0.0, 0.0))
 
-        # Not implemented: multidimensional sub-views
-        self.assertRaises(NotImplementedError, m.__getitem__, ())
-        self.assertRaises(NotImplementedError, m.__getitem__, 0)
+        # Empty-tuple or bare-ellipsis indexing of an N-D view returns the
+        # whole view as a sub-view.
+        self.assertEqual(m[()].tolist(), ex.tolist())
+        self.assertEqual(m[...].tolist(), ex.tolist())
+
+        # Integer indexing of an N-D view returns a sub-view.
+        self.assertEqual(m[0].tolist(), [0, 1, 2, 3])
+        self.assertEqual(m[-1].tolist(), [8, 9, 10, 11])
+        self.assertEqual([row.tolist() for row in m], ex.tolist())
 
     def test_memoryview_assign(self):
 
@@ -3093,8 +3144,11 @@ class TestBufferProtocol(unittest.TestCase):
         self.assertRaises(TypeError, m.__setitem__, (0, 0, 0), 0)
         self.assertRaises(TypeError, m.__setitem__, (0.0, 0.0), 0)
 
-        # Not implemented: multidimensional sub-views
-        self.assertRaises(NotImplementedError, m.__setitem__, 0, [2, 3])
+        # Sub-view assignment needs a bytes-like rvalue with a matching
+        # shape; a list is not a buffer.
+        self.assertRaises(TypeError, m.__setitem__, 0, [2, 3])
+        m[0] = m[1]
+        self.assertEqual(m[0].tolist(), m[1].tolist())
 
     def test_memoryview_slice(self):
 
@@ -3106,16 +3160,19 @@ class TestBufferProtocol(unittest.TestCase):
         self.assertRaises(ValueError, m.__setitem__, slice(0,2,0),
                           bytearray([1,2]))
 
-        # 0-dim slicing (identity function)
-        self.assertRaises(NotImplementedError, m.__getitem__, ())
+        # empty tuple / bare ellipsis select the whole view
+        self.assertEqual(m[()].tolist(), list(range(12)))
+        self.assertEqual(m[...].tolist(), list(range(12)))
 
         # multidimensional slices
         ex = ndarray(list(range(12)), shape=[12], flags=ND_WRITABLE)
         m = memoryview(ex)
 
-        self.assertRaises(NotImplementedError, m.__getitem__,
+        # too many indices for a 1-D view
+        self.assertRaises(TypeError, m.__getitem__,
                           (slice(0,2,1), slice(0,2,1)))
-        self.assertRaises(NotImplementedError, m.__setitem__,
+        # too many indices for a 1-D view (assignment)
+        self.assertRaises(TypeError, m.__setitem__,
                           (slice(0,2,1), slice(0,2,1)), bytearray([1,2]))
 
         # invalid slice tuple
@@ -3251,8 +3308,11 @@ class TestBufferProtocol(unittest.TestCase):
         # Some ctypes format strings are unknown to the struct module.
         if ctypes:
             # format: "T{>l:x:>l:y:}"
-            class BEPoint(ctypes.BigEndianStructure):
-                _fields_ = [("x", ctypes.c_long), ("y", ctypes.c_long)]
+            @ctypes.util.struct(endian='big')
+            class BEPoint:
+                x: ctypes.c_long
+                y: ctypes.c_long
+
             point = BEPoint(100, 200)
             a = memoryview(point)
             b = memoryview(point)
@@ -3260,15 +3320,6 @@ class TestBufferProtocol(unittest.TestCase):
             self.assertNotEqual(a, point)
             self.assertNotEqual(point, a)
             self.assertRaises(NotImplementedError, a.tolist)
-
-    @warnings_helper.ignore_warnings(category=DeprecationWarning)  # gh-80480 array('u')
-    def test_memoryview_compare_special_cases_deprecated_u_type_code(self):
-
-        # Depends on issue #15625: the struct module does not understand 'u'.
-        a = array.array('u', 'xyz')
-        v = memoryview(a)
-        self.assertNotEqual(a, v)
-        self.assertNotEqual(v, a)
 
     def test_memoryview_compare_ndim_zero(self):
 
@@ -3998,8 +4049,11 @@ class TestBufferProtocol(unittest.TestCase):
         # Unknown formats are handled: tobytes() purely depends on itemsize.
         if ctypes:
             # format: "T{>l:x:>l:y:}"
-            class BEPoint(ctypes.BigEndianStructure):
-                _fields_ = [("x", ctypes.c_long), ("y", ctypes.c_long)]
+            @ctypes.util.struct(endian='big')
+            class BEPoint:
+                x: ctypes.c_long
+                y: ctypes.c_long
+
             point = BEPoint(100, 200)
             a = memoryview(point)
             self.assertEqual(a.tobytes(), bytes(point))
@@ -4493,24 +4547,18 @@ class TestBufferProtocol(unittest.TestCase):
     @support.cpython_only
     @unittest.skipIf(_testcapi is None, "requires _testcapi")
     def test_array_alignment(self):
-        # gh-140557: pointer alignment of buffers including empty allocation
-        # should match the maximum array alignment.
-        formats = [fmt for fmt in ARRAY
-                   if struct.calcsize(fmt) <= struct.calcsize('P')]
-        align = max(struct.calcsize(fmt) for fmt in formats)
-        cases = [array.array(fmt) for fmt in formats]
-        # Empty arrays
-        self.assertEqual(
-            [_testcapi.buffer_pointer_as_int(case) % align for case in cases],
-            [0] * len(cases),
-        )
-        for case in cases:
-            case.append(0)
-        # Allocated arrays
-        self.assertEqual(
-            [_testcapi.buffer_pointer_as_int(case) % align for case in cases],
-            [0] * len(cases),
-        )
+        # gh-140557: buffer pointers, including for empty arrays, must be
+        # aligned to at least the alignment of the element type.
+        for fmt in ARRAY:
+            with self.subTest(fmt=fmt):
+                # Alignment can differ from size, for example 'Zd' on x86-64
+                # has size 16 and alignment 8. Have calcsize add a single byte
+                # then pad until the alignment of the type but include zero
+                # instances. B = 1 byte, 0{fmt} = zero instances of fmt.
+                align = struct.calcsize(f"B0{fmt}")
+                for case in (array.array(fmt), array.array(fmt, [0])):
+                    ptr = _testcapi.buffer_pointer_as_int(case)
+                    self.assertEqual(ptr % align, 0)
 
     @support.cpython_only
     def test_pybuffer_size_from_format(self):

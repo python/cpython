@@ -81,9 +81,9 @@ class CAPITest(unittest.TestCase):
         self.assertTypedEqual(object_str('\U0001f40d'), '\U0001f40d')
         self.assertTypedEqual(object_str(StrSubclass('abc')), 'abc')
         self.assertTypedEqual(object_str(WithStr('abc')), 'abc')
-        self.assertTypedEqual(object_str(WithStr(StrSubclass('abc'))), StrSubclass('abc'))
+        self.assertTypedEqual(object_str(WithStr(StrSubclass('abc'))), 'abc')
         self.assertTypedEqual(object_str(WithRepr('<abc>')), '<abc>')
-        self.assertTypedEqual(object_str(WithRepr(StrSubclass('<abc>'))), StrSubclass('<abc>'))
+        self.assertTypedEqual(object_str(WithRepr(StrSubclass('<abc>'))), '<abc>')
         self.assertTypedEqual(object_str(NULL), '<NULL>')
 
     def test_object_repr(self):
@@ -94,9 +94,9 @@ class CAPITest(unittest.TestCase):
         self.assertTypedEqual(object_repr('\U0001f40d'), "'\U0001f40d'")
         self.assertTypedEqual(object_repr(StrSubclass('abc')), "'abc'")
         self.assertTypedEqual(object_repr(WithRepr('<abc>')), '<abc>')
-        self.assertTypedEqual(object_repr(WithRepr(StrSubclass('<abc>'))), StrSubclass('<abc>'))
+        self.assertTypedEqual(object_repr(WithRepr(StrSubclass('<abc>'))), '<abc>')
         self.assertTypedEqual(object_repr(WithRepr('<\U0001f40d>')), '<\U0001f40d>')
-        self.assertTypedEqual(object_repr(WithRepr(StrSubclass('<\U0001f40d>'))), StrSubclass('<\U0001f40d>'))
+        self.assertTypedEqual(object_repr(WithRepr(StrSubclass('<\U0001f40d>'))), '<\U0001f40d>')
         self.assertTypedEqual(object_repr(NULL), '<NULL>')
 
     def test_object_ascii(self):
@@ -107,7 +107,7 @@ class CAPITest(unittest.TestCase):
         self.assertTypedEqual(object_ascii('\U0001f40d'), r"'\U0001f40d'")
         self.assertTypedEqual(object_ascii(StrSubclass('abc')), "'abc'")
         self.assertTypedEqual(object_ascii(WithRepr('<abc>')), '<abc>')
-        self.assertTypedEqual(object_ascii(WithRepr(StrSubclass('<abc>'))), StrSubclass('<abc>'))
+        self.assertTypedEqual(object_ascii(WithRepr(StrSubclass('<abc>'))), '<abc>')
         self.assertTypedEqual(object_ascii(WithRepr('<\U0001f40d>')), r'<\U0001f40d>')
         self.assertTypedEqual(object_ascii(WithRepr(StrSubclass('<\U0001f40d>'))), r'<\U0001f40d>')
         self.assertTypedEqual(object_ascii(NULL), '<NULL>')
@@ -119,7 +119,7 @@ class CAPITest(unittest.TestCase):
         self.assertTypedEqual(object_bytes(b'abc'), b'abc')
         self.assertTypedEqual(object_bytes(BytesSubclass(b'abc')), b'abc')
         self.assertTypedEqual(object_bytes(WithBytes(b'abc')), b'abc')
-        self.assertTypedEqual(object_bytes(WithBytes(BytesSubclass(b'abc'))), BytesSubclass(b'abc'))
+        self.assertTypedEqual(object_bytes(WithBytes(BytesSubclass(b'abc'))), b'abc')
         self.assertTypedEqual(object_bytes(bytearray(b'abc')), b'abc')
         self.assertTypedEqual(object_bytes(memoryview(b'abc')), b'abc')
         self.assertTypedEqual(object_bytes([97, 98, 99]), b'abc')
@@ -411,6 +411,11 @@ class CAPITest(unittest.TestCase):
         self.assertEqual(getitem(dct2, 'a'), 1)
         self.assertEqual(getitem(dct2, 'b'), KeyError)
 
+        frozendct = frozendict(dct)
+        self.assertEqual(getitem(frozendct, 'a'), 1)
+        self.assertEqual(getitem(frozendct, 'b'), KeyError)
+        self.assertEqual(getitem(frozendct, '\U0001f40d'), 2)
+
         self.assertEqual(getitem(['a', 'b', 'c'], 1), 'b')
 
         self.assertRaises(TypeError, getitem, 42, 'a')
@@ -430,6 +435,11 @@ class CAPITest(unittest.TestCase):
         dct2 = ProxyGetItem(dct)
         self.assertEqual(getitemstring(dct2, b'a'), 1)
         self.assertEqual(getitemstring(dct2, b'b'), KeyError)
+
+        frozendct = frozendict(dct)
+        self.assertEqual(getitemstring(frozendct, 'a'), 1)
+        self.assertEqual(getitemstring(frozendct, 'b'), KeyError)
+        self.assertEqual(getitemstring(frozendct, '\U0001f40d'.encode()), 2)
 
         self.assertRaises(TypeError, getitemstring, 42, b'a')
         self.assertRaises(UnicodeDecodeError, getitemstring, {}, b'\xff')
@@ -677,8 +687,10 @@ class CAPITest(unittest.TestCase):
         dict_obj = {'foo': 1, 'bar': 2, 'spam': 3}
 
         for mapping in [{}, OrderedDict(), Mapping1(), Mapping2(),
+                        frozendict(),
                         dict_obj, OrderedDict(dict_obj),
-                        Mapping1(dict_obj), Mapping2(dict_obj)]:
+                        Mapping1(dict_obj), Mapping2(dict_obj),
+                        frozendict(dict_obj)]:
             self.assertListEqual(_testlimitedcapi.mapping_keys(mapping),
                                  list(mapping.keys()))
             self.assertListEqual(_testlimitedcapi.mapping_values(mapping),
