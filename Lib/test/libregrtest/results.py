@@ -38,7 +38,7 @@ class TestResults:
         self.interrupted: bool = False
         self.worker_bug: bool = False
         self.test_times: list[tuple[float, TestName]] = []
-        self.tests_peak_memory: list[tuple[float, TestName]] = []
+        self.tests_peak_memory: list[tuple[int, TestName]] = []
         self.stats = TestStats()
         # used by --junit-xml
         self.testsuite_xml: list[Element] = []
@@ -242,8 +242,8 @@ class TestResults:
                 self.tests_peak_memory.sort(reverse=True)
                 print()
                 print(f"{yellow}5 tests using most memory:{reset}")
-                for test_time, test in self.tests_peak_memory[:5]:
-                    print(f"- {test}: {yellow}{format_filesize(test_time)}{reset}")
+                for memory, test in self.tests_peak_memory[:5]:
+                    print(f"- {test}: {yellow}{format_filesize(memory)}{reset}")
 
         if print_slowest:
             self.test_times.sort(reverse=True)
