@@ -252,12 +252,14 @@ class TestGC(TestCase):
         with threading_helper.start_threads(threads):
             pass
 
-_MI_SMALL_PAGE_SIZE = 64 * 1024
+# Every mimalloc page is a multiple of 4 KiB (16 KiB on 64-bit main, 32 KiB
+# on 32-bit, 64 KiB on 3.14), so two mimalloc pages never share a 4 KiB chunk.
+_ADDRESS_CHUNK_SIZE = 4096
 
 
-def _page_ids(objects):
-    """Return the 64 KiB mimalloc page IDs holding `objects`."""
-    return {id(obj) // _MI_SMALL_PAGE_SIZE for obj in objects}
+def _address_chunks(objects):
+    """Return the 4 KiB address chunks holding `objects`."""
+    return {id(obj) // _ADDRESS_CHUNK_SIZE for obj in objects}
 
 
 @support.cpython_only
@@ -271,19 +273,23 @@ class TestAbandonedPageQSBR(TestCase):
     RECLAIM_OBJECT_COUNT = 80_000
 
     def _abandon_qsbr_pages(self):
-        """Allocate bytes on a worker thread that exits while they stay alive."""
+        """Allocate bytes on a worker that exits while they stay alive."""
         objects = []
+        chunks = set()
 
         def allocate():
             size = self.ABANDONED_OBJECT_SIZE
             objects.extend(
                 bytes(size) for _ in range(self.ABANDONED_OBJECT_COUNT)
             )
+            # Compute chunks on the worker before it exits so the test thread
+            # does not allocate and reclaim its segments before freeing objects.
+            chunks.update(_address_chunks(objects))
 
         worker = Thread(target=allocate)
         worker.start()
         worker.join()
-        return objects
+        return objects, chunks
 
     def test_abandoned_qsbr_pages_wait_for_quiescent_state(self):
         if gc.isenabled():
@@ -299,25 +305,22 @@ class TestAbandonedPageQSBR(TestCase):
 
         # 1. Allocate on a worker thread and exit so mimalloc abandons its
         #    use_qsbr pages with qsbr_goal == 0.
-        abandoned_objects = self._abandon_qsbr_pages()
-        abandoned_pages = _page_ids(abandoned_objects)
+        abandoned_objects, abandoned_chunks = self._abandon_qsbr_pages()
 
-        # 2. Free the abandoned objects from this thread so those pages become
-        #    empty when mimalloc collects deferred frees.
-        abandoned_objects.clear()
+        # 2. Free the abandoned objects without a Python call boundary so no
+        #    quiescent state runs before split().
+        del abandoned_objects
 
         # 3. Allocate a different size class in one C call. Mimalloc must not
         #    clear and reuse the abandoned use_qsbr pages before a quiescent
         #    state.
         reclaimed_objects = reclaim_buffer.split(b"\n")
-        reclaimed_pages = _page_ids(reclaimed_objects)
-
-        reused_pages = abandoned_pages.intersection(reclaimed_pages)
+        reused_chunks = abandoned_chunks & _address_chunks(reclaimed_objects)
         self.assertEqual(
-            len(reused_pages),
+            len(reused_chunks),
             0,
-            f"{len(reused_pages)} of {len(abandoned_pages)} abandoned "
-            "QSBR pages were reused before a quiescent state",
+            f"{len(reused_chunks)} of {len(abandoned_chunks)} abandoned "
+            "QSBR address chunks were reused before a quiescent state",
         )
 
         # 4. After returning to Python, gc.collect() reports a quiescent state
