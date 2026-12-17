@@ -817,6 +817,14 @@ Instances of the :class:`Popen` class have the following methods:
       sleeps). Use the :mod:`asyncio` module for an asynchronous wait: see
       :class:`asyncio.create_subprocess_exec`.
 
+   .. note::
+
+      On POSIX, if the exit status of the child process
+      has already been collected by other code
+      (for example, by :func:`os.wait` or :func:`os.waitpid`,
+      or because :data:`~signal.SIGCHLD` is ignored),
+      it is lost and :attr:`~Popen.returncode` is set to ``0``.
+
    .. versionchanged:: 3.3
       *timeout* was added.
 
