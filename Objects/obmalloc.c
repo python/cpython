@@ -1723,9 +1723,9 @@ _PyMem_FiniDelayed(PyInterpreterState *interp)
 void
 _PyMem_FreeParkedQSBRPages(PyInterpreterState *interp)
 {
-    _PyThreadStateImpl *tstate = (_PyThreadStateImpl *) _PyThreadState_GET();
+    _PyThreadStateImpl *tstate = (_PyThreadStateImpl *)_PyThreadState_GET();
     _Py_FOR_EACH_TSTATE_BEGIN(interp, p) {
-        _PyMem_mi_collect_tstate_page_list(tstate, (_PyThreadStateImpl *) p);
+        _PyMem_mi_collect_tstate_page_list(tstate, (_PyThreadStateImpl *)p);
     }
     _Py_FOR_EACH_TSTATE_END(interp);
 }
