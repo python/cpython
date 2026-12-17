@@ -2618,6 +2618,25 @@ uptime_bsd(PyObject *Py_UNUSED(self), PyObject *Py_UNUSED(args))
     double uptime = now - boottime;
     return PyFloat_FromDouble(uptime);
 }
+
+
+static PyObject*
+get_total_memory(PyObject *Py_UNUSED(self), PyObject *Py_UNUSED(args))
+{
+    uint64_t physical_memory;
+    size_t size = sizeof(physical_memory);
+#ifdef __APPLE__
+    const char *name = "hw.memsize";
+#else
+    const char *name = "hw.physmem";
+#endif
+    int res = sysctlbyname(name, &physical_memory, &size, NULL, 0);
+    if (res != 0) {
+        return PyErr_SetFromErrno(PyExc_OSError);
+    }
+
+    return PyLong_FromUInt64(physical_memory);
+}
 #endif
 
 
@@ -2720,6 +2739,7 @@ static PyMethodDef TestMethods[] = {
     {"toggle_reftrace_printer", toggle_reftrace_printer, METH_O},
 #ifdef HAVE_SYSCTLBYNAME
     {"uptime_bsd", uptime_bsd, METH_NOARGS},
+    {"get_total_memory", get_total_memory, METH_NOARGS},
 #endif
     {NULL, NULL} /* sentinel */
 };
