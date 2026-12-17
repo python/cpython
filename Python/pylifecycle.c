@@ -2167,11 +2167,9 @@ finalize_interp_clear(PyThreadState *tstate)
     uint64_t goal = _Py_qsbr_advance(qsbr->shared);
     _Py_qsbr_quiescent_state(qsbr);
     int res = _Py_qsbr_poll(qsbr, goal);
+    (void)res;
     // This is the only thread state left, so the goal must be reached.
     assert(res);
-    (void)res;  // ignore unused variable warning if built without assertions
-    assert(res);
-    (void)res;  // ignore unused variable warning if built without assertions
     _PyThreadState_ClearMimallocHeaps(tstate);
 #endif
 }
