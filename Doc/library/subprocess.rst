@@ -1039,6 +1039,7 @@ on Windows.
 
       :data:`SW_HIDE` is provided for this attribute. It is used when
       :class:`Popen` is called with ``shell=True``.
+      See :ref:`subprocess-hide-window`.
 
    .. attribute:: lpAttributeList
 
@@ -1182,6 +1183,7 @@ The :mod:`!subprocess` module exposes the following constants.
 
    A :class:`Popen` ``creationflags`` parameter to specify that a new process
    will not create a window.
+   See :ref:`subprocess-hide-window`.
 
    .. versionadded:: 3.7
 
@@ -1614,6 +1616,28 @@ runtime):
 
    :mod:`shlex`
       Module which provides function to parse and escape command lines.
+
+
+.. _subprocess-hide-window:
+
+Hiding the window of a child process on Windows
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+On Windows, a console program inherits the console of its parent process.
+If the parent has no console (for example, a GUI application
+or a script run by :program:`pythonw.exe`), a new console window is created
+for the child.
+To prevent this, pass the :data:`CREATE_NO_WINDOW` flag::
+
+   subprocess.run(args, creationflags=subprocess.CREATE_NO_WINDOW)
+
+To start a GUI program with a hidden window, pass :data:`SW_HIDE`
+in *startupinfo*.
+The program can ignore it::
+
+   si = subprocess.STARTUPINFO(dwFlags=subprocess.STARTF_USESHOWWINDOW,
+                               wShowWindow=subprocess.SW_HIDE)
+   subprocess.run(args, startupinfo=si)
 
 
 .. _disable_posix_spawn:
