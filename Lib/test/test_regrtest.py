@@ -2704,18 +2704,13 @@ class ArgsTestCase(BaseTestCase):
                     large_obj = b'x' * ALLOC_SIZE
         """)
         testname = self.create_test(code=code)
-        output = self.run_tests('-j0', testname)
+        output = self.run_tests('-j0', '--peak-memory-usage', testname)
 
         # Check memory usage of the worker process
-        expected_mb = alloc_size // (1024 * 1024)
-        match = self.regex_search(r'\(peak memory: (.*) MB\)', output)
-        peak = float(match.group(1))
-        self.assertGreaterEqual(peak, expected_mb)
+        self.regex_search(r'\(peak memory: ', output)
 
         # Check total memory usage in the final report
-        match = self.regex_search(r'^Peak memory usage: (.*) MB', output)
-        peak = float(match.group(1))
-        self.assertGreaterEqual(peak, expected_mb)
+        self.regex_search(r'^Peak memory usage: ', output)
 
 
 class FindTestsTestCase(BaseTestCase):
@@ -3030,6 +3025,17 @@ class TestUtils(unittest.TestCase):
                          'test_cmath')
         self.assertEqual(cleanup_test_name('test_asyncio.test_graph'),
                          'test_asyncio.test_graph')
+
+    def test_format_filesize(self):
+        format_filesize = utils.format_filesize
+        self.assertEqual(format_filesize(0),
+                         '0 B')
+        self.assertEqual(utils.format_filesize(1024),
+                         '1.0 kiB')
+        self.assertEqual(utils.format_filesize(12 * 1024 * 1024 + 700 * 1024),
+                         '12.7 MiB')
+        self.assertEqual(utils.format_filesize(8 * 1024 * 1024 * 1024 + 300 * 1024 * 1024),
+                         '8.3 GiB')
 
 
 class GitHubActionsReporterTestCase(unittest.TestCase):

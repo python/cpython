@@ -110,9 +110,10 @@ def worker_process(worker_json: StrJSON) -> NoReturn:
                 "`test.cov` not found in sys.modules but coverage wanted"
             )
 
-    peak = get_peak_memory_usage()
-    if peak:
-        result.peak_memory_usage = peak
+    if runtests.peak_memory_usage:
+        peak = get_peak_memory_usage()
+        if peak:
+            result.peak_memory_usage = peak
 
     if json_file.file_type == JsonFileType.STDOUT:
         print()

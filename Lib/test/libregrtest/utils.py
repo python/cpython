@@ -96,6 +96,18 @@ def format_duration(seconds: float) -> str:
     return ' '.join(parts)
 
 
+def format_filesize(size: int) -> str:
+    if not size:
+        return '0 B'
+    kiB = 1024
+    MiB = kiB * 1024
+    if size < MiB:
+        return f'{size/kiB:.1f} kiB'
+    GiB = MiB * 1024
+    if size < GiB:
+        return f'{size/MiB:.1f} MiB'
+    return f'{size/GiB:.1f} GiB'
+
 def strip_py_suffix(names: list[str] | None) -> None:
     if not names:
         return

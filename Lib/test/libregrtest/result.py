@@ -5,12 +5,11 @@ from typing import Any
 
 from .utils import (
     StrJSON, TestName, FilterTuple,
-    format_duration, normalize_test_name, print_warning)
+    format_duration, format_filesize, normalize_test_name, print_warning)
 
 
-# Arbitrary limit. At 2026-12-16, "python -c pass" takes around 27 MB on Linux
-# and a buildbot worker should have at least 512 MB of memory.
-LOG_PEAK_MEMORY_MIN = 100 * 1024 * 1024
+# Arbitrary limit. At 2026-12-16, "python -c pass" uses around 27 MB on Linux.
+LOG_PEAK_MEMORY_MIN = 500 * 1024 * 1024  # bytes
 
 
 @dataclasses.dataclass(slots=True)
@@ -183,10 +182,9 @@ class TestResult:
                     f"{red}unknown result state: {{state!r}}{reset}"
                 )
 
-        if (self.peak_memory_usage
-            and self.peak_memory_usage >= LOG_PEAK_MEMORY_MIN):
-            peak_mb = self.peak_memory_usage / (1024 * 1024)
-            peak = f'peak memory: {yellow}{peak_mb:.1f} MB{reset}'
+        peak_memory = self.peak_memory_usage
+        if peak_memory and peak_memory >= LOG_PEAK_MEMORY_MIN:
+            peak = f'peak memory: {yellow}{format_filesize(peak_memory)}{reset}'
             status = f'{status} ({peak})'
 
         return status

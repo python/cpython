@@ -9,7 +9,7 @@ from .skipped import expected_to_be_skipped
 from .utils import (
     StrPath, TestName, TestTuple, TestList, FilterDict,
     printlist, count, format_duration, cleanup_test_name,
-    get_peak_memory_usage)
+    get_peak_memory_usage, format_filesize)
 
 
 # Python uses exit code 1 when an exception is not caught
@@ -38,6 +38,7 @@ class TestResults:
         self.interrupted: bool = False
         self.worker_bug: bool = False
         self.test_times: list[tuple[float, TestName]] = []
+        self.tests_peak_memory: list[tuple[float, TestName]] = []
         self.stats = TestStats()
         # used by --junit-xml
         self.testsuite_xml: list[Element] = []
@@ -136,6 +137,8 @@ class TestResults:
             if result.duration is None:
                 raise ValueError("result.duration is None")
             self.test_times.append((result.duration, test_name))
+        if result.peak_memory_usage:
+            self.tests_peak_memory.append((result.peak_memory_usage, test_name))
         if result.stats is not None:
             self.stats.accumulate(result.stats)
         if rerun:
@@ -219,7 +222,8 @@ class TestResults:
                 skipped.append(name)
         return (skipped, expected)
 
-    def display_result(self, tests: TestTuple, quiet: bool, print_slowest: bool) -> None:
+    def display_result(self, tests: TestTuple, quiet: bool,
+                       print_slowest: bool, peak_memory_usage: bool) -> None:
         tests = tuple(cleanup_test_name(name) for name in tests)
 
         ansi = get_colors()
@@ -228,18 +232,25 @@ class TestResults:
         reset = ansi.RESET
         yellow = ansi.YELLOW
 
-        peak = self.get_peak_memory_usage()
-        if peak is not None and peak >= LOG_PEAK_MEMORY_MIN:
-            peak_mb = peak / (1024 * 1024)
-            print()
-            print(f'Peak memory usage: {yellow}{peak_mb:.1f} MB{reset}')
+        if peak_memory_usage:
+            peak = self.get_peak_memory_usage()
+            if peak is not None and peak >= LOG_PEAK_MEMORY_MIN:
+                print()
+                print(f'Peak memory usage: {yellow}{format_filesize(peak)}{reset}')
+
+            if self.tests_peak_memory:
+                self.tests_peak_memory.sort(reverse=True)
+                print()
+                print(f"{yellow}5 tests using most memory:{reset}")
+                for test_time, test in self.tests_peak_memory[:5]:
+                    print(f"- {test}: {yellow}{format_filesize(test_time)}{reset}")
 
         if print_slowest:
             self.test_times.sort(reverse=True)
             print()
             print(f"{yellow}10 slowest tests:{reset}")
             for test_time, test in self.test_times[:10]:
-                print(f"- {test}: {format_duration(test_time)}")
+                print(f"- {test}: {yellow}{format_duration(test_time)}{reset}")
 
         all_tests = []
         omitted = set(tests) - self.get_executed()
