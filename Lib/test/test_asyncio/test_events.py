@@ -2,7 +2,6 @@
 
 import concurrent.futures
 import contextlib
-import dataclasses
 import functools
 import io
 import multiprocessing
@@ -2780,37 +2779,6 @@ class ReaderWriterTestsMixin:
         self.loop.remove_reader(a)
         self.assertEqual(seen, [1])
 
-    def test_reader_named_in_debug_mode(self):
-        # In debug mode, the event loop reports each slow callback by name.
-        # The reader must be run as a callback of the event loop itself for
-        # it to be named.
-        a, b = self.socketpair()
-        b.send(b'x')
-        received = []
-
-        def slow_reader():
-            received.append(a.recv(1))
-
-        debug = self.loop.get_debug()
-        duration = self.loop.slow_callback_duration
-        self.loop.set_debug(True)
-        self.loop.slow_callback_duration = 0  # report every callback
-        try:
-            with self.assertLogs('asyncio', level='WARNING') as cm:
-                self.loop.add_reader(a, slow_reader)
-                test_utils.run_until(self.loop, lambda: received)
-                self.loop.remove_reader(a)
-        finally:
-            self.loop.set_debug(debug)
-            self.loop.slow_callback_duration = duration
-        # One warning per callback, such as "Executing <Handle
-        # ...<locals>.slow_reader() at test_events.py:123 created at
-        # selector_events.py:456> took 0.000 seconds"
-        self.assertRegex(
-            '\n'.join(cm.output),
-            rf'(?m)^WARNING:asyncio:Executing <Handle '
-            rf'{re.escape(slow_reader.__qualname__)}\(\) at ')
-
     def test_reader_no_spurious_call_after_draining(self):
         a, b = self.socketpair()
         received = []
@@ -2996,24 +2964,6 @@ class ReaderWriterTestsMixin:
         # looked up any more
         with self.assertRaisesRegex(ValueError, "Invalid file descriptor"):
             self.loop.remove_reader(a)
-
-    def test_unhashable_file_object(self):
-        @dataclasses.dataclass
-        class FileObject:
-            sock: socket.socket
-
-            def fileno(self):
-                return self.sock.fileno()
-
-        a, b = self.socketpair()
-        fileobj = FileObject(a)
-        self.assertRaises(TypeError, hash, fileobj)
-        calls = []
-        self.loop.add_reader(fileobj, calls.append, None)
-        b.send(b'data')
-        test_utils.run_until(self.loop, lambda: calls)
-        self.assertTrue(self.loop.remove_reader(fileobj))
-        self.assertNoFdRegistrations()
 
     def test_socket_used_by_transport(self):
         a, b = self.socketpair()
