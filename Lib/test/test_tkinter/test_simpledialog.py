@@ -1,9 +1,11 @@
+import contextlib
+import sys
 import unittest
 import tkinter
-from tkinter import messagebox, ttk
+from tkinter import messagebox, ttk, simpledialog
 from test.support import requires, swap_attr
 from test.test_tkinter.support import setUpModule  # noqa: F401
-from test.test_tkinter.support import AbstractDefaultRootTest, AbstractTkTest
+from test.test_tkinter.support import AbstractDefaultRootTest, AbstractDialogTest
 from tkinter.simpledialog import (Dialog, SimpleDialog,
                                   askinteger, askfloat, askstring,
                                   _QueryInteger, _QueryFloat, _QueryString,
@@ -12,7 +14,23 @@ from tkinter.simpledialog import (Dialog, SimpleDialog,
 requires('gui')
 
 
-class SimpleDialogTest(AbstractTkTest, unittest.TestCase):
+@contextlib.contextmanager
+def _no_grab(grab, focus=None, destroy=True):
+    # Stand in for _temp_grab_focus: build the dialog without grabbing,
+    # changing the focus or destroying it, so it stays alive to be driven.
+    yield
+
+
+@contextlib.contextmanager
+def _no_modal_loop():
+    # Build a Dialog without running its modal mainloop, so __init__ returns
+    # at once and the dialog can be driven with generated events.
+    with swap_attr(simpledialog, '_temp_grab_focus', _no_grab), \
+         swap_attr(Dialog, 'mainloop', lambda self: None):
+        yield
+
+
+class SimpleDialogTest(AbstractDialogTest, unittest.TestCase):
     # SimpleDialog's modal loop is in go(); its bindings are exercised here by
     # generating events on the constructed dialog, without entering the loop.
 
@@ -45,8 +63,8 @@ class SimpleDialogTest(AbstractTkTest, unittest.TestCase):
                          ttk.Style(d.root).lookup('.', 'background'))
         # The bindings work with the themed buttons too.
         self.require_mapped(d.root)
-        d._buttons[0].focus_force()
         d.root.update()
+        d._buttons[0].focus_force()
         d.root.event_generate('<Return>')
         d.root.update()
         self.assertEqual(d.num, 0)
@@ -144,8 +162,8 @@ class SimpleDialogTest(AbstractTkTest, unittest.TestCase):
         # the matching button (cf. tk::AmpWidget in tk::MessageBox).
         d = self.create(buttons=['Yes', {'text': 'No', 'underline': 0}])
         self.require_mapped(d.root)
-        d._buttons[0].focus_force()
         d.root.update()
+        d._buttons[0].focus_force()
         d.root.event_generate('<Alt-n>')  # "No" -> underline 0 -> "N"
         d.root.update()
         self.assertEqual(d.num, 1)
@@ -155,8 +173,8 @@ class SimpleDialogTest(AbstractTkTest, unittest.TestCase):
         # default and the focus was not moved by keyboard traversal.
         d = self.create(buttons=['Yes', 'No'])  # default 0
         self.require_mapped(d.root)
-        d._buttons[1].focus_force()
         d.root.update()
+        d._buttons[1].focus_force()
         d.root.event_generate('<Return>')
         d.root.update()
         self.assertEqual(d.num, 1)
@@ -165,8 +183,8 @@ class SimpleDialogTest(AbstractTkTest, unittest.TestCase):
         # <Tab> moves the focus to the next button; <Return> invokes it.
         d = self.create(buttons=['Yes', 'No'])
         self.require_mapped(d.root)
-        d._buttons[0].focus_force()
         d.root.update()
+        d._buttons[0].focus_force()
         d._buttons[0].event_generate('<Tab>')
         d.root.update()
         d.root.event_generate('<Return>')
@@ -177,8 +195,8 @@ class SimpleDialogTest(AbstractTkTest, unittest.TestCase):
         # <Shift-Tab> moves the focus to the previous button.
         d = self.create(buttons=['Yes', 'No'])
         self.require_mapped(d.root)
-        d._buttons[1].focus_force()
         d.root.update()
+        d._buttons[1].focus_force()
         d._buttons[1].event_generate('<Shift-Tab>')
         d.root.update()
         d.root.event_generate('<Return>')
@@ -189,8 +207,8 @@ class SimpleDialogTest(AbstractTkTest, unittest.TestCase):
         # <Return> with the focus off the buttons invokes the default button.
         d = self.create()  # default 0
         self.require_mapped(d.root)
-        d.root.focus_force()  # the dialog, not a button, has the focus
         d.root.update()
+        d.root.focus_force()  # the dialog, not a button, has the focus
         d.root.event_generate('<Return>')
         d.root.update()
         self.assertEqual(d.num, 0)
@@ -245,14 +263,35 @@ class SimpleDialogTest(AbstractTkTest, unittest.TestCase):
         d.root.after(1, lambda: d._buttons[0].invoke())
         self.assertEqual(d.go(), 0)
 
+    def test_go_foreign_grab(self):
+        # gh-157676: the grab and the focus can be in a window which was not
+        # created by tkinter, such as a native message box; they must be
+        # restored after the dialog.
+        tk = self.root.tk
+        tk.call('toplevel', '.foreign')
+        self.addCleanup(tk.call, 'destroy', '.foreign')
+        tk.call('wm', 'deiconify', '.foreign')
+        tk.call('update')
+        tk.call('grab', 'set', '.foreign')
+        tk.call('focus', '-force', '.foreign')
+        d = self.create()
+        d.root.after(1, lambda: d._buttons[0].invoke())
+        self.assertEqual(d.go(), 0)
+        self.assertEqual(tk.call('grab', 'current', self.root._w), '.foreign')
+        # On Windows the application can lose the focus when the dialog is
+        # destroyed, and then "focus" returns an empty string.
+        if sys.platform != 'win32':
+            self.assertEqual(tk.call('focus'), '.foreign')
 
-class DialogTest(AbstractTkTest, unittest.TestCase):
+
+class DialogTest(AbstractDialogTest, unittest.TestCase):
     # Dialog's button box is modelled on tk::MessageBox.
 
     def open(self, **kw):
-        with swap_attr(Dialog, 'wait_window', staticmethod(lambda w: None)):
+        with _no_modal_loop():
             d = _QueryInteger('Title', 'Prompt', parent=self.root, **kw)
         self.addCleanup(lambda: d.winfo_exists() and d.destroy())
+        d.quit = d.destroy
         return d
 
     # --- Widget set and appearance ---
@@ -279,8 +318,8 @@ class DialogTest(AbstractTkTest, unittest.TestCase):
         invoked = []
         cancel = d.children['cancel']
         cancel.configure(command=lambda: invoked.append(True))
-        cancel.focus_force()
         d.update()
+        cancel.focus_force()
         d.event_generate('<Return>')
         d.update()
         self.assertTrue(invoked)
@@ -305,7 +344,7 @@ class DialogTest(AbstractTkTest, unittest.TestCase):
         class MyDialog(Dialog):
             def body(self, master):
                 pass
-        with swap_attr(Dialog, 'wait_window', staticmethod(lambda w: None)):
+        with _no_modal_loop():
             d = MyDialog(self.root, 'Title')
         self.addCleanup(lambda: d.winfo_exists() and d.destroy())
         self.assertEqual(d.children['ok'].winfo_class(), 'Button')
@@ -359,8 +398,8 @@ class DialogTest(AbstractTkTest, unittest.TestCase):
         invoked = []
         cancel = d.children['cancel']  # "&Cancel"
         cancel.configure(command=lambda: invoked.append(True))
-        d.focus_force()
         d.update()
+        d.focus_force()
         d.event_generate('<Alt-c>')
         d.update()
         self.assertTrue(invoked)
@@ -371,8 +410,8 @@ class DialogTest(AbstractTkTest, unittest.TestCase):
         invoked = []
         cancel = d.children['cancel']
         cancel.configure(command=lambda: invoked.append(True))
-        cancel.focus_force()
         d.update()
+        cancel.focus_force()
         d.event_generate('<Return>')
         d.update()
         self.assertEqual(invoked, [True])
@@ -384,8 +423,8 @@ class DialogTest(AbstractTkTest, unittest.TestCase):
         for name in ('ok', 'cancel'):
             d.children[name].configure(command=lambda name=name: invoked.append(name))
         ok = d.children['ok']
-        ok.focus_force()
         d.update()
+        ok.focus_force()
         ok.event_generate('<Tab>')  # OK -> Cancel
         d.update()
         d.event_generate('<Return>')
@@ -399,8 +438,8 @@ class DialogTest(AbstractTkTest, unittest.TestCase):
         for name in ('ok', 'cancel'):
             d.children[name].configure(command=lambda name=name: invoked.append(name))
         cancel = d.children['cancel']
-        cancel.focus_force()
         d.update()
+        cancel.focus_force()
         cancel.event_generate('<Shift-Tab>')  # Cancel -> OK
         d.update()
         d.event_generate('<Return>')
@@ -411,13 +450,12 @@ class DialogTest(AbstractTkTest, unittest.TestCase):
 class DefaultRootTest(AbstractDefaultRootTest, unittest.TestCase):
 
     def test_askinteger(self):
-        @staticmethod
-        def mock_wait_window(w):
+        def mock_mainloop(self):
             nonlocal ismapped
-            ismapped = w.master.winfo_ismapped()
-            w.destroy()
+            ismapped = self.master.winfo_ismapped()
+            # Return without looping; _temp_grab_focus then destroys the dialog.
 
-        with swap_attr(Dialog, 'wait_window', mock_wait_window):
+        with swap_attr(Dialog, 'mainloop', mock_mainloop):
             ismapped = None
             askinteger("Go To Line", "Line number")
             self.assertEqual(ismapped, False)
@@ -432,15 +470,18 @@ class DefaultRootTest(AbstractDefaultRootTest, unittest.TestCase):
             self.assertRaises(RuntimeError, askinteger, "Go To Line", "Line number")
 
 
-class QueryDialogTest(AbstractTkTest, unittest.TestCase):
-    # The query dialogs are modal: their __init__ blocks in wait_window().
-    # Mock that out so the dialog stays alive and can be driven with generated
+class QueryDialogTest(AbstractDialogTest, unittest.TestCase):
+    # The query dialogs are modal: their __init__ blocks in mainloop().  Skip
+    # the loop so the dialog stays alive and can be driven with generated
     # events, exercising the <Return>/<Escape> bindings and the validation.
 
     def open(self, query, **kw):
-        with swap_attr(Dialog, 'wait_window', staticmethod(lambda w: None)):
+        with _no_modal_loop():
             d = query("Title", "Prompt", parent=self.root, **kw)
         self.addCleanup(lambda: d.winfo_exists() and d.destroy())
+        # The buttons end the modal loop with quit(); with no loop running,
+        # make that close the dialog so it can be observed via winfo_exists().
+        d.quit = d.destroy
         d.focus_force()
         d.update()
         return d
@@ -544,7 +585,7 @@ class QueryDialogTest(AbstractTkTest, unittest.TestCase):
             d.entry.delete(0, 'end')
             d.entry.insert(0, value)
             d.ok()
-        with swap_attr(Dialog, 'wait_window', staticmethod(accept)):
+        with swap_attr(Dialog, 'mainloop', accept):
             return ask('Title', 'Prompt', parent=self.root, **kw)
 
     def test_ask_functions(self):
@@ -554,7 +595,7 @@ class QueryDialogTest(AbstractTkTest, unittest.TestCase):
 
     def test_ask_cancelled(self):
         # A cancelled ask* returns None.
-        with swap_attr(Dialog, 'wait_window', staticmethod(lambda d: d.cancel())):
+        with swap_attr(Dialog, 'mainloop', lambda d: d.cancel()):
             self.assertIsNone(askstring('Title', 'Prompt', parent=self.root))
 
 

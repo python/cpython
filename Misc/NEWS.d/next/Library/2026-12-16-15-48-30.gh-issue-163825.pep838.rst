@@ -1,0 +1,2 @@
+The :mod:`venv` module now writes the Python major and minor version to
+the ``python-version`` key in :file:`pyvenv.cfg`, as specified by :pep:`838`.
