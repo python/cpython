@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup Condition="$(Platform) == 'ARM64EC'">
+    <_ARM64ECForwarderDefinition>$(IntDir)$(PyDllName)-$(TargetName).def</_ARM64ECForwarderDefinition>
+  </PropertyGroup>
+  <ItemGroup Condition="$(Platform) == 'ARM64EC'">
+    <ClCompile Update="..\PC\python3dll.c">
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+  </ItemGroup>
+  <ItemDefinitionGroup Condition="$(Platform) == 'ARM64EC'">
+    <Link>
+      <!-- Forwarding-only DLLs need no EC code or metadata. -->
+      <TargetMachine>MachineX64</TargetMachine>
+      <ModuleDefinitionFile>$(_ARM64ECForwarderDefinition)</ModuleDefinitionFile>
+      <LinkTimeCodeGeneration>Default</LinkTimeCodeGeneration>
+    </Link>
+  </ItemDefinitionGroup>
+  <Target Name="GenerateARM64ECForwarderDefinition"
+          Condition="$(Platform) == 'ARM64EC'"
+          Inputs="$(PySourcePath)PC\python3dll.c;$(MSBuildThisFileFullPath)"
+          Outputs="$(_ARM64ECForwarderDefinition)">
+    <Exec Command='"$(VCToolsInstallDir)bin\Host$(PreferredToolArchitecture)\arm64\cl.exe" /nologo /P /EP /Fi"$(_ARM64ECForwarderDefinition)" /DPYTHON_DLL_DEFINITION /DPYTHON_DLL_NAME=$(PyDllName) "$(PySourcePath)PC\python3dll.c"' />
+  </Target>
+  <Target Name="PrepareARM64ECForwarder" BeforeTargets="Link"
+          DependsOnTargets="GenerateARM64ECForwarderDefinition"
+          Condition="$(Platform) == 'ARM64EC'">
+    <!-- Forwarding-only DLLs do not need any libraries. -->
+    <ItemGroup>
+      <FileWrites Include="$(_ARM64ECForwarderDefinition)" />
+      <Link>
+        <AdditionalDependencies></AdditionalDependencies>
+        <IgnoreAllDefaultLibraries>true</IgnoreAllDefaultLibraries>
+      </Link>
+    </ItemGroup>
+  </Target>
+</Project>

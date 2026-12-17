@@ -1,6 +1,7 @@
 #include "parts.h"
 #include "util.h"
 
+// Test PySet_GET_SIZE() macro
 static PyObject *
 set_get_size(PyObject *self, PyObject *obj)
 {
@@ -9,36 +10,32 @@ set_get_size(PyObject *self, PyObject *obj)
 }
 
 
+// Get PySetObject.mask + 1
 static PyObject*
-test_set_type_size(PyObject *self, PyObject *Py_UNUSED(ignored))
+set_get_table_size(PyObject *self_raw, PyObject *arg)
 {
-    PyObject *obj = PyList_New(0);
-    if (obj == NULL) {
-        return NULL;
-    }
-
-    // Ensure that following tests don't modify the object,
-    // to ensure that Py_DECREF() will not crash.
-    assert(Py_TYPE(obj) == &PyList_Type);
-    assert(Py_SIZE(obj) == 0);
-
-    // bpo-39573: Test Py_SET_TYPE() and Py_SET_SIZE() functions.
-    Py_SET_TYPE(obj, &PyList_Type);
-    Py_SET_SIZE(obj, 0);
-
-    Py_DECREF(obj);
-    Py_RETURN_NONE;
+    PySetObject *set = _PySet_CAST(arg);
+    Py_ssize_t table_size = set->mask + 1;
+    return PyLong_FromSsize_t(table_size);
 }
 
 
 static PyMethodDef test_methods[] = {
     {"set_get_size", set_get_size, METH_O},
-    {"test_set_type_size", test_set_type_size, METH_NOARGS},
+    {"set_get_table_size", set_get_table_size, METH_O},
     {NULL},
 };
 
 int
 _PyTestCapi_Init_Set(PyObject *m)
 {
-    return PyModule_AddFunctions(m, test_methods);
+    if (PyModule_AddFunctions(m, test_methods) < 0) {
+        return -1;
+    }
+
+    if (PyModule_AddIntMacro(m, PySet_MINSIZE) < 0) {
+        return -1;
+    }
+
+    return 0;
 }
