@@ -532,7 +532,7 @@ Directory and files operations
       or ends with an extension that is in ``PATHEXT``; and filenames that
       have no extension can now be found.
 
-   .. versionchanged:: next
+   .. versionchanged:: 3.16
       Accepts a :term:`path-like object` for *cmd*.
 
 .. exception:: Error

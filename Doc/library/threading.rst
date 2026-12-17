@@ -21,7 +21,7 @@ The :mod:`!threading` module provides a way to run multiple `threads
 units of a process) concurrently within a single process. It allows for the
 creation and management of threads, making it possible to execute tasks in
 parallel, sharing memory space. Threads are particularly useful when tasks are
-I/O bound, such as file operations or making network requests,
+:term:`I/O-bound`, such as file operations or making network requests,
 where much of the time is spent waiting for external resources.
 
 A typical use case for :mod:`!threading` includes managing a pool of worker
@@ -98,7 +98,8 @@ Unlike the :mod:`multiprocessing` module, which uses separate processes to
 bypass the :term:`global interpreter lock` (GIL), the threading module operates
 within a single process, meaning that all threads share the same memory space.
 However, the GIL limits the performance gains of threading when it comes to
-CPU-bound tasks, as only one thread can execute Python bytecode at a time.
+:term:`CPU-bound` tasks, as only one thread can execute Python bytecode
+at a time.
 Despite this, threads remain a useful tool for achieving concurrency in many
 scenarios.
 
