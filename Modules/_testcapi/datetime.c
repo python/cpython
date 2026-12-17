@@ -20,9 +20,13 @@ test_datetime_capi(PyObject *self, PyObject *args)
         }
     }
     test_run_counter++;
-    PyDateTime_IMPORT;
-
-    if (PyDateTimeAPI == NULL) {
+    PyDateTime_CAPI *api = PyDateTime_IMPORT;
+    if (api == NULL) {
+        return NULL;
+    }
+    if (api != PyDateTimeAPI) {
+        PyErr_SetString(PyExc_AssertionError,
+                        "PyDateTime_IMPORT returned the wrong pointer");
         return NULL;
     }
     // The following C API types need to outlive interpreters, since the
