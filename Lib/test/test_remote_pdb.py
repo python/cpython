@@ -284,7 +284,7 @@ class PdbClientTestCase(unittest.TestCase):
         "help_request,expected_substring",
         [
             # a request to display help for a command
-            ({"help": "ll"}, "Usage: ll | longlist"),
+            ({"help": "ll"}, "Usage: longlist | ll"),
             # a request to display a help overview
             ({"help": ""}, "type help <topic>"),
             # a request to display the full PDB manual
