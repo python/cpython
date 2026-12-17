@@ -4,11 +4,10 @@ preserve
 
 #if defined(Py_BUILD_CORE) && !defined(Py_BUILD_CORE_MODULE)
 #  include "pycore_gc.h"          // PyGC_Head
-#  include "pycore_runtime.h"     // _Py_ID()
 #endif
-#include "pycore_abstract.h"      // _PyNumber_Index()
 #include "pycore_critical_section.h"// Py_BEGIN_CRITICAL_SECTION()
 #include "pycore_modsupport.h"    // _PyArg_CheckPositional()
+#include "pycore_runtime.h"       // _Py_SINGLETON()
 
 PyDoc_STRVAR(deque_pop__doc__,
 "pop($self, /)\n"
@@ -202,6 +201,21 @@ deque___copy__(PyObject *deque, PyObject *Py_UNUSED(ignored))
     return return_value;
 }
 
+static PyObject *
+deque_concat_impl(dequeobject *deque, PyObject *other);
+
+static PyObject *
+deque_concat(PyObject *deque, PyObject *other)
+{
+    PyObject *return_value = NULL;
+
+    Py_BEGIN_CRITICAL_SECTION(deque);
+    return_value = deque_concat_impl((dequeobject *)deque, other);
+    Py_END_CRITICAL_SECTION();
+
+    return return_value;
+}
+
 PyDoc_STRVAR(deque_clearmethod__doc__,
 "clear($self, /)\n"
 "--\n"
@@ -221,6 +235,21 @@ deque_clearmethod(PyObject *deque, PyObject *Py_UNUSED(ignored))
 
     Py_BEGIN_CRITICAL_SECTION(deque);
     return_value = deque_clearmethod_impl((dequeobject *)deque);
+    Py_END_CRITICAL_SECTION();
+
+    return return_value;
+}
+
+static PyObject *
+deque_inplace_repeat_impl(dequeobject *deque, Py_ssize_t n);
+
+static PyObject *
+deque_inplace_repeat(PyObject *deque, Py_ssize_t n)
+{
+    PyObject *return_value = NULL;
+
+    Py_BEGIN_CRITICAL_SECTION(deque);
+    return_value = deque_inplace_repeat_impl((dequeobject *)deque, n);
     Py_END_CRITICAL_SECTION();
 
     return return_value;
@@ -250,17 +279,9 @@ deque_rotate(PyObject *deque, PyObject *const *args, Py_ssize_t nargs)
     if (nargs < 1) {
         goto skip_optional;
     }
-    {
-        Py_ssize_t ival = -1;
-        PyObject *iobj = _PyNumber_Index(args[0]);
-        if (iobj != NULL) {
-            ival = PyLong_AsSsize_t(iobj);
-            Py_DECREF(iobj);
-        }
-        if (ival == -1 && PyErr_Occurred()) {
-            goto exit;
-        }
-        n = ival;
+    n = PyNumber_AsSsize_t(args[0], PyExc_OverflowError);
+    if (n == -1 && PyErr_Occurred()) {
+        goto exit;
     }
 skip_optional:
     Py_BEGIN_CRITICAL_SECTION(deque);
@@ -319,6 +340,21 @@ deque_count(PyObject *deque, PyObject *v)
     return return_value;
 }
 
+static int
+deque_contains_impl(dequeobject *deque, PyObject *v);
+
+static int
+deque_contains(PyObject *deque, PyObject *v)
+{
+    int return_value = -1;
+
+    Py_BEGIN_CRITICAL_SECTION(deque);
+    return_value = deque_contains_impl((dequeobject *)deque, v);
+    Py_END_CRITICAL_SECTION();
+
+    return return_value;
+}
+
 PyDoc_STRVAR(deque_index__doc__,
 "index($self, value, [start, [stop]])\n"
 "--\n"
@@ -340,7 +376,7 @@ deque_index(PyObject *deque, PyObject *const *args, Py_ssize_t nargs)
     PyObject *return_value = NULL;
     PyObject *v;
     Py_ssize_t start = 0;
-    Py_ssize_t stop = Py_SIZE(deque);
+    Py_ssize_t stop = PY_SSIZE_T_MAX;
 
     if (!_PyArg_CheckPositional("index", nargs, 1, 3)) {
         goto exit;
@@ -389,17 +425,9 @@ deque_insert(PyObject *deque, PyObject *const *args, Py_ssize_t nargs)
     if (!_PyArg_CheckPositional("insert", nargs, 2, 2)) {
         goto exit;
     }
-    {
-        Py_ssize_t ival = -1;
-        PyObject *iobj = _PyNumber_Index(args[0]);
-        if (iobj != NULL) {
-            ival = PyLong_AsSsize_t(iobj);
-            Py_DECREF(iobj);
-        }
-        if (ival == -1 && PyErr_Occurred()) {
-            goto exit;
-        }
-        index = ival;
+    index = PyNumber_AsSsize_t(args[0], PyExc_OverflowError);
+    if (index == -1 && PyErr_Occurred()) {
+        goto exit;
     }
     value = args[1];
     Py_BEGIN_CRITICAL_SECTION(deque);
@@ -407,6 +435,21 @@ deque_insert(PyObject *deque, PyObject *const *args, Py_ssize_t nargs)
     Py_END_CRITICAL_SECTION();
 
 exit:
+    return return_value;
+}
+
+static PyObject *
+deque_item_impl(dequeobject *deque, Py_ssize_t i);
+
+static PyObject *
+deque_item(PyObject *deque, Py_ssize_t i)
+{
+    PyObject *return_value = NULL;
+
+    Py_BEGIN_CRITICAL_SECTION(deque);
+    return_value = deque_item_impl((dequeobject *)deque, i);
+    Py_END_CRITICAL_SECTION();
+
     return return_value;
 }
 
@@ -429,6 +472,21 @@ deque_remove(PyObject *deque, PyObject *value)
 
     Py_BEGIN_CRITICAL_SECTION(deque);
     return_value = deque_remove_impl((dequeobject *)deque, value);
+    Py_END_CRITICAL_SECTION();
+
+    return return_value;
+}
+
+static int
+deque_ass_item_impl(dequeobject *deque, Py_ssize_t i, PyObject *v);
+
+static int
+deque_ass_item(PyObject *deque, Py_ssize_t i, PyObject *v)
+{
+    int return_value = -1;
+
+    Py_BEGIN_CRITICAL_SECTION(deque);
+    return_value = deque_ass_item_impl((dequeobject *)deque, i, v);
     Py_END_CRITICAL_SECTION();
 
     return return_value;
@@ -565,6 +623,93 @@ deque___reversed__(PyObject *deque, PyObject *Py_UNUSED(ignored))
     return deque___reversed___impl((dequeobject *)deque);
 }
 
+static int
+defdict_init_impl(PyObject *self, PyObject *default_factory, PyObject *args,
+                  PyObject *kwargs);
+
+static int
+defdict_init(PyObject *self, PyObject *args, PyObject *kwargs)
+{
+    int return_value = -1;
+    PyObject *default_factory = Py_None;
+    PyObject *__clinic_args = NULL;
+    PyObject *__clinic_kwargs = NULL;
+
+    if (PyTuple_GET_SIZE(args) < 1) {
+        goto skip_optional;
+    }
+    default_factory = PyTuple_GET_ITEM(args, 0);
+skip_optional:
+    __clinic_args = PyTuple_GetSlice(args, 1, PY_SSIZE_T_MAX);
+    if (!__clinic_args) {
+        goto exit;
+    }
+    __clinic_kwargs = Py_XNewRef(kwargs);
+    return_value = defdict_init_impl(self, default_factory, __clinic_args, __clinic_kwargs);
+
+exit:
+    /* Cleanup for args */
+    Py_XDECREF(__clinic_args);
+    /* Cleanup for kwargs */
+    Py_XDECREF(__clinic_kwargs);
+
+    return return_value;
+}
+
+static PyObject *
+defdict_vectorcall(PyObject *type, PyObject *const *args,
+    size_t nargsf, PyObject *kwnames)
+{
+    PyObject *return_value = NULL;
+    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
+    PyObject *self;
+    int _result;
+    PyObject *default_factory = Py_None;
+    PyObject *__clinic_args = NULL;
+    PyObject *__clinic_kwargs = NULL;
+
+    assert(_PyType_CAST(type)->tp_init == defdict_init);
+    /* Make sure the type object is immutable: the generated
+     * vectorcall doesn't deal e.g. with users reassigning __init__. */
+    assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
+    if (nargs < 1) {
+        goto skip_optional;
+    }
+    default_factory = args[0];
+skip_optional:
+    __clinic_args = nargs > 1
+        ? PyTuple_FromArray(args + 1, nargs - 1)
+        : PyTuple_New(0);
+    if (__clinic_args == NULL) {
+        goto exit;
+    }
+    if (kwnames != NULL) {
+        __clinic_kwargs = _PyStack_AsDict(args + nargs, kwnames);
+        if (__clinic_kwargs == NULL) {
+            goto exit;
+        }
+    }
+    self = _PyType_CAST(type)->tp_new(_PyType_CAST(type),
+        (PyObject *)&_Py_SINGLETON(tuple_empty), NULL);
+    if (self == NULL) {
+        goto exit;
+    }
+    _result = defdict_init_impl((PyObject *)self, default_factory, __clinic_args, __clinic_kwargs);
+    if (_result != 0) {
+        Py_DECREF(self);
+        goto exit;
+    }
+    return_value = self;
+
+exit:
+    /* Cleanup for args */
+    Py_XDECREF(__clinic_args);
+    /* Cleanup for kwargs */
+    Py_XDECREF(__clinic_kwargs);
+
+    return return_value;
+}
+
 PyDoc_STRVAR(_collections__count_elements__doc__,
 "_count_elements($module, mapping, iterable, /)\n"
 "--\n"
@@ -614,17 +759,9 @@ tuplegetter_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
     if (!_PyArg_CheckPositional("_tuplegetter", PyTuple_GET_SIZE(args), 2, 2)) {
         goto exit;
     }
-    {
-        Py_ssize_t ival = -1;
-        PyObject *iobj = _PyNumber_Index(PyTuple_GET_ITEM(args, 0));
-        if (iobj != NULL) {
-            ival = PyLong_AsSsize_t(iobj);
-            Py_DECREF(iobj);
-        }
-        if (ival == -1 && PyErr_Occurred()) {
-            goto exit;
-        }
-        index = ival;
+    index = PyNumber_AsSsize_t(PyTuple_GET_ITEM(args, 0), PyExc_OverflowError);
+    if (index == -1 && PyErr_Occurred()) {
+        goto exit;
     }
     doc = PyTuple_GET_ITEM(args, 1);
     return_value = tuplegetter_new_impl(type, index, doc);
@@ -632,4 +769,4 @@ tuplegetter_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
 exit:
     return return_value;
 }
-/*[clinic end generated code: output=b9d4d647c221cb9f input=a9049054013a1b77]*/
+/*[clinic end generated code: output=2e94638502e621c8 input=a9049054013a1b77]*/

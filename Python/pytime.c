@@ -1,5 +1,6 @@
 #include "Python.h"
 #include "pycore_initconfig.h"    // _PyStatus_ERR
+#include "pycore_long.h"          // _PyLong_DivmodNear()
 #include "pycore_pystate.h"       // _Py_AssertHoldsTstate()
 #include "pycore_runtime.h"       // _PyRuntime
 #include "pycore_time.h"          // export _PyLong_FromTime_t()
@@ -107,7 +108,7 @@ static void
 pytime_overflow(void)
 {
     PyErr_SetString(PyExc_OverflowError,
-                    "timestamp too large to convert to C PyTime_t");
+                    "timestamp out of range for C PyTime_t");
 }
 
 
@@ -115,18 +116,22 @@ pytime_overflow(void)
 static inline int
 pytime_add(PyTime_t *t1, PyTime_t t2)
 {
-    if (t2 > 0 && *t1 > PyTime_MAX - t2) {
-        *t1 = PyTime_MAX;
-        return -1;
-    }
-    else if (t2 < 0 && *t1 < PyTime_MIN - t2) {
-        *t1 = PyTime_MIN;
-        return -1;
+    if (t2 >= 0) {
+        if (*t1 > PyTime_MAX - t2) {
+            *t1 = PyTime_MAX;
+            return -1;
+        }
     }
     else {
-        *t1 += t2;
-        return 0;
+        // t2 < 0
+        if (*t1 < PyTime_MIN - t2) {
+            *t1 = PyTime_MIN;
+            return -1;
+        }
     }
+
+    *t1 += t2;
+    return 0;
 }
 
 
@@ -401,10 +406,73 @@ pytime_round(double x, _PyTime_round_t round)
 }
 
 
-static int
-pytime_double_to_denominator(double d, time_t *sec, long *numerator,
-                             long idenominator, _PyTime_round_t round)
+// Convert C double to C time_t.
+// Set *sec and return 0 on success.
+// Set OverflowError and return -1 on overflow.
+//
+// See also pytime_from_double_cast().
+static inline int
+pytime_double_to_time_t(time_t *sec, double value)
 {
+    assert(!isnan(value));
+
+    /*
+       Conversion of an out-of-range value to time_t gives undefined behaviour
+       (C99 §6.3.1.4p1), so we must guard against it. However, checking that
+       `value` is in range is delicate: the obvious expression `value <=
+       PY_TIME_T_MAX` will first convert the value `PY_TIME_T_MAX` to a double,
+       potentially changing its value and leading to us failing to catch some
+       UB-inducing values. The code below works correctly under the mild
+       assumption that time_t is a two's complement integer type with no trap
+       representation, and that `PY_TIME_T_MIN` is within the representable
+       range of a C double.
+    */
+    const double time_t_min = (double)PY_TIME_T_MIN;
+    if (!(time_t_min <= value && value < -time_t_min)) {
+        pytime_time_t_overflow();
+        *sec = 0;
+        return -1;
+    }
+    *sec = (time_t)value;
+    return 0;
+}
+
+
+// Convert C double to C PyTime_t.
+// Set *tp and return 0 on success.
+// Set OverflowError and return -1 on overflow.
+//
+// See also pytime_double_to_time_t().
+static inline int
+pytime_from_double_cast(PyTime_t *tp, double value)
+{
+    assert(!isnan(value));
+
+    /* See comments in pytime_double_to_time_t() */
+    const double time_min = (double)PyTime_MIN;
+    if (!(time_min <= value && value < -time_min)) {
+        pytime_overflow();
+        *tp = 0;
+        return -1;
+    }
+    *tp = (PyTime_t)value;
+    return 0;
+}
+
+
+static int
+pytime_pyfloat_to_denominator(PyObject *obj, time_t *sec, long *numerator,
+                              long idenominator, _PyTime_round_t round)
+{
+    double d = PyFloat_AsDouble(obj);
+    if (d == -1 && PyErr_Occurred()) {
+        return -1;
+    }
+    if (isnan(d)) {
+        PyErr_SetString(PyExc_ValueError, "Invalid value NaN (not a number)");
+        return -1;
+    }
+
     double denominator = (double)idenominator;
     double intpart;
     /* volatile avoids optimization changing how numbers are rounded */
@@ -424,27 +492,216 @@ pytime_double_to_denominator(double d, time_t *sec, long *numerator,
     }
     assert(0.0 <= floatpart && floatpart < denominator);
 
-    /*
-       Conversion of an out-of-range value to time_t gives undefined behaviour
-       (C99 §6.3.1.4p1), so we must guard against it. However, checking that
-       `intpart` is in range is delicate: the obvious expression `intpart <=
-       PY_TIME_T_MAX` will first convert the value `PY_TIME_T_MAX` to a double,
-       potentially changing its value and leading to us failing to catch some
-       UB-inducing values. The code below works correctly under the mild
-       assumption that time_t is a two's complement integer type with no trap
-       representation, and that `PY_TIME_T_MIN` is within the representable
-       range of a C double.
-
-       Note: we want the `if` condition below to be true for NaNs; therefore,
-       resist any temptation to simplify by applying De Morgan's laws.
-    */
-    if (!((double)PY_TIME_T_MIN <= intpart && intpart < -(double)PY_TIME_T_MIN)) {
-        pytime_time_t_overflow();
+    if (pytime_double_to_time_t(sec, intpart) < 0) {
+        // overflow
         return -1;
     }
-    *sec = (time_t)intpart;
+
     *numerator = (long)floatpart;
     assert(0 <= *numerator && *numerator < idenominator);
+    return 0;
+}
+
+
+/* Convert a number to a fraction representation.
+ *
+ * Set *ratio to a 2-tuple (numerator, denominator) and return 1 on success.
+ * Set *ratio to NULL and return 0 if the number has neither the
+ * as_integer_ratio() method nor the numerator and denominator attributes.
+ * Return -1 on error.
+ */
+static int
+maybe_as_integer_ratio(PyObject *number, PyObject **ratio)
+{
+    *ratio = NULL;
+    if (PyType_Check(number)) {
+        PyErr_Format(PyExc_TypeError,
+                     "must be real number, not %T", number);
+        return -1;
+    }
+    PyObject *meth;
+    if (PyObject_GetOptionalAttr(number, &_Py_ID(as_integer_ratio), &meth) < 0) {
+        return -1;
+    }
+    if (meth) {
+        *ratio = PyObject_CallNoArgs(meth);
+        Py_DECREF(meth);
+        if (*ratio == NULL) {
+            return -1;
+        }
+        if (!PyTuple_Check(*ratio)) {
+            PyErr_Format(PyExc_TypeError,
+                         "unexpected return type from %T.as_integer_ratio(): "
+                         "expected tuple, not '%T'",
+                         number, *ratio);
+            Py_CLEAR(*ratio);
+            return -1;
+        }
+        if (PyTuple_GET_SIZE(*ratio) != 2) {
+            PyErr_Format(PyExc_ValueError,
+                         "%T.as_integer_ratio() must return a 2-tuple",
+                         number);
+            Py_CLEAR(*ratio);
+            return -1;
+        }
+        return 1;
+    }
+
+    PyObject *numerator, *denominator;
+    int rc = PyObject_GetOptionalAttr(number, &_Py_ID(numerator), &numerator);
+    if (rc <= 0) {
+        return rc;
+    }
+    rc = PyObject_GetOptionalAttr(number, &_Py_ID(denominator), &denominator);
+    if (rc <= 0) {
+        Py_DECREF(numerator);
+        return rc;
+    }
+    *ratio = PyTuple_Pack(2, numerator, denominator);
+    Py_DECREF(numerator);
+    Py_DECREF(denominator);
+    return *ratio ? 1 : -1;
+}
+
+/* PyNumber_Divmod() that always returns a 2-tuple. */
+static PyObject *
+checked_divmod(PyObject *a, PyObject *b)
+{
+    PyObject *result = PyNumber_Divmod(a, b);
+    if (result == NULL) {
+        return NULL;
+    }
+    if (!PyTuple_Check(result)) {
+        PyErr_Format(PyExc_TypeError,
+                     "divmod() returned non-tuple (type %T)",
+                     result);
+        Py_DECREF(result);
+        return NULL;
+    }
+    if (PyTuple_GET_SIZE(result) != 2) {
+        PyErr_Format(PyExc_TypeError,
+                     "divmod() returned a tuple of size %zd",
+                     PyTuple_GET_SIZE(result));
+        Py_DECREF(result);
+        return NULL;
+    }
+    return result;
+}
+
+/* Calculate numerator / denominator rounded to integer using
+ * the specified rounding mode. */
+static PyObject *
+divide_and_round(PyObject *numerator, PyObject *denominator, _PyTime_round_t round)
+{
+    if (round == _PyTime_ROUND_UP) {
+        int isneg = PyObject_RichCompareBool(numerator, _PyLong_GetZero(), Py_LT);
+        if (isneg < 0) {
+            return NULL;
+        }
+        round = isneg ? _PyTime_ROUND_FLOOR : _PyTime_ROUND_CEILING;
+    }
+
+    if (round == _PyTime_ROUND_FLOOR) {
+        return PyNumber_FloorDivide(numerator, denominator);
+    }
+
+    PyObject *divmod, *result;
+    if (round == _PyTime_ROUND_CEILING) {
+        divmod = checked_divmod(numerator, denominator);
+        if (divmod == NULL) {
+            return NULL;
+        }
+        int nonzero = PyObject_IsTrue(PyTuple_GET_ITEM(divmod, 1));
+        if (nonzero < 0) {
+            result = NULL;
+        }
+        else if (nonzero) {
+            result = PyNumber_Add(PyTuple_GET_ITEM(divmod, 0), _PyLong_GetOne());
+        }
+        else {
+            result = Py_NewRef(PyTuple_GET_ITEM(divmod, 0));
+        }
+    }
+    else {
+        assert(round == _PyTime_ROUND_HALF_EVEN);
+        divmod = _PyLong_DivmodNear(numerator, denominator);
+        if (divmod == NULL) {
+            return NULL;
+        }
+        result = Py_NewRef(PyTuple_GET_ITEM(divmod, 0));
+    }
+    Py_DECREF(divmod);
+    return result;
+}
+
+/* Calculate scale * numerator / denominator rounded to integer using
+ * the specified rounding mode. */
+static PyObject *
+multiply_divide_and_round(long scale, PyObject *numerator, PyObject *denominator,
+                          _PyTime_round_t round)
+{
+    PyObject *scaleobj = PyLong_FromLong(scale);
+    if (scaleobj == NULL) {
+        return NULL;
+    }
+    numerator = PyNumber_Multiply(numerator, scaleobj);
+    Py_DECREF(scaleobj);
+    if (numerator == NULL) {
+        return NULL;
+    }
+    PyObject *result = divide_and_round(numerator, denominator, round);
+    Py_DECREF(numerator);
+    return result;
+}
+
+static int
+pytime_ratio_to_denominator(PyObject *numerator, PyObject *denominator,
+                            time_t *sec, long *subsec,
+                            long scale, _PyTime_round_t round)
+{
+    PyObject *divmod = checked_divmod(numerator, denominator);
+    if (divmod == NULL) {
+        return -1;
+    }
+    *sec = _PyLong_AsTime_t(PyTuple_GET_ITEM(divmod, 0));
+    if (*sec == (time_t)-1 && PyErr_Occurred()) {
+        Py_DECREF(divmod);
+        return -1;
+    }
+    if (round == _PyTime_ROUND_UP) {
+        /* The remainder is non-negative, so the direction of rounding
+           depends on the sign of the whole number. */
+        round = *sec < 0 ? _PyTime_ROUND_FLOOR : _PyTime_ROUND_CEILING;
+    }
+    PyObject *tmp = multiply_divide_and_round(scale,
+                                              PyTuple_GET_ITEM(divmod, 1),
+                                              denominator,
+                                              round);
+    Py_DECREF(divmod);
+    if (tmp == NULL) {
+        return -1;
+    }
+    *subsec = PyLong_AsLong(tmp);
+    Py_DECREF(tmp);
+    if (*subsec == -1 && PyErr_Occurred()) {
+        return -1;
+    }
+    if (*subsec < 0) {
+        *subsec += scale;
+        if (*sec <= PY_TIME_T_MIN) {
+            pytime_time_t_overflow();
+            return -1;
+        }
+        *sec -= 1;
+    }
+    else if (*subsec >= scale) {
+        *subsec -= scale;
+        if (*sec >= PY_TIME_T_MAX) {
+            pytime_time_t_overflow();
+            return -1;
+        }
+        *sec += 1;
+    }
     return 0;
 }
 
@@ -455,28 +712,57 @@ pytime_object_to_denominator(PyObject *obj, time_t *sec, long *numerator,
 {
     assert(denominator >= 1);
 
+    *numerator = 0;
     if (PyIndex_Check(obj)) {
         *sec = _PyLong_AsTime_t(obj);
-        *numerator = 0;
         if (*sec == (time_t)-1 && PyErr_Occurred()) {
             return -1;
         }
         return 0;
     }
-    else {
-        double d = PyFloat_AsDouble(obj);
-        if (d == -1 && PyErr_Occurred()) {
-            *numerator = 0;
-            return -1;
-        }
-        if (isnan(d)) {
-            *numerator = 0;
-            PyErr_SetString(PyExc_ValueError, "Invalid value NaN (not a number)");
-            return -1;
-        }
-        return pytime_double_to_denominator(d, sec, numerator,
-                                            denominator, round);
+    else if (PyFloat_Check(obj)) {
+        return pytime_pyfloat_to_denominator(obj, sec, numerator,
+                                             denominator, round);
     }
+    else {
+        PyObject *ratio;
+        if (maybe_as_integer_ratio(obj, &ratio) < 0) {
+            return -1;
+        }
+        if (ratio == NULL) {
+            return pytime_pyfloat_to_denominator(obj, sec, numerator,
+                                                 denominator, round);
+        }
+        int rc = pytime_ratio_to_denominator(PyTuple_GET_ITEM(ratio, 0),
+                                             PyTuple_GET_ITEM(ratio, 1),
+                                             sec, numerator,
+                                             denominator, round);
+        Py_DECREF(ratio);
+        return rc;
+    }
+}
+
+
+static int
+pytime_pyfloat_to_time_t(PyObject *obj, time_t *sec, _PyTime_round_t round)
+{
+    double intpart;
+    /* volatile avoids optimization changing how numbers are rounded */
+    volatile double d;
+
+    d = PyFloat_AsDouble(obj);
+    if (d == -1 && PyErr_Occurred()) {
+        return -1;
+    }
+    if (isnan(d)) {
+        PyErr_SetString(PyExc_ValueError, "Invalid value NaN (not a number)");
+        return -1;
+    }
+
+    d = pytime_round(d, round);
+    (void)modf(d, &intpart);
+
+    return pytime_double_to_time_t(sec, intpart);
 }
 
 
@@ -490,29 +776,29 @@ _PyTime_ObjectToTime_t(PyObject *obj, time_t *sec, _PyTime_round_t round)
         }
         return 0;
     }
+    else if (PyFloat_Check(obj)) {
+        return pytime_pyfloat_to_time_t(obj, sec, round);
+    }
     else {
-        double intpart;
-        /* volatile avoids optimization changing how numbers are rounded */
-        volatile double d;
-
-        d = PyFloat_AsDouble(obj);
-        if (d == -1 && PyErr_Occurred()) {
+        PyObject *ratio;
+        if (maybe_as_integer_ratio(obj, &ratio) < 0) {
             return -1;
         }
-        if (isnan(d)) {
-            PyErr_SetString(PyExc_ValueError, "Invalid value NaN (not a number)");
+        if (ratio == NULL) {
+            return pytime_pyfloat_to_time_t(obj, sec, round);
+        }
+        PyObject *secobj = divide_and_round(PyTuple_GET_ITEM(ratio, 0),
+                                            PyTuple_GET_ITEM(ratio, 1),
+                                            round);
+        Py_DECREF(ratio);
+        if (secobj == NULL) {
             return -1;
         }
-
-        d = pytime_round(d, round);
-        (void)modf(d, &intpart);
-
-        /* See comments in pytime_double_to_denominator */
-        if (!((double)PY_TIME_T_MIN <= intpart && intpart < -(double)PY_TIME_T_MIN)) {
-            pytime_time_t_overflow();
+        *sec = _PyLong_AsTime_t(secobj);
+        Py_DECREF(secobj);
+        if (*sec == (time_t)-1 && PyErr_Occurred()) {
             return -1;
         }
-        *sec = (time_t)intpart;
         return 0;
     }
 }
@@ -543,9 +829,9 @@ _PyTime_FromSeconds(int seconds)
     static_assert(INT_MAX <= PyTime_MAX / SEC_TO_NS, "PyTime_t overflow");
     static_assert(INT_MIN >= PyTime_MIN / SEC_TO_NS, "PyTime_t underflow");
 
+    Py_BUILD_ASSERT(sizeof(int) <= sizeof(PyTime_t));
     PyTime_t t = (PyTime_t)seconds;
-    assert((t >= 0 && t <= PyTime_MAX / SEC_TO_NS)
-           || (t < 0 && t >= PyTime_MIN / SEC_TO_NS));
+    assert(!pytime_mul_check_overflow(t, SEC_TO_NS));
     t *= SEC_TO_NS;
     return t;
 }
@@ -623,26 +909,52 @@ _PyTime_FromTimeval(PyTime_t *tp, struct timeval *tv)
 
 
 static int
-pytime_from_double(PyTime_t *tp, double value, _PyTime_round_t round,
-                   long unit_to_ns)
+pytime_from_pyfloat(PyTime_t *tp, PyObject *obj, _PyTime_round_t round,
+                    long unit_to_ns)
 {
-    /* volatile avoids optimization changing how numbers are rounded */
-    volatile double d;
-
-    /* convert to a number of nanoseconds */
-    d = value;
-    d *= (double)unit_to_ns;
-    d = pytime_round(d, round);
-
-    /* See comments in pytime_double_to_denominator */
-    if (!((double)PyTime_MIN <= d && d < -(double)PyTime_MIN)) {
-        pytime_time_t_overflow();
+    double value = PyFloat_AsDouble(obj);
+    if (value == -1 && PyErr_Occurred()) {
         *tp = 0;
         return -1;
     }
-    PyTime_t ns = (PyTime_t)d;
 
-    *tp = ns;
+    if (isnan(value)) {
+        PyErr_SetString(PyExc_ValueError, "Invalid value NaN (not a number)");
+        *tp = 0;
+        return -1;
+    }
+
+    double intpart;
+    /* volatile avoids optimization changing how numbers are rounded */
+    volatile double floatpart;
+
+    // Multiply by unit_to_ns using integers (PyTime_t), instead of double
+    // to avoid loss of precision.
+    floatpart = modf(value, &intpart);
+    PyTime_t t;
+    if (pytime_from_double_cast(&t, intpart) < 0) {
+        *tp = 0;
+        return -1;  // overflow
+    }
+    if (pytime_mul(&t, unit_to_ns) < 0) {
+        pytime_overflow();
+        return -1;
+    }
+
+    floatpart *= unit_to_ns;
+    floatpart = pytime_round(floatpart, round);
+    // It's safe to cast floatpart to PyTime_t, since its value is in
+    // the range [-unit_to_ns; unit_to_ns], where unit_to_ns maximum
+    // is SEC_TO_NS (for _PyTime_FromSecondsObject()).
+    assert(-unit_to_ns <= floatpart && floatpart <= unit_to_ns);
+
+    PyTime_t ns = (PyTime_t)floatpart;
+    if (pytime_add(&t, ns) < 0) {
+        pytime_overflow();
+        return -1;
+    }
+
+    *tp = t;
     return 0;
 }
 
@@ -661,7 +973,7 @@ pytime_from_object(PyTime_t *tp, PyObject *obj, _PyTime_round_t round,
         }
 
         static_assert(sizeof(long long) <= sizeof(PyTime_t),
-                    "PyTime_t is smaller than long long");
+                      "PyTime_t is smaller than long long");
         PyTime_t ns = (PyTime_t)sec;
         if (pytime_mul(&ns, unit_to_ns) < 0) {
             pytime_overflow();
@@ -671,17 +983,63 @@ pytime_from_object(PyTime_t *tp, PyObject *obj, _PyTime_round_t round,
         *tp = ns;
         return 0;
     }
+    else if (PyFloat_Check(obj)) {
+        return pytime_from_pyfloat(tp, obj, round, unit_to_ns);
+    }
     else {
-        double d;
-        d = PyFloat_AsDouble(obj);
-        if (d == -1 && PyErr_Occurred()) {
+        PyObject *ratio;
+        if (maybe_as_integer_ratio(obj, &ratio) < 0) {
             return -1;
         }
-        if (isnan(d)) {
-            PyErr_SetString(PyExc_ValueError, "Invalid value NaN (not a number)");
+        if (ratio == NULL) {
+            return pytime_from_pyfloat(tp, obj, round, unit_to_ns);
+        }
+        PyObject *divmod = checked_divmod(PyTuple_GET_ITEM(ratio, 0),
+                                          PyTuple_GET_ITEM(ratio, 1));
+        if (divmod == NULL) {
+            Py_DECREF(ratio);
             return -1;
         }
-        return pytime_from_double(tp, d, round, unit_to_ns);
+        PyTime_t units;
+        if (PyLong_AsInt64(PyTuple_GET_ITEM(divmod, 0), &units) < 0) {
+            Py_DECREF(divmod);
+            Py_DECREF(ratio);
+            if (PyErr_ExceptionMatches(PyExc_OverflowError)) {
+                pytime_overflow();
+            }
+            return -1;
+        }
+        if (round == _PyTime_ROUND_UP) {
+            /* The remainder is non-negative, so the direction of rounding
+               depends on the sign of the whole number. */
+            round = units < 0 ? _PyTime_ROUND_FLOOR : _PyTime_ROUND_CEILING;
+        }
+        PyObject *fracobj = multiply_divide_and_round(
+                unit_to_ns, PyTuple_GET_ITEM(divmod, 1),
+                PyTuple_GET_ITEM(ratio, 1), round);
+        Py_DECREF(divmod);
+        Py_DECREF(ratio);
+        if (fracobj == NULL) {
+            return -1;
+        }
+        long frac = PyLong_AsLong(fracobj);
+        Py_DECREF(fracobj);
+        if (frac == -1 && PyErr_Occurred()) {
+            return -1;
+        }
+        if (units < 0 && frac > 0) {
+            /* Avoid a spurious overflow near PyTime_MIN. */
+            units += 1;
+            frac -= unit_to_ns;
+        }
+        if (pytime_mul(&units, unit_to_ns) < 0
+            || pytime_add(&units, frac) < 0)
+        {
+            pytime_overflow();
+            return -1;
+        }
+        *tp = units;
+        return 0;
     }
 }
 
@@ -717,13 +1075,6 @@ PyTime_AsSecondsDouble(PyTime_t ns)
         d /= 1e9;
     }
     return d;
-}
-
-
-int
-_PyTime_FromSecondsDouble(double seconds, _PyTime_round_t round, PyTime_t *result)
-{
-    return pytime_from_double(result, seconds, round, SEC_TO_NS);
 }
 
 

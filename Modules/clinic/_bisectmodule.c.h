@@ -6,7 +6,7 @@ preserve
 #  include "pycore_gc.h"          // PyGC_Head
 #  include "pycore_runtime.h"     // _Py_ID()
 #endif
-#include "pycore_abstract.h"      // _PyNumber_Index()
+#include "pycore_abstract.h"      // _Py_convert_optional_to_ssize_t()
 #include "pycore_modsupport.h"    // _PyArg_UnpackKeywords()
 
 PyDoc_STRVAR(_bisect_bisect_right__doc__,
@@ -16,8 +16,8 @@ PyDoc_STRVAR(_bisect_bisect_right__doc__,
 "Return the index where to insert item x in list a, assuming a is sorted.\n"
 "\n"
 "The return value i is such that all e in a[:i] have e <= x, and all e in\n"
-"a[i:] have e > x.  So if x already appears in the list, a.insert(i, x) will\n"
-"insert just after the rightmost x already there.\n"
+"a[i:] have e > x.  So if x already appears in the list, a.insert(i, x)\n"
+"will insert just after the rightmost x already there.\n"
 "\n"
 "Optional args lo (default 0) and hi (default len(a)) bound the\n"
 "slice of a to be searched.\n"
@@ -82,23 +82,15 @@ _bisect_bisect_right(PyObject *module, PyObject *const *args, Py_ssize_t nargs, 
         goto skip_optional_pos;
     }
     if (args[2]) {
-        {
-            Py_ssize_t ival = -1;
-            PyObject *iobj = _PyNumber_Index(args[2]);
-            if (iobj != NULL) {
-                ival = PyLong_AsSsize_t(iobj);
-                Py_DECREF(iobj);
-            }
-            if (ival == -1 && PyErr_Occurred()) {
-                goto exit;
-            }
-            lo = ival;
+        lo = PyNumber_AsSsize_t(args[2], PyExc_OverflowError);
+        if (lo == -1 && PyErr_Occurred()) {
+            goto exit;
+        }
             if (lo < 0) {
                 PyErr_SetString(PyExc_ValueError,
                                 "lo cannot be negative");
                 goto exit;
             }
-        }
         if (!--noptargs) {
             goto skip_optional_pos;
         }
@@ -197,23 +189,15 @@ _bisect_insort_right(PyObject *module, PyObject *const *args, Py_ssize_t nargs, 
         goto skip_optional_pos;
     }
     if (args[2]) {
-        {
-            Py_ssize_t ival = -1;
-            PyObject *iobj = _PyNumber_Index(args[2]);
-            if (iobj != NULL) {
-                ival = PyLong_AsSsize_t(iobj);
-                Py_DECREF(iobj);
-            }
-            if (ival == -1 && PyErr_Occurred()) {
-                goto exit;
-            }
-            lo = ival;
+        lo = PyNumber_AsSsize_t(args[2], PyExc_OverflowError);
+        if (lo == -1 && PyErr_Occurred()) {
+            goto exit;
+        }
             if (lo < 0) {
                 PyErr_SetString(PyExc_ValueError,
                                 "lo cannot be negative");
                 goto exit;
             }
-        }
         if (!--noptargs) {
             goto skip_optional_pos;
         }
@@ -245,8 +229,8 @@ PyDoc_STRVAR(_bisect_bisect_left__doc__,
 "Return the index where to insert item x in list a, assuming a is sorted.\n"
 "\n"
 "The return value i is such that all e in a[:i] have e < x, and all e in\n"
-"a[i:] have e >= x.  So if x already appears in the list, a.insert(i, x) will\n"
-"insert just before the leftmost x already there.\n"
+"a[i:] have e >= x.  So if x already appears in the list, a.insert(i, x)\n"
+"will insert just before the leftmost x already there.\n"
 "\n"
 "Optional args lo (default 0) and hi (default len(a)) bound the\n"
 "slice of a to be searched.\n"
@@ -311,23 +295,15 @@ _bisect_bisect_left(PyObject *module, PyObject *const *args, Py_ssize_t nargs, P
         goto skip_optional_pos;
     }
     if (args[2]) {
-        {
-            Py_ssize_t ival = -1;
-            PyObject *iobj = _PyNumber_Index(args[2]);
-            if (iobj != NULL) {
-                ival = PyLong_AsSsize_t(iobj);
-                Py_DECREF(iobj);
-            }
-            if (ival == -1 && PyErr_Occurred()) {
-                goto exit;
-            }
-            lo = ival;
+        lo = PyNumber_AsSsize_t(args[2], PyExc_OverflowError);
+        if (lo == -1 && PyErr_Occurred()) {
+            goto exit;
+        }
             if (lo < 0) {
                 PyErr_SetString(PyExc_ValueError,
                                 "lo cannot be negative");
                 goto exit;
             }
-        }
         if (!--noptargs) {
             goto skip_optional_pos;
         }
@@ -426,23 +402,15 @@ _bisect_insort_left(PyObject *module, PyObject *const *args, Py_ssize_t nargs, P
         goto skip_optional_pos;
     }
     if (args[2]) {
-        {
-            Py_ssize_t ival = -1;
-            PyObject *iobj = _PyNumber_Index(args[2]);
-            if (iobj != NULL) {
-                ival = PyLong_AsSsize_t(iobj);
-                Py_DECREF(iobj);
-            }
-            if (ival == -1 && PyErr_Occurred()) {
-                goto exit;
-            }
-            lo = ival;
+        lo = PyNumber_AsSsize_t(args[2], PyExc_OverflowError);
+        if (lo == -1 && PyErr_Occurred()) {
+            goto exit;
+        }
             if (lo < 0) {
                 PyErr_SetString(PyExc_ValueError,
                                 "lo cannot be negative");
                 goto exit;
             }
-        }
         if (!--noptargs) {
             goto skip_optional_pos;
         }
@@ -466,4 +434,4 @@ skip_optional_kwonly:
 exit:
     return return_value;
 }
-/*[clinic end generated code: output=a3c44ed440dd6d81 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=69a0e522ae0afb3a input=a9049054013a1b77]*/
