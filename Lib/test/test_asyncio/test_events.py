@@ -2802,9 +2802,13 @@ class ReaderWriterTestsMixin:
         finally:
             self.loop.set_debug(False)
             self.loop.slow_callback_duration = duration
-        # One "Executing <Handle ...> took ... seconds" warning per callback
-        self.assertRegex('\n'.join(cm.output),
-                         r'Executing <Handle .*\.slow_reader\(\)')
+        # One warning per callback, such as "Executing <Handle
+        # ...<locals>.slow_reader() at test_events.py:123 created at
+        # selector_events.py:456> took 0.000 seconds"
+        self.assertRegex(
+            '\n'.join(cm.output),
+            rf'(?m)^WARNING:asyncio:Executing <Handle '
+            rf'{re.escape(slow_reader.__qualname__)}\(\) at ')
 
     def test_reader_no_spurious_call_after_draining(self):
         a, b = self.socketpair()
