@@ -1346,8 +1346,8 @@ Integer literals denote whole numbers. For example::
    2147483647
 
 There is a limit on the length of decimal integer literals via the
-:ref:`integer string conversion length limitation <int_max_str_digits>` (4300
-digits by default). If using binary, octal or hex bases there is no limit apart
+:ref:`integer string conversion length limitation <int_max_str_digits>`.
+If using binary, octal or hex bases there is no limit apart
 from what can be stored in available memory::
 
    7922816251426433759354395033679228162514264337593543950336
