@@ -240,6 +240,9 @@ def start_guest_run(async_fn, *args,
     raises RuntimeError.  The host may forward signals into the loop with
     loop.call_soon_threadsafe().
 
+    loop.stop() raises RuntimeError: the run ends when the main task is
+    done.
+
     If guest code raises SystemExit or KeyboardInterrupt, it propagates
     to the host from the callable that the host is running.  If the host
     loop goes on, the run then finishes as usual: the main task is

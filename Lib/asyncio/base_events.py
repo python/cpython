@@ -458,7 +458,7 @@ class BaseEventLoop(events.AbstractEventLoop):
         self._thread_id = None
         # True while the loop is driven as a guest inside a host event
         # loop (see asyncio.start_guest_run); signal handling is then
-        # delegated to the host.
+        # delegated to the host, and stop() is not supported.
         self._guest_mode = False
         # True while a guest run's own code runs on the loop's thread: set
         # by start_guest_run() around each batch, the start's guest code, the
@@ -766,6 +766,15 @@ class BaseEventLoop(events.AbstractEventLoop):
         Every callback already scheduled will still run.  This simply
         informs run_forever to stop looping after a complete iteration.
         """
+        if self._guest_mode:
+            # Batches run without run_forever(), so nothing would stop.
+            # But a failed guest run is unwound by run_until_complete(),
+            # which does stop the loop, once its future is done.
+            current = self._run_until_complete_fut
+            if current is None or not current.done():
+                raise RuntimeError(
+                    "stop() is not supported in asyncio guest mode; "
+                    "to end the run early, cancel its main task")
         self._stopping = True
 
     def close(self):

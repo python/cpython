@@ -192,16 +192,17 @@ Host Requirements
   task is made, leaving it pending, and an unclosed :class:`StreamWriter`
   that the garbage collector finalizes during host code reports "Exception
   ignored" and leaves its connection half closed.  It can't see calls that
-  don't schedule through those methods, such as :meth:`loop.stop`,
-  :meth:`Handle.cancel`, :meth:`Future.add_done_callback` on a pending
-  future, and with a selector event loop :meth:`loop.add_reader` and
+  don't schedule through those methods, such as :meth:`Handle.cancel`,
+  :meth:`Future.add_done_callback` on a pending future, and with a
+  selector event loop :meth:`loop.add_reader` and
   :meth:`loop.remove_reader`.  With an eager task factory,
   :meth:`loop.create_task` runs the task's first step at once instead: with
   the C :class:`Task` implementation (the default), that raises
   :exc:`RuntimeError` in any mode, because the loop isn't the running loop,
   while with the pure-Python :class:`Task`, the step runs as host code,
   which the check may not catch.
-* :meth:`loop.stop` is not supported in guest mode.
+* :meth:`loop.stop` raises :exc:`RuntimeError` in guest mode.  The run ends
+  when its main task is done; to end it early, cancel that task.
 * A modal loop (a modal dialog, or moving or resizing a window on
   Windows) entered by host code keeps the guest run going, as long as it
   runs the host's queue.  Guest code must not enter one: the batch that

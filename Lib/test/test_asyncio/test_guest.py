@@ -990,6 +990,73 @@ class TestGuestRun(GuestTestCase):
         with self.assertRaisesRegex(RuntimeError, 'guest mode'):
             task.result()
 
+    def test_stop_raises(self):
+        # Nothing would stop, and the host would run empty batches nonstop.
+        host = MockHost()
+        errors = []
+
+        async def coro():
+            loop = asyncio.get_running_loop()
+            # Keep no exception: its traceback would keep the run alive.
+            loop.set_exception_handler(
+                lambda loop, ctx: errors.append(repr(ctx['exception'])))
+            with self.assertRaisesRegex(RuntimeError, 'guest mode'):
+                loop.stop()
+            await asyncio.sleep(0.01)
+            return 'done'
+
+        task = asyncio.start_guest_run(
+            coro,
+            run_sync_soon_threadsafe=host.run_sync_soon_threadsafe,
+            done_callback=host.done_callback,
+        )
+        loop = task.get_loop()
+        # From host code, directly and through the loop.
+        with self.assertRaisesRegex(RuntimeError, 'guest mode'):
+            loop.stop()
+        loop.call_soon_threadsafe(loop.stop)
+        host.run()
+        self.assertEqual(task.result(), 'done')
+        [error] = errors
+        self.assertRegex(error, '^RuntimeError.*guest mode')
+
+    def test_stop_raises_while_unwinding_failed_start(self):
+        # run_until_complete() unwinds a failed start, and stops the loop
+        # when done.  Guest code must not stop it before that.
+        class HostGone(Exception):
+            pass
+
+        def run_sync_soon_threadsafe(fn):
+            raise HostGone
+
+        events = []
+
+        async def main():
+            loop = asyncio.get_running_loop()
+            try:
+                await asyncio.sleep(3600)
+            finally:
+                try:
+                    loop.stop()
+                except RuntimeError:
+                    events.append('raised')
+                for _ in range(3):
+                    await asyncio.sleep(0)
+                events.append('cleaned up')
+
+        def async_fn():
+            loop = asyncio.get_running_loop()
+            loop.set_task_factory(asyncio.eager_task_factory)
+            return main()
+
+        with self.assertRaises(HostGone):
+            asyncio.start_guest_run(
+                async_fn,
+                run_sync_soon_threadsafe=run_sync_soon_threadsafe,
+                done_callback=lambda task: self.fail('done_callback'),
+            )
+        self.assertEqual(events, ['raised', 'cleaned up'])
+
     @unittest.skipUnless(hasattr(signal, 'set_wakeup_fd'),
                          'requires signal.set_wakeup_fd')
     def test_wakeup_fd_preserved(self):
