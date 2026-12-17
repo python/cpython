@@ -568,8 +568,8 @@ The socket is non-blocking and ``sock.recv`` is called only after the
 operating system has reported that data is available, so the thread is
 never blocked on the socket.
 
-This example requires an event loop based on :mod:`selectors`, which is
-the default on all platforms except Windows. Applications should use
+On Windows, :meth:`loop.add_reader` only supports sockets, and the default
+event loop only supports it since Python 3.16. Applications should use
 :meth:`loop.sock_recv` or the higher-level :ref:`streams
 <asyncio-streams>` instead, which work on all platforms and are
 implemented along the same lines.
