@@ -817,6 +817,23 @@ class CookieTests(unittest.TestCase):
                           "session=; Domain=www.example.com; Max-Age=0; Path=/")
         self.assertEqual(len(c), 0)
 
+    def test_expired_cookie_for_blocked_undotted_domain_is_ignored(self):
+        for header_domain in ("example.com", ".example.com"):
+            with self.subTest(header_domain=header_domain):
+                c = CookieJar()
+                c.set_cookie(Cookie(
+                    0, "session", "secret", None, False,
+                    "example.com", True, False, "/", True,
+                    False, None, True, None, None, {},
+                ))
+                hdr = f"session=x; Domain={header_domain}; Path=/; Max-Age=0"
+                c.set_policy(DefaultCookiePolicy(blocked_domains=["example.com"]))
+                interact_netscape(c, "http://www.example.com/", hdr)
+                self.assertEqual(len(c), 1)
+                c.set_policy(DefaultCookiePolicy())
+                interact_netscape(c, "http://www.example.com/", hdr)
+                self.assertEqual(len(c), 0)
+
     def test_default_path(self):
         # RFC 2965
         pol = DefaultCookiePolicy(rfc2965=True)
