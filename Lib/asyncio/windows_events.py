@@ -51,8 +51,9 @@ CONNECT_PIPE_MAX_DELAY = 0.100
 # Maximum number of AFD polls in flight on one AFD handle.  With N polls on a
 # handle, cancelling any one of them takes about O(N**2) time in the kernel,
 # so polls are spread over a pool of handles.  The approach and the limit
-# come from Trio (MAX_AFD_GROUP_SIZE in trio/_core/_io_windows.py), whose
-# notes say the cubic scaling starts to bite at about 1000.
+# come from Trio, whose notes say the cubic scaling starts to bite at about
+# 1000:
+# https://github.com/python-trio/trio/blob/057924cee1e93bab18d2a1fb0ccb635d77611633/src/trio/_core/_io_windows.py#L282
 _AFD_GROUP_SIZE = 500
 
 # AFD poll events which make a socket "readable" or "writable" for
