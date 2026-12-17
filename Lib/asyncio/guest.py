@@ -100,8 +100,10 @@ def _restore_wakeup_fd(fd):
 
 def _get_thread_state():
     """Return the per-thread state that a running event loop installs."""
+    # The garbage collector doesn't track what get_asyncgen_hooks() returns,
+    # so a reference cycle through it, and the loop's hooks, would leak.
     return (events._get_running_loop(),
-            sys.get_asyncgen_hooks(),
+            tuple(sys.get_asyncgen_hooks()),
             sys.get_coroutine_origin_tracking_depth())
 
 

@@ -10,6 +10,7 @@ import sys
 import threading
 import time
 import unittest
+import weakref
 from functools import partial
 from unittest import mock
 from test import support
@@ -1019,6 +1020,28 @@ class TestGuestRun(GuestTestCase):
         self.assertEqual(task.result(), 'done')
         [error] = errors
         self.assertRegex(error, '^RuntimeError.*guest mode')
+
+    def test_kept_exception_does_not_leak_run(self):
+        # The exception's traceback refers to the run, and the loop's
+        # exception handler to the exception: the cycle must be collectable.
+        def fail():
+            raise ZeroDivisionError
+
+        async def coro():
+            loop = asyncio.get_running_loop()
+            contexts = []
+            loop.set_exception_handler(
+                lambda loop, context: contexts.append(context))
+            loop.call_soon(fail)
+            await asyncio.sleep(0)
+            self.assertEqual(len(contexts), 1)
+
+        task = self._run_guest(coro)
+        self.assertIsNone(task.result())
+        loop_ref = weakref.ref(task.get_loop())
+        del task
+        support.gc_collect()
+        self.assertIsNone(loop_ref())
 
     def test_stop_raises_while_unwinding_failed_start(self):
         # run_until_complete() unwinds a failed start, and stops the loop
