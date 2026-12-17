@@ -553,12 +553,17 @@ class ProactorEventLoop(proactor_events.BaseProactorEventLoop):
             self._drop_fd_poll(fd, state)
             return
 
-        if fut.exception() is not None:
-            # The poll failed, typically because the socket was closed.
-            # Treat it like AFD_POLL_LOCAL_CLOSE, and let the callbacks find
-            # out from their next I/O call.
-            ready = (_AFD_POLL_READABLE | _AFD_POLL_WRITABLE |
-                     _overlapped.AFD_POLL_LOCAL_CLOSE)
+        exc = fut.exception()
+        if exc is not None:
+            if (isinstance(exc, OSError)
+                    and exc.winerror in (ERROR_INVALID_HANDLE, WSAENOTSOCK)):
+                # The socket was closed: treat it like AFD_POLL_LOCAL_CLOSE.
+                ready = _overlapped.AFD_POLL_LOCAL_CLOSE
+            else:
+                # Let the callbacks find out from their next I/O call, and
+                # re-arm the poll.  If the socket was closed in the
+                # meantime, re-arming finds out.
+                ready = _AFD_POLL_READABLE | _AFD_POLL_WRITABLE
         else:
             # A poll can complete without any event, for example when
             # another poll with Exclusive set (as libuv uses) is issued for

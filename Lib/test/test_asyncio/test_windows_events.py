@@ -513,8 +513,8 @@ class ProactorReadinessTests(WindowsEventsTestCase):
         self.assertEqual(self.loop._fd_polls, {})
 
     def test_poll_failing(self):
-        # A poll that fails means the socket handle is gone: the callbacks
-        # are woken once and the handle is not polled again.
+        # A poll that fails wakes the callbacks, so that they find out from
+        # their next I/O call, and is re-armed: the socket is still open.
         a, b = socket.socketpair()
         self.addCleanup(a.close)
         self.addCleanup(b.close)
@@ -525,6 +525,36 @@ class ProactorReadinessTests(WindowsEventsTestCase):
 
         state = self.complete_poll(
             a.fileno(), lambda fut: fut.set_exception(OSError('poll failed')))
+        for _ in range(10):
+            test_utils.run_briefly(self.loop)
+        self.assertEqual((reads, writes), ([None], [None]))
+        self.assertEqual(errors, [])
+        self.assertFalse(state.closed)
+        self.assertIsNotNone(state.future)
+
+        # The new poll still works
+        b.send(b'data')
+        test_utils.run_until(self.loop, lambda: len(reads) > 1)
+
+        self.assertTrue(self.loop.remove_reader(a))
+        self.assertTrue(self.loop.remove_writer(a))
+        self.assertEqual(self.loop._fd_polls, {})
+
+    def test_poll_failing_with_invalid_handle(self):
+        # A poll that fails because the socket handle is gone: the callbacks
+        # are woken once and the handle is not polled again.
+        a, b = socket.socketpair()
+        self.addCleanup(a.close)
+        self.addCleanup(b.close)
+        errors = []
+        self.loop.set_exception_handler(
+            lambda loop, context: errors.append(context))
+        reads, writes = self.register_blocked(a)
+
+        exc = OSError(0, 'The handle is invalid', None,
+                      windows_events.ERROR_INVALID_HANDLE)
+        state = self.complete_poll(
+            a.fileno(), lambda fut: fut.set_exception(exc))
         for _ in range(10):
             test_utils.run_briefly(self.loop)
         self.assertEqual((reads, writes), ([None], [None]))
