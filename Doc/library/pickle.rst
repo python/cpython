@@ -130,11 +130,11 @@ to read the pickle produced.
      - Python 1.2
      - Python 1.2
    * - Version 1
-     - Python 2.0
-     - Python 2.0
+     - Python 1.5
+     - -
    * - Version 2
      - Python 2.3
-     - Python 2.3
+     - -
    * - Version 3
      - Python 3.0
      - Python 3.0
@@ -165,8 +165,9 @@ some opcodes consume an argument which immediately follows the opcode.
 
 For example, the following pickle call prints the encoding of the integer ``2``::
 
+   >>> import pickle
    >>> pickle.dumps(2)
-   b'\x80\x05K\x02.
+   b'\x80\x05K\x02.'
 
 This data stream contains three instructions:
 
@@ -180,7 +181,7 @@ The first instruction declares the protocol version, 5; the second one creates
 a small integer, 2; and the final instruction stops execution.  All pickle
 encoding is expressed in terms of opcodes.  Several dedicated codes, called
 "extension codes", allow users to customize unpickling by referring to a
-registry of objects and classes.  See :mod:`copyreg` for the interace to the
+registry of objects and classes.  See :mod:`copyreg` for the interface to the
 extension registry.
 
 The module :mod:`pickletools` contains tools for analyzing data streams
