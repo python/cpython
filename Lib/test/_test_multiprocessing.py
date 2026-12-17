@@ -6137,6 +6137,34 @@ class TestWait(unittest.TestCase):
                     a.close()
                     b.close()
 
+    def test_huge_timeout_across_slices(self):
+        # With tiny slices, check that wait() keeps waiting across several
+        # slices until the object is ready or the deadline has passed.
+        from multiprocessing import connection
+        from multiprocessing.connection import wait
+        a, b = multiprocessing.Pipe()
+        try:
+            with unittest.mock.patch.object(connection, '_MAX_WAIT_TIMEOUT',
+                                            0.05):
+                # The data arrives after several slices.
+                timer = threading.Timer(0.3, b.send, args=('x',))
+                timer.start()
+                try:
+                    self.assertEqual(wait([a], timeout=float('inf')), [a])
+                finally:
+                    timer.join()
+                self.assertEqual(a.recv(), 'x')
+
+                # No data: return once the deadline has passed.
+                for objects in ([a], []):
+                    with self.subTest(objects=objects):
+                        start = time.monotonic()
+                        self.assertEqual(wait(objects, timeout=0.3), [])
+                        self.assertGreaterEqual(time.monotonic() - start, 0.25)
+        finally:
+            a.close()
+            b.close()
+
 #
 # Issue 14151: Test invalid family on invalid environment
 #

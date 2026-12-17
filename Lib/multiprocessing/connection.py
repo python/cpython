@@ -1116,7 +1116,7 @@ if sys.platform == 'win32':
             timeout = int(timeout * 1000 + 0.5)
         else:
             deadline = time.monotonic() + timeout
-            timeout = _MAX_WAIT_TIMEOUT * 1000
+            timeout = int(_MAX_WAIT_TIMEOUT * 1000)
         waithandle_to_obj = {}
         ov_list = []
         ready_objects = set()
