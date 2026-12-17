@@ -1558,9 +1558,7 @@ class Popen:
                 if stdin is None:
                     p2cread = _winapi.GetStdHandle(_winapi.STD_INPUT_HANDLE)
                     if p2cread is None:
-                        # This process has no standard input (for example,
-                        # under pythonw.exe): give the child the read end of
-                        # a closed pipe, so that it reads EOF.
+                        # A closed pipe, so that the child reads EOF.
                         p2cread, _ = _winapi.CreatePipe(None, 0)
                         p2cread = Handle(p2cread)
                         err_close_fds.append(p2cread)
@@ -1578,10 +1576,7 @@ class Popen:
                     p2cread = msvcrt.get_osfhandle(stdin.fileno())
                 p2cread = self._make_inheritable(p2cread)
 
-                # gh-128424: if this process has no standard output or error,
-                # c2pwrite or errwrite stays None and the child gets a NULL
-                # handle, as when no stream is redirected: Windows gives it
-                # the handle of its new console, if it gets one.
+                # gh-128424: pass a missing stdout or stderr handle as NULL.
                 if stdout is None:
                     c2pwrite = _winapi.GetStdHandle(_winapi.STD_OUTPUT_HANDLE)
                 elif stdout == PIPE:
