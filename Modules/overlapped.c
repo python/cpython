@@ -43,6 +43,9 @@
 #define HasOverlappedIoCompleted(lpOverlapped) (lpOverlapped)->Internal != STATUS_PENDING
 #endif
 
+/* Documented in
+   https://learn.microsoft.com/windows/win32/winsock/winsock-ioctls
+   but missing from older SDK and MinGW headers. */
 #ifndef SIO_BASE_HANDLE
 #define SIO_BASE_HANDLE _WSAIOR(IOC_WS2, 34)
 #endif
@@ -58,6 +61,18 @@
  * Issued as an overlapped request on a handle to \Device\Afd, it completes
  * (and posts to the associated completion port) once any of the requested
  * events is pending on the socket.
+ *
+ * None of these definitions are in the Windows SDK.  They are the ones used
+ * by libuv and wepoll:
+ * - IOCTL_AFD_POLL, _AFD_CONTROL_CODE(AFD_POLL, METHOD_BUFFERED):
+ *   https://github.com/libuv/libuv/blob/fee070d65da1b62af81f3bba0010efe4b5a8587f/src/win/winsock.h#L159-L175
+ *   https://github.com/piscisaureus/wepoll/blob/0598a791bf9cbbf480793d778930fc635b044980/wepoll.c#L320
+ * - AFD_POLL_* events:
+ *   https://github.com/libuv/libuv/blob/fee070d65da1b62af81f3bba0010efe4b5a8587f/src/win/winsock.h#L116-L133
+ *   https://github.com/piscisaureus/wepoll/blob/0598a791bf9cbbf480793d778930fc635b044980/wepoll.c#L273-L280
+ * - AFD_POLL_HANDLE_INFO and AFD_POLL_INFO:
+ *   https://github.com/libuv/libuv/blob/fee070d65da1b62af81f3bba0010efe4b5a8587f/include/uv/win.h#L206-L217
+ *   https://github.com/piscisaureus/wepoll/blob/0598a791bf9cbbf480793d778930fc635b044980/wepoll.c#L282-L293
  */
 #define IOCTL_AFD_POLL 0x00012024
 
