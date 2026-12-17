@@ -1496,6 +1496,74 @@ class BasicTest(TestCase):
                 self.assertTrue(resp.isclosed())
                 resp.close()
 
+    def test_transfer_encoding_chunked_variants(self):
+        # RFC 9112, section 6.1: Transfer-Encoding is a list of codings
+        # and "chunked" must be the final one.  Optional whitespace
+        # around the value (section 5.1) and obsolete line folding
+        # (section 5.2) must not prevent chunked framing from being
+        # recognised; otherwise the body is framed by Content-Length
+        # (or by connection close) while the peer frames it as chunked,
+        # desynchronising a reused connection.
+        body = '4\r\nWiki\r\n0\r\n\r\n'
+        for headers in (
+                'Transfer-Encoding: chunked\r\n',
+                'Transfer-Encoding: chunked \r\n',
+                'Transfer-Encoding:\tchunked\t\r\n',
+                'Transfer-Encoding: CHUNKED\r\n',
+                'Transfer-Encoding: gzip, chunked\r\n',
+                'Transfer-Encoding: gzip,chunked\r\n',
+                'Transfer-Encoding: chunked; foo=bar\r\n',
+                'Transfer-Encoding: gzip\r\n'
+                'Transfer-Encoding: chunked\r\n',
+                'Transfer-Encoding: gzip,\r\n chunked\r\n',
+                # A Content-Length sent alongside chunked must not be
+                # used to frame the body.
+                'Transfer-Encoding: gzip\r\n'
+                'Transfer-Encoding: chunked\r\n'
+                'Content-Length: 4\r\n',
+        ):
+            with self.subTest(headers=headers):
+                sock = FakeSocket(
+                    'HTTP/1.1 200 OK\r\n' + headers + '\r\n' + body)
+                resp = client.HTTPResponse(sock, method="GET")
+                resp.begin()
+                self.assertTrue(resp.chunked)
+                self.assertEqual(resp.read(), b'Wiki')
+                resp.close()
+
+    def test_transfer_encoding_chunked_not_final(self):
+        # "chunked" applied more than once, or followed by another
+        # coding, leaves the body framing ambiguous (RFC 9112,
+        # section 6.1), so the response must be refused rather than
+        # framed by guessing.
+        for headers in (
+                'Transfer-Encoding: chunked, gzip\r\n',
+                'Transfer-Encoding: chunked, chunked\r\n',
+                'Transfer-Encoding: chunked\r\n'
+                'Transfer-Encoding: identity\r\n',
+        ):
+            with self.subTest(headers=headers):
+                sock = FakeSocket(
+                    'HTTP/1.1 200 OK\r\n' + headers +
+                    '\r\n4\r\nWiki\r\n0\r\n\r\n')
+                resp = client.HTTPResponse(sock, method="GET")
+                with self.assertRaises(client.HTTPException):
+                    resp.begin()
+                resp.close()
+
+    def test_transfer_encoding_not_chunked(self):
+        # A Transfer-Encoding without "chunked" keeps the existing
+        # Content-Length framing.
+        sock = FakeSocket(
+            'HTTP/1.1 200 OK\r\n'
+            'Transfer-Encoding: gzip\r\n'
+            'Content-Length: 4\r\n\r\nWiki')
+        resp = client.HTTPResponse(sock, method="GET")
+        resp.begin()
+        self.assertFalse(resp.chunked)
+        self.assertEqual(resp.read(), b'Wiki')
+        resp.close()
+
     def test_incomplete_read(self):
         sock = FakeSocket('HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nHello\r\n')
         resp = client.HTTPResponse(sock, method="GET")

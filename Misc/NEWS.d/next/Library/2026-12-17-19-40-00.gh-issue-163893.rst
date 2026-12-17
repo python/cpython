@@ -1,0 +1,4 @@
+Fix :mod:`http.client` not recognising chunked ``Transfer-Encoding``
+given as a list, over multiple field lines, or with surrounding
+whitespace, which could desynchronise a reused connection.
+Patch by stars.
