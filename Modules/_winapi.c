@@ -3284,8 +3284,6 @@ Retrieves the performance values.
 static PyObject *
 _winapi_GetPerformanceInfo_impl(PyObject *module)
 /*[clinic end generated code: output=532b8156c073b5b4 input=0728d4d6232c3cde]*/
-static PyObject *
-_winapi_GetPerformanceInfo(PyObject *module, PyObject *unused)
 {
     PERFORMANCE_INFORMATION pi;
     if (!GetPerformanceInfo(&pi, sizeof(pi))) {
