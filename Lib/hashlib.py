@@ -203,6 +203,8 @@ def file_digest(fileobj, digest, /, *, _bufsize=2**18):
     *digest* must either be a hash algorithm name as a *str*, a hash
     constructor, or a callable that returns a hash object.
     """
+    import io
+
     # On Linux we could use AF_ALG sockets and sendfile() to archive zero-copy
     # hashing with hardware acceleration.
     if isinstance(digest, str):
@@ -210,9 +212,10 @@ def file_digest(fileobj, digest, /, *, _bufsize=2**18):
     else:
         digestobj = digest()
 
-    if hasattr(fileobj, "getbuffer"):
+    if isinstance(fileobj, io.BytesIO):
         # io.BytesIO object, use zero-copy buffer
-        digestobj.update(fileobj.getbuffer())
+        with fileobj.getbuffer() as buf:
+            digestobj.update(buf[fileobj.tell():])
         return digestobj
 
     # Only binary files implement readinto().

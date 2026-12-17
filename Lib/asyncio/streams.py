@@ -217,6 +217,9 @@ class StreamReaderProtocol(FlowControlMixin, protocols.Protocol):
         loop = self._loop
         self._transport = transport
         self._over_ssl = transport.get_extra_info('sslcontext') is not None
+        reader = self._stream_reader
+        if reader is not None:
+            reader._replace_transport(transport)
 
     def connection_made(self, transport):
         if self._reject_connection:
@@ -237,7 +240,17 @@ class StreamReaderProtocol(FlowControlMixin, protocols.Protocol):
         self._over_ssl = transport.get_extra_info('sslcontext') is not None
         if self._client_connected_cb is not None:
             writer = StreamWriter(transport, self, reader, self._loop)
-            res = self._client_connected_cb(reader, writer)
+            try:
+                res = self._client_connected_cb(reader, writer)
+            except Exception as exc:
+                self._loop.call_exception_handler({
+                    'message': 'Unhandled exception in client_connected_cb',
+                    'exception': exc,
+                    'transport': transport,
+                })
+                transport.close()
+                self._strong_reader = None
+                return
             if coroutines.iscoroutine(res):
                 def callback(task):
                     if task.cancelled():
@@ -265,7 +278,11 @@ class StreamReaderProtocol(FlowControlMixin, protocols.Protocol):
             else:
                 reader.set_exception(exc)
         if not self._closed.done():
-            if exc is None:
+            # wait_closed() must not raise if the peer closed the
+            # connection, the error is reported by the reader and drain().
+            if exc is None or isinstance(exc, (BrokenPipeError,
+                                               ConnectionResetError,
+                                               ConnectionAbortedError)):
                 self._closed.set_result(None)
             else:
                 self._closed.set_exception(exc)
@@ -475,6 +492,10 @@ class StreamReader:
 
     def set_transport(self, transport):
         assert self._transport is None, 'Transport already set'
+        self._transport = transport
+
+    def _replace_transport(self, transport):
+        assert self._transport is not None, 'Transport not set'
         self._transport = transport
 
     def _maybe_resume_transport(self):

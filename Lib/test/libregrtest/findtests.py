@@ -21,6 +21,7 @@ SPLITTESTDIRS: set[TestName] = {
     "test_asyncio",
     "test_concurrent_futures",
     "test_doctests",
+    "test_free_threading",
     "test_future_stmt",
     "test_gdb",
     "test_inspect",
@@ -89,9 +90,10 @@ def _list_cases(suite: unittest.TestSuite) -> None:
 
 def list_cases(tests: TestTuple, *,
                match_tests: TestFilter | None = None,
+               match_labels: TestFilter | None = None,
                test_dir: StrPath | None = None) -> None:
     support.verbose = False
-    set_match_tests(match_tests)
+    set_match_tests(match_tests, match_labels)
 
     skipped = []
     for test_name in tests:

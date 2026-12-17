@@ -151,7 +151,7 @@ def find_function(funcname, filename):
             if funcdef:
                 try:
                     code = compile(funcdef, filename, 'exec')
-                except SyntaxError:
+                except Exception:
                     continue
                 # We should always be able to find the code object here
                 funccode = next(c for c in code.co_consts if
@@ -1713,7 +1713,7 @@ class Pdb(bdb.Bdb, cmd.Cmd):
     complete_cl = _complete_location
 
     def do_where(self, arg):
-        """w(here) [count]
+        """w(here) | bt [count]
 
         Print a stack trace. If count is not specified, print the full stack.
         If count is 0, print the current frame entry. If count is positive,
@@ -1884,7 +1884,7 @@ class Pdb(bdb.Bdb, cmd.Cmd):
     do_n = do_next
 
     def do_run(self, arg):
-        """run [args...]
+        """run | restart [args...]
 
         Restart the debugged python program. If a string is supplied
         it is split with "shlex", and the result is used as the new
@@ -2064,7 +2064,7 @@ class Pdb(bdb.Bdb, cmd.Cmd):
     do_a = do_args
 
     def do_retval(self, arg):
-        """retval
+        """rv | retval
 
         Print the return value for the last return of a function.
         """
@@ -2190,7 +2190,7 @@ class Pdb(bdb.Bdb, cmd.Cmd):
     do_l = do_list
 
     def do_longlist(self, arg):
-        """ll | longlist
+        """longlist | ll
 
         List the whole source code for the current function or frame.
         """
@@ -2572,7 +2572,7 @@ class Pdb(bdb.Bdb, cmd.Cmd):
         """Return the error message as string if compiling `expr` fails."""
         try:
             compile(expr, "<stdin>", "eval")
-        except SyntaxError as exc:
+        except Exception as exc:
             return _rstr(self._format_exc(exc))
         return ""
 

@@ -654,6 +654,13 @@ class TestGetAnnotations(unittest.TestCase):
         result = get_annotations(f, eval_str=True)
         self.assertEqual(result, {'x': int, 'return': str})
 
+    def test_eval_str_wrapped_partial_cycle_self(self):
+        def f(x: 'int') -> 'str': ...
+        f.__wrapped__ = functools.partial(f, 0)
+        # Cycle is detected and broken; globals from f itself are used.
+        result = get_annotations(f, eval_str=True)
+        self.assertEqual(result, {'x': int, 'return': str})
+
     def test_eval_str_wrapped_cycle_mutual(self):
         # gh-146556: mutual __wrapped__ cycle (a -> b -> a) must not hang.
         def a(x: 'int'): ...
@@ -1416,6 +1423,35 @@ class TestGetAnnotations(unittest.TestCase):
             with self.assertRaises(DemoException):
                 get_annotations(f, format=fmt)
 
+    def test_value_call_skipped(self):
+        # Test that Format.VALUE isn't called twice when using
+        # get_annotations with ForwardRef format  on an object
+        # with a custom `__annotate__` callable
+        calls = []
+        def annotate(format, /):
+            nonlocal calls
+            calls.append(format)
+
+            if format == Format.VALUE:
+                raise NameError('x')
+            elif format == Format.VALUE_WITH_FAKE_GLOBALS:
+                return {'x': str}
+            else:
+                raise NotImplementedError(format)
+
+        class Example:
+            pass
+
+        Example.__annotate__ = annotate
+
+        annos = get_annotations(Example, format=Format.FORWARDREF)
+        self.assertEqual(annos, {'x': str})
+
+        self.assertEqual(
+            calls,
+            [Format.VALUE, Format.FORWARDREF, Format.VALUE_WITH_FAKE_GLOBALS]
+        )
+
 
 class TestCallEvaluateFunction(unittest.TestCase):
     def test_evaluation(self):
@@ -1484,6 +1520,34 @@ class TestCallAnnotateFunction(unittest.TestCase):
 
         self.assertEqual(annotations, {"x": str})
 
+    def test_user_annotate_failure(self):
+        # Test that if Format.FORWARDREF is used but no formats are supported
+        # the error returned is from trying Format.VALUE again
+        called_formats = []
+        def annotate(format, /):
+            nonlocal called_formats
+            called_formats.append(format)
+            if format == Format.VALUE:
+                raise NameError("x")
+            else:
+                raise NotImplementedError(format)
+
+        with self.assertRaises(NameError):
+            _ = annotationlib.call_annotate_function(
+                annotate,
+                format=Format.FORWARDREF,
+            )
+
+        self.assertEqual(
+            called_formats,
+            [
+                Format.FORWARDREF,
+                Format.VALUE,
+                Format.VALUE_WITH_FAKE_GLOBALS,
+                Format.VALUE,
+            ]
+        )
+
     def test_user_annotate_forwardref_supported(self):
         # If Format.FORWARDREF is supported prefer it over Format.VALUE
         def annotate(format, /, __Format=Format, __NotImplementedError=NotImplementedError):
@@ -1504,19 +1568,45 @@ class TestCallAnnotateFunction(unittest.TestCase):
         self.assertEqual(annotations, {"x": float})
 
     def test_user_annotate_forwardref_fakeglobals(self):
-        # If Format.FORWARDREF is not supported, use Format.VALUE_WITH_FAKE_GLOBALS
-        # before falling back to Format.VALUE
-        def annotate(format, /, __Format=Format, __NotImplementedError=NotImplementedError):
-            if format == __Format.VALUE:
-                return {'x': str}
-            elif format == __Format.VALUE_WITH_FAKE_GLOBALS:
-                return {'x': int}
-            else:
-                raise __NotImplementedError(format)
+        # If Format.FORWARDREF is not supported,
+        # try Format.VALUE before using Format.VALUE_WITH_FAKE_GLOBALS
+        def _make_annotate(
+            *,
+            break_value=False,
+        ):
+            def annotate(
+                format,
+                /,
+                __break_value=break_value,
+                __Format=Format,
+                __NotImplementedError=NotImplementedError,
+                __NameError=NameError,
+            ):
+                if format == __Format.VALUE:
+                    if __break_value:
+                        raise __NameError("x")
+                    else:
+                        return {'x': str}
+                elif format == __Format.VALUE_WITH_FAKE_GLOBALS:
+                    return {'x': int}
+                else:
+                    raise __NotImplementedError(format)
+            return annotate
 
+        annotate = _make_annotate()
+
+        # Format.VALUE is used first
         annotations = annotationlib.call_annotate_function(
             annotate,
-            Format.FORWARDREF
+            Format.FORWARDREF,
+        )
+        self.assertEqual(annotations, {"x": str})
+
+        # If Format.VALUE fails, confirm the value is from fake globals
+        annotate = _make_annotate(break_value=True)
+        annotations = annotationlib.call_annotate_function(
+            annotate,
+            Format.FORWARDREF,
         )
 
         self.assertEqual(annotations, {"x": int})
@@ -1621,10 +1711,16 @@ class TestCallAnnotateFunction(unittest.TestCase):
 
     def test_basic_non_function_annotate(self):
         class Annotate:
+            def __init__(self, block_value=False):
+                self.block_value = block_value
+
             def __call__(self, format, /, __Format=Format,
                          __NotImplementedError=NotImplementedError):
                 if format == __Format.VALUE:
-                    return {'x': str}
+                    if self.block_value:
+                        raise NameError("x")
+                    else:
+                        return {'x': str}
                 elif format == __Format.VALUE_WITH_FAKE_GLOBALS:
                     return {'x': int}
                 elif format == __Format.STRING:
@@ -1638,9 +1734,14 @@ class TestCallAnnotateFunction(unittest.TestCase):
         annotations = annotationlib.call_annotate_function(Annotate(), Format.STRING)
         self.assertEqual(annotations, {"x": "float"})
 
+        annotations = annotationlib.call_annotate_function(
+            Annotate(), Format.FORWARDREF
+        )
+        self.assertEqual(annotations, {"x": str})
+
         with self.assertRaises(AttributeError) as cm:
             annotations = annotationlib.call_annotate_function(
-                Annotate(), Format.FORWARDREF
+                Annotate(block_value=True), Format.FORWARDREF
             )
 
         self.assertEqual(cm.exception.name, "__builtins__")
@@ -1651,7 +1752,9 @@ class TestCallAnnotateFunction(unittest.TestCase):
             local = str
 
             class Annotate:
-                called_formats = []
+                def __init__(self):
+                    self.called_formats = []
+                    self.block_value = False
 
                 def __call__(self, format=None, *, _self=None):
                     nonlocal local
@@ -1660,7 +1763,10 @@ class TestCallAnnotateFunction(unittest.TestCase):
 
                     self.called_formats.append(format)
                     if format == 1:  # VALUE
-                        return {"x": MyClass, "y": int, "z": local}
+                        if self.block_value:
+                            raise NameError("x")
+                        else:
+                            return {"x": MyClass, "y": int, "z": local}
                     if format == 2:  # VALUE_WITH_FAKE_GLOBALS
                         return {"w": unknown, "x": MyClass, "y": int, "z": local}
                     raise NotImplementedError
@@ -1681,21 +1787,39 @@ class TestCallAnnotateFunction(unittest.TestCase):
             annotationlib.call_annotate_function(annotate, Format.VALUE),
             {"x": MyClass, "y": int, "z": str}
         )
-        self.assertEqual(annotate.called_formats[-1], Format.VALUE)
+        self.assertEqual(annotate.called_formats, [Format.VALUE])
 
+        # Reset the called formats
+        annotate.called_formats = []
         self.assertEqual(
             annotationlib.call_annotate_function(annotate, Format.STRING),
             {"w": "unknown", "x": "MyClass", "y": "int", "z": "local"}
         )
-        self.assertIn(Format.STRING, annotate.called_formats)
-        self.assertEqual(annotate.called_formats[-1], Format.VALUE_WITH_FAKE_GLOBALS)
+        # VALUE_WITH_FAKE_GLOBALS is called twice, first to test it is supported
+        # and then again in the fake globals context.
+        self.assertEqual(
+            annotate.called_formats,
+            [Format.STRING, Format.VALUE_WITH_FAKE_GLOBALS, Format.VALUE_WITH_FAKE_GLOBALS]
+        )
 
+        # With unblocked value
+        annotate.called_formats = []
+        self.assertEqual(
+            annotationlib.call_annotate_function(annotate, Format.FORWARDREF),
+            {"x": MyClass, "y": int, "z": str}
+        )
+        self.assertEqual(annotate.called_formats, [Format.FORWARDREF, Format.VALUE])
+
+        # With blocked value
+        annotate.called_formats = []
+        annotate.block_value = True
         self.assertEqual(
             annotationlib.call_annotate_function(annotate, Format.FORWARDREF),
             {"w": support.EqualToForwardRef("unknown"), "x": MyClass, "y": int, "z": str}
         )
-        self.assertIn(Format.FORWARDREF, annotate.called_formats)
-        self.assertEqual(annotate.called_formats[-1], Format.VALUE_WITH_FAKE_GLOBALS)
+        self.assertEqual(annotate.called_formats, [Format.FORWARDREF, Format.VALUE, Format.VALUE_WITH_FAKE_GLOBALS])
+
+
 
     def test_error_from_value_raised(self):
         # Test that the error from format.VALUE is raised
@@ -1850,6 +1974,18 @@ class TestTypeRepr(unittest.TestCase):
             type_repr(nested), f"{__name__}.TestTypeRepr.test_type_repr.<locals>.nested"
         )
         self.assertEqual(type_repr(len), "len")
+        # gh-152692: built-in methods have __module__ set to None
+        self.assertEqual(type_repr([].append), "list.append")
+        self.assertEqual(type_repr((1).bit_length), "int.bit_length")
+        self.assertEqual(type_repr(dict.fromkeys), "dict.fromkeys")
+        # Methods of extension types also have __module__ set to None, but
+        # are not in the builtins module.
+        import datetime
+        self.assertEqual(
+            type_repr(datetime.datetime(2000, 1, 1).isoformat),
+            "datetime.datetime.isoformat",
+        )
+        self.assertEqual(type_repr(datetime.date.today), "datetime.date.today")
         self.assertEqual(type_repr(type_repr), "annotationlib.type_repr")
         self.assertEqual(type_repr(times_three), f"{__name__}.times_three")
         self.assertEqual(type_repr(...), "...")
@@ -1862,7 +1998,7 @@ class TestTypeRepr(unittest.TestCase):
         self.assertEqual(type_repr(t'''{ 0
             & 1
             | 2
-        }'''), 't"""{ 0\n            & 1\n            | 2}"""')
+        }'''), 't"""{ 0\n            & 1\n            | 2\n        }"""')
         self.assertEqual(
             type_repr(Template("hi", Interpolation(42, "42"))), "t'hi{42}'"
         )
@@ -1873,6 +2009,10 @@ class TestTypeRepr(unittest.TestCase):
         self.assertEqual(
             type_repr(Template("hi", Interpolation(42, "   "))),
             "Template('hi', Interpolation(42, '   ', None, ''))",
+        )
+        self.assertEqual(
+            type_repr(Template("hi", Interpolation(42, "4!2"))),
+            "Template('hi', Interpolation(42, '4!2', None, ''))",
         )
         # gh138558: perhaps in the future, we can improve this behavior:
         self.assertEqual(type_repr(Template(Interpolation(42, "99"))), "t'{99}'")
@@ -2133,7 +2273,12 @@ class TestForwardRefClass(unittest.TestCase):
         self.assertIsNone(fr.__resolved_str_cache__)
 
         self.assertEqual(fr.evaluate(format=Format.STRING), "unknown | str | int | list[str] | tuple[int, ...]")
+
+        # Test that the cache is now set correctly
         self.assertEqual(fr.__resolved_str_cache__, "unknown | str | int | list[str] | tuple[int, ...]")
+
+        # Test that future evaluations return the same cache
+        self.assertIs(fr.evaluate(format=Format.STRING), fr.__resolved_str_cache__)
 
     def test_evaluate_forwardref_format(self):
         fr = ForwardRef("undef")

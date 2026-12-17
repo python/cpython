@@ -2888,6 +2888,31 @@ class TestPatma(unittest.TestCase):
                         h = 1
                 self.assertEqual(h, 1)
 
+    def test_patma_underscore_keyword_after_positional(self):
+        # gh-163121: "_" right after a positional pattern was parsed as a
+        # wildcard, so "_=" there was a SyntaxError.
+        class C:
+            __match_args__ = ("a",)
+            def __init__(self):
+                self.a = 1
+                self._ = 2
+                self.b = 3
+
+        match C():
+            case C(p, _=x, b=y):
+                z = 0
+        self.assertEqual((p, x, y, z), (1, 2, 3, 0))
+        match C():
+            case C(_, _=x):
+                z = 1
+        self.assertEqual((x, z), (2, 1))
+        match C():
+            case C(1, _=3):
+                z = 2
+            case C(1, _=2):
+                z = 3
+        self.assertEqual(z, 3)
+
 
 class TestSyntaxErrors(unittest.TestCase):
 

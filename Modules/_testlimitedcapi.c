@@ -11,7 +11,7 @@ static PyMethodDef TestMethods[] = {
     {NULL, NULL} /* sentinel */
 };
 
-static struct PyModuleDef _testlimitedcapimodule = {
+PyModuleDef _Py_TestLimitedCAPI_ModuleDef = {
     PyModuleDef_HEAD_INIT,
     .m_name = "_testlimitedcapi",
     .m_size = 0,
@@ -21,7 +21,7 @@ static struct PyModuleDef _testlimitedcapimodule = {
 PyMODINIT_FUNC
 PyInit__testlimitedcapi(void)
 {
-    PyObject *mod = PyModule_Create(&_testlimitedcapimodule);
+    PyObject *mod = PyModule_Create(&_Py_TestLimitedCAPI_ModuleDef);
     if (mod == NULL) {
         return NULL;
     }
@@ -32,10 +32,16 @@ PyInit__testlimitedcapi(void)
     if (_PyTestLimitedCAPI_Init_Abstract(mod) < 0) {
         return NULL;
     }
+    if (_PyTestLimitedCAPI_Init_Buffer(mod) < 0) {
+        return NULL;
+    }
     if (_PyTestLimitedCAPI_Init_ByteArray(mod) < 0) {
         return NULL;
     }
     if (_PyTestLimitedCAPI_Init_Bytes(mod) < 0) {
+        return NULL;
+    }
+    if (_PyTestLimitedCAPI_Init_Capsule(mod) < 0) {
         return NULL;
     }
     if (_PyTestLimitedCAPI_Init_Codec(mod) < 0) {
@@ -74,6 +80,9 @@ PyInit__testlimitedcapi(void)
     if (_PyTestLimitedCAPI_Init_Set(mod) < 0) {
         return NULL;
     }
+    if (_PyTestLimitedCAPI_Init_Slice(mod) < 0) {
+        return NULL;
+    }
     if (_PyTestLimitedCAPI_Init_Sys(mod) < 0) {
         return NULL;
     }
@@ -96,6 +105,12 @@ PyInit__testlimitedcapi(void)
         return NULL;
     }
     if (_PyTestLimitedCAPI_Init_Run(mod) < 0) {
+        return NULL;
+    }
+    if (_PyTestLimitedCAPI_Init_Type(mod) < 0) {
+        return NULL;
+    }
+    if (_PyTestLimitedCAPI_Init_Build(mod) < 0) {
         return NULL;
     }
     return mod;

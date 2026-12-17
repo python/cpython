@@ -39,6 +39,27 @@ class TestSpecifics(unittest.TestCase):
     def test_empty(self):
         compile("", "<test>", "exec")
 
+    @support.requires_subprocess()
+    @support.nomemtest
+    def test_push_cold_blocks_to_end_allocation_failure(self):
+        code = textwrap.dedent("""
+            from test import support
+
+            source = "async def f():\\n    await x\\n"
+            for n in range(1, 1000):
+                with support.inject_memory_error_cm(n, n + 1):
+                    try:
+                        compile(source, "<test>", "exec")
+                    except MemoryError:
+                        continue
+                break
+            else:
+                raise AssertionError("compile() never succeeded")
+            if n == 1:
+                raise AssertionError("no MemoryError raised")
+        """)
+        script_helper.assert_python_ok('-c', code)
+
     def test_other_newlines(self):
         compile("\r\n", "<test>", "exec")
         compile("\r", "<test>", "exec")
@@ -544,10 +565,10 @@ class TestSpecifics(unittest.TestCase):
         # make all instruction locations the same to create redundancies
         for node in ast.walk(tree):
             if hasattr(node,"lineno"):
-                 del node.lineno
-                 del node.end_lineno
-                 del node.col_offset
-                 del node.end_col_offset
+                del node.lineno
+                del node.end_lineno
+                del node.col_offset
+                del node.end_col_offset
 
         compile(ast.fix_missing_locations(tree), "<file>", "exec")
 
@@ -569,10 +590,35 @@ class TestSpecifics(unittest.TestCase):
         # make all instruction locations the same to create redundancies
         for node in ast.walk(tree):
             if hasattr(node,"lineno"):
-                 del node.lineno
-                 del node.end_lineno
-                 del node.col_offset
-                 del node.end_col_offset
+                del node.lineno
+                del node.end_lineno
+                del node.col_offset
+                del node.end_col_offset
+
+        compile(ast.fix_missing_locations(tree), "<file>", "exec")
+
+    def test_compile_fallthrough_to_unreachable_block_after_convert_pseudo_ops(self):
+        # See gh-162952
+        code=textwrap.dedent("""
+            while name_2:
+                break
+            else:
+                try:
+                    pass
+                finally:
+                    pass
+            lambda: 0
+            """)
+
+        tree = ast.parse(code)
+
+        # make all instruction locations the same to create redundancies
+        for node in ast.walk(tree):
+            if hasattr(node,"lineno"):
+                del node.lineno
+                del node.end_lineno
+                del node.col_offset
+                del node.end_col_offset
 
         compile(ast.fix_missing_locations(tree), "<file>", "exec")
 
@@ -724,13 +770,12 @@ class TestSpecifics(unittest.TestCase):
 
     @support.cpython_only
     @unittest.skipIf(support.is_wasi, "exhausts limited stack on WASI")
-    @support.skip_if_huge_c_stack(100_000 if sys.platform == "android" else 500_000)
+    @support.run_with_limited_c_stack(500_000)
     @support.skip_emscripten_stack_overflow()
     def test_compiler_recursion_limit(self):
         # Compiler frames are small
         limit = 100
-        # Android test devices have less memory.
-        crash_depth = limit * (1000 if sys.platform == "android" else 5000)
+        crash_depth = limit * 5000
         success_depth = limit
 
         def check_limit(prefix, repeated, mode="single"):
@@ -1036,8 +1081,7 @@ class TestSpecifics(unittest.TestCase):
     # complex statements.
     @support.requires_resource('cpu')
     def test_stack_overflow(self):
-        # Android test devices have less memory.
-        size = 100_000 if sys.platform == "android" else 200_000
+        size = 200_000
         compile("if a: b\n" * size, "<dummy>", "exec")
 
     # Multiple users rely on the fact that CPython does not generate

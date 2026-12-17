@@ -288,6 +288,21 @@ class ListAllTests(TestBase):
         for interp1, interp2 in zip(actual, expected):
             self.assertIs(interp1, interp2)
 
+    def test_destroyed_by_gc(self):
+        # gh-155997: the interpreter is destroyed while list_all() runs.
+        interp = interpreters.create()
+        interpid = interp.id
+        cycle = []
+        cycle.append(cycle)
+        cycle.append(interp)
+        # The cycle holds the only reference, so only the collector frees it.
+        with support.disable_gc():
+            del interp, cycle
+
+        with support.gc_threshold(1):
+            ids = [i.id for i in interpreters.list_all()]
+        self.assertNotIn(interpid, ids)
+
     def test_created_with_capi(self):
         mainid, *_ = _interpreters.get_main()
         interpid1 = _interpreters.create()
@@ -875,6 +890,21 @@ class TestInterpreterExec(TestBase):
         interp = interpreters.create()
         with self.assertRaises(ExecutionFailed):
             interp.exec('raise Exception')
+
+    def test_failure_with_broken_exception_str(self):
+        interp = interpreters.create()
+        for raised, expected in [
+            ('ValueError', interpreters.InterpreterError),
+            ('MemoryError', MemoryError),
+        ]:
+            with self.subTest(raised=raised):
+                with self.assertRaises(expected):
+                    interp.exec(dedent(f"""
+                        class BrokenError(Exception):
+                            def __str__(self):
+                                raise {raised}
+                        raise BrokenError
+                        """))
 
     @force_not_colorized
     def test_display_preserved_exception(self):

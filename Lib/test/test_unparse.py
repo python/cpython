@@ -216,6 +216,15 @@ class UnparseTestCase(ASTTestCase):
         self.check_ast_roundtrip('t""')
         self.check_ast_roundtrip("t'{(lambda x: x)}'")
         self.check_ast_roundtrip("t'{t'{x}'}'")
+        self.check_ast_roundtrip(
+            r"""t'''{(
+                1,  # Force lexer metadata reconstruction.
+                "\"#")}'''"""
+        )
+        self.check_ast_roundtrip(
+            r'''t"""Value: {value =\
+}"""'''
+        )
 
     def test_tstring_with_nonsensical_str_field(self):
         # `value` suggests that the original code is `t'{test1}`, but `str` suggests otherwise
@@ -880,6 +889,12 @@ class CosmeticTestCase(ASTTestCase):
         self.check_ast_roundtrip("""f"{x:\\\\\\n}" """)
 
         self.check_ast_roundtrip("""f"{x:\\\\\\\\ }" """)
+
+    def test_braces_in_format_spec(self):
+        for prefix in "ft":
+            self.check_ast_roundtrip(prefix + r'"{value:\x7b>3}"')
+            self.check_ast_roundtrip(prefix + r'"{value:\x7d>3}"')
+        self.check_ast_roundtrip(r't"{value:\x7bwidth\x7d}"')
 
     def test_quote_in_format_spec(self):
         self.check_ast_roundtrip("""f"{x:'}" """)

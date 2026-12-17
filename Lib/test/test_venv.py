@@ -283,6 +283,28 @@ class BasicTest(BaseTest):
             self.assertEqual(pathlib.Path(out.strip().decode()),
                              pathlib.Path(expected), prefix)
 
+    # gh-157917: the "\\?\" extended-length prefix must not leak into the prefix
+    @requireVenvCreate
+    @unittest.skipUnless(os.name == 'nt', 'only relevant on Windows')
+    def test_prefixes_extended_length_path(self):
+        """
+        Test that invoking a venv through a "\\?\" extended-length path does
+        not leave that prefix behind in the prefixes.  Windows does not
+        resolve relative components (such as ".." or "/") in such paths, so
+        they break tools that join them onto sysconfig-derived paths.
+        """
+        rmtree(self.env_dir)
+        self.run_with_capture(venv.create, self.env_dir)
+        envpy = os.path.join('\\\\?\\' + self.env_dir, self.bindir, self.exe)
+        for prefix in ('prefix', 'exec_prefix'):
+            with self.subTest(prefix):
+                out, err = check_output(
+                    [envpy, '-c', 'import sys; print(sys.%s)' % prefix],
+                    encoding='utf-8')
+                self.assertFalse(out.strip().startswith('\\\\?\\'), out)
+                self.assertEqual(pathlib.Path(out.strip()),
+                                 pathlib.Path(self.env_dir), prefix)
+
     @requireVenvCreate
     def test_sysconfig(self):
         """
@@ -388,6 +410,27 @@ class BasicTest(BaseTest):
         with patch('os.listxattr') as listxattr_mock:
             venv.create(self.env_dir)
             listxattr_mock.assert_not_called()
+
+    @unittest.skipIf(os.name == 'nt', 'POSIX-specific permission test')
+    def test_install_scripts_honors_umask(self):
+        """
+        gh-127172: Activation scripts must inherit the process umask (and any
+        default ACL) like every other created file, rather than a fixed mode
+        copied from the source template.
+        """
+        old_umask = os.umask(0o002)
+        try:
+            venv.create(self.env_dir, with_pip=False)
+            bindir = os.path.join(self.env_dir, self.bindir)
+            control = os.path.join(bindir, 'control')
+            with open(control, 'w'):
+                pass
+            expected = os.stat(control).st_mode & 0o777
+            for name in ('activate', 'activate.csh', 'activate.fish'):
+                mode = os.stat(os.path.join(bindir, name)).st_mode & 0o777
+                self.assertEqual(mode, expected)
+        finally:
+            os.umask(old_umask)
 
     def test_overwrite_existing(self):
         """
@@ -1009,7 +1052,13 @@ class EnsurePipTest(BaseTest):
 
     def do_test_with_pip(self, system_site_packages):
         rmtree(self.env_dir)
+        os.mkdir(self.env_dir)
+        # Both ensurepip and its pip subprocess run with the venv as cwd.
+        for name in ('ensurepip.py', 'subprocess.py'):
+            pathlib.Path(self.env_dir, name).write_text(
+                'raise AssertionError(__file__)\n', encoding='utf-8')
         with EnvironmentVarGuard() as envvars:
+            envvars["PYTHONSAFEPATH"] = ""
             # pip's cross-version compatibility may trigger deprecation
             # warnings in current versions of Python. Ensure related
             # environment settings don't cause venv to fail.

@@ -286,9 +286,10 @@ same issues as the :meth:`WeakKeyDictionary.keyrefs` method.
    from an object's :meth:`~object.__del__` method or a weak reference's
    callback.
 
-   When the program exits, each remaining live finalizer is called
-   unless its :attr:`atexit` attribute has been set to false.  They
-   are called in reverse order of creation.
+   When the program exits (or more generally, at :term:`interpreter shutdown`),
+   each remaining live finalizer is called unless its :attr:`atexit` attribute
+   has been set to false.
+   They are called in reverse order of creation.
 
    A finalizer will never invoke its callback during the later part of
    the :term:`interpreter shutdown` when module globals are liable to have
@@ -317,9 +318,9 @@ same issues as the :meth:`WeakKeyDictionary.keyrefs` method.
 
    .. attribute:: atexit
 
-      A writable boolean property which by default is true.  When the
-      program exits, it calls all remaining live finalizers for which
-      :attr:`.atexit` is true.  They are called in reverse order of
+      A writable boolean property which by default is true.  At
+      :term:`interpreter shutdown`, all remaining live finalizers for which
+      :attr:`.atexit` is true are called in reverse order of
       creation.
 
    .. note::
@@ -556,11 +557,14 @@ follows::
             self.remove()
 
 Starting with Python 3.4, :meth:`~object.__del__` methods no longer prevent
-reference cycles from being garbage collected, and module globals are
-no longer forced to :const:`None` during :term:`interpreter shutdown`.
-So this code should work without any issues on CPython.
+reference cycles from being garbage collected,
+and most modules are garbage collected during :term:`interpreter shutdown`
+instead of having their globals forced to :const:`None`.
+But globals of modules that are still alive late in the shutdown
+can still be replaced by :const:`None`,
+so a :meth:`!__del__` method called at that time may fail.
 
-However, handling of :meth:`~object.__del__` methods is notoriously implementation
+Moreover, handling of :meth:`~object.__del__` methods is notoriously implementation
 specific, since it depends on internal details of the interpreter's garbage
 collector implementation.
 

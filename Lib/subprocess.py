@@ -143,7 +143,7 @@ class CalledProcessError(SubprocessError):
         self.stderr = stderr
 
     def __str__(self):
-        if self.returncode and self.returncode < 0:
+        if isinstance(self.returncode, int) and self.returncode < 0:
             try:
                 return "Command '%s' died with %r." % (
                         self.cmd, signal.Signals(-self.returncode))
@@ -151,8 +151,8 @@ class CalledProcessError(SubprocessError):
                 return "Command '%s' died with unknown signal %d." % (
                         self.cmd, -self.returncode)
         else:
-            return "Command '%s' returned non-zero exit status %d." % (
-                    self.cmd, self.returncode)
+            return (f"Command '{self.cmd}' returned non-zero "
+                    f"exit status {self.returncode}.")
 
     @property
     def stdout(self):
@@ -1205,11 +1205,15 @@ class Popen:
             if self.stdin:
                 self._stdin_write(input)
             elif self.stdout:
-                stdout = self.stdout.read()
-                self.stdout.close()
+                try:
+                    stdout = self.stdout.read()
+                finally:
+                    self.stdout.close()
             elif self.stderr:
-                stderr = self.stderr.read()
-                self.stderr.close()
+                try:
+                    stderr = self.stderr.read()
+                finally:
+                    self.stderr.close()
             self.wait()
         else:
             if timeout is not None:
@@ -1611,8 +1615,14 @@ class Popen:
 
 
         def _readerthread(self, fh, buffer):
-            buffer.append(fh.read())
-            fh.close()
+            # Failures such as UnicodeDecodeError in text mode have to reach
+            # the calling thread instead of dying with this one, see gh-158006.
+            try:
+                buffer.append(fh.read())
+            except BaseException as exc:
+                buffer.append(exc)
+            finally:
+                fh.close()
 
 
         def _writerthread(self, input):
@@ -1678,7 +1688,19 @@ class Popen:
                 stderr = self._stderr_buff
                 self.stderr.close()
 
+            # Re-raise an exception from a reader thread.  Remove all
+            # exceptions from the buffers to break reference cycles.
+            errors = [buff.pop() for buff in (stdout, stderr)
+                      if buff and isinstance(buff[-1], BaseException)]
+            if errors:
+                try:
+                    raise errors[0]
+                finally:
+                    errors = None
+
             # All data exchanged.  Translate lists into strings.
+            # Keep the output in the buffers, since communicate() can still
+            # time out in wait() and be called again.
             stdout = stdout[0] if stdout else None
             stderr = stderr[0] if stderr else None
 

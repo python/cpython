@@ -126,7 +126,7 @@ check_locale_name_all(const char *locale)
 _locale.setlocale
 
     category: int
-    locale: str(accept={str, NoneType}) = NULL
+    locale: str(accept={str, NoneType}) = None
     /
 
 Activates/queries locale processing.
@@ -134,11 +134,8 @@ Activates/queries locale processing.
 
 static PyObject *
 _locale_setlocale_impl(PyObject *module, int category, const char *locale)
-/*[clinic end generated code: output=a0e777ae5d2ff117 input=dbe18f1d66c57a6a]*/
+/*[clinic end generated code: output=a0e777ae5d2ff117 input=b53449b63407179b]*/
 {
-    char *result;
-    PyObject *result_object;
-
 #if defined(MS_WINDOWS)
     if (category < LC_MIN || category > LC_MAX)
     {
@@ -146,6 +143,7 @@ _locale_setlocale_impl(PyObject *module, int category, const char *locale)
                         "invalid locale category");
         return NULL;
     }
+    wchar_t *wlocale = NULL;
     if (locale) {
         if ((category == LC_ALL
              ? check_locale_name_all(locale)
@@ -157,8 +155,31 @@ _locale_setlocale_impl(PyObject *module, int category, const char *locale)
                 "unsupported locale setting");
             return NULL;
         }
+        /* Use the wide character API.  The locale name is encoded in UTF-8,
+           but the narrow setlocale() would decode it from the ANSI code page,
+           so locale names with non-ASCII characters would be rejected. */
+        PyObject *name = PyUnicode_FromString(locale);
+        if (name == NULL) {
+            return NULL;
+        }
+        wlocale = PyUnicode_AsWideCharString(name, NULL);
+        Py_DECREF(name);
+        if (wlocale == NULL) {
+            return NULL;
+        }
     }
-#endif
+    wchar_t *wresult = _wsetlocale(category, wlocale);
+    PyMem_Free(wlocale);
+    if (wresult == NULL) {
+        PyErr_SetString(get_locale_state(module)->Error,
+                        locale ? "unsupported locale setting"
+                               : "locale query failed");
+        return NULL;
+    }
+    return PyUnicode_FromWideChar(wresult, -1);
+#else
+    char *result;
+    PyObject *result_object;
 
     if (locale) {
         /* set locale */
@@ -183,6 +204,7 @@ _locale_setlocale_impl(PyObject *module, int category, const char *locale)
         result_object = PyUnicode_DecodeLocale(result, NULL);
     }
     return result_object;
+#endif
 }
 
 static int
