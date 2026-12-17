@@ -2795,10 +2795,10 @@ class HandlerTests(unittest.TestCase):
 class FakeGzipResponse:
     # Minimal stand-in for the http.client.HTTPResponse that a response
     # processor sees: headers plus a readable, closable body.
-    def __init__(self, data, headers, code=200):
+    def __init__(self, data, headers):
         self._file = io.BytesIO(data)
         self.headers = headers
-        self.code = code
+        self.code = 200
         self.msg = "OK"
         self.url = "http://example.com/"
         self.closed = False
@@ -2855,9 +2855,12 @@ class HTTPGzipHandlerTests(unittest.TestCase):
 
     def test_response_is_decoded(self):
         h, req = self.opened_request()
-        response = self.make_response(self.gzip_bytes(self.body))
-        with h.http_response(req, response) as result:
-            self.assertEqual(result.read(), self.body)
+        for code in (200, 299):
+            with self.subTest(code=code):
+                response = self.make_response(self.gzip_bytes(self.body))
+                response.code = code
+                with h.http_response(req, response) as result:
+                    self.assertEqual(result.read(), self.body)
 
     def test_response_headers_stripped(self):
         h, req = self.opened_request()

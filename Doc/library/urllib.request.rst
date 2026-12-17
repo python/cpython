@@ -550,9 +550,11 @@ The following classes are provided:
    the handler adds ``Accept-Encoding: gzip``.  If a 2xx response is then
    sent with ``Content-Encoding: gzip``, its body is decoded as it is read and
    the :mailheader:`Content-Encoding` and :mailheader:`Content-Length` headers,
-   which describe the compressed body, are removed.  If the request already
-   carries an :mailheader:`Accept-Encoding` header, the response is returned
-   unchanged, so a caller that asked for compressed data can decode it itself.
+   which describe the compressed body, are removed.  Other responses are not
+   decoded, so the body of an :exc:`~urllib.error.HTTPError` may still be
+   compressed.  If the request already carries an :mailheader:`Accept-Encoding`
+   header, the response is returned unchanged, so a caller that asked for
+   compressed data can decode it itself.
 
    Only ``gzip`` is supported.  The :mod:`zlib` module is required;
    constructing the handler without it raises :exc:`ImportError`.
