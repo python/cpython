@@ -1407,6 +1407,67 @@ class ProcessTestCase(BaseTestCase):
             stdout, stderr = popen.communicate(input='')
             self.assertEqual(stdout, '[{}]'.format(expected))
 
+    def test_communicate_decode_error_in_reader_thread(self):
+        # gh-158006: a decode error raised in a reader thread was lost and
+        # communicate() returned None for that stream.
+        code = r"import sys; sys.stdout.buffer.write(b'ok \xff\n')"
+        args = [sys.executable, '-c', code]
+        for kwargs in ({'stdout': subprocess.PIPE},
+                       {'stdout': subprocess.PIPE, 'timeout': 10},
+                       {'capture_output': True}):
+            with self.subTest(**kwargs):
+                with self.assertRaises(UnicodeDecodeError):
+                    subprocess.run(args, encoding='utf-8', **kwargs)
+
+    def test_communicate_decode_error_closes_pipe(self):
+        # gh-158006: the pipe has to be closed even when reading raises.
+        code = r"import sys; sys.stdout.buffer.write(b'ok \xff\n')"
+        args = [sys.executable, '-c', code]
+        cases = (
+            ({'stdout': subprocess.PIPE}, None),
+            ({'stdout': subprocess.PIPE}, 10),
+            ({'stdout': subprocess.PIPE, 'stderr': subprocess.PIPE}, None),
+        )
+        for kwargs, timeout in cases:
+            with self.subTest(**kwargs, timeout=timeout):
+                with subprocess.Popen(args, encoding='utf-8',
+                                      **kwargs) as popen:
+                    with self.assertRaises(UnicodeDecodeError):
+                        popen.communicate(timeout=timeout)
+                    self.assertTrue(popen.stdout.closed)
+                    if popen.stderr:
+                        self.assertTrue(popen.stderr.closed)
+
+    def test_communicate_decode_error_in_stderr_reader_thread(self):
+        # gh-158006: errors from the stderr reader thread must be re-raised.
+        code = r"import sys; sys.stderr.buffer.write(b'ok \xff\n')"
+        args = [sys.executable, '-c', code]
+        cases = (({'stderr': subprocess.PIPE}, 10),
+                 ({'stdout': subprocess.PIPE,
+                   'stderr': subprocess.PIPE}, None))
+        for kwargs, timeout in cases:
+            with self.subTest(**kwargs, timeout=timeout):
+                with subprocess.Popen(args, encoding='utf-8',
+                                      **kwargs) as popen:
+                    with self.assertRaises(UnicodeDecodeError):
+                        popen.communicate(timeout=timeout)
+                    self.assertTrue(popen.stderr.closed)
+
+    def test_communicate_wait_timeout_keeps_output(self):
+        # gh-158006: the output must not be lost if communicate() times out
+        # in wait() after reading the output and is called again.
+        code = ("import sys; sys.stdout.write('out'); "
+                "sys.stderr.write('err')")
+        with subprocess.Popen([sys.executable, '-c', code],
+                              stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE) as popen:
+            def wait(timeout=None):
+                raise subprocess.TimeoutExpired(popen.args, timeout)
+            with self.assertRaises(subprocess.TimeoutExpired):
+                with support.swap_attr(popen, 'wait', wait):
+                    popen.communicate(timeout=support.SHORT_TIMEOUT)
+            self.assertEqual(popen.communicate(), (b'out', b'err'))
+
     def test_no_leaking(self):
         # Make sure we leak no resources
         if not mswindows:
@@ -2093,6 +2154,28 @@ class POSIXProcessTestCase(BaseTestCase):
     def setUp(self):
         super().setUp()
         self._nonexistent_dir = "/_this/pa.th/does/not/exist"
+
+    @unittest.skipUnless(hasattr(os, 'waitid') and hasattr(os, 'WNOWAIT'),
+                         'need os.waitid() and os.WNOWAIT')
+    def test_poll_during_concurrent_wait(self):
+        # gh-127050: poll() must check the child even if another thread
+        # is blocked in wait().
+        p = subprocess.Popen([sys.executable, "-c",
+                              "import os; os.read(0, 1)"],
+                             stdin=subprocess.PIPE)
+        self.addCleanup(p.stdin.close)
+        t = threading.Thread(target=p.wait)
+        t.start()
+        try:
+            os.write(p.stdin.fileno(), b'A')
+            try:
+                os.waitid(os.P_PID, p.pid, os.WEXITED | os.WNOWAIT)
+            except ChildProcessError:
+                pass  # Already reaped by the other thread.
+            self.assertEqual(p.poll(), 0)
+        finally:
+            t.join()
+        self.assertEqual(p.returncode, 0)
 
     def _get_chdir_exception(self):
         try:
@@ -3917,6 +4000,30 @@ class Win32ProcessTestCase(BaseTestCase):
         self.assertTrue(default.dwFlags & subprocess.STARTF_USESHOWWINDOW)
         self.assertEqual(default.wShowWindow, subprocess.SW_HIDE)
 
+    def test_no_std_handles_in_parent(self):
+        # gh-128424: a process with no standard handles (for example,
+        # pythonw.exe) redirects only some streams of its child.
+        # The child can still write to the other one.
+        for name in 'stdout', 'stderr':
+            with self.subTest(name):
+                grandchild = (f'import sys; sys.{name}.write("spam"); '
+                              f'sys.{name}.flush()')
+                parent = textwrap.dedent(f"""
+                    import subprocess, sys
+                    sys.exit(subprocess.call(
+                        [sys.executable, '-c', {grandchild!r}],
+                        stdin=subprocess.PIPE,
+                        {'stderr' if name == 'stdout' else 'stdout'}=subprocess.PIPE,
+                        creationflags=subprocess.CREATE_NO_WINDOW))
+                """)
+                # Run the parent with no console and no standard handles.
+                startupinfo = subprocess.STARTUPINFO(
+                    dwFlags=subprocess.STARTF_USESTDHANDLES)
+                rc = subprocess.call([sys.executable, '-c', parent],
+                                     startupinfo=startupinfo,
+                                     creationflags=subprocess.DETACHED_PROCESS)
+                self.assertEqual(rc, 0)
+
     # CREATE_NEW_CONSOLE creates a "popup" window.
     @support.requires_resource('gui')
     def test_creationflags(self):
@@ -4449,6 +4556,34 @@ class FastWaitTestCase(BaseTestCase):
                 p.wait(self.WAIT_TIMEOUT)
             self.assertEqual(p.wait(timeout=support.LONG_TIMEOUT), 0)
         self.assertFalse(m.called)
+
+    @unittest.skipIf(mswindows, "requires the POSIX wait implementation")
+    def test_wait_timeout_not_shortened_in_reap_race(self):
+        # gh-162438: fast wait reports exit but waitpid(WNOHANG) returns 0
+        p = subprocess.Popen(ZERO_RETURN_CMD)
+        real_try_wait = p._try_wait
+        now = 0.0
+        ncalls = 0
+
+        def fake_time():
+            return now
+
+        def racy_try_wait(flags):
+            nonlocal ncalls
+            ncalls += 1
+            if ncalls <= 2:
+                return (0, 0)
+            return real_try_wait(flags)
+
+        def exit_reported_late(timeout):
+            nonlocal now
+            now = timeout / 2 + 0.05
+            return True
+
+        with mock.patch.object(subprocess, "_time", fake_time), \
+             mock.patch.object(p, "_wait_pidfd", exit_reported_late), \
+             mock.patch.object(p, "_try_wait", racy_try_wait):
+            self.assertEqual(p.wait(timeout=0.4), 0)
 
     @unittest.skipIf(mswindows, "requires the POSIX wait implementation")
     def test_wait_huge_timeout(self):

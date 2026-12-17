@@ -249,7 +249,7 @@ The following exceptions are raised as appropriate:
       The headers of the proxy's response, as an
       :class:`http.client.HTTPMessage` instance.
 
-   .. versionadded:: next
+   .. versionadded:: 3.16
       Previously, :exc:`OSError` was raised.
 
 
@@ -358,7 +358,7 @@ HTTPConnection Objects
       No attempt is made to determine the Content-Length for file
       objects.
 
-   .. versionchanged:: next
+   .. versionchanged:: 3.16
       The *continue_timeout* parameter was added.
 
       If the headers include ``Expect: 100-Continue`` and *body* is set, the
@@ -369,7 +369,7 @@ HTTPConnection Objects
       *continue_timeout* value must be greater than zero, otherwise
       :exc:`ValueError` is raised.
 
-   .. versionchanged:: next
+   .. versionchanged:: 3.16
       ``QUERY`` was added to the methods that expect a body.
 
 .. method:: HTTPConnection.getresponse(support_continue=False)
@@ -397,7 +397,7 @@ HTTPConnection Objects
       socket. Instead the caller is responsible to call :meth:`close` on the
       existing connection.
 
-   .. versionchanged:: next
+   .. versionchanged:: 3.16
       Added the *support_continue* parameter. (In prior versions
       a ``Continue`` response was always ignored.)
 
@@ -450,7 +450,7 @@ HTTPConnection Objects
       one will be automatically generated and transmitted if not provided in
       the headers argument.
 
-   .. versionchanged:: next
+   .. versionchanged:: 3.16
       :exc:`ProxyTunnelError` is raised if the proxy rejects the CONNECT request.
 
 
@@ -514,7 +514,7 @@ also send your request step by step, by using the four functions below.
    a ``100 Continue`` response before sending the message body,    It must be
    greater than zero, otherwise :exc:`ValueError` is raised.
 
-   .. versionchanged:: next
+   .. versionchanged:: 3.16
       *continue_timeout* parameter was added.
 
 
@@ -556,7 +556,7 @@ also send your request step by step, by using the four functions below.
    .. versionchanged:: 3.6
       Added chunked encoding support and the *encode_chunked* parameter.
 
-   .. versionchanged:: next
+   .. versionchanged:: 3.16
       If an ``Expect: 100-Continue`` header has been sent, the body will not be
       sent until a ``100 Continue`` response is received from the server, or a
       *continue_timeout* has elapsed. If the response code is not 100, the body
