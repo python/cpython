@@ -403,6 +403,13 @@ class ProactorEventLoop(proactor_events.BaseProactorEventLoop):
     # callbacks it triggered have run: a callback which consumes all the
     # pending data is not called again spuriously.
 
+    def _drop_fd_callbacks(self, fd):
+        # Like the selector event loop, where the transport's own reader
+        # replaces the one registered before.
+        state = self._fd_polls.get(fd)
+        if state is not None:
+            self._drop_fd_poll(fd, state)
+
     def _fd_poll_key(self, fileobj):
         try:
             return selectors._fileobj_to_fd(fileobj)

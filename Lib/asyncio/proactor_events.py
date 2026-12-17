@@ -54,8 +54,6 @@ class _ProactorBasePipeTransport(transports._FlowControlMixin,
         super().__init__(extra, loop)
         self._set_extra(sock)
         self._sock = sock
-        if sock is not None:
-            self._loop._transports[sock.fileno()] = self
         self.set_protocol(protocol)
         self._server = server
         self._buffer = None  # None or bytearray.
@@ -67,6 +65,11 @@ class _ProactorBasePipeTransport(transports._FlowControlMixin,
         self._called_connection_lost = False
         self._eof_written = False
         self._empty_waiter = None
+        if sock is not None:
+            # The transport now owns the socket
+            fd = sock.fileno()
+            self._loop._transports[fd] = self
+            self._loop._drop_fd_callbacks(fd)
         if self._server is not None:
             self._server._attach(self)
         self._loop.call_soon(self._protocol.connection_made, self)
@@ -701,6 +704,11 @@ class BaseProactorEventLoop(base_events.BaseEventLoop):
             raise RuntimeError(
                 f'File descriptor {fd!r} is used by transport '
                 f'{transport!r}')
+
+    def _drop_fd_callbacks(self, fd):
+        # A transport was created for fd: drop the reader and writer
+        # callbacks registered for it, as they cannot be removed any more.
+        pass
 
     def _make_socket_transport(self, sock, protocol, waiter=None,
                                extra=None, server=None, context=None):

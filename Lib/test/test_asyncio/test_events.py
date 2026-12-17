@@ -3040,6 +3040,25 @@ class ReaderWriterTestsMixin:
         self.run_briefly()
         self.assertNoFdRegistrations()
 
+    def test_transport_replaces_reader(self):
+        # A reader registered before a transport is created for the socket
+        # is replaced by the transport: it is not called any more, even
+        # while the transport is paused and data is pending.
+        a, b = self.socketpair()
+        calls = []
+        self.loop.add_reader(a, calls.append, None)
+        transport, _ = self.loop.run_until_complete(
+            self.loop.connect_accepted_socket(asyncio.Protocol, a))
+        transport.pause_reading()
+        b.send(b'data')
+        self.run_briefly()
+        self.assertEqual(calls, [])
+
+        transport.close()
+        self.run_briefly()
+        self.assertEqual(calls, [])
+        self.assertNoFdRegistrations()
+
     # The following tests are adapted from GH-141834.
 
     def test_add_reader_invalid_argument(self):
