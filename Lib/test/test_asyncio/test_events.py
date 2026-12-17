@@ -2802,10 +2802,9 @@ class ReaderWriterTestsMixin:
         finally:
             self.loop.set_debug(False)
             self.loop.slow_callback_duration = duration
-        self.assertTrue(
-            any('Executing' in line and 'slow_reader' in line
-                for line in cm.output),
-            cm.output)
+        # One "Executing <Handle ...> took ... seconds" warning per callback
+        self.assertRegex('\n'.join(cm.output),
+                         r'Executing <Handle .*\.slow_reader\(\)')
 
     def test_reader_no_spurious_call_after_draining(self):
         a, b = self.socketpair()
