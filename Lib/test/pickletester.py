@@ -1816,6 +1816,9 @@ class WeakrefTarget:
     # error path must not assume hashable referents.
     __hash__ = None
 
+class WeakrefSubclass(weakref.ref):
+    pass
+
 
 class AbstractPicklingErrorTests:
     # Subclass must define self.dumps, self.pickler.
@@ -1865,6 +1868,25 @@ class AbstractPicklingErrorTests:
         p.dump([obj, wr])
         obj2, wr2 = pickle.loads(f.getvalue())
         self.assertIs(wr2(), obj2)
+
+    def test_proxy_without_strong_ref(self):
+        obj = Object()
+        for proto in protocols:
+            with self.subTest(proto=proto):
+                self.assertRaises(pickle.PicklingError, self.dumps,
+                                  copyreg.Proxy(obj), proto)
+                # Another Proxy is not a strong reference.
+                self.assertRaises(pickle.PicklingError, self.dumps,
+                                  [copyreg.Proxy(obj), copyreg.Proxy(obj)],
+                                  proto)
+
+    def test_weakref_subclass_errors(self):
+        # gh-162644: no infinite recursion with protocols 0 and 1.
+        obj = WeakrefTarget()
+        wr = WeakrefSubclass(obj)
+        for proto in protocols:
+            with self.subTest(proto=proto):
+                self.assertRaises(TypeError, self.dumps, [obj, wr], proto)
 
     def test_bad_reduce_result(self):
         obj = REX([print, ()])
@@ -3638,6 +3660,8 @@ class AbstractPickleTests:
                     self.assertEqual(x.__dict__, y.__dict__, detail)
 
     def test_weakref(self):
+        if self.py_version < (3, 16):
+            self.skipTest('not supported in Python < 3.16')
         obj = WeakrefTarget()
         wr = weakref.ref(obj)
         for proto in protocols:
@@ -3650,6 +3674,8 @@ class AbstractPickleTests:
                 self.assertIs(wr2(), obj2)
 
     def test_weakref_callback(self):
+        if self.py_version < (3, 16):
+            self.skipTest('not supported in Python < 3.16')
         # The callback is not preserved: pickling it strongly would defeat
         # the weak-only detection.
         obj = WeakrefTarget()
@@ -3661,6 +3687,8 @@ class AbstractPickleTests:
                 self.assertIsNone(wr2.__callback__)
 
     def test_dead_weakref(self):
+        if self.py_version < (3, 16):
+            self.skipTest('not supported in Python < 3.16')
         # A dead reference stays dead, and all dead references unpickle as
         # the same object.
         obj = WeakrefTarget()
@@ -3677,6 +3705,23 @@ class AbstractPickleTests:
                 self.assertIs(a, b)
                 support.gc_collect()
                 self.assertIsNone(a())
+
+    def test_proxy(self):
+        # A Proxy is unpickled as the wrapped object.
+        obj = Object()
+        for proto in protocols:
+            with self.subTest(proto=proto):
+                x, y = self.loads(self.dumps([obj, copyreg.Proxy(obj)], proto))
+                self.assertIs(type(x), Object)
+                self.assertIs(y, x)
+                # Identity holds regardless of pickling order.
+                x, y = self.loads(self.dumps([copyreg.Proxy(obj), obj], proto))
+                self.assertIs(type(x), Object)
+                self.assertIs(y, x)
+                # Objects which are not memoized need no strong reference.
+                x = self.loads(self.dumps([copyreg.Proxy(None),
+                                           copyreg.Proxy(42)], proto))
+                self.assertEqual(x, [None, 42])
 
     def test_newobj_overridden_new(self):
         # Test that Python class with C implemented __new__ is pickleable
@@ -5176,6 +5221,26 @@ class AbstractPickleModuleTests:
 
         self.check_dumps_loads_oob_buffers(dumps, loads)
 
+    def test_load_large_from_file_without_readinto(self):
+        # gh-158841: large data is read by chunks of increasing size.
+        class BytesSubclass(bytes):
+            pass
+
+        obj = 'B' * (3 << 20)
+        for proto in range(1, pickle.HIGHEST_PROTOCOL + 1):
+            with self.subTest(proto=proto):
+                data = self.dumps(obj, proto)
+                self.assertEqual(self.load(MinimalIO(data)), obj)
+
+                f = MinimalIO(data)
+                f.read = lambda n, read=f.read: BytesSubclass(read(n))
+                self.assertEqual(self.load(f), obj)
+
+                f = MinimalIO(data)
+                f.read = lambda n, read=f.read: read(n // 2 if n > 1000 else n)
+                with self.assertRaises((pickle.UnpicklingError, EOFError)):
+                    self.load(f)
+
 
 class AbstractPersistentPicklerTests:
 
@@ -5292,6 +5357,22 @@ class AbstractPicklerUnpicklerObjectTests:
 
             self.assertNotEqual(first_pickled, second_pickled)
             self.assertEqual(first_pickled, third_pickled)
+
+    def test_clear_unpickler_memo(self):
+        value = [b'repeated'] * 2
+        data = pickle.dumps(value, protocol=4)
+        unpickler = self.unpickler_class(io.BytesIO(data * 2))
+        self.assertEqual(unpickler.load(), value)
+        unpickler.memo.clear()
+        self.assertEqual(unpickler.load(), value)
+
+    def test_clear_unpickler_memo_sparse(self):
+        # Store None at index 1000, then retrieve it in a second record.
+        unpickler = self.unpickler_class(io.BytesIO(b'Np1000\n.g1000\n.'))
+        self.assertIsNone(unpickler.load())
+        unpickler.memo.clear()
+        with self.assertRaises(pickle.UnpicklingError):
+            unpickler.load()
 
     def test_priming_pickler_memo(self):
         # Verify that we can set the Pickler's memo attribute.
@@ -5552,6 +5633,24 @@ class AbstractHookTests:
                 del f
 
                 self.assertIsNone(wr())
+
+    def test_reducer_override_not_called_for_proxy(self):
+        seen = []
+        class MyPickler(self.pickler_class):
+            def reducer_override(self, obj):
+                seen.append(type(obj))
+                return NotImplemented
+
+        obj = Object()
+        for proto in protocols:
+            with self.subTest(proto=proto):
+                seen.clear()
+                bio = io.BytesIO()
+                MyPickler(bio, proto).dump([obj, copyreg.Proxy(obj)])
+                self.assertIn(Object, seen)
+                self.assertNotIn(copyreg.Proxy, seen)
+                obj2, obj3 = pickle.loads(bio.getvalue())
+                self.assertIs(obj3, obj2)
 
 
 class AbstractDispatchTableTests:

@@ -129,6 +129,10 @@ Initialization and termination
 
    See :func:`setupterm` for a caveat about calling it before this function.
 
+   Some curses libraries, such as some builds of ncurses older than 6.1,
+   support only one screen;
+   with them, creating a second screen raises :exc:`error`.
+
    .. versionadded:: 3.16
 
 .. function:: new_prescr()
@@ -136,6 +140,7 @@ Initialization and termination
    Return a new :ref:`screen <curses-screen-objects>`
    that can be used to call functions that affect global state
    before :func:`initscr` or :func:`newterm` is called.
+   See :func:`newterm` for a limitation of some curses libraries.
 
    Availability: if the underlying curses library provides ``new_prescr()``.
 
@@ -274,9 +279,11 @@ Input options
 
    Used for half-delay mode, which is similar to cbreak mode in that characters
    typed by the user are immediately available to the program. However, after
-   blocking for *tenths* tenths of seconds, raise an exception if nothing has
-   been typed.  The value of *tenths* must be a number between ``1`` and ``255``.  Use
-   :func:`nocbreak` to leave half-delay mode.
+   blocking for *tenths* tenths of seconds, if nothing has been typed,
+   :meth:`~window.getch` returns ``-1``, while :meth:`~window.getkey` and
+   :meth:`~window.get_wch` raise :exc:`curses.error`.
+   The value of *tenths* must be a number between ``1`` and ``255``.
+   Use :func:`nocbreak` to leave half-delay mode.
 
 .. function:: meta(flag)
 
@@ -893,8 +900,10 @@ Querying the terminal
 
 .. function:: termname()
 
-   Return the value of the environment variable :envvar:`TERM`, as a bytes object,
-   truncated to 14 characters.
+   Return the name of the terminal in use, as a bytes object.
+   This is the name passed to :func:`newterm` or
+   :func:`setupterm`, or the value of the :envvar:`TERM` environment variable
+   if none was given.  Some curses libraries truncate it to 14 characters.
 
 .. function:: longname()
 
@@ -1028,9 +1037,14 @@ Terminfo database
    Instantiate the bytes object *str* with the supplied parameters, where *str* should
    be a parameterized byte string obtained from the terminfo database.  For example,
    ``tparm(tigetstr("cup"), 5, 3)`` could result in ``b'\033[6;4H'``, the exact
-   result depending on terminal type.  Up to nine integer parameters may be supplied.
+   result depending on terminal type.  Up to nine parameters may be supplied.
+   They are integers, except in a few cases, such as ``Ms`` of xterm,
+   where they must be bytes objects.
 
    :func:`setupterm` (or :func:`initscr`) must be called first.
+
+   .. versionchanged:: 3.16
+      Added support of bytes parameters.
 
 .. function:: putp(str)
 
@@ -1227,7 +1241,8 @@ Adding and inserting text
    Insert character *ch* with attributes *attr* before the character under the
    cursor, or at ``(y, x)`` if specified.  All characters to the right of the
    cursor are shifted one position right, with the rightmost character on the
-   line being lost.  The cursor position does not change.
+   line being lost.
+   The cursor position does not change (after moving to *y*, *x*, if specified).
 
    .. versionchanged:: 3.16
       Wide and combining characters, and :class:`complexchar` cells, are now
@@ -1251,8 +1266,8 @@ Adding and inserting text
             window.insnstr(y, x, str, n[, attr])
 
    Insert a character string (as many characters as will fit on the line) before
-   the character under the cursor, up to *n* characters.   If *n* is zero or
-   negative, the entire string is inserted. All characters to the right of the
+   the character under the cursor, up to *n* characters.   If *n* is negative,
+   the entire string is inserted. All characters to the right of the
    cursor are shifted right, with the rightmost characters on the line being lost.
    The cursor position does not change (after moving to *y*, *x*, if specified).
 
@@ -1871,8 +1886,9 @@ Output options
 .. method:: window.scroll([lines=1])
 
    Scroll the screen or scrolling region.  Scroll upward by *lines* lines if
-   *lines* is positive, or downward if it is negative.  Scrolling has no effect
-   unless it has been enabled for the window with :meth:`scrollok`.
+   *lines* is positive, or downward if it is negative.
+   Raise :exc:`curses.error` unless scrolling has been enabled for the window
+   with :meth:`scrollok`.
 
 .. method:: window.setscrreg(top, bottom)
 

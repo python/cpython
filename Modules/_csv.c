@@ -132,6 +132,8 @@ typedef struct {
 
     DialectObj *dialect;    /* parsing dialect */
 
+    PyObject *converter;    /* called to convert an unquoted field, or NULL */
+
     PyObject *fields;           /* field list for current record */
     ParserState state;          /* current CSV parse state */
     Py_UCS4 *field;             /* temporary buffer */
@@ -147,6 +149,8 @@ typedef struct {
     PyObject *write;    /* write output lines to this file */
 
     DialectObj *dialect;    /* parsing dialect */
+
+    PyObject *formatter;    /* called to convert a value to a string, or NULL */
 
     Py_UCS4 *rec;            /* buffer for parser.join */
     Py_ssize_t rec_size;        /* size of allocated record */
@@ -457,19 +461,6 @@ Dialect_dealloc(PyObject *self)
     Py_DECREF(tp);
 }
 
-static char *dialect_kws[] = {
-    "dialect",
-    "delimiter",
-    "doublequote",
-    "escapechar",
-    "lineterminator",
-    "quotechar",
-    "quoting",
-    "skipinitialspace",
-    "strict",
-    NULL
-};
-
 static _csvstate *
 _csv_state_from_type(PyTypeObject *type, const char *name)
 {
@@ -486,44 +477,54 @@ _csv_state_from_type(PyTypeObject *type, const char *name)
     return module_state;
 }
 
-static PyObject *
-dialect_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
-{
-    DialectObj *self;
-    PyObject *ret = NULL;
-    PyObject *dialect = NULL;
-    PyObject *delimiter = NULL;
-    PyObject *doublequote = NULL;
-    PyObject *escapechar = NULL;
-    PyObject *lineterminator = NULL;
-    PyObject *quotechar = NULL;
-    PyObject *quoting = NULL;
-    PyObject *skipinitialspace = NULL;
-    PyObject *strict = NULL;
+/*[clinic input]
+@vectorcall
+@classmethod
+_csv.Dialect.__new__ as dialect_new
+    dialect: object = NULL
+    delimiter: object = NULL
+    doublequote: object = NULL
+    escapechar: object = NULL
+    lineterminator: object = NULL
+    quotechar: object = NULL
+    quoting: object = NULL
+    skipinitialspace: object = NULL
+    strict: object = NULL
+[clinic start generated code]*/
 
-    if (!PyArg_ParseTupleAndKeywords(args, kwargs,
-                                     "|OOOOOOOOO", dialect_kws,
-                                     &dialect,
-                                     &delimiter,
-                                     &doublequote,
-                                     &escapechar,
-                                     &lineterminator,
-                                     &quotechar,
-                                     &quoting,
-                                     &skipinitialspace,
-                                     &strict))
-        return NULL;
+static PyObject *
+dialect_new_impl(PyTypeObject *type, PyObject *dialect, PyObject *delimiter,
+                 PyObject *doublequote, PyObject *escapechar,
+                 PyObject *lineterminator, PyObject *quotechar,
+                 PyObject *quoting, PyObject *skipinitialspace,
+                 PyObject *strict)
+/*[clinic end generated code: output=123393bdc71ddaa6 input=469f47d5890022f7]*/
+{
+    DialectObj *self = NULL;
+    PyObject *ret = NULL;
+
+    /* vectorcall passes borrowed references; hold strong references before
+       get_dialect_from_registry() can run arbitrary Python. */
+    Py_XINCREF(delimiter);
+    Py_XINCREF(doublequote);
+    Py_XINCREF(escapechar);
+    Py_XINCREF(lineterminator);
+    Py_XINCREF(quotechar);
+    Py_XINCREF(quoting);
+    Py_XINCREF(skipinitialspace);
+    Py_XINCREF(strict);
 
     _csvstate *module_state = _csv_state_from_type(type, "dialect_new");
     if (module_state == NULL) {
-        return NULL;
+        goto err;
     }
 
     if (dialect != NULL) {
         if (PyUnicode_Check(dialect)) {
             dialect = get_dialect_from_registry(dialect, module_state);
-            if (dialect == NULL)
-                return NULL;
+            if (dialect == NULL) {
+                goto err;
+            }
         }
         else
             Py_INCREF(dialect);
@@ -536,25 +537,17 @@ dialect_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
             quotechar == NULL &&
             quoting == NULL &&
             skipinitialspace == NULL &&
-            strict == NULL)
-            return dialect;
+            strict == NULL) {
+            ret = Py_NewRef(dialect);
+            goto err;
+        }
     }
 
     self = (DialectObj *)type->tp_alloc(type, 0);
     if (self == NULL) {
-        Py_CLEAR(dialect);
-        return NULL;
+        goto err;
     }
     self->lineterminator = NULL;
-
-    Py_XINCREF(delimiter);
-    Py_XINCREF(doublequote);
-    Py_XINCREF(escapechar);
-    Py_XINCREF(lineterminator);
-    Py_XINCREF(quotechar);
-    Py_XINCREF(quoting);
-    Py_XINCREF(skipinitialspace);
-    Py_XINCREF(strict);
     if (dialect != NULL) {
 #define DIALECT_GETATTR(v, n)                                               \
         do {                                                                \
@@ -676,13 +669,10 @@ static PyObject *
 _csv_Dialect___replace___impl(DialectObj *self, PyObject *changes)
 /*[clinic end generated code: output=8f692c2c63a61b50 input=154beb565fbabd4c]*/
 {
-    PyObject *newargs = PyTuple_Pack(1, self);
-    if (newargs == NULL) {
-        return NULL;
-    }
-    PyObject *result = dialect_new(Py_TYPE(self), newargs, changes);
-    Py_DECREF(newargs);
-    return result;
+    PyObject *const args[1] = {(PyObject *)self};
+    return dialect_new_helper(Py_TYPE(self), args, 1,
+                              changes ? PyDict_GET_SIZE(changes) : 0,
+                              changes, NULL);
 }
 
 static struct PyMethodDef dialect_methods[] = {
@@ -719,6 +709,7 @@ static PyType_Slot Dialect_Type_slots[] = {
     {Py_tp_members, Dialect_memberlist},
     {Py_tp_getset, Dialect_getsetlist},
     {Py_tp_new, dialect_new},
+    {Py_tp_vectorcall, dialect_vectorcall},
     {Py_tp_methods, dialect_methods},
     {Py_tp_dealloc, Dialect_dealloc},
     {Py_tp_clear, Dialect_clear},
@@ -751,6 +742,40 @@ _call_dialect(_csvstate *module_state, PyObject *dialect_inst, PyObject *kwargs)
     }
 }
 
+/* Pop the callable *name* out of *kwargs, replacing it with a copy.
+   *result is set to NULL if it is not given or is None. */
+static int
+pop_callable_kwarg(const char *name, PyObject **kwargs, PyObject **result)
+{
+    PyObject *value;
+    *result = NULL;
+    if (*kwargs == NULL) {
+        return 0;
+    }
+    int rc = PyDict_GetItemStringRef(*kwargs, name, &value);
+    if (rc <= 0) {  /* not found or error */
+        return rc;
+    }
+    if (value == Py_None) {
+        Py_CLEAR(value);
+    }
+    else if (!PyCallable_Check(value)) {
+        PyErr_Format(PyExc_TypeError,
+                     "\"%s\" must be callable or None, not %T", name, value);
+        Py_DECREF(value);
+        return -1;
+    }
+    PyObject *copy = PyDict_Copy(*kwargs);
+    if (copy == NULL || PyDict_DelItemString(copy, name) < 0) {
+        Py_XDECREF(copy);
+        Py_XDECREF(value);
+        return -1;
+    }
+    *kwargs = copy;
+    *result = value;
+    return 0;
+}
+
 /*
  * READER
  */
@@ -776,7 +801,14 @@ parse_save_field(ReaderObj *self)
             self->field_len != 0 &&
             (quoting == QUOTE_NONNUMERIC || quoting == QUOTE_STRINGS))
         {
-            PyObject *tmp = PyNumber_Float(field);
+            PyObject *tmp;
+            if (self->converter != NULL) {
+                tmp = PyObject_CallFunction(self->converter, "nO",
+                                            PyList_GET_SIZE(self->fields), field);
+            }
+            else {
+                tmp = PyNumber_Float(field);
+            }
             Py_DECREF(field);
             if (tmp == NULL) {
                 return -1;
@@ -1119,6 +1151,7 @@ Reader_traverse(PyObject *op, visitproc visit, void *arg)
 {
     ReaderObj *self = _ReaderObj_CAST(op);
     Py_VISIT(self->dialect);
+    Py_VISIT(self->converter);
     Py_VISIT(self->input_iter);
     Py_VISIT(self->fields);
     Py_VISIT(Py_TYPE(self));
@@ -1130,6 +1163,7 @@ Reader_clear(PyObject *op)
 {
     ReaderObj *self = _ReaderObj_CAST(op);
     Py_CLEAR(self->dialect);
+    Py_CLEAR(self->converter);
     Py_CLEAR(self->input_iter);
     Py_CLEAR(self->fields);
     return 0;
@@ -1211,6 +1245,7 @@ _csv_reader_impl(PyObject *module, PyObject *iterable, PyObject *dialect,
         return NULL;
 
     self->dialect = NULL;
+    self->converter = NULL;
     self->fields = NULL;
     self->input_iter = NULL;
     self->field = NULL;
@@ -1227,8 +1262,16 @@ _csv_reader_impl(PyObject *module, PyObject *iterable, PyObject *dialect,
         Py_DECREF(self);
         return NULL;
     }
+    PyObject *kwargs = fmtparams;
+    if (pop_callable_kwarg("converter", &kwargs, &self->converter) < 0) {
+        Py_DECREF(self);
+        return NULL;
+    }
     self->dialect = (DialectObj *)_call_dialect(module_state, dialect,
-                                                fmtparams);
+                                                kwargs);
+    if (kwargs != fmtparams) {
+        Py_DECREF(kwargs);
+    }
     if (self->dialect == NULL) {
         Py_DECREF(self);
         return NULL;
@@ -1448,6 +1491,7 @@ csv_writerow_lock_held(PyObject *op, PyObject *seq)
     /* Join all fields in internal buffer.
      */
     join_reset(self);
+    Py_ssize_t field_index = 0;
     while ((field = PyIter_Next(iter))) {
         int append_ok;
         int quoted;
@@ -1482,7 +1526,18 @@ csv_writerow_lock_held(PyObject *op, PyObject *seq)
         else {
             PyObject *str;
 
-            str = PyObject_Str(field);
+            if (self->formatter != NULL) {
+                str = PyObject_CallFunction(self->formatter, "nO",
+                                            field_index, field);
+                if (str != NULL && !PyUnicode_Check(str)) {
+                    PyErr_Format(PyExc_TypeError,
+                                 "formatter must return a string, not %T", str);
+                    Py_CLEAR(str);
+                }
+            }
+            else {
+                str = PyObject_Str(field);
+            }
             Py_DECREF(field);
             if (str == NULL) {
                 Py_DECREF(iter);
@@ -1495,6 +1550,7 @@ csv_writerow_lock_held(PyObject *op, PyObject *seq)
             Py_DECREF(iter);
             return NULL;
         }
+        field_index++;
     }
     Py_DECREF(iter);
     if (PyErr_Occurred())
@@ -1600,6 +1656,7 @@ Writer_traverse(PyObject *op, visitproc visit, void *arg)
 {
     WriterObj *self = _WriterObj_CAST(op);
     Py_VISIT(self->dialect);
+    Py_VISIT(self->formatter);
     Py_VISIT(self->write);
     Py_VISIT(self->error_obj);
     Py_VISIT(Py_TYPE(self));
@@ -1611,6 +1668,7 @@ Writer_clear(PyObject *op)
 {
     WriterObj *self = _WriterObj_CAST(op);
     Py_CLEAR(self->dialect);
+    Py_CLEAR(self->formatter);
     Py_CLEAR(self->write);
     Py_CLEAR(self->error_obj);
     return 0;
@@ -1685,6 +1743,7 @@ _csv_writer_impl(PyObject *module, PyObject *output_file, PyObject *dialect,
 
     self->dialect = NULL;
     self->write = NULL;
+    self->formatter = NULL;
 
     self->rec = NULL;
     self->rec_size = 0;
@@ -1705,8 +1764,16 @@ _csv_writer_impl(PyObject *module, PyObject *output_file, PyObject *dialect,
         Py_DECREF(self);
         return NULL;
     }
+    PyObject *kwargs = fmtparams;
+    if (pop_callable_kwarg("formatter", &kwargs, &self->formatter) < 0) {
+        Py_DECREF(self);
+        return NULL;
+    }
     self->dialect = (DialectObj *)_call_dialect(module_state, dialect,
-                                                fmtparams);
+                                                kwargs);
+    if (kwargs != fmtparams) {
+        Py_DECREF(kwargs);
+    }
     if (self->dialect == NULL) {
         Py_DECREF(self);
         return NULL;
