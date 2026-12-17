@@ -513,7 +513,10 @@ functions.
    standard output and standard error file handles, respectively.  Valid values
    are ``None``, :data:`PIPE`, :data:`DEVNULL`, an existing file descriptor (a
    positive integer), and an existing :term:`file object` with a valid file
-   descriptor.  With the default settings of ``None``, no redirection will
+   descriptor.
+   The child process uses only the file descriptor,
+   bypassing the buffering, encoding or compression of the file object.
+   With the default settings of ``None``, no redirection will
    occur.  :data:`PIPE` indicates that a new pipe to the child should be
    created.  :data:`DEVNULL` indicates that the special file :data:`os.devnull`
    will be used.  Additionally, *stderr* can be :data:`STDOUT`, which indicates
