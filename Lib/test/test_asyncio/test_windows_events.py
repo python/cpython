@@ -689,51 +689,54 @@ class ProactorReadinessTests(WindowsEventsTestCase):
             self.loop.add_reader(fd, calls.append, None)
         self.assertEqual(self.loop._fd_polls, {})
 
-    def test_handle_reused_before_close_is_processed(self):
-        # A socket is closed without removing its reader, and a new socket
-        # gets the same handle before AFD_POLL_LOCAL_CLOSE is processed.  A
-        # reader added for the new socket must poll the new socket.
+    def test_adding_callback_submits_new_poll(self):
+        # Adding a callback always submits a new poll, for the file object
+        # it was given: if the registered socket was closed without removing
+        # its callbacks, the handle may already belong to a new socket, before
+        # AFD_POLL_LOCAL_CLOSE is processed.  Removing one keeps the poll.
         a, b = socket.socketpair()
+        self.addCleanup(a.close)
         self.addCleanup(b.close)
         fd = a.fileno()
         errors = []
         self.loop.set_exception_handler(
             lambda loop, context: errors.append(context))
-        self.loop.add_reader(a, lambda: None)
-        test_utils.run_briefly(self.loop)
-        a.close()
-
-        # Windows usually gives a freed handle value to the next socket
-        new = peer = None
-        for _ in range(16):
-            c, d = socket.socketpair()
-            self.addCleanup(c.close)
-            self.addCleanup(d.close)
-            if c.fileno() == fd:
-                new, peer = c, d
-                break
-            if d.fileno() == fd:
-                new, peer = d, c
-                break
-        self.assertIsNotNone(new, 'the socket handle was not reused')
-        new.setblocking(False)
-
         received = []
 
         def reader():
             try:
-                received.append(new.recv(100))
+                received.append(a.recv(100))
             except BlockingIOError:
                 pass
 
-        self.loop.add_reader(new, reader)
-        for _ in range(10):
-            test_utils.run_briefly(self.loop)
-        peer.send(b'data')
+        self.fill_send_buffer(a)  # so that a is not writable
+        self.loop.add_reader(a, reader)
+        test_utils.run_briefly(self.loop)
+        state = self.loop._fd_polls[fd]
+        first = state.future
+        self.assertIsNotNone(first)
+
+        # The same interest, given by another file object for the handle
+        self.loop.add_reader(fd, reader)
+        self.assertIs(self.loop._fd_polls[fd], state)
+        self.assertIs(state.fileobj, fd)
+        second = state.future
+        self.assertIsNotNone(second)
+        self.assertIsNot(second, first)
+        self.assertTrue(first.cancelled())
+
+        # The poll in flight is kept when the interest narrows
+        self.loop.add_writer(fd, lambda: None)
+        third = state.future
+        self.assertIsNot(third, second)
+        self.assertTrue(self.loop.remove_writer(fd))
+        self.assertIs(state.future, third)
+
+        b.send(b'data')
         test_utils.run_until(self.loop, lambda: received)
         self.assertEqual(received, [b'data'])
         self.assertEqual(errors, [])
-        self.assertTrue(self.loop.remove_reader(new))
+        self.assertTrue(self.loop.remove_reader(fd))
         self.assertEqual(self.loop._fd_polls, {})
 
     def test_afd_handle_pool(self):
