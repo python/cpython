@@ -5,7 +5,7 @@ preserve
 #if defined(Py_BUILD_CORE) && !defined(Py_BUILD_CORE_MODULE)
 #  include "pycore_gc.h"          // PyGC_Head
 #endif
-#include "pycore_abstract.h"      // _PyNumber_Index()
+#include "pycore_abstract.h"      // _Py_convert_optional_to_ssize_t()
 #include "pycore_critical_section.h"// Py_BEGIN_CRITICAL_SECTION()
 #include "pycore_long.h"          // _PyLong_UnsignedShort_Converter()
 #include "pycore_modsupport.h"    // _PyArg_CheckPositional()
@@ -1229,32 +1229,16 @@ py_ssize_t_converter(PyObject *module, PyObject *const *args, Py_ssize_t nargs)
     if (nargs < 1) {
         goto skip_optional;
     }
-    {
-        Py_ssize_t ival = -1;
-        PyObject *iobj = _PyNumber_Index(args[0]);
-        if (iobj != NULL) {
-            ival = PyLong_AsSsize_t(iobj);
-            Py_DECREF(iobj);
-        }
-        if (ival == -1 && PyErr_Occurred()) {
-            goto exit;
-        }
-        a = ival;
+    a = PyNumber_AsSsize_t(args[0], PyExc_OverflowError);
+    if (a == -1 && PyErr_Occurred()) {
+        goto exit;
     }
     if (nargs < 2) {
         goto skip_optional;
     }
-    {
-        Py_ssize_t ival = -1;
-        PyObject *iobj = _PyNumber_Index(args[1]);
-        if (iobj != NULL) {
-            ival = PyLong_AsSsize_t(iobj);
-            Py_DECREF(iobj);
-        }
-        if (ival == -1 && PyErr_Occurred()) {
-            goto exit;
-        }
-        b = ival;
+    b = PyNumber_AsSsize_t(args[1], PyExc_OverflowError);
+    if (b == -1 && PyErr_Occurred()) {
+        goto exit;
     }
     if (nargs < 3) {
         goto skip_optional;
@@ -1265,23 +1249,15 @@ py_ssize_t_converter(PyObject *module, PyObject *const *args, Py_ssize_t nargs)
     if (nargs < 4) {
         goto skip_optional;
     }
-    {
-        Py_ssize_t ival = -1;
-        PyObject *iobj = _PyNumber_Index(args[3]);
-        if (iobj != NULL) {
-            ival = PyLong_AsSsize_t(iobj);
-            Py_DECREF(iobj);
-        }
-        if (ival == -1 && PyErr_Occurred()) {
-            goto exit;
-        }
-        d = ival;
+    d = PyNumber_AsSsize_t(args[3], PyExc_OverflowError);
+    if (d == -1 && PyErr_Occurred()) {
+        goto exit;
+    }
         if (d < 0) {
             PyErr_SetString(PyExc_ValueError,
                             "d cannot be negative");
             goto exit;
         }
-    }
     if (nargs < 5) {
         goto skip_optional;
     }
@@ -1291,23 +1267,15 @@ py_ssize_t_converter(PyObject *module, PyObject *const *args, Py_ssize_t nargs)
     if (nargs < 6) {
         goto skip_optional;
     }
-    {
-        Py_ssize_t ival = -1;
-        PyObject *iobj = _PyNumber_Index(args[5]);
-        if (iobj != NULL) {
-            ival = PyLong_AsSsize_t(iobj);
-            Py_DECREF(iobj);
-        }
-        if (ival == -1 && PyErr_Occurred()) {
-            goto exit;
-        }
-        f = ival;
+    f = PyNumber_AsSsize_t(args[5], PyExc_OverflowError);
+    if (f == -1 && PyErr_Occurred()) {
+        goto exit;
+    }
         if (f < 0) {
             PyErr_SetString(PyExc_ValueError,
                             "f cannot be negative");
             goto exit;
         }
-    }
     if (nargs < 7) {
         goto skip_optional;
     }
@@ -4578,11 +4546,8 @@ _testclinic_TestClass_varpos_no_fastcall(PyObject *type, PyObject *args)
     PyObject *return_value = NULL;
     PyObject *__clinic_args = NULL;
 
-    __clinic_args = Py_NewRef(args);
+    __clinic_args = args;
     return_value = _testclinic_TestClass_varpos_no_fastcall_impl((PyTypeObject *)type, __clinic_args);
-
-    /* Cleanup for args */
-    Py_XDECREF(__clinic_args);
 
     return return_value;
 }
@@ -4953,19 +4918,18 @@ vc_plain_new_helper(PyTypeObject *type, PyObject *const *args,
     };
     #undef KWTUPLE
     PyObject *argsbuf[1];
-    PyObject * const *fastargs;
     Py_ssize_t noptargs = nargs + nkw - 0;
     PyObject *a = Py_None;
 
-    fastargs = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
+    args = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
             /*minpos*/ 0, /*maxpos*/ 1, /*minkw*/ 0, /*varpos*/ 0, argsbuf);
-    if (!fastargs) {
+    if (!args) {
         goto exit;
     }
     if (!noptargs) {
         goto skip_optional_pos;
     }
-    a = fastargs[0];
+    a = args[0];
 skip_optional_pos:
     return_value = vc_plain_new_impl(type, a);
 
@@ -5045,21 +5009,20 @@ vc_posorkw_init_helper(PyObject *self, PyObject *const *args,
     };
     #undef KWTUPLE
     PyObject *argsbuf[2];
-    PyObject * const *fastargs;
     Py_ssize_t noptargs = nargs + nkw - 1;
     PyObject *a;
     PyObject *b = Py_None;
 
-    fastargs = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
+    args = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
             /*minpos*/ 1, /*maxpos*/ 2, /*minkw*/ 0, /*varpos*/ 0, argsbuf);
-    if (!fastargs) {
+    if (!args) {
         goto exit;
     }
-    a = fastargs[0];
+    a = args[0];
     if (!noptargs) {
         goto skip_optional_pos;
     }
-    b = fastargs[1];
+    b = args[1];
 skip_optional_pos:
     Py_BEGIN_CRITICAL_SECTION(self);
     return_value = vc_posorkw_init_impl(self, a, b);
@@ -5168,21 +5131,20 @@ vc_base_new_helper(PyTypeObject *type, PyObject *const *args,
     };
     #undef KWTUPLE
     PyObject *argsbuf[2];
-    PyObject * const *fastargs;
     Py_ssize_t noptargs = nargs + nkw - 1;
     PyObject *a;
     PyObject *b = Py_None;
 
-    fastargs = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
+    args = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
             /*minpos*/ 1, /*maxpos*/ 2, /*minkw*/ 0, /*varpos*/ 0, argsbuf);
-    if (!fastargs) {
+    if (!args) {
         goto exit;
     }
-    a = fastargs[0];
+    a = args[0];
     if (!noptargs) {
         goto skip_optional_pos;
     }
-    b = fastargs[1];
+    b = args[1];
 skip_optional_pos:
     return_value = vc_base_new_impl(type, a, b);
 
@@ -5264,21 +5226,20 @@ vc_kwonly_new_helper(PyTypeObject *type, PyObject *const *args,
     };
     #undef KWTUPLE
     PyObject *argsbuf[2];
-    PyObject * const *fastargs;
     Py_ssize_t noptargs = nargs + nkw - 1;
     PyObject *a;
     PyObject *b = Py_None;
 
-    fastargs = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
+    args = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
             /*minpos*/ 1, /*maxpos*/ 1, /*minkw*/ 0, /*varpos*/ 0, argsbuf);
-    if (!fastargs) {
+    if (!args) {
         goto exit;
     }
-    a = fastargs[0];
+    a = args[0];
     if (!noptargs) {
         goto skip_optional_kwonly;
     }
-    b = fastargs[1];
+    b = args[1];
 skip_optional_kwonly:
     return_value = vc_kwonly_new_impl(type, a, b);
 
@@ -5378,4 +5339,4 @@ exit:
 
     return return_value;
 }
-/*[clinic end generated code: output=2e36c6f796a4ca09 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=74c036dd10289778 input=a9049054013a1b77]*/

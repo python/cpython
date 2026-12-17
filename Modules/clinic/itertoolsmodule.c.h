@@ -6,7 +6,6 @@ preserve
 #  include "pycore_gc.h"          // PyGC_Head
 #  include "pycore_runtime.h"     // _Py_ID()
 #endif
-#include "pycore_abstract.h"      // _PyNumber_Index()
 #include "pycore_critical_section.h"// Py_BEGIN_CRITICAL_SECTION()
 #include "pycore_modsupport.h"    // _PyArg_UnpackKeywords()
 
@@ -68,34 +67,25 @@ batched_new_helper(PyTypeObject *type, PyObject *const *args,
     };
     #undef KWTUPLE
     PyObject *argsbuf[3];
-    PyObject * const *fastargs;
     Py_ssize_t noptargs = nargs + nkw - 2;
     PyObject *iterable;
     Py_ssize_t n;
     int strict = 0;
 
-    fastargs = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
+    args = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
             /*minpos*/ 2, /*maxpos*/ 2, /*minkw*/ 0, /*varpos*/ 0, argsbuf);
-    if (!fastargs) {
+    if (!args) {
         goto exit;
     }
-    iterable = fastargs[0];
-    {
-        Py_ssize_t ival = -1;
-        PyObject *iobj = _PyNumber_Index(fastargs[1]);
-        if (iobj != NULL) {
-            ival = PyLong_AsSsize_t(iobj);
-            Py_DECREF(iobj);
-        }
-        if (ival == -1 && PyErr_Occurred()) {
-            goto exit;
-        }
-        n = ival;
+    iterable = args[0];
+    n = PyNumber_AsSsize_t(args[1], PyExc_OverflowError);
+    if (n == -1 && PyErr_Occurred()) {
+        goto exit;
     }
     if (!noptargs) {
         goto skip_optional_kwonly;
     }
-    strict = PyObject_IsTrue(fastargs[2]);
+    strict = PyObject_IsTrue(args[2]);
     if (strict < 0) {
         goto exit;
     }
@@ -236,21 +226,20 @@ itertools_groupby_helper(PyTypeObject *type, PyObject *const *args,
     };
     #undef KWTUPLE
     PyObject *argsbuf[2];
-    PyObject * const *fastargs;
     Py_ssize_t noptargs = nargs + nkw - 1;
     PyObject *it;
     PyObject *keyfunc = Py_None;
 
-    fastargs = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
+    args = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
             /*minpos*/ 1, /*maxpos*/ 2, /*minkw*/ 0, /*varpos*/ 0, argsbuf);
-    if (!fastargs) {
+    if (!args) {
         goto exit;
     }
-    it = fastargs[0];
+    it = args[0];
     if (!noptargs) {
         goto skip_optional_pos;
     }
-    keyfunc = fastargs[1];
+    keyfunc = args[1];
 skip_optional_pos:
     return_value = itertools_groupby_impl(type, it, keyfunc);
 
@@ -455,23 +444,15 @@ itertools_tee(PyObject *module, PyObject *const *args, Py_ssize_t nargs)
     if (nargs < 2) {
         goto skip_optional;
     }
-    {
-        Py_ssize_t ival = -1;
-        PyObject *iobj = _PyNumber_Index(args[1]);
-        if (iobj != NULL) {
-            ival = PyLong_AsSsize_t(iobj);
-            Py_DECREF(iobj);
-        }
-        if (ival == -1 && PyErr_Occurred()) {
-            goto exit;
-        }
-        n = ival;
+    n = PyNumber_AsSsize_t(args[1], PyExc_OverflowError);
+    if (n == -1 && PyErr_Occurred()) {
+        goto exit;
+    }
         if (n < 0) {
             PyErr_SetString(PyExc_ValueError,
                             "n cannot be negative");
             goto exit;
         }
-    }
 skip_optional:
     return_value = itertools_tee_impl(module, iterable, n);
 
@@ -810,33 +791,24 @@ itertools_combinations_helper(PyTypeObject *type, PyObject *const *args,
     };
     #undef KWTUPLE
     PyObject *argsbuf[2];
-    PyObject * const *fastargs;
     PyObject *iterable;
     Py_ssize_t r;
 
-    fastargs = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
+    args = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
             /*minpos*/ 2, /*maxpos*/ 2, /*minkw*/ 0, /*varpos*/ 0, argsbuf);
-    if (!fastargs) {
+    if (!args) {
         goto exit;
     }
-    iterable = fastargs[0];
-    {
-        Py_ssize_t ival = -1;
-        PyObject *iobj = _PyNumber_Index(fastargs[1]);
-        if (iobj != NULL) {
-            ival = PyLong_AsSsize_t(iobj);
-            Py_DECREF(iobj);
-        }
-        if (ival == -1 && PyErr_Occurred()) {
-            goto exit;
-        }
-        r = ival;
+    iterable = args[0];
+    r = PyNumber_AsSsize_t(args[1], PyExc_OverflowError);
+    if (r == -1 && PyErr_Occurred()) {
+        goto exit;
+    }
         if (r < 0) {
             PyErr_SetString(PyExc_ValueError,
                             "r cannot be negative");
             goto exit;
         }
-    }
     return_value = itertools_combinations_impl(type, iterable, r);
 
 exit:
@@ -871,23 +843,15 @@ itertools_combinations_vectorcall(PyObject *type, PyObject *const *args,
             NULL, kwnames);
     }
     iterable = args[0];
-    {
-        Py_ssize_t ival = -1;
-        PyObject *iobj = _PyNumber_Index(args[1]);
-        if (iobj != NULL) {
-            ival = PyLong_AsSsize_t(iobj);
-            Py_DECREF(iobj);
-        }
-        if (ival == -1 && PyErr_Occurred()) {
-            goto exit;
-        }
-        r = ival;
+    r = PyNumber_AsSsize_t(args[1], PyExc_OverflowError);
+    if (r == -1 && PyErr_Occurred()) {
+        goto exit;
+    }
         if (r < 0) {
             PyErr_SetString(PyExc_ValueError,
                             "r cannot be negative");
             goto exit;
         }
-    }
     return_value = itertools_combinations_impl(_PyType_CAST(type), iterable, r);
 
 exit:
@@ -955,33 +919,24 @@ itertools_combinations_with_replacement_helper(PyTypeObject *type, PyObject *con
     };
     #undef KWTUPLE
     PyObject *argsbuf[2];
-    PyObject * const *fastargs;
     PyObject *iterable;
     Py_ssize_t r;
 
-    fastargs = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
+    args = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
             /*minpos*/ 2, /*maxpos*/ 2, /*minkw*/ 0, /*varpos*/ 0, argsbuf);
-    if (!fastargs) {
+    if (!args) {
         goto exit;
     }
-    iterable = fastargs[0];
-    {
-        Py_ssize_t ival = -1;
-        PyObject *iobj = _PyNumber_Index(fastargs[1]);
-        if (iobj != NULL) {
-            ival = PyLong_AsSsize_t(iobj);
-            Py_DECREF(iobj);
-        }
-        if (ival == -1 && PyErr_Occurred()) {
-            goto exit;
-        }
-        r = ival;
+    iterable = args[0];
+    r = PyNumber_AsSsize_t(args[1], PyExc_OverflowError);
+    if (r == -1 && PyErr_Occurred()) {
+        goto exit;
+    }
         if (r < 0) {
             PyErr_SetString(PyExc_ValueError,
                             "r cannot be negative");
             goto exit;
         }
-    }
     return_value = itertools_combinations_with_replacement_impl(type, iterable, r);
 
 exit:
@@ -1016,23 +971,15 @@ itertools_combinations_with_replacement_vectorcall(PyObject *type, PyObject *con
             NULL, kwnames);
     }
     iterable = args[0];
-    {
-        Py_ssize_t ival = -1;
-        PyObject *iobj = _PyNumber_Index(args[1]);
-        if (iobj != NULL) {
-            ival = PyLong_AsSsize_t(iobj);
-            Py_DECREF(iobj);
-        }
-        if (ival == -1 && PyErr_Occurred()) {
-            goto exit;
-        }
-        r = ival;
+    r = PyNumber_AsSsize_t(args[1], PyExc_OverflowError);
+    if (r == -1 && PyErr_Occurred()) {
+        goto exit;
+    }
         if (r < 0) {
             PyErr_SetString(PyExc_ValueError,
                             "r cannot be negative");
             goto exit;
         }
-    }
     return_value = itertools_combinations_with_replacement_impl(_PyType_CAST(type), iterable, r);
 
 exit:
@@ -1099,21 +1046,20 @@ itertools_permutations_helper(PyTypeObject *type, PyObject *const *args,
     };
     #undef KWTUPLE
     PyObject *argsbuf[2];
-    PyObject * const *fastargs;
     Py_ssize_t noptargs = nargs + nkw - 1;
     PyObject *iterable;
     PyObject *robj = Py_None;
 
-    fastargs = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
+    args = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
             /*minpos*/ 1, /*maxpos*/ 2, /*minkw*/ 0, /*varpos*/ 0, argsbuf);
-    if (!fastargs) {
+    if (!args) {
         goto exit;
     }
-    iterable = fastargs[0];
+    iterable = args[0];
     if (!noptargs) {
         goto skip_optional_pos;
     }
-    robj = fastargs[1];
+    robj = args[1];
 skip_optional_pos:
     return_value = itertools_permutations_impl(type, iterable, robj);
 
@@ -1217,23 +1163,22 @@ itertools_accumulate_helper(PyTypeObject *type, PyObject *const *args,
     };
     #undef KWTUPLE
     PyObject *argsbuf[3];
-    PyObject * const *fastargs;
     Py_ssize_t noptargs = nargs + nkw - 1;
     PyObject *iterable;
     PyObject *binop = Py_None;
     PyObject *initial = Py_None;
 
-    fastargs = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
+    args = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
             /*minpos*/ 1, /*maxpos*/ 2, /*minkw*/ 0, /*varpos*/ 0, argsbuf);
-    if (!fastargs) {
+    if (!args) {
         goto exit;
     }
-    iterable = fastargs[0];
+    iterable = args[0];
     if (!noptargs) {
         goto skip_optional_pos;
     }
-    if (fastargs[1]) {
-        binop = fastargs[1];
+    if (args[1]) {
+        binop = args[1];
         if (!--noptargs) {
             goto skip_optional_pos;
         }
@@ -1242,7 +1187,7 @@ skip_optional_pos:
     if (!noptargs) {
         goto skip_optional_kwonly;
     }
-    initial = fastargs[2];
+    initial = args[2];
 skip_optional_kwonly:
     return_value = itertools_accumulate_impl(type, iterable, binop, initial);
 
@@ -1334,17 +1279,16 @@ itertools_compress_helper(PyTypeObject *type, PyObject *const *args,
     };
     #undef KWTUPLE
     PyObject *argsbuf[2];
-    PyObject * const *fastargs;
     PyObject *seq1;
     PyObject *seq2;
 
-    fastargs = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
+    args = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
             /*minpos*/ 2, /*maxpos*/ 2, /*minkw*/ 0, /*varpos*/ 0, argsbuf);
-    if (!fastargs) {
+    if (!args) {
         goto exit;
     }
-    seq1 = fastargs[0];
-    seq2 = fastargs[1];
+    seq1 = args[0];
+    seq2 = args[1];
     return_value = itertools_compress_impl(type, seq1, seq2);
 
 exit:
@@ -1496,26 +1440,25 @@ itertools_count_helper(PyTypeObject *type, PyObject *const *args,
     };
     #undef KWTUPLE
     PyObject *argsbuf[2];
-    PyObject * const *fastargs;
     Py_ssize_t noptargs = nargs + nkw - 0;
     PyObject *long_cnt = NULL;
     PyObject *long_step = NULL;
 
-    fastargs = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
+    args = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
             /*minpos*/ 0, /*maxpos*/ 2, /*minkw*/ 0, /*varpos*/ 0, argsbuf);
-    if (!fastargs) {
+    if (!args) {
         goto exit;
     }
     if (!noptargs) {
         goto skip_optional_pos;
     }
-    if (fastargs[0]) {
-        long_cnt = fastargs[0];
+    if (args[0]) {
+        long_cnt = args[0];
         if (!--noptargs) {
             goto skip_optional_pos;
         }
     }
-    long_step = fastargs[1];
+    long_step = args[1];
 skip_optional_pos:
     return_value = itertools_count_impl(type, long_cnt, long_step);
 
@@ -1578,4 +1521,4 @@ zip_longest_next(PyObject *self)
 
     return return_value;
 }
-/*[clinic end generated code: output=60939958c9c9348b input=a9049054013a1b77]*/
+/*[clinic end generated code: output=8654080096c181fb input=a9049054013a1b77]*/

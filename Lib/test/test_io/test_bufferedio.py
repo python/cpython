@@ -11,11 +11,10 @@ from collections import deque, UserList
 from itertools import cycle, count
 from test import support
 from test.support import check_sanitizer, os_helper, threading_helper
-from .utils import byteslike, CTestCase, PyTestCase
+from .utils import byteslike, CTestCase
 
 
 import io # C implementation.
-import _pyio as pyio # Python implementation.
 
 
 class CommonBufferedTests:
@@ -595,13 +594,10 @@ class CBufferedReaderTest(BufferedReaderTest, SizeofTest, CTestCase):
     def test_misbehaved_io_read(self):
         rawio = self.MisbehavedRawIO((b"abc", b"d", b"efg"))
         bufio = self.tp(rawio)
-        # _pyio.BufferedReader seems to implement reading different, so that
-        # checking this is not so easy.
         self.assertRaises(OSError, bufio.read, 10)
 
     def test_garbage_collection(self):
         # C BufferedReader objects are collected.
-        # The Python version has __del__, so it ends into gc.garbage instead
         self.addCleanup(os_helper.unlink, os_helper.TESTFN)
         # Note that using warnings_helper.check_warnings() will keep the
         # file alive due to the `source` argument to warn().  So, use
@@ -655,10 +651,6 @@ class CBufferedReaderTest(BufferedReaderTest, SizeofTest, CTestCase):
 
             # Used to crash before gh-143689:
             self.assertEqual(bufio.read1(1), b"h")
-
-
-class PyBufferedReaderTest(BufferedReaderTest, PyTestCase):
-    tp = pyio.BufferedReader
 
 
 class BufferedWriterTest(CommonBufferedTests):
@@ -972,7 +964,6 @@ class CBufferedWriterTest(BufferedWriterTest, SizeofTest, CTestCase):
     def test_garbage_collection(self):
         # C BufferedWriter objects are collected, and collecting them flushes
         # all data to disk.
-        # The Python version has __del__, so it ends into gc.garbage instead
         self.addCleanup(os_helper.unlink, os_helper.TESTFN)
         # Note that using warnings_helper.check_warnings() will keep the
         # file alive due to the `source` argument to warn().  So, use
@@ -1016,9 +1007,6 @@ class CBufferedWriterTest(BufferedWriterTest, SizeofTest, CTestCase):
         self.assertRaisesRegex(ValueError, "test", bufio.flush)
         self.assertRaisesRegex(ValueError, "test", bufio.close)
 
-
-class PyBufferedWriterTest(BufferedWriterTest, PyTestCase):
-    tp = pyio.BufferedWriter
 
 class BufferedRWPairTest:
 
@@ -1272,9 +1260,6 @@ class BufferedRWPairTest:
 
 class CBufferedRWPairTest(BufferedRWPairTest, CTestCase):
     tp = io.BufferedRWPair
-
-class PyBufferedRWPairTest(BufferedRWPairTest, PyTestCase):
-    tp = pyio.BufferedRWPair
 
 
 class BufferedRandomTest(BufferedReaderTest, BufferedWriterTest):
@@ -1545,9 +1530,29 @@ class CBufferedRandomTest(BufferedRandomTest, SizeofTest, CTestCase):
         with self.assertRaisesRegex(TypeError, "BufferedRandom"):
             self.tp(self.BytesIO(), 1024, 1024, 1024)
 
+    def test_reentrant_detach(self):
+        # gh-154997: detach() from a raw callback used to crash.
+        def detach(*args):
+            bufio.detach()
+            return 1  # partial, so the operation calls raw again
+        rawio = self.MockRawIO()
+        rawio.readinto = rawio.write = detach
+        bufio = self.tp(rawio, buffer_size=4)
+        bufio.flush = lambda: None  # don't fail in detach()'s flush
+        self.assertRaisesRegex(RuntimeError, "reentrant", bufio.read, 8)
+        self.assertRaisesRegex(RuntimeError, "reentrant", bufio.write, b"x" * 8)
+        self.assertIs(bufio.raw, rawio)
+        del rawio.readinto, rawio.write
 
-class PyBufferedRandomTest(BufferedRandomTest, PyTestCase):
-    tp = pyio.BufferedRandom
+    def test_detach_during_close(self):
+        def flush():
+            del bufio.flush
+            bufio.detach()
+        rawio = self.MockRawIO()
+        bufio = self.tp(rawio)
+        bufio.flush = flush
+        self.assertRaisesRegex(ValueError, "detached", bufio.close)
+        self.assertFalse(rawio.closed)
 
 
 # Simple test to ensure that optimizations in the IO library deliver the
@@ -1610,9 +1615,6 @@ class BufferSizeTest:
 
 class CBufferSizeTest(BufferSizeTest, unittest.TestCase):
     open = io.open
-
-class PyBufferSizeTest(BufferSizeTest, unittest.TestCase):
-    open = staticmethod(pyio.open)
 
 
 if __name__ == "__main__":
