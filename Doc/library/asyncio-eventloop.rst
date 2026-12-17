@@ -1073,6 +1073,11 @@ Watching file descriptors
    Stop monitoring the *fd* file descriptor for write availability. Returns
    ``True`` if *fd* was previously being monitored for writes.
 
+The callbacks may be invoked spuriously: *fd* was available when the event
+loop checked it, but may no longer be when the callback runs, for example
+because another callback already read the pending data.  Callbacks should
+use *fd* in non-blocking mode and handle :exc:`BlockingIOError`.
+
 See also :ref:`Platform Support <asyncio-platform-support>` section
 for some limitations of these methods.
 

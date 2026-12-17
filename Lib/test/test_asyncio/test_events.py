@@ -2,6 +2,7 @@
 
 import concurrent.futures
 import contextlib
+import dataclasses
 import functools
 import io
 import multiprocessing
@@ -2940,6 +2941,49 @@ class ReaderWriterTestsMixin:
         # looked up any more
         with self.assertRaisesRegex(ValueError, "Invalid file descriptor"):
             self.loop.remove_reader(a)
+
+    def test_unhashable_file_object(self):
+        @dataclasses.dataclass
+        class FileObject:
+            sock: socket.socket
+
+            def fileno(self):
+                return self.sock.fileno()
+
+        a, b = self.socketpair()
+        fileobj = FileObject(a)
+        self.assertRaises(TypeError, hash, fileobj)
+        calls = []
+        self.loop.add_reader(fileobj, calls.append, None)
+        b.send(b'data')
+        test_utils.run_until(self.loop, lambda: calls)
+        self.assertTrue(self.loop.remove_reader(fileobj))
+        self.assertNoFdRegistrations()
+
+    def test_socket_used_by_transport(self):
+        a, b = self.socketpair()
+        transport, _ = self.loop.run_until_complete(
+            self.loop.connect_accepted_socket(asyncio.Protocol, a))
+
+        def cb():
+            pass
+
+        msg = 'is used by transport'
+        with self.assertRaisesRegex(RuntimeError, msg):
+            self.loop.add_reader(a, cb)
+        with self.assertRaisesRegex(RuntimeError, msg):
+            self.loop.add_writer(a, cb)
+        with self.assertRaisesRegex(RuntimeError, msg):
+            self.loop.remove_reader(a)
+        with self.assertRaisesRegex(RuntimeError, msg):
+            self.loop.remove_writer(a)
+
+        # Once the transport is closing, the socket is not refused any more
+        transport.close()
+        self.assertFalse(self.loop.remove_reader(a))
+        self.assertFalse(self.loop.remove_writer(a))
+        self.run_briefly()
+        self.assertNoFdRegistrations()
 
     # The following tests are adapted from GH-141834.
 

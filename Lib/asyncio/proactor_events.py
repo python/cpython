@@ -14,6 +14,7 @@ import warnings
 import signal
 import threading
 import collections
+import weakref
 
 from . import base_events
 from . import constants
@@ -53,6 +54,8 @@ class _ProactorBasePipeTransport(transports._FlowControlMixin,
         super().__init__(extra, loop)
         self._set_extra(sock)
         self._sock = sock
+        if sock is not None:
+            self._loop._transports[sock.fileno()] = self
         self.set_protocol(protocol)
         self._server = server
         self._buffer = None  # None or bytearray.
@@ -678,11 +681,26 @@ class BaseProactorEventLoop(base_events.BaseEventLoop):
         self._selector = proactor   # convenient alias
         self._self_reading_future = None
         self._accept_futures = {}   # socket file descriptor => Future
+        self._transports = weakref.WeakValueDictionary()
         proactor.set_loop(self)
         self._make_self_pipe()
         if threading.current_thread() is threading.main_thread():
             # wakeup fd can only be installed to a file descriptor from the main thread
             signal.set_wakeup_fd(self._csock.fileno())
+
+    def _ensure_fd_no_transport(self, fd):
+        fileno = fd
+        if not isinstance(fileno, int):
+            try:
+                fileno = int(fileno.fileno())
+            except (AttributeError, TypeError, ValueError):
+                # This code matches selectors._fileobj_to_fd function.
+                raise ValueError(f"Invalid file object: {fd!r}") from None
+        transport = self._transports.get(fileno)
+        if transport and not transport.is_closing():
+            raise RuntimeError(
+                f'File descriptor {fd!r} is used by transport '
+                f'{transport!r}')
 
     def _make_socket_transport(self, sock, protocol, waiter=None,
                                extra=None, server=None, context=None):

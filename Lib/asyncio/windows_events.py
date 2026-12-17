@@ -38,6 +38,7 @@ __all__ = (
 NULL = _winapi.NULL
 INFINITE = _winapi.INFINITE
 ERROR_INVALID_HANDLE = 6
+WSAENOTSOCK = 10038
 ERROR_CONNECTION_REFUSED = 1225
 ERROR_CONNECTION_ABORTED = 1236
 
@@ -359,18 +360,22 @@ class ProactorEventLoop(proactor_events.BaseProactorEventLoop):
 
     def add_reader(self, fd, callback, *args):
         """Add a reader callback."""
+        self._ensure_fd_no_transport(fd)
         self._add_fd_callback(fd, True, callback, args)
 
     def remove_reader(self, fd):
         """Remove a reader callback."""
+        self._ensure_fd_no_transport(fd)
         return self._remove_fd_callback(fd, True)
 
     def add_writer(self, fd, callback, *args):
         """Add a writer callback."""
+        self._ensure_fd_no_transport(fd)
         self._add_fd_callback(fd, False, callback, args)
 
     def remove_writer(self, fd):
         """Remove a writer callback."""
+        self._ensure_fd_no_transport(fd)
         return self._remove_fd_callback(fd, False)
 
     # Readiness callbacks are implemented with IOCTL_AFD_POLL requests, which
@@ -408,7 +413,8 @@ class ProactorEventLoop(proactor_events.BaseProactorEventLoop):
             # Drop them even if the new registration below fails.
             self._drop_fd_poll(fd, state)
             state = None
-        if state is None:
+        new = state is None
+        if new:
             state = _FdPoll(fileobj, _overlapped.GetBaseSocket(fd))
             self._fd_polls[fd] = state
 
@@ -418,14 +424,21 @@ class ProactorEventLoop(proactor_events.BaseProactorEventLoop):
             old, state.writer = state.writer, handle
 
         try:
-            self._update_fd_poll(fd, state)
+            if not new:
+                # If the registered socket was closed without removing its
+                # callbacks, and AFD_POLL_LOCAL_CLOSE was not processed yet,
+                # its handle may now belong to fileobj: refresh the socket
+                # and always submit a new poll for it.
+                state.base_socket = _overlapped.GetBaseSocket(fd)
+                state.fileobj = fileobj
+            self._update_fd_poll(fd, state, resubmit=True)
         except BaseException as exc:
             if is_reader:
                 state.reader = old
             else:
                 state.writer = old
             if (isinstance(exc, OSError)
-                    and exc.winerror == ERROR_INVALID_HANDLE
+                    and exc.winerror in (ERROR_INVALID_HANDLE, WSAENOTSOCK)
                     and (state.reader is not None
                          or state.writer is not None)):
                 # The socket was closed while its other callbacks were
@@ -461,7 +474,7 @@ class ProactorEventLoop(proactor_events.BaseProactorEventLoop):
         self._update_fd_poll_or_drop(fd, state)
         return True
 
-    def _update_fd_poll(self, fd, state):
+    def _update_fd_poll(self, fd, state, resubmit=False):
         mask = 0
         if state.reader is not None:
             mask |= _AFD_POLL_READABLE
@@ -469,11 +482,11 @@ class ProactorEventLoop(proactor_events.BaseProactorEventLoop):
             mask |= _AFD_POLL_WRITABLE
 
         if state.future is not None:
-            if mask and not mask & ~state.poll_mask:
-                # The poll in flight already covers this interest.  Like
-                # wepoll and mio, keep it rather than cancelling it: if it
-                # completes with an event nobody wants any more, it is just
-                # re-armed with the narrower mask.
+            if not resubmit and mask and not mask & ~state.poll_mask:
+                # The interest narrowed, and the poll in flight still covers
+                # it.  Like wepoll and mio, keep it rather than cancelling
+                # it: if it completes with an event nobody wants any more,
+                # it is just re-armed with the narrower mask.
                 return
             fut, state.future = state.future, None
             fut.cancel()
@@ -488,8 +501,12 @@ class ProactorEventLoop(proactor_events.BaseProactorEventLoop):
         if state.closed:
             return  # nothing left to poll
 
-        fut = self._proactor._afd_poll(state.fileobj, state.base_socket,
-                                       mask)
+        # The proactor hashes the object it is given (to check it against
+        # the sockets it stopped serving), so only pass a socket object.
+        obj = state.fileobj
+        if not isinstance(obj, socket.socket):
+            obj = fd
+        fut = self._proactor._afd_poll(obj, state.base_socket, mask)
         state.future = fut
         state.poll_mask = mask
         fut.add_done_callback(functools.partial(self._fd_poll_done, fd, state))
@@ -521,6 +538,9 @@ class ProactorEventLoop(proactor_events.BaseProactorEventLoop):
         if ready & _overlapped.AFD_POLL_LOCAL_CLOSE:
             self._close_fd_poll(state)
             return
+        # The events may be stale by the time the callbacks run (another
+        # callback may have drained the socket), as with selectors; the
+        # documentation tells callbacks to expect BlockingIOError.
         if state.reader is not None and ready & _AFD_POLL_READABLE:
             self._add_callback(state.reader)
         if state.writer is not None and ready & _AFD_POLL_WRITABLE:

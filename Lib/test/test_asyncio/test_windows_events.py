@@ -689,6 +689,50 @@ class ProactorReadinessTests(WindowsEventsTestCase):
             self.loop.add_reader(fd, calls.append, None)
         self.assertEqual(self.loop._fd_polls, {})
 
+    def test_handle_reused_before_close_is_processed(self):
+        # A socket is closed without removing its reader, and a new socket
+        # gets the same handle before AFD_POLL_LOCAL_CLOSE is processed.  A
+        # reader added for the new socket must poll the new socket.
+        a, b = socket.socketpair()
+        self.addCleanup(b.close)
+        fd = a.fileno()
+        self.loop.add_reader(a, lambda: None)
+        test_utils.run_briefly(self.loop)
+        a.close()
+
+        # Windows usually gives a freed handle value to the next socket
+        new = peer = None
+        for _ in range(16):
+            c, d = socket.socketpair()
+            self.addCleanup(c.close)
+            self.addCleanup(d.close)
+            if c.fileno() == fd:
+                new, peer = c, d
+                break
+            if d.fileno() == fd:
+                new, peer = d, c
+                break
+        if new is None:
+            self.skipTest('the socket handle was not reused')
+        new.setblocking(False)
+
+        received = []
+
+        def reader():
+            try:
+                received.append(new.recv(100))
+            except BlockingIOError:
+                pass
+
+        self.loop.add_reader(new, reader)
+        for _ in range(10):
+            test_utils.run_briefly(self.loop)
+        peer.send(b'data')
+        test_utils.run_until(self.loop, lambda: received)
+        self.assertEqual(received, [b'data'])
+        self.assertTrue(self.loop.remove_reader(new))
+        self.assertEqual(self.loop._fd_polls, {})
+
     def test_afd_handle_pool(self):
         # Polls are spread over a pool of AFD handles, a limited number per
         # handle, and handles are reused once polls finish.
