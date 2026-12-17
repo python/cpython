@@ -4836,6 +4836,12 @@ dnl hence CPPFLAGS instead of CFLAGS.
           [Define if SQLite was compiled with the serialize API]
         )
       ])
+      AC_CHECK_LIB([sqlite3], [sqlite3_changes64], [
+        AC_DEFINE(
+          [_Py_SQLITE_HAVE_CHANGES64], [1],
+          [Define to 1 if you have a usable 'sqlite3_changes64' function.]
+        )
+      ])
     ], [
       have_supported_sqlite3=no
     ])
