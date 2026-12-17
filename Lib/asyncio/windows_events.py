@@ -563,7 +563,8 @@ class ProactorEventLoop(proactor_events.BaseProactorEventLoop):
                 # Let the callbacks find out from their next I/O call, and
                 # re-arm the poll.  If the socket was closed in the
                 # meantime, re-arming finds out.
-                ready = _AFD_POLL_READABLE | _AFD_POLL_WRITABLE
+                ready = ((_AFD_POLL_READABLE | _AFD_POLL_WRITABLE)
+                         & ~_overlapped.AFD_POLL_LOCAL_CLOSE)
         else:
             # A poll can complete without any event, for example when
             # another poll with Exclusive set (as libuv uses) is issued for
