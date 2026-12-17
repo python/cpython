@@ -1256,8 +1256,10 @@ class IocpProactor:
         self._results = []
 
         for group in self._afd_groups:
-            _winapi.CloseHandle(group.handle)
-            group.handle = None
+            # Forget the handle before closing it, so that it is never
+            # closed twice, even if CloseHandle() fails.
+            handle, group.handle = group.handle, None
+            _winapi.CloseHandle(handle)
         self._afd_groups.clear()
         self._vacant_afd_groups.clear()
 
