@@ -1,0 +1,6 @@
+Fix :meth:`subprocess.Popen.communicate` on Windows
+returning ``None`` for a stream if reading it failed,
+for example with :exc:`UnicodeDecodeError`.
+This happened when *timeout* was used or more than one stream was a pipe.
+The error is now raised in the caller.
+On all platforms, the pipe is now closed if reading from it fails.
