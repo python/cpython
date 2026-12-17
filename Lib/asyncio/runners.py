@@ -79,6 +79,7 @@ class Runner:
             loop.close()
             self._loop = None
             self._state = _State.CLOSED
+            self._context = None
 
     def get_loop(self):
         """Return embedded event loop."""
