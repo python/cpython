@@ -2002,28 +2002,10 @@ class StrTest(string_tests.StringLikeTest,
             self.assertRaises(UnicodeDecodeError,
                               (b'\xF4'+cb+b'\xBF\xBF').decode, 'utf-8')
 
-        for char, bad in (("α", b"\xc0\x80"), ("日", b"\xe0\x80\x80"),
-                          ("日", b"\xed\xa0\x80")):
-            with self.subTest(bad=bad):
-                prefix = char.encode() * 17
-                with self.assertRaises(UnicodeDecodeError) as cm:
-                    (prefix + bad + prefix).decode()
-                self.assertEqual((cm.exception.start, cm.exception.end),
-                                 (len(prefix), len(prefix) + 1))
-
     @support.cpython_only
     def test_utf8_decode_singleton_after_ignoring_errors(self):
         data = b"\xf4\x90" * 64 + "é".encode()
         self.assertIs(data.decode(errors="ignore"), chr(0xe9))
-
-    @support.cpython_only
-    @support.thread_unsafe("temporarily replaces the strict error handler")
-    def test_utf8_decode_with_replaced_strict_handler(self):
-        original = codecs.lookup_error("strict")
-        self.addCleanup(codecs.register_error, "strict", original)
-        codecs.register_error("strict", self.fail)
-        with self.assertRaises(UnicodeDecodeError):
-            b"\xff".decode("utf-8", "strict")
 
     def test_issue127903(self):
         # gh-127903: ``_copy_characters`` crashes on DEBUG builds when

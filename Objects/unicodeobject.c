@@ -5191,32 +5191,6 @@ ascii_decode(const char *start, const char *end, Py_UCS1 *dest)
     return pos;
 }
 
-/* Each consecutive illegal start byte constitutes a separate error. */
-static inline const char *
-utf8_skip_invalid_starts(const char *p, const char *end)
-{
-    while (p < end) {
-        unsigned char ch = (unsigned char)*p;
-        if (ch < 0x80 || (ch >= 0xc2 && ch <= 0xf4)) {
-            break;
-        }
-        p++;
-    }
-    return p;
-}
-
-static void
-raise_utf8_decode_error(const char *data, Py_ssize_t size, Py_ssize_t start,
-                        Py_ssize_t end, const char *reason)
-{
-    PyObject *exc = PyUnicodeDecodeError_Create("utf-8", data, size,
-                                                start, end, reason);
-    if (exc != NULL) {
-        PyErr_SetObject(PyExc_UnicodeDecodeError, exc);
-        Py_DECREF(exc);
-    }
-}
-
 static int
 unicode_decode_utf8_impl(_PyUnicodeWriter *writer,
                          const char *starts, const char *s, const char *end,
@@ -5301,32 +5275,16 @@ unicode_decode_utf8_impl(_PyUnicodeWriter *writer,
         }
 
         switch (error_handler) {
-        case _Py_ERROR_STRICT:
-            raise_utf8_decode_error(starts, end - starts, startinpos, endinpos, errmsg);
-            goto onError;
-
         case _Py_ERROR_IGNORE:
-            s = utf8_skip_invalid_starts(starts + endinpos, end);
+            s += (endinpos - startinpos);
             break;
 
-        case _Py_ERROR_REPLACE: {
-            const char *next = starts + endinpos;
-            s = utf8_skip_invalid_starts(next, end);
-            Py_ssize_t count = 1 + (s - next);
-            if (count == 1) {
-                if (_PyUnicodeWriter_WriteCharInline(writer, 0xfffd) < 0) {
-                    goto onError;
-                }
+        case _Py_ERROR_REPLACE:
+            if (_PyUnicodeWriter_WriteCharInline(writer, 0xfffd) < 0) {
+                goto onError;
             }
-            else {
-                if (_PyUnicodeWriter_Prepare(writer, count, 0xfffd) < 0) {
-                    goto onError;
-                }
-                _PyUnicode_FastFill(writer->buffer, writer->pos, count, 0xfffd);
-                writer->pos += count;
-            }
+            s += endinpos - startinpos;
             break;
-        }
 
         case _Py_ERROR_SURROGATEESCAPE:
         {
@@ -5335,7 +5293,6 @@ unicode_decode_utf8_impl(_PyUnicodeWriter *writer,
             if (_PyUnicodeWriter_PrepareKind(writer, PyUnicode_2BYTE_KIND) < 0)
                 goto onError;
             assert(_PyUnicodeWriter_CanWrite(writer));
-            endinpos = utf8_skip_invalid_starts(starts + endinpos, end) - starts;
             for (i=startinpos; i<endinpos; i++) {
                 ch = (Py_UCS4)(unsigned char)(starts[i]);
                 PyUnicode_WRITE(writer->kind, writer->data, writer->pos,
@@ -5435,8 +5392,7 @@ unicode_decode_utf8(const char *s, Py_ssize_t size,
     const char *starts = s;
     const char *end = s + size;
 
-    Py_ssize_t pos = find_first_nonascii((const unsigned char *)s,
-                                         (const unsigned char *)end);
+    Py_ssize_t pos = find_first_nonascii((const unsigned char*)starts, (const unsigned char*)end);
     if (pos == size) {  // fast path: ASCII string.
         PyObject *u = PyUnicode_New(size, 127);
         if (u == NULL) {
