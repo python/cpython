@@ -1586,12 +1586,22 @@ class CookieJar:
             # attribute does not match the request host (step 6) before an
             # existing cookie is removed (steps 11-12)
             if self._policy.set_ok(cookie, request):
-                try:
-                    self.clear(domain, path, name)
-                except KeyError:
-                    pass
-                _debug("Expiring cookie, domain='%s', path='%s', name='%s'",
-                       domain, path, name)
+                domains = [cookie.domain]
+                undotted = cookie.domain.removeprefix(".")
+                if undotted != cookie.domain and undotted in self._cookies:
+                    alt_cookie = copy.copy(cookie)
+                    alt_cookie.domain = undotted
+                    alt_cookie.domain_specified = False
+                    if self._policy.set_ok(alt_cookie, request):
+                        domains.append(undotted)
+                for d in domains:
+                    try:
+                        self.clear(d, path, name)
+                    except KeyError:
+                        pass
+                    else:
+                        _debug("Expiring cookie, domain='%s', path='%s', name='%s'",
+                               d, path, name)
             return None
 
         return cookie
