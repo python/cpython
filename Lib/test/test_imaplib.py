@@ -2342,6 +2342,12 @@ class NewIMAPTestsMixin:
             self.assertIsNone(client.literal)
             typ, _ = client.select('INBOX')
             self.assertEqual(typ, 'OK')
+        with self.subTest(case='invalid_mailbox_type'):
+            with self.assertRaises(TypeError):
+                client.append(5, None, None, b'message')
+            self.assertIsNone(client.literal)
+            typ, _ = client.select('INBOX')
+            self.assertEqual(typ, 'OK')
         client.logout()
         with self.subTest(case='illegal_state'):
             with self.assertRaises(imaplib.IMAP4.error):
