@@ -1149,6 +1149,39 @@ def get_uptime():
     return None
 
 
+def get_total_memory():
+    if MS_WINDOWS:
+        try:
+            import _winapi
+            import mmap
+        except ImportError:
+            pass
+        else:
+            # PhysicalTotal: The amount of actual physical memory, in pages.
+            physical_total = _winapi.GetPerformanceInfo()['PhysicalTotal']
+            # Get GetSystemInfo().dwPageSize;
+            page_size = mmap.PAGESIZE
+            return physical_total * page_size
+
+    try:
+        # Use sysctl("hw.memsize") on macOS or sysctl("hw.physmem") on FreeBSD
+        from _testcapi import get_total_memory
+        return get_total_memory()
+    except ImportError:
+        pass
+
+    # On Linux, get MemTotal from /proc/meminfo
+    try:
+        with open("/proc/meminfo") as fp:
+            for line in fp:
+                line = line.rstrip()
+                if line.startswith("MemTotal:") and line.endswith(' kB'):
+                    value = line.removeprefix('MemTotal:').removesuffix(' kB')
+                    return int(value) * 1024
+    except OSError:
+        pass
+
+
 def get_machine_id():
     if MS_WINDOWS:
         machine_guid = winreg_query(r"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft"
@@ -1325,6 +1358,16 @@ def collect_system(info_add):
         hardware = run_command(['sysctl', '-n', 'hw.model'])
         if hardware:
             info_add('system.hardware', hardware)
+
+    total = get_total_memory()
+    if total:
+        MiB = 1024 * 1024
+        GiB = MiB * 1024
+        if total >= GiB:
+            total = f"{total / GiB:.1f} GiB"
+        else:
+            total = f"{total / MiB:.1f} MiB"
+        info_add('system.memory', total)
 
 
 def collect_importlib(info_add):
