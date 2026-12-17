@@ -712,8 +712,7 @@ class ProactorReadinessTests(WindowsEventsTestCase):
             if d.fileno() == fd:
                 new, peer = d, c
                 break
-        if new is None:
-            self.skipTest('the socket handle was not reused')
+        self.assertIsNotNone(new, 'the socket handle was not reused')
         new.setblocking(False)
 
         received = []
