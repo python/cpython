@@ -1,0 +1,4 @@
+:attr:`sqlite3.Connection.total_changes` now uses ``sqlite3_total_changes64()``
+when available (SQLite 3.37.0 or newer), so it no longer overflows a 32-bit
+integer once more than ``2**31 - 1`` rows have been modified, inserted, or
+deleted. Patch by Charles Machalow.

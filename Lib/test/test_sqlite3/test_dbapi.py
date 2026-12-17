@@ -1023,6 +1023,38 @@ class CursorTests(unittest.TestCase):
         self.cu.execute("insert into test(name) values ('foo')")
         self.assertLess(2, self.cx.total_changes, msg='total changes reported wrong value')
 
+    @support.requires_resource('cpu')
+    @support.requires_mac_ver(12, 3)
+    @support.requires_ios_ver(15, 4)
+    @unittest.skipIf(sqlite.sqlite_version_info < (3, 37, 0),
+                     "Requires SQLite 3.37.0 or newer")
+    def test_total_changes_beyond_int32(self):
+        n = 2**18
+        rows_changed = 0
+        with memory_database(autocommit=True) as cx:
+            cx.execute("create table t(x)")
+            cx.execute("""
+                with recursive c(x) as (
+                    values(1) union all select x + 1 from c where x < ?
+                )
+                insert into t select null from c
+            """, (n,))
+            rows_changed += n
+            self.assertEqual(cx.total_changes, rows_changed)
+
+            # A DELETE without a WHERE clause counts every row it removes,
+            # and rolling it back restores the rows without lowering the
+            # count.
+            for _ in range(2**31 // n):
+                cx.execute("begin")
+                cx.execute("delete from t")
+                cx.execute("rollback")
+                rows_changed += n
+                self.assertEqual(cx.total_changes, rows_changed)
+
+            self.assertGreater(rows_changed, 2**31)
+            self.assertEqual(cx.total_changes, rows_changed)
+
     def test_changes(self):
         self.cu.execute("delete from test")
         self.cu.executemany("insert into test(name) values (?)",
