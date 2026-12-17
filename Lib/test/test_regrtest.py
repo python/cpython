@@ -2709,8 +2709,11 @@ class ArgsTestCase(BaseTestCase):
         # Check memory usage of the worker process
         self.regex_search(r'\(peak memory: ', output)
 
-        # Check total memory usage in the final report
-        self.regex_search(r'^Peak memory usage: ', output)
+        # On Windows, get_peak_memory_usage() doesn't count the memory
+        # of child processes
+        if not support.MS_WINDOWS:
+            # Check total memory usage in the final report
+            self.regex_search(r'^Peak memory usage: ', output)
 
 
 class FindTestsTestCase(BaseTestCase):
