@@ -3059,6 +3059,53 @@ class ReaderWriterTestsMixin:
         self.assertEqual(calls, [])
         self.assertNoFdRegistrations()
 
+    def test_writer_woken_by_failed_connect(self):
+        # As with select(), a connect() which fails makes the socket
+        # writable, so that the writer can find out the error.
+        server = socket.socket()
+        self.addCleanup(server.close)
+        # Bound but not listening: connections to it are refused
+        server.bind((socket_helper.HOST, 0))
+        sock = socket.socket()
+        self.addCleanup(sock.close)
+        sock.setblocking(False)
+        try:
+            sock.connect(server.getsockname())
+        except BlockingIOError:
+            pass
+        except ConnectionRefusedError:
+            self.skipTest('connect() failed immediately')
+        calls = []
+        self.loop.add_writer(sock, calls.append, None)
+        test_utils.run_until(self.loop, lambda: calls)
+        self.assertTrue(self.loop.remove_writer(sock))
+        self.assertNotEqual(
+            sock.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR), 0)
+        self.assertNoFdRegistrations()
+
+    def test_udp_socket(self):
+        a = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.addCleanup(a.close)
+        b = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.addCleanup(b.close)
+        a.bind((socket_helper.HOST, 0))
+        a.setblocking(False)
+
+        writes = []
+        self.loop.add_writer(a, writes.append, None)
+        test_utils.run_until(self.loop, lambda: writes)
+        self.assertTrue(self.loop.remove_writer(a))
+
+        received = []
+        self.loop.add_reader(a, lambda: received.append(a.recv(100)))
+        self.run_briefly()
+        self.assertEqual(received, [])
+        b.sendto(b'data', a.getsockname())
+        test_utils.run_until(self.loop, lambda: received)
+        self.assertEqual(received, [b'data'])
+        self.assertTrue(self.loop.remove_reader(a))
+        self.assertNoFdRegistrations()
+
     # The following tests are adapted from GH-141834.
 
     def test_add_reader_invalid_argument(self):
