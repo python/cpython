@@ -1185,6 +1185,7 @@ def get_total_memory():
         except ImportError:
             pass
         else:
+            # PhysicalTotal: The amount of actual physical memory, in pages.
             physical_total = _winapi.GetPerformanceInfo()['PhysicalTotal']
             # Get GetSystemInfo().dwPageSize;
             page_size = mmap.PAGESIZE
@@ -1388,7 +1389,7 @@ def collect_system(info_add):
 
     total = get_total_memory()
     if total:
-        MiB = 1024 ** 2
+        MiB = 1024 * 1024
         GiB = MiB * 1024
         if total >= GiB:
             total = f"{total / GiB:.1f} GiB"
