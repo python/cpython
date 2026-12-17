@@ -2188,7 +2188,7 @@ Objects/mimalloc/page.o: $(srcdir)/Objects/mimalloc/page-queue.c
 .PHONY: regen-cases
 regen-cases: \
         regen-opcode-ids regen-opcode-targets regen-uop-ids regen-opcode-metadata-py \
-		regen-generated-cases regen-executor-cases regen-optimizer-cases regen-record-functions \
+		regen-generated-cases regen-executor-cases regen-record-functions \
 		regen-opcode-metadata regen-uop-metadata regen-test-cases regen-test-opcode-targets
 
 .PHONY: regen-opcode-ids
@@ -2246,14 +2246,6 @@ regen-executor-cases:
 	$(PYTHON_FOR_REGEN) $(srcdir)/Tools/cases_generator/tier2_generator.py \
 	    -o $(srcdir)/Python/executor_cases.c.h.new $(srcdir)/Python/bytecodes.c
 	$(UPDATE_FILE) $(srcdir)/Python/executor_cases.c.h $(srcdir)/Python/executor_cases.c.h.new
-
-.PHONY: regen-optimizer-cases
-regen-optimizer-cases:
-	$(PYTHON_FOR_REGEN) $(srcdir)/Tools/cases_generator/optimizer_generator.py \
-	    -o $(srcdir)/Python/optimizer_cases.c.h.new \
-	    $(srcdir)/Python/optimizer_bytecodes.c \
-	    $(srcdir)/Python/bytecodes.c
-	$(UPDATE_FILE) $(srcdir)/Python/optimizer_cases.c.h $(srcdir)/Python/optimizer_cases.c.h.new
 
 .PHONY: regen-opcode-metadata
 regen-opcode-metadata:
