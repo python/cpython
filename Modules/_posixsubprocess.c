@@ -669,7 +669,7 @@ Py_NO_INLINE static void
 child_exec(char *const exec_array[],
            char *const argv[],
            char *const envp[],
-           const char *cwd,
+           const char *cwd, int cwd_fd,
            int p2cread, int p2cwrite,
            int c2pread, int c2pwrite,
            int errread, int errwrite,
@@ -690,6 +690,16 @@ child_exec(char *const exec_array[],
     const char *err_msg = "noexec";
     /* Buffer large enough to hold a hex integer.  We can't malloc. */
     char hex_errno[sizeof(saved_errno)*2+1];
+
+    /* Change the directory before cwd_fd can be overwritten by dup2(). */
+#ifdef HAVE_FCHDIR
+    if (cwd_fd >= 0) {
+        if (fchdir(cwd_fd) == -1) {
+            err_msg = "noexec:chdir";
+            goto error;
+        }
+    }
+#endif
 
     if (make_inheritable(fds_to_keep, fds_to_keep_len, errpipe_write) < 0)
         goto error;
@@ -879,7 +889,7 @@ Py_NO_INLINE static pid_t
 do_fork_exec(char *const exec_array[],
              char *const argv[],
              char *const envp[],
-             const char *cwd,
+             const char *cwd, int cwd_fd,
              int p2cread, int p2cwrite,
              int c2pread, int c2pwrite,
              int errread, int errwrite,
@@ -952,7 +962,7 @@ do_fork_exec(char *const exec_array[],
         PyOS_AfterFork_Child();
     }
 
-    child_exec(exec_array, argv, envp, cwd,
+    child_exec(exec_array, argv, envp, cwd, cwd_fd,
                p2cread, p2cwrite, c2pread, c2pwrite,
                errread, errwrite, errpipe_read, errpipe_write,
                close_fds, restore_signals, call_setsid, pgid_to_set,
@@ -1032,6 +1042,7 @@ subprocess_fork_exec_impl(PyObject *module, PyObject *process_args,
     gid_t *extra_groups = NULL;
     PyObject *cwd_obj2 = NULL;
     const char *cwd = NULL;
+    int cwd_fd = -1;
     pid_t pid = -1;
     int need_to_reenable_gc = 0;
     char *const *argv = NULL, *const *envp = NULL;
@@ -1117,7 +1128,23 @@ subprocess_fork_exec_impl(PyObject *module, PyObject *process_args,
             goto cleanup;
     }
 
-    if (cwd_obj != Py_None) {
+    if (PyLong_Check(cwd_obj) && !PyBool_Check(cwd_obj)) {
+#ifdef HAVE_FCHDIR
+        cwd_fd = PyLong_AsInt(cwd_obj);
+        if (cwd_fd == -1 && PyErr_Occurred()) {
+            goto cleanup;
+        }
+        if (cwd_fd < 0) {
+            PyErr_SetString(PyExc_ValueError, "negative file descriptor");
+            goto cleanup;
+        }
+#else
+        PyErr_SetString(PyExc_NotImplementedError,
+                        "cwd cannot be a file descriptor on this platform");
+        goto cleanup;
+#endif
+    }
+    else if (cwd_obj != Py_None) {
         if (PyUnicode_FSConverter(cwd_obj, &cwd_obj2) == 0)
             goto cleanup;
         cwd = PyBytes_AsString(cwd_obj2);
@@ -1267,7 +1294,7 @@ subprocess_fork_exec_impl(PyObject *module, PyObject *process_args,
     }
 #endif
 
-    pid = do_fork_exec(exec_array, argv, envp, cwd,
+    pid = do_fork_exec(exec_array, argv, envp, cwd, cwd_fd,
                        p2cread, p2cwrite, c2pread, c2pwrite,
                        errread, errwrite, errpipe_read, errpipe_write,
                        close_fds, restore_signals, call_setsid, pgid_to_set,
