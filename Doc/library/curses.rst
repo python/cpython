@@ -1043,7 +1043,7 @@ Terminfo database
 
    :func:`setupterm` (or :func:`initscr`) must be called first.
 
-   .. versionchanged:: next
+   .. versionchanged:: 3.16
       Added support of bytes parameters.
 
 .. function:: putp(str)

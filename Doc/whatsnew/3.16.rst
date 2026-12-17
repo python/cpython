@@ -852,6 +852,11 @@ sqlite3
   :const:`~sqlite3.sqlite_version_info` is now a named tuple.
   (Contributed by Serhiy Storchaka in :gh:`157470`.)
 
+* Add the :attr:`sqlite3.Connection.changes` attribute, which returns the
+  number of rows modified, inserted, or deleted by the most recently completed
+  ``INSERT``, ``UPDATE``, or ``DELETE`` statement.
+  (Contributed by Charles Machalow in :gh:`163106`.)
+
 
 ssl
 ---
@@ -1595,6 +1600,16 @@ that may require changes to your code.
   opening a pipe in a read-write binary mode (``'r+b'`` or ``'w+b'``) now
   raises :exc:`io.UnsupportedOperation` unless buffering is disabled.
   (Contributed by An Long in :gh:`86768`.)
+
+* :mod:`gzip` and :mod:`tarfile` now derive the ``FNAME`` field of the gzip
+  header from the file name like :program:`gunzip` does: the suffix is matched
+  ignoring case, and ``.tgz`` is replaced with ``.tar`` instead of being left
+  in place.  For example, an archive created as :file:`spam.tgz` now records
+  ``spam.tar`` rather than ``spam.tgz``, and :file:`spam.GZ` records ``spam``
+  rather than ``spam.GZ``.  Code comparing generated files byte for byte may
+  need to be updated.  ``python -m gzip -d`` accepts the same names, where it
+  previously refused anything not ending in a lowercase ``.gz``.
+  (Contributed by Dmitry Voropaev in :gh:`88661`.)
 
 
 Build changes
