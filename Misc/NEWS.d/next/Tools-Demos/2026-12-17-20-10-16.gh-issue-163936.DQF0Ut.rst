@@ -1,0 +1,1 @@
+Fix issue in `‎Tools/pixi-packages` where using a free-threaded Python build in a project's `pixi.toml` together with pip dependencies would install GIL-enabled binary wheels
