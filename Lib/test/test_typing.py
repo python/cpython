@@ -9982,6 +9982,31 @@ class AnnotatedTests(BaseTestCase):
                 self.assertEqual(C.__bases__, D.__bases__)
                 self.assertEqual(C.__mro__[1:], D.__mro__[1:])
 
+    def test_subclass_generic(self):
+        # gh-89132: Generic[...] before an annotated type is not lost.
+        class MyGeneric(Generic[T]):
+            pass
+
+        for tp in (int, list, list[T], List[T], MyGeneric[T],
+                   collections.abc.Sequence[T]):
+            with self.subTest(tp=tp):
+                class C(Generic[T], Annotated[tp, "a decoration"]):
+                    pass
+
+                class D(Generic[T], tp):
+                    pass
+
+                self.assertEqual(C.__bases__, D.__bases__)
+                self.assertEqual(C.__parameters__, (T,))
+                self.assertEqual(C[int].__origin__, C)
+
+        # Generic is added by the last generic alias.
+        class E(Generic[T], Annotated[collections.abc.Sized, "a decoration"],
+                List[T]):
+            pass
+        self.assertEqual(E.__bases__, (collections.abc.Sized, list, Generic))
+        self.assertEqual(E.__parameters__, (T,))
+
     def test_cannot_subclass_not_subclassable(self):
         # gh-89132: the error message is the same as for the annotated type.
         for tp in (Union[int, str], int | str, T):
