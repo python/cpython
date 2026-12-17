@@ -1,6 +1,7 @@
 import asyncio
 import io
 import unittest
+from unittest import mock
 
 
 # To prevent a warning "test altered the execution environment"
@@ -146,6 +147,33 @@ class CallStackTestBase:
             'async generator CallStackTestBase.test_stack_async_gen.<locals>.gen()',
             stack_for_gen_nested_call[1])
 
+    async def test_stack_wait_for_non_positive_timeout(self):
+        # gh-157058: wait_for(fut, 0) must still record the waiter
+        cleanup = asyncio.Future()
+
+        async def worker():
+            try:
+                await asyncio.Future()
+            finally:
+                await cleanup
+
+        async def probe(t):
+            await asyncio.wait_for(t, 0)
+
+        t = asyncio.ensure_future(worker())
+        p = asyncio.create_task(probe(t), name='probe')
+        for _ in range(5):
+            await asyncio.sleep(0)
+
+        stack = capture_test_stack(fut=t)
+
+        cleanup.set_result(None)
+        await asyncio.gather(p, t, return_exceptions=True)
+
+        self.assertEqual(stack[0][2], [
+            ['T<probe>', ['a _cancel_and_wait', 'a wait_for', 'a probe'], []],
+        ])
+
     async def test_stack_gather(self):
 
         stack_for_deep = None
@@ -171,9 +199,54 @@ class CallStackTestBase:
             'T<anon>',
             ['s capture_test_stack', 'a deep', 'a c1'],
             [
-                ['T<anon>', ['a main', 'a test_stack_gather'], []]
+                ['F', [], [
+                    ['T<anon>', ['a main', 'a test_stack_gather'], []],
+                ]],
             ]
         ])
+
+    async def test_gather_awaited_by_different_task(self):
+        # gh-162061
+        async def consume(fut):
+            await fut
+
+        release = asyncio.Event()
+        child = asyncio.create_task(release.wait())
+        gathered = asyncio.gather(child)
+        consumer = asyncio.create_task(consume(gathered), eager_start=True)
+        graph = asyncio.capture_call_graph(child, limit=0)
+        release.set()
+        await consumer
+        self.assertFalse(asyncio.capture_call_graph(child, limit=0).awaited_by)
+
+        waiter, = graph.awaited_by
+        self.assertIs(waiter.future, gathered)
+        parent, = waiter.awaited_by
+        self.assertIs(parent.future, consumer)
+        self.assertFalse(parent.awaited_by)
+
+    async def test_stack_gather_survivor(self):
+        # gh-157213: a child that outlives gather() must not be shown as awaited
+
+        async def fail():
+            raise ValueError
+
+        async def survivor():
+            await asyncio.Future()
+
+        t = asyncio.create_task(survivor(), name='survivor')
+        with self.assertRaises(ValueError):
+            await asyncio.gather(t, fail())
+
+        self.assertEqual(capture_test_stack(fut=t)[0], [
+            'T<survivor>',
+            ['a survivor'],
+            []
+        ])
+
+        t.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await t
 
     async def test_stack_shield(self):
 
@@ -197,9 +270,78 @@ class CallStackTestBase:
             'T<anon>',
             ['s capture_test_stack', 'a deep', 'a c1'],
             [
-                ['T<anon>', ['a main', 'a test_stack_shield'], []]
+                ['F', [], [
+                    ['T<anon>', ['a main', 'a test_stack_shield'], []],
+                ]],
             ]
         ])
+
+    async def test_shield_awaited_by_different_task(self):
+        async def consume(fut):
+            await fut
+
+        release = asyncio.Event()
+        child = asyncio.create_task(release.wait())
+        shielded = asyncio.shield(child)
+        consumer = asyncio.create_task(consume(shielded), eager_start=True)
+        graph = asyncio.capture_call_graph(child, limit=0)
+        release.set()
+        await consumer
+        self.assertFalse(asyncio.capture_call_graph(child, limit=0).awaited_by)
+
+        waiter, = graph.awaited_by
+        self.assertIs(waiter.future, shielded)
+        parent, = waiter.awaited_by
+        self.assertIs(parent.future, consumer)
+        self.assertFalse(parent.awaited_by)
+
+    async def test_shield_indirect_consumers(self):
+        async def wait(fut):
+            await asyncio.wait([fut])
+
+        async def gather(fut):
+            await asyncio.gather(fut)
+
+        async def add_done_callback(fut):
+            done = asyncio.get_running_loop().create_future()
+            fut.add_done_callback(done.set_result)
+            await done
+
+        for consume in (wait, gather, add_done_callback):
+            with self.subTest(method=consume.__name__):
+                release = asyncio.Event()
+                child = asyncio.create_task(release.wait())
+                shielded = asyncio.shield(child)
+                consumer = asyncio.create_task(
+                    consume(shielded), eager_start=True)
+                graph = asyncio.capture_call_graph(child, limit=0)
+                release.set()
+                await consumer
+
+                waiter, = graph.awaited_by
+                self.assertIs(waiter.future, shielded)
+                while waiter.awaited_by:
+                    waiter, = waiter.awaited_by
+                expected = shielded if consume is add_done_callback else consumer
+                self.assertIs(waiter.future, expected)
+
+    async def test_shield_discards_awaited_by_on_cancel(self):
+        async def consume(fut):
+            await fut
+
+        release = asyncio.Event()
+        child = asyncio.create_task(release.wait())
+        shielded = asyncio.shield(child)
+        consumer = asyncio.create_task(consume(shielded), eager_start=True)
+        consumer.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await consumer
+
+        self.assertFalse(child.done())
+        graph = asyncio.capture_call_graph(child, limit=0)
+        release.set()
+        await child
+        self.assertFalse(graph.awaited_by)
 
     async def test_stack_timeout(self):
 
@@ -224,7 +366,9 @@ class CallStackTestBase:
             'T<anon>',
             ['s capture_test_stack', 'a inner', 'a c1'],
             [
-                ['T<anon>', ['a main', 'a test_stack_timeout'], []]
+                ['F', [], [
+                    ['T<anon>', ['a main', 'a test_stack_timeout'], []],
+                ]],
             ]
         ])
 
@@ -292,11 +436,12 @@ class CallStackTestBase:
             'T<inner>',
             ['s capture_test_stack', 'a inner'],
             [
-                ['T<anon>',
-                    ['a get', 'a _wait_for_one', 'a main',
-                     'a test_stack_as_completed'],
-                    []
-                ]
+                ['F', [], [
+                    ['T<anon>',
+                     ['a get', 'a _wait_for_one', 'a main',
+                      'a test_stack_as_completed'],
+                     []],
+                ]],
             ]
         ])
 
@@ -325,13 +470,86 @@ class CallStackTestBase:
             'T<inner>',
             ['s capture_test_stack', 'a inner'],
             [
-                ['T<anon>',
-                    ['a get', 'a _wait_for_one', 'a main',
-                     'a test_stack_as_completed_timeout'],
-                    []
-                ]
+                ['F', [], [
+                    ['T<anon>',
+                     ['a get', 'a _wait_for_one', 'a main',
+                      'a test_stack_as_completed_timeout'],
+                     []],
+                ]],
             ]
         ])
+
+    async def test_as_completed_awaited_by_different_task(self):
+        for get_next in (anext, next):
+            with self.subTest(iterator=get_next.__name__):
+                child = asyncio.get_running_loop().create_future()
+                iterator = asyncio.as_completed([child])
+                consumer = asyncio.create_task(
+                    get_next(iterator), eager_start=True)
+                graph = asyncio.capture_call_graph(child, limit=0)
+                child.set_result(None)
+                await consumer
+
+                waiter, = graph.awaited_by
+                self.assertEqual([node.future for node in waiter.awaited_by],
+                                 [consumer])
+                graph = asyncio.capture_call_graph(waiter.future, limit=0)
+                self.assertFalse(graph.awaited_by)
+
+    async def test_as_completed_discards_awaited_by_on_cancel(self):
+        for get_next in (anext, next):
+            with self.subTest(iterator=get_next.__name__):
+                loop = asyncio.get_running_loop()
+                first, second = loop.create_future(), loop.create_future()
+                iterator = asyncio.as_completed([first, second])
+                cancelled = asyncio.create_task(
+                    get_next(iterator), eager_start=True)
+                remaining = asyncio.create_task(
+                    get_next(iterator), eager_start=True)
+
+                before = asyncio.capture_call_graph(second, limit=0)
+                cancelled.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await cancelled
+                after = asyncio.capture_call_graph(second, limit=0)
+
+                first.set_result(None)
+                second.set_result(None)
+                await remaining
+                await get_next(iterator)
+
+                before_waiter, = before.awaited_by
+                after_waiter, = after.awaited_by
+                self.assertCountEqual(
+                    [node.future for node in before_waiter.awaited_by],
+                    [cancelled, remaining])
+                self.assertEqual(
+                    [node.future for node in after_waiter.awaited_by],
+                    [remaining])
+
+    async def test_as_completed_discards_awaited_by_on_timeout(self):
+        for get_next in (anext, next):
+            with self.subTest(iterator=get_next.__name__):
+                loop = asyncio.get_running_loop()
+                first, second = loop.create_future(), loop.create_future()
+                iterator = asyncio.as_completed([first, second], timeout=0)
+
+                graph = asyncio.capture_call_graph(first, limit=0)
+                self.assertEqual(len(graph.awaited_by), 1)
+                waiter = graph.awaited_by[0].future
+                graph = asyncio.capture_call_graph(second, limit=0)
+                self.assertEqual([node.future for node in graph.awaited_by],
+                                 [waiter])
+
+                with self.assertRaises(TimeoutError):
+                    await get_next(iterator)
+
+                for child in (first, second):
+                    self.assertFalse(child.done())
+                    graph = asyncio.capture_call_graph(child, limit=0)
+                    self.assertFalse(graph.awaited_by)
+                self.assertFalse(
+                    asyncio.capture_call_graph(waiter, limit=0).awaited_by)
 
     async def test_stack_task(self):
 
@@ -407,6 +625,11 @@ class CallStackTestBase:
 
         self.assertTrue(stack_for_fut[1].startswith('* Future(id='))
 
+    async def test_call_graph_depth_beyond_task(self):
+        # gh-161124
+        graph = asyncio.capture_call_graph(depth=2)
+        self.assertEqual(graph.call_stack, ())
+
     async def test_call_graph_finished_task(self):
         # gh-156408: the call graph must not record a finished coroutine's None frame
         async def boom():
@@ -424,6 +647,26 @@ class CallStackTestBase:
                 asyncio.print_call_graph(task, file=buf)
                 self.assertEqual(asyncio.capture_call_graph(task).call_stack, ())
                 self.assertIn(f"name={task.get_name()!r}", buf.getvalue())
+
+    async def test_capture_call_graph_generator_keeps_caller_frames(self):
+        # gh-156988: sync gen should not clear the call chain
+        stack = None
+
+        def gen():
+            nonlocal stack
+            graph = asyncio.capture_call_graph()
+            stack = [entry.frame.f_code.co_name for entry in graph.call_stack]
+            yield
+
+        def middle():
+            for _ in gen():
+                pass
+
+        async def main():
+            middle()
+
+        await main()
+        self.assertEqual(stack[:3], ['gen', 'middle', 'main'])
 
 
 @unittest.skipIf(
@@ -486,6 +729,17 @@ class TestCallStackPy(CallStackTestBase, unittest.IsolatedAsyncioTestCase):
 
         self._Future = asyncio.Future
         asyncio.Future = futures.Future = futures._PyFuture
+
+        # The real _GatheringFuture subclasses the C Future, which the
+        # pure-Python awaited-by helpers ignore.
+        class _PyGatheringFuture(futures._PyFuture):
+            def __init__(self, children, *, loop):
+                super().__init__(loop=loop)
+                self._children = children
+                self._cancel_requested = False
+            cancel = tasks._GatheringFuture.cancel
+        self.enterContext(mock.patch.object(tasks, '_GatheringFuture',
+                                            _PyGatheringFuture))
 
         self._Task = asyncio.Task
         asyncio.Task = tasks.Task = tasks._PyTask

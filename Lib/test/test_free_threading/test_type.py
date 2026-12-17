@@ -1,3 +1,4 @@
+import gc
 import threading
 import unittest
 
@@ -5,7 +6,9 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Thread
 from unittest import TestCase
 
-from test.support import threading_helper
+from test.support import import_helper, threading_helper
+
+_testinternalcapi = import_helper.import_module("_testinternalcapi")
 
 
 
@@ -16,6 +19,24 @@ ITERS = 100
 
 class A:
     attr = 1
+
+def world_stoppers():
+    """Finite workloads that contend for the stop-the-world mutex.
+
+    Waiting for the mutex releases the type lock, so that other threads
+    can change types in the meantime.  Use a short pause rather than full collections
+    to prolong the contention without depending on the size of the heap.
+    """
+    def stopper():
+        for _ in range(100):
+            _testinternalcapi.stop_the_world()
+
+    def pauser():
+        for _ in range(100):
+            _testinternalcapi.stop_the_world(0.0001)
+
+    return [stopper, pauser]
+
 
 @threading_helper.requires_working_threading()
 class TestType(TestCase):
@@ -182,9 +203,8 @@ class TestType(TestCase):
             reader.join()
 
     def test_setattr_many_subclasses(self):
-        # gh-155978: Updating a special method queues a slot update for every
-        # affected subclass.  Keep enough subclasses alive to require
-        # heap-allocated queue chunks in addition to the stack chunk.
+        # gh-155978: Updating a special method updates the slot of every
+        # affected subclass.
         class Base:
             pass
 
@@ -197,10 +217,19 @@ class TestType(TestCase):
         self.assertTrue(all(repr(cls()) == "custom repr"
                             for cls in subclasses))
 
+        # This time the slots are already generic. The fast check must
+        # release the subclasses it visited before reaching its budget.
+        Base.__repr__ = lambda self: "replacement"
+        self.assertTrue(all(repr(cls()) == "replacement" for cls in subclasses))
+
         del Base.__repr__
         self.assertTrue(all(repr(cls()) != "custom repr"
                             for cls in subclasses))
 
+        # The slot update must not keep references to the types.
+        del subclasses
+        gc.collect()
+        self.assertEqual(Base.__subclasses__(), [])
 
     def test_concurrent_setattr_deadlock(self):
         # gh-155400: two threads assigning to a special method of the same
@@ -258,6 +287,232 @@ class TestType(TestCase):
         threads = [Thread(target=target) for target in targets]
         with threading_helper.start_threads(threads):
             pass
+
+    def check_stop_the_world_under_type_lock(self, setter):
+        # gh-158195: Python code that runs with the type lock held and stops
+        # the world could deadlock with a thread that held the type lock
+        # pinned while it waited for the stop-the-world mutex (__bases__
+        # assignment).  The first thread released the type lock while it was
+        # blocked on the stop-the-world mutex, was handed the mutex, and then
+        # waited for the type lock while owning the mutex.
+        def basesetter():
+            class A:
+                pass
+            class B:
+                pass
+            class C(A):
+                pass
+            for _ in range(100):
+                C.__bases__ = (B,)
+                C.__bases__ = (A,)
+
+        def stopper():
+            for _ in range(100):
+                _testinternalcapi.stop_the_world()
+
+        # The stopper keeps the stop-the-world mutex contended, which makes
+        # the setters block on it.  All workers have finite workloads so
+        # that repeated invalidation cannot indefinitely delay a setter.
+        threading_helper.run_concurrently(
+            [setter, setter, basesetter, stopper])
+
+    def test_stop_the_world_in_mro_deadlock(self):
+        # type_ready() calls a metaclass mro() with the type lock held.
+        N = 50
+
+        class Meta(type):
+            def mro(cls):
+                _testinternalcapi.stop_the_world()
+                return type.mro(cls)
+
+        def setter():
+            for _ in range(N):
+                Meta("K", (), {})
+
+        self.check_stop_the_world_under_type_lock(setter)
+
+    def test_reentrant_mro_always_publishes(self):
+        # A custom mro() that updates a slot on every call must not make
+        # the __bases__ assignment retry forever.
+        class Other:
+            pass
+
+        class Meta(type):
+            def mro(cls):
+                Other.__repr__ = lambda self: "x"
+                return type.mro(cls)
+
+        class A:
+            pass
+
+        class B:
+            pass
+
+        class C(A, metaclass=Meta):
+            pass
+
+        C.__bases__ = (B,)
+        self.assertEqual(C.__mro__, (C, B, object))
+
+    def test_slot_update_shadowed_branch(self):
+        class Base:
+            def __repr__(self):
+                return "base"
+
+        class Target(Base):
+            pass
+
+        class Override(Target):
+            def __repr__(self):
+                return "override"
+
+        class Native(Base):
+            __repr__ = object.__repr__
+
+        class Inherit(Target, Native):
+            pass
+
+        class Both(Override, Inherit):
+            pass
+
+        # Target's slot is already generic, but Inherit gets its slot from
+        # Native until Target defines __repr__ in its own dict.
+        obj = Inherit()
+        self.assertEqual(repr(obj), object.__repr__(obj))
+        Target.__repr__ = lambda self: "new"
+        self.assertEqual(repr(obj), "new")
+        self.assertEqual(repr(Both()), "override")
+
+    def test_slot_update_unchanged_race(self):
+        # Replacing a Python function with another one does not stop the
+        # world if no slot changes.  That is decided by looking at the slots
+        # of the subclasses, while other threads change those slots and the
+        # subclasses.  At the end, the slots must agree with the MRO.
+        N = 100
+
+        class Base:
+            def __repr__(self):
+                return "base"
+
+        class Target(Base):
+            pass
+
+        class Native(Base):
+            __repr__ = object.__repr__
+
+        class Inherit(Target, Native):
+            pass
+
+        def swapper():
+            # No slot changes.
+            for _ in range(N):
+                Base.__repr__ = lambda self: "base"
+
+        def toggler():
+            # Inherit's slot alternates between generic and Native's.
+            for _ in range(N):
+                Target.__repr__ = lambda self: "target"
+                del Target.__repr__
+
+        def rebaser():
+            # Target's only subclass comes and goes.
+            for _ in range(N):
+                Inherit.__bases__ = (Native,)
+                Inherit.__bases__ = (Target, Native)
+
+        def reader():
+            for _ in range(N):
+                self.assertEqual(repr(Base()), "base")
+                self.assertIn(repr(Target()), ("base", "target"))
+                repr(Inherit())
+
+        threading_helper.run_concurrently(
+            [swapper, swapper, toggler, rebaser, reader] + world_stoppers())
+
+        obj = Inherit()
+        self.assertEqual(repr(Target()), "base")
+        self.assertEqual(repr(obj), object.__repr__(obj))
+        Target.__repr__ = lambda self: "new"
+        self.assertEqual(repr(obj), "new")
+
+    def test_slot_update_skips_non_str_keys(self):
+        # Slots are computed (with the world stopped, for an update) without
+        # comparing the slot name with non-str keys of the type dicts, which
+        # could run user code.  Here, that code would also update a slot
+        # every time.
+        calls = 0
+
+        class Other:
+            pass
+
+        class Key:
+            def __hash__(self):
+                return hash("__hash__")
+
+            def __eq__(self, other):
+                nonlocal calls
+                calls += 1
+                Other.__repr__ = lambda self: "x"
+                return False
+
+        class Base:
+            pass
+
+        with self.assertWarns(RuntimeWarning):
+            Sub = type("Sub", (Base,), {Key(): None})
+        self.assertEqual(calls, 0)
+
+        Base.__hash__ = None
+        self.assertEqual(calls, 0)
+        with self.assertRaises(TypeError):
+            hash(Sub())
+        del Base.__hash__
+        hash(Sub())
+
+    def test_concurrent_bases_assignment(self):
+        # Several threads reassign __bases__ of the same class, and of its
+        # base, while others stop the world.  The type lock is released while
+        # waiting for the stop-the-world.  At the end, the MRO must agree
+        # with __bases__.
+        N = 50
+
+        class A:
+            def meth(self):
+                return "A"
+            def __repr__(self):
+                return "A"
+        class B:
+            def meth(self):
+                return "B"
+            def __repr__(self):
+                return "B"
+        class C(A):
+            pass
+        class D(C):
+            pass
+
+        def setter():
+            for _ in range(N):
+                C.__bases__ = (B,)
+                C.__bases__ = (A,)
+
+        def subsetter():
+            for _ in range(N):
+                D.__bases__ = (C, B)
+                D.__bases__ = (C,)
+
+        threading_helper.run_concurrently(
+            [setter, setter, subsetter] + world_stoppers())
+
+        self.assertEqual(C.__bases__, (A,))
+        self.assertEqual(C.__mro__, (C, A, object))
+        self.assertEqual(D.__bases__, (C,))
+        self.assertEqual(D.__mro__, (D, C, A, object))
+        self.assertEqual(D().meth(), "A")
+        self.assertEqual(repr(C()), "A")
+        self.assertEqual(repr(D()), "A")
+        self.assertIn(C, A.__subclasses__())
+        self.assertNotIn(C, B.__subclasses__())
 
 
 if __name__ == "__main__":

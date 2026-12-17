@@ -54,6 +54,15 @@ def get_files(test):
         test.assertFalse(f.closed)
 
 
+@contextlib.contextmanager
+def save_restore_sys_path():
+    old_path = sys.path.copy()
+    try:
+        yield
+    finally:
+        sys.path[:] = old_path
+
+
 class LazyImportTest(unittest.TestCase):
     @cpython_only
     def test_lazy_import(self):
@@ -2128,6 +2137,20 @@ class OtherTests(unittest.TestCase):
         self.assertTrue(zipfile.is_zipfile(fp))
         self.assertEqual(fp.tell(), mid)
 
+    def test_is_zip_bad_central_directory_offset(self):
+        """Check that is_zipfile() rejects a central directory before the file."""
+        fp = io.BytesIO()
+        with zipfile.ZipFile(fp, mode="w") as zipf:
+            zipf.writestr("foo.txt", b"O, for a Muse of Fire!")
+        data = bytearray(fp.getvalue())
+        endrec = len(data) - zipfile.sizeEndCentDir
+        struct.pack_into("<L", data, endrec + 12, len(data))
+        fp = io.BytesIO(data)
+        pos = fp.seek(5)
+        self.assertFalse(zipfile.is_zipfile(fp))
+        self.assertEqual(fp.tell(), pos)
+        self.assertRaises(zipfile.BadZipFile, zipfile.ZipFile, io.BytesIO(data))
+
     def test_non_existent_file_raises_OSError(self):
         # make sure we don't raise an AttributeError when a partially-constructed
         # ZipFile instance is finalized; this tests for regression on SF tracker
@@ -2219,6 +2242,17 @@ class OtherTests(unittest.TestCase):
         """Check that bad compression methods passed to ZipFile.open are
         caught."""
         self.assertRaises(NotImplementedError, zipfile.ZipFile, TESTFN, "w", -1)
+
+    def test_mismatched_compression_method(self):
+        fp = io.BytesIO()
+        with zipfile.ZipFile(fp, "w", zipfile.ZIP_STORED) as zipf:
+            zipf.writestr("foo.txt", b"hello")
+
+        fp.seek(8)  # Compression method in the local file header.
+        fp.write(struct.pack("<H", zipfile.ZIP_DEFLATED))
+        with zipfile.ZipFile(fp) as zipf:
+            with self.assertRaisesRegex(zipfile.BadZipFile, "Compression method"):
+                zipf.open("foo.txt")
 
     def test_unsupported_compression(self):
         # data is declared as shrunk, but actually deflated
@@ -2344,6 +2378,66 @@ class OtherTests(unittest.TestCase):
             self.fail("Unable to create empty ZIP file in 'a' mode")
         zipf.close()
 
+    def test_append_preserves_ascii_utf8_flag(self):
+        comments = (b'', 'caf\N{LATIN SMALL LETTER E WITH ACUTE}'.encode('utf-8'))
+        updates = (
+            ('append', lambda zf: zf.writestr('added.txt', b'added')),
+            ('comment', lambda zf: setattr(zf, 'comment', b'archive comment')),
+        )
+        for comment, (operation, update) in itertools.product(comments, updates):
+            with self.subTest(comment=comment, operation=operation):
+                stream = io.BytesIO()
+                with zipfile.ZipFile(stream, 'w') as archive:
+                    entry = zipfile.ZipInfo('file.txt')
+                    entry.comment = comment
+                    archive.writestr(entry, b'payload')
+                original = bytearray(stream.getvalue())
+                central_offset = original.index(b'PK\x01\x02')
+                struct.pack_into('<H', original, 6, 1 << 11)
+                struct.pack_into('<H', original, central_offset + 8, 1 << 11)
+                stream = io.BytesIO(original)
+                with zipfile.ZipFile(stream, 'a') as archive:
+                    update(archive)
+                with zipfile.ZipFile(stream) as archive:
+                    entry = archive.getinfo('file.txt')
+                    self.assertEqual(entry.flag_bits, 1 << 11)
+                    self.assertEqual(entry.comment, comment)
+                    self.assertEqual(archive.read('file.txt'), b'payload')
+                    self.assertIsNone(archive.testzip())
+                self.assertEqual(stream.getvalue()[:central_offset],
+                                 original[:central_offset])
+
+    def test_new_entry_filename_encoding_flags(self):
+        cases = (
+            ('file.txt', b'\x82', 0, 'cp437', 0,
+             '\N{LATIN SMALL LETTER E WITH ACUTE}'),
+            ('caf\N{LATIN SMALL LETTER E WITH ACUTE}.txt', b'\xc3\xa9',
+             0, 'utf-8', 1 << 11,
+             '\N{LATIN SMALL LETTER E WITH ACUTE}'),
+            ('file.txt', b'\xc3\xa9', 1 << 11, 'utf-8', 1 << 11,
+             '\N{LATIN SMALL LETTER E WITH ACUTE}'),
+            ('file.txt', b'', 1 << 11, 'utf-8', 1 << 11, ''),
+            ('file.txt', b'ascii', 1 << 11, 'utf-8', 1 << 11, 'ascii'),
+        )
+        for (name, comment, initial_flags, encoding, expected_flags,
+             expected_comment) in cases:
+            with self.subTest(name=name, comment=comment,
+                              initial_flags=initial_flags):
+                stream = io.BytesIO()
+                with zipfile.ZipFile(stream, 'w') as archive:
+                    entry = zipfile.ZipInfo(name)
+                    entry.flag_bits = initial_flags
+                    entry.comment = comment
+                    archive.writestr(entry, b'payload')
+                with zipfile.ZipFile(stream) as archive:
+                    entry = archive.getinfo(name)
+                    self.assertEqual(entry.flag_bits, expected_flags)
+                    self.assertEqual(entry.comment, comment)
+                    self.assertEqual(entry.comment.decode(encoding),
+                                     expected_comment)
+                    self.assertEqual(archive.read(name), b'payload')
+                    self.assertIsNone(archive.testzip())
+
     def test_open_empty_file(self):
         # Issue 1710703: Check that opening a file with less than 22 bytes
         # raises a BadZipFile exception (rather than the previously unhelpful
@@ -2443,6 +2537,8 @@ class OtherTests(unittest.TestCase):
                     zipf.writestr('str', 'abcde')
                 with self.assertRaises(ValueError):
                     zipf.write(__file__, 'file')
+                with self.assertRaises(ValueError):
+                    zipf.mkdir('directory')
                 with self.assertRaises(ValueError):
                     zipf.close()
                 w1.write(msg2)
@@ -2759,6 +2855,73 @@ class LzmaBoundedDecompressTests(AbstractBoundedDecompressTests,
 class ZstdBoundedDecompressTests(AbstractBoundedDecompressTests,
                                  unittest.TestCase):
     compression = zipfile.ZIP_ZSTANDARD
+
+
+class MonkeypatchedDecompressorTests(unittest.TestCase):
+    # Some third-party projects monkey-patch _get_decompressor() to add
+    # additional compression schemes. This can break at any time as the
+    # internal compressor objects change.
+    # To protect users, we try to keep this case working.
+    # See also: GH-156002 and GH-113767.
+    COMPRESSION = 99
+
+    class Compressor:
+        """Compressor with only the original BZ2Compressor API"""
+        def compress(self, data):
+            return data.swapcase()
+
+        def flush(self):
+            return b''
+
+    class Decompressor:
+        """Decompressor with only the 3.3+ BZ2Decompressor API"""
+        eof = False
+
+        def decompress(self, data):
+            return data.swapcase()
+
+    def setUp(self):
+        orig_check_compression = zipfile._check_compression
+        orig_get_compressor = zipfile._get_compressor
+        orig_get_decompressor = zipfile._get_decompressor
+
+        def check_compression(compression):
+            if compression != self.COMPRESSION:
+                orig_check_compression(compression)
+
+        def get_compressor(compress_type, compresslevel=None):
+            if compress_type == self.COMPRESSION:
+                return self.Compressor()
+            return orig_get_compressor(compress_type, compresslevel)
+
+        def get_decompressor(compress_type):
+            if compress_type == self.COMPRESSION:
+                return self.Decompressor()
+            return orig_get_decompressor(compress_type)
+
+        self.enterContext(mock.patch.object(
+            zipfile, '_check_compression', check_compression))
+        self.enterContext(mock.patch.object(
+            zipfile, '_get_compressor', get_compressor))
+        self.enterContext(mock.patch.object(
+            zipfile, '_get_decompressor', get_decompressor))
+
+    def test_roundtrip_monkeypatched_decompressor(self):
+        data = bytes(range(256)) * 8
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", compression=self.COMPRESSION) as zf:
+            zf.writestr("member", data)
+        self.assertIn(data.swapcase(), buf.getvalue())
+        with zipfile.ZipFile(io.BytesIO(buf.getvalue())) as zf:
+            self.assertEqual(zf.read("member"), data)
+            with zf.open("member") as f:
+                self.assertEqual(f.read(100), data[:100])
+                self.assertEqual(f.read1(100), data[100:200])
+                f.seek(-100, os.SEEK_END)
+                self.assertEqual(f.read(), data[-100:])
+                # Rewinding past the read buffer re-creates the decompressor.
+                f.seek(0)
+                self.assertEqual(f.read(), data)
 
 
 class AbstractBadCrcTests:
@@ -3341,14 +3504,14 @@ class TestWithDirectory(unittest.TestCase):
             self.assertEqual(zinfo.external_attr, (mode << 16) | 0x10)
             zipf.write(dirpath, "y")
             zinfo = zipf.filelist[1]
-            self.assertTrue(zinfo.filename, "y/")
+            self.assertEqual(zinfo.filename, "y/")
             self.assertEqual(zinfo.external_attr, (mode << 16) | 0x10)
         with zipfile.ZipFile(TESTFN, "r") as zipf:
             zinfo = zipf.filelist[0]
             self.assertEndsWith(zinfo.filename, "/x/")
             self.assertEqual(zinfo.external_attr, (mode << 16) | 0x10)
             zinfo = zipf.filelist[1]
-            self.assertTrue(zinfo.filename, "y/")
+            self.assertEqual(zinfo.filename, "y/")
             self.assertEqual(zinfo.external_attr, (mode << 16) | 0x10)
             target = os.path.join(TESTFN2, "target")
             os.mkdir(target)
@@ -3404,6 +3567,9 @@ class TestWithDirectory(unittest.TestCase):
             os.mkdir(target)
             zf.extractall(target)
             self.assertEqual(set(os.listdir(target)), {"directory", "directory2", "directory3", "directory4"})
+
+        with self.assertRaises(ValueError):
+            zf.mkdir("closed")
 
     def test_create_directory_with_write(self):
         with zipfile.ZipFile(TESTFN, "w") as zf:
@@ -3727,17 +3893,18 @@ class EncodedMetadataTests(unittest.TestCase):
     def test_cli_with_metadata_encoding(self):
         errmsg = "Non-conforming encodings not supported with -c."
         args = ["--metadata-encoding=shift_jis", "-c", "nonesuch", "nonesuch"]
-        with captured_stdout() as stdout:
-            with captured_stderr() as stderr:
+        with (captured_stdout() as stdout,
+              captured_stderr() as stderr,
+              save_restore_sys_path()):
                 self.assertRaises(SystemExit, zipfile.main, args)
         self.assertEqual(stdout.getvalue(), "")
         self.assertIn(errmsg, stderr.getvalue())
 
-        with captured_stdout() as stdout:
+        with captured_stdout() as stdout, save_restore_sys_path():
             zipfile.main(["--metadata-encoding=shift_jis", "-t", TESTFN])
         listing = stdout.getvalue()
 
-        with captured_stdout() as stdout:
+        with captured_stdout() as stdout, save_restore_sys_path():
             zipfile.main(["--metadata-encoding=shift_jis", "-l", TESTFN])
         listing = stdout.getvalue()
         for name in self.file_names:
@@ -3756,7 +3923,9 @@ class EncodedMetadataTests(unittest.TestCase):
             except UnicodeEncodeError:
                 self.skipTest(f'cannot encode file name {fn!a}')
 
-        zipfile.main(["--metadata-encoding=shift_jis", "-e", TESTFN, TESTFN2])
+        with save_restore_sys_path():
+            zipfile.main(["--metadata-encoding=shift_jis", "-e",
+                          TESTFN, TESTFN2])
         listing = os.listdir(TESTFN2)
         for name in self.file_names:
             self.assertIn(name, listing)

@@ -34,12 +34,13 @@ static PyStructSequence_Field TaskInfo_fields[] = {
     {"task_name", "Task name"},
     {"coroutine_stack", "Coroutine call stack"},
     {"awaited_by", "Tasks awaiting this task"},
+    {"is_future", "Whether this node is a plain Future rather than a Task"},
     {NULL}
 };
 
 PyStructSequence_Desc TaskInfo_desc = {
     "_remote_debugging.TaskInfo",
-    "Information about an asyncio task",
+    "Information about an asyncio task or future",
     TaskInfo_fields,
     4
 };
@@ -384,12 +385,6 @@ _remote_debugging_RemoteUnwinder___init___impl(RemoteUnwinderObject *self,
         return -1;
     }
 
-    self->runtime_start_address = _Py_RemoteDebug_GetPyRuntimeAddress(&self->handle);
-    if (self->runtime_start_address == 0) {
-        set_exception_cause(self, PyExc_RuntimeError, "Failed to get Python runtime address");
-        return -1;
-    }
-
     if (_Py_RemoteDebug_ReadDebugOffsets(&self->handle,
                                          &self->runtime_start_address,
                                          &self->debug_offsets) < 0)
@@ -404,20 +399,8 @@ _remote_debugging_RemoteUnwinder___init___impl(RemoteUnwinderObject *self,
         return -1;
     }
 
-    // Try to read async debug offsets, but don't fail if they're not available
-    self->async_debug_offsets_available = 1;
-    int async_debug_result = read_async_debug(self);
-    if (async_debug_result == PY_REMOTE_DEBUG_INVALID_ASYNC_DEBUG_OFFSETS) {
-        return -1;
-    }
-    if (async_debug_result < 0) {
-        if (_Py_RemoteDebug_HasPermissionError()) {
-            return -1;
-        }
-        PyErr_Clear();
-        memset(&self->async_debug_offsets, 0, sizeof(self->async_debug_offsets));
-        self->async_debug_offsets_available = 0;
-    }
+    self->async_debug_offsets_available = 0;
+    memset(&self->async_debug_offsets, 0, sizeof(self->async_debug_offsets));
 
     if (populate_initial_state_data(all_threads, self, self->runtime_start_address,
                     &self->interpreter_addr ,&self->tstate_addr) < 0)
@@ -450,22 +433,12 @@ _remote_debugging_RemoteUnwinder___init___impl(RemoteUnwinderObject *self,
         NULL
     );
     if (self->tlbc_cache == NULL) {
-        _Py_hashtable_destroy(self->code_object_cache);
         PyErr_NoMemory();
         set_exception_cause(self, PyExc_MemoryError, "Failed to create TLBC cache");
         return -1;
     }
 #endif
 
-#if defined(__APPLE__)
-    self->thread_id_offset = 0;
-    self->thread_id_offset_initialized = 0;
-#endif
-
-#ifdef MS_WINDOWS
-    self->win_process_buffer = NULL;
-    self->win_process_buffer_size = 0;
-#endif
 #ifdef __linux__
     self->thread_tids = NULL;
     self->thread_tids_capacity = 0;
@@ -823,6 +796,9 @@ _remote_debugging_RemoteUnwinder_get_stack_trace_impl(RemoteUnwinderObject *self
                         goto exit;
                     }
                     // Thread was skipped due to mode filtering, continue to next thread
+                    if (self->tstate_addr || self->only_active_thread) {
+                        break;
+                    }
                     continue;
                 }
                 // This was an actual error
@@ -904,27 +880,32 @@ exit:
 }
 
 /*[clinic input]
-@permit_long_summary
+@permit_long_docstring_body
 @critical_section
 _remote_debugging.RemoteUnwinder.get_all_awaited_by
 
-Get all tasks and their awaited_by relationships from the remote process.
+Get awaited_by relationships for tasks in the remote process.
 
-This provides a tree structure showing which tasks are waiting for
-other tasks.
+Returns:
+    A list of AwaitedInfo objects, where each object contains:
 
-For each task, returns:
-1. The call stack frames leading to where the task is currently
-   executing
-2. The name of the task
-3. A list of tasks that this task is waiting for, with their own
-   frames/names/etc
+    - thread_id (int): Identifier of the thread, or 0 for tasks in the
+      interpreter's fallback task list.
+    - awaited_by (list[TaskInfo]): Tasks registered with this thread and
+      intermediate futures in their awaited_by chains.
 
-Returns a list of [frames, task_name, subtasks] where:
-- frames: List of (func_name, filename, lineno) showing the call
-  stack
-- task_name: String identifier for the task
-- subtasks: List of tasks being awaited by this task, in same format
+Each TaskInfo contains:
+    - task_id (int): Identifier of the task.
+    - task_name (str): Name of the task, or a generated name for
+      a future.
+    - coroutine_stack (list[CoroInfo]): Stack of coroutine frames.
+    - awaited_by (list[CoroInfo]): Coroutine information for tasks or futures
+      awaiting this task.
+    - is_future (bool, named-only): True for a plain Future.
+
+Each CoroInfo contains:
+    - call_stack (list[FrameInfo]): Call stack frames for the coroutine.
+    - task_name (int): Identifier of the task or future.
 
 Raises:
     RuntimeError: If AsyncioDebug section is not available in the
@@ -933,29 +914,25 @@ Raises:
     OSError: If reading from the remote process fails
 
 Example output:
-[
-    # Task c2_root waiting for two subtasks
+
     [
-        # Call stack of c2_root
-        [("c5", "script.py", 10), ("c4", "script.py", 14)],
-        "c2_root",
-        [
-            # First subtask (sub_main_2) and what it's waiting for
-            [
-                [("c1", "script.py", 23)],
-                "sub_main_2",
-                [...]
-            ],
-            # Second subtask and its waiters
-            [...]
-        ]
+        AwaitedInfo(
+            thread_id=12345,
+            awaited_by=[
+                TaskInfo(
+                    task_id=1,
+                    task_name="Task-1",
+                    coroutine_stack=[...],
+                    awaited_by=[]
+                )
+            ]
+        )
     ]
-]
 [clinic start generated code]*/
 
 static PyObject *
 _remote_debugging_RemoteUnwinder_get_all_awaited_by_impl(RemoteUnwinderObject *self)
-/*[clinic end generated code: output=6a49cd345e8aec53 input=c22bfee0612e0b69]*/
+/*[clinic end generated code: output=6a49cd345e8aec53 input=17fcd3d7bb835624]*/
 {
     if (ensure_async_debug_offsets(self) < 0) {
         return NULL;
@@ -1016,13 +993,16 @@ running task, tasks waiting for those tasks, etc.).
 Returns a list of per-thread results, where each thread result
 contains:
 - Thread ID
-- List of task information for the running task and all its waiters
+- List of task or Future information for the running task and all
+  its waiters
 
 Each task info contains:
 - Task ID (memory address)
-- Task name
+- Task name, or a generated name for a Future
 - Call stack frames: List of (func_name, filename, lineno)
-- List of tasks waiting for this task (recursive structure)
+- List of tasks or Futures waiting for this node
+  (recursive structure)
+- is_future (bool, named-only): True for a plain Future
 
 Raises:
     RuntimeError: If AsyncioDebug section is not available in the
@@ -1050,7 +1030,7 @@ running tasks):
 
 static PyObject *
 _remote_debugging_RemoteUnwinder_get_async_stack_trace_impl(RemoteUnwinderObject *self)
-/*[clinic end generated code: output=6433d52b55e87bbe input=bc802e4221c99399]*/
+/*[clinic end generated code: output=6433d52b55e87bbe input=cd96a679dec506af]*/
 {
     if (ensure_async_debug_offsets(self) < 0) {
         return NULL;
@@ -1324,11 +1304,6 @@ RemoteUnwinder_dealloc(PyObject *op)
     if (self->code_object_cache) {
         _Py_hashtable_destroy(self->code_object_cache);
     }
-#ifdef MS_WINDOWS
-    if (self->win_process_buffer != NULL) {
-        PyMem_Free(self->win_process_buffer);
-    }
-#endif
 
 #ifdef Py_GIL_DISABLED
     if (self->tlbc_cache) {
@@ -1382,11 +1357,6 @@ init_runtime_offsets(RuntimeOffsets *offsets, int pid, int debug)
     if (_Py_RemoteDebug_InitProcHandle(&offsets->handle, pid) < 0) {
         set_exception_cause(offsets, PyExc_RuntimeError, "Failed to initialize process handle");
         return -1;
-    }
-    offsets->runtime_start_address = _Py_RemoteDebug_GetPyRuntimeAddress(&offsets->handle);
-    if (offsets->runtime_start_address == 0) {
-        set_exception_cause(offsets, PyExc_RuntimeError, "Failed to get Python runtime address");
-        goto error;
     }
     if (_Py_RemoteDebug_ReadDebugOffsets(&offsets->handle,
                                          &offsets->runtime_start_address,
@@ -1717,6 +1687,8 @@ _remote_debugging.BinaryWriter.__init__
     start_time_us: unsigned_long_long
     *
     compression: int = 0
+    mode: int = -1
+    capture_features: int = -1
 
 High-performance binary writer for profiling data.
 
@@ -1726,6 +1698,9 @@ Arguments:
     start_time_us: Start timestamp in microseconds (from
         time.monotonic() * 1e6)
     compression: 0=none, 1=zstd (default: 0)
+    mode: Profiling mode, or -1 if unknown (default: -1)
+    capture_features: Capture feature bit mask, or -1 if unknown
+        (default: -1)
 
 Use as a context manager or call finalize() when done.
 [clinic start generated code]*/
@@ -1735,14 +1710,26 @@ _remote_debugging_BinaryWriter___init___impl(BinaryWriterObject *self,
                                              PyObject *filename,
                                              unsigned long long sample_interval_us,
                                              unsigned long long start_time_us,
-                                             int compression)
-/*[clinic end generated code: output=00446656ea2e5986 input=2e3f298c69fc7666]*/
+                                             int compression, int mode,
+                                             int capture_features)
+/*[clinic end generated code: output=3c1c9576795658ce input=98add735b20403ad]*/
 {
+    if (mode < -1 || mode > PROFILING_MODE_EXCEPTION) {
+        PyErr_SetString(PyExc_ValueError, "invalid profiling mode");
+        return -1;
+    }
+    if (capture_features < -1 ||
+        capture_features > (int)PROFILING_FEATURE_MASK) {
+        PyErr_SetString(PyExc_ValueError, "invalid capture features");
+        return -1;
+    }
     if (self->writer) {
         binary_writer_destroy(self->writer);
     }
 
-    self->writer = binary_writer_create(filename, sample_interval_us, compression, start_time_us);
+    self->writer = binary_writer_create(
+        filename, sample_interval_us, compression, start_time_us, mode,
+        capture_features);
     if (!self->writer) {
         return -1;
     }
@@ -1774,7 +1761,15 @@ _remote_debugging_BinaryWriter_write_sample_impl(BinaryWriterObject *self,
         return NULL;
     }
 
+    if (self->writer->state == BINARY_WRITER_BROKEN) {
+        PyErr_SetString(PyExc_ValueError, "Writer is broken");
+        return NULL;
+    }
+    self->writer->state = BINARY_WRITER_OPEN;
     if (binary_writer_write_sample(self->writer, stack_frames, timestamp_us) < 0) {
+        if (self->writer->state != BINARY_WRITER_LIMIT_REACHED) {
+            self->writer->state = BINARY_WRITER_BROKEN;
+        }
         return NULL;
     }
 
@@ -1837,7 +1832,12 @@ _remote_debugging_BinaryWriter_set_stats_impl(BinaryWriterObject *self,
 static int
 binary_writer_finalize_and_cache(BinaryWriterObject *self)
 {
+    if (self->writer->state == BINARY_WRITER_BROKEN) {
+        PyErr_SetString(PyExc_ValueError, "Writer is broken");
+        return -1;
+    }
     if (binary_writer_finalize(self->writer) < 0) {
+        self->writer->state = BINARY_WRITER_BROKEN;
         return -1;
     }
     self->cached_total_samples = self->writer->total_samples;
@@ -1918,8 +1918,7 @@ _remote_debugging_BinaryWriter___exit___impl(BinaryWriterObject *self,
 /*[clinic end generated code: output=61831f47c72a53c6 input=12334ce1009af37f]*/
 {
     if (self->writer) {
-        /* Only finalize on normal exit (no exception) */
-        if (exc_type == Py_None) {
+        if (self->writer->state != BINARY_WRITER_BROKEN) {
             if (binary_writer_finalize_and_cache(self) < 0) {
                 if (self->writer) {
                     binary_writer_destroy(self->writer);
@@ -1968,8 +1967,17 @@ BinaryWriter_get_total_samples(PyObject *op, void *closure)
     return PyLong_FromUnsignedLongLong(self->writer->total_samples);
 }
 
+static PyObject *
+BinaryWriter_get_limit_reached(PyObject *op, void *closure)
+{
+    BinaryWriter *writer = BinaryWriter_CAST(op)->writer;
+    return PyBool_FromLong(writer && writer->state == BINARY_WRITER_LIMIT_REACHED);
+}
+
 static PyGetSetDef BinaryWriter_getset[] = {
     {"total_samples", BinaryWriter_get_total_samples, NULL, "Total samples written", NULL},
+    {"limit_reached", BinaryWriter_get_limit_reached, NULL,
+     "A format limit was reached; the collected samples can still be finalized", NULL},
     {NULL}
 };
 

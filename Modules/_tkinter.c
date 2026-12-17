@@ -31,7 +31,10 @@ Copyright (C) 1994 Steen Lumholt.
 #endif
 
 #include "pycore_long.h"          // _PyLong_IsNegative()
+#include "pycore_pyatomic_ft_wrappers.h" // FT_ATOMIC_LOAD_INT_RELAXED()
 #include "pycore_unicodeobject.h" // _PyUnicode_AsUTF8String
+
+#include <signal.h>               // SIGINT
 
 #ifdef MS_WINDOWS
 #  include <windows.h>
@@ -227,7 +230,25 @@ Tkinter_TkInit(Tcl_Interp *interp)
        does not search. Mount the DLL using Zipfs if possible.  */
     mount_tk_dll_zip();
 #endif
-    return Tk_Init(interp);
+#ifdef __APPLE__
+    /* Tk on macOS replaces the handlers of these signals with its own,
+       which exits the process.  Keep the handlers installed by Python
+       (gh-157672). */
+    static const int signals[] = {SIGINT, SIGHUP, SIGTERM};
+    PyOS_sighandler_t handlers[Py_ARRAY_LENGTH(signals)];
+    for (size_t i = 0; i < Py_ARRAY_LENGTH(signals); i++) {
+        handlers[i] = PyOS_getsig(signals[i]);
+    }
+#endif
+    int result = Tk_Init(interp);
+#ifdef __APPLE__
+    for (size_t i = 0; i < Py_ARRAY_LENGTH(signals); i++) {
+        if (handlers[i] != SIG_DFL) {
+            PyOS_setsig(signals[i], handlers[i]);
+        }
+    }
+#endif
+    return result;
 }
 
 /* The threading situation is complicated.  Tcl is not thread-safe, except
@@ -267,6 +288,14 @@ Tkinter_TkInit(Tcl_Interp *interp)
    interpreter lock and re-acquires the lock for Tcl.  It is okay for
    ENTER_TCL/LEAVE_TCL pairs to be contained inside the code between
    ENTER_PYTHON and LEAVE_PYTHON.
+
+   An event handler can also be called when Tcl is not entered with
+   ENTER_TCL, for example from a foreign event loop on Windows, which
+   dispatches a window message to Tk while the Python interpreter lock
+   is released.  Then there is no saved thread state and the lock for
+   Tcl is not held, so ENTER_PYTHON acquires the Python interpreter
+   lock with PyGILState_Ensure() and LEAVE_PYTHON releases it with
+   PyGILState_Release().
 
    These locks expand to several statements and brackets; they should
    not be used in branches of if statements and the like.
@@ -317,15 +346,27 @@ static PyThreadState *tcl_tstate = NULL;
     tcl_tstate = NULL; if(tcl_lock)PyThread_release_lock(tcl_lock); }
 
 #define ENTER_PYTHON \
-    { PyThreadState *tstate = tcl_tstate; tcl_tstate = NULL; \
-      if(tcl_lock) \
-        PyThread_release_lock(tcl_lock); \
-      PyEval_RestoreThread((tstate)); }
+    { PyThreadState *tstate = tcl_tstate; \
+      PyGILState_STATE gilstate = PyGILState_UNLOCKED; \
+      if (tstate == NULL) { \
+          gilstate = PyGILState_Ensure(); \
+      } \
+      else { \
+          tcl_tstate = NULL; \
+          if(tcl_lock)PyThread_release_lock(tcl_lock); \
+          PyEval_RestoreThread(tstate); \
+      }
 
 #define LEAVE_PYTHON \
-    { PyThreadState *tstate = PyEval_SaveThread(); \
-      if(tcl_lock)PyThread_acquire_lock(tcl_lock, 1); \
-      tcl_tstate = tstate; }
+      if (tstate == NULL) { \
+          PyGILState_Release(gilstate); \
+      } \
+      else { \
+          tstate = PyEval_SaveThread(); \
+          if(tcl_lock)PyThread_acquire_lock(tcl_lock, 1); \
+          tcl_tstate = tstate; \
+      } \
+    }
 
 #ifndef FREECAST
 #define FREECAST (char *)
@@ -342,6 +383,8 @@ typedef struct {
     int threaded; /* True if tcl_platform[threaded] */
     Tcl_ThreadId thread_id;
     int dispatching;
+    int quitting; /* Set by quit() to stop mainloop() */
+    int event_hook; /* True if counted by EnableEventHook() */
     PyObject *trace;
     /* We cannot include tclInt.h, as this is internal.
        So we cache interesting types here. */
@@ -383,9 +426,65 @@ check_tcl_appartment(TkappObject *app)
 /**** Error Handling ****/
 
 static PyObject *Tkinter_TclError;
-static int quitMainLoop = 0;
-static int errorInCmd = 0;
-static PyObject *excInCmd;
+
+/* An exception raised in a Python callback, which should be raised by the
+   event loop (mainloop() or the event hook) that called the callback.
+   Callbacks are only called in the thread of their Tcl interpreter, so it
+   is thread-local. */
+static Tcl_ThreadDataKey excInCmd_key;
+#define excInCmd \
+    (*(PyObject **)Tcl_GetThreadData(&excInCmd_key, sizeof(PyObject *)))
+
+/* The number of live Tcl interpreters created in the current thread. */
+static Tcl_ThreadDataKey interp_count_key;
+#define interp_count \
+    (*(int *)Tcl_GetThreadData(&interp_count_key, sizeof(int)))
+
+/* Tcl allocates per-thread resources (for example an event handle on
+   Windows for every thread which waits for a call to a Tcl interpreter in
+   other thread), which are only freed by Tcl_FinalizeThread().  Call it
+   when the Python thread state is cleared at the end of the thread, unless
+   the thread still has a Tcl interpreter. */
+
+#define THREAD_FINALIZER_NAME "_tkinter.thread_finalizer"
+
+#ifdef HAVE_CREATEFILEHANDLER
+static void DeleteAllFHCD(void);
+#endif
+
+static void
+thread_finalizer(PyObject *capsule)
+{
+    void *thread_id = PyCapsule_GetPointer(capsule, THREAD_FINALIZER_NAME);
+    if (thread_id == (void *)Tcl_GetCurrentThread() && interp_count == 0) {
+#ifdef HAVE_CREATEFILEHANDLER
+        DeleteAllFHCD();
+#endif
+        Tcl_FinalizeThread();
+    }
+}
+
+static int
+register_thread_finalizer(void)
+{
+    PyObject *dict = PyThreadState_GetDict();
+    if (dict == NULL) {
+        return 0;
+    }
+    int r = PyDict_ContainsString(dict, THREAD_FINALIZER_NAME);
+    if (r != 0) {
+        return r < 0 ? -1 : 0;
+    }
+    PyObject *capsule = PyCapsule_New((void *)Tcl_GetCurrentThread(),
+                                      THREAD_FINALIZER_NAME,
+                                      thread_finalizer);
+    if (capsule == NULL) {
+        return -1;
+    }
+    r = PyDict_SetItemString(dict, THREAD_FINALIZER_NAME, capsule);
+    Py_DECREF(capsule);
+    return r;
+}
 
 
 static PyObject *Tkapp_UnicodeResult(TkappObject *);
@@ -615,8 +714,8 @@ Tcl_AppInit(Tcl_Interp *interp)
  * `tkMain.c'.
  */
 
-static void EnableEventHook(void); /* Forward */
-static void DisableEventHook(void); /* Forward */
+static void EnableEventHook(TkappObject *); /* Forward */
+static void DisableEventHook(TkappObject *); /* Forward */
 
 static TkappObject *
 Tkapp_New(const char *screenName, const char *className,
@@ -630,7 +729,13 @@ Tkapp_New(const char *screenName, const char *className,
     if (v == NULL)
         return NULL;
 
+    /* Without the GIL, two threads could both free tcl_lock below, and
+       the first-time initialization in Tcl_CreateInterp() is not
+       thread-safe either.  Serialize them. */
+    static PyMutex tcl_create_mutex;
+    PyMutex_Lock(&tcl_create_mutex);
     v->interp = Tcl_CreateInterp();
+    interp_count++;
     v->wantobjects = wantobjects;
 #if TCL_MAJOR_VERSION >= 9
     v->threaded = 1;
@@ -644,6 +749,7 @@ Tkapp_New(const char *screenName, const char *className,
 
 #ifndef TCL_THREADS
     if (v->threaded) {
+        PyMutex_Unlock(&tcl_create_mutex);
         PyErr_SetString(PyExc_RuntimeError,
                         "Tcl is threaded but _tkinter is not");
         Py_DECREF(v);
@@ -654,6 +760,11 @@ Tkapp_New(const char *screenName, const char *className,
         /* If Tcl is threaded, we don't need the lock. */
         PyThread_free_lock(tcl_lock);
         tcl_lock = NULL;
+    }
+    PyMutex_Unlock(&tcl_create_mutex);
+    if (register_thread_finalizer() < 0) {
+        Py_DECREF(v);
+        return NULL;
     }
 
     v->OldBooleanType = Tcl_GetObjType("boolean");
@@ -790,7 +901,7 @@ Tkapp_New(const char *screenName, const char *className,
         return (TkappObject *)result;
     }
 
-    EnableEventHook();
+    EnableEventHook(v);
 
     return v;
 }
@@ -1006,13 +1117,21 @@ asBignumObj(PyObject *value)
     return result;
 }
 
-static Tcl_Obj* AsObj(PyObject *value);
+static Tcl_Obj* AsObjNested(PyObject *value, int depth);
 
 static Tcl_Obj*
-TupleAsObj(PyObject *value, int wrapped)
+TupleAsObj(PyObject *value, int wrapped, int depth)
 {
     Tcl_Obj *result = NULL;
     Py_ssize_t size = PyTuple_GET_SIZE(value);
+    /* The same limit as in _flatten1().  It bounds not only the recursion
+       here, but also the recursion in Tcl when it generates the string
+       representation of the nested list, so a C stack check is not enough. */
+    if (depth > 1000) {
+        PyErr_SetString(PyExc_ValueError,
+                        "nesting too deep in conversion to Tcl object");
+        return NULL;
+    }
     if (size == 0) {
         return Tcl_NewListObj(0, NULL);
     }
@@ -1027,8 +1146,15 @@ TupleAsObj(PyObject *value, int wrapped)
       return NULL;
     }
     for (Py_ssize_t i = 0; i < size; i++) {
-        Tcl_Obj *item = AsObj(PyTuple_GET_ITEM(value, i));
+        Tcl_Obj *item = AsObjNested(PyTuple_GET_ITEM(value, i), depth + 1);
         if (item == NULL) {
+            /* Free the already converted items.  A new Tcl object has a
+               zero reference count, so it must be acquired before it can
+               be released. */
+            while (--i >= 0) {
+                Tcl_IncrRefCount(argv[i]);
+                Tcl_DecrRefCount(argv[i]);
+            }
             goto exit;
         }
         argv[i] = item;
@@ -1041,7 +1167,7 @@ exit:
 }
 
 static Tcl_Obj*
-AsObj(PyObject *value)
+AsObjNested(PyObject *value, int depth)
 {
     Tcl_Obj *result;
 
@@ -1087,7 +1213,7 @@ AsObj(PyObject *value)
         return Tcl_NewDoubleObj(PyFloat_AS_DOUBLE(value));
 
     if (PyTuple_Check(value)) {
-        return TupleAsObj(value, false);
+        return TupleAsObj(value, false, depth);
     }
 
     if (PyList_Check(value)) {
@@ -1095,7 +1221,7 @@ AsObj(PyObject *value)
         if (value_as_tuple == NULL) {
             return NULL;
         }
-        result = TupleAsObj(value_as_tuple, true);
+        result = TupleAsObj(value_as_tuple, true, depth);
         Py_DECREF(value_as_tuple);
         return result;
     }
@@ -1178,12 +1304,19 @@ AsObj(PyObject *value)
 
     {
         PyObject *v = PyObject_Str(value);
-        if (!v)
-            return 0;
-        result = AsObj(v);
+        if (!v) {
+            return NULL;
+        }
+        result = AsObjNested(v, depth);
         Py_DECREF(v);
         return result;
     }
+}
+
+static Tcl_Obj*
+AsObj(PyObject *value)
+{
+    return AsObjNested(value, 0);
 }
 
 static PyObject *
@@ -1310,19 +1443,25 @@ FromObj(TkappObject *tkapp, Tcl_Obj *value)
         result = PyTuple_New(size);
         if (!result)
             return NULL;
+        if (Py_EnterRecursiveCall(" while converting a Tcl list")) {
+            Py_DECREF(result);
+            return NULL;
+        }
         for (i = 0; i < size; i++) {
             status = Tcl_ListObjIndex(interp, value, i, &tcl_elem);
             if (status == TCL_ERROR) {
-                Py_DECREF(result);
-                return Tkinter_Error(tkapp);
+                Tkinter_Error(tkapp);
+                Py_CLEAR(result);
+                break;
             }
             elem = FromObj(tkapp, tcl_elem);
             if (!elem) {
-                Py_DECREF(result);
-                return NULL;
+                Py_CLEAR(result);
+                break;
             }
             PyTuple_SET_ITEM(result, i, elem);
         }
+        Py_LeaveRecursiveCall();
         return result;
     }
 
@@ -1563,6 +1702,9 @@ Tkapp_Call(PyObject *selfptr, PyObject *args)
         PyObject *exc = NULL;  // init to make static analyzers happy
         if (!WaitForMainloop(self))
             return NULL;
+        if (register_thread_finalizer() < 0) {
+            return NULL;
+        }
         ev = (Tkapp_CallEvent*)attemptckalloc(sizeof(Tkapp_CallEvent));
         if (ev == NULL) {
             PyErr_NoMemory();
@@ -1844,6 +1986,9 @@ var_invoke(EventFunc func, PyObject *selfptr, PyObject *args, int flags)
         if (!WaitForMainloop(self))
             return NULL;
 
+        if (register_thread_finalizer() < 0) {
+            return NULL;
+        }
         ev = (VarEvent*)attemptckalloc(sizeof(VarEvent));
         if (ev == NULL) {
             PyErr_NoMemory();
@@ -1916,6 +2061,9 @@ SetVar(TkappObject *self, PyObject *args, int flags)
 
         /* XXX must hold tcl lock already??? */
         newval = AsObj(newValue);
+        if (newval == NULL) {
+            return NULL;
+        }
         if (self->trace) {
             if (flags & TCL_GLOBAL_ONLY) {
                 TRACE(self, ("((sssNO))", "uplevel", "#0", "set",
@@ -2400,15 +2548,6 @@ typedef struct {
     PyObject *func;
 } PythonCmd_ClientData;
 
-static int
-PythonCmd_Error(Tcl_Interp *interp)
-{
-    errorInCmd = 1;
-    excInCmd = PyErr_GetRaisedException();
-    LEAVE_PYTHON
-    return TCL_ERROR;
-}
-
 /* This is the Tcl command that acts as a wrapper for Python
  * function or method.
  */
@@ -2421,19 +2560,20 @@ PythonCmd(ClientData clientData, Tcl_Interp *interp,
     int i;
     Tcl_Obj *obj_res;
     int objargs = data->self->wantobjects >= 2;
+    int result = TCL_ERROR;
 
     ENTER_PYTHON
 
     /* Create argument tuple (objv1, ..., objvN) */
     if (!(args = PyTuple_New(objc - 1)))
-        return PythonCmd_Error(interp);
+        goto error;
 
     for (i = 0; i < (objc - 1); i++) {
         PyObject *s = objargs ? FromObj(data->self, objv[i + 1])
                               : unicodeFromTclObj(data->self, objv[i + 1]);
         if (!s) {
             Py_DECREF(args);
-            return PythonCmd_Error(interp);
+            goto error;
         }
         PyTuple_SET_ITEM(args, i, s);
     }
@@ -2442,19 +2582,24 @@ PythonCmd(ClientData clientData, Tcl_Interp *interp,
     Py_DECREF(args);
 
     if (res == NULL)
-        return PythonCmd_Error(interp);
+        goto error;
 
     obj_res = AsObj(res);
     if (obj_res == NULL) {
         Py_DECREF(res);
-        return PythonCmd_Error(interp);
+        goto error;
     }
     Tcl_SetObjResult(interp, obj_res);
     Py_DECREF(res);
+    result = TCL_OK;
+    goto done;
 
+error:
+    Py_XSETREF(excInCmd, PyErr_GetRaisedException());
+done:
     LEAVE_PYTHON
 
-    return TCL_OK;
+    return result;
 }
 
 
@@ -2525,7 +2670,7 @@ _tkinter_tkapp_createcommand_impl(TkappObject *self, const char *name,
     }
 
     if (self->threaded && self->thread_id != Tcl_GetCurrentThread() &&
-        !WaitForMainloop(self))
+        (!WaitForMainloop(self) || register_thread_finalizer() < 0))
         return NULL;
 
     TRACE(self, ("((ss()O))", "proc", name, func));
@@ -2601,6 +2746,9 @@ _tkinter_tkapp_deletecommand_impl(TkappObject *self, const char *name)
 
         Tcl_Condition cond = NULL;
         CommandEvent *ev;
+        if (register_thread_finalizer() < 0) {
+            return NULL;
+        }
         ev = (CommandEvent*)attemptckalloc(sizeof(CommandEvent));
         if (ev == NULL) {
             PyErr_NoMemory();
@@ -2641,7 +2789,11 @@ typedef struct _fhcdata {
     struct _fhcdata *next;
 } FileHandler_ClientData;
 
-static FileHandler_ClientData *HeadFHCD;
+/* Tcl file handlers are per-thread, so is the list of their data. */
+static Tcl_ThreadDataKey HeadFHCD_key;
+#define HeadFHCD \
+    (*(FileHandler_ClientData **)Tcl_GetThreadData(&HeadFHCD_key, \
+                                    sizeof(FileHandler_ClientData *)))
 
 static FileHandler_ClientData *
 NewFHCD(PyObject *func, PyObject *file, int id)
@@ -2658,21 +2810,37 @@ NewFHCD(PyObject *func, PyObject *file, int id)
     return p;
 }
 
+/* Delete the entry for the file descriptor id, except keep. */
 static void
-DeleteFHCD(int id)
+DeleteFHCD(int id, FileHandler_ClientData *keep)
 {
     FileHandler_ClientData *p, **pp;
 
-    pp = &HeadFHCD;
-    while ((p = *pp) != NULL) {
-        if (p->id == id) {
+    for (pp = &HeadFHCD; (p = *pp) != NULL; pp = &p->next) {
+        if (p->id == id && p != keep) {
+            /* Unlink the entry before releasing the references: it can
+               run arbitrary Python code which can modify the list. */
             *pp = p->next;
             Py_XDECREF(p->func);
             Py_XDECREF(p->file);
             PyMem_Free(p);
+            return;
         }
-        else
-            pp = &p->next;
+    }
+}
+
+/* Delete the file handlers which were not deleted explicitly. */
+static void
+DeleteAllFHCD(void)
+{
+    FileHandler_ClientData *p;
+
+    while ((p = HeadFHCD) != NULL) {
+        HeadFHCD = p->next;
+        Tcl_DeleteFileHandler(p->id);
+        Py_XDECREF(p->func);
+        Py_XDECREF(p->file);
+        PyMem_Free(p);
     }
 }
 
@@ -2683,15 +2851,17 @@ FileHandler(ClientData clientData, int mask)
     PyObject *func, *file, *res;
 
     ENTER_PYTHON
-    func = data->func;
-    file = data->file;
+    /* The callback can delete the handler and free the data. */
+    func = Py_NewRef(data->func);
+    file = Py_NewRef(data->file);
 
     res = PyObject_CallFunction(func, "Oi", file, mask);
     if (res == NULL) {
-        errorInCmd = 1;
-        excInCmd = PyErr_GetRaisedException();
+        Py_XSETREF(excInCmd, PyErr_GetRaisedException());
     }
     Py_XDECREF(res);
+    Py_DECREF(func);
+    Py_DECREF(file);
     LEAVE_PYTHON
 }
 
@@ -2733,6 +2903,10 @@ _tkinter_tkapp_createfilehandler_impl(TkappObject *self, PyObject *file,
     ENTER_TCL
     Tcl_CreateFileHandler(tfile, mask, FileHandler, (ClientData) data);
     LEAVE_TCL
+
+    /* Tcl replaced the previous handler for this file descriptor, if any.
+       Release its data. */
+    DeleteFHCD(tfile, data);
     Py_RETURN_NONE;
 }
 
@@ -2758,12 +2932,14 @@ _tkinter_tkapp_deletefilehandler_impl(TkappObject *self, PyObject *file)
 
     TRACE(self, ("((ssi))", "#", "deletefilehandler", tfile));
 
-    DeleteFHCD(tfile);
-
     /* Ought to check for null Tcl_File object... */
     ENTER_TCL
     Tcl_DeleteFileHandler(tfile);
     LEAVE_TCL
+
+    /* Release the references only after Tcl no longer can call
+       the handler. */
+    DeleteFHCD(tfile, NULL);
     Py_RETURN_NONE;
 }
 #endif /* HAVE_CREATEFILEHANDLER */
@@ -2867,8 +3043,7 @@ TimerHandler(ClientData clientData)
     Py_DECREF(v); /* See Tktt_New() */
 
     if (res == NULL) {
-        errorInCmd = 1;
-        excInCmd = PyErr_GetRaisedException();
+        Py_XSETREF(excInCmd, PyErr_GetRaisedException());
     }
     else
         Py_DECREF(res);
@@ -2928,12 +3103,15 @@ _tkinter_tkapp_mainloop_impl(TkappObject *self, int threshold)
     PyThreadState *tstate = PyThreadState_Get();
 
     CHECK_TCL_APPARTMENT(self);
+    /* mainloop() can be nested, the outer mainloop() still dispatches
+       events after the inner one exits. */
+    int dispatching = self->dispatching;
     self->dispatching = 1;
 
-    quitMainLoop = 0;
+    FT_ATOMIC_STORE_INT_RELAXED(self->quitting, 0);
     while (Tk_GetNumMainWindows() > threshold &&
-           !quitMainLoop &&
-           !errorInCmd)
+           !FT_ATOMIC_LOAD_INT_RELAXED(self->quitting) &&
+           excInCmd == NULL)
     {
         int result;
 
@@ -2956,19 +3134,19 @@ _tkinter_tkapp_mainloop_impl(TkappObject *self, int threshold)
         }
 
         if (PyErr_CheckSignals() != 0) {
-            self->dispatching = 0;
+            self->dispatching = dispatching;
             return NULL;
         }
         if (result < 0)
             break;
     }
-    self->dispatching = 0;
-    quitMainLoop = 0;
+    self->dispatching = dispatching;
+    FT_ATOMIC_STORE_INT_RELAXED(self->quitting, 0);
 
-    if (errorInCmd) {
-        errorInCmd = 0;
-        PyErr_SetRaisedException(excInCmd);
+    PyObject *exc = excInCmd;
+    if (exc != NULL) {
         excInCmd = NULL;
+        PyErr_SetRaisedException(exc);
         return NULL;
     }
     Py_RETURN_NONE;
@@ -2994,6 +3172,13 @@ _tkinter_tkapp_dooneevent_impl(TkappObject *self, int flags)
     return PyLong_FromLong(rv);
 }
 
+static int
+QuitEventProc(Tcl_Event *evPtr, int flags)
+{
+    /* Nothing to do: the event only wakes up the event loop. */
+    return 1;
+}
+
 /*[clinic input]
 _tkinter.tkapp.quit
 [clinic start generated code]*/
@@ -3002,7 +3187,21 @@ static PyObject *
 _tkinter_tkapp_quit_impl(TkappObject *self)
 /*[clinic end generated code: output=7f21eeff481f754f input=e03020dc38aff23c]*/
 {
-    quitMainLoop = 1;
+    FT_ATOMIC_STORE_INT_RELAXED(self->quitting, 1);
+    if (self->threaded && self->dispatching &&
+        self->thread_id != Tcl_GetCurrentThread())
+    {
+        /* mainloop() is running in other thread and can wait for an event.
+           Send it an event, so that it checks the flag. */
+        Tcl_Event *ev = (Tcl_Event *)attemptckalloc(sizeof(Tcl_Event));
+        if (ev == NULL) {
+            return PyErr_NoMemory();
+        }
+        memset(ev, 0, sizeof(Tcl_Event));
+        ev->proc = QuitEventProc;
+        Tcl_ThreadQueueEvent(self->thread_id, ev, TCL_QUEUE_TAIL);
+        Tcl_ThreadAlert(self->thread_id);
+    }
     Py_RETURN_NONE;
 }
 
@@ -3149,11 +3348,12 @@ Tkapp_Dealloc(PyObject *op)
         ENTER_TCL
         Tcl_DeleteInterp(Tkapp_Interp(self));
         LEAVE_TCL
+        interp_count--;
     }
+    DisableEventHook(self);
     Py_XDECREF(self->trace);
     PyObject_Free(self);
     Py_DECREF(tp);
-    DisableEventHook();
 }
 
 
@@ -3348,6 +3548,20 @@ _tkinter_getbusywaitinterval_impl(PyObject *module)
     return Tkinter_busywaitinterval;
 }
 
+/*[clinic input]
+_tkinter._finalize_thread
+
+Clean up per-thread state.
+[clinic start generated code]*/
+
+static PyObject *
+_tkinter__finalize_thread_impl(PyObject *module)
+/*[clinic end generated code: output=4ed0d3be4d1f8de8 input=ea68096ee9b83d23]*/
+{
+    Tcl_FinalizeThread();
+    Py_RETURN_NONE;
+}
+
 #include "clinic/_tkinter.c.h"
 
 static PyMethodDef Tktt_methods[] =
@@ -3439,10 +3653,15 @@ static PyMethodDef moduleMethods[] =
     _TKINTER_CREATE_METHODDEF
     _TKINTER_SETBUSYWAITINTERVAL_METHODDEF
     _TKINTER_GETBUSYWAITINTERVAL_METHODDEF
+    _TKINTER__FINALIZE_THREAD_METHODDEF
     {NULL,                 NULL}
 };
 
 #ifdef WAIT_FOR_STDIN
+/* The number of Tcl interpreters which use the event hook. */
+static Py_ssize_t event_hook_users = 0;
+static PyMutex event_hook_mutex = {0};
+
 #ifndef MS_WINDOWS
 
 static int stdin_ready = 0;
@@ -3460,8 +3679,6 @@ MyFileProc(void *clientData, int mask)
 }
 #endif
 
-static PyThreadState *event_tstate = NULL;
-
 static int
 EventHook(void)
 {
@@ -3470,10 +3687,18 @@ EventHook(void)
     DWORD type;
 #else
     int tfile;
+#endif
+    /* The hook is called with the GIL released, usually by PyOS_Readline()
+       in the thread which reads the input.  Use the thread state of that
+       thread, not of the thread which created the Tcl interpreter. */
+    PyThreadState *tstate = PyGILState_GetThisThreadState();
+    if (tstate == NULL) {
+        return 0;
+    }
+#ifndef MS_WINDOWS
     stdin_ready = 0;
 #endif
-    PyEval_RestoreThread(event_tstate);
-    errorInCmd = 0;
+    PyEval_RestoreThread(tstate);
 #ifdef MS_WINDOWS
     hStdin = GetStdHandle(STD_INPUT_HANDLE);
     type = GetFileType(hStdin);
@@ -3501,27 +3726,40 @@ EventHook(void)
         else if (type == FILE_TYPE_DISK) {
             break;
         }
+#else
+        if (tcl_lock == NULL) {
+            /* Tcl is threaded and stdin is watched by MyFileProc, so we
+               can wait for an event or input instead of polling. */
+            Py_BEGIN_ALLOW_THREADS
+            tcl_tstate = tstate;
+            result = Tcl_DoOneEvent(0);
+            tcl_tstate = NULL;
+            Py_END_ALLOW_THREADS
+        }
+        else
 #endif
-        Py_BEGIN_ALLOW_THREADS
-        if(tcl_lock)PyThread_acquire_lock(tcl_lock, 1);
-        tcl_tstate = event_tstate;
+        {
+            Py_BEGIN_ALLOW_THREADS
+            if(tcl_lock)PyThread_acquire_lock(tcl_lock, 1);
+            tcl_tstate = tstate;
 
-        result = Tcl_DoOneEvent(TCL_DONT_WAIT);
+            result = Tcl_DoOneEvent(TCL_DONT_WAIT);
 
-        tcl_tstate = NULL;
-        if(tcl_lock)PyThread_release_lock(tcl_lock);
-        if (result == 0)
-            Sleep(Tkinter_busywaitinterval);
-        Py_END_ALLOW_THREADS
+            tcl_tstate = NULL;
+            if(tcl_lock)PyThread_release_lock(tcl_lock);
+            if (result == 0)
+                Sleep(Tkinter_busywaitinterval);
+            Py_END_ALLOW_THREADS
+        }
 
         /* Report an exception raised in a callback, but keep pumping events
            instead of returning to the prompt: without readline there is no
            input waiting on stdin yet, so returning here would block in fgets
            until the user hits enter, freezing later callbacks. */
-        if (errorInCmd) {
-            errorInCmd = 0;
-            PyErr_SetRaisedException(excInCmd);
+        PyObject *exc = excInCmd;
+        if (exc != NULL) {
             excInCmd = NULL;
+            PyErr_SetRaisedException(exc);
             PyErr_Print();
         }
         if (result < 0)
@@ -3538,23 +3776,32 @@ EventHook(void)
 #endif
 
 static void
-EnableEventHook(void)
+EnableEventHook(TkappObject *self)
 {
 #ifdef WAIT_FOR_STDIN
+    PyMutex_Lock(&event_hook_mutex);
+    event_hook_users++;
     if (PyOS_InputHook == NULL) {
-        event_tstate = PyThreadState_Get();
         PyOS_InputHook = EventHook;
     }
+    self->event_hook = 1;
+    PyMutex_Unlock(&event_hook_mutex);
 #endif
 }
 
 static void
-DisableEventHook(void)
+DisableEventHook(TkappObject *self)
 {
 #ifdef WAIT_FOR_STDIN
-    if (Tk_GetNumMainWindows() == 0 && PyOS_InputHook == EventHook) {
+    if (!self->event_hook) {
+        return;
+    }
+    PyMutex_Lock(&event_hook_mutex);
+    self->event_hook = 0;
+    if (--event_hook_users == 0 && PyOS_InputHook == EventHook) {
         PyOS_InputHook = NULL;
     }
+    PyMutex_Unlock(&event_hook_mutex);
 #endif
 }
 

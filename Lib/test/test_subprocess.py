@@ -1407,6 +1407,67 @@ class ProcessTestCase(BaseTestCase):
             stdout, stderr = popen.communicate(input='')
             self.assertEqual(stdout, '[{}]'.format(expected))
 
+    def test_communicate_decode_error_in_reader_thread(self):
+        # gh-158006: a decode error raised in a reader thread was lost and
+        # communicate() returned None for that stream.
+        code = r"import sys; sys.stdout.buffer.write(b'ok \xff\n')"
+        args = [sys.executable, '-c', code]
+        for kwargs in ({'stdout': subprocess.PIPE},
+                       {'stdout': subprocess.PIPE, 'timeout': 10},
+                       {'capture_output': True}):
+            with self.subTest(**kwargs):
+                with self.assertRaises(UnicodeDecodeError):
+                    subprocess.run(args, encoding='utf-8', **kwargs)
+
+    def test_communicate_decode_error_closes_pipe(self):
+        # gh-158006: the pipe has to be closed even when reading raises.
+        code = r"import sys; sys.stdout.buffer.write(b'ok \xff\n')"
+        args = [sys.executable, '-c', code]
+        cases = (
+            ({'stdout': subprocess.PIPE}, None),
+            ({'stdout': subprocess.PIPE}, 10),
+            ({'stdout': subprocess.PIPE, 'stderr': subprocess.PIPE}, None),
+        )
+        for kwargs, timeout in cases:
+            with self.subTest(**kwargs, timeout=timeout):
+                with subprocess.Popen(args, encoding='utf-8',
+                                      **kwargs) as popen:
+                    with self.assertRaises(UnicodeDecodeError):
+                        popen.communicate(timeout=timeout)
+                    self.assertTrue(popen.stdout.closed)
+                    if popen.stderr:
+                        self.assertTrue(popen.stderr.closed)
+
+    def test_communicate_decode_error_in_stderr_reader_thread(self):
+        # gh-158006: errors from the stderr reader thread must be re-raised.
+        code = r"import sys; sys.stderr.buffer.write(b'ok \xff\n')"
+        args = [sys.executable, '-c', code]
+        cases = (({'stderr': subprocess.PIPE}, 10),
+                 ({'stdout': subprocess.PIPE,
+                   'stderr': subprocess.PIPE}, None))
+        for kwargs, timeout in cases:
+            with self.subTest(**kwargs, timeout=timeout):
+                with subprocess.Popen(args, encoding='utf-8',
+                                      **kwargs) as popen:
+                    with self.assertRaises(UnicodeDecodeError):
+                        popen.communicate(timeout=timeout)
+                    self.assertTrue(popen.stderr.closed)
+
+    def test_communicate_wait_timeout_keeps_output(self):
+        # gh-158006: the output must not be lost if communicate() times out
+        # in wait() after reading the output and is called again.
+        code = ("import sys; sys.stdout.write('out'); "
+                "sys.stderr.write('err')")
+        with subprocess.Popen([sys.executable, '-c', code],
+                              stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE) as popen:
+            def wait(timeout=None):
+                raise subprocess.TimeoutExpired(popen.args, timeout)
+            with self.assertRaises(subprocess.TimeoutExpired):
+                with support.swap_attr(popen, 'wait', wait):
+                    popen.communicate(timeout=support.SHORT_TIMEOUT)
+            self.assertEqual(popen.communicate(), (b'out', b'err'))
+
     def test_no_leaking(self):
         # Make sure we leak no resources
         if not mswindows:
@@ -2449,6 +2510,16 @@ class POSIXProcessTestCase(BaseTestCase):
         err = subprocess.CalledProcessError(2, "fake cmd")
         error_string = str(err)
         self.assertIn("non-zero exit status 2.", error_string)
+
+        # returncode which is not an integer, which happens for example when
+        # Popen is mocked: str() must not fail
+        for returncode in (None, "2", 2.5, [2]):
+            with self.subTest(returncode=returncode):
+                err = subprocess.CalledProcessError(returncode, "fake cmd")
+                self.assertEqual(
+                    str(err),
+                    f"Command 'fake cmd' returned non-zero "
+                    f"exit status {returncode}.")
 
     def test_preexec(self):
         # DISCLAIMER: Setting environment variables is *not* a good use
@@ -3564,6 +3635,74 @@ class POSIXProcessTestCase(BaseTestCase):
             # _communicate() should swallow BrokenPipeError from close.
             proc.communicate(timeout=999)
             mock_proc_stdin.close.assert_called_once_with()
+
+    def _spuriously_writable_selector(self):
+        # A selector that reports stdin as writable whenever it is
+        # registered.  poll() on macOS and FreeBSD can do this for a full
+        # pipe when many pipes are in use system-wide (gh-162016).
+        class AlwaysWritableSelector(subprocess._PopenSelector):
+            spurious_events = 0
+
+            def select(self, timeout=None):
+                ready = super().select(0)
+                writable = {key.fd for key, events in ready
+                            if events & selectors.EVENT_WRITE}
+                for key in self.get_map().values():
+                    if (key.events & selectors.EVENT_WRITE
+                            and key.fd not in writable):
+                        ready.append((key, selectors.EVENT_WRITE))
+                        type(self).spurious_events += 1
+                return ready or super().select(timeout)
+
+        return AlwaysWritableSelector
+
+    def test_communicate_timeout_stdin_spuriously_writable(self):
+        # The child never reads stdin, so the pipe fills up.  communicate()
+        # must neither block in write() past its timeout nor spin on a pipe
+        # that keeps being reported as writable.
+        selector = self._spuriously_writable_selector()
+        sleep = support.SHORT_TIMEOUT
+        with mock.patch.object(subprocess, '_PopenSelector', selector), \
+                subprocess.Popen([sys.executable, '-c',
+                                  f'import time; time.sleep({sleep})'],
+                                 stdin=subprocess.PIPE,
+                                 stdout=subprocess.PIPE) as proc:
+            try:
+                start = time.monotonic()
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    proc.communicate(b'x' * support.PIPE_MAX_SIZE,
+                                     timeout=0.5)
+                self.assertLess(time.monotonic() - start, sleep)
+                # communicate() must wait between attempts to write to a
+                # full pipe.  Retrying in a busy loop would produce many
+                # thousands of these events within the timeout.
+                self.assertLess(selector.spurious_events, 100)
+                self.assertTrue(os.get_blocking(proc.stdin.fileno()))
+            finally:
+                proc.kill()
+
+    def test_communicate_stdin_spuriously_writable_last_pipe(self):
+        # All input must still arrive when stdin is full, is reported as
+        # writable, and is the only pipe communicate() has left to service.
+        selector = self._spuriously_writable_selector()
+        data = bytes(range(256)) * (support.PIPE_MAX_SIZE // 256)
+        code = textwrap.dedent(f"""
+            import os, sys, time
+            os.close(1)
+            time.sleep(0.1)  # Let the parent fill the stdin pipe.
+            data = bytes(range(256)) * {len(data) // 256}
+            sys.exit(sys.stdin.buffer.read() != data)
+        """)
+        with mock.patch.object(subprocess, '_PopenSelector', selector), \
+                subprocess.Popen([sys.executable, '-c', code],
+                                 stdin=subprocess.PIPE,
+                                 stdout=subprocess.PIPE) as proc:
+            try:
+                proc.communicate(data, timeout=support.SHORT_TIMEOUT)
+                self.assertEqual(proc.returncode, 0)
+                self.assertGreater(selector.spurious_events, 0)
+            finally:
+                proc.kill()
 
     @unittest.skipUnless(_testcapi is not None
                          and hasattr(_testcapi, 'W_STOPCODE'),

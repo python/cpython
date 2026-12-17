@@ -2,6 +2,7 @@ import collections
 import copy
 import pickle
 import dis
+import sys
 import threading
 import types
 import unittest
@@ -64,6 +65,75 @@ class TestLoadSuperAttrCache(unittest.TestCase):
 
 
 class TestLoadAttrCache(unittest.TestCase):
+    @requires_specialization
+    def test_load_attr_replaced_dict_specializes(self):
+        class C:
+            class_value = "class"
+
+            def method(self):
+                return "class method"
+
+        c = C()
+        c.__dict__ = {
+            "instance_value": 42,
+            "class_value": "instance",
+            "method": "instance method",
+        }
+
+        def get_values():
+            return c.instance_value, c.class_value, c.method
+
+        expected = (42, "instance", "instance method")
+        for _ in range(_testinternalcapi.SPECIALIZATION_THRESHOLD):
+            self.assertEqual(get_values(), expected)
+
+        opnames = [
+            instruction.opname
+            for instruction in dis.get_instructions(get_values, adaptive=True)
+        ]
+        self.assertEqual(opnames.count("LOAD_ATTR_WITH_HINT"), 3)
+
+    @requires_specialization
+    def test_load_attr_replaced_general_dict_does_not_specialize(self):
+        class C:
+            pass
+
+        c = C()
+        c.__dict__ = {"x": 42, 1: None}
+
+        def get_x():
+            return c.x
+
+        for _ in range(_testinternalcapi.SPECIALIZATION_THRESHOLD):
+            self.assertEqual(get_x(), 42)
+
+        opnames = {
+            instruction.opname
+            for instruction in dis.get_instructions(get_x, adaptive=True)
+        }
+        self.assertNotIn("LOAD_ATTR_WITH_HINT", opnames)
+
+    @requires_specialization
+    def test_load_attr_replaced_dict_ignores_stale_shared_key(self):
+        class C:
+            x = "class"
+
+        c = C()
+        c.x = "instance"
+        c.__dict__ = {}
+
+        def get_x():
+            return c.x
+
+        for _ in range(_testinternalcapi.SPECIALIZATION_THRESHOLD):
+            self.assertEqual(get_x(), "class")
+
+        opnames = {
+            instruction.opname
+            for instruction in dis.get_instructions(get_x, adaptive=True)
+        }
+        self.assertNotIn("LOAD_ATTR_NONDESCRIPTOR_WITH_VALUES", opnames)
+
     def test_descriptor_added_after_optimization(self):
         class Descriptor:
             pass
@@ -1082,6 +1152,30 @@ class TestRacesDoNotCrash(TestBase):
         def write(items):
             for item in items:
                 item.__dict__[None] = None
+
+        opname = "LOAD_ATTR_WITH_HINT"
+        self.assert_races_do_not_crash(opname, get_items, read, write)
+
+    @requires_specialization
+    def test_load_attr_with_hint_replaced_dict(self):
+        def get_items():
+            class C:
+                pass
+
+            items = []
+            for _ in range(self.ITEMS):
+                item = C()
+                item.__dict__ = {"a": None}
+                items.append(item)
+            return items
+
+        def read(items):
+            for item in items:
+                item.a
+
+        def write(items):
+            for item in items:
+                item.__dict__ = {"padding": None, "a": None}
 
         opname = "LOAD_ATTR_WITH_HINT"
         self.assert_races_do_not_crash(opname, get_items, read, write)
@@ -2170,6 +2264,39 @@ class TestSpecializer(TestBase):
         self.assert_specialized(my_list_append, "CALL_METHOD_DESCRIPTOR_O")
         self.assert_no_opcode(my_list_append, "CALL_LIST_APPEND")
         self.assert_no_opcode(my_list_append, "CALL")
+
+    @cpython_only
+    @requires_specialization
+    def test_call_list_append_memory_error(self):
+        # gh-151818: if CALL_LIST_APPEND fails to resize the list,
+        # the argument must be released exactly once.
+        _testcapi = import_module("_testcapi")
+
+        class Holder:
+            pass
+
+        def list_append(l, holder):
+            # holder.item is pushed as a new reference, which
+            # CALL_LIST_APPEND steals.
+            l.append(holder.item)
+
+        holder = Holder()
+        holder.item = item = object()
+        for _ in range(_testinternalcapi.SPECIALIZATION_THRESHOLD):
+            list_append([], holder)
+        self.assert_specialized(list_append, "CALL_LIST_APPEND")
+
+        refcount = sys.getrefcount(item)
+        # An empty list has no spare capacity, so append() must resize it.
+        lst = []
+        with self.assertRaises(MemoryError):
+            _testcapi.set_nomemory(0)
+            try:
+                list_append(lst, holder)
+            finally:
+                _testcapi.remove_mem_hooks()
+        self.assertEqual(lst, [])
+        self.assertEqual(sys.getrefcount(item), refcount)
 
     @cpython_only
     @requires_specialization

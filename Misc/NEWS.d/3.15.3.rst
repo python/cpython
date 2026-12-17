@@ -1,0 +1,2584 @@
+.. date: 2026-11-24-11-39-37
+.. gh-issue: 162577
+.. nonce: kgsLAF
+.. release date: 2026-12-08
+.. section: Security
+
+Update ``zstd`` to v1.6.0 in Android, iOS, and Windows builds to address
+:cve:`2026-124851`.
+
+..
+
+.. date: 2026-11-23-19-30-04
+.. gh-issue: 162493
+.. nonce: QeSfGU
+.. section: Security
+
+Update bundled `libexpat <https://libexpat.github.io/>`_ to version 2.11.0
+for the fixes to :cve:`2026-124317`, :cve:`2026-128241`, and
+:cve:`2026-134703`.
+
+..
+
+.. cve: CVE-2026-16052
+.. date: 2026-11-09-17-19-29
+.. gh-issue: 161707
+.. nonce: xWzwqQ
+.. section: Security
+
+:mod:`http.cookies` now raises :exc:`~http.cookies.CookieError` on any
+attempt to set a value string that contains the reserved separator character
+``;`` to any attribute except :attr:`~http.cookies.Morsel.comment`.
+
+..
+
+.. cve: CVE-2026-115791
+.. date: 2026-11-07-15-56-47
+.. gh-issue: 161705
+.. nonce: OjDK2d
+.. section: Security
+
+Remove ``sys.path[0]`` in :mod:`gzip`, :mod:`tarfile` and :mod:`zipfile`
+command line interface to prevent shadowing standard library modules from
+extracted files. Issue reported by Jelle Zijlstra, patch by Gregory P. Smith
+and Victor Stinner.
+
+..
+
+.. cve: CVE-2026-124249
+.. date: 2026-11-07-01-43-49
+.. gh-issue: 161569
+.. nonce: cookiej
+.. section: Security
+
+Fix :class:`http.cookiejar.CookieJar` deleting a stored cookie when a
+response from an unrelated host sets an already expired cookie with a
+``Domain`` or ``Path`` attribute pointing at that cookie. The cookie policy
+is now consulted before an expired cookie is allowed to delete an existing
+one.
+
+..
+
+.. date: 2026-11-02-18-30-09
+.. gh-issue: 161192
+.. nonce: 2ScSRO
+.. section: Security
+
+Update bundled `libexpat <https://libexpat.github.io/>`_ to version 2.10.0
+for the fixes to :cve:`2026-113351`, :cve:`2026-115506`, :cve:`2026-117610`
+and :cve:`2026-118370`.
+
+..
+
+.. cve: CVE-2026-116566
+.. date: 2026-10-27-16-25-40
+.. gh-issue: 160898
+.. nonce: epi53X
+.. section: Security
+
+:func:`socket.getaddrinfo` now rejects null bytes within *host* and *port*
+parameters as this previously caused the values to be silently truncated.
+
+..
+
+.. cve: CVE-2026-115559
+.. date: 2026-10-22-21-59-39
+.. gh-issue: 160369
+.. nonce: imapTLS
+.. section: Security
+
+:meth:`imaplib.IMAP4.starttls` now rejects unexpected plaintext buffered
+after the STARTTLS response, preventing it from being processed as
+TLS-protected data.
+
+..
+
+.. date: 2026-10-22-08-08-57
+.. gh-issue: 160499
+.. nonce: pf9H9g
+.. section: Security
+
+Fix unbounded memory growth in :mod:`asyncio` TLS connections when a peer
+stops reading but keeps sending records that make OpenSSL generate its own
+replies (such as TLS 1.2 renegotiation alerts).  Reading from the peer is
+now paused when this output accumulates, instead of only when application
+data does.
+
+..
+
+.. date: 2026-10-22-08-08-23
+.. gh-issue: 160506
+.. nonce: rN4dLq
+.. section: Security
+
+Fix :func:`os.path.realpath` on Windows returning the wrong path for a
+broken relative symbolic link reached through a symbolic link to a
+directory. This allowed :mod:`tarfile` extraction with the ``'data'`` or
+``'tar'`` filter to create a file outside the destination directory.
+
+..
+
+.. date: 2026-10-22-08-07-52
+.. gh-issue: 161323
+.. nonce: q7Drv2
+.. section: Security
+
+On Windows, the ``'tar'`` and ``'data'`` :mod:`tarfile` extraction filters
+now refuse member names and link targets that have a drive but are not
+absolute, such as ``C:foo``, with :exc:`~tarfile.AbsolutePathError` or
+:exc:`~tarfile.AbsoluteLinkError`. Such members could be extracted outside
+the destination directory.  Fixes :cve:`2026-107784`.
+
+..
+
+.. date: 2026-10-22-08-05-32
+.. gh-issue: 160420
+.. nonce: tZ9dRv
+.. section: Security
+
+Fix :class:`zoneinfo.ZoneInfo` on Windows accepting keys in which a
+component after a ``/`` starts with a drive letter, such as
+``America/C:\file``.  Such a key could open a file outside the ``tzdata``
+package; it now raises :exc:`ValueError`.
+
+..
+
+.. date: 2026-10-07-13-30-00
+.. gh-issue: 158907
+.. nonce: k4Qm2p
+.. section: Security
+
+:class:`~urllib.request.ProxyBasicAuthHandler` and
+:class:`~urllib.request.ProxyDigestAuthHandler` no longer send credentials
+in response to ``407`` from a direct origin. A scheme-less lookup against
+the origin host could match passwords stored for an HTTPS URL and retry the
+cleartext request with ``Proxy-Authorization``.
+
+..
+
+.. date: 2026-10-06-12-30-00
+.. gh-issue: 158928
+.. nonce: Zd9Ybv
+.. section: Security
+
+Fix a buffer overflow when initializing a :class:`bytearray` from an
+iterator.
+
+..
+
+.. date: 2026-12-04-03-13-04
+.. gh-issue: 163121
+.. nonce: SfPhTN
+.. section: Core and Builtins
+
+Fix a :exc:`SyntaxError` when ``_`` is used as a keyword name in a class
+pattern right after a positional pattern, as in ``case C(p, _=x):``.
+
+..
+
+.. date: 2026-11-30-14-57-00
+.. gh-issue: 162678
+.. nonce: jSHQy-
+.. section: Core and Builtins
+
+Fix truth testing using the truth value of the :meth:`~object.__len__`
+result without checking that it is a non-negative integer, when
+:meth:`~object.__bool__` is defined but accessing it raises
+:exc:`AttributeError`.
+
+..
+
+.. date: 2026-11-28-11-20-00
+.. gh-issue: 162711
+.. nonce: bR4hTq
+.. section: Core and Builtins
+
+Fix a performance regression in the :term:`free-threaded build` where a
+thread ran slower while the main thread was executing the same function
+concurrently.
+
+..
+
+.. date: 2026-11-27-13-23-47
+.. gh-issue: 162752
+.. nonce: POPDrA
+.. section: Core and Builtins
+
+Fix a performance regression in the :term:`free-threaded build` when
+assigning a special method to a class, such as ``C.__getitem__ = f``, while
+other threads are running. Replacing a Python function with another can now
+avoid stopping the world when the type slots are already up to date.
+
+..
+
+.. date: 2026-11-27-12-00-00
+.. gh-issue: 162764
+.. nonce: StwDtc
+.. section: Core and Builtins
+
+Reduce the latency of stop-the-world pauses in the :term:`free-threaded
+build`. Threads that detach (for example, to block on a lock or around a
+blocking call) while a pause is pending now notify the requesting thread,
+and threads waiting to re-attach after a previous pause are asked to stop.
+Previously, such pauses could be delayed by about one millisecond.
+
+..
+
+.. date: 2026-11-20-12-00-00
+.. gh-issue: 152276
+.. nonce: bRcImm
+.. section: Core and Builtins
+
+For the :term:`free-threaded build`, avoid an assertion failure when an
+object becomes immortal while queued for biased reference counting (BRC)
+merging.
+
+..
+
+.. date: 2026-11-14-23-17-18
+.. gh-issue: 161751
+.. nonce: -silGa
+.. section: Core and Builtins
+
+Fix race in mimalloc abandoned segment visit in free-threaded GC. Patch by
+Donghee Na.
+
+..
+
+.. date: 2026-11-13-08-43-30
+.. gh-issue: 161849
+.. nonce: m5BmNR
+.. section: Core and Builtins
+
+Fix a crash and a :exc:`SystemError` when compiling a class whose body binds
+``__classdict__`` (for example ``__classdict__ = 1`` or ``global
+__classdict__``) and also contains an annotated function, a generic class or
+function, or a generic type alias.
+
+..
+
+.. date: 2026-11-13-00-00-00
+.. gh-issue: 161968
+.. nonce: ytuf5z
+.. section: Core and Builtins
+
+Fix ``x *= seq`` raising :exc:`TypeError` when ``x`` is an instance of an
+:class:`int` subclass or of a class defining :meth:`~object.__index__`.
+
+..
+
+.. date: 2026-11-11-21-52-02
+.. gh-issue: 161827
+.. nonce: 3PD3RK
+.. section: Core and Builtins
+
+Keep ``_PyEval_EvalFrameDefault`` as a separate frame in the C call stack
+when Python is built with the tail-calling interpreter
+(:option:`--with-tail-call-interp`), so that stack unwinders, profilers and
+other tools that walk the stack can find the interpreter loop.
+
+..
+
+.. date: 2026-11-09-14-30-00
+.. gh-issue: 160267
+.. nonce: sTfrEe
+.. section: Core and Builtins
+
+Fix a crash when :mod:`profiling.sampling` profiles a process that creates
+and destroys threads or subinterpreters quickly. Memory of deleted thread
+and interpreter states is now reused for new states instead of being freed
+until the runtime is finalized.
+
+..
+
+.. date: 2026-11-09-12-00-00
+.. gh-issue: 161693
+.. nonce: Sp1tKy
+.. section: Core and Builtins
+
+Fix a crash in :meth:`dict.setdefault` when called on an instance dictionary
+with a :class:`str` subclass key equal to an attribute name that is not set
+on that instance.
+
+..
+
+.. date: 2026-11-07-09-30-00
+.. gh-issue: 161420
+.. nonce: mIdFre
+.. section: Core and Builtins
+
+Restore ``mimalloc``'s previous behavior of processing delayed frees from
+other threads on every generic malloc call, reverting the change introduced
+in v2.2.2.
+
+..
+
+.. date: 2026-11-05-21-00-57
+.. gh-issue: 161366
+.. nonce: ouxAvv
+.. section: Core and Builtins
+
+Fix a deadlock in the garbage collector of the :term:`free-threaded build`
+when :data:`gc.DEBUG_COLLECTABLE` is set and another thread is writing to
+:data:`sys.stderr`. The debug output is now written after the other threads
+are resumed.
+
+..
+
+.. date: 2026-11-05-10-19-48
+.. gh-issue: 161419
+.. nonce: wc4DV0
+.. section: Core and Builtins
+
+Fix a crash in the :term:`free-threaded build` where a weak reference could
+revive an object whose finalizer had already run during deallocation,
+causing it to be deallocated twice.
+
+..
+
+.. date: 2026-11-03-20-28-15
+.. gh-issue: 161288
+.. nonce: LikC_U
+.. section: Core and Builtins
+
+Fix a crash in the perf trampoline (:option:`-X perf <-X>`) on builds with
+clang's ``-fsanitize=function``, which ``-fsanitize=undefined`` enables
+since clang 17.
+
+..
+
+.. date: 2026-11-03-13-44-26
+.. gh-issue: 159184
+.. nonce: X_sOdY
+.. section: Core and Builtins
+
+Fix a leak of NaN constants in code objects created by :func:`marshal.loads`
+on the free-threaded build.
+
+..
+
+.. date: 2026-11-03-05-52-49
+.. gh-issue: 161229
+.. nonce: 8pOPOI
+.. section: Core and Builtins
+
+:func:`!__lazy_import__` now treats ``None`` for *globals* and *locals* the
+same as omitting them, matching its signature.
+
+..
+
+.. date: 2026-10-28-13-47-43
+.. gh-issue: 160773
+.. nonce: 7VFxkA
+.. section: Core and Builtins
+
+Fix a crash in :func:`str` of an :exc:`OSError` when formatting one of its
+attributes modifies the others.
+
+..
+
+.. date: 2026-10-26-12-00-00
+.. gh-issue: 160682
+.. nonce: Q7mK2x
+.. section: Core and Builtins
+
+Fix a bug in the :term:`free-threaded build` where garbage collection could
+prematurely collect the function object of a running method.
+
+..
+
+.. date: 2026-10-26-10-18-26
+.. gh-issue: 160697
+.. nonce: qSbR1f
+.. section: Core and Builtins
+
+Fix crashes and hangs in the :term:`free-threaded build` when a destructor
+ran in the middle of a :class:`dict` resize, a :class:`list` resize or a
+type cache update. The thread's queue of delayed frees is now processed only
+from the eval breaker, instead of synchronously when the queue fills up.
+
+..
+
+.. date: 2026-10-25-12-30-00
+.. gh-issue: 112564
+.. nonce: gcDbgW
+.. section: Core and Builtins
+
+Fix a crash in the garbage collector when :data:`gc.DEBUG_COLLECTABLE` or
+:data:`gc.DEBUG_UNCOLLECTABLE` is set and writing the debug output to
+:data:`sys.stderr` frees one of the objects being reported. Object addresses
+in this output now use the same ``0x``-prefixed lowercase format on all
+platforms, including Windows.
+
+..
+
+.. date: 2026-10-22-15-40-00
+.. gh-issue: 160303
+.. nonce: q7Zb2K
+.. section: Core and Builtins
+
+Fix :class:`bytearray` reading and writing memory outside of its buffer
+after ``del b[:n]`` or ``b[:n] = shorter`` failed with :exc:`MemoryError`.
+The bytes are now removed even if shrinking the memory block fails;
+:exc:`MemoryError` is still raised.  Also fix the missing null byte after
+the data when shrinking fails for a slice which is not at the front.
+
+..
+
+.. date: 2026-10-20-20-38-38
+.. gh-issue: 159101
+.. nonce: vFwrZY
+.. section: Core and Builtins
+
+Fix use-after-free when :meth:`~object.__del__` changes the base class.
+Patch by Sergey Miryanov.
+
+..
+
+.. date: 2026-10-20-10-00-00
+.. gh-issue: 158195
+.. nonce: UnpinTL
+.. section: Core and Builtins
+
+Fix a deadlock in the free-threaded build between a thread that stops the
+world while running Python code under the type lock (for example a custom
+metaclass ``mro()`` or the ``__eq__`` of a :class:`str` subclass used as a
+class ``__dict__`` key) and a thread that assigns to a special method or to
+``__bases__`` of a class.  The type lock is no longer held while waiting for
+a stop-the-world; the prepared slot, MRO and bases updates are validated
+with the world stopped and recomputed if they went stale.
+
+..
+
+.. date: 2026-10-18-00-30-00
+.. gh-issue: 159652
+.. nonce: Qk3vLm
+.. section: Core and Builtins
+
+Fix a hang when an import fails with :exc:`RecursionError` because the C
+stack is nearly exhausted: releasing the import locks could itself fail and
+leave the global import lock or a module lock held forever, so that later
+imports in other threads blocked indefinitely. The import system now raises
+:exc:`RecursionError` before taking an import lock when there is not enough
+stack left to release it.
+
+..
+
+.. date: 2026-10-15-10-15-27
+.. gh-issue: 159449
+.. nonce: xsdzFf
+.. section: Core and Builtins
+
+Fix a free-threaded asyncio race leading to segfaults.
+
+..
+
+.. date: 2026-10-14-19-16-53
+.. gh-issue: 159434
+.. nonce: T4AsrQ
+.. section: Core and Builtins
+
+Fix reading a function's :attr:`~function.__annotations__` using borrowed
+references to :attr:`~function.__annotate__` and the internal annotations
+tuple while running code that can replace them.  If ``__annotations__`` is
+set while ``__annotate__`` runs, the newly set value is now kept.
+
+..
+
+.. date: 2026-10-13-23-08-01
+.. gh-issue: 159320
+.. nonce: _Yhg1s
+.. section: Core and Builtins
+
+Enable stack size limit detection on musl and other non-glibc Linux
+platforms (like Android), instead of relying on a fixed stack size limit.
+
+..
+
+.. date: 2026-10-12-20-00-00
+.. gh-issue: 159136
+.. nonce: fnAttr
+.. section: Core and Builtins
+
+Setting ``__name__``, ``__qualname__``, ``__doc__`` or ``__module__`` on a
+function no longer stops all threads in the free-threaded build. This fixes
+a large slowdown in multi-threaded code using :func:`functools.wraps` since
+3.14.7.
+
+..
+
+.. date: 2026-10-09-18-27-12
+.. gh-issue: 159054
+.. nonce: YUCTvG
+.. section: Core and Builtins
+
+Fixed a crash when an allocation failure occurred while compiling code
+containing cold blocks.
+
+..
+
+.. date: 2026-09-30-21-29-54
+.. gh-issue: 158529
+.. nonce: kZO7mX
+.. section: Core and Builtins
+
+Fixed crash on Android x86_64, API levels 27-28, caused by mimalloc calling
+system calls directly.
+
+..
+
+.. date: 2026-08-24-12-00-00
+.. gh-issue: 156310
+.. nonce: pSqIter
+.. section: Core and Builtins
+
+Fix memory safety issues in the :func:`iter` fallback for objects that
+implement :meth:`~object.__getitem__` without :meth:`~object.__iter__`
+(``PySeqIter_Type``).  Sharing an iterator between threads in the
+free-threaded build could use the underlying sequence after it was freed,
+and re-entrant exhaustion in the default build could decrement the
+sequence's reference count twice.  Concurrent iteration may still see
+duplicate or missing items, but it no longer corrupts the interpreter state.
+
+..
+
+.. date: 2026-08-23-16-31-00
+.. gh-issue: 151126
+.. nonce: phAWIG
+.. section: Core and Builtins
+
+Fix a crash when allocation failure occurs during
+:ref:`interp-object-sharing`.
+
+..
+
+.. date: 2026-08-05-19-10-00
+.. gh-issue: 155247
+.. nonce: extKey
+.. section: Core and Builtins
+
+Fix importing an extension module whose path contains characters unencodable
+in UTF-8, e.g. undecodable bytes of a file name.  Previously it failed with
+:exc:`UnicodeEncodeError`, which made it impossible to build or run Python
+in a directory with such name.
+
+..
+
+.. date: 2026-07-18-22-56-27
+.. gh-issue: 152125
+.. nonce: sEPvJf
+.. section: Core and Builtins
+
+Fix a crash in the :term:`free-threaded build` where :c:func:`PyList_New`
+could leave a newly allocated list's item buffer pointer uninitialized when
+the backing array allocation failed under low memory, leading to an invalid
+free.
+
+..
+
+.. date: 2026-06-29-23-01-07
+.. gh-issue: 152631
+.. nonce: LKgCM_
+.. section: Core and Builtins
+
+Fix :func:`ast.parse` ability to parse lazy imports with *feature_version*
+older than 3.15, now it properly raises :exc:`SyntaxError`.
+
+..
+
+.. date: 2026-06-26-11-34-50
+.. gh-issue: 152254
+.. nonce: yK6TGp
+.. section: Core and Builtins
+
+Fix a crash during the clean up of managed dict objects under a memory
+pressure in :c:func:`PyObject_ClearManagedDict`.
+
+..
+
+.. date: 2026-06-07-22-03-20
+.. gh-issue: 151060
+.. nonce: tdexEE
+.. section: Core and Builtins
+
+Fix a crash or memory corruption in :func:`sum` when summing a
+:class:`float` subclass instance into a complex running total.
+
+..
+
+.. date: 2026-04-23-08-36-47
+.. gh-issue: 148891
+.. nonce: AMMHow
+.. section: Core and Builtins
+
+Fix a crash in :func:`contextvars.Context.run` where a GC invocation could
+free the current HAMT during traverse.
+
+..
+
+.. date: 2026-12-06-14-01-54
+.. gh-issue: 163231
+.. nonce: zyLHE6
+.. section: Library
+
+Fix :exc:`AttributeError` when concurrently importing :mod:`ctypes` from
+multiple interpreters or on the :term:`free-threaded build`.
+
+..
+
+.. date: 2026-11-27-12-00-00
+.. gh-issue: 162724
+.. nonce: Fq7Thd
+.. section: Library
+
+Fix a leak of per-thread Tcl resources (an event handle on Windows) in
+:mod:`tkinter` when a thread which made calls to a Tcl interpreter in other
+thread, or which created a Tcl interpreter, exits.
+
+..
+
+.. date: 2026-11-26-21-20-58
+.. gh-issue: 162698
+.. nonce: 2e0SN7
+.. section: Library
+
+Fix the asyncio call graph to show the task waiting for the next result from
+asyncio.as_completed(). Patch by Timofei Ivankov.
+
+..
+
+.. date: 2026-11-26-20-50-00
+.. gh-issue: 161384
+.. nonce: ip6exp
+.. section: Library
+
+Fix :attr:`ipaddress.IPv6Network.exploded` for networks with a scope ID and
+avoid redundant string round-tripping in
+``_BaseV6._explode_shorthand_ip_string()``.
+
+..
+
+.. date: 2026-11-26-12-00-00
+.. gh-issue: 162650
+.. nonce: Nm8Dsq
+.. section: Library
+
+Fix :mod:`tkinter` calls from other threads failing with :exc:`RuntimeError`
+after a nested :meth:`!mainloop` exited, for example after
+:meth:`!SimpleDialog.go` returned.
+
+..
+
+.. date: 2026-11-25-21-00-00
+.. gh-issue: 162647
+.. nonce: Qm4Tsx
+.. section: Library
+
+Fix :mod:`tkinter` when Tcl interpreters run :meth:`!mainloop` in different
+threads.  :meth:`!quit` no longer stops the main loop of other interpreter,
+and stops the main loop even if it waits for events.  An exception raised in
+a callback is no longer raised by the main loop in other thread.
+
+..
+
+.. date: 2026-11-25-20-49-22
+.. gh-issue: 162622
+.. nonce: qAs2pK
+.. section: Library
+
+Preserve literal braces in f-string and t-string format specifiers when
+using :func:`ast.unparse`.
+
+..
+
+.. date: 2026-11-24-19-00-00
+.. gh-issue: 153020
+.. nonce: Hk2vTs
+.. section: Library
+
+Fix a crash in :mod:`tkinter` at the interactive prompt if the first Tcl
+interpreter was created in a thread which has since exited.  The event hook
+which runs Tcl events while waiting for input is also no longer removed when
+an interpreter is deleted in other thread while other interpreters still
+exist, and its state no longer has data races in the :term:`free-threaded
+build`.
+
+..
+
+.. date: 2026-11-24-17-00-00
+.. gh-issue: 140488
+.. nonce: Bw4tIq
+.. section: Library
+
+The :mod:`tkinter` event loop running at the interactive prompt no longer
+polls on Unix if Tcl is threaded.  It now waits for events or input, so the
+process does not wake up every few milliseconds while idle.
+
+..
+
+.. date: 2026-11-24-15-30-00
+.. gh-issue: 84256
+.. nonce: Fz7Rk2
+.. section: Library
+
+Fix a crash in :mod:`tkinter` on Windows when a Tk event handler, such as a
+``<Configure>`` binding, is called while another event loop is running, for
+example when the window is resized while a native dialog is shown.
+
+..
+
+.. date: 2026-11-24-12-31-49
+.. gh-issue: 159865
+.. nonce: aB3eGx
+.. section: Library
+
+Fix :mod:`profiling.sampling` dropping exception-mode samples when a thread
+blocks inside an exception handler.
+
+..
+
+.. date: 2026-11-24-04-43-08
+.. gh-issue: 162525
+.. nonce: Me7bYD
+.. section: Library
+
+Fix the C :mod:`json` encoder writing the :meth:`~object.__str__` result of
+:class:`str` subclasses used as *separators*, which produced invalid JSON.
+It now writes their characters, like the pure Python encoder.
+
+..
+
+.. date: 2026-11-22-15-56-36
+.. gh-issue: 162282
+.. nonce: QjKIag
+.. section: Library
+
+Fix quadratic-time cost in :mod:`urllib.robotparser` when many groups share
+a ``User-agent:``, and when a group with many user agents is checked for a
+user agent that is not listed explicitly.
+
+..
+
+.. date: 2026-11-21-20-51-29
+.. gh-issue: 162395
+.. nonce: l8Vlxo
+.. section: Library
+
+Fix the asyncio call graph to show which task awaits the future returned by
+:func:`asyncio.shield`. Patch by Timofei Ivankov.
+
+..
+
+.. date: 2026-11-21-13-50-09
+.. gh-issue: 162061
+.. nonce: UbvZxJ
+.. section: Library
+
+Fix the asyncio call graph to show which task awaits :func:`asyncio.gather`.
+Patch by Timofei Ivankov.
+
+..
+
+.. date: 2026-11-21-11-11-34
+.. gh-issue: 162246
+.. nonce: jN-ORE
+.. section: Library
+
+Fix a reference leak in :class:`io.BufferedRWPair` when
+:meth:`~object.__init__` is called more than once: the previous reader and
+writer are now released.
+
+..
+
+.. date: 2026-11-21-00-58-44
+.. gh-issue: 154997
+.. nonce: CJR_Et
+.. section: Library
+
+Fix a crash in :meth:`io.BufferedIOBase.detach`.
+
+..
+
+.. date: 2026-11-20-13-51-31
+.. gh-issue: 162306
+.. nonce: ys64EX
+.. section: Library
+
+Fix :meth:`datetime.datetime.fromisoformat` to raise :exc:`ValueError` for a
+day of ``0`` combined with a ``24:00`` time, instead of returning the
+following date.
+
+..
+
+.. date: 2026-11-20-09-30-00
+.. gh-issue: 162217
+.. nonce: wC7sHd
+.. section: Library
+
+Fix :exc:`asyncio.InvalidStateError` being logged when the standard input of
+an :mod:`asyncio` subprocess is closed after a task waiting in
+:meth:`proc.stdin.wait_closed() <asyncio.StreamWriter.wait_closed>` was
+cancelled.
+
+..
+
+.. date: 2026-11-19-22-01-29
+.. gh-issue: 162246
+.. nonce: y3L8nP
+.. section: Library
+
+Fix :class:`io.BufferedRWPair` losing buffered writes on deallocation when
+the reader and writer share a raw stream.
+
+..
+
+.. date: 2026-11-19-17-55-31
+.. gh-issue: 162282
+.. nonce: 1WW-xb
+.. section: Library
+
+Fix quadratic-time cost in :meth:`urllib.robotparser.RobotFileParser.parse`
+when a single group contains many identical ``User-agent:`` lines.
+
+..
+
+.. date: 2026-11-18-12-18-53
+.. gh-issue: 149584
+.. nonce: rDchNk
+.. section: Library
+
+Read stack chunks directly in :mod:`profiling.sampling`, without the page
+cache. This removes a redundant retry on macOS that can read a replacement
+chunk after the target process reuses the same address.
+
+..
+
+.. date: 2026-11-16-20-19-47
+.. gh-issue: 161805
+.. nonce: OWe28p
+.. section: Library
+
+Fix :func:`sysconfig.get_config_vars` so that it adjusts ``-arch`` options
+on macOS even when they appear at the very end of ``CFLAGS`` et al.
+
+..
+
+.. date: 2026-11-16-16-10-42
+.. gh-issue: 157579
+.. nonce: 6choQ_
+.. section: Library
+
+The error handler :class:`~tempfile.TemporaryDirectory` uses to clean up
+unreadable and inaccessible files no longer fails for temporary directories
+created using :class:`bytes` paths.
+
+..
+
+.. date: 2026-11-15-17-30-00
+.. gh-issue: 162016
+.. nonce: pNbStd
+.. section: Library
+
+Fix :meth:`subprocess.Popen.communicate` hanging or blocking past its
+*timeout* while writing to the child's stdin on macOS and FreeBSD.  This
+works around a kernel bug most likely seen on loaded hosts with many pipes
+in active use at once.
+
+..
+
+.. date: 2026-11-15-02-06-21
+.. gh-issue: 162028
+.. nonce: jAnDAg
+.. section: Library
+
+Fix the position reported by the pure Python :mod:`json` decoder for an
+invalid escape. It now points to the backslash, like the C decoder.
+
+..
+
+.. date: 2026-11-14-21-04-56
+.. gh-issue: 161996
+.. nonce: 35uL2d
+.. section: Library
+
+Fix a crash in :meth:`concurrent.interpreters.Interpreter.exec` when the
+uncaught exception's ``__str__`` raises.
+
+..
+
+.. date: 2026-11-13-12-01-53
+.. gh-issue: 161945
+.. nonce: X8oFTq
+.. section: Library
+
+:meth:`zipfile.ZipFile.open` now raises :exc:`~zipfile.BadZipFile` when a
+member's compression method differs between the central directory and the
+local file header.
+
+..
+
+.. date: 2026-11-13-09-49-13
+.. gh-issue: 152845
+.. nonce: ZipFlags
+.. section: Library
+
+Fix :mod:`zipfile` dropping the UTF-8 (EFS) flag for existing entries when
+rewriting an archive in append mode, and honor an explicitly set flag on new
+entries. Patch by Kasra Ghodsi.
+
+..
+
+.. date: 2026-11-13-00-00-00
+.. gh-issue: 161966
+.. nonce: 5uJt0w
+.. section: Library
+
+Fix :exc:`UnboundLocalError` in :mod:`email` header parsing when a domain
+literal in a ``Message-ID``, ``References`` or ``In-Reply-To`` header starts
+with whitespace, such as ``<a@[ x]>``.
+
+..
+
+.. date: 2026-11-12-08-38-09
+.. gh-issue: 161840
+.. nonce: YcEVjO
+.. section: Library
+
+Propagate exceptions raised while getting the length of the assigned value
+in :mod:`ctypes` array slice assignment instead of replacing them with a
+:exc:`ValueError`.
+
+..
+
+.. date: 2026-11-11-20-50-03
+.. gh-issue: 156812
+.. nonce: nqPw30
+.. section: Library
+
+Serializing a document type declaration, a comment or a processing
+instruction in :mod:`xml.dom.minidom` now checks the structural rules of
+XML. A system literal is now quoted with the quote which it does not
+contain, and :exc:`ValueError` is raised for an invalid public identifier,
+for a literal containing both quotes, for a public identifier without a
+system identifier, for a comment ending with ``-``, and for a processing
+instruction containing ``?>`` in the data or using the reserved target
+``xml``. The characters are still not checked.
+
+..
+
+.. date: 2026-11-11-12-00-00
+.. gh-issue: 135893
+.. nonce: cTyp3s
+.. section: Library
+
+Fix a regression where importing :mod:`ctypes` could leave an extra file
+descriptor open on some Linux systems, or hang in x86-64 macOS applications
+signed with the hardened runtime.
+
+..
+
+.. date: 2026-11-10-19-00-00
+.. gh-issue: 161712
+.. nonce: HyM9PA
+.. section: Library
+
+Fix :meth:`threading.Thread.join` with a timeout blocking forever when the
+deadline passed between the two reads of the clock used to compute the time
+left.
+
+..
+
+.. date: 2026-11-07-20-26-52
+.. gh-issue: 161571
+.. nonce: qQ8OhA
+.. section: Library
+
+Fix a crash in :func:`curses.tparm` for capabilities with parameters that
+they format as strings, such as ``Ms`` of xterm. Non-zero integers for these
+parameters now raise :exc:`TypeError`.
+
+..
+
+.. date: 2026-11-06-20-12-44
+.. gh-issue: 161502
+.. nonce: rYZtwK
+.. section: Library
+
+Fix missing tasks in ``python -m asyncio pstree`` output when tasks are
+connected through an intermediate :class:`asyncio.Future`. Patch by Timofei
+Ivankov
+
+..
+
+.. date: 2026-11-06-12-00-00
+.. gh-issue: 160978
+.. nonce: Kx7mQa
+.. section: Library
+
+Fix :mod:`ctypes` handing out distinct array types for the same item type
+and length when the array type is created concurrently from several threads.
+
+..
+
+.. date: 2026-11-06-11-59-26
+.. gh-issue: 161475
+.. nonce: 82LWf4
+.. section: Library
+
+Fix :mod:`ctypes` structures containing arrays of floating-point type
+returned by value on 64-bit Linux SPARC.
+
+..
+
+.. date: 2026-11-06-00-00-00
+.. gh-issue: 142782
+.. nonce: qU7nE4
+.. section: Library
+
+Fix a use-after-free in :class:`zoneinfo.ZoneInfo` when a key's ``__eq__``
+clears the cache during a lookup. Strong cache keys are now compared by
+string contents.
+
+..
+
+.. date: 2026-11-05-22-26-44
+.. gh-issue: 161452
+.. nonce: YfFfjq
+.. section: Library
+
+Fix the :mod:`random` :ref:`command-line interface <random-cli>` printing a
+random float for a zero or negative integer input instead of failing like
+``--integer`` does.
+
+..
+
+.. date: 2026-11-05-12-00-24
+.. gh-issue: 161415
+.. nonce: NJhrAR
+.. section: Library
+
+Remove ``FILES`` and ``unicode`` from the related help topics listed by
+:func:`help` for the ``TYPES`` and ``UNICODE`` topics. Neither exists in
+Python 3, so asking for help on them failed.
+
+..
+
+.. date: 2026-11-05-11-59-58
+.. gh-issue: 161414
+.. nonce: Xnxe8A
+.. section: Library
+
+Remove the backquote from the symbols listed by :func:`help`, asking for
+help on it reported that no documentation was found.
+
+..
+
+.. date: 2026-11-05-11-56-50
+.. gh-issue: 161389
+.. nonce: EIl2E6
+.. section: Library
+
+Fixes a crash in :class:`decimal.Context` when passing invalid signaling
+dicts as *flags* and *traps*.
+
+..
+
+.. date: 2026-11-05-10-05-00
+.. gh-issue: 161387
+.. nonce: def456
+.. section: Library
+
+Fix a crash in :mod:`decimal` when the internal ``decimal_context``
+:class:`contextvars.ContextVar` holds a value that is not a context.
+
+..
+
+.. date: 2026-11-03-12-00-00
+.. gh-issue: 93821
+.. nonce: aCcRsT
+.. section: Library
+
+Fix :class:`asyncio.ProactorEventLoop` servers that stopped accepting new
+connections on Windows when a client reset its connection before it was
+accepted (``WinError 64``, ``ERROR_NETNAME_DELETED``).  The listening socket
+is now kept open and the server continues to accept connections.
+
+..
+
+.. date: 2026-11-03-12-00-00
+.. gh-issue: 161076
+.. nonce: nOdLy1
+.. section: Library
+
+Fix :mod:`asyncio` leaving a half-created transport registered with the
+event loop and the server when setting ``TCP_NODELAY`` on a socket fails.
+Such a failure could make :meth:`asyncio.Server.wait_closed` hang and
+prevent new connections from being served.  Errors from
+``setsockopt(TCP_NODELAY)`` are now ignored.
+
+..
+
+.. date: 2026-11-03-10-33-33
+.. gh-issue: 161233
+.. nonce: _9VrfL
+.. section: Library
+
+Fix unraisable :exc:`TypeError` when ``None`` was passed as a *timer* to
+:class:`cProfile.Profile <profile.Profile>`.
+
+..
+
+.. date: 2026-11-02-21-10-00
+.. gh-issue: 161212
+.. nonce: pip263
+.. section: Library
+
+Bump the version of :pypi:`pip` bundled in :mod:`ensurepip` to version 26.3.
+
+..
+
+.. date: 2026-11-02-13-26-36
+.. gh-issue: 161179
+.. nonce: H8Yyaw
+.. section: Library
+
+Fix the function names in the error messages of :func:`os.spawnve`,
+:func:`os.preadv` and :meth:`tkinter.Wm.wm_attributes`.
+
+..
+
+.. date: 2026-11-02-13-11-30
+.. gh-issue: 161166
+.. nonce: zfFDlW
+.. section: Library
+
+Fix :meth:`asyncio.Task.print_stack` displaying an incorrect exception line
+after a ``finally`` block. Patch by Timofei Ivankov.
+
+..
+
+.. date: 2026-11-01-22-07-24
+.. gh-issue: 161124
+.. nonce: c2YmcV
+.. section: Library
+
+Fix :func:`asyncio.print_call_graph` reporting event loop frames when
+*depth* exceeds the task stack. Patch by Timofei Ivankov.
+
+..
+
+.. date: 2026-11-01-19-38-33
+.. gh-issue: 161083
+.. nonce: PM21lv
+.. section: Library
+
+Fix stale task nodes left by :func:`asyncio.gather` when argument validation
+fails. Patch by Timofei Ivankov
+
+..
+
+.. date: 2026-11-01-05-05-38
+.. gh-issue: 161060
+.. nonce: YOZsVl
+.. section: Library
+
+Fix a crash in :mod:`xml.parsers.expat` when a handler raises an exception,
+or the :meth:`~xml.parsers.expat.xmlparser.DefaultHandler` or
+:meth:`~xml.parsers.expat.xmlparser.DefaultHandlerExpand` handler is unset,
+while a token longer than 1024 bytes, such as a comment, is being reported
+to the default handler from a document that is not encoded in UTF-8.
+
+..
+
+.. date: 2026-10-31-21-34-00
+.. gh-issue: 161039
+.. nonce: k7_pTD
+.. section: Library
+
+Fix the :mod:`pydoc` pager not detecting ``less`` 706 and newer.
+
+..
+
+.. date: 2026-10-30-23-05-00
+.. gh-issue: 160976
+.. nonce: GeCk0P
+.. section: Library
+
+Fix the Gecko reporter (``--gecko``) in :mod:`profiling.sampling` to record
+full source file paths.
+
+..
+
+.. date: 2026-10-30-12-00-00
+.. gh-issue: 137549
+.. nonce: Tm0Bxg
+.. section: Library
+
+:func:`asyncio.timeout` now inserts :exc:`TimeoutError` into the context
+chain of sub-exceptions of a :exc:`BaseExceptionGroup`, as it already did
+for :exc:`ExceptionGroup`.
+
+..
+
+.. date: 2026-10-29-21-43-53
+.. gh-issue: 160429
+.. nonce: eWapMs
+.. section: Library
+
+Fix :class:`asyncio.ProactorEventLoop` socket transports leaving the socket
+open, and :meth:`asyncio.Server.wait_closed` hanging, when the peer resets
+the connection while the transport is being closed.
+
+..
+
+.. date: 2026-10-29-19-42-53
+.. gh-issue: 53089
+.. nonce: ewaIBvY6
+.. section: Library
+
+:class:`urllib.request.HTTPDigestAuthHandler` now sends ``uri="/"`` in the
+Digest ``Authorization`` header for URLs with an empty path, such as
+``http://example.com``, matching the request-target sent by
+:mod:`http.client`. Previously it sent ``uri=""``, which servers could
+reject. Patch by Senthil Kumaran.
+
+..
+
+.. date: 2026-10-28-20-36-44
+.. gh-issue: 109564
+.. nonce: WqoyNE
+.. section: Library
+
+Fix a race in :mod:`asyncio` where closing a server after it accepted a
+connection, but before the connection's transport was created, reported an
+:exc:`AssertionError` to the exception handler. Such connections are now
+closed quietly.
+
+..
+
+.. date: 2026-10-28-13-23-28
+.. gh-issue: 59515
+.. nonce: wt31yNN4
+.. section: Library
+
+:class:`urllib.request.HTTPDigestAuthHandler` and
+:class:`urllib.request.ProxyDigestAuthHandler` now parse all
+``WWW-Authenticate`` (or ``Proxy-Authenticate``) headers and accept multiple
+challenges per header: the first Digest challenge is used.
+
+..
+
+.. date: 2026-10-28-12-00-00
+.. gh-issue: 53852
+.. nonce: Pr0xy4
+.. section: Library
+
+:class:`urllib.request.ProxyDigestAuthHandler` now raises
+:exc:`~urllib.error.HTTPError` with status code 407 (Proxy Authentication
+Required) instead of 401 when proxy authentication fails.
+
+..
+
+.. date: 2026-10-28-08-12-33
+.. gh-issue: 160811
+.. nonce: wQ3xT7
+.. section: Library
+
+Fix :meth:`io.TextIOWrapper.tell` reading past the end of the buffer after
+:meth:`~io.TextIOWrapper.seek`.
+
+..
+
+.. date: 2026-10-28-07-34-05
+.. gh-issue: 160806
+.. nonce: ZZRkhi
+.. section: Library
+
+Fix the pure-Python implementation of :class:`datetime.timedelta` losing
+sub-second precision with large float arguments. It now gives the same
+results as the C implementation.
+
+..
+
+.. date: 2026-10-27-15-42-16
+.. gh-issue: 160781
+.. nonce: VGLB9S
+.. section: Library
+
+Fix :class:`io.BytesIO` implementation of :meth:`io.IOBase.truncate`
+rejecting sizes larger than ``2**31 - 1`` on Windows.
+
+..
+
+.. date: 2026-10-27-15-27-32
+.. gh-issue: 160781
+.. nonce: kARuHu
+.. section: Library
+
+Fix :class:`io.StringIO` implementation of :meth:`io.IOBase.truncate`
+rejecting sizes larger than ``2**31 - 1`` on Windows.
+
+..
+
+.. date: 2026-10-27-15-26-53
+.. gh-issue: 160781
+.. nonce: 4VSeQK
+.. section: Library
+
+Fix :class:`io.BytesIO` raising :exc:`SystemError` instead of
+:exc:`OverflowError` when writing at a position close to
+:data:`sys.maxsize`.
+
+..
+
+.. date: 2026-10-26-21-37-42
+.. gh-issue: 158500
+.. nonce: zxyuq5
+.. section: Library
+
+:meth:`datetime.date.fromisoformat` now rejects strings with trailing
+characters after a basic-format date, such as ``'2020010112'``. The
+pure-Python :meth:`datetime.datetime.fromisoformat` now rejects a date
+followed by a bare separator, such as ``'2020-01-01T'``, matching the C
+implementation.
+
+..
+
+.. date: 2026-10-26-21-14-17
+.. gh-issue: 160735
+.. nonce: IIUifI
+.. section: Library
+
+Fix Tachyon's Gecko export closing open markers too early when replaying a
+binary profile whose thread samples arrive out of time order.
+
+..
+
+.. date: 2026-10-26-16-17-45
+.. gh-issue: 160708
+.. nonce: w7z33g
+.. section: Library
+
+Fix out-of-bounds memory access in :func:`bool` on :mod:`ctypes` simple
+objects enlarged by :func:`ctypes.resize`, and when passing such objects to
+a foreign function.
+
+..
+
+.. date: 2026-10-26-16-15-29
+.. gh-issue: 160427
+.. nonce: 9G4EBb
+.. section: Library
+
+Fix :attr:`~io.TextIOBase.buffer` of a detached :class:`io.TextIOWrapper`
+raising :exc:`ValueError` instead of returning ``None``.
+
+..
+
+.. date: 2026-10-24-22-32-23
+.. gh-issue: 160596
+.. nonce: RKll-Z
+.. section: Library
+
+Fix the error message for invalid data passed to
+:meth:`!asyncio.proactor_events.sendto`.
+
+..
+
+.. date: 2026-10-24-18-00-00
+.. gh-issue: 160601
+.. nonce: Utf8Bin
+.. section: Library
+
+Fix a :exc:`UnicodeEncodeError` in :mod:`profiling.sampling` binary mode
+when a sampled filename or function name contains surrogate characters.
+These characters are now written as backslash escapes in the binary file.
+
+..
+
+.. date: 2026-10-24-07-58-00
+.. gh-issue: 160561
+.. nonce: b3Kq1z
+.. section: Library
+
+Fix a descriptor leak in :func:`socket.fromfd` when the socket constructor
+rejects its arguments. The duplicated descriptor was never closed.
+
+..
+
+.. date: 2026-10-24-01-53-42
+.. gh-issue: 160433
+.. nonce: DSTlog
+.. section: Library
+
+Fix incorrect backup names around daylight saving time changes in
+:class:`logging.handlers.TimedRotatingFileHandler`, including delayed
+rollovers.
+
+..
+
+.. date: 2026-10-23-21-52-40
+.. gh-issue: 60299
+.. nonce: Af6IzL
+.. section: Library
+
+Fix :class:`urllib.request.ProxyDigestAuthHandler` failing to authenticate.
+It looked up credentials using the target request URL instead of the proxy's
+authority, so passwords registered via ``add_password()`` against the proxy
+never matched. Patch by Senthil Kumaran.
+
+..
+
+.. date: 2026-10-22-18-30-00
+.. gh-issue: 160314
+.. nonce: q7RkZd
+.. section: Library
+
+Raise an error in :class:`lzma.LZMAFile`, :func:`lzma.decompress`,
+:class:`bz2.BZ2File` and :func:`bz2.decompress` for a damaged ``.xz`` or
+bzip2 stream that follows another stream, instead of silently ignoring it
+and everything after it as trailing data.
+
+..
+
+.. date: 2026-10-22-16-23-01
+.. gh-issue: 159739
+.. nonce: CjkR5a
+.. section: Library
+
+Fix the ``hz`` codec sometimes encoding ``~`` as a single ``~`` in text that
+mixes ASCII and Chinese characters, and the incremental ``iso2022_*`` codecs
+mishandling an escape sequence split across calls or keeping the previous
+character set after :meth:`!reset`.  Also fix possible crashes in the CJK
+incremental and stream codecs when their ``errors`` attribute or their
+class's ``codec`` attribute is replaced while they are in use.
+
+..
+
+.. date: 2026-10-22-16-18-42
+.. gh-issue: 159739
+.. nonce: TioR3a
+.. section: Library
+
+Fix crashes in :class:`io.TextIOWrapper` and
+:class:`io.IncrementalNewlineDecoder` when a callback changes the active
+codec or decoded buffer. :class:`io.StringIO` now raises :exc:`ValueError`
+if converting the size passed to ``truncate()`` closes the stream.
+
+..
+
+.. date: 2026-10-22-08-34-22
+.. gh-issue: 160310
+.. nonce: q7Zm2K
+.. section: Library
+
+Fix quadratic time complexity of :func:`gzip.decompress`,
+:func:`bz2.decompress`, :func:`lzma.decompress` and
+:func:`compression.zstd.decompress` on data consisting of many concatenated
+members.
+
+..
+
+.. date: 2026-10-22-08-18-31
+.. gh-issue: 160522
+.. nonce: cJkSt8
+.. section: Library
+
+Fix the incremental encoders and stream writers of the stateful CJK codecs
+(``iso2022_*`` and ``hz``) keeping a changed shift state after an
+:meth:`!encode` or :meth:`!write` call failed.  The next call could omit the
+escape sequence, writing multibyte characters in ASCII mode.
+
+..
+
+.. date: 2026-10-22-08-17-51
+.. gh-issue: 160316
+.. nonce: sRe9pQ
+.. section: Library
+
+Fix :meth:`re.Pattern.match`, :meth:`re.Pattern.prefixmatch`,
+:meth:`re.Pattern.fullmatch` and the ``match()`` and ``prefixmatch()``
+methods of scanner objects returning an empty match, or reading past the end
+of the string, when *pos* is greater than *endpos*.  They now return
+``None``, as documented.
+
+..
+
+.. date: 2026-10-22-08-15-56
+.. gh-issue: 160324
+.. nonce: sIoRlz
+.. section: Library
+
+Fix a crash or garbage data when an :class:`io.StringIO` object is used
+again after one of its methods failed with :exc:`MemoryError`.  The object
+now keeps its contents.
+
+..
+
+.. date: 2026-10-22-08-06-39
+.. gh-issue: 160513
+.. nonce: q7RkZd
+.. section: Library
+
+Fix :meth:`asyncio.loop.start_tls` and
+:meth:`asyncio.StreamWriter.start_tls` not calling the protocol's
+:meth:`~asyncio.BaseProtocol.connection_lost` when the connection is lost,
+the handshake times out or the call is cancelled during the TLS handshake.
+:meth:`asyncio.StreamWriter.wait_closed` no longer waits forever after such
+a failure.
+
+..
+
+.. date: 2026-10-22-08-04-26
+.. gh-issue: 160297
+.. nonce: hL4kQz
+.. section: Library
+
+Fix :meth:`tarfile.TarFile.extractall` and :meth:`tarfile.TarFile.extract`
+changing the mode, modification time and owner of a file outside the
+destination directory when a hard link member is extracted as a copy of a
+symbolic link member, for example with the ``'tar'`` filter.
+
+..
+
+.. date: 2026-10-22-05-24-34
+.. gh-issue: 161086
+.. nonce: FGPjqA
+.. section: Library
+
+Fix the :mod:`gzip` command-line interface ignoring :option:`gzip --fast`
+and :option:`gzip --best` when compressing files given as arguments.
+
+..
+
+.. date: 2026-10-22-05-24-21
+.. gh-issue: 161112
+.. nonce: BFrZRw
+.. section: Library
+
+Fix :func:`shutil.make_archive` adding the zip archive being created to
+itself when it is written inside the directory being archived or a symbolic
+link in that directory refers to it.
+
+..
+
+.. date: 2026-10-22-05-23-04
+.. gh-issue: 161104
+.. nonce: rvNPjJ
+.. section: Library
+
+Fix :meth:`http.client.HTTPConnection.set_tunnel` accepting a tunnel host
+containing a non-ASCII character that IDNA encoding maps to a space, such as
+U+00A0 NO-BREAK SPACE. Connecting now raises :exc:`ValueError`, as it
+already does for an ASCII space.
+
+..
+
+.. date: 2026-10-22-05-21-00
+.. gh-issue: 161094
+.. nonce: MDjCNm
+.. section: Library
+
+Fix :func:`zipfile.is_zipfile` raising :exc:`ValueError` instead of
+returning ``False`` for a file-like object, such as :class:`io.BytesIO`,
+whose end of central directory record places the central directory before
+the start of the file.
+
+..
+
+.. date: 2026-10-22-05-20-52
+.. gh-issue: 161096
+.. nonce: vkhfyy
+.. section: Library
+
+Fix :meth:`zoneinfo.ZoneInfo.from_file` accepting TZif data with a negative
+or oversized abbreviation block, which could use hundreds of times the file
+size in memory; it now raises :exc:`ValueError`. Abbreviation indexes above
+127 now also give the correct time zone abbreviation.
+
+..
+
+.. date: 2026-10-22-05-20-44
+.. gh-issue: 161106
+.. nonce: t0ux5q
+.. section: Library
+
+Fix :func:`plistlib.dump` and :func:`plistlib.dumps` with
+:data:`~plistlib.FMT_BINARY` holding on to memory proportional to the size
+of large arrays and dictionaries after the call returns.
+
+..
+
+.. date: 2026-10-22-05-20-27
+.. gh-issue: 161098
+.. nonce: voMVnd
+.. section: Library
+
+Fix :class:`multiprocessing.shared_memory.ShareableList` leaving its newly
+created shared memory block behind when a value cannot be stored, such as an
+integer outside the signed 64-bit range.
+
+..
+
+.. date: 2026-10-22-05-20-18
+.. gh-issue: 161108
+.. nonce: xOVsRA
+.. section: Library
+
+Fix quadratic time complexity of :meth:`!clear` and :meth:`!popitem` on
+:class:`configparser.ConfigParser` objects and their section proxies.
+Clearing a section no longer fails part way with
+:exc:`~configparser.InterpolationError` on a value it removes.
+
+..
+
+.. date: 2026-10-22-05-20-06
+.. gh-issue: 161100
+.. nonce: pLgnlA
+.. section: Library
+
+Fix :attr:`!ipaddress.IPv6Interface.is_unspecified` returning ``False`` for
+the IPv4-mapped address ``::ffff:0.0.0.0``.  It now gives the same result as
+:attr:`ipaddress.IPv6Address.is_unspecified`.
+
+..
+
+.. date: 2026-10-22-05-20-02
+.. gh-issue: 161102
+.. nonce: gqDOIM7X
+.. section: Library
+
+Fix the incremental decoder of the :mod:`idna <encodings.idna>` codec
+decoding some dots twice when its input starts with empty labels, for
+example ``b".example.com"``.  Reading a run of dots through
+:class:`io.TextIOWrapper` no longer produces quadratically more text than
+the input holds.
+
+..
+
+.. date: 2026-10-22-00-30-04
+.. gh-issue: 160187
+.. nonce: 9dcj2B
+.. section: Library
+
+Fix the ISO-2022 decoders (``iso2022_jp``, ``iso2022_kr`` and related)
+accepting escape sequences that designate a character set to the wrong code
+element (G0, G1 or G2).  Such sequences now raise :exc:`UnicodeDecodeError`
+instead of producing wrong text or :exc:`RuntimeError`.
+
+..
+
+.. date: 2026-10-22-00-29-55
+.. gh-issue: 160185
+.. nonce: BPz40E
+.. section: Library
+
+Fix :meth:`codecs.StreamWriter.reset` of the stateful CJK codecs (``hz`` and
+the ``iso2022_*`` family) not writing the sequence that returns the output
+to ASCII.  ``seek(0)`` of :class:`codecs.StreamWriter`,
+:class:`codecs.StreamReaderWriter` and :class:`codecs.StreamRecoder` now
+resets the writer before moving the stream position.
+
+..
+
+.. date: 2026-10-22-00-29-50
+.. gh-issue: 160176
+.. nonce: tkNst1
+.. section: Library
+
+Fix a crash in :mod:`tkinter` when a deeply nested or recursive list or
+tuple is passed to Tcl, or a deeply nested Tcl list is converted to Python.
+These now raise :exc:`ValueError` (beyond 1000 levels) and
+:exc:`RecursionError` respectively.
+
+..
+
+.. date: 2026-10-21-15-42-29
+.. gh-issue: 159875
+.. nonce: p6j3yW
+.. section: Library
+
+Fix :exc:`AttributeError` from the methods of an :mod:`asyncio` SSL
+transport, such as :meth:`~asyncio.WriteTransport.write` and
+:meth:`~asyncio.BaseTransport.set_protocol`, when the transport is closed
+after its connection was lost. This also affected the fallback of
+:meth:`loop.sendfile() <asyncio.loop.sendfile>` over SSL when the peer went
+away mid-transfer. The SSL context is still released once the connection is
+lost.
+
+..
+
+.. date: 2026-10-20-23-30-00
+.. gh-issue: 159973
+.. nonce: Ks9nLm
+.. section: Library
+
+Fix soft keyword highlighting after blank lines, comment-only lines, and
+dedents in the :ref:`interactive shell <tut-interactive>`. Patch by Bartosz
+Sławecki.
+
+..
+
+.. date: 2026-10-18-19-18-20
+.. gh-issue: 159645
+.. nonce: IOXcpT
+.. section: Library
+
+Fix :mod:`profiling.sampling` ``--async-aware`` profiles showing event loop
+frames under tasks. Patch by Timofei Ivankov.
+
+..
+
+.. date: 2026-10-17-19-33-13
+.. gh-issue: 159643
+.. nonce: EJfe0IXetV
+.. section: Library
+
+Fix :exc:`EOFError` raised by :mod:`tarfile` in stream mode with bz2, xz or
+zstd compression when reading past the end of the compressed data, for
+example with *ignore_zeros* or an archive without end-of-archive blocks.
+
+..
+
+.. date: 2026-10-14-10-26-10
+.. gh-issue: 159387
+.. nonce: xMbQbB
+.. section: Library
+
+Fix :mod:`ssl` reporting TLS 1.0, 1.1, and 1.2 as unavailable when built
+with OpenSSL 4.0, despite support for these protocol versions.
+
+..
+
+.. date: 2026-10-14-08-50-00
+.. gh-issue: 159398
+.. nonce: k2Xd7q
+.. section: Library
+
+Fix the sampling profiler crashing when a string read from the target
+process contains code points above ``U+10FFFF``.
+
+..
+
+.. date: 2026-10-11-13-40-44
+.. gh-issue: 159168
+.. nonce: z3KjB8
+.. section: Library
+
+Fix :exc:`RecursionError` in ``python -m asyncio pstree`` on a deep chain of
+awaiting tasks. Patch by Timofei Ivankov.
+
+..
+
+.. date: 2026-10-10-22-14-22
+.. gh-issue: 150751
+.. nonce: JInuGL
+.. section: Library
+
+:mod:`http.client` now ignores optional whitespace around the
+``Content-Length`` header value when validating it, as required by
+:rfc:`9112`. Previously a value with trailing whitespace (for example
+``Content-Length: 5`` followed by a space) was treated as missing and the
+response body was read until the connection was closed.
+
+..
+
+.. date: 2026-10-10-18-56-26
+.. gh-issue: 159130
+.. nonce: 3AIHqh
+.. section: Library
+
+Fix :mod:`!_remote_debugging` returning a different thread when the selected
+thread does not match the profiling mode with ``only_active_thread=True``.
+
+..
+
+.. date: 2026-10-10-13-35-08
+.. gh-issue: 149584
+.. nonce: Yq2bF7
+.. section: Library
+
+Improve the performance of the Tachyon profiler by avoiding unnecessary
+remote reads of the base frame sentinel. Patch by Maurycy
+Pawłowski-Wieroński.
+
+..
+
+.. date: 2026-10-08-21-02-38
+.. gh-issue: 158998
+.. nonce: DZYJI7
+.. section: Library
+
+Fix :func:`os.statx` ignoring the *follow_symlinks* argument.
+
+..
+
+.. date: 2026-10-08-01-33-46
+.. gh-issue: 158986
+.. nonce: iXoUCo
+.. section: Library
+
+Fix :mod:`profiling.sampling` reporting modules in a ``site-packages``
+directory located inside the standard library directory as standard library
+modules. The heatmap now lists them under "Site Packages" and flamegraph
+labels no longer start with ``site-packages.``.
+
+..
+
+.. date: 2026-10-07-21-54-29
+.. gh-issue: 158955
+.. nonce: Ey4Iei
+.. section: Library
+
+Fixed PyREPL rendering on WSL by avoiding the unnecessary INS terminal
+sequence when appending a character at the end of a line. INS remains used
+for true mid-line insertions, with regression coverage added.
+
+..
+
+.. date: 2026-10-07-10-59-27
+.. gh-issue: 155233
+.. nonce: YGuQGK
+.. section: Library
+
+Fix :meth:`asyncio.Barrier.wait` returning duplicate indices when a waiting
+task is cancelled before the barrier is released.```
+
+..
+
+.. date: 2026-09-28-11-17-55
+.. gh-issue: 158313
+.. nonce: GbErga
+.. section: Library
+
+Fix :mod:`ssl` leaving a system error on the OpenSSL error queue of the
+thread after raising :exc:`OSError`, which made later I/O on other SSL
+sockets in the same thread fail with the same error.
+
+..
+
+.. date: 2026-09-26-09-44-59
+.. gh-issue: 158166
+.. nonce: lVGCsI
+.. section: Library
+
+Fix the type of the ``msg`` attribute of
+:exc:`xml.etree.ElementTree.ParseError` in the pure Python implementation:
+it is now a string, as in the C implementation.
+
+..
+
+.. date: 2026-09-25-17-04-45
+.. gh-issue: 158159
+.. nonce: lbEalG
+.. section: Library
+
+Fix a use-after-free in :meth:`asyncio.Task.get_name` when formatting the
+default task name triggers a garbage collection whose finalizers call
+:meth:`~asyncio.Task.get_name` on the same task.
+
+..
+
+.. date: 2026-09-24-14-59-08
+.. gh-issue: 158095
+.. nonce: lcKOT4
+.. section: Library
+
+Fix a memory leak in :func:`re.finditer` and regular expression scanners
+when their input participates in a reference cycle.
+
+..
+
+.. date: 2026-09-23-21-15-00
+.. gh-issue: 158032
+.. nonce: k4nT9p
+.. section: Library
+
+Fix a crash in :meth:`xml.etree.ElementTree.Element.iter` when a tag's
+equality comparison replaces that tag.
+
+..
+
+.. date: 2026-09-21-21-07-12
+.. gh-issue: 157928
+.. nonce: ZPlNYC
+.. section: Library
+
+Correctly detect and handle OSC sequences in PyREPL.
+
+..
+
+.. date: 2026-09-20-12-00-00
+.. gh-issue: 157856
+.. nonce: wq4xuF
+.. section: Library
+
+Fix :func:`asyncio.as_completed` raising :exc:`RuntimeError` ("no running
+event loop") when the iterator is created outside of a running event loop
+and driven with :meth:`loop.run_until_complete()
+<asyncio.loop.run_until_complete>`.
+
+..
+
+.. date: 2026-09-19-12-00-00
+.. gh-issue: 157605
+.. nonce: Qh92xZ
+.. section: Library
+
+Fix :mod:`profiling.sampling` failing when a native thread has an empty
+Python stack.
+
+..
+
+.. date: 2026-08-25-09-15-00
+.. gh-issue: 154923
+.. nonce: tKcr8Q
+.. section: Library
+
+Fix a crash when creating Tcl interpreters concurrently in different threads
+in the :term:`free-threaded build`.
+
+..
+
+.. date: 2026-08-23-16-33-00
+.. gh-issue: 151126
+.. nonce: GUvtG7
+.. section: Library
+
+Fix a crash caused by failing to set :exc:`MemoryError` on allocation
+failure when first using a Chinese, Japanese or Korean codec.
+
+..
+
+.. date: 2026-08-17-06-07-49
+.. gh-issue: 155935
+.. nonce: lbMPKW
+.. section: Library
+
+Fix :meth:`!importlib.machinery.FileFinder.discover` looping forever when
+the underlying directory scan keeps failing with :exc:`OSError`. A failing
+scan now ends the listing instead of being retried.
+
+..
+
+.. date: 2026-08-09-13-23-12
+.. gh-issue: 155419
+.. nonce: J6dSFJ
+.. section: Library
+
+Ensure that :func:`hashlib.file_digest` honors the current position of the
+file object when given an :class:`io.BytesIO` object. Patch by Bénédikt
+Tran.
+
+..
+
+.. date: 2026-08-02-08-43-20
+.. gh-issue: 155003
+.. nonce: VVy9Z_
+.. section: Library
+
+Fix :class:`multiprocessing.shared_memory.SharedMemory` leaking its file
+descriptor and printing an ignored :exc:`BufferError` when garbage collected
+while its :attr:`~multiprocessing.shared_memory.SharedMemory.buf` was still
+in use, for example by a NumPy array. :attr:`!buf` now also stays usable
+after the :class:`!SharedMemory` object is garbage collected.
+
+..
+
+.. date: 2026-08-01-10-54-39
+.. gh-issue: 155031
+.. nonce: sTB_n8
+.. section: Library
+
+Propagate to user any permission errors from subprocess attach commands in
+Tachyon
+
+..
+
+.. date: 2026-07-29-12-20-39
+.. gh-issue: 127172
+.. nonce: Kf3Xa9
+.. section: Library
+
+Creating a virtual environment with :mod:`venv` now writes the activation
+scripts using permissions derived from the process umask (and any default
+ACL), consistent with the other files it creates, instead of a fixed mode
+copied from the packaged templates. Patch by tonghuaroot.
+
+..
+
+.. date: 2026-07-29-11-58-17
+.. gh-issue: 154874
+.. nonce: NAPdBp
+.. section: Library
+
+Fix :func:`curses.termattrs` returning a negative value on a terminal that
+supports :const:`curses.A_ITALIC`, which left its result unusable as an
+attribute mask.
+
+..
+
+.. date: 2026-07-17-14-00-00
+.. gh-issue: 153840
+.. nonce: FgXs3e
+.. section: Library
+
+Escape special characters in ``profiling.sampling`` flamegraph function
+names to prevent markup injection in the generated HTML report.  Patch by
+tonghuaroot.
+
+..
+
+.. date: 2026-06-02-13-10-00
+.. gh-issue: 150751
+.. nonce: Hk2Vw9
+.. section: Library
+
+:mod:`http.client` now validates the ``Content-Length`` header and the
+chunked ``chunk-size`` against the RFC 9112 grammar (``1*DIGIT`` and
+``1*HEXDIG``) before parsing them, rejecting values such as ``+5``, ``5_0``
+or a ``0x``-prefixed or negative chunk size that :func:`int` would otherwise
+accept. This avoids framing a response differently from a strict peer.
+
+..
+
+.. date: 2025-09-18-18-03-32
+.. gh-issue: 139105
+.. nonce: 1QQ_W4
+.. section: Library
+
+Correct the EOF key shown in the :mod:`sqlite3` CLI ``.help`` text on
+Windows.
+
+..
+
+.. date: 2023-10-18-13-31-10
+.. gh-issue: 110941
+.. nonce: UVrYGE
+.. section: Library
+
+Fix ``json.dump`` and ``json.dumps`` encoding certain dict subclasses as
+empty.
+
+..
+
+.. bpo: 44170
+.. date: 2021-05-24-14-41-29
+.. nonce: _v28mv
+.. section: Library
+
+Fix UnicodeDecodeError with multibyte utf8 characters in ShareableList.
+
+..
+
+.. date: 2025-08-31-02-28-21
+.. gh-issue: 138277
+.. nonce: kkORph
+.. section: Documentation
+
+Rearranged documentation search results to emphasize built-in types and
+functions.  Patch by Adam Hartz.
+
+..
+
+.. date: 2026-11-20-01-04-44
+.. gh-issue: 162300
+.. nonce: 8xBrs0
+.. section: Tests
+
+test_pdb now saves/restores :const:`~signal.SIGINT` signal handler.
+Previously, test_signal failed when run after test_pdb in the same process.
+Patch by Victor Stinner.
+
+..
+
+.. date: 2026-11-17-15-57-41
+.. gh-issue: 162144
+.. nonce: pL5k29
+.. section: Tests
+
+Skip ``@support.nomemtest`` tests when using a thread sanitizer (TSan).
+``set_nomemory()`` and ``call_with_nomemory()`` functions of the
+:mod:`!_testcapi` extension are not thread safe. Patch by Victor Stinner.
+
+..
+
+.. date: 2026-11-17-00-39-51
+.. gh-issue: 162034
+.. nonce: FmiuNi
+.. section: Tests
+
+Fix the Apple testbed's extension module processing for an XCframework or
+package path with a space, or a build path with brackets or a backslash.
+
+..
+
+.. date: 2026-11-15-09-43-15
+.. gh-issue: 162034
+.. nonce: egx5QV
+.. section: Tests
+
+The Apple testbed projects now build when the path of the project contains a
+space.
+
+..
+
+.. date: 2026-11-10-14-49-01
+.. gh-issue: 161739
+.. nonce: NZTbYC
+.. section: Tests
+
+``test_hashlibtest_pbkdf2_hmac_c`` from ``test_haslib`` no longer fails with
+``ValueError: [Provider routines] invalid salt length`` with FIPS enabled.
+
+..
+
+.. date: 2026-11-07-01-45-00
+.. gh-issue: 160334
+.. nonce: F2n8qA
+.. section: Tests
+
+Fix the sampling profiler integration test for special frames without file
+and line information.
+
+..
+
+.. date: 2026-11-06-23-15-23
+.. gh-issue: 161517
+.. nonce: LkAlDt
+.. section: Tests
+
+Fix test_gdb when Python is built out-of-tree and Python is run from a
+virtual environment. Previously, test_gdb was just skipped. Patch by Victor
+Stinner.
+
+..
+
+.. date: 2026-11-05-16-20-23
+.. gh-issue: 161430
+.. nonce: M7b8N6
+.. section: Tests
+
+No longer list tests expected to be skipped in the final report. Patch by
+Victor Stinner.
+
+..
+
+.. date: 2026-11-03-13-12-50
+.. gh-issue: 161263
+.. nonce: Voe8VM
+.. section: Tests
+
+Skip tests which use MD5 algorithm for WWW-Authenticate challenges when
+libssl is in FIPS mode.
+
+..
+
+.. date: 2026-10-07-12-00-58
+.. gh-issue: 158975
+.. nonce: yR8q2L
+.. section: Tests
+
+Replace fixed sleeps used for synchronization in multiprocessing tests with
+bounded waits to avoid failures on slow or overloaded systems.
+
+..
+
+.. date: 2026-09-16-14-37-28
+.. gh-issue: 126253
+.. nonce: 9FOKPp
+.. section: Tests
+
+Fix ``test_os.test_attributes()`` on Windows NTFS: ignore unknown file
+attributes.
+
+..
+
+.. date: 2023-09-03-12-53-53
+.. gh-issue: 108828
+.. nonce: zoWIyX
+.. section: Tests
+
+Add support of labels in tests. The ``@test.support.mark('label')``
+decorator adds a label to a test method or class.
+``test.support.mark_module('label')`` adds a label to the whole module. Many
+:mod:`test.support` decorators like :func:`~test.support.requires_resource`,
+:func:`~test.support.cpython_only` or :func:`~test.support.bigmemtest` add
+labels automatically.  A label can have a value (``True`` by default). Tests
+which have or have not the specified label can be filtered by options
+``--label`` and ``--no-label``; ``--label name=value`` matches a specific
+value, while ``--label name`` matches any value.
+
+..
+
+.. date: 2026-12-01-21-12-44
+.. gh-issue: 162936
+.. nonce: Vd3kWn
+.. section: Build
+
+Update Android and iOS build scripts to use OpenSSL 3.5.10.
+
+..
+
+.. date: 2026-11-24-12-10-57
+.. gh-issue: 162531
+.. nonce: Gw3bY8
+.. section: Build
+
+Remove obsolete references to ``.pyo`` files from the build, install and
+clean scripts. Python has not created ``.pyo`` files since 3.5 (:pep:`488`).
+
+..
+
+.. date: 2026-11-20-16-30-00
+.. gh-issue: 162308
+.. nonce: Mk7pQ2
+.. section: Build
+
+Use the newly built interpreter to check extension modules in native builds
+configured with :option:`--with-build-python`. This also applies when
+generating missing standard library module information. Cross builds
+continue to use the build interpreter without importing target extension
+modules.
+
+..
+
+.. date: 2026-11-19-17-34-03
+.. gh-issue: 153668
+.. nonce: A7mK2q
+.. section: Build
+
+Disable ``unicodectype.c`` optimization in regular Windows ARM64 Release
+builds due to a compiler bug in MSVC 14.50, 14.51, and 14.52. PGO builds are
+not affected.
+
+..
+
+.. date: 2026-11-17-20-12-03
+.. gh-issue: 162170
+.. nonce: 0SpcRZ
+.. section: Build
+
+``make install`` now depends on the ``all`` target, so running it directly
+after ``./configure --enable-optimizations`` installs the PGO-optimized
+interpreter rather than an unoptimized build.
+
+..
+
+.. date: 2026-11-11-11-36-01
+.. gh-issue: 161821
+.. nonce: 9wjElMQP
+.. section: Build
+
+When building with ``--with-lto`` and Clang, :program:`configure` now checks
+that the linker can link LTO objects and falls back to ``lld``
+(``-fuse-ld=lld``) if it cannot.  This fixes LTO builds on systems where the
+default GNU linker lacks the ``LLVMgold.so`` plugin, such as Debian 13.
+
+..
+
+.. date: 2026-11-06-12-00-02
+.. gh-issue: 136267
+.. nonce: Vt4pLm
+.. section: Build
+
+``build-details.json`` now takes ``language.version_info``,
+``implementation.version`` and ``implementation.hexversion`` from
+:file:`Include/patchlevel.h` instead of the interpreter running the
+generator, which can be a different patch release under
+:option:`--with-build-python`.
+
+..
+
+.. date: 2026-11-06-12-00-01
+.. gh-issue: 136267
+.. nonce: Qv7mRs
+.. section: Build
+
+``build-details.json`` now describes the interpreter being built rather than
+the interpreter running :program:`generate-build-details.py`: ``abi.flags``,
+``suffixes.extensions``, ``abi.stable_abi_suffix`` and
+``implementation.supports_isolated_interpreters`` are derived from the
+target's configuration, which fixes cross builds and builds that use
+:option:`--with-build-python`. ``abi.extension_suffix`` and
+``abi.stable_abi_suffix`` are now also present when libpython is only built
+as a static library.
+
+..
+
+.. date: 2026-11-06-12-00-00
+.. gh-issue: 140266
+.. nonce: K3hP9z
+.. section: Build
+
+Fix ``"platform": ""`` in ``build-details.json`` for native builds
+configured with :option:`--with-build-python`:
+:envvar:`!_PYTHON_HOST_PLATFORM` is now only passed to the build interpreter
+when cross compiling.
+
+..
+
+.. date: 2026-11-04-15-00-00
+.. gh-issue: 160924
+.. nonce: WQgVVh
+.. section: Build
+
+Fix cross-compilation failures with ``--enable-shared`` caused by the build
+Python loading the target's ``libpython`` through the shared-library search
+path (such as musl from glibc).
+
+..
+
+.. date: 2026-11-04-14-37-13
+.. gh-issue: 75929
+.. nonce: nELdwE
+.. section: Build
+
+Fix a ``configure`` probe that could omit functions such as
+:func:`os.fchdir` from builds using ``-Wall -Werror``.
+
+..
+
+.. date: 2026-10-26-21-00-00
+.. gh-issue: 160704
+.. nonce: ZRYLKF
+.. section: Build
+
+Fix C11-C17 builds with old C library headers that do not define
+``static_assert``, including glibc versions older than 2.16.
+
+..
+
+.. date: 2026-10-15-17-19-41
+.. gh-issue: 159452
+.. nonce: oJ1saO
+.. section: Build
+
+``Tools/build/regen-configure.sh`` no longer leaves root-owned files in the
+source tree.
+
+..
+
+.. date: 2026-07-11-01-53-58
+.. gh-issue: 153285
+.. nonce: YmSox4
+.. section: Build
+
+Fix incorrect executable linking on macOS with ``--with-lto`` caused by
+premature expansion of Make's ``$@`` target variable.
+
+..
+
+.. date: 2026-12-05-20-25-26
+.. gh-issue: 163181
+.. nonce: Ostmoy
+.. section: Windows
+
+Updated Windows builds to use Tcl/Tk 9.0.5. Patch by Hugo van Kemenade.
+
+..
+
+.. date: 2026-12-01-19-48-31
+.. gh-issue: 162936
+.. nonce: hR7pLc
+.. section: Windows
+
+Update Windows builds to use OpenSSL 3.5.10.
+
+..
+
+.. date: 2026-11-11-10-44-20
+.. gh-issue: 161735
+.. nonce: MZLRnD
+.. section: Windows
+
+Updated bundled version of ``zlib-ng`` to v2.2.5.
+
+..
+
+.. date: 2026-10-15-18-45-00
+.. gh-issue: 159118
+.. nonce: wmiMTA
+.. section: Windows
+
+Fix a crash (``RPC_NT_INTERNAL_ERROR``) and intermittent window class
+failures in :mod:`!_wmi` under high concurrency and load by initializing COM
+as multi-threaded (MTA) instead of apartment-threaded (STA).
+
+..
+
+.. date: 2026-10-13-01-22-44
+.. gh-issue: 159237
+.. nonce: JYm7N8
+.. section: Windows
+
+Fix the ``_winapi.CreateProcess`` audit event passing garbage instead of the
+*command_line* argument to audit hooks.
+
+..
+
+.. date: 2026-09-30-01-12-58
+.. gh-issue: 158414
+.. nonce: 738yJa
+.. section: Windows
+
+Fix a hang when writing an incomplete UTF-8 sequence to the Windows console.
+
+..
+
+.. date: 2026-09-30-00-00-00
+.. gh-issue: 157917
+.. nonce: 48oa0L
+.. section: Windows
+
+Fix :attr:`sys.prefix`, :attr:`sys.exec_prefix` and :attr:`sys.executable`
+retaining the ``\\?\`` extended-length path prefix in a virtual environment
+when the interpreter is invoked through such a path on Windows.  The venv
+launcher reports its own path through ``GetModuleFileNameW``, which
+preserves the prefix, and that value was used verbatim.  Windows does not
+resolve relative path components in extended-length paths, so the leaked
+prefix made tools that join ``..`` components onto :mod:`sysconfig` paths
+fail with ``OSError: [Errno 22]``.  The prefix is now stripped again, except
+for paths that are still too long to be used without it.
+
+..
+
+.. date: 2026-07-29-13-05-00
+.. gh-issue: 140774
+.. nonce: wA3ttr
+.. section: Windows
+
+Fix :func:`os.chmod` with ``follow_symlinks=True``, :func:`os.fchmod` and
+:meth:`pathlib.Path.chmod` on Windows: clearing the read-only attribute of a
+file which has no other attribute set is no longer silently ignored.
+
+..
+
+.. date: 2026-12-07-11-17-57
+.. gh-issue: 163181
+.. nonce: qmRrEx
+.. section: macOS
+
+Update macOS installer to use Tcl/Tk 9.0.5. Patch by Hugo van Kemenade.
+
+..
+
+.. date: 2026-12-01-17-05-12
+.. gh-issue: 162936
+.. nonce: Qm4xTz
+.. section: macOS
+
+Update macOS installer to use OpenSSL 3.5.10.
+
+..
+
+.. date: 2026-11-21-08-35-36
+.. gh-issue: 162362
+.. nonce: hgX9W3
+.. section: macOS
+
+Fix a bug where importing :mod:`!ctypes.util` on macOS could load
+``libc.dylib`` from the current working directory. Patch by Maurycy
+Pawłowski-Wieroński.
+
+..
+
+.. date: 2026-11-18-10-43-02
+.. gh-issue: 162115
+.. nonce: yvBqmU
+.. section: iOS
+
+The iOS build utility script now contains better support for integrating
+third-party code into a project's site-packages folder. The testbed has been
+modified to use this script, ensuring that sub-interpreters can find all
+installed third-party dependencies.
+
+..
+
+.. date: 2026-11-06-17-12-40
+.. gh-issue: 161477
+.. nonce: smXIKC
+.. section: IDLE
+
+Fix ``repr()`` of ``idlelib.redirector.WidgetRedirector`` and
+``idlelib.redirector.OriginalCommand``, which displayed a spurious
+one-element tuple.
+
+..
+
+.. date: 2026-12-03-00-57-28
+.. gh-issue: 163039
+.. nonce: 0ygkWr
+.. section: Tools/Demos
+
+Add support for :class:`float` numbers to ``python-gdb.py``. Patch by Victor
+Stinner.
+
+..
+
+.. date: 2026-11-17-17-54-53
+.. gh-issue: 160840
+.. nonce: IaFtRu
+.. section: C API
+
+When a type's internal :term:`method resolution order` data is cleared as
+the type  is being torn down during garbage collection,
+:c:func:`PyType_GetModuleByToken` and :c:func:`PyType_GetModuleByDef` can
+now still retrieve its module.
+
+..
+
+.. date: 2026-11-16-17-25-12
+.. gh-issue: 158401
+.. nonce: ADBBRG
+.. section: C API
+
+:c:func:`Py_INCREF`, :c:func:`Py_XINCREF`, :c:func:`Py_DECREF` and
+:c:func:`Py_XDECREF` are now implemented as function calls on all limited C
+API versions.  Previously, they were only implemented as function calls on
+the limited C API version 3.12 or newer. Patch by Victor Stinner:
+
+..
+
+.. date: 2026-11-05-10-51-17
+.. gh-issue: 161407
+.. nonce: rVoqaQ
+.. section: C API
+
+Fix a crash at exit when an audit hook was added with
+:c:func:`PySys_AddAuditHook` before :c:func:`Py_Initialize` and the raw
+memory allocator changed during startup, for example with
+``PYTHONMALLOC=mimalloc`` or in the :ref:`Python Development Mode
+<devmode>`.
+
+..
+
+.. date: 2026-11-03-18-27-42
+.. gh-issue: 160962
+.. nonce: 06816I
+.. section: C API
+
+Fix :c:func:`PyInitConfig_SetStr` when setting an optional string option to
+``NULL``. Previously, the function crashed. Patch by Victor Stinner.
+
+..
+
+.. date: 2026-11-02-15-17-50
+.. gh-issue: 161185
+.. nonce: 4bpyDC
+.. section: C API
+
+Fix a strict aliasing issue in the :c:func:`!memcpy` implementation of
+:c:macro:`Py_SETREF`, :c:macro:`Py_XSETREF` and :c:macro:`Py_CLEAR` macros.
+Patch by Nathan Goldbaum and Victor Stinner.
+
+..
+
+.. date: 2026-07-24-22-30-40
+.. gh-issue: 154643
+.. nonce: z-ZutK
+.. section: C API
+
+In ``pyport.h`` and ``pyatomic.h`` don't use ``_Py_STDC_VERSION`` when it is
+not defined, fixing build errors for C or C++ code built with
+``-Werror=undef``.

@@ -2,6 +2,7 @@
 
 import dataclasses
 import io
+import operator
 import sys
 import types
 
@@ -152,10 +153,13 @@ def capture_call_graph(
 
     call_stack: list[FrameCallGraphEntry] = []
 
-    f = sys._getframe(depth) if limit != 0 else None
+    # gh-161124: find the task boundary before skipping frames
+    f = sys._getframe(0) if limit != 0 else None
     try:
         while f is not None:
-            is_async = f.f_generator is not None
+            # gh-156988: sync gen should not clear the call chain
+            is_async = isinstance(
+                f.f_generator, (types.CoroutineType, types.AsyncGeneratorType))
             call_stack.append(FrameCallGraphEntry(f))
 
             if is_async:
@@ -167,6 +171,8 @@ def capture_call_graph(
             f = f.f_back
     finally:
         del f
+
+    call_stack = call_stack[max(0, operator.index(depth)):]
 
     awaited_by = []
     if future._asyncio_awaited_by:

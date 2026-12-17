@@ -1016,8 +1016,6 @@ class TestInlineValues(unittest.TestCase):
     @support.nomemtest
     @isolation.runInSubprocess()
     def test_detach_materialized_dict_no_memory(self):
-        import _testcapi
-
         class A:
             def __init__(self):
                 self.a = 1
@@ -1032,11 +1030,8 @@ class TestInlineValues(unittest.TestCase):
             d = a.__dict__
             try:
                 with support.catch_unraisable_exception() as ex:
-                    _testcapi.set_nomemory(n, n + 1)
-                    try:
+                    with support.inject_memory_error_cm(n, n + 1):
                         del a
-                    finally:
-                        _testcapi.remove_mem_hooks()
                     exc_type = ex.unraisable and ex.unraisable.exc_type
             except MemoryError:
                 # The failing allocation was not in the deallocation code.
@@ -1051,6 +1046,37 @@ class TestInlineValues(unittest.TestCase):
             if not raised:
                 self.fail("MemoryError was not raised during deallocation")
             self.fail("the dictionary was not cleared")
+
+    @support.nomemtest
+    def test_clear_managed_dict_no_memory_keeps_exception(self):
+        import _testcapi
+
+        empty = iter(())
+
+        def fail():
+            # gh-152083: Leave the last reference on the stack so that
+            # unwinding deallocates the object with StopIteration set.
+            return items.pop(), next(empty)
+
+        for n in range(20):
+            items = [WithAttrs()]
+            d = items[0].__dict__
+            with support.catch_unraisable_exception() as ex:
+                try:
+                    _testcapi.call_with_nomemory(n, n + 1, fail)
+                except MemoryError:
+                    # An allocation failed before or after detaching the dict.
+                    continue
+                except StopIteration:
+                    if ex.unraisable is None:
+                        continue
+                    self.assertIs(ex.unraisable.exc_type, MemoryError)
+                    self.assertEqual(d, {})
+                    break
+                else:
+                    self.fail("StopIteration was lost")
+        else:
+            self.fail("MemoryError was not raised while detaching the dictionary")
 
 class DefinitionOrderTests(unittest.TestCase):
     # PEP 520: Preserving Class Attribute Definition Order

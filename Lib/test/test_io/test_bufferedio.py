@@ -1026,6 +1026,21 @@ class BufferedRWPairTest:
         self.assertEqual(pair.read(0), b'')
         self.assertEqual(pair.write(b''), 0)
 
+    def test_reinit(self):
+        # gh-162246: Calling __init__() again must release the previous
+        # reader and writer, the writer first so it flushes before the
+        # reader closes a shared raw stream.
+        raw = self.MockRawIO()
+        pair = self.tp(raw, raw)
+        pair.write(b"abc")
+        ref = weakref.ref(raw)
+        pair.__init__(self.MockRawIO(), self.MockRawIO())
+        support.gc_collect()
+        self.assertEqual(raw._write_stack, [b"abc"])
+        del raw
+        support.gc_collect()
+        self.assertIsNone(ref())
+
     def test_detach(self):
         pair = self.tp(self.MockRawIO(), self.MockRawIO())
         self.assertRaises(self.UnsupportedOperation, pair.detach)
@@ -1095,6 +1110,15 @@ class BufferedRWPairTest:
         buffer[:] = b"***"  # Overwrite our copy of the data
         pair.flush()
         self.assertEqual(w._write_stack, [b"abc", b"def"])
+
+    def test_destructor_flushes_shared_stream(self):
+        raw = self.MockRawIO()
+        pair = self.tp(raw, raw)
+        pair.write(b"abc")
+        self.assertEqual(raw._write_stack, [])
+        del pair
+        support.gc_collect()
+        self.assertEqual(raw._write_stack, [b"abc"])
 
     def test_peek(self):
         pair = self.tp(self.BytesIO(b"abcdef"), self.MockRawIO())
@@ -1492,6 +1516,30 @@ class CBufferedRandomTest(BufferedRandomTest, SizeofTest, CTestCase):
         # Issue #17275
         with self.assertRaisesRegex(TypeError, "BufferedRandom"):
             self.tp(self.BytesIO(), 1024, 1024, 1024)
+
+    def test_reentrant_detach(self):
+        # gh-154997: detach() from a raw callback used to crash.
+        def detach(*args):
+            bufio.detach()
+            return 1  # partial, so the operation calls raw again
+        rawio = self.MockRawIO()
+        rawio.readinto = rawio.write = detach
+        bufio = self.tp(rawio, buffer_size=4)
+        bufio.flush = lambda: None  # don't fail in detach()'s flush
+        self.assertRaisesRegex(RuntimeError, "reentrant", bufio.read, 8)
+        self.assertRaisesRegex(RuntimeError, "reentrant", bufio.write, b"x" * 8)
+        self.assertIs(bufio.raw, rawio)
+        del rawio.readinto, rawio.write
+
+    def test_detach_during_close(self):
+        def flush():
+            del bufio.flush
+            bufio.detach()
+        rawio = self.MockRawIO()
+        bufio = self.tp(rawio)
+        bufio.flush = flush
+        self.assertRaisesRegex(ValueError, "detached", bufio.close)
+        self.assertFalse(rawio.closed)
 
 
 class PyBufferedRandomTest(BufferedRandomTest, PyTestCase):

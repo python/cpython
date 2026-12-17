@@ -5069,6 +5069,26 @@ class AbstractPickleModuleTests:
 
         self.check_dumps_loads_oob_buffers(dumps, loads)
 
+    def test_load_large_from_file_without_readinto(self):
+        # gh-158841: large data is read by chunks of increasing size.
+        class BytesSubclass(bytes):
+            pass
+
+        obj = 'B' * (3 << 20)
+        for proto in range(1, pickle.HIGHEST_PROTOCOL + 1):
+            with self.subTest(proto=proto):
+                data = self.dumps(obj, proto)
+                self.assertEqual(self.load(MinimalIO(data)), obj)
+
+                f = MinimalIO(data)
+                f.read = lambda n, read=f.read: BytesSubclass(read(n))
+                self.assertEqual(self.load(f), obj)
+
+                f = MinimalIO(data)
+                f.read = lambda n, read=f.read: read(n // 2 if n > 1000 else n)
+                with self.assertRaises((pickle.UnpicklingError, EOFError)):
+                    self.load(f)
+
 
 class AbstractPersistentPicklerTests:
 
@@ -5185,6 +5205,22 @@ class AbstractPicklerUnpicklerObjectTests:
 
             self.assertNotEqual(first_pickled, second_pickled)
             self.assertEqual(first_pickled, third_pickled)
+
+    def test_clear_unpickler_memo(self):
+        value = [b'repeated'] * 2
+        data = pickle.dumps(value, protocol=4)
+        unpickler = self.unpickler_class(io.BytesIO(data * 2))
+        self.assertEqual(unpickler.load(), value)
+        unpickler.memo.clear()
+        self.assertEqual(unpickler.load(), value)
+
+    def test_clear_unpickler_memo_sparse(self):
+        # Store None at index 1000, then retrieve it in a second record.
+        unpickler = self.unpickler_class(io.BytesIO(b'Np1000\n.g1000\n.'))
+        self.assertIsNone(unpickler.load())
+        unpickler.memo.clear()
+        with self.assertRaises(pickle.UnpicklingError):
+            unpickler.load()
 
     def test_priming_pickler_memo(self):
         # Verify that we can set the Pickler's memo attribute.

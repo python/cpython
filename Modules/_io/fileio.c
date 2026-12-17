@@ -825,8 +825,10 @@ _io_FileIO_readall_impl(fileio *self, PyTypeObject *cls)
             }
 
             if (PyBytesWriter_GetSize(writer) < (Py_ssize_t)bufsize) {
-                if (PyBytesWriter_Resize(writer, bufsize) < 0)
+                if (PyBytesWriter_Resize(writer, bufsize) < 0) {
+                    PyBytesWriter_Discard(writer);
                     return NULL;
+                }
             }
         }
 

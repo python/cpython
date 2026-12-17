@@ -155,7 +155,7 @@ def find_function(funcname, filename):
             if funcdef:
                 try:
                     code = compile(funcdef, filename, 'exec')
-                except SyntaxError:
+                except Exception:
                     continue
                 # We should always be able to find the code object here
                 funccode = next(c for c in code.co_consts if
@@ -374,16 +374,34 @@ def get_default_backend():
     return _default_backend
 
 
-def _pyrepl_available():
-    """return whether pdb should use _pyrepl for input"""
+def _pyrepl_available(stdin=None, stdout=None):
+    """Return whether pdb should use _pyrepl for input.
+
+    stdin and stdout default to sys.stdin and sys.stdout.  Callers that pass
+    explicit streams (such as Pdb) should pass the streams they will use.
+    """
     if os.getenv("PYTHON_BASIC_REPL"):
-        CAN_USE_PYREPL = False
-    else:
-        try:
-            from _pyrepl.main import CAN_USE_PYREPL
-        except ModuleNotFoundError:
-            CAN_USE_PYREPL = False
-    return CAN_USE_PYREPL
+        return False
+    try:
+        from _pyrepl.main import CAN_USE_PYREPL
+    except ModuleNotFoundError:
+        return False
+    if not CAN_USE_PYREPL:
+        return False
+    if stdin is None:
+        stdin = sys.stdin
+    if stdout is None:
+        stdout = sys.stdout
+    # CAN_USE_PYREPL is fixed at import time; streams may no longer be usable
+    # when this is called (e.g. in regrtest worker subprocesses).  Doctests
+    # may replace sys.stdin with a fake object that has no fileno().
+    try:
+        if not os.isatty(stdin.fileno()):
+            return False
+        stdout.fileno()
+        return True
+    except (AttributeError, TypeError, ValueError, OSError):
+        return False
 
 
 class PdbPyReplInput:
@@ -520,7 +538,7 @@ class Pdb(bdb.Bdb, cmd.Cmd):
             pass
 
         self.pyrepl_input = None
-        if _pyrepl_available():
+        if _pyrepl_available(self.stdin, self.stdout):
             try:
                 self.pyrepl_input = PdbPyReplInput(self, self.stdin, self.stdout, self.prompt)
             except Exception:
@@ -1900,7 +1918,7 @@ class Pdb(bdb.Bdb, cmd.Cmd):
     complete_cl = _complete_location
 
     def do_where(self, arg):
-        """w(here) [count]
+        """w(here) | bt [count]
 
         Print a stack trace. If count is not specified, print the full stack.
         If count is 0, print the current frame entry. If count is positive,
@@ -2071,7 +2089,7 @@ class Pdb(bdb.Bdb, cmd.Cmd):
     do_n = do_next
 
     def do_run(self, arg):
-        """run [args...]
+        """run | restart [args...]
 
         Restart the debugged python program. If a string is supplied
         it is split with "shlex", and the result is used as the new
@@ -2251,7 +2269,7 @@ class Pdb(bdb.Bdb, cmd.Cmd):
     do_a = do_args
 
     def do_retval(self, arg):
-        """retval
+        """rv | retval
 
         Print the return value for the last return of a function.
         """
@@ -2377,7 +2395,7 @@ class Pdb(bdb.Bdb, cmd.Cmd):
     do_l = do_list
 
     def do_longlist(self, arg):
-        """ll | longlist
+        """longlist | ll
 
         List the whole source code for the current function or frame.
         """
@@ -2435,9 +2453,13 @@ class Pdb(bdb.Bdb, cmd.Cmd):
                 s += '->'
             elif lineno == exc_lineno:
                 s += '>>'
+            # Strip the trailing newline before colorizing: the colorizer
+            # renders control characters (like '\n') in caret notation, so a
+            # later rstrip() could not remove the resulting '^J'.
+            line = line.rstrip()
             if self.colorize:
                 line = self._colorize_code(line)
-            self.message(s + '\t' + line.rstrip())
+            self.message(s + '\t' + line)
 
     def do_whatis(self, arg):
         """whatis expression
@@ -2772,7 +2794,7 @@ class Pdb(bdb.Bdb, cmd.Cmd):
         """Return the error message as string if compiling `expr` fails."""
         try:
             compile(expr, "<stdin>", "eval")
-        except SyntaxError as exc:
+        except Exception as exc:
             return _rstr(self._format_exc(exc))
         return ""
 

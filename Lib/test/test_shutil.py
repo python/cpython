@@ -493,6 +493,37 @@ class TestRmTree(BaseTest, unittest.TestCase):
             self.assertTrue(isinstance(exc, OSError))
             self.errorState = 3
 
+    @os_helper.skip_if_dac_override
+    @os_helper.skip_unless_working_chmod
+    @unittest.skipUnless(shutil.rmtree.avoids_symlink_attacks,
+                         'requires the fd based implementation of rmtree()')
+    def test_on_exc_kwargs(self):
+        os.mkdir(TESTFN)
+        self.addCleanup(shutil.rmtree, TESTFN)
+
+        child_dir_path = os.path.join(TESTFN, 'b')
+        child_file_path = os.path.join(child_dir_path, 'a')
+        os.mkdir(child_dir_path)
+        os_helper.create_empty_file(child_file_path)
+        old_child_dir_mode = os.stat(child_dir_path).st_mode
+        # Make unwritable.
+        new_mode = stat.S_IREAD|stat.S_IEXEC
+        os.chmod(child_dir_path, new_mode)
+
+        self.addCleanup(os.chmod, child_dir_path, old_child_dir_mode)
+
+        calls = []
+        def onexc(func, path, err, direntry=None, dir_fd=None):
+            calls.append((func, path, err))
+            if func is os.unlink:
+                self.assertEqual(direntry.name, os.path.basename(path))
+                self.assertTrue(os.path.samestat(
+                    os.stat(path), os.stat(direntry.name, dir_fd=dir_fd)))
+
+        shutil.rmtree(TESTFN, onexc=onexc, _onexc_kwargs=True)
+        self.assertIn((os.unlink, child_file_path),
+                      [(func, path) for func, path, err in calls])
+
     @unittest.skipIf(sys.platform[:6] == 'cygwin',
                      "This test can't be run on Cygwin (issue #1071513).")
     @os_helper.skip_if_dac_override
@@ -532,6 +563,63 @@ class TestRmTree(BaseTest, unittest.TestCase):
         shutil.rmtree(TESTFN, onerror=onerror, onexc=onexc)
         self.assertTrue(onexc_called)
         self.assertFalse(onerror_called)
+
+    @unittest.skipUnless(shutil.rmtree.avoids_symlink_attacks,
+                         'requires the fd based implementation of rmtree()')
+    def test_onexc_kwargs_dir_fd(self):
+        os.mkdir(TESTFN)
+        self.addCleanup(os_helper.rmtree, TESTFN)
+        top_name = os.path.join(TESTFN, 'top')
+        child_name = os.path.join(TESTFN, 'top', 'child')
+        os.mkdir(top_name)
+        os.mkdir(child_name)
+        parent_fd = os.open(TESTFN, os.O_RDONLY)
+        self.addCleanup(os.close, parent_fd)
+
+        errors = []
+        def onexc(func, path, err, direntry=None, dir_fd=None):
+            errors.append((func, path.replace(os.path.sep, '/')))
+            name = path if direntry is None else direntry.name
+            self.assertEqual(name, os.path.basename(path))
+            self.assertTrue(os.path.samestat(
+                os.stat(os.path.join(TESTFN, path)),
+                os.stat(name, dir_fd=dir_fd)))
+
+        def failing_rmdir(path, *, dir_fd=None):
+            raise PermissionError(errno.EACCES, 'simulated')
+        with unittest.mock.patch('os.rmdir', failing_rmdir):
+            shutil.rmtree('top', dir_fd=parent_fd, onexc=onexc,
+                          _onexc_kwargs=True)
+        self.assertEqual(
+            errors,
+            [(failing_rmdir, 'top/child'), (failing_rmdir, 'top')])
+
+        child_stat = os.stat(child_name)
+        scandir = os.scandir
+
+        # Fail for the top-level directory
+        errors.clear()
+        def failing_scandir(fd):
+            raise PermissionError(errno.EACCES, 'simulated')
+        with unittest.mock.patch('os.scandir', failing_scandir):
+            shutil.rmtree('top', dir_fd=parent_fd, onexc=onexc,
+                          _onexc_kwargs=True)
+        self.assertEqual(
+            errors,
+            [(failing_scandir, 'top'), (os.rmdir, 'top')])
+        self.assertTrue(os.path.exists(top_name))
+
+        # Fail for the child (which is empty, so the rmdir succeeds)
+        errors.clear()
+        def failing_scandir_2(fd):
+            if not os.path.samestat(os.fstat(fd), child_stat):
+                return scandir(fd)
+            raise PermissionError(errno.EACCES, 'simulated')
+        with unittest.mock.patch('os.scandir', failing_scandir_2):
+            shutil.rmtree('top', dir_fd=parent_fd, onexc=onexc,
+                          _onexc_kwargs=True)
+        self.assertEqual(errors, [(failing_scandir_2, 'top/child')])
+        self.assertFalse(os.path.exists(top_name))
 
     def test_rmtree_does_not_choke_on_failing_lstat(self):
         try:
@@ -1737,7 +1825,10 @@ class TestArchives(BaseTest, unittest.TestCase):
 
         # now create another tarball using `tar`
         tarball2 = os.path.join(root_dir, 'archive2.tar')
-        tar_cmd = ['tar', '-cf', 'archive2.tar', base_dir]
+        # Write the archive to stdout: bsdtar on Windows can wrongly skip
+        # directories with "Can't add archive to itself" when writing to
+        # a regular file.
+        tar_cmd = ['tar', '-cf', '-', base_dir]
         if sys.platform == 'darwin':
             # macOS tar can include extended attributes,
             # ACLs and other mac specific metadata into the
@@ -1749,8 +1840,9 @@ class TestArchives(BaseTest, unittest.TestCase):
             import platform
             if int(platform.mac_ver()[0].split('.')[0]) >= 11:
                 tar_cmd.insert(1, '--no-mac-metadata')
-        subprocess.check_call(tar_cmd, cwd=root_dir,
-                              stdout=subprocess.DEVNULL)
+        data = subprocess.check_output(tar_cmd, cwd=root_dir)
+        with open(tarball2, 'wb') as f:
+            f.write(data)
 
         self.assertTrue(os.path.isfile(tarball2))
         # let's compare both tarballs
@@ -2041,6 +2133,21 @@ class TestArchives(BaseTest, unittest.TestCase):
             # root_dir must be None, so the archive path is relative.
             self.assertEqual(make_archive('test', 'zip'), 'test.zip')
             self.assertTrue(os.path.isfile('test.zip'))
+            # The archive does not contain itself.
+            with zipfile.ZipFile('test.zip') as zf:
+                self.assertEqual(zf.namelist(), [])
+
+    @support.requires_zlib()
+    @os_helper.skip_unless_symlink
+    def test_make_zipfile_symlink_to_archive(self):
+        root_dir, base_dir = self._create_files('')
+        os.symlink('archive.zip', os.path.join(root_dir, 'link'))
+        base_name = os.path.join(root_dir, 'archive')
+        with no_chdir:
+            archive = make_archive(base_name, 'zip', root_dir)
+        with zipfile.ZipFile(archive) as zf:
+            self.assertCountEqual(zf.namelist(),
+                    ['sub/', 'sub2/', 'file1', 'file2', 'sub/file3'])
 
     def test_make_archive_pathlike_cwd_default(self):
         called_args = []

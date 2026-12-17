@@ -1014,6 +1014,13 @@ class TestCurses(unittest.TestCase):
             self.assertIsInstance(cud_2, bytes)
             curses.putp(cud_2)
 
+        # String parameters are not supported.  An omitted one is empty.
+        ms = curses.tigetstr('Ms')
+        if ms is not None and b'%p2%s' in ms:
+            self.assertRaises(TypeError, curses.tparm, ms, 1, 2)
+            self.assertRaises(TypeError, curses.tparm, ms, 0, 2)
+            self.assertNotIn(b'%', curses.tparm(ms))
+
         curses.putp(b'abc\n')
 
     def test_misc_module_funcs(self):
@@ -1042,6 +1049,20 @@ class TestCurses(unittest.TestCase):
         c = curses.erasechar()
         self.assertIsInstance(c, bytes)
         self.assertEqual(len(c), 1)
+
+    def test_termattrs_is_not_negative(self):
+        # A_ITALIC is the topmost bit of a 32-bit attribute mask, so termattrs()
+        # only tells a signed result from an unsigned one on a terminal that
+        # advertises it.  3.15 lacks the newterm()/pty harness used on main, so
+        # exercise the current screen: skip when the top bit is not advertised.
+        attrs = curses.termattrs()
+        italic = getattr(curses, 'A_ITALIC', 0)
+        if not italic or not attrs & italic:
+            self.skipTest('the terminal advertises no attribute in the top bit')
+        self.assertGreaterEqual(attrs, 0)
+        # termattrs() exists to be passed back to the attribute functions,
+        # which reject a negative mask.
+        self.stdscr.attrset(attrs)
 
     def test_output_options(self):
         stdscr = self.stdscr
@@ -1388,6 +1409,22 @@ class TestCurses(unittest.TestCase):
                 panel.set_userptr(None)
         panel.set_userptr(A())
         panel.set_userptr(None)
+
+    @requires_curses_func('panel')
+    def test_userptr_dealloc_segfault(self):
+        w = curses.newwin(10, 10)
+        panel = curses.panel.new_panel(w)
+        seen = []
+        class A:
+            def __del__(self):
+                # The panel is being deallocated, so it must already be off
+                # the stack: handing it back here would resurrect an object
+                # whose refcount is zero -- segfaults.
+                seen.append(curses.panel.top_panel() is None)
+        panel.set_userptr(A())
+        del panel
+        gc_collect()
+        self.assertEqual(seen, [True])
 
     @cpython_only
     @requires_curses_func('panel')
