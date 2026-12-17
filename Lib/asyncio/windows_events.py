@@ -381,9 +381,11 @@ class ProactorEventLoop(proactor_events.BaseProactorEventLoop):
     # Readiness callbacks are implemented with IOCTL_AFD_POLL requests, which
     # complete on the proactor's completion port like any other overlapped
     # operation.  At most one poll is in flight per socket, covering the
-    # union of the reader and writer interest; when that changes, the poll
-    # is cancelled and replaced.  Polls are level triggered, so readiness
-    # reported by a cancelled poll is picked up again by its replacement.
+    # union of the reader and writer interest.  Adding a callback always
+    # cancels it and submits a new one, since the handle may now belong to
+    # another socket; removing one keeps it, if it still covers the
+    # interest.  Polls are level triggered, so readiness reported by a
+    # cancelled poll is picked up again by its replacement.
     # This follows the design of Trio's Windows backend (_refresh_afd() in
     # trio/_core/_io_windows.py), which in turn learned from wepoll and
     # libuv.
