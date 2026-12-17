@@ -2791,6 +2791,7 @@ class ReaderWriterTestsMixin:
         def slow_reader():
             received.append(a.recv(1))
 
+        debug = self.loop.get_debug()
         duration = self.loop.slow_callback_duration
         self.loop.set_debug(True)
         self.loop.slow_callback_duration = 0  # report every callback
@@ -2800,7 +2801,7 @@ class ReaderWriterTestsMixin:
                 test_utils.run_until(self.loop, lambda: received)
                 self.loop.remove_reader(a)
         finally:
-            self.loop.set_debug(False)
+            self.loop.set_debug(debug)
             self.loop.slow_callback_duration = duration
         # One warning per callback, such as "Executing <Handle
         # ...<locals>.slow_reader() at test_events.py:123 created at
