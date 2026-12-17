@@ -131,10 +131,10 @@ to read the pickle produced.
      - Python 1.2
    * - Version 1
      - Python 1.5
-     - -
+     - (never)
    * - Version 2
      - Python 2.3
-     - -
+     - (never)
    * - Version 3
      - Python 3.0
      - Python 3.0
@@ -145,7 +145,7 @@ to read the pickle produced.
      - Python 3.8
      - Python 3.14
 
-For more detail, refer to the :ref:`history of pickle <pickle-history>`.
+For more detail, refer to the :ref:`history of the protocol <pickle-history>`.
 
 In order to get the best performance and most up-to-date features, users of
 :mod:`!pickle` should choose the latest version of the protocol that they can,
@@ -1260,8 +1260,8 @@ The following option is accepted:
 
 .. _pickle-history:
 
-History of pickle
------------------
+History of the pickle protocol
+------------------------------
 
 The protocol for ``pickle`` has evolved over the course of multiple iterations:
 
