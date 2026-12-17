@@ -696,6 +696,9 @@ class ProactorReadinessTests(WindowsEventsTestCase):
         a, b = socket.socketpair()
         self.addCleanup(b.close)
         fd = a.fileno()
+        errors = []
+        self.loop.set_exception_handler(
+            lambda loop, context: errors.append(context))
         self.loop.add_reader(a, lambda: None)
         test_utils.run_briefly(self.loop)
         a.close()
@@ -729,6 +732,7 @@ class ProactorReadinessTests(WindowsEventsTestCase):
         peer.send(b'data')
         test_utils.run_until(self.loop, lambda: received)
         self.assertEqual(received, [b'data'])
+        self.assertEqual(errors, [])
         self.assertTrue(self.loop.remove_reader(new))
         self.assertEqual(self.loop._fd_polls, {})
 
