@@ -509,6 +509,7 @@ class IMAP4:
         name = 'APPEND'
         if not mailbox:
             mailbox = 'INBOX'
+        mailbox = self._astring(mailbox)
         if flags:
             flags = self._set_quote(flags)
         else:
@@ -519,7 +520,7 @@ class IMAP4:
             date_time = None
         literal = MapCRLF.sub(CRLF, message)
         self.literal = literal
-        return self._simple_command(name, self._astring(mailbox), flags, date_time)
+        return self._simple_command(name, mailbox, flags, date_time)
 
 
     def authenticate(self, mechanism, authobject):
@@ -1156,8 +1157,10 @@ class IMAP4:
 
     def _command(self, name, *args):
 
+        literal = self.literal
+        self.literal = None
+
         if self.state not in Commands[name]:
-            self.literal = None
             raise self.error("command %s illegal in state %s, "
                              "only allowed in states %s" %
                              (name, self.state,
@@ -1182,9 +1185,7 @@ class IMAP4:
                 raise ValueError("NUL, CR and LF not allowed in commands")
             data = data + b' ' + arg
 
-        literal = self.literal
         if literal is not None:
-            self.literal = None
             if type(literal) is type(self._command):
                 literator = literal
             else:
