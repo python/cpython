@@ -855,6 +855,38 @@ symtable_add_flag(PyObject *dict, PyObject *name, int flag)
     return rc >= 0;
 }
 
+/* Add the cell variables of comprehensions inlined into comp (at any
+   depth) to inlined_cells, so the enclosing function makes its own local
+   of the same name a cell too.  The function has a single slot for the
+   name, and the inner comprehension stores a cell in it. */
+static int
+add_nested_inlined_cells(PySTEntryObject *comp, PyObject *inlined_cells)
+{
+    for (Py_ssize_t i = 0; i < PyList_GET_SIZE(comp->ste_children); i++) {
+        PySTEntryObject *child = (PySTEntryObject *)PyList_GET_ITEM(
+            comp->ste_children, i);
+        if (child->ste_type != InlinedComprehensionBlock) {
+            continue;
+        }
+        PyObject *k, *v;
+        Py_ssize_t pos = 0;
+        while (PyDict_Next(child->ste_symbols, &pos, &k, &v)) {
+            long flags = PyLong_AsLong(v);
+            if (flags == -1 && PyErr_Occurred()) {
+                return 0;
+            }
+            if (SYMBOL_TO_SCOPE(flags) == CELL &&
+                    PySet_Add(inlined_cells, k) < 0) {
+                return 0;
+            }
+        }
+        if (!add_nested_inlined_cells(child, inlined_cells)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 static int
 finalize_inlined_comprehension(PySTEntryObject *ste, PySTEntryObject *comp,
                                 PyObject *comp_free, PyObject *outer_newfree,
@@ -934,6 +966,9 @@ finalize_inlined_comprehension(PySTEntryObject *ste, PySTEntryObject *comp,
         else if (!existing) {
             assert(scope != FREE || PySet_Contains(comp_free, k) == 1);
         }
+    }
+    if (!add_nested_inlined_cells(comp, inlined_cells)) {
+        goto error;
     }
     return 1;
 error:

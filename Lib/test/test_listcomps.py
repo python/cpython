@@ -283,6 +283,27 @@ class ListComprehensionTest(unittest.TestCase):
         outputs = {"y": [1, 1], "x": 2}
         self._check_in_scopes(code, outputs)
 
+    def test_nested_inner_cell_does_not_leak(self):
+        # A cell made by a comprehension nested in another comprehension
+        # must not show up as the value of the enclosing function's local.
+        code = """
+            def f():
+                [[lambda: x for x in range(2)] for y in range(2)]
+                try:
+                    return x
+                except NameError:
+                    return "unbound"
+                x = 1
+            def g():
+                x = 10
+                fns = [[lambda: x for x in range(2)] for y in range(2)]
+                return x, fns[0][0]()
+            y = f()
+            z = g()
+        """
+        outputs = {"y": "unbound", "z": (10, 1)}
+        self._check_in_scopes(code, outputs)
+
     def test_closure_can_jump_over_comp_scope(self):
         code = """
             items = [(lambda: y) for i in range(5)]
