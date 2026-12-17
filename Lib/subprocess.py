@@ -702,11 +702,13 @@ def run(*popenargs,
         except TimeoutExpired as exc:
             process.kill()
             if _mswindows:
-                # Windows accumulates the output in a single blocking
-                # read() call run on child threads, with the timeout
-                # being done in a join() on those threads.  communicate()
-                # _after_ kill() is required to collect that and add it
-                # to the exception.
+                # Windows accumulates the output on child threads, with the
+                # timeout being done in a join() on those threads.
+                # communicate() _after_ kill() is required to collect that
+                # and add it to the exception.  The pipes can be inherited
+                # by other processes, so cancel pending I/O to not wait
+                # for them (gh-87512).
+                process._cancel_io()
                 exc.stdout, exc.stderr = process.communicate()
             else:
                 # POSIX _communicate already populated the output so
@@ -1309,6 +1311,8 @@ class Popen:
         return self
 
     def __exit__(self, exc_type, value, traceback):
+        if _mswindows:
+            self._cancel_io()
         if self.stdout:
             self.stdout.close()
         if self.stderr:
@@ -1549,6 +1553,8 @@ class Popen:
         #
         # Windows methods
         #
+        _io_cancelled = False
+
         def _get_handles(self, stdin, stdout, stderr):
             """Construct and return tuple with IO objects:
             p2cread, p2cwrite, c2pread, c2pwrite, errread, errwrite
@@ -1832,15 +1838,51 @@ class Popen:
             return self.returncode
 
 
+        def _cancel_io(self):
+            # The communication threads can be blocked in a synchronous read
+            # or write on a pipe which is kept open by another process.
+            # Closing such pipe blocks too, so cancel the I/O first and wait
+            # for the threads to finish.  Repeat the cancellation, since the
+            # thread can start a new I/O operation in the meantime.
+            self._io_cancelled = True
+            for name, fileobj in (('stdout_thread', self.stdout),
+                                  ('stderr_thread', self.stderr),
+                                  ('_stdin_thread', self.stdin)):
+                thread = getattr(self, name, None)
+                if thread is None:
+                    continue
+                while thread.is_alive():
+                    try:
+                        handle = msvcrt.get_osfhandle(fileobj.fileno())
+                        _winapi.CancelIoEx(handle)
+                    except (OSError, ValueError):
+                        # No pending I/O, or the file was closed.
+                        pass
+                    thread.join(0.01)
+
+
         def _readerthread(self, fh, buffer):
-            # Failures such as UnicodeDecodeError in text mode have to reach
-            # the calling thread instead of dying with this one, see gh-158006.
+            # Read by chunks instead of a single fh.read(), so that the read
+            # can be cancelled and does not wait for the pipe to be closed by
+            # all processes which inherited it (gh-87512).
+            # Other errors are re-raised in the calling thread.
             try:
-                buffer.append(fh.read())
+                handle = msvcrt.get_osfhandle(fh.fileno())
+                while not self._io_cancelled:
+                    try:
+                        data = _winapi.ReadFile(handle, 32768)[0]
+                    except BrokenPipeError:
+                        break
+                    except OSError as exc:
+                        if exc.winerror == _winapi.ERROR_OPERATION_ABORTED:
+                            break
+                        raise
+                    if not data:
+                        break
+                    buffer.append(data)
+                buffer[:] = [b''.join(buffer)]
             except BaseException as exc:
                 buffer.append(exc)
-            finally:
-                fh.close()
 
 
         def _writerthread(self, input):
@@ -1921,6 +1963,18 @@ class Popen:
             # time out in wait() and be called again.
             stdout = stdout[0] if stdout else None
             stderr = stderr[0] if stderr else None
+
+            # Translate newlines, if requested.
+            # This also turns bytes into strings.
+            if self.text_mode:
+                if stdout is not None:
+                    stdout = self._translate_newlines(stdout,
+                                                      self.stdout.encoding,
+                                                      self.stdout.errors)
+                if stderr is not None:
+                    stderr = self._translate_newlines(stderr,
+                                                      self.stderr.encoding,
+                                                      self.stderr.errors)
 
             return (stdout, stderr)
 

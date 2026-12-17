@@ -1657,6 +1657,36 @@ exit:
     return return_value;
 }
 
+PyDoc_STRVAR(_winapi_CancelIoEx__doc__,
+"CancelIoEx($module, handle, /)\n"
+"--\n"
+"\n"
+"Cancel all pending I/O operations issued by this process for the handle.\n"
+"\n"
+"This includes synchronous I/O operations issued by other threads.");
+
+#define _WINAPI_CANCELIOEX_METHODDEF    \
+    {"CancelIoEx", (PyCFunction)_winapi_CancelIoEx, METH_O, _winapi_CancelIoEx__doc__},
+
+static PyObject *
+_winapi_CancelIoEx_impl(PyObject *module, HANDLE handle);
+
+static PyObject *
+_winapi_CancelIoEx(PyObject *module, PyObject *arg)
+{
+    PyObject *return_value = NULL;
+    HANDLE handle;
+
+    handle = PyLong_AsVoidPtr(arg);
+    if (!handle && PyErr_Occurred()) {
+        goto exit;
+    }
+    return_value = _winapi_CancelIoEx_impl(module, handle);
+
+exit:
+    return return_value;
+}
+
 PyDoc_STRVAR(_winapi_PeekNamedPipe__doc__,
 "PeekNamedPipe($module, handle, size=0, /)\n"
 "--\n"
@@ -3178,4 +3208,4 @@ _winapi_GetTickCount64(PyObject *module, PyObject *Py_UNUSED(ignored))
 #ifndef _WINAPI_GETSHORTPATHNAME_METHODDEF
     #define _WINAPI_GETSHORTPATHNAME_METHODDEF
 #endif /* !defined(_WINAPI_GETSHORTPATHNAME_METHODDEF) */
-/*[clinic end generated code: output=0242bed9703b56a7 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=d3afe7d54c13cb96 input=a9049054013a1b77]*/

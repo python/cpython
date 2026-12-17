@@ -4,7 +4,9 @@ import errno
 import os
 import pathlib
 import re
+import threading
 import unittest
+from test import support
 from test.support import import_helper, os_helper, requires_resource
 
 _winapi = import_helper.import_module('_winapi', required_on=['win'])
@@ -165,6 +167,40 @@ class WinAPITests(unittest.TestCase):
             pipe2.write(b'testdata')
             pipe2.flush()
             self.assertEqual((b'testdata', 8), _winapi.PeekNamedPipe(pipe, 8)[:2])
+
+    def test_cancelioex(self):
+        rh, wh = _winapi.CreatePipe(None, 0)
+        self.addCleanup(_winapi.CloseHandle, rh)
+        self.addCleanup(_winapi.CloseHandle, wh)
+
+        # No pending I/O
+        with self.assertRaises(OSError) as cm:
+            _winapi.CancelIoEx(rh)
+        self.assertEqual(cm.exception.winerror, 1168)  # ERROR_NOT_FOUND
+
+        # Cancel a synchronous read blocked in other thread
+        result = []
+        def reader():
+            try:
+                result.append(_winapi.ReadFile(rh, 10))
+            except OSError as exc:
+                result.append(exc)
+        thread = threading.Thread(target=reader)
+        thread.start()
+        try:
+            for _ in support.sleeping_retry(support.SHORT_TIMEOUT):
+                try:
+                    _winapi.CancelIoEx(rh)
+                except OSError as exc:
+                    # ERROR_NOT_FOUND if the read was not started yet
+                    self.assertEqual(exc.winerror, 1168)
+                else:
+                    break
+        finally:
+            thread.join()
+        exc, = result
+        self.assertIsInstance(exc, OSError)
+        self.assertEqual(exc.winerror, _winapi.ERROR_OPERATION_ABORTED)
 
     def test_console_mode_non_console_handle(self):
         rfd, wfd = _winapi.CreatePipe(None, 0)

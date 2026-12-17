@@ -1938,6 +1938,33 @@ _winapi_OpenProcess_impl(PyObject *module, DWORD desired_access,
 }
 
 /*[clinic input]
+_winapi.CancelIoEx
+
+    handle: HANDLE
+    /
+
+Cancel all pending I/O operations issued by this process for the handle.
+
+This includes synchronous I/O operations issued by other threads.
+[clinic start generated code]*/
+
+static PyObject *
+_winapi_CancelIoEx_impl(PyObject *module, HANDLE handle)
+/*[clinic end generated code: output=10344b0acb6469d3 input=ba7639c91f42eee1]*/
+{
+    BOOL result;
+
+    Py_BEGIN_ALLOW_THREADS
+    result = CancelIoEx(handle, NULL);
+    Py_END_ALLOW_THREADS
+
+    if (!result) {
+        return PyErr_SetFromWindowsErr(0);
+    }
+    Py_RETURN_NONE;
+}
+
+/*[clinic input]
 _winapi.PeekNamedPipe
 
     handle: HANDLE
@@ -3276,6 +3303,7 @@ _winapi_GetTickCount64_impl(PyObject *module)
 
 
 static PyMethodDef winapi_functions[] = {
+    _WINAPI_CANCELIOEX_METHODDEF
     _WINAPI_CLOSEHANDLE_METHODDEF
     _WINAPI_CONNECTNAMEDPIPE_METHODDEF
     _WINAPI_CREATEEVENTW_METHODDEF
