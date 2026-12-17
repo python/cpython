@@ -560,7 +560,14 @@ class ProactorEventLoop(proactor_events.BaseProactorEventLoop):
         # once, so that they find out from their next I/O call, and stop
         # polling its handle, but keep them registered until they are
         # removed, like the selector event loop does.
+        if state.closed:
+            return
         state.closed = True
+        if state.future is not None:
+            # A poll may still be in flight if the closed socket was noticed
+            # some other way; its completion must not wake them again.
+            fut, state.future = state.future, None
+            fut.cancel()
         for handle in (state.reader, state.writer):
             if handle is not None:
                 self._add_callback(handle)
