@@ -547,9 +547,9 @@ The following classes are provided:
           body = response.read()
 
    Unless the request already has an :mailheader:`Accept-Encoding` header,
-   the handler adds ``Accept-Encoding: gzip``.  If the response is then sent
-   with ``Content-Encoding: gzip``, its body is decoded as it is read and the
-   :mailheader:`Content-Encoding` and :mailheader:`Content-Length` headers,
+   the handler adds ``Accept-Encoding: gzip``.  If a 2xx response is then
+   sent with ``Content-Encoding: gzip``, its body is decoded as it is read and
+   the :mailheader:`Content-Encoding` and :mailheader:`Content-Length` headers,
    which describe the compressed body, are removed.  If the request already
    carries an :mailheader:`Accept-Encoding` header, the response is returned
    unchanged, so a caller that asked for compressed data can decode it itself.

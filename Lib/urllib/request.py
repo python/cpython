@@ -1589,7 +1589,9 @@ class HTTPGzipHandler(BaseHandler):
         return request
 
     def http_response(self, request, response):
+        # Only 2xx: error handlers may drop the response without closing it.
         if (getattr(request, '_gzip_injected', False) and
+                200 <= response.code < 300 and
                 response.headers.get('Content-Encoding', '').lower() == 'gzip'):
             import gzip
             headers = copy.copy(response.headers)

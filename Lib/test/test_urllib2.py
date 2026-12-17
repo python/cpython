@@ -2905,6 +2905,16 @@ class HTTPGzipHandlerTests(unittest.TestCase):
         result = h.http_response(req, response)
         self.assertIs(result, response)
 
+    def test_error_response_passes_through(self):
+        # The auth handlers drop a 401 or 407 response unclosed when they
+        # retry, so a wrapper around it would leak.
+        h, req = self.opened_request()
+        for code in (300, 401):
+            with self.subTest(code=code):
+                response = self.make_response(self.gzip_bytes(self.body))
+                response.code = code
+                self.assertIs(h.http_response(req, response), response)
+
     def test_truncated_stream_raises(self):
         h, req = self.opened_request()
         comp = self.gzip_bytes(self.body)
