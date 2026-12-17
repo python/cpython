@@ -987,6 +987,24 @@ class HandlerTests(TestCase):
                 else:
                     base.start_response('200 OK', [('x', c0)])
 
+    def test_write_requires_bytes_even_when_optimized(self):
+        from test.support.script_helper import assert_python_ok
+
+        code = (
+            "import io\n"
+            "from wsgiref.handlers import SimpleHandler\n"
+            "h = SimpleHandler(io.BytesIO(), io.BytesIO(), io.StringIO(), {})\n"
+            "h.start_response('200 OK', [])\n"
+            "try:\n"
+            "    h.write('not bytes')\n"
+            "except AssertionError as exc:\n"
+            "    assert str(exc) == 'write() argument must be a bytes instance'\n"
+            "    assert h.headers_sent is False\n"
+            "else:\n"
+            "    raise SystemExit('expected AssertionError')\n"
+        )
+        assert_python_ok("-O", "-c", code)
+
 
 class TestModule(unittest.TestCase):
     def test_deprecated_module_attributes(self):

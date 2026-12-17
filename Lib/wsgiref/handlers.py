@@ -284,8 +284,8 @@ class BaseHandler:
     def write(self, data):
         """'write()' callable as specified by PEP 3333"""
 
-        assert type(data) is bytes, \
-            "write() argument must be a bytes instance"
+        if type(data) is not bytes:
+            raise AssertionError("write() argument must be a bytes instance")
 
         if not self.status:
             raise AssertionError("write() before start_response()")
