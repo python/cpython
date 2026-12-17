@@ -1453,6 +1453,21 @@ class ProcessTestCase(BaseTestCase):
                         popen.communicate(timeout=timeout)
                     self.assertTrue(popen.stderr.closed)
 
+    def test_communicate_wait_timeout_keeps_output(self):
+        # gh-158006: the output must not be lost if communicate() times out
+        # in wait() after reading the output and is called again.
+        code = ("import sys; sys.stdout.write('out'); "
+                "sys.stderr.write('err')")
+        with subprocess.Popen([sys.executable, '-c', code],
+                              stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE) as popen:
+            def wait(timeout=None):
+                raise subprocess.TimeoutExpired(popen.args, timeout)
+            with self.assertRaises(subprocess.TimeoutExpired):
+                with support.swap_attr(popen, 'wait', wait):
+                    popen.communicate(timeout=support.SHORT_TIMEOUT)
+            self.assertEqual(popen.communicate(), (b'out', b'err'))
+
     def test_no_leaking(self):
         # Make sure we leak no resources
         if not mswindows:
@@ -3962,6 +3977,30 @@ class Win32ProcessTestCase(BaseTestCase):
         # Without STARTF_USESHOWWINDOW the shell window is still hidden.
         self.assertTrue(default.dwFlags & subprocess.STARTF_USESHOWWINDOW)
         self.assertEqual(default.wShowWindow, subprocess.SW_HIDE)
+
+    def test_no_std_handles_in_parent(self):
+        # gh-128424: a process with no standard handles (for example,
+        # pythonw.exe) redirects only some streams of its child.
+        # The child can still write to the other one.
+        for name in 'stdout', 'stderr':
+            with self.subTest(name):
+                grandchild = (f'import sys; sys.{name}.write("spam"); '
+                              f'sys.{name}.flush()')
+                parent = textwrap.dedent(f"""
+                    import subprocess, sys
+                    sys.exit(subprocess.call(
+                        [sys.executable, '-c', {grandchild!r}],
+                        stdin=subprocess.PIPE,
+                        {'stderr' if name == 'stdout' else 'stdout'}=subprocess.PIPE,
+                        creationflags=subprocess.CREATE_NO_WINDOW))
+                """)
+                # Run the parent with no console and no standard handles.
+                startupinfo = subprocess.STARTUPINFO(
+                    dwFlags=subprocess.STARTF_USESTDHANDLES)
+                rc = subprocess.call([sys.executable, '-c', parent],
+                                     startupinfo=startupinfo,
+                                     creationflags=subprocess.DETACHED_PROCESS)
+                self.assertEqual(rc, 0)
 
     # CREATE_NEW_CONSOLE creates a "popup" window.
     @support.requires_resource('gui')

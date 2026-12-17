@@ -1505,9 +1505,9 @@ class Popen:
             if _mswindows:
                 if p2cread != -1:
                     stack.callback(p2cread.Close)
-                if c2pwrite != -1:
+                if c2pwrite != -1 and c2pwrite is not None:
                     stack.callback(c2pwrite.Close)
-                if errwrite != -1:
+                if errwrite != -1 and errwrite is not None:
                     stack.callback(errwrite.Close)
             else:
                 if p2cread != -1 and p2cwrite != -1 and p2cread != devnull_fd:
@@ -1562,6 +1562,7 @@ class Popen:
                 if stdin is None:
                     p2cread = _winapi.GetStdHandle(_winapi.STD_INPUT_HANDLE)
                     if p2cread is None:
+                        # A closed pipe, so that the child reads EOF.
                         p2cread, _ = _winapi.CreatePipe(None, 0)
                         p2cread = Handle(p2cread)
                         err_close_fds.append(p2cread)
@@ -1579,13 +1580,9 @@ class Popen:
                     p2cread = msvcrt.get_osfhandle(stdin.fileno())
                 p2cread = self._make_inheritable(p2cread)
 
+                # gh-128424: pass a missing stdout or stderr handle as NULL.
                 if stdout is None:
                     c2pwrite = _winapi.GetStdHandle(_winapi.STD_OUTPUT_HANDLE)
-                    if c2pwrite is None:
-                        _, c2pwrite = _winapi.CreatePipe(None, 0)
-                        c2pwrite = Handle(c2pwrite)
-                        err_close_fds.append(c2pwrite)
-                        _winapi.CloseHandle(_)
                 elif stdout == PIPE:
                     c2pread, c2pwrite = _winapi.CreatePipe(None, 0)
                     c2pread, c2pwrite = Handle(c2pread), Handle(c2pwrite)
@@ -1597,15 +1594,11 @@ class Popen:
                 else:
                     # Assuming file-like object
                     c2pwrite = msvcrt.get_osfhandle(stdout.fileno())
-                c2pwrite = self._make_inheritable(c2pwrite)
+                if c2pwrite is not None:
+                    c2pwrite = self._make_inheritable(c2pwrite)
 
                 if stderr is None:
                     errwrite = _winapi.GetStdHandle(_winapi.STD_ERROR_HANDLE)
-                    if errwrite is None:
-                        _, errwrite = _winapi.CreatePipe(None, 0)
-                        errwrite = Handle(errwrite)
-                        err_close_fds.append(errwrite)
-                        _winapi.CloseHandle(_)
                 elif stderr == PIPE:
                     errread, errwrite = _winapi.CreatePipe(None, 0)
                     errread, errwrite = Handle(errread), Handle(errwrite)
@@ -1619,7 +1612,8 @@ class Popen:
                 else:
                     # Assuming file-like object
                     errwrite = msvcrt.get_osfhandle(stderr.fileno())
-                errwrite = self._make_inheritable(errwrite)
+                if errwrite is not None:
+                    errwrite = self._make_inheritable(errwrite)
 
             return (p2cread, p2cwrite,
                     c2pread, c2pwrite,
@@ -1717,7 +1711,9 @@ class Popen:
                     list(attribute_list.get("handle_list", []))
 
                 if use_std_handles:
-                    handle_list += [int(p2cread), int(c2pwrite), int(errwrite)]
+                    handle_list += [int(handle)
+                                    for handle in (p2cread, c2pwrite, errwrite)
+                                    if handle is not None]
 
                 handle_list[:] = self._filter_handle_list(handle_list)
 
@@ -1908,18 +1904,21 @@ class Popen:
                 stderr = self._stderr_buff
                 self.stderr.close()
 
-            # All data exchanged.  Translate lists into strings.
-            stdout = stdout.pop() if stdout else None
-            stderr = stderr.pop() if stderr else None
+            # Re-raise an exception from a reader thread.  Remove all
+            # exceptions from the buffers to break reference cycles.
+            errors = [buff.pop() for buff in (stdout, stderr)
+                      if buff and isinstance(buff[-1], BaseException)]
+            if errors:
+                try:
+                    raise errors[0]
+                finally:
+                    errors = None
 
-            # Re-raise an exception from a reader thread.
-            for value in (stdout, stderr):
-                if isinstance(value, BaseException):
-                    try:
-                        raise value
-                    finally:
-                        # Break reference cycles.
-                        stdout = stderr = value = None
+            # All data exchanged.  Translate lists into strings.
+            # Keep the output in the buffers, since communicate() can still
+            # time out in wait() and be called again.
+            stdout = stdout[0] if stdout else None
+            stderr = stderr[0] if stderr else None
 
             return (stdout, stderr)
 
