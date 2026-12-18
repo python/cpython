@@ -809,9 +809,34 @@ _Py_uop_sym_matches_type(JitOptRef ref, PyTypeObject *typ)
 }
 
 bool
-_Py_uop_sym_matches_type_version(JitOptRef sym, unsigned int version)
+_Py_uop_sym_matches_type_version(JitOptRef ref, unsigned int version)
 {
-    return _Py_uop_sym_get_type_version(sym) == version;
+    JitOptSymbol *sym = PyJitRef_Unwrap(ref);
+    switch (sym->tag) {
+        case JIT_SYM_TYPE_VERSION_TAG:
+            return sym->version.version == version;
+        case JIT_SYM_KNOWN_CLASS_TAG:
+            return sym->cls.version == version;
+        case JIT_SYM_KNOWN_VALUE_TAG:
+            return Py_TYPE(sym->value.value)->tp_version_tag == version;
+        case JIT_SYM_TUPLE_TAG:
+            return PyTuple_Type.tp_version_tag == version;
+        case JIT_SYM_PREDICATE_TAG:
+        case JIT_SYM_TRUTHINESS_TAG:
+            return PyBool_Type.tp_version_tag == version;
+        case JIT_SYM_COMPACT_INT:
+            return PyLong_Type.tp_version_tag == version;
+        case JIT_SYM_RECORDED_GEN_FUNC_TAG:
+            return PyGen_Type.tp_version_tag == version;
+        case JIT_SYM_NULL_TAG:
+        case JIT_SYM_BOTTOM_TAG:
+        case JIT_SYM_NON_NULL_TAG:
+        case JIT_SYM_UNKNOWN_TAG:
+        case JIT_SYM_RECORDED_VALUE_TAG:
+        case JIT_SYM_RECORDED_TYPE_TAG:
+            return version == 0;
+    }
+    Py_UNREACHABLE();
 }
 
 PyObject *
