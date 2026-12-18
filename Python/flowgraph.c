@@ -681,13 +681,19 @@ static int
 translate_jump_labels_to_targets(basicblock *entryblock)
 {
     int max_label = get_max_label(entryblock);
-    size_t mapsize = sizeof(basicblock *) * (max_label + 1);
-    basicblock **label2block = (basicblock **)PyMem_Malloc(mapsize);
-    if (!label2block) {
+    // Labels index a dense lookup table. Use zero-initialized allocation
+    // directly and validate the byte count before multiplying, avoiding an
+    // overflowing int addition in (max_label + 1).
+    size_t label_count = (size_t)max_label + 1;
+    if (label_count > SIZE_MAX / sizeof(basicblock *)) {
         PyErr_NoMemory();
         return ERROR;
     }
-    memset(label2block, 0, mapsize);
+    basicblock **label2block = PyMem_Calloc(label_count, sizeof(*label2block));
+    if (label2block == NULL) {
+        PyErr_NoMemory();
+        return ERROR;
+    }
     for (basicblock *b = entryblock; b != NULL; b = b->b_next) {
         if (b->b_label.id >= 0) {
             label2block[b->b_label.id] = b;
@@ -888,8 +894,10 @@ calculate_stackdepth(cfg_builder *g)
         int depth = b->b_startdepth;
         assert(depth >= 0);
         basicblock *next = b->b_next;
-        for (int i = 0; i < b->b_iused; i++) {
-            cfg_instr *instr = &b->b_instr[i];
+        int n_instr = b->b_iused;
+        cfg_instr *instrs = b->b_instr;
+        for (int i = 0; i < n_instr; i++) {
+            cfg_instr *instr = &instrs[i];
             stack_effects effects;
             if (get_stack_effects(instr->i_opcode, instr->i_oparg, 0, &effects) < 0) {
                 PyErr_Format(PyExc_SystemError,
@@ -1087,9 +1095,11 @@ remove_unreachable(basicblock *entryblock) {
             }
             b->b_next->b_predecessors++;
         }
-        for (int i = 0; i < b->b_iused; i++) {
+        int n_instr = b->b_iused;
+        cfg_instr *instrs = b->b_instr;
+        for (int i = 0; i < n_instr; i++) {
             basicblock *target;
-            cfg_instr *instr = &b->b_instr[i];
+            cfg_instr *instr = &instrs[i];
             if (is_jump(instr) || is_block_push(instr)) {
                 target = instr->i_target;
                 if (!target->b_visited) {
@@ -1212,9 +1222,11 @@ remove_redundant_nops_and_pairs(basicblock *entryblock)
                 /* this block is a jump target, forget instr */
                 instr = NULL;
             }
-            for (int i = 0; i < b->b_iused; i++) {
+            int n_instr = b->b_iused;
+            cfg_instr *instrs = b->b_instr;
+            for (int i = 0; i < n_instr; i++) {
                 prev_instr = instr;
-                instr = &b->b_instr[i];
+                instr = &instrs[i];
                 int prev_opcode = prev_instr ? prev_instr->i_opcode : 0;
                 int prev_oparg = prev_instr ? prev_instr->i_oparg : 0;
                 int opcode = instr->i_opcode;
@@ -1252,24 +1264,27 @@ remove_redundant_jumps(cfg_builder *g) {
      */
 
     int changes = 0;
-    for (basicblock *b = g->g_entryblock; b != NULL; b = b->b_next) {
+    // Empty blocks cannot contain a jump to remove. Walk only non-empty
+    // blocks, carrying the next non-empty block forward so runs of empty
+    // blocks are skipped once rather than rescanned for every predecessor.
+    basicblock *b = next_nonempty_block(g->g_entryblock);
+    while (b != NULL) {
+        basicblock *next = next_nonempty_block(b->b_next);
         cfg_instr *last = basicblock_last_instr(b);
-        if (last == NULL) {
-            continue;
-        }
+        assert(last != NULL);
         assert(!IS_ASSEMBLER_OPCODE(last->i_opcode));
         if (IS_UNCONDITIONAL_JUMP_OPCODE(last->i_opcode)) {
-            basicblock* jump_target = next_nonempty_block(last->i_target);
+            basicblock *jump_target = next_nonempty_block(last->i_target);
             if (jump_target == NULL) {
                 PyErr_SetString(PyExc_SystemError, "jump with NULL target");
                 return ERROR;
             }
-            basicblock *next = next_nonempty_block(b->b_next);
             if (jump_target == next) {
                 changes++;
                 INSTR_SET_OP0(last, NOP);
             }
         }
+        b = next;
     }
 
     return changes;
@@ -2817,9 +2832,11 @@ insert_superinstructions(cfg_builder *g)
 {
     for (basicblock *b = g->g_entryblock; b != NULL; b = b->b_next) {
 
-        for (int i = 0; i < b->b_iused; i++) {
-            cfg_instr *inst = &b->b_instr[i];
-            int nextop = i+1 < b->b_iused ? b->b_instr[i+1].i_opcode : 0;
+        int n_instr = b->b_iused;
+        cfg_instr *instrs = b->b_instr;
+        for (int i = 0; i < n_instr; i++) {
+            cfg_instr *inst = &instrs[i];
+            int nextop = i + 1 < n_instr ? instrs[i + 1].i_opcode : 0;
             switch(inst->i_opcode) {
                 case LOAD_FAST:
                     if (nextop == LOAD_FAST) {
@@ -3366,8 +3383,10 @@ scan_block_for_locals(basicblock *b, basicblock ***sp)
 {
     // bit i is set if local i is potentially uninitialized
     uint64_t unsafe_mask = b->b_unsafe_locals_mask;
-    for (int i = 0; i < b->b_iused; i++) {
-        cfg_instr *instr = &b->b_instr[i];
+    int n_instr = b->b_iused;
+    cfg_instr *instrs = b->b_instr;
+    for (int i = 0; i < n_instr; i++) {
+        cfg_instr *instr = &instrs[i];
         assert(instr->i_opcode != EXTENDED_ARG);
         if (instr->i_except != NULL) {
             maybe_push(instr->i_except, unsafe_mask, sp);
@@ -3424,8 +3443,10 @@ fast_scan_many_locals(basicblock *entryblock, int nlocals)
     // DELETE_FAST/LOAD_FAST_AND_CLEAR/STORE_FAST_MAYBE_NULL).
     for (basicblock *b = entryblock; b != NULL; b = b->b_next) {
         blocknum++;
-        for (int i = 0; i < b->b_iused; i++) {
-            cfg_instr *instr = &b->b_instr[i];
+        int n_instr = b->b_iused;
+        cfg_instr *instrs = b->b_instr;
+        for (int i = 0; i < n_instr; i++) {
+            cfg_instr *instr = &instrs[i];
             assert(instr->i_opcode != EXTENDED_ARG);
             int arg = instr->i_oparg;
             if (arg < 64) {
@@ -3479,8 +3500,10 @@ remove_unused_consts(basicblock *entryblock, PyObject *consts)
 
     /* Mark used constants. */
     for (basicblock *b = entryblock; b != NULL; b = b->b_next) {
-        for (int i = 0; i < b->b_iused; i++) {
-            int opcode = b->b_instr[i].i_opcode;
+        int n_instr = b->b_iused;
+        cfg_instr *instrs = b->b_instr;
+        for (int i = 0; i < n_instr; i++) {
+            int opcode = instrs[i].i_opcode;
             if (OPCODE_HAS_CONST(opcode)) {
                 int index = b->b_instr[i].i_oparg;
                 index_map[index] = index;
@@ -3520,10 +3543,12 @@ remove_unused_consts(basicblock *entryblock, PyObject *consts)
 
     /* Adjust constant indices in the bytecode. */
     for (basicblock *b = entryblock; b != NULL; b = b->b_next) {
-        for (int i = 0; i < b->b_iused; i++) {
-            int opcode = b->b_instr[i].i_opcode;
+        int n_instr = b->b_iused;
+        cfg_instr *instrs = b->b_instr;
+        for (int i = 0; i < n_instr; i++) {
+            int opcode = instrs[i].i_opcode;
             if (OPCODE_HAS_CONST(opcode)) {
-                int index = b->b_instr[i].i_oparg;
+                int index = instrs[i].i_oparg;
                 assert(index_map[index] >= 0);
                 assert(index_map[index] < n_used_consts);
                 b->b_instr[i].i_oparg = (int)index_map[index];
@@ -3968,7 +3993,8 @@ _PyCfg_OptimizeCodeUnit(cfg_builder *g, PyObject *consts, PyObject *const_cache,
         return ERROR;
     }
 
-    for (Py_ssize_t i = 0; i < PyList_GET_SIZE(consts); i++) {
+    const Py_ssize_t nconsts = PyList_GET_SIZE(consts);
+    for (Py_ssize_t i = 0; i < nconsts; i++) {
         PyObject *item = PyList_GET_ITEM(consts, i);
         if (_Py_hashtable_get_entry(consts_index, (void *)item) != NULL) {
             continue;
