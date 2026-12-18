@@ -1090,14 +1090,18 @@ class StructTest(ComplexesAreIdenticalMixin, unittest.TestCase):
                 self.assertTrue(math.isinf(f), f)
                 self.assertEqual(math.copysign(1.0, f), -1.0)
 
-        # gh-163883: preserve NaN's on struct (un)packing for floats
+    def test_nan_unpacking_gh163883(self):
+        # preserve NaN's on struct unpacking for floats
+        _testcapi = import_helper.import_module('_testcapi')
         data_le = 0xffc12345
+        if _testcapi.nan_msb_is_signaling:
+            data_le &= ~(1<<22)  # PA RISC use 0 to encode qNaN
         for order in ["", ">", "<"]:
             data = struct.pack(order + "I", data_le)
             nan_value, = struct.unpack(order + "f", data)
             self.assertEqual('0x' + struct.pack(">f", nan_value).hex(),
                              hex(data_le))
-        data_le = 0xffc12345ffc0007b
+        data_le += (data_le << 32)
         for order in ["", ">", "<"]:
             data = struct.pack(order + "II", data_le>>32,
                                data_le&0xffffffff)
