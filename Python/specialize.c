@@ -2182,6 +2182,18 @@ compactlongs_guard(PyObject *lhs, PyObject *rhs)
     return (is_compactlong(lhs) && is_compactlong(rhs));
 }
 
+/* Exact ints that are not both compact: those use BINARY_OP_ADD_INT and
+   friends. Rejecting compact pairs makes a site that was specialized on wide
+   operands deoptimize when it later sees compact ones, so it can respecialize
+   to the faster compact instruction. */
+static int
+longs_not_both_compact_guard(PyObject *lhs, PyObject *rhs)
+{
+    return (PyLong_CheckExact(lhs) && PyLong_CheckExact(rhs) &&
+            !(_PyLong_IsCompact((PyLongObject *)lhs) &&
+              _PyLong_IsCompact((PyLongObject *)rhs)));
+}
+
 #define BITWISE_LONGS_ACTION(NAME, OP) \
     static PyObject * \
     (NAME)(PyObject *lhs, PyObject *rhs) \
@@ -2274,6 +2286,15 @@ static _PyBinaryOpSpecializationDescr binaryop_extend_descrs[] = {
     {NB_INPLACE_OR, compactlongs_guard, compactlongs_or, &PyLong_Type, 1, NULL, NULL},
     {NB_INPLACE_AND, compactlongs_guard, compactlongs_and, &PyLong_Type, 1, NULL, NULL},
     {NB_INPLACE_XOR, compactlongs_guard, compactlongs_xor, &PyLong_Type, 1, NULL, NULL},
+
+    /* long-long add/subtract for exact ints that are not both compact (those
+       take BINARY_OP_ADD_INT and friends). Calling the long implementation
+       directly skips the generic binary_op1 slot dispatch. The result may be
+       non-compact, so it is typed as int without compactness. */
+    {NB_ADD, longs_not_both_compact_guard, _PyLong_Add, &PyLong_Type, 1, NULL, NULL},
+    {NB_SUBTRACT, longs_not_both_compact_guard, _PyLong_Subtract, &PyLong_Type, 1, NULL, NULL},
+    {NB_INPLACE_ADD, longs_not_both_compact_guard, _PyLong_Add, &PyLong_Type, 1, NULL, NULL},
+    {NB_INPLACE_SUBTRACT, longs_not_both_compact_guard, _PyLong_Subtract, &PyLong_Type, 1, NULL, NULL},
 
     /* float-long arithmetic: guards also check NaN and compactness. */
     {NB_ADD, float_compactlong_guard, float_compactlong_add, &PyFloat_Type, 1, NULL, NULL},
