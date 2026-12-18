@@ -2743,6 +2743,39 @@ exit:
     return return_value;
 }
 
+PyDoc_STRVAR(_winapi_GetConsoleScreenBufferInfo__doc__,
+"GetConsoleScreenBufferInfo($module, handle, /)\n"
+"--\n"
+"\n"
+"Return information about a console screen buffer.\n"
+"\n"
+"The result is a tuple (size, cursor_position, attributes, window,\n"
+"maximum_window_size), where size, cursor_position and\n"
+"maximum_window_size are (x, y) tuples, and window is a\n"
+"(left, top, right, bottom) tuple.");
+
+#define _WINAPI_GETCONSOLESCREENBUFFERINFO_METHODDEF    \
+    {"GetConsoleScreenBufferInfo", (PyCFunction)_winapi_GetConsoleScreenBufferInfo, METH_O, _winapi_GetConsoleScreenBufferInfo__doc__},
+
+static PyObject *
+_winapi_GetConsoleScreenBufferInfo_impl(PyObject *module, HANDLE handle);
+
+static PyObject *
+_winapi_GetConsoleScreenBufferInfo(PyObject *module, PyObject *arg)
+{
+    PyObject *return_value = NULL;
+    HANDLE handle;
+
+    handle = PyLong_AsVoidPtr(arg);
+    if (!handle && PyErr_Occurred()) {
+        goto exit;
+    }
+    return_value = _winapi_GetConsoleScreenBufferInfo_impl(module, handle);
+
+exit:
+    return return_value;
+}
+
 PyDoc_STRVAR(_winapi__mimetypes_read_windows_registry__doc__,
 "_mimetypes_read_windows_registry($module, /, on_type_read)\n"
 "--\n"
@@ -3196,4 +3229,4 @@ _winapi_GetPerformanceInfo(PyObject *module, PyObject *Py_UNUSED(ignored))
 #ifndef _WINAPI_GETSHORTPATHNAME_METHODDEF
     #define _WINAPI_GETSHORTPATHNAME_METHODDEF
 #endif /* !defined(_WINAPI_GETSHORTPATHNAME_METHODDEF) */
-/*[clinic end generated code: output=6305180f92679512 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=1825186f65cc8bc6 input=a9049054013a1b77]*/
