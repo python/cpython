@@ -1557,10 +1557,18 @@ symtable_add_def_helper(struct symtable *st, PyObject *name, int flag, struct _s
 {
     PyObject *o;
     long val = 0;
-    PyObject *mangled = _Py_MaybeMangle(st->st_private, st->st_cur, name);
+    // Most definitions are in ordinary namespaces and do not require name
+    // mangling. Borrow the original identifier on that path to avoid a
+    // temporary reference and the associated allocation/refcount work.
+    bool needs_mangling = st->st_private != NULL ||
+                          ste->ste_mangled_names != NULL;
+    PyObject *mangled = needs_mangling
+        ? _Py_MaybeMangle(st->st_private, st->st_cur, name)
+        : name;
 
-    if (!mangled)
+    if (mangled == NULL) {
         return 0;
+    }
     if ((o = PyDict_GetItemWithError(ste->ste_symbols, mangled))) {
         val = PyLong_AsLong(o);
         if (val == -1 && PyErr_Occurred()) {
@@ -1619,11 +1627,15 @@ symtable_add_def_helper(struct symtable *st, PyObject *name, int flag, struct _s
             goto error;
         }
     }
-    Py_DECREF(mangled);
+    if (needs_mangling) {
+        Py_DECREF(mangled);
+    }
     return 1;
 
 error:
-    Py_DECREF(mangled);
+    if (needs_mangling) {
+        Py_DECREF(mangled);
+    }
     return 0;
 }
 
