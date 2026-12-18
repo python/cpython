@@ -1372,6 +1372,7 @@ dummy_func(
         macro(SEND_GEN) =
             unused/1 +
             _CHECK_PEP_523 +
+            _CHECK_RECURSION_REMAINING +
             _SEND_GEN_FRAME +
             _PUSH_FRAME;
 
@@ -3498,6 +3499,7 @@ dummy_func(
         macro(FOR_ITER_GEN) =
             unused/1 +
             _CHECK_PEP_523 +
+            _CHECK_RECURSION_REMAINING +
             _FOR_ITER_GEN_FRAME +
             _PUSH_FRAME;
 
