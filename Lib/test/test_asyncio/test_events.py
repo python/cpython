@@ -3009,6 +3009,27 @@ class ReaderWriterTestsMixin:
         self.assertEqual(calls, [])
         self.assertNoFdRegistrations()
 
+    def test_cancelled_reader_handle_is_removed(self):
+        # A reader whose handle was cancelled directly is removed when its
+        # file descriptor becomes readable, rather than left registered (and
+        # polled in a busy loop).
+        a, b = self.socketpair()
+        calls = []
+        handle = self.loop._add_reader(a, calls.append, None)
+        handle.cancel()
+        b.send(b'data')
+
+        def removed():
+            try:
+                self.assertNoFdRegistrations()
+            except AssertionError:
+                return False
+            return True
+
+        test_utils.run_until(self.loop, removed)
+        self.assertEqual(calls, [])
+        self.assertFalse(self.loop.remove_reader(a))
+
     def test_server_replaces_reader(self):
         # Likewise, a server replaces a reader registered before for its
         # listening socket: the reader is not called for new connections.

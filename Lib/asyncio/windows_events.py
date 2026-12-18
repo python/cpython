@@ -370,21 +370,36 @@ class ProactorEventLoop(proactor_events.BaseProactorEventLoop):
     def add_reader(self, fd, callback, *args):
         """Add a reader callback."""
         self._ensure_fd_no_transport(fd)
-        self._add_fd_callback(fd, True, callback, args)
+        self._add_reader(fd, callback, *args)
 
     def remove_reader(self, fd):
         """Remove a reader callback."""
         self._ensure_fd_no_transport(fd)
-        return self._remove_fd_callback(fd, True)
+        return self._remove_reader(fd)
 
     def add_writer(self, fd, callback, *args):
         """Add a writer callback."""
         self._ensure_fd_no_transport(fd)
-        self._add_fd_callback(fd, False, callback, args)
+        self._add_writer(fd, callback, *args)
 
     def remove_writer(self, fd):
         """Remove a writer callback."""
         self._ensure_fd_no_transport(fd)
+        return self._remove_writer(fd)
+
+    # Like the selector event loop's, the private methods skip the transport
+    # check, and _add_reader() and _add_writer() return the new handle.
+
+    def _add_reader(self, fd, callback, *args, context=None):
+        return self._add_fd_callback(fd, True, callback, args, context)
+
+    def _remove_reader(self, fd):
+        return self._remove_fd_callback(fd, True)
+
+    def _add_writer(self, fd, callback, *args, context=None):
+        return self._add_fd_callback(fd, False, callback, args, context)
+
+    def _remove_writer(self, fd):
         return self._remove_fd_callback(fd, False)
 
     # Readiness callbacks are implemented with IOCTL_AFD_POLL requests, which
@@ -420,10 +435,10 @@ class ProactorEventLoop(proactor_events.BaseProactorEventLoop):
                     return fd
             raise
 
-    def _add_fd_callback(self, fileobj, is_reader, callback, args):
+    def _add_fd_callback(self, fileobj, is_reader, callback, args, context):
         self._check_closed()
         fd = selectors._fileobj_to_fd(fileobj)
-        handle = events.Handle(callback, args, self, None)
+        handle = events.Handle(callback, args, self, context=context)
         state = self._fd_polls.get(fd)
         if state is not None and state.closed:
             # The registered socket was closed, so its callbacks are dead
@@ -472,6 +487,7 @@ class ProactorEventLoop(proactor_events.BaseProactorEventLoop):
 
         if old is not None:
             old.cancel()
+        return handle
 
     def _remove_fd_callback(self, fileobj, is_reader):
         if self.is_closed():
