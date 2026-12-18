@@ -838,15 +838,9 @@ class PdbClientTestCase(unittest.TestCase):
 @requires_subprocess()
 class SignalListenerTestCase(unittest.TestCase):
     def test_interrupt_socket_is_not_half_closed(self):
-        # gh-160683: half-closing leaves the connection in FIN_WAIT_2, which
-        # Windows tears down after 120 seconds, so a session that has been
-        # idle that long loses its interrupt channel.
-        # The listener thread is kept alive by an atexit callback and cannot be
-        # joined, so start it in a subprocess to leave this interpreter's
-        # thread bookkeeping untouched.
-        with closing(socket.socket()) as listener:
-            listener.bind(("127.0.0.1", 0))
-            listener.listen(1)
+        # gh-160683: Run the listener in a subprocess because it registers
+        # an atexit handler to join its thread.
+        with socket.create_server(("127.0.0.1", 0)) as listener:
             listener.settimeout(SHORT_TIMEOUT)
             code = textwrap.dedent(f"""
                 import sys
@@ -860,14 +854,8 @@ class SignalListenerTestCase(unittest.TestCase):
             ) as process:
                 with closing(listener.accept()[0]) as conn:
                     conn.settimeout(1.0)
-                    try:
-                        data = conn.recv(1024)
-                    except TimeoutError:
-                        pass
-                    else:
-                        self.fail(
-                            f"interrupt socket returned {data!r} instead of staying open"
-                        )
+                    with self.assertRaises(TimeoutError):
+                        conn.recv(1024)
 
 
 class RemotePdbTestCase(unittest.TestCase):
