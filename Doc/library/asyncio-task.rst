@@ -840,7 +840,7 @@ Timeouts
 
     .. versionadded:: 3.11
 
-    .. versionchanged:: next
+    .. versionchanged:: 3.16
        Raises :exc:`ValueError` if *delay* is :data:`~math.nan`.
 
 .. function:: timeout_at(when)
@@ -863,7 +863,7 @@ Timeouts
 
    .. versionadded:: 3.11
 
-   .. versionchanged:: next
+   .. versionchanged:: 3.16
       Raises :exc:`ValueError` if *when* is :data:`~math.nan`.
 
 .. function:: wait_for(fut, timeout)
@@ -923,7 +923,7 @@ Timeouts
       Implemented using :func:`asyncio.timeout`, a coroutine passed as *fut*
       is no longer wrapped in a :class:`Task` when *timeout* is positive.
 
-   .. versionchanged:: next
+   .. versionchanged:: 3.16
       Raises :exc:`ValueError` if *timeout* is :data:`~math.nan`.
 
 
@@ -987,7 +987,7 @@ Waiting primitives
    .. versionchanged:: 3.12
       Added support for generators yielding tasks.
 
-   .. versionchanged:: next
+   .. versionchanged:: 3.16
       Raises :exc:`ValueError` if *timeout* is :data:`~math.nan`.
 
 
@@ -1056,7 +1056,7 @@ Waiting primitives
       The result can now be used as either an :term:`asynchronous iterator`
       or as a plain :term:`iterator` (previously it was only a plain iterator).
 
-   .. versionchanged:: next
+   .. versionchanged:: 3.16
       Raises :exc:`ValueError` if *timeout* is :data:`~math.nan`.
 
 

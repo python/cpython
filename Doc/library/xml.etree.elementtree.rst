@@ -744,7 +744,7 @@ Functions
 
    .. versionadded:: 3.2
 
-   .. versionchanged:: next
+   .. versionchanged:: 3.16
       Invalid and reserved prefixes are now rejected.
 
 

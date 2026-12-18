@@ -3029,6 +3029,44 @@ get_long_lived_total(PyObject *self, PyObject *Py_UNUSED(ignored))
     return PyLong_FromInt64(PyInterpreterState_Get()->gc.long_lived_total);
 }
 
+// Advance the QSBR write sequence, call PyErr_CheckSignals(), and return
+// (new write sequence, this thread's read sequence).
+static PyObject *
+qsbr_advance_and_check_signals(PyObject *self, PyObject *Py_UNUSED(ignored))
+{
+    struct _qsbr_thread_state *qsbr =
+        ((_PyThreadStateImpl *)_PyThreadState_GET())->qsbr;
+    uint64_t goal = _Py_qsbr_advance(qsbr->shared);
+    if (PyErr_CheckSignals() < 0) {
+        return NULL;
+    }
+    uint64_t seq = _Py_atomic_load_uint64(&qsbr->seq);
+    return Py_BuildValue("(KK)", (unsigned long long)goal,
+                         (unsigned long long)seq);
+}
+
+// Return the total number of mimalloc pages on all threads' QSBR page lists.
+static PyObject *
+get_qsbr_page_list_length(PyObject *self, PyObject *Py_UNUSED(ignored))
+{
+    PyInterpreterState *interp = _PyInterpreterState_GET();
+    Py_ssize_t count = 0;
+    _PyEval_StopTheWorld(interp);
+    _Py_FOR_EACH_TSTATE_BEGIN(interp, p) {
+        struct _mimalloc_thread_state *m = &((_PyThreadStateImpl *)p)->mimalloc;
+        if (!_Py_atomic_load_int(&m->initialized)) {
+            continue;
+        }
+        struct llist_node *node;
+        llist_for_each(node, &m->page_list) {
+            count++;
+        }
+    }
+    _Py_FOR_EACH_TSTATE_END(interp);
+    _PyEval_StartTheWorld(interp);
+    return PyLong_FromSsize_t(count);
+}
+
 #endif
 
 static PyObject *
@@ -3592,6 +3630,9 @@ static PyMethodDef module_functions[] = {
     {"get_tlbc", get_tlbc, METH_O, NULL},
     {"get_tlbc_id", get_tlbc_id, METH_O, NULL},
     {"get_long_lived_total", get_long_lived_total, METH_NOARGS},
+    {"qsbr_advance_and_check_signals", qsbr_advance_and_check_signals,
+     METH_NOARGS},
+    {"get_qsbr_page_list_length", get_qsbr_page_list_length, METH_NOARGS},
 #endif
 #ifdef _Py_TIER2
     {"uop_symbols_test", _Py_uop_symbols_test, METH_NOARGS},
