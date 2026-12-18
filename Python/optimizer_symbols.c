@@ -382,11 +382,21 @@ bool
 _Py_uop_sym_set_type_version(JitOptContext *ctx, JitOptRef ref, unsigned int version)
 {
     JitOptSymbol *sym = PyJitRef_Unwrap(ref);
+    JitSymType tag = sym->tag;
+    // A known class already carries its type version. Avoid looking the
+    // version up only to compare the resulting type against this symbol.
+    if (tag == JIT_SYM_KNOWN_CLASS_TAG) {
+        if (sym->cls.version == version) {
+            return true;
+        }
+        sym_set_bottom(ctx, sym);
+        return false;
+    }
     PyTypeObject *type = _PyType_LookupByVersion(version);
     if (type) {
         _Py_uop_sym_set_type(ctx, ref, type);
     }
-    JitSymType tag = sym->tag;
+    tag = sym->tag;
     switch(tag) {
         case JIT_SYM_NULL_TAG:
             sym_set_bottom(ctx, sym);
