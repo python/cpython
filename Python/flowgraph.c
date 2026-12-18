@@ -869,7 +869,6 @@ calculate_stackdepth(cfg_builder *g)
     size_t nblocks = 0;
     for (basicblock *b = entryblock; b != NULL; b = b->b_next) {
         b->b_startdepth = INT_MIN;
-        b->b_visited = 0;
         nblocks++;
     }
     basicblock **stack = alloc_cfg_traversal_stack(nblocks);
