@@ -170,10 +170,7 @@ struct _object {
 /* Cast argument to PyObject* type. */
 #define _PyObject_CAST(op) _Py_CAST(PyObject*, (op))
 
-/* Basic types */
-
 #if !defined(Py_LIMITED_API) || Py_LIMITED_API+0 >= _Py_PACK_VERSION(3, 13)
-// Needed for Limited API definitions
 PyAPI_FUNC(PyObject*) Py_GetConstant(unsigned int constant_id);
 PyAPI_FUNC(PyObject*) Py_GetConstantBorrowed(unsigned int constant_id);
 #endif

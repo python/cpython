@@ -123,7 +123,7 @@ extern "C" {
 #define Py_CONSTANT_Method_Type 112
 #define Py_CONSTANT_FrozenDict_Type 113
 
-#endif
+#endif // Limited API 3, 16
 
 #define _Py_CONSTANT_END 114
 

@@ -366,12 +366,14 @@ test_constant_defines(PyObject *Py_UNUSED(module), PyObject *Py_UNUSED(args))
     assert(PyBool_Check(Py_True));
     assert(PyObject_IsInstance(Py_GetConstant(Py_CONSTANT_ONE),
                                (PyObject*)&PyLong_Type));
+
     // Negative type checks
     assert(!PyObject_IsInstance(Py_True,
                                 (PyObject*)&PyUnicode_Type));
     assert(!PyUnicode_Check(Py_True));
     assert(!PyObject_IsInstance(Py_GetConstant(Py_CONSTANT_ONE),
                                 (PyObject*)&PyZip_Type));
+
     // Exception checks
     assert(Py_GetConstant((unsigned int)-1) == NULL); // raises SystemError
     assert(PyErr_ExceptionMatches(PyExc_SystemError));
@@ -379,6 +381,7 @@ test_constant_defines(PyObject *Py_UNUSED(module), PyObject *Py_UNUSED(args))
     assert(!PyErr_ExceptionMatches(PyExc_ValueError));
     assert(!PyErr_ExceptionMatches(Py_GetConstant(Py_CONSTANT_Exc_ValueError)));
     PyErr_Clear();
+
     Py_RETURN_NONE;
 }
 
