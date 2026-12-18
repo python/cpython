@@ -804,29 +804,34 @@ analyze_name(PySTEntryObject *ste, PyObject *scopes, PyObject *name, long flags,
 /* See InternalDocs/inlined_comprehensions.md. */
 
 static int
-is_free_in_any_child(PySTEntryObject *entry, PyObject *key)
+collect_free_names_from_children(PySTEntryObject *entry, PyObject *free_names)
 {
     Py_ssize_t nchildren = PyList_GET_SIZE(entry->ste_children);
     for (Py_ssize_t i = 0; i < nchildren; i++) {
-        PySTEntryObject *child_ste = (PySTEntryObject *)PyList_GET_ITEM(
+        PySTEntryObject *child = (PySTEntryObject *)PyList_GET_ITEM(
             entry->ste_children, i);
-        if (child_ste->ste_type == InlinedComprehensionBlock) {
-            /* this is the same scope, so we check its children */
-            int nested = is_free_in_any_child(child_ste, key);
-            if (nested != 0) {
-                return nested;
+        if (child->ste_type == InlinedComprehensionBlock) {
+            /* An inlined comprehension shares this scope. */
+            if (!collect_free_names_from_children(child, free_names)) {
+                return 0;
             }
             continue;
         }
-        long scope = _PyST_GetScope(child_ste, key);
-        if (scope < 0) {
-            return -1;
-        }
-        if (scope == FREE) {
-            return 1;
+
+        PyObject *name, *value;
+        Py_ssize_t pos = 0;
+        while (PyDict_Next(child->ste_symbols, &pos, &name, &value)) {
+            long flags = PyLong_AsLong(value);
+            if (flags == -1 && PyErr_Occurred()) {
+                return 0;
+            }
+            if (SYMBOL_TO_SCOPE(flags) == FREE &&
+                    PySet_Add(free_names, name) < 0) {
+                return 0;
+            }
         }
     }
-    return 0;
+    return 1;
 }
 
 static int
@@ -865,6 +870,7 @@ finalize_inlined_comprehension(PySTEntryObject *ste, PySTEntryObject *comp,
                                 PyObject *inlined_cells)
 {
     PyObject *k, *v;
+    PyObject *child_free_names = NULL;
     Py_ssize_t pos = 0;
 
     assert(comp->ste_type == InlinedComprehensionBlock);
@@ -890,7 +896,14 @@ finalize_inlined_comprehension(PySTEntryObject *ste, PySTEntryObject *comp,
         // on this table; compile treats the load as a global.
         if (scope == FREE && ste->ste_type == ClassBlock &&
                 _PyST_IsClassClosureName(k)) {
-            int child_needs_free = is_free_in_any_child(comp, k);
+            if (child_free_names == NULL) {
+                child_free_names = PySet_New(NULL);
+                if (child_free_names == NULL ||
+                        !collect_free_names_from_children(comp, child_free_names)) {
+                    goto error;
+                }
+            }
+            int child_needs_free = PySet_Contains(child_free_names, k);
             if (child_needs_free < 0) {
                 goto error;
             }
@@ -919,7 +932,14 @@ finalize_inlined_comprehension(PySTEntryObject *ste, PySTEntryObject *comp,
             // now simply be locals, unless they are free in comp children,
             // needed as cells by sibling nested scopes, or if the outer
             // scope is a class block
-            int ok = is_free_in_any_child(comp, k);
+            if (child_free_names == NULL) {
+                child_free_names = PySet_New(NULL);
+                if (child_free_names == NULL ||
+                        !collect_free_names_from_children(comp, child_free_names)) {
+                    goto error;
+                }
+            }
+            int ok = PySet_Contains(child_free_names, k);
             if (ok < 0) {
                 goto error;
             }
@@ -939,8 +959,10 @@ finalize_inlined_comprehension(PySTEntryObject *ste, PySTEntryObject *comp,
             assert(scope != FREE || PySet_Contains(comp_free, k) == 1);
         }
     }
+    Py_XDECREF(child_free_names);
     return 1;
 error:
+    Py_XDECREF(child_free_names);
     return 0;
 }
 
