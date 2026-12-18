@@ -950,7 +950,8 @@ codegen_body(compiler *c, location loc, asdl_stmt_seq *stmts, bool is_interactiv
     if ((FUTURE_FEATURES(c) & CO_FUTURE_ANNOTATIONS) && ste->ste_annotations_used) {
         ADDOP(c, loc, SETUP_ANNOTATIONS);
     }
-    if (!asdl_seq_LEN(stmts)) {
+    Py_ssize_t nstmts = asdl_seq_LEN(stmts);
+    if (nstmts == 0) {
         return SUCCESS;
     }
     Py_ssize_t first_instr = 0;
