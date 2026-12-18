@@ -171,6 +171,9 @@ class BasicTest(BaseTest):
         self.assertIn('home = %s' % path, data)
         self.assertIn('executable = %s' %
                       os.path.realpath(sys.executable), data)
+        self.assertIn("python-version = %d.%d" % (sys.version_info.major,
+                                                  sys.version_info.minor),
+                      data)
         cmd = (f'command = {sys.executable} -m venv --without-pip '
                f'--without-scm-ignore-files {self.env_dir}')
         self.assertIn(cmd, data)
@@ -1004,6 +1007,23 @@ class BasicTest(BaseTest):
         self.assertEqual(lines[0], b'ACTIVE_PROMPT:(venv) base) $G')
         self.assertEqual(lines[1], b'FINAL_PROMPT:base) $G')
 
+    @requireVenvCreate
+    @unittest.skipUnless(os.name == 'nt', 'only relevant on Windows')
+    def test_detached_process_has_no_console(self):
+        # gh-85785: The launcher must not let the base interpreter
+        # allocate a new console if it was started without a console.
+        rmtree(self.env_dir)
+        builder = venv.EnvBuilder(clear=True)
+        builder.create(self.env_dir)
+        envpy = os.path.join(self.env_dir, self.bindir, self.exe)
+        code = ('import ctypes; '
+                'print(ctypes.windll.kernel32.GetConsoleWindow())')
+        p = subprocess.run([envpy, '-c', code],
+                           capture_output=True, text=True,
+                           creationflags=subprocess.DETACHED_PROCESS)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(p.stdout.strip(), '0')
+
     @unittest.skipUnless(os.name == 'nt' and can_symlink(),
                          'symlinks on Windows')
     def test_failed_symlink(self):
@@ -1135,6 +1155,19 @@ class BasicTest(BaseTest):
         bad_itempath = self.env_dir + os.pathsep
         self.assertRaises(ValueError, venv.create, bad_itempath)
         self.assertRaises(ValueError, venv.create, FakePath(bad_itempath))
+
+    def test_line_break_error(self):
+        """
+        Test that venv creation fails when the target directory contains
+        a line break.
+        """
+        rmtree(self.env_dir)
+        for line_break in '\n', '\r':
+            with self.subTest(line_break=line_break):
+                bad_itempath = f'{self.env_dir}{line_break}x'
+                self.assertRaises(ValueError, venv.create, bad_itempath)
+                self.assertRaises(ValueError, venv.create,
+                                  FakePath(bad_itempath))
 
     @unittest.skipIf(os.name == 'nt', 'not relevant on Windows')
     @requireVenvCreate
