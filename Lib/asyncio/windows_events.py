@@ -577,10 +577,19 @@ class ProactorEventLoop(proactor_events.BaseProactorEventLoop):
         # The events may be stale by the time the callbacks run (another
         # callback may have drained the socket), as with selectors; the
         # documentation tells callbacks to expect BlockingIOError.
+        # Like the selector event loop, a callback whose handle was cancelled
+        # directly is removed rather than run, so that its poll is not
+        # re-armed for nothing (and completed straight away, in a busy loop).
         if state.reader is not None and ready & _AFD_POLL_READABLE:
-            self._add_callback(state.reader)
+            if state.reader._cancelled:
+                state.reader = None
+            else:
+                self._add_callback(state.reader)
         if state.writer is not None and ready & _AFD_POLL_WRITABLE:
-            self._add_callback(state.writer)
+            if state.writer._cancelled:
+                state.writer = None
+            else:
+                self._add_callback(state.writer)
         state.rearming = True
         self.call_soon(self._rearm_fd_poll, fd, state)
 
