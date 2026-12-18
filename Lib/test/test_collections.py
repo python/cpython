@@ -166,6 +166,20 @@ class TestChainMap(unittest.TestCase):
         self.assertEqual(ChainMap().maps, [{}])                        # no-args --> one new dict
         self.assertEqual(ChainMap({1:2}).maps, [{1:2}])                # 1 arg --> list
 
+    def test_get_single_exact_dict(self):
+        marker = object()
+        cm = ChainMap({'present': None, 'value': 42})
+        self.assertIsNone(cm.get('present', marker))
+        self.assertIs(cm.get('missing', marker), marker)
+
+        # Subclasses must retain the documented __contains__ dispatch.
+        class CustomContainsChainMap(ChainMap):
+            def __contains__(self, key):
+                return False
+
+        custom = CustomContainsChainMap({'present': 42})
+        self.assertIs(custom.get('present', marker), marker)
+
     def test_bool(self):
         self.assertFalse(ChainMap())
         self.assertFalse(ChainMap({}, {}))
