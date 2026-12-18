@@ -119,6 +119,29 @@ _PyPegen_insert_memo_direct(Parser *p, int mark, int type)
     return p->tokens[mark]->memo;
 }
 
+// Find a memo entry and move it to the front. Entries are independent by
+// rule type, so changing their list order does not affect parser semantics.
+// Memoized rules are frequently revisited at the same token position; keeping
+// recently used entries at the head reduces the cost of subsequent lookups.
+static Memo *
+find_memo(Token *token, int type)
+{
+    Memo **link = &token->memo;
+    while (*link != NULL) {
+        Memo *memo = *link;
+        if (memo->type == type) {
+            if (link != &token->memo) {
+                *link = memo->next;
+                memo->next = token->memo;
+                token->memo = memo;
+            }
+            return memo;
+        }
+        link = &memo->next;
+    }
+    return NULL;
+}
+
 // Like _PyPegen_insert_memo(), but updates an existing node if found.
 int
 _PyPegen_update_memo(Parser *p, int mark, int type, void *node)
@@ -126,13 +149,12 @@ _PyPegen_update_memo(Parser *p, int mark, int type, void *node)
     Token *token = p->tokens[mark];
     uint64_t memo_bit = 1ULL << (type & 63);
     if (token->memo_mask & memo_bit) {
-        for (Memo *m = token->memo; m != NULL; m = m->next) {
-            if (m->type == type) {
-                // Update existing node.
-                m->node = node;
-                m->mark = p->mark;
-                return 0;
-            }
+        Memo *memo = find_memo(token, type);
+        if (memo != NULL) {
+            // Update existing node.
+            memo->node = node;
+            memo->mark = p->mark;
+            return 0;
         }
     }
     // Insert new node.
@@ -501,24 +523,23 @@ _PyPegen_is_memoized(Parser *p, int type, void *pres)
         return 0;
     }
 
-    for (Memo *m = t->memo; m != NULL; m = m->next) {
-        if (m->type == type) {
+    Memo *memo = find_memo(t, type);
+    if (memo != NULL) {
 #if defined(Py_DEBUG)
-            if (0 <= type && type < NSTATISTICS) {
-                long count = m->mark - p->mark;
-                // A memoized negative result counts for one.
-                if (count <= 0) {
-                    count = 1;
-                }
-                PyMutex_Lock(&_PyRuntime.parser.mutex);
-                memo_statistics[type] += count;
-                PyMutex_Unlock(&_PyRuntime.parser.mutex);
+        if (0 <= type && type < NSTATISTICS) {
+            long count = memo->mark - p->mark;
+            // A memoized negative result counts for one.
+            if (count <= 0) {
+                count = 1;
             }
-#endif
-            p->mark = m->mark;
-            *(void **)(pres) = m->node;
-            return 1;
+            PyMutex_Lock(&_PyRuntime.parser.mutex);
+            memo_statistics[type] += count;
+            PyMutex_Unlock(&_PyRuntime.parser.mutex);
         }
+#endif
+        p->mark = memo->mark;
+        *(void **)(pres) = memo->node;
+        return 1;
     }
     return 0;
 }
