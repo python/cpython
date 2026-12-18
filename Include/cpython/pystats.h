@@ -112,6 +112,8 @@ typedef struct _gc_stats {
 } GCStats;
 
 #ifdef Py_GIL_DISABLED
+#define _Py_STW_HIST_SIZE 64
+
 // stats specific to free-threaded build
 typedef struct _ft_stats {
     // number of times interpreter had to spin or park when trying to acquire a mutex
@@ -120,6 +122,12 @@ typedef struct _ft_stats {
     uint64_t qsbr_polls;
     // number of times stop-the-world mechanism was used
     uint64_t world_stops;
+    // total time the world was stopped, in nanoseconds
+    uint64_t world_stop_total_ns;
+    // duration of the longest single world stop, in nanoseconds
+    uint64_t world_stop_max_ns;
+    // pause durations by inclusive upper bound (2**index nanoseconds)
+    uint64_t world_stop_hist[_Py_STW_HIST_SIZE];
 } FTStats;
 #endif
 
