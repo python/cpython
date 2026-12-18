@@ -825,7 +825,7 @@ static int
 complex_bool(PyObject *op)
 {
     PyComplexObject *v = _PyComplexObject_CAST(op);
-    return !_Py_is_zero(v->cval);
+    return !_Py_c_iszero(v->cval);
 }
 
 static PyObject *
