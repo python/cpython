@@ -1235,16 +1235,12 @@ analyze_block(PySTEntryObject *ste, PyObject *bound, PyObject *free,
      */
     if (ste->ste_type == ClassBlock) {
         /* Pass down known globals */
-        temp = PyNumber_InPlaceOr(newglobal, global);
-        if (!temp)
+        if (PySet_Update(newglobal, global) < 0)
             goto error;
-        Py_DECREF(temp);
         /* Pass down previously bound symbols */
         if (bound) {
-            temp = PyNumber_InPlaceOr(newbound, bound);
-            if (!temp)
+            if (PySet_Update(newbound, bound) < 0)
                 goto error;
-            Py_DECREF(temp);
         }
     }
 
@@ -1268,10 +1264,8 @@ analyze_block(PySTEntryObject *ste, PyObject *bound, PyObject *free,
     if (ste->ste_type != ClassBlock) {
         /* Add function locals to bound set */
         if (ste_uses_fast_locals(ste)) {
-            temp = PyNumber_InPlaceOr(newbound, local);
-            if (!temp)
+            if (PySet_Update(newbound, local) < 0)
                 goto error;
-            Py_DECREF(temp);
         }
         /* Pass down previously bound symbols */
         if (bound) {
@@ -1281,10 +1275,8 @@ analyze_block(PySTEntryObject *ste, PyObject *bound, PyObject *free,
             Py_DECREF(temp);
         }
         /* Pass down known globals */
-        temp = PyNumber_InPlaceOr(newglobal, global);
-        if (!temp)
+        if (PySet_Update(newglobal, global) < 0)
             goto error;
-        Py_DECREF(temp);
     }
     else {
         /* Special-case __class__ and __classdict__ */
@@ -1335,11 +1327,10 @@ analyze_block(PySTEntryObject *ste, PyObject *bound, PyObject *free,
                 goto error;
             }
         }
-        temp = PyNumber_InPlaceOr(newfree, child_free);
+        int update_result = PySet_Update(newfree, child_free);
         Py_DECREF(child_free);
-        if (!temp)
+        if (update_result < 0)
             goto error;
-        Py_DECREF(temp);
     }
 
     /* Complete the classification. */
@@ -1372,10 +1363,8 @@ analyze_block(PySTEntryObject *ste, PyObject *bound, PyObject *free,
     if (!update_symbols(ste->ste_symbols, scopes, bound, newfree,
                         (ste->ste_type == ClassBlock) || ste->ste_can_see_class_scope))
         goto error;
-    temp = PyNumber_InPlaceOr(free, newfree);
-    if (!temp)
+    if (PySet_Update(free, newfree) < 0)
         goto error;
-    Py_DECREF(temp);
     success = 1;
  error:
     Py_XDECREF(scopes);
