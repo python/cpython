@@ -1119,7 +1119,9 @@ class Unparser(NodeVisitor):
             k, p = pair
             if isinstance(k, Constant) and isinstance(k.value, complex):
                 # Parentheses are invalid around mapping pattern keys.
-                self.write(repr(k.value).strip("()").replace("inf", _INFSTR))
+                # Spell out both components so that -0.0 keeps its sign.
+                text = f"{k.value.real!r}{k.value.imag:+}j"
+                self.write(text.replace("inf", _INFSTR))
             else:
                 self.traverse(k)
             self.write(": ")

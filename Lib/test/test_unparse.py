@@ -725,9 +725,13 @@ class UnparseTestCase(ASTTestCase):
         self.check_src_roundtrip(src)
 
     def test_optimized_complex_mapping_keys(self):
-        for key in ("1+2j", "-5j", "1+1e1000j"):
-            src = f"match x:\n    case {{{key}: _}}:\n        pass"
-            self.check_ast_roundtrip(src, optimize=1)
+        for key in ("1+2j", "-5j", "0-5j", "-0j", "0-0j", "1+1e1000j"):
+            with self.subTest(key=key):
+                src = f"match x:\n    case {{{key}: _}}:\n        pass"
+                tree = ast.parse(src, optimize=1)
+                new_tree = ast.parse(ast.unparse(tree), optimize=1)
+                # assertASTEqual doesn't distinguish signed zeros.
+                self.assertEqual(ast.dump(tree), ast.dump(new_tree))
 
 
 class CosmeticTestCase(ASTTestCase):
