@@ -102,6 +102,7 @@ class RunTests:
     randomize: bool
     random_seed: int | str
     parallel_threads: int | None
+    peak_memory_usage: bool
 
     def copy(self, **override) -> 'RunTests':
         state = dataclasses.asdict(self)
