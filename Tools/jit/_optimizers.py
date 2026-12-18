@@ -414,16 +414,12 @@ class Optimizer:
                 predecessors[block.link].add(block)
 
         def update_predecessors(source: _Block, old: _Block, new: _Block) -> None:
-            # A block can have both a target and a fallthrough edge to the same
-            # destination, so retain it if either edge still points there.
-            if source.target is old and not (
-                source.fallthrough and source.link is old
-            ):
+            # The source's target edge is changing from old to new. A block
+            # can also have a fallthrough edge to old, so retain that incoming
+            # predecessor when removing the target edge.
+            if not (source.fallthrough and source.link is old):
                 predecessors[old].discard(source)
-            if source.target is new or (
-                source.fallthrough and source.link is new
-            ):
-                predecessors.setdefault(new, set()).add(source)
+            predecessors.setdefault(new, set()).add(source)
 
         for branch in self._blocks():
             link = branch.link
