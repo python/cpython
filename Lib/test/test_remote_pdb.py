@@ -835,29 +835,6 @@ class PdbClientTestCase(unittest.TestCase):
         )
 
 
-@requires_subprocess()
-class SignalListenerTestCase(unittest.TestCase):
-    def test_interrupt_socket_is_not_half_closed(self):
-        # gh-160683: Run the listener in a subprocess because it registers
-        # an atexit handler to join its thread.
-        with socket.create_server(("127.0.0.1", 0)) as listener:
-            listener.settimeout(SHORT_TIMEOUT)
-            code = textwrap.dedent(f"""
-                import sys
-                from pdb import _PdbServer
-
-                _PdbServer._start_signal_listener({listener.getsockname()})
-                sys.stdin.read()
-            """)
-            with subprocess.Popen(
-                [sys.executable, "-c", code], stdin=subprocess.PIPE
-            ) as process:
-                with closing(listener.accept()[0]) as conn:
-                    conn.settimeout(1.0)
-                    with self.assertRaises(TimeoutError):
-                        conn.recv(1024)
-
-
 class RemotePdbTestCase(unittest.TestCase):
     """Tests for the _PdbServer class."""
 
@@ -1271,6 +1248,27 @@ class PdbConnectTestCase(unittest.TestCase):
 
             self.assertIn("Function returned: 42", stdout)
             self.assertEqual(process.returncode, 0)
+
+    def test_interrupt_socket_is_not_half_closed(self):
+        # gh-160683: Run the listener in a subprocess because it registers
+        # an atexit handler to join its thread.
+        script = textwrap.dedent(f"""
+            import sys
+            from pdb import _PdbServer
+
+            _PdbServer._start_signal_listener({self.server_sock.getsockname()})
+            sys.stdin.read()
+            """)
+        self._create_script(script=script)
+        self.server_sock.settimeout(SHORT_TIMEOUT)
+        with subprocess.Popen(
+            [sys.executable, self.script_path], stdin=subprocess.PIPE
+        ):
+            conn, _ = self.server_sock.accept()
+            with conn:
+                conn.settimeout(1.0)
+                with self.assertRaises(TimeoutError):
+                    conn.recv(1)
 
     def test_keyboard_interrupt(self):
         """Test that sending keyboard interrupt breaks into pdb."""
