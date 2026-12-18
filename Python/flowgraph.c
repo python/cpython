@@ -2871,34 +2871,42 @@ typedef struct {
 } ref_stack;
 
 static int
+ref_stack_grow(ref_stack *stack)
+{
+    if (stack->capacity > PY_SSIZE_T_MAX / 2 ||
+        (size_t)stack->capacity * 2 > SIZE_MAX / sizeof(ref))
+    {
+        PyErr_NoMemory();
+        return -1;
+    }
+    Py_ssize_t new_cap = Py_MAX(REF_STACK_INLINE_CAPACITY,
+                                stack->capacity * 2);
+    ref *refs = PyMem_Malloc((size_t)new_cap * sizeof(*refs));
+    if (refs == NULL) {
+        PyErr_NoMemory();
+        return -1;
+    }
+    memcpy(refs, stack->refs, (size_t)stack->size * sizeof(*refs));
+    if (stack->refs != stack->inline_refs) {
+        PyMem_Free(stack->refs);
+    }
+    stack->refs = refs;
+    stack->capacity = new_cap;
+    return 0;
+}
+
+/* Keep the common push path in the caller's instruction-processing loop. */
+static inline int
 ref_stack_push(ref_stack *stack, ref r)
 {
-    if (stack->size == stack->capacity) {
-        if (stack->capacity > PY_SSIZE_T_MAX / 2 ||
-            (size_t)stack->capacity * 2 > SIZE_MAX / sizeof(ref))
-        {
-            PyErr_NoMemory();
-            return -1;
-        }
-        Py_ssize_t new_cap = Py_MAX(REF_STACK_INLINE_CAPACITY,
-                                    stack->capacity * 2);
-        ref *refs = PyMem_Malloc((size_t)new_cap * sizeof(*refs));
-        if (refs == NULL) {
-            PyErr_NoMemory();
-            return -1;
-        }
-        memcpy(refs, stack->refs, (size_t)stack->size * sizeof(*refs));
-        if (stack->refs != stack->inline_refs) {
-            PyMem_Free(stack->refs);
-        }
-        stack->refs = refs;
-        stack->capacity = new_cap;
+    if (stack->size == stack->capacity && ref_stack_grow(stack) < 0) {
+        return -1;
     }
     stack->refs[stack->size++] = r;
     return 0;
 }
 
-static ref
+static inline ref
 ref_stack_pop(ref_stack *stack)
 {
     assert(stack->size > 0);
@@ -2907,7 +2915,7 @@ ref_stack_pop(ref_stack *stack)
     return r;
 }
 
-static void
+static inline void
 ref_stack_swap_top(ref_stack *stack, Py_ssize_t off)
 {
     Py_ssize_t idx = stack->size - off;
@@ -2917,14 +2925,14 @@ ref_stack_swap_top(ref_stack *stack, Py_ssize_t off)
     stack->refs[stack->size - 1] = tmp;
 }
 
-static ref
+static inline ref
 ref_stack_at(ref_stack *stack, Py_ssize_t idx)
 {
     assert(idx >= 0 && idx < stack->size);
     return stack->refs[idx];
 }
 
-static void
+static inline void
 ref_stack_clear(ref_stack *stack)
 {
     stack->size = 0;
@@ -2954,7 +2962,7 @@ static void
 kill_local(uint8_t *instr_flags, ref_stack *refs, int local)
 {
     for (Py_ssize_t i = 0; i < refs->size; i++) {
-        ref r = ref_stack_at(refs, i);
+        ref r = refs->refs[i];
         if (r.local == local) {
             assert(r.instr >= 0);
             instr_flags[r.instr] |= SUPPORT_KILLED;
