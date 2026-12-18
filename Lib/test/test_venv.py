@@ -680,6 +680,23 @@ class BasicTest(BaseTest):
         self.assertEqual(lines[0], b'ACTIVE_PROMPT:(venv) base) $G')
         self.assertEqual(lines[1], b'FINAL_PROMPT:base) $G')
 
+    @requireVenvCreate
+    @unittest.skipUnless(os.name == 'nt', 'only relevant on Windows')
+    def test_detached_process_has_no_console(self):
+        # gh-85785: The launcher must not let the base interpreter
+        # allocate a new console if it was started without a console.
+        rmtree(self.env_dir)
+        builder = venv.EnvBuilder(clear=True)
+        builder.create(self.env_dir)
+        envpy = os.path.join(self.env_dir, self.bindir, self.exe)
+        code = ('import ctypes; '
+                'print(ctypes.windll.kernel32.GetConsoleWindow())')
+        p = subprocess.run([envpy, '-c', code],
+                           capture_output=True, text=True,
+                           creationflags=subprocess.DETACHED_PROCESS)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(p.stdout.strip(), '0')
+
     @unittest.skipUnless(os.name == 'nt' and can_symlink(),
                          'symlinks on Windows')
     def test_failed_symlink(self):
