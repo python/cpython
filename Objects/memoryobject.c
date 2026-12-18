@@ -481,32 +481,6 @@ copy_single(PyMemoryViewObject *self, const Py_buffer *dest, const Py_buffer *sr
     return 0;
 }
 
-/* Initialize strides for a C-contiguous array. */
-static inline void
-init_strides_from_shape(Py_buffer *view)
-{
-    Py_ssize_t i;
-
-    assert(view->ndim > 0);
-
-    view->strides[view->ndim-1] = view->itemsize;
-    for (i = view->ndim-2; i >= 0; i--)
-        view->strides[i] = view->strides[i+1] * view->shape[i+1];
-}
-
-/* Initialize strides for a Fortran-contiguous array. */
-static inline void
-init_fortran_strides_from_shape(Py_buffer *view)
-{
-    Py_ssize_t i;
-
-    assert(view->ndim > 0);
-
-    view->strides[0] = view->itemsize;
-    for (i = 1; i < view->ndim; i++)
-        view->strides[i] = view->strides[i-1] * view->shape[i-1];
-}
-
 /* Compute the half-open byte range [lo, hi) spanned by a non-empty view
    without suboffsets. Every element in the view lies within [lo, hi). */
 static void
@@ -547,53 +521,41 @@ buffers_overlap(const Py_buffer *dest, const Py_buffer *src)
     return dest_lo < src_hi && src_lo < dest_hi;
 }
 
+static inline void
+init_strides_from_shape(Py_buffer *view);
+
 /* Copy src to dest when the two multi-dimensional buffers may overlap.
    Both buffers must be non-empty and have equivalent structure with ndim > 1. */
 static int
 copy_overlapping_buffer(const Py_buffer *dest, const Py_buffer *src)
 {
-    Py_ssize_t nbytes = dest->itemsize;
-    for (Py_ssize_t i = 0; i < dest->ndim; i++) {
-        Py_ssize_t dim = dest->shape[i];
-        assert(dim > 0);
-        if (nbytes > PY_SSIZE_T_MAX / dim) {
-            PyErr_NoMemory();
-            return -1;
-        }
-        nbytes *= dim;
-    }
-
-    if (dest->len == nbytes && src->len == nbytes &&
-        ((PyBuffer_IsContiguous(dest, 'C') &&
-          PyBuffer_IsContiguous(src, 'C')) ||
-         (PyBuffer_IsContiguous(dest, 'F') &&
-          PyBuffer_IsContiguous(src, 'F')))) {
+    if ((PyBuffer_IsContiguous(dest, 'C') &&
+         PyBuffer_IsContiguous(src, 'C')) ||
+        (PyBuffer_IsContiguous(dest, 'F') &&
+         PyBuffer_IsContiguous(src, 'F'))) {
         if (dest->buf != src->buf) {
-            memmove(dest->buf, src->buf, (size_t)nbytes);
+            memmove(dest->buf, src->buf, dest->len);
         }
         return 0;
     }
 
-    char *tmp = PyMem_Malloc((size_t)nbytes);
+    char *tmp = PyMem_Malloc(dest->len);
     if (tmp == NULL) {
         PyErr_NoMemory();
         return -1;
     }
 
-    Py_ssize_t stack_strides[PyBUF_MAX_NDIM];
-    Py_ssize_t *tmp_strides = stack_strides;
-    if (dest->ndim > PyBUF_MAX_NDIM) {
-        tmp_strides = PyMem_Malloc((size_t)dest->ndim * sizeof(*tmp_strides));
-        if (tmp_strides == NULL) {
-            PyMem_Free(tmp);
-            PyErr_NoMemory();
-            return -1;
-        }
+    /* Not a stack array: PyBuffer_ToContiguous() gets here for exporters
+       with suboffsets, and their ndim can exceed PyBUF_MAX_NDIM. */
+    Py_ssize_t *tmp_strides = PyMem_Malloc(dest->ndim * (sizeof *tmp_strides));
+    if (tmp_strides == NULL) {
+        PyMem_Free(tmp);
+        PyErr_NoMemory();
+        return -1;
     }
 
     Py_buffer tmp_view = *dest;
     tmp_view.buf = tmp;
-    tmp_view.len = nbytes;
     tmp_view.strides = tmp_strides;
     tmp_view.suboffsets = NULL;
     init_strides_from_shape(&tmp_view);
@@ -602,11 +564,9 @@ copy_overlapping_buffer(const Py_buffer *dest, const Py_buffer *src)
     int need_out = !last_dim_is_contiguous(dest, &tmp_view);
     char *mem = NULL;
     if (need_in || need_out) {
-        mem = PyMem_Malloc((size_t)(dest->shape[dest->ndim - 1] * dest->itemsize));
+        mem = PyMem_Malloc(dest->shape[dest->ndim-1] * dest->itemsize);
         if (mem == NULL) {
-            if (tmp_strides != stack_strides) {
-                PyMem_Free(tmp_strides);
-            }
+            PyMem_Free(tmp_strides);
             PyMem_Free(tmp);
             PyErr_NoMemory();
             return -1;
@@ -625,9 +585,7 @@ copy_overlapping_buffer(const Py_buffer *dest, const Py_buffer *src)
     if (mem != NULL) {
         PyMem_Free(mem);
     }
-    if (tmp_strides != stack_strides) {
-        PyMem_Free(tmp_strides);
-    }
+    PyMem_Free(tmp_strides);
     PyMem_Free(tmp);
     return 0;
 }
@@ -645,18 +603,8 @@ copy_buffer(const Py_buffer *dest, const Py_buffer *src)
     if (!equiv_structure(dest, src))
         return -1;
 
-    if (dest->ndim > 1) {
-        if (dest->itemsize == 0) {
-            return 0;
-        }
-        for (Py_ssize_t i = 0; i < dest->ndim; i++) {
-            if (dest->shape[i] == 0) {
-                return 0;
-            }
-        }
-        if (buffers_overlap(dest, src)) {
-            return copy_overlapping_buffer(dest, src);
-        }
+    if (dest->ndim > 1 && dest->len > 0 && buffers_overlap(dest, src)) {
+        return copy_overlapping_buffer(dest, src);
     }
 
     if (!last_dim_is_contiguous(dest, src)) {
@@ -676,6 +624,32 @@ copy_buffer(const Py_buffer *dest, const Py_buffer *src)
         PyMem_Free(mem);
 
     return 0;
+}
+
+/* Initialize strides for a C-contiguous array. */
+static inline void
+init_strides_from_shape(Py_buffer *view)
+{
+    Py_ssize_t i;
+
+    assert(view->ndim > 0);
+
+    view->strides[view->ndim-1] = view->itemsize;
+    for (i = view->ndim-2; i >= 0; i--)
+        view->strides[i] = view->strides[i+1] * view->shape[i+1];
+}
+
+/* Initialize strides for a Fortran-contiguous array. */
+static inline void
+init_fortran_strides_from_shape(Py_buffer *view)
+{
+    Py_ssize_t i;
+
+    assert(view->ndim > 0);
+
+    view->strides[0] = view->itemsize;
+    for (i = 1; i < view->ndim; i++)
+        view->strides[i] = view->strides[i-1] * view->shape[i-1];
 }
 
 /* Copy src to a contiguous representation. order is one of 'C', 'F' (Fortran)

@@ -1023,6 +1023,46 @@ class MultidimTest(unittest.TestCase):
         self.assertEqual(m.tolist(),
                          [[0, 1, 2, 3], [4, 5, 6, 7], [8, 9, 10, 11]])
 
+    def test_assign_overlapping_1d_subview(self):
+        # 1-D sub-views of a multi-dimensional view
+        m = self.grid()
+        m[0, 1:] = m[0, :-1]
+        self.assertEqual(m.tolist(),
+                         [[0, 0, 1, 2], [4, 5, 6, 7], [8, 9, 10, 11]])
+
+        m = self.grid()
+        m[0, :-1] = m[0, 1:]
+        self.assertEqual(m.tolist(),
+                         [[1, 2, 3, 3], [4, 5, 6, 7], [8, 9, 10, 11]])
+
+        m = self.grid()
+        m[1:, 0] = m[:-1, 0]
+        self.assertEqual(m.tolist(),
+                         [[0, 1, 2, 3], [0, 5, 6, 7], [4, 9, 10, 11]])
+
+        m = self.grid()
+        m[:, 0] = m[::-1, 0]
+        self.assertEqual(m.tolist(),
+                         [[8, 1, 2, 3], [4, 5, 6, 7], [0, 9, 10, 11]])
+
+    def test_assign_overlapping_distinct_views(self):
+        # Two memoryviews over the same buffer whose ranges are offset by one
+        # byte.  With Fortran order, copying the elements in either index
+        # order, forward or backward, overwrites some before they are read.
+        orders = [('F', 'F'), ('C', 'C'), ('C', 'F'), ('F', 'C')]
+        for dest_order, src_order in orders:
+            for dest_start, src_start in (0, 1), (1, 0):
+                with self.subTest(dest_order=dest_order, src_order=src_order,
+                                  dest_start=dest_start, src_start=src_start):
+                    buf = bytearray(range(5))
+                    dest = memoryview(buf)[dest_start:dest_start + 4].cast(
+                        'B', shape=[2, 2], order=dest_order)
+                    src = memoryview(buf)[src_start:src_start + 4].cast(
+                        'B', shape=[2, 2], order=src_order)
+                    expected = src.tolist()
+                    dest[:] = src
+                    self.assertEqual(dest.tolist(), expected)
+
     def test_assign_shape_mismatch(self):
         m = self.grid()
         self.assertRaises(ValueError, m.__setitem__, 0, bytes([1, 2]))
