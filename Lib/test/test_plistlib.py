@@ -912,6 +912,10 @@ class TestPlistlib(unittest.TestCase):
         value = plistlib.loads(pl)
         self.assertEqual(value, -16)
 
+        pl = b"<plist><integer>+0x10</integer></plist>"
+        value = plistlib.loads(pl)
+        self.assertEqual(value, 16)
+
         pl = b"<plist><integer>0xFFFFFFFFFFFFFFFF</integer></plist>"
         value = plistlib.loads(pl)
         self.assertEqual(value, 0xFFFFFFFFFFFFFFFF)

@@ -285,10 +285,9 @@ class _PlistParser:
         raw = self.get_data()
         negative = raw[:1] == '-'
         digits = raw[1:] if raw[:1] in ('+', '-') else raw
-        if digits[:2].lower() == '0x':
+        if digits.startswith(('0x', '0X')):
             value = int(digits, 16)
             self.add_object(-value if negative else value)
-
         else:
             self.add_object(int(raw))
 
