@@ -74,7 +74,8 @@ static Py_ssize_t
 _get_flattened_seq_size(asdl_seq *seqs)
 {
     Py_ssize_t size = 0;
-    for (Py_ssize_t i = 0, l = asdl_seq_LEN(seqs); i < l; i++) {
+    Py_ssize_t nseqs = asdl_seq_LEN(seqs);
+    for (Py_ssize_t i = 0; i < nseqs; i++) {
         asdl_seq *inner_seq = asdl_seq_GET_UNTYPED(seqs, i);
         size += asdl_seq_LEN(inner_seq);
     }
