@@ -126,15 +126,21 @@ _PyPegen_insert_memo_direct(Parser *p, int mark, int type)
 static Memo *
 find_memo(Token *token, int type)
 {
+    // The most recently used rule is kept at the head. Check it directly so
+    // repeated lookups at the same token avoid setting up and advancing a
+    // pointer-to-pointer traversal.
+    Memo *head = token->memo;
+    if (head != NULL && head->type == type) {
+        return head;
+    }
+
     Memo **link = &token->memo;
     while (*link != NULL) {
         Memo *memo = *link;
         if (memo->type == type) {
-            if (link != &token->memo) {
-                *link = memo->next;
-                memo->next = token->memo;
-                token->memo = memo;
-            }
+            *link = memo->next;
+            memo->next = head;
+            token->memo = memo;
             return memo;
         }
         link = &memo->next;
