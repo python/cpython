@@ -879,10 +879,10 @@ class ErrorHandlingTests(LazyImportTestCase):
     def test_non_package_lazily_imported(self):
         """Accessing a nonexistent lazy name via parent attr raises ModuleNotFoundError."""
         code = textwrap.dedent("""
-            lazy import math.pi
+            lazy import cmath.pi
 
             try:
-                _ = math.pi
+                _ = cmath.pi
             except ModuleNotFoundError:
                 pass
             else:
@@ -894,7 +894,7 @@ class ErrorHandlingTests(LazyImportTestCase):
         """A dotted lazy import as raises when the name is not a module."""
         # gh-157757: the eager statement raises, so the lazy one raises too.
         code = textwrap.dedent("""
-            lazy import math.pi as pi
+            lazy import cmath.pi as pi
 
             try:
                 pi

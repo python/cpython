@@ -110,7 +110,7 @@ Programmatic interface
    .. versionchanged:: 3.2
       Added the *annotate* parameter.
 
-   .. versionchanged:: next
+   .. versionchanged:: 3.16
       Added the *check_frames* parameter.
 
 .. function:: genops(pickle, *, check_frames=False)
@@ -123,7 +123,7 @@ Programmatic interface
 
    The *check_frames* argument has the same meaning as in :func:`dis`.
 
-   .. versionchanged:: next
+   .. versionchanged:: 3.16
       Added the *check_frames* parameter.
 
 .. function:: optimize(picklestring)

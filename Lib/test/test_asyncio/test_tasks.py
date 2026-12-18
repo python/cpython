@@ -2857,6 +2857,27 @@ class BaseTaskTests:
 
         self.loop.run_until_complete(coro())
 
+    def test_add_done_callback_context_none(self):
+        # context=None must capture the caller's context at registration time,
+        # not the task's own context in which it completes.
+        cvar = contextvars.ContextVar('cvar', default='unset')
+        seen = []
+
+        async def coro():
+            cvar.set('inside-task')
+
+        task = self.new_task(self.loop, coro())
+
+        def add_callback():
+            cvar.set('at-add-time')
+            task.add_done_callback(lambda _: seen.append(cvar.get()),
+                                   context=None)
+
+        contextvars.copy_context().run(add_callback)
+        self.loop.run_until_complete(task)
+
+        self.assertEqual(seen, ['at-add-time'])
+
     def test_context_1(self):
         cvar = contextvars.ContextVar('cvar', default='nope')
 
