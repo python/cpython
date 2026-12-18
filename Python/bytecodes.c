@@ -1741,6 +1741,7 @@ dummy_func(
             unused/1 +
             _RECORD_3OS_GEN_FUNC +
             _CHECK_PEP_523 +
+            _CHECK_RECURSION_REMAINING +
             _SEND_GEN_FRAME +
             _PUSH_FRAME;
 
@@ -4119,6 +4120,7 @@ dummy_func(
             _RECORD_NOS_GEN_FUNC +
             unused/1 +
             _CHECK_PEP_523 +
+            _CHECK_RECURSION_REMAINING +
             _FOR_ITER_GEN_FRAME +
             _PUSH_FRAME;
 
