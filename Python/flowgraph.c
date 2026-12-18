@@ -231,13 +231,29 @@ basicblock_add_jump(basicblock *b, int opcode, basicblock *target, location loc,
 static inline int
 basicblock_append_instructions(basicblock *to, basicblock *from)
 {
-    for (int i = 0; i < from->b_iused; i++) {
-        int n = basicblock_next_instr(to);
-        if (n < 0) {
-            return ERROR;
-        }
-        to->b_instr[n] = from->b_instr[i];
+    int count = from->b_iused;
+    if (count == 0) {
+        return SUCCESS;
     }
+    if (count > INT_MAX - to->b_iused) {
+        PyErr_NoMemory();
+        return ERROR;
+    }
+
+    int new_size = to->b_iused + count;
+    _Py_c_array_t array = {
+        .array = (void *)to->b_instr,
+        .allocated_entries = to->b_ialloc,
+        .item_size = sizeof(cfg_instr),
+        .initial_num_entries = DEFAULT_BLOCK_SIZE,
+    };
+    RETURN_IF_ERROR(_Py_CArray_EnsureCapacity(&array, new_size - 1));
+
+    to->b_instr = array.array;
+    to->b_ialloc = array.allocated_entries;
+    memcpy(&to->b_instr[to->b_iused], from->b_instr,
+           (size_t)count * sizeof(cfg_instr));
+    to->b_iused = new_size;
     return SUCCESS;
 }
 
