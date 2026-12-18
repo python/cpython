@@ -1268,11 +1268,8 @@ analyze_block(PySTEntryObject *ste, PyObject *bound, PyObject *free,
                 goto error;
         }
         /* Pass down previously bound symbols */
-        if (bound) {
-            temp = PyNumber_InPlaceOr(newbound, bound);
-            if (!temp)
-                goto error;
-            Py_DECREF(temp);
+        if (bound && PySet_Update(newbound, bound) < 0) {
+            goto error;
         }
         /* Pass down known globals */
         if (PySet_Update(newglobal, global) < 0)
