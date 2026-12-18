@@ -601,7 +601,7 @@ class RunWorkers:
         if not pgo:
             running = get_running(self.workers)
             if running:
-                text += f' -- {running}'
+                text += f'\n  {running}'
         self.display_progress(self.test_index, text)
 
     def _process_result(self, item: QueueOutput) -> TestResult:

@@ -3358,6 +3358,7 @@ class POSIXProcessTestCase(BaseTestCase):
                         ZERO_RETURN_CMD,
                         close_fds=False, pass_fds=(fd, )))
             self.assertIn('overriding close_fds', str(context.warning))
+            self.assertEqual(context.filename, __file__)
 
     def test_pass_fds_inheritable(self):
         script = support.findfile("fd_status.py", subdir="subprocessdata")
@@ -4098,8 +4099,7 @@ class Win32ProcessTestCase(BaseTestCase):
         self.assertIn(b"OSError", stderr)
 
         # Check for a warning due to using handle_list and close_fds=False
-        with warnings_helper.check_warnings((".*overriding close_fds",
-                                             RuntimeWarning)):
+        with self.assertWarns(RuntimeWarning) as cm:
             startupinfo = subprocess.STARTUPINFO()
             startupinfo.lpAttributeList = {"handle_list": handles[:]}
             p = subprocess.Popen([sys.executable, "-c",
@@ -4108,6 +4108,8 @@ class Win32ProcessTestCase(BaseTestCase):
                                  startupinfo=startupinfo, close_fds=False)
             stdout, stderr = p.communicate()
             self.assertEqual(p.returncode, 0)
+        self.assertIn('overriding close_fds', str(cm.warning))
+        self.assertEqual(cm.filename, __file__)
 
     def test_empty_attribute_list(self):
         startupinfo = subprocess.STARTUPINFO()
@@ -4146,6 +4148,21 @@ class Win32ProcessTestCase(BaseTestCase):
             self.assertIn(b"physalis", p.stdout.read())
             p.communicate()
             self.assertEqual(p.returncode, 0)
+
+    def test_shell_comspec_with_spaces(self):
+        # gh-101718: the path of the shell must be quoted in its command line.
+        cmd = os.path.join(os.environ['SystemRoot'], 'System32', 'cmd.exe')
+        with tempfile.TemporaryDirectory(prefix='dir with spaces ') as tmpdir:
+            comspec = os.path.join(tmpdir, 'cmd.exe')
+            shutil.copy(cmd, comspec)
+            for value in comspec, f'"{comspec}"':
+                with self.subTest(comspec=value):
+                    with os_helper.EnvironmentVarGuard() as env:
+                        env['ComSpec'] = value
+                        out = subprocess.check_output('echo %CMDCMDLINE%',
+                                                      shell=True)
+                    self.assertStartsWith(out.strip(),
+                                          os.fsencode(f'"{comspec}" /c'))
 
     def test_shell_encodings(self):
         # Run command through the shell (string)
@@ -4307,8 +4324,10 @@ class MiscTests(unittest.TestCase):
         try:
             dir = tempfile.mkdtemp()
             name = os.path.join(dir, "foo")
+            # The error message can be localized and not decodable
+            # with the encoding used by getstatusoutput().
             status, output = subprocess.getstatusoutput(
-                ("type " if mswindows else "cat ") + name)
+                ("type " if mswindows else "cat ") + name, errors="replace")
             self.assertNotEqual(status, 0)
         finally:
             if dir is not None:
