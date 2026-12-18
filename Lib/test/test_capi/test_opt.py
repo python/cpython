@@ -5228,7 +5228,9 @@ class TestUopsOptimization(unittest.TestCase):
                 if should_invalidate[0]:
                     should_invalidate[0] = False
                     observed_lasti.append(sys._getframe(1).f_lasti)
-                    _testinternalcapi.invalidate_executors(testfunc.__code__)
+                    _testinternalcapi.invalidate_executors(
+                        testfunc.__code__
+                    )
 
         def testfunc(n):
             for _ in range(n):
