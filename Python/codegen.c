@@ -1043,7 +1043,8 @@ codegen_decorators(compiler *c, asdl_expr_seq* decos)
         return SUCCESS;
     }
 
-    for (Py_ssize_t i = 0; i < asdl_seq_LEN(decos); i++) {
+    Py_ssize_t ndecos = asdl_seq_LEN(decos);
+    for (Py_ssize_t i = 0; i < ndecos; i++) {
         VISIT(c, expr, (expr_ty)asdl_seq_GET(decos, i));
     }
     return SUCCESS;
