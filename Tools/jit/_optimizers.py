@@ -381,13 +381,26 @@ class Optimizer:
         end.link, continuation.link = continuation, end.link
 
     def _mark_hot_blocks(self) -> None:
-        # Start with the last block, and perform a DFS to find all blocks that
-        # can eventually reach it:
-        todo = list(self._blocks())[-1:]
+        # Build the reverse control-flow graph once. Scanning every block for
+        # each predecessor lookup makes this analysis quadratic in the number
+        # of blocks, even though each block has at most two outgoing edges.
+        blocks = list(self._blocks())
+        predecessors: dict[_Block, list[_Block]] = {block: [] for block in blocks}
+        for block in blocks:
+            if block.target is not None:
+                predecessors[block.target].append(block)
+            if block.fallthrough and block.link is not None:
+                predecessors[block.link].append(block)
+
+        # Start with the last block, and perform a reverse DFS to find all
+        # blocks that can eventually reach it:
+        todo = blocks[-1:]
         while todo:
             block = todo.pop()
+            if block.hot:
+                continue
             block.hot = True
-            todo.extend(pre for pre in self._predecessors(block) if not pre.hot)
+            todo.extend(pre for pre in predecessors[block] if not pre.hot)
 
     def _invert_hot_branches(self) -> None:
         for branch in self._blocks():
