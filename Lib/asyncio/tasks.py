@@ -787,12 +787,6 @@ class _GatheringFuture(futures.Future):
         self._children = children
         self._cancel_requested = False
 
-    def cancelled(self):
-        # we assume to never raise for exception() because
-        # done() ensures !_PENDING and _CANCELLED cannot be set
-        # on _GatheringFuture.
-        return self.done() and isinstance(self.exception(), exceptions.CancelledError)
-
     def cancel(self, msg=None):
         if self.done():
             return False
@@ -805,7 +799,13 @@ class _GatheringFuture(futures.Future):
             # propagate the cancellation request regardless of
             # *return_exceptions* argument.  See issue 32684.
             self._cancel_requested = True
+            self._cancel_request_msg = msg
         return ret
+
+
+def _cancel_gathering_future(outer):
+    # Bypass the _GatheringFuture.cancel() override and really cancel.
+    super(_GatheringFuture, outer).cancel(msg=outer._cancel_request_msg)
 
 
 def _discard_awaited_by(children, waiter):
@@ -868,10 +868,12 @@ def gather(*coros_or_futures, return_exceptions=False):
                 # Check if 'fut' is cancelled first, as
                 # 'fut.exception()' will *raise* a CancelledError
                 # instead of returning it.
-                exc = fut._make_cancelled_error()
                 # gh-157213: children outliving gather() must lose the edge
                 _discard_awaited_by(children, outer)
-                outer.set_exception(exc)
+                if outer._cancel_requested:
+                    _cancel_gathering_future(outer)
+                else:
+                    outer.set_exception(fut._make_cancelled_error())
                 return
             else:
                 exc = fut.exception()
@@ -906,8 +908,7 @@ def gather(*coros_or_futures, return_exceptions=False):
                 # If gather is being cancelled we must propagate the
                 # cancellation regardless of *return_exceptions* argument.
                 # See issue 32684.
-                exc = fut._make_cancelled_error()
-                outer.set_exception(exc)
+                _cancel_gathering_future(outer)
             else:
                 outer.set_result(results)
 

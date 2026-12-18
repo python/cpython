@@ -2486,7 +2486,7 @@ class BaseTaskTests:
         parent.cancel()
         # This should cancel inner1 and inner2 but bot child1 and child2.
         test_utils.run_briefly(self.loop)
-        self.assertIsInstance(parent.exception(), asyncio.CancelledError)
+        self.assertTrue(parent.cancelled())
         self.assertTrue(inner1.cancelled())
         self.assertTrue(inner2.cancelled())
         child1.set_result(1)
@@ -3863,7 +3863,7 @@ class FutureGatherTests(GatherTestsBase, test_utils.TestCase):
         self._run_loop(self.one_loop)
         self.assertTrue(fut.done())
         cb.assert_called_once_with(fut)
-        self.assertTrue(fut.cancelled())
+        self.assertFalse(fut.cancelled())
         self.assertIsInstance(fut.exception(), asyncio.CancelledError)
         # Does nothing
         c.set_result(3)
@@ -3894,79 +3894,52 @@ class FutureGatherTests(GatherTestsBase, test_utils.TestCase):
         self.assertEqual(res, [1, zde, None, 3, None, rte])
         cb.assert_called_once_with(fut)
 
-    def test_gather_is_cancelled_when_gather_cancelled_directly(self):
-        for re in [True, False]:
-            with self.subTest(return_exceptions=re):
+    def test_cancel_marks_gather_cancelled(self):
+        # gh-85071: a cancelled gather() is cancelled(), not finished
+        # with a CancelledError set.
+        for return_exceptions in (False, True):
+            with self.subTest(return_exceptions=return_exceptions):
+                a, b = [self.one_loop.create_future() for i in range(2)]
+                fut = asyncio.gather(a, b, return_exceptions=return_exceptions)
+                a.set_result(1)
+                self._run_loop(self.one_loop)
+                self.assertTrue(fut.cancel('my message'))
+                self.assertFalse(fut.cancelled())
+                self._run_loop(self.one_loop)
+                self.assertTrue(b.cancelled())
+                self.assertTrue(fut.cancelled())
+                with self.assertRaises(asyncio.CancelledError) as cm:
+                    fut.exception()
+                self.assertEqual(cm.exception.args, ('my message',))
+                with self.assertRaises(asyncio.CancelledError) as cm:
+                    fut.result()
+                self.assertEqual(cm.exception.args, ('my message',))
 
-                # thread state and cleanup
-                asyncio.set_event_loop(self.one_loop)
-                self.addCleanup(asyncio.set_event_loop, None)
+    def test_cancel_nested_gather_keeps_message(self):
+        for return_exceptions in (False, True):
+            with self.subTest(return_exceptions=return_exceptions):
+                a = self.one_loop.create_future()
+                inner = asyncio.gather(a)
+                fut = asyncio.gather(inner, return_exceptions=return_exceptions)
+                self.assertTrue(fut.cancel('my message'))
+                self._run_loop(self.one_loop)
+                self.assertTrue(inner.cancelled())
+                self.assertTrue(fut.cancelled())
+                with self.assertRaises(asyncio.CancelledError) as cm:
+                    fut.result()
+                self.assertEqual(cm.exception.args, ('my message',))
 
-                # setup gather
-                child = asyncio.sleep(1, result=1)
-                gather_ = asyncio.gather(child, return_exceptions=re)
-                self.assertTrue(gather_.cancel())
-
-                # run and assert
-                self.assertFalse(gather_.cancelled())
-                with self.assertRaises(asyncio.CancelledError):
-                    self.one_loop.run_until_complete(gather_)
-                self.assertTrue(gather_.cancelled())
-
-    def test_gather_is_cancelled_when_child_cancelled_externally_and_return_exceptions_false(self):
-
-        # thread state and cleanup
-        asyncio.set_event_loop(self.one_loop)
-        self.addCleanup(asyncio.set_event_loop, None)
-
-        # setup gather
-        child = asyncio.ensure_future(asyncio.sleep(1, result=1))
-        gather_ = asyncio.gather(child, return_exceptions=False)
-        self.assertTrue(child.cancel())
-
-        # run and assert
-        self.assertFalse(gather_.cancelled())
-        with self.assertRaises(asyncio.CancelledError):
-            self.one_loop.run_until_complete(gather_)
-        self.assertTrue(gather_.cancelled())
-
-    def test_gather_is_not_cancelled_when_child_cancelled_externally_and_return_exceptions_true(self):
-
-        # thread state and cleanup
-        asyncio.set_event_loop(self.one_loop)
-        self.addCleanup(asyncio.set_event_loop, None)
-
-        # setup gather
-        child = asyncio.ensure_future(asyncio.sleep(1, result=1))
-        gather_ = asyncio.gather(child, return_exceptions=True)
-        self.assertTrue(child.cancel())
-
-        # run and assert
-        self.assertFalse(gather_.cancelled())
-        result = self.one_loop.run_until_complete(gather_)
-        self.assertEqual(len(result), 1)
-        self.assertTrue(isinstance(result[0], asyncio.CancelledError))
-        self.assertFalse(gather_.cancelled())
-
-    def test_gather_is_cancelled_is_false_when_gather_child_succeeds(self):
-        for re in [True, False]:
-            with self.subTest(return_exceptions=re):
-
-                # thread state and cleanup
-                asyncio.set_event_loop(self.one_loop)
-                self.addCleanup(asyncio.set_event_loop, None)
-
-                # setup gather
-                child = self.one_loop.create_future()
-                child.set_result(1)
-                gather_ = asyncio.gather(child, return_exceptions=re)
-                self.assertFalse(gather_.cancel())  # children already done
-
-                # run and assert
-                self.assertFalse(gather_.cancelled())
-                result = self.one_loop.run_until_complete(gather_)
-                self.assertEqual(result, [1])
-                self.assertFalse(gather_.cancelled())
+    def test_cancelled_gather_does_not_log_unretrieved_exception(self):
+        handler = mock.Mock()
+        self.one_loop.set_exception_handler(handler)
+        a = self.one_loop.create_future()
+        fut = asyncio.gather(a)
+        fut.cancel()
+        self._run_loop(self.one_loop)
+        self.assertTrue(fut.cancelled())
+        del fut
+        support.gc_collect()
+        handler.assert_not_called()
 
 
 class CoroutineGatherTests(GatherTestsBase, test_utils.TestCase):
