@@ -4068,6 +4068,21 @@ class Win32ProcessTestCase(BaseTestCase):
         with p:
             self.assertIn(b"physalis", p.stdout.read())
 
+    def test_shell_comspec_with_spaces(self):
+        # gh-101718: the path of the shell must be quoted in its command line.
+        cmd = os.path.join(os.environ['SystemRoot'], 'System32', 'cmd.exe')
+        with tempfile.TemporaryDirectory(prefix='dir with spaces ') as tmpdir:
+            comspec = os.path.join(tmpdir, 'cmd.exe')
+            shutil.copy(cmd, comspec)
+            for value in comspec, f'"{comspec}"':
+                with self.subTest(comspec=value):
+                    with os_helper.EnvironmentVarGuard() as env:
+                        env['ComSpec'] = value
+                        out = subprocess.check_output('echo %CMDCMDLINE%',
+                                                      shell=True)
+                    self.assertStartsWith(out.strip(),
+                                          os.fsencode(f'"{comspec}" /c'))
+
     def test_shell_encodings(self):
         # Run command through the shell (string)
         for enc in ['ansi', 'oem']:
