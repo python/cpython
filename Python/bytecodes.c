@@ -6121,8 +6121,7 @@ dummy_func(
             // The GIL keeps the refcount stable until XCLOSE below.
             if (needs_dealloc_checks) {
                 PyObject *obj = PyStackRef_AsPyObjectBorrow(value);
-                needs_dealloc_checks = !_Py_IsImmortal(obj)
-                    && Py_REFCNT(obj) == 1;
+                needs_dealloc_checks = Py_REFCNT(obj) == 1;
             }
 #else
             // A free-threaded refcount can change concurrently. Be
