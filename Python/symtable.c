@@ -1194,7 +1194,6 @@ analyze_block(PySTEntryObject *ste, PyObject *bound, PyObject *free,
 {
     PyObject *name, *v, *local = NULL, *scopes = NULL, *newbound = NULL;
     PyObject *newglobal = NULL, *newfree = NULL, *inlined_cells = NULL;
-    PyObject *temp;
     int success = 0;
     Py_ssize_t i, pos = 0;
 
