@@ -1099,8 +1099,10 @@ class ElementTreeTest(unittest.TestCase):
         self.assertEqual(serialize(elem, namespaces={'': house},
                                    default_namespace=house),
                          '<iq xmlns="http://localhost/house" />')
-        with self.assertRaisesRegex(ValueError, 'conflicting default'):
+        with self.assertRaises(ValueError) as cm:
             serialize(elem, namespaces={'': house}, default_namespace=geo)
+        self.assertEqual(str(cm.exception),
+                         f'conflicting default namespace: {geo!r} and {house!r}')
         # only the namespaces used in the tree are declared
         self.assertEqual(serialize(elem, namespaces={'house': house, 'geo': geo}),
                          '<house:iq xmlns:house="http://localhost/house" />')
