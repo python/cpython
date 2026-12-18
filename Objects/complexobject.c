@@ -326,9 +326,7 @@ _Py_c_pow(Py_complex a, Py_complex b)
         /* Don't rely on errno set by the math functions above, for
            example cos() and sin() set EDOM for an infinite phase. */
         errno = 0;
-        if (isfinite(a.real) && isfinite(a.imag)
-            && isfinite(b.real) && isfinite(b.imag))
-        {
+        if (_Py_c_isfinite(a) && _Py_c_isfinite(b)) {
             _Py_ADJUST_ERANGE2(r.real, r.imag);
         }
     }
@@ -764,7 +762,7 @@ complex_pow(PyObject *v, PyObject *w, PyObject *z)
         && fabs(b.real) <= INT_EXP_CUTOFF)
     {
         p = c_powi(a, (long)b.real);
-        if (isfinite(a.real) && isfinite(a.imag)) {
+        if (_Py_c_isfinite(a)) {
             _Py_ADJUST_ERANGE2(p.real, p.imag);
         }
     }
