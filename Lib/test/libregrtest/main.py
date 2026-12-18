@@ -27,7 +27,7 @@ from .utils import (
     printlist, get_temp_dir, get_work_dir, exit_timeout,
     display_header, cleanup_temp_dir, print_warning,
     is_cross_compiled, get_host_runner, display_title,
-    EXIT_TIMEOUT)
+    get_process_memory_usage, EXIT_TIMEOUT)
 
 
 class Regrtest:
@@ -153,6 +153,7 @@ class Regrtest:
 
         # used by --slowest
         self.print_slowest: bool = ns.print_slow
+        self.peak_memory_usage: bool = ns.peak_memory_usage
 
         # used to display the progress bar "[ 3/100]"
         self.start_time = time.perf_counter()
@@ -376,7 +377,9 @@ class Regrtest:
         print(f"== Tests result: {state} ==")
 
         self.results.display_result(runtests.tests,
-                                    self.quiet, self.print_slowest)
+                                    quiet=self.quiet,
+                                    print_slowest=self.print_slowest,
+                                    peak_memory_usage=self.peak_memory_usage)
 
     def run_test(
         self, test_name: TestName, runtests: RunTests, tracer: trace.Trace | None
@@ -396,7 +399,12 @@ class Regrtest:
 
         return result
 
+    def _get_mem_usage(self):
+        return get_process_memory_usage(os.getpid())
+
     def run_tests_sequentially(self, runtests: RunTests) -> None:
+        if not self.pgo:
+            self.logger.get_mem_usage = self._get_mem_usage
         if self.coverage:
             tracer = trace.Trace(trace=False, count=True)
         else:
@@ -520,6 +528,7 @@ class Regrtest:
             randomize=self.randomize,
             random_seed=self.random_seed,
             parallel_threads=self.parallel_threads,
+            peak_memory_usage=self.peak_memory_usage,
         )
 
     def _run_tests(self, selected: TestTuple, tests: TestList | None) -> int:

@@ -4,11 +4,12 @@ from _colorize import get_colors  # type: ignore[import-not-found]
 from typing import TYPE_CHECKING
 
 from .runtests import RunTests
-from .result import State, TestResult, TestStats, Location
+from .result import State, TestResult, TestStats, Location, LOG_PEAK_MEMORY_MIN
 from .skipped import expected_to_be_skipped
 from .utils import (
     StrPath, TestName, TestTuple, TestList, FilterDict,
-    printlist, count, format_duration, cleanup_test_name)
+    printlist, count, format_duration, cleanup_test_name,
+    get_peak_memory_usage, format_filesize)
 
 if TYPE_CHECKING:
     from xml.etree.ElementTree import Element
@@ -40,11 +41,14 @@ class TestResults:
         self.interrupted: bool = False
         self.worker_bug: bool = False
         self.test_times: list[tuple[float, TestName]] = []
+        self.tests_peak_memory: list[tuple[int, TestName]] = []
         self.stats = TestStats()
         # used by --junit-xml
         self.testsuite_xml: list['Element'] = []
         # used by -T with -j
         self.covered_lines: set[Location] = set()
+        # Peak memory usage (RSS) in bytes (or None if unknown/not supported)
+        self.peak_memory_usage: int | None = None
 
     def is_all_good(self) -> bool:
         return (not self.bad
@@ -136,6 +140,8 @@ class TestResults:
             if result.duration is None:
                 raise ValueError("result.duration is None")
             self.test_times.append((result.duration, test_name))
+        if result.peak_memory_usage:
+            self.tests_peak_memory.append((result.peak_memory_usage, test_name))
         if result.stats is not None:
             self.stats.accumulate(result.stats)
         if rerun:
@@ -219,7 +225,8 @@ class TestResults:
                 skipped.append(name)
         return (skipped, expected)
 
-    def display_result(self, tests: TestTuple, quiet: bool, print_slowest: bool) -> None:
+    def display_result(self, tests: TestTuple, quiet: bool,
+                       print_slowest: bool, peak_memory_usage: bool) -> None:
         tests = tuple(cleanup_test_name(name) for name in tests)
 
         ansi = get_colors()
@@ -228,12 +235,25 @@ class TestResults:
         reset = ansi.RESET
         yellow = ansi.YELLOW
 
+        if peak_memory_usage:
+            peak = self.get_peak_memory_usage()
+            if peak is not None and peak >= LOG_PEAK_MEMORY_MIN:
+                print()
+                print(f'Peak memory usage: {yellow}{format_filesize(peak)}{reset}')
+
+            if self.tests_peak_memory:
+                self.tests_peak_memory.sort(reverse=True)
+                print()
+                print(f"{yellow}5 tests using most memory:{reset}")
+                for memory, test in self.tests_peak_memory[:5]:
+                    print(f"- {test}: {yellow}{format_filesize(memory)}{reset}")
+
         if print_slowest:
             self.test_times.sort(reverse=True)
             print()
             print(f"{yellow}10 slowest tests:{reset}")
             for test_time, test in self.test_times[:10]:
-                print(f"- {test}: {format_duration(test_time)}")
+                print(f"- {test}: {yellow}{format_duration(test_time)}{reset}")
 
         all_tests = []
         omitted = set(tests) - self.get_executed()
@@ -344,3 +364,11 @@ class TestResults:
             if tests:
                 report.append(f'{color}{name}={len(tests)}{reset}')
         print(f"Total test files: {' '.join(report)}")
+
+    def get_peak_memory_usage(self):
+        peak_memory_usage = get_peak_memory_usage()
+        if self.peak_memory_usage is None:
+            self.peak_memory_usage = peak_memory_usage
+        elif self.peak_memory_usage < peak_memory_usage:
+            self.peak_memory_usage = peak_memory_usage
+        return self.peak_memory_usage

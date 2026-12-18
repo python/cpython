@@ -134,12 +134,12 @@ jobs:
       run: >-
         ./python -m test
         ${{ inputs.sanitizer == 'TSan' && '--tsan' || '' }}
-        -j4 -W --timeout=900 --slowest
+        -j4 -W --timeout=900 --slowest --peak-memory-usage
     - name: Parallel tests
       if: >-
         inputs.sanitizer == 'TSan'
         && inputs.free-threading
-      run: ./python -m test --tsan-parallel --parallel-threads=4 -j4 -W --timeout=600 --slowest
+      run: ./python -m test --tsan-parallel --parallel-threads=4 -j4 -W --timeout=600 --slowest --peak-memory-usage
     - name: Display logs
       if: always()
       run: find "${GITHUB_WORKSPACE}" -name 'san_log.*' | xargs head -n 1000
