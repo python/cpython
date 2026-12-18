@@ -1057,7 +1057,7 @@ codegen_apply_decorators(compiler *c, asdl_expr_seq* decos)
         return SUCCESS;
     }
 
-    for (Py_ssize_t i = asdl_seq_LEN(decos) - 1; i > -1; i--) {
+    for (Py_ssize_t i = asdl_seq_LEN(decos); i-- > 0;) {
         location loc = LOC((expr_ty)asdl_seq_GET(decos, i));
         ADDOP_I(c, loc, CALL, 0);
     }
