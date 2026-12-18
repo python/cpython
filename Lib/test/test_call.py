@@ -1,6 +1,7 @@
 import unittest
 from test.support import (cpython_only, is_wasi, requires_limited_api, Py_DEBUG,
-                          set_recursion_limit, skip_on_s390x,
+                          set_recursion_limit, get_recursion_depth,
+                          skip_on_s390x,
                           skip_emscripten_stack_overflow,
                           skip_wasi_stack_overflow, skip_if_sanitizer,
                           skip_if_huge_c_stack, import_helper)
@@ -1289,6 +1290,29 @@ class TestRecursion(unittest.TestCase):
         with set_recursion_limit(50):
             with self.assertRaises(RecursionError):
                 recurse_star_kwargs(100)
+
+    def test_recursion_with_property(self):
+        # GH-155151: LOAD_ATTR_PROPERTY forgot to check the recursion limit.
+        reached = 0
+        class Recurse:
+            @property
+            def attr(self):
+                nonlocal reached
+                reached += 1
+                return self.attr
+        def nested(n):
+            # Without the check, how far the recursion overshoots the limit
+            # depends on the starting depth, so try several.
+            if n:
+                return nested(n - 1)
+            nonlocal reached
+            reached = 0
+            with set_recursion_limit(get_recursion_depth() + 100):
+                with self.assertRaises(RecursionError):
+                    Recurse().attr
+            self.assertLessEqual(reached, 100)
+        for n in range(0, 60, 3):
+            nested(n)
 
     def test_recursion_with_bound_method_kwargs(self):
         # GH-155151: CALL_KW_BOUND_METHOD forgot to check the recursion limit.
