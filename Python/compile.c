@@ -626,7 +626,10 @@ add_cell_names_from_symbols(PyObject *symbols, PyObject *names)
 static int
 add_inlined_comprehension_cell_names(PySTEntryObject *ste, PyObject *names)
 {
-    for (Py_ssize_t i = 0; i < PyList_GET_SIZE(ste->ste_children); i++) {
+    // The child count is invariant during this walk. Load it once rather
+    // than re-reading the list size on every iteration.
+    const Py_ssize_t nchildren = PyList_GET_SIZE(ste->ste_children);
+    for (Py_ssize_t i = 0; i < nchildren; i++) {
         PySTEntryObject *child =
             (PySTEntryObject *)PyList_GET_ITEM(ste->ste_children, i);
         if (child->ste_type != InlinedComprehensionBlock) {
