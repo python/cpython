@@ -2861,27 +2861,40 @@ typedef struct {
     int local;
 } ref;
 
+#define REF_STACK_INLINE_CAPACITY 32
+
 typedef struct {
     ref *refs;
     Py_ssize_t size;
     Py_ssize_t capacity;
+    ref inline_refs[REF_STACK_INLINE_CAPACITY];
 } ref_stack;
 
 static int
 ref_stack_push(ref_stack *stack, ref r)
 {
     if (stack->size == stack->capacity) {
-        Py_ssize_t new_cap = Py_MAX(32, stack->capacity * 2);
-        ref *refs = PyMem_Realloc(stack->refs, sizeof(*stack->refs) * new_cap);
+        if (stack->capacity > PY_SSIZE_T_MAX / 2 ||
+            (size_t)stack->capacity * 2 > SIZE_MAX / sizeof(ref))
+        {
+            PyErr_NoMemory();
+            return -1;
+        }
+        Py_ssize_t new_cap = Py_MAX(REF_STACK_INLINE_CAPACITY,
+                                    stack->capacity * 2);
+        ref *refs = PyMem_Malloc((size_t)new_cap * sizeof(*refs));
         if (refs == NULL) {
             PyErr_NoMemory();
             return -1;
         }
+        memcpy(refs, stack->refs, (size_t)stack->size * sizeof(*refs));
+        if (stack->refs != stack->inline_refs) {
+            PyMem_Free(stack->refs);
+        }
         stack->refs = refs;
         stack->capacity = new_cap;
     }
-    stack->refs[stack->size] = r;
-    stack->size++;
+    stack->refs[stack->size++] = r;
     return 0;
 }
 
@@ -2920,7 +2933,7 @@ ref_stack_clear(ref_stack *stack)
 static void
 ref_stack_fini(ref_stack *stack)
 {
-    if (stack->refs != NULL) {
+    if (stack->refs != NULL && stack->refs != stack->inline_refs) {
         PyMem_Free(stack->refs);
     }
     stack->refs = NULL;
@@ -3015,6 +3028,8 @@ optimize_load_fast(cfg_builder *g)
 {
     int status;
     ref_stack refs = {0};
+    refs.refs = refs.inline_refs;
+    refs.capacity = REF_STACK_INLINE_CAPACITY;
     int max_instrs = 0;
     basicblock *entryblock = g->g_entryblock;
     for (basicblock *b = entryblock; b != NULL; b = b->b_next) {
