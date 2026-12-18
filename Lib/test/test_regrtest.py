@@ -33,7 +33,7 @@ from test.libregrtest import main
 from test.libregrtest import setup
 from test.libregrtest import utils
 from test.libregrtest.filter import get_match_tests, set_match_tests, match_test
-from test.libregrtest.result import TestStats
+from test.libregrtest.result import TestStats, LOG_PEAK_MEMORY_MIN
 from test.libregrtest.utils import normalize_test_name, get_peak_memory_usage
 
 if not support.has_subprocess_support:
