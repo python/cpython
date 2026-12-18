@@ -1108,22 +1108,12 @@ remove_unreachable(basicblock *entryblock) {
 
 static int
 basicblock_remove_redundant_nops(basicblock *bb) {
-    /* Resolve the first meaningful location in the following non-empty block
-     * once. A block can end with several located NOPs, all of which consult
-     * this same location.
+    /* Resolve the following block's first meaningful location lazily and
+     * at most once. Most blocks do not need to inspect their successor.
      */
-    location next_loc = NO_LOCATION;
-    basicblock *next = next_nonempty_block(bb->b_next);
-    if (next != NULL) {
-        for (int i = 0; i < next->b_iused; i++) {
-            cfg_instr *instr = &next->b_instr[i];
-            if (instr->i_opcode == NOP && instr->i_loc.lineno < 0) {
-                continue;
-            }
-            next_loc = instr->i_loc;
-            break;
-        }
-    }
+    bool next_loc_computed = false;
+    bool has_next = false;
+    int next_lineno = -1;
 
     /* Remove NOPs when legal to do so. */
     int dest = 0;
@@ -1152,7 +1142,22 @@ basicblock_remove_redundant_nops(basicblock *bb) {
             }
             else {
                 /* or if last instruction in BB and next BB has same line number */
-                if (next != NULL && lineno == next_loc.lineno) {
+                if (!next_loc_computed) {
+                    basicblock *next = next_nonempty_block(bb->b_next);
+                    has_next = next != NULL;
+                    if (has_next) {
+                        for (int i = 0; i < next->b_iused; i++) {
+                            cfg_instr *instr = &next->b_instr[i];
+                            if (instr->i_opcode == NOP && instr->i_loc.lineno < 0) {
+                                continue;
+                            }
+                            next_lineno = instr->i_loc.lineno;
+                            break;
+                        }
+                    }
+                    next_loc_computed = true;
+                }
+                if (has_next && lineno == next_lineno) {
                     continue;
                 }
             }
