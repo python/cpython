@@ -2180,6 +2180,33 @@ exit:
     return return_value;
 }
 
+PyDoc_STRVAR(_winapi_GetProcessMemoryInfo__doc__,
+"GetProcessMemoryInfo($module, handle, /)\n"
+"--\n"
+"\n"
+"Return the memory usage of the given process handle as a dict.");
+
+#define _WINAPI_GETPROCESSMEMORYINFO_METHODDEF    \
+    {"GetProcessMemoryInfo", (PyCFunction)_winapi_GetProcessMemoryInfo, METH_O, _winapi_GetProcessMemoryInfo__doc__},
+
+static PyObject *
+_winapi_GetProcessMemoryInfo_impl(PyObject *module, HANDLE handle);
+
+static PyObject *
+_winapi_GetProcessMemoryInfo(PyObject *module, PyObject *arg)
+{
+    PyObject *return_value = NULL;
+    HANDLE handle;
+
+    if (!PyArg_Parse(arg, "" F_HANDLE ":GetProcessMemoryInfo", &handle)) {
+        goto exit;
+    }
+    return_value = _winapi_GetProcessMemoryInfo_impl(module, handle);
+
+exit:
+    return return_value;
+}
+
 PyDoc_STRVAR(_winapi_GetTickCount64__doc__,
 "GetTickCount64($module, /)\n"
 "--\n"
@@ -2215,4 +2242,4 @@ _winapi_GetPerformanceInfo(PyObject *module, PyObject *Py_UNUSED(ignored))
 {
     return _winapi_GetPerformanceInfo_impl(module);
 }
-/*[clinic end generated code: output=5f196c14638f64fb input=a9049054013a1b77]*/
+/*[clinic end generated code: output=7b16b2aa7bc70d25 input=a9049054013a1b77]*/
