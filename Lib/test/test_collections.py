@@ -180,6 +180,17 @@ class TestChainMap(unittest.TestCase):
         custom = CustomContainsChainMap({'present': 42})
         self.assertIs(custom.get('present', marker), marker)
 
+    def test_single_dict_fast_paths(self):
+        mapping = {'a': 1, 'b': 2}
+        cm = ChainMap(mapping)
+        self.assertEqual(len(cm), 2)
+
+        # Iteration must keep its snapshot behavior even on the fast path.
+        keys = iter(cm)
+        mapping['c'] = 3
+        self.assertEqual(list(keys), ['a', 'b'])
+        self.assertEqual(len(cm), 3)
+
     def test_bool(self):
         self.assertFalse(ChainMap())
         self.assertFalse(ChainMap({}, {}))
