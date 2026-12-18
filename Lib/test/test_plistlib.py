@@ -904,6 +904,18 @@ class TestPlistlib(unittest.TestCase):
         value = plistlib.loads(pl)
         self.assertEqual(value, 123)
 
+        pl = b"<plist><integer>0X1F</integer></plist>"
+        value = plistlib.loads(pl)
+        self.assertEqual(value, 31)
+
+        pl = b"<plist><integer>-0x10</integer></plist>"
+        value = plistlib.loads(pl)
+        self.assertEqual(value, -16)
+
+        pl = b"<plist><integer>0xFFFFFFFFFFFFFFFF</integer></plist>"
+        value = plistlib.loads(pl)
+        self.assertEqual(value, 0xFFFFFFFFFFFFFFFF)
+
     def test_xml_encodings(self):
         base = TESTDATA[plistlib.FMT_XML]
 
