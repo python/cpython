@@ -6116,7 +6116,6 @@ dummy_func(
 
         tier2 op(_POP_TOP_SET_IP_CHECK_INVALID, (instr_ptr/4, value --)) {
             bool needs_dealloc_checks = !PyStackRef_IsNull(value)
-                && !PyStackRef_IsTaggedInt(value)
                 && PyStackRef_RefcountOnObject(value);
 #ifndef Py_GIL_DISABLED
             // The GIL keeps the refcount stable until XCLOSE below.
