@@ -405,6 +405,13 @@ class UncompressedZipImportTestCase(ImportHooksBaseTestCase):
             self.assertIsInstance(exc.__cause__, ImportError)
             self.assertIn("magic number", exc.__cause__.msg)
 
+    def test_empty_pyc(self):
+        self.makeZip({TESTMOD + pyc_ext: b""})
+        zi = zipimport.zipimporter(TEMP_ZIP)
+        with self.assertRaisesRegex(zipimport.ZipImportError,
+                                    "bad magic number"):
+            zi.get_filename(TESTMOD)
+
     def testBadMTime(self):
         badtime_pyc = bytearray(test_pyc)
         # flip the second bit -- not the first as that one isn't stored in the
@@ -1134,6 +1141,30 @@ class UncompressedZipImportTestCase(ImportHooksBaseTestCase):
 @support.requires_zlib()
 class DeflateCompressedZipImportTestCase(UncompressedZipImportTestCase):
     compression = ZIP_DEFLATED
+
+    def test_truncated_pyc_does_not_fall_back(self):
+        # Truncated compressed data is an error, not a short .pyc header
+        # that selects the .py instead.
+        import zipfile
+        import zlib
+
+        class TruncatingCompressor:
+            def compress(self, data):
+                return b""
+
+            def flush(self):
+                return b""
+
+        with unittest.mock.patch.object(
+            zipfile,
+            "_get_compressor",
+            return_value=TruncatingCompressor(),
+        ):
+            self.makeZip({TESTMOD + ".py": test_src,
+                          TESTMOD + pyc_ext: test_pyc})
+        zi = zipimport.zipimporter(TEMP_ZIP)
+        with self.assertRaises(zlib.error):
+            zi.find_spec(TESTMOD)
 
 
 @support.requires_zstd()

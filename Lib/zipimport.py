@@ -723,7 +723,11 @@ def _get_data(archive, toc_entry, min_bytes=-1):
             if compress == 0:  # stored
                 data_size = min(min_bytes, data_size)
             else:
-                return _decompress_prefix(fp, compress, data_size, min_bytes)
+                prefix = _decompress_prefix(fp, compress, data_size, min_bytes)
+                if len(prefix) >= min_bytes:
+                    return prefix
+                # The data is short or truncated: read it all to tell which.
+                fp.seek(file_offset)
         raw_data = fp.read(data_size)
         if len(raw_data) != data_size:
             raise OSError("zipimport: can't read data")
