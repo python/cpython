@@ -5004,8 +5004,12 @@ class ClinicFunctionalTest(unittest.TestCase):
 
     def test_keywords_kwonly_opt(self):
         self.assertEqual(ac_tester.keywords_kwonly_opt(1), (1, None, None))
-        with self.assertRaises(TypeError):
+        with self.assertRaisesRegex(TypeError,
+                                    r"given\)\. Did you mean a keyword "
+                                    r"argument 'b='\?$"):
             ac_tester.keywords_kwonly_opt(1, 2)
+        with self.assertRaisesRegex(TypeError, r"given\)$"):
+            ac_tester.keywords_kwonly_opt(1, 2, b=3)
         self.assertEqual(ac_tester.keywords_kwonly_opt(1, b=2), (1, 2, None))
         self.assertEqual(ac_tester.keywords_kwonly_opt(a=1, c=3), (1, None, 3))
         self.assertEqual(ac_tester.keywords_kwonly_opt(a=1, b=2, c=3), (1, 2, 3))
@@ -5129,7 +5133,9 @@ class ClinicFunctionalTest(unittest.TestCase):
     def test_keyword_only_parameter(self):
         with self.assertRaises(TypeError):
             ac_tester.keyword_only_parameter()
-        with self.assertRaises(TypeError):
+        with self.assertRaisesRegex(TypeError,
+                                    r"arguments\. Did you mean a keyword "
+                                    r"argument 'a='\?$"):
             ac_tester.keyword_only_parameter(1)
         self.assertEqual(ac_tester.keyword_only_parameter(a=1), (1,))
 

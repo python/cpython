@@ -1652,23 +1652,47 @@ find_keyword_str(PyObject *kwnames, PyObject *const *kwstack, const char *key)
 #define IS_END_OF_FORMAT(c) (c == '\0' || c == ';' || c == ':')
 
 static void
-too_many_positional(const char *fname, int max, int exact, Py_ssize_t nargs)
+too_many_positional(const char *fname, const char * const *keywords,
+                    int max, int exact, Py_ssize_t nargs,
+                    PyObject *kwargs, PyObject *kwnames)
 {
+    /* The hint is "<prefix><name><suffix>", or empty. */
+    const char *hint_prefix = "", *hint_name = "", *hint_suffix = "";
+    const char *kwonly = keywords[max];  /* NULL if there are none */
+    if (kwonly != NULL) {
+        int given = kwargs ? PyDict_ContainsString(kwargs, kwonly) : 0;
+        Py_ssize_t n = kwnames ? PyTuple_GET_SIZE(kwnames) : 0;
+        for (Py_ssize_t i = 0; i < n && !given; i++) {
+            PyObject *name = PyTuple_GET_ITEM(kwnames, i);
+            given = PyUnicode_EqualToUTF8(name, kwonly);
+        }
+        if (given < 0) {
+            return;
+        }
+        if (!given) {
+            hint_prefix = ". Did you mean a keyword argument '";
+            hint_name = kwonly;
+            hint_suffix = "='?";
+        }
+    }
     if (max == 0) {
         PyErr_Format(PyExc_TypeError,
-                     "%.200s%s takes no positional arguments",
+                     "%.200s%s takes no positional arguments%s%.200s%s",
                      (fname == NULL) ? "function" : fname,
-                     (fname == NULL) ? "" : "()");
+                     (fname == NULL) ? "" : "()",
+                     hint_prefix, hint_name, hint_suffix);
     }
     else {
         PyErr_Format(PyExc_TypeError,
-                     "%.200s%s takes %s %d positional argument%s (%zd given)",
+                     "%.200s%s takes %s %d positional argument%s"
+                     " (%zd given)%s%.200s%s",
                      (fname == NULL) ? "function" : fname,
                      (fname == NULL) ? "" : "()",
                      exact ? "exactly" : "at most",
                      max,
                      max == 1 ? "" : "s",
-                     nargs);
+                     nargs,
+                     hint_prefix, hint_name, hint_suffix);
     }
 }
 
@@ -1798,7 +1822,8 @@ vgetargskeywords_impl(PyObject *const *args, Py_ssize_t nargs,
                 break;
             }
             if (max < nargs) {
-                too_many_positional(fname, max, min == INT_MAX, nargs);
+                too_many_positional(fname, kwlist, max, min == INT_MAX, nargs,
+                                    kwargs, kwnames);
                 return cleanreturn(0, &freelist);
             }
         }
@@ -2341,8 +2366,9 @@ vgetargskeywordsfast_impl(PyObject *const *args, Py_ssize_t nargs,
         return cleanreturn(0, &freelist);
     }
     if (parser->max < nargs) {
-        too_many_positional(parser->fname, parser->max,
-                            parser->min >= parser->max, nargs);
+        too_many_positional(parser->fname, parser->keywords, parser->max,
+                            parser->min >= parser->max, nargs,
+                            kwargs, kwnames);
         return cleanreturn(0, &freelist);
     }
 
@@ -2556,7 +2582,8 @@ _PyArg_UnpackKeywords(PyObject *const *args, Py_ssize_t nargs,
         return NULL;
     }
     if (!varpos && nargs > maxpos) {
-        too_many_positional(parser->fname, maxpos, minpos >= maxpos, nargs);
+        too_many_positional(parser->fname, parser->keywords, maxpos,
+                            minpos >= maxpos, nargs, kwargs, kwnames);
         return NULL;
     }
     if (nargs < minposonly) {
