@@ -1375,7 +1375,7 @@ jump_thread(basicblock *bb, cfg_instr *inst, cfg_instr *target, int opcode)
     return false;
 }
 
-static int
+static inline int
 loads_const(int opcode)
 {
     return OPCODE_HAS_CONST(opcode)
