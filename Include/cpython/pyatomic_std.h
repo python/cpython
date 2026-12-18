@@ -111,6 +111,13 @@ _Py_atomic_add_ssize(Py_ssize_t *obj, Py_ssize_t value)
     return atomic_fetch_add((_Atomic(Py_ssize_t)*)obj, value);
 }
 
+static inline size_t
+_Py_atomic_add_size(size_t *obj, size_t value)
+{
+    _Py_USING_STD;
+    return atomic_fetch_add((_Atomic(size_t)*)obj, value);
+}
+
 
 // --- _Py_atomic_add_relaxed ------------------------------------------------
 
@@ -207,6 +214,14 @@ _Py_atomic_add_uintptr_relaxed(uintptr_t *obj, uintptr_t value)
 {
     _Py_USING_STD;
     return atomic_fetch_add_explicit((_Atomic(uintptr_t)*)obj, value,
+                                     memory_order_relaxed);
+}
+
+static inline size_t
+_Py_atomic_add_size_relaxed(size_t *obj, size_t value)
+{
+    _Py_USING_STD;
+    return atomic_fetch_add_explicit((_Atomic(size_t)*)obj, value,
                                      memory_order_relaxed);
 }
 
@@ -322,6 +337,14 @@ _Py_atomic_compare_exchange_ssize(Py_ssize_t *obj, Py_ssize_t *expected, Py_ssiz
 {
     _Py_USING_STD;
     return atomic_compare_exchange_strong((_Atomic(Py_ssize_t)*)obj,
+                                          expected, desired);
+}
+
+static inline int
+_Py_atomic_compare_exchange_size(size_t *obj, size_t *expected, size_t desired)
+{
+    _Py_USING_STD;
+    return atomic_compare_exchange_strong((_Atomic(size_t)*)obj,
                                           expected, desired);
 }
 
@@ -457,6 +480,16 @@ _Py_atomic_compare_exchange_uintptr_relaxed(uintptr_t *obj, uintptr_t *expected,
 }
 
 static inline int
+_Py_atomic_compare_exchange_size_relaxed(size_t *obj, size_t *expected, size_t desired)
+{
+    _Py_USING_STD;
+    return atomic_compare_exchange_strong_explicit((_Atomic(size_t)*)obj,
+                                                   expected, desired,
+                                                   memory_order_relaxed,
+                                                   memory_order_relaxed);
+}
+
+static inline int
 _Py_atomic_compare_exchange_ssize_relaxed(Py_ssize_t *obj, Py_ssize_t *expected, Py_ssize_t desired)
 {
     _Py_USING_STD;
@@ -568,6 +601,13 @@ _Py_atomic_exchange_ssize(Py_ssize_t *obj, Py_ssize_t value)
 {
     _Py_USING_STD;
     return atomic_exchange((_Atomic(Py_ssize_t)*)obj, value);
+}
+
+static inline size_t
+_Py_atomic_exchange_size(size_t *obj, size_t value)
+{
+    _Py_USING_STD;
+    return atomic_exchange((_Atomic(size_t)*)obj, value);
 }
 
 static inline void*
@@ -747,6 +787,13 @@ _Py_atomic_load_ssize(const Py_ssize_t *obj)
     return atomic_load((const _Atomic(Py_ssize_t)*)obj);
 }
 
+static inline size_t
+_Py_atomic_load_size(const size_t *obj)
+{
+    _Py_USING_STD;
+    return atomic_load((const _Atomic(size_t)*)obj);
+}
+
 static inline void*
 _Py_atomic_load_ptr(const void *obj)
 {
@@ -917,6 +964,14 @@ _Py_atomic_load_ssize_relaxed(const Py_ssize_t *obj)
                                 memory_order_relaxed);
 }
 
+static inline size_t
+_Py_atomic_load_size_relaxed(const size_t *obj)
+{
+    _Py_USING_STD;
+    return atomic_load_explicit((const _Atomic(size_t)*)obj,
+                                memory_order_relaxed);
+}
+
 static inline void*
 _Py_atomic_load_ptr_relaxed(const void *obj)
 {
@@ -1042,6 +1097,13 @@ _Py_atomic_store_ssize(Py_ssize_t *obj, Py_ssize_t value)
     atomic_store((_Atomic(Py_ssize_t)*)obj, value);
 }
 
+static inline void
+_Py_atomic_store_size(size_t *obj, size_t value)
+{
+    _Py_USING_STD;
+    atomic_store((_Atomic(size_t)*)obj, value);
+}
+
 
 // --- _Py_atomic_store_relaxed ----------------------------------------------
 
@@ -1154,6 +1216,14 @@ _Py_atomic_store_ssize_relaxed(Py_ssize_t *obj, Py_ssize_t value)
 {
     _Py_USING_STD;
     atomic_store_explicit((_Atomic(Py_ssize_t)*)obj, value,
+                          memory_order_relaxed);
+}
+
+static inline void
+_Py_atomic_store_size_relaxed(size_t *obj, size_t value)
+{
+    _Py_USING_STD;
+    atomic_store_explicit((_Atomic(size_t)*)obj, value,
                           memory_order_relaxed);
 }
 
@@ -1305,6 +1375,14 @@ _Py_atomic_store_ssize_release(Py_ssize_t *obj, Py_ssize_t value)
                           memory_order_release);
 }
 
+static inline void
+_Py_atomic_store_size_release(size_t *obj, size_t value)
+{
+    _Py_USING_STD;
+    atomic_store_explicit((_Atomic(size_t)*)obj, value,
+                          memory_order_release);
+}
+
 static inline int
 _Py_atomic_load_int_acquire(const int *obj)
 {
@@ -1350,6 +1428,14 @@ _Py_atomic_load_ssize_acquire(const Py_ssize_t *obj)
 {
     _Py_USING_STD;
     return atomic_load_explicit((const _Atomic(Py_ssize_t)*)obj,
+                                memory_order_acquire);
+}
+
+static inline size_t
+_Py_atomic_load_size_acquire(const size_t *obj)
+{
+    _Py_USING_STD;
+    return atomic_load_explicit((const _Atomic(size_t)*)obj,
                                 memory_order_acquire);
 }
 
