@@ -3009,6 +3009,30 @@ class ReaderWriterTestsMixin:
         self.assertEqual(calls, [])
         self.assertNoFdRegistrations()
 
+    def test_server_replaces_reader(self):
+        # Likewise, a server replaces a reader registered before for its
+        # listening socket: the reader is not called for new connections.
+        listener = socket.create_server((socket_helper.HOST, 0))
+        self.addCleanup(listener.close)
+        calls = []
+        self.loop.add_reader(listener, calls.append, None)
+        connected = []
+
+        class Proto(asyncio.Protocol):
+            def connection_made(self, transport):
+                connected.append(transport)
+                transport.close()
+
+        server = self.loop.run_until_complete(
+            self.loop.create_server(Proto, sock=listener))
+        with socket.create_connection(listener.getsockname()):
+            test_utils.run_until(self.loop, lambda: connected)
+        self.assertEqual(calls, [])
+
+        server.close()
+        self.loop.run_until_complete(server.wait_closed())
+        self.assertNoFdRegistrations()
+
     def test_writer_woken_by_failed_connect(self):
         # As with select(), a connect() which fails makes the socket
         # writable, so that the writer can find out the error.

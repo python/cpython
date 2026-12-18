@@ -706,7 +706,7 @@ class BaseProactorEventLoop(base_events.BaseEventLoop):
                 f'{transport!r}')
 
     def _drop_fd_callbacks(self, fd):
-        # A transport was created for fd: drop the reader and writer
+        # A transport or server now owns fd: drop the reader and writer
         # callbacks registered for it, as they cannot be removed any more.
         pass
 
@@ -906,6 +906,8 @@ class BaseProactorEventLoop(base_events.BaseEventLoop):
                        sslcontext=None, server=None, backlog=100,
                        ssl_handshake_timeout=None,
                        ssl_shutdown_timeout=None, context=None):
+        # The server now owns the socket
+        self._drop_fd_callbacks(sock.fileno())
 
         def loop(f=None):
             try:
