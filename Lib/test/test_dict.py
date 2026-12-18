@@ -1927,6 +1927,86 @@ class DictTest(unittest.TestCase):
         d.clear()
         self.assertEqual(d, other)
 
+    def test_setattr_str_subclass_reentrant_replace(self):
+        # gh-164023: setattr() with a str subclass name on an object that has
+        # inline values but no __dict__ yet runs the name's __eq__ during the
+        # store.  If __eq__ uses obj.__dict__, it must get the dict that the
+        # store is updating, not a second dict sharing the inline values.
+        class C: pass
+        # Put 'a' and 'b' in the shared keys first, and use vars() rather
+        # than c.__dict__ in __eq__: on the free-threaded build, adding a
+        # shared key or specializing an attribute load from inside __eq__
+        # deadlocks (a separate issue).
+        prefill = C()
+        prefill.a = prefill.b = 0
+        c = C()
+        c.x = 5
+        done = False
+        class K(str):
+            __hash__ = str.__hash__
+            def __eq__(self, other):
+                nonlocal done
+                if not done:
+                    done = True
+                    d = vars(c)
+                    d['a'] = 1
+                    d['b'] = 2
+                return str.__eq__(self, other)
+
+        setattr(c, K('x'), 7)
+        d = c.__dict__
+        self.assertEqual(len(d), 3)
+        self.assertEqual(list(d), ['x', 'a', 'b'])
+        self.assertEqual(d, {'x': 7, 'a': 1, 'b': 2})
+        self.assertEqual((c.x, c.a, c.b), (7, 1, 2))
+
+    def test_setattr_str_subclass_reentrant_insert(self):
+        # gh-164023: same as above, but the name compares unequal, so the
+        # store adds a new key and turns the dict into a combined table.
+        # (The setup avoids the free-threaded deadlock as above.)
+        class C: pass
+        prefill = C()
+        prefill.a = prefill.b = 0
+        c = C()
+        c.x = 5
+        seen = None
+        class K(str):
+            __hash__ = str.__hash__
+            def __eq__(self, other):
+                nonlocal seen
+                if seen is None:
+                    seen = vars(c)
+                    seen['a'] = 1
+                    seen['b'] = 2
+                return False
+
+        setattr(c, K('x'), 7)
+        d = c.__dict__
+        self.assertIs(d, seen)
+        self.assertEqual(len(d), 4)
+        self.assertEqual(list(d.values()), [5, 1, 2, 7])
+        self.assertEqual(repr(d), "{'x': 5, 'a': 1, 'b': 2, 'x': 7}")
+        self.assertEqual((c.x, c.a, c.b), (5, 1, 2))
+
+    def test_setattr_str_subclass_reentrant_dict_replaced(self):
+        # gh-164023: the name's __eq__ replaces obj.__dict__ while the store
+        # is using the old one.
+        class C: pass
+        c = C()
+        c.x = 5
+        done = False
+        class K(str):
+            __hash__ = str.__hash__
+            def __eq__(self, other):
+                nonlocal done
+                if not done:
+                    done = True
+                    c.__dict__ = {'y': 1}
+                return str.__eq__(self, other)
+
+        setattr(c, K('x'), 7)
+        self.assertEqual(c.y, 1)
+
 
 class CAPITest(unittest.TestCase):
 
