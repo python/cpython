@@ -1676,7 +1676,9 @@ check_kwd_patterns(struct symtable *st, pattern_ty p)
     assert(p->kind == MatchClass_kind);
     asdl_identifier_seq *kwd_attrs = p->v.MatchClass.kwd_attrs;
     asdl_pattern_seq *kwd_patterns = p->v.MatchClass.kwd_patterns;
-    for (Py_ssize_t i = 0; i < asdl_seq_LEN(kwd_attrs); i++) {
+    Py_ssize_t nattrs = asdl_seq_LEN(kwd_attrs);
+    assert(nattrs == asdl_seq_LEN(kwd_patterns));
+    for (Py_ssize_t i = 0; i < nattrs; i++) {
         _Py_SourceLocation loc = LOCATION(asdl_seq_GET(kwd_patterns, i));
         if (!check_name(st, asdl_seq_GET(kwd_attrs, i), loc, Store)) {
             return 0;
