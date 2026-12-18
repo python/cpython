@@ -179,16 +179,24 @@ jobs:
       free-threading: ${{ matrix.free-threading }}
       interpreter: ${{ matrix.interpreter }}
 
-  # Run the standard GIL-enabled ARM64EC build for downstream users.
+  # Run the ARM64EC build for downstream users.
   # Keep this job out of all-required-green because ARM64EC has no PEP 11 tier.
   build-windows-arm64ec:
-    name: Windows (ARM64EC)
+    name: >-
+      Windows (ARM64EC)
+      ${{ fromJSON(matrix.free-threading) && '(free-threading)' || '' }}
     needs: build-context
     if: fromJSON(needs.build-context.outputs.run-windows-tests)
+    strategy:
+      fail-fast: false
+      matrix:
+        free-threading:
+          - false
+          - true
     uses: $/.github/workflows/reusable-windows.yml
     with:
       arch: arm64ec
-      free-threading: false
+      free-threading: ${{ matrix.free-threading }}
       interpreter: switch-case
 
   build-macos:
