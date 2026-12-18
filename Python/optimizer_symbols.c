@@ -387,6 +387,7 @@ _Py_uop_sym_set_type_version(JitOptContext *ctx, JitOptRef ref, unsigned int ver
     // version up only to compare the resulting type against this symbol.
     if (tag == JIT_SYM_KNOWN_CLASS_TAG) {
         if (sym->cls.type->tp_version_tag == version) {
+            sym->cls.version = version;
             return true;
         }
         sym_set_bottom(ctx, sym);
