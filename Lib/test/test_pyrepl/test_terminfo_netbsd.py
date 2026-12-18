@@ -1,11 +1,20 @@
-"""Tests for reading NetBSD's terminfo database (a cdb(5) file)."""
+"""Tests for reading NetBSD's terminfo database through libterminfo."""
 
 import os
 import sys
 import unittest
-from test.support import os_helper
+from test.support import import_helper, os_helper
+
+if not sys.platform.startswith("netbsd"):
+    raise unittest.SkipTest("libterminfo is NetBSD's")
+import_helper.import_module("ctypes")
 
 from _pyrepl import terminfo
+from _pyrepl.terminfo_netbsd import read_terminfo
+
+
+def lookup(name):
+    return read_terminfo(name, terminfo._STRING_NAMES)
 
 
 # Written by NetBSD 11.1's tic(1) from this source:
@@ -37,7 +46,6 @@ PYTEST_TERM = {
 }
 
 
-@unittest.skipIf(sys.platform == "win32", "terminfo paths are POSIX paths")
 class TestNetBSDTermInfo(unittest.TestCase):
     def setUp(self):
         self.tmpdir = self.enterContext(os_helper.temp_dir())
@@ -52,48 +60,33 @@ class TestNetBSDTermInfo(unittest.TestCase):
             f.write(NETBSD_TERMINFO_CDB)
         return path
 
-    def test_mi_vector_hash(self):
-        # From NetBSD tests/lib/libc/stdlib/t_mi_vector_hash.c
-        cases = [
-            (b"", (0x9b2ec03d, 0xdb2b69ae, 0xbd49d10d)),
-            (b"a", (0x9454baa3, 0xb711c708, 0x29eec818)),
-            (b"abcd", (0x5f128df3, 0xf5a667a6, 0x5ae61fa5)),
-            (b"abcdefghi", (0xe380defc, 0xfc35a811, 0x3a7b0a5f)),
-            (b"abcdefghijkl", (0x92253599, 0x7b6ff99e, 0x0b1b3ea5)),
-            (b"abcdefghijklmno", (0x06ab787d, 0xc1ad17c2, 0x11dccf31)),
-            (b"hello, world", (0xd38f7f21, 0xbf6be9ab, 0x37a0e989)),
-        ]
-        for key, expected in cases:
-            with self.subTest(key=key):
-                self.assertEqual(terminfo._mi_vector_hash(key, 0), expected)
-
     def test_name_and_alias(self):
         self.env["TERMINFO"] = self.write_db("terminfo.cdb")[:-4]
         self.assertEqual(
-            terminfo._read_netbsd_terminfo("pytest-term"), PYTEST_TERM
+            lookup("pytest-term"), PYTEST_TERM
         )
         self.assertEqual(
-            terminfo._read_netbsd_terminfo("pyalias"), PYTEST_TERM
+            lookup("pyalias"), PYTEST_TERM
         )
 
     def test_32bit_numbers_entry(self):
         self.env["TERMINFO"] = self.write_db("terminfo.cdb")[:-4]
         self.assertEqual(
-            terminfo._read_netbsd_terminfo("pytest-v3"),
+            lookup("pytest-v3"),
             {"clear": b"\x1b[3J"},
         )
 
     def test_unknown_terminal(self):
         self.env["TERMINFO"] = self.write_db("terminfo.cdb")[:-4]
-        for name in ("pytest", "xterm", "test terminal"):
+        for name in ("pytest", "test terminal"):
             with self.subTest(name=name):
                 with self.assertRaises(FileNotFoundError):
-                    terminfo._read_netbsd_terminfo(name)
+                    lookup(name)
 
     def test_database_without_suffix(self):
         self.env["TERMINFO"] = self.write_db("terminfo")
         self.assertEqual(
-            terminfo._read_netbsd_terminfo("pyalias"), PYTEST_TERM
+            lookup("pyalias"), PYTEST_TERM
         )
 
     def test_terminfo_dirs(self):
@@ -102,13 +95,13 @@ class TestNetBSDTermInfo(unittest.TestCase):
             [os.path.join(self.tmpdir, "missing"), path]
         )
         self.assertEqual(
-            terminfo._read_netbsd_terminfo("pyalias"), PYTEST_TERM
+            lookup("pyalias"), PYTEST_TERM
         )
 
     def test_home(self):
         self.write_db(".terminfo.cdb")
         self.assertEqual(
-            terminfo._read_netbsd_terminfo("pyalias"), PYTEST_TERM
+            lookup("pyalias"), PYTEST_TERM
         )
 
     def test_not_a_database(self):
@@ -117,13 +110,24 @@ class TestNetBSDTermInfo(unittest.TestCase):
             f.write(b"\0" * 64)
         self.env["TERMINFO"] = path[:-4]
         with self.assertRaises(FileNotFoundError):
-            terminfo._read_netbsd_terminfo("pyalias")
+            lookup("pyalias")
+
+    def test_system_database(self):
+        # libterminfo goes on to /usr/share/misc/terminfo.cdb.
+        self.assertIn("cup", lookup("xterm"))
 
     def test_terminfo_class(self):
         self.env["TERMINFO"] = self.write_db("terminfo.cdb")[:-4]
         ti = terminfo.TermInfo("pyalias", fallback=False)
         self.assertEqual(ti.get("clear"), PYTEST_TERM["clear"])
         self.assertIsNone(ti.get("el"))
+
+    def test_terminfo_class_rejects_bad_name(self):
+        # Names the ncurses reader rejects are not passed on either:
+        # a NUL would cut the C string short.
+        self.env["TERMINFO"] = self.write_db("terminfo.cdb")[:-4]
+        with self.assertRaises(ValueError):
+            terminfo.TermInfo("pyalias\0x", fallback=False)
 
 
 if __name__ == "__main__":

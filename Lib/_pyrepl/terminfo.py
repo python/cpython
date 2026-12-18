@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 import re
 import struct
-from typing import BinaryIO
+import sys
 
 
 # Terminfo constants
@@ -153,330 +153,6 @@ def _read_terminfo_file(terminal_name: str) -> bytes:
             return path.read_bytes()
 
     raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), filename)
-
-
-# NetBSD's libterminfo does not use the ncurses directory tree.  Every
-# terminal lives in a single cdb(5) database, /usr/share/misc/terminfo.cdb,
-# with its own record format.
-# Based on NetBSD lib/libterminfo/term.c:_ti_findterm() and _ti_dbgetterm().
-_NETBSD_TERMINFO = "/usr/share/misc/terminfo"
-
-# Record types, from lib/libterminfo/term_private.h
-_NETBSD_RTYPE_O1 = 1  # TERMINFO_RTYPE_O1: numbers are 16-bit
-_NETBSD_ALIAS = 2  # TERMINFO_ALIAS: points to another record by index
-_NETBSD_RTYPE = 3  # TERMINFO_RTYPE: numbers are 32-bit
-
-# String capability names in the order of `enum TISTRS` in NetBSD
-# lib/libterminfo/term.h, which is how a record numbers its strings.
-# This differs from the ncurses order in _STRING_NAMES above.
-# fmt: off
-_NETBSD_STRING_NAMES: tuple[str, ...] = (
-    "acsc", "scesa", "cbt", "bel", "bicr", "binel", "birep", "cr", "cpi",
-    "lpi", "chr", "cvr", "csr", "rmp", "csnm", "tbc", "mgc", "clear", "el1",
-    "el", "ed", "csin", "colornm", "hpa", "cmdch", "cwin", "cup", "cud1",
-    "home", "civis", "cub1", "mrcup", "cnorm", "cuf1", "ll", "cuu1", "cvvis",
-    "defbi", "defc", "dch1", "dl1", "devt", "dial", "dsl", "dclk", "dispc",
-    "hd", "enacs", "endbi", "smacs", "smam", "blink", "bold", "smcup", "smdc",
-    "dim", "swidm", "sdrfq", "ehhlm", "smir", "sitm", "elhlm", "slm", "elohlm",
-    "smicm", "snlq", "snrmq", "smpch", "prot", "rev", "erhlm", "smsc", "invis",
-    "sshm", "smso", "ssubm", "ssupm", "ethlm", "smul", "sum", "evhlm", "smxon",
-    "ech", "rmacs", "rmam", "sgr0", "rmcup", "rmdc", "rwidm", "rmir", "ritm",
-    "rlm", "rmicm", "rmpch", "rmsc", "rshm", "rmso", "rsubm", "rsupm", "rmul",
-    "rum", "rmxon", "pause", "hook", "flash", "ff", "fsl", "getm", "wingo",
-    "hup", "is1", "is2", "is3", "if", "iprog", "initc", "initp", "ich1", "il1",
-    "ip", "ka1", "ka3", "kb2", "kbs", "kbeg", "kcbt", "kc1", "kc3", "kcan",
-    "ktbc", "kclr", "kclo", "kcmd", "kcpy", "kcrt", "kctab", "kdch1", "kdl1",
-    "kcud1", "krmir", "kend", "kent", "kel", "ked", "kext", "kf0", "kf1",
-    "kf2", "kf3", "kf4", "kf5", "kf6", "kf7", "kf8", "kf9", "kf10", "kf11",
-    "kf12", "kf13", "kf14", "kf15", "kf16", "kf17", "kf18", "kf19", "kf20",
-    "kf21", "kf22", "kf23", "kf24", "kf25", "kf26", "kf27", "kf28", "kf29",
-    "kf30", "kf31", "kf32", "kf33", "kf34", "kf35", "kf36", "kf37", "kf38",
-    "kf39", "kf40", "kf41", "kf42", "kf43", "kf44", "kf45", "kf46", "kf47",
-    "kf48", "kf49", "kf50", "kf51", "kf52", "kf53", "kf54", "kf55", "kf56",
-    "kf57", "kf58", "kf59", "kf60", "kf61", "kf62", "kf63", "kfnd", "khlp",
-    "khome", "kich1", "kil1", "kcub1", "kll", "kmrk", "kmsg", "kmous", "kmov",
-    "knxt", "knp", "kopn", "kopt", "kpp", "kprv", "kprt", "krdo", "kref",
-    "krfr", "krpl", "krst", "kres", "kcuf1", "ksav", "kBEG", "kCAN", "kCMD",
-    "kCPY", "kCRT", "kDC", "kDL", "kslt", "kEND", "kEOL", "kEXT", "kind",
-    "kFND", "kHLP", "kHOM", "kIC", "kLFT", "kMSG", "kMOV", "kNXT", "kOPT",
-    "kPRV", "kPRT", "kri", "kRDO", "kRPL", "kRIT", "kRES", "kSAV", "kSPD",
-    "khts", "kUND", "kspd", "kund", "kcuu1", "rmkx", "smkx", "lf0", "lf1",
-    "lf2", "lf3", "lf4", "lf5", "lf6", "lf7", "lf8", "lf9", "lf10", "fln",
-    "rmln", "smln", "rmm", "smm", "mhpa", "mcud1", "mcub1", "mcuf1", "mvpa",
-    "mcuu1", "minfo", "nel", "porder", "oc", "op", "pad", "dch", "dl", "cud",
-    "mcud", "ich", "indn", "il", "cub", "mcub", "cuf", "mcuf", "rin", "cuu",
-    "mcuu", "pctrm", "pfkey", "pfloc", "pfxl", "pfx", "pln", "mc0", "mc5p",
-    "mc4", "mc5", "pulse", "qdial", "rmclk", "rep", "rfi", "reqmp", "rs1",
-    "rs2", "rs3", "rf", "rc", "vpa", "sc", "scesc", "ind", "ri", "scs", "s0ds",
-    "s1ds", "s2ds", "s3ds", "sgr1", "setab", "setaf", "sgr", "setb", "smgb",
-    "smgbp", "sclk", "setcolor", "scp", "setf", "smgl", "smglp", "smglr",
-    "slines", "slength", "smgr", "smgrp", "hts", "smgtb", "smgt", "smgtp",
-    "wind", "sbim", "scsd", "rbim", "rcsd", "subcs", "supcs", "ht", "docr",
-    "tsl", "tone", "u0", "u1", "u2", "u3", "u4", "u5", "u6", "u7", "u8", "u9",
-    "uc", "hu", "wait", "xoffc", "xonc", "zerom",
-)
-# fmt: on
-
-
-def _mi_vector_hash(key: bytes, seed: int) -> tuple[int, int, int]:
-    """Hash used to index a cdb(5) file.
-
-    Based on NetBSD common/lib/libc/stdlib/mi_vector_hash.c.
-    """
-    mask = 0xFFFFFFFF
-
-    def mix(a: int, b: int, c: int) -> tuple[int, int, int]:
-        a = (a - b - c) & mask
-        a ^= c >> 13
-        b = (b - c - a) & mask
-        b ^= (a << 8) & mask
-        c = (c - a - b) & mask
-        c ^= b >> 13
-        a = (a - b - c) & mask
-        a ^= c >> 12
-        b = (b - c - a) & mask
-        b ^= (a << 16) & mask
-        c = (c - a - b) & mask
-        c ^= b >> 5
-        a = (a - b - c) & mask
-        a ^= c >> 3
-        b = (b - c - a) & mask
-        b ^= (a << 10) & mask
-        c = (c - a - b) & mask
-        c ^= b >> 15
-        return a, b, c
-
-    a = b = 0x9E3779B9  # FIXED_SEED
-    c = seed
-    n = len(key) - len(key) % 12
-    for i in range(0, n, 12):
-        x, y, z = struct.unpack_from("<III", key, i)
-        a, b, c = mix((a + x) & mask, (b + y) & mask, (c + z) & mask)
-    c = (c + len(key)) & mask
-    rest = key[n:]
-    if rest:
-        x, y, z = struct.unpack("<III", rest.ljust(12, b"\0"))
-        a = (a + x) & mask
-        b = (b + y) & mask
-        # mi_vector_hash.c adds the bytes after the eighth shifted by 8.
-        c = (c + (z << 8)) & mask
-    return mix(a, b, c)
-
-
-class _CDBReader:
-    """Read-only access to a cdb(5) file.
-
-    Based on NetBSD common/lib/libc/cdb/cdbr.c and the layout written by
-    lib/libc/cdb/cdbw.c:cdbw_output().
-    """
-
-    def __init__(self, f: BinaryIO) -> None:
-        self._f = f
-        header = self._read(0, 40)
-        if len(header) < 40 or header[:8] != b"NBCDB\n\0\1":
-            raise ValueError("not a cdb file")
-        self._data_size, self._entries, self._entries_index, self._seed = (
-            struct.unpack_from("<IIII", header, 24)
-        )
-        # cdbr.c:cdbr_open_mem()
-        self._offset_size = self._width(self._data_size)
-        self._index_size = self._width(self._entries_index)
-        self._hash_base = 40
-        self._offset_base = (
-            self._hash_base + self._entries_index * self._index_size
-        )
-        pad = self._entries_index * self._index_size % self._offset_size
-        if pad:
-            self._offset_base += self._offset_size - pad
-        self._data_base = (
-            self._offset_base + (self._entries + 1) * self._offset_size
-        )
-
-    @staticmethod
-    def _width(n: int) -> int:
-        if n < 0x100:
-            return 1
-        if n < 0x10000:
-            return 2
-        return 4
-
-    def _read(self, pos: int, size: int) -> bytes:
-        self._f.seek(pos)
-        return self._f.read(size)
-
-    def _uint(self, base: int, idx: int, size: int) -> int:
-        data = self._read(base + idx * size, size)
-        if len(data) != size:
-            raise ValueError("cdb file too short")
-        return int.from_bytes(data, "little")
-
-    def get(self, idx: int) -> bytes:
-        """cdbr.c:cdbr_get()"""
-        if idx >= self._entries:
-            raise ValueError("cdb index out of range")
-        start = self._uint(self._offset_base, idx, self._offset_size)
-        end = self._uint(self._offset_base, idx + 1, self._offset_size)
-        if start > end or end > self._data_size:
-            raise ValueError("cdb file is corrupt")
-        data = self._read(self._data_base + start, end - start)
-        if len(data) != end - start:
-            raise ValueError("cdb file too short")
-        return data
-
-    def find(self, key: bytes) -> bytes | None:
-        """cdbr.c:cdbr_find()
-
-        The hash is perfect only for the keys stored, so the caller must
-        check that the record returned is the one it asked for.
-        """
-        if self._entries_index == 0 or self._entries == 0:
-            return None
-        idx = 0
-        for h in _mi_vector_hash(key, self._seed):
-            idx += self._uint(
-                self._hash_base, h % self._entries_index, self._index_size
-            )
-        return self.get(idx % self._entries)
-
-
-def _get_netbsd_terminfo_paths() -> list[str]:
-    """Get list of databases to search, without the .cdb suffix.
-
-    Based on NetBSD lib/libterminfo/term.c:_ti_findterm().  A $TERMINFO
-    that holds a terminal description rather than a path is not supported.
-    """
-    terminfo = os.environ.get("TERMINFO")
-    if terminfo and terminfo.startswith("/"):
-        return [terminfo]
-
-    terminfo_dirs = os.environ.get("TERMINFO_DIRS")
-    if terminfo_dirs is not None:
-        return [d for d in terminfo_dirs.split(":") if d]
-
-    paths = []
-    home = os.environ.get("HOME")
-    if home is not None:
-        paths.append(os.path.join(home, ".terminfo"))
-    paths.append(_NETBSD_TERMINFO)
-    return paths
-
-
-def _parse_netbsd_terminfo_record(
-    data: bytes,
-) -> tuple[str, list[str], dict[str, bytes]]:
-    """Parse a NetBSD terminfo record of type 1 or 3.
-
-    Return the name, the aliases and the string capabilities.
-
-    Based on NetBSD lib/libterminfo/term.c:_ti_readterm() and the layout
-    in lib/libterminfo/term_private.h.  Each field is preceded by its
-    little-endian 16-bit length; strings include their NUL terminator.
-    """
-    too_short = "terminfo record too short"
-
-    def u16(off: int) -> int:
-        if off + 2 > len(data):
-            raise ValueError(too_short)
-        return int.from_bytes(data[off : off + 2], "little")
-
-    def cstr(raw: bytes) -> str:
-        return raw.split(b"\0", 1)[0].decode("ascii", "replace")
-
-    if not data or data[0] not in (_NETBSD_RTYPE_O1, _NETBSD_RTYPE):
-        raise ValueError("unknown terminfo record type")
-    offset = 1
-
-    fields = []
-    for _ in range(3):  # name, aliases, description
-        size = u16(offset)
-        offset += 2
-        fields.append(data[offset : offset + size])
-        offset += size
-    name = cstr(fields[0])
-    aliases = cstr(fields[1]).split("|") if fields[1] else []
-
-    # Skip booleans and numbers.  compile.c:_ti_encode_buf() writes each
-    # section as its length, then the entry count and the entries, so the
-    # length alone is enough to step over it.
-    for _ in range(2):
-        offset += 2 + u16(offset)
-
-    capabilities = {}
-    if u16(offset):
-        count = u16(offset + 2)
-        offset += 4
-        for _ in range(count):
-            ind = u16(offset)
-            size = u16(offset + 2)
-            offset += 4
-            if offset + size > len(data):
-                raise ValueError(too_short)
-            # A zero length is an absent or cancelled string; we do not
-            # store those.
-            if size and ind < len(_NETBSD_STRING_NAMES):
-                value = data[offset : offset + size]
-                capabilities[_NETBSD_STRING_NAMES[ind]] = value.split(
-                    b"\0", 1
-                )[0]
-            offset += size
-
-    # Note: we don't support user-defined capabilities since PyREPL doesn't
-    # need them.
-
-    return name, aliases, capabilities
-
-
-def _netbsd_terminfo_lookup(
-    f: BinaryIO, name: str, key: bytes
-) -> dict[str, bytes] | None:
-    """Look up one name in an open database; None if it is not there."""
-    db = _CDBReader(f)
-    data = db.find(key)
-    if not data:
-        return None
-    if data[0] == _NETBSD_ALIAS:
-        if len(data) < 5:
-            raise ValueError("terminfo alias record too short")
-        data = db.get(int.from_bytes(data[1:5], "little"))
-    # term.c:_ti_checkname()
-    term_name, aliases, caps = _parse_netbsd_terminfo_record(data)
-    if name != term_name and name not in aliases:
-        return None
-    return caps
-
-
-def _read_netbsd_terminfo(terminal_name: str) -> dict[str, bytes]:
-    """Find a terminal in NetBSD's terminfo database.
-
-    Based on NetBSD lib/libterminfo/term.c:_ti_getterm(), _ti_findterm()
-    and _ti_dbgetterm().
-    """
-    _validate_terminal_name_or_raise(terminal_name)
-
-    # NetBSD's tic stores an entry whose numbers need 32 bits under the
-    # name suffixed with ",v3" (compile.c:_ti_getname()), and libterminfo
-    # looks for that one first.
-    base = terminal_name.split(",", 1)[0]
-    for name in (base + ",v3", terminal_name):
-        key = name.encode("ascii") + b"\0"
-        for path in _get_netbsd_terminfo_paths():
-            caps = None
-            for db_path in (path + ".cdb", path):
-                try:
-                    with open(db_path, "rb") as f:
-                        caps = _netbsd_terminfo_lookup(f, name, key)
-                except FileNotFoundError:
-                    continue
-                except (OSError, ValueError):
-                    pass
-                break
-            if caps is not None:
-                return caps
-
-    raise FileNotFoundError(
-        errno.ENOENT, os.strerror(errno.ENOENT), terminal_name
-    )
-
 
 
 # Hard-coded terminal capabilities for common terminals
@@ -656,8 +332,8 @@ class TermInfo:
         - ncurses/tinfo/lib_setup.c:TINFO_SETUP_TERM()
 
         This version first attempts to read terminfo database files like ncurses,
-        then NetBSD's terminfo database, and then, if `fallback` is True,
-        falls back to hardcoded capabilities for common terminal types.
+        then, on NetBSD, asks the system's libterminfo, and then, if `fallback`
+        is True, falls back to hardcoded capabilities for common terminal types.
         """
         # If termstr is None or empty, try to get from environment
         if not self.terminal_name:
@@ -669,12 +345,19 @@ class TermInfo:
         try:
             self._parse_terminfo_file(self.terminal_name)
         except (OSError, ValueError):
-            try:
-                self._capabilities = _read_netbsd_terminfo(self.terminal_name)
-                return
-            except (OSError, ValueError):
-                if not self.fallback:
-                    raise
+            if sys.platform.startswith("netbsd"):
+                try:
+                    from .terminfo_netbsd import read_terminfo
+
+                    _validate_terminal_name_or_raise(self.terminal_name)
+                    self._capabilities = read_terminfo(
+                        self.terminal_name, _STRING_NAMES
+                    )
+                    return
+                except (AttributeError, ImportError, OSError, ValueError):
+                    pass
+            if not self.fallback:
+                raise
 
             term_type = _TERM_ALIASES.get(
                 self.terminal_name, self.terminal_name
