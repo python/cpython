@@ -1074,7 +1074,7 @@ class ChainMap(_collections_abc.MutableMapping):
         # one hash-table operation. Keep the general path for subclasses and
         # arbitrary mappings, where __contains__ may be overridden or have
         # observable side effects.
-        if type(self) is ChainMap and len(self.maps) == 1:
+        if type(self) is ChainMap and type(self.maps) is list and len(self.maps) == 1:
             mapping = self.maps[0]
             if type(mapping) is dict:
                 return dict.get(mapping, key, default)
