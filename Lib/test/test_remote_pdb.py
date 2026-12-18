@@ -1249,6 +1249,27 @@ class PdbConnectTestCase(unittest.TestCase):
             self.assertIn("Function returned: 42", stdout)
             self.assertEqual(process.returncode, 0)
 
+    def test_interrupt_socket_is_not_half_closed(self):
+        # gh-160683: Run the listener in a subprocess because it registers
+        # an atexit handler to join its thread.
+        script = textwrap.dedent(f"""
+            import sys
+            from pdb import _PdbServer
+
+            _PdbServer._start_signal_listener({self.server_sock.getsockname()})
+            sys.stdin.read()
+            """)
+        self._create_script(script=script)
+        self.server_sock.settimeout(SHORT_TIMEOUT)
+        with subprocess.Popen(
+            [sys.executable, self.script_path], stdin=subprocess.PIPE
+        ):
+            conn, _ = self.server_sock.accept()
+            with conn:
+                conn.settimeout(1.0)
+                with self.assertRaises(TimeoutError):
+                    conn.recv(1)
+
     def test_keyboard_interrupt(self):
         """Test that sending keyboard interrupt breaks into pdb."""
 
