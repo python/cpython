@@ -1545,7 +1545,9 @@ class Popen:
                 else:
                     comspec = executable
 
-                args = '{} /c "{}"'.format (comspec, args)
+                if not comspec.startswith('"'):
+                    comspec = f'"{comspec}"'
+                args = '{} /c "{}"'.format(comspec, args)
 
             if cwd is not None:
                 cwd = os.fsdecode(cwd)
