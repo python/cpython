@@ -1073,7 +1073,8 @@ codegen_kwonlydefaults(compiler *c, location loc,
        Return -1 on error, 0 if no dict pushed, 1 if a dict is pushed.
        */
     int default_count = 0;
-    for (int i = 0; i < asdl_seq_LEN(kwonlyargs); i++) {
+    Py_ssize_t nargs = asdl_seq_LEN(kwonlyargs);
+    for (Py_ssize_t i = 0; i < nargs; i++) {
         arg_ty arg = asdl_seq_GET(kwonlyargs, i);
         expr_ty default_ = asdl_seq_GET(kw_defaults, i);
         if (default_) {
