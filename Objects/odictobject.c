@@ -1501,8 +1501,19 @@ odict_tp_clear(PyObject *op)
 
 /* tp_richcompare */
 
+/*[clinic input]
+@critical_section v w
+OrderedDict.__richcompare__ as odict_richcompare
+
+    v: self(type="PyObject *")
+    w: object
+    op: int
+    /
+[clinic start generated code]*/
+
 static PyObject *
-odict_richcompare_lock_held(PyObject *v, PyObject *w, int op)
+odict_richcompare_impl(PyObject *v, PyObject *w, int op)
+/*[clinic end generated code: output=b24a20f5085cda1d input=e9e79881e97c2e56]*/
 {
     if (!PyODict_Check(v) || !PyAnyDict_Check(w)) {
         Py_RETURN_NOTIMPLEMENTED;
@@ -1533,16 +1544,6 @@ odict_richcompare_lock_held(PyObject *v, PyObject *w, int op)
     } else {
         Py_RETURN_NOTIMPLEMENTED;
     }
-}
-
-static PyObject *
-odict_richcompare(PyObject *v, PyObject *w, int op)
-{
-    PyObject *res;
-    Py_BEGIN_CRITICAL_SECTION2(v, w);
-    res = odict_richcompare_lock_held(v, w, op);
-    Py_END_CRITICAL_SECTION2();
-    return res;
 }
 
 /* tp_iter */
