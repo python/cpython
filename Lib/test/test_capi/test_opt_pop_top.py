@@ -11,10 +11,10 @@ from test.support import (
     requires_jit_enabled,
     requires_specialization,
 )
-from _testinternalcapi import TIER2_THRESHOLD
 
 
 _testinternalcapi = import_helper.import_module("_testinternalcapi")
+TIER2_THRESHOLD = _testinternalcapi.TIER2_THRESHOLD
 
 
 @requires_specialization
