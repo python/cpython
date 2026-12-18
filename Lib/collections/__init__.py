@@ -1074,21 +1074,24 @@ class ChainMap(_collections_abc.MutableMapping):
         # one hash-table operation. Keep the general path for subclasses and
         # arbitrary mappings, where __contains__ may be overridden or have
         # observable side effects.
-        if type(self) is ChainMap and type(self.maps) is list and len(self.maps) == 1:
+        if (type(self) is ChainMap and type(self.maps) is list
+                and len(self.maps) == 1):
             mapping = self.maps[0]
             if type(mapping) is dict:
                 return dict.get(mapping, key, default)
         return self[key] if key in self else default    # needs to make use of __contains__
 
     def __len__(self):
-        if type(self) is ChainMap and type(self.maps) is list and len(self.maps) == 1:
+        if (type(self) is ChainMap and type(self.maps) is list
+                and len(self.maps) == 1):
             mapping = self.maps[0]
             if type(mapping) is dict:
                 return dict.__len__(mapping)
         return len(set().union(*self.maps))     # reuses stored hash values if possible
 
     def __iter__(self):
-        if type(self) is ChainMap and type(self.maps) is list and len(self.maps) == 1:
+        if (type(self) is ChainMap and type(self.maps) is list
+                and len(self.maps) == 1):
             mapping = self.maps[0]
             if type(mapping) is dict:
                 # Preserve the snapshot semantics of iterating over a copied
