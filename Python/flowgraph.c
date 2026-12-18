@@ -2164,11 +2164,16 @@ swaptimize(basicblock *block, int *ix)
     if (!more) {
         return SUCCESS;
     }
-    // Create an array with elements {0, 1, 2, ..., depth - 1}:
-    int *stack = PyMem_Malloc(depth * sizeof(int));
-    if (stack == NULL) {
-        PyErr_NoMemory();
-        return ERROR;
+    // Create an array with elements {0, 1, 2, ..., depth - 1}.
+    // Most SWAP sequences are shallow, so keep the common case allocation-free.
+    int small_stack[16];
+    int *stack = small_stack;
+    if ((size_t)depth > Py_ARRAY_LENGTH(small_stack)) {
+        stack = PyMem_Malloc((size_t)depth * sizeof(*stack));
+        if (stack == NULL) {
+            PyErr_NoMemory();
+            return ERROR;
+        }
     }
     for (int i = 0; i < depth; i++) {
         stack[i] = i;
@@ -2227,7 +2232,9 @@ swaptimize(basicblock *block, int *ix)
     while (0 <= current) {
         INSTR_SET_OP0(&instructions[current--], NOP);
     }
-    PyMem_Free(stack);
+    if (stack != small_stack) {
+        PyMem_Free(stack);
+    }
     *ix += len - 1;
     return SUCCESS;
 }
