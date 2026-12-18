@@ -383,22 +383,94 @@ _Py_uop_sym_set_type_version(JitOptContext *ctx, JitOptRef ref, unsigned int ver
 {
     JitOptSymbol *sym = PyJitRef_Unwrap(ref);
     JitSymType tag = sym->tag;
-    // A known class already carries its type version. Avoid looking the
-    // version up only to compare the resulting type against this symbol.
-    if (tag == JIT_SYM_KNOWN_CLASS_TAG) {
-        if (sym->cls.type->tp_version_tag == version) {
-            sym->cls.version = version;
-            return true;
+
+    // Most symbols already carry enough type information. Avoid a global
+    // version lookup when the answer can be determined directly.
+    switch (tag) {
+        case JIT_SYM_KNOWN_CLASS_TAG:
+            if (sym->cls.type->tp_version_tag == version) {
+                sym->cls.version = version;
+                return true;
+            }
+            sym_set_bottom(ctx, sym);
+            return false;
+        case JIT_SYM_KNOWN_VALUE_TAG:
+            if (Py_TYPE(sym->value.value)->tp_version_tag == version) {
+                return true;
+            }
+            Py_CLEAR(sym->value.value);
+            sym_set_bottom(ctx, sym);
+            return false;
+        case JIT_SYM_TUPLE_TAG:
+            if (PyTuple_Type.tp_version_tag == version) {
+                return true;
+            }
+            sym_set_bottom(ctx, sym);
+            return false;
+        case JIT_SYM_RECORDED_GEN_FUNC_TAG:
+            if (PyGen_Type.tp_version_tag == version) {
+                return true;
+            }
+            sym_set_bottom(ctx, sym);
+            return false;
+        case JIT_SYM_TYPE_VERSION_TAG:
+            if (sym->version.version == version) {
+                return true;
+            }
+            sym_set_bottom(ctx, sym);
+            return false;
+        case JIT_SYM_PREDICATE_TAG:
+        case JIT_SYM_TRUTHINESS_TAG:
+            if (PyBool_Type.tp_version_tag == version) {
+                return true;
+            }
+            sym_set_bottom(ctx, sym);
+            return false;
+        case JIT_SYM_COMPACT_INT:
+            if (PyLong_Type.tp_version_tag == version) {
+                return true;
+            }
+            sym_set_bottom(ctx, sym);
+            return false;
+        case JIT_SYM_RECORDED_VALUE_TAG:
+        {
+            PyTypeObject *type = Py_TYPE(sym->recorded_value.value);
+            if (type->tp_version_tag == version) {
+                sym->recorded_value.known_type = true;
+                sym->tag = JIT_SYM_KNOWN_CLASS_TAG;
+                sym->cls.type = type;
+                sym->cls.version = version;
+                return true;
+            }
+            sym_set_bottom(ctx, sym);
+            return false;
         }
-        sym_set_bottom(ctx, sym);
-        return false;
+        case JIT_SYM_RECORDED_TYPE_TAG:
+            if (sym->recorded_type.type->tp_version_tag == version) {
+                sym->tag = JIT_SYM_KNOWN_CLASS_TAG;
+                sym->cls.type = sym->recorded_type.type;
+                sym->cls.version = version;
+                return true;
+            }
+            sym_set_bottom(ctx, sym);
+            return false;
+        case JIT_SYM_NULL_TAG:
+            sym_set_bottom(ctx, sym);
+            return false;
+        case JIT_SYM_BOTTOM_TAG:
+            return false;
+        case JIT_SYM_NON_NULL_TAG:
+        case JIT_SYM_UNKNOWN_TAG:
+            break;
     }
+
+    // Unknown symbols need the version table to recover a concrete type.
     PyTypeObject *type = _PyType_LookupByVersion(version);
-    if (type) {
+    if (type != NULL) {
         _Py_uop_sym_set_type(ctx, ref, type);
     }
     tag = sym->tag;
-    switch(tag) {
+    switch (tag) {
         case JIT_SYM_NULL_TAG:
             sym_set_bottom(ctx, sym);
             return false;
@@ -407,34 +479,7 @@ _Py_uop_sym_set_type_version(JitOptContext *ctx, JitOptRef ref, unsigned int ver
                 sym_set_bottom(ctx, sym);
                 return false;
             }
-            else {
-                sym->cls.version = version;
-                return true;
-            }
-        case JIT_SYM_KNOWN_VALUE_TAG:
-            if (Py_TYPE(sym->value.value)->tp_version_tag != version) {
-                Py_CLEAR(sym->value.value);
-                sym_set_bottom(ctx, sym);
-                return false;
-            };
-            return true;
-        case JIT_SYM_TUPLE_TAG:
-            if (PyTuple_Type.tp_version_tag != version) {
-                sym_set_bottom(ctx, sym);
-                return false;
-            };
-            return true;
-        case JIT_SYM_RECORDED_GEN_FUNC_TAG:
-            if (PyGen_Type.tp_version_tag != version) {
-                sym_set_bottom(ctx, sym);
-                return false;
-            }
-            return true;
-        case JIT_SYM_TYPE_VERSION_TAG:
-            if (sym->version.version != version) {
-                sym_set_bottom(ctx, sym);
-                return false;
-            }
+            sym->cls.version = version;
             return true;
         case JIT_SYM_BOTTOM_TAG:
             return false;
@@ -443,46 +488,10 @@ _Py_uop_sym_set_type_version(JitOptContext *ctx, JitOptRef ref, unsigned int ver
             sym->tag = JIT_SYM_TYPE_VERSION_TAG;
             sym->version.version = version;
             return true;
-        case JIT_SYM_PREDICATE_TAG:
-        case JIT_SYM_TRUTHINESS_TAG:
-            if (version != PyBool_Type.tp_version_tag) {
-                sym_set_bottom(ctx, sym);
-                return false;
-            }
-            return true;
-        case JIT_SYM_COMPACT_INT:
-            if (version != PyLong_Type.tp_version_tag) {
-                sym_set_bottom(ctx, sym);
-                return false;
-            }
-            return true;
-        case JIT_SYM_RECORDED_VALUE_TAG:
-            if (Py_TYPE(sym->recorded_value.value)->tp_version_tag == version) {
-                sym->recorded_value.known_type = true;
-                sym->tag = JIT_SYM_KNOWN_CLASS_TAG;
-                sym->cls.type = Py_TYPE(sym->recorded_value.value);
-                sym->cls.version = version;
-                return true;
-            }
-            else {
-                sym_set_bottom(ctx, sym);
-                return false;
-            }
-        case JIT_SYM_RECORDED_TYPE_TAG:
-            if (sym->recorded_type.type->tp_version_tag == version) {
-                sym->tag = JIT_SYM_KNOWN_CLASS_TAG;
-                sym->cls.type = sym->recorded_type.type;
-                sym->cls.version = version;
-                return true;
-            }
-            else {
-                sym_set_bottom(ctx, sym);
-                return false;
-            }
+        default:
+            Py_UNREACHABLE();
     }
-    Py_UNREACHABLE();
 }
-
 void
 _Py_uop_sym_set_const(JitOptContext *ctx, JitOptRef ref, PyObject *const_val)
 {
