@@ -1,0 +1,2 @@
+Fix runaway recursion, which could crash the interpreter, when calling a
+bound method with keyword arguments.
