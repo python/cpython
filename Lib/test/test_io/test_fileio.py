@@ -21,7 +21,6 @@ from test.support.import_helper import import_module
 from collections import UserList
 
 import _io  # C implementation of io
-import _pyio # Python implementation of io
 
 
 _strace_flags=["--trace=%file,%desc"]
@@ -524,11 +523,6 @@ class CAutoFileTests(AutoFileTests, unittest.TestCase):
         self.f._finalizing = False
 
 
-class PyAutoFileTests(AutoFileTests, unittest.TestCase):
-    FileIO = _pyio.FileIO
-    modulename = '_pyio'
-
-
 class OtherFileTests:
 
     def testAbles(self):
@@ -777,24 +771,6 @@ class COtherFileTests(OtherFileTests, unittest.TestCase):
         with _io.open_code(__file__) as f:
             actual = f.read()
         self.assertEqual(expected, actual)
-
-
-class PyOtherFileTests(OtherFileTests, unittest.TestCase):
-    FileIO = _pyio.FileIO
-    modulename = '_pyio'
-    open = _pyio.open
-
-    def test_open_code(self):
-        # Check that the default behaviour of open_code matches
-        # open("rb")
-        with self.FileIO(__file__, "rb") as f:
-            expected = f.read()
-        with check_warnings(quiet=True) as w:
-            # Always test _open_code_with_warning
-            with _pyio._open_code_with_warning(__file__) as f:
-                actual = f.read()
-            self.assertEqual(expected, actual)
-            self.assertNotEqual(w.warnings, [])
 
 
 def tearDownModule():

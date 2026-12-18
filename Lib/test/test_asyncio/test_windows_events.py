@@ -117,6 +117,34 @@ class ProactorTests(WindowsEventsTestCase):
         self.assertEqual(f.result(), b'')
         b.close()
 
+    def test_close_unconnected_socket(self):
+        # gh-163645: shutdown() of a socket that was never connected fails
+        # with WSAENOTCONN (errno.ENOTCONN); the transport must still close
+        # the socket.
+        sock = socket.socket()
+        sock.setblocking(False)
+        self.addCleanup(sock.close)
+        errors = []
+        self.loop.set_exception_handler(lambda loop, ctx: errors.append(ctx))
+
+        async def main():
+            lost = self.loop.create_future()
+
+            class Proto(asyncio.Protocol):
+                def connection_lost(self, exc):
+                    lost.set_result(None)
+
+            trans, proto = await self.loop.connect_accepted_socket(
+                Proto, sock)
+            trans.close()
+            # The socket is closed in the same callback, right after
+            # connection_lost().
+            await lost
+
+        self.loop.run_until_complete(main())
+        self.assertEqual(sock.fileno(), -1)
+        self.assertEqual(errors, [])
+
     def test_accept_connection_reset(self):
         # gh-93821: a connection reset while it waits in the listen queue
         # makes AcceptEx fail with ERROR_NETNAME_DELETED.  The server must

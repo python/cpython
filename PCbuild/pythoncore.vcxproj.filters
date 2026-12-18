@@ -168,6 +168,9 @@
     <ClInclude Include="..\Include\pycapsule.h">
       <Filter>Include</Filter>
     </ClInclude>
+    <ClInclude Include="..\Include\pyconstant.h">
+      <Filter>Include</Filter>
+    </ClInclude>
     <ClInclude Include="..\Include\pyerrors.h">
       <Filter>Include</Filter>
     </ClInclude>
@@ -1382,8 +1385,8 @@
     <ClCompile Include="..\Parser\token.c">
       <Filter>Parser</Filter>
     </ClCompile>
-    <ClCompile Include="..\PC\winreg.c">
-      <Filter>PC</Filter>
+    <ClCompile Include="..\Modules\winreg.c">
+      <Filter>Modules</Filter>
     </ClCompile>
     <ClCompile Include="..\PC\config.c">
       <Filter>PC</Filter>
@@ -1391,8 +1394,8 @@
     <ClCompile Include="..\PC\dl_nt.c">
       <Filter>PC</Filter>
     </ClCompile>
-    <ClCompile Include="..\PC\msvcrtmodule.c">
-      <Filter>PC</Filter>
+    <ClCompile Include="..\Modules\msvcrtmodule.c">
+      <Filter>Modules</Filter>
     </ClCompile>
     <ClCompile Include="..\Python\_contextvars.c">
       <Filter>Python</Filter>
@@ -1548,12 +1551,6 @@
       <Filter>Python</Filter>
     </ClCompile>
     <ClCompile Include="..\Python\optimizer.c">
-      <Filter>Python</Filter>
-    </ClCompile>
-    <ClCompile Include="..\Python\optimizer_analysis.c">
-      <Filter>Python</Filter>
-    </ClCompile>
-    <ClCompile Include="..\Python\optimizer_symbols.c">
       <Filter>Python</Filter>
     </ClCompile>
     <ClCompile Include="..\Python\parking_lot.c">

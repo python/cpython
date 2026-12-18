@@ -579,6 +579,19 @@ class _TestProcess(BaseTestCase):
         time.sleep(100)
 
     @classmethod
+    def _wait_for_sigint(cls, event):
+        # time.sleep() can miss a SIGINT whose Python handler runs after the
+        # last check for pending signals but before the sleep syscall: it
+        # then sleeps for the whole delay.  The wakeup fd records the
+        # signal whenever it arrives, so the read returns and the pending
+        # KeyboardInterrupt is raised.
+        r, w = os.pipe()
+        os.set_blocking(w, False)
+        signal.set_wakeup_fd(w)
+        event.set()
+        os.read(r, 1)
+
+    @classmethod
     def _sleep_no_int_handler(cls, event):
         signal.signal(signal.SIGINT, signal.SIG_DFL)
         cls._sleep_some_event(event)
@@ -648,7 +661,8 @@ class _TestProcess(BaseTestCase):
     @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
     @unittest.skipIf(os.name == 'nt', "POSIX only")
     def test_interrupt(self):
-        exitcode = self._kill_process(multiprocessing.Process.interrupt)
+        exitcode = self._kill_process(multiprocessing.Process.interrupt,
+                                      target=self._wait_for_sigint)
         self.assertEqual(exitcode, 1)
         # exit code 1 is hard-coded for uncaught exceptions
         # (KeyboardInterrupt in this case)
@@ -3783,6 +3797,29 @@ class _TestMyManager(BaseTestCase):
         with manager:
             self.common(manager)
         self.assertEqual(manager._process.exitcode, 0)
+
+    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
+    @support.skip_if_sanitizer('TSan: leaks threads', thread=True)
+    def test_get_server(self):
+        cases = [(MyManager, multiprocessing.managers.Server)]
+        if HAS_SHMEM:
+            cases.append((multiprocessing.managers.SharedMemoryManager,
+                          multiprocessing.managers.SharedMemoryServer))
+        for manager_class, server_class in cases:
+            with self.subTest(manager_class=manager_class.__name__):
+                manager = manager_class(shutdown_timeout=SHUTDOWN_TIMEOUT)
+                server = manager.get_server()
+                server.listener.close()
+                self.assertIs(type(server), server_class)
+
+                manager.start()
+                try:
+                    with self.assertRaises(multiprocessing.ProcessError):
+                        manager.get_server()
+                finally:
+                    manager.shutdown()
+                with self.assertRaises(multiprocessing.ProcessError):
+                    manager.get_server()
 
     def common(self, manager):
         foo = manager.Foo()
@@ -7570,6 +7607,11 @@ class TestSyncManagerTypes(unittest.TestCase):
         o = self.manager.set({"a": 1, "b": 2, "c": 3})
         self.assertSetEqual(o, {"a", "b", "c"})
         self.assertRaises(RemoteError, self.manager.set, 1234)
+
+    def test_set_isinstance(self):
+        o = self.manager.set()
+        self.assertIsInstance(o, collections.abc.MutableSet)
+        self.assertNotIsInstance(o, collections.abc.Mapping)
 
     @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
     def test_set_contain_all_method(self):
