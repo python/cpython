@@ -1589,7 +1589,13 @@ symtable_add_def_helper(struct symtable *st, PyObject *name, int flag, struct _s
         }
         to_add |= DEF_COMP_ITER;
     }
-    if (!symtable_add_flag(ste->ste_symbols, mangled, to_add)) {
+    PyObject *new_value = PyLong_FromLong(val | to_add);
+    if (new_value == NULL) {
+        goto error;
+    }
+    int set_result = PyDict_SetItem(ste->ste_symbols, mangled, new_value);
+    Py_DECREF(new_value);
+    if (set_result < 0) {
         goto error;
     }
 
@@ -1600,7 +1606,8 @@ symtable_add_def_helper(struct symtable *st, PyObject *name, int flag, struct _s
     else if (flag & DEF_GLOBAL) {
         /* XXX need to update DEF_GLOBAL for other flags too;
            perhaps only DEF_FREE_GLOBAL */
-        if (!symtable_add_flag(st->st_global, mangled, flag)) {
+        if (st->st_global != ste->ste_symbols &&
+            !symtable_add_flag(st->st_global, mangled, flag)) {
             goto error;
         }
     }
