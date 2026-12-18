@@ -220,22 +220,8 @@ _PyObject_MakeTpCall(PyThreadState *tstate, PyObject *callable,
     }
 
     PyObject *kwdict;
-    if (keywords == NULL) {
-        kwdict = NULL;
-    }
-    else if (PyDict_Check(keywords)) {
-        /* Pass tp_call a copy of the dict so that the callee cannot
-           mutate the caller's dict. */
-        if (PyDict_GET_SIZE(keywords)) {
-            kwdict = PyDict_Copy(keywords);
-            if (kwdict == NULL) {
-                Py_DECREF(argstuple);
-                return NULL;
-            }
-        }
-        else {
-            keywords = kwdict = NULL;
-        }
+    if (keywords == NULL || PyDict_Check(keywords)) {
+        kwdict = keywords;
     }
     else {
         if (PyTuple_GET_SIZE(keywords)) {
@@ -373,22 +359,9 @@ _PyObject_Call(PyThreadState *tstate, PyObject *callable,
             return NULL;
         }
 
-        /* Pass tp_call a copy of kwargs so that the callee cannot
-           mutate the caller's dict (gh-86199, gh-86795). */
-        PyObject *kwcopy = NULL;
-        if (kwargs != NULL && PyDict_GET_SIZE(kwargs) != 0) {
-            kwcopy = PyDict_Copy(kwargs);
-            if (kwcopy == NULL) {
-                _Py_LeaveRecursiveCallTstate(tstate);
-                return NULL;
-            }
-        }
-
-        result = (*call)(callable, args, kwcopy);
+        result = (*call)(callable, args, kwargs);
 
         _Py_LeaveRecursiveCallTstate(tstate);
-
-        Py_XDECREF(kwcopy);
 
         return _Py_CheckFunctionResult(tstate, callable, result, NULL);
     }

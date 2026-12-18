@@ -5608,21 +5608,40 @@ dummy_func(
                 callargs = PyStackRef_FromPyObjectSteal(tuple_o);
                 PyStackRef_CLOSE(temp);
             }
-            PyObject *kwargs_o = PyStackRef_AsPyObjectBorrow(kwargs);
-            if (kwargs_o != NULL && !PyDict_CheckExact(kwargs_o)) {
-                PyObject *dict_o = PyDict_New();
-                if (dict_o == NULL) {
-                    ERROR_NO_POP();
+            // oparg is set if kwargs is the operand of a lone `**` unpacking,
+            // which the compiler pushes as-is. Otherwise kwargs is NULL or
+            // a new dict.
+            if (oparg) {
+                PyObject *kwargs_o = PyStackRef_AsPyObjectBorrow(kwargs);
+                PyObject *func_o = PyStackRef_AsPyObjectBorrow(func);
+                PyObject *dict_o = NULL;
+                if (!PyDict_CheckExact(kwargs_o)) {
+                    dict_o = PyDict_New();
+                    if (dict_o == NULL) {
+                        ERROR_NO_POP();
+                    }
+                    int err = _PyEval_MergeKwargs(tstate, func_o, dict_o, kwargs_o);
+                    if (err < 0) {
+                        Py_DECREF(dict_o);
+                        ERROR_NO_POP();
+                    }
                 }
-                int err = _PyEval_MergeKwargs(
-                    tstate, PyStackRef_AsPyObjectBorrow(func), dict_o, kwargs_o);
-                if (err < 0) {
-                    Py_DECREF(dict_o);
-                    ERROR_NO_POP();
+                else {
+                    // A vectorcall callee gets the items, not the dict.
+                    // tp_call gets the dict itself, so give it a copy.
+                    vectorcallfunc vc = _PyVectorcall_FunctionInline(func_o);
+                    if (vc == NULL) {
+                        dict_o = PyDict_Copy(kwargs_o);
+                        if (dict_o == NULL) {
+                            ERROR_NO_POP();
+                        }
+                    }
                 }
-                _PyStackRef temp = kwargs;
-                kwargs = PyStackRef_FromPyObjectSteal(dict_o);
-                PyStackRef_CLOSE(temp);
+                if (dict_o != NULL) {
+                    _PyStackRef temp = kwargs;
+                    kwargs = PyStackRef_FromPyObjectSteal(dict_o);
+                    PyStackRef_CLOSE(temp);
+                }
             }
         }
 

@@ -2817,35 +2817,56 @@
                     PyStackRef_CLOSE(temp);
                     _PyFrame_StackPointerInvalidate(frame);
                 }
-                PyObject *kwargs_o = PyStackRef_AsPyObjectBorrow(kwargs);
-                if (kwargs_o != NULL && !PyDict_CheckExact(kwargs_o)) {
-                    stack_pointer[-2] = callargs;
-                    _PyFrame_SetStackPointer(frame, stack_pointer);
-                    _PyFrame_StackPointerValidate(frame);
-                    PyObject *dict_o = PyDict_New();
-                    _PyFrame_StackPointerInvalidate(frame);
-                    if (dict_o == NULL) {
-                        JUMP_TO_LABEL(error);
-                    }
-                    assert(stack_pointer == _PyFrame_GetStackPointer(frame));
-                    _PyFrame_StackPointerValidate(frame);
-                    int err = _PyEval_MergeKwargs(
-                        tstate, PyStackRef_AsPyObjectBorrow(func), dict_o, kwargs_o);
-                    _PyFrame_StackPointerInvalidate(frame);
-                    if (err < 0) {
+                if (oparg) {
+                    PyObject *kwargs_o = PyStackRef_AsPyObjectBorrow(kwargs);
+                    PyObject *func_o = PyStackRef_AsPyObjectBorrow(func);
+                    PyObject *dict_o = NULL;
+                    if (!PyDict_CheckExact(kwargs_o)) {
+                        stack_pointer[-2] = callargs;
+                        _PyFrame_SetStackPointer(frame, stack_pointer);
+                        _PyFrame_StackPointerValidate(frame);
+                        dict_o = PyDict_New();
+                        _PyFrame_StackPointerInvalidate(frame);
+                        if (dict_o == NULL) {
+                            JUMP_TO_LABEL(error);
+                        }
                         assert(stack_pointer == _PyFrame_GetStackPointer(frame));
                         _PyFrame_StackPointerValidate(frame);
-                        Py_DECREF(dict_o);
+                        int err = _PyEval_MergeKwargs(tstate, func_o, dict_o, kwargs_o);
                         _PyFrame_StackPointerInvalidate(frame);
-                        JUMP_TO_LABEL(error);
+                        if (err < 0) {
+                            assert(stack_pointer == _PyFrame_GetStackPointer(frame));
+                            _PyFrame_StackPointerValidate(frame);
+                            Py_DECREF(dict_o);
+                            _PyFrame_StackPointerInvalidate(frame);
+                            JUMP_TO_LABEL(error);
+                        }
                     }
-                    _PyStackRef temp = kwargs;
-                    kwargs = PyStackRef_FromPyObjectSteal(dict_o);
-                    stack_pointer[-1] = kwargs;
-                    assert(stack_pointer == _PyFrame_GetStackPointer(frame));
-                    _PyFrame_StackPointerValidate(frame);
-                    PyStackRef_CLOSE(temp);
-                    _PyFrame_StackPointerInvalidate(frame);
+                    else {
+                        stack_pointer[-2] = callargs;
+                        _PyFrame_SetStackPointer(frame, stack_pointer);
+                        _PyFrame_StackPointerValidate(frame);
+                        vectorcallfunc vc = _PyVectorcall_FunctionInline(func_o);
+                        _PyFrame_StackPointerInvalidate(frame);
+                        if (vc == NULL) {
+                            assert(stack_pointer == _PyFrame_GetStackPointer(frame));
+                            _PyFrame_StackPointerValidate(frame);
+                            dict_o = PyDict_Copy(kwargs_o);
+                            _PyFrame_StackPointerInvalidate(frame);
+                            if (dict_o == NULL) {
+                                JUMP_TO_LABEL(error);
+                            }
+                        }
+                    }
+                    if (dict_o != NULL) {
+                        _PyStackRef temp = kwargs;
+                        kwargs = PyStackRef_FromPyObjectSteal(dict_o);
+                        stack_pointer[-1] = kwargs;
+                        assert(stack_pointer == _PyFrame_GetStackPointer(frame));
+                        _PyFrame_StackPointerValidate(frame);
+                        PyStackRef_CLOSE(temp);
+                        _PyFrame_StackPointerInvalidate(frame);
+                    }
                 }
             }
             // _CALL_FUNCTION_EX_NON_PY_GENERAL
@@ -2961,35 +2982,56 @@
                     PyStackRef_CLOSE(temp);
                     _PyFrame_StackPointerInvalidate(frame);
                 }
-                PyObject *kwargs_o = PyStackRef_AsPyObjectBorrow(kwargs);
-                if (kwargs_o != NULL && !PyDict_CheckExact(kwargs_o)) {
-                    stack_pointer[-2] = callargs;
-                    _PyFrame_SetStackPointer(frame, stack_pointer);
-                    _PyFrame_StackPointerValidate(frame);
-                    PyObject *dict_o = PyDict_New();
-                    _PyFrame_StackPointerInvalidate(frame);
-                    if (dict_o == NULL) {
-                        JUMP_TO_LABEL(error);
-                    }
-                    assert(stack_pointer == _PyFrame_GetStackPointer(frame));
-                    _PyFrame_StackPointerValidate(frame);
-                    int err = _PyEval_MergeKwargs(
-                        tstate, PyStackRef_AsPyObjectBorrow(func), dict_o, kwargs_o);
-                    _PyFrame_StackPointerInvalidate(frame);
-                    if (err < 0) {
+                if (oparg) {
+                    PyObject *kwargs_o = PyStackRef_AsPyObjectBorrow(kwargs);
+                    PyObject *func_o = PyStackRef_AsPyObjectBorrow(func);
+                    PyObject *dict_o = NULL;
+                    if (!PyDict_CheckExact(kwargs_o)) {
+                        stack_pointer[-2] = callargs;
+                        _PyFrame_SetStackPointer(frame, stack_pointer);
+                        _PyFrame_StackPointerValidate(frame);
+                        dict_o = PyDict_New();
+                        _PyFrame_StackPointerInvalidate(frame);
+                        if (dict_o == NULL) {
+                            JUMP_TO_LABEL(error);
+                        }
                         assert(stack_pointer == _PyFrame_GetStackPointer(frame));
                         _PyFrame_StackPointerValidate(frame);
-                        Py_DECREF(dict_o);
+                        int err = _PyEval_MergeKwargs(tstate, func_o, dict_o, kwargs_o);
                         _PyFrame_StackPointerInvalidate(frame);
-                        JUMP_TO_LABEL(error);
+                        if (err < 0) {
+                            assert(stack_pointer == _PyFrame_GetStackPointer(frame));
+                            _PyFrame_StackPointerValidate(frame);
+                            Py_DECREF(dict_o);
+                            _PyFrame_StackPointerInvalidate(frame);
+                            JUMP_TO_LABEL(error);
+                        }
                     }
-                    _PyStackRef temp = kwargs;
-                    kwargs = PyStackRef_FromPyObjectSteal(dict_o);
-                    stack_pointer[-1] = kwargs;
-                    assert(stack_pointer == _PyFrame_GetStackPointer(frame));
-                    _PyFrame_StackPointerValidate(frame);
-                    PyStackRef_CLOSE(temp);
-                    _PyFrame_StackPointerInvalidate(frame);
+                    else {
+                        stack_pointer[-2] = callargs;
+                        _PyFrame_SetStackPointer(frame, stack_pointer);
+                        _PyFrame_StackPointerValidate(frame);
+                        vectorcallfunc vc = _PyVectorcall_FunctionInline(func_o);
+                        _PyFrame_StackPointerInvalidate(frame);
+                        if (vc == NULL) {
+                            assert(stack_pointer == _PyFrame_GetStackPointer(frame));
+                            _PyFrame_StackPointerValidate(frame);
+                            dict_o = PyDict_Copy(kwargs_o);
+                            _PyFrame_StackPointerInvalidate(frame);
+                            if (dict_o == NULL) {
+                                JUMP_TO_LABEL(error);
+                            }
+                        }
+                    }
+                    if (dict_o != NULL) {
+                        _PyStackRef temp = kwargs;
+                        kwargs = PyStackRef_FromPyObjectSteal(dict_o);
+                        stack_pointer[-1] = kwargs;
+                        assert(stack_pointer == _PyFrame_GetStackPointer(frame));
+                        _PyFrame_StackPointerValidate(frame);
+                        PyStackRef_CLOSE(temp);
+                        _PyFrame_StackPointerInvalidate(frame);
+                    }
                 }
             }
             // _CHECK_IS_PY_CALLABLE_EX
@@ -3134,35 +3176,56 @@
                     PyStackRef_CLOSE(temp);
                     _PyFrame_StackPointerInvalidate(frame);
                 }
-                PyObject *kwargs_o = PyStackRef_AsPyObjectBorrow(kwargs);
-                if (kwargs_o != NULL && !PyDict_CheckExact(kwargs_o)) {
-                    stack_pointer[-2] = callargs;
-                    _PyFrame_SetStackPointer(frame, stack_pointer);
-                    _PyFrame_StackPointerValidate(frame);
-                    PyObject *dict_o = PyDict_New();
-                    _PyFrame_StackPointerInvalidate(frame);
-                    if (dict_o == NULL) {
-                        JUMP_TO_LABEL(error);
-                    }
-                    assert(stack_pointer == _PyFrame_GetStackPointer(frame));
-                    _PyFrame_StackPointerValidate(frame);
-                    int err = _PyEval_MergeKwargs(
-                        tstate, PyStackRef_AsPyObjectBorrow(func), dict_o, kwargs_o);
-                    _PyFrame_StackPointerInvalidate(frame);
-                    if (err < 0) {
+                if (oparg) {
+                    PyObject *kwargs_o = PyStackRef_AsPyObjectBorrow(kwargs);
+                    PyObject *func_o = PyStackRef_AsPyObjectBorrow(func);
+                    PyObject *dict_o = NULL;
+                    if (!PyDict_CheckExact(kwargs_o)) {
+                        stack_pointer[-2] = callargs;
+                        _PyFrame_SetStackPointer(frame, stack_pointer);
+                        _PyFrame_StackPointerValidate(frame);
+                        dict_o = PyDict_New();
+                        _PyFrame_StackPointerInvalidate(frame);
+                        if (dict_o == NULL) {
+                            JUMP_TO_LABEL(error);
+                        }
                         assert(stack_pointer == _PyFrame_GetStackPointer(frame));
                         _PyFrame_StackPointerValidate(frame);
-                        Py_DECREF(dict_o);
+                        int err = _PyEval_MergeKwargs(tstate, func_o, dict_o, kwargs_o);
                         _PyFrame_StackPointerInvalidate(frame);
-                        JUMP_TO_LABEL(error);
+                        if (err < 0) {
+                            assert(stack_pointer == _PyFrame_GetStackPointer(frame));
+                            _PyFrame_StackPointerValidate(frame);
+                            Py_DECREF(dict_o);
+                            _PyFrame_StackPointerInvalidate(frame);
+                            JUMP_TO_LABEL(error);
+                        }
                     }
-                    _PyStackRef temp = kwargs;
-                    kwargs = PyStackRef_FromPyObjectSteal(dict_o);
-                    stack_pointer[-1] = kwargs;
-                    assert(stack_pointer == _PyFrame_GetStackPointer(frame));
-                    _PyFrame_StackPointerValidate(frame);
-                    PyStackRef_CLOSE(temp);
-                    _PyFrame_StackPointerInvalidate(frame);
+                    else {
+                        stack_pointer[-2] = callargs;
+                        _PyFrame_SetStackPointer(frame, stack_pointer);
+                        _PyFrame_StackPointerValidate(frame);
+                        vectorcallfunc vc = _PyVectorcall_FunctionInline(func_o);
+                        _PyFrame_StackPointerInvalidate(frame);
+                        if (vc == NULL) {
+                            assert(stack_pointer == _PyFrame_GetStackPointer(frame));
+                            _PyFrame_StackPointerValidate(frame);
+                            dict_o = PyDict_Copy(kwargs_o);
+                            _PyFrame_StackPointerInvalidate(frame);
+                            if (dict_o == NULL) {
+                                JUMP_TO_LABEL(error);
+                            }
+                        }
+                    }
+                    if (dict_o != NULL) {
+                        _PyStackRef temp = kwargs;
+                        kwargs = PyStackRef_FromPyObjectSteal(dict_o);
+                        stack_pointer[-1] = kwargs;
+                        assert(stack_pointer == _PyFrame_GetStackPointer(frame));
+                        _PyFrame_StackPointerValidate(frame);
+                        PyStackRef_CLOSE(temp);
+                        _PyFrame_StackPointerInvalidate(frame);
+                    }
                 }
             }
             // _DO_CALL_FUNCTION_EX
@@ -7374,35 +7437,56 @@
                     PyStackRef_CLOSE(temp);
                     _PyFrame_StackPointerInvalidate(frame);
                 }
-                PyObject *kwargs_o = PyStackRef_AsPyObjectBorrow(kwargs);
-                if (kwargs_o != NULL && !PyDict_CheckExact(kwargs_o)) {
-                    stack_pointer[-2] = callargs;
-                    _PyFrame_SetStackPointer(frame, stack_pointer);
-                    _PyFrame_StackPointerValidate(frame);
-                    PyObject *dict_o = PyDict_New();
-                    _PyFrame_StackPointerInvalidate(frame);
-                    if (dict_o == NULL) {
-                        JUMP_TO_LABEL(error);
-                    }
-                    assert(stack_pointer == _PyFrame_GetStackPointer(frame));
-                    _PyFrame_StackPointerValidate(frame);
-                    int err = _PyEval_MergeKwargs(
-                        tstate, PyStackRef_AsPyObjectBorrow(func), dict_o, kwargs_o);
-                    _PyFrame_StackPointerInvalidate(frame);
-                    if (err < 0) {
+                if (oparg) {
+                    PyObject *kwargs_o = PyStackRef_AsPyObjectBorrow(kwargs);
+                    PyObject *func_o = PyStackRef_AsPyObjectBorrow(func);
+                    PyObject *dict_o = NULL;
+                    if (!PyDict_CheckExact(kwargs_o)) {
+                        stack_pointer[-2] = callargs;
+                        _PyFrame_SetStackPointer(frame, stack_pointer);
+                        _PyFrame_StackPointerValidate(frame);
+                        dict_o = PyDict_New();
+                        _PyFrame_StackPointerInvalidate(frame);
+                        if (dict_o == NULL) {
+                            JUMP_TO_LABEL(error);
+                        }
                         assert(stack_pointer == _PyFrame_GetStackPointer(frame));
                         _PyFrame_StackPointerValidate(frame);
-                        Py_DECREF(dict_o);
+                        int err = _PyEval_MergeKwargs(tstate, func_o, dict_o, kwargs_o);
                         _PyFrame_StackPointerInvalidate(frame);
-                        JUMP_TO_LABEL(error);
+                        if (err < 0) {
+                            assert(stack_pointer == _PyFrame_GetStackPointer(frame));
+                            _PyFrame_StackPointerValidate(frame);
+                            Py_DECREF(dict_o);
+                            _PyFrame_StackPointerInvalidate(frame);
+                            JUMP_TO_LABEL(error);
+                        }
                     }
-                    _PyStackRef temp = kwargs;
-                    kwargs = PyStackRef_FromPyObjectSteal(dict_o);
-                    stack_pointer[-1] = kwargs;
-                    assert(stack_pointer == _PyFrame_GetStackPointer(frame));
-                    _PyFrame_StackPointerValidate(frame);
-                    PyStackRef_CLOSE(temp);
-                    _PyFrame_StackPointerInvalidate(frame);
+                    else {
+                        stack_pointer[-2] = callargs;
+                        _PyFrame_SetStackPointer(frame, stack_pointer);
+                        _PyFrame_StackPointerValidate(frame);
+                        vectorcallfunc vc = _PyVectorcall_FunctionInline(func_o);
+                        _PyFrame_StackPointerInvalidate(frame);
+                        if (vc == NULL) {
+                            assert(stack_pointer == _PyFrame_GetStackPointer(frame));
+                            _PyFrame_StackPointerValidate(frame);
+                            dict_o = PyDict_Copy(kwargs_o);
+                            _PyFrame_StackPointerInvalidate(frame);
+                            if (dict_o == NULL) {
+                                JUMP_TO_LABEL(error);
+                            }
+                        }
+                    }
+                    if (dict_o != NULL) {
+                        _PyStackRef temp = kwargs;
+                        kwargs = PyStackRef_FromPyObjectSteal(dict_o);
+                        stack_pointer[-1] = kwargs;
+                        assert(stack_pointer == _PyFrame_GetStackPointer(frame));
+                        _PyFrame_StackPointerValidate(frame);
+                        PyStackRef_CLOSE(temp);
+                        _PyFrame_StackPointerInvalidate(frame);
+                    }
                 }
             }
             // _DO_CALL_FUNCTION_EX

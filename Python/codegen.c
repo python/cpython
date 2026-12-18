@@ -4536,12 +4536,14 @@ ex_call:
         RETURN_IF_ERROR(starunpack_helper_impl(c, loc, args, injected_arg, n,
                                                BUILD_LIST, LIST_APPEND, LIST_EXTEND, 1));
     }
+    int lone_kwargs = 0;
     /* Then keyword arguments */
     if (nkwelts == 1 &&
         ((keyword_ty)asdl_seq_GET(keywords, 0))->arg == NULL)
     {
         /* A lone ** unpacking: CALL_FUNCTION_EX converts it if needed. */
         VISIT(c, expr, ((keyword_ty)asdl_seq_GET(keywords, 0))->value);
+        lone_kwargs = 1;
     }
     else if (nkwelts) {
         /* Has a new dict been pushed */
@@ -4584,7 +4586,7 @@ ex_call:
     if (nkwelts == 0) {
         ADDOP(c, loc, PUSH_NULL);
     }
-    ADDOP(c, loc, CALL_FUNCTION_EX);
+    ADDOP_I(c, loc, CALL_FUNCTION_EX, lone_kwargs);
     return SUCCESS;
 }
 
