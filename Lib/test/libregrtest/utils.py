@@ -96,6 +96,18 @@ def format_duration(seconds: float) -> str:
     return ' '.join(parts)
 
 
+def format_filesize(size: int) -> str:
+    if not size:
+        return '0 B'
+    kiB = 1024
+    MiB = kiB * 1024
+    if size < MiB:
+        return f'{size/kiB:.1f} kiB'
+    GiB = MiB * 1024
+    if size < GiB:
+        return f'{size/MiB:.1f} MiB'
+    return f'{size/GiB:.1f} GiB'
+
 def strip_py_suffix(names: list[str] | None) -> None:
     if not names:
         return
@@ -832,7 +844,7 @@ def _get_process_memory_usage_linux(pid: int) -> int | None:
         return None
 
 
-def _get_process_memory_usage_windows(pid: int) -> int | None:
+def _get_process_memory_info_windows(pid: int, meminfo_key: str) -> int | None:
     assert _winapi is not None  # to make mypy happy
     try:
         handle = _winapi.OpenProcess(_winapi.PROCESS_QUERY_LIMITED_INFORMATION,
@@ -843,7 +855,12 @@ def _get_process_memory_usage_windows(pid: int) -> int | None:
         mem_info = _winapi.GetProcessMemoryInfo(handle)
     finally:
         _winapi.CloseHandle(handle)
-    return mem_info['WorkingSetSize']
+    return mem_info[meminfo_key]
+
+
+def _get_process_memory_usage_windows(pid: int) -> int | None:
+    # WorkingSetSize: The current working set size, in bytes.
+    return _get_process_memory_info_windows(pid, 'WorkingSetSize')
 
 
 if _get_process_memory_usage is not None:
@@ -860,3 +877,38 @@ else:
     def get_process_memory_usage(pid: int) -> int | None:
         return None
 get_process_memory_usage.__doc__ = "Get process memory usage in bytes."
+
+
+def get_peak_memory_usage() -> int | None:
+    """
+    Get the peak memory usage of the current process in bytes.
+    Include memory of child processes.
+
+    On Windows, it doesn't include memory of child processes.
+
+    Return None if unknown or not supported.
+    """
+    if _winapi is not None:
+        pid = os.getpid()
+        # PeakPagefileUsage: The peak value in bytes of the Commit Charge
+        # during the lifetime of this process.
+        return _get_process_memory_info_windows(pid, 'PeakPagefileUsage')
+
+    try:
+        import resource
+    except ImportError:
+        return None
+
+    usage = resource.getrusage(resource.RUSAGE_SELF)
+    if sys.platform == 'darwin':
+        peak = usage.ru_maxrss
+    else:
+        peak = usage.ru_maxrss * 1024
+
+    usage = resource.getrusage(resource.RUSAGE_CHILDREN)
+    if sys.platform == 'darwin':
+        peak += usage.ru_maxrss
+    else:
+        peak += usage.ru_maxrss * 1024
+
+    return peak
