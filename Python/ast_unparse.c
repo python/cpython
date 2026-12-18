@@ -2,6 +2,7 @@
 #include "pycore_ast.h"           // expr_ty
 #include "pycore_pystate.h"       // _PyInterpreterState_GET()
 #include "pycore_runtime.h"       // _Py_ID()
+#include "pycore_unicodeobject.h"  // _PyUnicode_EnsureUnicode()
 #include <stdbool.h>
 
 /* This limited unparser is used to convert annotations back to strings
@@ -629,46 +630,53 @@ escape_braces(PyObject *orig)
 }
 
 /* Append the literal text of an f-string or t-string.  If quote is not 0,
-   escape the text as repr() would in a string literal delimited by quote. */
+   escape the text as repr() would in a string literal delimited by quote.
+   Braces are doubled, except in a format spec, where doubled braces are
+   not allowed and braces are written as escape sequences. */
 static int
 append_fstring_unicode(PyUnicodeWriter *writer, PyObject *unicode,
-                       Py_UCS4 quote)
+                       bool is_format_spec, Py_UCS4 quote)
 {
-    PyObject *escaped = escape_braces(unicode);
-    if (!escaped) {
+    if (_PyUnicode_EnsureUnicode(unicode) < 0) {
         return -1;
     }
-    if (!quote) {
-        int result = PyUnicodeWriter_WriteStr(writer, escaped);
-        Py_DECREF(escaped);
-        return result;
+    PyObject *text = is_format_spec ? Py_NewRef(unicode)
+                                    : escape_braces(unicode);
+    if (text && quote) {
+        Py_SETREF(text, PyObject_Repr(text));
+    }
+    if (!text) {
+        return -1;
     }
 
-    PyObject *repr = PyObject_Repr(escaped);
-    Py_DECREF(escaped);
-    if (!repr) {
-        return -1;
-    }
+    /* Leave out the quotes added by repr(). */
+    Py_ssize_t start = quote ? 1 : 0;
+    Py_ssize_t end = PyUnicode_GET_LENGTH(text) - start;
+    /* repr() uses double quotes if the text contains single quotes but no
+       double quotes.  Then the single quotes have to be escaped. */
+    bool escape_quotes = quote == '\'' && PyUnicode_READ_CHAR(text, 0) == '"';
     int result = 0;
-    Py_ssize_t len = PyUnicode_GET_LENGTH(repr);
-    if (quote == '\'' && PyUnicode_READ_CHAR(repr, 0) == '"') {
-        /* repr() used double quotes because the text contains single
-           quotes but no double quotes.  Escape the single quotes. */
-        for (Py_ssize_t i = 1; i < len - 1; i++) {
-            Py_UCS4 ch = PyUnicode_READ_CHAR(repr, i);
-            if ((ch == '\'' && PyUnicodeWriter_WriteChar(writer, '\\') < 0) ||
-                PyUnicodeWriter_WriteChar(writer, ch) < 0)
-            {
-                result = -1;
-                break;
+    if (!escape_quotes && !is_format_spec) {
+        result = PyUnicodeWriter_WriteSubstring(writer, text, start, end);
+    }
+    else {
+        for (Py_ssize_t i = start; i < end && result == 0; i++) {
+            Py_UCS4 ch = PyUnicode_READ_CHAR(text, i);
+            if (is_format_spec && ch == '{') {
+                result = append_charp(writer, "\\x7b");
+            }
+            else if (is_format_spec && ch == '}') {
+                result = append_charp(writer, "\\x7d");
+            }
+            else if (escape_quotes && ch == '\'') {
+                result = append_charp(writer, "\\'");
+            }
+            else {
+                result = PyUnicodeWriter_WriteChar(writer, ch);
             }
         }
     }
-    else {
-        /* repr() used the same quote, or the text contains no quotes. */
-        result = PyUnicodeWriter_WriteSubstring(writer, repr, 1, len - 1);
-    }
-    Py_DECREF(repr);
+    Py_DECREF(text);
     return result;
 }
 
@@ -678,7 +686,8 @@ append_fstring_element(PyUnicodeWriter *writer, expr_ty e, bool is_format_spec,
 {
     switch (e->kind) {
     case Constant_kind:
-        return append_fstring_unicode(writer, e->v.Constant.value, quote);
+        return append_fstring_unicode(writer, e->v.Constant.value,
+                                      is_format_spec, quote);
     case JoinedStr_kind:
         return append_joinedstr(writer, e, is_format_spec, quote);
     case TemplateStr_kind:

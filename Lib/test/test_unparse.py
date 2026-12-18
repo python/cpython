@@ -932,6 +932,13 @@ class CosmeticTestCase(ASTTestCase):
             self.check_ast_roundtrip(prefix + r'"{value:\x7d>3}"')
         self.check_ast_roundtrip(r't"{value:\x7bwidth\x7d}"')
 
+    def test_unprintable_in_format_spec(self):
+        for prefix in "ft":
+            self.check_ast_roundtrip(prefix + r'"{x:\x00}"')
+            self.check_ast_roundtrip(prefix + r'"{x:\r}"')
+            self.check_ast_roundtrip(prefix + r'"{x:\ud800}"')
+            self.check_ast_roundtrip(prefix + r'"{x:\x1b\u2028\x7b\t}"')
+
     def test_quote_in_format_spec(self):
         self.check_ast_roundtrip("""f"{x:'}" """)
         self.check_ast_roundtrip("""f"{x:\\'}" """)
