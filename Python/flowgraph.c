@@ -255,16 +255,18 @@ basicblock_append_instructions(basicblock *to, basicblock *from)
     }
 
     int new_size = to->b_iused + count;
-    _Py_c_array_t array = {
-        .array = (void *)to->b_instr,
-        .allocated_entries = to->b_ialloc,
-        .item_size = sizeof(cfg_instr),
-        .initial_num_entries = DEFAULT_BLOCK_SIZE,
-    };
-    RETURN_IF_ERROR(_Py_CArray_EnsureCapacity(&array, new_size - 1));
+    if (new_size > to->b_ialloc) {
+        _Py_c_array_t array = {
+            .array = (void *)to->b_instr,
+            .allocated_entries = to->b_ialloc,
+            .item_size = sizeof(cfg_instr),
+            .initial_num_entries = DEFAULT_BLOCK_SIZE,
+        };
+        RETURN_IF_ERROR(_Py_CArray_EnsureCapacity(&array, new_size - 1));
 
-    to->b_instr = array.array;
-    to->b_ialloc = array.allocated_entries;
+        to->b_instr = array.array;
+        to->b_ialloc = array.allocated_entries;
+    }
     memcpy(&to->b_instr[to->b_iused], from->b_instr,
            (size_t)count * sizeof(cfg_instr));
     to->b_iused = new_size;
