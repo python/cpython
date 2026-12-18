@@ -4241,8 +4241,10 @@ class MiscTests(unittest.TestCase):
         try:
             dir = tempfile.mkdtemp()
             name = os.path.join(dir, "foo")
+            # The error message can be localized and not decodable
+            # with the encoding used by getstatusoutput().
             status, output = subprocess.getstatusoutput(
-                ("type " if mswindows else "cat ") + name)
+                ("type " if mswindows else "cat ") + name, errors="replace")
             self.assertNotEqual(status, 0)
         finally:
             if dir is not None:
