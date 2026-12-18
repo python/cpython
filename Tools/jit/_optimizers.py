@@ -358,12 +358,6 @@ class Optimizer:
                 lines.append(inst.text)
         return "\n".join(lines)
 
-    def _predecessors(self, block: _Block) -> typing.Generator[_Block, None, None]:
-        # This is inefficient, but it's never wrong:
-        for pre in self._blocks():
-            if pre.target is block or pre.fallthrough and pre.link is block:
-                yield pre
-
     def _insert_continue_label(self) -> None:
         # Find the block with the last instruction:
         for end in reversed(list(self._blocks())):
@@ -404,14 +398,15 @@ class Optimizer:
         # Build predecessor sets once instead of rescanning the complete CFG
         # for every candidate branch. Keep them in sync as branch targets are
         # swapped below.
+        blocks = list(self._blocks())
         predecessors: dict[_Block, set[_Block]] = {
-            block: set() for block in self._blocks()
+            block: set() for block in blocks
         }
-        for block in self._blocks():
+        for block in blocks:
             if block.target is not None:
                 predecessors.setdefault(block.target, set()).add(block)
             if block.fallthrough and block.link is not None:
-                predecessors[block.link].add(block)
+                predecessors.setdefault(block.link, set()).add(block)
 
         def update_predecessors(source: _Block, old: _Block, new: _Block) -> None:
             # The source's target edge is changing from old to new. A block
