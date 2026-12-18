@@ -516,6 +516,25 @@ next_frame_pointer_is_valid(uintptr_t *frame_pointer, uintptr_t *next_fp,
 #endif
 }
 
+#if defined(__aarch64__) && (defined(__GNUC__) || defined(__clang__))
+// Saved return addresses may carry a pointer authentication code, for
+// example with -mbranch-protection=standard.  Strip it with XPACLRI, which
+// is a no-op on AArch64 CPUs without pointer authentication.
+static inline uintptr_t
+strip_return_address(uintptr_t addr)
+{
+    register uintptr_t lr __asm__ ("x30") = addr;
+    __asm__ ("hint 7" : "+r" (lr));  // xpaclri
+    return lr;
+}
+#else
+static inline uintptr_t
+strip_return_address(uintptr_t addr)
+{
+    return addr;
+}
+#endif
+
 static PyObject * _Py_NO_SANITIZE_MEMORY
 manual_unwind_from_fp(uintptr_t *frame_pointer)
 {
@@ -576,7 +595,8 @@ manual_unwind_from_fp(uintptr_t *frame_pointer)
         }
         uintptr_t *next_fp = (uintptr_t *)(frame_pointer[FRAME_POINTER_NEXT_OFFSET]
                                            + FRAME_POINTER_BIAS);
-        uintptr_t return_addr = frame_pointer[FRAME_POINTER_RETURN_OFFSET];
+        uintptr_t return_addr =
+            strip_return_address(frame_pointer[FRAME_POINTER_RETURN_OFFSET]);
 
         PyObject *addr_obj = PyLong_FromUnsignedLongLong(return_addr);
         if (addr_obj == NULL) {

@@ -158,3 +158,16 @@ howto/a-conceptual-overview-of-asyncio.html: awaiting-coroutines
 howto/a-conceptual-overview-of-asyncio.html: awaiting-tasks
 howto/a-conceptual-overview-of-asyncio.html: event-loop
 howto/a-conceptual-overview-of-asyncio.html: the-inner-workings-of-coroutines
+
+# Documented on a separate page
+c-api/object.html: c.Py_CONSTANT_ELLIPSIS
+c-api/object.html: c.Py_CONSTANT_EMPTY_BYTES
+c-api/object.html: c.Py_CONSTANT_EMPTY_STR
+c-api/object.html: c.Py_CONSTANT_EMPTY_TUPLE
+c-api/object.html: c.Py_CONSTANT_FALSE
+c-api/object.html: c.Py_CONSTANT_NONE
+c-api/object.html: c.Py_CONSTANT_NOT_IMPLEMENTED
+c-api/object.html: c.Py_CONSTANT_ONE
+c-api/object.html: c.Py_CONSTANT_TRUE
+c-api/object.html: c.Py_CONSTANT_ZERO
+
