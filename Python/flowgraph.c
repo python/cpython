@@ -288,9 +288,8 @@ copy_basicblock(cfg_builder *g, basicblock *block)
 static int
 basicblock_insert_instruction(basicblock *block, int pos, cfg_instr *instr) {
     RETURN_IF_ERROR(basicblock_next_instr(block));
-    for (int i = block->b_iused - 1; i > pos; i--) {
-        block->b_instr[i] = block->b_instr[i-1];
-    }
+    memmove(&block->b_instr[pos + 1], &block->b_instr[pos],
+            (size_t)(block->b_iused - pos - 1) * sizeof(cfg_instr));
     block->b_instr[pos] = *instr;
     return SUCCESS;
 }
@@ -1254,6 +1253,11 @@ basicblock_inline_small_or_no_lineno_blocks(basicblock *bb) {
         return 0;
     }
     basicblock *target = last->i_target;
+    // Inlining a block into itself would invalidate the source array if it
+    // needs to grow, and would duplicate a loop body in place.
+    if (target == bb) {
+        return 0;
+    }
     bool small_exit_block = (basicblock_exits_scope(target) &&
                              target->b_iused <= MAX_COPY_SIZE);
     bool no_lineno_no_fallthrough = (basicblock_has_no_lineno(target) &&
