@@ -2520,6 +2520,7 @@ dummy_func(
             _CHECK_PEP_523 +
             _GUARD_TYPE_VERSION +
             unused/2 +
+            _CHECK_RECURSION_REMAINING +
             _LOAD_ATTR_PROPERTY_FRAME +
             _SAVE_RETURN_OFFSET +
             _PUSH_FRAME;
