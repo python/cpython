@@ -123,12 +123,16 @@ _PyPegen_insert_memo_direct(Parser *p, int mark, int type)
 int
 _PyPegen_update_memo(Parser *p, int mark, int type, void *node)
 {
-    for (Memo *m = p->tokens[mark]->memo; m != NULL; m = m->next) {
-        if (m->type == type) {
-            // Update existing node.
-            m->node = node;
-            m->mark = p->mark;
-            return 0;
+    Token *token = p->tokens[mark];
+    uint64_t memo_bit = 1ULL << (type & 63);
+    if (token->memo_mask & memo_bit) {
+        for (Memo *m = token->memo; m != NULL; m = m->next) {
+            if (m->type == type) {
+                // Update existing node.
+                m->node = node;
+                m->mark = p->mark;
+                return 0;
+            }
         }
     }
     // Insert new node.
