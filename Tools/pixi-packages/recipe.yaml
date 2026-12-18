@@ -77,13 +77,7 @@ outputs:
           - libcompiler-rt
 
     run:
-      # pixi derives the PyPI wheel tags of an environment from a `python_abi`
-      # dependency with the free-threaded build string in the `depends` of the
-      # python package. `run_exports` only apply to downstream packages, so a
-      # free-threaded interpreter built from this recipe would be treated as
-      # GIL-enabled: pixi would install abi3 wheels built for the GIL build and
-      # reject wheels it built from sdists because their tags are computed from
-      # the real interpreter.
+      # With a free-threaded interpreter, pull free-threaded binary wheels from pypi
       - python_abi ${{ version }}.* *_${{ abi_tag }}
 
     ignore_run_exports:
