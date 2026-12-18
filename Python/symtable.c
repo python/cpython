@@ -806,7 +806,8 @@ analyze_name(PySTEntryObject *ste, PyObject *scopes, PyObject *name, long flags,
 static int
 is_free_in_any_child(PySTEntryObject *entry, PyObject *key)
 {
-    for (Py_ssize_t i = 0; i < PyList_GET_SIZE(entry->ste_children); i++) {
+    Py_ssize_t nchildren = PyList_GET_SIZE(entry->ste_children);
+    for (Py_ssize_t i = 0; i < nchildren; i++) {
         PySTEntryObject *child_ste = (PySTEntryObject *)PyList_GET_ITEM(
             entry->ste_children, i);
         if (child_ste->ste_type == InlinedComprehensionBlock) {
