@@ -1,0 +1,2 @@
+Decode UTF-8 names and addresses in :class:`email.headerregistry.Address`
+and :class:`email.headerregistry.Group` when parsing email headers from bytes.
