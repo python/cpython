@@ -6,44 +6,23 @@
 
 #include "pycore_bitutils.h"      // _Py_bswap32()
 
-/* High bit of every byte in a 64-bit word. */
-#define ASCII_CHAR_MASK UINT64_C(0x8080808080808080)
+/* Mask to quickly check whether a C 'size_t' contains a
+   non-ASCII, UTF8-encoded char. */
+#if (SIZEOF_SIZE_T == 8)
+# define ASCII_CHAR_MASK 0x8080808080808080ULL
+#elif (SIZEOF_SIZE_T == 4)
+# define ASCII_CHAR_MASK 0x80808080U
+#else
+# error C 'size_t' size should be either 4 or 8!
+#endif
 
 /* 10xxxxxx */
 #define IS_CONTINUATION_BYTE(ch) ((ch) >= 0x80 && (ch) < 0xC0)
 
-/* Widen four ASCII bytes to the destination character width. */
-Py_LOCAL_INLINE(void)
-STRINGLIB(utf8_ascii4)(STRINGLIB_CHAR *dest, uint32_t v)
-{
-#if STRINGLIB_SIZEOF_CHAR == 1
-    memcpy(dest, &v, sizeof(v));
-#elif defined(UTF8_USE_SSE2)
-    __m128i zero = _mm_setzero_si128();
-    __m128i words = _mm_unpacklo_epi8(_mm_cvtsi32_si128((int)v), zero);
-# if STRINGLIB_SIZEOF_CHAR == 2
-    _mm_storel_epi64((__m128i *)dest, words);
-# else
-    _mm_storeu_si128((__m128i *)dest, _mm_unpacklo_epi16(words, zero));
-# endif
-#elif STRINGLIB_SIZEOF_CHAR == 2
-    uint64_t t = v;
-    t = (t | (t << 16)) & UINT64_C(0x0000ffff0000ffff);
-    t = (t | (t << 8)) & UINT64_C(0x00ff00ff00ff00ff);
-    memcpy(dest, &t, sizeof(t));
-#else
-    /* The low half contains the last two bytes on big-endian systems. */
-    for (int i = 0; i < 4; i += 2) {
-        uint64_t pair = (v & 0xff) | ((uint64_t)(v & 0xff00) << 24);
-        memcpy(dest + (PY_LITTLE_ENDIAN ? i : 2 - i), &pair, sizeof(pair));
-        v >>= 16;
-    }
-#endif
-}
-
 Py_LOCAL_INLINE(Py_UCS4)
 STRINGLIB(utf8_decode)(const char **inptr, const char *end,
-                       STRINGLIB_CHAR *dest, Py_ssize_t *outpos)
+                       STRINGLIB_CHAR *dest,
+                       Py_ssize_t *outpos)
 {
     Py_UCS4 ch;
     const char *s = *inptr;
@@ -53,35 +32,61 @@ STRINGLIB(utf8_decode)(const char **inptr, const char *end,
         ch = (unsigned char)*s;
 
         if (ch < 0x80) {
-            /* Fast path for runs of ASCII characters. If the next byte is
-               non-ASCII, copy just one byte. Otherwise, scan eight bytes at a
-               time with memcpy, which does not require an aligned input. */
-            if (end - s >= 2 && (unsigned char)s[1] >= 0x80) {
-                *p++ = ch;
-                s++;
-                continue;
-            }
-            while (end - s >= 8) {
-                uint64_t v;
-                memcpy(&v, s, sizeof(v));
-                uint32_t first = (uint32_t)(v >> (PY_LITTLE_ENDIAN ? 0 : 32));
-                if (v & ASCII_CHAR_MASK) {
-                    /* The non-ASCII byte in this word ends the loop. */
-                    while ((unsigned char)*s < 0x80) {
-                        *p++ = (unsigned char)*s++;
-                    }
-                    break;
+            /* Fast path for runs of ASCII characters. Given that common UTF-8
+               input will consist of an overwhelming majority of ASCII
+               characters, we try to optimize for this case by checking
+               as many characters as a C 'size_t' can contain.
+               First, check if we can do an aligned read, as most CPUs have
+               a penalty for unaligned reads.
+            */
+            if (_Py_IS_ALIGNED(s, ALIGNOF_SIZE_T)) {
+                /* Help register allocation */
+                const char *_s = s;
+                STRINGLIB_CHAR *_p = p;
+                while (_s + SIZEOF_SIZE_T <= end) {
+                    /* Read a whole size_t at a time (either 4 or 8 bytes),
+                       and do a fast unrolled copy if it only contains ASCII
+                       characters. */
+                    size_t value = *(const size_t *) _s;
+                    if (value & ASCII_CHAR_MASK)
+                        break;
+#if PY_LITTLE_ENDIAN
+                    _p[0] = (STRINGLIB_CHAR)(value & 0xFFu);
+                    _p[1] = (STRINGLIB_CHAR)((value >> 8) & 0xFFu);
+                    _p[2] = (STRINGLIB_CHAR)((value >> 16) & 0xFFu);
+                    _p[3] = (STRINGLIB_CHAR)((value >> 24) & 0xFFu);
+# if SIZEOF_SIZE_T == 8
+                    _p[4] = (STRINGLIB_CHAR)((value >> 32) & 0xFFu);
+                    _p[5] = (STRINGLIB_CHAR)((value >> 40) & 0xFFu);
+                    _p[6] = (STRINGLIB_CHAR)((value >> 48) & 0xFFu);
+                    _p[7] = (STRINGLIB_CHAR)((value >> 56) & 0xFFu);
+# endif
+#else
+# if SIZEOF_SIZE_T == 8
+                    _p[0] = (STRINGLIB_CHAR)((value >> 56) & 0xFFu);
+                    _p[1] = (STRINGLIB_CHAR)((value >> 48) & 0xFFu);
+                    _p[2] = (STRINGLIB_CHAR)((value >> 40) & 0xFFu);
+                    _p[3] = (STRINGLIB_CHAR)((value >> 32) & 0xFFu);
+                    _p[4] = (STRINGLIB_CHAR)((value >> 24) & 0xFFu);
+                    _p[5] = (STRINGLIB_CHAR)((value >> 16) & 0xFFu);
+                    _p[6] = (STRINGLIB_CHAR)((value >> 8) & 0xFFu);
+                    _p[7] = (STRINGLIB_CHAR)(value & 0xFFu);
+# else
+                    _p[0] = (STRINGLIB_CHAR)((value >> 24) & 0xFFu);
+                    _p[1] = (STRINGLIB_CHAR)((value >> 16) & 0xFFu);
+                    _p[2] = (STRINGLIB_CHAR)((value >> 8) & 0xFFu);
+                    _p[3] = (STRINGLIB_CHAR)(value & 0xFFu);
+# endif
+#endif
+                    _s += SIZEOF_SIZE_T;
+                    _p += SIZEOF_SIZE_T;
                 }
-                uint32_t second = (uint32_t)(v >> (PY_LITTLE_ENDIAN ? 32 : 0));
-                STRINGLIB(utf8_ascii4)(p, first);
-                STRINGLIB(utf8_ascii4)(p + 4, second);
-                s += 8;
-                p += 8;
+                s = _s;
+                p = _p;
+                if (s == end)
+                    break;
+                ch = (unsigned char)*s;
             }
-            if (s == end) {
-                break;
-            }
-            ch = (unsigned char)*s;
             if (ch < 0x80) {
                 s++;
                 *p++ = ch;

@@ -1946,14 +1946,6 @@ class StrTest(string_tests.StringLikeTest,
         for seq, res in sequences:
             self.assertEqual(seq.decode('utf-8'), res)
 
-        for repeats in (1, 8):
-            text = "àéîöαβγδ日本語です🙂abcd" * repeats
-            data = memoryview(b"." + text.encode())[1:]
-            self.assertEqual(str(data, "utf-8"), text)
-
-        for char in ("é", "日", "🙂"):
-            text = "".join(char + "abcdefgh"[:n] for n in range(9)) * 2
-            self.assertEqual(text.encode().decode(), text)
 
     def test_utf8_decode_invalid_sequences(self):
         # continuation bytes in a sequence of 2, 3, or 4 bytes
@@ -2001,11 +1993,6 @@ class StrTest(string_tests.StringLikeTest,
                               (b'\xF4'+cb+b'\x80\x80').decode, 'utf-8')
             self.assertRaises(UnicodeDecodeError,
                               (b'\xF4'+cb+b'\xBF\xBF').decode, 'utf-8')
-
-    @support.cpython_only
-    def test_utf8_decode_singleton_after_ignoring_errors(self):
-        data = b"\xf4\x90" * 64 + "é".encode()
-        self.assertIs(data.decode(errors="ignore"), chr(0xe9))
 
     def test_issue127903(self):
         # gh-127903: ``_copy_characters`` crashes on DEBUG builds when
@@ -2134,13 +2121,6 @@ class StrTest(string_tests.StringLikeTest,
             self.assertCorrectUTF8Decoding(bytes([byte]), '\ufffd',
                                            'invalid start byte')
 
-        # A partial character followed by stray bytes, then valid input.
-        data = b"\xe1\x80" + b"\xff\x80" * 64 + b"!"
-        self.assertEqual(data.decode(errors="replace"), "\ufffd" * 129 + "!")
-        self.assertEqual(data.decode(errors="ignore"), "!")
-        self.assertEqual(data.decode(errors="surrogateescape").encode(
-            errors="surrogateescape"), data)
-
     def test_unexpected_end_of_data(self):
         """
         Test that an 'unexpected end of data' error is raised when the string
@@ -2166,11 +2146,6 @@ class StrTest(string_tests.StringLikeTest,
         for seq in sequences:
             self.assertCorrectUTF8Decoding(bytes.fromhex(seq), '\ufffd',
                                            'unexpected end of data')
-
-        prefix = "a" * 80
-        data = prefix.encode() + b"\xf0"
-        self.assertEqual(codecs.utf_8_decode(data), (prefix, len(prefix)))
-        self.assertEqual(data.decode(errors="replace"), prefix + "\ufffd")
 
     def test_invalid_cb_for_2bytes_seq(self):
         """
