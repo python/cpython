@@ -838,6 +838,9 @@ symtable_add_flag(PyObject *dict, PyObject *name, int flag)
         if (val == -1 && PyErr_Occurred()) {
             return 0;
         }
+        if ((val & flag) == flag) {
+            return 1;
+        }
         val |= flag;
     }
     else if (PyErr_Occurred()) {
