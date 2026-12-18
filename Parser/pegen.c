@@ -94,7 +94,9 @@ _PyPegen_byte_offset_to_character_offset(PyObject *line, Py_ssize_t col_offset)
 int
 _PyPegen_insert_memo(Parser *p, int mark, int type, void *node)
 {
-    // Insert in front
+    // Cache the token pointer: memo insertion is on a parser hot path, and
+    // the token-array lookup is otherwise repeated for each field update.
+    Token *token = p->tokens[mark];
     Memo *m = _PyArena_Malloc(p->arena, sizeof(Memo));
     if (m == NULL) {
         return -1;
@@ -102,9 +104,9 @@ _PyPegen_insert_memo(Parser *p, int mark, int type, void *node)
     m->type = type;
     m->node = node;
     m->mark = p->mark;
-    m->next = p->tokens[mark]->memo;
-    p->tokens[mark]->memo = m;
-    p->tokens[mark]->memo_mask |= 1ULL << (type & 63);
+    m->next = token->memo;
+    token->memo = m;
+    token->memo_mask |= 1ULL << (type & 63);
     return 0;
 }
 
