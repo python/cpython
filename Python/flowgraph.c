@@ -3035,16 +3035,30 @@ optimize_load_fast(cfg_builder *g)
     for (basicblock *b = entryblock; b != NULL; b = b->b_next) {
         max_instrs = Py_MAX(max_instrs, b->b_iused);
     }
-    size_t instr_flags_size = max_instrs * sizeof(uint8_t);
-    uint8_t *instr_flags = PyMem_Malloc(instr_flags_size);
-    if (instr_flags == NULL) {
-        PyErr_NoMemory();
-        return ERROR;
+
+    uint8_t small_instr_flags[64];
+    uint8_t *instr_flags = small_instr_flags;
+    if (max_instrs > Py_ARRAY_LENGTH(small_instr_flags)) {
+        instr_flags = PyMem_Malloc((size_t)max_instrs * sizeof(*instr_flags));
+        if (instr_flags == NULL) {
+            PyErr_NoMemory();
+            return ERROR;
+        }
     }
-    basicblock **blocks = make_cfg_traversal_stack(entryblock);
-    if (blocks == NULL) {
-        status = ERROR;
-        goto done;
+
+    basicblock *small_blocks[16];
+    basicblock **blocks = small_blocks;
+    size_t nblocks = 0;
+    for (basicblock *b = entryblock; b != NULL; b = b->b_next) {
+        b->b_visited = 0;
+        nblocks++;
+    }
+    if (nblocks > Py_ARRAY_LENGTH(small_blocks)) {
+        blocks = alloc_cfg_traversal_stack(nblocks);
+        if (blocks == NULL) {
+            status = ERROR;
+            goto done;
+        }
     }
     basicblock **sp = blocks;
     *sp = entryblock;
@@ -3311,8 +3325,12 @@ optimize_load_fast(cfg_builder *g)
 
 done:
     ref_stack_fini(&refs);
-    PyMem_Free(instr_flags);
-    PyMem_Free(blocks);
+    if (instr_flags != small_instr_flags) {
+        PyMem_Free(instr_flags);
+    }
+    if (blocks != small_blocks) {
+        PyMem_Free(blocks);
+    }
     return status;
 }
 
