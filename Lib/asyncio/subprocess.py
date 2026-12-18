@@ -78,7 +78,11 @@ class SubprocessStreamProtocol(streams.FlowControlMixin,
                 pipe.close()
             self.connection_lost(exc)
             if not self._stdin_closed.done():
-                if exc is None:
+                # wait_closed() must not raise if the child closed
+                # the pipe, the error is reported by drain().
+                if exc is None or isinstance(exc, (BrokenPipeError,
+                                                   ConnectionResetError,
+                                                   ConnectionAbortedError)):
                     self._stdin_closed.set_result(None)
                 else:
                     self._stdin_closed.set_exception(exc)

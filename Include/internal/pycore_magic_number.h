@@ -307,7 +307,8 @@ Known values:
     Python 3.16a1 3707 (GET_AWAITABLE also pushes NULL and None for SEND)
     Python 3.16a1 3708 (GET_ANEXT also pushes NULL and None for SEND)
     Python 3.16a3 3709 (Add pseudo instructions JUMP_IF_NONE/NOT_NONE)
-    Python 3.16a3 3710 (Push a lone ** call argument without DICT_MERGE)
+    Python 3.16a3 3710 (Remove DELETE_DEREF)
+    Python 3.16a3 3711 (Push a lone ** call argument without DICT_MERGE)
 
     Python 3.17 will start with 3750
 

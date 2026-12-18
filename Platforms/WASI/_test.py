@@ -9,6 +9,32 @@ import shutil
 
 import _shared
 
+DIST_RESERVED_VARIABLES = frozenset({"TESTPYTHON", "TESTOPTS", "TESTRUNNER"})
+
+
+def validate_make_args(context):
+    """Check the extra arguments are only make variable assignments that won't
+    override what this module sets."""
+    make_args = context.test_args
+    for arg in make_args:
+        name, separator, _ = arg.partition("=")
+        name = name.strip()
+        if not separator or not name:
+            raise ValueError(
+                f"Extra argument {arg!r} is not a `NAME=value` make variable "
+                "assignment"
+            )
+        if (
+            context.target in {"dist", "archive"}
+            and name in DIST_RESERVED_VARIABLES
+        ):
+            raise ValueError(
+                f"Cannot set {name} when testing the {context.target!r} target "
+                "as it is used to select the interpreter to test; use "
+                "EXTRATESTOPTS or TESTPYTHONOPTS instead"
+            )
+    return make_args
+
 
 def dist_test_args(context):
     runner = context.dist_python_interpreter
@@ -34,6 +60,7 @@ def test(context, _working_dir):
             make_target = "buildbottest"
         case _:
             raise ValueError(f"Unknown CI mode {context.ci_mode}")
+    make_args = validate_make_args(context)
     command = ["make", make_target]
     match context.target:
         case "archive":
@@ -70,4 +97,5 @@ def test(context, _working_dir):
         case _:
             raise ValueError(f"Unknown target {context.target}")
 
+    command.extend(make_args)
     context.call(command, env=_shared.updated_env())
