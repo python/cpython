@@ -48,11 +48,24 @@ find_module_state_by_def(PyTypeObject *type)
 module _collections
 class _tuplegetter "_tuplegetterobject *" "clinic_state()->tuplegetter_type"
 class _collections.deque "dequeobject *" "clinic_state()->deque_type"
+class _collections._deque_iterator "dequeiterobject *" "clinic_state()->dequeiter_type"
+class _collections._deque_reverse_iterator "dequeiterobject *" "clinic_state()->dequereviter_type"
 class _collections.defaultdict "PyObject *" "type"
 [clinic start generated code]*/
-/*[clinic end generated code: output=da39a3ee5e6b4b0d input=3488c614fa7c6bd5]*/
+/*[clinic end generated code: output=da39a3ee5e6b4b0d input=f5ae3f723499f62e]*/
 
 typedef struct dequeobject dequeobject;
+
+typedef struct {
+    PyObject_HEAD
+    struct BLOCK *b;
+    Py_ssize_t index;
+    dequeobject *deque;
+    size_t state;          /* state when the iterator is created */
+    Py_ssize_t counter;    /* number of items remaining for iteration */
+} dequeiterobject;
+
+#define dequeiterobject_CAST(op)    ((dequeiterobject *)(op))
 
 /* We can safely assume type to be the defining class,
  * since tuplegetter is not a base type */
@@ -1901,17 +1914,6 @@ static PyType_Spec deque_spec = {
 
 /*********************** Deque Iterator **************************/
 
-typedef struct {
-    PyObject_HEAD
-    block *b;
-    Py_ssize_t index;
-    dequeobject *deque;
-    size_t state;          /* state when the iterator is created */
-    Py_ssize_t counter;    /* number of items remaining for iteration */
-} dequeiterobject;
-
-#define dequeiterobject_CAST(op)    ((dequeiterobject *)(op))
-
 static PyObject *
 deque_iter(PyObject *self)
 {
@@ -1961,8 +1963,18 @@ dequeiter_dealloc(PyObject *dio)
     Py_DECREF(tp);
 }
 
+// Both __next__ wrappers can read it->deque before locking the iterator
+// because the reference is set at construction and stays fixed during use.
+/*[clinic input]
+@critical_section it dequeiterobject_CAST(it)->deque
+_collections._deque_iterator.__next__ as dequeiter_next
+
+    it: self(type="dequeiterobject *")
+[clinic start generated code]*/
+
 static PyObject *
-dequeiter_next_lock_held(dequeiterobject *it, dequeobject *deque)
+dequeiter_next_impl(dequeiterobject *it)
+/*[clinic end generated code: output=8bd86854a345a553 input=e26bfc181a0e5fdf]*/
 {
     PyObject *item;
 
@@ -1986,21 +1998,6 @@ dequeiter_next_lock_held(dequeiterobject *it, dequeobject *deque)
         it->index = 0;
     }
     return Py_NewRef(item);
-}
-
-static PyObject *
-dequeiter_next(PyObject *op)
-{
-    PyObject *result;
-    dequeiterobject *it = dequeiterobject_CAST(op);
-    // It's safe to access it->deque without holding the per-object lock for it
-    // here; it->deque is only assigned during construction of it.
-    dequeobject *deque = it->deque;
-    Py_BEGIN_CRITICAL_SECTION2(it, deque);
-    result = dequeiter_next_lock_held(it, deque);
-    Py_END_CRITICAL_SECTION2();
-
-    return result;
 }
 
 static PyObject *
@@ -2112,8 +2109,16 @@ deque_reviter(dequeobject *deque)
     return (PyObject *)it;
 }
 
+/*[clinic input]
+@critical_section it dequeiterobject_CAST(it)->deque
+_collections._deque_reverse_iterator.__next__ as dequereviter_next
+
+    it: self(type="dequeiterobject *")
+[clinic start generated code]*/
+
 static PyObject *
-dequereviter_next_lock_held(dequeiterobject *it, dequeobject *deque)
+dequereviter_next_impl(dequeiterobject *it)
+/*[clinic end generated code: output=c5a32b01ff4dfd58 input=c01e5821e8240afb]*/
 {
     PyObject *item;
     if (it->counter == 0)
@@ -2137,20 +2142,6 @@ dequereviter_next_lock_held(dequeiterobject *it, dequeobject *deque)
         it->index = BLOCKLEN - 1;
     }
     return Py_NewRef(item);
-}
-
-static PyObject *
-dequereviter_next(PyObject *self)
-{
-    PyObject *item;
-    dequeiterobject *it = dequeiterobject_CAST(self);
-    // It's safe to access it->deque without holding the per-object lock for it
-    // here; it->deque is only assigned during construction of it.
-    dequeobject *deque = it->deque;
-    Py_BEGIN_CRITICAL_SECTION2(it, deque);
-    item = dequereviter_next_lock_held(it, deque);
-    Py_END_CRITICAL_SECTION2();
-    return item;
 }
 
 static PyObject *

@@ -277,7 +277,11 @@ default values. The arguments that are most commonly needed are:
    and quoting of arguments (e.g. to permit spaces in file names). If passing
    a single string, either *shell* must be :const:`True` (see below) or else
    the string must simply name the program to be executed without specifying
-   any arguments.
+   any arguments (on POSIX).
+   If *shell* is :const:`True`, *args* should be a string.
+   On POSIX, if it is a sequence, only its first item is the command run by the shell,
+   and the other items become arguments of the shell itself
+   (see :class:`Popen` for details).
 
    *stdin*, *stdout* and *stderr* specify the executed program's standard input,
    standard output and standard error file handles, respectively.  Valid values
@@ -824,6 +828,14 @@ Instances of the :class:`Popen` class have the following methods:
 
       Use the :mod:`asyncio` module for an asynchronous wait: see
       :class:`asyncio.create_subprocess_exec`.
+
+   .. note::
+
+      On POSIX, if the exit status of the child process
+      has already been collected by other code
+      (for example, by :func:`os.wait` or :func:`os.waitpid`,
+      or because :data:`~signal.SIGCHLD` is ignored),
+      it is lost and :attr:`~Popen.returncode` is set to ``0``.
 
    .. versionchanged:: 3.3
       *timeout* was added.
