@@ -2888,9 +2888,9 @@ symtable_implicit_arg(struct symtable *st, int pos)
 static int
 symtable_visit_params(struct symtable *st, asdl_arg_seq *args)
 {
-    Py_ssize_t i;
+    Py_ssize_t nargs = asdl_seq_LEN(args);
 
-    for (i = 0; i < asdl_seq_LEN(args); i++) {
+    for (Py_ssize_t i = 0; i < nargs; i++) {
         arg_ty arg = (arg_ty)asdl_seq_GET(args, i);
         if (!symtable_add_def(st, arg->arg, DEF_PARAM, LOCATION(arg)))
             return 0;
