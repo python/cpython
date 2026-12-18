@@ -4261,8 +4261,8 @@ class MiscTests(unittest.TestCase):
         try:
             dir = tempfile.mkdtemp()
             name = os.path.join(dir, "foo")
-            # The message comes from the shell in the console code page,
-            # which need not be the encoding getstatusoutput() uses.
+            # The error message can be localized and not decodable
+            # with the encoding used by getstatusoutput().
             status, output = subprocess.getstatusoutput(
                 ("type " if mswindows else "cat ") + name, errors="replace")
             self.assertNotEqual(status, 0)
