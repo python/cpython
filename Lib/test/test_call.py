@@ -1,6 +1,7 @@
 import unittest
 from test.support import (cpython_only, is_wasi, requires_limited_api, Py_DEBUG,
-                          set_recursion_limit, skip_on_s390x,
+                          set_recursion_limit, get_recursion_depth,
+                          skip_on_s390x,
                           skip_emscripten_stack_overflow,
                           skip_wasi_stack_overflow, skip_if_sanitizer,
                           skip_if_huge_c_stack, import_helper)
@@ -1280,6 +1281,29 @@ class TestRecursion(unittest.TestCase):
         with set_recursion_limit(50):
             with self.assertRaises(RecursionError):
                 recurse_star_args(100)
+
+    def test_recursion_with_generator_chain(self):
+        # GH-155151: SEND_GEN and FOR_ITER_GEN forgot to check the recursion
+        # limit. The generators are created at a shallow depth, so only
+        # resuming them can notice how deep the chain goes.
+        def gen():
+            yield 1
+        def relay_yield_from(inner):
+            yield from inner
+        def relay_for(inner):
+            for x in inner:
+                yield x
+        def chain(relay, length):
+            g = gen()
+            for _ in range(length):
+                g = relay(g)
+            return g
+        for relay in relay_yield_from, relay_for:
+            with self.subTest(relay=relay.__name__):
+                with set_recursion_limit(get_recursion_depth() + 100):
+                    self.assertEqual(next(chain(relay, 50)), 1)
+                    with self.assertRaises(RecursionError):
+                        next(chain(relay, 200))
 
     def test_recursion_with_star_kwargs(self):
         # GH-155151: CALL_EX_PY forgot to check the recursion limit.
