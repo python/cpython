@@ -91,23 +91,27 @@ _PyPegen_byte_offset_to_character_offset(PyObject *line, Py_ssize_t col_offset)
 
 // Here, mark is the start of the node, while p->mark is the end.
 // If node==NULL, they should be the same.
+static Memo *
+insert_memo(Parser *p, int mark, int type, void *node)
+{
+    Token *token = p->tokens[mark];
+    Memo *memo = _PyArena_Malloc(p->arena, sizeof(Memo));
+    if (memo == NULL) {
+        return NULL;
+    }
+    memo->type = type;
+    memo->node = node;
+    memo->mark = p->mark;
+    memo->next = token->memo;
+    token->memo = memo;
+    token->memo_mask |= 1ULL << (type & 63);
+    return memo;
+}
+
 int
 _PyPegen_insert_memo(Parser *p, int mark, int type, void *node)
 {
-    // Cache the token pointer: memo insertion is on a parser hot path, and
-    // the token-array lookup is otherwise repeated for each field update.
-    Token *token = p->tokens[mark];
-    Memo *m = _PyArena_Malloc(p->arena, sizeof(Memo));
-    if (m == NULL) {
-        return -1;
-    }
-    m->type = type;
-    m->node = node;
-    m->mark = p->mark;
-    m->next = token->memo;
-    token->memo = m;
-    token->memo_mask |= 1ULL << (type & 63);
-    return 0;
+    return insert_memo(p, mark, type, node) == NULL ? -1 : 0;
 }
 
 // Like _PyPegen_insert_memo(), but returns the inserted Memo so callers
@@ -115,10 +119,7 @@ _PyPegen_insert_memo(Parser *p, int mark, int type, void *node)
 Memo *
 _PyPegen_insert_memo_direct(Parser *p, int mark, int type)
 {
-    if (_PyPegen_insert_memo(p, mark, type, NULL) < 0) {
-        return NULL;
-    }
-    return p->tokens[mark]->memo;
+    return insert_memo(p, mark, type, NULL);
 }
 
 // Find a memo entry and move it to the front. Entries are independent by
