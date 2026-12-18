@@ -519,7 +519,7 @@ next_frame_pointer_is_valid(uintptr_t *frame_pointer, uintptr_t *next_fp,
 #if defined(__aarch64__) && (defined(__GNUC__) || defined(__clang__))
 // Saved return addresses may carry a pointer authentication code, for
 // example with -mbranch-protection=standard.  Strip it with XPACLRI, which
-// is a no-op on CPUs without pointer authentication.
+// is a no-op on AArch64 CPUs without pointer authentication.
 static inline uintptr_t
 strip_return_address(uintptr_t addr)
 {
