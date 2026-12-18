@@ -172,7 +172,7 @@ basicblock_next_instr(basicblock *b)
     return b->b_iused++;
 }
 
-static cfg_instr *
+static inline cfg_instr *
 basicblock_last_instr(const basicblock *b) {
     assert(b->b_iused >= 0);
     if (b->b_iused > 0) {
@@ -530,7 +530,7 @@ _PyCfgBuilder_Addop(cfg_builder *g, int opcode, int oparg, location loc)
 }
 
 
-static basicblock *
+static inline basicblock *
 next_nonempty_block(basicblock *b)
 {
     while (b && b->b_iused == 0) {
