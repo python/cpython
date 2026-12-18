@@ -457,21 +457,6 @@ class ProactorReadinessTests(WindowsEventsTestCase):
         self.assertTrue(self.loop.remove_reader(a))
         self.assertEqual(self.loop._fd_polls, {})
 
-    def test_cancelled_handle_is_removed(self):
-        # Like the selector event loop, a reader whose handle was cancelled
-        # directly is removed when its socket becomes readable, rather than
-        # keeping it polled in a busy loop.
-        a, b = socket.socketpair()
-        self.addCleanup(a.close)
-        self.addCleanup(b.close)
-        calls = []
-        self.loop.add_reader(a, calls.append, None)
-        self.loop._fd_polls[a.fileno()].reader.cancel()
-        b.send(b'data')
-        test_utils.run_until(self.loop, lambda: not self.loop._fd_polls)
-        self.assertEqual(calls, [])
-        self.assertFalse(self.loop.remove_reader(a))
-
     def complete_poll(self, fd, complete):
         # Complete the poll in flight in place of AFD.  The real poll is
         # cancelled first, so that its completion is ignored as stale.

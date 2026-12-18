@@ -2710,6 +2710,14 @@ class ReaderWriterTestsMixin:
         fds = {key.fd for key in self.loop._selector.get_map().values()}
         self.assertEqual(fds, {self.loop._ssock.fileno()})
 
+    def reader_handle(self, fileobj):
+        # The handle of the reader registered for fileobj, if any
+        try:
+            key = self.loop._selector.get_key(fileobj)
+        except KeyError:
+            return None
+        return key.data[0]
+
     def socketpair(self):
         a, b = socket.socketpair()
         self.addCleanup(a.close)
@@ -3009,6 +3017,20 @@ class ReaderWriterTestsMixin:
         self.assertEqual(calls, [])
         self.assertNoFdRegistrations()
 
+    def test_cancelled_reader_handle_is_removed(self):
+        # A reader whose handle was cancelled directly is removed when its
+        # file descriptor becomes readable, rather than left registered (and
+        # polled in a busy loop).
+        a, b = self.socketpair()
+        calls = []
+        self.loop.add_reader(a, calls.append, None)
+        self.reader_handle(a).cancel()
+        b.send(b'data')
+        test_utils.run_until(self.loop, lambda: self.reader_handle(a) is None)
+        self.assertEqual(calls, [])
+        self.assertFalse(self.loop.remove_reader(a))
+        self.assertNoFdRegistrations()
+
     def test_server_replaces_reader(self):
         # Likewise, a server replaces a reader registered before for its
         # listening socket: the reader is not called for new connections.
@@ -3177,6 +3199,10 @@ if sys.platform == 'win32':
 
         def assertNoFdRegistrations(self):
             self.assertEqual(self.loop._fd_polls, {})
+
+        def reader_handle(self, fileobj):
+            state = self.loop._fd_polls.get(fileobj.fileno())
+            return state.reader if state is not None else None
 else:
     import selectors
 
