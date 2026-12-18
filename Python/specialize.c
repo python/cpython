@@ -782,6 +782,13 @@ instance_has_key(PyObject *obj, PyObject *name, uint32_t *shared_keys_version)
     if (dict->ma_values) {
         result = false;
     }
+    else if (dict->ma_keys->dk_kind != DICT_KEYS_UNICODE) {
+        // Looking up the name could call an arbitrary __eq__() method, and
+        // the specializer must not run code which has side effects.  Assume
+        // that the name is in the dictionary: no specialization uses a
+        // dictionary with non-string keys.
+        result = true;
+    }
     else {
         result = (_PyDict_LookupIndex(dict, name) >= 0);
     }
