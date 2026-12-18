@@ -569,7 +569,7 @@ operating system has reported that data is available, so the thread is
 never blocked on the socket.
 
 On Windows, :meth:`loop.add_reader` only supports sockets, and the default
-event loop only supports it since Python 3.16. Applications should use
+event loop has only supported it since Python 3.16. Applications should use
 :meth:`loop.sock_recv` or the higher-level :ref:`streams
 <asyncio-streams>` instead, which work on all platforms and are
 implemented along the same lines.
