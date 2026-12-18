@@ -1,0 +1,2 @@
+Fix memory leak when destroying a subinterpreter in the :term:`free-threaded
+build`.

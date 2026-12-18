@@ -3798,6 +3798,29 @@ class _TestMyManager(BaseTestCase):
             self.common(manager)
         self.assertEqual(manager._process.exitcode, 0)
 
+    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
+    @support.skip_if_sanitizer('TSan: leaks threads', thread=True)
+    def test_get_server(self):
+        cases = [(MyManager, multiprocessing.managers.Server)]
+        if HAS_SHMEM:
+            cases.append((multiprocessing.managers.SharedMemoryManager,
+                          multiprocessing.managers.SharedMemoryServer))
+        for manager_class, server_class in cases:
+            with self.subTest(manager_class=manager_class.__name__):
+                manager = manager_class(shutdown_timeout=SHUTDOWN_TIMEOUT)
+                server = manager.get_server()
+                server.listener.close()
+                self.assertIs(type(server), server_class)
+
+                manager.start()
+                try:
+                    with self.assertRaises(multiprocessing.ProcessError):
+                        manager.get_server()
+                finally:
+                    manager.shutdown()
+                with self.assertRaises(multiprocessing.ProcessError):
+                    manager.get_server()
+
     def common(self, manager):
         foo = manager.Foo()
         bar = manager.Bar()
@@ -7584,6 +7607,11 @@ class TestSyncManagerTypes(unittest.TestCase):
         o = self.manager.set({"a": 1, "b": 2, "c": 3})
         self.assertSetEqual(o, {"a", "b", "c"})
         self.assertRaises(RemoteError, self.manager.set, 1234)
+
+    def test_set_isinstance(self):
+        o = self.manager.set()
+        self.assertIsInstance(o, collections.abc.MutableSet)
+        self.assertNotIsInstance(o, collections.abc.Mapping)
 
     @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
     def test_set_contain_all_method(self):
