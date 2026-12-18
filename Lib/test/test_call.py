@@ -1183,6 +1183,29 @@ class TestRecursion(unittest.TestCase):
             with self.assertRaises(RecursionError):
                 recurse_star_args(100)
 
+    def test_recursion_with_generator_chain(self):
+        # GH-155151: SEND_GEN and FOR_ITER_GEN forgot to check the recursion
+        # limit. The generators are created at a shallow depth, so only
+        # resuming them can notice how deep the chain goes.
+        def gen():
+            yield 1
+        def relay_yield_from(inner):
+            yield from inner
+        def relay_for(inner):
+            for x in inner:
+                yield x
+        def chain(relay, length):
+            g = gen()
+            for _ in range(length):
+                g = relay(g)
+            return g
+        for relay in relay_yield_from, relay_for:
+            with self.subTest(relay=relay.__name__):
+                with set_recursion_limit(get_recursion_depth() + 100):
+                    self.assertEqual(next(chain(relay, 50)), 1)
+                    with self.assertRaises(RecursionError):
+                        next(chain(relay, 200))
+
     def test_recursion_with_star_kwargs(self):
         # GH-155151: CALL_EX_PY forgot to check the recursion limit.
         def recurse_star_kwargs(depth):
