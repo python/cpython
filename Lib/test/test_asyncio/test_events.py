@@ -3012,15 +3012,14 @@ class ReaderWriterTestsMixin:
     def test_writer_woken_by_failed_connect(self):
         # As with select(), a connect() which fails makes the socket
         # writable, so that the writer can find out the error.
-        server = socket.socket()
-        self.addCleanup(server.close)
-        # Bound but not listening: connections to it are refused
-        server.bind((socket_helper.HOST, 0))
+        # Nothing is bound to the port, so the connection is refused.  (macOS
+        # drops a connection to a socket which is bound but not listening.)
+        port = socket_helper.find_unused_port()
         sock = socket.socket()
         self.addCleanup(sock.close)
         sock.setblocking(False)
         with self.assertRaises(BlockingIOError):
-            sock.connect(server.getsockname())
+            sock.connect((socket_helper.HOST, port))
         calls = []
         self.loop.add_writer(sock, calls.append, None)
         test_utils.run_until(self.loop, lambda: calls)
