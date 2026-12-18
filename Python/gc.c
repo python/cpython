@@ -607,9 +607,7 @@ move_unreachable(PyGC_Head *young, PyGC_Head *unreachable)
                 // Ordinary untracking would overwrite the next node's gc_refs.
                 PyGC_Head *next = GC_NEXT(gc);
                 _PyGCHead_SET_NEXT(prev, next);
-                gc->_gc_prev &= _PyGC_PREV_MASK_FINALIZED;
-                gc->_gc_next = 0;
-                _PyInterpreterState_GET()->gc.heap_size--;
+                _PyGCHead_FinishUntrack(gc);
                 gc = next;
                 continue;
             }

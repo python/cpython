@@ -109,22 +109,21 @@ class GCTests(unittest.TestCase):
 
     @requires_gil_enabled("tests the generation-list collector")
     def test_unreachable_tuple_leaf_is_collected(self):
-        """Keep unreachable tuple leaves in the collected-object count."""
-        was_enabled = gc.isenabled()
-        gc.disable()
-        self.addCleanup(gc.enable if was_enabled else gc.disable)
+        """Untracking a survivor must not hide the cycle that follows it."""
         gc.collect()
 
+        # Iterator construction keeps both tuples tracked until collection.
+        # The cycle must immediately follow the survivor in the GC list.
+        survivor = tuple(iter((None,)))
         cycle = []
-        # Iterator construction keeps this atomic-only tuple tracked until GC.
-        leaf = tuple(iter((object(),)))
+        leaf = tuple(iter((None,)))
         cycle.extend((cycle, leaf))
+        self.assertTrue(gc.is_tracked(survivor))
         self.assertTrue(gc.is_tracked(leaf))
 
-        # The tuple must stay tracked until classification so both objects
-        # contribute to the collected count.
         del cycle, leaf
         self.assertEqual(gc.collect(), 2)
+        self.assertFalse(gc.is_tracked(survivor))
 
     def test_class(self):
         class A:

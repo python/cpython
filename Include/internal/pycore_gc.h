@@ -250,6 +250,19 @@ static inline void _PyObject_GC_TRACK(
 #endif
 }
 
+#ifndef Py_GIL_DISABLED
+/* Finish untracking an object, preserving its finalized flag.
+ * gc: Header of a tracked object already unlinked from its generation.
+ */
+static inline void
+_PyGCHead_FinishUntrack(PyGC_Head *gc)
+{
+    gc->_gc_next = 0;
+    gc->_gc_prev &= _PyGC_PREV_MASK_FINALIZED;
+    _PyInterpreterState_GET()->gc.heap_size--;
+}
+#endif
+
 /* Tell the GC to stop tracking this object.
  *
  * Internal note: This may be called while GC. So _PyGC_PREV_MASK_COLLECTING
@@ -279,10 +292,7 @@ static inline void _PyObject_GC_UNTRACK(
     PyGC_Head *next = _PyGCHead_NEXT(gc);
     _PyGCHead_SET_NEXT(prev, next);
     _PyGCHead_SET_PREV(next, prev);
-    gc->_gc_next = 0;
-    gc->_gc_prev &= _PyGC_PREV_MASK_FINALIZED;
-    struct _gc_runtime_state *gcstate = &_PyInterpreterState_GET()->gc;
-    gcstate->heap_size--;
+    _PyGCHead_FinishUntrack(gc);
 #endif
 }
 
