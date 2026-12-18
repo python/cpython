@@ -416,7 +416,7 @@ class Optimizer:
                 predecessors[old].discard(source)
             predecessors.setdefault(new, set()).add(source)
 
-        for branch in self._blocks():
+        for branch in blocks:
             link = branch.link
             if link is None:
                 continue
