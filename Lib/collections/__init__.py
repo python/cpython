@@ -1070,6 +1070,14 @@ class ChainMap(_collections_abc.MutableMapping):
         return self.__missing__(key)            # support subclasses that define __missing__
 
     def get(self, key, default=None):
+        # A single exact dict can perform the lookup and value retrieval in
+        # one hash-table operation. Keep the general path for subclasses and
+        # arbitrary mappings, where __contains__ may be overridden or have
+        # observable side effects.
+        if type(self) is ChainMap and len(self.maps) == 1:
+            mapping = self.maps[0]
+            if type(mapping) is dict:
+                return dict.get(mapping, key, default)
         return self[key] if key in self else default    # needs to make use of __contains__
 
     def __len__(self):
