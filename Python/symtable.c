@@ -1529,14 +1529,19 @@ symtable_enter_block(struct symtable *st, identifier name, _Py_block_ty block,
 static long
 symtable_lookup_entry(struct symtable *st, PySTEntryObject *ste, PyObject *name)
 {
+    // Outside a private class namespace there is nothing to mangle. Avoid
+    // creating and immediately releasing a temporary reference for the
+    // overwhelmingly common plain-name lookup.
+    if (st->st_private == NULL && ste->ste_mangled_names == NULL) {
+        return _PyST_GetSymbol(ste, name);
+    }
+
     PyObject *mangled = _Py_MaybeMangle(st->st_private, ste, name);
-    if (!mangled)
-        return -1;
-    long ret = _PyST_GetSymbol(ste, mangled);
-    Py_DECREF(mangled);
-    if (ret < 0) {
+    if (mangled == NULL) {
         return -1;
     }
+    long ret = _PyST_GetSymbol(ste, mangled);
+    Py_DECREF(mangled);
     return ret;
 }
 
