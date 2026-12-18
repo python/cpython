@@ -506,19 +506,20 @@ _PyCompile_AddConst(compiler *c, PyObject *o)
 static PyObject *
 list2dict(PyObject *list)
 {
-    Py_ssize_t i, n;
-    PyObject *v, *k;
-    PyObject *dict = PyDict_New();
-    if (!dict) return NULL;
+    assert(PyList_CheckExact(list));
+    Py_ssize_t n = PyList_GET_SIZE(list);
+    PyObject *dict = _PyDict_NewPresized(n);
+    if (dict == NULL) {
+        return NULL;
+    }
 
-    n = PyList_Size(list);
-    for (i = 0; i < n; i++) {
-        v = PyLong_FromSsize_t(i);
-        if (!v) {
+    for (Py_ssize_t i = 0; i < n; i++) {
+        PyObject *v = PyLong_FromSsize_t(i);
+        if (v == NULL) {
             Py_DECREF(dict);
             return NULL;
         }
-        k = PyList_GET_ITEM(list, i);
+        PyObject *k = PyList_GET_ITEM(list, i);
         if (PyDict_SetItem(dict, k, v) < 0) {
             Py_DECREF(v);
             Py_DECREF(dict);
