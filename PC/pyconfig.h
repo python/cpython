@@ -358,14 +358,14 @@ Py_NO_ENABLE_SHARED to find out.  Also support MS_NO_COREDLL for b/w compat */
 #                       elif defined(Py_GIL_DISABLED)
                                 /* free-threaded version-specific ABI */
 #                               if defined(Py_DEBUG)
-#                                       pragma comment(lib,"python316t_d.lib")
+#                                       pragma comment(lib,"python315t_d.lib")
 #                               else
-#                                       pragma comment(lib,"python316t.lib")
+#                                       pragma comment(lib,"python315t.lib")
 #                               endif /* Py_DEBUG */
 #                       elif defined(Py_DEBUG)
-#                               pragma comment(lib,"python316_d.lib")
+#                               pragma comment(lib,"python315_d.lib")
 #                       else
-#                               pragma comment(lib,"python316.lib")
+#                               pragma comment(lib,"python315.lib")
 #                       endif /* ABI selection */
 #               endif /* _MSC_VER && !Py_NO_LINK_LIB */
 #       endif /* Py_BUILD_CORE */
