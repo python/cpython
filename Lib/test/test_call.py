@@ -1192,6 +1192,29 @@ class TestRecursion(unittest.TestCase):
             with self.assertRaises(RecursionError):
                 recurse_star_kwargs(100)
 
+    def test_recursion_with_property(self):
+        # GH-155151: LOAD_ATTR_PROPERTY forgot to check the recursion limit.
+        reached = 0
+        class Recurse:
+            @property
+            def attr(self):
+                nonlocal reached
+                reached += 1
+                return self.attr
+        def nested(n):
+            # Without the check, how far the recursion overshoots the limit
+            # depends on the starting depth, so try several.
+            if n:
+                return nested(n - 1)
+            nonlocal reached
+            reached = 0
+            with set_recursion_limit(get_recursion_depth() + 100):
+                with self.assertRaises(RecursionError):
+                    Recurse().attr
+            self.assertLessEqual(reached, 100)
+        for n in range(0, 60, 3):
+            nested(n)
+
     def test_recursion_with_bound_method_kwargs(self):
         # GH-155151: CALL_KW_BOUND_METHOD forgot to check the recursion limit.
         class Recurse:
