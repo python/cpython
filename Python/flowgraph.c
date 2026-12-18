@@ -3038,7 +3038,7 @@ optimize_load_fast(cfg_builder *g)
 
     uint8_t small_instr_flags[64];
     uint8_t *instr_flags = small_instr_flags;
-    if (max_instrs > Py_ARRAY_LENGTH(small_instr_flags)) {
+    if ((size_t)max_instrs > Py_ARRAY_LENGTH(small_instr_flags)) {
         instr_flags = PyMem_Malloc((size_t)max_instrs * sizeof(*instr_flags));
         if (instr_flags == NULL) {
             PyErr_NoMemory();
