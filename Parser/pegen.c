@@ -239,12 +239,14 @@ _get_keyword_or_name_type(Parser *p, const char *text, Py_ssize_t length)
 {
     assert(length > 0);
 
-    if (length >= p->n_keyword_lists ||
-        p->keywords[length] == NULL ||
-        p->keywords[length]->type == -1) {
+    if (length >= p->n_keyword_lists) {
         return NAME;
     }
-    for (KeywordToken *k = p->keywords[length]; k != NULL && k->type != -1; k++) {
+    KeywordToken *keywords = p->keywords[length];
+    if (keywords == NULL || keywords->type == -1) {
+        return NAME;
+    }
+    for (KeywordToken *k = keywords; k != NULL && k->type != -1; k++) {
         if (memcmp(k->str, text, (size_t)length) == 0) {
             return k->type;
         }
