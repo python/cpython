@@ -1280,7 +1280,8 @@ analyze_block(PySTEntryObject *ste, PyObject *bound, PyObject *free,
        nested blocks.  The free variables in the children will
        be added to newfree.
     */
-    for (i = 0; i < PyList_GET_SIZE(ste->ste_children); ++i) {
+    const Py_ssize_t nchildren = PyList_GET_SIZE(ste->ste_children);
+    for (i = 0; i < nchildren; ++i) {
         PyObject *child_free = NULL;
         PyObject *c = PyList_GET_ITEM(ste->ste_children, i);
         PySTEntryObject* entry;
@@ -1786,9 +1787,9 @@ error:
 
 #define VISIT_SEQ(ST, TYPE, SEQ) \
     do { \
-        Py_ssize_t i; \
         asdl_ ## TYPE ## _seq *seq = (SEQ); /* avoid variable capture */ \
-        for (i = 0; i < asdl_seq_LEN(seq); i++) { \
+        const Py_ssize_t len = asdl_seq_LEN(seq); \
+        for (Py_ssize_t i = 0; i < len; i++) { \
             TYPE ## _ty elt = (TYPE ## _ty)asdl_seq_GET(seq, i); \
             if (!symtable_visit_ ## TYPE((ST), elt)) \
                 return 0;                 \
@@ -1797,9 +1798,9 @@ error:
 
 #define VISIT_SEQ_TAIL(ST, TYPE, SEQ, START) \
     do { \
-        Py_ssize_t i; \
         asdl_ ## TYPE ## _seq *seq = (SEQ); /* avoid variable capture */ \
-        for (i = (START); i < asdl_seq_LEN(seq); i++) { \
+        const Py_ssize_t len = asdl_seq_LEN(seq); \
+        for (Py_ssize_t i = (START); i < len; i++) { \
             TYPE ## _ty elt = (TYPE ## _ty)asdl_seq_GET(seq, i); \
             if (!symtable_visit_ ## TYPE((ST), elt)) \
                 return 0;                 \
@@ -1808,9 +1809,9 @@ error:
 
 #define VISIT_SEQ_WITH_NULL(ST, TYPE, SEQ) \
     do { \
-        int i = 0; \
         asdl_ ## TYPE ## _seq *seq = (SEQ); /* avoid variable capture */ \
-        for (i = 0; i < asdl_seq_LEN(seq); i++) { \
+        const Py_ssize_t len = asdl_seq_LEN(seq); \
+        for (Py_ssize_t i = 0; i < len; i++) { \
             TYPE ## _ty elt = (TYPE ## _ty)asdl_seq_GET(seq, i); \
             if (!elt) continue; /* can be NULL */ \
             if (!symtable_visit_ ## TYPE((ST), elt)) \
@@ -1865,7 +1866,8 @@ symtable_record_directive(struct symtable *st, identifier name, _Py_SourceLocati
 static int
 has_kwonlydefaults(asdl_arg_seq *kwonlyargs, asdl_expr_seq *kw_defaults)
 {
-    for (int i = 0; i < asdl_seq_LEN(kwonlyargs); i++) {
+    const Py_ssize_t nargs = asdl_seq_LEN(kwonlyargs);
+    for (Py_ssize_t i = 0; i < nargs; i++) {
         expr_ty default_ = asdl_seq_GET(kw_defaults, i);
         if (default_) {
             return 1;
@@ -2233,10 +2235,10 @@ symtable_visit_stmt(struct symtable *st, stmt_ty s)
             }
 
             // Check for import *
-            for (Py_ssize_t i = 0; i < asdl_seq_LEN(s->v.ImportFrom.names);
-                 i++) {
-                alias_ty alias = (alias_ty)asdl_seq_GET(
-                    s->v.ImportFrom.names, i);
+            asdl_alias_seq *names = s->v.ImportFrom.names;
+            const Py_ssize_t nnames = asdl_seq_LEN(names);
+            for (Py_ssize_t i = 0; i < nnames; i++) {
+                alias_ty alias = (alias_ty)asdl_seq_GET(names, i);
                 if (alias->name &&
                         _PyUnicode_EqualToASCIIString(alias->name, "*")) {
                     PyErr_SetString(PyExc_SyntaxError,
@@ -2252,9 +2254,9 @@ symtable_visit_stmt(struct symtable *st, stmt_ty s)
         }
         break;
     case Global_kind: {
-        Py_ssize_t i;
         asdl_identifier_seq *seq = s->v.Global.names;
-        for (i = 0; i < asdl_seq_LEN(seq); i++) {
+        const Py_ssize_t n_names = asdl_seq_LEN(seq);
+        for (Py_ssize_t i = 0; i < n_names; i++) {
             identifier name = (identifier)asdl_seq_GET(seq, i);
             long cur = symtable_lookup(st, name);
             if (cur < 0)
@@ -2285,9 +2287,9 @@ symtable_visit_stmt(struct symtable *st, stmt_ty s)
         break;
     }
     case Nonlocal_kind: {
-        Py_ssize_t i;
         asdl_identifier_seq *seq = s->v.Nonlocal.names;
-        for (i = 0; i < asdl_seq_LEN(seq); i++) {
+        const Py_ssize_t n_names = asdl_seq_LEN(seq);
+        for (Py_ssize_t i = 0; i < n_names; i++) {
             identifier name = (identifier)asdl_seq_GET(seq, i);
             long cur = symtable_lookup(st, name);
             if (cur < 0)
@@ -2956,9 +2958,8 @@ symtable_visit_annotation(struct symtable *st, expr_ty annotation, void *key)
 static int
 symtable_visit_argannotations(struct symtable *st, asdl_arg_seq *args)
 {
-    Py_ssize_t i;
-
-    for (i = 0; i < asdl_seq_LEN(args); i++) {
+    const Py_ssize_t nargs = asdl_seq_LEN(args);
+    for (Py_ssize_t i = 0; i < nargs; i++) {
         arg_ty arg = (arg_ty)asdl_seq_GET(args, i);
         if (arg->annotation) {
             st->st_cur->ste_annotations_used = 1;
