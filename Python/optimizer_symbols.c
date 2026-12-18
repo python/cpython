@@ -772,10 +772,40 @@ _Py_uop_sym_has_type(JitOptRef sym)
 }
 
 bool
-_Py_uop_sym_matches_type(JitOptRef sym, PyTypeObject *typ)
+_Py_uop_sym_matches_type(JitOptRef ref, PyTypeObject *typ)
 {
     assert(typ != NULL && PyType_Check(typ));
-    return _Py_uop_sym_get_type(sym) == typ;
+
+    // Compare the type directly from the symbol representation.  This is
+    // on a hot path in the abstract interpreter, so avoid calling
+    // _Py_uop_sym_get_type() only to compare its result.
+    JitOptSymbol *sym = PyJitRef_Unwrap(ref);
+    switch (sym->tag) {
+        case JIT_SYM_RECORDED_VALUE_TAG:
+            return sym->recorded_value.known_type &&
+                   Py_TYPE(sym->recorded_value.value) == typ;
+        case JIT_SYM_KNOWN_CLASS_TAG:
+            return sym->cls.type == typ;
+        case JIT_SYM_KNOWN_VALUE_TAG:
+            return Py_TYPE(sym->value.value) == typ;
+        case JIT_SYM_TYPE_VERSION_TAG:
+            return _PyType_LookupByVersion(sym->version.version) == typ;
+        case JIT_SYM_TUPLE_TAG:
+            return typ == &PyTuple_Type;
+        case JIT_SYM_PREDICATE_TAG:
+        case JIT_SYM_TRUTHINESS_TAG:
+            return typ == &PyBool_Type;
+        case JIT_SYM_COMPACT_INT:
+            return typ == &PyLong_Type;
+        case JIT_SYM_NULL_TAG:
+        case JIT_SYM_BOTTOM_TAG:
+        case JIT_SYM_NON_NULL_TAG:
+        case JIT_SYM_UNKNOWN_TAG:
+        case JIT_SYM_RECORDED_TYPE_TAG:
+        case JIT_SYM_RECORDED_GEN_FUNC_TAG:
+            return false;
+    }
+    Py_UNREACHABLE();
 }
 
 bool
