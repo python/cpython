@@ -5219,6 +5219,40 @@ class TestUopsOptimization(unittest.TestCase):
 
         self.assertIn("_POP_TOP_FLOAT", uops)
 
+    def test_pop_top_dealloc_invalidation(self):
+        should_invalidate = [False]
+        observed_lasti = []
+
+        class Finalizer:
+            def __del__(self):
+                if should_invalidate[0]:
+                    should_invalidate[0] = False
+                    observed_lasti.append(sys._getframe(1).f_lasti)
+                    _testinternalcapi.invalidate_executors(testfunc.__code__)
+
+        def testfunc(n):
+            for _ in range(n):
+                Finalizer()
+
+        testfunc(TIER2_THRESHOLD)
+
+        executor = get_first_executor(testfunc)
+        self.assertIsNotNone(executor)
+        self.assertIn(
+            "_POP_TOP_SET_IP_CHECK_INVALID",
+            get_opnames(executor),
+        )
+
+        pop_top_offset = next(
+            instr.offset for instr in dis.get_instructions(testfunc)
+            if instr.opname == "POP_TOP"
+        )
+        should_invalidate[0] = True
+        testfunc(1)
+
+        self.assertEqual(observed_lasti, [pop_top_offset])
+        self.assertFalse(executor.is_valid())
+
 
     def test_unary_negative_long_float_type(self):
         def testfunc(n):

@@ -6114,6 +6114,25 @@ dummy_func(
             frame->instr_ptr = (_Py_CODEUNIT *)instr_ptr;
         }
 
+        tier2 op(_POP_TOP_SET_IP_CHECK_INVALID, (instr_ptr/4, value --)) {
+            bool may_dealloc = !PyStackRef_IsNull(value)
+                && !PyStackRef_IsTaggedInt(value)
+                && PyStackRef_RefcountOnObject(value);
+#ifndef Py_GIL_DISABLED
+            if (may_dealloc) {
+                PyObject *obj = PyStackRef_AsPyObjectBorrow(value);
+                may_dealloc = !_Py_IsImmortal(obj) && Py_REFCNT(obj) == 1;
+            }
+#endif
+            if (may_dealloc) {
+                frame->instr_ptr = (_Py_CODEUNIT *)instr_ptr;
+            }
+            PyStackRef_XCLOSE(value);
+            if (may_dealloc) {
+                DEOPT_IF(!current_executor->vm_data.valid);
+            }
+        }
+
         tier2 op(_CHECK_STACK_SPACE_OPERAND, (framesize/2 --)) {
             assert(framesize <= INT_MAX);
             DEOPT_IF(!_PyThreadState_HasStackSpace(tstate, framesize));
