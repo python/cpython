@@ -144,7 +144,8 @@ int
 _PyPegen_seq_count_dots(asdl_seq *seq)
 {
     int number_of_dots = 0;
-    for (Py_ssize_t i = 0, l = asdl_seq_LEN(seq); i < l; i++) {
+    Py_ssize_t nitems = asdl_seq_LEN(seq);
+    for (Py_ssize_t i = 0; i < nitems; i++) {
         Token *current_expr = asdl_seq_GET_UNTYPED(seq, i);
         switch (current_expr->type) {
             case ELLIPSIS:
