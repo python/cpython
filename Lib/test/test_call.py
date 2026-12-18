@@ -1,6 +1,7 @@
 import unittest
 from test.support import (cpython_only, is_wasi, requires_limited_api, Py_DEBUG,
-                          set_recursion_limit, skip_on_s390x,
+                          set_recursion_limit, get_recursion_depth,
+                          skip_on_s390x,
                           skip_emscripten_stack_overflow,
                           skip_wasi_stack_overflow, skip_if_sanitizer,
                           skip_if_huge_c_stack, import_helper)
@@ -1151,6 +1152,27 @@ class TestRecursion(unittest.TestCase):
             recurse_kw(a=0)
         with self.assertRaises(RecursionError):
             recurse_kw()
+
+    def test_recursion_with_getitem(self):
+        # GH-155151: BINARY_OP_SUBSCR_GETITEM forgot to check the recursion
+        # limit.
+        reached = 0
+        class Recurse:
+            def __getitem__(self, depth):
+                nonlocal reached
+                reached = depth
+                return self[depth + 1]
+        def nested(n):
+            # Without the check, how far the recursion overshoots the limit
+            # depends on the starting depth, so try several.
+            if n:
+                return nested(n - 1)
+            with set_recursion_limit(get_recursion_depth() + 100):
+                with self.assertRaises(RecursionError):
+                    Recurse()[1]
+            self.assertLessEqual(reached, 100)
+        for n in range(0, 60, 3):
+            nested(n)
 
     def test_recursion_with_star_args(self):
         # GH-155151: CALL_EX_PY forgot to check the recursion limit.
