@@ -782,18 +782,29 @@ copy_except_stack(struct _PyCfgExceptStack *stack) {
     return copy;
 }
 
-static basicblock**
-make_cfg_traversal_stack(basicblock *entryblock) {
-    int nblocks = 0;
+static basicblock **
+alloc_cfg_traversal_stack(size_t nblocks)
+{
+    if (nblocks > SIZE_MAX / sizeof(basicblock *)) {
+        PyErr_NoMemory();
+        return NULL;
+    }
+    basicblock **stack = PyMem_Malloc(sizeof(*stack) * nblocks);
+    if (stack == NULL) {
+        PyErr_NoMemory();
+    }
+    return stack;
+}
+
+static basicblock **
+make_cfg_traversal_stack(basicblock *entryblock)
+{
+    size_t nblocks = 0;
     for (basicblock *b = entryblock; b != NULL; b = b->b_next) {
         b->b_visited = 0;
         nblocks++;
     }
-    basicblock **stack = (basicblock **)PyMem_Malloc(sizeof(basicblock *) * nblocks);
-    if (!stack) {
-        PyErr_NoMemory();
-    }
-    return stack;
+    return alloc_cfg_traversal_stack(nblocks);
 }
 
 /* Compute the stack effects of opcode with argument oparg.
@@ -855,10 +866,13 @@ static int
 calculate_stackdepth(cfg_builder *g)
 {
     basicblock *entryblock = g->g_entryblock;
+    size_t nblocks = 0;
     for (basicblock *b = entryblock; b != NULL; b = b->b_next) {
         b->b_startdepth = INT_MIN;
+        b->b_visited = 0;
+        nblocks++;
     }
-    basicblock **stack = make_cfg_traversal_stack(entryblock);
+    basicblock **stack = alloc_cfg_traversal_stack(nblocks);
     if (!stack) {
         return ERROR;
     }
@@ -1043,10 +1057,13 @@ error:
 
 static int
 remove_unreachable(basicblock *entryblock) {
+    size_t nblocks = 0;
     for (basicblock *b = entryblock; b != NULL; b = b->b_next) {
         b->b_predecessors = 0;
+        b->b_visited = 0;
+        nblocks++;
     }
-    basicblock **stack = make_cfg_traversal_stack(entryblock);
+    basicblock **stack = alloc_cfg_traversal_stack(nblocks);
     if (stack == NULL) {
         return ERROR;
     }
