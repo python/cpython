@@ -407,7 +407,6 @@ class IocpProactor:
         self._skip_on_success = weakref.WeakSet()
         self._unregistered = []
         self._stopped_serving = weakref.WeakSet()
-        self._recv_buffer = bytearray()
 
     def _check_closed(self):
         if self._iocp is None:
@@ -470,29 +469,6 @@ class IocpProactor:
             return self._result(b'')
 
         return self._register(ov, conn, self.finish_socket_func)
-
-    def recv_available(self, conn, nbytes):
-        """Wait for data, then read up to nbytes of what has arrived.
-
-        A zero-byte read holds no buffer while the peer is idle.
-        """
-        if not isinstance(conn, socket.socket):
-            return self.recv(conn, nbytes)
-        self._register_with_iocp(conn)
-        ov = _overlapped.Overlapped(NULL)
-        try:
-            ov.WSARecv(conn.fileno(), 0, 0)
-        except BrokenPipeError:
-            return self._result(b'')
-
-        def finish_recv(trans, key, ov):
-            self.finish_socket_func(trans, key, ov)
-            if len(self._recv_buffer) < nbytes:
-                self._recv_buffer = bytearray(nbytes)
-            with memoryview(self._recv_buffer) as buf:
-                return bytes(buf[:conn.recv_into(buf, nbytes)])
-
-        return self._register(ov, conn, finish_recv)
 
     def recv_into(self, conn, buf, flags=0):
         self._register_with_iocp(conn)

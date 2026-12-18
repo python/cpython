@@ -256,27 +256,25 @@ _overlapped.SkipCompletionPortOnSuccess
 
 Set FILE_SKIP_COMPLETION_PORT_ON_SUCCESS on a socket.
 
-Return False, changing nothing, if its Winsock provider does not return
-IFS handles.
+Return False, changing nothing, if it cannot be set, for example
+because the socket's Winsock provider does not return IFS handles.
 [clinic start generated code]*/
 
 static PyObject *
 _overlapped_SkipCompletionPortOnSuccess_impl(PyObject *module, HANDLE Socket)
-/*[clinic end generated code: output=b213f5e06a9f469b input=8f0d61bee777330e]*/
+/*[clinic end generated code: output=b213f5e06a9f469b input=d3465a2a82fc137e]*/
 {
     WSAPROTOCOL_INFOW info;
     int len = sizeof(info);
 
     if (getsockopt((SOCKET)Socket, SOL_SOCKET, SO_PROTOCOL_INFOW,
-                   (char *)&info, &len) != 0) {
-        return SetFromWindowsErr(WSAGetLastError());
-    }
-    if (!(info.dwServiceFlags1 & XP1_IFS_HANDLES)) {
+                   (char *)&info, &len) != 0 ||
+        !(info.dwServiceFlags1 & XP1_IFS_HANDLES) ||
+        !SetFileCompletionNotificationModes(
+            Socket, FILE_SKIP_COMPLETION_PORT_ON_SUCCESS))
+    {
+        // Only an optimization: completions still arrive as packets
         Py_RETURN_FALSE;
-    }
-    if (!SetFileCompletionNotificationModes(
-            Socket, FILE_SKIP_COMPLETION_PORT_ON_SUCCESS)) {
-        return SetFromWindowsErr(0);
     }
     Py_RETURN_TRUE;
 }

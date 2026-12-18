@@ -63,8 +63,8 @@ PyDoc_STRVAR(_overlapped_SkipCompletionPortOnSuccess__doc__,
 "\n"
 "Set FILE_SKIP_COMPLETION_PORT_ON_SUCCESS on a socket.\n"
 "\n"
-"Return False, changing nothing, if its Winsock provider does not return\n"
-"IFS handles.");
+"Return False, changing nothing, if it cannot be set, for example\n"
+"because the socket\'s Winsock provider does not return IFS handles.");
 
 #define _OVERLAPPED_SKIPCOMPLETIONPORTONSUCCESS_METHODDEF    \
     {"SkipCompletionPortOnSuccess", (PyCFunction)_overlapped_SkipCompletionPortOnSuccess, METH_O, _overlapped_SkipCompletionPortOnSuccess__doc__},
@@ -1274,4 +1274,4 @@ exit:
 
     return return_value;
 }
-/*[clinic end generated code: output=fc5845dc91e2fad6 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=18064dcb361b3221 input=a9049054013a1b77]*/
