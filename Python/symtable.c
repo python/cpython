@@ -1187,6 +1187,18 @@ analyze_child_block(PySTEntryObject *entry, PyObject *bound, PyObject *free,
                     PyObject *global, PyObject *type_params,
                     PySTEntryObject *class_entry, PyObject **child_free);
 
+/* Update an exact set with another set without relying on a non-public API. */
+static int
+symtable_set_update(PyObject *set, PyObject *other)
+{
+    PyObject *result = PyNumber_InPlaceOr(set, other);
+    if (result == NULL) {
+        return -1;
+    }
+    Py_DECREF(result);
+    return 0;
+}
+
 static int
 analyze_block(PySTEntryObject *ste, PyObject *bound, PyObject *free,
               PyObject *global, PyObject *type_params,
@@ -1234,11 +1246,11 @@ analyze_block(PySTEntryObject *ste, PyObject *bound, PyObject *free,
      */
     if (ste->ste_type == ClassBlock) {
         /* Pass down known globals */
-        if (PySet_Update(newglobal, global) < 0)
+        if (symtable_set_update(newglobal, global) < 0)
             goto error;
         /* Pass down previously bound symbols */
         if (bound) {
-            if (PySet_Update(newbound, bound) < 0)
+            if (symtable_set_update(newbound, bound) < 0)
                 goto error;
         }
     }
@@ -1263,15 +1275,15 @@ analyze_block(PySTEntryObject *ste, PyObject *bound, PyObject *free,
     if (ste->ste_type != ClassBlock) {
         /* Add function locals to bound set */
         if (ste_uses_fast_locals(ste)) {
-            if (PySet_Update(newbound, local) < 0)
+            if (symtable_set_update(newbound, local) < 0)
                 goto error;
         }
         /* Pass down previously bound symbols */
-        if (bound && PySet_Update(newbound, bound) < 0) {
+        if (bound && symtable_set_update(newbound, bound) < 0) {
             goto error;
         }
         /* Pass down known globals */
-        if (PySet_Update(newglobal, global) < 0)
+        if (symtable_set_update(newglobal, global) < 0)
             goto error;
     }
     else {
@@ -1323,7 +1335,7 @@ analyze_block(PySTEntryObject *ste, PyObject *bound, PyObject *free,
                 goto error;
             }
         }
-        int update_result = PySet_Update(newfree, child_free);
+        int update_result = symtable_set_update(newfree, child_free);
         Py_DECREF(child_free);
         if (update_result < 0)
             goto error;
@@ -1359,7 +1371,7 @@ analyze_block(PySTEntryObject *ste, PyObject *bound, PyObject *free,
     if (!update_symbols(ste->ste_symbols, scopes, bound, newfree,
                         (ste->ste_type == ClassBlock) || ste->ste_can_see_class_scope))
         goto error;
-    if (PySet_Update(free, newfree) < 0)
+    if (symtable_set_update(free, newfree) < 0)
         goto error;
     success = 1;
  error:
