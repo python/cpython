@@ -245,6 +245,9 @@ jobs:
         # BOLT currently crashes during instrumentation on aarch64
         - os: ubuntu-26.04-arm
           bolt: true
+        # BOLT currently crashes during optimisation with tail-call interpreter
+        - interpreter: tail-call
+          bolt: true
         include:
         # Enable CPU-intensive tests on ARM (default build only)
         - os: ubuntu-26.04-arm
