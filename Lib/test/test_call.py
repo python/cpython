@@ -1323,6 +1323,29 @@ class TestRecursion(unittest.TestCase):
             with self.assertRaises(RecursionError):
                 recurse_bound_method(100)
 
+    def test_recursion_with_getattribute(self):
+        # GH-155151: LOAD_ATTR_GETATTRIBUTE_OVERRIDDEN forgot to check the
+        # recursion limit.
+        reached = 0
+        class Recurse:
+            def __getattribute__(self, name):
+                nonlocal reached
+                reached += 1
+                return self.attr
+        def nested(n):
+            # Without the check, how far the recursion overshoots the limit
+            # depends on the starting depth, so try several.
+            if n:
+                return nested(n - 1)
+            nonlocal reached
+            reached = 0
+            with set_recursion_limit(get_recursion_depth() + 100):
+                with self.assertRaises(RecursionError):
+                    Recurse().attr
+            self.assertLessEqual(reached, 100)
+        for n in range(0, 60, 3):
+            nested(n)
+
 
 class TestFunctionWithManyArgs(unittest.TestCase):
     def test_function_with_many_args(self):
