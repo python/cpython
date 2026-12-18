@@ -388,7 +388,7 @@ class Optimizer:
         predecessors: dict[_Block, list[_Block]] = {block: [] for block in blocks}
         for block in blocks:
             if block.target is not None:
-                predecessors[block.target].append(block)
+                predecessors.setdefault(block.target, []).append(block)
             if block.fallthrough and block.link is not None:
                 predecessors[block.link].append(block)
 
