@@ -974,7 +974,7 @@ codegen_body(compiler *c, location loc, asdl_stmt_seq *stmts, bool is_interactiv
             RETURN_IF_ERROR(codegen_nameop(c, NO_LOCATION, &_Py_ID(__doc__), Store));
         }
     }
-    for (Py_ssize_t i = first_instr; i < asdl_seq_LEN(stmts); i++) {
+    for (Py_ssize_t i = first_instr; i < nstmts; i++) {
         VISIT(c, stmt, (stmt_ty)asdl_seq_GET(stmts, i));
     }
     // If there are annotations and the future import is not on, we
