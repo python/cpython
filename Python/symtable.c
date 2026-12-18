@@ -1660,7 +1660,8 @@ check_name(struct symtable *st, PyObject *name, _Py_SourceLocation loc,
 static int
 check_keywords(struct symtable *st, asdl_keyword_seq *keywords)
 {
-    for (Py_ssize_t i = 0; i < asdl_seq_LEN(keywords); i++) {
+    Py_ssize_t nkeywords = asdl_seq_LEN(keywords);
+    for (Py_ssize_t i = 0; i < nkeywords; i++) {
         keyword_ty key = ((keyword_ty)asdl_seq_GET(keywords, i));
         if (key->arg  && !check_name(st, key->arg, LOCATION(key), Store)) {
             return 0;
