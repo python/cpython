@@ -1108,6 +1108,23 @@ remove_unreachable(basicblock *entryblock) {
 
 static int
 basicblock_remove_redundant_nops(basicblock *bb) {
+    /* Resolve the first meaningful location in the following non-empty block
+     * once. A block can end with several located NOPs, all of which consult
+     * this same location.
+     */
+    location next_loc = NO_LOCATION;
+    basicblock *next = next_nonempty_block(bb->b_next);
+    if (next != NULL) {
+        for (int i = 0; i < next->b_iused; i++) {
+            cfg_instr *instr = &next->b_instr[i];
+            if (instr->i_opcode == NOP && instr->i_loc.lineno < 0) {
+                continue;
+            }
+            next_loc = instr->i_loc;
+            break;
+        }
+    }
+
     /* Remove NOPs when legal to do so. */
     int dest = 0;
     int prev_lineno = -1;
@@ -1134,22 +1151,9 @@ basicblock_remove_redundant_nops(basicblock *bb) {
                 }
             }
             else {
-                basicblock *next = next_nonempty_block(bb->b_next);
                 /* or if last instruction in BB and next BB has same line number */
-                if (next) {
-                    location next_loc = NO_LOCATION;
-                    for (int next_i=0; next_i < next->b_iused; next_i++) {
-                        cfg_instr *instr = &next->b_instr[next_i];
-                        if (instr->i_opcode == NOP && instr->i_loc.lineno < 0) {
-                            /* Skip over NOPs without a location, they will be removed */
-                            continue;
-                        }
-                        next_loc = instr->i_loc;
-                        break;
-                    }
-                    if (lineno == next_loc.lineno) {
-                        continue;
-                    }
+                if (next != NULL && lineno == next_loc.lineno) {
+                    continue;
                 }
             }
 
