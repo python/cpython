@@ -1062,10 +1062,17 @@ remove_unreachable(basicblock *entryblock) {
         b->b_visited = 0;
         nblocks++;
     }
-    basicblock **stack = alloc_cfg_traversal_stack(nblocks);
-    if (stack == NULL) {
-        return ERROR;
+
+    // Each block is pushed at most once, so small CFGs can use a local stack.
+    basicblock *small_stack[16];
+    basicblock **stack = small_stack;
+    if (nblocks > Py_ARRAY_LENGTH(small_stack)) {
+        stack = alloc_cfg_traversal_stack(nblocks);
+        if (stack == NULL) {
+            return ERROR;
+        }
     }
+
     basicblock **sp = stack;
     entryblock->b_predecessors = 1;
     *sp++ = entryblock;
@@ -1093,7 +1100,9 @@ remove_unreachable(basicblock *entryblock) {
             }
         }
     }
-    PyMem_Free(stack);
+    if (stack != small_stack) {
+        PyMem_Free(stack);
+    }
 
     /* Delete unreachable instructions */
     for (basicblock *b = entryblock; b != NULL; b = b->b_next) {
