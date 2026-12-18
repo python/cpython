@@ -397,8 +397,6 @@ class Optimizer:
         todo = blocks[-1:]
         while todo:
             block = todo.pop()
-            if block.hot:
-                continue
             block.hot = True
             todo.extend(pre for pre in predecessors[block] if not pre.hot)
 
