@@ -49,8 +49,8 @@
 #ifndef SIO_BASE_HANDLE
 #define SIO_BASE_HANDLE _WSAIOR(IOC_WS2, 34)
 #endif
-#ifndef SIO_BSP_HANDLE_SELECT
-#define SIO_BSP_HANDLE_SELECT _WSAIOR(IOC_WS2, 28)
+#ifndef SIO_BSP_HANDLE_POLL
+#define SIO_BSP_HANDLE_POLL _WSAIOR(IOC_WS2, 29)
 #endif
 
 /*
@@ -1844,16 +1844,15 @@ _overlapped_GetBaseSocket_impl(PyObject *module, HANDLE Socket)
             return SetFromWindowsErr(err);
         }
 
-        /* Some LSPs fail SIO_BASE_HANDLE but implement
-           SIO_BSP_HANDLE_SELECT; use it to peel off one layer at a time. */
+        /* Some LSPs (Komodia) break SIO_BASE_HANDLE, and make
+           SIO_BSP_HANDLE_SELECT return the same socket, but not
+           SIO_BSP_HANDLE_POLL: use it to peel off one layer at a time, as
+           wepoll and Trio do. */
         Py_BEGIN_ALLOW_THREADS
-        ret = WSAIoctl(sock, SIO_BSP_HANDLE_SELECT, NULL, 0, &base,
+        ret = WSAIoctl(sock, SIO_BSP_HANDLE_POLL, NULL, 0, &base,
                        sizeof(base), &bytes, NULL, NULL);
         Py_END_ALLOW_THREADS
-        if (ret == SOCKET_ERROR) {
-            return SetFromWindowsErr(WSAGetLastError());
-        }
-        if (base == sock) {
+        if (ret == SOCKET_ERROR || base == sock) {
             return SetFromWindowsErr(err);
         }
         sock = base;
