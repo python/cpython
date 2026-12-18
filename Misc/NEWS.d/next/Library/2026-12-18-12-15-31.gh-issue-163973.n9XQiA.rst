@@ -1,0 +1,3 @@
+:meth:`datetime.datetime.fromisoformat` and :meth:`datetime.time.fromisoformat`
+now reject a string with a NUL character and further text after the ``Z``
+time zone designator. Patch by ved079.
