@@ -162,6 +162,7 @@ jobs:
           - x64
           - Win32
           - arm64
+          - arm64ec
         free-threading:
           - false
           - true
@@ -173,31 +174,13 @@ jobs:
           - { arch: Win32, free-threading: true }
           # Skip Win32 on tail-call interpreter builds
           - { arch: Win32, interpreter: tail-call }
+          # Skip ARM64EC on tail-call interpreter builds
+          - { arch: arm64ec, interpreter: tail-call }
     uses: $/.github/workflows/reusable-windows.yml
     with:
       arch: ${{ matrix.arch }}
       free-threading: ${{ matrix.free-threading }}
       interpreter: ${{ matrix.interpreter }}
-
-  # Run the ARM64EC build for downstream users.
-  # Keep this job out of all-required-green because ARM64EC has no PEP 11 tier.
-  build-windows-arm64ec:
-    name: >-
-      Windows (ARM64EC)
-      ${{ fromJSON(matrix.free-threading) && '(free-threading)' || '' }}
-    needs: build-context
-    if: fromJSON(needs.build-context.outputs.run-windows-tests)
-    strategy:
-      fail-fast: false
-      matrix:
-        free-threading:
-          - false
-          - true
-    uses: $/.github/workflows/reusable-windows.yml
-    with:
-      arch: arm64ec
-      free-threading: ${{ matrix.free-threading }}
-      interpreter: switch-case
 
   build-macos:
     name: >-
