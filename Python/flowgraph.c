@@ -3346,22 +3346,20 @@ remove_unused_consts(basicblock *entryblock, PyObject *consts)
         return SUCCESS;  /* nothing to do */
     }
 
-    Py_ssize_t *index_map = NULL;
-    Py_ssize_t *reverse_index_map = NULL;
-    int err = ERROR;
-
-    index_map = PyMem_Malloc(nconsts * sizeof(Py_ssize_t));
+    Py_ssize_t *index_map = PyMem_Malloc(nconsts * sizeof(Py_ssize_t));
     if (index_map == NULL) {
         PyErr_NoMemory();
-        goto end;
+        return ERROR;
     }
+    int err = ERROR;
+
     for (Py_ssize_t i = 1; i < nconsts; i++) {
         index_map[i] = -1;
     }
     // The first constant may be docstring; keep it always.
     index_map[0] = 0;
 
-    /* mark used consts */
+    /* Mark used constants. */
     for (basicblock *b = entryblock; b != NULL; b = b->b_next) {
         for (int i = 0; i < b->b_iused; i++) {
             int opcode = b->b_instr[i].i_opcode;
@@ -3371,60 +3369,46 @@ remove_unused_consts(basicblock *entryblock, PyObject *consts)
             }
         }
     }
-    /* now index_map[i] == i if consts[i] is used, -1 otherwise */
-    /* condense consts */
+
+    /*
+     * Compact constants in place while turning index_map into the
+     * old-index -> new-index mapping. Since the destination never exceeds
+     * the source index, entries for constants not yet visited are preserved.
+     */
     Py_ssize_t n_used_consts = 0;
     for (Py_ssize_t i = 0; i < nconsts; i++) {
         if (index_map[i] != -1) {
             assert(index_map[i] == i);
-            index_map[n_used_consts++] = index_map[i];
+            if (i != n_used_consts) {
+                PyObject *value = PyList_GET_ITEM(consts, i);
+                assert(value != NULL);
+                if (PyList_SetItem(consts, n_used_consts, Py_NewRef(value)) < 0) {
+                    goto end;
+                }
+            }
+            index_map[i] = n_used_consts++;
         }
     }
     if (n_used_consts == nconsts) {
-        /* nothing to do */
+        /* Nothing to do. */
         err = SUCCESS;
         goto end;
     }
 
-    /* move all used consts to the beginning of the consts list */
-    assert(n_used_consts < nconsts);
-    for (Py_ssize_t i = 0; i < n_used_consts; i++) {
-        Py_ssize_t old_index = index_map[i];
-        assert(i <= old_index && old_index < nconsts);
-        if (i != old_index) {
-            PyObject *value = PyList_GET_ITEM(consts, index_map[i]);
-            assert(value != NULL);
-            PyList_SetItem(consts, i, Py_NewRef(value));
-        }
-    }
-
-    /* truncate the consts list at its new size */
+    /* Truncate the constants list at its new size. */
     if (PyList_SetSlice(consts, n_used_consts, nconsts, NULL) < 0) {
         goto end;
     }
-    /* adjust const indices in the bytecode */
-    reverse_index_map = PyMem_Malloc(nconsts * sizeof(Py_ssize_t));
-    if (reverse_index_map == NULL) {
-        PyErr_NoMemory();
-        goto end;
-    }
-    for (Py_ssize_t i = 0; i < nconsts; i++) {
-        reverse_index_map[i] = -1;
-    }
-    for (Py_ssize_t i = 0; i < n_used_consts; i++) {
-        assert(index_map[i] != -1);
-        assert(reverse_index_map[index_map[i]] == -1);
-        reverse_index_map[index_map[i]] = i;
-    }
 
+    /* Adjust constant indices in the bytecode. */
     for (basicblock *b = entryblock; b != NULL; b = b->b_next) {
         for (int i = 0; i < b->b_iused; i++) {
             int opcode = b->b_instr[i].i_opcode;
             if (OPCODE_HAS_CONST(opcode)) {
                 int index = b->b_instr[i].i_oparg;
-                assert(reverse_index_map[index] >= 0);
-                assert(reverse_index_map[index] < n_used_consts);
-                b->b_instr[i].i_oparg = (int)reverse_index_map[index];
+                assert(index_map[index] >= 0);
+                assert(index_map[index] < n_used_consts);
+                b->b_instr[i].i_oparg = (int)index_map[index];
             }
         }
     }
@@ -3432,7 +3416,6 @@ remove_unused_consts(basicblock *entryblock, PyObject *consts)
     err = SUCCESS;
 end:
     PyMem_Free(index_map);
-    PyMem_Free(reverse_index_map);
     return err;
 }
 
