@@ -401,6 +401,30 @@ class Optimizer:
             todo.extend(pre for pre in predecessors[block] if not pre.hot)
 
     def _invert_hot_branches(self) -> None:
+        # Build predecessor sets once instead of rescanning the complete CFG
+        # for every candidate branch. Keep them in sync as branch targets are
+        # swapped below.
+        predecessors: dict[_Block, set[_Block]] = {
+            block: set() for block in self._blocks()
+        }
+        for block in self._blocks():
+            if block.target is not None:
+                predecessors.setdefault(block.target, set()).add(block)
+            if block.fallthrough and block.link is not None:
+                predecessors[block.link].add(block)
+
+        def update_predecessors(source: _Block, old: _Block, new: _Block) -> None:
+            # A block can have both a target and a fallthrough edge to the same
+            # destination, so retain it if either edge still points there.
+            if source.target is old and not (
+                source.fallthrough and source.link is old
+            ):
+                predecessors[old].discard(source)
+            if source.target is new or (
+                source.fallthrough and source.link is new
+            ):
+                predecessors.setdefault(new, set()).add(source)
+
         for branch in self._blocks():
             link = branch.link
             if link is None:
@@ -422,7 +446,7 @@ class Optimizer:
                 and not jump.fallthrough
                 and not jump.target.hot
                 and len(jump.instructions) == 1
-                and list(self._predecessors(jump)) == [branch]
+                and predecessors.get(jump) == {branch}
             ):
                 assert jump.target.label
                 assert branch.target.label
@@ -432,11 +456,15 @@ class Optimizer:
                 # Check to see if the branch can even be inverted:
                 if inverted is None:
                     continue
+                old_branch_target = branch.target
+                old_jump_target = jump.target
                 branch.instructions[-1] = inverted
                 jump.instructions[-1] = jump.instructions[-1].update_target(
-                    branch.target.label
+                    old_branch_target.label
                 )
-                branch.target, jump.target = jump.target, branch.target
+                branch.target, jump.target = old_jump_target, old_branch_target
+                update_predecessors(branch, old_branch_target, old_jump_target)
+                update_predecessors(jump, old_jump_target, old_branch_target)
                 jump.hot = True
 
     def _remove_redundant_jumps(self) -> None:
