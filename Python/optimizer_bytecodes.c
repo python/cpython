@@ -913,19 +913,22 @@ dummy_func(void) {
     }
 
     op(_POP_TOP_INT, (value --)) {
-        if (PyJitRef_IsBorrowed(value)) {
+        if (PyJitRef_IsBorrowed(value) ||
+            sym_is_immortal(PyJitRef_Unwrap(value))) {
             ADD_OP(_POP_TOP_NOP, 0, 0);
         }
     }
 
     op(_POP_TOP_FLOAT, (value --)) {
-        if (PyJitRef_IsBorrowed(value)) {
+        if (PyJitRef_IsBorrowed(value) ||
+            sym_is_immortal(PyJitRef_Unwrap(value))) {
             ADD_OP(_POP_TOP_NOP, 0, 0);
         }
     }
 
     op(_POP_TOP_UNICODE, (value --)) {
-        if (PyJitRef_IsBorrowed(value)) {
+        if (PyJitRef_IsBorrowed(value) ||
+            sym_is_immortal(PyJitRef_Unwrap(value))) {
             ADD_OP(_POP_TOP_NOP, 0, 0);
         }
     }
