@@ -220,8 +220,22 @@ _PyObject_MakeTpCall(PyThreadState *tstate, PyObject *callable,
     }
 
     PyObject *kwdict;
-    if (keywords == NULL || PyDict_Check(keywords)) {
-        kwdict = keywords;
+    if (keywords == NULL) {
+        kwdict = NULL;
+    }
+    else if (PyDict_Check(keywords)) {
+        /* Pass tp_call a copy of the dict so that the callee cannot
+           mutate the caller's dict. */
+        if (PyDict_GET_SIZE(keywords)) {
+            kwdict = PyDict_Copy(keywords);
+            if (kwdict == NULL) {
+                Py_DECREF(argstuple);
+                return NULL;
+            }
+        }
+        else {
+            keywords = kwdict = NULL;
+        }
     }
     else {
         if (PyTuple_GET_SIZE(keywords)) {
@@ -330,9 +344,9 @@ PyObject_Vectorcall(PyObject *callable, PyObject *const *args,
 }
 
 
-PyObject *
-_PyObject_Call(PyThreadState *tstate, PyObject *callable,
-               PyObject *args, PyObject *kwargs)
+static inline PyObject *
+object_call(PyThreadState *tstate, PyObject *callable,
+            PyObject *args, PyObject *kwargs, int copy_kwargs)
 {
     ternaryfunc call;
     PyObject *result;
@@ -359,12 +373,43 @@ _PyObject_Call(PyThreadState *tstate, PyObject *callable,
             return NULL;
         }
 
+        /* Pass tp_call a copy of kwargs so that the callee cannot
+           mutate the caller's dict (gh-86199, gh-86795). */
+        PyObject *kwcopy = NULL;
+        if (copy_kwargs && kwargs != NULL && PyDict_GET_SIZE(kwargs) != 0) {
+            kwcopy = PyDict_Copy(kwargs);
+            if (kwcopy == NULL) {
+                _Py_LeaveRecursiveCallTstate(tstate);
+                return NULL;
+            }
+            kwargs = kwcopy;
+        }
+
         result = (*call)(callable, args, kwargs);
 
         _Py_LeaveRecursiveCallTstate(tstate);
 
+        Py_XDECREF(kwcopy);
+
         return _Py_CheckFunctionResult(tstate, callable, result, NULL);
     }
+}
+
+PyObject *
+_PyObject_Call(PyThreadState *tstate, PyObject *callable,
+               PyObject *args, PyObject *kwargs)
+{
+    return object_call(tstate, callable, args, kwargs, 1);
+}
+
+/* Same as _PyObject_Call(), but a tp_call callee gets kwargs itself rather
+   than a copy. The caller must not use kwargs after the call, unless
+   the callee supports vectorcall. */
+PyObject *
+_PyObject_CallOwnedKwargs(PyThreadState *tstate, PyObject *callable,
+                          PyObject *args, PyObject *kwargs)
+{
+    return object_call(tstate, callable, args, kwargs, 0);
 }
 
 PyObject *

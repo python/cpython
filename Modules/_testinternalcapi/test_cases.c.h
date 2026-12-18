@@ -2884,7 +2884,7 @@
                 stack_pointer[-2] = callargs_st;
                 _PyFrame_SetStackPointer(frame, stack_pointer);
                 _PyFrame_StackPointerValidate(frame);
-                PyObject *result_o = PyObject_Call(func, callargs, kwargs);
+                PyObject *result_o = _PyObject_CallOwnedKwargs(tstate, func, callargs, kwargs);
                 _PyFrame_StackPointerInvalidate(frame);
                 stack_pointer += -1;
                 ASSERT_WITHIN_STACK_BOUNDS(__FILE__, __LINE__);
@@ -3258,7 +3258,7 @@
                     }
                     assert(stack_pointer == _PyFrame_GetStackPointer(frame));
                     _PyFrame_StackPointerValidate(frame);
-                    result_o = PyObject_Call(func, callargs, kwargs);
+                    result_o = _PyObject_CallOwnedKwargs(tstate, func, callargs, kwargs);
                     _PyFrame_StackPointerInvalidate(frame);
                     if (!PyFunction_Check(func) && !PyMethod_Check(func)) {
                         if (result_o == NULL) {
@@ -3320,7 +3320,7 @@
                     stack_pointer[-2] = callargs_st;
                     _PyFrame_SetStackPointer(frame, stack_pointer);
                     _PyFrame_StackPointerValidate(frame);
-                    result_o = PyObject_Call(func, callargs, kwargs);
+                    result_o = _PyObject_CallOwnedKwargs(tstate, func, callargs, kwargs);
                     _PyFrame_StackPointerInvalidate(frame);
                 }
                 stack_pointer += -1;
@@ -7519,7 +7519,7 @@
                     }
                     assert(stack_pointer == _PyFrame_GetStackPointer(frame));
                     _PyFrame_StackPointerValidate(frame);
-                    result_o = PyObject_Call(func, callargs, kwargs);
+                    result_o = _PyObject_CallOwnedKwargs(tstate, func, callargs, kwargs);
                     _PyFrame_StackPointerInvalidate(frame);
                     if (!PyFunction_Check(func) && !PyMethod_Check(func)) {
                         if (result_o == NULL) {
@@ -7581,7 +7581,7 @@
                     stack_pointer[-2] = callargs_st;
                     _PyFrame_SetStackPointer(frame, stack_pointer);
                     _PyFrame_StackPointerValidate(frame);
-                    result_o = PyObject_Call(func, callargs, kwargs);
+                    result_o = _PyObject_CallOwnedKwargs(tstate, func, callargs, kwargs);
                     _PyFrame_StackPointerInvalidate(frame);
                 }
                 stack_pointer += -1;

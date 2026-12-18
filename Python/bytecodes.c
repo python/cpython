@@ -5628,7 +5628,8 @@ dummy_func(
                 }
                 else {
                     // A vectorcall callee gets the items, not the dict.
-                    // tp_call gets the dict itself, so give it a copy.
+                    // tp_call gets the dict itself, so give it a copy:
+                    // the call below does not make one.
                     vectorcallfunc vc = _PyVectorcall_FunctionInline(func_o);
                     if (vc == NULL) {
                         dict_o = PyDict_Copy(kwargs_o);
@@ -5667,7 +5668,7 @@ dummy_func(
                 if (err) {
                     ERROR_NO_POP();
                 }
-                result_o = PyObject_Call(func, callargs, kwargs);
+                result_o = _PyObject_CallOwnedKwargs(tstate, func, callargs, kwargs);
 
                 if (!PyFunction_Check(func) && !PyMethod_Check(func)) {
                     if (result_o == NULL) {
@@ -5714,7 +5715,7 @@ dummy_func(
                 assert(PyTuple_CheckExact(callargs));
                 PyObject *kwargs = PyStackRef_AsPyObjectBorrow(kwargs_st);
                 assert(kwargs == NULL || PyDict_CheckExact(kwargs));
-                result_o = PyObject_Call(func, callargs, kwargs);
+                result_o = _PyObject_CallOwnedKwargs(tstate, func, callargs, kwargs);
             }
             PyStackRef_XCLOSE(kwargs_st);
             PyStackRef_CLOSE(callargs_st);
@@ -5793,7 +5794,7 @@ dummy_func(
             assert(PyTuple_CheckExact(callargs));
             PyObject *kwargs = PyStackRef_AsPyObjectBorrow(kwargs_st);
             assert(kwargs == NULL || PyDict_CheckExact(kwargs));
-            PyObject *result_o = PyObject_Call(func, callargs, kwargs);
+            PyObject *result_o = _PyObject_CallOwnedKwargs(tstate, func, callargs, kwargs);
             PyStackRef_XCLOSE(kwargs_st);
             PyStackRef_CLOSE(callargs_st);
             DEAD(null);
