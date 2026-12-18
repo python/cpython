@@ -410,16 +410,35 @@ class EnvBuilder:
                 do_copies = False
                 # For symlinking, we need all the DLLs to be available alongside
                 # the executables.
+                def is_dll(f):
+                    name = os.path.normcase(f)
+                    return (
+                        name.startswith(('python', 'vcruntime'))
+                        and name.endswith('.dll')
+                    )
+
                 link_sources.update({
                     f: os.path.join(dirname, f) for f in os.listdir(dirname)
-                    if os.path.normcase(f).startswith(('python', 'vcruntime'))
-                    and os.path.normcase(os.path.splitext(f)[1]) == '.dll'
+                    if is_dll(f)
                 })
+                abi3t_dir = os.path.join(dirname, 'abi3t-compat')
+                if os.path.isdir(abi3t_dir):
+                    link_sources.update({
+                        os.path.join('abi3t-compat', f):
+                            os.path.join(abi3t_dir, f)
+                        for f in os.listdir(abi3t_dir)
+                        if is_dll(f)
+                    })
 
                 to_unlink = []
+                dirs_to_remove = []
                 for dest, src in link_sources.items():
                     dest = os.path.join(binpath, dest)
                     try:
+                        dest_dir = os.path.dirname(dest)
+                        if not os.path.isdir(dest_dir):
+                            os.mkdir(dest_dir)
+                            dirs_to_remove.append(dest_dir)
                         os.symlink(src, dest)
                         to_unlink.append(dest)
                     except OSError:
@@ -431,6 +450,12 @@ class EnvBuilder:
                             except OSError:
                                 logger.warning('Failed to clean up symlink %r',
                                                f)
+                        for d in reversed(dirs_to_remove):
+                            try:
+                                os.rmdir(d)
+                            except OSError:
+                                logger.warning(
+                                    'Failed to clean up directory %r', d)
                         logger.warning('Retrying with copies')
                         break
 
