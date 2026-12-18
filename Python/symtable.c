@@ -1149,12 +1149,13 @@ error:
 static int
 analyze_child_block(PySTEntryObject *entry, PyObject *bound, PyObject *free,
                     PyObject *global, PyObject *type_params,
-                    PySTEntryObject *class_entry, PyObject **child_free);
+                    PySTEntryObject *class_entry, PyObject **child_free,
+                    PyObject *parent_inlined_cells);
 
 static int
 analyze_block(PySTEntryObject *ste, PyObject *bound, PyObject *free,
               PyObject *global, PyObject *type_params,
-              PySTEntryObject *class_entry)
+              PySTEntryObject *class_entry, PyObject *parent_inlined_cells)
 {
     PyObject *name, *v, *local = NULL, *scopes = NULL, *newbound = NULL;
     PyObject *newglobal = NULL, *newfree = NULL, *inlined_cells = NULL;
@@ -1286,7 +1287,8 @@ analyze_block(PySTEntryObject *ste, PyObject *bound, PyObject *free,
             !ste->ste_can_see_class_scope;
 
         if (!analyze_child_block(entry, newbound, newfree, newglobal,
-                                 type_params, new_class_entry, &child_free))
+                                 type_params, new_class_entry, &child_free,
+                                 inlined_cells))
         {
             goto error;
         }
@@ -1332,6 +1334,16 @@ analyze_block(PySTEntryObject *ste, PyObject *bound, PyObject *free,
     if (!temp)
         goto error;
     Py_DECREF(temp);
+    /* An inlined comprehension shares its enclosing unit's slots, so cells
+       of comprehensions nested in it are cells of the enclosing unit too.
+       Pass them up instead of dropping them with this block's set. */
+    if (ste->ste_type == InlinedComprehensionBlock) {
+        assert(parent_inlined_cells != NULL);
+        temp = PyNumber_InPlaceOr(parent_inlined_cells, inlined_cells);
+        if (!temp)
+            goto error;
+        Py_DECREF(temp);
+    }
     success = 1;
  error:
     Py_XDECREF(scopes);
@@ -1348,7 +1360,8 @@ analyze_block(PySTEntryObject *ste, PyObject *bound, PyObject *free,
 static int
 analyze_child_block(PySTEntryObject *entry, PyObject *bound, PyObject *free,
                     PyObject *global, PyObject *type_params,
-                    PySTEntryObject *class_entry, PyObject** child_free)
+                    PySTEntryObject *class_entry, PyObject** child_free,
+                    PyObject *parent_inlined_cells)
 {
     PyObject *temp_bound = NULL, *temp_global = NULL, *temp_free = NULL;
     PyObject *temp_type_params = NULL;
@@ -1374,7 +1387,7 @@ analyze_child_block(PySTEntryObject *entry, PyObject *bound, PyObject *free,
         goto error;
 
     if (!analyze_block(entry, temp_bound, temp_free, temp_global,
-                       temp_type_params, class_entry))
+                       temp_type_params, class_entry, parent_inlined_cells))
         goto error;
     *child_free = temp_free;
     Py_DECREF(temp_bound);
@@ -1409,7 +1422,7 @@ symtable_analyze(struct symtable *st)
         Py_DECREF(global);
         return 0;
     }
-    r = analyze_block(st->st_top, NULL, free, global, type_params, NULL);
+    r = analyze_block(st->st_top, NULL, free, global, type_params, NULL, NULL);
     Py_DECREF(free);
     Py_DECREF(global);
     Py_DECREF(type_params);
