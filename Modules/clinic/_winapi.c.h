@@ -2197,4 +2197,22 @@ _winapi_GetTickCount64(PyObject *module, PyObject *Py_UNUSED(ignored))
 {
     return _winapi_GetTickCount64_impl(module);
 }
-/*[clinic end generated code: output=8583aef46a1b76ed input=a9049054013a1b77]*/
+
+PyDoc_STRVAR(_winapi_GetPerformanceInfo__doc__,
+"GetPerformanceInfo($module, /)\n"
+"--\n"
+"\n"
+"Retrieves the performance values.");
+
+#define _WINAPI_GETPERFORMANCEINFO_METHODDEF    \
+    {"GetPerformanceInfo", (PyCFunction)_winapi_GetPerformanceInfo, METH_NOARGS, _winapi_GetPerformanceInfo__doc__},
+
+static PyObject *
+_winapi_GetPerformanceInfo_impl(PyObject *module);
+
+static PyObject *
+_winapi_GetPerformanceInfo(PyObject *module, PyObject *Py_UNUSED(ignored))
+{
+    return _winapi_GetPerformanceInfo_impl(module);
+}
+/*[clinic end generated code: output=5f196c14638f64fb input=a9049054013a1b77]*/
