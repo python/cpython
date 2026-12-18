@@ -145,6 +145,20 @@ static int
 basicblock_next_instr(basicblock *b)
 {
     assert(b != NULL);
+    assert(b->b_iused >= 0);
+    assert(b->b_ialloc >= b->b_iused);
+
+    // Instruction emission is the hot path for CFG construction. Most blocks
+    // have spare capacity, so avoid initializing the growable-array wrapper
+    // and calling the allocator on every emitted instruction.
+    if (b->b_iused < b->b_ialloc) {
+        return b->b_iused++;
+    }
+    if (b->b_iused == INT_MAX) {
+        PyErr_NoMemory();
+        return ERROR;
+    }
+
     _Py_c_array_t array = {
         .array = (void*)b->b_instr,
         .allocated_entries = b->b_ialloc,
@@ -152,7 +166,7 @@ basicblock_next_instr(basicblock *b)
         .initial_num_entries = DEFAULT_BLOCK_SIZE,
     };
 
-    RETURN_IF_ERROR(_Py_CArray_EnsureCapacity(&array, b->b_iused + 1));
+    RETURN_IF_ERROR(_Py_CArray_EnsureCapacity(&array, b->b_iused));
     b->b_instr = array.array;
     b->b_ialloc = array.allocated_entries;
     return b->b_iused++;
