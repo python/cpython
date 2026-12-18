@@ -151,7 +151,6 @@ extern void _PyType_SetFlagsRecursive(PyTypeObject *self, unsigned long mask,
 extern void _PyType_Modified_Unlocked(PyTypeObject *type);
 
 PyAPI_FUNC(void) _PyType_SetVersion(PyTypeObject *tp, unsigned int version);
-PyTypeObject *_PyType_LookupByVersion(unsigned int version);
 
 // Function pointer type for user-defined validation function that will be
 // called by _PyType_Validate().
