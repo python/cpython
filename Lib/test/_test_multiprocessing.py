@@ -7121,6 +7121,11 @@ class TestSyncManagerTypes(unittest.TestCase):
         self.assertSetEqual(o, {"a", "b", "c"})
         self.assertRaises(RemoteError, self.manager.set, 1234)
 
+    def test_set_isinstance(self):
+        o = self.manager.set()
+        self.assertIsInstance(o, collections.abc.MutableSet)
+        self.assertNotIsInstance(o, collections.abc.Mapping)
+
     def test_set_contain_all_method(self):
         o = self.manager.set()
         set_methods = {
