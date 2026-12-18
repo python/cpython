@@ -96,24 +96,35 @@ Some additional functions and data items are available for controlling the
 behavior of the module.
 
 
-.. function:: init(files=None)
+.. function:: init(files=None, *, use_system_defaults=True)
 
-   Initialize the internal data structures.  If given, *files* must be a sequence
-   of file names which should be used to augment the default type map.  If omitted,
-   the file names to use are taken from :const:`knownfiles`; on Windows, the
-   current registry settings are loaded.  Each file named in *files* or
-   :const:`knownfiles` takes precedence over those named before it.  Calling
-   :func:`init` repeatedly is allowed.
+   Initialize the internal data structures.
+   If *use_system_defaults* is true,
+   the type map is loaded from the files named in :const:`knownfiles`
+   and, on Windows, from the current registry settings.
+   If given, *files* must be a sequence of file names
+   which should be used to augment the type map.
+   Each file named in :const:`knownfiles` or *files*
+   takes precedence over those named before it.
+   Calling :func:`init` repeatedly is allowed.
 
-   Specifying an empty list for *files* will prevent the system defaults from
-   being applied: only the well-known values will be present from a built-in list.
+   Pass ``use_system_defaults=False`` to prevent the system defaults
+   from being applied:
+   only the well-known values from a built-in list
+   and the files named in *files* will be present.
 
    If *files* is ``None`` the internal data structure is completely rebuilt to its
    initial default value. This is a stable operation and will produce the same results
    when called multiple times.
+   Otherwise, if :func:`init` was already called,
+   the files named in *files* are added to the existing data
+   and *use_system_defaults* is ignored.
 
    .. versionchanged:: 3.2
       Previously, Windows registry settings were ignored.
+
+   .. versionchanged:: next
+      Added the *use_system_defaults* parameter.
 
 
 .. function:: read_mime_types(file)
@@ -208,7 +219,7 @@ than one MIME-type database; it provides an interface similar to the one of the
 :mod:`!mimetypes` module.
 
 
-.. class:: MimeTypes(filenames=(), strict=True)
+.. class:: MimeTypes(filenames=(), strict=True, *, use_system_defaults=False)
 
    This class represents a MIME-types database.  By default, it provides access to
    the same database as the rest of this module. The initial database is created from
@@ -217,8 +228,16 @@ than one MIME-type database; it provides an interface similar to the one of the
    :meth:`readfp` methods.  The mapping dictionaries may also be cleared before
    loading additional data if the default data is not desired.
 
+   If *use_system_defaults* is true,
+   the type map is also loaded from the files named in :const:`knownfiles`
+   and, on Windows, from the current registry settings,
+   as :func:`init` does by default.
+
    The optional *filenames* parameter can be used to cause additional files to be
    loaded "on top" of the default database.
+
+   .. versionchanged:: next
+      Added the *use_system_defaults* parameter.
 
 
    .. attribute:: MimeTypes.suffix_map
