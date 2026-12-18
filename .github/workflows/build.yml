@@ -477,7 +477,7 @@ jobs:
         # failing when executed from inside a virtual environment.
         "${VENV_PYTHON}" -m test \
           -W \
-          --slowest \
+          --slowest --peak-memory-usage \
           -j4 \
           --timeout 900 \
           -x test_asyncio \
