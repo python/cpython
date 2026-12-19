@@ -774,6 +774,15 @@ and 'int' is a type.
 
 class TestDocTest(unittest.TestCase):
 
+    def test_debug_runner_restores_directives(self):
+        runner = doctest.DebugRunner(verbose=False)
+        parser = doctest.DocTestParser()
+        for source in (">>> print('actual')  # doctest: +ELLIPSIS\nwrong",
+                       ">>> print('actual')\na..."):
+            test = parser.get_doctest(source, {}, "example", None, 0)
+            with self.assertRaises(doctest.DocTestFailure):
+                runner.run(test)
+
     def test_run(self):
         test = '''
             >>> 1 + 1
