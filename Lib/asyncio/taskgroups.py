@@ -189,9 +189,18 @@ class TaskGroup:
             # If the parent task is being cancelled from the outside
             # of the taskgroup, un-cancel and re-cancel the parent task,
             # which will keep the cancel count stable.
-            if self._parent_task.cancelling():
+
+            # gh-164073: An inner group may already have scheduled the cancellation
+            if (self._parent_task.cancelling()
+                    and not getattr(self._parent_task, '_must_cancel', False)):
+                if pending_cancellation_error is not None:
+                    args = pending_cancellation_error.args
+                elif isinstance(exc, exceptions.CancelledError):
+                    args = exc.args
+                else:
+                    args = ()
                 self._parent_task.uncancel()
-                self._parent_task.cancel()
+                self._parent_task.cancel(args[0] if args else None)
             try:
                 # If the *only* error is a GeneratorExit from the body
                 # of the group, then instead of raising an
