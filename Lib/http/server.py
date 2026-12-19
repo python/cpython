@@ -821,7 +821,8 @@ class SimpleHTTPRequestHandler(BaseHTTPRequestHandler):
             return None
         try:
             f = open(path, 'rb')
-        except OSError:
+        except (OSError, ValueError):
+            # ValueError: the path contains a null byte (e.g. "%00").
             self.send_error(HTTPStatus.NOT_FOUND, "File not found")
             return None
 
