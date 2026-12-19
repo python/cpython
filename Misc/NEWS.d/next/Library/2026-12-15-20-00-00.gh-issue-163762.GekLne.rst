@@ -1,0 +1,2 @@
+Use the code object's first line for function definitions in Gecko profiles
+from :mod:`profiling.sampling`. Leave the line unknown when unavailable.

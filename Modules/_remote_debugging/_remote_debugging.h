@@ -205,6 +205,7 @@ typedef struct {
     PyObject *func_name;
     PyObject *file_name;
     int first_lineno;
+    PyObject *first_lineno_obj;  // Shared by frames for this code object
     PyObject *linetable;  // bytes
     PyObject *last_frame_info;
     ptrdiff_t last_addrq;
@@ -535,7 +536,8 @@ extern PyObject *make_frame_info(
     PyObject *file,
     PyObject *location,  // LocationInfo structseq or None for synthetic frames
     PyObject *func,
-    PyObject *opcode
+    PyObject *opcode,
+    PyObject *firstlineno
 );
 
 /* Line table parsing */
