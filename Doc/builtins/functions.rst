@@ -1850,24 +1850,87 @@ are always available.  They are listed here in alphabetical order.
 
 .. function:: repr(object, /)
 
-   Return a string containing a printable representation of an object.  For many
-   types, this function makes an attempt to return a string that would yield an
-   object with the same value when passed to :func:`eval`; otherwise, the
-   representation is a string enclosed in angle brackets that contains the name
-   of the type of the object together with additional information often
-   including the name and address of the object.  A class can control what this
-   function returns for its instances
-   by defining a :meth:`~object.__repr__` method.
+   **Return type:** :class:`str`
 
-   This class has a custom representation that can be evaluated::
+   **Description:** Return a string containing a printable representation of an object.
+
+   **Parameters**
+
+   .. list-table::
+      :header-rows: 1
+      :width: 100%
+      :widths: 15 15 12 23 35
+      :align: left
+
+      * - Parameter
+        - Type
+        - Required
+        - Passing mode
+        - Description
+      * - *object*
+        - Any object
+        - Yes
+        - :ref:`Positional-only <positional-only_parameter>`
+        - The object to represent.
+
+   **Behavior**
+
+   For many types, :func:`repr` attempts to return a string that,
+   when passed to :func:`eval`, would produce an object with the
+   same value.
+
+   Otherwise, the representation often contains additional information
+   enclosed in angle brackets (``< >``), such as:
+
+   * The type of the object.
+   * The name of the object, if applicable.
+   * The memory address of the object, in some cases.
+
+   A class can customize the representation of its instances by
+   defining the :meth:`~object.__repr__` method.
+
+   .. note::
+
+      The :meth:`~object.__repr__` method must return a string.
+      Otherwise, a :exc:`TypeError` is raised.
+
+   **Examples**
+
+   *Basic usage*
+
+   .. code-block:: pycon
+
+      >>> repr(42)
+      '42'
+      >>> repr("Hello")
+      "'Hello'"
+      >>> repr([1, 2, 3])
+      '[1, 2, 3]'
+
+   *Custom object representation*
+
+   .. code-block:: python
 
       class Person:
-         def __init__(self, name, age):
-            self.name = name
-            self.age = age
+          def __init__(self, name, age):
+              self.name = name
+              self.age = age
 
-         def __repr__(self):
-            return f"Person({self.name!r}, {self.age!r})"
+          def __repr__(self):
+              return f"Person({self.name!r}, {self.age!r})"
+
+   .. code-block:: pycon
+
+      >>> person = Person("Alice", 25)
+      >>> repr(person)
+      "Person('Alice', 25)"
+
+   .. seealso::
+
+      * :class:`str` Return a human-readable string representation.
+      * :meth:`object.__repr__` Define the official string representation.
+      * :meth:`object.__str__` Define the informal string representation.
+      * :func:`ascii` Escape non-ASCII characters in the representation.
 
 
 .. function:: reversed(object, /)
