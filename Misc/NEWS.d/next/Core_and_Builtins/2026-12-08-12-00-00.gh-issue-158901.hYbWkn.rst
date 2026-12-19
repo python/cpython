@@ -1,0 +1,4 @@
+Fix a throughput collapse of a contended :c:type:`PyMutex` with many
+threads. Direct handoffs of the lock to a waiter are now rate limited, the
+lock is released before a waiter is woken up, and a woken waiter that loses
+the race for the lock waits at the front of the queue again.
