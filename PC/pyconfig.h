@@ -340,25 +340,33 @@ Py_NO_ENABLE_SHARED to find out.  Also support MS_NO_COREDLL for b/w compat */
                         based auto-linking.
                         This is relevant when using build-system generator (e.g CMake) where
                         the linking is explicitly handled */
-#                       if defined(Py_GIL_DISABLED)
-#                       if defined(Py_DEBUG)
-#                               pragma comment(lib,"python315t_d.lib")
-#                       elif defined(Py_LIMITED_API) || defined(Py_TARGET_ABI3T)
-#                               pragma comment(lib,"python3t.lib")
-#                       else
-#                               pragma comment(lib,"python315t.lib")
-#                       endif /* Py_DEBUG */
-#                       else /* Py_GIL_DISABLED */
-#                       if defined(Py_DEBUG)
-#                               pragma comment(lib,"python315_d.lib")
-#                       elif defined(Py_TARGET_ABI3T)
-#                               pragma comment(lib,"python3t.lib")
+#                       if defined(Py_TARGET_ABI3T) \
+                           || (defined(Py_GIL_DISABLED) && defined(Py_LIMITED_API))
+                                /* free-threaded Stable ABI */
+#                               if defined(Py_DEBUG)
+#                                       pragma comment(lib,"python3t_d.lib")
+#                               else
+#                                       pragma comment(lib,"python3t.lib")
+#                               endif /* Py_DEBUG */
 #                       elif defined(Py_LIMITED_API)
-#                               pragma comment(lib,"python3.lib")
+                                /* Stable ABI */
+#                               if defined(Py_DEBUG)
+#                                       pragma comment(lib,"python3_d.lib")
+#                               else
+#                                       pragma comment(lib,"python3.lib")
+#                               endif /* Py_DEBUG */
+#                       elif defined(Py_GIL_DISABLED)
+                                /* free-threaded version-specific ABI */
+#                               if defined(Py_DEBUG)
+#                                       pragma comment(lib,"python315t_d.lib")
+#                               else
+#                                       pragma comment(lib,"python315t.lib")
+#                               endif /* Py_DEBUG */
+#                       elif defined(Py_DEBUG)
+#                               pragma comment(lib,"python315_d.lib")
 #                       else
 #                               pragma comment(lib,"python315.lib")
-#                       endif /* Py_DEBUG */
-#                       endif /* Py_GIL_DISABLED */
+#                       endif /* ABI selection */
 #               endif /* _MSC_VER && !Py_NO_LINK_LIB */
 #       endif /* Py_BUILD_CORE */
 #endif /* MS_COREDLL */
