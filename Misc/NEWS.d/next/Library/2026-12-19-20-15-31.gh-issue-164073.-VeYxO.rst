@@ -1,2 +1,2 @@
-Preserve the cancellation message when :class:asyncio.TaskGroup re-cancels
+Preserve the cancellation message when :class:`asyncio.TaskGroup` re-cancels
 its parent task after a child task fails. Patch by Timofei Ivankov.
