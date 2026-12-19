@@ -1100,7 +1100,10 @@ class Element(Node):
             elif self._preserves_whitespace():
                 # Adding whitespace here would change the content.
                 for node in self.childNodes:
-                    node.writexml(writer, '', '', '')
+                    if type(node).writexml is Element.writexml:
+                        node.writexml(writer, '', '', '', _nsmap=nsmap)
+                    else:
+                        node.writexml(writer, '', '', '')
             else:
                 writer.write(newl)
                 for node in self.childNodes:
