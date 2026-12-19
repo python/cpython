@@ -2,11 +2,12 @@ import os.path
 from os.path import abspath
 import re
 import sys
+import textwrap
 import types
 import pickle
 from importlib._bootstrap_external import NamespaceLoader
 from test import support
-from test.support import import_helper
+from test.support import import_helper, os_helper
 
 import unittest
 import unittest.mock
@@ -480,6 +481,76 @@ class TestDiscovery(unittest.TestCase):
         # (normally this would be nested TestSuites.)
         self.assertEqual(suite,
                          [['load_tests called startdir']])
+
+    def test_load_package_with_load_tests_calling_discover(self):
+        # gh-163385: When a package whose load_tests() calls discover() on the
+        # package directory is loaded by name (rather than discovered),
+        # load_tests() must only be called once, and the tests of the package
+        # __init__ module must not be loaded twice.
+        init_source = textwrap.dedent('''\
+            import os
+            import unittest
+
+            load_tests_calls = 0
+
+            class TestInit(unittest.TestCase):
+                def test_init(self):
+                    pass
+
+            def load_tests(loader, tests, pattern):
+                global load_tests_calls
+                load_tests_calls += 1
+                this_dir = os.path.dirname(__file__)
+                tests.addTests(loader.discover(
+                    start_dir=this_dir,
+                    top_level_dir=os.path.dirname(this_dir),
+                    pattern=pattern or 'test*.py'))
+                return tests
+        ''')
+        submodule_source = textwrap.dedent('''\
+            import unittest
+
+            class TestSub(unittest.TestCase):
+                def test_sub(self):
+                    pass
+        ''')
+
+        def test_ids(suite):
+            ids = []
+            for test in suite:
+                if isinstance(test, unittest.TestSuite):
+                    ids.extend(test_ids(test))
+                else:
+                    ids.append(test.id())
+            return ids
+
+        expected = ['test_pkg_gh163385.TestInit.test_init',
+                    'test_pkg_gh163385.test_sub.TestSub.test_sub']
+        with os_helper.temp_dir() as top_dir:
+            pkg_dir = os.path.join(top_dir, 'test_pkg_gh163385')
+            os.mkdir(pkg_dir)
+            with open(os.path.join(pkg_dir, '__init__.py'), 'w') as f:
+                f.write(init_source)
+            with open(os.path.join(pkg_dir, 'test_sub.py'), 'w') as f:
+                f.write(submodule_source)
+
+            loaders = {
+                'loadTestsFromName': lambda loader:
+                    loader.loadTestsFromName('test_pkg_gh163385'),
+                'discover': lambda loader:
+                    loader.discover(pkg_dir, top_level_dir=top_dir),
+            }
+            for method, load in loaders.items():
+                with (self.subTest(method=method),
+                      import_helper.DirsOnSysPath(top_dir),
+                      import_helper.isolated_modules()):
+                    loader = unittest.TestLoader()
+                    suite = load(loader)
+                    self.assertEqual(loader.errors, [])
+                    self.assertEqual(sorted(test_ids(suite)), expected)
+                    pkg = sys.modules['test_pkg_gh163385']
+                    self.assertEqual(pkg.load_tests_calls, 1)
+                    self.assertEqual(loader._loading_packages, set())
 
     def setup_import_issue_tests(self, fakefile):
         listdir = os.listdir
