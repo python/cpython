@@ -139,9 +139,13 @@ else:
 
 def _path_split(path):
     """Replacement for os.path.split()."""
+    if _MS_WINDOWS:
+        return _os._path_splitroot(path)
     i = max(path.rfind(p) for p in path_separators)
     if i < 0:
         return '', path
+    if i == 0:
+        return path[:1], path[1:]
     return path[:i], path[i + 1:]
 
 
