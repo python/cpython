@@ -132,6 +132,16 @@ class EmailPolicy(Policy):
         """
         name, value = sourcelines[0].split(':', 1)
         value = ''.join((value, *sourcelines[1:])).lstrip(' \t\r\n')
+
+        if self.utf8 and _has_surrogates(value):
+            try:
+                value = value.encode(
+                    'ascii', 'surrogateescape'
+                ).decode('utf-8')
+            except UnicodeError:
+                # Preserve undecodable bytes for existing fallback handling.
+                pass
+
         return (name, value.rstrip('\r\n'))
 
     def header_store_parse(self, name, value):

@@ -598,6 +598,42 @@ class TestBytesGenerator(TestGeneratorBase, TestEmailBase):
         g.flatten(msg)
         self.assertEqual(s.getvalue(), expected)
 
+    def test_smtputf8_refold_utf8_header(self):
+        # gh-99927: Preserve UTF-8 display names when refolding.
+        source = (
+            "To: Alice <alice@example.com>, Bob <bob@example.com>, "
+            "José García <jose@example.com>\r\n\r\n"
+        ).encode('utf-8')
+        msg = message_from_bytes(source, policy=policy.SMTPUTF8)
+        expected = (
+            "To: Alice <alice@example.com>, Bob <bob@example.com>,\r\n"
+            " José García <jose@example.com>\r\n\r\n"
+        ).encode('utf-8')
+        self.assertEqual(msg.as_bytes(), expected)
+
+    def test_smtputf8_to_smtp_header(self):
+        # gh-99927: Use UTF-8 encoded words under SMTP.
+        source = "To: José García <jose@example.com>\r\n\r\n".encode()
+        msg = message_from_bytes(source, policy=policy.SMTPUTF8)
+        output = msg.as_bytes(policy=policy.SMTP)
+        self.assertIn(b'=?utf-8?', output.lower())
+        self.assertNotIn(b'unknown-8bit', output.lower())
+        self.assertTrue(output.isascii())
+        parsed = message_from_bytes(output, policy=policy.SMTP)
+        self.assertEqual(
+            parsed["To"].addresses[0].display_name,
+            "José García"
+        )
+
+    def test_smtputf8_invalid_bytes(self):
+        # Preserve fallback handling for invalid UTF-8 bytes.
+        source = b"To: Bad\xffName <user@example.com>\r\n\r\n"
+        msg = message_from_bytes(source, policy=policy.SMTPUTF8)
+        output = msg.as_bytes(
+            policy=policy.SMTPUTF8.clone(refold_source='all')
+        )
+        self.assertIn(b'unknown-8bit', output.lower())
+
     def test_smtp_policy(self):
         msg = EmailMessage()
         msg["From"] = Address(addr_spec="foo@bar.com", display_name="Páolo")

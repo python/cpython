@@ -1,0 +1,3 @@
+Fix :mod:`email` incorrectly encoding valid UTF-8 header values
+as ``unknown-8bit`` when refolding messages parsed with
+:attr:`email.policy.SMTPUTF8`.
