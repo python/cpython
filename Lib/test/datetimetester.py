@@ -4078,7 +4078,7 @@ class TestDateTime(TestDate):
             '2009-13-01T24:00:00.000000',  # Month is invalid before wrapping due to 24:00
             '9999-12-31T24:00:00.000000',  # Year is invalid after wrapping due to 24:00
             '2009-04-19T12:30Z12:00',      # Extra time zone info after Z
-            '2009-12-18T22:03Z\x00abcdef',  # Some text after Z and NUL (gh-163973)
+            '2009-12-18T22:03Z\x00abcdef', # Some text after Z and NUL (gh-163973)
             '2009-12-18T22:03Z\x00',       # NUL after Z (gh-163973)
             '2009-04-19T12:30:45:334034',  # Invalid microsecond separator
             '2009-04-19T12:30:45.400 +02:30',  # Space between ms and timezone (gh-130959)
