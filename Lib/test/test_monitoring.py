@@ -2089,6 +2089,23 @@ class TestBranchAndJumpEvents(CheckEvents):
             ('branch right', 'foo', 1, 3),
             ('branch left', 'func', 12, 12)])
 
+    def test_async_for_exception(self):
+        async def items():
+            yield 1
+            raise ValueError
+
+        async def consume():
+            async for item in items():
+                pass
+
+        def run():
+            try:
+                consume().send(None)
+            except ValueError:
+                pass
+
+        self.check_events(run, expected=[], recorders=(BranchRightRecorder,))
+
 
     def test_match(self):
 
