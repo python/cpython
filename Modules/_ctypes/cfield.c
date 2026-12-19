@@ -12,7 +12,6 @@
 #include "pycore_call.h"          // _PyObject_CallNoArgs()
 #include "pycore_lock.h"          // _PyOnceFlag_CallOnce()
 
-#include <float.h>                // FLT_MAX
 #include <ffi.h>
 #include "ctypes.h"
 
@@ -764,9 +763,9 @@ d_get(void *ptr, Py_ssize_t size)
 static int
 pack_float(double x, char *ptr, int le)
 {
-    /* ctypes converts overflow to infinity instead of raising (gh-156865).
-       Use a quiet comparison and let PyFloat_Pack4 handle NaNs directly. */
-    if (isgreater(fabs(x), FLT_MAX)) {
+    /* Keep ctypes' silent overflow to infinity (gh-156865), but avoid
+       losing a NaN's sign and payload in the cast on RISC-V. */
+    if (!isnan(x)) {
         x = (float)x;
     }
     return PyFloat_Pack4(x, ptr, le);
