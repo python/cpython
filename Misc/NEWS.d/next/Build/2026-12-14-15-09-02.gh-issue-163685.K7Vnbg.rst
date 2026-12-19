@@ -1,0 +1,2 @@
+The :mod:`readline` module can now be built with libedit on NetBSD, whose
+readline emulation header is installed as :file:`readline/readline.h`.

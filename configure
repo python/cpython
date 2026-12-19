@@ -29879,14 +29879,7 @@ save_LIBS=$LIBS
 
       CPPFLAGS="$CPPFLAGS $LIBEDIT_CFLAGS"
       LIBS="$LIBS $LIBEDIT_LIBS"
-             for ac_header in editline/readline.h
-do :
-  ac_fn_c_check_header_compile "$LINENO" "editline/readline.h" "ac_cv_header_editline_readline_h" "$ac_includes_default"
-if test "x$ac_cv_header_editline_readline_h" = xyes
-then :
-  printf "%s\n" "#define HAVE_EDITLINE_READLINE_H 1" >>confdefs.h
-
-        { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for readline in -ledit" >&5
+      { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for readline in -ledit" >&5
 printf %s "checking for readline in -ledit... " >&6; }
 if test ${ac_cv_lib_edit_readline+y}
 then :
@@ -29932,24 +29925,15 @@ printf "%s\n" "$ac_cv_lib_edit_readline" >&6; }
 if test "x$ac_cv_lib_edit_readline" = xyes
 then :
 
-          LIBREADLINE=edit
-          printf "%s\n" "#define WITH_EDITLINE 1" >>confdefs.h
-
-          READLINE_CFLAGS=${LIBEDIT_CFLAGS-""}
-          READLINE_LIBS=${LIBEDIT_LIBS-"-ledit"}
+        LIBREADLINE=edit
+        READLINE_CFLAGS=${LIBEDIT_CFLAGS-""}
+        READLINE_LIBS=${LIBEDIT_LIBS-"-ledit"}
 
 else case e in #(
   e) with_readline=no ;;
 esac
 fi
 
-
-else case e in #(
-  e) with_readline=no ;;
-esac
-fi
-
-done
 
 CFLAGS=$save_CFLAGS
 CPPFLAGS=$save_CPPFLAGS
@@ -29970,14 +29954,7 @@ save_LIBS=$LIBS
 
       CPPFLAGS="$CPPFLAGS $LIBEDIT_CFLAGS"
       LIBS="$LIBS $LIBEDIT_LIBS"
-             for ac_header in editline/readline.h
-do :
-  ac_fn_c_check_header_compile "$LINENO" "editline/readline.h" "ac_cv_header_editline_readline_h" "$ac_includes_default"
-if test "x$ac_cv_header_editline_readline_h" = xyes
-then :
-  printf "%s\n" "#define HAVE_EDITLINE_READLINE_H 1" >>confdefs.h
-
-        { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for readline in -ledit" >&5
+      { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for readline in -ledit" >&5
 printf %s "checking for readline in -ledit... " >&6; }
 if test ${ac_cv_lib_edit_readline+y}
 then :
@@ -30023,24 +30000,15 @@ printf "%s\n" "$ac_cv_lib_edit_readline" >&6; }
 if test "x$ac_cv_lib_edit_readline" = xyes
 then :
 
-          LIBREADLINE=edit
-          printf "%s\n" "#define WITH_EDITLINE 1" >>confdefs.h
-
-          READLINE_CFLAGS=${LIBEDIT_CFLAGS-""}
-          READLINE_LIBS=${LIBEDIT_LIBS-"-ledit"}
+        LIBREADLINE=edit
+        READLINE_CFLAGS=${LIBEDIT_CFLAGS-""}
+        READLINE_LIBS=${LIBEDIT_LIBS-"-ledit"}
 
 else case e in #(
   e) with_readline=no ;;
 esac
 fi
 
-
-else case e in #(
-  e) with_readline=no ;;
-esac
-fi
-
-done
 
 CFLAGS=$save_CFLAGS
 CPPFLAGS=$save_CPPFLAGS
@@ -30055,12 +30023,54 @@ else
         { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: yes" >&5
 printf "%s\n" "yes" >&6; }
 
-    printf "%s\n" "#define WITH_EDITLINE 1" >>confdefs.h
-
     LIBREADLINE=edit
     READLINE_CFLAGS=$LIBEDIT_CFLAGS
     READLINE_LIBS=$LIBEDIT_LIBS
 
+fi
+
+fi
+
+if test "x$with_readline" = xedit
+then :
+
+  save_CFLAGS=$CFLAGS
+save_CPPFLAGS=$CPPFLAGS
+save_LDFLAGS=$LDFLAGS
+save_LIBS=$LIBS
+
+
+    CPPFLAGS="$CPPFLAGS $READLINE_CFLAGS"
+           for ac_header in editline/readline.h readline/readline.h
+do :
+  as_ac_Header=`printf "%s\n" "ac_cv_header_$ac_header" | sed "$as_sed_sh"`
+ac_fn_c_check_header_compile "$LINENO" "$ac_header" "$as_ac_Header" "$ac_includes_default"
+if eval test \"x\$"$as_ac_Header"\" = x"yes"
+then :
+  cat >>confdefs.h <<_ACEOF
+#define `printf "%s\n" "HAVE_$ac_header" | sed "$as_sed_cpp"` 1
+_ACEOF
+ break
+fi
+
+done
+
+CFLAGS=$save_CFLAGS
+CPPFLAGS=$save_CPPFLAGS
+LDFLAGS=$save_LDFLAGS
+LIBS=$save_LIBS
+
+
+  if test "$ac_cv_header_editline_readline_h" = yes ||
+         test "$ac_cv_header_readline_readline_h" = yes
+then :
+
+    printf "%s\n" "#define WITH_EDITLINE 1" >>confdefs.h
+
+
+else case e in #(
+  e) with_readline=no ;;
+esac
 fi
 
 fi
@@ -30095,8 +30105,10 @@ save_LIBS=$LIBS
     # check for readline 2.2
     ac_fn_check_decl "$LINENO" "rl_completion_append_character" "ac_cv_have_decl_rl_completion_append_character" "
       #include <stdio.h> /* Must be first for Gnu Readline */
-      #ifdef WITH_EDITLINE
+      #if defined(WITH_EDITLINE) && defined(HAVE_EDITLINE_READLINE_H)
       # include <editline/readline.h>
+      #elif defined(WITH_EDITLINE)
+      # include <readline/readline.h>
       #else
       # include <readline/readline.h>
       # include <readline/history.h>
@@ -30114,8 +30126,10 @@ fi
 
     ac_fn_check_decl "$LINENO" "rl_completion_suppress_append" "ac_cv_have_decl_rl_completion_suppress_append" "
       #include <stdio.h> /* Must be first for Gnu Readline */
-      #ifdef WITH_EDITLINE
+      #if defined(WITH_EDITLINE) && defined(HAVE_EDITLINE_READLINE_H)
       # include <editline/readline.h>
+      #elif defined(WITH_EDITLINE)
+      # include <readline/readline.h>
       #else
       # include <readline/readline.h>
       # include <readline/history.h>
@@ -30143,8 +30157,10 @@ else case e in #(
 /* end confdefs.h.  */
 
       #include <stdio.h> /* Must be first for Gnu Readline */
-      #ifdef WITH_EDITLINE
+      #if defined(WITH_EDITLINE) && defined(HAVE_EDITLINE_READLINE_H)
       # include <editline/readline.h>
+      #elif defined(WITH_EDITLINE)
+      # include <readline/readline.h>
       #else
       # include <readline/readline.h>
       # include <readline/history.h>
@@ -30194,8 +30210,10 @@ else case e in #(
 /* end confdefs.h.  */
 
       #include <stdio.h> /* Must be first for Gnu Readline */
-      #ifdef WITH_EDITLINE
+      #if defined(WITH_EDITLINE) && defined(HAVE_EDITLINE_READLINE_H)
       # include <editline/readline.h>
+      #elif defined(WITH_EDITLINE)
+      # include <readline/readline.h>
       #else
       # include <readline/readline.h>
       # include <readline/history.h>
@@ -30245,8 +30263,10 @@ else case e in #(
 /* end confdefs.h.  */
 
       #include <stdio.h> /* Must be first for Gnu Readline */
-      #ifdef WITH_EDITLINE
+      #if defined(WITH_EDITLINE) && defined(HAVE_EDITLINE_READLINE_H)
       # include <editline/readline.h>
+      #elif defined(WITH_EDITLINE)
+      # include <readline/readline.h>
       #else
       # include <readline/readline.h>
       # include <readline/history.h>
@@ -30296,8 +30316,10 @@ else case e in #(
 /* end confdefs.h.  */
 
       #include <stdio.h> /* Must be first for Gnu Readline */
-      #ifdef WITH_EDITLINE
+      #if defined(WITH_EDITLINE) && defined(HAVE_EDITLINE_READLINE_H)
       # include <editline/readline.h>
+      #elif defined(WITH_EDITLINE)
+      # include <readline/readline.h>
       #else
       # include <readline/readline.h>
       # include <readline/history.h>
@@ -30347,8 +30369,10 @@ else case e in #(
 /* end confdefs.h.  */
 
       #include <stdio.h> /* Must be first for Gnu Readline */
-      #ifdef WITH_EDITLINE
+      #if defined(WITH_EDITLINE) && defined(HAVE_EDITLINE_READLINE_H)
       # include <editline/readline.h>
+      #elif defined(WITH_EDITLINE)
+      # include <readline/readline.h>
       #else
       # include <readline/readline.h>
       # include <readline/history.h>
@@ -30389,8 +30413,10 @@ fi
     # also in readline 4.2
     ac_fn_check_decl "$LINENO" "rl_catch_signals" "ac_cv_have_decl_rl_catch_signals" "
       #include <stdio.h> /* Must be first for Gnu Readline */
-      #ifdef WITH_EDITLINE
+      #if defined(WITH_EDITLINE) && defined(HAVE_EDITLINE_READLINE_H)
       # include <editline/readline.h>
+      #elif defined(WITH_EDITLINE)
+      # include <readline/readline.h>
       #else
       # include <readline/readline.h>
       # include <readline/history.h>
@@ -30417,8 +30443,10 @@ else case e in #(
 /* end confdefs.h.  */
 
       #include <stdio.h> /* Must be first for Gnu Readline */
-      #ifdef WITH_EDITLINE
+      #if defined(WITH_EDITLINE) && defined(HAVE_EDITLINE_READLINE_H)
       # include <editline/readline.h>
+      #elif defined(WITH_EDITLINE)
+      # include <readline/readline.h>
       #else
       # include <readline/readline.h>
       # include <readline/history.h>
@@ -30459,8 +30487,10 @@ fi
     # in readline as well as newer editline (April 2023)
     ac_fn_c_check_type "$LINENO" "rl_compdisp_func_t" "ac_cv_type_rl_compdisp_func_t" "
       #include <stdio.h> /* Must be first for Gnu Readline */
-      #ifdef WITH_EDITLINE
+      #if defined(WITH_EDITLINE) && defined(HAVE_EDITLINE_READLINE_H)
       # include <editline/readline.h>
+      #elif defined(WITH_EDITLINE)
+      # include <readline/readline.h>
       #else
       # include <readline/readline.h>
       # include <readline/history.h>
@@ -30489,8 +30519,10 @@ else case e in #(
 /* end confdefs.h.  */
 
       #include <stdio.h> /* Must be first for Gnu Readline */
-      #ifdef WITH_EDITLINE
+      #if defined(WITH_EDITLINE) && defined(HAVE_EDITLINE_READLINE_H)
       # include <editline/readline.h>
+      #elif defined(WITH_EDITLINE)
+      # include <readline/readline.h>
       #else
       # include <readline/readline.h>
       # include <readline/history.h>
