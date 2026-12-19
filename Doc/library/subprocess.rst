@@ -88,6 +88,11 @@ underlying :class:`Popen` interface can be used directly.
    directly to :class:`Popen`. This mapping can be str to str on any platform
    or bytes to bytes on POSIX platforms much like :data:`os.environ` or
    :data:`os.environb`.
+   It should provide all variables needed by the program;
+   on Windows, many programs need
+   :envvar:`!SystemRoot` and :envvar:`!SystemDrive`.
+   To change only some variables, it is simpler to start
+   from a copy of :data:`os.environ`.
 
    Examples::
 
@@ -654,14 +659,11 @@ functions.
    behavior of inheriting the current process' environment. This mapping can be
    str to str on any platform or bytes to bytes on POSIX platforms much like
    :data:`os.environ` or :data:`os.environb`.
-
-   .. note::
-
-      If specified, *env* must provide any variables required for the program to
-      execute.  On Windows, in order to run a `side-by-side assembly`_ the
-      specified *env* **must** include a valid ``%SystemRoot%``.
-
-   .. _side-by-side assembly: https://en.wikipedia.org/wiki/Side-by-Side_Assembly
+   It should provide all variables needed by the program;
+   on Windows, many programs need
+   :envvar:`!SystemRoot` and :envvar:`!SystemDrive`.
+   To change only some variables, it is simpler to start
+   from a copy of :data:`os.environ`.
 
    If *encoding* or *errors* are specified, or *text* is true, the file objects
    *stdin*, *stdout* and *stderr* are opened in text mode with the specified
