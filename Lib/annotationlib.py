@@ -7,6 +7,7 @@ import keyword
 import sys
 import types
 
+
 __all__ = [
     "Format",
     "ForwardRef",
@@ -420,6 +421,8 @@ class _Stringifier:
                 elts.append(new_elt)
             ast_class = {list: ast.List, tuple: ast.Tuple, set: ast.Set}[type(other)]
             return ast_class(elts), extra_names
+        elif _is_supported_generic(other):
+            return self.__convert_generic_to_ast(other)
         else:
             name = self.__stringifier_dict__.create_unique_name()
             return ast.Name(id=name), {name: other}
@@ -443,6 +446,46 @@ class _Stringifier:
             ), extra_names
         else:
             return self.__convert_to_ast(other)
+
+    def __convert_generic_to_ast(self, other):
+        # Convert a generic alias into a call to rebuild the alias
+        origin = other.__origin__
+        args = other.__args__
+
+        # Metadata arguments for Annotated
+        args += getattr(other, "__metadata__", ())
+
+        # Shortcut for the case where there is nothing internal to resolve
+        if not any(isinstance(arg, _Stringifier) for arg in (origin, *args)):
+            name = self.__stringifier_dict__.create_unique_name()
+            return ast.Name(id=name), {name: other}
+
+        generic_cls = type(other)
+        # inst and name for typing._GenericAlias
+        alias_inst = getattr(other, "_inst", True)
+        alias_name = getattr(other, "_name", None)
+
+        rebuilder = _GenericBuilder(generic_cls, alias_inst, alias_name)
+        builder_ast, extra_names = self.__convert_to_ast(rebuilder)
+
+        origin_ast, origin_names = self.__convert_to_ast(origin)
+        if origin_names is not None:
+            extra_names |= origin_names
+
+        args_ast = []
+        for arg in args:
+            arg_ast, new_extra_names = self.__convert_to_ast(arg)
+            if new_extra_names is not None:
+                extra_names |= new_extra_names
+            args_ast.append(arg_ast)
+
+        if len(args_ast) == 1:
+            args_ast = args_ast[0]
+        else:
+            args_ast = ast.Tuple(elts=args_ast)
+
+        new_ast = ast.Call(func=builder_ast, args=[origin_ast, args_ast])
+        return new_ast, extra_names
 
     def __get_ast(self):
         node = self.__ast_node__
@@ -1213,7 +1256,67 @@ class _ExtraNameFixer(ast.NodeTransformer):
     def __init__(self, extra_names):
         self.extra_names = extra_names
 
+    def visit_Call(self, node: ast.Call):
+        # Convert the _rebuild_generic calls back into subscript constructors
+        if (
+            isinstance((func := node.func), ast.Name)
+            and (t := self.extra_names.get(func.id))
+            and isinstance(t, _GenericBuilder)
+        ):
+            origin, args = node.args
+            if t.name is None:
+                node = ast.Subscript(
+                    value=origin,
+                    slice=args,
+                )
+            else:
+                # annotated alias or typing alias with a different display name
+                node = ast.Subscript(
+                    value=ast.Name(id=f"typing.{t.name}"),
+                    slice=args,
+                )
+
+        self.generic_visit(node)
+        return node
+
     def visit_Name(self, node: ast.Name):
         if (new_name := self.extra_names.get(node.id, _sentinel)) is not _sentinel:
             node = ast.Name(id=type_repr(new_name))
         return node
+
+
+def _is_annotated_alias(cls):
+    return (typing := sys.modules.get("typing")) and cls is typing._AnnotatedAlias
+
+
+def _is_typing_generic_alias(cls):
+    return (typing := sys.modules.get("typing")) and cls is typing._GenericAlias
+
+
+def _is_supported_generic(obj):
+    cls = type(obj)
+    return (
+        cls in {types.GenericAlias, types.UnionType}
+        or _is_annotated_alias(cls)
+        or _is_typing_generic_alias(cls)
+    )
+
+
+class _GenericBuilder:
+    __slots__ = ("cls", "inst", "name")
+    def __init__(self, cls, inst, name):
+        self.cls = cls
+        self.inst = inst
+        self.name = name
+
+    def __call__(self, origin, args, /):
+        if self.cls is types.GenericAlias:
+            return self.cls(origin, args)
+        elif self.cls is types.UnionType:
+            return self.cls[*args]
+        elif _is_annotated_alias(self.cls):
+            return self.cls(args[0], args[1:])
+        elif _is_typing_generic_alias(self.cls):
+            return self.cls(origin, args, inst=self.inst, name=self.name)
+
+        raise TypeError(f"{self.cls!r} is not a supported generic")
