@@ -118,14 +118,14 @@ class TestProgram(object):
             if len(argv) > 1 and argv[1].lower() == 'discover':
                 self._do_discovery(argv[2:])
                 return
-            self._main_parser.parse_args(argv[1:], self)
+            self._parse_args(self._main_parser, argv[1:])
             if not self.tests:
                 # this allows "python -m unittest -v" to still work for
                 # test discovery.
                 self._do_discovery([])
                 return
         else:
-            self._main_parser.parse_args(argv[1:], self)
+            self._parse_args(self._main_parser, argv[1:])
 
         if self.tests:
             self.testNames = _convert_names(self.tests)
@@ -153,6 +153,12 @@ class TestProgram(object):
             self.test = self.testLoader.loadTestsFromNames(self.testNames,
                                                            self.module)
 
+    def _parse_args(self, parser, argv):
+        self._verbosity = None
+        parser.parse_args(argv, self)
+        if self._verbosity is not None:
+            self.verbosity = self._verbosity + 1
+
     def _initArgParsers(self):
         parent_parser = self._getParentArgParser()
         self._main_parser = self._getMainArgParser(parent_parser)
@@ -161,14 +167,14 @@ class TestProgram(object):
     def _getParentArgParser(self):
         parser = argparse.ArgumentParser(add_help=False)
 
-        # Counted, not a constant: the namespace is the TestProgram, whose
-        # verbosity is already 1, so -v still gives 2 and -vv gives 3.
-        parser.add_argument('-v', '--verbose', dest='verbosity',
-                            action='count', default=1,
+        # Counted into _verbosity, which is one less than the verbosity, so
+        # -v gives 2 and -vv gives 3 whatever the TestProgram was given.
+        parser.add_argument('-v', '--verbose', dest='_verbosity',
+                            action='count',
                             help='Verbose output, twice to also report '
                                  'the examples of a doctest')
-        parser.add_argument('-q', '--quiet', dest='verbosity',
-                            action='store_const', const=0,
+        parser.add_argument('-q', '--quiet', dest='_verbosity',
+                            action='store_const', const=-1,
                             help='Quiet output')
         parser.add_argument('--locals', dest='tb_locals',
                             action='store_true',
@@ -240,7 +246,7 @@ class TestProgram(object):
             if self._discovery_parser is None:
                 # for testing
                 self._initArgParsers()
-            self._discovery_parser.parse_args(argv, self)
+            self._parse_args(self._discovery_parser, argv)
 
         self.createTests(from_discovery=True, Loader=Loader)
 
