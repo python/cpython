@@ -10,7 +10,11 @@ PyAPI_FUNC(int) PyTraceBack_Here(PyFrameObject *);
 PyAPI_FUNC(int) PyTraceBack_Print(PyObject *, PyObject *);
 
 /* Reveal traceback type so we can typecheck traceback objects */
+#if !defined(Py_LIMITED_API) || Py_LIMITED_API+0 < _Py_PACK_VERSION(3, 16)
 PyAPI_DATA(PyTypeObject) PyTraceBack_Type;
+#else
+#define PyTraceBack_Type (*(PyTypeObject*)Py_GetConstantBorrowed(Py_CONSTANT_TraceBack_Type))
+#endif
 #define PyTraceBack_Check(v) Py_IS_TYPE((v), &PyTraceBack_Type)
 
 

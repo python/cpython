@@ -1,0 +1,4 @@
+On the :term:`free-threaded build`, :c:func:`PyErr_CheckSignals` now allows
+memory freed by other threads to be released while long-running C code that
+calls it is still running. Previously that memory built up until the C code
+returned.
