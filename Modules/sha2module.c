@@ -563,6 +563,7 @@ static PyType_Spec sha512_type_spec = {
 /* The module-level constructors. */
 
 /*[clinic input]
+@text_signature "($module, /, data=b'', *, usedforsecurity=True)"
 _sha2.sha256
 
     data: object(c_default="NULL") = b''
@@ -576,7 +577,7 @@ Return a new SHA-256 hash object; optionally initialized with a string.
 static PyObject *
 _sha2_sha256_impl(PyObject *module, PyObject *data, int usedforsecurity,
                   PyObject *string_obj)
-/*[clinic end generated code: output=49828a7bcd418f45 input=9ce1d70e669abc14]*/
+/*[clinic end generated code: output=49828a7bcd418f45 input=7bf842e72bc924d3]*/
 {
     Py_buffer buf;
     PyObject *string;
@@ -622,6 +623,7 @@ _sha2_sha256_impl(PyObject *module, PyObject *data, int usedforsecurity,
 }
 
 /*[clinic input]
+@text_signature "($module, /, data=b'', *, usedforsecurity=True)"
 _sha2.sha224
 
     data: object(c_default="NULL") = b''
@@ -635,7 +637,7 @@ Return a new SHA-224 hash object; optionally initialized with a string.
 static PyObject *
 _sha2_sha224_impl(PyObject *module, PyObject *data, int usedforsecurity,
                   PyObject *string_obj)
-/*[clinic end generated code: output=2163cb03b6cf6157 input=612f7682a889bc2a]*/
+/*[clinic end generated code: output=2163cb03b6cf6157 input=65bb943f231cf024]*/
 {
     Py_buffer buf;
     PyObject *string;
@@ -680,6 +682,7 @@ _sha2_sha224_impl(PyObject *module, PyObject *data, int usedforsecurity,
 }
 
 /*[clinic input]
+@text_signature "($module, /, data=b'', *, usedforsecurity=True)"
 _sha2.sha512
 
     data: object(c_default="NULL") = b''
@@ -693,7 +696,7 @@ Return a new SHA-512 hash object; optionally initialized with a string.
 static PyObject *
 _sha2_sha512_impl(PyObject *module, PyObject *data, int usedforsecurity,
                   PyObject *string_obj)
-/*[clinic end generated code: output=cc3fcfce001a4538 input=19c9f2c06d59563a]*/
+/*[clinic end generated code: output=cc3fcfce001a4538 input=fef35e272416bcc3]*/
 {
     SHA512object *new;
     Py_buffer buf;
@@ -739,6 +742,7 @@ _sha2_sha512_impl(PyObject *module, PyObject *data, int usedforsecurity,
 }
 
 /*[clinic input]
+@text_signature "($module, /, data=b'', *, usedforsecurity=True)"
 _sha2.sha384
 
     data: object(c_default="NULL") = b''
@@ -752,7 +756,7 @@ Return a new SHA-384 hash object; optionally initialized with a string.
 static PyObject *
 _sha2_sha384_impl(PyObject *module, PyObject *data, int usedforsecurity,
                   PyObject *string_obj)
-/*[clinic end generated code: output=b6e3db593b5a0330 input=9fd50c942ad9e0bf]*/
+/*[clinic end generated code: output=b6e3db593b5a0330 input=024878e519d6f180]*/
 {
     SHA512object *new;
     Py_buffer buf;

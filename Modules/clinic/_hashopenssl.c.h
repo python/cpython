@@ -243,7 +243,7 @@ exit:
 #endif /* defined(PY_OPENSSL_HAS_SHAKE) */
 
 PyDoc_STRVAR(_hashlib_HASH_new__doc__,
-"new($module, /, name, data=b\'\', *, usedforsecurity=True, string=None)\n"
+"new($module, /, name, data=b\'\', *, usedforsecurity=True)\n"
 "--\n"
 "\n"
 "Return a new hash object using the named algorithm.\n"
@@ -347,7 +347,7 @@ exit:
 }
 
 PyDoc_STRVAR(_hashlib_openssl_md5__doc__,
-"openssl_md5($module, /, data=b\'\', *, usedforsecurity=True, string=None)\n"
+"openssl_md5($module, /, data=b\'\', *, usedforsecurity=True)\n"
 "--\n"
 "\n"
 "Returns a md5 hash object; optionally initialized with a string");
@@ -432,7 +432,7 @@ exit:
 }
 
 PyDoc_STRVAR(_hashlib_openssl_sha1__doc__,
-"openssl_sha1($module, /, data=b\'\', *, usedforsecurity=True, string=None)\n"
+"openssl_sha1($module, /, data=b\'\', *, usedforsecurity=True)\n"
 "--\n"
 "\n"
 "Returns a sha1 hash object; optionally initialized with a string");
@@ -517,8 +517,7 @@ exit:
 }
 
 PyDoc_STRVAR(_hashlib_openssl_sha224__doc__,
-"openssl_sha224($module, /, data=b\'\', *, usedforsecurity=True,\n"
-"               string=None)\n"
+"openssl_sha224($module, /, data=b\'\', *, usedforsecurity=True)\n"
 "--\n"
 "\n"
 "Returns a sha224 hash object; optionally initialized with a string");
@@ -603,8 +602,7 @@ exit:
 }
 
 PyDoc_STRVAR(_hashlib_openssl_sha256__doc__,
-"openssl_sha256($module, /, data=b\'\', *, usedforsecurity=True,\n"
-"               string=None)\n"
+"openssl_sha256($module, /, data=b\'\', *, usedforsecurity=True)\n"
 "--\n"
 "\n"
 "Returns a sha256 hash object; optionally initialized with a string");
@@ -689,8 +687,7 @@ exit:
 }
 
 PyDoc_STRVAR(_hashlib_openssl_sha384__doc__,
-"openssl_sha384($module, /, data=b\'\', *, usedforsecurity=True,\n"
-"               string=None)\n"
+"openssl_sha384($module, /, data=b\'\', *, usedforsecurity=True)\n"
 "--\n"
 "\n"
 "Returns a sha384 hash object; optionally initialized with a string");
@@ -775,8 +772,7 @@ exit:
 }
 
 PyDoc_STRVAR(_hashlib_openssl_sha512__doc__,
-"openssl_sha512($module, /, data=b\'\', *, usedforsecurity=True,\n"
-"               string=None)\n"
+"openssl_sha512($module, /, data=b\'\', *, usedforsecurity=True)\n"
 "--\n"
 "\n"
 "Returns a sha512 hash object; optionally initialized with a string");
@@ -863,8 +859,7 @@ exit:
 #if defined(PY_OPENSSL_HAS_SHA3)
 
 PyDoc_STRVAR(_hashlib_openssl_sha3_224__doc__,
-"openssl_sha3_224($module, /, data=b\'\', *, usedforsecurity=True,\n"
-"                 string=None)\n"
+"openssl_sha3_224($module, /, data=b\'\', *, usedforsecurity=True)\n"
 "--\n"
 "\n"
 "Returns a sha3-224 hash object; optionally initialized with a string");
@@ -953,8 +948,7 @@ exit:
 #if defined(PY_OPENSSL_HAS_SHA3)
 
 PyDoc_STRVAR(_hashlib_openssl_sha3_256__doc__,
-"openssl_sha3_256($module, /, data=b\'\', *, usedforsecurity=True,\n"
-"                 string=None)\n"
+"openssl_sha3_256($module, /, data=b\'\', *, usedforsecurity=True)\n"
 "--\n"
 "\n"
 "Returns a sha3-256 hash object; optionally initialized with a string");
@@ -1043,8 +1037,7 @@ exit:
 #if defined(PY_OPENSSL_HAS_SHA3)
 
 PyDoc_STRVAR(_hashlib_openssl_sha3_384__doc__,
-"openssl_sha3_384($module, /, data=b\'\', *, usedforsecurity=True,\n"
-"                 string=None)\n"
+"openssl_sha3_384($module, /, data=b\'\', *, usedforsecurity=True)\n"
 "--\n"
 "\n"
 "Returns a sha3-384 hash object; optionally initialized with a string");
@@ -1133,8 +1126,7 @@ exit:
 #if defined(PY_OPENSSL_HAS_SHA3)
 
 PyDoc_STRVAR(_hashlib_openssl_sha3_512__doc__,
-"openssl_sha3_512($module, /, data=b\'\', *, usedforsecurity=True,\n"
-"                 string=None)\n"
+"openssl_sha3_512($module, /, data=b\'\', *, usedforsecurity=True)\n"
 "--\n"
 "\n"
 "Returns a sha3-512 hash object; optionally initialized with a string");
@@ -1223,8 +1215,7 @@ exit:
 #if defined(PY_OPENSSL_HAS_SHAKE)
 
 PyDoc_STRVAR(_hashlib_openssl_shake_128__doc__,
-"openssl_shake_128($module, /, data=b\'\', *, usedforsecurity=True,\n"
-"                  string=None)\n"
+"openssl_shake_128($module, /, data=b\'\', *, usedforsecurity=True)\n"
 "--\n"
 "\n"
 "Returns a shake-128 variable hash object; optionally initialized with a string");
@@ -1313,8 +1304,7 @@ exit:
 #if defined(PY_OPENSSL_HAS_SHAKE)
 
 PyDoc_STRVAR(_hashlib_openssl_shake_256__doc__,
-"openssl_shake_256($module, /, data=b\'\', *, usedforsecurity=True,\n"
-"                  string=None)\n"
+"openssl_shake_256($module, /, data=b\'\', *, usedforsecurity=True)\n"
 "--\n"
 "\n"
 "Returns a shake-256 variable hash object; optionally initialized with a string");
@@ -1986,4 +1976,4 @@ exit:
 #ifndef _HASHLIB_OPENSSL_SHAKE_256_METHODDEF
     #define _HASHLIB_OPENSSL_SHAKE_256_METHODDEF
 #endif /* !defined(_HASHLIB_OPENSSL_SHAKE_256_METHODDEF) */
-/*[clinic end generated code: output=cf405e652a340bb2 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=678f7f3dbfde110f input=a9049054013a1b77]*/

@@ -257,6 +257,7 @@ static PyType_Spec sha1_type_spec = {
 /* The single module-level function: new() */
 
 /*[clinic input]
+@text_signature "($module, /, data=b'', *, usedforsecurity=True)"
 _sha1.sha1
 
     data: object(c_default="NULL") = b''
@@ -270,7 +271,7 @@ Return a new SHA1 hash object; optionally initialized with a string.
 static PyObject *
 _sha1_sha1_impl(PyObject *module, PyObject *data, int usedforsecurity,
                 PyObject *string_obj)
-/*[clinic end generated code: output=0d453775924f88a7 input=807f25264e0ac656]*/
+/*[clinic end generated code: output=0d453775924f88a7 input=c914f6827f065df8]*/
 {
     SHA1object *new;
     Py_buffer buf;

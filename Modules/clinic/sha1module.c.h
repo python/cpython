@@ -89,7 +89,7 @@ SHA1Type_update(PyObject *self, PyObject *obj)
 }
 
 PyDoc_STRVAR(_sha1_sha1__doc__,
-"sha1($module, /, data=b\'\', *, usedforsecurity=True, string=None)\n"
+"sha1($module, /, data=b\'\', *, usedforsecurity=True)\n"
 "--\n"
 "\n"
 "Return a new SHA1 hash object; optionally initialized with a string.");
@@ -172,4 +172,4 @@ skip_optional_kwonly:
 exit:
     return return_value;
 }
-/*[clinic end generated code: output=fd5a917404b68c4f input=a9049054013a1b77]*/
+/*[clinic end generated code: output=12f934c02d2edf31 input=a9049054013a1b77]*/
