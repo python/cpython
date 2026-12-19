@@ -4093,6 +4093,15 @@ class ContextFlags:
         self.assertNotEqual(d, c.flags)
         self.assertNotEqual(c.flags, d)
 
+        # gh-158063: if an object that is not a SignalDict,
+        # its data should not be read directly.
+        for d in (None, 0, {}, (), [], object(), '', 1.2):
+            with self.subTest(d=d):
+                for sd in (c.flags, c.traps):
+                    self.assertNotEqual(d, sd)
+                    self.assertNotEqual(sd, d)
+
+
     @requires_IEEE_754
     def test_float_operation(self):
         Decimal = self.decimal.Decimal
