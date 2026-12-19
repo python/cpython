@@ -239,9 +239,78 @@ should_audit(PyInterpreterState *interp)
     if (!interp) {
         return 0;
     }
-    return (interp->runtime->audit_hooks.head
+    return (_Py_atomic_load_ptr_acquire(&interp->runtime->audit_hooks.head)
             || interp->audit_hooks
             || PyDTrace_AUDIT_ENABLED());
+}
+
+
+static int
+call_c_audit_hooks(_PyRuntimeState *runtime, const char *event,
+                   PyObject *eventArgs)
+{
+    enum { STACK_HOOKS = 8 };
+    _Py_AuditHookEntry stack_entries[STACK_HOOKS];
+    _Py_AuditHookEntry *entries = stack_entries;
+    Py_ssize_t nentries = 0;
+    Py_ssize_t capacity = STACK_HOOKS;
+    int res = 0;
+
+    if (_Py_atomic_load_ptr_acquire(&runtime->audit_hooks.head) == NULL) {
+        return 0;
+    }
+
+    /* Copy the hooks while holding the mutex, then call them without it.
+       C hooks added during a callback only run for subsequent events. */
+    PyMutex_Lock(&runtime->audit_hooks.mutex);
+    _Py_AuditHookEntry *e =
+        _Py_atomic_load_ptr_acquire(&runtime->audit_hooks.head);
+    while (e != NULL) {
+        if (nentries == capacity) {
+            Py_ssize_t new_capacity = capacity * 2;
+            _Py_AuditHookEntry *new_entries;
+            if (entries == stack_entries) {
+                new_entries = PyMem_Malloc(
+                    new_capacity * sizeof(*new_entries));
+                if (new_entries != NULL) {
+                    memcpy(new_entries, stack_entries,
+                           nentries * sizeof(*new_entries));
+                }
+            }
+            else {
+                new_entries = PyMem_Realloc(
+                    entries, new_capacity * sizeof(*new_entries));
+            }
+            if (new_entries == NULL) {
+                PyMutex_Unlock(&runtime->audit_hooks.mutex);
+                if (entries != stack_entries) {
+                    PyMem_Free(entries);
+                }
+                PyErr_NoMemory();
+                return -1;
+            }
+            entries = new_entries;
+            capacity = new_capacity;
+        }
+        entries[nentries].hookCFunction = e->hookCFunction;
+        entries[nentries].userData = e->userData;
+        nentries++;
+        e = e->next;
+    }
+    PyMutex_Unlock(&runtime->audit_hooks.mutex);
+
+    for (Py_ssize_t i = 0; i < nentries; i++) {
+        if (entries[i].hookCFunction(event, eventArgs,
+                                     entries[i].userData) < 0) {
+            res = -1;
+            break;
+        }
+    }
+
+    if (entries != stack_entries) {
+        PyMem_Free(entries);
+    }
+    return res;
 }
 
 
@@ -293,15 +362,9 @@ sys_audit_tstate(PyThreadState *ts, const char *event,
         goto exit;
     }
 
-    /* Call global hooks
-     *
-     * We don't worry about any races on hooks getting added,
-     * since that would not leave is in an inconsistent state. */
-    _Py_AuditHookEntry *e = is->runtime->audit_hooks.head;
-    for (; e; e = e->next) {
-        if (e->hookCFunction(event, eventArgs, e->userData) < 0) {
-            goto exit;
-        }
+    /* Call global hooks */
+    if (call_c_audit_hooks(is->runtime, event, eventArgs) < 0) {
+        goto exit;
     }
 
     /* Dtrace USDT point */
@@ -440,12 +503,13 @@ _PySys_ClearAuditHooks(PyThreadState *ts)
     _PySys_Audit(ts, "cpython._PySys_ClearAuditHooks", NULL);
     _PyErr_Clear(ts);
 
-    /* We don't worry about the very unlikely race right here,
-     * since it's entirely benign.  Nothing else removes entries
-     * from the list and adding an entry right now would not cause
-     * any trouble. */
-    _Py_AuditHookEntry *e = runtime->audit_hooks.head, *n;
-    runtime->audit_hooks.head = NULL;
+    /* Detach under the mutex before freeing so concurrent readers never
+       traverse freed entries. */
+    _Py_AuditHookEntry *e, *n;
+    PyMutex_Lock(&runtime->audit_hooks.mutex);
+    e = _Py_atomic_load_ptr_acquire(&runtime->audit_hooks.head);
+    _Py_atomic_store_ptr_release(&runtime->audit_hooks.head, NULL);
+    PyMutex_Unlock(&runtime->audit_hooks.mutex);
     while (e) {
         n = e->next;
         free(e);
@@ -457,11 +521,15 @@ static void
 add_audit_hook_entry_unlocked(_PyRuntimeState *runtime,
                               _Py_AuditHookEntry *entry)
 {
-    if (runtime->audit_hooks.head == NULL) {
-        runtime->audit_hooks.head = entry;
+    /* Called with the mutex held.  The head is accessed atomically because
+       should_audit() reads it without the lock. */
+    _Py_AuditHookEntry *head =
+        _Py_atomic_load_ptr_acquire(&runtime->audit_hooks.head);
+    if (head == NULL) {
+        _Py_atomic_store_ptr_release(&runtime->audit_hooks.head, entry);
     }
     else {
-        _Py_AuditHookEntry *last = runtime->audit_hooks.head;
+        _Py_AuditHookEntry *last = head;
         while (last->next) {
             last = last->next;
         }
@@ -475,6 +543,15 @@ PySys_AddAuditHook(Py_AuditHookFunction hook, void *userData)
     /* tstate can be NULL, so access directly _PyRuntime:
        PySys_AddAuditHook() can be called before Python is initialized. */
     _PyRuntimeState *runtime = &_PyRuntime;
+
+    /* Do not probe or append hooks once finalization has started: clearing
+       the list could race with the append or leak the new entry.  Return 0
+       rather than -1 since the hook is simply ignored, matching the
+       RuntimeError-blocked case below. */
+    if (_PyRuntimeState_GetFinalizing(runtime) != NULL) {
+        return 0;
+    }
+
     PyThreadState *tstate;
     if (_PyRuntimeState_GetInitialized(runtime)) {
         tstate = _PyThreadState_GET();

@@ -1,0 +1,5 @@
+Fix data races when ``PySys_AddAuditHook()`` is called concurrently with
+audit events, or when audit hooks are cleared during finalization. C audit
+hooks added while an event is being audited are only called for subsequent
+events.
+Patch by tonghuaroot.
