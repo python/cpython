@@ -411,6 +411,21 @@ class ProactorTests(WindowsEventsTestCase):
         self.assertTrue(fut.done())
         self.assertEqual(fut.result(), b'data')
 
+    def test_send_completed_immediately_is_not_cached(self):
+        proactor = self.loop._proactor
+        a, b = socket.socketpair()
+        self.addCleanup(a.close)
+        self.addCleanup(b.close)
+
+        proactor._register_with_iocp(a)
+        if a not in proactor._skip_on_success:
+            self.skipTest('a layered Winsock provider is installed')
+        cached = len(proactor._cache)
+        fut = proactor.send(a, b'data')
+        self.assertEqual(fut.result(), 4)
+        self.assertEqual(len(proactor._cache), cached)
+        self.assertEqual(b.recv(100), b'data')
+
 
 class ProactorPipeObjectSupportTests(unittest.TestCase):
 
