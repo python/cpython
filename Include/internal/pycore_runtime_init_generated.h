@@ -1924,6 +1924,7 @@ extern "C" {
     INIT_ID(locals), \
     INIT_ID(logoption), \
     INIT_ID(loop), \
+    INIT_ID(lower), \
     INIT_ID(manual_reset), \
     INIT_ID(mapping), \
     INIT_ID(markers), \
