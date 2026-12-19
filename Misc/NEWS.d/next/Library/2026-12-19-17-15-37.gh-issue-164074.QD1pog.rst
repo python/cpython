@@ -1,2 +1,0 @@
-:class:`asyncio.Timeout` no longer keeps its task alive after the context
-manager exits.
