@@ -1,0 +1,2 @@
+Fix a data race in the :term:`free-threaded build` when one thread calls
+:meth:`list.sort` while another thread iterates over the same list.
