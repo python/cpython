@@ -56,6 +56,7 @@ jobs:
         echo "Formulae to cache: $versions"
         prefix=$(brew --prefix)
         {
+          echo "formulae=$(echo "$missing" | tr '\n' ' ')"
           echo "key=brew-v1-${RUNNER_OS}-${RUNNER_ARCH}-${IMAGE_OS_VERSION}-$(echo "$versions" | shasum -a 256 | cut -d' ' -f1)"
           echo "paths<<EOF"
           for f in $missing; do
@@ -71,6 +72,14 @@ jobs:
       with:
         path: ${{ steps.brew-cache-key.outputs.paths }}
         key: ${{ steps.brew-cache-key.outputs.key }}
+    # "brew bundle" doesn't link restored formulae listed by an alias.
+    - name: Link restored Homebrew formulae
+      if: steps.brew-cache.outputs.cache-hit == 'true'
+      env:
+        FORMULAE: ${{ steps.brew-cache-key.outputs.formulae }}
+      run: |
+        # shellcheck disable=SC2086
+        brew link --overwrite $FORMULAE
     - name: Install Homebrew dependencies
       run: |
         brew bundle --no-upgrade --file=Misc/Brewfile
