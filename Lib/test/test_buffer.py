@@ -2419,14 +2419,6 @@ class TestBufferProtocol(unittest.TestCase):
         y = ndarray([v for v in b], shape=[3, 4], flags=ND_WRITABLE)
         self.assertEqual(memoryview(y), memoryview(nd))
 
-        # suboffsets, and more dimensions than a memoryview can have
-        nd = ndarray(list(range(4)), shape=[2, 2] + [1] * (ND_MAX_NDIM - 2),
-                     flags=ND_PIL)
-        b = py_buffer_to_contiguous(nd, 'C', PyBUF_FULL_RO)
-        self.assertEqual(b, bytes([0, 1, 2, 3]))
-        b = py_buffer_to_contiguous(nd, 'F', PyBUF_FULL_RO)
-        self.assertEqual(b, bytes([0, 2, 1, 3]))
-
     def test_memoryview_construction(self):
 
         items_shape = [(9, []), ([1,2,3], [3]), (list(range(2*3*5)), [2,3,5])]

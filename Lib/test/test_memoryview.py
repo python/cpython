@@ -1007,6 +1007,12 @@ class MultidimTest(unittest.TestCase):
         m3[...] = m3[::-1, ::-1, ::-1]
         self.assertEqual(m3.tolist(), expected3)
 
+        # The maximum number of dimensions
+        m = memoryview(bytearray(range(6))).cast('B', shape=[2] + [1] * 62 + [3])
+        expected = m[::-1].tolist()
+        m[:] = m[::-1]
+        self.assertEqual(m.tolist(), expected)
+
         # Self-assignment and disjoint 2-D sub-slices on the same buffer
         m = self.grid()
         m[:] = m
@@ -1022,6 +1028,7 @@ class MultidimTest(unittest.TestCase):
         m[:, 2:2] = m[:, 1:1]
         self.assertEqual(m.tolist(),
                          [[0, 1, 2, 3], [4, 5, 6, 7], [8, 9, 10, 11]])
+        self.assertRaises(ValueError, m.__setitem__, slice(0, 0), m[:, 0:0])
 
     def test_assign_overlapping_1d_subview(self):
         # 1-D sub-views of a multi-dimensional view
