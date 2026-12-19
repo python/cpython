@@ -319,15 +319,12 @@ and breadth first tree searches::
 ::
 
    def breadth_first_search(starting_node):
-       if is_goal(starting_node):
-           return starting_node
        unsearched = deque([starting_node])
        while unsearched:
            node = unsearched.popleft()
-           for m in gen_moves(node):
-               if is_goal(m):
-                   return m
-               unsearched.append(m)
+           if is_goal(node):
+               return node
+           unsearched.extend(gen_moves(node))
 
 In addition to alternative list implementations, the library also offers other
 tools such as the :mod:`bisect` module with functions for manipulating sorted
