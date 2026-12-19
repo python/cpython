@@ -77,7 +77,7 @@ underlying :class:`Popen` interface can be used directly.
    were captured.
 
    If *encoding* or *errors* are specified, or *text* is true,
-   file objects for stdin, stdout and stderr are opened in text mode using the
+   file objects for stdin, stdout and stderr pipes are opened in text mode using the
    specified *encoding* and *errors* or the :class:`io.TextIOWrapper` default.
    The *universal_newlines* argument is equivalent  to *text* and is provided
    for backwards compatibility. By default, file objects are opened in binary mode.
@@ -311,6 +311,10 @@ default values. The arguments that are most commonly needed are:
 
    If text mode is not used, *stdin*, *stdout* and *stderr* will be opened as
    binary streams. No encoding or line ending conversion is performed.
+
+   These options only affect the streams created for :data:`PIPE`.
+   An existing file object or file descriptor is used by the child process
+   directly, without any conversion.
 
    .. versionchanged:: 3.6
       Added the *encoding* and *errors* parameters.
