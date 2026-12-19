@@ -34,6 +34,106 @@ class LowLevelTests(TestBase):
             importlib.reload(channels)
             """));
 
+    def test_send_timeout_channel_closed_during_recv(self):
+        # See gh-162656: when the channel is closed while a receiver is
+        # still deserializing the item it popped, and the sender's timeout
+        # expires meanwhile, the sender must not free its (stack) waiting
+        # while the receiver may still release it.
+        import sys
+        import types
+        import _interpchannels as ch
+
+        DELAY = 0.5
+        TIMEOUT = 0.05
+
+        class Slow:
+            def __init__(self, delay, notify):
+                self.delay = delay
+                self.notify = notify
+
+            def __reduce__(self):
+                return (Slow, (self.delay, self.notify))
+
+        Slow.__module__ = '_test_gh162656_slow'
+        Slow.__qualname__ = 'Slow'
+        mod = types.ModuleType('_test_gh162656_slow')
+        mod.Slow = Slow
+        sys.modules['_test_gh162656_slow'] = mod
+        self.addCleanup(sys.modules.pop, '_test_gh162656_slow', None)
+
+        def close_channel(cid):
+            try:
+                ch.close(cid)
+            except ch.ChannelClosedError:
+                pass
+
+        # Warm up the pickle machinery in the main interpreter.
+        warm = ch.create()
+        self.addCleanup(close_channel, warm)
+        ch.send(warm, Slow(0, None), blocking=False)
+        ch.recv(warm)
+
+        data = ch.create()
+        self.addCleanup(close_channel, data)
+        notify = ch.create()
+        self.addCleanup(close_channel, notify)
+
+        interp = interpreters.create()
+
+        def close_interp():
+            try:
+                interp.close()
+            except Exception:
+                pass
+
+        self.addCleanup(close_interp)
+
+        receiver = dedent(f"""\
+            import sys, time, types
+            import _interpchannels as ch
+
+            mod = types.ModuleType('_test_gh162656_slow')
+            class Slow:
+                def __init__(self, delay, notify):
+                    if notify is not None:
+                        # The item has been popped, but not released yet.
+                        ch.send(notify, b'popped', blocking=False)
+                        time.sleep(delay)
+            mod.Slow = Slow
+            sys.modules['_test_gh162656_slow'] = mod
+
+            sentinel = object()
+            try:
+                while ch.recv({int(data)}, sentinel) is sentinel:
+                    time.sleep(0.00005)
+            except ch.ChannelClosedError:
+                pass
+            """)
+        threading.Thread(target=interp.exec, args=(receiver,),
+                         daemon=True).start()
+
+        def close_when_popped():
+            deadline = time.monotonic() + 10.0
+            while time.monotonic() < deadline:
+                try:
+                    popped = ch.get_count(notify) > 0
+                except ch.ChannelClosedError:
+                    return
+                if popped:
+                    close_channel(data)
+                    return
+                time.sleep(0.0002)
+
+        threading.Thread(target=close_when_popped, daemon=True).start()
+
+        try:
+            ch.send(data, Slow(DELAY, int(notify)), timeout=TIMEOUT)
+        except TimeoutError:
+            pass
+
+        # Give the receiver time to hit the stale pointer, if there is one.
+        time.sleep(DELAY + 0.25)
+
     @force_not_colorized
     def test_channel_id_types(self):
         # See https://github.com/python/cpython/issues/143376.
