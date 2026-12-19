@@ -1205,6 +1205,27 @@ class GCTests(unittest.TestCase):
         gc.collect()
         gc.unfreeze()
 
+    def test_collect_among_frozen_objects(self):
+        # Cycles allocated in the free slots of pages of frozen objects are
+        # collected, and objects reachable only from frozen objects are kept.
+        class Node:
+            pass
+        nodes = [Node() for _ in range(10_000)]
+        del nodes[::2]
+        kept = []
+        gc.freeze()
+        self.addCleanup(gc.unfreeze)
+        refs = []
+        for _ in range(1_000):
+            a, b = Node(), Node()
+            a.self, b.self = a, b
+            kept.append(a)
+            refs.append(weakref.ref(b))
+        del a, b
+        gc.collect()
+        self.assertTrue(all(r() is None for r in refs))
+        self.assertTrue(all(a.self is a for a in kept))
+
     def test_deferred_refcount_frozen(self):
         # Also from GH-126312: objects that use deferred reference counting
         # weren't ignored if they were frozen. Unfortunately, it's pretty
