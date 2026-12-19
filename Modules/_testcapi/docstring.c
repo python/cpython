@@ -200,7 +200,7 @@ _PyTestCapi_Init_Docstring(PyObject *mod)
     if (PyModule_AddType(mod, &DocStringUnrepresentableSignatureTest) < 0) {
         return -1;
     }
-    if (PyModule_AddObject(mod, "ONE", PyLong_FromLong(1)) < 0) {
+    if (PyModule_Add(mod, "ONE", PyLong_FromLong(1)) < 0) {
         return -1;
     }
     return 0;
