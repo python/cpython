@@ -1107,7 +1107,11 @@ class _Pickler:
 
         if not self.bin:
             for k, v in items:
-                save(k)
+                try:
+                    save(k)
+                except BaseException as exc:
+                    exc.add_note(f'when serializing {_T(obj)} key')
+                    raise
                 try:
                     save(v)
                 except BaseException as exc:
@@ -1120,7 +1124,11 @@ class _Pickler:
             if len(batch) != 1:
                 write(MARK)
                 for k, v in batch:
-                    save(k)
+                    try:
+                        save(k)
+                    except BaseException as exc:
+                        exc.add_note(f'when serializing {_T(obj)} key')
+                        raise
                     try:
                         save(v)
                     except BaseException as exc:
@@ -1129,7 +1137,11 @@ class _Pickler:
                 write(SETITEMS)
             else:
                 k, v = batch[0]
-                save(k)
+                try:
+                    save(k)
+                except BaseException as exc:
+                    exc.add_note(f'when serializing {_T(obj)} key')
+                    raise
                 try:
                     save(v)
                 except BaseException as exc:
