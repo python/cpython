@@ -65,6 +65,7 @@ raised for division by zero and mod by zero.
 #include "pycore_moduleobject.h"  // _PyModule_GetState()
 #include "pycore_object.h"        // _PyObject_LookupSpecial()
 #include "pycore_pymath.h"        // _PY_SHORT_FLOAT_REPR
+#include "pycore_scratch.h"       // _Py_SCRATCH_DECLARE()
 /* For DBL_EPSILON in _math.h */
 #include <float.h>
 /* For _Py_log1p with workarounds for buggy handling of zeros. */
@@ -2184,8 +2185,7 @@ math_dist_impl(PyObject *module, PyObject *p, PyObject *q)
     double x, px, qx, result;
     Py_ssize_t i, m, n;
     int found_nan = 0, p_allocated = 0, q_allocated = 0;
-    double diffs_on_stack[NUM_STACK_ELEMS];
-    double *diffs = diffs_on_stack;
+    _Py_SCRATCH_DECLARE(double, diffs, NUM_STACK_ELEMS);
 
     if (!PyTuple_Check(p)) {
         p = PySequence_Tuple(p);
@@ -2212,12 +2212,8 @@ math_dist_impl(PyObject *module, PyObject *p, PyObject *q)
                         "both points must have the same number of dimensions");
         goto error_exit;
     }
-    if (n > NUM_STACK_ELEMS) {
-        diffs = (double *) PyMem_Malloc(n * sizeof(double));
-        if (diffs == NULL) {
-            PyErr_NoMemory();
-            goto error_exit;
-        }
+    if (_Py_SCRATCH_ALLOC(diffs, n) == NULL) {
+        goto error_exit;
     }
     for (i=0 ; i<n ; i++) {
         item = PyTuple_GET_ITEM(p, i);
@@ -2232,9 +2228,7 @@ math_dist_impl(PyObject *module, PyObject *p, PyObject *q)
         }
     }
     result = vector_norm(n, diffs, max, found_nan);
-    if (diffs != diffs_on_stack) {
-        PyMem_Free(diffs);
-    }
+    _Py_SCRATCH_FREE(diffs);
     if (p_allocated) {
         Py_DECREF(p);
     }
@@ -2244,9 +2238,7 @@ math_dist_impl(PyObject *module, PyObject *p, PyObject *q)
     return PyFloat_FromDouble(result);
 
   error_exit:
-    if (diffs != diffs_on_stack) {
-        PyMem_Free(diffs);
-    }
+    _Py_SCRATCH_FREE(diffs);
     if (p_allocated) {
         Py_DECREF(p);
     }
@@ -2285,14 +2277,10 @@ math_hypot_impl(PyObject *module, PyObject * const *args,
     double max = 0.0;
     double x, result;
     int found_nan = 0;
-    double coord_on_stack[NUM_STACK_ELEMS];
-    double *coordinates = coord_on_stack;
+    _Py_SCRATCH_DECLARE(double, coordinates, NUM_STACK_ELEMS);
 
-    if (args_length > NUM_STACK_ELEMS) {
-        coordinates = (double *) PyMem_Malloc(args_length * sizeof(double));
-        if (coordinates == NULL) {
-            return PyErr_NoMemory();
-        }
+    if (_Py_SCRATCH_ALLOC(coordinates, args_length) == NULL) {
+        return NULL;
     }
     for (i = 0; i < args_length; i++) {
         item = args[i];
@@ -2305,15 +2293,11 @@ math_hypot_impl(PyObject *module, PyObject * const *args,
         }
     }
     result = vector_norm(args_length, coordinates, max, found_nan);
-    if (coordinates != coord_on_stack) {
-        PyMem_Free(coordinates);
-    }
+    _Py_SCRATCH_FREE(coordinates);
     return PyFloat_FromDouble(result);
 
   error_exit:
-    if (coordinates != coord_on_stack) {
-        PyMem_Free(coordinates);
-    }
+    _Py_SCRATCH_FREE(coordinates);
     return NULL;
 }
 
