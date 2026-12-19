@@ -76,6 +76,10 @@ outputs:
         then:
           - libcompiler-rt
 
+    run:
+      # With a free-threaded interpreter, pull free-threaded binary wheels from pypi
+      - python_abi ${{ version }}.* *_${{ abi_tag }}
+
     ignore_run_exports:
       from_package:
         - xorg-libx11
