@@ -1,0 +1,2 @@
+Fix ``python -m test --list-cases`` listing the name of a test module that
+fails to import.
