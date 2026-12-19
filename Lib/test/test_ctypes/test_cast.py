@@ -3,9 +3,36 @@ import unittest
 from ctypes import (Structure, Union, POINTER, cast, sizeof, addressof,
                     c_void_p, c_char_p, c_wchar_p,
                     c_byte, c_short, c_int)
+from test import support
 
 
 class Test(unittest.TestCase):
+    def test_cast_subobject_keeps_owner_alive(self):
+        # See gh-163187: casting a sub-object obtained from a structure or
+        # union must keep the owning object alive.  Otherwise the result
+        # points into memory that has already been freed.
+        class Outer(Structure):
+            _fields_ = [("arr", c_int * 64)]
+
+        class Uni(Union):
+            _fields_ = [("arr", c_int * 64), ("first", c_int)]
+
+        for owner_cls in Outer, Uni:
+            with self.subTest(owner=owner_cls.__name__):
+                owner = owner_cls()
+                owner.arr[0] = 123456
+                sub = owner.arr
+                ptr = cast(sub, POINTER(c_int))
+
+                # The cast result must keep something alive.
+                self.assertIsNotNone(ptr._objects)
+                del sub, owner
+                support.gc_collect()
+
+                # Reading through the pointer must give the value back,
+                # not freed memory.
+                self.assertEqual(ptr[0], 123456)
+
     def test_array2pointer(self):
         array = (c_int * 3)(42, 17, 2)
 
