@@ -1567,7 +1567,7 @@ is also available in the :mod:`!token` module documentation.
    enclosing_delimiter:   "("  | ")"  | "["  | "]"   | "{"   | "}"
    other_delimiter:       ","  | ":"  | "!"  | ";"   | "="   | "->"
    arithmetic_operator:   "+"  | "-"  | "**" | "*"   | "//"  | "/"   | "%"
-   other_op:              "."  | "@"
+   other_op:              "."  | "@"  | "??"
 
 .. note::
 
