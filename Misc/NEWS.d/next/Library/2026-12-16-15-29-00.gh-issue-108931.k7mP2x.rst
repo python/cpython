@@ -1,0 +1,2 @@
+Fix :meth:`http.cookiejar.CookieJar.extract_cookies` not clearing expired
+cookies stored without a leading dot in their domain.

@@ -1089,7 +1089,7 @@ parse_isoformat_time(const char *dtstr, size_t dtlen, int *hour, int *minute,
         *tzoffset = 0;
         *tzmicrosecond = 0;
 
-        if (*(tzinfo_pos + 1) != '\0') {
+        if (tzinfo_pos + 1 != p_end) {
             return -5;
         } else {
             return 1;
