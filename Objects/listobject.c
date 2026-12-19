@@ -2801,6 +2801,11 @@ merge_at(MergeState *ms, Py_ssize_t i)
     assert(i >= 0);
     assert(i == ms->n - 2 || i == ms->n - 3);
 
+    /* Let long sorts be interrupted (and report a QSBR quiescent state). */
+    if (PyErr_CheckSignals() < 0) {
+        return -1;
+    }
+
     ssa = ms->pending[i].base;
     na = ms->pending[i].len;
     ssb = ms->pending[i+1].base;
