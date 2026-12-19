@@ -109,25 +109,6 @@ _PyMem_mi_page_clear_qsbr(mi_page_t *page)
 #endif
 }
 
-// Check if an empty, newly reclaimed page is safe to free now.
-static bool
-_PyMem_mi_page_is_safe_to_free(mi_page_t *page)
-{
-    assert(mi_page_all_free(page));
-#ifdef Py_GIL_DISABLED
-    assert(page->qsbr_node.next == NULL);
-    if (page->use_qsbr && page->qsbr_goal != 0) {
-        _PyThreadStateImpl *tstate = (_PyThreadStateImpl *)_PyThreadState_GET();
-        if (tstate == NULL) {
-            return false;
-        }
-        return _Py_qbsr_goal_reached(tstate->qsbr, page->qsbr_goal);
-    }
-#endif
-    return true;
-
-}
-
 #ifdef Py_GIL_DISABLED
 
 // If we are deferring collection of more than this amount of memory for
@@ -154,12 +135,50 @@ should_advance_qsbr_for_page(struct _qsbr_thread_state *qsbr, mi_page_t *page)
     return false;
 }
 
+static void
+set_qsbr_goal_for_page(struct _qsbr_thread_state *qsbr, mi_page_t *page)
+{
+    if (should_advance_qsbr_for_page(qsbr, page)) {
+        page->qsbr_goal = _Py_qsbr_advance(qsbr->shared);
+    }
+    else {
+        page->qsbr_goal = _Py_qsbr_shared_next(qsbr->shared);
+    }
+}
+
 static _PyThreadStateImpl *
 tstate_from_heap(mi_heap_t *heap)
 {
     return _Py_CONTAINER_OF(heap->tld, _PyThreadStateImpl, mimalloc.tld);
 }
 #endif
+
+// Check if an empty, newly reclaimed page is safe to free now.
+static bool
+_PyMem_mi_page_is_safe_to_free(mi_page_t *page)
+{
+    assert(mi_page_all_free(page));
+#ifdef Py_GIL_DISABLED
+    assert(page->qsbr_node.next == NULL);
+    if (page->use_qsbr) {
+        _PyThreadStateImpl *tstate = (_PyThreadStateImpl *)_PyThreadState_GET();
+        if (tstate == NULL || tstate->qsbr == NULL) {
+            return false;
+        }
+        if (page->qsbr_goal == 0) {
+            // An exiting thread abandoned this page with live blocks, and
+            // cross-thread frees later emptied it. Assign a QSBR goal so
+            // concurrent lock-free readers finish before mimalloc clears and
+            // reuses this page.
+            set_qsbr_goal_for_page(tstate->qsbr, page);
+            return false;
+        }
+        return _Py_qbsr_goal_reached(tstate->qsbr, page->qsbr_goal);
+    }
+#endif
+    return true;
+
+}
 
 static bool
 _PyMem_mi_page_maybe_free(mi_page_t *page, mi_page_queue_t *pq, bool force)
@@ -186,12 +205,7 @@ _PyMem_mi_page_maybe_free(mi_page_t *page, mi_page_queue_t *pq, bool force)
         _PyMem_mi_page_clear_qsbr(page);
         page->retire_expire = 0;
 
-        if (should_advance_qsbr_for_page(qsbr, page)) {
-            page->qsbr_goal = _Py_qsbr_advance(qsbr->shared);
-        }
-        else {
-            page->qsbr_goal = _Py_qsbr_shared_next(qsbr->shared);
-        }
+        set_qsbr_goal_for_page(qsbr, page);
 
         // We may be freeing a page belonging to a different thread during a
         // stop-the-world event. Find the _PyThreadStateImpl for the page.
