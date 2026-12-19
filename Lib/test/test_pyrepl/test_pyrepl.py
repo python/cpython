@@ -1234,6 +1234,9 @@ class TestPyReplModuleCompleter(TestCase):
     @patch.dict(sys.modules,
                 {"importlib.resources": object()})  # don't propose to import it
     def test_completions(self):
+        # Simplify the name of the test modules folder for test strings
+        repl_tests = "test.test_pyrepl.data"
+
         cases = (
             ("import path\t\n", "import pathlib"),
             ("import importlib.\t\tres\t\n", "import importlib.resources"),
@@ -1262,7 +1265,20 @@ class TestPyReplModuleCompleter(TestCase):
             ("import importlib  .metadata.\t\n", "import importlib  .metadata.diagnose"),
             ("import importlib .metadata   .\t\n", "import importlib .metadata   .diagnose"),
             ("from importlib .resources .a\t\n", "from importlib .resources .abc"),
+
+            (f"from {repl_tests}.alphabet import a\t\n", f"from {repl_tests}.alphabet import abcd_abc_ab_a"),
+            (f"import {repl_tests}.s\t\n", f"import {repl_tests}.submod"),
+            (f"import {repl_tests}.submod.s\t\n", f"import {repl_tests}.submod.subsubmod"),
+            (f"import {repl_tests}.submod. s\t\n", f"import {repl_tests}.submod. subsubmod"),
+            (f"import {repl_tests}.submod .s\t\n", f"import {repl_tests}.submod .subsubmod"),
+            (f"import {repl_tests}.submod . s\t\n", f"import {repl_tests}.submod . subsubmod"),
         )
+        # Needs to be imported for 'from' test to work correctly
+        # and used to appease ruff.
+
+        import test.test_pyrepl.data.alphabet
+        _ = test.test_pyrepl.data.alphabet
+
         for code, expected in cases:
             with self.subTest(code=code):
                 events = code_to_events(code)
