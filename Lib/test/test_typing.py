@@ -3087,6 +3087,14 @@ class ProtocolTests(BaseTestCase):
         P.__init__(c, 1)
         self.assertEqual(c.x, 1)
 
+    def test_protocol_defining_init_cannot_be_instantiated(self):
+        class P(Protocol):
+            def __init__(self):
+                pass
+
+        with self.assertRaisesRegex(TypeError, 'Protocols cannot be instantiated'):
+            P()
+
     def test_concrete_class_inheriting_init_from_protocol(self):
         class P(Protocol):
             x: int
