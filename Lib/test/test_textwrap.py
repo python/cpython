@@ -436,6 +436,28 @@ What a mess!
         self.assertRaises(ValueError, wrap, text, 0)
         self.assertRaises(ValueError, wrap, text, -1)
 
+    def test_bad_indent_width(self):
+        # Ensure that len(indent) <= width is caught.
+        text = "Never gonna give you up."
+        with self.assertRaises(
+            ValueError, msg="initial_indent too large for max width"
+        ):
+            wrap(text, width=10, initial_indent=" " * 10)
+        with self.assertRaises(
+            ValueError, msg="subsequent_indent too large for max width"
+        ):
+            wrap(text, width=10, subsequent_indent=" " * 10)
+        # when both are too long, the error message is for the initial indent
+        with self.assertRaises(
+            ValueError, msg="initial_indent too large for max width"
+        ):
+            wrap(
+                text,
+                width=10,
+                initial_indent=" " * 10,
+                subsequent_indent=" " * 10,
+            )
+
     def test_no_split_at_umlaut(self):
         text = "Die Empf\xe4nger-Auswahl"
         self.check_wrap(text, 13, ["Die", "Empf\xe4nger-", "Auswahl"])
@@ -590,17 +612,6 @@ How *do* you spell that odd word, anyways?
         self.check_wrap(self.text, 50,
                         ['Did you say "supercalifragilisticexpialidocious?"',
                          'How *do* you spell that odd word, anyways?'])
-
-        # SF bug 797650.  Prevent an infinite loop by making sure that at
-        # least one character gets split off on every pass.
-        self.check_wrap('-'*10+'hello', 10,
-                        ['----------',
-                         '               h',
-                         '               e',
-                         '               l',
-                         '               l',
-                         '               o'],
-                        subsequent_indent = ' '*15)
 
         # bug 1146.  Prevent a long word to be wrongly wrapped when the
         # preceding word is exactly one character shorter than the width
