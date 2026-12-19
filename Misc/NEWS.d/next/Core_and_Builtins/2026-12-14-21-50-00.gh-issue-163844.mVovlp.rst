@@ -1,0 +1,2 @@
+Fix data corruption when assigning overlapping multi-dimensional
+:class:`memoryview` slices (such as ``m[1:] = m[:-1]`` or ``m[:] = m[::-1]``).
