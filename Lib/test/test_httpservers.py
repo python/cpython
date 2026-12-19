@@ -836,7 +836,7 @@ class SimpleHTTPServerTestCase(BaseTestCase):
 
     def test_get_null_byte(self):
         # A null byte in the path must give 404, not a dropped connection.
-        for path in ('/test%00', '/te%00st', '/test%00.txt'):
+        for path in ('/test%00', '/te%00st', '/test%00.txt', '/%ED%A0%80'):
             with self.subTest(path=path):
                 response = self.request(self.base_url + path)
                 self.check_status_and_reason(response, HTTPStatus.NOT_FOUND)
