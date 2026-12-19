@@ -67,6 +67,30 @@ class EditorWindowTest(unittest.TestCase):
         finally:
             e._close()
 
+    def test_paste_over_selection_undo(self):
+        # gh-163179: pasting over a selection should undo/redo in one step.
+        from idlelib.util import fix_x11_paste
+        fix_x11_paste(self.root)
+        e = Editor(root=self.root)
+        try:
+            self.root.update()
+            self.root.clipboard_clear()
+            self.root.clipboard_append('snack')
+            text = e.text
+            text.insert('1.0', 'foo bar')
+            e.undo.reset_undo()
+            text.tag_add('sel', '1.0', '1.3')
+            text.mark_set('insert', '1.3')
+            e.paste(None)
+            self.assertEqual(text.get('1.0', 'end-1c'), 'snack bar')
+            text.event_generate('<<undo>>')
+            self.assertEqual(text.get('1.0', 'end-1c'), 'foo bar')
+            text.event_generate('<<redo>>')
+            self.assertEqual(text.get('1.0', 'end-1c'), 'snack bar')
+        finally:
+            self.root.clipboard_clear()
+            e._close()
+
 
 class GetLineIndentTest(unittest.TestCase):
     def test_empty_lines(self):
