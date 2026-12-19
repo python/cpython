@@ -1,1 +1,2 @@
-Fix a buffer over-read when comparing :mod:`decimal` ``flags`` or``traps`` with other objects.
+Fix a buffer over-read when comparing :mod:`decimal` ``flags``
+or``traps`` with other objects.
