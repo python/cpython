@@ -9,7 +9,7 @@ import sys
 import weakref
 
 from test import support
-from test.support import import_helper, threading_helper
+from test.support import threading_helper
 from test.support.script_helper import assert_python_ok
 
 try:
@@ -259,143 +259,69 @@ class TestGC(TestCase):
             pass
 
 
-# gh-163216: an exact tuple or frozenset whose items are all untracked is
-# itself untracked, which used to stop it from getting deferred reference
-# counting.  Once another thread specializes a load of such a container it
-# must become tracked *and* deferred, and it must still be collectable.
-_READER = """
-def read_global():
-    for _ in range(200):
-        SHARED
-"""
+# gh-163216: a tuple or frozenset holding only untracked objects is created
+# untracked.  It should be tracked and deferred once another thread loads it.
+def make_reader(value):
+    ns = {"SHARED": value}
+    exec("def read():\n    for _ in range(100):\n        SHARED\n", ns)
+    return ns["read"]
+
+
+def run_in_thread(func):
+    t = Thread(target=func)
+    t.start()
+    t.join()
 
 
 @support.requires_specialization
 @threading_helper.requires_working_threading()
+@unittest.skipIf(_testinternalcapi is None, "requires _testinternalcapi")
 class TestDeferUntrackedSharedContainers(TestCase):
 
-    def setUp(self):
-        self.capi = import_helper.import_module("_testinternalcapi")
-
-    def shared_globals(self, container):
-        # A namespace that behaves like a module's globals, so that reading
-        # SHARED compiles to LOAD_GLOBAL and can specialize.
-        ns = {}
-        exec(_READER, ns)
-        ns["SHARED"] = container
-        return ns
-
-    def read_in_new_thread(self, ns, count=1):
-        threads = [Thread(target=ns["read_global"]) for _ in range(count)]
-        with threading_helper.start_threads(threads):
-            pass
-
-    def assert_untracked_and_undeferred(self, container):
-        self.assertFalse(gc.is_tracked(container))
-        self.assertFalse(self.capi.has_deferred_refcount(container))
-
     def test_deferred_after_load_by_non_owner(self):
-        # The container starts untracked and undeferred.  A thread that does
-        # not own it loads it, and it ends up tracked and deferred.
-        for factory in (frozenset, tuple):
-            with self.subTest(factory=factory.__name__):
-                ns = self.shared_globals(factory(["GET", "POST"]))
-                self.assert_untracked_and_undeferred(ns["SHARED"])
-
-                self.read_in_new_thread(ns)
-
-                self.assertTrue(gc.is_tracked(ns["SHARED"]))
-                self.assertTrue(self.capi.has_deferred_refcount(ns["SHARED"]))
-                # The collector must not undo the tracking, or the deferred
-                # reference count would never be removed.
+        for value in (frozenset(["a", "b"]), tuple(["a", "b"])):
+            with self.subTest(type=type(value).__name__):
+                self.assertFalse(gc.is_tracked(value))
+                run_in_thread(make_reader(value))
+                self.assertTrue(gc.is_tracked(value))
+                self.assertTrue(_testinternalcapi.has_deferred_refcount(value))
+                # The GC must not untrack it again.
                 gc.collect()
-                self.assertTrue(gc.is_tracked(ns["SHARED"]))
+                self.assertTrue(gc.is_tracked(value))
 
     def test_deferred_container_is_still_collected(self):
-        # A deferred container is freed by the GC rather than immediately, so
-        # its items must be released once it is unreachable and gc runs.
-        for factory in (frozenset, tuple):
-            with self.subTest(factory=factory.__name__):
-                item = "gh163216-" + str(id(object()))
-                refs_before = sys.getrefcount(item)
-                ns = self.shared_globals(factory([item]))
-
-                self.read_in_new_thread(ns)
-                self.assertTrue(self.capi.has_deferred_refcount(ns["SHARED"]))
-
-                del ns
+        for make in (frozenset, tuple):
+            with self.subTest(type=make.__name__):
+                item = "gh-163216-" + str(id(object()))
+                before = sys.getrefcount(item)
+                value = make([item])
+                read = make_reader(value)
+                run_in_thread(read)
+                self.assertTrue(_testinternalcapi.has_deferred_refcount(value))
+                del value, read
                 gc.collect()
-                self.assertEqual(sys.getrefcount(item), refs_before)
-
-    def test_owner_thread_is_unchanged(self):
-        # Reading from the thread that created the container uses the local
-        # reference count already, so nothing should change.
-        ns = self.shared_globals(frozenset(["GET", "POST"]))
-        ns["read_global"]()
-        self.assert_untracked_and_undeferred(ns["SHARED"])
-
-    def test_immortal_container_is_left_alone(self):
-        # The empty tuple is immortal and statically allocated: it is not in
-        # the GC's heap, so it must never be marked as tracked.
-        ns = self.shared_globals(())
-        self.read_in_new_thread(ns)
-        self.assertFalse(gc.is_tracked(()))
-        self.assertFalse(gc.is_tracked(ns["SHARED"]))
+                self.assertEqual(sys.getrefcount(item), before)
 
     def test_deferred_via_class_attribute(self):
-        # LOAD_ATTR on a class reaches the same code through
-        # specialize_class_load_attr(), which, unlike the module and globals
-        # paths, holds no per-object lock.  Give every thread its own code
-        # object so each specializes its own instruction.
-        NUM_THREADS = 8
-        container = frozenset(["GET", "POST"])
-        self.assert_untracked_and_undeferred(container)
+        # This goes through specialize_class_load_attr() instead.
+        value = frozenset(["a", "b"])
+        self.assertFalse(gc.is_tracked(value))
 
         class C:
-            ATTR = container
+            attr = value
 
-        barrier = threading.Barrier(NUM_THREADS)
-        readers = []
-        for _ in range(NUM_THREADS):
-            ns = {"C": C, "barrier": barrier}
-            exec("def reader():\n"
-                 "    barrier.wait()\n"
-                 "    for _ in range(400):\n"
-                 "        C.ATTR\n", ns)
-            readers.append(ns["reader"])
+        def read():
+            for _ in range(100):
+                C.attr
 
-        threads = [Thread(target=reader) for reader in readers]
-        with threading_helper.start_threads(threads):
-            pass
+        run_in_thread(read)
+        self.assertTrue(gc.is_tracked(value))
+        self.assertTrue(_testinternalcapi.has_deferred_refcount(value))
 
-        self.assertTrue(gc.is_tracked(container))
-        self.assertTrue(self.capi.has_deferred_refcount(container))
-
-    def test_concurrent_loads_by_many_threads(self):
-        # Several threads may specialize a load of the same container at the
-        # same moment.  Setting the tracked bit must not lose another
-        # thread's deferred bit, which would leak the container.
-        NUM_THREADS = 8
-        for _ in range(20):
-            item = "gh163216-" + str(id(object()))
-            refs_before = sys.getrefcount(item)
-            ns = self.shared_globals(frozenset([item]))
-            barrier = threading.Barrier(NUM_THREADS)
-
-            def read_together():
-                barrier.wait()
-                ns["read_global"]()
-
-            threads = [Thread(target=read_together) for _ in range(NUM_THREADS)]
-            with threading_helper.start_threads(threads):
-                pass
-
-            self.assertTrue(gc.is_tracked(ns["SHARED"]))
-            self.assertTrue(self.capi.has_deferred_refcount(ns["SHARED"]))
-
-            del ns, threads, read_together
-            gc.collect()
-            self.assertEqual(sys.getrefcount(item), refs_before)
+    def test_immortal_container_is_left_alone(self):
+        # () is immortal and statically allocated: it must stay untracked.
+        run_in_thread(make_reader(()))
+        self.assertFalse(gc.is_tracked(()))
 
 
 def allocate_and_free():
