@@ -2537,9 +2537,9 @@ with the :class:`Pool` class.
       :class:`~multiprocessing.pool.AsyncResult` object.
 
       If *callback* is specified then it should be a callable which accepts a
-      single argument.  When the result becomes ready *callback* is applied to
-      it, that is unless the call failed, in which case the *error_callback*
-      is applied instead.
+      single argument.  For a non-empty *iterable*, when all tasks succeed,
+      it is called once with the list of results.  The return value is
+      ignored.
 
       If *error_callback* is specified then it should be a callable which
       accepts a single argument.  If the target function fails, then
