@@ -465,6 +465,55 @@ class LongTests(unittest.TestCase):
             #   PyLong_AsNativeBytes(<-2147467259>, &hr, sizeof(HRESULT), -1)
             #   assert(hr == E_FAIL)
             (-2147467259, b'\x80\x00\x40\x05', 4),
+
+            # Small buffer (1..8 bytes) boundaries across 1-, 2-, 3-, and
+            # multi-digit integers (including truncation on overflow)
+            (2**30,             b'\x40\x00\x00\x00',                4),
+            (-(2**30),          b'\xc0\x00\x00\x00',                4),
+            (2**31 - 1,         b'\x7f\xff\xff\xff',                4),
+            (2**31,             b'\x80\x00\x00\x00',                5),
+            (-(2**31),          b'\x80\x00\x00\x00',                4),
+            (-(2**31) - 1,      b'\x7f\xff\xff\xff',                5),
+            (2**32 - 1,         b'\xff\xff\xff\xff',                5),
+            (2**32,             b'\x00\x00\x00\x00',                5),
+            ((1 << 32) + 1,     b'\x00\x00\x00\x01\x00\x00\x00\x01', 5),
+            (2**60,             b'\x10' + b'\x00' * 7,              8),
+            (-(2**60),          b'\xf0' + b'\x00' * 7,              8),
+            (2**63 - 1,         b'\x7f' + b'\xff' * 7,              8),
+            (-(2**63 - 1),      b'\x80' + b'\x00' * 6 + b'\x01',    8),
+            (-(2**63) - 1,      b'\x7f' + b'\xff' * 7,              9),
+            (2**64 - 1,         b'\xff' * 8,                        9),
+            (-(2**64 - 1),      b'\x00' * 7 + b'\x01',              9),
+            (2**64,             b'\x00' * 8,                        9),
+            (-(2**64),          b'\x00' * 8,                        9),
+            ((1 << 128) + 2,    b'\x00' * 7 + b'\x02',              17),
+            (-((1 << 128) + 2), b'\xff' * 7 + b'\xfe',              17),
+            (-(1 << 128),       b'\x00' * 8,                        17),
+            # Odd small buffer sizes (3, 5, 6, 7 bytes)
+            (0x0102030405,      b'\x03\x04\x05',                    5),
+            (-0x0102030405,     b'\xfe\xfd\xfc\xfb\xfb',            5),
+            (0x010203040506,    b'\x01\x02\x03\x04\x05\x06',        6),
+            (0x01020304050607,  b'\x01\x02\x03\x04\x05\x06\x07',    7),
+
+            # Generic path (n > 8): compact sign-extension and multi-byte boundaries
+            (0,                 b'\x00' * 9,                        SZ),
+            (42,                b'\x00' * 8 + b'\x2a',              SZ),
+            (-42,               b'\xff' * 8 + b'\xd6',              SZ),
+            (2**14 - 1,         b'\x00' * 14 + b'\x3f\xff',         SZ),
+            (-(2**14 - 1),      b'\xff' * 14 + b'\xc0\x01',         SZ),
+            (2**64,             b'\x01' + b'\x00' * 8,              9),
+            (-(2**64),          b'\xff' + b'\x00' * 8,              9),
+            (2**71 - 1,         b'\x7f' + b'\xff' * 8,              9),
+            (-(2**71),          b'\x80' + b'\x00' * 8,              9),
+            (2**71,             b'\x80' + b'\x00' * 8,              10),
+            (2**72 - 1,         b'\xff' * 9,                        10),
+            ((1 << 128) + 2,    b'\x00' * 8 + b'\x02',              17),
+            (-((1 << 128) + 2), b'\xff' * 8 + b'\xfe',              17),
+            (2**127 - 1,        b'\x7f' + b'\xff' * 15,             16),
+            (-(2**127),         b'\x80' + b'\x00' * 15,             16),
+            (2**127,            b'\x80' + b'\x00' * 15,             17),
+            (2**128 - 1,        b'\xff' * 16,                       17),
+            (-(2**128),         b'\x00' * 16,                       17),
         ]:
             with self.subTest(f"{v:X}-{len(expect_be)}bytes"):
                 n = len(expect_be)
@@ -487,9 +536,29 @@ class LongTests(unittest.TestCase):
             # We pass a 2 byte buffer so it just uses the whole thing
             (255,       b'\x00\xff',            2),
 
+            (2**31,     b'\x80\x00\x00\x00',    4),
+            (2**32 - 1, b'\xff\xff\xff\xff',    4),
+            (2**32,     b'\x00\x00\x00\x00',    5),
+            (-(2**31),  b'\x80\x00\x00\x00',    4),
+            (-(2**31) - 1, b'\x7f\xff\xff\xff', 5),
+
             (2**63,     b'\x80' + b'\x00' * 7,  8),
             # We pass a 9 byte buffer so it uses the whole thing
             (2**63,     b'\x00\x80' + b'\x00' * 7, 9),
+            (2**64 - 1, b'\xff' * 8,            8),
+            (2**64,     b'\x00' * 8,            9),
+            (-(2**63),  b'\x80' + b'\x00' * 7,  8),
+            (-(2**63) - 1, b'\x7f' + b'\xff' * 7, 9),
+
+            # Generic path (n > 8) unsigned edge cases
+            (2**71,     b'\x80' + b'\x00' * 8,  9),
+            (2**72 - 1, b'\xff' * 9,            9),
+            (2**72,     b'\x00' * 9,            10),
+            (-(2**71),  b'\x80' + b'\x00' * 8,  9),
+            (2**127,    b'\x80' + b'\x00' * 15, 16),
+            (2**128 - 1, b'\xff' * 16,          16),
+            (2**128,    b'\x00' * 16,           17),
+            (-(2**127), b'\x80' + b'\x00' * 15, 16),
 
             (2**256-1,  b'\xff' * 32,           32),
             # We pass a 33 byte buffer so it uses the whole thing
@@ -498,14 +567,56 @@ class LongTests(unittest.TestCase):
             with self.subTest(f"{v:X}-{len(expect_be)}bytes-unsigned"):
                 n = len(expect_be)
                 buffer = bytearray(b"\xa5"*n)
+                expect_le = expect_be[::-1]
                 self.assertEqual(expect_n, asnativebytes(v, buffer, n, 4),
                     f"PyLong_AsNativeBytes(v, buffer, {n}, <big|unsigned>)")
+                self.assertEqual(expect_be, buffer[:n], "<big|unsigned>")
                 self.assertEqual(expect_n, asnativebytes(v, buffer, n, 5),
                     f"PyLong_AsNativeBytes(v, buffer, {n}, <little|unsigned>)")
+                self.assertEqual(expect_le, buffer[:n], "<little|unsigned>")
+
+        # Generic path: n == 0 size queries for compact and non-compact values
+        empty = bytearray(0)
+        for v, expect_n in [
+            (0,             SZ),
+            (42,            SZ),
+            (-42,           SZ),
+            (2**30,         4),
+            (2**63,         9),
+            (-(2**63),      9),
+            (2**128,        17),
+            (Index(42),     SZ),
+            (Index(2**63),  9),
+        ]:
+            flags = (0 | 16) if isinstance(v, Index) else 0
+            self.assertEqual(expect_n, asnativebytes(v, empty, 0, flags))
 
         # Ensure Py_ASNATIVEBYTES_REJECT_NEGATIVE raises on negative value
-        with self.assertRaises(ValueError):
-            asnativebytes(-1, buffer, 0, 8)
+        for n in (0, 4, 8, 9, 16):
+            buf = bytearray(max(n, 1))
+            with self.assertRaises(ValueError):
+                asnativebytes(-1, buf, n, 8)
+            with self.assertRaises(ValueError):
+                asnativebytes(-(1 << 40), buf, n, 8)
+            with self.assertRaises(ValueError):
+                asnativebytes(-(1 << 80), buf, n, 8)
+            with self.assertRaises(ValueError):
+                asnativebytes(Index(-1), buf, n, 8 | 16)
+
+        # Ensure Py_ASNATIVEBYTES_ALLOW_INDEX works for small and generic sizes
+        for v, expect_be, expect_n in [
+            (42,             b'\x00\x00\x00\x2a',                  4),
+            (-(2**31),       b'\x80\x00\x00\x00',                  4),
+            ((1 << 62) + 11, b'\x40\x00\x00\x00\x00\x00\x00\x0b',  8),
+            (-(2**63),       b'\x80' + b'\x00' * 7,                8),
+            (42,             b'\x00' * 8 + b'\x2a',                SZ),
+            (-(2**71),       b'\x80' + b'\x00' * 8,                9),
+            ((1 << 128) + 2, b'\x00' * 15 + b'\x02',               17),
+        ]:
+            n = len(expect_be)
+            buf = bytearray(b"\xa5" * n)
+            self.assertEqual(expect_n, asnativebytes(Index(v), buf, n, 0 | 16))
+            self.assertEqual(expect_be, buf[:n])
 
         # Ensure omitting Py_ASNATIVEBYTES_ALLOW_INDEX raises on __index__ value
         with self.assertRaises(TypeError):
