@@ -1,6 +1,7 @@
 """Tests for futures.py."""
 
 import concurrent.futures
+import contextvars
 import gc
 import re
 import sys
@@ -936,6 +937,29 @@ class BaseFutureDoneCallbackTests():
 
         self.assertEqual(bag, [42, 17])
         self.assertEqual(f.result(), 'foo')
+
+    def test_callbacks_context_none_uses_current_context(self):
+        # context=None must behave like omitting context:
+        # the context is captured when the callback is added, not when it is run.
+        var = contextvars.ContextVar('var', default='unset')
+        bag = []
+        f = self._new_future()
+
+        def add_callbacks():
+            var.set('at-add-time')
+            f.add_done_callback(lambda fut: bag.append(var.get()),
+                                context=None)
+            f.add_done_callback(lambda fut: bag.append(var.get()))
+
+        def complete():
+            var.set('at-done-time')
+            f.set_result(None)
+
+        contextvars.copy_context().run(add_callbacks)
+        contextvars.copy_context().run(complete)
+        self.run_briefly()
+
+        self.assertEqual(bag, ['at-add-time', 'at-add-time'])
 
     def test_callbacks_invoked_on_set_exception(self):
         bag = []
