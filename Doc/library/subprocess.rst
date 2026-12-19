@@ -88,7 +88,7 @@ underlying :class:`Popen` interface can be used directly.
    directly to :class:`Popen`. This mapping can be str to str on any platform
    or bytes to bytes on POSIX platforms much like :data:`os.environ` or
    :data:`os.environb`.
-   In this case, it should provide all variables needed by the program;
+   It should provide all variables needed by the program;
    on Windows, many programs need
    :envvar:`!SystemRoot` and :envvar:`!SystemDrive`.
    To change only some variables, it is simpler to start
@@ -655,7 +655,7 @@ functions.
    behavior of inheriting the current process' environment. This mapping can be
    str to str on any platform or bytes to bytes on POSIX platforms much like
    :data:`os.environ` or :data:`os.environb`.
-   In this case, it should provide all variables needed by the program;
+   It should provide all variables needed by the program;
    on Windows, many programs need
    :envvar:`!SystemRoot` and :envvar:`!SystemDrive`.
    To change only some variables, it is simpler to start
