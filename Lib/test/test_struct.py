@@ -1044,7 +1044,8 @@ class StructTest(ComplexesAreIdenticalMixin, unittest.TestCase):
     def test_c_complex_unpack_warns_once_per_code(self):
         # Unpacking warns once for each 'F' or 'D' code, not once per value.
         for fmt, count in [('3F', 1), ('>3F', 1), ('3D', 1), ('<3D', 1),
-                           ('2D3F', 2)]:
+                           ('2D3F', 2),
+                           ('ZfZfF', 1), ('ZfFZf', 1), ('lFl', 1)]:
             with self.subTest(format=fmt):
                 with warnings.catch_warnings():
                     warnings.simplefilter('ignore', DeprecationWarning)
