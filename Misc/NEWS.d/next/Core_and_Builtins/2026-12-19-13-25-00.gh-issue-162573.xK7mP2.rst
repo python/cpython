@@ -1,0 +1,3 @@
+Fix imports in ``else`` and ``finally`` clauses of ``try`` statements
+incorrectly becoming lazy under ``__lazy_modules__`` or ``lazy_imports="all"``
+mode.
