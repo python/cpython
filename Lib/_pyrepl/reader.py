@@ -21,6 +21,7 @@
 
 import sys
 import _colorize
+lazy import unicodedata
 
 from contextlib import contextmanager
 from dataclasses import dataclass, field, fields, replace
@@ -659,6 +660,42 @@ class Reader:
         """
         prompt_content = build_prompt_content(prompt)
         return prompt_content.text, prompt_content.width
+
+    def boc(self, p: int | None = None) -> int:
+        """Return the 0-based index of the start of the grapheme cluster
+        preceding p most immediately.
+
+        For plain ASCII this is just p - 1.  For combining characters
+        (e.g. 'e' + U+0301 COMBINING ACUTE ACCENT) it skips the whole
+        cluster so that one Backspace/Left deletes the visual character.
+
+        p defaults to self.pos."""
+        if p is None:
+            p = self.pos
+        bow = self.bow(p)
+        if p <= bow:
+            return p
+        line = "".join(self.buffer[bow:p])
+        # Find the last grapheme cluster in the line up to p
+        *_, last = unicodedata.iter_graphemes(line)
+        return bow + last.start  # type: ignore[attr-defined, no-any-return]
+
+    def eoc(self, p: int | None = None) -> int:
+        """Return the 0-based index of the end of the grapheme cluster
+        starting at p most immediately.
+
+        For plain ASCII this is just p + 1.  For combining characters
+        it skips the whole cluster.
+
+        p defaults to self.pos."""
+        if p is None:
+            p = self.pos
+        eow = self.eow(p)
+        if p >= eow:
+            return p
+        tail = "".join(self.buffer[p:eow])
+        first = next(unicodedata.iter_graphemes(tail))
+        return p + first.end  # type: ignore[attr-defined, no-any-return]
 
     def bow(self, p: int | None = None) -> int:
         """Return the 0-based index of the word break preceding p most
