@@ -96,6 +96,15 @@ class FunctionCalls(unittest.TestCase):
         self.assertEqual(list(collections.OrderedDict(b=1, a=2, c=3)),
                          ['b', 'a', 'c'])
 
+    @cpython_only
+    def test_failed_call_ex_locals_refleak(self):
+        # gh-163172: a failing CALL_FUNCTION_EX on a function whose code is
+        # not CO_OPTIMIZED (its frame takes the globals as locals) must not
+        # leak a reference to that mapping.
+        func = types.FunctionType(compile("pass", "<test>", "exec"), {})
+        with self.assertRaisesRegex(TypeError, "keywords must be strings"):
+            func(**{1: 2})
+
     def test_frames_are_popped_after_failed_calls(self):
         # GH-93252: stuff blows up if we don't pop the new frame after
         # recovering from failed calls:
