@@ -1,0 +1,3 @@
+Raise :exc:`SyntaxError` when an :keyword:`import` statement binds a name
+before its :keyword:`global` or :keyword:`nonlocal` declaration in the same
+scope.
