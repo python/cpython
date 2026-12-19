@@ -1565,10 +1565,13 @@ Uuid_hash(PyObject *op)
     uuidobject *uuid = uuidobject_CAST(op);
     // UUIDs are very often used in dicts/sets, so it makes
     // sense to cache the computed hash (like we do for str).
-    if (uuid->cached_hash == -1) {
-        uuid->cached_hash = Py_HashBuffer(uuid->bytes, sizeof(uuid->bytes));
+    Py_hash_t hash = FT_ATOMIC_LOAD_SSIZE_RELAXED(uuid->cached_hash);
+
+    if (hash == -1) {
+        hash = Py_HashBuffer(uuid->bytes, sizeof(uuid->bytes));
+        FT_ATOMIC_STORE_SSIZE_RELAXED(uuid->cached_hash, hash);
     }
-    return uuid->cached_hash;
+    return hash;
 }
 
 
