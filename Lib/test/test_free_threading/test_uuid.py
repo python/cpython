@@ -64,8 +64,8 @@ class UUIDTests(unittest.TestCase):
             expected_results.append(hash(c_uuid.UUID(int=i)))
 
         def worker():
-            for id, expected_hash in zip(uuids, expected_results):
-                self.assertEqual(hash(id), expected_hash)
+            for uuid_obj, expected_hash in zip(uuids, expected_results):
+                self.assertEqual(hash(uuid_obj), expected_hash)
 
         run_concurrently(worker_func=worker, nthreads=NTHREADS)
 
