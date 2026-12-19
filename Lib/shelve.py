@@ -131,10 +131,10 @@ class Shelf(collections.abc.MutableMapping):
         return value
 
     def __setitem__(self, key, value):
-        if self.writeback:
-            self.cache[key] = value
         serialized_value = self.serializer(value, self._protocol)
         self.dict[key.encode(self.keyencoding)] = serialized_value
+        if self.writeback:
+            self.cache[key] = value
 
     def __delitem__(self, key):
         del self.dict[key.encode(self.keyencoding)]

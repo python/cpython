@@ -4,6 +4,7 @@ import dbm
 import shelve
 import pickle
 import os
+from types import MappingProxyType
 
 from test.support import import_helper, os_helper, subTests
 from collections.abc import MutableMapping
@@ -135,6 +136,22 @@ class TestCase(unittest.TestCase):
         # with all consequences
         s = shelve.Shelf(d, keyencoding='ascii')
         self.assertRaises(UnicodeEncodeError, s.__setitem__, key, [1])
+
+    def test_writeback_failed_pickle(self):
+        with shelve.Shelf({}, writeback=True) as s:
+            original = []
+            s['key'] = original
+            with self.assertRaises(TypeError):
+                s['key'] = memoryview(b'')
+            self.assertIs(s['key'], original)
+
+    def test_writeback_failed_store(self):
+        with shelve.Shelf(MappingProxyType({}), writeback=True) as s:
+            with self.assertRaises(TypeError):
+                s['key'] = 1
+            self.assertNotIn('key', s)
+            with self.assertRaises(KeyError):
+                s['key']
 
     def test_writeback_also_writes_immediately(self):
         # Issue 5754
