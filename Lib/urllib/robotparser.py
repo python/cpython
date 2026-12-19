@@ -103,14 +103,15 @@ class RobotFileParser:
         if not to_merge:
             return
         refs = self._merged_refs
-        entry_agents = set(entry.useragents)
         for old, agents in to_merge.items():
             if refs.get(old) == len(agents):
                 # No other agent shares this merged entry, so it can be
-                # extended in place instead of being copied again.
-                _merge_into(old, entry, entry_agents)
+                # extended in place for these agents instead of being
+                # copied again.
+                old.useragents = list(agents)
+                _merge_into(old, entry)
                 continue
-            new = merge_entries(old, entry, entry_agents)
+            new = merge_entries(old, entry, list(agents))
             for agent in agents:
                 self.groups[agent] = new
             refs[new] = len(agents)
@@ -384,19 +385,18 @@ def translate_pattern(path):
     parts[-1] = f'.*{parts[-1]}'
     return ''.join(parts)
 
-def merge_entries(e1, e2, e2_agents=None):
+def merge_entries(e1, e2, useragents):
+    """Return a new entry for useragents that merges e1 and e2."""
     entry = Entry()
-    entry.useragents = e1.useragents
+    entry.useragents = useragents
     entry.rulelines = e1.rulelines.copy()
     entry.delay = e1.delay
     entry.req_rate = e1.req_rate
-    _merge_into(entry, e2, e2_agents)
+    _merge_into(entry, e2)
     return entry
 
-def _merge_into(e1, e2, e2_agents=None):
-    if e2_agents is None:
-        e2_agents = set(e2.useragents)
-    e1.useragents = list(filter(e2_agents.__contains__, e1.useragents))
+def _merge_into(e1, e2):
+    """Merge the rules, crawl delay and request rate of e2 into e1."""
     e1.rulelines.extend(e2.rulelines)
     if e2.delay is not None:
         e1.delay = e2.delay
