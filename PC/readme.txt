@@ -12,7 +12,7 @@ distribution.
 Python requires library files such as string.py to be available in
 one or more library directories.  The search path of libraries is
 set up when Python starts.  To see the current Python library search
-path, start Python and enter "import sys" and "print sys.path".
+path, start Python and enter "import sys" and "print(sys.path)".
 
 All PC ports use this scheme to try to set up a module search path:
 
