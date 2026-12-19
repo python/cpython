@@ -1,0 +1,2 @@
+Fix a crash when constructing a :class:`bytearray` from a list that is
+modified concurrently in a free-threaded build.
