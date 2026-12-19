@@ -44,6 +44,7 @@ workflows:
     '.github/workflows/reusable-install.yml':
         - 'actions/checkout@v7.0.1'
     '.github/workflows/reusable-macos.yml':
+        - 'actions/cache@v6.1.0'
         - 'actions/checkout@v7.0.1'
     '.github/workflows/reusable-san.yml':
         - 'actions/cache@v6.1.0'

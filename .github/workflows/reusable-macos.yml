@@ -36,10 +36,61 @@ jobs:
         persist-credentials: false
     - name: Runner image version
       run: echo "IMAGE_OS_VERSION=${ImageOS}-${ImageVersion}" >> "$GITHUB_ENV"
+    # Homebrew no longer provides bottles for Intel macOS, so missing
+    # formulae may be built from source, which can take most of the job's
+    # time limit. Cache the formulae that are not preinstalled on the image.
+    - name: Compute Homebrew cache key
+      id: brew-cache-key
+      if: runner.arch == 'X64'
+      run: |
+        formulae=$(brew bundle list --formula --file=Misc/Brewfile)
+        # The Brewfile uses aliases (e.g. tcl-tk@9 for tcl-tk), so take
+        # the canonical names from "brew info".
+        deps=$(brew deps --union $formulae)
+        versions=$(brew info --json=v2 --formula $formulae $deps \
+          | jq -c '[.formulae[] | select(.installed == []) | {name, version: .versions.stable, revision}] | unique_by(.name)')
+        missing=$(echo "$versions" | jq -r '.[].name')
+        if [ -z "$missing" ]; then
+          echo "No Homebrew formulae to cache"
+          exit 0
+        fi
+        echo "Formulae to cache: $versions"
+        prefix=$(brew --prefix)
+        {
+          echo "formulae=$(echo "$missing" | tr '\n' ' ')"
+          echo "key=brew-v1-${RUNNER_OS}-${RUNNER_ARCH}-${IMAGE_OS_VERSION}-$(echo "$versions" | shasum -a 256 | cut -d' ' -f1)"
+          echo "paths<<EOF"
+          for f in $missing; do
+            echo "$prefix/Cellar/$f"
+            echo "$prefix/opt/$f"
+          done
+          echo "EOF"
+        } >> "$GITHUB_OUTPUT"
+    - name: Restore Homebrew cache
+      id: brew-cache
+      if: steps.brew-cache-key.outputs.key
+      uses: actions/cache/restore@v6.1.0
+      with:
+        path: ${{ steps.brew-cache-key.outputs.paths }}
+        key: ${{ steps.brew-cache-key.outputs.key }}
+    # "brew bundle" doesn't link restored formulae listed by an alias.
+    - name: Link restored Homebrew formulae
+      if: steps.brew-cache.outputs.cache-hit == 'true'
+      env:
+        FORMULAE: ${{ steps.brew-cache-key.outputs.formulae }}
+      run: |
+        brew link --overwrite $FORMULAE
     - name: Install Homebrew dependencies
       run: |
         brew bundle --no-upgrade --file=Misc/Brewfile
         brew install make
+    # Save right away, so the cache is kept even if the build or tests fail.
+    - name: Save Homebrew cache
+      if: steps.brew-cache-key.outputs.key && steps.brew-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6.1.0
+      with:
+        path: ${{ steps.brew-cache-key.outputs.paths }}
+        key: ${{ steps.brew-cache-key.outputs.key }}
     - name: Configure CPython
       run: |
         MACOSX_DEPLOYMENT_TARGET=10.15 \
