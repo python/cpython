@@ -42,7 +42,7 @@ def _task_get_stack(task, limit):
     elif hasattr(task._coro, 'ag_frame'):
         # case 3: async generators
         f = task._coro.ag_frame
-    elif not task.done() and hasattr(task._coro, 'aga_gen'):
+    elif getattr(task._coro, '_aga_active', False):
         # case 4: async generator's asend/athrow/aclose
         f = task._coro.aga_gen.ag_frame
     else:

@@ -365,11 +365,13 @@ class BaseTaskTests:
             agen = gen()
             await anext(agen)
             task = self.new_task(self.loop, getattr(agen, method)(*args))
+            before = task.get_stack()
             await asyncio.sleep(0)
             frame = agen.ag_frame
             stack = task.get_stack()
             await task
             try:
+                self.assertEqual(before, [])
                 self.assertEqual(stack, [frame])
                 self.assertEqual(task.get_stack(), [])
             finally:

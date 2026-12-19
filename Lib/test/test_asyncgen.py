@@ -413,6 +413,10 @@ class AsyncGenTest(unittest.TestCase):
             self.assertIs(athrow.aga_gen, g)
             with self.assertRaises(AttributeError):
                 asend.aga_gen = None
+            with self.assertRaises(AttributeError):
+                asend._aga_active = True
+            with self.assertRaises(AttributeError):
+                athrow._aga_active = True
         finally:
             asend.close()
             athrow.close()
