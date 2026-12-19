@@ -233,6 +233,9 @@ class PstatsCollector(Collector):
                 f"{nsamples_str}  {sample_pct_str}  {tottime}  {cum_pct_str}  {cumtime}  {func_name}"
             )
 
+        if not show_summary:
+            return
+
         # Print legend
         print(f"\n{ANSIColors.BOLD_BLUE}Legend:{ANSIColors.RESET}")
         print(
@@ -255,7 +258,7 @@ class PstatsCollector(Collector):
         )
 
         # Print summary of interesting functions if enabled
-        if show_summary and stats_list:
+        if stats_list:
             self._print_summary(stats_list, total_samples)
 
     @staticmethod
