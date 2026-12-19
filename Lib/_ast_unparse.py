@@ -1117,7 +1117,13 @@ class Unparser(NodeVisitor):
     def visit_MatchMapping(self, node):
         def write_key_pattern_pair(pair):
             k, p = pair
-            self.traverse(k)
+            if isinstance(k, Constant) and isinstance(k.value, complex):
+                # Parentheses are invalid around mapping pattern keys.
+                # Spell out both components so that -0.0 keeps its sign.
+                text = f"{k.value.real!r}{k.value.imag:+}j"
+                self.write(text.replace("inf", _INFSTR))
+            else:
+                self.traverse(k)
             self.write(": ")
             self.traverse(p)
 
