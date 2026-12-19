@@ -1,0 +1,2 @@
+Fix quadratic time in :func:`imaplib.ParseFlags` on responses with many
+unclosed ``FLAGS (`` lists. Patch by Bénédikt Tran.
