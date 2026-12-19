@@ -12,6 +12,7 @@ from asyncio.proactor_events import BaseProactorEventLoop
 from asyncio.proactor_events import _ProactorSocketTransport
 from asyncio.proactor_events import _ProactorWritePipeTransport
 from asyncio.proactor_events import _ProactorDuplexPipeTransport
+from asyncio.proactor_events import _ProactorReadPipeTransport
 from asyncio.proactor_events import _ProactorDatagramTransport
 from test.support import os_helper
 from test.test_asyncio import utils as test_utils
@@ -95,6 +96,15 @@ class ProactorSocketTransportTests(test_utils.TestCase):
         self.assertEqual(read(self.buffer_size), self.buffer_size * 2)
         self.assertEqual(read(self.buffer_size * 2), tr.max_size)
         self.assertEqual(read(1), self.buffer_size)
+
+        # A pipe read holds its buffer while the pipe is idle: don't grow it
+        pipe = _ProactorReadPipeTransport(self.loop, self.sock, self.protocol)
+        self.addCleanup(close_transport, pipe)
+        res = self.loop.create_future()
+        res.set_result(b'x' * self.buffer_size)
+        pipe._read_fut = res
+        pipe._loop_reading(res)
+        self.assertEqual(pipe._read_size, self.buffer_size)
 
     def test_loop_reading_data_gone(self):
         # The data was read elsewhere, for example through a dup() of the

@@ -326,7 +326,9 @@ class _ProactorReadPipeTransport(_ProactorBasePipeTransport,
                             return
                         if len(data) < self._read_size:
                             self._read_size = self._buffer_size
-                        else:
+                        elif self._wait_for_data:
+                            # Only grow reads that hold no buffer while
+                            # the peer is idle
                             self._read_size = min(len(data) * 2,
                                                   self.max_size)
                 else:
