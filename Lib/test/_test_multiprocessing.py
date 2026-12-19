@@ -3753,17 +3753,298 @@ class IteratorProxy(BaseProxy):
     def __next__(self):
         return self._callmethod('__next__')
 
+class TrackedObject:
+    instances = weakref.WeakSet()
+
+    def __init__(self):
+        self.instances.add(self)
+
+    def store(self, proxy):
+        self.proxy = proxy
+
+    def discard(self, proxy):
+        pass
+
+    def fetch(self):
+        return self.proxy
+
+    def live_count(self):
+        support.gc_collect()
+        return len(self.instances)
+
+
+class FrozenTrackedProxy(BaseProxy):
+    _exposed_ = ('store', 'discard', 'fetch', 'live_count')
+
+    def __init__(self, *args, **kwargs):
+        object.__setattr__(self, '_initializing', True)
+        try:
+            super().__init__(*args, **kwargs)
+        finally:
+            object.__setattr__(self, '_initializing', False)
+
+    def __setattr__(self, name, value):
+        if not object.__getattribute__(self, '_initializing'):
+            raise AttributeError(f'frozen proxy cannot set {name!r}')
+        object.__setattr__(self, name, value)
+
+    def store(self, proxy):
+        return self._callmethod('store', (proxy,))
+
+    def discard(self, proxy):
+        return self._callmethod('discard', (proxy,))
+
+    def fetch(self):
+        return self._callmethod('fetch')
+
+    def live_count(self):
+        return self._callmethod('live_count')
+
+
+class ForwardingTrackedProxy(BaseProxy):
+    _exposed_ = ('__setattr__', 'store', 'discard', 'fetch', 'live_count')
+
+    def __init__(self, *args, **kwargs):
+        object.__setattr__(self, '_ready', False)
+        super().__init__(*args, **kwargs)
+        object.__setattr__(self, '_ready', True)
+
+    def __setattr__(self, name, value):
+        if object.__getattribute__(self, '_ready'):
+            return self._callmethod('__setattr__', (name, value))
+        return object.__setattr__(self, name, value)
+
+    def store(self, proxy):
+        return self._callmethod('store', (proxy,))
+
+    def discard(self, proxy):
+        return self._callmethod('discard', (proxy,))
+
+    def fetch(self):
+        return self._callmethod('fetch')
+
+    def live_count(self):
+        return self._callmethod('live_count')
+
+
+def reentrant_factory_unpickle(proxy):
+    obj = TrackedObject()
+    obj.store(pickle.loads(pickle.dumps(proxy)))
+    return obj
+
+
+def reentrant_factory_pass_proxy(store_proxy, item_proxy):
+    store_proxy.store(item_proxy)
+    return TrackedObject()
+
+
+class MutexCheckFinalizer:
+    events = []
+
+    def __init__(self, tag):
+        self.tag = tag
+
+    def __del__(self):
+        server = getattr(multiprocessing.current_process(),
+                         '_manager_server', None)
+        if server is None:
+            return
+        acquired = threading.Event()
+
+        def worker():
+            if server.mutex.acquire(timeout=support.SHORT_TIMEOUT):
+                server.mutex.release()
+                acquired.set()
+
+        t = threading.Thread(target=worker, daemon=True)
+        t.start()
+        t.join(timeout=support.SHORT_TIMEOUT)
+        self.events.append((self.tag, acquired.is_set()))
+
+    def get_events(self):
+        support.gc_collect()
+        return list(self.events)
+
+
 class MyManager(BaseManager):
     pass
 
 MyManager.register('Foo', callable=FooBar)
 MyManager.register('Bar', callable=FooBar, exposed=('f', '_h'))
 MyManager.register('baz', callable=baz, proxytype=IteratorProxy)
+MyManager.register('TrackedObject', callable=TrackedObject)
+MyManager.register('FrozenTrackedObject', callable=TrackedObject,
+                   proxytype=FrozenTrackedProxy)
+MyManager.register('ForwardingTrackedObject', callable=TrackedObject,
+                   proxytype=ForwardingTrackedProxy)
+MyManager.register('reentrant_factory_unpickle',
+                   callable=reentrant_factory_unpickle)
+MyManager.register('reentrant_factory_pass_proxy',
+                   callable=reentrant_factory_pass_proxy)
+MyManager.register('MutexCheckFinalizer', callable=MutexCheckFinalizer)
 
 
 class _TestMyManager(BaseTestCase):
 
     ALLOWED_TYPES = ('manager',)
+
+    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
+    @support.skip_if_sanitizer('TSan: leaks threads', thread=True)
+    def test_nested_proxy_lifetime(self):
+        # gh-103136: count real objects in the server, not external proxies.
+        with MyManager(shutdown_timeout=SHUTDOWN_TIMEOUT) as manager:
+            first = manager.TrackedObject()
+            second = manager.TrackedObject()
+            # Merely passing a proxy to the server must not pin its object.
+            first.discard(manager.TrackedObject())
+            first.store(None)  # Release the server thread's last request.
+            support.gc_collect()
+            self.assertEqual(first.live_count(), 2)
+
+            item = manager.TrackedObject()
+            first.store(item)
+            second.store(item)
+            del item
+            support.gc_collect()
+
+            # The other local proxy must still be usable and exportable.
+            first.store(None)
+            self.assertEqual(first.live_count(), 3)
+            item = second.fetch()
+            second.store(None)
+            self.assertEqual(item.live_count(), 3)
+            del item
+            support.gc_collect()
+            self.assertEqual(first.live_count(), 2)
+
+            # A cycle through a local proxy must be collectable too.
+            second.store(second)
+            del second
+            support.gc_collect()
+            first.store(None)
+            self.assertEqual(first.live_count(), 1)
+
+    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
+    @support.skip_if_sanitizer('TSan: leaks threads', thread=True)
+    def test_nested_proxy_custom_setattr(self):
+        # gh-103136: RebuildProxy must bypass custom __setattr__ on subclasses.
+        with MyManager(shutdown_timeout=SHUTDOWN_TIMEOUT) as manager:
+            holder = manager.TrackedObject()
+            for factory_name in ('FrozenTrackedObject',
+                                 'ForwardingTrackedObject'):
+                item = getattr(manager, factory_name)()
+                holder.store(item)
+                del item
+                support.gc_collect()
+                self.assertEqual(holder.live_count(), 2)
+                exported = holder.fetch()
+                holder.store(None)
+                self.assertEqual(exported.live_count(), 2)
+                del exported
+                support.gc_collect()
+                holder.store(None)
+                self.assertEqual(holder.live_count(), 1)
+
+    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
+    @support.skip_if_sanitizer('TSan: leaks threads', thread=True)
+    def test_nested_proxy_factory_reentry(self):
+        # gh-103136: factories running under Server.create() must be able to
+        # rebuild proxies both on the same thread and on another server thread.
+        with MyManager(shutdown_timeout=SHUTDOWN_TIMEOUT) as manager:
+            holder = manager.TrackedObject()
+            item = manager.TrackedObject()
+
+            # Same-thread unpickling of a proxy inside a factory.
+            copied = manager.reentrant_factory_unpickle(item)
+            # Cross-thread call passing a proxy to another managed object.
+            created = manager.reentrant_factory_pass_proxy(holder, item)
+            del item
+            support.gc_collect()
+            self.assertEqual(holder.live_count(), 4)
+
+            exported = holder.fetch()
+            self.assertEqual(exported.live_count(), 4)
+            del exported
+            holder.store(None)
+            copied.store(None)
+            del copied, created
+            support.gc_collect()
+            holder.store(None)
+            self.assertEqual(holder.live_count(), 1)
+
+    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
+    @support.skip_if_sanitizer('TSan: leaks threads', thread=True)
+    def test_nested_proxy_finalizer_mutex(self):
+        # gh-103136: releasing a nested proxy in Server.decref must not hold
+        # server locks while finalizers run.
+        with MyManager(shutdown_timeout=SHUTDOWN_TIMEOUT) as manager:
+            observer = manager.MutexCheckFinalizer('observer')
+            outer = manager.TrackedObject()
+            inner = manager.MutexCheckFinalizer('nested')
+            outer.store(inner)
+            del inner
+            support.gc_collect()
+            self.assertEqual(observer.get_events(), [])
+
+            del outer
+            support.gc_collect()
+            self.assertEqual(observer.get_events(), [('nested', True)])
+
+    def test_local_proxy_incref_after_external_decref(self):
+        # gh-103136: incref after external decref succeeds while a local proxy
+        # survives, and fails with KeyError once the local proxy expires.
+        class Target:
+            def ping(self):
+                return 'ok'
+
+        class TargetProxy(BaseProxy):
+            _exposed_ = ('ping',)
+
+        registry = {'Target': (Target, ('ping',), None, TargetProxy)}
+        server = multiprocessing.managers.Server(
+            registry, None, b'local-proxy-test', 'pickle'
+        )
+        proc = multiprocessing.current_process()
+        old_server = getattr(proc, '_manager_server', None)
+        proc._manager_server = server
+        try:
+            # Surviving local proxy restores external tracking on incref.
+            ident, _ = server.create(None, 'Target')
+            weak_obj = weakref.ref(server.id_to_obj[ident][0])
+            token = multiprocessing.managers.Token(
+                'Target', server.address, ident
+            )
+            local_proxy = multiprocessing.managers.RebuildProxy(
+                TargetProxy, token, 'pickle', {}
+            )
+            server.decref(None, ident)
+            support.gc_collect()
+            self.assertNotIn(ident, server.id_to_refcount)
+            self.assertNotIn(ident, server.id_to_obj)
+            self.assertIsNotNone(weak_obj())
+
+            server.incref(None, ident)
+            self.assertEqual(server.id_to_refcount[ident], 1)
+            self.assertIs(server.id_to_obj[ident][0], weak_obj())
+
+            # Expiring the local proxy must release the referent and reject
+            # stale incref/decref with no intervening managed ID allocations.
+            server.decref(None, ident)
+            del local_proxy
+            support.gc_collect()
+            self.assertIsNone(weak_obj())
+            self.assertNotIn(ident, server.id_to_local_proxy_obj)
+            with self.assertRaises(KeyError):
+                server.incref(None, ident)
+            with self.assertRaises(KeyError):
+                server.decref(None, ident)
+        finally:
+            if old_server is None:
+                if hasattr(proc, '_manager_server'):
+                    delattr(proc, '_manager_server')
+            else:
+                proc._manager_server = old_server
+            server.listener.close()
 
     @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
     @support.skip_if_sanitizer('TSan: leaks threads', thread=True)
