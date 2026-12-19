@@ -5180,7 +5180,9 @@ copying.
    provided the right-hand side is a :term:`bytes-like object`
    whose shape and format match the selected sub-view.
    A one-dimensional sub-view accepts any matching bytes-like object,
-   while a multi-dimensional one needs an object of the same shape::
+   while a multi-dimensional one needs an object of the same shape.
+   A zero-dimensional sub-view (for example ``m[1, 2, ...]``) also accepts
+   a single value::
 
       >>> m = memoryview(bytearray(range(12))).cast('B', shape=[3, 4])
       >>> m[0] = b'ABCD'              # a one-dimensional row sub-view
@@ -5189,6 +5191,9 @@ copying.
       >>> m[1:3, 1:3] = memoryview(bytes([10, 11, 12, 13])).cast('B', shape=[2, 2])
       >>> m.tolist()
       [[65, 66, 67, 68], [4, 10, 11, 7], [8, 12, 13, 11]]
+      >>> m[1, 2, ...] = 99           # a zero-dimensional sub-view
+      >>> m.tolist()
+      [[65, 66, 67, 68], [4, 10, 99, 7], [8, 12, 13, 11]]
 
    One-dimensional memoryviews of :term:`hashable` (read-only) types with formats
    'B', 'b' or 'c' are also hashable. The hash is defined as
