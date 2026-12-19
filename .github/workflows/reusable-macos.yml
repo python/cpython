@@ -78,7 +78,6 @@ jobs:
       env:
         FORMULAE: ${{ steps.brew-cache-key.outputs.formulae }}
       run: |
-        # shellcheck disable=SC2086
         brew link --overwrite $FORMULAE
     - name: Install Homebrew dependencies
       run: |
