@@ -1638,6 +1638,11 @@ SSL sockets also have the following additional methods and attributes:
 
    The :class:`SSLContext` object this SSL socket is tied to.
 
+   A new context can be assigned to this attribute, typically from a
+   server's :attr:`SSLContext.sni_callback`.  Not all settings of the new
+   context take effect for the connection; see
+   :attr:`SSLContext.sni_callback`.
+
    .. versionadded:: 3.2
 
 .. attribute:: SSLSocket.outer_server_hostname
@@ -2142,6 +2147,34 @@ to speed up repeated connections from the same clients.
    :attr:`SSLSocket.context` attribute to a new object of type
    :class:`SSLContext` representing a certificate chain that matches the server
    name.
+
+   .. note::
+
+      Assigning a new context does not apply all of its settings to the
+      connection.  The certificate chain, the CA certificates used to verify
+      a client certificate, the TLS 1.2 and earlier ciphers set by
+      :meth:`~SSLContext.set_ciphers` and the ALPN protocols are taken from
+      the new context.  However, :attr:`~SSLContext.verify_mode`,
+      :attr:`~SSLContext.verify_flags`, :attr:`~SSLContext.minimum_version`,
+      :attr:`~SSLContext.maximum_version`, :attr:`~SSLContext.options` and
+      the TLS 1.3 ciphers set by :meth:`~SSLContext.set_ciphersuites` keep
+      the values of the original context for the rest of the handshake.
+      For example, setting :attr:`~SSLContext.verify_mode` to
+      :const:`CERT_REQUIRED` on the new context does not make the server
+      request or require a client certificate.  This follows from how
+      OpenSSL's ``SSL_set_SSL_CTX()`` function works; see the
+      `OpenSSL documentation
+      <https://docs.openssl.org/master/man3/SSL_CTX_set_tlsext_servername_callback/>`_.
+
+      To require client certificates for only some server names, set
+      :attr:`~SSLContext.verify_mode` to :const:`CERT_OPTIONAL` on the
+      original context, so that a certificate is requested and verified,
+      and to :const:`CERT_REQUIRED` on the new context, so that
+      :meth:`SSLSocket.getpeercert` reports it.  Once the handshake has
+      completed, close the connection if :meth:`SSLSocket.getpeercert`
+      shows that no certificate was provided.  Settings such as
+      :attr:`~SSLContext.verify_flags` and the protocol versions must be set
+      on the original context.
 
    If the callback assigns a new context to :attr:`SSLSocket.context`, any
    further ClientHello message on the same connection (for example after a
