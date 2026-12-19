@@ -1,0 +1,2 @@
+:func:`print` now groups its output into fewer ``write()`` calls when possible,
+reducing interleaving between threads. Patch by Inada Naoki.
