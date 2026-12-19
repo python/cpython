@@ -23,6 +23,7 @@ import queue
 import time
 import types
 import os
+import weakref
 from os import getpid
 
 from traceback import format_exc
@@ -140,6 +141,14 @@ def public_methods(obj):
 # Server which is run in a process controlled by a manager
 #
 
+class _LocalProxyRef:
+    """Weak-referenceable holder shared by local proxies for one object."""
+    __slots__ = ('entry', '__weakref__')
+
+    def __init__(self, entry):
+        self.entry = entry
+
+
 class Server(object):
     '''
     Server class which runs in a process controlled by a manager object
@@ -162,8 +171,20 @@ class Server(object):
 
         self.id_to_obj = {'0': (None, ())}
         self.id_to_refcount = {}
-        self.id_to_local_proxy_obj = {}
+        self.id_to_local_proxy_obj = weakref.WeakValueDictionary()
         self.mutex = threading.Lock()
+        self._local_proxy_lock = threading.Lock()
+
+    def _local_proxy_ref(self, ident):
+        # Synchronize local proxy registration independently of self.mutex so
+        # factories running under self.mutex in create() can re-enter on the
+        # same or another server thread without deadlocking.
+        with self._local_proxy_lock:
+            ref = self.id_to_local_proxy_obj.get(ident)
+            if ref is None:
+                ref = _LocalProxyRef(self.id_to_obj[ident])
+                self.id_to_local_proxy_obj[ident] = ref
+            return ref
 
     def serve_forever(self):
         '''
@@ -261,7 +282,7 @@ class Server(object):
                 except KeyError as ke:
                     try:
                         obj, exposed, gettypeid = \
-                            self.id_to_local_proxy_obj[ident]
+                            self.id_to_local_proxy_obj[ident].entry
                     except KeyError:
                         raise ke
 
@@ -428,45 +449,39 @@ class Server(object):
         with self.mutex:
             try:
                 self.id_to_refcount[ident] += 1
-            except KeyError as ke:
-                # If no external references exist but an internal (to the
-                # manager) still does and a new external reference is created
-                # from it, restore the manager's tracking of it from the
-                # previously stashed internal ref.
-                if ident in self.id_to_local_proxy_obj:
+            except KeyError:
+                # An object held only by local proxies is being exported again.
+                with self._local_proxy_lock:
+                    ref = self.id_to_local_proxy_obj.get(ident)
+                    if ref is None:
+                        raise
                     self.id_to_refcount[ident] = 1
-                    self.id_to_obj[ident] = \
-                        self.id_to_local_proxy_obj[ident]
-                    util.debug('Server re-enabled tracking & INCREF %r', ident)
-                else:
-                    raise ke
+                    self.id_to_obj[ident] = ref.entry
+                util.debug('Server re-enabled tracking & INCREF %r', ident)
 
     def decref(self, c, ident):
-        if ident not in self.id_to_refcount and \
-            ident in self.id_to_local_proxy_obj:
-            util.debug('Server DECREF skipping %r', ident)
-            return
-
         with self.mutex:
-            if self.id_to_refcount[ident] <= 0:
-                raise AssertionError(
-                    "Id {0!s} ({1!r}) has refcount {2:n}, not 1+".format(
-                        ident, self.id_to_obj[ident],
-                        self.id_to_refcount[ident]))
-            self.id_to_refcount[ident] -= 1
-            if self.id_to_refcount[ident] == 0:
+            with self._local_proxy_lock:
+                if (ident not in self.id_to_refcount and
+                        ident in self.id_to_local_proxy_obj):
+                    util.debug('Server DECREF skipping %r', ident)
+                    return
+                if self.id_to_refcount[ident] <= 0:
+                    raise AssertionError(
+                        "Id {0!s} ({1!r}) has refcount {2:n}, not 1+".format(
+                            ident, self.id_to_obj[ident],
+                            self.id_to_refcount[ident]))
+                self.id_to_refcount[ident] -= 1
+                if self.id_to_refcount[ident]:
+                    return
                 del self.id_to_refcount[ident]
+                # Remove both entries atomically with respect to incref
+                # and local proxy registration.
+                entry = self.id_to_obj.pop(ident)
 
-        if ident not in self.id_to_refcount:
-            # Two-step process in case the object turns out to contain other
-            # proxy objects (e.g. a managed list of managed lists).
-            # Otherwise, deleting self.id_to_obj[ident] would trigger the
-            # deleting of the stored value (another managed object) which would
-            # in turn attempt to acquire the mutex that is already held here.
-            self.id_to_obj[ident] = (None, (), None)  # thread-safe
-            util.debug('disposing of obj with id %r', ident)
-            with self.mutex:
-                del self.id_to_obj[ident]
+        # Releasing a nested proxy can itself run finalizers.
+        util.debug('disposing of obj with id %r', ident)
+        del entry
 
 
 #
@@ -946,17 +961,21 @@ def RebuildProxy(func, token, serializer, kwds):
     Function used for unpickling proxy objects.
     '''
     server = getattr(process.current_process(), '_manager_server', None)
+    local_ref = None
     if server and server.address == token.address:
         util.debug('Rebuild a proxy owned by manager, token=%r', token)
         kwds['manager_owned'] = True
-        if token.id not in server.id_to_local_proxy_obj:
-            server.id_to_local_proxy_obj[token.id] = \
-                server.id_to_obj[token.id]
+        local_ref = server._local_proxy_ref(token.id)
     incref = (
         kwds.pop('incref', True) and
         not getattr(process.current_process(), '_inheriting', False)
         )
-    return func(token, serializer, incref=incref, **kwds)
+    proxy = func(token, serializer, incref=incref, **kwds)
+    if local_ref is not None:
+        # Keep the referent alive only as long as a local proxy needs it.
+        # Bypass custom __setattr__ on proxy subclasses.
+        object.__setattr__(proxy, '_local_proxy_ref', local_ref)
+    return proxy
 
 #
 # Functions to create proxies and proxy types
