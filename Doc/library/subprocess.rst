@@ -583,6 +583,8 @@ functions.
    :term:`path-like <path-like object>` object.  On POSIX, the function
    looks for *executable* (or for the first item in *args*) relative to *cwd*
    if the executable path is a relative path.
+   With ``shell=False``, the ``PWD`` environment variable is not updated;
+   if the program needs it, set it in *env*.
 
    .. versionchanged:: 3.6
       *cwd* parameter accepts a :term:`path-like object` on POSIX.
