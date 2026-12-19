@@ -1,0 +1,5 @@
+Fix :func:`sys.settrace` and :mod:`sys.monitoring` reporting extra events
+when creating a :term:`generator expression` fails because :func:`iter`
+raises: the enclosing function no longer gets a second ``exception`` and
+``return`` event, and the generator expression no longer reports
+:monitoring-event:`RAISE` and :monitoring-event:`PY_UNWIND` events.
