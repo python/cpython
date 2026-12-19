@@ -340,11 +340,14 @@ class AddressHeader:
             kwds['parse_tree'] = address_list = cls.value_parser(value)
             groups = []
             for addr in address_list.addresses:
-                groups.append(Group(addr.display_name,
-                                    [Address(mb.display_name or '',
-                                             mb.local_part or '',
-                                             mb.domain or '')
-                                     for mb in addr.all_mailboxes]))
+                name = addr.display_name
+                if name is not None:
+                    name = utils._sanitize(name)
+                addresses = [Address(utils._sanitize(mb.display_name or ''),
+                                     utils._sanitize(mb.local_part or ''),
+                                     utils._sanitize(mb.domain or ''))
+                             for mb in addr.all_mailboxes]
+                groups.append(Group(name, addresses))
             defects = list(address_list.all_defects)
         else:
             # Assume it is Address/Group stuff
