@@ -987,6 +987,32 @@ class HandlerTests(TestCase):
                 else:
                     base.start_response('200 OK', [('x', c0)])
 
+    def testWriteNonBytes(self):
+        from test.support.script_helper import assert_python_ok
+
+        for bad in ("text", bytearray(b"bytes"), 123, None):
+            with self.subTest(bad=bad):
+                h = SimpleHandler(BytesIO(), BytesIO(), StringIO(), {})
+                h.start_response('200 OK', [])
+                with self.assertRaises(AssertionError):
+                    h.write(bad)
+                self.assertFalse(h.headers_sent)
+
+        code = (
+            "from io import BytesIO, StringIO\n"
+            "from wsgiref.handlers import SimpleHandler\n"
+            "h = SimpleHandler(BytesIO(), BytesIO(), StringIO(), {})\n"
+            "h.start_response('200 OK', [])\n"
+            "try:\n"
+            "    h.write('text')\n"
+            "except AssertionError:\n"
+            "    if h.headers_sent:\n"
+            "        raise SystemExit('headers_sent was True')\n"
+            "else:\n"
+            "    raise SystemExit('AssertionError not raised')\n"
+        )
+        assert_python_ok("-O", "-c", code)
+
 
 class TestModule(unittest.TestCase):
     def test_deprecated_module_attributes(self):
