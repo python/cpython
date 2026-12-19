@@ -1,0 +1,4 @@
+Fix a regression in :mod:`email` where an overlong ASCII value of the
+:mailheader:`Content-Type`, :mailheader:`Content-Disposition` or
+:mailheader:`Content-Transfer-Encoding` header, or an overlong header name,
+was folded into :rfc:`2047` encoded words, which are not allowed there.
