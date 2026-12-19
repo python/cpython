@@ -1066,25 +1066,22 @@ reader_parse_block_header(BinaryReader *reader, const ByteBuffer *section,
         stored_total += descriptor->stored_size;
     }
 
-    /* Each sample needs at least one byte of stream index and residual */
+    /* Each sample needs at least one byte of timestamp residual */
     if (header->sample_count >
-            header->columns[COLUMN_SAMPLE_STREAM_IDS].decoded_size ||
-        header->sample_count >
             header->columns[COLUMN_TIMESTAMP_RESIDUALS].decoded_size) {
-        return block_error("more samples than stored stream indices");
+        return block_error("more samples than stored timestamp residuals");
     }
     return 0;
 }
 
-/* A constant stream index or residual column that holds the same one-byte
- * varint for every sample is read from its stored byte, not expanded. */
+/* A constant residual column that holds the same one-byte varint for every
+ * sample is read from its stored byte, not expanded. */
 static int
 constant_varint_column(const DecodedBlock *block, unsigned column,
                        uint8_t value)
 {
     const ColumnDescriptor *descriptor = &block->header.columns[column];
-    return (column == COLUMN_SAMPLE_STREAM_IDS ||
-            column == COLUMN_TIMESTAMP_RESIDUALS) &&
+    return column == COLUMN_TIMESTAMP_RESIDUALS &&
            descriptor->encoding == COLUMN_CONSTANT &&
            descriptor->decoded_size == block->header.sample_count &&
            value < 0x80;
@@ -1166,6 +1163,20 @@ validate_block_columns(DecodedBlock *block)
         return block_error("stream count out of range");
     }
     block->stream_count = (uint32_t)stream_count;
+
+    const ByteBuffer *stream_ids =
+        &block->columns[COLUMN_SAMPLE_STREAM_IDS];
+    if (stream_ids->size != stream_id_column_size(block->header.sample_count,
+                                                  block->stream_count)) {
+        return block_error("stream index column has the wrong size");
+    }
+    unsigned stream_bits = stream_id_bit_width(block->stream_count);
+    unsigned stream_used_bits =
+        block->header.sample_count * stream_bits % CHAR_BIT;
+    if (stream_used_bits != 0 &&
+        stream_ids->data[stream_ids->size - 1] >> stream_used_bits) {
+        return block_error("stream index padding is not zero");
+    }
 
     size_t frame_ids_size = block->columns[COLUMN_FRAME_IDS].size;
     if (frame_ids_size % block->header.frame_width != 0) {
@@ -1250,6 +1261,19 @@ reader_parse_stream_table(BinaryReader *reader, const DecodedBlock *block)
     return 0;
 }
 
+static inline uint32_t
+read_stream_id(const uint8_t *data, uint32_t sample, unsigned width)
+{
+    size_t bit = (size_t)sample * width;
+    const uint8_t *bytes = data + bit / CHAR_BIT;
+    unsigned shift = (unsigned)(bit % CHAR_BIT);
+    uint32_t value = 0;
+    for (unsigned i = 0; i * CHAR_BIT < shift + width; i++) {
+        value |= (uint32_t)bytes[i] << (i * CHAR_BIT);
+    }
+    return (value >> shift) & ((1U << width) - 1);
+}
+
 static int
 decode_samples(BinaryReader *reader, DecodedBlock *block)
 {
@@ -1266,26 +1290,18 @@ decode_samples(BinaryReader *reader, DecodedBlock *block)
         &block->columns[COLUMN_SAMPLE_STREAM_IDS];
     const ByteBuffer *residual_column =
         &block->columns[COLUMN_TIMESTAMP_RESIDUALS];
-    int constant_stream_ids = constant_varint_column(
-        block, COLUMN_SAMPLE_STREAM_IDS, stream_id_column->data[0]);
     int constant_residuals = constant_varint_column(
         block, COLUMN_TIMESTAMP_RESIDUALS, residual_column->data[0]);
-    size_t stream_id_offset = 0;
     size_t residual_offset = 0;
     int64_t constant_residual = 0;
     if (constant_residuals) {
         constant_residual = decode_varint_i64(residual_column->data,
                                               &residual_offset, 1);
     }
+    unsigned stream_bits = stream_id_bit_width(block->stream_count);
     for (uint32_t sample = 0; sample < block->header.sample_count; sample++) {
-        uint64_t stream_id;
-        if (constant_stream_ids) {
-            stream_id = stream_id_column->data[0];
-        }
-        else if (block_read_varint(stream_id_column, &stream_id_offset,
-                                   &stream_id) < 0) {
-            return -1;
-        }
+        uint32_t stream_id = read_stream_id(stream_id_column->data, sample,
+                                            stream_bits);
         if (stream_id >= block->stream_count) {
             return block_error("sample refers to an unknown stream");
         }
@@ -1305,11 +1321,8 @@ decode_samples(BinaryReader *reader, DecodedBlock *block)
         stream->prev_timestamp +=
             reader->sample_interval_us + (uint64_t)residual;
 
-        stream_ids[sample] = (uint32_t)stream_id;
+        stream_ids[sample] = stream_id;
         timestamps[sample] = stream->prev_timestamp;
-    }
-    if (!constant_stream_ids && stream_id_offset != stream_id_column->size) {
-        return block_error("stream index column has trailing data");
     }
     if (residual_offset != residual_column->size) {
         return block_error("timestamp column has trailing data");
