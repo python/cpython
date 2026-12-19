@@ -947,7 +947,7 @@ class _SharedFile:
                         "Close the writing handle before trying to read.")
             self._file.seek(self._pos)
             data = self._file.read(n)
-            self._pos = self._file.tell()
+            self._pos += len(data)
             return data
 
     def close(self):
