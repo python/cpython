@@ -1,6 +1,7 @@
 """Tests for futures.py."""
 
 import concurrent.futures
+import contextvars
 import gc
 import re
 import sys
@@ -254,6 +255,14 @@ class BaseFutureTests:
         f = self._new_future(loop=self.loop)
         f.cancel('my message')
         f._cancel_message = 'my new message'
+        self.assertEqual(f._cancel_message, 'my new message')
+        f._cancel_message = None
+        self.assertIsNone(f._cancel_message)
+        f._cancel_message = 'my new message'
+        if not isinstance(f, futures._PyFuture):
+            # The C implementation does not support deletion.
+            with self.assertRaises(AttributeError):
+                del f._cancel_message
         self.assertEqual(f._cancel_message, 'my new message')
 
         # Also check that the value is used for cancel().
@@ -704,6 +713,10 @@ class BaseFutureTests:
             self.fail('StopIteration was expected')
         self.assertEqual(result, (1, 2))
 
+    def test_future_iter_fut(self):
+        fut = self._new_future(loop=self.loop)
+        self.assertIs(iter(fut).fi_future, fut)
+
     def test_future_iter_throw(self):
         fut = self._new_future(loop=self.loop)
         fi = iter(fut)
@@ -754,6 +767,24 @@ class BaseFutureTests:
         f = self._new_future(loop=self.loop)
         with self.assertRaises(RuntimeError, msg="is already initialized"):
             f.__init__(loop=self.loop)
+
+    def test_futureiter_send_after_throw_no_crash(self):
+        fut = self._new_future(loop=self.loop)
+        it = fut.__await__()
+        next(it)
+        with self.assertRaises(RuntimeError):
+            it.throw(RuntimeError)
+        with self.assertRaises(StopIteration):
+            it.send(None)
+
+    def test_futureiter_send_after_close_no_crash(self):
+        fut = self._new_future(loop=self.loop)
+        it = fut.__await__()
+        next(it)
+        it.close()
+        with self.assertRaises(StopIteration):
+            it.send(None)
+
 
 @unittest.skipUnless(hasattr(futures, '_CFuture'),
                      'requires the C _asyncio module')
@@ -906,6 +937,29 @@ class BaseFutureDoneCallbackTests():
 
         self.assertEqual(bag, [42, 17])
         self.assertEqual(f.result(), 'foo')
+
+    def test_callbacks_context_none_uses_current_context(self):
+        # context=None must behave like omitting context:
+        # the context is captured when the callback is added, not when it is run.
+        var = contextvars.ContextVar('var', default='unset')
+        bag = []
+        f = self._new_future()
+
+        def add_callbacks():
+            var.set('at-add-time')
+            f.add_done_callback(lambda fut: bag.append(var.get()),
+                                context=None)
+            f.add_done_callback(lambda fut: bag.append(var.get()))
+
+        def complete():
+            var.set('at-done-time')
+            f.set_result(None)
+
+        contextvars.copy_context().run(add_callbacks)
+        contextvars.copy_context().run(complete)
+        self.run_briefly()
+
+        self.assertEqual(bag, ['at-add-time', 'at-add-time'])
 
     def test_callbacks_invoked_on_set_exception(self):
         bag = []

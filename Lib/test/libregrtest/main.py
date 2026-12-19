@@ -15,6 +15,7 @@ from .cmdline import _parse_args, Namespace
 from .findtests import findtests, split_test_packages, list_cases, collect_cases
 from .logger import Logger
 from .pgo import setup_pgo_tests
+from .reporter import get_reporter
 from .result import TestResult
 from .results import TestResults, EXITCODE_INTERRUPTED
 from .runtests import RunTests, HuntRefleak
@@ -68,6 +69,7 @@ class Regrtest:
 
         # Logger
         self.logger = Logger(self.results, self.quiet, self.pgo)
+        self.reporter = get_reporter()
 
         # Actions
         self.want_header: bool = ns.header
@@ -86,6 +88,7 @@ class Regrtest:
 
         # Select tests
         self.match_tests: TestFilter = ns.match_tests
+        self.match_labels: TestFilter = ns.match_labels
         self.exclude: bool = ns.exclude
         self.fromfile: StrPath | None = ns.fromfile
         self.starting_test: TestName | None = ns.start
@@ -157,6 +160,7 @@ class Regrtest:
 
         # used by --slowest
         self.print_slowest: bool = ns.print_slow
+        self.peak_memory_usage: bool = ns.peak_memory_usage
 
         # used to display the progress bar "[ 3/100]"
         self.start_time = time.perf_counter()
@@ -208,9 +212,11 @@ class Regrtest:
 
         if self.tsan:
             setup_tsan_tests(self.cmdline_args)
+            self.want_header = True
 
         if self.tsan_parallel:
             setup_tsan_parallel_tests(self.cmdline_args)
+            self.want_header = True
 
         alltests = findtests(testdir=self.test_dir,
                              exclude=exclude_tests)
@@ -284,8 +290,10 @@ class Regrtest:
             forever=False,
             fail_fast=False,
             match_tests_dict=match_tests_dict,
-            output_on_failure=False)
+            output_on_failure=False,
+            final_run=True)
         self.logger.set_tests(runtests)
+        self.reporter.run_started(runtests)
 
         msg = f"Re-running {len(tests)} failed tests in verbose mode"
         if not self.single_process:
@@ -378,7 +386,9 @@ class Regrtest:
         print(f"== Tests result: {state} ==")
 
         self.results.display_result(runtests.tests,
-                                    self.quiet, self.print_slowest)
+                                    quiet=self.quiet,
+                                    print_slowest=self.print_slowest,
+                                    peak_memory_usage=self.peak_memory_usage)
 
     def run_test(
         self, test_name: TestName, runtests: RunTests, tracer: trace.Trace | None
@@ -395,6 +405,7 @@ class Regrtest:
             result = run_single_test(test_name, runtests)
 
         self.results.accumulate_result(result, runtests)
+        self.reporter.test_result(result)
 
         return result
 
@@ -453,13 +464,14 @@ class Regrtest:
 
     def get_state(self) -> str:
         state = self.results.get_state(self.fail_env_changed)
-        if self.first_state:
+        if self.first_state and self.first_state != state:
             state = f'{self.first_state} then {state}'
         return state
 
     def _run_tests_mp(self, runtests: RunTests, num_workers: int) -> None:
         from .run_workers import RunWorkers
-        RunWorkers(num_workers, runtests, self.logger, self.results).run()
+        RunWorkers(num_workers, runtests, self.logger, self.results,
+                   self.reporter).run()
 
     def finalize_tests(self, coverage: trace.CoverageResults | None) -> None:
         if self.next_single_filename:
@@ -470,8 +482,7 @@ class Regrtest:
                 os.unlink(self.next_single_filename)
 
         if coverage is not None:
-            # uses a new-in-Python 3.13 keyword argument that mypy doesn't know about yet:
-            coverage.write_results(show_missing=True, summary=True,  # type: ignore[call-arg]
+            coverage.write_results(show_missing=True, summary=True,
                                    coverdir=self.coverage_dir,
                                    ignore_missing_files=True)
 
@@ -480,6 +491,8 @@ class Regrtest:
 
         if self.junit_filename:
             self.results.write_junit(self.junit_filename)
+
+        self.reporter.summary(self.results, self.get_state())
 
     def display_summary(self) -> None:
         if self.first_runtests is None:
@@ -506,6 +519,7 @@ class Regrtest:
             fail_fast=self.fail_fast,
             fail_env_changed=self.fail_env_changed,
             match_tests=self.match_tests,
+            match_labels=self.match_labels,
             match_tests_dict=None,
             rerun=False,
             forever=self.forever,
@@ -518,6 +532,7 @@ class Regrtest:
             hunt_refleak=self.hunt_refleak,
             test_dir=self.test_dir,
             use_junit=(self.junit_filename is not None),
+            final_run=not self.want_rerun or bool(self.python_cmd),
             coverage=self.coverage,
             memory_limit=self.memory_limit,
             gc_threshold=self.gc_threshold,
@@ -528,6 +543,7 @@ class Regrtest:
             parallel_threads=self.parallel_threads,
             single_process_per_case=self.want_single_process_per_case,
             case_groups=None,
+            peak_memory_usage=self.peak_memory_usage,
         )
 
     def _run_tests(self, selected: TestTuple, tests: TestList | None) -> int:
@@ -539,10 +555,7 @@ class Regrtest:
         if self.num_workers < 0:
             # Use all CPUs + 2 extra worker processes for tests
             # that like to sleep
-            #
-            # os.process.cpu_count() is new in Python 3.13;
-            # mypy doesn't know about it yet
-            self.num_workers = (os.process_cpu_count() or 1) + 2  # type: ignore[attr-defined]
+            self.num_workers = (os.process_cpu_count() or 1) + 2
 
         # For a partial run, we do not need to clutter the output.
         if (self.want_header
@@ -572,6 +585,7 @@ class Regrtest:
             runtests = runtests.copy(tests=case_ids, case_groups=case_groups)
         self.first_runtests = runtests
         self.logger.set_tests(runtests)
+        self.reporter.run_started(runtests)
 
         if (runtests.hunt_refleak is not None) and (not self.num_workers):
             # gh-109739: WindowsLoadTracker thread interferes with refleak check
@@ -591,11 +605,12 @@ class Regrtest:
             coverage = self.results.get_coverage_results()
             self.display_result(runtests)
 
-            if self.want_rerun and self.results.need_rerun():
-                self.rerun_failed_tests(runtests)
+            if not self.results.worker_bug:
+                if self.want_rerun and self.results.need_rerun():
+                    self.rerun_failed_tests(runtests)
 
-            if self.want_bisect and self.results.need_rerun():
-                self.run_bisect(runtests)
+                if self.want_bisect and self.results.need_rerun():
+                    self.run_bisect(runtests)
         finally:
             if use_load_tracker:
                 self.logger.stop_load_tracker()
@@ -812,6 +827,7 @@ class Regrtest:
         elif self.want_list_cases:
             list_cases(selected,
                        match_tests=self.match_tests,
+                       match_labels=self.match_labels,
                        test_dir=self.test_dir)
         else:
             exitcode = self.run_tests(selected, tests)
