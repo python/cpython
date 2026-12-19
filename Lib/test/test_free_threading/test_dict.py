@@ -633,5 +633,49 @@ class TestDict(TestCase):
 
         threading_helper.run_concurrently([writer] + [reader] * 4)
 
+    def test_racing_contains_and_mutation(self):
+        # "key in d" doesn't take a reference to the value.  It must still
+        # find keys that stay in the dict while other keys are added and
+        # removed (resizing the table) and while their values are replaced
+        # and freed, for str-key, general and split tables.
+        class C:
+            pass
+
+        names = [f"k{i}" for i in range(8)]
+        tmp_names = [f"tmp{i}" for i in range(4)]
+        obj = C()
+        for name in names:
+            setattr(obj, name, object())
+        cases = [
+            ({name: object() for name in names}, names, "missing"),
+            ({i: object() for i in range(8)}, list(range(8)), -1),
+            (obj.__dict__, names, "missing"),
+        ]
+        done = Event()
+
+        def writer():
+            try:
+                for _ in range(2000):
+                    for d, keys, _ in cases:
+                        for key in keys:
+                            d[key] = object()
+                        # Deleted entries are not reused, so this
+                        # periodically resizes the combined tables.
+                        for tmp in tmp_names:
+                            d[tmp] = None
+                        for tmp in tmp_names:
+                            del d[tmp]
+            finally:
+                done.set()
+
+        def reader():
+            while not done.is_set():
+                for d, keys, absent in cases:
+                    for key in keys:
+                        self.assertIn(key, d)
+                    self.assertNotIn(absent, d)
+
+        threading_helper.run_concurrently([writer] + [reader] * 4)
+
 if __name__ == "__main__":
     unittest.main()

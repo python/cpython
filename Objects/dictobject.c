@@ -1522,7 +1522,7 @@ compare_unicode_generic_threadsafe(PyDictObject *mp, PyDictKeysObject *dk,
 }
 
 // Search non-Unicode key from Unicode table
-static Py_ssize_t
+static inline Py_ALWAYS_INLINE Py_ssize_t
 unicodekeys_lookup_generic_threadsafe(PyDictObject *mp, PyDictKeysObject* dk, PyObject *key, Py_hash_t hash)
 {
     return do_lookup(mp, dk, key, hash, compare_unicode_generic_threadsafe);
@@ -1595,19 +1595,30 @@ compare_generic_threadsafe(PyDictObject *mp, PyDictKeysObject *dk,
     return 0;
 }
 
-static Py_ssize_t
+static inline Py_ALWAYS_INLINE Py_ssize_t
 dictkeys_generic_lookup_threadsafe(PyDictObject *mp, PyDictKeysObject* dk, PyObject *key, Py_hash_t hash)
 {
     return do_lookup(mp, dk, key, hash, compare_generic_threadsafe);
 }
 
-Py_ssize_t
-_Py_dict_lookup_threadsafe(PyDictObject *mp, PyObject *key, Py_hash_t hash, PyObject **value_addr)
+typedef struct {
+    PyObject **slot;        // the value slot
+    void *table;            // the table holding the slot (keys object or values array)
+    void **table_ptr_addr;  // the dict's pointer to it: &mp->ma_keys or &mp->ma_values
+} dict_slot_t;
+
+// Find the slot holding key's value without locking the dict.  Returns the
+// entry index; when it is >= 0, *s says where the value is.  The caller reads
+// the slot, then checks with dict_slot_unchanged() that the slot still belongs
+// to the dict.  Returns DKIX_KEY_CHANGED if the lookup must be retried with
+// the dict locked.
+static inline Py_ALWAYS_INLINE Py_ssize_t
+dict_lookup_slot_threadsafe(PyDictObject *mp, PyObject *key, Py_hash_t hash,
+                            dict_slot_t *s)
 {
     PyDictKeysObject *dk;
     DictKeysKind kind;
     Py_ssize_t ix;
-    PyObject *value;
 
     ensure_shared_on_read(mp);
 
@@ -1621,69 +1632,69 @@ _Py_dict_lookup_threadsafe(PyDictObject *mp, PyObject *key, Py_hash_t hash, PyOb
         else {
             ix = unicodekeys_lookup_generic_threadsafe(mp, dk, key, hash);
         }
-        if (ix == DKIX_KEY_CHANGED) {
-            goto read_failed;
-        }
 
         if (ix >= 0) {
             if (kind == DICT_KEYS_SPLIT) {
                 PyDictValues *values = _Py_atomic_load_ptr(&mp->ma_values);
                 if (values == NULL)
-                    goto read_failed;
+                    return DKIX_KEY_CHANGED;
 
                 uint8_t capacity = _Py_atomic_load_uint8_relaxed(&values->capacity);
                 if (ix >= (Py_ssize_t)capacity)
-                    goto read_failed;
+                    return DKIX_KEY_CHANGED;
 
-                value = _Py_TryXGetRef(&values->values[ix]);
-                if (value == NULL)
-                    goto read_failed;
-
-                if (values != _Py_atomic_load_ptr(&mp->ma_values)) {
-                    Py_DECREF(value);
-                    goto read_failed;
-                }
+                s->slot = &values->values[ix];
+                s->table = values;
+                s->table_ptr_addr = (void **)&mp->ma_values;
             }
             else {
-                value = _Py_TryXGetRef(&DK_UNICODE_ENTRIES(dk)[ix].me_value);
-                if (value == NULL) {
-                    goto read_failed;
-                }
-
-                if (dk != _Py_atomic_load_ptr(&mp->ma_keys)) {
-                    Py_DECREF(value);
-                    goto read_failed;
-                }
+                s->slot = &DK_UNICODE_ENTRIES(dk)[ix].me_value;
+                s->table = dk;
+                s->table_ptr_addr = (void **)&mp->ma_keys;
             }
-        }
-        else {
-            value = NULL;
         }
     }
     else {
         ix = dictkeys_generic_lookup_threadsafe(mp, dk, key, hash);
-        if (ix == DKIX_KEY_CHANGED) {
-            goto read_failed;
-        }
         if (ix >= 0) {
-            value = _Py_TryXGetRef(&DK_ENTRIES(dk)[ix].me_value);
-            if (value == NULL)
-                goto read_failed;
-
-            if (dk != _Py_atomic_load_ptr(&mp->ma_keys)) {
-                Py_DECREF(value);
-                goto read_failed;
-            }
-        }
-        else {
-            value = NULL;
+            s->slot = &DK_ENTRIES(dk)[ix].me_value;
+            s->table = dk;
+            s->table_ptr_addr = (void **)&mp->ma_keys;
         }
     }
-
-    *value_addr = value;
     return ix;
+}
 
-read_failed:
+// After reading a slot found by dict_lookup_slot_threadsafe(): is the table
+// it was read from still the dict's?
+static inline int
+dict_slot_unchanged(const dict_slot_t *s)
+{
+    return _Py_atomic_load_ptr(s->table_ptr_addr) == s->table;
+}
+
+Py_ssize_t
+_Py_dict_lookup_threadsafe(PyDictObject *mp, PyObject *key, Py_hash_t hash, PyObject **value_addr)
+{
+    dict_slot_t s;
+    PyObject *value;
+
+    Py_ssize_t ix = dict_lookup_slot_threadsafe(mp, key, hash, &s);
+    if (ix >= 0) {
+        value = _Py_TryXGetRef(s.slot);
+        if (value != NULL) {
+            if (dict_slot_unchanged(&s)) {
+                *value_addr = value;
+                return ix;
+            }
+            Py_DECREF(value);
+        }
+    }
+    else if (ix != DKIX_KEY_CHANGED) {
+        *value_addr = NULL;
+        return ix;
+    }
+
     // In addition to the normal races of the dict being modified the _Py_TryXGetRef
     // can all fail if they don't yet have a shared ref count.  That can happen here
     // or in the *_lookup_* helper.  In that case we need to take the lock to avoid
@@ -1697,6 +1708,33 @@ read_failed:
     }
     Py_END_CRITICAL_SECTION();
     return ix;
+}
+
+static int
+dict_contains_threadsafe(PyDictObject *mp, PyObject *key, Py_hash_t hash)
+{
+    dict_slot_t s;
+    PyObject *value;
+
+    Py_ssize_t ix = dict_lookup_slot_threadsafe(mp, key, hash, &s);
+    if (ix >= 0) {
+        if (_Py_atomic_load_ptr(s.slot) != NULL && dict_slot_unchanged(&s)) {
+            return 1;
+        }
+    }
+    else if (ix != DKIX_KEY_CHANGED) {
+        return ix == DKIX_ERROR ? -1 : 0;
+    }
+
+    // When we can't trust the dict table from the lock-free attempt,
+    // we fall back to holding the dict under lock for a definitive answer.
+    Py_BEGIN_CRITICAL_SECTION(mp);
+    ix = _Py_dict_lookup(mp, key, hash, &value);
+    Py_END_CRITICAL_SECTION();
+    if (ix == DKIX_ERROR) {
+        return -1;
+    }
+    return (ix != DKIX_EMPTY && value != NULL);
 }
 
 static Py_ssize_t
@@ -5482,23 +5520,15 @@ int
 _PyDict_Contains_KnownHash(PyObject *op, PyObject *key, Py_hash_t hash)
 {
     PyDictObject *mp = _PyAnyDict_CAST(op);
-    PyObject *value;
-    Py_ssize_t ix;
-
 #ifdef Py_GIL_DISABLED
-    ix = _Py_dict_lookup_threadsafe(mp, key, hash, &value);
+    return dict_contains_threadsafe(mp, key, hash);
 #else
-    ix = _Py_dict_lookup(mp, key, hash, &value);
-#endif
+    PyObject *value;
+    Py_ssize_t ix = _Py_dict_lookup(mp, key, hash, &value);
     if (ix == DKIX_ERROR)
         return -1;
-    if (ix != DKIX_EMPTY && value != NULL) {
-#ifdef Py_GIL_DISABLED
-        Py_DECREF(value);
+    return (ix != DKIX_EMPTY && value != NULL);
 #endif
-        return 1;
-    }
-    return 0;
 }
 
 /* Hack to implement "key in dict" */
