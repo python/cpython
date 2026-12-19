@@ -17,6 +17,7 @@ import subprocess
 import sys
 import sysconfig
 import tempfile
+import types
 from test.support import (captured_stdout, captured_stderr,
                           skip_if_broken_multiprocessing_synchronize, verbose,
                           requires_subprocess, is_android, is_apple_mobile,
@@ -1038,6 +1039,105 @@ class BasicTest(BaseTest):
             _, err = self.run_with_capture(builder.create, env_dir)
             filepath_regex = r"'[A-Z]:\\\\(?:[^\\\\]+\\\\)*[^\\\\]+'"
             self.assertRegex(err, rf"Unable to symlink {filepath_regex} to {filepath_regex}")
+
+    @unittest.skipUnless(os.name == 'nt' and can_symlink(),
+                         'symlinks on Windows')
+    def test_symlinks_abi3t_compat(self):
+        """
+        gh-162791: Test that abi3t-compat DLLs are symlinked on Windows.
+        """
+        py_dir = os.path.join(self.env_dir, 'py')
+        abi3t_dir = os.path.join(py_dir, 'abi3t-compat')
+        os.makedirs(abi3t_dir)
+        for name in ('python.exe', 'pythonw.exe', 'python3.dll'):
+            open(os.path.join(py_dir, name), 'wb').close()
+        src_dll = os.path.join(abi3t_dir, 'python3t.dll')
+        open(src_dll, 'wb').close()
+        open(os.path.join(abi3t_dir, 'readme.txt'), 'wb').close()
+
+        venv_dir = os.path.join(self.env_dir, 'venv')
+        bin_path = os.path.join(venv_dir, self.bindir)
+        os.makedirs(bin_path)
+        context = types.SimpleNamespace(
+            env_dir=venv_dir,
+            bin_path=bin_path,
+            python_dir=py_dir,
+            env_exe=os.path.join(bin_path, 'python.exe'),
+        )
+
+        builder = venv.EnvBuilder(symlinks=True)
+        builder.setup_python(context)
+
+        dest_abi3t = os.path.join(bin_path, 'abi3t-compat')
+        dest_dll = os.path.join(dest_abi3t, 'python3t.dll')
+        self.assertTrue(os.path.isdir(dest_abi3t))
+        self.assertFalse(os.path.islink(dest_abi3t))
+        self.assertTrue(os.path.islink(dest_dll))
+        self.assertEqual(os.path.realpath(dest_dll), os.path.realpath(src_dll))
+        self.assertFalse(
+            os.path.exists(os.path.join(dest_abi3t, 'readme.txt'))
+        )
+
+        # When abi3t-compat is absent, setup_python should not create it.
+        rmtree(abi3t_dir)
+        venv_dir2 = os.path.join(self.env_dir, 'venv2')
+        bin_path2 = os.path.join(venv_dir2, self.bindir)
+        os.makedirs(bin_path2)
+        context2 = types.SimpleNamespace(
+            env_dir=venv_dir2,
+            bin_path=bin_path2,
+            python_dir=py_dir,
+            env_exe=os.path.join(bin_path2, 'python.exe'),
+        )
+        builder.setup_python(context2)
+        self.assertFalse(
+            os.path.exists(os.path.join(bin_path2, 'abi3t-compat'))
+        )
+
+    @unittest.skipUnless(os.name == 'nt' and can_symlink(),
+                         'symlinks on Windows')
+    def test_failed_symlink_abi3t_compat_cleanup(self):
+        """
+        gh-162791: Test cleanup of abi3t-compat directory on symlink failure.
+        """
+        py_dir = os.path.join(self.env_dir, 'py')
+        abi3t_dir = os.path.join(py_dir, 'abi3t-compat')
+        os.makedirs(abi3t_dir)
+        for name in ('python.exe', 'pythonw.exe', 'python3.dll'):
+            open(os.path.join(py_dir, name), 'wb').close()
+        for name in ('python3t.dll', 'python3t_d.dll'):
+            open(os.path.join(abi3t_dir, name), 'wb').close()
+
+        venv_dir = os.path.join(self.env_dir, 'venv')
+        bin_path = os.path.join(venv_dir, self.bindir)
+        os.makedirs(bin_path)
+        context = types.SimpleNamespace(
+            env_dir=venv_dir,
+            bin_path=bin_path,
+            python_dir=py_dir,
+            env_exe=os.path.join(bin_path, 'python.exe'),
+        )
+
+        abi3t_links = 0
+        real_symlink = os.symlink
+        def flaky_symlink(src, dst, *args, **kwargs):
+            nonlocal abi3t_links
+            if os.path.basename(os.path.dirname(dst)) == 'abi3t-compat':
+                abi3t_links += 1
+                if abi3t_links == 2:
+                    raise OSError('simulated symlink failure')
+            return real_symlink(src, dst, *args, **kwargs)
+
+        builder = venv.EnvBuilder(symlinks=True)
+        with patch('os.symlink', side_effect=flaky_symlink):
+            _, err = self.run_with_capture(builder.setup_python, context)
+
+        self.assertEqual(abi3t_links, 2)
+        self.assertIn('Unable to symlink', err)
+        self.assertFalse(
+            os.path.exists(os.path.join(bin_path, 'abi3t-compat'))
+        )
+        self.assertFalse(os.path.exists(os.path.join(bin_path, 'python3.dll')))
 
     @requireVenvCreate
     @unittest.skipIf(os.name == 'nt', 'not relevant on Windows')
