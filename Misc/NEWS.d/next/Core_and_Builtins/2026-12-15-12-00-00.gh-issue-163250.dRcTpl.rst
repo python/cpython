@@ -1,0 +1,2 @@
+Fix a memory leak of tuples using deferred reference counting in the
+:term:`free-threaded build`.
