@@ -69,6 +69,15 @@ class ImportModuleTests:
                 module = self.init.import_module(name, pkg_name)
                 self.assertEqual(module.__name__, name)
 
+    @support.cpython_only
+    def test_module_name_interned(self):
+        with (test_util.temp_module('pkg', pkg=True) as pkg_dir,
+              test_util.uncache('pkg.mod')):
+            name, _ = test_util.submodule('pkg', 'mod', pkg_dir)
+            self.assertFalse(sys._is_interned(name))
+            module = self.init.import_module(name)
+            self.assertTrue(sys._is_interned(module.__name__))
+
     def test_relative_import_wo_package(self):
         # Relative imports cannot happen without the 'package' argument being
         # set.
