@@ -45,8 +45,8 @@ jobs:
         formulae=$(brew bundle list --formula --file=Misc/Brewfile)
         # The Brewfile uses aliases (e.g. tcl-tk@9 for tcl-tk), so take
         # the canonical names from "brew info".
-        # shellcheck disable=SC2046,SC2086
-        versions=$(brew info --json=v2 --formula $formulae $(brew deps --union $formulae) \
+        deps=$(brew deps --union $formulae)
+        versions=$(brew info --json=v2 --formula $formulae $deps \
           | jq -c '[.formulae[] | select(.installed == []) | {name, version: .versions.stable, revision}] | unique_by(.name)')
         missing=$(echo "$versions" | jq -r '.[].name')
         if [ -z "$missing" ]; then
