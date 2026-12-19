@@ -3530,6 +3530,154 @@ def raise_with_context(exc):
 def unpickleable_result():
     return lambda: 42
 
+class _TestPoolTermination(BaseTestCase):
+    ALLOWED_TYPES = ('processes',)
+
+    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
+    def test_terminate_async_results(self):
+        callbacks = []
+        with self.Pool(1) as pool:
+            completed = pool.apply_async(sqr, (2,))
+            self.assertEqual(completed.get(support.SHORT_TIMEOUT), 4)
+
+            pending = pool.apply_async(
+                time.sleep, (support.LONG_TIMEOUT,),
+                callback=callbacks.append, error_callback=callbacks.append,
+            )
+            mapped = pool.map_async(
+                time.sleep, [support.LONG_TIMEOUT] * 2, chunksize=1,
+                callback=callbacks.append, error_callback=callbacks.append,
+            )
+            waiter_started = threading.Event()
+            waiter_outcome = pyqueue.SimpleQueue()
+            wait = pending.wait
+
+            def signal_and_wait(timeout):
+                waiter_started.set()
+                wait(timeout)
+
+            def get_pending():
+                try:
+                    waiter_outcome.put(pending.get(support.SHORT_TIMEOUT))
+                except Exception as exc:
+                    waiter_outcome.put(exc)
+
+            waiter = threading.Thread(target=get_pending)
+            with unittest.mock.patch.object(pending, 'wait', signal_and_wait):
+                with threading_helper.start_threads([waiter]):
+                    self.assertTrue(waiter_started.wait(support.SHORT_TIMEOUT))
+                    pool.terminate()
+
+        self.assertIsInstance(waiter_outcome.get_nowait(), RuntimeError)
+        for result in (pending, mapped):
+            with self.subTest(result=type(result)):
+                self.assertTrue(result.ready())
+                self.assertFalse(result.successful())
+                with self.assertRaisesRegex(RuntimeError, 'Pool has been terminated'):
+                    result.get(0)
+        self.assertEqual(completed.get(0), 4)
+        self.assertTrue(completed.successful())
+        self.assertEqual(callbacks, [])
+
+    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
+    def test_terminate_from_result_callback(self):
+        submitted = threading.Event()
+        with self.Pool(1) as pool:
+            def terminate(_):
+                if not submitted.wait(support.SHORT_TIMEOUT):
+                    raise AssertionError('The second job was not submitted')
+                pool.terminate()
+                with self.assertRaisesRegex(RuntimeError, 'Pool has been terminated'):
+                    pending.get(0.25)
+
+            completed = pool.apply_async(sqr, (2,), callback=terminate)
+            try:
+                pending = pool.apply_async(time.sleep, (support.LONG_TIMEOUT,))
+            finally:
+                submitted.set()
+            self.assertEqual(completed.get(support.SHORT_TIMEOUT), 4)
+        pool.join()
+        with self.assertRaisesRegex(RuntimeError, 'Pool has been terminated'):
+            pending.get(0)
+
+    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
+    def test_terminate_while_result_callback_waits(self):
+        started = threading.Event()
+        joining = threading.Event()
+
+        with self.Pool(1) as pool:
+            result_handler_join = pool._result_handler.join
+
+            def join_result_handler():
+                joining.set()
+                result_handler_join()
+
+            def callback(_):
+                started.set()
+                self.assertTrue(joining.wait(support.SHORT_TIMEOUT))
+                pool.terminate()
+                with self.assertRaisesRegex(RuntimeError, 'Pool has been terminated'):
+                    pending.get(0.5)
+
+            completed = pool.apply_async(sqr, (2,), callback=callback)
+            pending = pool.apply_async(time.sleep, (support.LONG_TIMEOUT,))
+            self.assertTrue(started.wait(support.SHORT_TIMEOUT))
+            with unittest.mock.patch.object(
+                pool._result_handler, 'join', join_result_handler
+            ):
+                pool.terminate()
+
+            self.assertEqual(completed.get(0), 4)
+            self.assertTrue(pending.ready())
+
+    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
+    def test_terminate_during_map_result_publication(self):
+        from multiprocessing.pool import MapResult
+
+        publishing = threading.Event()
+        joining = threading.Event()
+        set_result = MapResult._set
+
+        def publish_chunk(result, index, value):
+            publishing.set()
+            if not joining.wait(support.SHORT_TIMEOUT):
+                raise AssertionError('The terminator did not reach the join')
+            set_result(result, index, value)
+
+        with self.Pool(1) as pool:
+            result_handler_join = pool._result_handler.join
+
+            def join_result_handler():
+                try:
+                    self.assertFalse(mapped.ready())
+                finally:
+                    joining.set()
+                result_handler_join()
+
+            with unittest.mock.patch.object(MapResult, '_set', publish_chunk):
+                mapped = pool.map_async(
+                    time.sleep, [0, support.LONG_TIMEOUT], chunksize=1,
+                )
+                self.assertTrue(publishing.wait(support.SHORT_TIMEOUT))
+                with unittest.mock.patch.object(
+                    pool._result_handler, 'join', join_result_handler
+                ):
+                    pool.terminate()
+
+            with self.assertRaisesRegex(RuntimeError, 'Pool has been terminated'):
+                mapped.get(0)
+
+    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
+    def test_terminate_during_map_submission(self):
+        with self.Pool(1) as pool:
+            def inputs():
+                pool.terminate()
+                yield 2
+
+            with self.assertRaisesRegex(ValueError, 'Pool not running'):
+                pool.map_async(sqr, inputs())
+
+
 class _TestPoolCallbackErrors(BaseTestCase):
     ALLOWED_TYPES = ('processes', )
 
