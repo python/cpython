@@ -16,6 +16,7 @@
 #include "pycore_long.h"          // _PyLong_IsNonNegativeCompact()
 #include "pycore_moduleobject.h"
 #include "pycore_object.h"
+#include "pycore_object_deferred.h" // _PyObject_TrackAndEnableDeferredRefcount()
 #include "pycore_opcode_metadata.h" // _PyOpcode_Caches
 #include "pycore_uop_metadata.h"    // _PyOpcode_uop_name
 #include "pycore_uop_ids.h"       // MAX_UOP_ID
@@ -407,15 +408,13 @@ maybe_enable_deferred_ref_count(PyObject *op)
         // objects are untracked to save GC work.  Deferred reference counting
         // requires the object to be tracked, otherwise it is never freed.
         // Track such a container again so that loading it from several
-        // threads does not contend on its shared reference count.  Use an
-        // atomic OR: another thread may be setting _PyGC_BITS_DEFERRED in
-        // the same byte.
-        if (_Py_IsImmortal(op) ||
-            !(PyTuple_CheckExact(op) || PyFrozenSet_CheckExact(op)))
+        // threads does not contend on its shared reference count.
+        if (!_Py_IsImmortal(op) &&
+            (PyTuple_CheckExact(op) || PyFrozenSet_CheckExact(op)))
         {
-            return;
+            _PyObject_TrackAndEnableDeferredRefcount(op);
         }
-        _Py_atomic_or_uint8(&op->ob_gc_bits, _PyGC_BITS_TRACKED);
+        return;
     }
     // For module level variables that are heavily used from multiple
     // threads, deferred reference counting provides good scaling

@@ -2877,6 +2877,32 @@ PyUnstable_Object_EnableDeferredRefcount(PyObject *op)
 }
 
 int
+_PyObject_TrackAndEnableDeferredRefcount(PyObject *op)
+{
+#ifdef Py_GIL_DISABLED
+    assert(PyType_IS_GC(Py_TYPE(op)));
+    assert(!_Py_IsImmortal(op));
+    uint8_t bits = _Py_atomic_load_uint8(&op->ob_gc_bits);
+    do {
+        if ((bits & _PyGC_BITS_DEFERRED) != 0) {
+            // Another thread already enabled it.
+            return 0;
+        }
+        // On failure, bits is updated to the current value: retry, since
+        // another thread may have changed an unrelated bit.
+    } while (!_Py_atomic_compare_exchange_uint8(
+                 &op->ob_gc_bits, &bits,
+                 bits | _PyGC_BITS_TRACKED | _PyGC_BITS_DEFERRED));
+    // Only the thread whose CAS set _PyGC_BITS_DEFERRED gets here, so the
+    // deferred reference is added exactly once.
+    _Py_atomic_add_ssize(&op->ob_ref_shared, _Py_REF_SHARED(_Py_REF_DEFERRED, 0));
+    return 1;
+#else
+    return 0;
+#endif
+}
+
+int
 PyUnstable_Object_IsUniqueReferencedTemporary(PyObject *op)
 {
     if (!_PyObject_IsUniquelyReferenced(op)) {
