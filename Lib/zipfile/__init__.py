@@ -1392,6 +1392,28 @@ class _ZipWriteFile(io.BufferedIOBase):
         self._fileobj.write(data)
         return nbytes
 
+    def __exit__(self, type, value, traceback):
+        if type is None:
+            self.close()
+        else:
+            self._abort()
+
+    def _abort(self):
+        if self.closed:
+            return
+        try:
+            super().close()
+        finally:
+            try:
+                if self._zipfile._seekable:
+                    self._fileobj.seek(self._zinfo.header_offset)
+                    self._fileobj.truncate()
+                    self._zipfile.start_dir = self._zinfo.header_offset
+                else:
+                    self._zipfile.start_dir = self._fileobj.tell()
+            finally:
+                self._zipfile._writing = False
+
     def close(self):
         if self.closed:
             return

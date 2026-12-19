@@ -1417,6 +1417,24 @@ class AbstractWriterTests:
                 self.assertEqual(data.write(q), LENGTH)
             self.assertEqual(zip.getinfo('data').file_size, LENGTH)
 
+    def test_aborted_write(self):
+        # An exception while a member is open must not leave a partial
+        # member in the archive.
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, 'w', self.compression) as zipf:
+            zipf.writestr('file1', b'data1')
+            with self.assertRaises(OSError):
+                with zipf.open('file2', 'w') as f:
+                    f.write(b'partial')
+                    raise OSError(errno.EIO, 'Input/output error')
+            zipf.writestr('file3', b'data3')
+
+        with zipfile.ZipFile(buf) as zipf:
+            self.assertEqual(zipf.namelist(), ['file1', 'file3'])
+            self.assertEqual(zipf.read('file1'), b'data1')
+            self.assertEqual(zipf.read('file3'), b'data3')
+            self.assertIsNone(zipf.testzip())
+
     def test_zipwritefile_attrs(self):
         fname = "somefile.txt"
         with zipfile.ZipFile(TESTFN2, mode="w", compression=self.compression) as zipfp:
@@ -5496,6 +5514,26 @@ class UnseekableTests(unittest.TestCase):
                 with zipfile.ZipFile(f) as zipf:
                     self.assertEqual(zipf.read('ones'), b'111')
                     self.assertEqual(zipf.read('twos'), b'222')
+
+    def test_aborted_open_write(self):
+        for wrapper in (lambda f: f), Tellable, Unseekable:
+            with self.subTest(wrapper=wrapper):
+                f = io.BytesIO()
+                f.write(b'abc')
+                bf = io.BufferedWriter(f)
+                with zipfile.ZipFile(wrapper(bf), 'w', zipfile.ZIP_STORED) as zipf:
+                    zipf.writestr('ones', b'111')
+                    with self.assertRaises(RuntimeError):
+                        with zipf.open('aborted', 'w') as zopen:
+                            zopen.write(b'partial')
+                            raise RuntimeError
+                    zipf.writestr('twos', b'222')
+                self.assertEqual(f.getvalue()[:5], b'abcPK')
+                with zipfile.ZipFile(f) as zipf:
+                    self.assertEqual(zipf.namelist(), ['ones', 'twos'])
+                    self.assertEqual(zipf.read('ones'), b'111')
+                    self.assertEqual(zipf.read('twos'), b'222')
+                    self.assertIsNone(zipf.testzip())
 
 
 @requires_zlib()
