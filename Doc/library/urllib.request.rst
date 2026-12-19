@@ -1164,6 +1164,21 @@ HTTPDigestAuthHandler Objects
       The request body is now resent when it is a file-like object. Previously
       an empty body was sent.
 
+   After a challenge has been answered, the handler remembers it.  Later
+   requests to the same scheme, host and port, for a URL in the same
+   directory or below, are sent with ``Authorization`` up front, using the
+   last nonce and an incremented nonce count, instead of waiting for another
+   ``401`` response.  A new or stale nonce is picked up from the next
+   ``401`` response.  The information is kept per handler instance and is
+   never copied to a redirected request for another location.  Only the most
+   recently used challenges are kept; older ones are forgotten and cost one
+   extra round trip if they are needed again.
+
+   .. versionchanged:: next
+      Later requests are sent with ``Authorization`` up front.  A repeated
+      identical retry is now also detected when the credentials were added
+      by the handler, so a wrong password fails after one retry.
+
 
 .. _proxy-digest-auth-handler:
 
@@ -1182,6 +1197,14 @@ ProxyDigestAuthHandler Objects
    with the credentials for the proxy, and those credentials are sent only in
    the CONNECT request, never to the origin server.  If the origin server
    keeps answering 407, :exc:`~urllib.error.HTTPError` is raised.
+
+   After a challenge has been answered, later requests through the same
+   proxy are sent with ``Proxy-Authorization`` up front, also after a
+   redirect and for ``https`` URLs, where it goes in the CONNECT request.
+
+   .. versionchanged:: next
+      Later requests through the same proxy are sent with
+      ``Proxy-Authorization`` up front.
 
 
 .. _http-handler-objects:

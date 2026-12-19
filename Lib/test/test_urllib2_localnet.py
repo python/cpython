@@ -386,6 +386,19 @@ class ProxyAuthTests(unittest.TestCase):
             while result.read():
                 pass
 
+    def test_proxy_digest_session_reuse_single_use_nonce(self):
+        # gh-52000: the second request is sent with the first one's nonce.
+        # This server forgets a nonce once it has been used, so the request
+        # is answered with a fresh 407 and the handler recovers from it.
+        self.proxy_digest_handler.add_password(self.REALM, self.proxy_authority,
+                                               self.USER, self.PASSWD)
+        self.digest_auth_handler.set_qop("auth")
+        for _ in range(3):
+            with self.opener.open(self.URL) as result:
+                while result.read():
+                    pass
+        self.assertEqual(len(self.proxy_digest_handler._sessions), 1)
+
     def test_proxy_qop_auth_int_works_or_throws_urlerror(self):
         self.proxy_digest_handler.add_password(self.REALM, self.proxy_authority,
                                                self.USER, self.PASSWD)
