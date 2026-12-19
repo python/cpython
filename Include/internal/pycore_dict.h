@@ -285,6 +285,30 @@ struct _dictvalues {
 #define DK_SIZE(dk)      (1<<DK_LOG_SIZE(dk))
 #endif
 
+#ifdef Py_GIL_DISABLED
+// dictkeys_get_index(), for LOAD_ATTR_WITH_HINT (gh-163832).
+static inline Py_ssize_t
+_PyDictKeys_GetIndex(PyDictKeysObject *dk, size_t i)
+{
+    int log2size = DK_LOG_SIZE(dk);
+    if (log2size < 8) {
+        return _Py_atomic_load_int8_relaxed(&((const int8_t *)dk->dk_indices)[i]);
+    }
+    if (log2size < 16) {
+        return _Py_atomic_load_int16_relaxed(&((const int16_t *)dk->dk_indices)[i]);
+    }
+#if SIZEOF_VOID_P > 4
+    if (log2size >= 32) {
+        return (Py_ssize_t)_Py_atomic_load_int64_relaxed(&((const int64_t *)dk->dk_indices)[i]);
+    }
+#endif
+    return _Py_atomic_load_int32_relaxed(&((const int32_t *)dk->dk_indices)[i]);
+}
+
+// Return the index slot of entry ix of the str key `key`.
+extern Py_ssize_t _PyDict_LookupSlot(PyDictObject *mp, PyObject *key, Py_ssize_t ix);
+#endif
+
 static inline void* _DK_ENTRIES(PyDictKeysObject *dk) {
     int8_t *indices = (int8_t*)(dk->dk_indices);
     size_t index = (size_t)1 << dk->dk_log2_index_bytes;

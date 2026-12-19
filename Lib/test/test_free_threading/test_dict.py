@@ -1,5 +1,6 @@
 import gc
 import time
+import types
 import unittest
 import weakref
 
@@ -632,6 +633,91 @@ class TestDict(TestCase):
                     pass
 
         threading_helper.run_concurrently([writer] + [reader] * 4)
+
+    def test_racing_popitem(self):
+        # gh-163832: a writer cycles the last entry between "a": 1 and
+        # "b": 2; no lock-free read path may return 2 for "a".
+        class C:
+            pass
+
+        def namespace(obj):
+            # Built like a module body: the race shows up far more often.
+            for i in range(1000):
+                setattr(obj, f"k{i}", None)
+            obj.a = 1
+            return obj
+
+        def instance():
+            obj = C()
+            obj.__dict__ = {}
+            return namespace(obj)
+
+        def general():
+            d = dict.fromkeys(range(1000))
+            d["a"] = 1
+            return d, lambda: [("a", d["a"])]
+
+        def unicode():
+            d = instance().__dict__
+            return d, lambda: [("a", d.get("a", 1))]
+
+        def load_attr_with_hint():
+            obj = instance()
+            return obj.__dict__, lambda: [("a", obj.a)]
+
+        def load_attr_module():
+            mod = namespace(types.ModuleType("mod"))
+            return mod.__dict__, lambda: [("a", mod.a)]
+
+        def load_global():
+            mod = types.ModuleType("mod")
+            exec("def read(): return [('a', a)]", mod.__dict__)
+            return namespace(mod).__dict__, mod.read
+
+        def load_global_builtin():
+            mod = namespace(types.ModuleType("mod"))
+            ns = {"__builtins__": mod.__dict__}
+            exec("def read(): return [('a', a)]", ns)
+            return mod.__dict__, ns["read"]
+
+        def items():
+            d = dict.fromkeys(range(4))
+            d["a"] = 1
+            # Not list(d.items()), which holds the lock.
+            return d, lambda: [(k, v) for k, v in d.items()]
+
+        expected = {"a": 1, "b": 2}
+        for case in (general, unicode, load_attr_with_hint, load_attr_module,
+                     load_global, load_global_builtin, items):
+            with self.subTest(case.__name__):
+                d, read = case()
+                done = Event()
+                wrong = []
+
+                def writer():
+                    for _ in range(30_000):
+                        if done.is_set():
+                            break
+                        d.popitem()
+                        d["b"] = 2
+                        d.popitem()
+                        d["a"] = 1
+                    done.set()
+
+                def reader():
+                    while not done.is_set():
+                        try:
+                            pairs = read()
+                        except (KeyError, AttributeError, NameError,
+                                RuntimeError):
+                            continue  # "a" is missing, or size changed
+                        for key, value in pairs:
+                            if value != expected.get(key, value):
+                                wrong.append((key, value))
+                                done.set()
+
+                threading_helper.run_concurrently([writer] + [reader] * 8)
+                self.assertEqual(wrong, [])
 
 if __name__ == "__main__":
     unittest.main()

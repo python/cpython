@@ -684,6 +684,12 @@ specialize_dict_access_hint(
         return 0;
     }
     Py_ssize_t index = _PyDict_LookupIndex(dict, name);
+#ifdef Py_GIL_DISABLED
+    // gh-163832: LOAD_ATTR_WITH_HINT caches the index slot.
+    if (hint_op == LOAD_ATTR_WITH_HINT && index >= 0) {
+        index = _PyDict_LookupSlot(dict, name, index);
+    }
+#endif
     if (index != (uint16_t)index) {
         SPECIALIZATION_FAIL(base_op,
                             index == DKIX_EMPTY ?
