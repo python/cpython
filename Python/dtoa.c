@@ -123,6 +123,7 @@
 
 #include "Python.h"
 #include "pycore_dtoa.h"          // _PY_SHORT_FLOAT_REPR
+#include "pycore_freelist.h"      // _Py_FREELIST_POP_MEM()
 #include "pycore_interp_structs.h"// struct Bigint
 #include "pycore_pystate.h"       // _PyInterpreterState_GET()
 #include <stdlib.h>               // exit()
@@ -408,6 +409,13 @@ Balloc(int k)
     Bigint *rv;
     unsigned int len;
 
+#ifndef Py_USING_MEMORY_DEBUGGER
+    if (k < Py_dtoa_bigints_NFREELISTS &&
+        (rv = _Py_FREELIST_POP_MEM(dtoa_bigints[k]))) {
+        rv->sign = rv->wds = 0;
+        return rv;
+    }
+#endif
     x = 1 << k;
     len = (sizeof(Bigint) + (x-1)*sizeof(ULong) + sizeof(double) - 1)
         /sizeof(double);
@@ -428,6 +436,12 @@ static void
 Bfree(Bigint *v)
 {
     if (v) {
+#ifndef Py_USING_MEMORY_DEBUGGER
+        if (v->k < Py_dtoa_bigints_NFREELISTS &&
+            _Py_FREELIST_PUSH(dtoa_bigints[v->k], v, Py_dtoa_bigints_MAXFREELIST)) {
+            return;
+        }
+#endif
         FREE((void*)v);
     }
 }
