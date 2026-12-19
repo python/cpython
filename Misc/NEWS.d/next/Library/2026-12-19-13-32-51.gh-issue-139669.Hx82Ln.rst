@@ -1,0 +1,2 @@
+Fix :mod:`inspect` loading unrelated modules deferred by
+:class:`importlib.util.LazyLoader` when it looks up a module by filename.
