@@ -1266,6 +1266,49 @@ hash_unicode_key(PyObject *key)
 }
 
 #ifdef Py_GIL_DISABLED
+static inline int
+compare_unicode_unicode_share_key(PyDictObject *mp, PyDictKeysObject *dk,
+                                  void *ep0, Py_ssize_t ix, PyObject *key,
+                                  Py_hash_t hash)
+{
+    PyDictUnicodeEntry *ep = &((PyDictUnicodeEntry *)ep0)[ix];
+    PyObject *ep_key = FT_ATOMIC_LOAD_PTR_CONSUME(ep->me_key);
+    assert(ep_key != NULL);
+    _PyObject_SetMaybeWeakref(ep_key);
+    return compare_unicode_unicode(mp, dk, ep0, ix, key, hash);
+}
+
+static inline int
+compare_unicode_generic_share_key(PyDictObject *mp, PyDictKeysObject *dk,
+                                  void *ep0, Py_ssize_t ix, PyObject *key,
+                                  Py_hash_t hash)
+{
+    PyDictUnicodeEntry *ep = &((PyDictUnicodeEntry *)ep0)[ix];
+    assert(ep->me_key != NULL);
+    _PyObject_SetMaybeWeakref(ep->me_key);
+    return compare_unicode_generic(mp, dk, ep0, ix, key, hash);
+}
+
+static inline int
+compare_generic_share_key(PyDictObject *mp, PyDictKeysObject *dk,
+                          void *ep0, Py_ssize_t ix, PyObject *key,
+                          Py_hash_t hash)
+{
+    PyDictKeyEntry *ep = &((PyDictKeyEntry *)ep0)[ix];
+    assert(ep->me_key != NULL);
+    if (ep->me_key == key || ep->me_hash == hash) {
+        _PyObject_SetMaybeWeakref(ep->me_key);
+    }
+    return compare_generic(mp, dk, ep0, ix, key, hash);
+}
+
+static Py_ssize_t
+unicodekeys_lookup_unicode_share_keys(PyDictKeysObject *dk, PyObject *key,
+                                      Py_hash_t hash)
+{
+    return do_lookup(NULL, dk, key, hash, compare_unicode_unicode_share_key);
+}
+
 static Py_ssize_t
 unicodekeys_lookup_unicode_threadsafe(PyDictKeysObject* dk, PyObject *key,
                                       Py_hash_t hash);
@@ -1285,7 +1328,7 @@ unicodekeys_lookup_split(PyDictKeysObject* dk, PyObject *key, Py_hash_t hash)
     ix = unicodekeys_lookup_unicode_threadsafe(dk, key, hash);
     if (ix == DKIX_KEY_CHANGED) {
         LOCK_KEYS(dk);
-        ix = unicodekeys_lookup_unicode(dk, key, hash);
+        ix = unicodekeys_lookup_unicode_share_keys(dk, key, hash);
         UNLOCK_KEYS(dk);
     }
 #else
@@ -1359,14 +1402,18 @@ _Py_dict_lookup() is general-purpose, and may return DKIX_ERROR if (and only if)
 comparison raises an exception.
 When the key isn't found a DKIX_EMPTY is returned.
 */
-Py_ssize_t
-_Py_dict_lookup(PyDictObject *mp, PyObject *key, Py_hash_t hash, PyObject **value_addr)
+static inline Py_ALWAYS_INLINE Py_ssize_t
+dict_lookup_lock_held(PyDictObject *mp, PyObject *key, Py_hash_t hash,
+                      PyObject **value_addr, bool share_keys)
 {
     PyDictKeysObject *dk;
     DictKeysKind kind;
     Py_ssize_t ix;
 
     _Py_CRITICAL_SECTION_ASSERT_OBJECT_LOCKED(mp);
+#ifndef Py_GIL_DISABLED
+    (void)share_keys;
+#endif
 start:
     dk = mp->ma_keys;
     kind = dk->dk_kind;
@@ -1376,6 +1423,9 @@ start:
 #ifdef Py_GIL_DISABLED
             if (kind == DICT_KEYS_SPLIT) {
                 ix = unicodekeys_lookup_split(dk, key, hash);
+            }
+            else if (share_keys) {
+                ix = unicodekeys_lookup_unicode_share_keys(dk, key, hash);
             }
             else {
                 ix = unicodekeys_lookup_unicode(dk, key, hash);
@@ -1388,7 +1438,17 @@ start:
             INCREF_KEYS_FT(dk);
             LOCK_KEYS_IF_SPLIT(dk, kind);
 
+#ifdef Py_GIL_DISABLED
+            if (share_keys) {
+                ix = do_lookup(mp, dk, key, hash,
+                               compare_unicode_generic_share_key);
+            }
+            else {
+                ix = unicodekeys_lookup_generic(mp, dk, key, hash);
+            }
+#else
             ix = unicodekeys_lookup_generic(mp, dk, key, hash);
+#endif
 
             UNLOCK_KEYS_IF_SPLIT(dk, kind);
             DECREF_KEYS_FT(dk, IS_DICT_SHARED(mp));
@@ -1410,7 +1470,16 @@ start:
         }
     }
     else {
+#ifdef Py_GIL_DISABLED
+        if (share_keys) {
+            ix = do_lookup(mp, dk, key, hash, compare_generic_share_key);
+        }
+        else {
+            ix = dictkeys_generic_lookup(mp, dk, key, hash);
+        }
+#else
         ix = dictkeys_generic_lookup(mp, dk, key, hash);
+#endif
         if (ix == DKIX_KEY_CHANGED) {
             goto start;
         }
@@ -1423,6 +1492,13 @@ start:
     }
 
     return ix;
+}
+
+Py_ssize_t
+_Py_dict_lookup(PyDictObject *mp, PyObject *key, Py_hash_t hash,
+                PyObject **value_addr)
+{
+    return dict_lookup_lock_held(mp, key, hash, value_addr, false);
 }
 
 #ifdef Py_GIL_DISABLED
@@ -1684,12 +1760,14 @@ _Py_dict_lookup_threadsafe(PyDictObject *mp, PyObject *key, Py_hash_t hash, PyOb
     return ix;
 
 read_failed:
-    // In addition to the normal races of the dict being modified the _Py_TryXGetRef
-    // can all fail if they don't yet have a shared ref count.  That can happen here
-    // or in the *_lookup_* helper.  In that case we need to take the lock to avoid
-    // mutation and do a normal incref which will make them shared.
+    // In addition to the normal races of the dict being modified, the
+    // _Py_TryXGetRef and _Py_TryIncrefCompare calls can fail if keys or
+    // values don't yet have a shared ref count (ob_ref_shared == 0).  In
+    // that case we need to take the lock to avoid mutation, mark probed keys
+    // for TryIncRef (_Py_REF_MAYBE_WEAKREF), and do a normal incref on the
+    // value so subsequent lookups stay lock-free.
     Py_BEGIN_CRITICAL_SECTION(mp);
-    ix = _Py_dict_lookup(mp, key, hash, &value);
+    ix = dict_lookup_lock_held(mp, key, hash, &value, true);
     *value_addr = value;
     if (value != NULL) {
         assert(ix >= 0);
