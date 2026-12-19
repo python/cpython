@@ -760,6 +760,9 @@ Py_NO_ENABLE_SHARED to find out.  Also support MS_NO_COREDLL for b/w compat */
 /* Define to 1 if you have a usable 'sqlite3_changes64' function. */
 #define _Py_SQLITE_HAVE_CHANGES64 1
 
+/* Define to 1 if you have a usable 'sqlite3_total_changes64' function. */
+#define _Py_SQLITE_HAVE_TOTAL_CHANGES64 1
+
 /* Define to 1 if you have the `dup' function. */
 #define HAVE_DUP 1
 
