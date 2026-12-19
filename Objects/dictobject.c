@@ -7697,18 +7697,23 @@ store_instance_attr_lock_held(PyObject *obj, PyDictValues *values,
     if (ix == DKIX_EMPTY) {
         int res;
         if (dict == NULL) {
-            // Make the dict but don't publish it in the object
-            // so that no one else will see it.
             dict = make_dict_from_instance_attributes(keys, values);
-            if (dict == NULL ||
-                _PyDict_SetItem_LockHeld(dict, name, value) < 0) {
-                Py_XDECREF(dict);
+            if (dict == NULL) {
                 return -1;
             }
-
+            // Publish the dict before storing into it: the store can run
+            // arbitrary code (e.g. the __eq__ of a str subclass name), and
+            // that code must see this dict rather than materialize a second
+            // one sharing the inline values.  Lock it before publishing so
+            // that no other thread can modify it before we are done, and
+            // keep our own reference in case that code replaces obj.__dict__.
+            Py_BEGIN_CRITICAL_SECTION(dict);
             FT_ATOMIC_STORE_PTR_RELEASE(_PyObject_ManagedDictPointer(obj)->dict,
-                                        (PyDictObject *)dict);
-            return 0;
+                                        (PyDictObject *)Py_NewRef(dict));
+            res = _PyDict_SetItem_LockHeld(dict, name, value);
+            Py_END_CRITICAL_SECTION();
+            Py_DECREF(dict);
+            return res;
         }
 
         _Py_CRITICAL_SECTION_ASSERT_OBJECT_LOCKED(dict);
