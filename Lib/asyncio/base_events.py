@@ -71,6 +71,18 @@ _HAS_IPv6 = hasattr(socket, 'AF_INET6')
 MAXIMUM_SELECT_TIMEOUT = 24 * 3600
 
 
+# If a loop's _poll_events() fails after taking events, such as completion
+# statuses off an IOCP port, the exception carries them, so the caller can
+# still process them; else their futures would never complete.
+
+def _attach_events(exc, events):
+    exc._asyncio_events = events
+
+
+def _events_from(exc):
+    return getattr(exc, '_asyncio_events', ())
+
+
 def _format_handle(handle):
     cb = handle._callback
     if isinstance(getattr(cb, '__self__', None), tasks.Task):
@@ -444,6 +456,15 @@ class BaseEventLoop(events.AbstractEventLoop):
         # Identifier of the thread running the event loop, or None if the
         # event loop is not running
         self._thread_id = None
+        # True while the loop is driven as a guest inside a host event
+        # loop (see asyncio.start_guest_run); signal handling is then
+        # delegated to the host, and stop() is not supported.
+        self._guest_mode = False
+        # True while a guest run's own code runs on the loop's thread: set
+        # by start_guest_run() around each batch, the start's guest code, the
+        # processing of a failed poll's events and the unwind of a failed
+        # start, and from the end of the final cleanup on.
+        self._guest_code_running = False
         self._exception_handler = None
         self.set_debug(coroutines._is_debug_mode())
         # The preserved state of async generator hooks.
@@ -745,6 +766,15 @@ class BaseEventLoop(events.AbstractEventLoop):
         Every callback already scheduled will still run.  This simply
         informs run_forever to stop looping after a complete iteration.
         """
+        if self._guest_mode:
+            # Batches run without run_forever(), so nothing would stop.
+            # But a failed guest run is unwound by run_until_complete(),
+            # which does stop the loop, once its future is done.
+            current = self._run_until_complete_fut
+            if current is None or not current.done():
+                raise RuntimeError(
+                    "stop() is not supported in asyncio guest mode; "
+                    "to end the run early, cancel its main task")
         self._stopping = True
 
     def close(self):
@@ -889,6 +919,18 @@ class BaseEventLoop(events.AbstractEventLoop):
             raise RuntimeError(
                 "Non-thread-safe operation invoked on an event loop other "
                 "than the current one")
+        # A guest loop (see asyncio.start_guest_run) runs for the whole
+        # guest run, but its own code runs only while _guest_code_running
+        # is set.  At other times, on the loop's own thread, the caller
+        # is host code, between batches: nothing would wake the I/O
+        # thread's wait for the work it schedules.  (Guest code of
+        # another guest run that this loop hosts runs while this loop's
+        # own code runs.)
+        if self._guest_mode and not self._guest_code_running:
+            raise RuntimeError(
+                "Non-thread-safe operation invoked on an asyncio guest loop "
+                "from host code, between its batches: use "
+                "loop.call_soon_threadsafe()")
 
     def call_soon_threadsafe(self, callback, *args, context=None):
         """Like call_soon(), but thread-safe."""
@@ -2040,14 +2082,22 @@ class BaseEventLoop(events.AbstractEventLoop):
         if handle._scheduled:
             self._timer_cancelled_count += 1
 
-    def _run_once(self):
-        """Run one full iteration of the event loop.
+    def _poll_events(self, timeout):
+        # May run on a thread other than the loop's (see
+        # asyncio.start_guest_run): it must only wait, and leave
+        # everything that touches the loop to _process_polled_events().
+        return self._selector.select(timeout)
 
-        This calls all currently ready callbacks, polls for I/O,
-        schedules the resulting callbacks, and finally schedules
-        'call_later' callbacks.
+    def _process_polled_events(self, event_list):
+        # Process what _poll_events() returned, on the loop's thread.
+        self._process_events(event_list)
+
+    def _poll_timeout(self):
+        """Return the timeout for the next selector poll.
+
+        Cleans up cancelled scheduled handles first.  Returns 0 if
+        callbacks are ready, None if nothing is scheduled.
         """
-
         sched_count = len(self._scheduled)
         if (sched_count > _MIN_SCHEDULED_TIMER_HANDLES and
             self._timer_cancelled_count / sched_count >
@@ -2082,11 +2132,10 @@ class BaseEventLoop(events.AbstractEventLoop):
             elif timeout < 0:
                 timeout = 0
 
-        event_list = self._selector.select(timeout)
-        self._process_events(event_list)
-        # Needed to break cycles when an exception occurs.
-        event_list = None
+        return timeout
 
+    def _process_ready(self):
+        """Process expired timers and execute ready callbacks."""
         # Handle 'later' callbacks that are ready.
         now = self.time()
         # Ensure that `end_time` is strictly increasing
@@ -2124,7 +2173,19 @@ class BaseEventLoop(events.AbstractEventLoop):
                     self._current_handle = None
             else:
                 handle._run()
-        handle = None  # Needed to break cycles when an exception occurs.
+
+    def _run_once(self):
+        """Run one full iteration of the event loop.
+
+        This calls all currently ready callbacks, polls for I/O,
+        schedules the resulting callbacks, and finally schedules
+        'call_later' callbacks.
+        """
+        event_list = self._selector.select(self._poll_timeout())
+        self._process_events(event_list)
+        # Needed to break cycles when an exception occurs.
+        event_list = None
+        self._process_ready()
 
     def _set_coroutine_origin_tracking(self, enabled):
         if bool(enabled) == bool(self._coroutine_origin_tracking_enabled):
