@@ -43,17 +43,16 @@ jobs:
       id: brew-cache-key
       run: |
         formulae=$(brew bundle list --formula --file=Misc/Brewfile)
+        # The Brewfile uses aliases (e.g. tcl-tk@9 for tcl-tk), so take
+        # the canonical names from "brew info".
         # shellcheck disable=SC2086
-        missing=$(comm -23 \
-          <({ echo "$formulae"; brew deps --union $formulae; } | sort -u) \
-          <(brew list --formula -1 | sort -u))
+        versions=$(brew info --json=v2 --formula $formulae $(brew deps --union $formulae) \
+          | jq -c '[.formulae[] | select(.installed == []) | {name, version: .versions.stable, revision}] | unique_by(.name)')
+        missing=$(echo "$versions" | jq -r '.[].name')
         if [ -z "$missing" ]; then
           echo "No Homebrew formulae to cache"
           exit 0
         fi
-        # shellcheck disable=SC2086
-        versions=$(brew info --json=v2 --formula $missing \
-          | jq -c '[.formulae[] | {name, version: .versions.stable, revision}]')
         echo "Formulae to cache: $versions"
         prefix=$(brew --prefix)
         {
