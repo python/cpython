@@ -1,0 +1,3 @@
+Fix :attr:`!Attr.specified` being ``False`` for attributes given in the start
+tags of a fragment parsed by :func:`!xml.dom.expatbuilder.parseFragmentString`
+or :func:`!xml.dom.expatbuilder.parseFragment`, a case missed in :gh:`44871`.
