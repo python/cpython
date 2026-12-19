@@ -1,1 +1,2 @@
-Fix :datetime: ``datetime.fromisoformat()`` does not treat a NUL character following Z as the end of the string
+Fix :meth:`datetime.datetime.fromisoformat` and
+:meth:`datetime.time.fromisoformat` accepting a NUL character after ``Z``.
