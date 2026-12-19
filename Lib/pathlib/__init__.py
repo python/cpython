@@ -292,7 +292,7 @@ class PurePath:
         drv, root, rel = cls.parser.splitroot(path)
         if not root and drv.startswith(sep) and not drv.endswith(sep):
             drv_parts = drv.split(sep)
-            if len(drv_parts) == 4 and drv_parts[2] not in '?.':
+            if len(drv_parts) == 4 and drv_parts[2] not in ('', '?', '.'):
                 # e.g. //server/share
                 root = sep
             elif len(drv_parts) == 6:
