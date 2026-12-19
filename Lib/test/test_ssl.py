@@ -5992,9 +5992,12 @@ class ThreadedTests(unittest.TestCase):
         client2, server2 = connect()
         with client, server, client2, server2:
             server.sendall(b'part of a response')
-            server.shutdown(socket.SHUT_WR)  # FIN, without close_notify
+            # Set SO_LINGER before shutdown(): some platforms (e.g. Solaris
+            # and illumos) reject setsockopt() on a socket shut down for
+            # writing.
             server.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER,
                               struct.pack('ii', 1, 0))
+            server.shutdown(socket.SHUT_WR)  # FIN, without close_notify
             server.close()  # RST
 
             # How the truncation is reported depends on the platform and the
