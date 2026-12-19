@@ -3107,6 +3107,19 @@ class ProtocolTests(BaseTestCase):
         self.assertIsInstance(c, C)
         self.assertEqual(c.x, 1)
 
+    def test_protocol_with_classmethod_init(self):
+        class P(Protocol):
+            @classmethod
+            def __init__(cls, value):
+                cls.value = value
+
+        class C(P): pass
+
+        with self.assertRaisesRegex(TypeError, 'Protocols cannot be instantiated'):
+            P(1)
+        self.assertIsInstance(C(2), C)
+        self.assertEqual(C.value, 2)
+
     def test_cannot_instantiate_abstract(self):
         @runtime_checkable
         class P(Protocol):

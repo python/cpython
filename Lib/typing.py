@@ -1933,6 +1933,24 @@ def _no_init_or_replace_init(self, *args, **kwargs):
     cls.__init__(self, *args, **kwargs)
 
 
+class _ProtocolInit:
+    def __init__(self, init):
+        self._init = init
+
+    @property
+    def __isabstractmethod__(self):
+        return getattr(self._init, '__isabstractmethod__', False)
+
+    def __get__(self, instance, owner=None):
+        if instance is not None and type(instance)._is_protocol:
+            raise TypeError('Protocols cannot be instantiated')
+        init = self._init
+        get = getattr(type(init), '__get__', None)
+        if get is not None:
+            return get(init, instance, owner)
+        return init
+
+
 def _caller(depth=1, default='__main__'):
     try:
         return sys._getframemodulename(depth + 1) or default
@@ -2041,11 +2059,6 @@ class _ProtocolMeta(ABCMeta):
         super().__init__(*args, **kwargs)
         if getattr(cls, "_is_protocol", False):
             cls.__protocol_attrs__ = _get_protocol_attrs(cls)
-
-    def __call__(cls, /, *args, **kwargs):
-        if cls is not Protocol and cls._is_protocol:
-            raise TypeError('Protocols cannot be instantiated')
-        return super().__call__(*args, **kwargs)
 
     def __subclasscheck__(cls, other):
         if cls is Protocol:
@@ -2216,9 +2229,11 @@ class Protocol(Generic, metaclass=_ProtocolMeta):
         if '__subclasshook__' not in cls.__dict__:
             cls.__subclasshook__ = _proto_hook
 
-        # Let concrete subclasses find the next __init__ in the MRO.
-        if cls._is_protocol and cls.__init__ is Protocol.__init__:
-            cls.__init__ = _no_init_or_replace_init
+        if cls._is_protocol:
+            if cls.__init__ is Protocol.__init__:
+                cls.__init__ = _no_init_or_replace_init
+            elif '__init__' in cls.__dict__:
+                cls.__init__ = _ProtocolInit(cls.__dict__['__init__'])
 
 
 class _AnnotatedAlias(_NotIterable, _GenericAlias, _root=True):
