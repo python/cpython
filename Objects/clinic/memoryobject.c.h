@@ -51,15 +51,14 @@ memoryview_helper(PyTypeObject *type, PyObject *const *args,
     };
     #undef KWTUPLE
     PyObject *argsbuf[1];
-    PyObject * const *fastargs;
     PyObject *object;
 
-    fastargs = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
+    args = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
             /*minpos*/ 1, /*maxpos*/ 1, /*minkw*/ 0, /*varpos*/ 0, argsbuf);
-    if (!fastargs) {
+    if (!args) {
         goto exit;
     }
-    object = fastargs[0];
+    object = args[0];
     return_value = memoryview_impl(type, object);
 
 exit:
@@ -579,4 +578,4 @@ skip_optional:
 exit:
     return return_value;
 }
-/*[clinic end generated code: output=8e067b740de80373 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=7a9860817332cee1 input=a9049054013a1b77]*/

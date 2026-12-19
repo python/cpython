@@ -94,7 +94,7 @@ Lock
 
       Return ``True`` if the lock can not be acquired immediately.
 
-      .. versionchanged:: next
+      .. versionchanged:: 3.16
          Also return ``True`` if the lock is *unlocked* but other tasks are
          waiting to acquire it.
 

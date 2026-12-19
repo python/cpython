@@ -233,7 +233,7 @@ def is_python_build():
 _PYTHON_BUILD = is_python_build()
 
 if _PYTHON_BUILD:
-    for scheme in ('posix_prefix', 'posix_home'):
+    for scheme in ('posix_prefix', 'posix_home', 'posix_venv'):
         # On POSIX-y platforms, Python will:
         # - Build from .h files in 'headers' (which is only added to the
         #   scheme when building CPython)
@@ -669,6 +669,7 @@ def get_platform():
 
     - win-amd64 (64-bit Windows on AMD64, aka x86_64, Intel64, and EM64T)
     - win-arm64 (64-bit Windows on ARM64, aka AArch64)
+    - win-arm64ec (64-bit Windows on ARM64, compatible with x64 extensions)
     - win32 (all others - specifically, sys.platform is returned)
 
     POSIX based OS:

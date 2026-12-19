@@ -621,13 +621,6 @@ is_env_enabled(const char *env_name)
     return env && *env != '\0' && *env != '0';
 }
 
-static inline bool
-is_env_disabled(const char *env_name)
-{
-    char *env = Py_GETENV(env_name);
-    return env != NULL && *env == '0';
-}
-
 static inline void
 init_policy(uint16_t *target, const char *env_name, uint16_t default_value,
             long min_value, long max_value)
@@ -745,7 +738,6 @@ init_interpreter(PyInterpreterState *interp,
                 FITNESS_INITIAL, EXIT_QUALITY_CLOSE_LOOP, FITNESS_INITIAL);
 
     interp->opt_config.specialization_enabled = !is_env_enabled("PYTHON_SPECIALIZATION_OFF");
-    interp->opt_config.uops_optimize_enabled = !is_env_disabled("PYTHON_UOPS_OPTIMIZE");
     if (interp != &runtime->_main_interpreter) {
         /* Fix the self-referential, statically initialized fields. */
         interp->dtoa = (struct _dtoa_state)_dtoa_state_INIT(interp);
@@ -1737,6 +1729,9 @@ init_threadstate(_PyThreadStateImpl *_tstate,
 
     _tstate->c_stack_init_base = 0;
     _tstate->c_stack_init_top = 0;
+#ifdef _Py_TRASHCAN_UNWIND_LIMIT
+    _tstate->trash_dealloc_nesting = 0;
+#endif
 
     _tstate->asyncio_running_loop = NULL;
     _tstate->asyncio_running_task = NULL;
