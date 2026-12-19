@@ -4762,6 +4762,26 @@ class OtherTests(unittest.TestCase):
                 fp.seek(0, os.SEEK_SET)
                 self.assertEqual(fp.tell(), 0)
 
+    @requires_zlib()
+    def test_seek_past_actual_eof(self):
+        data = b"hello"
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as zipf:
+            zipf.writestr("foo.txt", data)
+        with zipfile.ZipFile(archive, "r") as zipf:
+            info = zipf.getinfo("foo.txt")
+            # Simulate a member whose declared size exceeds its actual size.
+            info.file_size = 20
+            with zipf.open(info) as fp:
+                with mock.patch.object(fp, "MAX_SEEK_READ", 4), \
+                     mock.patch.object(fp, "read", wraps=fp.read) as read:
+                    self.assertEqual(fp.seek(0, os.SEEK_END), len(data))
+                    self.assertEqual(read.call_count, 3)
+                self.assertEqual(fp.tell(), len(data))
+                self.assertEqual(fp.read(), b"")
+                self.assertEqual(fp.seek(0), 0)
+                self.assertEqual(fp.read(), data)
+
     def test_read_after_seek(self):
         # Issue 102956: Make sure seek(x, os.SEEK_CUR) doesn't break read()
         txt = b"Charge men!"

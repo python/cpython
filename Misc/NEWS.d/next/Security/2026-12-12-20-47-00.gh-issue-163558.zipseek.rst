@@ -1,0 +1,2 @@
+Fix :meth:`ZipExtFile.seek <io.IOBase.seek>` to stop reading at EOF when the
+actual uncompressed size is smaller than the declared size.
