@@ -65,6 +65,10 @@ repos:
         args: [--exit-non-zero-on-fix, --config=Tools/build/.ruff.toml]
         files: ^Tools/build/check_warnings.py
       - id: ruff-format
+        name: Run Ruff (format) on Tools/jit/
+        args: [--config=Tools/jit/.ruff.toml]
+        files: ^Tools/jit/
+      - id: ruff-format
         name: Run Ruff (format) on Tools/wasm/
         args: [--exit-non-zero-on-fix, --config=Tools/wasm/.ruff.toml]
         files: ^Tools/wasm/
