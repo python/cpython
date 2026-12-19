@@ -1,8 +1,9 @@
+import io
 import pickle
 import threading
 import unittest
 
-from test.support import threading_helper
+from test.support import import_helper, threading_helper
 
 
 @threading_helper.requires_working_threading()
@@ -73,6 +74,34 @@ class TestPickleFreeThreading(unittest.TestCase):
 
         with threading_helper.start_threads(threads):
             pass
+
+    def test_pickler_dump_with_concurrent_memo_access(self):
+        # gh-163189: Replacing, clearing or copying the memo of a C Pickler
+        # while another thread uses it in dump() used to be a UAF.
+        _pickle = import_helper.import_module("_pickle")
+        items = [[i, f"item_{i}"] for i in range(60)]
+        pickler = _pickle.Pickler(io.BytesIO(), protocol=4)
+        proxy = pickler.memo
+
+        def dump():
+            for _ in range(100):
+                pickler.dump(items)
+
+        def copy():
+            for _ in range(100):
+                proxy.copy()
+
+        def clear():
+            for _ in range(100):
+                proxy.clear()
+                pickler.clear_memo()
+
+        def replace():
+            for _ in range(100):
+                pickler.memo = {0: (0, items[0])}
+                pickler.memo = proxy
+
+        threading_helper.run_concurrently([dump, copy, clear, replace])
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,3 @@
+Fix a crash in the :term:`free-threaded build` when the memo of a
+:class:`pickle.Pickler` is replaced, cleared or copied while another thread
+calls :meth:`~pickle.Pickler.dump` on it.
