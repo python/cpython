@@ -606,6 +606,7 @@ f_getitem(arrayobject *ap, Py_ssize_t i)
 {
     double x = PyFloat_Unpack4(ap->ob_item + sizeof(float)*i,
                                PY_LITTLE_ENDIAN);
+
     return PyFloat_FromDouble(x);
 }
 
@@ -651,6 +652,7 @@ cf_getitem(arrayobject *ap, Py_ssize_t i)
     const char *p = ap->ob_item + i * 2 * sizeof(float);
     double real = PyFloat_Unpack4(p, PY_LITTLE_ENDIAN);
     double imag = PyFloat_Unpack4(p + sizeof(float), PY_LITTLE_ENDIAN);
+
     return PyComplex_FromDoubles(real, imag);
 }
 
