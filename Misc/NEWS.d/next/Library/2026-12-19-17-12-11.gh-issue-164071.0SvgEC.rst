@@ -1,0 +1,2 @@
+Break a reference cycle that could keep a cancelled
+:class:`asyncio.TaskGroup` alive until the next cyclic garbage collection.
