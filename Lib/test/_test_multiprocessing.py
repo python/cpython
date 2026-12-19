@@ -1800,6 +1800,22 @@ class _TestSemaphore(BaseTestCase):
         self.assertEqual(acquire(timeout=TIMEOUT3), False)
         self.assertTimingAlmostEqual(acquire.elapsed, TIMEOUT3)
 
+    def test_huge_timeout(self):
+        # A timeout too large for a deadline (such as infinity) must wait
+        # like timeout=None instead of failing.
+        if self.TYPE != 'processes':
+            self.skipTest('test not appropriate for {}'.format(self.TYPE))
+
+        for timeout in (30 * 24 * 3600, 1e19, float('inf')):
+            with self.subTest(timeout=timeout):
+                sem = self.Semaphore(0)
+                timer = threading.Timer(0.1, sem.release)
+                timer.start()
+                try:
+                    self.assertTrue(sem.acquire(timeout=timeout))
+                finally:
+                    timer.join()
+
 
 class _TestCondition(BaseTestCase):
 
@@ -6129,6 +6145,48 @@ class TestWait(unittest.TestCase):
         self.assertLess(t, 1)
         a.close()
         b.close()
+
+    def test_huge_timeout(self):
+        # timeouts too large for poll() must not overflow
+        from multiprocessing.connection import wait
+        for timeout in (30 * 24 * 3600, 1e12, float('inf')):
+            with self.subTest(timeout=timeout):
+                a, b = multiprocessing.Pipe()
+                try:
+                    b.send('x')
+                    self.assertEqual(wait([a], timeout=timeout), [a])
+                    self.assertTrue(a.poll(timeout))
+                finally:
+                    a.close()
+                    b.close()
+
+    def test_huge_timeout_across_slices(self):
+        # With tiny slices, check that wait() keeps waiting across several
+        # slices until the object is ready or the deadline has passed.
+        from multiprocessing import connection
+        from multiprocessing.connection import wait
+        a, b = multiprocessing.Pipe()
+        try:
+            with unittest.mock.patch.object(connection, '_MAX_WAIT_TIMEOUT',
+                                            0.05):
+                # The data arrives after several slices.
+                timer = threading.Timer(0.3, b.send, args=('x',))
+                timer.start()
+                try:
+                    self.assertEqual(wait([a], timeout=float('inf')), [a])
+                finally:
+                    timer.join()
+                self.assertEqual(a.recv(), 'x')
+
+                # No data: return once the deadline has passed.
+                for objects in ([a], []):
+                    with self.subTest(objects=objects):
+                        start = time.monotonic()
+                        self.assertEqual(wait(objects, timeout=0.3), [])
+                        self.assertGreaterEqual(time.monotonic() - start, 0.25)
+        finally:
+            a.close()
+            b.close()
 
 #
 # Issue 14151: Test invalid family on invalid environment

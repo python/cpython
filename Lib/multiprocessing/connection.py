@@ -38,6 +38,12 @@ except ImportError:
 #
 #
 
+# poll() and WaitForMultipleObjects() take the timeout in milliseconds (as a
+# C int and a DWORD), and time.sleep() has a limit too, so a very large
+# timeout does not fit.  wait() waits in slices of at most this many seconds
+# until the real deadline.
+_MAX_WAIT_TIMEOUT = 24 * 3600
+
 # 64 KiB is the default PIPE buffer size of most POSIX platforms.
 BUFSIZE = 64 * 1024
 
@@ -1096,15 +1102,21 @@ if sys.platform == 'win32':
                 while True:
                     time.sleep(1e6)
             elif timeout > 0:
-                time.sleep(timeout)
+                deadline = time.monotonic() + timeout
+                while (remaining := deadline - time.monotonic()) > 0:
+                    time.sleep(min(remaining, _MAX_WAIT_TIMEOUT))
             return []
 
+        deadline = None
         if timeout is None:
             timeout = INFINITE
         elif timeout < 0:
             timeout = 0
-        else:
+        elif timeout < _MAX_WAIT_TIMEOUT:
             timeout = int(timeout * 1000 + 0.5)
+        else:
+            deadline = time.monotonic() + timeout
+            timeout = int(_MAX_WAIT_TIMEOUT * 1000)
         waithandle_to_obj = {}
         ov_list = []
         ready_objects = set()
@@ -1143,7 +1155,15 @@ if sys.platform == 'win32':
                         ready_objects.add(o)
                         timeout = 0
 
-            ready_handles = _exhaustive_wait(waithandle_to_obj.keys(), timeout)
+            while True:
+                ready_handles = _exhaustive_wait(waithandle_to_obj.keys(),
+                                                 timeout)
+                if ready_handles or deadline is None or not timeout:
+                    break
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                timeout = int(min(remaining, _MAX_WAIT_TIMEOUT) * 1000 + 0.5)
         finally:
             # request that overlapped reads stop
             for ov in ov_list:
@@ -1195,7 +1215,10 @@ else:
                 deadline = time.monotonic() + timeout
 
             while True:
-                ready = selector.select(timeout)
+                if timeout is not None:
+                    ready = selector.select(min(timeout, _MAX_WAIT_TIMEOUT))
+                else:
+                    ready = selector.select(None)
                 if ready:
                     return [key.fileobj for (key, events) in ready]
                 else:
