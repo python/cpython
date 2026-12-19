@@ -1,0 +1,2 @@
+Avoid a reference cycle that kept a copy of :data:`sys.modules` alive each
+time :func:`inspect.signature` parsed a text signature.
