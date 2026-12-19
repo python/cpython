@@ -464,6 +464,33 @@ class ProcessTestCase(BaseTestCase):
         temp_dir = self._normalize_cwd(temp_dir)
         self._assert_cwd(temp_dir, sys.executable, cwd=FakePath(temp_dir))
 
+    @unittest.skipUnless(hasattr(os, "fchdir"), "requires os.fchdir()")
+    def test_cwd_fd(self):
+        # gh-91183: cwd can be a file descriptor of a directory.
+        temp_dir = tempfile.gettempdir()
+        temp_dir = self._normalize_cwd(temp_dir)
+        fd = os.open(temp_dir, os.O_RDONLY)
+        self.addCleanup(os.close, fd)
+        self._assert_cwd(temp_dir, sys.executable, cwd=fd)
+
+    @unittest.skipUnless(hasattr(os, "fchdir"), "requires os.fchdir()")
+    def test_cwd_fd_overwritten_stdin(self):
+        # gh-91183: the cwd file descriptor can be 0, and stdin is redirected.
+        temp_dir = tempfile.gettempdir()
+        temp_dir = self._normalize_cwd(temp_dir)
+        code = textwrap.dedent(f'''
+            import os, subprocess, sys
+            fd = os.open({temp_dir!r}, os.O_RDONLY)
+            os.dup2(fd, 0)
+            os.close(fd)
+            out = subprocess.check_output(
+                [sys.executable, '-c', 'import os; print(os.getcwd())'],
+                cwd=0, stdin=subprocess.DEVNULL, text=True)
+            print(out, end='')
+        ''')
+        rc, out, err = assert_python_ok('-c', code)
+        self.assertEqual(out.decode().rstrip(), temp_dir)
+
     @unittest.skipIf(mswindows, "pending resolution of issue #15533")
     def test_cwd_with_relative_arg(self):
         # Check that Popen looks for args[0] relative to cwd if args[0]
@@ -2204,6 +2231,19 @@ class POSIXProcessTestCase(BaseTestCase):
             self.assertEqual(desired_exception.filename, e.filename)
         else:
             self.fail("Expected OSError: %s" % desired_exception)
+
+    @unittest.skipUnless(hasattr(os, "fchdir"), "requires os.fchdir()")
+    def test_exception_cwd_fd(self):
+        # gh-91183: error for a cwd file descriptor which is not a directory.
+        fd = os.open(__file__, os.O_RDONLY)
+        self.addCleanup(os.close, fd)
+        with self.assertRaises(NotADirectoryError) as cm:
+            subprocess.Popen([sys.executable, "-c", ""], cwd=fd)
+        self.assertEqual(cm.exception.filename, fd)
+        with self.assertRaises(ValueError):
+            subprocess.Popen([sys.executable, "-c", ""], cwd=-1)
+        with self.assertRaises(TypeError):
+            subprocess.Popen([sys.executable, "-c", ""], cwd=True)
 
     def test_exception_bad_executable(self):
         """Test error in the child raised in the parent for a bad executable."""

@@ -1,0 +1,2 @@
+The *cwd* argument of :class:`subprocess.Popen` and related functions
+can now be a file descriptor of a directory on POSIX.

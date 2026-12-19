@@ -580,7 +580,9 @@ functions.
 
    If *cwd* is not ``None``, the function changes the working directory to
    *cwd* before executing the child.  *cwd* can be a string, bytes or
-   :term:`path-like <path-like object>` object.  On POSIX, the function
+   :term:`path-like <path-like object>` object.
+   On POSIX, it can also be a file descriptor of a directory.
+   On POSIX, the function
    looks for *executable* (or for the first item in *args*) relative to *cwd*
    if the executable path is a relative path.
 
@@ -592,6 +594,9 @@ functions.
 
    .. versionchanged:: 3.8
       *cwd* parameter accepts a bytes object on Windows.
+
+   .. versionchanged:: next
+      *cwd* parameter accepts a file descriptor on POSIX.
 
    If *restore_signals* is true (the default) all signals that Python has set to
    SIG_IGN are restored to SIG_DFL in the child process before the exec.
