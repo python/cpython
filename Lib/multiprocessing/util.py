@@ -571,6 +571,21 @@ def _flush_std_streams():
         pass
 
 #
+# Interpreter options for a child process started with -c
+#
+
+def _child_interpreter_args():
+    # -c puts the current working directory, which the parent does not
+    # control, first on the child's sys.path, so a module left there shadows
+    # the standard library while the -c program runs.  -P drops that entry,
+    # and -I already implies it.  The parent's own sys.path reaches the child
+    # separately, through spawn.get_preparation_data().
+    args = _args_from_interpreter_flags()
+    if '-I' not in args and '-P' not in args:
+        args.append('-P')
+    return args
+
+#
 # Start a program with only specified fds kept open
 #
 
