@@ -41,6 +41,7 @@ jobs:
     # time limit. Cache the formulae that are not preinstalled on the image.
     - name: Compute Homebrew cache key
       id: brew-cache-key
+      if: runner.arch == 'X64'
       run: |
         formulae=$(brew bundle list --formula --file=Misc/Brewfile)
         # The Brewfile uses aliases (e.g. tcl-tk@9 for tcl-tk), so take
