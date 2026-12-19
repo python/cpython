@@ -1,0 +1,2 @@
+Speed up calls that unpack arguments with ``*`` or ``**`` into Python
+functions that have no named parameters, such as ``def f(*args, **kwargs)``.
