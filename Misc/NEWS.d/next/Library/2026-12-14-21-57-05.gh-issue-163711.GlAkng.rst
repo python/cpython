@@ -1,0 +1,2 @@
+Fix a bug where deleting a slice from an :class:`array.array` could
+increase the size of its internal buffer.
