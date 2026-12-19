@@ -154,6 +154,26 @@ itertools_running_leave(uint8_t *running)
     FT_ATOMIC_STORE_UINT8(*running, 0);
 }
 
+#ifdef Py_GIL_DISABLED
+/* Same as above, for callers that hold the critical section of the object. */
+static inline int
+itertools_running_enter_locked(uint8_t *running, const char *name)
+{
+    if (*running) {
+        PyErr_Format(PyExc_ValueError, "%s already executing", name);
+        return -1;
+    }
+    *running = 1;
+    return 0;
+}
+
+static inline void
+itertools_running_leave_locked(uint8_t *running)
+{
+    *running = 0;
+}
+#endif
+
 
 /* batched object ************************************************************/
 
@@ -2141,6 +2161,18 @@ static PyType_Spec chain_spec = {
 };
 
 
+/* Running flag of the combinatoric iterators *******************************/
+
+/* In the free-threaded build, the next() functions of product,
+   combinations, combinations_with_replacement and permutations can suspend
+   the critical section of the iterator when they release a replaced item or
+   the previous result.  Like pairwise, raise ValueError instead of running
+   next() again on the half-updated iterator.  next() holds the critical
+   section, so it uses itertools_running_enter_locked().  The default build
+   does not need the flag: there, next() never frees an object, so it runs
+   no other code. */
+
+
 /* product object ************************************************************/
 
 struct productobject {
@@ -2149,6 +2181,9 @@ struct productobject {
     Py_ssize_t *indices;    /* one index per pool */
     PyObject *result;       /* most recently returned result tuple */
     int stopped;            /* set to 1 when the iterator is exhausted */
+#ifdef Py_GIL_DISABLED
+    uint8_t running;        /* set to 1 while next() is running */
+#endif
 };
 
 #define productobject_CAST(op)  ((productobject *)(op))
@@ -2270,14 +2305,8 @@ product_traverse(PyObject *op, visitproc visit, void *arg)
     return 0;
 }
 
-/*[clinic input]
-@critical_section
-itertools.product.__next__ as product_next
-[clinic start generated code]*/
-
 static PyObject *
-product_next_impl(productobject *self)
-/*[clinic end generated code: output=d20b8571608c2043 input=54266fe7ed4a857a]*/
+product_next_running(productobject *self)
 {
     productobject *lz = self;
     PyObject *pool;
@@ -2363,6 +2392,27 @@ empty:
     return NULL;
 }
 
+/*[clinic input]
+@critical_section
+itertools.product.__next__ as product_next
+[clinic start generated code]*/
+
+static PyObject *
+product_next_impl(productobject *self)
+/*[clinic end generated code: output=d20b8571608c2043 input=54266fe7ed4a857a]*/
+{
+#ifdef Py_GIL_DISABLED
+    if (itertools_running_enter_locked(&self->running, "product") < 0) {
+        return NULL;
+    }
+    PyObject *result = product_next_running(self);
+    itertools_running_leave_locked(&self->running);
+    return result;
+#else
+    return product_next_running(self);
+#endif
+}
+
 static PyMethodDef product_methods[] = {
     {"__sizeof__", product_sizeof, METH_NOARGS, sizeof_doc},
     {NULL,              NULL}   /* sentinel */
@@ -2414,6 +2464,9 @@ struct combinationsobject {
     PyObject *result;       /* most recently returned result tuple */
     Py_ssize_t r;           /* size of result tuple */
     int stopped;            /* set to 1 when the iterator is exhausted */
+#ifdef Py_GIL_DISABLED
+    uint8_t running;        /* set to 1 while next() is running */
+#endif
 };
 
 #define combinationsobject_CAST(op) ((combinationsobject *)(op))
@@ -2506,14 +2559,8 @@ combinations_traverse(PyObject *op, visitproc visit, void *arg)
     return 0;
 }
 
-/*[clinic input]
-@critical_section
-itertools.combinations.__next__ as combinations_next
-[clinic start generated code]*/
-
 static PyObject *
-combinations_next_impl(combinationsobject *self)
-/*[clinic end generated code: output=19965c1a1f4b8f2a input=93000f6ec48380d7]*/
+combinations_next_running(combinationsobject *self)
 {
     combinationsobject *co = self;
     PyObject *elem;
@@ -2598,6 +2645,27 @@ empty:
     return NULL;
 }
 
+/*[clinic input]
+@critical_section
+itertools.combinations.__next__ as combinations_next
+[clinic start generated code]*/
+
+static PyObject *
+combinations_next_impl(combinationsobject *self)
+/*[clinic end generated code: output=19965c1a1f4b8f2a input=93000f6ec48380d7]*/
+{
+#ifdef Py_GIL_DISABLED
+    if (itertools_running_enter_locked(&self->running, "combinations") < 0) {
+        return NULL;
+    }
+    PyObject *result = combinations_next_running(self);
+    itertools_running_leave_locked(&self->running);
+    return result;
+#else
+    return combinations_next_running(self);
+#endif
+}
+
 static PyMethodDef combinations_methods[] = {
     {"__sizeof__", combinations_sizeof, METH_NOARGS, sizeof_doc},
     {NULL,              NULL}   /* sentinel */
@@ -2661,6 +2729,9 @@ struct cwrobject {
     PyObject *result;       /* most recently returned result tuple */
     Py_ssize_t r;           /* size of result tuple */
     int stopped;            /* set to 1 when the cwr iterator is exhausted */
+#ifdef Py_GIL_DISABLED
+    uint8_t running;        /* set to 1 while next() is running */
+#endif
 };
 
 #define cwrobject_CAST(op)  ((cwrobject *)(op))
@@ -2756,14 +2827,8 @@ cwr_traverse(PyObject *op, visitproc visit, void *arg)
     return 0;
 }
 
-/*[clinic input]
-@critical_section
-itertools.combinations_with_replacement.__next__ as cwr_next
-[clinic start generated code]*/
-
 static PyObject *
-cwr_next_impl(cwrobject *self)
-/*[clinic end generated code: output=760ddcfbf905ee37 input=d9ed46a28a5bb29a]*/
+cwr_next_running(cwrobject *self)
 {
     cwrobject *co = self;
     PyObject *elem;
@@ -2842,6 +2907,29 @@ empty:
     return NULL;
 }
 
+/*[clinic input]
+@critical_section
+itertools.combinations_with_replacement.__next__ as cwr_next
+[clinic start generated code]*/
+
+static PyObject *
+cwr_next_impl(cwrobject *self)
+/*[clinic end generated code: output=760ddcfbf905ee37 input=d9ed46a28a5bb29a]*/
+{
+#ifdef Py_GIL_DISABLED
+    if (itertools_running_enter_locked(&self->running,
+                                       "combinations_with_replacement") < 0)
+    {
+        return NULL;
+    }
+    PyObject *result = cwr_next_running(self);
+    itertools_running_leave_locked(&self->running);
+    return result;
+#else
+    return cwr_next_running(self);
+#endif
+}
+
 static PyMethodDef cwr_methods[] = {
     {"__sizeof__", cwr_sizeof, METH_NOARGS, sizeof_doc},
     {NULL,              NULL}   /* sentinel */
@@ -2906,6 +2994,9 @@ struct permutationsobject {
     PyObject *result;       /* most recently returned result tuple */
     Py_ssize_t r;           /* size of result tuple */
     int stopped;            /* set to 1 when the iterator is exhausted */
+#ifdef Py_GIL_DISABLED
+    uint8_t running;        /* set to 1 while next() is running */
+#endif
 };
 
 #define permutationsobject_CAST(op) ((permutationsobject *)(op))
@@ -3023,14 +3114,8 @@ permutations_traverse(PyObject *op, visitproc visit, void *arg)
     return 0;
 }
 
-/*[clinic input]
-@critical_section
-itertools.permutations.__next__ as permutations_next
-[clinic start generated code]*/
-
 static PyObject *
-permutations_next_impl(permutationsobject *self)
-/*[clinic end generated code: output=17d8db4465bd3ee5 input=d4c1a1eed76a35e0]*/
+permutations_next_running(permutationsobject *self)
 {
     permutationsobject *po = self;
     PyObject *elem;
@@ -3118,6 +3203,27 @@ permutations_next_impl(permutationsobject *self)
 empty:
     po->stopped = 1;
     return NULL;
+}
+
+/*[clinic input]
+@critical_section
+itertools.permutations.__next__ as permutations_next
+[clinic start generated code]*/
+
+static PyObject *
+permutations_next_impl(permutationsobject *self)
+/*[clinic end generated code: output=17d8db4465bd3ee5 input=d4c1a1eed76a35e0]*/
+{
+#ifdef Py_GIL_DISABLED
+    if (itertools_running_enter_locked(&self->running, "permutations") < 0) {
+        return NULL;
+    }
+    PyObject *result = permutations_next_running(self);
+    itertools_running_leave_locked(&self->running);
+    return result;
+#else
+    return permutations_next_running(self);
+#endif
 }
 
 static PyMethodDef permuations_methods[] = {

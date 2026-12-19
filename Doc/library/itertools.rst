@@ -88,6 +88,10 @@ loops that truncate the stream.
    iterable or concurrently from another thread.  Use
    :class:`threading.serialize_iterator` to share an iterator between
    threads.
+   In the :term:`free-threaded build`, :func:`product`, :func:`combinations`,
+   :func:`combinations_with_replacement` and :func:`permutations` also raise
+   :exc:`ValueError` when :func:`next` is called while they are already
+   executing.
 
 
 .. function:: accumulate(iterable[, function, *, initial=None])
