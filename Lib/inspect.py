@@ -150,6 +150,7 @@ import dis
 import collections.abc
 import enum
 import importlib.machinery
+lazy import importlib.util as _importlib_util
 import itertools
 import linecache
 import os
@@ -950,6 +951,13 @@ def getmodule(object, _filename=None):
     # Update the filename to module name cache and check yet again
     # Copy sys.modules in order to cope with changes while iterating
     for modname, module in sys.modules.copy().items():
+        if type(module) is _importlib_util._LazyModule:
+            spec = builtins.object.__getattribute__(module, '__spec__')
+            if spec.has_location and spec.origin:
+                f = getabsfile(module, spec.origin)
+                if file == f or file == os.path.realpath(f):
+                    return module
+            continue
         if ismodule(module) and hasattr(module, '__file__'):
             f = module.__file__
             if f == _filesbymodname.get(modname, None):
