@@ -1,0 +1,3 @@
+Unpacking with the ``'F'`` and ``'D'`` :mod:`struct` type codes, deprecated
+in :gh:`121249`, now emits the :exc:`DeprecationWarning` once per type code
+instead of once per unpacked value.
