@@ -634,6 +634,44 @@ class ProactorReadinessTests(WindowsEventsTestCase):
         self.assertEqual(self.loop.remove_writer(fd), not refused)
         self.assertEqual(self.loop._fd_polls, {})
 
+    def test_add_reader_after_close(self):
+        # The mirror image of test_add_writer_after_close(): a socket is
+        # closed while its writer is registered, and a reader is added (by
+        # file descriptor number) before the loop notices.  The writer is
+        # woken once and the handle is not polled again.  AFD may refuse
+        # the new poll at once, in which case add_reader() raises, or fail
+        # it later.
+        a, b = socket.socketpair()
+        self.addCleanup(a.close)
+        self.addCleanup(b.close)
+        fd = a.fileno()
+        errors = []
+        self.loop.set_exception_handler(
+            lambda loop, context: errors.append(context))
+        reads = []
+        writes = []
+        self.fill_send_buffer(a)  # so the writer is not immediately called
+        self.loop.add_writer(a, writes.append, None)
+        test_utils.run_briefly(self.loop)
+
+        a.close()
+        try:
+            self.loop.add_reader(fd, reads.append, None)
+        except OSError:
+            refused = True
+        else:
+            refused = False
+        for _ in range(10):
+            test_utils.run_briefly(self.loop)
+
+        self.assertEqual(writes, [None])
+        self.assertEqual(reads, [] if refused else [None])
+        self.assertEqual(errors, [])
+        self.assertTrue(self.loop._fd_polls[fd].closed)
+        self.assertTrue(self.loop.remove_writer(a))
+        self.assertEqual(self.loop.remove_reader(fd), not refused)
+        self.assertEqual(self.loop._fd_polls, {})
+
     def test_narrowing_interest_keeps_poll(self):
         a, b = socket.socketpair()
         self.addCleanup(a.close)

@@ -2905,6 +2905,21 @@ class ReaderWriterTestsMixin:
         self.assertTrue(self.loop.remove_reader(b))
         self.assertNoFdRegistrations()
 
+    def test_remove_writer_or_reader_not_registered(self):
+        # removing one of the two callbacks on a registered socket, when
+        # that particular callback was never added, returns False without
+        # disturbing the one that is registered.
+        a, b = self.socketpair()
+        self.loop.add_reader(a, lambda: None)
+        self.assertFalse(self.loop.remove_writer(a))
+        self.assertTrue(self.loop.remove_reader(a))
+        self.assertNoFdRegistrations()
+
+        self.loop.add_writer(a, lambda: None)
+        self.assertFalse(self.loop.remove_reader(a))
+        self.assertTrue(self.loop.remove_writer(a))
+        self.assertNoFdRegistrations()
+
     def test_many_readers(self):
         pairs = [self.socketpair() for _ in range(5)]
         received = []
@@ -3029,6 +3044,29 @@ class ReaderWriterTestsMixin:
         test_utils.run_until(self.loop, removed)
         self.assertEqual(calls, [])
         self.assertFalse(self.loop.remove_reader(a))
+
+    def test_cancelled_writer_handle_is_removed(self):
+        # The mirror image of test_cancelled_reader_handle_is_removed(): a
+        # writer whose handle was cancelled directly is removed when its
+        # file descriptor becomes writable, rather than left registered
+        # (and polled in a busy loop).
+        a, b = self.socketpair()
+        self.fill_send_buffer(b)
+        calls = []
+        handle = self.loop._add_writer(b, calls.append, None)
+        handle.cancel()
+        self.drain(a)  # frees up b's send buffer, making it writable again
+
+        def removed():
+            try:
+                self.assertNoFdRegistrations()
+            except AssertionError:
+                return False
+            return True
+
+        test_utils.run_until(self.loop, removed)
+        self.assertEqual(calls, [])
+        self.assertFalse(self.loop.remove_writer(b))
 
     def test_server_replaces_reader(self):
         # Likewise, a server replaces a reader registered before for its
