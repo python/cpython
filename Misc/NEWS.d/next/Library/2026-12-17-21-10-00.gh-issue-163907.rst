@@ -1,0 +1,4 @@
+Fix :mod:`http.client` silently discarding a malformed header line
+and all header fields after it, which could hide framing fields
+such as ``Content-Length`` and ``Transfer-Encoding``.
+Patch by stars.
