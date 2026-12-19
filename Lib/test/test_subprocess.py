@@ -574,6 +574,27 @@ class ProcessTestCase(BaseTestCase):
         with p:
             self.assertEqual(p.stdout.read(), b"orange")
 
+    @unittest.skipIf(mswindows, "select() does not support pipes on Windows")
+    @support.subTests('name', ['stdout', 'stderr'])
+    def test_unbuffered_text_pipe_select(self, name):
+        # gh-85394: with bufsize=0, reading a line in text mode must not
+        # read ahead, so that select() reports the remaining data.
+        code = ('import sys; '
+                f'sys.{name}.write("apple\\npear\\n"); '
+                f'sys.{name}.flush(); '
+                'sys.stdin.readline()')
+        with subprocess.Popen([sys.executable, '-c', code],
+                              stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE,
+                              bufsize=0, text=True) as p:
+            f = getattr(p, name)
+            self.assertEqual(f.readline(), 'apple\n')
+            r, w, x = select.select([f], [], [], support.SHORT_TIMEOUT)
+            self.assertEqual(r, [f])
+            self.assertEqual(f.readline(), 'pear\n')
+            p.stdin.write('\n')
+
     def test_stdout_filedes(self):
         # stdout is set to open file descriptor
         tf = tempfile.TemporaryFile()
