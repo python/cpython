@@ -1044,13 +1044,15 @@
                 PyObject *str = PyStackRef_AsPyObjectBorrow(str_st);
                 assert(PyLong_CheckExact(sub));
                 assert(PyUnicode_CheckExact(str));
-                if (!_PyLong_IsNonNegativeCompact((PyLongObject*)sub)) {
-                    UPDATE_MISS_STATS(BINARY_OP);
-                    assert(_PyOpcode_Deopt[opcode] == (BINARY_OP));
-                    JUMP_TO_PREDICTED(BINARY_OP);
+                Py_ssize_t len = PyUnicode_GET_LENGTH(str);
+                Py_ssize_t index;
+                if (_PyLong_IsNonNegativeCompact((PyLongObject *)sub)) {
+                    index = ((PyLongObject *)sub)->long_value.ob_digit[0];
                 }
-                Py_ssize_t index = ((PyLongObject*)sub)->long_value.ob_digit[0];
-                if (PyUnicode_GET_LENGTH(str) <= index) {
+                else {
+                    index = _PyLong_CompactValue((PyLongObject *)sub) + len;
+                }
+                if (index < 0 || len <= index) {
                     UPDATE_MISS_STATS(BINARY_OP);
                     assert(_PyOpcode_Deopt[opcode] == (BINARY_OP));
                     JUMP_TO_PREDICTED(BINARY_OP);
@@ -1221,13 +1223,15 @@
                 PyObject *str = PyStackRef_AsPyObjectBorrow(str_st);
                 assert(PyLong_CheckExact(sub));
                 assert(PyUnicode_CheckExact(str));
-                if (!_PyLong_IsNonNegativeCompact((PyLongObject*)sub)) {
-                    UPDATE_MISS_STATS(BINARY_OP);
-                    assert(_PyOpcode_Deopt[opcode] == (BINARY_OP));
-                    JUMP_TO_PREDICTED(BINARY_OP);
+                Py_ssize_t len = PyUnicode_GET_LENGTH(str);
+                Py_ssize_t index;
+                if (_PyLong_IsNonNegativeCompact((PyLongObject *)sub)) {
+                    index = ((PyLongObject *)sub)->long_value.ob_digit[0];
                 }
-                Py_ssize_t index = ((PyLongObject*)sub)->long_value.ob_digit[0];
-                if (PyUnicode_GET_LENGTH(str) <= index) {
+                else {
+                    index = _PyLong_CompactValue((PyLongObject *)sub) + len;
+                }
+                if (index < 0 || len <= index) {
                     UPDATE_MISS_STATS(BINARY_OP);
                     assert(_PyOpcode_Deopt[opcode] == (BINARY_OP));
                     JUMP_TO_PREDICTED(BINARY_OP);
