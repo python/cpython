@@ -930,6 +930,101 @@ class MultidimTest(unittest.TestCase):
         m = memoryview(bytes(range(12))).cast('B', shape=[3, 4])
         self.assertRaises(TypeError, m.__setitem__, 0, bytes([9, 9, 9, 9]))
 
+    def test_zero_dim_subview_with_ellipsis(self):
+        m1 = memoryview(bytearray([10, 20, 30]))
+        for key, expected in (((0, ...), 10), ((..., -1), 30)):
+            with self.subTest(key=key):
+                sub = m1[key]
+                self.assertIsInstance(sub, memoryview)
+                self.assertEqual(sub.ndim, 0)
+                self.assertEqual(sub.shape, ())
+                self.assertEqual(sub.strides, ())
+                self.assertEqual(sub.tolist(), expected)
+                self.assertEqual(sub.tobytes(), bytes([expected]))
+
+        m2 = self.grid()
+        for key, expected in (((1, 2, ...), 6), ((1, ..., 2), 6),
+                              ((..., 1, 2), 6)):
+            with self.subTest(key=key):
+                sub = m2[key]
+                self.assertIsInstance(sub, memoryview)
+                self.assertEqual(sub.ndim, 0)
+                self.assertEqual(sub.shape, ())
+                self.assertEqual(sub.strides, ())
+                self.assertEqual(sub.tolist(), expected)
+
+    def test_zero_dim_subview_assign(self):
+        scalar = memoryview(bytes([99])).cast('B', shape=())
+        m0 = memoryview(bytearray([1])).cast('B', shape=())
+        m1 = memoryview(bytearray([10, 20, 30]))
+        m2 = self.grid()
+
+        targets = [
+            (m0, ..., lambda v: v[()]),
+            (m1, (0, ...), lambda v: v[0]),
+            (m1, (..., -1), lambda v: v[-1]),
+            (m2, (1, 2, ...), lambda v: v[1, 2]),
+            (m2, (0, ..., 1), lambda v: v[0, 1]),
+            (m2, (..., 1, 2), lambda v: v[1, 2]),
+        ]
+        for mv, key, get in targets:
+            with self.subTest(ndim=mv.ndim, key=key):
+                mv[key] = 77
+                self.assertEqual(get(mv), 77)
+                mv[key] = scalar
+                self.assertEqual(get(mv), 99)
+                mv[key] = 55
+                mv[key] = mv[key]
+                self.assertEqual(get(mv), 55)
+
+        # 'c' format uses 1-byte bytes as scalar, which also exports a
+        # 1-D buffer, as well as a 0-D 'c' buffer.
+        mc = memoryview(bytearray(b'abc'))
+        mc_char = mc.cast('c')
+        mc0_char = memoryview(bytearray(b'z')).cast('c', shape=())
+        c0 = memoryview(b'Q').cast('c', shape=())
+        for mv, key, expected in (
+            (mc_char, (0, ...), b'X'),
+            (mc0_char, ..., b'Y'),
+        ):
+            with self.subTest(format='c', ndim=mv.ndim, key=key):
+                mv[key] = expected
+                self.assertEqual(mv.tobytes() if mv.ndim == 0 else mv[0],
+                                 expected)
+                mv[key] = c0
+                self.assertEqual(mv.tobytes() if mv.ndim == 0 else mv[0],
+                                 b'Q')
+                self.assertRaises(ValueError, mv.__setitem__, key, b'xy')
+                self.assertRaises(TypeError, mv.__setitem__, key,
+                                  memoryview(b'x'))
+                self.assertRaises(ValueError, mv.__setitem__, key, scalar)
+
+        buf = bytearray(struct.pack('6i', *range(6)))
+        mi = memoryview(buf).cast('i', shape=[2, 3])
+        mi[1, 2, ...] = 17
+        self.assertEqual(mi[1, 2], 17)
+        mi[1, 2, ...] = memoryview(struct.pack('i', 42)).cast('i', shape=())
+        self.assertEqual(mi[1, 2], 42)
+        self.assertRaises(ValueError, mi.__setitem__, (0, 0, ...), scalar)
+        self.assertRaises(TypeError, mi.__setitem__, (0, 0, ...),
+                          memoryview(struct.pack('i', 1)).cast('i'))
+
+        # 1-D buffers on numeric 0-D targets and mismatched 0-D formats fail.
+        for mv, key in ((m1, (0, ...)), (m2, (..., 1, 2)), (m0, ...)):
+            with self.subTest(error_target=mv.ndim, key=key):
+                self.assertRaises(TypeError, mv.__setitem__, key, b'x')
+                self.assertRaises(TypeError, mv.__setitem__, key,
+                                  memoryview(bytes([1])))
+                self.assertRaises(ValueError, mv.__setitem__, key, c0)
+
+        m_ro = memoryview(bytes(range(6))).cast('B', shape=[2, 3])
+        self.assertRaises(TypeError, m_ro.__setitem__, (0, 0, ...), 1)
+        self.assertRaises(TypeError, m_ro.__setitem__, (0, 0, ...), scalar)
+
+        self.assertRaises(TypeError, m0.__setitem__, (), scalar)
+        self.assertRaises(TypeError, m0.__setitem__, (), m0[...])
+        self.assertRaises(TypeError, mc0_char.__setitem__, (), c0)
+
 
 class OtherTest(unittest.TestCase):
     def test_gc_cleared_view(self):
