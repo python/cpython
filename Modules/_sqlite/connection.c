@@ -309,6 +309,18 @@ pysqlite_connection_init_impl(pysqlite_Connection *self, PyObject *database,
         goto error;
     }
 
+#ifdef Py_GIL_DISABLED
+    pysqlite_pending_stmts *pending_stmts = pysqlite_pending_stmts_new();
+    if (pending_stmts == NULL) {
+        Py_DECREF(statement_cache);
+        Py_DECREF(blobs);
+        goto error;
+    }
+    self->pending_stmts = pending_stmts;
+    _Py_atomic_store_ulong_relaxed(&self->last_user,
+                                   PyThread_get_thread_ident());
+#endif
+
     // Init connection state members.
     self->db = db;
     self->state = state;
@@ -477,11 +489,17 @@ connection_close(pysqlite_Connection *self)
     sqlite3 *db = self->db;
     self->db = NULL;
 
+#ifdef Py_GIL_DISABLED
+    pysqlite_pending_stmts *pending_stmts = self->pending_stmts;
+    self->pending_stmts = NULL;
+    pysqlite_pending_stmts_close(pending_stmts, db);
+#else
     Py_BEGIN_ALLOW_THREADS
     /* The v2 close call always returns SQLITE_OK if given a valid database
      * pointer (which we do), so we can safely ignore the return value */
     (void)sqlite3_close_v2(db);
     Py_END_ALLOW_THREADS
+#endif
 
     free_callback_contexts(self);
     return rc;
@@ -774,6 +792,10 @@ pysqlite_connection_commit_impl(pysqlite_Connection *self)
         return NULL;
     }
 
+#ifdef Py_GIL_DISABLED
+    pysqlite_pending_stmts_process(self->pending_stmts);
+#endif
+
     if (self->autocommit == AUTOCOMMIT_LEGACY) {
         if (!sqlite3_get_autocommit(self->db)) {
             if (connection_exec_stmt(self, "COMMIT") < 0) {
@@ -807,6 +829,10 @@ pysqlite_connection_rollback_impl(pysqlite_Connection *self)
     if (!pysqlite_check_thread(self) || !pysqlite_check_connection(self)) {
         return NULL;
     }
+
+#ifdef Py_GIL_DISABLED
+    pysqlite_pending_stmts_process(self->pending_stmts);
+#endif
 
     if (self->autocommit == AUTOCOMMIT_LEGACY) {
         if (!sqlite3_get_autocommit(self->db)) {
@@ -1830,6 +1856,12 @@ pysqlite_connection_load_extension_impl(pysqlite_Connection *self,
 
 int pysqlite_check_thread(pysqlite_Connection* self)
 {
+#ifdef Py_GIL_DISABLED
+    unsigned long ident = PyThread_get_thread_ident();
+    if (_Py_atomic_load_ulong_relaxed(&self->last_user) != ident) {
+        _Py_atomic_store_ulong_relaxed(&self->last_user, ident);
+    }
+#endif
     if (self->check_same_thread) {
         if (PyThread_get_thread_ident() != self->thread_ident) {
             PyErr_Format(self->ProgrammingError,
