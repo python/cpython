@@ -9,10 +9,10 @@ babel<3
 colorama<0.5
 imagesize<2
 Jinja2<4
-packaging<25
+packaging<27
 Pygments<3
 requests<3
-snowballstemmer<3
+snowballstemmer<4
 sphinxcontrib-applehelp<3
 sphinxcontrib-devhelp<3
 sphinxcontrib-htmlhelp<3
