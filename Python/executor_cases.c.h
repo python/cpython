@@ -11353,23 +11353,14 @@
             PyObject *callable_o = PyStackRef_AsPyObjectBorrow(callable);
             PyObject *dict_o = PyStackRef_AsPyObjectBorrow(dict);
             PyObject *update_o = PyStackRef_AsPyObjectBorrow(update);
-            PyObject *dupkey = NULL;
             stack_pointer[0] = update;
             stack_pointer += 1;
             ASSERT_WITHIN_STACK_BOUNDS(__FILE__, __LINE__);
             _PyFrame_SetStackPointer(frame, stack_pointer);
             _PyFrame_StackPointerValidate(frame);
-            int err = _PyDict_MergeUniq(dict_o, update_o, &dupkey);
+            int err = _PyEval_MergeKwargs(tstate, callable_o, dict_o, update_o);
             _PyFrame_StackPointerInvalidate(frame);
             if (err < 0) {
-                assert(stack_pointer == _PyFrame_GetStackPointer(frame));
-                _PyFrame_StackPointerValidate(frame);
-                _PyEval_FormatKwargsError(tstate, callable_o, update_o, dupkey);
-                _PyFrame_StackPointerInvalidate(frame);
-                assert(stack_pointer == _PyFrame_GetStackPointer(frame));
-                _PyFrame_StackPointerValidate(frame);
-                Py_XDECREF(dupkey);
-                _PyFrame_StackPointerInvalidate(frame);
                 SET_CURRENT_CACHED_VALUES(0);
                 JUMP_TO_ERROR();
             }
@@ -20203,18 +20194,21 @@
         case _MAKE_CALLARGS_A_TUPLE_r33: {
             CHECK_CURRENT_CACHED_VALUES(3);
             ASSERT_WITHIN_STACK_BOUNDS_IGNORING_CACHE(__FILE__, __LINE__);
+            _PyStackRef kwargs;
             _PyStackRef callargs;
             _PyStackRef func;
             _PyStackRef _stack_item_0 = _tos_cache0;
             _PyStackRef _stack_item_1 = _tos_cache1;
             _PyStackRef _stack_item_2 = _tos_cache2;
+            oparg = CURRENT_OPARG();
+            kwargs = _stack_item_2;
             callargs = _stack_item_1;
             func = stack_pointer[-1];
             PyObject *callargs_o = PyStackRef_AsPyObjectBorrow(callargs);
             if (!PyTuple_CheckExact(callargs_o)) {
                 stack_pointer[0] = _stack_item_0;
                 stack_pointer[1] = callargs;
-                stack_pointer[2] = _stack_item_2;
+                stack_pointer[2] = kwargs;
                 stack_pointer += 3;
                 ASSERT_WITHIN_STACK_BOUNDS(__FILE__, __LINE__);
                 _PyFrame_SetStackPointer(frame, stack_pointer);
@@ -20242,7 +20236,70 @@
                 _PyFrame_StackPointerInvalidate(frame);
                 stack_pointer += -3;
             }
-            _tos_cache2 = _stack_item_2;
+            if (oparg) {
+                PyObject *kwargs_o = PyStackRef_AsPyObjectBorrow(kwargs);
+                PyObject *func_o = PyStackRef_AsPyObjectBorrow(func);
+                PyObject *dict_o = NULL;
+                if (!PyDict_CheckExact(kwargs_o)) {
+                    stack_pointer[0] = _stack_item_0;
+                    stack_pointer[1] = callargs;
+                    stack_pointer[2] = kwargs;
+                    stack_pointer += 3;
+                    ASSERT_WITHIN_STACK_BOUNDS(__FILE__, __LINE__);
+                    _PyFrame_SetStackPointer(frame, stack_pointer);
+                    _PyFrame_StackPointerValidate(frame);
+                    dict_o = PyDict_New();
+                    _PyFrame_StackPointerInvalidate(frame);
+                    if (dict_o == NULL) {
+                        SET_CURRENT_CACHED_VALUES(0);
+                        JUMP_TO_ERROR();
+                    }
+                    assert(stack_pointer == _PyFrame_GetStackPointer(frame));
+                    _PyFrame_StackPointerValidate(frame);
+                    int err = _PyEval_MergeKwargs(tstate, func_o, dict_o, kwargs_o);
+                    _PyFrame_StackPointerInvalidate(frame);
+                    if (err < 0) {
+                        assert(stack_pointer == _PyFrame_GetStackPointer(frame));
+                        _PyFrame_StackPointerValidate(frame);
+                        Py_DECREF(dict_o);
+                        _PyFrame_StackPointerInvalidate(frame);
+                        SET_CURRENT_CACHED_VALUES(0);
+                        JUMP_TO_ERROR();
+                    }
+                }
+                else {
+                    stack_pointer[0] = _stack_item_0;
+                    stack_pointer[1] = callargs;
+                    stack_pointer[2] = kwargs;
+                    stack_pointer += 3;
+                    ASSERT_WITHIN_STACK_BOUNDS(__FILE__, __LINE__);
+                    _PyFrame_SetStackPointer(frame, stack_pointer);
+                    _PyFrame_StackPointerValidate(frame);
+                    vectorcallfunc vc = _PyVectorcall_FunctionInline(func_o);
+                    _PyFrame_StackPointerInvalidate(frame);
+                    if (vc == NULL) {
+                        assert(stack_pointer == _PyFrame_GetStackPointer(frame));
+                        _PyFrame_StackPointerValidate(frame);
+                        dict_o = PyDict_Copy(kwargs_o);
+                        _PyFrame_StackPointerInvalidate(frame);
+                        if (dict_o == NULL) {
+                            SET_CURRENT_CACHED_VALUES(0);
+                            JUMP_TO_ERROR();
+                        }
+                    }
+                }
+                if (dict_o != NULL) {
+                    _PyStackRef temp = kwargs;
+                    kwargs = PyStackRef_FromPyObjectSteal(dict_o);
+                    stack_pointer[-1] = kwargs;
+                    assert(stack_pointer == _PyFrame_GetStackPointer(frame));
+                    _PyFrame_StackPointerValidate(frame);
+                    PyStackRef_CLOSE(temp);
+                    _PyFrame_StackPointerInvalidate(frame);
+                }
+                stack_pointer += -3;
+            }
+            _tos_cache2 = kwargs;
             _tos_cache1 = callargs;
             _tos_cache0 = _stack_item_0;
             SET_CURRENT_CACHED_VALUES(3);
@@ -20545,7 +20602,7 @@
             ASSERT_WITHIN_STACK_BOUNDS(__FILE__, __LINE__);
             _PyFrame_SetStackPointer(frame, stack_pointer);
             _PyFrame_StackPointerValidate(frame);
-            PyObject *result_o = PyObject_Call(func, callargs, kwargs);
+            PyObject *result_o = _PyObject_CallOwnedKwargs(tstate, func, callargs, kwargs);
             _PyFrame_StackPointerInvalidate(frame);
             stack_pointer += -1;
             ASSERT_WITHIN_STACK_BOUNDS(__FILE__, __LINE__);
