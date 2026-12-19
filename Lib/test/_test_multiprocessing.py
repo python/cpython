@@ -2718,6 +2718,7 @@ class _TestContainers(BaseTestCase):
         self.assertEqual(b[:], [0, 1, 2, 3, 4, 0, 1, 2, 3, 4])
 
         self.assertEqual(b + [5, 6], [0, 1, 2, 3, 4, 0, 1, 2, 3, 4, 5, 6])
+        self.assertEqual([5, 6] + b, [5, 6, 0, 1, 2, 3, 4, 0, 1, 2, 3, 4])
 
         self.assertEqual(a[:], list(range(10)))
 
@@ -7403,6 +7404,9 @@ class TestSyncManagerTypes(unittest.TestCase):
         x = obj + [7]
         case.assertIsInstance(x, list)
         case.assertListEqual(x, [5, 7])
+        x = [7] + obj
+        case.assertIsInstance(x, list)
+        case.assertListEqual(x, [7, 5])
         obj += [7]
         case.assertIsInstance(obj, multiprocessing.managers.ListProxy)
         case.assertListEqual(list(obj), [5, 7])
