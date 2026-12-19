@@ -511,7 +511,7 @@ Module contents
    :func:`!replace` (or similarly named) method which handles instance
    copying.
 
-   Dataclass instances are also supported by generic function :func:`copy.replace`.
+   Dataclass instances also support :func:`copy.replace`.
 
 .. function:: is_dataclass(obj)
 
