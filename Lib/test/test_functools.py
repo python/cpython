@@ -1243,6 +1243,18 @@ class TestCmpToKey:
         key = self.cmp_to_key(mycmp=cmp1)
         self.assertEqual(key(50).obj, 50)
 
+    def test_obj_replaced_during_cmp(self):
+        # gh-162856: Don't crash when `.obj` is replaced mid-operation.
+        class Evil:
+            def __eq__(self, other):
+                replaced.obj = None
+                return False
+        key = self.cmp_to_key(list.count)
+        for side in 0, 1:
+            keys = key([Evil() for _ in range(10)]), key(object())
+            replaced = keys[side]
+            self.assertFalse(keys[0] < keys[1])
+
     def test_sort_int(self):
         def mycmp(x, y):
             return y - x
