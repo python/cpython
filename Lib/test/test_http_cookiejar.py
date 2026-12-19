@@ -93,6 +93,10 @@ class DateTimeTests(unittest.TestCase):
          # A few tests with extra space at various places
          '  03   Feb   1994  0:00  ',
          '  03-Feb-1994  ',
+
+         # Only the first three letters of the month are significant
+         'Thursday, 03-February-1994 00:00:00 GMT',
+         '03 February 1994',
         ]
 
         test_t = 760233600  # assume broken POSIX counting of seconds

@@ -1,0 +1,4 @@
+Fix :class:`http.cookiejar.CookieJar` ignoring the ``Expires`` attribute of a
+cookie when the date spells out the month name, such as
+``Friday, 1-August-1997 00:00:00 GMT``. Only the first three letters of the
+month name are now significant, as in :rfc:`6265`.
