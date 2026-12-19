@@ -25,20 +25,20 @@ __all__ = (
 
 
 import contextlib
-import io
-import inspect
-import pprint
 import sys
 import builtins
-import pkgutil
-from inspect import iscoroutinefunction
 import threading
-from annotationlib import Format
-from dataclasses import fields, is_dataclass
 from types import CodeType, LazyImportType, ModuleType, MethodType
 from unittest.util import safe_repr
-from functools import wraps, partial
+from functools import cache, wraps, partial
 from threading import RLock
+lazy import inspect
+lazy import io
+lazy import pkgutil
+lazy import pprint
+lazy from annotationlib import Format
+lazy from dataclasses import fields, is_dataclass
+lazy from inspect import iscoroutinefunction
 
 
 class InvalidSpecError(Exception):
@@ -2275,11 +2275,15 @@ class MagicProxy(Base):
         return self.create_mock()
 
 
-try:
-    _CODE_SIG = inspect.signature(partial(CodeType.__init__, None))
-    _CODE_ATTRS = dir(CodeType)
-except ValueError:
-    _CODE_SIG = None
+_CODE_ATTRS = dir(CodeType)
+
+@cache
+def _get_code_sig():
+    # Computed on first use to defer importing inspect
+    try:
+        return inspect.signature(partial(CodeType.__init__, None))
+    except ValueError:
+        return None
 
 
 class AsyncMockMixin(Base):
@@ -2292,10 +2296,10 @@ class AsyncMockMixin(Base):
         self.__dict__['_mock_await_count'] = 0
         self.__dict__['_mock_await_args'] = None
         self.__dict__['_mock_await_args_list'] = _CallList()
-        if _CODE_SIG:
+        if code_sig := _get_code_sig():
             code_mock = NonCallableMock(spec_set=_CODE_ATTRS)
             code_mock.__dict__["_spec_class"] = CodeType
-            code_mock.__dict__["_spec_signature"] = _CODE_SIG
+            code_mock.__dict__["_spec_signature"] = code_sig
         else:
             code_mock = NonCallableMock(spec_set=CodeType)
         code_mock.co_flags = (
