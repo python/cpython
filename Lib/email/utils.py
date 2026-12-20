@@ -284,6 +284,10 @@ def format_datetime(dt, usegmt=False):
         zone = '-0000'
     else:
         zone = dt.strftime("%z")
+        if len(zone) > 5:
+            raise ValueError(
+                "RFC 2822 numeric zone offsets must be whole minutes"
+            )
     return _format_timetuple_and_zone(now, zone)
 
 

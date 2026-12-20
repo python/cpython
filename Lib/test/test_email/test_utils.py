@@ -33,6 +33,12 @@ class DateTimeTests(unittest.TestCase):
         self.assertEqual(utils.format_datetime(self.aware_dt),
                          self.datestring + self.offsetstring)
 
+    def test_sub_minute_offset_raises(self):
+        tz = datetime.timezone(datetime.timedelta(seconds=30))
+        dt = datetime.datetime(*self.dateargs, tzinfo=tz)
+        with self.assertRaises(ValueError):
+            utils.format_datetime(dt)
+
     def test_usegmt(self):
         utc_dt = datetime.datetime(*self.dateargs,
                                    tzinfo=datetime.timezone.utc)
