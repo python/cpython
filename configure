@@ -937,6 +937,11 @@ PREBOLT_RULE
 LLVM_PROF_FOUND
 LLVM_PROFDATA
 LLVM_PROF_ERR
+LLVM_CS_PROF_FILE
+LLVM_CS_PROF_SHOW
+LLVM_CS_PROF_MERGER
+PGO_CS_PROF_USE_FLAG
+PGO_CS_PROF_GEN_FLAG
 LLVM_PROF_FILE
 LLVM_PROF_SHOW
 LLVM_PROF_MERGER
@@ -1874,7 +1879,8 @@ Optional Features:
   --disable-gil           enable support for running without the GIL (default
                           is no)
   --enable-pystats        enable internal statistics gathering (default is no)
-  --enable-optimizations  enable expensive, stable optimizations (PGO, etc.)
+  --enable-optimizations=[yes|no|cspgo]
+                          enable expensive, stable optimizations (PGO, etc.)
                           (default is no)
   --enable-bolt           enable usage of the llvm-bolt post-link optimizer
                           (default is no)
@@ -8892,22 +8898,40 @@ fi
 
 
 Py_OPT='false'
+Py_OPT_POLICY='none'
 { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for --enable-optimizations" >&5
 printf %s "checking for --enable-optimizations... " >&6; }
 # Check whether --enable-optimizations was given.
 if test ${enable_optimizations+y}
 then :
   enableval=$enable_optimizations;
-if test "$enableval" != no
-then
-  Py_OPT='true'
-  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: yes" >&5
-printf "%s\n" "yes" >&6; };
-else
-  Py_OPT='false'
-  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: no" >&5
-printf "%s\n" "no" >&6; };
-fi
+case "$enableval" in
+    yes)
+        Py_OPT='true'
+        Py_OPT_POLICY='default'
+        { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: yes" >&5
+printf "%s\n" "yes" >&6; }
+        ;;
+    no)
+        Py_OPT='false'
+        Py_OPT_POLICY='none'
+        { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: no" >&5
+printf "%s\n" "no" >&6; }
+        ;;
+    cspgo)
+        if test "${ac_cv_cc_name}" != "clang"; then
+          as_fn_error $? "Clang is required for a --enable-optimizations=cspgo build." "$LINENO" 5
+        fi
+        Py_OPT='true'
+        Py_OPT_POLICY='cspgo'
+        { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: yes" >&5
+printf "%s\n" "yes" >&6; }
+        ;;
+    *)
+        as_fn_error $? "unknown optimizations option: '$enableval'" "$LINENO" 5
+        ;;
+esac
+
 else case e in #(
   e) { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: no" >&5
 printf "%s\n" "no" >&6; } ;;
@@ -8923,11 +8947,16 @@ if test "$Py_OPT" = 'true' ; then
 printf "%s\n" "$as_me: WARNING: CFLAGS contains -O0 which may conflict with --enable-optimizations. Consider removing -O0 from CFLAGS for optimal performance." >&2;}
       ;;
   esac
+
   # Intentionally not forcing Py_LTO='true' here.  Too many toolchains do not
   # compile working code using it and both test_distutils and test_gdb are
   # broken when you do manage to get a toolchain that works with it.  People
   # who want LTO need to use --with-lto themselves.
-  DEF_MAKE_ALL_RULE="profile-opt"
+  if test "$Py_OPT_POLICY" = "cspgo"; then
+    DEF_MAKE_ALL_RULE="cs-profile-opt"
+  else
+    DEF_MAKE_ALL_RULE="profile-opt"
+  fi
   REQUIRE_PGO="yes"
   DEF_MAKE_RULE="build_all"
   if test "x$ac_cv_gcc_compat" = xyes
@@ -9490,6 +9519,11 @@ fi
 
 
 
+
+
+
+
+
 if test -n "$ac_tool_prefix"; then
   # Extract the first word of "${ac_tool_prefix}llvm-profdata", so it can be a program name with args.
 set dummy ${ac_tool_prefix}llvm-profdata; ac_word=$2
@@ -9626,11 +9660,24 @@ LLVM_PROF_SHOW=true
 case "$ac_cv_cc_name" in
   clang|icx)
     # Any changes made here should be reflected in the GCC+Darwin case below
-    PGO_PROF_GEN_FLAG="-fprofile-instr-generate"
-    PGO_PROF_USE_FLAG="-fprofile-instr-use=\"\$(shell pwd)/code.profclangd\""
-    LLVM_PROF_MERGER=" ${LLVM_PROFDATA} merge -output=\"\$(shell pwd)/code.profclangd\" \"\$(shell pwd)\"/*.profclangr "
-    LLVM_PROF_FILE="LLVM_PROFILE_FILE=\"\$(shell pwd)/code-%p.profclangr\""
-    LLVM_PROF_SHOW=" ${LLVM_PROFDATA} show --detailed-summary --topn=500 \"\$(shell pwd)/code.profclangd\" "
+    if test "$Py_OPT_POLICY" = "cspgo"; then
+      PGO_PROF_GEN_FLAG="-fprofile-generate"
+      PGO_PROF_USE_FLAG="-fprofile-use=\"\$(shell pwd)/profiles/base.profclangd\""
+      LLVM_PROF_MERGER=" ${LLVM_PROFDATA} merge -output=\"\$(shell pwd)/profiles/base.profclangd\" \"\$(shell pwd)\"/profiles/base/*.profclangr "
+      LLVM_PROF_FILE="LLVM_PROFILE_FILE=\"\$(shell pwd)/profiles/base/code-%p.profclangr\""
+      LLVM_PROF_SHOW=" ${LLVM_PROFDATA} show --detailed-summary --topn=500 \"\$(shell pwd)/profiles/base.profclangd\" "
+      PGO_CS_PROF_GEN_FLAG="-fcs-profile-generate"
+      PGO_CS_PROF_USE_FLAG="-fprofile-use=\"\$(shell pwd)/profiles/combined.profclangd\""
+      LLVM_CS_PROF_MERGER=" ${LLVM_PROFDATA} merge -output=\"\$(shell pwd)/profiles/combined.profclangd\" \"\$(shell pwd)\"/profiles/base.profclangd \"\$(shell pwd)\"/profiles/cs/*.profclangr "
+      LLVM_CS_PROF_FILE="LLVM_PROFILE_FILE=\"\$(shell pwd)/profiles/cs/code-%p.profclangr\""
+      LLVM_CS_PROF_SHOW=" ${LLVM_PROFDATA} show --detailed-summary --topn=500 \"\$(shell pwd)/profiles/combined.profclangd\" "
+    else
+      PGO_PROF_GEN_FLAG="-fprofile-instr-generate"
+      PGO_PROF_USE_FLAG="-fprofile-instr-use=\"\$(shell pwd)/code.profclangd\""
+      LLVM_PROF_MERGER=" ${LLVM_PROFDATA} merge -output=\"\$(shell pwd)/code.profclangd\" \"\$(shell pwd)\"/*.profclangr "
+      LLVM_PROF_FILE="LLVM_PROFILE_FILE=\"\$(shell pwd)/code-%p.profclangr\""
+      LLVM_PROF_SHOW=" ${LLVM_PROFDATA} show --detailed-summary --topn=500 \"\$(shell pwd)/code.profclangd\" "
+    fi
     if test $LLVM_PROF_FOUND = not-found
     then
       LLVM_PROF_ERR=yes

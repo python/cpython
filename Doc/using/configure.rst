@@ -696,7 +696,7 @@ Configuring Python using ``--enable-optimizations --with-lto`` (PGO + LTO) is
 recommended for best performance. The experimental ``--enable-bolt`` flag can
 also be used to improve performance.
 
-.. option:: --enable-optimizations
+.. option:: --enable-optimizations=[yes|no|cspgo]
 
    Enable Profile Guided Optimization (PGO) using :envvar:`PROFILE_TASK`
    (disabled by default).
@@ -721,6 +721,9 @@ also be used to improve performance.
 
    .. versionchanged:: 3.10
       Use ``-fno-semantic-interposition`` on GCC.
+
+   .. versionadded:: 3.16
+      To use CSPGO feature, use ``--enable-optimizations=cspgo`` on Clang.
 
 .. envvar:: PROFILE_TASK
 

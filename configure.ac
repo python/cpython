@@ -2068,19 +2068,36 @@ fi
 AC_SUBST([DEF_MAKE_ALL_RULE])
 AC_SUBST([DEF_MAKE_RULE])
 Py_OPT='false'
+Py_OPT_POLICY='none'
 AC_MSG_CHECKING([for --enable-optimizations])
 AC_ARG_ENABLE([optimizations], AS_HELP_STRING(
-                [--enable-optimizations],
+                [--enable-optimizations=@<:@yes|no|cspgo@:>@],
                 [enable expensive, stable optimizations (PGO, etc.) (default is no)]),
 [
-if test "$enableval" != no
-then
-  Py_OPT='true'
-  AC_MSG_RESULT([yes]);
-else
-  Py_OPT='false'
-  AC_MSG_RESULT([no]);
-fi],
+case "$enableval" in
+    yes)
+        Py_OPT='true'
+        Py_OPT_POLICY='default'
+        AC_MSG_RESULT([yes])
+        ;;
+    no)
+        Py_OPT='false'
+        Py_OPT_POLICY='none'
+        AC_MSG_RESULT([no])
+        ;;
+    cspgo)
+        if test "${ac_cv_cc_name}" != "clang"; then
+          AC_MSG_ERROR([Clang is required for a --enable-optimizations=cspgo build.])
+        fi
+        Py_OPT='true'
+        Py_OPT_POLICY='cspgo'
+        AC_MSG_RESULT([yes])
+        ;;
+    *)
+        AC_MSG_ERROR([unknown optimizations option: '$enableval'])
+        ;;
+esac
+],
 [AC_MSG_RESULT([no])])
 
 if test "$Py_OPT" = 'true' ; then
@@ -2092,11 +2109,16 @@ if test "$Py_OPT" = 'true' ; then
         Consider removing -O0 from CFLAGS for optimal performance.])])
       ;;
   esac
+
   # Intentionally not forcing Py_LTO='true' here.  Too many toolchains do not
   # compile working code using it and both test_distutils and test_gdb are
   # broken when you do manage to get a toolchain that works with it.  People
   # who want LTO need to use --with-lto themselves.
-  DEF_MAKE_ALL_RULE="profile-opt"
+  if test "$Py_OPT_POLICY" = "cspgo"; then
+    DEF_MAKE_ALL_RULE="cs-profile-opt"
+  else
+    DEF_MAKE_ALL_RULE="profile-opt"
+  fi
   REQUIRE_PGO="yes"
   DEF_MAKE_RULE="build_all"
   AS_VAR_IF([ac_cv_gcc_compat], [yes], [
@@ -2315,6 +2337,11 @@ AC_SUBST([PGO_PROF_USE_FLAG])
 AC_SUBST([LLVM_PROF_MERGER])
 AC_SUBST([LLVM_PROF_SHOW])
 AC_SUBST([LLVM_PROF_FILE])
+AC_SUBST([PGO_CS_PROF_GEN_FLAG])
+AC_SUBST([PGO_CS_PROF_USE_FLAG])
+AC_SUBST([LLVM_CS_PROF_MERGER])
+AC_SUBST([LLVM_CS_PROF_SHOW])
+AC_SUBST([LLVM_CS_PROF_FILE])
 AC_SUBST([LLVM_PROF_ERR])
 AC_SUBST([LLVM_PROFDATA])
 AC_PATH_TOOL([LLVM_PROFDATA], [llvm-profdata], [''], [${llvm_path}])
@@ -2343,18 +2370,46 @@ LLVM_PROF_SHOW=true
 case "$ac_cv_cc_name" in
   clang|icx)
     # Any changes made here should be reflected in the GCC+Darwin case below
-    PGO_PROF_GEN_FLAG="-fprofile-instr-generate"
-    PGO_PROF_USE_FLAG="-fprofile-instr-use=\"\$(shell pwd)/code.profclangd\""
-    LLVM_PROF_MERGER=m4_normalize("
-        ${LLVM_PROFDATA} merge
-            -output=\"\$(shell pwd)/code.profclangd\"
-            \"\$(shell pwd)\"/*.profclangr
-    ")
-    LLVM_PROF_FILE="LLVM_PROFILE_FILE=\"\$(shell pwd)/code-%p.profclangr\""
-    LLVM_PROF_SHOW=m4_normalize("
-        ${LLVM_PROFDATA} show --detailed-summary --topn=500
-            \"\$(shell pwd)/code.profclangd\"
-    ")
+    if test "$Py_OPT_POLICY" = "cspgo"; then
+      PGO_PROF_GEN_FLAG="-fprofile-generate"
+      PGO_PROF_USE_FLAG="-fprofile-use=\"\$(shell pwd)/profiles/base.profclangd\""
+      LLVM_PROF_MERGER=m4_normalize("
+          ${LLVM_PROFDATA} merge
+              -output=\"\$(shell pwd)/profiles/base.profclangd\"
+              \"\$(shell pwd)\"/profiles/base/*.profclangr
+      ")
+      LLVM_PROF_FILE="LLVM_PROFILE_FILE=\"\$(shell pwd)/profiles/base/code-%p.profclangr\""
+      LLVM_PROF_SHOW=m4_normalize("
+          ${LLVM_PROFDATA} show --detailed-summary --topn=500
+              \"\$(shell pwd)/profiles/base.profclangd\"
+      ")
+      PGO_CS_PROF_GEN_FLAG="-fcs-profile-generate"
+      PGO_CS_PROF_USE_FLAG="-fprofile-use=\"\$(shell pwd)/profiles/combined.profclangd\""
+      LLVM_CS_PROF_MERGER=m4_normalize("
+          ${LLVM_PROFDATA} merge
+              -output=\"\$(shell pwd)/profiles/combined.profclangd\"
+              \"\$(shell pwd)\"/profiles/base.profclangd
+              \"\$(shell pwd)\"/profiles/cs/*.profclangr
+      ")
+      LLVM_CS_PROF_FILE="LLVM_PROFILE_FILE=\"\$(shell pwd)/profiles/cs/code-%p.profclangr\""
+      LLVM_CS_PROF_SHOW=m4_normalize("
+          ${LLVM_PROFDATA} show --detailed-summary --topn=500
+              \"\$(shell pwd)/profiles/combined.profclangd\"
+      ")
+    else
+      PGO_PROF_GEN_FLAG="-fprofile-instr-generate"
+      PGO_PROF_USE_FLAG="-fprofile-instr-use=\"\$(shell pwd)/code.profclangd\""
+      LLVM_PROF_MERGER=m4_normalize("
+          ${LLVM_PROFDATA} merge
+              -output=\"\$(shell pwd)/code.profclangd\"
+              \"\$(shell pwd)\"/*.profclangr
+      ")
+      LLVM_PROF_FILE="LLVM_PROFILE_FILE=\"\$(shell pwd)/code-%p.profclangr\""
+      LLVM_PROF_SHOW=m4_normalize("
+          ${LLVM_PROFDATA} show --detailed-summary --topn=500
+              \"\$(shell pwd)/code.profclangd\"
+      ")
+    fi
     if test $LLVM_PROF_FOUND = not-found
     then
       LLVM_PROF_ERR=yes
