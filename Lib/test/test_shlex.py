@@ -166,6 +166,43 @@ class ShlexTest(unittest.TestCase):
             tok = lex.get_token()
         return ret
 
+    def testSplitWithoutQuotesOrEscapes(self):
+        # Strings without quotes and backslashes take a fast path.
+        # Only space, tab, CR and LF separate words, not other whitespace.
+        cases = [
+            ("", []),
+            (" \t\r\n ", []),
+            ("a", ["a"]),
+            ("a b", ["a", "b"]),
+            ("  a   b  ", ["a", "b"]),
+            ("a\tb\nc\r\nd", ["a", "b", "c", "d"]),
+            ("a\x0bb\x0cc\xa0d\u2028e\x85f\x1cg", ["a\x0bb\x0cc\xa0d\u2028e\x85f\x1cg"]),
+            ("ls -la /tmp --x=1", ["ls", "-la", "/tmp", "--x=1"]),
+            ("#not a comment", ["#not", "a", "comment"]),
+            ("h\xe9llo w\xf6rld", ["h\xe9llo", "w\xf6rld"]),
+            ("a$b `c` (d)", ["a$b", "`c`", "(d)"]),
+        ]
+        for string, expected in cases:
+            with self.subTest(string=string):
+                self.assertEqual(shlex.split(string), expected)
+                self.assertEqual(shlex.split(string, posix=True), expected)
+                # The same words, however the slow path is reached.
+                slow = shlex.shlex(string, posix=True)
+                slow.whitespace_split = True
+                slow.commenters = ''
+                self.assertEqual(list(slow), expected)
+
+    def testSplitFastPathDoesNotApplyToOtherModes(self):
+        self.assertEqual(shlex.split("a #b c", comments=True), ["a"])
+        self.assertEqual(shlex.split("a #b c"), ["a", "#b", "c"])
+        self.assertEqual(shlex.split("a b", posix=False), ["a", "b"])
+        self.assertEqual(shlex.split("a 'b c'"), ["a", "b c"])
+        self.assertEqual(shlex.split('a "b c"'), ["a", "b c"])
+        self.assertEqual(shlex.split("a\\ b"), ["a b"])
+        self.assertRaises(ValueError, shlex.split, "a 'b")
+        self.assertRaises(ValueError, shlex.split, "a\\")
+        self.assertRaises(ValueError, shlex.split, None)
+
     def testSplitNone(self):
         with self.assertRaises(ValueError):
             shlex.split(None)

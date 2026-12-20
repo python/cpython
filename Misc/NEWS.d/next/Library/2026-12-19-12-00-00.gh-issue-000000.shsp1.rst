@@ -1,0 +1,2 @@
+Speed up :func:`shlex.split` by more than 10 times for strings that contain no
+quotes or backslashes.

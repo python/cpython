@@ -301,10 +301,17 @@ class shlex:
             raise StopIteration
         return token
 
+_WS_TO_SPACE = str.maketrans('\t\r\n', '   ')
+
 def split(s, comments=False, posix=True):
     """Split the string *s* using shell-like syntax."""
     if s is None:
         raise ValueError("s argument must not be None")
+    if (posix and not comments and isinstance(s, str)
+            and "'" not in s and '"' not in s and "\\" not in s):
+        # Fast path: with no quotes or escapes, the words are just the
+        # runs of characters between the four whitespace characters.
+        return list(filter(None, s.translate(_WS_TO_SPACE).split(' ')))
     lex = shlex(s, posix=posix)
     lex.whitespace_split = True
     if not comments:
