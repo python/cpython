@@ -1,0 +1,1 @@
+Fix :class:`urllib.robotparser.RobotFileParser` to ignore URL fragments when matching rules.

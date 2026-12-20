@@ -511,6 +511,15 @@ Disallow: /yet/one/path?name=value&more
            '/yet/one/path?name=value&more']
 
 
+class URLFragmentTest(BaseRobotTest, unittest.TestCase):
+    robots_txt = """\\
+User-agent: *
+Disallow: /*private
+"""
+    good = ['https://example.com/public#/private']
+    bad = ['https://example.com/public/private']
+
+
 class PercentEncodingTest(BaseRobotTest, unittest.TestCase):
     robots_txt = """\
 User-agent: *

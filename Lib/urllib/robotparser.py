@@ -217,7 +217,9 @@ class RobotFileParser:
         # TODO: The private API is used in order to preserve an empty query.
         # This is temporary until the public API starts supporting this feature.
         parsed_url = urllib.parse._urlsplit(url, '')
-        url = urllib.parse._urlunsplit(None, None, *parsed_url[2:])
+        url = urllib.parse._urlunsplit(
+            None, None, parsed_url.path, parsed_url.query, None
+        )
         url = normalize_uri(url)
         if not url:
             url = "/"
