@@ -821,12 +821,13 @@ class TestFrameLocals(unittest.TestCase):
         g.close()
         frame.clear()
         self.assertNotIn('c', proxy)
-        proxy['c'] = [2]
-        self.assertEqual(proxy['c'], [2])
-        proxy['c'] = [3]
-        self.assertEqual(proxy['c'], [3])
-        frame.clear()
-        self.assertNotIn('c', proxy)
+        proxy['c'] = [1]
+        self.assertEqual(proxy['c'], [1])
+        # Top-level functions can use deferred reference counting.
+        proxy['c'] = eval('lambda: None', {})
+        support.gc_collect()
+        proxy['c'] = 2
+        self.assertEqual(proxy['c'], 2)
 
 
 class FrameLocalsProxyMappingTests(mapping_tests.TestHashMappingProtocol):

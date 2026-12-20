@@ -151,10 +151,7 @@ framelocalsproxy_getval(_PyInterpreterFrame *frame, PyCodeObject *co, int i)
     }
 
     if (cell != NULL) {
-        // Locking the cell can suspend the frame's critical section.
-        Py_INCREF(cell);
         value = PyCell_GetRef((PyCellObject *)cell);
-        Py_DECREF(cell);
     }
     else {
         Py_XINCREF(value);
@@ -364,30 +361,28 @@ framelocalsproxy_setfast_lock_held(PyFrameObject *frame, int i,
 
     _PyLocals_Kind kind = _PyLocals_GetKind(co->co_localspluskinds, i);
     _PyStackRef oldvalue = fast[i];
+
+    // After frame.clear(), GC skips the local slots.
+    // A deferred reference there may no longer point to a live object.
+    if (kind == CO_FAST_FREE && frame->f_frame->stackpointer == fast
+        && !PyStackRef_RefcountOnObject(oldvalue)) {
+        PyStackRef_XSETREF(fast[i], PyStackRef_FromPyObjectNew(value));
+        return 0;
+    }
+
+    // A previous write through f_locals may have stored a plain value
+    // in place of the cleared closure cell.
     PyObject *cell = NULL;
-    if (kind == CO_FAST_FREE) {
-        // frame.clear() drops the closure cell. A line jump can also
-        // replace an empty slot with None.
-        if (PyStackRef_IsNull(oldvalue) || PyStackRef_IsNone(oldvalue)) {
-            cell = PyCell_New(value);
-            if (cell == NULL) {
-                return -1;
-            }
-            PyStackRef_XSETREF(fast[i], PyStackRef_FromPyObjectSteal(cell));
-            return 0;
-        }
-        cell = PyStackRef_AsPyObjectBorrow(oldvalue);
-        assert(PyCell_Check(cell));
-    } else if (kind & CO_FAST_CELL && !PyStackRef_IsNull(oldvalue)) {
+    if ((kind == CO_FAST_FREE || kind & CO_FAST_CELL)
+        && !PyStackRef_IsNull(oldvalue)) {
         PyObject *as_obj = PyStackRef_AsPyObjectBorrow(oldvalue);
         if (PyCell_Check(as_obj)) {
             cell = as_obj;
         }
     }
     if (cell != NULL) {
-        Py_INCREF(cell);
-        *old_value = PyCell_SwapTakeRef((PyCellObject *)cell, Py_NewRef(value));
-        Py_DECREF(cell);
+        Py_XINCREF(value);
+        *old_value = PyCell_SwapTakeRef((PyCellObject *)cell, value);
     } else if (value != PyStackRef_AsPyObjectBorrow(oldvalue)) {
         PyObject *old_obj = PyStackRef_AsPyObjectBorrow(fast[i]);
         if (old_obj != NULL && !_Py_IsImmortal(old_obj)) {
@@ -2216,8 +2211,7 @@ frame_tp_clear(PyObject *op)
         sp--;
         PyStackRef_CLEAR(*sp);
     }
-    // Keep the locals in bounds for subsequent writes through f_locals.
-    f->f_frame->stackpointer = _PyFrame_Stackbase(f->f_frame);
+    f->f_frame->stackpointer = locals;
     Py_CLEAR(f->f_frame->f_locals);
     return 0;
 }
@@ -2446,7 +2440,29 @@ frame_get_var(_PyInterpreterFrame *frame, PyCodeObject *co, int i,
 
     PyObject *value = NULL;
     if (frame->stackpointer == NULL || frame->stackpointer > frame->localsplus + i) {
-        value = framelocalsproxy_getval(frame, co, i);
+        value = PyStackRef_AsPyObjectBorrow(frame->localsplus[i]);
+        if (kind & CO_FAST_FREE) {
+            // The cell was set by COPY_FREE_VARS.
+            assert(value != NULL && PyCell_Check(value));
+            value = PyCell_GetRef((PyCellObject *)value);
+        }
+        else if (kind & CO_FAST_CELL) {
+            if (value != NULL) {
+                if (PyCell_Check(value)) {
+                    assert(!_PyFrame_IsIncomplete(frame));
+                    value = PyCell_GetRef((PyCellObject *)value);
+                }
+                else {
+                    // (likely) Otherwise it is an arg (kind & CO_FAST_LOCAL),
+                    // with the initial value set when the frame was created...
+                    // (unlikely) ...or it was set via the f_locals proxy.
+                    Py_INCREF(value);
+                }
+            }
+        }
+        else {
+            Py_XINCREF(value);
+        }
     }
     *pvalue = value;
     return 1;
