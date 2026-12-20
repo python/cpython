@@ -1,3 +1,0 @@
-Speed up :meth:`datetime.datetime.fromordinal` by about 15% (30% in the
-pure-Python implementation) by using the `Neri–Schneider algorithm
-<https://doi.org/10.1002/spe.3172>`__.

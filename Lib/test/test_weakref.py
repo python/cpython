@@ -1028,8 +1028,6 @@ class ReferencesTestCase(TestBase):
         gc.collect()
 
     @support.skip_if_sanitizer("requires deep stack", thread=True)
-    @support.skip_emscripten_stack_overflow()
-    @support.skip_wasi_stack_overflow()
     def test_trashcan_deferred_dealloc(self):
         # When the C stack is nearly exhausted, the trashcan defers
         # deallocation of an object whose refcount has dropped to 0, leaving

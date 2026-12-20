@@ -39,9 +39,10 @@ from test.libregrtest import setup
 from test.libregrtest import utils
 from test.libregrtest.filter import get_match_tests, match_test
 from test.libregrtest.reporter import GitHubActionsReporter
-from test.libregrtest.result import State, TestResult, TestStats
+from test.libregrtest.result import (
+    State, TestResult, TestStats, LOG_PEAK_MEMORY_MIN)
 from test.libregrtest.results import TestResults
-from test.libregrtest.utils import normalize_test_name
+from test.libregrtest.utils import normalize_test_name, get_peak_memory_usage
 
 if not support.has_subprocess_support:
     raise unittest.SkipTest("test module requires subprocess")
@@ -1010,7 +1011,9 @@ class ProgramsTestCase(BaseTestCase):
         # Tools\buildbot\test.bat
         script = os.path.join(ROOT_DIR, 'Tools', 'buildbot', 'test.bat')
         test_args = ['--testdir=%s' % self.tmptestdir]
-        if platform.machine() == 'ARM64':
+        if sysconfig.get_platform() == 'win-arm64ec':
+            test_args.append('-arm64ec')
+        elif platform.machine() == 'ARM64':
             test_args.append('-arm64') # ARM 64-bit build
         elif platform.machine() == 'ARM':
             test_args.append('-arm32')   # 32-bit ARM build
@@ -1029,7 +1032,9 @@ class ProgramsTestCase(BaseTestCase):
         if not os.path.isfile(script):
             self.skipTest(f'File "{script}" does not exist')
         rt_args = ["-q"]             # Quick, don't run tests twice
-        if platform.machine() == 'ARM64':
+        if sysconfig.get_platform() == 'win-arm64ec':
+            rt_args.append('-arm64ec')
+        elif platform.machine() == 'ARM64':
             rt_args.append('-arm64') # ARM 64-bit build
         elif platform.machine() == 'ARM':
             rt_args.append('-arm32')   # 32-bit ARM build
@@ -2682,6 +2687,34 @@ class ArgsTestCase(BaseTestCase):
         output = self.run_tests('--pythoninfo', testname)
         self.assertIn("Python build information", output)
 
+    def test_peak_memory_usage(self):
+        peak = get_peak_memory_usage()
+        if peak is None:
+            self.skipTest("get_peak_memory_usage() is not supported "
+                          "on this platform")
+
+        alloc_size = int(LOG_PEAK_MEMORY_MIN * 1.5)
+        code = textwrap.dedent(fr"""
+            import unittest
+
+            ALLOC_SIZE = {alloc_size}
+
+            class AllocTests(unittest.TestCase):
+                def test_alloc(self):
+                    large_obj = b'x' * ALLOC_SIZE
+        """)
+        testname = self.create_test(code=code)
+        output = self.run_tests('-j0', '--peak-memory-usage', testname)
+
+        # Check memory usage of the worker process
+        self.regex_search(r'\(peak memory: ', output)
+
+        # On Windows, get_peak_memory_usage() doesn't count the memory
+        # of child processes
+        if not support.MS_WINDOWS:
+            # Check total memory usage in the final report
+            self.regex_search(r'^Peak memory usage: ', output)
+
 
 class FindTestsTestCase(BaseTestCase):
     def test_collect_cases_groups_by_module(self):
@@ -2995,6 +3028,17 @@ class TestUtils(unittest.TestCase):
                          'test_cmath')
         self.assertEqual(cleanup_test_name('test_asyncio.test_graph'),
                          'test_asyncio.test_graph')
+
+    def test_format_filesize(self):
+        format_filesize = utils.format_filesize
+        self.assertEqual(format_filesize(0),
+                         '0 B')
+        self.assertEqual(utils.format_filesize(1024),
+                         '1.0 kiB')
+        self.assertEqual(utils.format_filesize(12 * 1024 * 1024 + 700 * 1024),
+                         '12.7 MiB')
+        self.assertEqual(utils.format_filesize(8 * 1024 * 1024 * 1024 + 300 * 1024 * 1024),
+                         '8.3 GiB')
 
 
 class GitHubActionsReporterTestCase(unittest.TestCase):

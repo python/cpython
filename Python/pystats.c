@@ -280,14 +280,6 @@ print_optimization_stats(FILE *out, OptimizationStats *stats)
 
     print_histogram(out, "Trace length", stats->trace_length_hist);
     print_histogram(out, "Trace run length", stats->trace_run_length_hist);
-    print_histogram(out, "Optimized trace length", stats->optimized_trace_length_hist);
-
-    fprintf(out, "Optimization optimizer attempts: %" PRIu64 "\n", stats->optimizer_attempts);
-    fprintf(out, "Optimization optimizer successes: %" PRIu64 "\n", stats->optimizer_successes);
-    fprintf(out, "Optimization optimizer failure no memory: %" PRIu64 "\n",
-            stats->optimizer_failure_reason_no_memory);
-    fprintf(out, "Optimizer remove globals builtins changed: %" PRIu64 "\n", stats->remove_globals_builtins_changed);
-    fprintf(out, "Optimizer remove globals incorrect keys: %" PRIu64 "\n", stats->remove_globals_incorrect_keys);
     for (int i = 0; i <= MAX_UOP_REGS_ID; i++) {
         if (stats->opcode[i].execution_count) {
             fprintf(out, "uops[%s].execution_count : %" PRIu64 "\n", _PyUOpName(i), stats->opcode[i].execution_count);
@@ -313,16 +305,6 @@ print_optimization_stats(FILE *out, OptimizationStats *stats)
                 fprintf(out, "uop[%s].pair_count[%s] : %" PRIu64 "\n",
                         _PyOpcode_uop_name[i], _PyOpcode_uop_name[j], stats->opcode[i].pair_count[j]);
             }
-        }
-    }
-    for (int i = 0; i < MAX_UOP_REGS_ID; i++) {
-        if (stats->error_in_opcode[i]) {
-            fprintf(
-                out,
-                "error_in_opcode[%s].count : %" PRIu64 "\n",
-                _PyUOpName(i),
-                stats->error_in_opcode[i]
-            );
         }
     }
     fprintf(out, "JIT total memory size: %" PRIu64 "\n", stats->jit_total_memory_size);
@@ -355,7 +337,6 @@ print_rare_event_stats(FILE *out, RareEventStats *stats)
     fprintf(out, "Rare event (builtin_dict): %" PRIu64 "\n", stats->builtin_dict);
     fprintf(out, "Rare event (func_modification): %" PRIu64 "\n", stats->func_modification);
     fprintf(out, "Rare event (watched_dict_modification): %" PRIu64 "\n", stats->watched_dict_modification);
-    fprintf(out, "Rare event (watched_globals_modification): %" PRIu64 "\n", stats->watched_globals_modification);
 }
 
 static void
@@ -475,11 +456,6 @@ merge_optimization_stats(OptimizationStats *dest, const OptimizationStats *src)
     dest->low_confidence += src->low_confidence;
     dest->unknown_callee += src->unknown_callee;
     dest->executors_invalidated += src->executors_invalidated;
-    dest->optimizer_attempts += src->optimizer_attempts;
-    dest->optimizer_successes += src->optimizer_successes;
-    dest->optimizer_failure_reason_no_memory += src->optimizer_failure_reason_no_memory;
-    dest->remove_globals_builtins_changed += src->remove_globals_builtins_changed;
-    dest->remove_globals_incorrect_keys += src->remove_globals_incorrect_keys;
     dest->jit_total_memory_size += src->jit_total_memory_size;
     dest->jit_code_size += src->jit_code_size;
     dest->jit_trampoline_size += src->jit_trampoline_size;
@@ -495,11 +471,7 @@ merge_optimization_stats(OptimizationStats *dest, const OptimizationStats *src)
     for (int i = 0; i < _Py_UOP_HIST_SIZE; i++) {
         dest->trace_length_hist[i] += src->trace_length_hist[i];
         dest->trace_run_length_hist[i] += src->trace_run_length_hist[i];
-        dest->optimized_trace_length_hist[i] += src->optimized_trace_length_hist[i];
         dest->trace_total_memory_hist[i] += src->trace_total_memory_hist[i];
-    }
-    for (int i = 0; i <= PYSTATS_MAX_UOP_ID; i++) {
-        dest->error_in_opcode[i] += src->error_in_opcode[i];
     }
 }
 
@@ -520,7 +492,6 @@ merge_rare_event_stats(RareEventStats *dest, const RareEventStats *src)
     dest->builtin_dict += src->builtin_dict;
     dest->func_modification += src->func_modification;
     dest->watched_dict_modification += src->watched_dict_modification;
-    dest->watched_globals_modification += src->watched_globals_modification;
 }
 
 static void
