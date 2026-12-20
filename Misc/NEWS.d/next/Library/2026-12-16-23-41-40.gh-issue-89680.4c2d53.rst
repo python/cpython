@@ -1,0 +1,2 @@
+Fix :meth:`tarfile.TarFile.add` silently skipping a directory whose path
+matches the archive's *name* when *fileobj* is supplied.
