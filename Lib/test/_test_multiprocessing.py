@@ -579,6 +579,19 @@ class _TestProcess(BaseTestCase):
         time.sleep(100)
 
     @classmethod
+    def _wait_for_sigint(cls, event):
+        # time.sleep() can miss a SIGINT whose Python handler runs after the
+        # last check for pending signals but before the sleep syscall: it
+        # then sleeps for the whole delay.  The wakeup fd records the
+        # signal whenever it arrives, so the read returns and the pending
+        # KeyboardInterrupt is raised.
+        r, w = os.pipe()
+        os.set_blocking(w, False)
+        signal.set_wakeup_fd(w)
+        event.set()
+        os.read(r, 1)
+
+    @classmethod
     def _sleep_no_int_handler(cls, event):
         signal.signal(signal.SIGINT, signal.SIG_DFL)
         cls._sleep_some_event(event)
@@ -625,10 +638,10 @@ class _TestProcess(BaseTestCase):
             # On the Gentoo buildbot waitpid() often seems to block forever.
             # We use alarm() to interrupt it if it blocks for too long.
             def handler(*args):
-                raise RuntimeError('join took too long: %s' % p)
+                raise RuntimeError(f'join took longer than {timeout} seconds: {p}')
             old_handler = signal.signal(signal.SIGALRM, handler)
             try:
-                signal.alarm(10)
+                signal.alarm(int(timeout))
                 self.assertEqual(join(), None)
             finally:
                 signal.alarm(0)
@@ -648,7 +661,8 @@ class _TestProcess(BaseTestCase):
     @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
     @unittest.skipIf(os.name == 'nt', "POSIX only")
     def test_interrupt(self):
-        exitcode = self._kill_process(multiprocessing.Process.interrupt)
+        exitcode = self._kill_process(multiprocessing.Process.interrupt,
+                                      target=self._wait_for_sigint)
         self.assertEqual(exitcode, 1)
         # exit code 1 is hard-coded for uncaught exceptions
         # (KeyboardInterrupt in this case)
@@ -994,7 +1008,9 @@ class _TestProcess(BaseTestCase):
         self.assertEqual(proc2.exitcode, 0)
 
         proc.join()
-        self.assertTrue(evt.is_set())
+        # After SIGKILL, join() can return (exitcode 255) as soon as the
+        # status pipe is closed, before the orphaned child has run.
+        self.assertTrue(evt.wait(support.SHORT_TIMEOUT))
         self.assertIn(proc.exitcode, (0, 255))
 
     def test_forkserver_sigint(self):
@@ -1220,8 +1236,10 @@ class _TestQueue(BaseTestCase):
         queue.put(5, False, None)
         queue.put_nowait(6)
 
-        # the values may be in buffer but not yet in pipe so sleep a bit
-        time.sleep(DELTA)
+        # The values may be in the buffer but not yet in the pipe.
+        for _ in support.sleeping_retry(support.SHORT_TIMEOUT):
+            if not queue_empty(queue):
+                break
 
         self.assertEqual(queue_empty(queue), False)
         self.assertEqual(queue_full(queue, MAXSIZE), True)
@@ -1342,8 +1360,10 @@ class _TestQueue(BaseTestCase):
         for i in range(10):
             queue.put(i)
 
-        # wait to make sure thread starts before we fork a new process
-        time.sleep(DELTA)
+        # Wait for the feeder thread to write to the pipe before forking.
+        for _ in support.sleeping_retry(support.SHORT_TIMEOUT):
+            if not queue_empty(queue):
+                break
 
         # fork process
         p = self.Process(target=self._test_fork, args=(queue,))
@@ -1566,7 +1586,7 @@ class _TestLock(BaseTestCase):
                              args=(lock, l),
                              name=tname)
         t.start()
-        time.sleep(0.1)
+        threading_helper.join_thread(t)
         self.assertEqual(f'<Lock(owner=MainProcess|{tname})>', l[0])
         lock.release()
 
@@ -1574,7 +1594,7 @@ class _TestLock(BaseTestCase):
                              args=(lock,),
                              name=tname)
         t.start()
-        time.sleep(0.1)
+        threading_helper.join_thread(t)
         self.assertEqual('<Lock(owner=SomeOtherThread)>', repr(lock))
         lock.release()
 
@@ -3159,6 +3179,7 @@ class _TestPool(BaseTestCase):
         with self.assertRaisesRegex(expected_exception, expected_regex):
             method(str, range(4), buffersize=buffersize)
 
+    @unittest.skipUnless(HAS_SHAREDCTYPES, 'needs sharedctypes')
     @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
     @support.subTests('method_name', ("imap", "imap_unordered"))
     def test_imap_and_imap_unordered_when_buffer_is_full(self, method_name):
@@ -3174,26 +3195,30 @@ class _TestPool(BaseTestCase):
                 last_produced_task_arg.value = arg
                 yield arg
 
-        method = getattr(p, method_name)
-        it = method(functools.partial(sqr, wait=0.2), produce_args())
+        def wait_for_produced_args(threshold):
+            for _ in support.sleeping_retry(support.SHORT_TIMEOUT, error=False):
+                if last_produced_task_arg.value > threshold:
+                    break
+            self.assertGreater(last_produced_task_arg.value, threshold)
 
-        time.sleep(0.2)
-        # `iterable` could've been advanced only `processes` times,
-        # but in fact it advances further (`> processes`) because of
-        # not waiting for workers or user code to catch up.
-        self.assertGreater(last_produced_task_arg.value, processes)
+        try:
+            method = getattr(p, method_name)
+            it = method(functools.partial(sqr, wait=0.2), produce_args())
 
-        next(it)
-        time.sleep(0.2)
-        self.assertGreater(last_produced_task_arg.value, processes + 1)
+            # Without a buffer limit, the iterable advances without waiting
+            # for workers or user code to catch up.
+            wait_for_produced_args(processes)
 
-        next(it)
-        time.sleep(0.2)
-        self.assertGreater(last_produced_task_arg.value, processes + 2)
+            next(it)
+            wait_for_produced_args(processes + 1)
 
-        p.terminate()
-        p.join()
+            next(it)
+            wait_for_produced_args(processes + 2)
+        finally:
+            p.terminate()
+            p.join()
 
+    @unittest.skipUnless(HAS_SHAREDCTYPES, 'needs sharedctypes')
     @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
     @support.subTests('method_name', ("imap", "imap_unordered"))
     def test_imap_and_imap_unordered_with_buffersize_when_buffer_is_full(
@@ -3211,23 +3236,29 @@ class _TestPool(BaseTestCase):
                 last_produced_task_arg.value = arg
                 yield arg
 
-        method = getattr(p, method_name)
-        it = method(functools.partial(sqr, wait=0.2), produce_args(),
-                    buffersize=processes)
+        def wait_for_produced_args(expected):
+            # Consuming a result allows the task handler to advance the
+            # iterable, but does not wait for it to do so.
+            for _ in support.sleeping_retry(support.SHORT_TIMEOUT, error=False):
+                if last_produced_task_arg.value >= expected:
+                    break
+            self.assertEqual(last_produced_task_arg.value, expected)
 
-        time.sleep(0.2)
-        self.assertEqual(last_produced_task_arg.value, processes)
+        try:
+            method = getattr(p, method_name)
+            it = method(functools.partial(sqr, wait=0.2), produce_args(),
+                        buffersize=processes)
 
-        next(it)
-        time.sleep(0.2)
-        self.assertEqual(last_produced_task_arg.value, processes + 1)
+            wait_for_produced_args(processes)
 
-        next(it)
-        time.sleep(0.2)
-        self.assertEqual(last_produced_task_arg.value, processes + 2)
+            next(it)
+            wait_for_produced_args(processes + 1)
 
-        p.terminate()
-        p.join()
+            next(it)
+            wait_for_produced_args(processes + 2)
+        finally:
+            p.terminate()
+            p.join()
 
     @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
     @support.subTests('method_name', ("imap", "imap_unordered"))
@@ -3433,8 +3464,11 @@ class _TestPool(BaseTestCase):
         self.pool.map(identity, objs)
 
         del objs
-        time.sleep(DELTA)  # let threaded cleanup code run
-        support.gc_collect()  # For PyPy or other GCs.
+        for _ in support.sleeping_retry(support.SHORT_TIMEOUT, error=False):
+            support.gc_collect()  # For PyPy or other GCs.
+            if (all(wr() is None for wr in refs)
+                    and CountedObject.n_instances == 0):
+                break
         self.assertEqual(set(wr() for wr in refs), {None})
         # With a process pool, copies of the objects are returned, check
         # they were released too.
@@ -3474,11 +3508,113 @@ class _TestPool(BaseTestCase):
             pool = None
             support.gc_collect()
 
+class CallbackError(Exception): pass
+
+class CallbackBaseException(BaseException): pass
+
 def raising():
     raise KeyError("key")
 
+def raising_map(x):
+    raise KeyError("key")
+
+def reraise(exc):
+    raise exc
+
+def raise_with_context(exc):
+    try:
+        raise ZeroDivisionError
+    except ZeroDivisionError:
+        raise CallbackError('callback failed')
+
 def unpickleable_result():
     return lambda: 42
+
+class _TestPoolCallbackErrors(BaseTestCase):
+    ALLOWED_TYPES = ('processes', )
+
+    @staticmethod
+    def _raise(value):
+        raise CallbackError('callback failed')
+
+    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
+    def test_apply_async_callback_raises(self):
+        with multiprocessing.Pool(1) as p:
+            res = p.apply_async(sqr, (7,), callback=self._raise)
+            with self.assertRaises(CallbackError):
+                res.get(support.SHORT_TIMEOUT)
+            # the pool is still usable
+            self.assertEqual(p.apply(sqr, (3,)), 9)
+            self.assertTrue(p._result_handler.is_alive())
+
+    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
+    def test_apply_async_callback_raises_base_exception(self):
+        def raise_base(value):
+            raise CallbackBaseException
+        with multiprocessing.Pool(1) as p:
+            res = p.apply_async(sqr, (7,), callback=raise_base)
+            with self.assertRaises(CallbackBaseException):
+                res.get(support.SHORT_TIMEOUT)
+            # the pool did not hang
+            self.assertEqual(p.apply(sqr, (3,)), 9)
+
+    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
+    def test_apply_async_error_callback_raises(self):
+        with multiprocessing.Pool(1) as p:
+            res = p.apply_async(raising, error_callback=self._raise)
+            with self.assertRaises(CallbackError) as cm:
+                res.get(support.SHORT_TIMEOUT)
+            # the original error is not lost
+            self.assertIsInstance(cm.exception.__context__, KeyError)
+            self.assertEqual(p.apply(sqr, (3,)), 9)
+
+    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
+    def test_apply_async_error_callback_reraises(self):
+        with multiprocessing.Pool(1) as p:
+            res = p.apply_async(raising, error_callback=reraise)
+            with self.assertRaises(KeyError) as cm:
+                res.get(support.SHORT_TIMEOUT)
+            # the error is not its own context
+            self.assertIsNone(cm.exception.__context__)
+            self.assertEqual(p.apply(sqr, (3,)), 9)
+
+    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
+    def test_map_async_error_callback_reraises(self):
+        with multiprocessing.Pool(1) as p:
+            res = p.map_async(raising_map, [0], error_callback=reraise)
+            with self.assertRaises(KeyError) as cm:
+                res.get(support.SHORT_TIMEOUT)
+            self.assertIsNone(cm.exception.__context__)
+            self.assertEqual(p.apply(sqr, (3,)), 9)
+
+    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
+    def test_apply_async_error_callback_raises_with_context(self):
+        # the original error is kept at the end of the context chain
+        with multiprocessing.Pool(1) as p:
+            res = p.apply_async(raising, error_callback=raise_with_context)
+            with self.assertRaises(CallbackError) as cm:
+                res.get(support.SHORT_TIMEOUT)
+            context = cm.exception.__context__
+            self.assertIsInstance(context, ZeroDivisionError)
+            self.assertIsInstance(context.__context__, KeyError)
+            self.assertEqual(p.apply(sqr, (3,)), 9)
+
+    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
+    def test_map_async_callback_raises(self):
+        with multiprocessing.Pool(1) as p:
+            res = p.map_async(sqr, list(range(3)), callback=self._raise)
+            with self.assertRaises(CallbackError):
+                res.get(support.SHORT_TIMEOUT)
+            self.assertEqual(p.apply(sqr, (3,)), 9)
+
+    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
+    def test_map_async_error_callback_raises(self):
+        with multiprocessing.Pool(1) as p:
+            res = p.map_async(raising_map, [0], error_callback=self._raise)
+            with self.assertRaises(CallbackError) as cm:
+                res.get(support.SHORT_TIMEOUT)
+            self.assertIsInstance(cm.exception.__context__, KeyError)
+            self.assertEqual(p.apply(sqr, (3,)), 9)
 
 class _TestPoolWorkerErrors(BaseTestCase):
     ALLOWED_TYPES = ('processes', )
@@ -3661,6 +3797,29 @@ class _TestMyManager(BaseTestCase):
         with manager:
             self.common(manager)
         self.assertEqual(manager._process.exitcode, 0)
+
+    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
+    @support.skip_if_sanitizer('TSan: leaks threads', thread=True)
+    def test_get_server(self):
+        cases = [(MyManager, multiprocessing.managers.Server)]
+        if HAS_SHMEM:
+            cases.append((multiprocessing.managers.SharedMemoryManager,
+                          multiprocessing.managers.SharedMemoryServer))
+        for manager_class, server_class in cases:
+            with self.subTest(manager_class=manager_class.__name__):
+                manager = manager_class(shutdown_timeout=SHUTDOWN_TIMEOUT)
+                server = manager.get_server()
+                server.listener.close()
+                self.assertIs(type(server), server_class)
+
+                manager.start()
+                try:
+                    with self.assertRaises(multiprocessing.ProcessError):
+                        manager.get_server()
+                finally:
+                    manager.shutdown()
+                with self.assertRaises(multiprocessing.ProcessError):
+                    manager.get_server()
 
     def common(self, manager):
         foo = manager.Foo()
@@ -3926,7 +4085,7 @@ class _TestConnection(BaseTestCase):
         self.assertTimingAlmostEqual(poll.elapsed, TIMEOUT1)
 
         conn.send(None)
-        time.sleep(.1)
+        self.assertTrue(conn.poll(support.SHORT_TIMEOUT))
 
         self.assertEqual(poll(TIMEOUT1), True)
         self.assertTimingAlmostEqual(poll.elapsed, 0)
@@ -4227,11 +4386,10 @@ class _TestListenerClient(BaseTestCase):
         p = self.Process(target=self._test, args=(l.address,))
         p.daemon = True
         p.start()
-        time.sleep(1)
-        # On Windows the client process should by now have connected,
-        # written data and closed the pipe handle by now.  This causes
-        # ConnectNamdedPipe() to fail with ERROR_NO_DATA.  See Issue
-        # 14725.
+        join_process(p)
+        # On Windows the client process has now connected, written data
+        # and closed the pipe handle.  This causes ConnectNamedPipe()
+        # to fail with ERROR_NO_DATA.  See Issue 14725.
         conn = l.accept()
         self.assertEqual(conn.recv(), 'hello')
         conn.close()
@@ -4876,6 +5034,42 @@ class _TestSharedMemory(BaseTestCase):
                 with self.assertRaises(FileNotFoundError):
                     pickle.loads(pickled_sms)
 
+    def test_shared_memory_del_with_live_buffer(self):
+        # gh-155003: Garbage collecting a SharedMemory must not release a
+        # buffer that is still in use, and must still close the file
+        # descriptor.
+        cases = {
+            'buf': lambda sms: sms.buf,
+            'cast': lambda sms: sms.buf.cast('i'),
+        }
+        if c_int is not None:
+            # Holds a buffer on the memoryview object itself (as a NumPy
+            # array would), so releasing the memoryview fails, not just
+            # closing the mmap.
+            cases['ctypes'] = lambda sms: (c_int * 4).from_buffer(sms.buf)
+        for case, make_view in cases.items():
+            with self.subTest(case=case):
+                sms = shared_memory.SharedMemory(create=True, size=16)
+                name = sms.name
+                fd = sms._fd
+                sms.buf[0] = 42
+                kept = make_view(sms)
+                with support.catch_unraisable_exception() as cm:
+                    del sms
+                    support.gc_collect()
+                    self.assertIsNone(cm.unraisable)
+                with memoryview(kept) as mv, mv.cast('B') as view:
+                    self.assertEqual(view[0], 42)
+                    view[1] = 43
+                if shared_memory._USE_POSIX:
+                    with self.assertRaises(OSError):
+                        os.fstat(fd)
+                    other = shared_memory.SharedMemory(name)
+                    self.assertEqual(bytes(other.buf[:2]), b'\x2a\x2b')
+                    other.unlink()
+                    other.close()
+                del kept
+
     @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
     def test_shared_memory_across_processes(self):
         # bpo-40135: don't define shared memory block's name in case of
@@ -4985,7 +5179,7 @@ class _TestSharedMemory(BaseTestCase):
 
     def test_shared_memory_ShareableList_basics(self):
         sl = shared_memory.ShareableList(
-            ['howdy', b'HoWdY', -273.154, 100, None, True, 42]
+            ['howdy', b'HoWdY', -273.154, 100, None, True, 42, '💥 💥']
         )
         self.addCleanup(sl.shm.unlink)
 
@@ -4995,11 +5189,11 @@ class _TestSharedMemory(BaseTestCase):
 
         # Index Out of Range (get)
         with self.assertRaises(IndexError):
-            sl[7]
+            sl[8]
 
         # Index Out of Range (set)
         with self.assertRaises(IndexError):
-            sl[7] = 2
+            sl[8] = 2
 
         # Assign value without format change (str -> str)
         current_format = sl._get_packing_format(0)
@@ -5007,10 +5201,10 @@ class _TestSharedMemory(BaseTestCase):
         self.assertEqual(current_format, sl._get_packing_format(0))
 
         # Verify attributes are readable.
-        self.assertEqual(sl.format, '8s8sdqxxxxxx?xxxxxxxx?q')
+        self.assertEqual(sl.format, '8s8sdqxxxxxx?xxxxxxxx?q16s')
 
         # Exercise len().
-        self.assertEqual(len(sl), 7)
+        self.assertEqual(len(sl), 8)
 
         # Exercise index().
         with warnings.catch_warnings():
@@ -5022,12 +5216,13 @@ class _TestSharedMemory(BaseTestCase):
 
         # Exercise retrieving individual values.
         self.assertEqual(sl[0], 'howdy')
-        self.assertEqual(sl[-2], True)
+        self.assertEqual(sl[-3], True)
+        self.assertEqual(sl[-1], '💥 💥')
 
         # Exercise iterability.
         self.assertEqual(
             tuple(sl),
-            ('howdy', b'HoWdY', -273.154, 100, None, True, 42)
+            ('howdy', b'HoWdY', -273.154, 100, None, True, 42, '💥 💥')
         )
 
         # Exercise modifying individual values.
@@ -5035,17 +5230,17 @@ class _TestSharedMemory(BaseTestCase):
         self.assertEqual(sl[3], 42)
         sl[4] = 'some'  # Change type at a given position.
         self.assertEqual(sl[4], 'some')
-        self.assertEqual(sl.format, '8s8sdq8sxxxxxxx?q')
+        self.assertEqual(sl.format, '8s8sdq8sxxxxxxx?q16s')
         with self.assertRaisesRegex(ValueError,
                                     "exceeds available storage"):
             sl[4] = 'far too many'
         self.assertEqual(sl[4], 'some')
-        sl[0] = 'encodés'  # Exactly 8 bytes of UTF-8 data
-        self.assertEqual(sl[0], 'encodés')
+        sl[0] = 'éncodé'  # Exactly 8 bytes of UTF-8 data
+        self.assertEqual(sl[0], 'éncodé')
         self.assertEqual(sl[1], b'HoWdY')  # no spillage
         with self.assertRaisesRegex(ValueError,
                                     "exceeds available storage"):
-            sl[0] = 'encodées'  # Exactly 9 bytes of UTF-8 data
+            sl[0] = 'éncodés'  # Exactly 9 bytes of UTF-8 data
         self.assertEqual(sl[1], b'HoWdY')
         with self.assertRaisesRegex(ValueError,
                                     "exceeds available storage"):
@@ -5095,6 +5290,23 @@ class _TestSharedMemory(BaseTestCase):
             empty_sl.shm.close()
         finally:
             empty_sl.shm.unlink()
+
+    def test_shared_memory_ShareableList_unpackable_value(self):
+        # Values of a supported type that cannot be packed must not leave
+        # the newly created shared memory block behind.
+        name = self._new_shm_name('test03_unpackable')
+        for value, exc in (
+            (2**63, struct.error),
+            (-2**63 - 1, struct.error),
+        ):
+            with self.subTest(value=value):
+                with self.assertRaises(exc):
+                    shared_memory.ShareableList(['abc', value], name=name)
+                if sys.platform != "win32":
+                    with self.assertRaises(FileNotFoundError):
+                        # Should not be there to be attached to.
+                        leftover = shared_memory.SharedMemory(name)
+                        leftover.unlink()  # Error should occur on prior line.
 
     def test_shared_memory_ShareableList_pickling(self):
         for proto in range(pickle.HIGHEST_PROTOCOL + 1):
@@ -6412,6 +6624,62 @@ class TestStartMethod(unittest.TestCase):
             _, out, err = script_helper.assert_python_ok('-c', cmd, TMPDIR=TMPDIR)
         self.assertEqual(out.decode().strip(), "spawn")
 
+    @unittest.skipIf(os.name == "nt", "requires POSIX")
+    @support.requires_non_root_user
+    def test_default_start_method_without_usable_tempdir(self):
+        # Neither importing multiprocessing nor determining the default
+        # start method may fail when tempfile finds no usable temporary
+        # directory at all, and the default start method must be 'spawn'.
+        #
+        # See https://github.com/python/cpython/issues/155717.
+
+        cmd = '''if 1:
+            import os, tempfile
+            # Make TMPDIR the only candidate, so that tempfile.gettempdir()
+            # raises FileNotFoundError instead of falling back to /tmp.
+            tempfile._candidate_tempdir_list = lambda: [os.environ["TMPDIR"]]
+            try:
+                tempfile.gettempdir()
+            except FileNotFoundError:
+                pass
+            else:
+                raise AssertionError("TMPDIR is usable")
+
+            import multiprocessing
+            if __name__ == "__main__":
+                print(multiprocessing.get_start_method(),
+                      multiprocessing.get_all_start_methods()[0])
+        '''
+
+        with support.os_helper.temp_dir() as root:
+            TMPDIR = pathlib.Path(root, "TMPDIR")
+            TMPDIR.mkdir(mode=os.R_OK | os.X_OK)
+            _, out, err = script_helper.assert_python_ok('-c', cmd, TMPDIR=TMPDIR)
+        self.assertEqual(out.decode().split(), ["spawn", "spawn"])
+
+    def test_import_does_not_determine_default_start_method(self):
+        # Determining the default start method requires checking that the
+        # temporary directory is writeable. That must not happen, nor may
+        # the modules it needs be loaded, when importing multiprocessing.
+        import_helper.ensure_lazy_imports(
+            "multiprocessing", {"tempfile", "shutil", "subprocess"})
+
+        cmd = '''if 1:
+            import sys
+            import multiprocessing
+            print(multiprocessing.get_start_method(allow_none=True),
+                  "tempfile" in sys.modules,
+                  multiprocessing.get_start_method(),
+                  multiprocessing.get_all_start_methods()[0])
+        '''
+        # -S: site customizations could import tempfile themselves.
+        _, out, err = script_helper.assert_python_ok('-S', '-c', cmd)
+        unset, probed, method, first = out.decode().split()
+        self.assertEqual(unset, "None")
+        self.assertEqual(probed, "False")
+        self.assertEqual(method, first)
+        self.assertIn(method, multiprocessing.get_all_start_methods())
+
 
 @unittest.skipIf(sys.platform == "win32",
                  "test semantics don't make sense on Windows")
@@ -6984,6 +7252,41 @@ class TestSyncManagerTypes(unittest.TestCase):
         self.assertEqual(self.proc.exitcode, 0)
 
     @classmethod
+    def _run_steps(cls, worker, obj, conn):
+        with conn:
+            for expected in worker(obj):
+                conn.send(expected)
+                if not conn.recv():
+                    break
+
+    def run_steps(self, worker, obj):
+        # Run the generator worker in the child process.  Every value
+        # yielded by the worker is the expected value of obj at this point,
+        # check that it is the same in the parent process.
+        parent_conn, child_conn = multiprocessing.Pipe()
+        self.proc = multiprocessing.Process(target=self._run_steps,
+                                            args=(worker, obj, child_conn))
+        self.proc.daemon = True
+        self.proc.start()
+        child_conn.close()
+        try:
+            while True:
+                try:
+                    expected = parent_conn.recv()
+                except EOFError:
+                    break
+                try:
+                    self.assertEqual(obj.copy(), expected)
+                except:
+                    parent_conn.send(False)  # stop the worker
+                    raise
+                parent_conn.send(True)
+        finally:
+            parent_conn.close()
+            self.wait_proc_exit()
+        self.assertEqual(self.proc.exitcode, 0)
+
+    @classmethod
     def _test_event(cls, obj):
         assert obj.is_set()
         obj.wait()
@@ -7094,12 +7397,20 @@ class TestSyncManagerTypes(unittest.TestCase):
         case.assertEqual(obj[0], 5)
         case.assertEqual(obj.count(5), 1)
         case.assertEqual(obj.index(5), 0)
+        case.assertIn(5, obj)
+        case.assertNotIn(7, obj)
+        case.assertTrue(obj)
+        x = obj + [7]
+        case.assertIsInstance(x, list)
+        case.assertListEqual(x, [5, 7])
         obj += [7]
         case.assertIsInstance(obj, multiprocessing.managers.ListProxy)
         case.assertListEqual(list(obj), [5, 7])
+        yield [5, 7]
         obj *= 2
         case.assertIsInstance(obj, multiprocessing.managers.ListProxy)
         case.assertListEqual(list(obj), [5, 7, 5, 7])
+        yield [5, 7, 5, 7]
         double_obj = obj * 2
         case.assertIsInstance(double_obj, list)
         case.assertListEqual(list(double_obj), [5, 7, 5, 7, 5, 7, 5, 7])
@@ -7110,20 +7421,36 @@ class TestSyncManagerTypes(unittest.TestCase):
         case.assertIsInstance(copied_obj, list)
         case.assertListEqual(list(copied_obj), [5, 7, 5, 7])
         obj.extend(double_obj + copied_obj)
+        yield [5, 7] * 8
         obj.sort()
+        yield [5] * 8 + [7] * 8
         obj.reverse()
+        yield [7] * 8 + [5] * 8
         for x in obj:
             pass
         case.assertEqual(len(obj), 16)
         case.assertEqual(obj.pop(0), 7)
+        yield [7] * 7 + [5] * 8
+        del obj[1:-1]
+        yield [7, 5]
+        obj.insert(1, 6)
+        yield [7, 6, 5]
+        obj[0] = 8
+        yield [8, 6, 5]
+        obj.append(4)
+        yield [8, 6, 5, 4]
+        obj.remove(6)
+        yield [8, 5, 4]
         obj.clear()
         case.assertEqual(len(obj), 0)
+        case.assertFalse(obj)
+        yield []
 
     @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
     def test_list(self):
         o = self.manager.list()
         o.append(5)
-        self.run_worker(self._test_list, o)
+        self.run_steps(self._test_list, o)
         self.assertIsNotNone(o)
         self.assertEqual(len(o), 0)
 
@@ -7133,6 +7460,9 @@ class TestSyncManagerTypes(unittest.TestCase):
         case.assertEqual(len(obj), 1)
         case.assertEqual(obj['foo'], 5)
         case.assertEqual(obj.get('foo'), 5)
+        case.assertIn('foo', obj)
+        case.assertNotIn('bar', obj)
+        case.assertTrue(obj)
         case.assertListEqual(list(obj.items()), [('foo', 5)])
         case.assertListEqual(list(obj.keys()), ['foo'])
         case.assertListEqual(list(obj.values()), [5])
@@ -7140,6 +7470,7 @@ class TestSyncManagerTypes(unittest.TestCase):
         obj |= {'bar': 6}
         case.assertIsInstance(obj, multiprocessing.managers.DictProxy)
         case.assertDictEqual(dict(obj), {'foo': 5, 'bar': 6})
+        yield {'foo': 5, 'bar': 6}
         x = reversed(obj)
         case.assertIsInstance(x, type(iter([])))
         case.assertListEqual(list(x), ['bar', 'foo'])
@@ -7155,17 +7486,27 @@ class TestSyncManagerTypes(unittest.TestCase):
         x = obj.popitem()
         case.assertIsInstance(x, tuple)
         case.assertTupleEqual(x, ('bar', 6))
+        yield {'foo': 5}
         obj.setdefault('bar', 0)
+        yield {'foo': 5, 'bar': 0}
         obj.update({'bar': 7})
+        yield {'foo': 5, 'bar': 7}
+        obj['baz'] = 8
+        yield {'foo': 5, 'bar': 7, 'baz': 8}
+        del obj['foo']
+        yield {'bar': 7, 'baz': 8}
         case.assertEqual(obj.pop('bar'), 7)
+        yield {'baz': 8}
         obj.clear()
         case.assertEqual(len(obj), 0)
+        case.assertFalse(obj)
+        yield {}
 
     @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
     def test_dict(self):
         o = self.manager.dict()
         o['foo'] = 5
-        self.run_worker(self._test_dict, o)
+        self.run_steps(self._test_dict, o)
         self.assertIsNotNone(o)
         self.assertEqual(len(o), 0)
 
@@ -7212,10 +7553,13 @@ class TestSyncManagerTypes(unittest.TestCase):
     @classmethod
     def _test_set_operator_symbols(cls, obj):
         case = unittest.TestCase()
+        case.assertFalse(obj)
         obj.update(['a', 'b', 'c'])
         case.assertEqual(len(obj), 3)
+        case.assertTrue(obj)
         case.assertIn('a', obj)
         case.assertNotIn('d', obj)
+        yield {'a', 'b', 'c'}
         result = obj | {'d', 'e'}
         case.assertSetEqual(result, {'a', 'b', 'c', 'd', 'e'})
         result = {'d', 'e'} | obj
@@ -7223,6 +7567,7 @@ class TestSyncManagerTypes(unittest.TestCase):
         obj |= {'d', 'e'}
         case.assertSetEqual(obj, {'a', 'b', 'c', 'd', 'e'})
         case.assertIsInstance(obj, multiprocessing.managers.SetProxy)
+        yield {'a', 'b', 'c', 'd', 'e'}
 
         obj.clear()
         obj.update(['a', 'b', 'c'])
@@ -7233,6 +7578,7 @@ class TestSyncManagerTypes(unittest.TestCase):
         obj -= {'a', 'b'}
         case.assertSetEqual(obj, {'c'})
         case.assertIsInstance(obj, multiprocessing.managers.SetProxy)
+        yield {'c'}
 
         obj.clear()
         obj.update(['a', 'b', 'c'])
@@ -7243,6 +7589,7 @@ class TestSyncManagerTypes(unittest.TestCase):
         obj ^= {'b', 'c', 'd'}
         case.assertSetEqual(obj, {'a', 'd'})
         case.assertIsInstance(obj, multiprocessing.managers.SetProxy)
+        yield {'a', 'd'}
 
         obj.clear()
         obj.update(['a', 'b', 'c'])
@@ -7253,6 +7600,7 @@ class TestSyncManagerTypes(unittest.TestCase):
         obj &= {'b', 'c', 'd'}
         case.assertSetEqual(obj, {'b', 'c'})
         case.assertIsInstance(obj, multiprocessing.managers.SetProxy)
+        yield {'b', 'c'}
 
         obj.clear()
         obj.update(['a', 'b', 'c'])
@@ -7263,6 +7611,7 @@ class TestSyncManagerTypes(unittest.TestCase):
         case = unittest.TestCase()
         obj.add('d')
         case.assertIn('d', obj)
+        yield {'d'}
 
         obj.clear()
         obj.update(['a', 'b', 'c'])
@@ -7270,17 +7619,21 @@ class TestSyncManagerTypes(unittest.TestCase):
         case.assertSetEqual(copy_obj, obj)
         obj.remove('a')
         case.assertNotIn('a', obj)
+        yield {'b', 'c'}
         case.assertRaises(KeyError, obj.remove, 'a')
 
         obj.clear()
         obj.update(['a'])
         obj.discard('a')
         case.assertNotIn('a', obj)
+        yield set()
         obj.discard('a')
         case.assertNotIn('a', obj)
         obj.update(['a'])
+        yield {'a'}
         popped = obj.pop()
         case.assertNotIn(popped, obj)
+        yield set()
 
         obj.clear()
         obj.update(['a', 'b', 'c'])
@@ -7288,6 +7641,7 @@ class TestSyncManagerTypes(unittest.TestCase):
         case.assertSetEqual(result, {'b', 'c'})
         obj.intersection_update({'b', 'c', 'd'})
         case.assertSetEqual(obj, {'b', 'c'})
+        yield {'b', 'c'}
 
         obj.clear()
         obj.update(['a', 'b', 'c'])
@@ -7295,6 +7649,7 @@ class TestSyncManagerTypes(unittest.TestCase):
         case.assertSetEqual(result, {'c'})
         obj.difference_update({'a', 'b'})
         case.assertSetEqual(obj, {'c'})
+        yield {'c'}
 
         obj.clear()
         obj.update(['a', 'b', 'c'])
@@ -7302,11 +7657,13 @@ class TestSyncManagerTypes(unittest.TestCase):
         case.assertSetEqual(result, {'a', 'd'})
         obj.symmetric_difference_update({'b', 'c', 'd'})
         case.assertSetEqual(obj, {'a', 'd'})
+        yield {'a', 'd'}
 
     @classmethod
     def _test_set_comparisons(cls, obj):
         case = unittest.TestCase()
         obj.update(['a', 'b', 'c'])
+        yield {'a', 'b', 'c'}
         result = obj.union({'d', 'e'})
         case.assertSetEqual(result, {'a', 'b', 'c', 'd', 'e'})
         case.assertTrue(obj.isdisjoint({'d', 'e'}))
@@ -7325,11 +7682,11 @@ class TestSyncManagerTypes(unittest.TestCase):
     @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
     def test_set(self):
         o = self.manager.set()
-        self.run_worker(self._test_set_operator_symbols, o)
+        self.run_steps(self._test_set_operator_symbols, o)
         o = self.manager.set()
-        self.run_worker(self._test_set_operator_methods, o)
+        self.run_steps(self._test_set_operator_methods, o)
         o = self.manager.set()
-        self.run_worker(self._test_set_comparisons, o)
+        self.run_steps(self._test_set_comparisons, o)
 
     def test_set_init(self):
         o = self.manager.set({'a', 'b', 'c'})
@@ -7339,6 +7696,11 @@ class TestSyncManagerTypes(unittest.TestCase):
         o = self.manager.set({"a": 1, "b": 2, "c": 3})
         self.assertSetEqual(o, {"a", "b", "c"})
         self.assertRaises(RemoteError, self.manager.set, 1234)
+
+    def test_set_isinstance(self):
+        o = self.manager.set()
+        self.assertIsInstance(o, collections.abc.MutableSet)
+        self.assertNotIsInstance(o, collections.abc.Mapping)
 
     @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
     def test_set_contain_all_method(self):

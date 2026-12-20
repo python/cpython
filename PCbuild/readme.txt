@@ -52,6 +52,49 @@ Release
     settings, though without PGO.
 
 
+Building Python for ARM64EC
+--------------------------
+
+ARM64EC is an optional build for Windows 11 on Arm that can load both
+ARM64EC extensions and x64 extensions running under Windows emulation.
+Install the MSVC ARM64/ARM64EC build tools and a Windows 11 SDK, then run
+from a Visual Studio Developer Command Prompt:
+
+    build.bat -p ARM64EC
+    rt.bat -p ARM64EC -q
+
+The interpreter and extensions are written to the arm64ec subdirectory.
+The usual Debug and free-threaded options select python_d.exe and the
+arm64ect subdirectory, respectively. The build uses the x64 prebuilt
+OpenSSL, libffi, and Tcl/Tk dependencies from get_externals.bat.
+Build these dependencies for x64 when rebuilding them from source.
+
+sysconfig.get_platform() returns "win-arm64ec". Native extension filenames
+use win_arm64ec, with matching win_amd64 filenames also accepted. Python
+version, debug, and free-threaded ABI requirements still apply.
+
+Package installers need to recognize this platform to select compatible
+x64 wheels automatically. This build option does not add that policy to
+pip or other packaging tools.
+
+Known limitations:
+
+* The tail-call interpreter is unavailable because MSVC does not support
+  the required __preserve_none calling convention on ARM64EC.
+* The experimental JIT generates x64 machine code, which runs under Windows
+  emulation. The LLVM toolchain used by the JIT does not yet support the
+  required ARM64EC preserve_none calling convention.
+* Classic ARM64 extensions (including win_arm64 wheels) use a different
+  ABI and cannot be loaded. 32-bit x86 extensions also cannot be loaded.
+  Rebuild these modules and their binary dependencies for ARM64EC or x64.
+
+Compatible x64 extensions can be loaded without recompilation and run under
+Windows emulation. Rebuild them for ARM64EC to execute their code natively.
+
+See https://learn.microsoft.com/windows/arm/arm64ec and
+https://learn.microsoft.com/windows/arm/arm64ec-abi for the platform and ABI.
+
+
 Building Python using Clang/LLVM
 --------------------------------
 
@@ -239,7 +282,7 @@ _sqlite3
         https://www.sqlite.org/
 
 _tkinter
-    Wraps version 9.0.4 of the Tk windowing system, which is downloaded
+    Wraps version 9.0.5 of the Tk windowing system, which is downloaded
     from our binaries repository at
     https://github.com/python/cpython-bin-deps.
 
@@ -260,24 +303,20 @@ _tkinter
     is able to load Tcl/Tk without having to change your PATH.
 
 _zstd
-    Python wrapper for version 1.5.7 of the zstd compression library
+    Python wrapper for version 1.6.0 of the zstd compression library
     Homepage:
         https://facebook.github.io/zstd/
 
 zlib-ng
     Compiles zlib-ng as a static library, which is later included by
     pythoncore.vcxproj. This was generated using CMake against zlib-ng
-    version 2.2.4, and should be minimally updated as needed to adapt
+    version 2.2.5, and should be minimally updated as needed to adapt
     to changes in their source layout. The zbuild.h, zconf.h and
     zconf-ng.h file in the PC directory were likewise generated and
     vendored.
 
     Sources for zlib-ng are imported unmodified into our source
     repository at https://github.com/python/cpython-source-deps.
-_zstd
-    Python wrapper for version 1.5.7 of the Zstandard compression library
-    Homepage:
-        https://facebook.github.io/zstd/
 
 
 Getting External Sources
