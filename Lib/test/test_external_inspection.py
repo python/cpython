@@ -552,7 +552,7 @@ class TestSelfStackTrace(RemoteInspectionTestBase):
             import asyncio
             import atexit
 
-            runner = asyncio.Runner()
+            runner = asyncio.Runner(loop_factory=asyncio.SelectorEventLoop)
             atexit.register(runner.close)
             runner.get_loop().create_task(asyncio.sleep(0), name="sub_task")
 
