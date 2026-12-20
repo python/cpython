@@ -1,0 +1,3 @@
+Preserve already evaluated template strings when resolving an
+:class:`annotationlib.ForwardRef` instead of evaluating their interpolations
+again.

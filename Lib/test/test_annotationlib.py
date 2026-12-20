@@ -406,6 +406,23 @@ class TestStringFormat(unittest.TestCase):
         self.assertIsNone(interp.conversion)
         self.assertEqual(interp.format_spec, "")
 
+    def test_forward_ref_with_evaluated_template(self):
+        value = 42
+        for template in (Template(Interpolation(int)), t"{value}"):
+            with self.subTest(template=template):
+                def f(x: Missing[template]): pass
+
+                ref = get_annotations(f, format=Format.FORWARDREF)["x"]
+                result = ref.evaluate(globals={"Missing": list, "value": 0})
+                self.assertIs(result.__args__[0], template)
+
+    def test_forward_ref_with_unresolved_interpolation(self):
+        def f(x: Missing[t"{value}"]): pass
+
+        ref = get_annotations(f, format=Format.FORWARDREF)["x"]
+        result = ref.evaluate(globals={"Missing": list, "value": 42})
+        self.assertEqual(result.__args__[0].values, (42,))
+
     def test_getitem(self):
         def f(x: undef1[str, undef2]):
             pass

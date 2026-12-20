@@ -386,7 +386,12 @@ class _Stringifier:
             if isinstance(other.__ast_node__, str):
                 return ast.Name(id=other.__ast_node__), other.__extra_names__
             return other.__ast_node__, other.__extra_names__
-        elif type(other) is _Template:
+        elif type(other) is _Template and (
+            self.__stringifier_dict__.format == Format.STRING
+            or any(type(value) is _Stringifier for value in other.values)
+        ):
+            # Keep unresolved interpolations evaluable. Already evaluated
+            # templates are captured by name like other non-literal objects.
             return _template_to_ast(other), None
         elif (
             # In STRING format we don't bother with the create_unique_name() dance;
