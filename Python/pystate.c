@@ -2010,13 +2010,15 @@ PyThreadState_Clear(PyThreadState *tstate)
     Py_CLEAR(((_PyThreadStateImpl *)tstate)->lazy_imports);
 
 #ifdef Py_GIL_DISABLED
-    // Each thread should clear own freelists in free-threading builds.
-    struct _Py_freelists *freelists = _Py_freelists_GET();
-    _PyObject_ClearFreeLists(freelists, 1);
+    _PyThreadStateImpl *tstate_impl = (_PyThreadStateImpl *)tstate;
+
+    // Clear the freelists of the passed tstate, not the current thread's:
+    // PyThreadState_Clear() may be called for a non-current tstate (e.g.
+    // after fork, or for daemon threads during interpreter finalization).
+    _PyObject_ClearFreeLists(&tstate_impl->freelists, 1);
 
     // Flush the thread's local GC allocation count to the global count
     // before the thread state is cleared, otherwise the count is lost.
-    _PyThreadStateImpl *tstate_impl = (_PyThreadStateImpl *)tstate;
     _Py_atomic_add_int_relaxed(&tstate->interp->gc.young.count,
                                (int)tstate_impl->gc.alloc_count);
     tstate_impl->gc.alloc_count = 0;

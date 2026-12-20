@@ -22,6 +22,7 @@
 #include "pycore_fileutils.h"     // _Py_normpath()
 #include "pycore_flowgraph.h"     // _PyCompile_OptimizeCfg()
 #include "pycore_frame.h"         // _PyInterpreterFrame
+#include "pycore_freelist.h"      // _Py_FREELIST_SIZE()
 #include "pycore_function.h"      // _PyFunction_GET_BUILTINS
 #include "pycore_gc.h"            // PyGC_Head
 #include "pycore_hashtable.h"     // _Py_hashtable_new()
@@ -212,6 +213,12 @@ get_stack_pointer(PyObject *self, PyObject *Py_UNUSED(args))
 {
     uintptr_t here_addr = _Py_get_machine_stack_pointer();
     return PyLong_FromSize_t(here_addr);
+}
+
+static PyObject*
+get_float_freelist_size(PyObject *self, PyObject *Py_UNUSED(ignored))
+{
+    return PyLong_FromSsize_t(_Py_FREELIST_SIZE(floats));
 }
 
 static PyObject*
@@ -3548,6 +3555,7 @@ static PyMethodDef module_functions[] = {
     {"get_c_recursion_remaining", get_c_recursion_remaining, METH_NOARGS},
     {"get_stack_pointer", get_stack_pointer, METH_NOARGS},
     {"get_stack_margin", get_stack_margin, METH_NOARGS},
+    {"get_float_freelist_size", get_float_freelist_size, METH_NOARGS},
     {"stop_the_world", stop_the_world, METH_VARARGS, stop_the_world_doc},
     {"test_stop_the_world", test_stop_the_world, METH_NOARGS},
     {"classify_stack_addresses", classify_stack_addresses, METH_VARARGS},
