@@ -251,15 +251,14 @@ paramspecargs_new_helper(PyTypeObject *type, PyObject *const *args,
     };
     #undef KWTUPLE
     PyObject *argsbuf[1];
-    PyObject * const *fastargs;
     PyObject *origin;
 
-    fastargs = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
+    args = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
             /*minpos*/ 1, /*maxpos*/ 1, /*minkw*/ 0, /*varpos*/ 0, argsbuf);
-    if (!fastargs) {
+    if (!args) {
         goto exit;
     }
-    origin = fastargs[0];
+    origin = args[0];
     return_value = paramspecargs_new_impl(type, origin);
 
 exit:
@@ -340,15 +339,14 @@ paramspeckwargs_new_helper(PyTypeObject *type, PyObject *const *args,
     };
     #undef KWTUPLE
     PyObject *argsbuf[1];
-    PyObject * const *fastargs;
     PyObject *origin;
 
-    fastargs = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
+    args = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
             /*minpos*/ 1, /*maxpos*/ 1, /*minkw*/ 0, /*varpos*/ 0, argsbuf);
-    if (!fastargs) {
+    if (!args) {
         goto exit;
     }
-    origin = fastargs[0];
+    origin = args[0];
     return_value = paramspeckwargs_new_impl(type, origin);
 
 exit:
@@ -833,34 +831,33 @@ typealias_new_helper(PyTypeObject *type, PyObject *const *args,
     };
     #undef KWTUPLE
     PyObject *argsbuf[4];
-    PyObject * const *fastargs;
     Py_ssize_t noptargs = nargs + nkw - 2;
     PyObject *name;
     PyObject *value;
     PyObject *type_params = NULL;
     PyObject *qualname = NULL;
 
-    fastargs = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
+    args = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
             /*minpos*/ 2, /*maxpos*/ 2, /*minkw*/ 0, /*varpos*/ 0, argsbuf);
-    if (!fastargs) {
+    if (!args) {
         goto exit;
     }
-    if (!PyUnicode_Check(fastargs[0])) {
-        _PyArg_BadArgument("TypeAliasType", "argument 'name'", "str", fastargs[0]);
+    if (!PyUnicode_Check(args[0])) {
+        _PyArg_BadArgument("TypeAliasType", "argument 'name'", "str", args[0]);
         goto exit;
     }
-    name = fastargs[0];
-    value = fastargs[1];
+    name = args[0];
+    value = args[1];
     if (!noptargs) {
         goto skip_optional_kwonly;
     }
-    if (fastargs[2]) {
-        type_params = fastargs[2];
+    if (args[2]) {
+        type_params = args[2];
         if (!--noptargs) {
             goto skip_optional_kwonly;
         }
     }
-    qualname = fastargs[3];
+    qualname = args[3];
 skip_optional_kwonly:
     return_value = typealias_new_impl(type, name, value, type_params, qualname);
 
@@ -891,4 +888,4 @@ typealias_vectorcall(PyObject *type, PyObject *const *args,
         kwnames ? PyTuple_GET_SIZE(kwnames) : 0,
         NULL, kwnames);
 }
-/*[clinic end generated code: output=7d4d841a5402ebbe input=a9049054013a1b77]*/
+/*[clinic end generated code: output=ba161a87dfdfc42c input=a9049054013a1b77]*/

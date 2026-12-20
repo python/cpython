@@ -8,6 +8,7 @@ import sysconfig
 import unittest
 from test import support
 from test.support import import_helper
+from test.support import os_helper
 from contextlib import contextmanager
 from test.test_importlib.util import temp_module
 
@@ -138,6 +139,38 @@ class WindowsExtensionSuffixTests:
         # Ensure the tags are in the correct order.
         tagged_i = suffixes.index(expected_tag)
         self.assertLess(tagged_i, untagged_i)
+
+    @unittest.skipUnless(sysconfig.get_platform() == 'win-arm64ec',
+                         'requires ARM64EC')
+    def test_arm64ec_compatible_suffix(self):
+        suffixes = self.machinery.EXTENSION_SUFFIXES
+        abi_flags = "t" if support.Py_GIL_DISABLED else ""
+        debug = "_d" if support.Py_DEBUG else ""
+        ver = sys.version_info
+        prefix = f"{debug}.cp{ver.major}{ver.minor}{abi_flags}"
+        native = f"{prefix}-win_arm64ec.pyd"
+        compatible = f"{prefix}-win_amd64.pyd"
+        self.assertEqual(suffixes, [native, compatible, f"{debug}.pyd"])
+
+        # FileFinder must prefer an EC extension when both are present,
+        # fall back to x64, and never select a classic ARM64 extension.
+        with os_helper.temp_dir() as directory:
+            name = 'arm64ec_extension'
+            paths = [os.path.join(directory, name + suffix)
+                     for suffix in (native, compatible,
+                                    f"{prefix}-win_arm64.pyd")]
+            for path in paths:
+                with open(path, 'wb'):
+                    pass
+            finder = self.machinery.FileFinder(
+                directory, (self.machinery.ExtensionFileLoader, suffixes))
+            self.assertEqual(finder.find_spec(name).origin, paths[0])
+            os.unlink(paths[0])
+            finder.invalidate_caches()
+            self.assertEqual(finder.find_spec(name).origin, paths[1])
+            os.unlink(paths[1])
+            finder.invalidate_caches()
+            self.assertIsNone(finder.find_spec(name))
 
 (Frozen_WindowsExtensionSuffixTests,
  Source_WindowsExtensionSuffixTests

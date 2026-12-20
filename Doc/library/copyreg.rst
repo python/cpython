@@ -60,7 +60,7 @@ Such constructors may be factory functions or class instances.
 
       The wrapped object.
 
-   .. versionadded:: next
+   .. versionadded:: 3.16
 
 
 Example

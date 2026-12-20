@@ -623,6 +623,36 @@ deque___reversed__(PyObject *deque, PyObject *Py_UNUSED(ignored))
     return deque___reversed___impl((dequeobject *)deque);
 }
 
+static PyObject *
+dequeiter_next_impl(dequeiterobject *it);
+
+static PyObject *
+dequeiter_next(PyObject *it)
+{
+    PyObject *return_value = NULL;
+
+    Py_BEGIN_CRITICAL_SECTION2(it, dequeiterobject_CAST(it)->deque);
+    return_value = dequeiter_next_impl((dequeiterobject *)it);
+    Py_END_CRITICAL_SECTION2();
+
+    return return_value;
+}
+
+static PyObject *
+dequereviter_next_impl(dequeiterobject *it);
+
+static PyObject *
+dequereviter_next(PyObject *it)
+{
+    PyObject *return_value = NULL;
+
+    Py_BEGIN_CRITICAL_SECTION2(it, dequeiterobject_CAST(it)->deque);
+    return_value = dequereviter_next_impl((dequeiterobject *)it);
+    Py_END_CRITICAL_SECTION2();
+
+    return return_value;
+}
+
 static int
 defdict_init_impl(PyObject *self, PyObject *default_factory, PyObject *args,
                   PyObject *kwargs);
@@ -769,4 +799,4 @@ tuplegetter_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
 exit:
     return return_value;
 }
-/*[clinic end generated code: output=2e94638502e621c8 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=091a3cea09b45254 input=a9049054013a1b77]*/
