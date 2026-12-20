@@ -866,26 +866,25 @@ dec_new_helper(PyTypeObject *type, PyObject *const *args,
     };
     #undef KWTUPLE
     PyObject *argsbuf[2];
-    PyObject * const *fastargs;
     Py_ssize_t noptargs = nargs + nkw - 0;
     PyObject *value = NULL;
     PyObject *context = Py_None;
 
-    fastargs = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
+    args = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
             /*minpos*/ 0, /*maxpos*/ 2, /*minkw*/ 0, /*varpos*/ 0, argsbuf);
-    if (!fastargs) {
+    if (!args) {
         goto exit;
     }
     if (!noptargs) {
         goto skip_optional_pos;
     }
-    if (fastargs[0]) {
-        value = fastargs[0];
+    if (args[0]) {
+        value = args[0];
         if (!--noptargs) {
             goto skip_optional_pos;
         }
     }
-    context = fastargs[1];
+    context = args[1];
 skip_optional_pos:
     return_value = dec_new_impl(type, value, context);
 
@@ -6297,4 +6296,4 @@ exit:
 #ifndef _DECIMAL_CONTEXT_APPLY_METHODDEF
     #define _DECIMAL_CONTEXT_APPLY_METHODDEF
 #endif /* !defined(_DECIMAL_CONTEXT_APPLY_METHODDEF) */
-/*[clinic end generated code: output=c03dbb492658d47f input=a9049054013a1b77]*/
+/*[clinic end generated code: output=a8691baad14a6f4f input=a9049054013a1b77]*/

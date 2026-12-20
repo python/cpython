@@ -49,7 +49,7 @@ INIT_LOOPS = 4
 MAX_HASH_SEED = 4294967295
 
 # Environment variables that change runtime but should not break embedding.
-RUNTIME_ENVVARS = ('PYTHON_GIL', 'PYTHON_JIT_STRESS', 'PYTHON_UOPS_OPTIMIZE')
+RUNTIME_ENVVARS = ('PYTHON_GIL', 'PYTHON_JIT_STRESS')
 
 ABI_THREAD = 't' if support.Py_GIL_DISABLED else ''
 # PLATSTDLIB_LANDMARK copied from Modules/getpath.py
