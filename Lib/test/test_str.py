@@ -150,7 +150,7 @@ class StrTest(string_tests.StringLikeTest,
         self.assertTypedEqual(ascii('\U0001f40d'), r"'\U0001f40d'")
         self.assertTypedEqual(ascii(StrSubclass('abc')), "'abc'")
         self.assertTypedEqual(ascii(WithRepr('<abc>')), '<abc>')
-        self.assertTypedEqual(ascii(WithRepr(StrSubclass('<abc>'))), StrSubclass('<abc>'))
+        self.assertTypedEqual(ascii(WithRepr(StrSubclass('<abc>'))), '<abc>')
         self.assertTypedEqual(ascii(WithRepr('<\U0001f40d>')), r'<\U0001f40d>')
         self.assertTypedEqual(ascii(WithRepr(StrSubclass('<\U0001f40d>'))), r'<\U0001f40d>')
         self.assertRaises(TypeError, ascii, WithRepr(b'byte-repr'))
@@ -194,9 +194,9 @@ class StrTest(string_tests.StringLikeTest,
         self.assertTypedEqual(repr('\U0001f40d'), "'\U0001f40d'")
         self.assertTypedEqual(repr(StrSubclass('abc')), "'abc'")
         self.assertTypedEqual(repr(WithRepr('<abc>')), '<abc>')
-        self.assertTypedEqual(repr(WithRepr(StrSubclass('<abc>'))), StrSubclass('<abc>'))
+        self.assertTypedEqual(repr(WithRepr(StrSubclass('<abc>'))), '<abc>')
         self.assertTypedEqual(repr(WithRepr('<\U0001f40d>')), '<\U0001f40d>')
-        self.assertTypedEqual(repr(WithRepr(StrSubclass('<\U0001f40d>'))), StrSubclass('<\U0001f40d>'))
+        self.assertTypedEqual(repr(WithRepr(StrSubclass('<\U0001f40d>'))), '<\U0001f40d>')
         self.assertRaises(TypeError, repr, WithRepr(b'byte-repr'))
 
     def test_iterators(self):
@@ -266,6 +266,30 @@ class StrTest(string_tests.StringLikeTest,
         class MyStr(str):
             pass
         self.checkequal(3, MyStr('aaa'), 'count', 'a')
+
+    def test_find_adaptive_widths(self):
+        # The adaptive path in Objects/stringlib/fastsearch.h needs a haystack
+        # of at least 2500 characters and a needle of at least a third of it,
+        # and it is compiled once per character width. Exercise all four.
+        cases = [
+            ('ascii', 'a', 'b', 'c'),
+            ('latin1', '\xe9', '\xea', '\xeb'),
+            ('ucs2', '\u0100', '\u0101', '\u0102'),
+            ('ucs4', '\U0001d11e', '\U0001d11f', '\U0001d120'),
+        ]
+        for kind, c, d, x in cases:
+            # A needle of 2000 characters, none of which is x.
+            needle = c * 1000 + d * 1000
+            with self.subTest(kind=kind):
+                # 4000 characters, mostly x: the skip branches jump by m.
+                haystack = c * 1000 + x * 3000
+                self.assertEqual(haystack.find(needle), -1)
+                self.assertEqual(haystack.count(needle), 0)
+                # A match at 3000 in a haystack of 5000, so count() reaches
+                # the match branch inside adaptive_find rather than two-way.
+                haystack = c * 1000 + x * 2000 + needle
+                self.assertEqual(haystack.find(needle), 3000)
+                self.assertEqual(haystack.count(needle), 1)
 
     def test_find(self):
         string_tests.StringLikeTest.test_find(self)
@@ -566,6 +590,18 @@ class StrTest(string_tests.StringLikeTest,
         self.checkequalnofix('a b c d', ' ', 'join', ['a', 'b', 'c', 'd'])
         self.checkequalnofix('abcd', '', 'join', ('a', 'b', 'c', 'd'))
         self.checkequalnofix('w x y z', ' ', 'join', string_tests.Sequence('wxyz'))
+        # mixed kinds of the separator and the items
+        self.checkequalnofix('a\xe9b', '\xe9', 'join', ['a', 'b'])
+        self.checkequalnofix('a\u20acb', '\u20ac', 'join', ['a', 'b'])
+        self.checkequalnofix('a\xe9', '', 'join', ['a', '\xe9'])
+        self.checkequalnofix('\u20ac\xe9', '', 'join', ['\u20ac', '\xe9'])
+        self.checkequalnofix('\xe9-\u20ac-\U0001f600', '-', 'join',
+                             ['\xe9', '\u20ac', '\U0001f600'])
+        self.checkequalnofix('\U0001f600-a', '-', 'join', ['\U0001f600', 'a'])
+        # a single item which is a str subclass is copied
+        class S(str): pass
+        for s in 'a', '\xe9', '\u20ac', '\U0001f600':
+            self.checkequalnofix(s, '-', 'join', [S(s)])
         self.checkraises(TypeError, ' ', 'join', ['1', '2', MyWrapper('foo')])
         self.checkraises(TypeError, ' ', 'join', ['1', '2', '3', bytes()])
         self.checkraises(TypeError, ' ', 'join', [1, 2, 3])
@@ -606,6 +642,16 @@ class StrTest(string_tests.StringLikeTest,
         pattern = 'abc'
         text = 'abc def'
         self.assertIs(text.replace(pattern, pattern), text)
+
+    @support.nomemtest
+    def test_replace_oom(self):
+        # https://github.com/python/cpython/issues/152228
+        s1 = "轘" * 4
+        s2 = "&"
+        s3 = "&amp;"
+        with self.assertRaises(MemoryError):
+            with support.inject_memory_error_cm():
+                s1.replace(s2, s3)  # this line used to crash before
 
     def test_repeat_id_preserving(self):
         a = '123abc1@'
@@ -2445,7 +2491,7 @@ class StrTest(string_tests.StringLikeTest,
                 return self.value
 
         self.assertTypedEqual(str(WithStr('abc')), 'abc')
-        self.assertTypedEqual(str(WithStr(StrSubclass('abc'))), StrSubclass('abc'))
+        self.assertTypedEqual(str(WithStr(StrSubclass('abc'))), 'abc')
         self.assertTypedEqual(StrSubclass(WithStr('abc')), StrSubclass('abc'))
         self.assertTypedEqual(StrSubclass(WithStr(StrSubclass('abc'))),
                               StrSubclass('abc'))
@@ -2453,7 +2499,7 @@ class StrTest(string_tests.StringLikeTest,
                               StrSubclass('abc'))
 
         self.assertTypedEqual(str(StrWithStr('abc')), 'abc')
-        self.assertTypedEqual(str(StrWithStr(StrSubclass('abc'))), StrSubclass('abc'))
+        self.assertTypedEqual(str(StrWithStr(StrSubclass('abc'))), 'abc')
         self.assertTypedEqual(StrSubclass(StrWithStr('abc')), StrSubclass('abc'))
         self.assertTypedEqual(StrSubclass(StrWithStr(StrSubclass('abc'))),
                               StrSubclass('abc'))
@@ -2461,7 +2507,7 @@ class StrTest(string_tests.StringLikeTest,
                               StrSubclass('abc'))
 
         self.assertTypedEqual(str(WithRepr('<abc>')), '<abc>')
-        self.assertTypedEqual(str(WithRepr(StrSubclass('<abc>'))), StrSubclass('<abc>'))
+        self.assertTypedEqual(str(WithRepr(StrSubclass('<abc>'))), '<abc>')
         self.assertTypedEqual(StrSubclass(WithRepr('<abc>')), StrSubclass('<abc>'))
         self.assertTypedEqual(StrSubclass(WithRepr(StrSubclass('<abc>'))),
                               StrSubclass('<abc>'))
@@ -2595,7 +2641,7 @@ class StrTest(string_tests.StringLikeTest,
                 self.assertFalse(copy1 != copy2)
 
                 self.assertTrue(copy1 <= copy2)
-                self.assertTrue(copy2 >= copy2)
+                self.assertTrue(copy1 >= copy2)
 
         self.assertTrue(ascii < ascii2)
         self.assertTrue(ascii < latin)

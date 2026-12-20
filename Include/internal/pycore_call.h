@@ -12,6 +12,11 @@ extern "C" {
 #include "pycore_pystate.h"       // _PyThreadState_GET()
 #include "pycore_stats.h"
 
+/* Flags that determine the C calling convention. */
+#define _Py_METH_CALL_FLAGS \
+    (METH_VARARGS | METH_FASTCALL | METH_NOARGS | METH_O | \
+     METH_KEYWORDS | METH_METHOD)
+
 /* Suggested size (number of positional arguments) for arrays of PyObject*
    allocated on a C stack to avoid allocating memory on the heap memory. Such
    array is used to pass positional arguments to call functions of the
@@ -51,12 +56,6 @@ extern PyObject* _PyObject_Call(
     PyObject *callable,
     PyObject *args,
     PyObject *kwargs);
-
-extern PyObject * _PyObject_CallMethodFormat(
-    PyThreadState *tstate,
-    PyObject *callable,
-    const char *format,
-    ...);
 
 // Export for 'array' shared extension
 PyAPI_FUNC(PyObject*) _PyObject_CallMethod(
@@ -101,9 +100,16 @@ _PyVectorcall_FunctionInline(PyObject *callable)
     Py_ssize_t offset = tp->tp_vectorcall_offset;
     assert(offset > 0);
 
+    const void *slot = (const char *)callable + offset;
+    assert(_Py_IS_ALIGNED(slot, _Alignof(vectorcallfunc)));
+  #ifdef Py_GIL_DISABLED
+    // Pairs with FT_ATOMIC_STORE_PTR_RELEASE() in func_set_vectorcall etc.
+    return (vectorcallfunc)_Py_atomic_load_ptr_acquire(slot);
+  #else
     vectorcallfunc ptr;
-    memcpy(&ptr, (char *) callable + offset, sizeof(ptr));
+    memcpy(&ptr, slot, sizeof(ptr));
     return ptr;
+  #endif
 }
 
 
