@@ -2061,8 +2061,8 @@ class AuditingTests(EmbeddingTestsMixin, unittest.TestCase):
     def test_audit_tuple(self):
         self.run_embedded_interpreter("test_audit_tuple")
 
-    def test_audit_c_hook_added_during_event(self):
-        self.run_embedded_interpreter("test_audit_c_hook_added_during_event")
+    def test_audit_add_hook_concurrent(self):
+        self.run_embedded_interpreter("test_audit_add_hook_concurrent")
 
     def test_audit_subinterpreter(self):
         self.run_embedded_interpreter("test_audit_subinterpreter")

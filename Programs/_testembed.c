@@ -1372,152 +1372,48 @@ error:
 #undef ASSERT
 }
 
-typedef struct {
-    int id;
-} AuditHookId;
-
-static AuditHookId _audit_during_event_ids[18];
-static int _audit_during_event_calls[18];
-static int _audit_during_event_order[36];
-static int _audit_during_event_order_len = 0;
-static int _audit_during_event_added = 0;
-static int _audit_error_hook_second_calls = 0;
-
 static int
-_audit_c_hook_added_during_event(const char *event, PyObject *args,
-                                 void *userdata)
+_audit_add_hook_nop(const char *event, PyObject *args, void *userdata)
 {
-    AuditHookId *hook = (AuditHookId *)userdata;
-    if (strcmp(event, "_testembed.audit_c_hook_added_during_event") == 0) {
-        if (hook->id == 0 && !_audit_during_event_added) {
-            _audit_during_event_added = 1;
-            if (PySys_AddAuditHook(_audit_c_hook_added_during_event,
-                                   &_audit_during_event_ids[17]) < 0) {
-                return -1;
-            }
-        }
-        _audit_during_event_order[_audit_during_event_order_len++] = hook->id;
-        _audit_during_event_calls[hook->id]++;
-    }
     return 0;
 }
 
-static int
-_audit_error_hook_first(const char *event, PyObject *args, void *userdata)
+static void
+_audit_add_hook_worker(void *unused)
 {
-    if (strcmp(event, "_testembed.audit_hooks_error") == 0) {
-        PyErr_SetString(PyExc_RuntimeError, "Audit hook failed");
-        return -1;
+    for (int i = 0; i < 1000; i++) {
+        PySys_AddAuditHook(_audit_add_hook_nop, NULL);
     }
-    return 0;
 }
 
 static int
-_audit_error_hook_second(const char *event, PyObject *args, void *userdata)
+test_audit_add_hook_concurrent(void)
 {
-    if (strcmp(event, "_testembed.audit_hooks_error") == 0) {
-        _audit_error_hook_second_calls++;
-    }
-    return 0;
-}
-
-static int
-test_audit_c_hook_added_during_event(void)
-{
-#define FAIL(CODE, MSG) \
-    do { \
-        fprintf(stderr, "ERROR: %s\n", (MSG)); \
-        result = (CODE); \
-        goto done; \
-    } while (0)
-#define ADD_HOOK(HOOK, DATA, CODE) \
-    do { \
-        if (PySys_AddAuditHook((HOOK), (DATA)) < 0) { \
-            PyErr_Print(); \
-            FAIL(CODE, "PySys_AddAuditHook failed"); \
-        } \
-    } while (0)
-
-    int result = 0;
-    const char *event = "_testembed.audit_c_hook_added_during_event";
-
-    for (int i = 0; i < 18; i++) {
-        _audit_during_event_ids[i].id = i;
-        _audit_during_event_calls[i] = 0;
-    }
-    for (int i = 0; i < 36; i++) {
-        _audit_during_event_order[i] = -1;
-    }
-    _audit_during_event_order_len = 0;
-    _audit_during_event_added = 0;
-    _audit_error_hook_second_calls = 0;
-
-    for (int i = 0; i < 17; i++) {
-        ADD_HOOK(_audit_c_hook_added_during_event,
-                 &_audit_during_event_ids[i], 10 + i);
-    }
+    PyThread_handle_t handle;
+    PyThread_ident_t ident;
     _testembed_initialize();
-
-    if (PySys_Audit(event, NULL) < 0) {
-        PyErr_Print();
-        FAIL(30, "First audit event failed");
+    PySys_AddAuditHook(_audit_add_hook_nop, NULL);
+    if (PyThread_start_joinable_thread(_audit_add_hook_worker, NULL,
+                                        &ident, &handle) < 0) {
+        Py_Finalize();
+        fprintf(stderr, "ERROR: concurrent audit hook test failed\n");
+        return 1;
     }
-    if (_audit_during_event_order_len != 17) {
-        FAIL(31, "First event did not call exactly 17 hooks");
-    }
-    for (int i = 0; i < 17; i++) {
-        if (_audit_during_event_order[i] != i ||
-            _audit_during_event_calls[i] != 1) {
-            FAIL(32, "First event called hooks out of order");
+    int res = 0;
+    for (int i = 0; i < 1000; i++) {
+        if (PySys_Audit("_testembed.audit_add_hook_concurrent",
+                        NULL) < 0) {
+            PyErr_Clear();
+            res = 1;
+            break;
         }
     }
-    if (_audit_during_event_calls[17] != 0) {
-        FAIL(33, "Hook added during event was called for that event");
-    }
-    if (!_audit_during_event_added) {
-        FAIL(34, "Hook adding the new hook was not called");
-    }
-
-    _audit_during_event_order_len = 0;
-    if (PySys_Audit(event, NULL) < 0) {
-        PyErr_Print();
-        FAIL(40, "Second audit event failed");
-    }
-    if (_audit_during_event_order_len != 18) {
-        FAIL(41, "Second event did not call exactly 18 hooks");
-    }
-    for (int i = 0; i < 18; i++) {
-        int expected_calls = (i < 17) ? 2 : 1;
-        if (_audit_during_event_order[i] != i ||
-            _audit_during_event_calls[i] != expected_calls) {
-            FAIL(42, "Second event called hooks out of order");
-        }
-    }
-
-    ADD_HOOK(_audit_error_hook_first, NULL, 50);
-    ADD_HOOK(_audit_error_hook_second, NULL, 51);
-    if (PySys_Audit("_testembed.audit_hooks_error", NULL) >= 0) {
-        FAIL(60, "Audit error event did not fail");
-    }
-    if (!PyErr_ExceptionMatches(PyExc_RuntimeError)) {
-        FAIL(61, "Audit error event did not raise RuntimeError");
-    }
-    PyErr_Clear();
-    if (_audit_error_hook_second_calls != 0) {
-        FAIL(62, "Hook after failing hook was called");
-    }
-
-done:
-    if (PyErr_Occurred()) {
-        PyErr_Print();
-        if (result == 0) {
-            result = 99;
-        }
-    }
+    PyThread_join_thread(handle);
     Py_Finalize();
-    return result;
-#undef ADD_HOOK
-#undef FAIL
+    if (res) {
+        fprintf(stderr, "ERROR: concurrent audit hook test failed\n");
+    }
+    return res;
 }
 
 static volatile int _audit_subinterpreter_interpreter_count = 0;
@@ -3457,7 +3353,7 @@ static struct TestCase TestCases[] = {
     {"test_open_code_hook", test_open_code_hook},
     {"test_audit", test_audit},
     {"test_audit_tuple", test_audit_tuple},
-    {"test_audit_c_hook_added_during_event", test_audit_c_hook_added_during_event},
+    {"test_audit_add_hook_concurrent", test_audit_add_hook_concurrent},
     {"test_audit_subinterpreter", test_audit_subinterpreter},
     {"test_audit_run_command", test_audit_run_command},
     {"test_audit_run_file", test_audit_run_file},

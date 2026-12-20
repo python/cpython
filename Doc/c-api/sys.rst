@@ -427,8 +427,7 @@ accessible to C code.  They all work with the current interpreter thread's
    Return zero on success
    and non-zero on failure. If the runtime has been initialized, also set an
    error on failure. Hooks added through this API are called for all
-   interpreters created by the runtime. Hooks added while an audit event is
-   being processed are only called for subsequent events.
+   interpreters created by the runtime.
 
    The *userData* pointer is passed into the hook function. Since hook
    functions may be called from different runtimes, this pointer should not
@@ -470,13 +469,6 @@ accessible to C code.  They all work with the current interpreter thread's
 
       Exceptions derived from :class:`Exception` but not :class:`RuntimeError`
       are no longer suppressed.
-
-   .. versionchanged:: 3.16
-
-      Global C audit hooks are snapshotted before an audit event is dispatched,
-      so C hooks added from a callback are not called for the event currently
-      being processed.  :c:func:`PySys_AddAuditHook` can now be called
-      concurrently with audit events.
 
 
 .. _processcontrol:
