@@ -1,6 +1,6 @@
-# PC/layout script
+# Platforms/Windows/layout script
 
-This document provides an overview of the `PC/layout` script, which is used to
+This document provides an overview of the `Platforms/Windows/layout` script, which is used to
 convert from a build tree to a ready-to-run directory of files. It's the
 equivalent of `make install` when using the Makefile. We use it for official
 binary releases, but it also supports a lot of configuration and can be used for
@@ -18,7 +18,7 @@ Run the script as a directory with any Python 3 interpreter. From the
 repository root:
 
 ```
-python PC/layout --help
+python Platforms/Windows/layout --help
 ```
 
 A useful invocation names an output directory and a preset. The build
@@ -27,7 +27,7 @@ directory is inferred from the running interpreter (`-b` overrides it), but a
 otherwise the result is a bare, minimal layout that is rarely useful.
 
 ```
-python PC/layout --copy dist --preset-default
+python Platforms/Windows/layout --copy dist --preset-default
 ```
 
 ### Output options
@@ -94,7 +94,7 @@ Layout behavior flags:
 
 * `-d`, `--debug` lays out the debug build (files with the `_d` suffix). The
   debug binaries must already have been built (for example with
-  `PCbuild/build.bat -d`); the script never builds them.
+  `Platforms/Windows/build.bat -d`); the script never builds them.
 * `-p`, `--precompile` includes `.pyc` files (at optimization levels 0, 1 and
   2) instead of, or in addition to, `.py` files. The bytecode is compiled
   during layout, in-process, using the `py_compile` module of the interpreter
@@ -156,7 +156,7 @@ components on top of it; the options are cumulative.
 ### Development Kit (`--preset-default`)
 
 ```
-python PC/layout --copy dist --preset-default
+python Platforms/Windows/layout --copy dist --preset-default
 ```
 
 The development kit layout. This is the closest equivalent to a full install
@@ -178,7 +178,7 @@ packages.
 ### Embeddable package (`--preset-embed`)
 
 ```
-python PC/layout --zip embed.zip --preset-embed
+python Platforms/Windows/layout --zip embed.zip --preset-embed
 ```
 
 The embeddable package: a minimal, self-contained runtime intended to be
@@ -228,10 +228,10 @@ an error if they disagree.
 
 ## Tool structure
 
-The script is a package under `PC/layout`. `main.py` drives argument parsing,
+The script is a package under `Platforms/Windows/layout`. `main.py` drives argument parsing,
 builds the file list (`get_layout`), generates derived files
 (`generate_source_files`) and copies or zips the result (`copy_files`). Support
-modules live in `PC/layout/support`:
+modules live in `Platforms/Windows/layout/support`:
 
 * `options.py` defines the `OPTIONS` and `PRESETS` tables and generates the
   `--include-*` and `--preset-*` command-line arguments. Add new options and
@@ -273,7 +273,7 @@ the corresponding option is set):
 * `TEST_PYDS_ONLY`, `TEST_DLLS_ONLY`, `TEST_DIRS_ONLY` -- test-only extension
   modules, DLLs and `Lib` directories; gated on `--include-tests`. Extension
   module names starting with `_test` are already matched; add any other
-  test-only build module here (see also the note in `PCbuild/readme.txt`).
+  test-only build module here (see also the note in `Platforms/Windows/readme.txt`).
 * `TCLTK_PYDS_ONLY`, `TCLTK_DLLS_ONLY`, `TCLTK_DIRS_ONLY`, `TCLTK_FILES_ONLY` --
   Tcl/Tk/tkinter extension modules (`_tkinter`), DLLs (`tcl*`, `tk*`, `zlib1`),
   `Lib` directories (`tkinter`, `turtledemo`) and files (`turtle.py`); gated on

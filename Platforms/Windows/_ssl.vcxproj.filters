@@ -12,20 +12,20 @@
     </Filter>
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="..\Modules\_ssl.c">
+    <ClCompile Include="..\..\Modules\_ssl.c">
       <Filter>Source Files</Filter>
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="..\Modules\_openssl_mem.h">
+    <ClInclude Include="..\..\Modules\_openssl_mem.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="..\Modules\_ssl\distrusted_spki.h">
+    <ClInclude Include="..\..\Modules\_ssl\distrusted_spki.h">
       <Filter>Header Files</Filter>
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
-    <ResourceCompile Include="..\PC\python_nt.rc">
+    <ResourceCompile Include="python_nt.rc">
       <Filter>Resource Files</Filter>
     </ResourceCompile>
   </ItemGroup>

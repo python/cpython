@@ -18,16 +18,16 @@
     </Filter>
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="..\Modules\_zstd\_zstdmodule.c">
+    <ClCompile Include="..\..\Modules\_zstd\_zstdmodule.c">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="..\Modules\_zstd\compressor.c">
+    <ClCompile Include="..\..\Modules\_zstd\compressor.c">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="..\Modules\_zstd\decompressor.c">
+    <ClCompile Include="..\..\Modules\_zstd\decompressor.c">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="..\Modules\_zstd\zstddict.c">
+    <ClCompile Include="..\..\Modules\_zstd\zstddict.c">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="$(zstdDir)lib\common\debug.c">
@@ -122,13 +122,13 @@
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="..\Modules\_zstd\_zstdmodule.h">
+    <ClInclude Include="..\..\Modules\_zstd\_zstdmodule.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="..\Modules\_zstd\buffer.h">
+    <ClInclude Include="..\..\Modules\_zstd\buffer.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="..\Modules\_zstd\zstddict.h">
+    <ClInclude Include="..\..\Modules\_zstd\zstddict.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="$(zstdDir)lib\zstd.h">
@@ -202,7 +202,7 @@
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
-    <ResourceCompile Include="..\PC\python_nt.rc">
+    <ResourceCompile Include="python_nt.rc">
       <Filter>Resource Files</Filter>
     </ResourceCompile>
   </ItemGroup>

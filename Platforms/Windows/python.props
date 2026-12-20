@@ -49,7 +49,7 @@
     <ExternalArchName Condition="'$(ExternalArchName)' == ''">$(ArchName)</ExternalArchName>
 
     <!-- Root directory of the repository -->
-    <PySourcePath Condition="'$(PySourcePath)' == ''">$([System.IO.Path]::GetFullPath($(MSBuildThisFileDirectory)\..\))</PySourcePath>
+    <PySourcePath Condition="'$(PySourcePath)' == ''">$([System.IO.Path]::GetFullPath($(MSBuildThisFileDirectory)\..\..\))</PySourcePath>
     <PySourcePath Condition="!HasTrailingSlash($(PySourcePath))">$(PySourcePath)\</PySourcePath>
 
     <!-- Directories where build outputs are put -->
@@ -219,11 +219,11 @@
     Override the version number when building by specifying OverrideVersion.
     For example:
 
-        PCbuild\build.bat "/p:OverrideVersion=3.5.2a1"
+        Platforms\Windows\build.bat "/p:OverrideVersion=3.5.2a1"
 
     Use the -V option to check your version is valid:
 
-        PCbuild\build.bat -V "/p:OverrideVersion=3.5.2a1"
+        Platforms\Windows\build.bat -V "/p:OverrideVersion=3.5.2a1"
           PythonVersionNumber: 3.5.2
           PythonVersion:       3.5.2a1
           PythonVersionHex:    0x030502A1

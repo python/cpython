@@ -115,10 +115,10 @@
     </ClCompile>
   </ItemDefinitionGroup>
   <ItemGroup>
-    <ClCompile Include="..\Modules\_zstd\_zstdmodule.c" />
-    <ClCompile Include="..\Modules\_zstd\compressor.c" />
-    <ClCompile Include="..\Modules\_zstd\decompressor.c" />
-    <ClCompile Include="..\Modules\_zstd\zstddict.c" />
+    <ClCompile Include="..\..\Modules\_zstd\_zstdmodule.c" />
+    <ClCompile Include="..\..\Modules\_zstd\compressor.c" />
+    <ClCompile Include="..\..\Modules\_zstd\decompressor.c" />
+    <ClCompile Include="..\..\Modules\_zstd\zstddict.c" />
     <ClCompile Include="$(zstdDir)lib\common\debug.c" />
     <ClCompile Include="$(zstdDir)lib\common\entropy_common.c" />
     <ClCompile Include="$(zstdDir)lib\common\error_private.c" />
@@ -151,9 +151,9 @@
     <ClCompile Include="$(zstdDir)lib\dictBuilder\zdict.c" />
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="..\Modules\_zstd\_zstdmodule.h" />
-    <ClInclude Include="..\Modules\_zstd\buffer.h" />
-    <ClInclude Include="..\Modules\_zstd\zstddict.h" />
+    <ClInclude Include="..\..\Modules\_zstd\_zstdmodule.h" />
+    <ClInclude Include="..\..\Modules\_zstd\buffer.h" />
+    <ClInclude Include="..\..\Modules\_zstd\zstddict.h" />
     <ClInclude Include="$(zstdDir)lib\common\bitstream.h" />
     <ClInclude Include="$(zstdDir)lib\common\error_private.h" />
     <ClInclude Include="$(zstdDir)lib\common\fse.h" />
@@ -179,7 +179,7 @@
     <ClInclude Include="$(zstdDir)lib\zstd_errors.h" />
   </ItemGroup>
   <ItemGroup>
-    <ResourceCompile Include="..\PC\python_nt.rc" />
+    <ResourceCompile Include="python_nt.rc" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="pythoncore.vcxproj">

@@ -4,7 +4,7 @@
     <_ARM64ECForwarderDefinition>$(IntDir)$(PyDllName)-$(TargetName).def</_ARM64ECForwarderDefinition>
   </PropertyGroup>
   <ItemGroup Condition="$(Platform) == 'ARM64EC'">
-    <ClCompile Update="..\PC\python3dll.c">
+    <ClCompile Update="python3dll.c">
       <ExcludedFromBuild>true</ExcludedFromBuild>
     </ClCompile>
   </ItemGroup>
@@ -18,9 +18,9 @@
   </ItemDefinitionGroup>
   <Target Name="GenerateARM64ECForwarderDefinition"
           Condition="$(Platform) == 'ARM64EC'"
-          Inputs="$(PySourcePath)PC\python3dll.c;$(MSBuildThisFileFullPath)"
+          Inputs="$(PySourcePath)Platforms\Windows\python3dll.c;$(MSBuildThisFileFullPath)"
           Outputs="$(_ARM64ECForwarderDefinition)">
-    <Exec Command='"$(VCToolsInstallDir)bin\Host$(PreferredToolArchitecture)\arm64\cl.exe" /nologo /P /EP /Fi"$(_ARM64ECForwarderDefinition)" /DPYTHON_DLL_DEFINITION /DPYTHON_DLL_NAME=$(PyDllName) "$(PySourcePath)PC\python3dll.c"' />
+    <Exec Command='"$(VCToolsInstallDir)bin\Host$(PreferredToolArchitecture)\arm64\cl.exe" /nologo /P /EP /Fi"$(_ARM64ECForwarderDefinition)" /DPYTHON_DLL_DEFINITION /DPYTHON_DLL_NAME=$(PyDllName) "$(PySourcePath)Platforms\Windows\python3dll.c"' />
   </Target>
   <Target Name="PrepareARM64ECForwarder" BeforeTargets="Link"
           DependsOnTargets="GenerateARM64ECForwarderDefinition"

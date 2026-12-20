@@ -114,7 +114,7 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
-    <ClCompile Include="..\Modules\xxlimited_35.c" />
+    <ClCompile Include="..\..\Modules\xxlimited_35.c" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="python3dll.vcxproj">

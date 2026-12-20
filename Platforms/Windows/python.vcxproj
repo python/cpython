@@ -119,13 +119,13 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
-    <None Include="..\PC\icons\python.ico" />
+    <None Include="icons\python.ico" />
   </ItemGroup>
   <ItemGroup>
-    <ResourceCompile Include="..\PC\python_exe.rc" />
+    <ResourceCompile Include="python_exe.rc" />
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="..\Programs\python.c" />
+    <ClCompile Include="..\..\Programs\python.c" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="pythoncore.vcxproj">
@@ -149,7 +149,7 @@
     </PropertyGroup>
     <Exec Command='setlocal
 set PYTHONPATH=$(PySourcePath)Lib
-"$(OutDir)$(PyExeName)$(PyDebugExt).exe" "$(PySourcePath)PC\validate_ucrtbase.py" $(UcrtName)' ContinueOnError="true" />
+"$(OutDir)$(PyExeName)$(PyDebugExt).exe" "$(PySourcePath)Platforms\Windows\validate_ucrtbase.py" $(UcrtName)' ContinueOnError="true" />
   </Target>
   <Target Name="CopyFreethreadedBinary" AfterTargets="AfterBuild"
           Condition="$(DisableGil) == 'true' and $(Configuration) != 'PGInstrument'">

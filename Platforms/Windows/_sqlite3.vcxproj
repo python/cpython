@@ -114,29 +114,29 @@
     </ClCompile>
   </ItemDefinitionGroup>
   <ItemGroup>
-    <ClInclude Include="..\Modules\_sqlite\connection.h" />
-    <ClInclude Include="..\Modules\_sqlite\cursor.h" />
-    <ClInclude Include="..\Modules\_sqlite\microprotocols.h" />
-    <ClInclude Include="..\Modules\_sqlite\module.h" />
-    <ClInclude Include="..\Modules\_sqlite\prepare_protocol.h" />
-    <ClInclude Include="..\Modules\_sqlite\row.h" />
-    <ClInclude Include="..\Modules\_sqlite\statement.h" />
-    <ClInclude Include="..\Modules\_sqlite\util.h" />
-    <ClInclude Include="..\Modules\_sqlite\blob.h" />
+    <ClInclude Include="..\..\Modules\_sqlite\connection.h" />
+    <ClInclude Include="..\..\Modules\_sqlite\cursor.h" />
+    <ClInclude Include="..\..\Modules\_sqlite\microprotocols.h" />
+    <ClInclude Include="..\..\Modules\_sqlite\module.h" />
+    <ClInclude Include="..\..\Modules\_sqlite\prepare_protocol.h" />
+    <ClInclude Include="..\..\Modules\_sqlite\row.h" />
+    <ClInclude Include="..\..\Modules\_sqlite\statement.h" />
+    <ClInclude Include="..\..\Modules\_sqlite\util.h" />
+    <ClInclude Include="..\..\Modules\_sqlite\blob.h" />
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="..\Modules\_sqlite\connection.c" />
-    <ClCompile Include="..\Modules\_sqlite\cursor.c" />
-    <ClCompile Include="..\Modules\_sqlite\microprotocols.c" />
-    <ClCompile Include="..\Modules\_sqlite\module.c" />
-    <ClCompile Include="..\Modules\_sqlite\prepare_protocol.c" />
-    <ClCompile Include="..\Modules\_sqlite\row.c" />
-    <ClCompile Include="..\Modules\_sqlite\statement.c" />
-    <ClCompile Include="..\Modules\_sqlite\util.c" />
-    <ClCompile Include="..\Modules\_sqlite\blob.c" />
+    <ClCompile Include="..\..\Modules\_sqlite\connection.c" />
+    <ClCompile Include="..\..\Modules\_sqlite\cursor.c" />
+    <ClCompile Include="..\..\Modules\_sqlite\microprotocols.c" />
+    <ClCompile Include="..\..\Modules\_sqlite\module.c" />
+    <ClCompile Include="..\..\Modules\_sqlite\prepare_protocol.c" />
+    <ClCompile Include="..\..\Modules\_sqlite\row.c" />
+    <ClCompile Include="..\..\Modules\_sqlite\statement.c" />
+    <ClCompile Include="..\..\Modules\_sqlite\util.c" />
+    <ClCompile Include="..\..\Modules\_sqlite\blob.c" />
   </ItemGroup>
   <ItemGroup>
-    <ResourceCompile Include="..\PC\python_nt.rc" />
+    <ResourceCompile Include="python_nt.rc" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="pythoncore.vcxproj">

@@ -10,7 +10,7 @@ echo.After the flags recognized by this script, up to 9 arguments to be passed
 echo.directly to MSBuild may be passed.  If the argument contains an '=', the
 echo.entire argument must be quoted (e.g. `%~nx0 "/p:PlatformToolset=v141"`).
 echo.Alternatively you can put extra flags for MSBuild in a file named 
-echo.`msbuild.rsp` in the `PCbuild` directory, one flag per line. This file
+echo.`msbuild.rsp` in the `Platforms\Windows` directory, one flag per line. This file
 echo.will be picked automatically by MSBuild. Flags put in this file do not
 echo.need to be quoted. You can still use environment variables inside the 
 echo.response file.
@@ -168,7 +168,7 @@ rem In case of a PGO build, we switch the conf here to PGUpdate
 rem to get it cleaned or built as well.
 if "%do_pgo%"=="true" (
     del /s "%dir%\*.pgc"
-    del /s "%dir%\..\Lib\*.pyc"
+    del /s "%dir%\..\..\Lib\*.pyc"
     set conf=PGUpdate
     if "%clean%"=="false" goto :RunPgoJob
 )
@@ -176,7 +176,7 @@ goto :Build
 
 :RunPgoJob
 echo on
-call "%dir%\..\python.bat" %pgo_job%
+call "%dir%\..\..\python.bat" %pgo_job%
 @echo off
 set pgo_errorlevel=%ERRORLEVEL%
 call :Kill

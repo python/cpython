@@ -25,7 +25,7 @@
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
-    <ResourceCompile Include="..\PC\sqlite3.rc">
+    <ResourceCompile Include="sqlite3.rc">
       <Filter>Resource Files</Filter>
     </ResourceCompile>
   </ItemGroup>

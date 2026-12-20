@@ -9,12 +9,12 @@
     </Filter>
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="..\PC\venvlauncher.c">
+    <ClCompile Include="venvlauncher.c">
       <Filter>Source Files</Filter>
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
-    <ResourceCompile Include="..\PC\python_exe.rc">
+    <ResourceCompile Include="python_exe.rc">
       <Filter>Resource Files</Filter>
     </ResourceCompile>
   </ItemGroup>

@@ -114,13 +114,13 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
-    <ClInclude Include="..\Modules\_openssl_mem.h" />
+    <ClInclude Include="..\..\Modules\_openssl_mem.h" />
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="..\Modules\_hashopenssl.c" />
+    <ClCompile Include="..\..\Modules\_hashopenssl.c" />
   </ItemGroup>
   <ItemGroup>
-    <ResourceCompile Include="..\PC\python_nt.rc" />
+    <ResourceCompile Include="python_nt.rc" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="pythoncore.vcxproj">

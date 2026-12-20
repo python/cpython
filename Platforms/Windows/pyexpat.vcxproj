@@ -111,23 +111,23 @@
     </ClCompile>
   </ItemDefinitionGroup>
   <ItemGroup>
-    <ClInclude Include="..\Modules\expat\entities.h" />
-    <ClInclude Include="..\Modules\expat\fallthrough.h" />
-    <ClInclude Include="..\Modules\expat\hash_table.h" />
-    <ClInclude Include="..\Modules\expat\memory_sanitizer.h" />
-    <ClInclude Include="..\Modules\expat\xcs.h" />
-    <ClInclude Include="..\Modules\expat\xmlrole.h" />
-    <ClInclude Include="..\Modules\expat\xmltok.h" />
+    <ClInclude Include="..\..\Modules\expat\entities.h" />
+    <ClInclude Include="..\..\Modules\expat\fallthrough.h" />
+    <ClInclude Include="..\..\Modules\expat\hash_table.h" />
+    <ClInclude Include="..\..\Modules\expat\memory_sanitizer.h" />
+    <ClInclude Include="..\..\Modules\expat\xcs.h" />
+    <ClInclude Include="..\..\Modules\expat\xmlrole.h" />
+    <ClInclude Include="..\..\Modules\expat\xmltok.h" />
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="..\Modules\pyexpat.c" />
-    <ClCompile Include="..\Modules\expat\xcs.c" />
-    <ClCompile Include="..\Modules\expat\xmlparse.c" />
-    <ClCompile Include="..\Modules\expat\xmlrole.c" />
-    <ClCompile Include="..\Modules\expat\xmltok.c" />
+    <ClCompile Include="..\..\Modules\pyexpat.c" />
+    <ClCompile Include="..\..\Modules\expat\xcs.c" />
+    <ClCompile Include="..\..\Modules\expat\xmlparse.c" />
+    <ClCompile Include="..\..\Modules\expat\xmlrole.c" />
+    <ClCompile Include="..\..\Modules\expat\xmltok.c" />
   </ItemGroup>
   <ItemGroup>
-    <ResourceCompile Include="..\PC\python_nt.rc" />
+    <ResourceCompile Include="python_nt.rc" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="pythoncore.vcxproj">

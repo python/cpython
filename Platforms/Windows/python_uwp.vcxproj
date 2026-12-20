@@ -124,13 +124,13 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
-    <None Include="..\PC\icons\python.ico" />
+    <None Include="icons\python.ico" />
   </ItemGroup>
   <ItemGroup>
-    <ResourceCompile Include="..\PC\python_exe.rc" />
+    <ResourceCompile Include="python_exe.rc" />
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="..\PC\python_uwp.cpp" />
+    <ClCompile Include="python_uwp.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="pythoncore.vcxproj">

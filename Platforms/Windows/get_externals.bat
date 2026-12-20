@@ -3,7 +3,7 @@ setlocal
 rem Simple script to fetch source for external libraries
 
 if NOT DEFINED PCBUILD (set PCBUILD=%~dp0)
-if NOT DEFINED EXTERNALS_DIR (set EXTERNALS_DIR=%PCBUILD%\..\externals)
+if NOT DEFINED EXTERNALS_DIR (set EXTERNALS_DIR=%PCBUILD%\..\..\externals)
 
 set DO_FETCH=true
 set DO_CLEAN=false
@@ -112,7 +112,7 @@ echo.modules that rely on external libraries.
 echo.
 echo.The --organization option determines which github organization to download
 echo.from, the --python option determines which Python 3.6+ interpreter to use
-echo.with PCbuild\get_external.py.
+echo.with Platforms\Windows\get_external.py.
 echo.
 echo.Use the -c or --clean option to remove the entire externals directory.
 echo.

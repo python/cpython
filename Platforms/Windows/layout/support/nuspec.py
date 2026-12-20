@@ -82,4 +82,4 @@ def get_nuspec_layout(ns):
             data["FILELIST"] = FILELIST_WITH_PROPS
         nuspec = NUSPEC_TEMPLATE.format_map(data)
         yield "python.nuspec", ("python.nuspec", nuspec.encode("utf-8"))
-        yield "python.png", ns.source / "PC" / "icons" / "logox128.png"
+        yield "python.png", ns.pc_source / "icons" / "logox128.png"

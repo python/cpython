@@ -130,7 +130,7 @@
     <ClCompile Include="$(sqlite3Dir)\sqlite3.c" />
   </ItemGroup>
   <ItemGroup>
-    <ResourceCompile Include="..\PC\sqlite3.rc" />
+    <ResourceCompile Include="sqlite3.rc" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

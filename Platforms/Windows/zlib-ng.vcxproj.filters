@@ -225,13 +225,13 @@
     <ClInclude Include="$(zlibNgDir)\zbuild.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="..\PC\zconf.h">
+    <ClInclude Include="zconf.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="$(zlibNgDir)\zendian.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="..\PC\zlib.h">
+    <ClInclude Include="zlib.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="$(zlibNgDir)\zutil.h">

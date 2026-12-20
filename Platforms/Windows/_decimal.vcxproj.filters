@@ -42,7 +42,7 @@
     <ClInclude Include="$(mpdecimalDir)\libmpdec\fourstep.h">
       <Filter>Header Files\libmpdec</Filter>
     </ClInclude>
-    <ClInclude Include="..\Modules\_decimal\windows\mpdecimal.h">
+    <ClInclude Include="..\..\Modules\_decimal\windows\mpdecimal.h">
       <Filter>Header Files\libmpdec</Filter>
     </ClInclude>
     <ClInclude Include="$(mpdecimalDir)\libmpdec\mpdecimal32vc.h">
@@ -71,7 +71,7 @@
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="..\Modules\_decimal\_decimal.c">
+    <ClCompile Include="..\..\Modules\_decimal\_decimal.c">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="$(mpdecimalDir)\libmpdec\basearith.c">
@@ -118,7 +118,7 @@
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
-    <ResourceCompile Include="..\PC\python_nt.rc">
+    <ResourceCompile Include="python_nt.rc">
       <Filter>Resource Files</Filter>
     </ResourceCompile>
   </ItemGroup>

@@ -114,14 +114,14 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
-    <ClInclude Include="..\Modules\_openssl_mem.h" />
-    <ClInclude Include="..\Modules\_ssl\distrusted_spki.h" />
+    <ClInclude Include="..\..\Modules\_openssl_mem.h" />
+    <ClInclude Include="..\..\Modules\_ssl\distrusted_spki.h" />
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="..\Modules\_ssl.c" />
+    <ClCompile Include="..\..\Modules\_ssl.c" />
   </ItemGroup>
   <ItemGroup>
-    <ResourceCompile Include="..\PC\python_nt.rc" />
+    <ResourceCompile Include="python_nt.rc" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="pythoncore.vcxproj">

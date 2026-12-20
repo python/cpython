@@ -118,18 +118,18 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
-    <ClInclude Include="..\Modules\_ctypes\ctypes.h" />
+    <ClInclude Include="..\..\Modules\_ctypes\ctypes.h" />
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="..\Modules\_ctypes\_ctypes.c" />
-    <ClCompile Include="..\Modules\_ctypes\callbacks.c" />
-    <ClCompile Include="..\Modules\_ctypes\callproc.c" />
-    <ClCompile Include="..\Modules\_ctypes\cfield.c" />
-    <ClCompile Include="..\Modules\_ctypes\malloc_closure.c" />
-    <ClCompile Include="..\Modules\_ctypes\stgdict.c" />
+    <ClCompile Include="..\..\Modules\_ctypes\_ctypes.c" />
+    <ClCompile Include="..\..\Modules\_ctypes\callbacks.c" />
+    <ClCompile Include="..\..\Modules\_ctypes\callproc.c" />
+    <ClCompile Include="..\..\Modules\_ctypes\cfield.c" />
+    <ClCompile Include="..\..\Modules\_ctypes\malloc_closure.c" />
+    <ClCompile Include="..\..\Modules\_ctypes\stgdict.c" />
   </ItemGroup>
   <ItemGroup>
-    <ResourceCompile Include="..\PC\python_nt.rc" />
+    <ResourceCompile Include="python_nt.rc" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="pythoncore.vcxproj">

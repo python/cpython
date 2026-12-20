@@ -113,14 +113,14 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
-    <ClInclude Include="..\Modules\_multiprocessing\multiprocessing.h" />
+    <ClInclude Include="..\..\Modules\_multiprocessing\multiprocessing.h" />
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="..\Modules\_multiprocessing\multiprocessing.c" />
-    <ClCompile Include="..\Modules\_multiprocessing\semaphore.c" />
+    <ClCompile Include="..\..\Modules\_multiprocessing\multiprocessing.c" />
+    <ClCompile Include="..\..\Modules\_multiprocessing\semaphore.c" />
   </ItemGroup>
   <ItemGroup>
-    <ResourceCompile Include="..\PC\python_nt.rc" />
+    <ResourceCompile Include="python_nt.rc" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="pythoncore.vcxproj">

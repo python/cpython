@@ -198,8 +198,8 @@
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="..\PC\zconf.h" />
-    <ClInclude Include="..\PC\zlib.h" />
+    <ClInclude Include="zconf.h" />
+    <ClInclude Include="zlib.h" />
     <ClInclude Include="$(zlibNgDir)\arch\generic\chunk_permute_table.h" />
     <ClInclude Include="$(zlibNgDir)\arch\generic\compare256_p.h" />
     <ClInclude Include="$(zlibNgDir)\adler32_p.h" />

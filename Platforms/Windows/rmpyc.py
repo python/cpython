@@ -1,4 +1,4 @@
-# Remove all the .pyc files under ../Lib.
+# Remove all the .pyc files under Lib/ in the source tree.
 
 
 def deltree(root):
@@ -14,5 +14,8 @@ def deltree(root):
 
     return npyc
 
-npyc = deltree("../Lib")
+import os.path
+
+lib = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "Lib")
+npyc = deltree(lib)
 print(npyc, ".pyc deleted")

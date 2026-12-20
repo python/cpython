@@ -282,7 +282,7 @@ def get_layout(ns):
         for dest, src in rglob(ns.source / "Include", "**/*.h"):
             yield "include/{}".format(dest), src
         # Support for layout of new and old releases.
-        pc = ns.source / "PC"
+        pc = ns.pc_source
         if (pc / "pyconfig.h.in").is_file():
             yield "include/pyconfig.h", ns.build / "pyconfig.h"
         else:
@@ -647,7 +647,7 @@ def main():
     ns = parser.parse_args()
     update_presets(ns)
 
-    ns.source = ns.source or (Path(__file__).resolve().parent.parent.parent)
+    ns.source = ns.source or Path(__file__).resolve().parents[3]
     ns.build = ns.build or Path(sys.executable).parent
     ns.doc_build = ns.doc_build or (ns.source / "Doc" / "build")
     if ns.copy and not ns.copy.is_absolute():
@@ -661,6 +661,11 @@ def main():
             ns.temp = Path(tempfile.mkdtemp())
     if not ns.source.is_absolute():
         ns.source = (Path.cwd() / ns.source).resolve()
+    # Support for layout of new and old releases:
+    # 3.16 moved the Windows sources from PC to Platforms/Windows.
+    ns.pc_source = ns.source / "Platforms" / "Windows"
+    if not ns.pc_source.is_dir():
+        ns.pc_source = ns.source / "PC"
     if not ns.build.is_absolute():
         ns.build = (Path.cwd() / ns.build).resolve()
     if not ns.temp.is_absolute():

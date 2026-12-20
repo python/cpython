@@ -109,41 +109,41 @@
     <_ProjectFileVersion>10.0.30319.1</_ProjectFileVersion>
   </PropertyGroup>
   <ItemGroup>
-    <ClCompile Include="..\Modules\_testlimitedcapi.c" />
-    <ClCompile Include="..\Modules\_testlimitedcapi\abstract.c" />
-    <ClCompile Include="..\Modules\_testlimitedcapi\buffer.c" />
-    <ClCompile Include="..\Modules\_testlimitedcapi\bytearray.c" />
-    <ClCompile Include="..\Modules\_testlimitedcapi\bytes.c" />
-    <ClCompile Include="..\Modules\_testlimitedcapi\capsule.c" />
-    <ClCompile Include="..\Modules\_testlimitedcapi\codec.c" />
-    <ClCompile Include="..\Modules\_testlimitedcapi\complex.c" />
-    <ClCompile Include="..\Modules\_testlimitedcapi\dict.c" />
-    <ClCompile Include="..\Modules\_testlimitedcapi\eval.c" />
-    <ClCompile Include="..\Modules\_testlimitedcapi\float.c" />
-    <ClCompile Include="..\Modules\_testlimitedcapi\heaptype_relative.c" />
-    <ClCompile Include="..\Modules\_testlimitedcapi\import.c" />
-    <ClCompile Include="..\Modules\_testlimitedcapi\list.c" />
-    <ClCompile Include="..\Modules\_testlimitedcapi\long.c" />
-    <ClCompile Include="..\Modules\_testlimitedcapi\object.c" />
-    <ClCompile Include="..\Modules\_testlimitedcapi\pyos.c" />
-    <ClCompile Include="..\Modules\_testlimitedcapi\set.c" />
-    <ClCompile Include="..\Modules\_testlimitedcapi\slice.c" />
-    <ClCompile Include="..\Modules\_testlimitedcapi\slots.c" />
-    <ClCompile Include="..\Modules\_testlimitedcapi\sys.c" />
-    <ClCompile Include="..\Modules\_testlimitedcapi\threadstate.c" />
-    <ClCompile Include="..\Modules\_testlimitedcapi\tuple.c" />
-    <ClCompile Include="..\Modules\_testlimitedcapi\unicode.c" />
-    <ClCompile Include="..\Modules\_testlimitedcapi\vectorcall_limited.c" />
-    <ClCompile Include="..\Modules\_testlimitedcapi\version.c" />
-    <ClCompile Include="..\Modules\_testlimitedcapi\file.c" />
-    <ClCompile Include="..\Modules\_testlimitedcapi\weakref.c" />
-    <ClCompile Include="..\Modules\_testlimitedcapi\run.c" />
-    <ClCompile Include="..\Modules\_testlimitedcapi\type.c" />
-    <ClCompile Include="..\Modules\_testlimitedcapi\hash.c" />
-    <ClCompile Include="..\Modules\_testlimitedcapi\build.c" />
+    <ClCompile Include="..\..\Modules\_testlimitedcapi.c" />
+    <ClCompile Include="..\..\Modules\_testlimitedcapi\abstract.c" />
+    <ClCompile Include="..\..\Modules\_testlimitedcapi\buffer.c" />
+    <ClCompile Include="..\..\Modules\_testlimitedcapi\bytearray.c" />
+    <ClCompile Include="..\..\Modules\_testlimitedcapi\bytes.c" />
+    <ClCompile Include="..\..\Modules\_testlimitedcapi\capsule.c" />
+    <ClCompile Include="..\..\Modules\_testlimitedcapi\codec.c" />
+    <ClCompile Include="..\..\Modules\_testlimitedcapi\complex.c" />
+    <ClCompile Include="..\..\Modules\_testlimitedcapi\dict.c" />
+    <ClCompile Include="..\..\Modules\_testlimitedcapi\eval.c" />
+    <ClCompile Include="..\..\Modules\_testlimitedcapi\float.c" />
+    <ClCompile Include="..\..\Modules\_testlimitedcapi\heaptype_relative.c" />
+    <ClCompile Include="..\..\Modules\_testlimitedcapi\import.c" />
+    <ClCompile Include="..\..\Modules\_testlimitedcapi\list.c" />
+    <ClCompile Include="..\..\Modules\_testlimitedcapi\long.c" />
+    <ClCompile Include="..\..\Modules\_testlimitedcapi\object.c" />
+    <ClCompile Include="..\..\Modules\_testlimitedcapi\pyos.c" />
+    <ClCompile Include="..\..\Modules\_testlimitedcapi\set.c" />
+    <ClCompile Include="..\..\Modules\_testlimitedcapi\slice.c" />
+    <ClCompile Include="..\..\Modules\_testlimitedcapi\slots.c" />
+    <ClCompile Include="..\..\Modules\_testlimitedcapi\sys.c" />
+    <ClCompile Include="..\..\Modules\_testlimitedcapi\threadstate.c" />
+    <ClCompile Include="..\..\Modules\_testlimitedcapi\tuple.c" />
+    <ClCompile Include="..\..\Modules\_testlimitedcapi\unicode.c" />
+    <ClCompile Include="..\..\Modules\_testlimitedcapi\vectorcall_limited.c" />
+    <ClCompile Include="..\..\Modules\_testlimitedcapi\version.c" />
+    <ClCompile Include="..\..\Modules\_testlimitedcapi\file.c" />
+    <ClCompile Include="..\..\Modules\_testlimitedcapi\weakref.c" />
+    <ClCompile Include="..\..\Modules\_testlimitedcapi\run.c" />
+    <ClCompile Include="..\..\Modules\_testlimitedcapi\type.c" />
+    <ClCompile Include="..\..\Modules\_testlimitedcapi\hash.c" />
+    <ClCompile Include="..\..\Modules\_testlimitedcapi\build.c" />
   </ItemGroup>
   <ItemGroup>
-    <ResourceCompile Include="..\PC\python_nt.rc" />
+    <ResourceCompile Include="python_nt.rc" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="pythoncore.vcxproj">

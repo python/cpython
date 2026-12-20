@@ -153,7 +153,7 @@ RESOURCES_XML_TEMPLATE = r"""<?xml version="1.0" encoding="UTF-8" standalone="ye
 
 # This file is no longer included in our repo, but we keep the logic here for
 # building with older releases. We always .is_file() before using it.
-SCCD_FILENAME = "PC/classicAppCompat.sccd"
+SCCD_FILENAME = "classicAppCompat.sccd"
 
 SPECIAL_LOOKUP = object()
 
@@ -477,7 +477,7 @@ def get_appxmanifest(ns):
             None,
         )
 
-    if (ns.source / SCCD_FILENAME).is_file():
+    if (ns.pc_source / SCCD_FILENAME).is_file():
         add_registry_entries(ns, xml)
         node = xml.find("m:Capabilities", NS)
         node = ET.SubElement(node, QN(NS["uap4"], "CustomCapability"))
@@ -498,7 +498,7 @@ def get_appx_layout(ns):
 
     yield "AppxManifest.xml", ("AppxManifest.xml", get_appxmanifest(ns))
     yield "_resources.xml", ("_resources.xml", get_resources_xml(ns))
-    icons = ns.source / "PC" / "icons"
+    icons = ns.pc_source / "icons"
     for px in [44, 50, 150]:
         src = icons / "pythonx{}.png".format(px)
         yield f"_resources/pythonx{px}.png", src
@@ -513,7 +513,7 @@ def get_appx_layout(ns):
             yield f"_resources/idlex{px}.png", src
             yield f"_resources/idlex{px}$targetsize-{px}_altform-unplated.png", src
     yield f"_resources/py.png", icons / "py.png"
-    sccd = ns.source / SCCD_FILENAME
+    sccd = ns.pc_source / SCCD_FILENAME
     if sccd.is_file():
         # This should only be set for side-loading purposes.
         sccd = _fixup_sccd(ns, sccd, os.getenv("APPX_DATA_SHA256"))

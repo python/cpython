@@ -22,7 +22,7 @@ exit /b 127
 setlocal
 
 if "%PCBUILD%"=="" (set PCBUILD=%~dp0)
-if "%EXTERNALS_DIR%"=="" (set EXTERNALS_DIR=%PCBUILD%\..\externals)
+if "%EXTERNALS_DIR%"=="" (set EXTERNALS_DIR=%PCBUILD%\..\..\externals)
 
 set CERT_SETTING=
 set ORG_SETTING=

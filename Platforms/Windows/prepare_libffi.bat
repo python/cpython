@@ -155,7 +155,7 @@ if /I "%VCVARS_PLATFORM%" EQU "x86_arm64" (
     set SRC_ARCHITECTURE=aarch64
 )
 
-if NOT DEFINED LIBFFI_OUT set LIBFFI_OUT=%~dp0\..\externals\libffi
+if NOT DEFINED LIBFFI_OUT set LIBFFI_OUT=%~dp0\..\..\externals\libffi
 set _LIBFFI_OUT=%LIBFFI_OUT%\%ARCH%
 
 echo get VS build environment

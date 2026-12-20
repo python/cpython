@@ -6,7 +6,7 @@
     </Filter>
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="..\Modules\xxlimited_3_13.c">
+    <ClCompile Include="..\..\Modules\xxlimited_3_13.c">
       <Filter>Source Files</Filter>
     </ClCompile>
   </ItemGroup>

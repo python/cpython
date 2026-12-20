@@ -119,11 +119,11 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
-    <ClCompile Include="..\Modules\_tkinter.c" />
-    <ClCompile Include="..\Modules\tkappinit.c" />
+    <ClCompile Include="..\..\Modules\_tkinter.c" />
+    <ClCompile Include="..\..\Modules\tkappinit.c" />
   </ItemGroup>
   <ItemGroup>
-    <ResourceCompile Include="..\PC\python_nt.rc" />
+    <ResourceCompile Include="python_nt.rc" />
   </ItemGroup>
   <ItemGroup>
     <_TclTkDLL Include="$(tcltkdir)\bin\$(tclDLLName)" />

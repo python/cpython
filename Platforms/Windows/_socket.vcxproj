@@ -113,13 +113,13 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
-    <ClInclude Include="..\Modules\socketmodule.h" />
+    <ClInclude Include="..\..\Modules\socketmodule.h" />
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="..\Modules\socketmodule.c" />
+    <ClCompile Include="..\..\Modules\socketmodule.c" />
   </ItemGroup>
   <ItemGroup>
-    <ResourceCompile Include="..\PC\python_nt.rc" />
+    <ResourceCompile Include="python_nt.rc" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="pythoncore.vcxproj">

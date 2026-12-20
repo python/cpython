@@ -15,11 +15,11 @@ rem whatever remains (up to 9 arguments) is passed to regrtest.py.
 rem For example,
 rem     rt -O -d -x test_thread
 rem runs
-rem     python_d -O ../lib/test/regrtest.py -x test_thread
+rem     python_d -O ../../Lib/test/regrtest.py -x test_thread
 rem twice, and
 rem     rt -q -g test_binascii
 rem runs
-rem     python_d ../lib/test/regrtest.py -g test_binascii
+rem     python_d ../../Lib/test/regrtest.py -g test_binascii
 rem to generate the expected-output file for binascii quickly.
 rem
 rem Confusing:  if you want to pass a comma-separated list, like
@@ -30,6 +30,7 @@ rem     rt -u "network,largefile"
 setlocal
 
 set pcbuild=%~dp0
+set outdir=%pcbuild%..\..\PCbuild\
 set pyname=python
 set suffix=
 set suffix1=
@@ -43,16 +44,16 @@ if "%~1"=="-O" (set dashO=-O)     & shift & goto CheckOpts
 if "%~1"=="-q" (set qmode=yes)    & shift & goto CheckOpts
 if "%~1"=="-d" (set suffix=_d)    & shift & goto CheckOpts
 if "%~1"=="--disable-gil" (set suffix1=t) & shift & goto CheckOpts
-if "%~1"=="-win32" (set prefix=%pcbuild%win32) & shift & goto CheckOpts
-if "%~1"=="-x64" (set prefix=%pcbuild%amd64) & shift & goto CheckOpts
-if "%~1"=="-amd64" (set prefix=%pcbuild%amd64) & shift & goto CheckOpts
-if "%~1"=="-arm64" (set prefix=%pcbuild%arm64) & shift & goto CheckOpts
-if "%~1"=="-arm64ec" (set prefix=%pcbuild%arm64ec) & shift & goto CheckOpts
-if "%~1"=="-arm32" (set prefix=%pcbuild%arm32) & shift & goto CheckOpts
+if "%~1"=="-win32" (set prefix=%outdir%win32) & shift & goto CheckOpts
+if "%~1"=="-x64" (set prefix=%outdir%amd64) & shift & goto CheckOpts
+if "%~1"=="-amd64" (set prefix=%outdir%amd64) & shift & goto CheckOpts
+if "%~1"=="-arm64" (set prefix=%outdir%arm64) & shift & goto CheckOpts
+if "%~1"=="-arm64ec" (set prefix=%outdir%arm64ec) & shift & goto CheckOpts
+if "%~1"=="-arm32" (set prefix=%outdir%arm32) & shift & goto CheckOpts
 if "%~1"=="-p" (call :SetPlatform %~2) & shift & shift & goto CheckOpts
 if NOT "%~1"=="" (set regrtestargs=%regrtestargs% %~1) & shift & goto CheckOpts
 
-if not defined prefix set prefix=%pcbuild%amd64
+if not defined prefix set prefix=%outdir%amd64
 set exe=%prefix%%suffix1%\%pyname%%suffix%.exe
 set cmd="%exe%" %dashO% -m test %regrtestargs%
 if defined qmode goto Qmode
@@ -72,11 +73,11 @@ pause
 goto Qmode
 
 :SetPlatform
-if /I %1 EQU Win32 (set prefix=%pcbuild%win32) & exit /B 0
-if /I %1 EQU x64 (set prefix=%pcbuild%amd64) & exit /B 0
-if /I %1 EQU ARM64 (set prefix=%pcbuild%arm64) & exit /B 0
-if /I %1 EQU ARM64EC (set prefix=%pcbuild%arm64ec) & exit /B 0
-if /I %1 EQU ARM (set prefix=%pcbuild%arm32) & exit /B 0
+if /I %1 EQU Win32 (set prefix=%outdir%win32) & exit /B 0
+if /I %1 EQU x64 (set prefix=%outdir%amd64) & exit /B 0
+if /I %1 EQU ARM64 (set prefix=%outdir%arm64) & exit /B 0
+if /I %1 EQU ARM64EC (set prefix=%outdir%arm64ec) & exit /B 0
+if /I %1 EQU ARM (set prefix=%outdir%arm32) & exit /B 0
 echo Invalid platform "%1"
 exit /B 1
 

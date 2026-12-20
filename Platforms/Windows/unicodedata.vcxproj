@@ -108,14 +108,14 @@
     <_ProjectFileVersion>10.0.30319.1</_ProjectFileVersion>
   </PropertyGroup>
   <ItemGroup>
-    <ClInclude Include="..\Modules\unicodedata_db.h" />
-    <ClInclude Include="..\Modules\unicodename_db.h" />
+    <ClInclude Include="..\..\Modules\unicodedata_db.h" />
+    <ClInclude Include="..\..\Modules\unicodename_db.h" />
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="..\Modules\unicodedata.c" />
+    <ClCompile Include="..\..\Modules\unicodedata.c" />
   </ItemGroup>
   <ItemGroup>
-    <ResourceCompile Include="..\PC\python_nt.rc" />
+    <ResourceCompile Include="python_nt.rc" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="pythoncore.vcxproj">
