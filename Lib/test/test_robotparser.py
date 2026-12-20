@@ -554,7 +554,7 @@ Disallow: /query/amp?q=v%26a
         '/u2/%F0', '/u2/%f0',
         '/u3/%F0', '/u3/%f0',
         '/p1%2525xy', '/p2%f0', '/p3%2525xy', '/p4%xy', '/p4%25xy',
-        '/question?q=v', '/hash#f', '/pc#',
+        '/question?q=v', '/hash#f',
         '/dollar', '/asterisk',
         '/query/eq?q=v',
         '/query/amp?q=v&a',
@@ -591,7 +591,10 @@ Disallow: /query/amp?q=v%26a
         robots_txt += f'Disallow: /raw{c}\nDisallow: /pc%{ord(c):02X}\n'
         bad.append(f'/raw{c}')
         bad.append(f'/raw%{ord(c):02X}')
-        bad.append(f'/pc{c}')
+        if c == '#':
+            good.append(f'/pc{c}')
+        else:
+            bad.append(f'/pc{c}')
         bad.append(f'/pc%{ord(c):02X}')
 
 
