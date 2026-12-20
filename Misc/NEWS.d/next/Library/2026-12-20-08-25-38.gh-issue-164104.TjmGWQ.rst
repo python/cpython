@@ -1,0 +1,2 @@
+Fix :func:`copy.deepcopy` creating duplicate copies of bound methods and
+objects whose constructor arguments refer back to them through a cycle.

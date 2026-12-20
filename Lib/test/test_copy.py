@@ -969,6 +969,26 @@ class TestCopy(unittest.TestCase):
         self.assertIs(g.b.__self__, g)
         g.b()
 
+    def test_deepcopy_recursive_bound_method(self):
+        class C:
+            def method(self):
+                pass
+
+        obj = C()
+        obj.callback = obj.method
+        callback = copy.deepcopy(obj.callback)
+        self.assertIsNot(callback.__self__, obj)
+        self.assertIs(callback.__self__.callback, callback)
+
+    def test_deepcopy_recursive_namedtuple(self):
+        from collections import namedtuple
+        Node = namedtuple('Node', 'children')
+        node = Node([])
+        node.children.append(node)
+        clone = copy.deepcopy(node)
+        self.assertIsNot(clone.children, node.children)
+        self.assertIs(clone.children[0], clone)
+
     def test_deepcopy_memo_none_result(self):
         # Objects whose deepcopy result is None must still be memoized.
         class C:
