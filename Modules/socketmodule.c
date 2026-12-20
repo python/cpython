@@ -840,6 +840,39 @@ internal_setblocking(PySocketSockObject *s, int block)
     return result;
 }
 
+/* Serialize changes to the socket timeout and the fd's blocking mode.
+   TLS performs its own readiness waits even for blocking sockets. */
+static int
+socket_set_timeout(PySocketSockObject *s, PyTime_t timeout)
+{
+    PyMutex_Lock(&s->sock_timeout_mutex);
+    int rc = internal_setblocking(s, timeout < 0 && !s->sock_ssl_users);
+    if (rc == 0) {
+        _Py_atomic_store_int64_relaxed(&s->sock_timeout, timeout);
+    }
+    PyMutex_Unlock(&s->sock_timeout_mutex);
+    return rc;
+}
+
+static int
+socket_set_ssl_nonblocking(PySocketSockObject *s, int enabled)
+{
+    PyMutex_Lock(&s->sock_timeout_mutex);
+    int rc = 0;
+    if (get_sock_fd(s) != INVALID_SOCKET) {
+        assert(enabled || s->sock_ssl_users > 0);
+        int users = s->sock_ssl_users + (enabled ? 1 : -1);
+        if (s->sock_timeout < 0 && (users == 0 || !s->sock_ssl_users)) {
+            rc = internal_setblocking(s, users == 0);
+        }
+        if (rc == 0) {
+            s->sock_ssl_users = users;
+        }
+    }
+    PyMutex_Unlock(&s->sock_timeout_mutex);
+    return rc;
+}
+
 static int
 internal_select(PySocketSockObject *s, int writing, PyTime_t interval,
                 int connect)
@@ -1099,6 +1132,8 @@ init_sockobject(socket_state *state, PySocketSockObject *s,
                 SOCKET_T fd, int family, int type, int proto)
 {
     set_sock_fd(s, fd);
+    s->sock_ssl_users = 0;
+    s->sock_timeout_mutex = (PyMutex){0};
     s->sock_family = family;
 
     s->sock_type = type;
@@ -3176,8 +3211,7 @@ static PyObject *
 _socket_socket_setblocking_impl(PySocketSockObject *s, int flag)
 /*[clinic end generated code: output=0d27b1c391538401 input=bfc2c8564d8b67f6]*/
 {
-    s->sock_timeout = _PyTime_FromSeconds(flag ? -1 : 0);
-    if (internal_setblocking(s, flag) == -1) {
+    if (socket_set_timeout(s, _PyTime_FromSeconds(flag ? -1 : 0)) < 0) {
         return NULL;
     }
     Py_RETURN_NONE;
@@ -3278,21 +3312,16 @@ _socket_socket_settimeout_impl(PySocketSockObject *s, PyObject *arg)
     if (socket_parse_timeout(&timeout, arg) < 0)
         return NULL;
 
-    s->sock_timeout = timeout;
-
-    int block = timeout < 0;
     /* Blocking mode for a Python socket object means that operations
        like :meth:`recv` or :meth:`sendall` will block the execution of
        the current thread until they are complete or aborted with a
        `TimeoutError` or `socket.error` errors.  When timeout is `None`,
-       the underlying FD is in a blocking mode.  When timeout is a positive
-       number, the FD is in a non-blocking mode, and socket ops are
-       implemented with a `select()` call.
+       the FD is blocking unless TLS is active. When timeout is positive,
+       the FD is non-blocking and socket operations use `select()`.
 
        When timeout is 0.0, the FD is in a non-blocking mode.
 
-       This table summarizes all states in which the socket object and
-       its underlying FD can be:
+       For sockets without TLS:
 
        ==================== ===================== ==============
         `gettimeout()`       `getblocking()`       FD
@@ -3302,7 +3331,7 @@ _socket_socket_settimeout_impl(PySocketSockObject *s, PyObject *arg)
         ``> 0``              ``True``              non-blocking
     */
 
-    if (internal_setblocking(s, block) == -1) {
+    if (socket_set_timeout(s, timeout) < 0) {
         return NULL;
     }
     Py_RETURN_NONE;
@@ -3655,8 +3684,17 @@ static PyObject *
 _socket_socket_detach_impl(PySocketSockObject *s)
 /*[clinic end generated code: output=769cc72d7fdddebd input=ee1305f0594b88cc]*/
 {
+    PyMutex_Lock(&s->sock_timeout_mutex);
     SOCKET_T fd = get_sock_fd(s);
+    if (s->sock_ssl_users && fd != INVALID_SOCKET && s->sock_timeout < 0 &&
+        internal_setblocking(s, 1) < 0)
+    {
+        PyMutex_Unlock(&s->sock_timeout_mutex);
+        return NULL;
+    }
+    s->sock_ssl_users = 0;
     set_sock_fd(s, INVALID_SOCKET);
+    PyMutex_Unlock(&s->sock_timeout_mutex);
     return PyLong_FromSocket_t(fd);
 }
 
@@ -7665,6 +7703,7 @@ sock_get_api(socket_state *state)
     capi->Sock_Type = (PyTypeObject *)Py_NewRef(state->sock_type);
     capi->error = Py_NewRef(PyExc_OSError);
     capi->timeout_error = Py_NewRef(PyExc_TimeoutError);
+    capi->set_ssl_nonblocking = socket_set_ssl_nonblocking;
     return capi;
 }
 

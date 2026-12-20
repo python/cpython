@@ -1,0 +1,4 @@
+Fix a data race in OpenSSL when threads share an :class:`ssl.SSLSocket`.
+A thread waiting to read still allows another thread to write. The
+underlying file descriptor now stays non-blocking during TLS I/O, even
+for blocking sockets.

@@ -28,6 +28,7 @@
 #include "Python.h"
 #include "pycore_critical_section.h" // Py_BEGIN_CRITICAL_SECTION()
 #include "pycore_fileutils.h"     // _PyIsSelectable_fd()
+#include "pycore_lock.h"          // _PyRecursiveMutex
 #include "pycore_long.h"          // _PyLong_UnsignedLongLong_Converter()
 #include "pycore_pyerrors.h"      // _PyErr_ChainExceptions1()
 #include "pycore_time.h"          // _PyDeadline_Init()
@@ -356,7 +357,6 @@ typedef struct {
     PyObject *Socket; /* weakref to socket on which we're layered */
     SSL *ssl;
     PySSLContext *ctx; /* weakref to SSL context */
-    char shutdown_seen_zero;
     enum py_ssl_server_or_client socket_type;
     PyObject *owner; /* weakref to Python level "owner" passed to servername callback */
     PyObject *server_hostname;
@@ -370,6 +370,12 @@ typedef struct {
     // Use got_eof_error to have the same behavior on OpenSSL 4 and newer and
     // on OpenSSL 3 and older.
     int got_eof_error;
+    // Protect I/O calls on this SSL, including SSL_get_error(). Callbacks
+    // can re-enter Python and access the same socket.
+    _PyRecursiveMutex ssl_mutex;
+    // Held across retries, even while ssl_mutex is released for poll().
+    _PyRecursiveMutex write_mutex;
+    int socket_nonblocking_registered;
 } PySSLSocket;
 
 #define PySSLSocket_CAST(op)    ((PySSLSocket *)(op))
@@ -415,11 +421,10 @@ class _ssl.SSLSession "PySSLSession *" "get_state_type(type)->PySSLSession_Type"
 
 #include "clinic/_ssl.c.h"
 
-static int PySSL_select(PySocketSockObject *s, int writing, PyTime_t timeout);
+static int PySSL_select(PySocketSockObject *s, int writing, PyTime_t deadline);
 
 typedef enum {
     SOCKET_IS_NONBLOCKING,
-    SOCKET_IS_BLOCKING,
     SOCKET_HAS_TIMED_OUT,
     SOCKET_HAS_BEEN_CLOSED,
     SOCKET_TOO_LARGE_FOR_SELECT,
@@ -429,10 +434,6 @@ typedef enum {
 /* Wrap error strings with filename and line # */
 #define ERRSTR1(x,y,z) (x ":" y ": " z)
 #define ERRSTR(x) ERRSTR1("_ssl.c", Py_STRINGIFY(__LINE__), x)
-
-/* If sock is NULL, use a timeout of 0 second */
-#define GET_SOCKET_TIMEOUT(sock) \
-    ((sock != NULL) ? (sock)->sock_timeout : 0)
 
 #include "_ssl/debughelpers.c"
 
@@ -502,7 +503,7 @@ fill_and_set_sslerror(_sslmodulestate *state,
     PyUnicodeWriter *writer = NULL;
 
     if (ssl_errno == PY_SSL_ERROR_EOF && sslsock != NULL) {
-        sslsock->got_eof_error = 1;
+        _Py_atomic_store_int_relaxed(&sslsock->got_eof_error, 1);
     }
 
     if (errcode != 0) {
@@ -536,7 +537,9 @@ fill_and_set_sslerror(_sslmodulestate *state,
         const char *verify_str = NULL;
         long verify_code;
 
+        _PyRecursiveMutex_Lock(&sslsock->ssl_mutex);
         verify_code = SSL_get_verify_result(sslsock->ssl);
+        _PyRecursiveMutex_Unlock(&sslsock->ssl_mutex);
         verify_code_obj = PyLong_FromLong(verify_code);
         if (verify_code_obj == NULL) {
             goto fail;
@@ -649,7 +652,10 @@ fill_and_set_sslerror(_sslmodulestate *state,
 
         /* OpenSSL only releases retry configurations once the outer
          * handshake has authenticated the server; otherwise report none. */
-        if (SSL_ech_get1_retry_config(sslsock->ssl, &config, &config_len) != 1) {
+        _PyRecursiveMutex_Lock(&sslsock->ssl_mutex);
+        int rc = SSL_ech_get1_retry_config(sslsock->ssl, &config, &config_len);
+        _PyRecursiveMutex_Unlock(&sslsock->ssl_mutex);
+        if (rc != 1) {
             config = NULL;
             config_len = 0;
         }
@@ -842,18 +848,15 @@ get_socket(PySSLSocket *obj, PySocketSockObject **out_sock,
     }
     PySocketSockObject *sock;
     int res = PyWeakref_GetRef(obj->Socket, (PyObject **)&sock);
+    if (res < 0) {
+        return -1;
+    }
     if (res == 0 || sock->sock_fd == INVALID_SOCKET) {
+        Py_XDECREF(sock);
         _setSSLError(get_state_sock(obj),
                      "Underlying socket connection gone",
                      PY_SSL_ERROR_NO_SOCKET, filename, lineno);
-        *out_sock = NULL;
         return -1;
-    }
-    if (sock != NULL) {
-        /* just in case the blocking state of the socket has been changed */
-        int nonblocking = (sock->sock_timeout >= 0);
-        BIO_set_nbio(SSL_get_rbio(obj->ssl), nonblocking);
-        BIO_set_nbio(SSL_get_wbio(obj->ssl), nonblocking);
     }
     *out_sock = sock;
     return res;
@@ -929,6 +932,85 @@ _ssl_configure_hostname(PySSLSocket *self, const char* server_hostname)
     return retval;
 }
 
+/* Finish pending records before reporting an exception from a debug
+   callback.  OpenSSL requires a retry with the same write buffer. */
+static int
+callback_exc_stops_loop(PyObject **exc, _PySSLError err,
+                        PySocketSockObject *sock, PyTime_t deadline)
+{
+    _PyErr_ChainExceptions1(*exc);
+    *exc = PyErr_GetRaisedException();
+    return *exc != NULL && (sock == NULL || deadline == 0 ||
+        (err.ssl != SSL_ERROR_WANT_READ && err.ssl != SSL_ERROR_WANT_WRITE));
+}
+
+/* Use one deadline for both mutexes and every poll/select retry.  A zero
+   deadline means non-blocking, a negative one means no time limit. */
+static PyTime_t
+socket_deadline(PySocketSockObject *sock)
+{
+    PyTime_t timeout = sock ? _Py_atomic_load_int64_relaxed(&sock->sock_timeout)
+                            : -1;
+    return timeout > 0 ? _PyDeadline_Init(timeout) : timeout;
+}
+
+static int
+lock_io(PySSLSocket *self, _PyRecursiveMutex *mutex, PyTime_t deadline,
+        int writing)
+{
+    PyTime_t timeout = deadline > 0 ? _PyDeadline_Get(deadline) : deadline;
+    if (deadline <= 0 || timeout > 0) {
+        PyLockStatus res = _PyRecursiveMutex_LockTimed(
+            mutex, timeout, _PY_LOCK_DETACH | _PY_LOCK_HANDLE_SIGNALS);
+        if (res == PY_LOCK_ACQUIRED) {
+            return 0;
+        }
+        if (res == PY_LOCK_INTR) {
+            return -1;
+        }
+    }
+    if (deadline == 0) {
+        _PySSLError err = {
+            .ssl = writing ? SSL_ERROR_WANT_WRITE : SSL_ERROR_WANT_READ
+        };
+        PySSL_SetError(self, err, NULL, __FILE__, __LINE__);
+    }
+    else {
+        PyErr_SetString(PyExc_TimeoutError, writing
+                        ? "The write operation timed out"
+                        : "The read operation timed out");
+    }
+    return -1;
+}
+
+/* The socket can still need a blocking fd for connect() after wrapping.
+   Register on first I/O and unregister on unwrap or deallocation. */
+static int
+set_socket_nonblocking(PySSLSocket *self, PySocketSockObject *sock, int enabled)
+{
+    if (sock && enabled != self->socket_nonblocking_registered) {
+        if (get_state_sock(self)->set_ssl_nonblocking(sock, enabled) < 0) {
+            return -1;
+        }
+        self->socket_nonblocking_registered = enabled;
+    }
+    return 0;
+}
+
+static int
+lock_ssl(PySSLSocket *self, PySocketSockObject *sock, PyTime_t deadline,
+         int writing)
+{
+    if (lock_io(self, &self->ssl_mutex, deadline, writing) < 0) {
+        return -1;
+    }
+    if (set_socket_nonblocking(self, sock, 1) < 0) {
+        _PyRecursiveMutex_Unlock(&self->ssl_mutex);
+        return -1;
+    }
+    return 0;
+}
+
 static PySSLSocket *
 newPySSLSocket(PySSLContext *sslctx, PySocketSockObject *sock,
                enum py_ssl_server_or_client socket_type,
@@ -962,10 +1044,12 @@ newPySSLSocket(PySSLContext *sslctx, PySocketSockObject *sock,
     self->ssl = NULL;
     self->Socket = NULL;
     self->ctx = (PySSLContext*)Py_NewRef(sslctx);
-    self->shutdown_seen_zero = 0;
     self->owner = NULL;
     self->server_hostname = NULL;
     self->got_eof_error = 0;
+    self->ssl_mutex = (_PyRecursiveMutex){0};
+    self->write_mutex = (_PyRecursiveMutex){0};
+    self->socket_nonblocking_registered = 0;
 
     /* Make sure the SSL error state is initialized */
     ERR_clear_error();
@@ -1052,14 +1136,6 @@ newPySSLSocket(PySSLContext *sslctx, PySocketSockObject *sock,
             return NULL;
         }
     }
-    /* If the socket is in non-blocking mode or timeout mode, set the BIO
-     * to non-blocking mode (blocking is the default)
-     */
-    if (sock && sock->sock_timeout >= 0) {
-        BIO_set_nbio(SSL_get_rbio(self->ssl), 1);
-        BIO_set_nbio(SSL_get_wbio(self->ssl), 1);
-    }
-
     Py_BEGIN_ALLOW_THREADS;
     if (socket_type == PY_SSL_CLIENT)
         SSL_set_connect_state(self->ssl);
@@ -1107,50 +1183,44 @@ _ssl__SSLSocket_do_handshake_impl(PySSLSocket *self)
     _PySSLError err;
     PyObject *exc = NULL;
     int sockstate;
-    PyTime_t timeout, deadline = 0;
-    int has_timeout;
 
     PySocketSockObject *sock = NULL;
     if (get_socket(self, &sock, __FILE__, __LINE__) < 0) {
         return NULL;
     }
 
-    if (self->got_eof_error) {
+    if (_Py_atomic_load_int_relaxed(&self->got_eof_error)) {
         set_eof_error(self);
         goto error;
     }
 
-    timeout = GET_SOCKET_TIMEOUT(sock);
-    has_timeout = (timeout > 0);
-    if (has_timeout) {
-        deadline = _PyDeadline_Init(timeout);
-    }
+    PyTime_t deadline = socket_deadline(sock);
 
     /* Actually negotiate SSL connection */
     /* XXX If SSL_do_handshake() returns 0, it's also a failure. */
     do {
-        Py_BEGIN_ALLOW_THREADS
+        if (lock_ssl(self, sock, deadline, 0) < 0) {
+            goto error;
+        }
+        Py_BEGIN_ALLOW_THREADS;
         ret = SSL_do_handshake(self->ssl);
         err = _PySSL_errno(ret < 1, self->ssl, ret);
+        _PyRecursiveMutex_Unlock(&self->ssl_mutex);
         Py_END_ALLOW_THREADS;
         _PySSL_FIX_ERRNO;
 
         // Get any exception that occurred in a debughelpers.c callback
-        exc = PyErr_GetRaisedException();
-        if (exc != NULL) {
+        if (callback_exc_stops_loop(&exc, err, sock, deadline)) {
             break;
         }
 
         if (PyErr_CheckSignals())
             goto error;
 
-        if (has_timeout)
-            timeout = _PyDeadline_Get(deadline);
-
         if (err.ssl == SSL_ERROR_WANT_READ) {
-            sockstate = PySSL_select(sock, 0, timeout);
+            sockstate = PySSL_select(sock, 0, deadline);
         } else if (err.ssl == SSL_ERROR_WANT_WRITE) {
-            sockstate = PySSL_select(sock, 1, timeout);
+            sockstate = PySSL_select(sock, 1, deadline);
         } else {
             sockstate = SOCKET_OPERATION_OK;
         }
@@ -1167,7 +1237,7 @@ _ssl__SSLSocket_do_handshake_impl(PySSLSocket *self)
             PyErr_SetString(get_state_sock(self)->PySSLErrorObject,
                             ERRSTR("Underlying socket too large for select()."));
             goto error;
-        } else if (sockstate == SOCKET_IS_NONBLOCKING) {
+        } else if (sockstate != SOCKET_OPERATION_OK) {
             break;
         }
     } while (err.ssl == SSL_ERROR_WANT_READ ||
@@ -1182,7 +1252,7 @@ _ssl__SSLSocket_do_handshake_impl(PySSLSocket *self)
     }
     Py_RETURN_NONE;
 error:
-    assert(exc == NULL);
+    _PyErr_ChainExceptions1(exc);
     Py_XDECREF(sock);
     return NULL;
 }
@@ -2635,6 +2705,16 @@ static int
 PySSL_clear(PyObject *op)
 {
     PySSLSocket *self = PySSLSocket_CAST(op);
+    if (self->socket_nonblocking_registered) {
+        PyObject *exc = PyErr_GetRaisedException();
+        PySocketSockObject *sock;
+        if (PyWeakref_GetRef(self->Socket, (PyObject **)&sock) > 0) {
+            (void)set_socket_nonblocking(self, sock, 0);
+            Py_DECREF(sock);
+        }
+        PyErr_SetRaisedException(exc);
+        self->socket_nonblocking_registered = 0;
+    }
     Py_CLEAR(self->Socket);
     Py_CLEAR(self->ctx);
     Py_CLEAR(self->owner);
@@ -2667,13 +2747,13 @@ PySSL_dealloc(PyObject *op)
     Py_DECREF(tp);
 }
 
-/* If the socket has a timeout, do a select()/poll() on the socket.
+/* Wait for socket readiness outside the OpenSSL lock.
    The argument writing indicates the direction.
    Returns one of the possibilities in the timeout_state enum (above).
  */
 
 static int
-PySSL_select(PySocketSockObject *s, int writing, PyTime_t timeout)
+PySSL_select(PySocketSockObject *s, int writing, PyTime_t deadline)
 {
     int rc;
 #ifdef HAVE_POLL
@@ -2683,16 +2763,15 @@ PySSL_select(PySocketSockObject *s, int writing, PyTime_t timeout)
     int nfds;
     fd_set fds;
     struct timeval tv;
+    struct timeval *tvp = NULL;
 #endif
 
-    /* Nothing to do unless we're in timeout mode (not non-blocking) */
-    if ((s == NULL) || (timeout == 0))
+    if (s == NULL || deadline == 0) {
         return SOCKET_IS_NONBLOCKING;
-    else if (timeout < 0) {
-        if (s->sock_timeout > 0)
-            return SOCKET_HAS_TIMED_OUT;
-        else
-            return SOCKET_IS_BLOCKING;
+    }
+    PyTime_t timeout = deadline > 0 ? _PyDeadline_Get(deadline) : -1;
+    if (deadline > 0 && timeout <= 0) {
+        return SOCKET_HAS_TIMED_OUT;
     }
 
     /* Guard against closed socket */
@@ -2705,8 +2784,7 @@ PySSL_select(PySocketSockObject *s, int writing, PyTime_t timeout)
     pollfd.fd = s->sock_fd;
     pollfd.events = writing ? POLLOUT : POLLIN;
 
-    /* timeout is in seconds, poll() uses milliseconds */
-    ms = (int)_PyTime_AsMilliseconds(timeout, _PyTime_ROUND_CEILING);
+    ms = timeout < 0 ? -1 : _PyTime_AsMilliseconds(timeout, _PyTime_ROUND_CEILING);
     assert(ms <= INT_MAX);
 
     Py_BEGIN_ALLOW_THREADS
@@ -2718,7 +2796,10 @@ PySSL_select(PySocketSockObject *s, int writing, PyTime_t timeout)
     if (!_PyIsSelectable_fd(s->sock_fd))
         return SOCKET_TOO_LARGE_FOR_SELECT;
 
-    _PyTime_AsTimeval_clamp(timeout, &tv, _PyTime_ROUND_CEILING);
+    if (timeout >= 0) {
+        _PyTime_AsTimeval_clamp(timeout, &tv, _PyTime_ROUND_CEILING);
+        tvp = &tv;
+    }
 
     FD_ZERO(&fds);
     FD_SET(s->sock_fd, &fds);
@@ -2727,16 +2808,40 @@ PySSL_select(PySocketSockObject *s, int writing, PyTime_t timeout)
     Py_BEGIN_ALLOW_THREADS
     nfds = Py_SAFE_DOWNCAST(s->sock_fd+1, SOCKET_T, int);
     if (writing)
-        rc = select(nfds, NULL, &fds, NULL, &tv);
+        rc = select(nfds, NULL, &fds, NULL, tvp);
     else
-        rc = select(nfds, &fds, NULL, NULL, &tv);
+        rc = select(nfds, &fds, NULL, NULL, tvp);
     Py_END_ALLOW_THREADS
     _PySSL_FIX_ERRNO;
 #endif
 
-    /* Return SOCKET_TIMED_OUT on timeout, SOCKET_OPERATION_OK otherwise
+    /* Return SOCKET_HAS_TIMED_OUT on timeout, SOCKET_OPERATION_OK otherwise
        (when we are able to write or when there's something to read) */
     return rc == 0 ? SOCKET_HAS_TIMED_OUT : SOCKET_OPERATION_OK;
+}
+
+/* A pending OpenSSL write must be retried before another writer starts.
+   For timeout sockets, keep the initial readiness check so we can time out
+   before handing the buffer to OpenSSL. */
+static int
+lock_write(PySSLSocket *self, PySocketSockObject *sock, PyTime_t deadline)
+{
+    if (deadline > 0) {
+        switch (PySSL_select(sock, 1, deadline)) {
+            case SOCKET_HAS_TIMED_OUT:
+                PyErr_SetString(PyExc_TimeoutError, "The write operation timed out");
+                return -1;
+            case SOCKET_HAS_BEEN_CLOSED:
+                PyErr_SetString(get_state_sock(self)->PySSLErrorObject,
+                                "Underlying socket has been closed.");
+                return -1;
+            case SOCKET_TOO_LARGE_FOR_SELECT:
+                PyErr_SetString(get_state_sock(self)->PySSLErrorObject,
+                                "Underlying socket too large for select().");
+                return -1;
+        }
+    }
+    return lock_io(self, &self->write_mutex, deadline, 1);
 }
 
 /*[clinic input]
@@ -2810,67 +2915,47 @@ _ssl__SSLSocket_sendfile_impl(PySSLSocket *self, int fd, Py_off_t offset,
     int sockstate;
     _PySSLError err;
     PyObject *exc = NULL;
-    PyTime_t timeout, deadline = 0;
-    int has_timeout;
 
     PySocketSockObject *sock = NULL;
     if (get_socket(self, &sock, __FILE__, __LINE__) < 0) {
         return NULL;
     }
 
-    if (self->got_eof_error) {
+    if (_Py_atomic_load_int_relaxed(&self->got_eof_error)) {
         set_eof_error(self);
         goto error;
     }
 
-    timeout = GET_SOCKET_TIMEOUT(sock);
-    has_timeout = (timeout > 0);
-    if (has_timeout) {
-        deadline = _PyDeadline_Init(timeout);
-    }
+    PyTime_t deadline = socket_deadline(sock);
 
-    sockstate = PySSL_select(sock, 1, timeout);
-    switch (sockstate) {
-        case SOCKET_HAS_TIMED_OUT:
-            PyErr_SetString(PyExc_TimeoutError,
-                            "The write operation timed out");
-            goto error;
-        case SOCKET_HAS_BEEN_CLOSED:
-            PyErr_SetString(get_state_sock(self)->PySSLErrorObject,
-                            "Underlying socket has been closed.");
-            goto error;
-        case SOCKET_TOO_LARGE_FOR_SELECT:
-            PyErr_SetString(get_state_sock(self)->PySSLErrorObject,
-                            "Underlying socket too large for select().");
-            goto error;
+    if (lock_write(self, sock, deadline) < 0) {
+        goto error;
     }
-
     do {
-        Py_BEGIN_ALLOW_THREADS
+        if (lock_ssl(self, sock, deadline, 1) < 0) {
+            goto unlock;
+        }
+        Py_BEGIN_ALLOW_THREADS;
         retval = SSL_sendfile(self->ssl, fd, (off_t)offset, size, flags);
         err = _PySSL_errno(retval < 0, self->ssl, (int)retval);
+        _PyRecursiveMutex_Unlock(&self->ssl_mutex);
         Py_END_ALLOW_THREADS;
         _PySSL_FIX_ERRNO;
 
-        exc = PyErr_GetRaisedException();
-        if (exc != NULL) {
+        if (callback_exc_stops_loop(&exc, err, sock, deadline)) {
             break;
         }
 
         if (PyErr_CheckSignals()) {
-            goto error;
-        }
-
-        if (has_timeout) {
-            timeout = _PyDeadline_Get(deadline);
+            goto unlock;
         }
 
         switch (err.ssl) {
             case SSL_ERROR_WANT_READ:
-                sockstate = PySSL_select(sock, 0, timeout);
+                sockstate = PySSL_select(sock, 0, deadline);
                 break;
             case SSL_ERROR_WANT_WRITE:
-                sockstate = PySSL_select(sock, 1, timeout);
+                sockstate = PySSL_select(sock, 1, deadline);
                 break;
             default:
                 sockstate = SOCKET_OPERATION_OK;
@@ -2880,18 +2965,19 @@ _ssl__SSLSocket_sendfile_impl(PySSLSocket *self, int fd, Py_off_t offset,
         if (sockstate == SOCKET_HAS_TIMED_OUT) {
             PyErr_SetString(PyExc_TimeoutError,
                             "The sendfile operation timed out");
-            goto error;
+            goto unlock;
         }
         else if (sockstate == SOCKET_HAS_BEEN_CLOSED) {
             PyErr_SetString(get_state_sock(self)->PySSLErrorObject,
                             "Underlying socket has been closed.");
-            goto error;
+            goto unlock;
         }
-        else if (sockstate == SOCKET_IS_NONBLOCKING) {
+        else if (sockstate != SOCKET_OPERATION_OK) {
             break;
         }
     } while (err.ssl == SSL_ERROR_WANT_READ
              || err.ssl == SSL_ERROR_WANT_WRITE);
+    _PyRecursiveMutex_Unlock(&self->write_mutex);
 
     if (err.ssl == SSL_ERROR_SSL
         && ERR_GET_REASON(ERR_peek_error()) == SSL_R_UNINITIALIZED)
@@ -2913,11 +2999,12 @@ _ssl__SSLSocket_sendfile_impl(PySSLSocket *self, int fd, Py_off_t offset,
         return NULL;
     }
     return PyLong_FromSize_t(retval);
+
+unlock:
+    _PyRecursiveMutex_Unlock(&self->write_mutex);
 error:
     Py_XDECREF(sock);
-    if (exc != NULL) {
-        _PyErr_ChainExceptions1(exc);
-    }
+    _PyErr_ChainExceptions1(exc);
     return NULL;
 }
 #endif /* BIO_get_ktls_send */
@@ -2942,63 +3029,44 @@ _ssl__SSLSocket_write_impl(PySSLSocket *self, Py_buffer *b)
     int sockstate;
     _PySSLError err;
     PyObject *exc = NULL;
-    PyTime_t timeout, deadline = 0;
-    int has_timeout;
 
     PySocketSockObject *sock = NULL;
     if (get_socket(self, &sock, __FILE__, __LINE__) < 0) {
         return NULL;
     }
 
-    if (self->got_eof_error) {
+    if (_Py_atomic_load_int_relaxed(&self->got_eof_error)) {
         set_eof_error(self);
         goto error;
     }
 
-    timeout = GET_SOCKET_TIMEOUT(sock);
-    has_timeout = (timeout > 0);
-    if (has_timeout) {
-        deadline = _PyDeadline_Init(timeout);
-    }
+    PyTime_t deadline = socket_deadline(sock);
 
-    sockstate = PySSL_select(sock, 1, timeout);
-    if (sockstate == SOCKET_HAS_TIMED_OUT) {
-        PyErr_SetString(PyExc_TimeoutError,
-                        "The write operation timed out");
-        goto error;
-    } else if (sockstate == SOCKET_HAS_BEEN_CLOSED) {
-        PyErr_SetString(get_state_sock(self)->PySSLErrorObject,
-                        "Underlying socket has been closed.");
-        goto error;
-    } else if (sockstate == SOCKET_TOO_LARGE_FOR_SELECT) {
-        PyErr_SetString(get_state_sock(self)->PySSLErrorObject,
-                        "Underlying socket too large for select().");
+    if (lock_write(self, sock, deadline) < 0) {
         goto error;
     }
-
     do {
+        if (lock_ssl(self, sock, deadline, 1) < 0) {
+            goto unlock;
+        }
         Py_BEGIN_ALLOW_THREADS;
         retval = SSL_write_ex(self->ssl, b->buf, (size_t)b->len, &count);
         err = _PySSL_errno(retval == 0, self->ssl, retval);
+        _PyRecursiveMutex_Unlock(&self->ssl_mutex);
         Py_END_ALLOW_THREADS;
         _PySSL_FIX_ERRNO;
 
-        exc = PyErr_GetRaisedException();
-        if (exc != NULL) {
+        if (callback_exc_stops_loop(&exc, err, sock, deadline)) {
             break;
         }
 
         if (PyErr_CheckSignals())
-            goto error;
-
-        if (has_timeout) {
-            timeout = _PyDeadline_Get(deadline);
-        }
+            goto unlock;
 
         if (err.ssl == SSL_ERROR_WANT_READ) {
-            sockstate = PySSL_select(sock, 0, timeout);
+            sockstate = PySSL_select(sock, 0, deadline);
         } else if (err.ssl == SSL_ERROR_WANT_WRITE) {
-            sockstate = PySSL_select(sock, 1, timeout);
+            sockstate = PySSL_select(sock, 1, deadline);
         } else {
             sockstate = SOCKET_OPERATION_OK;
         }
@@ -3006,16 +3074,17 @@ _ssl__SSLSocket_write_impl(PySSLSocket *self, Py_buffer *b)
         if (sockstate == SOCKET_HAS_TIMED_OUT) {
             PyErr_SetString(PyExc_TimeoutError,
                             "The write operation timed out");
-            goto error;
+            goto unlock;
         } else if (sockstate == SOCKET_HAS_BEEN_CLOSED) {
             PyErr_SetString(get_state_sock(self)->PySSLErrorObject,
                             "Underlying socket has been closed.");
-            goto error;
-        } else if (sockstate == SOCKET_IS_NONBLOCKING) {
+            goto unlock;
+        } else if (sockstate != SOCKET_OPERATION_OK) {
             break;
         }
     } while (err.ssl == SSL_ERROR_WANT_READ ||
              err.ssl == SSL_ERROR_WANT_WRITE);
+    _PyRecursiveMutex_Unlock(&self->write_mutex);
 
     Py_XDECREF(sock);
     if (retval == 0)
@@ -3025,8 +3094,11 @@ _ssl__SSLSocket_write_impl(PySSLSocket *self, Py_buffer *b)
         return NULL;
     }
     return PyLong_FromSize_t(count);
+
+unlock:
+    _PyRecursiveMutex_Unlock(&self->write_mutex);
 error:
-    assert(exc == NULL);
+    _PyErr_ChainExceptions1(exc);
     Py_XDECREF(sock);
     return NULL;
 }
@@ -3047,8 +3119,10 @@ _ssl__SSLSocket_pending_impl(PySSLSocket *self)
     _PySSLError err;
 
     Py_BEGIN_ALLOW_THREADS;
+    _PyRecursiveMutex_Lock(&self->ssl_mutex);
     count = SSL_pending(self->ssl);
     err = _PySSL_errno(count < 0, self->ssl, count);
+    _PyRecursiveMutex_Unlock(&self->ssl_mutex);
     Py_END_ALLOW_THREADS;
     _PySSL_FIX_ERRNO;
 
@@ -3080,10 +3154,9 @@ _ssl__SSLSocket_read_impl(PySSLSocket *self, Py_ssize_t len,
     size_t count = 0;
     int retval;
     int sockstate;
+    int received_shutdown;
     _PySSLError err;
     PyObject *exc = NULL;
-    PyTime_t timeout, deadline = 0;
-    int has_timeout;
 
     if (!group_right_1 && len < 0) {
         PyErr_SetString(PyExc_ValueError, "size should not be negative");
@@ -3095,7 +3168,7 @@ _ssl__SSLSocket_read_impl(PySSLSocket *self, Py_ssize_t len,
         return NULL;
     }
 
-    if (self->got_eof_error) {
+    if (_Py_atomic_load_int_relaxed(&self->got_eof_error)) {
         set_eof_error(self);
         goto error;
     }
@@ -3128,48 +3201,44 @@ _ssl__SSLSocket_read_impl(PySSLSocket *self, Py_ssize_t len,
         }
     }
 
-    timeout = GET_SOCKET_TIMEOUT(sock);
-    has_timeout = (timeout > 0);
-    if (has_timeout)
-        deadline = _PyDeadline_Init(timeout);
+    PyTime_t deadline = socket_deadline(sock);
 
     do {
+        if (lock_ssl(self, sock, deadline, 0) < 0) {
+            goto error;
+        }
         Py_BEGIN_ALLOW_THREADS;
         retval = SSL_read_ex(self->ssl, mem, (size_t)len, &count);
         err = _PySSL_errno(retval == 0, self->ssl, retval);
+        received_shutdown = err.ssl == SSL_ERROR_ZERO_RETURN &&
+            SSL_get_shutdown(self->ssl) == SSL_RECEIVED_SHUTDOWN;
+        _PyRecursiveMutex_Unlock(&self->ssl_mutex);
         Py_END_ALLOW_THREADS;
         _PySSL_FIX_ERRNO;
 
-        exc = PyErr_GetRaisedException();
-        if (exc != NULL) {
+        if (callback_exc_stops_loop(&exc, err, sock, deadline)) {
             break;
         }
 
         if (PyErr_CheckSignals())
             goto error;
 
-        if (has_timeout) {
-            timeout = _PyDeadline_Get(deadline);
-        }
-
         if (err.ssl == SSL_ERROR_WANT_READ) {
-            sockstate = PySSL_select(sock, 0, timeout);
+            sockstate = PySSL_select(sock, 0, deadline);
         } else if (err.ssl == SSL_ERROR_WANT_WRITE) {
-            sockstate = PySSL_select(sock, 1, timeout);
-        } else if (err.ssl == SSL_ERROR_ZERO_RETURN &&
-                   SSL_get_shutdown(self->ssl) == SSL_RECEIVED_SHUTDOWN)
-        {
+            sockstate = PySSL_select(sock, 1, deadline);
+        } else if (received_shutdown) {
             count = 0;
             goto done;
-        }
-        else
+        } else {
             sockstate = SOCKET_OPERATION_OK;
+        }
 
         if (sockstate == SOCKET_HAS_TIMED_OUT) {
             PyErr_SetString(PyExc_TimeoutError,
                             "The read operation timed out");
             goto error;
-        } else if (sockstate == SOCKET_IS_NONBLOCKING) {
+        } else if (sockstate != SOCKET_OPERATION_OK) {
             break;
         }
     } while (err.ssl == SSL_ERROR_WANT_READ ||
@@ -3197,7 +3266,7 @@ done:
     }
 
 error:
-    assert(exc == NULL);
+    _PyErr_ChainExceptions1(exc);
     Py_XDECREF(sock);
     if (!group_right_1) {
         PyBytesWriter_Discard(writer);
@@ -3220,39 +3289,30 @@ _ssl__SSLSocket_shutdown_impl(PySSLSocket *self)
     PyObject *exc = NULL;
     int sockstate, ret;
     int zeros = 0;
-    PyTime_t timeout, deadline = 0;
-    int has_timeout;
 
     PySocketSockObject *sock = NULL;
     if (get_socket(self, &sock, __FILE__, __LINE__) < 0) {
         return NULL;
     }
 
-    timeout = GET_SOCKET_TIMEOUT(sock);
-    has_timeout = (timeout > 0);
-    if (has_timeout) {
-        deadline = _PyDeadline_Init(timeout);
-    }
+    PyTime_t deadline = socket_deadline(sock);
 
     while (1) {
+        if (lock_ssl(self, sock, deadline, 0) < 0) {
+            goto error;
+        }
         Py_BEGIN_ALLOW_THREADS;
-        /* Disable read-ahead so that unwrap can work correctly.
-         * Otherwise OpenSSL might read in too much data,
-         * eating clear text data that happens to be
-         * transmitted after the SSL shutdown.
-         * Should be safe to call repeatedly every time this
-         * function is used and the shutdown_seen_zero != 0
-         * condition is met.
-         */
-        if (self->shutdown_seen_zero)
-            SSL_set_read_ahead(self->ssl, 0);
         ret = SSL_shutdown(self->ssl);
         err = _PySSL_errno(ret < 0, self->ssl, ret);
+        if (ret == 0) {
+            /* Leave cleartext after close_notify for the unwrapped socket. */
+            SSL_set_read_ahead(self->ssl, 0);
+        }
+        _PyRecursiveMutex_Unlock(&self->ssl_mutex);
         Py_END_ALLOW_THREADS;
         _PySSL_FIX_ERRNO;
 
-        exc = PyErr_GetRaisedException();
-        if (exc != NULL) {
+        if (callback_exc_stops_loop(&exc, err, sock, deadline)) {
             break;
         }
 
@@ -3265,20 +3325,18 @@ _ssl__SSLSocket_shutdown_impl(PySSLSocket *self)
                This looks necessary for OpenSSL < 0.9.8m */
             if (++zeros > 1)
                 break;
-            /* Shutdown was sent, now try receiving */
-            self->shutdown_seen_zero = 1;
             continue;
         }
 
-        if (has_timeout) {
-            timeout = _PyDeadline_Get(deadline);
+        if (PyErr_CheckSignals()) {
+            goto error;
         }
 
         /* Possibly retry shutdown until timeout or failure */
         if (err.ssl == SSL_ERROR_WANT_READ)
-            sockstate = PySSL_select(sock, 0, timeout);
+            sockstate = PySSL_select(sock, 0, deadline);
         else if (err.ssl == SSL_ERROR_WANT_WRITE)
-            sockstate = PySSL_select(sock, 1, timeout);
+            sockstate = PySSL_select(sock, 1, deadline);
         else
             break;
 
@@ -3310,14 +3368,21 @@ _ssl__SSLSocket_shutdown_impl(PySSLSocket *self)
         PyErr_SetRaisedException(exc);
         return NULL;
     }
-    if (sock)
-        /* It's already INCREF'ed */
-        return (PyObject *) sock;
-    else
+    if (sock == NULL) {
         Py_RETURN_NONE;
+    }
+    if (lock_io(self, &self->ssl_mutex, deadline, 0) < 0) {
+        goto error;
+    }
+    int rc = set_socket_nonblocking(self, sock, 0);
+    _PyRecursiveMutex_Unlock(&self->ssl_mutex);
+    if (rc < 0) {
+        goto error;
+    }
+    return (PyObject *)sock;
 
 error:
-    assert(exc == NULL);
+    _PyErr_ChainExceptions1(exc);
     Py_XDECREF(sock);
     return NULL;
 }
@@ -7399,6 +7464,7 @@ sslmodule_init_socketapi(PyObject *module)
         return -1;
     }
     state->Sock_Type = (PyTypeObject*)Py_NewRef(sockmod->Sock_Type);
+    state->set_ssl_nonblocking = sockmod->set_ssl_nonblocking;
     return 0;
 }
 

@@ -1301,6 +1301,15 @@ SSL sockets
       function sends a file more efficiently because it performs TLS encryption
       in the kernel to avoid additional context switches.
 
+   .. versionchanged:: next
+      Threads sharing an :class:`SSLSocket` now take turns calling OpenSSL
+      for reads, writes, handshakes and shutdowns. A thread waiting to read
+      still allows another thread to write. From the first TLS I/O operation,
+      the underlying file descriptor is non-blocking even when
+      :meth:`~socket.socket.gettimeout` returns ``None``. The socket's blocking
+      mode is restored on :meth:`~SSLSocket.unwrap`, :meth:`~socket.socket.detach`
+      or when the SSL object is freed.
+
 SSL sockets also have the following additional methods and attributes:
 
 .. method:: SSLSocket.read(len=1024, buffer=None)

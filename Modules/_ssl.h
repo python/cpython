@@ -29,6 +29,7 @@ typedef struct {
     PyObject *lib_codes_to_names;
     /* socket type from module CAPI */
     PyTypeObject *Sock_Type;
+    int (*set_ssl_nonblocking)(PySocketSockObject *sock, int enabled);
     /* Interned strings */
     PyObject *str_library;
     PyObject *str_reason;

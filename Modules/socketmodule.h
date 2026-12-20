@@ -350,6 +350,8 @@ typedef struct {
 #ifdef MS_WINDOWS
     int quickack;
 #endif
+    int sock_ssl_users;  /* Number of SSL users needing a non-blocking fd */
+    PyMutex sock_timeout_mutex;
 } PySocketSockObject;
 
 /* --- C API ----------------------------------------------------*/
@@ -408,6 +410,7 @@ typedef struct {
     PyTypeObject *Sock_Type;
     PyObject *error;
     PyObject *timeout_error;
+    int (*set_ssl_nonblocking)(PySocketSockObject *sock, int enabled);
 } PySocketModule_APIObject;
 
 #define PySocketModule_ImportModuleAndAPI() PyCapsule_Import(PySocket_CAPSULE_NAME, 1)

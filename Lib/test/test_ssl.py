@@ -18,6 +18,7 @@ import base64
 import re
 import socket
 import select
+import signal
 import struct
 import tempfile
 import time
@@ -3978,6 +3979,177 @@ def supports_kx_alias(ctx, aliases):
     return False
 
 
+@threading_helper.requires_working_threading()
+@unittest.skipUnless(hasattr(socket, "socketpair"), "requires socketpair()")
+class SSLSocketIOTests(unittest.TestCase):
+    def setUp(self):
+        self.client_ctx, self.server_ctx, self.hostname = testing_context()
+        self.sock, self.peer = socket.socketpair()
+        self.addCleanup(self.sock.close)
+        self.addCleanup(self.peer.close)
+        self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 16384)
+
+    def wrap_pair(self, *, handshake=True):
+        client = self.enterContext(self.client_ctx.wrap_socket(
+            self.sock, server_hostname=self.hostname,
+            do_handshake_on_connect=False))
+        server = self.enterContext(self.server_ctx.wrap_socket(
+            self.peer, server_side=True, do_handshake_on_connect=False))
+        server.settimeout(support.SHORT_TIMEOUT)
+        if handshake:
+            threading_helper.run_concurrently(
+                [client.do_handshake, server.do_handshake])
+        return client, server
+
+    @unittest.skipUnless(os.name == "posix" and hasattr(os, "get_blocking"),
+                         "requires os.get_blocking() on sockets")
+    def test_ssl_socket_restores_blocking_mode(self):
+        client, server = self.wrap_pair()
+        client.settimeout(1)
+        client.setblocking(True)
+        self.assertIsNone(client.gettimeout())
+        self.assertFalse(os.get_blocking(client.fileno()))
+        client.sendall(b"hello")
+        self.assertEqual(server.recv(5), b"hello")
+        client.shutdown(socket.SHUT_RDWR)
+        self.assertTrue(os.get_blocking(client.fileno()))
+
+    @unittest.skipUnless(os.name == "posix" and hasattr(os, "get_blocking"),
+                         "requires os.get_blocking() on sockets")
+    def test_multiple_ssl_objects_keep_socket_nonblocking(self):
+        self.sock.setblocking(False)
+        wrappers = [self.client_ctx._wrap_socket(self.sock, False, self.hostname)
+                    for _ in range(2)]
+        for i in range(2):
+            with self.assertRaises((ssl.SSLWantReadError, ssl.SSLWantWriteError)):
+                wrappers[i].do_handshake()
+        self.sock.setblocking(True)
+        self.assertFalse(os.get_blocking(self.sock.fileno()))
+        wrappers.pop()
+        self.assertFalse(os.get_blocking(self.sock.fileno()))
+        wrappers.pop()
+        self.assertTrue(os.get_blocking(self.sock.fileno()))
+
+    @unittest.skipUnless(os.name == "posix" and hasattr(os, "get_blocking"),
+                         "requires os.get_blocking() on sockets")
+    def test_ssl_socket_detach_restores_blocking_mode(self):
+        client, _ = self.wrap_pair()
+        self.assertFalse(os.get_blocking(client.fileno()))
+        fd = client.detach()
+        self.addCleanup(os.close, fd)
+        self.assertTrue(os.get_blocking(fd))
+
+    def test_concurrent_sendall(self):
+        # OpenSSL requires a pending write to be retried with the same data.
+        client, server = self.wrap_pair()
+        size = 1 << 20  # larger than the socket buffer
+        a, b = b"a" * size, b"b" * size
+
+        def send(data):
+            client.sendall(data)
+            client.sendall(data)
+
+        with server.makefile("rb") as f:
+            def receive():
+                self.assertCountEqual([f.read(size) for _ in range(4)],
+                                      [a, b, a, b])
+
+            threading_helper.run_concurrently(
+                [receive, lambda: send(a), lambda: send(b)])
+
+    def test_msg_callback_exception_after_blocking_write(self):
+        # Report the exception only once OpenSSL has finished the write.
+        def msg_cb(*args):
+            if armed:
+                raise RuntimeError("msg_cb exception")
+
+        armed = False
+        self.client_ctx._msg_callback = msg_cb
+        client, server = self.wrap_pair()
+        data = b"x" * (1 << 20)
+
+        def send():
+            with self.assertRaisesRegex(RuntimeError, "msg_cb exception"):
+                client.sendall(data)
+
+        armed = True
+        with server.makefile("rb") as f:
+            threading_helper.run_concurrently(
+                [send, lambda: self.assertEqual(f.read(len(data)), data)])
+
+    def check_write_timeout(self, sock):
+        sock.setblocking(False)
+        with self.assertRaises(ssl.SSLWantWriteError):
+            sock.send(b"y")
+        sock.settimeout(0.05)
+        with self.assertRaises(TimeoutError):
+            sock.send(b"y")
+
+    def test_write_waiting_for_another_write_respects_timeout(self):
+        client, server = self.wrap_pair(handshake=False)
+        client.settimeout(support.SHORT_TIMEOUT)
+
+        def serve():
+            # The ClientHello means the first write holds the write lock
+            # while waiting for the server to start the handshake.
+            ready, _, _ = select.select([server], [], [], support.SHORT_TIMEOUT)
+            self.assertTrue(ready)
+            self.check_write_timeout(client)
+            server.do_handshake()
+            self.assertEqual(server.recv(1), b"x")
+
+        threading_helper.run_concurrently([lambda: client.sendall(b"x"), serve])
+
+    def test_io_during_callback_respects_timeout(self):
+        entered = threading.Event()
+        release = threading.Event()
+
+        def pause_handshake(*args):
+            entered.set()
+            release.wait(support.SHORT_TIMEOUT)
+
+        self.server_ctx.sni_callback = pause_handshake
+        client, server = self.wrap_pair(handshake=False)
+        client.settimeout(support.SHORT_TIMEOUT)
+
+        def check_timeout():
+            try:
+                self.assertTrue(entered.wait(support.SHORT_TIMEOUT))
+                self.check_write_timeout(server)
+                server.setblocking(False)
+                with self.assertRaises(ssl.SSLWantReadError):
+                    server.recv(1)
+            finally:
+                release.set()
+
+        threading_helper.run_concurrently(
+            [client.do_handshake, server.do_handshake, check_timeout])
+
+    @unittest.skipUnless(hasattr(signal, "setitimer"), "requires signal.setitimer()")
+    def test_blocking_unwrap_runs_signal_handlers(self):
+        client, server = self.wrap_pair()
+        done = threading.Event()
+
+        def handler(*args):
+            raise InterruptedError
+
+        def peer():
+            # Bound the wait if unwrap() fails to run the signal handler.
+            if not done.wait(support.SHORT_TIMEOUT):
+                server.close()
+
+        old_handler = signal.signal(signal.SIGALRM, handler)
+        self.addCleanup(signal.signal, signal.SIGALRM, old_handler)
+        with threading_helper.start_threads([Thread(target=peer)], unlock=done.set):
+            try:
+                signal.setitimer(signal.ITIMER_REAL, 0.05)
+                with self.assertRaises(InterruptedError):
+                    client.unwrap()
+            finally:
+                signal.setitimer(signal.ITIMER_REAL, 0)
+        self.assertNotEqual(server.fileno(), -1)
+
+
 class ThreadedTests(unittest.TestCase):
 
     @support.requires_resource('walltime')
@@ -4643,6 +4815,8 @@ class ThreadedTests(unittest.TestCase):
                             " client:  read %r from server, ending TLS...\n"
                             % msg)
                     s = conn.unwrap()
+                    if os.name == "posix" and hasattr(os, "get_blocking"):
+                        self.assertTrue(os.get_blocking(s.fileno()))
                     wrapped = False
                 else:
                     if support.verbose:
@@ -5848,9 +6022,6 @@ class ThreadedTests(unittest.TestCase):
                 s.connect((HOST, server.port))
                 self.assertTrue(s.session_reused)
 
-    @support.skip_if_sanitizer("gh-150191: OpenSSL races on SSL->rwstate and "
-                               "the socket BIO flags with concurrent read "
-                               "and write", thread=True)
     def test_thread_recv_while_main_thread_sends(self):
         # GH-137583: Locking was added to calls to send() and recv() on SSL
         # socket objects. This seemed fine at the surface level because those
