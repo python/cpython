@@ -376,6 +376,13 @@ class MimeTypesClassTestCase(unittest.TestCase):
             ("text/x-test-lowercase-non-strict", None),
         )
 
+    def test_add_type_replaces_extension(self):
+        self.db.add_type("application/x-custom", ".txt")
+        self.assertEqual(self.db.guess_extension("application/x-custom"), ".txt")
+        ext = self.db.guess_extension("text/plain")
+        self.assertNotEqual(ext, ".txt")
+        self.assertEqual(self.db.guess_file_type(f"file{ext}")[0], "text/plain")
+
     def test_default_data(self):
         eq = self.assertEqual
         eq(self.db.guess_file_type("foo.html"), ("text/html", None))
