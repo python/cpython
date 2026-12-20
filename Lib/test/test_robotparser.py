@@ -547,6 +547,8 @@ Disallow: /query/amp?q=v%26a
         '/p1%2525xy', '/p2%f0', '/p3%2525xy', '/p4%xy', '/p4%25xy',
         '/question?q=v',
         '/dollar', '/asterisk',
+        '/sub%2Fdir', '/sub%2fdir',
+        '/slash/', '/slash%252F',
         '/query/eq?q=v',
         '/query/amp?q=v&a',
     ]
@@ -570,15 +572,15 @@ Disallow: /query/amp?q=v%26a
         '/hash#f', '/hash%23f',
         '/dollar$', '/dollar%24',
         '/asterisk*', '/asterisk%2A',
-        '/sub/dir', '/sub%2Fdir',
-        '/slash%2F', '/slash/',
+        '/sub/dir',
+        '/slash%2F', '/slash%2f',
         '/query/question?q=?', '/query/question?q=%3F',
         '/query/raw/question?q=?', '/query/raw/question?q=%3F',
         '/query/eq?q%3Dv',
         '/query/amp?q=v%26a',
     ]
     # other reserved characters
-    for c in ":/#[]@!$&'()*+,;=":
+    for c in ":#[]@!$&'()*+,;=":
         robots_txt += f'Disallow: /raw{c}\nDisallow: /pc%{ord(c):02X}\n'
         bad.append(f'/raw{c}')
         bad.append(f'/raw%{ord(c):02X}')
@@ -729,7 +731,8 @@ class LocalNetworkTestCase(BaseLocalNetworkTestCase, unittest.TestCase):
         self.assertTrue(parser.can_fetch(agent, url + '/non-utf8/'))
         self.assertFalse(parser.can_fetch(agent, url + '/non-utf8/%F0'))
         self.assertFalse(parser.can_fetch(agent, url + '/non-utf8/\U0001f40d'))
-        self.assertFalse(parser.can_fetch(agent, url + '/%2F[spam]/path'))
+        self.assertFalse(parser.can_fetch(agent, url + '//[spam]/path'))
+        self.assertTrue(parser.can_fetch(agent, url + '/%2F[spam]/path'))
 
 
 class HttpErrorsTestCase(BaseLocalNetworkTestCase, unittest.TestCase):
