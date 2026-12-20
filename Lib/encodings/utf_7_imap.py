@@ -29,9 +29,14 @@ def utf_7_imap_encode(input, errors='strict'):
     def flush(end):
         if start < end:
             if b64run:
-                b64 = binascii.b2a_base64(input[start:end].encode('utf-16-be'),
-                                          alphabet=_alphabet, padded=False,
-                                          newline=False)
+                try:
+                    raw = input[start:end].encode('utf-16-be')
+                except UnicodeEncodeError as exc:
+                    raise UnicodeEncodeError(
+                        'utf-7-imap', input, start + exc.start,
+                        start + exc.end, exc.reason) from None
+                b64 = binascii.b2a_base64(raw, alphabet=_alphabet,
+                                          padded=False, newline=False)
                 res.extend(b'&' + b64 + b'-')
             else:
                 res.extend(input[start:end].encode('ascii'))
@@ -87,7 +92,11 @@ def utf_7_imap_decode(input, errors='strict', final=True):
                 if not data or len(data) % 2:
                     raise UnicodeDecodeError('utf-7-imap', input, i, j + 1,
                                              'invalid shift sequence')
-                res.append(data.decode('utf-16-be'))
+                try:
+                    res.append(data.decode('utf-16-be'))
+                except UnicodeDecodeError:
+                    raise UnicodeDecodeError('utf-7-imap', input, i, j + 1,
+                                             'invalid shift sequence') from None
             i = j + 1
             start = i
         elif b' '[0] <= c <= b'~'[0]:
