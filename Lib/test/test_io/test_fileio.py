@@ -556,7 +556,7 @@ class OtherFileTests:
             self.assertEqual(f.isatty(), False)
             f.close()
 
-            if sys.platform != "win32":
+            if sys.platform != "win32" and hasattr(os, "pipe"):
                 # On Windows, lseek somehow succeeds on pipes.
                 r, w = os.pipe()
                 os.close(w)
