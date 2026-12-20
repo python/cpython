@@ -9177,6 +9177,18 @@ class TypedDictTests(BaseTestCase):
             {'a': typing.Optional[T], 'b': int, 'c': str}
         )
 
+    def test_generic_typeddict_forward_ref(self):
+        class Base[T](TypedDict):
+            x: 'T'
+
+        class Child[U](Base):
+            y: 'U'
+
+        item, = Base.__type_params__
+        other, = Child.__type_params__
+        self.assertIs(Base.__annotations__['x'].evaluate(), item)
+        self.assertEqual(get_type_hints(Child), {'x': item, 'y': other})
+
     def test_pep695_generic_typeddict(self):
         class A[T](TypedDict):
             a: T
@@ -9534,7 +9546,7 @@ class TypedDictTests(BaseTestCase):
         class Y(TypedDict):
             a: None
             b: "int"
-        fwdref = EqualToForwardRef('int', module=__name__)
+        fwdref = EqualToForwardRef('int', owner=Y, module=__name__)
         self.assertEqual(Y.__annotations__, {'a': type(None), 'b': fwdref})
         self.assertEqual(Y.__annotate__(annotationlib.Format.FORWARDREF), {'a': type(None), 'b': fwdref})
 
