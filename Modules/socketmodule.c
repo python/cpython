@@ -571,9 +571,9 @@ exchange_sock_fd(PySocketSockObject *s, SOCKET_T fd)
 {
 #if SIZEOF_SOCKET_T == SIZEOF_INT
     return (SOCKET_T)_Py_atomic_exchange_int((int *)&s->sock_fd, (int)fd);
-#elif SIZEOF_SOCKET_T == SIZEOF_LONG_LONG
-    return (SOCKET_T)_Py_atomic_exchange_llong((long long *)&s->sock_fd,
-                                               (long long)fd);
+#elif SIZEOF_SOCKET_T == 8
+    return (SOCKET_T)_Py_atomic_exchange_int64((int64_t *)&s->sock_fd,
+                                               (int64_t)fd);
 #else
     #error "Unsupported SIZEOF_SOCKET_T"
 #endif

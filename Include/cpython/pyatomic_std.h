@@ -570,13 +570,6 @@ _Py_atomic_exchange_ssize(Py_ssize_t *obj, Py_ssize_t value)
     return atomic_exchange((_Atomic(Py_ssize_t)*)obj, value);
 }
 
-static inline long long
-_Py_atomic_exchange_llong(long long *obj, long long value)
-{
-    _Py_USING_STD;
-    return atomic_exchange((_Atomic(long long)*)obj, value);
-}
-
 static inline void*
 _Py_atomic_exchange_ptr(void *obj, void *value)
 {
