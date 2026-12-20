@@ -103,6 +103,15 @@ Functions
 
    .. versionadded:: 3.8
 
+   .. versionchanged:: 3.10
+      Added the *underscore_numbers* parameter.
+
+   .. versionchanged:: 3.11
+      No longer attempts to write to :data:`!sys.stdout` if it is ``None``.
+
+   .. versionchanged:: 3.15
+      Added the *expand* parameter.
+
    .. versionchanged:: next
       Unencodable characters are escaped instead of raising
       :exc:`UnicodeEncodeError`.

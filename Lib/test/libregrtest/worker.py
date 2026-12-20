@@ -11,7 +11,7 @@ from .runtests import WorkerRunTests, JsonFile, JsonFileType
 from .single import run_single_test
 from .utils import (
     StrPath, StrJSON, TestFilter,
-    get_temp_dir, get_work_dir, exit_timeout)
+    get_temp_dir, get_work_dir, exit_timeout, get_peak_memory_usage)
 
 
 USE_PROCESS_GROUP = (hasattr(os, "setsid") and hasattr(os, "killpg"))
@@ -109,6 +109,11 @@ def worker_process(worker_json: StrJSON) -> NoReturn:
             raise LookupError(
                 "`test.cov` not found in sys.modules but coverage wanted"
             )
+
+    if runtests.peak_memory_usage:
+        peak = get_peak_memory_usage()
+        if peak:
+            result.peak_memory_usage = peak
 
     if json_file.file_type == JsonFileType.STDOUT:
         print()
