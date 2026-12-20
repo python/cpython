@@ -12,6 +12,7 @@
 #include "pycore_moduleobject.h"  // _PyModule_GetState()
 #include "pycore_pyerrors.h"      // _PyErr_SetString()
 #include "pycore_pystate.h"       // _PyThreadState_GET()
+#include "pycore_qsbr.h"          // _Py_qsbr_quiescent_state()
 #include "pycore_signal.h"        // _Py_RestoreSignals()
 #include "pycore_time.h"          // _PyTime_FromSecondsObject()
 #include "pycore_tuple.h"         // _PyTuple_FromPairSteal
@@ -1304,7 +1305,7 @@ signal_pthread_kill_impl(PyObject *module, unsigned long thread_id,
 
 
 // This system call always crashes on older Android versions.
-#if defined(HAVE_PIDFD_SEND_SIGNAL) \
+#if defined(_Py_HAVE_PIDFD_SEND_SIGNAL) \
     || (defined(__linux__) && defined(__NR_pidfd_send_signal) \
         && !(defined(__ANDROID__) && __ANDROID_API__ < 31))
 /*[clinic input]
@@ -1329,7 +1330,7 @@ signal_pidfd_send_signal_impl(PyObject *module, int pidfd, int signalnum,
         PyErr_SetString(PyExc_TypeError, "siginfo must be None");
         return NULL;
     }
-#ifdef HAVE_PIDFD_SEND_SIGNAL
+#ifdef _Py_HAVE_PIDFD_SEND_SIGNAL
     int res = pidfd_send_signal(pidfd, signalnum, NULL, flags);
 #else
     int res = syscall(__NR_pidfd_send_signal, pidfd, signalnum, NULL, flags);
@@ -1775,6 +1776,12 @@ PyErr_CheckSignals(void)
 {
     PyThreadState *tstate = _PyThreadState_GET();
 
+#ifdef Py_GIL_DISABLED
+    /* Let other threads reclaim memory held by QSBR while this thread is in
+       long-running native code. */
+    _Py_qsbr_quiescent_state(((_PyThreadStateImpl *)tstate)->qsbr);
+#endif
+
     /* Opportunistically check if the GC is scheduled to run and run it
        if we have a request. This is done here because native code needs
        to call this API if is going to run for some time without executing
@@ -1796,25 +1803,18 @@ PyErr_CheckSignals(void)
     _PyRunRemoteDebugger(tstate);
 #endif
 
-    if (_Py_ThreadCanHandleSignals(tstate->interp)) {
-        if (_PyErr_CheckSignalsTstate(tstate) < 0) {
-            return -1;
-        }
+    if (_PyErr_CheckSignalsTstate(tstate) < 0) {
+        return -1;
     }
 
     return 0;
 }
 
 
-/* Declared in cpython/pyerrors.h */
-int
-_PyErr_CheckSignalsTstate(PyThreadState *tstate)
+// Out of line, to keep the common case of _PyErr_CheckSignalsTstate() cheap.
+Py_NO_INLINE static int
+run_tripped_handlers(PyThreadState *tstate)
 {
-    _Py_CHECK_EMSCRIPTEN_SIGNALS();
-    if (!_Py_atomic_load_int(&is_tripped)) {
-        return 0;
-    }
-
     /*
      * The is_tripped variable is meant to speed up the calls to
      * PyErr_CheckSignals (both directly or via pending calls) when no
@@ -1894,6 +1894,20 @@ _PyErr_CheckSignalsTstate(PyThreadState *tstate)
     return 0;
 }
 
+
+/* Declared in pycore_pyerrors.h */
+int
+_PyErr_CheckSignalsTstate(PyThreadState *tstate)
+{
+    _Py_CHECK_EMSCRIPTEN_SIGNALS();
+    if (!_Py_atomic_load_int(&is_tripped)) {
+        return 0;
+    }
+    if (!_Py_ThreadCanHandleSignals(tstate->interp)) {
+        return 0;
+    }
+    return run_tripped_handlers(tstate);
+}
 
 
 int

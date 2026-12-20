@@ -11,6 +11,7 @@ if TYPE_CHECKING:
     from libclinic.converters import self_converter
     from libclinic.return_converters import CReturnConverter
     from libclinic.app import Clinic
+    from libclinic.slots import SlotSpec
 
 from libclinic import VersionTuple, unspecified
 
@@ -94,6 +95,8 @@ class FunctionKind(enum.Enum):
     GETTER          = enum.auto()
     SETTER          = enum.auto()
     SETTER_AND_DELETER  = enum.auto()
+    # A type slot ("tp slot"), see libclinic.slots.
+    SLOT            = enum.auto()
 
     @functools.cached_property
     def new_or_init(self) -> bool:
@@ -111,6 +114,7 @@ METHOD_NEW: Final = FunctionKind.METHOD_NEW
 GETTER: Final = FunctionKind.GETTER
 SETTER: Final = FunctionKind.SETTER
 SETTER_AND_DELETER: Final = FunctionKind.SETTER_AND_DELETER
+SLOT: Final = FunctionKind.SLOT
 
 # The kinds which implement the setter of an entry of PyGetSetDef.
 SETTERS: Final = frozenset({SETTER, SETTER_AND_DELETER})
@@ -149,13 +153,16 @@ class Function:
     docstring_only: bool = False
     forced_text_signature: str | None = None
     critical_section: bool = False
-    disable_fastcall: bool = False
+    disable_vectorcall: bool = False
     target_critical_section: list[str] = dc.field(default_factory=list)
     # Line of the file on which the function is declared.
     line_number: int | None = None
     # Line on which the docstring starts (`None` if there is no docstring).
     docstring_line_number: int | None = None
-    vectorcall: bool = False
+    # Generate tp_vectorcall as well as tp_new/tp_init
+    tp_vectorcall: bool = False
+    # The type slot which the function implements (kind is SLOT).
+    slot: SlotSpec | None = None
 
     def __post_init__(self) -> None:
         self.parent = self.cls or self.module
@@ -224,7 +231,8 @@ class Function:
 
     @property
     def methoddef_flags(self) -> str | None:
-        if self.kind.new_or_init:
+        if self.kind.new_or_init or self.kind is SLOT:
+            # Slot functions are not stored in a PyMethodDef.
             return None
         flags = []
         match self.kind:
@@ -238,6 +246,18 @@ class Function:
         if self.coexist:
             flags.append('METH_COEXIST')
         return '|'.join(flags)
+
+    @property
+    def vectorcall(self) -> bool:
+        """Whether the parser can take an array of arguments and a tuple of
+        keyword names.
+
+        This is the calling convention of both METH_FASTCALL methods and the
+        vectorcall protocol.
+        """
+        # __new__, __init__ and **kwargs get a tuple and a dict.
+        return not (self.disable_vectorcall or self.kind.new_or_init or
+                    any(p.is_var_keyword() for p in self.parameters.values()))
 
     @property
     def docstring_line_width(self) -> int:

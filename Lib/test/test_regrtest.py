@@ -22,6 +22,7 @@ import sysconfig
 import tempfile
 import threading
 import textwrap
+import types
 import unittest
 import unittest.mock
 from xml.etree import ElementTree
@@ -37,8 +38,11 @@ from test.libregrtest import main
 from test.libregrtest import setup
 from test.libregrtest import utils
 from test.libregrtest.filter import get_match_tests, match_test
-from test.libregrtest.result import TestStats
-from test.libregrtest.utils import normalize_test_name
+from test.libregrtest.reporter import GitHubActionsReporter
+from test.libregrtest.result import (
+    State, TestResult, TestStats, LOG_PEAK_MEMORY_MIN)
+from test.libregrtest.results import TestResults
+from test.libregrtest.utils import normalize_test_name, get_peak_memory_usage
 
 if not support.has_subprocess_support:
     raise unittest.SkipTest("test module requires subprocess")
@@ -48,7 +52,7 @@ ROOT_DIR = os.path.abspath(os.path.normpath(ROOT_DIR))
 LOG_PREFIX = (
     r'[0-9]+:[0-9]+:[0-9]+ '
     r'(?:load avg: [0-9]+\.[0-9]{2} )?'
-    r'(?:mem: [0-9]+\.[0-9] (?:MiB|GiB) )?'
+    r'(?:mem: +[0-9]+\.[0-9] (?:MiB|GiB) )?'
 )
 RESULT_REGEX = (
     'passed',
@@ -628,6 +632,10 @@ class BaseTestCase(unittest.TestCase):
         self.tmptestdir = tempfile.mkdtemp()
         self.addCleanup(os_helper.rmtree, self.tmptestdir)
 
+        # Don't report the failures of the tests to the CI running this test
+        env = self.enterContext(os_helper.EnvironmentVarGuard())
+        env.unset('GITHUB_STEP_SUMMARY')
+
     def create_test(self, name=None, code=None):
         if not name:
             name = 'noop%s' % BaseTestCase.TEST_UNIQUE_ID
@@ -1003,7 +1011,9 @@ class ProgramsTestCase(BaseTestCase):
         # Tools\buildbot\test.bat
         script = os.path.join(ROOT_DIR, 'Tools', 'buildbot', 'test.bat')
         test_args = ['--testdir=%s' % self.tmptestdir]
-        if platform.machine() == 'ARM64':
+        if sysconfig.get_platform() == 'win-arm64ec':
+            test_args.append('-arm64ec')
+        elif platform.machine() == 'ARM64':
             test_args.append('-arm64') # ARM 64-bit build
         elif platform.machine() == 'ARM':
             test_args.append('-arm32')   # 32-bit ARM build
@@ -1022,7 +1032,9 @@ class ProgramsTestCase(BaseTestCase):
         if not os.path.isfile(script):
             self.skipTest(f'File "{script}" does not exist')
         rt_args = ["-q"]             # Quick, don't run tests twice
-        if platform.machine() == 'ARM64':
+        if sysconfig.get_platform() == 'win-arm64ec':
+            rt_args.append('-arm64ec')
+        elif platform.machine() == 'ARM64':
             rt_args.append('-arm64') # ARM 64-bit build
         elif platform.machine() == 'ARM':
             rt_args.append('-arm32')   # 32-bit ARM build
@@ -1638,6 +1650,35 @@ class ArgsTestCase(BaseTestCase):
                                               match=None,
                                               success=True),
                                   stats=2)
+
+    def test_reporter(self):
+        code = textwrap.dedent("""
+            import os, unittest
+
+            class Tests(unittest.TestCase):
+                def test_fail(self):
+                    self.fail()
+        """)
+        fail = self.create_test('reporter_fail', code)
+        crash = self.create_test('reporter_crash',
+                                 code.replace('self.fail()', 'os._exit(1)'))
+        summary = os.path.join(self.tmptestdir, 'summary.md')
+        env = dict(os.environ, GITHUB_STEP_SUMMARY=summary)
+
+        def reported(*args, exitcode=EXITCODE_BAD_TEST):
+            output = self.run_tests('-j1', *args, env=env, exitcode=exitcode)
+            return re.findall(r'^::error file=.*,title=(\w+)', output,
+                              re.MULTILINE)
+
+        self.assertEqual(reported(self.create_test(), exitcode=0), [])
+        self.assertFalse(os.path.exists(summary))
+        # Quiet mode doesn't print the failure, but reports it
+        self.assertEqual(reported(fail), ['test_fail'])
+        # Only the re-run is reported
+        self.assertEqual(reported('--rerun', fail, crash),
+                         ['test_fail', crash])
+        with open(summary, encoding='utf-8') as fp:
+            self.assertIn('2 test files and 1 test case failed', fp.read())
 
     def test_rerun_fail(self):
         # FAILURE then FAILURE
@@ -2646,6 +2687,34 @@ class ArgsTestCase(BaseTestCase):
         output = self.run_tests('--pythoninfo', testname)
         self.assertIn("Python build information", output)
 
+    def test_peak_memory_usage(self):
+        peak = get_peak_memory_usage()
+        if peak is None:
+            self.skipTest("get_peak_memory_usage() is not supported "
+                          "on this platform")
+
+        alloc_size = int(LOG_PEAK_MEMORY_MIN * 1.5)
+        code = textwrap.dedent(fr"""
+            import unittest
+
+            ALLOC_SIZE = {alloc_size}
+
+            class AllocTests(unittest.TestCase):
+                def test_alloc(self):
+                    large_obj = b'x' * ALLOC_SIZE
+        """)
+        testname = self.create_test(code=code)
+        output = self.run_tests('-j0', '--peak-memory-usage', testname)
+
+        # Check memory usage of the worker process
+        self.regex_search(r'\(peak memory: ', output)
+
+        # On Windows, get_peak_memory_usage() doesn't count the memory
+        # of child processes
+        if not support.MS_WINDOWS:
+            # Check total memory usage in the final report
+            self.regex_search(r'^Peak memory usage: ', output)
+
 
 class FindTestsTestCase(BaseTestCase):
     def test_collect_cases_groups_by_module(self):
@@ -2945,8 +3014,100 @@ class TestUtils(unittest.TestCase):
         self.assertEqual(sanitize_xml('valid t\xe9xt \u20ac'),
                          'valid t\xe9xt \u20ac')
 
+    def test_cleanup_test_name(self):
+        cleanup_test_name = utils.cleanup_test_name
 
-from test.libregrtest.results import TestResults
+        # Strip "test." prefix
+        self.assertEqual(cleanup_test_name('test.test_asyncio.test_graph'),
+                         'test_asyncio.test_graph')
+        self.assertEqual(cleanup_test_name('test.test_multiprocessing_spawn.test_manager'),
+                         'test_multiprocessing_spawn.test_manager')
+
+        # No change
+        self.assertEqual(cleanup_test_name('test_cmath'),
+                         'test_cmath')
+        self.assertEqual(cleanup_test_name('test_asyncio.test_graph'),
+                         'test_asyncio.test_graph')
+
+    def test_format_filesize(self):
+        format_filesize = utils.format_filesize
+        self.assertEqual(format_filesize(0),
+                         '0 B')
+        self.assertEqual(utils.format_filesize(1024),
+                         '1.0 kiB')
+        self.assertEqual(utils.format_filesize(12 * 1024 * 1024 + 700 * 1024),
+                         '12.7 MiB')
+        self.assertEqual(utils.format_filesize(8 * 1024 * 1024 * 1024 + 300 * 1024 * 1024),
+                         '8.3 GiB')
+
+
+class GitHubActionsReporterTestCase(unittest.TestCase):
+    def setUp(self):
+        self.reporter = GitHubActionsReporter()
+        self.reporter.run_started(types.SimpleNamespace(
+            final_run=True, fail_env_changed=True, test_dir=None))
+
+    def test_test_case_failed(self):
+        stdlib_dir = os.path.dirname(os.__file__)
+        traceback = textwrap.dedent(f"""\
+            Traceback (most recent call last):
+              File "{stdlib_dir}/test/test_x.py", line 3, in test_x
+                helper()
+              File "{stdlib_dir}/helper.py", line 9, in helper
+                raise ValueError('50%')
+            ValueError: 50%
+            more
+        """)
+        stream = io.StringIO()
+        self.reporter.test_case_failed('test_x (a: b, c)', traceback, stream)
+        self.assertEqual(
+            stream.getvalue(),
+            '::error file=Lib/test/test_x.py,line=3,'
+            'title=test_x (a%3A b%2C c)::ValueError: 50%25%0Amore\n')
+
+    def test_test_result(self):
+        result = TestResult('test_x', state=State.ENV_CHANGED,
+                            env_changed_reasons=['dangling thread'])
+        with support.captured_stdout() as stdout:
+            self.reporter.test_result(result)
+        self.assertEqual(stdout.getvalue(),
+                         '::error title=test_x::'
+                         'test_x failed (env changed)%0Adangling thread\n')
+
+    def test_summary(self):
+        results = TestResults()
+        results.rerun_results = [
+            TestResult('test_x', state=State.FAILED,
+                       failures=[('test_a (<T>)',
+                                  'Traceback\nAssertionError\n')]),
+            TestResult('test_y', state=State.ENV_CHANGED,
+                       env_changed_reasons=['dangling thread']),
+        ]
+        self.addCleanup(os_helper.unlink, os_helper.TESTFN)
+        with os_helper.EnvironmentVarGuard() as env:
+            env['GITHUB_STEP_SUMMARY'] = os_helper.TESTFN
+            self.reporter.summary(results, 'FAILURE')
+        with open(os_helper.TESTFN, encoding='utf-8') as fp:
+            summary = fp.read()
+        self.assertEqual(summary, textwrap.dedent("""\
+            ## FAILURE: 2 test files and 1 test case failed
+
+            ### test_x failed (1 failure)
+
+            <details open><summary>test_a (&lt;T&gt;)</summary>
+
+            ```pytb
+            Traceback
+            AssertionError
+            ```
+
+            </details>
+
+            ### test_y failed (env changed)
+
+            - dangling thread
+
+        """))
 
 
 class TestColorized(unittest.TestCase):

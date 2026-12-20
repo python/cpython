@@ -698,6 +698,20 @@ class WarnTests(BaseTest):
             with self.assertRaises(TypeError):
                 warn("msg", skip_file_prefixes="a sequence of strs")
 
+    def test_skip_file_prefixes_empty_tuple_subclass(self):
+        with warnings_state(self.module):
+            self.module.simplefilter("always")
+            warn = warning_tests.warnings.warn
+            class EmptyTuple(tuple):
+                pass
+            # Passing an empty tuple subclass used to lead to a crash.
+            for _ in range(3):
+                with self.module.catch_warnings(record=True) as w:
+                    warn("msg", skip_file_prefixes=EmptyTuple())
+                self.assertEqual(len(w), 1)
+                self.assertEqual(w[-1].filename, __file__)
+                self.assertEqual(w[-1].module, __name__)
+
     def test_exec_filename_module(self):
         filename = "<warnings-test>"
         codeobj = compile(("import warnings\n"
@@ -2006,6 +2020,7 @@ class ThreadTests(BaseTest):
 
     def setUp(self):
         super().setUp()
+        self.enterContext(self.module.catch_warnings())
         self.module.resetwarnings()
 
     @unittest.skipIf(not ENABLE_THREAD_TESTS,
@@ -2054,6 +2069,29 @@ class ThreadTests(BaseTest):
                 self.assertEqual(w[1].message.args[0], 'main warning')
 
         run_threads()
+
+    @threading_helper.requires_working_threading()
+    def test_lock_not_held_while_showing(self):
+        # showwarning() must not run with the warnings lock held, otherwise
+        # another thread that needs the lock would block.
+        import threading
+
+        def other_thread():
+            self.module.filterwarnings("always", category=TestWarning)
+
+        def showwarning(*args, **kwargs):
+            t = threading.Thread(target=other_thread)
+            t.start()
+            t.join(timeout=support.SHORT_TIMEOUT)
+            alive.append(t.is_alive())
+
+        alive = []
+        with self.module.catch_warnings():
+            self.module.simplefilter("always")
+            self.module.showwarning = showwarning
+            self.module.warn("test", TestWarning)
+            self.module.warn_explicit("test", TestWarning, "file.py", 1)
+        self.assertEqual(alive, [False, False])
 
 
 class CThreadTests(ThreadTests, unittest.TestCase):
@@ -2346,6 +2384,28 @@ class DeprecatedTests(PyPublicAPITests):
 
         with self.assertWarnsRegex(RuntimeWarning, "c will go away soon"):
             c()
+
+    def test_skip_file_prefixes(self):
+        code = """\
+from warnings import deprecated
+
+@deprecated("good as gone", skip_file_prefixes=(__file__,))
+def nested_func():
+    pass
+
+def caller():
+    nested_func()
+"""
+        mod = types.ModuleType("mod")
+        mod.__file__ = "/fictional/path/my_test_file.py"
+        exec(compile(code, mod.__file__, "exec"), mod.__dict__)
+
+        with py_warnings.catch_warnings(record=True) as record:
+            py_warnings.simplefilter("always")
+            lineno_expected = sys._getframe().f_lineno + 1  # next line
+            mod.caller()
+
+        assert (record[0].filename, record[0].lineno) == (__file__, lineno_expected)
 
     def test_turn_off_warnings(self):
         @deprecated("d will go away soon", category=None)
