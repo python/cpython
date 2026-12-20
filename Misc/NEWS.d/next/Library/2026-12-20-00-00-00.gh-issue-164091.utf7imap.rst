@@ -1,0 +1,5 @@
+Fix the :mod:`utf-7-imap <encodings.utf_7_imap>` codec to report encoding and
+decoding errors against the codec's input.  A lone surrogate used to raise a
+:exc:`UnicodeEncodeError` or :exc:`UnicodeDecodeError` that named the
+``utf-16-be`` codec and whose *object* was the intermediate buffer of the
+internal UTF-16-BE conversion.
