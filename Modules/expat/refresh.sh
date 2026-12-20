@@ -80,6 +80,8 @@ Updated! next steps:
 - Verify all is okay:
     git diff
     git status
+- Add any new non-static symbols to pyexpatns.h and check with:
+    make smelly
 - Regenerate the sbom file
     make regen-sbom
 - Update warning count in Tools/build/.warningignore_macos
