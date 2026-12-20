@@ -189,7 +189,7 @@ def main():
     if LDLIBRARY != LIBRARY:
         libraries.append(Library(LDLIBRARY, is_dynamic=True))
 
-    # Check vendored libraries like expat and HACL*
+    # Check vendored libraries like Expat and HACL*
     libraries.extend(get_vendored_libraries())
 
     # Check extension modules like _ssl.cpython-310d-x86_64-linux-gnu.so
