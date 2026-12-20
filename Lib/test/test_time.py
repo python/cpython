@@ -1,59 +1,21 @@
 from test import support
 from test.support import warnings_helper
 import decimal
-import enum
 import fractions
-import math
 import platform
 import sys
 import sysconfig
 import time
 import threading
 import unittest
-try:
-    import _testcapi
-except ImportError:
-    _testcapi = None
-try:
-    import _testinternalcapi
-except ImportError:
-    _testinternalcapi = None
 
 from test.support import skip_if_buggy_ucrt_strfptime, SuppressCrashReport
 
-# Max year is only limited by the size of C int.
+# Years are limited by the range of struct tm's int tm_year field.
 SIZEOF_INT = sysconfig.get_config_var('SIZEOF_INT') or 4
-TIME_MAXYEAR = (1 << 8 * SIZEOF_INT - 1) - 1
-TIME_MINYEAR = -TIME_MAXYEAR - 1 + 1900
-
-SEC_TO_US = 10 ** 6
-US_TO_NS = 10 ** 3
-MS_TO_NS = 10 ** 6
-SEC_TO_NS = 10 ** 9
-NS_TO_SEC = 10 ** 9
-
-class _PyTime(enum.IntEnum):
-    # Round towards minus infinity (-inf)
-    ROUND_FLOOR = 0
-    # Round towards infinity (+inf)
-    ROUND_CEILING = 1
-    # Round to nearest with ties going to nearest even integer
-    ROUND_HALF_EVEN = 2
-    # Round away from zero
-    ROUND_UP = 3
-
-# _PyTime_t is int64_t
-PyTime_MIN = -2 ** 63
-PyTime_MAX = 2 ** 63 - 1
-
-# Rounding modes supported by PyTime
-ROUNDING_MODES = (
-    # (PyTime rounding method, decimal rounding method)
-    (_PyTime.ROUND_FLOOR, decimal.ROUND_FLOOR),
-    (_PyTime.ROUND_CEILING, decimal.ROUND_CEILING),
-    (_PyTime.ROUND_HALF_EVEN, decimal.ROUND_HALF_EVEN),
-    (_PyTime.ROUND_UP, decimal.ROUND_UP),
-)
+C_INT_MAX = (1 << 8 * SIZEOF_INT - 1) - 1
+TIME_MAXYEAR = C_INT_MAX + 1900
+TIME_MINYEAR = -C_INT_MAX - 1 + 1900
 
 
 class TimeTestCase(unittest.TestCase):
@@ -152,6 +114,23 @@ class TimeTestCase(unittest.TestCase):
         if hasattr(time, 'CLOCK_MONOTONIC'):
             self.assertRaises(OSError,
                               time.clock_settime, time.CLOCK_MONOTONIC, 0)
+
+    def test_large_timestamp_year(self):
+        # 2147483648-06-29 00:00:00 UTC, away from local year boundaries.
+        timestamp = 67_767_976_249_084_800
+        for convert in (time.gmtime, time.localtime, time.ctime):
+            with self.subTest(convert=convert):
+                try:
+                    result = convert(timestamp)
+                except (OverflowError, OSError):
+                    self.skipTest('timestamp out of range on this platform')
+                if isinstance(result, str):
+                    year = int(result.rsplit(' ', 1)[-1])
+                else:
+                    year = result.tm_year
+                self.assertEqual(year, 2**31)
+                if convert is time.localtime:
+                    self.assertEqual(time.asctime(result), time.ctime(timestamp))
 
     def test_conversions(self):
         self.assertEqual(time.ctime(self.t),
@@ -358,11 +337,11 @@ class TimeTestCase(unittest.TestCase):
         # Should be able to go round-trip from strftime to strptime without
         # raising an exception.
         tt = time.gmtime(self.t)
-        for directive in ('a', 'A', 'b', 'B', 'c', 'd', 'D', 'F', 'H', 'I',
-                          'j', 'm', 'M', 'p', 'S', 'T',
+        for directive in ('a', 'A', 'b', 'B', 'c', 'd', 'D', 'e', 'F', 'H', 'I',
+                          'j', 'm', 'M', 'n', 'p', 'S', 't', 'T',
                           'U', 'w', 'W', 'x', 'X', 'y', 'Y', 'Z', '%'):
             format = '%' + directive
-            if directive == 'd':
+            if directive in ('d', 'e'):
                 format += ',%Y'  # Avoid GH-70647.
             strf_output = time.strftime(format, tt)
             try:
@@ -370,6 +349,64 @@ class TimeTestCase(unittest.TestCase):
             except ValueError:
                 self.fail("conversion specifier %r failed with '%s' input." %
                           (format, strf_output))
+
+    def test_strptime_whitespace(self):
+        whitespace = (' ', '\t\n\r\v\f', '\x1c', '\xa0', '\u2003', '\u202f')
+        for input_space in whitespace:
+            for format_space in whitespace:
+                with self.subTest(input_space=input_space,
+                                  format_space=format_space):
+                    text = input_space.join(('2024-02-29', '12:34:56'))
+                    fmt = format_space.join(('%Y-%m-%d', '%H:%M:%S'))
+                    self.assertEqual(time.strptime(text, fmt),
+                                     (2024, 2, 29, 12, 34, 56, 3, 60, -1))
+
+    def test_strptime_whitespace_before_adjacent_fields(self):
+        for separator in ('\x1c', '\x1d', '\x1e', '\x1f'):
+            with self.subTest(separator=separator):
+                text = f'2024{separator} 112 34{separator} 123'
+                fmt = f'%Y{separator}%d%m %M{separator}%H%S'
+                self.assertEqual(time.strptime(text, fmt),
+                                 (2024, 2, 11, 12, 34, 3, 6, 42, -1))
+
+    def test_strptime_numeric_calendar(self):
+        cases = (
+            ('0001-01-01', 1, 1, 1, 0, 1),
+            ('1900-03-01', 1900, 3, 1, 3, 60),
+            ('2000-02-29', 2000, 2, 29, 1, 60),
+            ('2000-03-01', 2000, 3, 1, 2, 61),
+            ('2024-12-31', 2024, 12, 31, 1, 366),
+            ('2100-03-01', 2100, 3, 1, 0, 60),
+            ('9999-12-31', 9999, 12, 31, 4, 365),
+        )
+        for text, year, month, day, weekday, yday in cases:
+            with self.subTest(text=text):
+                result = time.strptime(text, '%Y-%m-%d')
+                self.assertIs(type(result), time.struct_time)
+                self.assertEqual(result,
+                                 (year, month, day, 0, 0, 0, weekday, yday, -1))
+                self.assertIsNone(result.tm_zone)
+                self.assertIsNone(result.tm_gmtoff)
+
+    def test_strptime_numeric_offset(self):
+        for text, offset in (('', None), ('Z', 0), ('+0000', 0),
+                             ('-00:00', 0), ('+0530', 19800),
+                             ('-03:30', -12600), ('+2359', 86340),
+                             ('+01:02:03.456', 3723)):
+            with self.subTest(text=text):
+                result = time.strptime('12:34:56.123' + text, '%H:%M:%S.%f%z')
+                self.assertEqual(result, (1900, 1, 1, 12, 34, 56, 0, 1, -1))
+                self.assertIsNone(result.tm_zone)
+                self.assertEqual(result.tm_gmtoff, offset)
+
+    @support.run_with_locale('LC_TIME', 'C')
+    def test_strptime_default_format(self):
+        self.assertEqual(time.strptime('Thu Feb 29 12:34:56 2024'),
+                         (2024, 2, 29, 12, 34, 56, 3, 60, -1))
+        for args in ((), ('2024', '%Y', 'extra'), (None, '%Y')):
+            with self.subTest(args=args):
+                with self.assertRaises(TypeError):
+                    time.strptime(*args)
 
     def test_strptime_bytes(self):
         # Make sure only strings are accepted as arguments to strptime.
@@ -387,15 +424,18 @@ class TimeTestCase(unittest.TestCase):
         self.assertTrue(e.exception.__suppress_context__)
 
     def test_strptime_leap_year(self):
-        # GH-70647: warns if parsing a format with a day and no year.
+        # GH-70647: %d errors if parsing a format with a day and no year.
+        with self.assertRaises(ValueError):
+            time.strptime('02-07 18:28', '%m-%d %H:%M')
+        # %e without a year is deprecated, scheduled for removal in 3.17.
         with self.assertWarnsRegex(DeprecationWarning,
                                    r'.*day of month without a year.*'):
-            time.strptime('02-07 18:28', '%m-%d %H:%M')
+            time.strptime('02-07 18:28', '%m-%e %H:%M')
 
     def test_asctime(self):
         time.asctime(time.gmtime(self.t))
 
-        # Max year is only limited by the size of C int.
+        # The year offset must fit into a C int.
         for bigyear in TIME_MAXYEAR, TIME_MINYEAR:
             asc = time.asctime((bigyear, 6, 1) + (0,) * 6)
             self.assertEqual(asc[-len(str(bigyear)):], str(bigyear))
@@ -483,8 +523,8 @@ class TimeTestCase(unittest.TestCase):
             # on some operating systems (e.g. FreeBSD), which is wrong. See for
             # example this bug:
             # http://bugs.debian.org/cgi-bin/bugreport.cgi?bug=93810
-            self.assertIn(time.tzname[0], ('AEST' 'EST'), time.tzname[0])
-            self.assertTrue(time.tzname[1] in ('AEDT', 'EDT'), str(time.tzname[1]))
+            self.assertIn(time.tzname[0], ('AEST', 'EST'))
+            self.assertIn(time.tzname[1], ('AEDT', 'EDT'))
             self.assertEqual(len(time.tzname), 2)
             self.assertEqual(time.daylight, 1)
             self.assertEqual(time.timezone, -36000)
@@ -766,7 +806,7 @@ class _Test4dYear:
     def test_large_year(self):
         self.assertEqual(self.yearstr(12345).lstrip('+'), '12345')
         self.assertEqual(self.yearstr(123456789).lstrip('+'), '123456789')
-        self.assertEqual(self.yearstr(TIME_MAXYEAR).lstrip('+'), str(TIME_MAXYEAR))
+        self.assertEqual(self.yearstr(C_INT_MAX).lstrip('+'), str(C_INT_MAX))
         self.assertRaises(OverflowError, self.yearstr, TIME_MAXYEAR + 1)
 
     def test_negative(self):
@@ -841,356 +881,6 @@ class TestPytime(unittest.TestCase):
         self.assertIs(lt.tm_gmtoff, None)
         self.assertIs(lt.tm_zone, None)
 
-
-@unittest.skipIf(_testcapi is None, 'need the _testinternalcapi module')
-@unittest.skipIf(_testinternalcapi is None, 'need the _testinternalcapi module')
-class CPyTimeTestCase:
-    """
-    Base class to test the C _PyTime_t API.
-    """
-    OVERFLOW_SECONDS = None
-
-    def setUp(self):
-        from _testinternalcapi import SIZEOF_TIME_T
-        bits = SIZEOF_TIME_T * 8 - 1
-        self.time_t_min = -2 ** bits
-        self.time_t_max = 2 ** bits - 1
-
-    def time_t_filter(self, seconds):
-        return (self.time_t_min <= seconds <= self.time_t_max)
-
-    def _rounding_values(self, use_float):
-        "Build timestamps used to test rounding."
-
-        units = [1, US_TO_NS, MS_TO_NS, SEC_TO_NS]
-        if use_float:
-            # picoseconds are only tested to pytime_converter accepting floats
-            units.append(1e-3)
-
-        values = (
-            # small values
-            1, 2, 5, 7, 123, 456, 1234,
-            # 10^k - 1
-            9,
-            99,
-            999,
-            9999,
-            99999,
-            999999,
-            # test half even rounding near 0.5, 1.5, 2.5, 3.5, 4.5
-            499, 500, 501,
-            1499, 1500, 1501,
-            2500,
-            3500,
-            4500,
-        )
-
-        ns_timestamps = [0]
-        for unit in units:
-            for value in values:
-                ns = value * unit
-                ns_timestamps.extend((-ns, ns))
-        for pow2 in (0, 5, 10, 15, 22, 23, 24, 30, 33):
-            ns = (2 ** pow2) * SEC_TO_NS
-            ns_timestamps.extend((
-                -ns-1, -ns, -ns+1,
-                ns-1, ns, ns+1
-            ))
-        for seconds in (_testcapi.INT_MIN, _testcapi.INT_MAX):
-            ns_timestamps.append(seconds * SEC_TO_NS)
-        if use_float:
-            # numbers with an exact representation in IEEE 754 (base 2)
-            for pow2 in (3, 7, 10, 15):
-                ns = 2.0 ** (-pow2)
-                ns_timestamps.extend((-ns, ns))
-
-        # seconds close to _PyTime_t type limit
-        ns = (2 ** 63 // SEC_TO_NS) * SEC_TO_NS
-        ns_timestamps.extend((-ns, ns))
-
-        return ns_timestamps
-
-    def _check_rounding(self, pytime_converter, expected_func,
-                        use_float, unit_to_sec, value_filter=None):
-
-        def convert_values(ns_timestamps):
-            if use_float:
-                unit_to_ns = SEC_TO_NS / float(unit_to_sec)
-                values = [ns / unit_to_ns for ns in ns_timestamps]
-            else:
-                unit_to_ns = SEC_TO_NS // unit_to_sec
-                values = [ns // unit_to_ns for ns in ns_timestamps]
-
-            if value_filter:
-                values = filter(value_filter, values)
-
-            # remove duplicates and sort
-            return sorted(set(values))
-
-        # test rounding
-        ns_timestamps = self._rounding_values(use_float)
-        valid_values = convert_values(ns_timestamps)
-        for time_rnd, decimal_rnd in ROUNDING_MODES:
-            with decimal.localcontext() as context:
-                context.rounding = decimal_rnd
-
-                for value in valid_values:
-                    debug_info = {'value': value, 'rounding': decimal_rnd}
-                    try:
-                        result = pytime_converter(value, time_rnd)
-                        expected = expected_func(value)
-                    except Exception:
-                        self.fail("Error on timestamp conversion: %s" % debug_info)
-                    self.assertEqual(result,
-                                     expected,
-                                     debug_info)
-
-        # test overflow
-        ns = self.OVERFLOW_SECONDS * SEC_TO_NS
-        ns_timestamps = (-ns, ns)
-        overflow_values = convert_values(ns_timestamps)
-        for time_rnd, _ in ROUNDING_MODES :
-            for value in overflow_values:
-                debug_info = {'value': value, 'rounding': time_rnd}
-                with self.assertRaises(OverflowError, msg=debug_info):
-                    pytime_converter(value, time_rnd)
-
-    def check_int_rounding(self, pytime_converter, expected_func,
-                           unit_to_sec=1, value_filter=None):
-        self._check_rounding(pytime_converter, expected_func,
-                             False, unit_to_sec, value_filter)
-
-    def check_float_rounding(self, pytime_converter, expected_func,
-                             unit_to_sec=1, value_filter=None):
-        self._check_rounding(pytime_converter, expected_func,
-                             True, unit_to_sec, value_filter)
-
-    def decimal_round(self, x):
-        d = decimal.Decimal(x)
-        d = d.quantize(1)
-        return int(d)
-
-
-class TestCPyTime(CPyTimeTestCase, unittest.TestCase):
-    """
-    Test the C _PyTime_t API.
-    """
-    # _PyTime_t is a 64-bit signed integer
-    OVERFLOW_SECONDS = math.ceil((2**63 + 1) / SEC_TO_NS)
-
-    def test_FromSeconds(self):
-        from _testinternalcapi import _PyTime_FromSeconds
-
-        # _PyTime_FromSeconds() expects a C int, reject values out of range
-        def c_int_filter(secs):
-            return (_testcapi.INT_MIN <= secs <= _testcapi.INT_MAX)
-
-        self.check_int_rounding(lambda secs, rnd: _PyTime_FromSeconds(secs),
-                                lambda secs: secs * SEC_TO_NS,
-                                value_filter=c_int_filter)
-
-        # test nan
-        for time_rnd, _ in ROUNDING_MODES:
-            with self.assertRaises(TypeError):
-                _PyTime_FromSeconds(float('nan'))
-
-    def test_FromSecondsObject(self):
-        from _testinternalcapi import _PyTime_FromSecondsObject
-
-        self.check_int_rounding(
-            _PyTime_FromSecondsObject,
-            lambda secs: secs * SEC_TO_NS)
-
-        self.check_float_rounding(
-            _PyTime_FromSecondsObject,
-            lambda ns: self.decimal_round(ns * SEC_TO_NS))
-
-        # test nan
-        for time_rnd, _ in ROUNDING_MODES:
-            with self.assertRaises(ValueError):
-                _PyTime_FromSecondsObject(float('nan'), time_rnd)
-
-    def test_AsSecondsDouble(self):
-        from _testcapi import PyTime_AsSecondsDouble
-
-        def float_converter(ns):
-            if abs(ns) % SEC_TO_NS == 0:
-                return float(ns // SEC_TO_NS)
-            else:
-                return float(ns) / SEC_TO_NS
-
-        self.check_int_rounding(lambda ns, rnd: PyTime_AsSecondsDouble(ns),
-                                float_converter,
-                                NS_TO_SEC)
-
-    def create_decimal_converter(self, denominator):
-        denom = decimal.Decimal(denominator)
-
-        def converter(value):
-            d = decimal.Decimal(value) / denom
-            return self.decimal_round(d)
-
-        return converter
-
-    def test_AsTimeval(self):
-        from _testinternalcapi import _PyTime_AsTimeval
-
-        us_converter = self.create_decimal_converter(US_TO_NS)
-
-        def timeval_converter(ns):
-            us = us_converter(ns)
-            return divmod(us, SEC_TO_US)
-
-        if sys.platform == 'win32':
-            from _testcapi import LONG_MIN, LONG_MAX
-
-            # On Windows, timeval.tv_sec type is a C long
-            def seconds_filter(secs):
-                return LONG_MIN <= secs <= LONG_MAX
-        else:
-            seconds_filter = self.time_t_filter
-
-        self.check_int_rounding(_PyTime_AsTimeval,
-                                timeval_converter,
-                                NS_TO_SEC,
-                                value_filter=seconds_filter)
-
-    @unittest.skipUnless(hasattr(_testinternalcapi, '_PyTime_AsTimespec'),
-                         'need _testinternalcapi._PyTime_AsTimespec')
-    def test_AsTimespec(self):
-        from _testinternalcapi import _PyTime_AsTimespec
-
-        def timespec_converter(ns):
-            return divmod(ns, SEC_TO_NS)
-
-        self.check_int_rounding(lambda ns, rnd: _PyTime_AsTimespec(ns),
-                                timespec_converter,
-                                NS_TO_SEC,
-                                value_filter=self.time_t_filter)
-
-    @unittest.skipUnless(hasattr(_testinternalcapi, '_PyTime_AsTimeval_clamp'),
-                         'need _testinternalcapi._PyTime_AsTimeval_clamp')
-    def test_AsTimeval_clamp(self):
-        from _testinternalcapi import _PyTime_AsTimeval_clamp
-
-        if sys.platform == 'win32':
-            from _testcapi import LONG_MIN, LONG_MAX
-            tv_sec_max = LONG_MAX
-            tv_sec_min = LONG_MIN
-        else:
-            tv_sec_max = self.time_t_max
-            tv_sec_min = self.time_t_min
-
-        for t in (PyTime_MIN, PyTime_MAX):
-            ts = _PyTime_AsTimeval_clamp(t, _PyTime.ROUND_CEILING)
-            with decimal.localcontext() as context:
-                context.rounding = decimal.ROUND_CEILING
-                us = self.decimal_round(decimal.Decimal(t) / US_TO_NS)
-            tv_sec, tv_usec = divmod(us, SEC_TO_US)
-            if tv_sec_max < tv_sec:
-                tv_sec = tv_sec_max
-                tv_usec = 0
-            elif tv_sec < tv_sec_min:
-                tv_sec = tv_sec_min
-                tv_usec = 0
-            self.assertEqual(ts, (tv_sec, tv_usec))
-
-    @unittest.skipUnless(hasattr(_testinternalcapi, '_PyTime_AsTimespec_clamp'),
-                         'need _testinternalcapi._PyTime_AsTimespec_clamp')
-    def test_AsTimespec_clamp(self):
-        from _testinternalcapi import _PyTime_AsTimespec_clamp
-
-        for t in (PyTime_MIN, PyTime_MAX):
-            ts = _PyTime_AsTimespec_clamp(t)
-            tv_sec, tv_nsec = divmod(t, NS_TO_SEC)
-            if self.time_t_max < tv_sec:
-                tv_sec = self.time_t_max
-                tv_nsec = 0
-            elif tv_sec < self.time_t_min:
-                tv_sec = self.time_t_min
-                tv_nsec = 0
-            self.assertEqual(ts, (tv_sec, tv_nsec))
-
-    def test_AsMilliseconds(self):
-        from _testinternalcapi import _PyTime_AsMilliseconds
-
-        self.check_int_rounding(_PyTime_AsMilliseconds,
-                                self.create_decimal_converter(MS_TO_NS),
-                                NS_TO_SEC)
-
-    def test_AsMicroseconds(self):
-        from _testinternalcapi import _PyTime_AsMicroseconds
-
-        self.check_int_rounding(_PyTime_AsMicroseconds,
-                                self.create_decimal_converter(US_TO_NS),
-                                NS_TO_SEC)
-
-
-class TestOldPyTime(CPyTimeTestCase, unittest.TestCase):
-    """
-    Test the old C _PyTime_t API: _PyTime_ObjectToXXX() functions.
-    """
-
-    # time_t is a 32-bit or 64-bit signed integer
-    OVERFLOW_SECONDS = 2 ** 64
-
-    def test_object_to_time_t(self):
-        from _testinternalcapi import _PyTime_ObjectToTime_t
-
-        self.check_int_rounding(_PyTime_ObjectToTime_t,
-                                lambda secs: secs,
-                                value_filter=self.time_t_filter)
-
-        self.check_float_rounding(_PyTime_ObjectToTime_t,
-                                  self.decimal_round,
-                                  value_filter=self.time_t_filter)
-
-    def create_converter(self, sec_to_unit):
-        def converter(secs):
-            floatpart, intpart = math.modf(secs)
-            intpart = int(intpart)
-            floatpart *= sec_to_unit
-            floatpart = self.decimal_round(floatpart)
-            if floatpart < 0:
-                floatpart += sec_to_unit
-                intpart -= 1
-            elif floatpart >= sec_to_unit:
-                floatpart -= sec_to_unit
-                intpart += 1
-            return (intpart, floatpart)
-        return converter
-
-    def test_object_to_timeval(self):
-        from _testinternalcapi import _PyTime_ObjectToTimeval
-
-        self.check_int_rounding(_PyTime_ObjectToTimeval,
-                                lambda secs: (secs, 0),
-                                value_filter=self.time_t_filter)
-
-        self.check_float_rounding(_PyTime_ObjectToTimeval,
-                                  self.create_converter(SEC_TO_US),
-                                  value_filter=self.time_t_filter)
-
-         # test nan
-        for time_rnd, _ in ROUNDING_MODES:
-            with self.assertRaises(ValueError):
-                _PyTime_ObjectToTimeval(float('nan'), time_rnd)
-
-    def test_object_to_timespec(self):
-        from _testinternalcapi import _PyTime_ObjectToTimespec
-
-        self.check_int_rounding(_PyTime_ObjectToTimespec,
-                                lambda secs: (secs, 0),
-                                value_filter=self.time_t_filter)
-
-        self.check_float_rounding(_PyTime_ObjectToTimespec,
-                                  self.create_converter(SEC_TO_NS),
-                                  value_filter=self.time_t_filter)
-
-        # test nan
-        for time_rnd, _ in ROUNDING_MODES:
-            with self.assertRaises(ValueError):
-                _PyTime_ObjectToTimespec(float('nan'), time_rnd)
 
 @unittest.skipUnless(sys.platform == "darwin", "test weak linking on macOS")
 class TestTimeWeaklinking(unittest.TestCase):

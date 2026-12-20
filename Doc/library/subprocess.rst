@@ -59,10 +59,10 @@ underlying :class:`Popen` interface can be used directly.
    A *timeout* may be specified in seconds, it is internally passed on to
    :meth:`Popen.communicate`. If the timeout expires, the child process will be
    killed and waited for. The :exc:`TimeoutExpired` exception will be
-   re-raised after the child process has terminated. The initial process
-   creation itself cannot be interrupted on many platform APIs so you are not
-   guaranteed to see a timeout exception until at least after however long
-   process creation takes.
+   re-raised after the child process has terminated. On many platform APIs,
+   the initial creation of the process cannot be interrupted; therefore,
+   there is no guarantee that a timeout exception will be raised before the
+   process creation is completed, regardless of how long it takes.
 
    The *input* argument is passed to :meth:`Popen.communicate` and thus to the
    subprocess's stdin.  If used it must be a byte sequence, or a string if
@@ -88,6 +88,11 @@ underlying :class:`Popen` interface can be used directly.
    directly to :class:`Popen`. This mapping can be str to str on any platform
    or bytes to bytes on POSIX platforms much like :data:`os.environ` or
    :data:`os.environb`.
+   It should provide all variables needed by the program;
+   on Windows, many programs need
+   :envvar:`!SystemRoot` and :envvar:`!SystemDrive`.
+   To change only some variables, it is simpler to start
+   from a copy of :data:`os.environ`.
 
    Examples::
 
@@ -236,8 +241,8 @@ underlying :class:`Popen` interface can be used directly.
 
     .. attribute:: returncode
 
-        Exit status of the child process.  If the process exited due to a
-        signal, this will be the negative signal number.
+        Exit status of the child process, an integer.  If the process
+        exited due to a signal, this will be the negative signal number.
 
     .. attribute:: cmd
 
@@ -277,7 +282,11 @@ default values. The arguments that are most commonly needed are:
    and quoting of arguments (e.g. to permit spaces in file names). If passing
    a single string, either *shell* must be :const:`True` (see below) or else
    the string must simply name the program to be executed without specifying
-   any arguments.
+   any arguments (on POSIX).
+   If *shell* is :const:`True`, *args* should be a string.
+   On POSIX, if it is a sequence, only its first item is the command run by the shell,
+   and the other items become arguments of the shell itself
+   (see :class:`Popen` for details).
 
    *stdin*, *stdout* and *stderr* specify the executed program's standard input,
    standard output and standard error file handles, respectively.  Valid values
@@ -510,7 +519,10 @@ functions.
    standard output and standard error file handles, respectively.  Valid values
    are ``None``, :data:`PIPE`, :data:`DEVNULL`, an existing file descriptor (a
    positive integer), and an existing :term:`file object` with a valid file
-   descriptor.  With the default settings of ``None``, no redirection will
+   descriptor.
+   The child process uses only the file descriptor,
+   bypassing the buffering, encoding or compression of the file object.
+   With the default settings of ``None``, no redirection will
    occur.  :data:`PIPE` indicates that a new pipe to the child should be
    created.  :data:`DEVNULL` indicates that the special file :data:`os.devnull`
    will be used.  Additionally, *stderr* can be :data:`STDOUT`, which indicates
@@ -627,6 +639,12 @@ functions.
    the value in ``pw_uid`` will be used. If the value is an integer, it will
    be passed verbatim. (POSIX only)
 
+   .. note::
+
+      Specifying *user* will not drop existing supplementary group memberships!
+      The caller must also pass ``extra_groups=()`` to reduce the group membership
+      of the child process for security purposes.
+
    .. availability:: POSIX
    .. versionadded:: 3.9
 
@@ -641,14 +659,11 @@ functions.
    behavior of inheriting the current process' environment. This mapping can be
    str to str on any platform or bytes to bytes on POSIX platforms much like
    :data:`os.environ` or :data:`os.environb`.
-
-   .. note::
-
-      If specified, *env* must provide any variables required for the program to
-      execute.  On Windows, in order to run a `side-by-side assembly`_ the
-      specified *env* **must** include a valid ``%SystemRoot%``.
-
-   .. _side-by-side assembly: https://en.wikipedia.org/wiki/Side-by-Side_Assembly
+   It should provide all variables needed by the program;
+   on Windows, many programs need
+   :envvar:`!SystemRoot` and :envvar:`!SystemDrive`.
+   To change only some variables, it is simpler to start
+   from a copy of :data:`os.environ`.
 
    If *encoding* or *errors* are specified, or *text* is true, the file objects
    *stdin*, *stdout* and *stderr* are opened in text mode with the specified
@@ -816,6 +831,14 @@ Instances of the :class:`Popen` class have the following methods:
       Use the :mod:`asyncio` module for an asynchronous wait: see
       :class:`asyncio.create_subprocess_exec`.
 
+   .. note::
+
+      On POSIX, if the exit status of the child process
+      has already been collected by other code
+      (for example, by :func:`os.wait` or :func:`os.waitpid`,
+      or because :data:`~signal.SIGCHLD` is ignored),
+      it is lost and :attr:`~Popen.returncode` is set to ``0``.
+
    .. versionchanged:: 3.3
       *timeout* was added.
 
@@ -883,6 +906,10 @@ Instances of the :class:`Popen` class have the following methods:
       On Windows, SIGTERM is an alias for :meth:`terminate`. CTRL_C_EVENT and
       CTRL_BREAK_EVENT can be sent to processes started with a *creationflags*
       parameter which includes ``CREATE_NEW_PROCESS_GROUP``.
+      But a new process group ignores CTRL_C_EVENT,
+      unless the process re-enables it with the Win32 function
+      :c:func:`!SetConsoleCtrlHandler`,
+      so CTRL_BREAK_EVENT is more reliable.
 
 
 .. method:: Popen.terminate()
@@ -963,6 +990,11 @@ Reassigning them to new values is unsupported:
 
    A negative value ``-N`` indicates that the child was terminated by signal
    ``N`` (POSIX only).
+
+   When ``shell=True``, the return code reflects the exit status of the shell
+   itself (e.g. ``/bin/sh``), which may map signals to codes such as
+   ``128+N``. See the documentation of the shell (for example, the Bash
+   manual's Exit Status) for details.
 
 
 Windows Popen Helpers
@@ -1315,7 +1347,7 @@ calls these functions.
       ...     "ls non_existent_file; exit 0",
       ...     stderr=subprocess.STDOUT,
       ...     shell=True)
-      'ls: non_existent_file: No such file or directory\n'
+      b'ls: non_existent_file: No such file or directory\n'
 
    .. versionadded:: 3.1
 

@@ -11,7 +11,7 @@ from .runtests import WorkerRunTests, JsonFile, JsonFileType
 from .single import run_single_test
 from .utils import (
     StrPath, StrJSON, TestFilter,
-    get_temp_dir, get_work_dir, exit_timeout)
+    get_temp_dir, get_work_dir, exit_timeout, get_peak_memory_usage)
 
 
 USE_PROCESS_GROUP = (hasattr(os, "setsid") and hasattr(os, "killpg"))
@@ -110,6 +110,11 @@ def worker_process(worker_json: StrJSON) -> NoReturn:
                 "`test.cov` not found in sys.modules but coverage wanted"
             )
 
+    if runtests.peak_memory_usage:
+        peak = get_peak_memory_usage()
+        if peak:
+            result.peak_memory_usage = peak
+
     if json_file.file_type == JsonFileType.STDOUT:
         print()
         result.write_json_into(sys.stdout)
@@ -127,6 +132,9 @@ def main() -> NoReturn:
     worker_json = sys.argv[1]
 
     tmp_dir = get_temp_dir()
+    # get_temp_dir() can be different in the worker and the parent process.
+    # For example, if --tempdir option is used.
+    os.makedirs(tmp_dir, exist_ok=True)
     work_dir = get_work_dir(tmp_dir, worker=True)
 
     with exit_timeout():

@@ -28,12 +28,25 @@ if TYPE_CHECKING:
     from sphinx.application import Sphinx
     from sphinx.util.typing import ExtensionMetadata
 
-ROLE_TO_OBJECT_TYPE = {
-    "func": "function",
-    "macro": "macro",
-    "member": "member",
-    "type": "type",
-    "data": "var",
+ABI_KIND_TO_OBJECT_TYPES = {
+    "function": ["function"],
+    "member": ["member"],
+    "struct": ["type"],
+    "data": ["var"],
+    "const": ["macro"],
+    "typedef": ["type"],
+    # Some macros are documented as functions
+    "macro": ["macro", "function"],
+}
+
+ABI_KIND_TO_ROLE = {
+    'function': 'func',
+    "member": 'member',
+    'data': 'data',
+    'struct': 'type',
+    'macro': 'macro',
+    'const': 'macro',
+    'typedef': 'type',
 }
 
 
@@ -61,11 +74,11 @@ class ThreadSafetyEntry:
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class StableABIEntry:
-    # Role of the object.
-    # Source: Each [item_kind] in stable_abi.toml is mapped to a C Domain role.
-    role: str
+    # Kind of the object.
+    # Source: [<kind>.<name>] in stable_abi.toml.
+    kind: str
     # Name of the object.
-    # Source: [<item_kind>.*] in stable_abi.toml.
+    # Source: [<kind>.<name>] in stable_abi.toml.
     name: str
     # Version when the object was added to the stable ABI.
     # (Source: [<item_kind>.*.added] in stable_abi.toml.
@@ -76,6 +89,9 @@ class StableABIEntry:
     # Defines how much of the struct is exposed. Only relevant for structs.
     # Source: [<item_kind>.*.struct_abi_kind] in stable_abi.toml.
     struct_abi_kind: str
+    # The argument for Py_GetConstant() used to get the object.
+    # Source: inverse of [const.*.corresponding_object] in stable_abi.toml.
+    getconstant_id: str
 
 
 def read_refcount_data(refcount_filename: Path) -> dict[str, RefCountEntry]:
@@ -177,14 +193,28 @@ def add_annotations(app: Sphinx, doctree: nodes.document) -> None:
 
         # Stable ABI annotation.
         if record := stable_abi_data.get(name):
-            if ROLE_TO_OBJECT_TYPE[record.role] != objtype:
+            record_object_types = ABI_KIND_TO_OBJECT_TYPES[record.kind]
+            if objtype not in record_object_types:
                 msg = (
                     f"Object type mismatch in limited API annotation for {name}: "
-                    f"{ROLE_TO_OBJECT_TYPE[record.role]!r} != {objtype!r}"
+                    f"{objtype!r} not in {record_object_types!r}"
                 )
                 raise ValueError(msg)
-            annotation = _stable_abi_annotation(record)
-            node.insert(0, annotation)
+
+            # Skip the note if any ancestor has 'omit-stable-abi-notes'
+            # in a 'c_annotations' attribute.
+            ancestor = node
+            while ancestor:
+                if 'omit-stable-abi-notes' in ancestor.get(
+                    'c_annotations',
+                    [],
+                ):
+                    break
+                ancestor = ancestor.parent
+            else:
+                # no skip; add the annotation
+                annotation = _stable_abi_annotation(record)
+                node.insert(0, annotation)
 
         # Unstable API annotation.
         if name.startswith("PyUnstable"):
@@ -220,28 +250,7 @@ def _stable_abi_annotation(
     ... all of which can have "since version X.Y" appended.
     """
     stable_added = record.added
-    emph_node = nodes.emphasis('', '', classes=["stableabi"])
-    if is_corresponding_slot:
-        # See "Type slot annotations" in add_annotations
-        ref_node = addnodes.pending_xref(
-            "slot ID",
-            refdomain="c",
-            reftarget="PyType_Slot",
-            reftype="type",
-            refexplicit="True",
-        )
-        ref_node += nodes.Text(sphinx_gettext("slot ID"))
 
-        message = sphinx_gettext("The corresponding")
-        emph_node += nodes.Text(" " + message + " ")
-        emph_node += ref_node
-        emph_node += nodes.Text(" ")
-        emph_node += nodes.literal(record.name, record.name)
-        message = sphinx_gettext("is part of the")
-        emph_node += nodes.Text(" " + message + " ")
-    else:
-        message = sphinx_gettext("Part of the")
-        emph_node += nodes.Text(" " + message + " ")
     ref_node = addnodes.pending_xref(
         "Stable ABI",
         refdomain="std",
@@ -249,18 +258,53 @@ def _stable_abi_annotation(
         reftype="ref",
         refexplicit="False",
     )
-    struct_abi_kind = record.struct_abi_kind
-    if struct_abi_kind in {"opaque", "members"}:
-        ref_node += nodes.Text(sphinx_gettext("Limited API"))
+    ref_node += nodes.Text(sphinx_gettext("Stable ABI"))
+
+    emph_node = nodes.emphasis('', '', classes=["stableabi"])
+
+    if is_corresponding_slot:
+        # See CorrespondingTypeSlot below
+        id_ref_node = addnodes.pending_xref(
+            "slot ID",
+            refdomain="c",
+            reftarget="PyType_Slot",
+            reftype="type",
+            refexplicit="True",
+        )
+        id_ref_node += nodes.Text(sphinx_gettext("slot ID"))
+
+        message = sphinx_gettext("The corresponding")
+        emph_node += nodes.Text(" " + message + " ")
+        emph_node += id_ref_node
+        emph_node += nodes.Text(" ")
+        emph_node += nodes.literal(record.name, record.name)
+        message = sphinx_gettext("is part of the")
+    elif record.kind == "macro":
+        # Macros are not part of the ABI
+        message = sphinx_gettext(
+            "This macro is available when compiling for the"
+        )
     else:
-        ref_node += nodes.Text(sphinx_gettext("Stable ABI"))
+        message = sphinx_gettext("Part of the")
+    emph_node += nodes.Text(" " + message + " ")
+    ref_node = addnodes.pending_xref(
+        "Stable ABI",
+        refdomain="std",
+        reftarget="stable",
+        reftype="ref",
+        refexplicit="False",
+    )
+    ref_node += nodes.Text(sphinx_gettext("Stable ABI"))
     emph_node += ref_node
+    struct_abi_kind = record.struct_abi_kind
     if struct_abi_kind == "opaque":
         emph_node += nodes.Text(" " + sphinx_gettext("(as an opaque struct)"))
     elif struct_abi_kind == "full-abi":
         emph_node += nodes.Text(
             " " + sphinx_gettext("(including all members)")
         )
+    elif struct_abi_kind in {"members", "abi3t-opaque"}:
+        emph_node += nodes.Text(" " + sphinx_gettext("(see below)"))
     if record.ifdef_note:
         emph_node += nodes.Text(f" {record.ifdef_note}")
     if stable_added == "3.2":
@@ -271,11 +315,51 @@ def _stable_abi_annotation(
             " " + sphinx_gettext("since version %s") % stable_added
         )
     emph_node += nodes.Text(".")
-    if struct_abi_kind == "members":
-        msg = " " + sphinx_gettext(
-            "(Only some members are part of the stable ABI.)"
+
+    if record.getconstant_id:
+        # Add a note like:
+        #     When compiling for the Stable ABI 3.16 and above, defined as
+        #     Py_GetConstantBorrowed(Py_CONSTANT_xyz).
+        gcb_ref_node = addnodes.pending_xref(
+            "Py_GetConstantBorrowed",
+            refdomain="c",
+            reftarget="Py_GetConstantBorrowed",
+            reftype="type",
+            refexplicit="True",
         )
-        emph_node += nodes.Text(msg)
+        gcb_ref_node += nodes.literal(
+            "Py_GetConstantBorrowed",
+            "Py_GetConstantBorrowed",
+        )
+        macro_ref_node = addnodes.pending_xref(
+            record.getconstant_id,
+            refdomain="c",
+            reftarget=record.getconstant_id,
+            reftype="data",
+            refexplicit="True",
+        )
+        macro_ref_node += nodes.literal(
+            record.getconstant_id,
+            record.getconstant_id,
+        )
+
+        message = sphinx_gettext("When compiling for the Stable ABI")
+        emph_node += nodes.Text(" " + message + " ")
+        # Constants for objects that are part of Stable ABI were
+        # added in 3.16. For new ones, only the constant should be added to
+        # Limited API, so we hardcode 3.16 here.
+        # See Tools/stable_abi.py.
+        emph_node += nodes.Text("3.16")
+        message = sphinx_gettext("and above, defined as a macro that calls")
+        emph_node += nodes.Text(" " + message + " ")
+        lit_node = nodes.literal("", "")
+        lit_node += gcb_ref_node
+        lit_node += nodes.Text("(")
+        lit_node += macro_ref_node
+        lit_node += nodes.Text(")")
+        emph_node += lit_node
+        emph_node += nodes.Text(".")
+
     return emph_node
 
 
@@ -308,27 +392,27 @@ def _unstable_api_annotation() -> nodes.admonition:
 def _threadsafety_annotation(level: str) -> nodes.emphasis:
     match level:
         case "incompatible":
-            display = sphinx_gettext("Not safe to call from multiple threads.")
+            display = sphinx_gettext("Not safe to call from multiple threads")
             reftarget = "threadsafety-level-incompatible"
         case "compatible":
             display = sphinx_gettext(
                 "Safe to call from multiple threads"
-                " with external synchronization only."
+                " with external synchronization only"
             )
             reftarget = "threadsafety-level-compatible"
         case "distinct":
             display = sphinx_gettext(
                 "Safe to call without external synchronization"
-                " on distinct objects."
+                " on distinct objects"
             )
             reftarget = "threadsafety-level-distinct"
         case "shared":
             display = sphinx_gettext(
-                "Safe for concurrent use on the same object."
+                "Safe for concurrent use on the same object"
             )
             reftarget = "threadsafety-level-shared"
         case "atomic":
-            display = sphinx_gettext("Atomic.")
+            display = sphinx_gettext("Atomic")
             reftarget = "threadsafety-level-atomic"
         case _:
             raise AssertionError(f"Unknown thread safety level {level!r}")
@@ -340,9 +424,11 @@ def _threadsafety_annotation(level: str) -> nodes.emphasis:
         reftype="ref",
         refexplicit="True",
     )
-    prefix = sphinx_gettext("Thread safety:") + " "
+    prefix = " " + sphinx_gettext("Thread safety:") + " "
     classes = ["threadsafety", f"threadsafety-{level}"]
-    return nodes.emphasis("", prefix, ref_node, classes=classes)
+    return nodes.emphasis(
+        "", prefix, ref_node, nodes.Text("."), classes=classes
+    )
 
 
 def _return_value_annotation(result_refs: int | None) -> nodes.emphasis:
@@ -363,14 +449,42 @@ class LimitedAPIList(SphinxDirective):
     has_content = False
     required_arguments = 0
     optional_arguments = 0
-    final_argument_whitespace = True
+    final_argument_whitespace = False
 
     def run(self) -> list[nodes.Node]:
         state = self.env.domaindata["c_annotations"]
         content = [
-            f"* :c:{record.role}:`{record.name}`"
+            f"* :c:{ABI_KIND_TO_ROLE[record.kind]}:`{record.name}`"
             for record in state["stable_abi_data"].values()
         ]
+        node = nodes.Element()
+        node.document = self.state.document
+        self.state.nested_parse(StringList(content), 0, node)
+        return node.children
+
+
+class VersionHexCheatsheet(SphinxDirective):
+    """Show results of Py_PACK_VERSION(3, x) for a few relevant Python versions
+
+    This is useful for defining version before Python.h is included.
+    It should auto-update with the version being documented, so it must be an
+    extension.
+    """
+
+    has_content = False
+    required_arguments = 0
+    optional_arguments = 0
+    final_argument_whitespace = True
+
+    def run(self) -> list[nodes.Node]:
+        content = [
+            ".. code-block:: c",
+            "",
+        ]
+        current_minor = int(self.config.version.removeprefix('3.'))
+        for minor in range(current_minor - 5, current_minor + 1):
+            value = (3 << 24) | (minor << 16)
+            content.append(f'    {value:#x}  /* Py_PACK_VERSION(3,{minor}) */')
         node = nodes.paragraph()
         self.state.nested_parse(StringList(content), 0, node)
         return [node]
@@ -421,6 +535,43 @@ class CorrespondingTypeSlot(SphinxDirective):
         return [node]
 
 
+class StableABINote(SphinxDirective):
+    """A manual Stable ABI note
+
+    Normally, notes are auto-generated.
+    This directive allows adding a similarly styled note manually.
+    Pair with omit-stable-abi-notes to override the automatic generation.
+    """
+
+    has_content = True
+
+    def run(self) -> list[nodes.Node]:
+        self.assert_has_content()
+        nodes = self.parse_content_to_nodes()
+        for node in nodes:
+            node.setdefault("classes", []).append('stableabi')
+        return nodes
+
+
+class OmitStableABINotes(SphinxDirective):
+    """A block where automatic Stable ABI notes are not generated
+
+    Normally used for dense lists/tables of definitions, where individual notes
+    are omitted and the whole block has a common manual note.
+    """
+
+    has_content = True
+
+    def run(self) -> list[nodes.Node]:
+        self.assert_has_content()
+        nodes = self.parse_content_to_nodes()
+        for node in nodes:
+            node.setdefault("c_annotations", []).append(
+                'omit-stable-abi-notes',
+            )
+        return nodes
+
+
 def init_annotations(app: Sphinx) -> None:
     # Using domaindata is a bit hack-ish,
     # but allows storing state without a global variable or closure.
@@ -441,7 +592,10 @@ def setup(app: Sphinx) -> ExtensionMetadata:
     app.add_config_value("stable_abi_file", "", "env", types={str})
     app.add_config_value("threadsafety_file", "", "env", types={str})
     app.add_directive("limited-api-list", LimitedAPIList)
+    app.add_directive("version-hex-cheatsheet", VersionHexCheatsheet)
     app.add_directive("corresponding-type-slot", CorrespondingTypeSlot)
+    app.add_directive("omit-stable-abi-notes", OmitStableABINotes)
+    app.add_directive("stable-abi-note", StableABINote)
     app.connect("builder-inited", init_annotations)
     app.connect("doctree-read", add_annotations)
 

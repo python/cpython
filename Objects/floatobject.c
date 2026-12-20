@@ -5,6 +5,7 @@
 
 #include "Python.h"
 #include "pycore_abstract.h"      // _PyNumber_Index()
+#include "pycore_bitutils.h"      // _Py_bswap16()
 #include "pycore_dtoa.h"          // _Py_dg_dtoa()
 #include "pycore_floatobject.h"   // _PyFloat_FormatAdvancedWriter()
 #include "pycore_freelist.h"      // _Py_FREELIST_FREE(), _Py_FREELIST_POP()
@@ -16,6 +17,7 @@
 #include "pycore_pystate.h"       // _PyInterpreterState_GET()
 #include "pycore_stackref.h"      // PyStackRef_AsPyObjectBorrow()
 #include "pycore_structseq.h"     // _PyStructSequence_FiniBuiltin()
+#include "pycore_tuple.h"         // _PyTuple_FromPair
 
 #include <float.h>                // DBL_MAX
 #include <stdlib.h>               // strtol()
@@ -256,6 +258,11 @@ PyFloat_AsDouble(PyObject *op)
 
     if (PyFloat_Check(op)) {
         return PyFloat_AS_DOUBLE(op);
+    }
+
+    // int subclass can override __float__() method
+    if (PyLong_CheckExact(op)) {
+        return PyLong_AsDouble(op);
     }
 
     nb = Py_TYPE(op)->tp_as_number;
@@ -940,11 +947,16 @@ double_round(double x, int ndigits) {
     _Py_SET_53BIT_PRECISION_START;
     rounded = _Py_dg_strtod(mybuf, NULL);
     _Py_SET_53BIT_PRECISION_END;
-    if (errno == ERANGE && fabs(rounded) >= 1.)
+    if (errno == ENOMEM) {
+        PyErr_NoMemory();
+    }
+    else if (errno == ERANGE && fabs(rounded) >= 1.) {
         PyErr_SetString(PyExc_OverflowError,
                         "rounded value too large to represent");
-    else
+    }
+    else {
         result = PyFloat_FromDouble(rounded);
+    }
 
     /* done computing value;  now clean up */
     if (mybuf != shortbuf)
@@ -1539,8 +1551,9 @@ float_as_integer_ratio_impl(PyObject *self)
         if (denominator == NULL)
             goto error;
     }
+    Py_DECREF(py_exponent);
 
-    result_pair = PyTuple_Pack(2, numerator, denominator);
+    return _PyTuple_FromPairSteal(numerator, denominator);
 
 error:
     Py_XDECREF(py_exponent);
@@ -1553,6 +1566,7 @@ static PyObject *
 float_subtype_new(PyTypeObject *type, PyObject *x);
 
 /*[clinic input]
+@vectorcall
 @classmethod
 float.__new__ as float_new
     x: object(c_default="NULL") = 0
@@ -1563,7 +1577,7 @@ Convert a string or number to a floating-point number, if possible.
 
 static PyObject *
 float_new_impl(PyTypeObject *type, PyObject *x)
-/*[clinic end generated code: output=ccf1e8dc460ba6ba input=55909f888aa0c8a6]*/
+/*[clinic end generated code: output=ccf1e8dc460ba6ba input=39b40d663c372a91]*/
 {
     if (type != &PyFloat_Type) {
         if (x == NULL) {
@@ -1605,23 +1619,6 @@ float_subtype_new(PyTypeObject *type, PyObject *x)
     ((PyFloatObject *)newobj)->ob_fval = ((PyFloatObject *)tmp)->ob_fval;
     Py_DECREF(tmp);
     return newobj;
-}
-
-static PyObject *
-float_vectorcall(PyObject *type, PyObject *const *args,
-                 size_t nargsf, PyObject *kwnames)
-{
-    if (!_PyArg_NoKwnames("float", kwnames)) {
-        return NULL;
-    }
-
-    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
-    if (!_PyArg_CheckPositional("float", nargs, 0, 1)) {
-        return NULL;
-    }
-
-    PyObject *x = nargs >= 1 ? args[0] : NULL;
-    return float_new_impl(_PyType_CAST(type), x);
 }
 
 
@@ -1668,7 +1665,6 @@ float___getnewargs___impl(PyObject *self)
 
 
 /*[clinic input]
-@permit_long_docstring_body
 @classmethod
 float.__getformat__
 
@@ -1681,13 +1677,13 @@ You probably don't want to use this function.
 It exists mainly to be used in Python's test suite.
 
 This function returns whichever of 'IEEE, big-endian' or 'IEEE,
-little-endian' best describes the format of floating-point numbers used by the
-C type named by typestr.
+little-endian' best describes the format of floating-point numbers
+used by the C type named by typestr.
 [clinic start generated code]*/
 
 static PyObject *
 float___getformat___impl(PyTypeObject *type, const char *typestr)
-/*[clinic end generated code: output=2bfb987228cc9628 input=0ae1ba35d192f704]*/
+/*[clinic end generated code: output=2bfb987228cc9628 input=eb1cf45e9bddab72]*/
 {
     if (strcmp(typestr, "double") != 0 && strcmp(typestr, "float") != 0) {
         PyErr_SetString(PyExc_ValueError,
@@ -1893,12 +1889,43 @@ _PyFloat_DebugMallocStats(FILE *out)
 int
 PyFloat_Pack2(double x, char *data, int le)
 {
-    unsigned char *p = (unsigned char *)data;
+#if _Py_HAVE_FLOAT16
+    /* Conversion can change NaNs type or alter payload.  Here we
+       just fallback to the generic code, instead of providing
+       workarounds as for single/double precision. */
+    if (!isnan(x)) {
+        _Float16 y = (_Float16)x;
+
+        if (isinf(y) && !isinf(x)) {
+            goto Overflow;
+        }
+
+        if ((_PY_FLOAT_LITTLE_ENDIAN && !le) || (_PY_FLOAT_BIG_ENDIAN && le)) {
+#if defined(__s390x__) && defined(__GNUC__)
+            // gh-158567: Workaround GCC crash on s390x.
+            // Avoid __builtin_bswap16() with _Float16.
+            // https://bugzilla.redhat.com/show_bug.cgi?id=2544649
+            char buffer[2];
+            memcpy(buffer, &y, 2);
+            data[0] = buffer[1];
+            data[1] = buffer[0];
+#else
+            uint16_t word;
+            memcpy(&word, &y, 2);
+            word = _Py_bswap16(word);
+            memcpy(data, &word, 2);
+#endif
+        }
+        else {
+            memcpy(data, &y, sizeof(_Float16));
+        }
+        return 0;
+    }
+#endif
     unsigned char sign;
     int e;
     double f;
-    unsigned short bits;
-    int incr = 1;
+    uint16_t bits;
 
     if (x == 0.0) {
         sign = (copysign(1.0, x) == -1.0);
@@ -1978,18 +2005,10 @@ PyFloat_Pack2(double x, char *data, int le)
     bits |= (e << 10) | (sign << 15);
 
     /* Write out result. */
-    if (le) {
-        p += 1;
-        incr = -1;
+    if ((_PY_FLOAT_LITTLE_ENDIAN && !le) || (_PY_FLOAT_BIG_ENDIAN && le)) {
+        bits = _Py_bswap16(bits);
     }
-
-    /* First byte */
-    *p = (unsigned char)((bits >> 8) & 0xFF);
-    p += incr;
-
-    /* Second byte */
-    *p = (unsigned char)(bits & 0xFF);
-
+    memcpy(data, &bits, 2);
     return 0;
 
   Overflow:
@@ -2001,10 +2020,7 @@ PyFloat_Pack2(double x, char *data, int le)
 int
 PyFloat_Pack4(double x, char *data, int le)
 {
-    unsigned char *p = (unsigned char *)data;
     float y = (float)x;
-    int i, incr = 1;
-
     if (isinf(y) && !isinf(x)) {
         PyErr_SetString(PyExc_OverflowError,
                         "float too large to pack with f format");
@@ -2028,8 +2044,8 @@ PyFloat_Pack4(double x, char *data, int le)
         }
 #else
         uint32_t u32;
-
         memcpy(&u32, &y, 4);
+
         /* Workaround RISC-V: "If a NaN value is converted to a
          * different floating-point type, the result is the
          * canonical NaN of the new type".  The canonical NaN here
@@ -2049,17 +2065,14 @@ PyFloat_Pack4(double x, char *data, int le)
 #endif
     }
 
-    unsigned char s[sizeof(float)];
-    memcpy(s, &y, sizeof(float));
-
     if ((_PY_FLOAT_LITTLE_ENDIAN && !le) || (_PY_FLOAT_BIG_ENDIAN && le)) {
-        p += 3;
-        incr = -1;
+        uint32_t word;
+        memcpy(&word, &y, 4);
+        word = _Py_bswap32(word);
+        memcpy(data, &word, 4);
     }
-
-    for (i = 0; i < 4; i++) {
-        *p = s[i];
-        p += incr;
+    else {
+        memcpy(data, &y, sizeof(float));
     }
     return 0;
 }
@@ -2067,20 +2080,14 @@ PyFloat_Pack4(double x, char *data, int le)
 int
 PyFloat_Pack8(double x, char *data, int le)
 {
-    unsigned char *p = (unsigned char *)data;
-    unsigned char as_bytes[8];
-    memcpy(as_bytes, &x, 8);
-    const unsigned char *s = as_bytes;
-    int i, incr = 1;
-
     if ((_PY_FLOAT_LITTLE_ENDIAN && !le) || (_PY_FLOAT_BIG_ENDIAN && le)) {
-        p += 7;
-        incr = -1;
+        uint64_t word;
+        memcpy(&word, &x, 8);
+        word = _Py_bswap64(word);
+        memcpy(data, &word, 8);
     }
-
-    for (i = 0; i < 8; i++) {
-        *p = *s++;
-        p += incr;
+    else {
+        memcpy(data, &x, 8);
     }
     return 0;
 }
@@ -2089,6 +2096,23 @@ double
 PyFloat_Unpack2(const char *data, int le)
 {
     unsigned char *p = (unsigned char *)data;
+#if _Py_HAVE_FLOAT16
+    _Float16 x16;
+
+    if ((_PY_FLOAT_LITTLE_ENDIAN && !le) || (_PY_FLOAT_BIG_ENDIAN && le)) {
+        uint16_t word;
+        memcpy(&word, data, 2);
+        word = _Py_bswap16(word);
+        memcpy(&x16, &word, 2);
+    }
+    else {
+        memcpy(&x16, p, 2);
+    }
+    if (!isnan(x16)) {
+        return x16;
+    }
+    /* Fallback to the generic code for NaNs, see PyFloat_Pack2(). */
+#endif
     unsigned char sign;
     int e;
     unsigned int f;
@@ -2144,21 +2168,16 @@ PyFloat_Unpack2(const char *data, int le)
 double
 PyFloat_Unpack4(const char *data, int le)
 {
-    unsigned char *p = (unsigned char *)data;
     float x;
 
     if ((_PY_FLOAT_LITTLE_ENDIAN && !le) || (_PY_FLOAT_BIG_ENDIAN && le)) {
-        char buf[4];
-        char *d = &buf[3];
-        int i;
-
-        for (i = 0; i < 4; i++) {
-            *d-- = *p++;
-        }
-        memcpy(&x, buf, 4);
+        uint32_t word;
+        memcpy(&word, data, 4);
+        word = _Py_bswap32(word);
+        memcpy(&x, &word, 4);
     }
     else {
-        memcpy(&x, p, 4);
+        memcpy(&x, data, 4);
     }
 
     /* return sNaN double if x was sNaN float */
@@ -2202,22 +2221,16 @@ PyFloat_Unpack4(const char *data, int le)
 double
 PyFloat_Unpack8(const char *data, int le)
 {
-    unsigned char *p = (unsigned char *)data;
     double x;
 
     if ((_PY_FLOAT_LITTLE_ENDIAN && !le) || (_PY_FLOAT_BIG_ENDIAN && le)) {
-        char buf[8];
-        char *d = &buf[7];
-        int i;
-
-        for (i = 0; i < 8; i++) {
-            *d-- = *p++;
-        }
-        memcpy(&x, buf, 8);
+        uint64_t word;
+        memcpy(&word, data, 8);
+        word = _Py_bswap64(word);
+        memcpy(&x, &word, 8);
     }
     else {
-        memcpy(&x, p, 8);
+        memcpy(&x, data, 8);
     }
-
     return x;
 }
