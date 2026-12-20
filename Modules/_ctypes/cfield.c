@@ -760,15 +760,15 @@ d_get(void *ptr, Py_ssize_t size)
     return PyFloat_FromDouble(val);
 }
 
-static int
-pack_float(double x, char *ptr, int le)
+static void
+pack_float4(double x, char *ptr, int le)
 {
-    /* Keep ctypes' silent overflow to infinity (gh-156865), but avoid
-       losing a NaN's sign and payload in the cast on RISC-V. */
+    /* Don't trigger overflows in PyFloat_Pack4(), but avoid
+       losing a NaN's sign and payload. */
     if (!isnan(x)) {
         x = (float)x;
     }
-    return PyFloat_Pack4(x, ptr, le);
+    PyFloat_Pack4(x, ptr, le);
 }
 
 #if defined(_Py_FFI_SUPPORT_C_COMPLEX)
@@ -852,20 +852,9 @@ Zf_set_impl(char *ptr, PyObject *value, Py_ssize_t size, int le)
     if (c.real == -1 && PyErr_Occurred()) {
         return NULL;
     }
-    if (pack_float(c.real, ptr, le)
-        || pack_float(c.imag, ptr + sizeof(float), le))
-    {
-        return NULL;
-    }
+    pack_float4(c.real, ptr, le);
+    pack_float4(c.imag, ptr + sizeof(float), le);
     _RET(value);
-}
-
-static PyObject *
-Zf_get_impl(const char *ptr, Py_ssize_t size, int le)
-{
-    assert(NUM_BITS(size) || (size == 2*sizeof(float)));
-    return PyComplex_FromDoubles(PyFloat_Unpack4(ptr, le),
-                                 PyFloat_Unpack4(ptr + sizeof(float), le));
 }
 
 static PyObject *
@@ -877,19 +866,31 @@ Zf_set(void *ptr, PyObject *value, Py_ssize_t size)
 static PyObject *
 Zf_get(void *ptr, Py_ssize_t size)
 {
-    return Zf_get_impl(ptr, size, PY_LITTLE_ENDIAN);
+    assert(NUM_BITS(size) || (size == 2*sizeof(float)));
+    const char *p = ptr;
+    double real = PyFloat_Unpack4(p, PY_LITTLE_ENDIAN);
+    double imag = PyFloat_Unpack4(p + sizeof(float), PY_LITTLE_ENDIAN);
+
+    return PyComplex_FromDoubles(real, imag);
 }
 
 static PyObject *
 Zf_set_sw(void *ptr, PyObject *value, Py_ssize_t size)
 {
-    return Zf_set_impl(ptr, value, size, !PY_LITTLE_ENDIAN);
+    return Zf_set_impl(ptr, value, size, PY_BIG_ENDIAN);
 }
 
 static PyObject *
 Zf_get_sw(void *ptr, Py_ssize_t size)
 {
-    return Zf_get_impl(ptr, size, !PY_LITTLE_ENDIAN);
+    assert(NUM_BITS(size) || (size == 2*sizeof(float)));
+#ifdef WORDS_BIGENDIAN
+    return PyComplex_FromDoubles(PyFloat_Unpack4(ptr, 1),
+                                 PyFloat_Unpack4(ptr + sizeof(float), 1));
+#else
+    return PyComplex_FromDoubles(PyFloat_Unpack4(ptr, 0),
+                                 PyFloat_Unpack4(ptr + sizeof(float), 0));
+#endif
 }
 
 /* Zg: long double complex */
@@ -960,9 +961,7 @@ f_set_impl(char *ptr, PyObject *value, Py_ssize_t size, int le)
     if (x == -1 && PyErr_Occurred()) {
         return NULL;
     }
-    if (pack_float(x, ptr, le)) {
-        return NULL;
-    }
+    pack_float4(x, ptr, le);
     _RET(value);
 }
 
@@ -982,14 +981,18 @@ f_get(void *ptr, Py_ssize_t size)
 static PyObject *
 f_set_sw(void *ptr, PyObject *value, Py_ssize_t size)
 {
-    return f_set_impl(ptr, value, size, !PY_LITTLE_ENDIAN);
+    return f_set_impl(ptr, value, size, PY_BIG_ENDIAN);
 }
 
 static PyObject *
 f_get_sw(void *ptr, Py_ssize_t size)
 {
     assert(NUM_BITS(size) || (size == sizeof(float)));
-    return PyFloat_FromDouble(PyFloat_Unpack4(ptr, !PY_LITTLE_ENDIAN));
+#ifdef WORDS_BIGENDIAN
+    return PyFloat_FromDouble(PyFloat_Unpack4(ptr, 1));
+#else
+    return PyFloat_FromDouble(PyFloat_Unpack4(ptr, 0));
+#endif
 }
 
 /* O: Python object */
