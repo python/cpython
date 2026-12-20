@@ -1465,6 +1465,23 @@ class Utf7ImapTest(unittest.TestCase):
         with self.assertRaises(UnicodeEncodeError):
             '\ud800'.encode('utf-7-imap')
 
+    def test_error_positions_lone_surrogate(self):
+        # A lone surrogate is rejected by the internal UTF-16-BE conversion,
+        # but the error has to describe the input of this codec, not the
+        # intermediate buffer that conversion was applied to.
+        with self.assertRaises(UnicodeDecodeError) as cm:
+            b'a&2AA-'.decode('utf-7-imap')
+        exc = cm.exception
+        self.assertEqual(exc.encoding, 'utf-7-imap')
+        self.assertEqual(exc.object, b'a&2AA-')
+        self.assertEqual((exc.start, exc.end), (1, 6))
+        with self.assertRaises(UnicodeEncodeError) as cm:
+            'abc\ud800'.encode('utf-7-imap')
+        exc = cm.exception
+        self.assertEqual(exc.encoding, 'utf-7-imap')
+        self.assertEqual(exc.object, 'abc\ud800')
+        self.assertEqual((exc.start, exc.end), (3, 4))
+
     def test_only_strict_errors(self):
         with self.assertRaises(UnicodeError):
             'x'.encode('utf-7-imap', 'replace')
