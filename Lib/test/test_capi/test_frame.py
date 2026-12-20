@@ -33,6 +33,16 @@ class FrameTest(unittest.TestCase):
         with self.assertRaises(TypeError):
             _testcapi.frame_getvar(current_frame, 123)
 
+    def test_getvar_cleared_free_variable(self):
+        x = 1
+        frame = (x for _ in ()).gi_frame
+        frame.clear()
+        with self.assertRaises(NameError):
+            _testcapi.frame_getvar(frame, 'x')
+        frame.f_locals['x'] = 2
+        self.assertEqual(_testcapi.frame_getvar(frame, 'x'), 2)
+        self.assertEqual(x, 1)
+
     def getgenframe(self):
         yield sys._getframe()
 

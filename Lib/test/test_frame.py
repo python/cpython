@@ -821,8 +821,12 @@ class TestFrameLocals(unittest.TestCase):
         g.close()
         frame.clear()
         self.assertNotIn('c', proxy)
-        proxy['c'] = 2
-        self.assertEqual(proxy['c'], 2)
+        proxy['c'] = [2]
+        self.assertEqual(proxy['c'], [2])
+        proxy['c'] = [3]
+        self.assertEqual(proxy['c'], [3])
+        frame.clear()
+        self.assertNotIn('c', proxy)
 
 
 class FrameLocalsProxyMappingTests(mapping_tests.TestHashMappingProtocol):
