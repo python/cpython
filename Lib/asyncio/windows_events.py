@@ -9,7 +9,6 @@ import _overlapped
 import _winapi
 import dataclasses
 import errno
-import functools
 import math
 import msvcrt
 import selectors
@@ -1029,8 +1028,11 @@ class IocpProactor:
         def finish_afd_poll(trans, key, ov):
             return ov.getresult()
 
+        def afd_poll_done(fut):
+            self._afd_poll_done(group, fut)
+
         fut = self._register(ov, obj, finish_afd_poll)
-        fut.add_done_callback(functools.partial(self._afd_poll_done, group))
+        fut.add_done_callback(afd_poll_done)
         return fut
 
     def _afd_poll_done(self, group, fut):
