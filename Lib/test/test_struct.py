@@ -922,8 +922,8 @@ class StructTest(ComplexesAreIdenticalMixin, unittest.TestCase):
         for order in ["", ">", "<"]:
             data = struct.pack(order + "II", data_le >> 32,
                                data_le & 0xffff_ffff)
-            nan_value, = struct.unpack(order + "Zf", data)
-            self.assertEqual('0x' + struct.pack(">Zf", nan_value).hex(),
+            nan_value, = struct.unpack(order + "F", data)
+            self.assertEqual('0x' + struct.pack(">F", nan_value).hex(),
                              hex(data_le))
 
 
