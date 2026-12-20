@@ -512,7 +512,7 @@ Disallow: /yet/one/path?name=value&more
 
 
 class URLFragmentTest(BaseRobotTest, unittest.TestCase):
-    robots_txt = """\\
+    robots_txt = """\
 User-agent: *
 Disallow: /*private
 """
