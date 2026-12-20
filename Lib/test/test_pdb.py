@@ -1872,7 +1872,7 @@ def test_pdb_invalid_arg():
           Usage: a(rgs)
     (Pdb) ll 4
     *** Invalid argument: 4
-          Usage: ll | longlist
+          Usage: longlist | ll
     (Pdb) step 1
     *** Invalid argument: 1
           Usage: s(tep)

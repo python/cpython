@@ -4,7 +4,7 @@
 #include "pycore_long.h"
 
 #ifdef HAVE_PTHREAD_NP_H
-#  include <pthread_np.h>         // pthread_attr_get_np()
+#  include <pthread_np.h>         // pthread_attr_get_np(), pthread_stackseg_np()
 #endif
 
 
@@ -101,6 +101,15 @@ hardware_stack_limits(uintptr_t *base, uintptr_t *top, uintptr_t sp)
     *top = (uintptr_t)stack_addr;
     *base = ((uintptr_t)stack_addr) - stack_size;
 #else
+#  ifdef __OpenBSD__
+    stack_t ss;
+    if (pthread_stackseg_np(pthread_self(), &ss) == 0) {
+        // ss_sp is the top of the stack
+        *top = (uintptr_t)ss.ss_sp;
+        *base = (uintptr_t)ss.ss_sp - ss.ss_size;
+        return;
+    }
+#  endif
 #  if (defined(HAVE_PTHREAD_GETATTR_NP) || defined(_Py_HAVE_PTHREAD_ATTR_GET_NP)) \
         && !defined(_AIX) && !defined(__NetBSD__)
     size_t stack_size, guard_size;
@@ -1784,6 +1793,7 @@ initialize_locals(PyThreadState *tstate, PyFunctionObject *func,
     PyObject *kwdict;
     Py_ssize_t i;
     PyObject *first_argument = NULL;
+    PyObject *kwdefaults = NULL;
     if (co->co_flags & CO_VARKEYWORDS) {
         kwdict = PyDict_New();
         if (kwdict == NULL) {
@@ -1951,7 +1961,8 @@ initialize_locals(PyThreadState *tstate, PyFunctionObject *func,
     /* Check the number of positional arguments */
     if ((argcount > co->co_argcount) && !(co->co_flags & CO_VARARGS)) {
         int missing_self_hint = suggest_missing_self(func, co, first_argument, argcount);
-        too_many_positional(tstate, co, argcount, func->func_defaults, localsplus,
+        PyObject *defaults = PyFunction_GET_DEFAULTS(func);
+        too_many_positional(tstate, co, argcount, defaults, localsplus,
                             FT_ATOMIC_LOAD_PTR_ACQUIRE(func->func_qualname),
                             missing_self_hint);
         goto fail_post_args;
@@ -1959,7 +1970,8 @@ initialize_locals(PyThreadState *tstate, PyFunctionObject *func,
 
     /* Add missing positional arguments (copy default values from defs) */
     if (argcount < co->co_argcount) {
-        Py_ssize_t defcount = func->func_defaults == NULL ? 0 : PyTuple_GET_SIZE(func->func_defaults);
+        PyObject *defaults = PyFunction_GET_DEFAULTS(func);
+        Py_ssize_t defcount = defaults == NULL ? 0 : PyTuple_GET_SIZE(defaults);
         Py_ssize_t m = co->co_argcount - defcount;
         Py_ssize_t missing = 0;
         for (i = argcount; i < m; i++) {
@@ -1977,7 +1989,7 @@ initialize_locals(PyThreadState *tstate, PyFunctionObject *func,
         else
             i = 0;
         if (defcount) {
-            PyObject **defs = &PyTuple_GET_ITEM(func->func_defaults, 0);
+            PyObject **defs = &PyTuple_GET_ITEM(defaults, 0);
             for (; i < defcount; i++) {
                 if (PyStackRef_AsPyObjectBorrow(localsplus[m+i]) == NULL) {
                     PyObject *def = defs[i];
@@ -1990,13 +2002,14 @@ initialize_locals(PyThreadState *tstate, PyFunctionObject *func,
     /* Add missing keyword arguments (copy default values from kwdefs) */
     if (co->co_kwonlyargcount > 0) {
         Py_ssize_t missing = 0;
+        kwdefaults = Py_XNewRef(PyFunction_GET_KW_DEFAULTS(func));
         for (i = co->co_argcount; i < total_args; i++) {
             if (PyStackRef_AsPyObjectBorrow(localsplus[i]) != NULL)
                 continue;
             PyObject *varname = PyTuple_GET_ITEM(co->co_localsplusnames, i);
-            if (func->func_kwdefaults != NULL) {
+            if (kwdefaults != NULL) {
                 PyObject *def;
-                if (PyDict_GetItemRef(func->func_kwdefaults, varname, &def) < 0) {
+                if (PyDict_GetItemRef(kwdefaults, varname, &def) < 0) {
                     goto fail_post_args;
                 }
                 if (def) {
@@ -2011,6 +2024,7 @@ initialize_locals(PyThreadState *tstate, PyFunctionObject *func,
                               FT_ATOMIC_LOAD_PTR_ACQUIRE(func->func_qualname));
             goto fail_post_args;
         }
+        Py_CLEAR(kwdefaults);
     }
     Py_XDECREF(first_argument);
     return 0;
@@ -2030,6 +2044,7 @@ fail_post_positional:
     /* fall through */
 fail_post_args:
     Py_XDECREF(first_argument);
+    Py_XDECREF(kwdefaults);
     return -1;
 }
 
