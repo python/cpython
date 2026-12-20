@@ -807,15 +807,15 @@ class SSLProtocol(protocols.BufferedProtocol):
             if count > 0:
                 offset = count
                 # gh-156275: a bytearray slice is a copy, slice a view instead
-                view = memoryview(buf)
-                while offset < wants:
-                    count = self._sslobj.read(wants - offset, view[offset:])
-                    if count > 0:
-                        offset += count
+                with memoryview(buf) as view:
+                    while offset < wants:
+                        count = self._sslobj.read(wants - offset, view[offset:])
+                        if count > 0:
+                            offset += count
+                        else:
+                            break
                     else:
-                        break
-                else:
-                    self._loop.call_soon(self._do_read)
+                        self._loop.call_soon(self._do_read)
         except SSLAgainErrors:
             pass
         if offset > 0:
