@@ -539,13 +539,13 @@ class ProactorEventLoop(proactor_events.BaseProactorEventLoop):
         obj = state.fileobj
         if not isinstance(obj, socket.socket):
             obj = fd
-        fut = self._proactor._afd_poll(obj, state.base_socket, mask)
+        # on_done is called for a cancelled poll too, which the proactor
+        # does not otherwise report.
+        fut = self._proactor._afd_poll(obj, state.base_socket, mask,
+                                        self._fd_poll_completed)
         state.future = fut
         state.poll_mask = mask
         self._fd_poll_futures[fut] = (fd, state)
-        # The proactor reports the polls that complete, but not the ones
-        # that are cancelled.
-        fut.add_done_callback(self._fd_poll_completed)
         if fut.done():
             # It completed as it was submitted, so the proactor will not
             # report it either.
@@ -606,7 +606,8 @@ class ProactorEventLoop(proactor_events.BaseProactorEventLoop):
             else:
                 self._add_callback(state.writer)
         state.rearming = True
-        self.call_soon(self._rearm_fd_poll, fd, state)
+        self._add_callback(events.Handle(self._rearm_fd_poll, (fd, state),
+                                          self, None))
 
     def _rearm_fd_poll(self, fd, state):
         state.rearming = False
@@ -1007,11 +1008,13 @@ class IocpProactor:
 
         return windows_utils.PipeHandle(handle)
 
-    def _afd_poll(self, obj, base_socket, mask):
+    def _afd_poll(self, obj, base_socket, mask, on_done):
         """Wait until any of the AFD_POLL_* events in mask is pending.
 
         base_socket is the handle returned by _overlapped.GetBaseSocket().
-        The result of the returned future is the set of pending events.
+        on_done(fut) is called, after the group's poll count is updated,
+        once the returned future is done (completed, failed or cancelled).
+        The result of the future is the set of pending events.
         """
         self._check_closed()
         group = self._get_afd_group()
@@ -1030,6 +1033,7 @@ class IocpProactor:
 
         def afd_poll_done(fut):
             self._afd_poll_done(group, fut)
+            on_done(fut)
 
         fut = self._register(ov, obj, finish_afd_poll)
         fut.add_done_callback(afd_poll_done)
