@@ -539,8 +539,6 @@ class ProactorEventLoop(proactor_events.BaseProactorEventLoop):
         obj = state.fileobj
         if not isinstance(obj, socket.socket):
             obj = fd
-        # on_done is called for a cancelled poll too, which the proactor
-        # does not otherwise report.
         fut = self._proactor._afd_poll(obj, state.base_socket, mask,
                                         self._fd_poll_completed)
         state.future = fut
@@ -756,6 +754,10 @@ class ProactorEventLoop(proactor_events.BaseProactorEventLoop):
             raise
 
         return transp
+
+
+def _finish_afd_poll(trans, key, ov):
+    return ov.getresult()
 
 
 class IocpProactor:
@@ -1028,14 +1030,11 @@ class IocpProactor:
         if group.size >= self._afd_group_size:
             self._vacant_afd_groups.discard(group)
 
-        def finish_afd_poll(trans, key, ov):
-            return ov.getresult()
-
         def afd_poll_done(fut):
             self._afd_poll_done(group, fut)
             on_done(fut)
 
-        fut = self._register(ov, obj, finish_afd_poll)
+        fut = self._register(ov, obj, _finish_afd_poll)
         fut.add_done_callback(afd_poll_done)
         return fut
 
