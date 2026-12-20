@@ -346,6 +346,9 @@ _Py_atomic_exchange_uintptr(uintptr_t *obj, uintptr_t value);
 static inline Py_ssize_t
 _Py_atomic_exchange_ssize(Py_ssize_t *obj, Py_ssize_t value);
 
+static inline long long
+_Py_atomic_exchange_llong(long long *obj, long long value);
+
 static inline void *
 _Py_atomic_exchange_ptr(void *obj, void *value);
 

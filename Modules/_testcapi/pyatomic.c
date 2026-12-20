@@ -138,6 +138,18 @@ test_atomic_and_or_##suffix(PyObject *self, PyObject *obj) { \
 FOR_BITWISE_TYPES(IMPL_TEST_AND_OR)
 
 static PyObject *
+test_atomic_exchange_llong(PyObject *self, PyObject *obj) {
+    long long x = 0;
+    assert(_Py_atomic_exchange_llong(&x, 1) == 0);
+    assert(x == 1);
+    assert(_Py_atomic_exchange_llong(&x, LLONG_MIN) == 1);
+    assert(x == LLONG_MIN);
+    assert(_Py_atomic_exchange_llong(&x, LLONG_MAX) == LLONG_MIN);
+    assert(x == LLONG_MAX);
+    Py_RETURN_NONE;
+}
+
+static PyObject *
 test_atomic_fences(PyObject *self, PyObject *obj) {
     // Just make sure that the fences compile. We are not
     // testing any synchronizing ordering.
@@ -193,6 +205,7 @@ static PyMethodDef test_methods[] = {
     FOR_ALL_TYPES(BIND_TEST_EXCHANGE)
     FOR_ALL_TYPES(BIND_TEST_LOAD_STORE)
     FOR_BITWISE_TYPES(BIND_TEST_AND_OR)
+    {"test_atomic_exchange_llong", test_atomic_exchange_llong, METH_NOARGS},
     {"test_atomic_fences", test_atomic_fences, METH_NOARGS},
     {"test_atomic_release_acquire", test_atomic_release_acquire, METH_NOARGS},
     {"test_atomic_load_store_int_release_acquire", test_atomic_load_store_int_release_acquire, METH_NOARGS},

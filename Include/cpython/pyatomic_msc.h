@@ -714,6 +714,14 @@ _Py_atomic_exchange_ssize(Py_ssize_t *obj, Py_ssize_t value)
                                                (void*)value);
 }
 
+static inline long long
+_Py_atomic_exchange_llong(long long *obj, long long value)
+{
+    _Py_atomic_ASSERT_ARG_TYPE(int64_t);
+    return (long long)_Py_atomic_exchange_int64((int64_t *)obj,
+                                                (int64_t)value);
+}
+
 
 // --- _Py_atomic_and --------------------------------------------------------
 
