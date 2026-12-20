@@ -1,0 +1,3 @@
+Move the Windows build files from :file:`PCbuild/` and :file:`PC/` to
+:file:`Platforms/Windows/`. The old entry points still work
+and will be removed in Python 3.21.
