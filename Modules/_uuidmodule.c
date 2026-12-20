@@ -20,6 +20,7 @@
 #include "pycore_pylifecycle.h"   // _PyOS_URandom()
 #include "pycore_runtime_init.h"  // _Py_ID()
 #include "pycore_strhex.h"        // _Py_strhex()
+#include "pycore_pyatomic_ft_wrappers.h" // FT_ATOMIC_LOAD_SSIZE_RELAXED(), FT_ATOMIC_STORE_SSIZE_RELAXED()
 
 #if defined(HAVE_UUID_H)
   // AIX, FreeBSD, libuuid with pkgconf
@@ -187,7 +188,7 @@ typedef struct {
     // We overfetch entropy to speed up successive uuid generations;
     // this enables 10x peformance boost.
     uint8_t random_buf[RANDOM_BUF_SIZE];
-    uint64_t random_idx;
+    Py_ssize_t random_idx;
     uint64_t random_last_pid;
 
     // UUID v7 state
@@ -1100,6 +1101,45 @@ Uuid_get_int(PyObject *op, void *Py_UNUSED(closure))
     return get_int(uuidobject_CAST(op));
 }
 
+static int
+Uuid_set_int(PyObject *op, PyObject *value, void *Py_UNUSED(closure))
+{
+    if (value == NULL) {
+        PyErr_SetString(PyExc_AttributeError, "cannot delete UUID.int");
+        return -1;
+    }
+    uuid_state *state = get_uuid_state_by_cls(Py_TYPE(op));
+    if (validate_int(state, value) < 0) {
+        return -1;
+    }
+    // Convert before updating the object: conversion errors must leave it intact.
+    uint8_t bytes[UUID_SIZE];
+    if (_PyLong_AsByteArray((PyLongObject *)value, bytes, sizeof(bytes),
+                            0, 0, 1) < 0) {
+        return -1;
+    }
+    uuidobject *self = uuidobject_CAST(op);
+    Py_BEGIN_CRITICAL_SECTION(op);
+    memcpy(self->bytes, bytes, sizeof(bytes));
+    FT_ATOMIC_STORE_SSIZE_RELAXED(self->cached_hash, -1);
+    Py_END_CRITICAL_SECTION();
+    return 0;
+}
+
+static int
+Uuid_set_is_safe(PyObject *op, PyObject *value, void *Py_UNUSED(closure))
+{
+    if (value == NULL) {
+        PyErr_SetString(PyExc_AttributeError, "cannot delete UUID.is_safe");
+        return -1;
+    }
+    uuidobject *self = uuidobject_CAST(op);
+    Py_BEGIN_CRITICAL_SECTION(op);
+    Py_XSETREF(self->is_safe, Py_NewRef(value));
+    Py_END_CRITICAL_SECTION();
+    return 0;
+}
+
 static PyObject *
 Uuid_get_is_safe(PyObject *op, void *Py_UNUSED(closure))
 {
@@ -1526,10 +1566,13 @@ Uuid_hash(PyObject *op)
     uuidobject *uuid = uuidobject_CAST(op);
     // UUIDs are very often used in dicts/sets, so it makes
     // sense to cache the computed hash (like we do for str).
-    if (uuid->cached_hash == -1) {
-        uuid->cached_hash = Py_HashBuffer(uuid->bytes, sizeof(uuid->bytes));
+    Py_hash_t hash = FT_ATOMIC_LOAD_SSIZE_RELAXED(uuid->cached_hash);
+
+    if (hash == -1) {
+        hash = Py_HashBuffer(uuid->bytes, sizeof(uuid->bytes));
+        FT_ATOMIC_STORE_SSIZE_RELAXED(uuid->cached_hash, hash);
     }
-    return uuid->cached_hash;
+    return hash;
 }
 
 
@@ -1568,8 +1611,8 @@ _uuid_UUID__from_int_impl(PyTypeObject *type, PyObject *value)
 }
 
 static PyGetSetDef Uuid_getset[] = {
-    {"int", Uuid_get_int, NULL, "UUID as a 128-bit integer", NULL},
-    {"is_safe", Uuid_get_is_safe, NULL, "UUID safety status", NULL},
+    {"int", Uuid_get_int, Uuid_set_int, "UUID as a 128-bit integer", NULL},
+    {"is_safe", Uuid_get_is_safe, Uuid_set_is_safe, "UUID safety status", NULL},
     {"fields", Uuid_get_fields, NULL, "UUID as a 6-tuple", NULL},
     {"hex", Uuid_get_hex, NULL, "UUID as a 32-character hex string", NULL},
     {"urn", Uuid_get_urn, NULL, "UUID as a URN", NULL},

@@ -1873,6 +1873,17 @@ class TestCurses(unittest.TestCase):
             self.assertIsInstance(cud_2, bytes)
             curses.putp(cud_2)
 
+        # The few capabilities that take strings take them as bytes.
+        ms = curses.tigetstr('Ms')
+        if ms is not None and b'%p2%s' in ms:
+            self.assertIn(b'aGk=', curses.tparm(ms, b'c', b'aGk='))
+            self.assertRaises(TypeError, curses.tparm, ms, 1, 2)
+            self.assertRaises(ValueError, curses.tparm, ms, b'c', b'a\0')
+            # An omitted string is empty.
+            self.assertNotIn(b'%', curses.tparm(ms, b'c'))
+        self.assertRaises(TypeError, curses.tparm, b'%p1%d', b'x')
+        self.assertRaises(TypeError, curses.tparm, b'%p1%d', *range(10))
+
         curses.putp(b'abc\n')
 
     def test_misc_module_funcs(self):
@@ -2369,6 +2380,20 @@ class TestCurses(unittest.TestCase):
             screen.use(lambda sc, flag: (sc is screen, flag), flag=True),
             (True, True))
 
+    @requires_curses_func('newterm')
+    @requires_curses_func('new_prescr')
+    @unittest.skipIf(_ncurses_version is None
+                     or _ncurses_version >= (6, 0, 20170701),
+                     'requires ncurses older than 6.0.20170701')
+    def test_newterm_single_screen(self):
+        # ncurses with new_prescr() builds every screen in the same SCREEN
+        # before 20170701, so a second screen is refused.
+        fd = sys.__stdout__.fileno()
+        with self.assertRaisesRegex(curses.error, 'only one screen'):
+            curses.newterm(term, fd, fd)
+        with self.assertRaisesRegex(curses.error, 'only one screen'):
+            curses.new_prescr()
+
     @requires_curses_func('assume_default_colors')
     @requires_colors
     def test_assume_default_colors(self):
@@ -2726,6 +2751,46 @@ class TestCurses(unittest.TestCase):
             for ch in text:
                 box.do_command(ch)
             self.assertEqual(box.gather(), text + ' ')
+
+    @requires_wide_build
+    def test_textbox_combining_fill_last_cell(self):
+        # A combining mark typed into the lower-right cell joins its base.
+        for text in [
+            'abe\u0301',        # COMBINING ACUTE ACCENT
+            'ab\u0e01\u0e31',   # THAI CHARACTER MAI HAN-AKAT, combining() == 0
+            'abx\u20dd',        # COMBINING ENCLOSING CIRCLE, combining() == 0
+        ]:
+            with self.subTest(text=text):
+                if not self._encodable(text):
+                    self.skipTest('the locale cannot encode %r' % text)
+                box, win = self._make_textbox(1, 3, stripspaces=False)
+                for ch in text:
+                    box.do_command(ch)
+                self.assertEqual(box.gather(), text)
+
+    @requires_wide_build
+    def test_textbox_combining_typed_over(self):
+        # A combining mark joins the character typed just before it.
+        text = 'e\u0301'
+        if not self._encodable(text):
+            self.skipTest('the locale cannot encode %r' % text)
+        for insert_mode, x, expected in [
+            (False, 0, 'e\u0301bc'),
+            (False, 1, 'ae\u0301c'),
+            (False, 2, 'abe\u0301'),
+            (True, 0, 'e\u0301ab'),
+            (True, 1, 'ae\u0301b'),
+            (True, 2, 'abe\u0301'),
+        ]:
+            with self.subTest(insert_mode=insert_mode, x=x):
+                box, win = self._make_textbox(1, 3, stripspaces=False)
+                for ch in 'abc':
+                    box.do_command(ch)
+                box.insert_mode = insert_mode
+                win.move(0, x)
+                for ch in text:
+                    box.do_command(ch)
+                self.assertEqual(box.gather(), expected)
 
     @requires_wide_build
     def test_textbox_double_width(self):
@@ -3581,6 +3646,19 @@ class ScreenTests(NewtermTestBase):
         screen = curses.newterm('xterm', s, s)
         del pre
         gc_collect()
+        screen.stdscr.addstr(0, 0, 'x')
+        screen.stdscr.refresh()
+
+    @requires_curses_func('new_prescr')
+    def test_failed_newterm_after_new_prescr(self):
+        # A failed newterm() also consumes the pending new_prescr() screen,
+        # so new_prescr() returns a new one and the next newterm() works.
+        s = self.make_pty()
+        pre = curses.new_prescr()
+        with self.assertRaises(curses.error):
+            curses.newterm('no-such-terminal', s, s)
+        self.assertIsNot(curses.new_prescr(), pre)
+        screen = curses.newterm('xterm', s, s)
         screen.stdscr.addstr(0, 0, 'x')
         screen.stdscr.refresh()
 

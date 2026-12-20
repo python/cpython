@@ -260,6 +260,11 @@ PyFloat_AsDouble(PyObject *op)
         return PyFloat_AS_DOUBLE(op);
     }
 
+    // int subclass can override __float__() method
+    if (PyLong_CheckExact(op)) {
+        return PyLong_AsDouble(op);
+    }
+
     nb = Py_TYPE(op)->tp_as_number;
     if (nb == NULL || nb->nb_float == NULL) {
         if (nb && nb->nb_index) {
@@ -942,11 +947,16 @@ double_round(double x, int ndigits) {
     _Py_SET_53BIT_PRECISION_START;
     rounded = _Py_dg_strtod(mybuf, NULL);
     _Py_SET_53BIT_PRECISION_END;
-    if (errno == ERANGE && fabs(rounded) >= 1.)
+    if (errno == ENOMEM) {
+        PyErr_NoMemory();
+    }
+    else if (errno == ERANGE && fabs(rounded) >= 1.) {
         PyErr_SetString(PyExc_OverflowError,
                         "rounded value too large to represent");
-    else
+    }
+    else {
         result = PyFloat_FromDouble(rounded);
+    }
 
     /* done computing value;  now clean up */
     if (mybuf != shortbuf)
@@ -2090,11 +2100,10 @@ PyFloat_Unpack2(const char *data, int le)
     _Float16 x16;
 
     if ((_PY_FLOAT_LITTLE_ENDIAN && !le) || (_PY_FLOAT_BIG_ENDIAN && le)) {
-        char buf[2];
-
-        buf[1] = p[0];
-        buf[0] = p[1];
-        memcpy(&x16, buf, 2);
+        uint16_t word;
+        memcpy(&word, data, 2);
+        word = _Py_bswap16(word);
+        memcpy(&x16, &word, 2);
     }
     else {
         memcpy(&x16, p, 2);
@@ -2159,21 +2168,16 @@ PyFloat_Unpack2(const char *data, int le)
 double
 PyFloat_Unpack4(const char *data, int le)
 {
-    unsigned char *p = (unsigned char *)data;
     float x;
 
     if ((_PY_FLOAT_LITTLE_ENDIAN && !le) || (_PY_FLOAT_BIG_ENDIAN && le)) {
-        char buf[4];
-        char *d = &buf[3];
-        int i;
-
-        for (i = 0; i < 4; i++) {
-            *d-- = *p++;
-        }
-        memcpy(&x, buf, 4);
+        uint32_t word;
+        memcpy(&word, data, 4);
+        word = _Py_bswap32(word);
+        memcpy(&x, &word, 4);
     }
     else {
-        memcpy(&x, p, 4);
+        memcpy(&x, data, 4);
     }
 
     /* return sNaN double if x was sNaN float */
@@ -2217,22 +2221,16 @@ PyFloat_Unpack4(const char *data, int le)
 double
 PyFloat_Unpack8(const char *data, int le)
 {
-    unsigned char *p = (unsigned char *)data;
     double x;
 
     if ((_PY_FLOAT_LITTLE_ENDIAN && !le) || (_PY_FLOAT_BIG_ENDIAN && le)) {
-        char buf[8];
-        char *d = &buf[7];
-        int i;
-
-        for (i = 0; i < 8; i++) {
-            *d-- = *p++;
-        }
-        memcpy(&x, buf, 8);
+        uint64_t word;
+        memcpy(&word, data, 8);
+        word = _Py_bswap64(word);
+        memcpy(&x, &word, 8);
     }
     else {
-        memcpy(&x, p, 8);
+        memcpy(&x, data, 8);
     }
-
     return x;
 }

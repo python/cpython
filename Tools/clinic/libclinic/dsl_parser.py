@@ -91,7 +91,6 @@ __rsub__
 __rtruediv__
 __rxor__
 __setattr__
-__str__
 __sub__
 __truediv__
 __xor__
@@ -257,7 +256,7 @@ class DSLParser:
     preserve_output: bool
     critical_section: bool
     target_critical_section: list[str]
-    disable_fastcall: bool
+    disable_vectorcall: bool
     slot: SlotSpec | None
     # Line of the file which is being parsed.
     line_number: int | None
@@ -304,7 +303,7 @@ class DSLParser:
         self.preserve_output = False
         self.critical_section = False
         self.target_critical_section = []
-        self.disable_fastcall = False
+        self.disable_vectorcall = False
         self.vectorcall: bool = False
         self.slot = None
         self.permit_long_summary = False
@@ -444,9 +443,9 @@ class DSLParser:
         if not args:
             fail("@disable expects at least one argument")
         features = list(args)
-        if 'fastcall' in features:
-            features.remove('fastcall')
-            self.disable_fastcall = True
+        if 'vectorcall' in features:
+            features.remove('vectorcall')
+            self.disable_vectorcall = True
         if features:
             fail("invalid argument for @disable:", features[0])
 
@@ -648,11 +647,6 @@ class DSLParser:
             if not self.kind.new_or_init:
                 fail("@vectorcall can only be used with __init__ and __new__ "
                      "methods currently")
-            # Guaranteed by the __new__ / __init__ checks above.
-            assert cls is not None
-            if not cls.type_object:
-                fail(f"@vectorcall requires the type object of {cls.name!r}, "
-                     f"which was declared without one")
 
     def resolve_return_converter(
         self, full_name: str, forced_converter: str
@@ -789,11 +783,11 @@ class DSLParser:
             kind=self.kind,
             coexist=self.coexist,
             critical_section=self.critical_section,
-            disable_fastcall=self.disable_fastcall,
+            disable_vectorcall=self.disable_vectorcall,
             target_critical_section=self.target_critical_section,
             forced_text_signature=self.forced_text_signature,
             line_number=self.line_number,
-            vectorcall=self.vectorcall,
+            tp_vectorcall=self.vectorcall,
             slot=self.slot,
         )
         self.add_function(func)
@@ -1002,7 +996,7 @@ class DSLParser:
 
         # handle "as" for  parameters too
         c_name = None
-        m = re.match(r'(?:\* *)?\w+( +as +(\w+))', line)
+        m = re.match(r'(?:\*{1,2} *)?\w+( +as +(\w+))', line)
         if m:
             c_name = m[2]
             line = line[:m.start(1)] + line[m.end(1):]
@@ -1643,11 +1637,14 @@ class DSLParser:
 
     def check_vectorcall_parameters(self, lineno: int) -> None:
         assert self.function is not None
-        if not self.function.vectorcall:
+        if not self.function.tp_vectorcall:
             return
         for i, p in enumerate(self.function.parameters.values()):
             if p.group:
                 fail("@vectorcall does not support optional groups",
+                     line_number=lineno)
+            if p.deprecated_positional or p.deprecated_keyword:
+                fail("@vectorcall does not support deprecated parameters",
                      line_number=lineno)
             if p.is_vararg() or p.is_var_keyword():
                 continue
