@@ -1,2 +1,2 @@
-Fix :class:`io.FileIO` ``seekable`` being cached as false because of an invalid
-argument to :meth:`!io.FileIO.seek`
+Fix :class:`io.FileIO` :meth:`~io.IOBase.seekable` returning false on seekable
+files because of an invalid argument to :meth:`!io.FileIO.seek`.
