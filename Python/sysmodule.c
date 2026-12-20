@@ -260,8 +260,7 @@ call_c_audit_hooks(_PyRuntimeState *runtime, const char *event,
         return 0;
     }
 
-    /* Copy the hooks while holding the mutex, then call them without it.
-       C hooks added during a callback only run for subsequent events. */
+    /* Snapshot hooks under the mutex, then call them without it. */
     PyMutex_Lock(&runtime->audit_hooks.mutex);
     _Py_AuditHookEntry *e =
         _Py_atomic_load_ptr_acquire(&runtime->audit_hooks.head);
@@ -503,8 +502,7 @@ _PySys_ClearAuditHooks(PyThreadState *ts)
     _PySys_Audit(ts, "cpython._PySys_ClearAuditHooks", NULL);
     _PyErr_Clear(ts);
 
-    /* Detach under the mutex before freeing so concurrent readers never
-       traverse freed entries. */
+    /* Detach under the mutex before freeing. */
     _Py_AuditHookEntry *e, *n;
     PyMutex_Lock(&runtime->audit_hooks.mutex);
     e = _Py_atomic_load_ptr_acquire(&runtime->audit_hooks.head);
@@ -521,8 +519,7 @@ static void
 add_audit_hook_entry_unlocked(_PyRuntimeState *runtime,
                               _Py_AuditHookEntry *entry)
 {
-    /* Called with the mutex held.  The head is accessed atomically because
-       should_audit() reads it without the lock. */
+    /* Called with the mutex held; should_audit() reads head unlocked. */
     _Py_AuditHookEntry *head =
         _Py_atomic_load_ptr_acquire(&runtime->audit_hooks.head);
     if (head == NULL) {
@@ -544,10 +541,7 @@ PySys_AddAuditHook(Py_AuditHookFunction hook, void *userData)
        PySys_AddAuditHook() can be called before Python is initialized. */
     _PyRuntimeState *runtime = &_PyRuntime;
 
-    /* Do not probe or append hooks once finalization has started: clearing
-       the list could race with the append or leak the new entry.  Return 0
-       rather than -1 since the hook is simply ignored, matching the
-       RuntimeError-blocked case below. */
+    /* Ignore hooks once finalization has started. */
     if (_PyRuntimeState_GetFinalizing(runtime) != NULL) {
         return 0;
     }
