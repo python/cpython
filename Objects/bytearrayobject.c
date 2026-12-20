@@ -1469,20 +1469,26 @@ bytearray_rindex_impl(PyByteArrayObject *self, PyObject *sub,
     return _bytearray_with_buffer(self, _Py_bytes_rindex, sub, start, end);
 }
 
+/*[clinic input]
+@critical_section
+bytearray.__contains__ as bytearray_contains
+
+    arg: object
+    /
+[clinic start generated code]*/
+
 static int
-bytearray_contains(PyObject *self, PyObject *arg)
+bytearray_contains_impl(PyByteArrayObject *self, PyObject *arg)
+/*[clinic end generated code: output=b3ffd472a8b68368 input=8c831a2e65a1c7f6]*/
 {
-    int ret = -1;
-    Py_BEGIN_CRITICAL_SECTION(self);
-    PyByteArrayObject *ba = _PyByteArray_CAST(self);
+    _Py_CRITICAL_SECTION_ASSERT_OBJECT_LOCKED(self);
 
     /* Increase exports to prevent bytearray storage from changing during _Py_bytes_contains(). */
-    ba->ob_exports++;
-    ret = _Py_bytes_contains(PyByteArray_AS_STRING(ba),
-                             PyByteArray_GET_SIZE(self),
-                             arg);
-    ba->ob_exports--;
-    Py_END_CRITICAL_SECTION();
+    self->ob_exports++;
+    int ret = _Py_bytes_contains(PyByteArray_AS_STRING(self),
+                                 PyByteArray_GET_SIZE(self),
+                                 arg);
+    self->ob_exports--;
     return ret;
 }
 

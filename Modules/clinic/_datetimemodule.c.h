@@ -57,7 +57,6 @@ delta_new_helper(PyTypeObject *type, PyObject *const *args,
     };
     #undef KWTUPLE
     PyObject *argsbuf[7];
-    PyObject * const *fastargs;
     Py_ssize_t noptargs = nargs + nkw - 0;
     PyObject *days = NULL;
     PyObject *seconds = NULL;
@@ -67,51 +66,51 @@ delta_new_helper(PyTypeObject *type, PyObject *const *args,
     PyObject *hours = NULL;
     PyObject *weeks = NULL;
 
-    fastargs = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
+    args = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
             /*minpos*/ 0, /*maxpos*/ 7, /*minkw*/ 0, /*varpos*/ 0, argsbuf);
-    if (!fastargs) {
+    if (!args) {
         goto exit;
     }
     if (!noptargs) {
         goto skip_optional_pos;
     }
-    if (fastargs[0]) {
-        days = fastargs[0];
+    if (args[0]) {
+        days = args[0];
         if (!--noptargs) {
             goto skip_optional_pos;
         }
     }
-    if (fastargs[1]) {
-        seconds = fastargs[1];
+    if (args[1]) {
+        seconds = args[1];
         if (!--noptargs) {
             goto skip_optional_pos;
         }
     }
-    if (fastargs[2]) {
-        microseconds = fastargs[2];
+    if (args[2]) {
+        microseconds = args[2];
         if (!--noptargs) {
             goto skip_optional_pos;
         }
     }
-    if (fastargs[3]) {
-        milliseconds = fastargs[3];
+    if (args[3]) {
+        milliseconds = args[3];
         if (!--noptargs) {
             goto skip_optional_pos;
         }
     }
-    if (fastargs[4]) {
-        minutes = fastargs[4];
+    if (args[4]) {
+        minutes = args[4];
         if (!--noptargs) {
             goto skip_optional_pos;
         }
     }
-    if (fastargs[5]) {
-        hours = fastargs[5];
+    if (args[5]) {
+        hours = args[5];
         if (!--noptargs) {
             goto skip_optional_pos;
         }
     }
-    weeks = fastargs[6];
+    weeks = args[6];
 skip_optional_pos:
     return_value = delta_new_impl(type, days, seconds, microseconds, milliseconds, minutes, hours, weeks);
 
@@ -766,29 +765,28 @@ timezone_new_helper(PyTypeObject *type, PyObject *const *args,
     };
     #undef KWTUPLE
     PyObject *argsbuf[2];
-    PyObject * const *fastargs;
     Py_ssize_t noptargs = nargs + nkw - 1;
     PyObject *offset;
     PyObject *name = NULL;
 
-    fastargs = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
+    args = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
             /*minpos*/ 1, /*maxpos*/ 2, /*minkw*/ 0, /*varpos*/ 0, argsbuf);
-    if (!fastargs) {
+    if (!args) {
         goto exit;
     }
-    if (!PyObject_TypeCheck(fastargs[0], DELTA_TYPE(NO_STATE))) {
-        _PyArg_BadArgument("timezone", "argument 'offset'", (DELTA_TYPE(NO_STATE))->tp_name, fastargs[0]);
+    if (!PyObject_TypeCheck(args[0], DELTA_TYPE(NO_STATE))) {
+        _PyArg_BadArgument("timezone", "argument 'offset'", (DELTA_TYPE(NO_STATE))->tp_name, args[0]);
         goto exit;
     }
-    offset = fastargs[0];
+    offset = args[0];
     if (!noptargs) {
         goto skip_optional_pos;
     }
-    if (!PyUnicode_Check(fastargs[1])) {
-        _PyArg_BadArgument("timezone", "argument 'name'", "str", fastargs[1]);
+    if (!PyUnicode_Check(args[1])) {
+        _PyArg_BadArgument("timezone", "argument 'name'", "str", args[1]);
         goto exit;
     }
-    name = fastargs[1];
+    name = args[1];
 skip_optional_pos:
     return_value = timezone_new_impl(type, offset, name);
 
@@ -2195,4 +2193,4 @@ datetime_datetime___reduce__(PyObject *self, PyObject *Py_UNUSED(ignored))
 {
     return datetime_datetime___reduce___impl((PyDateTime_DateTime *)self);
 }
-/*[clinic end generated code: output=380121f4e088e032 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=98ad6921892797b5 input=a9049054013a1b77]*/
