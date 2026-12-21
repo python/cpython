@@ -155,6 +155,8 @@ Runner context manager
       or the first call of :meth:`run` or :meth:`get_loop`.
 
 
+.. _asyncio-handling-keyboard-interruption:
+
 Handling Keyboard Interruption
 ==============================
 
