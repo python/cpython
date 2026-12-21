@@ -202,6 +202,8 @@ class Bdb:
         self.cmdframe = None
         self.cmdlineno = None
         self.code_linenos = weakref.WeakKeyDictionary()
+        # Remove entries without running Python code, which can be traced.
+        self.code_linenos._remove = self.code_linenos.data.pop
         self.backend = backend
         if backend == 'monitoring':
             self.monitoring_tracer = _MonitoringTracer()
