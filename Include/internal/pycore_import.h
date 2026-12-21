@@ -44,9 +44,19 @@ extern PyObject * _PyImport_TryLoadLazySubmodule(
     PyObject *module, PyObject *attr_name, int suppress, int *recheck_dict);
 extern int _PyImport_ClearLazySubmodule(
     PyThreadState *tstate, PyObject *name, int bind);
+
+// Controls whether a lazy import can replace an existing attribute on the
+// parent package. Only bare dotted imports (import pkg.child, without alias)
+// can replace the attribute with a lazy submodule proxy.
+typedef enum {
+    _Py_LAZY_IMPORT_BIND_PRESERVE_PARENT_ATTR,
+    _Py_LAZY_IMPORT_BIND_BARE_DOTTED,
+} _PyLazyImportBinding;
+
 extern PyObject * _PyImport_LazyImportModuleLevelObject(
     PyThreadState *tstate, PyObject *name, PyObject *builtins,
-    PyObject *globals, PyObject *locals, PyObject *fromlist, int level);
+    PyObject *globals, PyObject *locals, PyObject *fromlist, int level,
+    _PyLazyImportBinding binding);
 
 
 #ifdef HAVE_DLOPEN

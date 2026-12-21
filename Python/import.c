@@ -4215,12 +4215,144 @@ ensure_lazy_pending_submodules(PyDictObject *lazy_modules, PyObject *parent)
     return lazy_submodules;
 }
 
-// Records all parent-child relationships in lazy_pending_submodules
-// for a lazily imported module name. When a parent module's attribute
-// is accessed, _Py_module_getattro_impl will check lazy_pending_submodules
-// and trigger the import.
+static int lazy_submodule_matches(PyObject *, void *);
+
+// Replace only an existing attribute on an ordinary package.
 static int
-register_lazy_on_parent(PyThreadState *tstate, PyObject *name, PyObject *source)
+bind_lazy_collision(PyThreadState *tstate, PyObject *module, PyObject *parent,
+                    PyObject *child, PyObject *entry, PyObject *pending)
+{
+    if (!PyModule_CheckExact(module) ||
+        _PyUnicode_Equal(child, &_Py_ID(__path__)) ||
+        _PyUnicode_Equal(child, &_Py_ID(__spec__)) ||
+        _PyUnicode_Equal(child, &_Py_ID(__name__))) {
+        return 0;
+    }
+    PyObject *dict = _PyModule_GetDict(module);
+    PyObject *name;
+    int rc = PyDict_GetItemRef(dict, &_Py_ID(__name__), &name);
+    if (rc <= 0) {
+        return rc;
+    }
+    int same_parent = PyUnicode_Check(name) && _PyUnicode_Equal(name, parent);
+    Py_DECREF(name);
+    if (!same_parent) {
+        return 0;
+    }
+    rc = PyDict_Contains(dict, &_Py_ID(__path__));
+    if (rc <= 0) {
+        return rc;
+    }
+
+    PyObject *original;
+    rc = PyDict_GetItemRef(dict, child, &original);
+    if (rc <= 0) {
+        return rc;
+    }
+
+    PyObject *fullname = PyUnicode_FromFormat("%U.%U", parent, child);
+    PyObject *loaded = fullname == NULL ? NULL : import_get_module(tstate, fullname);
+    rc = PyErr_Occurred() ? -1 : 0;
+    if (rc == 0 && (loaded == NULL || loaded == Py_None)) {
+        PyObject *source = PyTuple_CheckExact(entry)
+            ? PyTuple_GET_ITEM(entry, 0) : entry;
+        PyObject *proxy = _PyLazyImport_NewChild(source, fullname);
+        rc = proxy == NULL ? -1 : _PyDict_ReplaceItemIf(dict, child, original, proxy);
+        Py_XDECREF(proxy);
+        if (rc > 0) {
+            // A later deletion must not resurrect the child via the registry.
+            rc = _PyDict_DelItemIf(pending, child, lazy_submodule_matches, entry);
+        }
+    }
+    Py_XDECREF(loaded);
+    Py_XDECREF(fullname);
+    Py_DECREF(original);
+    return rc < 0 ? -1 : 0;
+}
+
+// Publish declarations deferred until the parent finished executing.
+static int
+bind_pending_lazy_collisions(PyThreadState *tstate, PyObject *module, PyObject *name)
+{
+    PyObject *pending = LAZY_PENDING_SUBMODULES(tstate->interp);
+    PyObject *children;
+    int rc = pending == NULL ? 0 : PyDict_GetItemRef(pending, name, &children);
+    if (rc <= 0) {
+        return rc;
+    }
+    PyObject *items = PyDict_Items(children);
+    rc = items == NULL ? -1 : 0;
+    for (Py_ssize_t i = 0; rc == 0 && i < PyList_GET_SIZE(items); i++) {
+        PyObject *item = PyList_GET_ITEM(items, i);
+        PyObject *entry = PyTuple_GET_ITEM(item, 1);
+        if (PyTuple_CheckExact(entry)) {
+            rc = bind_lazy_collision(tstate, module, name, PyTuple_GET_ITEM(item, 0),
+                                     entry, children);
+        }
+    }
+    Py_XDECREF(items);
+    Py_DECREF(children);
+    return rc;
+}
+
+static int
+register_pending_child(PyThreadState *tstate, PyObject *parent, PyObject *child,
+                       PyObject *source, PyObject *pending, PyObject *bare_globals)
+{
+    if (bare_globals == NULL) {
+        // Don't let an aliased import overwrite a deferred bare import.
+        PyDictObject *children = (PyDictObject *)pending;
+        PyObject *prior;
+        int rc;
+        Py_BEGIN_CRITICAL_SECTION(pending);
+        rc = _PyDict_GetItemRef_Unicode_LockHeld(children, child, &prior);
+        if (rc >= 0 && (prior == NULL || !PyTuple_CheckExact(prior))) {
+            rc = _PyDict_SetItem_LockHeld(children, child, source);
+        }
+        Py_END_CRITICAL_SECTION();
+        Py_XDECREF(prior);
+        return rc < 0 ? -1 : 0;
+    }
+
+    PyObject *module = import_get_module(tstate, parent);
+    if (module == NULL && PyErr_Occurred()) {
+        return -1;
+    }
+    // A bare import in __init__.py must not replace a later assignment when
+    // the package finishes loading.
+    int in_parent = module != NULL && PyModule_CheckExact(module) &&
+                    _PyModule_GetDict(module) == bare_globals;
+    PyObject *entry = in_parent ? Py_NewRef(source) : PyTuple_Pack(1, source);
+    int rc = entry == NULL ? -1 : PyDict_SetItem(pending, child, entry);
+    // Recheck if the parent wasn't present when we registered the child.
+    if (rc == 0 && module == NULL) {
+        module = import_get_module(tstate, parent);
+        rc = PyErr_Occurred() ? -1 : 0;
+    }
+    if (rc == 0 && module != NULL && PyModule_CheckExact(module)) {
+        PyObject *spec = NULL;
+        int found = in_parent ? 0 : PyDict_GetItemRef(
+            _PyModule_GetDict(module), &_Py_ID(__spec__), &spec);
+        int initializing = found > 0 ? _PyModuleSpec_IsInitializing(spec) : found;
+        Py_XDECREF(spec);
+        if (initializing < 0) {
+            rc = -1;
+        }
+        else if (!initializing) {
+            rc = bind_lazy_collision(tstate, module, parent, child, entry, pending);
+        }
+    }
+    Py_XDECREF(entry);
+    Py_XDECREF(module);
+    return rc;
+}
+
+// Register each parent-child link for the existing attribute-miss path.
+// A one-tuple marks a declaration that can also replace an existing attribute
+// after the parent finishes loading. bare_globals is set only for bare imports.
+static int
+register_lazy_on_parent(PyThreadState *tstate, PyObject *name, PyObject *source,
+                        PyObject *bare_globals)
 {
     PyDictObject *pending =
         (PyDictObject *)LAZY_PENDING_SUBMODULES(tstate->interp);
@@ -4245,7 +4377,6 @@ register_lazy_on_parent(PyThreadState *tstate, PyObject *name, PyObject *source)
         }
 
         PyObject *submodules = ensure_lazy_pending_submodules(pending, parent);
-        Py_DECREF(parent);
         PyObject *fullname = PyUnicode_Substring(name, 0, end);
         PyObject *cached = fullname == NULL ? NULL :
             import_get_module(tstate, fullname);
@@ -4253,11 +4384,19 @@ register_lazy_on_parent(PyThreadState *tstate, PyObject *name, PyObject *source)
         PyObject *value = cached != NULL && cached != Py_None ? Py_None : source;
         int err = -1;
         if (submodules != NULL && !PyErr_Occurred()) {
-            err = source == Py_None ?
-                PyDict_SetDefaultRef(submodules, child, value, NULL) :
-                PyDict_SetItem(submodules, child, value);
+            if (source == Py_None) {
+                err = PyDict_SetDefaultRef(submodules, child, value, NULL);
+            }
+            else if (value == Py_None) {
+                err = PyDict_SetItem(submodules, child, value);
+            }
+            else {
+                err = register_pending_child(tstate, parent, child, value,
+                                             submodules, bare_globals);
+            }
         }
         Py_XDECREF(cached);
+        Py_DECREF(parent);
         Py_DECREF(child);
         Py_XDECREF(submodules);
         if (err < 0) {
@@ -4288,7 +4427,7 @@ register_from_lazy_on_parent(PyThreadState *tstate, PyObject *existing_module,
 
     rc = lazy_modules_add(tstate, fromname, NULL);
     if (rc == 0) {
-        rc = register_lazy_on_parent(tstate, fromname, Py_None);
+        rc = register_lazy_on_parent(tstate, fromname, Py_None, NULL);
     }
     Py_DECREF(fromname);
     return rc;
@@ -4381,7 +4520,7 @@ _PyImport_TryLoadLazySubmodule(PyObject *module, PyObject *attr_name,
     if (PyDict_GetItemRef(mod_dict, &_Py_ID(__name__), &mod_name) <= 0) {
         return NULL;
     }
-    PyObject *mod = NULL, *pending_set = NULL, *source = NULL;
+    PyObject *mod = NULL, *pending_set = NULL, *entry = NULL;
     if (!PyUnicode_Check(mod_name)) {
         goto done;
     }
@@ -4393,9 +4532,10 @@ _PyImport_TryLoadLazySubmodule(PyObject *module, PyObject *attr_name,
     }
 
     *recheck_dict = 1;
-    if (PyDict_GetItemRef(pending_set, attr_name, &source) <= 0) {
+    if (PyDict_GetItemRef(pending_set, attr_name, &entry) <= 0) {
         goto done;
     }
+    PyObject *source = PyTuple_CheckExact(entry) ? PyTuple_GET_ITEM(entry, 0) : entry;
     PyObject *full_name = PyUnicode_FromFormat("%U.%U", mod_name, attr_name);
     if (full_name == NULL) {
         goto done;
@@ -4420,7 +4560,7 @@ _PyImport_TryLoadLazySubmodule(PyObject *module, PyObject *attr_name,
         if (loaded != NULL && loaded != Py_None) {
             (void)_PyDict_DelItemIf(mod_dict, attr_name,
                                   lazy_submodule_matches, loaded);
-            (void)PyDict_SetDefaultRef(pending_set, attr_name, source, NULL);
+            (void)PyDict_SetDefaultRef(pending_set, attr_name, entry, NULL);
         }
         Py_XDECREF(loaded);
         PyErr_SetRaisedException(exc);
@@ -4447,7 +4587,7 @@ _PyImport_TryLoadLazySubmodule(PyObject *module, PyObject *attr_name,
     Py_DECREF(full_name);
 
 done:
-    Py_XDECREF(source);
+    Py_XDECREF(entry);
     Py_XDECREF(pending_set);
     Py_DECREF(mod_name);
     return mod;
@@ -4457,7 +4597,8 @@ PyObject *
 _PyImport_LazyImportModuleLevelObject(PyThreadState *tstate,
                                       PyObject *name, PyObject *builtins,
                                       PyObject *globals, PyObject *locals,
-                                      PyObject *fromlist, int level)
+                                      PyObject *fromlist, int level,
+                                      _PyLazyImportBinding binding)
 {
     assert(name != NULL);
     if (!PyUnicode_Check(name)) {
@@ -4549,7 +4690,6 @@ _PyImport_LazyImportModuleLevelObject(PyThreadState *tstate,
     if (res == NULL) {
         goto done;
     }
-
     if (lazy_modules_add(tstate, abs_name, &existing_module) < 0) {
         goto error;
     }
@@ -4563,8 +4703,15 @@ _PyImport_LazyImportModuleLevelObject(PyThreadState *tstate,
             }
         }
     }
-    else if (register_lazy_on_parent(tstate, abs_name, res) < 0) {
-        goto error;
+    else {
+        PyObject *bare_globals = NULL;
+        if (binding == _Py_LAZY_IMPORT_BIND_BARE_DOTTED &&
+            builtins == tstate->interp->builtins) {
+            bare_globals = globals;
+        }
+        if (register_lazy_on_parent(tstate, abs_name, res, bare_globals) < 0) {
+            goto error;
+        }
     }
 
     goto done;
@@ -5580,7 +5727,9 @@ _imp__set_lazy_attributes_impl(PyObject *module, PyObject *modobj,
     if (_PyImport_DiscardLazyModule(interp, name) < 0) {
         return NULL;
     }
-    if (_PyImport_ClearLazySubmodule(_PyThreadState_GET(), name, 0) < 0) {
+    PyThreadState *tstate = _PyThreadState_GET();
+    if (_PyImport_ClearLazySubmodule(tstate, name, 0) < 0 ||
+        bind_pending_lazy_collisions(tstate, modobj, name) < 0) {
         return NULL;
     }
     Py_RETURN_NONE;

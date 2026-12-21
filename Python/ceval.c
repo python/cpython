@@ -3202,6 +3202,56 @@ is_lazy_import_module_level(void)
     return frame != NULL && frame->f_globals == frame->f_locals;
 }
 
+// `import pkg.child` stores the package immediately. The `as` form
+// extracts the child with IMPORT_FROM before it stores anything.
+// Read the original opcodes so this also works with cached code and tracing.
+static bool
+is_bare_dotted_import(PyObject *name)
+{
+    _PyInterpreterFrame *frame = _PyEval_GetFrame();
+    if (frame == NULL) {
+        return false;
+    }
+    Py_ssize_t dot = PyUnicode_FindChar(name, '.', 0, PyUnicode_GET_LENGTH(name), 1);
+    if (dot <= 0) {
+        return false;
+    }
+
+    PyCodeObject *code = _PyFrame_GetCode(frame);
+    int offset = _PyInterpreterFrame_LASTI(frame);
+    Py_ssize_t size = Py_SIZE(code);
+    bool bare_dotted = false;
+    if (offset < 0 || offset >= size) {
+        return false;
+    }
+    Py_BEGIN_CRITICAL_SECTION(code);
+    int opcode;
+    // Tier 2 can save the offset of an EXTENDED_ARG before IMPORT_NAME.
+    do {
+        opcode = _Py_GetBaseCodeUnit(code, offset++).op.code;
+    } while (opcode == EXTENDED_ARG && offset < size);
+    if (opcode == IMPORT_NAME) {
+        uint32_t arg = 0;
+        while (offset < size) {
+            _Py_CODEUNIT inst = _Py_GetBaseCodeUnit(code, offset++);
+            arg = (arg << 8) | inst.op.arg;
+            if (inst.op.code == EXTENDED_ARG) {
+                continue;
+            }
+            if ((inst.op.code == STORE_NAME || inst.op.code == STORE_GLOBAL) &&
+                arg < PyTuple_GET_SIZE(code->co_names)) {
+                PyObject *target = PyTuple_GET_ITEM(code->co_names, arg);
+                bare_dotted = PyUnicode_Check(target) &&
+                    PyUnicode_GET_LENGTH(target) == dot &&
+                    PyUnicode_Tailmatch(name, target, 0, dot, -1) == 1;
+            }
+            break;
+        }
+    }
+    Py_END_CRITICAL_SECTION();
+    return bare_dotted;
+}
+
 PyObject *
 _PyEval_LazyImportName(PyThreadState *tstate, PyObject *builtins,
                        PyObject *globals, PyObject *locals, PyObject *name,
@@ -3260,8 +3310,16 @@ _PyEval_LazyImportName(PyThreadState *tstate, PyObject *builtins,
             goto error;
         }
 
+        _PyLazyImportBinding binding = _Py_LAZY_IMPORT_BIND_PRESERVE_PARENT_ATTR;
+        // Only absolute imports without a from-list and with the interpreter's
+        // builtins are eligible. The store distinguishes `import pkg.child`
+        // from `import pkg.child as alias` without changing the bytecode format.
+        if (fromlist == Py_None && ilevel == 0 &&
+            builtins == tstate->interp->builtins && is_bare_dotted_import(name)) {
+            binding = _Py_LAZY_IMPORT_BIND_BARE_DOTTED;
+        }
         res = _PyImport_LazyImportModuleLevelObject(
-            tstate, name, builtins, globals, locals, fromlist, ilevel
+            tstate, name, builtins, globals, locals, fromlist, ilevel, binding
         );
         goto error;
     }

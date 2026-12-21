@@ -1,0 +1,4 @@
+When a bare dotted lazy import names a submodule that shares its name with a
+package attribute, the import now binds the submodule on first access rather
+than returning the existing attribute. A standalone ``from`` import still
+prefers the existing attribute.

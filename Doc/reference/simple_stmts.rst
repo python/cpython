@@ -887,6 +887,12 @@ Other names remain unresolved until access.
 If a name refers to a submodule, access loads that submodule and its
 dependencies.
 
+A bare dotted import such as ``lazy import pkg.child`` requests the submodule,
+even if the package defines an attribute named ``child``. The submodule is
+still loaded on first access, not when the package is initialized. In contrast,
+``lazy from pkg import child`` prefers an existing package attribute if no
+separate import of the child has taken precedence.
+
 Example::
 
    lazy import json
