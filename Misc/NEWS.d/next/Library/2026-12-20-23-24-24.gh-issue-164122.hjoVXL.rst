@@ -1,0 +1,2 @@
+Fix a race condition in :meth:`socket.socket.close` and
+:meth:`socket.socket.detach` in the :term:`free-threaded build`.
