@@ -1,0 +1,4 @@
+Fix a crash in the :term:`free-threaded build` when concurrently closing or
+starting a newly created generator, caused by ``continue`` inside the
+``do``/``while`` loop in ``gen_close()`` jumping directly to the
+``FRAME_EXECUTING`` compare-and-swap.
