@@ -910,6 +910,7 @@ _PyUnicode_InitStaticStrings(PyInterpreterState *interp) {
         offsetof(struct _Py_global_strings, literals._py_format._ascii.ob_base),
         offsetof(struct _Py_global_strings, literals._py_generic_base._ascii.ob_base),
         offsetof(struct _Py_global_strings, literals._py_kwdefaults._ascii.ob_base),
+        offsetof(struct _Py_global_strings, literals._py_super_self._ascii.ob_base),
         offsetof(struct _Py_global_strings, literals._py_type_params._ascii.ob_base),
         offsetof(struct _Py_global_strings, literals._py_str_replace_inf._ascii.ob_base),
         offsetof(struct _Py_global_strings, literals._py_gc._ascii.ob_base),

@@ -3953,16 +3953,22 @@ can_optimize_super_call(compiler *c, expr_ty attr)
     }
     // we need the following for zero-arg super():
 
-    // enclosing function should have at least one argument
+    // __class__ cell should be available
+    if (_PyCompile_GetRefType(c, &_Py_ID(__class__)) != FREE) {
+        return 0;
+    }
+    // the first argument of the enclosing method should be available
+    int has_self = _PyCompile_HasSuperSelf(c);
+    RETURN_IF_ERROR(has_self);
+    if (has_self) {
+        return 1;
+    }
+    // or enclosing function should have at least one argument
     if (METADATA(c)->u_argcount == 0 &&
         METADATA(c)->u_posonlyargcount == 0) {
         return 0;
     }
-    // __class__ cell should be available
-    if (_PyCompile_GetRefType(c, &_Py_ID(__class__)) == FREE) {
-        return 1;
-    }
-    return 0;
+    return 1;
 }
 
 static int
@@ -3984,7 +3990,14 @@ load_args_for_super(compiler *c, expr_ty e) {
     assert(_PyCompile_GetRefType(c, name) == FREE);
     RETURN_IF_ERROR(codegen_nameop(c, loc, name, Load));
 
-    // load self (first argument)
+    // load self (first argument of the enclosing method)
+    int has_self = _PyCompile_HasSuperSelf(c);
+    RETURN_IF_ERROR(has_self);
+    if (has_self) {
+        _Py_DECLARE_STR(super_self, ".self");
+        RETURN_IF_ERROR(codegen_nameop(c, loc, &_Py_STR(super_self), Load));
+        return SUCCESS;
+    }
     Py_ssize_t i = 0;
     PyObject *key, *value;
     if (!PyDict_Next(METADATA(c)->u_varnames, &i, &key, &value)) {
