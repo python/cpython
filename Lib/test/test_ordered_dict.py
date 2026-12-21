@@ -995,6 +995,41 @@ class CPythonOrderedDictTests(OrderedDictTests,
                     self.assertEqual(list(it), expected)
 
     @support.cpython_only
+    def test_iteration_after_key_mutation_and_resize(self):
+        # gh-146477
+        class Key:
+            def __init__(self, tag):
+                self.tag = tag
+            def __hash__(self):
+                return 0
+            def __eq__(self, other):
+                if not isinstance(other, Key):
+                    return NotImplemented
+                return self.tag == other.tag
+
+        od = self.OrderedDict()
+        first = Key(0)
+        od[first] = None
+        od.update(dict.fromkeys(range(1, 4)))
+        first.tag = 1
+        second = Key(0)
+        od[second] = None
+        first.tag = 0
+        od.update(dict.fromkeys(range(4, 100)))
+
+        expected = [first, 1, 2, 3, second, *range(4, 100)]
+        for keys, order in ((list(od), expected),
+                            (list(reversed(od)), expected[::-1])):
+            self.assertEqual(len(keys), len(order))
+            for key, wanted in zip(keys, order):
+                self.assertIs(key, wanted)
+        self.assertEqual(len(od.items()), len(list(od.items())))
+
+        del od[first]
+        self.assertEqual(len(od), len(list(od)))
+        del od[second]
+        self.assertEqual(list(od), list(range(1, 100)))
+
     def test_weakref_list_is_not_traversed(self):
         # Check that the weakref list is not traversed when collecting
         # OrderedDict objects. See bpo-39778 for more information.

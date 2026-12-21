@@ -557,6 +557,31 @@ _odict_get_index_raw(PyODictObject *od, PyObject *key, Py_hash_t hash)
 
 #define ONE ((Py_ssize_t)1)
 
+static PyObject *
+_odict_entry_key(PyODictObject *od, Py_ssize_t ix)
+{
+    PyDictKeysObject *keys = ((PyDictObject *)od)->ma_keys;
+    if (ix >= keys->dk_nentries) {
+        return NULL;
+    }
+    if (DK_IS_UNICODE(keys)) {
+        return DK_UNICODE_ENTRIES(keys)[ix].me_key;
+    }
+    return DK_ENTRIES(keys)[ix].me_key;
+}
+
+static Py_ssize_t
+_odict_find_entry(PyODictObject *od, PyObject *key)
+{
+    PyDictKeysObject *keys = ((PyDictObject *)od)->ma_keys;
+    for (Py_ssize_t ix = 0; ix < keys->dk_nentries; ix++) {
+        if (_odict_entry_key(od, ix) == key) {
+            return ix;
+        }
+    }
+    return -1;
+}
+
 /* Replace od->od_fast_nodes with a new table matching the size of dict's. */
 static int
 _odict_resize(PyODictObject *od)
@@ -582,6 +607,12 @@ _odict_resize(PyODictObject *od)
         if (i < 0) {
             PyMem_Free(fast_nodes);
             return -1;
+        }
+        if (_odict_entry_key(od, i) != _odictnode_KEY(node)) {
+            Py_ssize_t j = _odict_find_entry(od, _odictnode_KEY(node));
+            if (j >= 0) {
+                i = j;
+            }
         }
         fast_nodes[i] = node;
     }
@@ -1765,6 +1796,17 @@ odictiter_nextkey_lock_held(odictiterobject *di)
 
     /* Get the key. */
     node = _odict_find_node(di->di_odict, di->di_current);
+    if (node != NULL ? _odictnode_KEY(node) != di->di_current
+                     : !PyErr_Occurred())
+    {
+        _ODictNode *other;
+        _odict_FOREACH(di->di_odict, other) {
+            if (_odictnode_KEY(other) == di->di_current) {
+                node = other;
+                break;
+            }
+        }
+    }
     if (node == NULL) {
         if (!PyErr_Occurred())
             PyErr_SetObject(PyExc_KeyError, di->di_current);
