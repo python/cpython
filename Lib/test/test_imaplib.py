@@ -124,6 +124,25 @@ class TestImaplib(unittest.TestCase):
             imaplib.Internaldate2tuple(
                 b'25 (INTERNALDATE "02-Apr-2000 03:30:00 +0000")'))
 
+    @support.subTests(('data', 'expected'), [
+        (b'', 0),
+        (b'(a (b) c', 1),
+        (b'(a "b)" c', 1),
+        (b'(a "b\\")" c', 1),
+        (b'(a "b(', 2),
+        (b'(a "b\\"(', 2),
+        (b'(a "b)" "c)', 0),
+    ])
+    def test_paren_depth(self, data, expected):
+        # Parentheses in quoted strings are ignored, but not those after
+        # a quote that is never closed.
+        self.assertEqual(imaplib._paren_depth(data), expected)
+
+    def test_paren_depth_unclosed_quotes(self):
+        # gh-163556: must stay linear in the length of data
+        data = b'(' + b'"\\' * 500_000 + b' ('
+        self.assertEqual(imaplib._paren_depth(data), 2)
+
     def timevalues(self):
         return [2000000000, 2000000000.0, time.localtime(2000000000),
                 (2033, 5, 18, 5, 33, 20, -1, -1, -1),
