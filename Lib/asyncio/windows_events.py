@@ -332,9 +332,6 @@ class _FdPoll:
     # The AFD poll in flight, and the AFD_POLL_* mask it waits for
     future: futures.Future | None = None
     poll_mask: int = 0
-    # True between a poll completing and the callbacks it triggered
-    # having run; the next poll is only submitted after that.
-    rearming: bool = False
     # True once the socket was closed while registered, or could not be
     # polled any more: its handle may even be reused by another socket.
     closed: bool = False
@@ -349,6 +346,11 @@ class ProactorEventLoop(proactor_events.BaseProactorEventLoop):
         super().__init__(proactor)
         self._fd_polls = {}  # socket handle => _FdPoll
         self._fd_poll_futures = {}  # AFD poll in flight => (handle, _FdPoll)
+        # Handles whose completed poll needs to be resubmitted, cancelled or
+        # dropped to match their current reader/writer interest.  Flushed
+        # once per select(), rather than via a scheduled callback for each
+        # one as it completes.
+        self._dirty_fds = set()
 
     def close(self):
         if not self.is_running() and not self.is_closed():
@@ -357,6 +359,7 @@ class ProactorEventLoop(proactor_events.BaseProactorEventLoop):
             for fd, state in list(self._fd_polls.items()):
                 self._drop_fd_poll(fd, state)
             self._fd_poll_futures.clear()
+            self._dirty_fds.clear()
         super().close()
 
     def _process_events(self, event_list):
@@ -507,6 +510,23 @@ class ProactorEventLoop(proactor_events.BaseProactorEventLoop):
         self._update_fd_poll_or_drop(fd, state)
         return True
 
+    def _mark_dirty(self, fd):
+        # Like wepoll's update queue (port_update_events()): record that the
+        # poll which just completed for fd needs to be resubmitted to match
+        # its current reader/writer interest, and let the next select() work
+        # that out, instead of scheduling a callback to redo it right away.
+        # add_reader()/add_writer()/remove_reader()/remove_writer() still
+        # update the poll synchronously, since a caller may rely on seeing
+        # that take effect immediately.
+        self._dirty_fds.add(fd)
+
+    def _flush_dirty_fd_polls(self):
+        dirty, self._dirty_fds = self._dirty_fds, set()
+        for fd in dirty:
+            state = self._fd_polls.get(fd)
+            if state is not None:
+                self._update_fd_poll_or_drop(fd, state)
+
     def _update_fd_poll(self, fd, state, resubmit=False):
         mask = 0
         if state.reader is not None:
@@ -529,8 +549,6 @@ class ProactorEventLoop(proactor_events.BaseProactorEventLoop):
                 del self._fd_polls[fd]
             return
 
-        if state.rearming:
-            return  # _rearm_fd_poll() will submit the poll
         if state.closed:
             return  # nothing left to poll
 
@@ -603,14 +621,7 @@ class ProactorEventLoop(proactor_events.BaseProactorEventLoop):
                 state.writer = None
             else:
                 self._add_callback(state.writer)
-        state.rearming = True
-        self._add_callback(events.Handle(self._rearm_fd_poll, (fd, state),
-                                          self, None))
-
-    def _rearm_fd_poll(self, fd, state):
-        state.rearming = False
-        if self._fd_polls.get(fd) is state:
-            self._update_fd_poll_or_drop(fd, state)
+        self._mark_dirty(fd)
 
     def _close_fd_poll(self, state):
         # The socket was closed without removing its callbacks.  Wake them
@@ -792,6 +803,9 @@ class IocpProactor:
         self._loop = loop
 
     def select(self, timeout=None):
+        # Flush add_reader()/add_writer()'s update queue just before
+        # waiting on the port, like wepoll's port_update_events().
+        self._loop._flush_dirty_fd_polls()
         if not self._results:
             self._poll(timeout)
         tmp = self._results

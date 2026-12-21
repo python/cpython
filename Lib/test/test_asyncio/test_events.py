@@ -2920,6 +2920,33 @@ class ReaderWriterTestsMixin:
         self.assertTrue(self.loop.remove_writer(a))
         self.assertNoFdRegistrations()
 
+    def test_remove_last_callback_cleans_up_synchronously(self):
+        # Removing the only callback(s) left registered for a socket is
+        # reflected immediately, with no need to run the loop first (unlike
+        # adding one, or removing one of two, which may defer the actual
+        # poll update).
+        a, b = self.socketpair()
+        self.loop.add_reader(a, lambda: None)
+        self.assertTrue(self.loop.remove_reader(a))
+        self.assertNoFdRegistrations()
+
+        self.loop.add_writer(a, lambda: None)
+        self.assertTrue(self.loop.remove_writer(a))
+        self.assertNoFdRegistrations()
+
+        # Also when both are registered, however they are removed.
+        self.loop.add_reader(a, lambda: None)
+        self.loop.add_writer(a, lambda: None)
+        self.assertTrue(self.loop.remove_writer(a))
+        self.assertTrue(self.loop.remove_reader(a))
+        self.assertNoFdRegistrations()
+
+        self.loop.add_reader(a, lambda: None)
+        self.loop.add_writer(a, lambda: None)
+        self.assertTrue(self.loop.remove_reader(a))
+        self.assertTrue(self.loop.remove_writer(a))
+        self.assertNoFdRegistrations()
+
     def test_many_readers(self):
         pairs = [self.socketpair() for _ in range(5)]
         received = []
