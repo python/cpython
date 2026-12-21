@@ -1,0 +1,3 @@
+Improve the :exc:`SyntaxError` message when the ``=`` specifier of an
+f-string or t-string replacement field is placed after the ``!`` conversion,
+as in ``f'{x!r=}'``.

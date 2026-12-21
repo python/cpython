@@ -1736,6 +1736,14 @@ except Exception:
 
         self.assertRaises(SyntaxError, eval, "f'{C=]'")
 
+        self.assertAllRaise(SyntaxError,
+                            "f-string: '=' must come before the '!' conversion",
+                            ["f'{x!r=}'",
+                             "f'{x!s = }'",
+                             "f'{x!a=:>10}'",
+                             "f'{x:{y!r=}}'",
+                             ])
+
 
         # Make sure leading and following text works.
         x = 'foo'
