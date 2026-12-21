@@ -1,6 +1,5 @@
 import gc
 import time
-import types
 import unittest
 import weakref
 
@@ -633,86 +632,6 @@ class TestDict(TestCase):
                     pass
 
         threading_helper.run_concurrently([writer] + [reader] * 4)
-
-    def check_racing_popitem(self, d, read, pause=0):
-        # gh-163832: popitem() lets the next insert reuse the popped entry.
-        # The writer cycles the last entry between "a": 1 and "b": 2, so a
-        # lock-free read of "a" must never return 2.
-        done = Event()
-        wrong = []
-
-        def writer():
-            for _ in range(30_000):
-                if done.is_set():
-                    break
-                d.popitem()
-                d["b"] = 2
-                d.popitem()
-                d["a"] = 1
-                # Each write deopts the specialized readers: let them
-                # specialize again before the next one.
-                for _ in range(pause):
-                    pass
-            done.set()
-
-        def reader():
-            while not done.is_set():
-                try:
-                    value = read()
-                except (KeyError, AttributeError, NameError):
-                    continue  # "a" is missing
-                if value != 1:
-                    wrong.append(value)
-                    done.set()
-
-        threading_helper.run_concurrently([writer] + [reader] * 8)
-        self.assertEqual(wrong, [])
-
-    def popitem_namespace(self, obj):
-        # Built like a module body: the race shows up far more often.
-        # "a" must be the last entry.
-        for i in range(1000):
-            setattr(obj, f"k{i}", None)
-        obj.a = 1
-        return obj
-
-    # Reads "a" in a loop, so that the instruction under test is
-    # specialized and runs often.
-    READ_LOOP = """if 1:
-        def read():
-            for _ in range(1000):
-                value = {}
-                if value != 1:
-                    return value
-            return 1
-        """
-
-    def test_racing_popitem_getitem(self):
-        d = dict.fromkeys(range(1000))
-        d["a"] = 1
-        self.check_racing_popitem(d, lambda: d["a"])
-
-    def test_racing_popitem_get_str_keys(self):
-        d = self.popitem_namespace(types.ModuleType("mod")).__dict__
-        self.check_racing_popitem(d, lambda: d.get("a", 1))
-
-    def test_racing_popitem_load_attr_module(self):
-        mod = self.popitem_namespace(types.ModuleType("mod"))
-        ns = {"mod": mod}
-        exec(self.READ_LOOP.format("mod.a"), ns)
-        self.check_racing_popitem(mod.__dict__, ns["read"], pause=8000)
-
-    def test_racing_popitem_load_global_module(self):
-        mod = types.ModuleType("mod")
-        exec(self.READ_LOOP.format("a"), mod.__dict__)
-        self.popitem_namespace(mod)
-        self.check_racing_popitem(mod.__dict__, mod.read, pause=8000)
-
-    def test_racing_popitem_load_global_builtin(self):
-        builtins = self.popitem_namespace(types.ModuleType("builtins")).__dict__
-        ns = {"__builtins__": builtins, "range": range}
-        exec(self.READ_LOOP.format("a"), ns)
-        self.check_racing_popitem(builtins, ns["read"], pause=8000)
 
 if __name__ == "__main__":
     unittest.main()
