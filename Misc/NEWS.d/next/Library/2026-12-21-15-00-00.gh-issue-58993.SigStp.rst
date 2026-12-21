@@ -1,0 +1,2 @@
+Fix :mod:`pdb` stopping in its own code when the program was interrupted
+with Ctrl-C while a breakpoint was set.
