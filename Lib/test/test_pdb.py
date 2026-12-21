@@ -2945,6 +2945,37 @@ def test_pdb_with_inline_breakpoint():
     (Pdb) c
     """
 
+def test_pdb_sigint_with_breakpoint():
+    """SIGINT stops in the interrupted code when a breakpoint is set
+
+    >>> def interrupt():
+    ...     signal.raise_signal(signal.SIGINT)
+
+    >>> def unused():
+    ...     pass
+
+    >>> def test_function():
+    ...     import pdb; pdb.Pdb(readrc=False).set_trace()
+    ...     interrupt()
+
+    >>> with PdbTestInput([  # doctest: +ELLIPSIS
+    ...     'break unused',
+    ...     'continue',
+    ...     'continue',
+    ... ]):
+    ...     test_function()
+    > <doctest test.test_pdb.test_pdb_sigint_with_breakpoint[2]>(2)test_function()
+    -> import pdb; pdb.Pdb(readrc=False).set_trace()
+    (Pdb) break unused
+    Breakpoint ... at <doctest test.test_pdb.test_pdb_sigint_with_breakpoint[1]>:2
+    (Pdb) continue
+    <BLANKLINE>
+    Program interrupted. (Use 'cont' to resume).
+    > <doctest test.test_pdb.test_pdb_sigint_with_breakpoint[0]>(2)interrupt()
+    -> signal.raise_signal(signal.SIGINT)
+    (Pdb) continue
+    """
+
 def test_pdb_issue_20766():
     """Test for reference leaks when the SIGINT handler is set.
 
