@@ -725,12 +725,12 @@ faulthandler_thread(void *unused)
     PyThread_release_lock(thread.running);
 }
 
-static void
+static PyObject *
 cancel_dump_traceback_later(void)
 {
     /* If not scheduled, nothing to cancel */
     if (!thread.cancel_event) {
-        return;
+        return NULL;
     }
 
     /* Notify cancellation */
@@ -743,11 +743,13 @@ cancel_dump_traceback_later(void)
     /* The main thread should always hold the cancel_event lock */
     PyThread_acquire_lock(thread.cancel_event, 1);
 
-    Py_CLEAR(thread.file);
+    PyObject *old_file = thread.file;
+    thread.file = NULL;
     if (thread.header) {
         PyMem_Free(thread.header);
         thread.header = NULL;
     }
+    return old_file;
 }
 
 #define SEC_TO_US (1000 * 1000)
@@ -871,9 +873,10 @@ faulthandler_dump_traceback_later_impl(PyObject *module,
     }
 
     /* Cancel previous thread, if running */
-    cancel_dump_traceback_later();
+    PyObject *old_file = cancel_dump_traceback_later();
 
-    Py_XSETREF(thread.file, file);
+    assert(thread.file == NULL);
+    thread.file = file;
     thread.fd = fd;
     /* the downcast is safe: we check that 0 < timeout_us < PY_TIMEOUT_MAX */
     thread.timeout_us = (PY_TIMEOUT_T)timeout_us;
@@ -889,16 +892,19 @@ faulthandler_dump_traceback_later_impl(PyObject *module,
 
     if (PyThread_start_new_thread(faulthandler_thread, NULL) == PYTHREAD_INVALID_THREAD_ID) {
         PyThread_release_lock(thread.running);
-        Py_CLEAR(thread.file);
+        thread.file = NULL;
         PyMem_Free(header);
         thread.header = NULL;
         PyMutex_Unlock(&faulthandler_mutex);
+        Py_XDECREF(old_file);
+        Py_XDECREF(file);
         PyErr_SetString(PyExc_RuntimeError,
                         "unable to start watchdog thread");
         return NULL;
     }
 
     PyMutex_Unlock(&faulthandler_mutex);
+    Py_XDECREF(old_file);
     Py_RETURN_NONE;
 }
 
@@ -914,8 +920,9 @@ faulthandler_cancel_dump_traceback_later_py_impl(PyObject *module)
 /*[clinic end generated code: output=2cf303015d39c926 input=51ad64b6ca8412a4]*/
 {
     PyMutex_Lock(&faulthandler_mutex);
-    cancel_dump_traceback_later();
+    PyObject *old_file = cancel_dump_traceback_later();
     PyMutex_Unlock(&faulthandler_mutex);
+    Py_XDECREF(old_file);
     Py_RETURN_NONE;
 }
 
@@ -1515,10 +1522,11 @@ void _PyFaulthandler_Fini(void)
 {
     /* later */
     if (thread.cancel_event) {
-        cancel_dump_traceback_later();
+        PyObject *old_file = cancel_dump_traceback_later();
         PyThread_release_lock(thread.cancel_event);
         PyThread_free_lock(thread.cancel_event);
         thread.cancel_event = NULL;
+        Py_XDECREF(old_file);
     }
     if (thread.running) {
         PyThread_free_lock(thread.running);
