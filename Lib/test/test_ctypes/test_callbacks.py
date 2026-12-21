@@ -530,6 +530,40 @@ class SampleCallbacksTestCase(unittest.TestCase):
         with self.assertRaises(ArgumentError):
             CFUNCTYPE(c_int, *(c_int,) * (CTYPES_MAX_ARGCOUNT + 1))
 
+    @unittest.skipUnless(hasattr(ctypes, 'WINFUNCTYPE'),
+                         'COM reference counting is Windows-only')
+    def test_callback_com_addref_lookup_error(self):
+        # gh-162412: on Windows, converting a ctypes callback argument runs
+        # TryAddRef(), which looks up '_needs_com_addref_' in the argument
+        # type's dict.  Class namespace keys that are not strings are kept
+        # as-is, so a hash-colliding object with a raising __eq__ can make
+        # the lookup fail.  The failure must surface as an unraisable
+        # exception and skip the Python callback; that the half-converted
+        # argument does not leak is covered by the refleak hunters.
+        class EvilKey:
+            def __hash__(self):
+                return hash("_needs_com_addref_")
+            def __eq__(self, other):
+                raise RuntimeError("evil comparison")
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", RuntimeWarning)
+            Evil = type("Evil", (ctypes.c_void_p,), {EvilKey(): True})
+
+        called = False
+        def cb(arg):
+            nonlocal called
+            called = True
+
+        ctypes_func = CFUNCTYPE(None, Evil)(cb)
+        with support.catch_unraisable_exception() as cm:
+            ctypes_func(None)
+            self.assertFalse(called)
+            self.assertIsInstance(cm.unraisable.exc_value, RuntimeError)
+            self.assertEqual(cm.unraisable.err_msg,
+                             f"Exception ignored while creating argument 0 "
+                             f"for ctypes callback function {cb!r}")
+
     def test_convert_result_error(self):
         def func():
             return ("tuple",)

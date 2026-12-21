@@ -1,0 +1,1 @@
+Fix a reference leak in the Windows :mod:`ctypes` callback argument conversion: when the ``_needs_com_addref_`` type dict lookup failed, the already-converted argument object was never released.
