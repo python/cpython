@@ -934,7 +934,7 @@ class TestSSL(test_utils.TestCase):
                     ssl=test_utils.simple_client_sslcontext())
                 self.assertEqual(await done, b''.join(CHUNKS))
             finally:
-                self.loop.call_soon(server.close)
+                server.close()
                 await server.wait_closed()
 
         self.loop.run_until_complete(asyncio.wait_for(run(), timeout=self.TIMEOUT))
