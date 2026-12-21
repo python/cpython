@@ -386,7 +386,13 @@ class _Stringifier:
             if isinstance(other.__ast_node__, str):
                 return ast.Name(id=other.__ast_node__), other.__extra_names__
             return other.__ast_node__, other.__extra_names__
-        elif type(other) is _Template:
+        elif type(other) is _Template and (
+            self.__stringifier_dict__.format == Format.STRING
+            or _contains_stringifier(other)
+        ):
+            # A template that refers to undefined names is rebuilt from its
+            # expressions. A fully evaluated one is passed through by name
+            # below, so evaluate() gives back the same object.
             return _template_to_ast(other), None
         elif (
             # In STRING format we don't bother with the create_unique_name() dance;
@@ -605,6 +611,26 @@ class _Stringifier:
     __neg__ = _make_unary_op(ast.USub())
 
     del _make_unary_op
+
+
+def _contains_stringifier(obj):
+    """Return whether *obj* holds a _Stringifier anywhere inside it."""
+    if isinstance(obj, _Stringifier):
+        return True
+    if type(obj) in (list, tuple, set):
+        return any(_contains_stringifier(elt) for elt in obj)
+    if type(obj) is dict:
+        return any(
+            _contains_stringifier(key) or _contains_stringifier(value)
+            for key, value in obj.items()
+        )
+    if type(obj) is slice:
+        return any(
+            _contains_stringifier(part) for part in (obj.start, obj.stop, obj.step)
+        )
+    if type(obj) is _Template:
+        return any(_contains_stringifier(value) for value in obj.values)
+    return False
 
 
 def _template_to_ast_constructor(template):
