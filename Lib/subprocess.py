@@ -1238,11 +1238,17 @@ class Popen:
                 if self.text_mode:
                     self.stdout = io.TextIOWrapper(self.stdout,
                             encoding=encoding, errors=errors)
+                    if bufsize == 0:
+                        # Do not read ahead, so that the stream stays
+                        # in sync with the file descriptor (gh-85394).
+                        self.stdout._CHUNK_SIZE = 1
             if errread != -1:
                 self.stderr = io.open(errread, 'rb', bufsize)
                 if self.text_mode:
                     self.stderr = io.TextIOWrapper(self.stderr,
                             encoding=encoding, errors=errors)
+                    if bufsize == 0:
+                        self.stderr._CHUNK_SIZE = 1
 
             self._execute_child(args, executable, preexec_fn, close_fds,
                                 pass_fds, cwd, env,
