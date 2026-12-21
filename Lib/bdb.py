@@ -369,6 +369,14 @@ class Bdb:
             # f_trace
             if self.stoplineno != -1:
                 self._set_caller_tracefunc(frame)
+        # Do not keep the finished frame alive.
+        self.frame_trace_lines_opcodes.pop(frame, None)
+        if self.cmdframe is frame:
+            self.cmdframe = None
+        # The "return" command needs returnframe after yield.
+        if (self.returnframe is frame and
+                not frame.f_code.co_flags & GENERATOR_AND_COROUTINE_FLAGS):
+            self.returnframe = None
         return self.trace_dispatch
 
     def dispatch_exception(self, frame, arg):
