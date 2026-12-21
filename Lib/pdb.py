@@ -481,7 +481,6 @@ class Pdb(bdb.Bdb, cmd.Cmd):
         if self.allow_kbdint:
             raise KeyboardInterrupt
         self.message("\nProgram interrupted. (Use 'cont' to resume).")
-        self.set_step()
         self.set_trace(frame)
 
     def reset(self):
