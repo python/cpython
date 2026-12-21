@@ -960,6 +960,7 @@ class _SelectorSocketTransport(_SelectorTransport):
     def __init__(self, loop, sock, protocol, waiter=None,
                  extra=None, server=None, context=None):
         self._read_ready_cb = None
+        self._aborted = False
         super().__init__(loop, sock, protocol, extra, server, context)
         self._eof = False
         self._empty_waiter = None
@@ -1274,10 +1275,11 @@ class _SelectorSocketTransport(_SelectorTransport):
 
     def _drain_received_before_close(self, exc):
         try:
-            if isinstance(self._protocol, protocols.BufferedProtocol):
-                self._drain_received__get_buffer()
-            else:
-                self._drain_received__data_received()
+            if not self._aborted:
+                if isinstance(self._protocol, protocols.BufferedProtocol):
+                    self._drain_received__get_buffer()
+                else:
+                    self._drain_received__data_received()
         finally:
             self._call_connection_lost(exc)
 
@@ -1336,6 +1338,9 @@ class _SelectorSocketTransport(_SelectorTransport):
                 return
             if not nbytes:
                 return
+            # Snapshot the length now: the protocol may release the
+            # view inside buffer_updated(), after which len() raises.
+            buflen = len(buf)
             try:
                 self._protocol.buffer_updated(nbytes)
             except (SystemExit, KeyboardInterrupt):
@@ -1348,7 +1353,6 @@ class _SelectorSocketTransport(_SelectorTransport):
                     'protocol': self._protocol,
                 })
                 return
-            buflen = len(buf)
             # Drop the view before the next get_buffer() call: the
             # protocol may resize the underlying buffer there, which
             # raises BufferError while an export is outstanding.
@@ -1380,6 +1384,13 @@ class _SelectorSocketTransport(_SelectorTransport):
 
     def _reset_empty_waiter(self):
         self._empty_waiter = None
+
+    def abort(self):
+        # Record the explicit abort even when the transport is already
+        # dying: a drain queued by a fatal write error must not deliver
+        # data after it, per abort()'s guarantees.
+        self._aborted = True
+        super().abort()
 
     def close(self):
         self._read_ready_cb = None

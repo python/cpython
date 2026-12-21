@@ -1267,6 +1267,20 @@ class SelectorSocketTransportTests(test_utils.TestCase):
         self.assertFalse(self.protocol.data_received.called)
         self.protocol.connection_lost.assert_called_once_with(err)
 
+    def test_write_fatal_error_no_drain_after_abort(self):
+        # abort() guarantees no more data is received, even when the
+        # write failure has already queued the drain callback.
+        err = self.sock.send.side_effect = OSError()
+        self.sock.recv.side_effect = [b'pending', BlockingIOError()]
+
+        transport = self.socket_transport()
+        transport.write(b'data')
+        transport.abort()
+        test_utils.run_briefly(self.loop)
+
+        self.assertFalse(self.protocol.data_received.called)
+        self.protocol.connection_lost.assert_called_once_with(err)
+
     def test_write_eof(self):
         tr = self.socket_transport()
         self.assertTrue(tr.can_write_eof())
@@ -1487,6 +1501,43 @@ class SelectorSocketTransportBufferedProtocolTests(test_utils.TestCase):
         test_utils.run_briefly(self.loop)
 
         self.assertEqual(2, self.protocol.buffer_updated.call_count)
+        self.protocol.connection_lost.assert_called_once_with(err)
+
+    def test_write_fatal_error_drain_buffered_view_released(self):
+        # A protocol may release the view inside buffer_updated():
+        # inspecting it afterwards raises ValueError and truncates
+        # the drain, so the length must be snapshotted beforehand.
+        err = self.sock.send.side_effect = OSError()
+        backing = bytearray(4)
+        state = {}
+
+        def get_buffer(hint):
+            state['view'] = memoryview(backing)
+            return state['view']
+
+        def updated(nbytes):
+            state['view'].release()
+
+        rounds = []
+
+        def fill(buf):
+            rounds.append(1)
+            if len(rounds) > 2:
+                raise BlockingIOError()
+            return len(buf)
+
+        self.protocol.get_buffer.side_effect = get_buffer
+        self.protocol.buffer_updated.side_effect = updated
+        # Not a mock: a mock records its call arguments and so pins
+        # each memoryview forever, which a real socket does not.
+        self.sock.recv_into = fill
+
+        transport = self.socket_transport()
+        transport.write(b'data')
+        test_utils.run_briefly(self.loop)
+
+        self.assertEqual(
+            2, self.protocol.buffer_updated.call_count)
         self.protocol.connection_lost.assert_called_once_with(err)
 
     def test_ctor(self):
