@@ -634,7 +634,7 @@ class TestDict(TestCase):
 
         threading_helper.run_concurrently([writer] + [reader] * 4)
 
-    def check_racing_popitem(self, d, read):
+    def check_racing_popitem(self, d, read, pause=0):
         # gh-163832: popitem() lets the next insert reuse the popped entry.
         # The writer cycles the last entry between "a": 1 and "b": 2, so a
         # lock-free read of "a" must never return 2.
@@ -649,13 +649,17 @@ class TestDict(TestCase):
                 d["b"] = 2
                 d.popitem()
                 d["a"] = 1
+                # Each write deopts the specialized readers: let them
+                # specialize again before the next one.
+                for _ in range(pause):
+                    pass
             done.set()
 
         def reader():
             while not done.is_set():
                 try:
                     value = read()
-                except (KeyError, AttributeError):
+                except (KeyError, AttributeError, NameError):
                     continue  # "a" is missing
                 if value != 1:
                     wrong.append(value)
@@ -672,6 +676,17 @@ class TestDict(TestCase):
         obj.a = 1
         return obj
 
+    # Reads "a" in a loop, so that the instruction under test is
+    # specialized and runs often.
+    READ_LOOP = """if 1:
+        def read():
+            for _ in range(1000):
+                value = {}
+                if value != 1:
+                    return value
+            return 1
+        """
+
     def test_racing_popitem_getitem(self):
         d = dict.fromkeys(range(1000))
         d["a"] = 1
@@ -683,7 +698,21 @@ class TestDict(TestCase):
 
     def test_racing_popitem_load_attr_module(self):
         mod = self.popitem_namespace(types.ModuleType("mod"))
-        self.check_racing_popitem(mod.__dict__, lambda: mod.a)
+        ns = {"mod": mod}
+        exec(self.READ_LOOP.format("mod.a"), ns)
+        self.check_racing_popitem(mod.__dict__, ns["read"], pause=8000)
+
+    def test_racing_popitem_load_global_module(self):
+        mod = types.ModuleType("mod")
+        exec(self.READ_LOOP.format("a"), mod.__dict__)
+        self.popitem_namespace(mod)
+        self.check_racing_popitem(mod.__dict__, mod.read, pause=8000)
+
+    def test_racing_popitem_load_global_builtin(self):
+        builtins = self.popitem_namespace(types.ModuleType("builtins")).__dict__
+        ns = {"__builtins__": builtins, "range": range}
+        exec(self.READ_LOOP.format("a"), ns)
+        self.check_racing_popitem(builtins, ns["read"], pause=8000)
 
 if __name__ == "__main__":
     unittest.main()

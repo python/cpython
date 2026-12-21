@@ -9273,7 +9273,15 @@
                     JUMP_TO_PREDICTED(LOAD_ATTR);
                 }
                 assert(keys->dk_kind == DICT_KEYS_UNICODE);
-                assert(index < FT_ATOMIC_LOAD_SSIZE_RELAXED(keys->dk_nentries));
+                #ifdef Py_GIL_DISABLED
+                if (index >= FT_ATOMIC_LOAD_SSIZE_RELAXED(keys->dk_nentries)) {
+                    UPDATE_MISS_STATS(LOAD_ATTR);
+                    assert(_PyOpcode_Deopt[opcode] == (LOAD_ATTR));
+                    JUMP_TO_PREDICTED(LOAD_ATTR);
+                }
+                #else
+                assert(index < keys->dk_nentries);
+                #endif
                 PyDictUnicodeEntry *ep = DK_UNICODE_ENTRIES(keys) + index;
                 PyObject *attr_o = FT_ATOMIC_LOAD_PTR_ACQUIRE(ep->me_value);
                 if (attr_o == NULL) {

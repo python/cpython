@@ -1113,7 +1113,6 @@ lookdict_index(PyDictKeysObject *k, Py_hash_t hash, Py_ssize_t index)
     Py_UNREACHABLE();
 }
 
-// do_lookup() that also returns the index slot of the match.
 static inline Py_ALWAYS_INLINE Py_ssize_t
 do_lookup_slot(PyDictObject *mp, PyDictKeysObject *dk, PyObject *key, Py_hash_t hash,
                int (*check_lookup)(PyDictObject *, PyDictKeysObject *, void *, Py_ssize_t ix, PyObject *key, Py_hash_t),
@@ -1617,12 +1616,15 @@ dictkeys_generic_lookup_threadsafe(PyDictObject *mp, PyDictKeysObject* dk, PyObj
     return do_lookup_slot(mp, dk, key, hash, compare_generic_threadsafe, slot);
 }
 
-// gh-163832: popitem() lets a new key reuse entry ix, but index slots are
-// never reused (is_unusable_slot()), so re-check the slot after the value.
+// gh-163832: popitem() lets a new key reuse entry ix, but an index slot only
+// changes from ix to DKIX_DUMMY (is_unusable_slot()), so re-check the slot
+// after the value.
 static inline int
 slot_unchanged(PyDictKeysObject *dk, size_t slot, Py_ssize_t ix)
 {
-    return dictkeys_get_index(dk, slot) == ix;
+    Py_ssize_t cur = dictkeys_get_index(dk, slot);
+    assert(cur == ix || cur == DKIX_DUMMY);
+    return cur != DKIX_DUMMY;
 }
 
 Py_ssize_t
