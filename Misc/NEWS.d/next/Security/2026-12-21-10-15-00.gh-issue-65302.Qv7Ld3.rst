@@ -1,0 +1,5 @@
+The ``idna`` codec no longer returns a name with more labels than it was
+given.  The NFKC step of nameprep can map a character such as U+2024 ONE DOT
+LEADER onto a label separator, so ``'169\u2024254\u2024169\u2024254'`` encoded
+to ``b'169.254.169.254'`` and :func:`socket.getaddrinfo` resolved a host other
+than the one the caller passed in.  Such a label is now rejected.
