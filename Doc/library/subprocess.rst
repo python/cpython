@@ -654,9 +654,13 @@ functions.
 
    .. note::
 
-      Specifying *user* will not drop existing supplementary group memberships!
-      The caller must also pass ``extra_groups=()`` to reduce the group membership
-      of the child process for security purposes.
+      Specifying *user* only changes the user ID of the child process.
+      It does not change its group IDs:
+      pass also *group* and *extra_groups* (for example, ``extra_groups=()``
+      to drop the supplementary groups of the parent).
+      Unlike :program:`su` or :program:`runuser`, it also does not change
+      the environment (for example, ``HOME`` or ``USER``);
+      pass *env* if the program needs it.
 
    .. availability:: POSIX
    .. versionadded:: 3.9
