@@ -12,6 +12,7 @@
 #include "pycore_moduleobject.h"  // _PyModule_GetState()
 #include "pycore_pyerrors.h"      // _PyErr_SetString()
 #include "pycore_pystate.h"       // _PyThreadState_GET()
+#include "pycore_qsbr.h"          // _Py_qsbr_quiescent_state()
 #include "pycore_signal.h"        // _Py_RestoreSignals()
 #include "pycore_time.h"          // _PyTime_FromSecondsObject()
 #include "pycore_tuple.h"         // _PyTuple_FromPairSteal
@@ -1774,6 +1775,12 @@ int
 PyErr_CheckSignals(void)
 {
     PyThreadState *tstate = _PyThreadState_GET();
+
+#ifdef Py_GIL_DISABLED
+    /* Let other threads reclaim memory held by QSBR while this thread is in
+       long-running native code. */
+    _Py_qsbr_quiescent_state(((_PyThreadStateImpl *)tstate)->qsbr);
+#endif
 
     /* Opportunistically check if the GC is scheduled to run and run it
        if we have a request. This is done here because native code needs

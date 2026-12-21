@@ -790,8 +790,8 @@ PyObject_Repr(PyObject *v)
     res = (*Py_TYPE(v)->tp_repr)(v);
     _Py_LeaveRecursiveCallTstate(tstate);
 
-    if (res == NULL) {
-        return NULL;
+    if (res == NULL || PyUnicode_CheckExact(res)) {
+        return res;
     }
     if (!PyUnicode_Check(res)) {
         _PyErr_Format(tstate, PyExc_TypeError,
@@ -799,6 +799,7 @@ PyObject_Repr(PyObject *v)
         Py_DECREF(res);
         return NULL;
     }
+    Py_SETREF(res, _PyUnicode_Copy(res));
     return res;
 }
 
@@ -835,6 +836,10 @@ PyObject_Str(PyObject *v)
     if (res == NULL) {
         return NULL;
     }
+    if (PyUnicode_CheckExact(res)) {
+        assert(_PyUnicode_CheckConsistency(res, 1));
+        return res;
+    }
     if (!PyUnicode_Check(res)) {
         _PyErr_Format(tstate, PyExc_TypeError,
                       "%T.__str__() must return a str, not %T", v, res);
@@ -842,6 +847,7 @@ PyObject_Str(PyObject *v)
         return NULL;
     }
     assert(_PyUnicode_CheckConsistency(res, 1));
+    Py_SETREF(res, _PyUnicode_Copy(res));
     return res;
 }
 
@@ -890,6 +896,9 @@ PyObject_Bytes(PyObject *v)
         Py_DECREF(func);
         if (result == NULL)
             return NULL;
+        if (PyBytes_CheckExact(result)) {
+            return result;
+        }
         if (!PyBytes_Check(result)) {
             PyErr_Format(PyExc_TypeError,
                          "%T.__bytes__() must return a bytes, not %T",
@@ -897,6 +906,8 @@ PyObject_Bytes(PyObject *v)
             Py_DECREF(result);
             return NULL;
         }
+        Py_SETREF(result, PyBytes_FromStringAndSize(PyBytes_AS_STRING(result),
+                                                    PyBytes_GET_SIZE(result)));
         return result;
     }
     else if (PyErr_Occurred())
@@ -3188,6 +3199,13 @@ finally:
 
 /* Trashcan support. */
 
+/* On platforms where the machine-stack margin is insufficient to prevent
+ * stack overflows, bound the nesting depth of deallocations using an
+ * explicit counter, as the trashcan did up to Python 3.12. */
+#ifdef _Py_TRASHCAN_UNWIND_LIMIT
+#define TRASH_NESTING(tstate) (((_PyThreadStateImpl *)(tstate))->trash_dealloc_nesting)
+#endif
+
 /* Add op to the tstate->delete_later list.  Called when the current
  * call-stack depth gets large.  op must be a gc'ed object, with refcount 0.
  *  Py_DECREF must already have been called on it.
@@ -3219,6 +3237,9 @@ _PyTrash_thread_deposit_object(PyThreadState *tstate, PyObject *op)
 void
 _PyTrash_thread_destroy_chain(PyThreadState *tstate)
 {
+#ifdef _Py_TRASHCAN_UNWIND_LIMIT
+    TRASH_NESTING(tstate)++;
+#endif
     while (tstate->delete_later) {
         PyObject *op = tstate->delete_later;
         destructor dealloc = Py_TYPE(op)->tp_dealloc;
@@ -3248,6 +3269,10 @@ _PyTrash_thread_destroy_chain(PyThreadState *tstate)
         _PyReftracerTrack(op, PyRefTracer_DESTROY);
         (*dealloc)(op);
     }
+#ifdef _Py_TRASHCAN_UNWIND_LIMIT
+    assert(TRASH_NESTING(tstate) > 0);
+    TRASH_NESTING(tstate)--;
+#endif
 }
 
 void _Py_NO_RETURN
@@ -3319,10 +3344,19 @@ py_dealloc(PyObject *op)
     if (gc_flag) {
         tstate = _PyThreadState_GET();
         margin = _Py_RecursionLimit_GetMargin(tstate);
+#ifdef _Py_TRASHCAN_UNWIND_LIMIT
+        if (TRASH_NESTING(tstate) >= _Py_TRASHCAN_UNWIND_LIMIT) {
+            _PyTrash_thread_deposit_object(tstate, (PyObject *)op);
+            return;
+        }
+#endif
         if (margin < 2) {
             _PyTrash_thread_deposit_object(tstate, (PyObject *)op);
             return;
         }
+#ifdef _Py_TRASHCAN_UNWIND_LIMIT
+        TRASH_NESTING(tstate)++;
+#endif
     }
 #ifdef Py_DEBUG
     if (tstate == NULL) {
@@ -3347,6 +3381,13 @@ py_dealloc(PyObject *op)
     _PyReftracerTrack(op, PyRefTracer_DESTROY);
     (*dealloc)(op);
 
+#ifdef _Py_TRASHCAN_UNWIND_LIMIT
+    if (gc_flag) {
+        assert(TRASH_NESTING(tstate) > 0);
+        TRASH_NESTING(tstate)--;
+    }
+#endif
+
 #ifdef Py_DEBUG
     // gh-89373: The tp_dealloc function must leave the current exception
     // unchanged.
@@ -3370,7 +3411,13 @@ py_dealloc(PyObject *op)
     Py_DECREF(type);
 #endif
     if (gc_flag && tstate->delete_later && margin >= 4) {
+#ifdef _Py_TRASHCAN_UNWIND_LIMIT
+        if (TRASH_NESTING(tstate) == 0) {
+            _PyTrash_thread_destroy_chain(tstate);
+        }
+#else
         _PyTrash_thread_destroy_chain(tstate);
+#endif
     }
 }
 
@@ -3482,17 +3529,65 @@ PyRefTracer PyRefTracer_GetTracer(void** data) {
 
 
 
-static PyObject* constants[] = {
-    &_Py_NoneStruct,                   // Py_CONSTANT_NONE
-    (PyObject*)(&_Py_FalseStruct),     // Py_CONSTANT_FALSE
-    (PyObject*)(&_Py_TrueStruct),      // Py_CONSTANT_TRUE
-    &_Py_EllipsisObject,               // Py_CONSTANT_ELLIPSIS
-    &_Py_NotImplementedStruct,         // Py_CONSTANT_NOT_IMPLEMENTED
-    NULL,  // Py_CONSTANT_ZERO
-    NULL,  // Py_CONSTANT_ONE
-    NULL,  // Py_CONSTANT_EMPTY_STR
-    NULL,  // Py_CONSTANT_EMPTY_BYTES
-    NULL,  // Py_CONSTANT_EMPTY_TUPLE
+static PyObject* constants[_Py_CONSTANT_END] = {
+    [Py_CONSTANT_NONE] = &_Py_NoneStruct,
+    [Py_CONSTANT_FALSE] = (PyObject*)(&_Py_FalseStruct),
+    [Py_CONSTANT_TRUE] = (PyObject*)(&_Py_TrueStruct),
+    [Py_CONSTANT_ELLIPSIS] = &_Py_EllipsisObject,
+    [Py_CONSTANT_NOT_IMPLEMENTED] = &_Py_NotImplementedStruct,
+
+    // Objects that are not accessible here at compile time are added
+    // in _Py_GetConstant_Init below.
+
+// Constant with "PyXYZ" prefix, like PyBool_Type
+#define CONSTANT_TYPE(NAME) [Py_CONSTANT_ ## NAME] = (PyObject*)(&Py ## NAME)
+
+    CONSTANT_TYPE(BaseObject_Type),
+    CONSTANT_TYPE(Bool_Type),
+    CONSTANT_TYPE(ByteArray_Type),
+    CONSTANT_TYPE(Bytes_Type),
+    CONSTANT_TYPE(CFunction_Type),
+    CONSTANT_TYPE(Capsule_Type),
+    CONSTANT_TYPE(ClassMethodDescr_Type),
+    CONSTANT_TYPE(Complex_Type),
+    CONSTANT_TYPE(DictProxy_Type),
+    CONSTANT_TYPE(Dict_Type),
+    CONSTANT_TYPE(Ellipsis_Type),
+    CONSTANT_TYPE(Enum_Type),
+    CONSTANT_TYPE(Filter_Type),
+    CONSTANT_TYPE(Float_Type),
+    CONSTANT_TYPE(FrozenSet_Type),
+    CONSTANT_TYPE(GetSetDescr_Type),
+    CONSTANT_TYPE(List_Type),
+    CONSTANT_TYPE(Long_Type),
+    CONSTANT_TYPE(Map_Type),
+    CONSTANT_TYPE(MemberDescr_Type),
+    CONSTANT_TYPE(MemoryView_Type),
+    CONSTANT_TYPE(MethodDescr_Type),
+    CONSTANT_TYPE(Module_Type),
+    CONSTANT_TYPE(Property_Type),
+    CONSTANT_TYPE(Range_Type),
+    CONSTANT_TYPE(Reversed_Type),
+    CONSTANT_TYPE(Set_Type),
+    CONSTANT_TYPE(Slice_Type),
+    CONSTANT_TYPE(Super_Type),
+    CONSTANT_TYPE(TraceBack_Type),
+    CONSTANT_TYPE(Tuple_Type),
+    CONSTANT_TYPE(Type_Type),
+    CONSTANT_TYPE(Unicode_Type),
+    CONSTANT_TYPE(WrapperDescr_Type),
+    CONSTANT_TYPE(Zip_Type),
+    CONSTANT_TYPE(Method_Type),
+    CONSTANT_TYPE(FrozenDict_Type),
+
+    /* Slight naming difference */
+    [Py_CONSTANT_GenericAlias_Type] = (PyObject*)(&Py_GenericAliasType)
+
+#undef CONSTANT_TYPE
+
+    // Exceptions are added in _Py_GetConstant_Init.
+    // (PyExc_* are pointers, not the objects themselves, so they cannot be
+    // used in an initializer.)
 };
 
 void
@@ -3503,8 +3598,79 @@ _Py_GetConstant_Init(void)
     constants[Py_CONSTANT_EMPTY_STR] = PyUnicode_New(0, 0);
     constants[Py_CONSTANT_EMPTY_BYTES] = PyBytes_FromStringAndSize("", 0);
     constants[Py_CONSTANT_EMPTY_TUPLE] = PyTuple_New(0);
+
+#define CONSTANT_EXC(NAME) \
+        constants[Py_CONSTANT_ ## NAME] = Py ## NAME
+    CONSTANT_EXC(Exc_ArithmeticError);
+    CONSTANT_EXC(Exc_AssertionError);
+    CONSTANT_EXC(Exc_AttributeError);
+    CONSTANT_EXC(Exc_BaseException);
+    CONSTANT_EXC(Exc_BaseExceptionGroup);
+    CONSTANT_EXC(Exc_BlockingIOError);
+    CONSTANT_EXC(Exc_BrokenPipeError);
+    CONSTANT_EXC(Exc_BufferError);
+    CONSTANT_EXC(Exc_BytesWarning);
+    CONSTANT_EXC(Exc_ChildProcessError);
+    CONSTANT_EXC(Exc_ConnectionAbortedError);
+    CONSTANT_EXC(Exc_ConnectionError);
+    CONSTANT_EXC(Exc_ConnectionRefusedError);
+    CONSTANT_EXC(Exc_ConnectionResetError);
+    CONSTANT_EXC(Exc_DeprecationWarning);
+    CONSTANT_EXC(Exc_EOFError);
+    CONSTANT_EXC(Exc_EncodingWarning);
+    CONSTANT_EXC(Exc_Exception);
+    CONSTANT_EXC(Exc_FileExistsError);
+    CONSTANT_EXC(Exc_FileNotFoundError);
+    CONSTANT_EXC(Exc_FloatingPointError);
+    CONSTANT_EXC(Exc_FutureWarning);
+    CONSTANT_EXC(Exc_GeneratorExit);
+    CONSTANT_EXC(Exc_ImportError);
+    CONSTANT_EXC(Exc_ImportWarning);
+    CONSTANT_EXC(Exc_IndentationError);
+    CONSTANT_EXC(Exc_IndexError);
+    CONSTANT_EXC(Exc_InterruptedError);
+    CONSTANT_EXC(Exc_IsADirectoryError);
+    CONSTANT_EXC(Exc_KeyError);
+    CONSTANT_EXC(Exc_KeyboardInterrupt);
+    CONSTANT_EXC(Exc_LookupError);
+    CONSTANT_EXC(Exc_MemoryError);
+    CONSTANT_EXC(Exc_ModuleNotFoundError);
+    CONSTANT_EXC(Exc_NameError);
+    CONSTANT_EXC(Exc_NotADirectoryError);
+    CONSTANT_EXC(Exc_NotImplementedError);
+    CONSTANT_EXC(Exc_OSError);
+    CONSTANT_EXC(Exc_OverflowError);
+    CONSTANT_EXC(Exc_PendingDeprecationWarning);
+    CONSTANT_EXC(Exc_PermissionError);
+    CONSTANT_EXC(Exc_ProcessLookupError);
+    CONSTANT_EXC(Exc_RecursionError);
+    CONSTANT_EXC(Exc_ReferenceError);
+    CONSTANT_EXC(Exc_ResourceWarning);
+    CONSTANT_EXC(Exc_RuntimeError);
+    CONSTANT_EXC(Exc_RuntimeWarning);
+    CONSTANT_EXC(Exc_StopAsyncIteration);
+    CONSTANT_EXC(Exc_StopIteration);
+    CONSTANT_EXC(Exc_SyntaxError);
+    CONSTANT_EXC(Exc_SyntaxWarning);
+    CONSTANT_EXC(Exc_SystemError);
+    CONSTANT_EXC(Exc_SystemExit);
+    CONSTANT_EXC(Exc_TabError);
+    CONSTANT_EXC(Exc_TimeoutError);
+    CONSTANT_EXC(Exc_TypeError);
+    CONSTANT_EXC(Exc_UnboundLocalError);
+    CONSTANT_EXC(Exc_UnicodeDecodeError);
+    CONSTANT_EXC(Exc_UnicodeEncodeError);
+    CONSTANT_EXC(Exc_UnicodeError);
+    CONSTANT_EXC(Exc_UnicodeTranslateError);
+    CONSTANT_EXC(Exc_UnicodeWarning);
+    CONSTANT_EXC(Exc_UserWarning);
+    CONSTANT_EXC(Exc_ValueError);
+    CONSTANT_EXC(Exc_Warning);
+    CONSTANT_EXC(Exc_ZeroDivisionError);
+#undef CONSTANT_EXC
+
 #ifndef NDEBUG
-    for (size_t i=0; i < Py_ARRAY_LENGTH(constants); i++) {
+    for (size_t i=0; i < _Py_CONSTANT_END; i++) {
         assert(constants[i] != NULL);
         assert(_Py_IsImmortal(constants[i]));
     }
@@ -3514,7 +3680,7 @@ _Py_GetConstant_Init(void)
 PyObject*
 Py_GetConstant(unsigned int constant_id)
 {
-    if (constant_id < Py_ARRAY_LENGTH(constants)) {
+    if (constant_id < _Py_CONSTANT_END) {
         return constants[constant_id];
     }
     else {

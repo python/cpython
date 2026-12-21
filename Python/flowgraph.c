@@ -2885,7 +2885,11 @@ static void
 load_fast_push_block(basicblock ***sp, basicblock *target,
                      Py_ssize_t start_depth)
 {
-    assert(target->b_startdepth >= 0 && target->b_startdepth == start_depth);
+    if (target->b_startdepth < 0) {
+        assert(target->b_iused == 0);
+        target->b_startdepth = (int)start_depth;
+    }
+    assert(target->b_startdepth == start_depth);
     if (!target->b_visited) {
         target->b_visited = 1;
         *(*sp)++ = target;
@@ -4032,7 +4036,6 @@ fix_cell_offsets(_PyCompile_CodeUnitMetadata *umd, basicblock *entryblock, int *
                 case LOAD_CLOSURE:
                 case LOAD_DEREF:
                 case STORE_DEREF:
-                case DELETE_DEREF:
                 case LOAD_FROM_DICT_OR_DEREF:
                     assert(oldoffset >= 0);
                     assert(oldoffset < noffsets);

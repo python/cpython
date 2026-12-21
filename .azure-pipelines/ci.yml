@@ -5,7 +5,7 @@ jobs:
   displayName: Pre-build checks
 
   pool:
-    vmImage: ubuntu-24.04
+    vmImage: ubuntu-26.04
 
   steps:
   - template: ./prebuild-checks.yml
@@ -44,5 +44,5 @@ jobs:
       kind: embed
   - template: ./windows-layout-steps.yml
     parameters:
-      kind: appx
+      kind: pymanager
       fulltest: true

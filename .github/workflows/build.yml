@@ -162,6 +162,7 @@ jobs:
           - x64
           - Win32
           - arm64
+          - arm64ec
         free-threading:
           - false
           - true
@@ -173,6 +174,8 @@ jobs:
           - { arch: Win32, free-threading: true }
           # Skip Win32 on tail-call interpreter builds
           - { arch: Win32, interpreter: tail-call }
+          # Skip ARM64EC on tail-call interpreter builds
+          - { arch: arm64ec, interpreter: tail-call }
     uses: $/.github/workflows/reusable-windows.yml
     with:
       arch: ${{ matrix.arch }}
@@ -421,7 +424,7 @@ jobs:
         # failing when executed from inside a virtual environment.
         "${VENV_PYTHON}" -m test \
           -W \
-          --slowest \
+          --slowest --peak-memory-usage \
           -j4 \
           --timeout 900 \
           -x test_asyncio \
