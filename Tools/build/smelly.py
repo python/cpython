@@ -1,6 +1,7 @@
 #!/usr/bin/env python
 # Script checking that all symbols exported by libpython start with Py or _Py
 
+import glob
 import os.path
 import subprocess
 import sys
@@ -23,6 +24,10 @@ EXCEPTIONS = frozenset({
 IGNORED_EXTENSION = "_ctypes_test"
 # Ignore constructor and destructor functions
 IGNORED_SYMBOLS = {'_init', '_fini'}
+
+# Vendored libraries whose symbols are renamed to use a "Py" prefix, see
+# Modules/expat/pyexpatns.h and Modules/_hacl/python_hacl_namespaces.h.
+VENDORED_LIBRARY_DIRS = ("Modules/expat", "Modules/_hacl")
 
 
 def is_local_symbol_type(symtype):
@@ -117,12 +122,30 @@ def check_library(library, dynamic=False):
     return len(smelly_symbols)
 
 
-def check_extensions():
-    print(__file__)
+def get_config_dir():
     # This assumes pybuilddir.txt is in same directory as pyconfig.h.
     # In the case of out-of-tree builds, we can't assume pybuilddir.txt is
     # in the source folder.
-    config_dir = os.path.dirname(sysconfig.get_config_h_filename())
+    return os.path.dirname(sysconfig.get_config_h_filename())
+
+
+def check_vendored_libraries():
+    # Check the object files: they are not part of libpython, and their
+    # symbols are hidden in the extension modules they are linked into.
+    config_dir = get_config_dir()
+    nsymbol = 0
+    for dirname in VENDORED_LIBRARY_DIRS:
+        pattern = os.path.join(config_dir, dirname, '*.o')
+        for filename in sorted(glob.glob(pattern)):
+            print()
+            nsymbol += check_library(filename)
+
+    return nsymbol
+
+
+def check_extensions():
+    print(__file__)
+    config_dir = get_config_dir()
     filename = os.path.join(config_dir, "pybuilddir.txt")
     try:
         with open(filename, encoding="utf-8") as fp:
@@ -166,6 +189,9 @@ def main():
     if LDLIBRARY != LIBRARY:
         print()
         nsymbol += check_library(LDLIBRARY, dynamic=True)
+
+    # Check vendored libraries like Expat and HACL*
+    nsymbol += check_vendored_libraries()
 
     # Check extension modules like _ssl.cpython-310d-x86_64-linux-gnu.so
     nsymbol += check_extensions()
