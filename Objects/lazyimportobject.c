@@ -474,8 +474,19 @@ lazy_import_resolve_impl(PyThreadState *tstate, PyObject *lazy_import,
                 Py_DECREF(cached);
                 Py_DECREF(prefix);
             }
-            PyObject *loaded = lazy_import_get_loaded_attr(
-                tstate, name, &_Py_ID(__name__));
+            // A probe failure inside the prefix loop above can also be a
+            // BaseException (KeyboardInterrupt/SystemExit) escaping the
+            // module __spec__ access: lazy_import_get_loaded_attr() clears
+            // only regular exceptions. Looking up another attribute with
+            // that exception still pending trips exception-pending
+            // assertions in debug builds, and an ordinary exception raised
+            // here would replace the pending BaseException only to be
+            // cleared as a probe failure, silently swallowing it.
+            PyObject *loaded = NULL;
+            if (!PyErr_Occurred()) {
+                loaded = lazy_import_get_loaded_attr(
+                    tstate, name, &_Py_ID(__name__));
+            }
             if (regular && (!complete || loaded == NULL) && !PyErr_Occurred()) {
                 Py_SETREF(name, PyUnicode_Substring(name, 0, dot));
             }
