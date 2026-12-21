@@ -949,6 +949,11 @@ class _SelectorTransport(transports._FlowControlMixin,
 
 class _SelectorSocketTransport(_SelectorTransport):
 
+    # Best-effort bound for the fatal-write drain: with the default
+    # max_size this covers up to 4 MiB of in-flight data, far beyond
+    # typical socket buffers, while always terminating promptly.
+    _drain_max_reads = 16
+
     _start_tls_compatible = True
     _sendfile_compatible = constants._SendfileMode.TRY_NATIVE
 
@@ -1254,11 +1259,18 @@ class _SelectorSocketTransport(_SelectorTransport):
             self._buffer.clear()
             self._buffer_size = 0
             self._loop._remove_writer(self._sock_fd)
+        drain = self.is_reading()
         if not self._closing:
             self._closing = True
         self._loop._remove_reader(self._sock_fd)
         self._conn_lost += 1
-        self._call_soon(self._drain_received_before_close, exc)
+        if drain:
+            self._call_soon(self._drain_received_before_close, exc)
+        else:
+            # Reading was explicitly disabled (pause_reading()) or the
+            # transport was already close()ing: both guarantee that no
+            # further data is delivered, so skip the drain.
+            self._call_soon(self._call_connection_lost, exc)
 
     def _drain_received_before_close(self, exc):
         try:
@@ -1270,7 +1282,11 @@ class _SelectorSocketTransport(_SelectorTransport):
             self._call_connection_lost(exc)
 
     def _drain_received__data_received(self):
-        while True:
+        # Bounded work: a short read means the receive queue is empty,
+        # and the iteration cap covers a peer that keeps the queue
+        # full (possible on Unix domain sockets), so the loop is never
+        # starved and connection_lost() is always reached.
+        for _ in range(self._drain_max_reads):
             try:
                 data = self._sock.recv(self.max_size)
             except (BlockingIOError, InterruptedError):
@@ -1295,9 +1311,13 @@ class _SelectorSocketTransport(_SelectorTransport):
                     'protocol': self._protocol,
                 })
                 return
+            if len(data) < self.max_size:
+                # A short read emptied the receive queue.
+                return
 
     def _drain_received__get_buffer(self):
-        while True:
+        # Bounded like _drain_received__data_received().
+        for _ in range(self._drain_max_reads):
             try:
                 buf = self._protocol.get_buffer(-1)
                 if not len(buf):
@@ -1327,6 +1347,14 @@ class _SelectorSocketTransport(_SelectorTransport):
                     'transport': self,
                     'protocol': self._protocol,
                 })
+                return
+            buflen = len(buf)
+            # Drop the view before the next get_buffer() call: the
+            # protocol may resize the underlying buffer there, which
+            # raises BufferError while an export is outstanding.
+            buf = None
+            if nbytes < buflen:
+                # A short read emptied the receive queue.
                 return
 
     def can_write_eof(self):

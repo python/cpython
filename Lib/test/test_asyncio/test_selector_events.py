@@ -1221,6 +1221,52 @@ class SelectorSocketTransportTests(test_utils.TestCase):
         self.assertFalse(self.protocol.data_received.called)
         self.protocol.connection_lost.assert_called_once_with(err)
 
+    def test_write_fatal_error_drain_is_bounded(self):
+        # A peer that keeps the receive queue full (possible on Unix
+        # domain stream sockets) must not starve the loop forever:
+        # the drain is bounded and connection_lost() is still reached.
+        err = self.sock.send.side_effect = OSError()
+        full = b'x' * selector_events._SelectorSocketTransport.max_size
+        self.sock.recv.return_value = full
+
+        transport = self.socket_transport()
+        transport.write(b'data')
+        test_utils.run_briefly(self.loop)
+
+        self.assertEqual(
+            selector_events._SelectorSocketTransport._drain_max_reads,
+            self.protocol.data_received.call_count)
+        self.protocol.connection_lost.assert_called_once_with(err)
+
+    def test_write_fatal_error_no_drain_when_reading_paused(self):
+        # pause_reading() is a contract: no further data is delivered,
+        # not even bytes already pending when the write fails.
+        err = self.sock.send.side_effect = OSError()
+        self.sock.recv.side_effect = [b'pending', BlockingIOError()]
+
+        transport = self.socket_transport()
+        transport.pause_reading()
+        transport.write(b'data')
+        test_utils.run_briefly(self.loop)
+
+        self.assertFalse(self.protocol.data_received.called)
+        self.protocol.connection_lost.assert_called_once_with(err)
+
+    def test_write_fatal_error_no_drain_after_close(self):
+        # close() guarantees no further data is delivered, even when
+        # the final flush write then fails fatally.
+        transport = self.socket_transport()
+        transport._buffer.extend(b'data')
+        transport.close()
+        err = self.sock.send.side_effect = OSError()
+        self.sock.recv.side_effect = [b'pending', BlockingIOError()]
+
+        transport._write_ready()
+        test_utils.run_briefly(self.loop)
+
+        self.assertFalse(self.protocol.data_received.called)
+        self.protocol.connection_lost.assert_called_once_with(err)
+
     def test_write_eof(self):
         tr = self.socket_transport()
         self.assertTrue(tr.can_write_eof())
@@ -1410,6 +1456,38 @@ class SelectorSocketTransportBufferedProtocolTests(test_utils.TestCase):
 
         self.assertEqual([('buffer_updated', 3),
                           ('connection_lost', err)], events)
+
+    def test_write_fatal_error_drain_buffered_buffer_regrowth(self):
+        # A protocol that grows its backing store in get_buffer()
+        # raises BufferError if the previous view is still alive:
+        # the drain must drop each view before requesting the next,
+        # or input is silently truncated.
+        err = self.sock.send.side_effect = OSError()
+        backing = bytearray(4)
+
+        def get_buffer(hint):
+            backing.extend(b'\x00' * 4)
+            return memoryview(backing)
+
+        rounds = []
+
+        def fill(buf):
+            rounds.append(1)
+            if len(rounds) > 2:
+                raise BlockingIOError()
+            return len(buf)
+
+        self.protocol.get_buffer.side_effect = get_buffer
+        # Not a mock: a mock records its call arguments and so pins
+        # each memoryview forever, which a real socket does not.
+        self.sock.recv_into = fill
+
+        transport = self.socket_transport()
+        transport.write(b'data')
+        test_utils.run_briefly(self.loop)
+
+        self.assertEqual(2, self.protocol.buffer_updated.call_count)
+        self.protocol.connection_lost.assert_called_once_with(err)
 
     def test_ctor(self):
         waiter = self.loop.create_future()
