@@ -92,9 +92,7 @@ doinit(struct _Py_cpu_features *cpu)
                    is_set(xcr0, XCR0_YMM) &&
                    is_set(ecx1, CPUID_AVX);
     x86->avx2 = has_avx && is_set(ebx7, CPUID_AVX2);
-
     x86->ssse3 = is_set(ecx1, CPUID_SSSE3);
-    x86->avx2 = is_set(ebx7, CPUID_AVX2) && has_avx;
 }
 
 #endif  /* !Py_CPU_X86_H */
