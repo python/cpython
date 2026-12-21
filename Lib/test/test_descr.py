@@ -6662,9 +6662,13 @@ class GetMethodWithGetAttrTests(unittest.TestCase):
             def f(self, a=0, *, baz=None):
                 return ("f", a, baz)
 
+        class StrSub(str):
+            pass
+
         c = C()
         c.__dict__ = {}
         self.assertEqual(operator.methodcaller("f", 1, baz=3)(c), ("f", 1, 3))
+        self.assertEqual(operator.methodcaller(StrSub("f"), 1, baz=3)(c), ("f", 1, 3))
         self.assertEqual(
             operator.methodcaller("missing", 1, baz=2)(c),
             ("getattr", "missing", (1,), {"baz": 2}),
