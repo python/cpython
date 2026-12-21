@@ -839,7 +839,8 @@ def _namespaces(elem, default_namespace=None, prefix_map=None):
                 if default_namespace is None:
                     default_namespace = uri
                 elif default_namespace != uri:
-                    raise ValueError("conflicting default namespace")
+                    raise ValueError(f"conflicting default namespace: "
+                                     f"{default_namespace!r} and {uri!r}")
             else:
                 preferred.setdefault(uri, prefix)
 
