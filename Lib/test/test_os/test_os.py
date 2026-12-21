@@ -1181,16 +1181,12 @@ class UtimeTests(unittest.TestCase):
     @staticmethod
     def ns_to_sec_decimal(ns):
         # Convert a number of nanosecond (int) to a number of seconds (Decimal).
-        # Round towards infinity by adding 0.5 nanosecond to avoid rounding
-        # issue, os.utime() rounds towards minus infinity.
-        return decimal.Decimal('1e-9') * ns + decimal.Decimal('0.5e-9')
+        return decimal.Decimal('1e-9') * ns
 
     @staticmethod
     def ns_to_sec_fraction(ns):
         # Convert a number of nanosecond (int) to a number of seconds (Fraction).
-        # Round towards infinity by adding 0.5 nanosecond to avoid rounding
-        # issue, os.utime() rounds towards minus infinity.
-        return fractions.Fraction(ns, 10**9) + fractions.Fraction(1, 2*10**9)
+        return fractions.Fraction(ns, 10**9)
 
     def test_utime_by_indexed(self):
         # pass times as floating-point seconds as the second indexed parameter
@@ -3918,6 +3914,18 @@ class TestSendfile(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(hash(self.server_buffer), hash(expected_data))
 
     @requires_headers_trailers
+    async def test_headers_with_zero_count(self):
+        offset = len(self.DATA) - 2
+        sent = await self.async_sendfile(self.sockno, self.fileno, offset, 0,
+                                         headers=[b"H"])
+        self.client.close()
+        await self.server.wait_closed()
+
+        expected = b"H" + self.DATA[offset:]
+        self.assertEqual(self.server_buffer, expected)
+        self.assertEqual(sent, len(expected))
+
+    @requires_headers_trailers
     async def test_trailers(self):
         TESTFN2 = os_helper.TESTFN + "2"
         file_data = b"abcdef"
@@ -3931,6 +3939,18 @@ class TestSendfile(unittest.IsolatedAsyncioTestCase):
             self.client.close()
             await self.server.wait_closed()
             self.assertEqual(self.server_buffer, b"abcde123456789")
+
+    @requires_headers_trailers
+    async def test_headers_released_on_invalid_trailers(self):
+        # Errors after exporting the header buffers must release them,
+        # otherwise the bytearray cannot be resized.
+        for trailers in object(), [object()], [b"x", object()]:
+            with self.subTest(trailers=trailers):
+                header = bytearray(b"header")
+                with self.assertRaises(TypeError):
+                    os.sendfile(self.sockno, self.fileno, 0, 0,
+                                headers=[header], trailers=trailers)
+                header.append(0)
 
     @requires_headers_trailers
     @requires_32b
@@ -4558,6 +4578,15 @@ class TimerfdTests(unittest.TestCase):
 
         total_time_ns = initial_expiration_ns + interval_ns * (count - 1)
         self.assertGreater(t, total_time_ns - self.CLOCK_RES_NS)
+
+    def test_timerfd_settime_nan(self):
+        fd = self.timerfd_create(time.CLOCK_REALTIME)
+
+        with self.assertRaises(ValueError):
+            os.timerfd_settime(fd, initial=float("nan"))
+        with self.assertRaises(ValueError):
+            os.timerfd_settime(fd, interval=float("nan"))
+
 
 class OSErrorTests(unittest.TestCase):
     def setUp(self):
