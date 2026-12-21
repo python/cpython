@@ -2,6 +2,7 @@
 
 import unittest
 import time
+import weakref
 
 import asyncio
 
@@ -18,6 +19,25 @@ class TimeoutTests(unittest.IsolatedAsyncioTestCase):
             async with asyncio.timeout(0.01) as cm:
                 await asyncio.sleep(10)
         self.assertTrue(cm.expired())
+
+    async def test_timeout_releases_task_on_exit(self):
+        async def worker(cm):
+            try:
+                async with cm:
+                    await asyncio.sleep(0)
+            except TimeoutError:
+                pass
+
+        for delay in (None, 0):
+            with self.subTest(delay=delay):
+                cm = asyncio.timeout(delay)
+                task = asyncio.create_task(worker(cm))
+                ref = weakref.ref(task)
+                await task
+                del task
+                await asyncio.sleep(0)
+                self.assertEqual(cm.expired(), delay == 0)
+                self.assertIsNone(ref())
 
     async def test_timeout_at_basic(self):
         loop = asyncio.get_running_loop()
