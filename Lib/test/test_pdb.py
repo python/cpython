@@ -2916,9 +2916,45 @@ def test_pdb_closure_exception():
     (Pdb) lst
     [1]
     (Pdb) x = 2; (lambda: x)(); 1/0
+    2
     *** ZeroDivisionError: division by zero
     (Pdb) x
     2
+    (Pdb) c
+    """
+
+def test_pdb_closure_statements():
+    """Test for statements that involve closure
+
+    >>> g = 1
+    >>> def test_function():
+    ...     x = 2
+    ...     g = 3
+    ...     import pdb; pdb.Pdb(nosigint=True, readrc=False).set_trace()
+
+    >>> with PdbTestInput([  # doctest: +NORMALIZE_WHITESPACE
+    ...     'y = 10; (lambda: y)()',
+    ...     'for i in range(2): (lambda: i)()',
+    ...     'global g; y = g; y = (lambda: y)()',
+    ...     'y',
+    ...     "len((lambda: '''",
+    ...     "''')())",
+    ...     'c'
+    ... ]):
+    ...     test_function()
+    > <doctest test.test_pdb.test_pdb_closure_statements[1]>(4)test_function()
+    -> import pdb; pdb.Pdb(nosigint=True, readrc=False).set_trace()
+    (Pdb) y = 10; (lambda: y)()
+    10
+    (Pdb) for i in range(2): (lambda: i)()
+    0
+    1
+    (Pdb) global g; y = g; y = (lambda: y)()
+    (Pdb) y
+    1
+    (Pdb) len((lambda: '''
+    ...   ''')())
+    1
     (Pdb) c
     """
 

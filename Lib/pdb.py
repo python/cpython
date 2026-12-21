@@ -89,9 +89,11 @@ from warnings import deprecated
 
 lazy import _colorize
 lazy import argparse
+lazy import ast
 lazy import asyncio
 lazy import glob
 lazy import json
+lazy import keyword
 lazy import pprint
 lazy import re
 lazy import runpy
@@ -498,6 +500,18 @@ class PdbPyReplInput:
             buffer = ' ' * redact_length + buffer[redact_length:]
 
         yield from _pyrepl.utils.gen_colors(buffer)
+
+
+def _walk_code_block(stmts):
+    """Yield statements and expressions of a code block,
+    without entering nested scopes."""
+    todo = list(stmts)
+    while todo:
+        node = todo.pop()
+        yield node
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef,
+                                 ast.ClassDef, ast.Lambda)):
+            todo.extend(ast.iter_child_nodes(node))
 
 
 class Pdb(bdb.Bdb, cmd.Cmd):
@@ -1025,45 +1039,58 @@ class Pdb(bdb.Bdb, cmd.Cmd):
         locals_copy = dict(locals)
 
         locals_copy["__pdb_eval__"] = {
-            "result": None,
+            "display": self.displayhook,
             "write_back": {}
         }
 
-        # If the source is an expression, we need to print its value
-        try:
-            compile(source, "<string>", "eval")
-        except SyntaxError:
-            pass
-        else:
-            source = "__pdb_eval__['result'] = " + source
-
-        # Add write-back to update the locals
-        source = ("try:\n" +
-                  textwrap.indent(source, "  ") + "\n" +
-                  "finally:\n" +
-                  "  __pdb_eval__['write_back'] = locals()")
-
-        # Build a closure source code with freevars from locals like:
+        # Build a closure with freevars from locals like:
         # def __pdb_outer():
         #   var = None
         #   def __pdb_scope():  # This is the code object we want to execute
         #     nonlocal var
-        #     <source>
+        #     try:
+        #       <source>
+        #     finally:
+        #       __pdb_eval__['write_back'] = locals()
         #   return __pdb_scope.__code__
-        source_with_closure = ("def __pdb_outer():\n" +
-                               "\n".join(f"  {var} = None" for var in locals_copy) + "\n" +
-                               "  def __pdb_scope():\n" +
-                               "\n".join(f"    nonlocal {var}" for var in locals_copy) + "\n" +
-                               textwrap.indent(source, "    ") + "\n" +
-                               "  return __pdb_scope.__code__"
-                               )
+        # The source is inserted as AST, so that string literals and line
+        # numbers are not changed.
+        tree = ast.parse(source)
+        global_names = set()
+        for node in _walk_code_block(tree.body):
+            if isinstance(node, ast.Global):
+                global_names.update(node.names)
+            elif isinstance(node, ast.Expr):
+                # Display the values of expression statements, as in
+                # the interactive mode.
+                node.value = ast.Call(
+                    ast.Subscript(ast.Name('__pdb_eval__', ast.Load()),
+                                  ast.Constant('display'), ast.Load()),
+                    [node.value], [])
+        names = [var for var in locals_copy
+                 if var not in global_names
+                 and var.isidentifier() and not keyword.iskeyword(var)]
+        outer = ast.parse(
+            "def __pdb_outer():\n" +
+            "".join(f"  {var} = None\n" for var in names) +
+            "  def __pdb_scope():\n" +
+            (f"    nonlocal {', '.join(names)}\n" if names else "") +
+            "    try:\n" +
+            "      pass\n" +
+            "    finally:\n" +
+            "      __pdb_eval__['write_back'] = locals()\n" +
+            "  return __pdb_scope.__code__\n"
+        )
+        # Replace "pass" in "try" in __pdb_scope() with the source.
+        outer.body[0].body[-2].body[-1].body = tree.body
 
         # Get the code object of __pdb_scope()
-        # The exec fills locals_copy with the __pdb_outer() function and we can call
+        # The exec fills ns with the __pdb_outer() function and we can call
         # that to get the code object of __pdb_scope()
         ns = {}
         try:
-            exec(source_with_closure, {}, ns)
+            exec(compile(ast.fix_missing_locations(outer), "<string>", "exec"),
+                 {}, ns)
         except Exception:
             return False
         code = ns["__pdb_outer"]()
@@ -1081,9 +1108,6 @@ class Pdb(bdb.Bdb, cmd.Cmd):
 
             # Write all local variables back to locals
             locals.update(pdb_eval["write_back"])
-        eval_result = pdb_eval["result"]
-        if eval_result is not None:
-            self.message(repr(eval_result))
 
         return True
 

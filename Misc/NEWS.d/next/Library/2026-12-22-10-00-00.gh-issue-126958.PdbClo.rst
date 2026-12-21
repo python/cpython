@@ -1,0 +1,4 @@
+Fix running statements which create functions or generator expressions in
+:mod:`pdb`.  Values of expression statements are now printed, names declared
+global are supported, and string literals spanning multiple lines are no
+longer modified.
