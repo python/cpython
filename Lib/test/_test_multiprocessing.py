@@ -2732,6 +2732,31 @@ class _TestContainers(BaseTestCase):
         a.append('hello')
         self.assertEqual(f[0][:], [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 'hello'])
 
+    def test_list_inplace_operators(self):
+        for value in [6, 7], (6, 7), iter([6, 7]), self.list([6, 7]):
+            with self.subTest(value=value):
+                o = self.list([5])
+                o2 = o
+                o2 += value
+                self.assertIs(o2, o)
+                self.assertEqual(o[:], [5, 6, 7])
+        o = self.list([5])
+        with self.assertRaises(TypeError):
+            o += 1
+        self.assertEqual(o[:], [5])
+
+        for value in 2, True, 0:
+            with self.subTest(value=value):
+                o = self.list([5, 6])
+                o2 = o
+                o2 *= value
+                self.assertIs(o2, o)
+                self.assertEqual(o[:], [5, 6] * value)
+        o = self.list([5])
+        with self.assertRaises(TypeError):
+            o *= 'x'
+        self.assertEqual(o[:], [5])
+
     def test_list_isinstance(self):
         a = self.list()
         self.assertIsInstance(a, collections.abc.MutableSequence)
@@ -2788,6 +2813,20 @@ class _TestContainers(BaseTestCase):
         self.assertEqual(sorted(d.keys()), indices)
         self.assertEqual(sorted(d.values()), [chr(i) for i in indices])
         self.assertEqual(sorted(d.items()), [(i, chr(i)) for i in indices])
+
+    def test_dict_inplace_operators(self):
+        for value in ({'b': 2, 'c': 3}, [('b', 2), ('c', 3)],
+                      self.dict(b=2, c=3)):
+            with self.subTest(value=value):
+                o = self.dict(a=1, b=1)
+                o2 = o
+                o2 |= value
+                self.assertIs(o2, o)
+                self.assertEqual(o.copy(), {'a': 1, 'b': 2, 'c': 3})
+        o = self.dict(a=1)
+        with self.assertRaises(TypeError):
+            o |= 1
+        self.assertEqual(o.copy(), {'a': 1})
 
     def test_dict_isinstance(self):
         a = self.dict()
@@ -2860,6 +2899,22 @@ class _TestContainers(BaseTestCase):
         outer = self.list([[88, 99], l])
         self.assertIsInstance(outer[0], list)  # Not a ListProxy
         self.assertEqual(outer[-1][-1]['feed'], 3)
+
+    def test_set_inplace_operators(self):
+        # gh-164010: In-place operators raise TypeError instead of
+        # silently doing nothing for unsupported operands.
+        for iop in operator.ior, operator.iand, operator.isub, operator.ixor:
+            for value in ['b', 'c'], self.manager.set({'b', 'c'}):
+                with self.subTest(op=iop.__name__, value=value):
+                    o = self.manager.set({'a', 'b'})
+                    with self.assertRaises(TypeError):
+                        iop(o, value)
+                    self.assertEqual(set(o), {'a', 'b'})
+            for value in {'b', 'c'}, frozenset({'b', 'c'}):
+                with self.subTest(op=iop.__name__, value=value):
+                    o = self.manager.set({'a', 'b'})
+                    self.assertIs(iop(o, value), o)
+                    self.assertEqual(set(o), iop({'a', 'b'}, {'b', 'c'}))
 
     def test_nested_queue(self):
         a = self.list() # Test queue inside list
@@ -3753,12 +3808,26 @@ class IteratorProxy(BaseProxy):
     def __next__(self):
         return self._callmethod('__next__')
 
+class StrictList(list):
+    def __imul__(self, value):
+        if not isinstance(value, int):
+            return NotImplemented
+        return super().__imul__(value)
+
+class StrictDict(dict):
+    def __ior__(self, value):
+        if not isinstance(value, dict):
+            return NotImplemented
+        return super().__ior__(value)
+
 class MyManager(BaseManager):
     pass
 
 MyManager.register('Foo', callable=FooBar)
 MyManager.register('Bar', callable=FooBar, exposed=('f', '_h'))
 MyManager.register('baz', callable=baz, proxytype=IteratorProxy)
+MyManager.register('StrictList', StrictList, multiprocessing.managers.ListProxy)
+MyManager.register('StrictDict', StrictDict, multiprocessing.managers.DictProxy)
 
 
 class _TestMyManager(BaseTestCase):
@@ -3797,6 +3866,49 @@ class _TestMyManager(BaseTestCase):
         with manager:
             self.common(manager)
         self.assertEqual(manager._process.exitcode, 0)
+
+    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
+    @support.skip_if_sanitizer('TSan: leaks threads', thread=True)
+    def test_get_server(self):
+        cases = [(MyManager, multiprocessing.managers.Server)]
+        if HAS_SHMEM:
+            cases.append((multiprocessing.managers.SharedMemoryManager,
+                          multiprocessing.managers.SharedMemoryServer))
+        for manager_class, server_class in cases:
+            with self.subTest(manager_class=manager_class.__name__):
+                manager = manager_class(shutdown_timeout=SHUTDOWN_TIMEOUT)
+                server = manager.get_server()
+                server.listener.close()
+                self.assertIs(type(server), server_class)
+
+                manager.start()
+                try:
+                    with self.assertRaises(multiprocessing.ProcessError):
+                        manager.get_server()
+                finally:
+                    manager.shutdown()
+                with self.assertRaises(multiprocessing.ProcessError):
+                    manager.get_server()
+
+    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
+    @support.skip_if_sanitizer('TSan: leaks threads', thread=True)
+    def test_inplace_operators_not_implemented(self):
+        # gh-164010: In-place operators raise TypeError if the method of
+        # the referent returns NotImplemented.
+        with MyManager(shutdown_timeout=SHUTDOWN_TIMEOUT) as manager:
+            o = manager.StrictList([1])
+            with self.assertRaises(TypeError):
+                o *= 'x'
+            self.assertEqual(o[:], [1])
+            o *= 2
+            self.assertEqual(o[:], [1, 1])
+
+            o = manager.StrictDict(a=1)
+            with self.assertRaises(TypeError):
+                o |= [('b', 2)]
+            self.assertEqual(o.copy(), {'a': 1})
+            o |= {'b': 2}
+            self.assertEqual(o.copy(), {'a': 1, 'b': 2})
 
     def common(self, manager):
         foo = manager.Foo()
@@ -7229,6 +7341,41 @@ class TestSyncManagerTypes(unittest.TestCase):
         self.assertEqual(self.proc.exitcode, 0)
 
     @classmethod
+    def _run_steps(cls, worker, obj, conn):
+        with conn:
+            for expected in worker(obj):
+                conn.send(expected)
+                if not conn.recv():
+                    break
+
+    def run_steps(self, worker, obj):
+        # Run the generator worker in the child process.  Every value
+        # yielded by the worker is the expected value of obj at this point,
+        # check that it is the same in the parent process.
+        parent_conn, child_conn = multiprocessing.Pipe()
+        self.proc = multiprocessing.Process(target=self._run_steps,
+                                            args=(worker, obj, child_conn))
+        self.proc.daemon = True
+        self.proc.start()
+        child_conn.close()
+        try:
+            while True:
+                try:
+                    expected = parent_conn.recv()
+                except EOFError:
+                    break
+                try:
+                    self.assertEqual(obj.copy(), expected)
+                except:
+                    parent_conn.send(False)  # stop the worker
+                    raise
+                parent_conn.send(True)
+        finally:
+            parent_conn.close()
+            self.wait_proc_exit()
+        self.assertEqual(self.proc.exitcode, 0)
+
+    @classmethod
     def _test_event(cls, obj):
         assert obj.is_set()
         obj.wait()
@@ -7339,12 +7486,20 @@ class TestSyncManagerTypes(unittest.TestCase):
         case.assertEqual(obj[0], 5)
         case.assertEqual(obj.count(5), 1)
         case.assertEqual(obj.index(5), 0)
+        case.assertIn(5, obj)
+        case.assertNotIn(7, obj)
+        case.assertTrue(obj)
+        x = obj + [7]
+        case.assertIsInstance(x, list)
+        case.assertListEqual(x, [5, 7])
         obj += [7]
         case.assertIsInstance(obj, multiprocessing.managers.ListProxy)
         case.assertListEqual(list(obj), [5, 7])
+        yield [5, 7]
         obj *= 2
         case.assertIsInstance(obj, multiprocessing.managers.ListProxy)
         case.assertListEqual(list(obj), [5, 7, 5, 7])
+        yield [5, 7, 5, 7]
         double_obj = obj * 2
         case.assertIsInstance(double_obj, list)
         case.assertListEqual(list(double_obj), [5, 7, 5, 7, 5, 7, 5, 7])
@@ -7355,20 +7510,36 @@ class TestSyncManagerTypes(unittest.TestCase):
         case.assertIsInstance(copied_obj, list)
         case.assertListEqual(list(copied_obj), [5, 7, 5, 7])
         obj.extend(double_obj + copied_obj)
+        yield [5, 7] * 8
         obj.sort()
+        yield [5] * 8 + [7] * 8
         obj.reverse()
+        yield [7] * 8 + [5] * 8
         for x in obj:
             pass
         case.assertEqual(len(obj), 16)
         case.assertEqual(obj.pop(0), 7)
+        yield [7] * 7 + [5] * 8
+        del obj[1:-1]
+        yield [7, 5]
+        obj.insert(1, 6)
+        yield [7, 6, 5]
+        obj[0] = 8
+        yield [8, 6, 5]
+        obj.append(4)
+        yield [8, 6, 5, 4]
+        obj.remove(6)
+        yield [8, 5, 4]
         obj.clear()
         case.assertEqual(len(obj), 0)
+        case.assertFalse(obj)
+        yield []
 
     @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
     def test_list(self):
         o = self.manager.list()
         o.append(5)
-        self.run_worker(self._test_list, o)
+        self.run_steps(self._test_list, o)
         self.assertIsNotNone(o)
         self.assertEqual(len(o), 0)
 
@@ -7378,6 +7549,9 @@ class TestSyncManagerTypes(unittest.TestCase):
         case.assertEqual(len(obj), 1)
         case.assertEqual(obj['foo'], 5)
         case.assertEqual(obj.get('foo'), 5)
+        case.assertIn('foo', obj)
+        case.assertNotIn('bar', obj)
+        case.assertTrue(obj)
         case.assertListEqual(list(obj.items()), [('foo', 5)])
         case.assertListEqual(list(obj.keys()), ['foo'])
         case.assertListEqual(list(obj.values()), [5])
@@ -7385,6 +7559,7 @@ class TestSyncManagerTypes(unittest.TestCase):
         obj |= {'bar': 6}
         case.assertIsInstance(obj, multiprocessing.managers.DictProxy)
         case.assertDictEqual(dict(obj), {'foo': 5, 'bar': 6})
+        yield {'foo': 5, 'bar': 6}
         x = reversed(obj)
         case.assertIsInstance(x, type(iter([])))
         case.assertListEqual(list(x), ['bar', 'foo'])
@@ -7400,17 +7575,27 @@ class TestSyncManagerTypes(unittest.TestCase):
         x = obj.popitem()
         case.assertIsInstance(x, tuple)
         case.assertTupleEqual(x, ('bar', 6))
+        yield {'foo': 5}
         obj.setdefault('bar', 0)
+        yield {'foo': 5, 'bar': 0}
         obj.update({'bar': 7})
+        yield {'foo': 5, 'bar': 7}
+        obj['baz'] = 8
+        yield {'foo': 5, 'bar': 7, 'baz': 8}
+        del obj['foo']
+        yield {'bar': 7, 'baz': 8}
         case.assertEqual(obj.pop('bar'), 7)
+        yield {'baz': 8}
         obj.clear()
         case.assertEqual(len(obj), 0)
+        case.assertFalse(obj)
+        yield {}
 
     @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
     def test_dict(self):
         o = self.manager.dict()
         o['foo'] = 5
-        self.run_worker(self._test_dict, o)
+        self.run_steps(self._test_dict, o)
         self.assertIsNotNone(o)
         self.assertEqual(len(o), 0)
 
@@ -7457,10 +7642,13 @@ class TestSyncManagerTypes(unittest.TestCase):
     @classmethod
     def _test_set_operator_symbols(cls, obj):
         case = unittest.TestCase()
+        case.assertFalse(obj)
         obj.update(['a', 'b', 'c'])
         case.assertEqual(len(obj), 3)
+        case.assertTrue(obj)
         case.assertIn('a', obj)
         case.assertNotIn('d', obj)
+        yield {'a', 'b', 'c'}
         result = obj | {'d', 'e'}
         case.assertSetEqual(result, {'a', 'b', 'c', 'd', 'e'})
         result = {'d', 'e'} | obj
@@ -7468,6 +7656,7 @@ class TestSyncManagerTypes(unittest.TestCase):
         obj |= {'d', 'e'}
         case.assertSetEqual(obj, {'a', 'b', 'c', 'd', 'e'})
         case.assertIsInstance(obj, multiprocessing.managers.SetProxy)
+        yield {'a', 'b', 'c', 'd', 'e'}
 
         obj.clear()
         obj.update(['a', 'b', 'c'])
@@ -7478,6 +7667,7 @@ class TestSyncManagerTypes(unittest.TestCase):
         obj -= {'a', 'b'}
         case.assertSetEqual(obj, {'c'})
         case.assertIsInstance(obj, multiprocessing.managers.SetProxy)
+        yield {'c'}
 
         obj.clear()
         obj.update(['a', 'b', 'c'])
@@ -7488,6 +7678,7 @@ class TestSyncManagerTypes(unittest.TestCase):
         obj ^= {'b', 'c', 'd'}
         case.assertSetEqual(obj, {'a', 'd'})
         case.assertIsInstance(obj, multiprocessing.managers.SetProxy)
+        yield {'a', 'd'}
 
         obj.clear()
         obj.update(['a', 'b', 'c'])
@@ -7498,6 +7689,7 @@ class TestSyncManagerTypes(unittest.TestCase):
         obj &= {'b', 'c', 'd'}
         case.assertSetEqual(obj, {'b', 'c'})
         case.assertIsInstance(obj, multiprocessing.managers.SetProxy)
+        yield {'b', 'c'}
 
         obj.clear()
         obj.update(['a', 'b', 'c'])
@@ -7508,6 +7700,7 @@ class TestSyncManagerTypes(unittest.TestCase):
         case = unittest.TestCase()
         obj.add('d')
         case.assertIn('d', obj)
+        yield {'d'}
 
         obj.clear()
         obj.update(['a', 'b', 'c'])
@@ -7515,17 +7708,21 @@ class TestSyncManagerTypes(unittest.TestCase):
         case.assertSetEqual(copy_obj, obj)
         obj.remove('a')
         case.assertNotIn('a', obj)
+        yield {'b', 'c'}
         case.assertRaises(KeyError, obj.remove, 'a')
 
         obj.clear()
         obj.update(['a'])
         obj.discard('a')
         case.assertNotIn('a', obj)
+        yield set()
         obj.discard('a')
         case.assertNotIn('a', obj)
         obj.update(['a'])
+        yield {'a'}
         popped = obj.pop()
         case.assertNotIn(popped, obj)
+        yield set()
 
         obj.clear()
         obj.update(['a', 'b', 'c'])
@@ -7533,6 +7730,7 @@ class TestSyncManagerTypes(unittest.TestCase):
         case.assertSetEqual(result, {'b', 'c'})
         obj.intersection_update({'b', 'c', 'd'})
         case.assertSetEqual(obj, {'b', 'c'})
+        yield {'b', 'c'}
 
         obj.clear()
         obj.update(['a', 'b', 'c'])
@@ -7540,6 +7738,7 @@ class TestSyncManagerTypes(unittest.TestCase):
         case.assertSetEqual(result, {'c'})
         obj.difference_update({'a', 'b'})
         case.assertSetEqual(obj, {'c'})
+        yield {'c'}
 
         obj.clear()
         obj.update(['a', 'b', 'c'])
@@ -7547,11 +7746,13 @@ class TestSyncManagerTypes(unittest.TestCase):
         case.assertSetEqual(result, {'a', 'd'})
         obj.symmetric_difference_update({'b', 'c', 'd'})
         case.assertSetEqual(obj, {'a', 'd'})
+        yield {'a', 'd'}
 
     @classmethod
     def _test_set_comparisons(cls, obj):
         case = unittest.TestCase()
         obj.update(['a', 'b', 'c'])
+        yield {'a', 'b', 'c'}
         result = obj.union({'d', 'e'})
         case.assertSetEqual(result, {'a', 'b', 'c', 'd', 'e'})
         case.assertTrue(obj.isdisjoint({'d', 'e'}))
@@ -7570,11 +7771,11 @@ class TestSyncManagerTypes(unittest.TestCase):
     @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
     def test_set(self):
         o = self.manager.set()
-        self.run_worker(self._test_set_operator_symbols, o)
+        self.run_steps(self._test_set_operator_symbols, o)
         o = self.manager.set()
-        self.run_worker(self._test_set_operator_methods, o)
+        self.run_steps(self._test_set_operator_methods, o)
         o = self.manager.set()
-        self.run_worker(self._test_set_comparisons, o)
+        self.run_steps(self._test_set_comparisons, o)
 
     def test_set_init(self):
         o = self.manager.set({'a', 'b', 'c'})
@@ -7584,6 +7785,11 @@ class TestSyncManagerTypes(unittest.TestCase):
         o = self.manager.set({"a": 1, "b": 2, "c": 3})
         self.assertSetEqual(o, {"a", "b", "c"})
         self.assertRaises(RemoteError, self.manager.set, 1234)
+
+    def test_set_isinstance(self):
+        o = self.manager.set()
+        self.assertIsInstance(o, collections.abc.MutableSet)
+        self.assertNotIsInstance(o, collections.abc.Mapping)
 
     @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
     def test_set_contain_all_method(self):

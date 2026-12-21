@@ -3536,7 +3536,7 @@ features:
 
    .. versionadded:: 3.15
 
-   .. versionchanged:: next
+   .. versionchanged:: 3.16
       The function can use the syscall directly when libc lacks ``statx()``.
 
 

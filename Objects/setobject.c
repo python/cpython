@@ -255,8 +255,8 @@ set_zero_table(setentry *table, size_t size)
 #ifdef Py_GIL_DISABLED
     for (size_t i = 0; i < size; i++) {
         setentry *entry = &table[i];
-        FT_ATOMIC_STORE_SSIZE_RELAXED(entry->hash, 0);
         FT_ATOMIC_STORE_PTR_RELEASE(entry->key, NULL);
+        FT_ATOMIC_STORE_SSIZE_RELAXED(entry->hash, 0);
     }
 #else
     memset(table, 0, sizeof(setentry)*size);
@@ -581,9 +581,12 @@ set_table_resize(PySetObject *so, Py_ssize_t minused)
             memcpy(small_copy, oldtable, sizeof(small_copy));
             oldtable = small_copy;
         }
+
+        assert(newtable != oldtable);
+        set_zero_table(newtable, PySet_MINSIZE);
     }
     else {
-        newtable = PyMem_NEW(setentry, newsize);
+        newtable = PyMem_Calloc(newsize, sizeof(setentry));
         if (newtable == NULL) {
             PyErr_NoMemory();
             return -1;
@@ -591,8 +594,6 @@ set_table_resize(PySetObject *so, Py_ssize_t minused)
     }
 
     /* Make the set empty, using the new table. */
-    assert(newtable != oldtable);
-    set_zero_table(newtable, newsize);
     FT_ATOMIC_STORE_PTR_RELEASE(so->table, NULL);
     FT_ATOMIC_STORE_SSIZE_RELEASE(so->mask, newsize - 1);
 
