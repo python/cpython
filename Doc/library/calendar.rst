@@ -483,8 +483,6 @@ The :mod:`!calendar` module exports the following data attributes:
    Aliases for the days of the week,
    where ``MONDAY`` is ``0`` and ``SUNDAY`` is ``6``.
 
-   .. versionadded:: 3.12
-
 
 .. class:: Day
 
