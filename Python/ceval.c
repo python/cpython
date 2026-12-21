@@ -3,6 +3,16 @@
 #include "ceval.h"
 #include "pycore_long.h"
 
+#ifdef __NetBSD__
+#  include <sys/param.h>          // __NetBSD_Prereq__()
+   // After posix_spawn(), the address of the main thread stack can be
+   // wrong (NetBSD PR kern/60653, fixed in 10.3, 11.1 and 11.99.8).
+#  if !((__NetBSD_Prereq__(10, 3, 0) && !__NetBSD_Prereq__(10, 99, 0)) \
+        || (__NetBSD_Prereq__(11, 1, 0) && !__NetBSD_Prereq__(11, 99, 0)) \
+        || __NetBSD_Prereq__(11, 99, 8))
+#    define _Py_UNRELIABLE_MAIN_THREAD_STACK
+#  endif
+#endif
 #ifdef HAVE_PTHREAD_NP_H
 #  include <pthread_np.h>         // pthread_attr_get_np(), pthread_stackseg_np()
 #endif
@@ -66,6 +76,9 @@ _Py_ReachedRecursionLimitWithMargin(PyThreadState *tstate, int margin_count)
 #  define Py_C_STACK_SIZE 1600000
 #elif defined(__hppa__) || defined(__powerpc64__)
 #  define Py_C_STACK_SIZE 2000000
+#elif defined(__NetBSD__)
+   // The default main thread stack is 4 MiB including a 1 MiB guard.
+#  define Py_C_STACK_SIZE 3000000
 #else
 #  define Py_C_STACK_SIZE 4000000
 #endif
@@ -111,17 +124,27 @@ hardware_stack_limits(uintptr_t *base, uintptr_t *top, uintptr_t sp)
     }
 #  endif
 #  if (defined(HAVE_PTHREAD_GETATTR_NP) || defined(_Py_HAVE_PTHREAD_ATTR_GET_NP)) \
-        && !defined(_AIX) && !defined(__NetBSD__)
+        && !defined(_AIX)
     size_t stack_size, guard_size;
     void *stack_addr;
     pthread_attr_t attr;
 
-    int err = pthread_attr_init(&attr);
-#ifdef _Py_HAVE_PTHREAD_ATTR_GET_NP
-    err |= pthread_attr_get_np(pthread_self(), &attr);
-#else
-    err |= pthread_getattr_np(pthread_self(), &attr);
+    int err;
+#ifdef _Py_UNRELIABLE_MAIN_THREAD_STACK
+    if (_Py_IsMainThread()) {
+        // Use the estimate below.
+        err = 1;
+    }
+    else
 #endif
+    {
+        err = pthread_attr_init(&attr);
+#ifdef _Py_HAVE_PTHREAD_ATTR_GET_NP
+        err |= pthread_attr_get_np(pthread_self(), &attr);
+#else
+        err |= pthread_getattr_np(pthread_self(), &attr);
+#endif
+    }
     if (err == 0) {
         err = pthread_attr_getguardsize(&attr, &guard_size);
         err |= pthread_attr_getstack(&attr, &stack_addr, &stack_size);
