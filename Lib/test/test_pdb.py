@@ -2892,6 +2892,36 @@ def test_pdb_closure():
     (Pdb) c
     """
 
+def test_pdb_closure_exception():
+    """Test that statements involving closure are not executed twice
+
+    >>> def test_function():
+    ...     x = 1
+    ...     import pdb; pdb.Pdb(nosigint=True, readrc=False).set_trace()
+
+    >>> with PdbTestInput([  # doctest: +NORMALIZE_WHITESPACE
+    ...     'lst = []',
+    ...     'lst.append(x); (lambda: 1/0)()',
+    ...     'lst',
+    ...     'x = 2; (lambda: x)(); 1/0',
+    ...     'x',
+    ...     'c'
+    ... ]):
+    ...     test_function()
+    > <doctest test.test_pdb.test_pdb_closure_exception[0]>(3)test_function()
+    -> import pdb; pdb.Pdb(nosigint=True, readrc=False).set_trace()
+    (Pdb) lst = []
+    (Pdb) lst.append(x); (lambda: 1/0)()
+    *** ZeroDivisionError: division by zero
+    (Pdb) lst
+    [1]
+    (Pdb) x = 2; (lambda: x)(); 1/0
+    *** ZeroDivisionError: division by zero
+    (Pdb) x
+    2
+    (Pdb) c
+    """
+
 def test_pdb_show_attribute_and_item():
     """Test for expressions with command prefix
 
