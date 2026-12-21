@@ -77,7 +77,7 @@ underlying :class:`Popen` interface can be used directly.
    were captured.
 
    If *encoding* or *errors* are specified, or *text* is true,
-   file objects for stdin, stdout and stderr are opened in text mode using the
+   file objects for stdin, stdout and stderr pipes are opened in text mode using the
    specified *encoding* and *errors* or the :class:`io.TextIOWrapper` default.
    The *universal_newlines* argument is equivalent  to *text* and is provided
    for backwards compatibility. By default, file objects are opened in binary mode.
@@ -88,6 +88,11 @@ underlying :class:`Popen` interface can be used directly.
    directly to :class:`Popen`. This mapping can be str to str on any platform
    or bytes to bytes on POSIX platforms much like :data:`os.environ` or
    :data:`os.environb`.
+   It should provide all variables needed by the program;
+   on Windows, many programs need
+   :envvar:`!SystemRoot` and :envvar:`!SystemDrive`.
+   To change only some variables, it is simpler to start
+   from a copy of :data:`os.environ`.
 
    Examples::
 
@@ -312,6 +317,10 @@ default values. The arguments that are most commonly needed are:
    If text mode is not used, *stdin*, *stdout* and *stderr* will be opened as
    binary streams. No encoding or line ending conversion is performed.
 
+   These options only affect the streams created for :data:`PIPE`.
+   An existing file object or file descriptor is used by the child process
+   directly, without any conversion.
+
    .. versionchanged:: 3.6
       Added the *encoding* and *errors* parameters.
 
@@ -494,6 +503,11 @@ functions.
    becomes the display name for the executable in utilities such as
    :program:`ps`.  If ``shell=True``, on POSIX the *executable* argument
    specifies a replacement shell for the default :file:`/bin/sh`.
+   On Windows, it replaces the shell specified by :envvar:`COMSPEC`
+   and is run with the ``/c`` option,
+   so it must accept the same command line as :program:`cmd.exe`.
+   To run a command with a different shell, such as :program:`bash`,
+   pass ``[shell, '-c', command]`` with ``shell=False``.
 
    .. versionchanged:: 3.6
       *executable* parameter accepts a :term:`path-like object` on POSIX.
@@ -578,6 +592,8 @@ functions.
    :term:`path-like <path-like object>` object.  On POSIX, the function
    looks for *executable* (or for the first item in *args*) relative to *cwd*
    if the executable path is a relative path.
+   With ``shell=False``, the ``PWD`` environment variable is not updated;
+   if the program needs it, set it in *env*.
 
    .. versionchanged:: 3.6
       *cwd* parameter accepts a :term:`path-like object` on POSIX.
@@ -588,9 +604,11 @@ functions.
    .. versionchanged:: 3.8
       *cwd* parameter accepts a bytes object on Windows.
 
-   If *restore_signals* is true (the default) all signals that Python has set to
-   SIG_IGN are restored to SIG_DFL in the child process before the exec.
+   If *restore_signals* is true (the default) the signals that the Python
+   interpreter itself sets to SIG_IGN at startup are restored to SIG_DFL
+   in the child process before the exec.
    Currently this includes the SIGPIPE, SIGXFZ and SIGXFSZ signals.
+   Other signals that the program has set to SIG_IGN stay ignored in the child.
    (POSIX only)
 
    .. versionchanged:: 3.2
@@ -636,9 +654,13 @@ functions.
 
    .. note::
 
-      Specifying *user* will not drop existing supplementary group memberships!
-      The caller must also pass ``extra_groups=()`` to reduce the group membership
-      of the child process for security purposes.
+      Specifying *user* only changes the user ID of the child process.
+      It does not change its group IDs:
+      pass also *group* and *extra_groups* (for example, ``extra_groups=()``
+      to drop the supplementary groups of the parent).
+      Unlike :program:`su` or :program:`runuser`, it also does not change
+      the environment (for example, ``HOME`` or ``USER``);
+      pass *env* if the program needs it.
 
    .. availability:: POSIX
    .. versionadded:: 3.9
@@ -654,14 +676,11 @@ functions.
    behavior of inheriting the current process' environment. This mapping can be
    str to str on any platform or bytes to bytes on POSIX platforms much like
    :data:`os.environ` or :data:`os.environb`.
-
-   .. note::
-
-      If specified, *env* must provide any variables required for the program to
-      execute.  On Windows, in order to run a `side-by-side assembly`_ the
-      specified *env* **must** include a valid ``%SystemRoot%``.
-
-   .. _side-by-side assembly: https://en.wikipedia.org/wiki/Side-by-Side_Assembly
+   It should provide all variables needed by the program;
+   on Windows, many programs need
+   :envvar:`!SystemRoot` and :envvar:`!SystemDrive`.
+   To change only some variables, it is simpler to start
+   from a copy of :data:`os.environ`.
 
    If *encoding* or *errors* are specified, or *text* is true, the file objects
    *stdin*, *stdout* and *stderr* are opened in text mode with the specified
