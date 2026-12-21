@@ -2793,6 +2793,17 @@ class Pdb(bdb.Bdb, cmd.Cmd):
         self._file_mtime_table.clear()
 
         self.run(target.code)
+        if not self._user_requested_quit:
+            # Destroy the objects of the program while it is still
+            # debugged, so that their destructors can be debugged too.
+            self.quitting = False
+            self.botframe = sys._getframe()
+            self.start_trace()
+            try:
+                __main__.__dict__.clear()
+            finally:
+                self.quitting = True
+                self.stop_trace()
 
     def _format_exc(self, exc: BaseException):
         return traceback.format_exception_only(exc)[-1].strip()
