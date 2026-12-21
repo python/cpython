@@ -1622,7 +1622,7 @@ class Popen:
                 else:
                     # Assuming file-like object
                     errwrite = msvcrt.get_osfhandle(stderr.fileno())
-                if errwrite is not None:
+                if stderr != STDOUT and errwrite is not None:
                     errwrite = self._make_inheritable(errwrite)
 
             return (p2cread, p2cwrite,
@@ -1631,11 +1631,16 @@ class Popen:
 
 
         def _make_inheritable(self, handle):
-            """Return a duplicate of handle, which is inheritable"""
+            """Return a duplicate of handle, which is inheritable.
+
+            If handle is a Handle, it is closed.
+            """
             h = _winapi.DuplicateHandle(
                 _winapi.GetCurrentProcess(), handle,
                 _winapi.GetCurrentProcess(), 0, 1,
                 _winapi.DUPLICATE_SAME_ACCESS)
+            if isinstance(handle, Handle):
+                handle.Close()
             return Handle(h)
 
 
