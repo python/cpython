@@ -893,6 +893,44 @@ def test_pdb_whatis_command():
     (Pdb) continue
     """
 
+def test_pdb_display_ambiguous_comparison():
+    """Test display of objects whose comparison result has no truth value
+
+    >>> class Array:
+    ...     def __init__(self, value):
+    ...         self.value = value
+    ...     def __ne__(self, other):
+    ...         raise ValueError('ambiguous')
+    ...     def __repr__(self):
+    ...         return f'Array({self.value})'
+
+    >>> def test_function():
+    ...     a = Array(0)
+    ...     import pdb; pdb.Pdb(nosigint=True, readrc=False).set_trace()
+    ...     a = Array(1)
+    ...     a = Array(2)
+
+    >>> with PdbTestInput([  # doctest: +ELLIPSIS
+    ...     'display a',
+    ...     'n',
+    ...     'n',
+    ...     'continue',
+    ... ]):
+    ...    test_function()
+    > <doctest test.test_pdb.test_pdb_display_ambiguous_comparison[1]>(3)test_function()
+    -> import pdb; pdb.Pdb(nosigint=True, readrc=False).set_trace()
+    (Pdb) display a
+    display a: Array(0)
+    (Pdb) n
+    > <doctest test.test_pdb.test_pdb_display_ambiguous_comparison[1]>(4)test_function()
+    -> a = Array(1)
+    (Pdb) n
+    > <doctest test.test_pdb.test_pdb_display_ambiguous_comparison[1]>(5)test_function()
+    -> a = Array(2)
+    display a: Array(1)  [old: Array(0)]
+    (Pdb) continue
+    """
+
 def test_pdb_display_command():
     """Test display command
 

@@ -862,7 +862,15 @@ class Pdb(bdb.Bdb, cmd.Cmd):
                 # check for identity first; this prevents custom __eq__ to
                 # be called at every loop, and also prevents instances whose
                 # fields are changed to be displayed
-                if newvalue is not oldvalue and newvalue != oldvalue:
+                if newvalue is oldvalue:
+                    continue
+                try:
+                    changed = bool(newvalue != oldvalue)
+                except Exception:
+                    # e.g. NumPy arrays, whose comparison result has
+                    # no truth value
+                    changed = True
+                if changed:
                     displaying[expr] = newvalue
                     self.message('display %s: %s  [old: %s]' %
                                  (expr, self._safe_repr(newvalue, expr),
