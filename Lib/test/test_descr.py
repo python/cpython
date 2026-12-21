@@ -6651,6 +6651,14 @@ class GetMethodWithGetAttrTests(unittest.TestCase):
         with self.assertRaises(AttributeError):
             d.m()
 
+        # Exhaust MAX_VERSIONS_PER_CLASS (1000) so tp_version == 0.
+        D.m = lambda self: "m2"
+        D.__getattr__ = dynamic_getattr
+        for i in range(1005):
+            D.extra = i
+            self.assertEqual(d.m(), "m2")
+        self.assertEqual(d.missing(), ("ga", "missing"))
+
     def test_capi_method_calls(self):
         import operator
         from test.support.import_helper import import_module

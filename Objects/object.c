@@ -1779,7 +1779,9 @@ lookup_hook_class_method(PyThreadState *ts, PyTypeObject *tp,
     if (descr == NULL) {
         return false;
     }
-    if (!_PyType_HasFeature(Py_TYPE(descr), Py_TPFLAGS_METHOD_DESCRIPTOR)) {
+    if (tp_version == 0 ||
+        !_PyType_HasFeature(Py_TYPE(descr), Py_TPFLAGS_METHOD_DESCRIPTOR))
+    {
         PyStackRef_CLEAR(*method);
         return false;
     }
@@ -1793,7 +1795,7 @@ lookup_hook_class_method(PyThreadState *ts, PyTypeObject *tp,
     bool is_default =
         (getattribute != NULL &&
          getattribute == ts->interp->callable_cache.object__getattribute__ &&
-         tp_version != 0 && ga_version == tp_version);
+         ga_version == tp_version);
     _PyThreadState_PopCStackRef(ts, &getattribute_ref);
     if (!is_default) {
         PyStackRef_CLEAR(*method);
