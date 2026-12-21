@@ -2408,6 +2408,28 @@ class PathTest(PurePathTest):
         self.assertTrue(p.exists())
         self.assertEqual(p.stat().st_ctime, st_ctime_first)
 
+    def test_mkdir_exist_ok_directory_removed_concurrently(self):
+        p = self.cls(self.base, 'newdir')
+        real_mkdir = os.mkdir
+        calls = []
+
+        def racing_mkdir(path, mode=0o777):
+            calls.append(path)
+            if len(calls) == 1:
+                raise FileExistsError(errno.EEXIST, 'File exists', path)
+            real_mkdir(path, mode)
+
+        with mock.patch('os.mkdir', racing_mkdir):
+            p.mkdir(exist_ok=True)
+        self.assertEqual(len(calls), 2)
+        self.assertTrue(p.is_dir())
+
+    def test_mkdir_exist_ok_file_still_raises(self):
+        p = self.cls(self.base, 'fileA')
+        self.assertTrue(p.is_file())
+        with self.assertRaises(FileExistsError):
+            p.mkdir(exist_ok=True)
+
     def test_mkdir_exist_ok_with_parent(self):
         p = self.cls(self.base, 'dirC')
         self.assertTrue(p.exists())
