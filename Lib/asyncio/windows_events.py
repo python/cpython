@@ -404,6 +404,7 @@ class IocpProactor:
             _overlapped.INVALID_HANDLE_VALUE, NULL, 0, concurrency)
         self._cache = {}
         self._registered = weakref.WeakSet()
+        self._skip_on_success = weakref.WeakSet()
         self._unregistered = []
         self._stopped_serving = weakref.WeakSet()
 
@@ -695,9 +696,11 @@ class IocpProactor:
         if obj not in self._registered:
             self._registered.add(obj)
             _overlapped.CreateIoCompletionPort(obj.fileno(), self._iocp, 0, 0)
-            # XXX We could also use SetFileCompletionNotificationModes()
-            # to avoid sending notifications to completion port of ops
-            # that succeed immediately.
+            # _register() handles operations that complete immediately.
+            if (isinstance(obj, socket.socket)
+                    and obj.type == socket.SOCK_STREAM
+                    and _overlapped.SkipCompletionPortOnSuccess(obj.fileno())):
+                self._skip_on_success.add(obj)
 
     def _register(self, ov, obj, callback):
         self._check_closed()
@@ -713,12 +716,17 @@ class IocpProactor:
             # work.  We cannot take this short cut if we need the
             # NumberOfBytes, CompletionKey values returned by
             # PostQueuedCompletionStatus().
+            # On _skip_on_success sockets an immediate success queues no
+            # packet.  Read ov.error before callback() changes it.
+            skip = ov.error == 0 and obj in self._skip_on_success
             try:
                 value = callback(None, None, ov)
             except OSError as e:
                 f.set_exception(e)
             else:
                 f.set_result(value)
+            if skip:
+                return f
             # Even if GetOverlappedResult() was called, we have to wait for the
             # notification of the completion in GetQueuedCompletionStatus().
             # Register the overlapped operation to keep a reference to the

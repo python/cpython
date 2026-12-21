@@ -1,0 +1,5 @@
+Fix :class:`asyncio.ProactorEventLoop` transports passing data to
+:meth:`asyncio.Protocol.data_received` after
+:meth:`~asyncio.BaseTransport.close`, or as :class:`bytearray` after
+:meth:`~asyncio.ReadTransport.resume_reading`. Socket transports now hold no
+read buffer while idle and read up to 256 KiB at a time.
