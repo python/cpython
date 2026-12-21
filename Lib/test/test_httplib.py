@@ -578,6 +578,11 @@ class HeaderTests(TestCase):
                     self.assertEqual(actual, expected)
                     self.assertEqual(response.read(), b"body\r\n")
 
+    def test_getallmatchingheaders_deprecated(self):
+        message = client.parse_headers(io.BytesIO(b"Set-Cookie: a=1\r\n\r\n"))
+        with self.assertWarns(DeprecationWarning):
+            message.getallmatchingheaders("Set-Cookie")
+
 
 class HttpMethodTests(TestCase):
     def test_invalid_method_names(self):

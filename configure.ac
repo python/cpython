@@ -1828,7 +1828,7 @@ if test $enable_shared = "yes"; then
         PY3LIBRARY=libpython3.so
       fi
       ;;
-    Linux*|GNU*|NetBSD*|FreeBSD*|DragonFly*|OpenBSD*|VxWorks*)
+    Linux*|GNU*|NetBSD*|FreeBSD*|DragonFly*|OpenBSD*|MidnightBSD*|VxWorks*)
       LDLIBRARY='libpython$(LDVERSION).so'
       BLDLIBRARY='-L. -lpython$(LDVERSION)'
       RUNSHARED=LD_LIBRARY_PATH=`pwd`${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}
@@ -3954,7 +3954,7 @@ then
 	Linux*|GNU*|QNX*|VxWorks*|Haiku*)
 		LDSHARED='$(CC) -shared'
 		LDCXXSHARED='$(CXX) -shared';;
-	FreeBSD*)
+	FreeBSD*|MidnightBSD*)
 		if [[ "`$CC -dM -E - </dev/null | grep __ELF__`" != "" ]]
 		then
 			LDSHARED='$(CC) -shared'
@@ -4021,12 +4021,12 @@ then
 		 then CCSHARED="-fPIC";
 		 else CCSHARED="+z";
 		 fi;;
-	Linux*|GNU*) CCSHARED="-fPIC";;
+	Linux*|GNU*|QNX*) CCSHARED="-fPIC";;
 	Emscripten*|WASI*)
 		AS_VAR_IF([enable_wasm_dynamic_linking], [yes], [
 			CCSHARED="-fPIC"
 		]);;
-	FreeBSD*|NetBSD*|OpenBSD*|DragonFly*) CCSHARED="-fPIC";;
+	FreeBSD*|NetBSD*|OpenBSD*|DragonFly*|MidnightBSD*) CCSHARED="-fPIC";;
 	Haiku*) CCSHARED="-fPIC";;
 	VxWorks*)
 		CCSHARED="-fpic -D__SO_PICABILINUX__  -ftls-model=global-dynamic"
@@ -4078,7 +4078,7 @@ then
 			fi
 		fi
 		;;
-	FreeBSD*|NetBSD*|OpenBSD*|DragonFly*)
+	FreeBSD*|NetBSD*|OpenBSD*|DragonFly*|MidnightBSD*)
 		if [[ "`$CC -dM -E - </dev/null | grep __ELF__`" != "" ]]
 		then
 			LINKFORSHARED="-Wl,--export-dynamic"
@@ -4836,6 +4836,12 @@ dnl hence CPPFLAGS instead of CFLAGS.
           [Define if SQLite was compiled with the serialize API]
         )
       ])
+      AC_CHECK_LIB([sqlite3], [sqlite3_changes64], [
+        AC_DEFINE(
+          [_Py_SQLITE_HAVE_CHANGES64], [1],
+          [Define to 1 if you have a usable 'sqlite3_changes64' function.]
+        )
+      ])
     ], [
       have_supported_sqlite3=no
     ])
@@ -5076,6 +5082,13 @@ for db in $with_dbmliborder; do
       if test "$have_gdbm_compat" = yes; then
         DBM_CFLAGS="-DUSE_GDBM_COMPAT"
         DBM_LIBS="-lgdbm_compat $GDBM_LIBS"
+        have_dbm=yes
+        break
+      elif test "$ac_cv_ndbm_h_is_gdbm" = yes && test "$have_ndbm" = yes; then
+        dnl Some systems install gdbm's ndbm interface as <ndbm.h> and ship
+        dnl neither <gdbm/ndbm.h> nor <gdbm-ndbm.h>.
+        DBM_CFLAGS="-DUSE_NDBM"
+        DBM_LIBS="$dbm_ndbm $GDBM_LIBS"
         have_dbm=yes
         break
       fi
@@ -8733,7 +8746,8 @@ PY_STDLIB_MOD_SIMPLE([time], [], [$TIMEMODULE_LIB])
 
 dnl always enabled extension modules
 PY_STDLIB_MOD_SIMPLE([array])
-PY_STDLIB_MOD_SIMPLE([_math_integer])
+dnl math.integer, a submodule of the math extension package
+PY_STDLIB_MOD_SIMPLE([math_integer])
 PY_STDLIB_MOD_SIMPLE([_asyncio])
 PY_STDLIB_MOD_SIMPLE([_bisect])
 PY_STDLIB_MOD_SIMPLE([_csv])

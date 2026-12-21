@@ -324,7 +324,7 @@ Glossary
 
       * The temporary state or environment established by a :term:`context
         manager` via a :keyword:`with` statement.
-      * The collection of key­value bindings associated with a particular
+      * The collection of key-value bindings associated with a particular
         :class:`contextvars.Context` object and accessed via
         :class:`~contextvars.ContextVar` objects.  Also see :term:`context
         variable`.
@@ -664,7 +664,7 @@ Glossary
       collector that is able to detect and break reference cycles.  The
       garbage collector can be controlled using the :mod:`gc` module.
 
-      .. index:: single: generator
+   .. index:: single: generator
 
    generator
       Informally used to mean either a :term:`generator function` or a
@@ -672,17 +672,17 @@ Glossary
       :term:`generator function` and :term:`generator iterator` are uncommon
       in practice; "generator" alone is almost always sufficient.
 
-      .. index:: single: generator function
+   .. index:: single: generator function
 
    generator function
-      A function which returns a :term:`generator` object.  It looks like a
+      A function which returns a :term:`generator iterator`.  It looks like a
       normal function except that it contains :keyword:`yield` expressions
       for producing a series of values usable in a :keyword:`for`\-loop or
       that can be retrieved one at a time with the :func:`next` function.
       See :ref:`yieldexpr`.
 
    generator iterator
-      An object created by a :term:`generator function` or a
+      An :term:`iterator` created by a :term:`generator function` or a
       :term:`generator expression`.
 
       Each :keyword:`yield` temporarily suspends processing, remembering the
@@ -695,7 +695,7 @@ Glossary
       :meth:`~generator.throw` method to raise an exception at the point
       where the generator was paused.  See :ref:`generator-methods`.
 
-      .. index:: single: generator expression
+   .. index:: single: generator expression
 
    generator expression
       An :term:`expression` that returns an :term:`iterator`.  It looks like a normal expression
@@ -707,12 +707,25 @@ Glossary
          285
 
    generic function
-      A function composed of multiple functions implementing the same operation
-      for different types. Which implementation should be used during a call is
-      determined by the dispatch algorithm.
+      This term has two distinct meanings:
 
-      See also the :term:`single dispatch` glossary entry, the
-      :deco:`functools.singledispatch` decorator, and :pep:`443`.
+      * A function composed of multiple functions implementing the same
+        operation for different types. Which implementation should be used
+        during a call is determined by the dispatch algorithm.
+
+        See also the :term:`single dispatch` glossary entry, the
+        :deco:`functools.singledispatch` decorator, and :pep:`443`.
+
+      * A function parameterized by one or more type variables, so that it
+        can be used with many types while a :term:`static type checker`
+        still tracks how the types of its arguments relate to the type of
+        its return value. Such a function is usually declared with a
+        :ref:`type parameter list <type-params>`, as in
+        ``def first[T](values: list[T]) -> T: ...``; it can also be written
+        with explicit :class:`typing.TypeVar` objects, which was the only
+        way before Python 3.12.
+
+        See :ref:`generic-functions` and :pep:`695`.
 
    generic type
       A :term:`type` that can be parameterized; typically a

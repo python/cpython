@@ -910,6 +910,24 @@ class DictTest(unittest.TestCase):
             g[42]
         self.assertEqual(c.exception.args, (42,))
 
+    def test_missing_not_descriptor(self):
+        # A __missing__ that is not a descriptor is called with just the key.
+        class Missing:
+            def __call__(self, *args):
+                return args
+        class D(dict):
+            __missing__ = Missing()
+        self.assertEqual(D()[1], (1,))
+
+    def test_missing_get_raises_attribute_error(self):
+        # An AttributeError raised by __missing__.__get__ propagates.
+        class D(dict):
+            @property
+            def __missing__(self):
+                raise AttributeError("from __get__")
+        with self.assertRaisesRegex(AttributeError, "from __get__"):
+            D()[1]
+
     def test_tuple_keyerror(self):
         # SF #1576657
         d = {}
