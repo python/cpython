@@ -841,6 +841,9 @@ class SysModuleTest(unittest.TestCase):
         self.assertIn(info.wasi_version, {'p1', 'p2', 'p3'})
         self.assertIn('.', info.wasi_sdk_version)
         sdk_major, _, sdk_minor = info.wasi_sdk_version.partition('.')
+        # Starting with WASI SDK 35, the version may carry a local suffix,
+        # e.g. '35.0+m'.
+        sdk_minor = sdk_minor.partition('+')[0]
         self.assertGreaterEqual(int(sdk_major), 1)
         self.assertGreaterEqual(int(sdk_minor), 0)
         self.assertIsInstance(info.cooperative_threads, bool)
