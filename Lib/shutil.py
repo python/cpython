@@ -738,6 +738,15 @@ def _rmtree_unsafe(path, dir_fd, onexc):
     except OSError as err:
         onexc(os.rmdir, path, err)
 
+# Flags for opening an entry that was a directory when it was listed or
+# lstat()ed, so that the kernel refuses a symlink or a non-directory swapped
+# in since. Where the platform has both, subdirectories need no stat()
+# before the open and no fstat() after it.
+if hasattr(os, 'O_NOFOLLOW') and hasattr(os, 'O_DIRECTORY'):
+    _RMTREE_DIR_FLAGS = os.O_NOFOLLOW | os.O_DIRECTORY
+else:
+    _RMTREE_DIR_FLAGS = 0
+
 # Version using fd-based APIs to protect against races
 def _rmtree_safe_fd(path, dir_fd, onexc):
     # While the unsafe rmtree works fine on bytes, the fd based does not.
@@ -782,25 +791,39 @@ def _rmtree_safe_fd_step(stack, onexc):
             os.rmdir(name, dir_fd=dirfd)
             return
 
-        # Note: To guard against symlink races, we use the standard
-        # lstat()/open()/fstat() trick.
         assert func is os.lstat
-        if orig_entry is None:
-            orig_st = os.lstat(name, dir_fd=dirfd)
-        else:
-            orig_st = orig_entry.stat(follow_symlinks=False)
-
-        func = os.open  # For error reporting.
-        topfd = os.open(name, os.O_RDONLY | os.O_NONBLOCK, dir_fd=dirfd)
-
-        func = os.path.islink  # For error reporting.
-        try:
-            if not os.path.samestat(orig_st, os.fstat(topfd)):
-                # Symlinks to directories are forbidden, see GH-46010.
-                raise OSError("Cannot call rmtree on a symbolic link")
+        if orig_entry is not None and _RMTREE_DIR_FLAGS:
+            # Since scandir() listed this entry as a directory, we can open
+            # it with O_NOFOLLOW and O_DIRECTORY to avoid a race.
+            func = os.open  # For error reporting.
+            topfd = os.open(name,
+                            os.O_RDONLY | os.O_NONBLOCK | _RMTREE_DIR_FLAGS,
+                            dir_fd=dirfd)
             stack.append((os.rmdir, dirfd, path, orig_entry))
-        finally:
             stack.append((os.close, topfd, path, orig_entry))
+        else:
+            # This platform does not support O_NOFOLLOW or O_DIRECTORY,
+            # so we fall back to the standard lstat()/open()/fstat() trick
+            # to avoid races.
+            if orig_entry is None:
+                orig_st = os.lstat(name, dir_fd=dirfd)
+            else:
+                orig_st = orig_entry.stat(follow_symlinks=False)
+
+            func = os.open  # For error reporting.
+            flags = os.O_RDONLY | os.O_NONBLOCK
+            if stat.S_ISDIR(orig_st.st_mode):
+                flags |= _RMTREE_DIR_FLAGS
+            topfd = os.open(name, flags, dir_fd=dirfd)
+
+            func = os.path.islink  # For error reporting.
+            try:
+                if not os.path.samestat(orig_st, os.fstat(topfd)):
+                    # Symlinks to directories are forbidden, see GH-46010.
+                    raise OSError("Cannot call rmtree on a symbolic link")
+                stack.append((os.rmdir, dirfd, path, orig_entry))
+            finally:
+                stack.append((os.close, topfd, path, orig_entry))
 
         func = os.scandir  # For error reporting.
         with os.scandir(topfd) as scandir_it:

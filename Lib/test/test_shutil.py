@@ -658,6 +658,29 @@ class TestRmTree(BaseTest, unittest.TestCase):
             self.assertFalse(shutil.rmtree.avoids_symlink_attacks)
 
     @unittest.skipUnless(shutil.rmtree.avoids_symlink_attacks, "requires safe rmtree")
+    def test_rmtree_subdirectory_swapped_for_symlink(self):
+        tmp = self.mkdtemp()
+        top = os.path.join(tmp, 'top')
+        sub = os.path.join(top, 'sub')
+        os.makedirs(sub)
+        victim = os.path.join(tmp, 'victim')
+        os.mkdir(victim)
+        create_file((victim, 'keep'), 'foo')
+        def swapping_open(path, flag, *args, dir_fd=None, **kwargs):
+            if path == 'sub' and dir_fd is not None:
+                os.rename(sub, os.path.join(tmp, 'moved'))
+                os.symlink(victim, sub)
+            return orig_open(path, flag, *args, dir_fd=dir_fd, **kwargs)
+        errors = []
+        def onexc(*args):
+            errors.append(args)
+        with support.swap_attr(os, 'open', swapping_open) as orig_open:
+            shutil.rmtree(top, onexc=onexc)
+        self.assertTrue(os.path.exists(os.path.join(victim, 'keep')))
+        self.assertTrue(errors)
+        self.assertEqual(errors[0][1], sub)
+
+    @unittest.skipUnless(shutil.rmtree.avoids_symlink_attacks, "requires safe rmtree")
     def test_rmtree_fails_on_close(self):
         # Test that the error handler is called for failed os.close() and that
         # os.close() is only called once for a file descriptor.
