@@ -888,6 +888,13 @@ ssl
   (Contributed by Christian Heimes in :gh:`160040` for :cve:`2026-115557`.)
 
 
+subprocess
+----------
+
+* The *cwd* argument of :class:`subprocess.Popen` and related functions
+  can now be a file descriptor of a directory on POSIX.
+  (Contributed by Serhiy Storchaka in :gh:`91183`.)
+
 symtable
 --------
 
