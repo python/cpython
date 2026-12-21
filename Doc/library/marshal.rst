@@ -162,6 +162,10 @@ In addition, the following constants are defined:
    add new features.
    Generally, a new version becomes the default when it is introduced.
 
+   In CPython, passing a version greater than :data:`version` to
+   :func:`dump` or :func:`dumps` currently uses the latest supported format.
+   To select the latest format, omit the *version* argument instead.
+
    ======= =============== ====================================================
    Version Available since New features
    ======= =============== ====================================================
