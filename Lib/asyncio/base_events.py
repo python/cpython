@@ -1359,9 +1359,21 @@ class BaseEventLoop(events.AbstractEventLoop):
                 read = await self.run_in_executor(None, file.readinto, view)
                 if not read:
                     return total_sent  # EOF
-                transp.write(view[:read])
                 end = total_sent + read
-                pending.append((end, buf))
+                if read < blocksize:
+                    # A short read must not pin a whole capacity-sized
+                    # buffer per queued block: flow control accounts only
+                    # the bytes read, so pathological short reads could
+                    # otherwise amplify queued memory without bound.
+                    # Copy the payload out; the transport releases small
+                    # immutable buffers cheaply once consumed.  The pool
+                    # buffer itself was never exposed to the transport,
+                    # so it can be reused for the next block right away.
+                    transp.write(bytes(view[:read]))
+                    free.append(buf)
+                else:
+                    transp.write(view)
+                    pending.append((end, buf))
                 await proto.drain()
                 total_sent = end
         finally:

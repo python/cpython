@@ -442,7 +442,18 @@ class SendfileMixin(SendfileBase):
         # internal buffer while the transport still queues it.  Uniform
         # bytes cannot detect misordered or overwritten content, so the
         # payload is position-dependent: byte at offset i is i % 251.
+        #
+        # The overwrite only happens while written blocks stay queued,
+        # so the receiver pauses reading for the first part of the
+        # transfer and the high watermark is raised: with the harness'
+        # small default watermark the pipe drains during the executor
+        # hop between iterations and the corruption condition is never
+        # exercised.  Pausing the receiver closes the TCP window, so
+        # blocks accumulate in the transport while the fallback is
+        # already reading the next one.
         srv_proto, cli_proto = self.prepare_sendfile()
+        cli_proto.transport.set_write_buffer_limits(high=64 * 1024)
+        srv_proto.transport.pause_reading()
 
         size = 4 * constants.SENDFILE_FALLBACK_READBUFFER_SIZE + 1024
         tile = bytes(range(251))
@@ -450,8 +461,14 @@ class SendfileMixin(SendfileBase):
         assert len(payload) == size
         src = io.BytesIO(payload)
 
-        ret = self.run_loop(
-            self.loop.sendfile(cli_proto.transport, src))
+        async def send_then_resume():
+            task = self.loop.create_task(
+                self.loop.sendfile(cli_proto.transport, src))
+            await asyncio.sleep(0.1)
+            srv_proto.transport.resume_reading()
+            return await task
+
+        ret = self.run_loop(send_then_resume())
         cli_proto.transport.close()
         self.run_loop(srv_proto.done)
         self.assertEqual(ret, size)
