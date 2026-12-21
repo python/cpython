@@ -2630,8 +2630,9 @@ _asyncio_Task_cancel_impl(TaskObj *self, PyObject *msg)
         PyObject *res;
         int is_true;
 
-        res = PyObject_CallMethodOneArg(self->task_fut_waiter,
-                                           &_Py_ID(cancel), msg);
+        PyObject *fut_waiter = Py_NewRef(self->task_fut_waiter);
+        res = PyObject_CallMethodOneArg(fut_waiter, &_Py_ID(cancel), msg);
+        Py_DECREF(fut_waiter);
         if (res == NULL) {
             return NULL;
         }
@@ -3274,8 +3275,8 @@ task_step_handle_result_impl(asyncio_state *state, TaskObj *task, PyObject *resu
         }
         Py_DECREF(tmp);
 
-        /* task._fut_waiter = result */
-        task->task_fut_waiter = result;  /* no incref is necessary */
+        /* Ownership transfer: `result` is a borrowed reference now */
+        task->task_fut_waiter = result;
 
         if (task->task_must_cancel) {
             PyObject *r;
@@ -3287,8 +3288,10 @@ task_step_handle_result_impl(asyncio_state *state, TaskObj *task, PyObject *resu
             //
             // See https://github.com/python/cpython/issues/126138
             PyObject *task_cancel_msg = Py_NewRef(task->task_cancel_msg);
+            Py_INCREF(result);
             r = PyObject_CallMethodOneArg(result, &_Py_ID(cancel),
                                           task_cancel_msg);
+            Py_DECREF(result);
             Py_DECREF(task_cancel_msg);
 
             if (r == NULL) {
@@ -3386,8 +3389,8 @@ task_step_handle_result_impl(asyncio_state *state, TaskObj *task, PyObject *resu
         }
         Py_DECREF(tmp);
 
-        /* task._fut_waiter = result */
-        task->task_fut_waiter = result;  /* no incref is necessary */
+        /* Ownership transfer: `result` is a borrowed reference now */
+        task->task_fut_waiter = result;
 
         if (task->task_must_cancel) {
             PyObject *r;
@@ -3399,8 +3402,10 @@ task_step_handle_result_impl(asyncio_state *state, TaskObj *task, PyObject *resu
             //
             // See https://github.com/python/cpython/issues/126138
             PyObject *task_cancel_msg = Py_NewRef(task->task_cancel_msg);
+            Py_INCREF(result);
             r = PyObject_CallMethodOneArg(result, &_Py_ID(cancel),
                                           task_cancel_msg);
+            Py_DECREF(result);
             Py_DECREF(task_cancel_msg);
 
             if (r == NULL) {
