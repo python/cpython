@@ -955,6 +955,9 @@ class SelectorSocketTransportTests(test_utils.TestCase):
         transport = self.socket_transport()
         self.sock.send = mock.Mock()
         self.sock.send.side_effect = ConnectionResetError
+        # nothing inbound: a real non-blocking recv cannot produce
+        # data endlessly, so the drain-before-close terminates
+        self.sock.recv.side_effect = BlockingIOError
         transport.write(b'data1')  # Will fail immediately, causing connection lost
 
         transport.writelines([b'data2'])
@@ -1017,16 +1020,14 @@ class SelectorSocketTransportTests(test_utils.TestCase):
         err = self.sock.sendmsg.side_effect = OSError()
 
         transport = self.socket_transport(sendmsg=True)
-        transport._fatal_error = mock.Mock()
+        transport._fatal_write_error = mock.Mock()
         transport._buffer.extend(data)
         # Calls _fatal_error and clears the buffer
         transport._write_ready()
         self.assertTrue(self.sock.sendmsg.called)
         self.assertFalse(self.loop.writers)
         self.assertEqual(list_to_buffer([]), transport._buffer)
-        transport._fatal_error.assert_called_with(
-                                   err,
-                                   'Fatal write error on socket transport')
+        transport._fatal_write_error.assert_called_with(err)
 
     @mock.patch('asyncio.selector_events.logger')
     def test_write_exception(self, m_log):
@@ -1034,11 +1035,9 @@ class SelectorSocketTransportTests(test_utils.TestCase):
 
         data = b'data'
         transport = self.socket_transport()
-        transport._fatal_error = mock.Mock()
+        transport._fatal_write_error = mock.Mock()
         transport.write(data)
-        transport._fatal_error.assert_called_with(
-                                   err,
-                                   'Fatal write error on socket transport')
+        transport._fatal_write_error.assert_called_with(err)
         transport._conn_lost = 1
 
         self.sock.reset_mock()
@@ -1133,12 +1132,94 @@ class SelectorSocketTransportTests(test_utils.TestCase):
         err = self.sock.send.side_effect = OSError()
 
         transport = self.socket_transport()
-        transport._fatal_error = mock.Mock()
+        transport._fatal_write_error = mock.Mock()
         transport._buffer.extend(b'data')
         transport._write_ready()
-        transport._fatal_error.assert_called_with(
-                                   err,
-                                   'Fatal write error on socket transport')
+        transport._fatal_write_error.assert_called_with(err)
+
+
+    def test_write_fatal_error_drains_received_data(self):
+        # Data the peer sent before the failure precedes it in the
+        # stream: it is delivered before connection_lost().
+        err = self.sock.send.side_effect = \
+            ConnectionResetError(104, 'Connection reset by peer')
+        self.sock.recv.side_effect = [b'pending', BlockingIOError()]
+        events = []
+        self.protocol.data_received.side_effect = \
+            lambda data: events.append(('data_received', data))
+        self.protocol.connection_lost.side_effect = \
+            lambda exc: events.append(('connection_lost', exc))
+
+        transport = self.socket_transport()
+        transport.write(b'data')
+        test_utils.run_briefly(self.loop)
+
+        self.assertEqual([('data_received', b'pending'),
+                          ('connection_lost', err)], events)
+        self.assertFalse(self.loop.readers)
+
+    def test_write_ready_fatal_error_drains_received_data(self):
+        err = self.sock.send.side_effect = OSError()
+        self.sock.recv.side_effect = [b'pending', BlockingIOError()]
+        events = []
+        self.protocol.data_received.side_effect = \
+            lambda data: events.append(('data_received', data))
+        self.protocol.connection_lost.side_effect = \
+            lambda exc: events.append(('connection_lost', exc))
+
+        transport = self.socket_transport()
+        transport._buffer.extend(b'data')
+        transport._write_ready()
+        test_utils.run_briefly(self.loop)
+
+        self.assertEqual([('data_received', b'pending'),
+                          ('connection_lost', err)], events)
+
+    @unittest.skipUnless(selector_events._HAS_SENDMSG, 'no sendmsg')
+    def test_write_sendmsg_fatal_error_drains_received_data(self):
+        err = self.sock.sendmsg = mock.Mock()
+        err.side_effect = OSError()
+        self.sock.recv.side_effect = [b'pending', BlockingIOError()]
+
+        events = []
+        self.protocol.data_received.side_effect = \
+            lambda data: events.append(('data_received', data))
+        self.protocol.connection_lost.side_effect = \
+            lambda exc: events.append(('connection_lost', exc))
+
+        transport = self.socket_transport(sendmsg=True)
+        transport._buffer.extend(b'data')
+        transport._write_ready()
+        test_utils.run_briefly(self.loop)
+
+        self.assertEqual('data_received', events[0][0])
+        self.assertEqual(b'pending', events[0][1])
+        self.assertEqual('connection_lost', events[1][0])
+
+    def test_write_fatal_error_drain_stops_at_eof(self):
+        # No eof_received() during the drain: the transport is closing
+        # and connection_lost() reports the write error.
+        err = self.sock.send.side_effect = OSError()
+        self.sock.recv.side_effect = [b'pending', b'']
+
+        transport = self.socket_transport()
+        transport.write(b'data')
+        test_utils.run_briefly(self.loop)
+
+        self.protocol.data_received.assert_called_once_with(b'pending')
+        self.assertFalse(self.protocol.eof_received.called)
+        self.protocol.connection_lost.assert_called_once_with(err)
+
+    def test_write_fatal_error_drain_handles_nothing_pending(self):
+        err = self.sock.send.side_effect = OSError()
+        self.sock.recv.side_effect = BlockingIOError()
+
+        transport = self.socket_transport()
+        transport.write(b'data')
+        test_utils.run_briefly(self.loop)
+
+        self.assertFalse(self.protocol.data_received.called)
+        self.protocol.connection_lost.assert_called_once_with(err)
 
     def test_write_eof(self):
         tr = self.socket_transport()
@@ -1313,6 +1394,22 @@ class SelectorSocketTransportBufferedProtocolTests(test_utils.TestCase):
                                              self.protocol, waiter=waiter)
         self.addCleanup(close_transport, transport)
         return transport
+
+    def test_write_fatal_error_drains_received_data_buffered(self):
+        err = self.sock.send.side_effect = OSError()
+        self.sock.recv_into.side_effect = [3, BlockingIOError()]
+        events = []
+        self.protocol.buffer_updated.side_effect = \
+            lambda nbytes: events.append(('buffer_updated', nbytes))
+        self.protocol.connection_lost.side_effect = \
+            lambda exc: events.append(('connection_lost', exc))
+
+        transport = self.socket_transport()
+        transport.write(b'data')
+        test_utils.run_briefly(self.loop)
+
+        self.assertEqual([('buffer_updated', 3),
+                          ('connection_lost', err)], events)
 
     def test_ctor(self):
         waiter = self.loop.create_future()

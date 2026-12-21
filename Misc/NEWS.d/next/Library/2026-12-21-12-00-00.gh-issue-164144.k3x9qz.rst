@@ -1,0 +1,5 @@
+Fix :mod:`asyncio` selector stream transports discarding data the peer had
+already sent when a socket write failed fatally.  Bytes received ahead of the
+failure are now delivered to the protocol before
+:meth:`~asyncio.BaseProtocol.connection_lost` reports the write error,
+matching the proactor transport's behavior.

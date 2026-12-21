@@ -1094,7 +1094,7 @@ class _SelectorSocketTransport(_SelectorTransport):
             except (SystemExit, KeyboardInterrupt):
                 raise
             except BaseException as exc:
-                self._fatal_error(exc, 'Fatal write error on socket transport')
+                self._fatal_write_error(exc)
                 return
             else:
                 data = memoryview(data)[n:]
@@ -1128,7 +1128,7 @@ class _SelectorSocketTransport(_SelectorTransport):
             self._loop._remove_writer(self._sock_fd)
             self._buffer.clear()
             self._buffer_size = 0
-            self._fatal_error(exc, 'Fatal write error on socket transport')
+            self._fatal_write_error(exc)
             if self._empty_waiter is not None:
                 self._empty_waiter.set_exception(exc)
         else:
@@ -1176,7 +1176,7 @@ class _SelectorSocketTransport(_SelectorTransport):
             self._loop._remove_writer(self._sock_fd)
             self._buffer.clear()
             self._buffer_size = 0
-            self._fatal_error(exc, 'Fatal write error on socket transport')
+            self._fatal_write_error(exc)
             if self._empty_waiter is not None:
                 self._empty_waiter.set_exception(exc)
         else:
@@ -1226,6 +1226,108 @@ class _SelectorSocketTransport(_SelectorTransport):
         if self._buffer:
             self._add_writer(self._sock_fd, self._write_ready)
             self._maybe_pause_protocol()
+
+    def _fatal_write_error(self, exc):
+        # A fatal write error does not invalidate data the peer has
+        # already sent: those bytes precede the failure in the stream.
+        # Deliver whatever can be read without blocking before closing,
+        # then report connection_lost() with the write error.  This
+        # matches the proactor transport, where an overlapped read that
+        # completed before the failure is likewise delivered first.
+        if isinstance(exc, OSError):
+            if self._loop.get_debug():
+                logger.debug('%r: Fatal write error on socket transport',
+                             self, exc_info=True)
+        else:
+            self._loop.call_exception_handler({
+                'message': 'Fatal write error on socket transport',
+                'exception': exc,
+                'transport': self,
+                'protocol': self._protocol,
+            })
+        self._force_close_write_error(exc)
+
+    def _force_close_write_error(self, exc):
+        if self._conn_lost:
+            return
+        if self._buffer:
+            self._buffer.clear()
+            self._buffer_size = 0
+            self._loop._remove_writer(self._sock_fd)
+        if not self._closing:
+            self._closing = True
+        self._loop._remove_reader(self._sock_fd)
+        self._conn_lost += 1
+        self._call_soon(self._drain_received_before_close, exc)
+
+    def _drain_received_before_close(self, exc):
+        try:
+            if isinstance(self._protocol, protocols.BufferedProtocol):
+                self._drain_received__get_buffer()
+            else:
+                self._drain_received__data_received()
+        finally:
+            self._call_connection_lost(exc)
+
+    def _drain_received__data_received(self):
+        while True:
+            try:
+                data = self._sock.recv(self.max_size)
+            except (BlockingIOError, InterruptedError):
+                return
+            except (SystemExit, KeyboardInterrupt):
+                raise
+            except BaseException:
+                return
+            if not data:
+                # EOF needs no eof_received() call: the transport is
+                # closing and connection_lost() is about to be reported.
+                return
+            try:
+                self._protocol.data_received(data)
+            except (SystemExit, KeyboardInterrupt):
+                raise
+            except BaseException as proto_exc:
+                self._loop.call_exception_handler({
+                    'message': 'protocol.data_received() call failed',
+                    'exception': proto_exc,
+                    'transport': self,
+                    'protocol': self._protocol,
+                })
+                return
+
+    def _drain_received__get_buffer(self):
+        while True:
+            try:
+                buf = self._protocol.get_buffer(-1)
+                if not len(buf):
+                    return
+            except (SystemExit, KeyboardInterrupt):
+                raise
+            except BaseException:
+                return
+            try:
+                nbytes = self._sock.recv_into(buf)
+            except (BlockingIOError, InterruptedError):
+                return
+            except (SystemExit, KeyboardInterrupt):
+                raise
+            except BaseException:
+                return
+            if not nbytes:
+                return
+            try:
+                self._protocol.buffer_updated(nbytes)
+            except (SystemExit, KeyboardInterrupt):
+                raise
+            except BaseException as proto_exc:
+                self._loop.call_exception_handler({
+                    'message': 'protocol.buffer_updated() call failed',
+                    'exception': proto_exc,
+                    'transport': self,
+                    'protocol': self._protocol,
+                })
+                return
 
     def can_write_eof(self):
         return True
