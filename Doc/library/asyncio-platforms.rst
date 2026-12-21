@@ -64,8 +64,13 @@ All event loops on Windows do not support the following methods:
 
 :class:`ProactorEventLoop` has the following limitations:
 
-* The :meth:`loop.add_reader` and :meth:`loop.add_writer`
-  methods are not supported.
+* :meth:`loop.add_reader` and :meth:`loop.add_writer` only accept
+  socket handles (e.g. pipe file descriptors are not supported).
+
+  .. versionchanged:: next
+
+     These methods are now supported.  Previously they raised
+     :exc:`NotImplementedError`.
 
 * :meth:`loop.connect_read_pipe` and :meth:`loop.connect_write_pipe` only
   accept a handle opened for overlapped I/O.
