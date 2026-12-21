@@ -1,0 +1,2 @@
+Fix the :term:`REPL` on the Windows console host changing or losing pasted
+characters, such as non-breaking spaces, dashes and curly quotes.

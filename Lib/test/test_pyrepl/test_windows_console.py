@@ -39,13 +39,18 @@ def _mock_console_init(self, f_in=0, f_out=1, term="", encoding="utf-8"):
     self._WindowsConsole__offset = 0
     self.posxy = (0, 0)
     self._WindowsConsole__vt_support = False
-    self._WindowsConsole_original_input_mode = 0
+    self._WindowsConsole__original_input_mode = 0
     self.event_queue = wc.EventQueue('utf-8')
 
 
 @force_not_colorized_test_class
 @patch.object(WindowsConsole, '__init__', _mock_console_init)
 class WindowsConsoleTests(TestCase):
+    def setUp(self):
+        patcher = patch.object(wc._winapi, "SetConsoleMode")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def console(self, events, **kwargs) -> Console:
         console = WindowsConsole()
         console.get_event = MagicMock(side_effect=events)
@@ -403,6 +408,22 @@ class WindowsConsoleTests(TestCase):
             con.restore()
         con.out.write.assert_any_call(ANSIColors.RESET.encode(con.encoding))
 
+    def test_prepare_disables_processed_input(self):
+        events = code_to_events("1")
+        _, con = self.handle_events(events)
+        con._WindowsConsole__vt_support = True
+        con._WindowsConsole__original_input_mode = (
+            wc.ENABLE_PROCESSED_INPUT | wc.ENABLE_LINE_INPUT
+        )
+        con._enable_bracketed_paste = MagicMock()
+        con.getheightwidth = MagicMock(return_value=(25, 80))
+        with patch.object(wc._winapi, "SetConsoleMode") as set_mode:
+            con.prepare()
+        set_mode.assert_called_once_with(
+            wc.InHandle,
+            wc.ENABLE_LINE_INPUT | wc.ENABLE_VIRTUAL_TERMINAL_INPUT,
+        )
+
 
 @patch.object(WindowsConsole, '__init__', _mock_console_init)
 class WindowsConsoleGetEventTests(TestCase):
@@ -469,6 +490,21 @@ class WindowsConsoleGetEventTests(TestCase):
                 wc.KeyEvent(bKeyDown=False)))
         self.assertEqual(self.get_event([ir]), None)
         self.assertEqual(self.mock.call_count, 1)
+
+    def alt_release_record(self, unicode_char):
+        ir = self.get_input_record(unicode_char, 0x12)
+        ir.Event.KeyEvent.bKeyDown = False
+        return ir
+
+    def test_character_delivered_on_alt_release(self):
+        ir = self.alt_release_record("\xa0")
+        self.assertEqual(self.get_event([ir]), Event("key", "\xa0"))
+
+    def test_getpending_character_delivered_on_alt_release(self):
+        records = [self.alt_release_record("\u2013")]
+        console = WindowsConsole(encoding="utf-8")
+        console._read_input_bulk = MagicMock(return_value=(records, 1))
+        self.assertEqual(console.getpending().data, "\u2013")
 
     def test_unhandled_events(self):
         for event in (wc.FOCUS_EVENT, wc.MENU_EVENT, wc.MOUSE_EVENT):

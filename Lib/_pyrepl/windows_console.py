@@ -149,6 +149,13 @@ def _supports_vt():
     except AttributeError:
         return False
 
+def _is_input(key_event):
+    return bool(key_event.bKeyDown) or (
+        key_event.wVirtualKeyCode == VK_MENU
+        and key_event.uChar.UnicodeChar != "\x00"
+    )
+
+
 class WindowsConsole(Console):
     def __init__(
         self,
@@ -469,19 +476,22 @@ class WindowsConsole(Console):
         self.__offset = 0
         self.sync_rendered_screen(RenderedScreen.empty(), self.posxy)
 
+        assert _winapi is not None  # to make mypy happy
+        input_mode = self.__original_input_mode & ~ENABLE_PROCESSED_INPUT
         if self.__vt_support:
-            assert _winapi is not None  # to make mypy happy
-            _winapi.SetConsoleMode(InHandle, self.__original_input_mode | ENABLE_VIRTUAL_TERMINAL_INPUT)
+            input_mode |= ENABLE_VIRTUAL_TERMINAL_INPUT
+        _winapi.SetConsoleMode(InHandle, input_mode)
+        if self.__vt_support:
             self._enable_bracketed_paste()
 
     def restore(self) -> None:
         trace("windows.restore")
         if self.__vt_support:
             self.__write(ANSIColors.RESET)
-            # Recover to original mode before running REPL
             self._disable_bracketed_paste()
-            assert _winapi is not None  # to make mypy happy
-            _winapi.SetConsoleMode(InHandle, self.__original_input_mode)
+        # Recover to original mode before running REPL
+        assert _winapi is not None  # to make mypy happy
+        _winapi.SetConsoleMode(InHandle, self.__original_input_mode)
 
     def _move_relative(self, x: int, y: int) -> None:
         """Moves relative to the current posxy"""
@@ -569,7 +579,7 @@ class WindowsConsole(Console):
             if rec.EventType == WINDOW_BUFFER_SIZE_EVENT:
                 return Event("resize", "")
 
-            if rec.EventType != KEY_EVENT or not rec.Event.KeyEvent.bKeyDown:
+            if rec.EventType != KEY_EVENT or not _is_input(rec.Event.KeyEvent):
                 # Only process keys and keydown events
                 if block:
                     continue
@@ -674,7 +684,7 @@ class WindowsConsole(Console):
             # an additional SHIFT_PRESSED event.
             if rec and rec.EventType == KEY_EVENT:
                 key_event = rec.Event.KeyEvent
-                if not key_event.bKeyDown:
+                if not _is_input(key_event):
                     continue
                 ch = key_event.uChar.UnicodeChar
                 if ch == "\x00":
@@ -764,6 +774,8 @@ FOCUS_EVENT = 0x10
 MENU_EVENT = 0x08
 MOUSE_EVENT = 0x02
 WINDOW_BUFFER_SIZE_EVENT = 0x04
+
+VK_MENU = 0x12
 
 ENABLE_PROCESSED_INPUT = 0x0001
 ENABLE_LINE_INPUT = 0x0002
