@@ -3861,6 +3861,15 @@ def quux():
         self.assertRegex(p._compile_error_message('-' * 100_000 + '1'),
                          r'^(MemoryError|RecursionError|SyntaxError):')
 
+    def test_recursive_debugger_use_rawinput(self):
+        # gh-75261: The recursive debugger reads input in the same way
+        # as the parent debugger.
+        for use_rawinput in (True, False):
+            p = pdb.Pdb()
+            p.use_rawinput = use_rawinput
+            self.assertIs(p._create_recursive_debugger().use_rawinput,
+                          use_rawinput)
+
     def test_print_stack_entry_uses_dynamic_line_prefix(self):
         """Test that pdb.line_prefix binding is dynamic (gh-141781)."""
         stdout = io.StringIO()
