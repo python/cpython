@@ -216,13 +216,12 @@ def array_or_scalar(var: StackItem | Local) -> str:
     return "array" if var.is_array() else "scalar"
 
 class Stack:
-    def __init__(self, check_stack_bounds: bool = False) -> None:
+    def __init__(self) -> None:
         self.base_offset = PointerOffset.zero()
         self.physical_sp:PointerOffset | None = PointerOffset.zero()
         self.frame_sp:PointerOffset | None = None
         self.logical_sp = PointerOffset.zero()
         self.variables: list[Local] = []
-        self.check_stack_bounds = check_stack_bounds
 
     def push_cache(self, cached_items:list[str], out: CWriter) -> None:
         for i, name in enumerate(cached_items):
@@ -328,19 +327,8 @@ class Stack:
                 self._print(out)
             var_offset = var_offset.push(var.item)
 
-    def stack_bound_check(self, out: CWriter) -> None:
-        if self.physical_sp is None:
-            return
-        if not self.check_stack_bounds:
-            return
-        if self.physical_sp != self.logical_sp:
-            diff = self.logical_sp - self.physical_sp
-            out.start_line()
-            out.emit(f"CHECK_STACK_BOUNDS({diff});\n")
-
     def flush(self, out: CWriter) -> None:
         self._print(out)
-        self.stack_bound_check(out)
         self.save_variables(out)
         self._save_physical_sp(out)
         out.start_line()
@@ -412,7 +400,6 @@ class Stack:
         other.logical_sp = self.logical_sp
         other.frame_sp = self.frame_sp
         other.variables = [var.copy() for var in self.variables]
-        other.check_stack_bounds = self.check_stack_bounds
         return other
 
     def __eq__(self, other: object) -> bool:

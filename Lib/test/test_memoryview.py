@@ -91,6 +91,13 @@ class AbstractMemoryTests:
             m = self._view(b)
             self.assertEqual(list(m), [m[i] for i in range(len(m))])
 
+    def test_released_empty_iterator(self):
+        for tp in self._types:
+            m = self._view(tp(b""))
+            iterator = iter(m)
+            m.release()
+            self.assertRaises(StopIteration, next, iterator)
+
     def test_count(self):
         for tp in self._types:
             b = tp(self._source)
@@ -160,9 +167,9 @@ class AbstractMemoryTests:
         self.assertRaises(TypeError, setitem, (0, slice(0,1,1)), b"a")
         self.assertRaises(TypeError, setitem, (0,), b"a")
         self.assertRaises(TypeError, setitem, "a", b"a")
-        # Not implemented: multidimensional slices
+        # Too many indices for a 1-D view.
         slices = (slice(0,1,1), slice(0,1,2))
-        self.assertRaises(NotImplementedError, setitem, slices, b"a")
+        self.assertRaises(TypeError, setitem, slices, b"a")
         # Trying to resize the memory object
         exc = ValueError if m.format == 'c' else TypeError
         self.assertRaises(exc, setitem, 0, b"")
@@ -473,7 +480,8 @@ class AbstractMemoryTests:
 
 # Variations on source objects for the buffer: bytes-like objects, then arrays
 # with itemsize > 1.
-# NOTE: support for multi-dimensional objects is unimplemented.
+# These sources are all one-dimensional; multi-dimensional views are
+# exercised in MultidimTest.
 
 class BaseBytesMemoryTests(AbstractMemoryTests):
     ro_type = bytes
@@ -553,6 +561,61 @@ class BaseMemorySliceSliceTests:
 
 class BytesMemoryviewTest(unittest.TestCase,
     BaseMemoryviewTests, BaseBytesMemoryTests):
+
+    def test_comparison_release_during_buffer_callback(self):
+        # Releasing the view from inside the other operand's __buffer__
+        # succeeds, but the buffer stays pinned until the comparison ends:
+        # the exporter cannot be resized under the running comparison.
+        data = bytearray(b'abc')
+        view = memoryview(data)
+        assert_raises = self.assertRaises
+
+        class Other:
+            def __buffer__(self, flags):
+                view.release()
+                with assert_raises(BufferError):
+                    data.clear()
+                return memoryview(data)
+
+        view == Other()
+        with self.assertRaisesRegex(ValueError, "released"):
+            view.tobytes()
+        data.clear()
+
+    def test_comparison_releases_buffer_after_access(self):
+        # __release_buffer__ releasing the very view being compared.
+        data = bytearray(b'abc')
+        view = memoryview(data)
+
+        class Other:
+            def __buffer__(self, flags):
+                return view
+
+            def __release_buffer__(self, buffer):
+                buffer.release()
+
+        with support.catch_unraisable_exception() as cm:
+            self.assertTrue(view == Other())
+            self.assertIsNone(cm.unraisable)
+        data.clear()
+
+    def test_assignment_releases_buffer_after_access(self):
+        # __release_buffer__ releasing the very view being assigned to.
+        data = bytearray(b'abc')
+        view = memoryview(data)
+
+        class Other:
+            def __buffer__(self, flags):
+                return view
+
+            def __release_buffer__(self, buffer):
+                buffer.release()
+
+        with support.catch_unraisable_exception() as cm:
+            view[:] = Other()
+            self.assertIsNone(cm.unraisable)
+        self.assertEqual(data, b'abc')
+        data.clear()
 
     def test_constructor(self):
         for tp in self._types:
@@ -688,7 +751,258 @@ class ArrayMemorySliceSliceTest(unittest.TestCase,
     pass
 
 
+class MultidimTest(unittest.TestCase):
+    # Multi-dimensional slicing and partial indexing return sub-views, and
+    # such sub-views support assignment (gh-58338).
+
+    def grid(self, shape=(3, 4)):
+        n = 1
+        for d in shape:
+            n *= d
+        return memoryview(bytearray(range(n))).cast('B', shape=list(shape))
+
+    def test_partial_index_subview(self):
+        m = self.grid()
+        row = m[1]
+        self.assertIsInstance(row, memoryview)
+        self.assertEqual(row.shape, (4,))
+        self.assertEqual(row.tolist(), [4, 5, 6, 7])
+        self.assertEqual(m[-1].tolist(), [8, 9, 10, 11])
+
+    def test_multidim_slice_subview(self):
+        m = self.grid()
+        sub = m[1:3, 1:3]
+        self.assertIsInstance(sub, memoryview)
+        self.assertEqual(sub.shape, (2, 2))
+        self.assertEqual(sub.tolist(), [[5, 6], [9, 10]])
+
+    def test_mixed_index_and_slice(self):
+        m = self.grid()
+        self.assertEqual(m[1, 1:3].tolist(), [5, 6])
+        self.assertEqual(m[0:2, 2].tolist(), [2, 6])
+
+    def test_ellipsis(self):
+        # Ellipsis combined with an integer index (drops a dimension) or a
+        # slice (keeps it).
+        m = self.grid()
+        self.assertEqual(m[..., 1].tolist(), [1, 5, 9])       # column
+        self.assertEqual(m[1, ...].tolist(), [4, 5, 6, 7])    # row
+        self.assertEqual(m[..., 1:3].tolist(), [[1, 2], [5, 6], [9, 10]])
+        self.assertEqual(m[0:2, ...].tolist(), [[0, 1, 2, 3], [4, 5, 6, 7]])
+
+        m = self.grid((2, 3, 4))
+        self.assertEqual(m[0, ..., 1].tolist(), [1, 5, 9])
+        self.assertEqual(m[..., 1].shape, (2, 3))
+
+    def test_full_index_returns_element(self):
+        m = self.grid()
+        self.assertEqual(m[1, 2], 6)
+
+    def test_whole_view(self):
+        # The empty tuple and a bare ellipsis both select the whole view.
+        m = self.grid()
+        for key in ((), ...):
+            with self.subTest(key=key):
+                sub = m[key]
+                self.assertIsInstance(sub, memoryview)
+                self.assertIsNot(sub, m)
+                self.assertEqual(sub.shape, (3, 4))
+                self.assertEqual(sub.tolist(), m.tolist())
+
+    def test_whole_view_assign(self):
+        m = self.grid()
+        m[...] = memoryview(bytes(range(100, 112))).cast('B', shape=[3, 4])
+        self.assertEqual(m[0].tolist(), [100, 101, 102, 103])
+        m[()] = memoryview(bytes(range(12))).cast('B', shape=[3, 4])
+        self.assertEqual(m[0].tolist(), [0, 1, 2, 3])
+
+    def test_ellipsis_assign(self):
+        # Ellipsis combined with an integer index (drops a dimension) or a
+        # slice (keeps it) on the write path.
+        m = self.grid()
+        m[..., 1] = memoryview(bytes([90, 91, 92]))       # column, strided
+        self.assertEqual([m[i, 1] for i in range(3)], [90, 91, 92])
+
+        m = self.grid()
+        m[1, ...] = memoryview(bytes([90, 91, 92, 93]))   # row
+        self.assertEqual(m[1].tolist(), [90, 91, 92, 93])
+
+        m = self.grid()
+        m[..., 1:3] = memoryview(bytes(range(90, 96))).cast('B', shape=[3, 2])
+        self.assertEqual(m.tolist(),
+                         [[0, 90, 91, 3], [4, 92, 93, 7], [8, 94, 95, 11]])
+
+        m = self.grid((2, 3, 4))
+        m[0, ..., 1] = memoryview(bytes([90, 91, 92]))
+        self.assertEqual([m[0, j, 1] for j in range(3)], [90, 91, 92])
+
+    def test_step_slice(self):
+        m = self.grid((4, 4))
+        self.assertEqual(m[::2, ::2].tolist(), [[0, 2], [8, 10]])
+        self.assertEqual(m[::-1].tolist(),
+                         [[12, 13, 14, 15], [8, 9, 10, 11],
+                          [4, 5, 6, 7], [0, 1, 2, 3]])
+
+    def test_step_slice_assign(self):
+        m = self.grid()
+        m[::2, ::2] = memoryview(bytes([90, 91, 92, 93])).cast('B', shape=[2, 2])
+        self.assertEqual(m.tolist(),
+                         [[90, 1, 91, 3], [4, 5, 6, 7], [92, 9, 93, 11]])
+
+    def test_empty_slice(self):
+        m = self.grid()
+        self.assertEqual(m[1:1].shape, (0, 4))
+        self.assertEqual(m[1:1].tolist(), [])
+        self.assertEqual(m[0:0, :].shape, (0, 4))
+
+    def test_index_out_of_bounds(self):
+        m = self.grid()
+        for key in (3, -4, (0, 4), (0, -5), (3, 0)):
+            with self.subTest(key=key):
+                self.assertRaises(IndexError, m.__getitem__, key)
+
+    def test_too_many_indices(self):
+        m = self.grid()
+        self.assertRaises(TypeError, m.__getitem__, (0, 0, 0))
+
+    def test_nonbyte_format(self):
+        # itemsize > 1: strides and offsets are in bytes, so sub-views must
+        # scale correctly by the element size.
+        buf = bytearray(struct.pack('12i', *range(12)))
+        m = memoryview(buf).cast('i', shape=[3, 4])
+        self.assertEqual(m.itemsize, struct.calcsize('i'))
+        self.assertEqual(m[1].tolist(), [4, 5, 6, 7])
+        self.assertEqual(m[1, 2], 6)
+        self.assertEqual(m[::2, ::2].tolist(), [[0, 2], [8, 10]])
+        # the rvalue must share the 'i' format, not just the bytes
+        m[1] = memoryview(struct.pack('4i', 40, 41, 42, 43)).cast('i')
+        self.assertEqual(m[1].tolist(), [40, 41, 42, 43])
+        self.assertRaises(ValueError, m.__setitem__, 1,
+                          struct.pack('4i', 0, 0, 0, 0))
+
+    def test_assign_block_shape_mismatch(self):
+        m = self.grid()
+        self.assertRaises(ValueError, m.__setitem__, (slice(1, 3), slice(1, 3)),
+                          memoryview(bytes([1, 2, 3, 4])))
+
+    def test_iter_yields_subviews(self):
+        m = self.grid()
+        self.assertEqual([row.tolist() for row in m],
+                         [[0, 1, 2, 3], [4, 5, 6, 7], [8, 9, 10, 11]])
+
+    def test_three_dimensions(self):
+        m = self.grid((2, 3, 4))
+        self.assertEqual(m[1].shape, (3, 4))
+        self.assertEqual(m[1, 2].tolist(), [20, 21, 22, 23])
+        self.assertEqual(m[1, 2, 3], 23)          # full index: a single element
+        self.assertEqual(m[0, 1:3, 1:3].tolist(), [[5, 6], [9, 10]])
+
+    def test_assign_row(self):
+        m = self.grid()
+        m[0] = bytes([100, 101, 102, 103])
+        self.assertEqual(m[0].tolist(), [100, 101, 102, 103])
+
+    def test_assign_block(self):
+        m = self.grid()
+        m[1:3, 1:3] = memoryview(bytes([10, 11, 12, 13])).cast('B', shape=[2, 2])
+        self.assertEqual(m.tolist(),
+                         [[0, 1, 2, 3], [4, 10, 11, 7], [8, 12, 13, 11]])
+
+    def test_assign_element(self):
+        m = self.grid()
+        m[1, 2] = 99
+        self.assertEqual(m[1, 2], 99)
+
+    def test_assign_from_subview(self):
+        m = self.grid()
+        m[0] = m[2]
+        self.assertEqual(m[0].tolist(), m[2].tolist())
+
+    def test_assign_shape_mismatch(self):
+        m = self.grid()
+        self.assertRaises(ValueError, m.__setitem__, 0, bytes([1, 2]))
+
+    def test_assign_non_buffer(self):
+        m = self.grid()
+        self.assertRaises(TypeError, m.__setitem__, 0, [1, 2, 3, 4])
+
+    def test_assign_readonly(self):
+        m = memoryview(bytes(range(12))).cast('B', shape=[3, 4])
+        self.assertRaises(TypeError, m.__setitem__, 0, bytes([9, 9, 9, 9]))
+
+
 class OtherTest(unittest.TestCase):
+    def test_gc_cleared_view(self):
+        _testcapi = import_helper.import_module("_testcapi")
+
+        view = memoryview(bytearray(b"abc"))
+        _testcapi.clear_memoryview(view)
+        with self.assertRaisesRegex(ValueError, "released"):
+            view.tobytes()
+
+        # Clearing the view while an operation is in progress must not
+        # free the buffer under that operation, nor crash when it ends.
+        data = bytearray(b"abc")
+        view = memoryview(data)
+
+        class Other:
+            def __buffer__(self, flags):
+                _testcapi.clear_memoryview(view)
+                return memoryview(data)
+
+        self.assertTrue(view == Other())
+        with self.assertRaisesRegex(ValueError, "released"):
+            view.tobytes()
+        data.clear()
+
+    def test_cast_order(self):
+        # gh-78959: cast(order=...) selects the result memory layout.
+        b = bytearray(range(6))
+        mv = memoryview(b)
+
+        c = mv.cast('B', shape=(3, 2))                # default: C-contiguous
+        self.assertTrue(c.c_contiguous)
+        self.assertFalse(c.f_contiguous)
+        self.assertEqual(c.strides, (2, 1))
+        self.assertEqual(c.tolist(), [[0, 1], [2, 3], [4, 5]])
+
+        f = mv.cast('B', shape=(3, 2), order='F')     # Fortran-contiguous
+        self.assertTrue(f.f_contiguous)
+        self.assertFalse(f.c_contiguous)
+        self.assertEqual(f.strides, (1, 3))
+        self.assertEqual(f.tolist(), [[0, 3], [1, 4], [2, 5]])
+        # zero-copy view: the flat physical bytes are unchanged
+        self.assertEqual(f.tobytes('A'), bytes(range(6)))
+
+        # explicit 'C' is the default
+        self.assertTrue(mv.cast('B', shape=(3, 2), order='C').c_contiguous)
+
+        # a wider format works too (strides scale by itemsize)
+        m = memoryview(struct.pack('6i', *range(6))).cast('i', shape=(3, 2),
+                                                          order='F')
+        self.assertTrue(m.f_contiguous)
+        self.assertEqual(m.strides, (4, 12))
+        self.assertEqual(m.tolist(), [[0, 3], [1, 4], [2, 5]])
+
+        # more than two dimensions
+        m3 = memoryview(bytearray(range(24))).cast('B', shape=(2, 3, 4),
+                                                   order='F')
+        self.assertTrue(m3.f_contiguous)
+        self.assertEqual(m3.strides, (1, 2, 6))
+
+        # order is keyword-only and only the strings 'C'/'F' are accepted
+        self.assertRaises(TypeError, mv.cast, 'B', (3, 2), 'F')
+        self.assertRaises(TypeError, mv.cast, 'B', shape=(3, 2), order=None)
+        self.assertRaises(ValueError, mv.cast, 'B', shape=(3, 2), order='X')
+        self.assertRaises(ValueError, mv.cast, 'B', shape=(3, 2), order='A')
+
+    def test_cast_order_writable(self):
+        # An F-contiguous cast shares memory with the original buffer.
+        b = bytearray(6)
+        f = memoryview(b).cast('B', shape=(3, 2), order='F')
+        f[0, 1] = 9                    # column-major: physical offset 3
+        self.assertEqual(b[3], 9)
+
     def test_ctypes_cast(self):
         # Issue 15944: Allow all source formats when casting to bytes.
         ctypes = import_helper.import_module("ctypes")
@@ -717,8 +1031,8 @@ class OtherTest(unittest.TestCase):
         self.assertListEqual(half_view.tolist(), float_view.tolist())
 
     def test_complex_types(self):
-        float_complex_data = struct.pack('FFF', 0.0, -1.5j, 1+2j)
-        double_complex_data = struct.pack('DDD', 0.0, -1.5j, 1+2j)
+        float_complex_data = struct.pack('ZfZfZf', 0.0, -1.5j, 1+2j)
+        double_complex_data = struct.pack('ZdZdZd', 0.0, -1.5j, 1+2j)
         float_complex_view = memoryview(float_complex_data).cast('Zf')
         double_complex_view = memoryview(double_complex_data).cast('Zd')
         self.assertEqual(float_complex_view.nbytes * 2, double_complex_view.nbytes)
@@ -882,6 +1196,24 @@ class OtherTest(unittest.TestCase):
         del pb, o
         gc.collect()
         self.assertIsNone(wr())
+
+    def test_overflows_in_floats(self):
+        half_data = array.array('e', [0.0])
+        float_data = array.array('f', [0.0])
+        complex_data = array.array('Zf', [123+321j])
+        half_view = memoryview(half_data)
+        float_view = memoryview(float_data)
+        complex_view = memoryview(complex_data)
+        with self.assertRaises(ValueError):
+            half_view[0] = 123456.0
+        with self.assertRaises(ValueError):
+            float_view[0] = 1e300
+        with self.assertRaises(ValueError):
+            complex_view[0] = 1e300
+        self.assertEqual(complex_view[0], 123+321j)
+        with self.assertRaises(ValueError):
+            complex_view[0] = 1e300j
+        self.assertEqual(complex_view[0], 123+321j)
 
 
 @threading_helper.requires_working_threading()

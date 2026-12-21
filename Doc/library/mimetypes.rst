@@ -28,8 +28,7 @@ the information :func:`init` sets up.
 
    .. index:: pair: MIME; headers
 
-   Guess the type of a file based on its filename, path or URL, given by *url*.
-   URL can be a string or a :term:`path-like object`.
+   Guess the type of a file based on its URL, given as a string.
 
    The return value is a tuple ``(type, encoding)`` where *type* is ``None`` if the
    type can't be guessed (missing or unknown suffix) or a string of the form
@@ -54,9 +53,10 @@ the information :func:`init` sets up.
    .. versionchanged:: 3.8
       Added support for *url* being a :term:`path-like object`.
 
-   .. soft-deprecated:: 3.13
-      Passing a file path instead of URL.
-      Use :func:`guess_file_type` for this.
+   .. deprecated-removed:: 3.16 3.21
+      Passing a file path (or path-like object) instead of a URL.
+      Use :func:`guess_file_type` instead.
+      This has been soft deprecated since version 3.13.
 
 
 .. function:: guess_file_type(path, *, strict=True)
@@ -116,12 +116,13 @@ behavior of the module.
       Previously, Windows registry settings were ignored.
 
 
-.. function:: read_mime_types(filename)
+.. function:: read_mime_types(file)
 
-   Load the type map given in the file *filename*, if it exists.  The type map is
-   returned as a dictionary mapping filename extensions, including the leading dot
-   (``'.'``), to strings of the form ``'type/subtype'``.  If the file *filename*
-   does not exist or cannot be read, ``None`` is returned.
+   Load the type map given in the file named by *file*, if it exists.  *file*
+   must be a string specifying the name of the file to read.  The type map is
+   returned as a dictionary mapping file extensions, including the leading dot
+   (``'.'``), to strings of the form ``'type/subtype'``.  If the file does not
+   exist or cannot be read, ``None`` is returned.
 
 
 .. function:: add_type(type, ext, strict=True)
@@ -139,7 +140,7 @@ behavior of the module.
    .. deprecated:: 3.14
       *ext* values that do not start with ``'.'`` are deprecated.
 
-   .. versionchanged:: next
+   .. versionchanged:: 3.16
       *ext* now must start with ``'.'``. Otherwise :exc:`ValueError` is raised.
 
 
@@ -193,8 +194,8 @@ An example usage of the module::
    '.tar.gz'
    >>> mimetypes.encodings_map['.gz']
    'gzip'
-   >>> mimetypes.types_map['.tgz']
-   'application/x-tar-gz'
+   >>> mimetypes.types_map['.tar']
+   'application/x-tar'
 
 
 .. _mimetypes-objects:
@@ -210,8 +211,8 @@ than one MIME-type database; it provides an interface similar to the one of the
 .. class:: MimeTypes(filenames=(), strict=True)
 
    This class represents a MIME-types database.  By default, it provides access to
-   the same database as the rest of this module. The initial database is a copy of
-   that provided by the module, and may be extended by loading additional
+   the same database as the rest of this module. The initial database is created from
+   Python's built-in MIME type tables. It may be extended by loading additional
    :file:`mime.types`\ -style files into the database using the :meth:`read` or
    :meth:`readfp` methods.  The mapping dictionaries may also be cleared before
    loading additional data if the default data is not desired.
@@ -225,30 +226,32 @@ than one MIME-type database; it provides an interface similar to the one of the
       Dictionary mapping suffixes to suffixes.  This is used to allow recognition of
       encoded files for which the encoding and the type are indicated by the same
       extension.  For example, the :file:`.tgz` extension is mapped to :file:`.tar.gz`
-      to allow the encoding and type to be recognized separately.  This is initially a
-      copy of the global :data:`suffix_map` defined in the module.
+      to allow the encoding and type to be recognized separately.
+      This is initialized with some predefined values.
 
 
    .. attribute:: MimeTypes.encodings_map
 
-      Dictionary mapping filename extensions to encoding types.  This is initially a
-      copy of the global :data:`encodings_map` defined in the module.
+      Dictionary mapping filename extensions to encoding types.
+      This is initialized with some predefined values.
 
 
    .. attribute:: MimeTypes.types_map
 
       Tuple containing two dictionaries, mapping filename extensions to MIME types:
       the first dictionary is for the non-standards types and the second one is for
-      the standard types. They are initialized by :data:`common_types` and
-      :data:`types_map`.
+      the standard types.
+      They are initialized with some predefined values and MIME type
+      information loaded from files specified by the *filenames* argument.
 
 
    .. attribute:: MimeTypes.types_map_inv
 
       Tuple containing two dictionaries, mapping MIME types to a list of filename
       extensions: the first dictionary is for the non-standards types and the
-      second one is for the standard types. They are initialized by
-      :data:`common_types` and :data:`types_map`.
+      second one is for the standard types.
+      They are initialized with some predefined values and MIME type
+      information loaded from files specified by the *filenames* argument.
 
 
    .. method:: MimeTypes.guess_extension(type, strict=True)
@@ -262,6 +265,10 @@ than one MIME-type database; it provides an interface similar to the one of the
       Similar to the :func:`guess_type` function, using the tables stored as part of
       the object.
 
+      .. deprecated-removed:: 3.16 3.21
+         Passing a file path (or path-like object) instead of a URL.
+         Use :func:`guess_file_type` instead.
+         This has been soft deprecated since version 3.13.
 
    .. method:: MimeTypes.guess_file_type(path, *, strict=True)
 
@@ -322,7 +329,7 @@ than one MIME-type database; it provides an interface similar to the one of the
       .. deprecated:: 3.14
          *ext* values that do not start with ``'.'`` are deprecated.
 
-      .. versionchanged:: next
+      .. versionchanged:: 3.16
          *ext* now must start with ``'.'``. Otherwise :exc:`ValueError` is raised.
 
 

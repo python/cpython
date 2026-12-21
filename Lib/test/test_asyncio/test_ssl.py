@@ -31,7 +31,7 @@ HANDSHAKE_TIMEOUT = support.LONG_TIMEOUT
 
 
 def tearDownModule():
-    asyncio.events._set_event_loop_policy(None)
+    asyncio.set_event_loop(None)
 
 
 class MyBaseProto(asyncio.Protocol):
@@ -184,9 +184,6 @@ class TestSSL(test_utils.TestCase):
 
     def new_loop(self):
         return asyncio.new_event_loop()
-
-    def new_policy(self):
-        return asyncio.DefaultEventLoopPolicy()
 
     async def wait_closed(self, obj):
         if not isinstance(obj, asyncio.StreamWriter):
@@ -791,16 +788,21 @@ class TestSSL(test_utils.TestCase):
             await on_eof
 
             tr.close()
+            return tr
 
         with self.tcp_server(serve, timeout=self.TIMEOUT) as srv:
-            self.loop.run_until_complete(
+            tr = self.loop.run_until_complete(
                 asyncio.wait_for(client(srv.addr),
                                  timeout=support.SHORT_TIMEOUT))
+        # Let the protocol's connection_lost() run.
+        self.loop.run_until_complete(asyncio.sleep(0))
 
         # No garbage is left for SSL client from loop.create_connection, even
         # if user stores the SSLTransport in corresponding protocol instance
+        # (and keeps the transport after the connection is lost).
         client_context = weakref.ref(client_context)
         self.assertIsNone(client_context())
+        del tr
 
     def test_start_tls_client_buf_proto_1(self):
         HELLO_MSG = b'1' * self.PAYLOAD_SIZE
@@ -896,6 +898,46 @@ class TestSSL(test_utils.TestCase):
             self.loop.run_until_complete(
                 asyncio.wait_for(client(srv.addr),
                                  timeout=self.TIMEOUT))
+
+    def test_buffered_proto_bytearray(self):
+        # gh-156275: decrypt into the caller's buffer, not a copy of a slice
+        CHUNKS = [b'A' * 30, b'B' * 30, b'C' * 30]
+
+        class ClientProto(asyncio.BufferedProtocol):
+            def __init__(self, done):
+                self.done = done
+                self.buf = bytearray(100)
+                self.data = b''
+
+            def get_buffer(self, sizehint):
+                return self.buf
+
+            def buffer_updated(self, nbytes):
+                self.data += self.buf[:nbytes]
+
+            def connection_lost(self, exc):
+                self.done.set_result(self.data)
+
+        async def serve(reader, writer):
+            for chunk in CHUNKS:
+                writer.write(chunk)
+            writer.close()
+
+        async def run():
+            server = await asyncio.start_server(
+                serve, '127.0.0.1', 0, ssl=test_utils.simple_server_sslcontext())
+            try:
+                done = self.loop.create_future()
+                await self.loop.create_connection(
+                    lambda: ClientProto(done),
+                    *server.sockets[0].getsockname()[:2],
+                    ssl=test_utils.simple_client_sslcontext())
+                self.assertEqual(await done, b''.join(CHUNKS))
+            finally:
+                server.close()
+                await server.wait_closed()
+
+        self.loop.run_until_complete(asyncio.wait_for(run(), timeout=self.TIMEOUT))
 
     def test_start_tls_slow_client_cancel(self):
         HELLO_MSG = b'1' * self.PAYLOAD_SIZE
@@ -1738,6 +1780,74 @@ class TestSSL(test_utils.TestCase):
 
         with self.tcp_server(server) as srv:
             loop.run_until_complete(client(srv.addr))
+
+    def test_shutdown_timeout_after_eof_from_not_reading_peer(self):
+        # ssl_shutdown_timeout also applies when the peer has sent EOF,
+        # before or after close(), but does not read what is still queued.
+        loop = self.loop
+        filled = threading.Event()
+        done = threading.Event()
+
+        def server(sock):
+            sslctx = self._create_server_ssl_context(
+                test_utils.ONLYCERT,
+                test_utils.ONLYKEY
+            )
+            sock = sslctx.wrap_socket(sock, server_side=True)
+            filled.wait(support.SHORT_TIMEOUT)
+            # sending EOF here, and never reading
+            sock.shutdown(socket.SHUT_WR)
+            done.wait(support.SHORT_TIMEOUT)
+            sock.close()
+
+        class Protocol(asyncio.Protocol):
+            def __init__(self):
+                self.fut = asyncio.Future(loop=loop)
+                self.paused = False
+
+            def pause_writing(self):
+                self.paused = True
+
+            def resume_writing(self):
+                self.paused = False
+
+            def connection_lost(self, exc):
+                if not self.fut.done():
+                    self.fut.set_result(exc)
+
+        async def client(addr, close):
+            ctx = self._create_client_ssl_context()
+            tr, pr = await loop.create_connection(
+                Protocol, *addr, ssl=ctx,
+                ssl_shutdown_timeout=0.1)
+            try:
+                # Write until the transport cannot pass any more on to the
+                # peer; how much the kernel accepts varies by platform.
+                chunk = bytes(support.SOCK_MAX_SIZE)
+                for _ in range(16):
+                    if pr.paused:
+                        break
+                    tr.write(chunk)
+                    await asyncio.sleep(0)
+                else:
+                    self.fail('the transport never paused writing')
+                if close:
+                    tr.close()
+                filled.set()
+                async with asyncio.timeout(support.SHORT_TIMEOUT):
+                    exc = await pr.fut
+            finally:
+                filled.set()
+                done.set()
+                tr.abort()
+            self.assertIsInstance(exc, TimeoutError)
+
+        for close in (True, False):
+            with self.subTest(close_before_eof=close):
+                filled.clear()
+                done.clear()
+                with self.tcp_server(server) as srv:
+                    loop.run_until_complete(client(srv.addr, close))
 
 
 ###############################################################################
