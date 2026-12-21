@@ -31,6 +31,10 @@ EXCEPTIONS = frozenset({
 
 IGNORED_EXTENSION = "_ctypes_test"
 
+# Vendored libraries whose symbols are renamed to use a "Py" prefix, see
+# Modules/expat/pyexpatns.h and Modules/_hacl/python_hacl_namespaces.h.
+VENDORED_LIBRARY_DIRS = ("Modules/expat", "Modules/_hacl")
+
 
 @dataclasses.dataclass
 class Library:
@@ -120,7 +124,7 @@ def get_exported_symbols(library):
     return symbols
 
 
-def get_extension_libraries():
+def get_config_dir():
     # This assumes pybuilddir.txt is in same directory as pyconfig.h.
     # In the case of out-of-tree builds, we can't assume pybuilddir.txt is
     # in the source folder.
@@ -129,6 +133,23 @@ def get_extension_libraries():
         config_dir = config_dir.relative_to(pathlib.Path.cwd(), walk_up=True)
     except ValueError:
         pass
+    return config_dir
+
+
+def get_vendored_libraries():
+    # Check the object files: they are not part of libpython, and their
+    # symbols are hidden in the extension modules they are linked into.
+    config_dir = get_config_dir()
+    result = []
+    for dirname in VENDORED_LIBRARY_DIRS:
+        for path in sorted((config_dir / dirname).glob('*.o')):
+            result.append(Library(path, is_dynamic=False))
+
+    return result
+
+
+def get_extension_libraries():
+    config_dir = get_config_dir()
     filename = config_dir / "pybuilddir.txt"
     pybuilddir = filename.read_text().strip()
 
@@ -167,6 +188,9 @@ def main():
         raise Exception("failed to get LDLIBRARY sysconfig variable") from exc
     if LDLIBRARY != LIBRARY:
         libraries.append(Library(LDLIBRARY, is_dynamic=True))
+
+    # Check vendored libraries like Expat and HACL*
+    libraries.extend(get_vendored_libraries())
 
     # Check extension modules like _ssl.cpython-310d-x86_64-linux-gnu.so
     libraries.extend(get_extension_libraries())

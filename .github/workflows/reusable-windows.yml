@@ -26,8 +26,11 @@ env:
 jobs:
   build:
     name: Build and test (${{ inputs.arch }}, ${{ inputs.interpreter }})
-    runs-on: ${{ inputs.arch == 'arm64' && 'windows-11-arm' || 'windows-2025' }}
+    runs-on: ${{ (inputs.arch == 'arm64' || inputs.arch == 'arm64ec') && 'windows-11-arm' || 'windows-2025' }}
     timeout-minutes: 60
+    # ARM64EC is built for downstream users but has no PEP 11 tier,
+    # so don't let it fail all-required-green.
+    continue-on-error: ${{ inputs.arch == 'arm64ec' }}
     env:
       ARCH: ${{ inputs.arch }}
     steps:

@@ -150,7 +150,7 @@ class StrTest(string_tests.StringLikeTest,
         self.assertTypedEqual(ascii('\U0001f40d'), r"'\U0001f40d'")
         self.assertTypedEqual(ascii(StrSubclass('abc')), "'abc'")
         self.assertTypedEqual(ascii(WithRepr('<abc>')), '<abc>')
-        self.assertTypedEqual(ascii(WithRepr(StrSubclass('<abc>'))), StrSubclass('<abc>'))
+        self.assertTypedEqual(ascii(WithRepr(StrSubclass('<abc>'))), '<abc>')
         self.assertTypedEqual(ascii(WithRepr('<\U0001f40d>')), r'<\U0001f40d>')
         self.assertTypedEqual(ascii(WithRepr(StrSubclass('<\U0001f40d>'))), r'<\U0001f40d>')
         self.assertRaises(TypeError, ascii, WithRepr(b'byte-repr'))
@@ -194,9 +194,9 @@ class StrTest(string_tests.StringLikeTest,
         self.assertTypedEqual(repr('\U0001f40d'), "'\U0001f40d'")
         self.assertTypedEqual(repr(StrSubclass('abc')), "'abc'")
         self.assertTypedEqual(repr(WithRepr('<abc>')), '<abc>')
-        self.assertTypedEqual(repr(WithRepr(StrSubclass('<abc>'))), StrSubclass('<abc>'))
+        self.assertTypedEqual(repr(WithRepr(StrSubclass('<abc>'))), '<abc>')
         self.assertTypedEqual(repr(WithRepr('<\U0001f40d>')), '<\U0001f40d>')
-        self.assertTypedEqual(repr(WithRepr(StrSubclass('<\U0001f40d>'))), StrSubclass('<\U0001f40d>'))
+        self.assertTypedEqual(repr(WithRepr(StrSubclass('<\U0001f40d>'))), '<\U0001f40d>')
         self.assertRaises(TypeError, repr, WithRepr(b'byte-repr'))
 
     def test_iterators(self):
@@ -590,6 +590,18 @@ class StrTest(string_tests.StringLikeTest,
         self.checkequalnofix('a b c d', ' ', 'join', ['a', 'b', 'c', 'd'])
         self.checkequalnofix('abcd', '', 'join', ('a', 'b', 'c', 'd'))
         self.checkequalnofix('w x y z', ' ', 'join', string_tests.Sequence('wxyz'))
+        # mixed kinds of the separator and the items
+        self.checkequalnofix('a\xe9b', '\xe9', 'join', ['a', 'b'])
+        self.checkequalnofix('a\u20acb', '\u20ac', 'join', ['a', 'b'])
+        self.checkequalnofix('a\xe9', '', 'join', ['a', '\xe9'])
+        self.checkequalnofix('\u20ac\xe9', '', 'join', ['\u20ac', '\xe9'])
+        self.checkequalnofix('\xe9-\u20ac-\U0001f600', '-', 'join',
+                             ['\xe9', '\u20ac', '\U0001f600'])
+        self.checkequalnofix('\U0001f600-a', '-', 'join', ['\U0001f600', 'a'])
+        # a single item which is a str subclass is copied
+        class S(str): pass
+        for s in 'a', '\xe9', '\u20ac', '\U0001f600':
+            self.checkequalnofix(s, '-', 'join', [S(s)])
         self.checkraises(TypeError, ' ', 'join', ['1', '2', MyWrapper('foo')])
         self.checkraises(TypeError, ' ', 'join', ['1', '2', '3', bytes()])
         self.checkraises(TypeError, ' ', 'join', [1, 2, 3])
@@ -2479,7 +2491,7 @@ class StrTest(string_tests.StringLikeTest,
                 return self.value
 
         self.assertTypedEqual(str(WithStr('abc')), 'abc')
-        self.assertTypedEqual(str(WithStr(StrSubclass('abc'))), StrSubclass('abc'))
+        self.assertTypedEqual(str(WithStr(StrSubclass('abc'))), 'abc')
         self.assertTypedEqual(StrSubclass(WithStr('abc')), StrSubclass('abc'))
         self.assertTypedEqual(StrSubclass(WithStr(StrSubclass('abc'))),
                               StrSubclass('abc'))
@@ -2487,7 +2499,7 @@ class StrTest(string_tests.StringLikeTest,
                               StrSubclass('abc'))
 
         self.assertTypedEqual(str(StrWithStr('abc')), 'abc')
-        self.assertTypedEqual(str(StrWithStr(StrSubclass('abc'))), StrSubclass('abc'))
+        self.assertTypedEqual(str(StrWithStr(StrSubclass('abc'))), 'abc')
         self.assertTypedEqual(StrSubclass(StrWithStr('abc')), StrSubclass('abc'))
         self.assertTypedEqual(StrSubclass(StrWithStr(StrSubclass('abc'))),
                               StrSubclass('abc'))
@@ -2495,7 +2507,7 @@ class StrTest(string_tests.StringLikeTest,
                               StrSubclass('abc'))
 
         self.assertTypedEqual(str(WithRepr('<abc>')), '<abc>')
-        self.assertTypedEqual(str(WithRepr(StrSubclass('<abc>'))), StrSubclass('<abc>'))
+        self.assertTypedEqual(str(WithRepr(StrSubclass('<abc>'))), '<abc>')
         self.assertTypedEqual(StrSubclass(WithRepr('<abc>')), StrSubclass('<abc>'))
         self.assertTypedEqual(StrSubclass(WithRepr(StrSubclass('<abc>'))),
                               StrSubclass('<abc>'))
