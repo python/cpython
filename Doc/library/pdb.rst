@@ -127,6 +127,10 @@ To attach to a running Python process for remote debugging, use the ``-p`` or
    will only work once the next bytecode instruction is executed or when the
    process receives a signal.
 
+.. versionchanged:: next
+   The remote debugger can now attach to a process which used a local
+   debugger before, if the local debugger is not active.
+
 Typical usage to execute a statement under control of the debugger is::
 
    >>> import pdb
