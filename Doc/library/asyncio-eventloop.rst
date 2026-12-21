@@ -1504,10 +1504,12 @@ Allows customizing how exceptions are handled in the event loop.
    .. versionchanged:: next
 
       The handler now runs in a copy of that context. Previously, reporting
-      an exception from inside the task's own context raised
-      :exc:`RuntimeError` and the handler was skipped. Because the handler
-      runs in a copy, a :meth:`~contextvars.ContextVar.set` made inside the
-      handler is no longer visible to the task afterwards.
+      an exception from inside the task's own context failed with
+      :exc:`RuntimeError` and the handler was not called; the failure was
+      logged as an unhandled error in the exception handler instead.
+      Because the handler runs in a copy, a
+      :meth:`~contextvars.ContextVar.set` made inside the handler is no
+      longer visible to the task afterwards.
 
 .. method:: loop.get_exception_handler()
 
@@ -1526,13 +1528,6 @@ Allows customizing how exceptions are handled in the event loop.
 
    *context* parameter has the same meaning as in
    :meth:`call_exception_handler`.
-
-   .. versionchanged:: next
-
-      When no exception handler is set, :meth:`call_exception_handler`
-      runs this method in a copy of the :class:`contextvars.Context` of
-      the task or handle where the exception originated, as for a custom
-      handler.
 
 .. method:: loop.call_exception_handler(context)
 
@@ -1559,6 +1554,12 @@ Allows customizing how exceptions are handled in the event loop.
        This method should not be overloaded in subclassed
        event loops.  For custom exception handling, use
        the :meth:`set_exception_handler` method.
+
+   .. versionchanged:: next
+
+      When no custom exception handler is set, the default handler now runs
+      in a copy of the :class:`contextvars.Context` of the task or handle
+      where the exception originated, as a custom handler does.
 
 Enabling debug mode
 ^^^^^^^^^^^^^^^^^^^

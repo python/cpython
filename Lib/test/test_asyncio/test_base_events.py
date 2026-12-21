@@ -619,6 +619,9 @@ class BaseEventLoopTests(test_utils.TestCase):
                                default_handler):
             self.loop.call_exception_handler({
                 'message': 'msg', 'task': task, 'exception': ValueError()})
+            # The task finalizer reports a Task under the 'future' key.
+            self.loop.call_exception_handler({
+                'message': 'msg', 'future': task, 'exception': ValueError()})
             ctx = contextvars.copy_context()
             ctx.run(var.set, 'handle')
             handle = asyncio.Handle(lambda: None, (), self.loop, ctx)
@@ -626,7 +629,7 @@ class BaseEventLoopTests(test_utils.TestCase):
                 'message': 'msg', 'handle': handle})
             # No context available: runs in the current context.
             self.loop.call_exception_handler({'message': 'msg'})
-        self.assertEqual(seen, ['task', 'handle', 'outer'])
+        self.assertEqual(seen, ['task', 'task', 'handle', 'outer'])
 
     def test_default_exc_handler_from_inside_task(self):
         # The task's context is already entered when reporting from
