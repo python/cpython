@@ -1248,6 +1248,8 @@ class Popen:
                 sts = self.wait(timeout=self._remaining_time(endtime))
             except TimeoutExpired as exc:
                 exc.timeout = timeout
+                exc.stdout = stdout
+                exc.stderr = stderr
                 raise
 
         return (stdout, stderr)
@@ -2223,6 +2225,8 @@ class Popen:
                 self.wait(timeout=self._remaining_time(endtime))
             except TimeoutExpired as exc:
                 exc.timeout = orig_timeout
+                exc.stdout = b''.join(stdout) if stdout else None
+                exc.stderr = b''.join(stderr) if stderr else None
                 raise
 
             # All data exchanged.  Translate lists into strings.
