@@ -464,6 +464,8 @@ never interrupted by cancellation. After cleaning up, a coroutine should
 re-raise :exc:`asyncio.CancelledError` instead of suppressing it.
 High-level APIs such as :func:`asyncio.timeout` and
 :class:`asyncio.TaskGroup` rely on it for proper cancellation of tasks.
+See :ref:`asyncio-cancellation` for how to handle cancellation in
+applications.
 
 
 Implementing ``asyncio.sleep``
