@@ -1084,9 +1084,9 @@ Treat unpickling as executing arbitrary code.  A pickled object is a set of
 instructions -- a subroutine -- for reconstructing the original object.
 
 Only unpickle data from sources that you control, and ensure that your pickled
-data is not susceptible to tampering by malicious actors.  If you must use
-:mod:`pickle` in a context which you do not tightly control, consider signing
-data (for example, with :mod:`hmac`).
+data is not susceptible to tampering by malicious actors.  If pickled
+data is stored or sent somewhere it could be modified, consider signing
+it (for example, with :mod:`hmac`) and verifying the signature before unpickling.
 
 Prefer other serialization and deserialization libraries, like :mod:`json`, when
 you do not need the full capabilities of :mod:`pickle`.
