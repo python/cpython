@@ -5,6 +5,8 @@ faq/library.html: none-of-my-threads-seem-to-run-why
 library/pickle.html: relationship-to-other-python-modules
 library/pickle.html: comparison-with-marshal
 library/pickle.html: comparison-with-json
+library/pickle.html: pickle-restrict
+library/pickle.html: restricting-globals
 
 # Classic Mac OS attributes that 'os.stat_result' does not have
 library/os.html: os.stat_result.st_creator

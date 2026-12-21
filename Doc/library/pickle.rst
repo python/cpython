@@ -33,14 +33,8 @@ avoid confusion, the terms used here are "pickling" and "unpickling".
    The ``pickle`` module **is not secure**. Only unpickle data you trust.
 
    It is possible to construct malicious pickle data which will **execute
-   arbitrary code during unpickling**. Never unpickle data that could have come
-   from an untrusted source, or that could have been tampered with.
-
-   Consider signing data with :mod:`hmac` if you need to ensure that it has not
-   been tampered with.
-
-   Safer serialization formats such as :mod:`json` may be more appropriate if
-   you are processing untrusted data.
+   arbitrary code during unpickling**.  For more detail, read the
+   :ref:`security considerations <pickle-security>`.
 
 
 .. _data-stream-format:
@@ -502,8 +496,7 @@ The :mod:`!pickle` module exports three classes, :class:`Pickler`,
       functions.
 
       Subclasses may override this to gain control over what type of objects and
-      how they can be loaded, potentially reducing security risks. Refer to
-      :ref:`pickle-restrict` for details.
+      how they can be loaded.
 
       .. audit-event:: pickle.find_class module,name pickle.Unpickler.find_class
 
@@ -1052,86 +1045,26 @@ processes or systems.
 .. seealso:: :pep:`574` -- Pickle protocol 5 with out-of-band data
 
 
-.. _pickle-restrict:
+.. _pickle-security:
 
-Restricting Globals
--------------------
+Security considerations
+-----------------------
 
-.. index::
-   single: find_class() (pickle protocol)
+:mod:`pickle` is not suitable for use with untrusted data.  Other data
+serialization formats, like JSON, encode data but do not encode instructions on
+how to load that data.  The pickle protocol, by contrast, includes code for the
+unpickler to run when reconstituting objects from their pickled format.
 
-By default, unpickling will import any class or function that it finds in the
-pickle data.  For many applications, this behaviour is unacceptable as it
-permits the unpickler to import and invoke arbitrary code.  Just consider what
-this hand-crafted pickle data stream does when loaded::
+Treat unpickling as executing arbitrary code.  A pickled object is a set of
+instructions -- a subroutine -- for reconstructing the original object.
 
-    >>> import pickle
-    >>> pickle.loads(b"cos\nsystem\n(S'echo hello world'\ntR.")
-    hello world
-    0
+Only unpickle data from sources that you control, and ensure that your pickled
+data is not susceptible to tampering by malicious actors.  If pickled
+data is stored or sent somewhere it could be modified, consider signing
+it (for example, with :mod:`hmac`) and verifying the signature before unpickling.
 
-In this example, the unpickler imports the :func:`os.system` function and then
-apply the string argument "echo hello world".  Although this example is
-inoffensive, it is not difficult to imagine one that could damage your system.
-
-For this reason, you may want to control what gets unpickled by customizing
-:meth:`Unpickler.find_class`.  Unlike its name suggests,
-:meth:`Unpickler.find_class` is called whenever a global (i.e., a class or
-a function) is requested.  Thus it is possible to either completely forbid
-globals or restrict them to a safe subset.
-
-Here is an example of an unpickler allowing only few safe classes from the
-:mod:`builtins` module to be loaded::
-
-   import builtins
-   import io
-   import pickle
-
-   safe_builtins = {
-       'range',
-       'complex',
-       'set',
-       'frozenset',
-       'slice',
-   }
-
-   class RestrictedUnpickler(pickle.Unpickler):
-
-       def find_class(self, module, name):
-           # Only allow safe classes from builtins.
-           if module == "builtins" and name in safe_builtins:
-               return getattr(builtins, name)
-           # Forbid everything else.
-           raise pickle.UnpicklingError("global '%s.%s' is forbidden" %
-                                        (module, name))
-
-   def restricted_loads(s):
-       """Helper function analogous to pickle.loads()."""
-       return RestrictedUnpickler(io.BytesIO(s)).load()
-
-A sample usage of our unpickler working as intended::
-
-    >>> restricted_loads(pickle.dumps([1, 2, range(15)]))
-    [1, 2, range(0, 15)]
-    >>> restricted_loads(b"cos\nsystem\n(S'echo hello world'\ntR.")
-    Traceback (most recent call last):
-      ...
-    pickle.UnpicklingError: global 'os.system' is forbidden
-    >>> restricted_loads(b'cbuiltins\neval\n'
-    ...                  b'(S\'getattr(__import__("os"), "system")'
-    ...                  b'("echo hello world")\'\ntR.')
-    Traceback (most recent call last):
-      ...
-    pickle.UnpicklingError: global 'builtins.eval' is forbidden
-
-
-.. XXX Add note about how extension codes could evade our protection
-   mechanism (e.g. cached classes do not invokes find_class()).
-
-As our examples shows, you have to be careful with what you allow to be
-unpickled.  Therefore if security is a concern, you may want to consider
-alternatives such as the marshalling API in :mod:`xmlrpc.client` or
-third-party solutions.
+Prefer other serialization and deserialization libraries, like :mod:`json`, when
+you do not need the full capabilities of :mod:`pickle`.
 
 
 Performance
