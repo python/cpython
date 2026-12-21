@@ -1,0 +1,5 @@
+Fix data corruption in :meth:`asyncio.loop.sendfile` fallback: the
+fallback reused its internal read buffer while the transport still
+queued references to it, so blocks after the first could overwrite
+bytes not yet sent.  The fallback now recycles a buffer only after the
+transport has fully sent the block read into it.

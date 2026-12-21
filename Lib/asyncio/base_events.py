@@ -1334,22 +1334,36 @@ class BaseEventLoop(events.AbstractEventLoop):
             min(count, constants.SENDFILE_FALLBACK_READBUFFER_SIZE)
             if count else constants.SENDFILE_FALLBACK_READBUFFER_SIZE
         )
-        buf = bytearray(blocksize)
+        capacity = blocksize
         total_sent = 0
         proto = _SendfileFallbackProtocol(transp)
         try:
+            # The transport queues written data by reference rather than
+            # copying it, so a buffer may only be recycled once the
+            # transport has fully sent the block read into it.  The
+            # transport sends data in order, so a block ending at stream
+            # offset E has been fully sent once the written total minus
+            # the still-queued total reaches E.
+            pending = collections.deque()  # (end offset, buffer), FIFO
+            free = []
             while True:
                 if count:
                     blocksize = min(count - total_sent, blocksize)
                     if blocksize <= 0:
                         return total_sent
+                consumed = total_sent - transp.get_write_buffer_size()
+                while pending and pending[0][0] <= consumed:
+                    free.append(pending.popleft()[1])
+                buf = free.pop() if free else bytearray(capacity)
                 view = memoryview(buf)[:blocksize]
                 read = await self.run_in_executor(None, file.readinto, view)
                 if not read:
                     return total_sent  # EOF
                 transp.write(view[:read])
+                end = total_sent + read
+                pending.append((end, buf))
                 await proto.drain()
-                total_sent += read
+                total_sent = end
         finally:
             if total_sent > 0 and hasattr(file, 'seek'):
                 file.seek(offset + total_sent)

@@ -2,6 +2,7 @@
 
 import asyncio
 import errno
+import io
 import os
 import socket
 import sys
@@ -435,6 +436,27 @@ class SendfileMixin(SendfileBase):
         self.assertEqual(srv_proto.nbytes, len(self.DATA))
         self.assertEqual(srv_proto.data, self.DATA)
         self.assertEqual(self.file.tell(), len(self.DATA))
+
+    def test_sendfile_fallback_integrity(self):
+        # gh-160321: the fallback must not corrupt data by reusing its
+        # internal buffer while the transport still queues it.  Uniform
+        # bytes cannot detect misordered or overwritten content, so the
+        # payload is position-dependent: byte at offset i is i % 251.
+        srv_proto, cli_proto = self.prepare_sendfile()
+
+        size = 4 * constants.SENDFILE_FALLBACK_READBUFFER_SIZE + 1024
+        tile = bytes(range(251))
+        payload = (tile * (size // 251 + 1))[:size]
+        assert len(payload) == size
+        src = io.BytesIO(payload)
+
+        ret = self.run_loop(
+            self.loop.sendfile(cli_proto.transport, src))
+        cli_proto.transport.close()
+        self.run_loop(srv_proto.done)
+        self.assertEqual(ret, size)
+        self.assertEqual(srv_proto.nbytes, size)
+        self.assertEqual(srv_proto.data, payload)
 
     def test_sendfile_force_unsupported_native(self):
         if sys.platform == 'win32':
