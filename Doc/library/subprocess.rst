@@ -600,9 +600,11 @@ functions.
    .. versionchanged:: 3.8
       *cwd* parameter accepts a bytes object on Windows.
 
-   If *restore_signals* is true (the default) all signals that Python has set to
-   SIG_IGN are restored to SIG_DFL in the child process before the exec.
+   If *restore_signals* is true (the default) the signals that the Python
+   interpreter itself sets to SIG_IGN at startup are restored to SIG_DFL
+   in the child process before the exec.
    Currently this includes the SIGPIPE, SIGXFZ and SIGXFSZ signals.
+   Other signals that the program has set to SIG_IGN stay ignored in the child.
    (POSIX only)
 
    .. versionchanged:: 3.2
