@@ -837,6 +837,11 @@ socket
   instead of the function being unavailable.
   (Contributed by Md Arif in :gh:`152936`.)
 
+* :meth:`socket.socket.sendfile` now uses the :c:func:`!TransmitFile` system
+  call on Windows, instead of falling back to a slower
+  :meth:`~socket.socket.send` loop.
+  (Contributed by An Long in :gh:`65920`.)
+
 
 sqlite3
 -------
