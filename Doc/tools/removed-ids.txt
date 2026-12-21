@@ -8,6 +8,15 @@ c-api/file.html: deprecated-api
 faq/library.html: none-of-my-threads-seem-to-run-why
 library/asyncio-task.html: terminating-a-task-group
 library/dis.html: opcode-GET_YIELD_FROM_ITER
+library/asyncio-llapi-index.html: event-loop-policies
+library/pickle.html: relationship-to-other-python-modules
+library/pickle.html: comparison-with-marshal
+library/pickle.html: comparison-with-json
+
+deprecations/index.html: pending-removal-in-python-3-15
+deprecations/index.html: pending-removal-in-python-3-16
+deprecations/index.html: c-api-pending-removal-in-python-3-15
+deprecations/index.html: c-api-pending-removal-in-python-3-16
 
 tutorial/modules.html: packages-in-multiple-directories
 
