@@ -71,6 +71,22 @@ class SslProtoHandshakeTests(test_utils.TestCase):
             sslproto.SSLProtocol(self.loop, app_proto, sslcontext, waiter,
                                  ssl_handshake_timeout=-10)
 
+    def test_handshake_timeout_nan(self):
+        sslcontext = test_utils.dummy_ssl_context()
+        app_proto = mock.Mock()
+        waiter = mock.Mock()
+        with self.assertRaisesRegex(ValueError, 'a positive number'):
+            sslproto.SSLProtocol(self.loop, app_proto, sslcontext, waiter,
+                                 ssl_handshake_timeout=float('nan'))
+
+    def test_shutdown_timeout_nan(self):
+        sslcontext = test_utils.dummy_ssl_context()
+        app_proto = mock.Mock()
+        waiter = mock.Mock()
+        with self.assertRaisesRegex(ValueError, 'a positive number'):
+            sslproto.SSLProtocol(self.loop, app_proto, sslcontext, waiter,
+                                 ssl_shutdown_timeout=float('nan'))
+
     def test_check_hostname_accepts_server_hostname(self):
         # Supplying a server_hostname succeeds with check_hostname enabled.
         sslcontext = test_utils.simple_client_sslcontext(disable_verify=False)
@@ -288,6 +304,26 @@ class SslProtoHandshakeTests(test_utils.TestCase):
 
         # should not raise
         self.assertIsNone(transp.write(b'data'))
+
+    def test_transport_usable_after_connection_lost_and_close(self):
+        # connection_lost() marks the app transport closed, so the
+        # application's own close() afterwards (often made from its
+        # protocol's connection_lost()) must not be taken as a second
+        # close() that leaves the transport without its SSL protocol.
+        ssl_proto = self.ssl_protocol()
+        self.connection_made(ssl_proto)
+        transp = ssl_proto._app_transport
+        ssl_proto.connection_lost(None)
+        transp.close()
+
+        # should not raise, as after closing a live connection
+        self.assertIsNone(transp.write(b'data'))
+        self.assertEqual(transp.get_write_buffer_size(), 0)
+        new_proto = asyncio.Protocol()
+        transp.set_protocol(new_proto)  # as loop.sendfile()'s fallback does
+        self.assertIs(transp.get_protocol(), new_proto)
+        transp.abort()
+        self.assertTrue(transp.is_closing())
 
     def test_pause_reading_if_ssl_replies_are_not_read(self):
         # Output which OpenSSL produces on its own while reading (alerts,
@@ -692,8 +728,7 @@ class BaseStartTLS(func_tests.FunctionalTestCaseMixin):
             with self.assertRaises(expected_exc):
                 await writer.start_tls(client_context, **kwargs)
             writer.close()
-            with self.assertRaises(expected_exc):
-                await writer.wait_closed()
+            await writer.wait_closed()
 
         with self.tcp_server(serve, timeout=self.TIMEOUT) as srv:
             self.loop.run_until_complete(

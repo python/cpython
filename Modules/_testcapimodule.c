@@ -2910,6 +2910,25 @@ uptime_bsd(PyObject *Py_UNUSED(self), PyObject *Py_UNUSED(args))
     double uptime = now - boottime;
     return PyFloat_FromDouble(uptime);
 }
+
+
+static PyObject*
+get_total_memory(PyObject *Py_UNUSED(self), PyObject *Py_UNUSED(args))
+{
+    uint64_t physical_memory;
+    size_t size = sizeof(physical_memory);
+#ifdef __APPLE__
+    const char *name = "hw.memsize";
+#else
+    const char *name = "hw.physmem";
+#endif
+    int res = sysctlbyname(name, &physical_memory, &size, NULL, 0);
+    if (res != 0) {
+        return PyErr_SetFromErrno(PyExc_OSError);
+    }
+
+    return PyLong_FromUInt64(physical_memory);
+}
 #endif
 
 
@@ -3013,6 +3032,7 @@ static PyMethodDef TestMethods[] = {
     {"test_thread_state_release_with_destructor", test_thread_state_release_with_destructor, METH_NOARGS},
 #ifdef HAVE_SYSCTLBYNAME
     {"uptime_bsd", uptime_bsd, METH_NOARGS},
+    {"get_total_memory", get_total_memory, METH_NOARGS},
 #endif
     {NULL, NULL} /* sentinel */
 };
@@ -3305,6 +3325,17 @@ static PyTypeObject MyList_Type = {
     0,                                          /* tp_init */
     0,                                          /* tp_alloc */
     MyList_new,                                 /* tp_new */
+};
+
+/* Like MyList, but tp_dict is initialized with a dict subclass before
+   PyType_Ready(), as extension modules may do (e.g. ctypes before 3.13). */
+static PyTypeObject MyListDictSubclass_Type = {
+    PyVarObject_HEAD_INIT(NULL, 0)
+    "MyListDictSubclass",
+    sizeof(MyListObject),
+    .tp_dealloc = MyList_dealloc,
+    .tp_flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE,
+    .tp_new = MyList_new,
 };
 
 /* Test PEP 560 */
@@ -3622,6 +3653,28 @@ _testcapi_exec(PyObject *m)
         return -1;
     Py_INCREF(&MyList_Type);
     PyModule_AddObject(m, "MyList", (PyObject *)&MyList_Type);
+
+    MyListDictSubclass_Type.tp_base = &PyList_Type;
+    if (MyListDictSubclass_Type.tp_dict == NULL) {
+        PyObject *cls = PyObject_CallFunction((PyObject *)&PyType_Type,
+                                              "s(O){}", "DictSubclass",
+                                              &PyDict_Type);
+        if (cls == NULL) {
+            return -1;
+        }
+        MyListDictSubclass_Type.tp_dict = PyObject_CallNoArgs(cls);
+        Py_DECREF(cls);
+        if (MyListDictSubclass_Type.tp_dict == NULL) {
+            return -1;
+        }
+    }
+    /* PyModule_AddType() would skip PyType_Ready() as tp_dict is set. */
+    if (PyType_Ready(&MyListDictSubclass_Type) < 0) {
+        return -1;
+    }
+    if (PyModule_AddType(m, &MyListDictSubclass_Type) < 0) {
+        return -1;
+    }
 
     if (PyType_Ready(&GenericAlias_Type) < 0)
         return -1;

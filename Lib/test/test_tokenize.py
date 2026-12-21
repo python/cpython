@@ -684,7 +684,8 @@ f'''__{
     def test_comparison(self):
         # Comparison
         self.check_tokenize("if 1 < 1 > 1 == 1 >= 5 <= 0x15 <= 0x12 != "
-                            "1 and 5 in 1 not in 1 is 1 or 5 is not 1: pass", """\
+                            "1 and 5 in 1 not in 1 is 1 or 5 is not 1 "
+                            "or None ?? 2: pass", """\
     NAME       'if'          (1, 0) (1, 2)
     NUMBER     '1'           (1, 3) (1, 4)
     OP         '<'           (1, 5) (1, 6)
@@ -715,8 +716,12 @@ f'''__{
     NAME       'is'          (1, 74) (1, 76)
     NAME       'not'         (1, 77) (1, 80)
     NUMBER     '1'           (1, 81) (1, 82)
-    OP         ':'           (1, 82) (1, 83)
-    NAME       'pass'        (1, 84) (1, 88)
+    NAME       'or'          (1, 83) (1, 85)
+    NAME       'None'        (1, 86) (1, 90)
+    OP         '??'          (1, 91) (1, 93)
+    NUMBER     '2'           (1, 94) (1, 95)
+    OP         ':'           (1, 95) (1, 96)
+    NAME       'pass'        (1, 97) (1, 101)
     """)
 
     def test_shift(self):
@@ -1882,6 +1887,7 @@ class TestTokenize(TestCase):
         self.assertExactTypeEqual('->', token.RARROW)
         self.assertExactTypeEqual('@', token.AT)
         self.assertExactTypeEqual('@=', token.ATEQUAL)
+        self.assertExactTypeEqual('??', token.COALESCE)
 
         self.assertExactTypeEqual('a**2+b**2==c**2',
                                   tokenize.NAME, token.DOUBLESTAR, tokenize.NUMBER,
@@ -3113,7 +3119,8 @@ f'''__{
     def test_comparison(self):
 
         self.check_tokenize("if 1 < 1 > 1 == 1 >= 5 <= 0x15 <= 0x12 != "
-                            "1 and 5 in 1 not in 1 is 1 or 5 is not 1: pass", """\
+                            "1 and 5 in 1 not in 1 is 1 or 5 is not 1 "
+                            "or None ?? 2: pass", """\
     NAME       'if'          (1, 0) (1, 2)
     NUMBER     '1'           (1, 3) (1, 4)
     LESS       '<'           (1, 5) (1, 6)
@@ -3144,8 +3151,12 @@ f'''__{
     NAME       'is'          (1, 74) (1, 76)
     NAME       'not'         (1, 77) (1, 80)
     NUMBER     '1'           (1, 81) (1, 82)
-    COLON      ':'           (1, 82) (1, 83)
-    NAME       'pass'        (1, 84) (1, 88)
+    NAME       'or'          (1, 83) (1, 85)
+    NAME       'None'        (1, 86) (1, 90)
+    COALESCE   '??'          (1, 91) (1, 93)
+    NUMBER     '2'           (1, 94) (1, 95)
+    COLON      ':'           (1, 95) (1, 96)
+    NAME       'pass'        (1, 97) (1, 101)
     """)
 
     def test_additive(self):
@@ -3270,19 +3281,24 @@ f'''__{
 
     def test_tabs(self):
 
-        self.check_tokenize('@staticmethod\ndef foo(x,y): pass', """\
-    AT         '@'           (1, 0) (1, 1)
-    NAME       'staticmethod' (1, 1) (1, 13)
-    NEWLINE    ''            (1, 13) (1, 13)
-    NAME       'def'         (2, 0) (2, 3)
-    NAME       'foo'         (2, 4) (2, 7)
-    LPAR       '('           (2, 7) (2, 8)
-    NAME       'x'           (2, 8) (2, 9)
-    COMMA      ','           (2, 9) (2, 10)
-    NAME       'y'           (2, 10) (2, 11)
-    RPAR       ')'           (2, 11) (2, 12)
-    COLON      ':'           (2, 12) (2, 13)
-    NAME       'pass'        (2, 14) (2, 18)
+        # Evil tabs
+        self.check_tokenize("def f():\n"
+                            "\tif x\n"
+                            "        \tpass", """\
+    NAME       'def'         (1, 0) (1, 3)
+    NAME       'f'           (1, 4) (1, 5)
+    LPAR       '('           (1, 5) (1, 6)
+    RPAR       ')'           (1, 6) (1, 7)
+    COLON      ':'           (1, 7) (1, 8)
+    NEWLINE    ''            (1, 8) (1, 8)
+    INDENT     ''            (2, -1) (2, -1)
+    NAME       'if'          (2, 1) (2, 3)
+    NAME       'x'           (2, 4) (2, 5)
+    NEWLINE    ''            (2, 5) (2, 5)
+    INDENT     ''            (3, -1) (3, -1)
+    NAME       'pass'        (3, 9) (3, 13)
+    DEDENT     ''            (3, -1) (3, -1)
+    DEDENT     ''            (3, -1) (3, -1)
     """)
 
     def test_async(self):
@@ -3896,6 +3912,13 @@ class StringPrefixTest(unittest.TestCase):
         # Now compute the actual allowed string prefixes and compare
         # to what is defined in the tokenize module.
         self.assertEqual(defined_prefixes, self.determine_valid_prefixes())
+
+
+class TestModule(unittest.TestCase):
+    def test_deprecated_module_attributes(self):
+        support.check_deprecated_module_attributes(
+            self, tokenize, "__author__", "__credits__", remove=(3, 20),
+        )
 
 
 if __name__ == "__main__":

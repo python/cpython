@@ -743,6 +743,97 @@ class CookieTests(unittest.TestCase):
 
         # XXX RFC 2965 expiry rules (some apply to V0 too)
 
+    def test_expired_cookie_from_other_domain_is_ignored(self):
+        c = CookieJar()
+        interact_netscape(c, "http://www.victim.test/",
+                          'session=secret; Domain=.victim.test; Path=/')
+
+        for domain in ('.victim.test', 'victim.test'):
+            for expires in (
+                'Max-Age=0',
+                'Expires=Thu, 01 Jan 1970 00:00:00 GMT',
+            ):
+                hdr = f'session=x; Domain={domain}; Path=/; {expires}'
+                with self.subTest(hdr=hdr):
+                    interact_netscape(c, "http://www.attacker.test/", hdr)
+                    self.assertEqual(len(c), 1)
+                    self.assertIn(
+                        'session=secret',
+                        interact_netscape(c, "http://www.victim.test/"))
+
+        interact_netscape(c, "http://www.victim.test/",
+                          'session=x; Domain=.victim.test; Path=/; Max-Age=0')
+        self.assertEqual(len(c), 0)
+
+    def test_expired_cookie_from_other_path_is_ignored(self):
+        pol = DefaultCookiePolicy(strict_ns_set_path=True)
+        c = CookieJar(pol)
+        interact_netscape(c, "http://www.acme.com/a/",
+                          'token=secret; Path=/a')
+        self.assertEqual(len(c), 1)
+        interact_netscape(c, "http://www.acme.com/b/",
+                          'token=x; Path=/a; Max-Age=0')
+        self.assertEqual(len(c), 1)
+        interact_netscape(c, "http://www.acme.com/a/",
+                          'token=x; Path=/a; Max-Age=0')
+        self.assertEqual(len(c), 0)
+
+    def test_expired_cookie_for_blocked_domain_is_ignored(self):
+        c = CookieJar()
+        interact_netscape(c, "http://www.victim.test/",
+                          'session=secret; Domain=.victim.test; Path=/')
+        self.assertEqual(len(c), 1)
+        c.set_policy(DefaultCookiePolicy(blocked_domains=[".victim.test"]))
+        interact_netscape(c, "http://www.victim.test/",
+                          'session=x; Domain=.victim.test; Path=/; Max-Age=0')
+        self.assertEqual(len(c), 1)
+        c.set_policy(DefaultCookiePolicy())
+        interact_netscape(c, "http://www.victim.test/",
+                          'session=x; Domain=.victim.test; Path=/; Max-Age=0')
+        self.assertEqual(len(c), 0)
+
+    def test_expired_cookie_clears_domain_without_leading_dot(self):
+        for url, cookie_domain in (
+            ("http://localhost:8088/", "localhost"),
+            ("http://www.example.com/", "example.com"),
+        ):
+            for header_domain in (cookie_domain, f".{cookie_domain}"):
+                with self.subTest(url=url, header_domain=header_domain):
+                    c = CookieJar()
+                    c.set_cookie(Cookie(
+                        0, "TestCookie", "deprecated", None, False,
+                        cookie_domain, True, False, "/", True,
+                        False, None, True, None, None, {},
+                    ))
+                    hdr = f'TestCookie=""; Domain={header_domain}; Max-Age=0; Path=/'
+                    interact_netscape(c, "http://www.attacker.test/", hdr)
+                    self.assertEqual(len(c), 1)
+                    interact_netscape(c, url, hdr)
+                    self.assertEqual(len(c), 0)
+
+        c = CookieJar()
+        interact_netscape(c, "http://www.example.com/", "session=secret; Path=/")
+        interact_netscape(c, "http://www.example.com/",
+                          "session=; Domain=www.example.com; Max-Age=0; Path=/")
+        self.assertEqual(len(c), 0)
+
+    def test_expired_cookie_for_blocked_undotted_domain_is_ignored(self):
+        for header_domain in ("example.com", ".example.com"):
+            with self.subTest(header_domain=header_domain):
+                c = CookieJar()
+                c.set_cookie(Cookie(
+                    0, "session", "secret", None, False,
+                    "example.com", True, False, "/", True,
+                    False, None, True, None, None, {},
+                ))
+                hdr = f"session=x; Domain={header_domain}; Path=/; Max-Age=0"
+                c.set_policy(DefaultCookiePolicy(blocked_domains=["example.com"]))
+                interact_netscape(c, "http://www.example.com/", hdr)
+                self.assertEqual(len(c), 1)
+                c.set_policy(DefaultCookiePolicy())
+                interact_netscape(c, "http://www.example.com/", hdr)
+                self.assertEqual(len(c), 0)
+
     def test_default_path(self):
         # RFC 2965
         pol = DefaultCookiePolicy(rfc2965=True)

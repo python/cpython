@@ -154,7 +154,6 @@ void
 _PyErr_SetObject(PyThreadState *tstate, PyObject *exception, PyObject *value)
 {
     PyObject *exc_value;
-    PyObject *tb = NULL;
 
     if (exception != NULL &&
         !PyExceptionClass_Check(exception)) {
@@ -237,9 +236,8 @@ _PyErr_SetObject(PyThreadState *tstate, PyObject *exception, PyObject *value)
         }
     }
     assert(value != NULL);
-    if (PyExceptionInstance_Check(value))
-        tb = PyException_GetTraceback(value);
-    _PyErr_Restore(tstate, Py_NewRef(Py_TYPE(value)), value, tb);
+    assert(PyExceptionInstance_Check(value));
+    _PyErr_SetRaisedException(tstate, value);
 }
 
 void
@@ -1457,6 +1455,9 @@ make_unraisable_hook_args(PyThreadState *tstate, PyObject *exc_type,
         Py_DECREF(args);
         return NULL;
     }
+    // PyStructSequence_New() does not track the object, and it can be
+    // a part of a reference cycle via the traceback.
+    PyObject_GC_Track(args);
     return args;
 }
 

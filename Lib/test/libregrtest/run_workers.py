@@ -153,6 +153,9 @@ class WorkerThread(threading.Thread):
                 # On OpenBSD getsid() is only allowed for a process in the
                 # same session, so the failure means that it is not.
                 use_killpg = True
+            except ProcessLookupError:
+                # The process completed in the meanwhile
+                return
 
         if use_killpg:
             what = f"{self} process group"
@@ -598,7 +601,7 @@ class RunWorkers:
         if not pgo:
             running = get_running(self.workers)
             if running:
-                text += f' -- {running}'
+                text += f'\n  {running}'
         self.display_progress(self.test_index, text)
 
     def _process_result(self, item: QueueOutput) -> TestResult:

@@ -788,16 +788,21 @@ class TestSSL(test_utils.TestCase):
             await on_eof
 
             tr.close()
+            return tr
 
         with self.tcp_server(serve, timeout=self.TIMEOUT) as srv:
-            self.loop.run_until_complete(
+            tr = self.loop.run_until_complete(
                 asyncio.wait_for(client(srv.addr),
                                  timeout=support.SHORT_TIMEOUT))
+        # Let the protocol's connection_lost() run.
+        self.loop.run_until_complete(asyncio.sleep(0))
 
         # No garbage is left for SSL client from loop.create_connection, even
         # if user stores the SSLTransport in corresponding protocol instance
+        # (and keeps the transport after the connection is lost).
         client_context = weakref.ref(client_context)
         self.assertIsNone(client_context())
+        del tr
 
     def test_start_tls_client_buf_proto_1(self):
         HELLO_MSG = b'1' * self.PAYLOAD_SIZE
@@ -893,6 +898,46 @@ class TestSSL(test_utils.TestCase):
             self.loop.run_until_complete(
                 asyncio.wait_for(client(srv.addr),
                                  timeout=self.TIMEOUT))
+
+    def test_buffered_proto_bytearray(self):
+        # gh-156275: decrypt into the caller's buffer, not a copy of a slice
+        CHUNKS = [b'A' * 30, b'B' * 30, b'C' * 30]
+
+        class ClientProto(asyncio.BufferedProtocol):
+            def __init__(self, done):
+                self.done = done
+                self.buf = bytearray(100)
+                self.data = b''
+
+            def get_buffer(self, sizehint):
+                return self.buf
+
+            def buffer_updated(self, nbytes):
+                self.data += self.buf[:nbytes]
+
+            def connection_lost(self, exc):
+                self.done.set_result(self.data)
+
+        async def serve(reader, writer):
+            for chunk in CHUNKS:
+                writer.write(chunk)
+            writer.close()
+
+        async def run():
+            server = await asyncio.start_server(
+                serve, '127.0.0.1', 0, ssl=test_utils.simple_server_sslcontext())
+            try:
+                done = self.loop.create_future()
+                await self.loop.create_connection(
+                    lambda: ClientProto(done),
+                    *server.sockets[0].getsockname()[:2],
+                    ssl=test_utils.simple_client_sslcontext())
+                self.assertEqual(await done, b''.join(CHUNKS))
+            finally:
+                server.close()
+                await server.wait_closed()
+
+        self.loop.run_until_complete(asyncio.wait_for(run(), timeout=self.TIMEOUT))
 
     def test_start_tls_slow_client_cancel(self):
         HELLO_MSG = b'1' * self.PAYLOAD_SIZE
