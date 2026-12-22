@@ -689,7 +689,7 @@ def run(*popenargs,
             # grace period has been used, so reap the killed child here.  It
             # exits promptly; the timeout avoids hanging if it does not.
             try:
-                process._wait(timeout=1)
+                process._wait(timeout=_KILL_WAIT_TIMEOUT)
             except TimeoutExpired:
                 pass
             raise
@@ -928,6 +928,9 @@ _CAN_USE_KQUEUE = not _mswindows and _can_use_kqueue()
 # conversion (gh-154836).  Longer waits are performed in bounded slices
 # until the deadline, like asyncio's MAXIMUM_SELECT_TIMEOUT.
 _MAXIMUM_WAIT_TIMEOUT = 24 * 3600
+
+# Maximum time run() waits for a killed child while handling an exception.
+_KILL_WAIT_TIMEOUT = 5
 
 
 # These are primarily fail-safe knobs for negatives. A True value does not

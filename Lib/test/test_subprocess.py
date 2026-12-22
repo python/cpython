@@ -2710,6 +2710,19 @@ class POSIXProcessTestCase(BaseTestCase):
         getattr(p, method)(*args)
         p.communicate()
 
+    @mock.patch.object(subprocess, "_KILL_WAIT_TIMEOUT", support.SHORT_TIMEOUT)
+    def test_run_keyboardinterrupt_reaps_killed_child(self):
+        # gh-160787: run() must reap the child it kills after SIGINT.
+        code = textwrap.dedent(f"""
+            import os, signal, time
+            os.kill(os.getppid(), signal.SIGINT)
+            time.sleep({support.LONG_TIMEOUT})
+        """)
+        with warnings_helper.check_no_resource_warning(self):
+            with self.assertRaises(KeyboardInterrupt):
+                subprocess.run([sys.executable, "-c", code],
+                               timeout=support.SHORT_TIMEOUT)
+
     def test_send_signal(self):
         p = self._kill_process('send_signal', signal.SIGINT)
         _, stderr = p.communicate()
@@ -4120,6 +4133,8 @@ class MiscTests(unittest.TestCase):
                 raise KeyboardInterrupt  # Test how __exit__ handles ^C.
         self._test_keyboardinterrupt_no_kill(popen_via_context_manager)
 
+    @unittest.skipUnless(mswindows, "POSIX tests use a real SIGINT")
+    @mock.patch.object(subprocess, "_KILL_WAIT_TIMEOUT", support.SHORT_TIMEOUT)
     @mock.patch.object(subprocess.Popen, "_communicate")
     def test_run_keyboardinterrupt_reaps_killed_child(self, mock__communicate):
         # gh-160787: run() kills the child on ^C, it must also reap it.
