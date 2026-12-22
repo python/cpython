@@ -60,6 +60,10 @@ tracker (https://github.com/python/cpython/issues).
 The GitHub issues tracker offers a web form which allows pertinent information
 to be entered and submitted to the developers.
 
+Security vulnerabilities should not be reported on the public issue tracker.
+See the `security policy <https://devguide.python.org/security/policy/>`_ for
+how to report them.
+
 The first step in filing a report is to determine whether the problem has
 already been reported.  The advantage in doing so, aside from saving the
 developers' time, is that you learn what has been done to fix it; it may be that
