@@ -415,18 +415,18 @@ const_cache_insert(PyObject *const_cache, PyObject *o, bool recursive)
         if (len == 0) {  // empty frozenset should not be re-created.
             return key;
         }
-        PyObject *tuple = PyTuple_New(len);
-        if (tuple == NULL) {
+        PySetBuilder *builder = PySetBuilder_CreateFrozen(len);
+        if (builder == NULL) {
             Py_DECREF(key);
             return NULL;
         }
-        Py_ssize_t i = 0, pos = 0;
+        Py_ssize_t pos = 0;
         PyObject *item;
         Py_hash_t hash;
         while (_PySet_NextEntry(o, &pos, &item, &hash)) {
             PyObject *k = const_cache_insert(const_cache, item, recursive);
             if (k == NULL) {
-                Py_DECREF(tuple);
+                PySetBuilder_Discard(builder);
                 Py_DECREF(key);
                 return NULL;
             }
@@ -438,14 +438,16 @@ const_cache_insert(PyObject *const_cache, PyObject *o, bool recursive)
             else {
                 u = k;
             }
-            PyTuple_SET_ITEM(tuple, i, u);  // Steals reference of u.
-            i++;
+            if (PySetBuilder_AddSteal(builder, u) < 0) {
+                PySetBuilder_Discard(builder);
+                Py_DECREF(key);
+                return NULL;
+            }
         }
 
         // Instead of rewriting o, we create new frozenset and embed in the
-        // key tuple.  Caller should get merged frozenset from the key tuple.
-        PyObject *new = PyFrozenSet_New(tuple);
-        Py_DECREF(tuple);
+        // key builder.  Caller should get merged frozenset from the key builder.
+        PyObject *new = PySetBuilder_Finish(builder);
         if (new == NULL) {
             Py_DECREF(key);
             return NULL;
