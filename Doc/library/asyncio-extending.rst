@@ -55,7 +55,7 @@ For this purpose the following, *private* constructors are listed:
 
    *loop* is an optional event loop instance.
 
-.. method:: Task.__init__(coro, *, loop=None, name=None, context=None)
+.. method:: Task.__init__(coro, *, loop=None, name=None, context=None, eager_start=False)
 
    Create a built-in task instance.
 
@@ -65,6 +65,10 @@ For this purpose the following, *private* constructors are listed:
    .. versionchanged:: 3.11
 
       *context* argument is added.
+
+   .. versionchanged:: 3.12
+
+      *eager_start* argument is added.
 
 
 
@@ -99,3 +103,8 @@ visible by :func:`asyncio.all_tasks` and :func:`asyncio.current_task`:
 
    Call the function just after :meth:`coroutine.send` or :meth:`coroutine.throw`
    execution.
+
+To be visible in the :ref:`async call graph <asyncio-graph>`, a third party
+task implementation should also call :func:`future_add_to_awaited_by` and
+:func:`future_discard_from_awaited_by` when it starts and stops waiting on
+a future.
