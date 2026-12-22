@@ -45,7 +45,8 @@ typedef struct _gc_runtime_state GCState;
 //
 // Although this flag is used only in move_unreachable(), move_unreachable()
 // doesn't clear this flag to skip unnecessary iteration.
-// move_legacy_finalizers() removes this flag instead.
+// move_legacy_finalizers() clears it after the initial pass, and
+// clear_weakrefs() clears it after a resurrection check.
 // Between them, unreachable list is not normal list and we can not use
 // most gc_list_* functions for it.
 #define NEXT_MASK_UNREACHABLE  (1)
@@ -202,7 +203,8 @@ NEXT_MASK_UNREACHABLE
     "unreachable" set.
     The flag is unset and the object is moved back to "reachable" set.
 
-    move_legacy_finalizers() will remove this flag from "unreachable" set.
+    The next pass over the unreachable objects clears the flag:
+    move_legacy_finalizers() initially, clear_weakrefs() after a resurrection check.
 */
 
 /*** list functions ***/
@@ -272,9 +274,16 @@ gc_list_move(PyGC_Head *node, PyGC_Head *list)
     _PyGCHead_SET_NEXT(node, list);
 }
 
-/* append list `from` onto list `to`; `from` becomes an empty list */
-static void
-gc_list_merge(PyGC_Head *from, PyGC_Head *to)
+/* Append all members of `from` to `to` in order.
+ *
+ * `from`: Source GC list with untagged _gc_next links.
+ * `to`: Distinct, disjoint GC list with untagged _gc_next links.
+ *
+ * `to` remains valid and _gc_prev flags are preserved. The source head must
+ * be discarded or reinitialized with gc_list_init() before any list operation.
+ */
+static inline void
+gc_list_splice(PyGC_Head *from, PyGC_Head *to)
 {
     assert(from != to);
     if (!gc_list_is_empty(from)) {
@@ -290,6 +299,13 @@ gc_list_merge(PyGC_Head *from, PyGC_Head *to)
         _PyGCHead_SET_NEXT(from_tail, to);
         _PyGCHead_SET_PREV(to, from_tail);
     }
+}
+
+/* append list `from` onto list `to`; `from` becomes an empty list */
+static void
+gc_list_merge(PyGC_Head *from, PyGC_Head *to)
+{
+    gc_list_splice(from, to);
     gc_list_init(from);
 }
 
@@ -302,16 +318,6 @@ gc_list_size(PyGC_Head *list)
         n++;
     }
     return n;
-}
-
-/* Walk the list and mark all objects as non-collecting */
-static inline void
-gc_list_clear_collecting(PyGC_Head *collectable)
-{
-    PyGC_Head *gc;
-    for (gc = GC_NEXT(collectable); gc != collectable; gc = GC_NEXT(gc)) {
-        gc_clear_collecting(gc);
-    }
 }
 
 /* Append objects in a GC list to a Python list.
@@ -703,26 +709,6 @@ move_legacy_finalizers(PyGC_Head *unreachable, PyGC_Head *finalizers)
     }
 }
 
-static inline void
-clear_unreachable_mask(PyGC_Head *unreachable)
-{
-    /* Check that the list head does not have the unreachable bit set */
-    _PyObject_ASSERT(
-        FROM_GC(unreachable),
-        ((uintptr_t)unreachable & NEXT_MASK_UNREACHABLE) == 0);
-    _PyObject_ASSERT(
-        FROM_GC(unreachable),
-        (unreachable->_gc_next & NEXT_MASK_UNREACHABLE) == 0);
-
-    PyGC_Head *gc, *next;
-    for (gc = GC_NEXT(unreachable); gc != unreachable; gc = next) {
-        _PyObject_ASSERT((PyObject*)FROM_GC(gc), gc->_gc_next & NEXT_MASK_UNREACHABLE);
-        gc->_gc_next &= ~NEXT_MASK_UNREACHABLE;
-        next = (PyGC_Head*)gc->_gc_next;
-    }
-    validate_list(unreachable, collecting_set_unreachable_clear);
-}
-
 /* A traversal callback for move_legacy_finalizer_reachable. */
 static int
 visit_move(PyObject *op, void *arg)
@@ -946,8 +932,9 @@ handle_weakref_callbacks(PyGC_Head *unreachable, PyGC_Head *old,
     return num_freed;
 }
 
-/* Clear all weakrefs to unreachable objects.  When this returns, no object in
- * `unreachable` is weakly referenced anymore.  See the comments above
+/* Clear all weakrefs to unreachable objects and any NEXT_MASK_UNREACHABLE
+ * flags left by the resurrection check. On return, `unreachable` is a normal
+ * list and none of its members are weakly referenced. See the comments above
  * handle_weakref_callbacks() for why these weakrefs need to be cleared.
  */
 static void
@@ -960,6 +947,7 @@ clear_weakrefs(PyGC_Head *unreachable)
         PyWeakReference **wrlist;
 
         PyObject *op = FROM_GC(gc);
+        gc->_gc_next &= ~NEXT_MASK_UNREACHABLE;
         next = GC_NEXT(gc);
 
         if (PyWeakref_Check(op)) {
@@ -1198,20 +1186,19 @@ show_stats_each_generations(GCState *gcstate)
 
 Contracts:
 
-    * The "base" has to be a valid list with no mask set.
+    * "base" must have untagged next links. PREV_MASK_COLLECTING is
+      clear on entry to the initial pass and set on a resurrection check.
+      update_refs() sets it in either case.
 
     * The "unreachable" list must be uninitialized (this function calls
       gc_list_init over 'unreachable').
 
-IMPORTANT: This function leaves 'unreachable' with the NEXT_MASK_UNREACHABLE
-flag set but it does not clear it to skip unnecessary iteration. Before the
-flag is cleared (for example, by using 'clear_unreachable_mask' function or
-by a call to 'move_legacy_finalizers'), the 'unreachable' list is not a normal
-list and we can not use most gc_list_* functions for it. */
+IMPORTANT: This function leaves NEXT_MASK_UNREACHABLE set on the members of
+'unreachable'. Most gc_list_* functions cannot be used until the caller
+clears the flag in move_legacy_finalizers() or clear_weakrefs(). */
 static inline Py_ssize_t
 deduce_unreachable(PyGC_Head *base, PyGC_Head *unreachable,
                    Py_ssize_t *reachable) {
-    validate_list(base, collecting_clear_unreachable_clear);
     /* Using ob_refcnt and gc_refs, calculate which objects in the
      * container set are reachable from outside the set (i.e., have a
      * refcount greater than 0 when all the references within the
@@ -1273,27 +1260,20 @@ deduce_unreachable(PyGC_Head *base, PyGC_Head *unreachable,
        * The "still_unreachable" list must be uninitialized (this function calls
          gc_list_init over 'still_unreachable').
 
-IMPORTANT: After a call to this function, the 'still_unreachable' set will have the
-PREV_MARK_COLLECTING set, but the objects in this set are going to be removed so
-we can skip the expense of clearing the flag to avoid extra iteration. */
+       * Members of 'still_unreachable' have PREV_MASK_COLLECTING and
+         NEXT_MASK_UNREACHABLE set. Pass this list to clear_weakrefs()
+         before using ordinary list operations. */
 static inline void
 handle_resurrected_objects(PyGC_Head *unreachable, PyGC_Head* still_unreachable,
                            PyGC_Head *old_generation)
 {
-    // Remove the PREV_MASK_COLLECTING from unreachable
-    // to prepare it for a new call to 'deduce_unreachable'
-    gc_list_clear_collecting(unreachable);
-
-    // After the call to deduce_unreachable, the 'still_unreachable' set will
-    // have the PREV_MARK_COLLECTING set, but the objects are going to be
-    // removed so we can skip the expense of clearing the flag.
-    PyGC_Head* resurrected = unreachable;
+    PyGC_Head *resurrected = unreachable;
+    validate_list(resurrected, collecting_set_unreachable_clear);
     Py_ssize_t reachable;
     deduce_unreachable(resurrected, still_unreachable, &reachable);
-    clear_unreachable_mask(still_unreachable);
 
     // Move the resurrected objects to the old generation for future collection.
-    gc_list_merge(resurrected, old_generation);
+    gc_list_splice(resurrected, old_generation);
 }
 
 
@@ -1556,6 +1536,7 @@ gc_collect_main(PyThreadState *tstate, int generation, _PyGC_Reason reason)
         old = young;
     }
     validate_list(old, collecting_clear_unreachable_clear);
+    validate_list(young, collecting_clear_unreachable_clear);
 
     Py_ssize_t reachable;
     stats.candidates = deduce_unreachable(young, &unreachable, &reachable);
@@ -1634,6 +1615,7 @@ gc_collect_main(PyThreadState *tstate, int generation, _PyGC_Reason reason)
      * could reveal unreachable objects.  Callbacks are not executed.
      */
     clear_weakrefs(&final_unreachable);
+    validate_list(&final_unreachable, collecting_set_unreachable_clear);
 
     /* Call tp_clear on objects in the final_unreachable set.  This will cause
     * the reference cycles to be broken.  It may also cause some objects
