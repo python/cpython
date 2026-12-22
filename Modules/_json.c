@@ -249,7 +249,7 @@ write_ASCII(PyUnicodeWriter *writer, PyObject *writefunc, PyObject *pystr, const
         encoded = Py_NewRef(pystr);
     }
     else {
-        encoded = PyUnicode_FromStringAndSize(str, len);
+        encoded = _PyUnicode_FromASCII(str, len);
         if (encoded == NULL) {
             return -1;
         }
