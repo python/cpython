@@ -729,6 +729,12 @@ multiprocessing
   ``N=buffersize-processes`` arguments).
   (Contributed by Oleksandr Baltian in :gh:`136871`.)
 
+* Add the optional *reserve* parameter to
+  :class:`multiprocessing.shared_memory.SharedMemory`. If it is true, creating
+  a shared memory block raises :exc:`OSError` when there is not enough memory,
+  instead of the process crashing later when it accesses the block.
+  (Contributed by Aditya Singh in :gh:`114390`.)
+
 
 os
 --

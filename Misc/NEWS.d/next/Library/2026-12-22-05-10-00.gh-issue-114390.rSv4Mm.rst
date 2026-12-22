@@ -1,0 +1,4 @@
+Add the optional *reserve* parameter to
+:class:`multiprocessing.shared_memory.SharedMemory`. If it is true, creating a
+shared memory block raises :exc:`OSError` when there is not enough memory,
+instead of the process crashing with ``SIGBUS`` when it accesses the block.

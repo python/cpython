@@ -73,7 +73,8 @@ class SharedMemory:
     _prepend_leading_slash = True if _USE_POSIX else False
     _track = True
 
-    def __init__(self, name=None, create=False, size=0, *, track=True):
+    def __init__(self, name=None, create=False, size=0, *, track=True,
+                 reserve=False):
         if not size >= 0:
             raise ValueError("'size' must be a positive integer")
         if create:
@@ -109,17 +110,23 @@ class SharedMemory:
                     mode=self._mode
                 )
                 self._name = name
+            # Register before allocating, so that unlink() below is balanced.
+            if self._track:
+                resource_tracker.register(self._name, "shared_memory")
             try:
                 if create and size:
-                    os.ftruncate(self._fd, size)
+                    if reserve and hasattr(os, 'posix_fallocate'):
+                        # ftruncate() only sets the size.  If the memory runs
+                        # out later, accessing the block raises SIGBUS.
+                        os.posix_fallocate(self._fd, 0, size)
+                    else:
+                        os.ftruncate(self._fd, size)
                 stats = os.fstat(self._fd)
                 size = stats.st_size
                 self._mmap = mmap.mmap(self._fd, size)
             except OSError:
                 self.unlink()
                 raise
-            if self._track:
-                resource_tracker.register(self._name, "shared_memory")
 
         else:
 

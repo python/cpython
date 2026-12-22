@@ -5159,6 +5159,68 @@ class _TestSharedMemory(BaseTestCase):
                     other.close()
                 del kept
 
+    @unittest.skipUnless(hasattr(os, 'posix_fallocate'),
+                         'requires os.posix_fallocate()')
+    def test_shared_memory_reserve(self):
+        # gh-114390: The memory is only reserved on request.
+        size = 100_000
+        for reserve in False, True:
+            with (
+                self.subTest(reserve=reserve),
+                unittest.mock.patch('os.posix_fallocate',
+                                    wraps=os.posix_fallocate) as fallocate,
+            ):
+                sms = shared_memory.SharedMemory(create=True, size=size,
+                                                 reserve=reserve)
+                self.addCleanup(sms.unlink)
+                self.addCleanup(sms.close)
+                self.assertEqual(fallocate.called, reserve)
+                self.assertGreaterEqual(sms.size, size)
+                sms.buf[size - 1] = 42
+
+                # *reserve* is ignored when attaching to an existing block.
+                fallocate.reset_mock()
+                sms2 = shared_memory.SharedMemory(sms.name, reserve=reserve)
+                self.addCleanup(sms2.close)
+                fallocate.assert_not_called()
+                self.assertEqual(sms2.buf[size - 1], 42)
+
+    @unittest.skipUnless(sys.platform == 'linux', 'requires Linux')
+    @unittest.skipUnless(hasattr(os, 'posix_fallocate'),
+                         'requires os.posix_fallocate()')
+    def test_shared_memory_reserve_not_enough_memory(self):
+        # gh-114390: Creating a block which does not fit must fail cleanly,
+        # rather than crash the process with SIGBUS when accessing the block.
+        try:
+            st = os.statvfs('/dev/shm')
+        except OSError as exc:
+            self.skipTest(f'cannot get the size of /dev/shm: {exc}')
+        size = (st.f_blocks + 1) * st.f_frsize
+        if not st.f_blocks or size > sys.maxsize:
+            self.skipTest('the size of /dev/shm is not limited')
+        name = self._new_shm_name('test_reserve')
+        cmd = '''if 1:
+            import errno, sys
+            from multiprocessing.shared_memory import SharedMemory
+            name, size = sys.argv[1], int(sys.argv[2])
+            try:
+                SharedMemory(name, create=True, size=size, reserve=True)
+            except OSError as exc:
+                assert exc.errno == errno.ENOSPC, exc
+            else:
+                raise AssertionError('OSError not raised')
+            try:
+                SharedMemory(name)
+            except FileNotFoundError:
+                pass
+            else:
+                raise AssertionError('the block was not removed')
+        '''
+        rc, out, err = script_helper.assert_python_ok('-c', cmd, name,
+                                                      str(size))
+        # No complaints from the resource tracker.
+        self.assertEqual(err, b'')
+
     @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
     def test_shared_memory_across_processes(self):
         # bpo-40135: don't define shared memory block's name in case of

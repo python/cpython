@@ -36,7 +36,7 @@ or other communications requiring the serialization/deserialization and
 copying of data.
 
 
-.. class:: SharedMemory(name=None, create=False, size=0, *, track=True)
+.. class:: SharedMemory(name=None, create=False, size=0, *, track=True, reserve=False)
 
    Create an instance of the :class:`!SharedMemory` class for either
    creating a new shared memory block or attaching to an existing shared
@@ -88,8 +88,23 @@ copying of data.
       *track* is ignored on Windows, which has its own tracking and
       automatically deletes shared memory when all handles to it have been closed.
 
+   :param bool reserve:
+      When ``True``, reserve all of the requested memory when creating a new
+      shared memory block, and raise :exc:`OSError` if there is not enough.
+      When ``False`` (the default), some platforms, including Linux, only
+      provide the memory when it is first used.  This allows creating a large
+      block and using only part of it, but if the memory runs out, accessing
+      the block crashes the process with a :const:`~signal.SIGBUS` signal.
+      Reserving a large block can take noticeably longer than creating it
+      without *reserve*.
+      *reserve* has no effect when attaching to an existing shared memory
+      block, or on platforms where :func:`os.posix_fallocate` is not available.
+
    .. versionchanged:: 3.13
       Added the *track* parameter.
+
+   .. versionchanged:: next
+      Added the *reserve* parameter.
 
    .. method:: close()
 
