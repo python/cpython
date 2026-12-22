@@ -5080,6 +5080,28 @@ class PdbTestInline(PdbTestBase):
         )
         return stdout, stderr
 
+    def test_step_after_return_from_outermost_frame(self):
+        # gh-66196: Debugging ends after returning from the outermost frame.
+        script = """
+            import threading
+            def f():
+                breakpoint()
+            f()
+            x = 1
+        """
+        commands = """
+            return
+            next
+            next
+            step
+            step
+            step
+        """
+        stdout, _ = self._run_script(script, commands)
+        self.assertIn('-> x = 1', stdout)
+        self.assertIn('--Return--', stdout)
+        self.assertNotIn('threading.py', stdout)
+
     def test_quit(self):
         script = """
             x = 1

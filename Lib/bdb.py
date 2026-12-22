@@ -361,6 +361,12 @@ class Bdb:
             finally:
                 self.frame_returning = None
             if self.quitting: raise BdbQuit
+            if frame is self.botframe:
+                # There is nothing to step in after returning from
+                # the outermost frame, for example in the interactive
+                # interpreter.  Stop only at breakpoints.
+                self.set_continue()
+                return self.trace_dispatch
             # The user issued a 'next' or 'until' command.
             if self.stopframe is frame and self.stoplineno != -1:
                 self._set_stopinfo(None, None)
