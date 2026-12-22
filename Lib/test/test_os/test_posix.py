@@ -2401,6 +2401,7 @@ class _PosixSpawnMixin:
         with open(dupfile, encoding="utf-8") as f:
             self.assertEqual(f.read(), 'hello')
 
+    @unittest.skipIf(is_apple, "Apple shared builds use _NSGetEnviron()")
     @support.requires_subprocess()
     def test_env_none_with_environ_mutated_during_call(self):
         # Regression test for gh-149509: when env is None the C-level
