@@ -875,6 +875,10 @@ def get_peak_memory_usage() -> int | None:
         # during the lifetime of this process.
         return _get_process_memory_info_windows(pid, 'PeakPagefileUsage')
 
+    if sys.platform == 'sunos5':
+        # Solaris getrusage() always reports zero for ru_maxrss.
+        return None
+
     try:
         import resource
     except ImportError:
