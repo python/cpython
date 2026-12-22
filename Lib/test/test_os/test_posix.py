@@ -2445,7 +2445,8 @@ class _PosixSpawnMixin:
             finally:
                 environ_var.value = saved
             """)
-        assert_python_ok('-c', code)
+        # The debug hooks reliably catch a free of the borrowed environ.
+        assert_python_ok('-c', code, PYTHONMALLOC='debug')
 
 
 @unittest.skipUnless(hasattr(os, 'posix_spawn'), "test needs os.posix_spawn")
