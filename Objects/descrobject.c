@@ -1571,7 +1571,7 @@ PyWrapper_New(PyObject *d, PyObject *self)
     if (wp != NULL) {
         wp->descr = (PyWrapperDescrObject*)Py_NewRef(descr);
         wp->self = Py_NewRef(self);
-        /* Add vectorcall slot iff the descr can dispatch with it */
+        /* Add vectorcall if can forward efficiently. */
         if (descr->d_base->flags & PyWrapperFlag_VECTORCALL) {
             wp->vectorcall = wrapper_vectorcall;
         }
