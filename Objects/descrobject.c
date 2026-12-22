@@ -1571,13 +1571,11 @@ PyWrapper_New(PyObject *d, PyObject *self)
     if (wp != NULL) {
         wp->descr = (PyWrapperDescrObject*)Py_NewRef(descr);
         wp->self = Py_NewRef(self);
+        /* Add vectorcall slot iff the descr can dispatch with it */
         if (descr->d_base->flags & PyWrapperFlag_VECTORCALL) {
             wp->vectorcall = wrapper_vectorcall;
         }
         else {
-            /* Other wrappers need a tuple without self anyway: tp_call
-               gets it from _PyObject_MakeTpCall() or straight from
-               PyObject_Call() */
             wp->vectorcall = NULL;
         }
         _PyObject_GC_TRACK(wp);
