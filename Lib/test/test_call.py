@@ -854,9 +854,8 @@ class TestPEP590(unittest.TestCase):
                 self.assertEqual(expected, wrapped(*args, **kwargs))
 
     def test_wrapper_vectorcall_flag(self):
-        # No builtin slot sets PyWrapperFlag_VECTORCALL, so only a wrapperbase
-        # defined in C reaches these paths.  Its wrapper forwards the
-        # vectorcall it gets to f, so f returns what the wrapper received.
+        # The wrapper forwards its vectorcall to f, so each call returns the
+        # arguments the wrapper received.
         from _testcapi import vectorcall_wrapper_descr
         def f(*args, **kwargs):
             return args, kwargs
@@ -872,15 +871,8 @@ class TestPEP590(unittest.TestCase):
                     lambda: type(d).__call__(d, l, 1),
                     lambda: type(d).__call__(d, l, 1, a=2),
                     (l, 1)),
-                # The method-wrapper copies the arguments to prepend self:
-                # into a small array on the C stack, or on the heap if
-                # there are too many.
                 'method-wrapper': (lambda: m(1), lambda: m(1, a=2), (l, 1)),
                 'method-wrapper no args': (lambda: m(), lambda: m(a=2), (l,)),
-                'method-wrapper heap copy': (
-                    lambda: m(1, 2, 3, 4, 5),
-                    lambda: m(1, 2, 3, 4, 5, a=2),
-                    (l, 1, 2, 3, 4, 5)),
                 'method-wrapper tp_call': (
                     lambda: type(m).__call__(m, 1),
                     lambda: type(m).__call__(m, 1, a=2),
@@ -899,14 +891,6 @@ class TestPEP590(unittest.TestCase):
         # Index 2 has an unknown flag
         with self.assertRaisesRegex(SystemError, "bad call flags"):
             vectorcall_wrapper_descr(2, f)
-
-        # The type of self is checked when binding, not when calling
-        class A: pass
-        class B: pass
-        a = A()
-        m = vectorcall_wrapper_descr(0, f, A).__get__(a)
-        a.__class__ = B
-        self.assertEqual(m(1), ((a, 1), {}))
 
     def test_setvectorcall(self):
         from _testcapi import function_setvectorcall

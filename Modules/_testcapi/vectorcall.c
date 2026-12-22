@@ -280,8 +280,7 @@ vectorcall_wrapper_descr(PyObject *module, PyObject *args)
 {
     Py_ssize_t i;
     PyObject *func;
-    PyTypeObject *type = &PyList_Type;
-    if (!PyArg_ParseTuple(args, "nO|O!", &i, &func, &PyType_Type, &type)) {
+    if (!PyArg_ParseTuple(args, "nO", &i, &func)) {
         return NULL;
     }
     if (i < 0 || i >= (Py_ssize_t)Py_ARRAY_LENGTH(vectorcall_wrapperbases)) {
@@ -289,7 +288,7 @@ vectorcall_wrapper_descr(PyObject *module, PyObject *args)
         return NULL;
     }
     return PyDescr_NewWrapper(
-        type, (struct wrapperbase *)&vectorcall_wrapperbases[i], func);
+        &PyList_Type, (struct wrapperbase *)&vectorcall_wrapperbases[i], func);
 }
 
 static PyMethodDef TestMethods[] = {
