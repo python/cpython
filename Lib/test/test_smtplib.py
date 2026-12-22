@@ -2,6 +2,7 @@ import base64
 import email.mime.text
 from email.message import EmailMessage
 from email.base64mime import body_encode as encode_base64
+import email.policy
 import email.utils
 import hashlib
 import hmac
@@ -1503,6 +1504,25 @@ class SMTPUTF8SimTests(unittest.TestCase):
         self.assertIn('BODY=8BITMIME', self.serv.last_mail_options)
         self.assertIn('SMTPUTF8', self.serv.last_mail_options)
         self.assertEqual(self.serv.last_rcpt_options, [])
+
+    def test_send_message_mangle_from_follows_message_policy(self):
+        for policy, expected in [
+            (email.policy.default, b'From me to you'),
+            (email.policy.default.clone(mangle_from_=True),
+             b'>From me to you'),
+            (email.policy.compat32, b'>From me to you'),
+        ]:
+            with self.subTest(policy=policy):
+                msg = email.message_from_string(
+                    'From: foo@bar.com\nTo: John\n\nFrom me to you\n',
+                    policy=policy)
+                smtp = smtplib.SMTP(
+                    HOST, self.port, local_hostname='localhost',
+                    timeout=support.LOOPBACK_TIMEOUT)
+                self.addCleanup(smtp.close)
+                self.assertEqual(smtp.send_message(msg), {})
+                body = self.serv.last_message.partition(b'\n\n')[2]
+                self.assertEqual(body, expected)
 
     def test_send_message_uses_smtputf8_if_addrs_non_ascii(self):
         msg = EmailMessage()

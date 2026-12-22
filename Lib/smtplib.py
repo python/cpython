@@ -981,7 +981,10 @@ class SMTP:
                     bytesmsg, policy=msg.policy.clone(utf8=True))
                 mail_options = (*mail_options, 'SMTPUTF8', 'BODY=8BITMIME')
             else:
-                g = email.generator.BytesGenerator(bytesmsg)
+                # BytesGenerator defaults mangle_from_ to True, not to the
+                # setting of the message's policy, if no policy is passed.
+                g = email.generator.BytesGenerator(
+                    bytesmsg, mangle_from_=msg.policy.mangle_from_)
             g.flatten(msg_copy, linesep='\r\n')
             flatmsg = bytesmsg.getvalue()
         return self.sendmail(from_addr, to_addrs, flatmsg, mail_options,
