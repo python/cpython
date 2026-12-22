@@ -49,6 +49,12 @@ test_atomic_add_##suffix(PyObject *self, PyObject *obj) { \
     assert(x == (dtype)-3); \
     assert(_Py_atomic_add_##suffix(&x, 2) == (dtype)-3); \
     assert(x == (dtype)-1); \
+    assert(_Py_atomic_add_##suffix##_relaxed(&x, 1) == (dtype)-1); \
+    assert(x == 0); \
+    assert(_Py_atomic_add_##suffix##_relaxed(&x, 3) == 0); \
+    assert(x == 3); \
+    assert(_Py_atomic_add_##suffix##_relaxed(&x, -4) == 3); \
+    assert(x == (dtype)-1); \
     Py_RETURN_NONE; \
 }
 FOR_ARITHMETIC_TYPES(IMPL_TEST_ADD)
@@ -66,6 +72,17 @@ test_atomic_compare_exchange_##suffix(PyObject *self, PyObject *obj) { \
     assert(x == z); \
     assert(y == 0); \
     assert(_Py_atomic_compare_exchange_##suffix(&x, &y, z) == 0); \
+    assert(x == z); \
+    assert(y == z); \
+    x = (dtype)0; \
+    y = (dtype)1; \
+    assert(_Py_atomic_compare_exchange_##suffix##_relaxed(&x, &y, z) == 0); \
+    assert(x == 0); \
+    assert(y == 0); \
+    assert(_Py_atomic_compare_exchange_##suffix##_relaxed(&x, &y, z) == 1); \
+    assert(x == z); \
+    assert(y == 0); \
+    assert(_Py_atomic_compare_exchange_##suffix##_relaxed(&x, &y, z) == 0); \
     assert(x == z); \
     assert(y == z); \
     Py_RETURN_NONE; \
@@ -125,6 +142,7 @@ test_atomic_fences(PyObject *self, PyObject *obj) {
     // Just make sure that the fences compile. We are not
     // testing any synchronizing ordering.
     _Py_atomic_fence_seq_cst();
+    _Py_atomic_fence_acquire();
     _Py_atomic_fence_release();
     Py_RETURN_NONE;
 }
@@ -137,6 +155,21 @@ test_atomic_release_acquire(PyObject *self, PyObject *obj) {
     _Py_atomic_store_ptr_release(&x, y);
     assert(x == y);
     assert(_Py_atomic_load_ptr_acquire(&x) == y);
+    Py_RETURN_NONE;
+}
+
+static PyObject *
+test_atomic_load_store_int_release_acquire(PyObject *self, PyObject *obj) { \
+    int x = 0;
+    int y = 1;
+    int z = 2;
+    assert(_Py_atomic_load_int_acquire(&x) == 0);
+    _Py_atomic_store_int_release(&x, y);
+    assert(x == y);
+    assert(_Py_atomic_load_int_acquire(&x) == y);
+    _Py_atomic_store_int_release(&x, z);
+    assert(x == z);
+    assert(_Py_atomic_load_int_acquire(&x) == z);
     Py_RETURN_NONE;
 }
 
@@ -162,6 +195,7 @@ static PyMethodDef test_methods[] = {
     FOR_BITWISE_TYPES(BIND_TEST_AND_OR)
     {"test_atomic_fences", test_atomic_fences, METH_NOARGS},
     {"test_atomic_release_acquire", test_atomic_release_acquire, METH_NOARGS},
+    {"test_atomic_load_store_int_release_acquire", test_atomic_load_store_int_release_acquire, METH_NOARGS},
     {NULL, NULL} /* sentinel */
 };
 

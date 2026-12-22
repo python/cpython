@@ -2,7 +2,7 @@
 
 
 ====================
-Coroutines and Tasks
+Coroutines and tasks
 ====================
 
 This section outlines high-level asyncio APIs to work with coroutines
@@ -158,7 +158,7 @@ other coroutines::
         # Nothing happens if we just call "nested()".
         # A coroutine object is created but not awaited,
         # so it *won't run at all*.
-        nested()
+        nested()  # will raise a "RuntimeWarning".
 
         # Let's do it differently now and await it:
         print(await nested())  # will print "42".
@@ -174,6 +174,9 @@ other coroutines::
 
    * a *coroutine object*: an object returned by calling a
      *coroutine function*.
+
+   Generator-based coroutines, created with :func:`types.coroutine`, are
+   covered by neither term and are not supported by asyncio.
 
 
 .. rubric:: Tasks
@@ -231,24 +234,30 @@ A good example of a low-level function that returns a Future object
 is :meth:`loop.run_in_executor`.
 
 
-Creating Tasks
+Creating tasks
 ==============
 
 **Source code:** :source:`Lib/asyncio/tasks.py`
 
 -----------------------------------------------
 
-.. function:: create_task(coro, *, name=None, context=None)
+.. function:: create_task(coro, *, name=None, context=None, eager_start=None, **kwargs)
 
    Wrap the *coro* :ref:`coroutine <coroutine>` into a :class:`Task`
    and schedule its execution.  Return the Task object.
 
-   If *name* is not ``None``, it is set as the name of the task using
-   :meth:`Task.set_name`.
+   The full function signature is largely the same as that of the
+   :class:`Task` constructor (or factory) - all of the keyword arguments to
+   this function are passed through to that interface.
 
    An optional keyword-only *context* argument allows specifying a
    custom :class:`contextvars.Context` for the *coro* to run in.
    The current context copy is created when no *context* is provided.
+
+   An optional keyword-only *eager_start* argument allows specifying
+   if the task should execute eagerly during the call to create_task,
+   or be scheduled later. If *eager_start* is not passed the mode set
+   by :meth:`loop.set_task_factory` will be used.
 
    The task is executed in the loop returned by :func:`get_running_loop`,
    :exc:`RuntimeError` is raised if there is no running loop in
@@ -282,6 +291,17 @@ Creating Tasks
               # completion:
               task.add_done_callback(background_tasks.discard)
 
+      Note that this approach never awaits the tasks, so if a task
+      fails, its exception is never retrieved and asyncio logs a
+      "Task exception was never retrieved" message when the task is
+      garbage collected.  To avoid this, use :class:`asyncio.TaskGroup`
+      which keeps a strong reference to each task, awaits them and
+      propagates their exceptions::
+
+          async with asyncio.TaskGroup() as tg:
+              for i in range(10):
+                  tg.create_task(some_coro(param=i))
+
    .. versionadded:: 3.7
 
    .. versionchanged:: 3.8
@@ -290,32 +310,185 @@ Creating Tasks
    .. versionchanged:: 3.11
       Added the *context* parameter.
 
+   .. versionchanged:: 3.14
+      Added the *eager_start* parameter by passing on all *kwargs*.
 
-Task Cancellation
+
+.. _asyncio-cancellation:
+
+Task cancellation
 =================
 
-Tasks can easily and safely be cancelled.
-When a task is cancelled, :exc:`asyncio.CancelledError` will be raised
-in the task at the next opportunity.
+A task is cancelled by calling :meth:`Task.cancel`. The call does not
+stop the task, it only requests the cancellation. The task receives the
+request as an :exc:`asyncio.CancelledError` exception raised inside its
+coroutine, which gives the coroutine a chance to clean up before the
+task ends.
 
-It is recommended that coroutines use ``try/finally`` blocks to robustly
-perform clean-up logic. In case :exc:`asyncio.CancelledError`
-is explicitly caught, it should generally be propagated when
-clean-up is complete. :exc:`asyncio.CancelledError` directly subclasses
-:exc:`BaseException` so most code will not need to be aware of it.
+In the following program a task is cancelled while it is sleeping::
 
-The asyncio components that enable structured concurrency, like
-:class:`asyncio.TaskGroup` and :func:`asyncio.timeout`,
-are implemented using cancellation internally and might misbehave if
-a coroutine swallows :exc:`asyncio.CancelledError`. Similarly, user code
-should not generally call :meth:`uncancel <asyncio.Task.uncancel>`.
-However, in cases when suppressing :exc:`asyncio.CancelledError` is
-truly desired, it is necessary to also call ``uncancel()`` to completely
-remove the cancellation state.
+    import asyncio
+
+    async def worker():
+        try:
+            print("worker: waiting")
+            await asyncio.sleep(3600)
+        finally:
+            print("worker: cleaning up")
+
+    async def main():
+        task = asyncio.create_task(worker())
+        await asyncio.sleep(1)
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            print("main: worker was cancelled")
+
+    asyncio.run(main())
+
+.. code-block:: none
+
+    worker: waiting
+    worker: cleaning up
+    main: worker was cancelled
+
+When ``main()`` called ``task.cancel()``, the task was suspended at
+``await asyncio.sleep(3600)``. In the next iteration of the event loop,
+:exc:`asyncio.CancelledError` was raised at that ``await`` and
+propagated through ``worker()`` like any other exception, running the
+``finally`` block on its way. Since the exception propagated out of the
+coroutine, the task became *cancelled*: :meth:`Task.cancelled` returns
+``True`` for it and awaiting on it raises :exc:`asyncio.CancelledError`,
+which is what ``main()`` caught.
+
+Since a task can only be interrupted where it is suspended, the point at
+which the exception is raised depends on what the task is doing:
+
+1. **Suspended**: The exception is raised at the ``await`` where the
+   task is suspended. If the task is awaiting on another task or future,
+   that one is cancelled as well, so the request propagates down the
+   whole chain of awaited objects.
+
+2. **Running**: A task which cancels itself keeps running, and the
+   exception is raised at the next ``await`` where it would suspend.
+
+3. **Not started**: The coroutine of the task never starts executing.
+
+Cleaning up on cancellation
+---------------------------
+
+A coroutine should use :keyword:`try` ... :keyword:`finally` blocks and
+context managers to release its resources, which then works for
+cancellation in the same way as for any other exception.
+:exc:`asyncio.CancelledError` directly subclasses :exc:`BaseException`,
+so an ``except Exception`` clause does not catch it and most code does
+not need to be aware of it. If it is caught explicitly, or by a bare
+``except`` or an ``except BaseException`` clause, it should be re-raised
+once the clean-up is complete.
+
+The clean-up code can itself ``await``. It is not interrupted by the
+request which is already being handled, however it is interrupted if the
+task is cancelled again in the meantime. :func:`asyncio.shield` can be
+used for clean-up which must run to completion.
+
+Sources of cancellation
+-----------------------
+
+It is important to understand that tasks are not only cancelled by
+explicit calls to :meth:`Task.cancel`. asyncio itself cancels tasks in
+the following cases:
+
+1. **Timeouts**: :func:`asyncio.timeout`, :func:`asyncio.timeout_at` and
+   :func:`asyncio.wait_for` cancel the code they are waiting on when the
+   deadline passes, and convert the resulting
+   :exc:`asyncio.CancelledError` into :exc:`TimeoutError`.
+
+2. **Task groups**: A :class:`asyncio.TaskGroup` cancels its remaining
+   tasks and the body of its ``async with`` block when one of the tasks
+   fails or when :meth:`TaskGroup.cancel` is called.
+
+3. **Awaiting**: When a task is cancelled while it is waiting on other
+   tasks using ``await task``, :func:`asyncio.gather` or
+   :func:`asyncio.wait_for`, those tasks are cancelled too.
+   :func:`asyncio.shield` and :func:`asyncio.wait` do not pass the
+   cancellation on.
+
+4. **Runner**: :func:`asyncio.run` and :class:`asyncio.Runner` cancel
+   the main task when :kbd:`Ctrl-C` is pressed (see
+   :ref:`asyncio-handling-keyboard-interruption`), and they cancel all
+   the tasks which are still running when the main coroutine completes.
+
+Hence any ``await`` can raise :exc:`asyncio.CancelledError`, even in a
+program which never calls :meth:`Task.cancel`.
+
+Suppressing cancellation
+------------------------
+
+A coroutine which catches :exc:`asyncio.CancelledError` and does not
+re-raise it continues to run, so :meth:`Task.cancel` does not guarantee
+that the task will be cancelled. The asyncio components that enable
+structured concurrency, like :class:`asyncio.TaskGroup` and
+:func:`asyncio.timeout`, are implemented using cancellation internally
+and misbehave if a coroutine swallows the exception.
+
+In the following program the timeout should stop ``poll()`` after 2
+seconds::
+
+    import asyncio
+
+    async def poll():
+        while True:
+            try:
+                await asyncio.sleep(1)
+            except asyncio.CancelledError:
+                print("poll: ignoring cancellation")
+
+    async def main():
+        async with asyncio.timeout(2):
+            await poll()
+
+    asyncio.run(main())
+
+.. code-block:: none
+
+    poll: ignoring cancellation
+
+The message is printed after 2 seconds, but the program never exits.
+:func:`asyncio.timeout` cancels the task only once when the deadline
+passes, and since ``poll()`` swallowed that request, nothing interrupts
+the loop anymore.
+
+In the rare cases where suppressing :exc:`asyncio.CancelledError` is
+truly desired, :meth:`Task.uncancel` should also be called to completely
+remove the cancellation state of the task. Other than that, user code
+should not generally call :meth:`Task.uncancel`.
+
+Waiting for a cancelled task
+----------------------------
+
+After cancelling a task, it is often necessary to wait until it has
+finished cleaning up. Awaiting on the task raises
+:exc:`asyncio.CancelledError`, which has to be caught. However, the same
+exception is raised if the waiting task is itself cancelled in the
+meantime, and that request should not be suppressed.
+:meth:`Task.cancelling` can be used to tell the two cases apart::
+
+    async def stop(task):
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            if asyncio.current_task().cancelling() > 0:
+                # The current task is being cancelled as well.
+                raise
+
+Tasks created in a :class:`asyncio.TaskGroup` do not need this, since
+the task group waits for its tasks on its own.
 
 .. _taskgroups:
 
-Task Groups
+Task groups
 ===========
 
 Task groups combine a task creation API with a convenient
@@ -330,10 +503,49 @@ and reliable way to wait for all tasks in the group to finish.
 
    .. versionadded:: 3.11
 
-   .. method:: create_task(coro, *, name=None, context=None)
+   .. method:: create_task(coro, *, name=None, context=None, eager_start=None, **kwargs)
 
       Create a task in this task group.
       The signature matches that of :func:`asyncio.create_task`.
+      If the task group is inactive (e.g. not yet entered,
+      already finished, or in the process of shutting down),
+      we will close the given ``coro`` and raise :exc:`RuntimeError`.
+
+      .. versionchanged:: 3.13
+
+         Close the given coroutine if the task group is not active.
+
+      .. versionchanged:: 3.14
+
+         Passes on all *kwargs* to :meth:`loop.create_task`
+
+   .. method:: cancel()
+
+      Cancel the task group.  This is a non-exceptional, early exit of the
+      task group's lifetime -- useful once the group's goal has been met or
+      its services no longer needed.
+
+      :meth:`~asyncio.Task.cancel` will be called on any tasks in the group that
+      aren't yet done, as well as the parent (body) of the group.  The task group
+      context manager will exit *without* :exc:`asyncio.CancelledError` being raised.
+
+      If :meth:`cancel` is called before entering the task group, the group will be
+      cancelled upon entry.  This is useful for patterns where one piece of
+      code passes an unused :class:`asyncio.TaskGroup` instance to another in order to have
+      the ability to cancel anything run within the group.
+
+      :meth:`cancel` is idempotent and may be called after the task group has
+      already exited.
+
+      Some ways to use :meth:`cancel`:
+
+      * call it from the task group body based on some condition or event
+      * pass the task group instance to child tasks via :meth:`create_task`, allowing a child
+        task to conditionally cancel the entire group
+      * pass the task group instance or bound :meth:`cancel` method to some other task *before*
+        opening the task group, allowing remote cancellation
+
+      .. versionadded:: 3.15
 
 Example::
 
@@ -343,53 +555,100 @@ Example::
             task2 = tg.create_task(another_coro(...))
         print(f"Both tasks have completed now: {task1.result()}, {task2.result()}")
 
-The ``async with`` statement will wait for all tasks in the group to finish.
-While waiting, new tasks may still be added to the group
-(for example, by passing ``tg`` into one of the coroutines
-and calling ``tg.create_task()`` in that coroutine).
-Once the last task has finished and the ``async with`` block is exited,
-no new tasks may be added to the group.
+A few points to keep in mind when using task groups:
 
-The first time any of the tasks belonging to the group fails
-with an exception other than :exc:`asyncio.CancelledError`,
-the remaining tasks in the group are cancelled.
-No further tasks can then be added to the group.
-At this point, if the body of the ``async with`` statement is still active
-(i.e., :meth:`~object.__aexit__` hasn't been called yet),
-the task directly containing the ``async with`` statement is also cancelled.
-The resulting :exc:`asyncio.CancelledError` will interrupt an ``await``,
-but it will not bubble out of the containing ``async with`` statement.
+* The ``async with`` statement will wait for all tasks in the group
+  to finish.  While waiting, new tasks may still be added to the group
+  (for example, by passing ``tg`` into one of the coroutines and
+  calling ``tg.create_task()`` in that coroutine); once the last task
+  has finished and the ``async with`` block is exited, no new tasks
+  may be added.
 
-Once all tasks have finished, if any tasks have failed
-with an exception other than :exc:`asyncio.CancelledError`,
-those exceptions are combined in an
-:exc:`ExceptionGroup` or :exc:`BaseExceptionGroup`
-(as appropriate; see their documentation)
-which is then raised.
+* Termination of the entire task group may be requested with
+  ``tg.cancel()``, based on some condition.
 
-Two base exceptions are treated specially:
-If any task fails with :exc:`KeyboardInterrupt` or :exc:`SystemExit`,
-the task group still cancels the remaining tasks and waits for them,
-but then the initial :exc:`KeyboardInterrupt` or :exc:`SystemExit`
-is re-raised instead of :exc:`ExceptionGroup` or :exc:`BaseExceptionGroup`.
+* If the group is shut down (e.g. because another task failed) before
+  a newly created task has started running, the task is cancelled
+  without its coroutine executing at all, not even to its first
+  ``await``.  To guarantee that the coroutine starts, create the task
+  eagerly with ``eager_start=True`` or use
+  :func:`asyncio.eager_task_factory`.  For example::
 
-If the body of the ``async with`` statement exits with an exception
-(so :meth:`~object.__aexit__` is called with an exception set),
-this is treated the same as if one of the tasks failed:
-the remaining tasks are cancelled and then waited for,
-and non-cancellation exceptions are grouped into an
-exception group and raised.
-The exception passed into :meth:`~object.__aexit__`,
-unless it is :exc:`asyncio.CancelledError`,
-is also included in the exception group.
-The same special case is made for
-:exc:`KeyboardInterrupt` and :exc:`SystemExit` as in the previous paragraph.
+      async def job():
+          print("job started")  # never printed
+          try:
+              await asyncio.sleep(1)
+          finally:
+              print("job cleaned up")  # never printed
 
+      async def main():
+          async with asyncio.TaskGroup() as tg:
+              tg.create_task(job())
+              raise RuntimeError  # shuts down the group before job() runs
+
+  With ``tg.create_task(job(), eager_start=True)``, ``job()`` runs up
+  to the ``await``, is cancelled there, and both messages are printed.
+
+When any of the tasks belonging to the group fails with an exception
+other than :exc:`asyncio.CancelledError` (or the body of the
+``async with`` statement exits with an exception, which is treated
+the same way):
+
+* The first time this happens, the remaining tasks in the group are
+  cancelled and then waited for, and no further tasks can be added to
+  the group.  If the body of the ``async with`` statement is still
+  active (i.e., :meth:`~object.__aexit__` hasn't been called yet),
+  the task directly containing the ``async with`` statement is also
+  cancelled.  The resulting :exc:`asyncio.CancelledError` will
+  interrupt an ``await``, but it will not bubble out of the containing
+  ``async with`` statement.
+
+* Once all tasks have finished, the non-cancellation exceptions --
+  including the exception the body exited with, unless it is
+  :exc:`asyncio.CancelledError` -- are combined in an
+  :exc:`ExceptionGroup` or :exc:`BaseExceptionGroup`
+  (as appropriate; see their documentation), which is then raised.
+
+* Some exceptions are treated specially: if any task fails with
+  :exc:`KeyboardInterrupt` or :exc:`SystemExit`, the task group still
+  cancels the remaining tasks and waits for them, but then the initial
+  :exc:`KeyboardInterrupt` or :exc:`SystemExit` is re-raised instead
+  of :exc:`ExceptionGroup` or :exc:`BaseExceptionGroup`.
+  Additionally, if the body of the ``async with`` statement raises
+  :exc:`GeneratorExit` and none of the other tasks raise exceptions
+  that would be reported, the :exc:`GeneratorExit` is re-raised.
+
+Task groups are careful not to mix up the internal cancellation used
+to "wake up" their :meth:`~object.__aexit__` with cancellation
+requests for the task in which they are running made by other parties.
+In particular, when one task group is syntactically nested in another,
+and both experience an exception in one of their child tasks
+simultaneously, the inner task group will process its exceptions, and
+then the outer task group will receive another cancellation and
+process its own exceptions.
+
+In the case where a task group is cancelled externally and also must
+raise an :exc:`ExceptionGroup`, it will call the parent task's
+:meth:`~asyncio.Task.cancel` method.  This ensures that a
+:exc:`asyncio.CancelledError` will be raised at the next
+:keyword:`await`, so the cancellation is not lost.  Task groups also
+preserve the cancellation count reported by
+:meth:`asyncio.Task.cancelling`.
+
+.. versionchanged:: 3.13
+
+   Improved handling of simultaneous internal and external cancellations
+   and correct preservation of cancellation counts.
+
+.. versionchanged:: 3.15
+
+   Addition of the special case for :exc:`GeneratorExit`.
 
 Sleeping
 ========
 
-.. coroutinefunction:: sleep(delay, result=None)
+.. function:: sleep(delay, result=None)
+   :async:
 
    Block for *delay* seconds.
 
@@ -409,13 +668,13 @@ Sleeping
    for 5 seconds::
 
     import asyncio
-    import datetime
+    import datetime as dt
 
     async def display_date():
         loop = asyncio.get_running_loop()
         end_time = loop.time() + 5.0
         while True:
-            print(datetime.datetime.now())
+            print(dt.datetime.now())
             if (loop.time() + 1.0) >= end_time:
                 break
             await asyncio.sleep(1)
@@ -430,7 +689,7 @@ Sleeping
       Raises :exc:`ValueError` if *delay* is :data:`~math.nan`.
 
 
-Running Tasks Concurrently
+Running tasks concurrently
 ==========================
 
 .. awaitablefunction:: gather(*aws, return_exceptions=False)
@@ -468,7 +727,7 @@ Running Tasks Concurrently
       provides stronger safety guarantees than *gather* for scheduling a nesting of subtasks:
       if a task (or a subtask, a task scheduled by a task)
       raises an exception, *TaskGroup* will, while *gather* will not,
-      cancel the remaining scheduled tasks).
+      cancel the remaining scheduled tasks.
 
    .. _asyncio_example_gather:
 
@@ -510,7 +769,7 @@ Running Tasks Concurrently
       #     [2, 6, 24]
 
    .. note::
-      If *return_exceptions* is False, cancelling gather() after it
+      If *return_exceptions* is false, cancelling gather() after it
       has been marked done won't cancel any submitted awaitables.
       For instance, gather can be marked done after propagating an
       exception to the caller, therefore, calling ``gather.cancel()``
@@ -524,15 +783,15 @@ Running Tasks Concurrently
    .. versionchanged:: 3.10
       Removed the *loop* parameter.
 
-   .. deprecated:: 3.10
-      Deprecation warning is emitted if no positional arguments are provided
+   .. versionchanged:: 3.14
+      Raises :exc:`RuntimeError` if no positional arguments are provided
       or not all positional arguments are Future-like objects
-      and there is no running event loop.
+      and there is no current event loop.
 
 
 .. _eager-task-factory:
 
-Eager Task Factory
+Eager task factory
 ==================
 
 .. function:: eager_task_factory(loop, coro, *, name=None, context=None)
@@ -557,6 +816,10 @@ Eager Task Factory
         changes to existing applications. For example,
         the application's task execution order is likely to change.
 
+        During the eager step, call graph introspection reports the creating
+        task as an awaiter, even for a plain :func:`create_task` call.
+        This relationship is removed when the eager step finishes.
+
     .. versionadded:: 3.12
 
 .. function:: create_eager_task_factory(custom_task_constructor)
@@ -575,15 +838,15 @@ Eager Task Factory
     .. versionadded:: 3.12
 
 
-Shielding From Cancellation
+Shielding from cancellation
 ===========================
 
-.. awaitablefunction:: shield(aw)
+.. awaitablefunction:: shield(arg)
 
    Protect an :ref:`awaitable object <asyncio-awaitables>`
    from being :meth:`cancelled <Task.cancel>`.
 
-   If *aw* is a coroutine it is automatically scheduled as a Task.
+   If *arg* is a coroutine it is automatically scheduled as a Task.
 
    The statement::
 
@@ -592,7 +855,7 @@ Shielding From Cancellation
 
    is equivalent to::
 
-       res = await shield(something())
+       res = await something()
 
    *except* that if the coroutine containing it is cancelled, the
    Task running in ``something()`` is not cancelled.  From the point
@@ -605,13 +868,17 @@ Shielding From Cancellation
 
    If it is desired to completely ignore cancellation (not recommended)
    the ``shield()`` function should be combined with a try/except
-   clause, as follows::
+   clause and a call to :meth:`Task.uncancel`, as follows::
 
        task = asyncio.create_task(something())
        try:
            res = await shield(task)
        except CancelledError:
+           asyncio.current_task().uncancel()
            res = None
+
+   See :ref:`asyncio-cancellation` for why suppressing cancellation
+   is discouraged.
 
    .. important::
 
@@ -623,9 +890,9 @@ Shielding From Cancellation
    .. versionchanged:: 3.10
       Removed the *loop* parameter.
 
-   .. deprecated:: 3.10
-      Deprecation warning is emitted if *aw* is not Future-like object
-      and there is no running event loop.
+   .. versionchanged:: 3.14
+      Raises :exc:`RuntimeError` if *arg* is not a Future-like object
+      and there is no current event loop.
 
 
 Timeouts
@@ -682,6 +949,9 @@ Timeouts
        An :ref:`asynchronous context manager <async-context-managers>`
        for cancelling overdue coroutines.
 
+       Prefer using :func:`asyncio.timeout` or :func:`asyncio.timeout_at`
+       rather than instantiating :class:`!Timeout` directly.
+
        ``when`` should be an absolute time at which the context should time out,
        as measured by the event loop's clock:
 
@@ -689,19 +959,19 @@ Timeouts
        - If ``when < loop.time()``, the timeout will trigger on the next
          iteration of the event loop.
 
-        .. method:: when() -> float | None
+       .. method:: when() -> float | None
 
-           Return the current deadline, or ``None`` if the current
-           deadline is not set.
+          Return the current deadline, or ``None`` if the current
+          deadline is not set.
 
-        .. method:: reschedule(when: float | None)
+       .. method:: reschedule(when: float | None)
 
-            Reschedule the timeout.
+          Reschedule the timeout.
 
-        .. method:: expired() -> bool
+       .. method:: expired() -> bool
 
-           Return whether the context manager has exceeded its deadline
-           (expired).
+          Return whether the context manager has exceeded its deadline
+          (expired).
 
     Example::
 
@@ -724,6 +994,9 @@ Timeouts
 
     .. versionadded:: 3.11
 
+    .. versionchanged:: 3.16
+       Raises :exc:`ValueError` if *delay* is :data:`~math.nan`.
+
 .. function:: timeout_at(when)
 
    Similar to :func:`asyncio.timeout`, except *when* is the absolute time
@@ -744,31 +1017,28 @@ Timeouts
 
    .. versionadded:: 3.11
 
-.. coroutinefunction:: wait_for(aw, timeout)
+   .. versionchanged:: 3.16
+      Raises :exc:`ValueError` if *when* is :data:`~math.nan`.
 
-   Wait for the *aw* :ref:`awaitable <asyncio-awaitables>`
+.. function:: wait_for(fut, timeout)
+   :async:
+
+   Wait for the *fut* :ref:`awaitable <asyncio-awaitables>`
    to complete with a timeout.
-
-   If *aw* is a coroutine it is automatically scheduled as a Task.
 
    *timeout* can either be ``None`` or a float or int number of seconds
    to wait for.  If *timeout* is ``None``, block until the future
    completes.
 
-   If a timeout occurs, it cancels the task and raises
-   :exc:`TimeoutError`.
+   If a timeout occurs, it cancels *fut* and raises :exc:`TimeoutError`.
 
-   To avoid the task :meth:`cancellation <Task.cancel>`,
-   wrap it in :func:`shield`.
+   To prevent *fut* from being cancelled, wrap it in :func:`shield`.
 
    The function will wait until the future is actually cancelled,
    so the total wait time may exceed the *timeout*. If an exception
    happens during cancellation, it is propagated.
 
-   If the wait is cancelled, the future *aw* is also cancelled.
-
-   .. versionchanged:: 3.10
-      Removed the *loop* parameter.
+   If the wait is cancelled, the future *fut* is also cancelled.
 
    .. _asyncio_example_waitfor:
 
@@ -793,30 +1063,41 @@ Timeouts
        #     timeout!
 
    .. versionchanged:: 3.7
-      When *aw* is cancelled due to a timeout, ``wait_for`` waits
-      for *aw* to be cancelled.  Previously, it raised
+      When *fut* is cancelled due to a timeout, ``wait_for`` waits
+      for *fut* to be cancelled.  Previously, it raised
       :exc:`TimeoutError` immediately.
 
    .. versionchanged:: 3.10
       Removed the *loop* parameter.
 
+   .. versionchanged:: 3.11
+      Raises :exc:`TimeoutError` instead of :exc:`asyncio.TimeoutError`.
 
-Waiting Primitives
+   .. versionchanged:: 3.12
+      Implemented using :func:`asyncio.timeout`, a coroutine passed as *fut*
+      is no longer wrapped in a :class:`Task` when *timeout* is positive.
+
+   .. versionchanged:: 3.16
+      Raises :exc:`ValueError` if *timeout* is :data:`~math.nan`.
+
+
+Waiting primitives
 ==================
 
-.. coroutinefunction:: wait(aws, *, timeout=None, return_when=ALL_COMPLETED)
+.. function:: wait(fs, *, timeout=None, return_when=ALL_COMPLETED)
+   :async:
 
-   Run :class:`~asyncio.Future` and :class:`~asyncio.Task` instances in the *aws*
+   Run :class:`~asyncio.Future` and :class:`~asyncio.Task` instances in the *fs*
    iterable concurrently and block until the condition specified
    by *return_when*.
 
-   The *aws* iterable must not be empty.
+   The *fs* iterable must not be empty.
 
    Returns two sets of Tasks/Futures: ``(done, pending)``.
 
    Usage::
 
-        done, pending = await asyncio.wait(aws)
+        done, pending = await asyncio.wait(fs)
 
    *timeout* (a float or int), if specified, can be used to control
    the maximum number of seconds to wait before returning.
@@ -828,26 +1109,28 @@ Waiting Primitives
    *return_when* indicates when this function should return.  It must
    be one of the following constants:
 
-   .. tabularcolumns:: |l|L|
+   .. list-table::
+      :header-rows: 1
 
-   +-----------------------------+----------------------------------------+
-   | Constant                    | Description                            |
-   +=============================+========================================+
-   | :const:`FIRST_COMPLETED`    | The function will return when any      |
-   |                             | future finishes or is cancelled.       |
-   +-----------------------------+----------------------------------------+
-   | :const:`FIRST_EXCEPTION`    | The function will return when any      |
-   |                             | future finishes by raising an          |
-   |                             | exception.  If no future raises an     |
-   |                             | exception then it is equivalent to     |
-   |                             | :const:`ALL_COMPLETED`.                |
-   +-----------------------------+----------------------------------------+
-   | :const:`ALL_COMPLETED`      | The function will return when all      |
-   |                             | futures finish or are cancelled.       |
-   +-----------------------------+----------------------------------------+
+      * - Constant
+        - Description
+
+      * - .. data:: FIRST_COMPLETED
+        - The function will return when any future finishes or is cancelled.
+
+      * - .. data:: FIRST_EXCEPTION
+        - The function will return when any future finishes by raising an
+          exception. If no future raises an exception
+          then it is equivalent to :const:`ALL_COMPLETED`.
+
+      * - .. data:: ALL_COMPLETED
+        - The function will return when all futures finish or are cancelled.
 
    Unlike :func:`~asyncio.wait_for`, ``wait()`` does not cancel the
    futures when a timeout occurs.
+
+   If ``wait()`` is cancelled, the futures in *fs* are not cancelled
+   and continue to run.
 
    .. versionchanged:: 3.10
       Removed the *loop* parameter.
@@ -858,38 +1141,83 @@ Waiting Primitives
    .. versionchanged:: 3.12
       Added support for generators yielding tasks.
 
+   .. versionchanged:: 3.16
+      Raises :exc:`ValueError` if *timeout* is :data:`~math.nan`.
 
-.. function:: as_completed(aws, *, timeout=None)
 
-   Run :ref:`awaitable objects <asyncio-awaitables>` in the *aws*
-   iterable concurrently.  Return an iterator of coroutines.
-   Each coroutine returned can be awaited to get the earliest next
-   result from the iterable of the remaining awaitables.
+.. function:: as_completed(fs, *, timeout=None)
 
-   Raises :exc:`TimeoutError` if the timeout occurs before
-   all Futures are done.
+   Run :ref:`awaitable objects <asyncio-awaitables>` in the *fs* iterable
+   concurrently. The returned object can be iterated to obtain the results
+   of the awaitables as they finish.
 
-   Example::
+   The object returned by ``as_completed()`` can be iterated as an
+   :term:`asynchronous iterator` or a plain :term:`iterator`. When asynchronous
+   iteration is used, the originally-supplied awaitables are yielded if they
+   are tasks or futures. This makes it easy to correlate previously-scheduled
+   tasks with their results. Example::
 
-       for coro in as_completed(aws):
-           earliest_result = await coro
-           # ...
+       ipv4_connect = create_task(open_connection("127.0.0.1", 80))
+       ipv6_connect = create_task(open_connection("::1", 80))
+       tasks = [ipv4_connect, ipv6_connect]
+
+       async for earliest_connect in as_completed(tasks):
+           # earliest_connect is done. The result can be obtained by
+           # awaiting it or calling earliest_connect.result()
+           reader, writer = await earliest_connect
+
+           if earliest_connect is ipv6_connect:
+               print("IPv6 connection established.")
+           else:
+               print("IPv4 connection established.")
+
+   During asynchronous iteration, implicitly-created tasks will be yielded for
+   supplied awaitables that aren't tasks or futures.
+
+   When used as a plain iterator, each iteration yields a new coroutine that
+   returns the result or raises the exception of the next completed awaitable.
+   This pattern is compatible with Python versions older than 3.13::
+
+       ipv4_connect = create_task(open_connection("127.0.0.1", 80))
+       ipv6_connect = create_task(open_connection("::1", 80))
+       tasks = [ipv4_connect, ipv6_connect]
+
+       for next_connect in as_completed(tasks):
+           # next_connect is not one of the original task objects. It must be
+           # awaited to obtain the result value or raise the exception of the
+           # awaitable that finishes next.
+           reader, writer = await next_connect
+
+   A :exc:`TimeoutError` is raised if the timeout occurs before all awaitables
+   are done. This is raised by the ``async for`` loop during asynchronous
+   iteration or by the coroutines yielded during plain iteration.
+
+   ``as_completed()`` does not cancel the tasks running the supplied
+   awaitables: if a timeout occurs or the iteration is cancelled, the
+   remaining tasks continue to run.
 
    .. versionchanged:: 3.10
       Removed the *loop* parameter.
 
-   .. deprecated:: 3.10
-      Deprecation warning is emitted if not all awaitable objects in the *aws*
-      iterable are Future-like objects and there is no running event loop.
+   .. versionchanged:: 3.14
+      Raises :exc:`RuntimeError` if there is no current event loop.
 
    .. versionchanged:: 3.12
       Added support for generators yielding tasks.
 
+   .. versionchanged:: 3.13
+      The result can now be used as either an :term:`asynchronous iterator`
+      or as a plain :term:`iterator` (previously it was only a plain iterator).
 
-Running in Threads
+   .. versionchanged:: 3.16
+      Raises :exc:`ValueError` if *timeout* is :data:`~math.nan`.
+
+
+Running in threads
 ==================
 
-.. coroutinefunction:: to_thread(func, /, *args, **kwargs)
+.. function:: to_thread(func, /, *args, **kwargs)
+   :async:
 
    Asynchronously run function *func* in a separate thread.
 
@@ -901,13 +1229,14 @@ Running in Threads
    Return a coroutine that can be awaited to get the eventual result of *func*.
 
    This coroutine function is primarily intended to be used for executing
-   IO-bound functions/methods that would otherwise block the event loop if
+   :term:`I/O-bound` functions/methods that would otherwise block
+   the event loop if
    they were run in the main thread. For example::
 
        def blocking_io():
            print(f"start blocking_io at {time.strftime('%X')}")
            # Note that time.sleep() can be replaced with any blocking
-           # IO-bound operation, such as file operations.
+           # I/O-bound operation, such as file operations.
            time.sleep(1)
            print(f"blocking_io complete at {time.strftime('%X')}")
 
@@ -937,15 +1266,24 @@ Running in Threads
 
    .. note::
 
-      Due to the :term:`GIL`, ``asyncio.to_thread()`` can typically only be used
-      to make IO-bound functions non-blocking. However, for extension modules
-      that release the GIL or alternative Python implementations that don't
-      have one, ``asyncio.to_thread()`` can also be used for CPU-bound functions.
+      ``asyncio.to_thread()`` lets the event loop keep running while *func*
+      runs in another thread. With the :term:`GIL` enabled, the two threads
+      take turns running Python code, and a thread running a :term:`CPU-bound` function slows
+      the event loop down. The event loop is not slowed down while the
+      function is in a call that releases the GIL, which long-running calls
+      into :term:`native code` often do. With the GIL disabled on the
+      :term:`free-threaded build`, the two threads do not have to take
+      turns, and several CPU-bound functions can make progress in
+      :term:`parallel <parallelism>` with the event loop. Also see the
+      interpreter pool example in :meth:`loop.run_in_executor()
+      <asyncio.loop.run_in_executor>`, which shows how to run CPU-bound code
+      using :ref:`subinterpreters <interp-concurrency>` in parallel with the
+      event loop.
 
    .. versionadded:: 3.9
 
 
-Scheduling From Other Threads
+Scheduling from other threads
 =============================
 
 .. function:: run_coroutine_threadsafe(coro, loop)
@@ -958,14 +1296,59 @@ Scheduling From Other Threads
    This function is meant to be called from a different OS thread
    than the one where the event loop is running.  Example::
 
-     # Create a coroutine
-     coro = asyncio.sleep(1, result=3)
+     def in_thread(loop: asyncio.AbstractEventLoop) -> None:
+         # Run some blocking IO
+         pathlib.Path("example.txt").write_text("hello world", encoding="utf8")
 
-     # Submit the coroutine to a given loop
-     future = asyncio.run_coroutine_threadsafe(coro, loop)
+         # Create a coroutine
+         coro = asyncio.sleep(1, result=3)
 
-     # Wait for the result with an optional timeout argument
-     assert future.result(timeout) == 3
+         # Submit the coroutine to a given loop
+         future = asyncio.run_coroutine_threadsafe(coro, loop)
+
+         # Wait for the result with an optional timeout argument
+         assert future.result(timeout=2) == 3
+
+     async def amain() -> None:
+         # Get the running loop
+         loop = asyncio.get_running_loop()
+
+         # Run something in a thread
+         await asyncio.to_thread(in_thread, loop)
+
+   It's also possible to run the other way around.  Example::
+
+     @contextlib.contextmanager
+     def loop_in_thread() -> Generator[asyncio.AbstractEventLoop]:
+         loop_fut = concurrent.futures.Future[asyncio.AbstractEventLoop]()
+         stop_event = asyncio.Event()
+
+         async def main() -> None:
+             loop_fut.set_result(asyncio.get_running_loop())
+             await stop_event.wait()
+
+         with concurrent.futures.ThreadPoolExecutor(1) as tpe:
+             complete_fut = tpe.submit(asyncio.run, main())
+             for fut in concurrent.futures.as_completed((loop_fut, complete_fut)):
+                 if fut is loop_fut:
+                     loop = loop_fut.result()
+                     try:
+                         yield loop
+                     finally:
+                         loop.call_soon_threadsafe(stop_event.set)
+                 else:
+                     fut.result()
+
+     # Create a loop in another thread
+     with loop_in_thread() as loop:
+         # Create a coroutine
+         coro = asyncio.sleep(1, result=3)
+
+         # Submit the coroutine to a given loop
+         future = asyncio.run_coroutine_threadsafe(coro, loop)
+
+         # Wait for the result with an optional timeout argument
+         assert future.result(timeout=2) == 3
 
    If an exception is raised in the coroutine, the returned Future
    will be notified.  It can also be used to cancel the task in
@@ -1022,8 +1405,13 @@ Introspection
 
    .. versionadded:: 3.4
 
+   .. versionchanged:: 3.12
+      Generator-based coroutines are no longer supported, and ``False``
+      is returned for them.
 
-Task Object
+.. _asyncio-task-obj:
+
+Task object
 ===========
 
 .. class:: Task(coro, *, loop=None, name=None, context=None, eager_start=False)
@@ -1049,8 +1437,8 @@ Task Object
 
    To cancel a running Task use the :meth:`cancel` method.  Calling it
    will cause the Task to throw a :exc:`CancelledError` exception into
-   the wrapped coroutine.  If a coroutine is awaiting on a Future
-   object during cancellation, the Future object will be cancelled.
+   the wrapped coroutine.  If a coroutine is awaiting on a future-like
+   object during cancellation, the awaited object will be cancelled.
 
    :meth:`cancelled` can be used to check if the Task was cancelled.
    The method returns ``True`` if the wrapped coroutine did not
@@ -1073,15 +1461,18 @@ Task Object
    blocks. If the coroutine returns or raises without blocking, the task
    will be finished eagerly and will skip scheduling to the event loop.
 
+   Tasks are :ref:`generic <generics>` over the return type of their wrapped
+   coroutines.
+
    .. versionchanged:: 3.7
       Added support for the :mod:`contextvars` module.
 
    .. versionchanged:: 3.8
       Added the *name* parameter.
 
-   .. deprecated:: 3.10
-      Deprecation warning is emitted if *loop* is not specified
-      and there is no running event loop.
+   .. versionchanged:: 3.14
+      Raises :exc:`RuntimeError` if *loop* is not specified
+      and there is no current event loop.
 
    .. versionchanged:: 3.11
       Added the *context* parameter.
@@ -1108,7 +1499,7 @@ Task Object
       a :exc:`CancelledError` exception.
 
       If the Task's result isn't yet available, this method raises
-      a :exc:`InvalidStateError` exception.
+      an :exc:`InvalidStateError` exception.
 
    .. method:: exception()
 
@@ -1223,7 +1614,10 @@ Task Object
 
       Request the Task to be cancelled.
 
-      This arranges for a :exc:`CancelledError` exception to be thrown
+      If the Task is already *done* or *cancelled*, return ``False``,
+      otherwise, return ``True``.
+
+      The method arranges for a :exc:`CancelledError` exception to be thrown
       into the wrapped coroutine on the next cycle of the event loop.
 
       The coroutine then has a chance to clean up or even deny the
@@ -1235,6 +1629,13 @@ Task Object
       discouraged.  Should the coroutine nevertheless decide to suppress
       the cancellation, it needs to call :meth:`Task.uncancel` in addition
       to catching the exception.
+
+      If the Task being cancelled is currently awaiting on a future-like
+      object, that awaited object will also be cancelled. This cancellation
+      propagates down the entire chain of awaited objects.
+
+      See :ref:`asyncio-cancellation` for how to handle cancellation
+      requests.
 
       .. versionchanged:: 3.9
          Added the *msg* parameter.
@@ -1324,9 +1725,18 @@ Task Object
       with :meth:`uncancel`.  :class:`TaskGroup` context managers use
       :func:`uncancel` in a similar fashion.
 
-      If end-user code is, for some reason, suppresing cancellation by
+      If end-user code is, for some reason, suppressing cancellation by
       catching :exc:`CancelledError`, it needs to call this method to remove
       the cancellation state.
+
+      When this method decrements the cancellation count to zero,
+      the method checks if a previous :meth:`cancel` call had arranged
+      for :exc:`CancelledError` to be thrown into the task.
+      If it hasn't been thrown yet, that arrangement will be
+      rescinded (by resetting the internal ``_must_cancel`` flag).
+
+      .. versionchanged:: 3.13
+         Changed to rescind pending cancellation requests upon reaching zero.
 
    .. method:: cancelling()
 
@@ -1340,7 +1750,10 @@ Task Object
       which can lead to the task not being cancelled after all if the
       cancellation requests go down to zero.
 
-      This method is used by asyncio's internals and isn't expected to be
-      used by end-user code.  See :meth:`uncancel` for more details.
+      This method is mostly used by asyncio's internals.  In end-user
+      code, it can be used to check whether the current task is being
+      cancelled after catching :exc:`CancelledError` raised by awaiting on
+      another task, see :ref:`asyncio-cancellation`.  See :meth:`uncancel`
+      for more details.
 
       .. versionadded:: 3.11

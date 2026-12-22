@@ -6,8 +6,13 @@
 extern "C" {
 #endif
 
+#if !defined(Py_LIMITED_API) || Py_LIMITED_API+0 < _Py_PACK_VERSION(3, 16)
 PyAPI_DATA(PyTypeObject) PySet_Type;
 PyAPI_DATA(PyTypeObject) PyFrozenSet_Type;
+#else
+#define PySet_Type (*(PyTypeObject*)Py_GetConstantBorrowed(Py_CONSTANT_Set_Type))
+#define PyFrozenSet_Type (*(PyTypeObject*)Py_GetConstantBorrowed(Py_CONSTANT_FrozenSet_Type))
+#endif
 PyAPI_DATA(PyTypeObject) PySetIter_Type;
 
 PyAPI_FUNC(PyObject *) PySet_New(PyObject *);

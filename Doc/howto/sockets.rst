@@ -1,11 +1,8 @@
 .. _socket-howto:
 
-****************************
-  Socket Programming HOWTO
-****************************
-
-:Author: Gordon McMillan
-
+************************
+Socket programming guide
+************************
 
 .. topic:: Abstract
 
@@ -21,7 +18,7 @@ Sockets
 
 I'm only going to talk about INET (i.e. IPv4) sockets, but they account for at least 99% of
 the sockets in use. And I'll only talk about STREAM (i.e. TCP) sockets - unless you really
-know what you're doing (in which case this HOWTO isn't for you!), you'll get
+know what you're doing (in which case this guide isn't for you!), you'll get
 better behavior and performance from a STREAM socket than anything else. I will
 try to clear up the mystery of what a socket is, as well as some hints on how to
 work with blocking and non-blocking sockets. But I'll start by talking about
@@ -100,8 +97,8 @@ mainloop of the web server::
        (clientsocket, address) = serversocket.accept()
        # now do something with the clientsocket
        # in this case, we'll pretend this is a threaded server
-       ct = client_thread(clientsocket)
-       ct.run()
+       ct = make_client_thread(clientsocket)
+       ct.start()
 
 There's actually 3 general ways in which this loop could work - dispatching a
 thread to handle ``clientsocket``, create a new process to handle

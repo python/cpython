@@ -7,6 +7,7 @@ General Python FAQ
 .. only:: html
 
    .. contents::
+      :local:
 
 
 General Information
@@ -122,6 +123,8 @@ available.  Consult `the Python Package Index <https://pypi.org>`_ to
 find packages of interest to you.
 
 
+.. _faq-version-numbering-scheme:
+
 How does the Python version numbering scheme work?
 --------------------------------------------------
 
@@ -132,8 +135,6 @@ Python versions are numbered "A.B.C" or "A.B":
 * *B* is the minor version number -- it is incremented for less earth-shattering
   changes.
 * *C* is the micro version number -- it is incremented for each bugfix release.
-
-See :pep:`6` for more information about bugfix releases.
 
 Not all releases are bugfix releases.  In the run-up to a new feature release, a
 series of development releases are made, denoted as alpha, beta, or release
@@ -152,12 +153,17 @@ Alpha, beta and release candidate versions have an additional suffix:
 In other words, all versions labeled *2.0aN* precede the versions labeled
 *2.0bN*, which precede versions labeled *2.0rcN*, and *those* precede 2.0.
 
-You may also find version numbers with a "+" suffix, e.g. "2.2+".  These are
-unreleased versions, built directly from the CPython development repository.  In
-practice, after a final minor release is made, the version is incremented to the
-next minor version, which becomes the "a0" version, e.g. "2.4a0".
+You may also find version numbers with a "+dev" suffix, such as "3.15.0b3+dev".
+These are unreleased versions, built directly from the CPython development
+repository. After the first beta release is made, the version is
+incremented to the next feature version, which becomes the "a0" version,
+such as "3.16.0a0".
 
-See also the documentation for :data:`sys.version`, :data:`sys.hexversion`, and
+See the `Developer's Guide
+<https://devguide.python.org/developer-workflow/development-cycle/>`__
+for more information about the development cycle, and
+:pep:`387` to learn more about Python's backward compatibility policy.  See also
+the documentation for :data:`sys.version`, :data:`sys.hexversion`, and
 :data:`sys.version_info`.
 
 
@@ -181,10 +187,8 @@ information on getting the source code and compiling it.
 How do I get documentation on Python?
 -------------------------------------
 
-.. XXX mention py3k
-
 The standard documentation for the current stable version of Python is available
-at https://docs.python.org/3/.  PDF, plain text, and downloadable HTML versions are
+at https://docs.python.org/3/.  EPUB, plain text, and downloadable HTML versions are
 also available at https://docs.python.org/3/download.html.
 
 The documentation is written in reStructuredText and processed by `the Sphinx
@@ -307,10 +311,9 @@ guaranteed that interfaces will remain the same throughout a series of bugfix
 releases.
 
 The latest stable releases can always be found on the `Python download page
-<https://www.python.org/downloads/>`_.  There are two production-ready versions
-of Python: 2.x and 3.x. The recommended version is 3.x, which is supported by
-most widely used libraries.  Although 2.x is still widely used, `it is not
-maintained anymore <https://peps.python.org/pep-0373/>`_.
+<https://www.python.org/downloads/>`_.
+Python 3.x is the recommended version and supported by most widely used libraries.
+Python 2.x :pep:`is not maintained anymore <373>`.
 
 How many people are using Python?
 ---------------------------------
@@ -405,27 +408,30 @@ modules such as PyGame are also helpful in extending the students' reach.
 Python's interactive interpreter enables students to test language features
 while they're programming.  They can keep a window with the interpreter running
 while they enter their program's source in another window.  If they can't
-remember the methods for a list, they can do something like this::
+remember the methods for a list, they can do something like this:
+
+.. doctest::
 
    >>> L = []
    >>> dir(L) # doctest: +NORMALIZE_WHITESPACE
-   ['__add__', '__class__', '__contains__', '__delattr__', '__delitem__',
-   '__dir__', '__doc__', '__eq__', '__format__', '__ge__',
-   '__getattribute__', '__getitem__', '__gt__', '__hash__', '__iadd__',
-   '__imul__', '__init__', '__iter__', '__le__', '__len__', '__lt__',
-   '__mul__', '__ne__', '__new__', '__reduce__', '__reduce_ex__',
+   ['__add__', '__class__', '__class_getitem__', '__contains__',
+   '__delattr__', '__delitem__', '__dir__', '__doc__', '__eq__',
+   '__format__', '__ge__', '__getattribute__', '__getitem__',
+   '__getstate__', '__gt__', '__hash__', '__iadd__', '__imul__',
+   '__init__', '__init_subclass__', '__iter__', '__le__', '__len__',
+   '__lt__', '__mul__', '__ne__', '__new__', '__reduce__', '__reduce_ex__',
    '__repr__', '__reversed__', '__rmul__', '__setattr__', '__setitem__',
-   '__sizeof__', '__str__', '__subclasshook__', 'append', 'clear',
-   'copy', 'count', 'extend', 'index', 'insert', 'pop', 'remove',
-   'reverse', 'sort']
+   '__sizeof__', '__str__', '__subclasshook__', 'append', 'clear', 'copy',
+   'count', 'extend', 'index', 'insert', 'pop', 'remove', 'reverse',
+   'sort']
    >>> [d for d in dir(L) if '__' not in d]
    ['append', 'clear', 'copy', 'count', 'extend', 'index', 'insert', 'pop', 'remove', 'reverse', 'sort']
 
    >>> help(L.append)
    Help on built-in function append:
    <BLANKLINE>
-   append(...)
-       L.append(object) -> None -- append object to end
+   append(object, /) method of builtins.list instance
+       Append object to the end of the list.
    <BLANKLINE>
    >>> L.append(1)
    >>> L

@@ -6,7 +6,8 @@ import sys
 from functools import cmp_to_key
 
 from test import seq_tests
-from test.support import ALWAYS_EQ, NEVER_EQ, Py_C_RECURSION_LIMIT
+from test.support import ALWAYS_EQ, NEVER_EQ, run_with_limited_c_stack
+from test.support import skip_emscripten_stack_overflow, skip_wasi_stack_overflow
 
 
 class CommonTest(seq_tests.CommonTest):
@@ -31,13 +32,13 @@ class CommonTest(seq_tests.CommonTest):
         self.assertEqual(a, b)
 
     def test_getitem_error(self):
-        a = []
+        a = self.type2test([])
         msg = "list indices must be integers or slices"
         with self.assertRaisesRegex(TypeError, msg):
             a['a']
 
     def test_setitem_error(self):
-        a = []
+        a = self.type2test([])
         msg = "list indices must be integers or slices"
         with self.assertRaisesRegex(TypeError, msg):
             a['a'] = "python"
@@ -59,9 +60,12 @@ class CommonTest(seq_tests.CommonTest):
         self.assertEqual(str(a2), "[0, 1, 2, [...], 3]")
         self.assertEqual(repr(a2), "[0, 1, 2, [...], 3]")
 
+    @run_with_limited_c_stack(200_000)
+    @skip_wasi_stack_overflow()
+    @skip_emscripten_stack_overflow()
     def test_repr_deep(self):
         a = self.type2test([])
-        for i in range(Py_C_RECURSION_LIMIT + 1):
+        for i in range(200_000):
             a = self.type2test([a])
         self.assertRaises(RecursionError, repr, a)
 
@@ -191,6 +195,14 @@ class CommonTest(seq_tests.CommonTest):
 
         self.assertRaises(TypeError, a.__setitem__)
 
+    def test_slice_assign_iterator(self):
+        x = self.type2test(range(5))
+        x[0:3] = reversed(range(3))
+        self.assertEqual(x, self.type2test([2, 1, 0, 3, 4]))
+
+        x[:] = reversed(range(3))
+        self.assertEqual(x, self.type2test([2, 1, 0]))
+
     def test_delslice(self):
         a = self.type2test([0, 1])
         del a[1:2]
@@ -273,6 +285,71 @@ class CommonTest(seq_tests.CommonTest):
         a.extend(CustomIter())
         self.assertEqual(a, [1,2,3,4])
 
+    def test_extend_types(self):
+        # Test the different code paths of _list_extend_impl()
+        asequence = (1, 2, 3, 'x', 'y', 'z', object())
+        adict_items = [('a', 1), ('b', 2), ('c', 3),
+                       ('d', 4), ('e', 5), ('f', 6)]
+        adict_keys = [item[0] for item in adict_items]
+        adict_values = [item[1] for item in adict_items]
+        adict = dict(adict_items)
+        afrozendict = frozendict(adict_items)
+        aset = set(asequence)
+        aset_list = list(aset)
+        afrozenset = frozenset(asequence)
+        afrozenset_list = list(afrozenset)
+
+        class Iterator:
+            def __init__(self, seq):
+                self.pos = 0
+                self.seq = seq
+
+            def __iter__(self):
+                return self
+
+            def __next__(self):
+                try:
+                    item = self.seq[self.pos]
+                except IndexError:
+                    raise StopIteration
+                self.pos += 1
+                return item
+
+        aiterator_list = list(asequence)
+        aiterator = Iterator(tuple(aiterator_list))
+
+        a = self.type2test(asequence)
+        a.extend(a)
+        self.assertEqual(a, list(asequence) * 2)
+
+        for iterable, expected in (
+            # list
+            (list(asequence), list(asequence)),
+            # tuple
+            (tuple(asequence), list(asequence)),
+            # set
+            (aset, aset_list),
+            # frozenset
+            (afrozenset, afrozenset_list),
+            # dict, frozendict
+            (adict, adict_keys),
+            (afrozendict, adict_keys),
+            # dict keys
+            (adict.keys(), adict_keys),
+            (afrozendict.keys(), adict_keys),
+            # dict values
+            (adict.values(), adict_values),
+            (afrozendict.values(), adict_values),
+            # dict items
+            (adict.items(), adict_items),
+            (afrozendict.items(), adict_items),
+            # generic iterator
+            (aiterator, aiterator_list),
+            ("abcdef", list("abcdef")),
+        ):
+            a = self.type2test()
+            a.extend(iterable)
+            self.assertEqual(a, expected)
 
     def test_insert(self):
         a = self.type2test([0, 1, 2])
@@ -550,7 +627,7 @@ class CommonTest(seq_tests.CommonTest):
         class F(object):
             def __iter__(self):
                 raise KeyboardInterrupt
-        self.assertRaises(KeyboardInterrupt, list, F())
+        self.assertRaises(KeyboardInterrupt, self.type2test, F())
 
     def test_exhausted_iterator(self):
         a = self.type2test([1, 2, 3])
@@ -562,3 +639,8 @@ class CommonTest(seq_tests.CommonTest):
         self.assertEqual(list(exhit), [])
         self.assertEqual(list(empit), [9])
         self.assertEqual(a, self.type2test([1, 2, 3, 9]))
+
+        # gh-115733: Crash when iterating over exhausted iterator
+        exhit = iter(self.type2test([1, 2, 3]))
+        for _ in exhit:
+            next(exhit, 1)

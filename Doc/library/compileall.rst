@@ -1,5 +1,5 @@
-:mod:`compileall` --- Byte-compile Python libraries
-===================================================
+:mod:`!compileall` --- Byte-compile Python libraries
+====================================================
 
 .. module:: compileall
    :synopsis: Tools for byte-compiling all Python source files in a directory tree.
@@ -40,7 +40,7 @@ compile Python sources.
 
 .. option:: -f
 
-   Force rebuild even if timestamps are up-to-date.
+   Force rebuild even if byte-code files are up to date.
 
 .. option:: -q
 
@@ -56,11 +56,18 @@ compile Python sources.
    executed.
 
 .. option:: -s strip_prefix
+
+   Remove the given prefix from paths recorded in the ``.pyc`` files.
+   Paths are made relative to the prefix.
+
+   This option can be used with ``-p`` but not with ``-d``.
+
 .. option:: -p prepend_prefix
 
-   Remove (``-s``) or append (``-p``) the given prefix of paths
-   recorded in the ``.pyc`` files.
-   Cannot be combined with ``-d``.
+   Prepend the given prefix to paths recorded in the ``.pyc`` files.
+   Use ``-p /`` to make the paths absolute.
+
+   This option can be used with ``-s`` but not with ``-d``.
 
 .. option:: -x regex
 
@@ -90,7 +97,7 @@ compile Python sources.
 .. option:: -j N
 
    Use *N* workers to compile the files within the given directory.
-   If ``0`` is used, then the result of :func:`os.process_cpu_count()`
+   If ``0`` is used, then the result of :func:`os.process_cpu_count`
    will be used.
 
 .. option:: --invalidation-mode [timestamp|checked-hash|unchecked-hash]
@@ -105,6 +112,10 @@ compile Python sources.
    The default is ``timestamp`` if the :envvar:`SOURCE_DATE_EPOCH` environment
    variable is not set, and ``checked-hash`` if the ``SOURCE_DATE_EPOCH``
    environment variable is set.
+
+   An existing byte-code file that is up to date is not recompiled even if
+   it was generated with a different invalidation mode. Use :option:`-f` to
+   regenerate it with the requested mode.
 
 .. option:: -o level
 
@@ -138,6 +149,10 @@ compile Python sources.
    :py:func:`sys.getrecursionlimit()`.
    Added the possibility to specify the ``-o`` option multiple times.
 
+.. versionchanged:: 3.16
+   Up-to-date hash-based byte-code files are no longer recompiled, and
+   timestamp-based files are now also checked against the source size.
+
 
 There is no command-line option to control the optimization level used by the
 :func:`compile` function, because the Python interpreter itself already
@@ -166,8 +181,8 @@ Public functions
    cases where the source file does not exist at the time the byte-code file is
    executed.
 
-   If *force* is true, modules are re-compiled even if the timestamps are up to
-   date.
+   If *force* is true, modules are re-compiled even if the byte-code files are
+   up to date.
 
    If *rx* is given, its ``search`` method is called on the complete path to each
    file considered for compilation, and if it returns a true value, the file
@@ -198,6 +213,8 @@ Public functions
    *invalidation_mode* should be a member of the
    :class:`py_compile.PycInvalidationMode` enum and controls how the generated
    pycs are invalidated at runtime.
+   An existing byte-code file that is up to date is not recompiled even if it uses
+   a different invalidation mode; pass *force* to regenerate it.
 
    The *stripdir*, *prependdir* and *limit_sl_dest* arguments correspond to
    the ``-s``, ``-p`` and ``-e`` options described above.
@@ -226,7 +243,7 @@ Public functions
       The *invalidation_mode* parameter was added.
 
    .. versionchanged:: 3.7.2
-      The *invalidation_mode* parameter's default value is updated to None.
+      The *invalidation_mode* parameter's default value is updated to ``None``.
 
    .. versionchanged:: 3.8
       Setting *workers* to 0 now chooses the optimal number of cores.
@@ -234,6 +251,10 @@ Public functions
    .. versionchanged:: 3.9
       Added *stripdir*, *prependdir*, *limit_sl_dest* and *hardlink_dupes* arguments.
       Default value of *maxlevels* was changed from ``10`` to ``sys.getrecursionlimit()``
+
+   .. versionchanged:: 3.16
+      Up-to-date hash-based byte-code files are no longer recompiled, and
+      timestamp-based files are now also checked against the source size.
 
 .. function:: compile_file(fullname, ddir=None, force=False, rx=None, quiet=0, legacy=False, optimize=-1, invalidation_mode=None, *, stripdir=None, prependdir=None, limit_sl_dest=None, hardlink_dupes=False)
 
@@ -268,6 +289,8 @@ Public functions
    *invalidation_mode* should be a member of the
    :class:`py_compile.PycInvalidationMode` enum and controls how the generated
    pycs are invalidated at runtime.
+   An existing byte-code file that is up to date is not recompiled even if it uses
+   a different invalidation mode; pass *force* to regenerate it.
 
    The *stripdir*, *prependdir* and *limit_sl_dest* arguments correspond to
    the ``-s``, ``-p`` and ``-e`` options described above.
@@ -289,10 +312,14 @@ Public functions
       The *invalidation_mode* parameter was added.
 
    .. versionchanged:: 3.7.2
-      The *invalidation_mode* parameter's default value is updated to None.
+      The *invalidation_mode* parameter's default value is updated to ``None``.
 
    .. versionchanged:: 3.9
       Added *stripdir*, *prependdir*, *limit_sl_dest* and *hardlink_dupes* arguments.
+
+   .. versionchanged:: 3.16
+      Up-to-date hash-based byte-code files are no longer recompiled, and
+      timestamp-based files are now also checked against the source size.
 
 .. function:: compile_path(skip_curdir=True, maxlevels=0, force=False, quiet=0, legacy=False, optimize=-1, invalidation_mode=None)
 
@@ -318,7 +345,7 @@ Public functions
       The *invalidation_mode* parameter was added.
 
    .. versionchanged:: 3.7.2
-      The *invalidation_mode* parameter's default value is updated to None.
+      The *invalidation_mode* parameter's default value is updated to ``None``.
 
 To force a recompile of all the :file:`.py` files in the :file:`Lib/`
 subdirectory and all its subdirectories::

@@ -1,10 +1,8 @@
 .. _argparse-tutorial:
 
 *****************
-Argparse Tutorial
+Argparse tutorial
 *****************
-
-:author: Tshepang Mbambo
 
 .. currentmodule:: argparse
 
@@ -13,11 +11,16 @@ recommended command-line parsing module in the Python standard library.
 
 .. note::
 
-   There are two other modules that fulfill the same task, namely
-   :mod:`getopt` (an equivalent for ``getopt()`` from the C
-   language) and the deprecated :mod:`optparse`.
-   Note also that :mod:`argparse` is based on :mod:`optparse`,
-   and therefore very similar in terms of usage.
+   The standard library includes two other libraries directly related
+   to command-line parameter processing: the lower level :mod:`optparse`
+   module (which may require more code to configure for a given application,
+   but also allows an application to request behaviors that ``argparse``
+   doesn't support), and the very low level :mod:`getopt` (which specifically
+   serves as an equivalent to the :c:func:`!getopt` family of functions
+   available to C programmers).
+   While neither of those modules is covered directly in this guide, many of
+   the core concepts in ``argparse`` first originated in ``optparse``, so
+   some aspects of this tutorial will also be relevant to ``optparse`` users.
 
 
 Concepts
@@ -74,10 +77,11 @@ The basics
 Let us start with a very simple example which does (almost) nothing::
 
    import argparse
+
    parser = argparse.ArgumentParser()
    parser.parse_args()
 
-Following is a result of running the code:
+Here is the result of running the code:
 
 .. code-block:: shell-session
 
@@ -108,15 +112,17 @@ Here is what is happening:
   also for free.
 
 
-Introducing Positional arguments
+Introducing positional arguments
 ================================
 
 An example::
 
    import argparse
+
    parser = argparse.ArgumentParser()
    parser.add_argument("echo")
    args = parser.parse_args()
+
    print(args.echo)
 
 And running the code:
@@ -159,9 +165,11 @@ positional argument, but we don't know what it does, other than by guessing or
 by reading the source code. So, let's make it a bit more useful::
 
    import argparse
+
    parser = argparse.ArgumentParser()
    parser.add_argument("echo", help="echo the string you use here")
    args = parser.parse_args()
+
    print(args.echo)
 
 And we get:
@@ -180,19 +188,22 @@ And we get:
 Now, how about doing something even more useful::
 
    import argparse
+
    parser = argparse.ArgumentParser()
    parser.add_argument("square", help="display a square of a given number")
    args = parser.parse_args()
+
    print(args.square**2)
 
-Following is a result of running the code:
+Here is the result of running the code:
 
 .. code-block:: shell-session
 
    $ python prog.py 4
    Traceback (most recent call last):
-     File "prog.py", line 5, in <module>
+     File "prog.py", line 7, in <module>
        print(args.square**2)
+             ~~~~~~~~~~~^^~
    TypeError: unsupported operand type(s) for ** or pow(): 'str' and 'int'
 
 That didn't go so well. That's because :mod:`argparse` treats the options we
@@ -200,13 +211,15 @@ give it as strings, unless we tell it otherwise. So, let's tell
 :mod:`argparse` to treat that input as an integer::
 
    import argparse
+
    parser = argparse.ArgumentParser()
    parser.add_argument("square", help="display a square of a given number",
                        type=int)
    args = parser.parse_args()
+
    print(args.square**2)
 
-Following is a result of running the code:
+Here is the result of running the code:
 
 .. code-block:: shell-session
 
@@ -220,16 +233,18 @@ That went well. The program now even helpfully quits on bad illegal input
 before proceeding.
 
 
-Introducing Optional arguments
+Introducing optional arguments
 ==============================
 
 So far we have been playing with positional arguments. Let us
 have a look on how to add optional ones::
 
    import argparse
+
    parser = argparse.ArgumentParser()
    parser.add_argument("--verbosity", help="increase output verbosity")
    args = parser.parse_args()
+
    if args.verbosity:
        print("verbosity turned on")
 
@@ -272,10 +287,12 @@ our simple program, only two values are actually useful, ``True`` or ``False``.
 Let's modify the code accordingly::
 
    import argparse
+
    parser = argparse.ArgumentParser()
    parser.add_argument("--verbose", help="increase output verbosity",
                        action="store_true")
    args = parser.parse_args()
+
    if args.verbose:
        print("verbosity turned on")
 
@@ -313,15 +330,17 @@ Here is what is happening:
 Short options
 -------------
 
-If you are familiar with command line usage,
+If you are familiar with command-line usage,
 you will notice that I haven't yet touched on the topic of short
 versions of the options. It's quite simple::
 
    import argparse
+
    parser = argparse.ArgumentParser()
    parser.add_argument("-v", "--verbose", help="increase output verbosity",
                        action="store_true")
    args = parser.parse_args()
+
    if args.verbose:
        print("verbosity turned on")
 
@@ -341,18 +360,20 @@ And here goes:
 Note that the new ability is also reflected in the help text.
 
 
-Combining Positional and Optional arguments
+Combining positional and optional arguments
 ===========================================
 
 Our program keeps growing in complexity::
 
    import argparse
+
    parser = argparse.ArgumentParser()
    parser.add_argument("square", type=int,
                        help="display a square of a given number")
    parser.add_argument("-v", "--verbose", action="store_true",
                        help="increase output verbosity")
    args = parser.parse_args()
+
    answer = args.square**2
    if args.verbose:
        print(f"the square of {args.square} equals {answer}")
@@ -377,16 +398,18 @@ And now the output:
 
 * Note that the order does not matter.
 
-How about we give this program of ours back the ability to have
-multiple verbosity values, and actually get to use them::
+How about we let our program accept multiple verbosity levels again,
+and actually make use of them::
 
    import argparse
+
    parser = argparse.ArgumentParser()
    parser.add_argument("square", type=int,
                        help="display a square of a given number")
    parser.add_argument("-v", "--verbosity", type=int,
                        help="increase output verbosity")
    args = parser.parse_args()
+
    answer = args.square**2
    if args.verbosity == 2:
        print(f"the square of {args.square} equals {answer}")
@@ -415,12 +438,14 @@ These all look good except the last one, which exposes a bug in our program.
 Let's fix it by restricting the values the ``--verbosity`` option can accept::
 
    import argparse
+
    parser = argparse.ArgumentParser()
    parser.add_argument("square", type=int,
                        help="display a square of a given number")
    parser.add_argument("-v", "--verbosity", type=int, choices=[0, 1, 2],
                        help="increase output verbosity")
    args = parser.parse_args()
+
    answer = args.square**2
    if args.verbosity == 2:
        print(f"the square of {args.square} equals {answer}")
@@ -444,7 +469,7 @@ And the output:
 
    options:
      -h, --help            show this help message and exit
-     -v {0,1,2}, --verbosity {0,1,2}
+     -v, --verbosity {0,1,2}
                            increase output verbosity
 
 Note that the change also reflects both in the error message as well as the
@@ -455,12 +480,14 @@ common. It also matches the way the CPython executable handles its own
 verbosity argument (check the output of ``python --help``)::
 
    import argparse
+
    parser = argparse.ArgumentParser()
    parser.add_argument("square", type=int,
                        help="display the square of a given number")
    parser.add_argument("-v", "--verbosity", action="count",
                        help="increase output verbosity")
    args = parser.parse_args()
+
    answer = args.square**2
    if args.verbosity == 2:
        print(f"the square of {args.square} equals {answer}")
@@ -514,7 +541,7 @@ to count the number of occurrences of specific options.
 
 * Sadly, our help output isn't very informative on the new ability our script
   has acquired, but that can always be fixed by improving the documentation for
-  our script (e.g. via the ``help`` keyword argument).
+  our script (for example, via the ``help`` keyword argument).
 
 * That last output exposes a bug in our program.
 
@@ -522,12 +549,14 @@ to count the number of occurrences of specific options.
 Let's fix::
 
    import argparse
+
    parser = argparse.ArgumentParser()
    parser.add_argument("square", type=int,
                        help="display a square of a given number")
    parser.add_argument("-v", "--verbosity", action="count",
                        help="increase output verbosity")
    args = parser.parse_args()
+
    answer = args.square**2
 
    # bugfix: replace == with >=
@@ -548,8 +577,9 @@ And this is what it gives:
    the square of 4 equals 16
    $ python prog.py 4
    Traceback (most recent call last):
-     File "prog.py", line 11, in <module>
+     File "prog.py", line 13, in <module>
        if args.verbosity >= 2:
+          ^^^^^^^^^^^^^^^^^^^
    TypeError: '>=' not supported between instances of 'NoneType' and 'int'
 
 
@@ -561,12 +591,14 @@ And this is what it gives:
 Let's fix that bug::
 
    import argparse
+
    parser = argparse.ArgumentParser()
    parser.add_argument("square", type=int,
                        help="display a square of a given number")
    parser.add_argument("-v", "--verbosity", action="count", default=0,
                        help="increase output verbosity")
    args = parser.parse_args()
+
    answer = args.square**2
    if args.verbosity >= 2:
        print(f"the square of {args.square} equals {answer}")
@@ -602,11 +634,13 @@ What if we wanted to expand our tiny program to perform other powers,
 not just squares::
 
    import argparse
+
    parser = argparse.ArgumentParser()
    parser.add_argument("x", type=int, help="the base")
    parser.add_argument("y", type=int, help="the exponent")
    parser.add_argument("-v", "--verbosity", action="count", default=0)
    args = parser.parse_args()
+
    answer = args.x**args.y
    if args.verbosity >= 2:
        print(f"{args.x} to the power {args.y} equals {answer}")
@@ -641,11 +675,13 @@ that gets displayed. The following example instead uses verbosity level
 to display *more* text instead::
 
    import argparse
+
    parser = argparse.ArgumentParser()
    parser.add_argument("x", type=int, help="the base")
    parser.add_argument("y", type=int, help="the exponent")
    parser.add_argument("-v", "--verbosity", action="count", default=0)
    args = parser.parse_args()
+
    answer = args.x**args.y
    if args.verbosity >= 2:
        print(f"Running '{__file__}'")
@@ -715,8 +751,8 @@ which will be the opposite of the ``--verbose`` one::
    parser.add_argument("x", type=int, help="the base")
    parser.add_argument("y", type=int, help="the exponent")
    args = parser.parse_args()
-   answer = args.x**args.y
 
+   answer = args.x**args.y
    if args.quiet:
        print(answer)
    elif args.verbose:
@@ -725,7 +761,7 @@ which will be the opposite of the ``--verbose`` one::
        print(f"{args.x}^{args.y} == {answer}")
 
 Our program is now simpler, and we've lost some functionality for the sake of
-demonstration. Anyways, here's the output:
+demonstration. Anyway, here's the output:
 
 .. code-block:: shell-session
 
@@ -743,8 +779,11 @@ demonstration. Anyways, here's the output:
    prog.py: error: argument -q/--quiet: not allowed with argument -v/--verbose
 
 That should be easy to follow. I've added that last output so you can see the
-sort of flexibility you get, i.e. mixing long form options with short form
+sort of flexibility you get when mixing long-form options with short-form
 ones.
+
+Adding help text
+================
 
 Before we conclude, you probably want to tell your users the main purpose of
 your program, just in case they don't know::
@@ -758,8 +797,8 @@ your program, just in case they don't know::
    parser.add_argument("x", type=int, help="the base")
    parser.add_argument("y", type=int, help="the exponent")
    args = parser.parse_args()
-   answer = args.x**args.y
 
+   answer = args.x**args.y
    if args.quiet:
        print(answer)
    elif args.verbose:
@@ -794,9 +833,9 @@ How to translate the argparse output
 The output of the :mod:`argparse` module such as its help text and error
 messages are all made translatable using the :mod:`gettext` module. This
 allows applications to easily localize messages produced by
-:mod:`argparse`. See also :ref:`i18n-howto`.
+:mod:`!argparse`. See also :ref:`i18n-howto`.
 
-For instance, in this :mod:`argparse` output:
+For instance, in this :mod:`!argparse` output:
 
 .. code-block:: shell-session
 
@@ -821,25 +860,72 @@ In order to translate these strings, they must first be extracted
 into a ``.po`` file. For example, using `Babel <https://babel.pocoo.org/>`__,
 run this command:
 
-.. code-block:: shell-session
+.. parsed-literal::
 
-  $ pybabel extract -o messages.po /usr/lib/python3.12/argparse.py
+  pybabel extract -o messages.po /usr/lib/python\ |version|/argparse.py
 
-This command will extract all translatable strings from the :mod:`argparse`
+This command will extract all translatable strings from the :mod:`!argparse`
 module and output them into a file named ``messages.po``. This command assumes
 that your Python installation is in ``/usr/lib``.
 
-You can find out the location of the :mod:`argparse` module on your system
+You can find out the location of the :mod:`!argparse` module on your system
 using this script::
 
    import argparse
    print(argparse.__file__)
 
 Once the messages in the ``.po`` file are translated and the translations are
-installed using :mod:`gettext`, :mod:`argparse` will be able to display the
+installed using :mod:`!gettext`, :mod:`!argparse` will be able to display the
 translated messages.
 
-To translate your own strings in the :mod:`argparse` output, use :mod:`gettext`.
+To translate your own strings in the :mod:`!argparse` output, use :mod:`gettext`.
+
+Custom type converters
+======================
+
+The :mod:`argparse` module allows you to specify custom type converters for
+your command-line arguments. This allows you to modify user input before it's
+stored in the :class:`argparse.Namespace`. This can be useful when you need to
+pre-process the input before it is used in your program.
+
+When using a custom type converter, you can use any callable that takes a
+single string argument (the argument value) and returns the converted value.
+However, if you need to handle more complex scenarios, you can use a custom
+action class with the *action* parameter instead.
+
+For example, let's say you want to handle arguments with different prefixes and
+process them accordingly::
+
+   import argparse
+
+   parser = argparse.ArgumentParser(prefix_chars='-+')
+
+   parser.add_argument('-a', metavar='<value>', action='append',
+                       type=lambda x: ('-', x))
+   parser.add_argument('+a', metavar='<value>', action='append',
+                       type=lambda x: ('+', x))
+   args = parser.parse_args()
+
+   print(args)
+
+Output:
+
+.. code-block:: shell-session
+
+   $ python prog.py -a value1 +a value2
+   Namespace(a=[('-', 'value1'), ('+', 'value2')])
+
+In this example, we:
+
+* Created a parser with custom prefix characters using the ``prefix_chars``
+  parameter.
+
+* Defined two arguments, ``-a`` and ``+a``, which used the ``type`` parameter to
+  create custom type converters to store the value in a tuple with the prefix.
+
+Without the custom type converters, the arguments would have treated the ``-a``
+and ``+a`` as the same argument, which would have been undesirable. By using custom
+type converters, we were able to differentiate between the two arguments.
 
 Conclusion
 ==========

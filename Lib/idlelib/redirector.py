@@ -48,7 +48,7 @@ class WidgetRedirector:
 
     def __repr__(self):
         w = self.widget
-        return f"{self.__class__.__name__,}({w.__class__.__name__}<{w._w}>)"
+        return f"{self.__class__.__name__}({w.__class__.__name__}<{w._w}>)"
 
     def close(self):
         "Unregister operations and revert redirection created by .__init__."
@@ -106,6 +106,7 @@ class WidgetRedirector:
         to *args to accomplish that.  For an example, see colorizer.py.
 
         '''
+        operation = str(operation)  # can be a Tcl_Obj
         m = self._operations.get(operation)
         try:
             if m:
@@ -142,7 +143,7 @@ class OriginalCommand:
         self.orig_and_operation = (redir.orig, operation)
 
     def __repr__(self):
-        return f"{self.__class__.__name__,}({self.redir!r}, {self.operation!r})"
+        return f"{self.__class__.__name__}({self.redir!r}, {self.operation!r})"
 
     def __call__(self, *args):
         return self.tk_call(self.orig_and_operation + args)
@@ -163,6 +164,7 @@ def _widget_redirector(parent):  # htest #
         print("insert", args)
         original_insert(*args)
     original_insert = redir.register("insert", my_insert)
+
 
 if __name__ == "__main__":
     from unittest import main
