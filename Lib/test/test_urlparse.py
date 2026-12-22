@@ -957,6 +957,21 @@ class UrlParseTestCase(unittest.TestCase):
             self.assertEqual(p.scheme, "http")
             self.assertEqual(p.geturl(), "http://www.python.org/javascript:alert('msg')/?query=something#fragment")
 
+    def test_urlsplit_null_in_netloc(self):
+        urls = [
+            "http://exam\x00ple.com/",      # middle of host
+            "http://example.com\x00/",      # end of host
+            "http://us\x00er@example.com/", # userinfo
+            b"http://exam\x00ple.com/",     # above cases as bytes
+            b"http://example.com\x00/",
+            b"http://us\x00er@example.com/"
+        ]
+        for url in urls:
+            for func in (urllib.parse.urlsplit, urllib.parse.urlparse):
+                with self.subTest(url=url, func=func.__name__):
+                    with self.assertRaises(ValueError):
+                        func(url)
+
     def test_urlsplit_strip_url(self):
         noise = bytes(range(0, 0x20 + 1))
         base_url = "http://User:Pass@www.python.org:080/doc/?query=yes#frag"

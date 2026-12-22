@@ -539,6 +539,8 @@ def _checknetloc_nfkc(netloc):
 def _checknetloc(netloc):
     if not netloc:
         return
+    if '\x00' in netloc:
+        raise ValueError(f"netloc {netloc!r} contains a null character")
     if not netloc.isascii():
         _checknetloc_nfkc(netloc)
 
