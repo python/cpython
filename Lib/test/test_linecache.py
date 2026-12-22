@@ -261,6 +261,21 @@ class LineCacheTests(unittest.TestCase):
         self.assertEqual(lines3, [])
         self.assertEqual(linecache.getlines(FILENAME), lines)
 
+    def test_loader_no_source_search_path(self):
+        # gh-76978: If the loader cannot provide the source (for example,
+        # for extension modules), search the relative filename in sys.path.
+        with os_helper.temp_dir() as tmpdir:
+            os.mkdir(os.path.join(tmpdir, 'pkg'))
+            with open(os.path.join(tmpdir, 'pkg', 'mod.pyx'), 'w') as f:
+                f.write('source line\n')
+            module_globals = {'__name__': 'pkg.mod',
+                              '__loader__': NoSourceLoader(),
+                              '__spec__': ModuleSpec('pkg.mod', NoSourceLoader())}
+            linecache.clearcache()
+            with import_helper.DirsOnSysPath(tmpdir):
+                self.assertEqual(linecache.getlines('pkg/mod.pyx', module_globals),
+                                 ['source line\n'])
+
     def test_loader(self):
         filename = 'scheme://path'
 
