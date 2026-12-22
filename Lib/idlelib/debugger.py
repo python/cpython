@@ -57,20 +57,22 @@ class Idb(bdb.Bdb):
         message = _frame2message(frame)
         self.gui.interaction(message, frame, exc_info)
 
+# Frames called from these modules belong to the debugged program.
+# The debugger does not stop in the code of other IDLE modules, for example
+# the ones which execute the user code or implement standard streams.
+_debugger_modules = {'idlelib.debugger', 'idlelib.debugger_r'}
+
 def _in_rpc_code(frame):
-    "Determine if debugger is within RPC code."
-    if frame.f_code.co_filename.count('rpc.py'):
-        return True  # Skip this frame.
-    else:
-        prev_frame = frame.f_back
-        if prev_frame is None:
+    "Determine if debugger is within IDLE internal code."
+    while True:
+        name = frame.f_globals.get('__name__', '')
+        if name in _debugger_modules:
             return False
-        prev_name = prev_frame.f_code.co_filename
-        if 'idlelib' in prev_name and 'debugger' in prev_name:
-            # catch both idlelib/debugger.py and idlelib/debugger_r.py
-            # on both Posix and Windows
+        if name.startswith('idlelib.'):
+            return True  # Skip this frame.
+        frame = frame.f_back
+        if frame is None:
             return False
-        return _in_rpc_code(prev_frame)
 
 def _frame2message(frame):
     """Return a message string for frame."""

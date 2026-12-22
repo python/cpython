@@ -25,9 +25,10 @@ TEST_CODE = dedent("""
 class MockFrame:
     "Minimal mock frame."
 
-    def __init__(self, code, lineno):
+    def __init__(self, code, lineno, globals=None):
         self.f_code = code
         self.f_lineno = lineno
+        self.f_globals = {} if globals is None else globals
 
 
 class IdbTest(unittest.TestCase):
@@ -70,14 +71,14 @@ class FunctionTest(unittest.TestCase):
 
     def test_functions(self):
         rpc_obj = compile(TEST_CODE,'rpc.py', mode='exec')
-        rpc_frame = MockFrame(rpc_obj, 2)
+        rpc_frame = MockFrame(rpc_obj, 2, {'__name__': 'idlelib.rpc'})
         rpc_frame.f_back = rpc_frame
         self.assertTrue(debugger._in_rpc_code(rpc_frame))
         self.assertEqual(debugger._frame2message(rpc_frame),
                          'rpc.py:2: <module>()')
 
         code_obj = compile(TEST_CODE, 'idlelib/debugger.py', mode='exec')
-        code_frame = MockFrame(code_obj, 1)
+        code_frame = MockFrame(code_obj, 1, {'__name__': 'idlelib.debugger'})
         code_frame.f_back = None
         self.assertFalse(debugger._in_rpc_code(code_frame))
         self.assertEqual(debugger._frame2message(code_frame),
@@ -86,7 +87,30 @@ class FunctionTest(unittest.TestCase):
         code_frame.f_back = code_frame
         self.assertFalse(debugger._in_rpc_code(code_frame))
         code_frame.f_back = rpc_frame
-        self.assertTrue(debugger._in_rpc_code(code_frame))
+        self.assertFalse(debugger._in_rpc_code(code_frame))
+
+    def test_in_rpc_code(self):
+        # gh-59540: Skip IDLE modules, but not user modules named rpc.
+        from idlelib import pyshell, rpc, run
+        debugger_frame = MockFrame(compile(TEST_CODE, 'debugger.py', 'exec'),
+                                   1, vars(debugger))
+        debugger_frame.f_back = None
+        for module in run, rpc, pyshell:
+            with self.subTest(module=module.__name__):
+                frame = MockFrame(compile(TEST_CODE, module.__file__, 'exec'),
+                                  1, vars(module))
+                frame.f_back = debugger_frame
+                self.assertTrue(debugger._in_rpc_code(frame))
+                # A user function called from IDLE's code.
+                user_frame = MockFrame(compile(TEST_CODE, 'user.py', 'exec'),
+                                       1, {})
+                user_frame.f_back = frame
+                self.assertTrue(debugger._in_rpc_code(user_frame))
+        # User modules named rpc.py are debugged.
+        frame = MockFrame(compile(TEST_CODE, 'rpc.py', 'exec'), 1,
+                          {'__name__': 'rpc'})
+        frame.f_back = debugger_frame
+        self.assertFalse(debugger._in_rpc_code(frame))
 
 
 class DebuggerTest(unittest.TestCase):

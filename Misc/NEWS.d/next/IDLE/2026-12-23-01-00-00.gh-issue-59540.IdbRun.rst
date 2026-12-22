@@ -1,0 +1,3 @@
+The IDLE debugger no longer steps into IDLE's internal code when stepping
+into :func:`print` or :func:`input`, and can now debug user files named
+:file:`rpc.py`.
