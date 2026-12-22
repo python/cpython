@@ -1721,10 +1721,15 @@ mmap_ass_subscript_impl(mmap_object *self, PyObject *item, PyObject *value)
         int result = 0;
         if (slicelen == 0) {
         }
-        else if (step == 1) {
+        else if (step == 1 || slicelen == 1) {
             if (safe_memmove(self->data + start, vbuf.buf, slicelen) < 0) {
                 result = -1;
             }
+        }
+        else if (PyBytes_CheckExact(value) || PyByteArray_CheckExact(value)) {
+            /* These own their storage. A subclass can override __buffer__. */
+            result = safe_copy_from_slice(self->data, vbuf.buf, start, step,
+                                          slicelen);
         }
         else {
             /* The source may overlap the destination, so copy it before

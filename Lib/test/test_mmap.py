@@ -821,6 +821,18 @@ class MmapTests(unittest.TestCase):
                         mm[target] = view[offset:offset + size]
                         self.assertEqual(mm[:], expected)
 
+    def test_extended_slice_buffer_alias(self):
+        with mmap.mmap(-1, 8) as mm:
+            class Alias(bytearray):
+                def __buffer__(self, flags):
+                    return memoryview(mm)[:4]
+
+            for src in (b'abcd', bytearray(b'abcd'), Alias(b'xxxx')):
+                with self.subTest(cls=type(src)):
+                    mm[:] = b'abcdefgh'
+                    mm[1::2] = src
+                    self.assertEqual(mm[:], b'aacbecgd')
+
     def test_write_returning_the_number_of_bytes_written(self):
         mm = mmap.mmap(-1, 16)
         self.assertEqual(mm.write(b""), 0)
