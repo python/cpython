@@ -2023,13 +2023,15 @@ class TNavigator:
     def circle(self, radius, extent = None, steps = None):
         """Draw a circle with the given radius.
 
-        The center is radius units left of the turtle; extent, an angle,
-        determines which part of the circle is drawn. If extent is not
-        given, draw the entire circle. If extent is not a full circle, one
-        endpoint of the arc is the current pen position. Draw the arc in
-        the counterclockwise direction if radius is positive, otherwise in
-        the clockwise direction. Finally, the turtle's heading is changed by
-        extent.
+        The center is radius units left of the turtle (right of it if
+        radius is negative); extent, an angle, determines which part of the
+        circle is drawn. If extent is not given, draw the entire circle. If
+        extent is not a full circle, one endpoint of the arc is the current
+        pen position. Draw the arc in the counterclockwise direction if
+        radius is positive, otherwise in the clockwise direction. A negative
+        extent reverses the direction, and the turtle moves backward along
+        the arc. Finally, the turtle turns left by extent if radius is
+        positive, or right by extent if radius is negative.
 
         As the circle is approximated by an inscribed regular polygon,
         steps determines the number of steps to use. If not given, it
