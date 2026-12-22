@@ -1,0 +1,2 @@
+In the GIL build, skip the legacy finalizer scan when no collection
+candidate has a :c:member:`~PyTypeObject.tp_del` slot.
