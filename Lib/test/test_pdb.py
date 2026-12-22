@@ -5111,6 +5111,35 @@ class PdbTestInline(PdbTestBase):
         )
         return stdout, stderr
 
+    @unittest.skipIf(sys.flags.safe_path,
+                     'PYTHONSAFEPATH changes default sys.path')
+    def test_sigint_after_program_finished(self):
+        # gh-129614: SIGINT is passed to the previous handler after
+        # the debugged program has finished.
+        filename = 'main.py'
+        with open(filename, 'w') as f:
+            # Pdb reads its commands from stdin with buffering, so pass
+            # them directly, and leave stdin for the interactive mode.
+            f.write('import pdb; pdb.Pdb().set_trace(commands=["continue"])\n')
+        self.addCleanup(os_helper.unlink, filename)
+        commands = textwrap.dedent("""
+            import signal; signal.raise_signal(signal.SIGINT)
+            print('still alive')
+        """)
+        with subprocess.Popen(
+                [sys.executable, '-i', filename],
+                stdout=subprocess.PIPE,
+                stdin=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                env={**os.environ, 'PYTHONIOENCODING': 'utf-8'}
+        ) as proc:
+            stdout, stderr = proc.communicate(commands.encode())
+        stdout = stdout.decode()
+        stderr = stderr.decode()
+        self.assertNotIn('Program interrupted', stdout)
+        self.assertIn('KeyboardInterrupt', stderr)
+        self.assertIn('still alive', stdout)
+
     def test_quit(self):
         script = """
             x = 1

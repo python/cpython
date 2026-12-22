@@ -1,0 +1,3 @@
+Pressing :kbd:`Ctrl-C` after the program debugged with :mod:`pdb` has
+finished, for example in the interactive mode after running a script, no
+longer starts the debugger, but is handled by the previous SIGINT handler.
