@@ -1,4 +1,5 @@
 import datetime
+import functools
 from email import utils
 import test.support
 import time
@@ -86,6 +87,18 @@ class DateTimeTests(unittest.TestCase):
             with self.subTest(dtstr=dtstr):
                 self.assertRaises(ValueError, utils.parsedate_to_datetime, dtstr)
 
+
+def skip_without_tzdata(func):
+    # Without the timezone database, run_with_tz() silently uses UTC.
+    # Apply it under run_with_tz() with a non-UTC timezone.
+    @functools.wraps(func)
+    def wrapper(self, *args, **kwargs):
+        if time.timezone == 0:
+            self.skipTest("Can't find the timezone database")
+        return func(self, *args, **kwargs)
+    return wrapper
+
+
 class LocaltimeTests(unittest.TestCase):
 
     def test_localtime_is_tz_aware_daylight_true(self):
@@ -113,6 +126,7 @@ class LocaltimeTests(unittest.TestCase):
         self.assertEqual(t1, t2)
 
     @test.support.run_with_tz('Europe/Minsk')
+    @skip_without_tzdata
     def test_localtime_daylight_true_dst_true(self):
         test.support.patch(self, time, 'daylight', True)
         t0 = datetime.datetime(2012, 3, 12, 1, 1)
@@ -121,6 +135,7 @@ class LocaltimeTests(unittest.TestCase):
         self.assertEqual(t1, t2)
 
     @test.support.run_with_tz('Europe/Minsk')
+    @skip_without_tzdata
     def test_localtime_daylight_false_dst_true(self):
         test.support.patch(self, time, 'daylight', False)
         t0 = datetime.datetime(2012, 3, 12, 1, 1)
@@ -172,12 +187,10 @@ class LocaltimeTests(unittest.TestCase):
         self.assertEqual(t1.tzname(), 'EET')
 
 
-# Issue #24836: The timezone files are out of date (pre 2011k)
-# on Mac OS X Snow Leopard.
-@test.support.requires_mac_ver(10, 7)
 class FormatDateTests(unittest.TestCase):
 
     @test.support.run_with_tz('Europe/Minsk')
+    @skip_without_tzdata
     def test_formatdate(self):
         timeval = time.mktime((2011, 12, 1, 18, 0, 0, 4, 335, 0))
         string = utils.formatdate(timeval, localtime=False, usegmt=False)
@@ -186,6 +199,7 @@ class FormatDateTests(unittest.TestCase):
         self.assertEqual(string, 'Thu, 01 Dec 2011 15:00:00 GMT')
 
     @test.support.run_with_tz('Europe/Minsk')
+    @skip_without_tzdata
     def test_formatdate_with_localtime(self):
         timeval = time.mktime((2011, 1, 1, 18, 0, 0, 6, 1, 0))
         string = utils.formatdate(timeval, localtime=True)
