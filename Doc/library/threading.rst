@@ -759,23 +759,15 @@ All methods are executed atomically.
 
    .. method:: acquire(blocking=True, timeout=-1)
 
-      Acquire a lock, blocking or non-blocking.
+      Acquire the lock.
 
-      When invoked with the *blocking* argument set to ``True`` (the default),
-      block until the lock is unlocked, then set it to locked and return ``True``.
+      * If *blocking* is ``True`` (the default), wait until the lock can be acquired.
+        A non-negative *timeout* limits the wait to that many seconds.
+        The default *timeout* of ``-1`` allows an unbounded wait.
+      * If *blocking* is ``False``, try to acquire the lock without waiting.
+        *timeout* must be ``-1`` in this mode.
 
-      When invoked with the *blocking* argument set to ``False``, do not block.
-      If a call with *blocking* set to ``True`` would block, return ``False``
-      immediately; otherwise, set the lock to locked and return ``True``.
-
-      When invoked with the *timeout* argument set to a positive
-      value, block for at most the number of seconds specified by *timeout*
-      and as long as the lock cannot be acquired.  A *timeout* argument of ``-1``
-      specifies an unbounded wait.  It is forbidden to specify a *timeout*
-      when *blocking* is ``False``.
-
-      The return value is ``True`` if the lock is acquired successfully,
-      ``False`` if not (for example if the *timeout* expired).
+      Return ``True`` if the lock was acquired, or ``False`` otherwise.
 
       .. versionchanged:: 3.2
          The *timeout* parameter is new.
@@ -856,43 +848,24 @@ call release as many times the lock has been acquired can lead to deadlock.
 
    .. method:: acquire(blocking=True, timeout=-1)
 
-      Acquire a lock, blocking or non-blocking.
+      Acquire the lock. If the current thread already owns it, increment the
+      recursion level and return ``True`` immediately in either mode.
+
+      * If *blocking* is ``True`` (the default), wait until the lock can be acquired.
+        A non-negative *timeout* limits the wait to that many seconds.
+        The default *timeout* of ``-1`` allows an unbounded wait.
+      * If *blocking* is ``False``, try to acquire the lock without waiting.
+        *timeout* must be ``-1`` in this mode.
+
+      Return ``True`` if the lock was acquired, or ``False`` otherwise.
+
+      Each successful acquisition requires a matching :meth:`~RLock.release` call.
 
       .. seealso::
 
          :ref:`Using RLock as a context manager <with-locks>`
             Recommended over manual :meth:`!acquire` and :meth:`release` calls
             whenever practical.
-
-
-      When invoked with the *blocking* argument set to ``True`` (the default):
-
-         * If no thread owns the lock, acquire the lock and return immediately.
-
-         * If another thread owns the lock, block until we are able to acquire
-           lock, or *timeout*, if set to a positive value.
-
-         * If the same thread owns the lock, acquire the lock again, and
-           return immediately. This is the difference between :class:`Lock` and
-           :class:`!RLock`; :class:`Lock` handles this case the same as the previous,
-           blocking until the lock can be acquired.
-
-      When invoked with the *blocking* argument set to ``False``:
-
-         * If no thread owns the lock, acquire the lock and return immediately.
-
-         * If another thread owns the lock, return immediately.
-
-         * If the same thread owns the lock, acquire the lock again and return
-           immediately.
-
-      In all cases, if the thread was able to acquire the lock, return ``True``.
-      If the thread was unable to acquire the lock (i.e. if not blocking or
-      the timeout was reached) return ``False``.
-
-      If called multiple times, failing to call :meth:`~RLock.release` as many times
-      may lead to deadlock. Consider using :class:`!RLock` as a context manager rather than
-      calling acquire/release directly.
 
       .. versionchanged:: 3.2
          The *timeout* parameter is new.
