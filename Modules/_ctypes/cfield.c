@@ -763,8 +763,10 @@ d_get(void *ptr, Py_ssize_t size)
 static void
 pack_float4(double x, char *ptr, int le)
 {
-    /* Don't trigger overflows in PyFloat_Pack4(), but avoid
-       losing a NaN's sign and payload. */
+    /* Convert to +inf/-inf on overflow. Avoid casting NaNs to float
+     * to preserve their sign and payload.
+     *
+     * gh-156865: ctypes does not raise OverflowError on overflow. */
     if (!isnan(x)) {
         x = (float)x;
     }
