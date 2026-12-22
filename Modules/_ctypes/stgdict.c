@@ -229,7 +229,7 @@ static uint16_t
 shift_unaligned_at(uint16_t mask, Py_ssize_t offset)
 {
     int n = (int)(offset & 15);
-    return (uint16_t)((mask >> n) | (mask << (16 - n)));
+    return (uint16_t)((mask >> n) | ((uint32_t)mask << (16 - n)));
 }
 
 /* Compute the unaligned_at mask (see StgInfo) of any ctypes type. */
