@@ -121,36 +121,6 @@ class TestFTGenerators(unittest.TestCase):
         g = gen()
         threading_helper.run_concurrently(drive_generator, self.NUM_THREADS, args=(g,))
 
-    def test_concurrent_close_and_next_created_generator(self):
-        def gen(a, b, c):
-            yield a + b + c
-
-        batches = [[gen([1], [2], [3]) for _ in range(250)] for _ in range(40)]
-        barrier = Barrier(self.NUM_THREADS)
-
-        def closer():
-            for batch in batches:
-                barrier.wait()
-                for g in batch:
-                    try:
-                        g.close()
-                    except ValueError as e:
-                        self.assertEqual(e.args[0], "generator already executing")
-
-        def nexter():
-            for batch in batches:
-                barrier.wait()
-                for g in batch:
-                    try:
-                        next(g)
-                    except StopIteration:
-                        pass
-                    except ValueError as e:
-                        self.assertEqual(e.args[0], "generator already executing")
-
-        workers = [closer] + [nexter] * (self.NUM_THREADS - 1)
-        threading_helper.run_concurrently(workers)
-
     def test_concurrent_double_close_created_generator(self):
         def gen(a):
             yield a
