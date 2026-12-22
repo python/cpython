@@ -268,9 +268,10 @@ class LineCacheTests(unittest.TestCase):
             os.mkdir(os.path.join(tmpdir, 'pkg'))
             with open(os.path.join(tmpdir, 'pkg', 'mod.pyx'), 'w') as f:
                 f.write('source line\n')
+            loader = NoSourceLoader()
             module_globals = {'__name__': 'pkg.mod',
-                              '__loader__': NoSourceLoader(),
-                              '__spec__': ModuleSpec('pkg.mod', NoSourceLoader())}
+                              '__loader__': loader,
+                              '__spec__': ModuleSpec('pkg.mod', loader)}
             linecache.clearcache()
             with import_helper.DirsOnSysPath(tmpdir):
                 self.assertEqual(linecache.getlines('pkg/mod.pyx', module_globals),
