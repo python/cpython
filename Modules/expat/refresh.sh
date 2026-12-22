@@ -87,6 +87,8 @@ Updated! next steps:
 - Verify all is okay:
     git diff
     git status
+- Add any new non-static symbols to pyexpatns.h and check with:
+    make smelly
 - Update the sbom file:
     Under the package "SPDXRef-PACKAGE-expat", update the "checksumValue",
     "downloadLocation", "referenceLocator", and "versionInfo" fields.

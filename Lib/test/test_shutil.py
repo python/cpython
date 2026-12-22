@@ -1942,7 +1942,10 @@ class TestArchives(BaseTest, unittest.TestCase):
 
         # now create another tarball using `tar`
         tarball2 = os.path.join(root_dir, 'archive2.tar')
-        tar_cmd = ['tar', '-cf', 'archive2.tar', base_dir]
+        # Write the archive to stdout: bsdtar on Windows can wrongly skip
+        # directories with "Can't add archive to itself" when writing to
+        # a regular file.
+        tar_cmd = ['tar', '-cf', '-', base_dir]
         if sys.platform == 'darwin':
             # macOS tar can include extended attributes,
             # ACLs and other mac specific metadata into the
@@ -1954,8 +1957,9 @@ class TestArchives(BaseTest, unittest.TestCase):
             import platform
             if int(platform.mac_ver()[0].split('.')[0]) >= 11:
                 tar_cmd.insert(1, '--no-mac-metadata')
-        subprocess.check_call(tar_cmd, cwd=root_dir,
-                              stdout=subprocess.DEVNULL)
+        data = subprocess.check_output(tar_cmd, cwd=root_dir)
+        with open(tarball2, 'wb') as f:
+            f.write(data)
 
         self.assertTrue(os.path.isfile(tarball2))
         # let's compare both tarballs

@@ -30,7 +30,8 @@ Running an asyncio Program
 
    This function runs the awaitable, taking care of managing the
    asyncio event loop, *finalizing asynchronous generators*, and
-   closing the executor.
+   closing the executor.  The tasks which are still running when the
+   awaitable completes are :ref:`cancelled <asyncio-cancellation>`.
 
    This function cannot be called when another asyncio event loop is
    running in the same thread.
@@ -155,7 +156,8 @@ Runner context manager
 
       Close the runner.
 
-      Finalize asynchronous generators, shutdown default executor, close the event loop
+      Cancel the tasks which are still running, finalize asynchronous generators,
+      shutdown default executor, close the event loop
       and release embedded :class:`contextvars.Context`.
 
    .. method:: get_loop()
@@ -170,6 +172,8 @@ Runner context manager
       Embedded *loop* and *context* are created at the :keyword:`with` body entering
       or the first call of :meth:`run` or :meth:`get_loop`.
 
+
+.. _asyncio-handling-keyboard-interruption:
 
 Handling Keyboard Interruption
 ==============================

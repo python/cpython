@@ -1,0 +1,2 @@
+Fix a race condition in ``_wmi`` (used by :mod:`platform`) that could allow
+a timed-out worker thread to signal a recycled handle.

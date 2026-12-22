@@ -3045,7 +3045,7 @@ class RawTurtle(TPen, TNavigator):
         if t12 is not None: m12 = t12
         if t21 is not None: m21 = t21
         if t22 is not None: m22 = t22
-        if t11 * t22 - t12 * t21 == 0:
+        if m11 * m22 - m12 * m21 == 0:
             raise TurtleGraphicsError("Bad shape transform matrix: must not be singular")
         self._shapetrafo = (m11, m12, m21, m22)
         alfa = math.atan2(-m21, m11) % math.tau
@@ -4057,7 +4057,10 @@ def _turtle_docrevise(docstr):
     if docstr is None:
         return None
     turtlename = _CFG["exampleturtle"]
-    newdocstr = docstr.replace("%s." % turtlename,"")
+    # Only the code of the examples refers to the example object.
+    newdocstr = re.sub(r'^\s*(?:>>>|\.\.\.).*',
+                       lambda m: m[0].replace("%s." % turtlename, ""),
+                       docstr, flags=re.MULTILINE)
     parexp = re.compile(r' \(.+ %s\):' % turtlename)
     newdocstr = parexp.sub(":", newdocstr)
     return newdocstr
@@ -4068,7 +4071,10 @@ def _screen_docrevise(docstr):
     if docstr is None:
         return None
     screenname = _CFG["examplescreen"]
-    newdocstr = docstr.replace("%s." % screenname,"")
+    # Only the code of the examples refers to the example object.
+    newdocstr = re.sub(r'^\s*(?:>>>|\.\.\.).*',
+                       lambda m: m[0].replace("%s." % screenname, ""),
+                       docstr, flags=re.MULTILINE)
     parexp = re.compile(r' \(.+ %s\):' % screenname)
     newdocstr = parexp.sub(":", newdocstr)
     return newdocstr

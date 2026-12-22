@@ -108,6 +108,16 @@ WIN32 is still required for the locale module.
 #undef Py_GIL_DISABLED
 #endif
 
+/* Instruction set targeted by the compiler. ARM64EC targets ARM64 even
+ * though it also defines _M_X64 for ABI compatibility. */
+#if defined(_M_ARM64) || defined(_M_ARM64EC)
+#  define _Py_M_ARM64 1
+#elif defined(_M_X64)
+#  define _Py_M_X64 1
+#elif defined(_M_IX86)
+#  define _Py_M_X86 1
+#endif
+
 /* Compiler specific defines */
 
 /* ------------------------------------------------------------------------*/
@@ -159,7 +169,16 @@ WIN32 is still required for the locale module.
  * other archs and clang-cl/ICC: 0
  */
 #ifdef MS_WIN64
-#if defined(_M_X64) || defined(_M_AMD64)
+#if defined(_M_ARM64EC)
+#if defined(__clang__)
+#define _Py_COMPILER _Py_CLANG_COMPILER("64 bit (ARM64EC)")
+#else
+#define _Py_COMPILER _Py_PASTE_VERSION("64 bit (ARM64EC)")
+#endif
+#define PY_SUPPORT_TIER 0
+#define PYD_PLATFORM_TAG "win_arm64ec"
+#define PYD_COMPATIBLE_PLATFORM_TAG "win_amd64"
+#elif defined(_M_X64) || defined(_M_AMD64)
 #if defined(__clang__)
 #define _Py_COMPILER _Py_CLANG_COMPILER("64 bit (AMD64)")
 #define PY_SUPPORT_TIER 0
@@ -328,25 +347,33 @@ Py_NO_ENABLE_SHARED to find out.  Also support MS_NO_COREDLL for b/w compat */
     && defined(_MSC_VER) && defined(Py_ENABLE_SHARED) \
     && !defined(Py_BUILD_CORE) && !defined(Py_BUILD_CORE_BUILTIN)
         /* not building the core - must be an ext */
-#       if defined(Py_GIL_DISABLED)
-#           if defined(Py_DEBUG)
-#               pragma comment(lib,"python316t_d.lib")
-#           elif defined(Py_LIMITED_API) || defined(Py_TARGET_ABI3T)
-#               pragma comment(lib,"python3t.lib")
-#           else
-#               pragma comment(lib,"python316t.lib")
-#           endif /* Py_DEBUG */
-#       else
-#           if defined(Py_DEBUG)
+#       if defined(Py_TARGET_ABI3T) \
+           || (defined(Py_GIL_DISABLED) && defined(Py_LIMITED_API))
+                /* free-threaded Stable ABI */
+#               if defined(Py_DEBUG)
+#                       pragma comment(lib,"python3t_d.lib")
+#               else
+#                       pragma comment(lib,"python3t.lib")
+#               endif /* Py_DEBUG */
+#       elif defined(Py_LIMITED_API)
+                /* Stable ABI */
+#               if defined(Py_DEBUG)
+#                       pragma comment(lib,"python3_d.lib")
+#               else
+#                       pragma comment(lib,"python3.lib")
+#               endif /* Py_DEBUG */
+#       elif defined(Py_GIL_DISABLED)
+                /* free-threaded version-specific ABI */
+#               if defined(Py_DEBUG)
+#                       pragma comment(lib,"python316t_d.lib")
+#               else
+#                       pragma comment(lib,"python316t.lib")
+#               endif /* Py_DEBUG */
+#       elif defined(Py_DEBUG)
 #               pragma comment(lib,"python316_d.lib")
-#           elif defined(Py_TARGET_ABI3T)
-#               pragma comment(lib,"python3t.lib")
-#           elif defined(Py_LIMITED_API)
-#               pragma comment(lib,"python3.lib")
-#           else
+#       else
 #               pragma comment(lib,"python316.lib")
-#           endif /* Py_DEBUG */
-#       endif /* Py_GIL_DISABLED */
+#       endif /* ABI selection */
 #endif
 
 #ifdef MS_WIN64
@@ -729,6 +756,9 @@ Py_NO_ENABLE_SHARED to find out.  Also support MS_NO_COREDLL for b/w compat */
 #define HAVE_SENDTO 1
 #define HAVE_SETSOCKOPT 1
 #define HAVE_SOCKET 1
+
+/* Define to 1 if you have a usable 'sqlite3_changes64' function. */
+#define _Py_SQLITE_HAVE_CHANGES64 1
 
 /* Define to 1 if you have the `dup' function. */
 #define HAVE_DUP 1

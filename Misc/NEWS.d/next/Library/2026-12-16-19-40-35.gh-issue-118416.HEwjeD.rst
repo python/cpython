@@ -1,0 +1,3 @@
+:mod:`xml.etree.ElementTree` no longer writes namespace-qualified attribute
+names without a prefix when the empty prefix is registered with
+:func:`~xml.etree.ElementTree.register_namespace`.

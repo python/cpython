@@ -422,12 +422,58 @@ builder_discard(PyObject *self_raw, PyObject *Py_UNUSED(args))
 }
 
 
+static PyObject*
+get_allocated_func(void)
+{
+    PyObject *modname = PyUnicode_FromString("_testcapi");
+    if (modname == NULL) {
+        return NULL;
+    }
+    PyObject *mod = PyImport_Import(modname);
+    Py_DECREF(modname);
+    if (mod == NULL) {
+        return NULL;
+    }
+
+    PyObject *attrname = PyUnicode_FromString("_list_get_allocated");
+    if (attrname == NULL) {
+        Py_DECREF(mod);
+        return NULL;
+    }
+    PyObject *result = PyObject_GetAttr(mod, attrname);
+    Py_DECREF(mod);
+    Py_DECREF(attrname);
+    return result;
+}
+
+
+static PyObject*
+builder_get_allocated(PyObject *self_raw, PyObject *Py_UNUSED(args))
+{
+    BuilderObject *self = BuilderObject_GET(self_raw);
+    if (builder_check(self) < 0) {
+        return NULL;
+    }
+
+    PyObject *get_allocated = get_allocated_func();
+    if (get_allocated == NULL) {
+        return NULL;
+    }
+
+    PyObject *list = (PyObject *)self->builder;
+    PyObject *res = PyObject_CallFunctionObjArgs(get_allocated, list, NULL);
+    Py_DECREF(get_allocated);
+    return res;
+}
+
+
 static PyMethodDef builder_methods[] = {
     {"append", builder_append, METH_O},
     {"append_steal", builder_append_steal, METH_O},
     {"extend", builder_extend, METH_O},
     {"extend_array", builder_extend_array, METH_O},
     {"extend_array_steal", builder_extend_array_steal, METH_O},
+    {"get_allocated", builder_get_allocated, METH_NOARGS},
     {"finish", builder_finish, METH_NOARGS},
     {"discard", builder_discard, METH_NOARGS},
     {NULL, NULL}  // sentinel
