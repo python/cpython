@@ -1340,7 +1340,7 @@ _asyncio_Future__asyncio_awaited_by_get_impl(FutureObj *self)
         return PyFrozenSet_New(self->fut_awaited_by);
     }
 
-    PySetBuilder *set = PySetBuilder_CreateFrozenSet(1);
+    PySetBuilder *set = PySetBuilder_CreateFrozen(1);
     if (set == NULL) {
         return NULL;
     }

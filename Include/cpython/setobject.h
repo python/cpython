@@ -75,8 +75,8 @@ static inline Py_ssize_t PySet_GET_SIZE(PyObject *so) {
 
 typedef struct PySetBuilder PySetBuilder;
 
-PyAPI_FUNC(PySetBuilder*) PySetBuilder_CreateSet(Py_ssize_t size);
-PyAPI_FUNC(PySetBuilder*) PySetBuilder_CreateFrozenSet(Py_ssize_t size);
+PyAPI_FUNC(PySetBuilder*) PySetBuilder_Create(Py_ssize_t size);
+PyAPI_FUNC(PySetBuilder*) PySetBuilder_CreateFrozen(Py_ssize_t size);
 PyAPI_FUNC(PyObject*) PySetBuilder_Finish(PySetBuilder *builder);
 PyAPI_FUNC(void) PySetBuilder_Discard(PySetBuilder *builder);
 PyAPI_FUNC(int) PySetBuilder_Add(

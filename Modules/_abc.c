@@ -692,7 +692,7 @@ static int
 compute_abstract_methods(PyObject *self)
 {
     int ret = -1;
-    PySetBuilder *abstracts = PySetBuilder_CreateFrozenSet(0);
+    PySetBuilder *abstracts = PySetBuilder_CreateFrozen(0);
     if (abstracts == NULL) {
         return -1;
     }

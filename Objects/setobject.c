@@ -3398,14 +3398,14 @@ setbuilder_create(PyTypeObject *type, Py_ssize_t size)
 
 
 PySetBuilder*
-PySetBuilder_CreateSet(Py_ssize_t size)
+PySetBuilder_Create(Py_ssize_t size)
 {
     return setbuilder_create(&PySet_Type, size);
 }
 
 
 PySetBuilder*
-PySetBuilder_CreateFrozenSet(Py_ssize_t size)
+PySetBuilder_CreateFrozen(Py_ssize_t size)
 {
     return setbuilder_create(&PyFrozenSet_Type, size);
 }

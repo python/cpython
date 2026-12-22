@@ -48,7 +48,7 @@ builder_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
 }
 
 
-// Test PySetBuilder_CreateFrozenSet()
+// Test PySetBuilder_Create() or PySetBuilder_CreateFrozen()
 static int
 builder_init(PyObject *self_raw, PyObject *args, PyObject *kwargs)
 {
@@ -80,10 +80,10 @@ builder_init(PyObject *self_raw, PyObject *args, PyObject *kwargs)
     PySetBuilder_Discard(self->builder);
 
     if (set_type) {
-        self->builder = PySetBuilder_CreateSet(size);
+        self->builder = PySetBuilder_Create(size);
     }
     else {
-        self->builder = PySetBuilder_CreateFrozenSet(size);
+        self->builder = PySetBuilder_CreateFrozen(size);
     }
     if (self->builder == NULL) {
         return -1;

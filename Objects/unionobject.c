@@ -146,7 +146,7 @@ unionbuilder_init(unionbuilder *ub, bool is_checked)
     if (ub->args == NULL) {
         return false;
     }
-    ub->hashable_args = PySetBuilder_CreateFrozenSet(0);
+    ub->hashable_args = PySetBuilder_CreateFrozen(0);
     if (ub->hashable_args == NULL) {
         Py_DECREF(ub->args);
         return false;

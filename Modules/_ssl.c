@@ -7020,7 +7020,7 @@ parseKeyUsage(PCCERT_CONTEXT pCertCtx, DWORD flags)
         }
         return PyErr_SetFromWindowsErr(error);
     }
-    PySetBuilder *retval = PySetBuilder_CreateFrozenSet(usage->cUsageIdentifier);
+    PySetBuilder *retval = PySetBuilder_CreateFrozen(usage->cUsageIdentifier);
     if (retval == NULL) {
         goto error;
     }
