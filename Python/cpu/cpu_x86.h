@@ -3,39 +3,53 @@
 
 #include "pycore_cpu.h"
 
-/* x86-64 detection uses CPUID/XGETBV directly and is OS-independent.
- * Only the CPUID/XGETBV primitives vary by compiler; doinit() below is shared.
- * TODO: Add other toolchains (e.g., Windows MSVC x64):
+/* On x86-64, CPUID and XGETBV report CPU features and OS-enabled register
+ * state without OS-specific APIs. Only cpuid() and xgetbv() vary by compiler;
+ * doinit() is shared.
+ * TODO: Add support for other compilers (e.g., MSVC):
  *
- * #elif defined(_MSC_VER) && defined(_M_X64) && !defined(_M_ARM64EC)
+ * #elif defined(_MSC_VER)
+ * #  include <intrin.h>
  * static void
  * cpuid(uint32_t eax_arg, uint32_t ecx_arg, uint32_t regs[4]) { ... }
  *
  * static uint32_t
  * xgetbv(void) { ... }
  */
-#if defined(__x86_64__)
+#if defined(__GNUC__) || defined(__clang__)
+#  include <cpuid.h>  // __cpuid_count()
 
-#include <cpuid.h>                // __cpuid_count()
-
-/* Execute CPUID with the given EAX and ECX inputs and store EAX..EDX. */
+/* Store CPUID results in EAX, EBX, ECX, EDX order. */
 static void
 cpuid(uint32_t eax_arg, uint32_t ecx_arg, uint32_t regs[4])
 {
     __cpuid_count(eax_arg, ecx_arg, regs[0], regs[1], regs[2], regs[3]);
 }
 
-/* Execute XGETBV with ECX = 0 and return EAX (low 32 bits of XCR0). */
+/* Read the low 32 bits of XCR0 without requiring -mxsave. */
 static uint32_t
 xgetbv(void)
 {
-    /* Inline assembly avoids requiring -mxsave for _xgetbv(). */
     uint32_t eax, edx;
     __asm__("xgetbv" : "=a" (eax), "=d" (edx) : "c" (0));
     return eax;
 }
+#else
+/* Report no CPU features on unsupported compilers. */
+static void
+cpuid(uint32_t eax_arg, uint32_t ecx_arg, uint32_t regs[4])
+{
+    (void)eax_arg;
+    (void)ecx_arg;
+    regs[0] = regs[1] = regs[2] = regs[3] = 0;
+}
 
-#endif
+static uint32_t
+xgetbv(void)
+{
+    return 0;
+}
+#endif  /* __GNUC__ || __clang__ */
 
 /* ECX bits returned for CPUID EAX=0x1 ECX=0x0 */
 #define CPUID_SSSE3     (1U << 9)
@@ -50,9 +64,9 @@ xgetbv(void)
 #define XCR0_YMM        (1U << 2)
 
 static bool
-is_set(uint32_t hwc, uint32_t value)
+is_set(uint32_t hwc, uint32_t mask)
 {
-    return (hwc & value) != 0;
+    return (hwc & mask) == mask;
 }
 
 static void
@@ -88,8 +102,7 @@ doinit(struct _Py_cpu_features *cpu)
         xcr0 = xgetbv();
     }
 
-    bool has_avx = is_set(xcr0, XCR0_XMM) &&
-                   is_set(xcr0, XCR0_YMM) &&
+    bool has_avx = is_set(xcr0, XCR0_XMM | XCR0_YMM) &&
                    is_set(ecx1, CPUID_AVX);
     x86->avx2 = has_avx && is_set(ebx7, CPUID_AVX2);
     x86->ssse3 = is_set(ecx1, CPUID_SSSE3);

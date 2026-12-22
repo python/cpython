@@ -6,9 +6,7 @@
 static void
 doinit(struct _Py_cpu_features *cpu)
 {
-    /* No architecture-specific detection backend: leave all feature flags as
-     * false so callers safely fall back to generic code.
-     */
+    /* No architecture-specific backend. Leave all feature flags false. */
     (void)cpu;
 }
 

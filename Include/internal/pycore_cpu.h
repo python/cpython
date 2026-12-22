@@ -47,10 +47,9 @@ extern "C" {
 #  define _Py_CPU_TARGET(attr)
 #endif
 
-/* Architecture-specific runtime feature structs.
- * Only optional features used by CPython internals are listed.
- * All fields default to false before initialization, on unsupported OSes,
- * or for non-matching architectures.
+/* Architecture-specific runtime CPU feature flags.
+ * All flags default to false and are set to true only if the
+ * corresponding features are usable at run time.
  */
 struct _Py_cpu_x86 {
     bool ssse3;
@@ -58,9 +57,6 @@ struct _Py_cpu_x86 {
 };
 
 struct _Py_cpu_aarch64 {
-    /* Currently unused by CPython internals; included to demonstrate
-     * AArch64 runtime feature detection.
-     */
     bool crc32;
 };
 
@@ -69,13 +65,12 @@ struct _Py_cpu_features {
     struct _Py_cpu_aarch64 aarch64;
 };
 
-/* Populated once during _PyRuntime_Initialize() and strictly read-only
- * afterwards. Before initialization, all fields are false, so callers
- * safely fall back to the generic code path.
+/* _Py_cpu_init() sets these flags during runtime initialization.
+ * Callers use them to check whether a CPU feature is available.
  */
 PyAPI_DATA(struct _Py_cpu_features) _Py_cpu;
 
-/* Called once when the runtime is first initialized. */
+/* Called once per runtime initialization. */
 extern void _Py_cpu_init(void);
 
 #ifdef __cplusplus
