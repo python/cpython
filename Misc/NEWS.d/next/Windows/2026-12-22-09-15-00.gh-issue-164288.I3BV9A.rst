@@ -1,0 +1,4 @@
+On Windows, speed up :class:`asyncio.ProactorEventLoop`'s
+:meth:`~asyncio.loop.add_reader` and :meth:`~asyncio.loop.add_writer`
+readiness polling: the poller is now implemented in C instead of Python,
+and completions are drained from the I/O completion port in batches.
