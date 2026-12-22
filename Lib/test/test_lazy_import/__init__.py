@@ -66,6 +66,18 @@ class BareDottedCollisionTests(unittest.TestCase):
                     assert "collision_pkg.sibling" not in sys.modules
                 """)
 
+    def test_shadowed_nonpackage_rejects_dotted_import(self):
+        self.check("""
+            import collision_pkg.child.missing
+            for _ in range(2):
+                try:
+                    collision_pkg.child
+                except ModuleNotFoundError as exc:
+                    assert exc.name == "collision_pkg.child.missing", exc
+                else:
+                    raise AssertionError("accepted a non-package as a parent")
+        """)
+
     def test_cached_bare_import_with_monitoring(self):
         self.check("""
             import marshal

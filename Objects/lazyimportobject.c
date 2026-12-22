@@ -13,6 +13,7 @@
 #include "pycore_pyerrors.h"
 #include "pycore_traceback.h"
 #include "pycore_tstate.h"
+#include "pycore_unicodeobject.h"
 
 typedef struct {
     PyObject_HEAD
@@ -23,6 +24,8 @@ typedef struct {
     // in lz_from, and the attribute to import from (PyUnicode) it in lz_attr.
     PyObject *lz_from;
     PyObject *lz_attr;
+    // A published proxy for an intermediate child retains the full import.
+    PyObject *lz_child_declaration;
     // Declaration location.
     PyCodeObject *lz_code;
     int lz_instr_offset;
@@ -70,6 +73,7 @@ _PyLazyImport_New(_PyInterpreterFrame *frame, PyObject *builtins,
     m->lz_builtins = Py_XNewRef(builtins);
     m->lz_from = Py_NewRef(name);
     m->lz_attr = Py_XNewRef(fromlist);
+    m->lz_child_declaration = NULL;
 
     m->lz_code = NULL;
     m->lz_instr_offset = -1;
@@ -156,6 +160,7 @@ lazy_import_traverse(PyObject *op, visitproc visit, void *arg)
     Py_VISIT(m->lz_builtins);
     Py_VISIT(m->lz_from);
     Py_VISIT(m->lz_attr);
+    Py_VISIT(m->lz_child_declaration);
     Py_VISIT(m->lz_code);
     return 0;
 }
@@ -167,6 +172,7 @@ lazy_import_clear(PyObject *op)
     Py_CLEAR(m->lz_builtins);
     Py_CLEAR(m->lz_from);
     Py_CLEAR(m->lz_attr);
+    Py_CLEAR(m->lz_child_declaration);
     Py_CLEAR(m->lz_code);
     return 0;
 }
@@ -290,9 +296,31 @@ lazy_import_replay_from(PyThreadState *tstate, PyObject *mod,
     if (from == NULL) {
         return NULL;
     }
-    PyObject *obj = _PyEval_ImportFrom(tstate, from, lz->lz_attr);
+    PyObject *obj = lazy_import_resolve_result(
+        tstate, _PyEval_ImportFrom(tstate, from, lz->lz_attr));
+    if (lz->lz_child_declaration != NULL && obj != NULL && PyModule_Check(obj)) {
+        int is_package = PyDict_Contains(_PyModule_GetDict(obj), &_Py_ID(__path__));
+        if (is_package <= 0) {
+            PyObject *value = NULL;
+            if (is_package == 0) {
+                // Let the importer report the error for the full dotted name.
+                PyObject *declaration = lz->lz_child_declaration;
+                value = _PyLazyImport_LoadChild(
+                    tstate, declaration, PyLazyImportObject_CAST(declaration)->lz_from);
+            }
+            if (value == NULL && PyModule_CheckExact(from)) {
+                // Importing the child may have replaced the proxy. Restore it
+                // on failure so the next access retries without undoing assignments.
+                PyObject *exc = _PyErr_GetRaisedException(tstate);
+                (void)_PyDict_ReplaceItemIf(_PyModule_GetDict(from), lz->lz_attr,
+                                           obj, (PyObject *)lz);
+                _PyErr_SetRaisedException(tstate, exc);
+            }
+            Py_SETREF(obj, value);
+        }
+    }
     Py_DECREF(from);
-    return lazy_import_resolve_result(tstate, obj);
+    return obj;
 }
 
 // Preserve the resolution error and attach the import's declaration location.
@@ -568,8 +596,8 @@ _PyImport_LoadLazyImportTstate(PyThreadState *tstate, PyObject *lazy_import)
 }
 
 // Build a child proxy as an aliased import, preserving its declaration.
-PyObject *
-_PyLazyImport_NewChild(PyObject *declaration, PyObject *name)
+static PyObject *
+lazy_import_new_child(PyObject *declaration, PyObject *name, bool published)
 {
     assert(PyLazyImport_CheckExact(declaration));
     PyLazyImportObject *source = PyLazyImportObject_CAST(declaration);
@@ -596,9 +624,19 @@ _PyLazyImport_NewChild(PyObject *declaration, PyObject *name)
         return NULL;
     }
     PyLazyImportObject *child = PyLazyImportObject_CAST(lz);
+    // An intermediate child must be a package to satisfy the declaration.
+    if (published && !_PyUnicode_Equal(source->lz_from, name)) {
+        child->lz_child_declaration = Py_NewRef(declaration);
+    }
     child->lz_code = (PyCodeObject *)Py_XNewRef(source->lz_code);
     child->lz_instr_offset = source->lz_instr_offset;
     return lz;
+}
+
+PyObject *
+_PyLazyImport_NewChild(PyObject *declaration, PyObject *name)
+{
+    return lazy_import_new_child(declaration, name, true);
 }
 
 // Resolve a pending child as an aliased import, preserving its declaration.
@@ -606,7 +644,7 @@ PyObject *
 _PyLazyImport_LoadChild(PyThreadState *tstate, PyObject *declaration,
                         PyObject *name)
 {
-    PyObject *lz = _PyLazyImport_NewChild(declaration, name);
+    PyObject *lz = lazy_import_new_child(declaration, name, false);
     if (lz == NULL) {
         return NULL;
     }
