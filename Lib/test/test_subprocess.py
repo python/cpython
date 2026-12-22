@@ -574,6 +574,27 @@ class ProcessTestCase(BaseTestCase):
         with p:
             self.assertEqual(p.stdout.read(), b"orange")
 
+    @unittest.skipIf(mswindows, "select() does not support pipes on Windows")
+    @support.subTests('name', ['stdout', 'stderr'])
+    def test_unbuffered_text_pipe_select(self, name):
+        # gh-85394: with bufsize=0, reading a line in text mode must not
+        # read ahead, so that select() reports the remaining data.
+        code = ('import sys; '
+                f'sys.{name}.write("apple\\npear\\n"); '
+                f'sys.{name}.flush(); '
+                'sys.stdin.readline()')
+        with subprocess.Popen([sys.executable, '-c', code],
+                              stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE,
+                              bufsize=0, text=True) as p:
+            f = getattr(p, name)
+            self.assertEqual(f.readline(), 'apple\n')
+            r, w, x = select.select([f], [], [], support.SHORT_TIMEOUT)
+            self.assertEqual(r, [f])
+            self.assertEqual(f.readline(), 'pear\n')
+            p.stdin.write('\n')
+
     def test_stdout_filedes(self):
         # stdout is set to open file descriptor
         tf = tempfile.TemporaryFile()
@@ -1019,6 +1040,35 @@ class ProcessTestCase(BaseTestCase):
         self.assertEqual(stdout, "banana")
         self.assertEqual(stderr.encode(), b"pineapple\npear\n")
 
+    def test_communicate_timeout_after_eof(self):
+        # gh-163970: The output read before the child closed its pipes
+        # is kept if the child does not exit in time.
+        with os_helper.temp_dir() as dirname:
+            sentinel = os.path.join(dirname, 'sentinel')
+            code = textwrap.dedent(f"""
+                import os, time
+                os.write(1, b'spam')
+                os.write(2, b'eggs')
+                os.close(1)
+                os.close(2)
+                open({sentinel!a}, 'wb').close()
+                time.sleep(3600)
+            """)
+            with subprocess.Popen([sys.executable, '-c', code],
+                                  stdout=subprocess.PIPE,
+                                  stderr=subprocess.PIPE) as p:
+                try:
+                    # Wait until the child has closed its pipes.
+                    for _ in support.sleeping_retry(support.SHORT_TIMEOUT):
+                        if os.path.exists(sentinel):
+                            break
+                    with self.assertRaises(subprocess.TimeoutExpired) as c:
+                        p.communicate(timeout=0.5)
+                finally:
+                    p.kill()
+        self.assertEqual(c.exception.stdout, b'spam')
+        self.assertEqual(c.exception.stderr, b'eggs')
+
     def test_communicate_timeout_large_output(self):
         # Test an expiring timeout while the child is outputting lots of data.
         p = subprocess.Popen([sys.executable, "-c",
@@ -1406,6 +1456,67 @@ class ProcessTestCase(BaseTestCase):
                                      errors=errors)
             stdout, stderr = popen.communicate(input='')
             self.assertEqual(stdout, '[{}]'.format(expected))
+
+    def test_communicate_decode_error_in_reader_thread(self):
+        # gh-158006: a decode error raised in a reader thread was lost and
+        # communicate() returned None for that stream.
+        code = r"import sys; sys.stdout.buffer.write(b'ok \xff\n')"
+        args = [sys.executable, '-c', code]
+        for kwargs in ({'stdout': subprocess.PIPE},
+                       {'stdout': subprocess.PIPE, 'timeout': 10},
+                       {'capture_output': True}):
+            with self.subTest(**kwargs):
+                with self.assertRaises(UnicodeDecodeError):
+                    subprocess.run(args, encoding='utf-8', **kwargs)
+
+    def test_communicate_decode_error_closes_pipe(self):
+        # gh-158006: the pipe has to be closed even when reading raises.
+        code = r"import sys; sys.stdout.buffer.write(b'ok \xff\n')"
+        args = [sys.executable, '-c', code]
+        cases = (
+            ({'stdout': subprocess.PIPE}, None),
+            ({'stdout': subprocess.PIPE}, 10),
+            ({'stdout': subprocess.PIPE, 'stderr': subprocess.PIPE}, None),
+        )
+        for kwargs, timeout in cases:
+            with self.subTest(**kwargs, timeout=timeout):
+                with subprocess.Popen(args, encoding='utf-8',
+                                      **kwargs) as popen:
+                    with self.assertRaises(UnicodeDecodeError):
+                        popen.communicate(timeout=timeout)
+                    self.assertTrue(popen.stdout.closed)
+                    if popen.stderr:
+                        self.assertTrue(popen.stderr.closed)
+
+    def test_communicate_decode_error_in_stderr_reader_thread(self):
+        # gh-158006: errors from the stderr reader thread must be re-raised.
+        code = r"import sys; sys.stderr.buffer.write(b'ok \xff\n')"
+        args = [sys.executable, '-c', code]
+        cases = (({'stderr': subprocess.PIPE}, 10),
+                 ({'stdout': subprocess.PIPE,
+                   'stderr': subprocess.PIPE}, None))
+        for kwargs, timeout in cases:
+            with self.subTest(**kwargs, timeout=timeout):
+                with subprocess.Popen(args, encoding='utf-8',
+                                      **kwargs) as popen:
+                    with self.assertRaises(UnicodeDecodeError):
+                        popen.communicate(timeout=timeout)
+                    self.assertTrue(popen.stderr.closed)
+
+    def test_communicate_wait_timeout_keeps_output(self):
+        # gh-158006: the output must not be lost if communicate() times out
+        # in wait() after reading the output and is called again.
+        code = ("import sys; sys.stdout.write('out'); "
+                "sys.stderr.write('err')")
+        with subprocess.Popen([sys.executable, '-c', code],
+                              stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE) as popen:
+            def wait(timeout=None):
+                raise subprocess.TimeoutExpired(popen.args, timeout)
+            with self.assertRaises(subprocess.TimeoutExpired):
+                with support.swap_attr(popen, 'wait', wait):
+                    popen.communicate(timeout=support.SHORT_TIMEOUT)
+            self.assertEqual(popen.communicate(), (b'out', b'err'))
 
     def test_no_leaking(self):
         # Make sure we leak no resources
@@ -1797,13 +1908,28 @@ class ProcessTestCase(BaseTestCase):
         fds_after_exception = os.listdir(fd_directory)
         self.assertEqual(fds_before_popen, fds_after_exception)
 
-    @unittest.skipIf(mswindows, "behavior currently not supported on Windows")
     def test_file_not_found_includes_filename(self):
+        missing = (r'C:\opt\nonexistent_binary' if mswindows
+                   else '/opt/nonexistent_binary')
         with self.assertRaises(FileNotFoundError) as c:
-            subprocess.call(['/opt/nonexistent_binary', 'with', 'some', 'args'])
-        self.assertEqual(c.exception.filename, '/opt/nonexistent_binary')
+            subprocess.call([missing, 'with', 'some', 'args'])
+        self.assertEqual(c.exception.filename, missing)
 
-    @unittest.skipIf(mswindows, "behavior currently not supported on Windows")
+    def test_args_filter_iterable(self):
+        # gh-119646: Windows used to index args[0] before list2cmdline.
+        # test_faulthandler.test_sys_xoptions passes a filter() object.
+        args = filter(None, (sys.executable, "-c", "import sys; sys.exit(17)"))
+        self.assertEqual(subprocess.call(args), 17)
+
+    def test_file_not_found_includes_filename_from_iterable(self):
+        missing = (r'C:\opt\nonexistent_binary' if mswindows
+                   else '/opt/nonexistent_binary')
+        args = filter(None, (missing, "with", "some", "args"))
+        with self.assertRaises(FileNotFoundError) as c:
+            subprocess.call(args)
+        self.assertEqual(c.exception.filename, missing)
+
+    @unittest.skipIf(mswindows, "Windows reports NotADirectoryError (WinError 267)")
     def test_file_not_found_with_bad_cwd(self):
         with self.assertRaises(FileNotFoundError) as c:
             subprocess.Popen(['exit', '0'], cwd='/some/nonexistent/directory')
@@ -2078,6 +2204,28 @@ class POSIXProcessTestCase(BaseTestCase):
     def setUp(self):
         super().setUp()
         self._nonexistent_dir = "/_this/pa.th/does/not/exist"
+
+    @unittest.skipUnless(hasattr(os, 'waitid') and hasattr(os, 'WNOWAIT'),
+                         'need os.waitid() and os.WNOWAIT')
+    def test_poll_during_concurrent_wait(self):
+        # gh-127050: poll() must check the child even if another thread
+        # is blocked in wait().
+        p = subprocess.Popen([sys.executable, "-c",
+                              "import os; os.read(0, 1)"],
+                             stdin=subprocess.PIPE)
+        self.addCleanup(p.stdin.close)
+        t = threading.Thread(target=p.wait)
+        t.start()
+        try:
+            os.write(p.stdin.fileno(), b'A')
+            try:
+                os.waitid(os.P_PID, p.pid, os.WEXITED | os.WNOWAIT)
+            except ChildProcessError:
+                pass  # Already reaped by the other thread.
+            self.assertEqual(p.poll(), 0)
+        finally:
+            t.join()
+        self.assertEqual(p.returncode, 0)
 
     def _get_chdir_exception(self):
         try:
@@ -3260,6 +3408,7 @@ class POSIXProcessTestCase(BaseTestCase):
                         ZERO_RETURN_CMD,
                         close_fds=False, pass_fds=(fd, )))
             self.assertIn('overriding close_fds', str(context.warning))
+            self.assertEqual(context.filename, __file__)
 
     def test_pass_fds_inheritable(self):
         script = support.findfile("fd_status.py", subdir="subprocessdata")
@@ -3575,6 +3724,74 @@ class POSIXProcessTestCase(BaseTestCase):
             proc.communicate(timeout=999)
             mock_proc_stdin.close.assert_called_once_with()
 
+    def _spuriously_writable_selector(self):
+        # A selector that reports stdin as writable whenever it is
+        # registered.  poll() on macOS and FreeBSD can do this for a full
+        # pipe when many pipes are in use system-wide (gh-162016).
+        class AlwaysWritableSelector(subprocess._PopenSelector):
+            spurious_events = 0
+
+            def select(self, timeout=None):
+                ready = super().select(0)
+                writable = {key.fd for key, events in ready
+                            if events & selectors.EVENT_WRITE}
+                for key in self.get_map().values():
+                    if (key.events & selectors.EVENT_WRITE
+                            and key.fd not in writable):
+                        ready.append((key, selectors.EVENT_WRITE))
+                        type(self).spurious_events += 1
+                return ready or super().select(timeout)
+
+        return AlwaysWritableSelector
+
+    def test_communicate_timeout_stdin_spuriously_writable(self):
+        # The child never reads stdin, so the pipe fills up.  communicate()
+        # must neither block in write() past its timeout nor spin on a pipe
+        # that keeps being reported as writable.
+        selector = self._spuriously_writable_selector()
+        sleep = support.SHORT_TIMEOUT
+        with mock.patch.object(subprocess, '_PopenSelector', selector), \
+                subprocess.Popen([sys.executable, '-c',
+                                  f'import time; time.sleep({sleep})'],
+                                 stdin=subprocess.PIPE,
+                                 stdout=subprocess.PIPE) as proc:
+            try:
+                start = time.monotonic()
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    proc.communicate(b'x' * support.PIPE_MAX_SIZE,
+                                     timeout=0.5)
+                self.assertLess(time.monotonic() - start, sleep)
+                # communicate() must wait between attempts to write to a
+                # full pipe.  Retrying in a busy loop would produce many
+                # thousands of these events within the timeout.
+                self.assertLess(selector.spurious_events, 100)
+                self.assertTrue(os.get_blocking(proc.stdin.fileno()))
+            finally:
+                proc.kill()
+
+    def test_communicate_stdin_spuriously_writable_last_pipe(self):
+        # All input must still arrive when stdin is full, is reported as
+        # writable, and is the only pipe communicate() has left to service.
+        selector = self._spuriously_writable_selector()
+        data = bytes(range(256)) * (support.PIPE_MAX_SIZE // 256)
+        code = textwrap.dedent(f"""
+            import os, sys, time
+            os.close(1)
+            time.sleep(0.1)  # Let the parent fill the stdin pipe.
+            data = bytes(range(256)) * {len(data) // 256}
+            sys.exit(sys.stdin.buffer.read() != data)
+        """)
+        with mock.patch.object(subprocess, '_PopenSelector', selector), \
+                subprocess.Popen([sys.executable, '-c', code],
+                                 stdin=subprocess.PIPE,
+                                 stdout=subprocess.PIPE) as proc:
+            try:
+                proc.communicate(data, timeout=support.SHORT_TIMEOUT)
+                self.assertEqual(proc.returncode, 0)
+                self.assertGreater(selector.spurious_events, 0)
+            finally:
+                proc.kill()
+
     @unittest.skipUnless(_testcapi is not None
                          and hasattr(_testcapi, 'W_STOPCODE'),
                          'need _testcapi.W_STOPCODE')
@@ -3718,6 +3935,34 @@ class POSIXProcessTestCase(BaseTestCase):
 @unittest.skipUnless(mswindows, "Windows specific tests")
 class Win32ProcessTestCase(BaseTestCase):
 
+    def test_createprocess_bad_cwd_includes_filename(self):
+        # gh-119646: invalid cwd should appear on OSError.filename.
+        missing_cwd = r'C:\some\nonexistent\directory'
+        with self.assertRaises(OSError) as c:
+            subprocess.Popen([sys.executable, '-c', 'pass'], cwd=missing_cwd)
+        self.assertEqual(c.exception.filename, missing_cwd)
+        self.assertEqual(c.exception.winerror, 267)
+
+    def test_command_string_filename_omits_later_args(self):
+        # gh-119646: a command-line string must not put later arguments
+        # on OSError.filename. Those arguments can hold secrets.
+        missing = r'C:\opt\nonexistent_binary'
+        secret = 'NOT-A-REAL-SECRET'
+        quoted = r'C:\Program Files\nonexistent_binary'
+        cases = [
+            (missing, missing),
+            (f'{missing} --token {secret}', missing),
+            (f'"{missing}" --token {secret}', missing),
+            (f'"{quoted}" --token {secret}', quoted),
+        ]
+        for command, expected in cases:
+            with self.subTest(command=command):
+                with self.assertRaises(FileNotFoundError) as c:
+                    subprocess.call(command)
+                self.assertEqual(c.exception.filename, expected)
+                self.assertNotIn(secret, c.exception.filename or '')
+                self.assertNotIn(secret, str(c.exception))
+
     def test_startupinfo(self):
         # startupinfo argument
         # We uses hardcoded constants, because we do not want to
@@ -3806,6 +4051,30 @@ class Win32ProcessTestCase(BaseTestCase):
         self.assertTrue(default.dwFlags & subprocess.STARTF_USESHOWWINDOW)
         self.assertEqual(default.wShowWindow, subprocess.SW_HIDE)
 
+    def test_no_std_handles_in_parent(self):
+        # gh-128424: a process with no standard handles (for example,
+        # pythonw.exe) redirects only some streams of its child.
+        # The child can still write to the other one.
+        for name in 'stdout', 'stderr':
+            with self.subTest(name):
+                grandchild = (f'import sys; sys.{name}.write("spam"); '
+                              f'sys.{name}.flush()')
+                parent = textwrap.dedent(f"""
+                    import subprocess, sys
+                    sys.exit(subprocess.call(
+                        [sys.executable, '-c', {grandchild!r}],
+                        stdin=subprocess.PIPE,
+                        {'stderr' if name == 'stdout' else 'stdout'}=subprocess.PIPE,
+                        creationflags=subprocess.CREATE_NO_WINDOW))
+                """)
+                # Run the parent with no console and no standard handles.
+                startupinfo = subprocess.STARTUPINFO(
+                    dwFlags=subprocess.STARTF_USESTDHANDLES)
+                rc = subprocess.call([sys.executable, '-c', parent],
+                                     startupinfo=startupinfo,
+                                     creationflags=subprocess.DETACHED_PROCESS)
+                self.assertEqual(rc, 0)
+
     # CREATE_NEW_CONSOLE creates a "popup" window.
     @support.requires_resource('gui')
     def test_creationflags(self):
@@ -3880,8 +4149,7 @@ class Win32ProcessTestCase(BaseTestCase):
         self.assertIn(b"OSError", stderr)
 
         # Check for a warning due to using handle_list and close_fds=False
-        with warnings_helper.check_warnings((".*overriding close_fds",
-                                             RuntimeWarning)):
+        with self.assertWarns(RuntimeWarning) as cm:
             startupinfo = subprocess.STARTUPINFO()
             startupinfo.lpAttributeList = {"handle_list": handles[:]}
             p = subprocess.Popen([sys.executable, "-c",
@@ -3890,6 +4158,8 @@ class Win32ProcessTestCase(BaseTestCase):
                                  startupinfo=startupinfo, close_fds=False)
             stdout, stderr = p.communicate()
             self.assertEqual(p.returncode, 0)
+        self.assertIn('overriding close_fds', str(cm.warning))
+        self.assertEqual(cm.filename, __file__)
 
     def test_empty_attribute_list(self):
         startupinfo = subprocess.STARTUPINFO()
@@ -3928,6 +4198,21 @@ class Win32ProcessTestCase(BaseTestCase):
             self.assertIn(b"physalis", p.stdout.read())
             p.communicate()
             self.assertEqual(p.returncode, 0)
+
+    def test_shell_comspec_with_spaces(self):
+        # gh-101718: the path of the shell must be quoted in its command line.
+        cmd = os.path.join(os.environ['SystemRoot'], 'System32', 'cmd.exe')
+        with tempfile.TemporaryDirectory(prefix='dir with spaces ') as tmpdir:
+            comspec = os.path.join(tmpdir, 'cmd.exe')
+            shutil.copy(cmd, comspec)
+            for value in comspec, f'"{comspec}"':
+                with self.subTest(comspec=value):
+                    with os_helper.EnvironmentVarGuard() as env:
+                        env['ComSpec'] = value
+                        out = subprocess.check_output('echo %CMDCMDLINE%',
+                                                      shell=True)
+                    self.assertStartsWith(out.strip(),
+                                          os.fsencode(f'"{comspec}" /c'))
 
     def test_shell_encodings(self):
         # Run command through the shell (string)
@@ -4089,8 +4374,10 @@ class MiscTests(unittest.TestCase):
         try:
             dir = tempfile.mkdtemp()
             name = os.path.join(dir, "foo")
+            # The error message can be localized and not decodable
+            # with the encoding used by getstatusoutput().
             status, output = subprocess.getstatusoutput(
-                ("type " if mswindows else "cat ") + name)
+                ("type " if mswindows else "cat ") + name, errors="replace")
             self.assertNotEqual(status, 0)
         finally:
             if dir is not None:
@@ -4338,6 +4625,34 @@ class FastWaitTestCase(BaseTestCase):
                 p.wait(self.WAIT_TIMEOUT)
             self.assertEqual(p.wait(timeout=support.LONG_TIMEOUT), 0)
         self.assertFalse(m.called)
+
+    @unittest.skipIf(mswindows, "requires the POSIX wait implementation")
+    def test_wait_timeout_not_shortened_in_reap_race(self):
+        # gh-162438: fast wait reports exit but waitpid(WNOHANG) returns 0
+        p = subprocess.Popen(ZERO_RETURN_CMD)
+        real_try_wait = p._try_wait
+        now = 0.0
+        ncalls = 0
+
+        def fake_time():
+            return now
+
+        def racy_try_wait(flags):
+            nonlocal ncalls
+            ncalls += 1
+            if ncalls <= 2:
+                return (0, 0)
+            return real_try_wait(flags)
+
+        def exit_reported_late(timeout):
+            nonlocal now
+            now = timeout / 2 + 0.05
+            return True
+
+        with mock.patch.object(subprocess, "_time", fake_time), \
+             mock.patch.object(p, "_wait_pidfd", exit_reported_late), \
+             mock.patch.object(p, "_try_wait", racy_try_wait):
+            self.assertEqual(p.wait(timeout=0.4), 0)
 
     @unittest.skipIf(mswindows, "requires the POSIX wait implementation")
     def test_wait_huge_timeout(self):

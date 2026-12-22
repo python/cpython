@@ -27,6 +27,10 @@ from test.support import script_helper
 from test.support import socket_helper
 from test.support import warnings_helper
 
+if support.MS_WINDOWS:
+    import _winapi
+
+
 TESTFN = os_helper.TESTFN
 
 
@@ -143,6 +147,38 @@ class TestSupport(unittest.TestCase):
         with support.swap_attr(support, 'verbose', 0):
             os_helper.rmtree(dirpath)
         self.assertFalse(os.path.exists(dirpath))
+
+    @unittest.skipUnless(support.MS_WINDOWS, "test specific to Windows")
+    def test_rmtree_unlink_access_denied(self):
+        with tempfile.TemporaryDirectory() as directory:
+            filename = os.path.join(directory, 'file')
+            os_helper.create_empty_file(filename)
+            unlink = os.unlink
+            winerror = _winapi.ERROR_ACCESS_DENIED
+            release_on_retry = released = False
+
+            def unlink_test_file(path, *args, **kwargs):
+                if path == filename and not released:
+                    raise PermissionError(errno.EACCES, 'Access is denied',
+                                          path, winerror)
+                unlink(path, *args, **kwargs)
+
+            def retry_once(*args, **kwargs):
+                nonlocal released
+                released = release_on_retry
+                yield
+
+            with (support.swap_attr(support, 'sleeping_retry', retry_once),
+                  support.swap_attr(os, 'unlink', unlink_test_file)):
+                with self.assertRaises(PermissionError) as cm:
+                    os_helper.rmtree(directory)
+                self.assertEqual(cm.exception.winerror, winerror)
+                self.assertTrue(os.path.isfile(filename))
+
+                release_on_retry = True
+                os_helper.rmtree(directory)
+
+            self.assertFalse(os.path.exists(directory))
 
     def test_forget(self):
         mod_filename = TESTFN + '.py'
@@ -624,6 +660,20 @@ class TestSupport(unittest.TestCase):
             os.close(fd)
         self.assertEqual(more - start, 1)
 
+    @unittest.skipUnless(support.MS_WINDOWS, "test specific to Windows")
+    def test_handle_count(self):
+        start = os_helper.handle_count()
+        handle = _winapi.CreateFile(
+                        __file__, _winapi.GENERIC_READ,
+                        0, _winapi.NULL,
+                        _winapi.OPEN_EXISTING,
+                        0, _winapi.NULL)
+        try:
+            more = os_helper.handle_count()
+        finally:
+            _winapi.CloseHandle(handle)
+        self.assertEqual(more - start, 1)
+
     def check_print_warning(self, msg, expected):
         stderr = io.StringIO()
         with support.swap_attr(support.print_warning, 'orig_stderr', stderr):
@@ -820,6 +870,10 @@ class TestSupport(unittest.TestCase):
             for v in linked:
                 self.assertIsInstance(v, int)
 
+    def test_built_with_c_assertions(self):
+        # Check that calling the function doesn't raise an exception
+        result = support.built_with_c_assertions()
+        self.assertIsInstance(result, bool)
 
     # XXX -follows a list of untested API
     # make_legacy_pyc
