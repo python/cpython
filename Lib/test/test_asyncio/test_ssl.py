@@ -1875,7 +1875,10 @@ class TestSSL(test_utils.TestCase):
             sock = sslctx.wrap_socket(sock, server_side=True)
             received = 0
             while received < 1024 * 1024:
-                received += len(sock.recv(65536))
+                data = sock.recv(65536)
+                if not data:
+                    break
+                received += len(data)
             # sending EOF here, but keep reading until the client closes
             sock.shutdown(socket.SHUT_WR)
             while sock.recv(65536):
