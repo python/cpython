@@ -8,7 +8,7 @@ import struct
 import sys
 from typing import Annotated, ClassVar
 import unittest
-from ctypes import (CDLL, Structure, Union, POINTER, sizeof, byref,
+from ctypes import (CDLL, CFUNCTYPE, Structure, Union, POINTER, sizeof, byref,
                     c_void_p, c_char, c_wchar, c_byte, c_ubyte,
                     c_uint8, c_uint16, c_uint32, c_int, c_uint,
                     c_long, c_ulong, c_longlong, c_float, c_double)
@@ -448,6 +448,63 @@ class StructureTestCase(unittest.TestCase, StructCheckMixin):
         got = dll.get_last_tfrsuv_arg()
         self.assertEqual(s.first, got.first)
         self.assertEqual(s.second, got.second)
+
+    def test_packed_by_value(self):
+        # gh-158411: The x86-64 System V ABI passes structures with unaligned
+        # fields in memory, not in registers.
+
+        # These should mirror the structures in Modules/_ctypes/_ctypes_test.c
+        class PackedStruct(Structure):
+            _pack_ = 2
+            _layout_ = 'ms'
+            _fields_ = [
+                ('a', c_uint16),
+                ('b', c_uint32),
+            ]
+
+        class PackedNestedStruct(Structure):
+            _pack_ = 2
+            _layout_ = 'ms'
+            _fields_ = [
+                ('first', c_uint16),
+                ('nested', PackedStruct),
+            ]
+
+        class Derived(PackedStruct):
+            pass
+
+        dll = CDLL(_ctypes_test.__file__)
+
+        for cls in PackedStruct, Derived:
+            with self.subTest('argument', cls=cls):
+                func = dll['_testfunc_packed_struct_arg']
+                func.argtypes = (cls, c_int)
+                self.assertEqual(func(cls(1, 2), 3), 123)
+
+            with self.subTest('result', cls=cls):
+                func = dll['_testfunc_packed_struct_ret']
+                func.argtypes = (c_int, c_int)
+                func.restype = cls
+                result = func(1, 2)
+                self.assertEqual((result.a, result.b), (1, 2))
+
+            with self.subTest('callback', cls=cls):
+                args = []
+
+                @CFUNCTYPE(cls, cls, c_int)
+                def callback(s, c):
+                    args.append((s.a, s.b, c))
+                    return cls(4, 5)
+
+                func = dll['_testfunc_cbk_packed_struct']
+                self.assertEqual(func(callback), 45)
+                self.assertEqual(args, [(1, 2, 3)])
+
+        with self.subTest('aligned nested fields'):
+            func = dll['_testfunc_packed_nested_struct_arg']
+            func.argtypes = (PackedNestedStruct, c_int)
+            arg = PackedNestedStruct(1, PackedStruct(2, 3))
+            self.assertEqual(func(arg, 4), 1234)
 
     @unittest.skipIf(support.is_wasm32, "wasm ABI is incompatible with test expectations")
     def _test_issue18060(self, Vector):

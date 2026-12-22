@@ -230,6 +230,9 @@ Modules/_ctypes/cfield.c	-	ffi_type_uint32	-
 Modules/_ctypes/cfield.c	-	ffi_type_uint64	-
 Modules/_ctypes/cfield.c	-	ffi_type_uint8	-
 Modules/_ctypes/cfield.c	-	ffi_type_void	-
+Modules/_ctypes/stgdict.c	set_unaligned_info	no_elements	-
+Modules/_ctypes/stgdict.c	set_unaligned_info	large_type	-
+Modules/_ctypes/stgdict.c	set_unaligned_info	memory_elements	-
 Modules/_datetimemodule.c	-	epoch	-
 Modules/_datetimemodule.c	-	max_fold_seconds	-
 Modules/_datetimemodule.c	datetime_isoformat	specs	-

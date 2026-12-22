@@ -222,6 +222,88 @@ int
 _replace_array_elements(ctypes_state *st, PyObject *layout_fields,
                         Py_ssize_t ffi_ofs, StgInfo *baseinfo, StgInfo *stginfo);
 
+#ifdef CTYPES_UNALIGNED_STRUCT_IN_MEMORY
+/* Return the unaligned_at mask of an object that is *offset* bytes after
+   an object with the given mask. */
+static uint16_t
+shift_unaligned_at(uint16_t mask, Py_ssize_t offset)
+{
+    int n = (int)(offset & 15);
+    return (uint16_t)((mask >> n) | (mask << (16 - n)));
+}
+
+/* Compute the unaligned_at mask (see StgInfo) of any ctypes type. */
+static int
+get_unaligned_at(ctypes_state *st, PyObject *type, uint16_t *result)
+{
+    StgInfo *info;
+    if (PyStgInfo_FromType(st, type, &info) < 0) {
+        return -1;
+    }
+    assert(info);
+
+    uint16_t mask = 0;
+    if (PyCArrayTypeObject_Check(st, type)) {
+        uint16_t item_mask;
+        if (get_unaligned_at(st, info->proto, &item_mask) < 0) {
+            return -1;
+        }
+        Py_ssize_t item_size = info->length ? info->size / info->length : 0;
+        /* The offsets of the items repeat (modulo 16) after 16 items. */
+        for (Py_ssize_t i = 0; i < Py_MIN(info->length, 16); i++) {
+            mask |= shift_unaligned_at(item_mask, i * item_size);
+        }
+    }
+    else if (info->ffi_type_pointer.type == FFI_TYPE_STRUCT) {
+        mask = info->unaligned_at;
+    }
+    else if (info->align > 1) {
+        for (int n = 1; n < 16; n++) {
+            if (n % info->align) {
+                mask |= (uint16_t)(1 << n);
+            }
+        }
+    }
+    *result = mask;
+    return 0;
+}
+
+static int
+set_unaligned_info(ctypes_state *st, PyObject *layout_fields,
+                   StgInfo *baseinfo, StgInfo *stginfo)
+{
+    /* libffi has no way to say "pass this in memory", but it always does that
+       with a structure that has a large member.  It takes the number of bytes
+       to copy from the outer ffi_type, which has the real size. */
+    static ffi_type *no_elements[] = {NULL};
+    static ffi_type large_type = {
+        .size = 64,
+        .alignment = 1,
+        .type = FFI_TYPE_STRUCT,
+        .elements = no_elements,
+    };
+    static ffi_type *memory_elements[] = {&large_type, NULL};
+
+    uint16_t mask = baseinfo ? baseinfo->unaligned_at : 0;
+    for (Py_ssize_t i = 0; i < PyTuple_GET_SIZE(layout_fields); i++) {
+        CFieldObject *prop = (CFieldObject *)PyTuple_GET_ITEM(layout_fields, i);
+        if (prop->bitfield_size) {
+            /* Compilers ignore the alignment of bit-fields here. */
+            continue;
+        }
+        uint16_t field_mask;
+        if (get_unaligned_at(st, prop->proto, &field_mask) < 0) {
+            return -1;
+        }
+        mask |= shift_unaligned_at(field_mask, prop->byte_offset);
+    }
+    stginfo->unaligned_at = mask;
+    stginfo->ffi_type_memory = stginfo->ffi_type_pointer;
+    stginfo->ffi_type_memory.elements = memory_elements;
+    return 0;
+}
+#endif
+
 /*
   Retrieve the (optional) _pack_ attribute from a type, the _fields_ attribute,
   and initialize StgInfo.  Used for Structure and Union subclasses.
@@ -462,6 +544,12 @@ PyCStructUnionType_update_stginfo(PyObject *type, PyObject *fields, int isStruct
             goto error;
         }
     }
+
+#ifdef CTYPES_UNALIGNED_STRUCT_IN_MEMORY
+    if (set_unaligned_info(st, layout_fields, baseinfo, stginfo) < 0) {
+        goto error;
+    }
+#endif
 
     /* We did check that this flag was NOT set above, it must not
        have been set until now. */

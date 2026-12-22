@@ -504,7 +504,7 @@ CThunkObject *_ctypes_alloc_callback(ctypes_state *st,
             stginfo_set_dict_final(info);
         }
         p->setfunc = info->setfunc;
-        p->ffi_restype = &info->ffi_type_pointer;
+        p->ffi_restype = stginfo_get_ffi_type_by_value(info);
     }
 
     cc = FFI_DEFAULT_ABI;

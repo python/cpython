@@ -384,12 +384,26 @@ typedef struct CFieldObject {
 
 *****************************************************************/
 
+/* The x86-64 System V ABI passes and returns a structure with unaligned fields
+   in memory, even if it is small enough for registers.  libffi computes the
+   field offsets from the field types, so it cannot see that a field is
+   unaligned.  See set_unaligned_info() in stgdict.c. */
+#if defined(__x86_64__) && !defined(_WIN32) && !defined(__CYGWIN__)
+#  define CTYPES_UNALIGNED_STRUCT_IN_MEMORY
+#endif
+
 typedef struct {
     int initialized;
     Py_ssize_t size;            /* number of bytes */
     Py_ssize_t align;           /* alignment reqwuirements */
     Py_ssize_t length;          /* number of fields */
     ffi_type ffi_type_pointer;
+#ifdef CTYPES_UNALIGNED_STRUCT_IN_MEMORY
+    /* Only for Structure/Union: bit n is set if the type has an unaligned
+       field when it is placed at offset n (modulo 16). */
+    uint16_t unaligned_at;
+    ffi_type ffi_type_memory;   /* used by value if bit 0 is set */
+#endif
     PyObject *proto;            /* Only for Pointer/ArrayObject */
     SETFUNC setfunc;            /* Only for simple objects */
     GETFUNC getfunc;            /* Only for simple objects */
@@ -460,6 +474,19 @@ stginfo_set_dict_final(StgInfo *info)
     STGINFO_LOCK(info);
     stginfo_set_dict_final_lock_held(info);
     STGINFO_UNLOCK();
+}
+
+// Get the ffi_type to use when a value of this type is passed or returned
+// by value.
+static inline ffi_type *
+stginfo_get_ffi_type_by_value(StgInfo *info)
+{
+#ifdef CTYPES_UNALIGNED_STRUCT_IN_MEMORY
+    if (info->unaligned_at & 1) {
+        return &info->ffi_type_memory;
+    }
+#endif
+    return &info->ffi_type_pointer;
 }
 
 extern int PyCStgInfo_clone(StgInfo *dst_info, StgInfo *src_info);

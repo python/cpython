@@ -861,7 +861,7 @@ ffi_type *_ctypes_get_ffi_type(ctypes_state *st, PyObject *obj)
             return &ffi_type_sint64;
     }
 #endif
-    return &info->ffi_type_pointer;
+    return stginfo_get_ffi_type_by_value(info);
 }
 
 

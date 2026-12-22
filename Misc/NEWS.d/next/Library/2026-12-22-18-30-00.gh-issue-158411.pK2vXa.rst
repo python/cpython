@@ -1,0 +1,4 @@
+Fix :mod:`ctypes` corrupting memory or crashing on x86-64 platforms other than
+Windows when a small structure with unaligned fields (see
+:attr:`~ctypes.Structure._pack_`) is passed to or returned from a function or
+callback by value.

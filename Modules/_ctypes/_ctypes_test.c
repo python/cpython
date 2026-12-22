@@ -324,6 +324,51 @@ _testfunc_array_in_struct3E_set_defaults(void)
     _TESTFUNC_ARRAY_IN_STRUCT_SET_DEFAULTS_IMPL
 }
 
+/*
+ * gh-158411: packed structures passed and returned by value.
+ * PackedStruct has an unaligned field.  PackedNestedStruct places it so that
+ * all its fields are aligned.
+ */
+
+#pragma pack(push, 2)
+typedef struct {
+    uint16_t a;
+    uint32_t b;
+} PackedStruct;
+
+typedef struct {
+    uint16_t first;
+    PackedStruct nested;
+} PackedNestedStruct;
+#pragma pack(pop)
+
+EXPORT(int)
+_testfunc_packed_struct_arg(PackedStruct in, int c)
+{
+    return in.a * 100 + in.b * 10 + c;
+}
+
+EXPORT(int)
+_testfunc_packed_nested_struct_arg(PackedNestedStruct in, int c)
+{
+    return in.first * 1000 + in.nested.a * 100 + in.nested.b * 10 + c;
+}
+
+EXPORT(PackedStruct)
+_testfunc_packed_struct_ret(int a, int b)
+{
+    PackedStruct result = {(uint16_t)a, (uint32_t)b};
+    return result;
+}
+
+EXPORT(int)
+_testfunc_cbk_packed_struct(PackedStruct (*func)(PackedStruct, int))
+{
+    PackedStruct in = {1, 2};
+    PackedStruct out = func(in, 3);
+    return out.a * 10 + out.b;
+}
+
 typedef union {
     long a_long;
     struct {

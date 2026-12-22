@@ -766,7 +766,7 @@ StructUnionType_paramfunc(ctypes_state *st, CDataObject *self)
     assert(stginfo); /* Cannot be NULL for structure/union instances */
 
     parg->tag = "V";
-    parg->pffi_type = &stginfo->ffi_type_pointer;
+    parg->pffi_type = stginfo_get_ffi_type_by_value(stginfo);
     parg->value.p = ptr;
     parg->size = self->b_size;
     parg->obj = obj;
