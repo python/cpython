@@ -19,7 +19,7 @@
 /* 10xxxxxx */
 #define IS_CONTINUATION_BYTE(ch) ((ch) >= 0x80 && (ch) < 0xC0)
 
-Py_LOCAL_INLINE(Py_UCS4)
+Py_LOCAL(Py_UCS4)
 STRINGLIB(utf8_decode)(const char **inptr, const char *end,
                        STRINGLIB_CHAR *dest,
                        Py_ssize_t *outpos)
