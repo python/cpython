@@ -202,6 +202,12 @@ to keep its tasks visible to :func:`asyncio.all_tasks` and
 indicated by the leading underscore in their names, and they are only
 meant to be called by task implementations:
 
+.. note::
+
+   These functions are not thread-safe. They should only be called from
+   the thread which runs the event loop of the task, and they should not
+   be called for the same task from multiple threads.
+
 .. function:: _register_task(task)
 
    Register *task* as a task managed by asyncio.
