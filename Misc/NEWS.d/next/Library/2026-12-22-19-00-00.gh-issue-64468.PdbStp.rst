@@ -1,0 +1,3 @@
+Pressing :kbd:`Ctrl-C` after the :pdbcmd:`step` command in :mod:`pdb` now
+breaks into the debugger instead of raising :exc:`KeyboardInterrupt` in the
+debugged program, as for other commands which resume execution.
