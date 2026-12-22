@@ -1,0 +1,3 @@
+Fix dotted :ref:`lazy imports <lazy-imports>` (such as ``lazy import pkg.sub``)
+not replacing an existing attribute on the parent package with a lazy submodule
+proxy.

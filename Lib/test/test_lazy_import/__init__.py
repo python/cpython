@@ -1581,9 +1581,9 @@ class SysLazyModulesTrackingTests(LazyImportTestCase):
         code = textwrap.dedent("""
             import sys
             import test.test_lazy_import.data.pkg as pkg
-            pkg.b = 42
 
             lazy import test.test_lazy_import.data.pkg.b as pending
+            pkg.b = 42
             lazy from test.test_lazy_import.data.pkg import b
             name = "test.test_lazy_import.data.pkg.b"
             assert b == 42, b
@@ -2700,6 +2700,24 @@ class ModuleVariableNameCollisionTests(unittest.TestCase):
         sys.set_lazy_imports_filter(None)
         sys.set_lazy_imports("normal")
 
+    def _check_shadowed_pkg(self, code, *, init="def child(): pass\n",
+                            extra_files=(), args=()):
+        with tempfile.TemporaryDirectory() as root:
+            pkg = os.path.join(root, "collision_pkg")
+            os.mkdir(pkg)
+            files = {"__init__.py": init, "child.py": "", "sibling.py": "",
+                     **dict(extra_files)}
+            for relpath, content in files.items():
+                path = os.path.join(pkg, relpath)
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write(textwrap.dedent(content))
+            script = (
+                f"import sys\nsys.path.insert(0, {root!r})\n"
+                + textwrap.dedent(code)
+            )
+            assert_python_ok(*args, "-c", script)
+
     def test_variable_after_import_wins(self):
         """Variable assigned after import should overwrite the submodule."""
         from test.test_lazy_import.data import module_same_name_var_order1
@@ -2828,6 +2846,206 @@ class ModuleVariableNameCollisionTests(unittest.TestCase):
                     assert {leaf} is sys.modules["{target}"], {leaf}
                 """)
                 assert_python_ok("-c", code)
+
+    @support.requires_subprocess()
+    def test_dotted_lazy_import_replaces_shadowed_attribute(self):
+        """A dotted lazy import replaces a colliding package attribute."""
+        cases = (
+            ("explicit", (), "lazy import collision_pkg.child",
+             "lazy import collision_pkg.sibling",
+             'assert collision_pkg.__name__ == "collision_pkg"', ""),
+            ("all", ("-X", "lazy_imports=all"), "import collision_pkg.child",
+             "import collision_pkg.sibling",
+             'assert collision_pkg.__name__ == "collision_pkg"', ""),
+            ("aliased", (), "lazy import collision_pkg.child as alias",
+             "lazy import collision_pkg.sibling",
+             "import collision_pkg", "assert alias is child"),
+        )
+        for label, args, stmt, sibling_stmt, load_pkg, extra in cases:
+            with self.subTest(case=label):
+                self._check_shadowed_pkg(
+                    f"""
+                    import types
+                    {stmt}
+                    {sibling_stmt}
+                    assert "collision_pkg" not in sys.modules
+                    {load_pkg}
+                    assert "collision_pkg.child" not in sys.modules
+                    # In a list, so reading it does not resolve it.
+                    proxy = [vars(collision_pkg)["child"]]
+                    assert isinstance(proxy[0], types.LazyImportType)
+                    expected = "<lazy_import 'collision_pkg.child'>"
+                    assert repr(proxy[0]) == expected
+                    assert "collision_pkg.child" not in sys.modules
+                    child = collision_pkg.get_child()
+                    assert child is sys.modules["collision_pkg.child"]
+                    assert collision_pkg.child is child
+                    assert "collision_pkg.child" not in sys.lazy_modules
+                    assert "collision_pkg.sibling" not in sys.modules
+                    {extra}
+                    """,
+                    init="def child(): pass\ndef get_child(): return child\n",
+                    args=args,
+                )
+
+    @support.requires_subprocess()
+    def test_dotted_lazy_import_replaces_warmed_package_attribute(self):
+        """Installing a proxy invalidates warmed LOAD_ATTR_MODULE caches."""
+        self._check_shadowed_pkg("""
+            import collision_pkg as pkg
+            def get_child(): return pkg.child
+            for _ in range(100):
+                assert callable(get_child())
+            lazy import collision_pkg.child
+            assert "collision_pkg.child" not in sys.modules
+            assert get_child() is sys.modules["collision_pkg.child"]
+        """)
+
+    @support.requires_subprocess()
+    def test_dotted_lazy_import_multi_level_shadowed_packages(self):
+        """Nested shadowed packages bind their child proxies on demand."""
+        self._check_shadowed_pkg(
+            """
+            lazy import collision_pkg.sub.leaf
+            assert collision_pkg.__name__ == "collision_pkg"
+            assert "collision_pkg.sub" not in sys.modules
+            sub = collision_pkg.sub
+            assert sub is sys.modules["collision_pkg.sub"]
+            assert "collision_pkg.sub.leaf" not in sys.modules
+            assert sub.leaf is sys.modules["collision_pkg.sub.leaf"]
+            """,
+            init="def sub(): pass\n",
+            extra_files=[("sub/__init__.py", "def leaf(): pass\n"),
+                         ("sub/leaf.py", "")],
+        )
+
+    @support.requires_subprocess()
+    def test_shadowed_nonpackage_rejects_dotted_import(self):
+        """A shadowed non-package intermediate raises ModuleNotFoundError."""
+        self._check_shadowed_pkg(
+            """
+            lazy import collision_pkg.child.missing
+            for _ in range(2):
+                try:
+                    collision_pkg.child
+                except ModuleNotFoundError as exc:
+                    assert exc.name == "collision_pkg.child.missing"
+                    assert "is not a package" in str(exc)
+                else:
+                    raise AssertionError("accepted a non-package as a parent")
+            collision_pkg.child = "override"
+            assert collision_pkg.child == "override"
+            """,
+            extra_files=[("child.py", "def missing(): pass\n")],
+        )
+        # Reassignment during failed validation must survive restore.
+        self._check_shadowed_pkg(
+            """
+            lazy import collision_pkg.child.missing
+            try:
+                collision_pkg.child
+            except ModuleNotFoundError as exc:
+                assert exc.name == "collision_pkg.child.missing"
+            else:
+                raise AssertionError("accepted a non-package as a parent")
+            assert collision_pkg.child == "from_getattr"
+            """,
+            extra_files=[(
+                "child.py",
+                """
+                import sys
+                def __getattr__(name):
+                    if name == "__path__":
+                        sys.modules["collision_pkg"].child = "from_getattr"
+                    raise AttributeError(name)
+                """,
+            )],
+        )
+
+    @support.requires_subprocess()
+    def test_dotted_lazy_import_edge_cases(self):
+        """Repeated imports reuse proxies; writes, deletes, metadata hold."""
+        self._check_shadowed_pkg(
+            """
+            import types
+            import collision_pkg as pkg
+            assert pkg.child == "inside"
+            assert "collision_pkg.child" not in sys.modules
+            assert pkg.other is sys.modules["collision_pkg.other"]
+
+            lazy import collision_pkg.child
+            first = [vars(pkg)["child"]]
+            assert isinstance(first[0], types.LazyImportType)
+            lazy import collision_pkg.child
+            assert vars(pkg)["child"] is first[0]
+            lazy import collision_pkg.child.missing
+            assert vars(pkg)["child"] is not first[0]
+
+            pkg.child = "outside"
+            assert pkg.child == "outside"
+            lazy import collision_pkg.child
+            del pkg.child
+            assert not hasattr(pkg, "child")
+            assert "collision_pkg.child" not in sys.modules
+
+            lazy import collision_pkg.__name__
+            lazy import collision_pkg.__path__
+            lazy import collision_pkg.__spec__
+            assert vars(pkg)["__name__"] == "collision_pkg"
+            assert isinstance(vars(pkg)["__path__"], list)
+            assert vars(pkg)["__spec__"].name == "collision_pkg"
+            """,
+            init=(
+                'def child(): pass\n'
+                'def other(): pass\n'
+                'lazy import collision_pkg.child\n'
+                'lazy import collision_pkg.other\n'
+                'child = "inside"\n'
+            ),
+            extra_files=[("other.py", "")],
+        )
+
+    @support.requires_subprocess()
+    def test_from_import_prefers_existing_package_attribute(self):
+        """`from pkg import child` still prefers an existing attribute."""
+        for args, stmt in (
+            ((), "lazy from collision_pkg import child"),
+            (("-X", "lazy_imports=all"), "from collision_pkg import child"),
+        ):
+            with self.subTest(args=args):
+                self._check_shadowed_pkg(f"""
+                    {stmt}
+                    assert callable(child)
+                    assert "collision_pkg.child" not in sys.modules
+                    import collision_pkg as pkg
+                    assert pkg.child is child
+                """, args=args)
+
+    @support.requires_subprocess()
+    def test_dotted_lazy_import_does_not_run_spec_descriptors(self):
+        """Dotted lazy imports must not invoke __spec__ descriptors."""
+        code = textwrap.dedent("""
+            import sys, types
+            from importlib.machinery import ModuleSpec
+
+            class RaisingSpec:
+                @property
+                def _initializing(self):
+                    raise RuntimeError("_initializing descriptor was run")
+
+            class RaisingBool:
+                def __bool__(self):
+                    raise RuntimeError("_initializing __bool__ was run")
+
+            spec_with_bool = ModuleSpec("custom_pkg", None)
+            spec_with_bool._initializing = RaisingBool()
+            for spec in (RaisingSpec(), spec_with_bool):
+                pkg = types.ModuleType("custom_pkg")
+                pkg.__path__, pkg.__spec__, pkg.child = [], spec, "attr"
+                sys.modules["custom_pkg"] = pkg
+                lazy import custom_pkg.child
+        """)
+        assert_python_ok("-c", code)
 
 
 class DeletedModuleReimportTests(unittest.TestCase):
