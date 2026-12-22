@@ -421,6 +421,8 @@ class TestSysConfig(unittest.TestCase, VirtualEnvironmentMixin):
 
         # XXX more platforms to tests here
 
+    @unittest.skipIf(sys.platform == 'win32',
+                     'Windows ignores _PYTHON_HOST_PLATFORM')
     def test_wasi_cross_compiling(self):
         # The build Python doesn't have sys._wasi_info.
         for platform in 'wasip3-wasm32', 'wasi-wasm32':
