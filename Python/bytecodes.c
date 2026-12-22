@@ -2180,7 +2180,14 @@ dummy_func(
                 }
             }
             else {
-                err = PyDict_SetItem(GLOBALS(), name, PyStackRef_AsPyObjectBorrow(v));
+                PyObject *value = PyStackRef_AsPyObjectBorrow(v);
+                err = 0;
+                if (PyLazyImport_CheckExact(value)) {
+                    err = _PyLazyImport_Bind(tstate, value, name, GLOBALS());
+                }
+                if (err == 0) {
+                    err = PyDict_SetItem(GLOBALS(), name, value);
+                }
                 PyStackRef_CLOSE(v);
             }
             ERROR_IF(err < 0);

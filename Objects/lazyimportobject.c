@@ -27,11 +27,17 @@ typedef struct {
     // Declaration location.
     PyCodeObject *lz_code;
     int lz_instr_offset;
-    // The root was accessed, so its declared path requires import semantics.
-    int lz_active;
+    // A root is awaiting its bytecode consumer, pending, or active.
+    int lz_state;
 } PyLazyImportObject;
 
 #define PyLazyImportObject_CAST(op) ((PyLazyImportObject *)(op))
+
+enum {
+    LAZY_IMPORT_AWAITING_BINDING = -1,
+    LAZY_IMPORT_PENDING = 0,
+    LAZY_IMPORT_ACTIVE = 1,
+};
 
 static PyObject *lazy_import_name(PyLazyImportObject *m);
 static PyObject *lazy_import_load_child(PyThreadState *tstate, PyObject *declaration,
@@ -58,7 +64,7 @@ lazy_import_new(_PyInterpreterFrame *frame, PyObject *builtins,
 
     m->lz_code = NULL;
     m->lz_instr_offset = -1;
-    m->lz_active = 0;
+    m->lz_state = LAZY_IMPORT_PENDING;
 
     if (frame != NULL) {
         m->lz_code = (PyCodeObject *)Py_NewRef(_PyFrame_GetCode(frame));
@@ -161,6 +167,9 @@ _PyEval_LazyImportFrom(PyThreadState *tstate, _PyInterpreterFrame *frame,
         if (attr != NULL || PyErr_Occurred()) {
             return attr;
         }
+    }
+    if (_PyLazyImport_Bind(tstate, v, NULL, NULL) < 0) {
+        return NULL;
     }
     return _PyLazyImport_New(frame, NULL, v, name);
 }
@@ -518,7 +527,7 @@ lazy_import_resolve_impl(PyThreadState *tstate, PyObject *lazy_import,
         name, fromlist, _PyLong_GetZero()
     );
     if (obj != NULL && name != root->lz_from) {
-        FT_ATOMIC_STORE_INT_RELAXED(root->lz_active, 1);
+        FT_ATOMIC_STORE_INT_RELAXED(root->lz_state, LAZY_IMPORT_ACTIVE);
         FT_ATOMIC_STORE_INT_RELAXED(tstate->interp->imports.has_lazy_submodules, 1);
         int package = PyModule_CheckExact(obj) ?
             PyDict_Contains(_PyModule_GetDict(obj), &_Py_ID(__path__)) : 0;
@@ -690,7 +699,45 @@ _PyLazyImport_IsActive(PyObject *declaration)
 {
     assert(PyLazyImport_CheckExact(declaration));
     return FT_ATOMIC_LOAD_INT_RELAXED(
-        PyLazyImportObject_CAST(declaration)->lz_active);
+        PyLazyImportObject_CAST(declaration)->lz_state) == LAZY_IMPORT_ACTIVE;
+}
+
+void
+_PyLazyImport_DeferBinding(PyObject *declaration)
+{
+    assert(PyLazyImport_CheckExact(declaration));
+    PyLazyImportObject *lz = PyLazyImportObject_CAST(declaration);
+    assert(lz->lz_attr == NULL);
+    assert(lz->lz_state == LAZY_IMPORT_PENDING);
+    // This placeholder hasn't escaped IMPORT_NAME yet.
+    lz->lz_state = LAZY_IMPORT_AWAITING_BINDING;
+}
+
+int
+_PyLazyImport_Bind(PyThreadState *tstate, PyObject *declaration,
+                   PyObject *name, PyObject *globals)
+{
+    assert(PyLazyImport_CheckExact(declaration));
+    PyLazyImportObject *lz = PyLazyImportObject_CAST(declaration);
+    if (FT_ATOMIC_LOAD_INT_RELAXED(lz->lz_state) != LAZY_IMPORT_AWAITING_BINDING) {
+        return 0;
+    }
+    // STORE_NAME/STORE_GLOBAL receive the root directly for an import without
+    // an alias. IMPORT_FROM consumes the declaration without rebinding the
+    // package attribute. Neither needs to inspect the instruction stream.
+    FT_ATOMIC_STORE_INT_RELAXED(lz->lz_state, LAZY_IMPORT_PENDING);
+    if (name != NULL) {
+        Py_ssize_t dot = PyUnicode_FindChar(lz->lz_from, '.', 0,
+                                            PyUnicode_GET_LENGTH(lz->lz_from), 1);
+        if (dot == -2) {
+            return -1;
+        }
+        if (dot != PyUnicode_GET_LENGTH(name) ||
+            PyUnicode_Tailmatch(lz->lz_from, name, 0, dot, -1) != 1) {
+            globals = NULL;
+        }
+    }
+    return _PyImport_RegisterLazyDotted(tstate, lz->lz_from, declaration, globals);
 }
 
 // Loading pkg.child can replace a placeholder in pkg.child with the module

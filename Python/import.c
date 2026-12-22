@@ -4350,9 +4350,9 @@ register_pending_child(PyThreadState *tstate, PyObject *parent, PyObject *child,
 // Register each parent-child link for the existing attribute-miss path.
 // A one-tuple marks a declaration that can also replace an existing attribute
 // after the parent finishes loading. bare_globals is set only for bare imports.
-static int
-register_lazy_on_parent(PyThreadState *tstate, PyObject *name, PyObject *source,
-                        PyObject *bare_globals)
+int
+_PyImport_RegisterLazyDotted(PyThreadState *tstate, PyObject *name,
+                             PyObject *source, PyObject *bare_globals)
 {
     PyDictObject *pending =
         (PyDictObject *)LAZY_PENDING_SUBMODULES(tstate->interp);
@@ -4427,7 +4427,7 @@ register_from_lazy_on_parent(PyThreadState *tstate, PyObject *existing_module,
 
     rc = lazy_modules_add(tstate, fromname, NULL);
     if (rc == 0) {
-        rc = register_lazy_on_parent(tstate, fromname, Py_None, NULL);
+        rc = _PyImport_RegisterLazyDotted(tstate, fromname, Py_None, NULL);
     }
     Py_DECREF(fromname);
     return rc;
@@ -4598,7 +4598,7 @@ _PyImport_LazyImportModuleLevelObject(PyThreadState *tstate,
                                       PyObject *name, PyObject *builtins,
                                       PyObject *globals, PyObject *locals,
                                       PyObject *fromlist, int level,
-                                      _PyLazyImportBinding binding)
+                                      bool defer_dotted_binding)
 {
     assert(name != NULL);
     if (!PyUnicode_Check(name)) {
@@ -4703,15 +4703,19 @@ _PyImport_LazyImportModuleLevelObject(PyThreadState *tstate,
             }
         }
     }
-    else {
-        PyObject *bare_globals = NULL;
-        if (binding == _Py_LAZY_IMPORT_BIND_BARE_DOTTED &&
-            builtins == tstate->interp->builtins) {
-            bare_globals = globals;
-        }
-        if (register_lazy_on_parent(tstate, abs_name, res, bare_globals) < 0) {
+    else if (defer_dotted_binding && fromlist == Py_None && level == 0 &&
+             builtins == tstate->interp->builtins) {
+        Py_ssize_t dot = PyUnicode_FindChar(abs_name, '.', 0,
+                                            PyUnicode_GET_LENGTH(abs_name), 1);
+        if (dot == -2) {
             goto error;
         }
+        if (dot > 0) {
+            _PyLazyImport_DeferBinding(res);
+        }
+    }
+    else if (_PyImport_RegisterLazyDotted(tstate, abs_name, res, NULL) < 0) {
+        goto error;
     }
 
     goto done;

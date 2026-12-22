@@ -78,6 +78,17 @@ class BareDottedCollisionTests(unittest.TestCase):
                     raise AssertionError("accepted a non-package as a parent")
         """)
 
+    def test_storing_previous_import_does_not_rebind_child(self):
+        self.check("""
+            import sys
+            import collision_pkg.child
+            import collision_pkg as pkg
+            pkg.child = "replacement"
+            collision_pkg = globals()["collision_pkg"]
+            assert collision_pkg.child == "replacement"
+            assert "collision_pkg.child" not in sys.modules
+        """)
+
     def test_cached_bare_import_with_monitoring(self):
         self.check("""
             import marshal
