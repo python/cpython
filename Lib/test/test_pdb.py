@@ -5080,6 +5080,7 @@ class PdbTestInline(PdbTestBase):
         )
         return stdout, stderr
 
+    @support.force_not_colorized
     def test_step_after_return_from_outermost_frame(self):
         # gh-66196: Debugging ends after returning from the outermost frame.
         script = """
