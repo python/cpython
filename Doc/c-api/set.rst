@@ -329,3 +329,12 @@ See also the :c:func:`PySet_New` and :c:func:`PyFrozenSet_New` functions.
    Both on success and on error, these references are transferred to the builder;
    the caller must not use them after the call.
    (To clarify: on error, the references are "lost".)
+
+.. c:function:: int PySetBuilder_Contains(PySetBuilder *builder, PyObject *item)
+
+   Return ``1`` if found, ``0`` if not found, and ``-1`` if an error is encountered.
+
+   Similar to :c:func:`PySet_Contains`.
+
+   On success, return ``0``.
+   On error, set an exception and return ``-1``.

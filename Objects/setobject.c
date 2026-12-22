@@ -3575,3 +3575,18 @@ PySetBuilder_UpdateArraySteal(PySetBuilder *builder,
 {
     return setbuilder_update_array(builder, items, nitem, 1);
 }
+
+
+int
+PySetBuilder_Contains(PySetBuilder *builder, PyObject *item)
+{
+    assert(setbuilder_check_consistency(builder));
+    PySetObject *set = _PySet_CAST(builder);
+
+    Py_hash_t hash = PyObject_Hash(item);
+    if (hash == -1) {
+        set_unhashable_type(item);
+        return -1;
+    }
+    return set_contains_entry(set, item, hash);
+}

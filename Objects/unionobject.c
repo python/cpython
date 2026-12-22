@@ -130,7 +130,7 @@ union_richcompare(PyObject *a, PyObject *b, int op)
 
 typedef struct {
     PyObject *args;  // list
-    PyObject *hashable_args;  // set
+    PySetBuilder *hashable_args;
     PyObject *unhashable_args;  // list or NULL
     bool is_checked;  // whether to call type_check()
 } unionbuilder;
@@ -146,7 +146,7 @@ unionbuilder_init(unionbuilder *ub, bool is_checked)
     if (ub->args == NULL) {
         return false;
     }
-    ub->hashable_args = PySet_New(NULL);
+    ub->hashable_args = PySetBuilder_CreateFrozenSet(0);
     if (ub->hashable_args == NULL) {
         Py_DECREF(ub->args);
         return false;
@@ -160,7 +160,7 @@ static void
 unionbuilder_finalize(unionbuilder *ub)
 {
     Py_DECREF(ub->args);
-    Py_DECREF(ub->hashable_args);
+    PySetBuilder_Discard(ub->hashable_args);
     Py_XDECREF(ub->unhashable_args);
 }
 
@@ -190,14 +190,14 @@ unionbuilder_add_single_unchecked(unionbuilder *ub, PyObject *arg)
         }
     }
     else {
-        int contains = PySet_Contains(ub->hashable_args, arg);
+        int contains = PySetBuilder_Contains(ub->hashable_args, arg);
         if (contains < 0) {
             return false;
         }
         if (contains == 1) {
             return true;
         }
-        if (PySet_Add(ub->hashable_args, arg) < 0) {
+        if (PySetBuilder_Add(ub->hashable_args, arg) < 0) {
             return false;
         }
     }
@@ -568,7 +568,8 @@ make_union(unionbuilder *ub)
     if (args == NULL) {
         goto error;
     }
-    hashable_args = PyFrozenSet_New(ub->hashable_args);
+    hashable_args = PySetBuilder_Finish(ub->hashable_args);
+    ub->hashable_args = NULL;
     if (hashable_args == NULL) {
         goto error;
     }

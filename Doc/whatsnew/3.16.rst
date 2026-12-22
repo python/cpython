@@ -1640,6 +1640,7 @@ New features
   * :c:func:`PySetBuilder_Discard`
   * :c:func:`PySetBuilder_Add`
   * :c:func:`PySetBuilder_AddSteal`
+  * :c:func:`PySetBuilder_Contains`
   * :c:func:`PySetBuilder_Update`
   * :c:func:`PySetBuilder_UpdateArray`
   * :c:func:`PySetBuilder_UpdateArraySteal`

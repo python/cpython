@@ -96,3 +96,6 @@ PyAPI_FUNC(int) PySetBuilder_UpdateArraySteal(
     PySetBuilder *builder,
     PyObject *const *items,
     Py_ssize_t nitem);
+PyAPI_FUNC(int) PySetBuilder_Contains(
+    PySetBuilder *builder,
+    PyObject *item);
