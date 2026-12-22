@@ -221,7 +221,7 @@ basicblock_add_jump(basicblock *b, int opcode, basicblock *target, location loc,
     }
 
     RETURN_IF_ERROR(
-        basicblock_addop(b, opcode, target->b_label.id, loc, except));
+        basicblock_addop(b, opcode, 0, loc, except));
     last = basicblock_last_instr(b);
     assert(last && last->i_opcode == opcode);
     last->i_target = target;

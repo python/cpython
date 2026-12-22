@@ -1941,6 +1941,22 @@ class TestSpecifics(unittest.TestCase):
                     pass
             [[]]
 
+    def test_regression_gh_164130(self):
+        cases = (
+            "async def unique_name_0():\n"
+            "    (0 if unique_name_1 else {0 async for unique_name_2 in unique_name_3} or 0) and 0\n",
+
+            "async def unique_name_0():\n"
+            "    ([0] and {0 async for unique_name_1 in unique_name_2} or ()) and unique_name_3\n",
+
+            "async def unique_name_0():\n"
+            "    (0 if (lambda: 0) else {0 async for unique_name_2 in unique_name_3} and 0) or 0\n",
+        )
+
+        for index, source in enumerate(cases):
+            with self.subTest(case=index + 1):
+                compile(source, "<gh-164130>", "exec")
+
     def test_globals_dict_subclass(self):
         # gh-132386
         class WeirdDict(dict):
