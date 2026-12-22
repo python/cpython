@@ -1,0 +1,3 @@
+:func:`faulthandler.register` and :func:`faulthandler.unregister` are now
+available on Windows for :data:`~signal.SIGINT` and :data:`~signal.SIGBREAK`,
+to dump the traceback on Ctrl+C and Ctrl+Break.
