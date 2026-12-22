@@ -451,22 +451,25 @@ class ProactorReadinessTests(WindowsEventsTestCase):
         self.assertEqual(errors, [])
         state = self.loop._fd_polls[fd]
         self.assertTrue(state.closed)
-        self.assertIsNone(state.future)
+        poller = self.loop._proactor._afd_poller
+        self.assertFalse(poller.poll_state(state.base_socket)[0])
 
         # The callback stays registered until it is removed
         self.assertTrue(self.loop.remove_reader(a))
         self.assertEqual(self.loop._fd_polls, {})
 
-    def complete_poll(self, fd, complete):
-        # Complete the poll in flight in place of AFD.  The real poll is
-        # cancelled first, so that its completion is ignored as stale.
+    def complete_poll(self, fd, err=0, ready=0):
+        # Complete the poll in flight in place of AFD, via
+        # AFDPoller.simulate_completion() (see its own comment for why
+        # that is not a mock: it runs the same code a real completion
+        # would, just fed a result the caller chose instead of asking the
+        # kernel for one).  The real poll is cancelled first; the result
+        # is only reported once the cancellation is confirmed, so this
+        # takes a turn of the loop to be dispatched.
         state = self.loop._fd_polls[fd]
-        real_poll = state.future
-        fut = self.loop.create_future()
-        state.future = fut
-        real_poll.cancel()
-        complete(fut)
-        self.loop._fd_poll_done(fd, state, fut)
+        self.loop._proactor._afd_poller.simulate_completion(
+            state.base_socket, err, ready)
+        test_utils.run_briefly(self.loop)
         return state
 
     def register_blocked(self, sock, consume=False):
@@ -496,12 +499,12 @@ class ProactorReadinessTests(WindowsEventsTestCase):
             lambda loop, context: errors.append(context))
         reads, writes = self.register_blocked(a)
 
-        state = self.complete_poll(a.fileno(), lambda fut: fut.set_result(0))
+        state = self.complete_poll(a.fileno(), err=0, ready=0)
         test_utils.run_briefly(self.loop)
         self.assertEqual((reads, writes), ([], []))
         self.assertFalse(state.closed)
-        self.assertIsNotNone(state.future)
-        self.assertFalse(state.future.done())
+        poller = self.loop._proactor._afd_poller
+        self.assertTrue(poller.poll_state(state.base_socket)[0])
 
         # The socket is still polled
         b.send(b'x')
@@ -523,14 +526,15 @@ class ProactorReadinessTests(WindowsEventsTestCase):
             lambda loop, context: errors.append(context))
         reads, writes = self.register_blocked(a)
 
-        state = self.complete_poll(
-            a.fileno(), lambda fut: fut.set_exception(OSError('poll failed')))
+        # Any failure other than ERROR_INVALID_HANDLE/WSAENOTSOCK.
+        state = self.complete_poll(a.fileno(), err=1)
         for _ in range(10):
             test_utils.run_briefly(self.loop)
         self.assertEqual((reads, writes), ([None], [None]))
         self.assertEqual(errors, [])
         self.assertFalse(state.closed)
-        self.assertIsNotNone(state.future)
+        poller = self.loop._proactor._afd_poller
+        self.assertTrue(poller.poll_state(state.base_socket)[0])
 
         # The new poll still works
         b.send(b'data')
@@ -551,16 +555,15 @@ class ProactorReadinessTests(WindowsEventsTestCase):
             lambda loop, context: errors.append(context))
         reads, writes = self.register_blocked(a)
 
-        exc = OSError(0, 'The handle is invalid', None,
-                      windows_events.ERROR_INVALID_HANDLE)
         state = self.complete_poll(
-            a.fileno(), lambda fut: fut.set_exception(exc))
+            a.fileno(), err=windows_events.ERROR_INVALID_HANDLE)
         for _ in range(10):
             test_utils.run_briefly(self.loop)
         self.assertEqual((reads, writes), ([None], [None]))
         self.assertEqual(errors, [])
         self.assertTrue(state.closed)
-        self.assertIsNone(state.future)
+        poller = self.loop._proactor._afd_poller
+        self.assertFalse(poller.poll_state(state.base_socket)[0])
 
         self.assertTrue(self.loop.remove_reader(a))
         self.assertTrue(self.loop.remove_writer(a))
@@ -678,14 +681,15 @@ class ProactorReadinessTests(WindowsEventsTestCase):
         self.addCleanup(b.close)
         reads, writes = self.register_blocked(a, consume=True)
         state = self.loop._fd_polls[a.fileno()]
-        both = state.future
-        both_mask = state.poll_mask
+        poller = self.loop._proactor._afd_poller
+        both_pending, both_mask = poller.poll_state(state.base_socket)
+        self.assertTrue(both_pending)
 
         # Removing the writer does not cancel the poll in flight
         self.assertTrue(self.loop.remove_writer(a))
-        self.assertIs(state.future, both)
-        self.assertFalse(both.done())
-        self.assertEqual(state.poll_mask, both_mask)
+        pending, mask = poller.poll_state(state.base_socket)
+        self.assertTrue(pending)
+        self.assertEqual(mask, both_mask)
 
         # The reader is still called, and the poll is then re-armed for
         # the reader only
@@ -694,22 +698,27 @@ class ProactorReadinessTests(WindowsEventsTestCase):
         test_utils.run_briefly(self.loop)
         self.assertEqual(reads, [b'x'])
         self.assertEqual(writes, [])
-        self.assertIsNot(state.future, both)
-        self.assertIsNotNone(state.future)
-        self.assertEqual(state.poll_mask, windows_events._AFD_POLL_READABLE)
+        pending, mask = poller.poll_state(state.base_socket)
+        self.assertTrue(pending)
+        self.assertEqual(mask, windows_events._AFD_POLL_READABLE)
 
-        # Widening the interest again replaces the poll
-        reader_only = state.future
+        # Widening the interest again replaces the poll.  The cancel this
+        # requires cannot be waited on synchronously, so this takes a turn
+        # of the loop to be reflected in the submitted mask.
         self.loop.add_writer(a, writes.append, None)
-        self.assertTrue(reader_only.cancelled())
-        self.assertEqual(state.poll_mask, both_mask)
+        test_utils.run_briefly(self.loop)
+        pending, mask = poller.poll_state(state.base_socket)
+        self.assertTrue(pending)
+        self.assertEqual(mask, both_mask)
 
-        # Removing the last callback cancels the poll
-        last = state.future
+        # Removing the last callback cancels the poll.  Like the forced
+        # resubmits above, the cancellation itself cannot be waited on
+        # synchronously.
         self.assertTrue(self.loop.remove_reader(a))
         self.assertTrue(self.loop.remove_writer(a))
-        self.assertTrue(last.cancelled())
         self.assertEqual(self.loop._fd_polls, {})
+        test_utils.run_briefly(self.loop)
+        self.assertEqual(poller.pending_count(), 0)
 
     def test_narrowed_poll_ignores_unwanted_event(self):
         # A poll kept after narrowing the interest may complete with an
@@ -720,16 +729,16 @@ class ProactorReadinessTests(WindowsEventsTestCase):
         self.addCleanup(b.close)
         reads, writes = self.register_blocked(a)
         state = self.loop._fd_polls[a.fileno()]
+        poller = self.loop._proactor._afd_poller
         self.assertTrue(self.loop.remove_writer(a))
 
-        self.complete_poll(
-            a.fileno(),
-            lambda fut: fut.set_result(_overlapped.AFD_POLL_SEND))
+        self.complete_poll(a.fileno(), err=0, ready=_overlapped.AFD_POLL_SEND)
         test_utils.run_briefly(self.loop)
         test_utils.run_briefly(self.loop)
         self.assertEqual((reads, writes), ([], []))
-        self.assertIsNotNone(state.future)
-        self.assertEqual(state.poll_mask, windows_events._AFD_POLL_READABLE)
+        pending, mask = poller.poll_state(state.base_socket)
+        self.assertTrue(pending)
+        self.assertEqual(mask, windows_events._AFD_POLL_READABLE)
         self.assertTrue(self.loop.remove_reader(a))
 
     def fill_send_buffer(self, sock):
@@ -781,24 +790,27 @@ class ProactorReadinessTests(WindowsEventsTestCase):
         self.loop.add_reader(a, reader)
         test_utils.run_briefly(self.loop)
         state = self.loop._fd_polls[fd]
-        first = state.future
-        self.assertIsNotNone(first)
+        poller = self.loop._proactor._afd_poller
+        self.assertTrue(poller.poll_state(state.base_socket)[0])
 
-        # The same interest, given by another file object for the handle
+        # The same interest, given by another file object for the handle:
+        # still works (add_reader() always resubmits, in case the handle
+        # now belongs to a different socket).  The forced resubmit cannot
+        # be waited on synchronously, so give it a turn of the loop.
         self.loop.add_reader(fd, reader)
         self.assertIs(self.loop._fd_polls[fd], state)
         self.assertIs(state.fileobj, fd)
-        second = state.future
-        self.assertIsNotNone(second)
-        self.assertIsNot(second, first)
-        self.assertTrue(first.cancelled())
+        test_utils.run_briefly(self.loop)
+        self.assertTrue(poller.poll_state(state.base_socket)[0])
 
-        # The poll in flight is kept when the interest narrows
+        # The poll in flight is kept when the interest narrows: removing
+        # the writer just added does not force another resubmit.
         self.loop.add_writer(fd, lambda: None)
-        third = state.future
-        self.assertIsNot(third, second)
+        test_utils.run_briefly(self.loop)
+        both_mask = poller.poll_state(state.base_socket)[1]
+        self.assertNotEqual(both_mask, windows_events._AFD_POLL_READABLE)
         self.assertTrue(self.loop.remove_writer(fd))
-        self.assertIs(state.future, third)
+        self.assertEqual(poller.poll_state(state.base_socket)[1], both_mask)
 
         b.send(b'data')
         test_utils.run_until(self.loop, lambda: received)
@@ -810,8 +822,8 @@ class ProactorReadinessTests(WindowsEventsTestCase):
     def test_afd_handle_pool(self):
         # Polls are spread over a pool of AFD handles, a limited number per
         # handle, and handles are reused once polls finish.
-        proactor = self.loop._proactor
-        proactor._afd_group_size = 2
+        poller = self.loop._proactor._afd_poller
+        poller.group_size = 2
         pairs = []
         for _ in range(5):
             a, b = socket.socketpair()
@@ -827,8 +839,7 @@ class ProactorReadinessTests(WindowsEventsTestCase):
         for a, b in pairs:
             self.loop.add_reader(a, reader, a)
         test_utils.run_briefly(self.loop)
-        self.assertEqual(sorted(g.size for g in proactor._afd_groups),
-                         [1, 2, 2])
+        self.assertEqual(sorted(poller.group_sizes()), [1, 2, 2])
 
         for i, (a, b) in enumerate(pairs):
             b.send(b'%d' % i)
@@ -838,20 +849,22 @@ class ProactorReadinessTests(WindowsEventsTestCase):
         # Readers re-armed after their callbacks still fit in the pool
         for _ in range(5):
             test_utils.run_briefly(self.loop)
-        groups = list(proactor._afd_groups)
-        self.assertEqual(len(groups), 3)
-        self.assertEqual(sum(g.size for g in groups), 5)
+        sizes = poller.group_sizes()
+        self.assertEqual(len(sizes), 3)
+        self.assertEqual(sum(sizes), 5)
 
         for a, b in pairs:
             self.assertTrue(self.loop.remove_reader(a))
         test_utils.run_briefly(self.loop)
-        self.assertEqual([g.size for g in groups], [0, 0, 0])
+        self.assertEqual(poller.group_sizes(), [0, 0, 0])
 
         # The handles are reused rather than new ones being opened
         for a, b in pairs:
             self.loop.add_reader(a, reader, a)
         test_utils.run_briefly(self.loop)
-        self.assertEqual(proactor._afd_groups, groups)
+        new_sizes = poller.group_sizes()
+        self.assertEqual(len(new_sizes), 3)
+        self.assertEqual(sorted(new_sizes), [1, 2, 2])
         for a, b in pairs:
             self.loop.remove_reader(a)
 
@@ -865,7 +878,7 @@ class ProactorReadinessTests(WindowsEventsTestCase):
         test_utils.run_briefly(self.loop)
         self.loop.close()
         self.assertEqual(proactor._cache, {})
-        self.assertEqual(proactor._afd_groups, [])
+        self.assertIsNone(proactor._afd_poller)
 
 
 class ProactorPipeObjectSupportTests(unittest.TestCase):

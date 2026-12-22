@@ -1860,6 +1860,779 @@ _overlapped_GetBaseSocket_impl(PyObject *module, HANDLE Socket)
     return SetFromWindowsErr(err);
 }
 
+/*
+ * AFDPoller: a wepoll-style readiness poller for add_reader()/add_writer()
+ * on asyncio's ProactorEventLoop.  It shares the IocpProactor's
+ * own completion port (take_completion() below is called from
+ * IocpProactor._process_completion_status() for every status, not just
+ * these), the same way the AFD handles it opens already do, instead of
+ * owning one of its own -- so its completions interleave with every other
+ * operation's through one GetQueuedCompletionStatus() loop, just as they
+ * already do today.
+ *
+ * Because of that sharing, this type must never block waiting for one of
+ * its own completions: doing so could consume (and, via CONTAINING_RECORD,
+ * misinterpret the memory behind) a completion that belongs to an
+ * unrelated pending operation on the same port.  Both cancelling a
+ * submitted poll (submit_poll()) and tearing the poller down rely on this:
+ * neither waits here.  Tearing down instead relies on the caller
+ * (IocpProactor.close()) having already drained every pending poll by
+ * calling take_completion() for every status until pending_count() reaches
+ * zero, the same way close() already drains self._cache before closing.
+ *
+ * AFD handles are pooled (AFD_GROUP_SIZE polls per handle: cancelling one
+ * of N polls submitted on the same handle costs the kernel O(N) per the
+ * design note by Trio, which this follows), and add_reader()/add_writer()
+ * changes are only applied just before the next wait on the port (an
+ * update queue, like wepoll's port_update_events()), so that several
+ * changes to the same socket in one iteration end up as one submission.
+ */
+
+#define AFD_GROUP_SIZE 500
+
+typedef enum {
+    CANCEL_NONE = 0,
+    CANCEL_RESUBMIT,  /* cancelled to replace with a new mask: see
+                        * submit_poll() */
+    CANCEL_FREE,      /* cancelled because the socket was unregistered: see
+                        * socketstate_capsule_destructor() */
+    CANCEL_SIMULATED, /* cancelled by simulate_completion(): report its
+                        * injected (err, ready) once the real cancellation
+                        * is confirmed, instead of resubmitting. */
+} CancelReason;
+
+typedef struct AfdGroup {
+    HANDLE handle;
+    Py_ssize_t size;
+} AfdGroup;
+
+typedef struct SocketState {
+    OVERLAPPED overlapped;   /* reused for the socket's whole life */
+    AFD_POLL_INFO afd_poll;  /* reused buffer */
+    HANDLE base_socket;
+    AfdGroup *group;
+    DWORD want_mask;
+    DWORD submitted_mask;    /* 0 if nothing currently submitted */
+    PyObject *data;          /* opaque value given to register(), returned
+                               * by take_completion() */
+    PyObject *address_key;   /* int(&overlapped), cached since it never
+                               * changes: avoids a PyLong_FromVoidPtr() call
+                               * every time afdpoller_track() adds it to
+                               * self->addresses in the hot submit path */
+    int pending;             /* a poll is submitted and not yet completed */
+    CancelReason cancel_reason;
+    DWORD sim_err;           /* valid when cancel_reason == CANCEL_SIMULATED */
+    DWORD sim_ready;
+    int in_dirty;            /* already linked into the dirty list */
+    struct SocketState *dirty_next;
+} SocketState;
+
+typedef struct {
+    PyObject_HEAD
+    HANDLE iocp;              /* borrowed from the IocpProactor; never
+                               * closed by this object */
+    AfdGroup *groups;
+    Py_ssize_t ngroups;
+    Py_ssize_t groups_cap;
+    PyObject *sockets;        /* dict: int(base_socket) -> PyCapsule(state) */
+    PyObject *addresses;      /* set: int(&state->overlapped), for every
+                               * state currently pending, so that
+                               * take_completion() can safely tell whether
+                               * an address is one of ours before casting it
+                               * with CONTAINING_RECORD */
+    SocketState *dirty_head;  /* intrusive singly-linked list */
+    Py_ssize_t pending_count; /* len(addresses); close() drains until this
+                               * reaches 0 before discarding this object */
+    Py_ssize_t group_size;    /* AFD_GROUP_SIZE, overridable (tests only)
+                               * so the pool can be exercised without
+                               * needing hundreds of real sockets */
+} AFDPollerObject;
+
+static void
+afdpoller_mark_dirty(AFDPollerObject *self, SocketState *state)
+{
+    if (!state->in_dirty) {
+        state->in_dirty = 1;
+        state->dirty_next = self->dirty_head;
+        self->dirty_head = state;
+    }
+}
+
+static void
+afdpoller_remove_from_dirty(AFDPollerObject *self, SocketState *state)
+{
+    if (!state->in_dirty) {
+        return;
+    }
+    state->in_dirty = 0;
+    if (self->dirty_head == state) {
+        self->dirty_head = state->dirty_next;
+    }
+    else {
+        SocketState *cur = self->dirty_head;
+        while (cur != NULL && cur->dirty_next != state) {
+            cur = cur->dirty_next;
+        }
+        if (cur != NULL) {
+            cur->dirty_next = state->dirty_next;
+        }
+    }
+    state->dirty_next = NULL;
+}
+
+static AfdGroup *
+afdpoller_get_group(AFDPollerObject *self)
+{
+    for (Py_ssize_t i = 0; i < self->ngroups; i++) {
+        if (self->groups[i].size < self->group_size) {
+            return &self->groups[i];
+        }
+    }
+    if (self->ngroups == self->groups_cap) {
+        Py_ssize_t newcap = self->groups_cap ? self->groups_cap * 2 : 4;
+        AfdGroup *newgroups = PyMem_Realloc(self->groups,
+                                            newcap * sizeof(AfdGroup));
+        if (newgroups == NULL) {
+            PyErr_NoMemory();
+            return NULL;
+        }
+        self->groups = newgroups;
+        self->groups_cap = newcap;
+    }
+    HANDLE handle;
+    Py_BEGIN_ALLOW_THREADS
+    handle = CreateFileW(L"\\\\.\\GLOBALROOT\\Device\\Afd\\CPython",
+                         SYNCHRONIZE,
+                         FILE_SHARE_READ | FILE_SHARE_WRITE,
+                         NULL, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, NULL);
+    Py_END_ALLOW_THREADS
+    if (handle == INVALID_HANDLE_VALUE) {
+        PyErr_SetFromWindowsErr(0);
+        return NULL;
+    }
+    if (CreateIoCompletionPort(handle, self->iocp, 0, 0) == NULL) {
+        PyErr_SetFromWindowsErr(0);
+        CloseHandle(handle);
+        return NULL;
+    }
+    AfdGroup *group = &self->groups[self->ngroups++];
+    group->handle = handle;
+    group->size = 0;
+    return group;
+}
+
+static int
+afdpoller_track(AFDPollerObject *self, SocketState *state, int add)
+{
+    return add ? PySet_Add(self->addresses, state->address_key)
+               : PySet_Discard(self->addresses, state->address_key);
+}
+
+/* Submit (or resubmit) the poll for state to match state->want_mask.
+ * Never blocks: if a poll is already pending, it is cancelled and this
+ * returns immediately, leaving the actual resubmission for a later
+ * take_completion() call to do once that cancellation is confirmed (see
+ * CANCEL_RESUBMIT above).
+ *
+ * Unless force is true, a poll already in flight that still covers
+ * want_mask (because the interest only narrowed) is kept rather than
+ * cancelled: like wepoll and mio, if it completes with an event nobody
+ * wants any more, it is just re-armed with the narrower mask.  register()/
+ * modify() pass force=true for add_reader()/add_writer(), since the
+ * socket's handle may now belong to a different one and every add must
+ * submit a fresh poll for it regardless of whether the mask changed;
+ * take_completion()'s own re-arm after a completion does not need to
+ * force it.
+ *
+ * Returns 0 on success, -1 with a Python exception set on failure. */
+static int
+afdpoller_submit(AFDPollerObject *self, SocketState *state, int force)
+{
+    if (!force && state->submitted_mask == state->want_mask) {
+        return 0;
+    }
+    if (state->pending) {
+        if (!force && state->want_mask
+                && !(state->want_mask & ~state->submitted_mask)) {
+            return 0;  /* narrowed; the poll in flight still covers it */
+        }
+        if (state->cancel_reason == CANCEL_NONE) {
+            CancelIoEx(state->group->handle, &state->overlapped);
+            state->cancel_reason = CANCEL_RESUBMIT;
+        }
+        return 0;
+    }
+    state->submitted_mask = 0;
+    if (state->want_mask == 0) {
+        return 0;
+    }
+
+    AfdGroup *group = state->group;
+    if (group == NULL || group->size >= self->group_size) {
+        group = afdpoller_get_group(self);
+        if (group == NULL) {
+            return -1;
+        }
+        state->group = group;
+    }
+
+    memset(&state->overlapped, 0, sizeof(state->overlapped));
+    memset(&state->afd_poll, 0, sizeof(state->afd_poll));
+    state->afd_poll.Timeout.QuadPart = INT64_MAX;
+    state->afd_poll.NumberOfHandles = 1;
+    state->afd_poll.Exclusive = FALSE;
+    state->afd_poll.Handles[0].Handle = state->base_socket;
+    state->afd_poll.Handles[0].Events = state->want_mask;
+
+    if (afdpoller_track(self, state, 1) < 0) {
+        return -1;
+    }
+
+    BOOL ok;
+    Py_BEGIN_ALLOW_THREADS
+    ok = DeviceIoControl(group->handle, IOCTL_AFD_POLL,
+                         &state->afd_poll, sizeof(state->afd_poll),
+                         &state->afd_poll, sizeof(state->afd_poll),
+                         NULL, &state->overlapped);
+    Py_END_ALLOW_THREADS
+    DWORD err = ok ? ERROR_SUCCESS : GetLastError();
+    if (err != ERROR_SUCCESS && err != ERROR_IO_PENDING) {
+        afdpoller_track(self, state, 0);
+        PyErr_SetFromWindowsErr(err);
+        return -1;
+    }
+    state->pending = 1;
+    state->submitted_mask = state->want_mask;
+    group->size++;
+    self->pending_count++;
+    return 0;
+}
+
+static void
+afdpoller_free_state(SocketState *state)
+{
+    Py_XDECREF(state->data);
+    Py_XDECREF(state->address_key);
+    PyMem_Free(state);
+}
+
+/* Runs when the socket is unregistered (dropped from the lookup dict).
+ * If nothing is pending, free it now; otherwise cancel and let
+ * take_completion() free it once that is confirmed -- never block here. */
+static void
+afdpoller_socketstate_destructor(PyObject *capsule)
+{
+    SocketState *state = PyCapsule_GetPointer(capsule, "AFDPoller.SocketState");
+    if (state == NULL) {
+        return;
+    }
+    if (state->pending) {
+        if (state->cancel_reason == CANCEL_NONE) {
+            CancelIoEx(state->group->handle, &state->overlapped);
+        }
+        state->cancel_reason = CANCEL_FREE;
+    }
+    else {
+        afdpoller_free_state(state);
+    }
+}
+
+static PyObject *
+AFDPoller_new(PyTypeObject *type, PyObject *args, PyObject *kwds)
+{
+    PyObject *iocp_obj;
+    Py_ssize_t group_size = AFD_GROUP_SIZE;
+    if (!PyArg_ParseTuple(args, "O|n", &iocp_obj, &group_size)) {
+        return NULL;
+    }
+    HANDLE iocp = PyLong_AsVoidPtr(iocp_obj);
+    if (iocp == NULL && PyErr_Occurred()) {
+        return NULL;
+    }
+    AFDPollerObject *self = (AFDPollerObject *)type->tp_alloc(type, 0);
+    if (self == NULL) {
+        return NULL;
+    }
+    self->iocp = iocp;
+    self->groups = NULL;
+    self->ngroups = 0;
+    self->groups_cap = 0;
+    self->dirty_head = NULL;
+    self->pending_count = 0;
+    self->group_size = group_size;
+    self->sockets = PyDict_New();
+    self->addresses = PySet_New(NULL);
+    if (self->sockets == NULL || self->addresses == NULL) {
+        Py_DECREF(self);
+        return NULL;
+    }
+    return (PyObject *)self;
+}
+
+static void
+AFDPoller_dealloc(AFDPollerObject *self)
+{
+    /* The caller must have already drained every pending poll (see the
+     * file header); nothing can still be in flight against these handles. */
+    Py_CLEAR(self->sockets);
+    Py_CLEAR(self->addresses);
+    for (Py_ssize_t i = 0; i < self->ngroups; i++) {
+        CloseHandle(self->groups[i].handle);
+    }
+    PyMem_Free(self->groups);
+    Py_TYPE(self)->tp_free((PyObject *)self);
+}
+
+static SocketState *
+afdpoller_lookup(AFDPollerObject *self, HANDLE base_socket)
+{
+    PyObject *key = PyLong_FromVoidPtr((void *)base_socket);
+    if (key == NULL) {
+        return NULL;
+    }
+    PyObject *capsule = PyDict_GetItemWithError(self->sockets, key);
+    Py_DECREF(key);
+    if (capsule == NULL) {
+        if (!PyErr_Occurred()) {
+            PyErr_SetString(PyExc_KeyError, "socket not registered");
+        }
+        return NULL;
+    }
+    return (SocketState *)PyCapsule_GetPointer(capsule,
+                                               "AFDPoller.SocketState");
+}
+
+static PyObject *
+AFDPoller_register(AFDPollerObject *self, PyObject *args)
+{
+    PyObject *base_socket_obj;
+    unsigned long events;
+    PyObject *data;
+    if (!PyArg_ParseTuple(args, "OkO", &base_socket_obj, &events, &data)) {
+        return NULL;
+    }
+    HANDLE base_socket = PyLong_AsVoidPtr(base_socket_obj);
+    if (base_socket == NULL && PyErr_Occurred()) {
+        return NULL;
+    }
+
+    SocketState *state = PyMem_Malloc(sizeof(SocketState));
+    if (state == NULL) {
+        return PyErr_NoMemory();
+    }
+    memset(state, 0, sizeof(*state));
+    state->base_socket = base_socket;
+    state->want_mask = (DWORD)events;
+    Py_INCREF(data);
+    state->data = data;
+    /* The address of state->overlapped is stable for the state's whole
+     * life (it is never moved or reallocated), so this is computed once
+     * rather than on every submission. */
+    state->address_key = PyLong_FromVoidPtr(&state->overlapped);
+    if (state->address_key == NULL) {
+        afdpoller_free_state(state);
+        return NULL;
+    }
+
+    PyObject *key = PyLong_FromVoidPtr((void *)base_socket);
+    if (key == NULL) {
+        afdpoller_free_state(state);
+        return NULL;
+    }
+    PyObject *capsule = PyCapsule_New(state, "AFDPoller.SocketState",
+                                      afdpoller_socketstate_destructor);
+    if (capsule == NULL) {
+        Py_DECREF(key);
+        afdpoller_free_state(state);
+        return NULL;
+    }
+    int rc = PyDict_SetItem(self->sockets, key, capsule);
+    Py_DECREF(key);
+    Py_DECREF(capsule);
+    if (rc < 0) {
+        return NULL;
+    }
+    /* Submitted synchronously, not through the dirty queue: add_reader()/
+     * add_writer() rely on seeing a failure (e.g. the handle is already
+     * invalid) raised from here, and on deciding for themselves, from
+     * that, whether to unregister() this socket.  Only take_completion()'s
+     * own re-arm after a poll completes is lazy. */
+    if (afdpoller_submit(self, state, 1) < 0) {
+        return NULL;
+    }
+    Py_RETURN_NONE;
+}
+
+static PyObject *
+AFDPoller_modify(AFDPollerObject *self, PyObject *args)
+{
+    PyObject *base_socket_obj;
+    unsigned long events;
+    int force;
+    if (!PyArg_ParseTuple(args, "Okp", &base_socket_obj, &events, &force)) {
+        return NULL;
+    }
+    HANDLE base_socket = PyLong_AsVoidPtr(base_socket_obj);
+    if (base_socket == NULL && PyErr_Occurred()) {
+        return NULL;
+    }
+    SocketState *state = afdpoller_lookup(self, base_socket);
+    if (state == NULL) {
+        return NULL;
+    }
+    state->want_mask = (DWORD)events;
+    if (afdpoller_submit(self, state, force) < 0) {
+        return NULL;
+    }
+    Py_RETURN_NONE;
+}
+
+static PyObject *
+AFDPoller_unregister(AFDPollerObject *self, PyObject *args)
+{
+    PyObject *base_socket_obj;
+    if (!PyArg_ParseTuple(args, "O", &base_socket_obj)) {
+        return NULL;
+    }
+    HANDLE base_socket = PyLong_AsVoidPtr(base_socket_obj);
+    if (base_socket == NULL && PyErr_Occurred()) {
+        return NULL;
+    }
+    SocketState *state = afdpoller_lookup(self, base_socket);
+    if (state == NULL) {
+        return NULL;
+    }
+    /* The dict holds the only reference to the capsule; dropping it runs
+     * afdpoller_socketstate_destructor(), which cancels any pending poll
+     * without blocking and defers the actual free to take_completion() if
+     * needed. */
+    afdpoller_remove_from_dirty(self, state);
+    PyObject *key = PyLong_FromVoidPtr((void *)base_socket);
+    if (key == NULL) {
+        return NULL;
+    }
+    int rc = PyDict_DelItem(self->sockets, key);
+    Py_DECREF(key);
+    if (rc < 0) {
+        return NULL;
+    }
+    Py_RETURN_NONE;
+}
+
+/* Resubmit the poll for every socket take_completion() marked dirty while
+ * re-arming it after a completion.  register()/modify() submit
+ * synchronously instead (see their comments) and never need this; call
+ * just before next waiting on the completion port, like wepoll's
+ * port_update_events(), to pick up the rest.
+ *
+ * Unlike register()/modify(), a failure here has no caller to raise it to
+ * (this processes every dirty socket in one call, not one on behalf of a
+ * particular add_reader()/add_writer() call): a socket found to be closed
+ * (ERROR_INVALID_HANDLE or WSAENOTSOCK, the same as take_completion()
+ * checks for) is reported as a (data, AFD_POLL_LOCAL_CLOSE) result instead,
+ * the same as if its poll had completed that way.  Any other failure is
+ * raised, same as register()/modify(); returns a list of (data, events) on
+ * success, to report alongside take_completion()'s results. */
+static PyObject *
+AFDPoller_flush(AFDPollerObject *self, PyObject *Py_UNUSED(ignored))
+{
+    PyObject *result = PyList_New(0);
+    if (result == NULL) {
+        return NULL;
+    }
+    SocketState *state = self->dirty_head;
+    self->dirty_head = NULL;
+    while (state != NULL) {
+        SocketState *next = state->dirty_next;
+        state->in_dirty = 0;
+        state->dirty_next = NULL;
+        if (afdpoller_submit(self, state, 0) < 0) {
+            PyObject *exc = PyErr_GetRaisedException();
+            long winerror = -1;
+            if (PyErr_GivenExceptionMatches(exc, PyExc_OSError)) {
+                PyObject *we = PyObject_GetAttrString(exc, "winerror");
+                if (we != NULL) {
+                    winerror = PyLong_AsLong(we);
+                    Py_DECREF(we);
+                }
+                else {
+                    PyErr_Clear();
+                }
+            }
+            if (winerror != ERROR_INVALID_HANDLE && winerror != WSAENOTSOCK) {
+                PyErr_SetRaisedException(exc);
+                Py_DECREF(result);
+                return NULL;
+            }
+            Py_DECREF(exc);
+            PyObject *item = Py_BuildValue("(Ok)", state->data,
+                                           (unsigned long)AFD_POLL_LOCAL_CLOSE);
+            if (item == NULL || PyList_Append(result, item) < 0) {
+                Py_XDECREF(item);
+                Py_DECREF(result);
+                return NULL;
+            }
+            Py_DECREF(item);
+        }
+        state = next;
+    }
+    return result;
+}
+
+/* Build take_completion()'s (or simulate_completion()'s) result from err,
+ * the real or injected outcome of the poll that just completed for s, and
+ * re-arm it unless that outcome was a closed socket. */
+static PyObject *
+afdpoller_report(AFDPollerObject *self, SocketState *s, DWORD err)
+{
+    DWORD ready;
+    if (err == ERROR_SUCCESS) {
+        ready = s->afd_poll.Handles[0].Events;
+    }
+    else if (err == ERROR_INVALID_HANDLE || err == WSAENOTSOCK) {
+        /* The socket was closed: treat it like AFD_POLL_LOCAL_CLOSE. */
+        ready = AFD_POLL_LOCAL_CLOSE;
+    }
+    else {
+        /* Some other failure: let the callbacks find out from their next
+         * I/O call, and re-arm below (if the socket was closed in the
+         * meantime, re-arming finds that out). */
+        ready = (AFD_POLL_RECEIVE | AFD_POLL_ACCEPT | AFD_POLL_DISCONNECT |
+                AFD_POLL_SEND | AFD_POLL_CONNECT_FAIL | AFD_POLL_ABORT)
+                & ~AFD_POLL_LOCAL_CLOSE;
+    }
+    if (!(ready & AFD_POLL_LOCAL_CLOSE)) {
+        /* Level triggered: re-arm for the same interest, unless the caller
+         * changes it first (it sees this result before flush() runs
+         * again).  A closed socket is not re-armed: the caller is expected
+         * to unregister() it once it has woken reader/writer from this. */
+        afdpoller_mark_dirty(self, s);
+    }
+    return Py_BuildValue("(Ok)", s->data, (unsigned long)ready);
+}
+
+static PyObject *
+AFDPoller_take_completion(AFDPollerObject *self, PyObject *args)
+{
+    unsigned long long address_arg;
+    if (!PyArg_ParseTuple(args, "K", &address_arg)) {
+        return NULL;
+    }
+    OVERLAPPED *address = (OVERLAPPED *)(uintptr_t)address_arg;
+
+    PyObject *key = PyLong_FromVoidPtr(address);
+    if (key == NULL) {
+        return NULL;
+    }
+    int contains = PySet_Contains(self->addresses, key);
+    if (contains < 0) {
+        Py_DECREF(key);
+        return NULL;
+    }
+    if (!contains) {
+        Py_DECREF(key);
+        Py_RETURN_FALSE;  /* not one of ours */
+    }
+    if (PySet_Discard(self->addresses, key) < 0) {
+        Py_DECREF(key);
+        return NULL;
+    }
+    Py_DECREF(key);
+
+    SocketState *s = CONTAINING_RECORD(address, SocketState, overlapped);
+    s->pending = 0;
+    s->group->size--;
+    s->submitted_mask = 0;
+    self->pending_count--;
+
+    CancelReason reason = s->cancel_reason;
+    s->cancel_reason = CANCEL_NONE;
+
+    if (reason == CANCEL_FREE) {
+        afdpoller_free_state(s);
+        Py_RETURN_NONE;  /* handled; nothing to report */
+    }
+    if (reason == CANCEL_RESUBMIT) {
+        /* This completion was for the poll cancelled to replace it; it is
+         * safe to submit the new one now, and there is nothing to report
+         * for this one.  force is irrelevant: state->pending is already 0,
+         * so afdpoller_submit() cannot take the "keep it in flight" path
+         * regardless. */
+        if (afdpoller_submit(self, s, 0) < 0) {
+            return NULL;
+        }
+        Py_RETURN_NONE;
+    }
+    if (reason == CANCEL_SIMULATED) {
+        /* simulate_completion() injected this outcome and cancelled the
+         * real poll to make room for it, but could not safely act on it
+         * immediately: resubmitting then (reusing this same OVERLAPPED)
+         * could have collided with this very completion, still in flight.
+         * Now that it has arrived for real, it is safe to report. */
+        DWORD err = s->sim_err;
+        if (err == ERROR_SUCCESS) {
+            s->afd_poll.Handles[0].Events = s->sim_ready;
+        }
+        return afdpoller_report(self, s, err);
+    }
+
+    /* Determined here, from the handle already on hand, rather than taken
+     * from whatever dequeued this completion: the result is already
+     * available without blocking once IOCP has reported the completion,
+     * and this keeps take_completion() self-sufficient regardless of how
+     * completions are dequeued. */
+    DWORD transferred;
+    BOOL ok;
+    Py_BEGIN_ALLOW_THREADS
+    ok = GetOverlappedResult(s->group->handle, &s->overlapped, &transferred,
+                             FALSE);
+    Py_END_ALLOW_THREADS
+    DWORD err = ok ? ERROR_SUCCESS : GetLastError();
+    return afdpoller_report(self, s, err);
+}
+
+/* Test-only: queue a synthetic completion for base_socket's pending poll,
+ * using the given err and (for err == ERROR_SUCCESS) ready instead of
+ * asking the kernel for them.  This exercises the same real code
+ * (afdpoller_report(), via take_completion()'s CANCEL_SIMULATED case) for
+ * outcomes that are real -- the comments there and in _dispatch_fd_ready()
+ * in windows_events.py describe when they happen -- but impractical to
+ * trigger deterministically through a real socket.
+ *
+ * The result is not available immediately: the real pending poll is
+ * cancelled to make room for it, and resubmitting (reusing the same
+ * OVERLAPPED) before that cancellation is confirmed could collide with
+ * it, the same hazard afdpoller_submit() defers CANCEL_RESUBMIT for.  So
+ * this, too, only takes effect once take_completion() sees the real
+ * cancellation go through -- the caller must run the loop (e.g. one
+ * test_utils.run_briefly()) for it to be reported and dispatched. */
+static PyObject *
+AFDPoller_simulate_completion(AFDPollerObject *self, PyObject *args)
+{
+    PyObject *base_socket_obj;
+    unsigned long err;
+    unsigned long ready = 0;
+    if (!PyArg_ParseTuple(args, "Ok|k", &base_socket_obj, &err, &ready)) {
+        return NULL;
+    }
+    HANDLE base_socket = PyLong_AsVoidPtr(base_socket_obj);
+    if (base_socket == NULL && PyErr_Occurred()) {
+        return NULL;
+    }
+    SocketState *s = afdpoller_lookup(self, base_socket);
+    if (s == NULL) {
+        return NULL;
+    }
+    if (!s->pending) {
+        PyErr_SetString(PyExc_ValueError, "no poll pending for this socket");
+        return NULL;
+    }
+    if (s->cancel_reason != CANCEL_NONE) {
+        PyErr_SetString(PyExc_ValueError,
+            "a cancellation is already pending for this socket");
+        return NULL;
+    }
+
+    s->sim_err = (DWORD)err;
+    s->sim_ready = (DWORD)ready;
+    s->cancel_reason = CANCEL_SIMULATED;
+    CancelIoEx(s->group->handle, &s->overlapped);
+    Py_RETURN_NONE;
+}
+
+static PyObject *
+AFDPoller_pending_count(AFDPollerObject *self, PyObject *Py_UNUSED(ignored))
+{
+    return PyLong_FromSsize_t(self->pending_count);
+}
+
+/* Test-only: the number of polls currently in flight on each AFD group
+ * handle, so tests can check the pool (AFD_GROUP_SIZE per handle, handles
+ * reused once empty) without reaching into the handles themselves. */
+static PyObject *
+AFDPoller_group_sizes(AFDPollerObject *self, PyObject *Py_UNUSED(ignored))
+{
+    PyObject *result = PyList_New(self->ngroups);
+    if (result == NULL) {
+        return NULL;
+    }
+    for (Py_ssize_t i = 0; i < self->ngroups; i++) {
+        PyObject *size = PyLong_FromSsize_t(self->groups[i].size);
+        if (size == NULL) {
+            Py_DECREF(result);
+            return NULL;
+        }
+        PyList_SET_ITEM(result, i, size);
+    }
+    return result;
+}
+
+/* Test-only: whether base_socket has a poll currently submitted, and the
+ * mask it covers, mirroring what used to be state.future/state.poll_mask
+ * before the update queue and AFD pool moved to C. */
+static PyObject *
+AFDPoller_poll_state(AFDPollerObject *self, PyObject *args)
+{
+    PyObject *base_socket_obj;
+    if (!PyArg_ParseTuple(args, "O", &base_socket_obj)) {
+        return NULL;
+    }
+    HANDLE base_socket = PyLong_AsVoidPtr(base_socket_obj);
+    if (base_socket == NULL && PyErr_Occurred()) {
+        return NULL;
+    }
+    SocketState *s = afdpoller_lookup(self, base_socket);
+    if (s == NULL) {
+        return NULL;
+    }
+    return Py_BuildValue("(Ok)", s->pending ? Py_True : Py_False,
+                         (unsigned long)s->submitted_mask);
+}
+
+static PyMethodDef AFDPoller_methods[] = {
+    {"register", (PyCFunction)AFDPoller_register, METH_VARARGS,
+     "register(base_socket, events, data)"},
+    {"modify", (PyCFunction)AFDPoller_modify, METH_VARARGS,
+     "modify(base_socket, events, force)"},
+    {"unregister", (PyCFunction)AFDPoller_unregister, METH_VARARGS,
+     "unregister(base_socket)"},
+    {"flush", (PyCFunction)AFDPoller_flush, METH_NOARGS,
+     "flush(): submit/cancel/replace polls for every dirty socket"},
+    {"take_completion", (PyCFunction)AFDPoller_take_completion, METH_VARARGS,
+     "take_completion(address) -> False | None | (data, events)"},
+    {"simulate_completion", (PyCFunction)AFDPoller_simulate_completion,
+     METH_VARARGS,
+     "simulate_completion(base_socket, err, ready=0); reported once the "
+     "loop is run; test-only"},
+    {"pending_count", (PyCFunction)AFDPoller_pending_count, METH_NOARGS,
+     "pending_count() -> int"},
+    {"group_sizes", (PyCFunction)AFDPoller_group_sizes, METH_NOARGS,
+     "group_sizes() -> [int, ...]; test-only"},
+    {"poll_state", (PyCFunction)AFDPoller_poll_state, METH_VARARGS,
+     "poll_state(base_socket) -> (pending, submitted_mask); test-only"},
+    {NULL, NULL}
+};
+
+static PyMemberDef AFDPoller_members[] = {
+    /* Settable (test-only): exercising the pool without hundreds of real
+     * sockets means overriding this smaller, after construction (the
+     * IocpProactor that owns this poller has already created it). */
+    {"group_size", Py_T_PYSSIZET, offsetof(AFDPollerObject, group_size), 0,
+     "Maximum polls in flight per AFD handle before opening another"},
+    {NULL}
+};
+
+static PyTypeObject AFDPollerType = {
+    PyVarObject_HEAD_INIT(NULL, 0)
+    .tp_name = "_overlapped.AFDPoller",
+    .tp_basicsize = sizeof(AFDPollerObject),
+    .tp_dealloc = (destructor)AFDPoller_dealloc,
+    .tp_flags = Py_TPFLAGS_DEFAULT,
+    .tp_methods = AFDPoller_methods,
+    .tp_members = AFDPoller_members,
+    .tp_new = AFDPoller_new,
+};
+
 static PyObject*
 Overlapped_getaddress(PyObject *op, void *Py_UNUSED(closure))
 {
@@ -2272,6 +3045,13 @@ overlapped_exec(PyObject *module)
     int rc = PyModule_AddType(module, overlapped_type);
     Py_DECREF(overlapped_type);
     if (rc < 0) {
+        return -1;
+    }
+
+    if (PyType_Ready(&AFDPollerType) < 0) {
+        return -1;
+    }
+    if (PyModule_AddType(module, &AFDPollerType) < 0) {
         return -1;
     }
 
