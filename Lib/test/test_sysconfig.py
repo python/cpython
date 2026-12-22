@@ -409,15 +409,13 @@ class TestSysConfig(unittest.TestCase, VirtualEnvironmentMixin):
         # WASI
         sys.platform = 'wasi'
         self._set_uname(('wasi', '(none)', '0.0.0', '0.0.0', 'wasm32'))
-        for wasi_version, sdk_version, expected in (
-            ('p1', '24.0', 'wasip1-sdk_24-wasm32'),
-            ('p3', '35.0', 'wasip3-sdk_35-wasm32'),
-            ('p3', '35.0+m', 'wasip3-sdk_35-wasm32'),
-            ('1.0', '40.0', 'wasi-sdk_40-wasm32'),
+        for wasi_version, expected in (
+            ('p1', 'wasip1-wasm32'),
+            ('p3', 'wasip3-wasm32'),
+            ('1.0', 'wasi-wasm32'),
         ):
-            with self.subTest(wasi_version=wasi_version, sdk_version=sdk_version):
-                info = types.SimpleNamespace(wasi_version=wasi_version,
-                                             wasi_sdk_version=sdk_version)
+            with self.subTest(wasi_version=wasi_version):
+                info = types.SimpleNamespace(wasi_version=wasi_version)
                 with patch.object(sys, '_wasi_info', info, create=True):
                     self.assertEqual(get_platform(), expected)
 
@@ -425,7 +423,7 @@ class TestSysConfig(unittest.TestCase, VirtualEnvironmentMixin):
 
     def test_wasi_cross_compiling(self):
         # The build Python doesn't have sys._wasi_info.
-        for platform in 'wasip3-sdk_35-wasm32', 'wasi-sdk_40-wasm32':
+        for platform in 'wasip3-wasm32', 'wasi-wasm32':
             with (self.subTest(platform), EnvironmentVarGuard() as env):
                 env['_PYTHON_HOST_PLATFORM'] = platform
                 env.unset('PYTHONUSERBASE')

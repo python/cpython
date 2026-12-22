@@ -712,7 +712,7 @@ def get_platform():
     - macosx-15.5-arm64
     - macosx-26.0-universal2 (macOS on Apple Silicon or Intel)
     - android-24-arm64_v8a
-    - wasip3-sdk_35-wasm32 (WASI 0.3, built with WASI SDK 35)
+    - wasip3-wasm32 (WASI 0.3)
 
     For other non-POSIX platforms, currently just returns :data:`sys.platform`."""
     if os.name == 'nt':
@@ -777,10 +777,10 @@ def get_platform():
     elif osname == "wasi" and release:
         # os.uname() doesn't tell the version of WASI. Keep this in sync with
         # _PYTHON_HOST_PLATFORM in configure.ac, used when cross-compiling.
-        info = sys._wasi_info
-        if info.wasi_version.startswith("p"):
-            osname += info.wasi_version
-        release = "sdk_" + info.wasi_sdk_version.partition(".")[0]
+        wasi_version = sys._wasi_info.wasi_version
+        if wasi_version.startswith("p"):
+            osname += wasi_version
+        release = None
     elif osname[:3] == "aix":
         from _aix_support import aix_platform
         return aix_platform()

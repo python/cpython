@@ -1364,22 +1364,10 @@ else
 fi
 rm -f conftest.out
 
-dnl Now that the compiler is known, add the WASI and WASI SDK versions to the
-dnl platform. Keep this in sync with sysconfig.get_platform().
+dnl Now that the compiler is known, add the WASI version to the platform.
+dnl Keep this in sync with sysconfig.get_platform().
 if test "$cross_compiling" = yes && test "$ac_sys_system" = "WASI"; then
-  AC_MSG_CHECKING([WASI SDK version])
-  cat > conftest.c <<EOF
-#include <wasi/version.h>
-WASI_SDK_VERSION=__wasi_sdk_version__
-EOF
-  _wasi_sdk_version=$($CC $CPPFLAGS -E conftest.c 2>&AS_MESSAGE_LOG_FD | tr -d ' ' | sed -n 's/^WASI_SDK_VERSION="\([[0-9]]*\).*/\1/p')
-  rm -f conftest.c
-  if test -z "$_wasi_sdk_version"; then
-    AC_MSG_ERROR([could not determine the WASI SDK version])
-  fi
-  AC_MSG_RESULT([$_wasi_sdk_version])
-  _wasi_name=$(echo "$PLATFORM_TRIPLET" | cut -d '-' -f2)
-  _PYTHON_HOST_PLATFORM="${_wasi_name}-sdk_${_wasi_sdk_version}-${host_cpu}"
+  _PYTHON_HOST_PLATFORM=$(echo "$PLATFORM_TRIPLET" | cut -d '-' -f2)-$host_cpu
 fi
 
 dnl On some platforms, using a true "triplet" for MULTIARCH would be redundant.

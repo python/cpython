@@ -395,7 +395,7 @@ Other functions
    - macosx-15.5-arm64
    - macosx-26.0-universal2 (macOS on Apple Silicon or Intel)
    - android-24-arm64_v8a
-   - wasip3-sdk_35-wasm32 (WASI 0.3, built with WASI SDK 35)
+   - wasip3-wasm32 (WASI 0.3)
 
    For other non-POSIX platforms, currently just returns :data:`sys.platform`.
 

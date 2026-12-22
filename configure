@@ -7585,21 +7585,7 @@ fi
 rm -f conftest.out
 
 if test "$cross_compiling" = yes && test "$ac_sys_system" = "WASI"; then
-  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking WASI SDK version" >&5
-printf %s "checking WASI SDK version... " >&6; }
-  cat > conftest.c <<EOF
-#include <wasi/version.h>
-WASI_SDK_VERSION=__wasi_sdk_version__
-EOF
-  _wasi_sdk_version=$($CC $CPPFLAGS -E conftest.c 2>&5 | tr -d ' ' | sed -n 's/^WASI_SDK_VERSION="\([0-9]*\).*/\1/p')
-  rm -f conftest.c
-  if test -z "$_wasi_sdk_version"; then
-    as_fn_error $? "could not determine the WASI SDK version" "$LINENO" 5
-  fi
-  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $_wasi_sdk_version" >&5
-printf "%s\n" "$_wasi_sdk_version" >&6; }
-  _wasi_name=$(echo "$PLATFORM_TRIPLET" | cut -d '-' -f2)
-  _PYTHON_HOST_PLATFORM="${_wasi_name}-sdk_${_wasi_sdk_version}-${host_cpu}"
+  _PYTHON_HOST_PLATFORM=$(echo "$PLATFORM_TRIPLET" | cut -d '-' -f2)-$host_cpu
 fi
 
 { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for multiarch" >&5

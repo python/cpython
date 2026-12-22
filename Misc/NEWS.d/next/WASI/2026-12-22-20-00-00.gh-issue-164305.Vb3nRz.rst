@@ -1,5 +1,4 @@
-On WASI, :func:`sysconfig.get_platform` now includes the WASI version and the
-major version of the WASI SDK, such as ``wasip3-sdk_35-wasm32``. It returns the
-same value when cross-compiling and at run time. File names of extension modules
-now include the WASI version, such as ``wasm32-wasip3`` instead of
-``wasm32-wasi``.
+On WASI, :func:`sysconfig.get_platform` now includes the WASI version, such as
+``wasip3-wasm32``. It returns the same value when cross-compiling and at run
+time. File names of extension modules now also include the WASI version, such as
+``wasm32-wasip3`` instead of ``wasm32-wasi``.
