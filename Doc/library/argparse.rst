@@ -1100,6 +1100,20 @@ conversion argument, if provided, before setting the attribute on the
    >>> parser.parse_args()
    Namespace(length=10, width=10.5)
 
+For an argument that accepts multiple values, a list supplied as ``default``
+is used as is.  The type_ converter applies to values supplied on the command
+line, but not to individual items in the default list::
+
+   >>> parser = argparse.ArgumentParser()
+   >>> _ = parser.add_argument("--numbers", nargs="+", type=int, default=["1"])
+   >>> parser.parse_args([])
+   Namespace(numbers=['1'])
+   >>> parser.parse_args(["--numbers", "2", "3"])
+   Namespace(numbers=[2, 3])
+
+To use converted values when the option is omitted, provide a list of the
+appropriate type, such as ``default=[1]``.
+
 For positional arguments with nargs_ equal to ``?`` or ``*``, the ``default`` value
 is used when no command-line argument was present::
 
