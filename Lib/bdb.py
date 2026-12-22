@@ -7,6 +7,7 @@ from inspect import CO_GENERATOR, CO_COROUTINE, CO_ASYNC_GENERATOR
 from types import CodeType
 lazy import fnmatch
 lazy import threading
+lazy import warnings
 lazy import weakref
 
 __all__ = ["BdbQuit", "Bdb", "Breakpoint"]
@@ -705,7 +706,8 @@ class Bdb:
             executable_lines = None
             source = ''.join(lines)
             if source:
-                with suppress(SyntaxError):
+                with suppress(SyntaxError), warnings.catch_warnings():
+                    warnings.simplefilter('ignore')
                     code = compile(source, filename, 'exec')
                     executable_lines = _get_executable_linenos(code)
                     _executable_linenos_cache[filename] = (lines, executable_lines)
