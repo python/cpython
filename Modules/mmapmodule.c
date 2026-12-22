@@ -139,23 +139,6 @@ typedef struct {
 #include "clinic/mmapmodule.c.h"
 
 
-/* Return a Py_ssize_t from the object arg. This conversion logic is similar
-   to what AC uses for `Py_ssize_t` arguments.
-
-   Returns -1 on error. Use PyErr_Occurred() to disambiguate.
-*/
-static Py_ssize_t
-_As_Py_ssize_t(PyObject *arg) {
-    assert(arg != NULL);
-    Py_ssize_t ival = -1;
-    PyObject *iobj = _PyNumber_Index(arg);
-    if (iobj != NULL) {
-        ival = PyLong_AsSsize_t(iobj);
-        Py_DECREF(iobj);
-    }
-    return ival;
-}
-
 static void
 mmap_object_dealloc(PyObject *op)
 {
@@ -603,13 +586,13 @@ mmap_gfind_lock_held(mmap_object *self, Py_buffer *view, PyObject *start_obj,
 
     CHECK_VALID(NULL);
     if (start_obj != Py_None) {
-        start = _As_Py_ssize_t(start_obj);
+        start = PyNumber_AsSsize_t(start_obj, PyExc_OverflowError);
         if (start == -1 && PyErr_Occurred()) {
             return NULL;
         }
 
         if (end_obj != Py_None) {
-            end = _As_Py_ssize_t(end_obj);
+            end = PyNumber_AsSsize_t(end_obj, PyExc_OverflowError);
             if (end == -1 && PyErr_Occurred()) {
                 return NULL;
             }
@@ -1383,7 +1366,7 @@ mmap_mmap_madvise_impl(mmap_object *self, int option, Py_ssize_t start,
     if (length_obj == Py_None) {
         length = self->size;
     } else {
-        length = _As_Py_ssize_t(length_obj);
+        length = PyNumber_AsSsize_t(length_obj, PyExc_OverflowError);
         if (length == -1 && PyErr_Occurred()) {
             return NULL;
         }
@@ -1567,22 +1550,16 @@ mmap_subscript_impl(mmap_object *self, PyObject *item)
         else if (step == 1)
             return _safe_PyBytes_FromStringAndSize(self->data + start, slicelen);
         else {
-            char *result_buf = (char *)PyMem_Malloc(slicelen);
-            PyObject *result;
-
-            if (result_buf == NULL)
-                return PyErr_NoMemory();
-
-            if (safe_copy_to_slice(result_buf, self->data, start, step,
-                                   slicelen) < 0)
-            {
-                result = NULL;
+            PyBytesWriter *writer = PyBytesWriter_Create(slicelen);
+            if (writer == NULL) {
+                return NULL;
             }
-            else {
-                result = PyBytes_FromStringAndSize(result_buf, slicelen);
+            if (safe_copy_to_slice(PyBytesWriter_GetData(writer), self->data,
+                                   start, step, slicelen) < 0) {
+                PyBytesWriter_Discard(writer);
+                return NULL;
             }
-            PyMem_Free(result_buf);
-            return result;
+            return PyBytesWriter_Finish(writer);
         }
     }
     else {

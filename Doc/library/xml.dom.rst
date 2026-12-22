@@ -759,7 +759,7 @@ inherits properties from :class:`Node`.
    If several elements have the same ID, the first one
    in document order is returned.
 
-   .. versionchanged:: next
+   .. versionchanged:: 3.16
       Previously, which of the elements with the same ID was returned
       was unspecified and could change between calls.
 
@@ -1143,8 +1143,7 @@ It is a subclass of :class:`CharacterData`.
 .. attribute:: Comment.data
 
    The content of the comment as a string.  The attribute contains all characters
-   between the leading ``<!-``\ ``-`` and trailing ``-``\ ``->``, but does not
-   include them.
+   between the leading ``<!--`` and trailing ``-->``, but does not include them.
 
 
 .. _dom-text-objects:

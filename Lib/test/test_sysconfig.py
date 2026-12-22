@@ -175,48 +175,61 @@ class TestSysConfig(unittest.TestCase, VirtualEnvironmentMixin):
         # The following directories were hardcoded in the venv module
         # before bpo-45413, here we assert the posix_venv scheme does not regress
         binpath = 'bin'
-        incpath = 'include'
         libpath = os.path.join('lib',
                                f'python{sysconfig._get_python_version_abi()}',
                                'site-packages')
 
         # Resolve the paths in an imaginary venv/ directory
         binpath = os.path.join('venv', binpath)
-        incpath = os.path.join('venv', incpath)
         libpath = os.path.join('venv', libpath)
 
-        # Mimic the venv module, set all bases to the venv directory
-        bases = ('base', 'platbase', 'installed_base', 'installed_platbase')
-        vars = {base: 'venv' for base in bases}
+        venv_paths = sysconfig.get_paths('posix_venv', vars={
+            'base': 'venv',
+            'platbase': 'venv',
+        })
 
-        self.assertEqual(binpath, sysconfig.get_path('scripts', scheme='posix_venv', vars=vars))
-        self.assertEqual(libpath, sysconfig.get_path('purelib', scheme='posix_venv', vars=vars))
+        self.assertEqual(venv_paths['scripts'], binpath)
+        self.assertEqual(venv_paths['purelib'], libpath)
 
-        # The include directory on POSIX isn't exactly the same as before,
-        # but it is "within"
-        sysconfig_includedir = sysconfig.get_path('include', scheme='posix_venv', vars=vars)
-        self.assertStartsWith(sysconfig_includedir, incpath + os.sep)
+        # The include directories are in the system installation, so they must
+        # be the same as in posix_prefix.
+        self.assertEqual(
+            venv_paths['include'],
+            sysconfig.get_path('include', scheme='posix_prefix'),
+        )
+        self.assertEqual(
+            venv_paths['platinclude'],
+            sysconfig.get_path('platinclude', scheme='posix_prefix'),
+        )
 
     def test_nt_venv_scheme(self):
         # The following directories were hardcoded in the venv module
         # before bpo-45413, here we assert the posix_venv scheme does not regress
         binpath = 'Scripts'
-        incpath = 'Include'
         libpath = os.path.join('Lib', 'site-packages')
 
         # Resolve the paths in an imaginary venv\ directory
-        venv = 'venv'
-        binpath = os.path.join(venv, binpath)
-        incpath = os.path.join(venv, incpath)
-        libpath = os.path.join(venv, libpath)
+        binpath = os.path.join('venv', binpath)
+        libpath = os.path.join('venv', libpath)
 
-        # Mimic the venv module, set all bases to the venv directory
-        bases = ('base', 'platbase', 'installed_base', 'installed_platbase')
-        vars = {base: 'venv' for base in bases}
+        venv_paths = sysconfig.get_paths('nt_venv', vars={
+            'base': 'venv',
+            'platbase': 'venv',
+        })
 
-        self.assertEqual(binpath, sysconfig.get_path('scripts', scheme='nt_venv', vars=vars))
-        self.assertEqual(incpath, sysconfig.get_path('include', scheme='nt_venv', vars=vars))
-        self.assertEqual(libpath, sysconfig.get_path('purelib', scheme='nt_venv', vars=vars))
+        self.assertEqual(venv_paths['scripts'], binpath)
+        self.assertEqual(venv_paths['purelib'], libpath)
+
+        # The include directories are in the system installation, so they must
+        # be the same as in nt.
+        self.assertEqual(
+            venv_paths['include'],
+            sysconfig.get_path('include', scheme='nt'),
+        )
+        self.assertEqual(
+            venv_paths['platinclude'],
+            sysconfig.get_path('platinclude', scheme='nt'),
+        )
 
     def test_venv_scheme(self):
         if sys.platform == 'win32':
@@ -709,6 +722,49 @@ class TestSysConfig(unittest.TestCase, VirtualEnvironmentMixin):
         self.assertNotEqual(data['prefix'], data['base_prefix'])
         self.assertNotEqual(data['exec_prefix'], data['base_exec_prefix'])
 
+    @unittest.skipIf(os.name != 'posix', 'pkg-config files are only installed on POSIX')
+    @unittest.skipIf(is_wasi or is_android or is_apple_mobile,
+                     'no pkg-config files on this platform')
+    @unittest.skipIf(get_config_var('RELOCATABLE') != 'yes',
+                     'requires --enable-relocatable')
+    @unittest.skipIf(is_python_build(),
+                     'pkg-config files are only installed by make install')
+    def test_pkgconfig_prefix(self):
+        libpc = os.path.join(os.path.dirname(sys._stdlib_dir), 'pkgconfig')
+        ldversion = get_config_var('LDVERSION')
+        for name in (f'python-{ldversion}.pc', f'python-{ldversion}-embed.pc'):
+            path = os.path.join(libpc, name)
+            if not os.path.exists(path):
+                self.skipTest(f'{path} not found')
+            with self.subTest(file=name), open(path, encoding='utf-8') as f:
+                prefix = next(line.removeprefix('prefix=').rstrip('\n')
+                              for line in f if line.startswith('prefix='))
+                self.assertStartsWith(prefix, '${pcfiledir}/')
+                resolved = prefix.replace('${pcfiledir}', libpc)
+                self.assertEqual(os.path.realpath(resolved),
+                                 os.path.realpath(sys.base_prefix))
+
+    @unittest.skipIf(os.name != 'posix', 'scripts are only installed on POSIX')
+    @unittest.skipIf(is_wasi or is_android or is_apple_mobile,
+                     'no installed scripts on this platform')
+    @unittest.skipIf(get_config_var('RELOCATABLE') != 'yes',
+                     'requires --enable-relocatable')
+    @unittest.skipIf(is_python_build(),
+                     'scripts are only installed by make install')
+    @requires_subprocess()
+    def test_relocatable_script(self):
+        script = os.path.join(sys._stdlib_dir,
+                              os.path.basename(get_config_var('LIBPL')),
+                              'python-config.py')
+        if not os.path.exists(script):
+            self.skipTest(f'{script} not found')
+        with open(script, encoding='utf-8') as f:
+            self.assertNotIn(get_config_var('EXENAME'), f.readline())
+        proc = subprocess.run([script, '--prefix'],
+                              capture_output=True, text=True, check=True)
+        self.assertEqual(os.path.realpath(proc.stdout.rstrip('\n')),
+                         os.path.realpath(sys.base_prefix))
+
     @unittest.skipIf(os.name != 'posix', '_sysconfig-vars JSON file is only available on POSIX')
     @unittest.skipIf(is_wasi, "_sysconfig-vars JSON file currently isn't available on WASI")
     @unittest.skipIf(is_android or is_apple_mobile, 'Android and iOS change the prefix')
@@ -741,6 +797,9 @@ class TestSysConfig(unittest.TestCase, VirtualEnvironmentMixin):
         # Keys dependent on Python being run from the prefix targetted when building (different on relocatable installs)
         if sysconfig._installation_is_relocated():
             ignore_keys |= {'prefix', 'exec_prefix', 'base', 'platbase', 'installed_base', 'installed_platbase', 'srcdir'}
+            if system_config_vars.get('RELOCATABLE') == 'yes':
+                # Paths inside the installation follow it.
+                json_config_vars = sysconfig._relocate_vars(json_config_vars)
 
         for key in ignore_keys:
             json_config_vars.pop(key, None)
@@ -769,6 +828,68 @@ class TestSysConfig(unittest.TestCase, VirtualEnvironmentMixin):
         self.assertEqual(config_vars['exec_prefix'], sys.exec_prefix)
         self.assertEqual(config_vars['platbase'], sys.exec_prefix)
 
+    def test_relocate_vars(self):
+        prefix = os.path.normpath(sys.base_prefix)
+        relocated = sysconfig._relocate_vars({
+            'prefix': '/old',
+            'exec_prefix': '/old',
+            'LIBDIR': '/old/lib',
+            'INCLDIRSTOMAKE': '/old/include /old/include/python3',
+            'CONFIG_ARGS': "'--prefix=/old'",
+            'TZPATH': '/old-share/zoneinfo',
+            'SIZEOF_LONG': 8,
+        })
+        self.assertEqual(relocated, {
+            'prefix': prefix,
+            'exec_prefix': prefix,
+            'LIBDIR': f'{prefix}/lib',
+            'INCLDIRSTOMAKE': f'{prefix}/include {prefix}/include/python3',
+            'CONFIG_ARGS': "'--prefix=/old'",
+            'TZPATH': '/old-share/zoneinfo',
+            'SIZEOF_LONG': 8,
+        })
+
+    @unittest.skipUnless(os.name == 'posix', 'requires build-time data')
+    @requires_subprocess()
+    def test_relocate_vars_other_installation(self):
+        # Cross-compilation tools select the data of another installation.
+        data = {'RELOCATABLE': 'yes', 'prefix': '/old', 'exec_prefix': '/old',
+                'LIBDIR': '/old/lib'}
+        code = 'import sysconfig; print(sysconfig.get_config_var("LIBDIR"))'
+        with temp_dir() as tmpdir:
+            name = sysconfig._get_sysconfigdata_name()
+            with open(os.path.join(tmpdir, f'{name}.py'), 'w') as f:
+                f.write(f'build_time_vars = {data!r}\n')
+            for env in (
+                {'_PYTHON_SYSCONFIGDATA_PATH': tmpdir},
+                {'_PYTHON_SYSCONFIGDATA_NAME': name, 'PYTHONPATH': tmpdir},
+            ):
+                with self.subTest(env=env):
+                    out = subprocess.check_output(
+                        [sys.executable, '-c', code],
+                        env=os.environ | env, text=True)
+                    self.assertEqual(out.strip(), '/old/lib')
+
+    @unittest.skipIf(get_config_var('RELOCATABLE') != 'yes',
+                     'requires --enable-relocatable')
+    @unittest.skipIf(is_python_build(), 'requires an installed Python')
+    @skip_unless_symlink
+    @requires_subprocess()
+    def test_relocatable_config_vars(self):
+        # A symlink to the installation stands in for a moved copy.
+        code = ('import sysconfig; '
+                'print(*sysconfig.get_config_vars("LIBDIR", "INCLUDEPY"), '
+                'sep="\\n")')
+        with temp_dir() as tmpdir:
+            prefix = os.path.join(tmpdir, 'prefix')
+            os.symlink(sys.base_prefix, prefix)
+            python = os.path.join(
+                prefix, os.path.relpath(sys._base_executable, sys.base_prefix))
+            out = subprocess.check_output([python, '-I', '-c', code],
+                                          text=True)
+        for path in out.splitlines():
+            self.assertStartsWith(path, prefix + os.sep)
+
     @unittest.skipUnless(os.name == 'posix', 'python-config.sh is POSIX only')
     @unittest.skipIf(is_wasi, "Incompatible with WASI mapdir and OOT builds")
     @unittest.skipIf(is_android or is_apple_mobile,
@@ -787,11 +908,11 @@ class TestSysConfig(unittest.TestCase, VirtualEnvironmentMixin):
         if not os.path.isfile(script):
             self.skipTest(f'{script!r} does not exist')
         with open(script, encoding='utf-8') as f:
-            if f.readline().rstrip() != '#!/bin/sh':
-                self.skipTest('python-config is not the shell script variant')
-
-        with open(script, encoding='utf-8') as f:
             script_text = f.read()
+        # With --enable-relocatable, the Python variant is run by /bin/sh too.
+        if (not script_text.startswith('#!/bin/sh\n')
+                or script_text.startswith("#!/bin/sh\n'''exec'")):
+            self.skipTest('python-config is not the shell script variant')
         makefile_vars = _parse_makefile(sysconfig.get_makefile_filename())
         configured_prefix = makefile_vars['prefix']
 
