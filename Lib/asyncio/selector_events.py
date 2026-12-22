@@ -13,6 +13,7 @@ import itertools
 import os
 import selectors
 import socket
+import sys
 import warnings
 import weakref
 try:
@@ -23,6 +24,7 @@ except ImportError:  # pragma: no cover
 from . import base_events
 from . import constants
 from . import events
+from . import format_helpers
 from . import futures
 from . import protocols
 from . import sslproto
@@ -42,6 +44,59 @@ if _HAS_SENDMSG:
         if SC_IOV_MAX <= 0:
             # sysconf() returns -1 when the limit is indeterminate.
             SC_IOV_MAX = 16  # _XOPEN_IOV_MAX, the POSIX minimum
+
+def _read_from_self(loop_ref):
+    loop = loop_ref()
+    if loop is not None:
+        loop._read_from_self()
+
+
+class _SelfPipeHandle(events.Handle):
+    """Handle for the self-pipe reader that holds a weak reference to loop."""
+
+    __slots__ = ('_loop_ref',)
+
+    def __init__(self, loop):
+        self._loop_ref = weakref.ref(loop)
+        super().__init__(_read_from_self, (self._loop_ref,), loop, None)
+        self._loop = None
+
+    def _repr_info(self):
+        info = [self.__class__.__name__]
+        if self._cancelled:
+            info.append('cancelled')
+        loop = self._loop_ref()
+        format_cb = getattr(format_helpers, '_format_callback_source', None)
+        if self._callback is not None and format_cb is not None:
+            info.append(format_cb(
+                self._callback, self._args,
+                debug=loop.get_debug() if loop is not None else False))
+        if self._source_traceback:
+            frame = self._source_traceback[-1]
+            info.append(f'created at {frame[0]}:{frame[1]}')
+        return info
+
+    def cancel(self, _is_finalizing=sys.is_finalizing):
+        if not self._cancelled:
+            self._cancelled = True
+            loop = self._loop_ref()
+            if (loop is not None and loop.get_debug()
+                    and not _is_finalizing()):
+                self._repr = repr(self)
+            self._callback = None
+            self._args = None
+
+    def _run(self):
+        loop = self._loop_ref()
+        if loop is None:
+            return
+        prev = self._loop
+        self._loop = loop
+        try:
+            super()._run()
+        finally:
+            self._loop = prev
+
 
 def _test_selector_event(selector, fd, event):
     # Test if the selector is monitoring 'event' events
@@ -113,7 +168,9 @@ class BaseSelectorEventLoop(base_events.BaseEventLoop):
             self._selector = None
 
     def _close_self_pipe(self):
-        self._remove_reader(self._ssock.fileno())
+        if (selectors is not None
+                and getattr(selectors, '_fileobj_to_fd', None) is not None):
+            self._remove_reader(self._ssock.fileno())
         self._ssock.close()
         self._ssock = None
         self._csock.close()
@@ -126,7 +183,8 @@ class BaseSelectorEventLoop(base_events.BaseEventLoop):
         self._ssock.setblocking(False)
         self._csock.setblocking(False)
         self._internal_fds += 1
-        self._add_reader(self._ssock.fileno(), self._read_from_self)
+        self._selector.register(self._ssock.fileno(), selectors.EVENT_READ,
+                                (_SelfPipeHandle(self), None))
 
     def _process_self_data(self, data):
         pass

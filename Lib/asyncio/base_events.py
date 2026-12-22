@@ -781,7 +781,7 @@ class BaseEventLoop(events.AbstractEventLoop):
             raise RuntimeError("Cannot close a running event loop")
         if self._closed:
             return
-        if self._debug:
+        if self._debug and logger is not None:
             logger.debug("Close %r", self)
         self._closed = True
         self._ready.clear()
