@@ -3239,7 +3239,7 @@ is_bare_dotted_import(PyObject *name)
                 continue;
             }
             if ((inst.op.code == STORE_NAME || inst.op.code == STORE_GLOBAL) &&
-                arg < PyTuple_GET_SIZE(code->co_names)) {
+                arg < (size_t)PyTuple_GET_SIZE(code->co_names)) {
                 PyObject *target = PyTuple_GET_ITEM(code->co_names, arg);
                 bare_dotted = PyUnicode_Check(target) &&
                     PyUnicode_GET_LENGTH(target) == dot &&
