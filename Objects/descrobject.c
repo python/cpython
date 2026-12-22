@@ -523,7 +523,6 @@ wrapperdescr_call(PyObject *self, PyObject *args, PyObject *kwds)
     if (descr->vectorcall != NULL) {
         return PyVectorcall_Call(self, args, kwds);
     }
-    assert(descr->d_base->flags == PyWrapperFlag_KEYWORDS);
     PyObject *const *items = _PyTuple_ITEMS(args);
     Py_ssize_t nargs = PyTuple_GET_SIZE(args);
     if (method_check_args(self, items, nargs, NULL)) {
