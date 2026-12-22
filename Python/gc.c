@@ -1645,8 +1645,8 @@ gc_collect_main(PyThreadState *tstate, int generation, _PyGC_Reason reason)
     PyGC_Head wrcb_to_call;
     gc_list_init(&wrcb_to_call);
     Py_ssize_t collectable_count;
-    bool needs_weakref_cleanup;
-    bool has_pending_callbacks = prepare_callbacks(&unreachable, &wrcb_to_call, &collectable_count, &needs_weakref_cleanup);
+    bool needs_cleanup_pass;
+    bool has_pending_callbacks = prepare_callbacks(&unreachable, &wrcb_to_call, &collectable_count, &needs_cleanup_pass);
     has_pending_callbacks |= needs_resurrection_check;
 
     PyGC_Head final_unreachable;
@@ -1657,7 +1657,7 @@ gc_collect_main(PyThreadState *tstate, int generation, _PyGC_Reason reason)
             collectable = &final_unreachable;
             // Python code may have changed the garbage set or created weakrefs.
             // Refresh both cleanup and counting.
-            needs_weakref_cleanup = true;
+            needs_cleanup_pass = true;
         }
     }
     validate_list(old, collecting_clear_unreachable_clear);
@@ -1669,7 +1669,7 @@ gc_collect_main(PyThreadState *tstate, int generation, _PyGC_Reason reason)
      * and create new weakrefs.  If those weakrefs were not cleared, they
      * could reveal unreachable objects.  Callbacks are not executed.
      */
-    if (needs_weakref_cleanup) {
+    if (needs_cleanup_pass) {
         collectable_count = clear_weakrefs(collectable);
     }
     stats.collected += collectable_count;
