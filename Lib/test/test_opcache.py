@@ -1867,6 +1867,51 @@ class TestSpecializer(TestBase):
 
     @cpython_only
     @requires_specialization
+    def test_store_attr_instance_value_shadowed(self):
+        # A class attribute without __set__ does not prevent
+        # specialization of storing the instance attribute.
+        def func(self): pass
+
+        for name, class_attr in [
+            ("default", None),
+            ("method", func),
+            ("classmethod", classmethod(func)),
+            ("staticmethod", staticmethod(func)),
+            ("builtin_classmethod", dict.__dict__["fromkeys"]),
+        ]:
+            with self.subTest(name):
+                class C:
+                    x = class_attr
+                    def __init__(self):
+                        self.x = 0
+
+                @reset_code
+                def set_value(n):
+                    c = C()
+                    for i in range(n):
+                        c.x = i
+                    return c
+
+                c = set_value(_testinternalcapi.SPECIALIZATION_THRESHOLD)
+                self.assertEqual(
+                    c.x, _testinternalcapi.SPECIALIZATION_THRESHOLD - 1)
+                self.assertIs(C.__dict__["x"], class_attr)
+                self.assert_specialized(set_value, "STORE_ATTR_INSTANCE_VALUE")
+                self.assert_no_opcode(set_value, "STORE_ATTR")
+
+                # Replacing the class attribute by a data descriptor
+                # should unspecialize it.
+                stored = []
+                C.x = property(lambda self: None,
+                               lambda self, x: stored.append(x))
+                set_value(_testinternalcapi.SPECIALIZATION_COOLDOWN)
+                self.assert_no_opcode(set_value, "STORE_ATTR_INSTANCE_VALUE")
+                # One store in __init__ and one for each iteration.
+                self.assertEqual(
+                    len(stored), _testinternalcapi.SPECIALIZATION_COOLDOWN + 1)
+
+    @cpython_only
+    @requires_specialization
     def test_store_attr_with_hint(self):
         class C:
             pass
