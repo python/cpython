@@ -207,7 +207,7 @@ Running and stopping the loop
    .. versionchanged:: 3.12
       Added the *timeout* parameter.
 
-   .. versionchanged:: next
+   .. versionchanged:: 3.16
       Raises :exc:`ValueError` if *timeout* is :data:`~math.nan`.
 
 Scheduling callbacks
@@ -312,7 +312,7 @@ clocks to track time.
       the *delay* could not exceed one day.
       This has been fixed in Python 3.8.
 
-   .. versionchanged:: next
+   .. versionchanged:: 3.16
       Raises :exc:`ValueError` if *delay* is :data:`~math.nan`.
 
 .. method:: loop.call_at(when, callback, *args, context=None)
@@ -341,7 +341,7 @@ clocks to track time.
       the difference between *when* and the current time could not exceed
       one day.  This has been fixed in Python 3.8.
 
-   .. versionchanged:: next
+   .. versionchanged:: 3.16
       Raises :exc:`ValueError` if *when* is :data:`~math.nan`.
 
 .. method:: loop.time()
@@ -594,7 +594,7 @@ Opening network connections
       Raises a ``ValueError`` if ``ssl.check_hostname`` is ``True``
       and ``server_hostname`` is not supplied.
 
-   .. versionchanged:: next
+   .. versionchanged:: 3.16
       Raises :exc:`ValueError` if *happy_eyeballs_delay* is :data:`~math.nan`.
       An *ssl_handshake_timeout* or *ssl_shutdown_timeout* that is not a
       positive number, :data:`~math.nan` included, is rejected when the
@@ -846,7 +846,7 @@ Creating network servers
 
       Added the *ssl_shutdown_timeout* parameter.
 
-   .. versionchanged:: next
+   .. versionchanged:: 3.16
       An *ssl_handshake_timeout* or *ssl_shutdown_timeout* that is not a
       positive number, :data:`~math.nan` included, is rejected when the
       method is called rather than when a client connects.
@@ -1073,8 +1073,17 @@ Watching file descriptors
    Stop monitoring the *fd* file descriptor for write availability. Returns
    ``True`` if *fd* was previously being monitored for writes.
 
+The callbacks may be invoked spuriously: *fd* was available when the event
+loop checked it, but may no longer be when the callback runs, for example
+because another callback already read the pending data.  Callbacks should
+use *fd* in non-blocking mode and handle :exc:`BlockingIOError`.
+
 See also :ref:`Platform Support <asyncio-platform-support>` section
 for some limitations of these methods.
+
+.. versionchanged:: next
+
+   Added support for these methods to :class:`ProactorEventLoop`.
 
 
 Working with socket objects directly
@@ -1487,12 +1496,18 @@ Executing code in thread or process pools
 
    Set *executor* as the default executor used by :meth:`run_in_executor`.
    *executor* must be an instance of
-   :class:`~concurrent.futures.ThreadPoolExecutor`, which includes
-   :class:`~concurrent.futures.InterpreterPoolExecutor`.
+   :class:`~concurrent.futures.ThreadPoolExecutor` that runs calls in the
+   same interpreter as the event loop.  To use an
+   :class:`~concurrent.futures.InterpreterPoolExecutor`, pass it explicitly
+   to :meth:`loop.run_in_executor`.
 
    .. versionchanged:: 3.11
       *executor* must be an instance of
       :class:`~concurrent.futures.ThreadPoolExecutor`.
+
+   .. versionchanged:: 3.16
+      Passing an :class:`~concurrent.futures.InterpreterPoolExecutor`
+      now raises :exc:`TypeError`.
 
 
 Error handling API
@@ -1513,13 +1528,23 @@ Allows customizing how exceptions are handled in the event loop.
    about context).
 
    If the handler is called on behalf of a :class:`~asyncio.Task` or
-   :class:`~asyncio.Handle`, it is run in the
+   :class:`~asyncio.Handle`, it is run in a copy of the
    :class:`contextvars.Context` of that task or callback handle.
 
    .. versionchanged:: 3.12
 
       The handler may be called in the :class:`~contextvars.Context`
       of the task or handle where the exception originated.
+
+   .. versionchanged:: next
+
+      The handler now runs in a copy of that context. Previously, reporting
+      an exception from inside the task's own context failed with
+      :exc:`RuntimeError` and the handler was not called; the failure was
+      logged as an unhandled error in the exception handler instead.
+      Because the handler runs in a copy, a
+      :meth:`~contextvars.ContextVar.set` made inside the handler is no
+      longer visible to the task afterwards.
 
 .. method:: loop.get_exception_handler()
 
@@ -1564,6 +1589,12 @@ Allows customizing how exceptions are handled in the event loop.
        This method should not be overloaded in subclassed
        event loops.  For custom exception handling, use
        the :meth:`set_exception_handler` method.
+
+   .. versionchanged:: next
+
+      When no custom exception handler is set, the default handler now runs
+      in a copy of the :class:`contextvars.Context` of the task or handle
+      where the exception originated, as a custom handler does.
 
 Enabling debug mode
 ^^^^^^^^^^^^^^^^^^^

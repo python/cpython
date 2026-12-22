@@ -177,8 +177,9 @@ class CodeContextTest(unittest.TestCase):
         gc = self.cc.get_context
 
         # stopline must be greater than 0.
-        with self.assertRaises(AssertionError):
-            gc(1, stopline=0)
+        if __debug__:  # Assertions are removed with -O.
+            with self.assertRaises(AssertionError):
+                gc(1, stopline=0)
 
         eq(gc(3), ([(2, 0, 'class C1:', 'class')], 0))
 
