@@ -232,6 +232,13 @@ bdb
   being accidentally caught by user code.
   (Contributed by Tian Gao in :gh:`149337`.)
 
+* :meth:`bdb.Bdb.set_trace` no longer debugs the callers of the function
+  which has a local variable named ``__debugger_boundary__``.
+  The interactive interpreter and IDLE use it, so stepping out of
+  the code entered by the user in :mod:`pdb` no longer continues in
+  their internal code.
+  (Contributed by Serhiy Storchaka in :gh:`66196`.)
+
 
 bz2
 ---

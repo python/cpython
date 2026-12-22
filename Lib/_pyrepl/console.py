@@ -227,6 +227,7 @@ class InteractiveColoredConsole(code.InteractiveConsole):
         self.write(''.join(lines))
 
     def runcode(self, code):
+        __debugger_boundary__ = True
         try:
             exec(code, self.locals)
         except SystemExit:
