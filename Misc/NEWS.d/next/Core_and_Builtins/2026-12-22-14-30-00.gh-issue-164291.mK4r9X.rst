@@ -1,0 +1,2 @@
+Fix a crash when a :mod:`sys.monitoring` callback is unregistered while
+executing.
