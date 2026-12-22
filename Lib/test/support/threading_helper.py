@@ -229,14 +229,17 @@ def _can_start_thread() -> bool:
     implementation. Thread support is stubbed and any attempt
     to create a new thread fails.
 
-    - wasm32-wasi does not have threading.
+    - wasm32-wasi only has threading when wasi-libc provides cooperative
+      threads (WASI 0.3), and not on a free-threaded build.
     - wasm32-emscripten can be compiled with or without pthread
       support (-s USE_PTHREADS / __EMSCRIPTEN_PTHREADS__).
     """
     if sys.platform == "emscripten":
         return sys._emscripten_info.pthreads
     elif sys.platform == "wasi":
-        return False
+        # Cooperative threads rely on the GIL to take turns.
+        return (sys._wasi_info.cooperative_threads
+                and not support.Py_GIL_DISABLED)
     else:
         # assume all other platforms have working thread support.
         return True

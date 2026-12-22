@@ -6,6 +6,10 @@
 
 #include "clinic/test_lock.c.h"
 
+#ifdef __wasi_cooperative_threads__
+#  include <sched.h>             // sched_yield()
+#endif
+
 #ifdef MS_WINDOWS
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -272,6 +276,11 @@ thread_benchmark_locks(void *arg)
             my_value = local_value;
         }
         iters += num_acquisitions;
+#ifdef __wasi_cooperative_threads__
+        // Nothing else can run, including the thread which sets config->stop,
+        // until this thread yields.
+        sched_yield();
+#endif
     }
 
     td->iters = iters;

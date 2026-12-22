@@ -9,6 +9,7 @@ from test.support.import_helper import ensure_lazy_imports, import_module
 from test.support.script_helper import assert_python_ok, assert_python_failure, spawn_python
 from test.support import force_not_colorized
 
+import hashlib
 import random
 import sys
 import _thread
@@ -574,6 +575,36 @@ class ThreadTests(BaseTestCase):
         self.assertEqual(out.strip(),
             b"Woke up, sleep function is: <built-in function sleep>")
         self.assertEqual(err, b"")
+
+    def check_sleeping_thread_wakes_up(self, work):
+        # Return how many times work() was called before the thread woke up.
+        woken = []
+        def sleeper():
+            time.sleep(0.001)
+            woken.append(True)
+        t = threading.Thread(target=sleeper)
+        ncalls = 0
+        with threading_helper.start_threads([t]):
+            deadline = time.monotonic() + support.SHORT_TIMEOUT
+            while not woken and time.monotonic() < deadline:
+                work()
+                ncalls += 1
+            self.assertTrue(woken)
+        return ncalls
+
+    def test_busy_thread_lets_others_run(self):
+        # With cooperative threads, the busy thread has to yield by itself.
+        with self.subTest('pure Python'):
+            self.check_sleeping_thread_wakes_up(lambda: None)
+        with self.subTest('releases the GIL'):
+            data = b'x' * 10_000
+            self.check_sleeping_thread_wakes_up(
+                lambda: hashlib.sha256(data).digest())
+        with self.subTest('slow C calls'):
+            ncalls = self.check_sleeping_thread_wakes_up(
+                lambda: sum(range(500_000)))
+            if support.is_wasi:
+                self.assertLess(ncalls, 10)
 
     def test_enumerate_after_join(self):
         # Try hard to trigger #1703448: a thread is still returned in
@@ -1727,6 +1758,8 @@ class ThreadJoinOnShutdown(BaseTestCase):
 
 class SubinterpThreadingTests(BaseTestCase):
     def pipe(self):
+        if not hasattr(os, 'pipe'):
+            self.skipTest('requires os.pipe()')
         r, w = os.pipe()
         self.addCleanup(os.close, r)
         self.addCleanup(os.close, w)

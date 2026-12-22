@@ -1,3 +1,4 @@
+#include "pycore_ceval.h"         // _Py_set_eval_breaker_bit()
 #include "pycore_interp.h"        // _PyInterpreterState.threads.stacksize
 #include "pycore_pythread.h"      // _POSIX_SEMAPHORES
 #include "pycore_time.h"          // _PyTime_FromMicrosecondsClamup()
@@ -73,6 +74,11 @@
 #   endif
 #endif
 #if defined(__VXWORKS__) && defined(THREAD_STACK_SIZE) && THREAD_STACK_SIZE == 0
+#undef  THREAD_STACK_SIZE
+#define THREAD_STACK_SIZE       0x100000
+#endif
+/* wasi-libc's default is 128 KiB, which allows little C recursion. */
+#if defined(__wasi__) && defined(THREAD_STACK_SIZE) && THREAD_STACK_SIZE == 0
 #undef  THREAD_STACK_SIZE
 #define THREAD_STACK_SIZE       0x100000
 #endif
@@ -234,6 +240,9 @@ pythread_wrapper(void *arg)
     free(callback);
 
     func(func_arg);
+#ifdef __wasi_cooperative_threads__
+    _PyRuntime.threads.nthreads--;
+#endif
     return NULL;
 }
 
@@ -282,6 +291,9 @@ do_start_joinable_thread(void (*func)(void *), void *arg, pthread_t* out_id)
     callback->func = func;
     callback->arg = arg;
 
+#ifdef __wasi_cooperative_threads__
+    _PyRuntime.threads.nthreads++;
+#endif
     status = pthread_create(&th,
 #if defined(THREAD_STACK_SIZE) || defined(PTHREAD_SYSTEM_SCHED_SUPPORTED)
                              &attrs,
@@ -295,9 +307,19 @@ do_start_joinable_thread(void (*func)(void *), void *arg, pthread_t* out_id)
 #endif
 
     if (status != 0) {
+#ifdef __wasi_cooperative_threads__
+        _PyRuntime.threads.nthreads--;
+#endif
         free(callback);
         return -1;
     }
+#ifdef __wasi_cooperative_threads__
+    // The new thread only runs if this one yields. See ceval_gil.c.
+    PyThreadState *current = _PyThreadState_GET();
+    if (current != NULL) {
+        _Py_set_eval_breaker_bit(current, _PY_GIL_DROP_REQUEST_BIT);
+    }
+#endif
     *out_id = th;
     return 0;
 }
