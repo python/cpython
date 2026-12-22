@@ -17,6 +17,7 @@ for more.
 
 import bdb
 import os
+import signal
 
 from tkinter import *
 from tkinter.font import Font
@@ -33,6 +34,7 @@ class Idb(bdb.Bdb):
 
     def __init__(self, gui):
         self.gui = gui  # An instance of Debugger or proxy thereof.
+        self._previous_sigint_handler = None
         super().__init__()
 
     def user_line(self, frame):
@@ -43,6 +45,7 @@ class Idb(bdb.Bdb):
         if _in_rpc_code(frame):
             self.set_step()
             return
+        self._restore_sigint_handler()
         message = _frame2message(frame)
         try:
             self.gui.interaction(message, frame)
@@ -54,8 +57,60 @@ class Idb(bdb.Bdb):
         if _in_rpc_code(frame):
             self.set_step()
             return
+        self._restore_sigint_handler()
         message = _frame2message(frame)
         self.gui.interaction(message, frame, exc_info)
+
+    # Commands which resume execution install a SIGINT handler, so that
+    # Ctrl-C stops in the debugger instead of interrupting the program.
+
+    def set_step(self):
+        super().set_step()
+        self._install_sigint_handler()
+
+    def set_next(self, frame):
+        super().set_next(frame)
+        self._install_sigint_handler()
+
+    def set_return(self, frame):
+        super().set_return(frame)
+        self._install_sigint_handler()
+
+    def set_continue(self):
+        super().set_continue()
+        self._install_sigint_handler()
+
+    def run(self, cmd, globals=None, locals=None):
+        try:
+            super().run(cmd, globals, locals)
+        finally:
+            self._restore_sigint_handler()
+
+    def _install_sigint_handler(self):
+        if self._previous_sigint_handler is None:
+            try:
+                self._previous_sigint_handler = signal.signal(
+                        signal.SIGINT, self.sigint_handler)
+            except ValueError:
+                # signal only works in the main thread.
+                pass
+
+    def _restore_sigint_handler(self):
+        if self._previous_sigint_handler is not None:
+            signal.signal(signal.SIGINT, self._previous_sigint_handler)
+            self._previous_sigint_handler = None
+
+    def sigint_handler(self, signum, frame):
+        # The next Ctrl-C interrupts the program as usual.
+        self._restore_sigint_handler()
+        # Stop at the next event in the interrupted code.  Tracing
+        # can be disabled by set_continue() if there are no breakpoints.
+        f = frame
+        while f is not None and f is not self.botframe:
+            f.f_trace = self.trace_dispatch
+            f = f.f_back
+        bdb.Bdb.set_step(self)
+        self.start_trace()
 
 def _in_rpc_code(frame):
     "Determine if debugger is within RPC code."
