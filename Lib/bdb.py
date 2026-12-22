@@ -626,6 +626,11 @@ class Bdb:
                 # We need f_trace_lines == True for the debugger to work
                 frame.f_trace_lines = True
                 frame = frame.f_back
+                # Do not debug the code which executes the user code,
+                # for example the interactive interpreter.
+                if (frame is not None and
+                        '__debugger_boundary__' in frame.f_code.co_varnames):
+                    break
             self.set_stepinstr()
             self.enterframe = None
         self.start_trace()

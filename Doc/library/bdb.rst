@@ -316,9 +316,19 @@ The :mod:`!bdb` module also defines two classes:
       Start debugging from *frame*.  If *frame* is not specified, debugging
       starts from caller's frame.
 
+      The callers of *frame* are debugged too, up to the outermost frame
+      or up to the frame called from a function which has a local variable
+      named ``__debugger_boundary__``.
+      Code which executes user code, for example the interactive
+      interpreter, can define such variable to exclude itself from
+      debugging.
+
       .. versionchanged:: 3.13
          :func:`set_trace` will enter the debugger immediately, rather than
          on the next line of code to be executed.
+
+      .. versionchanged:: next
+         Added support of ``__debugger_boundary__``.
 
    .. method:: set_continue()
 
