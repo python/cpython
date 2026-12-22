@@ -5,6 +5,7 @@ import textwrap
 import unittest
 import os
 import shutil
+import sys
 import tempfile
 from pathlib import Path
 
@@ -67,6 +68,33 @@ class Tests(unittest.TestCase):
 
 unittest.main()
 """
+
+
+@contextlib.contextmanager
+def captured_fd_output():
+    # The compiler, the librarian and the linker write directly to
+    # the standard file descriptors (gh-86248).  Output it only if
+    # the build fails.
+    sys.stdout.flush()
+    sys.stderr.flush()
+    with tempfile.TemporaryFile() as tmp:
+        saved = [os.dup(1), os.dup(2)]
+        try:
+            os.dup2(tmp.fileno(), 1)
+            os.dup2(tmp.fileno(), 2)
+            try:
+                yield
+            finally:
+                os.dup2(saved[0], 1)
+                os.dup2(saved[1], 2)
+        except BaseException:
+            tmp.seek(0)
+            sys.stderr.write(tmp.read().decode(errors='replace'))
+            sys.stderr.flush()
+            raise
+        finally:
+            os.close(saved[0])
+            os.close(saved[1])
 
 
 @support.requires_subprocess()
@@ -134,7 +162,9 @@ class TestCParser(unittest.TestCase):
         # Because setUp() already changes the current directory to the
         # temporary path, use a relative path here to prevent excessive
         # path lengths when compiling.
-        generate_parser_c_extension(grammar, Path('.'), library_dir=self.library_dir)
+        with captured_fd_output():
+            generate_parser_c_extension(grammar, Path('.'),
+                                        library_dir=self.library_dir)
 
     def run_test(self, grammar_source, test_source):
         self.build_extension(grammar_source)
