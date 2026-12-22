@@ -120,6 +120,27 @@ class RegressionTestResult(unittest.TextTestResult):
         if support.failfast:
             self.stop()
 
+    def addSubTest(self, test, subtest, err):
+        if err is not None and self.USE_XML:
+            # Record each failed subtest as a separate testcase element.
+            parent = self.__e
+            self.__e = self.__ET.SubElement(self.__suite, 'testcase')
+            if issubclass(err[0], test.failureException):
+                self._add_result(subtest, True,
+                                 failure=self.__makeErrorDict(*err))
+            else:
+                self._add_result(subtest, True,
+                                 error=self.__makeErrorDict(*err))
+            self.__e = parent
+        super().addSubTest(test, subtest, err)
+
+    def stopTest(self, test):
+        if self.USE_XML and self.__e is not None:
+            # Only subtests failed, and they were recorded separately.
+            self.__suite.remove(self.__e)
+            self.__e = None
+        super().stopTest(test)
+
     def addSkip(self, test, reason):
         self._add_result(test, skipped=reason)
         super().addSkip(test, reason)
