@@ -5118,36 +5118,27 @@ vector_utf8_start_chars(size_t v)
 }
 
 
-// Count the number of UTF-8 code points in a given byte sequence.
+/* Count non-continuation bytes to size the output for valid UTF-8. */
 static Py_ssize_t
 utf8_count_codepoints(const unsigned char *s, const unsigned char *end)
 {
     Py_ssize_t len = 0;
-
-    if (end - s >= SIZEOF_SIZE_T) {
-        while (!_Py_IS_ALIGNED(s, ALIGNOF_SIZE_T)) {
-            len += scalar_utf8_start_char(*s++);
-        }
-
-        while (s + SIZEOF_SIZE_T <= end) {
-            const unsigned char *e = end;
-            if (e - s > SIZEOF_SIZE_T * 255) {
-                e = s + SIZEOF_SIZE_T * 255;
-            }
-            Py_ssize_t vstart = 0;
-            while (s + SIZEOF_SIZE_T <= e) {
-                size_t v = *(size_t*)s;
-                size_t vs = vector_utf8_start_chars(v);
-                vstart += vs;
-                s += SIZEOF_SIZE_T;
-            }
-            vstart = (vstart & VECTOR_00FF) + ((vstart >> 8) & VECTOR_00FF);
-            vstart += vstart >> 16;
+    while (end - s >= SIZEOF_SIZE_T) {
+        Py_ssize_t words = Py_MIN((end - s) / SIZEOF_SIZE_T, 255);
+        const unsigned char *limit = s + words * SIZEOF_SIZE_T;
+        size_t starts = 0;
+        do {
+            size_t v;
+            memcpy(&v, s, sizeof(v));
+            starts += vector_utf8_start_chars(v);
+            s += sizeof(v);
+        } while (s != limit);
+        starts = (starts & VECTOR_00FF) + ((starts >> 8) & VECTOR_00FF);
+        starts += starts >> 16;
 #if SIZEOF_SIZE_T == 8
-            vstart += vstart >> 32;
+        starts += starts >> 32;
 #endif
-            len += vstart & 0x7ff;
-        }
+        len += starts & 0x7ff;
     }
     while (s < end) {
         len += scalar_utf8_start_char(*s++);
