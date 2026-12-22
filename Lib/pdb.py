@@ -584,6 +584,7 @@ class Pdb(bdb.Bdb, cmd.Cmd):
         self.curindex = 0
         self.curframe = None
         self._user_requested_quit = False
+        self._handling_sigint = False
 
     def set_trace(self, frame=None, *, commands=None):
         Pdb._last_pdb_instance = self
@@ -656,11 +657,29 @@ class Pdb(bdb.Bdb, cmd.Cmd):
             # signal only works in the main thread.
             pass
 
+    def trace_dispatch(self, frame, event, arg):
+        # Ignore events in the SIGINT handler and in the code called from it,
+        # including the commands executed at the prompt.
+        if (self._handling_sigint or
+                frame.f_code is Pdb.sigint_handler.__code__):
+            return self.trace_dispatch
+        return super().trace_dispatch(frame, event, arg)
+
     def sigint_handler(self, signum, frame):
         if self.allow_kbdint:
             raise KeyboardInterrupt
-        self.message("\nProgram interrupted. (Use 'cont' to resume).")
-        self.set_trace(frame)
+        self._handling_sigint = True
+        try:
+            self.message("\nProgram interrupted. (Use 'cont' to resume).")
+            self.set_trace(frame)
+            # Stop immediately in the interrupted frame.  It can be
+            # executing a long call which does not execute Python code.
+            with self.set_enterframe(frame):
+                self.interaction(frame, None)
+        finally:
+            self._handling_sigint = False
+        if self.quitting:
+            raise bdb.BdbQuit
 
     def reset(self):
         bdb.Bdb.reset(self)
