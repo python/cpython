@@ -422,7 +422,7 @@ Lib/test/test__colorize.py    @hugovk
 Lib/configparser.py           @jaraco
 Lib/test/test_configparser.py @jaraco
 
-# Ctypes
+# ctypes
 Doc/library/ctypes.rst        @ZeroIntensity
 Lib/ctypes/                   @ZeroIntensity
 Lib/test/test_ctypes/         @ZeroIntensity
