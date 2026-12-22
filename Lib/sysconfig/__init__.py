@@ -122,7 +122,9 @@ def _getuserbase():
     # Emscripten, iOS, tvOS, VxWorks, WASI, and watchOS have no home directories.
     # Use _PYTHON_HOST_PLATFORM to get the correct platform when cross-compiling.
     system_name = os.environ.get('_PYTHON_HOST_PLATFORM', sys.platform).split('-')[0]
-    if system_name in {"emscripten", "ios", "tvos", "visionos", "vxworks", "wasi", "watchos"}:
+    # On WASI, it may include the version of WASI, such as "wasip3".
+    if (system_name in {"emscripten", "ios", "tvos", "visionos", "vxworks", "watchos"}
+        or system_name.startswith("wasi")):
         return None
 
     def joinuser(*args):
@@ -710,6 +712,7 @@ def get_platform():
     - macosx-15.5-arm64
     - macosx-26.0-universal2 (macOS on Apple Silicon or Intel)
     - android-24-arm64_v8a
+    - wasip3-sdk_35-wasm32 (WASI 0.3, built with WASI SDK 35)
 
     For other non-POSIX platforms, currently just returns :data:`sys.platform`."""
     if os.name == 'nt':
@@ -771,6 +774,13 @@ def get_platform():
             bitness = {2147483647:"32bit", 9223372036854775807:"64bit"}
             machine += f".{bitness[sys.maxsize]}"
         # fall through to standard osname-release-machine representation
+    elif osname == "wasi" and release:
+        # os.uname() doesn't tell the version of WASI. Keep this in sync with
+        # _PYTHON_HOST_PLATFORM in configure.ac, used when cross-compiling.
+        info = sys._wasi_info
+        if info.wasi_version.startswith("p"):
+            osname += info.wasi_version
+        release = "sdk_" + info.wasi_sdk_version.partition(".")[0]
     elif osname[:3] == "aix":
         from _aix_support import aix_platform
         return aix_platform()

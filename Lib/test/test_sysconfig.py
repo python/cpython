@@ -8,6 +8,7 @@ import subprocess
 import shutil
 import json
 import textwrap
+import types
 from unittest.mock import patch
 from copy import copy
 
@@ -405,7 +406,39 @@ class TestSysConfig(unittest.TestCase, VirtualEnvironmentMixin):
                                 '#1 Tue Jan 9 20:35:43 UTC 2018', machine))
                 self.assertEqual(get_platform(), f'android-9-{abi}')
 
+        # WASI
+        sys.platform = 'wasi'
+        self._set_uname(('wasi', '(none)', '0.0.0', '0.0.0', 'wasm32'))
+        for wasi_version, sdk_version, expected in (
+            ('p1', '24.0', 'wasip1-sdk_24-wasm32'),
+            ('p3', '35.0', 'wasip3-sdk_35-wasm32'),
+            ('p3', '35.0+m', 'wasip3-sdk_35-wasm32'),
+            ('1.0', '40.0', 'wasi-sdk_40-wasm32'),
+        ):
+            with self.subTest(wasi_version=wasi_version, sdk_version=sdk_version):
+                info = types.SimpleNamespace(wasi_version=wasi_version,
+                                             wasi_sdk_version=sdk_version)
+                with patch.object(sys, '_wasi_info', info, create=True):
+                    self.assertEqual(get_platform(), expected)
+
         # XXX more platforms to tests here
+
+    def test_wasi_cross_compiling(self):
+        # The build Python doesn't have sys._wasi_info.
+        for platform in 'wasip3-sdk_35-wasm32', 'wasi-sdk_40-wasm32':
+            with (self.subTest(platform), EnvironmentVarGuard() as env):
+                env['_PYTHON_HOST_PLATFORM'] = platform
+                env.unset('PYTHONUSERBASE')
+                self.assertEqual(get_platform(), platform)
+                self.assertIsNone(sysconfig._getuserbase())
+
+    @unittest.skipUnless(is_wasi, "only available on WASI")
+    def test_wasi_ext_suffix(self):
+        wasi_version = sys._wasi_info.wasi_version
+        if not wasi_version.startswith('p'):
+            wasi_version = ''
+        self.assertIn(f'-wasm32-wasi{wasi_version}.',
+                      sysconfig.get_config_var('EXT_SUFFIX'))
 
     @unittest.skipIf(is_wasi, "Incompatible with WASI mapdir and OOT builds")
     @unittest.skipIf(is_apple_mobile,
