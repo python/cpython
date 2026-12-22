@@ -13136,6 +13136,10 @@ supercheck(PyTypeObject *type, PyObject *obj)
 PyObject *
 _PySuper_Lookup(PyTypeObject *su_type, PyObject *su_obj, PyObject *name, int *method)
 {
+    if (su_obj == Py_None) {
+        /* Like super_init_impl(), treat None as an unbound super. */
+        return do_super_lookup(NULL, su_type, su_obj, NULL, name, method);
+    }
     PyTypeObject *su_obj_type = supercheck(su_type, su_obj);
     if (su_obj_type == NULL) {
         return NULL;
