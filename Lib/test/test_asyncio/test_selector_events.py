@@ -431,6 +431,20 @@ class BaseSelectorEventLoopTests(test_utils.TestCase):
         finally:
             loop.close()
 
+    def test_self_pipe_unclosed_shutdown(self):
+        for flags in (('-W', 'default'), ('-X', 'dev')):
+            with self.subTest(flags=flags):
+                code = textwrap.dedent("""
+                    import asyncio
+                    loop = asyncio.SelectorEventLoop()
+                    loop.run_until_complete(asyncio.sleep(0))
+                """)
+                _, _, err = assert_python_ok(*flags, '-c', code)
+                stderr = err.decode('utf-8', 'replace')
+                self.assertIn('ResourceWarning: unclosed event loop', stderr)
+                self.assertNotIn('Exception ignored', stderr)
+                self.assertNotIn('unclosed <socket.socket', stderr)
+
     def test_self_pipe_unclosed_shutdown_with_set_event_loop(self):
         for flags in (('-W', 'default'), ('-X', 'dev')):
             with self.subTest(flags=flags):
@@ -442,7 +456,6 @@ class BaseSelectorEventLoopTests(test_utils.TestCase):
                 """)
                 _, _, err = assert_python_ok(*flags, '-c', code)
                 stderr = err.decode('utf-8', 'replace')
-                self.assertIn('ResourceWarning: unclosed event loop', stderr)
                 self.assertNotIn('Exception ignored', stderr)
                 self.assertNotIn('unclosed <socket.socket', stderr)
 
