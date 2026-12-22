@@ -3226,17 +3226,27 @@ class _TypedDictMeta(type):
         readonly_keys = set()
         mutable_keys = set()
 
+        skipped_keys = {}
         for base in bases:
+            # A read-only declaration cannot replace an inherited mutable item.
+            base_readonly = base.__dict__.get('__readonly_keys__', frozenset())
+            skipped = mutable_keys & base_readonly
             base_required = base.__dict__.get('__required_keys__', set())
+            base_optional = base.__dict__.get('__optional_keys__', set())
+            if skipped:
+                skipped_keys[base] = skipped
+                base_required = base_required - skipped
+                base_optional = base_optional - skipped
+
             required_keys |= base_required
             optional_keys -= base_required
-
-            base_optional = base.__dict__.get('__optional_keys__', set())
             required_keys -= base_optional
             optional_keys |= base_optional
 
-            readonly_keys.update(base.__dict__.get('__readonly_keys__', ()))
+            readonly_keys.update(base_readonly)
             mutable_keys.update(base.__dict__.get('__mutable_keys__', ()))
+
+        readonly_keys -= mutable_keys
 
         for annotation_key, annotation_type in own_checked_annotations.items():
             qualifiers = set(_get_typeddict_qualifiers(annotation_type))
@@ -3280,6 +3290,10 @@ class _TypedDictMeta(type):
                     continue
                 base_annos = annotationlib.call_annotate_function(
                     base_annotate, format, owner=base)
+                if base in skipped_keys:
+                    base_annos = base_annos.copy()
+                    for key in skipped_keys[base]:
+                        base_annos.pop(key, None)
                 annos.update(base_annos)
             if own_annotate is not None:
                 own = annotationlib.call_annotate_function(
