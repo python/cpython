@@ -1,0 +1,3 @@
+Fix the thread stack size check in ``configure`` when ``/bin/sh`` is dash.
+The check always reported the default size there, so a build on musl did not
+get the 1 MiB thread stack.
