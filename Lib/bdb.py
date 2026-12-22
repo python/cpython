@@ -687,7 +687,8 @@ class Bdb:
                   funcname=None):
         """Set a new breakpoint for filename:lineno.
 
-        If lineno doesn't exist for the filename, return an error message.
+        If lineno has no code or doesn't exist for the filename,
+        return an error message.
         The filename should be in canonical form.
         """
         filename = self.canonic(filename)
@@ -709,7 +710,7 @@ class Bdb:
                     executable_lines = _get_executable_linenos(code)
                     _executable_linenos_cache[filename] = (lines, executable_lines)
         if executable_lines and lineno not in executable_lines:
-            return 'Line %d has no code associated with it' % lineno
+            return 'Line %s:%d has no code associated with it' % (filename, lineno)
         self._add_to_breaks(filename, lineno)
         bp = Breakpoint(filename, lineno, temporary, cond, funcname)
         # After we set a new breakpoint, we need to search through all frames
