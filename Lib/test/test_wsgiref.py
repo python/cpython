@@ -732,6 +732,15 @@ class HandlerTests(TestCase):
             self.assertRaises(NotImplementedError, getattr(h,name))
         self.assertRaises(NotImplementedError, h._write, "test")
 
+    @unittest.skipUnless(__debug__, "requires assertions")
+    def test_application_returns_bytes(self):
+        def app(environ, start_response):
+            start_response("200 OK", [])
+            return b"Hello"
+
+        with self.assertRaisesRegex(AssertionError, "iterable of bytes"):
+            TestHandler().run(app)
+
     def testContentLength(self):
         # Demo one reason iteration is better than write()...  ;)
 

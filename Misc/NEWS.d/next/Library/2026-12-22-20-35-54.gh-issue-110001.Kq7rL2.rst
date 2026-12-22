@@ -1,0 +1,3 @@
+Clarify the assertion message in :mod:`wsgiref` when a WSGI application
+returns a non-empty :class:`bytes` object instead of an iterable of bytes
+objects.

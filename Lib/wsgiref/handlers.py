@@ -284,8 +284,12 @@ class BaseHandler:
     def write(self, data):
         """'write()' callable as specified by PEP 3333"""
 
-        assert type(data) is bytes, \
+        assert type(data) is bytes, (
+            "WSGI application returned a single bytes object "
+            "instead of an iterable of bytes objects"
+            if type(self.result) is bytes else
             "write() argument must be a bytes instance"
+        )
 
         if not self.status:
             raise AssertionError("write() before start_response()")
