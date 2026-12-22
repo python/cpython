@@ -722,6 +722,30 @@ class TestTurtle(unittest.TestCase):
         self.turtle.undo()
         self.assertEqual(self.turtle.pos(), (0, 0))
 
+    def test_undo_ignored_while_moving(self):
+        self.turtle.screen._tracing = 1
+        self.turtle.screen.xscale = self.turtle.screen.yscale = 1
+        entries = []
+
+        def update():
+            if self.turtle._moving:
+                entries.append(self.turtle.undobufferentries())
+                self.turtle.undo()
+
+        with unittest.mock.patch.object(self.turtle, "_update", update):
+            self.turtle.forward(100)
+            self.turtle.left(90)
+            self.assertEqual(self.turtle.pos(), (100, 0))
+            self.assertEqual(self.turtle.heading(), 90)
+            self.assertEqual(self.turtle.undobufferentries(), 2)
+            self.turtle.undo()
+            self.assertEqual(self.turtle.pos(), (100, 0))
+            self.assertEqual(self.turtle.heading(), 0)
+            self.turtle.undo()
+            self.assertEqual(self.turtle.pos(), (0, 0))
+        self.assertEqual(set(entries), {0})
+        self.assertFalse(self.turtle._moving)
+
     def test_stamp_without_undobuffer(self):
         shape = turtle.Shape("polygon", ((0, 0), (5, 9), (-5, 9)))
         self.turtle.screen._shapes = {self.turtle.shape(): shape}

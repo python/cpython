@@ -1,0 +1,2 @@
+Fix :func:`turtle.undo` corrupting the undo buffer when called from an event
+handler while the turtle is moving. Such calls are now ignored.
