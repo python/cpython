@@ -61,6 +61,9 @@ an event loop:
 
    .. versionchanged:: 3.14
       Raises a :exc:`RuntimeError` if there is no current event loop.
+      See :ref:`Replacing get_event_loop() <asyncio-replacing-get-event-loop>`
+      for how to update code which relied on the event loop being created
+      implicitly.
 
 .. function:: set_event_loop(loop)
 
@@ -69,6 +72,87 @@ an event loop:
 .. function:: new_event_loop()
 
    Create and return a new event loop object.
+
+
+.. _asyncio-replacing-get-event-loop:
+
+.. rubric:: Replacing get_event_loop()
+
+Since Python 3.14, :func:`get_event_loop` no longer implicitly creates
+an event loop.  There are a few patterns which relied on that, and most
+of them can be replaced with :func:`asyncio.run`.
+
+To run an async function, use :func:`asyncio.run`.
+
+Before::
+
+   async def main():
+       ...
+
+   loop = asyncio.get_event_loop()
+   try:
+       loop.run_until_complete(main())
+   finally:
+       loop.close()
+
+After::
+
+   async def main():
+       ...
+
+   asyncio.run(main())
+
+To start something, for example a server listening on a socket, and
+then run forever, use :func:`asyncio.run` and an :class:`asyncio.Event`.
+
+Before::
+
+   def start_server(loop): ...
+
+   loop = asyncio.get_event_loop()
+   try:
+       start_server(loop)
+       loop.run_forever()
+   finally:
+       loop.close()
+
+After::
+
+   def start_server(loop): ...
+
+   async def main():
+       start_server(asyncio.get_running_loop())
+       await asyncio.Event().wait()
+
+   asyncio.run(main())
+
+To run something in an event loop and then run some blocking code
+around it, use :class:`asyncio.Runner`.
+
+Before::
+
+   async def operation_one(): ...
+   def blocking_code(): ...
+   async def operation_two(): ...
+
+   loop = asyncio.get_event_loop()
+   try:
+       loop.run_until_complete(operation_one())
+       blocking_code()
+       loop.run_until_complete(operation_two())
+   finally:
+       loop.close()
+
+After::
+
+   async def operation_one(): ...
+   def blocking_code(): ...
+   async def operation_two(): ...
+
+   with asyncio.Runner() as runner:
+       runner.run(operation_one())
+       blocking_code()
+       runner.run(operation_two())
 
 
 .. rubric:: Contents
@@ -348,11 +432,6 @@ clocks to track time.
 
    Return the current time, as a :class:`float` value, according to
    the event loop's internal monotonic clock.
-
-.. note::
-   .. versionchanged:: 3.8
-      In Python 3.7 and earlier timeouts (relative *delay* or absolute *when*)
-      should not exceed one day.  This has been fixed in Python 3.8.
 
 .. seealso::
 
