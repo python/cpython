@@ -345,6 +345,62 @@ _overlapped_GetQueuedCompletionStatus_impl(PyObject *module,
                          err, NumberOfBytes, CompletionKey, Overlapped);
 }
 
+#define GQCS_EX_MAX_ENTRIES 256
+
+/* Batched form of GetQueuedCompletionStatus(): one syscall per call instead
+ * of one per completion, which benefits every IOCP operation, not just
+ * add_reader()/add_writer()'s AFD polls.  Returns a (possibly empty) list
+ * of (transferred, key, address) triples; unlike the single-status
+ * function, there is no reliable per-entry error code to report (Windows
+ * does not provide one through this API), so callers that need one
+ * (Overlapped.getresult(), AFDPoller.take_completion()) determine it
+ * themselves from the handle they already have, rather than being told it
+ * here. */
+static PyObject *
+overlapped_GetQueuedCompletionStatusEx(PyObject *module, PyObject *args)
+{
+    HANDLE CompletionPort;
+    DWORD Milliseconds;
+    if (!PyArg_ParseTuple(args, F_HANDLE F_DWORD,
+                          &CompletionPort, &Milliseconds)) {
+        return NULL;
+    }
+
+    OVERLAPPED_ENTRY entries[GQCS_EX_MAX_ENTRIES];
+    ULONG count = 0;
+    BOOL ret;
+    Py_BEGIN_ALLOW_THREADS
+    ret = GetQueuedCompletionStatusEx(CompletionPort, entries,
+                                      GQCS_EX_MAX_ENTRIES, &count,
+                                      Milliseconds, FALSE);
+    Py_END_ALLOW_THREADS
+
+    if (!ret) {
+        DWORD err = GetLastError();
+        if (err == WAIT_TIMEOUT) {
+            return PyList_New(0);
+        }
+        return SetFromWindowsErr(err);
+    }
+
+    PyObject *result = PyList_New(count);
+    if (result == NULL) {
+        return NULL;
+    }
+    for (ULONG i = 0; i < count; i++) {
+        PyObject *item = Py_BuildValue(F_DWORD F_ULONG_PTR F_POINTER,
+                                       entries[i].dwNumberOfBytesTransferred,
+                                       entries[i].lpCompletionKey,
+                                       entries[i].lpOverlapped);
+        if (item == NULL) {
+            Py_DECREF(result);
+            return NULL;
+        }
+        PyList_SET_ITEM(result, i, item);
+    }
+    return result;
+}
+
 /*[clinic input]
 _overlapped.PostQueuedCompletionStatus
 
@@ -2477,10 +2533,10 @@ AFDPoller_take_completion(AFDPollerObject *self, PyObject *args)
     }
 
     /* Determined here, from the handle already on hand, rather than taken
-     * from whatever dequeued this completion: the result is already
-     * available without blocking once IOCP has reported the completion,
-     * and this keeps take_completion() self-sufficient regardless of how
-     * completions are dequeued. */
+     * from whatever dequeued this completion: GetQueuedCompletionStatusEx()
+     * (unlike the single-status GetQueuedCompletionStatus()) does not give
+     * a reliable per-entry error code, and the result is already available
+     * without blocking once IOCP has reported the completion. */
     DWORD transferred;
     BOOL ok;
     Py_BEGIN_ALLOW_THREADS
@@ -2998,6 +3054,10 @@ static PyType_Spec overlapped_type_spec = {
 static PyMethodDef overlapped_functions[] = {
     _OVERLAPPED_CREATEIOCOMPLETIONPORT_METHODDEF
     _OVERLAPPED_GETQUEUEDCOMPLETIONSTATUS_METHODDEF
+    {"GetQueuedCompletionStatusEx",
+     (PyCFunction)overlapped_GetQueuedCompletionStatusEx, METH_VARARGS,
+     "GetQueuedCompletionStatusEx(port, msecs) -> "
+     "[(transferred, key, address), ...]"},
     _OVERLAPPED_POSTQUEUEDCOMPLETIONSTATUS_METHODDEF
     _OVERLAPPED_FORMATMESSAGE_METHODDEF
     _OVERLAPPED_BINDLOCAL_METHODDEF

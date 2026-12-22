@@ -1114,13 +1114,22 @@ class IocpProactor:
                 raise ValueError("timeout too big")
 
         while True:
-            status = _overlapped.GetQueuedCompletionStatus(self._iocp, ms)
-            if status is None:
+            # One syscall for every completion already queued, rather than
+            # one per completion: there is no per-entry error code from
+            # this API, so _process_completion_status() gets a synthetic
+            # ERROR_SUCCESS for each (see GetQueuedCompletionStatusEx()'s
+            # own comment for why that is fine).
+            statuses = _overlapped.GetQueuedCompletionStatusEx(
+                self._iocp, ms)
+            if not statuses:
                 break
             ms = 0
 
-            # gh-154971: split out so custom event loops can call it directly
-            self._process_completion_status(status)
+            for transferred, key, address in statuses:
+                # gh-154971: split out so custom event loops can call it
+                # directly
+                self._process_completion_status(
+                    (0, transferred, key, address))
 
         # Remove unregistered futures
         for ov in self._unregistered:
