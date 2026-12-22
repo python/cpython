@@ -1004,6 +1004,13 @@ class ExtensionConstructorTestCaseMixin(DigestModTestCaseMixin,
         func, choices = self.hmac_new, ['unknown', 1234]
         return self.make_unknown_digestmod_cases(func, choices)
 
+    def test_digestmod_with_null_character(self):
+        # gh-164237: the name must not be truncated at the null character
+        with self.assert_raises_unknown_digestmod():
+            self.hmac_new(b'key', digestmod='md5\x00sha256')
+        with self.assert_raises_unknown_digestmod():
+            self.hmac_digest(b'key', b'msg', 'md5\x00sha256')
+
 
 class OpenSSLConstructorTestCase(ThroughOpenSSLAPIMixin,
                                  ExtensionConstructorTestCaseMixin,

@@ -568,9 +568,15 @@ find_hash_info_by_name(hmacmodule_state *state,
                        PyObject *name,
                        const py_hmac_hinfo **info)
 {
-    const char *utf8name = PyUnicode_AsUTF8(name);
+    Py_ssize_t size;
+    const char *utf8name = PyUnicode_AsUTF8AndSize(name, &size);
     if (utf8name == NULL) {
         goto error;
+    }
+    if (strlen(utf8name) != (size_t)size) {
+        // a name with an embedded null character is never a valid name
+        *info = NULL;
+        return 0;
     }
     if (find_hash_info_by_utf8name(state, utf8name, info)) {
         return 1;
