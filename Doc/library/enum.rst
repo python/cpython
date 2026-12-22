@@ -140,9 +140,9 @@ Module contents
 
    :deco:`global_enum`
 
-      Modify the :class:`str() <str>` and :func:`repr` of an enum
-      to show its members as belonging to the module instead of its class,
-      and export the enum members to the global namespace.
+      Export the enum members to the global namespace and modify the
+      :class:`str() <str>` and :func:`repr` of an enum to show its members
+      as belonging to the module instead of its class.
 
    :func:`show_flag_values`
 
@@ -1057,10 +1057,10 @@ Utilities and decorators
 
 .. decorator:: global_enum
 
-   A decorator to change the :class:`str() <str>` and :func:`repr` of an enum
-   to show its members as belonging to the module instead of its class.
-   Should only be used when the enum members are exported
-   to the module global namespace (see :class:`re.RegexFlag` for an example).
+   A decorator that exports the enum members to the module's global
+   namespace and changes the :class:`str() <str>` and :func:`repr` of an
+   enum to show its members as belonging to the module instead of its
+   class (see :class:`re.RegexFlag` for an example).
 
 
    .. versionadded:: 3.11
