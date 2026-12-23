@@ -1983,6 +1983,7 @@ mbstreamwriter_dealloc(PyObject *op)
     PyTypeObject *tp = Py_TYPE(self);
     PyObject_GC_UnTrack(self);
     ERROR_DECREF(self->errors);
+    Py_CLEAR(self->pending);
     Py_XDECREF(self->stream);
     Py_XDECREF(self->codec_owner);
     tp->tp_free(self);
