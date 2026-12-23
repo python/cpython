@@ -1004,13 +1004,6 @@ class ExtensionConstructorTestCaseMixin(DigestModTestCaseMixin,
         func, choices = self.hmac_new, ['unknown', 1234]
         return self.make_unknown_digestmod_cases(func, choices)
 
-    def test_digestmod_with_null_character(self):
-        # gh-164237: the name must not be truncated at the null character
-        with self.assert_raises_unknown_digestmod():
-            self.hmac_new(b'key', digestmod='md5\x00sha256')
-        with self.assert_raises_unknown_digestmod():
-            self.hmac_digest(b'key', b'msg', 'md5\x00sha256')
-
 
 class OpenSSLConstructorTestCase(ThroughOpenSSLAPIMixin,
                                  ExtensionConstructorTestCaseMixin,
@@ -1098,6 +1091,14 @@ class SanityTestCaseMixin(CreatorMixin):
         self.assertEqual(h1.name, h2.name)
         self.assertEqual(h1.digest_size, h2.digest_size)
         self.assertEqual(h1.block_size, h2.block_size)
+
+    def test_digestmod_with_null_character(self):
+        # gh-164237: the name must not be truncated at the null character
+        digestmod = f"{self.digestname}\x00{self.digestname}"
+        with self.assertRaises(ValueError):
+            self.hmac_new(b"my secret key", digestmod=digestmod)
+        with self.assertRaises(ValueError):
+            self.hmac_digest(b"my secret key", b"msg", digestmod)
 
     def test_repr(self):
         # HMAC object representation may differ across implementations
