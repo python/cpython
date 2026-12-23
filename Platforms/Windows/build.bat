@@ -167,7 +167,7 @@ if "%do_pgo%"=="true" if ERRORLEVEL 1 exit /B %ERRORLEVEL%
 rem In case of a PGO build, we switch the conf here to PGUpdate
 rem to get it cleaned or built as well.
 if "%do_pgo%"=="true" (
-    del /s "%dir%\*.pgc"
+    del /s "%dir%\..\..\PCbuild\*.pgc"
     del /s "%dir%\..\..\Lib\*.pyc"
     set conf=PGUpdate
     if "%clean%"=="false" goto :RunPgoJob

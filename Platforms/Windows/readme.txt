@@ -332,7 +332,7 @@ directory.  This script extracts all the external sub-projects from
 and
     https://github.com/python/cpython-bin-deps
 via a Python script called "get_external.py", located in this directory.
-Everything downloaded by these scripts is stored in ..\externals
+Everything downloaded by these scripts is stored in ..\..\externals
 (relative to this directory), or the path specified by the EXTERNALS_DIR
 environment variable.
 
