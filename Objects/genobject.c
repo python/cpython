@@ -1623,6 +1623,19 @@ typedef enum {
     AWAITABLE_STATE_CLOSED, /* closed */
 } AwaitableState;
 
+static PyObject *
+async_gen_awaitable_state(int8_t state)
+{
+    static PyObject *const state_strings[] = {
+        [AWAITABLE_STATE_INIT] = &_Py_ID(AGA_CREATED),
+        [AWAITABLE_STATE_ITER] = &_Py_ID(AGA_RUNNING),
+        [AWAITABLE_STATE_CLOSED] = &_Py_ID(AGA_CLOSED),
+    };
+
+    assert(state >= 0 && (size_t)state < Py_ARRAY_LENGTH(state_strings));
+    return state_strings[state];
+}
+
 #ifdef Py_GIL_DISABLED
 static bool
 async_gen_try_set_state(int8_t *state, int8_t *expected, int8_t new_state)
@@ -2201,15 +2214,16 @@ async_gen_asend_finalize(PyObject *self)
 }
 
 static PyObject *
-async_gen_asend_get_active(PyObject *self, void *Py_UNUSED(ignored))
+async_gen_asend_getstate(PyObject *self, void *Py_UNUSED(ignored))
 {
     PyAsyncGenASend *o = _PyAsyncGenASend_CAST(self);
     int8_t state = FT_ATOMIC_LOAD_INT8_RELAXED(o->ags_state);
-    return PyBool_FromLong(state == AWAITABLE_STATE_ITER);
+    return async_gen_awaitable_state(state);
 }
 
 static PyGetSetDef async_gen_asend_getsetlist[] = {
-    {"_aga_active", async_gen_asend_get_active, NULL, NULL},
+    {"aga_state", async_gen_asend_getstate, NULL,
+     PyDoc_STR("state of the async generator awaitable")},
     {NULL}
 };
 
@@ -2682,15 +2696,16 @@ async_gen_athrow_finalize(PyObject *op)
 }
 
 static PyObject *
-async_gen_athrow_get_active(PyObject *self, void *Py_UNUSED(ignored))
+async_gen_athrow_getstate(PyObject *self, void *Py_UNUSED(ignored))
 {
     PyAsyncGenAThrow *o = _PyAsyncGenAThrow_CAST(self);
     int8_t state = FT_ATOMIC_LOAD_INT8_RELAXED(o->agt_state);
-    return PyBool_FromLong(state == AWAITABLE_STATE_ITER);
+    return async_gen_awaitable_state(state);
 }
 
 static PyGetSetDef async_gen_athrow_getsetlist[] = {
-    {"_aga_active", async_gen_athrow_get_active, NULL, NULL},
+    {"aga_state", async_gen_athrow_getstate, NULL,
+     PyDoc_STR("state of the async generator awaitable")},
     {NULL}
 };
 

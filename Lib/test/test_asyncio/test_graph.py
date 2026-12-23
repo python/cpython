@@ -1042,14 +1042,15 @@ class CallStackTestBase:
             yield 3
 
         agen = gen()
-        done = asyncio.create_task(anext(agen), name='done')
+        done = asyncio.create_task(anext(agen))
         await done
 
-        other = asyncio.create_task(anext(agen), name='other')
+        other = asyncio.create_task(anext(agen))
         await asyncio.sleep(0)
-        pending = asyncio.create_task(anext(agen), name='pending')
-        done_graph = asyncio.capture_call_graph(done)
-        pending_graph = asyncio.capture_call_graph(pending)
+        pending = asyncio.create_task(anext(agen))
+
+        self.assertEqual(asyncio.capture_call_graph(done).call_stack, ())
+        self.assertEqual(asyncio.capture_call_graph(pending).call_stack, ())
         stack = asyncio.capture_call_graph(other).call_stack
         self.assertIs(stack[-1].frame, agen.ag_frame)
         self.assertEqual(done.get_stack(), [])
@@ -1059,11 +1060,7 @@ class CallStackTestBase:
         await other
         await pending
         await agen.aclose()
-        other_graph = asyncio.capture_call_graph(other)
-
-        self.assertEqual(done_graph.call_stack, ())
-        self.assertEqual(pending_graph.call_stack, ())
-        self.assertEqual(other_graph.call_stack, ())
+        self.assertEqual(asyncio.capture_call_graph(other).call_stack, ())
 
     async def test_capture_call_graph_no_current_task(self):
         results = []
