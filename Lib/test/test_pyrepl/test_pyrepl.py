@@ -2686,50 +2686,79 @@ class TestPyReplCtrlD(TestCase):
         self.assertEqual("hello", "".join(reader.buffer))
 
 
-@skipUnless(sys.platform == "win32", "windows console only")
-class TestWindowsConsoleEolWrap(TestCase):
-    def _make_mock_console(self, width=80):
-        from _pyrepl import windows_console as wc
-        from _pyrepl.render import RenderedScreen
+class TestConsoleEolWrap(TestCase):
+    if sys.platform == "win32":
+        def _make_mock_console(self, width=80):
+            from _pyrepl.windows_console import WindowsConsole
 
-        console = object.__new__(wc.WindowsConsole)
+            console = object.__new__(WindowsConsole)
 
-        console.width = width
-        console.posxy = (0, 0)
-        console._rendered_screen = RenderedScreen.from_screen_lines([""], (0, 0))
+            console.width = width
+            console.posxy = (0, 0)
 
-        console._hide_cursor = Mock()
-        console._show_cursor = Mock()
-        console._erase_to_end = Mock()
-        console._move_relative = Mock()
-        console.move_cursor = Mock()
-        console._WindowsConsole__write = Mock()
+            console._hide_cursor = Mock()
+            console._erase_to_end = Mock()
+            console._move_relative = Mock()
+            console.move_cursor = Mock()
+            console._WindowsConsole__write = Mock()
 
-        return console, wc
+            console.plan_changed_line = \
+                console._WindowsConsole__plan_changed_line
+            console.apply_line_update = \
+                console._WindowsConsole__apply_line_update
+            return console
+    else:
+        def _make_mock_console(self, width=80):
+            from _pyrepl.unix_console import UnixConsole
 
-    def _apply_changed_line(self, console, wc, y, old_line, new_line, px=0):
+            console = object.__new__(UnixConsole)
+
+            console.width = width
+            console.posxy = (0, 0)
+
+            console._UnixConsole__hide_cursor = Mock()
+            console._UnixConsole__move = Mock()
+            console.move_cursor = Mock()
+            console._UnixConsole__write = Mock()
+
+            console.ich1 = False
+            console.dch1 = False
+
+            console.plan_changed_line = \
+                console._UnixConsole__plan_changed_line
+            console.apply_line_update = \
+                console._UnixConsole__apply_line_update
+            return console
+
+    def _apply_changed_line(self, console, y, old_line, new_line, px=0):
         from _pyrepl.render import RenderLine
 
         old_render = RenderLine.from_rendered_text(old_line)
         new_render = RenderLine.from_rendered_text(new_line)
-        update = wc.WindowsConsole._WindowsConsole__plan_changed_line(
-            console, y, old_render, new_render, px
-        )
-        if update is not None:
-            wc.WindowsConsole._WindowsConsole__apply_line_update(
-                console, update
-            )
+        update = console.plan_changed_line(y, old_render, new_render, px)
+        self.assertIsNotNone(update)
+        console.apply_line_update(update)
 
     def test_short_line_sets_posxy_normally(self):
         width = 10
         y = 3
-        console, wc = self._make_mock_console(width=width)
-        self._apply_changed_line(console, wc, y, "", "a" * 3)
+        console = self._make_mock_console(width=width)
+        self._apply_changed_line(console, y, "", "a" * 3)
         self.assertEqual(console.posxy, (3, y))
 
     def test_exact_width_line_does_not_wrap(self):
         width = 10
         y = 3
-        console, wc = self._make_mock_console(width=width)
-        self._apply_changed_line(console, wc, y, "", "a" * width)
+        console = self._make_mock_console(width=width)
+        self._apply_changed_line(console, y, "", "a" * width)
         self.assertEqual(console.posxy, (width - 1, y))
+
+    def test_change_in_last_column_keeps_posxy_in_bounds(self):
+        width = 10
+        y = 3
+        new_line = "a" * width
+        for old_line in ("a" * (width - 1), "a" * (width - 1) + "b"):
+            with self.subTest(old_line=old_line):
+                console = self._make_mock_console(width=width)
+                self._apply_changed_line(console, y, old_line, new_line)
+                self.assertEqual(console.posxy, (width - 1, y))
