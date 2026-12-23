@@ -3374,6 +3374,35 @@ class TestFolding(TestEmailBase):
             ' <xyz@example.com>, =?utf-8?q?H=C3=BCbsch?= Kaktus '
             '<beautiful@example.com>\n')
 
+    def test_address_list_structure_not_folded_into_encoded_word(self):
+        # Regression for gh-164359.
+        cases = [
+            # (to, folded)
+            ('Daniel Nuñez <info@example.com>,'
+                'André García <a.very.long.mailbox@customer-support.example.net>,'
+                'Elizabeth Anderson <sales@example.org>',
+             'Daniel =?utf-8?q?Nu=C3=B1ez?= <info@example.com>,'
+                '=?utf-8?q?Andr=C3=A9_Garc?=\n'
+             ' =?utf-8?q?=C3=ADa?= '
+                '<a.very.long.mailbox@customer-support.example.net>,\n'
+             ' =?utf-8?q?Elizabeth?= Anderson <sales@example.org>\n'),
+            ('Équipe:' + 'x' * 70 + ' <to@example.com>;',
+             '=?utf-8?q?=C3=89quipe?=:=?utf-8?q?' + 'x' * 42 + '?=\n'
+             ' =?utf-8?q?' + 'x' * 28 + '?= <to@example.com>;\n'),
+            ('Zoë "' + 'long words ' * 8 + 'here" Müller <to@example.com>',
+             '=?utf-8?q?Zo=C3=AB?= "' + 'long words ' * 4 + 'long words\n'
+             ' ' + 'long words ' * 3 + 'here" =?utf-8?q?M=C3=BCller?=\n'
+             ' <to@example.com>\n'),
+        ]
+        for (to, folded) in cases:
+            with self.subTest(to=to):
+                address_list = parser.get_address_list(to)[0]
+                self._test(address_list, folded)
+                unfolded = parser.get_address_list(folded.replace('\n', ''))[0]
+                self.assertEqual(
+                    [mb.addr_spec for mb in unfolded.all_mailboxes],
+                    [mb.addr_spec for mb in address_list.all_mailboxes])
+
     def test_address_list_with_specials_in_long_quoted_string(self):
         # Regression for gh-80222.
         policy = self.policy.clone(max_line_length=40)
