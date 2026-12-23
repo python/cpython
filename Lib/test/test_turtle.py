@@ -1003,6 +1003,8 @@ class TestTurtleScreenGUI(TurtleGUITestCase):
         self.assertVectorsAlmostEqual(self.canvas.coords(t.currentLineItem),
                                       [0.0, 0.0, width / 2, -height / 2])
         t.penup()
+        width = self.screen.window_width() - 20
+        height = self.screen.window_height() - 20
         self.screen.setworldcoordinates(0, 0, 100, 100)
         self.assertVectorsAlmostEqual(self.canvas.coords(t.items[0]),
                                       [0.0, 0.0, width / 4, -height / 4])
@@ -1022,9 +1024,9 @@ class TestTurtleScreenGUI(TurtleGUITestCase):
     def test_window_size(self):
         self.map_window()
         self.assertEqual(self.screen.window_width(),
-                         self.canvas.winfo_width())
+                         self.root.winfo_width())
         self.assertEqual(self.screen.window_height(),
-                         self.canvas.winfo_height())
+                         self.root.winfo_height())
 
     def test_onclick(self):
         clicks = []
