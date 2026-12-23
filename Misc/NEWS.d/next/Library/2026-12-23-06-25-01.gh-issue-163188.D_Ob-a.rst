@@ -1,2 +1,2 @@
 Fix a use-after-free in :meth:`zoneinfo.ZoneInfo.clear_cache` when a cached
-key's ``__del__`` method re-entrantly clears the cache
+key's ``__del__`` method re-entrantly clears the cache.
