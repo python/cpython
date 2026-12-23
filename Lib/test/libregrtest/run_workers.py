@@ -16,6 +16,7 @@ from test import support
 from test.support import os_helper, MS_WINDOWS
 
 from .logger import Logger
+from .reporter import Reporter
 from .result import TestResult, State
 from .results import TestResults
 from .runtests import RunTests, WorkerRunTests, JsonFile, JsonFileType
@@ -152,6 +153,9 @@ class WorkerThread(threading.Thread):
                 # On OpenBSD getsid() is only allowed for a process in the
                 # same session, so the failure means that it is not.
                 use_killpg = True
+            except ProcessLookupError:
+                # The process completed in the meanwhile
+                return
 
         if use_killpg:
             what = f"{self} process group"
@@ -514,13 +518,15 @@ def get_running(workers: list[WorkerThread]) -> str | None:
 
 class RunWorkers:
     def __init__(self, num_workers: int, runtests: RunTests,
-                 logger: Logger, results: TestResults) -> None:
+                 logger: Logger, results: TestResults,
+                 reporter: Reporter) -> None:
         self.num_workers = num_workers
         self.runtests = runtests
         self.logger = logger
         self.log = logger.log
         self.display_progress = logger.display_progress
         self.results: TestResults = results
+        self.reporter = reporter
         self.live_worker_count = 0
 
         self.output: queue.Queue[QueueContent] = queue.Queue()
@@ -541,7 +547,18 @@ class RunWorkers:
             # these worker threads would never get anything to do.
             self.num_workers = min(self.num_workers, jobs)
 
+    def start_exclusive_locks(self) -> None:
+        # Tests using a machine-wide resource lock each other out through files
+        # in this directory.  A single worker process runs one test at a time
+        # anyway, so it needs no locks.
+        if self.num_workers > 1:
+            os.environ[support.EXCLUSIVE_ENV] = tempfile.gettempdir()
+
+    def stop_exclusive_locks(self) -> None:
+        os.environ.pop(support.EXCLUSIVE_ENV, None)
+
     def start_workers(self) -> None:
+        self.start_exclusive_locks()
         self.workers = [WorkerThread(index, self)
                         for index in range(1, self.num_workers + 1)]
         jobs = self.runtests.get_jobs()
@@ -610,7 +627,7 @@ class RunWorkers:
         if not pgo:
             running = get_running(self.workers)
             if running:
-                text += f' -- {running}'
+                text += f'\n  {running}'
         self.display_progress(self.test_index, text)
 
     def _process_result(self, item: QueueOutput) -> TestResult:
@@ -639,6 +656,8 @@ class RunWorkers:
             stdout = mp_result.worker_stdout
             if stdout:
                 print(stdout, flush=True)
+        # Report after the output: env changed warnings, crash traceback
+        self.reporter.test_result(result)
 
         return result
 
@@ -681,4 +700,5 @@ class RunWorkers:
             # worker when we exit this function
             self.pending.stop()
             self.stop_workers()
+            self.stop_exclusive_locks()
             self.logger.get_mem_usage = None

@@ -67,6 +67,10 @@ FilterTuple = tuple[TestName, ...]
 FilterDict = dict[TestName, FilterTuple]
 
 
+def cleanup_test_name(name: TestName) -> TestName:
+    return name.removeprefix('test.')
+
+
 def format_duration(seconds: float) -> str:
     ms = math.ceil(seconds * 1e3)
     seconds, ms = divmod(ms, 1000)
@@ -91,6 +95,18 @@ def format_duration(seconds: float) -> str:
     parts = parts[:2]
     return ' '.join(parts)
 
+
+def format_filesize(size: int) -> str:
+    if not size:
+        return '0 B'
+    kiB = 1024
+    MiB = kiB * 1024
+    if size < MiB:
+        return f'{size/kiB:.1f} kiB'
+    GiB = MiB * 1024
+    if size < GiB:
+        return f'{size/MiB:.1f} MiB'
+    return f'{size/GiB:.1f} GiB'
 
 def strip_py_suffix(names: list[str] | None) -> None:
     if not names:
@@ -325,6 +341,20 @@ def clear_caches():
         codecs.register(noop_search_function)
         codecs.unregister(noop_search_function)
 
+    try:
+        _asyncio = sys.modules['_asyncio']
+    except KeyError:
+        pass
+    else:
+        _asyncio._clear_caches()
+
+    try:
+        asyncio_coroutines = sys.modules['asyncio.coroutines']
+    except KeyError:
+        pass
+    else:
+        asyncio_coroutines._iscoroutine_typecache.clear()
+
 
 def get_build_info():
     # Get most important configure and build options as a list of strings.
@@ -410,6 +440,9 @@ def get_build_info():
     # --with-thread-sanitizer
     if support.check_sanitizer(thread=True):
         sanitizers.append("TSAN")
+    # --with-thread-sanitizer
+    if support.check_sanitizer(function=True):
+        sanitizers.append("fsanitize=function")
     if sanitizers:
         build.append('+'.join(sanitizers))
 
@@ -658,8 +691,32 @@ def display_header(use_resources: dict[str, str | None],
         if process_cpu_count and process_cpu_count != cpu_count:
             cpu_count = f"{process_cpu_count} (process) / {cpu_count} (system)"
         print("== CPU count:", cpu_count)
-    print("== encodings: locale=%s FS=%s"
-          % (locale.getencoding(), sys.getfilesystemencoding()))
+
+    encodings = []
+    if _winapi is not None:
+        # Log ANSI and OEM code pages
+        ansi = f'cp{_winapi.GetACP()}'
+        oem = f'cp{_winapi.GetOEMCP()}'
+        if ansi == oem:
+            encodings.append(f'ansi=oem={ansi}')
+        else:
+            encodings.append(f'ansi={ansi}')
+            encodings.append(f'oem={oem}')
+        encodings.append(f'FS={sys.getfilesystemencoding()}')
+    else:
+        locale_encoding = locale.getencoding()     # nl_langinfo(CODESET)
+        fs_encoding = sys.getfilesystemencoding()  # normalized name
+        if locale_encoding.lower() == fs_encoding.lower():
+            encodings.append(f'locale=FS={fs_encoding}')
+        else:
+            encodings.append(f'locale={locale_encoding}')
+            encodings.append(f'FS={fs_encoding}')
+    if not sys.flags.utf8_mode:
+        encodings.append('utf8=0')
+    if (not sys.flags.ignore_environment
+        and os.environ.get('PYTHONCOERCECLOCALE') == '0'):
+        encodings.append('coerce=0')
+    print(f"== encodings: {' '.join(encodings)}")
 
     if use_resources:
         text = format_resources(use_resources)
@@ -697,6 +754,7 @@ def display_header(use_resources: dict[str, str | None],
     msan = support.check_sanitizer(memory=True)
     ubsan = support.check_sanitizer(ub=True)
     tsan = support.check_sanitizer(thread=True)
+    function_san = support.check_sanitizer(function=True)
     sanitizers = []
     if asan:
         sanitizers.append("address")
@@ -706,12 +764,14 @@ def display_header(use_resources: dict[str, str | None],
         sanitizers.append("undefined behavior")
     if tsan:
         sanitizers.append("thread")
+    if function_san:
+        sanitizers.append("function")
     if sanitizers:
         print(f"== sanitizers: {', '.join(sanitizers)}")
         for sanitizer, env_var in (
             (asan, "ASAN_OPTIONS"),
             (msan, "MSAN_OPTIONS"),
-            (ubsan, "UBSAN_OPTIONS"),
+            (ubsan or function_san, "UBSAN_OPTIONS"),
             (tsan, "TSAN_OPTIONS"),
         ):
             options= os.environ.get(env_var)
@@ -784,7 +844,7 @@ def _get_process_memory_usage_linux(pid: int) -> int | None:
         return None
 
 
-def _get_process_memory_usage_windows(pid: int) -> int | None:
+def _get_process_memory_info_windows(pid: int, meminfo_key: str) -> int | None:
     assert _winapi is not None  # to make mypy happy
     try:
         handle = _winapi.OpenProcess(_winapi.PROCESS_QUERY_LIMITED_INFORMATION,
@@ -795,7 +855,12 @@ def _get_process_memory_usage_windows(pid: int) -> int | None:
         mem_info = _winapi.GetProcessMemoryInfo(handle)
     finally:
         _winapi.CloseHandle(handle)
-    return mem_info['WorkingSetSize']
+    return mem_info[meminfo_key]
+
+
+def _get_process_memory_usage_windows(pid: int) -> int | None:
+    # WorkingSetSize: The current working set size, in bytes.
+    return _get_process_memory_info_windows(pid, 'WorkingSetSize')
 
 
 if _get_process_memory_usage is not None:
@@ -812,3 +877,42 @@ else:
     def get_process_memory_usage(pid: int) -> int | None:
         return None
 get_process_memory_usage.__doc__ = "Get process memory usage in bytes."
+
+
+def get_peak_memory_usage() -> int | None:
+    """
+    Get the peak memory usage of the current process in bytes.
+    Include memory of child processes.
+
+    On Windows, it doesn't include memory of child processes.
+
+    Return None if unknown or not supported.
+    """
+    if _winapi is not None:
+        pid = os.getpid()
+        # PeakPagefileUsage: The peak value in bytes of the Commit Charge
+        # during the lifetime of this process.
+        return _get_process_memory_info_windows(pid, 'PeakPagefileUsage')
+
+    if sys.platform == 'sunos5':
+        # Solaris getrusage() always reports zero for ru_maxrss.
+        return None
+
+    try:
+        import resource
+    except ImportError:
+        return None
+
+    usage = resource.getrusage(resource.RUSAGE_SELF)
+    if sys.platform == 'darwin':
+        peak = usage.ru_maxrss
+    else:
+        peak = usage.ru_maxrss * 1024
+
+    usage = resource.getrusage(resource.RUSAGE_CHILDREN)
+    if sys.platform == 'darwin':
+        peak += usage.ru_maxrss
+    else:
+        peak += usage.ru_maxrss * 1024
+
+    return peak

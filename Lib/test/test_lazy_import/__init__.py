@@ -770,6 +770,20 @@ class DunderLazyImportTests(LazyImportTestCase):
             b"TypeError: Item in ``from list'' must be str, not int",
             result.err)
 
+    @support.requires_subprocess()
+    def test_dunder_lazy_import_explicit_none(self):
+        """__lazy_import__ should accept None for globals and locals."""
+        code = textwrap.dedent("""
+            import sys
+            import types
+
+            lazy = __lazy_import__("test.test_lazy_import.data.basic2",
+                                   globals=None, locals=None)
+            assert type(globals()["lazy"]) is types.LazyImportType
+            assert "test.test_lazy_import.data.basic2" not in sys.modules
+        """)
+        assert_python_ok("-c", code)
+
     def test_dunder_lazy_import_builtins(self):
         """__lazy_import__ should use module's __builtins__ for __import__."""
         from test.test_lazy_import.data import dunder_lazy_import_builtins
@@ -865,10 +879,10 @@ class ErrorHandlingTests(LazyImportTestCase):
     def test_non_package_lazily_imported(self):
         """Accessing a nonexistent lazy name via parent attr raises ModuleNotFoundError."""
         code = textwrap.dedent("""
-            lazy import math.pi
+            lazy import cmath.pi
 
             try:
-                _ = math.pi
+                _ = cmath.pi
             except ModuleNotFoundError:
                 pass
             else:
@@ -880,7 +894,7 @@ class ErrorHandlingTests(LazyImportTestCase):
         """A dotted lazy import as raises when the name is not a module."""
         # gh-157757: the eager statement raises, so the lazy one raises too.
         code = textwrap.dedent("""
-            lazy import math.pi as pi
+            lazy import cmath.pi as pi
 
             try:
                 pi
@@ -1033,6 +1047,42 @@ class ErrorHandlingTests(LazyImportTestCase):
                 ), exc
             else:
                 raise AssertionError("ModuleNotFoundError was not raised")
+        """)
+        assert_python_ok("-c", code)
+
+    def test_sys_modules_lookup_error_for_resolved_submodule_propagates(self):
+        code = textwrap.dedent("""
+            import sys
+            import types
+
+            class Key:
+                countdown = 0
+
+                def __hash__(self):
+                    return hash("pkg.sub")
+
+                def __eq__(self, other):
+                    Key.countdown -= 1
+                    if Key.countdown == 0:
+                        raise RuntimeError("boom")
+                    return False
+
+            pkg = types.ModuleType("pkg")
+            pkg.__path__ = []
+            sys.modules["pkg"] = pkg
+            # In a list, so reading it does not resolve it.
+            placeholder = [__lazy_import__("pkg.sub")]
+            placeholder[0].resolve()
+            sys.modules[Key()] = None
+            sys.modules["pkg.sub"] = types.ModuleType("pkg.sub")
+
+            # Fail each sys.modules lookup of "pkg.sub" in turn.
+            for countdown in range(1, 8):
+                Key.countdown = countdown
+                try:
+                    __import__("sub", {"__package__": "pkg"}, level=1)
+                except RuntimeError:
+                    pass
         """)
         assert_python_ok("-c", code)
 
