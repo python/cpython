@@ -31,6 +31,9 @@ PCbuild\win32 directory.  The x64 platform is used for building 64-bit AMD64
 (aka x86_64 or EM64T) binaries, output into the PCbuild\amd64 directory.
 The Itanium (IA-64) platform is no longer supported.
 
+Build output goes into the PCbuild directory at the root of the source
+tree, not into this directory.
+
 Four configuration options are supported by the solution:
 Debug
     Used to build Python with extra debugging capabilities, equivalent
