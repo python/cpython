@@ -515,6 +515,24 @@ class BaseTestUUID:
                     for proto in range(pickle.HIGHEST_PROTOCOL + 1):
                         check(pickle.loads(pickle.dumps(u, proto)), u)
 
+    def test_getstate(self):
+        u = self.uuid.UUID(int=1)
+        self.assertEqual(u.__getstate__(), {'int': 1})
+        unknown = self.uuid.SafeUUID.unknown
+        self.assertEqual(
+            self.uuid.UUID(int=1, is_safe=unknown).__getstate__(),
+            {'int': 1})
+        for is_safe, value in [
+            (self.uuid.SafeUUID.safe, 0),
+            (self.uuid.SafeUUID.unsafe, -1),
+        ]:
+            with self.subTest(is_safe=is_safe):
+                state = self.uuid.UUID(int=1, is_safe=is_safe).__getstate__()
+                self.assertEqual(state, {'int': 1, 'is_safe': value})
+                self.assertIs(type(state['is_safe']), int)
+        with self.assertRaises(AttributeError):
+            self.uuid.UUID(int=1, is_safe=None).__getstate__()
+
     def test_setstate_mapping(self):
         # State restoration accepts mappings and decodes serialized safety values.
         safety_states = [({}, self.uuid.SafeUUID.unknown)]

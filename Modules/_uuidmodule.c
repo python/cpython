@@ -1621,12 +1621,38 @@ _uuid_UUID___getstate___impl(uuidobject *self)
     }
     Py_DECREF(int_value);
 
-    // NULL means SafeUUID.unknown, which __setstate__() restores by default.
-    if (self->is_safe != NULL &&
-        PyDict_SetItem(dict, &_Py_ID(is_safe), self->is_safe) < 0)
-    {
-        Py_DECREF(dict);
-        return NULL;
+    // Omit is_safe if unset or SafeUUID.unknown, like UUID.__getstate__().
+    if (self->is_safe != NULL) {
+        PyObject *unknown = NULL;
+        if (PyObject_GetOptionalAttrString(
+                (PyObject *)Py_TYPE(self->is_safe), "unknown", &unknown) < 0)
+        {
+            Py_DECREF(dict);
+            return NULL;
+        }
+        int is_unknown = unknown != NULL;
+        if (is_unknown) {
+            is_unknown = PyObject_RichCompareBool(
+                self->is_safe, unknown, Py_EQ);
+            Py_DECREF(unknown);
+            if (is_unknown < 0) {
+                Py_DECREF(dict);
+                return NULL;
+            }
+        }
+        if (!is_unknown) {
+            PyObject *value = PyObject_GetAttr(self->is_safe, &_Py_ID(value));
+            if (value == NULL) {
+                Py_DECREF(dict);
+                return NULL;
+            }
+            int res = PyDict_SetItem(dict, &_Py_ID(is_safe), value);
+            Py_DECREF(value);
+            if (res < 0) {
+                Py_DECREF(dict);
+                return NULL;
+            }
+        }
     }
 
     return dict;
