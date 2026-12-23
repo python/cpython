@@ -164,7 +164,8 @@ In addition, the following constants are defined:
 
    In CPython, passing a version greater than :data:`version` to
    :func:`dump` or :func:`dumps` currently uses the latest supported format.
-   To select the latest format, omit the *version* argument instead.
+   Omitting the *version* argument selects the latest supported format
+   without relying on this behavior.
 
    ======= =============== ====================================================
    Version Available since New features
