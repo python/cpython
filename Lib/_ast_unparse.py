@@ -591,7 +591,9 @@ class Unparser(NodeVisitor):
             else:
                 if "\n" in value:
                     quote_types = [q for q in quote_types if q in _MULTI_QUOTES]
-                    assert quote_types
+                    if not quote_types:
+                        fallback_to_repr = True
+                        break
 
                 new_quote_types = [q for q in quote_types if q not in value]
                 if new_quote_types:
