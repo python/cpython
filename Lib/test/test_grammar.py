@@ -2076,6 +2076,14 @@ class GrammarTests(unittest.TestCase):
         self.assertEqual(c ?? 2, 2)
         self.assertEqual(a.v1 ?? 2, "Hello")
         self.assertEqual(c ?? 0 or None ?? 2 ?? 3, 2)
+        self.assertEqual(True if 0 ?? True else False, False)
+        self.assertEqual(True if c ?? True else False, True)
+        self.assertEqual(
+            [v for v, cond in zip(range(3), (True, False, None)) if (cond ?? True)],
+            [0, 2])
+        self.assertEqual(
+            [v for v, cond in zip(range(3), (True, False, None)) if (cond ?? False)],
+            [0])
         with self.assertRaises(TypeError):
             # Exponentiation binds tighter than ??
             c ?? 2 ** c ?? 3
