@@ -1,6 +1,7 @@
 #include "parts.h"
 #include "util.h"
 
+// Test PySet_GET_SIZE() macro
 static PyObject *
 set_get_size(PyObject *self, PyObject *obj)
 {
@@ -10,7 +11,7 @@ set_get_size(PyObject *self, PyObject *obj)
 
 
 static PyObject*
-_set_get_table_size(PyObject *self_raw, PyObject *arg)
+set_get_table_size(PyObject *self_raw, PyObject *arg)
 {
     PySetObject *set = _PySet_CAST(arg);
     Py_ssize_t table_size = set->mask + 1;
@@ -214,7 +215,7 @@ builder_get_table_size(PyObject *self_raw, PyObject *Py_UNUSED(args))
     }
 
     PyObject *set = _PyObject_CAST(self->builder);
-    return _set_get_table_size(self_raw, set);
+    return set_get_table_size(self_raw, set);
 }
 
 
@@ -296,7 +297,7 @@ static PyType_Spec Writer_spec = {
 
 static PyMethodDef test_methods[] = {
     {"set_get_size", set_get_size, METH_O},
-    {"_set_get_table_size", _set_get_table_size, METH_O},
+    {"set_get_table_size", set_get_table_size, METH_O},
     {NULL},
 };
 

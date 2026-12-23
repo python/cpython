@@ -460,6 +460,26 @@ class SubprocessMixin:
         self.loop.run_until_complete(main())
         self.assertEqual(messages, [])
 
+    def test_stdin_wait_closed_broken_pipe(self):
+        # gh-83037: stdin.wait_closed() must not raise if the child
+        # closed the pipe first.
+        # buffer large enough to feed the whole pipe buffer
+        large_data = b'x' * support.PIPE_MAX_SIZE
+
+        async def main():
+            # the program ends before the stdin can be fed
+            proc = await asyncio.create_subprocess_exec(
+                sys.executable, '-c', 'pass',
+                stdin=subprocess.PIPE,
+            )
+            proc.stdin.write(large_data)
+            await proc.wait()
+            proc.stdin.close()
+            await proc.stdin.wait_closed()
+
+        with test_utils.disable_logger():
+            self.loop.run_until_complete(main())
+
     def test_communicate_ignore_broken_pipe(self):
         # buffer large enough to feed the whole pipe buffer
         large_data = b'x' * support.PIPE_MAX_SIZE

@@ -20,6 +20,7 @@
 #include "pycore_pylifecycle.h"   // _PyOS_URandom()
 #include "pycore_runtime_init.h"  // _Py_ID()
 #include "pycore_strhex.h"        // _Py_strhex()
+#include "pycore_pyatomic_ft_wrappers.h" // FT_ATOMIC_LOAD_SSIZE_RELAXED(), FT_ATOMIC_STORE_SSIZE_RELAXED()
 
 #if defined(HAVE_UUID_H)
   // AIX, FreeBSD, libuuid with pkgconf
@@ -1120,7 +1121,7 @@ Uuid_set_int(PyObject *op, PyObject *value, void *Py_UNUSED(closure))
     uuidobject *self = uuidobject_CAST(op);
     Py_BEGIN_CRITICAL_SECTION(op);
     memcpy(self->bytes, bytes, sizeof(bytes));
-    self->cached_hash = -1;
+    FT_ATOMIC_STORE_SSIZE_RELAXED(self->cached_hash, -1);
     Py_END_CRITICAL_SECTION();
     return 0;
 }
@@ -1565,10 +1566,13 @@ Uuid_hash(PyObject *op)
     uuidobject *uuid = uuidobject_CAST(op);
     // UUIDs are very often used in dicts/sets, so it makes
     // sense to cache the computed hash (like we do for str).
-    if (uuid->cached_hash == -1) {
-        uuid->cached_hash = Py_HashBuffer(uuid->bytes, sizeof(uuid->bytes));
+    Py_hash_t hash = FT_ATOMIC_LOAD_SSIZE_RELAXED(uuid->cached_hash);
+
+    if (hash == -1) {
+        hash = Py_HashBuffer(uuid->bytes, sizeof(uuid->bytes));
+        FT_ATOMIC_STORE_SSIZE_RELAXED(uuid->cached_hash, hash);
     }
-    return uuid->cached_hash;
+    return hash;
 }
 
 

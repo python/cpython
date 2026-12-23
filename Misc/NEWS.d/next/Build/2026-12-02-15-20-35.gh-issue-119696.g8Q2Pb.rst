@@ -1,3 +1,0 @@
-Regenerate the ``idle3`` and ``pydoc3`` launchers when reconfiguring
-a build so their shebangs reflect the current installation prefix and
-``--enable-relocatable`` setting.
