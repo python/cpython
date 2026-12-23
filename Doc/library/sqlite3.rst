@@ -2336,6 +2336,32 @@ Adapter and converter recipes
 
 This section shows recipes for common adapters and converters.
 
+The registrations below apply to the entire process, not just one connection.
+Library code can avoid changing the adapter and converter registries by
+converting values explicitly. For example, with the default type detection
+disabled, store a :class:`~datetime.datetime` as ISO 8601 text and convert
+it back when reading it:
+
+.. testcode:: sqlite3-explicit-datetime
+
+   import datetime as dt
+   import sqlite3
+
+   con = sqlite3.connect(":memory:")
+   con.execute("CREATE TABLE event(occurred_at TEXT)")
+   offset = dt.timezone(dt.timedelta(hours=5, minutes=30))
+   when = dt.datetime(2025, 6, 23, 12, 0, tzinfo=offset)
+   con.execute("INSERT INTO event VALUES (?)", (when.isoformat(),))
+   stored, = con.execute("SELECT occurred_at FROM event").fetchone()
+   restored = dt.datetime.fromisoformat(stored)
+   con.close()
+
+.. testcode:: sqlite3-explicit-datetime
+   :hide:
+
+   assert restored == when
+   assert restored.utcoffset() == when.utcoffset()
+
 .. testcode::
 
    import datetime as dt
