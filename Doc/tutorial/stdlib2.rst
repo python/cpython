@@ -172,7 +172,7 @@ that accept user input while other tasks run in the background.  A related use
 case is running I/O in parallel with computations in another thread.
 
 The following code shows how the high level :mod:`threading` module can run
-tasks in background while the main program continues to run::
+tasks in the background while the main program continues to run::
 
    import threading, zipfile
 
@@ -189,10 +189,10 @@ tasks in background while the main program continues to run::
 
    background = AsyncZip('mydata.txt', 'myarchive.zip')
    background.start()
-   print('The main program continues to run in foreground.')
+   print('The main program continues to run in the foreground.')
 
    background.join()    # Wait for the background task to finish
-   print('Main program waited until background was done.')
+   print('Main program waited until the background task was done.')
 
 The principal challenge of multi-threaded applications is coordinating threads
 that share data or other resources.  To that end, the threading module provides
@@ -318,13 +318,13 @@ and breadth first tree searches::
 
 ::
 
-   unsearched = deque([starting_node])
-   def breadth_first_search(unsearched):
-       node = unsearched.popleft()
-       for m in gen_moves(node):
-           if is_goal(m):
-               return m
-           unsearched.append(m)
+   def breadth_first_search(starting_node):
+       unsearched = deque([starting_node])
+       while unsearched:
+           node = unsearched.popleft()
+           if is_goal(node):
+               return node
+           unsearched.extend(gen_moves(node))
 
 In addition to alternative list implementations, the library also offers other
 tools such as the :mod:`bisect` module with functions for manipulating sorted

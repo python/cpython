@@ -26,12 +26,15 @@ env:
 jobs:
   build:
     name: Build and test (${{ inputs.arch }}, ${{ inputs.interpreter }})
-    runs-on: ${{ inputs.arch == 'arm64' && 'windows-11-arm' || 'windows-2025' }}
+    runs-on: ${{ (inputs.arch == 'arm64' || inputs.arch == 'arm64ec') && 'windows-11-arm' || 'windows-2025' }}
     timeout-minutes: 60
+    # ARM64EC is built for downstream users but has no PEP 11 tier,
+    # so don't let it fail all-required-green.
+    continue-on-error: ${{ inputs.arch == 'arm64ec' }}
     env:
       ARCH: ${{ inputs.arch }}
     steps:
-    - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+    - uses: actions/checkout@v7.0.1
       with:
         persist-credentials: false
     - name: Register MSVC problem matcher
@@ -45,7 +48,7 @@ jobs:
         -e -v
         ${{ inputs.interpreter == 'switch-case' && '-d' || '--tail-call-interp -c Release' }}
         -p "${ARCH}"
-        ${{ fromJSON(inputs.free-threading) && '--disable-gil' || '' }}
+        ${{ inputs.free-threading && '--disable-gil' || '' }}
       shell: bash
     - name: Display build info
       run: .\\python.bat -m test.pythoninfo
@@ -55,5 +58,5 @@ jobs:
         -p "${ARCH}"
         -q --fast-ci
         ${{ inputs.interpreter == 'switch-case' && '-d' || '' }}
-        ${{ fromJSON(inputs.free-threading) && '--disable-gil' || '' }}
+        ${{ inputs.free-threading && '--disable-gil' || '' }}
       shell: bash
