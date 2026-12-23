@@ -803,8 +803,20 @@ parse_save_field(ReaderObj *self)
         {
             PyObject *tmp;
             if (self->converter != NULL) {
+                PyObject *fields = Py_NewRef(self->fields);
                 tmp = PyObject_CallFunction(self->converter, "nO",
-                                            PyList_GET_SIZE(self->fields), field);
+                                            PyList_GET_SIZE(fields), field);
+                if (tmp != NULL && self->fields != fields) {
+                    /* The converter has advanced the reader. */
+                    Py_CLEAR(tmp);
+                    _csvstate *module_state = _csv_state_from_type(
+                        Py_TYPE(self), "Reader.__next__");
+                    if (module_state != NULL) {
+                        PyErr_SetString(module_state->error_obj,
+                                        "converter has advanced the reader");
+                    }
+                }
+                Py_DECREF(fields);
             }
             else {
                 tmp = PyNumber_Float(field);

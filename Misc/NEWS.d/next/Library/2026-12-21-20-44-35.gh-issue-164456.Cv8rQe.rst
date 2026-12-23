@@ -1,0 +1,2 @@
+Fix a crash in :func:`csv.reader` when the *converter* advances the reader.
+Now :exc:`csv.Error` is raised.
