@@ -14,8 +14,8 @@ import linecache
 import os
 import dis
 from os.path import normcase
-import _pickle
 import pickle
+import re
 import shutil
 import stat
 import sys
@@ -1535,9 +1535,16 @@ class TestClassesAndFunctions(unittest.TestCase):
     @unittest.skipIf(MISSING_C_DOCSTRINGS,
                      "Signature information for builtins requires docstrings")
     def test_getfullargspec_builtin_methods(self):
-        self.assertFullArgSpecEquals(_pickle.Pickler.dump, ['self', 'obj'])
-
-        self.assertFullArgSpecEquals(_pickle.Pickler(io.BytesIO()).dump, ['self', 'obj'])
+        # method_descriptor and builtin_function_or_method
+        self.assertFullArgSpecEquals(list.append, ['self', 'object'])
+        self.assertFullArgSpecEquals([].append, ['self', 'object'])
+        # method_descriptor and builtin_method (METH_METHOD)
+        self.assertFullArgSpecEquals(re.Pattern.search,
+                                     ['self', 'string', 'pos', 'endpos'],
+                                     defaults_e=(0, sys.maxsize))
+        self.assertFullArgSpecEquals(re.compile('').search,
+                                     ['self', 'string', 'pos', 'endpos'],
+                                     defaults_e=(0, sys.maxsize))
 
         self.assertFullArgSpecEquals(
              os.stat,
@@ -3439,9 +3446,11 @@ class TestSignatureObject(unittest.TestCase):
 
         # normal method
         # (PyMethodDescr_Type, "method_descriptor")
-        test_unbound_method(_pickle.Pickler.dump)
-        d = _pickle.Pickler(io.StringIO())
-        test_callable(d.dump)
+        test_unbound_method(list.append)
+        test_callable([].append)
+        # method with defining class (METH_METHOD)
+        test_unbound_method(re.Pattern.search)
+        test_callable(re.compile('').search)
 
         # static method
         test_callable(bytes.maketrans)
@@ -4826,11 +4835,10 @@ class TestSignatureObject(unittest.TestCase):
     @unittest.skipIf(MISSING_C_DOCSTRINGS,
                      "Signature information for builtins requires docstrings")
     def test_signature_on_builtin_class(self):
-        expected = ('(file, protocol=None, fix_imports=True, '
-                    'buffer_callback=None)')
-        self.assertEqual(str(inspect.signature(_pickle.Pickler)), expected)
+        expected = '(iterable, start=0)'
+        self.assertEqual(str(inspect.signature(enumerate)), expected)
 
-        class P(_pickle.Pickler): pass
+        class P(enumerate): pass
         class EmptyTrait: pass
         class P2(EmptyTrait, P): pass
         self.assertEqual(str(inspect.signature(P)), expected)
@@ -5368,7 +5376,7 @@ class TestSignatureObject(unittest.TestCase):
                      "Signature information for builtins requires docstrings")
     def test_signature_from_callable_builtin_obj(self):
         class MySignature(inspect.Signature): pass
-        sig = MySignature.from_callable(_pickle.Pickler)
+        sig = MySignature.from_callable(enumerate)
         self.assertIsInstance(sig, MySignature)
 
     def test_signature_definition_order_preserved_on_kwonly(self):
