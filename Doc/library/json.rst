@@ -472,7 +472,7 @@ Encoders and Decoders
       :exc:`JSONDecodeError` will be raised if the given JSON document is not
       valid.
 
-   .. method:: raw_decode(s)
+   .. method:: raw_decode(s, idx=0)
 
       Decode a JSON document from *s* (a :class:`str` beginning with a
       JSON document) and return a 2-tuple of the Python representation
@@ -480,6 +480,11 @@ Encoders and Decoders
 
       This can be used to decode a JSON document from a string that may have
       extraneous data at the end.
+
+      *idx* is the index in *s* at which to start decoding; it defaults to 0.
+      The character at *idx* must be the start of the JSON document, since
+      leading whitespace is not skipped.  The returned index is an absolute
+      position in *s*.
 
 
 .. class:: JSONEncoder(*, skipkeys=False, ensure_ascii=True, check_circular=True, allow_nan=True, sort_keys=False, indent=None, separators=None, default=None)
