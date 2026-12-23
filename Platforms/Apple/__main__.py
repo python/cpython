@@ -416,7 +416,7 @@ def unpack_deps(
         "BZip2-1.0.8-2",
         "libFFI-3.4.7-2",
         "OpenSSL-3.5.10-1",
-        "XZ-5.6.4-2",
+        "XZ-5.8.5-1",
         "mpdecimal-4.0.0-2",
         "zstd-1.6.0-1",
     ]:
