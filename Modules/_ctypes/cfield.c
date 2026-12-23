@@ -760,7 +760,7 @@ d_get(void *ptr, Py_ssize_t size)
     return PyFloat_FromDouble(val);
 }
 
-static void
+static int
 pack_float4(double x, char *ptr, int le)
 {
     /* Convert to +inf/-inf on overflow. Avoid casting NaNs to float
@@ -770,7 +770,7 @@ pack_float4(double x, char *ptr, int le)
     if (!isnan(x)) {
         x = (float)x;
     }
-    PyFloat_Pack4(x, ptr, le);
+    return PyFloat_Pack4(x, ptr, le);
 }
 
 #if defined(_Py_FFI_SUPPORT_C_COMPLEX)
@@ -854,8 +854,11 @@ Zf_set_impl(char *ptr, PyObject *value, Py_ssize_t size, int le)
     if (c.real == -1 && PyErr_Occurred()) {
         return NULL;
     }
-    pack_float4(c.real, ptr, le);
-    pack_float4(c.imag, ptr + sizeof(float), le);
+    if (pack_float4(c.real, ptr, le)
+        || pack_float4(c.imag, ptr + sizeof(float), le))
+    {
+        return NULL;
+    }
     _RET(value);
 }
 
@@ -963,7 +966,9 @@ f_set_impl(char *ptr, PyObject *value, Py_ssize_t size, int le)
     if (x == -1 && PyErr_Occurred()) {
         return NULL;
     }
-    pack_float4(x, ptr, le);
+    if (pack_float4(x, ptr, le)) {
+        return NULL;
+    }
     _RET(value);
 }
 
