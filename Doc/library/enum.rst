@@ -140,9 +140,9 @@ Module contents
 
    :deco:`global_enum`
 
-      Export the enum members to the global namespace and modify the
-      :class:`str() <str>` and :func:`repr` of an enum to show its members
-      as belonging to the module instead of its class.
+      Modify the :class:`str() <str>` and :func:`repr` of an enum
+      to show its members as belonging to the module instead of its class,
+      and export the enum members to the global namespace.
 
    :func:`show_flag_values`
 
