@@ -296,9 +296,12 @@ class TestAbandonedPageQSBR(TestCase):
             gc.disable()
             self.addCleanup(gc.enable)
 
-        # Prebuild one large buffer so split() allocates all reclaim objects in
-        # a single C call. While inside split(), this thread never reports a
-        # quiescent state, so QSBR cannot complete any grace period.
+        # Prebuild one joined buffer before freeing abandoned objects.
+        # A plain [bytes(N)] * M list allocates only one bytes object.
+        # A Python loop runs _CHECK_PERIODIC on backward jumps and calls.
+        # Each check reports a QSBR quiescent state and can end the wait.
+        # Later, split() allocates distinct bytes in one C call.
+        # This thread stays out of QSBR checks until split() returns.
         reclaim_buffer = b"\n".join(
             [bytes(self.RECLAIM_OBJECT_SIZE)] * self.RECLAIM_OBJECT_COUNT
         )
@@ -327,6 +330,8 @@ class TestAbandonedPageQSBR(TestCase):
         #    and drains the parked QSBR pages.
         gc.collect()
         if _testinternalcapi is not None:
+            # 50, because comparing to 0 might flake. 50 is okay, because
+            # freeing `M bytes(N)` objects parks hundreds of pages.
             self.assertLess(
                 _testinternalcapi.get_qsbr_page_list_length(), 50
             )
