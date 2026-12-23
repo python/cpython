@@ -200,15 +200,37 @@ def _listdir(dirname, dir_fd, dironly):
         return list(it)
 
 # Recursively yields relative pathnames inside a literal directory.
-def _rlistdir(dirname, dir_fd, dironly, include_hidden=False):
+def _rlistdir(dirname, dir_fd, dironly, include_hidden=False, seen=None):
     names = _listdir(dirname, dir_fd, dironly)
-    for x in names:
-        if include_hidden or not _ishidden(x):
-            yield x
-            path = _join(dirname, x) if dirname else x
-            for y in _rlistdir(path, dir_fd, dironly,
-                               include_hidden=include_hidden):
-                yield _join(x, y)
+    if not names:
+        return
+    if seen is None:
+        seen = set()
+    # Track ancestor directories to avoid infinite recursion through symlinks.
+    curdir = b'.' if isinstance(dirname, bytes) else '.'
+    try:
+        st = os.stat(dirname or curdir, dir_fd=dir_fd)
+    except (OSError, ValueError):
+        dir_id = None
+    else:
+        dir_id = (st.st_dev, st.st_ino)
+        if dir_id == (0, 0):
+            dir_id = None
+        elif dir_id in seen:
+            return
+        else:
+            seen.add(dir_id)
+    try:
+        for x in names:
+            if include_hidden or not _ishidden(x):
+                yield x
+                path = _join(dirname, x) if dirname else x
+                for y in _rlistdir(path, dir_fd, dironly,
+                                   include_hidden=include_hidden, seen=seen):
+                    yield _join(x, y)
+    finally:
+        if dir_id is not None:
+            seen.remove(dir_id)
 
 
 def _lexists(pathname, dir_fd):
