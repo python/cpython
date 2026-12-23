@@ -1942,8 +1942,15 @@ class _ProtocolInit:
         return getattr(self._init, '__isabstractmethod__', False)
 
     def __get__(self, instance, owner=None):
-        if instance is not None and type(instance)._is_protocol:
-            raise TypeError('Protocols cannot be instantiated')
+        if instance is not None:
+            cls = type(instance)
+            # _is_protocol may still be inherited from a protocol base
+            # while __init_subclass__ hooks are running, so look at the
+            # class itself, mirroring Protocol.__init_subclass__
+            is_protocol = cls.__dict__.get(
+                '_is_protocol', any(b is Protocol for b in cls.__bases__))
+            if is_protocol:
+                raise TypeError('Protocols cannot be instantiated')
         init = self._init
         get = getattr(type(init), '__get__', None)
         if get is not None:
