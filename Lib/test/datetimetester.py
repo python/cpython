@@ -6892,13 +6892,15 @@ class TestLocalTimeDisambiguation(unittest.TestCase):
 
     @support.run_with_tz('Australia/Lord_Howe')
     def test_fromtimestamp_lord_howe(self):
+        # Lord Howe Island is currently the only timezone whose
+        # DST shift is 30 minutes instead of an hour.
         tm = _time.localtime(1.4e9)
-        if _time.strftime('%Z%z', tm) != 'LHST+1030':
+        if _time.strftime('%z', tm) != '+1030':
             self.skipTest('Australia/Lord_Howe timezone is not supported on this platform')
-        # $ TZ=Australia/Lord_Howe date -r 1428158700
-        # Sun Apr  5 01:45:00 LHDT 2015
-        # $ TZ=Australia/Lord_Howe date -r 1428160500
-        # Sun Apr  5 01:45:00 LHST 2015
+        # $ TZ=Australia/Lord_Howe date -d @1428158700
+        # Sun  5 Apr 01:45:00 +11 2015
+        # $ TZ=Australia/Lord_Howe date -d @1428160500
+        # Sun  5 Apr 01:45:00 +1030 2015
         s = 1428158700
         t0 = datetime.fromtimestamp(s)
         t1 = datetime.fromtimestamp(s + 1800)
@@ -6920,8 +6922,10 @@ class TestLocalTimeDisambiguation(unittest.TestCase):
 
     @support.run_with_tz('Australia/Lord_Howe')
     def test_timestamp_lord_howe(self):
+        # Lord Howe Island is currently the only timezone whose
+        # DST shift is 30 minutes instead of an hour.
         tm = _time.localtime(1.4e9)
-        if _time.strftime('%Z%z', tm) != 'LHST+1030':
+        if _time.strftime('%z', tm) != '+1030':
             self.skipTest('Australia/Lord_Howe timezone is not supported on this platform')
         t = datetime(2015, 4, 5, 1, 45)
         s0 = t.replace(fold=0).timestamp()

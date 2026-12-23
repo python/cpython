@@ -1953,10 +1953,12 @@ class TestArchives(BaseTest, unittest.TestCase):
             #
             # This feature can be disabled with the
             # '--no-mac-metadata' option on macOS 11 or
-            # later.
+            # later.  Use Apple's tar, since other tar
+            # implementations found first in PATH may not
+            # support this option.
             import platform
             if int(platform.mac_ver()[0].split('.')[0]) >= 11:
-                tar_cmd.insert(1, '--no-mac-metadata')
+                tar_cmd[:1] = ['/usr/bin/tar', '--no-mac-metadata']
         data = subprocess.check_output(tar_cmd, cwd=root_dir)
         with open(tarball2, 'wb') as f:
             f.write(data)
