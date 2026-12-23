@@ -27,6 +27,7 @@ if sys.platform not in ('win32', 'vxworks'):
     import tty
 
 import asyncio
+from asyncio import constants
 from asyncio import coroutines
 from asyncio import events
 from asyncio import selector_events
@@ -794,11 +795,19 @@ class EventLoopTestsMixin:
 
     def test_create_connection_local_addr(self):
         with test_utils.run_test_server() as httpd:
-            port = socket_helper.find_unused_port()
-            f = self.loop.create_connection(
-                lambda: MyProto(loop=self.loop),
-                *httpd.address, local_addr=(httpd.address[0], port))
-            tr, pr = self.loop.run_until_complete(f)
+            # The port can be taken by another process before we bind it.
+            for try_count in range(5):
+                port = socket_helper.find_unused_port()
+                f = self.loop.create_connection(
+                    lambda: MyProto(loop=self.loop),
+                    *httpd.address, local_addr=(httpd.address[0], port))
+                try:
+                    tr, pr = self.loop.run_until_complete(f)
+                except OSError as ex:
+                    if ex.errno != errno.EADDRINUSE or try_count == 4:
+                        raise
+                else:
+                    break
             expected = pr.transport.get_extra_info('sockname')[1]
             self.assertEqual(port, expected)
             tr.close()
@@ -806,24 +815,31 @@ class EventLoopTestsMixin:
     @socket_helper.skip_if_tcp_blackhole
     def test_create_connection_local_addr_skip_different_family(self):
         # See https://github.com/python/cpython/issues/86508
-        port1 = socket_helper.find_unused_port()
-        port2 = socket_helper.find_unused_port()
-        getaddrinfo_orig = self.loop.getaddrinfo
+        # A bound but non-listening socket reserves a port that refuses
+        # connections; find_unused_port() could be grabbed by another test.
+        with socket.socket() as sock:
+            sock.bind(('127.0.0.1', 0))
+            port = sock.getsockname()[1]
+            if support.is_apple:
+                # Apple platforms drop connections to a bound but
+                # non-listening port, so connect() would only time out.
+                sock.close()
+            getaddrinfo_orig = self.loop.getaddrinfo
 
-        async def getaddrinfo(host, port, *args, **kwargs):
-            if port == port2:
-                return [(socket.AF_INET6, socket.SOCK_STREAM, 0, '', ('::1', 0, 0, 0)),
-                        (socket.AF_INET, socket.SOCK_STREAM, 0, '', ('127.0.0.1', 0))]
-            return await getaddrinfo_orig(host, port, *args, **kwargs)
+            async def getaddrinfo(host, port, *args, **kwargs):
+                if host == 'localhost':
+                    return [(socket.AF_INET6, socket.SOCK_STREAM, 0, '', ('::1', 0, 0, 0)),
+                            (socket.AF_INET, socket.SOCK_STREAM, 0, '', ('127.0.0.1', 0))]
+                return await getaddrinfo_orig(host, port, *args, **kwargs)
 
-        self.loop.getaddrinfo = getaddrinfo
+            self.loop.getaddrinfo = getaddrinfo
 
-        f = self.loop.create_connection(
-            lambda: MyProto(loop=self.loop),
-            'localhost', port1, local_addr=('localhost', port2))
+            f = self.loop.create_connection(
+                lambda: MyProto(loop=self.loop),
+                '127.0.0.1', port, local_addr=('localhost', 0))
 
-        with self.assertRaises(OSError):
-            self.loop.run_until_complete(f)
+            with self.assertRaises(ConnectionRefusedError):
+                self.loop.run_until_complete(f)
 
     @socket_helper.skip_if_tcp_blackhole
     def test_create_connection_local_addr_nomatch_family(self):
@@ -1202,12 +1218,13 @@ class EventLoopTestsMixin:
                                             '(?i)certificate.verify.failed'):
                     self.loop.run_until_complete(f_c)
 
-            # execute the loop to log the connection error
-            test_utils.run_briefly(self.loop)
+            # close connection: wait until the server-side transport of the
+            # failed handshake is closed as well, otherwise its socket may
+            # still be open when the loop is closed (gh-159123).
+            server.close()
+            self.loop.run_until_complete(server.wait_closed())
 
-        # close connection
         self.assertIsNone(proto.transport)
-        server.close()
 
     @socket_helper.skip_unless_bind_unix_socket
     @unittest.skipIf(ssl is None, 'No ssl module')
@@ -1232,12 +1249,13 @@ class EventLoopTestsMixin:
                                             '(?i)certificate.verify.failed'):
                     self.loop.run_until_complete(f_c)
 
-            # execute the loop to log the connection error
-            test_utils.run_briefly(self.loop)
+            # close connection: wait until the server-side transport of the
+            # failed handshake is closed as well, otherwise its socket may
+            # still be open when the loop is closed (gh-159123).
+            server.close()
+            self.loop.run_until_complete(server.wait_closed())
 
-        # close connection
         self.assertIsNone(proto.transport)
-        server.close()
 
     @unittest.skipIf(ssl is None, 'No ssl module')
     def test_create_server_ssl_match_failed(self):
@@ -1268,10 +1286,14 @@ class EventLoopTestsMixin:
                 with self.assertRaisesRegex(ssl.CertificateError, regex):
                     self.loop.run_until_complete(f_c)
 
-        # close connection
+            # close connection: wait until the server-side transport of the
+            # failed handshake is closed as well, otherwise its socket may
+            # still be open when the loop is closed (gh-159123).
+            server.close()
+            self.loop.run_until_complete(server.wait_closed())
+
         # transport is None because TLS ALERT aborted the handshake
         self.assertIsNone(proto.transport)
-        server.close()
 
     @socket_helper.skip_unless_bind_unix_socket
     @unittest.skipIf(ssl is None, 'No ssl module')
@@ -1523,8 +1545,17 @@ class EventLoopTestsMixin:
 
             _received_datagram = None
 
+            def connection_made(self, transport):
+                self.errors = []
+                self.error_received_event = loop.create_future()
+
             def datagram_received(self, data, addr):
                 self._received_datagram.set_result(data)
+
+            def error_received(self, exc):
+                self.errors.append(exc)
+                if not self.error_received_event.done():
+                    self.error_received_event.set_result(None)
 
             async def wait_for_datagram_received(self):
                 self._received_datagram = loop.create_future()
@@ -1580,8 +1611,329 @@ class EventLoopTestsMixin:
             protocol_1.wait_for_datagram_received()
         ), b'd')
 
+        if sys.platform == 'win32':
+            # The bad send to addr_3 should be surfaced to the protocol
+            # via error_received() instead of being silently dropped,
+            # while transport_1 keeps working as shown above.
+            loop.run_until_complete(
+                asyncio.wait_for(protocol_1.error_received_event, 10))
+            self.assertTrue(protocol_1.errors)
+            self.assertIsInstance(protocol_1.errors[0], ConnectionResetError)
+
         transport_1.close()
         transport_2.close()
+
+    def test_datagram_write_error_resumes_paused_protocol(self):
+        # See https://github.com/python/cpython/issues/156698: a
+        # datagram write error must not strand data left in the write
+        # buffer, nor leave a paused protocol paused forever.
+        loop = self.loop
+
+        class Protocol(asyncio.DatagramProtocol):
+            def connection_made(self, transport):
+                self.transport = transport
+                self.paused = False
+                self.resumed = False
+                self.errors = []
+                self.error_received_event = loop.create_future()
+
+            def pause_writing(self):
+                self.paused = True
+
+            def resume_writing(self):
+                self.resumed = True
+
+            def error_received(self, exc):
+                self.errors.append(exc)
+                if not self.error_received_event.done():
+                    self.error_received_event.set_result(None)
+
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.setblocking(False)
+        sock.bind(('127.0.0.1', 0))
+        transport, protocol = loop.run_until_complete(
+            loop.create_datagram_endpoint(Protocol, sock=sock))
+        addr = sock.getsockname()
+
+        # A high water mark of 0 makes pausing deterministic whenever
+        # anything is left in the write buffer.
+        transport.set_write_buffer_limits(0)
+
+        # The oversized datagram fails while it is in flight, and the
+        # normal datagram behind it is left queued -- queuing is also
+        # what trips pause_writing() at a high water mark of 0.
+        transport.sendto(b'\x00' * 70000, addr)
+        transport.sendto(b'queued', addr)
+
+        loop.run_until_complete(
+            asyncio.wait_for(protocol.error_received_event,
+                             support.SHORT_TIMEOUT))
+        self.assertTrue(protocol.errors)
+        self.assertIsInstance(protocol.errors[0], OSError)
+
+        # The write buffer must not be left stranded.
+        test_utils.run_until(
+            loop, lambda: transport.get_write_buffer_size() == 0)
+
+        # A protocol that got paused must eventually be resumed too --
+        # without requiring an unsolicited extra sendto() to un-stick it.
+        if protocol.paused:
+            test_utils.run_until(loop, lambda: protocol.resumed)
+
+        transport.close()
+        test_utils.run_briefly(loop)
+
+    def test_datagram_write_error_reentrant_sendto(self):
+        # See https://github.com/python/cpython/issues/156698: an
+        # error_received() callback that sends more data synchronously
+        # can itself schedule a new write. The write-loop restart scheduled
+        # for the failed write must notice that and not try to start a
+        # second, conflicting one.
+        loop = self.loop
+        unhandled = []
+        loop.set_exception_handler(lambda loop, context: unhandled.append(context))
+
+        class Protocol(asyncio.DatagramProtocol):
+            def connection_made(self, transport):
+                self.transport = transport
+                self.sent_extra = False
+                self.errors = []
+                self.done = loop.create_future()
+
+            def datagram_received(self, data, addr):
+                if not self.done.done():
+                    self.done.set_result(None)
+
+            def error_received(self, exc):
+                self.errors.append(exc)
+                if not self.sent_extra:
+                    # Reentrantly kicks off another write while the
+                    # failing one is still unwinding on the stack.
+                    self.sent_extra = True
+                    self.transport.sendto(b'extra', self.addr)
+
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.setblocking(False)
+        sock.bind(('127.0.0.1', 0))
+        transport, protocol = loop.run_until_complete(
+            loop.create_datagram_endpoint(Protocol, sock=sock))
+        protocol.addr = addr = sock.getsockname()
+
+        oversized = b'\x00' * 70000
+        transport.sendto(oversized, addr)
+        transport.sendto(b'queued', addr)
+
+        # The 'extra' datagram sent from error_received() is delivered
+        # back to the same socket; waiting for it proves the write loop
+        # kept running instead of wedging or crashing.
+        loop.run_until_complete(
+            asyncio.wait_for(protocol.done, support.SHORT_TIMEOUT))
+
+        test_utils.run_until(
+            loop, lambda: transport.get_write_buffer_size() == 0)
+
+        transport.close()
+        test_utils.run_briefly(loop)
+
+        self.assertTrue(protocol.errors)
+        self.assertFalse(
+            unhandled,
+            f'unhandled exception in the write loop: {unhandled}')
+
+    def test_datagram_close_flushes_queued_data(self):
+        # See https://github.com/python/cpython/issues/156920: _conn_lost
+        # used to mean "close() was requested" rather than "no more data
+        # will be sent". Since add_done_callback() always defers an
+        # already-completed write's callback with call_soon(), a sendto()
+        # immediately followed by close() -- with no await in between --
+        # leaves a write genuinely outstanding at close() time on every
+        # platform, not just a slow one. Closing must let that write (and
+        # anything queued behind it) drain and still call connection_lost(),
+        # instead of tripping the "no more data will be sent" guard before
+        # the drain has actually happened and hanging forever.
+        loop = self.loop
+
+        class Receiver(asyncio.DatagramProtocol):
+            def connection_made(self, transport):
+                self.received = []
+
+            def datagram_received(self, data, addr):
+                self.received.append(data)
+
+        recv_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        recv_sock.setblocking(False)
+        recv_sock.bind(('127.0.0.1', 0))
+        recv_transport, receiver = loop.run_until_complete(
+            loop.create_datagram_endpoint(Receiver, sock=recv_sock))
+        addr = recv_sock.getsockname()
+
+        class Protocol(asyncio.DatagramProtocol):
+            def connection_made(self, transport):
+                self.lost = loop.create_future()
+
+            def connection_lost(self, exc):
+                if not self.lost.done():
+                    self.lost.set_result(exc)
+
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.setblocking(False)
+        sock.bind(('127.0.0.1', 0))
+        transport, protocol = loop.run_until_complete(
+            loop.create_datagram_endpoint(Protocol, sock=sock))
+
+        # 'first' is still in flight (its completion callback hasn't run
+        # yet) and 'second' is queued behind it when close() is called.
+        transport.sendto(b'first', addr)
+        transport.sendto(b'second', addr)
+        transport.close()
+
+        loop.run_until_complete(
+            asyncio.wait_for(protocol.lost, support.SHORT_TIMEOUT))
+
+        test_utils.run_until(
+            loop, lambda: len(receiver.received) >= 2)
+        self.assertEqual(sorted(receiver.received), [b'first', b'second'])
+
+        recv_transport.close()
+        test_utils.run_briefly(loop)
+
+    def test_datagram_close_during_write_error_calls_connection_lost(self):
+        # See https://github.com/python/cpython/issues/156920: if the
+        # write that's outstanding when close() is called goes on to fail
+        # (rather than succeed), the failure handler used to only re-schedule
+        # the write loop when data was still queued behind it. If that
+        # failing write was the last thing in the buffer, nothing re-scheduled
+        # the loop, so the close() in progress never got to call
+        # connection_lost() -- it hung forever instead of finishing once
+        # the buffer was actually empty.
+        loop = self.loop
+
+        class Protocol(asyncio.DatagramProtocol):
+            def connection_made(self, transport):
+                self.lost = loop.create_future()
+                self.errors = []
+
+            def error_received(self, exc):
+                self.errors.append(exc)
+
+            def connection_lost(self, exc):
+                if not self.lost.done():
+                    self.lost.set_result(exc)
+
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.setblocking(False)
+        sock.bind(('127.0.0.1', 0))
+        transport, protocol = loop.run_until_complete(
+            loop.create_datagram_endpoint(Protocol, sock=sock))
+        addr = sock.getsockname()
+
+        # 'ok' is still in flight when close() is called; 'oversized' is
+        # queued behind it and fails once it reaches the front of the
+        # buffer, leaving the buffer empty right as the error is handled.
+        oversized = b'\x00' * 70000
+        transport.sendto(b'ok', addr)
+        transport.sendto(oversized, addr)
+        transport.close()
+
+        loop.run_until_complete(
+            asyncio.wait_for(protocol.lost, support.SHORT_TIMEOUT))
+        self.assertTrue(protocol.errors)
+
+    def test_datagram_write_error_close_from_callback(self):
+        # See https://github.com/python/cpython/issues/156920: an
+        # error_received() callback that closes the transport must still
+        # result in connection_lost() being called eventually, instead of
+        # leaving the transport hanging forever. Two failing writes are
+        # used so that the first failure's error_received() call closes
+        # the transport while the second is still queued (close() defers
+        # to the write loop), and the second failure then empties the
+        # buffer with self._closing already True and no write in flight
+        # -- exercising the `self._closing` half of the
+        # `if self._buffer or self._closing:` condition in _loop_writing.
+        loop = self.loop
+
+        class Protocol(asyncio.DatagramProtocol):
+            def connection_made(self, transport):
+                self.transport = transport
+                self.errors = []
+                self.lost = loop.create_future()
+
+            def error_received(self, exc):
+                self.errors.append(exc)
+                self.transport.close()
+
+            def connection_lost(self, exc):
+                if not self.lost.done():
+                    self.lost.set_result(exc)
+
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.setblocking(False)
+        sock.bind(('127.0.0.1', 0))
+        transport, protocol = loop.run_until_complete(
+            loop.create_datagram_endpoint(Protocol, sock=sock))
+        addr = sock.getsockname()
+
+        oversized = b'\x00' * 70000
+        transport.sendto(oversized, addr)
+        transport.sendto(oversized, addr)
+
+        loop.run_until_complete(
+            asyncio.wait_for(protocol.lost, support.SHORT_TIMEOUT))
+        self.assertEqual(len(protocol.errors), 2)
+
+    def test_datagram_recvfrom_connection_reset_recovers(self):
+        # gh-127057: a UDP socket that sent a datagram to an address that
+        # wasn't listening can raise ConnectionResetError on a later
+        # receive.  The transport must keep working afterwards.
+        loop = self.loop
+
+        class Protocol(asyncio.DatagramProtocol):
+            def connection_made(self, transport):
+                self.transport = transport
+                self.errors = []
+                self.received = []
+                self.datagram_received_event = loop.create_future()
+
+            def error_received(self, exc):
+                self.errors.append(exc)
+
+            def datagram_received(self, data, addr):
+                self.received.append(data)
+                if not self.datagram_received_event.done():
+                    self.datagram_received_event.set_result(None)
+
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.setblocking(False)
+        sock.bind(('127.0.0.1', 0))
+        addr = sock.getsockname()
+
+        # Bind and immediately close a second socket to get an address
+        # that is guaranteed not to be listening.
+        closed = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        closed.bind(('127.0.0.1', 0))
+        closed_addr = closed.getsockname()
+        closed.close()
+
+        # Trigger the error before the socket is wrapped in a transport,
+        # so that the first read raises synchronously.
+        sock.sendto(b'x', closed_addr)
+
+        transport, protocol = loop.run_until_complete(
+            loop.create_datagram_endpoint(Protocol, sock=sock))
+
+        transport.sendto(b'ping', addr)
+        loop.run_until_complete(asyncio.wait_for(
+            protocol.datagram_received_event, support.SHORT_TIMEOUT))
+        self.assertEqual(protocol.received, [b'ping'])
+
+        if sys.platform == 'win32':
+            # Other platforms don't report ICMP errors on an
+            # unconnected UDP socket.
+            self.assertEqual(len(protocol.errors), 1)
+            self.assertIsInstance(protocol.errors[0], ConnectionResetError)
+
+        transport.close()
+        test_utils.run_briefly(loop)
 
     def test_internal_fds(self):
         loop = self.create_event_loop()
@@ -1978,7 +2330,7 @@ class EventLoopTestsMixin:
         # of the clock used by the kernel. Tolerate a few useless calls on
         # these platforms.
         self.assertLessEqual(self.loop._run_once_counter, 20,
-            {'clock_resolution': self.loop._clock_resolution,
+            {'clock_resolution': constants.CLOCK_RESOLUTION,
              'selector': self.loop._selector.__class__.__name__})
 
     def test_remove_fds_after_closing(self):
@@ -2349,40 +2701,547 @@ class SubprocessTestsMixin:
             self.loop.run_until_complete(connect(shell=False))
 
 
+class ReaderWriterTestsMixin:
+    # Behaviour of add_reader() and add_writer() shared by all event loops
+    # that implement them (gh-81554).
+
+    def assertNoFdRegistrations(self):
+        # Only the loop's self-pipe is left
+        fds = {key.fd for key in self.loop._selector.get_map().values()}
+        self.assertEqual(fds, {self.loop._ssock.fileno()})
+
+    def socketpair(self):
+        a, b = socket.socketpair()
+        self.addCleanup(a.close)
+        self.addCleanup(b.close)
+        a.setblocking(False)
+        b.setblocking(False)
+        return a, b
+
+    def fill_send_buffer(self, sock):
+        try:
+            while True:
+                sock.send(b'x' * 65536)
+        except BlockingIOError:
+            pass
+
+    def drain(self, sock):
+        try:
+            while sock.recv(65536):
+                pass
+        except BlockingIOError:
+            pass
+
+    def run_briefly(self, n=10):
+        for _ in range(n):
+            test_utils.run_briefly(self.loop)
+
+    def test_reader_level_triggered(self):
+        a, b = self.socketpair()
+        calls = []
+        self.loop.add_reader(a, calls.append, None)
+        self.run_briefly()
+        self.assertEqual(calls, [])
+
+        b.send(b'data')
+        test_utils.run_until(self.loop, lambda: calls)
+        # The data was not consumed: the reader keeps being called
+        test_utils.run_until(self.loop, lambda: len(calls) >= 3)
+
+        self.assertTrue(self.loop.remove_reader(a))
+        self.assertFalse(self.loop.remove_reader(a))
+        del calls[:]
+        self.run_briefly()
+        self.assertEqual(calls, [])
+        self.assertNoFdRegistrations()
+
+    def test_reader_called_in_iteration_that_sees_it(self):
+        # Like the selector event loop, the reader runs in the loop iteration
+        # that finds the socket ready, not in a later one.
+        a, b = self.socketpair()
+        b.send(b'x')
+        iterations = 0
+        seen = []
+
+        def tick():
+            nonlocal iterations
+            iterations += 1
+            if not seen:
+                self.loop.call_soon(tick)
+
+        def reader():
+            seen.append(iterations)
+            a.recv(1)
+
+        self.loop.call_soon(tick)
+        self.loop.add_reader(a, reader)
+        test_utils.run_until(self.loop, lambda: seen)
+        self.loop.remove_reader(a)
+        self.assertEqual(seen, [1])
+
+    def test_reader_no_spurious_call_after_draining(self):
+        a, b = self.socketpair()
+        received = []
+        spurious = []
+
+        def reader():
+            try:
+                received.append(a.recv(1024))
+            except BlockingIOError:
+                spurious.append(None)
+
+        self.loop.add_reader(a, reader)
+        for i in range(5):
+            b.send(b'%d' % i)
+            test_utils.run_until(self.loop, lambda: len(received) > i)
+            self.run_briefly()
+        self.loop.remove_reader(a)
+        self.assertEqual(b''.join(received), b'01234')
+        self.assertEqual(spurious, [])
+
+    def test_reader_eof(self):
+        a, b = self.socketpair()
+        got = []
+
+        def reader():
+            got.append(a.recv(1024))
+            if not got[-1]:
+                self.loop.remove_reader(a)
+
+        self.loop.add_reader(a, reader)
+        b.send(b'abc')
+        b.close()
+        test_utils.run_until(self.loop, lambda: got and got[-1] == b'')
+        self.assertEqual(b''.join(got), b'abc')
+
+    def test_reader_listening_socket(self):
+        with socket.create_server((socket_helper.HOST, 0)) as server:
+            server.setblocking(False)
+            accepted = []
+
+            def reader():
+                conn, _ = server.accept()
+                accepted.append(conn)
+                self.loop.remove_reader(server)
+
+            self.loop.add_reader(server, reader)
+            with socket.create_connection(server.getsockname()):
+                test_utils.run_until(self.loop, lambda: accepted)
+            accepted[0].close()
+
+    def test_writer_waits_for_buffer_space(self):
+        a, b = self.socketpair()
+        self.fill_send_buffer(b)
+        called = []
+        self.loop.add_writer(b, called.append, None)
+        self.run_briefly()
+        self.assertEqual(called, [])
+
+        self.loop.add_reader(a, self.drain, a)
+        test_utils.run_until(self.loop, lambda: called)
+        self.loop.remove_reader(a)
+        self.loop.remove_writer(b)
+
+    def test_writer_connect(self):
+        with socket.create_server((socket_helper.HOST, 0)) as server:
+            sock = socket.socket()
+            self.addCleanup(sock.close)
+            sock.setblocking(False)
+            try:
+                sock.connect(server.getsockname())
+            except BlockingIOError:
+                pass
+            called = []
+            self.loop.add_writer(sock, called.append, None)
+            test_utils.run_until(self.loop, lambda: called)
+            self.loop.remove_writer(sock)
+            self.assertEqual(sock.getsockopt(socket.SOL_SOCKET,
+                                             socket.SO_ERROR), 0)
+
+    def test_reader_and_writer_same_socket(self):
+        a, b = self.socketpair()
+        self.fill_send_buffer(a)
+        reads = []
+        writes = []
+        self.loop.add_reader(a, reads.append, None)
+        self.loop.add_writer(a, writes.append, None)
+        self.run_briefly()
+        self.assertEqual((reads, writes), ([], []))
+
+        b.send(b'x')
+        test_utils.run_until(self.loop, lambda: reads)
+        self.assertEqual(writes, [])
+
+        # Removing the reader keeps the writer registered
+        self.assertTrue(self.loop.remove_reader(a))
+        self.loop.add_reader(b, self.drain, b)
+        test_utils.run_until(self.loop, lambda: writes)
+        self.assertTrue(self.loop.remove_writer(a))
+        self.assertTrue(self.loop.remove_reader(b))
+        self.assertNoFdRegistrations()
+
+    def test_remove_writer_keeps_reader(self):
+        a, b = self.socketpair()
+        self.fill_send_buffer(a)
+        reads = []
+        writes = []
+        self.loop.add_reader(a, lambda: reads.append(a.recv(100)))
+        self.loop.add_writer(a, writes.append, None)
+        self.run_briefly()
+        self.assertEqual((reads, writes), ([], []))
+
+        self.assertTrue(self.loop.remove_writer(a))
+        b.send(b'x')
+        test_utils.run_until(self.loop, lambda: reads)
+        self.assertEqual(reads, [b'x'])
+        self.assertEqual(writes, [])
+
+        # The writer can be added back
+        self.loop.add_reader(b, self.drain, b)
+        self.loop.add_writer(a, writes.append, None)
+        test_utils.run_until(self.loop, lambda: writes)
+        self.assertTrue(self.loop.remove_writer(a))
+        self.assertTrue(self.loop.remove_reader(a))
+        self.assertTrue(self.loop.remove_reader(b))
+        self.assertNoFdRegistrations()
+
+    def test_remove_writer_or_reader_not_registered(self):
+        # removing one of the two callbacks on a registered socket, when
+        # that particular callback was never added, returns False without
+        # disturbing the one that is registered.
+        a, b = self.socketpair()
+        self.loop.add_reader(a, lambda: None)
+        self.assertFalse(self.loop.remove_writer(a))
+        self.assertTrue(self.loop.remove_reader(a))
+        self.assertNoFdRegistrations()
+
+        self.loop.add_writer(a, lambda: None)
+        self.assertFalse(self.loop.remove_reader(a))
+        self.assertTrue(self.loop.remove_writer(a))
+        self.assertNoFdRegistrations()
+
+    def test_many_readers(self):
+        pairs = [self.socketpair() for _ in range(5)]
+        received = []
+
+        def reader(sock):
+            received.append(sock.recv(100))
+
+        for _ in range(2):
+            del received[:]
+            for a, b in pairs:
+                self.loop.add_reader(a, reader, a)
+            for i, (a, b) in enumerate(pairs):
+                b.send(b'%d' % i)
+            test_utils.run_until(self.loop, lambda: len(received) == 5)
+            self.run_briefly()
+            self.assertEqual(sorted(received), [b'0', b'1', b'2', b'3', b'4'])
+
+            # All can be removed, and then added again
+            for a, b in pairs:
+                self.assertTrue(self.loop.remove_reader(a))
+            self.assertNoFdRegistrations()
+
+    def test_add_reader_replaces_callback(self):
+        a, b = self.socketpair()
+        first = []
+        second = []
+        self.loop.add_reader(a, first.append, None)
+        self.loop.add_reader(a, second.append, None)
+        b.send(b'x')
+        test_utils.run_until(self.loop, lambda: second)
+        self.assertEqual(first, [])
+        self.loop.remove_reader(a)
+
+    def test_remove_reader_from_writer_callback(self):
+        a, b = self.socketpair()
+        reads = []
+
+        def writer():
+            self.loop.remove_reader(a)
+            self.loop.remove_writer(a)
+
+        b.send(b'x')
+        self.loop.add_reader(a, reads.append, None)
+        self.loop.add_writer(a, writer)
+        self.run_briefly()
+        self.assertLessEqual(len(reads), 1)
+        self.assertNoFdRegistrations()
+
+    def test_remove_closed_socket(self):
+        a, b = self.socketpair()
+        self.loop.add_reader(a, lambda: None)
+        a.close()
+        self.assertTrue(self.loop.remove_reader(a))
+        self.run_briefly()
+        self.assertNoFdRegistrations()
+        # Once it is no longer registered, a closed file object cannot be
+        # looked up any more
+        with self.assertRaisesRegex(ValueError, "Invalid file descriptor"):
+            self.loop.remove_reader(a)
+
+    def test_socket_used_by_transport(self):
+        a, b = self.socketpair()
+        transport, _ = self.loop.run_until_complete(
+            self.loop.connect_accepted_socket(asyncio.Protocol, a))
+
+        def cb():
+            pass
+
+        msg = 'is used by transport'
+        with self.assertRaisesRegex(RuntimeError, msg):
+            self.loop.add_reader(a, cb)
+        with self.assertRaisesRegex(RuntimeError, msg):
+            self.loop.add_writer(a, cb)
+        with self.assertRaisesRegex(RuntimeError, msg):
+            self.loop.remove_reader(a)
+        with self.assertRaisesRegex(RuntimeError, msg):
+            self.loop.remove_writer(a)
+
+        # Once the transport is closing, the socket is not refused any more
+        transport.close()
+        self.assertFalse(self.loop.remove_reader(a))
+        self.assertFalse(self.loop.remove_writer(a))
+        self.run_briefly()
+        self.assertNoFdRegistrations()
+
+    def test_transport_replaces_reader(self):
+        # A reader registered before a transport is created for the socket
+        # is replaced by the transport: it is not called any more, even
+        # while the transport is paused and data is pending.
+        a, b = self.socketpair()
+        calls = []
+        self.loop.add_reader(a, calls.append, None)
+        transport, _ = self.loop.run_until_complete(
+            self.loop.connect_accepted_socket(asyncio.Protocol, a))
+        transport.pause_reading()
+        b.send(b'data')
+        self.run_briefly()
+        self.assertEqual(calls, [])
+
+        transport.close()
+        self.run_briefly()
+        self.assertEqual(calls, [])
+        self.assertNoFdRegistrations()
+
+    def test_cancelled_reader_handle_is_removed(self):
+        # A reader whose handle was cancelled directly is removed when its
+        # file descriptor becomes readable, rather than left registered (and
+        # polled in a busy loop).
+        a, b = self.socketpair()
+        calls = []
+        handle = self.loop._add_reader(a, calls.append, None)
+        handle.cancel()
+        b.send(b'data')
+
+        def removed():
+            try:
+                self.assertNoFdRegistrations()
+            except AssertionError:
+                return False
+            return True
+
+        test_utils.run_until(self.loop, removed)
+        self.assertEqual(calls, [])
+        self.assertFalse(self.loop.remove_reader(a))
+
+    def test_cancelled_writer_handle_is_removed(self):
+        # The mirror image of test_cancelled_reader_handle_is_removed(): a
+        # writer whose handle was cancelled directly is removed when its
+        # file descriptor becomes writable, rather than left registered
+        # (and polled in a busy loop).
+        a, b = self.socketpair()
+        self.fill_send_buffer(b)
+        calls = []
+        handle = self.loop._add_writer(b, calls.append, None)
+        handle.cancel()
+        self.drain(a)  # frees up b's send buffer, making it writable again
+
+        def removed():
+            try:
+                self.assertNoFdRegistrations()
+            except AssertionError:
+                return False
+            return True
+
+        test_utils.run_until(self.loop, removed)
+        self.assertEqual(calls, [])
+        self.assertFalse(self.loop.remove_writer(b))
+
+    def test_server_replaces_reader(self):
+        # Likewise, a server replaces a reader registered before for its
+        # listening socket: the reader is not called for new connections.
+        listener = socket.create_server((socket_helper.HOST, 0))
+        self.addCleanup(listener.close)
+        calls = []
+        self.loop.add_reader(listener, calls.append, None)
+        connected = []
+
+        class Proto(asyncio.Protocol):
+            def connection_made(self, transport):
+                connected.append(transport)
+                transport.close()
+
+        server = self.loop.run_until_complete(
+            self.loop.create_server(Proto, sock=listener))
+        with socket.create_connection(listener.getsockname()):
+            test_utils.run_until(self.loop, lambda: connected)
+        self.assertEqual(calls, [])
+
+        server.close()
+        self.loop.run_until_complete(server.wait_closed())
+        self.assertNoFdRegistrations()
+
+    def test_writer_woken_by_failed_connect(self):
+        # As with select(), a connect() which fails makes the socket
+        # writable, so that the writer can find out the error.
+        # Nothing is bound to the port, so the connection is refused.  (macOS
+        # drops a connection to a socket which is bound but not listening.)
+        port = socket_helper.find_unused_port()
+        sock = socket.socket()
+        self.addCleanup(sock.close)
+        sock.setblocking(False)
+        with self.assertRaises(BlockingIOError):
+            sock.connect((socket_helper.HOST, port))
+        calls = []
+        self.loop.add_writer(sock, calls.append, None)
+        test_utils.run_until(self.loop, lambda: calls)
+        self.assertTrue(self.loop.remove_writer(sock))
+        self.assertNotEqual(
+            sock.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR), 0)
+        self.assertNoFdRegistrations()
+
+    def test_udp_socket(self):
+        a = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.addCleanup(a.close)
+        b = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.addCleanup(b.close)
+        a.bind((socket_helper.HOST, 0))
+        a.setblocking(False)
+
+        writes = []
+        self.loop.add_writer(a, writes.append, None)
+        test_utils.run_until(self.loop, lambda: writes)
+        self.assertTrue(self.loop.remove_writer(a))
+
+        received = []
+        self.loop.add_reader(a, lambda: received.append(a.recv(100)))
+        self.run_briefly()
+        self.assertEqual(received, [])
+        b.sendto(b'data', a.getsockname())
+        test_utils.run_until(self.loop, lambda: received)
+        self.assertEqual(received, [b'data'])
+        self.assertTrue(self.loop.remove_reader(a))
+        self.assertNoFdRegistrations()
+
+    # The following tests are adapted from GH-141834.
+
+    def test_add_reader_invalid_argument(self):
+        def cb():
+            pass
+
+        with self.assertRaisesRegex(ValueError, "Invalid file object"):
+            self.loop.add_reader(object(), cb)
+        with self.assertRaisesRegex(ValueError, "Invalid file object"):
+            self.loop.add_writer(object(), cb)
+        with self.assertRaisesRegex(ValueError, "Invalid file object"):
+            self.loop.remove_reader(object())
+        with self.assertRaisesRegex(ValueError, "Invalid file object"):
+            self.loop.remove_writer(object())
+
+    def test_slow_reader(self):
+        # While the loop is blocked, readiness is not reported repeatedly:
+        # the reader is called once, when the loop gets to run again.
+        a, b = self.socketpair()
+        received = []
+
+        def reader():
+            received.append(b.recv(100))
+
+        a.sendall(b'msg')
+        self.loop.add_reader(b, reader)
+        # The socket is ready, but the loop is blocked for a while
+        time.sleep(0.1)
+        test_utils.run_until(self.loop, lambda: received)
+        self.run_briefly()
+        self.assertTrue(self.loop.remove_reader(b))
+        self.assertEqual(received, [b'msg'])
+
+    def test_reader_error(self):
+        # Exceptions raised by a reader callback are passed to the exception
+        # handler and do not stop the reader from being called again.
+        a, b = self.socketpair()
+        a.sendall(b'to_b')
+        n_failures = 5
+        calls = 0
+        done = []
+        errors = []
+
+        def bad_recv(sock):
+            nonlocal calls
+            calls += 1
+            if calls > n_failures:
+                sock.recv(10)
+                done.append(None)
+                return
+            raise Exception('Testing reader error')
+
+        self.loop.set_exception_handler(
+            lambda loop, context: errors.append(context))
+        self.loop.add_reader(b, bad_recv, b)
+        test_utils.run_until(self.loop, lambda: done)
+        self.loop.remove_reader(b)
+        self.assertEqual(calls, n_failures + 1)
+        self.assertEqual(len(errors), n_failures)
+        for context in errors:
+            self.assertEqual(str(context['exception']), 'Testing reader error')
+
+    def test_read_write(self):
+        a, b = self.socketpair()
+        sent = b'asdf'
+        received = []
+
+        def write():
+            a.sendall(sent)
+            self.assertTrue(self.loop.remove_writer(a))
+
+        def read():
+            received.append(b.recv(100))
+
+        self.loop.add_reader(b, read)
+        self.loop.add_writer(a, write)
+        test_utils.run_until(self.loop, lambda: received)
+        self.assertFalse(self.loop.remove_writer(a))
+        self.assertTrue(self.loop.remove_reader(b))
+        self.assertEqual(received, [sent])
+        self.assertNoFdRegistrations()
+
+
 if sys.platform == 'win32':
 
     class SelectEventLoopTests(EventLoopTestsMixin,
+                               ReaderWriterTestsMixin,
                                test_utils.TestCase):
 
         def create_event_loop(self):
             return asyncio.SelectorEventLoop()
 
     class ProactorEventLoopTests(EventLoopTestsMixin,
+                                 ReaderWriterTestsMixin,
                                  SubprocessTestsMixin,
                                  test_utils.TestCase):
 
         def create_event_loop(self):
             return asyncio.ProactorEventLoop()
 
-        def test_reader_callback(self):
-            raise unittest.SkipTest("IocpEventLoop does not have add_reader()")
-
-        def test_reader_callback_cancel(self):
-            raise unittest.SkipTest("IocpEventLoop does not have add_reader()")
-
-        def test_writer_callback(self):
-            raise unittest.SkipTest("IocpEventLoop does not have add_writer()")
-
-        def test_writer_callback_cancel(self):
-            raise unittest.SkipTest("IocpEventLoop does not have add_writer()")
-
-        def test_remove_fds_after_closing(self):
-            raise unittest.SkipTest("IocpEventLoop does not have add_reader()")
+        def assertNoFdRegistrations(self):
+            self.assertEqual(self.loop._fd_polls, {})
 else:
     import selectors
 
     if hasattr(selectors, 'KqueueSelector'):
         class KqueueEventLoopTests(EventLoopTestsMixin,
+                                   ReaderWriterTestsMixin,
                                    SubprocessTestsMixin,
                                    test_utils.TestCase):
 
@@ -2408,6 +3267,7 @@ else:
 
     if hasattr(selectors, 'EpollSelector'):
         class EPollEventLoopTests(EventLoopTestsMixin,
+                                  ReaderWriterTestsMixin,
                                   SubprocessTestsMixin,
                                   test_utils.TestCase):
 
@@ -2416,6 +3276,7 @@ else:
 
     if hasattr(selectors, 'PollSelector'):
         class PollEventLoopTests(EventLoopTestsMixin,
+                                 ReaderWriterTestsMixin,
                                  SubprocessTestsMixin,
                                  test_utils.TestCase):
 
@@ -2424,6 +3285,7 @@ else:
 
     # Should always exist.
     class SelectEventLoopTests(EventLoopTestsMixin,
+                               ReaderWriterTestsMixin,
                                SubprocessTestsMixin,
                                test_utils.TestCase):
 
