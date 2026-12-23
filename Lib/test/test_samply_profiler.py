@@ -22,6 +22,9 @@ if support.check_sanitizer(address=True, memory=True, function=False):
 if not support.supports_perf_trampoline_profiling():
     raise unittest.SkipTest("perf trampoline profiling not supported")
 
+# Tests using perf map files in /tmp must not run in parallel.
+support.requires_exclusive('perf')
+
 
 def _samply_command_works():
     # Check that we can run a simple samply run
@@ -151,7 +154,7 @@ class TestSamplyProfiler(unittest.TestCase, TestSamplyProfilerMixin):
             set(pathlib.Path("/tmp/").glob("perf-*.map")) - self.perf_files
         )
         for file in files_to_delete:
-            file.unlink()
+            file.unlink(missing_ok=True)
 
     def test_pre_fork_compile(self):
         code = """if 1:
@@ -250,7 +253,7 @@ class TestSamplyProfilerWithJitDump(unittest.TestCase, TestSamplyProfilerMixin):
         files_to_delete |= set(pathlib.Path("/tmp/").glob("jitted-*.so"))
         files_to_delete -= self.jit_files
         for file in files_to_delete:
-            file.unlink()
+            file.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":
