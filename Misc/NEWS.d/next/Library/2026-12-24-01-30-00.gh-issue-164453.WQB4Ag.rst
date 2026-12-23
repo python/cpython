@@ -1,0 +1,2 @@
+Fix :mod:`mailbox` on filesystems that do not support hard links on Windows,
+for example FAT32 and exFAT.

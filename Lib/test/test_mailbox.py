@@ -1,3 +1,4 @@
+import errno
 import os
 import sys
 import time
@@ -14,6 +15,7 @@ from test.support import refleak_helper
 from test.support import requires_root_user
 from test.support import socket_helper
 import unittest
+from unittest import mock
 import textwrap
 import mailbox
 import glob
@@ -522,6 +524,21 @@ class TestMailbox(TestBase):
         self.assertTrue(os.path.exists(self._get_lock_path()))
         self._box.unlock()
         self.assertFalse(os.path.exists(self._get_lock_path()))
+
+    def test_without_hardlinks(self):
+        # Add messages and lock the mailbox if hard links are not supported
+        errors = [
+            AttributeError("module 'os' has no attribute 'link'"),
+            PermissionError(errno.EPERM, 'Operation not permitted'),
+            OSError(errno.EINVAL, 'Invalid argument'),  # FAT on Windows
+        ]
+        for i, error in enumerate(errors):
+            with self.subTest(error=error), \
+                 mock.patch('os.link', side_effect=error):
+                key = self._box.add(self._template % i)
+                self._box.lock()
+                self._box.unlock()
+                self.assertEqual(self._box.get_string(key), self._template % i)
 
     def test_close(self):
         # Close mailbox and flush changes to disk
@@ -1040,9 +1057,14 @@ class TestMaildir(TestMailbox, unittest.TestCase):
         # Now, write something into cur and remove it.  This changes
         # the mtime and should cause a re-read. Note that "sleep
         # emulation" is still in effect, as skewfactor is -3.
-        filename = os.path.join(self._path, 'cur', 'stray-file')
+        dirname = os.path.join(self._path, 'cur')
+        mtime = os.path.getmtime(dirname)
+        filename = os.path.join(dirname, 'stray-file')
         os_helper.create_empty_file(filename)
         os.unlink(filename)
+        if os.path.getmtime(dirname) == mtime:
+            # For example, FAT on Windows.
+            self.skipTest('requires updating directory modification time')
         self._box._refresh()
         self.assertTrue(refreshed())
 
@@ -2386,7 +2408,7 @@ class MaildirTestCase(unittest.TestCase):
             fp.write(DUMMY_MESSAGE)
         try:
             os.link(tmpname, newname)
-        except (AttributeError, PermissionError):
+        except (AttributeError, OSError):
             with open(newname, "w") as fp:
                 fp.write(DUMMY_MESSAGE)
         self._msgfiles.append(newname)
