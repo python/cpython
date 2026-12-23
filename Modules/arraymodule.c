@@ -2626,7 +2626,6 @@ static PyObject*
 array_subscr(PyObject *op, PyObject *item)
 {
     arrayobject *self = arrayobject_CAST(op);
-    array_state *state = find_array_state_by_type(Py_TYPE(self));
 
     if (PyIndex_Check(item)) {
         Py_ssize_t i = PyNumber_AsSsize_t(item, PyExc_IndexError);
@@ -2638,6 +2637,7 @@ array_subscr(PyObject *op, PyObject *item)
         return array_item(op, i);
     }
     else if (PySlice_Check(item)) {
+        array_state *state = find_array_state_by_type(Py_TYPE(self));
         Py_ssize_t start, stop, step, slicelength, i;
         size_t cur;
         PyObject* result;
@@ -2692,7 +2692,6 @@ array_ass_subscr(PyObject *op, PyObject *item, PyObject *value)
 {
     Py_ssize_t start, stop, step, slicelength, needed;
     arrayobject *self = arrayobject_CAST(op);
-    array_state* state = find_array_state_by_type(Py_TYPE(self));
     arrayobject* other;
     int itemsize;
 
@@ -2730,6 +2729,7 @@ array_ass_subscr(PyObject *op, PyObject *item, PyObject *value)
                         "array indices must be integers");
         return -1;
     }
+    array_state *state = find_array_state_by_type(Py_TYPE(self));
     if (value == NULL) {
         other = NULL;
         needed = 0;
