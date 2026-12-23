@@ -1,2 +1,2 @@
 Fix a :exc:`SystemError` when hashing a :class:`types.GenericAlias` whose
-component hashes XOR to the reserved error value.
+origin and argument hashes XOR to ``-1``.

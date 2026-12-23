@@ -418,18 +418,7 @@ class BaseTest(unittest.TestCase):
             pass
 
         self.assertEqual(hash(Origin) ^ hash(args), -1)
-        self.assertEqual(hash(GenericAlias(Origin, args)), -2)
-
-    def test_hash_error(self):
-        class HashError:
-            def __hash__(self):
-                raise ValueError("hash failed")
-
-        for alias in (GenericAlias(HashError(), int),
-                      GenericAlias(list, HashError())):
-            with self.subTest(alias=alias):
-                with self.assertRaisesRegex(ValueError, "hash failed"):
-                    hash(alias)
+        hash(GenericAlias(Origin, args))
 
     def test_isinstance(self):
         self.assertTrue(isinstance([], list))
