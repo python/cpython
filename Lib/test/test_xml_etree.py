@@ -1005,6 +1005,29 @@ class ElementTreeTest(unittest.TestCase):
             '<elem xmlns="default" />'
         )
 
+    def test_tostring_registered_empty_prefix_attributes(self):
+        # gh-118416: the empty prefix cannot be used for attribute names
+        nsmap = ET.register_namespace._namespace_map
+        self.addCleanup(nsmap.pop, 'default', None)
+        ET.register_namespace('', 'default')
+        elem = ET.Element('{default}elem', {'id': 'plain', '{default}id': 'ns'})
+        xml = ET.tostring(elem, encoding='unicode')
+        self.assertEqual(
+            xml,
+            '<elem xmlns="default" xmlns:ns1="default" id="plain" ns1:id="ns" />'
+        )
+        self.assertEqual(ET.XML(xml).attrib, elem.attrib)
+        # the same name for the tag and the attribute
+        elem = ET.Element('{default}id', {'{default}id': 'ns'})
+        self.assertEqual(
+            ET.tostring(elem, encoding='unicode'),
+            '<id xmlns="default" xmlns:ns1="default" ns1:id="ns" />'
+        )
+        for method in 'xml', 'html':
+            elem = ET.Element('{default}elem', {'{default}id': 'ns'})
+            xml = ET.tostring(elem, encoding='unicode', method=method)
+            self.assertIn(' ns1:id="ns"', xml)
+
     def test_tostring_no_xml_declaration(self):
         elem = ET.XML('<body><tag/></body>')
         self.assertEqual(
@@ -1081,6 +1104,86 @@ class ElementTreeTest(unittest.TestCase):
                         default_namespace='http://effbot.org/ns'),
             '<body xmlns="http://effbot.org/ns" attr="value"></body>'
         )
+
+    def test_tostring_namespaces(self):
+        # gh-57587: the prefixes for a particular serialization
+        house = 'http://localhost/house'
+        geo = 'http://localhost/geo'
+        elem = ET.XML('<house:iq xmlns:house="%s"/>' % house)
+        self.assertEqual(serialize(elem),
+                         '<ns0:iq xmlns:ns0="http://localhost/house" />')
+        self.assertEqual(serialize(elem, namespaces={'house': house}),
+                         '<house:iq xmlns:house="http://localhost/house" />')
+        self.assertEqual(serialize(elem, namespaces={'home': house}),
+                         '<home:iq xmlns:home="http://localhost/house" />')
+        # the empty prefix sets the default namespace
+        self.assertEqual(serialize(elem, namespaces={'': house}),
+                         '<iq xmlns="http://localhost/house" />')
+        self.assertEqual(serialize(elem, namespaces={'': house},
+                                   default_namespace=house),
+                         '<iq xmlns="http://localhost/house" />')
+        with self.assertRaises(ValueError) as cm:
+            serialize(elem, namespaces={'': house}, default_namespace=geo)
+        self.assertEqual(str(cm.exception),
+                         f'conflicting default namespace: {geo!r} and {house!r}')
+        # only the namespaces used in the tree are declared
+        self.assertEqual(serialize(elem, namespaces={'house': house, 'geo': geo}),
+                         '<house:iq xmlns:house="http://localhost/house" />')
+
+    def test_tostring_namespaces_registry(self):
+        house = 'http://localhost/house'
+        geo = 'http://localhost/geo'
+        elem = ET.XML('<doc><geo:town xmlns:geo="%s">'
+                      '<house:iq xmlns:house="%s"/></geo:town></doc>'
+                      % (geo, house))
+        ET.register_namespace('geo', geo)
+        self.addCleanup(ET._namespace_map.pop, geo, None)
+        self.assertEqual(serialize(elem),
+            '<doc xmlns:geo="http://localhost/geo" '
+            'xmlns:ns1="http://localhost/house">'
+            '<geo:town><ns1:iq /></geo:town></doc>')
+        # the mapping takes precedence over the registry
+        self.assertEqual(serialize(elem, namespaces={'g': geo}),
+            '<doc xmlns:g="http://localhost/geo" '
+            'xmlns:ns1="http://localhost/house">'
+            '<g:town><ns1:iq /></g:town></doc>')
+        # a registered prefix is not used if the mapping reserves it
+        # for another namespace
+        self.assertEqual(serialize(elem, namespaces={'geo': house}),
+            '<doc xmlns:geo="http://localhost/house" '
+            'xmlns:ns0="http://localhost/geo">'
+            '<ns0:town><geo:iq /></ns0:town></doc>')
+
+    def test_tostring_namespaces_attributes(self):
+        house = 'http://localhost/house'
+        geo = 'http://localhost/geo'
+        elem = ET.Element('{%s}a' % house, {'{%s}k' % geo: 'v', 'x': '1'})
+        self.assertEqual(serialize(elem, namespaces={'': house, 'g': geo}),
+                         '<a xmlns="http://localhost/house" '
+                         'xmlns:g="http://localhost/geo" g:k="v" x="1" />')
+        # an attribute cannot use the default namespace
+        elem = ET.Element('{%s}a' % house, {'{%s}k' % house: 'v'})
+        self.assertEqual(serialize(elem, namespaces={'': house, 'h': house}),
+                         '<a xmlns="http://localhost/house" '
+                         'xmlns:h="http://localhost/house" h:k="v" />')
+
+    def test_tostring_namespaces_invalid(self):
+        elem = ET.XML('<a/>')
+        for namespaces in [{'ns0': 'uri'}, {'ns12': 'uri'}, {'xml': 'uri'},
+                           {'xmlns': 'uri'}, {'a:b': 'uri'}, {'1': 'uri'},
+                           {'a b': 'uri'}]:
+            with self.subTest(namespaces=namespaces):
+                self.assertRaises(ValueError, serialize, elem,
+                                  namespaces=namespaces)
+        for namespaces in [{1: 'uri'}, {'a': 1}, {b'a': 'uri'}]:
+            with self.subTest(namespaces=namespaces):
+                self.assertRaises(TypeError, serialize, elem,
+                                  namespaces=namespaces)
+        # the xml prefix can only be mapped to its namespace
+        self.assertEqual(
+            serialize(elem, namespaces={
+                'xml': 'http://www.w3.org/XML/1998/namespace'}),
+            '<a />')
 
     def test_tostring_standalone(self):
         elem = ET.XML('<body><tag/></body>')
@@ -2853,6 +2956,36 @@ class BugsTest(unittest.TestCase):
         self.assertEqual(ET.tostring(e),
             b'<dc:title xmlns:dc="http://purl.org/dc/elements/1.1/" />')
 
+    def test_register_namespace_invalid(self):
+        # gh-157518
+        xml_ns = 'http://www.w3.org/XML/1998/namespace'
+        xmlns_ns = 'http://www.w3.org/2000/xmlns/'
+        nsmap = ET.register_namespace._namespace_map
+        saved = dict(nsmap)
+        for prefix, uri in [
+            ('ns0', 'u'), ('ns12', 'u'),
+            ('xml', 'u'), ('foo', xml_ns),
+            ('xmlns', 'u'), ('foo', xmlns_ns),
+            ('a:b', 'u'), ('1', 'u'), ('a b', 'u'), ('a\xa0b', 'u'),
+        ]:
+            with self.subTest(prefix=prefix, uri=uri):
+                with self.assertRaises(ValueError):
+                    ET.register_namespace(prefix, uri)
+                # the registry is not changed
+                self.assertEqual(nsmap, saved)
+        for prefix, uri in [(1, 'u'), (b'a', 'u'), ('a', 1), ('a', None)]:
+            with self.subTest(prefix=prefix, uri=uri):
+                with self.assertRaises(TypeError):
+                    ET.register_namespace(prefix, uri)
+        # the xml prefix can be registered for its namespace
+        ET.register_namespace('xml', xml_ns)
+        self.assertEqual(ET.register_namespace._namespace_map[xml_ns], 'xml')
+        # non-ASCII names are valid
+        self.addCleanup(ET.register_namespace._namespace_map.pop, 'u', None)
+        ET.register_namespace('\xe9', 'u')
+        self.assertEqual(ET.tostring(ET.Element('{u}a'), encoding='unicode'),
+                         '<\xe9:a xmlns:\xe9="u" />')
+
     def test_bug_200709_element_comment(self):
         # Not sure if this can be fixed, really (since the serializer needs
         # ET.Comment, not cET.comment).
@@ -4156,6 +4289,55 @@ class ElementIterTest(unittest.TestCase):
         self.assertEqual(list(e.iter('root')), [e])
         self.assertEqual(''.join(pi.itertext()), '')
         self.assertEqual(list(pi.iter()), [pi])
+
+    def test_itertext_qname_tag(self):
+        # gh-161809: elements with a QName tag are not comments or
+        # processing instructions, so their text must not be skipped.
+        ns = 'http://example.com/ns'
+        root = ET.Element(ET.QName(ns, 'doc'))
+        root.text = 'hello '
+        b = ET.SubElement(root, 'b')
+        b.text = 'world'
+        b.tail = '!'
+        i = ET.SubElement(root, ET.QName(ns, 'i'))
+        i.text = 'QTEXT'
+        i.tail = '?'
+        self.assertEqual(list(root.itertext()),
+                         ['hello ', 'world', '!', 'QTEXT', '?'])
+        self.assertEqual(list(i.itertext()), ['QTEXT'])
+        self.assertEqual(ET.tostring(root, encoding='unicode', method='text'),
+                         'hello world!QTEXT?')
+
+        # Comments and processing instructions are still skipped.
+        root.append(ET.Comment('comment'))
+        root.append(ET.PI('target', 'data'))
+        self.assertEqual(list(root.itertext()),
+                         ['hello ', 'world', '!', 'QTEXT', '?'])
+
+    def test_itertext_custom_factories(self):
+        # Elements made by custom comment/PI factories use a callable tag
+        # and must be skipped like regular comments and PIs.
+        def my_comment(text):
+            e = ET.Element(my_comment)
+            e.text = text
+            return e
+
+        def my_pi(target, text=None):
+            e = ET.Element(my_pi)
+            e.text = target
+            return e
+
+        tb = ET.TreeBuilder(insert_comments=True, insert_pis=True,
+                            comment_factory=my_comment, pi_factory=my_pi)
+        tb.start('a', {})
+        tb.data('x')
+        tb.comment('c')
+        tb.data('y')
+        tb.pi('target', 'data')
+        tb.data('z')
+        tb.end('a')
+        root = tb.close()
+        self.assertEqual(list(root.itertext()), ['x', 'y', 'z'])
 
     def test_corners(self):
         # single root, no subelements
