@@ -51,7 +51,8 @@ class AsCompletedTests:
             with self.subTest(timeout):
 
                 completed_futures = set()
-                future = self.executor.submit(time.sleep, short_timeout * 10)
+                event = self.create_event()
+                future = self.executor.submit(event.wait)
 
                 try:
                     for f in futures.as_completed(
@@ -61,6 +62,9 @@ class AsCompletedTests:
                         completed_futures.add(f)
                 except futures.TimeoutError:
                     pass
+                finally:
+                    event.set()
+                future.result()  # wait for job to finish
 
                 # Check that ``future`` wasn't completed.
                 self.assertEqual(completed_futures, already_completed)
