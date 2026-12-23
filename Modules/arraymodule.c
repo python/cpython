@@ -604,7 +604,10 @@ QQ_setitem(arrayobject *ap, Py_ssize_t i, PyObject *v)
 static PyObject *
 f_getitem(arrayobject *ap, Py_ssize_t i)
 {
-    return PyFloat_FromDouble((double) ((float *)ap->ob_item)[i]);
+    double x = PyFloat_Unpack4(ap->ob_item + sizeof(float)*i,
+                               PY_LITTLE_ENDIAN);
+
+    return PyFloat_FromDouble(x);
 }
 
 static int
