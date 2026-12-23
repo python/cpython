@@ -1819,7 +1819,7 @@ unpack_single(PyMemoryViewObject *self, const char *ptr, const char *fmt)
     case 'N': UNPACK_SINGLE(zu, ptr, size_t); goto convert_zu;
 
     /* floats */
-    case 'f': UNPACK_SINGLE(d, ptr, float); goto convert_double;
+    case 'f': d = PyFloat_Unpack4(ptr, endian); goto convert_double;
     case 'd': UNPACK_SINGLE(d, ptr, double); goto convert_double;
     case 'e': d = PyFloat_Unpack2(ptr, endian); goto convert_double;
 
