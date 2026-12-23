@@ -566,6 +566,14 @@ class ThreadedRDSSocketTest(SocketRDSTest, ThreadableTest):
         SocketRDSTest.__init__(self, methodName=methodName)
         ThreadableTest.__init__(self)
 
+    def setUp(self):
+        self.server_done = threading.Event()
+        super().setUp()
+
+    def tearDown(self):
+        self.server_done.set()
+        super().tearDown()
+
     def clientSetUp(self):
         self.cli = socket.socket(socket.PF_RDS, socket.SOCK_SEQPACKET, 0)
         try:
@@ -578,6 +586,10 @@ class ThreadedRDSSocketTest(SocketRDSTest, ThreadableTest):
             pass
 
     def clientTearDown(self):
+        # gh-136110: If the client socket is closed before the server
+        # received the message, the kernel drops it and the server hangs.
+        if not self.server_crashed:
+            self.server_done.wait(support.SHORT_TIMEOUT)
         self.cli.close()
         self.cli = None
         ThreadableTest.clientTearDown(self)
