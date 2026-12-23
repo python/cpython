@@ -305,8 +305,20 @@ class BadBytecodeTest:
                                                 lambda bc: bc[:16],
                                                 del_source=del_source)
             file_path = mapping['_temp'] if not del_source else bc_path
+            if not del_source:
+                self._check_source_fallback(file_path, bc_path)
+                return
             with self.assertRaises(EOFError):
                 self.import_(file_path, '_temp')
+
+    def _check_source_fallback(self, file_path, bytecode_path):
+        # gh-72194: a corrupted bytecode file is ignored when the source
+        # is available, and it is rewritten.
+        with self.assertWarnsRegex(ImportWarning, 'bad bytecode'):
+            self.import_(file_path, '_temp')
+        with open(bytecode_path, 'rb') as file:
+            code = marshal.loads(file.read()[16:])
+        self.assertIsInstance(code, types.CodeType)
 
     def _test_non_code_marshal(self, *, del_source=False):
         with util.create_modules('_temp') as mapping:
@@ -314,6 +326,9 @@ class BadBytecodeTest:
                                     lambda bc: bc[:16] + marshal.dumps(b'abcd'),
                                     del_source=del_source)
             file_path = mapping['_temp'] if not del_source else bytecode_path
+            if not del_source:
+                self._check_source_fallback(file_path, bytecode_path)
+                return
             with self.assertRaises(ImportError) as cm:
                 self.import_(file_path, '_temp')
             self.assertEqual(cm.exception.name, '_temp')
@@ -325,6 +340,9 @@ class BadBytecodeTest:
                                                 lambda bc: bc[:16] + b'<test>',
                                                 del_source=del_source)
             file_path = mapping['_temp'] if not del_source else bytecode_path
+            if not del_source:
+                self._check_source_fallback(file_path, bytecode_path)
+                return
             with self.assertRaises(EOFError):
                 self.import_(file_path, '_temp')
 
@@ -436,7 +454,7 @@ class SourceLoaderBadBytecodeTest:
 
     @util.writes_bytecode_files
     def test_no_marshal(self):
-        # When there is only the magic number and timestamp, raise EOFError.
+        # When there is only the magic number and timestamp, use the source.
         self._test_no_marshal()
 
     @util.writes_bytecode_files
@@ -447,7 +465,7 @@ class SourceLoaderBadBytecodeTest:
     # [bad marshal]
     @util.writes_bytecode_files
     def test_bad_marshal(self):
-        # Bad marshal data should raise a ValueError.
+        # Bad marshal data is ignored if the source is available.
         self._test_bad_marshal()
 
     # [bad timestamp]

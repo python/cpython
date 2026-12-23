@@ -1,0 +1,2 @@
+The import system now falls back to the source file and rewrites the cached bytecode if a ``.pyc`` file contains corrupted marshal data,
+and emits :exc:`ImportWarning`.
