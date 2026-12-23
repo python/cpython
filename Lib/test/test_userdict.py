@@ -210,10 +210,24 @@ class UserDictTest(mapping_tests.TestHashMappingProtocol):
         self.assertNotIn(2, d)
         self.assertNotIn(2, d.keys())
         self.assertEqual(d[2], 42)
+        self.assertEqual(d.pop(2, 99), 99)
+        self.assertIsNone(d.pop(2, None))
+        with self.assertRaises(KeyError):
+            d.pop(2)
+        self.assertEqual(d.setdefault(2, 99), 99)
+        self.assertEqual(d[2], 99)
+        self.assertEqual(d.setdefault(2, 100), 99)
+        self.assertEqual(d.pop(2), 99)
+        self.assertNotIn(2, d)
         class E(collections.UserDict):
             def __missing__(self, key):
                 raise RuntimeError(key)
         e = E()
+        self.assertEqual(e.pop(1, 23), 23)
+        with self.assertRaises(KeyError):
+            e.pop(1)
+        self.assertEqual(e.setdefault(1, 23), 23)
+        self.assertEqual(e[1], 23)
         try:
             e[42]
         except RuntimeError as err:

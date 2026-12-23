@@ -1,0 +1,3 @@
+Fix :meth:`collections.UserDict.setdefault` and
+:meth:`collections.UserDict.pop` incorrectly invoking
+:meth:`~dict.__missing__` for missing keys.

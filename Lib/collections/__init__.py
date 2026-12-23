@@ -1200,8 +1200,7 @@ class UserDict(_collections_abc.MutableMapping):
     def __iter__(self):
         return iter(self.data)
 
-    # Modify __contains__ and get() to work like dict
-    # does when __missing__ is present.
+    # Match dict behavior when __missing__ is present.
     def __contains__(self, key):
         return key in self.data
 
@@ -1210,6 +1209,22 @@ class UserDict(_collections_abc.MutableMapping):
             return self[key]
         return default
 
+    def setdefault(self, key, default=None):
+        if key in self:
+            return self[key]
+        self[key] = default
+        return default
+
+    __marker = object()
+
+    def pop(self, key, default=__marker):
+        if key in self:
+            value = self[key]
+            del self[key]
+            return value
+        if default is self.__marker:
+            raise KeyError(key)
+        return default
 
     # Now, add the methods in dicts but not in MutableMapping
     def __repr__(self):
