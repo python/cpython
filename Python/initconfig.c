@@ -4813,7 +4813,7 @@ config_names_add(PySetBuilder *names, const PyConfigSpec *spec)
 PyObject*
 PyConfig_Names(void)
 {
-    PySetBuilder *names = PySetBuilder_Create(0);
+    PySetBuilder *names = PySetBuilder_CreateFrozen(0);
     if (names == NULL) {
         goto error;
     }

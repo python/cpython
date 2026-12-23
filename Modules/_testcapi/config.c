@@ -29,6 +29,7 @@ _testcapi_config_getint(PyObject *module, PyObject *name_obj)
 }
 
 
+// Test PyConfig_Names()
 static PyObject *
 _testcapi_config_names(PyObject *module, PyObject* Py_UNUSED(args))
 {
