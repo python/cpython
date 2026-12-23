@@ -5,20 +5,10 @@
 Security Considerations
 =======================
 
-This page describes protections that Python does not provide. A program that
-needs one of them must provide it itself, and its absence is not by itself a
-vulnerability in Python.
-
-The sections below describe the general cases, which apply to all of Python
-and its standard library.
-
-The `security policy`_ describes what is considered a vulnerability and how to
-report one.
-
-.. important::
-
-   The absence of a warning in the documentation of a function does not mean that
-   it is safe to use with untrusted input.
+Python does not protect against everything that untrusted input can do. This
+page describes the general cases that a program must handle itself. The
+`security policy`_ describes what is considered a vulnerability in Python and
+how to report one.
 
 .. _security policy: https://devguide.python.org/security/policy/
 
@@ -57,42 +47,27 @@ restrict them itself.
 See also :cwe:`134` and :cwe:`1333`.
 
 
-.. _security-untrusted-data:
+.. _security-resource-use:
 
-Resource use is not limited
----------------------------
+Untrusted data can exhaust resources
+------------------------------------
 
-Python does not limit the time, memory or disk space used to parse or
-decompress data, unless documented otherwise, and these can be far out of
-proportion to the size of the input. A program that handles data from an
-untrusted source must set its own limits.
+Parsing or decompressing untrusted data can use time, memory or disk space far
+out of proportion to the size of the input. A program that handles such data
+should set its own limits. The `security policy`_ describes when excessive
+resource use is considered a vulnerability.
 
 See also :cwe:`400` and :cwe:`409`.
 
 
-.. _security-escaping:
-
-Values are not escaped
-----------------------
-
-Python does not escape text that is placed into a shell command, an SQL query,
-HTML or a URL. A program that builds these from untrusted input must escape or
-parameterize it itself.
-
-See also :cwe:`78`, :cwe:`79` and :cwe:`89`.
-
-
 .. _security-development-tools:
 
-Development tools are not hardened
-----------------------------------
+Development tools are not for production
+----------------------------------------
 
-Servers and debuggers that are intended for development, such as
-:mod:`http.server`, :mod:`wsgiref.simple_server`, the :mod:`pydoc` server and
-:mod:`pdb`, are not designed to be exposed to untrusted clients. A program
-that serves untrusted clients must use software that is designed for it.
-
-See also :cwe:`489`.
+Tools intended for development, such as :ref:`IDLE <idle>`, the :mod:`pydoc`
+server and :mod:`http.server`, are not designed to be exposed to untrusted
+users or input.
 
 
 .. _security-launch-environment:
@@ -149,8 +124,8 @@ exhaustive:
   should be used instead
 * :mod:`shelve`: :ref:`shelve is based on pickle and thus unsuitable for
   dealing with untrusted sources <shelve-security>`
-* :mod:`shutil`: :func:`shutil.unpack_archive` can create files outside of the
-  extraction directory
+* :mod:`shutil`: :func:`shutil.unpack_archive` does not prevent all unintended
+  behavior when extracting untrusted archives
 * :mod:`sqlite3`: :ref:`assembling queries with string operations is
   vulnerable to SQL injection <sqlite3-placeholders>`
 * :mod:`ssl`: :ref:`SSL/TLS security considerations <ssl-security>`

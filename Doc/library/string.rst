@@ -95,8 +95,8 @@ implementation as the built-in :meth:`~str.format` method.
 .. class:: Formatter
 
    .. warning::
-      Using a format string from an untrusted source is not supported;
-      see :ref:`security-code-like-inputs`.
+      Using format strings from untrusted sources carries
+      :ref:`security risks <security-code-like-inputs>`.
 
    The :class:`Formatter` class has the following public methods:
 
