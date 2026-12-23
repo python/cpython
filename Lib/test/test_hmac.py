@@ -1054,7 +1054,7 @@ class BuiltinConstructorTestCase(ThroughBuiltinAPIMixin,
                 self.hmac_digest(b'key', b'msg', value)
 
 
-class SanityTestCaseMixin(CreatorMixin):
+class SanityTestCaseMixin(CreatorMixin, DigestMixin):
     """Sanity checks for HMAC objects and their object interface.
 
     The tests here use a common digestname and do not check all supported
