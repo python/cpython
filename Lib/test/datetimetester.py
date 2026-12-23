@@ -6899,7 +6899,7 @@ class TestLocalTimeDisambiguation(unittest.TestCase):
             self.skipTest('Australia/Lord_Howe timezone is not supported on this platform')
         # $ TZ=Australia/Lord_Howe date -d @1428158700
         # Sun  5 Apr 01:45:00 +11 2015
-        # TZ=Australia/Lord_Howe date -d @1428160500
+        # $ TZ=Australia/Lord_Howe date -d @1428160500
         # Sun  5 Apr 01:45:00 +1030 2015
         s = 1428158700
         t0 = datetime.fromtimestamp(s)
