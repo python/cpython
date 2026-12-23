@@ -1,0 +1,2 @@
+Fix :meth:`int.from_bytes` raising :exc:`BufferError` for a non-contiguous
+buffer, such as a reversed :class:`memoryview`.

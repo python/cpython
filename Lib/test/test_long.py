@@ -1587,6 +1587,30 @@ class LongTest(unittest.TestCase):
             array.array('B', b'\xff\x00\x00'), 'big', signed=True), -65536)
         self.assertEqual(int.from_bytes(
             memoryview(b'\xff\x00\x00'), 'big', signed=True), -65536)
+
+        # gh-164369: a non-contiguous buffer is read like bytes().
+        for m in (
+            memoryview(b'\x01\x02\x03\xff')[::-1],
+            memoryview(b'\xff\x00\x02\x00')[::2],
+            memoryview(array.array('H', [1, 2, 0xffff]))[::-1],
+        ):
+            self.assertFalse(m.c_contiguous)
+            for byteorder in 'big', 'little':
+                for signed in False, True:
+                    with self.subTest(m=bytes(m), byteorder=byteorder,
+                                      signed=signed):
+                        self.assertEqual(
+                            int.from_bytes(m, byteorder, signed=signed),
+                            int.from_bytes(bytes(m), byteorder, signed=signed))
+
+        # An exporter may support only simple buffer requests.
+        class SimpleBuffer:
+            def __buffer__(self, flags):
+                if flags:  # not PyBUF_SIMPLE
+                    raise BufferError
+                return memoryview(b'\x01\x02')
+        self.assertEqual(int.from_bytes(SimpleBuffer(), 'big'), 0x0102)
+
         self.assertRaises(ValueError, int.from_bytes, [256], 'big')
         self.assertRaises(ValueError, int.from_bytes, [0], 'big\x00')
         self.assertRaises(ValueError, int.from_bytes, [0], 'little\x00')

@@ -6619,6 +6619,7 @@ int_from_bytes_impl(PyTypeObject *type, PyObject *bytes_obj,
 {
     int little_endian;
     PyObject *long_obj, *bytes;
+    Py_buffer view;
 
     if (byteorder == NULL)
         little_endian = 0;
@@ -6639,17 +6640,21 @@ int_from_bytes_impl(PyTypeObject *type, PyObject *bytes_obj,
             little_endian, is_signed);
     }
     /* Use buffer protocol to avoid copies. */
-    else if (PyObject_CheckBuffer(bytes_obj)) {
-        Py_buffer view;
-        if (PyObject_GetBuffer(bytes_obj, &view, PyBUF_SIMPLE) != 0) {
-            return NULL;
-        }
+    else if (PyObject_CheckBuffer(bytes_obj)
+             && PyObject_GetBuffer(bytes_obj, &view, PyBUF_SIMPLE) == 0) {
         long_obj = _PyLong_FromByteArray(view.buf, view.len, little_endian,
             is_signed);
         PyBuffer_Release(&view);
     }
     else {
-        /* fallback: Construct a bytes then convert. */
+        /* fallback: Construct a bytes then convert.
+           This also copies a buffer which is not contiguous. */
+        if (PyErr_Occurred()) {
+            if (!PyErr_ExceptionMatches(PyExc_Exception)) {
+                return NULL;
+            }
+            PyErr_Clear();
+        }
         bytes = PyObject_Bytes(bytes_obj);
         if (bytes == NULL) {
             return NULL;
