@@ -1262,6 +1262,11 @@ def run_with_tz(tz):
 
             # now run the function, resetting the tz on exceptions
             try:
+                # Without the timezone database, timezone names
+                # silently fall back to UTC.
+                if time.timezone == 0 and not time.daylight and tz != 'UTC':
+                    raise unittest.SkipTest(
+                        f"Can't find the timezone database for {tz}")
                 return func(*args, **kwds)
             finally:
                 if orig_tz is None:
