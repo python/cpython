@@ -113,14 +113,13 @@ class FunctionalTestCaseMixin:
         # it must not call self.fail(): the AssertionError would escape
         # Thread.run() without failing the test. Stash the exception and
         # let tearDown() re-raise it on the main thread.
+        if self.__abort_exception is None:
+            self.__abort_exception = ex
         try:
             self.loop.call_soon_threadsafe(self.loop.stop)
         except RuntimeError:
             # The loop is already closed; nothing left to stop.
             pass
-        finally:
-            if self.__abort_exception is None:
-                self.__abort_exception = ex
 
 
 ##############################################################################
