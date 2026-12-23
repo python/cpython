@@ -1,0 +1,5 @@
+Fix ``UserDict.setdefault()`` and ``UserDict.pop()`` invoking
+``__missing__``, matching their :class:`dict` counterparts when a
+``UserDict`` subclass defines ``__missing__``.  Previously ``setdefault()``
+returned the result of ``__missing__()`` without storing anything, and
+``pop()`` raised :exc:`KeyError` instead of returning the given default.

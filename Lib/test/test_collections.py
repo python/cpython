@@ -81,6 +81,42 @@ class TestUserObjects(unittest.TestCase):
         # get() ignores __missing__ on dict
         self.assertIs(A().get(123), None)
 
+    def test_dict_missing_setdefault_pop(self):
+        class A(UserDict):
+            def __missing__(self, key):
+                return 456
+        d = A()
+        # setdefault() and pop() ignore __missing__ and behave like dict's
+        self.assertEqual(d.setdefault(123, 'abc'), 'abc')
+        self.assertEqual(dict(d), {123: 'abc'})       # the value was stored
+        self.assertEqual(d.setdefault(123, 'xyz'), 'abc')  # existing key is kept
+        self.assertEqual(d.pop(123), 'abc')           # existing key: returned and removed
+        self.assertEqual(dict(d), {})
+        self.assertEqual(d.pop(456, 'fallback'), 'fallback')  # missing key: default returned
+        self.assertEqual(dict(d), {})                 # nothing was inserted
+        with self.assertRaises(KeyError):
+            d.pop(789)                                # missing key without default: KeyError
+        self.assertEqual(d[321], 456)                 # __missing__ still serves []
+
+    def test_dict_setdefault_pop_parity(self):
+        class WithMissing(UserDict):
+            def __missing__(self, key):
+                return 456
+        for user_cls in (UserDict, WithMissing):
+            ud, dct = user_cls(), {}
+            self.assertEqual(ud.setdefault('x', 1), dct.setdefault('x', 1))
+            self.assertEqual(ud.setdefault('x', 2), dct.setdefault('x', 2))
+            self.assertEqual(dict(ud), dct)
+            self.assertEqual(ud.pop('x'), dct.pop('x'))
+            self.assertEqual(dict(ud), dct)
+            self.assertEqual(ud.pop('y', 3), dct.pop('y', 3))
+            self.assertEqual(dict(ud), dct)
+            with self.assertRaises(KeyError):
+                ud.pop('z')
+            with self.assertRaises(KeyError):
+                dct.pop('z')
+            self.assertEqual(dict(ud), dct)
+
 
 ################################################################################
 ### ChainMap (helper class for configparser and the string module)
