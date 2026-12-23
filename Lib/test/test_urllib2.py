@@ -1958,6 +1958,12 @@ class HandlerTests(unittest.TestCase):
                              % proxy_override)
         self.assertTrue(proxy_bypass("www.example.com", "www.example.com;"))
 
+        # "[" is not special (IPv6 addresses)
+        proxy_override = "[2001:db8::1]; [ab].example.com"
+        self.assertTrue(proxy_bypass("[2001:db8::1]:8080", proxy_override))
+        self.assertFalse(proxy_bypass("[2001:db8::2]", proxy_override))
+        self.assertFalse(proxy_bypass("a.example.com", proxy_override))
+
     @unittest.skipUnless(sys.platform == 'darwin', "only relevant for OSX")
     def test_osx_proxy_bypass(self):
         bypass = {

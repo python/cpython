@@ -2216,7 +2216,8 @@ def _proxy_bypass_winreg_override(host, override):
         if test == '<local>':
             if '.' not in host:
                 return True
-        elif fnmatch(host, test):
+        # "[" is not special here, unlike in fnmatch()
+        elif fnmatch(host, test.replace('[', '[[]')):
             return True
     return False
 
