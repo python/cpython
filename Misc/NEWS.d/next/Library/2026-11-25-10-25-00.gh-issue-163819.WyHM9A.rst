@@ -1,0 +1,2 @@
+Fix :meth:`unittest.TestCase.assertCountEqual` miscounting elements such as
+NaNs when a sequence includes an unhashable element.

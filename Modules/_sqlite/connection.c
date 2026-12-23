@@ -38,11 +38,24 @@
 #include "pycore_pyerrors.h"      // _PyErr_ChainExceptions1()
 #include "pycore_pylifecycle.h"   // _Py_IsInterpreterFinalizing()
 #include "pycore_unicodeobject.h" // _PyUnicode_AsUTF8NoNUL
+#include "pycore_weakref.h"
 
 #include <stdbool.h>
 
 #if SQLITE_VERSION_NUMBER >= 3025000
 #define HAVE_WINDOW_FUNCTIONS
+#endif
+
+#if defined(__APPLE__) && defined(__has_builtin)
+// __builtin_available check for sqlite3_changes64 runtime availability
+// See Modules/posixmodule.c for more examples of this pattern
+#  if __has_builtin(__builtin_available)
+#    define HAVE_SQLITE3_CHANGES64_RUNTIME \
+        __builtin_available(macOS 12.3, iOS 15.4, tvOS 15.4, watchOS 8.5, *)
+#  endif
+#endif
+#ifndef HAVE_SQLITE3_CHANGES64_RUNTIME
+#  define HAVE_SQLITE3_CHANGES64_RUNTIME 1
 #endif
 
 static const char *
@@ -148,6 +161,7 @@ class _sqlite3.Connection "pysqlite_Connection *" "clinic_state()->ConnectionTyp
 [clinic start generated code]*/
 /*[clinic end generated code: output=da39a3ee5e6b4b0d input=67369db2faf80891]*/
 
+static int _pysqlite_drop_unused_blob_references(pysqlite_Connection* self);
 static void incref_callback_context(callback_context *ctx);
 static void decref_callback_context(callback_context *ctx);
 static void set_callback_context(callback_context **ctx_pp,
@@ -305,8 +319,10 @@ pysqlite_connection_init_impl(pysqlite_Connection *self, PyObject *database,
     self->thread_ident = PyThread_get_thread_ident();
     self->statement_cache = statement_cache;
     self->blobs = blobs;
-    self->row_factory = Py_NewRef(Py_None);
-    self->text_factory = Py_NewRef(&PyUnicode_Type);
+    self->created_blobs = 0;
+    pysqlite_set_ref((PyObject *)self, &self->row_factory, Py_NewRef(Py_None));
+    pysqlite_set_ref((PyObject *)self, &self->text_factory,
+                     Py_NewRef(&PyUnicode_Type));
     self->trace_ctx = NULL;
     self->progress_ctx = NULL;
     self->authorizer_ctx = NULL;
@@ -411,8 +427,8 @@ connection_clear(PyObject *op)
     pysqlite_Connection *self = _pysqlite_Connection_CAST(op);
     Py_CLEAR(self->statement_cache);
     Py_CLEAR(self->blobs);
-    Py_CLEAR(self->row_factory);
-    Py_CLEAR(self->text_factory);
+    pysqlite_set_ref(op, &self->row_factory, NULL);
+    pysqlite_set_ref(op, &self->text_factory, NULL);
     clear_callback_context(self->trace_ctx);
     clear_callback_context(self->progress_ctx);
     clear_callback_context(self->authorizer_ctx);
@@ -554,9 +570,14 @@ pysqlite_connection_cursor_impl(pysqlite_Connection *self, PyObject *factory)
         return NULL;
     }
 
-    if (cursor && self->row_factory != Py_None) {
-        Py_INCREF(self->row_factory);
-        Py_XSETREF(((pysqlite_Cursor *)cursor)->row_factory, self->row_factory);
+    PyObject *row_factory = pysqlite_get_ref((PyObject *)self,
+                                             &self->row_factory, Py_None);
+    if (row_factory != Py_None) {
+        pysqlite_Cursor *cur = (pysqlite_Cursor *)cursor;
+        pysqlite_set_ref(cursor, &cur->row_factory, row_factory);
+    }
+    else {
+        Py_DECREF(row_factory);
     }
 
     return cursor;
@@ -566,7 +587,7 @@ static PyObject *
 connection_get_row_factory(PyObject *op, void *closure)
 {
     pysqlite_Connection *self = (pysqlite_Connection *)op;
-    return Py_NewRef(self->row_factory);
+    return pysqlite_get_ref(op, &self->row_factory, Py_None);
 }
 
 static int
@@ -578,7 +599,7 @@ connection_set_row_factory(PyObject *op, PyObject *value, void *closure)
                         "cannot delete row_factory attribute");
         return -1;
     }
-    Py_XSETREF(self->row_factory, Py_NewRef(value));
+    pysqlite_set_ref(op, &self->row_factory, Py_NewRef(value));
     return 0;
 }
 
@@ -586,7 +607,8 @@ static PyObject *
 connection_get_text_factory(PyObject *op, void *closure)
 {
     pysqlite_Connection *self = (pysqlite_Connection *)op;
-    return Py_NewRef(self->text_factory);
+    return pysqlite_get_ref(op, &self->text_factory,
+                            (PyObject *)&PyUnicode_Type);
 }
 
 static int
@@ -598,7 +620,7 @@ connection_set_text_factory(PyObject *op, PyObject *value, void *closure)
                         "cannot delete text_factory attribute");
         return -1;
     }
-    Py_XSETREF(self->text_factory, Py_NewRef(value));
+    pysqlite_set_ref(op, &self->text_factory, Py_NewRef(value));
     return 0;
 }
 
@@ -628,6 +650,9 @@ blobopen_impl(pysqlite_Connection *self, const char *table, const char *col,
 /*[clinic end generated code: output=6a02d43efb885d1c input=cc3d4b47dac08401]*/
 {
     if (!pysqlite_check_thread(self) || !pysqlite_check_connection(self)) {
+        return NULL;
+    }
+    if (_pysqlite_drop_unused_blob_references(self) < 0) {
         return NULL;
     }
 
@@ -1093,6 +1118,39 @@ final_callback(sqlite3_context *context)
 
 error:
     PyGILState_Release(threadstate);
+}
+
+static int
+_pysqlite_drop_unused_blob_references(pysqlite_Connection* self)
+{
+    /* we only need to do this once in a while */
+    self->created_blobs++;
+    if (self->created_blobs < 200 || self->created_blobs < PyList_GET_SIZE(self->blobs) / 4) {
+        return 0;
+    }
+
+    self->created_blobs = 0;
+
+    PyObject* new_list = PyList_New(0);
+    if (!new_list) {
+        return -1;
+    }
+
+    assert(PyList_CheckExact(self->blobs));
+    Py_ssize_t imax = PyList_GET_SIZE(self->blobs);
+    for (Py_ssize_t i = 0; i < imax; i++) {
+        PyObject* weakref = PyList_GET_ITEM(self->blobs, i);
+        if (_PyWeakref_IsDead(weakref)) {
+            continue;
+        }
+        if (PyList_Append(new_list, weakref) != 0) {
+            Py_DECREF(new_list);
+            return -1;
+        }
+    }
+
+    Py_SETREF(self->blobs, new_list);
+    return 0;
 }
 
 /* Allocate a UDF/callback context structure. In order to ensure that the state
@@ -1806,6 +1864,21 @@ pysqlite_connection_get_total_changes(PyObject *op, void *Py_UNUSED(closure))
         return NULL;
     }
     return PyLong_FromLong(sqlite3_total_changes(self->db));
+}
+
+static PyObject *
+pysqlite_connection_get_changes(PyObject *op, void *Py_UNUSED(closure))
+{
+    pysqlite_Connection *self = _pysqlite_Connection_CAST(op);
+    if (!pysqlite_check_connection(self)) {
+        return NULL;
+    }
+#ifdef _Py_SQLITE_HAVE_CHANGES64
+    if (HAVE_SQLITE3_CHANGES64_RUNTIME) {
+        return PyLong_FromLongLong(sqlite3_changes64(self->db));
+    }
+#endif
+    return PyLong_FromLong(sqlite3_changes(self->db));
 }
 
 static PyObject *
@@ -2668,6 +2741,9 @@ static PyGetSetDef connection_getset[] = {
     {"isolation_level", pysqlite_connection_get_isolation_level,
      pysqlite_connection_set_isolation_level},
     {"total_changes",  pysqlite_connection_get_total_changes, NULL},
+    {"changes",  pysqlite_connection_get_changes, NULL,
+     PyDoc_STR("Number of rows modified, inserted, or deleted by the most "
+               "recently completed INSERT, UPDATE, or DELETE statement.")},
     {"in_transaction", pysqlite_connection_get_in_transaction, NULL},
     {"autocommit",  get_autocommit, set_autocommit},
     {"__text_signature__", get_sig, NULL},

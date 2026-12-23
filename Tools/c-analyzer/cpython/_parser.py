@@ -51,9 +51,13 @@ EXCLUDED = format_conf_lines([
     'Modules/_scproxy.c',              # SystemConfiguration/SystemConfiguration.h
 
     # Windows
+    'Modules/_testconsole.c',          # windows.h
     'Modules/_winapi.c',               # windows.h
     'Modules/expat/winconfig.h',
+    'Modules/msvcrtmodule.c',          # windows.h
     'Modules/overlapped.c',            # winsock.h
+    'Modules/winreg.c',                # windows.h
+    'Modules/winsound.c',              # windows.h
     'Python/dynload_win.c',            # windows.h
     'Python/thread_nt.h',
 
@@ -63,7 +67,6 @@ EXCLUDED = format_conf_lines([
     'Python/dynload_hpux.c',           # dl.h
     'Python/emscripten_signal.c',
     'Python/emscripten_syscalls.c',
-    'Python/emscripten_trampoline_inner.c',
     'Python/thread_pthread.h',
     'Python/thread_pthread_stubs.h',
 
@@ -79,7 +82,6 @@ EXCLUDED = format_conf_lines([
     'Python/frozen_modules/*.h',
     'Python/generated_cases.c.h',
     'Python/executor_cases.c.h',
-    'Python/optimizer_cases.c.h',
     'Python/record_functions.c.h',
     'Python/opcode_targets.h',
     'Modules/_testinternalcapi/test_targets.h',
@@ -90,7 +92,6 @@ EXCLUDED = format_conf_lines([
 
     # not actually source
     'Python/bytecodes.c',
-    'Python/optimizer_bytecodes.c',
     'Modules/_testinternalcapi/testbytecodes.c',
 
     # mimalloc

@@ -308,6 +308,22 @@ class LazyImportTypeTests(LazyImportTestCase):
         """)
         assert_python_ok("-c", code)
 
+    @support.run_with_limited_c_stack(depth=10_000, size=256 * 1024)
+    def test_deeply_dotted_name(self):
+        """A long dotted name must not overflow the C stack."""
+        m = types.SimpleNamespace()
+        # Every lookup in m.m.m... succeeds, so resolve() only fails if the
+        # C stack runs out.
+        m.m = m
+        ns = {"__builtins__": {"__lazy_import__": __lazy_import__,
+                               "__import__": lambda *args: m}}
+        # Free the chain on the main thread: a thread with a small C stack
+        # postpones deep deallocations and never gets back to them.
+        self.addCleanup(ns.clear)
+        exec("lazy import " + ".".join(["m"] * 10_000) + " as x", ns)
+        with contextlib.suppress(RecursionError):
+            ns["x"].resolve()
+
 
 class SyntaxRestrictionTests(LazyImportTestCase):
     """Tests for syntax restrictions on lazy imports."""
@@ -754,6 +770,20 @@ class DunderLazyImportTests(LazyImportTestCase):
             b"TypeError: Item in ``from list'' must be str, not int",
             result.err)
 
+    @support.requires_subprocess()
+    def test_dunder_lazy_import_explicit_none(self):
+        """__lazy_import__ should accept None for globals and locals."""
+        code = textwrap.dedent("""
+            import sys
+            import types
+
+            lazy = __lazy_import__("test.test_lazy_import.data.basic2",
+                                   globals=None, locals=None)
+            assert type(globals()["lazy"]) is types.LazyImportType
+            assert "test.test_lazy_import.data.basic2" not in sys.modules
+        """)
+        assert_python_ok("-c", code)
+
     def test_dunder_lazy_import_builtins(self):
         """__lazy_import__ should use module's __builtins__ for __import__."""
         from test.test_lazy_import.data import dunder_lazy_import_builtins
@@ -849,10 +879,10 @@ class ErrorHandlingTests(LazyImportTestCase):
     def test_non_package_lazily_imported(self):
         """Accessing a nonexistent lazy name via parent attr raises ModuleNotFoundError."""
         code = textwrap.dedent("""
-            lazy import math.pi
+            lazy import cmath.pi
 
             try:
-                _ = math.pi
+                _ = cmath.pi
             except ModuleNotFoundError:
                 pass
             else:
@@ -864,7 +894,7 @@ class ErrorHandlingTests(LazyImportTestCase):
         """A dotted lazy import as raises when the name is not a module."""
         # gh-157757: the eager statement raises, so the lazy one raises too.
         code = textwrap.dedent("""
-            lazy import math.pi as pi
+            lazy import cmath.pi as pi
 
             try:
                 pi
@@ -1017,6 +1047,42 @@ class ErrorHandlingTests(LazyImportTestCase):
                 ), exc
             else:
                 raise AssertionError("ModuleNotFoundError was not raised")
+        """)
+        assert_python_ok("-c", code)
+
+    def test_sys_modules_lookup_error_for_resolved_submodule_propagates(self):
+        code = textwrap.dedent("""
+            import sys
+            import types
+
+            class Key:
+                countdown = 0
+
+                def __hash__(self):
+                    return hash("pkg.sub")
+
+                def __eq__(self, other):
+                    Key.countdown -= 1
+                    if Key.countdown == 0:
+                        raise RuntimeError("boom")
+                    return False
+
+            pkg = types.ModuleType("pkg")
+            pkg.__path__ = []
+            sys.modules["pkg"] = pkg
+            # In a list, so reading it does not resolve it.
+            placeholder = [__lazy_import__("pkg.sub")]
+            placeholder[0].resolve()
+            sys.modules[Key()] = None
+            sys.modules["pkg.sub"] = types.ModuleType("pkg.sub")
+
+            # Fail each sys.modules lookup of "pkg.sub" in turn.
+            for countdown in range(1, 8):
+                Key.countdown = countdown
+                try:
+                    __import__("sub", {"__package__": "pkg"}, level=1)
+                except RuntimeError:
+                    pass
         """)
         assert_python_ok("-c", code)
 
@@ -2818,6 +2884,61 @@ class CircularImportLazyTests(unittest.TestCase):
         )
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("ImportError", result.stderr)
+
+
+@support.requires_subprocess()
+class LazyImportFinalizationTests(unittest.TestCase):
+    """Destructors that use lazy imports after finalization freed their state."""
+
+    def test_declare(self):
+        code = textwrap.dedent("""
+            import builtins, os
+
+            class Canary:
+                def __del__(self, write=os.write, exec=exec,
+                            builtins={"__lazy_import__": builtins.__lazy_import__}):
+                    exec("lazy import a.b", {"__builtins__": builtins})
+                    write(1, b"ok")
+
+            # Only this placeholder keeps the canary alive.
+            exec("lazy import pkg.mod", {"__builtins__": {
+                "__lazy_import__": builtins.__lazy_import__, "c": Canary()}})
+        """)
+        self.assertEqual(assert_python_ok("-c", code).out, b"ok")
+
+    def test_resolve(self):
+        code = textwrap.dedent("""
+            import contextvars, json, os, types
+
+            def safe_import(name, *args, allowed={"json": json}):
+                return allowed[name]
+
+            # Not in sys.modules, with builtins that still work at shutdown.
+            ns = types.ModuleType("ns")
+            ns.json = __lazy_import__("json", {"__builtins__": {"__import__": safe_import}})
+
+            class Canary:
+                def __del__(self, write=os.write, type=type, ns=ns):
+                    write(1, type(ns.json).__name__.encode())
+
+            contextvars.ContextVar("v").set(Canary())
+        """)
+        self.assertEqual(assert_python_ok("-c", code).out, b"module")
+
+    def test_set_lazy_attributes(self):
+        code = textwrap.dedent("""
+            import _imp, os, sys
+
+            class Canary:
+                def __del__(self, write=os.write,
+                            set_lazy=_imp._set_lazy_attributes):
+                    set_lazy(None, "mod")
+                    write(1, b"ok")
+
+            # Freed while sys.lazy_modules is being cleared.
+            sys.lazy_modules.add(Canary())
+        """)
+        self.assertEqual(assert_python_ok("-c", code).out, b"ok")
 
 
 if __name__ == '__main__':
