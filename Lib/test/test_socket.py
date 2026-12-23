@@ -6908,6 +6908,11 @@ class TestSocketSharing(SocketTCPTest):
         self.assertRaises(ValueError, socket.fromshare, data[:-1])
         self.assertRaises(ValueError, socket.fromshare, data+b"foo")
 
+        # socket.share() creates a socket handle for the target process using
+        # WSADuplicateSocket(), which must be closed to prevent a handle leak.
+        shared = socket.fromshare(data)
+        shared.close()
+
     def compareSockets(self, org, other):
         # socket sharing is expected to work only for blocking socket
         # since the internal python timeout value isn't transferred.
