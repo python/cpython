@@ -726,6 +726,16 @@ class UnparseTestCase(ASTTestCase):
         src = 'match x:\n    ' + case + '\n        pass'
         self.check_src_roundtrip(src)
 
+    def test_optimized_complex_patterns(self):
+        for key in ("1+2j", "-5j", "0-5j", "-0j", "0-0j", "1+1e1000j"):
+            for pattern in (key, f"{{{key}: _}}"):
+                with self.subTest(pattern=pattern):
+                    src = f"match x:\n    case {pattern}:\n        pass"
+                    tree = ast.parse(src, optimize=1)
+                    new_tree = ast.parse(ast.unparse(tree), optimize=1)
+                    # assertASTEqual doesn't distinguish signed zeros.
+                    self.assertEqual(ast.dump(tree), ast.dump(new_tree))
+
 
 class CosmeticTestCase(ASTTestCase):
     """Test if there are cosmetic issues caused by unnecessary additions"""
