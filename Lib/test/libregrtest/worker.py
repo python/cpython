@@ -21,11 +21,14 @@ NEED_TTY = {
 
 
 def create_worker_process(runtests: WorkerRunTests, output_fd: int,
+                          config_path: StrPath | None,
                           tmp_dir: StrPath | None = None) -> subprocess.Popen[str]:
-    worker_json = runtests.as_json()
-
     cmd = runtests.create_python_cmd()
-    cmd.extend(['-m', 'test.libregrtest.worker', worker_json])
+    cmd.extend(['-m', 'test.libregrtest.worker'])
+    if config_path is None:
+        cmd.extend(['--json', runtests.as_json()])
+    else:
+        cmd.extend(['--config-file', config_path])
 
     env = dict(os.environ)
     if tmp_dir is not None:
@@ -126,10 +129,14 @@ def worker_process(worker_json: StrJSON) -> NoReturn:
 
 
 def main() -> NoReturn:
-    if len(sys.argv) != 2:
-        print("usage: python -m test.libregrtest.worker JSON")
-        sys.exit(1)
-    worker_json = sys.argv[1]
+    if len(sys.argv) == 3 and sys.argv[1] == '--json':
+        worker_json = sys.argv[2]
+    elif len(sys.argv) == 3 and sys.argv[1] == '--config-file':
+        with open(sys.argv[2], encoding='utf-8') as file:
+            worker_json = file.read()
+    else:
+        sys.exit("usage: python -m test.libregrtest.worker "
+                 "(--json JSON | --config-file PATH)")
 
     tmp_dir = get_temp_dir()
     # get_temp_dir() can be different in the worker and the parent process.
