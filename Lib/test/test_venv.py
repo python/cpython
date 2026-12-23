@@ -34,7 +34,8 @@ try:
 except ImportError:
     ctypes = None
 
-# Implementation name for lib directory (e.g., 'python' for CPython, 'pypy' for PyPy)
+# Name used for the lib directory in the sysconfig "venv" scheme.  This is not
+# sys.implementation.name, which is "cpython" rather than "python" on CPython.
 IMPL_NAME = sysconfig._get_implementation().lower()
 
 # Platforms that set sys._base_executable can create venvs from within
@@ -691,7 +692,7 @@ class BasicTest(BaseTest):
         os.makedirs(libdir)
         landmark = os.path.join(libdir, "os.py")
         abi_thread = "t" if sysconfig.get_config_var("Py_GIL_DISABLED") else ""
-        stdlib_zip = f"{IMPL_NAME}{sys.version_info.major}{sys.version_info.minor}{abi_thread}"
+        stdlib_zip = f"python{sys.version_info.major}{sys.version_info.minor}{abi_thread}"
         zip_landmark = os.path.join(non_installed_dir,
                                     platlibdir,
                                     stdlib_zip)
