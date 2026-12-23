@@ -512,7 +512,7 @@ STRINGLIB(utf8_encoder)(PyObject *unicode,
 #define SWAB(value)             ((((value) >> 8) & STRIPPED_MASK) | \
                                  (((value) & STRIPPED_MASK) << 8))
 
-Py_LOCAL_INLINE(Py_UCS4)
+Py_LOCAL(Py_UCS4)
 STRINGLIB(utf16_decode)(const unsigned char **inptr, const unsigned char *e,
                         STRINGLIB_CHAR *dest, Py_ssize_t *outpos,
                         int native_ordering)
@@ -754,7 +754,7 @@ STRINGLIB(utf16_encode)(const STRINGLIB_CHAR *in,
 #endif
 }
 
-Py_LOCAL(uint32_t)
+Py_LOCAL_INLINE(uint32_t)
 STRINGLIB(SWAB4)(STRINGLIB_CHAR ch)
 {
     uint32_t word = ch;
