@@ -1,3 +1,2 @@
-Fix the thread stack size check in ``configure`` when ``/bin/sh`` is dash.
-The check always reported the default size there, so a build on musl did not
-get the 1 MiB thread stack.
+Fix the ``configure`` thread stack size check on musl when run by a shell
+that does not support ``&>``, such as dash.
