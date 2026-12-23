@@ -1,0 +1,2 @@
+:c:macro:`Py_ARRAY_LENGTH` is now a constant expression according to
+the C standard, so it can be used to initialize static objects.

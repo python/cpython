@@ -441,9 +441,13 @@ launch(const wchar_t *executable, wchar_t *cmdline)
         return RC_CREATE_PROCESS;
     }
 
-    si.dwFlags = STARTF_USESTDHANDLES;
+    // Keep the show window state from our own STARTUPINFO.
+    si.dwFlags = STARTF_USESTDHANDLES | (si.dwFlags & STARTF_USESHOWWINDOW);
+    // If we have no console (for example, we were started with
+    // DETACHED_PROCESS), do not let the child allocate a new console.
     ok = CreateProcessW(executable, cmdline, NULL, NULL, TRUE,
-                        0, NULL, NULL, &si, &pi);
+                        GetConsoleCP() ? 0 : DETACHED_PROCESS,
+                        NULL, NULL, &si, &pi);
     if (!ok) {
         winerror(GetLastError(), L"Unable to create process using '%ls'", cmdline);
         return RC_CREATE_PROCESS;

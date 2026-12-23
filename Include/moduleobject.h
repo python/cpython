@@ -7,7 +7,11 @@
 extern "C" {
 #endif
 
+#if !defined(Py_LIMITED_API) || Py_LIMITED_API+0 < _Py_PACK_VERSION(3, 16)
 PyAPI_DATA(PyTypeObject) PyModule_Type;
+#else
+#define PyModule_Type (*(PyTypeObject*)Py_GetConstantBorrowed(Py_CONSTANT_Module_Type))
+#endif
 
 #define PyModule_Check(op) PyObject_TypeCheck((op), &PyModule_Type)
 #define PyModule_CheckExact(op) Py_IS_TYPE((op), &PyModule_Type)

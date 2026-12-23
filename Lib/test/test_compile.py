@@ -614,10 +614,10 @@ class TestSpecifics(unittest.TestCase):
         # make all instruction locations the same to create redundancies
         for node in ast.walk(tree):
             if hasattr(node,"lineno"):
-                 del node.lineno
-                 del node.end_lineno
-                 del node.col_offset
-                 del node.end_col_offset
+                del node.lineno
+                del node.end_lineno
+                del node.col_offset
+                del node.end_col_offset
 
         compile(ast.fix_missing_locations(tree), "<file>", "exec")
 
@@ -639,10 +639,35 @@ class TestSpecifics(unittest.TestCase):
         # make all instruction locations the same to create redundancies
         for node in ast.walk(tree):
             if hasattr(node,"lineno"):
-                 del node.lineno
-                 del node.end_lineno
-                 del node.col_offset
-                 del node.end_col_offset
+                del node.lineno
+                del node.end_lineno
+                del node.col_offset
+                del node.end_col_offset
+
+        compile(ast.fix_missing_locations(tree), "<file>", "exec")
+
+    def test_compile_fallthrough_to_unreachable_block_after_convert_pseudo_ops(self):
+        # See gh-162952
+        code=textwrap.dedent("""
+            while name_2:
+                break
+            else:
+                try:
+                    pass
+                finally:
+                    pass
+            lambda: 0
+            """)
+
+        tree = ast.parse(code)
+
+        # make all instruction locations the same to create redundancies
+        for node in ast.walk(tree):
+            if hasattr(node,"lineno"):
+                del node.lineno
+                del node.end_lineno
+                del node.col_offset
+                del node.end_col_offset
 
         compile(ast.fix_missing_locations(tree), "<file>", "exec")
 
@@ -1915,6 +1940,22 @@ class TestSpecifics(unittest.TestCase):
                 case []:
                     pass
             [[]]
+
+    def test_regression_gh_164130(self):
+        cases = (
+            "async def unique_name_0():\n"
+            "    (0 if unique_name_1 else {0 async for unique_name_2 in unique_name_3} or 0) and 0\n",
+
+            "async def unique_name_0():\n"
+            "    ([0] and {0 async for unique_name_1 in unique_name_2} or ()) and unique_name_3\n",
+
+            "async def unique_name_0():\n"
+            "    (0 if (lambda: 0) else {0 async for unique_name_2 in unique_name_3} and 0) or 0\n",
+        )
+
+        for index, source in enumerate(cases):
+            with self.subTest(case=index + 1):
+                compile(source, "<gh-164130>", "exec")
 
     def test_globals_dict_subclass(self):
         # gh-132386
