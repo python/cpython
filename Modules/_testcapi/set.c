@@ -19,6 +19,8 @@ set_get_table_size(PyObject *self_raw, PyObject *arg)
 }
 
 
+// Test PySetBuilder in _testcapi, instead of _testlimitedcapi, to get access
+// to set_get_table_size() and &PyTuple_GET_ITEM(tuple, 0).
 typedef struct {
     PyObject_HEAD
     PySetBuilder *builder;
