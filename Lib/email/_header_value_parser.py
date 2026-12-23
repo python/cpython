@@ -2914,12 +2914,18 @@ def _refold_with_ew(parse_tree, lines, maxlen, encoding, *, policy):
     wrap_as_ew_blocked = 0
     want_encoding = False  # This is set to True if we need to encode this part
     end_ew_not_allowed = Terminal('', 'wrap_as_ew_blocked')
+    end_ew_combine_not_allowed = Terminal('', 'end_ew_combine_not_allowed')
     parts = list(parse_tree)
     while parts:
         part = parts.pop(0)
         if part is end_ew_not_allowed:
             wrap_as_ew_blocked -= 1
             continue
+        if part is end_ew_combine_not_allowed:
+            last_ew = None
+            continue
+        if not hasattr(part, 'encode') and not part.ew_combine_allowed:
+            parts.insert(0, end_ew_combine_not_allowed)
         if part.token_type == 'mime-parameters':
             # Mime parameter folding (using RFC2231) is extra special.
             _fold_mime_parameters(part, lines, maxlen, encoding)

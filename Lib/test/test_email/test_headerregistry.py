@@ -2,6 +2,7 @@ import datetime
 import textwrap
 import unittest
 from email import errors
+from email import message_from_string
 from email import policy
 from email.message import Message
 from test.test_email import TestEmailBase, parameterize
@@ -1816,6 +1817,20 @@ class TestFolding(TestHeaderBase):
              "My address is very long because my name is long" <foo@bar.com>,
              "Only A. Friend" <no@yes.com>
              """))
+
+    def test_fold_address_list_with_encoded_display_names(self):
+        h = self.make_header('To',
+            'Daniel Nuñez <info@example.com>,'
+            'André García '
+            '<a.very.long.mailbox@customer-support.example.net>,'
+            'Elizabeth Anderson <sales@example.org>')
+        folded = h.fold(policy=policy.default)
+        refolded = message_from_string(folded, policy=policy.default)['To']
+        self.assertEqual(
+            [address.addr_spec for address in refolded.addresses],
+            ['info@example.com',
+             'a.very.long.mailbox@customer-support.example.net',
+             'sales@example.org'])
 
     def test_fold_date_header(self):
         h = self.make_header('Date', 'Sat, 2 Feb 2002 17:00:06 -0800')
