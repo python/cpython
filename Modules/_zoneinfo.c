@@ -2584,8 +2584,10 @@ clear_strong_cache(zoneinfo_state *state, const PyTypeObject *const type)
         return;
     }
 
-    strong_cache_free(state->ZONEINFO_STRONG_CACHE);
+    // Detach before freeing: Py_XDECREF may re-enter clear_strong_cache().
+    StrongCacheNode *root = state->ZONEINFO_STRONG_CACHE;
     state->ZONEINFO_STRONG_CACHE = NULL;
+    strong_cache_free(root);
 }
 
 static PyObject *
