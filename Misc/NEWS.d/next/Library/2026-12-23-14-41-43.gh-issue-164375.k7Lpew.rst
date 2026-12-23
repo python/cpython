@@ -1,0 +1,3 @@
+:func:`urllib.request.proxy_bypass` no longer bypasses the proxy for
+IPv6 addresses other than the loopback address on Windows when the proxy
+bypass list contains ``<local>``.
