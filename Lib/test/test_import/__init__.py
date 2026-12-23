@@ -1844,33 +1844,33 @@ class PycacheTests(unittest.TestCase):
         self.assertEqual(m.x, 2)
         unload(TESTFN)
 
+    @skip_if_dont_write_bytecode
     def test_recompute_pyc_same_second_same_size(self):
         # Even when the source file doesn't change timestamp (truncated
         # to seconds) and size, the difference between the source and
         # the bytecode timestamps is enough to trigger recomputation of
         # the pyc file.
         pyc_file = importlib.util.cache_from_source(self.source)
-        for i in range(10, 100):
-            try:
-                bytecode_mtime = os.stat(pyc_file).st_mtime
-            except FileNotFoundError:
-                # The pyc file has not yet be created.
-                bytecode_mtime = 0
-            delay = 1e-3
-            for j in range(10):
-                time.sleep(delay)
-                with open(self.source, 'w', encoding='utf-8') as fp:
-                    print(f"x = {i}", file=fp)
-                if os.stat(self.source).st_mtime > bytecode_mtime:
-                    break
-                delay *= 2
-
-            m = __import__(TESTFN)
-            self.assertEqual(m.x, i)
-            unload(TESTFN)
-            m = __import__(TESTFN)
-            self.assertEqual(m.x, i)
-            unload(TESTFN)
+        mtime = int(time.time())  # whole seconds
+        with open(self.source, 'w', encoding='utf-8') as fp:
+            print("x = 1", file=fp)
+        os.utime(self.source, (mtime, mtime))
+        m = __import__(TESTFN)
+        self.assertEqual(m.x, 1)
+        unload(TESTFN)
+        # Rewrite the source with the same size and make it newer than
+        # the bytecode within the same second.
+        with open(self.source, 'w', encoding='utf-8') as fp:
+            print("x = 2", file=fp)
+        os.utime(pyc_file, (mtime + 0.25, mtime + 0.25))
+        os.utime(self.source, (mtime + 0.5, mtime + 0.5))
+        source_mtime = os.stat(self.source).st_mtime
+        if (int(source_mtime) != mtime or
+                os.stat(pyc_file).st_mtime >= source_mtime):
+            self.skipTest('requires subsecond file timestamps')
+        m = __import__(TESTFN)
+        self.assertEqual(m.x, 2)
+        unload(TESTFN)
 
 
 class TestSymbolicallyLinkedPackage(unittest.TestCase):
