@@ -270,6 +270,17 @@ class RowFactoryTests(MemoryDatabaseMixin, unittest.TestCase):
             row = con.execute("select x from t").fetchone()
             self.assertRaisesRegex(TypeError, "unhashable", hash, row)
 
+    def test_sqlite_row_hash_reserved_value(self):
+        cur = self.con.execute("select 1 as a")
+
+        class Data(tuple):
+            def __hash__(self):
+                return ~hash(cur.description)
+
+        data = Data((1,))
+        self.assertEqual(hash(cur.description) ^ hash(data), -1)
+        hash(sqlite.Row(cur, data))  # Shouldn't crash.
+
     def test_sqlite_row_as_sequence(self):
         # Checks if the row object can act like a sequence.
         row = self.con.execute("select 1 as a, 2 as b").fetchone()
