@@ -883,6 +883,20 @@ class PyStringIOTest(MemoryTestMixin, MemorySeekTestMixin,
     UnsupportedOperation = pyio.UnsupportedOperation
     EOF = ""
 
+    def test_read_far_past_end(self):
+        # gh-148286: reading past the end used to compute a pointer outside
+        # the buffer.  read() returned the right result anyway, so only a
+        # UBSan build can detect the old bug here.
+        buf = self.buftype("1234567890")
+        for pos in (len(buf) + 1, sys.maxsize // 4 + 1, sys.maxsize):
+            with self.subTest(pos=pos):
+                memio = self.ioclass(buf)
+                self.assertEqual(memio.seek(pos), pos)
+                self.assertEqual(memio.read(), self.EOF)
+                self.assertEqual(memio.read(4), self.EOF)
+                self.assertEqual(memio.tell(), pos)
+                self.assertEqual(memio.getvalue(), buf)
+
     def test_lone_surrogates(self):
         # Issue #20424
         memio = self.ioclass('\ud800')
