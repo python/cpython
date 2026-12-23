@@ -257,26 +257,25 @@ _io_IncrementalNewlineDecoder___init___helper(PyObject *self, PyObject *const *a
     };
     #undef KWTUPLE
     PyObject *argsbuf[3];
-    PyObject * const *fastargs;
     Py_ssize_t noptargs = nargs + nkw - 2;
     PyObject *decoder;
     int translate;
     PyObject *errors = NULL;
 
-    fastargs = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
+    args = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
             /*minpos*/ 2, /*maxpos*/ 3, /*minkw*/ 0, /*varpos*/ 0, argsbuf);
-    if (!fastargs) {
+    if (!args) {
         goto exit;
     }
-    decoder = fastargs[0];
-    translate = PyObject_IsTrue(fastargs[1]);
+    decoder = args[0];
+    translate = PyObject_IsTrue(args[1]);
     if (translate < 0) {
         goto exit;
     }
     if (!noptargs) {
         goto skip_optional_pos;
     }
-    errors = fastargs[2];
+    errors = args[2];
 skip_optional_pos:
     return_value = _io_IncrementalNewlineDecoder___init___impl((nldecoder_object *)self, decoder, translate, errors);
 
@@ -1314,4 +1313,4 @@ _io_TextIOWrapper_buffer_get(PyObject *self, void *Py_UNUSED(context))
 
 #define _IO_TEXTIOWRAPPER_BUFFER_GETSETDEF {"buffer", (getter)_io_TextIOWrapper_buffer_get, (setter)NULL, NULL},
 
-/*[clinic end generated code: output=65e59d4741f3931e input=a9049054013a1b77]*/
+/*[clinic end generated code: output=446872d2b5cfc782 input=a9049054013a1b77]*/
