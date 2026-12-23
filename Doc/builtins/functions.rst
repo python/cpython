@@ -1700,6 +1700,10 @@ are always available.  They are listed here in alphabetical order.
    with an integral exponent, a float result is delivered. For example,
    ``pow(-9, 2.0)`` returns ``81.0``.
 
+   When *exp* is zero, the result is one.
+   For example, ``pow(0, 0)`` returns ``1``, ``pow(0.0, 0.0)`` returns ``1.0``,
+   and ``pow(0j, 0j)`` returns ``1+0j``.
+
    For :class:`int` operands *base* and *exp*, if *mod* is present, *mod* must
    also be of integer type and *mod* must be nonzero. If *mod* is present and
    *exp* is negative, *base* must be relatively prime to *mod*. In that case,

@@ -171,8 +171,8 @@ the :ref:`Number Protocol <number>` API or use native complex types, like
    Return the quotient of two complex numbers, using the C :c:type:`Py_complex`
    representation.
 
-   If *divisor* is zero, this function returns zero and sets
-   :c:data:`errno` to :c:macro:`!EDOM`.
+   If *divisor* is zero, set :c:data:`errno` to :c:macro:`!EDOM` and
+   return zero.
 
    .. deprecated:: 3.15
 
@@ -182,11 +182,11 @@ the :ref:`Number Protocol <number>` API or use native complex types, like
    Return the exponentiation of *num* by *exp*, using the C :c:type:`Py_complex`
    representation.
 
-   If *exp* is zero, this function returns ``{1.0, 0.0}``; otherwise
-   if *num* is zero and *exp* is not a positive real number,
-   this function returns zero and sets :c:data:`errno` to :c:macro:`!EDOM`.
+   If *num* is zero and *exp* is not a nonnegative real number,
+   set :c:data:`errno` to :c:macro:`!EDOM` and return zero.
 
-   On overflow, this function sets :c:data:`errno` to :c:macro:`!ERANGE`.
+   On overflow, set :c:data:`errno` to :c:macro:`!ERANGE` and return
+   an infinity.
 
    .. deprecated:: 3.15
 
@@ -195,7 +195,7 @@ the :ref:`Number Protocol <number>` API or use native complex types, like
 
    Return the absolute value of the complex number *num*.
 
-   On overflow, this function sets :c:data:`errno` to :c:macro:`!ERANGE`.
+   On overflow, set :c:data:`errno` to :c:macro:`!ERANGE` and return infinity.
 
    .. deprecated:: 3.15
 
