@@ -1512,6 +1512,8 @@ class UserString(_collections_abc.Sequence):
         return self.__class__(self.data.casefold())
 
     def center(self, width, *args):
+        if len(args) == 1 and isinstance(args[0], UserString):
+            args = (args[0].data,)
         return self.__class__(self.data.center(width, *args))
 
     def count(self, sub, start=0, end=_sys.maxsize):
@@ -1537,6 +1539,9 @@ class UserString(_collections_abc.Sequence):
     def endswith(self, suffix, start=0, end=_sys.maxsize):
         if isinstance(suffix, UserString):
             suffix = suffix.data
+        elif isinstance(suffix, tuple):
+            suffix = tuple(x.data if isinstance(x, UserString) else x
+                           for x in tuple.__iter__(suffix))
         return self.data.endswith(suffix, start, end)
 
     def expandtabs(self, tabsize=8):
@@ -1595,9 +1600,13 @@ class UserString(_collections_abc.Sequence):
         return self.data.isupper()
 
     def join(self, seq):
-        return self.data.join(seq)
+        return self.data.join(
+            [item.data if isinstance(item, UserString) else item for item in seq]
+        )
 
     def ljust(self, width, *args):
+        if len(args) == 1 and isinstance(args[0], UserString):
+            args = (args[0].data,)
         return self.__class__(self.data.ljust(width, *args))
 
     def lower(self):
@@ -1633,6 +1642,8 @@ class UserString(_collections_abc.Sequence):
         return self.data.rindex(sub, start, end)
 
     def rjust(self, width, *args):
+        if len(args) == 1 and isinstance(args[0], UserString):
+            args = (args[0].data,)
         return self.__class__(self.data.rjust(width, *args))
 
     def rpartition(self, sep):
@@ -1661,6 +1672,9 @@ class UserString(_collections_abc.Sequence):
     def startswith(self, prefix, start=0, end=_sys.maxsize):
         if isinstance(prefix, UserString):
             prefix = prefix.data
+        elif isinstance(prefix, tuple):
+            prefix = tuple(x.data if isinstance(x, UserString) else x
+                           for x in tuple.__iter__(prefix))
         return self.data.startswith(prefix, start, end)
 
     def strip(self, chars=None):

@@ -1,3 +1,4 @@
-Allow :class:`collections.UserString` arguments in the ``split``, ``rsplit``,
-``partition``, ``rpartition``, ``strip``, ``lstrip`` and ``rstrip`` methods of
-:class:`collections.UserString`.
+Allow :class:`collections.UserString` arguments in the split, partition
+and strip methods of :class:`collections.UserString`, as fill characters
+in ``center``, ``ljust`` and ``rjust``, as items in ``join``, and in tuples
+passed to ``startswith`` and ``endswith``.

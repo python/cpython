@@ -164,6 +164,36 @@ class UserStringTest(
         self.assertTrue(s.endswith(str_class('hello'), -11, -6))
         self.assertTrue(s.endswith(str_class('hello'), start=0, end=5))
 
+    @support.subTests('str_class', (UserString, UserStringSubclass))
+    def test_fillchar_userstring(self, str_class):
+        s = UserString('abc')
+        fill = str_class('-')
+        self.assertEqual(s.center(5, fill), '-abc-')
+        self.assertEqual(s.ljust(5, fill), 'abc--')
+        self.assertEqual(s.rjust(5, fill), '--abc')
+        with self.assertRaises(TypeError):
+            s.center(5, str_class('ab'))
+
+    @support.subTests('str_class', (UserString, UserStringSubclass))
+    def test_join_userstring(self, str_class):
+        sep = UserString(',')
+        items = ['a', str_class('b'), 'c']
+        self.assertEqual(sep.join(items), 'a,b,c')
+        self.assertEqual(sep.join(iter(items)), 'a,b,c')
+        with self.assertRaises(TypeError):
+            sep.join([str_class('a'), 1])
+
+    @support.subTests('str_class', (UserString, UserStringSubclass))
+    def test_userstring_in_tuple(self, str_class):
+        s = UserString('hello world')
+        self.assertTrue(s.startswith(('hi', str_class('world')), 6))
+        self.assertTrue(s.endswith(('hi', str_class('hello')), 0, 5))
+        self.assertFalse(s.startswith((str_class('world'), 'hi')))
+        self.assertFalse(s.endswith((str_class('hello'), 'hi')))
+        self.assertTrue(s.startswith((str_class('hello'), 1)))
+        with self.assertRaises(TypeError):
+            s.endswith((str_class('hello'), 1))
+
     def test_rmod(self):
         class ustr2(UserString):
             pass
