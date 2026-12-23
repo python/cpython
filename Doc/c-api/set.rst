@@ -336,6 +336,3 @@ See also the :c:func:`PySet_New` and :c:func:`PyFrozenSet_New` functions.
    if an error is encountered.
 
    Similar to :c:func:`PySet_Contains`.
-
-   On success, return ``0``.
-   On error, set an exception and return ``-1``.
