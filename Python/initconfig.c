@@ -4792,7 +4792,7 @@ PyConfig_GetInt(const char *name, int *value)
 
 
 static int
-config_names_add(PyObject *names, const PyConfigSpec *spec)
+config_names_add(PySetBuilder *names, const PyConfigSpec *spec)
 {
     for (; spec->name != NULL; spec++) {
         if (spec->visibility == PyConfig_MEMBER_INIT_ONLY) {
@@ -4802,9 +4802,7 @@ config_names_add(PyObject *names, const PyConfigSpec *spec)
         if (name == NULL) {
             return -1;
         }
-        int res = PyList_Append(names, name);
-        Py_DECREF(name);
-        if (res < 0) {
+        if (PySetBuilder_AddSteal(names, name) < 0) {
             return -1;
         }
     }
@@ -4815,7 +4813,7 @@ config_names_add(PyObject *names, const PyConfigSpec *spec)
 PyObject*
 PyConfig_Names(void)
 {
-    PyObject *names = PyList_New(0);
+    PySetBuilder *names = PySetBuilder_CreateFrozen(0);
     if (names == NULL) {
         goto error;
     }
@@ -4827,12 +4825,10 @@ PyConfig_Names(void)
         goto error;
     }
 
-    PyObject *frozen = PyFrozenSet_New(names);
-    Py_DECREF(names);
-    return frozen;
+    return PySetBuilder_Finish(names);
 
 error:
-    Py_XDECREF(names);
+    PySetBuilder_Discard(names);
     return NULL;
 }
 

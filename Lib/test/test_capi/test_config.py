@@ -238,6 +238,7 @@ class CAPITests(unittest.TestCase):
             config_getint('platlibdir')
 
     def test_get_config_names(self):
+        # Test PyConfig_Names()
         names = _testcapi.config_names()
         self.assertIsInstance(names, frozenset)
         for name in names:

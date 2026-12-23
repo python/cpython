@@ -296,6 +296,11 @@ created list.
    Same as :c:func:`PyListBuilder_Append`, except this function
    :term:`steals <steal>` the reference to *item*.
 
+   The caller must hold a strong reference to *item*.
+   Both on success and on error, this reference is transferred to the builder;
+   the caller must not use it after the call.
+   (To clarify: on error, the reference is "lost".)
+
 .. c:function:: int PyListBuilder_Extend(PyListBuilder *builder, PyObject *iterable)
 
    Extend the list builder with the contents of *iterable*.

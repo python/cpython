@@ -3003,30 +3003,29 @@ _PyCode_ConstantKey(PyObject *op)
         Py_ssize_t pos = 0;
         PyObject *item;
         Py_hash_t hash;
-        Py_ssize_t i, len;
-        PyObject *tuple, *set;
+        PySetBuilder *builder;
 
-        len = PySet_GET_SIZE(op);
-        tuple = PyTuple_New(len);
-        if (tuple == NULL)
+        builder = PySetBuilder_CreateFrozen(PySet_GET_SIZE(op));
+        if (builder == NULL) {
             return NULL;
+        }
 
-        i = 0;
         while (_PySet_NextEntry(op, &pos, &item, &hash)) {
             PyObject *item_key;
 
             item_key = _PyCode_ConstantKey(item);
             if (item_key == NULL) {
-                Py_DECREF(tuple);
+                PySetBuilder_Discard(builder);
                 return NULL;
             }
 
-            assert(i < len);
-            PyTuple_SET_ITEM(tuple, i, item_key);
-            i++;
+            if (PySetBuilder_AddSteal(builder, item_key) < 0) {
+                PySetBuilder_Discard(builder);
+                return NULL;
+            }
         }
-        set = PyFrozenSet_New(tuple);
-        Py_DECREF(tuple);
+
+        PyObject *set = PySetBuilder_Finish(builder);
         if (set == NULL)
             return NULL;
 

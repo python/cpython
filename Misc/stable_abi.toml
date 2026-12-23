@@ -3411,3 +3411,26 @@
     added = "3.16"
 [const.Py_CONSTANT_FrozenDict_Type]
     added = "3.16"
+[struct.PySetBuilder]
+    added = '3.16'
+    struct_abi_kind = 'opaque'
+[function.PySetBuilder_Create]
+    added = '3.16'
+[function.PySetBuilder_CreateFrozen]
+    added = '3.16'
+[function.PySetBuilder_Finish]
+    added = '3.16'
+[function.PySetBuilder_Discard]
+    added = '3.16'
+[function.PySetBuilder_Add]
+    added = '3.16'
+[function.PySetBuilder_AddSteal]
+    added = '3.16'
+[function.PySetBuilder_Update]
+    added = '3.16'
+[function.PySetBuilder_UpdateArray]
+    added = '3.16'
+[function.PySetBuilder_UpdateArraySteal]
+    added = '3.16'
+[function.PySetBuilder_Contains]
+    added = '3.16'
