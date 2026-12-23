@@ -3418,6 +3418,13 @@ class TestSingleDispatch(unittest.TestCase):
         msg = 't requires at least 1 positional argument'
         with self.assertRaisesRegex(TypeError, msg):
             A().t(a=1)
+        msg = 't requires at least 2 positional arguments'
+        with self.assertRaisesRegex(TypeError, msg):
+            A.t(A())
+        with self.assertRaisesRegex(TypeError, msg):
+            A.t()
+        with self.assertRaisesRegex(TypeError, msg):
+            A.t(A(), a=1)
 
     def test_positional_only_argument(self):
         @functools.singledispatch
