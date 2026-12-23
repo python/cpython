@@ -58,6 +58,9 @@ class AuditTest(unittest.TestCase):
     def test_block_add_hook_baseexception(self):
         self.do_test("test_block_add_hook_baseexception")
 
+    def test_block_add_hook_valueerror(self):
+        self.do_test("test_block_add_hook_valueerror")
+
     def test_marshal(self):
         import_helper.import_module("marshal")
 
@@ -316,6 +319,22 @@ class AuditTest(unittest.TestCase):
 
         self.assertEqual(actual, expected)
 
+    def test_winapi_createprocess(self):
+        winapi = import_helper.import_module("_winapi")
+
+        command_line = "python -c pass"
+        returncode, events, stderr = self.run_python("test_winapi_createprocess", command_line)
+        if returncode:
+            self.fail(stderr)
+
+        if support.verbose:
+            print(*events, sep='\n')
+        actual = [(ev[0], ev[2]) for ev in events]
+        expected = [("_winapi.CreateProcess",
+                     f"({sys.executable!r}, {command_line!r}, None)")]
+
+        self.assertEqual(actual, expected)
+
     def test_assert_unicode(self):
         # See gh-126018
         returncode, _, stderr = self.run_python("test_assert_unicode")
@@ -330,6 +349,15 @@ class AuditTest(unittest.TestCase):
         self.assertTrue(any(["cpython.remote_debugger_script" in event for event in events]))
         if returncode:
             self.fail(stderr)
+
+    def test_import_module(self):
+        self.do_test("test_import_module")
+
+    def test_builtin__import__(self):
+        self.do_test("test_builtin__import__")
+
+    def test_import_statement(self):
+        self.do_test("test_import_statement")
 
 if __name__ == "__main__":
     unittest.main()

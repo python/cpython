@@ -12,16 +12,19 @@ import io
 import itertools
 import logging
 import os
+import random
 import re
 import sys
 import sysconfig
 import tempfile
 import threading
 import unittest
+from functools import partial
+from operator import attrgetter
 from test import support
 from test.support import _4G, bigmemtest
 from test.support import hashlib_helper
-from test.support.import_helper import import_fresh_module
+from test.support.import_helper import ensure_lazy_imports, import_fresh_module
 from test.support import requires_resource
 from test.support import threading_helper
 from http.client import HTTPException
@@ -40,27 +43,51 @@ else:
 openssl_hashlib = import_fresh_module('hashlib', fresh=['_hashlib'])
 
 try:
-    from _hashlib import HASH, HASHXOF, openssl_md_meth_names, get_fips_mode
+    import _hashlib
 except ImportError:
-    HASH = None
-    HASHXOF = None
-    openssl_md_meth_names = frozenset()
-
+    _hashlib = None
+# The extension module may exist but only define some of these. gh-141907
+HASH = getattr(_hashlib, 'HASH', None)
+HASHXOF = getattr(_hashlib, 'HASHXOF', None)
+openssl_md_meth_names = getattr(_hashlib, 'openssl_md_meth_names', frozenset())
+get_fips_mode = getattr(_hashlib, 'get_fips_mode', None)
+if not get_fips_mode:
     def get_fips_mode():
         return 0
+
+
+try:
+    import _md5
+except ImportError:
+    _md5 = None
+requires_md5 = unittest.skipUnless(_md5, 'requires _md5')
+
 
 try:
     import _blake2
 except ImportError:
     _blake2 = None
-
 requires_blake2 = unittest.skipUnless(_blake2, 'requires _blake2')
+
+
+try:
+    import _sha1
+except ImportError:
+    _sha1 = None
+requires_sha1 = unittest.skipUnless(_sha1, 'requires _sha1')
+
+
+try:
+    import _sha2
+except ImportError:
+    _sha2 = None
+requires_sha2 = unittest.skipUnless(_sha2, 'requires _sha2')
+
 
 try:
     import _sha3
 except ImportError:
     _sha3 = None
-
 requires_sha3 = unittest.skipUnless(_sha3, 'requires _sha3')
 
 
@@ -99,6 +126,30 @@ DEPRECATED_STRING_PARAMETER = re.escape(
 )
 
 
+def make_hash_objects(*digestmods, buf=b"", **kwargs):
+    objects = []
+    for digestmod in digestmods:
+        try:
+            if callable(digestmod):
+                obj = digestmod(buf)
+            else:
+                obj = hashlib.new(digestmod, buf, **kwargs)
+        except ValueError:
+            continue
+        objects.append((digestmod, obj))
+    return objects
+
+
+class BytesIOProxy:
+    """A file-like object with the io.BytesIO interface, not an io.BytesIO."""
+
+    def __init__(self, data):
+        self._buffer = io.BytesIO(data)
+
+    def __getattr__(self, name):
+        return getattr(self._buffer, name)
+
+
 class HashLibTestCase(unittest.TestCase):
     supported_hash_names = ( 'md5', 'MD5', 'sha1', 'SHA1',
                              'sha224', 'SHA224', 'sha256', 'SHA256',
@@ -131,8 +182,11 @@ class HashLibTestCase(unittest.TestCase):
             algorithms.add(algorithm.lower())
 
         _blake2 = self._conditional_import_module('_blake2')
+        blake2_hashes = {'blake2b', 'blake2s'}
         if _blake2:
-            algorithms.update({'blake2b', 'blake2s'})
+            algorithms.update(blake2_hashes)
+        else:
+            algorithms.difference_update(blake2_hashes)
 
         self.constructors_to_test = {}
         for algorithm in algorithms:
@@ -229,7 +283,12 @@ class HashLibTestCase(unittest.TestCase):
         # all available algorithms must be loadable, bpo-47101
         self.assertNotIn("undefined", hashlib.algorithms_available)
         for name in hashlib.algorithms_available:
-            digest = hashlib.new(name, usedforsecurity=False)
+            with self.subTest(name):
+                try:
+                    _ = hashlib.new(name, usedforsecurity=False)
+                except ValueError as exc:
+                    self.skip_if_blake2_not_builtin(name, exc)
+                    raise
 
     def test_usedforsecurity_true(self):
         hashlib.new("sha256", usedforsecurity=True)
@@ -501,6 +560,7 @@ class HashLibTestCase(unittest.TestCase):
         self.assertEqual(h.hexdigest(), "e2d4535e3b613135c14f2fe4e026d7ad8d569db44901740beffa30d430acb038")
 
     @requires_resource('cpu')
+    @requires_blake2
     def test_blake2_update_over_4gb(self):
         # blake2s or blake2b doesn't matter based on how our C code is structured, this tests the
         # common loop macro logic.
@@ -512,7 +572,8 @@ class HashLibTestCase(unittest.TestCase):
         self.assertEqual(h.hexdigest(), "8a268e83dd30528bc0907fa2008c91de8f090a0b6e0e60a5ff0d999d8485526f")
 
     def check(self, name, data, hexdigest, shake=False, **kwargs):
-        length = len(hexdigest)//2
+        n = len(data)
+        length = len(hexdigest) // 2
         hexdigest = hexdigest.lower()
         constructors = self.constructors_to_test[name]
         # 2 is for hashlib.name(...) and hashlib.new(name, ...)
@@ -521,47 +582,48 @@ class HashLibTestCase(unittest.TestCase):
             m = hash_object_constructor(data, **kwargs)
             computed = m.hexdigest() if not shake else m.hexdigest(length)
             self.assertEqual(
-                    computed, hexdigest,
-                    "Hash algorithm %s constructed using %s returned hexdigest"
-                    " %r for %d byte input data that should have hashed to %r."
-                    % (name, hash_object_constructor,
-                       computed, len(data), hexdigest))
+                computed, hexdigest,
+                "Hash algorithm %s constructed using %s returned hexdigest"
+                " %r for %d byte input data that should have hashed to %r."
+                % (name, hash_object_constructor, computed, n, hexdigest)
+            )
             computed = m.digest() if not shake else m.digest(length)
             digest = bytes.fromhex(hexdigest)
             self.assertEqual(computed, digest)
             if not shake:
                 self.assertEqual(len(digest), m.digest_size)
 
+        def generate_sub_hexdigest(pos=-1):
+            if pos < 0:
+                pos = 0 if n == 0 else random.randrange(0, n)
+                pos += 1  # ensure pos is at least 1 (allowed to be out of range)
+            buf = data[pos:]
+            objects = make_hash_objects(name, *constructors, buf=buf, **kwargs)
+            hexdigests = {obj.hexdigest() for _, obj in objects}
+            self.assertEqual(len(hexdigests), 1, f"bad digests: {objects}")
+            return pos, hexdigests.pop()
+
         if not shake and kwargs.get("key") is None:
             # skip shake and blake2 extended parameter tests
             self.check_file_digest(name, data, hexdigest)
+            for pos in sorted({-1, 1, n - 1, n, n + 1}):
+                with self.subTest(pos=pos):
+                    pos, hexdigest2 = generate_sub_hexdigest(pos=pos)
+                    self.check_file_digest(name, data, hexdigest2, pos)
 
-    def check_file_digest(self, name, data, hexdigest):
+    def check_file_digest(self, name, data, hexdigest, pos=0):
         hexdigest = hexdigest.lower()
-        digests = []
-        for digest in [name, *self.constructors_to_test[name]]:
-            try:
-                if callable(digest):
-                    digest(b"")
-                else:
-                    hashlib.new(digest)
-            except ValueError:
-                # skip, algorithm is blocked by security policy.
-                continue
-            digests.append(digest)
-
+        digests = make_hash_objects(name, *self.constructors_to_test[name])
         with tempfile.TemporaryFile() as f:
             f.write(data)
+            buf = io.BytesIO(data)
+            buf_like = BytesIOProxy(data)
 
-            for digest in digests:
-                buf = io.BytesIO(data)
-                buf.seek(0)
-                self.assertEqual(
-                    hashlib.file_digest(buf, digest).hexdigest(), hexdigest
-                )
-                f.seek(0)
-                digestobj = hashlib.file_digest(f, digest)
-                self.assertEqual(digestobj.hexdigest(), hexdigest)
+            for digest, _ in digests:
+                for fobj in [buf, buf_like, f]:
+                    fobj.seek(pos)
+                    digestobj = hashlib.file_digest(fobj, digest)
+                    self.assertEqual(digestobj.hexdigest(), hexdigest)
 
     def check_no_unicode(self, algorithm_name):
         # Unicode objects are not allowed as input.
@@ -631,9 +693,14 @@ class HashLibTestCase(unittest.TestCase):
         constructors = self.constructors_to_test[name]
         for hash_object_constructor in constructors:
             m = hash_object_constructor()
-            if HASH is not None and isinstance(m, HASH):
-                # _hashopenssl's variant does not have extra SHA3 attributes
-                continue
+            if name.startswith('shake_'):
+                if HASHXOF is not None and isinstance(m, HASHXOF):
+                    # _hashopenssl's variant does not have extra SHA3 attributes
+                    continue
+            else:
+                if HASH is not None and isinstance(m, HASH):
+                    # _hashopenssl's variant does not have extra SHA3 attributes
+                    continue
             self.assertEqual(capacity + rate, 1600)
             self.assertEqual(m._capacity_bits, capacity)
             self.assertEqual(m._rate_bits, rate)
@@ -674,12 +741,12 @@ class HashLibTestCase(unittest.TestCase):
         )
 
     @unittest.skipIf(sys.maxsize < _4G + 5, 'test cannot run on 32-bit systems')
-    @bigmemtest(size=_4G + 5, memuse=1, dry_run=False)
+    @bigmemtest(size=_4G + 5, memuse=2, dry_run=False)
     def test_case_md5_huge(self, size):
         self.check('md5', b'A'*size, 'c9af2dff37468ce5dfee8f2cfc0a9c6d')
 
     @unittest.skipIf(sys.maxsize < _4G - 1, 'test cannot run on 32-bit systems')
-    @bigmemtest(size=_4G - 1, memuse=1, dry_run=False)
+    @bigmemtest(size=_4G - 1, memuse=2, dry_run=False)
     def test_case_md5_uintmax(self, size):
         self.check('md5', b'A'*size, '28138d306ff1b8281f1a9067e1a1a2b3')
 
@@ -789,6 +856,12 @@ class HashLibTestCase(unittest.TestCase):
         self.check('sha512', b"a" * 1000000,
           "e718483d0ce769644e2e42c7bc15b4638e1f98b13b2044285632a803afa973eb"+
           "de0ff244877ea60a4cb0432ce577c31beb009c5c2c49aa2e4eadb217ad8cc09b")
+
+    def skip_if_blake2_not_builtin(self, name, skip_reason):
+        # blake2 builtins may be absent if python built with
+        # a subset of --with-builtin-hashlib-hashes or none.
+        if "blake2" in name and "blake2" not in builtin_hashes:
+            self.skipTest(skip_reason)
 
     def check_blake2(self, constructor, salt_size, person_size, key_size,
                      digest_size, max_offset):
@@ -1072,10 +1145,16 @@ class HashLibTestCase(unittest.TestCase):
     def test_threaded_hashing_fast(self):
         # Same as test_threaded_hashing_slow() but only tests some functions
         # since otherwise test_hashlib.py becomes too slow during development.
-        for name in ['md5', 'sha1', 'sha256', 'sha3_256', 'blake2s']:
+        algos = ['md5', 'sha1', 'sha256', 'sha3_256', 'blake2s']
+        for name in algos:
             if constructor := getattr(hashlib, name, None):
                 with self.subTest(name):
-                    self.do_test_threaded_hashing(constructor, is_shake=False)
+                    try:
+                        self.do_test_threaded_hashing(constructor, is_shake=False)
+                    except ValueError as exc:
+                        self.skip_if_blake2_not_builtin(name, exc)
+                        raise
+
         if shake_128 := getattr(hashlib, 'shake_128', None):
             self.do_test_threaded_hashing(shake_128, is_shake=True)
 
@@ -1156,7 +1235,8 @@ class HashLibTestCase(unittest.TestCase):
     def test_hash_disallow_instantiation(self):
         # internal types like _hashlib.HASH are not constructable
         support.check_disallow_instantiation(self, HASH)
-        support.check_disallow_instantiation(self, HASHXOF)
+        if HASHXOF is not None:
+            support.check_disallow_instantiation(self, HASHXOF)
 
     def test_readonly_types(self):
         for algorithm, constructors in self.constructors_to_test.items():
@@ -1183,6 +1263,11 @@ class KDFTests(unittest.TestCase):
         (b'passwordPASSWORDpassword', b'saltSALTsaltSALTsaltSALTsaltSALTsalt',
          4096, -1),
         (b'pass\0word', b'sa\0lt', 4096, 16),
+        # more vectors that don't trip on self.fips_incompatible(...)
+        (b'password', b'salt'*4, 1024, None),
+        (b'password', b'salt'*4, 2048, None),
+        (b'password', b'salt'*4, 4096, None),
+        (b'pass\0word', b'sa\0lt'*4, 4096, 16),
     ]
 
     pbkdf2_results = {
@@ -1194,7 +1279,14 @@ class KDFTests(unittest.TestCase):
             #(bytes.fromhex('eefe3d61cd4da4e4e9945b3d6ba2158c2634e984'), None),
             (bytes.fromhex('3d2eec4fe41c849b80c8d83662c0e44a8b291a964c'
                            'f2f07038'), 25),
-            (bytes.fromhex('56fa6aa75548099dcc37d7f03425e0c3'), None),],
+            (bytes.fromhex('56fa6aa75548099dcc37d7f03425e0c3'), None),
+            # more test vectors (not from RFC 6070)
+            (bytes.fromhex('1a39e29b04aa0488865b1e80fb125a8063e30b92'), None),
+            (bytes.fromhex('f19c46e6f912bc53a7b315ad4d3b717abe708c07'), None),
+            (bytes.fromhex('b7845a91aea7946bc875fcd9d19fd515381ddf94'), None),
+            (bytes.fromhex('bcc0d390b6671f99995e4c64223fa7c1fe12122460'
+                           '94abe408'), 25),
+        ],
         "sha256": [
             (bytes.fromhex('120fb6cffcf8b32c43e7225256c4f837'
                            'a86548c92ccc35480805987cb70be17b'), None),
@@ -1206,7 +1298,16 @@ class KDFTests(unittest.TestCase):
             #               'f7f179e89b3b0bcb17ad10e3ac6eba46'), None),
             (bytes.fromhex('348c89dbcbd32b2f32d814b8116e84cf2b17'
                            '347ebc1800181c4e2a1fb8dd53e1c635518c7dac47e9'), 40),
-            (bytes.fromhex('89b69d0516f829893c696226650a8687'), None),],
+            (bytes.fromhex('89b69d0516f829893c696226650a8687'), None),
+            (bytes.fromhex('72b62d16d04f2d4ce237e499167fa395'
+                           '07191d6f4579bac8952aa7c74d24ff49'), None),
+            (bytes.fromhex('bd9d964fc9a92bb860829d795063ea08'
+                           'a5deccc6f4bdf295c86f8ad834ce5479'), None),
+            (bytes.fromhex('16e35b12b41f465ca64d069578d75005'
+                           '9775ccad5df3ad53d6b204acb122d1ee'), None),
+            (bytes.fromhex('b6d737069a6b4aeed21574c73e38b342fa0f'
+                           '4449112470e1e80f075611d8d0ef6a82669d662e15e2'), 40),
+        ],
         "sha512": [
             (bytes.fromhex('867f70cf1ade02cff3752599a3a53dc4af34c7a669815ae5'
                            'd513554e1c8cf252c02d470a285a0501bad999bfe943c08f'
@@ -1220,7 +1321,20 @@ class KDFTests(unittest.TestCase):
             (bytes.fromhex('8c0511f4c6e597c6ac6315d8f0362e225f3c501495ba23b8'
                            '68c005174dc4ee71115b59f9e60cd9532fa33e0f75aefe30'
                            '225c583a186cd82bd4daea9724a3d3b8'), 64),
-            (bytes.fromhex('9d9e9c4cd21fe4be24d5b8244c759665'), None),],
+            (bytes.fromhex('9d9e9c4cd21fe4be24d5b8244c759665'), None),
+            (bytes.fromhex('38284e5354120cfe567a1f6d2fbed512a613b3db36ba695e'
+                           'cf876a9d178ef55462986f2df5eb71f1b90ae9fbc4211b29'
+                           '6405f882b910062d854d28953f90bde6'), None),
+            (bytes.fromhex('e41733921704084e8d31f823846c6d98ad3597a5035ce141'
+                           'f51963c08630a33cc2a1e263ed7a33b1e63e83adaf3ad912'
+                           '6c0f5b5496cfb2d29e7cd35ef9aa39c5'), None),
+            (bytes.fromhex('7dc69993c22ab444a13574b9d71b2cafc54e68914d9ddfd0'
+                           '0ed5c23545b854d5e0e68b7f5614eef5df9087573bab8360'
+                           'b20267791ed7a77669005fd94b5731e2'), None),
+            (bytes.fromhex('a7555be88503f21c2314259add27d302db6bb03b6ea52b36'
+                           '777f1af2e91f802c72b2b02b76745d7e0c3239e84cc8451c'
+                           '5188d526a56c740f5f0f7c85c44717e7'), 64),
+        ],
     }
 
     def _test_pbkdf2_hmac(self, pbkdf2, supported):
@@ -1229,21 +1343,23 @@ class KDFTests(unittest.TestCase):
                 continue
             for i, vector in enumerate(self.pbkdf2_test_vectors):
                 password, salt, rounds, dklen = vector
+                if self.fips_incompatible(password, salt, rounds):
+                    continue
                 expected, overwrite_dklen = results[i]
                 if overwrite_dklen:
                     dklen = overwrite_dklen
                 out = pbkdf2(digest_name, password, salt, rounds, dklen)
-                self.assertEqual(out, expected,
+                self.assertEqual(out.hex(), expected.hex(),
                                  (digest_name, password, salt, rounds, dklen))
                 out = pbkdf2(digest_name, memoryview(password),
                              memoryview(salt), rounds, dklen)
-                self.assertEqual(out, expected)
+                self.assertEqual(out.hex(), expected.hex())
                 out = pbkdf2(digest_name, bytearray(password),
                              bytearray(salt), rounds, dklen)
-                self.assertEqual(out, expected)
+                self.assertEqual(out.hex(), expected.hex())
                 if dklen is None:
                     out = pbkdf2(digest_name, password, salt, rounds)
-                    self.assertEqual(out, expected,
+                    self.assertEqual(out.hex(), expected.hex(),
                                      (digest_name, password, salt, rounds))
 
         with self.assertRaisesRegex(ValueError, '.*unsupported.*'):
@@ -1268,9 +1384,22 @@ class KDFTests(unittest.TestCase):
             self.assertRaises(
                 ValueError, pbkdf2, 'sha1', b'pass', b'salt', 1, -1
             )
-            out = pbkdf2(hash_name='sha1', password=b'password', salt=b'salt',
-                iterations=1, dklen=None)
-            self.assertEqual(out, self.pbkdf2_results['sha1'][0][0])
+            # Pick a single FIPS compatible vector
+            index = 5
+            password, salt, rounds, dklen = self.pbkdf2_test_vectors[index]
+            self.assertFalse(self.fips_incompatible(password, salt, rounds))
+            out = pbkdf2(hash_name='sha1', password=password, salt=salt,
+                iterations=rounds, dklen=dklen)
+            expected = self.pbkdf2_results['sha1'][index][0]
+            self.assertEqual(out.hex(), expected.hex())
+
+    # FIPS (NIST SP 800-132) needs:
+    #  - password of at least 64 bits (8 bytes)
+    #  - salt of at least 128 bits (16 bytes)
+    #  - rounds of least 1000
+    def fips_incompatible(self, password, salt, rounds):
+        return (get_fips_mode()
+                and (len(password) < 8 or len(salt) < 16 or rounds < 1000))
 
     @unittest.skipIf(openssl_hashlib is None, "requires OpenSSL bindings")
     def test_pbkdf2_hmac_c(self):
@@ -1386,6 +1515,83 @@ class TestScrypt(unittest.TestCase):
         self.assertRaises(ValueError, scrypt, dklen=0)
         MAX_DKLEN = ((1 << 32) - 1) * 32  # see RFC 7914
         self.assertRaises(numeric_exc_types, scrypt, dklen=MAX_DKLEN + 1)
+
+
+@threading_helper.requires_working_threading()
+class TestTSAN(unittest.TestCase):
+
+    @threading_helper.reap_threads
+    def check_attribute(self, write, read, expected, nthreads=8):
+        ready = threading.Event()
+        barrier = threading.Barrier(nthreads)
+
+        def writer():
+            barrier.wait()
+            while not ready.is_set():
+                write()
+
+        def reader():
+            barrier.wait()
+            while not ready.is_set():
+                self.assertEqual(read(), expected)
+
+        targets = [writer if i % 2 else reader for i in range(nthreads)]
+        workers = [threading.Thread(target=target) for target in targets]
+        with threading_helper.start_threads(workers, unlock=ready.set):
+            pass
+
+    def check_HACL_attribute(self, module, version, attrname):
+        blob = b"A" * 65536
+        obj = getattr(module, version)()
+        update = partial(obj.update, blob)
+        read = attrgetter(attrname)
+        self.check_attribute(update, partial(read, obj), read(obj))
+
+    @requires_md5
+    @support.subTests("attrname", ["block_size", "digest_size"])
+    def test_HACL_md5_attributes(self, attrname):
+        self.check_HACL_attribute(_md5, "md5", attrname)
+
+    @requires_sha1
+    @support.subTests("attrname", ["block_size", "digest_size"])
+    def test_HACL_sha1_attributes(self, attrname):
+        self.check_HACL_attribute(_sha1, "sha1", attrname)
+
+    @requires_sha2
+    @support.subTests("size", [224, 256, 384, 512])
+    @support.subTests("attrname", ["block_size", "digest_size"])
+    def test_HACL_sha2_attributes(self, size, attrname):
+        self.check_HACL_attribute(_sha2, f"sha{size}", attrname)
+
+    @requires_sha3
+    @support.subTests("size", [224, 256, 384, 512])
+    @support.subTests(
+        "attrname",
+        ["block_size", "digest_size", "_capacity_bits", "_rate_bits"],
+    )
+    def test_HACL_sha3_attributes(self, size, attrname):
+        self.check_HACL_attribute(_sha3, f"sha3_{size}", attrname)
+
+    @requires_sha3
+    @support.subTests("size", [128, 256])
+    @support.subTests(
+        "attrname",
+        ["block_size", "digest_size", "_capacity_bits", "_rate_bits"],
+    )
+    def test_HACL_shake_attributes(self, size, attrname):
+        self.check_HACL_attribute(_sha3, f"shake_{size}", attrname)
+
+    @requires_blake2
+    @support.subTests("version", ["blake2s", "blake2b"])
+    @support.subTests("attrname", ["block_size", "digest_size"])
+    def test_HACL_blake2_attributes(self, version, attrname):
+        self.check_HACL_attribute(_blake2, version, attrname)
+
+
+@support.cpython_only
+class LazyImportTest(unittest.TestCase):
+    def test_lazy_import(self):
+        ensure_lazy_imports("hashlib", {"io"})
 
 
 if __name__ == "__main__":

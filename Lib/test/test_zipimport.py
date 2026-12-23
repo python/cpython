@@ -9,6 +9,7 @@ import struct
 import time
 import unittest
 import unittest.mock
+import warnings
 
 from test import support
 from test.support import import_helper
@@ -60,7 +61,6 @@ TEMP_DIR = os.path.abspath("junk95142")
 TEMP_ZIP = os.path.abspath("junk95142.zip")
 TEST_DATA_DIR = os.path.join(os.path.dirname(__file__), "zipimport_data")
 
-pyc_file = importlib.util.cache_from_source(TESTMOD + '.py')
 pyc_ext = '.pyc'
 
 
@@ -230,6 +230,119 @@ class UncompressedZipImportTestCase(ImportHooksBaseTestCase):
         files = {TESTMOD + ".py": test_src}
         self.doTest(".py", files, TESTMOD)
 
+    def test_syntax_warning(self):
+        files = {TESTMOD + ".py": "x = 1 is 1\n"}
+        self.makeZip(files)
+        zi = zipimport.zipimporter(TEMP_ZIP)
+
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always", SyntaxWarning)
+            spec = zi.find_spec(TESTMOD)
+            self.assertIsNotNone(spec)
+            self.assertEqual(caught, [])
+
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+
+        self.assertEqual(len(caught), 1)
+        self.assertIsInstance(caught[0].message, SyntaxWarning)
+
+    def test_syntax_error_defers_to_exec(self):
+        files = {TESTMOD + ".py": "x =\n"}
+        self.makeZip(files)
+        zi = zipimport.zipimporter(TEMP_ZIP)
+        expected_path = os.path.join(TEMP_ZIP, TESTMOD + ".py")
+
+        spec = zi.find_spec(TESTMOD)
+        self.assertIsNotNone(spec)
+        self.assertEqual(spec.origin, expected_path)
+        self.assertEqual(zi.get_filename(TESTMOD), expected_path)
+
+        mod = importlib.util.module_from_spec(spec)
+        with self.assertRaises(SyntaxError):
+            spec.loader.exec_module(mod)
+
+    def test_get_filename_no_warnings(self):
+        files = {TESTMOD + ".py": "x = 1 is 1\n"}
+        self.makeZip(files)
+        zi = zipimport.zipimporter(TEMP_ZIP)
+
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always", SyntaxWarning)
+            zi.get_filename(TESTMOD)
+
+        self.assertEqual(caught, [])
+
+    def test_syntax_error_in_source_with_valid_pyc(self):
+        bad_src = "x =\n"
+        files = {TESTMOD + ".py": bad_src,
+                 TESTMOD + pyc_ext: make_pyc(test_co, NOW, len(bad_src))}
+        self.makeZip(files)
+        zi = zipimport.zipimporter(TEMP_ZIP)
+        expected_path = os.path.join(TEMP_ZIP, TESTMOD + pyc_ext)
+
+        spec = zi.find_spec(TESTMOD)
+        self.assertIsNotNone(spec)
+        self.assertEqual(spec.origin, expected_path)
+
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        self.assertEqual(mod.get_file(), expected_path)
+
+    def test_syntax_error_in_package_init_no_fallthrough(self):
+        packdir = TESTPACK + os.sep
+        files = {packdir + "__init__.py": "x =\n",
+                 TESTPACK + ".py": test_src}
+        self.makeZip(files)
+        zi = zipimport.zipimporter(TEMP_ZIP)
+        expected_path = os.path.join(TEMP_ZIP, TESTPACK, "__init__.py")
+
+        spec = zi.find_spec(TESTPACK)
+        self.assertIsNotNone(spec)
+        self.assertEqual(spec.origin, expected_path)
+
+        mod = importlib.util.module_from_spec(spec)
+        with self.assertRaises(SyntaxError):
+            spec.loader.exec_module(mod)
+
+    def test_corrupt_pyc_body_defers_to_exec(self):
+        # A valid header selects the .pyc; the body is only read on exec.
+        files = {TESTMOD + ".py": test_src,
+                 TESTMOD + pyc_ext: test_pyc[:16] + b'\xff\xff\xff'}
+        self.makeZip(files)
+        zi = zipimport.zipimporter(TEMP_ZIP)
+
+        spec = zi.find_spec(TESTMOD)
+        self.assertEqual(spec.origin,
+                         os.path.join(TEMP_ZIP, TESTMOD + pyc_ext))
+        mod = importlib.util.module_from_spec(spec)
+        with self.assertRaises(ValueError):
+            spec.loader.exec_module(mod)
+
+    def test_get_filename_reads_only_pyc_header(self):
+        # Guard against regressing to reading or decompressing the whole
+        # member; the exact byte count depends on the compression method,
+        # hence the loose bound.  The payload is compressible so that zstd
+        # needs several reads before producing any output.
+        big_src = f"x = {os.urandom(300_000).hex()!r}\n"
+        big_co = compile(big_src, "<big>", "exec")
+        big_pyc = make_pyc(big_co, NOW, 0)
+        self.makeZip({TESTMOD + pyc_ext: big_pyc})
+        zi = zipimport.zipimporter(TEMP_ZIP)
+        zi._get_files()
+
+        reads = []
+        class CountingReader(io.BufferedReader):
+            def read(self, size=-1):
+                data = super().read(size)
+                reads.append(len(data))
+                return data
+        with unittest.mock.patch.object(zipimport, '_io', wraps=zipimport._io) as m:
+            m.open_code.side_effect = lambda path: CountingReader(io.FileIO(path))
+            self.assertEqual(zi.get_filename(TESTMOD),
+                             os.path.join(TEMP_ZIP, TESTMOD + pyc_ext))
+        self.assertLess(sum(reads), len(big_pyc) // 2)
+
     def testPyc(self):
         files = {TESTMOD + pyc_ext: test_pyc}
         self.doTest(pyc_ext, files, TESTMOD)
@@ -291,6 +404,13 @@ class UncompressedZipImportTestCase(ImportHooksBaseTestCase):
         except zipimport.ZipImportError as exc:
             self.assertIsInstance(exc.__cause__, ImportError)
             self.assertIn("magic number", exc.__cause__.msg)
+
+    def test_empty_pyc(self):
+        self.makeZip({TESTMOD + pyc_ext: b""})
+        zi = zipimport.zipimporter(TEMP_ZIP)
+        with self.assertRaisesRegex(zipimport.ZipImportError,
+                                    "bad magic number"):
+            zi.get_filename(TESTMOD)
 
     def testBadMTime(self):
         badtime_pyc = bytearray(test_pyc)
@@ -1022,10 +1142,91 @@ class UncompressedZipImportTestCase(ImportHooksBaseTestCase):
 class DeflateCompressedZipImportTestCase(UncompressedZipImportTestCase):
     compression = ZIP_DEFLATED
 
+    def test_truncated_pyc_does_not_fall_back(self):
+        # Truncated compressed data is an error, not a short .pyc header
+        # that selects the .py instead.
+        import zipfile
+        import zlib
+
+        class TruncatingCompressor:
+            def compress(self, data):
+                return b""
+
+            def flush(self):
+                return b""
+
+        with unittest.mock.patch.object(
+            zipfile,
+            "_get_compressor",
+            return_value=TruncatingCompressor(),
+        ):
+            self.makeZip({TESTMOD + ".py": test_src,
+                          TESTMOD + pyc_ext: test_pyc})
+        zi = zipimport.zipimporter(TEMP_ZIP)
+        with self.assertRaises(zlib.error):
+            zi.find_spec(TESTMOD)
+
 
 @support.requires_zstd()
 class ZStdCompressedZipImportTestCase(UncompressedZipImportTestCase):
     compression = ZIP_ZSTANDARD
+
+    def test_concatenated_frames(self):
+        from compression import zstd
+        import zipfile
+
+        class ConcatenatedFrameCompressor:
+            def compress(self, data):
+                return b"".join(zstd.compress(bytes([byte])) for byte in data)
+
+            def flush(self):
+                return b""
+
+        with unittest.mock.patch.object(
+            zipfile,
+            "_get_compressor",
+            return_value=ConcatenatedFrameCompressor(),
+        ):
+            self.doTest(pyc_ext, {TESTMOD + ".py": test_src,
+                                  TESTMOD + pyc_ext: test_pyc}, TESTMOD)
+
+    def test_concatenated_frames_linear_input(self):
+        from compression import zstd
+
+        frame_count = 100
+        frame = zstd.compress(b"x")
+        compressed = frame * frame_count
+        input_sizes = []
+        decompressor_class = zipimport._get_zstd_decompressor_class()
+
+        class RecordingDecompressor:
+            def __init__(self):
+                self._decompressor = decompressor_class()
+
+            def __getattr__(self, name):
+                return getattr(self._decompressor, name)
+
+            def decompress(self, data, max_length=-1):
+                input_sizes.append(memoryview(data).nbytes)
+                return self._decompressor.decompress(data, max_length)
+
+        with unittest.mock.patch.object(
+            zipimport, "_zstd_decompressor_class", RecordingDecompressor
+        ):
+            self.assertEqual(
+                zipimport._zstd_decompress(compressed), b"x" * frame_count
+            )
+
+        self.assertEqual(sum(input_sizes), len(compressed))
+
+    def test_truncated_frame(self):
+        from compression import zstd
+
+        compressed = zstd.compress(b"x")
+        for data in (b"", compressed[:-1]):
+            with self.subTest(data=data):
+                with self.assertRaises(zipimport.ZipImportError):
+                    zipimport._zstd_decompress(data)
 
 
 class BadFileZipImportTestCase(unittest.TestCase):
@@ -1074,6 +1275,24 @@ class BadFileZipImportTestCase(unittest.TestCase):
         fp.write('a' * 22)
         fp.close()
         self.assertZipFailure(TESTMOD)
+
+    def testInvalidUTF8FileName(self):
+        # A UTF-8-flagged file name that is not valid UTF-8 raises ZipImportError.
+        UTF8_FLAG = 0x800
+        name = b'\xff\xfe\xff'
+        cdh = b'PK\x01\x02' + struct.pack(
+            '<HHHHHHIIIHHHHHII',
+            20, 20, UTF8_FLAG, 0, 0, 0, 0, 50, 100,
+            len(name), 0, 0, 0, 0, 0, 0)
+        cdh += name
+        eocd = b'PK\x05\x06' + struct.pack(
+            '<HHHHIIH', 0, 0, 1, 1, len(cdh), 0, 0)
+        os_helper.unlink(TESTMOD)
+        with open(TESTMOD, 'wb') as fp:
+            fp.write(cdh + eocd)
+        with self.assertRaises(zipimport.ZipImportError) as cm:
+            zipimport.zipimporter(TESTMOD)
+        self.assertIsInstance(cm.exception.__cause__, UnicodeDecodeError)
 
     # XXX: disabled until this works on Big-endian machines
     def _testBogusZipFile(self):

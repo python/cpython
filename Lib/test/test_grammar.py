@@ -1,8 +1,6 @@
 # Python test set -- part 1, grammar.
 # This just tests whether the parser accepts them all.
 
-from test.support import check_syntax_error, skip_wasi_stack_overflow
-from test.support import import_helper
 import annotationlib
 import inspect
 import unittest
@@ -18,6 +16,12 @@ import test.typinganndata.ann_module as ann_module
 import typing
 from test.typinganndata import ann_module2
 import test
+from test.support import (
+    check_syntax_error,
+    import_helper,
+    skip_emscripten_stack_overflow,
+    skip_wasi_stack_overflow,
+)
 from test.support.numbers import (
     VALID_UNDERSCORE_LITERALS,
     INVALID_UNDERSCORE_LITERALS,
@@ -250,6 +254,7 @@ the \'lazy\' dog.\n\
             self.assertIn("was never closed", str(cm.exception))
 
     @skip_wasi_stack_overflow()
+    @skip_emscripten_stack_overflow()
     def test_max_level(self):
         # Macro defined in Parser/lexer/state.h
         MAXLEVEL = 200
@@ -2057,6 +2062,36 @@ class GrammarTests(unittest.TestCase):
             )}"
 
         self.assertEqual(test2(), "")
+
+    def test_none_coalescing_operator(self):
+        class A:
+            v1 = "Hello"
+            v2 = None
+
+        a = A()
+        b = "World"
+        c = None
+
+        self.assertEqual(b ?? 2, "World")
+        self.assertEqual(c ?? 2, 2)
+        self.assertEqual(a.v1 ?? 2, "Hello")
+        self.assertEqual(c ?? 0 or None ?? 2 ?? 3, 2)
+        self.assertEqual(True if 0 ?? True else False, False)
+        self.assertEqual(True if c ?? True else False, True)
+        self.assertEqual(
+            [v for v, cond in zip(range(3), (True, False, None)) if (cond ?? True)],
+            [0, 2])
+        self.assertEqual(
+            [v for v, cond in zip(range(3), (True, False, None)) if (cond ?? False)],
+            [0])
+        with self.assertRaises(TypeError):
+            # Exponentiation binds tighter than ??
+            c ?? 2 ** c ?? 3
+
+        if (a.v1 ?? 2) == None:
+            self.fail("test should be false")
+        else:
+            self.assertTrue(True)
 
 
 if __name__ == '__main__':

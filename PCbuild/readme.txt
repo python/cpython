@@ -6,7 +6,7 @@ Quick Start Guide
 1a. Optionally install Python 3.10 or later.  If not installed,
     get_externals.bat (via build.bat) will download and use Python via
     NuGet.
-2.  Run "build.bat" to build Python in 32-bit Release configuration.
+2.  Run "build.bat" to build Python in 64-bit Release configuration.
 3.  (Optional, but recommended) Run the test suite with "rt.bat -q".
 
 
@@ -23,7 +23,7 @@ external dependencies. To build, simply run the "build.bat" script without
 any arguments. After this succeeds, you can open the "pcbuild.sln"
 solution in Visual Studio to continue development.
 
-To build an installer package, refer to the README in the Tools/msi folder.
+To build an installer package, refer to PC/layout.
 
 The solution currently supports two platforms.  The Win32 platform is
 used to build standard x86-compatible 32-bit binaries, output into the
@@ -50,6 +50,49 @@ PGInstrument, PGUpdate
 Release
     Used to build Python as it is meant to be used in production
     settings, though without PGO.
+
+
+Building Python for ARM64EC
+--------------------------
+
+ARM64EC is an optional build for Windows 11 on Arm that can load both
+ARM64EC extensions and x64 extensions running under Windows emulation.
+Install the MSVC ARM64/ARM64EC build tools and a Windows 11 SDK, then run
+from a Visual Studio Developer Command Prompt:
+
+    build.bat -p ARM64EC
+    rt.bat -p ARM64EC -q
+
+The interpreter and extensions are written to the arm64ec subdirectory.
+The usual Debug and free-threaded options select python_d.exe and the
+arm64ect subdirectory, respectively. The build uses the x64 prebuilt
+OpenSSL, libffi, and Tcl/Tk dependencies from get_externals.bat.
+Build these dependencies for x64 when rebuilding them from source.
+
+sysconfig.get_platform() returns "win-arm64ec". Native extension filenames
+use win_arm64ec, with matching win_amd64 filenames also accepted. Python
+version, debug, and free-threaded ABI requirements still apply.
+
+Package installers need to recognize this platform to select compatible
+x64 wheels automatically. This build option does not add that policy to
+pip or other packaging tools.
+
+Known limitations:
+
+* The tail-call interpreter is unavailable because MSVC does not support
+  the required __preserve_none calling convention on ARM64EC.
+* The experimental JIT generates x64 machine code, which runs under Windows
+  emulation. The LLVM toolchain used by the JIT does not yet support the
+  required ARM64EC preserve_none calling convention.
+* Classic ARM64 extensions (including win_arm64 wheels) use a different
+  ABI and cannot be loaded. 32-bit x86 extensions also cannot be loaded.
+  Rebuild these modules and their binary dependencies for ARM64EC or x64.
+
+Compatible x64 extensions can be loaded without recompilation and run under
+Windows emulation. Rebuild them for ARM64EC to execute their code natively.
+
+See https://learn.microsoft.com/windows/arm/arm64ec and
+https://learn.microsoft.com/windows/arm/arm64ec-abi for the platform and ABI.
 
 
 Building Python using Clang/LLVM
@@ -140,12 +183,6 @@ CPython in different ways:
 pythonw
     pythonw.exe, a variant of python.exe that doesn't open a Command
     Prompt window
-pylauncher
-    py.exe, the Python Launcher for Windows, see
-        https://docs.python.org/3/using/windows.html#launcher
-pywlauncher
-    pyw.exe, a variant of py.exe that doesn't open a Command Prompt
-    window
 _testembed
     _testembed.exe, a small program that embeds Python for testing
     purposes, used by test_capi.py
@@ -156,16 +193,19 @@ _freeze_module
     _freeze_module.exe, used to regenerate frozen modules in Python
     after changes have been made to the corresponding source files
     (e.g. Lib\importlib\_bootstrap.py).
-pyshellext
-    pyshellext.dll, the shell extension deployed with the launcher
 python3dll
     python3.dll, the PEP 384 Stable ABI dll
+    (not installed on free-threaded builds)
+python3tdll
+    python3t.dll, the PEP 803 free-threading Stable ABI dll
+    (built from the same source as python3.dll)
 xxlimited
     builds an example module that makes use of the PEP 384 Stable ABI,
     see Modules\xxlimited.c
 xxlimited_35
-    ditto for testing the Python 3.5 stable ABI, see
-    Modules\xxlimited_35.c
+xxlimited_3_13
+    ditto for testing older Limited API, see
+    Modules\xxlimited_*.c
 
 The following sub-projects are for individual modules of the standard
 library which are implemented in C; each one builds a DLL (renamed to
@@ -218,7 +258,7 @@ _lzma
         https://tukaani.org/xz/
 
 _ssl
-    Python wrapper for version 3.0.15 of the OpenSSL secure sockets
+    Python wrapper for version 3.5 of the OpenSSL secure sockets
     library, which is itself downloaded from our binaries repository at
     https://github.com/python/cpython-bin-deps and built by openssl.vcxproj.
 
@@ -237,12 +277,12 @@ _ssl
     again when building.
 
 _sqlite3
-    Wraps SQLite 3.50.4, which is itself built by sqlite3.vcxproj
+    Wraps SQLite 3.53.4, which is itself built by sqlite3.vcxproj
     Homepage:
         https://www.sqlite.org/
 
 _tkinter
-    Wraps version 8.6.15 of the Tk windowing system, which is downloaded
+    Wraps version 9.0.5 of the Tk windowing system, which is downloaded
     from our binaries repository at
     https://github.com/python/cpython-bin-deps.
 
@@ -263,24 +303,20 @@ _tkinter
     is able to load Tcl/Tk without having to change your PATH.
 
 _zstd
-    Python wrapper for version 1.5.7 of the zstd compression library
+    Python wrapper for version 1.6.0 of the zstd compression library
     Homepage:
         https://facebook.github.io/zstd/
 
 zlib-ng
     Compiles zlib-ng as a static library, which is later included by
     pythoncore.vcxproj. This was generated using CMake against zlib-ng
-    version 2.2.4, and should be minimally updated as needed to adapt
+    version 2.2.5, and should be minimally updated as needed to adapt
     to changes in their source layout. The zbuild.h, zconf.h and
     zconf-ng.h file in the PC directory were likewise generated and
     vendored.
 
     Sources for zlib-ng are imported unmodified into our source
     repository at https://github.com/python/cpython-source-deps.
-_zstd
-    Python wrapper for version 1.5.7 of the Zstandard compression library
-    Homepage:
-        https://facebook.github.io/zstd/
 
 
 Getting External Sources
@@ -359,6 +395,11 @@ Supported flags are:
 * WITH_COMPUTED_GOTOS: build the interpreter using "computed gotos".
   Currently only supported by clang-cl.
 
+* UsePymallocHugepages: enable huge page support for pymalloc arenas.
+  When enabled, the arena size on 64-bit platforms is increased to 2 MiB
+  and arena allocation uses MEM_LARGE_PAGES with automatic fallback to
+  regular pages. Can also be enabled via `--pymalloc-hugepages` flag.
+
 
 Static library
 --------------
@@ -410,8 +451,6 @@ _testclinic_limited extension, the file Modules/_testclinic_limited.c:
 * Save and exit Visual Studio.
 * Add `;_testclinic_limited` to `<TestModules Include="...">` in
   PCbuild\pcbuild.proj.
-* Update "exts" in Tools\msi\lib\lib_files.wxs file or in
-  Tools\msi\test\test_files.wxs file (for tests).
 * PC\layout\main.py needs updating if you add a test-only extension whose name
   doesn't start with "_test".
 * Add the extension to PCbuild\readme.txt (this file).

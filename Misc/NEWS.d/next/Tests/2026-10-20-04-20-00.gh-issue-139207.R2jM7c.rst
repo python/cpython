@@ -1,0 +1,2 @@
+Pass regrtest configuration to local workers through a temporary file to
+avoid command-line size limits when using large match files.
