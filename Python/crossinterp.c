@@ -3249,6 +3249,12 @@ _PyXI_Fini(PyInterpreterState *interp)
     }
 }
 
+void
+_PyXI_InitTypesMain()
+{
+    init_main_static_exctypes();
+}
+
 PyStatus
 _PyXI_InitTypes(PyInterpreterState *interp)
 {
