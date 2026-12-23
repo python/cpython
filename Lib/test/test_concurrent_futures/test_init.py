@@ -69,6 +69,7 @@ class FailingInitializerMixin(ExecutorMixin):
             self.log_queue = self.mp_context.Queue()
             self.executor_kwargs = dict(initializer=init_fail,
                                         initargs=(self.log_queue,))
+            self.addCleanup(self._release_log_queue)
         else:
             # In a thread pool, the child shares our logging setup
             # (see _assert_logged())
@@ -76,6 +77,14 @@ class FailingInitializerMixin(ExecutorMixin):
             self.log_queue = None
             self.executor_kwargs = dict(initializer=init_fail)
         super().setUp()
+
+    def _release_log_queue(self):
+        # gh-104090: Do not keep the queue (and its semaphores) alive
+        # with the test case object.
+        self.log_queue.close()
+        self.log_queue.join_thread()
+        self.log_queue = None
+        self.executor_kwargs = None
 
     @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
     def test_initializer(self):
