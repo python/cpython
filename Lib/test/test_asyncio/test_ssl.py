@@ -89,6 +89,7 @@ class TestSSL(test_utils.TestCase):
         self.loop = asyncio.new_event_loop()
         self.set_event_loop(self.loop)
         self.addCleanup(self.loop.close)
+        self.__abort_exception = None
 
     def tearDown(self):
         # just in case if we have transport close callbacks
@@ -98,6 +99,11 @@ class TestSSL(test_utils.TestCase):
         self.doCleanups()
         support.gc_collect()
         super().tearDown()
+
+        abort_exception = self.__abort_exception
+        self.__abort_exception = None
+        if abort_exception is not None:
+            raise abort_exception
 
     def tcp_server(self, server_prog, *,
                    family=socket.AF_INET,
@@ -177,10 +183,17 @@ class TestSSL(test_utils.TestCase):
             logger.removeFilter(filter)
 
     def _abort_socket_test(self, ex):
+        # This runs in the client/server thread, not the main thread, so
+        # it must not call self.fail(): the AssertionError would escape
+        # Thread.run() without failing the test. Stash the exception for
+        # tearDown() to re-raise on the main thread, before waking the loop.
+        if self.__abort_exception is None:
+            self.__abort_exception = ex
         try:
-            self.loop.stop()
-        finally:
-            self.fail(ex)
+            self.loop.call_soon_threadsafe(self.loop.stop)
+        except RuntimeError:
+            # The loop is already closed; nothing left to stop.
+            pass
 
     def new_loop(self):
         return asyncio.new_event_loop()
