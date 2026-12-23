@@ -524,6 +524,26 @@ class BaseSetBuilderTests:
 
         self.set_equal(builder.finish(), 'abcde')
 
+    def test_contains(self):
+        # Test PySetBuilder_Contains()
+        obj1 = object()
+        obj2 = object()
+        obj3 = object()
+        unhashable = [1, 2, 3]
+
+        builder = self.create_builder(0)
+        for obj in (obj1, obj2, obj3):
+            self.assertEqual(builder.contains(obj), 0)
+        with self.assertRaisesRegex(TypeError, 'unhashable type'):
+            builder.contains(unhashable)
+
+        builder.add(obj1)
+        builder.add(obj2)
+        self.assertEqual(builder.contains(obj1), 1)
+        self.assertEqual(builder.contains(obj2), 1)
+        self.assertEqual(builder.contains(obj3), 0)
+        builder.discard()
+
 
 class SetBuilderTests(BaseSetBuilderTests, unittest.TestCase):
     SET_TYPE = set

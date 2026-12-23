@@ -332,7 +332,8 @@ See also the :c:func:`PySet_New` and :c:func:`PyFrozenSet_New` functions.
 
 .. c:function:: int PySetBuilder_Contains(PySetBuilder *builder, PyObject *item)
 
-   Return ``1`` if found, ``0`` if not found, and ``-1`` if an error is encountered.
+   Return ``1`` if found, ``0`` if not found, and ``-1`` with an exception set
+   if an error is encountered.
 
    Similar to :c:func:`PySet_Contains`.
 

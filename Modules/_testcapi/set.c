@@ -248,15 +248,33 @@ builder_discard(PyObject *self_raw, PyObject *Py_UNUSED(args))
 }
 
 
+// Test PySetBuilder_Contains()
+static PyObject*
+builder_contains(PyObject *self_raw, PyObject *item)
+{
+    WriterObject *self = (WriterObject *)self_raw;
+    if (builder_check(self) < 0) {
+        return NULL;
+    }
+
+    int res = PySetBuilder_Contains(self->builder, item);
+    if (res < 0) {
+        return NULL;
+    }
+    return PyLong_FromLong(res);
+}
+
+
 static PyMethodDef builder_methods[] = {
-    {"add", _PyCFunction_CAST(builder_add), METH_O},
-    {"add_steal", _PyCFunction_CAST(builder_add_steal), METH_O},
-    {"update", _PyCFunction_CAST(builder_update), METH_O},
-    {"update_array", _PyCFunction_CAST(builder_update_array), METH_O},
-    {"update_array_steal", _PyCFunction_CAST(builder_update_array_steal), METH_O},
+    {"add", builder_add, METH_O},
+    {"add_steal", builder_add_steal, METH_O},
+    {"update", builder_update, METH_O},
+    {"update_array", builder_update_array, METH_O},
+    {"update_array_steal", builder_update_array_steal, METH_O},
     {"get_table_size", _PyCFunction_CAST(builder_get_table_size), METH_NOARGS},
     {"finish", _PyCFunction_CAST(builder_finish), METH_NOARGS},
     {"discard", _PyCFunction_CAST(builder_discard), METH_NOARGS},
+    {"contains", builder_contains, METH_O},
     {NULL,              NULL}           /* sentinel */
 };
 
