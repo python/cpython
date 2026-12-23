@@ -121,7 +121,7 @@ def parse_args():
                    help='Organization owning the deps repos', default='python')
     p.add_argument('-e', '--externals-dir', type=pathlib.Path,
                    help='Directory in which to store dependencies',
-                   default=pathlib.Path(__file__).parent.parent / 'externals')
+                   default=pathlib.Path(__file__).resolve().parents[2] / 'externals')
     p.add_argument('tag',
                    help='tag of the dependency')
     return p.parse_args()
