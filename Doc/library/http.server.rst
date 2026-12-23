@@ -65,9 +65,9 @@ handler.  Code to create and run the server looks like this::
                        bind_and_activate=True, *, certfile, keyfile=None,\
                        password=None, alpn_protocols=None)
 
-   Subclass of :class:`HTTPServer` with a wrapped socket using the :mod:`ssl` module.
-   If the :mod:`ssl` module is not available, instantiating a :class:`!HTTPSServer`
-   object fails with a :exc:`RuntimeError`.
+   Subclass of :class:`HTTPServer` which handles connections using the
+   :mod:`ssl` module.  If the :mod:`ssl` module is not available, instantiating
+   a :class:`!HTTPSServer` object fails with a :exc:`RuntimeError`.
 
    The *certfile* argument is the path to the SSL certificate chain file,
    and the *keyfile* is the path to the file containing the private key.
@@ -87,6 +87,17 @@ handler.  Code to create and run the server looks like this::
    the application protocol during the TLS handshake.
 
    By default, it is set to ``["http/1.1"]``, meaning the server supports HTTP/1.1.
+
+   .. attribute:: handshake_timeout
+
+      The maximum number of seconds a client may take to complete the TLS
+      handshake.  Defaults to ``60``.
+
+      When the server is threaded (such as :class:`ThreadingHTTPSServer`),
+      the handshake runs in the request-handling thread, so a client that
+      stalls it does not block other connections.
+
+      .. versionadded:: 3.16
 
    .. versionadded:: 3.14
 

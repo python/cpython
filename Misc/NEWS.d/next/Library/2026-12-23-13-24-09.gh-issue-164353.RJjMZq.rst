@@ -1,0 +1,6 @@
+TLS handshakes for :class:`http.server.ThreadingHTTPSServer` now run in the
+request-handling thread with a timeout, so a client that stalls the handshake
+no longer blocks the server from accepting other connections.  The server's
+listening socket is no longer an :class:`ssl.SSLSocket`, and the handshake now
+happens after :meth:`socketserver.BaseServer.verify_request`, so
+``request.getpeercert()`` is not available there.

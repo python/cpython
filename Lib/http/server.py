@@ -130,6 +130,9 @@ class ThreadingHTTPServer(socketserver.ThreadingMixIn, HTTPServer):
 
 
 class HTTPSServer(HTTPServer):
+    # Time limit, in seconds, for a client to complete the TLS handshake.
+    handshake_timeout = 60
+
     def __init__(self, server_address, RequestHandlerClass,
                  bind_and_activate=True, *, certfile, keyfile=None,
                  password=None, alpn_protocols=None):
@@ -153,10 +156,42 @@ class HTTPSServer(HTTPServer):
                          bind_and_activate)
 
     def server_activate(self):
-        """Wrap the socket in SSLSocket."""
+        """Create the SSL context after starting to listen."""
         super().server_activate()
-        context = self._create_context()
-        self.socket = context.wrap_socket(self.socket, server_side=True)
+        self._ssl_context = self._create_context()
+
+    def get_request(self):
+        """Accept a connection, wrapped in TLS but not yet handshaked."""
+        request, client_address = super().get_request()
+        return (self._ssl_context.wrap_socket(
+                    request, server_side=True,
+                    do_handshake_on_connect=False),
+                client_address)
+
+    def _handshake(self, request):
+        """Complete the TLS handshake, returning None on failure."""
+        timeout = request.gettimeout()
+        request.settimeout(self.handshake_timeout)
+        try:
+            request.do_handshake()
+        except OSError:
+            return None
+        finally:
+            request.settimeout(timeout)
+        return request
+
+    def finish_request(self, request, client_address):
+        """Perform the TLS handshake, then handle the request.
+
+        The handshake runs in the request-handling thread instead of in
+        get_request(): a client that stalls the handshake must not block
+        the accept loop.  verify_request() has already run, so it sees
+        the connection before the handshake.
+        """
+        request = self._handshake(request)
+        if request is None:
+            return
+        super().finish_request(request, client_address)
 
     def _create_context(self):
         """Create a secure SSL context."""
@@ -1140,6 +1175,10 @@ def _main(args=None):
             return super().server_bind()
 
         def finish_request(self, request, client_address):
+            if isinstance(self, HTTPSServer):
+                request = self._handshake(request)
+                if request is None:
+                    return
             self.RequestHandlerClass(request, client_address, self,
                                      directory=args.directory,
                                      extra_response_headers=args.header)

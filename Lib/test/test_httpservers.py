@@ -5,7 +5,7 @@ Josip Dzolonga, and Michael Otteneder for the 2007/08 GHOP contest.
 """
 
 from http.server import BaseHTTPRequestHandler, HTTPServer, HTTPSServer, \
-     SimpleHTTPRequestHandler
+     SimpleHTTPRequestHandler, ThreadingHTTPSServer
 from http import server, HTTPStatus
 
 import contextlib
@@ -470,6 +470,73 @@ class BaseHTTPSServerTestCase(BaseTestCase):
             ):
                 with self.assertRaises(ssl.SSLError):
                     create_https_server(certfile, keyfile, password)
+
+
+@unittest.skipIf(ssl is None, "requires ssl")
+class ThreadingHTTPSServerTestCase(unittest.TestCase):
+    def setUp(self):
+        self.server = ThreadingHTTPSServer(
+            ('localhost', 0), DummyRequestHandler,
+            certfile=certdata_file("keycert.pem"))
+        # Join request threads in server_close() instead of leaking them.
+        self.server.daemon_threads = False
+        self.thread = threading.Thread(
+            target=self.server.serve_forever, kwargs={'poll_interval': 0.05})
+        self.thread.start()
+        self.host, self.port = self.server.socket.getsockname()[:2]
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join()
+
+    def https_get(self):
+        conn = http.client.HTTPSConnection(
+            self.host, self.port,
+            context=ssl._create_unverified_context(),
+            timeout=support.SHORT_TIMEOUT)
+        try:
+            conn.request('GET', '/')
+            response = conn.getresponse()
+            response.read()
+            return response.status
+        finally:
+            conn.close()
+
+    def test_stalled_handshake_does_not_block(self):
+        # A client that connects but never sends any TLS data must not
+        # block the accept loop and with it every other client.
+        with socket.create_connection((self.host, self.port)):
+            # Let the server accept this connection and start its
+            # (stalled) TLS handshake.
+            time.sleep(0.2)
+            self.assertEqual(self.https_get(), HTTPStatus.OK)
+
+    def test_handshake_timeout(self):
+        # A stalled handshake must give up after handshake_timeout and
+        # release the connection.
+        self.server.handshake_timeout = 0.1
+        with socket.create_connection((self.host, self.port)) as sock:
+            sock.settimeout(support.SHORT_TIMEOUT)
+            self.assertEqual(sock.recv(1), b'')
+        self.assertEqual(self.https_get(), HTTPStatus.OK)
+
+    def test_handshake_failure(self):
+        # A plain HTTP request to the TLS port must be dropped without
+        # an unhandled exception, and the server must keep serving.
+        with support.captured_stderr() as stderr:
+            with socket.create_connection((self.host, self.port)) as sock:
+                sock.settimeout(support.SHORT_TIMEOUT)
+                sock.sendall(b'GET / HTTP/1.0\r\n\r\n')
+                # The peer may close cleanly, send a TLS alert and then
+                # close, or reset the connection, depending on the platform.
+                try:
+                    while sock.recv(1024):
+                        pass
+                except ConnectionResetError:
+                    pass
+        self.assertNotIn('Traceback', stderr.getvalue())
+        self.assertEqual(self.https_get(), HTTPStatus.OK)
 
 
 class RequestHandlerLoggingTestCase(BaseTestCase):
@@ -1742,6 +1809,47 @@ class CommandLineRunTimeTestCase(unittest.TestCase):
         url = f'https://{bind}:{port}/{self.served_filename}'
         res = self.fetch_file(url, context=context)
         self.assertEqual(res, self.served_data)
+
+    @unittest.skipIf(ssl is None, "requires ssl")
+    def test_https_client_plain_http_request(self):
+        context = ssl.create_default_context()
+        # allow self-signed certificates
+        context.check_hostname = False
+        context.verify_mode = ssl.CERT_NONE
+
+        bind, port = '127.0.0.1', find_unused_port()
+        with tempfile.TemporaryFile(mode='w+', encoding='utf-8') as stderr:
+            proc = spawn_python('-u', '-m', 'http.server', str(port),
+                                '-b', bind,
+                                '--tls-cert', self.tls_cert,
+                                '--tls-key', self.tls_key,
+                                '--tls-password-file', self.tls_password_file,
+                                bufsize=1, text=True, stderr=stderr)
+            self.addCleanup(kill_python, proc)
+            self.addCleanup(proc.terminate)
+            self.assertTrue(self.wait_for_server(proc, 'https', bind, port))
+
+            # A plain HTTP request to the TLS port fails the handshake.
+            # The connection is dropped quietly, without an unhandled
+            # exception.
+            with socket.create_connection((bind, port)) as sock:
+                sock.settimeout(support.SHORT_TIMEOUT)
+                sock.sendall(b'GET / HTTP/1.0\r\n\r\n')
+                try:
+                    while sock.recv(1024):
+                        pass
+                except ConnectionResetError:
+                    pass
+
+            # The server still serves TLS clients.
+            url = f'https://{bind}:{port}/{self.served_filename}'
+            res = self.fetch_file(url, context=context)
+            self.assertEqual(res, self.served_data)
+
+            proc.terminate()
+            proc.wait(timeout=support.SHORT_TIMEOUT)
+            stderr.seek(0)
+            self.assertNotIn('Traceback', stderr.read())
 
 
 class TestModule(unittest.TestCase):
