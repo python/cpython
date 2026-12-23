@@ -1604,11 +1604,15 @@ class UserString(_collections_abc.Sequence):
         return self.__class__(self.data.lower())
 
     def lstrip(self, chars=None):
+        if isinstance(chars, UserString):
+            chars = chars.data
         return self.__class__(self.data.lstrip(chars))
 
     maketrans = str.maketrans
 
     def partition(self, sep):
+        if isinstance(sep, UserString):
+            sep = sep.data
         return self.data.partition(sep)
 
     def replace(self, old, new, maxsplit=-1):
@@ -1632,15 +1636,23 @@ class UserString(_collections_abc.Sequence):
         return self.__class__(self.data.rjust(width, *args))
 
     def rpartition(self, sep):
+        if isinstance(sep, UserString):
+            sep = sep.data
         return self.data.rpartition(sep)
 
     def rstrip(self, chars=None):
+        if isinstance(chars, UserString):
+            chars = chars.data
         return self.__class__(self.data.rstrip(chars))
 
     def split(self, sep=None, maxsplit=-1):
+        if isinstance(sep, UserString):
+            sep = sep.data
         return self.data.split(sep, maxsplit)
 
     def rsplit(self, sep=None, maxsplit=-1):
+        if isinstance(sep, UserString):
+            sep = sep.data
         return self.data.rsplit(sep, maxsplit)
 
     def splitlines(self, keepends=False):
@@ -1652,6 +1664,8 @@ class UserString(_collections_abc.Sequence):
         return self.data.startswith(prefix, start, end)
 
     def strip(self, chars=None):
+        if isinstance(chars, UserString):
+            chars = chars.data
         return self.__class__(self.data.strip(chars))
 
     def swapcase(self):

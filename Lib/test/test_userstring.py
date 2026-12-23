@@ -122,6 +122,23 @@ class UserStringTest(
         self._assert_cmp(a, 'ac', -1)
 
     @support.subTests('str_class', (UserString, UserStringSubclass))
+    def test_split_userstring(self, str_class):
+        s = UserString('a:b:c')
+        sep = str_class(':')
+        self.assertEqual(s.split(sep, 1), ['a', 'b:c'])
+        self.assertEqual(s.rsplit(sep, 1), ['a:b', 'c'])
+        self.assertEqual(s.partition(sep), ('a', ':', 'b:c'))
+        self.assertEqual(s.rpartition(sep), ('a:b', ':', 'c'))
+
+    @support.subTests('str_class', (UserString, UserStringSubclass))
+    def test_strip_userstring(self, str_class):
+        s = UserString('xyabcxy')
+        chars = str_class('xy')
+        self.assertEqual(s.strip(chars), 'abc')
+        self.assertEqual(s.lstrip(chars), 'abcxy')
+        self.assertEqual(s.rstrip(chars), 'xyabc')
+
+    @support.subTests('str_class', (UserString, UserStringSubclass))
     def test_startswith_userstring(self, str_class):
         s = UserString('hello world')
         self.assertTrue(s.startswith(str_class('hello')))

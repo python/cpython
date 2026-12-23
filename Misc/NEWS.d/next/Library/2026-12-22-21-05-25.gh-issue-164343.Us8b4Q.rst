@@ -1,0 +1,3 @@
+Allow :class:`collections.UserString` arguments in the ``split``, ``rsplit``,
+``partition``, ``rpartition``, ``strip``, ``lstrip`` and ``rstrip`` methods of
+:class:`collections.UserString`.
