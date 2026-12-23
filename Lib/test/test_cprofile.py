@@ -92,7 +92,7 @@ class CProfileTest(ProfileTest):
                 profiler.clear()
                 return 0
 
-        profiler = _lsprof.Profiler(Ticks, timeunit=1)
+        profiler = _lsprof.Profiler(Ticks)
         with support.catch_unraisable_exception() as cm:
             profiler.enable()
             try:
