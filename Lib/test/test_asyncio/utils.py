@@ -360,7 +360,6 @@ class TestLoop(base_events.BaseEventLoop):
         self._gen = gen()
         next(self._gen)
         self._time = 0
-        self._clock_resolution = 1e-9
         self._timers = []
         self._selector = TestSelector()
 
@@ -450,6 +449,11 @@ class TestLoop(base_events.BaseEventLoop):
             raise RuntimeError(
                 'File descriptor {!r} is used by transport {!r}'.format(
                     fd, transport))
+
+    def _drop_fd_callbacks(self, fd):
+        # Called when a proactor transport is created for fd
+        self.readers.pop(fd, None)
+        self.writers.pop(fd, None)
 
     def add_reader(self, fd, callback, *args):
         """Add a reader callback."""

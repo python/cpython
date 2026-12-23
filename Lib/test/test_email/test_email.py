@@ -3308,6 +3308,21 @@ class TestMiscellaneous(TestEmailBase):
         # formataddr() quotes the name if there's a dot in it
         self.assertEqual(utils.formataddr((a, b)), y)
 
+    def test_formataddr_non_ascii_name_with_specials(self):
+        # gh-100900: if a Charset has header_encoding set to None it does no
+        # transformation of the input; make sure special characters still get
+        # quoted.
+        charset = Charset('utf-8')
+        charset.header_encoding = None
+        formatted = utils.formataddr(('Fôo, Bar', 'a@b.com'), charset)
+        self.assertEqual(formatted, '"Fôo, Bar" <a@b.com>')
+        self.assertEqual(utils.getaddresses([formatted]), [('Fôo, Bar', 'a@b.com')])
+        # " and \ in the name are escaped within the quotes.
+        name = 'Fô"o\\Bar'
+        formatted = utils.formataddr((name, 'a@b.com'), charset)
+        self.assertEqual(formatted, '"Fô\\"o\\\\Bar" <a@b.com>')
+        self.assertEqual(utils.getaddresses([formatted]), [(name, 'a@b.com')])
+
     def test_parseaddr_preserves_quoted_pairs_in_addresses(self):
         # issue 10005.  Note that in the third test the second pair of
         # backslashes is not actually a quoted pair because it is not inside a
@@ -4834,6 +4849,14 @@ class TestQuopri(unittest.TestCase):
 
     def test_decode_two_lines_trailing_spaces(self):
         self._test_decode('hello    \r\nworld   \r\n', 'hello\nworld\n')
+
+    def test_decode_keep_trailing_spaces(self):
+        # strip_ws=False keeps trailing whitespace (the default strips it).
+        self.assertEqual(quoprimime.decode('hello    \r\n', strip_ws=False),
+                         'hello    \n')
+        self.assertEqual(quoprimime.decode('hello    \r\nworld   \r\n',
+                                           strip_ws=False),
+                         'hello    \nworld   \n')
 
     def test_decode_quoted_word(self):
         self._test_decode('=22quoted=20words=22', '"quoted words"')

@@ -1,12 +1,17 @@
+// Need internal pycore_list.h to get _Py_LIST_SMALL_ALLOCATED
+#define PYTESTCAPI_NEED_INTERNAL_API
+
 #include "parts.h"
 #include "util.h"
+
+#include "pycore_list.h"          // _Py_LIST_SMALL_ALLOCATED
 
 
 static PyObject *
 list_get_size(PyObject *Py_UNUSED(module), PyObject *obj)
 {
     NULLABLE(obj);
-    RETURN_SIZE(PyList_GET_SIZE(obj));
+    RETURN_SIZE(PyList_GET_SIZE(obj));  // crash if not list or NULL
 }
 
 
@@ -103,6 +108,15 @@ test_list_api(PyObject *self, PyObject *Py_UNUSED(ignored))
 }
 
 
+static PyObject *
+_list_get_allocated(PyObject *Py_UNUSED(module), PyObject *obj)
+{
+    NULLABLE(obj);
+    PyListObject *list = (PyListObject*)obj;
+    return PyLong_FromSsize_t(list->allocated);
+}
+
+
 static PyMethodDef test_methods[] = {
     {"list_get_size", list_get_size, METH_O},
     {"list_get_item", list_get_item, METH_VARARGS},
@@ -110,11 +124,19 @@ static PyMethodDef test_methods[] = {
     {"list_clear", list_clear, METH_O},
     {"list_extend", list_extend, METH_VARARGS},
     {"test_list_api", test_list_api, METH_NOARGS},
+    {"_list_get_allocated", _list_get_allocated, METH_O},
     {NULL},
 };
 
 int
 _PyTestCapi_Init_List(PyObject *m)
 {
-    return PyModule_AddFunctions(m, test_methods);
+    if (PyModule_AddFunctions(m, test_methods) < 0) {
+        return -1;
+    }
+
+    if (PyModule_AddIntConstant(m, "LIST_SMALL_ALLOCATED", _Py_LIST_SMALL_ALLOCATED) < 0) {
+        return -1;
+    }
+    return 0;
 }

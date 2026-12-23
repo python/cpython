@@ -1684,6 +1684,9 @@ class CommandLineRunTimeTestCase(unittest.TestCase):
 
     def setUp(self):
         super().setUp()
+        # fetch_file() calls urlopen() without an SSL context for the plain
+        # HTTP cases, which installs a process-wide default opener.
+        self.addCleanup(urllib.request.urlcleanup)
         server_dir_context = os_helper.temp_cwd()
         server_dir = self.enterContext(server_dir_context)
         with open(self.served_filename, 'wb') as f:
@@ -1742,13 +1745,10 @@ class CommandLineRunTimeTestCase(unittest.TestCase):
 
 
 class TestModule(unittest.TestCase):
-    def test_deprecated__version__(self):
-        with self.assertWarnsRegex(
-            DeprecationWarning,
-            "'__version__' is deprecated and slated for removal in Python 3.20",
-        ) as cm:
-            getattr(http.server, "__version__")
-        self.assertEqual(cm.filename, __file__)
+    def test_deprecated_module_attributes(self):
+        support.check_deprecated_module_attributes(
+            self, http.server, "__version__", remove=(3, 20),
+        )
 
 
 def setUpModule():
