@@ -243,7 +243,7 @@ See also the :c:func:`PySet_New` and :c:func:`PyFrozenSet_New` functions.
    success, or :c:func:`PySetBuilder_Discard` on error.
 
 
-.. c:function:: PySetBuilder* PySetBuilder_CreateSet(Py_ssize_t size)
+.. c:function:: PySetBuilder* PySetBuilder_Create(Py_ssize_t size)
 
    Create a :class:`set` using a :c:type:`PySetBuilder`.
 
@@ -254,19 +254,19 @@ See also the :c:func:`PySet_New` and :c:func:`PyFrozenSet_New` functions.
 
    *size* must be positive or zero.
 
-.. c:function:: PySetBuilder* PySetBuilder_CreateFrozenSet(Py_ssize_t size)
+.. c:function:: PySetBuilder* PySetBuilder_CreateFrozen(Py_ssize_t size)
 
-   Similar to :c:func:`PySetBuilder_CreateSet`, but create a :class:`frozenset`
+   Similar to :c:func:`PySetBuilder_Create`, but create a :class:`frozenset`
    object instead of a :class:`set` object.
 
 .. c:function:: PyObject* PySetBuilder_Finish(PySetBuilder *builder)
 
-   Finish a :c:type:`PySetBuilder` created by :c:func:`PySetBuilder_CreateSet`
-   or :c:func:`PySetBuilder_CreateFrozenSet`.
+   Finish a :c:type:`PySetBuilder` created by :c:func:`PySetBuilder_Create`
+   or :c:func:`PySetBuilder_CreateFrozen`.
 
    On success, return a :class:`set` object (if
-   :c:func:`PySetBuilder_CreateSet` was used) or a :class:`frozenset` object
-   (if :c:func:`PySetBuilder_CreateFrozenSet` was used).
+   :c:func:`PySetBuilder_Create` was used) or a :class:`frozenset` object
+   (if :c:func:`PySetBuilder_CreateFrozen` was used).
    On error, set an exception and return ``NULL``.
 
    The builder instance is invalid after the call in any case.
@@ -274,8 +274,8 @@ See also the :c:func:`PySet_New` and :c:func:`PyFrozenSet_New` functions.
 
 .. c:function:: void PySetBuilder_Discard(PySetBuilder *builder)
 
-   Discard a :c:type:`PySetBuilder` created by :c:func:`PySetBuilder_CreateSet`
-   or :c:func:`PySetBuilder_CreateFrozenSet`.
+   Discard a :c:type:`PySetBuilder` created by :c:func:`PySetBuilder_Create`
+   or :c:func:`PySetBuilder_CreateFrozen`.
 
    Do nothing if *builder* is ``NULL``.
 
