@@ -12,8 +12,13 @@
 #endif
 
 #include "Python.h"
+#include "pycore_tuple.h"           // _PyTuple_FromPairSteal
 
-#define WINDOWS_LEAN_AND_MEAN
+#ifdef MS_WINDOWS
+#  define WINDOWS_LEAN_AND_MEAN
+#  include "internal/pycore_fileutils_windows.h"
+#endif
+
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <mswsock.h>
@@ -34,6 +39,64 @@
 
 #define T_HANDLE T_POINTER
 
+#ifndef HasOverlappedIoCompleted
+#define HasOverlappedIoCompleted(lpOverlapped) (lpOverlapped)->Internal != STATUS_PENDING
+#endif
+
+/* Documented in
+   https://learn.microsoft.com/windows/win32/winsock/winsock-ioctls
+   but missing from older SDK and MinGW headers. */
+#ifndef SIO_BASE_HANDLE
+#define SIO_BASE_HANDLE _WSAIOR(IOC_WS2, 34)
+#endif
+#ifndef SIO_BSP_HANDLE_POLL
+#define SIO_BSP_HANDLE_POLL _WSAIOR(IOC_WS2, 29)
+#endif
+
+/*
+ * Socket readiness polling through the Winsock kernel driver (AFD).
+ *
+ * IOCTL_AFD_POLL is undocumented, but it is the interface behind WSAPoll()
+ * and select() on Windows, and libuv, wepoll, mio and Trio rely on it.
+ * Issued as an overlapped request on a handle to \Device\Afd, it completes
+ * (and posts to the associated completion port) once any of the requested
+ * events is pending on the socket.
+ *
+ * None of these definitions are in the Windows SDK.  They are the ones used
+ * by libuv and wepoll:
+ * - IOCTL_AFD_POLL, _AFD_CONTROL_CODE(AFD_POLL, METHOD_BUFFERED):
+ *   https://github.com/libuv/libuv/blob/fee070d65da1b62af81f3bba0010efe4b5a8587f/src/win/winsock.h#L159-L175
+ *   https://github.com/piscisaureus/wepoll/blob/0598a791bf9cbbf480793d778930fc635b044980/wepoll.c#L320
+ * - AFD_POLL_* events:
+ *   https://github.com/libuv/libuv/blob/fee070d65da1b62af81f3bba0010efe4b5a8587f/src/win/winsock.h#L116-L133
+ *   https://github.com/piscisaureus/wepoll/blob/0598a791bf9cbbf480793d778930fc635b044980/wepoll.c#L273-L280
+ * - AFD_POLL_HANDLE_INFO and AFD_POLL_INFO:
+ *   https://github.com/libuv/libuv/blob/fee070d65da1b62af81f3bba0010efe4b5a8587f/include/uv/win.h#L206-L217
+ *   https://github.com/piscisaureus/wepoll/blob/0598a791bf9cbbf480793d778930fc635b044980/wepoll.c#L282-L293
+ */
+#define IOCTL_AFD_POLL 0x00012024
+
+#define AFD_POLL_RECEIVE           0x0001
+#define AFD_POLL_SEND              0x0004
+#define AFD_POLL_DISCONNECT        0x0008
+#define AFD_POLL_ABORT             0x0010
+#define AFD_POLL_LOCAL_CLOSE       0x0020
+#define AFD_POLL_ACCEPT            0x0080
+#define AFD_POLL_CONNECT_FAIL      0x0100
+
+typedef struct {
+    HANDLE Handle;
+    ULONG Events;
+    LONG Status;  /* NTSTATUS */
+} AFD_POLL_HANDLE_INFO;
+
+typedef struct {
+    LARGE_INTEGER Timeout;
+    ULONG NumberOfHandles;
+    ULONG Exclusive;
+    AFD_POLL_HANDLE_INFO Handles[1];
+} AFD_POLL_INFO;
+
 /*[python input]
 class pointer_converter(CConverter):
     format_unit = '"F_POINTER"'
@@ -50,9 +113,6 @@ class pointer_converter(CConverter):
 class OVERLAPPED_converter(pointer_converter):
     type = 'OVERLAPPED *'
 
-class HANDLE_converter(pointer_converter):
-    type = 'HANDLE'
-
 class ULONG_PTR_converter(pointer_converter):
     type = 'ULONG_PTR'
 
@@ -65,13 +125,8 @@ class ULONG_PTR_converter(pointer_converter):
             """,
             argname=argname)
 
-class DWORD_converter(unsigned_long_converter):
-    type = 'DWORD'
-
-class BOOL_converter(int_converter):
-    type = 'BOOL'
 [python start generated code]*/
-/*[python end generated code: output=da39a3ee5e6b4b0d input=436f4440630a304c]*/
+/*[python end generated code: output=da39a3ee5e6b4b0d input=e3b1c126cba99725]*/
 
 /*[clinic input]
 module _overlapped
@@ -83,7 +138,7 @@ class _overlapped.Overlapped "OverlappedObject *" "&OverlappedType"
 enum {TYPE_NONE, TYPE_NOT_STARTED, TYPE_READ, TYPE_READINTO, TYPE_WRITE,
       TYPE_ACCEPT, TYPE_CONNECT, TYPE_DISCONNECT, TYPE_CONNECT_NAMED_PIPE,
       TYPE_WAIT_NAMED_PIPE_AND_CONNECT, TYPE_TRANSMIT_FILE, TYPE_READ_FROM,
-      TYPE_WRITE_TO, TYPE_READ_FROM_INTO};
+      TYPE_WRITE_TO, TYPE_READ_FROM_INTO, TYPE_AFD_POLL};
 
 typedef struct {
     PyObject_HEAD
@@ -121,8 +176,13 @@ typedef struct {
             struct sockaddr_in6 address;
             int address_length;
         } read_from_into;
+
+        /* Input and output buffer of IOCTL_AFD_POLL: TYPE_AFD_POLL */
+        AFD_POLL_INFO afd_poll;
     };
 } OverlappedObject;
+
+#define OverlappedObject_CAST(op)   ((OverlappedObject *)(op))
 
 
 static inline void
@@ -356,6 +416,9 @@ _overlapped_RegisterWaitWithQueue_impl(PyObject *module, HANDLE Object,
                                        DWORD Milliseconds)
 /*[clinic end generated code: output=c2ace732e447fe45 input=2dd4efee44abe8ee]*/
 {
+#ifndef MS_WINDOWS_DESKTOP
+    return NULL;
+#else
     HANDLE NewWaitObject;
     struct PostCallbackData data = {CompletionPort, Overlapped}, *pdata;
 
@@ -378,6 +441,7 @@ _overlapped_RegisterWaitWithQueue_impl(PyObject *module, HANDLE Object,
     }
 
     return Py_BuildValue(F_HANDLE, NewWaitObject);
+#endif
 }
 
 /*[clinic input]
@@ -393,6 +457,9 @@ static PyObject *
 _overlapped_UnregisterWait_impl(PyObject *module, HANDLE WaitHandle)
 /*[clinic end generated code: output=ec90cd955a9a617d input=a56709544cb2df0f]*/
 {
+#ifndef MS_WINDOWS_DESKTOP
+    Py_RETURN_NONE;
+#else
     BOOL ret;
 
     Py_BEGIN_ALLOW_THREADS
@@ -402,6 +469,7 @@ _overlapped_UnregisterWait_impl(PyObject *module, HANDLE WaitHandle)
     if (!ret)
         return SetFromWindowsErr(0);
     Py_RETURN_NONE;
+#endif
 }
 
 /*[clinic input]
@@ -419,6 +487,9 @@ _overlapped_UnregisterWaitEx_impl(PyObject *module, HANDLE WaitHandle,
                                   HANDLE Event)
 /*[clinic end generated code: output=2e3d84c1d5f65b92 input=953cddc1de50fab9]*/
 {
+#ifndef MS_WINDOWS_DESKTOP
+    Py_RETURN_NONE;
+#else
     BOOL ret;
 
     Py_BEGIN_ALLOW_THREADS
@@ -428,6 +499,7 @@ _overlapped_UnregisterWaitEx_impl(PyObject *module, HANDLE WaitHandle,
     if (!ret)
         return SetFromWindowsErr(0);
     Py_RETURN_NONE;
+#endif
 }
 
 /*
@@ -557,7 +629,7 @@ _overlapped_BindLocal_impl(PyObject *module, HANDLE Socket, int Family)
         ret = bind((SOCKET)Socket, (SOCKADDR*)&addr, sizeof(addr))
                 != SOCKET_ERROR;
     } else {
-        PyErr_SetString(PyExc_ValueError, "expected tuple of length 2 or 4");
+        PyErr_SetString(PyExc_ValueError, "Only AF_INET and AF_INET6 families are supported");
         return NULL;
     }
 
@@ -666,8 +738,14 @@ _overlapped_Overlapped_impl(PyTypeObject *type, HANDLE event)
 
 
 /* Note (bpo-32710): OverlappedType.tp_clear is not defined to not release
-   buffers while overlapped are still running, to prevent a crash. */
-static int
+ * buffers while overlapped are still running, to prevent a crash.
+ *
+ * Note (gh-111178): Since OverlappedType.tp_clear is not used, we do not
+ * need to prevent an undefined behaviour by changing the type of 'self'.
+ * To avoid suppressing unused return values, we however make this function
+ * return nothing instead of 0, as we never use it.
+ */
+static void
 Overlapped_clear(OverlappedObject *self)
 {
     switch (self->type) {
@@ -709,16 +787,16 @@ Overlapped_clear(OverlappedObject *self)
         }
     }
     self->type = TYPE_NOT_STARTED;
-    return 0;
 }
 
 static void
-Overlapped_dealloc(OverlappedObject *self)
+Overlapped_dealloc(PyObject *op)
 {
     DWORD bytes;
     DWORD olderr = GetLastError();
     BOOL wait = FALSE;
     BOOL ret;
+    OverlappedObject *self = OverlappedObject_CAST(op);
 
     if (!HasOverlappedIoCompleted(&self->overlapped) &&
         self->type != TYPE_NOT_STARTED)
@@ -759,7 +837,8 @@ Overlapped_dealloc(OverlappedObject *self)
                     PyExc_RuntimeError,
                     "%R still has pending operation at "
                     "deallocation, the process may crash", self);
-                PyErr_WriteUnraisable(NULL);
+                PyErr_FormatUnraisable("Exception ignored while deallocating "
+                                       "overlapped operation %R", self);
         }
     }
 
@@ -875,18 +954,20 @@ _overlapped.Overlapped.getresult
 
 Retrieve result of operation.
 
-If wait is true then it blocks until the operation is finished.  If wait
-is false and the operation is still pending then an error is raised.
+If wait is true then it blocks until the operation is finished.  If
+wait is false and the operation is still pending then an error is
+raised.
 [clinic start generated code]*/
 
 static PyObject *
 _overlapped_Overlapped_getresult_impl(OverlappedObject *self, BOOL wait)
-/*[clinic end generated code: output=8c9bd04d08994f6c input=aa5b03e9897ca074]*/
+/*[clinic end generated code: output=8c9bd04d08994f6c input=852fbd817cbd2b3d]*/
 {
     DWORD transferred = 0;
     BOOL ret;
     DWORD err;
     PyObject *addr;
+    PyObject *transferred_obj;
 
     if (self->type == TYPE_NONE) {
         PyErr_SetString(PyExc_ValueError, "operation not yet attempted");
@@ -955,17 +1036,11 @@ _overlapped_Overlapped_getresult_impl(OverlappedObject *self, BOOL wait)
             }
 
             // The result is a two item tuple: (message, address)
-            self->read_from.result = PyTuple_New(2);
+            self->read_from.result = _PyTuple_FromPairSteal(
+                Py_NewRef(self->read_from.allocated_buffer), addr);
             if (self->read_from.result == NULL) {
-                Py_CLEAR(addr);
                 return NULL;
             }
-
-            // first item: message
-            PyTuple_SET_ITEM(self->read_from.result, 0,
-                             Py_NewRef(self->read_from.allocated_buffer));
-            // second item: address
-            PyTuple_SET_ITEM(self->read_from.result, 1, addr);
 
             return Py_NewRef(self->read_from.result);
         case TYPE_READ_FROM_INTO:
@@ -977,20 +1052,25 @@ _overlapped_Overlapped_getresult_impl(OverlappedObject *self, BOOL wait)
                 return NULL;
             }
 
-            // The result is a two item tuple: (number of bytes read, address)
-            self->read_from_into.result = PyTuple_New(2);
-            if (self->read_from_into.result == NULL) {
-                Py_CLEAR(addr);
+            transferred_obj = PyLong_FromUnsignedLong((unsigned long)transferred);
+            if (transferred_obj == NULL) {
+                Py_DECREF(addr);
                 return NULL;
             }
 
-            // first item: number of bytes read
-            PyTuple_SET_ITEM(self->read_from_into.result, 0,
-                PyLong_FromUnsignedLong((unsigned long)transferred));
-            // second item: address
-            PyTuple_SET_ITEM(self->read_from_into.result, 1, addr);
+            // The result is a two item tuple: (number of bytes read, address)
+            self->read_from_into.result = _PyTuple_FromPairSteal(
+                transferred_obj, addr);
+            if (self->read_from_into.result == NULL) {
+                return NULL;
+            }
 
             return Py_NewRef(self->read_from_into.result);
+        case TYPE_AFD_POLL:
+            if (self->afd_poll.NumberOfHandles < 1) {
+                return PyLong_FromLong(0);
+            }
+            return PyLong_FromUnsignedLong(self->afd_poll.Handles[0].Events);
         default:
             return PyLong_FromUnsignedLong((unsigned long) transferred);
     }
@@ -1629,7 +1709,7 @@ _overlapped_Overlapped_ConnectPipe_impl(OverlappedObject *self,
     HANDLE PipeHandle;
 
     Py_BEGIN_ALLOW_THREADS
-    PipeHandle = CreateFileW(Address,
+    PipeHandle = _Py_WinCreateFile(Address,
                              GENERIC_READ | GENERIC_WRITE,
                              0, NULL, OPEN_EXISTING,
                              FILE_FLAG_OVERLAPPED, NULL);
@@ -1640,22 +1720,165 @@ _overlapped_Overlapped_ConnectPipe_impl(OverlappedObject *self,
     return Py_BuildValue(F_HANDLE, PipeHandle);
 }
 
-static PyObject*
-Overlapped_getaddress(OverlappedObject *self)
+/*[clinic input]
+_overlapped.Overlapped.AFDPoll
+
+    afd_handle as AFDHandle: HANDLE
+    socket as Socket: HANDLE
+    events as Events: DWORD
+    /
+
+Start an overlapped poll for readiness events on a socket.
+
+afd_handle must be a handle returned by CreateAFDHandle(), and
+socket the base service provider handle returned by
+GetBaseSocket().  events is a combination of the AFD_POLL_*
+constants.  getresult() returns the subset of events that are
+pending.
+[clinic start generated code]*/
+
+static PyObject *
+_overlapped_Overlapped_AFDPoll_impl(OverlappedObject *self, HANDLE AFDHandle,
+                                    HANDLE Socket, DWORD Events)
+/*[clinic end generated code: output=5878958f4f612835 input=245b1f24d2a6aa43]*/
 {
+    BOOL ret;
+    DWORD err;
+
+    if (self->type != TYPE_NONE) {
+        PyErr_SetString(PyExc_ValueError, "operation already attempted");
+        return NULL;
+    }
+
+    self->type = TYPE_AFD_POLL;
+    self->handle = AFDHandle;
+    memset(&self->afd_poll, 0, sizeof(self->afd_poll));
+    self->afd_poll.Timeout.QuadPart = INT64_MAX;
+    self->afd_poll.NumberOfHandles = 1;
+    self->afd_poll.Exclusive = FALSE;
+    self->afd_poll.Handles[0].Handle = Socket;
+    self->afd_poll.Handles[0].Events = Events;
+
+    Py_BEGIN_ALLOW_THREADS
+    ret = DeviceIoControl(AFDHandle, IOCTL_AFD_POLL,
+                          &self->afd_poll, sizeof(self->afd_poll),
+                          &self->afd_poll, sizeof(self->afd_poll),
+                          NULL, &self->overlapped);
+    Py_END_ALLOW_THREADS
+
+    self->error = err = ret ? ERROR_SUCCESS : GetLastError();
+    switch (err) {
+        case ERROR_SUCCESS:
+        case ERROR_IO_PENDING:
+            Py_RETURN_NONE;
+        default:
+            Overlapped_clear(self);
+            return SetFromWindowsErr(err);
+    }
+}
+
+/*[clinic input]
+_overlapped.CreateAFDHandle
+
+Open a handle to the AFD driver for use with Overlapped.AFDPoll().
+
+The handle is opened for overlapped I/O and should be associated with
+a completion port.
+[clinic start generated code]*/
+
+static PyObject *
+_overlapped_CreateAFDHandle_impl(PyObject *module)
+/*[clinic end generated code: output=638ab45609862ce2 input=fb0674b6e55d3295]*/
+{
+    HANDLE handle;
+
+    /* \\.\GLOBALROOT maps a Win32 path onto the root of the NT object
+       namespace.  The last path component is arbitrary. */
+    Py_BEGIN_ALLOW_THREADS
+    handle = CreateFileW(L"\\\\.\\GLOBALROOT\\Device\\Afd\\CPython",
+                         SYNCHRONIZE,
+                         FILE_SHARE_READ | FILE_SHARE_WRITE,
+                         NULL, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, NULL);
+    Py_END_ALLOW_THREADS
+
+    if (handle == INVALID_HANDLE_VALUE) {
+        return SetFromWindowsErr(0);
+    }
+    return Py_BuildValue(F_HANDLE, handle);
+}
+
+/*[clinic input]
+_overlapped.GetBaseSocket
+
+    handle as Socket: HANDLE
+    /
+
+Return the base service provider handle of a socket.
+
+Layered service providers (LSPs) may wrap the socket handle used by
+applications; AFD only understands the handle of the base provider.
+[clinic start generated code]*/
+
+static PyObject *
+_overlapped_GetBaseSocket_impl(PyObject *module, HANDLE Socket)
+/*[clinic end generated code: output=7c657985437de625 input=f806efdd55b4f5d8]*/
+{
+    SOCKET sock = (SOCKET)Socket;
+    SOCKET base;
+    DWORD bytes;
+    int ret;
+    int err = WSAEINVAL;
+
+    /* Bound the number of layers, in case of a cycle */
+    for (int layers = 0; layers < 16; layers++) {
+        Py_BEGIN_ALLOW_THREADS
+        ret = WSAIoctl(sock, SIO_BASE_HANDLE, NULL, 0, &base, sizeof(base),
+                       &bytes, NULL, NULL);
+        Py_END_ALLOW_THREADS
+        if (ret != SOCKET_ERROR) {
+            return Py_BuildValue(F_HANDLE, (HANDLE)base);
+        }
+
+        err = WSAGetLastError();
+        if (err == WSAENOTSOCK) {
+            return SetFromWindowsErr(err);
+        }
+
+        /* Some LSPs (Komodia) break SIO_BASE_HANDLE, and make
+           SIO_BSP_HANDLE_SELECT return the same socket, but not
+           SIO_BSP_HANDLE_POLL: use it to peel off one layer at a time, as
+           wepoll and Trio do. */
+        Py_BEGIN_ALLOW_THREADS
+        ret = WSAIoctl(sock, SIO_BSP_HANDLE_POLL, NULL, 0, &base,
+                       sizeof(base), &bytes, NULL, NULL);
+        Py_END_ALLOW_THREADS
+        if (ret == SOCKET_ERROR || base == sock) {
+            return SetFromWindowsErr(err);
+        }
+        sock = base;
+    }
+    return SetFromWindowsErr(err);
+}
+
+static PyObject*
+Overlapped_getaddress(PyObject *op, void *Py_UNUSED(closure))
+{
+    OverlappedObject *self = OverlappedObject_CAST(op);
     return PyLong_FromVoidPtr(&self->overlapped);
 }
 
 static PyObject*
-Overlapped_getpending(OverlappedObject *self)
+Overlapped_getpending(PyObject *op, void *Py_UNUSED(closure))
 {
+    OverlappedObject *self = OverlappedObject_CAST(op);
     return PyBool_FromLong(!HasOverlappedIoCompleted(&self->overlapped) &&
                            self->type != TYPE_NOT_STARTED);
 }
 
 static int
-Overlapped_traverse(OverlappedObject *self, visitproc visit, void *arg)
+Overlapped_traverse(PyObject *op, visitproc visit, void *arg)
 {
+    OverlappedObject *self = OverlappedObject_CAST(op);
     switch (self->type) {
     case TYPE_READ:
     case TYPE_ACCEPT:
@@ -1794,17 +2017,10 @@ _overlapped_Overlapped_WSASendTo_impl(OverlappedObject *self, HANDLE handle,
         case ERROR_IO_PENDING:
             Py_RETURN_NONE;
         default:
-            self->type = TYPE_NOT_STARTED;
+            Overlapped_clear(self);
             return SetFromWindowsErr(err);
     }
 }
-
-
-
-PyDoc_STRVAR(
-    Overlapped_WSARecvFrom_doc,
-    "RecvFile(handle, size, flags) -> Overlapped[(message, (host, port))]\n\n"
-    "Start overlapped receive");
 
 /*[clinic input]
 _overlapped.Overlapped.WSARecvFrom
@@ -1868,7 +2084,7 @@ _overlapped_Overlapped_WSARecvFrom_impl(OverlappedObject *self,
     case ERROR_IO_PENDING:
         Py_RETURN_NONE;
     default:
-        self->type = TYPE_NOT_STARTED;
+        Overlapped_clear(self);
         return SetFromWindowsErr(err);
     }
 }
@@ -1909,6 +2125,11 @@ _overlapped_Overlapped_WSARecvFromInto_impl(OverlappedObject *self,
     }
 #endif
 
+    if (bufobj->len < (Py_ssize_t)size) {
+        PyErr_SetString(PyExc_ValueError, "nbytes is greater than the length of the buffer");
+        return NULL;
+    }
+
     wsabuf.buf = bufobj->buf;
     wsabuf.len = size;
 
@@ -1935,7 +2156,7 @@ _overlapped_Overlapped_WSARecvFromInto_impl(OverlappedObject *self,
     case ERROR_IO_PENDING:
         Py_RETURN_NONE;
     default:
-        self->type = TYPE_NOT_STARTED;
+        Overlapped_clear(self);
         return SetFromWindowsErr(err);
     }
 }
@@ -1961,6 +2182,7 @@ static PyMethodDef Overlapped_methods[] = {
     _OVERLAPPED_OVERLAPPED_CONNECTNAMEDPIPE_METHODDEF
     _OVERLAPPED_OVERLAPPED_WSARECVFROM_METHODDEF
     _OVERLAPPED_OVERLAPPED_WSASENDTO_METHODDEF
+    _OVERLAPPED_OVERLAPPED_AFDPOLL_METHODDEF
     {NULL}
 };
 
@@ -1975,9 +2197,9 @@ static PyMemberDef Overlapped_members[] = {
 };
 
 static PyGetSetDef Overlapped_getsets[] = {
-    {"address", (getter)Overlapped_getaddress, NULL,
+    {"address", Overlapped_getaddress, NULL,
      "Address of overlapped structure"},
-    {"pending", (getter)Overlapped_getpending, NULL,
+    {"pending", Overlapped_getpending, NULL,
      "Whether the operation is pending"},
     {NULL},
 };
@@ -2014,6 +2236,8 @@ static PyMethodDef overlapped_functions[] = {
     _OVERLAPPED_RESETEVENT_METHODDEF
     _OVERLAPPED_OVERLAPPED_CONNECTPIPE_METHODDEF
     _OVERLAPPED_WSACONNECT_METHODDEF
+    _OVERLAPPED_CREATEAFDHANDLE_METHODDEF
+    _OVERLAPPED_GETBASESOCKET_METHODDEF
     {NULL}
 };
 
@@ -2063,11 +2287,19 @@ overlapped_exec(PyObject *module)
     WINAPI_CONSTANT(F_DWORD,  SO_UPDATE_ACCEPT_CONTEXT);
     WINAPI_CONSTANT(F_DWORD,  SO_UPDATE_CONNECT_CONTEXT);
     WINAPI_CONSTANT(F_DWORD,  TF_REUSE_SOCKET);
+    WINAPI_CONSTANT(F_DWORD,  AFD_POLL_RECEIVE);
+    WINAPI_CONSTANT(F_DWORD,  AFD_POLL_SEND);
+    WINAPI_CONSTANT(F_DWORD,  AFD_POLL_DISCONNECT);
+    WINAPI_CONSTANT(F_DWORD,  AFD_POLL_ABORT);
+    WINAPI_CONSTANT(F_DWORD,  AFD_POLL_LOCAL_CLOSE);
+    WINAPI_CONSTANT(F_DWORD,  AFD_POLL_ACCEPT);
+    WINAPI_CONSTANT(F_DWORD,  AFD_POLL_CONNECT_FAIL);
 
     return 0;
 }
 
 static PyModuleDef_Slot overlapped_slots[] = {
+    _Py_ABI_SLOT,
     {Py_mod_exec, overlapped_exec},
     {Py_mod_multiple_interpreters, Py_MOD_PER_INTERPRETER_GIL_SUPPORTED},
     {Py_mod_gil, Py_MOD_GIL_NOT_USED},

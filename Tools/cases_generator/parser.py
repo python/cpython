@@ -3,6 +3,7 @@ from parsing import (  # noqa: F401
     Macro,
     Pseudo,
     Family,
+    LabelDef,
     Parser,
     Context,
     CacheEffect,
@@ -10,8 +11,17 @@ from parsing import (  # noqa: F401
     InputEffect,
     OpName,
     AstNode,
+    Stmt,
+    SimpleStmt,
+    IfStmt,
+    ForStmt,
+    WhileStmt,
+    BlockStmt,
+    MacroIfStmt,
 )
 
+
+CodeDef = InstDef | LabelDef
 
 def prettify_filename(filename: str) -> str:
     # Make filename more user-friendly and less platform-specific,
@@ -31,7 +41,7 @@ END_MARKER = "// END BYTECODES //"
 def parse_files(filenames: list[str]) -> list[AstNode]:
     result: list[AstNode] = []
     for filename in filenames:
-        with open(filename) as file:
+        with open(filename, encoding="utf-8") as file:
             src = file.read()
 
         psr = Parser(src, filename=prettify_filename(filename))

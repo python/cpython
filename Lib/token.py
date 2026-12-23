@@ -59,19 +59,23 @@ RARROW = 51
 ELLIPSIS = 52
 COLONEQUAL = 53
 EXCLAMATION = 54
-OP = 55
-TYPE_IGNORE = 56
-TYPE_COMMENT = 57
-SOFT_KEYWORD = 58
-FSTRING_START = 59
-FSTRING_MIDDLE = 60
-FSTRING_END = 61
-COMMENT = 62
-NL = 63
+COALESCE = 55
+OP = 56
+TYPE_IGNORE = 57
+TYPE_COMMENT = 58
+SOFT_KEYWORD = 59
+FSTRING_START = 60
+FSTRING_MIDDLE = 61
+FSTRING_END = 62
+TSTRING_START = 63
+TSTRING_MIDDLE = 64
+TSTRING_END = 65
+COMMENT = 66
+NL = 67
 # These aren't used by the C tokenizer but are needed for tokenize.py
-ERRORTOKEN = 64
-ENCODING = 65
-N_TOKENS = 66
+ERRORTOKEN = 68
+ENCODING = 69
+N_TOKENS = 70
 # Special definitions for cooperation with parser
 NT_OFFSET = 256
 
@@ -118,6 +122,7 @@ EXACT_TOKEN_TYPES = {
     '>=': GREATEREQUAL,
     '>>': RIGHTSHIFT,
     '>>=': RIGHTSHIFTEQUAL,
+    '??': COALESCE,
     '@': AT,
     '@=': ATEQUAL,
     '[': LSQB,
@@ -131,11 +136,11 @@ EXACT_TOKEN_TYPES = {
     '~': TILDE,
 }
 
-def ISTERMINAL(x):
+def ISTERMINAL(x: int) -> bool:
     return x < NT_OFFSET
 
-def ISNONTERMINAL(x):
+def ISNONTERMINAL(x: int) -> bool:
     return x >= NT_OFFSET
 
-def ISEOF(x):
+def ISEOF(x: int) -> bool:
     return x == ENDMARKER

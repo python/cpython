@@ -8,7 +8,7 @@ support.requires_working_socket(module=True)
 
 
 def tearDownModule():
-    asyncio.set_event_loop_policy(None)
+    asyncio.set_event_loop(None)
 
 
 class StaggeredTests(unittest.IsolatedAsyncioTestCase):
@@ -122,3 +122,65 @@ class StaggeredTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(excs[0], None)
         self.assertIsInstance(excs[1], asyncio.CancelledError)
         self.assertIsInstance(excs[2], asyncio.CancelledError)
+
+
+    async def test_win_while_cancelling(self):
+        # gh-163352: a win must not raise CancelledError in a caller that
+        # is already being cancelled, e.g. one running cleanup code.
+        task = asyncio.current_task()
+        task.cancel()
+        try:
+            await asyncio.sleep(0)
+        except asyncio.CancelledError:
+            pass
+        self.assertEqual(task.cancelling(), 1)
+
+        async def coro(index):
+            if index == 0:
+                await asyncio.sleep(10)
+            return f'Res: {index}'
+
+        try:
+            winner, index, excs = await staggered_race(
+                [
+                    lambda: coro(0),
+                    lambda: coro(1),
+                ],
+                delay=0.01,
+            )
+            self.assertEqual(task.cancelling(), 1)
+        finally:
+            task.uncancel()
+
+        self.assertEqual(winner, 'Res: 1')
+        self.assertEqual(index, 1)
+        self.assertEqual(len(excs), 2)
+        self.assertIsInstance(excs[0], asyncio.CancelledError)
+        self.assertIsNone(excs[1])
+
+    async def test_cancelled(self):
+        log = []
+        with self.assertRaises(TimeoutError):
+            async with asyncio.timeout(None) as cs_outer, asyncio.timeout(None) as cs_inner:
+                async def coro_fn():
+                    cs_inner.reschedule(-1)
+                    await asyncio.sleep(0)
+                    try:
+                        await asyncio.sleep(0)
+                    except asyncio.CancelledError:
+                        log.append("cancelled 1")
+
+                    cs_outer.reschedule(-1)
+                    await asyncio.sleep(0)
+                    try:
+                        await asyncio.sleep(0)
+                    except asyncio.CancelledError:
+                        log.append("cancelled 2")
+                try:
+                    await staggered_race([coro_fn], delay=None)
+                except asyncio.CancelledError:
+                    log.append("cancelled 3")
+                    raise
+
+        # The task group forwards only the first cancellation to the children.
+        self.assertListEqual(log, ["cancelled 1", "cancelled 3"])

@@ -14,24 +14,24 @@ STR_RGX_REPR = (
     r'(, value:\d)?'
     r'(, waiters:\d+)?'
     r'(, waiters:\d+\/\d+)?' # barrier
-    r')\]>\Z'
+    r')\]>\z'
 )
 RGX_REPR = re.compile(STR_RGX_REPR)
 
 
 def tearDownModule():
-    asyncio.set_event_loop_policy(None)
+    asyncio.set_event_loop(None)
 
 
 class LockTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_repr(self):
         lock = asyncio.Lock()
-        self.assertTrue(repr(lock).endswith('[unlocked]>'))
+        self.assertEndsWith(repr(lock), '[unlocked]>')
         self.assertTrue(RGX_REPR.match(repr(lock)))
 
         await lock.acquire()
-        self.assertTrue(repr(lock).endswith('[locked]>'))
+        self.assertEndsWith(repr(lock), '[locked]>')
         self.assertTrue(RGX_REPR.match(repr(lock)))
 
     async def test_lock(self):
@@ -186,10 +186,12 @@ class LockTests(unittest.IsolatedAsyncioTestCase):
         tb.cancel()
         self.assertTrue(lock._waiters[0].cancelled())
         await asyncio.sleep(0)
-        self.assertFalse(lock.locked())
+        # A released the lock, and it is now reserved for C.
+        self.assertTrue(lock.locked())
         self.assertTrue(ta.done())
         self.assertTrue(tb.cancelled())
         await tc
+        self.assertFalse(lock.locked())
 
     async def test_cancel_release_race(self):
         # Issue 32734
@@ -272,6 +274,31 @@ class LockTests(unittest.IsolatedAsyncioTestCase):
         lock.release()
         self.assertFalse(lock.locked())
 
+    async def test_locked_with_waiters(self):
+        lock = asyncio.Lock()
+        await lock.acquire()
+
+        t1 = asyncio.create_task(lock.acquire())
+        t2 = asyncio.create_task(lock.acquire())
+        await asyncio.sleep(0)
+        self.assertEqual(len(lock._waiters), 2)
+
+        # The lock is released, but it is reserved for the first waiter.
+        lock.release()
+        self.assertIs(lock.locked(), True)
+
+        await t1
+        self.assertIs(lock.locked(), True)
+
+        # A cancelled waiter does not keep the lock locked.
+        t2.cancel()
+        lock.release()
+        self.assertIs(lock.locked(), False)
+
+        with self.assertRaises(asyncio.CancelledError):
+            await t2
+        self.assertIs(lock.locked(), False)
+
     async def test_context_manager(self):
         lock = asyncio.Lock()
         self.assertFalse(lock.locked())
@@ -286,12 +313,12 @@ class EventTests(unittest.IsolatedAsyncioTestCase):
 
     def test_repr(self):
         ev = asyncio.Event()
-        self.assertTrue(repr(ev).endswith('[unset]>'))
+        self.assertEndsWith(repr(ev), '[unset]>')
         match = RGX_REPR.match(repr(ev))
         self.assertEqual(match.group('extras'), 'unset')
 
         ev.set()
-        self.assertTrue(repr(ev).endswith('[set]>'))
+        self.assertEndsWith(repr(ev), '[set]>')
         self.assertTrue(RGX_REPR.match(repr(ev)))
 
         ev._waiters.append(mock.Mock())
@@ -916,11 +943,11 @@ class SemaphoreTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_repr(self):
         sem = asyncio.Semaphore()
-        self.assertTrue(repr(sem).endswith('[unlocked, value:1]>'))
+        self.assertEndsWith(repr(sem), '[unlocked, value:1]>')
         self.assertTrue(RGX_REPR.match(repr(sem)))
 
         await sem.acquire()
-        self.assertTrue(repr(sem).endswith('[locked]>'))
+        self.assertEndsWith(repr(sem), '[locked]>')
         self.assertTrue('waiters' not in repr(sem))
         self.assertTrue(RGX_REPR.match(repr(sem)))
 
@@ -1819,6 +1846,36 @@ class BarrierTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all(results3))
 
         self.assertEqual(barrier1.n_waiting, 0)
+
+    async def test_filling_tasks_cancel_one_index_still_unique(self):
+        # See gh-155233: a task cancelled while the barrier is still
+        # filling used to leave its index available for reuse.
+        # Index counter is now calculated on demand during the draining phasis.
+        self.N = 3
+        barrier = asyncio.Barrier(self.N)
+        results = []
+
+        async def coro():
+            i = await barrier.wait()
+            results.append(i)
+
+        t1 = asyncio.create_task(coro())
+        t2 = asyncio.create_task(coro())
+        await asyncio.sleep(0)
+        self.assertEqual(barrier.n_waiting, 2)
+
+        t1.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await t1
+        await asyncio.sleep(0)
+        self.assertEqual(barrier.n_waiting, 1)
+
+        t3 = asyncio.create_task(coro())
+        t4 = asyncio.create_task(coro())
+        await asyncio.gather(t2, t3, t4)
+
+        self.assertEqual(sorted(results), list(range(self.N)))
+        self.assertEqual(barrier.n_waiting, 0)
 
 
 if __name__ == '__main__':
