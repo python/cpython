@@ -254,10 +254,11 @@ InvalidContinuation3:
 #undef ASCII_CHAR_MASK
 
 
+#if STRINGLIB_MAX_CHAR >= 0x80
 /* UTF-8 encoder specialized for a Unicode kind to avoid the slow
    PyUnicode_READ() macro. Delete some parts of the code depending on the kind:
    UCS-1 strings don't need to handle surrogates for example. */
-Py_LOCAL_INLINE(PyBytesWriter*)
+Py_LOCAL(PyBytesWriter*)
 STRINGLIB(utf8_encoder)(PyObject *unicode,
                         const STRINGLIB_CHAR *data,
                         Py_ssize_t size,
@@ -481,6 +482,7 @@ STRINGLIB(utf8_encoder)(PyObject *unicode,
     return NULL;
 #endif
 }
+#endif  /* STRINGLIB_MAX_CHAR >= 0x80 */
 
 /* The pattern for constructing UCS2-repeated masks. */
 #if SIZEOF_LONG == 8
@@ -630,7 +632,7 @@ IllegalSurrogate:
 
 
 #if STRINGLIB_MAX_CHAR >= 0x80
-Py_LOCAL_INLINE(Py_ssize_t)
+Py_LOCAL(Py_ssize_t)
 STRINGLIB(utf16_encode)(const STRINGLIB_CHAR *in,
                         Py_ssize_t len,
                         unsigned short **outptr,
@@ -752,7 +754,7 @@ STRINGLIB(utf16_encode)(const STRINGLIB_CHAR *in,
 #endif
 }
 
-static inline uint32_t
+Py_LOCAL(uint32_t)
 STRINGLIB(SWAB4)(STRINGLIB_CHAR ch)
 {
     uint32_t word = ch;
@@ -767,7 +769,7 @@ STRINGLIB(SWAB4)(STRINGLIB_CHAR ch)
 #endif
 }
 
-Py_LOCAL_INLINE(Py_ssize_t)
+Py_LOCAL(Py_ssize_t)
 STRINGLIB(utf32_encode)(const STRINGLIB_CHAR *in,
                         Py_ssize_t len,
                         uint32_t **outptr,
