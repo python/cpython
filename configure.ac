@@ -4842,6 +4842,12 @@ dnl hence CPPFLAGS instead of CFLAGS.
           [Define to 1 if you have a usable 'sqlite3_changes64' function.]
         )
       ])
+      AC_CHECK_LIB([sqlite3], [sqlite3_total_changes64], [
+        AC_DEFINE(
+          [_Py_SQLITE_HAVE_TOTAL_CHANGES64], [1],
+          [Define to 1 if you have a usable 'sqlite3_total_changes64' function.]
+        )
+      ])
     ], [
       have_supported_sqlite3=no
     ])

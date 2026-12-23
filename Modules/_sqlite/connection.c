@@ -47,15 +47,21 @@
 #endif
 
 #if defined(__APPLE__) && defined(__has_builtin)
-// __builtin_available check for sqlite3_changes64 runtime availability
+// __builtin_available checks for sqlite3_changes64 and
+// sqlite3_total_changes64 runtime availability
 // See Modules/posixmodule.c for more examples of this pattern
 #  if __has_builtin(__builtin_available)
 #    define HAVE_SQLITE3_CHANGES64_RUNTIME \
+        __builtin_available(macOS 12.3, iOS 15.4, tvOS 15.4, watchOS 8.5, *)
+#    define HAVE_SQLITE3_TOTAL_CHANGES64_RUNTIME \
         __builtin_available(macOS 12.3, iOS 15.4, tvOS 15.4, watchOS 8.5, *)
 #  endif
 #endif
 #ifndef HAVE_SQLITE3_CHANGES64_RUNTIME
 #  define HAVE_SQLITE3_CHANGES64_RUNTIME 1
+#endif
+#ifndef HAVE_SQLITE3_TOTAL_CHANGES64_RUNTIME
+#  define HAVE_SQLITE3_TOTAL_CHANGES64_RUNTIME 1
 #endif
 
 static const char *
@@ -1863,6 +1869,11 @@ pysqlite_connection_get_total_changes(PyObject *op, void *Py_UNUSED(closure))
     if (!pysqlite_check_connection(self)) {
         return NULL;
     }
+#ifdef _Py_SQLITE_HAVE_TOTAL_CHANGES64
+    if (HAVE_SQLITE3_TOTAL_CHANGES64_RUNTIME) {
+        return PyLong_FromLongLong(sqlite3_total_changes64(self->db));
+    }
+#endif
     return PyLong_FromLong(sqlite3_total_changes(self->db));
 }
 
