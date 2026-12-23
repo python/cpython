@@ -516,7 +516,7 @@ class ParseArgsTestCase(unittest.TestCase):
         args = ['--fast-ci', '--python', 'python -X dev']
         use_resources = dict.fromkeys(cmdline.ALL_RESOURCES)
         del use_resources['cpu']
-        regrtest = self.check_ci_mode(args, use_resources, rerun=False)
+        regrtest = self.check_ci_mode(args, use_resources)
         self.assertEqual(regrtest.timeout, 10 * 60)
         self.assertEqual(regrtest.python_cmd, ('python', '-X', 'dev'))
 
@@ -1746,6 +1746,37 @@ class ArgsTestCase(BaseTestCase):
                                               success=True),
                                   stats=TestStats(3, 1))
         os_helper.unlink(marker_filename)
+
+    def test_rerun_python_command(self):
+        # gh-94052: Failed tests are re-run with the custom Python command
+        marker_filename = os.path.abspath("regrtest_marker_filename")
+        self.addCleanup(os_helper.unlink, marker_filename)
+        self.assertFalse(os.path.exists(marker_filename))
+
+        code = textwrap.dedent(f"""
+            import os.path
+            import sys
+            import unittest
+
+            marker_filename = {marker_filename!r}
+
+            class Tests(unittest.TestCase):
+                def test_fail_once(self):
+                    self.assertTrue(sys.flags.dev_mode)
+                    if not os.path.exists(marker_filename):
+                        open(marker_filename, "w").close()
+                        self.fail("bug")
+        """)
+        testname = self.create_test(code=code)
+
+        python_cmd = shlex.join([sys.executable, '-X', 'dev'])
+        output = self.run_tests("--python", python_cmd, "-j1", "--rerun",
+                                testname, exitcode=0)
+        self.check_executed_tests(output, [testname],
+                                  rerun=Rerun(testname,
+                                              match="test_fail_once",
+                                              success=True),
+                                  stats=TestStats(2, 1), parallel=True)
 
     def test_rerun_setup_class_hook_failure(self):
         # FAILURE then FAILURE
