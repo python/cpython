@@ -12,14 +12,17 @@ classes. Asyncio has helpers that could be used to simplify this task.
 
    Third-parties should reuse existing asyncio code with caution,
    a new Python version is free to break backward compatibility
-   in *internal* part of API.
+   in the *internal* part of the API.
 
 
-Writing a Custom Event Loop
+.. _writing_custom_event_loop:
+
+Writing a custom event loop
 ===========================
 
-:class:`asyncio.AbstractEventLoop` declares very many methods.  Implementing all them
-from scratch is a tedious job.
+:class:`asyncio.AbstractEventLoop` declares very many methods.
+See :ref:`asyncio-event-loop-methods` for the full list.
+Implementing them all from scratch is a tedious job.
 
 A loop can get many common methods implementation for free by inheriting from
 :class:`asyncio.BaseEventLoop`.
@@ -52,7 +55,7 @@ For this purpose the following, *private* constructors are listed:
 
    *loop* is an optional event loop instance.
 
-.. method:: Task.__init__(coro, *, loop=None, name=None, context=None)
+.. method:: Task.__init__(coro, *, loop=None, name=None, context=None, eager_start=False)
 
    Create a built-in task instance.
 
@@ -62,6 +65,10 @@ For this purpose the following, *private* constructors are listed:
    .. versionchanged:: 3.11
 
       *context* argument is added.
+
+   .. versionchanged:: 3.12
+
+      *eager_start* argument is added.
 
 
 
@@ -96,3 +103,8 @@ visible by :func:`asyncio.all_tasks` and :func:`asyncio.current_task`:
 
    Call the function just after :meth:`coroutine.send` or :meth:`coroutine.throw`
    execution.
+
+To be visible in the :ref:`async call graph <asyncio-graph>`, a third party
+task implementation should also call :func:`future_add_to_awaited_by` and
+:func:`future_discard_from_awaited_by` when it starts and stops waiting on
+a future.
