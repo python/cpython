@@ -1,0 +1,3 @@
+Add the *seal_pages* parameter to :func:`gc.freeze` to keep new small objects
+out of partially used memory pools, which reduces copy-on-write after a
+:c:func:`!fork`.
