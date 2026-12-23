@@ -3624,6 +3624,25 @@ int _PyMem_init_obmalloc(PyInterpreterState *interp)
     return 0; // success
 }
 
+void
+_PyMem_SealPools(PyInterpreterState *interp)
+{
+#ifdef WITH_PYMALLOC
+    OMState *state = interp->obmalloc;
+    for (uint i = 0; i < NB_SMALL_SIZE_CLASSES; i++) {
+        poolp pool = usedpools[i + i];
+        while (pool != pool->nextpool) {
+            poolp next = pool->nextpool;
+            next->prevpool = pool->prevpool;
+            pool->prevpool->nextpool = next;
+            pool->nextpool = pool;
+            pool->prevpool = pool;
+            pool = next;
+        }
+    }
+#endif
+}
+
 
 #ifdef WITH_PYMALLOC
 
@@ -3806,7 +3825,7 @@ pymalloc_print_stats(FILE *out)
             freeblocks = NUMBLOCKS(sz) - p->ref.count;
             numfreeblocks[sz] += freeblocks;
 #ifdef Py_DEBUG
-            if (freeblocks > 0)
+            if (freeblocks > 0 && p->nextpool != p)
                 assert(pool_is_in_list(p, usedpools[sz + sz]));
 #endif
         }

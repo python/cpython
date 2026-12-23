@@ -7,6 +7,7 @@
 #include "Python.h"
 #include "pycore_gc.h"
 #include "pycore_object.h"      // _PyObject_IS_GC()
+#include "pycore_obmalloc.h"
 #include "pycore_pyatomic_ft_wrappers.h"  // FT_ATOMIC_LOAD_INT_RELAXED()
 #include "pycore_pystate.h"     // _PyInterpreterState_GET()
 
@@ -456,6 +457,10 @@ gc_is_finalized_impl(PyObject *module, PyObject *obj)
 @permit_long_summary
 gc.freeze
 
+    *
+    seal_pages: bool = False
+        Keep new small objects out of partially used memory pools.
+
 Freeze all current tracked objects and ignore them for future collections.
 
 This can be used before a POSIX fork() call to make the gc copy-on-write
@@ -465,11 +470,14 @@ allocation which can cause copy-on-write.
 [clinic start generated code]*/
 
 static PyObject *
-gc_freeze_impl(PyObject *module)
-/*[clinic end generated code: output=502159d9cdc4c139 input=02674706fc9c0de6]*/
+gc_freeze_impl(PyObject *module, int seal_pages)
+/*[clinic end generated code: output=123ae89a9cc4fea1 input=587fa14f67eef66d]*/
 {
     PyInterpreterState *interp = _PyInterpreterState_GET();
     _PyGC_Freeze(interp);
+    if (seal_pages) {
+        _PyMem_SealPools(interp);
+    }
     Py_RETURN_NONE;
 }
 

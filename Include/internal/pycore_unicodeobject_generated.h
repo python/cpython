@@ -768,6 +768,7 @@ _PyUnicode_InitStaticStrings(PyInterpreterState *interp) {
         offsetof(struct _Py_global_strings, identifiers._py_sched_priority._ascii.ob_base),
         offsetof(struct _Py_global_strings, identifiers._py_scheduler._ascii.ob_base),
         offsetof(struct _Py_global_strings, identifiers._py_script._ascii.ob_base),
+        offsetof(struct _Py_global_strings, identifiers._py_seal_pages._ascii.ob_base),
         offsetof(struct _Py_global_strings, identifiers._py_second._ascii.ob_base),
         offsetof(struct _Py_global_strings, identifiers._py_seconds._ascii.ob_base),
         offsetof(struct _Py_global_strings, identifiers._py_security_attributes._ascii.ob_base),

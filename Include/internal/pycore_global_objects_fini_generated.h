@@ -804,6 +804,7 @@ _PyStaticObjects_CheckAll(PyInterpreterState *interp) {
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(sched_priority), "sched_priority", 14);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(scheduler), "scheduler", 9);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(script), "script", 6);
+    _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(seal_pages), "seal_pages", 10);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(second), "second", 6);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(seconds), "seconds", 7);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(security_attributes), "security_attributes", 19);

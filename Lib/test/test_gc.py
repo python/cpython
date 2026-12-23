@@ -891,6 +891,36 @@ class GCTests(unittest.TestCase):
         gc.unfreeze()
         self.assertEqual(gc.get_freeze_count(), 0)
 
+    @unittest.skipIf(_testinternalcapi is None, "requires _testinternalcapi")
+    def test_freeze_seal_pages(self):
+        if 'pymalloc' not in _testinternalcapi.pymem_getallocatorsname():
+            self.skipTest('need pymalloc')
+
+        def allocate():
+            return [object() for _ in range(20_000)]
+
+        def pages(objects):
+            return {id(obj) // 4096 for obj in objects}
+
+        self.addCleanup(gc.unfreeze)
+
+        for seal_pages in False, True:
+            with self.subTest(seal_pages=seal_pages):
+                gc.freeze(seal_pages=True)
+
+                old = allocate()
+                del old[::2]
+
+                gc.freeze(seal_pages=seal_pages)
+
+                new = allocate()
+                self.assertEqual(pages(old).isdisjoint(pages(new)), seal_pages)
+
+                del old[::2]
+
+                new += allocate()
+                self.assertEqual(pages(old).isdisjoint(pages(new)), seal_pages)
+
     def test_get_objects(self):
         gc.collect()
         l = []

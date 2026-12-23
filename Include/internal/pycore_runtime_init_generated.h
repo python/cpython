@@ -2091,6 +2091,7 @@ extern "C" {
     INIT_ID(sched_priority), \
     INIT_ID(scheduler), \
     INIT_ID(script), \
+    INIT_ID(seal_pages), \
     INIT_ID(second), \
     INIT_ID(seconds), \
     INIT_ID(security_attributes), \

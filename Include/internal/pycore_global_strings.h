@@ -816,6 +816,7 @@ struct _Py_global_strings {
         STRUCT_FOR_ID(sched_priority)
         STRUCT_FOR_ID(scheduler)
         STRUCT_FOR_ID(script)
+        STRUCT_FOR_ID(seal_pages)
         STRUCT_FOR_ID(second)
         STRUCT_FOR_ID(seconds)
         STRUCT_FOR_ID(security_attributes)

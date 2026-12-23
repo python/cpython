@@ -237,7 +237,7 @@ The :mod:`!gc` module provides the following functions:
    .. versionadded:: 3.9
 
 
-.. function:: freeze()
+.. function:: freeze(*, seal_pages=False)
 
    Freeze all the objects tracked by the garbage collector; move them to a
    permanent generation and ignore them in all the future collections.
@@ -251,7 +251,16 @@ The :mod:`!gc` module provides the following functions:
    early in the parent process, ``gc.freeze()`` right before ``fork()``, and
    ``gc.enable()`` early in child processes.
 
+   If *seal_pages* is true, :ref:`pymalloc <pymalloc>` also stops placing new
+   objects in memory pools that are partially used at the time of the call.
+   Child processes then allocate from new pools instead of filling free space
+   in pages shared with the parent process. The free space in a sealed pool
+   stays unused until every object in the pool is freed.
+
    .. versionadded:: 3.7
+
+   .. versionchanged:: next
+      Added the *seal_pages* parameter.
 
 
 .. function:: unfreeze()
