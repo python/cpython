@@ -478,9 +478,8 @@ later:
 
 /*[clinic input]
 class OrderedDict "PyODictObject *" "&PyODict_Type"
-class odictiter "PyObject *" "&PyODictIter_Type"
 [clinic start generated code]*/
-/*[clinic end generated code: output=da39a3ee5e6b4b0d input=ae5599eeb14d29ae]*/
+/*[clinic end generated code: output=da39a3ee5e6b4b0d input=ca0641cf6143d4af]*/
 
 
 typedef struct _odictnode _ODictNode;
@@ -1736,12 +1735,26 @@ odictiter_traverse(PyObject *op, visitproc visit, void *arg)
     return 0;
 }
 
+/* Mark the iterator as exhausted. */
+static void
+odictiter_set_exhausted(odictiterobject *di)
+{
+    Py_CLEAR(di->di_current);
+#ifndef Py_GIL_DISABLED
+    // In the free-threaded build, di_odict is immutable and keeps the odict
+    // alive until the iterator is deallocated.  The caller holds the odict's
+    // lock, and other threads may read di_odict in order to acquire it.
+    Py_CLEAR(di->di_odict);
+#endif
+}
+
 /* In order to protect against modifications during iteration, we track
  * the current key instead of the current node. */
 static PyObject *
 odictiter_nextkey_lock_held(odictiterobject *di)
 {
     assert(di->di_odict != NULL);
+    _Py_CRITICAL_SECTION_ASSERT_OBJECT_LOCKED(di);
     _Py_CRITICAL_SECTION_ASSERT_OBJECT_LOCKED(di->di_odict);
     PyObject *key = NULL;
     _ODictNode *node;
@@ -1787,37 +1800,15 @@ odictiter_nextkey_lock_held(odictiterobject *di)
     return key;
 
 done:
-    Py_CLEAR(di->di_odict);
+    odictiter_set_exhausted(di);
     return key;
 }
 
-
 static PyObject *
-odictiter_nextkey(odictiterobject *di)
+odictiter_iternext_lock_held(odictiterobject *di)
 {
-    _Py_CRITICAL_SECTION_ASSERT_OBJECT_LOCKED(di);
-    if (di->di_odict == NULL) {
-        return NULL;
-    }
-    PyObject *res;
-    Py_BEGIN_CRITICAL_SECTION(di->di_odict);
-    res = odictiter_nextkey_lock_held(di);
-    Py_END_CRITICAL_SECTION();
-    return res;
-}
-
-/*[clinic input]
-@critical_section
-odictiter.__next__ as odictiter_iternext
-[clinic start generated code]*/
-
-static PyObject *
-odictiter_iternext_impl(PyObject *self)
-/*[clinic end generated code: output=71aef8eec9e1a133 input=bc8bec6c85481b93]*/
-{
-    odictiterobject *di = (odictiterobject*)self;
     PyObject *result, *value;
-    PyObject *key = odictiter_nextkey(di);  /* new reference */
+    PyObject *key = odictiter_nextkey_lock_held(di);  /* new reference */
 
     if (key == NULL)
         return NULL;
@@ -1865,9 +1856,24 @@ odictiter_iternext_impl(PyObject *self)
     return result;
 
 error:
-    Py_CLEAR(di->di_current);
-    Py_CLEAR(di->di_odict);
+    odictiter_set_exhausted(di);
     return NULL;
+}
+
+static PyObject *
+odictiter_iternext(PyObject *self)
+{
+    odictiterobject *di = (odictiterobject *)self;
+    if (di->di_odict == NULL) {
+        return NULL;
+    }
+    PyObject *res;
+    // Lock both objects for the whole step: with nested critical sections,
+    // blocking on the odict would release the iterator's lock.
+    Py_BEGIN_CRITICAL_SECTION2(di, di->di_odict);
+    res = odictiter_iternext_lock_held(di);
+    Py_END_CRITICAL_SECTION2();
+    return res;
 }
 
 

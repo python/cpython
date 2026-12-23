@@ -1,0 +1,2 @@
+Fix crashes in the :class:`collections.OrderedDict` iterator on the
+:term:`free-threaded build` when the iterator is exhausted.

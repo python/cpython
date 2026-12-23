@@ -86,6 +86,23 @@ class TestOrderedDict(unittest.TestCase):
             [mutate, *[iterate for _ in range(8)]],
         )
 
+    def test_shared_iterator_exhaustion_race(self):
+        # gh-163208: threads exhausting a shared iterator must not crash,
+        # including when there is contention on the dict's lock.
+        od = OrderedDict((i, i) for i in range(50))
+        iterators = [iter(od.values()) for _ in range(300)]
+
+        def contend():
+            for _ in range(1000):
+                od.copy()
+
+        def iterate():
+            for it in iterators:
+                for _ in it:
+                    pass
+
+        threading_helper.run_concurrently([contend] * 2 + [iterate] * 4)
+
 
 if __name__ == "__main__":
     unittest.main()
