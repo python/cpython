@@ -8,6 +8,7 @@ import types
 import unittest
 
 from test.support import threading_helper
+from test.support.isolation import runInSubprocess
 from test.test_importlib import util as test_util
 
 
@@ -223,6 +224,32 @@ sys.modules[__name__].__class__ = ImmutableModule
             module.CONSTANT = 2.71
         with self.assertRaises(AttributeError):
             del module.CONSTANT
+
+    @runInSubprocess()
+    def test_lazy_finder_wrapping_threading(self):
+        # gh-127116: LazyLoader.exec_module() must not import threading,
+        # which could be lazily loaded by the same finder.
+        class LazyFinder:
+            @classmethod
+            def find_spec(cls, name, path=None, target=None):
+                for finder in sys.meta_path:
+                    if finder is not cls:
+                        spec = finder.find_spec(name, path, target)
+                        if spec is not None:
+                            break
+                else:
+                    return None
+                if spec.loader is not None:
+                    spec.loader = util.LazyLoader(spec.loader)
+                return spec
+
+        sys.modules.pop('threading', None)
+        sys.meta_path.insert(0, LazyFinder)
+        try:
+            import threading
+        finally:
+            sys.meta_path.remove(LazyFinder)
+        self.assertIsNotNone(threading.RLock)
 
 
 if __name__ == '__main__':
