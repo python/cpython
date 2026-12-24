@@ -3285,8 +3285,11 @@ class _TypedDictMeta(type):
                 own = annotationlib.call_annotate_function(
                     own_annotate, format, owner=tp_dict)
                 if format != annotationlib.Format.STRING:
+                    # The owner lets ForwardRef find the type parameters.
+                    owner = tp_dict if tp_dict.__type_params__ else None
                     own = {
-                        n: _type_check(tp, msg, module=tp_dict.__module__)
+                        n: _type_check(tp, msg, module=tp_dict.__module__,
+                                       owner=owner)
                         for n, tp in own.items()
                     }
             elif format == annotationlib.Format.STRING:

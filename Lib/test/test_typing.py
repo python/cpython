@@ -7439,6 +7439,21 @@ class GetTypeHintsTests(BaseTestCase):
         self.assertEqual(TD.__annotations__, {'a': EqualToForwardRef('UniqueT', owner=TD, module=TD.__module__)})
         self.assertEqual(get_type_hints(TD), {'a': TD.__type_params__[0]})
 
+    def test_quoted_annotation_in_generic_typeddict(self):
+        # gh-164103: unlike the test above, no "from __future__" here
+        class TD[UniqueT](TypedDict):
+            a: "UniqueT"
+
+        class Child(TD):
+            b: int
+
+        UniqueT, = TD.__type_params__
+        for cls in (TD, Child):
+            with self.subTest(cls=cls.__name__):
+                anno = cls.__annotations__['a']
+                self.assertEqual(anno, EqualToForwardRef('UniqueT', owner=TD, module=__name__))
+                self.assertIs(anno.evaluate(), UniqueT)
+
     def test_get_type_hints_order(self):
         """Ensure that the order of function annotations matches the order they're defined"""
         def f(positional: int, /, normal: str, *args: bytes, kwarg: list, **kwargs: bool) -> tuple:

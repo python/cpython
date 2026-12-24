@@ -1,0 +1,2 @@
+Fix :exc:`NameError` when evaluating a quoted annotation in a generic
+:class:`typing.TypedDict` that refers to one of its type parameters.
