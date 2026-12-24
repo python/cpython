@@ -773,7 +773,7 @@ Retrieving source code
 
    .. versionchanged:: 3.16
       Frames and tracebacks are first matched to a module in :data:`sys.modules`
-      using the frame's global namespace and normalized filename.
+      using the frame's global namespace and filename.
       Code objects still use filename-based lookup, which can identify a
       different module when multiple modules share a filename.
 
