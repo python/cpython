@@ -23,5 +23,3 @@ STRINGLIB(count)(const STRINGLIB_CHAR* str, Py_ssize_t str_len,
 
     return count;
 }
-
-

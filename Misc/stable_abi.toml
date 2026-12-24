@@ -1,25 +1,21 @@
-# This file lists the contents of the Limited API and Stable ABI.
+# This file lists the contents of Limited API and Stable ABI.
 # Please append new items at the end.
 
 # The syntax of this file is not fixed.
-# It is designed to be read only by Tools/stable_abi.py, which can change
+# It is designed to be read only by Tools/build/stable_abi.py, which can change
 # without notice.
 
 # For the history of the stable ABI prior to this file,
-# see the history of PC/python3dll.c and before that, PC/python3.def,
+# see the history of Platforms/Windows/python3dll.c (formerly
+# PC/python3dll.c) and before that, PC/python3.def,
 # and PC/pythonXYstub.def
 
 
 # The current format is TOML.
 
 # There are these kinds of top-level "items":
-# - struct: A C struct. Currently this file does not distinguish between:
-#   - opaque structs, which the Limited API only handles via pointers
-#     (so these can change at any time)
-#   - structs where only certain members are part of the stable ABI (e.g.
-#     PyObject)
-#   - structs which must not be changed at all (e.g. PyType_Slot, which is
-#     fully defined and used in arrays)
+# - struct: A C struct. See `struct_abi_kind` for how much of the struct is
+#   exposed.
 # - function: A function that must be kept available (and exported, i.e. not
 #   converted to a macro).
 # - const: A simple value, defined with `#define`.
@@ -42,10 +38,37 @@
 #     of the stable ABI.
 #   - a combination of the above (functions that were called by macros that
 #     were public in the past)
+# - struct_abi_kind: for `struct`, defines how much of the struct is exposed:
+#   - 'full-abi': All of the struct is part of the ABI, including the size
+#     (users may define arrays of these structs).
+#     Typically used for initialization, rather than at runtime.
+#     Any members whose names start with an underscore are not part of the
+#     limited API; they're for CPython's use only.
+#   - 'opaque': No members are part of the ABI, nor is the size. The Limited
+#     API only handles these via pointers. The C definition should be
+#     incomplete (opaque).
+#   - 'abi3t-opaque': 'full-abi' in abi3; 'opaque' in abi3t.
+#     For docs, the generated annotation refers to details that need to
+#     be added to the ReST file manually.
+#   - 'members':
+#     - 'opaque' in abi3t.
+#     - In abi3, only specific members are part of the stable ABI.
+#       The struct's size may change, so it can't be used in arrays.
+#     Do not add new structs of this kind without an extremely good reason.
+#     For docs, the generated annotation refers to details that need to
+#     be added to the ReST file manually.
+# - members: For `struct` with struct_abi_kind = 'members', a list of the
+#   exposed members.
 # - doc: for `feature_macro`, the blurb added in documentation
 # - windows: for `feature_macro`, this macro is defined on Windows.
 #   (This info is used to generate the DLL manifest and needs to be available
 #   on all platforms.)
+# - abi3t_opaque: In abi3t, this struct is opaque (as if `struct_abi_kind`
+#   was 'opaque' and `members` was missing).
+# - is_static_inline_function: for `macro`: actually implemented as a static
+#   inline function, rather than a macro.
+# - corresponding_object: For constant IDs used with Py_GetConstant to retrieve
+#   an object: C name of the associated constant.
 
 # Removing items from this file is generally not allowed, and additions should
 # be considered with that in mind. See the devguide for exact rules:
@@ -71,7 +94,13 @@
 [feature_macro.Py_REF_DEBUG]
     doc = 'when Python is compiled in debug mode (with Py_REF_DEBUG)'
     windows = 'maybe'
+[feature_macro.Py_TRACE_REFS]
+    # nb. This mode is not compatible with Stable ABI/Limited API.
+    doc = 'when Python is compiled with Py_TRACE_REFS'
+    windows = 'maybe'
 
+
+### Python 3.2 (initial version) ############################################
 
 # Mentioned in PEP 384:
 
@@ -87,17 +116,17 @@
     added = '3.2'
     struct_abi_kind = 'full-abi'
 [struct.PyMemberDef]
-    added = '3.2'
+    added = '3.2'  # Before 3.12, PyMemberDef required #include "structmember.h"
     struct_abi_kind = 'full-abi'
 [struct.PyGetSetDef]
     added = '3.2'
     struct_abi_kind = 'full-abi'
 [struct.PyModuleDef_Base]
     added = '3.2'
-    struct_abi_kind = 'full-abi'
+    struct_abi_kind = 'abi3t-opaque'
 [struct.PyModuleDef]
     added = '3.2'
-    struct_abi_kind = 'full-abi'
+    struct_abi_kind = 'abi3t-opaque'
 [struct.PyStructSequence_Field]
     added = '3.2'
     struct_abi_kind = 'full-abi'
@@ -274,10 +303,12 @@
 [const.Py_sq_inplace_repeat]
     added = '3.2'
 [const.Py_mp_length]
+    # Note: value changed in 3.15 (old value is still accepted)
     added = '3.2'
 [const.Py_mp_subscript]
     added = '3.2'
 [const.Py_mp_ass_subscript]
+    # Note: value changed in 3.15 (old value is still accepted)
     added = '3.2'
 
 [typedef.Py_uintptr_t]
@@ -390,10 +421,12 @@
     added = '3.2'
 [data.PyBaseObject_Type]
     added = '3.2'
+    abi_only = true
 [function.PyBool_FromLong]
     added = '3.2'
 [data.PyBool_Type]
     added = '3.2'
+    abi_only = true
 [data.PyByteArrayIter_Type]
     added = '3.2'
 [function.PyByteArray_AsString]
@@ -410,6 +443,7 @@
     added = '3.2'
 [data.PyByteArray_Type]
     added = '3.2'
+    abi_only = true
 [data.PyBytesIter_Type]
     added = '3.2'
 [function.PyBytes_AsString]
@@ -438,8 +472,10 @@
     added = '3.2'
 [data.PyBytes_Type]
     added = '3.2'
+    abi_only = true
 [function.PyCFunction_Call]
     added = '3.2'
+    abi_only = true
 [function.PyCFunction_GetFlags]
     added = '3.2'
 [function.PyCFunction_GetFunction]
@@ -450,6 +486,7 @@
     added = '3.2'
 [data.PyCFunction_Type]
     added = '3.2'
+    abi_only = true
 [function.PyCallIter_New]
     added = '3.2'
 [data.PyCallIter_Type]
@@ -480,8 +517,10 @@
     added = '3.2'
 [data.PyCapsule_Type]
     added = '3.2'
+    abi_only = true
 [data.PyClassMethodDescr_Type]
     added = '3.2'
+    abi_only = true
 [function.PyCodec_BackslashReplaceErrors]
     added = '3.2'
 [function.PyCodec_Decode]
@@ -524,6 +563,7 @@
     added = '3.2'
 [data.PyComplex_Type]
     added = '3.2'
+    abi_only = true
 [function.PyDescr_NewClassMethod]
     added = '3.2'
 [function.PyDescr_NewGetSet]
@@ -546,6 +586,7 @@
     added = '3.2'
 [data.PyDictProxy_Type]
     added = '3.2'
+    abi_only = true
 [data.PyDictValues_Type]
     added = '3.2'
 [function.PyDict_Clear]
@@ -584,14 +625,17 @@
     added = '3.2'
 [data.PyDict_Type]
     added = '3.2'
+    abi_only = true
 [function.PyDict_Update]
     added = '3.2'
 [function.PyDict_Values]
     added = '3.2'
 [data.PyEllipsis_Type]
     added = '3.2'
+    abi_only = true
 [data.PyEnum_Type]
     added = '3.2'
+    abi_only = true
 [function.PyErr_BadArgument]
     added = '3.2'
 [function.PyErr_BadInternalCall]
@@ -654,14 +698,18 @@
     added = '3.2'
 [function.PyEval_AcquireLock]
     added = '3.2'
+    abi_only = true
 [function.PyEval_AcquireThread]
     added = '3.2'
 [function.PyEval_CallFunction]
     added = '3.2'
+    abi_only = true
 [function.PyEval_CallMethod]
     added = '3.2'
+    abi_only = true
 [function.PyEval_CallObjectWithKeywords]
     added = '3.2'
+    abi_only = true
 [function.PyEval_EvalCode]
     added = '3.2'
 [function.PyEval_EvalCodeEx]
@@ -684,8 +732,10 @@
     added = '3.2'
 [function.PyEval_InitThreads]
     added = '3.2'
+    abi_only = true
 [function.PyEval_ReleaseLock]
     added = '3.2'
+    abi_only = true
 [function.PyEval_ReleaseThread]
     added = '3.2'
 [function.PyEval_RestoreThread]
@@ -694,102 +744,148 @@
     added = '3.2'
 [function.PyEval_ThreadsInitialized]
     added = '3.2'
+    abi_only = true
 [data.PyExc_ArithmeticError]
     added = '3.2'
+    abi_only = true
 [data.PyExc_AssertionError]
     added = '3.2'
+    abi_only = true
 [data.PyExc_AttributeError]
     added = '3.2'
+    abi_only = true
 [data.PyExc_BaseException]
     added = '3.2'
-[data.PyExc_BaseExceptionGroup]
-    added = '3.11'
+    abi_only = true
 [data.PyExc_BufferError]
     added = '3.2'
+    abi_only = true
 [data.PyExc_BytesWarning]
     added = '3.2'
+    abi_only = true
 [data.PyExc_DeprecationWarning]
     added = '3.2'
+    abi_only = true
 [data.PyExc_EOFError]
     added = '3.2'
+    abi_only = true
 [data.PyExc_EnvironmentError]
     added = '3.2'
+    abi_only = true
 [data.PyExc_Exception]
     added = '3.2'
+    abi_only = true
 [data.PyExc_FloatingPointError]
     added = '3.2'
+    abi_only = true
 [data.PyExc_FutureWarning]
     added = '3.2'
+    abi_only = true
 [data.PyExc_GeneratorExit]
     added = '3.2'
+    abi_only = true
 [data.PyExc_IOError]
     added = '3.2'
+    abi_only = true
 [data.PyExc_ImportError]
     added = '3.2'
+    abi_only = true
 [data.PyExc_ImportWarning]
     added = '3.2'
+    abi_only = true
 [data.PyExc_IndentationError]
     added = '3.2'
+    abi_only = true
 [data.PyExc_IndexError]
     added = '3.2'
+    abi_only = true
 [data.PyExc_KeyError]
     added = '3.2'
+    abi_only = true
 [data.PyExc_KeyboardInterrupt]
     added = '3.2'
+    abi_only = true
 [data.PyExc_LookupError]
     added = '3.2'
+    abi_only = true
 [data.PyExc_MemoryError]
     added = '3.2'
+    abi_only = true
 [data.PyExc_NameError]
     added = '3.2'
+    abi_only = true
 [data.PyExc_NotImplementedError]
     added = '3.2'
+    abi_only = true
 [data.PyExc_OSError]
     added = '3.2'
+    abi_only = true
 [data.PyExc_OverflowError]
     added = '3.2'
+    abi_only = true
 [data.PyExc_PendingDeprecationWarning]
     added = '3.2'
+    abi_only = true
 [data.PyExc_ReferenceError]
     added = '3.2'
+    abi_only = true
 [data.PyExc_RuntimeError]
     added = '3.2'
+    abi_only = true
 [data.PyExc_RuntimeWarning]
     added = '3.2'
+    abi_only = true
 [data.PyExc_StopIteration]
     added = '3.2'
+    abi_only = true
 [data.PyExc_SyntaxError]
     added = '3.2'
+    abi_only = true
 [data.PyExc_SyntaxWarning]
     added = '3.2'
+    abi_only = true
 [data.PyExc_SystemError]
     added = '3.2'
+    abi_only = true
 [data.PyExc_SystemExit]
     added = '3.2'
+    abi_only = true
 [data.PyExc_TabError]
     added = '3.2'
+    abi_only = true
 [data.PyExc_TypeError]
     added = '3.2'
+    abi_only = true
 [data.PyExc_UnboundLocalError]
     added = '3.2'
+    abi_only = true
 [data.PyExc_UnicodeDecodeError]
     added = '3.2'
+    abi_only = true
 [data.PyExc_UnicodeEncodeError]
     added = '3.2'
+    abi_only = true
 [data.PyExc_UnicodeError]
     added = '3.2'
+    abi_only = true
 [data.PyExc_UnicodeTranslateError]
     added = '3.2'
+    abi_only = true
 [data.PyExc_UnicodeWarning]
     added = '3.2'
+    abi_only = true
 [data.PyExc_UserWarning]
     added = '3.2'
+    abi_only = true
 [data.PyExc_ValueError]
     added = '3.2'
+    abi_only = true
 [data.PyExc_Warning]
     added = '3.2'
+    abi_only = true
 [data.PyExc_ZeroDivisionError]
     added = '3.2'
+    abi_only = true
 [function.PyException_GetCause]
     added = '3.2'
 [function.PyException_GetContext]
@@ -812,6 +908,7 @@
     added = '3.2'
 [data.PyFilter_Type]
     added = '3.2'
+    abi_only = true
 [function.PyFloat_AsDouble]
     added = '3.2'
 [function.PyFloat_FromDouble]
@@ -826,10 +923,12 @@
     added = '3.2'
 [data.PyFloat_Type]
     added = '3.2'
+    abi_only = true
 [function.PyFrozenSet_New]
     added = '3.2'
 [data.PyFrozenSet_Type]
     added = '3.2'
+    abi_only = true
 [function.PyGC_Collect]
     added = '3.2'
 [function.PyGILState_Ensure]
@@ -840,6 +939,7 @@
     added = '3.2'
 [data.PyGetSetDescr_Type]
     added = '3.2'
+    abi_only = true
 [function.PyImport_AddModule]
     added = '3.2'
 [function.PyImport_AppendInittab]
@@ -868,6 +968,7 @@
     added = '3.2'
 [function.PyImport_ImportModuleNoBlock]
     added = '3.2'
+    abi_only = true
 [function.PyImport_ReloadModule]
     added = '3.2'
 [function.PyInterpreterState_Clear]
@@ -906,6 +1007,7 @@
     added = '3.2'
 [data.PyList_Type]
     added = '3.2'
+    abi_only = true
 [data.PyLongRangeIter_Type]
     added = '3.2'
 [function.PyLong_AsDouble]
@@ -954,8 +1056,10 @@
     added = '3.2'
 [data.PyLong_Type]
     added = '3.2'
+    abi_only = true
 [data.PyMap_Type]
     added = '3.2'
+    abi_only = true
 [function.PyMapping_Check]
     added = '3.2'
 [function.PyMapping_GetItemString]
@@ -984,14 +1088,17 @@
     added = '3.2'
 [data.PyMemberDescr_Type]
     added = '3.2'
+    abi_only = true
 [function.PyMemoryView_FromObject]
     added = '3.2'
 [function.PyMemoryView_GetContiguous]
     added = '3.2'
 [data.PyMemoryView_Type]
     added = '3.2'
+    abi_only = true
 [data.PyMethodDescr_Type]
     added = '3.2'
+    abi_only = true
 [function.PyModule_AddIntConstant]
     added = '3.2'
 [function.PyModule_AddObject]
@@ -1016,6 +1123,7 @@
     added = '3.2'
 [data.PyModule_Type]
     added = '3.2'
+    abi_only = true
 [function.PyNumber_Absolute]
     added = '3.2'
 [function.PyNumber_Add]
@@ -1209,12 +1317,15 @@
     added = '3.2'
 [data.PyProperty_Type]
     added = '3.2'
+    abi_only = true
 [data.PyRangeIter_Type]
     added = '3.2'
 [data.PyRange_Type]
     added = '3.2'
+    abi_only = true
 [data.PyReversed_Type]
     added = '3.2'
+    abi_only = true
 [function.PySeqIter_New]
     added = '3.2'
 [data.PySeqIter_Type]
@@ -1277,6 +1388,7 @@
     added = '3.2'
 [data.PySet_Type]
     added = '3.2'
+    abi_only = true
 [function.PySlice_GetIndices]
     added = '3.2'
 [function.PySlice_GetIndicesEx]
@@ -1285,6 +1397,7 @@
     added = '3.2'
 [data.PySlice_Type]
     added = '3.2'
+    abi_only = true
 [function.PyState_FindModule]
     added = '3.2'
 [function.PyStructSequence_GetItem]
@@ -1297,10 +1410,13 @@
     added = '3.2'
 [data.PySuper_Type]
     added = '3.2'
+    abi_only = true
 [function.PySys_AddWarnOption]
     added = '3.2'
+    abi_only = true
 [function.PySys_AddWarnOptionUnicode]
     added = '3.2'
+    abi_only = true
 [function.PySys_FormatStderr]
     added = '3.2'
 [function.PySys_FormatStdout]
@@ -1309,16 +1425,21 @@
     added = '3.2'
 [function.PySys_HasWarnOptions]
     added = '3.2'
+    abi_only = true
 [function.PySys_ResetWarnOptions]
     added = '3.2'
+    abi_only = true
 [function.PySys_SetArgv]
     added = '3.2'
+    abi_only = true
 [function.PySys_SetArgvEx]
     added = '3.2'
+    abi_only = true
 [function.PySys_SetObject]
     added = '3.2'
 [function.PySys_SetPath]
     added = '3.2'
+    abi_only = true
 [function.PySys_WriteStderr]
     added = '3.2'
 [function.PySys_WriteStdout]
@@ -1346,6 +1467,7 @@
     added = '3.2'
 [data.PyTraceBack_Type]
     added = '3.2'
+    abi_only = true
 [data.PyTupleIter_Type]
     added = '3.2'
 [function.PyTuple_GetItem]
@@ -1362,6 +1484,7 @@
     added = '3.2'
 [data.PyTuple_Type]
     added = '3.2'
+    abi_only = true
 [function.PyType_ClearCache]
     added = '3.2'
 [function.PyType_GenericAlloc]
@@ -1378,6 +1501,7 @@
     added = '3.2'
 [data.PyType_Type]
     added = '3.2'
+    abi_only = true
 [function.PyUnicodeDecodeError_Create]
     added = '3.2'
 [function.PyUnicodeDecodeError_GetEncoding]
@@ -1438,14 +1562,18 @@
     added = '3.2'
 [function.PyUnicode_AsDecodedObject]
     added = '3.2'
+    abi_only = true
 [function.PyUnicode_AsDecodedUnicode]
     added = '3.2'
+    abi_only = true
 [function.PyUnicode_AsEncodedObject]
     added = '3.2'
+    abi_only = true
 [function.PyUnicode_AsEncodedString]
     added = '3.2'
 [function.PyUnicode_AsEncodedUnicode]
     added = '3.2'
+    abi_only = true
 [function.PyUnicode_AsLatin1String]
     added = '3.2'
 [function.PyUnicode_AsRawUnicodeEscapeString]
@@ -1568,18 +1696,22 @@
     added = '3.2'
 [data.PyUnicode_Type]
     added = '3.2'
+    abi_only = true
 [function.PyWeakref_GetObject]
     added = '3.2'
+    abi_only = true
 [function.PyWeakref_NewProxy]
     added = '3.2'
 [function.PyWeakref_NewRef]
     added = '3.2'
 [data.PyWrapperDescr_Type]
     added = '3.2'
+    abi_only = true
 [function.PyWrapper_New]
     added = '3.2'
 [data.PyZip_Type]
     added = '3.2'
+    abi_only = true
 [function.Py_AddPendingCall]
     added = '3.2'
 [function.Py_AtExit]
@@ -1598,6 +1730,7 @@
     added = '3.2'
 [data.Py_FileSystemDefaultEncoding]
     added = '3.2'
+    abi_only = true
 [function.Py_Finalize]
     added = '3.2'
 [function.Py_GetBuildInfo]
@@ -1608,24 +1741,31 @@
     added = '3.2'
 [function.Py_GetExecPrefix]
     added = '3.2'
+    abi_only = true
 [function.Py_GetPath]
     added = '3.2'
+    abi_only = true
 [function.Py_GetPlatform]
     added = '3.2'
 [function.Py_GetPrefix]
     added = '3.2'
+    abi_only = true
 [function.Py_GetProgramFullPath]
     added = '3.2'
+    abi_only = true
 [function.Py_GetProgramName]
     added = '3.2'
+    abi_only = true
 [function.Py_GetPythonHome]
     added = '3.2'
+    abi_only = true
 [function.Py_GetRecursionLimit]
     added = '3.2'
 [function.Py_GetVersion]
     added = '3.2'
 [data.Py_HasFileSystemDefaultEncoding]
     added = '3.2'
+    abi_only = true
 [function.Py_IncRef]
     added = '3.2'
 [function.Py_Initialize]
@@ -1646,8 +1786,10 @@
     added = '3.2'
 [function.Py_SetProgramName]
     added = '3.2'
+    abi_only = true
 [function.Py_SetPythonHome]
     added = '3.2'
+    abi_only = true
 [function.Py_SetRecursionLimit]
     added = '3.2'
 [function.Py_VaBuildValue]
@@ -1730,12 +1872,16 @@
 
 [function.PyObject_AsCharBuffer]
     added = '3.2'
+    abi_only = true
 [function.PyObject_AsReadBuffer]
     added = '3.2'
+    abi_only = true
 [function.PyObject_AsWriteBuffer]
     added = '3.2'
+    abi_only = true
 [function.PyObject_CheckReadBuffer]
     added = '3.2'
+    abi_only = true
 
 # Flags are implicitly part of the ABI:
 
@@ -1759,7 +1905,6 @@
 [const.METH_COEXIST]
     added = '3.2'
 # METH_STACKLESS is undocumented
-# METH_FASTCALL is not part of limited API.
 
 # The following are defined in private headers, but historically
 # they were exported as part of the stable ABI.
@@ -1770,11 +1915,9 @@
     added = '3.2'
     abi_only = true
 [function.PyMember_GetOne]
-    added = '3.2'
-    abi_only = true
+    added = '3.2'  # Before 3.12, available in "structmember.h"
 [function.PyMember_SetOne]
-    added = '3.2'
-    abi_only = true
+    added = '3.2'  # Before 3.12, available in "structmember.h"
 
 # TLS api is deprecated; superseded by TSS API
 
@@ -1816,6 +1959,25 @@
 [function.PyThread_start_new_thread]
     added = '3.2'
 
+# Python 3.2 macros
+
+[macro.Py_CLEAR]
+    added = '3.2'
+[macro.Py_DECREF]
+    added = '3.2'
+[macro.Py_INCREF]
+    added = '3.2'
+    is_static_inline_function = true
+[macro.Py_XDECREF]
+    added = '3.2'
+    is_static_inline_function = true
+[macro.Py_XINCREF]
+    added = '3.2'
+    is_static_inline_function = true
+
+
+### Python 3.3 ##############################################################
+
 # The following were added in PC/python3.def in Python 3.3:
 # 7800f75827b1be557be16f3b18f5170fbf9fae08
 # 9c56409d3353b8cd4cfc19e0467bbe23fd34fc92
@@ -1845,6 +2007,9 @@
 [function.PyThread_GetInfo]
     added = '3.3'
 
+
+### Python 3.4 ##############################################################
+
 # The following were added in PC/python3.def in Python 3.4:
 # 3ba3a3ee56c142e93d6bbe20ff6bf939212a30f0
 
@@ -1852,6 +2017,9 @@
     added = '3.4'
 [function.PyType_GetSlot]
     added = '3.4'
+
+
+### Python 3.5 ##############################################################
 
 # The following were added in PC/python3.def in Python 3.5:
 # 11d7b1423fc44d764eba7065ea5eba58ed748b21
@@ -1863,6 +2031,15 @@
     added = '3.5'
 [data.PyModuleDef_Type]
     added = '3.5'
+[const.Py_mod_create]
+    # Note: value changed in 3.15 (old value is still accepted)
+    added = '3.5'
+[const.Py_mod_exec]
+    # Note: value changed in 3.15 (old value is still accepted)
+    added = '3.5'
+[struct.PyModuleDef_Slot]
+    added = '3.5'
+    struct_abi_kind = 'full-abi'
 
 # New slots in 3.5:
 # d51374ed78a3e3145911a16cdf3b9b84b3ba7d15 - Matrix multiplication (PEP 465)
@@ -1882,6 +2059,9 @@
 [const.Py_tp_finalize]
     added = '3.5'
 
+
+### Python 3.6 ##############################################################
+
 # The following were added in PC/python3.def in Python 3.6:
 
 [function.Py_FinalizeEx]
@@ -1895,6 +2075,10 @@
     added = '3.6'
 [data.PyExc_ModuleNotFoundError]
     added = '3.6'
+    abi_only = true
+
+
+### Python 3.7 ##############################################################
 
 # The following were added in PC/python3.def in Python 3.6.1 and 3.5.3/3.5.4:
 
@@ -1912,40 +2096,58 @@
     added = '3.7'  # (and 3.6.1 and 3.5.3)
 [data.PyExc_BlockingIOError]
     added = '3.7'  # (and 3.6.1 and 3.5.3)
+    abi_only = true
 [data.PyExc_BrokenPipeError]
     added = '3.7'  # (and 3.6.1 and 3.5.3)
+    abi_only = true
 [data.PyExc_ChildProcessError]
     added = '3.7'  # (and 3.6.1 and 3.5.3)
+    abi_only = true
 [data.PyExc_ConnectionAbortedError]
     added = '3.7'  # (and 3.6.1 and 3.5.3)
+    abi_only = true
 [data.PyExc_ConnectionError]
     added = '3.7'  # (and 3.6.1 and 3.5.3)
+    abi_only = true
 [data.PyExc_ConnectionRefusedError]
     added = '3.7'  # (and 3.6.1 and 3.5.3)
+    abi_only = true
 [data.PyExc_ConnectionResetError]
     added = '3.7'  # (and 3.6.1 and 3.5.3)
+    abi_only = true
 [data.PyExc_FileExistsError]
     added = '3.7'  # (and 3.6.1 and 3.5.3)
+    abi_only = true
 [data.PyExc_FileNotFoundError]
     added = '3.7'  # (and 3.6.1 and 3.5.3)
+    abi_only = true
 [data.PyExc_InterruptedError]
     added = '3.7'  # (and 3.6.1 and 3.5.3)
+    abi_only = true
 [data.PyExc_IsADirectoryError]
     added = '3.7'  # (and 3.6.1 and 3.5.3)
+    abi_only = true
 [data.PyExc_NotADirectoryError]
     added = '3.7'  # (and 3.6.1 and 3.5.3)
+    abi_only = true
 [data.PyExc_PermissionError]
     added = '3.7'  # (and 3.6.1 and 3.5.3)
+    abi_only = true
 [data.PyExc_ProcessLookupError]
     added = '3.7'  # (and 3.6.1 and 3.5.3)
+    abi_only = true
 [data.PyExc_RecursionError]
     added = '3.7'  # (and 3.6.1 and 3.5.3)
+    abi_only = true
 [data.PyExc_ResourceWarning]
     added = '3.7'  # (and 3.6.1 and 3.5.3)
+    abi_only = true
 [data.PyExc_StopAsyncIteration]
     added = '3.7'  # (and 3.6.1 and 3.5.3)
+    abi_only = true
 [data.PyExc_TimeoutError]
     added = '3.7'  # (and 3.6.1 and 3.5.3)
+    abi_only = true
 [function.PyImport_AddModuleObject]
     added = '3.7'  # (and 3.6.1 and 3.5.3)
 [function.PyImport_ExecCodeModuleObject]
@@ -1980,6 +2182,7 @@
     added = '3.7'  # (and 3.6.1 and 3.5.3)
 [function.PySys_AddXOption]
     added = '3.7'  # (and 3.6.1 and 3.5.3)
+    abi_only = true
 [function.PySys_GetXOptions]
     added = '3.7'  # (and 3.6.1 and 3.5.3)
 [function.PyUnicode_AsUCS4]
@@ -2010,6 +2213,7 @@
     added = '3.7'  # (and 3.6.1 and 3.5.3)
 [function.Py_SetPath]
     added = '3.7'  # (and 3.6.1 and 3.5.3)
+    abi_only = true
 [function.PyErr_SetExcFromWindowsErr]
     added = '3.7'  # (and 3.6.1 and 3.5.3)
     ifdef = 'MS_WINDOWS'
@@ -2031,6 +2235,7 @@
 [data.PyExc_WindowsError]
     added = '3.7'  # (and 3.6.1 and 3.5.3)
     ifdef = 'MS_WINDOWS'
+    abi_only = true
 [function.PyOS_CheckStack]
     added = '3.7'  # (and 3.6.1 and 3.5.3)
     ifdef = 'USE_STACKCHECK'
@@ -2086,10 +2291,11 @@
 
 # New method flags in 3.7 (PEP 590):
 
-[const.METH_FASTCALL]
-    added = '3.7'
 [const.METH_METHOD]
     added = '3.7'
+
+
+### Python 3.8 ##############################################################
 
 # The following were added in PC/python3.def in Python 3.8:
 
@@ -2097,6 +2303,7 @@
     added = '3.8'
 [data.Py_UTF8Mode]
     added = '3.8'
+    abi_only = true
 [function.PyExceptionClass_Name]
     added = '3.8'
 [function.PyIndex_Check]
@@ -2114,10 +2321,13 @@
 [function.Py_BytesMain]
     added = '3.8'
 
-# New type flag (PEP 590):
+# New type flag in Python 3.8 (PEP 590):
 
 [const.Py_TPFLAGS_METHOD_DESCRIPTOR]
     added = '3.8'
+
+
+### Python 3.9 ##############################################################
 
 # The following were added in PC/python3.def in Python 3.9:
 
@@ -2129,6 +2339,7 @@
     added = '3.9'
 [data.Py_GenericAliasType]
     added = '3.9'
+    abi_only = true
 [function.PyCMethod_New]
     added = '3.9'
 [function.PyInterpreterState_Get]
@@ -2137,6 +2348,18 @@
     added = '3.9'
 [function.PyObject_GC_IsTracked]
     added = '3.9'
+
+# Python 3.9 macros
+
+[macro.Py_SET_REFCNT]
+    added = '3.9'
+    is_static_inline_function = true
+[macro.Py_SET_TYPE]
+    added = '3.9'
+    is_static_inline_function = true
+
+
+### Python 3.10 #############################################################
 
 # The following were added in PC/python3.def in Python 3.10:
 
@@ -2177,6 +2400,7 @@
     added = '3.10'
 [data.Py_FileSystemDefaultEncodeErrors]
     added = '3.10'
+    abi_only = true
 [function.PyCodec_Unregister]
     added = '3.10'
 [function.PyErr_SetInterruptEx]
@@ -2201,8 +2425,13 @@
     added = '3.10'
 [data.PyExc_EncodingWarning]
     added = '3.10'
+    abi_only = true
 
-# Support for Stable ABI in debug builds
+# Added in 3.7 but in the Stable ABI from 3.10
+[const.METH_FASTCALL]
+    added = '3.10'
+
+# Support for Stable ABI in debug builds (Python 3.10)
 
 [data._Py_RefTotal]
     added = '3.10'
@@ -2213,13 +2442,13 @@
     ifdef = 'Py_REF_DEBUG'
     abi_only = true
 
-# New slots in 3.10:
+# New slots in Python 3.10:
 
 [const.Py_am_send]
     added = '3.10'
 
 
-# New GC control functions in Py3.10 (https://bugs.python.org/issue28254)
+# New GC control functions in Python 3.10 (https://github.com/python/cpython/issues/72441)
 
 [function.PyGC_Disable]
     added = '3.10'
@@ -2228,8 +2457,12 @@
 [function.PyGC_IsEnabled]
     added = '3.10'
 
-# Add new C API in Python 3.11
 
+### Python 3.11 #############################################################
+
+[data.PyExc_BaseExceptionGroup]
+    added = '3.11'
+    abi_only = true
 [function.PyType_GetName]
     added = '3.11'
 [function.PyType_GetQualName]
@@ -2265,6 +2498,55 @@
     added = '3.11'
 [function.PyMemoryView_FromBuffer]
     added = '3.11'
+[const.Py_bf_getbuffer]
+    # Note: value changed in 3.15 (old value is still accepted)
+    added = '3.11'
+[const.Py_bf_releasebuffer]
+    # Note: value changed in 3.15 (old value is still accepted)
+    added = '3.11'
+
+# Constants for Py_buffer API added to this list in Python 3.11.1 (https://github.com/python/cpython/issues/98680)
+# (they were available with 3.11.0)
+[const.PyBUF_MAX_NDIM]
+    added = '3.11'
+[const.PyBUF_SIMPLE]
+    added = '3.11'
+[const.PyBUF_WRITABLE]
+    added = '3.11'
+[const.PyBUF_FORMAT]
+    added = '3.11'
+[const.PyBUF_ND]
+    added = '3.11'
+[const.PyBUF_STRIDES]
+    added = '3.11'
+[const.PyBUF_C_CONTIGUOUS]
+    added = '3.11'
+[const.PyBUF_F_CONTIGUOUS]
+    added = '3.11'
+[const.PyBUF_ANY_CONTIGUOUS]
+    added = '3.11'
+[const.PyBUF_INDIRECT]
+    added = '3.11'
+[const.PyBUF_CONTIG]
+    added = '3.11'
+[const.PyBUF_CONTIG_RO]
+    added = '3.11'
+[const.PyBUF_STRIDED]
+    added = '3.11'
+[const.PyBUF_STRIDED_RO]
+    added = '3.11'
+[const.PyBUF_RECORDS]
+    added = '3.11'
+[const.PyBUF_RECORDS_RO]
+    added = '3.11'
+[const.PyBUF_FULL]
+    added = '3.11'
+[const.PyBUF_FULL_RO]
+    added = '3.11'
+[const.PyBUF_READ]
+    added = '3.11'
+[const.PyBUF_WRITE]
+    added = '3.11'
 
 # (Detailed comments aren't really needed for further entries: from here on
 #  we can use version control logs.)
@@ -2276,6 +2558,11 @@
 [function.PyErr_SetHandledException]
     added = '3.11'
 
+
+### Python 3.12 #############################################################
+
+[function.PyErr_DisplayException]
+    added = '3.12'
 [function.PyType_FromMetaclass]
     added = '3.12'
 [const.Py_TPFLAGS_HAVE_VECTORCALL]
@@ -2284,5 +2571,844 @@
     added = '3.12'
 [function.PyVectorcall_Call]
     added = '3.12'
+[function.PyErr_GetRaisedException]
+    added = '3.12'
+[function.PyErr_SetRaisedException]
+    added = '3.12'
+[function.PyException_GetArgs]
+    added = '3.12'
+[function.PyException_SetArgs]
+    added = '3.12'
+
 [typedef.vectorcallfunc]
     added = '3.12'
+[function.PyObject_Vectorcall]
+    added = '3.12'
+[function.PyObject_VectorcallMethod]
+    added = '3.12'
+[const.PY_VECTORCALL_ARGUMENTS_OFFSET]
+    added = '3.12'
+[typedef.getbufferproc]
+    added = '3.12'
+[typedef.releasebufferproc]
+    added = '3.12'
+
+[const.Py_T_BYTE]
+    added = '3.12'  # Before 3.12, available in "structmember.h" w/o Py_ prefix
+[const.Py_T_SHORT]
+    added = '3.12'  # Before 3.12, available in "structmember.h" w/o Py_ prefix
+[const.Py_T_INT]
+    added = '3.12'  # Before 3.12, available in "structmember.h" w/o Py_ prefix
+[const.Py_T_LONG]
+    added = '3.12'  # Before 3.12, available in "structmember.h" w/o Py_ prefix
+[const.Py_T_LONGLONG]
+    added = '3.12'  # Before 3.12, available in "structmember.h" w/o Py_ prefix
+[const.Py_T_UBYTE]
+    added = '3.12'  # Before 3.12, available in "structmember.h" w/o Py_ prefix
+[const.Py_T_UINT]
+    added = '3.12'  # Before 3.12, available in "structmember.h" w/o Py_ prefix
+[const.Py_T_USHORT]
+    added = '3.12'  # Before 3.12, available in "structmember.h" w/o Py_ prefix
+[const.Py_T_ULONG]
+    added = '3.12'  # Before 3.12, available in "structmember.h" w/o Py_ prefix
+[const.Py_T_ULONGLONG]
+    added = '3.12'  # Before 3.12, available in "structmember.h" w/o Py_ prefix
+[const.Py_T_PYSSIZET]
+    added = '3.12'  # Before 3.12, available in "structmember.h" w/o Py_ prefix
+[const.Py_T_FLOAT]
+    added = '3.12'  # Before 3.12, available in "structmember.h" w/o Py_ prefix
+[const.Py_T_DOUBLE]
+    added = '3.12'  # Before 3.12, available in "structmember.h" w/o Py_ prefix
+[const.Py_T_BOOL]
+    added = '3.12'  # Before 3.12, available in "structmember.h" w/o Py_ prefix
+[const.Py_T_STRING]
+    added = '3.12'  # Before 3.12, available in "structmember.h" w/o Py_ prefix
+[const.Py_T_STRING_INPLACE]
+    added = '3.12'  # Before 3.12, available in "structmember.h" w/o Py_ prefix
+[const.Py_T_CHAR]
+    added = '3.12'  # Before 3.12, available in "structmember.h" w/o Py_ prefix
+[const.Py_T_OBJECT_EX]
+    added = '3.12'  # Before 3.12, available in "structmember.h" w/o Py_ prefix
+[const.Py_READONLY]
+    added = '3.12'  # Before 3.12, available in "structmember.h" w/o Py_ prefix
+[const.Py_AUDIT_READ]
+    added = '3.12'  # Before 3.12, available in "structmember.h"
+
+[function.PyObject_GetTypeData]
+    added = '3.12'
+[function.PyType_GetTypeDataSize]
+    added = '3.12'
+[const.Py_RELATIVE_OFFSET]
+    added = '3.12'
+[const.Py_TPFLAGS_ITEMS_AT_END]
+    added = '3.12'
+[const.Py_mod_multiple_interpreters]
+    # Note: value changed in 3.15 (old value is still accepted)
+    added = '3.12'
+
+
+### Python 3.13 #############################################################
+
+[function.PyImport_AddModuleRef]
+    added = '3.13'
+[function.PyWeakref_GetRef]
+    added = '3.13'
+[function.PyObject_DelAttr]
+    added = '3.13'
+[function.PyObject_DelAttrString]
+    added = '3.13'
+[function.PyObject_GetOptionalAttr]
+    added = '3.13'
+[function.PyObject_GetOptionalAttrString]
+    added = '3.13'
+[function.PyMapping_GetOptionalItem]
+    added = '3.13'
+[function.PyMapping_GetOptionalItemString]
+    added = '3.13'
+[function.PyModule_Add]
+    added = '3.13'
+[function.PyDict_GetItemRef]
+    added = '3.13'
+[function.PyDict_GetItemStringRef]
+    added = '3.13'
+[function.PyLong_AsInt]
+    added = '3.13'
+[function.PyObject_HasAttrWithError]
+    added = '3.13'
+[function.PyObject_HasAttrStringWithError]
+    added = '3.13'
+[function.PyMapping_HasKeyWithError]
+    added = '3.13'
+[function.PyMapping_HasKeyStringWithError]
+    added = '3.13'
+[function.Py_IsFinalizing]
+    added = '3.13'
+[function.PyUnicode_EqualToUTF8]
+    added = '3.13'
+[function.PyUnicode_EqualToUTF8AndSize]
+    added = '3.13'
+[function.PyMem_RawMalloc]
+    added = '3.13'
+[function.PyMem_RawCalloc]
+    added = '3.13'
+[function.PyMem_RawRealloc]
+    added = '3.13'
+[function.PyMem_RawFree]
+    added = '3.13'
+[function.PySys_Audit]
+    added = '3.13'
+[function.PySys_AuditTuple]
+    added = '3.13'
+[function._Py_SetRefcnt]
+    added = '3.13'
+    abi_only = true
+[function.PyList_GetItemRef]
+    added = '3.13'
+[typedef.PyCFunctionFast]
+    added = '3.13'
+    # "abi-only" since 3.10.  (Callback type names aren't used in C code,
+    # but this function signature was expected with METH_FASTCALL.)
+[typedef.PyCFunctionFastWithKeywords]
+    added = '3.13'
+    # "abi-only" since 3.10.  (Same story as PyCFunctionFast.)
+[function.PyType_GetFullyQualifiedName]
+    added = '3.13'
+[function.PyType_GetModuleName]
+    added = '3.13'
+[function.Py_GetConstant]
+    added = '3.13'
+[function.Py_GetConstantBorrowed]
+    added = '3.13'
+[function.PyType_GetModuleByDef]
+    added = '3.13'
+[function.PyEval_GetFrameBuiltins]
+    added = '3.13'
+[function.PyEval_GetFrameGlobals]
+    added = '3.13'
+[function.PyEval_GetFrameLocals]
+    added = '3.13'
+[const.Py_mod_gil]
+    # Note: value changed in 3.15 (old value is still accepted)
+    added = '3.13'
+
+[const.Py_CONSTANT_NONE]
+    added = "3.13"
+[const.Py_CONSTANT_FALSE]
+    added = "3.13"
+[const.Py_CONSTANT_TRUE]
+    added = "3.13"
+[const.Py_CONSTANT_ELLIPSIS]
+    added = "3.13"
+[const.Py_CONSTANT_NOT_IMPLEMENTED]
+    added = "3.13"
+[const.Py_CONSTANT_ZERO]
+    added = "3.13"
+[const.Py_CONSTANT_ONE]
+    added = "3.13"
+[const.Py_CONSTANT_EMPTY_STR]
+    added = "3.13"
+[const.Py_CONSTANT_EMPTY_BYTES]
+    added = "3.13"
+[const.Py_CONSTANT_EMPTY_TUPLE]
+    added = "3.13"
+
+
+### Python 3.14 #############################################################
+
+[function.Py_TYPE]
+    # Before 3.14, this was a macro that accessed the PyObject member
+    added = '3.14'
+[function.Py_REFCNT]
+    # Before 3.14, this was a macro that accessed the PyObject member
+    added = '3.14'
+[function.PyIter_NextItem]
+    added = '3.14'
+[function.PyLong_FromInt32]
+    added = '3.14'
+[function.PyLong_FromUInt32]
+    added = '3.14'
+[function.PyLong_AsInt32]
+    added = '3.14'
+[function.PyLong_AsUInt32]
+    added = '3.14'
+[function.PyLong_FromInt64]
+    added = '3.14'
+[function.PyLong_FromUInt64]
+    added = '3.14'
+[function.PyLong_AsInt64]
+    added = '3.14'
+[function.PyLong_AsUInt64]
+    added = '3.14'
+[function.PyLong_AsNativeBytes]
+    added = '3.14'
+[function.PyLong_FromNativeBytes]
+    added = '3.14'
+[function.PyLong_FromUnsignedNativeBytes]
+    added = '3.14'
+[const.Py_ASNATIVEBYTES_DEFAULTS]
+    added = '3.14'
+[const.Py_ASNATIVEBYTES_BIG_ENDIAN]
+    added = '3.14'
+[const.Py_ASNATIVEBYTES_LITTLE_ENDIAN]
+    added = '3.14'
+[const.Py_ASNATIVEBYTES_NATIVE_ENDIAN]
+    added = '3.14'
+[const.Py_ASNATIVEBYTES_UNSIGNED_BUFFER]
+    added = '3.14'
+[const.Py_ASNATIVEBYTES_REJECT_NEGATIVE]
+    added = '3.14'
+[const.Py_ASNATIVEBYTES_ALLOW_INDEX]
+    added = '3.14'
+[const.Py_tp_vectorcall]
+    added = '3.14'
+[function.PyType_GetBaseByToken]
+    added = '3.14'
+[const.Py_tp_token]
+    added = '3.14'
+[const.Py_TP_USE_SPEC]
+    added = '3.14'
+[function.PyUnicode_Equal]
+    added = '3.14'
+[function.PyType_Freeze]
+    added = '3.14'
+[function.Py_PACK_FULL_VERSION]
+    added = '3.14'
+[function.Py_PACK_VERSION]
+    added = '3.14'
+
+
+### Python 3.15 #############################################################
+
+[function.PySys_GetAttr]
+    added = '3.15'
+[function.PySys_GetAttrString]
+    added = '3.15'
+[function.PySys_GetOptionalAttr]
+    added = '3.15'
+[function.PySys_GetOptionalAttrString]
+    added = '3.15'
+[function.PyABIInfo_Check]
+    added = '3.15'
+[macro.PyABIInfo_VAR]
+    added = '3.15'
+[struct.PyABIInfo]
+    added = '3.15'
+    struct_abi_kind = 'full-abi'
+[const.Py_mod_abi]
+    added = '3.15'
+[const.PyABIInfo_DEFAULT_ABI_VERSION]
+    added = '3.15'
+[const.PyABIInfo_DEFAULT_FLAGS]
+    added = '3.15'
+[const.PyABIInfo_STABLE]
+    added = '3.15'
+[const.PyABIInfo_FREETHREADED]
+    added = '3.15'
+[const.PyABIInfo_GIL]
+    added = '3.15'
+[const.PyABIInfo_FREETHREADING_AGNOSTIC]
+    added = '3.15'
+[function.PyModule_FromSlotsAndSpec]
+    added = '3.15'
+[function.PyModule_Exec]
+    added = '3.15'
+[function.PyModule_GetToken]
+    added = '3.15'
+[function.PyType_GetModuleByToken]
+    added = '3.15'
+[function.PyModule_GetStateSize]
+    added = '3.15'
+[macro.PyMODEXPORT_FUNC]
+    added = '3.15'
+[const.Py_mod_name]
+    added = '3.15'
+[const.Py_mod_doc]
+    added = '3.15'
+[const.Py_mod_state_size]
+    added = '3.15'
+[const.Py_mod_methods]
+    added = '3.15'
+[const.Py_mod_state_traverse]
+    added = '3.15'
+[const.Py_mod_state_clear]
+    added = '3.15'
+[const.Py_mod_state_free]
+    added = '3.15'
+[const.Py_mod_token]
+    added = '3.15'
+[function.PyDict_SetDefaultRef]
+    added = '3.15'
+[function.Py_SIZE]
+    # Before 3.15, this was a macro that accessed the PyObject member
+    added = '3.15'
+[function.Py_IS_TYPE]
+    # Before 3.15, this was a macro that accessed the PyObject member
+    added = '3.15'
+[function.Py_SET_SIZE]
+    # Before 3.15, this was a macro that accessed the PyObject member
+    added = '3.15'
+[function.PyObject_GetTypeData_DuringGC]
+    added = '3.15'
+[function.PyType_GetModuleState_DuringGC]
+    added = '3.15'
+[function.PyModule_GetState_DuringGC]
+    added = '3.15'
+[function.PyModule_GetToken_DuringGC]
+    added = '3.15'
+[function.PyType_GetBaseByToken_DuringGC]
+    added = '3.15'
+[function.PyType_GetModule_DuringGC]
+    added = '3.15'
+[function.PyType_GetModuleByToken_DuringGC]
+    added = '3.15'
+[function.PyCriticalSection_Begin]
+    added = '3.15'
+[function.PyCriticalSection_End]
+    added = '3.15'
+[struct.PyCriticalSection]
+    added = '3.15'
+    struct_abi_kind = 'full-abi'
+[macro.Py_BEGIN_CRITICAL_SECTION]
+    added = '3.15'
+[macro.Py_END_CRITICAL_SECTION]
+    added = '3.15'
+[function.PyCriticalSection2_Begin]
+    added = '3.15'
+[function.PyCriticalSection2_End]
+    added = '3.15'
+[struct.PyCriticalSection2]
+    added = '3.15'
+    struct_abi_kind = 'full-abi'
+[macro.Py_BEGIN_CRITICAL_SECTION2]
+    added = '3.15'
+[macro.Py_END_CRITICAL_SECTION2]
+    added = '3.15'
+[struct.PySlot]
+    added = '3.15'
+    struct_abi_kind = 'full-abi'
+[function.PyType_FromSlots]
+    added = '3.15'
+[const.PySlot_OPTIONAL]
+    added = '3.15'
+[const.PySlot_STATIC]
+    added = '3.15'
+[const.PySlot_INTPTR]
+    added = '3.15'
+[macro.PySlot_DATA]
+    added = '3.15'
+[macro.PySlot_FUNC]
+    added = '3.15'
+[macro.PySlot_SIZE]
+    added = '3.15'
+[macro.PySlot_INT64]
+    added = '3.15'
+[macro.PySlot_UINT64]
+    added = '3.15'
+[macro.PySlot_STATIC_DATA]
+    added = '3.15'
+[macro.PySlot_END]
+    added = '3.15'
+[macro.PySlot_PTR]
+    added = '3.15'
+[macro.PySlot_PTR_STATIC]
+    added = '3.15'
+[const.Py_slot_end]
+    added = '3.15'
+[const.Py_slot_invalid]
+    added = '3.15'
+[const.Py_slot_subslots]
+    added = '3.15'
+[const.Py_tp_slots]
+    added = '3.15'
+[const.Py_mod_slots]
+    added = '3.15'
+[const.Py_tp_name]
+    added = '3.15'
+[const.Py_tp_basicsize]
+    added = '3.15'
+[const.Py_tp_extra_basicsize]
+    added = '3.15'
+[const.Py_tp_itemsize]
+    added = '3.15'
+[const.Py_tp_flags]
+    added = '3.15'
+[const.Py_tp_metaclass]
+    added = '3.15'
+[const.Py_tp_module]
+    added = '3.15'
+[function.PyObject_CallFinalizerFromDealloc]
+    added = '3.15'
+
+# Python 3.15 PEP 757 import/export API.
+
+[function.PyLong_GetNativeLayout]
+    added = '3.15'
+[function.PyLong_Export]
+    added = '3.15'
+[function.PyLong_FreeExport]
+    added = '3.15'
+[function.PyLongWriter_Create]
+    added = '3.15'
+[function.PyLongWriter_Finish]
+    added = '3.15'
+[function.PyLongWriter_Discard]
+    added = '3.15'
+[struct.PyLongWriter]
+    added = '3.15'
+    struct_abi_kind = 'opaque'
+[struct.PyLongLayout]
+    added = '3.15'
+    struct_abi_kind = 'full-abi'
+[struct.PyLongExport]
+    added = '3.15'
+    # Note: The `_reserved` member of this struct is for interal use only.
+    # (The definition of 'full-abi' was clarified when this entry was added.)
+    struct_abi_kind = 'full-abi'
+
+# Python 3.15 PEP 788 finalization protection
+
+[struct.PyInterpreterGuard]
+    added = '3.15'
+    struct_abi_kind = 'opaque'
+[function.PyInterpreterGuard_FromCurrent]
+    added = '3.15'
+[function.PyInterpreterGuard_FromView]
+    added = '3.15'
+[function.PyInterpreterGuard_Close]
+    added = '3.15'
+[struct.PyInterpreterView]
+    added = '3.15'
+    struct_abi_kind = 'opaque'
+[function.PyInterpreterView_FromCurrent]
+    added = '3.15'
+[function.PyInterpreterView_FromMain]
+    added = '3.15'
+[function.PyInterpreterView_Close]
+    added = '3.15'
+[function.PyThreadState_Ensure]
+    added = '3.15'
+[function.PyThreadState_EnsureFromView]
+    added = '3.15'
+[function.PyThreadState_Release]
+    added = '3.15'
+[struct.PyThreadStateToken]
+    added = '3.15'
+    struct_abi_kind = 'opaque'
+
+
+### Python 3.16 #############################################################
+
+[function.Py_HashBuffer]
+    added = '3.16'
+[macro.Py_SETREF]
+    added = '3.16'
+[macro.Py_XSETREF]
+    added = '3.16'
+[function.PyUnicodeWriter_Create]
+    added = '3.16'
+[function.PyUnicodeWriter_Discard]
+    added = '3.16'
+[function.PyUnicodeWriter_Finish]
+    added = '3.16'
+[function.PyUnicodeWriter_WriteChar]
+    added = '3.16'
+[function.PyUnicodeWriter_WriteUTF8]
+    added = '3.16'
+[function.PyUnicodeWriter_WriteASCII]
+    added = '3.16'
+[function.PyUnicodeWriter_WriteWideChar]
+    added = '3.16'
+[function.PyUnicodeWriter_WriteUCS4]
+    added = '3.16'
+[function.PyUnicodeWriter_WriteStr]
+    added = '3.16'
+[function.PyUnicodeWriter_WriteRepr]
+    added = '3.16'
+[function.PyUnicodeWriter_WriteSubstring]
+    added = '3.16'
+[function.PyUnicodeWriter_Format]
+    added = '3.16'
+[function.PyUnicodeWriter_DecodeUTF8Stateful]
+    added = '3.16'
+[struct.PyListBuilder]
+    added = '3.16'
+    struct_abi_kind = 'opaque'
+[function.PyListBuilder_Create]
+    added = '3.16'
+[function.PyListBuilder_Finish]
+    added = '3.16'
+[function.PyListBuilder_Discard]
+    added = '3.16'
+[function.PyListBuilder_Append]
+    added = '3.16'
+[function.PyListBuilder_AppendSteal]
+    added = '3.16'
+[function.PyListBuilder_Extend]
+    added = '3.16'
+[function.PyListBuilder_ExtendArray]
+    added = '3.16'
+[function.PyListBuilder_ExtendArraySteal]
+    added = '3.16'
+[macro.PyFrozenDict_Check]
+    added = '3.16'
+[macro.PyFrozenDict_CheckExact]
+    added = '3.16'
+[macro.PyAnyDict_CheckExact]
+    added = '3.16'
+[macro.PyAnyDict_Check]
+    added = '3.16'
+[function.PyFrozenDict_New]
+    added = '3.16'
+[function.PyDict_AsFrozenDictAndClear]
+    added = '3.16'
+
+[const.Py_CONSTANT_Exc_ArithmeticError]
+    added = "3.16"
+    corresponding_object = "PyExc_ArithmeticError"
+[const.Py_CONSTANT_Exc_AssertionError]
+    added = "3.16"
+    corresponding_object = "PyExc_AssertionError"
+[const.Py_CONSTANT_Exc_AttributeError]
+    added = "3.16"
+    corresponding_object = "PyExc_AttributeError"
+[const.Py_CONSTANT_Exc_BaseException]
+    added = "3.16"
+    corresponding_object = "PyExc_BaseException"
+[const.Py_CONSTANT_Exc_BaseExceptionGroup]
+    added = "3.16"
+    corresponding_object = "PyExc_BaseExceptionGroup"
+[const.Py_CONSTANT_Exc_BlockingIOError]
+    added = "3.16"
+    corresponding_object = "PyExc_BlockingIOError"
+[const.Py_CONSTANT_Exc_BrokenPipeError]
+    added = "3.16"
+    corresponding_object = "PyExc_BrokenPipeError"
+[const.Py_CONSTANT_Exc_BufferError]
+    added = "3.16"
+    corresponding_object = "PyExc_BufferError"
+[const.Py_CONSTANT_Exc_BytesWarning]
+    added = "3.16"
+    corresponding_object = "PyExc_BytesWarning"
+[const.Py_CONSTANT_Exc_ChildProcessError]
+    added = "3.16"
+    corresponding_object = "PyExc_ChildProcessError"
+[const.Py_CONSTANT_Exc_ConnectionAbortedError]
+    added = "3.16"
+    corresponding_object = "PyExc_ConnectionAbortedError"
+[const.Py_CONSTANT_Exc_ConnectionError]
+    added = "3.16"
+    corresponding_object = "PyExc_ConnectionError"
+[const.Py_CONSTANT_Exc_ConnectionRefusedError]
+    added = "3.16"
+    corresponding_object = "PyExc_ConnectionRefusedError"
+[const.Py_CONSTANT_Exc_ConnectionResetError]
+    added = "3.16"
+    corresponding_object = "PyExc_ConnectionResetError"
+[const.Py_CONSTANT_Exc_DeprecationWarning]
+    added = "3.16"
+    corresponding_object = "PyExc_DeprecationWarning"
+[const.Py_CONSTANT_Exc_EOFError]
+    added = "3.16"
+    corresponding_object = "PyExc_EOFError"
+[const.Py_CONSTANT_Exc_EncodingWarning]
+    added = "3.16"
+    corresponding_object = "PyExc_EncodingWarning"
+[const.Py_CONSTANT_Exc_Exception]
+    added = "3.16"
+    corresponding_object = "PyExc_Exception"
+[const.Py_CONSTANT_Exc_FileExistsError]
+    added = "3.16"
+    corresponding_object = "PyExc_FileExistsError"
+[const.Py_CONSTANT_Exc_FileNotFoundError]
+    added = "3.16"
+    corresponding_object = "PyExc_FileNotFoundError"
+[const.Py_CONSTANT_Exc_FloatingPointError]
+    added = "3.16"
+    corresponding_object = "PyExc_FloatingPointError"
+[const.Py_CONSTANT_Exc_FutureWarning]
+    added = "3.16"
+    corresponding_object = "PyExc_FutureWarning"
+[const.Py_CONSTANT_Exc_GeneratorExit]
+    added = "3.16"
+    corresponding_object = "PyExc_GeneratorExit"
+[const.Py_CONSTANT_Exc_ImportError]
+    added = "3.16"
+    corresponding_object = "PyExc_ImportError"
+[const.Py_CONSTANT_Exc_ImportWarning]
+    added = "3.16"
+    corresponding_object = "PyExc_ImportWarning"
+[const.Py_CONSTANT_Exc_IndentationError]
+    added = "3.16"
+    corresponding_object = "PyExc_IndentationError"
+[const.Py_CONSTANT_Exc_IndexError]
+    added = "3.16"
+    corresponding_object = "PyExc_IndexError"
+[const.Py_CONSTANT_Exc_InterruptedError]
+    added = "3.16"
+    corresponding_object = "PyExc_InterruptedError"
+[const.Py_CONSTANT_Exc_IsADirectoryError]
+    added = "3.16"
+    corresponding_object = "PyExc_IsADirectoryError"
+[const.Py_CONSTANT_Exc_KeyError]
+    added = "3.16"
+    corresponding_object = "PyExc_KeyError"
+[const.Py_CONSTANT_Exc_KeyboardInterrupt]
+    added = "3.16"
+    corresponding_object = "PyExc_KeyboardInterrupt"
+[const.Py_CONSTANT_Exc_LookupError]
+    added = "3.16"
+    corresponding_object = "PyExc_LookupError"
+[const.Py_CONSTANT_Exc_MemoryError]
+    added = "3.16"
+    corresponding_object = "PyExc_MemoryError"
+[const.Py_CONSTANT_Exc_ModuleNotFoundError]
+    added = "3.16"
+    corresponding_object = "PyExc_ModuleNotFoundError"
+[const.Py_CONSTANT_Exc_NameError]
+    added = "3.16"
+    corresponding_object = "PyExc_NameError"
+[const.Py_CONSTANT_Exc_NotADirectoryError]
+    added = "3.16"
+    corresponding_object = "PyExc_NotADirectoryError"
+[const.Py_CONSTANT_Exc_NotImplementedError]
+    added = "3.16"
+    corresponding_object = "PyExc_NotImplementedError"
+[const.Py_CONSTANT_Exc_OSError]
+    added = "3.16"
+    corresponding_object = "PyExc_OSError"
+[const.Py_CONSTANT_Exc_OverflowError]
+    added = "3.16"
+    corresponding_object = "PyExc_OverflowError"
+[const.Py_CONSTANT_Exc_PendingDeprecationWarning]
+    added = "3.16"
+    corresponding_object = "PyExc_PendingDeprecationWarning"
+[const.Py_CONSTANT_Exc_PermissionError]
+    added = "3.16"
+    corresponding_object = "PyExc_PermissionError"
+[const.Py_CONSTANT_Exc_ProcessLookupError]
+    added = "3.16"
+    corresponding_object = "PyExc_ProcessLookupError"
+[const.Py_CONSTANT_Exc_RecursionError]
+    added = "3.16"
+    corresponding_object = "PyExc_RecursionError"
+[const.Py_CONSTANT_Exc_ReferenceError]
+    added = "3.16"
+    corresponding_object = "PyExc_ReferenceError"
+[const.Py_CONSTANT_Exc_ResourceWarning]
+    added = "3.16"
+    corresponding_object = "PyExc_ResourceWarning"
+[const.Py_CONSTANT_Exc_RuntimeError]
+    added = "3.16"
+    corresponding_object = "PyExc_RuntimeError"
+[const.Py_CONSTANT_Exc_RuntimeWarning]
+    added = "3.16"
+    corresponding_object = "PyExc_RuntimeWarning"
+[const.Py_CONSTANT_Exc_StopAsyncIteration]
+    added = "3.16"
+    corresponding_object = "PyExc_StopAsyncIteration"
+[const.Py_CONSTANT_Exc_StopIteration]
+    added = "3.16"
+    corresponding_object = "PyExc_StopIteration"
+[const.Py_CONSTANT_Exc_SyntaxError]
+    added = "3.16"
+    corresponding_object = "PyExc_SyntaxError"
+[const.Py_CONSTANT_Exc_SyntaxWarning]
+    added = "3.16"
+    corresponding_object = "PyExc_SyntaxWarning"
+[const.Py_CONSTANT_Exc_SystemError]
+    added = "3.16"
+    corresponding_object = "PyExc_SystemError"
+[const.Py_CONSTANT_Exc_SystemExit]
+    added = "3.16"
+    corresponding_object = "PyExc_SystemExit"
+[const.Py_CONSTANT_Exc_TabError]
+    added = "3.16"
+    corresponding_object = "PyExc_TabError"
+[const.Py_CONSTANT_Exc_TimeoutError]
+    added = "3.16"
+    corresponding_object = "PyExc_TimeoutError"
+[const.Py_CONSTANT_Exc_TypeError]
+    added = "3.16"
+    corresponding_object = "PyExc_TypeError"
+[const.Py_CONSTANT_Exc_UnboundLocalError]
+    added = "3.16"
+    corresponding_object = "PyExc_UnboundLocalError"
+[const.Py_CONSTANT_Exc_UnicodeDecodeError]
+    added = "3.16"
+    corresponding_object = "PyExc_UnicodeDecodeError"
+[const.Py_CONSTANT_Exc_UnicodeEncodeError]
+    added = "3.16"
+    corresponding_object = "PyExc_UnicodeEncodeError"
+[const.Py_CONSTANT_Exc_UnicodeError]
+    added = "3.16"
+    corresponding_object = "PyExc_UnicodeError"
+[const.Py_CONSTANT_Exc_UnicodeTranslateError]
+    added = "3.16"
+    corresponding_object = "PyExc_UnicodeTranslateError"
+[const.Py_CONSTANT_Exc_UnicodeWarning]
+    added = "3.16"
+    corresponding_object = "PyExc_UnicodeWarning"
+[const.Py_CONSTANT_Exc_UserWarning]
+    added = "3.16"
+    corresponding_object = "PyExc_UserWarning"
+[const.Py_CONSTANT_Exc_ValueError]
+    added = "3.16"
+    corresponding_object = "PyExc_ValueError"
+[const.Py_CONSTANT_Exc_Warning]
+    added = "3.16"
+    corresponding_object = "PyExc_Warning"
+[const.Py_CONSTANT_Exc_ZeroDivisionError]
+    added = "3.16"
+    corresponding_object = "PyExc_ZeroDivisionError"
+[const.Py_CONSTANT_BaseObject_Type]
+    added = "3.16"
+    corresponding_object = "PyBaseObject_Type"
+[const.Py_CONSTANT_Bool_Type]
+    added = "3.16"
+    corresponding_object = "PyBool_Type"
+[const.Py_CONSTANT_ByteArray_Type]
+    added = "3.16"
+    corresponding_object = "PyByteArray_Type"
+[const.Py_CONSTANT_Bytes_Type]
+    added = "3.16"
+    corresponding_object = "PyBytes_Type"
+[const.Py_CONSTANT_CFunction_Type]
+    added = "3.16"
+    corresponding_object = "PyCFunction_Type"
+[const.Py_CONSTANT_Capsule_Type]
+    added = "3.16"
+    corresponding_object = "PyCapsule_Type"
+[const.Py_CONSTANT_ClassMethodDescr_Type]
+    added = "3.16"
+    corresponding_object = "PyClassMethodDescr_Type"
+[const.Py_CONSTANT_Complex_Type]
+    added = "3.16"
+    corresponding_object = "PyComplex_Type"
+[const.Py_CONSTANT_DictProxy_Type]
+    added = "3.16"
+    corresponding_object = "PyDictProxy_Type"
+[const.Py_CONSTANT_Dict_Type]
+    added = "3.16"
+    corresponding_object = "PyDict_Type"
+[const.Py_CONSTANT_Ellipsis_Type]
+    added = "3.16"
+    corresponding_object = "PyEllipsis_Type"
+[const.Py_CONSTANT_Enum_Type]
+    added = "3.16"
+    corresponding_object = "PyEnum_Type"
+[const.Py_CONSTANT_Filter_Type]
+    added = "3.16"
+    corresponding_object = "PyFilter_Type"
+[const.Py_CONSTANT_Float_Type]
+    added = "3.16"
+    corresponding_object = "PyFloat_Type"
+[const.Py_CONSTANT_FrozenSet_Type]
+    added = "3.16"
+    corresponding_object = "PyFrozenSet_Type"
+[const.Py_CONSTANT_GetSetDescr_Type]
+    added = "3.16"
+    corresponding_object = "PyGetSetDescr_Type"
+[const.Py_CONSTANT_List_Type]
+    added = "3.16"
+    corresponding_object = "PyList_Type"
+[const.Py_CONSTANT_Long_Type]
+    added = "3.16"
+    corresponding_object = "PyLong_Type"
+[const.Py_CONSTANT_Map_Type]
+    added = "3.16"
+    corresponding_object = "PyMap_Type"
+[const.Py_CONSTANT_MemberDescr_Type]
+    added = "3.16"
+    corresponding_object = "PyMemberDescr_Type"
+[const.Py_CONSTANT_MemoryView_Type]
+    added = "3.16"
+    corresponding_object = "PyMemoryView_Type"
+[const.Py_CONSTANT_MethodDescr_Type]
+    added = "3.16"
+    corresponding_object = "PyMethodDescr_Type"
+[const.Py_CONSTANT_Module_Type]
+    added = "3.16"
+    corresponding_object = "PyModule_Type"
+[const.Py_CONSTANT_Property_Type]
+    added = "3.16"
+    corresponding_object = "PyProperty_Type"
+[const.Py_CONSTANT_Range_Type]
+    added = "3.16"
+    corresponding_object = "PyRange_Type"
+[const.Py_CONSTANT_Reversed_Type]
+    added = "3.16"
+    corresponding_object = "PyReversed_Type"
+[const.Py_CONSTANT_Set_Type]
+    added = "3.16"
+    corresponding_object = "PySet_Type"
+[const.Py_CONSTANT_Slice_Type]
+    added = "3.16"
+    corresponding_object = "PySlice_Type"
+[const.Py_CONSTANT_Super_Type]
+    added = "3.16"
+    corresponding_object = "PySuper_Type"
+[const.Py_CONSTANT_TraceBack_Type]
+    added = "3.16"
+    corresponding_object = "PyTraceBack_Type"
+[const.Py_CONSTANT_Tuple_Type]
+    added = "3.16"
+    corresponding_object = "PyTuple_Type"
+[const.Py_CONSTANT_Type_Type]
+    added = "3.16"
+    corresponding_object = "PyType_Type"
+[const.Py_CONSTANT_Unicode_Type]
+    added = "3.16"
+    corresponding_object = "PyUnicode_Type"
+[const.Py_CONSTANT_WrapperDescr_Type]
+    added = "3.16"
+    corresponding_object = "PyWrapperDescr_Type"
+[const.Py_CONSTANT_Zip_Type]
+    added = "3.16"
+    corresponding_object = "PyZip_Type"
+[const.Py_CONSTANT_GenericAlias_Type]
+    added = "3.16"
+    corresponding_object = "Py_GenericAliasType"
+[const.Py_CONSTANT_Method_Type]
+    added = "3.16"
+[const.Py_CONSTANT_FrozenDict_Type]
+    added = "3.16"

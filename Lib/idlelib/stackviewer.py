@@ -1,33 +1,34 @@
+# Rename to stackbrowser or possibly consolidate with browser.
+
 import linecache
 import os
-import sys
 
 import tkinter as tk
 
 from idlelib.debugobj import ObjectTreeItem, make_objecttreeitem
-from idlelib.tree import TreeNode, TreeItem, ScrolledCanvas
+from idlelib.tree import TreeItem, TreeWidget
 
-def StackBrowser(root, flist=None, tb=None, top=None):
-    global sc, item, node  # For testing.
+def StackBrowser(root, exc, flist=None, top=None):
+    global tree, item  # For testing.
     if top is None:
-        top = tk.Toplevel(root)
-    sc = ScrolledCanvas(top, bg="white", highlightthickness=0)
-    sc.frame.pack(expand=1, fill="both")
-    item = StackTreeItem(flist, tb)
-    node = TreeNode(sc.canvas, None, item)
-    node.expand()
+        top = tk.Toplevel(root, class_='Idle')
+    item = StackTreeItem(exc, flist)
+    tree = TreeWidget(top, item, columns=("line", "value"),
+                      headings=("Name", "Line", "Value"))
+    tree.tree.column("line", width=tree.font.measure("0") * 4,
+                     stretch=False, anchor="e")
+    tree.pack(expand=True, fill="both")
+    tree.expand()
 
 
 class StackTreeItem(TreeItem):
 
-    def __init__(self, flist=None, tb=None):
+    def __init__(self, exc, flist=None):
         self.flist = flist
-        self.stack = self.get_stack(tb)
-        self.text = self.get_exception()
+        self.stack = self.get_stack(None if exc is None else exc.__traceback__)
+        self.text = f"{type(exc).__name__}: {str(exc)}"
 
     def get_stack(self, tb):
-        if tb is None:
-            tb = sys.last_traceback
         stack = []
         if tb and tb.tb_frame is None:
             tb = tb.tb_next
@@ -36,17 +37,7 @@ class StackTreeItem(TreeItem):
             tb = tb.tb_next
         return stack
 
-    def get_exception(self):
-        type = sys.last_type
-        value = sys.last_value
-        if hasattr(type, "__name__"):
-            type = type.__name__
-        s = str(type)
-        if value is not None:
-            s = s + ": " + str(value)
-        return s
-
-    def GetText(self):
+    def GetText(self):  # Titlecase names are overrides.
         return self.text
 
     def GetSubList(self):
@@ -63,23 +54,21 @@ class FrameTreeItem(TreeItem):
         self.info = info
         self.flist = flist
 
-    def GetText(self):
+    def GetLabelText(self):
+        "Return the module and the function of the frame."
         frame, lineno = self.info
         try:
             modname = frame.f_globals["__name__"]
         except:
             modname = "?"
-        code = frame.f_code
-        filename = code.co_filename
-        funcname = code.co_name
-        sourceline = linecache.getline(filename, lineno)
-        sourceline = sourceline.strip()
-        if funcname in ("?", "", None):
-            item = "%s, line %d: %s" % (modname, lineno, sourceline)
-        else:
-            item = "%s.%s(...), line %d: %s" % (modname, funcname,
-                                             lineno, sourceline)
-        return item
+        funcname = frame.f_code.co_name
+        return f"{modname}.{funcname}(...)" if funcname else modname
+
+    def GetValues(self):
+        "Return the line number of the frame and the source of that line."
+        frame, lineno = self.info
+        sourceline = linecache.getline(frame.f_code.co_filename, lineno)
+        return lineno, sourceline.strip()
 
     def GetSubList(self):
         frame, lineno = self.info
@@ -112,19 +101,19 @@ class VariablesTreeItem(ObjectTreeItem):
 
     def GetSubList(self):
         sublist = []
-        for key in self.object.keys():
+        for key in self.object.keys():  # self.object not necessarily dict.
             try:
                 value = self.object[key]
             except KeyError:
                 continue
-            def setfunction(value, key=key, object=self.object):
-                object[key] = value
-            item = make_objecttreeitem(key + " =", value, setfunction)
+            def setfunction(value, key=key, object_=self.object):
+                object_[key] = value
+            item = make_objecttreeitem(key, value, setfunction)
             sublist.append(item)
         return sublist
 
 
-def _stack_viewer(parent):  # htest #
+def _stackbrowser(parent):  # htest #
     from idlelib.pyshell import PyShellFileList
     top = tk.Toplevel(parent)
     top.title("Test StackViewer")
@@ -133,23 +122,13 @@ def _stack_viewer(parent):  # htest #
     flist = PyShellFileList(top)
     try: # to obtain a traceback object
         intentional_name_error
-    except NameError:
-        exc_type, exc_value, exc_tb = sys.exc_info()
-    # inject stack trace to sys
-    sys.last_type = exc_type
-    sys.last_value = exc_value
-    sys.last_traceback = exc_tb
+    except NameError as e:
+        StackBrowser(top, e, flist=flist, top=top)
 
-    StackBrowser(top, flist=flist, top=top, tb=exc_tb)
-
-    # restore sys to original state
-    del sys.last_type
-    del sys.last_value
-    del sys.last_traceback
 
 if __name__ == '__main__':
     from unittest import main
     main('idlelib.idle_test.test_stackviewer', verbosity=2, exit=False)
 
     from idlelib.idle_test.htest import run
-    run(_stack_viewer)
+    run(_stackbrowser)

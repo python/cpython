@@ -18,7 +18,11 @@
 extern "C" {
 #endif
 
+#if !defined(Py_LIMITED_API) || Py_LIMITED_API+0 < _Py_PACK_VERSION(3, 16)
 PyAPI_DATA(PyTypeObject) PyCapsule_Type;
+#else
+#define PyCapsule_Type (*(PyTypeObject*)Py_GetConstantBorrowed(Py_CONSTANT_Capsule_Type))
+#endif
 
 typedef void (*PyCapsule_Destructor)(PyObject *);
 
@@ -51,7 +55,6 @@ PyAPI_FUNC(int) PyCapsule_SetContext(PyObject *capsule, void *context);
 PyAPI_FUNC(void *) PyCapsule_Import(
     const char *name,           /* UTF-8 encoded string */
     int no_block);
-
 
 #ifdef __cplusplus
 }

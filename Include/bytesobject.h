@@ -1,13 +1,10 @@
-
-/* Bytes object interface */
+// Bytes object interface
 
 #ifndef Py_BYTESOBJECT_H
 #define Py_BYTESOBJECT_H
 #ifdef __cplusplus
 extern "C" {
 #endif
-
-#include <stdarg.h>               // va_list
 
 /*
 Type PyBytesObject represents a byte string.  An extra zero byte is
@@ -24,7 +21,11 @@ variant that assumes a zero-terminated string.  Note that none of the
 functions should be applied to NULL pointer.
 */
 
+#if !defined(Py_LIMITED_API) || Py_LIMITED_API+0 < _Py_PACK_VERSION(3, 16)
 PyAPI_DATA(PyTypeObject) PyBytes_Type;
+#else
+#define PyBytes_Type (*(PyTypeObject*)Py_GetConstantBorrowed(Py_CONSTANT_Bytes_Type))
+#endif
 PyAPI_DATA(PyTypeObject) PyBytesIter_Type;
 
 #define PyBytes_Check(op) \

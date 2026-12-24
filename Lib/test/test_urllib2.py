@@ -1,11 +1,16 @@
 import unittest
 from test import support
+from test.support import import_helper
 from test.support import os_helper
+from test.support import requires_subprocess
 from test.support import warnings_helper
 from test import test_urllib
+from unittest import mock
 
 import os
 import io
+import hashlib
+import ftplib
 import socket
 import array
 import sys
@@ -13,17 +18,25 @@ import tempfile
 import subprocess
 
 import urllib.request
-# The proxy bypass method imported below has logic specific to the OSX
-# proxy config data structure but is testable on all platforms.
-from urllib.request import (Request, OpenerDirector, HTTPBasicAuthHandler,
-                            HTTPPasswordMgrWithPriorAuth, _parse_proxy,
-                            _proxy_bypass_macosx_sysconf,
+# The proxy bypass method imported below has logic specific to the
+# corresponding system but is testable on all platforms.
+from urllib.request import (HTTPDefaultErrorHandler, HTTPErrorProcessor,
+                            Request, OpenerDirector, HTTPBasicAuthHandler,
+                            HTTPPasswordMgrWithPriorAuth,
+                            _parse_proxy, _proxy_bypass_winreg_override,
+                            _proxy_bypass_macosx_sysconf, _rewind_auth_retry_body,
                             AbstractDigestAuthHandler)
-from urllib.parse import urlparse
+from urllib.parse import urlsplit
 import urllib.error
 import http.client
 
+
 support.requires_working_socket(module=True)
+
+skip_libssl_fips_mode = unittest.skipIf(
+    support.is_libssl_fips_mode(),
+    "conservative skip due to OpenSSL FIPS mode possible algorithm nerfing",
+)
 
 # XXX
 # Request
@@ -39,14 +52,17 @@ class TrivialTests(unittest.TestCase):
             context = {}
             exec('from urllib.%s import *' % module, context)
             del context['__builtins__']
-            if module == 'request' and os.name == 'nt':
-                u, p = context.pop('url2pathname'), context.pop('pathname2url')
-                self.assertEqual(u.__module__, 'nturl2path')
-                self.assertEqual(p.__module__, 'nturl2path')
             for k, v in context.items():
                 self.assertEqual(v.__module__, 'urllib.%s' % module,
                     "%r is exposed in 'urllib.%s' but defined in %r" %
                     (k, module, v.__module__))
+
+    @support.cpython_only
+    def test_lazy_import(self):
+        import_helper.ensure_lazy_imports("urllib.request", {
+            "contextlib", "hashlib", "http.client", "tempfile",
+            "urllib.error", "urllib.parse", "urllib.response",
+        })
 
     def test_trivial(self):
         # A couple trivial tests
@@ -81,6 +97,37 @@ class TrivialTests(unittest.TestCase):
     def test_URLError_reasonstr(self):
         err = urllib.error.URLError('reason')
         self.assertIn(err.reason, str(err))
+        self.assertIsNone(err.errno)
+        self.assertIsNone(err.strerror)
+
+    def test_URLError_OSError_attributes(self):
+        # gh-50720: errno and strerror are copied from a wrapped OSError.
+        socket_error = socket.gaierror(-2, 'Name or service not known')
+
+        class FailingHTTPConnection(MockHTTPClass):
+            def request(self, *args, **kwargs):
+                raise socket_error
+
+        h = urllib.request.AbstractHTTPHandler()
+        req = Request("http://example.com/")
+        req.timeout = None
+
+        with self.assertRaises(urllib.error.URLError) as cm:
+            h.do_open(FailingHTTPConnection(), req)
+        err = cm.exception
+        self.assertIs(err.reason, socket_error)
+        self.assertEqual(err.errno, -2)
+        self.assertEqual(err.strerror, 'Name or service not known')
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows-specific test")
+    def test_URLError_OSError_attributes_winerror(self):
+        # gh-50720: OSError(errno, strerror, filename, winerror):
+        # on Windows the constructor derives errno from winerror.
+        os_error = OSError(0, "The system cannot find the path specified", None, 3)
+
+        err = urllib.error.URLError(os_error)
+        self.assertEqual(err.winerror, 3)
+        self.assertEqual(err.strerror, os_error.strerror)
 
 
 class RequestHdrsTests(unittest.TestCase):
@@ -268,6 +315,50 @@ class RequestHdrsTests(unittest.TestCase):
                          ('13', 'm'))
         self.assertEqual(find_user_pass("i", "http://j.example.com:80"),
                          (None, None))
+
+    def test_password_manager_scheme(self):
+        mgr = urllib.request.HTTPPasswordMgr()
+        mgr.add_password(
+            "realm", "https://example.com/", "user", "password")
+
+        self.assertEqual(
+            mgr.find_user_password("realm", "https://example.com/"),
+            ("user", "password"))
+        self.assertEqual(
+            mgr.find_user_password("realm", "http://example.com/"),
+            (None, None))
+        # Support an authority without a scheme.
+        self.assertEqual(
+            mgr.find_user_password("realm", "example.com"),
+            ("user", "password"))
+        # An authority without a scheme continues to match any scheme.
+        mgr.add_password(
+            "realm", "schemeless.example.com", "user", "password")
+        for scheme in "http", "https":
+            with self.subTest(scheme=scheme):
+                self.assertEqual(
+                    mgr.find_user_password(
+                        "realm", f"{scheme}://schemeless.example.com/"),
+                    ("user", "password"))
+
+        # A network-path reference also has no scheme.
+        mgr.add_password(
+            "realm", "//network-path.example.com/", "user", "password")
+        self.assertEqual(
+            mgr.find_user_password(
+                "realm", "https://network-path.example.com/"),
+            ("user", "password"))
+
+    def test_password_manager_reduced_uri(self):
+        mgr = urllib.request.HTTPPasswordMgr()
+
+        self.assertEqual(
+            mgr.reduce_uri("http://example.com/path"),
+            ("example.com:80", "/path"))
+        self.assertTrue(
+            mgr.is_suburi(
+                ("example.com", "/path"),
+                ("example.com", "/path/subpath")))
 
 
 class MockOpener:
@@ -484,7 +575,18 @@ def build_test_opener(*handler_instances):
     return opener
 
 
-class MockHTTPHandler(urllib.request.BaseHandler):
+class MockHTTPHandler(urllib.request.HTTPHandler):
+    # Very simple mock HTTP handler with no special behavior other than using a mock HTTP connection
+
+    def __init__(self, debuglevel=None):
+        super(MockHTTPHandler, self).__init__(debuglevel=debuglevel)
+        self.httpconn = MockHTTPClass()
+
+    def http_open(self, req):
+        return self.do_open(self.httpconn, req)
+
+
+class MockHTTPHandlerRedirect(urllib.request.BaseHandler):
     # useful for testing redirections and auth
     # sends supplied headers and code as first response
     # sends 200 OK as second response
@@ -512,16 +614,53 @@ class MockHTTPHandler(urllib.request.BaseHandler):
             return MockResponse(200, "OK", msg, "", req.get_full_url())
 
 
-class MockHTTPSHandler(urllib.request.AbstractHTTPHandler):
-    # Useful for testing the Proxy-Authorization request by verifying the
-    # properties of httpcon
+if hasattr(http.client, 'HTTPSConnection'):
+    class MockHTTPSHandler(urllib.request.HTTPSHandler):
+        # Useful for testing the Proxy-Authorization request by verifying the
+        # properties of httpcon
 
-    def __init__(self, debuglevel=0):
-        urllib.request.AbstractHTTPHandler.__init__(self, debuglevel=debuglevel)
-        self.httpconn = MockHTTPClass()
+        def __init__(self, debuglevel=None, context=None, check_hostname=None):
+            super(MockHTTPSHandler, self).__init__(debuglevel, context, check_hostname)
+            self.httpconn = MockHTTPClass()
 
-    def https_open(self, req):
-        return self.do_open(self.httpconn, req)
+        def https_open(self, req):
+            return self.do_open(self.httpconn, req)
+
+
+class MockHTTPTunnelClass(MockHTTPClass):
+    # Stands in for a proxy that requires authentication: CONNECT fails
+    # with tunnel_code until the credentials arrive in the tunnel headers
+    # (tunnel_code=None: no authentication).  The origin then answers
+    # through the tunnel with origin_code.
+    def __init__(self, tunnel_code=407, challenge='Basic realm="proxy"',
+                 origin_code=200):
+        super().__init__()
+        self.tunnel_code = tunnel_code
+        self.challenge = challenge
+        self.origin_code = origin_code
+        self.tunnel_requests = []
+
+    def challenge_headers(self):
+        return http.client.parse_headers(io.BytesIO(
+            b'Proxy-Authenticate: %s\r\n\r\n' % self.challenge.encode()))
+
+    def request(self, method, url, body=None, headers=None, *,
+                encode_chunked=False):
+        self.tunnel_requests.append(dict(self._tunnel_headers))
+        if (self.tunnel_code is not None and
+                "Proxy-Authorization" not in self._tunnel_headers):
+            raise http.client.ProxyTunnelError(
+                self.tunnel_code, http.client.responses[self.tunnel_code],
+                self.challenge_headers())
+        super().request(method, url, body, headers,
+                        encode_chunked=encode_chunked)
+
+    def getresponse(self):
+        response = super().getresponse()
+        response.code = self.origin_code
+        if self.origin_code != 200:
+            response.info = self.challenge_headers
+        return response
 
 
 class MockHTTPHandlerCheckAuth(urllib.request.BaseHandler):
@@ -541,6 +680,113 @@ class MockHTTPHandlerCheckAuth(urllib.request.BaseHandler):
         name = http.client.responses[self.code]
         return MockResponse(self.code, name, MockFile(), "", req.get_full_url())
 
+
+class _AuthRetrySocket:
+    def __init__(self, response, sent_requests):
+        self._response = io.BytesIO(response)
+        self._sent_requests = sent_requests
+        self._closed = False
+
+    def sendall(self, data):
+        self._sent_requests.append(data)
+
+    def makefile(self, mode='r', buffering=None, *, encoding=None, errors=None):
+        return self
+
+    def read(self, amt=-1):
+        if self._closed:
+            return b""
+        return self._response.read(amt)
+
+    def readline(self, length=-1):
+        if self._closed:
+            return b""
+        return self._response.readline(length)
+
+    def flush(self):
+        self._response.flush()
+
+    def close(self):
+        self._closed = True
+
+def _open_with_auth_retry(auth_handler, http_handler_cls, conn_cls, url, data):
+    conn_cls.sent_requests.clear()
+    conn_cls._request_count = 0
+    opener = OpenerDirector()
+    opener.add_handler(auth_handler)
+    opener.add_handler(http_handler_cls())
+    opener.add_handler(HTTPErrorProcessor())
+    opener.add_handler(HTTPDefaultErrorHandler())
+    opener.open(Request(url, data, method="POST"))
+    return conn_cls.sent_requests
+
+def _decode_chunked_http_body(raw):
+    body = raw
+    result = b""
+    while body:
+        size_line, sep, body = body.partition(b"\r\n")
+        if not sep:
+            break
+        size = int(size_line.split(b";", 1)[0], 16)
+        if size == 0:
+            break
+        result += body[:size]
+        body = body[size+2:]
+    return result
+
+def _group_sent_by_request(sent):
+    groups = []
+    current = []
+    for chunk in sent:
+        if chunk.startswith(b"POST ") and current:
+            groups.append(current)
+            current = [chunk]
+        else:
+            current.append(chunk)
+
+    if current:
+        groups.append(current)
+    return groups
+
+def _body_from_request_chunks(chunks):
+    return _body_from_sent_http_request(b"".join(chunks))
+
+def _body_from_sent_http_request(raw):
+    _, sep, body = raw.partition(b"\r\n\r\n")
+    if not sep:
+        return b""
+    header_block = raw[:raw.index(sep)].lower()
+    if b"transfer-encoding: chunked" in header_block:
+        return _decode_chunked_http_body(body)
+    if b"content-length: 0" in header_block:
+        return b""
+    return body.split(b"\r\n", 1)[0]
+
+def _make_auth_retry_http_connection(responses):
+    class AuthRetryHTTPConnection(http.client.HTTPConnection):
+        sent_requests = []
+        _request_count = 0
+
+        def connect(self):
+            request_index = type(self)._request_count
+            type(self)._request_count += 1
+            response = responses[request_index]
+            self.sock = _AuthRetrySocket(response, type(self).sent_requests)
+
+    return AuthRetryHTTPConnection
+
+def _make_auth_retry_http_handler(responses):
+    conn_cls = _make_auth_retry_http_connection(responses)
+
+    class AuthRetryHTTPHandler(urllib.request.HTTPHandler):
+        def __init__(self):
+            super().__init__()
+            self.httpconn = conn_cls
+
+        def http_open(self, req):
+            return self.do_open(self.httpconn, req)
+
+    return AuthRetryHTTPHandler, conn_cls
 
 
 class MockPasswordManager:
@@ -563,6 +809,23 @@ class OpenerDirectorTests(unittest.TestCase):
             pass
         self.assertRaises(TypeError,
                           OpenerDirector().add_handler, NonHandler())
+
+    def test_no_protocol_methods(self):
+        # test the case that methods starts with handler type without the protocol
+        # like open*() or _open*().
+        # These methods should be ignored
+
+        o = OpenerDirector()
+        meth_spec = [
+            ["open"],
+            ["_open"],
+            ["error"]
+        ]
+
+        add_ordered_mock_handlers(o, meth_spec)
+
+        self.assertEqual(len(o.handle_open), 0)
+        self.assertEqual(len(o.handle_error), 0)
 
     def test_badly_named_methods(self):
         # test work-around for three methods that accidentally follow the
@@ -701,18 +964,6 @@ class OpenerDirectorTests(unittest.TestCase):
                     self.assertIsInstance(args[1], MockResponse)
 
 
-def sanepathname2url(path):
-    try:
-        path.encode("utf-8")
-    except UnicodeEncodeError:
-        raise unittest.SkipTest("path is not encodable to utf8")
-    urlpath = urllib.request.pathname2url(path)
-    if os.name == "nt" and urlpath.startswith("///"):
-        urlpath = urlpath[2:]
-    # XXX don't ask me about the mac...
-    return urlpath
-
-
 class HandlerTests(unittest.TestCase):
 
     def test_ftp(self):
@@ -739,7 +990,6 @@ class HandlerTests(unittest.TestCase):
                 self.ftpwrapper = MockFTPWrapper(self.data)
                 return self.ftpwrapper
 
-        import ftplib
         data = "rheum rhaponicum"
         h = NullFTPHandler(data)
         h.parent = MockOpener()
@@ -762,7 +1012,7 @@ class HandlerTests(unittest.TestCase):
              ["foo", "bar"], "", None),
             ("ftp://localhost/baz.gif;type=a",
              "localhost", ftplib.FTP_PORT, "", "", "A",
-             [], "baz.gif", None),  # XXX really this should guess image/gif
+             [], "baz.gif", "image/gif"),
             ]:
             req = Request(url)
             req.timeout = None
@@ -778,6 +1028,29 @@ class HandlerTests(unittest.TestCase):
             headers = r.info()
             self.assertEqual(headers.get("Content-type"), mimetype)
             self.assertEqual(int(headers["Content-length"]), len(data))
+            r.close()
+
+    @support.requires_resource("network")
+    def test_ftp_error(self):
+        class ErrorFTPHandler(urllib.request.FTPHandler):
+            def __init__(self, exception):
+                self._exception = exception
+
+            def connect_ftp(self, user, passwd, host, port, dirs,
+                            timeout=socket._GLOBAL_DEFAULT_TIMEOUT):
+                raise self._exception
+
+        exception = ftplib.error_perm(
+            "500 OOPS: cannot change directory:/nonexistent")
+        h = ErrorFTPHandler(exception)
+        urlopen = urllib.request.build_opener(h).open
+        try:
+            urlopen("ftp://www.pythontest.net/")
+        except urllib.error.URLError as raised:
+            self.assertEqual(raised.reason,
+                             f"ftp error: {exception.args[0]}")
+        else:
+            self.fail("Did not raise ftplib exception")
 
     def test_file(self):
         import email.utils
@@ -785,19 +1058,22 @@ class HandlerTests(unittest.TestCase):
         o = h.parent = MockOpener()
 
         TESTFN = os_helper.TESTFN
-        urlpath = sanepathname2url(os.path.abspath(TESTFN))
         towrite = b"hello, world\n"
+        canonurl = urllib.request.pathname2url(os.path.abspath(TESTFN), add_scheme=True)
+        parsed = urlsplit(canonurl)
+        if parsed.netloc:
+            raise unittest.SkipTest("non-local working directory")
         urls = [
-            "file://localhost%s" % urlpath,
-            "file://%s" % urlpath,
-            "file://%s%s" % (socket.gethostbyname('localhost'), urlpath),
+            canonurl,
+            parsed._replace(netloc='localhost').geturl(),
+            parsed._replace(netloc=socket.gethostbyname('localhost')).geturl(),
             ]
         try:
             localaddr = socket.gethostbyname(socket.gethostname())
         except socket.gaierror:
             localaddr = ''
         if localaddr:
-            urls.append("file://%s%s" % (localaddr, urlpath))
+            urls.append(parsed._replace(netloc=localaddr).geturl())
 
         for url in urls:
             f = open(TESTFN, "wb")
@@ -822,28 +1098,20 @@ class HandlerTests(unittest.TestCase):
             self.assertEqual(headers["Content-type"], "text/plain")
             self.assertEqual(headers["Content-length"], "13")
             self.assertEqual(headers["Last-modified"], modified)
-            self.assertEqual(respurl, url)
+            self.assertEqual(respurl, canonurl)
 
+        with open(TESTFN, "wb") as f:
+            f.write(towrite)
+        self.addCleanup(os.remove, TESTFN)
         for url in [
-            "file://localhost:80%s" % urlpath,
+            parsed._replace(netloc='localhost:80').geturl(),
             "file:///file_does_not_exist.txt",
             "file://not-a-local-host.com//dir/file.txt",
-            "file://%s:80%s/%s" % (socket.gethostbyname('localhost'),
-                                   os.getcwd(), TESTFN),
-            "file://somerandomhost.ontheinternet.com%s/%s" %
-            (os.getcwd(), TESTFN),
+            parsed._replace(
+                netloc=socket.gethostbyname('localhost') + ':80').geturl(),
+            parsed._replace(netloc='somerandomhost.ontheinternet.com').geturl(),
             ]:
-            try:
-                f = open(TESTFN, "wb")
-                try:
-                    f.write(towrite)
-                finally:
-                    f.close()
-
-                self.assertRaises(urllib.error.URLError,
-                                  h.file_open, Request(url))
-            finally:
-                os.remove(TESTFN)
+            self.assertRaises(urllib.error.URLError, h.file_open, Request(url))
 
         h = urllib.request.FileHandler()
         o = h.parent = MockOpener()
@@ -937,6 +1205,35 @@ class HandlerTests(unittest.TestCase):
             self.assertEqual(req.unredirected_hdrs["Host"], "baz")
             self.assertEqual(req.unredirected_hdrs["Spam"], "foo")
 
+    def test_http_header_priority(self):
+        # gh-47005: regular headers set via add_header() must override
+        # unredirected headers with the same name in do_open(), consistent
+        # with get_header() and header_items().
+        cases = [
+            ("Content-Type", "application/json", "application/x-www-form-urlencoded"),
+            ("Content-Length", "99", "0"),
+            ("Host", "override.example.com", "internal.example.com"),
+            ("Authorization", "Bearer user-token", "Basic stale="),
+            ("Cookie", "a=1", "b=2"),
+            ("User-Agent", "MyApp/1.0", "Python-urllib/test"),
+        ]
+        h = urllib.request.AbstractHTTPHandler()
+        h.parent = MockOpener()
+
+        for key, regular, unredirected in cases:
+            req = Request("http://example.com/", headers={key: regular})
+            req.timeout = None
+            req.add_unredirected_header(key, unredirected)
+
+            http = MockHTTPClass()
+            h.do_open(http, req)
+
+            sent_headers = dict(http.req_headers)
+            self.assertEqual(sent_headers[key], regular)
+            # key is capitalized by add_header() and add_unredirected_header() calls
+            self.assertEqual(req.get_header(key.capitalize()), regular)
+            self.assertEqual(dict(req.header_items())[key.capitalize()], regular)
+
     def test_http_body_file(self):
         # A regular file - chunked encoding is used unless Content Length is
         # already set.
@@ -985,6 +1282,7 @@ class HandlerTests(unittest.TestCase):
 
         file_obj.close()
 
+    @requires_subprocess()
     def test_http_body_pipe(self):
         # A file reading from a pipe.
         # A pipe cannot be seek'ed.  There is no way to determine the
@@ -1048,12 +1346,37 @@ class HandlerTests(unittest.TestCase):
             newreq = h.do_request_(req)
             self.assertEqual(int(newreq.get_header('Content-length')),16)
 
-    def test_http_handler_debuglevel(self):
+    def test_http_handler_global_debuglevel(self):
+        with mock.patch.object(http.client.HTTPConnection, 'debuglevel', 6):
+            o = OpenerDirector()
+            h = MockHTTPHandler()
+            o.add_handler(h)
+            o.open("http://www.example.com")
+            self.assertEqual(h._debuglevel, 6)
+
+    def test_http_handler_local_debuglevel(self):
         o = OpenerDirector()
-        h = MockHTTPSHandler(debuglevel=1)
+        h = MockHTTPHandler(debuglevel=5)
+        o.add_handler(h)
+        o.open("http://www.example.com")
+        self.assertEqual(h._debuglevel, 5)
+
+    @unittest.skipUnless(hasattr(http.client, 'HTTPSConnection'), 'HTTPSConnection required for HTTPS tests.')
+    def test_https_handler_global_debuglevel(self):
+        with mock.patch.object(http.client.HTTPSConnection, 'debuglevel', 7):
+            o = OpenerDirector()
+            h = MockHTTPSHandler()
+            o.add_handler(h)
+            o.open("https://www.example.com")
+            self.assertEqual(h._debuglevel, 7)
+
+    @unittest.skipUnless(hasattr(http.client, 'HTTPSConnection'), 'HTTPSConnection required for HTTPS tests.')
+    def test_https_handler_local_debuglevel(self):
+        o = OpenerDirector()
+        h = MockHTTPSHandler(debuglevel=4)
         o.add_handler(h)
         o.open("https://www.example.com")
-        self.assertEqual(h._debuglevel, 1)
+        self.assertEqual(h._debuglevel, 4)
 
     def test_http_doubleslash(self):
         # Checks the presence of any unnecessary double slash in url does not
@@ -1097,13 +1420,13 @@ class HandlerTests(unittest.TestCase):
         r = Request('http://example.com')
         for url in urls:
             r.full_url = url
-            parsed = urlparse(url)
+            parsed = urlsplit(url)
 
             self.assertEqual(r.get_full_url(), url)
             # full_url setter uses splittag to split into components.
             # splittag sets the fragment as None while urlparse sets it to ''
             self.assertEqual(r.fragment or '', parsed.fragment)
-            self.assertEqual(urlparse(r.get_full_url()).query, parsed.query)
+            self.assertEqual(urlsplit(r.get_full_url()).query, parsed.query)
 
     def test_full_url_deleter(self):
         r = Request('http://www.example.com')
@@ -1141,15 +1464,15 @@ class HandlerTests(unittest.TestCase):
         r = MockResponse(200, "OK", {}, "", url)
         newr = h.http_response(req, r)
         self.assertIs(r, newr)
-        self.assertFalse(hasattr(o, "proto"))  # o.error not called
+        self.assertNotHasAttr(o, "proto")  # o.error not called
         r = MockResponse(202, "Accepted", {}, "", url)
         newr = h.http_response(req, r)
         self.assertIs(r, newr)
-        self.assertFalse(hasattr(o, "proto"))  # o.error not called
+        self.assertNotHasAttr(o, "proto")  # o.error not called
         r = MockResponse(206, "Partial content", {}, "", url)
         newr = h.http_response(req, r)
         self.assertIs(r, newr)
-        self.assertFalse(hasattr(o, "proto"))  # o.error not called
+        self.assertNotHasAttr(o, "proto")  # o.error not called
         # anything else calls o.error (and MockOpener returns None, here)
         r = MockResponse(502, "Bad gateway", {}, "", url)
         self.assertIsNone(h.http_response(req, r))
@@ -1192,10 +1515,11 @@ class HandlerTests(unittest.TestCase):
                 try:
                     method(req, MockFile(), code, "Blah",
                            MockHeaders({"location": to_url}))
-                except urllib.error.HTTPError:
+                except urllib.error.HTTPError as err:
                     # 307 and 308 in response to POST require user OK
                     self.assertIn(code, (307, 308))
                     self.assertIsNotNone(data)
+                    err.close()
                 self.assertEqual(o.req.get_full_url(), to_url)
                 try:
                     self.assertEqual(o.req.get_method(), "GET")
@@ -1231,9 +1555,10 @@ class HandlerTests(unittest.TestCase):
             while 1:
                 redirect(h, req, "http://example.com/")
                 count = count + 1
-        except urllib.error.HTTPError:
+        except urllib.error.HTTPError as err:
             # don't stop until max_repeats, because cookies may introduce state
             self.assertEqual(count, urllib.request.HTTPRedirectHandler.max_repeats)
+            err.close()
 
         # detect endless non-repeating chain of redirects
         req = Request(from_url, origin_req_host="example.com")
@@ -1243,9 +1568,10 @@ class HandlerTests(unittest.TestCase):
             while 1:
                 redirect(h, req, "http://example.com/%d" % count)
                 count = count + 1
-        except urllib.error.HTTPError:
+        except urllib.error.HTTPError as err:
             self.assertEqual(count,
                              urllib.request.HTTPRedirectHandler.max_redirections)
+            err.close()
 
     def test_invalid_redirect(self):
         from_url = "http://example.com/a.html"
@@ -1259,9 +1585,11 @@ class HandlerTests(unittest.TestCase):
 
         for scheme in invalid_schemes:
             invalid_url = scheme + '://' + schemeless_url
-            self.assertRaises(urllib.error.HTTPError, h.http_error_302,
+            with self.assertRaises(urllib.error.HTTPError) as cm:
+                h.http_error_302(
                     req, MockFile(), 302, "Security Loophole",
                     MockHeaders({"location": invalid_url}))
+            cm.exception.close()
 
         for scheme in valid_schemes:
             valid_url = scheme + '://' + schemeless_url
@@ -1289,7 +1617,7 @@ class HandlerTests(unittest.TestCase):
 
         cj = CookieJar()
         interact_netscape(cj, "http://www.example.com/", "spam=eggs")
-        hh = MockHTTPHandler(302, "Location: http://www.cracker.com/\r\n\r\n")
+        hh = MockHTTPHandlerRedirect(302, "Location: http://www.cracker.com/\r\n\r\n")
         hdeh = urllib.request.HTTPDefaultErrorHandler()
         hrh = urllib.request.HTTPRedirectHandler()
         cp = urllib.request.HTTPCookieProcessor(cj)
@@ -1299,15 +1627,22 @@ class HandlerTests(unittest.TestCase):
 
     def test_redirect_fragment(self):
         redirected_url = 'http://www.example.com/index.html#OK\r\n\r\n'
-        hh = MockHTTPHandler(302, 'Location: ' + redirected_url)
+        hh = MockHTTPHandlerRedirect(302, 'Location: ' + redirected_url)
         hdeh = urllib.request.HTTPDefaultErrorHandler()
         hrh = urllib.request.HTTPRedirectHandler()
         o = build_test_opener(hh, hdeh, hrh)
         fp = o.open('http://www.example.com')
         self.assertEqual(fp.geturl(), redirected_url.strip())
 
+    def unset_proxy_env(self):
+        # Keep the test independent from proxy-related environment settings.
+        env = self.enterContext(os_helper.EnvironmentVarGuard())
+        env.unset("http_proxy", "https_proxy", "all_proxy", "no_proxy",
+                  "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY")
+
     def test_redirect_no_path(self):
         # Issue 14132: Relative redirect strips original path
+        self.unset_proxy_env()
 
         # clear _opener global variable
         self.addCleanup(urllib.request.urlcleanup)
@@ -1341,6 +1676,7 @@ class HandlerTests(unittest.TestCase):
                     b'123'
                 )
                 return result
+        self.unset_proxy_env()
         handler = Handler()
         opener = urllib.request.build_opener(handler)
         tests = (
@@ -1359,7 +1695,16 @@ class HandlerTests(unittest.TestCase):
                 response = opener.open('http://example.com/')
                 expected = b'GET ' + result + b' '
                 request = handler.last_buf
-                self.assertTrue(request.startswith(expected), repr(request))
+                self.assertStartsWith(request, expected)
+
+    def test_redirect_head_request(self):
+        from_url = "http://example.com/a.html"
+        to_url = "http://example.com/b.html"
+        h = urllib.request.HTTPRedirectHandler()
+        req = Request(from_url, method="HEAD")
+        fp = MockFile()
+        new_req = h.redirect_request(req, fp, 302, "Found", {}, to_url)
+        self.assertEqual(new_req.get_method(), "HEAD")
 
     def test_proxy(self):
         u = "proxy.example.com:3128"
@@ -1380,7 +1725,8 @@ class HandlerTests(unittest.TestCase):
                              [tup[0:2] for tup in o.calls])
 
     def test_proxy_no_proxy(self):
-        os.environ['no_proxy'] = 'python.org'
+        env = self.enterContext(os_helper.EnvironmentVarGuard())
+        env['no_proxy'] = 'python.org'
         o = OpenerDirector()
         ph = urllib.request.ProxyHandler(dict(http="proxy.example.com"))
         o.add_handler(ph)
@@ -1392,10 +1738,10 @@ class HandlerTests(unittest.TestCase):
         self.assertEqual(req.host, "www.python.org")
         o.open(req)
         self.assertEqual(req.host, "www.python.org")
-        del os.environ['no_proxy']
 
     def test_proxy_no_proxy_all(self):
-        os.environ['no_proxy'] = '*'
+        env = self.enterContext(os_helper.EnvironmentVarGuard())
+        env['no_proxy'] = '*'
         o = OpenerDirector()
         ph = urllib.request.ProxyHandler(dict(http="proxy.example.com"))
         o.add_handler(ph)
@@ -1403,7 +1749,6 @@ class HandlerTests(unittest.TestCase):
         self.assertEqual(req.host, "www.python.org")
         o.open(req)
         self.assertEqual(req.host, "www.python.org")
-        del os.environ['no_proxy']
 
     def test_proxy_https(self):
         o = OpenerDirector()
@@ -1421,6 +1766,7 @@ class HandlerTests(unittest.TestCase):
         self.assertEqual([(handlers[0], "https_open")],
                          [tup[0:2] for tup in o.calls])
 
+    @unittest.skipUnless(hasattr(http.client, 'HTTPSConnection'), 'HTTPSConnection required for HTTPS tests.')
     def test_proxy_https_proxy_authorization(self):
         o = OpenerDirector()
         ph = urllib.request.ProxyHandler(dict(https='proxy.example.com:3128'))
@@ -1443,6 +1789,174 @@ class HandlerTests(unittest.TestCase):
         self.assertIsNotNone(req._tunnel_host)
         self.assertEqual(req.host, "proxy.example.com:3128")
         self.assertEqual(req.get_header("Proxy-authorization"), "FooBar")
+
+    def _open_through_tunnel(self, httpconn, password_mgr,
+                             auth_handler=urllib.request.ProxyBasicAuthHandler,
+                             url="https://www.example.com/path"):
+        https_handler = MockHTTPSHandler()
+        https_handler.httpconn = httpconn
+        opener = urllib.request.build_opener(
+            urllib.request.ProxyHandler(dict(https="proxy.example.com:3128")),
+            auth_handler(password_mgr),
+            https_handler)
+        return opener.open(url)
+
+    @unittest.skipUnless(hasattr(http.client, 'HTTPSConnection'), 'HTTPSConnection required for HTTPS tests.')
+    def test_proxy_https_basic_auth_handler(self):
+        # gh-51540: a 407 from the proxy to CONNECT is passed to
+        # ProxyBasicAuthHandler, which retries with credentials
+        password_mgr = urllib.request.HTTPPasswordMgr()
+        password_mgr.add_password("proxy", "proxy.example.com:3128",
+                                  "user", "pass")
+        httpconn = MockHTTPTunnelClass()
+        response = self._open_through_tunnel(httpconn, password_mgr)
+        self.assertEqual(response.code, 200)
+
+        self.assertEqual(len(httpconn.tunnel_requests), 2)
+        self.assertNotIn("Proxy-Authorization", httpconn.tunnel_requests[0])
+        self.assertEqual(httpconn.tunnel_requests[1]["Proxy-Authorization"],
+                         "Basic dXNlcjpwYXNz")
+        # The credentials go to the proxy only, not to the origin.
+        self.assertEqual(httpconn._tunnel_host, "www.example.com")
+        self.assertEqual(httpconn.selector, "/path")
+        self.assertNotIn("Proxy-Authorization",
+                         dict(httpconn.req_headers))
+
+    @unittest.skipUnless(hasattr(http.client, 'HTTPSConnection'), 'HTTPSConnection required for HTTPS tests.')
+    @skip_libssl_fips_mode  # Uses MD5 algorithm in challenge
+    def test_proxy_https_digest_auth_handler(self):
+        # gh-51540: a 407 from the proxy to CONNECT is passed to
+        # ProxyDigestAuthHandler, which retries with credentials
+        password_mgr = urllib.request.HTTPPasswordMgr()
+        password_mgr.add_password("proxy", "proxy.example.com:3128",
+                                  "user", "pass")
+        httpconn = MockHTTPTunnelClass(
+            challenge='Digest realm="proxy", nonce="abcdef0123456789", '
+                      'qop="auth"')
+        response = self._open_through_tunnel(
+            httpconn, password_mgr, urllib.request.ProxyDigestAuthHandler)
+        self.assertEqual(response.code, 200)
+
+        self.assertEqual(len(httpconn.tunnel_requests), 2)
+        self.assertNotIn("Proxy-Authorization", httpconn.tunnel_requests[0])
+        self.assertStartsWith(
+            httpconn.tunnel_requests[1]["Proxy-Authorization"],
+            'Digest username="user", realm="proxy", ')
+        self.assertEqual(httpconn.selector, "/path")
+        self.assertNotIn("Proxy-Authorization",
+                         dict(httpconn.req_headers))
+
+    @unittest.skipUnless(hasattr(http.client, 'HTTPSConnection'), 'HTTPSConnection required for HTTPS tests.')
+    @skip_libssl_fips_mode  # Uses MD5 algorithm in challenge
+    def test_proxy_https_digest_auth_connect(self):
+        # Through an https tunnel, the digest covers the CONNECT request
+        # (method CONNECT, request-target host:port), not the request
+        # later sent to the origin
+        def md5(text):
+            return hashlib.md5(text.encode("ascii")).hexdigest()
+
+        nonce = "abcdef0123456789"
+        for url, target in [
+            ("https://www.example.com/path", "www.example.com:443"),
+            ("https://www.example.com:8443/path", "www.example.com:8443"),
+        ]:
+            with self.subTest(url=url):
+                password_mgr = urllib.request.HTTPPasswordMgr()
+                password_mgr.add_password("proxy", "proxy.example.com:3128",
+                                          "user", "pass")
+                httpconn = MockHTTPTunnelClass(
+                    challenge='Digest realm="proxy", nonce="%s"' % nonce)
+                self._open_through_tunnel(
+                    httpconn, password_mgr,
+                    urllib.request.ProxyDigestAuthHandler, url)
+
+                expected = md5("%s:%s:%s" % (md5("user:proxy:pass"), nonce,
+                                             md5("CONNECT:" + target)))
+                auth = httpconn.tunnel_requests[1]["Proxy-Authorization"]
+                self.assertIn('uri="%s"' % target, auth)
+                self.assertIn('response="%s"' % expected, auth)
+                self.assertEqual(httpconn.selector, "/path")
+
+    @unittest.skipUnless(hasattr(http.client, 'HTTPSConnection'), 'HTTPSConnection required for HTTPS tests.')
+    def test_proxy_https_origin_407(self):
+        # A 407 sent by the origin through the tunnel is retried like one
+        # from the proxy, but the credentials only go on the CONNECT
+        password_mgr = urllib.request.HTTPPasswordMgr()
+        password_mgr.add_password("proxy", "proxy.example.com:3128",
+                                  "user", "pass")
+        httpconn = MockHTTPTunnelClass(tunnel_code=None, origin_code=407)
+        with self.assertRaises(urllib.error.HTTPError) as cm:
+            self._open_through_tunnel(httpconn, password_mgr)
+        with cm.exception as err:
+            self.assertEqual(err.code, 407)
+
+        self.assertEqual(len(httpconn.tunnel_requests), 2)
+        self.assertNotIn("Proxy-Authorization", httpconn.tunnel_requests[0])
+        self.assertEqual(httpconn.tunnel_requests[1]["Proxy-Authorization"],
+                         "Basic dXNlcjpwYXNz")
+        # Neither request to the origin carried the credentials.
+        self.assertNotIn("Proxy-Authorization",
+                         dict(httpconn.req_headers))
+
+    @unittest.skipUnless(hasattr(http.client, 'HTTPSConnection'), 'HTTPSConnection required for HTTPS tests.')
+    def test_proxy_https_basic_auth_handler_no_password(self):
+        password_mgr = urllib.request.HTTPPasswordMgr()
+        httpconn = MockHTTPTunnelClass()
+        with self.assertRaises(urllib.error.HTTPError) as cm:
+            self._open_through_tunnel(httpconn, password_mgr)
+        with cm.exception as err:
+            self.assertEqual(err.code, 407)
+            self.assertEqual(err.reason, "Proxy Authentication Required")
+            self.assertEqual(err.headers["Proxy-Authenticate"],
+                             'Basic realm="proxy"')
+            self.assertEqual(err.read(), b"")
+        self.assertEqual(len(httpconn.tunnel_requests), 1)
+
+    @unittest.skipUnless(hasattr(http.client, 'HTTPSConnection'), 'HTTPSConnection required for HTTPS tests.')
+    def test_proxy_https_tunnel_error(self):
+        # Other failures to CONNECT are still raised as URLError
+        password_mgr = urllib.request.HTTPPasswordMgr()
+        password_mgr.add_password("proxy", "proxy.example.com:3128",
+                                  "user", "pass")
+        httpconn = MockHTTPTunnelClass(tunnel_code=403)
+        with self.assertRaises(urllib.error.URLError) as cm:
+            self._open_through_tunnel(httpconn, password_mgr)
+        self.assertNotIsInstance(cm.exception, urllib.error.HTTPError)
+        self.assertIsInstance(cm.exception.reason,
+                              http.client.ProxyTunnelError)
+        self.assertEqual(cm.exception.reason.code, 403)
+
+    @unittest.skipUnless(os.name == "nt", "only relevant for Windows")
+    def test_winreg_proxy_bypass(self):
+        proxy_override = "www.example.com;*.example.net; 192.168.0.1"
+        proxy_bypass = _proxy_bypass_winreg_override
+        for host in ("www.example.com", "www.example.net", "192.168.0.1"):
+            self.assertTrue(proxy_bypass(host, proxy_override),
+                            "expected bypass of %s to be true" % host)
+
+        for host in ("example.com", "www.example.org", "example.net",
+                     "192.168.0.2"):
+            self.assertFalse(proxy_bypass(host, proxy_override),
+                             "expected bypass of %s to be False" % host)
+
+        # check intranet address bypass
+        proxy_override = "example.com; <local>"
+        self.assertTrue(proxy_bypass("example.com", proxy_override),
+                        "expected bypass of %s to be true" % host)
+        self.assertFalse(proxy_bypass("example.net", proxy_override),
+                         "expected bypass of %s to be False" % host)
+        for host in ("test", "localhost"):
+            self.assertTrue(proxy_bypass(host, proxy_override),
+                            "expect <local> to bypass intranet address '%s'"
+                            % host)
+
+        # empty entries (e.g. a trailing ';') must not match every host
+        for proxy_override in ("www.example.com;", ";", " ; ",
+                               "www.example.com;;*.example.net"):
+            self.assertFalse(proxy_bypass("www.python.org", proxy_override),
+                             "expected empty entry in %r not to bypass"
+                             % proxy_override)
+        self.assertTrue(proxy_bypass("www.example.com", "www.example.com;"))
 
     @unittest.skipUnless(sys.platform == 'darwin', "only relevant for OSX")
     def test_osx_proxy_bypass(self):
@@ -1484,7 +1998,7 @@ class HandlerTests(unittest.TestCase):
             password_manager = MockPasswordManager()
             auth_handler = urllib.request.HTTPBasicAuthHandler(password_manager)
             body = '\r\n'.join(headers) + '\r\n\r\n'
-            http_handler = MockHTTPHandler(401, body)
+            http_handler = MockHTTPHandlerRedirect(401, body)
             opener.add_handler(auth_handler)
             opener.add_handler(http_handler)
             self._test_basic_auth(opener, auth_handler, "Authorization",
@@ -1544,7 +2058,7 @@ class HandlerTests(unittest.TestCase):
         password_manager = MockPasswordManager()
         auth_handler = urllib.request.ProxyBasicAuthHandler(password_manager)
         realm = "ACME Networks"
-        http_handler = MockHTTPHandler(
+        http_handler = MockHTTPHandlerRedirect(
             407, 'Proxy-Authenticate: Basic realm="%s"\r\n\r\n' % realm)
         opener.add_handler(auth_handler)
         opener.add_handler(http_handler)
@@ -1553,6 +2067,144 @@ class HandlerTests(unittest.TestCase):
                               "http://acme.example.com:3128/protected",
                               "proxy.example.com:3128",
                               )
+
+    @skip_libssl_fips_mode  # Uses MD5 algorithm in challenge
+    def test_proxy_digest_auth(self):
+        # gh-60299: ProxyDigestAuthHandler must look up credentials using
+        # the proxy's authority
+        opener = OpenerDirector()
+        ph = urllib.request.ProxyHandler(dict(http="proxy.example.com:3128"))
+        opener.add_handler(ph)
+        password_manager = MockPasswordManager()
+        digest_handler = urllib.request.ProxyDigestAuthHandler(password_manager)
+        realm = "ACME Networks"
+        http_handler = MockHTTPHandlerRedirect(
+            407,
+            'Proxy-Authenticate: Digest realm="%s", nonce="abcdef0123456789", '
+            'qop="auth"\r\n\r\n' % realm)
+        opener.add_handler(digest_handler)
+        opener.add_handler(http_handler)
+
+        user, password = "wile", "coyote"
+        request_url = "http://acme.example.com/protected"
+        proxy_authority = "proxy.example.com:3128"
+
+        digest_handler.add_password(realm, proxy_authority, user, password)
+        self.assertEqual(realm, password_manager.realm)
+        self.assertEqual(proxy_authority, password_manager.url)
+
+        opener.open(request_url)
+
+        self.assertEqual(password_manager.target_realm, realm)
+        self.assertEqual(password_manager.target_url, proxy_authority)
+
+        self.assertEqual(len(http_handler.requests), 2)
+        self.assertFalse(
+            http_handler.requests[0].has_header("Proxy-authorization"))
+        self.assertTrue(
+            http_handler.requests[1].has_header("Proxy-authorization"))
+        self.assertTrue(
+            http_handler.requests[1]
+            .get_header("Proxy-authorization").startswith("Digest "))
+
+    def test_proxy_digest_auth_uri(self):
+        # The digest-uri of a request sent through an HTTP proxy is the
+        # absolute URL, matching the absolute-form request line
+        opener = OpenerDirector()
+        ph = urllib.request.ProxyHandler(dict(http="proxy.example.com:3128"))
+        opener.add_handler(ph)
+        password_manager = urllib.request.HTTPPasswordMgr()
+        digest_handler = urllib.request.ProxyDigestAuthHandler(password_manager)
+        realm = "ACME Networks"
+        http_handler = MockHTTPHandlerRedirect(
+            407,
+            'Proxy-Authenticate: Digest realm="%s", nonce="abcdef0123456789", '
+            'algorithm="SHA-256"\r\n\r\n' % realm)
+        opener.add_handler(digest_handler)
+        opener.add_handler(http_handler)
+
+        request_url = "http://acme.example.com/protected"
+        digest_handler.add_password(realm, "proxy.example.com:3128",
+                                    "wile", "coyote")
+        opener.open(request_url)
+
+        self.assertEqual(len(http_handler.requests), 2)
+        auth = http_handler.requests[1].get_header("Proxy-authorization")
+        self.assertIn('uri="%s"' % request_url, auth)
+
+    @skip_libssl_fips_mode  # Uses MD5 algorithm in challenge
+    def test_digest_auth_uses_full_url(self):
+        # The non-proxy case must keep using the full request URL (not
+        # just the host) for the password lookup, so that sub-URI realm
+        # matching (HTTPPasswordMgr.is_suburi) keeps working
+        opener = OpenerDirector()
+        password_manager = MockPasswordManager()
+        digest_handler = urllib.request.HTTPDigestAuthHandler(password_manager)
+        realm = "ACME Networks"
+        request_url = "http://acme.example.com/protected"
+        http_handler = MockHTTPHandlerRedirect(
+            401,
+            'WWW-Authenticate: Digest realm="%s", nonce="abcdef0123456789", '
+            'qop="auth"\r\n\r\n' % realm)
+        opener.add_handler(digest_handler)
+        opener.add_handler(http_handler)
+
+        digest_handler.add_password(realm, request_url, "wile", "coyote")
+        opener.open(request_url)
+
+        self.assertEqual(password_manager.target_realm, realm)
+        self.assertEqual(password_manager.target_url, request_url)
+
+    def test_digest_auth_empty_path(self):
+        # gh-53089: the digest-uri must match the Request-URI, which is
+        # '/' for a URL with an empty path
+        password_manager = urllib.request.HTTPPasswordMgr()
+        digest_handler = urllib.request.HTTPDigestAuthHandler(password_manager)
+        realm = "ACME Networks"
+        digest_handler.add_password(realm, "http://acme.example.com",
+                                    "wile", "coyote")
+        req = Request("http://acme.example.com")
+        chal = {"realm": realm, "nonce": "abcdef0123456789",
+                "algorithm": "SHA-256"}
+
+        auth = digest_handler.get_authorization(req, chal)
+
+        H, KD = digest_handler.get_algorithm_impls("SHA-256")
+        respdig = KD(H("wile:%s:coyote" % realm),
+                     "abcdef0123456789:%s" % H("GET:/"))
+        self.assertIn('uri="/"', auth)
+        self.assertIn('response="%s"' % respdig, auth)
+
+    def test_proxy_auth_ignores_direct_407(self):
+        # gh-158907: a direct HTTP origin that returns 407 must not receive
+        # credentials registered for the same authority over HTTPS.
+        realm = "test-realm"
+        cases = [
+            (urllib.request.ProxyBasicAuthHandler,
+             'Basic realm="%s"' % realm),
+            (urllib.request.ProxyDigestAuthHandler,
+             'Digest realm="%s", nonce="abc", qop="auth"' % realm),
+        ]
+        for handler_class, challenge in cases:
+            with self.subTest(handler=handler_class.__name__):
+                opener = OpenerDirector()
+                opener.add_handler(urllib.request.ProxyHandler({}))
+                password_manager = urllib.request.HTTPPasswordMgr()
+                auth_handler = handler_class(password_manager)
+                http_handler = MockHTTPHandlerRedirect(
+                    407, 'Proxy-Authenticate: %s\r\n\r\n' % challenge)
+                opener.add_handler(auth_handler)
+                opener.add_handler(http_handler)
+
+                password_manager.add_password(
+                    realm, "https://example.com/",
+                    "victim-user", "victim-secret")
+                opener.open("http://example.com/resource")
+
+                self.assertEqual(len(http_handler.requests), 1)
+                self.assertFalse(
+                    http_handler.requests[0].has_header(
+                        "Proxy-authorization"))
 
     def test_basic_and_digest_auth_handlers(self):
         # HTTPDigestAuthHandler raised an exception if it couldn't handle a 40*
@@ -1588,7 +2240,7 @@ class HandlerTests(unittest.TestCase):
         digest_handler = TestDigestAuthHandler(password_manager)
         basic_handler = TestBasicAuthHandler(password_manager)
         realm = "ACME Networks"
-        http_handler = MockHTTPHandler(
+        http_handler = MockHTTPHandlerRedirect(
             401, 'WWW-Authenticate: Basic realm="%s"\r\n\r\n' % realm)
         opener.add_handler(basic_handler)
         opener.add_handler(digest_handler)
@@ -1608,17 +2260,152 @@ class HandlerTests(unittest.TestCase):
         opener = OpenerDirector()
         # While using DigestAuthHandler
         digest_auth_handler = urllib.request.HTTPDigestAuthHandler(None)
-        http_handler = MockHTTPHandler(
+        http_handler = MockHTTPHandlerRedirect(
             401, 'WWW-Authenticate: Kerberos\r\n\r\n')
         opener.add_handler(digest_auth_handler)
         opener.add_handler(http_handler)
         self.assertRaises(ValueError, opener.open, "http://www.example.com")
 
+    def check_digest_auth(self, headers, realm):
+        with self.subTest(headers=headers):
+            opener = OpenerDirector()
+            password_manager = MockPasswordManager()
+            auth_handler = urllib.request.HTTPDigestAuthHandler(
+                password_manager)
+            auth_handler.add_password(realm, "http://acme.example.com/",
+                                      "wile", "coyote")
+            body = '\r\n'.join(headers) + '\r\n\r\n'
+            http_handler = MockHTTPHandlerRedirect(401, body)
+            opener.add_handler(auth_handler)
+            opener.add_handler(http_handler)
+            opener.open("http://acme.example.com/protected")
+            self.assertEqual(password_manager.target_realm, realm)
+            auth = http_handler.requests[1].unredirected_hdrs["Authorization"]
+            self.assertStartsWith(auth, "Digest ")
+            self.assertIn(f'realm="{realm}"', auth)
+            self.assertIn('nonce="dcd98b7102dd2f0e8b11d0f600bfb0c093"', auth)
+            self.assertIn('opaque="5ccc069c403ebaf9f0171e9517f40e41"', auth)
+
+    @skip_libssl_fips_mode
+    def test_digest_auth_multiple_challenges(self):
+        realm = "digest@example.com"
+        digest = (f'Digest realm="{realm}", '
+                  f'qop="auth, auth-int", '
+                  f'nonce="dcd98b7102dd2f0e8b11d0f600bfb0c093", '
+                  f'opaque="5ccc069c403ebaf9f0171e9517f40e41"')
+        basic = 'Basic realm="basic@example.com"'
+        other = 'Otherscheme xxx'
+
+        # Multiple challenges per header.
+        for challenges in (
+            digest,
+            f'{basic}, {digest}',
+            f'{digest}, {basic}',
+            f'{other}, {digest}',
+            f'{basic}, {digest}, {other}',
+        ):
+            self.check_digest_auth([f'WWW-Authenticate: {challenges}'], realm)
+
+        # Multiple headers: one challenge per header.
+        for challenges in (
+            [basic, digest],
+            [digest, basic],
+            [other, digest],
+        ):
+            headers = [f'WWW-Authenticate: {challenge}'
+                       for challenge in challenges]
+            self.check_digest_auth(headers, realm)
+
+    def test_digest_auth_handler_ignores_basic_challenge(self):
+        # Leave Basic challenges to HTTPBasicAuthHandler, even when an
+        # unsupported scheme is present as well.
+        for headers in (
+            'WWW-Authenticate: Basic realm="x"\r\n\r\n',
+            'WWW-Authenticate: Kerberos, Basic realm="x"\r\n\r\n',
+            'WWW-Authenticate: Kerberos\r\n'
+            'WWW-Authenticate: Basic realm="x"\r\n\r\n',
+        ):
+            with self.subTest(headers=headers):
+                opener = OpenerDirector()
+                opener.add_handler(urllib.request.HTTPDigestAuthHandler(None))
+                opener.add_handler(MockHTTPHandlerRedirect(401, headers))
+                self.assertIsNone(opener.open("http://www.example.com"))
+
+    def test_digest_auth_parse_challenges(self):
+        parse = AbstractDigestAuthHandler()._parse_challenges
+        self.assertEqual(list(parse('')), [])
+        self.assertEqual(list(parse('Digest realm="a"')),
+                         [('Digest', 'Digest realm="a"')])
+        # Commas and quotes inside a quoted string do not split challenges.
+        self.assertEqual(
+            list(parse(r'Digest realm="a, Basic realm=\"b\"", nonce="n", '
+                       r'Basic realm="c"')),
+            [('Digest', r'Digest realm="a, Basic realm=\"b\"", nonce="n"'),
+             ('Basic', 'Basic realm="c"')])
+        # Whitespace around "=" does not start a new challenge.
+        self.assertEqual(
+            list(parse('Digest realm = "a", nonce = "n", Basic realm="b"')),
+            [('Digest', 'Digest realm = "a", nonce = "n"'),
+             ('Basic', 'Basic realm="b"')])
+        self.assertEqual(
+            list(parse('Negotiate, Bearer abc==, Digest realm="a",, ')),
+            [('Negotiate', 'Negotiate'), ('Bearer', 'Bearer abc=='),
+             ('Digest', 'Digest realm="a"')])
+
+    @skip_libssl_fips_mode
+    def test_proxy_digest_auth_multiple_challenges(self):
+        realm = "digest@example.com"
+        digest = (f'Digest realm="{realm}", '
+                  f'qop="auth", '
+                  f'nonce="dcd98b7102dd2f0e8b11d0f600bfb0c093"')
+        basic = 'Basic realm="basic@example.com"'
+        for headers in (
+            [f'Proxy-Authenticate: {basic}, {digest}'],
+            [f'Proxy-Authenticate: {basic}', f'Proxy-Authenticate: {digest}'],
+        ):
+            with self.subTest(headers=headers):
+                opener = OpenerDirector()
+                opener.add_handler(urllib.request.ProxyHandler(
+                    dict(http="proxy.example.com:3128")))
+                password_manager = MockPasswordManager()
+                auth_handler = urllib.request.ProxyDigestAuthHandler(
+                    password_manager)
+                auth_handler.add_password(realm, "proxy.example.com:3128",
+                                          "wile", "coyote")
+                body = '\r\n'.join(headers) + '\r\n\r\n'
+                http_handler = MockHTTPHandlerRedirect(407, body)
+                opener.add_handler(auth_handler)
+                opener.add_handler(http_handler)
+                opener.open("http://acme.example.com/protected")
+                self.assertEqual(password_manager.target_realm, realm)
+                auth = http_handler.requests[1].unredirected_hdrs[
+                    "Proxy-authorization"]
+                self.assertStartsWith(auth, "Digest ")
+                self.assertIn(f'realm="{realm}"', auth)
+    def test_digest_auth_failure_code(self):
+        # gh-53852: a failed proxy digest auth must report 407, not 401.
+        headers = http.client.HTTPMessage()
+        for handler_class, auth_header, code in [
+                (urllib.request.HTTPDigestAuthHandler,
+                 'www-authenticate', 401),
+                (urllib.request.ProxyDigestAuthHandler,
+                 'proxy-authenticate', 407)]:
+            with self.subTest(handler=handler_class.__name__):
+                handler = handler_class()
+                handler.retried = 6
+                req = Request("http://www.example.com/")
+                with self.assertRaises(urllib.error.HTTPError) as cm:
+                    handler.http_error_auth_reqed(auth_header,
+                                                  "www.example.com",
+                                                  req, headers)
+                self.assertEqual(cm.exception.code, code)
+                cm.exception.close()
+
     def test_unsupported_auth_basic_handler(self):
         # While using BasicAuthHandler
         opener = OpenerDirector()
         basic_auth_handler = urllib.request.HTTPBasicAuthHandler(None)
-        http_handler = MockHTTPHandler(
+        http_handler = MockHTTPHandlerRedirect(
             401, 'WWW-Authenticate: NTLM\r\n\r\n')
         opener.add_handler(basic_auth_handler)
         opener.add_handler(http_handler)
@@ -1688,6 +2475,18 @@ class HandlerTests(unittest.TestCase):
         # expect request to be sent with auth header
         self.assertTrue(http_handler.has_auth_header)
 
+    def test_basic_prior_auth_different_scheme(self):
+        pwd_manager = HTTPPasswordMgrWithPriorAuth()
+        auth_handler = HTTPBasicAuthHandler(pwd_manager)
+        auth_handler.add_password(
+            None, "https://example.com/", "user", "password",
+            is_authenticated=True)
+
+        request = Request("http://example.com/")
+        auth_handler.http_request(request)
+
+        self.assertFalse(request.has_header("Authorization"))
+
     def test_basic_prior_auth_send_after_first_success(self):
         # Auto send auth header after authentication is successful once
 
@@ -1705,7 +2504,7 @@ class HandlerTests(unittest.TestCase):
         opener = OpenerDirector()
         opener.add_handler(auth_prior_handler)
 
-        http_handler = MockHTTPHandler(
+        http_handler = MockHTTPHandlerRedirect(
             401, 'WWW-Authenticate: Basic realm="%s"\r\n\r\n' % None)
         opener.add_handler(http_handler)
 
@@ -1727,6 +2526,243 @@ class HandlerTests(unittest.TestCase):
 
         # expect request to be sent with auth header
         self.assertTrue(http_handler.has_auth_header)
+
+    def test_rewind_auth_retry_body_no_data(self):
+        req = Request("http://example.com/")
+        self.assertTrue(_rewind_auth_retry_body(req))
+
+    def test_rewind_auth_retry_body_non_file_like(self):
+        req = Request("http://example.com/", b"abc")
+        self.assertTrue(_rewind_auth_retry_body(req))
+
+    def test_rewind_auth_retry_body(self):
+        data = io.BytesIO(b"xxxabc")
+        data.seek(3)
+        req = Request("http://example.com/", data)
+        req._body_start_pos = 3
+        data.read()
+        self.assertTrue(_rewind_auth_retry_body(req))
+        self.assertEqual(data.tell(), 3)
+        self.assertEqual(data.read(), b"abc")
+
+    def test_rewind_auth_retry_body_iterator(self):
+        req = Request("http://example.com", iter([b"abc"]))
+        self.assertFalse(_rewind_auth_retry_body(req))
+        req = Request("http://example.com", [b"abc"])
+        self.assertTrue(_rewind_auth_retry_body(req))
+
+    def test_rewind_auth_retry_body_seek_failure(self):
+        data = io.BytesIO(b"abc")
+        req = Request("http://example.com", data)
+        req._body_start_pos = 0
+        data.close()
+        self.assertFalse(_rewind_auth_retry_body(req))
+
+    def test_rewind_auth_retry_body_non_seekable(self):
+        class NonSeekableReader:
+            def read(self, n=-1):
+                return b"abc"
+
+        req = Request("http://example.com", NonSeekableReader())
+        self.assertFalse(_rewind_auth_retry_body(req))
+
+    def test_basic_auth_retry_file_body(self):
+        realm = "acme"
+        url = "http://example.com/"
+        body = b"basic auth retry file body"
+        auth_401 = (
+            b"HTTP/1.1 401 Unauthorized\r\n"
+            b'WWW-Authenticate: Basic realm="' + realm.encode() + b'"\r\n'
+            b"Connection: close\r\n\r\n"
+        )
+        auth_200 = b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n"
+        http_handler_cls, conn_cls = _make_auth_retry_http_handler([auth_401, auth_200])
+
+        password_manager = MockPasswordManager()
+        password_manager.add_password(realm, url, "user", "pass")
+        auth_handler = HTTPBasicAuthHandler(password_manager)
+
+        sent = _open_with_auth_retry(auth_handler, http_handler_cls, conn_cls, url, io.BytesIO(body))
+        groups = _group_sent_by_request(sent)
+        self.assertEqual(len(groups), 2)
+        self.assertEqual(_body_from_request_chunks(groups[0]), body)
+        self.assertEqual(_body_from_request_chunks(groups[1]), body)
+
+    def test_basic_auth_retry_file_body_from_nonzero_offset(self):
+        # The retry must resume from the position the body was in before
+        # the original request was sent, not from the start of the stream.
+        realm = "acme"
+        url = "http://example.com/"
+        prefix = b"SKIPME|"
+        body = b"basic auth retry file body"
+        auth_401 = (
+            b"HTTP/1.1 401 Unauthorized\r\n"
+            b'WWW-Authenticate: Basic realm="' + realm.encode() + b'"\r\n'
+            b"Connection: close\r\n\r\n"
+        )
+        auth_200 = b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n"
+        http_handler_cls, conn_cls = _make_auth_retry_http_handler([auth_401, auth_200])
+
+        password_manager = MockPasswordManager()
+        password_manager.add_password(realm, url, "user", "pass")
+        auth_handler = HTTPBasicAuthHandler(password_manager)
+
+        data = io.BytesIO(prefix + body)
+        data.seek(len(prefix))
+        sent = _open_with_auth_retry(auth_handler, http_handler_cls, conn_cls, url, data)
+        groups = _group_sent_by_request(sent)
+        self.assertEqual(len(groups), 2)
+        self.assertEqual(_body_from_request_chunks(groups[0]), body)
+        self.assertEqual(_body_from_request_chunks(groups[1]), body)
+
+    def test_basic_auth_retry_mmap_body(self):
+        mmap = import_helper.import_module('mmap')
+        realm = "acme"
+        url = "http://www.example.com/"
+        body = b"mmap auth retry file body"
+        auth_401 = (
+            b"HTTP/1.1 401 Unauthorized\r\n"
+            b'WWW-Authenticate: Basic realm="' + realm.encode() + b'"\r\n'
+            b"Connection: close\r\n\r\n"
+        )
+        auth_200 = b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n"
+        http_handler_cls, conn_cls = _make_auth_retry_http_handler([auth_401, auth_200])
+        password_manager = MockPasswordManager()
+        password_manager.add_password(realm, url, "user", "pass")
+        auth_handler = HTTPBasicAuthHandler(password_manager)
+
+        with tempfile.NamedTemporaryFile() as tmp:
+            tmp.write(body)
+            tmp.flush()
+            with mmap.mmap(tmp.fileno(), 0, access=mmap.ACCESS_READ) as mm:
+                sent = _open_with_auth_retry(auth_handler, http_handler_cls, conn_cls, url, mm)
+
+        groups = _group_sent_by_request(sent)
+        self.assertEqual(len(groups), 2)
+        self.assertEqual(_body_from_request_chunks(groups[0]), body)
+        self.assertEqual(_body_from_request_chunks(groups[1]), body)
+
+    def test_digest_auth_retry_file_body(self):
+        realm = "acme"
+        url = "http://example.com/"
+        body = b"digest auth retry file body"
+        auth_401 = (
+            b"HTTP/1.1 401 Unauthorized\r\n"
+            b'WWW-Authenticate: Digest realm="' + realm.encode() + b'", '
+            b'qop="auth", nonce="abc", opaque="def"\r\n'
+            b"Connection: close\r\n\r\n"
+        )
+        auth_200 = b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n"
+        http_handler_cls, conn_cls = _make_auth_retry_http_handler([auth_401, auth_200])
+
+        password_manager = MockPasswordManager()
+        password_manager.add_password(realm, url, "user", "pass")
+        auth_handler = urllib.request.HTTPDigestAuthHandler(password_manager)
+
+        sent = _open_with_auth_retry(auth_handler, http_handler_cls, conn_cls, url, io.BytesIO(body))
+        groups = _group_sent_by_request(sent)
+        self.assertEqual(len(groups), 2)
+        self.assertEqual(_body_from_request_chunks(groups[0]), body)
+        self.assertEqual(_body_from_request_chunks(groups[1]), body)
+
+    def test_basic_auth_retry_explicit_content_length(self):
+        realm = "acme"
+        url = "http://example.com/"
+        body = b"x" * 30
+        auth_401 = (
+            b"HTTP/1.1 401 Unauthorized\r\n"
+            b'WWW-Authenticate: Basic realm="' + realm.encode() + b'"\r\n'
+            b"Connection: close\r\n\r\n"
+        )
+        auth_200 = b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n"
+        http_handler_cls, conn_cls = _make_auth_retry_http_handler([auth_401, auth_200])
+
+        password_manager = MockPasswordManager()
+        password_manager.add_password(realm, url, "user", "pass")
+        auth_handler = HTTPBasicAuthHandler(password_manager)
+
+        conn_cls.sent_requests.clear()
+        conn_cls._request_count = 0
+        opener = OpenerDirector()
+        opener.add_handler(auth_handler)
+        opener.add_handler(http_handler_cls())
+        opener.add_handler(HTTPErrorProcessor())
+        opener.add_handler(HTTPDefaultErrorHandler())
+
+        req = Request(url, io.BytesIO(body), {"Content-Length": "30"})
+        opener.open(req)
+        sent = conn_cls.sent_requests
+
+        groups = _group_sent_by_request(sent)
+        self.assertEqual(len(groups), 2)
+        self.assertEqual(_body_from_request_chunks(groups[0]), body)
+        self.assertEqual(_body_from_request_chunks(groups[1]), body)
+
+    def test_basic_auth_retry_non_seekable_body(self):
+        realm = "acme"
+        url = "http://example.com/"
+        auth_401 = (
+            b"HTTP/1.1 401 Unauthorized\r\n"
+            b'WWW-Authenticate: Basic realm="' + realm.encode() + b'"\r\n'
+            b"Connection: close\r\n\r\n"
+        )
+        auth_200 = b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n"
+        http_handler_cls, conn_cls = _make_auth_retry_http_handler([auth_401, auth_200])
+
+        password_manager = MockPasswordManager()
+        password_manager.add_password(realm, url, "user", "pass")
+        auth_handler = HTTPBasicAuthHandler(password_manager)
+
+        class NonSeekableReader:
+            _data = b"pipe-data"
+
+            def read(self, n=-1):
+                if self._data is None:
+                    return b""
+                chunk = self._data
+                self._data = None
+                return chunk
+
+        opener = OpenerDirector()
+        opener.add_handler(auth_handler)
+        opener.add_handler(http_handler_cls())
+        opener.add_handler(HTTPErrorProcessor())
+        opener.add_handler(HTTPDefaultErrorHandler())
+
+        req = Request(url, NonSeekableReader(), method="POST")
+        with self.assertRaises(urllib.error.HTTPError) as cm:
+            opener.open(req)
+        self.addCleanup(cm.exception.close)
+        self.assertEqual(cm.exception.code, 401)
+        # The retry was abandoned rather than resending a partial body.
+        self.assertEqual(len(_group_sent_by_request(conn_cls.sent_requests)), 1)
+
+    def test_basic_auth_retry_iterator_body(self):
+        # An iterator body is consumed by the first send and cannot be
+        # replayed, so the retry is abandoned rather than sending an empty
+        # body.
+        realm = "acme"
+        url = "http://example.com/"
+        auth_401 = (
+            b"HTTP/1.1 401 Unauthorized\r\n"
+            b'WWW-Authenticate: Basic realm="' + realm.encode() + b'"\r\n'
+            b"Connection: close\r\n\r\n"
+        )
+        auth_200 = b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n"
+        http_handler_cls, conn_cls = _make_auth_retry_http_handler([auth_401, auth_200])
+
+        password_manager = MockPasswordManager()
+        password_manager.add_password(realm, url, "user", "pass")
+        auth_handler = HTTPBasicAuthHandler(password_manager)
+
+        with self.assertRaises(urllib.error.HTTPError) as cm:
+            _open_with_auth_retry(auth_handler, http_handler_cls, conn_cls,
+                                  url, iter([b"hello ", b"world"]))
+        self.addCleanup(cm.exception.close)
+        self.assertEqual(cm.exception.code, 401)
+        groups = _group_sent_by_request(conn_cls.sent_requests)
+        self.assertEqual(len(groups), 1)
+        self.assertEqual(_body_from_request_chunks(groups[0]), b"hello world")
 
     def test_http_closed(self):
         """Test the connection is cleaned up when the response is closed"""
@@ -1815,14 +2851,21 @@ class MiscTests(unittest.TestCase):
         url = code = fp = None
         hdrs = 'Content-Length: 42'
         err = urllib.error.HTTPError(url, code, msg, hdrs, fp)
-        self.assertTrue(hasattr(err, 'reason'))
+        self.assertHasAttr(err, 'reason')
         self.assertEqual(err.reason, 'something bad happened')
-        self.assertTrue(hasattr(err, 'headers'))
+        self.assertHasAttr(err, 'headers')
         self.assertEqual(err.headers, 'Content-Length: 42')
         expected_errmsg = 'HTTP Error %s: %s' % (err.code, err.msg)
         self.assertEqual(str(err), expected_errmsg)
         expected_errmsg = '<HTTPError %s: %r>' % (err.code, err.msg)
         self.assertEqual(repr(err), expected_errmsg)
+        err.close()
+
+    def test_gh_98778(self):
+        x = urllib.error.HTTPError("url", 405, "METHOD NOT ALLOWED", None, None)
+        self.assertEqual(getattr(x, "__notes__", ()), ())
+        self.assertIsInstance(x.fp.read(), bytes)
+        x.close()
 
     def test_parse_proxy(self):
         parse_proxy_test_cases = [
@@ -1869,10 +2912,32 @@ class MiscTests(unittest.TestCase):
 
         self.assertRaises(ValueError, _parse_proxy, 'file:/ftp.example.com'),
 
-    def test_unsupported_algorithm(self):
-        handler = AbstractDigestAuthHandler()
+
+class TestDigestAuthAlgorithms(unittest.TestCase):
+    def setUp(self):
+        self.handler = AbstractDigestAuthHandler()
+
+    @skip_libssl_fips_mode
+    def test_md5_algorithm(self):
+        H, KD = self.handler.get_algorithm_impls('MD5')
+        self.assertEqual(H("foo"), "acbd18db4cc2f85cedef654fccc4a4d8")
+        self.assertEqual(KD("foo", "bar"), "4e99e8c12de7e01535248d2bac85e732")
+
+    @skip_libssl_fips_mode
+    def test_sha_algorithm(self):
+        H, KD = self.handler.get_algorithm_impls('SHA')
+        self.assertEqual(H("foo"), "0beec7b5ea3f0fdbc95d0dd47f3c5bc275da8a33")
+        self.assertEqual(KD("foo", "bar"), "54dcbe67d21d5eb39493d46d89ae1f412d3bd6de")
+
+    @skip_libssl_fips_mode
+    def test_sha256_algorithm(self):
+        H, KD = self.handler.get_algorithm_impls('SHA-256')
+        self.assertEqual(H("foo"), "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae")
+        self.assertEqual(KD("foo", "bar"), "a765a8beaa9d561d4c5cbed29d8f4e30870297fdfa9cb7d6e9848a95fec9f937")
+
+    def test_invalid_algorithm(self):
         with self.assertRaises(ValueError) as exc:
-            handler.get_algorithm_impls('invalid')
+            self.handler.get_algorithm_impls('invalid')
         self.assertEqual(
             str(exc.exception),
             "Unsupported digest authentication algorithm 'invalid'"

@@ -27,11 +27,11 @@ Exceptions
 
    This exception can be caught to perform custom operations
    when asyncio Tasks are cancelled.  In almost all situations the
-   exception must be re-raised.
+   exception must be re-raised.  See :ref:`asyncio-cancellation`.
 
    .. versionchanged:: 3.8
 
-      :exc:`CancelledError` is now a subclass of :class:`BaseException`.
+      :exc:`CancelledError` is now a subclass of :class:`BaseException` rather than :class:`Exception`.
 
 
 .. exception:: InvalidStateError
