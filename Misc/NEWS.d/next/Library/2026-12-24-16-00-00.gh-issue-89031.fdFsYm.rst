@@ -1,0 +1,1 @@
+Clarify the error message raised by :mod:`os` functions when a file descriptor or *dir_fd* is combined with ``follow_symlinks=False``.

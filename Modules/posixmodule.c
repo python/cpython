@@ -1706,7 +1706,7 @@ fd_and_follow_symlinks_invalid(const char *function_name, int is_fd,
 {
     if (is_fd && (!follow_symlinks)) {
         PyErr_Format(PyExc_ValueError,
-                     "%s: cannot use fd and follow_symlinks together",
+                     "%s: cannot use fd and follow_symlinks=False together",
                      function_name);
         return 1;
     }
@@ -1719,7 +1719,7 @@ dir_fd_and_follow_symlinks_invalid(const char *function_name, int dir_fd,
 {
     if ((dir_fd != DEFAULT_DIR_FD) && (!follow_symlinks)) {
         PyErr_Format(PyExc_ValueError,
-                     "%s: cannot use dir_fd and follow_symlinks together",
+                     "%s: cannot use dir_fd and follow_symlinks=False together",
                      function_name);
         return 1;
     }
