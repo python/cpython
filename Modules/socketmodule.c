@@ -1474,16 +1474,29 @@ makesockaddr(SOCKET_T sockfd, struct sockaddr *addr, size_t addrlen, int proto)
     case AF_UNIX:
     {
         struct sockaddr_un *a = (struct sockaddr_un *) addr;
+        /* sun_path is not necessarily NUL-terminated: the system call
+           may also report a length larger than the structure (Linux
+           counts the terminator it could not store). */
+        size_t pathlen = 0;
+        if (addrlen > sizeof(struct sockaddr_un)) {
+            addrlen = sizeof(struct sockaddr_un);
+        }
+        if (addrlen > offsetof(struct sockaddr_un, sun_path)) {
+            pathlen = addrlen - offsetof(struct sockaddr_un, sun_path);
+        }
 #ifdef __linux__
-        size_t linuxaddrlen = addrlen - offsetof(struct sockaddr_un, sun_path);
-        if (linuxaddrlen > 0 && a->sun_path[0] == 0) {  /* Linux abstract namespace */
-            return PyBytes_FromStringAndSize(a->sun_path, linuxaddrlen);
+        if (pathlen > 0 && a->sun_path[0] == 0) {  /* Linux abstract namespace */
+            return PyBytes_FromStringAndSize(a->sun_path, pathlen);
         }
         else
 #endif /* linux */
         {
             /* regular NULL-terminated string */
-            return PyUnicode_DecodeFSDefault(a->sun_path);
+            const char *end = memchr(a->sun_path, 0, pathlen);
+            if (end != NULL) {
+                pathlen = end - a->sun_path;
+            }
+            return PyUnicode_DecodeFSDefaultAndSize(a->sun_path, pathlen);
         }
     }
 #endif /* AF_UNIX */

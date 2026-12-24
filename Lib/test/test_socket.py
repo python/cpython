@@ -4,6 +4,7 @@ from test import support
 from test.support import (
     cpython_only, is_apple, os_helper, refleak_helper, socket_helper, threading_helper
 )
+from test.support import import_helper
 from test.support.import_helper import ensure_lazy_imports
 import _thread as thread
 import array
@@ -6514,6 +6515,49 @@ class TestUnixDomain(unittest.TestCase):
     def testEmptyAddress(self):
         # Test that binding empty address fails.
         self.assertRaises(OSError, self.sock.bind, "")
+
+    def testUnterminatedAddress(self):
+        # gh-52619: Some systems allow binding to a sun_path of the maximal
+        # size without the terminating NUL; do not read past its end.
+        ctypes = import_helper.import_module('ctypes')
+        if sys.platform.startswith(('freebsd', 'netbsd', 'openbsd',
+                                    'dragonfly', 'darwin', 'aix')):
+            # struct sockaddr_un starts with sun_len and sun_family.
+            sun_path_size = 1023 if sys.platform.startswith('aix') else 104
+            def pack(path):
+                return struct.pack('BB', (2 + len(path)) & 0xff,
+                                   socket.AF_UNIX) + path
+        else:
+            # Linux, Solaris.
+            sun_path_size = 108
+            def pack(path):
+                return struct.pack('H', socket.AF_UNIX) + path
+        bind = ctypes.CDLL(None).bind
+        bind.argtypes = (ctypes.c_int, ctypes.c_char_p, ctypes.c_int)
+        with os_helper.temp_cwd():
+            # The path can be longer than the maximal file name length.
+            parts = []
+            size = sun_path_size
+            while size > 150:
+                parts.append(b'd' * 99)
+                os.mkdir(os.path.join(*parts))
+                size -= 100
+            parts.append(b'a' * size)
+            path = os.path.join(*parts)
+            self.assertEqual(len(path), sun_path_size)
+            name = os.fsdecode(path)
+            addr = pack(path)
+            if bind(self.sock.fileno(), addr, len(addr)) != 0:
+                self.skipTest('cannot bind to an unterminated address')
+            self.assertEqual(self.sock.getsockname(), name)
+            with socket.socket(socket.AF_UNIX) as srv:
+                srv.bind('srv')
+                srv.listen()
+                self.sock.connect('srv')
+                conn, peer = srv.accept()
+                with conn:
+                    self.assertEqual(peer, name)
+                    self.assertEqual(conn.getpeername(), name)
 
 
 class BufferIOTest(SocketConnectedTest):
