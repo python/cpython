@@ -867,7 +867,10 @@ library_to_dict(PyObject *dict, const char *key)
 
 #if HAVE_DLADDR
     Dl_info libpython_info;
-    if (dladdr(&Py_Initialize, &libpython_info) && libpython_info.dli_fname) {
+    /* Use the address of a static function. The address of an exported one,
+       like Py_Initialize, can be a stub in the application instead of
+       libpython. See BUGS in dladdr(3). */
+    if (dladdr(&library_to_dict, &libpython_info) && libpython_info.dli_fname) {
         return decode_to_dict(dict, key, libpython_info.dli_fname);
     }
 #endif
