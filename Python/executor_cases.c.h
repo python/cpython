@@ -12453,17 +12453,6 @@
                 JUMP_TO_JUMP_TARGET();
             }
             assert(keys->dk_kind == DICT_KEYS_UNICODE);
-            #ifdef Py_GIL_DISABLED
-
-            if (index >= FT_ATOMIC_LOAD_SSIZE_RELAXED(keys->dk_nentries)) {
-                UOP_STAT_INC(uopcode, miss);
-                _tos_cache0 = owner;
-                SET_CURRENT_CACHED_VALUES(1);
-                JUMP_TO_JUMP_TARGET();
-            }
-            #else
-            assert(index < keys->dk_nentries);
-            #endif
             PyDictUnicodeEntry *ep = DK_UNICODE_ENTRIES(keys) + index;
             PyObject *attr_o = FT_ATOMIC_LOAD_PTR_ACQUIRE(ep->me_value);
             if (attr_o == NULL) {

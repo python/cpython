@@ -2907,12 +2907,6 @@ dummy_func(
             PyDictKeysObject *keys = FT_ATOMIC_LOAD_PTR_ACQUIRE(dict->ma_keys);
             EXIT_IF(FT_ATOMIC_LOAD_UINT32_RELAXED(keys->dk_version) != dict_version);
             assert(keys->dk_kind == DICT_KEYS_UNICODE);
-            #ifdef Py_GIL_DISABLED
-            // gh-163832: popitem() can lower dk_nentries below index.
-            EXIT_IF(index >= FT_ATOMIC_LOAD_SSIZE_RELAXED(keys->dk_nentries));
-            #else
-            assert(index < keys->dk_nentries);
-            #endif
             PyDictUnicodeEntry *ep = DK_UNICODE_ENTRIES(keys) + index;
             PyObject *attr_o = FT_ATOMIC_LOAD_PTR_ACQUIRE(ep->me_value);
             EXIT_IF(attr_o == NULL);

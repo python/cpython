@@ -1113,10 +1113,8 @@ lookdict_index(PyDictKeysObject *k, Py_hash_t hash, Py_ssize_t index)
     Py_UNREACHABLE();
 }
 
-// A probe's result: the entry index (or a DKIX_* value) and, for a hit, the
-// index slot that holds it.  Returned by value so that the slot comes back in
-// a register, not through memory: reading it back from memory made lock-free
-// reads of a dict shared by many threads measurably slower (gh-163832).
+// The entry index (or a DKIX_* value) and, on a hit, its index slot.
+// Returned by value so that the slot stays in a register.
 typedef struct {
     Py_ssize_t ix;
     size_t slot;
@@ -1617,9 +1615,8 @@ dictkeys_generic_lookup_threadsafe(PyDictObject *mp, PyDictKeysObject* dk, PyObj
     return do_lookup_slot(mp, dk, key, hash, compare_generic_threadsafe);
 }
 
-// gh-163832: popitem() lets a new key reuse entry ix, but an index slot only
-// changes from ix to DKIX_DUMMY (is_unusable_slot()), so re-check the slot
-// after the value.
+// gh-163832: popitem() lets a new key reuse entry ix, but its index slot only
+// changes from ix to DKIX_DUMMY.
 static inline int
 slot_unchanged(PyDictKeysObject *dk, size_t slot, Py_ssize_t ix)
 {
