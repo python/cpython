@@ -1,2 +1,3 @@
-Fix :meth:`int.from_bytes` raising :exc:`BufferError` for a non-contiguous
-buffer, such as a reversed :class:`memoryview`.
+Fix a regression in Python 3.15 where :meth:`int.from_bytes` raised
+:exc:`BufferError` for a non-contiguous buffer, such as a reversed
+:class:`memoryview`.

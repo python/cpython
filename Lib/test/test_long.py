@@ -1,10 +1,10 @@
 import unittest
 from test import support
+from test.support import import_helper
 
 import sys
 
 import random
-import inspect
 import math
 import array
 
@@ -1588,7 +1588,6 @@ class LongTest(unittest.TestCase):
             array.array('B', b'\xff\x00\x00'), 'big', signed=True), -65536)
         self.assertEqual(int.from_bytes(
             memoryview(b'\xff\x00\x00'), 'big', signed=True), -65536)
-
         # gh-164369: a non-contiguous buffer is read like bytes().
         for m in (
             memoryview(b'\x01\x02\x03\xff')[::-1],
@@ -1604,26 +1603,30 @@ class LongTest(unittest.TestCase):
                             int.from_bytes(m, byteorder, signed=signed),
                             int.from_bytes(bytes(m), byteorder, signed=signed))
 
-        # The exporter may not be able to provide the format.
-        class NoFormat:
+        # An exporter may only support simple buffer requests.
+        class SimpleBuffer:
             def __buffer__(self, flags):
-                if flags & inspect.BufferFlags.FORMAT:
-                    raise ValueError
+                if flags:  # not PyBUF_SIMPLE
+                    raise BufferError
                 return memoryview(b'\x01\x02')
-        self.assertEqual(int.from_bytes(NoFormat(), 'big'), 0x0102)
+        self.assertEqual(int.from_bytes(SimpleBuffer(), 'big'), 0x0102)
 
-        # An error raised by the exporter is not hidden.
-        class FailsOnce:
+        # Only BufferError and ValueError (raised by NumPy) use the fallback.
+        class NotSimpleBuffer:
             def __init__(self, exc):
                 self.exc = exc
             def __buffer__(self, flags):
-                exc, self.exc = self.exc, None
-                if exc is not None:
-                    raise exc
+                if not flags:  # PyBUF_SIMPLE
+                    raise self.exc
                 return memoryview(b'\x01\x02')
-        for exc in MemoryError, BufferError, ValueError, KeyboardInterrupt:
+        for exc in BufferError, ValueError:
             with self.subTest(exc=exc):
-                self.assertRaises(exc, int.from_bytes, FailsOnce(exc), 'big')
+                self.assertEqual(
+                    int.from_bytes(NotSimpleBuffer(exc), 'big'), 0x0102)
+        for exc in MemoryError, TypeError, KeyboardInterrupt:
+            with self.subTest(exc=exc):
+                self.assertRaises(
+                    exc, int.from_bytes, NotSimpleBuffer(exc), 'big')
 
         self.assertRaises(ValueError, int.from_bytes, [256], 'big')
         self.assertRaises(ValueError, int.from_bytes, [0], 'big\x00')
@@ -1675,6 +1678,22 @@ class LongTest(unittest.TestCase):
             pass
         self.assertEqual(int.from_bytes(b'', SubStr('big')), 0)
         self.assertEqual(int.from_bytes(b'\x00', SubStr('little')), 0)
+
+    def test_from_bytes_multi_dimensional(self):
+        # gh-164369: the data is read in the logical (C) order.
+        _testbuffer = import_helper.import_module('_testbuffer')
+        items = list(range(1, 13))
+
+        # The rows are [1, 4, 7, 10], [2, 5, 8, 11] and [3, 6, 9, 12].
+        nd = _testbuffer.ndarray(items, shape=[3, 4], format='B',
+                                 flags=_testbuffer.ND_FORTRAN)
+        self.assertEqual(int.from_bytes(nd), 0x0104070a0205080b0306090c)
+
+        # A buffer with suboffsets.
+        nd = _testbuffer.ndarray(items, shape=[3, 4], format='B',
+                                 flags=_testbuffer.ND_PIL)
+        self.assertEqual(int.from_bytes(nd), 0x0102030405060708090a0b0c)
+        self.assertEqual(int.from_bytes(nd[::-1, ::2]), 0x090b05070103)
 
     @support.cpython_only
     def test_from_bytes_small(self):
