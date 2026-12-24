@@ -1,0 +1,3 @@
+Fix a race condition which could make a Ctrl-C ignored in
+:meth:`multiprocessing.Lock.acquire` and :func:`!_winapi.WaitForMultipleObjects`
+on Windows if it arrived just before the wait.
