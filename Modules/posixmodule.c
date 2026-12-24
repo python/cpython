@@ -2036,7 +2036,9 @@ win32_wgetcwd(wchar_t *buf, DWORD buf_size)
 
 fail:
     if (local_buf != buf) {
+        DWORD error = GetLastError();
         PyMem_RawFree(local_buf);
+        SetLastError(error);
     }
     return NULL;
 }
