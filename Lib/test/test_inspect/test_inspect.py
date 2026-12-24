@@ -1136,6 +1136,29 @@ class TestGetmoduleFrameOwner(unittest.TestCase):
             self.assertIs(inspect.getmodule(obj), self.module)
             self.assertIs(inspect.getmodule(obj), self.module)
 
+    def test_code_filename_subclass_uses_existing_fallback(self):
+        class Filename(str):
+            def __eq__(self, other):
+                raise AssertionError('filename equality override was called')
+            __hash__ = str.__hash__
+
+        with open(self.filename, 'w') as source:
+            source.write('pass\n')
+        code = compile('import sys\nframe = sys._getframe()\n'
+                       'try: 1 / 0\n'
+                       'except ZeroDivisionError as error:\n'
+                       '    traceback = error.__traceback__\n',
+                       self.filename, 'exec')
+        code = code.replace(co_filename=Filename(self.filename))
+        namespace = self.module.__dict__
+        exec(code, namespace)
+        self.addCleanup(namespace.pop, 'frame', None)
+        self.addCleanup(namespace.pop, 'traceback', None)
+        inspect.modulesbyfile[self.filename] = self.module.__name__
+        for obj in (namespace['frame'], namespace['traceback']):
+            self.assertIs(inspect.getmodule(obj), self.module)
+            self.assertIs(inspect.getmodule(obj, self.filename), self.module)
+
     def test_fallback_retains_explicit_filename_cache_precedence(self):
         filename = os.path.join(self.directory, 'other.py')
         alias = os.path.join(self.directory, '.', 'other.py')

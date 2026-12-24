@@ -772,10 +772,12 @@ Retrieving source code
    if the module cannot be determined.
 
    .. versionchanged:: 3.16
-      Frames and tracebacks are first matched to a module in :data:`sys.modules`
-      using the frame's global namespace and filename.
-      Code objects still use filename-based lookup, which can identify a
-      different module when multiple modules share a filename.
+      For frames and tracebacks, a module in :data:`sys.modules` takes
+      precedence if its namespace is the frame's global namespace and its
+      :attr:`~module.__file__` exactly matches the frame's source filename.
+      Bytecode filenames and bare code objects still use filename-based
+      lookup, which can identify a different module when several modules
+      share a filename.
 
 
 .. function:: getsourcefile(object)

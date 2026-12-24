@@ -929,7 +929,7 @@ def getabsfile(object, _filename=None):
 modulesbyfile = {}
 _filesbymodname = {}
 
-def _getframemodule(frame):
+def _getframemodule(frame, explicit_filename):
     """Return the module in sys.modules whose namespace the frame runs in.
 
     Only a plain module whose __file__ is the frame's source filename is
@@ -937,14 +937,19 @@ def _getframemodule(frame):
     """
     namespace = frame.f_globals
     filename = frame.f_code.co_filename
-    if (type(namespace) is not dict or filename.endswith(
-            tuple(importlib.machinery.BYTECODE_SUFFIXES))):
+    if type(namespace) is not dict or type(filename) is not str:
+        return None
+    module_filename = namespace.get('__file__')
+    if type(module_filename) is not str or module_filename != filename:
+        return None
+    if explicit_filename is not None and (
+            type(explicit_filename) is not str or explicit_filename != filename):
+        return None
+    if filename.endswith(tuple(importlib.machinery.BYTECODE_SUFFIXES)):
         return None
     name = namespace.get('__name__')
     module = sys.modules.get(name) if type(name) is str else None
-    if (type(module) is types.ModuleType
-            and module.__dict__ is namespace
-            and namespace.get('__file__') == filename):
+    if type(module) is types.ModuleType and module.__dict__ is namespace:
         return module
     return None
 
@@ -958,10 +963,9 @@ def getmodule(object, _filename=None):
     # Frames and tracebacks: try the owner of the global namespace first
     if isframe(object) or istraceback(object):
         frame = object.tb_frame if istraceback(object) else object
-        if _filename is None or _filename == frame.f_code.co_filename:
-            module = _getframemodule(frame)
-            if module is not None:
-                return module
+        module = _getframemodule(frame, _filename)
+        if module is not None:
+            return module
 
     # Try the filename to modulename cache
     if _filename is not None and _filename in modulesbyfile:
