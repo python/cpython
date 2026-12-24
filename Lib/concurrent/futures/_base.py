@@ -160,7 +160,11 @@ def _create_and_install_waiters(fs, return_when):
         elif return_when == ALL_COMPLETED:
             waiter = _AllCompletedWaiter(pending_count, stop_on_exception=False)
         else:
-            raise ValueError("Invalid return condition: %r" % return_when)
+            try:
+                msg = f"Invalid return condition: {return_when!r}"
+            except Exception:
+                msg = "Invalid return condition"
+            raise ValueError(msg)
 
     for f in fs:
         f._waiters.append(waiter)

@@ -179,6 +179,15 @@ class WaitTests:
             event.set()
         future.result()  # wait for job to finish
 
+    def test_invalid_return_when_with_failing_repr(self):
+        class BadRepr:
+            def __repr__(self):
+                raise RuntimeError("no repr")
+
+        with self.assertRaisesRegex(ValueError, r"^Invalid return condition$"):
+            futures.wait([futures.Future()], timeout=0,
+                         return_when=BadRepr())
+
 
 class ThreadPoolWaitTests(ThreadPoolMixin, WaitTests, BaseTestCase):
 

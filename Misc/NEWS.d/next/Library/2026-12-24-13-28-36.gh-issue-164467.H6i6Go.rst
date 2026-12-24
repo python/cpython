@@ -1,0 +1,2 @@
+Fix unhandled exception in :func:`concurrent.futures.wait` when an invalid
+``return_when`` condition has a failing ``__repr__``.
