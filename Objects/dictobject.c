@@ -1113,10 +1113,18 @@ lookdict_index(PyDictKeysObject *k, Py_hash_t hash, Py_ssize_t index)
     Py_UNREACHABLE();
 }
 
-static inline Py_ALWAYS_INLINE Py_ssize_t
+// A probe's result: the entry index (or a DKIX_* value) and, for a hit, the
+// index slot that holds it.  Returned by value so that the slot comes back in
+// a register, not through memory: reading it back from memory made lock-free
+// reads of a dict shared by many threads measurably slower (gh-163832).
+typedef struct {
+    Py_ssize_t ix;
+    size_t slot;
+} dict_lookup_result;
+
+static inline Py_ALWAYS_INLINE dict_lookup_result
 do_lookup_slot(PyDictObject *mp, PyDictKeysObject *dk, PyObject *key, Py_hash_t hash,
-               int (*check_lookup)(PyDictObject *, PyDictKeysObject *, void *, Py_ssize_t ix, PyObject *key, Py_hash_t),
-               size_t *slot)
+               int (*check_lookup)(PyDictObject *, PyDictKeysObject *, void *, Py_ssize_t ix, PyObject *key, Py_hash_t))
 {
     void *ep0 = _DK_ENTRIES(dk);
     size_t mask = DK_MASK(dk);
@@ -1128,14 +1136,13 @@ do_lookup_slot(PyDictObject *mp, PyDictKeysObject *dk, PyObject *key, Py_hash_t 
         if (ix >= 0) {
             int cmp = check_lookup(mp, dk, ep0, ix, key, hash);
             if (cmp < 0) {
-                return cmp;
+                return (dict_lookup_result){cmp, 0};
             } else if (cmp) {
-                *slot = i;
-                return ix;
+                return (dict_lookup_result){ix, i};
             }
         }
         else if (ix == DKIX_EMPTY) {
-            return DKIX_EMPTY;
+            return (dict_lookup_result){DKIX_EMPTY, 0};
         }
         perturb >>= PERTURB_SHIFT;
         i = mask & (i*5 + perturb + 1);
@@ -1145,14 +1152,13 @@ do_lookup_slot(PyDictObject *mp, PyDictKeysObject *dk, PyObject *key, Py_hash_t 
         if (ix >= 0) {
             int cmp = check_lookup(mp, dk, ep0, ix, key, hash);
             if (cmp < 0) {
-                return cmp;
+                return (dict_lookup_result){cmp, 0};
             } else if (cmp) {
-                *slot = i;
-                return ix;
+                return (dict_lookup_result){ix, i};
             }
         }
         else if (ix == DKIX_EMPTY) {
-            return DKIX_EMPTY;
+            return (dict_lookup_result){DKIX_EMPTY, 0};
         }
         perturb >>= PERTURB_SHIFT;
         i = mask & (i*5 + perturb + 1);
@@ -1164,8 +1170,7 @@ static inline Py_ALWAYS_INLINE Py_ssize_t
 do_lookup(PyDictObject *mp, PyDictKeysObject *dk, PyObject *key, Py_hash_t hash,
           int (*check_lookup)(PyDictObject *, PyDictKeysObject *, void *, Py_ssize_t ix, PyObject *key, Py_hash_t))
 {
-    size_t slot;
-    return do_lookup_slot(mp, dk, key, hash, check_lookup, &slot);
+    return do_lookup_slot(mp, dk, key, hash, check_lookup).ix;
 }
 
 static inline int
@@ -1277,9 +1282,9 @@ hash_unicode_key(PyObject *key)
 }
 
 #ifdef Py_GIL_DISABLED
-static Py_ssize_t
+static dict_lookup_result
 unicodekeys_lookup_unicode_threadsafe(PyDictKeysObject* dk, PyObject *key,
-                                      Py_hash_t hash, size_t *slot);
+                                      Py_hash_t hash);
 #endif
 
 static Py_ssize_t
@@ -1293,8 +1298,7 @@ unicodekeys_lookup_split(PyDictKeysObject* dk, PyObject *key, Py_hash_t hash)
     // A split dictionaries keys can be mutated by other dictionaries
     // but if we have a unicode key we can avoid locking the shared
     // keys.
-    size_t slot;
-    ix = unicodekeys_lookup_unicode_threadsafe(dk, key, hash, &slot);
+    ix = unicodekeys_lookup_unicode_threadsafe(dk, key, hash).ix;
     if (ix == DKIX_KEY_CHANGED) {
         LOCK_KEYS(dk);
         ix = unicodekeys_lookup_unicode(dk, key, hash);
@@ -1534,11 +1538,10 @@ compare_unicode_generic_threadsafe(PyDictObject *mp, PyDictKeysObject *dk,
 }
 
 // Search non-Unicode key from Unicode table
-static Py_ssize_t
-unicodekeys_lookup_generic_threadsafe(PyDictObject *mp, PyDictKeysObject* dk, PyObject *key, Py_hash_t hash,
-                                      size_t *slot)
+static dict_lookup_result
+unicodekeys_lookup_generic_threadsafe(PyDictObject *mp, PyDictKeysObject* dk, PyObject *key, Py_hash_t hash)
 {
-    return do_lookup_slot(mp, dk, key, hash, compare_unicode_generic_threadsafe, slot);
+    return do_lookup_slot(mp, dk, key, hash, compare_unicode_generic_threadsafe);
 }
 
 static inline Py_ALWAYS_INLINE int
@@ -1571,11 +1574,10 @@ compare_unicode_unicode_threadsafe(PyDictObject *mp, PyDictKeysObject *dk,
     return 0;
 }
 
-static Py_ssize_t _Py_HOT_FUNCTION
-unicodekeys_lookup_unicode_threadsafe(PyDictKeysObject* dk, PyObject *key, Py_hash_t hash,
-                                      size_t *slot)
+static dict_lookup_result _Py_HOT_FUNCTION
+unicodekeys_lookup_unicode_threadsafe(PyDictKeysObject* dk, PyObject *key, Py_hash_t hash)
 {
-    return do_lookup_slot(NULL, dk, key, hash, compare_unicode_unicode_threadsafe, slot);
+    return do_lookup_slot(NULL, dk, key, hash, compare_unicode_unicode_threadsafe);
 }
 
 static inline Py_ALWAYS_INLINE int
@@ -1609,11 +1611,10 @@ compare_generic_threadsafe(PyDictObject *mp, PyDictKeysObject *dk,
     return 0;
 }
 
-static Py_ssize_t
-dictkeys_generic_lookup_threadsafe(PyDictObject *mp, PyDictKeysObject* dk, PyObject *key, Py_hash_t hash,
-                                   size_t *slot)
+static dict_lookup_result
+dictkeys_generic_lookup_threadsafe(PyDictObject *mp, PyDictKeysObject* dk, PyObject *key, Py_hash_t hash)
 {
-    return do_lookup_slot(mp, dk, key, hash, compare_generic_threadsafe, slot);
+    return do_lookup_slot(mp, dk, key, hash, compare_generic_threadsafe);
 }
 
 // gh-163832: popitem() lets a new key reuse entry ix, but an index slot only
@@ -1642,12 +1643,15 @@ _Py_dict_lookup_threadsafe(PyDictObject *mp, PyObject *key, Py_hash_t hash, PyOb
     kind = dk->dk_kind;
 
     if (kind != DICT_KEYS_GENERAL) {
+        dict_lookup_result r;
         if (PyUnicode_CheckExact(key)) {
-            ix = unicodekeys_lookup_unicode_threadsafe(dk, key, hash, &slot);
+            r = unicodekeys_lookup_unicode_threadsafe(dk, key, hash);
         }
         else {
-            ix = unicodekeys_lookup_generic_threadsafe(mp, dk, key, hash, &slot);
+            r = unicodekeys_lookup_generic_threadsafe(mp, dk, key, hash);
         }
+        ix = r.ix;
+        slot = r.slot;
         if (ix == DKIX_KEY_CHANGED) {
             goto read_failed;
         }
@@ -1689,7 +1693,9 @@ _Py_dict_lookup_threadsafe(PyDictObject *mp, PyObject *key, Py_hash_t hash, PyOb
         }
     }
     else {
-        ix = dictkeys_generic_lookup_threadsafe(mp, dk, key, hash, &slot);
+        dict_lookup_result r = dictkeys_generic_lookup_threadsafe(mp, dk, key, hash);
+        ix = r.ix;
+        slot = r.slot;
         if (ix == DKIX_KEY_CHANGED) {
             goto read_failed;
         }
@@ -1734,8 +1740,9 @@ lookup_threadsafe_unicode(PyDictKeysObject *dk, PyObject *key, Py_hash_t hash, _
     assert(dk->dk_kind == DICT_KEYS_UNICODE);
     assert(PyUnicode_CheckExact(key));
 
-    size_t slot;
-    Py_ssize_t ix = unicodekeys_lookup_unicode_threadsafe(dk, key, hash, &slot);
+    dict_lookup_result r = unicodekeys_lookup_unicode_threadsafe(dk, key, hash);
+    Py_ssize_t ix = r.ix;
+    size_t slot = r.slot;
     if (ix == DKIX_EMPTY) {
         *value_addr = PyStackRef_NULL;
         return ix;
@@ -1988,8 +1995,7 @@ insert_split_key(PyDictKeysObject *keys, PyObject *key, Py_hash_t hash)
 
 
 #ifdef Py_GIL_DISABLED
-    size_t slot;
-    ix = unicodekeys_lookup_unicode_threadsafe(keys, key, hash, &slot);
+    ix = unicodekeys_lookup_unicode_threadsafe(keys, key, hash).ix;
     if (ix >= 0) {
         return ix;
     }
