@@ -9,7 +9,7 @@ import sysconfig
 import tempfile
 import textwrap
 import unittest
-from test.support import verbose
+from test.support import isolation, verbose
 from test.support.import_helper import import_module
 from test.support.os_helper import unlink, temp_dir, TESTFN
 from test.support.pty_helper import run_pty
@@ -263,6 +263,28 @@ print("History length:", readline.get_current_history_length())
         # bpo-44949: Sometimes, the newline character is not written at the
         # end, so don't expect it in the output.
         self.assertIn(b"History length: 0", output)
+
+    @unittest.skipUnless(hasattr(os, 'openpty'), 'requires os.openpty()')
+    @isolation.runInSubprocess()
+    def test_high_fd(self):
+        # gh-73886: PyOS_Readline() must not pass a file descriptor
+        # >= FD_SETSIZE to select().
+        ctypes = import_module('ctypes')
+        master, slave = os.openpty()
+        try:
+            fd = os.dup2(slave, 5000)
+        except OSError:
+            self.skipTest('cannot open file descriptor 5000')
+        os.write(master, b"hello\n")
+        libc = ctypes.CDLL(None)
+        libc.fdopen.restype = ctypes.c_void_p
+        libc.fdopen.argtypes = [ctypes.c_int, ctypes.c_char_p]
+        fin = libc.fdopen(fd, b"r")
+        fout = libc.fdopen(fd, b"w")
+        func = ctypes.pythonapi.PyOS_Readline
+        func.restype = ctypes.c_char_p
+        func.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_char_p]
+        self.assertEqual(func(fin, fout, b"> "), b"hello\n")
 
     def test_set_complete_delims(self):
         script = textwrap.dedent("""
