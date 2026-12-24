@@ -75,6 +75,7 @@
 #include "pycore_modsupport.h"    // _PyArg_NoKeywords()
 #include "pycore_moduleobject.h"  // _PyModule_GetState()
 #include "pycore_pylifecycle.h"   // _PyOS_URandomNonblock()
+#include "pycore_scratch.h"       // _Py_SCRATCH_DECLARE()
 
 #ifdef HAVE_UNISTD_H
 #  include <unistd.h>             // getpid()
@@ -509,7 +510,7 @@ _random_Random_getrandbits_impl(RandomObject *self, uint64_t k)
 {
     Py_ssize_t i, words;
     uint32_t r;
-    uint32_t *wordarray;
+    _Py_SCRATCH_DECLARE(uint32_t, wordarray, 16);
     PyObject *result;
 
     if (k == 0)
@@ -523,9 +524,7 @@ _random_Random_getrandbits_impl(RandomObject *self, uint64_t k)
         return NULL;
     }
     words = (Py_ssize_t)((k - 1u) / 32u + 1u);
-    wordarray = (uint32_t *)PyMem_Malloc(words * 4);
-    if (wordarray == NULL) {
-        PyErr_NoMemory();
+    if (_Py_SCRATCH_ALLOC(wordarray, words) == NULL) {
         return NULL;
     }
 
@@ -545,7 +544,7 @@ _random_Random_getrandbits_impl(RandomObject *self, uint64_t k)
 
     result = _PyLong_FromByteArray((unsigned char *)wordarray, words * 4,
                                    PY_LITTLE_ENDIAN, 0 /* unsigned */);
-    PyMem_Free(wordarray);
+    _Py_SCRATCH_FREE(wordarray);
     return result;
 }
 
