@@ -98,6 +98,7 @@ import collections.abc
 import contextlib
 import weakref
 
+from .. import is_valid_name
 from . import ElementPath
 
 
@@ -407,7 +408,9 @@ class Element:
 
         """
         tag = self.tag
-        if not isinstance(tag, str) and tag is not None:
+        if callable(tag):
+            # Comments, processing instructions and elements created by
+            # custom factories use a callable as their tag.
             return
         t = self.text
         if t:
@@ -697,7 +700,8 @@ class ElementTree:
               default_namespace=None,
               method=None, *,
               short_empty_elements=True,
-              standalone=None):
+              standalone=None,
+              namespaces=None):
         """Write element tree to a file as XML.
 
         Arguments:
@@ -725,6 +729,11 @@ class ElementTree:
           *standalone* -- bool for the standalone document declaration in
                           the XML declaration.  If None (default), the
                           standalone document declaration is omitted
+
+          *namespaces* -- a mapping from namespace prefixes to URIs which
+                          overrides the prefixes registered with
+                          register_namespace() for this serialization.
+                          The empty prefix sets the default namespace
 
         """
         if self._root is None:
@@ -758,7 +767,7 @@ class ElementTree:
                 _serialize_text(write, self._root)
             else:
                 qnames, attr_qnames, namespaces = _namespaces(
-                    self._root, default_namespace)
+                    self._root, default_namespace, namespaces)
                 serialize = _serialize[method]
                 serialize(write, self._root, qnames, attr_qnames, namespaces,
                           short_empty_elements=short_empty_elements)
@@ -816,22 +825,39 @@ def _get_writer(file_or_filename, encoding):
                 stack.callback(file.detach)
                 yield file.write, encoding
 
-def _namespaces(elem, default_namespace=None):
+def _namespaces(elem, default_namespace=None, prefix_map=None):
     # identify namespaces used in this tree
+
+    # maps uri:s to the prefixes preferred for this serialization
+    preferred = {}
+    if prefix_map is None:
+        prefix_map = {}
+    else:
+        for prefix, uri in prefix_map.items():
+            _check_prefix(prefix, uri)
+            if not prefix:
+                if default_namespace is None:
+                    default_namespace = uri
+                elif default_namespace != uri:
+                    raise ValueError(f"conflicting default namespace: "
+                                     f"{default_namespace!r} and {uri!r}")
+            else:
+                preferred.setdefault(uri, prefix)
 
     # maps qnames to *encoded* prefix:local names
     qnames = {None: None}
     # The default namespace declaration does not apply to attribute names,
     # so they are encoded separately: an unqualified name is left as is,
-    # and a qualified name always gets a prefix.
-    attr_qnames = {None: None} if default_namespace else qnames
+    # and a qualified name always gets a prefix.  The empty prefix can
+    # also come from register_namespace().
+    attr_qnames = {None: None}
 
     # maps prefixes to uri:s
     namespaces = {}
     # maps uri:s to prefixes, "" is the prefix of the default namespace
     prefixes = {}
     # maps uri:s to prefixes usable in attribute names
-    attr_prefixes = {} if default_namespace else prefixes
+    attr_prefixes = {}
     if default_namespace:
         namespaces[""] = default_namespace
         prefixes[default_namespace] = ""
@@ -847,7 +873,12 @@ def _namespaces(elem, default_namespace=None):
             prefix = prefixes.get(uri)
         if prefix is not None:
             return prefix
-        prefix = _namespace_map.get(uri)
+        prefix = preferred.get(uri)
+        if prefix is None:
+            prefix = _namespace_map.get(uri)
+            if prefix is not None and prefix in prefix_map:
+                # the prefix is reserved for other uri in this serialization
+                prefix = None
         if prefix is None or not prefix and (isattr or default_namespace):
             # the empty prefix is of no use for an attribute name,
             # and the default namespace is used for other uri
@@ -1029,6 +1060,29 @@ _serialize = {
 }
 
 
+_XML_NAMESPACE = "http://www.w3.org/XML/1998/namespace"
+_XMLNS_NAMESPACE = "http://www.w3.org/2000/xmlns/"
+
+def _check_prefix(prefix, uri):
+    # Check a namespace prefix and the namespace URI bound to it
+    # (see Namespaces in XML 1.0, 3 and 4).  The empty prefix is allowed.
+    if not isinstance(prefix, str) or not isinstance(uri, str):
+        raise TypeError("namespace prefix and URI must be strings")
+    if re.match(r"ns\d+$", prefix):
+        raise ValueError("Prefix format reserved for internal use")
+    if prefix == "xml":
+        if uri != _XML_NAMESPACE:
+            raise ValueError("the 'xml' prefix can only be bound to "
+                             "the XML namespace")
+    elif uri == _XML_NAMESPACE:
+        raise ValueError("the XML namespace can only be bound to "
+                         "the 'xml' prefix")
+    elif prefix == "xmlns" or uri == _XMLNS_NAMESPACE:
+        raise ValueError("the 'xmlns' prefix cannot be bound")
+    elif prefix and (not is_valid_name(prefix) or ':' in prefix):
+        raise ValueError("invalid namespace prefix %r" % (prefix,))
+
+
 def register_namespace(prefix, uri):
     """Register a namespace prefix.
 
@@ -1041,8 +1095,7 @@ def register_namespace(prefix, uri):
     ValueError is raised if prefix is reserved or is invalid.
 
     """
-    if re.match(r"ns\d+$", prefix):
-        raise ValueError("Prefix format reserved for internal use")
+    _check_prefix(prefix, uri)
     for k, v in list(_namespace_map.items()):
         if k == uri or v == prefix:
             del _namespace_map[k]
@@ -1129,7 +1182,7 @@ def _escape_attrib_html(text):
 
 def tostring(element, encoding=None, method=None, *,
              xml_declaration=None, default_namespace=None,
-             short_empty_elements=True, standalone=None):
+             short_empty_elements=True, standalone=None, namespaces=None):
     """Generate string representation of XML element.
 
     All subelements are included.  If encoding is "unicode", a string
@@ -1140,7 +1193,9 @@ def tostring(element, encoding=None, method=None, *,
     can be one of "xml" (default), "html" or "text",
     *default_namespace* sets the default XML namespace (for "xmlns"),
     *standalone* is the value of the standalone document declaration
-    in the XML declaration (omitted if None).
+    in the XML declaration (omitted if None),
+    *namespaces* is a mapping from namespace prefixes to URIs which
+    overrides the prefixes registered with register_namespace().
 
     Returns an (optionally) encoded string containing the XML data.
 
@@ -1151,7 +1206,8 @@ def tostring(element, encoding=None, method=None, *,
                                default_namespace=default_namespace,
                                method=method,
                                short_empty_elements=short_empty_elements,
-                               standalone=standalone)
+                               standalone=standalone,
+                               namespaces=namespaces)
     return stream.getvalue()
 
 class _ListDataStream(io.BufferedIOBase):
@@ -1173,7 +1229,8 @@ class _ListDataStream(io.BufferedIOBase):
 
 def tostringlist(element, encoding=None, method=None, *,
                  xml_declaration=None, default_namespace=None,
-                 short_empty_elements=True, standalone=None):
+                 short_empty_elements=True, standalone=None,
+                 namespaces=None):
     lst = []
     stream = _ListDataStream(lst)
     ElementTree(element).write(stream, encoding,
@@ -1181,7 +1238,8 @@ def tostringlist(element, encoding=None, method=None, *,
                                default_namespace=default_namespace,
                                method=method,
                                short_empty_elements=short_empty_elements,
-                               standalone=standalone)
+                               standalone=standalone,
+                               namespaces=namespaces)
     return lst
 
 

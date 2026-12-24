@@ -2411,97 +2411,8 @@ asyncio
 
   (Contributed by Kumar Aditya in :gh:`126353`.)
 
-  .. TODO: move these patterns to the asyncio docs?
-           quite long for What's New
-
-  There's a few patterns that use :func:`asyncio.get_event_loop`, most
-  of them can be replaced with :func:`asyncio.run`.
-
-  If you're running an async function, simply use :func:`asyncio.run`.
-
-  Before:
-
-  .. code:: python
-
-     async def main():
-         ...
-
-
-     loop = asyncio.get_event_loop()
-     try:
-         loop.run_until_complete(main())
-     finally:
-         loop.close()
-
-  After:
-
-  .. code:: python
-
-    async def main():
-        ...
-
-    asyncio.run(main())
-
-  If you need to start something, for example, a server listening on a socket
-  and then run forever, use :func:`asyncio.run` and an
-  :class:`asyncio.Event`.
-
-  Before:
-
-  .. code:: python
-
-     def start_server(loop): ...
-
-     loop = asyncio.get_event_loop()
-     try:
-         start_server(loop)
-         loop.run_forever()
-     finally:
-         loop.close()
-
-  After:
-
-  .. code:: python
-
-     def start_server(loop): ...
-
-     async def main():
-         start_server(asyncio.get_running_loop())
-         await asyncio.Event().wait()
-
-     asyncio.run(main())
-
-  If you need to run something in an event loop, then run some blocking
-  code around it, use :class:`asyncio.Runner`.
-
-  Before:
-
-  .. code:: python
-
-     async def operation_one(): ...
-     def blocking_code(): ...
-     async def operation_two(): ...
-
-     loop = asyncio.get_event_loop()
-     try:
-         loop.run_until_complete(operation_one())
-         blocking_code()
-         loop.run_until_complete(operation_two())
-     finally:
-         loop.close()
-
-  After:
-
-  .. code:: python
-
-     async def operation_one(): ...
-     def blocking_code(): ...
-     async def operation_two(): ...
-
-     with asyncio.Runner() as runner:
-         runner.run(operation_one())
-         blocking_code()
-         runner.run(operation_two())
+  See :ref:`Replacing get_event_loop() <asyncio-replacing-get-event-loop>`
+  for how to update the patterns which use :func:`asyncio.get_event_loop`.
 
 
 email
@@ -3492,6 +3403,16 @@ Changes in the C API
 .. _pythoncapi-compat project: https://github.com/python/pythoncapi-compat/
 
 
+Notable changes in 3.14.1
+=========================
+
+* Add :c:func:`PyUnstable_ThreadState_SetStackProtection` and
+  :c:func:`PyUnstable_ThreadState_ResetStackProtection` functions to set
+  the stack protection base address and stack protection size of a Python
+  thread state.
+  (Contributed by Victor Stinner in :gh:`139653`.)
+
+
 Notable changes in 3.14.5
 =========================
 
@@ -3504,3 +3425,31 @@ gc
   <https://github.com/python/cpython/issues/142516>`__
   of significant memory pressure in production environments.
   See :ref:`whatsnew314-incremental-gc` for details.
+
+
+Notable changes in 3.14.10
+==========================
+
+ssl
+---
+
+* The :mod:`ssl` module now rejects TLS certificate chains that contain one
+  of a set of compromised eMudhra intermediate CA certificates.  The affected
+  certificates are identified by their public key, so cross-signed copies that
+  reuse the same key are blocked as well.  It is a defense-in-depth backstop
+  that applies even when an application supplies its own root CA bundle, and
+  regardless of whether the platform trust store has removed trust.
+  (Contributed by Christian Heimes in :gh:`160040` for :cve:`2026-115557`.)
+
+
+Notable changes in 3.14.11
+==========================
+
+C API changes
+-------------
+
+* :c:func:`Py_INCREF`, :c:func:`Py_XINCREF`, :c:func:`Py_DECREF` and
+  :c:func:`Py_XDECREF` are now implemented as function calls on all limited C
+  API versions.  Previously, they were only implemented as function calls on
+  the limited C API version 3.12 or newer. Patch by Victor Stinner:
+  (Contributed by Victor Stinner in :gh:`158401`.)
