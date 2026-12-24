@@ -1424,7 +1424,7 @@ AC_SUBST([_Py_STACK_GROWS_DOWN])
 
 dnl Support tiers according to https://peps.python.org/pep-0011/
 dnl
-dnl NOTE: Windows support tiers are defined in PC/pyconfig.h.
+dnl NOTE: Windows support tiers are defined in Platforms/Windows/pyconfig.h.
 dnl
 AC_MSG_CHECKING([for PEP 11 support tier])
 AS_CASE([$host/$ac_cv_cc_name],
