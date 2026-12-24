@@ -58,6 +58,10 @@ try:
     _CRLock = _thread.RLock
 except AttributeError:
     _CRLock = None
+try:
+    _EventBase = _thread._EventBase
+except AttributeError:
+    _EventBase = None
 TIMEOUT_MAX = _thread.TIMEOUT_MAX
 del _thread
 
@@ -583,7 +587,7 @@ class BoundedSemaphore(Semaphore):
             self._cond.notify(n)
 
 
-class Event:
+class _PyEvent:
     """Class implementing event objects.
 
     Events manage a flag that can be set to true with the set() method and reset
@@ -600,7 +604,7 @@ class Event:
 
     def __repr__(self):
         cls = self.__class__
-        status = 'set' if self._flag else 'unset'
+        status = 'set' if self.is_set() else 'unset'
         return f"<{cls.__module__}.{cls.__qualname__} at {id(self):#x}: {status}>"
 
     def _at_fork_reinit(self):
@@ -664,6 +668,20 @@ class Event:
             if not signaled:
                 signaled = self._cond.wait(timeout)
             return signaled
+
+
+if _EventBase is None:
+    class Event(_PyEvent):
+        __doc__ = _PyEvent.__doc__
+
+else:
+    class Event(_EventBase):
+        # The flag and the set(), clear(), is_set() and wait() methods are
+        # implemented in C.  is_set() is an atomic load, so that it can be
+        # polled from many threads without contending on a lock.
+        __doc__ = _PyEvent.__doc__
+        __repr__ = _PyEvent.__repr__
+        isSet = _PyEvent.isSet
 
 
 # A barrier class.  Inspired in part by the pthread_barrier_* api and
