@@ -484,7 +484,7 @@ Encoders and Decoders
       The *idx* value specifies the index where a JSON
       object is expected to begin within the JSON string. Everything before *idx* is ignored.
       The value of *idx* defaults to zero. If *idx* doesn't mark 
-      the beginning of a JSON object, a :exc:`JSONDecodeError`` is raised.
+      the beginning of a JSON object, a :exc:`JSONDecodeError` is raised.
 
 
 .. class:: JSONEncoder(*, skipkeys=False, ensure_ascii=True, check_circular=True, allow_nan=True, sort_keys=False, indent=None, separators=None, default=None)
