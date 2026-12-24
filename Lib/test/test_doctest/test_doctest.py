@@ -743,7 +743,12 @@ plain ol' Python and is guaranteed to be available.
 
     >>> import builtins
     >>> tests = doctest.DocTestFinder().find(builtins)
-    >>> 750 < len(tests) < 850 # approximate number of objects with docstrings
+    >>> names = {t.name for t in tests}
+    >>> 'builtins.complex.real' in names  # member descriptor
+    True
+    >>> 'builtins.int.real' in names  # getset descriptor
+    True
+    >>> 850 < len(tests) < 950 # approximate number of objects with docstrings
     True
     >>> real_tests = [t for t in tests if len(t.examples) > 0]
     >>> len(real_tests) # objects that actually have doctests
@@ -858,6 +863,43 @@ class TestDocTestSuiteVerbosity(unittest.TestCase):
 
 
 class TestDocTestFinder(unittest.TestCase):
+
+    @support.requires_docstrings
+    def test_member_and_getset_descriptors(self):
+        class Sample:
+            member = complex.real
+            getset = int.real
+
+        finder = doctest.DocTestFinder()
+        # Both descriptors belong to classes in the builtins module.
+        self.assertEqual(finder.find(Sample), [])
+        tests = finder.find(Sample, module=False)
+        self.assertEqual([t.name for t in tests],
+                         ['Sample.getset', 'Sample.member'])
+        finder = doctest.DocTestFinder(recurse=False)
+        self.assertEqual(finder.find(Sample, module=False), [])
+
+    @support.requires_docstrings
+    def test_custom_descriptor_docstring(self):
+        class Model:
+            class Field:
+                """
+                >>> 1 + 1
+                2
+                """
+                def __get__(self, instance, owner=None):
+                    raise AssertionError("Doctest discovery invoked __get__")
+
+                def __set__(self, instance, value):
+                    pass
+
+            x = Field()
+            y = Field()
+
+        # Instances inherit Field.__doc__. Collect its examples only once.
+        tests = doctest.DocTestFinder().find(Model)
+        self.assertEqual([t.name for t in tests], ['Model.Field'])
+        self.assertEqual(len(tests[0].examples), 1)
 
     def test_issue35753(self):
         # This import of `call` should trigger issue35753 when

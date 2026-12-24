@@ -342,8 +342,8 @@ important to note that the value can be mapped to a function,
 class object, or module; if so, :mod:`!doctest`
 searches them recursively for docstrings, which are then scanned for tests.
 
-Any classes found are recursively searched similarly, to test docstrings in
-their contained methods and nested classes.
+For each class it finds, :mod:`!doctest` recursively searches the docstrings of
+its methods, properties, member and getset descriptors, and nested classes.
 
 .. note::
 
@@ -1392,7 +1392,9 @@ DocTestFinder objects
    A processing class used to extract the :class:`DocTest`\ s that are relevant to
    a given object, from its docstring and the docstrings of its contained objects.
    :class:`DocTest`\ s can be extracted from modules, classes, functions,
-   methods, staticmethods, classmethods, and properties.
+   methods, staticmethods, classmethods, properties,
+   :class:`member descriptors <types.MemberDescriptorType>`, and
+   :class:`getset descriptors <types.GetSetDescriptorType>`.
 
    The optional argument *verbose* can be used to display the objects searched by
    the finder.  It defaults to ``False`` (no output).
@@ -1406,6 +1408,9 @@ DocTestFinder objects
    If the optional argument *exclude_empty* is false, then
    :meth:`DocTestFinder.find` will include tests for objects with empty docstrings.
 
+   .. versionchanged:: 3.16
+      :class:`DocTestFinder` now searches the docstrings of member and getset
+      descriptors, such as ``complex.real`` and ``int.real``.
 
    :class:`DocTestFinder` defines the following method:
 

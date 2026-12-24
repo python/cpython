@@ -1,0 +1,2 @@
+:class:`doctest.DocTestFinder` now finds examples in the docstrings of member
+and getset descriptors when searching a class.

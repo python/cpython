@@ -842,7 +842,7 @@ class DocTestFinder:
     object, from its docstring and the docstrings of its contained
     objects.  Doctests can currently be extracted from the following
     object types: modules, functions, classes, methods, staticmethods,
-    classmethods, and properties.
+    classmethods, properties, member descriptors, and getset descriptors.
     """
 
     def __init__(self, verbose=False, parser=DocTestParser(),
@@ -981,7 +981,9 @@ class DocTestFinder:
         elif inspect.isfunction(object):
             return module.__dict__ is object.__globals__
         elif (inspect.ismethoddescriptor(object) or
-              inspect.ismethodwrapper(object)):
+              inspect.ismethodwrapper(object) or
+              inspect.ismemberdescriptor(object) or
+              inspect.isgetsetdescriptor(object)):
             if hasattr(object, '__objclass__'):
                 obj_mod = object.__objclass__.__module__
             elif hasattr(object, '__module__'):
@@ -1062,9 +1064,16 @@ class DocTestFinder:
                 if isinstance(val, (staticmethod, classmethod)):
                     val = val.__func__
 
-                # Recurse to methods, properties, and nested classes.
+                # Skip the descriptors added automatically to Python classes.
+                if (valname in ('__dict__', '__weakref__') and
+                        inspect.isgetsetdescriptor(val)):
+                    continue
+
+                # Recurse to methods, descriptors, and nested classes.
                 if ((inspect.isroutine(val) or inspect.isclass(val) or
-                      isinstance(val, property)) and
+                      isinstance(val, property) or
+                      inspect.ismemberdescriptor(val) or
+                      inspect.isgetsetdescriptor(val)) and
                       self._from_module(module, val)):
                     valname = '%s.%s' % (name, valname)
                     self._find(tests, val, valname, module, source_lines,
