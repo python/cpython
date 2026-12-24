@@ -1520,7 +1520,9 @@ class TestCopy(BaseTest, unittest.TestCase):
         file1_stat = os.stat(file1)
         file2_stat = os.stat(file2)
         self.assertEqual(file1_stat.st_mode, file2_stat.st_mode)
-        for attr in 'st_atime', 'st_mtime':
+        # On Windows the access time is not copied.
+        attrs = ('st_mtime',) if os.name == 'nt' else ('st_atime', 'st_mtime')
+        for attr in attrs:
             # The modification times may be truncated in the new file.
             self.assertLessEqual(getattr(file1_stat, attr),
                                  getattr(file2_stat, attr) + 1)
