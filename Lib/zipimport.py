@@ -10,15 +10,12 @@ used by the builtin import mechanism for sys.path items that are paths
 to Zip archives.
 """
 
-#from importlib import _bootstrap_external
-#from importlib import _bootstrap  # for _verbose_message
 import _frozen_importlib_external as _bootstrap_external
 from _frozen_importlib_external import _unpack_uint16, _unpack_uint32, _unpack_uint64
 import _frozen_importlib as _bootstrap  # for _verbose_message
 import _imp  # for check_hash_based_pycs
 import _io  # for open
 import marshal  # for loads
-import sys  # for modules
 import time  # for mktime
 
 __all__ = ['ZipImportError', 'zipimporter']
@@ -33,8 +30,6 @@ class ZipImportError(ImportError):
 
 # _read_directory() cache
 _zip_directory_cache = {}
-
-_module_type = type(sys)
 
 END_CENTRAL_DIR_SIZE = 22
 END_CENTRAL_DIR_SIZE_64 = 56
@@ -164,11 +159,11 @@ class zipimporter(_bootstrap_external._LoaderBasics):
         """get_filename(fullname) -> filename string.
 
         Return the filename for the specified module or raise ZipImportError
-        if it couldn't be imported.
+        if it couldn't be found.
         """
         # Deciding the filename requires working out where the code
         # would come from if the module was actually loaded
-        code, ispackage, modpath = _get_module_code(self, fullname)
+        _, _, modpath = _get_module_code(self, fullname, load_code=False)
         return modpath
 
 
@@ -210,52 +205,6 @@ class zipimporter(_bootstrap_external._LoaderBasics):
         return mi
 
 
-    # Load and return the module named by 'fullname'.
-    def load_module(self, fullname):
-        """load_module(fullname) -> module.
-
-        Load the module specified by 'fullname'. 'fullname' must be the
-        fully qualified (dotted) module name. It returns the imported
-        module, or raises ZipImportError if it could not be imported.
-
-        Deprecated since Python 3.10. Use exec_module() instead.
-        """
-        import warnings
-        warnings._deprecated("zipimport.zipimporter.load_module",
-                             f"{warnings._DEPRECATED_MSG}; "
-                             "use zipimport.zipimporter.exec_module() instead",
-                             remove=(3, 15))
-        code, ispackage, modpath = _get_module_code(self, fullname)
-        mod = sys.modules.get(fullname)
-        if mod is None or not isinstance(mod, _module_type):
-            mod = _module_type(fullname)
-            sys.modules[fullname] = mod
-        mod.__loader__ = self
-
-        try:
-            if ispackage:
-                # add __path__ to the module *before* the code gets
-                # executed
-                path = _get_module_path(self, fullname)
-                fullpath = _bootstrap_external._path_join(self.archive, path)
-                mod.__path__ = [fullpath]
-
-            if not hasattr(mod, '__builtins__'):
-                mod.__builtins__ = __builtins__
-            _bootstrap_external._fix_up_module(mod.__dict__, fullname, modpath)
-            exec(code, mod.__dict__)
-        except:
-            del sys.modules[fullname]
-            raise
-
-        try:
-            mod = sys.modules[fullname]
-        except KeyError:
-            raise ImportError(f'Loaded module {fullname!r} not found in sys.modules')
-        _bootstrap._verbose_message('import {} # loaded from Zip {}', fullname, modpath)
-        return mod
-
-
     def get_resource_reader(self, fullname):
         """Return the ResourceReader for a module in a zip file."""
         from importlib.readers import ZipReader
@@ -287,9 +236,7 @@ class zipimporter(_bootstrap_external._LoaderBasics):
 
 # _zip_searchorder defines how we search for a module in the Zip
 # archive: we first search for a package __init__, then for
-# non-package .pyc, and .py entries. The .pyc entries
-# are swapped by initzipimport() if we run in optimized mode. Also,
-# '/' is replaced by path_sep there.
+# non-package .pyc, and .py entries.
 _zip_searchorder = (
     (path_sep + '__init__.pyc', True, True),
     (path_sep + '__init__.py', False, True),
@@ -478,7 +425,12 @@ def _read_directory(archive):
 
                 if flags & 0x800:
                     # UTF-8 file names extension
-                    name = name.decode()
+                    try:
+                        name = name.decode()
+                    except UnicodeDecodeError as exc:
+                        raise ZipImportError(
+                            f"can't decode file name in Zip file: {archive!r}",
+                            path=archive) from exc
                 else:
                     # Historical ZIP filename encoding
                     try:
@@ -603,21 +555,30 @@ cp437_table = (
 )
 
 _importing_zlib = False
+_zlib_decompress = None
+_zlib_decompressobj = None
 
 # Return the zlib.decompress function object, or NULL if zlib couldn't
 # be imported. The function is cached when found, so subsequent calls
 # don't import zlib again.
-def _get_decompress_func():
+def _get_zlib_decompress_func():
+    global _zlib_decompress, _zlib_decompressobj
+    if _zlib_decompress:
+        return _zlib_decompress
+
     global _importing_zlib
     if _importing_zlib:
-        # Someone has a zlib.py[co] in their Zip file
+        # Someone has a zlib.pyc in their Zip file
         # let's avoid a stack overflow.
         _bootstrap._verbose_message('zipimport: zlib UNAVAILABLE')
         raise ZipImportError("can't decompress data; zlib not available")
 
     _importing_zlib = True
     try:
-        from zlib import decompress
+        # _decompress_prefix() relies on _zlib_decompressobj being set
+        # whenever _zlib_decompress is, so bind them in this order.
+        from zlib import decompressobj as _zlib_decompressobj
+        from zlib import decompress as _zlib_decompress
     except Exception:
         _bootstrap._verbose_message('zipimport: zlib UNAVAILABLE')
         raise ZipImportError("can't decompress data; zlib not available")
@@ -625,10 +586,113 @@ def _get_decompress_func():
         _importing_zlib = False
 
     _bootstrap._verbose_message('zipimport: zlib available')
-    return decompress
+    return _zlib_decompress
+
+
+_importing_zstd = False
+_zstd_decompressor_class = None
+_zstd_get_frame_size = None
+
+# Return the _zstd.ZstdDecompressor function object, or NULL if _zstd couldn't
+# be imported. The result is cached when found.
+def _get_zstd_decompressor_class():
+    global _zstd_decompressor_class, _zstd_get_frame_size
+    if _zstd_decompressor_class and _zstd_get_frame_size:
+        return _zstd_decompressor_class
+
+    global _importing_zstd
+    if _importing_zstd:
+        # Someone has a _zstd.pyc in their Zip file
+        # let's avoid a stack overflow.
+        _bootstrap._verbose_message("zipimport: zstd UNAVAILABLE")
+        raise ZipImportError("can't decompress data; zstd not available")
+
+    _importing_zstd = True
+    try:
+        from _zstd import (
+            ZstdDecompressor as _zstd_decompressor_class,
+            get_frame_size as _zstd_get_frame_size,
+        )
+    except Exception:
+        _bootstrap._verbose_message("zipimport: zstd UNAVAILABLE")
+        raise ZipImportError("can't decompress data; zstd not available")
+    finally:
+        _importing_zstd = False
+
+    _bootstrap._verbose_message("zipimport: zstd available")
+    return _zstd_decompressor_class
+
+
+def _zstd_decompress(data):
+    # A simple version of compression.zstd.decompress() as we cannot import
+    # that here as the stdlib itself could be being zipimported.
+    decomp_class = _get_zstd_decompressor_class()
+    data = memoryview(data)
+    if not data:
+        raise ZipImportError("zipimport: zstd compressed data ended before "
+                             "the end-of-stream marker")
+    results = []
+    while data:
+        try:
+            frame_size = _zstd_get_frame_size(data)
+        except Exception:
+            raise ZipImportError("zipimport: zstd compressed data ended before "
+                                 "the end-of-stream marker") from None
+        decomp = decomp_class()
+        results.append(decomp.decompress(data[:frame_size]))
+        if not decomp.eof:
+            raise ZipImportError("zipimport: zstd compressed data ended before "
+                                 "the end-of-stream marker")
+        data = data[frame_size:]
+    return b"".join(results)
+
+
+# Compressed input fed to the decompressor per iteration.  Deflate and zstd
+# emit the Huffman tables before any output, so a chunk should cover them.
+_PREFIX_READ_CHUNK = 1024
+
+# Decompress only the beginning of a compressed member: read from fp, which
+# is positioned at the member's data, until at least min_bytes decompressed
+# bytes are available (or the member ends), and return them.
+def _decompress_prefix(fp, compress, data_size, min_bytes):
+    match compress:
+        case 8:  # deflate aka zlib
+            _get_zlib_decompress_func()
+            decomp = _zlib_decompressobj(-15)
+        case 93:  # zstd
+            decomp = _get_zstd_decompressor_class()()
+        case _:
+            raise ZipImportError(f"zipimport: unsupported compression {compress}")
+    result = b''
+    remaining = data_size
+    pending = b''
+    while len(result) < min_bytes and (remaining or pending):
+        if pending:
+            chunk, pending = pending, b''
+        else:
+            chunk = fp.read(min(remaining, _PREFIX_READ_CHUNK))
+            if not chunk:
+                raise OSError("zipimport: can't read data")
+            remaining -= len(chunk)
+        needed = min_bytes - len(result)
+        try:
+            result += decomp.decompress(chunk, needed)
+        except Exception:
+            # As in _get_data(): zlib errors propagate, zstd errors are wrapped.
+            if compress == 93:
+                raise ZipImportError("could not decompress zstd data")
+            raise
+        if compress == 93 and decomp.eof:
+            # Concatenated zstd frames: continue with a fresh decompressor.
+            pending = decomp.unused_data
+            decomp = _get_zstd_decompressor_class()()
+    return result
+
 
 # Given a path to a Zip file and a toc_entry, return the (uncompressed) data.
-def _get_data(archive, toc_entry):
+# If min_bytes is non-negative, only the first min_bytes bytes are needed: the
+# result may be longer, or shorter if the data is.
+def _get_data(archive, toc_entry, min_bytes=-1):
     datapath, compress, data_size, file_size, file_offset, time, date, crc = toc_entry
     if data_size < 0:
         raise ZipImportError('negative data size')
@@ -655,20 +719,36 @@ def _get_data(archive, toc_entry):
             fp.seek(file_offset)
         except OSError:
             raise ZipImportError(f"can't read Zip file: {archive!r}", path=archive)
+        if min_bytes >= 0:
+            if compress == 0:  # stored
+                data_size = min(min_bytes, data_size)
+            else:
+                prefix = _decompress_prefix(fp, compress, data_size, min_bytes)
+                if len(prefix) >= min_bytes:
+                    return prefix
+                # The data is short or truncated: read it all to tell which.
+                fp.seek(file_offset)
         raw_data = fp.read(data_size)
         if len(raw_data) != data_size:
             raise OSError("zipimport: can't read data")
 
-    if compress == 0:
-        # data is not compressed
-        return raw_data
-
-    # Decompress with zlib
-    try:
-        decompress = _get_decompress_func()
-    except Exception:
-        raise ZipImportError("can't decompress data; zlib not available")
-    return decompress(raw_data, -15)
+    match compress:
+        case 0:  # stored
+            return raw_data
+        case 8:  # deflate aka zlib
+            try:
+                decompress = _get_zlib_decompress_func()
+            except Exception:
+                raise ZipImportError("can't decompress data; zlib not available")
+            return decompress(raw_data, -15)
+        case 93:  # zstd
+            try:
+                return _zstd_decompress(raw_data)
+            except Exception:
+                raise ZipImportError("could not decompress zstd data")
+        # bz2 and lzma could be added, but are largely obsolete.
+        case _:
+            raise ZipImportError(f"zipimport: unsupported compression {compress}")
 
 
 # Lenient date/time comparison function. The precision of the mtime
@@ -679,10 +759,14 @@ def _eq_mtime(t1, t2):
     return abs(t1 - t2) <= 1
 
 
-# Given the contents of a .py[co] file, unmarshal the data
-# and return the code object. Raises ImportError it the magic word doesn't
-# match, or if the recorded .py[co] metadata does not match the source.
-def _unmarshal_code(self, pathname, fullpath, fullname, data):
+# Size of the .pyc header (see PEP 552).
+_PYC_HEADER_SIZE = 16
+
+# Given at least the first _PYC_HEADER_SIZE bytes of a .pyc file, raise
+# ImportError if the magic number or flags are bad or a checked hash doesn't
+# match the source, return False if a timestamp-based .pyc is stale, and
+# True otherwise.  The marshalled code is not examined.
+def _validate_pyc_header(self, fullpath, fullname, data):
     exc_details = {
         'name': fullname,
         'path': fullpath,
@@ -715,9 +799,18 @@ def _unmarshal_code(self, pathname, fullpath, fullname, data):
                     _unpack_uint32(data[12:16]) != source_size):
                 _bootstrap._verbose_message(
                     f'bytecode is stale for {fullname!r}')
-                return None
+                return False
+    return True
 
-    code = marshal.loads(data[16:])
+
+# Given the contents of a .pyc file, unmarshal the data
+# and return the code object. Raises ImportError if the magic word doesn't
+# match, or if the recorded .pyc hash fails validation.
+# Returns None if the .pyc is stale.
+def _unmarshal_code(self, pathname, fullpath, fullname, data):
+    if not _validate_pyc_header(self, fullpath, fullname, data):
+        return None
+    code = marshal.loads(data[_PYC_HEADER_SIZE:])
     if not isinstance(code, _code_type):
         raise TypeError(f'compiled module {pathname!r} is not a code object')
     return code
@@ -734,9 +827,9 @@ def _normalize_line_endings(source):
 
 # Given a string buffer containing Python source code, compile it
 # and return a code object.
-def _compile_source(pathname, source):
+def _compile_source(pathname, source, module):
     source = _normalize_line_endings(source)
-    return compile(source, pathname, 'exec', dont_inherit=True)
+    return compile(source, pathname, 'exec', dont_inherit=True, module=module)
 
 # Convert the date/time values found in the Zip archive to a value
 # that's compatible with the time stamp stored in .pyc files.
@@ -755,8 +848,8 @@ def _parse_dostime(d, t):
 # or (0, 0) if no source is available.
 def _get_mtime_and_size_of_source(self, path):
     try:
-        # strip 'c' or 'o' from *.py[co]
-        assert path[-1:] in ('c', 'o')
+        # strip 'c' from *.pyc
+        assert path.endswith('.pyc')
         path = path[:-1]
         toc_entry = self._get_files()[path]
         # fetch the time stamp of the .py file for comparison
@@ -773,8 +866,8 @@ def _get_mtime_and_size_of_source(self, path):
 # contents of the matching .py file, or None if no source
 # is available.
 def _get_pyc_source(self, path):
-    # strip 'c' or 'o' from *.py[co]
-    assert path[-1:] in ('c', 'o')
+    # strip 'c' from *.pyc
+    assert path.endswith('.pyc')
     path = path[:-1]
 
     try:
@@ -785,9 +878,11 @@ def _get_pyc_source(self, path):
         return _get_data(self.archive, toc_entry)
 
 
-# Get the code object associated with the module specified by
-# 'fullname'.
-def _get_module_code(self, fullname):
+# Get the code object associated with the module specified by 'fullname'.
+# If load_code is false, return None instead of the code object and only
+# determine which file it would come from, without compiling source or
+# unmarshalling bytecode.
+def _get_module_code(self, fullname, *, load_code=True):
     path = _get_module_path(self, fullname)
     import_error = None
     for suffix, isbytecode, ispackage in _zip_searchorder:
@@ -799,6 +894,16 @@ def _get_module_code(self, fullname):
             pass
         else:
             modpath = toc_entry[0]
+            if not load_code:
+                if not isbytecode:
+                    return None, ispackage, modpath
+                header = _get_data(self.archive, toc_entry, _PYC_HEADER_SIZE)
+                try:
+                    if _validate_pyc_header(self, fullpath, fullname, header):
+                        return None, ispackage, modpath
+                except ImportError as exc:
+                    import_error = exc
+                continue
             data = _get_data(self.archive, toc_entry)
             code = None
             if isbytecode:
@@ -807,12 +912,11 @@ def _get_module_code(self, fullname):
                 except ImportError as exc:
                     import_error = exc
             else:
-                code = _compile_source(modpath, data)
+                code = _compile_source(modpath, data, fullname)
             if code is None:
                 # bad magic number or non-matching mtime
                 # in byte code, try next
                 continue
-            modpath = toc_entry[0]
             return code, ispackage, modpath
     else:
         if import_error:

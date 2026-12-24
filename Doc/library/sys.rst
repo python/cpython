@@ -11,6 +11,51 @@ interpreter and to functions that interact strongly with the interpreter. It is
 always available. Unless explicitly noted otherwise, all variables are read-only.
 
 
+.. data:: abi_info
+
+   .. versionadded:: 3.15
+
+   An object containing information about the ABI of the currently running
+   Python interpreter.
+   It should include information that affects the CPython ABI in ways that
+   require a specific build of the interpreter chosen from variants that can
+   co-exist on a single machine.
+   For example, it does not encode the base OS (Linux or Windows), but does
+   include pointer size since some systems support both 32- and 64-bit builds.
+   The available entries are the same on all platforms;
+   for example, *pointer_bits* is available even on 64-bit-only architectures.
+
+   The following attributes are available:
+
+   .. attribute:: abi_info.pointer_bits
+
+      The width of pointers in bits, as an integer,
+      equivalent to ``8 * sizeof(void *)``.
+      Usually, this is  ``32`` or ``64``.
+
+   .. attribute:: abi_info.free_threaded
+
+      A Boolean indicating whether the interpreter was built with
+      :term:`free threading` support.
+      This reflects either the presence of the :option:`--disable-gil`
+      :file:`configure` option (on Unix)
+      or setting the ``DisableGil`` property (on Windows).
+
+   .. attribute:: abi_info.debug
+
+      A Boolean indicating whether the interpreter was built in
+      :ref:`debug mode <debug-build>`.
+      This reflects either the presence of the :option:`--with-pydebug`
+      :file:`configure` option (on Unix)
+      or the ``Debug`` configuration (on Windows).
+
+   .. attribute:: abi_info.byteorder
+
+      A string indicating the native byte order,
+      either ``'big'`` or ``'little'``.
+      This is the same as the :data:`byteorder` attribute.
+
+
 .. data:: abiflags
 
    On POSIX systems where Python was built with the standard ``configure``
@@ -188,14 +233,14 @@ always available. Unless explicitly noted otherwise, all variables are read-only
 
 .. function:: _clear_type_cache()
 
-   Clear the internal type cache. The type cache is used to speed up attribute
-   and method lookups. Use the function *only* to drop unnecessary references
-   during reference leak debugging.
-
-   This function should be used for internal and specialized purposes only.
+   This function is a no-op. It used to clear the internal type cache, which
+   is now implemented per-type.
 
    .. deprecated:: 3.13
       Use the more general :func:`_clear_internal_caches` function instead.
+
+   .. versionchanged:: 3.16
+      This function is now a no-op.
 
 
 .. function:: _clear_internal_caches()
@@ -204,6 +249,9 @@ always available. Unless explicitly noted otherwise, all variables are read-only
    release unnecessary references and memory blocks when hunting for leaks.
 
    .. versionadded:: 3.13
+
+   .. versionchanged:: 3.16
+      The type cache is no longer cleared, as it is now implemented per-type.
 
 
 .. function:: _current_frames()
@@ -251,7 +299,7 @@ always available. Unless explicitly noted otherwise, all variables are read-only
    you might bind it to a function that expects additional arguments
    (positional and/or keyword).  The built-in ``breakpoint()`` function passes
    its ``*args`` and ``**kws`` straight through.  Whatever
-   ``breakpointhooks()`` returns is returned from ``breakpoint()``.
+   ``breakpointhook()`` returns is returned from ``breakpoint()``.
 
    The default implementation first consults the environment variable
    :envvar:`PYTHONBREAKPOINT`.  If that is set to ``"0"`` then this function
@@ -370,6 +418,30 @@ always available. Unless explicitly noted otherwise, all variables are read-only
    .. versionadded:: 3.11
 
 
+.. data:: _wasi_info
+
+   An object containing information about the build on the WebAssembly WASI
+   platform. The object is provisional and may change in the future.
+
+   .. attribute:: _wasi_info.wasi_version
+
+      The WASI target version as a string: ``'p1'``, ``'p2'``, or ``'p3'``.
+
+   .. attribute:: _wasi_info.wasi_sdk_version
+
+      The full WASI SDK version as a string, such as ``'35.0'``. It may
+      carry a local version suffix after a ``+``, such as ``'35.0+m'``.
+
+   .. attribute:: _wasi_info.cooperative_threads
+
+      ``True`` if wasi-libc was compiled with cooperative multithreading
+      support, ``False`` otherwise.
+
+   .. availability:: WASI.
+
+   .. versionadded:: 3.16
+
+
 .. data:: pycache_prefix
 
    If this is set (not ``None``), Python will write bytecode-cache ``.pyc``
@@ -413,7 +485,7 @@ always available. Unless explicitly noted otherwise, all variables are read-only
    .. seealso::
 
       The :func:`sys.unraisablehook` function handles unraisable exceptions
-      and the :func:`threading.excepthook` function handles exception raised
+      and the :func:`threading.excepthook` function handles exceptions raised
       by :func:`threading.Thread.run`.
 
 
@@ -461,7 +533,7 @@ always available. Unless explicitly noted otherwise, all variables are read-only
    .. index:: pair: object; traceback
 
    If no exception is being handled anywhere on the stack, this function
-   return a tuple containing three ``None`` values.
+   returns a tuple containing three ``None`` values.
 
    .. versionchanged:: 3.11
       The ``type`` and ``traceback`` fields are now derived from the ``value``
@@ -515,16 +587,17 @@ always available. Unless explicitly noted otherwise, all variables are read-only
    in the range 0--127, and produce undefined results otherwise.  Some systems
    have a convention for assigning specific meanings to specific exit codes, but
    these are generally underdeveloped; Unix programs generally use 2 for command
-   line syntax errors and 1 for all other kind of errors.  If another type of
+   line syntax errors and 1 for all other kinds of errors.  If another type of
    object is passed, ``None`` is equivalent to passing zero, and any other
    object is printed to :data:`stderr` and results in an exit code of 1.  In
    particular, ``sys.exit("some error message")`` is a quick way to exit a
    program when an error occurs.
 
-   Since :func:`exit` ultimately "only" raises an exception, it will only exit
-   the process when called from the main thread, and the exception is not
-   intercepted. Cleanup actions specified by finally clauses of :keyword:`try` statements
-   are honored, and it is possible to intercept the exit attempt at an outer level.
+   Since :func:`~sys.exit` ultimately "only" raises an exception, it will only
+   exit the process when called from the main thread, and the exception is not
+   intercepted. Cleanup actions specified by :keyword:`finally` clauses of
+   :keyword:`try` statements are honored, and it is possible to intercept the
+   exit attempt at an outer level.
 
    .. versionchanged:: 3.6
       If an error occurs in the cleanup after the Python interpreter
@@ -535,7 +608,7 @@ always available. Unless explicitly noted otherwise, all variables are read-only
 .. data:: flags
 
    The :term:`named tuple` *flags* exposes the status of command line
-   flags.  Flags should only be accessed only by name and not by index.  The
+   flags.  Flags should only be accessed by name and not by index.  The
    attributes are read only.
 
    .. list-table::
@@ -606,6 +679,11 @@ always available. Unless explicitly noted otherwise, all variables are read-only
         - :option:`-X context_aware_warnings <-X>` and
           :envvar:`PYTHON_CONTEXT_AWARE_WARNINGS`
 
+      * - .. attribute:: flags.lazy_imports
+        - :option:`-X lazy_imports <-X>` and :envvar:`PYTHON_LAZY_IMPORTS`
+          (``1`` for ``all``, ``-1`` otherwise; not changed by
+          :func:`set_lazy_imports`)
+
 
    .. versionchanged:: 3.2
       Added ``quiet`` attribute for the new :option:`-q` flag.
@@ -641,6 +719,9 @@ always available. Unless explicitly noted otherwise, all variables are read-only
 
    .. versionchanged:: 3.14
       Added the ``context_aware_warnings`` attribute.
+
+   .. versionchanged:: 3.15
+      Added the ``lazy_imports`` attribute.
 
 
 .. data:: float_info
@@ -749,11 +830,9 @@ always available. Unless explicitly noted otherwise, all variables are read-only
 
    A string indicating how the :func:`repr` function behaves for
    floats.  If the string has value ``'short'`` then for a finite
-   float ``x``, ``repr(x)`` aims to produce a short string with the
-   property that ``float(repr(x)) == x``.  This is the usual behaviour
-   in Python 3.1 and later.  Otherwise, ``float_repr_style`` has value
-   ``'legacy'`` and ``repr(x)`` behaves in the same way as it did in
-   versions of Python prior to 3.1.
+   float ``x``, ``repr(x)`` aims to produce the shortest string with the
+   property that ``float(repr(x)) == x``.  Otherwise, it has value
+   ``'legacy'`` and ``repr(x)`` is equivalent to ``format(x, '.17g')``.
 
    .. versionadded:: 3.1
 
@@ -782,9 +861,9 @@ always available. Unless explicitly noted otherwise, all variables are read-only
 
 .. function:: getandroidapilevel()
 
-   Return the build-time API level of Android as an integer. This represents the
-   minimum version of Android this build of Python can run on. For runtime
-   version information, see :func:`platform.android_ver`.
+   Return the major component of the Android API level that Python was built
+   against, as an integer. For runtime version information, see
+   :func:`platform.android_ver`.
 
    .. availability:: Android.
 
@@ -833,7 +912,7 @@ always available. Unless explicitly noted otherwise, all variables are read-only
 
    .. versionchanged:: 3.6
       Windows is no longer guaranteed to return ``'mbcs'``. See :pep:`529`
-      and :func:`_enablelegacywindowsfsencoding` for more information.
+      for more information.
 
    .. versionchanged:: 3.7
       Return ``'utf-8'`` if the :ref:`Python UTF-8 Mode <utf8-mode>` is
@@ -864,6 +943,33 @@ always available. Unless explicitly noted otherwise, all variables are read-only
    limitation <int_max_str_digits>`. See also :func:`set_int_max_str_digits`.
 
    .. versionadded:: 3.11
+
+
+.. function:: get_lazy_imports()
+
+   Returns the current lazy imports mode as a string.
+
+   * ``"normal"``: Respect :keyword:`lazy` and
+     :attr:`module.__lazy_modules__`. This is the default mode.
+   * ``"all"``: Make all eligible module-scope imports potentially lazy.
+
+   See also :func:`set_lazy_imports` and :ref:`lazy-imports`.
+
+   .. versionadded:: 3.15
+
+
+.. function:: get_lazy_imports_filter()
+
+   Returns the current lazy imports filter function, or ``None`` if no
+   filter is set.
+
+   The filter function is called for every potentially lazy import to
+   determine whether it should actually be lazy. See
+   :func:`set_lazy_imports_filter` for details on the filter function
+   signature.
+
+   .. versionadded:: 3.15
+
 
 .. function:: getrefcount(object)
 
@@ -952,6 +1058,8 @@ always available. Unless explicitly noted otherwise, all variables are read-only
 
       This function should be used for internal and specialized purposes only.
       It is not guaranteed to exist in all implementations of Python.
+
+   .. versionadded:: 3.12
 
 
 .. function:: getobjects(limit[, type])
@@ -1048,8 +1156,8 @@ always available. Unless explicitly noted otherwise, all variables are read-only
 
    .. note::
       *platform_version* derives the version from kernel32.dll which can be of a different
-      version than the OS version. Please use :mod:`platform` module for achieving accurate
-      OS version.
+      version than the OS. Use the :mod:`platform` module to get
+      the accurate OS version.
 
    .. availability:: Windows.
 
@@ -1128,10 +1236,14 @@ always available. Unless explicitly noted otherwise, all variables are read-only
 
       The size of the seed key of the hash algorithm
 
+   .. attribute:: hash_info.cutoff
+
+      Cutoff for small string DJBX33A optimization in range ``[1, cutoff)``.
+
    .. versionadded:: 3.2
 
    .. versionchanged:: 3.4
-      Added *algorithm*, *hash_bits* and *seed_bits*
+      Added *algorithm*, *hash_bits*, *seed_bits*, and *cutoff*.
 
 
 .. data:: hexversion
@@ -1185,6 +1297,15 @@ always available. Unless explicitly noted otherwise, all variables are read-only
    ``cache_tag`` is set to ``None``, it indicates that module caching should
    be disabled.
 
+   *supports_isolated_interpreters* is a boolean value, whether
+   this implementation supports multiple isolated interpreters.
+   It is ``True`` for CPython on most platforms.  Platforms with
+   this support implement the low-level :mod:`!_interpreters` module.
+
+   .. seealso::
+
+      :pep:`684`, :pep:`734`, and :mod:`concurrent.interpreters`.
+
    :data:`sys.implementation` may contain additional attributes specific to
    the Python implementation.  These non-standard attributes must start with
    an underscore, and are not described here.  Regardless of its contents,
@@ -1193,6 +1314,9 @@ always available. Unless explicitly noted otherwise, all variables are read-only
    language versions, however.)  See :pep:`421` for more information.
 
    .. versionadded:: 3.3
+
+   .. versionchanged:: 3.14
+      Added ``supports_isolated_interpreters`` field.
 
    .. note::
 
@@ -1282,6 +1406,64 @@ always available. Unless explicitly noted otherwise, all variables are read-only
 
    .. versionadded:: 3.5
 
+.. data:: _jit
+
+   Utilities for observing just-in-time compilation.
+
+   .. impl-detail::
+
+      JIT compilation is an *experimental implementation detail* of CPython.
+      ``sys._jit`` is not guaranteed to exist or behave the same way in all
+      Python implementations, versions, or build configurations.
+
+   .. versionadded:: 3.14
+
+   .. function:: _jit.is_available()
+
+      Return ``True`` if the current Python executable supports JIT compilation,
+      and ``False`` otherwise.  This can be controlled by building CPython with
+      the ``--experimental-jit`` option on Windows, and the
+      :option:`--enable-experimental-jit` option on all other platforms.
+
+   .. function:: _jit.is_enabled()
+
+      Return ``True`` if JIT compilation is enabled for the current Python
+      process (implies :func:`sys._jit.is_available`), and ``False`` otherwise.
+      If JIT compilation is available, this can be controlled by setting the
+      :envvar:`PYTHON_JIT` environment variable to ``0`` (disabled) or ``1``
+      (enabled) at interpreter startup.
+
+   .. function:: _jit.is_active()
+
+      Return ``True`` if the topmost Python frame is currently executing JIT
+      code (implies :func:`sys._jit.is_enabled`), and ``False`` otherwise.
+
+      .. note::
+
+         This function is intended for testing and debugging the JIT itself.
+         It should be avoided for any other purpose.
+
+      .. note::
+
+         Due to the nature of tracing JIT compilers, repeated calls to this
+         function may give surprising results. For example, branching on its
+         return value will likely lead to unexpected behavior (if doing so
+         causes JIT code to be entered or exited):
+
+         .. code-block:: pycon
+
+            >>> for warmup in range(BIG_NUMBER):
+            ...     # This line is "hot", and is eventually JIT-compiled:
+            ...     if sys._jit.is_active():
+            ...         # This line is "cold", and is run in the interpreter:
+            ...         assert sys._jit.is_active()
+            ...
+            Traceback (most recent call last):
+              File "<stdin>", line 5, in <module>
+                assert sys._jit.is_active()
+                       ~~~~~~~~~~~~~~~~~~^^
+            AssertionError
+
 .. data:: last_exc
 
    This variable is not always defined; it is set to the exception instance
@@ -1331,6 +1513,34 @@ always available. Unless explicitly noted otherwise, all variables are read-only
    These three variables are deprecated; use :data:`sys.last_exc` instead.
    They hold the legacy representation of ``sys.last_exc``, as returned
    from :func:`exc_info` above.
+
+
+.. data:: lazy_modules
+
+   A :class:`set` of fully qualified module name strings that have been lazily
+   imported in the current interpreter but not yet loaded.
+   When a lazily imported module is accessed for the first time, its name is
+   typically removed from this set.
+
+   The set may contain some additional strings.
+   It is intended for debugging and introspection, and consumers are expected
+   to verify each entry's status.
+
+   .. impl-detail::
+
+      Currently, :data:`!lazy_modules` may also contain:
+
+      * names of *attributes* (non-modules), such as ``"pathlib.Path"`` after
+        running ``lazy from pathlib import Path``, and
+      * names of items that have already been accessed.
+
+      In future versions of Python, these may be removed, and/or additional
+      extras may be added.
+
+   See also :func:`set_lazy_imports` and :ref:`lazy-imports`.
+
+   .. versionadded:: 3.15
+
 
 .. data:: maxsize
 
@@ -1439,6 +1649,24 @@ always available. Unless explicitly noted otherwise, all variables are read-only
    .. seealso::
       * Module :mod:`site` This describes how to use .pth files to
         extend :data:`sys.path`.
+
+.. data:: _path0
+
+   Path prepended to :data:`sys.path` at Python startup:
+
+   * Current directory if running a module
+     with ``python -m module`` command line.
+   * Script's directory if running a script
+     with ``python script.py``.
+   * Otherwise an empty string, which means the current working directory,
+     for ``python -c code`` or ``python`` (REPL) command line.
+
+   If :option:`-P` or :option:`-I` command line options are used or if
+   :envvar:`PYTHONSAFEPATH` environment variable is used, :data:`sys._path0` is
+   ``None`` and :data:`sys.path` is left unchanged.
+
+   .. versionadded:: 3.16
+
 
 .. data:: path_hooks
 
@@ -1597,6 +1825,70 @@ always available. Unless explicitly noted otherwise, all variables are read-only
 
    .. versionadded:: 3.11
 
+
+.. function:: set_lazy_imports(mode)
+
+   Set the lazy import mode for the current interpreter.
+   The *mode* parameter must be one of these strings:
+
+   * ``"normal"``: Respect :keyword:`lazy` and
+     :attr:`module.__lazy_modules__`. This is the default mode.
+   * ``"all"``: Make all eligible module-scope imports potentially lazy.
+
+   The :ref:`lazy import restrictions <lazy-imports>` also apply in
+   ``"all"`` mode. A mode change applies to subsequent import statements.
+   It does not resolve lazy import proxies from earlier statements.
+
+   This function is intended for advanced users who need to control lazy
+   imports across their entire application. Library developers should
+   generally not use this function as it affects the runtime execution of
+   applications.
+
+   In addition to the mode, lazy imports can be controlled via the filter
+   provided by :func:`set_lazy_imports_filter`.
+
+   See also :func:`get_lazy_imports` and :ref:`lazy-imports`.
+
+   .. versionadded:: 3.15
+
+
+.. function:: set_lazy_imports_filter(filter)
+
+   Sets the lazy imports filter callback. The *filter* parameter must be a
+   callable or ``None`` to clear the filter.
+
+   The filter function is called for every potentially lazy import to
+   determine whether it should actually be lazy. It should have the following
+   signature::
+
+      def filter(importing_module: str | None, imported_module: str,
+                 fromlist: tuple[str, ...] | None) -> bool
+
+   The function is called with three positional arguments:
+
+   * *importing_module* is the name of the module that executes the import,
+     or ``None`` if its globals do not contain ``__name__``
+   * *imported_module* is the resolved name of the module being imported
+     (for example, ``lazy from .spam import eggs`` passes
+     ``package.spam``)
+   * *fromlist* is the tuple of names being imported (for ``from ... import``
+     statements), or ``None`` for regular imports
+
+   The filter should return ``True`` to allow the import to be lazy, or
+   ``False`` to force an eager import.
+
+   The filter runs when the import statement executes, before proxy creation.
+   If the filter raises an exception, the exception propagates from that
+   statement. The filter cannot make an otherwise eager import lazy.
+
+   This is an advanced feature intended for specialized users who need
+   fine-grained control over lazy import behavior.
+
+   See also :func:`get_lazy_imports_filter` and :ref:`lazy-imports`.
+
+   .. versionadded:: 3.15
+
+
 .. function:: setprofile(profilefunc)
 
    .. index::
@@ -1611,8 +1903,8 @@ always available. Unless explicitly noted otherwise, all variables are read-only
    but the return event is reported even when an exception has been set). The function is
    thread-specific, but there is no way for the profiler to know about context switches between
    threads, so it does not make sense to use this in the presence of multiple threads. Also,
-   its return value is not used, so it can simply return ``None``.  Error in the profile
-   function will cause itself unset.
+   its return value is not used, so it can simply return ``None``.  An error in the
+   profile function will cause it to be unset.
 
    .. note::
       The same tracing mechanism is used for :func:`!setprofile` as :func:`settrace`.
@@ -1692,7 +1984,7 @@ always available. Unless explicitly noted otherwise, all variables are read-only
    :func:`settrace` for each thread being debugged or use :func:`threading.settrace`.
 
    Trace functions should have three arguments: *frame*, *event*, and
-   *arg*. *frame* is the current stack frame.  *event* is a string: ``'call'``,
+   *arg*. *frame* is the :ref:`current stack frame <frame-objects>`. *event* is a string: ``'call'``,
    ``'line'``, ``'return'``, ``'exception'`` or ``'opcode'``.  *arg* depends on
    the event type.
 
@@ -1704,8 +1996,8 @@ always available. Unless explicitly noted otherwise, all variables are read-only
    The local trace function should return a reference to itself, or to another
    function which would then be used as the local trace function for the scope.
 
-   If there is any error occurred in the trace function, it will be unset, just
-   like ``settrace(None)`` is called.
+   If any error occurs in the trace function, it will be unset, just
+   as if ``settrace(None)`` were called.
 
    .. note::
       Tracing is disabled while calling the trace function (e.g. a function set by
@@ -1722,7 +2014,7 @@ always available. Unless explicitly noted otherwise, all variables are read-only
       The interpreter is about to execute a new line of code or re-execute the
       condition of a loop.  The local trace function is called; *arg* is
       ``None``; the return value specifies the new local trace function.  See
-      :file:`Objects/lnotab_notes.txt` for a detailed explanation of how this
+      :source:`InternalDocs/code_objects.md` for a detailed explanation of how this
       works.
       Per-line events may be disabled for a frame by setting
       :attr:`~frame.f_trace_lines` to :const:`False` on that
@@ -1795,7 +2087,7 @@ always available. Unless explicitly noted otherwise, all variables are read-only
    .. versionadded:: 3.6
       See :pep:`525` for more details, and for a reference example of a
       *finalizer* method see the implementation of
-      ``asyncio.Loop.shutdown_asyncgens`` in
+      ``asyncio.BaseEventLoop._asyncgen_finalizer_hook`` in
       :source:`Lib/asyncio/base_events.py`
 
    .. note::
@@ -1875,34 +2167,29 @@ always available. Unless explicitly noted otherwise, all variables are read-only
    interpreter is pre-release (alpha, beta, or release candidate) then the
    local and remote interpreters must be the same exact version.
 
+   See :ref:`remote-debugging` for more information about the remote debugging
+   mechanism.
+
+   .. audit-event:: sys.remote_exec pid,script_path
+
+      When the code is executed in the remote process, an
+      :ref:`auditing event <auditing>` ``sys.remote_exec`` is raised with
+      the *pid* and the path to the script file.
+      This event is raised in the process that called :func:`sys.remote_exec`.
+
+   .. audit-event:: cpython.remote_debugger_script script_path
+
+      When the script is executed in the remote process, an
+      :ref:`auditing event <auditing>`
+      ``cpython.remote_debugger_script`` is raised
+      with the path in the remote process.
+      This event is raised in the remote process, not the one
+      that called :func:`sys.remote_exec`.
+
    .. availability:: Unix, Windows.
    .. versionadded:: 3.14
+      See :pep:`768` for more details.
 
-
-.. function:: _enablelegacywindowsfsencoding()
-
-   Changes the :term:`filesystem encoding and error handler` to 'mbcs' and
-   'replace' respectively, for consistency with versions of Python prior to
-   3.6.
-
-   This is equivalent to defining the :envvar:`PYTHONLEGACYWINDOWSFSENCODING`
-   environment variable before launching Python.
-
-   See also :func:`sys.getfilesystemencoding` and
-   :func:`sys.getfilesystemencodeerrors`.
-
-   .. availability:: Windows.
-
-   .. note::
-      Changing the filesystem encoding after Python startup is risky because
-      the old fsencoding or paths encoded by the old fsencoding may be cached
-      somewhere. Use :envvar:`PYTHONLEGACYWINDOWSFSENCODING` instead.
-
-   .. versionadded:: 3.6
-      See :pep:`529` for more details.
-
-   .. deprecated-removed:: 3.13 3.16
-      Use :envvar:`PYTHONLEGACYWINDOWSFSENCODING` instead.
 
 .. data:: stdin
           stdout
@@ -1921,7 +2208,7 @@ always available. Unless explicitly noted otherwise, all variables are read-only
    returned by the :func:`open` function.  Their parameters are chosen as
    follows:
 
-   * The encoding and error handling are is initialized from
+   * The encoding and error handling are initialized from
      :c:member:`PyConfig.stdio_encoding` and :c:member:`PyConfig.stdio_errors`.
 
      On Windows, UTF-8 is used for the console device.  Non-character
@@ -2026,8 +2313,9 @@ always available. Unless explicitly noted otherwise, all variables are read-only
 
       The name of the lock implementation:
 
-      * ``"semaphore"``: a lock uses a semaphore
-      * ``"mutex+cond"``: a lock uses a mutex and a condition variable
+      * ``"semaphore"``: a lock uses a semaphore (Python 3.14 and older)
+      * ``"mutex+cond"``: a lock uses a mutex and a condition variable (Python 3.14 and older)
+      * ``"pymutex"``: a lock uses the :c:type:`PyMutex` implementation (Python 3.15 and newer)
       * ``None`` if this information is unknown
 
    .. attribute:: thread_info.version
@@ -2064,10 +2352,15 @@ always available. Unless explicitly noted otherwise, all variables are read-only
 
    The default hook formats :attr:`!err_msg` and :attr:`!object` as:
    ``f'{err_msg}: {object!r}'``; use "Exception ignored in" error message
-   if :attr:`!err_msg` is ``None``.
+   if :attr:`!err_msg` is ``None``. Similar to the :mod:`traceback` module,
+   this adds color to exceptions by default. This can be disabled using
+   :ref:`environment variables <using-on-controlling-color>`.
 
    :func:`sys.unraisablehook` can be overridden to control how unraisable
    exceptions are handled.
+
+   .. versionchanged:: 3.15
+      Exceptions are now printed with colorful text.
 
    .. seealso::
 
@@ -2103,8 +2396,11 @@ always available. Unless explicitly noted otherwise, all variables are read-only
 
 .. data:: api_version
 
-   The C API version for this interpreter.  Programmers may find this useful when
-   debugging version conflicts between Python and extension modules.
+   The C API version, equivalent to the C macro :c:macro:`PYTHON_API_VERSION`.
+   Defined for backwards compatibility.
+
+   Currently, this constant is not updated in new Python versions, and is not
+   useful for versioning. This may change in the future.
 
 
 .. data:: version_info
@@ -2131,7 +2427,7 @@ always available. Unless explicitly noted otherwise, all variables are read-only
 
    The version number used to form registry keys on Windows platforms. This is
    stored as string resource 1000 in the Python DLL.  The value is normally the
-   major and minor versions of the running Python interpreter.  It is provided in the :mod:`sys`
+   major and minor versions of the running Python interpreter.  It is provided in the :mod:`!sys`
    module for informational purposes; modifying this value has no effect on the
    registry keys used by Python.
 
@@ -2141,7 +2437,7 @@ always available. Unless explicitly noted otherwise, all variables are read-only
 .. data:: monitoring
    :noindex:
 
-   Namespace containing functions and constants for register callbacks
+   Namespace containing functions and constants for registering callbacks
    and controlling monitoring events.
    See  :mod:`sys.monitoring` for details.
 
@@ -2169,6 +2465,26 @@ always available. Unless explicitly noted otherwise, all variables are read-only
 
    .. versionadded:: 3.2
 
+
+.. data:: EXIT_SUCCESS
+
+    An int you can use to indicate your program ended gracefully.
+
+    .. code-block:: python
+
+        sys.exit(sys.EXIT_SUCCESS)
+
+    .. versionadded:: 3.16
+
+.. data:: EXIT_FAILURE
+
+    An int you can use to indicate your program encountered an error.
+
+    .. code-block:: python
+
+        sys.exit(sys.EXIT_FAILURE)
+
+    .. versionadded:: 3.16
 
 .. rubric:: Citations
 

@@ -11,9 +11,7 @@ corresponding to PATTERN.  (It does not compile it.)
 """
 
 import functools
-import itertools
 import os
-import posixpath
 import re
 
 __all__ = ["filter", "filterfalse", "fnmatch", "fnmatchcase", "translate"]
@@ -52,34 +50,22 @@ def _compile_pattern(pat):
 
 def filter(names, pat):
     """Construct a list from those elements of the iterable NAMES that match PAT."""
-    result = []
     pat = os.path.normcase(pat)
     match = _compile_pattern(pat)
-    if os.path is posixpath:
-        # normcase on posix is NOP. Optimize it away from the loop.
-        for name in names:
-            if match(name):
-                result.append(name)
-    else:
-        for name in names:
-            if match(os.path.normcase(name)):
-                result.append(name)
-    return result
+    return [
+        name for name in names
+        if match(os.path.normcase(name))
+    ]
 
 
 def filterfalse(names, pat):
     """Construct a list from those elements of the iterable NAMES that do not match PAT."""
     pat = os.path.normcase(pat)
     match = _compile_pattern(pat)
-    if os.path is posixpath:
-        # normcase on posix is NOP. Optimize it away from the loop.
-        return list(itertools.filterfalse(match, names))
-
-    result = []
-    for name in names:
-        if match(os.path.normcase(name)) is None:
-            result.append(name)
-    return result
+    return [
+        name for name in names
+        if not match(os.path.normcase(name))
+    ]
 
 
 def fnmatchcase(name, pat):
@@ -185,7 +171,7 @@ def _translate(pat, star, question_mark):
 
 def _join_translated_parts(parts, star_indices):
     if not star_indices:
-        return fr'(?s:{"".join(parts)})\Z'
+        return fr'(?s:{"".join(parts)})\z'
     iter_star_indices = iter(star_indices)
     j = next(iter_star_indices)
     buffer = parts[:j]  # fixed pieces at the start
@@ -206,4 +192,4 @@ def _join_translated_parts(parts, star_indices):
     append('.*')
     extend(parts[i:])
     res = ''.join(buffer)
-    return fr'(?s:{res})\Z'
+    return fr'(?s:{res})\z'

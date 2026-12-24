@@ -61,9 +61,9 @@ Future Functions
    .. versionchanged:: 3.5.1
       The function accepts any :term:`awaitable` object.
 
-   .. deprecated:: 3.10
-      Deprecation warning is emitted if *obj* is not a Future-like object
-      and *loop* is not specified and there is no running event loop.
+   .. versionchanged:: 3.14
+      Raises :exc:`RuntimeError` if *obj* is not a Future-like object
+      and *loop* is not specified and there is no current event loop.
 
 
 .. function:: wrap_future(future, *, loop=None)
@@ -71,10 +71,11 @@ Future Functions
    Wrap a :class:`concurrent.futures.Future` object in a
    :class:`asyncio.Future` object.
 
-   .. deprecated:: 3.10
-      Deprecation warning is emitted if *future* is not a Future-like object
-      and *loop* is not specified and there is no running event loop.
+   .. versionchanged:: 3.14
+      Raises :exc:`RuntimeError` if *future* is not a Future-like object
+      and *loop* is not specified and there is no current event loop.
 
+.. _asyncio-future-obj:
 
 Future Object
 =============
@@ -100,12 +101,14 @@ Future Object
    implementations can inject their own optimized implementations
    of a Future object.
 
+   Futures are :ref:`generic <generics>` over the type of their results.
+
    .. versionchanged:: 3.7
       Added support for the :mod:`contextvars` module.
 
-   .. deprecated:: 3.10
-      Deprecation warning is emitted if *loop* is not specified
-      and there is no running event loop.
+   .. versionchanged:: 3.14
+      Raises :exc:`RuntimeError` if *loop* is not specified
+      and there is no current event loop.
 
    .. method:: result()
 
@@ -194,6 +197,10 @@ Future Object
       If the Future is already *done* or *cancelled*, return ``False``.
       Otherwise, change the Future's state to *cancelled*,
       schedule the callbacks, and return ``True``.
+
+      The optional string argument *msg* is passed as the argument to the
+      :exc:`CancelledError` exception raised when a cancelled Future
+      is awaited.
 
       .. versionchanged:: 3.9
          Added the *msg* parameter.

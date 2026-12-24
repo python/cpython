@@ -39,16 +39,13 @@ do things manually.  The setuptools approach works well for most extensions;
 documentation on using ``setuptools`` to build and package extension modules
 is available in :ref:`setuptools-index`.  If you find you really need to do
 things manually, it may be instructive to study the project file for the
-:source:`winsound <PCbuild/winsound.vcxproj>` standard library module.
+:source:`winsound <Platforms/Windows/winsound.vcxproj>` standard library module.
 
 
 .. _dynamic-linking:
 
 Differences Between Unix and Windows
 ====================================
-
-.. sectionauthor:: Chris Phoenix <cphoenix@best.com>
-
 
 Unix and Windows use completely different paradigms for run-time loading of
 code.  Before you try to build a module that can be dynamically loaded, be aware
@@ -109,19 +106,16 @@ separate copy.
 Using DLLs in Practice
 ======================
 
-.. sectionauthor:: Chris Phoenix <cphoenix@best.com>
-
-
 Windows Python is built in Microsoft Visual C++; using other compilers may or
 may not work.  The rest of this section is MSVC++ specific.
 
 When creating DLLs in Windows, you can use the CPython library in two ways:
 
-1. By default, inclusion of :file:`PC/pyconfig.h` directly or via
+1. By default, inclusion of :file:`Platforms/Windows/pyconfig.h` directly or via
    :file:`Python.h` triggers an implicit, configure-aware link with the
    library.  The header file chooses :file:`pythonXY_d.lib` for Debug,
    :file:`pythonXY.lib` for Release, and :file:`pythonX.lib` for Release with
-   the `Limited API <stable-application-binary-interface>`_ enabled.
+   the :ref:`Limited API <stable-application-binary-interface>` enabled.
 
    To build two DLLs, spam and ni (which uses C functions found in spam), you
    could use these commands::

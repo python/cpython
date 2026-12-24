@@ -4,11 +4,10 @@ __all__ = 'staggered_race',
 
 import contextlib
 
-from . import events
-from . import exceptions as exceptions_mod
 from . import locks
+from . import taskgroups
 from . import tasks
-from . import futures
+from . import timeouts
 
 
 async def staggered_race(coro_fns, delay, *, loop=None):
@@ -43,7 +42,8 @@ async def staggered_race(coro_fns, delay, *, loop=None):
         delay: amount of time, in seconds, between starting coroutines. If
             ``None``, the coroutines will run sequentially.
 
-        loop: the event loop to use.
+        loop: ignored; the running event loop is always used. Kept for
+            backward compatibility.
 
     Returns:
         tuple *(winner_result, winner_index, exceptions)* where
@@ -62,48 +62,26 @@ async def staggered_race(coro_fns, delay, *, loop=None):
           coroutine's entry is ``None``.
 
     """
-    # TODO: when we have aiter() and anext(), allow async iterables in coro_fns.
-    loop = loop or events.get_running_loop()
-    parent_task = tasks.current_task(loop)
     enum_coro_fns = enumerate(coro_fns)
     winner_result = None
     winner_index = None
-    unhandled_exceptions = []
     exceptions = []
     running_tasks = set()
-    on_completed_fut = None
 
-    def task_done(task):
-        running_tasks.discard(task)
-        futures.future_discard_from_awaited_by(task, parent_task)
-        if (
-            on_completed_fut is not None
-            and not on_completed_fut.done()
-            and not running_tasks
-        ):
-            on_completed_fut.set_result(None)
+    def start_task(tg, previous_failed):
+        task = tg.create_task(
+            run_one_coro(tg, previous_failed),
+            eager_start=False,
+        )
+        running_tasks.add(task)
+        task.add_done_callback(running_tasks.discard)
 
-        if task.cancelled():
-            return
-
-        exc = task.exception()
-        if exc is None:
-            return
-        unhandled_exceptions.append(exc)
-
-    async def run_one_coro(ok_to_start, previous_failed) -> None:
-        # in eager tasks this waits for the calling task to append this task
-        # to running_tasks, in regular tasks this wait is a no-op that does
-        # not yield a future. See gh-124309.
-        await ok_to_start.wait()
+    async def run_one_coro(tg, previous_failed) -> None:
         # Wait for the previous task to finish, or for delay seconds
         if previous_failed is not None:
-            with contextlib.suppress(exceptions_mod.TimeoutError):
-                # Use asyncio.wait_for() instead of asyncio.wait() here, so
-                # that if we get cancelled at this point, Event.wait() is also
-                # cancelled, otherwise there will be a "Task destroyed but it is
-                # pending" later.
-                await tasks.wait_for(previous_failed.wait(), delay)
+            with contextlib.suppress(TimeoutError):
+                async with timeouts.timeout(delay):
+                    await previous_failed.wait()
         # Get the next coroutine to run
         try:
             this_index, coro_fn = next(enum_coro_fns)
@@ -111,14 +89,7 @@ async def staggered_race(coro_fns, delay, *, loop=None):
             return
         # Start task that will run the next coroutine
         this_failed = locks.Event()
-        next_ok_to_start = locks.Event()
-        next_task = loop.create_task(run_one_coro(next_ok_to_start, this_failed))
-        futures.future_add_to_awaited_by(next_task, parent_task)
-        running_tasks.add(next_task)
-        next_task.add_done_callback(task_done)
-        # next_task has been appended to running_tasks so next_task is ok to
-        # start.
-        next_ok_to_start.set()
+        start_task(tg, this_failed)
         # Prepare place to put this coroutine's exceptions if not won
         exceptions.append(None)
         assert len(exceptions) == this_index + 1
@@ -136,44 +107,17 @@ async def staggered_race(coro_fns, delay, *, loop=None):
             assert winner_index is None
             winner_index = this_index
             winner_result = result
-            # Cancel all other tasks. We take care to not cancel the current
-            # task as well. If we do so, then since there is no `await` after
-            # here and CancelledError are usually thrown at one, we will
-            # encounter a curious corner case where the current task will end
-            # up as done() == True, cancelled() == False, exception() ==
-            # asyncio.CancelledError. This behavior is specified in
-            # https://bugs.python.org/issue30048
-            current_task = tasks.current_task(loop)
+            # Cancel the other tasks. Don't use tg.cancel(): it also cancels
+            # the calling task, and if that task is already being cancelled
+            # the task group re-raises CancelledError and loses the winner.
+            current_task = tasks.current_task()
             for t in running_tasks:
                 if t is not current_task:
                     t.cancel()
 
-    propagate_cancellation_error = None
     try:
-        ok_to_start = locks.Event()
-        first_task = loop.create_task(run_one_coro(ok_to_start, None))
-        futures.future_add_to_awaited_by(first_task, parent_task)
-        running_tasks.add(first_task)
-        first_task.add_done_callback(task_done)
-        # first_task has been appended to running_tasks so first_task is ok to start.
-        ok_to_start.set()
-        propagate_cancellation_error = None
-        # Make sure no tasks are left running if we leave this function
-        while running_tasks:
-            on_completed_fut = loop.create_future()
-            try:
-                await on_completed_fut
-            except exceptions_mod.CancelledError as ex:
-                propagate_cancellation_error = ex
-                for task in running_tasks:
-                    task.cancel(*ex.args)
-            on_completed_fut = None
-        if __debug__ and unhandled_exceptions:
-            # If run_one_coro raises an unhandled exception, it's probably a
-            # programming error, and I want to see it.
-            raise ExceptionGroup("staggered race failed", unhandled_exceptions)
-        if propagate_cancellation_error is not None:
-            raise propagate_cancellation_error
+        async with taskgroups.TaskGroup() as tg:
+            start_task(tg, None)
         return winner_result, winner_index, exceptions
     finally:
-        del exceptions, propagate_cancellation_error, unhandled_exceptions, parent_task
+        del exceptions

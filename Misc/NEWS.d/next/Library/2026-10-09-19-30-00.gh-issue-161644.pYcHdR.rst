@@ -1,0 +1,3 @@
+:mod:`zipimport` no longer unmarshals ``.pyc`` files twice on import.
+Finding a module now only reads and validates the ``.pyc`` header.
+A corrupt body is reported when the module is executed, not when it is found.

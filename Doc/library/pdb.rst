@@ -1,7 +1,7 @@
 .. _debugger:
 
-:mod:`pdb` --- The Python Debugger
-==================================
+:mod:`!pdb` --- The Python Debugger
+===================================
 
 .. module:: pdb
    :synopsis: The Python debugger for interactive interpreters.
@@ -12,7 +12,7 @@
 
 --------------
 
-The module :mod:`pdb` defines an interactive source code debugger for Python
+The module :mod:`!pdb` defines an interactive source code debugger for Python
 programs.  It supports setting (conditional) breakpoints and single stepping at
 the source line level, inspection of stack frames, source code listing, and
 evaluation of arbitrary Python code in the context of any stack frame.  It also
@@ -75,12 +75,17 @@ The debugger's prompt is ``(Pdb)``, which is the indicator that you are in debug
    arguments of the ``p`` command.
 
 
+.. _pdb-cli:
+
+Command-line interface
+----------------------
+
 .. program:: pdb
 
-You can also invoke :mod:`pdb` from the command line to debug other scripts.  For
+You can also invoke :mod:`!pdb` from the command line to debug other scripts.  For
 example::
 
-   python -m pdb [-c command] (-m module | pyfile) [args ...]
+   python -m pdb [-c command] (-m module | -p pid | pyfile) [args ...]
 
 When invoked as a module, pdb will automatically enter post-mortem debugging if
 the program being debugged exits abnormally.  After post-mortem debugging (or
@@ -103,6 +108,24 @@ useful than quitting the debugger upon program's exit.
 
    .. versionchanged:: 3.7
       Added the ``-m`` option.
+
+.. option:: -p, --pid <pid>
+
+   Attach to the process with the specified PID.
+
+   .. versionadded:: 3.14
+
+
+To attach to a running Python process for remote debugging, use the ``-p`` or
+``--pid`` option with the target process's PID::
+
+   python -m pdb -p 1234
+
+.. note::
+
+   Attaching to a process that is blocked in a system call or waiting for I/O
+   will only work once the next bytecode instruction is executed or when the
+   process receives a signal.
 
 Typical usage to execute a statement under control of the debugger is::
 
@@ -188,6 +211,21 @@ slightly different way:
    .. versionadded:: 3.14
       The *commands* argument.
 
+
+.. awaitablefunction:: set_trace_async(*, header=None, commands=None)
+
+   Asynchronous version of :func:`set_trace`. This function should be used inside
+   a :term:`coroutine function` with :keyword:`await`. For instance:
+
+   .. code-block:: python
+
+      async def f():
+          await pdb.set_trace_async()
+
+   :keyword:`await` statements are supported if the debugger is invoked by this function.
+
+   .. versionadded:: 3.14
+
 .. function:: post_mortem(t=None)
 
    Enter post-mortem debugging of the given exception or
@@ -228,7 +266,7 @@ The ``run*`` functions and :func:`set_trace` are aliases for instantiating the
 access further features, you have to do this yourself:
 
 .. class:: Pdb(completekey='tab', stdin=None, stdout=None, skip=None, \
-               nosigint=False, readrc=True, mode=None, backend=None)
+               nosigint=False, readrc=True, mode=None, backend=None, colorize=False)
 
    :class:`Pdb` is the debugger class.
 
@@ -240,7 +278,8 @@ access further features, you have to do this yourself:
    that matches one of these patterns. [1]_
 
    By default, Pdb sets a handler for the SIGINT signal (which is sent when the
-   user presses :kbd:`Ctrl-C` on the console) when you give a :pdbcmd:`continue` command.
+   user presses :kbd:`Ctrl-C` on the console) when you resume execution with
+   :pdbcmd:`continue`, :pdbcmd:`next`, :pdbcmd:`until`, or :pdbcmd:`return`.
    This allows you to break into the debugger again by pressing :kbd:`Ctrl-C`.  If you
    want Pdb not to touch the SIGINT handler, set *nosigint* to true.
 
@@ -257,6 +296,9 @@ access further features, you have to do this yourself:
    The *backend* argument specifies the backend to use for the debugger. If ``None``
    is passed, the default backend will be used. See :func:`set_default_backend`.
    Otherwise the supported backends are ``'settrace'`` and ``'monitoring'``.
+
+   The *colorize* argument, if set to ``True``, will enable colorized output in the
+   debugger, if color is supported. This will highlight source code displayed in pdb.
 
    Example call to enable tracing with *skip*::
 
@@ -280,9 +322,16 @@ access further features, you have to do this yourself:
    .. versionadded:: 3.14
       Added the *backend* argument.
 
+   .. versionadded:: 3.14
+      Added the *colorize* argument.
+
    .. versionchanged:: 3.14
       Inline breakpoints like :func:`breakpoint` or :func:`pdb.set_trace` will
       always stop the program at calling frame, ignoring the *skip* pattern (if any).
+
+   .. versionchanged:: 3.16
+      SIGINT handling also applies to :pdbcmd:`next`, :pdbcmd:`until`, and
+      :pdbcmd:`return`.
 
    .. method:: run(statement, globals=None, locals=None)
                runeval(expression, globals=None, locals=None)
@@ -294,7 +343,7 @@ access further features, you have to do this yourself:
 
 .. _debugger-commands:
 
-Debugger Commands
+Debugger commands
 -----------------
 
 The commands recognized by the debugger are listed below.  Most commands can be
@@ -383,6 +432,7 @@ can be overridden by the local file.
    the ``!`` command.
 
 .. pdbcommand:: w(here) [count]
+                bt [count]
 
    Print a stack trace, with the most recent frame at the bottom.  if *count*
    is 0, print the current frame entry. If *count* is negative, print the least
@@ -414,7 +464,8 @@ can be overridden by the local file.
 
    With a *function* argument, set a break at the first executable statement within
    that function. *function* can be any expression that evaluates to a function
-   in the current namespace.
+   in the current namespace, or in the form ``package.module.function`` if
+   ``package.module`` is importable.
 
    If a second argument is present, it is an expression which must evaluate to
    true before the breakpoint is honored.
@@ -476,7 +527,8 @@ can be overridden by the local file.
    To remove all commands from a breakpoint, type ``commands`` and follow it
    immediately with ``end``; that is, give no commands.
 
-   With no *bpnumber* argument, ``commands`` refers to the last breakpoint set.
+   With no *bpnumber* argument, ``commands`` refers to the most recently set
+   breakpoint that still exists.
 
    You can use breakpoint commands to start your program up again.  Simply use
    the :pdbcmd:`continue` command, or :pdbcmd:`step`,
@@ -558,7 +610,8 @@ can be overridden by the local file.
    .. versionchanged:: 3.2
       Added the ``>>`` marker.
 
-.. pdbcommand:: ll | longlist
+.. pdbcommand:: longlist
+                ll
 
    List all source code for the current function or frame.  Interesting lines
    are marked as for :pdbcmd:`list`.
@@ -766,7 +819,7 @@ can be overridden by the local file.
 
    List or jump between chained exceptions.
 
-   When using ``pdb.pm()``  or ``Pdb.post_mortem(...)`` with a chained exception
+   When using ``pdb.pm()``  or ``pdb.post_mortem(...)`` with a chained exception
    instead of a traceback, it allows the user to move between the
    chained exceptions using ``exceptions`` command to list exceptions, and
    ``exceptions <number>`` to switch to that exception.
@@ -789,7 +842,7 @@ can be overridden by the local file.
         def inner(x):
             1 / x
 
-         out()
+        out()
 
    calling ``pdb.pm()`` will allow to move between exceptions::
 

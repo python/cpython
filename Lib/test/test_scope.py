@@ -340,6 +340,19 @@ class ScopeTests(unittest.TestCase):
         self.assertRaises(UnboundLocalError, errorInOuter)
         self.assertRaises(NameError, errorInInner)
 
+    def test_delete_empty_cell(self):
+        def delete():
+            nonlocal x
+            del x
+
+        x = 1
+        delete()
+        with self.assertRaises(UnboundLocalError):
+            del x
+        with self.assertRaises(NameError) as cm:
+            delete()
+        self.assertIs(type(cm.exception), NameError)
+
     def testUnboundLocal_AugAssign(self):
         # test for bug #1501934: incorrect LOAD/STORE_GLOBAL generation
         exec("""if 1:
@@ -778,7 +791,7 @@ class ScopeTests(unittest.TestCase):
         class X:
             locals()["x"] = 43
             del x
-        self.assertFalse(hasattr(X, "x"))
+        self.assertNotHasAttr(X, "x")
         self.assertEqual(x, 42)
 
     @cpython_only

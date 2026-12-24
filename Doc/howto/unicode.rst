@@ -1,12 +1,10 @@
 .. _unicode-howto:
 
-*****************
-  Unicode HOWTO
-*****************
+*************
+Unicode guide
+*************
 
-:Release: 1.12
-
-This HOWTO discusses Python's support for the Unicode specification
+This guide discusses Python's support for the Unicode specification
 for representing textual data, and explains various problems that
 people commonly encounter when trying to work with Unicode.
 
@@ -303,7 +301,7 @@ encodings are found in the :mod:`codecs` module.  Implementing new
 encodings also requires understanding the :mod:`codecs` module.
 However, the encoding and decoding functions returned by this module
 are usually more low-level than is comfortable, and writing new encodings
-is a specialized task, so the module won't be covered in this HOWTO.
+is a specialized task, so the module won't be covered in this guide.
 
 
 Unicode Literals in Python Source Code
@@ -351,6 +349,8 @@ they have no significance to Python but are a convention.  Python looks for
 If you don't include such a comment, the default encoding used will be UTF-8 as
 already mentioned.  See also :pep:`263` for more information.
 
+
+.. _unicode-properties:
 
 Unicode Properties
 ------------------
