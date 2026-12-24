@@ -14881,32 +14881,45 @@ os_confstr_impl(PyObject *module, int name)
 {
     PyObject *result = NULL;
     char buffer[255];
+    char *recvbuf = buffer;
+    char *allocated = NULL;
+    size_t buflen = sizeof(buffer);
     size_t len;
+    const int max_attempts = 20;
+    int attempts_remaining = max_attempts;
 
-    errno = 0;
-    len = confstr(name, buffer, sizeof(buffer));
+    /* The value can change between calls, so repeat the call until
+       the buffer is large enough (gh-53856).  Reset errno before each
+       call as we may need to check it afterwards. */
+    while (errno = 0, (len = confstr(name, recvbuf, buflen)) > buflen) {
+        if (--attempts_remaining <= 0) {
+            PyErr_Format(PyExc_RuntimeError,
+                         "confstr() made %d consecutive requests for a larger "
+                         "buffer; giving up", max_attempts);
+            goto finally;
+        }
+        recvbuf = PyMem_Realloc(allocated, len);
+        if (recvbuf == NULL) {
+            PyErr_NoMemory();
+            goto finally;
+        }
+        allocated = recvbuf;
+        buflen = len;
+    }
+
     if (len == 0) {
         if (errno) {
             posix_error();
-            return NULL;
         }
         else {
-            Py_RETURN_NONE;
+            result = Py_None;
         }
     }
-
-    if (len >= sizeof(buffer)) {
-        size_t len2;
-        char *buf = PyMem_Malloc(len);
-        if (buf == NULL)
-            return PyErr_NoMemory();
-        len2 = confstr(name, buf, len);
-        assert(len == len2);
-        result = PyUnicode_DecodeFSDefaultAndSize(buf, len2-1);
-        PyMem_Free(buf);
+    else {
+        result = PyUnicode_DecodeFSDefaultAndSize(recvbuf, len - 1);
     }
-    else
-        result = PyUnicode_DecodeFSDefaultAndSize(buffer, len-1);
+finally:
+    PyMem_Free(allocated);
     return result;
 }
 #endif /* HAVE_CONFSTR */
