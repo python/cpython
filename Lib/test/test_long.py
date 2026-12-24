@@ -4,6 +4,7 @@ from test import support
 import sys
 
 import random
+import inspect
 import math
 import array
 
@@ -1603,13 +1604,26 @@ class LongTest(unittest.TestCase):
                             int.from_bytes(m, byteorder, signed=signed),
                             int.from_bytes(bytes(m), byteorder, signed=signed))
 
-        # An exporter may support only simple buffer requests.
-        class SimpleBuffer:
+        # The exporter may not be able to provide the format.
+        class NoFormat:
             def __buffer__(self, flags):
-                if flags:  # not PyBUF_SIMPLE
-                    raise BufferError
+                if flags & inspect.BufferFlags.FORMAT:
+                    raise ValueError
                 return memoryview(b'\x01\x02')
-        self.assertEqual(int.from_bytes(SimpleBuffer(), 'big'), 0x0102)
+        self.assertEqual(int.from_bytes(NoFormat(), 'big'), 0x0102)
+
+        # An error raised by the exporter is not hidden.
+        class FailsOnce:
+            def __init__(self, exc):
+                self.exc = exc
+            def __buffer__(self, flags):
+                exc, self.exc = self.exc, None
+                if exc is not None:
+                    raise exc
+                return memoryview(b'\x01\x02')
+        for exc in MemoryError, BufferError, ValueError, KeyboardInterrupt:
+            with self.subTest(exc=exc):
+                self.assertRaises(exc, int.from_bytes, FailsOnce(exc), 'big')
 
         self.assertRaises(ValueError, int.from_bytes, [256], 'big')
         self.assertRaises(ValueError, int.from_bytes, [0], 'big\x00')

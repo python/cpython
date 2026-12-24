@@ -6619,7 +6619,6 @@ int_from_bytes_impl(PyTypeObject *type, PyObject *bytes_obj,
 {
     int little_endian;
     PyObject *long_obj, *bytes;
-    Py_buffer view;
 
     if (byteorder == NULL)
         little_endian = 0;
@@ -6640,21 +6639,34 @@ int_from_bytes_impl(PyTypeObject *type, PyObject *bytes_obj,
             little_endian, is_signed);
     }
     /* Use buffer protocol to avoid copies. */
-    else if (PyObject_CheckBuffer(bytes_obj)
-             && PyObject_GetBuffer(bytes_obj, &view, PyBUF_SIMPLE) == 0) {
-        long_obj = _PyLong_FromByteArray(view.buf, view.len, little_endian,
-            is_signed);
+    else if (PyObject_CheckBuffer(bytes_obj)) {
+        Py_buffer view;
+        /* Do not request the format: NumPy refuses it for some arrays. */
+        if (PyObject_GetBuffer(bytes_obj, &view, PyBUF_INDIRECT) != 0) {
+            return NULL;
+        }
+        if (PyBuffer_IsContiguous(&view, 'C')) {
+            long_obj = _PyLong_FromByteArray(view.buf, view.len,
+                little_endian, is_signed);
+        }
+        else {
+            /* Copy the data in the logical order. */
+            long_obj = NULL;
+            bytes = PyBytes_FromStringAndSize(NULL, view.len);
+            if (bytes != NULL) {
+                if (PyBuffer_ToContiguous(PyBytes_AS_STRING(bytes), &view,
+                                          view.len, 'C') == 0) {
+                    long_obj = _PyLong_FromByteArray(
+                        (unsigned char *)PyBytes_AS_STRING(bytes), view.len,
+                        little_endian, is_signed);
+                }
+                Py_DECREF(bytes);
+            }
+        }
         PyBuffer_Release(&view);
     }
     else {
-        /* fallback: Construct a bytes then convert.
-           This also copies a buffer which is not contiguous. */
-        if (PyErr_Occurred()) {
-            if (!PyErr_ExceptionMatches(PyExc_Exception)) {
-                return NULL;
-            }
-            PyErr_Clear();
-        }
+        /* fallback: Construct a bytes then convert. */
         bytes = PyObject_Bytes(bytes_obj);
         if (bytes == NULL) {
             return NULL;
