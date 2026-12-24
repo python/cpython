@@ -103,13 +103,41 @@ _PyManagedBuffer_FromObject(PyObject *base, int flags)
     return (PyObject *)mbuf;
 }
 
+/* Set the RELEASED bit in *flags. Return 1 if it was already set, so that
+   only one of several racing threads goes on to release the object. */
+static inline int
+flags_set_released(int *flags, int released)
+{
+#ifdef Py_GIL_DISABLED
+    int prev = _Py_atomic_load_int_relaxed(flags);
+    if (prev & released) {
+        return 1;
+    }
+    if (!_Py_atomic_compare_exchange_int(flags, &prev, prev | released)) {
+        // RELEASED is the only flag that can change concurrently.
+        assert(prev & released);
+        return 1;
+    }
+    return 0;
+#else
+    int prev = *flags;
+    *flags = prev | released;
+    return (prev & released) != 0;
+#endif
+}
+
+static inline int
+mv_get_flags(PyMemoryViewObject *mv)
+{
+    return FT_ATOMIC_LOAD_INT_RELAXED(mv->flags);
+}
+
 static void
 mbuf_release(_PyManagedBufferObject *self)
 {
-    if (self->flags&_Py_MANAGED_BUFFER_RELEASED)
+    if (flags_set_released(&self->flags, _Py_MANAGED_BUFFER_RELEASED)) {
         return;
-
-    self->flags |= _Py_MANAGED_BUFFER_RELEASED;
+    }
 
     /* PyBuffer_Release() decrements master->obj and sets it to NULL. */
     _PyObject_GC_UNTRACK(self);
@@ -178,8 +206,9 @@ PyTypeObject _PyManagedBuffer_Type = {
 /* In the process of breaking reference cycles mbuf_release() can be
    called before memory_release(). */
 #define BASE_INACCESSIBLE(mv) \
-    (((PyMemoryViewObject *)mv)->flags&_Py_MEMORYVIEW_RELEASED || \
-     ((PyMemoryViewObject *)mv)->mbuf->flags&_Py_MANAGED_BUFFER_RELEASED)
+    (mv_get_flags(_PyMemoryView_CAST(mv))&_Py_MEMORYVIEW_RELEASED || \
+     FT_ATOMIC_LOAD_INT(_PyMemoryView_CAST(mv)->mbuf->flags)& \
+        _Py_MANAGED_BUFFER_RELEASED)
 
 #define CHECK_RELEASED(mv) \
     if (BASE_INACCESSIBLE(mv)) {                                  \
@@ -196,14 +225,14 @@ PyTypeObject _PyManagedBuffer_Type = {
     }
 
 #define CHECK_RESTRICTED(mv) \
-    if (((PyMemoryViewObject *)(mv))->flags & _Py_MEMORYVIEW_RESTRICTED) { \
+    if (mv_get_flags(_PyMemoryView_CAST(mv)) & _Py_MEMORYVIEW_RESTRICTED) { \
         PyErr_SetString(PyExc_ValueError,                                  \
             "cannot create new view on restricted memoryview");            \
         return NULL;                                                       \
     }
 
 #define CHECK_RESTRICTED_INT(mv) \
-    if (((PyMemoryViewObject *)(mv))->flags & _Py_MEMORYVIEW_RESTRICTED) { \
+    if (mv_get_flags(_PyMemoryView_CAST(mv)) & _Py_MEMORYVIEW_RESTRICTED) { \
         PyErr_SetString(PyExc_ValueError,                                  \
             "cannot create new view on restricted memoryview");            \
         return -1;                                                       \
@@ -699,7 +728,7 @@ mbuf_add_view(_PyManagedBufferObject *mbuf, const Py_buffer *src)
     init_flags(mv);
 
     mv->mbuf = (_PyManagedBufferObject*)Py_NewRef(mbuf);
-    mbuf->exports++;
+    FT_ATOMIC_ADD_SSIZE(mbuf->exports, 1);
 
     return (PyObject *)mv;
 }
@@ -729,7 +758,7 @@ mbuf_add_incomplete_view(_PyManagedBufferObject *mbuf, const Py_buffer *src,
     init_shared_values(dest, src);
 
     mv->mbuf = (_PyManagedBufferObject*)Py_NewRef(mbuf);
-    mbuf->exports++;
+    FT_ATOMIC_ADD_SSIZE(mbuf->exports, 1);
 
     return (PyObject *)mv;
 }
@@ -1109,14 +1138,47 @@ static void
 _memory_release(PyMemoryViewObject *self)
 {
     assert(get_exports(self) == 0);
-    if (self->flags & _Py_MEMORYVIEW_RELEASED)
+    if (flags_set_released(&self->flags, _Py_MEMORYVIEW_RELEASED)) {
         return;
-
-    self->flags |= _Py_MEMORYVIEW_RELEASED;
-    assert(self->mbuf->exports > 0);
-    if (--self->mbuf->exports == 0) {
-        mbuf_release(self->mbuf);
     }
+
+    _PyManagedBufferObject *mbuf = self->mbuf;
+#ifdef Py_GIL_DISABLED
+    Py_ssize_t prev_exports = _Py_atomic_add_ssize(&mbuf->exports, -1);
+#else
+    Py_ssize_t prev_exports = mbuf->exports--;
+#endif
+    assert(prev_exports > 0);
+    if (prev_exports == 1) {
+        mbuf_release(mbuf);
+    }
+}
+
+/* Register an export of the memoryview itself. On the free-threaded build,
+   another thread may have released the view since the caller checked it, so
+   check again in a critical section, which memoryview.release() also uses. */
+static inline int
+memoryview_add_export(PyMemoryViewObject *self)
+{
+#ifdef Py_GIL_DISABLED
+    int result = 0;
+
+    Py_BEGIN_CRITICAL_SECTION(self);
+    if (BASE_INACCESSIBLE(self)) {
+        PyErr_SetString(PyExc_ValueError,
+            "operation forbidden on released memoryview object");
+        result = -1;
+    }
+    else {
+        FT_ATOMIC_ADD_SSIZE(self->exports, 1);
+    }
+    Py_END_CRITICAL_SECTION();
+
+    return result;
+#else
+    self->exports++;
+    return 0;
+#endif
 }
 
 /*[clinic input]
@@ -1129,22 +1191,26 @@ static PyObject *
 memoryview_release_impl(PyMemoryViewObject *self)
 /*[clinic end generated code: output=d0b7e3ba95b7fcb9 input=bc71d1d51f4a52f0]*/
 {
+    PyObject *result = NULL;
+
+    Py_BEGIN_CRITICAL_SECTION(self);
     Py_ssize_t exports = get_exports(self);
     if (exports == 0) {
         _memory_release(self);
-        Py_RETURN_NONE;
+        result = Py_None;
     }
-
-    if (exports > 0) {
+    else if (exports > 0) {
         PyErr_Format(PyExc_BufferError,
             "memoryview has %zd exported buffer%s", exports,
             exports==1 ? "" : "s");
-        return NULL;
     }
+    else {
+        PyErr_SetString(PyExc_SystemError,
+                        "memoryview: negative export count");
+    }
+    Py_END_CRITICAL_SECTION();
 
-    PyErr_SetString(PyExc_SystemError,
-                    "memoryview: negative export count");
-    return NULL;
+    return result;
 }
 
 static void
@@ -1484,7 +1550,7 @@ memoryview_cast_impl(PyMemoryViewObject *self, PyObject *format,
     CHECK_RELEASED(self);
     CHECK_RESTRICTED(self);
 
-    if (!MV_C_CONTIGUOUS(self->flags)) {
+    if (!MV_C_CONTIGUOUS(mv_get_flags(self))) {
         PyErr_SetString(PyExc_TypeError,
             "memoryview: casts are restricted to C-contiguous views");
         return NULL;
@@ -1559,7 +1625,7 @@ memory_getbuf(PyObject *_self, Py_buffer *view, int flags)
 {
     PyMemoryViewObject *self = (PyMemoryViewObject *)_self;
     Py_buffer *base = &self->view;
-    int baseflags = self->flags;
+    int baseflags = mv_get_flags(self);
 
     CHECK_RELEASED_INT(self);
     CHECK_RESTRICTED_INT(self);
@@ -1627,9 +1693,10 @@ memory_getbuf(PyObject *_self, Py_buffer *view, int flags)
         view->shape = NULL;
     }
 
-
+    if (memoryview_add_export(self) < 0) {
+        return -1;
+    }
     view->obj = Py_NewRef(self);
-    FT_ATOMIC_ADD_SSIZE(self->exports, 1);
 
     return 0;
 }
@@ -2422,11 +2489,13 @@ memoryview_hex_impl(PyMemoryViewObject *self, PyObject *sep,
 
     CHECK_RELEASED(self);
 
-    if (MV_C_CONTIGUOUS(self->flags)) {
+    if (MV_C_CONTIGUOUS(mv_get_flags(self))) {
         // Prevent 'self' from being freed if computing len(sep) mutates 'self'
         // in _Py_strhex_with_sep().
         // See: https://github.com/python/cpython/issues/143195.
-        FT_ATOMIC_ADD_SSIZE(self->exports, 1);
+        if (memoryview_add_export(self) < 0) {
+            return NULL;
+        }
         PyObject *ret = _Py_strhex_with_sep(src->buf, src->len, sep, bytes_per_sep);
         FT_ATOMIC_ADD_SSIZE(self->exports, -1);
         return ret;
@@ -2456,7 +2525,7 @@ static PyObject *
 memory_repr(PyObject *_self)
 {
     PyMemoryViewObject *self = (PyMemoryViewObject *)_self;
-    if (self->flags & _Py_MEMORYVIEW_RELEASED)
+    if (mv_get_flags(self) & _Py_MEMORYVIEW_RELEASED)
         return PyUnicode_FromFormat("<released memory at %p>", self);
     else
         return PyUnicode_FromFormat("<memory at %p>", self);
@@ -3355,7 +3424,9 @@ memory_hash(PyObject *_self)
         if (view->obj != NULL) {
             // Prevent 'self' from being freed when computing the item's hash.
             // See https://github.com/python/cpython/issues/142664.
-            FT_ATOMIC_ADD_SSIZE(self->exports, 1);
+            if (memoryview_add_export(self) < 0) {
+                return -1;
+            }
             Py_hash_t h = PyObject_Hash(view->obj);
             FT_ATOMIC_ADD_SSIZE(self->exports, -1);
             if (h == -1) {
@@ -3364,7 +3435,7 @@ memory_hash(PyObject *_self)
             }
         }
 
-        if (!MV_C_CONTIGUOUS(self->flags)) {
+        if (!MV_C_CONTIGUOUS(mv_get_flags(self))) {
             mem = PyMem_Malloc(view->len);
             if (mem == NULL) {
                 PyErr_NoMemory();
@@ -3497,7 +3568,7 @@ memory_c_contiguous(PyObject *_self, void *Py_UNUSED(ignored))
 {
     PyMemoryViewObject *self = (PyMemoryViewObject *)_self;
     CHECK_RELEASED(self);
-    return PyBool_FromLong(MV_C_CONTIGUOUS(self->flags));
+    return PyBool_FromLong(MV_C_CONTIGUOUS(mv_get_flags(self)));
 }
 
 static PyObject *
@@ -3505,7 +3576,7 @@ memory_f_contiguous(PyObject *_self, void *Py_UNUSED(ignored))
 {
     PyMemoryViewObject *self = (PyMemoryViewObject *)_self;
     CHECK_RELEASED(self);
-    return PyBool_FromLong(MV_F_CONTIGUOUS(self->flags));
+    return PyBool_FromLong(MV_F_CONTIGUOUS(mv_get_flags(self)));
 }
 
 static PyObject *
@@ -3513,7 +3584,7 @@ memory_contiguous(PyObject *_self, void *Py_UNUSED(ignored))
 {
     PyMemoryViewObject *self = (PyMemoryViewObject *)_self;
     CHECK_RELEASED(self);
-    return PyBool_FromLong(MV_ANY_CONTIGUOUS(self->flags));
+    return PyBool_FromLong(MV_ANY_CONTIGUOUS(mv_get_flags(self)));
 }
 
 PyDoc_STRVAR(memory_obj_doc,
