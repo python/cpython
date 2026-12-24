@@ -1,0 +1,3 @@
+:func:`concurrent.futures.as_completed` no longer raises
+:exc:`concurrent.futures.TimeoutError` after the timeout expires if a
+future completed before the deadline and has not been yielded yet.

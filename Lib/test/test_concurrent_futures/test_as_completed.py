@@ -3,8 +3,10 @@ import time
 import unittest
 import weakref
 from concurrent import futures
+from concurrent.futures import _base
 from concurrent.futures._base import (
     CANCELLED_AND_NOTIFIED, FINISHED, Future)
+from unittest import mock
 
 from test import support
 from test.support import warnings_helper
@@ -64,6 +66,31 @@ class AsCompletedTests:
 
                 # Check that ``future`` wasn't completed.
                 self.assertEqual(completed_futures, already_completed)
+
+    def test_finished_future_yielded_after_timeout(self):
+        # gh-73919: futures that finished before the timeout expired must
+        # be yielded even if the iterator resumes after the deadline.
+        now = 0.0
+        timeout = 1.0
+        future1 = Future()
+        future2 = Future()
+
+        def monotonic():
+            return now
+
+        with mock.patch.object(_base.time, "monotonic", monotonic):
+            completed = futures.as_completed(
+                [future1, future2], timeout=timeout)
+
+            future1.set_result(42)
+            first = next(completed)
+
+            future2.set_result(42)
+            now = timeout + 1.0
+            second = next(completed)
+
+            self.assertListEqual([first, second], [future1, future2])
+            self.assertRaises(StopIteration, next, completed)
 
     @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
     def test_duplicate_futures(self):
