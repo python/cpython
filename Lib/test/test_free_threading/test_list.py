@@ -1,6 +1,6 @@
 import unittest
 
-from threading import Thread, Barrier
+from threading import Thread, Barrier, Event
 from unittest import TestCase
 
 from test.support import threading_helper
@@ -76,6 +76,45 @@ class TestList(TestCase):
         writer.join()
         for reader in readers:
             reader.join()
+
+    def test_extend_after_pop_does_not_expose_stale_items(self):
+        # gh-164480: extend() used to publish the new size before
+        # filling the new slots, so a lock-free reader could observe
+        # the stale pointer pop() had left in a spare slot -- a value
+        # that had already been removed from the list.
+        lst = [0] * 1000
+        removed = 0  # items 1..removed have all been popped
+        done = Event()
+        stale = []
+
+        def writer():
+            nonlocal removed
+            for k in range(1, 2001):
+                lst.extend([k] * 500)
+                for _ in range(500):
+                    lst.pop()
+                removed = k
+                lst.extend([0] * 500)
+                del lst[1000:]
+            done.set()
+
+        def reader():
+            while not done.is_set():
+                already_removed = removed
+                try:
+                    value = lst[1499]
+                except IndexError:
+                    continue
+                if 0 < value <= already_removed:
+                    stale.append(value)
+                    return
+
+        threads = [Thread(target=writer),
+                   Thread(target=reader),
+                   Thread(target=reader)]
+        with threading_helper.start_threads(threads):
+            pass
+        self.assertEqual(stale, [])
 
     def test_store_list_int(self):
         def copy_back_and_forth(b, l):

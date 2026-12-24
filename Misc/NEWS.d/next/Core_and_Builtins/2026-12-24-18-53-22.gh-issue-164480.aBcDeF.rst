@@ -1,0 +1,3 @@
+Fix a free-threaded race where growing a :class:`list` (for example with
+:meth:`list.extend`) could briefly expose stale items left behind by an
+earlier shrink such as :meth:`list.pop` to readers in other threads.

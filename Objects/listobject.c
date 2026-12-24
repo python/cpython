@@ -93,7 +93,8 @@ ensure_shared_on_resize(PyListObject *self)
 
 #define LIST_SMALL_ALLOCATED _Py_LIST_SMALL_ALLOCATED
 
-static int py_list_resize(PyListObject *self, Py_ssize_t newsize);
+static int py_list_resize(PyListObject *self, Py_ssize_t newsize,
+                          int publish_size);
 
 /* Ensure ob_item has room for at least newsize elements, and set
  * ob_size to newsize.  If newsize > ob_size on entry, the content
@@ -114,7 +115,8 @@ static int py_list_resize(PyListObject *self, Py_ssize_t newsize);
  * in each caller instead of a function call.
  */
 static inline Py_ALWAYS_INLINE int
-list_resize(PyListObject *self, Py_ssize_t newsize, int can_shrink)
+list_resize_impl(PyListObject *self, Py_ssize_t newsize, int can_shrink,
+                 int publish_size)
 {
     Py_ssize_t allocated = self->allocated;
 
@@ -136,18 +138,48 @@ list_resize(PyListObject *self, Py_ssize_t newsize, int can_shrink)
     }
     if (no_realloc) {
         assert(self->ob_item != NULL || newsize == 0);
-        Py_SET_SIZE(self, newsize);
+        if (publish_size) {
+            Py_SET_SIZE(self, newsize);
+        }
         return 0;
     }
-    return py_list_resize(self, newsize);
+    return py_list_resize(self, newsize, publish_size);
+}
+
+static inline Py_ALWAYS_INLINE int
+list_resize(PyListObject *self, Py_ssize_t newsize, int can_shrink)
+{
+    return list_resize_impl(self, newsize, can_shrink, 1);
+}
+
+/* Ensure ob_item has room for at least newsize elements without
+ * publishing the new size.  The caller must fill the new slots and
+ * only then set the size with Py_SET_SIZE().
+ *
+ * gh-164480: publishing the size first exposes whatever stale
+ * pointers a previous shrink (e.g. pop()) left in the spare slots
+ * to lock-free readers on free-threaded builds.  Those pointers may
+ * refer to objects that have already been removed -- and possibly
+ * freed -- so a reader could observe a removed value or incref a
+ * dangling pointer.
+ */
+static inline Py_ALWAYS_INLINE int
+list_reserve(PyListObject *self, Py_ssize_t newsize, int can_shrink)
+{
+    assert(newsize >= Py_SIZE(self));
+    return list_resize_impl(self, newsize, can_shrink, 0);
 }
 
 /* Slow path of list_resize(): allocate or reallocate ob_item. */
 static int
-py_list_resize(PyListObject *self, Py_ssize_t newsize)
+py_list_resize(PyListObject *self, Py_ssize_t newsize, int publish_size)
 {
     size_t new_allocated, target_bytes;
     Py_ssize_t allocated = self->allocated;
+    /* Size visible to other threads once we return.  When only
+     * reserving capacity, keep the old size until the caller has
+     * filled the new slots (gh-164480). */
+    Py_ssize_t size = publish_size ? newsize : Py_SIZE(self);
 
     /* This over-allocates proportional to the list size, making room
      * for additional growth.  The over-allocation is mild, but is
@@ -178,7 +210,7 @@ py_list_resize(PyListObject *self, Py_ssize_t newsize)
     if (array == NULL) {
         if (newsize < allocated) {
             // Never fail when shrinking allocations
-            Py_SET_SIZE(self, newsize);
+            Py_SET_SIZE(self, size);
             return 0;
         }
         PyErr_NoMemory();
@@ -199,7 +231,7 @@ py_list_resize(PyListObject *self, Py_ssize_t newsize)
     }
      _Py_atomic_store_ptr_release(&self->ob_item, &array->ob_item);
     self->allocated = new_allocated;
-    Py_SET_SIZE(self, newsize);
+    Py_SET_SIZE(self, size);
     if (old_items != NULL) {
         free_list_items(old_items, _PyObject_GC_IS_SHARED(self));
     }
@@ -216,14 +248,14 @@ py_list_resize(PyListObject *self, Py_ssize_t newsize)
     if (items == NULL) {
         if (newsize < allocated) {
             // Never fail when shrinking allocations
-            Py_SET_SIZE(self, newsize);
+            Py_SET_SIZE(self, size);
             return 0;
         }
         PyErr_NoMemory();
         return -1;
     }
     self->ob_item = items;
-    Py_SET_SIZE(self, newsize);
+    Py_SET_SIZE(self, size);
     self->allocated = new_allocated;
 #endif
     return 0;
@@ -588,7 +620,7 @@ ins1(PyListObject *self, Py_ssize_t where, PyObject *v)
     }
 
     assert((size_t)n + 1 < PY_SSIZE_T_MAX);
-    if (list_resize(self, n+1, 1) < 0)
+    if (list_reserve(self, n+1, 1) < 0)
         return -1;
 
     if (where < 0) {
@@ -603,6 +635,7 @@ ins1(PyListObject *self, Py_ssize_t where, PyObject *v)
         list_shift_items_right_lock_held(self, where, n);
     }
     FT_ATOMIC_STORE_PTR_RELEASE(items[where], Py_NewRef(v));
+    Py_SET_SIZE(self, n + 1);
     return 0;
 }
 
@@ -627,11 +660,12 @@ _PyList_AppendTakeRefListResize(PyListObject *self, PyObject *newitem)
 {
     Py_ssize_t len = Py_SIZE(self);
     assert(self->allocated == -1 || self->allocated == len);
-    if (list_resize(self, len + 1, 1) < 0) {
+    if (list_reserve(self, len + 1, 1) < 0) {
         Py_DECREF(newitem);
         return -1;
     }
     FT_ATOMIC_STORE_PTR_RELEASE(self->ob_item[len], newitem);
+    Py_SET_SIZE(self, len + 1);
     return 0;
 }
 
@@ -1117,7 +1151,7 @@ list_ass_slice_lock_held(PyListObject *a, Py_ssize_t ilow, Py_ssize_t ihigh, PyO
     }
     else if (d > 0) { /* Insert d items */
         k = Py_SIZE(a);
-        if (list_resize(a, k+d, 1) < 0) {
+        if (list_reserve(a, k+d, 1) < 0) {
             goto Error;
         }
         item = a->ob_item;
@@ -1126,6 +1160,10 @@ list_ass_slice_lock_held(PyListObject *a, Py_ssize_t ilow, Py_ssize_t ihigh, PyO
     for (k = 0; k < n; k++, ilow++) {
         PyObject *w = vitem[k];
         FT_ATOMIC_STORE_PTR_RELEASE(item[ilow], Py_XNewRef(w));
+    }
+    if (d > 0) {
+        /* Publish the new size only now that every slot is filled. */
+        Py_SET_SIZE(a, Py_SIZE(a) + d);
     }
     for (k = norig - 1; k >= 0; --k)
         Py_XDECREF(recycle[k]);
@@ -1197,7 +1235,7 @@ list_inplace_repeat_lock_held(PyListObject *self, Py_ssize_t n, int can_shrink)
     }
     Py_ssize_t output_size = input_size * n;
 
-    if (list_resize(self, output_size, can_shrink) < 0) {
+    if (list_reserve(self, output_size, can_shrink) < 0) {
         return -1;
     }
 
@@ -1216,6 +1254,7 @@ list_inplace_repeat_lock_held(PyListObject *self, Py_ssize_t n, int can_shrink)
         copied += items_to_copy;
     }
 #endif
+    Py_SET_SIZE(self, output_size);
     return 0;
 }
 
@@ -1358,9 +1397,8 @@ list_extend_fast(PyListObject *self, PyObject *iterable, int can_shrink)
         if (list_preallocate_exact(self, n) < 0) {
             return -1;
         }
-        Py_SET_SIZE(self, n);
     }
-    else if (list_resize(self, m + n, can_shrink) < 0) {
+    else if (list_reserve(self, m + n, can_shrink) < 0) {
         return -1;
     }
 
@@ -1384,6 +1422,8 @@ list_extend_fast(PyListObject *self, PyObject *iterable, int can_shrink)
 #endif
         FT_ATOMIC_STORE_PTR_RELEASE(dest[i], Py_NewRef(o));
     }
+    /* Publish the new size only now that every slot is filled. */
+    Py_SET_SIZE(self, m + n);
     return 0;
 }
 
@@ -1417,12 +1457,9 @@ list_extend_iter_lock_held(PyListObject *self, PyObject *iterable,
     }
     else {
         /* Make room. */
-        if (list_resize(self, m + n, can_shrink) < 0) {
+        if (list_reserve(self, m + n, can_shrink) < 0) {
             goto error;
         }
-
-        /* Make the list sane again. */
-        Py_SET_SIZE(self, m);
     }
 
     /* Run iterator to exhaustion. */
@@ -1484,7 +1521,7 @@ list_extend_set(PyListObject *self, PySetObject *other, int can_shrink)
     if (r == 0) {
         return 0;
     }
-    if (list_resize(self, r, can_shrink) < 0) {
+    if (list_reserve(self, r, can_shrink) < 0) {
         return -1;
     }
 
@@ -1515,7 +1552,7 @@ list_extend_dict(PyListObject *self, PyDictObject *dict, int which_item,
     if (r == 0) {
         return 0;
     }
-    if (list_resize(self, r, can_shrink) < 0) {
+    if (list_reserve(self, r, can_shrink) < 0) {
         return -1;
     }
 
@@ -1545,7 +1582,7 @@ list_extend_dictitems(PyListObject *self, PyDictObject *dict, int can_shrink)
     if (r == 0) {
         return 0;
     }
-    if (list_resize(self, r, can_shrink) < 0) {
+    if (list_reserve(self, r, can_shrink) < 0) {
         return -1;
     }
 
