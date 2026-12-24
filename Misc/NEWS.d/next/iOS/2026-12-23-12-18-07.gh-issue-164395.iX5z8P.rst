@@ -1,0 +1,2 @@
+Update iOS build to use liblzma from XZ Utils 5.8.5.
+Patch by Hugo van Kemenade.

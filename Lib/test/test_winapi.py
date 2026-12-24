@@ -166,7 +166,7 @@ class WinAPITests(unittest.TestCase):
             pipe2.flush()
             self.assertEqual((b'testdata', 8), _winapi.PeekNamedPipe(pipe, 8)[:2])
 
-    def test_console_mode_non_console_handle(self):
+    def test_console_non_console_handle(self):
         rfd, wfd = _winapi.CreatePipe(None, 0)
         self.addCleanup(_winapi.CloseHandle, rfd)
         self.addCleanup(_winapi.CloseHandle, wfd)
@@ -177,12 +177,13 @@ class WinAPITests(unittest.TestCase):
             _winapi.SetConsoleMode(rfd, 0)
         with self.assertRaises(OSError):
             _winapi.FlushConsoleInputBuffer(rfd)
+        with self.assertRaises(OSError):
+            _winapi.GetConsoleScreenBufferInfo(wfd)
 
-    @requires_resource('console')
-    def test_console_mode(self):
+    def open_console(self, name):
         try:
             handle = _winapi.CreateFile(
-                "CONIN$",
+                name,
                 _winapi.GENERIC_READ | _winapi.GENERIC_WRITE,
                 3,  # 3=FILE_SHARE_READ|FILE_SHARE_WRITE
                 _winapi.NULL,
@@ -192,12 +193,35 @@ class WinAPITests(unittest.TestCase):
         except OSError:
             self.skipTest("requires a console")
         self.addCleanup(_winapi.CloseHandle, handle)
+        return handle
+
+    @requires_resource('console')
+    def test_console_mode(self):
+        handle = self.open_console("CONIN$")
 
         mode = _winapi.GetConsoleMode(handle)
         self.assertIsInstance(mode, int)
         self.assertIsNone(_winapi.SetConsoleMode(handle, mode))
         self.assertEqual(_winapi.GetConsoleMode(handle), mode)
         self.assertIsNone(_winapi.FlushConsoleInputBuffer(handle))
+
+    @requires_resource('console')
+    def test_console_screen_buffer_info(self):
+        handle = self.open_console("CONOUT$")
+
+        size, cursor, attributes, window, max_window_size = (
+            _winapi.GetConsoleScreenBufferInfo(handle))
+        size_x, size_y = size
+        cursor_x, cursor_y = cursor
+        left, top, right, bottom = window
+        max_x, max_y = max_window_size
+        self.assertIsInstance(attributes, int)
+        self.assertTrue(0 <= cursor_x < size_x)
+        self.assertTrue(0 <= cursor_y < size_y)
+        self.assertTrue(0 <= left <= right < size_x)
+        self.assertTrue(0 <= top <= bottom < size_y)
+        self.assertGreater(max_x, 0)
+        self.assertGreater(max_y, 0)
 
     def test_event_source_registration(self):
         source_name = "PythonTestEventSource"

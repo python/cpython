@@ -1,0 +1,3 @@
+Fix a :exc:`SystemError` in
+:func:`__import__` when a :data:`sys.modules` lookup fails for a submodule
+that was lazily imported.

@@ -1,2 +1,0 @@
-Speed up deallocation of finished generators, coroutines and asynchronous
-generators by not calling the finalizer, which does nothing for them.

@@ -1872,7 +1872,7 @@ def test_pdb_invalid_arg():
           Usage: a(rgs)
     (Pdb) ll 4
     *** Invalid argument: 4
-          Usage: ll | longlist
+          Usage: longlist | ll
     (Pdb) step 1
     *** Invalid argument: 1
           Usage: s(tep)
@@ -5164,6 +5164,27 @@ class PdbTestInline(PdbTestBase):
         """
         stdout, stderr = self._run_script(script, commands)
         self.assertIn('42', stdout)
+        self.assertEqual(stderr, '')
+
+    def test_set_trace_after_quit(self):
+        script = """
+            import bdb
+            import sys
+            # Make quit raise BdbQuit as in the interactive interpreter.
+            sys.ps1 = '>>> '
+            try:
+                breakpoint()
+            except bdb.BdbQuit:
+                pass
+            breakpoint()
+        """
+        commands = """
+            q
+            p 'stopped' + 'again'
+            c
+        """
+        stdout, stderr = self._run_script(script, commands)
+        self.assertIn("'stoppedagain'", stdout)
         self.assertEqual(stderr, '')
 
     def test_readline_not_imported(self):
