@@ -1,0 +1,3 @@
+Fix a crash in :func:`os.wait3` and :func:`os.wait4` when
+:class:`!resource.struct_rusage` is replaced with an object that is not
+a compatible struct sequence type.
