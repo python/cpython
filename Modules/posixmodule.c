@@ -8253,6 +8253,12 @@ os_spawnv_impl(PyObject *module, int mode, path_t *path, PyObject *argv)
     /* spawnv has three arguments: (mode, path, argv), where
        argv is a list or tuple of strings. */
 
+    if (path->length == 0) {
+        PyErr_SetString(PyExc_ValueError,
+            "spawnv() path cannot be empty");
+        return NULL;
+    }
+
     if (PyList_Check(argv)) {
         argc = PyList_Size(argv);
     }
@@ -8373,6 +8379,12 @@ os_spawnve_impl(PyObject *module, int mode, path_t *path, PyObject *argv,
     /* spawnve has four arguments: (mode, path, argv, env), where
        argv is a list or tuple of strings and env is a dictionary
        like posix.environ. */
+
+    if (path->length == 0) {
+        PyErr_SetString(PyExc_ValueError,
+            "spawnve() path cannot be empty");
+        goto fail_0;
+    }
 
     if (PyList_Check(argv)) {
         argc = PyList_Size(argv);

@@ -1,0 +1,2 @@
+:func:`os.spawnv` and :func:`os.spawnve` now raise :exc:`ValueError` for an empty
+*path* on Windows instead of triggering a CRT assertion in debug builds.
