@@ -1586,8 +1586,9 @@ Glossary
 
    synchronizes-with
       An ordering edge between a memory action in one thread and one in
-      another, such as releasing a lock and later acquiring it, or storing
-      an object reference and loading that reference.  See
+      another, such as releasing a lock and the next successful acquisition
+      of that lock.  An ordinary reference load does not synchronize with
+      the store it reads from.  See
       :term:`happens-before` and :ref:`threadsafety-memory-ordering`.
 
    t-string

@@ -623,11 +623,10 @@ Memory ordering
 
 .. impl-detail::
 
-   The guarantees in this section apply to CPython's free-threaded build.
-   The default build, which serializes execution with the :term:`GIL`,
-   also satisfies them.  They are not a memory model for other Python
-   implementations, and they apply to third-party extension types only if
-   those types document them.
+   These guarantees apply to Python code running on free-threaded CPython,
+   whether interpreted or compiled by the JIT.  They do not specify the
+   behavior of other Python implementations, opaque storage in extension
+   types, or unchecked C API macros.
 
 The sections above describe which operations are atomic.  Memory ordering
 is a separate question: when does a change made by one thread become
@@ -635,10 +634,12 @@ visible to another?  Without a rule for that, a thread that receives an
 object from another thread could see it partly initialized, or could see
 stale values of other variables.
 
-CPython provides *release-acquire* ordering for object references stored in
-shared locations.  In short: if a thread loads a reference that another
-thread stored, it sees everything that thread did before the store.  The
-rest of this section makes that precise.
+CPython provides *dependency ordering* for shared object references.
+If one thread initializes an object and stores a reference to it, another
+thread can see that initialization by reading through the reference it
+loads.  Loading the reference does not make changes to unrelated variables
+visible.  Use a synchronization primitive such as a :class:`threading.Lock`
+or :class:`threading.Event` to order those accesses.
 
 
 Definitions
@@ -652,19 +653,33 @@ Memory action
    the store.
 
 Shared location
-   Storage that holds a reference to an object and can be reached by more
-   than one thread: list items, dict keys and values, set elements, instance
-   attributes (including attributes in :attr:`~object.__slots__`), class
-   attributes, closure cells, and module globals.  Scalar attributes
-   implemented by C member descriptors are shared locations too.
+   Storage accessible to more than one thread, such as list items, dict
+   keys and values, set elements, instance attributes (including those in
+   :attr:`~object.__slots__`), class attributes, closure cells, and module
+   globals.  Attributes of extension types that hold C values rather than
+   object references are shared locations too; nothing is reachable
+   through the value they return.
 
-   The length and other structural state of a container, the contents of
-   buffers such as :class:`bytearray`, and local variables are not shared
-   locations.
+   Each key, index or attribute location either holds a reference or is
+   empty.  A container's length and an iterator's position are locations
+   separate from the elements.  Buffer contents and thread-local variables
+   are outside this model.
 
 Reads-from
    Every load reads from exactly one store to the same location, or from
-   its initial value.  Deleting an item or attribute is a store.
+   its initial value.  Storing the same object again counts as a new
+   store.  Deleting an item or attribute counts as a store that makes its
+   location empty.  A load that finds a location empty returns no
+   reference (rule 2).
+
+Dependency
+   An access depends on a reference load if it reaches the location
+   through the loaded reference.  For example, after ``r = shared``,
+   both ``r.child`` and ``r.child.value`` depend on the load of ``shared``.
+   Copying ``r`` preserves the dependency.  Only accesses made through
+   ``r`` or a copy of it are dependent.  If the same object is also
+   reachable another way, say through ``p``, then ``p.v`` is not dependent
+   on the load, even if ``r is p`` is true.
 
 :term:`Sequenced-before <sequenced-before>`
    The order of memory actions within one thread.  This is the evaluation
@@ -673,7 +688,7 @@ Reads-from
 
 :term:`Synchronizes-with <synchronizes-with>`
    An ordering edge between memory actions in different threads.  The
-   edges CPython provides are listed in the rules below.
+   edges CPython provides are listed in rule 3.
 
 :term:`Happens-before <happens-before>`
    The transitive closure of sequenced-before and synchronizes-with.  If
@@ -683,7 +698,8 @@ Reads-from
 
 Coherence
    The stores to one location occur in a single total order that is
-   consistent with happens-before.  As a result:
+   consistent with happens-before, with the initial state first.  The
+   following rules relate loads to that order:
 
    * if a store happens-before a load of the same location, the load reads
      from that store or a later one, never an older value;
@@ -696,15 +712,30 @@ Coherence
    Coherence applies to every load, including the observations of
    container structure described in rule 2.
 
+Causality
+   Following sequenced-before edges within threads and reads-from edges
+   from stores to loads must never lead back to the starting action.
+   This is a separate restriction from the one on happens-before cycles,
+   since ordinary loads do not synchronize with the stores they read from.
+
 
 Rules
 -----
 
-1. **Publication.**  A store of an object reference to a shared location
-   synchronizes-with every load that reads from that store.  A thread that
-   obtains an object from a shared location therefore sees it fully
-   initialized, and also sees everything else the storing thread did
-   before the store.
+1. **Publication is dependency-ordered.**  Suppose one thread stores a
+   reference and another loads it from that store.  For each location
+   read through the loaded reference, the reader sees every store to
+   that location that happens-before the publishing store, or a later
+   value in that location's coherence order.  This includes everything
+   the publishing thread itself did before publishing the reference.
+
+   This covers initialization, including writes to objects reached
+   through further references.  Publication can be relayed: if a thread
+   loads a reference and stores it in another location, a thread that
+   loads it from there sees, through it, everything the relaying thread
+   was guaranteed to see through it.  The rule does not freeze the
+   object, order later writes by the publisher, or establish a
+   happens-before relationship between the threads.
 
    A load here is an operation that hands the stored object to the thread:
    reading a variable or attribute, ``lst[i]``, ``d[k]``, a
@@ -723,7 +754,9 @@ Rules
 
 2. **Container structure is not a synchronization point.**  An operation
    that reports on the shape of a container, rather than returning one of
-   its elements, creates no synchronizes-with edge.  This includes:
+   its elements, does not synchronize with a mutation.  It hands no
+   reference to the caller, so no later access depends on it.  This
+   includes:
 
    * :func:`len`, truth testing, and :meth:`~object.__len__`;
    * ``in`` and ``not in``, and comparing containers;
@@ -733,68 +766,87 @@ Rules
      false;
    * an iterator finishing.
 
-   These are still loads, so coherence applies.  A thread that is already
-   ordered after a mutation (through a lock, :meth:`~threading.Thread.join`,
-   a queue, or a reference load under rule 1) sees it: the length includes
-   the appended item, the lookup finds the key, the deleted item is gone.
-   Without such ordering the observation may be stale, and it says nothing
-   about other locations.  The length of a container and its elements are
-   separate state: a thread may see a new length before it can see the
-   element counted by it, or the reverse.
+   Code called by these operations can still synchronize explicitly.
+
+   These operations are still loads.  :func:`len` loads the container's
+   length; ``in`` or a failed lookup loads a key or attribute location
+   and finds it empty.  So coherence applies to them: if a mutation
+   happens-before an observation, the observation sees that mutation or
+   a later change to the location.  Rule 1 applies as well when the
+   container was reached through a loaded reference: after
+   ``r = shared``, ``len(r)`` sees the length the publisher stored, or a
+   later one.  But a container's length and its elements are separate
+   locations: a thread may see a new length before it can see the
+   element counted by it.
 
 3. **Synchronization primitives.**  The following are synchronizes-with
    edges:
 
    * releasing a lock, and the next successful acquisition of it
-     (:class:`~threading.Lock`, :class:`~threading.RLock`, and the locks
-     used by :class:`~threading.Condition` and
-     :class:`~threading.Semaphore`);
+     (:class:`~threading.Lock`, :class:`~threading.RLock`, and the lock
+     of a :class:`~threading.Condition`);
+   * :meth:`threading.Semaphore.release`, and an
+     :meth:`~threading.Semaphore.acquire` that it allows;
+   * a call to :meth:`threading.Barrier.wait`, and the return of the
+     waits released together with it;
    * :meth:`threading.Thread.start`, and the first action of the new
      thread;
    * the last action of a thread, and a :meth:`~threading.Thread.join`
      that returns because the thread finished, or an
-     :meth:`~threading.Thread.is_alive` that returns false;
+     :meth:`~threading.Thread.is_alive` that observes its termination;
    * :meth:`threading.Event.set`, and a :meth:`~threading.Event.wait` or
-     :meth:`~threading.Event.is_set` that returns true;
+     :meth:`~threading.Event.is_set` that observes the state set by that call;
    * :meth:`threading.Condition.notify` or
      :meth:`~threading.Condition.notify_all`, and the return of a
      :meth:`~threading.Condition.wait` that it wakes;
-   * :meth:`queue.Queue.put`, and the :meth:`~queue.Queue.get` that
-     returns that item;
+   * :meth:`queue.Queue.put` or :meth:`queue.SimpleQueue.put`, and the
+     ``get()`` that returns that item;
+   * :meth:`queue.Queue.task_done`, and a :meth:`~queue.Queue.join` that
+     returns because of it;
+   * :meth:`concurrent.futures.Executor.submit`, and the start of the
+     submitted call;
    * completing a :class:`concurrent.futures.Future`, and a
      :meth:`~concurrent.futures.Future.result`,
      :meth:`~concurrent.futures.Future.exception`, or true
      :meth:`~concurrent.futures.Future.done` on it;
+   * the completion of a module's import, and an :keyword:`import`
+     statement or :func:`importlib.import_module` call in another thread
+     that returns that module;
    * dropping the last reference to an object, and its
      :meth:`~object.__del__` method and :mod:`weakref` callbacks, in
-     whichever thread they run;
-   * similar edges for the other primitives in :mod:`threading`,
-     :mod:`queue` and :mod:`concurrent.futures`.
+     whichever thread they run.
 
-   A ``join()`` or ``wait()`` that times out creates no edge.
+   A failed lock acquisition, a timeout that does not observe completion,
+   or a false result from ``is_alive()`` before the thread starts does not
+   establish the corresponding edge.
 
 4. **Single mutating operations are atomic.**  The mutating operations
    documented as atomic in the sections above (such as
    :meth:`list.append`, :meth:`list.pop`, :meth:`dict.setdefault`,
    :meth:`dict.pop`, ``del d[k]``, :meth:`set.add` and
    :meth:`set.discard`) take effect in a single total order per object.
-   That order is consistent with happens-before, and each operation sees
-   the effects of every operation before it in the order and none after
-   it.  So *N* concurrent appends add *N* items, and of *N* concurrent
+   That order is consistent with happens-before and with the coherence
+   order of each location, and each operation sees the effects of every
+   operation before it in the order and none after it.  For coherence,
+   an atomic operation counts as a load of the locations it examines.
+   So *N* concurrent appends add *N* items, and of *N* concurrent
    ``d.pop(k)`` calls, exactly one returns the value.
 
    This order covers only the mutating operations on one object.  It is
    not a synchronizes-with edge: two threads that append to the same list
-   are not ordered with respect to anything else by doing so.  Readers
-   that do not take the object's lock are not part of the order; they get
-   coherence and rule 1.  Where an operation calls Python code, such as
+   are not ordered with respect to anything else by doing so.  Operations
+   that only read, such as indexing, lookup, :func:`len` and iteration,
+   are not part of the order unless documented above; they get coherence
+   and rule 1.  Where an operation calls Python code, such as
    :meth:`~object.__hash__` or :meth:`~object.__eq__`, other operations on
    the container may run in between, as documented above.
 
-5. **Visibility.**  A store becomes visible in finite time: a thread that
-   keeps loading a location eventually reads from that store or a later
-   one.  The interpreter does not hoist a load of a shared location out of
-   a loop or serve it from a cache indefinitely.
+5. **Visibility.**  A thread that keeps loading a location eventually
+   reads from a given store to that location or a later one.  A cached
+   load, including one moved out of a loop, must be refreshed or
+   invalidated within a bounded amount of execution by the reader.
+   There is no wall-clock deadline, and the reader need not see every
+   intervening store.
 
 6. **What is not guaranteed.**
 
@@ -802,11 +854,11 @@ Rules
      separate memory action, so ``x.a += 1`` or
      ``d[k] = d.get(k, 0) + 1`` can lose updates.
    * There is no single order of memory actions across independent
-     objects (*sequential consistency*).  Two threads that each store to
-     one object and then load from another may both see the old value.
+     locations (*sequential consistency*).  Two threads that each store to
+     one location and then load from another may both see the old value.
      Two threads may disagree about the order of two stores made by two
      other threads.
-   * Readers that do not take the object's lock may see intermediate
+   * Operations that only read may see intermediate
      states of mutations that change several elements, as documented for
      each type above.
    * An iterator shared between threads may produce duplicate items, skip
@@ -814,9 +866,9 @@ Rules
      :exc:`StopIteration`.
    * Buffer contents, such as bytes written through a :class:`memoryview`,
      :class:`bytearray`, :mod:`array`, :mod:`mmap` or :mod:`ctypes`
-     object, are not covered by rule 1.  They are visible to a thread that
-     is ordered after the write some other way, but reading them creates
-     no ordering.
+     object, do not provide synchronization.  This model does not even
+     guarantee a coherent byte value when a :class:`memoryview` read races
+     with a write.  Use explicit synchronization to order buffer accesses.
    * Another thread's local variables, reached through
      :attr:`frame.f_locals` or :func:`sys._current_frames`.
 
@@ -842,28 +894,43 @@ consumer loads the reference the producer stored (rule 1):
    if result is not None:
        assert result["answer"] == 42
 
-A flag works for the same reason.  Suppose ``data`` and ``ready`` are
-module globals, ``ready`` is initially false, and nothing else modifies
-them:
+The consumer reads ``result["answer"]`` through the reference returned
+by ``shared.get("result")``.  A separate flag does **not** work the same
+way.  Suppose ``data`` and ``ready`` are module globals, initially ``0``
+and ``False`` respectively:
+
+.. code-block::
+   :class: bad
+
+   # Producer thread
+   data = 42
+   ready = True
+
+   # Consumer thread
+   while not ready:
+       pass
+   use(data)  # may still see 0
+
+The consumer eventually sees ``True`` if it keeps checking (rule 5).
+But it does not read ``data`` through that reference.  A flag can tell
+a loop to stop without making other changes visible.
+
+To signal that ``data`` is ready, use an initially clear
+:class:`threading.Event` instead:
 
 .. code-block::
    :class: good
 
-   # Thread 1
+   # Producer thread
    data = 42
-   ready = True
+   ready.set()
 
-   # Thread 2
-   while not ready:
-       pass
+   # Consumer thread
+   ready.wait()
    assert data == 42
 
-In thread 1, the store to ``data`` is sequenced before the store to
-``ready``.  Thread 2 eventually loads the new value of ``ready`` (rule 5),
-and that load synchronizes-with the store (rule 1).  So the store to
-``data`` happens-before thread 2's load of ``data``, which by coherence
-returns 42.  (A busy loop wastes CPU time; :class:`threading.Event` is the
-better tool for this.)
+Here ``ready.set()`` synchronizes with ``ready.wait()`` (rule 3), so
+the store to ``data`` happens-before the consumer's load.
 
 Polling the length of a container does not work, because ``len()`` creates
 no ordering (rule 2):
@@ -880,15 +947,14 @@ no ordering (rule 2):
        time.sleep(0.01)
    use(totals)  # may see stale items in totals
 
-The main thread never loads a reference that a worker stored, so it is not
-ordered after the workers' stores to ``totals``.  Use
+Seeing the final length does not order the main thread's reads of
+``totals`` after the workers' writes.  Use
 :meth:`~threading.Thread.join`, a :class:`~threading.Event`, a
 :class:`~queue.Queue`, or a lock instead.  The same applies to loops such as
 ``while not items: ...`` and ``while key not in d: ...``.
 
 For the same reason, ``lst[len(lst) - 1]`` without other synchronization
-can raise :exc:`IndexError` or return an older item even if the list is
-only ever appended to.
+can raise :exc:`IndexError` even if the list is only ever appended to.
 
 
 Litmus tests
@@ -908,11 +974,11 @@ threads have finished.
 Every Python value is an object, so ``x = 1`` stores a reference to the
 object ``1``, and rule 1 applies to it like any other reference.
 
-"Yes" means the rules permit the result.  It does not mean the result is
-common: some permitted results appear only on some hardware, such as
-ARM64, and only rarely.  The default build, which runs one thread at a
-time, can show only two of them: check-then-act and lost update.  Code
-that relies on the others not happening is correct only on that build.
+"Yes" means the rules permit the result, not that any particular build
+or processor will produce it.  Internal locks and stronger hardware
+ordering can prevent some of these results in practice.  With the
+:term:`GIL` enabled, all memory actions are in one total order, so every
+answer below is "No" except those for *check, then act* and *lost update*.
 
 
 Message passing and publication
@@ -927,10 +993,9 @@ Message passing and publication
    x = 1              r1 = y
    y = 1              r2 = x
 
-No.  If ``r1 == 1``, thread 2's load of ``y`` read from thread 1's store, so
-the store synchronizes-with the load (rule 1).  The store to ``x`` is
-sequenced before the store to ``y``, so it happens-before thread 2's load
-of ``x``, which by coherence reads ``1``.
+Yes.  Thread 2 reads ``x`` independently of the reference it loaded
+from ``y``.  The same holds if ``x`` and ``y`` are two attributes of
+the same object.
 
 **Initialization.**  ``s.obj`` starts as ``None`` and ``C`` is a class
 whose instances have no attribute ``v`` until one is set.  Can thread 2
@@ -943,8 +1008,52 @@ raise :exc:`AttributeError`?
    o.v = 1            if r1 is not None:
    s.obj = o              r2 = r1.v
 
-No.  A thread that loads a reference sees everything the storing thread did
-before the store, including the initialization of the object.
+No.  Thread 2 reads ``v`` through the reference loaded from ``s.obj``,
+so it sees the initialization by thread 1 (rule 1).
+
+**Published container.**  ``s.obj`` starts as ``None``.  Can thread 2
+set ``r2`` to less than ``3``, or raise :exc:`IndexError`?
+
+.. code-block:: text
+
+   # Thread 1         # Thread 2
+   l = [1, 2, 3]      r1 = s.obj
+   s.obj = l          if r1 is not None:
+                          r2 = len(r1)
+                          r3 = r1[2]
+
+No.  The length and the items are both read through the reference loaded
+from ``s.obj`` (rule 1).  :func:`len` passes no dependency on, but it is
+still a load that depends on ``r1``.
+
+**Relayed publication.**  ``g1`` and ``g2`` start as ``None`` and
+``o.v`` starts as ``0``.  Can thread 3 set ``r3`` to ``0``?
+
+.. code-block:: text
+
+   # Thread 1     # Thread 2            # Thread 3
+   o.v = 1        r1 = g1               r2 = g2
+   g1 = o         if r1 is not None:    if r2 is not None:
+                      g2 = r1               r3 = r2.v
+
+No.  Thread 2 was guaranteed to see ``o.v == 1`` through ``r1``, and
+storing ``r1`` passes that on to a thread that loads it from ``g2``
+(rule 1).  Compare *write-to-read causality* below, where the location
+read is not reached through the relayed reference.
+
+**Independent references.**  Initially ``p`` and ``g`` both refer to
+``o``, and ``o.v == 0``.  If ``r`` reads from thread 1's store to ``g``,
+can ``r2 == 0``?
+
+.. code-block:: text
+
+   # Thread 1         # Thread 2
+   o.v = 1            r = g
+   g = o              r2 = p.v
+
+Yes.  Thread 2 reads through ``p``, not ``r``.  Reading ``r.v`` instead
+would guarantee ``1`` under the stated condition.  Testing ``r is p``
+cannot establish which store the load of ``g`` read from.
 
 **Message passing through a dict.**  Can this program end with ``r1 == 1``
 and ``r2 == 0``?
@@ -955,8 +1064,8 @@ and ``r2 == 0``?
    x = 1              r1 = d.get("k")
    d["k"] = 1         r2 = x
 
-No.  A :meth:`~dict.get` that finds the key loads the stored reference
-(rule 1), so this is the same as message passing.
+Yes.  The successful lookup returns the stored reference, but thread 2
+does not use it to read ``x``.
 
 **Message passing through iteration.**  Can thread 2 set ``r2`` to ``0``?
 
@@ -966,8 +1075,25 @@ No.  A :meth:`~dict.get` that finds the key loads the stored reference
    x = 1              for r1 in lst:
    lst.append(1)          r2 = x
 
-No.  The loop body runs only if the iterator produces the appended item,
-and producing it is a load of the reference thread 1 stored (rule 1).
+Yes.  Entering the loop body depends on the iterator producing an item,
+but the load of ``x`` does not go through that item.
+
+**A flag per item.**  This is message passing again, in a loop.
+Initially ``shared.value`` is ``1`` and ``n.ready`` is false for every
+node in ``nodes``.  Can thread 2 append ``1`` to ``out``?
+
+.. code-block:: text
+
+   # Thread 1             # Thread 2
+   shared.value = 10      out = []
+   for n in nodes:        for n in nodes:
+       n.ready = True         if n.ready:
+                                  out.append(shared.value)
+
+Yes.  Testing ``n.ready`` does not order the load of ``shared.value``.
+For example, a JIT may temporarily reuse a value loaded before the loop.
+It must still respect coherence, dependencies, synchronization and the
+visibility requirement in rule 5.
 
 
 Container structure
@@ -1075,6 +1201,18 @@ loads cannot go backwards in that order.
 No.  :func:`len` creates no ordering with other locations, but it is still
 a load, so coherence applies to it.
 
+**Coherence of lookups.**  Can this program end with ``r1 == 1`` and
+``r2 == False``?
+
+.. code-block:: text
+
+   # Thread 1         # Thread 2
+   d["k"] = 1         r1 = d.get("k")
+                      r2 = "k" in d
+
+No.  Both operations load the location for key ``"k"``.  The second
+cannot find it empty after the first found the stored value.
+
 **Visibility.**  Can thread 2 loop forever?
 
 .. code-block:: text
@@ -1083,7 +1221,8 @@ a load, so coherence applies to it.
    x = 1              while x == 0:
                           pass
 
-No.  Thread 1's store becomes visible to thread 2 in finite time (rule 5).
+No, provided thread 1 executes the store and thread 2 keeps executing
+the load (rule 5).
 
 
 Causality
@@ -1098,9 +1237,9 @@ Causality
    x = 1          r1 = x         r2 = y
                   y = 1          r3 = x
 
-No.  Happens-before is transitive.  Thread 1's store to ``x``
-happens-before thread 2's store to ``y``, which happens-before thread 3's
-load of ``x``.
+Yes.  Neither load of a stored reference synchronizes with its store.
+Thread 2 does not pass on visibility of thread 1's store to ``x`` by
+storing to ``y``.
 
 **Load buffering.**  Can this program end with ``r1 == 1`` and ``r2 == 1``?
 
@@ -1110,10 +1249,10 @@ load of ``x``.
    r1 = x             r2 = y
    y = 1              x = 1
 
-No.  If ``r1 == 1``, thread 2's store to ``x`` happens-before thread 1's
-store to ``y``.  Thread 2's load of ``y`` happens-before its own store to
-``x``, so ``r2 == 1`` would need a load to read from a store that happens
-after it.
+No.  That would violate causality.  Starting at the store to ``x``,
+a reads-from edge leads to thread 1's load, which precedes its store
+to ``y``.  Another reads-from edge leads to thread 2's load, which
+precedes the original store to ``x``.
 
 
 No single order
@@ -1129,9 +1268,8 @@ No single order
 
 Yes.  Each thread stores to one location and then loads another.  The rules
 give no order between the two threads here, so each load may read the
-initial value (rule 6).  In any single interleaving of the four statements
-one of the loads would see ``1``, so this result shows that there is no
-such interleaving.
+initial value (rule 6).  No interleaving of the four statements gives
+this result, so executions cannot always be explained as an interleaving.
 
 **Store buffering with a lock.**  Can this program end with ``r1 == 0`` and
 ``r2 == 0``?
@@ -1275,7 +1413,7 @@ Buffers
 
 In these tests ``buf`` is a shared ``bytearray(1)``.
 
-**Buffer published by a reference.**  Can this program end with
+**Buffer write signaled by a flag.**  Can this program end with
 ``r1 == 1`` and ``r2 == 0``?
 
 .. code-block:: text
@@ -1284,8 +1422,8 @@ In these tests ``buf`` is a shared ``bytearray(1)``.
    buf[0] = 1         r1 = flag
    flag = 1           r2 = buf[0]
 
-No.  The load of ``flag`` synchronizes-with the store (rule 1), so the
-write to the buffer happens-before the read.
+Yes.  Seeing the new value of ``flag`` does not order the buffer read
+after the write.  Use an event or a lock instead.
 
 **Buffer used as a flag.**  Can this program end with ``r1 == 1`` and
 ``r2 == 0``?
