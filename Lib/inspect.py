@@ -960,16 +960,17 @@ def getmodule(object, _filename=None):
     if hasattr(object, '__module__'):
         return sys.modules.get(object.__module__)
 
-    # Frames and tracebacks: try the owner of the global namespace first
+    # Try the filename to modulename cache
+    if _filename is not None and _filename in modulesbyfile:
+        return sys.modules.get(modulesbyfile[_filename])
+
+    # Frames and tracebacks: try the owner of the global namespace
     if isframe(object) or istraceback(object):
         frame = object.tb_frame if istraceback(object) else object
         module = _getframemodule(frame, _filename)
         if module is not None:
             return module
 
-    # Try the filename to modulename cache
-    if _filename is not None and _filename in modulesbyfile:
-        return sys.modules.get(modulesbyfile[_filename])
     # Try the cache again with the absolute file name
     try:
         file = getabsfile(object, _filename)

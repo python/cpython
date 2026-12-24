@@ -1245,7 +1245,7 @@ class TestGetmoduleFrameOwner(unittest.TestCase):
         for object in (frame, traceback):
             self.assertIs(inspect.getmodule(object), self.module)
 
-    def test_registered_owner_overrides_filename_cache(self):
+    def test_cached_filename_takes_precedence_when_supplied(self):
         frame, traceback = self.capture()
         other = types.ModuleType('_inspect_frame_cached')
         other.__file__ = self.filename
@@ -1253,13 +1253,12 @@ class TestGetmoduleFrameOwner(unittest.TestCase):
             self.assertIs(inspect.getmodule(None, self.filename), other)
             for object in (frame, traceback):
                 self.assertIs(inspect.getmodule(object), self.module)
-                self.assertIs(inspect.getmodule(object, self.filename),
-                              self.module)
+                self.assertIs(inspect.getmodule(object, self.filename), other)
 
             self.assertIs(inspect.getmodule(None, self.filename), other)
             self.assertIs(inspect.getmodule(frame.f_code), other)
 
-    def test_cached_module_subclass_does_not_claim_globals(self):
+    def test_cached_module_subclass_skips_globals_check(self):
         class CachedModule(types.ModuleType):
             @property
             def __dict__(self):
@@ -1271,8 +1270,7 @@ class TestGetmoduleFrameOwner(unittest.TestCase):
             inspect.modulesbyfile[self.filename] = cached.__name__
             before = inspect.modulesbyfile.copy()
             for obj in (frame, traceback):
-                self.assertIs(inspect.getmodule(obj, self.filename),
-                              self.module)
+                self.assertIs(inspect.getmodule(obj, self.filename), cached)
             self.assertEqual(inspect.modulesbyfile, before)
 
     def test_cached_owner_retains_filename_fallback(self):
