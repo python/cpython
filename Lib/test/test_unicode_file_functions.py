@@ -135,12 +135,17 @@ class UnicodeFileTests(unittest.TestCase):
             others |= set(normalize(nf, file) for file in files)
         others -= files
         for name in others:
-            self._apply_failure(open, name)
-            self._apply_failure(os.stat, name)
-            self._apply_failure(os.chdir, name)
-            self._apply_failure(os.rmdir, name)
-            self._apply_failure(os.remove, name)
-            self._apply_failure(os.listdir, name)
+            with self.subTest(name=name):
+                if os.path.exists(name):
+                    # For example FAT32 on Windows.
+                    self.skipTest('the filesystem does not distinguish '
+                                  'this name from the original one')
+                self._apply_failure(open, name)
+                self._apply_failure(os.stat, name)
+                self._apply_failure(os.chdir, name)
+                self._apply_failure(os.rmdir, name)
+                self._apply_failure(os.remove, name)
+                self._apply_failure(os.listdir, name)
 
     # Skip the test on Apple platforms, because they use a normalization different
     # than Python NFD normalization: filenames are different even if we use
