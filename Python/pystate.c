@@ -3234,6 +3234,9 @@ PyGILState_Check(void)
     return (tstate == tcur);
 }
 
+static PyInterpreterGuard *transient_guard_from_view(PyInterpreterView *view);
+static void close_transient_guard(PyInterpreterGuard *guard);
+
 static PyInterpreterGuard *
 get_main_interp_guard(void)
 {
@@ -3242,7 +3245,7 @@ get_main_interp_guard(void)
         return NULL;
     }
 
-    PyInterpreterGuard *guard = PyInterpreterGuard_FromView(view);
+    PyInterpreterGuard *guard = transient_guard_from_view(view);
     PyInterpreterView_Close(view);
     return guard;
 }
@@ -3279,7 +3282,7 @@ PyGILState_Ensure(void)
         assert(tcur->gilstate_counter == 1);
         tcur->gilstate_counter = 0;
         has_gil = 0; /* new thread state is never current */
-        PyInterpreterGuard_Close(guard);
+        close_transient_guard(guard);
     }
     else {
         has_gil = holds_gil(tcur);
@@ -3783,8 +3786,8 @@ PyInterpreterView_Close(PyInterpreterView *view)
     PyMem_RawFree(view);
 }
 
-PyInterpreterGuard *
-PyInterpreterGuard_FromView(PyInterpreterView *view)
+static PyInterpreterGuard *
+guard_from_view(PyInterpreterView *view, int transient)
 {
     assert(view != NULL);
     int64_t interp_id = view->id;
@@ -3809,6 +3812,9 @@ PyInterpreterGuard_FromView(PyInterpreterView *view)
     }
 
     int result = try_acquire_interp_guard(interp, guard);
+    if (result == 0 && transient) {
+        _Py_atomic_add_uintptr(&interp->transient_guards, 1);
+    }
     HEAD_UNLOCK(runtime);
 
     if (result < 0) {
@@ -3819,6 +3825,71 @@ PyInterpreterGuard_FromView(PyInterpreterView *view)
     assert(guard->interp != NULL);
     return guard;
 }
+
+PyInterpreterGuard *
+PyInterpreterGuard_FromView(PyInterpreterView *view)
+{
+    return guard_from_view(view, /*transient=*/0);
+}
+
+/* Transient guards protect the interpreter while a thread creates or deletes
+   its thread state.  They are counted separately, so that the child of a fork()
+   can drop the guards of the threads which no longer exist. */
+
+static PyInterpreterGuard *
+transient_guard_from_view(PyInterpreterView *view)
+{
+    return guard_from_view(view, /*transient=*/1);
+}
+
+static void
+close_transient_guard(PyInterpreterGuard *guard)
+{
+    PyInterpreterState *interp = guard->interp;
+    _PyRuntimeState *runtime = &_PyRuntime;
+    // Both counters have to change together from the point of view of fork().
+    HEAD_LOCK(runtime);
+    uintptr_t old_value = _Py_atomic_add_uintptr(&interp->transient_guards, -1);
+    assert(old_value > 0);
+    (void)old_value;
+    release_interp_guard(guard);
+    HEAD_UNLOCK(runtime);
+    PyMem_RawFree(guard);
+}
+
+#ifdef HAVE_FORK
+/* Drop the guards of the threads which do not exist in the child process.
+   Guards created by PyInterpreterGuard_FromCurrent() and
+   PyInterpreterGuard_FromView() are kept: they are not bound to a thread, so
+   the current thread may still close them. */
+void
+_PyInterpreterGuard_AfterFork(PyInterpreterState *interp,
+                              PyThreadState *dead_tstates)
+{
+    // The current thread is not creating or deleting a thread state, so all
+    // transient guards belong to other threads.
+    uintptr_t dropped = interp->transient_guards;
+    interp->transient_guards = 0;
+
+    for (PyThreadState *p = dead_tstates; p != NULL; p = p->next) {
+        PyInterpreterGuard *guard = p->ensure.owned_guard;
+        if (guard != NULL) {
+            assert(guard->interp == interp);
+            p->ensure.owned_guard = NULL;
+            PyMem_RawFree(guard);
+            dropped++;
+        }
+    }
+
+    if (dropped != 0) {
+        uintptr_t old_value = _Py_atomic_add_uintptr(
+            &interp->finalization_guards, -dropped);
+        assert(old_value != _PyInterpreterGuard_GUARDS_NOT_ALLOWED);
+        assert(old_value >= dropped);
+        (void)old_value;
+    }
+}
+#endif
 
 PyInterpreterView *
 PyInterpreterView_FromMain(void)
@@ -3879,14 +3950,14 @@ PyThreadStateToken *
 PyThreadState_EnsureFromView(PyInterpreterView *view)
 {
     assert(view != NULL);
-    PyInterpreterGuard *guard = PyInterpreterGuard_FromView(view);
+    PyInterpreterGuard *guard = transient_guard_from_view(view);
     if (guard == NULL) {
         return NULL;
     }
 
     PyThreadStateToken *result = (PyThreadStateToken *)PyThreadState_Ensure(guard);
     if (result == NULL) {
-        PyInterpreterGuard_Close(guard);
+        close_transient_guard(guard);
         return NULL;
     }
 
@@ -3895,11 +3966,12 @@ PyThreadState_EnsureFromView(PyInterpreterView *view)
 
     if (tstate->ensure.owned_guard != NULL) {
         assert(tstate->ensure.owned_guard->interp == guard->interp);
-        PyInterpreterGuard_Close(guard);
+        close_transient_guard(guard);
     }
     else {
-        assert(tstate->ensure.owned_guard == NULL);
+        // The guard is now owned by the thread state.
         tstate->ensure.owned_guard = guard;
+        _Py_atomic_add_uintptr(&guard->interp->transient_guards, -1);
     }
 
     return result;
@@ -3939,8 +4011,10 @@ PyThreadState_Release(PyThreadStateToken *token)
         PyThreadState_Clear(tstate);
         --tstate->ensure.counter;
     }
-    else if (owned_guard != NULL) {
+    if (owned_guard != NULL) {
+        // The guard has to outlive the thread state.
         tstate->ensure.owned_guard = NULL;
+        _Py_atomic_add_uintptr(&owned_guard->interp->transient_guards, 1);
     }
 
     PyThreadState *check_tstate = PyThreadState_Swap(to_restore);
@@ -3952,6 +4026,6 @@ PyThreadState_Release(PyThreadStateToken *token)
     }
 
     if (owned_guard != NULL) {
-        PyInterpreterGuard_Close(owned_guard);
+        close_transient_guard(owned_guard);
     }
 }

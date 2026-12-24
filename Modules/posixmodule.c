@@ -829,6 +829,7 @@ PyOS_AfterFork_Child(void)
     // That needs to happen before `_PyThreadState_DeleteList`, because that
     // may call destructors.
     PyThreadState *list = _PyThreadState_RemoveExcept(tstate);
+    _PyInterpreterGuard_AfterFork(tstate->interp, list);
     _PyEval_StartTheWorldAll(&_PyRuntime);
     _PyThreadState_DeleteList(list, /*is_after_fork=*/1);
 

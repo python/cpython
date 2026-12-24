@@ -1062,6 +1062,13 @@ struct _is {
     // guards can no longer be created.
     uintptr_t finalization_guards;
 
+    // The number of finalization guards (included in the number above) which
+    // are only held while a thread enters or leaves the interpreter, and are
+    // not owned by a thread state.  After fork(), the threads holding them are
+    // gone.  Only changed with HEAD_LOCK() held or a thread state attached,
+    // neither of which is possible in another thread during fork().
+    uintptr_t transient_guards;
+
     /* the initial PyInterpreterState.threads.head */
     _PyThreadStateImpl _initial_thread;
     // _initial_thread should be the last field of PyInterpreterState.

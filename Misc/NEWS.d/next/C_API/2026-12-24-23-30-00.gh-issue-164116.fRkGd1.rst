@@ -1,0 +1,4 @@
+Fix a hang at exit in the child process of :func:`os.fork` if another thread
+was in :c:func:`PyGILState_Ensure`, or between
+:c:func:`PyThreadState_EnsureFromView` and :c:func:`PyThreadState_Release`,
+at the time of the fork.

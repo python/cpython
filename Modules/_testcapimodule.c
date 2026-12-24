@@ -1308,19 +1308,31 @@ typedef struct {
     PyThread_type_lock start_event;
     PyThread_type_lock exit_event;
     PyObject *callback;
+    PyInterpreterView *view;
 } test_c_thread_t;
 
 static void
 temporary_c_thread(void *data)
 {
     test_c_thread_t *test_c_thread = data;
+    PyInterpreterView *view = test_c_thread->view;
     PyGILState_STATE state;
+    PyThreadStateToken *token;
     PyObject *res;
 
     PyThread_release_lock(test_c_thread->start_event);
 
     /* Allocate a Python thread state for this thread */
-    state = PyGILState_Ensure();
+    if (view != NULL) {
+        token = PyThreadState_EnsureFromView(view);
+        PyInterpreterView_Close(view);
+        if (token == NULL) {
+            Py_FatalError("PyThreadState_EnsureFromView() failed");
+        }
+    }
+    else {
+        state = PyGILState_Ensure();
+    }
 
     res = PyObject_CallNoArgs(test_c_thread->callback);
     Py_CLEAR(test_c_thread->callback);
@@ -1333,7 +1345,12 @@ temporary_c_thread(void *data)
     }
 
     /* Destroy the Python thread state for this thread */
-    PyGILState_Release(state);
+    if (view != NULL) {
+        PyThreadState_Release(token);
+    }
+    else {
+        PyGILState_Release(state);
+    }
 
     PyThread_release_lock(test_c_thread->exit_event);
 }
@@ -1347,7 +1364,8 @@ call_in_temporary_c_thread(PyObject *self, PyObject *args)
     PyObject *callback = NULL;
     long thread;
     int wait = 1;
-    if (!PyArg_ParseTuple(args, "O|i", &callback, &wait))
+    int use_view = 0;
+    if (!PyArg_ParseTuple(args, "O|ii", &callback, &wait, &use_view))
     {
         return NULL;
     }
@@ -1355,9 +1373,17 @@ call_in_temporary_c_thread(PyObject *self, PyObject *args)
     test_c_thread.start_event = PyThread_allocate_lock();
     test_c_thread.exit_event = PyThread_allocate_lock();
     test_c_thread.callback = NULL;
+    test_c_thread.view = NULL;
     if (!test_c_thread.start_event || !test_c_thread.exit_event) {
         PyErr_SetString(PyExc_RuntimeError, "could not allocate lock");
         goto exit;
+    }
+
+    if (use_view) {
+        test_c_thread.view = PyInterpreterView_FromCurrent();
+        if (test_c_thread.view == NULL) {
+            goto exit;
+        }
     }
 
     test_c_thread.callback = Py_NewRef(callback);
@@ -1368,6 +1394,9 @@ call_in_temporary_c_thread(PyObject *self, PyObject *args)
     thread = PyThread_start_new_thread(temporary_c_thread, &test_c_thread);
     if (thread == -1) {
         PyErr_SetString(PyExc_RuntimeError, "unable to start the thread");
+        if (test_c_thread.view != NULL) {
+            PyInterpreterView_Close(test_c_thread.view);
+        }
         PyThread_release_lock(test_c_thread.start_event);
         PyThread_release_lock(test_c_thread.exit_event);
         goto exit;

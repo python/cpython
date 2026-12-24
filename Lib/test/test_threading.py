@@ -1065,6 +1065,50 @@ class ThreadTests(BaseTestCase):
             sys.settrace(old_trace)
             threading.settrace(old_trace)
 
+    @skip_unless_reliable_fork
+    @cpython_only
+    def test_fork_while_c_thread_is_attached(self):
+        # gh-164116: the child of a fork() must not wait at exit for the
+        # finalization guards of threads which only exist in the parent.
+        import_module("_testcapi")
+        code = textwrap.dedent("""
+            import _testcapi
+            import os
+            import sys
+            import threading
+            import warnings
+            from test import support
+
+            entered = threading.Event()
+            leave = threading.Event()
+
+            def callback():
+                entered.set()
+                leave.wait()
+
+            use_view = bool(int(sys.argv[1]))
+            _testcapi.call_in_temporary_c_thread(callback, False, use_view)
+            entered.wait()
+
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", DeprecationWarning)
+                pid = os.fork()
+            if pid == 0:
+                # Exit normally, to call Py_Finalize().
+                sys.exit(0)
+            try:
+                support.wait_process(pid, exitcode=0,
+                                     timeout=support.SHORT_TIMEOUT)
+            finally:
+                leave.set()
+                _testcapi.join_temporary_c_thread()
+        """)
+        for use_view in "0", "1":
+            with self.subTest(use_view=use_view):
+                rc, out, err = assert_python_ok("-c", code, use_view)
+                self.assertEqual(out, b"")
+                self.assertEqual(err, b"")
+
     def test_gettrace(self):
         def noop_trace(frame, event, arg):
             # no operation

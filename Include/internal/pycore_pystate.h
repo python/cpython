@@ -387,6 +387,11 @@ extern int _PyInterpreterGuard_TryAcquire(PyInterpreterState *interp,
                                           PyInterpreterGuard *guard);
 extern void _PyInterpreterGuard_Release(PyInterpreterGuard *guard);
 
+#ifdef HAVE_FORK
+extern void _PyInterpreterGuard_AfterFork(PyInterpreterState *interp,
+                                          PyThreadState *dead_tstates);
+#endif
+
 #ifdef __cplusplus
 }
 #endif
