@@ -1075,6 +1075,23 @@ class GeneralModuleTests(unittest.TestCase):
         socket.SOL_SOCKET
         socket.SO_REUSEADDR
 
+    def testUnsignedConstants(self):
+        # gh-72402: unsigned 32-bit constants must not be negative
+        # if C long is 32-bit.
+        self.assertEqual(socket.INADDR_BROADCAST, 0xffffffff)
+        self.assertEqual(socket.INADDR_UNSPEC_GROUP, 0xe0000000)
+        self.assertEqual(socket.INADDR_ALLHOSTS_GROUP, 0xe0000001)
+        self.assertEqual(socket.INADDR_MAX_LOCAL_GROUP, 0xe00000ff)
+        self.assertEqual(socket.INADDR_NONE, 0xffffffff)
+        self.assertEqual(socket.htonl(socket.INADDR_UNSPEC_GROUP),
+                         socket.htonl(0xe0000000))
+        if hasattr(socket, 'CAN_EFF_FLAG'):
+            self.assertEqual(socket.CAN_EFF_FLAG, 0x80000000)
+        if hasattr(socket, 'VMADDR_CID_ANY'):
+            self.assertEqual(socket.VMADDR_CID_ANY, 0xffffffff)
+            self.assertEqual(socket.VMADDR_PORT_ANY, 0xffffffff)
+            self.assertEqual(socket.VM_SOCKETS_INVALID_VERSION, 0xffffffff)
+
     def testCrucialIpProtoConstants(self):
         socket.IPPROTO_TCP
         socket.IPPROTO_UDP

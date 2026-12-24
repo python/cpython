@@ -18814,7 +18814,10 @@ all_ins(PyObject *m)
     if (PyModule_AddIntMacro(m, MFD_HUGE_SHIFT)) return -1;
 #endif
 #ifdef MFD_HUGE_MASK
-    if (PyModule_AddIntMacro(m, MFD_HUGE_MASK)) return -1;
+    if (PyModule_Add(m, "MFD_HUGE_MASK",
+                     PyLong_FromUnsignedLong((unsigned int)MFD_HUGE_MASK)) < 0) {
+        return -1;
+    }
 #endif
 #ifdef MFD_HUGE_64KB
     if (PyModule_AddIntMacro(m, MFD_HUGE_64KB)) return -1;
@@ -18850,7 +18853,10 @@ all_ins(PyObject *m)
     if (PyModule_AddIntMacro(m, MFD_HUGE_2GB)) return -1;
 #endif
 #ifdef MFD_HUGE_16GB
-    if (PyModule_AddIntMacro(m, MFD_HUGE_16GB)) return -1;
+    if (PyModule_Add(m, "MFD_HUGE_16GB",
+                     PyLong_FromUnsignedLong((unsigned int)MFD_HUGE_16GB)) < 0) {
+        return -1;
+    }
 #endif
 #endif /* _Py_HAVE_MEMFD_CREATE */
 

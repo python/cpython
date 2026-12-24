@@ -1,0 +1,5 @@
+Fix unsigned 32-bit constants in the :mod:`socket`, :mod:`select`,
+:mod:`fcntl`, :mod:`os` and :mod:`stat` modules
+(for example, :data:`!socket.INADDR_NONE` and :data:`!select.EPOLLET`)
+being negative on platforms with 32-bit C ``long``, such as Windows and
+32-bit Linux.

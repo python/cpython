@@ -4160,6 +4160,13 @@ class MemfdCreateTests(unittest.TestCase):
         self.addCleanup(os.close, fd2)
         self.assertFalse(os.get_inheritable(fd2))
 
+    def test_memfd_constants(self):
+        # gh-72402: must not be negative.
+        for name in dir(os):
+            if name.startswith('MFD_'):
+                with self.subTest(name=name):
+                    self.assertGreaterEqual(getattr(os, name), 0)
+
 
 @unittest.skipUnless(hasattr(os, 'eventfd'), 'requires os.eventfd')
 @support.requires_linux_version(2, 6, 30)
