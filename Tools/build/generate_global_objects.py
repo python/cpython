@@ -172,7 +172,8 @@ NON_GENERATED_IMMORTAL_OBJECTS = [
 # helpers
 
 def iter_files():
-    for name in ('Modules', 'Objects', 'Parser', 'PC', 'Programs', 'Python'):
+    for name in ('Modules', 'Objects', 'Parser', 'Platforms/Windows',
+                 'Programs', 'Python'):
         root = os.path.join(ROOT, name)
         for dirname, _, files in os.walk(root):
             for name in files:

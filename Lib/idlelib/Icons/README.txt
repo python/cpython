@@ -8,7 +8,7 @@ in pyshell following "# set application icon".
 https://www.doxdesk.com/software/py/pyicons.html
 
 2006: 16, 32, and 48 bit .png versions were copied to CPython
-as Python application icons, maybe in PC/icons/py.ico.
+as Python application icons, maybe in Platforms/Windows/icons/py.ico.
 https://github.com/python/cpython/issues/43372
 
 2014: They were copied (perhaps a bit revised) to idlelib/Icons.
@@ -24,7 +24,7 @@ The idle.ico file used for Windows was created with ImageMagick:
 ** This needs redoing whenever files are changed.
 ?? Do Start, Desktop, and Taskbar use idlelib/Icons files?
 
-Issue added Windows Store PC/icons/idlex44.png and .../idlex150.png.
+Issue added Windows Store Platforms/Windows/icons/idlex44.png and .../idlex150.png.
 https://github.com/python/cpython/pull/22817
 ?? Should these be updated with major changes?
 

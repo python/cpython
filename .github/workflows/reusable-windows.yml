@@ -44,7 +44,7 @@ jobs:
       # msvc::musttail is not supported for debug builds, so we have to
       # switch to release.
       run: >-
-        .\\PCbuild\\build.bat
+        .\\Platforms\\Windows\\build.bat
         -e -v
         ${{ inputs.interpreter == 'switch-case' && '-d' || '--tail-call-interp -c Release' }}
         -p "${ARCH}"
@@ -54,7 +54,7 @@ jobs:
       run: .\\python.bat -m test.pythoninfo
     - name: Tests
       run: >-
-        .\\PCbuild\\rt.bat
+        .\\Platforms\\Windows\\rt.bat
         -p "${ARCH}"
         -q --fast-ci
         ${{ inputs.interpreter == 'switch-case' && '-d' || '' }}
