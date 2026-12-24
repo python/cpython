@@ -79,6 +79,9 @@ struct _tracemalloc_runtime_state {
     } allocators;
 
     PyMutex tables_lock;
+    /* tables_lock was acquired by the pthread_atfork() handler.
+       Protected by tables_lock. */
+    int atfork_locked;
     /* Size in bytes of currently traced memory.
        Protected by TABLES_LOCK(). */
     size_t traced_memory;

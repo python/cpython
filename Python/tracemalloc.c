@@ -782,6 +782,56 @@ tracemalloc_clear_traces_unlocked(void)
 }
 
 
+#if defined(HAVE_FORK) && defined(HAVE_PTHREAD_H)
+#define TRACEMALLOC_ATFORK
+
+/* Threads without an attached thread state can use the raw allocator, and so
+   hold the lock, at any time.  Acquire it before fork(): the child gets a
+   consistent copy of the tables and a lock which it can release.
+
+   This uses pthread_atfork() rather than PyOS_BeforeFork(), so that the lock
+   is acquired after, and released before, the locks of libraries which
+   register their handlers later.  Another thread can hold such a lock while
+   it uses the raw allocator. */
+static int atfork_registered = 0;
+#define atfork_locked _PyRuntime.tracemalloc.atfork_locked
+
+static void
+tracemalloc_atfork_prepare(void)
+{
+    if (tracemalloc_config.initialized != TRACEMALLOC_INITIALIZED) {
+        return;
+    }
+    // Do not trace allocations of this thread while it holds the lock: handlers
+    // registered before this one run with the lock held.
+    set_reentrant(1);
+    TABLES_LOCK();
+    atfork_locked = 1;
+}
+
+static void
+tracemalloc_atfork_parent(void)
+{
+    if (atfork_locked) {
+        atfork_locked = 0;
+        TABLES_UNLOCK();
+        set_reentrant(0);
+    }
+}
+
+static void
+tracemalloc_atfork_child(void)
+{
+    if (atfork_locked) {
+        atfork_locked = 0;
+        // Threads which were waiting for the lock do not exist in the child.
+        _PyMutex_at_fork_reinit(&tables_lock);
+        set_reentrant(0);
+    }
+}
+#endif
+
+
 PyStatus
 _PyTraceMalloc_Init(void)
 {
@@ -821,6 +871,18 @@ _PyTraceMalloc_Init(void)
     tracemalloc_empty_traceback->frames[0].filename = UNKNOWN_FILENAME;
     tracemalloc_empty_traceback->frames[0].lineno = 0;
     tracemalloc_empty_traceback->hash = traceback_hash(tracemalloc_empty_traceback);
+
+#ifdef TRACEMALLOC_ATFORK
+    // Handlers cannot be unregistered: do it once per process.
+    if (!atfork_registered) {
+        if (pthread_atfork(tracemalloc_atfork_prepare,
+                           tracemalloc_atfork_parent,
+                           tracemalloc_atfork_child) != 0) {
+            return _PyStatus_NO_MEMORY();
+        }
+        atfork_registered = 1;
+    }
+#endif
 
     tracemalloc_config.initialized = TRACEMALLOC_INITIALIZED;
     return _PyStatus_OK();

@@ -1,0 +1,2 @@
+:mod:`tracemalloc`: Fix a deadlock in the child process of :func:`os.fork` if
+another thread was allocating or releasing memory at the time of the fork.

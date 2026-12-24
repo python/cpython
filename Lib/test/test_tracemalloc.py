@@ -10,6 +10,7 @@ from test.support.script_helper import (assert_python_ok, assert_python_failure,
 from test import support
 from test.support import force_not_colorized, warnings_helper
 from test.support import os_helper
+from test.support import import_helper
 from test.support import threading_helper
 
 try:
@@ -1142,6 +1143,50 @@ class TestCAPI(unittest.TestCase):
             tracemalloc.start()
             obj = Tracked(domain, 1024 * 1024)
             support.late_deletion(obj)
+        """)
+        assert_python_ok("-c", code)
+
+
+@support.requires_fork()
+@unittest.skipIf(support.HAVE_ASAN_FORK_BUG,
+                 "libasan has a pthread_create() dead lock related to thread+fork")
+@threading_helper.requires_working_threading()
+class TestFork(unittest.TestCase):
+    def test_fork_while_other_thread_allocates(self):
+        # The child must not inherit the lock of the trace tables from a
+        # thread which uses the raw allocator without a thread state.
+        import_helper.import_module("_hashlib")
+        code = textwrap.dedent("""
+            import hashlib
+            import os
+            import threading
+            import tracemalloc
+            import warnings
+            from test import support
+
+            def work():
+                # OpenSSL allocates memory with the GIL released.
+                while not stop:
+                    hashlib.pbkdf2_hmac("sha256", b"password", b"salt", 10)
+
+            stop = False
+            warnings.simplefilter("ignore", DeprecationWarning)
+            tracemalloc.start()
+            threads = [threading.Thread(target=work) for _ in range(3)]
+            for thread in threads:
+                thread.start()
+            try:
+                for _ in range(20):
+                    pid = os.fork()
+                    if pid == 0:
+                        bytearray(100_000)
+                        os._exit(0)
+                    support.wait_process(pid, exitcode=0,
+                                         timeout=support.SHORT_TIMEOUT)
+            finally:
+                stop = True
+                for thread in threads:
+                    thread.join()
         """)
         assert_python_ok("-c", code)
 
