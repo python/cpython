@@ -309,7 +309,11 @@ make_inheritable(int *c_fds_to_keep, Py_ssize_t len, int errpipe_write)
 
 
 /* Get the maximum file descriptor that could be opened by this process.
- * This function is async signal safe for use between fork() and exec().
+ * This function is called between fork() and exec(), so it must be
+ * async signal safe.  Note that sysconf() was on the POSIX list of async
+ * signal safe functions in SUSv3, but is no longer listed in SUSv4.
+ * In practice, sysconf(_SC_OPEN_MAX) is a thin wrapper around getrlimit()
+ * on common platforms and does not allocate memory or take locks.
  */
 static long
 safe_get_max_fd(void)
@@ -328,6 +332,8 @@ safe_get_max_fd(void)
         return (long) rl.rlim_max;
 #endif
 #ifdef _SC_OPEN_MAX
+    /* Not guaranteed async signal safe by POSIX (see above), but likely
+     * safe in practice. */
     local_max_fd = sysconf(_SC_OPEN_MAX);
     if (local_max_fd == -1)
 #endif
