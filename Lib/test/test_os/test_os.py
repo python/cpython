@@ -2358,9 +2358,13 @@ class MakedirTests(unittest.TestCase):
         base = os_helper.TESTFN
         path = os.path.abspath(os.path.join(os_helper.TESTFN, 'dir'))
         os.mkdir(path, mode=0o700)
-        out = subprocess.check_output(["cacls.exe", path, "/s"], encoding="oem")
+        proc = subprocess.run(["cacls.exe", path, "/s"],
+                              capture_output=True, encoding="oem")
         os.rmdir(path)
-        out = out.strip().rsplit(" ", 1)[1]
+        if proc.returncode:
+            # For example FAT.
+            self.skipTest('requires a filesystem that supports ACLs')
+        out = proc.stdout.strip().rsplit(" ", 1)[1]
         self.assertEqual(
             out,
             '"D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;OW)"',
