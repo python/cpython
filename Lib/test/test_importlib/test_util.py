@@ -547,8 +547,10 @@ class PEP3147Tests:
             os.path.join(os.path.sep, 'tmp', 'trailing-slash') + os.path.sep,
         ]
         drive = ''
+        drive_dir = ()
         if os.name == 'nt':
             drive = 'C:'
+            drive_dir = ('C',)
             pycache_prefixes = [
                 f'{drive}{prefix}' for prefix in pycache_prefixes]
             pycache_prefixes += [r'\\?\C:\foo', r'\\localhost\c$\bar']
@@ -557,7 +559,7 @@ class PEP3147Tests:
                 path = drive + os.path.join(
                     os.path.sep, 'foo', 'bar', 'baz', 'qux.py')
                 expect = os.path.join(
-                    pycache_prefix, 'foo', 'bar', 'baz',
+                    pycache_prefix, *drive_dir, 'foo', 'bar', 'baz',
                     'qux.{}.pyc'.format(self.tag))
                 with util.temporary_pycache_prefix(pycache_prefix):
                     self.assertEqual(
@@ -572,9 +574,12 @@ class PEP3147Tests:
         # possible ambiguity.
         pycache_prefix = os.path.join(os.path.sep, 'tmp', 'bytecode')
         path = os.path.join('foo', 'bar', 'baz', 'qux.py')
-        root = os.path.splitdrive(os.getcwd())[0] + os.path.sep
+        drive = os.path.splitdrive(os.getcwd())[0]
+        root = drive + os.path.sep
+        drive_dir = (drive[0].upper(),) if drive else ()
         expect = os.path.join(
             pycache_prefix,
+            *drive_dir,
             os.path.relpath(os.getcwd(), root),
             'foo', 'bar', 'baz', f'qux.{self.tag}.pyc')
         with util.temporary_pycache_prefix(pycache_prefix):
@@ -588,11 +593,42 @@ class PEP3147Tests:
         # Regression test for gh-82916
         pycache_prefix = os.path.join(os.path.sep, 'tmp', 'bytecode')
         path = 'qux.py'
-        expect = os.path.join(os.path.sep, 'tmp', 'bytecode',
-                              f'qux.{self.tag}.pyc')
         with util.temporary_pycache_prefix(pycache_prefix):
             with os_helper.change_cwd('/'):
+                drive = os.path.splitdrive(os.getcwd())[0]
+                drive_dir = (drive[0].upper(),) if drive else ()
+                expect = os.path.join(os.path.sep, 'tmp', 'bytecode',
+                                      *drive_dir, f'qux.{self.tag}.pyc')
                 self.assertEqual(self.util.cache_from_source(path), expect)
+
+    @unittest.skipUnless(os.name == 'nt', 'requires Windows')
+    @unittest.skipIf(sys.implementation.cache_tag is None,
+                     'requires sys.implementation.cache_tag to not be None')
+    def test_pycache_prefix_drive_and_unc(self):
+        # gh-90998: Files on different drives or UNC shares should not
+        # collide in pycache_prefix.
+        pycache_prefix = r'C:\Bytecode'
+        pyc = f'm.{self.tag}.pyc'
+        tests = [
+            (r'C:\foo\m.py', r'C\foo', r'C:\foo\m.py'),
+            (r'D:\foo\m.py', r'D\foo', r'D:\foo\m.py'),
+            (r'd:\foo\m.py', r'D\foo', r'D:\foo\m.py'),
+            (r'C:\m.py', r'C', r'C:\m.py'),
+            (r'\\server\share\foo\m.py', r'UNC\server\share\foo',
+             r'\\server\share\foo\m.py'),
+            (r'\\?\C:\foo\m.py', r'C\foo', r'C:\foo\m.py'),
+            (r'\\?\UNC\server\share\foo\m.py', r'UNC\server\share\foo',
+             r'\\server\share\foo\m.py'),
+        ]
+        with util.temporary_pycache_prefix(pycache_prefix):
+            for source, cache_dir, source2 in tests:
+                with self.subTest(source=source):
+                    cache = self.util.cache_from_source(source,
+                                                        optimization='')
+                    self.assertEqual(cache, os.path.join(pycache_prefix,
+                                                         cache_dir, pyc))
+                    self.assertEqual(self.util.source_from_cache(cache),
+                                     source2)
 
     @unittest.skipIf(sys.implementation.cache_tag is None,
                      'requires sys.implementation.cache_tag to not be None')

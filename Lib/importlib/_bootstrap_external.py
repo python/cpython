@@ -239,6 +239,43 @@ BYTECODE_SUFFIXES = ['.pyc']
 # Deprecated.
 DEBUG_BYTECODE_SUFFIXES = OPTIMIZED_BYTECODE_SUFFIXES = BYTECODE_SUFFIXES
 
+if _MS_WINDOWS:
+    def _root_to_relative(path):
+        r"""Make an absolute path relative, for use in sys.pycache_prefix.
+
+        The drive or the UNC share is kept as the first components:
+        C:\a\b -> C\a\b, \\server\share\a\b -> UNC\server\share\a\b.
+        """
+        root, tail = _os._path_splitroot(path)
+        root = root.replace('/', '\\').rstrip('\\')
+        if root.startswith(('\\\\?\\', '\\\\.\\')):
+            # \\?\C:, \\?\UNC\server\share, etc.
+            root = root[4:]
+        elif root.startswith('\\\\'):
+            root = 'UNC' + root[1:]
+        if root[1:2] == ':':
+            root = root[:1].upper()
+        return _path_join(root, tail) if root else tail
+
+    def _relative_to_root(path):
+        """Reverse _root_to_relative()."""
+        rel = path.lstrip(path_separators)
+        first, _, rest = rel.replace('/', '\\').partition('\\')
+        if len(first) == 1 and first.isalpha():
+            return first + ':\\' + rest
+        if first.upper() == 'UNC':
+            return '\\\\' + rest
+        return path
+else:
+    def _root_to_relative(path):
+        """Make an absolute path relative, for use in sys.pycache_prefix."""
+        return path.lstrip(path_separators)
+
+    def _relative_to_root(path):
+        """Reverse _root_to_relative()."""
+        return path
+
+
 def cache_from_source(path, *, optimization=None):
     """Given the path to a .py file, return the path to its .pyc file.
 
@@ -277,25 +314,12 @@ def cache_from_source(path, *, optimization=None):
         # `foo/bar.py` on their system and they import both of them using the
         # same sys.pycache_prefix. Let's say sys.pycache_prefix is
         # `C:\Bytecode`; the idea here is that if we get `Foo\Bar`, we first
-        # make it absolute (`C:\Somewhere\Foo\Bar`), then make it root-relative
-        # (`Somewhere\Foo\Bar`), so we end up placing the bytecode file in an
-        # unambiguous `C:\Bytecode\Somewhere\Foo\Bar\`.
-        head = _path_abspath(head)
-
-        # Strip initial drive from a Windows path. We know we have an absolute
-        # path here, so the second part of the check rules out a POSIX path that
-        # happens to contain a colon at the second character.
-        # Slicing avoids issues with an empty (or short) `head`.
-        if head[1:2] == ':' and head[0:1] not in path_separators:
-            head = head[2:]
-
-        # Strip initial path separator from `head` to complete the conversion
-        # back to a root-relative path before joining.
-        return _path_join(
-            sys.pycache_prefix,
-            head.lstrip(path_separators),
-            filename,
-        )
+        # make it absolute (`C:\Somewhere\Foo\Bar`), then make it relative,
+        # keeping the drive (`C\Somewhere\Foo\Bar`), so we end up placing
+        # the bytecode file in an unambiguous
+        # `C:\Bytecode\C\Somewhere\Foo\Bar\`.
+        head = _path_split(_root_to_relative(_path_abspath(path)))[0]
+        return _path_join(sys.pycache_prefix, head, filename)
     return _path_join(head, _PYCACHE, filename)
 
 
@@ -316,7 +340,7 @@ def source_from_cache(path):
     if sys.pycache_prefix is not None:
         stripped_path = sys.pycache_prefix.rstrip(path_separators)
         if head.startswith(stripped_path + path_sep):
-            head = head[len(stripped_path):]
+            head = _relative_to_root(head[len(stripped_path):])
             found_in_pycache_prefix = True
     if not found_in_pycache_prefix:
         head, pycache = _path_split(head)

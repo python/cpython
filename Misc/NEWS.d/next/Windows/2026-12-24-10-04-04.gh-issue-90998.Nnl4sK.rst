@@ -1,0 +1,4 @@
+Files on different drives or UNC shares no longer share the same location
+for their cached bytecode in :data:`sys.pycache_prefix`.
+The drive letter or ``UNC`` followed by the server and share names is now
+kept as the first components of the path in the cache directory.
