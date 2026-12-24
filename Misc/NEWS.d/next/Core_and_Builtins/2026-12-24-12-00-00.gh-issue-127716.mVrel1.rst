@@ -1,0 +1,3 @@
+Fix crashes on the :term:`free-threaded build` when several threads release
+the same :class:`memoryview`, or create and release views of the same buffer.
+The buffer could be released twice, or while other views were still using it.
