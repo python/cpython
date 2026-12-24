@@ -1,0 +1,3 @@
+Fix :func:`copy.deepcopy` creating two copies of a bound method or other object
+when it is part of a reference cycle through its instance or constructor
+arguments, such as a self-referential named tuple.

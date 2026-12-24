@@ -697,6 +697,17 @@ class TestCopy(unittest.TestCase):
         self.assertIsNot(y, x)
         self.assertIs(y.foo, y)
 
+    def test_reconstruct_reflexive_args(self):
+        # The cycle goes through the constructor arguments (gh-164104).
+        from collections import namedtuple
+        Node = namedtuple('Node', 'children')
+        x = Node([])
+        x.children.append(x)
+        y = copy.deepcopy(x)
+        self.assertIsNot(y, x)
+        self.assertIsNot(y.children, x.children)
+        self.assertIs(y.children[0], y)
+
     # Additions for Python 2.3 and pickle protocol 2
 
     def test_reduce_4tuple(self):
@@ -968,6 +979,16 @@ class TestCopy(unittest.TestCase):
         self.assertEqual(g.m, g.b)
         self.assertIs(g.b.__self__, g)
         g.b()
+
+    def test_deepcopy_reflexive_bound_method(self):
+        class Foo:
+            def m(self):
+                pass
+        f = Foo()
+        f.b = f.m
+        g = copy.deepcopy(f.b)
+        self.assertIsNot(g.__self__, f)
+        self.assertIs(g.__self__.b, g)
 
     def test_deepcopy_memo_none_result(self):
         # Objects whose deepcopy result is None must still be memoized.
