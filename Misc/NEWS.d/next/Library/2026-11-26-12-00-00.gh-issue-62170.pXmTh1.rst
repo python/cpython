@@ -1,1 +1,1 @@
-Fix crashes in the :term:`free-threaded build` when a :mod:`pyexpat` parser is used concurrently from several threads.
+Fix crashes in the :term:`free-threaded build` when a :mod:`xml.parsers.expat` parser is used concurrently from several threads.
