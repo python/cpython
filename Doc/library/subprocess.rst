@@ -77,7 +77,7 @@ underlying :class:`Popen` interface can be used directly.
    were captured.
 
    If *encoding* or *errors* are specified, or *text* is true,
-   file objects for stdin, stdout and stderr are opened in text mode using the
+   file objects for stdin, stdout and stderr pipes are opened in text mode using the
    specified *encoding* and *errors* or the :class:`io.TextIOWrapper` default.
    The *universal_newlines* argument is equivalent  to *text* and is provided
    for backwards compatibility. By default, file objects are opened in binary mode.
@@ -317,6 +317,10 @@ default values. The arguments that are most commonly needed are:
    If text mode is not used, *stdin*, *stdout* and *stderr* will be opened as
    binary streams. No encoding or line ending conversion is performed.
 
+   These options only affect the streams created for :data:`PIPE`.
+   An existing file object or file descriptor is used by the child process
+   directly, without any conversion.
+
    .. versionchanged:: 3.6
       Added the *encoding* and *errors* parameters.
 
@@ -499,6 +503,11 @@ functions.
    becomes the display name for the executable in utilities such as
    :program:`ps`.  If ``shell=True``, on POSIX the *executable* argument
    specifies a replacement shell for the default :file:`/bin/sh`.
+   On Windows, it replaces the shell specified by :envvar:`COMSPEC`
+   and is run with the ``/c`` option,
+   so it must accept the same command line as :program:`cmd.exe`.
+   To run a command with a different shell, such as :program:`bash`,
+   pass ``[shell, '-c', command]`` with ``shell=False``.
 
    .. versionchanged:: 3.6
       *executable* parameter accepts a :term:`path-like object` on POSIX.
@@ -583,6 +592,8 @@ functions.
    :term:`path-like <path-like object>` object.  On POSIX, the function
    looks for *executable* (or for the first item in *args*) relative to *cwd*
    if the executable path is a relative path.
+   With ``shell=False``, the ``PWD`` environment variable is not updated;
+   if the program needs it, set it in *env*.
 
    .. versionchanged:: 3.6
       *cwd* parameter accepts a :term:`path-like object` on POSIX.
@@ -593,9 +604,11 @@ functions.
    .. versionchanged:: 3.8
       *cwd* parameter accepts a bytes object on Windows.
 
-   If *restore_signals* is true (the default) all signals that Python has set to
-   SIG_IGN are restored to SIG_DFL in the child process before the exec.
+   If *restore_signals* is true (the default) the signals that the Python
+   interpreter itself sets to SIG_IGN at startup are restored to SIG_DFL
+   in the child process before the exec.
    Currently this includes the SIGPIPE, SIGXFZ and SIGXFSZ signals.
+   Other signals that the program has set to SIG_IGN stay ignored in the child.
    (POSIX only)
 
    .. versionchanged:: 3.2
@@ -641,9 +654,13 @@ functions.
 
    .. note::
 
-      Specifying *user* will not drop existing supplementary group memberships!
-      The caller must also pass ``extra_groups=()`` to reduce the group membership
-      of the child process for security purposes.
+      Specifying *user* only changes the user ID of the child process.
+      It does not change its group IDs:
+      pass also *group* and *extra_groups* (for example, ``extra_groups=()``
+      to drop the supplementary groups of the parent).
+      Unlike :program:`su` or :program:`runuser`, it also does not change
+      the environment (for example, ``HOME`` or ``USER``);
+      pass *env* if the program needs it.
 
    .. availability:: POSIX
    .. versionadded:: 3.9
@@ -1053,6 +1070,7 @@ on Windows.
 
       :data:`SW_HIDE` is provided for this attribute. It is used when
       :class:`Popen` is called with ``shell=True``.
+      See :ref:`subprocess-hide-window`.
 
    .. attribute:: lpAttributeList
 
@@ -1196,6 +1214,7 @@ The :mod:`!subprocess` module exposes the following constants.
 
    A :class:`Popen` ``creationflags`` parameter to specify that a new process
    will not create a window.
+   See :ref:`subprocess-hide-window`.
 
    .. versionadded:: 3.7
 
@@ -1628,6 +1647,28 @@ runtime):
 
    :mod:`shlex`
       Module which provides function to parse and escape command lines.
+
+
+.. _subprocess-hide-window:
+
+Hiding the window of a child process on Windows
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+On Windows, a console program inherits the console of its parent process.
+If the parent has no console (for example, a GUI application
+or a script run by :program:`pythonw.exe`), a new console window is created
+for the child.
+To prevent this, pass the :data:`CREATE_NO_WINDOW` flag::
+
+   subprocess.run(args, creationflags=subprocess.CREATE_NO_WINDOW)
+
+To start a GUI program with a hidden window, pass :data:`SW_HIDE`
+in *startupinfo*.
+The program can ignore it::
+
+   si = subprocess.STARTUPINFO(dwFlags=subprocess.STARTF_USESHOWWINDOW,
+                               wShowWindow=subprocess.SW_HIDE)
+   subprocess.run(args, startupinfo=si)
 
 
 .. _disable_posix_spawn:

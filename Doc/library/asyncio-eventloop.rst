@@ -61,6 +61,9 @@ an event loop:
 
    .. versionchanged:: 3.14
       Raises a :exc:`RuntimeError` if there is no current event loop.
+      See :ref:`Replacing get_event_loop() <asyncio-replacing-get-event-loop>`
+      for how to update code which relied on the event loop being created
+      implicitly.
 
 .. function:: set_event_loop(loop)
 
@@ -69,6 +72,87 @@ an event loop:
 .. function:: new_event_loop()
 
    Create and return a new event loop object.
+
+
+.. _asyncio-replacing-get-event-loop:
+
+.. rubric:: Replacing get_event_loop()
+
+Since Python 3.14, :func:`get_event_loop` no longer implicitly creates
+an event loop.  There are a few patterns which relied on that, and most
+of them can be replaced with :func:`asyncio.run`.
+
+To run an async function, use :func:`asyncio.run`.
+
+Before::
+
+   async def main():
+       ...
+
+   loop = asyncio.get_event_loop()
+   try:
+       loop.run_until_complete(main())
+   finally:
+       loop.close()
+
+After::
+
+   async def main():
+       ...
+
+   asyncio.run(main())
+
+To start something, for example a server listening on a socket, and
+then run forever, use :func:`asyncio.run` and an :class:`asyncio.Event`.
+
+Before::
+
+   def start_server(loop): ...
+
+   loop = asyncio.get_event_loop()
+   try:
+       start_server(loop)
+       loop.run_forever()
+   finally:
+       loop.close()
+
+After::
+
+   def start_server(loop): ...
+
+   async def main():
+       start_server(asyncio.get_running_loop())
+       await asyncio.Event().wait()
+
+   asyncio.run(main())
+
+To run something in an event loop and then run some blocking code
+around it, use :class:`asyncio.Runner`.
+
+Before::
+
+   async def operation_one(): ...
+   def blocking_code(): ...
+   async def operation_two(): ...
+
+   loop = asyncio.get_event_loop()
+   try:
+       loop.run_until_complete(operation_one())
+       blocking_code()
+       loop.run_until_complete(operation_two())
+   finally:
+       loop.close()
+
+After::
+
+   async def operation_one(): ...
+   def blocking_code(): ...
+   async def operation_two(): ...
+
+   with asyncio.Runner() as runner:
+       runner.run(operation_one())
+       blocking_code()
+       runner.run(operation_two())
 
 
 .. rubric:: Contents
@@ -348,11 +432,6 @@ clocks to track time.
 
    Return the current time, as a :class:`float` value, according to
    the event loop's internal monotonic clock.
-
-.. note::
-   .. versionchanged:: 3.8
-      In Python 3.7 and earlier timeouts (relative *delay* or absolute *when*)
-      should not exceed one day.  This has been fixed in Python 3.8.
 
 .. seealso::
 
@@ -1073,8 +1152,17 @@ Watching file descriptors
    Stop monitoring the *fd* file descriptor for write availability. Returns
    ``True`` if *fd* was previously being monitored for writes.
 
+The callbacks may be invoked spuriously: *fd* was available when the event
+loop checked it, but may no longer be when the callback runs, for example
+because another callback already read the pending data.  Callbacks should
+use *fd* in non-blocking mode and handle :exc:`BlockingIOError`.
+
 See also :ref:`Platform Support <asyncio-platform-support>` section
 for some limitations of these methods.
+
+.. versionchanged:: next
+
+   Added support for these methods to :class:`ProactorEventLoop`.
 
 
 Working with socket objects directly
@@ -1519,13 +1607,23 @@ Allows customizing how exceptions are handled in the event loop.
    about context).
 
    If the handler is called on behalf of a :class:`~asyncio.Task` or
-   :class:`~asyncio.Handle`, it is run in the
+   :class:`~asyncio.Handle`, it is run in a copy of the
    :class:`contextvars.Context` of that task or callback handle.
 
    .. versionchanged:: 3.12
 
       The handler may be called in the :class:`~contextvars.Context`
       of the task or handle where the exception originated.
+
+   .. versionchanged:: next
+
+      The handler now runs in a copy of that context. Previously, reporting
+      an exception from inside the task's own context failed with
+      :exc:`RuntimeError` and the handler was not called; the failure was
+      logged as an unhandled error in the exception handler instead.
+      Because the handler runs in a copy, a
+      :meth:`~contextvars.ContextVar.set` made inside the handler is no
+      longer visible to the task afterwards.
 
 .. method:: loop.get_exception_handler()
 
@@ -1570,6 +1668,12 @@ Allows customizing how exceptions are handled in the event loop.
        This method should not be overloaded in subclassed
        event loops.  For custom exception handling, use
        the :meth:`set_exception_handler` method.
+
+   .. versionchanged:: next
+
+      When no custom exception handler is set, the default handler now runs
+      in a copy of the :class:`contextvars.Context` of the task or handle
+      where the exception originated, as a custom handler does.
 
 Enabling debug mode
 ^^^^^^^^^^^^^^^^^^^

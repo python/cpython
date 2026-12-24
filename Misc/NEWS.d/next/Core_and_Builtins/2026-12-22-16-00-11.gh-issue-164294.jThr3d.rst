@@ -1,0 +1,2 @@
+Fix a crash or incorrect generated code when a memory allocation failure
+occurred while the compiler was optimizing jumps.

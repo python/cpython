@@ -7,7 +7,7 @@
 
    There is also (independent) API version information in modsupport.h.
 
-   This header should self-contained; PC/python_ver_rc.h includes it
+   This header should self-contained; Platforms/Windows/python_ver_rc.h includes it
    without the rest of Python.h.
 */
 

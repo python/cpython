@@ -1238,11 +1238,17 @@ class Popen:
                 if self.text_mode:
                     self.stdout = io.TextIOWrapper(self.stdout,
                             encoding=encoding, errors=errors)
+                    if bufsize == 0:
+                        # Do not read ahead, so that the stream stays
+                        # in sync with the file descriptor (gh-85394).
+                        self.stdout._CHUNK_SIZE = 1
             if errread != -1:
                 self.stderr = io.open(errread, 'rb', bufsize)
                 if self.text_mode:
                     self.stderr = io.TextIOWrapper(self.stderr,
                             encoding=encoding, errors=errors)
+                    if bufsize == 0:
+                        self.stderr._CHUNK_SIZE = 1
 
             self._execute_child(args, executable, preexec_fn, close_fds,
                                 pass_fds, cwd, env,
@@ -1452,6 +1458,8 @@ class Popen:
                 self.wait(timeout=_deadline_remaining(endtime))
             except TimeoutExpired as exc:
                 exc.timeout = timeout
+                exc.stdout = stdout
+                exc.stderr = stderr
                 raise
 
         return (stdout, stderr)
@@ -1616,7 +1624,7 @@ class Popen:
                 else:
                     # Assuming file-like object
                     errwrite = msvcrt.get_osfhandle(stderr.fileno())
-                if errwrite is not None:
+                if stderr != STDOUT and errwrite is not None:
                     errwrite = self._make_inheritable(errwrite)
 
             return (p2cread, p2cwrite,
@@ -1625,11 +1633,16 @@ class Popen:
 
 
         def _make_inheritable(self, handle):
-            """Return a duplicate of handle, which is inheritable"""
+            """Return a duplicate of handle, which is inheritable.
+
+            If handle is a Handle, it is closed.
+            """
             h = _winapi.DuplicateHandle(
                 _winapi.GetCurrentProcess(), handle,
                 _winapi.GetCurrentProcess(), 0, 1,
                 _winapi.DUPLICATE_SAME_ACCESS)
+            if isinstance(handle, Handle):
+                handle.Close()
             return Handle(h)
 
 
@@ -2534,6 +2547,8 @@ class Popen:
                 self.wait(timeout=_deadline_remaining(endtime))
             except TimeoutExpired as exc:
                 exc.timeout = orig_timeout
+                exc.stdout = b''.join(stdout) if stdout else None
+                exc.stderr = b''.join(stderr) if stderr else None
                 raise
 
             # All data exchanged.  Translate lists into strings.

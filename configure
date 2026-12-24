@@ -10410,12 +10410,24 @@ fi
      ;;
 esac
 
-if test "$ac_sys_system" = "Linux" -a "$cross_compiling" = no; then
+if test "$ac_sys_system" = "Linux"; then
     { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for thread stack size" >&5
 printf %s "checking for thread stack size... " >&6; }
 if test ${ac_cv_thread_stack_size+y}
 then :
   printf %s "(cached) " >&6
+else case e in #(
+  e)
+    if test "$cross_compiling" = yes
+then :
+
+      case $PLATFORM_TRIPLET in #(
+  *-linux-musl*) :
+    ac_cv_thread_stack_size=1048576 ;; #(
+  *) :
+    ac_cv_thread_stack_size=unknown ;;
+esac
+
 else case e in #(
   e)
     cat > conftest.c <<EOF
@@ -10444,8 +10456,8 @@ int main()
 EOF
 
     ac_cv_thread_stack_size=unknown
-    if $CC -pthread $CFLAGS conftest.c -o conftest &>/dev/null; then
-        ./conftest &>/dev/null
+    if $CC -pthread $CFLAGS conftest.c -o conftest >/dev/null 2>&1; then
+        ./conftest >/dev/null 2>&1
         exitcode=$?
         if test $exitcode -eq 1; then
             ac_cv_thread_stack_size=1048576
@@ -10455,6 +10467,8 @@ EOF
     fi
     rm -f conftest.c conftest
      ;;
+esac
+fi ;;
 esac
 fi
 { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $ac_cv_thread_stack_size" >&5
@@ -22180,7 +22194,12 @@ else case e in #(
      ulimit -S -s 1024 2>/dev/null
      if test "$cross_compiling" = yes
 then :
-  ac_cv_unreliable_pthread_getattr_np=no
+  case $PLATFORM_TRIPLET in #(
+  *-linux-musl*) :
+    ac_cv_unreliable_pthread_getattr_np=yes ;; #(
+  *) :
+    ac_cv_unreliable_pthread_getattr_np=no ;;
+esac
 else case e in #(
   e) cat confdefs.h - <<_ACEOF >conftest.$ac_ext
 /* end confdefs.h.  */

@@ -1005,6 +1005,29 @@ class ElementTreeTest(unittest.TestCase):
             '<elem xmlns="default" />'
         )
 
+    def test_tostring_registered_empty_prefix_attributes(self):
+        # gh-118416: the empty prefix cannot be used for attribute names
+        nsmap = ET.register_namespace._namespace_map
+        self.addCleanup(nsmap.pop, 'default', None)
+        ET.register_namespace('', 'default')
+        elem = ET.Element('{default}elem', {'id': 'plain', '{default}id': 'ns'})
+        xml = ET.tostring(elem, encoding='unicode')
+        self.assertEqual(
+            xml,
+            '<elem xmlns="default" xmlns:ns1="default" id="plain" ns1:id="ns" />'
+        )
+        self.assertEqual(ET.XML(xml).attrib, elem.attrib)
+        # the same name for the tag and the attribute
+        elem = ET.Element('{default}id', {'{default}id': 'ns'})
+        self.assertEqual(
+            ET.tostring(elem, encoding='unicode'),
+            '<id xmlns="default" xmlns:ns1="default" ns1:id="ns" />'
+        )
+        for method in 'xml', 'html':
+            elem = ET.Element('{default}elem', {'{default}id': 'ns'})
+            xml = ET.tostring(elem, encoding='unicode', method=method)
+            self.assertIn(' ns1:id="ns"', xml)
+
     def test_tostring_no_xml_declaration(self):
         elem = ET.XML('<body><tag/></body>')
         self.assertEqual(
@@ -1099,8 +1122,10 @@ class ElementTreeTest(unittest.TestCase):
         self.assertEqual(serialize(elem, namespaces={'': house},
                                    default_namespace=house),
                          '<iq xmlns="http://localhost/house" />')
-        with self.assertRaisesRegex(ValueError, 'conflicting default'):
+        with self.assertRaises(ValueError) as cm:
             serialize(elem, namespaces={'': house}, default_namespace=geo)
+        self.assertEqual(str(cm.exception),
+                         f'conflicting default namespace: {geo!r} and {house!r}')
         # only the namespaces used in the tree are declared
         self.assertEqual(serialize(elem, namespaces={'house': house, 'geo': geo}),
                          '<house:iq xmlns:house="http://localhost/house" />')

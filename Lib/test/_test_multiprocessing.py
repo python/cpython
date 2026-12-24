@@ -2732,6 +2732,31 @@ class _TestContainers(BaseTestCase):
         a.append('hello')
         self.assertEqual(f[0][:], [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 'hello'])
 
+    def test_list_inplace_operators(self):
+        for value in [6, 7], (6, 7), iter([6, 7]), self.list([6, 7]):
+            with self.subTest(value=value):
+                o = self.list([5])
+                o2 = o
+                o2 += value
+                self.assertIs(o2, o)
+                self.assertEqual(o[:], [5, 6, 7])
+        o = self.list([5])
+        with self.assertRaises(TypeError):
+            o += 1
+        self.assertEqual(o[:], [5])
+
+        for value in 2, True, 0:
+            with self.subTest(value=value):
+                o = self.list([5, 6])
+                o2 = o
+                o2 *= value
+                self.assertIs(o2, o)
+                self.assertEqual(o[:], [5, 6] * value)
+        o = self.list([5])
+        with self.assertRaises(TypeError):
+            o *= 'x'
+        self.assertEqual(o[:], [5])
+
     def test_list_isinstance(self):
         a = self.list()
         self.assertIsInstance(a, collections.abc.MutableSequence)
@@ -2788,6 +2813,20 @@ class _TestContainers(BaseTestCase):
         self.assertEqual(sorted(d.keys()), indices)
         self.assertEqual(sorted(d.values()), [chr(i) for i in indices])
         self.assertEqual(sorted(d.items()), [(i, chr(i)) for i in indices])
+
+    def test_dict_inplace_operators(self):
+        for value in ({'b': 2, 'c': 3}, [('b', 2), ('c', 3)],
+                      self.dict(b=2, c=3)):
+            with self.subTest(value=value):
+                o = self.dict(a=1, b=1)
+                o2 = o
+                o2 |= value
+                self.assertIs(o2, o)
+                self.assertEqual(o.copy(), {'a': 1, 'b': 2, 'c': 3})
+        o = self.dict(a=1)
+        with self.assertRaises(TypeError):
+            o |= 1
+        self.assertEqual(o.copy(), {'a': 1})
 
     def test_dict_isinstance(self):
         a = self.dict()
@@ -2860,6 +2899,22 @@ class _TestContainers(BaseTestCase):
         outer = self.list([[88, 99], l])
         self.assertIsInstance(outer[0], list)  # Not a ListProxy
         self.assertEqual(outer[-1][-1]['feed'], 3)
+
+    def test_set_inplace_operators(self):
+        # gh-164010: In-place operators raise TypeError instead of
+        # silently doing nothing for unsupported operands.
+        for iop in operator.ior, operator.iand, operator.isub, operator.ixor:
+            for value in ['b', 'c'], self.manager.set({'b', 'c'}):
+                with self.subTest(op=iop.__name__, value=value):
+                    o = self.manager.set({'a', 'b'})
+                    with self.assertRaises(TypeError):
+                        iop(o, value)
+                    self.assertEqual(set(o), {'a', 'b'})
+            for value in {'b', 'c'}, frozenset({'b', 'c'}):
+                with self.subTest(op=iop.__name__, value=value):
+                    o = self.manager.set({'a', 'b'})
+                    self.assertIs(iop(o, value), o)
+                    self.assertEqual(set(o), iop({'a', 'b'}, {'b', 'c'}))
 
     def test_nested_queue(self):
         a = self.list() # Test queue inside list
@@ -3753,12 +3808,26 @@ class IteratorProxy(BaseProxy):
     def __next__(self):
         return self._callmethod('__next__')
 
+class StrictList(list):
+    def __imul__(self, value):
+        if not isinstance(value, int):
+            return NotImplemented
+        return super().__imul__(value)
+
+class StrictDict(dict):
+    def __ior__(self, value):
+        if not isinstance(value, dict):
+            return NotImplemented
+        return super().__ior__(value)
+
 class MyManager(BaseManager):
     pass
 
 MyManager.register('Foo', callable=FooBar)
 MyManager.register('Bar', callable=FooBar, exposed=('f', '_h'))
 MyManager.register('baz', callable=baz, proxytype=IteratorProxy)
+MyManager.register('StrictList', StrictList, multiprocessing.managers.ListProxy)
+MyManager.register('StrictDict', StrictDict, multiprocessing.managers.DictProxy)
 
 
 class _TestMyManager(BaseTestCase):
@@ -3820,6 +3889,26 @@ class _TestMyManager(BaseTestCase):
                     manager.shutdown()
                 with self.assertRaises(multiprocessing.ProcessError):
                     manager.get_server()
+
+    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
+    @support.skip_if_sanitizer('TSan: leaks threads', thread=True)
+    def test_inplace_operators_not_implemented(self):
+        # gh-164010: In-place operators raise TypeError if the method of
+        # the referent returns NotImplemented.
+        with MyManager(shutdown_timeout=SHUTDOWN_TIMEOUT) as manager:
+            o = manager.StrictList([1])
+            with self.assertRaises(TypeError):
+                o *= 'x'
+            self.assertEqual(o[:], [1])
+            o *= 2
+            self.assertEqual(o[:], [1, 1])
+
+            o = manager.StrictDict(a=1)
+            with self.assertRaises(TypeError):
+                o |= [('b', 2)]
+            self.assertEqual(o.copy(), {'a': 1})
+            o |= {'b': 2}
+            self.assertEqual(o.copy(), {'a': 1, 'b': 2})
 
     def common(self, manager):
         foo = manager.Foo()

@@ -46,8 +46,7 @@ Lib/venv/scripts/posix/* text eol=lf
 *.ps1               dos
 *.sln               dos
 *.vcxproj*          dos
-PC/readme.txt       dos
-PCbuild/readme.txt  dos
+Platforms/Windows/readme.txt dos
 
 # Language aware diff headers
 # https://tekin.co.uk/2020/10/better-git-diff-output-for-ruby-python-elixir-and-more
@@ -100,10 +99,10 @@ Lib/token.py                                        generated
 Misc/sbom.spdx.json                                 generated
 Modules/_testinternalcapi/test_cases.c.h            generated
 Modules/_testinternalcapi/test_targets.h            generated
-PC/python3dll.c                                     generated
 Parser/parser.c                                     generated
 Parser/parser_invalid.c                             generated
 Parser/token.c                                      generated
+Platforms/Windows/python3dll.c                      generated
 Programs/test_frozenmain.h                          generated
 Python/Python-ast.c                                 generated
 Python/executor_cases.c.h                           generated

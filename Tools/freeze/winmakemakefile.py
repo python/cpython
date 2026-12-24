@@ -108,7 +108,7 @@ def realwork(vars, moddefns, target):
             objects.append(base + ".obj")
             print(r'$(temp_dir)\%s.obj: "%s"' % (base, file))
             print("\t@$(CC) -c -nologo /Fo$* $(cdl) $(c_debug) /D BUILD_FREEZE", end=' ')
-            print('"-I$(pythonhome)/Include"  "-I$(pythonhome)/PC" \\')
+            print('"-I$(pythonhome)/Include"  "-I$(pythonhome)/Platforms/Windows" \\')
             print("\t\t$(cflags) $(cdebug) $(cinclude) \\")
             extra = moddefn.GetCompilerOptions()
             if extra:

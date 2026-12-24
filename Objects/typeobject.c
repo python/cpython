@@ -7955,6 +7955,16 @@ _PyType_GetSlotNames(PyTypeObject *cls)
         return slotnames;
     }
 
+    /* The slot names cannot be cached in an immutable type: don't call
+       copyreg._slotnames() each time if no class in the MRO has slots. */
+    if (cls->tp_flags & Py_TPFLAGS_IMMUTABLETYPE) {
+        PyObject *slots = _PyType_LookupRef(cls, &_Py_ID(__slots__));
+        if (slots == NULL) {
+            Py_RETURN_NONE;
+        }
+        Py_DECREF(slots);
+    }
+
     /* The class does not have the slot names cached yet. */
     copyreg = import_copyreg();
     if (copyreg == NULL)
