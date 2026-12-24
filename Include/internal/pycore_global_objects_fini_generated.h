@@ -49,6 +49,9 @@ _PyStaticObjects_CheckAll(PyInterpreterState *interp) {
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_STR(unknown_function), "<unknown function>", 18);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_STR(unreadable_frame), "<unreadable frame>", 18);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_STR(utf_8), "utf-8", 5);
+    _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(AGA_CLOSED), "AGA_CLOSED", 10);
+    _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(AGA_CREATED), "AGA_CREATED", 11);
+    _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(AGA_RUNNING), "AGA_RUNNING", 11);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(AGEN_CLOSED), "AGEN_CLOSED", 11);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(AGEN_CREATED), "AGEN_CREATED", 12);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(AGEN_RUNNING), "AGEN_RUNNING", 12);
