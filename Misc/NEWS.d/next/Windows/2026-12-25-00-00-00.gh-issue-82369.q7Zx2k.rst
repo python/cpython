@@ -1,0 +1,3 @@
+Fix sharing handles between processes with :mod:`multiprocessing` on
+Windows: the duplicated handle now keeps the access rights of the original
+handle instead of being created with only write-data access.
