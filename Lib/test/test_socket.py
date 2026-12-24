@@ -6520,8 +6520,8 @@ class TestUnixDomain(unittest.TestCase):
         # gh-52619: Some systems allow binding to a sun_path of the maximal
         # size without the terminating NUL; do not read past its end.
         ctypes = import_helper.import_module('ctypes')
-        if sys.platform.startswith(('freebsd', 'netbsd', 'openbsd',
-                                    'dragonfly', 'darwin', 'aix')):
+        if is_apple or sys.platform.startswith(('freebsd', 'netbsd', 'openbsd',
+                                                'dragonfly', 'aix')):
             # struct sockaddr_un starts with sun_len and sun_family.
             sun_path_size = 1023 if sys.platform.startswith('aix') else 104
             def pack(path):
