@@ -397,6 +397,43 @@ class ReferencesTestCase(TestBase):
         p @= 5
         self.assertEqual(p, 561)
 
+    def test_proxy_inplace_returns_self(self):
+        # gh-63270: an in-place operator returning the referent
+        # keeps the proxy.
+        class C:
+            def __init__(self):
+                self.ops = []
+            def _iop(name):
+                def iop(self, *args):
+                    self.ops.append(name)
+                    return self
+                return iop
+            __iadd__ = _iop('iadd')
+            __isub__ = _iop('isub')
+            __imul__ = _iop('imul')
+            __imatmul__ = _iop('imatmul')
+            __itruediv__ = _iop('itruediv')
+            __ifloordiv__ = _iop('ifloordiv')
+            __imod__ = _iop('imod')
+            __ipow__ = _iop('ipow')
+            __ilshift__ = _iop('ilshift')
+            __irshift__ = _iop('irshift')
+            __iand__ = _iop('iand')
+            __ixor__ = _iop('ixor')
+            __ior__ = _iop('ior')
+        o = C()
+        p = q = weakref.proxy(o)
+        p += 1; p -= 1; p *= 1; p @= 1; p /= 1; p //= 1; p %= 1
+        p **= 1; p <<= 1; p >>= 1; p &= 1; p ^= 1; p |= 1
+        self.assertIs(p, q)
+        self.assertEqual(len(o.ops), 13)
+
+        # A new object is returned as is.
+        p = weakref.proxy(o)
+        C.__iadd__ = lambda self, other: 42
+        p += 1
+        self.assertEqual(p, 42)
+
     # The PyWeakref_* C API is documented as allowing either NULL or
     # None as the value for the callback, where either means "no
     # callback".  The "no callback" ref and proxy objects are supposed
