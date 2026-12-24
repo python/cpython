@@ -16,6 +16,7 @@
 #include "pycore_global_strings.h" // _Py_ID()
 #include "pycore_pyerrors.h"      // _PyErr_FormatNote
 #include "pycore_runtime.h"       // _PyRuntime
+#include "pycore_scratch.h"       // _Py_SCRATCH_DECLARE()
 #include "pycore_tuple.h"         // _PyTuple_FromPair
 #include "pycore_unicodeobject.h" // _PyUnicode_CheckConsistency()
 
@@ -1099,14 +1100,9 @@ _match_number_unicode(PyScannerObject *s, PyObject *pystr, Py_ssize_t start, Py_
 
         /* Straight conversion to ASCII, to avoid costly conversion of
            decimal unicode digits (which cannot appear here) */
-        char stackbuf[64];
-        char *buf = stackbuf;
-        if (n >= (Py_ssize_t)sizeof(stackbuf)) {
-            buf = PyMem_Malloc(n + 1);
-            if (buf == NULL) {
-                PyErr_NoMemory();
-                return NULL;
-            }
+        _Py_SCRATCH_DECLARE(char, buf, 64);
+        if (_Py_SCRATCH_ALLOC(buf, n + 1) == NULL) {
+            return NULL;
         }
         for (i = 0; i < n; i++) {
             buf[i] = (char) PyUnicode_READ(kind, str, i + start);
@@ -1119,9 +1115,7 @@ _match_number_unicode(PyScannerObject *s, PyObject *pystr, Py_ssize_t start, Py_
         else {
             rval = PyLong_FromString(buf, NULL, 10);
         }
-        if (buf != stackbuf) {
-            PyMem_Free(buf);
-        }
+        _Py_SCRATCH_FREE(buf);
     }
     *next_idx_ptr = idx;
     return rval;
