@@ -368,6 +368,33 @@ class Test_IncrementalDecoder(unittest.TestCase):
                 decoder.setstate((b'', 0xff))
                 self.assertEqual(decoder.decode(b'!', final=True), '\ufffd')
 
+    def test_initial_state_is_zero(self):
+        # gh-70050: the initial state must be (b'', 0), so that
+        # TextIOWrapper.seek() can restore it.
+        for name in ('iso-2022-jp', 'iso-2022-jp-2', 'iso-2022-kr', 'hz',
+                     'euc_jp'):
+            with self.subTest(codec=name):
+                decoder = codecs.getincrementaldecoder(name)()
+                self.assertEqual(decoder.getstate(), (b'', 0))
+                decoder.decode('z\u3042'.encode(name))
+                decoder.reset()
+                self.assertEqual(decoder.getstate(), (b'', 0))
+                decoder.setstate((b'', 0))
+                self.assertEqual(decoder.decode(b'abc'), 'abc')
+
+    def test_textiowrapper_seek(self):
+        # gh-70050
+        for name in ('iso-2022-jp', 'iso-2022-jp-2'):
+            with self.subTest(codec=name):
+                text = 'Panter \u6b63\u5b5d'
+                f = io.TextIOWrapper(io.BytesIO(text.encode(name)), name)
+                f.seek(1)
+                self.assertEqual(f.read(7), text[1:8])
+                pos = f.tell()
+                self.assertEqual(f.read(), text[8:])
+                f.seek(pos)
+                self.assertEqual(f.read(), text[8:])
+
 class Test_StreamReader(unittest.TestCase):
     def test_bug1728403(self):
         try:

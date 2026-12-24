@@ -952,6 +952,24 @@ _multibytecodec_MultibyteIncrementalEncoder_encode_impl(MultibyteIncrementalEnco
     return encoder_encode_stateful(STATEFUL_ECTX(self), input, final);
 }
 
+/* The decoder state exposed by getstate() and accepted by setstate() is
+   XORed with the initial state, so that the initial state is represented
+   by 0, as required by the incremental decoder protocol (TextIOWrapper
+   relies on it). */
+static void
+xor_initial_decoder_state(unsigned char *statebytes,
+                          const MultibyteCodec *codec)
+{
+    MultibyteCodec_State init;
+    memset(&init, 0, sizeof(init));
+    if (codec->decinit != NULL) {
+        (void)codec->decinit(&init, codec);
+    }
+    for (size_t i = 0; i < sizeof(init.c); i++) {
+        statebytes[i] ^= init.c[i];
+    }
+}
+
 /*[clinic input]
 _multibytecodec.MultibyteIncrementalEncoder.getstate
 [clinic start generated code]*/
@@ -1271,8 +1289,11 @@ _multibytecodec_MultibyteIncrementalDecoder_getstate_impl(MultibyteIncrementalDe
         return NULL;
     }
 
-    statelong = (PyObject *)_PyLong_FromByteArray(self->state.c,
-                                                  sizeof(self->state.c),
+    unsigned char statebytes[sizeof(self->state.c)];
+    memcpy(statebytes, self->state.c, sizeof(statebytes));
+    xor_initial_decoder_state(statebytes, self->codec);
+    statelong = (PyObject *)_PyLong_FromByteArray(statebytes,
+                                                  sizeof(statebytes),
                                                   1 /* little-endian */ ,
                                                   0 /* unsigned */ );
     if (statelong == NULL) {
@@ -1336,6 +1357,7 @@ _multibytecodec_MultibyteIncrementalDecoder_setstate_impl(MultibyteIncrementalDe
     self->pendingsize = buffersize;
     memcpy(self->pending, bufferstr, self->pendingsize);
     memcpy(self->state.c, statebytes, sizeof(statebytes));
+    xor_initial_decoder_state(self->state.c, self->codec);
 
     Py_RETURN_NONE;
 }
