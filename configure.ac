@@ -8077,6 +8077,7 @@ SRCDIRS="\
   Parser/lexer \
   Programs \
   Python \
+  Python/cpu \
   Python/frozen_modules"
 AC_MSG_CHECKING([for build directories])
 for dir in $SRCDIRS; do

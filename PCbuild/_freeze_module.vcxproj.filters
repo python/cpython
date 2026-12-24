@@ -115,6 +115,9 @@
     <ClCompile Include="..\Python\context.c">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\Python\cpu\cpu.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\Python\critical_section.c">
       <Filter>Source Files</Filter>
     </ClCompile>

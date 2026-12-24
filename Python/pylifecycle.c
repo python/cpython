@@ -6,6 +6,7 @@
 #include "pycore_ceval.h"         // _PyEval_FiniGIL()
 #include "pycore_codecs.h"        // _PyCodec_Lookup()
 #include "pycore_context.h"       // _PyContext_Init()
+#include "pycore_cpu.h"           // _Py_cpu_init()
 #include "pycore_dict.h"          // _PyDict_Fini()
 #include "pycore_exceptions.h"    // _PyExc_InitTypes()
 #include "pycore_fileutils.h"     // _Py_ResetForceASCII()
@@ -140,6 +141,8 @@ _PyRuntime_Initialize(void)
         return _PyStatus_OK();
     }
     runtime_initialized = 1;
+
+    _Py_cpu_init();
 
     return _PyRuntimeState_Init(&_PyRuntime);
 }

@@ -17,6 +17,7 @@ filename	funcname	name	reason
 # (set during first init)
 Python/bootstrap_hash.c	py_getrandom	getrandom_works	-
 Python/bootstrap_hash.c	py_getentropy	getentropy_works	-
+Python/cpu/cpu.c	-	_Py_cpu	-
 Python/fileutils.c	-	_Py_open_cloexec_works	-
 Python/fileutils.c	set_inheritable	ioctl_works	-
 # (set lazily, atomically, *after* first init)
