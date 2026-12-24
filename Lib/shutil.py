@@ -285,6 +285,27 @@ def _stat(fn):
 def _islink(fn):
     return fn.is_symlink() if isinstance(fn, os.DirEntry) else os.path.islink(fn)
 
+_SPECIAL_FILE_TYPES = {
+    stat.S_IFIFO: "named pipe",
+    stat.S_IFSOCK: "socket",
+    stat.S_IFBLK: "block device",
+    stat.S_IFCHR: "character device",
+}
+
+def _check_special_file(fn, st):
+    """Reject unsupported files and return the stat result if available."""
+    if st is None:
+        try:
+            st = os.stat(fn)
+        except OSError:
+            return None
+    kind = _SPECIAL_FILE_TYPES.get(stat.S_IFMT(st.st_mode))
+    if kind is not None:
+        if isinstance(fn, os.DirEntry):
+            fn = fn.path
+        raise SpecialFileError("`%s` is a %s" % (fn, kind))
+    return st
+
 def copyfile(src, dst, *, follow_symlinks=True):
     """Copy data from src to dst in the most efficient way possible.
 
@@ -295,47 +316,25 @@ def copyfile(src, dst, *, follow_symlinks=True):
     sys.audit("shutil.copyfile", src, dst)
 
     src_stat = dst_stat = None
-    if isinstance(src, os.DirEntry) or isinstance(dst, os.DirEntry):
-        # Keep using the DirEntry cache for copytree().
-        same_file = _samefile(src, dst)
+    try:
+        # Reuse the source entry for copytree(). On Windows its stat
+        # result lacks the file ID needed by samestat().
+        src_stat = os.stat(src) if _WINDOWS else _stat(src)
+        dst_stat = os.stat(dst)
+    except OSError:
+        # Retry failed lookups when checking for special files.
+        pass
     else:
-        try:
-            src_stat = os.stat(src)
-            dst_stat = os.stat(dst)
-        except OSError:
-            # Retry failed lookups below when checking for special files.
-            same_file = False
-        else:
-            same_file = os.path.samestat(src_stat, dst_stat)
-    if same_file:
-        raise SameFileError("{!r} and {!r} are the same file".format(src, dst))
+        if os.path.samestat(src_stat, dst_stat):
+            raise SameFileError("{!r} and {!r} are the same file".format(src, dst))
 
     copy_symlink = not follow_symlinks and _islink(src)
     file_size = 0
-    for i, (fn, st) in enumerate(((src, src_stat), (dst, dst_stat))):
-        if copy_symlink and i == 0:
-            continue
-        try:
-            if st is None:
-                st = _stat(fn)
-        except OSError:
-            # File most likely does not exist
-            pass
-        else:
-            if stat.S_ISFIFO(st.st_mode):
-                fn = fn.path if isinstance(fn, os.DirEntry) else fn
-                raise SpecialFileError("`%s` is a named pipe" % fn)
-            elif stat.S_ISSOCK(st.st_mode):
-                fn = fn.path if isinstance(fn, os.DirEntry) else fn
-                raise SpecialFileError("`%s` is a socket" % fn)
-            elif stat.S_ISBLK(st.st_mode):
-                fn = fn.path if isinstance(fn, os.DirEntry) else fn
-                raise SpecialFileError("`%s` is a block device" % fn)
-            elif stat.S_ISCHR(st.st_mode):
-                fn = fn.path if isinstance(fn, os.DirEntry) else fn
-                raise SpecialFileError("`%s` is a character device" % fn)
-            if _WINDOWS and i == 0:
-                file_size = st.st_size
+    if not copy_symlink:
+        src_stat = _check_special_file(src, src_stat)
+        if _WINDOWS and src_stat is not None:
+            file_size = src_stat.st_size
+    _check_special_file(dst, dst_stat)
 
     if copy_symlink:
         os.symlink(os.readlink(src), dst)
