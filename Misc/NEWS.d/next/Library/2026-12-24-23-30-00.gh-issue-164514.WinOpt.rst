@@ -1,0 +1,5 @@
+:data:`!socket.TCP_QUICKACK` and :data:`!socket.SO_BTH_MTU`,
+:data:`!socket.SO_BTH_MTU_MAX` and :data:`!socket.SO_BTH_MTU_MIN` are no
+longer negative on Windows. :meth:`socket.socket.setsockopt` and
+:meth:`socket.socket.getsockopt` now accept option names in the range of C
+``unsigned int``.
