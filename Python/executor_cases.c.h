@@ -7103,15 +7103,15 @@
             PyObject *str = PyStackRef_AsPyObjectBorrow(str_st);
             assert(PyLong_CheckExact(sub));
             assert(PyUnicode_CheckExact(str));
-            if (!_PyLong_IsNonNegativeCompact((PyLongObject*)sub)) {
-                UOP_STAT_INC(uopcode, miss);
-                _tos_cache1 = sub_st;
-                _tos_cache0 = str_st;
-                SET_CURRENT_CACHED_VALUES(2);
-                JUMP_TO_JUMP_TARGET();
+            Py_ssize_t len = PyUnicode_GET_LENGTH(str);
+            Py_ssize_t index;
+            if (_PyLong_IsNonNegativeCompact((PyLongObject *)sub)) {
+                index = ((PyLongObject *)sub)->long_value.ob_digit[0];
             }
-            Py_ssize_t index = ((PyLongObject*)sub)->long_value.ob_digit[0];
-            if (PyUnicode_GET_LENGTH(str) <= index) {
+            else {
+                index = _PyLong_CompactValue((PyLongObject *)sub) + len;
+            }
+            if (index < 0 || len <= index) {
                 UOP_STAT_INC(uopcode, miss);
                 _tos_cache1 = sub_st;
                 _tos_cache0 = str_st;
@@ -7149,15 +7149,15 @@
             PyObject *str = PyStackRef_AsPyObjectBorrow(str_st);
             assert(PyLong_CheckExact(sub));
             assert(PyUnicode_CheckExact(str));
-            if (!_PyLong_IsNonNegativeCompact((PyLongObject*)sub)) {
-                UOP_STAT_INC(uopcode, miss);
-                _tos_cache1 = sub_st;
-                _tos_cache0 = str_st;
-                SET_CURRENT_CACHED_VALUES(2);
-                JUMP_TO_JUMP_TARGET();
+            Py_ssize_t len = PyUnicode_GET_LENGTH(str);
+            Py_ssize_t index;
+            if (_PyLong_IsNonNegativeCompact((PyLongObject *)sub)) {
+                index = ((PyLongObject *)sub)->long_value.ob_digit[0];
             }
-            Py_ssize_t index = ((PyLongObject*)sub)->long_value.ob_digit[0];
-            if (PyUnicode_GET_LENGTH(str) <= index) {
+            else {
+                index = _PyLong_CompactValue((PyLongObject *)sub) + len;
+            }
+            if (index < 0 || len <= index) {
                 UOP_STAT_INC(uopcode, miss);
                 _tos_cache1 = sub_st;
                 _tos_cache0 = str_st;
