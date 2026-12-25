@@ -53,6 +53,7 @@ struct _Py_global_strings {
         STRUCT_FOR_STR(list_err, "list index out of range")
         STRUCT_FOR_STR(native, "<native>")
         STRUCT_FOR_STR(str_replace_inf, "1e309")
+        STRUCT_FOR_STR(super_self, ".self")
         STRUCT_FOR_STR(type_params, ".type_params")
         STRUCT_FOR_STR(unknown_file, "<unknown file>")
         STRUCT_FOR_STR(unknown_function, "<unknown function>")

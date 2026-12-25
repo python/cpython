@@ -13193,74 +13193,93 @@ super_init_without_args(_PyInterpreterFrame *cframe, PyTypeObject **type_p,
                         PyObject **obj_p)
 {
     PyCodeObject *co = _PyFrame_GetCode(cframe);
-    if (co->co_argcount == 0) {
-        PyErr_SetString(PyExc_RuntimeError,
-                        "super(): no arguments");
-        return -1;
+    // Look for __class__ and .self in the free vars.  In a function nested
+    // in a method, the first argument of the method is passed as ".self".
+    PyObject *class_cell = NULL;
+    PyObject *self_cell = NULL;
+    int i = PyUnstable_Code_GetFirstFree(co);
+    for (; i < co->co_nlocalsplus; i++) {
+        assert((_PyLocals_GetKind(co->co_localspluskinds, i) & CO_FAST_FREE) != 0);
+        PyObject *name = PyTuple_GET_ITEM(co->co_localsplusnames, i);
+        assert(PyUnicode_Check(name));
+        PyObject **cell_p;
+        if (_PyUnicode_Equal(name, &_Py_ID(__class__))) {
+            cell_p = &class_cell;
+        }
+        else if (_PyUnicode_Equal(name, &_Py_STR(super_self))) {
+            cell_p = &self_cell;
+        }
+        else {
+            continue;
+        }
+        PyObject *cell = PyStackRef_AsPyObjectBorrow(_PyFrame_GetLocalsArray(cframe)[i]);
+        if (cell == NULL || !PyCell_Check(cell)) {
+            PyErr_Format(PyExc_RuntimeError, "super(): bad %U cell", name);
+            return -1;
+        }
+        *cell_p = cell;
     }
 
-    assert(_PyFrame_GetCode(cframe)->co_nlocalsplus > 0);
-    PyObject *firstarg = PyStackRef_AsPyObjectBorrow(_PyFrame_GetLocalsArray(cframe)[0]);
-    if (firstarg == NULL) {
-        PyErr_SetString(PyExc_RuntimeError, "super(): arg[0] deleted");
-        return -1;
-    }
-    // The first argument might be a cell.
-    // "firstarg" is a cell here unless (very unlikely) super()
-    // was called from the C-API before the first MAKE_CELL op.
-    if ((_PyLocals_GetKind(co->co_localspluskinds, 0) & CO_FAST_CELL) &&
-            (_PyInterpreterFrame_LASTI(cframe) >= 0)) {
-        // MAKE_CELL and COPY_FREE_VARS have no quickened forms, so no need
-        // to use _PyOpcode_Deopt here:
-        assert(_PyCode_CODE(co)[0].op.code == MAKE_CELL ||
-                _PyCode_CODE(co)[0].op.code == COPY_FREE_VARS);
-        assert(PyCell_Check(firstarg));
-        firstarg = PyCell_GetRef((PyCellObject *)firstarg);
+    PyObject *firstarg = NULL;
+    if (self_cell != NULL) {
+        firstarg = PyCell_GetRef((PyCellObject *)self_cell);
         if (firstarg == NULL) {
             PyErr_SetString(PyExc_RuntimeError, "super(): arg[0] deleted");
             return -1;
         }
     }
     else {
-        Py_INCREF(firstarg);
-    }
+        if (co->co_argcount == 0) {
+            PyErr_SetString(PyExc_RuntimeError,
+                            "super(): no arguments");
+            return -1;
+        }
 
-    // Look for __class__ in the free vars.
-    PyTypeObject *type = NULL;
-    int i = PyUnstable_Code_GetFirstFree(co);
-    for (; i < co->co_nlocalsplus; i++) {
-        assert((_PyLocals_GetKind(co->co_localspluskinds, i) & CO_FAST_FREE) != 0);
-        PyObject *name = PyTuple_GET_ITEM(co->co_localsplusnames, i);
-        assert(PyUnicode_Check(name));
-        if (_PyUnicode_Equal(name, &_Py_ID(__class__))) {
-            PyObject *cell = PyStackRef_AsPyObjectBorrow(_PyFrame_GetLocalsArray(cframe)[i]);
-            if (cell == NULL || !PyCell_Check(cell)) {
-                PyErr_SetString(PyExc_RuntimeError,
-                  "super(): bad __class__ cell");
-                Py_DECREF(firstarg);
+        assert(_PyFrame_GetCode(cframe)->co_nlocalsplus > 0);
+        firstarg = PyStackRef_AsPyObjectBorrow(_PyFrame_GetLocalsArray(cframe)[0]);
+        if (firstarg == NULL) {
+            PyErr_SetString(PyExc_RuntimeError, "super(): arg[0] deleted");
+            return -1;
+        }
+        // The first argument might be a cell.
+        // "firstarg" is a cell here unless (very unlikely) super()
+        // was called from the C-API before the first MAKE_CELL op.
+        if ((_PyLocals_GetKind(co->co_localspluskinds, 0) & CO_FAST_CELL) &&
+                (_PyInterpreterFrame_LASTI(cframe) >= 0)) {
+            // MAKE_CELL and COPY_FREE_VARS have no quickened forms, so no need
+            // to use _PyOpcode_Deopt here:
+            assert(_PyCode_CODE(co)[0].op.code == MAKE_CELL ||
+                    _PyCode_CODE(co)[0].op.code == COPY_FREE_VARS);
+            assert(PyCell_Check(firstarg));
+            firstarg = PyCell_GetRef((PyCellObject *)firstarg);
+            if (firstarg == NULL) {
+                PyErr_SetString(PyExc_RuntimeError, "super(): arg[0] deleted");
                 return -1;
             }
-            type = (PyTypeObject *) PyCell_GetRef((PyCellObject *)cell);
-            if (type == NULL) {
-                PyErr_SetString(PyExc_RuntimeError,
-                  "super(): empty __class__ cell");
-                Py_DECREF(firstarg);
-                return -1;
-            }
-            if (!PyType_Check(type)) {
-                PyErr_Format(PyExc_RuntimeError,
-                  "super(): __class__ is not a type (%s)",
-                  Py_TYPE(type)->tp_name);
-                Py_DECREF(type);
-                Py_DECREF(firstarg);
-                return -1;
-            }
-            break;
+        }
+        else {
+            Py_INCREF(firstarg);
         }
     }
-    if (type == NULL) {
+
+    if (class_cell == NULL) {
         PyErr_SetString(PyExc_RuntimeError,
                         "super(): __class__ cell not found");
+        Py_DECREF(firstarg);
+        return -1;
+    }
+    PyTypeObject *type = (PyTypeObject *)PyCell_GetRef((PyCellObject *)class_cell);
+    if (type == NULL) {
+        PyErr_SetString(PyExc_RuntimeError,
+          "super(): empty __class__ cell");
+        Py_DECREF(firstarg);
+        return -1;
+    }
+    if (!PyType_Check(type)) {
+        PyErr_Format(PyExc_RuntimeError,
+          "super(): __class__ is not a type (%s)",
+          Py_TYPE(type)->tp_name);
+        Py_DECREF(type);
         Py_DECREF(firstarg);
         return -1;
     }

@@ -175,6 +175,11 @@ Other language changes
   :class:`!bytes`.
   (Contributed by Serhiy Storchaka in :gh:`104231`.)
 
+* Zero-argument :func:`super` now works in functions nested in a method,
+  including lambdas and generator expressions.
+  It uses the first argument of the method.
+  (Contributed by Serhiy Storchaka in :gh:`98349`.)
+
 
 Default interactive shell
 =========================
@@ -1538,6 +1543,11 @@ Porting to Python 3.16
 
 This section lists previously described changes and other bugfixes
 that may require changes to your code.
+
+* Zero-argument :func:`super` in a function nested in a method
+  now uses the first argument of the method
+  instead of the first argument of the nested function.
+  (Contributed by Serhiy Storchaka in :gh:`98349`.)
 
 * In :mod:`tkinter`, the *name* parameter of the
   :meth:`~tkinter.Misc.wait_variable`, :meth:`~tkinter.Misc.setvar` and

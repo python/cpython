@@ -1018,6 +1018,18 @@ compiler_resolve_inlined_free(PySTEntryObject **ste, PyObject *name)
     return scope;
 }
 
+/* Return 1 if zero-argument super() in the current scope should use
+ * the first argument of the enclosing method passed as ".self".
+ */
+int
+_PyCompile_HasSuperSelf(compiler *c)
+{
+    PySTEntryObject *ste = c->u->u_ste;
+    int scope = compiler_resolve_inlined_free(&ste, &_Py_STR(super_self));
+    RETURN_IF_ERROR(scope);
+    return scope == FREE;
+}
+
 int
 _PyCompile_GetRefType(compiler *c, PyObject *name)
 {
@@ -1062,6 +1074,18 @@ _PyCompile_LookupCellvar(compiler *c, PyObject *name)
 int
 _PyCompile_LookupArg(compiler *c, PyCodeObject *co, PyObject *name)
 {
+    /* A method passes its first argument as ".self" to nested functions
+     * which use zero-argument super().
+     */
+    PySTEntryObject *unit = c->u->u_ste;
+    while (unit->ste_type == InlinedComprehensionBlock) {
+        unit = unit->ste_parent;
+    }
+    if (unit->ste_needs_self_closure &&
+        _PyUnicode_Equal(name, &_Py_STR(super_self)))
+    {
+        name = PyList_GET_ITEM(unit->ste_varnames, 0);
+    }
     /* Special case: If a class contains a method with a
      * free variable that has the same name as a method,
      * the name will be considered free *and* local in the

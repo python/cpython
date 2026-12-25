@@ -162,6 +162,16 @@ ste_new(struct symtable *st, identifier name, _Py_block_ty block,
         block == FunctionBlock) {
         ste->ste_method = 1;
     }
+    ste->ste_super_method = 0;
+    if (st->st_cur != NULL && block == FunctionBlock &&
+        (st->st_cur->ste_type == ClassBlock ||
+         (st->st_cur->ste_type == TypeParametersBlock &&
+          st->st_cur->ste_can_see_class_scope)))
+    {
+        ste->ste_super_method = 1;
+    }
+    ste->ste_super_self = 0;
+    ste->ste_needs_self_closure = 0;
 
     ste->ste_symbols = PyDict_New();
     ste->ste_varnames = PyList_New(0);
@@ -995,6 +1005,8 @@ analyze_cells(PyObject *scopes, PyObject *free, PyObject *inlined_cells)
     return success;
 }
 
+_Py_DECLARE_STR(super_self, ".self");
+
 static int
 drop_class_free(PySTEntryObject *ste, PyObject *free)
 {
@@ -1221,6 +1233,10 @@ analyze_block(PySTEntryObject *ste, PyObject *bound, PyObject *free,
                 goto error;
             Py_DECREF(temp);
         }
+        /* Methods of this class do not see the first argument of
+           an enclosing method. */
+        if (PySet_Discard(newbound, &_Py_STR(super_self)) < 0)
+            goto error;
     }
 
     /* Record bindings and global/nonlocal declarations first so child
@@ -1260,6 +1276,12 @@ analyze_block(PySTEntryObject *ste, PyObject *bound, PyObject *free,
         if (!temp)
             goto error;
         Py_DECREF(temp);
+        /* The first argument of a method is visible as ".self"
+           for zero-argument super() in nested functions. */
+        if (ste->ste_super_self) {
+            if (PySet_Add(newbound, &_Py_STR(super_self)) < 0)
+                goto error;
+        }
     }
     else {
         /* Special-case __class__ and __classdict__ */
@@ -1334,6 +1356,19 @@ analyze_block(PySTEntryObject *ste, PyObject *bound, PyObject *free,
         if (!analyze_name(ste, scopes, name, flags,
                           bound, local, free, global, type_params, class_entry))
             goto error;
+    }
+
+    /* If nested functions use ".self", the first argument becomes a cell. */
+    if (ste->ste_super_self) {
+        int res = PySet_Discard(newfree, &_Py_STR(super_self));
+        if (res < 0)
+            goto error;
+        if (res) {
+            ste->ste_needs_self_closure = 1;
+            assert(PyList_GET_SIZE(ste->ste_varnames) > 0);
+            if (PySet_Add(newfree, PyList_GET_ITEM(ste->ste_varnames, 0)) < 0)
+                goto error;
+        }
     }
 
     /* Check if any local variables must be converted to cell variables */
@@ -2686,6 +2721,16 @@ symtable_visit_expr(struct symtable *st, expr_ty e)
                 _PyUnicode_EqualToASCIIString(e->v.Name.id, "super")) {
                 if (!symtable_add_def(st, &_Py_ID(__class__), USE, LOCATION(e)))
                     return 0;
+                /* In a function nested in a method it is also a use of
+                   the first argument of that method. */
+                PySTEntryObject *unit = st->st_cur;
+                while (unit->ste_type == InlinedComprehensionBlock) {
+                    unit = unit->ste_parent;
+                }
+                if (unit->ste_type == FunctionBlock && !unit->ste_super_method) {
+                    if (!symtable_add_def(st, &_Py_STR(super_self), USE, LOCATION(e)))
+                        return 0;
+                }
             }
         }
         break;
@@ -3002,6 +3047,11 @@ symtable_visit_arguments(struct symtable *st, arguments_ty a)
         return 0;
     if (a->args && !symtable_visit_params(st, a->args))
         return 0;
+    if (st->st_cur->ste_super_method &&
+        asdl_seq_LEN(a->posonlyargs) + asdl_seq_LEN(a->args) > 0)
+    {
+        st->st_cur->ste_super_self = 1;
+    }
     if (a->kwonlyargs && !symtable_visit_params(st, a->kwonlyargs))
         return 0;
     if (a->vararg) {

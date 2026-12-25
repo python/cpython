@@ -128,6 +128,17 @@ typedef struct _symtable_entry {
                                              enclosing class scope */
     unsigned ste_has_docstring : 1; /* true if docstring present */
     unsigned ste_method : 1; /* true if block is a function block defined in class scope */
+    unsigned ste_super_method : 1; /* true if zero-argument super() in this
+                                      function block uses its own first
+                                      argument: a function defined in class
+                                      scope, possibly generic */
+    unsigned ste_super_self : 1; /* true if this method has a positional
+                                    argument which zero-argument super() in
+                                    nested functions can use */
+    unsigned ste_needs_self_closure : 1; /* for methods, true if a closure
+                                            over the first argument should be
+                                            passed to nested functions as
+                                            ".self" */
     unsigned ste_has_conditional_annotations : 1; /* true if block has conditionally executed annotations */
     unsigned ste_in_conditional_block : 1; /* set while we are inside a conditionally executed block */
     unsigned ste_in_try_block : 1; /* set while we are inside a try/except block */
