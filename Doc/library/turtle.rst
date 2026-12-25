@@ -500,9 +500,10 @@ Move and draw
    For a positive *extent* (or if *extent* is not given), the turtle moves
    counterclockwise when *radius* is positive and clockwise when *radius* is
    negative. A negative *extent* reverses the direction and makes the turtle
-   move backward. The turtle's heading changes by *extent* (or a
-   full circle if *extent* is not given) when *radius* is non-negative,
-   and by the opposite of that angle when *radius* is negative.
+   move backward. For non-negative *radius*, the turtle turns left by
+   *extent*; for negative *radius*, it turns right by *extent*. A
+   negative *extent* reverses the turn, and an omitted *extent* is
+   treated as a full circle.
 
    As the circle is approximated by an inscribed regular polygon, *steps*
    determines the number of steps to use. If not given, it will be calculated
