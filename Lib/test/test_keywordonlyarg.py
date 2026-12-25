@@ -63,9 +63,12 @@ class KeywordOnlyArgTestCase(unittest.TestCase):
             pass
         with self.assertRaises(TypeError) as exc:
             f(1, 2, 3)
-        expected = (f"{f.__qualname__}() takes from 1 to 2 "
-                    "positional arguments but 3 were given")
+        expected = (f"{f.__qualname__}() takes from 1 to 2 positional "
+                    "arguments but 3 were given. Did you mean a keyword "
+                    "argument 'c='?")
         self.assertEqual(str(exc.exception), expected)
+        # No hint if the keyword-only argument is given.
+        self.assertRaisesRegex(TypeError, r"given$", f, 1, 2, 3, c=4)
 
     def testSyntaxErrorForFunctionCall(self):
         self.assertRaisesSyntaxError("f(p, k=1, p2)")

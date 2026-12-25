@@ -1471,9 +1471,12 @@ def _too_many(f_name, args, kwonly, varargs, defcount, given, values):
         msg = " positional argument%s (and %d keyword-only argument%s)"
         kwonly_sig = (msg % ("s" if given != 1 else "", kwonly_given,
                              "s" if kwonly_given != 1 else ""))
-    raise TypeError("%s() takes %s positional argument%s but %d%s %s given" %
+    hint = ""
+    if kwonly and kwonly[0] not in values:
+        hint = ". Did you mean a keyword argument '%s='?" % kwonly[0]
+    raise TypeError("%s() takes %s positional argument%s but %d%s %s given%s" %
             (f_name, sig, "s" if plural else "", given, kwonly_sig,
-             "was" if given == 1 and not kwonly_given else "were"))
+             "was" if given == 1 and not kwonly_given else "were", hint))
 
 def getcallargs(func, /, *positional, **named):
     """Get the mapping of arguments to values.

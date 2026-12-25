@@ -779,7 +779,8 @@ class KeywordOnly_TestCase(unittest.TestCase):
 
     def test_too_many_args(self):
         with self.assertRaisesRegex(TypeError,
-            r"function takes at most 2 positional arguments \(3 given\)"):
+            r"function takes at most 2 positional arguments \(3 given\)\. "
+            r"Did you mean a keyword argument 'keyword_only='\?$"):
             getargs_keyword_only(1, 2, 3)
 
         with self.assertRaisesRegex(TypeError,
