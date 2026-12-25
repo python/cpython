@@ -1456,6 +1456,12 @@ encodings.
 |                    |         | ``errors='strict'`` is    |
 |                    |         | supported.                |
 |                    |         |                           |
+|                    |         | The decoder accepts some  |
+|                    |         | non-canonical forms, such |
+|                    |         | as printable ASCII        |
+|                    |         | characters encoded in a   |
+|                    |         | shift sequence.           |
+|                    |         |                           |
 |                    |         | .. versionadded:: next    |
 +--------------------+---------+---------------------------+
 
