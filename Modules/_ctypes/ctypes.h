@@ -24,7 +24,7 @@
 // Do we support C99 complex types in ffi?
 // For Apple's libffi, this must be determined at runtime (see gh-128156).
 #if defined(_Py_FFI_SUPPORT_C_COMPLEX)
-#   if USING_APPLE_OS_LIBFFI && defined(__has_builtin)
+#   if defined(USING_APPLE_OS_LIBFFI) && defined(__has_builtin)
 #       if __has_builtin(__builtin_available)
 #           define Py_FFI_COMPLEX_AVAILABLE __builtin_available(macOS 10.15, *)
 #       else
@@ -553,6 +553,11 @@ extern void _ctypes_init_fielddesc(void);
 #ifdef USING_MALLOC_CLOSURE_DOT_C
 void Py_ffi_closure_free(void *p);
 void *Py_ffi_closure_alloc(size_t size, void** codeloc);
+#if defined(MS_WIN32) && !defined(MS_WINDOWS_DESKTOP)
+  /* Make a closure written by ffi_prep_closure_loc() executable (UWP only).
+     Return 0 on success, or set an exception and return -1 on error. */
+  int Py_ffi_closure_make_executable(void* p, size_t size);
+#endif
 #else
 #define Py_ffi_closure_free ffi_closure_free
 #define Py_ffi_closure_alloc ffi_closure_alloc

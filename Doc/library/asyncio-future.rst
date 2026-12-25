@@ -61,9 +61,9 @@ Future Functions
    .. versionchanged:: 3.5.1
       The function accepts any :term:`awaitable` object.
 
-   .. deprecated:: 3.10
-      Deprecation warning is emitted if *obj* is not a Future-like object
-      and *loop* is not specified and there is no running event loop.
+   .. versionchanged:: 3.14
+      Raises :exc:`RuntimeError` if *obj* is not a Future-like object
+      and *loop* is not specified and there is no current event loop.
 
 
 .. function:: wrap_future(future, *, loop=None)
@@ -71,9 +71,9 @@ Future Functions
    Wrap a :class:`concurrent.futures.Future` object in a
    :class:`asyncio.Future` object.
 
-   .. deprecated:: 3.10
-      Deprecation warning is emitted if *future* is not a Future-like object
-      and *loop* is not specified and there is no running event loop.
+   .. versionchanged:: 3.14
+      Raises :exc:`RuntimeError` if *future* is not a Future-like object
+      and *loop* is not specified and there is no current event loop.
 
 .. _asyncio-future-obj:
 
@@ -106,9 +106,9 @@ Future Object
    .. versionchanged:: 3.7
       Added support for the :mod:`contextvars` module.
 
-   .. deprecated:: 3.10
-      Deprecation warning is emitted if *loop* is not specified
-      and there is no running event loop.
+   .. versionchanged:: 3.14
+      Raises :exc:`RuntimeError` if *loop* is not specified
+      and there is no current event loop.
 
    .. method:: result()
 
