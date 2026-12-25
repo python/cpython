@@ -512,9 +512,9 @@ def get_work_dir(parent_dir: StrPath, worker: bool = False) -> StrPath:
         nounce = os.getpid()
 
     if worker:
-        work_dir = WORK_DIR_PREFIX + str(nounce)
-    else:
         work_dir = WORKER_WORK_DIR_PREFIX + str(nounce)
+    else:
+        work_dir = WORK_DIR_PREFIX + str(nounce)
     work_dir += os_helper.FS_NONASCII
     work_dir = os.path.join(parent_dir, work_dir)
     return work_dir

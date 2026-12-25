@@ -2371,6 +2371,26 @@ class ArgsTestCase(BaseTestCase):
     def test_random_seed_workers(self):
         self._check_random_seed(run_workers=True)
 
+    def test_tempdir(self):
+        # The working directory of tests is created in the --tempdir
+        # directory, also in worker processes.
+        code = textwrap.dedent("""
+            import os
+            import unittest
+
+            class Tests(unittest.TestCase):
+                def test_cwd(self):
+                    print(f"cwd parent={os.path.dirname(os.getcwd())!a}")
+        """)
+        testname = self.create_test(code=code)
+        with os_helper.temp_dir() as tmp_dir:
+            tmp_dir = os.path.realpath(tmp_dir)
+            for args in [], ['-j1']:
+                with self.subTest(args=args):
+                    output = self.run_tests('--tempdir', tmp_dir, '-v',
+                                            *args, testname)
+                    self.assertIn(f"cwd parent={tmp_dir!a}", output)
+
     def test_python_command(self):
         code = textwrap.dedent(r"""
             import sys

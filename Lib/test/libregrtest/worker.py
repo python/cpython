@@ -10,7 +10,7 @@ from .setup import setup_process, setup_test_dir
 from .runtests import WorkerRunTests, JsonFile, JsonFileType
 from .single import run_single_test
 from .utils import (
-    StrPath, StrJSON, TestFilter,
+    StrPath, TestFilter,
     get_temp_dir, get_work_dir, exit_timeout, get_peak_memory_usage)
 
 
@@ -83,8 +83,7 @@ def create_worker_process(runtests: WorkerRunTests, output_fd: int,
         return subprocess.Popen(cmd, **kwargs)
 
 
-def worker_process(worker_json: StrJSON) -> NoReturn:
-    runtests = WorkerRunTests.from_json(worker_json)
+def worker_process(runtests: WorkerRunTests) -> NoReturn:
     test_name = runtests.tests[0]
     match_tests: TestFilter = runtests.match_tests
     json_file: JsonFile = runtests.json_file
@@ -138,15 +137,16 @@ def main() -> NoReturn:
         sys.exit("usage: python -m test.libregrtest.worker "
                  "(--json JSON | --config-file PATH)")
 
-    tmp_dir = get_temp_dir()
-    # get_temp_dir() can be different in the worker and the parent process.
-    # For example, if --tempdir option is used.
+    runtests = WorkerRunTests.from_json(worker_json)
+    tmp_dir = get_temp_dir(runtests.tmp_dir)
+    # Without the --tempdir option, get_temp_dir() can be different
+    # in the worker and the parent process.
     os.makedirs(tmp_dir, exist_ok=True)
     work_dir = get_work_dir(tmp_dir, worker=True)
 
     with exit_timeout():
         with os_helper.temp_cwd(work_dir, quiet=True):
-            worker_process(worker_json)
+            worker_process(runtests)
 
 
 if __name__ == "__main__":
