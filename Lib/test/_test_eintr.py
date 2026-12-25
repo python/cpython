@@ -435,7 +435,7 @@ class SendfileEINTRTest(EINTRBaseTest):
         self.assertEqual(received, expected)
 
     @unittest.skipUnless(
-        sys.platform.startswith(('darwin', 'freebsd', 'dragonfly')),
+        sys.platform.startswith(('darwin', 'freebsd')),
         'requires sendfile() to report EINTR on a partial send')
     def test_sendfile_signal_exception(self):
         args = (self.wr.fileno(), self.file.fileno(), 0, len(self.data))
