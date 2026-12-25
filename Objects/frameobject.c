@@ -361,13 +361,20 @@ framelocalsproxy_setfast_lock_held(PyFrameObject *frame, int i,
 
     _PyLocals_Kind kind = _PyLocals_GetKind(co->co_localspluskinds, i);
     _PyStackRef oldvalue = fast[i];
+
+    // After frame.clear(), GC skips the local slots.
+    // A deferred reference there may no longer point to a live object.
+    if (kind == CO_FAST_FREE && frame->f_frame->stackpointer == fast
+        && !PyStackRef_RefcountOnObject(oldvalue)) {
+        PyStackRef_XSETREF(fast[i], PyStackRef_FromPyObjectNew(value));
+        return 0;
+    }
+
+    // A previous write through f_locals may have stored a plain value
+    // in place of the cleared closure cell.
     PyObject *cell = NULL;
-    if (kind == CO_FAST_FREE) {
-        // The cell was set when the frame was created from
-        // the function's closure, unless the frame has been cleared.
-        assert(PyStackRef_IsNull(oldvalue) || PyCell_Check(PyStackRef_AsPyObjectBorrow(oldvalue)));
-        cell = PyStackRef_AsPyObjectBorrow(oldvalue);
-    } else if (kind & CO_FAST_CELL && !PyStackRef_IsNull(oldvalue)) {
+    if ((kind == CO_FAST_FREE || kind & CO_FAST_CELL)
+        && !PyStackRef_IsNull(oldvalue)) {
         PyObject *as_obj = PyStackRef_AsPyObjectBorrow(oldvalue);
         if (PyCell_Check(as_obj)) {
             cell = as_obj;
