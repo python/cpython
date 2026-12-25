@@ -279,11 +279,9 @@ Directory and files operations
    process.  :func:`ignore_patterns` can be used to create such a callable that
    ignores names based on glob-style patterns.
 
-   If scanning the top-level *src* directory or creating *dst* fails,
-   the resulting :exc:`OSError` is raised directly.  For example, if *src*
-   does not exist, :exc:`FileNotFoundError` is raised.  :exc:`OSError`
-   exceptions raised while copying files and subdirectories are collected
-   and reported in a single :exc:`Error` at the end of the copy operation.
+   If scanning *src* or creating *dst* fails, the :exc:`OSError` is raised
+   directly.  Any :exc:`OSError` raised later, while copying, is collected and
+   reported in a single :exc:`Error` at the end.
 
    If *copy_function* is given, it must be a callable that will be used to copy
    each file. It will be called with the source path and the destination path
