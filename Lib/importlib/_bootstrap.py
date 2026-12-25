@@ -829,7 +829,7 @@ def _exec(spec, module):
                 _init_module_attrs(spec, module, override=True)
             else:
                 _init_module_attrs(spec, module, override=True)
-                spec.loader.exec_module(module)
+                _call_with_frames_removed(spec.loader.exec_module, module)
         finally:
             # Update the order of insertion into sys.modules for module
             # clean-up at shutdown.
@@ -853,7 +853,7 @@ def _load_unlocked(spec):
                     raise ImportError('missing loader', name=spec.name)
                 # A namespace package so do nothing.
             else:
-                spec.loader.exec_module(module)
+                _call_with_frames_removed(spec.loader.exec_module, module)
         except:
             try:
                 del sys.modules[spec.name]
