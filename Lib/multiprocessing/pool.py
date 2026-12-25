@@ -156,7 +156,53 @@ class _PoolCache(dict):
     """
     def __init__(self, /, *args, notifier=None, **kwds):
         self.notifier = notifier
+        self._async_lock = threading.Lock()
+        self._accept_async_results = True
+        self._publishing = {}
         super().__init__(*args, **kwds)
+
+    def register_async_result(self, result):
+        with self._async_lock:
+            if not self._accept_async_results:
+                raise ValueError("Pool not running")
+            self[result._job] = result
+
+    def cancel_async_results(self):
+        with self._async_lock:
+            self._accept_async_results = False
+            abandoned = [
+                self.pop(job)
+                for job, result in self.copy().items()
+                if isinstance(result, ApplyResult) and job not in self._publishing
+            ]
+        for result in abandoned:
+            result._cancel()
+
+    def publish(self, job, index, value):
+        with self._async_lock:
+            result = self[job]
+            is_async = isinstance(result, ApplyResult)
+            if is_async:
+                if not self._accept_async_results:
+                    return
+                self._publishing[job] = self._publishing.get(job, 0) + 1
+        try:
+            result._set(index, value)
+        finally:
+            if is_async:
+                self._finish_publication(job)
+
+    def _finish_publication(self, job):
+        abandoned = None
+        with self._async_lock:
+            self._publishing[job] -= 1
+            if self._publishing[job] == 0:
+                del self._publishing[job]
+                if not self._accept_async_results:
+                    # An interrupted map may still have outstanding chunks.
+                    abandoned = self.pop(job, None)
+        if abandoned is not None:
+            abandoned._cancel()
 
     def __delitem__(self, item):
         super().__delitem__(item)
@@ -438,6 +484,7 @@ class Pool(object):
         '''
         self._check_running()
         result = ApplyResult(self, callback, error_callback)
+        self._cache.register_async_result(result)
         self._taskqueue.put(([(result._job, 0, func, args, kwds)], None))
         return result
 
@@ -468,6 +515,8 @@ class Pool(object):
         task_batches = Pool._get_tasks(func, iterable, chunksize)
         result = MapResult(self, chunksize, len(iterable), callback,
                            error_callback=error_callback)
+        if result._number_left:
+            self._cache.register_async_result(result)
         self._taskqueue.put(
             (
                 self._guarded_task_generation(result._job,
@@ -557,7 +606,7 @@ class Pool(object):
                     except Exception as e:
                         job, idx = task[:2]
                         try:
-                            cache[job]._set(idx, (False, e))
+                            cache.publish(job, idx, (False, e))
                         except KeyError:
                             pass
                 else:
@@ -608,7 +657,7 @@ class Pool(object):
 
             job, i, obj = task
             try:
-                cache[job]._set(i, obj)
+                cache.publish(job, i, obj)
             except KeyError:
                 pass
             task = job = obj = None
@@ -625,7 +674,7 @@ class Pool(object):
                 continue
             job, i, obj = task
             try:
-                cache[job]._set(i, obj)
+                cache.publish(job, i, obj)
             except KeyError:
                 pass
             task = job = obj = None
@@ -711,6 +760,11 @@ class Pool(object):
         change_notifier.put(None)
 
         task_handler._state = TERMINATE
+
+        # A callback may be waiting for another result. Settle abandoned
+        # results before waiting for any handler to finish.
+        cache.cancel_async_results()
+
         # Release all semaphores to wake up task_handler to stop.
         for buffersize_sema in tuple(taskqueue_buffersize_semaphores):
             buffersize_sema.release()
@@ -730,7 +784,8 @@ class Pool(object):
         # We must wait for the worker handler to exit before terminating
         # workers because we don't want workers to be restarted behind our back.
         util.debug('joining worker handler')
-        if threading.current_thread() is not worker_handler:
+        current_thread = threading.current_thread()
+        if current_thread is not worker_handler:
             worker_handler.join()
 
         # Terminate workers which haven't already finished.
@@ -741,11 +796,11 @@ class Pool(object):
                     p.terminate()
 
         util.debug('joining task handler')
-        if threading.current_thread() is not task_handler:
+        if current_thread is not task_handler:
             task_handler.join()
 
         util.debug('joining result handler')
-        if threading.current_thread() is not result_handler:
+        if current_thread is not result_handler:
             result_handler.join()
 
         if pool and hasattr(pool[0], 'terminate'):
@@ -786,7 +841,6 @@ class ApplyResult(object):
         self._cache = pool._cache
         self._callback = callback
         self._error_callback = error_callback
-        self._cache[self._job] = self
 
     def ready(self):
         return self._event.is_set()
@@ -807,6 +861,12 @@ class ApplyResult(object):
             return self._value
         else:
             raise self._value
+
+    def _cancel(self):
+        self._success = False
+        self._value = RuntimeError("Pool has been terminated")
+        self._pool = None
+        self._event.set()
 
     def _set(self, i, obj):
         self._success, self._value = obj
@@ -849,7 +909,6 @@ class MapResult(ApplyResult):
         if chunksize <= 0:
             self._number_left = 0
             self._event.set()
-            del self._cache[self._job]
         else:
             self._number_left = length//chunksize + bool(length % chunksize)
 
