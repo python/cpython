@@ -1,0 +1,2 @@
+Restore :mod:`doctest` option flags after a :class:`~doctest.DebugRunner`
+stops on a failure.
