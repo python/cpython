@@ -585,6 +585,10 @@ class Pdb(bdb.Bdb, cmd.Cmd):
         self.curframe = None
         self._user_requested_quit = False
 
+    def _is_active(self):
+        # Is the debugger tracing or waiting for a command?
+        return self._tracing or self.curframe is not None
+
     def set_trace(self, frame=None, *, commands=None):
         Pdb._last_pdb_instance = self
         if frame is None:
@@ -3653,7 +3657,9 @@ def _connect(
     )
     weakref.finalize(remote_pdb, sockfile.close)
 
-    if Pdb._last_pdb_instance is not None:
+    last_pdb = Pdb._last_pdb_instance
+    if last_pdb is not None and (isinstance(last_pdb, _PdbServer) or
+                                 last_pdb._is_active()):
         remote_pdb.error("Another PDB instance is already attached.")
     elif version != remote_pdb.protocol_version():
         target_ver = f"0x{remote_pdb.protocol_version():08X}"

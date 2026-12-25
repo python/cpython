@@ -202,6 +202,7 @@ class Bdb:
         self.cmdframe = None
         self.cmdlineno = None
         self.code_linenos = weakref.WeakKeyDictionary()
+        self._tracing = False
         self.backend = backend
         if backend == 'monitoring':
             self.monitoring_tracer = _MonitoringTracer()
@@ -230,12 +231,14 @@ class Bdb:
         return canonic
 
     def start_trace(self):
+        self._tracing = True
         if self.monitoring_tracer:
             self.monitoring_tracer.start_trace(self.trace_dispatch)
         else:
             sys.settrace(self.trace_dispatch)
 
     def stop_trace(self):
+        self._tracing = False
         if self.monitoring_tracer:
             self.monitoring_tracer.stop_trace()
         else:

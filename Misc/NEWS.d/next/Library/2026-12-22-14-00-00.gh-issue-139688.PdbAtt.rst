@@ -1,0 +1,3 @@
+The remote :mod:`pdb` can now attach to a process which used a local
+debugger before, for example called :func:`breakpoint` and continued, if the
+local debugger is not active.

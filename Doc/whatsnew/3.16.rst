@@ -750,6 +750,15 @@ os
   (Contributed by OOTS in :gh:`157899`.)
 
 
+pdb
+---
+
+* The remote debugger can now attach to a process which used a local
+  debugger before, for example called :func:`breakpoint` and continued,
+  if the local debugger is not active.
+  (Contributed by Serhiy Storchaka in :gh:`139688`.)
+
+
 pydoc
 -----
 
