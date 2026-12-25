@@ -171,6 +171,9 @@ class BasicTest(BaseTest):
         self.assertIn('home = %s' % path, data)
         self.assertIn('executable = %s' %
                       os.path.realpath(sys.executable), data)
+        self.assertIn("python-version = %d.%d" % (sys.version_info.major,
+                                                  sys.version_info.minor),
+                      data)
         cmd = (f'command = {sys.executable} -m venv --without-pip '
                f'--without-scm-ignore-files {self.env_dir}')
         self.assertIn(cmd, data)
@@ -804,6 +807,21 @@ class BasicTest(BaseTest):
             'import sys; print(sys.executable)'])
         self.assertEqual(out.strip(), envpy.encode())
 
+    @unittest.skipIf(os.name == 'nt', 'tests the POSIX activation script')
+    def test_activation_path_with_placeholder(self):
+        shell = shutil.which('sh')
+        if shell is None:
+            self.skipTest('sh required for this test')
+        project = pathlib.Path(self.env_dir) / '__VENV_PYTHON__$(pwd>marker)'
+        env_dir = project / '.venv'
+        venv.create(env_dir)
+        out = subprocess.check_output(
+            [shell, '-c', '. .venv/bin/activate && printf %s "$VIRTUAL_ENV"'],
+            cwd=project,
+        )
+        self.assertFalse((project / 'marker').exists())
+        self.assertEqual(os.fsdecode(out), str(env_dir))
+
     # gh-124651: test quoted strings
     @unittest.skipIf(os.name == 'nt', 'contains invalid characters on Windows')
     @unittest.skipIf(sys.platform == 'cygwin', 'fail to locate cygpython DLL')
@@ -1003,6 +1021,23 @@ class BasicTest(BaseTest):
         lines = out.splitlines()
         self.assertEqual(lines[0], b'ACTIVE_PROMPT:(venv) base) $G')
         self.assertEqual(lines[1], b'FINAL_PROMPT:base) $G')
+
+    @requireVenvCreate
+    @unittest.skipUnless(os.name == 'nt', 'only relevant on Windows')
+    def test_detached_process_has_no_console(self):
+        # gh-85785: The launcher must not let the base interpreter
+        # allocate a new console if it was started without a console.
+        rmtree(self.env_dir)
+        builder = venv.EnvBuilder(clear=True)
+        builder.create(self.env_dir)
+        envpy = os.path.join(self.env_dir, self.bindir, self.exe)
+        code = ('import ctypes; '
+                'print(ctypes.windll.kernel32.GetConsoleWindow())')
+        p = subprocess.run([envpy, '-c', code],
+                           capture_output=True, text=True,
+                           creationflags=subprocess.DETACHED_PROCESS)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(p.stdout.strip(), '0')
 
     @unittest.skipUnless(os.name == 'nt' and can_symlink(),
                          'symlinks on Windows')

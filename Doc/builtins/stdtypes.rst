@@ -962,6 +962,12 @@ Once an iterator's :meth:`~iterator.__next__` method raises
 Implementations that do not obey this property are deemed broken.
 
 
+.. index::
+   single: generator
+   single: generator iterator
+   single: generator function
+
+.. _generator-iterators:
 .. _generator-types:
 
 Generator types
@@ -976,32 +982,84 @@ A function that contains one or more :ref:`yield expressions <yieldexpr>`
 is a :term:`generator function`.
 For example::
 
-   >>> def count_to_three():
-   ...     yield 0
-   ...     yield 1
-   ...     yield 2
-   ...     yield 3
+   >>> def generator_function():
+   ...     print("generator starting")
+   ...     yield 123
+   ...     print("generator at line 4")
+   ...     yield 456
+   ...     print("generator ending")
 
 Generator functions behave as regular
 :ref:`user-defined functions <user-defined-funcs>`
 (for example, they have the same attributes), except that calling a generator
-function returns a :ref:`generator iterator <generator-methods>`::
+function returns a :term:`generator iterator`::
 
-   >>> count_to_three()
-   <generator object count_to_three at 0x7f33a2305000>
+   >>> generator_iterator = generator_function()
+   >>> generator_iterator
+   <generator object generator_function at ...>
 
-Iterating a generator iterator executes code of the underlying
-generator function, producing each :keyword:`yield`\ed value in turn::
+The iterator then allows control over the execution of the underlying function.
+Initially, the function is *suspended*.
+Execution starts when a :dfn:`consumer` asks the iterator to produce the next
+value, for example using the :func:`next` function (which calls
+the generator's :meth:`~generator.__next__` method).
+The execution starts at the beginning of the function body
+and proceeds to the first :keyword:`!yield` expression.
+The expression after the :keyword:`!yield` keyword is evaluated and returned
+to the consumer (here, the caller of ``next``)::
 
-   >>> for number in count_to_three():
-   ...     print(number)
-   0
-   1
-   2
-   3
+   >>> first_value = next(generator_iterator)
+   generator starting
+   >>> print(first_value)
+   123
 
-   >>> list(count_to_three())
-   [0, 1, 2, 3]
+At this point, execution of the generator function is *suspended* again.
+By *suspended*, we mean that all local execution state is retained, including the
+current bindings of local variables, the "instruction pointer" (index of
+the :keyword:`!yield` expression at which execution is suspended),
+the internal evaluation stack, and the state of any exception handling.
+
+When the iterator is asked to produce another value, execution is *resumed*:
+the function proceeds from the :keyword:`!yield` expression where it was
+suspended and continues until the next :keyword:`!yield` expression
+is encountered::
+
+   >>> second_value = next(generator_iterator)
+   generator at line 4
+   >>> print(second_value)
+   456
+
+If the generator function returns before a :keyword:`!yield` expression is
+encountered (either with a :keyword:`return` statement, or implicitly at the
+end of the function), the generator iterator becomes :term:`exhausted`.
+All further attempts to get the next value from it will raise
+a :exc:`StopIteration` exception::
+
+   >>> third_value = next(generator_iterator)
+   Traceback (most recent call last):
+     ...
+   StopIteration
+   >>> third_value = next(generator_iterator)
+   Traceback (most recent call last):
+     ...
+   StopIteration
+
+Commonly, an iterator is consumed via a :keyword:`for` loop, which implicitly
+calls :func:`next` repeatedly, and handles :exc:`StopIteration`::
+
+   >>> for value in generator_function():
+   ...     print("value from generator:", value)
+   generator starting
+   value from generator: 123
+   generator at line 4
+   value from generator: 456
+   generator ending
+
+.. note::
+
+   In this example, the ``generator_function()`` call creates a new iterator
+   with its own local execution state.
+   The exhausted ``generator_iterator`` from earlier examples is not reused.
 
 One common use for generator functions is implementing the
 :meth:`~object.__iter__` method of custom iterable objects.
@@ -1015,12 +1073,71 @@ For example::
    >>> list(CardDeck())
    ['three of clubs', 'ace of hearts']
 
+.. seealso::
+
+   :pep:`255` - Simple Generators
+      The proposal for adding generators and the :keyword:`yield` statement to Python.
+
+Generator finalization
+^^^^^^^^^^^^^^^^^^^^^^
+
+If a generator iterator is not resumed before it is destroyed
+(:term:`garbage collected <garbage collection>`),
+its :meth:`~generator.close` method will be called,
+raising a :exc:`GeneratorExit` at the :keyword:`!yield` expression where the
+function is suspended.
+If that :keyword:`!yield` expression is in a :keyword:`try` construct,
+pending :keyword:`finally` clauses execute.
+
+.. admonition:: CPython implementation detail
+
+   In the following example, ``iterator`` is garbage collected immediately
+   after the ``del iterator`` statement, triggering the ``finally`` block::
+
+      >>> def gen():
+      ...     try:
+      ...         yield 123
+      ...     finally:
+      ...         print('shutting down')
+      ...
+      >>> iterator = gen()
+      >>> next(iterator)
+      123
+      >>> del iterator
+      shutting down
+
+   On non-CPython implementations, or future versions of CPython,
+   garbage collection (and thus printing the message) may happen at any
+   later point, or even not at all.
+
+After :meth:`~generator.close` raises :exc:`!GeneratorExit`,
+the underlying function must not yield.
+If it does, :exc:`RuntimeError` is raised instead of suspending the function::
+
+   >>> def gen():
+   ...     try:
+   ...         yield 123
+   ...     except GeneratorExit:
+   ...         pass  # ignore the exception
+   ...     yield 456
+   ...
+   >>> iterator = gen()
+   >>> next(iterator)
+   123
+   >>> iterator.close()
+   Traceback (most recent call last):
+   File "<python-input-4>", line 1, in <module>
+      iterator.close()
+      ~~~~~~~~^^
+   RuntimeError: generator ignored GeneratorExit
+
+
 
 .. index:: pair: object; generator
 .. _generator-methods:
 
-Generator iterators
-^^^^^^^^^^^^^^^^^^^
+Generator iterator methods
+^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 Generator iterators implement the
 :ref:`iterator protocol <stdtypes-iterators>`.
@@ -1032,20 +1149,19 @@ Iterating them drives execution of the underlying generator function.
 
    Starts the execution of a generator function or resumes it at the
    :ref:`yield expression <yieldexpr>` where the function is currently suspended.
-   When a generator function is resumed with a :meth:`~generator.__next__`
-   method, the current yield expression always evaluates to :const:`None`.
-   The execution then continues to the next yield expression, where the
-   generator is suspended again, and the value of the expression after the
-   :keyword:`yield` keyword is returned to :meth:`~generator.__next__`'s
-   caller.
+   The :keyword:`!yield` expression (if any) evaluates to :const:`!None`.
+   The execution then continues to the next :keyword:`!yield` expression,
+   where the generator is suspended again, and the value of the expression
+   after the :keyword:`!yield` keyword is returned to
+   :meth:`!__next__`'s caller.
    If the generator exits without yielding another value,
-   :meth:`~generator.__next__` raises a :exc:`StopIteration` exception,
+   :meth:`!__next__` raises a :exc:`StopIteration` exception,
    signalling that iteration has completed.
 
    This method is normally called implicitly, for example by a :keyword:`for`
    loop, or by the built-in :func:`next` function.
 
-Generator iterators have a few more methods than generic iterators, which
+Generator iterators have a few more methods than generic iterators. These
 can be used to control the execution of the underlying generator function:
 
 .. method:: generator.send(value)
@@ -1057,8 +1173,8 @@ can be used to control the execution of the underlying generator function:
    the underlying function and either returns the next yielded value or raises
    :exc:`StopIteration`.
 
-   When :meth:`send` is called to start the generator, it must be called
-   with :const:`None` as the argument, because there is no current yield
+   When :meth:`!send` is called to start the generator, it must be called
+   with :const:`!None` as the argument, because there is no current yield
    expression that could receive the value.
 
 
@@ -1073,10 +1189,9 @@ can be used to control the execution of the underlying generator function:
    If the generator function does not catch the passed-in exception, or
    raises a different exception, then that exception propagates to the caller.
 
-   When :meth:`throw` is called to start the generator, the generator
-   immediately exits (that is, subsequent calls to :meth:`~generator.__next__`
-   will raise :exc:`StopIteration`) and the thrown exception is propagated to
-   :meth:`throw`'s caller.
+   When :meth:`throw` is called to start the generator, the generator is
+   immediately :term:`exhausted`, the underlying function is not executed,
+   and the thrown exception is propagated to :meth:`throw`'s caller.
 
    In typical use, this is called with a single argument, an exception instance,
    similar to the way the :keyword:`raise` keyword is used.
@@ -1102,9 +1217,9 @@ can be used to control the execution of the underlying generator function:
    Raises a :exc:`GeneratorExit` exception at the point where the generator
    function is currently suspended (equivalent to calling ``throw(GeneratorExit)``).
 
-   If the generator function has already exited (due to an exception or
-   normal return), or raises :exc:`GeneratorExit` (by not catching the
-   exception), :meth:`close` returns :const:`None`.
+   Then, if the generator function has already exited (due to an exception or
+   normal return), or raises :exc:`GeneratorExit` (including by not catching
+   the exception), :meth:`close` returns :const:`None`.
    If the generator yields a value, a :exc:`RuntimeError` is raised.
    If the generator raises any other exception, it is propagated to the caller.
    If a generator returns a value upon being closed, that value is returned
@@ -1124,6 +1239,12 @@ Calling any of the generator methods (:meth:`~generator.__next__`,
 :meth:`~generator.send`, :meth:`~generator.throw`, :meth:`~generator.close`)
 while one of these methods is already executing
 raises a :exc:`ValueError` exception.
+
+.. seealso::
+
+   :pep:`342` - Coroutines via Enhanced Generators
+      The proposal to add :meth:`!send`, :meth:`!throw` and :meth:`!close`,
+      making generators usable as simple coroutines.
 
 
 .. index:: pair: object; asynchronous-generator
@@ -5095,7 +5216,7 @@ copying.
    .. versionchanged:: 3.14
       memoryview is now a :term:`generic type`.
 
-   .. versionchanged:: next
+   .. versionchanged:: 3.16
       Slicing a multi-dimensional memoryview,
       or indexing it with a combination of integers, slices and an ellipsis,
       now returns a sub-view, and such sub-views support slice assignment.
@@ -6931,17 +7052,17 @@ types, where they are relevant.  Some of these are not reported by the
 Integer string conversion length limitation
 ===========================================
 
-CPython has a global limit for converting between :class:`int` and :class:`str`
+Python has a global limit for converting between :class:`int` and :class:`str`
 to mitigate denial of service attacks. This limit *only* applies to decimal or
 other non-power-of-two number bases. Hexadecimal, octal, and binary conversions
-are unlimited. The limit can be configured.
+are unlimited. The limit :ref:`can be configured <configuring-the-intlen-limit>`.
 
-The :class:`int` type in CPython is an arbitrary length number stored in binary
-form (commonly known as a "bignum"). There exists no algorithm that can convert
-a string to a binary integer or a binary integer to a string in linear time,
-*unless* the base is a power of 2. Even the best known algorithms for base 10
-have sub-quadratic complexity. Converting a large value such as ``int('1' *
-500_000)`` can take over a second on a fast CPU.
+.. impl-detail::
+
+   The :class:`int` type in CPython is an arbitrary length number stored in
+   binary form (commonly known as a "bignum").  CPython's algorithms can't
+   convert a string to a binary integer or a binary integer to a string in
+   quasilinear time, *unless* the base is a power of 2.
 
 Limiting conversion size offers a practical way to avoid :cve:`2020-10735`.
 
@@ -6957,7 +7078,7 @@ When an operation would exceed the limit, a :exc:`ValueError` is raised:
 .. doctest::
 
    >>> import sys
-   >>> sys.set_int_max_str_digits(4300)  # Illustrative, this is the default.
+   >>> sys.set_int_max_str_digits(4300)  # Illustrative, the default for CPython.
    >>> _ = int('2' * 5432)
    Traceback (most recent call last):
    ...
@@ -6974,22 +7095,12 @@ When an operation would exceed the limit, a :exc:`ValueError` is raised:
    7144
    >>> assert int(hex(i_squared), base=16) == i*i  # Hexadecimal is unlimited.
 
-The default limit is 4300 digits as provided in
-:data:`sys.int_info.default_max_str_digits <sys.int_info>`.
-The lowest limit that can be configured is 640 digits as provided in
-:data:`sys.int_info.str_digits_check_threshold <sys.int_info>`.
+.. impl-detail::
 
-Verification:
-
-.. doctest::
-
-   >>> import sys
-   >>> assert sys.int_info.default_max_str_digits == 4300, sys.int_info
-   >>> assert sys.int_info.str_digits_check_threshold == 640, sys.int_info
-   >>> msg = int('578966293710682886880994035146873798396722250538762761564'
-   ...           '9252925514383915483333812743580549779436104706260696366600'
-   ...           '571186405732').to_bytes(53, 'big')
-   ...
+   The default limit is 4300 digits as provided in
+   :data:`sys.int_info.default_max_str_digits <sys.int_info>`.
+   The lowest limit that can be configured is 640 digits as provided in
+   :data:`sys.int_info.str_digits_check_threshold <sys.int_info>`.
 
 .. versionadded:: 3.11
 
@@ -7005,6 +7116,8 @@ and :class:`str` or :class:`bytes`:
 * ``repr(integer)``.
 * any other string conversion to base 10, for example ``f"{integer}"``,
   ``"{}".format(integer)``, or ``b"%d" % integer``.
+* :func:`exec`, :func:`eval` and :func:`compile`, where it limits
+  the length of decimal integer literals.
 
 The limitations do not apply to functions with a linear algorithm:
 
@@ -7014,6 +7127,8 @@ The limitations do not apply to functions with a linear algorithm:
 * :ref:`formatspec` for hex, octal, and binary numbers.
 * :class:`str` to :class:`float`.
 * :class:`str` to :class:`decimal.Decimal`.
+
+.. _configuring-the-intlen-limit:
 
 Configuring the limit
 ---------------------

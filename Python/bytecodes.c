@@ -1375,6 +1375,7 @@ dummy_func(
             _RECORD_NOS +
             unused/5 + // Skip over the counter and cache
             _CHECK_PEP_523 +
+            _CHECK_RECURSION_REMAINING +
             _BINARY_OP_SUBSCR_CHECK_FUNC +
             _BINARY_OP_SUBSCR_INIT_CALL +
             _PUSH_FRAME;
@@ -1746,6 +1747,7 @@ dummy_func(
             unused/1 +
             _RECORD_3OS_GEN_FUNC +
             _CHECK_PEP_523 +
+            _CHECK_RECURSION_REMAINING +
             _SEND_GEN_FRAME +
             _PUSH_FRAME;
 
@@ -2353,18 +2355,6 @@ dummy_func(
             PyStackRef_XCLOSE(tmp);
         }
 
-        inst(DELETE_DEREF, (--)) {
-            PyObject *cell = PyStackRef_AsPyObjectBorrow(GETLOCAL(oparg));
-            // Can't use ERROR_IF here.
-            // Fortunately we don't need its superpower.
-            PyObject *oldobj = PyCell_SwapTakeRef((PyCellObject *)cell, NULL);
-            if (oldobj == NULL) {
-                _PyEval_FormatExcUnbound(tstate, _PyFrame_GetCode(frame), oparg);
-                ERROR_NO_POP();
-            }
-            Py_DECREF(oldobj);
-        }
-
         inst(LOAD_FROM_DICT_OR_DEREF, (class_dict_st -- value)) {
             PyObject *name;
             PyObject *class_dict = PyStackRef_AsPyObjectBorrow(class_dict_st);
@@ -2407,7 +2397,22 @@ dummy_func(
 
         inst(STORE_DEREF, (v --)) {
             PyCellObject *cell = (PyCellObject *)PyStackRef_AsPyObjectBorrow(GETLOCAL(oparg));
-            PyCell_SetTakeRef(cell, PyStackRef_AsPyObjectSteal(v));
+            int err = 0;
+            if (PyStackRef_IsNull(v)) {
+                DEAD(v);
+                PyObject *oldobj = PyCell_SwapTakeRef(cell, NULL);
+                if (oldobj == NULL) {
+                    _PyEval_FormatExcUnbound(tstate, _PyFrame_GetCode(frame), oparg);
+                    err = -1;
+                }
+                else {
+                    Py_DECREF(oldobj);
+                }
+            }
+            else {
+                PyCell_SetTakeRef(cell, PyStackRef_AsPyObjectSteal(v));
+            }
+            ERROR_IF(err < 0);
         }
 
         inst(COPY_FREE_VARS, (--)) {
@@ -2415,7 +2420,7 @@ dummy_func(
             PyCodeObject *co = _PyFrame_GetCode(frame);
             assert(PyStackRef_FunctionCheck(frame->f_funcobj));
             PyFunctionObject *func = (PyFunctionObject *)PyStackRef_AsPyObjectBorrow(frame->f_funcobj);
-            PyObject *closure = func->func_closure;
+            PyObject *closure = PyFunction_GET_CLOSURE(func);
             assert(oparg == co->co_nfreevars);
             int offset = co->co_nlocalsplus - oparg;
             for (int i = 0; i < oparg; ++i) {
@@ -3047,6 +3052,7 @@ dummy_func(
             _RECORD_TOS_TYPE +
             _GUARD_TYPE_VERSION +
             _CHECK_PEP_523 +
+            _CHECK_RECURSION_REMAINING +
             _LOAD_ATTR_PROPERTY_FRAME +
             _SAVE_RETURN_OFFSET +
             _PUSH_FRAME;
@@ -3075,6 +3081,7 @@ dummy_func(
             _RECORD_TOS_TYPE +
             _GUARD_TYPE_VERSION +
             _CHECK_PEP_523 +
+            _CHECK_RECURSION_REMAINING +
             _LOAD_ATTR_GETATTRIBUTE_OVERRIDDEN_FRAME +
             _SAVE_RETURN_OFFSET +
             _PUSH_FRAME;
@@ -4102,6 +4109,7 @@ dummy_func(
             _RECORD_NOS_GEN_FUNC +
             unused/1 +
             _CHECK_PEP_523 +
+            _CHECK_RECURSION_REMAINING +
             _FOR_ITER_GEN_FRAME +
             _PUSH_FRAME;
 
@@ -5525,6 +5533,7 @@ dummy_func(
             _CHECK_METHOD_VERSION_KW +
             _EXPAND_METHOD_KW +
             flush + // so that self is in the argument array
+            _CHECK_RECURSION_REMAINING +
             _PY_FRAME_KW +
             _SAVE_RETURN_OFFSET +
             _PUSH_FRAME;
@@ -5745,6 +5754,7 @@ dummy_func(
             _CHECK_PEP_523 +
             _MAKE_CALLARGS_A_TUPLE +
             _CHECK_IS_PY_CALLABLE_EX +
+            _CHECK_RECURSION_REMAINING +
             _PY_FRAME_EX +
             _SAVE_RETURN_OFFSET +
             _PUSH_FRAME;

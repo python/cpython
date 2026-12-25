@@ -216,6 +216,13 @@ asyncio
   :class:`asyncio.Runner` class constructor.
   (Contributed by Andrew Svetlov in :gh:`128289`.)
 
+* :class:`asyncio.ProactorEventLoop`, the default event loop on Windows, now
+  supports :meth:`~asyncio.loop.add_reader`, :meth:`~asyncio.loop.remove_reader`,
+  :meth:`~asyncio.loop.add_writer` and :meth:`~asyncio.loop.remove_writer`
+  for sockets.  Readiness is polled through the Winsock AFD driver on the
+  loop's I/O completion port.
+  (Contributed by Thomas Grainger in :gh:`81554`.)
+
 
 bdb
 ---
@@ -852,6 +859,11 @@ sqlite3
   :const:`~sqlite3.sqlite_version_info` is now a named tuple.
   (Contributed by Serhiy Storchaka in :gh:`157470`.)
 
+* Add the :attr:`sqlite3.Connection.changes` attribute, which returns the
+  number of rows modified, inserted, or deleted by the most recently completed
+  ``INSERT``, ``UPDATE``, or ``DELETE`` statement.
+  (Contributed by Charles Machalow in :gh:`163106`.)
+
 
 ssl
 ---
@@ -1147,6 +1159,13 @@ xml
   now work for :class:`!DocumentFragment` nodes in :mod:`xml.dom.minidom`.
   (Contributed by Serhiy Storchaka in :gh:`54092`.)
 
+* Add the *namespaces* parameter to :func:`~xml.etree.ElementTree.tostring`,
+  :func:`~xml.etree.ElementTree.tostringlist` and
+  :meth:`ElementTree.write <xml.etree.ElementTree.ElementTree.write>`,
+  a mapping from namespace prefixes to URIs which chooses the prefixes
+  for this serialization instead of the global registry.
+  (Contributed by Serhiy Storchaka in :gh:`57587`.)
+
 * :class:`~xml.etree.ElementTree.XMLPullParser` and
   :func:`~xml.etree.ElementTree.iterparse` now support the *target* parameter.
   The reported object is the value returned by the corresponding method of
@@ -1258,6 +1277,14 @@ uuid
   ================================  =======
 
   (Contributed by Yury Selivanov in :gh:`139123`.)
+
+
+CPython bytecode changes
+========================
+
+* Removed the :opcode:`!DELETE_DEREF` opcode. Deletion of closure variables
+  is now compiled as :opcode:`PUSH_NULL`, :opcode:`STORE_DEREF`.
+  (Contributed by Aleksandr Tseluyko in :gh:`145858`.)
 
 
 Removed
@@ -1435,6 +1462,15 @@ New deprecations
     instead.
     (Contributed by Bartosz Sławecki in :gh:`143465`.)
 
+* :mod:`http.client`:
+
+  * :meth:`!http.client.HTTPMessage.getallmatchingheaders` is now deprecated
+    and will be removed in Python 3.18.  It has returned an empty list for
+    every input since Python 3.0, and its only user, the CGI handler, was
+    removed in Python 3.15.  Use :meth:`email.message.Message.get_all`
+    instead.
+    (Contributed by Julian Soreavis in :gh:`153648`.)
+
 * :mod:`mimetypes`:
 
   * Passing a file path (or :term:`path-like object`) to
@@ -1579,6 +1615,16 @@ that may require changes to your code.
   raises :exc:`io.UnsupportedOperation` unless buffering is disabled.
   (Contributed by An Long in :gh:`86768`.)
 
+* :mod:`gzip` and :mod:`tarfile` now derive the ``FNAME`` field of the gzip
+  header from the file name like :program:`gunzip` does: the suffix is matched
+  ignoring case, and ``.tgz`` is replaced with ``.tar`` instead of being left
+  in place.  For example, an archive created as :file:`spam.tgz` now records
+  ``spam.tar`` rather than ``spam.tgz``, and :file:`spam.GZ` records ``spam``
+  rather than ``spam.GZ``.  Code comparing generated files byte for byte may
+  need to be updated.  ``python -m gzip -d`` accepts the same names, where it
+  previously refused anything not ending in a lowercase ``.gz``.
+  (Contributed by Dmitry Voropaev in :gh:`88661`.)
+
 
 Build changes
 =============
@@ -1663,6 +1709,14 @@ C API changes
 
 New features
 ------------
+
+* Add identifiers for getting built-in types (including exceptions)
+  with :c:func:`Py_GetConstant`.
+  All have the form :samp:`Py_CONSTANT_Exc_{name}` or
+  :samp:`Py_CONSTANT_{name}_Type`; a full list is available at
+  :ref:`a dedicated page <py_getconstant-full-list>`.
+  When compiling for the :ref:`Stable ABI <stable>`, the existing names for
+  the types are replaced by macros that call :c:func:`Py_GetConstantBorrowed`.
 
 * Add a new way to efficiently create a :class:`frozendict` instance by building
   a :class:`dict` and "freezing" it: :c:func:`PyDict_AsFrozenDictAndClear`.

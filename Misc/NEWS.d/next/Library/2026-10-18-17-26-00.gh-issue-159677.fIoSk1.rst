@@ -1,0 +1,2 @@
+Fix :class:`io.FileIO` :meth:`~io.IOBase.seekable` returning false on seekable
+files because of an invalid argument to :meth:`!io.FileIO.seek`.

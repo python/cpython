@@ -1,1 +1,0 @@
-Improve the scaling of class attribute loads (``Cls.attr``) in the :term:`free-threaded build`.

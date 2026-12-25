@@ -27,7 +27,7 @@ supported versions.
 .. versionchanged:: 3.11
    Support for Tcl/Tk versions older than 8.5.12 was removed.
 
-.. versionchanged:: next
+.. versionchanged:: 3.16
    Support for Tcl/Tk built without thread support was removed.
 
 Tkinter is not a thin wrapper, but adds a fair amount of its own logic to
@@ -2035,14 +2035,14 @@ Base and mixin classes
 
       Return whether a screen reader is currently running.
 
-      .. versionadded:: next
+      .. versionadded:: 3.16
 
    .. attribute:: accessible
 
       The accessible attributes of the widget,
       as an :class:`Accessible` object.
 
-      .. versionadded:: next
+      .. versionadded:: 3.16
 
    The methods with the ``busy_`` prefix manage the busy state of a window,
    which shows a busy cursor and ignores user input.
@@ -2496,7 +2496,7 @@ Base and mixin classes
    ``Notebook``, ``Progressbar``, ``Scale``, ``Scrollbar``,
    ``Spinbox``, ``Table``, ``Text`` and ``Tree``.
 
-   .. versionadded:: next
+   .. versionadded:: 3.16
 
    .. attribute:: role
                   name
@@ -6924,7 +6924,7 @@ and :mod:`!tkinter.constants` namespaces.
    and :class:`ttk.LabelFrame <tkinter.ttk.LabelFrame>`,
    which also accept the compass directions above.
 
-   .. versionadded:: next
+   .. versionadded:: 3.16
 
 .. data:: LEFT
           RIGHT
@@ -6967,7 +6967,7 @@ and :mod:`!tkinter.constants` namespaces.
 
    Values for the *tabstyle* option of the :class:`Text` widget.
 
-   .. versionadded:: next
+   .. versionadded:: 3.16
 
 .. data:: BASELINE
 
@@ -6983,7 +6983,7 @@ and :mod:`!tkinter.constants` namespaces.
 
    An additional value for the *bordermode* option of the placer.
 
-   .. versionadded:: next
+   .. versionadded:: 3.16
 
 .. data:: INSERT
           CURRENT
@@ -7015,7 +7015,7 @@ and :mod:`!tkinter.constants` namespaces.
    An additional value for the *state* option of :class:`Entry`,
    :class:`Spinbox` and the themed widgets.
 
-   .. versionadded:: next
+   .. versionadded:: 3.16
 
 .. data:: ALTERNATE
           BACKGROUND
@@ -7029,7 +7029,7 @@ and :mod:`!tkinter.constants` namespaces.
    (see :meth:`ttk.Widget.state <tkinter.ttk.Widget.state>`),
    in addition to ``ACTIVE``, ``DISABLED`` and ``READONLY``.
 
-   .. versionadded:: next
+   .. versionadded:: 3.16
 
 .. data:: LEAF
           OPEN
@@ -7040,7 +7040,7 @@ and :mod:`!tkinter.constants` namespaces.
    :class:`ttk.Notebook <tkinter.ttk.Notebook>`.
    They require Tk 9.1 or newer.
 
-   .. versionadded:: next
+   .. versionadded:: 3.16
 
 .. data:: CASCADE
           CHECKBUTTON
@@ -7057,7 +7057,7 @@ and :mod:`!tkinter.constants` namespaces.
    Values for the *type* option of the :class:`Menu` widget,
    in addition to ``NORMAL``.
 
-   .. versionadded:: next
+   .. versionadded:: 3.16
 
 .. data:: SINGLE
           BROWSE
@@ -7073,7 +7073,7 @@ and :mod:`!tkinter.constants` namespaces.
    :class:`ttk.Treeview <tkinter.ttk.Treeview>`.
    It requires Tk 9.0 or newer.
 
-   .. versionadded:: next
+   .. versionadded:: 3.16
 
 .. data:: TREE
           HEADINGS
@@ -7081,7 +7081,7 @@ and :mod:`!tkinter.constants` namespaces.
    Values for the *show* option of
    :class:`ttk.Treeview <tkinter.ttk.Treeview>`.
 
-   .. versionadded:: next
+   .. versionadded:: 3.16
 
 .. data:: PIESLICE
           CHORD
@@ -7122,7 +7122,7 @@ and :mod:`!tkinter.constants` namespaces.
    An additional value for the *what* argument of
    :meth:`YView.yview_scroll` of the :class:`Text` widget.
 
-   .. versionadded:: next
+   .. versionadded:: 3.16
 
 .. data:: TEXT
           IMAGE
@@ -7131,7 +7131,7 @@ and :mod:`!tkinter.constants` namespaces.
    in addition to ``CENTER``, ``LEFT``, ``RIGHT``, ``TOP``, ``BOTTOM``
    and ``NONE``.
 
-   .. versionadded:: next
+   .. versionadded:: 3.16
 
 .. data:: ABOVE
           BELOW
@@ -7141,7 +7141,7 @@ and :mod:`!tkinter.constants` namespaces.
    :class:`ttk.Menubutton <tkinter.ttk.Menubutton>`,
    in addition to ``LEFT`` and ``RIGHT``.
 
-   .. versionadded:: next
+   .. versionadded:: 3.16
 
 .. data:: ALWAYS
           MIDDLE
@@ -7150,7 +7150,7 @@ and :mod:`!tkinter.constants` namespaces.
    Values for the *stretch* option of :meth:`PanedWindow.paneconfigure`,
    in addition to ``FIRST`` and ``LAST``.
 
-   .. versionadded:: next
+   .. versionadded:: 3.16
 
 .. data:: DETERMINATE
           INDETERMINATE
@@ -7158,7 +7158,7 @@ and :mod:`!tkinter.constants` namespaces.
    Values for the *mode* option of
    :class:`ttk.Progressbar <tkinter.ttk.Progressbar>`.
 
-   .. versionadded:: next
+   .. versionadded:: 3.16
 
 .. data:: HOLLOW
 
@@ -7166,7 +7166,7 @@ and :mod:`!tkinter.constants` namespaces.
    :class:`Text` widget, which also accepts ``NONE`` and ``SOLID``.
    The option requires Tk 8.6 or newer.
 
-   .. versionadded:: next
+   .. versionadded:: 3.16
 
 .. data:: KEY
           FOCUSIN
@@ -7176,14 +7176,14 @@ and :mod:`!tkinter.constants` namespaces.
    and :class:`ttk.Entry <tkinter.ttk.Entry>`,
    in addition to ``ALL``, ``FOCUS`` and ``NONE``.
 
-   .. versionadded:: next
+   .. versionadded:: 3.16
 
 .. data:: FORCED
 
    An additional validation reason reported by the ``%V`` substitution
    of the *validatecommand* option.
 
-   .. versionadded:: next
+   .. versionadded:: 3.16
 
 .. data:: UNDERLINE
           NUMERIC

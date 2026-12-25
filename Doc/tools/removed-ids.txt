@@ -32,10 +32,16 @@ c-api/threads.html: c.PyEval_InitThreads
 faq/library.html: none-of-my-threads-seem-to-run-why
 library/asyncio-task.html: terminating-a-task-group
 library/dis.html: opcode-DELETE_ATTR
+library/dis.html: opcode-DELETE_DEREF
 library/dis.html: opcode-DELETE_GLOBAL
 library/dis.html: opcode-DELETE_NAME
 library/dis.html: opcode-GET_YIELD_FROM_ITER
 library/asyncio-llapi-index.html: event-loop-policies
+library/pickle.html: relationship-to-other-python-modules
+library/pickle.html: comparison-with-marshal
+library/pickle.html: comparison-with-json
+library/pickle.html: pickle-restrict
+library/pickle.html: restricting-globals
 
 deprecations/index.html: pending-removal-in-python-3-15
 deprecations/index.html: pending-removal-in-python-3-16
@@ -111,6 +117,7 @@ reference/expressions.html: generator.__next__
 reference/expressions.html: generator.close
 reference/expressions.html: generator.send
 reference/expressions.html: generator.throw
+reference/expressions.html: examples
 
 # Obsolete sections in 'turtle' docs
 library/turtle.html: changes-since-python-2-6
@@ -126,6 +133,11 @@ library/concurrent.interpreters.html: concurrent.interpreters.QueueFullError
 
 # Removed footnote
 c-api/exceptions.html: win
+
+# Removed grammar snippet tokens:
+reference/expressions.html: grammar-token-python-grammar-yield_from
+reference/expressions.html: grammar-token-python-grammar-yield_list
+reference/simple_stmts.html: grammar-token-python-grammar-yield_stmt
 
 # Classic Mac OS attributes that 'os.stat_result' does not have
 library/os.html: os.stat_result.st_creator
@@ -151,3 +163,16 @@ howto/a-conceptual-overview-of-asyncio.html: awaiting-coroutines
 howto/a-conceptual-overview-of-asyncio.html: awaiting-tasks
 howto/a-conceptual-overview-of-asyncio.html: event-loop
 howto/a-conceptual-overview-of-asyncio.html: the-inner-workings-of-coroutines
+
+# Documented on a separate page
+c-api/object.html: c.Py_CONSTANT_ELLIPSIS
+c-api/object.html: c.Py_CONSTANT_EMPTY_BYTES
+c-api/object.html: c.Py_CONSTANT_EMPTY_STR
+c-api/object.html: c.Py_CONSTANT_EMPTY_TUPLE
+c-api/object.html: c.Py_CONSTANT_FALSE
+c-api/object.html: c.Py_CONSTANT_NONE
+c-api/object.html: c.Py_CONSTANT_NOT_IMPLEMENTED
+c-api/object.html: c.Py_CONSTANT_ONE
+c-api/object.html: c.Py_CONSTANT_TRUE
+c-api/object.html: c.Py_CONSTANT_ZERO
+

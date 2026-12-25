@@ -448,7 +448,7 @@ StreamWriter
 
       .. versionadded:: 3.7
 
-      .. versionchanged:: next
+      .. versionchanged:: 3.16
          The method no longer raises :exc:`BrokenPipeError`,
          :exc:`ConnectionResetError` or :exc:`ConnectionAbortedError`
          if the connection was closed by the peer.

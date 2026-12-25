@@ -365,11 +365,13 @@ class BaseTaskTests:
             agen = gen()
             await anext(agen)
             task = self.new_task(self.loop, getattr(agen, method)(*args))
+            before = task.get_stack()
             await asyncio.sleep(0)
             frame = agen.ag_frame
             stack = task.get_stack()
             await task
             try:
+                self.assertEqual(before, [])
                 self.assertEqual(stack, [frame])
                 self.assertEqual(task.get_stack(), [])
             finally:
@@ -1125,6 +1127,36 @@ class BaseTaskTests:
         self.assertTrue(task.cancelled())
         self.assertTrue(nested_task.cancelled())
         self.assertTrue(fut.cancelled())
+
+    def test_cancel_stepped_during_fut_waiter_cancel(self):
+        # gh-164120: the task is stepped while Task.cancel() cancels the
+        # awaited future, e.g. by the loop thread when the GC runs a
+        # coroutine's finalizer in another thread.
+        loop = asyncio.new_event_loop()
+        self.set_event_loop(loop)
+        call_soon = loop.call_soon
+
+        def call_soon_and_run(callback, *args, context=None):
+            handle = call_soon(callback, *args, context=context)
+            handle._run()
+            handle.cancel()
+            return handle
+
+        async def coro():
+            try:
+                await self.new_future(loop)
+            except asyncio.CancelledError:
+                return 12
+
+        def cancel():
+            with mock.patch.object(loop, 'call_soon', call_soon_and_run):
+                self.assertTrue(task.cancel())
+
+        task = self.new_task(loop, coro())
+        test_utils.run_briefly(loop)
+        loop.call_soon(cancel)
+        test_utils.run_briefly(loop)
+        self.assertEqual(task.result(), 12)
 
     def assert_text_contains(self, text, substr):
         if substr not in text:
@@ -2856,6 +2888,27 @@ class BaseTaskTests:
             await task
 
         self.loop.run_until_complete(coro())
+
+    def test_add_done_callback_context_none(self):
+        # context=None must capture the caller's context at registration time,
+        # not the task's own context in which it completes.
+        cvar = contextvars.ContextVar('cvar', default='unset')
+        seen = []
+
+        async def coro():
+            cvar.set('inside-task')
+
+        task = self.new_task(self.loop, coro())
+
+        def add_callback():
+            cvar.set('at-add-time')
+            task.add_done_callback(lambda _: seen.append(cvar.get()),
+                                   context=None)
+
+        contextvars.copy_context().run(add_callback)
+        self.loop.run_until_complete(task)
+
+        self.assertEqual(seen, ['at-add-time'])
 
     def test_context_1(self):
         cvar = contextvars.ContextVar('cvar', default='nope')

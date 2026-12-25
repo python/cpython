@@ -1616,6 +1616,8 @@ class TestGetStackTrace(RemoteInspectionTestBase):
                         {
                             "Task-1": [
                                 (
+                                    (taskgroups.__file__, ANY, "TaskGroup._aexit", None),
+                                    (taskgroups.__file__, ANY, "TaskGroup.__aexit__", None),
                                     (staggered.__file__, ANY, "staggered_race", None),
                                     (script_name, 21, "main", None),
                                 )
@@ -1652,6 +1654,8 @@ class TestGetStackTrace(RemoteInspectionTestBase):
                                 (
                                     "Task-1",
                                     (
+                                        (taskgroups.__file__, ANY, "TaskGroup._aexit", None),
+                                        (taskgroups.__file__, ANY, "TaskGroup.__aexit__", None),
                                         (staggered.__file__, ANY, "staggered_race", None),
                                         (script_name, 21, "main", None),
                                     ),

@@ -872,6 +872,39 @@ class StreamTests(test_utils.TestCase):
         self.assertEqual(messages, [])
 
     @unittest.skipIf(ssl is None, 'No ssl module')
+    def test_start_tls_buffered_data_client(self):
+
+        async def server_handler(client_reader, client_writer):
+            client_writer.write(b"injected\n")
+            await client_writer.drain()
+            await client_reader.read()
+            client_writer.close()
+            await client_writer.wait_closed()
+
+        async def client(addr):
+            reader, writer = await asyncio.open_connection(*addr)
+            await reader._wait_for_data('test_start_tls_buffered_data_client')
+            self.assertTrue(reader._buffer)
+            with self.assertRaises(ssl.SSLError):
+                await writer.start_tls(test_utils.simple_client_sslcontext())
+            self.assertFalse(reader._buffer)
+            writer.close()
+
+        async def run_test():
+            server = await asyncio.start_server(
+                server_handler, socket_helper.HOSTv4, 0)
+            server_addr = server.sockets[0].getsockname()
+
+            await client(server_addr)
+            server.close()
+            await server.wait_closed()
+
+        messages = []
+        self.loop.set_exception_handler(lambda loop, ctx: messages.append(ctx))
+        self.loop.run_until_complete(run_test())
+        self.assertEqual(messages, [])
+
+    @unittest.skipIf(ssl is None, 'No ssl module')
     def test_start_tls_connection_lost_during_handshake(self):
         # The protocol must get connection_lost() when the connection is
         # lost while the start_tls() handshake is in progress, so that
@@ -1172,6 +1205,7 @@ class StreamTests(test_utils.TestCase):
         # gh-83037: wait_closed() must not raise if the peer
         # resets the connection.
         async def handle_client(rd, wr):
+            connected.set()
             try:
                 with self.assertRaises(ConnectionResetError):
                     await rd.read()
@@ -1187,7 +1221,9 @@ class StreamTests(test_utils.TestCase):
                 handle_client, socket_helper.HOST, 0)
             addr = server.sockets[0].getsockname()[:2]
             with socket.create_connection(addr) as sock:
-                await asyncio.sleep(0)
+                # the connection must be accepted before it is reset,
+                # otherwise the handler may never run (e.g. on FreeBSD)
+                await connected.wait()
                 # send RST instead of FIN on close
                 sock.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER,
                                 struct.pack('ii', 1, 0))
@@ -1196,6 +1232,7 @@ class StreamTests(test_utils.TestCase):
             server.close()
             await server.wait_closed()
 
+        connected = asyncio.Event()
         done = self.loop.create_future()
         self.loop.run_until_complete(main())
 
