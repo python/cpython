@@ -1,0 +1,2 @@
+Fix a crash when compiling a postponed annotation containing a template
+string with an :class:`ast.Interpolation` whose ``str`` field is ``None``.

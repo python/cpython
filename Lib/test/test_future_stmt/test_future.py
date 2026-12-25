@@ -470,6 +470,13 @@ class AnnotationsFutureTestCase(unittest.TestCase):
         eq("a or b.func() ?? c")
         eq("(a if True else b.func()) ?? c")
 
+    def test_tstring_annotation_with_none_str(self):
+        tree = ast.parse("from __future__ import annotations\nx: t'{a + b!r}'")
+        tree.body[1].annotation.values[0].str = None
+        scope = {}
+        exec(compile(tree, "<test>", "exec"), scope)
+        self.assertEqual(scope["__annotations__"]["x"], "t'{a + b!r}'")
+
     def test_fstring_debug_annotations(self):
         # f-strings with '=' don't round trip very well, so set the expected
         # result explicitly.
