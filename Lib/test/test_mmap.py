@@ -1,12 +1,13 @@
 from test import support
 from test.support import (
-    requires, _2G, _4G, gc_collect, cpython_only, is_emscripten, is_apple,
+    requires, _2G, _4G, gc_collect, cpython_only, is_emscripten,
     in_systemd_nspawn_sync_suppressed,
 )
 from test.support.import_helper import import_module
 from test.support.os_helper import TESTFN, unlink
 from test.support.script_helper import assert_python_ok
 import errno
+import functools
 import unittest
 import os
 import re
@@ -1270,6 +1271,23 @@ class MmapTests(unittest.TestCase):
                 m2.set_name('should_fail')
 
 
+@functools.cache
+def _supports_sparse_files():
+    # Create a file with a 16 MiB hole and check that the hole does not
+    # occupy disk space.
+    size = 16 * 1024 * 1024
+    try:
+        with open(TESTFN, 'w+b') as f:
+            f.seek(size)
+            f.write(b' ')
+            f.flush()
+            os.fsync(f.fileno())
+            blocks = getattr(os.fstat(f.fileno()), 'st_blocks', None)
+    finally:
+        unlink(TESTFN)
+    return blocks is not None and blocks * 512 < size // 2
+
+
 class LargeMmapTests(unittest.TestCase):
 
     def setUp(self):
@@ -1279,7 +1297,7 @@ class LargeMmapTests(unittest.TestCase):
         unlink(TESTFN)
 
     def _make_test_file(self, num_zeroes, tail):
-        if sys.platform[:3] == 'win' or is_apple:
+        if sys.platform[:3] == 'win' or not _supports_sparse_files():
             requires('largefile',
                 'test requires %s bytes and a long time to run' % str(0x180000000))
         f = open(TESTFN, 'w+b')
