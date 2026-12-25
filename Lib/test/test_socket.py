@@ -2051,6 +2051,17 @@ class GeneralModuleTests(unittest.TestCase):
         )
         self.assertEqual(sockaddr, ('ff02::1de:c0:face:8d', 1234, 0, 0))
 
+    def test_getfqdn_skip_arpa(self):
+        # gh-79345: reverse lookup labels are not fully qualified host names
+        ip6 = '1.' + '0.'*31 + 'ip6.arpa'
+        result = ('localhost', [ip6], ['::1'])
+        with mock.patch('socket.gethostbyaddr', return_value=result):
+            self.assertEqual(socket.getfqdn('localhost'), 'localhost')
+        result = ('localhost', ['1.0.0.127.IN-ADDR.ARPA', 'host.example'],
+                  ['127.0.0.1'])
+        with mock.patch('socket.gethostbyaddr', return_value=result):
+            self.assertEqual(socket.getfqdn('localhost'), 'host.example')
+
     def test_getfqdn_filter_localhost(self):
         self.assertEqual(socket.getfqdn(), socket.getfqdn("0.0.0.0"))
         self.assertEqual(socket.getfqdn(), socket.getfqdn("::"))

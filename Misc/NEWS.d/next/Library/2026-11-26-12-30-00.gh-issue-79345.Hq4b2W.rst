@@ -1,0 +1,1 @@
+:func:`socket.getfqdn` no longer returns reverse lookup names ending with ``.arpa`` (such as ``1.0.0.127.in-addr.arpa``) as the fully qualified domain name.
