@@ -1,0 +1,4 @@
+:meth:`zipfile.ZipFile.read` and :meth:`!zipfile.ZipExtFile.read` without a
+size no longer decompress a member past its :attr:`~zipfile.ZipInfo.file_size`
+before returning. An archive that states a smaller size than its data
+expands to made them use memory for all of it.
