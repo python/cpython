@@ -1,0 +1,2 @@
+Reject sub-minute UTC offsets in :func:`email.utils.format_datetime` with a
+:exc:`ValueError` instead of emitting a six-digit RFC 2822 zone.
