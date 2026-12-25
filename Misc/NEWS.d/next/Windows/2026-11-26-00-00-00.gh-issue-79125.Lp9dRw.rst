@@ -1,0 +1,1 @@
+:func:`shutil.disk_usage` now accepts a path to a file longer than ``MAX_PATH`` characters on Windows.
