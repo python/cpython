@@ -1,0 +1,1 @@
+The post-mortem debugging session entered by ``python -m pdb`` on an uncaught exception no longer shows the frames of :mod:`pdb` and :mod:`bdb` in the traceback and the stack.

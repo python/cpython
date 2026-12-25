@@ -3901,6 +3901,19 @@ def main():
             print("The program exited via sys.exit(). Exit status:", end=' ')
             print(e)
         except BaseException as e:
+            # Hide the frames of pdb itself from the traceback.
+            import __main__
+            tb = e.__traceback__
+            # The target code runs in the __main__ namespace.
+            while tb is not None and tb.tb_frame.f_globals is not __main__.__dict__:
+                tb = tb.tb_next
+            # Skip the wrapper of a script (see _ScriptTarget.code).
+            if (tb is not None and tb.tb_next is not None
+                    and tb.tb_frame.f_code.co_filename == '<string>'):
+                tb = tb.tb_next
+            # Keep the full traceback if the target was not reached.
+            if tb is not None:
+                e.__traceback__ = tb
             traceback.print_exception(e, colorize=_colorize.can_colorize())
             print("Uncaught exception. Entering post mortem debugging")
             print("Running 'cont' or 'step' will restart the program")
