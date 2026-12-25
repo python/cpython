@@ -311,15 +311,18 @@ processes:
           p.join()
 
    The two connection objects returned by :func:`Pipe` represent the two ends of
-   the pipe.  Each connection object has :meth:`~Connection.send` and
-   :meth:`~Connection.recv` methods (among others).  Note that data in a pipe
+   the pipe.  Each connection object has
+   :meth:`~multiprocessing.connection.Connection.send` and
+   :meth:`~multiprocessing.connection.Connection.recv` methods
+   (among others).  Note that data in a pipe
    may become corrupted if two processes (or threads) try to read from or write
    to the *same* end of the pipe at the same time.  Of course there is no risk
    of corruption from processes using different ends of the pipe at the same
    time.
 
-   The :meth:`~Connection.send` method serializes the object and
-   :meth:`~Connection.recv` re-creates the object.
+   The :meth:`~multiprocessing.connection.Connection.send` method serializes
+   the object and :meth:`~multiprocessing.connection.Connection.recv`
+   re-creates the object.
 
 Synchronization between processes
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -820,7 +823,8 @@ or creating these objects.
 
 .. exception:: BufferTooShort
 
-   Exception raised by :meth:`Connection.recv_bytes_into` when the supplied
+   Exception raised by :meth:`Connection.recv_bytes_into
+   <multiprocessing.connection.Connection.recv_bytes_into>` when the supplied
    buffer object is too small for the message read.
 
    If ``e`` is an instance of :exc:`BufferTooShort` then ``e.args[0]`` will give
@@ -927,8 +931,9 @@ For an example of the usage of queues for interprocess communication see
    used for receiving messages and ``conn2`` can only be used for sending
    messages.
 
-   The :meth:`~multiprocessing.Connection.send` method serializes the object using
-   :mod:`pickle` and the :meth:`~multiprocessing.Connection.recv` re-creates the object.
+   The :meth:`~multiprocessing.connection.Connection.send` method serializes
+   the object using :mod:`pickle` and the
+   :meth:`~multiprocessing.connection.Connection.recv` re-creates the object.
 
 .. class:: Queue([maxsize])
 
@@ -1254,7 +1259,8 @@ Miscellaneous
    work in every process.
 
    For this to work, it must be called before the forkserver process has been
-   launched (before creating a :class:`Pool` or starting a :class:`Process`).
+   launched (before creating a :class:`~multiprocessing.pool.Pool` or starting
+   a :class:`Process`).
 
    The *on_error* parameter controls how :exc:`ImportError` exceptions during
    module preloading are handled: ``"ignore"`` (default) silently ignores
@@ -1385,7 +1391,8 @@ Connection objects are usually created using
       that position.  Offset must be a non-negative integer less than the
       length of *buf* (in bytes).
 
-      If the buffer is too short then a :exc:`BufferTooShort` exception is
+      If the buffer is too short then a
+      :exc:`~multiprocessing.BufferTooShort` exception is
       raised and the complete message is available as ``e.args[0]`` where ``e``
       is the exception instance.
 
@@ -1426,7 +1433,8 @@ For example:
     receives, which can be a security risk unless you can trust the process
     which sent the message.
 
-    Therefore, unless the connection object was produced using :func:`Pipe` you
+    Therefore, unless the connection object was produced using
+    :func:`~multiprocessing.Pipe` you
     should only use the :meth:`~Connection.recv` and :meth:`~Connection.send`
     methods after performing some sort of authentication.  See
     :ref:`multiprocessing-auth-keys`.
@@ -1667,7 +1675,7 @@ object -- see :ref:`multiprocessing-managers`.
 
    Some of this package's functionality requires a functioning shared semaphore
    implementation on the host operating system. Without one, the
-   :mod:`multiprocessing.synchronize` module will be disabled, and attempts to
+   :mod:`!multiprocessing.synchronize` module will be disabled, and attempts to
    import it will result in an :exc:`ImportError`. See
    :issue:`3770` for additional information.
 
@@ -1844,8 +1852,8 @@ processes.
    :ref:`global-start-method` for more details.
 
    A synchronized wrapper will have two methods in addition to those of the
-   object it wraps: :meth:`get_obj` returns the wrapped object and
-   :meth:`get_lock` returns the lock object used for synchronization.
+   object it wraps: :meth:`!get_obj` returns the wrapped object and
+   :meth:`!get_lock` returns the lock object used for synchronization.
 
    Note that accessing the ctypes object through the wrapper can be a lot slower
    than accessing the raw ctypes object.
@@ -1979,16 +1987,16 @@ their parent process exits.  The manager classes are defined in the
 
    .. method:: get_server()
 
-      Returns a :class:`Server` object which represents the actual server under
-      the control of the Manager. The :class:`Server` object supports the
-      :meth:`serve_forever` method::
+      Returns a :class:`!Server` object which represents the actual server under
+      the control of the Manager. The :class:`!Server` object supports the
+      :meth:`!serve_forever` method::
 
       >>> from multiprocessing.managers import BaseManager
       >>> manager = BaseManager(address=('', 50000), authkey=b'abc')
       >>> server = manager.get_server()
       >>> server.serve_forever()
 
-      :class:`Server` additionally has an :attr:`address` attribute.
+      :class:`!Server` additionally has an :attr:`address` attribute.
 
    .. method:: connect()
 
@@ -2026,7 +2034,7 @@ their parent process exits.  The manager classes are defined in the
       *exposed* is used to specify a sequence of method names which proxies for
       this typeid should be allowed to access using
       :meth:`BaseProxy._callmethod`.  (If *exposed* is ``None`` then
-      :attr:`proxytype._exposed_` is used instead if it exists.)  In the case
+      :attr:`!proxytype._exposed_` is used instead if it exists.)  In the case
       where no exposed list is specified, all "public methods" of the shared
       object will be accessible.  (Here a "public method" means any attribute
       which has a :meth:`~object.__call__` method and whose name does not begin
@@ -2035,7 +2043,7 @@ their parent process exits.  The manager classes are defined in the
       *method_to_typeid* is a mapping used to specify the return type of those
       exposed methods which should return a proxy.  It maps method names to
       typeid strings.  (If *method_to_typeid* is ``None`` then
-      :attr:`proxytype._method_to_typeid_` is used instead if it exists.)  If a
+      :attr:`!proxytype._method_to_typeid_` is used instead if it exists.)  If a
       method's name is not a key of this mapping or if the mapping is ``None``
       then the object returned by the method will be copied by value.
 
@@ -2380,7 +2388,7 @@ demonstrates a level of control over the synchronization.
 
       If an exception is raised by the call, then is re-raised by
       :meth:`_callmethod`.  If some other exception is raised in the manager's
-      process then this is converted into a :exc:`RemoteError` exception and is
+      process then this is converted into a :exc:`!RemoteError` exception and is
       raised by :meth:`_callmethod`.
 
       Note in particular that an exception will be raised if *methodname* has
@@ -2453,11 +2461,11 @@ with the :class:`Pool` class.
 
    *context* can be used to specify the context used for starting
    the worker processes.  Usually a pool is created using the
-   function :func:`multiprocessing.Pool` or the :meth:`Pool` method
+   function :func:`!multiprocessing.Pool` or the :meth:`Pool` method
    of a context object.  In both cases *context* is set
    appropriately. If ``None``, calling this function will have the side effect
    of setting the current global start method if it has not been set already.
-   See the :func:`get_context` function.
+   See the :func:`~multiprocessing.get_context` function.
 
    Note that the methods of the pool object should only be called by
    the process which created the pool.
@@ -3197,7 +3205,7 @@ Beware of replacing :data:`sys.stdin` with a "file like object"
 
         os.close(sys.stdin.fileno())
 
-    in the :meth:`multiprocessing.Process._bootstrap` method --- this resulted
+    in the :meth:`!multiprocessing.Process._bootstrap` method --- this resulted
     in issues with processes-in-processes. This has been changed to::
 
         sys.stdin.close()
