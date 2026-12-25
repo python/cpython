@@ -4471,13 +4471,14 @@ def bœr():
             print("hello")
         """
 
-        # the time.sleep is needed for low-resolution filesystems like HFS+
+        # change the modification time explicitly for low-resolution
+        # filesystems like HFS+ and FAT
         commands = """
             filename = $_frame.f_code.co_filename
             f = open(filename, "w")
             f.write("print('goodbye')")
-            import time; time.sleep(1)
             f.close()
+            import os; os.utime(filename, (10**9, 10**9))
             ll
         """
 
@@ -4490,13 +4491,14 @@ def bœr():
             print("hello")
         """
 
-        # the time.sleep is needed for low-resolution filesystems like HFS+
+        # change the modification time explicitly for low-resolution
+        # filesystems like HFS+ and FAT
         commands = """
             filename = $_frame.f_code.co_filename
             f = open(filename, "w")
             f.write("print('goodbye')")
-            import time; time.sleep(1)
             f.close()
+            import os; os.utime(filename, (10**9, 10**9))
             restart
         """
 
@@ -4505,12 +4507,13 @@ def bœr():
         self.assertNotIn("was edited", stdout)
 
     def test_file_modified_after_execution_with_multiple_instances(self):
-        # the time.sleep is needed for low-resolution filesystems like HFS+
+        # change the modification time explicitly for low-resolution
+        # filesystems like HFS+ and FAT
         script = """
             import pdb; pdb.Pdb().set_trace()
             with open(__file__, "w") as f:
                 f.write("print('goodbye')\\n" * 5)
-                import time; time.sleep(1)
+            import os; os.utime(__file__, (10**9, 10**9))
             import pdb; pdb.Pdb().set_trace()
         """
 

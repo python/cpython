@@ -18,6 +18,9 @@ from test.support.import_helper import make_legacy_pyc
 from test.support.os_helper import without_source_date_epoch
 from test.support.os_helper import SourceDateEpochTestMeta
 
+# Some filesystems (for example FAT) cannot store timestamps before 1980.
+OLD_MTIME = 1_000_000_000
+
 
 class SimpleTest:
 
@@ -67,7 +70,7 @@ class SimpleTest:
             pyc = self.util.cache_from_source(source)
             with open(source, 'wb') as fp:
                 fp.write(b'state = "old"')
-            os.utime(source, (50, 50))
+            os.utime(source, (OLD_MTIME, OLD_MTIME))
             py_compile.compile(
                 source,
                 invalidation_mode=py_compile.PycInvalidationMode.CHECKED_HASH,
@@ -80,7 +83,7 @@ class SimpleTest:
             # Write a new source with the same mtime and size as before.
             with open(source, 'wb') as fp:
                 fp.write(b'state = "new"')
-            os.utime(source, (50, 50))
+            os.utime(source, (OLD_MTIME, OLD_MTIME))
             loader.exec_module(mod)
             self.assertEqual(mod.state, 'new')
             with open(pyc, 'rb') as fp:
@@ -99,7 +102,7 @@ class SimpleTest:
             pyc = self.util.cache_from_source(source)
             with open(source, 'wb') as fp:
                 fp.write(b'state = "old"')
-            os.utime(source, (50, 50))
+            os.utime(source, (OLD_MTIME, OLD_MTIME))
             py_compile.compile(
                 source,
                 invalidation_mode=py_compile.PycInvalidationMode.CHECKED_HASH,
@@ -112,7 +115,7 @@ class SimpleTest:
             # Write a new source with the same mtime and size as before.
             with open(source, 'wb') as fp:
                 fp.write(b'state = "new"')
-            os.utime(source, (50, 50))
+            os.utime(source, (OLD_MTIME, OLD_MTIME))
             loader.exec_module(mod)
             self.assertEqual(mod.state, 'old')
 
@@ -123,7 +126,7 @@ class SimpleTest:
             pyc = self.util.cache_from_source(source)
             with open(source, 'wb') as fp:
                 fp.write(b'state = "old"')
-            os.utime(source, (50, 50))
+            os.utime(source, (OLD_MTIME, OLD_MTIME))
             py_compile.compile(
                 source,
                 invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH,
@@ -154,7 +157,7 @@ class SimpleTest:
             pyc = self.util.cache_from_source(source)
             with open(source, 'wb') as fp:
                 fp.write(b'state = "old"')
-            os.utime(source, (50, 50))
+            os.utime(source, (OLD_MTIME, OLD_MTIME))
             py_compile.compile(
                 source,
                 invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH,
