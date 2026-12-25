@@ -1,0 +1,3 @@
+Fix bounded reads from an :class:`io.TextIOWrapper` around a
+:class:`codecs.StreamRecoder` so that the bytes are transcoded before
+decoding.

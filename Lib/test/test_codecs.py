@@ -4099,6 +4099,15 @@ class Latin1Test(unittest.TestCase):
 
 
 class StreamRecoderTest(unittest.TestCase):
+    def test_textiowrapper_sized_read(self):
+        text = 'café\nthé'
+        bio = io.BytesIO(text.encode('latin-1'))
+        sr = codecs.EncodedFile(bio, 'utf-8', 'latin-1')
+        with io.TextIOWrapper(sr, encoding='utf-8') as wrapper:
+            self.assertEqual(wrapper.read(4), 'café')
+            self.assertEqual(wrapper.readline(), '\n')
+            self.assertEqual(wrapper.read(), 'thé')
+
     def test_writelines(self):
         bio = io.BytesIO()
         codec = codecs.lookup('ascii')
