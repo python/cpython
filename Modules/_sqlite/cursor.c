@@ -535,10 +535,18 @@ begin_transaction(pysqlite_Connection *self)
 static PyObject *
 get_statement_from_cache(pysqlite_Cursor *self, PyObject *operation)
 {
-    PyObject *args[] = { NULL, operation, };  // Borrowed ref.
+    PyObject *conn_wr = NULL;
+    PyObject *res = NULL;
+    conn_wr = PyWeakref_NewRef((PyObject *)self->connection, NULL);
+    if (conn_wr == NULL) {
+        return NULL;
+    }
+    PyObject *args[] = { NULL, conn_wr, operation, };
     PyObject *cache = self->connection->statement_cache;
-    size_t nargsf = 1 | PY_VECTORCALL_ARGUMENTS_OFFSET;
-    return PyObject_Vectorcall(cache, args + 1, nargsf, NULL);
+    size_t nargsf = 2 | PY_VECTORCALL_ARGUMENTS_OFFSET;
+    res = PyObject_Vectorcall(cache, args + 1, nargsf, NULL);
+    Py_DECREF(conn_wr);
+    return res;
 }
 
 static inline int
