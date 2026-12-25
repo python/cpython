@@ -1,0 +1,3 @@
+When a :class:`multiprocessing.pool.Pool` task raises an exception that
+cannot be pickled, the resulting :exc:`!MaybeEncodingError` now includes the
+repr and the traceback of the original exception.
