@@ -621,7 +621,9 @@ class EditorWindow:
         return "break"
 
     def paste(self,event):
+        self.text.undo_block_start()
         self.text.event_generate("<<Paste>>")
+        self.text.undo_block_stop()
         self.text.see("insert")
         return "break"
 
