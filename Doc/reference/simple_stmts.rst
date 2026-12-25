@@ -20,7 +20,6 @@ simple statements is:
               : | `pass_stmt`
               : | `del_stmt`
               : | `return_stmt`
-              : | `yield_stmt`
               : | `raise_stmt`
               : | `break_stmt`
               : | `continue_stmt`
@@ -32,6 +31,7 @@ simple statements is:
 
 
 .. _exprstmts:
+.. _yield statements:
 
 Expression statements
 =====================
@@ -44,12 +44,7 @@ Expression statements
 Expression statements are used (mostly interactively) to compute and write a
 value, or (usually) to call a procedure (a function that returns no meaningful
 result; in Python, procedures return the value ``None``).  Other uses of
-expression statements are allowed and occasionally useful.  The syntax for an
-expression statement is:
-
-.. productionlist:: python-grammar
-   expression_stmt: `starred_expression`
-
+expression statements are allowed and occasionally useful.
 An expression statement evaluates the expression list (which may be a single
 expression).
 
@@ -66,6 +61,30 @@ In interactive mode, if the value is not ``None``, it is converted to a string
 using the built-in :func:`repr` function and the resulting string is written to
 standard output on a line by itself (except if the result is ``None``, so that
 procedure calls do not cause any output.)
+
+The formal grammar for an expression statement is:
+
+.. index:: pair: statement; yield
+
+.. grammar-snippet::
+   :group: python-grammar
+
+   expression_stmt: `starred_expression` | `yield_expression`
+
+.. note::
+
+   .. raw:: html
+
+      <!-- Keep old HTML IDs working -->
+      <span id='the-yield-statement'></span>
+      <span id='yield'></span>
+
+   The formal grammar for expression statements includes a special case
+   for a single :keyword:`!yield` expression, without parentheses around it.
+   This is sometimes called a :dfn:`yield statement`.
+   For complete documentation of :keyword:`!yield` semantics, see
+   the :ref:`yieldexpr` section.
+
 
 .. _assignment:
 
@@ -512,42 +531,6 @@ indicates that the asynchronous generator is done and will cause
 :exc:`StopAsyncIteration` to be raised.  A non-empty :keyword:`!return`
 statement is a syntax error in an asynchronous generator function.
 
-.. _yield:
-
-The :keyword:`!yield` statement
-===============================
-
-.. index::
-   pair: statement; yield
-   single: generator; function
-   single: generator; iterator
-   single: function; generator
-   pair: exception; StopIteration
-
-.. productionlist:: python-grammar
-   yield_stmt: `yield_expression`
-
-A :keyword:`yield` statement is semantically equivalent to a :ref:`yield
-expression <yieldexpr>`. The ``yield`` statement can be used to omit the
-parentheses that would otherwise be required in the equivalent yield expression
-statement. For example, the yield statements ::
-
-  yield <expr>
-  yield from <expr>
-
-are equivalent to the yield expression statements ::
-
-  (yield <expr>)
-  (yield from <expr>)
-
-Yield expressions and statements are only used when defining a :term:`generator`
-function, and are only used in the body of the generator function.  Using :keyword:`yield`
-in a function definition is sufficient to cause that definition to create a
-generator function instead of a normal function.
-
-For full details of :keyword:`yield` semantics, refer to the
-:ref:`yieldexpr` section.
-
 .. _raise:
 
 The :keyword:`!raise` statement
@@ -893,13 +876,16 @@ Lazy imports are only permitted at module scope. Using :keyword:`lazy`
 inside a function, class body, or
 :keyword:`try`/:keyword:`except`/:keyword:`finally` block raises a
 :exc:`SyntaxError`. Star imports cannot be lazy (``lazy from module import
-*`` is a syntax error), and :ref:`future statements <future>` cannot be
-lazy.
+*`` is a syntax error). Explicit :keyword:`lazy` syntax is also invalid for
+:ref:`future statements <future>`.
 
-When using ``lazy from ... import``, each imported name is bound to a lazy
-proxy object. The first access to any of these names triggers loading of the
-entire module and resolves only that specific name to its actual value.
-Other names remain as lazy proxies until they are accessed.
+With ``lazy from ... import``, each imported name can have its own proxy.
+If the module is already initialized, Python can bind an attribute without
+a proxy.
+Otherwise, the first access loads the module and resolves the requested name.
+Other names remain unresolved until access.
+If a name refers to a submodule, access loads that submodule and its
+dependencies.
 
 Example::
 
@@ -917,9 +903,66 @@ If an error occurs during module loading (such as :exc:`ImportError` or
 :exc:`SyntaxError`), it is raised at the point where the lazy import is first
 used, not at the import statement itself.
 
-See :pep:`810` for the full specification of lazy imports.
+The sections below describe name resolution and runtime controls.
+
+.. seealso:: :pep:`810` provides the rationale and initial specification
+   for lazy imports.
 
 .. versionadded:: 3.15
+
+Resolution and side effects
+^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Python resolves a proxy when code reads the imported name or accesses that
+name as a module attribute. After resolution, Python replaces the proxy if
+the namespace permits writes and the entry still contains that proxy.
+
+Direct access through :func:`globals` or a module's :attr:`~module.__dict__`
+returns the proxy without resolution. The same applies to dictionary
+iteration. :func:`dir` lists the names of a module and does not resolve
+its lazy imports.
+Use :class:`types.LazyImportType` to identify a proxy.
+Its :meth:`~types.LazyImportType.resolve` method returns the imported object.
+
+The module search occurs at resolution time. Changes to :data:`sys.path`
+or import hooks before resolution can change which module Python imports.
+Direct calls to :func:`__import__` and :func:`importlib.import_module`
+are eager.
+
+Module code executes when resolution loads the module.
+Side effects, such as plugin registration, occur at that time.
+If a program needs these side effects before the first use of an imported
+name, use an eager import.
+In the default ``"normal"`` mode, omit :keyword:`lazy` and exclude the module
+from :attr:`~module.__lazy_modules__`.
+
+An import failure leaves the proxy available for a later attempt.
+If resolution recursively accesses the same unresolved proxy, Python raises
+:exc:`ImportCycleError`.
+
+Runtime controls
+^^^^^^^^^^^^^^^^
+
+The default ``"normal"`` mode respects explicit :keyword:`lazy` statements
+and :attr:`~module.__lazy_modules__`.
+The ``"all"`` mode also makes other eligible module-scope imports lazy.
+Imports inside functions, class bodies, and
+:keyword:`try`/:keyword:`except`/:keyword:`finally` blocks remain eager.
+Star imports also remain eager.
+
+Set the mode with :option:`-X lazy_imports <-X>`,
+:envvar:`PYTHON_LAZY_IMPORTS`, or :func:`sys.set_lazy_imports`.
+:func:`sys.get_lazy_imports` returns the current mode.
+A mode change applies to subsequent import statements.
+It does not resolve proxies from earlier statements.
+
+:func:`sys.set_lazy_imports_filter` supplies a filter that can force any
+potentially lazy import to be eager. This also applies to explicit
+:keyword:`lazy` statements. The filter runs when the import statement executes.
+A filter exception therefore occurs at the import statement.
+The filter cannot make an otherwise eager import lazy.
+
+See also :data:`sys.lazy_modules`.
 
 .. _lazy-modules-compat:
 

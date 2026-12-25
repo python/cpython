@@ -703,9 +703,9 @@ For example, here is a set of lowercase letters::
 At run time, this corresponds roughly to calling this function::
 
    def make_lowercase_set(iterable):
-       result = set(iterable)
+       result = set()
        for x in iterable:
-           result.append(x.lower())
+           result.add(x.lower())
        return result
 
    make_lowercase_set(['a', 'A', 'b', 'C'])
@@ -726,7 +726,7 @@ At run time, this corresponds roughly to::
            result[func.__name__] = func
        return result
 
-   iterable([print, hex, any])
+   make_dict_mapping_names_to_functions([print, hex, any])
 
 As in other kinds of dictionary displays, the same key may be specified
 multiple times.
@@ -974,7 +974,7 @@ which yields the same values as the corresponding list comprehension::
    [0, 1, 4, 9, 16, 25, 36, 49, 64, 81]
 
 Thus, the example above is roughly equivalent to defining and calling
-the following generator function::
+the following :term:`generator function`::
 
    def make_generator_of_squares(iterator):
        for x in iterator:
@@ -1043,8 +1043,9 @@ the implicitly nested scope.
 If a generator expression contains either :keyword:`!async for`
 clauses or :keyword:`await` expressions it is called an
 :dfn:`asynchronous generator expression`.
-An asynchronous generator expression returns a new asynchronous generator
-object, which is an asynchronous iterator (see :ref:`async-iterators`).
+An asynchronous generator expression returns a new
+:term:`asynchronous generator iterator`, which is an
+:ref:`asynchronous iterator <async-iterators>`.
 
 The formal grammar for generator expressions is:
 
@@ -1065,213 +1066,317 @@ The formal grammar for generator expressions is:
    ``yield`` and ``yield from`` prohibited in the implicitly nested scope.
 
 
-.. _yieldexpr:
-
-Yield expressions
------------------
-
 .. index::
    pair: keyword; yield
    pair: keyword; from
    pair: yield; expression
    pair: generator; function
 
-.. productionlist:: python-grammar
-   yield_atom: "(" `yield_expression` ")"
-   yield_from: "yield" "from" `expression`
-   yield_expression: "yield" `yield_list` | `yield_from`
+.. _yield:
+.. _yieldexpr:
 
-The yield expression is used when defining a :term:`generator` function
-or an :term:`asynchronous generator` function and
-thus can only be used in the body of a function definition.  Using a yield
-expression in a function's body causes that function to be a generator function,
-and using it in an :keyword:`async def` function's body causes that
-coroutine function to be an asynchronous generator function. For example::
+.. index::
+   single: generator; function
+   single: generator; iterator
+   single: function; generator
+   pair: exception; StopIteration
 
-    def gen():  # defines a generator function
-        yield 123
+:keyword:`!yield` expressions
+-----------------------------
 
-    async def agen(): # defines an asynchronous generator function
-        yield 123
+.. This is a high-level conceptual overview.
+   The linked ":ref:`generator-types`" section (in the Builtins chapter)
+   has the details on runtime behaviour;
+   further sections *here* give details on the syntax.
+
+The :keyword:`!yield` keyword introduces a :dfn:`yield expression`.
+:keyword:`!yield` expressions may only occur inside function definitions;
+see :ref:`yield-expression-placement` for details.
+
+A function that contains one or more yield expressions
+is a :term:`generator function`.
+At runtime, calling such a function does not run its code immediately, but instead
+returns a :term:`generator iterator` which controls execution of the underlying
+function.
+
+The :keyword:`!yield` keyword is usually followed by
+an :ref:`expression <expressions>`.
+At runtime, each time the generator iterator is asked to produce the next
+value, execution proceeds to the next :keyword:`!yield` keyword, its expression
+is evaluated, and the result is used as the iterator's next value.
+
+For example::
+
+   >>> def count_to_three():
+   ...     """A generator that produces the numbers 0 to 3"""
+   ...     yield 0
+   ...     yield 1
+   ...     yield 2
+   ...     yield 1 + 2
+
+   >>> for number in count_to_three():
+   ...     print("got:", number)
+   got: 0
+   got: 1
+   got: 2
+   got: 3
+
+See :ref:`generator-types` for details on runtime behavior and
+ways to control the execution of the underlying function.
+
+If the underlying function is defined using ``async def``, it becomes an
+:term:`asynchronous generator function` instead.
+For example::
+
+   async def agen():
+      """An asynchronous generator that produces a single value"""
+      yield 123
+
+Asynchronous generator functions are described separately
+:ref:`below <asynchronous-generator-functions>`.
+
+
+:keyword:`yield` without a value
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+If the expression after a :keyword:`yield` keyword is omitted, the generator
+iterator produces ``None``::
+
+   >>> def generator():
+   ...     yield 123
+   ...     yield
+
+   >>> for value in generator():
+   ...     print("got:", value)
+   got: 123
+   got: None
+
+
+Using :keyword:`!yield` as an expression
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Usually, :keyword:`!yield` expressions are used alone on a line,
+as in the examples above.
+However, like other expressions, they can also be used in other contexts,
+such as assignments and as parts of more complex expressions.
+
+.. seealso::
+
+   This feature was originally added in :pep:`342` as a way to implement
+   coroutines.
+   While it still works, :term:`coroutine functions <coroutine function>`
+   (using :keyword:`async` and :keyword:`await`) offer a better way to
+   do this.
+
+Like other expressions, :keyword:`!yield` expressions
+can be used in assignments::
+
+   >>> def generator_function():
+   ...     value = yield 123
+   ...     print("value of yield is:", value)
+
+At runtime, when using the basic iteration protocol (:keyword:`for` or
+:func:`next`), the value of a :keyword:`!yield` expression is ``None``::
+
+   >>> for value in generator_function():
+   ...     pass
+   value of yield is: None
+
+A different value can be given by using the generator iterator's
+:meth:`~generator.send` method instead of :keyword:`!for` or :func:`!next`::
+
+   >>> generator_iterator = generator_function()
+   >>> next(generator_iterator)
+   123
+   >>> # The generator is now suspended at the "yield 123" expression.
+   >>> # Provide a value for it:
+   >>> generator_iterator.send("different")
+   value of yield is: different
+
+   Traceback (most recent call last):
+   StopIteration
+
+.. _yield-expression-parentheses:
+
+A :keyword:`!yield` expression can also appear as part of a larger expression.
+In this case, it must be enclosed in parentheses.
+For example::
+
+   >>> def adding_generator():
+   ...    sum_of_yields = (yield "first number") + (yield "second number")
+   ...    print("The sum is:", sum_of_yields)
+
+   >>> iterator = adding_generator()
+   >>> next(iterator)
+   'first number'
+   >>> iterator.send(1)
+   'second number'
+   >>> iterator.send(2)
+   The sum is: 3
+
+   Traceback (most recent call last):
+   StopIteration
+
+Parentheses around :keyword:`yield` expressions are also required in other
+contexts, such as :keyword:`if` statement conditions.
+They can be only omitted when the :keyword:`yield`
+expression is:
+
+- an :ref:`expression statement <exprstmts>`'s only expression,
+- the only expression on the right-hand side of an
+  :ref:`assignment statement <assignment>`, or
+- the replacement field expression of a :ref:`f-string <f-strings>`.
+
+
+.. index::
+   single: from; yield from expression
+
+:keyword:`!yield from` expressions
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+An expression of the form :samp:`yield from {subiterable}` is
+a :keyword:`!yield from` expression.
+
+Like a :keyword:`yield` expression, a :keyword:`!yield from` expression
+is only allowed in functions and turns the enclosing function into a generator.
+It must be parenthesized in some contexts; :ref:`the rules <yield-expression-parentheses>`
+for parentheses are the same as for :keyword:`!yield` expressions.
+
+At runtime, *subiterable* -- the expression after the :keyword:`!yield from`
+keywords -- must evaluate to an iterable.
+
+For simple iterables, :samp:`yield from {subiterable}` is essentially
+a shortened form of :samp:`for item in {subiterable}: yield item`.
+Values produced by *subiterable* are passed directly
+to the consumer of the current generator. For example::
+
+   >>> hand_movements = ['put hands up', 'put hands down']
+
+   >>> def dance():
+   ...     yield from hand_movements
+   ...     yield 'turn around'
+   ...     yield from hand_movements
+
+   >>> for move in dance():
+   ...     print(move)
+   put hands up
+   put hands down
+   turn around
+   put hands up
+   put hands down
+
+However, unlike an ordinary loop, :keyword:`!yield from` delegates the
+entire generator protocol.
+Any values passed in with :meth:`~generator.send` and any exceptions passed
+in with :meth:`~generator.throw` and :func:`~generator.close` are passed
+to the subiterator if it has the appropriate methods.
+If this is not the case, then :meth:`~generator.send` will raise
+:exc:`AttributeError` or :exc:`TypeError`, while :meth:`~generator.throw`
+and :func:`~generator.close` will raise the passed in exception immediately.
+
+When a :keyword:`!yield from` expression's *subiterable* is complete,
+the :attr:`~StopIteration.value`
+attribute of the raised :exc:`StopIteration` instance becomes the value of
+the :keyword:`!yield from` expression.
+The value can be either set explicitly when raising
+:exc:`StopIteration`, or, when the subiterator is a generator,
+by returning a value from the subgenerator's underlying function:
+
+.. code-block:: pycon
+
+   >>> def subgen():
+   ...     yield 1
+   ...     yield 2
+   ...     return 3
+
+   >>> def maingen():
+   ...     result = yield from subgen()
+   ...     yield ('result:', result)
+
+   >>> list(maingen())
+   [1, 2, ('result:', 3)]
+
+.. versionchanged:: 3.3
+   Added ``yield from <expr>`` to delegate control flow to a subiterator.
+
+.. seealso::
+
+   :pep:`380` - Syntax for Delegating to a Subgenerator
+      The proposal to introduce the :keyword:`!yield from` syntax,
+      making delegation to subgenerators easy.
+
+.. _yield-expression-placement:
+
+Where :keyword:`yield` expressions are allowed
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+A :keyword:`yield` expression can only be used in the body of a
+function definition.
+More precisely, it can only be used when the closest enclosing *block*
+is a function definition, not a module-level or class block.
+(See :ref:`prog_structure` for an explanation of blocks.)
+For example::
+
+   class C:
+       # yield is not allowed here
+
+       def foo(self):
+           yield 1  # this makes `foo` a generator function
+
+           class NestedClass:
+               # yield is not allowed here
+               pass
+
+           def nested_function():
+               # this function is *not* a generator
+
+               def double_nested():
+                   # this `yield` makes `double_nested` (but
+                   # not `nested_function`) a generator function
+                   yield 2
 
 Due to their side effects on the containing scope, ``yield`` expressions
 are not permitted as part of the implicitly defined scopes used to
-implement comprehensions and generator expressions.
+implement :ref:`comprehensions <comprehensions>` and
+:ref:`generator expressions <genexpr>`.
+
+:keyword:`!yield` expressions are also not permitted in
+:ref:`annotation scopes <annotation-scopes>`.
+
+For :keyword:`!yield from` expressions, the same restrictions apply.
 
 .. versionchanged:: 3.8
    Yield expressions prohibited in the implicitly nested scopes used to
    implement comprehensions and generator expressions.
 
-Generator functions are described below, while asynchronous generator
-functions are described separately in section
-:ref:`asynchronous-generator-functions`.
 
-When a generator function is called, it returns an iterator known as a
-generator.  That generator then controls the execution of the generator
-function.  The execution starts when one of the generator's methods is called.
-At that time, the execution proceeds to the first yield expression, where it is
-suspended again, returning the value of :token:`~python-grammar:yield_list`
-to the generator's caller,
-or ``None`` if :token:`~python-grammar:yield_list` is omitted.
-By suspended, we mean that all local state is
-retained, including the current bindings of local variables, the instruction
-pointer, the internal evaluation stack, and the state of any exception handling.
-When the execution is resumed by calling one of the generator's methods, the
-function can proceed exactly as if the yield expression were just another
-external call.  The value of the yield expression after resuming depends on the
-method which resumed the execution.  If :meth:`~generator.__next__` is used
-(typically via either a :keyword:`for` or the :func:`next` builtin) then the
-result is :const:`None`.  Otherwise, if :meth:`~generator.send` is used, then
-the result will be the value passed in to that method.
+Formal grammar of :keyword:`!yield` expressions
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-.. index:: single: coroutine
+The formal grammar of :keyword:`!yield` and :keyword:`!yield from`
+expressions is:
 
-All of this makes generator functions quite similar to coroutines; they yield
-multiple times, they have more than one entry point and their execution can be
-suspended.  The only difference is that a generator function cannot control
-where the execution should continue after it yields; the control is always
-transferred to the generator's caller.
+.. grammar-snippet::
+   :group: python-grammar
 
-Yield expressions are allowed anywhere in a :keyword:`try` construct.  If the
-generator is not resumed before it is
-finalized (by reaching a zero reference count or by being garbage collected),
-the generator-iterator's :meth:`~generator.close` method will be called,
-allowing any pending :keyword:`finally` clauses to execute.
+   yield_atom: "(" `yield_expression` ")"
 
-.. index::
-   single: from; yield from expression
+   yield_expression:
+      | 'yield' 'from' `expression`
+      | 'yield' [`starred_expression_list`]
 
-When ``yield from <expr>`` is used, the supplied expression must be an
-iterable. The values produced by iterating that iterable are passed directly
-to the caller of the current generator's methods. Any values passed in with
-:meth:`~generator.send` and any exceptions passed in with
-:meth:`~generator.throw` are passed to the underlying iterator if it has the
-appropriate methods.  If this is not the case, then :meth:`~generator.send`
-will raise :exc:`AttributeError` or :exc:`TypeError`, while
-:meth:`~generator.throw` will just raise the passed in exception immediately.
+Note that ``yield_expression``, the unparenthesized rule, also appears in
+:token:`~python-grammar:expression_stmt`,
+:token:`~python-grammar:assignment_stmt`,
+:token:`~python-grammar:augmented_assignment_stmt`,
+:token:`~python-grammar:annotated_assignment_stmt`, and
+:token:`~python-grammar:f_expression`.
 
-When the underlying iterator is complete, the :attr:`~StopIteration.value`
-attribute of the raised :exc:`StopIteration` instance becomes the value of
-the yield expression. It can be either set explicitly when raising
-:exc:`StopIteration`, or automatically when the subiterator is a generator
-(by returning a value from the subgenerator).
-
-.. versionchanged:: 3.3
-   Added ``yield from <expr>`` to delegate control flow to a subiterator.
-
-The parentheses may be omitted when the yield expression is the sole expression
-on the right hand side of an assignment statement.
-
-.. seealso::
-
-   :pep:`255` - Simple Generators
-      The proposal for adding generators and the :keyword:`yield` statement to Python.
-
-   :pep:`342` - Coroutines via Enhanced Generators
-      The proposal to enhance the API and syntax of generators, making them
-      usable as simple coroutines.
-
-   :pep:`380` - Syntax for Delegating to a Subgenerator
-      The proposal to introduce the :token:`~python-grammar:yield_from` syntax,
-      making delegation to subgenerators easy.
-
-   :pep:`525` - Asynchronous Generators
-      The proposal that expanded on :pep:`492` by adding generator capabilities to
-      coroutine functions.
-
-.. index:: pair: object; generator
-.. _generator-methods:
-
-Generator-iterator methods
-^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-This subsection describes the methods of a generator iterator.  They can
-be used to control the execution of a generator function.
-
-Note that calling any of the generator methods below when the generator
-is already executing raises a :exc:`ValueError` exception.
-
-.. index:: pair: exception; StopIteration
-
-
-.. method:: generator.__next__()
-
-   Starts the execution of a generator function or resumes it at the last
-   executed yield expression.  When a generator function is resumed with a
-   :meth:`~generator.__next__` method, the current yield expression always
-   evaluates to :const:`None`.  The execution then continues to the next yield
-   expression, where the generator is suspended again, and the value of the
-   :token:`~python-grammar:yield_list` is returned to :meth:`__next__`'s
-   caller.  If the generator exits without yielding another value, a
-   :exc:`StopIteration` exception is raised.
-
-   This method is normally called implicitly, e.g. by a :keyword:`for` loop, or
-   by the built-in :func:`next` function.
-
-
-.. method:: generator.send(value)
-
-   Resumes the execution and "sends" a value into the generator function.  The
-   *value* argument becomes the result of the current yield expression.  The
-   :meth:`send` method returns the next value yielded by the generator, or
-   raises :exc:`StopIteration` if the generator exits without yielding another
-   value.  When :meth:`send` is called to start the generator, it must be called
-   with :const:`None` as the argument, because there is no yield expression that
-   could receive the value.
-
-
-.. method:: generator.throw(value)
-            generator.throw(type[, value[, traceback]])
-
-   Raises an exception at the point where the generator was paused,
-   and returns the next value yielded by the generator function.  If the generator
-   exits without yielding another value, a :exc:`StopIteration` exception is
-   raised.  If the generator function does not catch the passed-in exception, or
-   raises a different exception, then that exception propagates to the caller.
-
-   In typical use, this is called with a single exception instance similar to the
-   way the :keyword:`raise` keyword is used.
-
-   For backwards compatibility, however, the second signature is
-   supported, following a convention from older versions of Python.
-   The *type* argument should be an exception class, and *value*
-   should be an exception instance. If the *value* is not provided, the
-   *type* constructor is called to get an instance. If *traceback*
-   is provided, it is set on the exception, otherwise any existing
-   :attr:`~BaseException.__traceback__` attribute stored in *value* may
-   be cleared.
-
-   .. versionchanged:: 3.12
-
-      The second signature \(type\[, value\[, traceback\]\]\) is deprecated and
-      may be removed in a future version of Python.
-
-.. index:: pair: exception; GeneratorExit
-
-
-.. method:: generator.close()
-
-   Raises a :exc:`GeneratorExit` exception at the point where the generator
-   function was paused (equivalent to calling ``throw(GeneratorExit)``).
-   The exception is raised by the yield expression where the generator was paused.
-   If the generator function catches the exception and returns a
-   value, this value is returned from :meth:`close`.  If the generator function
-   is already closed, or raises :exc:`GeneratorExit` (by not catching the
-   exception), :meth:`close` returns :const:`None`.  If the generator yields a
-   value, a :exc:`RuntimeError` is raised.  If the generator raises any other
-   exception, it is propagated to the caller.  If the generator has already
-   exited due to an exception or normal exit, :meth:`close` returns
-   :const:`None` and has no other effect.
-
-   .. versionchanged:: 3.13
-
-      If a generator returns a value upon being closed, the value is returned
-      by :meth:`close`.
 
 .. index:: single: yield; examples
 
-Examples
-^^^^^^^^
+Examples of :keyword:`!yield` expressions
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 Here is a simple example that demonstrates the behavior of generators and
 generator functions::
@@ -1295,13 +1400,41 @@ generator functions::
    None
    >>> print(generator.send(2))
    2
-   >>> generator.throw(TypeError, "spam")
-   TypeError('spam',)
+   >>> generator.throw(TypeError("spam"))
+   TypeError('spam')
    >>> generator.close()
    Don't forget to clean up when 'close()' is called.
 
-For examples using ``yield from``, see :ref:`pep-380` in "What's New in
-Python."
+Here is a more complex example that demonstrates ``yield from``, including
+delegation of sent values and receiving the value returned by
+a subgenerator function::
+
+    >>> def accumulate():
+    ...     tally = 0
+    ...     while True:
+    ...         next = yield
+    ...         if next is None:
+    ...             return tally
+    ...         tally += next
+    ...
+    >>> def gather_tallies(tallies):
+    ...     while True:
+    ...         tally = yield from accumulate()
+    ...         tallies.append(tally)
+    ...
+    >>> tallies = []
+    >>> acc = gather_tallies(tallies)
+    >>> next(acc)  # Ensure the accumulator is ready to accept values
+    >>> for i in range(4):
+    ...     acc.send(i)
+    ...
+    >>> acc.send(None)  # Finish the first tally
+    >>> for i in range(5):
+    ...     acc.send(i)
+    ...
+    >>> acc.send(None)  # Finish the second tally
+    >>> tallies
+    [6, 10]
 
 .. _asynchronous-generator-functions:
 
@@ -1322,7 +1455,7 @@ how a generator object would be used in a :keyword:`for` statement.
 Calling one of the asynchronous generator's methods returns an :term:`awaitable`
 object, and the execution starts when this object is awaited on. At that time,
 the execution proceeds to the first yield expression, where it is suspended
-again, returning the value of :token:`~python-grammar:yield_list` to the
+again, returning the value of the expression after :keyword:`!yield` to the
 awaiting coroutine. As with a generator, suspension means that all local state
 is retained, including the current bindings of local variables, the instruction
 pointer, the internal evaluation stack, and the state of any exception handling.
@@ -1338,8 +1471,7 @@ If an asynchronous generator happens to exit early by :keyword:`break`, the call
 task being cancelled, or other exceptions, the generator's async cleanup code
 will run and possibly raise exceptions or access context variables in an
 unexpected context--perhaps after the lifetime of tasks it depends, or
-during the event loop shutdown when the async-generator garbage collection hook
-is called.
+during the event loop shutdown.
 To prevent this, the caller must explicitly close the async generator by calling
 :meth:`~agen.aclose` method to finalize the generator and ultimately detach it
 from the event loop.
@@ -1352,104 +1484,26 @@ construct could result in a failure to execute pending :keyword:`finally`
 clauses.  In this case, it is the responsibility of the event loop or
 scheduler running the asynchronous generator to call the asynchronous
 generator-iterator's :meth:`~agen.aclose` method and run the resulting
-coroutine object, thus allowing any pending :keyword:`!finally` clauses
-to execute.
+awaitable, thus allowing any pending :keyword:`!finally` clauses to execute.
 
-To take care of finalization upon event loop termination, an event loop should
-define a *finalizer* function which takes an asynchronous generator-iterator and
-presumably calls :meth:`~agen.aclose` and executes the coroutine.
-This  *finalizer* may be registered by calling :func:`sys.set_asyncgen_hooks`.
-When first iterated over, an asynchronous generator-iterator will store the
-registered *finalizer* to be called upon finalization. For a reference example
-of a *finalizer* method see the implementation of
-``asyncio.Loop.shutdown_asyncgens`` in :source:`Lib/asyncio/base_events.py`.
+To handle finalization when an asynchronous generator is about to be garbage
+collected, an event loop should define a *finalizer* function which takes an
+asynchronous generator-iterator and schedules the awaitable returned by
+:meth:`~agen.aclose`. This *finalizer* may be registered by calling
+:func:`sys.set_asyncgen_hooks`. When first iterated over, an asynchronous
+generator-iterator will store the registered *finalizer* to be called upon
+finalization. For a reference example of a *finalizer* method see the
+implementation of ``asyncio.BaseEventLoop._asyncgen_finalizer_hook`` in
+:source:`Lib/asyncio/base_events.py`.
 
 The expression ``yield from <expr>`` is a syntax error when used in an
 asynchronous generator function.
 
-.. index:: pair: object; asynchronous-generator
-.. _asynchronous-generator-methods:
+.. seealso::
 
-Asynchronous generator-iterator methods
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-This subsection describes the methods of an asynchronous generator iterator,
-which are used to control the execution of a generator function.
-
-
-.. index:: pair: exception; StopAsyncIteration
-
-.. method:: agen.__anext__()
-   :async:
-
-   Returns an awaitable which when run starts to execute the asynchronous
-   generator or resumes it at the last executed yield expression.  When an
-   asynchronous generator function is resumed with an :meth:`~agen.__anext__`
-   method, the current yield expression always evaluates to :const:`None` in the
-   returned awaitable, which when run will continue to the next yield
-   expression. The value of the :token:`~python-grammar:yield_list` of the
-   yield expression is the value of the :exc:`StopIteration` exception raised by
-   the completing coroutine.  If the asynchronous generator exits without
-   yielding another value, the awaitable instead raises a
-   :exc:`StopAsyncIteration` exception, signalling that the asynchronous
-   iteration has completed.
-
-   This method is normally called implicitly by a :keyword:`async for` loop.
-
-
-.. method:: agen.asend(value)
-   :async:
-
-   Returns an awaitable which when run resumes the execution of the
-   asynchronous generator. As with the :meth:`~generator.send` method for a
-   generator, this "sends" a value into the asynchronous generator function,
-   and the *value* argument becomes the result of the current yield expression.
-   The awaitable returned by the :meth:`asend` method will return the next
-   value yielded by the generator as the value of the raised
-   :exc:`StopIteration`, or raises :exc:`StopAsyncIteration` if the
-   asynchronous generator exits without yielding another value.  When
-   :meth:`asend` is called to start the asynchronous
-   generator, it must be called with :const:`None` as the argument,
-   because there is no yield expression that could receive the value.
-
-
-.. method:: agen.athrow(value)
-            agen.athrow(type[, value[, traceback]])
-   :async:
-
-   Returns an awaitable that raises an exception of type ``type`` at the point
-   where the asynchronous generator was paused, and returns the next value
-   yielded by the generator function as the value of the raised
-   :exc:`StopIteration` exception.  If the asynchronous generator exits
-   without yielding another value, a :exc:`StopAsyncIteration` exception is
-   raised by the awaitable.
-   If the generator function does not catch the passed-in exception, or
-   raises a different exception, then when the awaitable is run that exception
-   propagates to the caller of the awaitable.
-
-   .. versionchanged:: 3.12
-
-      The second signature \(type\[, value\[, traceback\]\]\) is deprecated and
-      may be removed in a future version of Python.
-
-.. index:: pair: exception; GeneratorExit
-
-
-.. method:: agen.aclose()
-   :async:
-
-   Returns an awaitable that when run will throw a :exc:`GeneratorExit` into
-   the asynchronous generator function at the point where it was paused.
-   If the asynchronous generator function then exits gracefully, is already
-   closed, or raises :exc:`GeneratorExit` (by not catching the exception),
-   then the returned awaitable will raise a :exc:`StopIteration` exception.
-   Any further awaitables returned by subsequent calls to the asynchronous
-   generator will raise a :exc:`StopAsyncIteration` exception.  If the
-   asynchronous generator yields a value, a :exc:`RuntimeError` is raised
-   by the awaitable.  If the asynchronous generator raises any other exception,
-   it is propagated to the caller of the awaitable.  If the asynchronous
-   generator has already exited due to an exception or normal exit, then
-   further calls to :meth:`aclose` will return an awaitable that does nothing.
+   :pep:`525` - Asynchronous Generators
+      The proposal that expanded on :pep:`492` by adding generator capabilities to
+      coroutine functions.
 
 .. _primaries:
 
@@ -2303,12 +2357,15 @@ built-in types.
   involved, they compare mathematically (algorithmically) correct without loss
   of precision.
 
-  The not-a-number values ``float('NaN')`` and ``decimal.Decimal('NaN')`` are
+  The not-a-number floating-point numbers, like ``float('NaN')``, are
   special.  Any ordered comparison of a number to a not-a-number value is false.
   A counter-intuitive implication is that not-a-number values are not equal to
   themselves.  For example, if ``x = float('NaN')``, ``3 < x``, ``x < 3`` and
   ``x == x`` are all false, while ``x != x`` is true.  This behavior is
-  compliant with IEEE 754.
+  compliant with IEEE 754.  Similar behavior holds for
+  :class:`decimal.Decimal`'s not-a-number values, like ``Decimal('NaN')``.
+  Refer to the :ref:`Special values <decimal-notes-specials>` section
+  of the :mod:`decimal` documentation.
 
 * ``None`` and :data:`NotImplemented` are singletons.  :PEP:`8` advises that
   comparisons for singletons should always be done with ``is`` or ``is not``,
@@ -2484,6 +2541,7 @@ truth value. [#]_
 .. _and:
 .. _or:
 .. _not:
+.. _??:
 
 Boolean operations
 ==================
@@ -2493,6 +2551,7 @@ Boolean operations
    pair: Boolean; operation
 
 .. productionlist:: python-grammar
+   coalesce_test: `or_test` | `coalesce_test` "??" `or_test`
    or_test: `and_test` | `or_test` "or" `and_test`
    and_test: `not_test` | `and_test` "and" `not_test`
    not_test: `comparison` | "not" `not_test`
@@ -2519,6 +2578,12 @@ returned; otherwise, *y* is evaluated and the resulting value is returned.
 The expression ``x or y`` first evaluates *x*; if *x* is true, its value is
 returned; otherwise, *y* is evaluated and the resulting value is returned.
 
+.. index:: pair: operator; ??
+
+The expression ``x ?? y`` first evaluates *x*; if *x* is not ``None``, its
+value is returned; otherwise, *y* is evaluated and the resulting value is
+returned.
+
 Note that neither :keyword:`and` nor :keyword:`or` restrict the value and type
 they return to ``False`` and ``True``, but rather return the last evaluated
 argument.  This is sometimes useful, e.g., if ``s`` is a string that should be
@@ -2526,6 +2591,9 @@ replaced by a default value if it is empty, the expression ``s or 'foo'`` yields
 the desired value.  Because :keyword:`not` has to create a new value, it
 returns a boolean value regardless of the type of its argument
 (for example, ``not 'foo'`` produces ``False`` rather than ``''``.)
+
+.. versionadded:: 3.16
+   Added the ``None``-coalescing operator :keyword:`??`. See :pep:`824`.
 
 
 .. index::
@@ -2597,6 +2665,15 @@ The expression ``x if C else y`` first evaluates the condition, *C* rather than 
 If *C* is true, *x* is evaluated and its value is returned; otherwise, *y* is
 evaluated and its value is returned.
 
+Conditional expressions group from right to left, so
+``a if b else c if d else e`` means ``a if b else (c if d else e)``::
+
+   >>> n = 2
+   >>> print('positive' if n > 0
+   ...       else 'negative' if n < 0
+   ...       else 'zero')
+   positive
+
 See :pep:`308` for more details about conditional expressions.
 
 
@@ -2648,7 +2725,6 @@ Expression lists
    flexible_expression_list: `flexible_expression` ("," `flexible_expression`)* [","]
    starred_expression_list: `starred_expression` ("," `starred_expression`)* [","]
    expression_list: `expression` ("," `expression`)* [","]
-   yield_list: `expression_list` | `starred_expression` "," [`starred_expression_list`]
 
 .. index:: pair: object; tuple
 
@@ -2775,6 +2851,8 @@ precedence and have a left-to-right chaining feature as described in the
 | :keyword:`and`                                | Boolean AND                         |
 +-----------------------------------------------+-------------------------------------+
 | :keyword:`or`                                 | Boolean OR                          |
++-----------------------------------------------+-------------------------------------+
+| :keyword:`??`                                 | Boolean COALESCE                    |
 +-----------------------------------------------+-------------------------------------+
 | :keyword:`if <if_expr>` -- :keyword:`!else`   | Conditional expression              |
 +-----------------------------------------------+-------------------------------------+
