@@ -4059,6 +4059,24 @@ class _TestManagerRestart(BaseTestCase):
             if hasattr(manager, "shutdown"):
                 self.addCleanup(manager.shutdown)
 
+    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
+    @support.skip_if_sanitizer("TSan: leaks threads", thread=True)
+    def test_shutdown_single_reply(self):
+        # gh-88780: the server must reply only once to a shutdown request.
+        authkey = os.urandom(32)
+        manager = QueueManager(
+            address=(socket_helper.HOST, 0), authkey=authkey,
+            shutdown_timeout=SHUTDOWN_TIMEOUT)
+        manager.start()
+        self.addCleanup(manager.shutdown)
+        with multiprocessing.connection.Client(manager.address,
+                                               authkey=authkey) as conn:
+            conn.send((None, 'shutdown', (), {}))
+            self.assertEqual(conn.recv(), ('#RETURN', None))
+            with self.assertRaises(EOFError):
+                conn.recv()
+        manager._process.join(support.SHORT_TIMEOUT)
+
 
 class FakeConnection:
     def send(self, payload):

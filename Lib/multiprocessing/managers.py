@@ -214,6 +214,8 @@ class Server(object):
             except Exception:
                 msg = ('#TRACEBACK', format_exc())
             else:
+                if funcname == 'shutdown':
+                    return
                 msg = ('#RETURN', result)
 
         try:
