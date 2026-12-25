@@ -1887,9 +1887,16 @@ odictiter_reduce(PyObject *op, PyObject *Py_UNUSED(ignored))
     odictiterobject *di = (odictiterobject*)op;
 
     /* copy the iterator state */
-    odictiterobject tmp = *di;
+    odictiterobject tmp;
+    Py_BEGIN_CRITICAL_SECTION(di);
+    tmp = *di;
     Py_XINCREF(tmp.di_odict);
     Py_XINCREF(tmp.di_current);
+    Py_END_CRITICAL_SECTION();
+#ifdef Py_GIL_DISABLED
+    // The mutex was copied while locked; tmp needs its own unlocked mutex.
+    tmp.ob_base.ob_mutex = (PyMutex){0};
+#endif
 
     /* iterate the temporary into a list */
     PyObject *list = PySequence_List((PyObject*)&tmp);
