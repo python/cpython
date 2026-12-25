@@ -24,6 +24,10 @@ The arena allocation needs to be thread safe and we use an atomic bitmap to allo
 #include "mimalloc/atomic.h"
 #include "bitmap.h"
 
+#if defined(__linux__) || defined(__ANDROID__)
+#  include <sys/mman.h>
+#endif
+
 
 /* -----------------------------------------------------------
   Arena allocation
@@ -917,6 +921,14 @@ int mi_reserve_os_memory_ex(size_t size, bool commit, bool allow_large, bool exc
   void* start = _mi_os_alloc_aligned(size, MI_SEGMENT_ALIGN, commit, allow_large, &memid);
   if (start == NULL) return ENOMEM;
   const bool is_large = memid.is_pinned; // todo: use separate is_large field?
+#if defined(MI_NO_THP) && (defined(__linux__) || defined(__ANDROID__)) && defined(MADV_NOHUGEPAGE)
+  // MI_NO_THP only suppresses the explicit MADV_HUGEPAGE advice. On systems
+  // with THP=always, also prevent promotion of regular arena mappings. Keep
+  // explicit large/huge OS page mappings unchanged.
+  if (!is_large) {
+    (void)madvise(start, size, MADV_NOHUGEPAGE);
+  }
+#endif
   if (!mi_manage_os_memory_ex2(start, size, is_large, -1 /* numa node */, exclusive, memid, arena_id)) {
     _mi_os_free_ex(start, size, commit, memid);
     _mi_verbose_message("failed to reserve %zu KiB memory\n", _mi_divide_up(size, 1024));

@@ -1,0 +1,4 @@
+Fixed excessive RSS growth on Linux systems with ``THP=always`` when
+mimalloc arena mappings are promoted to transparent huge pages. Regular
+arena reservations now request ``MADV_NOHUGEPAGE`` without disabling THP
+process-wide or changing explicit huge-page allocations.
