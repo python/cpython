@@ -11057,10 +11057,7 @@ static int
 _dirnameW(WCHAR *path)
 {
     WCHAR *ptr;
-    size_t length = wcsnlen_s(path, MAX_PATH);
-    if (length == MAX_PATH) {
-        return -1;
-    }
+    size_t length = wcslen(path);
 
     /* walk the path from the end until a backslash is encountered */
     for(ptr = path + length; ptr != path; ptr--) {
