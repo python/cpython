@@ -1457,10 +1457,7 @@ encodings.
 |                    |         | supported.                |
 |                    |         |                           |
 |                    |         | The decoder accepts some  |
-|                    |         | non-canonical forms, such |
-|                    |         | as printable ASCII        |
-|                    |         | characters encoded in a   |
-|                    |         | shift sequence.           |
+|                    |         | non-canonical forms.      |
 |                    |         |                           |
 |                    |         | .. versionadded:: next    |
 +--------------------+---------+---------------------------+
