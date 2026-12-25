@@ -2202,6 +2202,11 @@ class Pdb(bdb.Bdb, cmd.Cmd):
         if not arg:
             self._print_invalid_arg(arg)
             return
+        # Tracing is not active in post-mortem debugging.
+        if self.monitoring_tracer:
+            tracing = self.monitoring_tracer._enabled
+        else:
+            tracing = sys.gettrace() is not None
         self.stop_trace()
         globals = self.curframe.f_globals
         locals = self.curframe.f_locals
@@ -2213,7 +2218,8 @@ class Pdb(bdb.Bdb, cmd.Cmd):
         except Exception:
             self._error_exc()
         self.message("LEAVING RECURSIVE DEBUGGER")
-        self.start_trace()
+        if tracing:
+            self.start_trace()
         self.lastcmd = p.lastcmd
 
     complete_debug = _complete_expression

@@ -4587,6 +4587,24 @@ def bœr():
         stdout, stderr = self.run_pdb_script(script, commands)
         self.assertIn("Restarting", stdout)
 
+    def test_debug_in_post_mortem(self):
+        script = textwrap.dedent("""
+            import pdb
+            try:
+                1/0
+            except ZeroDivisionError:
+                pdb.post_mortem()
+            print("END")
+        """)
+        commands = 'debug print(1)\ncontinue\ncontinue\n'
+        proc = subprocess.run(
+            [sys.executable, '-c', script], input=commands,
+            capture_output=True, text=True,
+            env={**os.environ, 'PYTHONIOENCODING': 'utf-8'})
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertNotIn('postcmd', proc.stdout)
+        self.assertIn('LEAVING RECURSIVE DEBUGGER\n(Pdb) END', proc.stdout)
+
     def test_relative_imports(self):
         self.module_name = 't_main'
         os_helper.rmtree(self.module_name)
