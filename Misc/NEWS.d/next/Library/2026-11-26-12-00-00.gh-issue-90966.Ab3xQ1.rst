@@ -1,0 +1,1 @@
+:func:`multiprocessing.connection.Client` now supports IPv6 addresses.
