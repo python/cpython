@@ -4341,6 +4341,37 @@ class _TestConnection(BaseTestCase):
             self.assertEqual(f.read(), b"bar")
 
     @classmethod
+    def _send_then_recv_fd(cls, conn, event):
+        conn.send_bytes(b"from child")
+        event.set()
+        cls._writefd(conn, b"baz")
+
+    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
+    @unittest.skipUnless(HAS_REDUCTION, "test needs multiprocessing.reduction")
+    @unittest.skipIf(sys.platform in ("win32", "darwin"),
+                     "fd receipt is acknowledged on this platform")
+    def test_fd_transfer_duplex(self):
+        # gh-76401: data sent by the receiver must not be consumed as
+        # an acknowledgement of the fd transfer.
+        if self.TYPE != 'processes':
+            self.skipTest("only makes sense with processes")
+        conn, child_conn = self.Pipe(duplex=True)
+        event = self.Event()
+
+        p = self.Process(target=self._send_then_recv_fd,
+                         args=(child_conn, event))
+        p.daemon = True
+        p.start()
+        self.assertTrue(event.wait(support.SHORT_TIMEOUT))
+        self.addCleanup(os_helper.unlink, os_helper.TESTFN)
+        with open(os_helper.TESTFN, "wb") as f:
+            reduction.send_handle(conn, f.fileno(), p.pid)
+        self.assertEqual(conn.recv_bytes(), b"from child")
+        p.join()
+        with open(os_helper.TESTFN, "rb") as f:
+            self.assertEqual(f.read(), b"baz")
+
+    @classmethod
     def _send_data_without_fd(self, conn):
         os.write(conn.fileno(), b"\0")
 
