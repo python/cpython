@@ -1,6 +1,7 @@
 #include "Python.h"
 #include "pycore_call.h"          // _PyObject_CallNoArgsTstate()
 #include "pycore_ceval.h"         // _Py_EnterRecursiveCallTstate()
+#include "pycore_critical_section.h"  // Py_BEGIN_CRITICAL_SECTION()
 #include "pycore_dict.h"          // _PyDict_FromItems()
 #include "pycore_function.h"      // _PyFunction_Vectorcall() definition
 #include "pycore_modsupport.h"    // _Py_VaBuildStack()
@@ -219,8 +220,22 @@ _PyObject_MakeTpCall(PyThreadState *tstate, PyObject *callable,
     }
 
     PyObject *kwdict;
-    if (keywords == NULL || PyDict_Check(keywords)) {
-        kwdict = keywords;
+    if (keywords == NULL) {
+        kwdict = NULL;
+    }
+    else if (PyDict_Check(keywords)) {
+        /* Pass tp_call a copy of the dict so that the callee cannot
+           mutate the caller's dict. */
+        if (PyDict_GET_SIZE(keywords)) {
+            kwdict = PyDict_Copy(keywords);
+            if (kwdict == NULL) {
+                Py_DECREF(argstuple);
+                return NULL;
+            }
+        }
+        else {
+            keywords = kwdict = NULL;
+        }
     }
     else {
         if (PyTuple_GET_SIZE(keywords)) {
@@ -337,9 +352,9 @@ PyObject_Vectorcall(PyObject *callable, PyObject *const *args,
 }
 
 
-PyObject *
-_PyObject_Call(PyThreadState *tstate, PyObject *callable,
-               PyObject *args, PyObject *kwargs)
+static inline PyObject *
+object_call(PyThreadState *tstate, PyObject *callable,
+            PyObject *args, PyObject *kwargs, int copy_kwargs)
 {
     ternaryfunc call;
     PyObject *result;
@@ -366,12 +381,43 @@ _PyObject_Call(PyThreadState *tstate, PyObject *callable,
             return NULL;
         }
 
+        /* Pass tp_call a copy of kwargs so that the callee cannot
+           mutate the caller's dict (gh-86199, gh-86795). */
+        PyObject *kwcopy = NULL;
+        if (copy_kwargs && kwargs != NULL && PyDict_GET_SIZE(kwargs) != 0) {
+            kwcopy = PyDict_Copy(kwargs);
+            if (kwcopy == NULL) {
+                _Py_LeaveRecursiveCallTstate(tstate);
+                return NULL;
+            }
+            kwargs = kwcopy;
+        }
+
         result = (*call)(callable, args, kwargs);
 
         _Py_LeaveRecursiveCallTstate(tstate);
 
+        Py_XDECREF(kwcopy);
+
         return _Py_CheckFunctionResult(tstate, callable, result, NULL);
     }
+}
+
+PyObject *
+_PyObject_Call(PyThreadState *tstate, PyObject *callable,
+               PyObject *args, PyObject *kwargs)
+{
+    return object_call(tstate, callable, args, kwargs, 1);
+}
+
+/* Same as _PyObject_Call(), but a tp_call callee gets kwargs itself rather
+   than a copy. The caller must not use kwargs after the call, unless
+   the callee supports vectorcall. */
+PyObject *
+_PyObject_CallOwnedKwargs(PyThreadState *tstate, PyObject *callable,
+                          PyObject *args, PyObject *kwargs)
+{
+    return object_call(tstate, callable, args, kwargs, 0);
 }
 
 PyObject *
@@ -1061,7 +1107,11 @@ _PyStack_UnpackDict(PyThreadState *tstate,
     assert(kwargs != NULL);
     assert(PyDict_Check(kwargs));
 
+    PyObject **stack;
+    PyObject *kwnames;
     Py_ssize_t nkwargs = PyDict_GET_SIZE(kwargs);
+
+retry:;
     /* Check for overflow in the PyMem_Malloc() call below. The subtraction
      * in this check cannot overflow: both maxnargs and nkwargs are
      * non-negative signed integers, so their difference fits in the type. */
@@ -1072,13 +1122,13 @@ _PyStack_UnpackDict(PyThreadState *tstate,
     }
 
     /* Add 1 to support PY_VECTORCALL_ARGUMENTS_OFFSET */
-    PyObject **stack = PyMem_Malloc((1 + nargs + nkwargs) * sizeof(args[0]));
+    stack = PyMem_Malloc((1 + nargs + nkwargs) * sizeof(args[0]));
     if (stack == NULL) {
         _PyErr_NoMemory(tstate);
         return NULL;
     }
 
-    PyObject *kwnames = PyTuple_New(nkwargs);
+    kwnames = PyTuple_New(nkwargs);
     if (kwnames == NULL) {
         PyMem_Free(stack);
         return NULL;
@@ -1092,17 +1142,28 @@ _PyStack_UnpackDict(PyThreadState *tstate,
     }
 
     PyObject **kwstack = stack + nargs;
-    /* This loop doesn't support lookup function mutating the dictionary
-       to change its size. It's a deliberate choice for speed, this function is
-       called in the performance critical hot code. */
+    /* Copy the items out under the dict's lock.  The loop allocates
+       nothing, so the critical section is never suspended mid-loop. */
     Py_ssize_t pos = 0, i = 0;
     PyObject *key, *value;
     unsigned long keys_are_strings = Py_TPFLAGS_UNICODE_SUBCLASS;
-    while (PyDict_Next(kwargs, &pos, &key, &value)) {
-        keys_are_strings &= Py_TYPE(key)->tp_flags;
-        PyTuple_SET_ITEM(kwnames, i, Py_NewRef(key));
-        kwstack[i] = Py_NewRef(value);
-        i++;
+    Py_BEGIN_CRITICAL_SECTION(kwargs);
+    if (PyDict_GET_SIZE(kwargs) == nkwargs) {
+        while (PyDict_Next(kwargs, &pos, &key, &value)) {
+            keys_are_strings &= Py_TYPE(key)->tp_flags;
+            PyTuple_SET_ITEM(kwnames, i, Py_NewRef(key));
+            kwstack[i] = Py_NewRef(value);
+            i++;
+        }
+    }
+    Py_END_CRITICAL_SECTION();
+    if (i != nkwargs) {
+        /* Resized before we locked it; redo with the new size. */
+        assert(i == 0);
+        PyMem_Free(stack - 1);
+        Py_DECREF(kwnames);
+        nkwargs = PyDict_GET_SIZE(kwargs);
+        goto retry;
     }
 
     /* keys_are_strings has the value Py_TPFLAGS_UNICODE_SUBCLASS if that

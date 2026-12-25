@@ -57,6 +57,14 @@ extern PyObject* _PyObject_Call(
     PyObject *args,
     PyObject *kwargs);
 
+// Same as _PyObject_Call(), but does not copy kwargs for a tp_call callee.
+// Export for '_testinternalcapi' shared extension
+PyAPI_FUNC(PyObject*) _PyObject_CallOwnedKwargs(
+    PyThreadState *tstate,
+    PyObject *callable,
+    PyObject *args,
+    PyObject *kwargs);
+
 // Export for 'array' shared extension
 PyAPI_FUNC(PyObject*) _PyObject_CallMethod(
     PyObject *obj,

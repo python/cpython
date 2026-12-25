@@ -2619,12 +2619,9 @@ dummy_func(
             PyObject *callable_o = PyStackRef_AsPyObjectBorrow(callable);
             PyObject *dict_o = PyStackRef_AsPyObjectBorrow(dict);
             PyObject *update_o = PyStackRef_AsPyObjectBorrow(update);
-            PyObject *dupkey = NULL;
 
-            int err = _PyDict_MergeUniq(dict_o, update_o, &dupkey);
+            int err = _PyEval_MergeKwargs(tstate, callable_o, dict_o, update_o);
             if (err < 0) {
-                _PyEval_FormatKwargsError(tstate, callable_o, update_o, dupkey);
-                Py_XDECREF(dupkey);
                 ERROR_NO_POP();
             }
             u = update;
@@ -5620,13 +5617,49 @@ dummy_func(
                 callargs = PyStackRef_FromPyObjectSteal(tuple_o);
                 PyStackRef_CLOSE(temp);
             }
+            // oparg is set if kwargs is the operand of a lone `**` unpacking,
+            // which the compiler pushes as-is. Otherwise kwargs is NULL or
+            // a new dict.
+            if (oparg) {
+                PyObject *kwargs_o = PyStackRef_AsPyObjectBorrow(kwargs);
+                PyObject *func_o = PyStackRef_AsPyObjectBorrow(func);
+                PyObject *dict_o = NULL;
+                if (!PyDict_CheckExact(kwargs_o)) {
+                    dict_o = PyDict_New();
+                    if (dict_o == NULL) {
+                        ERROR_NO_POP();
+                    }
+                    int err = _PyEval_MergeKwargs(tstate, func_o, dict_o, kwargs_o);
+                    if (err < 0) {
+                        Py_DECREF(dict_o);
+                        ERROR_NO_POP();
+                    }
+                }
+                else {
+                    // A vectorcall callee gets the items, not the dict.
+                    // tp_call gets the dict itself, so give it a copy:
+                    // the call below does not make one.
+                    vectorcallfunc vc = _PyVectorcall_FunctionInline(func_o);
+                    if (vc == NULL) {
+                        dict_o = PyDict_Copy(kwargs_o);
+                        if (dict_o == NULL) {
+                            ERROR_NO_POP();
+                        }
+                    }
+                }
+                if (dict_o != NULL) {
+                    _PyStackRef temp = kwargs;
+                    kwargs = PyStackRef_FromPyObjectSteal(dict_o);
+                    PyStackRef_CLOSE(temp);
+                }
+            }
         }
 
         op(_DO_CALL_FUNCTION_EX, (func_st, null, callargs_st, kwargs_st -- result)) {
             (void)null;
             PyObject *func = PyStackRef_AsPyObjectBorrow(func_st);
 
-            // DICT_MERGE is called before this opcode if there are kwargs.
+            // _MAKE_CALLARGS_A_TUPLE is called before this op.
             // It converts all dict subtypes in kwargs into regular dicts.
             EVAL_CALL_STAT_INC_IF_FUNCTION(EVAL_CALL_FUNCTION_EX, func);
             PyObject *result_o;
@@ -5644,7 +5677,7 @@ dummy_func(
                 if (err) {
                     ERROR_NO_POP();
                 }
-                result_o = PyObject_Call(func, callargs, kwargs);
+                result_o = _PyObject_CallOwnedKwargs(tstate, func, callargs, kwargs);
 
                 if (!PyFunction_Check(func) && !PyMethod_Check(func)) {
                     if (result_o == NULL) {
@@ -5691,7 +5724,7 @@ dummy_func(
                 assert(PyTuple_CheckExact(callargs));
                 PyObject *kwargs = PyStackRef_AsPyObjectBorrow(kwargs_st);
                 assert(kwargs == NULL || PyDict_CheckExact(kwargs));
-                result_o = PyObject_Call(func, callargs, kwargs);
+                result_o = _PyObject_CallOwnedKwargs(tstate, func, callargs, kwargs);
             }
             PyStackRef_XCLOSE(kwargs_st);
             PyStackRef_CLOSE(callargs_st);
@@ -5772,7 +5805,7 @@ dummy_func(
             assert(PyTuple_CheckExact(callargs));
             PyObject *kwargs = PyStackRef_AsPyObjectBorrow(kwargs_st);
             assert(kwargs == NULL || PyDict_CheckExact(kwargs));
-            PyObject *result_o = PyObject_Call(func, callargs, kwargs);
+            PyObject *result_o = _PyObject_CallOwnedKwargs(tstate, func, callargs, kwargs);
             PyStackRef_XCLOSE(kwargs_st);
             PyStackRef_CLOSE(callargs_st);
             DEAD(null);
