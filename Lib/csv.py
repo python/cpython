@@ -423,10 +423,12 @@ class Sniffer:
             consistency = 1.0
             # minimum consistency threshold
             threshold = 0.9
-            while len(delims) == 0 and consistency >= threshold:
+            # tolerance for the rounding errors accumulated in consistency
+            epsilon = 1e-9
+            while len(delims) == 0 and consistency >= threshold - epsilon:
                 for k, v in modeList:
                     if v[0] > 0 and v[1] > 0:
-                        if ((v[1]/total) >= consistency and
+                        if ((v[1]/total) >= consistency - epsilon and
                             (delimiters is None or k in delimiters)):
                             delims[k] = v
                 consistency -= 0.01

@@ -1,0 +1,2 @@
+Fix rounding errors in :meth:`csv.Sniffer.sniff` which prevented it from
+accepting a delimiter whose consistency is exactly the 90% threshold.
