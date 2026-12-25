@@ -1,0 +1,2 @@
+Fix crashes in :func:`compile` when an AST contains ``None`` in a list of
+exception handlers, patterns, mapping pattern keys, or identifiers.

@@ -2438,6 +2438,8 @@ class ASTValidatorTests(unittest.TestCase):
         self.stmt(t, "Try has neither except handlers nor finalbody")
         t = ast.Try([p], [], [p], [p])
         self.stmt(t, "Try has orelse but no except handlers")
+        self.stmt(ast.Try([p], [None], [], []),
+                  "None disallowed in exception handler list")
         t = ast.Try([p], [ast.ExceptHandler(None, "x", [])], [], [])
         self.stmt(t, "empty body on ExceptHandler")
         e = [ast.ExceptHandler(ast.Name("x", ast.Store()), "y", [p])]
@@ -2458,6 +2460,8 @@ class ASTValidatorTests(unittest.TestCase):
         self.stmt(t, "TryStar has neither except handlers nor finalbody")
         t = ast.TryStar([p], [], [p], [p])
         self.stmt(t, "TryStar has orelse but no except handlers")
+        self.stmt(ast.TryStar([p], [None], [], []),
+                  "None disallowed in exception handler list")
         t = ast.TryStar([p], [ast.ExceptHandler(None, "x", [])], [], [])
         self.stmt(t, "empty body on ExceptHandler")
         e = [ast.ExceptHandler(ast.Name("x", ast.Store()), "y", [p])]
@@ -2485,9 +2489,11 @@ class ASTValidatorTests(unittest.TestCase):
 
     def test_global(self):
         self.stmt(ast.Global([]), "empty names on Global")
+        self.stmt(ast.Global([None]), "None disallowed in identifier list")
 
     def test_nonlocal(self):
         self.stmt(ast.Nonlocal([]), "empty names on Nonlocal")
+        self.stmt(ast.Nonlocal([None]), "None disallowed in identifier list")
 
     def test_expr(self):
         e = ast.Expr(ast.Name("x", ast.Store()))
@@ -2790,6 +2796,32 @@ class ASTValidatorTests(unittest.TestCase):
         ast.MatchSequence([ast.MatchStar("_")]),
         ast.MatchMapping([], [], rest="_"),
     ]
+
+    def test_none_in_pattern_lists(self):
+        cases = [
+            ("[x]", "patterns"),
+            ("{1: x}", "patterns"),
+            ("C(x)", "patterns"),
+            ("C(x=y)", "kwd_patterns"),
+            ("1 | 2", "patterns"),
+        ]
+        for source, field in cases:
+            with self.subTest(source=source, field=field):
+                stmt = ast.parse(f"match x:\n    case {source}: pass").body[0]
+                patterns = getattr(stmt.cases[0].pattern, field)
+                patterns[0] = None
+                self.stmt(stmt, "None disallowed in pattern list")
+
+    def test_none_in_match_mapping_keys(self):
+        stmt = ast.parse("match x:\n    case {None: x}: pass").body[0]
+        self.stmt(stmt)
+        stmt.cases[0].pattern.keys = [None]
+        self.stmt(stmt, "None disallowed in expression list")
+
+    def test_none_in_match_class_kwd_attrs(self):
+        stmt = ast.parse("match x:\n    case C(x=y): pass").body[0]
+        stmt.cases[0].pattern.kwd_attrs = [None]
+        self.stmt(stmt, "None disallowed in identifier list")
 
     def test_match_validation_pattern(self):
         name_x = ast.Name('x', ast.Load())
