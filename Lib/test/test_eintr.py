@@ -91,9 +91,9 @@ class EINTRBaseTest(unittest.TestCase):
         self.assertGreaterEqual(elapsed, self.sleep_time - CLOCK_RES)
 
 
-@isolation.runInSubprocess()
 @support.requires_resource('walltime')
 @unittest.skipUnless(hasattr(signal, "setitimer"), "requires setitimer()")
+@isolation.runInSubprocess()
 class OSEINTRTest(EINTRBaseTest):
     """ EINTR tests for the os module. """
 
@@ -209,9 +209,9 @@ class OSEINTRTest(EINTRBaseTest):
             self.assertEqual(proc.wait(), 0)
 
 
-@isolation.runInSubprocess()
 @support.requires_resource('walltime')
 @unittest.skipUnless(hasattr(signal, "setitimer"), "requires setitimer()")
+@isolation.runInSubprocess()
 class SocketEINTRTest(EINTRBaseTest):
     """ EINTR tests for the socket module. """
 
@@ -396,9 +396,9 @@ class SocketEINTRTest(EINTRBaseTest):
                         self.os_open)
 
 
-@isolation.runInSubprocess()
 @support.requires_resource('walltime')
 @unittest.skipUnless(hasattr(signal, "setitimer"), "requires setitimer()")
+@isolation.runInSubprocess()
 class TimeEINTRTest(EINTRBaseTest):
     """ EINTR tests for the time module. """
 
@@ -410,13 +410,13 @@ class TimeEINTRTest(EINTRBaseTest):
         self.check_elapsed_time(dt)
 
 
-@isolation.runInSubprocess()
 @support.requires_resource('walltime')
 @unittest.skipUnless(hasattr(signal, "setitimer"), "requires setitimer()")
 # bpo-30320: Need pthread_sigmask() to block the signal, otherwise the test
 # is vulnerable to a race condition between the child and the parent processes.
 @unittest.skipUnless(hasattr(signal, 'pthread_sigmask'),
                      'need signal.pthread_sigmask()')
+@isolation.runInSubprocess()
 class SignalEINTRTest(EINTRBaseTest):
     """ EINTR tests for the signal module. """
 
@@ -461,9 +461,9 @@ class SignalEINTRTest(EINTRBaseTest):
         self.check_sigwait(wait_func)
 
 
-@isolation.runInSubprocess()
 @support.requires_resource('walltime')
 @unittest.skipUnless(hasattr(signal, "setitimer"), "requires setitimer()")
+@isolation.runInSubprocess()
 class SelectEINTRTest(EINTRBaseTest):
     """ EINTR tests for the select module. """
 
@@ -520,9 +520,9 @@ class SelectEINTRTest(EINTRBaseTest):
         self.check_elapsed_time(dt)
 
 
-@isolation.runInSubprocess()
 @support.requires_resource('walltime')
 @unittest.skipUnless(hasattr(signal, "setitimer"), "requires setitimer()")
+@isolation.runInSubprocess()
 class FCNTLEINTRTest(EINTRBaseTest):
     def _lock(self, lock_func, lock_name):
         self.addCleanup(os_helper.unlink, os_helper.TESTFN)
