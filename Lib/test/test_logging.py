@@ -6725,6 +6725,75 @@ class RotatingFileHandlerTest(BaseFileTest):
         self.assertFalse(os.path.exists(namer(self.fn + ".3")))
         rh.close()
 
+    def test_failed_rollover_keeps_backups(self):
+        # gh-162757: if renaming the current log fails, do not delete backups.
+        os.unlink(self.fn)
+        dirname = os.path.dirname(self.fn)
+        base = os.path.basename(self.fn)
+
+        # Seed current + backup files with known contents (avoid relying on
+        # size-based rollover to place generations, which is timing-sensitive).
+        with open(self.fn, "w", encoding="utf-8") as f:
+            f.write("CURRENT\n")
+        for i, label in ((1, "GEN4"), (2, "GEN3"), (3, "GEN2"), (4, "GEN1")):
+            path = self.fn + ".%d" % i
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(label + "\n")
+            self.rmfiles.append(path)
+
+        rh = logging.handlers.RotatingFileHandler(
+            self.fn, encoding="utf-8", backupCount=4, maxBytes=1)
+        rh.setFormatter(logging.Formatter("%(message)s"))
+
+        real_rename = os.rename
+        path = self.fn
+
+        def locked_rename(src, dst):
+            if os.fspath(src) == path:
+                raise PermissionError(13, "simulated: file in use")
+            return real_rename(src, dst)
+
+        with patch("os.rename", locked_rename):
+            rh.emit(logging.makeLogRecord({"msg": "LOCKED " + "x" * 30}))
+
+        after_text = ""
+        for name in sorted(os.listdir(dirname)):
+            if not (name == base or name.startswith(base + ".")):
+                continue
+            fpath = os.path.join(dirname, name)
+            if os.path.isfile(fpath):
+                with open(fpath, encoding="utf-8") as f:
+                    after_text += f.read()
+        for label in ("GEN1", "GEN2", "GEN3", "GEN4"):
+            self.assertIn(label, after_text,
+                          "%s was deleted by a failed rollover" % label)
+        self.assertFalse(os.path.exists(self.fn + ".rolling"))
+        rh.close()
+
+    def test_failed_rollover_preserves_custom_rotator_destination(self):
+        # gh-162757: custom rotators must still receive the final destination
+        # name (e.g. app.log.1.gz), not a temporary staging name.
+        os.unlink(self.fn)
+        seen = []
+
+        def namer(name):
+            return name + ".gz"
+
+        def rotator(source, dest):
+            seen.append(os.path.basename(dest))
+            if os.path.exists(source):
+                os.rename(source, dest)
+
+        rh = logging.handlers.RotatingFileHandler(
+            self.fn, encoding="utf-8", backupCount=2, maxBytes=1)
+        rh.namer = namer
+        rh.rotator = rotator
+        rh.emit(self.next_rec())
+        rh.emit(self.next_rec())
+        self.assertEqual(seen, [os.path.basename(self.fn) + ".1.gz"])
+        self.assertFalse(os.path.exists(self.fn + ".rolling"))
+        rh.close()
+
 class TimedRotatingFileHandlerTest(BaseFileTest):
     def assert_rollover_contents(self, when, timestamps, expected, **kwargs):
         with tempfile.TemporaryDirectory() as dirname:
