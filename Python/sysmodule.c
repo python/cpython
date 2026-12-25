@@ -1134,6 +1134,11 @@ trace_trampoline(PyObject *self, PyFrameObject *frame,
     }
     else {
         Py_DECREF(result);
+        if (what == PyTrace_CALL) {
+            // The frame of a resumed generator or coroutine can still have
+            // the local trace function set before it was suspended.
+            Py_CLEAR(frame->f_trace);
+        }
     }
     return 0;
 }
