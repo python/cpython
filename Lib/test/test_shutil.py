@@ -1681,8 +1681,38 @@ class TestCopy(BaseTest, unittest.TestCase):
                                    shutil.copyfile, TESTFN, TESTFN2)
             self.assertRaisesRegex(shutil.SpecialFileError, 'is a named pipe',
                                    shutil.copyfile, __file__, TESTFN)
+            self.assertRaises(SameFileError, shutil.copyfile, TESTFN, TESTFN)
+
+            # A failed same-file check must not bypass the pipe check.
+            results = [OSError(), os.stat(TESTFN)]
+            with (unittest.mock.patch('os.stat', side_effect=results),
+                  unittest.mock.patch('shutil.open', create=True,
+                                      side_effect=AssertionError)):
+                self.assertRaises(shutil.SpecialFileError,
+                                  shutil.copyfile, TESTFN, TESTFN2)
         finally:
             os.remove(TESTFN)
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), 'requires os.mkfifo()')
+    @unittest.skipIf(sys.platform == "vxworks",
+                     "fifo requires special path on VxWorks")
+    def test_copyfile_replaced_destination(self):
+        directory = self.mkdtemp()
+        dst = os.path.join(directory, 'dst')
+        create_file(dst)
+        with os.scandir(directory) as entries:
+            entry = next(entries)
+        entry.stat()  # Cache the regular file before replacing it.
+        os.unlink(dst)
+        try:
+            os.mkfifo(dst)
+        except PermissionError as e:
+            self.skipTest('os.mkfifo(): %s' % e)
+        # Opening a FIFO for writing could block indefinitely.
+        with unittest.mock.patch('shutil.open', create=True,
+                                 side_effect=AssertionError):
+            self.assertRaisesRegex(shutil.SpecialFileError, 'is a named pipe',
+                                   shutil.copyfile, __file__, entry)
 
     @socket_helper.skip_unless_bind_unix_socket
     def test_copyfile_socket(self):
@@ -1772,6 +1802,15 @@ class TestCopy(BaseTest, unittest.TestCase):
         rv = shutil.copyfile(src_file, dst_file)
         self.assertTrue(os.path.exists(rv))
         self.assertEqual(read_file(src_file), read_file(dst_file))
+
+    def test_copyfile_same_file_direntry(self):
+        directory = self.mkdtemp()
+        src = os.path.join(directory, 'src')
+        create_file(src, 'foo')
+        with os.scandir(directory) as entries:
+            entry = next(entries)
+        self.assertRaises(SameFileError, shutil.copyfile, entry, src)
+        self.assertEqual(read_file(src), 'foo')
 
     def test_copyfile_same_file(self):
         # copyfile() should raise SameFileError if the source and destination
