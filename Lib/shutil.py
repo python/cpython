@@ -633,10 +633,9 @@ def copytree(src, dst, symlinks=False, ignore=None, copy_function=copy2,
              *, copy_dir_stat=True):
     """Recursively copy a directory tree and return the destination directory.
 
-    If scanning the top-level `src` directory or creating `dst` fails,
-    the resulting OSError is raised directly. OSError exceptions raised
-    while copying files and subdirectories are collected and reported
-    in a single shutil.Error at the end of the copy operation.
+    If scanning `src` or creating `dst` fails, the OSError is raised
+    directly.  Any OSError raised later, while copying, is collected and
+    reported in a single Error at the end.
 
     If the optional symlinks flag is true, symbolic links in the
     source tree result in symbolic links in the destination tree; if
