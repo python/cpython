@@ -886,6 +886,7 @@ void _Py_time_t_to_FILE_TIME(time_t, int, FILETIME *);
 void _Py_attribute_data_to_stat(FILE_STANDARD_INFO*, ULONG,
                                 FILE_BASIC_INFO*, FILE_ID_INFO*,
                                 struct _Py_stat_struct*);
+BOOL _Py_get_file_id_info(HANDLE, FILE_ID_INFO*);
 void _Py_stat_basic_info_to_stat(FILE_STAT_BASIC_INFORMATION *,
                                  struct _Py_stat_struct *);
 #endif
@@ -2348,7 +2349,7 @@ win32_xstat_slow_impl(const wchar_t *path, struct _Py_stat_struct *result,
             goto cleanup;
         }
 
-        if (GetFileInformationByHandleEx(hFile, FileIdInfo, &idInfo, sizeof(idInfo))) {
+        if (_Py_get_file_id_info(hFile, &idInfo)) {
             /* Successfully got FileIdInfo, so pass it along */
             pIdInfo = &idInfo;
         }
