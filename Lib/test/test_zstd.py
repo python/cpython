@@ -2958,5 +2958,13 @@ class FreeThreadingMethodTests(unittest.TestCase):
             pass
 
 
+class GH161730RegressionTest(unittest.TestCase):
+    def test_regression(self):
+        import io
+        from compression import zstd
+        with self.assertRaisesRegex(ValueError, "Invalid mode: 'rtb'"):
+            zstd.open(io.BytesIO(), 'rtb')
+
+
 if __name__ == "__main__":
     unittest.main()
