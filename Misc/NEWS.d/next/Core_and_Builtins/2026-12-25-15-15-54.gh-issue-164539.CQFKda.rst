@@ -1,0 +1,5 @@
+The perf trampoline template now emits a padding byte after its end marker on
+x86-64 and AArch64, so the end marker has an address of its own instead
+of aliasing the following symbol.  Post-link optimizers such as BOLT can no
+longer move the end marker independently of the template, which previously
+invalidated the copied code range and crashed with :option:`-X perf`.

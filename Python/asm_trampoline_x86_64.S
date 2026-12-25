@@ -23,9 +23,15 @@ _Py_trampoline_func_start:
 #if defined(__APPLE__)
     .globl	__Py_trampoline_func_end
 __Py_trampoline_func_end:
+    /* Give the end marker its own byte so post-link optimizers (e.g. BOLT)
+       cannot move it independently of the trampoline template. */
+    .byte 0
 #else
     .globl	_Py_trampoline_func_end
 _Py_trampoline_func_end:
+    /* Give the end marker its own byte so post-link optimizers (e.g. BOLT)
+       cannot move it independently of the trampoline template. */
+    .byte 0
     .section        .note.GNU-stack,"",@progbits
 #endif
 # Note for indicating the assembly code supports CET
