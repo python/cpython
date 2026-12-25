@@ -135,6 +135,17 @@ class ZoneInfo(tzinfo):
             tti, fold = self._tz_after.get_trans_info_fromutc(
                 timestamp, dt.year
             )
+            # After last explicit transition, the fold is between the offset
+            # before the transition and the offset from the TZ string,
+            # not between the TZ string's STD and DST rules.
+            if num_trans:
+                if num_trans == 1:
+                    tti_prev = self._tti_before
+                else:
+                    tti_prev = self._ttinfos[-2]
+                shift = (tti_prev.utcoff - tti.utcoff).total_seconds()
+                if shift > 0 and timestamp < self._trans_utc[-1] + shift:
+                    fold = 1
         elif num_trans == 0:
             tti = self._tz_after
             fold = 0
