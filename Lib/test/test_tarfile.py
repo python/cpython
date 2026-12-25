@@ -1627,6 +1627,18 @@ class PaxReadTest(LongnameTest, ReadTest, unittest.TestCase):
     longnametype = tarfile.XHDTYPE
     format = tarfile.PAX_FORMAT
 
+    def test_pax_apply_does_not_iterate_all_headers(self):
+        class HeaderDict(dict):
+            def items(self):
+                raise AssertionError("PAX headers should not be iterated")
+
+        pax_headers = HeaderDict({"G000": "value", "path": "override"})
+        tarinfo = tarfile.TarInfo("name")
+        tarinfo._apply_pax_info(pax_headers, "utf-8", "strict")
+
+        self.assertEqual(tarinfo.name, "override")
+        self.assertEqual(tarinfo.pax_headers, pax_headers)
+
     def test_pax_global_headers(self):
         tar = tarfile.open(tarname, encoding="iso8859-1")
         try:
@@ -1674,6 +1686,58 @@ class PaxReadTest(LongnameTest, ReadTest, unittest.TestCase):
             self.assertEqual(tarinfo.pax_headers.get("comment"),
                              "global header here")
             self.assertEqual(tar.extractfile(tarinfo).read(), data)
+
+    def test_pax_global_header_shallow_copy(self):
+        rec = b"30 comment=global header here\n"
+        glob = tarfile.TarInfo("././@PaxHeader")
+        glob.type = tarfile.XGLTYPE
+        glob.size = len(rec)
+        buf = glob.tobuf(tarfile.USTAR_FORMAT)
+        buf += rec + b"\0" * (-len(rec) % tarfile.BLOCKSIZE)
+
+        for name in ("first", "second"):
+            member = tarfile.TarInfo(name)
+            member.size = 0
+            buf += member.tobuf(tarfile.USTAR_FORMAT)
+        buf += b"\0" * (tarfile.BLOCKSIZE * 2)
+
+        with tarfile.open(fileobj=io.BytesIO(buf)) as tar:
+            first, second = tar.getmembers()
+            replaced = first.replace(deep=False)
+            replaced.pax_headers["comment"] = "copy-only"
+
+            self.assertEqual(first.pax_headers["comment"], "copy-only")
+            self.assertEqual(second.pax_headers["comment"],
+                             "global header here")
+            self.assertEqual(tar.pax_headers["comment"],
+                             "global header here")
+
+    def test_pax_member_keeps_global_header_snapshot(self):
+        first_rec = b"15 gname=first\n"
+        first = tarfile.TarInfo("././@PaxHeader")
+        first.type = tarfile.XGLTYPE
+        first.size = len(first_rec)
+        buf = first.tobuf(tarfile.USTAR_FORMAT)
+        buf += first_rec + b"\0" * (-len(first_rec) % tarfile.BLOCKSIZE)
+
+        member = tarfile.TarInfo("member")
+        buf += member.tobuf(tarfile.USTAR_FORMAT)
+
+        second_rec = b"16 gname=second\n"
+        second = tarfile.TarInfo("././@PaxHeader")
+        second.type = tarfile.XGLTYPE
+        second.size = len(second_rec)
+        buf += second.tobuf(tarfile.USTAR_FORMAT)
+        buf += second_rec + b"\0" * (-len(second_rec) % tarfile.BLOCKSIZE)
+
+        later = tarfile.TarInfo("later")
+        buf += later.tobuf(tarfile.USTAR_FORMAT)
+        buf += b"\0" * (tarfile.BLOCKSIZE * 2)
+
+        with tarfile.open(fileobj=io.BytesIO(buf)) as tar:
+            first_member, later_member = tar.getmembers()
+            self.assertEqual(first_member.pax_headers["gname"], "first")
+            self.assertEqual(later_member.pax_headers["gname"], "second")
 
     def test_pax_number_fields(self):
         # All following number fields are read from the pax header.
