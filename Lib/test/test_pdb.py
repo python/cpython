@@ -3861,6 +3861,15 @@ def quux():
         self.assertRegex(p._compile_error_message('-' * 100_000 + '1'),
                          r'^(MemoryError|RecursionError|SyntaxError):')
 
+    def test_recursive_debugger_use_rawinput(self):
+        # gh-75261: The recursive debugger reads input in the same way
+        # as the parent debugger.
+        for use_rawinput in (True, False):
+            p = pdb.Pdb()
+            p.use_rawinput = use_rawinput
+            self.assertIs(p._create_recursive_debugger().use_rawinput,
+                          use_rawinput)
+
     def test_print_stack_entry_uses_dynamic_line_prefix(self):
         """Test that pdb.line_prefix binding is dynamic (gh-141781)."""
         stdout = io.StringIO()
@@ -5419,6 +5428,25 @@ class PdbTestReadline(PdbTestBase):
 
         self.assertIn('<frame at 0x', output)
         self.assertIn('102', output)
+
+    def test_completion_in_recursive_debugger(self):
+        # gh-75261: The recursive debugger uses raw input too.
+        script = textwrap.dedent("""
+            value = "speci"
+            import pdb; pdb.Pdb().set_trace()
+        """)
+
+        input = b"debug print(1)\n"
+        # Complete: p value + 'al'
+        input += b"p val\t + 'al'\n"
+        # Exit from the recursive debugger.  Without raw input, it would
+        # read all remaining input, and the debugger would wait forever.
+        input += b"import os; os._exit(0)\n"
+
+        output = self._run_pty(script, input)
+
+        self.assertIn('ENTERING RECURSIVE DEBUGGER', output)
+        self.assertIn('special', output)
 
     def test_local_namespace(self):
         script = textwrap.dedent("""

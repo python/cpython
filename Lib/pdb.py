@@ -2190,7 +2190,9 @@ class Pdb(bdb.Bdb, cmd.Cmd):
     do_j = do_jump
 
     def _create_recursive_debugger(self):
-        return Pdb(self.completekey, self.stdin, self.stdout)
+        p = Pdb(self.completekey, self.stdin, self.stdout)
+        p.use_rawinput = self.use_rawinput
+        return p
 
     def do_debug(self, arg):
         """debug code
