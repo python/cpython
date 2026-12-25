@@ -2,17 +2,19 @@ import contextlib
 import logging
 import multiprocessing
 import queue
+import threading
 import time
 import unittest
 import sys
 import io
+from concurrent.futures import ThreadPoolExecutor, wait
 from concurrent.futures._base import BrokenExecutor
 from concurrent.futures.process import _check_system_limits
 
 from logging.handlers import QueueHandler
 
 from test import support
-from test.support import warnings_helper
+from test.support import threading_helper, warnings_helper
 
 from .util import ExecutorMixin, create_executor_tests, setup_module
 
@@ -152,6 +154,38 @@ class FailingInitializerResourcesTest(unittest.TestCase):
                          "forkserver start method is not available")
     def test_forkserver(self):
         self._test(ProcessPoolForkserverFailingInitializerTest)
+
+
+class ThreadPoolFailingInitializerTest(unittest.TestCase):
+    def test_cancelled_future(self):
+        started = threading.Event()
+        release = threading.Event()
+
+        def initializer():
+            started.set()
+            release.wait(support.SHORT_TIMEOUT)
+            raise RuntimeError('init failed')
+
+        with threading_helper.catch_threading_exception() as cm:
+            with (
+                self.assertLogs('concurrent.futures', 'CRITICAL'),
+                ThreadPoolExecutor(max_workers=1, initializer=initializer) as ex,
+            ):
+                f1 = ex.submit(int)
+                self.assertTrue(started.wait(support.SHORT_TIMEOUT))
+                f2 = ex.submit(int)
+                try:
+                    self.assertTrue(f1.cancel())
+                finally:
+                    release.set()
+
+                done, pending = wait([f1], timeout=support.SHORT_TIMEOUT)
+                self.assertEqual(done, {f1})
+                self.assertEqual(pending, set())
+                with self.assertRaises(BrokenExecutor):
+                    f2.result(timeout=support.SHORT_TIMEOUT)
+
+            self.assertIsNone(cm.exc_value)
 
 
 def setUpModule():
