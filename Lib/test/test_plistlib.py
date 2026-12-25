@@ -1087,6 +1087,56 @@ class TestBinaryPlistlib(unittest.TestCase):
         b = plistlib.loads(plistlib.dumps(a, fmt=plistlib.FMT_BINARY))
         self.assertIs(b['x'], b)
 
+    def build_array(self, body, offsets):
+        # Build a binary plist containing an array which references objects
+        # in body by their offsets (relative to the start of body).
+        n = len(offsets)
+        data = b'bplist00' + body
+        array_offset = len(data)
+        data += b'\xaf\x11' + struct.pack(f'>H{n}H', n, *range(1, n + 1))
+        table_offset = len(data)
+        data += struct.pack(f'>{n + 1}I', array_offset,
+                            *(8 + offset for offset in offsets))
+        data += struct.pack('>6xBBQQQ', 4, 2, n + 1, 0, table_offset)
+        return data
+
+    def test_shared_offset(self):
+        # gh-162851: Many references to the same offset must not be read
+        # as many large objects.
+        n = 1000
+        for name, body in [
+            ('data', b'\x4f\x11\x10\x00' + b'x' * 4096),
+            ('ascii', b'\x5f\x11\x10\x00' + b'x' * 4096),
+            ('utf-16', b'\x6f\x11\x08\x00' + b'\0x' * 2048),
+            ('int', b'\x1f' + b'\x01' * 32768),
+        ]:
+            with self.subTest(name):
+                data = self.build_array(body, [0] * n)
+                with self.assertRaises(plistlib.InvalidFileException):
+                    plistlib.loads(data, fmt=plistlib.FMT_BINARY)
+        # Small objects can still share an offset.
+        data = self.build_array(b'\x10\x05', [0] * n)
+        self.assertEqual(plistlib.loads(data, fmt=plistlib.FMT_BINARY),
+                         [5] * n)
+
+    def test_overlapping_objects(self):
+        # gh-162851: Objects at different offsets must not share their
+        # content.
+        n = 1000
+        size = 60_000
+        # n data objects of the same size, each one starting 4 bytes after
+        # the previous one.
+        body = b'\x4f\x11' + struct.pack('>H', size)
+        data = self.build_array(body * n + bytes(size),
+                                range(0, 4 * n, 4))
+        with self.assertRaises(plistlib.InvalidFileException):
+            plistlib.loads(data, fmt=plistlib.FMT_BINARY)
+        # n integers of 32768 bytes, each one starting 1 byte after the
+        # previous one.
+        data = self.build_array(b'\x1f' * (n + 32768), range(n))
+        with self.assertRaises(plistlib.InvalidFileException):
+            plistlib.loads(data, fmt=plistlib.FMT_BINARY)
+
     def test_deep_nesting(self):
         for N in [50, 300, 100_000]:
             chunks = [b'\xa1' + (i + 1).to_bytes(4, 'big') for i in range(N)]
