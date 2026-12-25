@@ -59,6 +59,24 @@ class DummyRequestHandler(NoLogRequestHandler, SimpleHTTPRequestHandler):
     pass
 
 
+class LocalhostFamilyMixin:
+    def __init__(self, server_address, *args, **kwargs):
+        # The host can have no IPv4 address, for example if "localhost"
+        # is only aliased to ::1.
+        infos = socket.getaddrinfo(*server_address, type=socket.SOCK_STREAM)
+        if not any(info[0] == socket.AF_INET for info in infos):
+            self.address_family = infos[0][0]
+        super().__init__(server_address, *args, **kwargs)
+
+
+class LocalHTTPServer(LocalhostFamilyMixin, HTTPServer):
+    pass
+
+
+class LocalHTTPSServer(LocalhostFamilyMixin, HTTPSServer):
+    pass
+
+
 def create_https_server(
     certfile,
     keyfile=None,
@@ -67,7 +85,7 @@ def create_https_server(
     address=('localhost', 0),
     request_handler=DummyRequestHandler,
 ):
-    return HTTPSServer(
+    return LocalHTTPSServer(
         address, request_handler,
         certfile=certfile, keyfile=keyfile, password=password
     )
@@ -86,21 +104,19 @@ class TestServerThread(threading.Thread):
     def __init__(self, test_object, request_handler, tls=None):
         threading.Thread.__init__(self)
         self.request_handler = request_handler
-        self.test_object = test_object
-        self.tls = tls
-
-    def run(self):
-        if self.tls:
-            certfile, keyfile, password = self.tls
+        # Create the server in the calling thread, so that a failure
+        # is reported instead of hanging.
+        if tls:
+            certfile, keyfile, password = tls
             self.server = create_https_server(
                 certfile, keyfile, password,
-                request_handler=self.request_handler,
+                request_handler=request_handler,
             )
         else:
-            self.server = HTTPServer(('localhost', 0), self.request_handler)
-        self.test_object.HOST, self.test_object.PORT = self.server.socket.getsockname()
-        self.test_object.server_started.set()
-        self.test_object = None
+            self.server = LocalHTTPServer(('localhost', 0), request_handler)
+        test_object.HOST, test_object.PORT = self.server.socket.getsockname()[:2]
+
+    def run(self):
         try:
             self.server.serve_forever(0.05)
         finally:
@@ -118,11 +134,9 @@ class BaseTestCase(unittest.TestCase):
 
     def setUp(self):
         self._threads = threading_helper.threading_setup()
-        os.environ = os_helper.EnvironmentVarGuard()
-        self.server_started = threading.Event()
         self.thread = TestServerThread(self, self.request_handler, self.tls)
+        os.environ = os_helper.EnvironmentVarGuard()
         self.thread.start()
-        self.server_started.wait()
 
     def tearDown(self):
         self.thread.stop()
@@ -374,9 +388,8 @@ class HTTP09ServerTestCase(BaseTestCase):
 
     def setUp(self):
         super().setUp()
-        self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self.sock = socket.create_connection((self.HOST, self.PORT))
         self.sock = self.enterContext(self.sock)
-        self.sock.connect((self.HOST, self.PORT))
 
     def test_simple_get(self):
         self.sock.send(b'GET /index.html\r\n')
