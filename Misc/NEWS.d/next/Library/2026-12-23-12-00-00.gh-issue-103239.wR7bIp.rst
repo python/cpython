@@ -1,0 +1,2 @@
+Fix :mod:`urllib.request` using the proxy on Windows for IPv6 addresses that are
+in the system's proxy bypass list, such as ``[2001:db8::1]``.
