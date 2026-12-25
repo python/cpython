@@ -631,6 +631,13 @@ The :mod:`!signal` module defines the following functions:
    :const:`SIGFPE`, :const:`SIGILL`, :const:`SIGINT`, :const:`SIGSEGV`,
    :const:`SIGTERM`, or :const:`SIGBREAK`.
    A :exc:`ValueError` will be raised in any other case.
+   Only :const:`SIGINT` and :const:`SIGBREAK` can be sent by another process
+   (as console control events, see :func:`os.kill`),
+   and only to a console process.
+   :func:`os.kill` with :const:`SIGTERM` terminates the target process
+   without calling its handler.
+   Handlers for other signals are only called for signals raised
+   in the same process, for example by :func:`raise_signal`.
    Note that not all systems define the same set of signal names; an
    :exc:`AttributeError` will be raised if a signal name is not defined as
    ``SIG*`` module level constant.
