@@ -133,6 +133,18 @@ class LongTests(unittest.TestCase):
         # CRASHES fromstring(NULL, 0)
         # CRASHES fromstring(NULL, 16)
 
+    def test_long_fromstring_pend(self):
+        fromstring_pend = _testlimitedcapi.pylong_fromstring_pend
+        self.assertEqual(fromstring_pend(b'123', 10), 3)
+        self.assertEqual(fromstring_pend(b'12x', 10), 2)
+
+        self.assertEqual(fromstring_pend(b'123', 1), 0)
+        self.assertEqual(fromstring_pend(b'123', -1), 0)
+        self.assertEqual(fromstring_pend(b'123', 37), 0)
+
+        with support.adjust_int_max_str_digits(4300):
+            self.assertEqual(fromstring_pend(b'1' * 4301, 10), 0)
+
     def test_long_fromunicodeobject(self):
         # Test PyLong_FromUnicodeObject()
         fromunicodeobject = _testcapi.pylong_fromunicodeobject
