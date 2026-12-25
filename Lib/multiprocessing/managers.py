@@ -1168,6 +1168,9 @@ BaseListProxy = MakeProxyType('BaseListProxy', (
     'remove', 'reverse', 'sort',
     ))
 class ListProxy(BaseListProxy):
+    def __radd__(self, value):
+        # list has no __radd__.
+        return value + self._callmethod('copy')
     def __iadd__(self, value):
         self._callmethod('extend', (value,))
         return self
