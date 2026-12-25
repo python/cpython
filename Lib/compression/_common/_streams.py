@@ -128,8 +128,7 @@ class DecompressReader(io.RawIOBase):
             while data := self.read(sys.maxsize):
                 chunks.append(data)
         except EOFError as exc:
-            if chunks:
-                exc.partial_data = b"".join(chunks)
+            exc.partial_data = b"".join(chunks)
             raise
 
         return b"".join(chunks)

@@ -234,7 +234,7 @@ The module defines the following items:
       It is the default level used by most compression tools and a better
       tradeoff between speed and performance.
 
-.. function:: decompress(data)
+.. function:: decompress(data, *, partial=False)
 
    Decompress the *data*, returning a :class:`bytes` object containing the
    uncompressed data. This function is capable of decompressing multi-member
@@ -242,10 +242,19 @@ The module defines the following items:
    certain to contain only one member the :func:`zlib.decompress` function with
    *wbits* set to 31 is faster.
 
+   If *partial* is ``True``, any data decompressed before an unexpected end of
+   stream is returned instead of raising :exc:`EOFError`. When *partial* is
+   ``False``, an :exc:`EOFError` raised on a truncated stream (or by
+   :meth:`GzipFile.read`) carries a ``partial_data`` attribute containing the
+   decompressed :class:`bytes` (empty if no data was decompressed).
+
    .. versionadded:: 3.2
    .. versionchanged:: 3.11
       Speed is improved by decompressing members at once in memory instead of in
       a streamed fashion.
+   .. versionchanged:: 3.16
+      Added the *partial* parameter and the ``partial_data`` attribute on
+      :exc:`EOFError`.
 
 .. _gzip-usage-examples:
 
