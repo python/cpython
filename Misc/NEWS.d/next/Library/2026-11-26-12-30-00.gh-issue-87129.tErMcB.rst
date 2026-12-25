@@ -1,0 +1,1 @@
+Fix a deadlock in :meth:`multiprocessing.pool.Pool.terminate` when called from an *error_callback* invoked for a task that could not be pickled.

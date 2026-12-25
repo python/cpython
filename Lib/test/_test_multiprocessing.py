@@ -3691,6 +3691,22 @@ class _TestPoolWorkerErrors(BaseTestCase):
         p.join()
 
     @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
+    def test_terminate_from_error_callback(self):
+        # gh-87129: terminate() called from an error callback invoked
+        # by the task handler thread (task pickling error) must not hang.
+        p = multiprocessing.Pool(2)
+        done = threading.Event()
+        def errback(exc):
+            p.terminate()
+            done.set()
+
+        res = p.apply_async(sqr, (lambda: None,), error_callback=errback)
+        self.assertTrue(done.wait(support.SHORT_TIMEOUT))
+        with self.assertRaises(Exception):
+            res.get(support.SHORT_TIMEOUT)
+        p.join()
+
+    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
     def test_unpickleable_result(self):
         from multiprocessing.pool import MaybeEncodingError
         p = multiprocessing.Pool(2)
