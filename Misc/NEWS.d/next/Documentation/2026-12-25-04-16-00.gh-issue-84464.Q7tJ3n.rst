@@ -1,0 +1,2 @@
+Clarify how the ``radius`` and ``extent`` arguments affect the arc and final
+heading in the documentation for :func:`turtle.circle`.
