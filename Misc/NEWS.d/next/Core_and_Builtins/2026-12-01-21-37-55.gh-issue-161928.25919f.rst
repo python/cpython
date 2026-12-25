@@ -1,0 +1,3 @@
+Fix :mod:`sys.monitoring` reporting a loop-exit branch when an
+:keyword:`async for` iterator raises an exception other than
+:exc:`StopAsyncIteration`.
