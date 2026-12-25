@@ -13,6 +13,7 @@ from test.support import import_helper
 from test.support import is_apple_mobile
 from test.support import os_helper
 from test.support import requires_subprocess
+from test.support import script_helper
 from test.support import threading_helper
 from unittest import mock
 
@@ -677,6 +678,26 @@ class CliTest(unittest.TestCase):
             ):
                 webbrowser.main(shlex.split(command))
                 mock_open.assert_called_once_with(expected_url, expected_new_win)
+
+
+@requires_subprocess()
+class CommandLineSubprocessTest(unittest.TestCase):
+    def test_help(self):
+        _, stdout, stderr = script_helper.assert_python_ok(
+            '-m', 'webbrowser', '--help',
+        )
+        self.assertIn(b'usage:', stdout)
+        self.assertIn(b'--new-window', stdout)
+        self.assertIn(b'--new-tab', stdout)
+        self.assertEqual(stderr, b'')
+
+    def test_conflicting_options(self):
+        rc, stdout, stderr = script_helper.assert_python_failure(
+            '-m', 'webbrowser', '-n', '-t', URL, PYTHON_COLORS='0',
+        )
+        self.assertEqual(rc, 2)
+        self.assertEqual(stdout, b'')
+        self.assertIn(b'-t/--new-tab: not allowed with argument -n/--new-window', stderr)
 
 
 if __name__ == '__main__':
