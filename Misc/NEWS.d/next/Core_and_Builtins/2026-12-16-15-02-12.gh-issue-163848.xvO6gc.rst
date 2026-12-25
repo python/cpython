@@ -1,0 +1,3 @@
+Fix a crash in :meth:`concurrent.interpreters.Interpreter.prepare_main` when a
+key is a :class:`str` subclass with an inconsistent hash. A :exc:`ValueError` is
+now raised instead.
