@@ -1142,6 +1142,48 @@ class BaseTestUUID:
         versions = {u.version for u in uuids}
         self.assertSetEqual(versions, {7})
 
+    @support.requires_fork()
+    def test_uuid7_fork_uniqueness(self):
+        # A child process must not carry on the counter of its parent,
+        # otherwise two children of the same parent emit values sharing
+        # their timestamp and counter, with only 32 random bits between
+        # them.
+        uuid = self.uuid
+        timestamp = 1_700_000_000_000_000_000
+
+        self.addCleanup(uuid._install_py_hooks,
+                        random_func=None, time_func=None)
+        uuid._install_py_hooks(random_func=None, time_func=lambda: timestamp)
+        if uuid._uuid is not None:
+            self.addCleanup(uuid._install_c_hooks,
+                            random_func=None, time_func=None)
+            uuid._install_c_hooks(random_func=None,
+                                  time_func=lambda: timestamp)
+
+        def uuid7_in_child():
+            r, w = os.pipe()
+            pid = os.fork()
+            if pid == 0:
+                status = 1
+                try:
+                    os.close(r)
+                    with open(w, 'wb') as f:
+                        f.write(uuid.uuid7().bytes)
+                    status = 0
+                finally:
+                    os._exit(status)
+            os.close(w)
+            with open(r, 'rb') as f:
+                value = f.read()
+            support.wait_process(pid, exitcode=0)
+            self.assertEqual(len(value), 16)
+            return value
+
+        uuid.uuid7()  # seed the counter in the parent
+        first, second = uuid7_in_child(), uuid7_in_child()
+        # the timestamp and the 42-bit counter are the first 12 bytes
+        self.assertNotEqual(first[:12], second[:12])
+
     def test_uuid7_monotonicity_functional(self):
         equal = self.assertEqual
         us = [self.uuid.uuid7() for _ in range(10_000)]

@@ -1,0 +1,3 @@
+:mod:`uuid` now discards the state its generators keep between calls when a
+process forks, so a child no longer continues the buffered entropy and the
+:func:`~uuid.uuid7` counter of its parent.

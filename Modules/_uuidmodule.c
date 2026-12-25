@@ -30,17 +30,13 @@
   #include <uuid/uuid.h>
 #endif
 
-#ifdef HAVE_UNISTD_H
-#  include <unistd.h>             // getpid()
-#endif
-#ifdef HAVE_PROCESS_H
-#  include <process.h>            // getpid()
-#endif
-#ifdef MS_WINDOWS
-#  include <windows.h>            // GetCurrentProcessId()
+#if defined(HAVE_FORK) && defined(HAVE_PTHREAD_H)
+#  define UUID_HAVE_ATFORK 1
+#  include <pthread.h>            // pthread_atfork()
 #endif
 
 #ifdef MS_WINDOWS
+#include <windows.h>
 #include <rpc.h>
 #ifndef RPC_S_OK
 #define RPC_S_OK 0L
@@ -189,7 +185,7 @@ typedef struct {
     // this enables 10x peformance boost.
     uint8_t random_buf[RANDOM_BUF_SIZE];
     Py_ssize_t random_idx;
-    uint64_t random_last_pid;
+    uint32_t fork_generation;
 
     // UUID v7 state
     uint64_t last_timestamp_v7;
@@ -211,14 +207,52 @@ static int from_int(uuidobject *self, PyObject *int_value, int validate);
 static int from_fields(uuidobject *self, PyObject *fields);
 static PyObject *get_SafeUUID(uuid_state *state);
 
-static uint64_t
-uuid_getpid(void)
+// Bumped in the child of every fork() (see uuid_after_fork_child()), so that
+// a module state carried over by fork() can be told apart from one created in
+// this process.  getpid() cannot do that: a PID is reused once its process is
+// reaped, and a process in a new PID namespace sees a PID its ancestors saw.
+static uint32_t fork_generation = 0;
+
+#ifdef UUID_HAVE_ATFORK
+static void
+uuid_after_fork_child(void)
 {
-#if !defined(MS_WINDOWS) || defined(MS_WINDOWS_DESKTOP) || defined(MS_WINDOWS_SYSTEM)
-    return (uint64_t)getpid();
-#else
-    return (uint64_t)GetCurrentProcessId();
+    // Runs in the child right after fork(), so it must not do more than this:
+    // the generators drop their state the next time they are called.
+    (void)_Py_atomic_add_uint32(&fork_generation, 1);
+}
 #endif
+
+static int
+uuid_register_atfork(void)
+{
+#ifdef UUID_HAVE_ATFORK
+    // pthread_atfork() handlers cannot be removed, so register only once.
+    static int registered = 0;
+    if (_Py_atomic_exchange_int(&registered, 1) == 0) {
+        int err = pthread_atfork(NULL, NULL, uuid_after_fork_child);
+        if (err != 0) {
+            _Py_atomic_store_int(&registered, 0);
+            errno = err;
+            PyErr_SetFromErrno(PyExc_OSError);
+            return -1;
+        }
+    }
+#endif
+    return 0;
+}
+
+// The cached entropy and the UUIDv7 counter are unique to one process only,
+// so a child must start over instead of carrying on where its parent left off.
+static void
+discard_forked_state_lock_held(uuid_state *state)
+{
+    uint32_t generation = _Py_atomic_load_uint32_relaxed(&fork_generation);
+    if (generation != state->fork_generation) {
+        state->fork_generation = generation;
+        state->random_idx = RANDOM_BUF_SIZE;
+        state->last_timestamp_v7_init = 0;
+    }
 }
 
 static struct PyModuleDef uuidmodule;
@@ -279,14 +313,7 @@ gen_random_lock_held(PyObject *module, uuid_state *state, uint8_t *bytes,
     // There's a precedent with NodeJS doing exact same thing for
     // improving performance of their UUID implementation.
 
-    uint64_t pid = uuid_getpid();
-    if (pid != state->random_last_pid) {
-        // The main concern to take core of with caching entropy is handling
-        // fork -- we don't want the child process to share any entropy with
-        // us. Luckily getpid() is fast.
-        state->random_last_pid = pid;
-        state->random_idx = RANDOM_BUF_SIZE;
-    }
+    discard_forked_state_lock_held(state);
 
     if (state->random_idx + size <= RANDOM_BUF_SIZE) {
         memcpy(bytes, state->random_buf + state->random_idx, size);
@@ -421,6 +448,10 @@ _uuid_uuid7_impl(PyObject *module)
     uuid_state *state = get_uuid_state(module);
     uint8_t bytes[UUID_SIZE];
     uint64_t timestamp_ms, counter;
+
+    // gen_random_lock_held() also does this, but the counter below is read
+    // before the first call to it.
+    discard_forked_state_lock_held(state);
 
     PyTime_t pytime;
     if (gen_time(state, &pytime) < 0) {
@@ -1896,7 +1927,10 @@ uuid_exec(PyObject *module)
     state->last_timestamp_v7 = 0;
     state->last_timestamp_v7_init = 0;
     state->last_counter_v7 = 0;
-    state->random_last_pid = uuid_getpid();
+    if (uuid_register_atfork() < 0) {
+        return -1;
+    }
+    state->fork_generation = _Py_atomic_load_uint32_relaxed(&fork_generation);
 
     state->time_func = NULL;
     state->random_func = NULL;

@@ -978,6 +978,25 @@ else:
     _c_uuid4 = uuid4
     _c_uuid7 = uuid7
 
+
+# ------------------------------------------------------
+# ------------------- fork support ---------------------
+
+def _reset_after_fork():
+    # The UUIDv7 counter is unique to one process only, so a child must start
+    # over instead of carrying on where its parent left off.
+    global _last_timestamp_v7
+    _last_timestamp_v7 = None
+
+
+if _uuid is None and hasattr(os, "fork"):
+    # _last_timestamp_v7 is only read by the pure Python implementation. The
+    # C one keeps its own copy and resets it from a pthread_atfork() child
+    # handler, which also avoids keeping this module, and with it _uuid,
+    # alive for the lifetime of the process.
+    os.register_at_fork(after_in_child=_reset_after_fork)
+
+
 def main():
     """Run the uuid command line interface."""
     uuid_funcs = {
