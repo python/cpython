@@ -1,0 +1,2 @@
+A failed assignment to a :class:`shelve.Shelf` no longer caches the rejected
+value when writeback is enabled.
