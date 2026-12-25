@@ -1805,6 +1805,10 @@ class TestBufferProtocol(unittest.TestCase):
         self.assertRaises(NotImplementedError, m.__getitem__, (Ellipsis, 1))
         self.assertRaises(NotImplementedError, m.__setitem__, 1,
                           b'\x00\x00\x00\x00')
+        m[1:3] = m[0:2]
+        self.assertEqual(m.tolist(), [[0, 1, 2, 3], [0, 1, 2, 3], [4, 5, 6, 7]])
+        m[:] = m[::-1]
+        self.assertEqual(m.tolist(), [[4, 5, 6, 7], [0, 1, 2, 3], [0, 1, 2, 3]])
 
     def test_ndarray_slice_redundant_suboffsets(self):
         shape_t = (2, 3, 5, 2)
