@@ -1,0 +1,2 @@
+Fix setting attributes on frozen slotted dataclasses
+that use zero-argument :func:`super`.
