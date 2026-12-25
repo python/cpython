@@ -566,11 +566,12 @@ class TestSysConfig(unittest.TestCase, VirtualEnvironmentMixin):
             # should be a full source checkout.
             Python_h = os.path.join(srcdir, 'Include', 'Python.h')
             self.assertTrue(os.path.exists(Python_h), Python_h)
-            # <srcdir>/PC/pyconfig.h.in always exists even if unused
+            # <srcdir>/pyconfig.h.in always exists even if unused
             pyconfig_h_in = os.path.join(srcdir, 'pyconfig.h.in')
             self.assertTrue(os.path.exists(pyconfig_h_in), pyconfig_h_in)
             if os.name == 'nt':
-                pyconfig_h = os.path.join(srcdir, 'PC', 'pyconfig.h')
+                pyconfig_h = os.path.join(srcdir, 'Platforms', 'Windows',
+                                          'pyconfig.h')
                 self.assertTrue(os.path.exists(pyconfig_h), pyconfig_h)
         elif os.name == 'posix':
             makefile_dir = os.path.dirname(sysconfig.get_makefile_filename())
@@ -764,6 +765,21 @@ class TestSysConfig(unittest.TestCase, VirtualEnvironmentMixin):
                               capture_output=True, text=True, check=True)
         self.assertEqual(os.path.realpath(proc.stdout.rstrip('\n')),
                          os.path.realpath(sys.base_prefix))
+
+    @unittest.skipIf(os.name != 'posix', 'scripts are only installed on POSIX')
+    @unittest.skipIf(get_config_var('RELOCATABLE') != 'yes',
+                     'requires --enable-relocatable')
+    @unittest.skipIf(is_python_build(),
+                     'scripts are only installed by make install')
+    @requires_subprocess()
+    def test_relocatable_pip_script(self):
+        bindir = get_config_var('BINDIR')
+        script = os.path.join(bindir, f'pip{get_config_var("VERSION")}')
+        if not os.path.exists(script):
+            self.skipTest(f'{script} not found')
+        with open(script, encoding='utf-8') as f:
+            self.assertNotIn(bindir, f.readline() + f.readline())
+        subprocess.run([script, '--version'], capture_output=True, check=True)
 
     @unittest.skipIf(os.name != 'posix', '_sysconfig-vars JSON file is only available on POSIX')
     @unittest.skipIf(is_wasi, "_sysconfig-vars JSON file currently isn't available on WASI")

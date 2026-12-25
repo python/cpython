@@ -61,6 +61,9 @@ struct _Py_global_strings {
     } literals;
 
     struct {
+        STRUCT_FOR_ID(AGA_CLOSED)
+        STRUCT_FOR_ID(AGA_CREATED)
+        STRUCT_FOR_ID(AGA_RUNNING)
         STRUCT_FOR_ID(AGEN_CLOSED)
         STRUCT_FOR_ID(AGEN_CREATED)
         STRUCT_FOR_ID(AGEN_RUNNING)
