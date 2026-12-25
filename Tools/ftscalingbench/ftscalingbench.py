@@ -296,6 +296,20 @@ def descriptor():
     for _ in range(1000 * WORK_SCALE):
         obj.attr
 
+class MyClassWithGetattr:
+    def __getattr__(self, name):
+        raise AttributeError(name)
+
+    @property
+    def prop(self):
+        return 42
+
+@register_benchmark
+def getattr_hook_property():
+    obj = MyClassWithGetattr()
+    for _ in range(1000 * WORK_SCALE):
+        obj.prop
+
 @register_benchmark
 def deepcopy():
     x = {'list': [1, 2], 'tuple': (1, None)}
