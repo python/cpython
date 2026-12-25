@@ -493,12 +493,16 @@ Move and draw
    :param steps: an integer or ``None``
 
    Draw a circle with the given *radius*. The center is *radius* units left
-   of the turtle; *extent*, an angle, determines which part of the circle is
-   drawn. If *extent* is not given, draw the entire circle. If *extent* is
-   not a full circle, one endpoint of the arc is the current pen position.
-   Draw the arc in the counterclockwise direction if *radius* is positive,
-   otherwise in the clockwise direction. Finally, the turtle's heading is
-   changed by *extent*.
+   of the turtle. *extent* is the angle swept out by the arc in the current
+   angular units (degrees by default). If *extent* is not given, draw the
+   entire circle. If *extent* is not a full circle, one endpoint of the arc
+   is the current pen position.
+   For a positive *extent* (or if *extent* is not given), the turtle moves
+   counterclockwise when *radius* is positive and clockwise when *radius* is
+   negative. A negative *extent* reverses the direction and makes the turtle
+   move backward. The turtle's heading changes by *extent* (or a
+   full circle if *extent* is not given) when *radius* is non-negative,
+   and by the opposite of that angle when *radius* is negative.
 
    As the circle is approximated by an inscribed regular polygon, *steps*
    determines the number of steps to use. If not given, it will be calculated
