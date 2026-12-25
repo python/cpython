@@ -446,7 +446,8 @@ class SendfileEINTRTest(EINTRBaseTest):
         with self.assertRaises(KeyboardInterrupt):
             signal.setitimer(signal.ITIMER_REAL, self.signal_delay)
             results.extend(calls)
-        self.assertEqual(results, [])
+        self.assertEqual(len(results), 1)
+        self.assertGreater(results[0], 0)
 
 
 @unittest.skipUnless(hasattr(signal, "setitimer"), "requires setitimer()")

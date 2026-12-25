@@ -12757,8 +12757,8 @@ os_sendfile_impl(PyObject *module, int out_fd, int in_fd, PyObject *offobj,
 #endif
         saved_errno = errno;
         Py_END_ALLOW_THREADS
-    } while (ret < 0 && saved_errno == EINTR &&
-             !(async_err = PyErr_CheckSignals()) && sbytes == 0);
+    } while (ret < 0 && saved_errno == EINTR && sbytes == 0 &&
+             !(async_err = PyErr_CheckSignals()));
     _Py_END_SUPPRESS_IPH
 
 cleanup:
