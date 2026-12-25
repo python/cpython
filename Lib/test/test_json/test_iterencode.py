@@ -1,7 +1,7 @@
 from test.test_json import PyTest, CTest
 from io import StringIO
 
-class TestSubclass:
+class TestIterencode:
     def test_writerencode(self):
         class MyJSONEncoder(self.json.JSONEncoder):
             def iterencode(self, o):
@@ -13,5 +13,5 @@ class TestSubclass:
         enc.writerencode("foo", fp)
         self.assertEqual(fp.getvalue(), '"FOO"')
 
-class TestPySubclass(TestSubclass, PyTest): pass
-class TestCSubclass(TestSubclass, CTest): pass
+class TestPyIterencode(TestIterencode, PyTest): pass
+class TestCIterencode(TestIterencode, CTest): pass
