@@ -1285,7 +1285,12 @@ class PathFinder:
                 # We found at least one namespace path.  Return a spec which
                 # can create the namespace package.
                 spec.origin = None
-                spec.submodule_search_locations = NamespacePath(fullname, namespace_path, cls._get_spec)
+                ns_path = NamespacePath(fullname, namespace_path, cls._get_spec)
+                # Remember the path actually searched, so that __path__ is
+                # recalculated from the parent path when it is first used
+                # if an explicit path was given.
+                ns_path._last_parent_path = tuple(path)
+                spec.submodule_search_locations = ns_path
                 return spec
             else:
                 return None

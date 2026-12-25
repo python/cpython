@@ -2,6 +2,7 @@ import contextlib
 import importlib
 import importlib.abc
 import importlib.machinery
+import importlib.util
 import os
 import sys
 import tempfile
@@ -116,6 +117,18 @@ class SeparatedNamespacePackages(NamespacePackageTest):
     paths = ['portion1', 'portion2']
 
     def test_imports(self):
+        import foo.one
+        import foo.two
+        self.assertEqual(foo.one.attr, 'portion1 foo one')
+        self.assertEqual(foo.two.attr, 'portion2 foo two')
+
+    def test_spec_found_on_explicit_path(self):
+        # gh-94741: a namespace package found on an explicit path (as
+        # setuptools' -nspkg.pth files do) should extend its __path__
+        # to all portions on sys.path.
+        spec = importlib.machinery.PathFinder.find_spec(
+            'foo', [self.resolved_paths[0]])
+        sys.modules['foo'] = importlib.util.module_from_spec(spec)
         import foo.one
         import foo.two
         self.assertEqual(foo.one.attr, 'portion1 foo one')
