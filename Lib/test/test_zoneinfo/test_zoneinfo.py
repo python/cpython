@@ -21,7 +21,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from functools import cached_property
 from unittest import mock
 
-from test.support import MISSING_C_DOCSTRINGS
+from test.support import MISSING_C_DOCSTRINGS, gc_collect
 from test.support.os_helper import EnvironmentVarGuard, FakePath
 from test.test_zoneinfo import _support as test_support
 from test.test_zoneinfo._support import TZPATH_TEST_LOCK, ZoneInfoTestBase
@@ -1749,6 +1749,32 @@ class ZoneInfoCacheTest(TzPathUserMixin, ZoneInfoTestBase):
         zone2 = EvilZoneInfo(key)
         self.assertEqual(str(zone2), key)
         self.assertIsNot(zone2, zone1)
+
+    def test_clear_cache_reentrant_key_del(self):
+        # gh-163188: clear_cache() must detach the strong cache before
+        # freeing nodes, in case a cached key's __del__ re-enters it.
+        klass = self.klass
+        reentered = 0
+
+        class EvilKey(str):
+            def __del__(self):
+                nonlocal reentered
+                reentered += 1
+                klass.clear_cache()
+
+        keys = ("America/Los_Angeles", "Europe/Dublin", "Asia/Tokyo")
+        for name in keys:
+            key = EvilKey(name)
+            klass(key)
+            del key
+
+        klass.clear_cache()
+        gc_collect()
+
+        self.assertEqual(reentered, len(keys))
+        self.assertEqual(
+            str(klass("America/Los_Angeles")), "America/Los_Angeles"
+        )
 
 
 class CZoneInfoCacheTest(ZoneInfoCacheTest):
