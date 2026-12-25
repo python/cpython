@@ -54,6 +54,12 @@ def wrap_info(info):
         modified_info = (info[0], info[1], traceback_id)
         return modified_info
 
+def _set_interruptible(value):
+    # Allow Ctrl-C in the shell to interrupt the debugged code.
+    from idlelib import run
+    run.interruptible = value
+
+
 class GUIProxy:
 
     def __init__(self, conn, gui_adap_oid):
@@ -61,6 +67,8 @@ class GUIProxy:
         self.oid = gui_adap_oid
 
     def interaction(self, message, frame, info=None):
+        # Do not interrupt the main thread while it waits for the GUI.
+        _set_interruptible(False)
         # calls rpc.SocketIO.remotecall() via run.MyHandler instance
         # pass frame and traceback object IDs instead of the objects themselves
         self.conn.remotecall(self.oid, "interaction",
@@ -76,20 +84,24 @@ class IdbAdapter:
 
     def set_step(self):
         self.idb.set_step()
+        _set_interruptible(True)
 
     def set_quit(self):
         self.idb.set_quit()
 
     def set_continue(self):
         self.idb.set_continue()
+        _set_interruptible(True)
 
     def set_next(self, fid):
         frame = frametable[fid]
         self.idb.set_next(frame)
+        _set_interruptible(True)
 
     def set_return(self, fid):
         frame = frametable[fid]
         self.idb.set_return(frame)
+        _set_interruptible(True)
 
     def get_stack(self, fid, tbid):
         frame = frametable[fid]
@@ -103,7 +115,11 @@ class IdbAdapter:
 
     def run(self, cmd):
         import __main__
-        self.idb.run(cmd, __main__.__dict__)
+        _set_interruptible(True)
+        try:
+            self.idb.run(cmd, __main__.__dict__)
+        finally:
+            _set_interruptible(False)
 
     def set_break(self, filename, lineno):
         msg = self.idb.set_break(filename, lineno)
