@@ -1,0 +1,2 @@
+Preserve the sampling profile format when saving a profile with
+:meth:`pstats.Stats.dump_stats`.
