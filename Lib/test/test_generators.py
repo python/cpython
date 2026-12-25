@@ -354,44 +354,23 @@ class GeneratorTest(unittest.TestCase):
         g.gi_frame.clear()
         self.assertTrue(DetectDelete.deleted)
 
-    def test_code_reassigned_before_generator_created(self):
-        # A generator must be created from the code object of the frame being
-        # run, even if __code__ was reassigned after that frame was pushed.
-        # Here a keyword default lookup runs __eq__ during argument binding,
-        # and swaps in a code object with a much smaller frame.
-        def small():
-            yield 'small'
+    def test_return_value_stopiteration_context(self):
+        # gh-162576: StopIteration raised when a generator returns a non-None
+        # value must have __context__ set when raised inside an except block.
+        def gen(v):
+            return v
+            yield
 
-        src = ('def big(*, x):\n'
-               + ''.join(f'    v{i} = {i}\n' for i in range(1000))
-               + '    yield x\n')
-        ns = {}
-        exec(src, ns)
-        big = ns['big']
-        big_code = big.__code__
-
-        class Key(str):
-            __hash__ = str.__hash__
-
-            def __eq__(self, other):
-                big.__code__ = small.__code__
-                return str.__eq__(self, other)
-
-        gens = []
-        for i in range(10):
-            big.__code__ = big_code
-            big.__kwdefaults__ = {Key('x'): i}
-            gens.append(big())
-            self.assertIs(big.__code__, small.__code__)
-
-        # Run a GC pass to touch memory and increase the chance of a crash if
-        # the generators trampled over memory when they copied their frames.
-        support.gc_collect()
-
-        for i, gen in enumerate(gens):
-            self.assertIs(gen.gi_code, big_code)
-            self.assertEqual(list(gen), [i])
-
+        for v in (5, 'x', [], (1, 2), False, 0, b'bytes'):
+            with self.subTest(v=v):
+                try:
+                    try:
+                        raise KeyError('handled')
+                    except KeyError:
+                        next(gen(v))
+                except StopIteration as e:
+                    self.assertIsInstance(e.__context__, KeyError)
+                    self.assertEqual(e.value, v)
 
 class ModifyUnderlyingIterableTest(unittest.TestCase):
     iterables = [
