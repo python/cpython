@@ -23,6 +23,9 @@ __all__ = [
 _ALWAYS_STR = {
     'IPHONEOS_DEPLOYMENT_TARGET',
     'MACOSX_DEPLOYMENT_TARGET',
+    'TVOS_DEPLOYMENT_TARGET',
+    'WATCHOS_DEPLOYMENT_TARGET',
+    'XROS_DEPLOYMENT_TARGET',
 }
 
 _INSTALL_SCHEMES = {
@@ -119,7 +122,7 @@ def _getuserbase():
     # Emscripten, iOS, tvOS, VxWorks, WASI, and watchOS have no home directories.
     # Use _PYTHON_HOST_PLATFORM to get the correct platform when cross-compiling.
     system_name = os.environ.get('_PYTHON_HOST_PLATFORM', sys.platform).split('-')[0]
-    if system_name in {"emscripten", "ios", "tvos", "vxworks", "wasi", "watchos"}:
+    if system_name in {"emscripten", "ios", "tvos", "visionos", "vxworks", "wasi", "watchos"}:
         return None
 
     def joinuser(*args):
@@ -230,7 +233,7 @@ def is_python_build():
 _PYTHON_BUILD = is_python_build()
 
 if _PYTHON_BUILD:
-    for scheme in ('posix_prefix', 'posix_home'):
+    for scheme in ('posix_prefix', 'posix_home', 'posix_venv'):
         # On POSIX-y platforms, Python will:
         # - Build from .h files in 'headers' (which is only added to the
         #   scheme when building CPython)
@@ -366,7 +369,7 @@ def _get_sysconfigdata():
 
 
 def _installation_is_relocated():
-    """Is the Python installation running from a different prefix than what was targetted when building?"""
+    """Is the Python installation running from a different prefix than what was targeted when building?"""
     if os.name != 'posix':
         raise NotImplementedError('sysconfig._installation_is_relocated() is currently only supported on POSIX')
 
@@ -377,10 +380,42 @@ def _installation_is_relocated():
     )
 
 
+def _relocate_vars(data):
+    """Make paths inside the installation follow its current location."""
+    moved = []
+    if data['prefix'] != _BASE_PREFIX:
+        moved.append((data['prefix'], _BASE_PREFIX))
+    if data['exec_prefix'] != _BASE_EXEC_PREFIX:
+        moved.append((data['exec_prefix'], _BASE_EXEC_PREFIX))
+    if not moved:
+        return data
+    # Try the longer prefix first, in case one is inside the other.
+    moved.sort(key=lambda pair: len(pair[0]), reverse=True)
+
+    def relocate(word):
+        for old, new in moved:
+            if word == old or word.startswith(old + '/'):
+                return new + word[len(old):]
+        return word
+
+    # A value is one path or a space-separated list of paths.
+    return {
+        name: ' '.join(map(relocate, value.split(' ')))
+              if isinstance(value, str) else value
+        for name, value in data.items()
+    }
+
+
 def _init_posix(vars):
     """Initialize the module as appropriate for POSIX systems."""
+    data = _get_sysconfigdata()
+    # These select the data of another installation, as when cross-compiling.
+    if (data.get('RELOCATABLE') == 'yes'
+            and not os.environ.get('_PYTHON_SYSCONFIGDATA_NAME')
+            and not os.environ.get('_PYTHON_SYSCONFIGDATA_PATH')):
+        data = _relocate_vars(data)
     # GH-126920: Make sure we don't overwrite any of the keys already set
-    vars.update(_get_sysconfigdata() | vars)
+    vars.update(data | vars)
 
 
 def _init_non_posix(vars):
@@ -437,9 +472,10 @@ def parse_config_h(fp, vars=None):
     if vars is None:
         vars = {}
     import re
-    define_rx = re.compile("#define ([A-Z][A-Za-z0-9_]+) (.*)\n")
-    undef_rx = re.compile("/[*] #undef ([A-Z][A-Za-z0-9_]+) [*]/\n")
-    quoted_re = re.compile('^"(.*)"$')
+    name_rx = '(?:[A-Z]|_Py_)[A-Za-z0-9_]+'
+    define_rx = re.compile(fr"#define ({name_rx}) (.*)\n")
+    undef_rx = re.compile(fr"/[*] #undef ({name_rx}) [*]/\n")
+    quoted_re = re.compile(r'"(.*)"')
 
     while True:
         line = fp.readline()
@@ -448,7 +484,7 @@ def parse_config_h(fp, vars=None):
         m = define_rx.match(line)
         if m:
             n, v = m.group(1, 2)
-            if mq := quoted_re.match(v):
+            if mq := quoted_re.fullmatch(v):
                 v = mq.group(1)
             try:
                 if n in _ALWAYS_STR:
@@ -468,7 +504,7 @@ def get_config_h_filename():
     """Return the path of pyconfig.h."""
     if _PYTHON_BUILD:
         if os.name == "nt":
-            inc_dir = os.path.join(_PROJECT_BASE, 'PC')
+            inc_dir = os.path.join(_PROJECT_BASE, 'Platforms', 'Windows')
         else:
             inc_dir = _PROJECT_BASE
     else:
@@ -665,6 +701,7 @@ def get_platform():
 
     - win-amd64 (64-bit Windows on AMD64, aka x86_64, Intel64, and EM64T)
     - win-arm64 (64-bit Windows on ARM64, aka AArch64)
+    - win-arm64ec (64-bit Windows on ARM64, compatible with x64 extensions)
     - win32 (all others - specifically, sys.platform is returned)
 
     POSIX based OS:
@@ -747,6 +784,18 @@ def get_platform():
     elif osname[:6] == "darwin":
         if sys.platform == "ios":
             release = get_config_vars().get("IPHONEOS_DEPLOYMENT_TARGET", "13.0")
+            osname = sys.platform
+            machine = sys.implementation._multiarch
+        elif sys.platform == "tvos":
+            release = get_config_vars().get("TVOS_DEPLOYMENT_TARGET", "12.0")
+            osname = sys.platform
+            machine = sys.implementation._multiarch
+        elif sys.platform == "watchos":
+            release = get_config_vars().get("WATCHOS_DEPLOYMENT_TARGET", "9.0")
+            osname = sys.platform
+            machine = sys.implementation._multiarch
+        elif sys.platform == "visionos":
+            release = get_config_vars().get("XROS_DEPLOYMENT_TARGET", "2.0")
             osname = sys.platform
             machine = sys.implementation._multiarch
         else:

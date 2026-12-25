@@ -100,6 +100,15 @@ class AuditTest(unittest.TestCase):
                     pass
 
     @isolation.runInSubprocess()
+    def test_block_add_hook_valueerror(self):
+        # Non-RuntimeError exceptions (like ValueError) propagate out.
+        with self.assertRaises(ValueError):
+            with _Hook(raise_on_events="sys.addaudithook",
+                       exc_type=ValueError):
+                with _Hook():
+                    pass
+
+    @isolation.runInSubprocess()
     def test_marshal(self):
         import marshal
         from test.support import os_helper
@@ -775,6 +784,35 @@ class AuditTest(unittest.TestCase):
                                 8, 2, 0, 0, 0, 0)
 
         self.assertEqual(events, [("_winapi.CreateNamedPipe", (pipe_name, 3, 8))])
+
+    @requires_module("_winapi")
+    @isolation.runInSubprocess()
+    def test_winapi_createprocess(self):
+        import _winapi
+        import subprocess
+
+        command_line = "python -c pass"
+
+        events = []
+
+        def hook(event, args):
+            if event == "_winapi.CreateProcess":
+                events.append((event, args))
+
+        sys.addaudithook(hook)
+        hp, ht, _, _ = _winapi.CreateProcess(
+            sys.executable, command_line, None, None, False, 0, None, None,
+            subprocess.STARTUPINFO())
+        _winapi.CloseHandle(ht)
+
+        timeout = int(support.SHORT_TIMEOUT * 1000)
+        result = _winapi.WaitForSingleObject(hp, timeout)
+        _winapi.CloseHandle(hp)
+        if result == _winapi.WAIT_TIMEOUT:
+            self.fail(f"process still running after {timeout} ms")
+
+        self.assertEqual(events, [("_winapi.CreateProcess",
+                                   (sys.executable, command_line, None))])
 
     @isolation.runInSubprocess()
     def test_assert_unicode(self):
