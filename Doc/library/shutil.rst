@@ -280,7 +280,7 @@ Directory and files operations
    ignores names based on glob-style patterns.
 
    If scanning *src* or creating *dst* fails, the :exc:`OSError` is raised
-   directly.  Any :exc:`OSError` raised later, while copying, is collected and
+   directly. Any :exc:`OSError` raised later, while copying, is collected and
    reported in a single :exc:`Error` at the end.
 
    If *copy_function* is given, it must be a callable that will be used to copy
