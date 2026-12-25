@@ -4787,6 +4787,40 @@ class FDInheritanceTests(unittest.TestCase):
         self.assertEqual(os.get_inheritable(rfd), False)
         self.assertEqual(os.get_inheritable(wfd), False)
 
+    def check_spawn_inheritable(self, fd):
+        os.set_inheritable(fd, True)
+        self.assertEqual(os.get_inheritable(fd), True)
+        # On Windows, spawnv() does not quote arguments, so they cannot
+        # contain spaces.
+        code = "__import__('os').write(int(__import__('sys').argv[1]),b'spam')"
+        exitcode = os.spawnv(os.P_WAIT, sys.executable,
+                             [sys.executable, '-c', code, str(fd)])
+        self.assertEqual(exitcode, 0)
+
+    @unittest.skipUnless(hasattr(os, 'spawnv'), "need os.spawnv()")
+    @support.requires_subprocess()
+    def test_spawn_inheritable_pipe(self):
+        # gh-133506: pass an inheritable pipe to a child process
+        rfd, wfd = os.pipe()
+        self.addCleanup(os.close, rfd)
+        self.addCleanup(os.close, wfd)
+        self.check_spawn_inheritable(wfd)
+        self.assertEqual(os.read(rfd, 100), b"spam")
+
+    @unittest.skipUnless(hasattr(os, 'spawnv'), "need os.spawnv()")
+    @support.requires_subprocess()
+    def test_spawn_inheritable_file(self):
+        # gh-133506: pass an inheritable file to a child process
+        filename = os_helper.TESTFN
+        self.addCleanup(os_helper.unlink, filename)
+        fd = os.open(filename, os.O_WRONLY | os.O_CREAT | os.O_TRUNC)
+        try:
+            self.check_spawn_inheritable(fd)
+        finally:
+            os.close(fd)
+        with open(filename, 'rb') as f:
+            self.assertEqual(f.read(), b"spam")
+
     def test_dup(self):
         fd1 = os.open(__file__, os.O_RDONLY)
         self.addCleanup(os.close, fd1)

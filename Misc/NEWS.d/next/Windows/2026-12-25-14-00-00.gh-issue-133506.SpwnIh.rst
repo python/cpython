@@ -1,0 +1,4 @@
+:func:`os.set_inheritable` now makes a file descriptor inheritable by child
+processes created with :func:`os.spawnv` and similar functions on Windows.
+Previously, file descriptors opened by Python, including the ones returned
+by :func:`os.pipe` since Python 3.13, were not passed to the child process.

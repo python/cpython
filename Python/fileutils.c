@@ -1663,10 +1663,37 @@ set_inheritable(int fd, int inheritable, int raise, int *atomic_flag_works)
         return -1;
     }
 
-    if (inheritable)
-        flags = HANDLE_FLAG_INHERIT;
-    else
-        flags = 0;
+    if (inheritable) {
+        if (!GetHandleInformation(handle, &flags)) {
+            if (raise)
+                PyErr_SetFromWindowsErr(0);
+            return -1;
+        }
+        if (flags & HANDLE_FLAG_INHERIT) {
+            return 0;
+        }
+        /* gh-133506: The CRT spawn functions do not pass to the child
+           process a file descriptor opened with _O_NOINHERIT, even if its
+           handle is inheritable.  There is no function to clear this flag,
+           but _dup2() clears it and creates an inheritable handle. */
+        int fd2, res;
+        _Py_BEGIN_SUPPRESS_IPH
+        fd2 = _dup(fd);
+        if (fd2 >= 0) {
+            res = _dup2(fd2, fd);
+            int saved_errno = errno;
+            _close(fd2);
+            errno = saved_errno;
+        }
+        _Py_END_SUPPRESS_IPH
+        if (fd2 < 0 || res < 0) {
+            if (raise)
+                PyErr_SetFromErrno(PyExc_OSError);
+            return -1;
+        }
+        return 0;
+    }
+    flags = 0;
 
     if (!SetHandleInformation(handle, HANDLE_FLAG_INHERIT, flags)) {
         if (raise)
