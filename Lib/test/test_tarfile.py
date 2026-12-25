@@ -251,6 +251,46 @@ class UstarReadTest(ReadTest, unittest.TestCase):
     def test_issue14160(self):
         self._test_fileobj_link("symtype2", "ustar/regtype")
 
+    def test_extractfile_link_target_missing(self):
+        # gh-122736: extractfile() returns None for a link whose target
+        # is not in the archive, instead of raising KeyError.
+        def make_tar(members):
+            buf = io.BytesIO()
+            with tarfile.open(fileobj=buf, mode="w") as tf:
+                for info, data in members:
+                    if data is None:
+                        tf.addfile(info)
+                    else:
+                        info.size = len(data)
+                        tf.addfile(info, io.BytesIO(data))
+            buf.seek(0)
+            return tarfile.open(fileobj=buf, mode="r")
+
+        def link(name, linkname, type):
+            info = tarfile.TarInfo(name)
+            info.type = type
+            info.linkname = linkname
+            return info
+
+        cases = [
+            link("test/mylink", "/usr/bin/env", tarfile.SYMTYPE),
+            link("test/rel", "../outside.txt", tarfile.SYMTYPE),
+            link("test/hardlink", "missing/file", tarfile.LNKTYPE),
+        ]
+        for info in cases:
+            with self.subTest(name=info.name, linkname=info.linkname):
+                with make_tar([(info, None)]) as tf:
+                    member = tf.getmember(info.name)
+                    self.assertIsNone(tf.extractfile(member))
+                    self.assertIsNone(tf.extractfile(info.name))
+
+        # A link to a regular member in the same archive still resolves.
+        regular = tarfile.TarInfo("test/file")
+        symlink = link("test/link", "file", tarfile.SYMTYPE)
+        with make_tar([(regular, b"data"), (symlink, None)]) as tf:
+            with tf.extractfile("test/link") as fobj:
+                self.assertEqual(fobj.read(), b"data")
+
     def test_add_dir_getmember(self):
         # bpo-21987
         self.add_dir_and_getmember('bar')

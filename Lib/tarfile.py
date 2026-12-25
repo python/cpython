@@ -2671,9 +2671,10 @@ class TarFile(object):
     def extractfile(self, member):
         """Extract a member from the archive as a file object. 'member' may be
            a filename or a TarInfo object. If 'member' is a regular file or
-           a link, an io.BufferedReader object is returned. For all other
-           existing members, None is returned. If 'member' does not appear
-           in the archive, KeyError is raised.
+           a link to a member in the archive, an io.BufferedReader object is
+           returned. For all other existing members, including a link whose
+           target does not appear in the archive, None is returned. If
+           'member' does not appear in the archive, KeyError is raised.
         """
         self._check("r")
 
@@ -2693,8 +2694,14 @@ class TarFile(object):
                 # stream of tar blocks.
                 raise StreamError("cannot extract (sym)link as file object")
             else:
+                try:
+                    target = self._find_link_target(tarinfo)
+                except KeyError:
+                    # The link target is not in the archive, so there is
+                    # no data to return for this member.
+                    return None
                 # A (sym)link's file object is its target's file object.
-                return self.extractfile(self._find_link_target(tarinfo))
+                return self.extractfile(target)
         else:
             # If there's no data associated with the member (directory, chrdev,
             # blkdev, etc.), return None instead of a file object.
