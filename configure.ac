@@ -2449,8 +2449,15 @@ AS_CASE([$ac_sys_system],
 dnl On Linux, check the thread stack size. musl (ex: Alpine Linux) uses
 dnl a default thread stack size of 128 kB, whereas the glibc uses 8 MiB.
 dnl Python needs at least 1 MiB.
-if test "$ac_sys_system" = "Linux" -a "$cross_compiling" = no; then
+dnl The test program cannot run when cross compiling. Guess from the
+dnl platform triplet then, or set ac_cv_thread_stack_size to the size in bytes.
+if test "$ac_sys_system" = "Linux"; then
     AC_CACHE_CHECK([for thread stack size], [ac_cv_thread_stack_size], [
+    AS_IF([test "$cross_compiling" = yes], [
+      AS_CASE([$PLATFORM_TRIPLET],
+        [*-linux-musl*], [ac_cv_thread_stack_size=1048576],
+        [ac_cv_thread_stack_size=unknown])
+    ], [
     cat > conftest.c <<EOF
 #include <pthread.h>
 
@@ -2487,7 +2494,7 @@ EOF
         fi
     fi
     rm -f conftest.c conftest
-    ])
+    ])])
 
     if test "$ac_cv_thread_stack_size" != "default" -a "$ac_cv_thread_stack_size" != "unknown"; then
         LDFLAGS="$LDFLAGS -Wl,-z,stack-size=$ac_cv_thread_stack_size"

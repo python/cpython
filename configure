@@ -9817,12 +9817,24 @@ fi
      ;;
 esac
 
-if test "$ac_sys_system" = "Linux" -a "$cross_compiling" = no; then
+if test "$ac_sys_system" = "Linux"; then
     { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for thread stack size" >&5
 printf %s "checking for thread stack size... " >&6; }
 if test ${ac_cv_thread_stack_size+y}
 then :
   printf %s "(cached) " >&6
+else case e in #(
+  e)
+    if test "$cross_compiling" = yes
+then :
+
+      case $PLATFORM_TRIPLET in #(
+  *-linux-musl*) :
+    ac_cv_thread_stack_size=1048576 ;; #(
+  *) :
+    ac_cv_thread_stack_size=unknown ;;
+esac
+
 else case e in #(
   e)
     cat > conftest.c <<EOF
@@ -9862,6 +9874,8 @@ EOF
     fi
     rm -f conftest.c conftest
      ;;
+esac
+fi ;;
 esac
 fi
 { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $ac_cv_thread_stack_size" >&5
