@@ -5572,5 +5572,17 @@ def setUpModule(module=None):
         unittest.addModuleCleanup(ET._set_factories, *old_factories)
 
 
+
+class GH161807Test(unittest.TestCase):
+    def test_empty_path(self):
+        from xml.etree import ElementPath
+        root = ET.Element('root')
+        for namespaces in (None, {}):
+            self.assertEqual(ElementPath.findall(root, '', namespaces), [])
+            self.assertIsNone(ElementPath.find(root, '', namespaces))
+            self.assertEqual(ElementPath.findtext(root, '', 'default', namespaces), 'default')
+            self.assertEqual(root.findall('', namespaces), [])
+
+
 if __name__ == '__main__':
     unittest.main()
