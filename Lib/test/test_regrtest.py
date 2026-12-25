@@ -2659,6 +2659,41 @@ class ArgsTestCase(BaseTestCase):
         for out in testcase.iter('system-out'):
             self.assertEqual(out.text, r"abc \x1b def")
 
+    def test_xml_subtest(self):
+        # gh-126237: failed subtests are reported in the XML output
+        code = textwrap.dedent(r"""
+            import unittest
+
+            class SubTests(unittest.TestCase):
+                def test_subtests(self):
+                    for x in range(3):
+                        with self.subTest(x=x):
+                            if x == 1:
+                                self.fail('failed')
+                            if x == 2:
+                                raise ValueError('error')
+        """)
+        testname = self.create_test(code=code)
+        filename = os_helper.TESTFN
+        self.addCleanup(os_helper.unlink, filename)
+
+        self.run_tests(testname, "--junit-xml", filename,
+                       exitcode=EXITCODE_BAD_TEST)
+        with open(filename, encoding="utf8") as fp:
+            testsuite = ElementTree.fromstring(fp.read())
+        testcases = list(testsuite[0])
+        self.assertEqual(len(testcases), 2)
+        name = f'{testname}.SubTests.test_subtests'
+        self.assertEqual(testcases[0].get('name'), f'{name} (x=1)')
+        self.assertEqual(testcases[0].find('failure').get('type'),
+                         'AssertionError')
+        self.assertEqual(testcases[1].get('name'), f'{name} (x=2)')
+        self.assertEqual(testcases[1].find('error').get('type'),
+                         'ValueError')
+        for testcase in testcases:
+            self.assertEqual(testcase.get('status'), 'run')
+            self.assertEqual(testcase.get('result'), 'completed')
+
     def test_nonascii(self):
         code = textwrap.dedent(r"""
             import unittest
