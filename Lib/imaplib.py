@@ -137,11 +137,16 @@ _control_chars_str = re.compile('[\x00\r\n]')
 _non_astring_char = re.compile(br'[(){ \x00-\x1f\x7f-\xff%*\\"]')
 _non_list_char = re.compile(br'[(){ \x00-\x1f\x7f-\xff\\"]')
 _quoted = re.compile(br'"(?:[^"\\]|\\.)*+"')
+# A quoted string, or the rest of one that is never closed.  Group 1 is
+# the closing quote.
+_quoted_or_unclosed = re.compile(br'"(?:[^"\\]|\\.)*+(")?')
 
 
 def _paren_depth(data, depth=0):
     # Net parenthesis nesting of data, ignoring parentheses in quoted strings.
-    data = _quoted.sub(b'', data)
+    # An unclosed quoted string is matched once and kept, rather than
+    # rescanned from each quote in it, so that this is linear in len(data).
+    data = _quoted_or_unclosed.sub(lambda mo: b'' if mo[1] else mo[0], data)
     return depth + data.count(b'(') - data.count(b')')
 
 
