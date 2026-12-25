@@ -1983,6 +1983,16 @@ class ExceptionTests(unittest.TestCase):
 
             gc_collect()
 
+    def test_memory_error_freelist_suppress_context(self):
+        # gh-163590: a MemoryError reused from the freelist must not keep
+        # __suppress_context__ from the instance that was freed.
+        exc = MemoryError()
+        self.assertFalse(exc.__suppress_context__)
+        exc.__suppress_context__ = True
+        del exc
+        gc_collect()
+        self.assertFalse(MemoryError().__suppress_context__)
+
     @unittest.skipIf(_testcapi is None, "requires _testcapi")
     def test_memory_error_in_subinterp(self):
         # gh-109894: subinterpreters shouldn't count on last resort memory error

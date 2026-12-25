@@ -4178,6 +4178,7 @@ get_memory_error(int allow_allocation, PyObject *args, PyObject *kwds)
         state->memerrors_numfree--;
         self->dict = NULL;
         self->args = (PyObject *)&_Py_SINGLETON(tuple_empty);
+        self->suppress_context = 0;
         _Py_NewReference((PyObject *)self);
         _PyObject_GC_TRACK(self);
     }
