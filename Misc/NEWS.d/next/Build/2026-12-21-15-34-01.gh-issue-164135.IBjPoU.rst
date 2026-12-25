@@ -1,0 +1,4 @@
+When cross compiling for Linux with the musl C library, use a 1 MiB thread
+stack by default as native builds do, and treat ``pthread_getattr_np()`` as
+unreliable for the main thread. A preset ``ac_cv_thread_stack_size`` value is
+now applied in cross builds.

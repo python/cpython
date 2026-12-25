@@ -5,13 +5,14 @@ from test.support import requires
 import unittest
 from unittest import mock
 from idlelib.idle_test.mock_idle import Func
+from idlelib.util import py_extensions
 
 from collections import deque
 import os.path
 import pyclbr
 from tkinter import Tk
 
-from idlelib.tree import TreeNode
+from idlelib.tree import TreeWidget
 
 
 class ModuleBrowserTest(unittest.TestCase):
@@ -35,7 +36,7 @@ class ModuleBrowserTest(unittest.TestCase):
         eq = self.assertEqual
         eq(mb.path, __file__)
         eq(pyclbr._modules, {})
-        self.assertIsInstance(mb.node, TreeNode)
+        self.assertIsInstance(mb.tree, TreeWidget)
         self.assertIsNotNone(browser.file_open)
 
     def test_settitle(self):
@@ -48,29 +49,42 @@ class ModuleBrowserTest(unittest.TestCase):
         rn = mb.rootnode()
         self.assertIsInstance(rn, browser.ModuleBrowserTreeItem)
 
+    def test_root_row(self):
+        mb = self.mb
+        tree = mb.tree.tree
+        self.assertEqual(tree.item(mb.tree.root, 'text'),
+                         os.path.basename(__file__))
+
     def test_close(self):
         mb = self.mb
         mb.top.destroy = Func()
-        mb.node.destroy = Func()
         mb.close()
         self.assertTrue(mb.top.destroy.called)
-        self.assertTrue(mb.node.destroy.called)
-        del mb.top.destroy, mb.node.destroy
+        del mb.top.destroy
+
+    def test_is_browseable_extension(self):
+        path = "/path/to/file"
+        for ext in py_extensions:
+            with self.subTest(ext=ext):
+                filename = f'{path}{ext}'
+                actual = browser.is_browseable_extension(filename)
+                expected = ext not in browser.browseable_extension_blocklist
+                self.assertEqual(actual, expected)
 
 
 # Nested tree same as in test_pyclbr.py except for supers on C0. C1.
 mb = pyclbr
 module, fname = 'test', 'test.py'
-f0 = mb.Function(module, 'f0', fname, 1)
-f1 = mb._nest_function(f0, 'f1', 2)
-f2 = mb._nest_function(f1, 'f2', 3)
-c1 = mb._nest_class(f0, 'c1', 5)
-C0 = mb.Class(module, 'C0', ['base'], fname, 6)
-F1 = mb._nest_function(C0, 'F1', 8)
-C1 = mb._nest_class(C0, 'C1', 11, [''])
-C2 = mb._nest_class(C1, 'C2', 12)
-F3 = mb._nest_function(C2, 'F3', 14)
-mock_pyclbr_tree = {'f0': f0, 'C0': C0}
+C0 = mb.Class(module, 'C0', ['base'], fname, 1, end_lineno=9)
+F1 = mb._nest_function(C0, 'F1', 3, 5)
+C1 = mb._nest_class(C0, 'C1', 6, 9, [''])
+C2 = mb._nest_class(C1, 'C2', 7, 9)
+F3 = mb._nest_function(C2, 'F3', 9, 9)
+f0 = mb.Function(module, 'f0', fname, 11, end_lineno=15)
+f1 = mb._nest_function(f0, 'f1', 12, 14)
+f2 = mb._nest_function(f1, 'f2', 13, 13)
+c1 = mb._nest_class(f0, 'c1', 15, 15)
+mock_pyclbr_tree = {'C0': C0, 'f0': f0}
 
 # Adjust C0.name, C1.name so tests do not depend on order.
 browser.transform_children(mock_pyclbr_tree, 'test')  # C0(base)
@@ -87,12 +101,12 @@ class TransformChildrenTest(unittest.TestCase):
         transform = browser.transform_children
         # Parameter matches tree module.
         tcl = list(transform(mock_pyclbr_tree, 'test'))
-        eq(tcl, [f0, C0])
-        eq(tcl[0].name, 'f0')
-        eq(tcl[1].name, 'C0(base)')
+        eq(tcl, [C0, f0])
+        eq(tcl[0].name, 'C0(base)')
+        eq(tcl[1].name, 'f0')
         # Check that second call does not change suffix.
         tcl = list(transform(mock_pyclbr_tree, 'test'))
-        eq(tcl[1].name, 'C0(base)')
+        eq(tcl[0].name, 'C0(base)')
         # Nothing to traverse if parameter name isn't same as tree module.
         tcl = list(transform(mock_pyclbr_tree, 'different name'))
         eq(tcl, [])
@@ -122,9 +136,6 @@ class ModuleBrowserTreeItemTest(unittest.TestCase):
 
     def test_gettext(self):
         self.assertEqual(self.mbt.GetText(), fname)
-
-    def test_geticonname(self):
-        self.assertEqual(self.mbt.GetIconName(), 'python')
 
     def test_isexpandable(self):
         self.assertTrue(self.mbt.IsExpandable())
@@ -160,8 +171,7 @@ class ModuleBrowserTreeItemTest(unittest.TestCase):
 
         with mock.patch('os.path.exists', return_value=True):
             mbt.OnDoubleClick()
-            fopen.assert_called()
-            fopen.called_with(fname)
+            fopen.assert_called_once_with(fname)
 
 
 class ChildBrowserTreeItemTest(unittest.TestCase):
@@ -187,10 +197,6 @@ class ChildBrowserTreeItemTest(unittest.TestCase):
     def test_gettext(self):
         self.assertEqual(self.cbt_C1.GetText(), 'class C1()')
         self.assertEqual(self.cbt_f1.GetText(), 'def f1(...)')
-
-    def test_geticonname(self):
-        self.assertEqual(self.cbt_C1.GetIconName(), 'folder')
-        self.assertEqual(self.cbt_f1.GetIconName(), 'python')
 
     def test_isexpandable(self):
         self.assertTrue(self.cbt_C1.IsExpandable())
@@ -238,7 +244,6 @@ class NestedChildrenTest(unittest.TestCase):
             sublist = cb.GetSubList()
             queue.extend(sublist)
             self.assertIn(cb.name, cb.GetText())
-            self.assertIn(cb.GetIconName(), ('python', 'folder'))
             self.assertIs(cb.IsExpandable(), sublist != [])
             actual_names.append(cb.name)
         self.assertEqual(actual_names, expected_names)
