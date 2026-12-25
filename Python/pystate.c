@@ -1373,14 +1373,27 @@ _Py_CheckMainModule(PyObject *module)
 PyObject *
 PyInterpreterState_GetDict(PyInterpreterState *interp)
 {
-    if (interp->dict == NULL) {
-        interp->dict = PyDict_New();
-        if (interp->dict == NULL) {
+    PyObject *dict = FT_ATOMIC_LOAD_PTR_ACQUIRE(interp->dict);
+    if (dict == NULL) {
+        dict = PyDict_New();
+        if (dict == NULL) {
             PyErr_Clear();
+            /* Returning NULL means no per-interpreter dict is available. */
+            return NULL;
         }
+#ifdef Py_GIL_DISABLED
+        // Threads making the first call at the same time each create a dict:
+        // store only one of them and return it to all of the threads.
+        PyObject *expected = NULL;
+        if (!_Py_atomic_compare_exchange_ptr(&interp->dict, &expected, dict)) {
+            Py_DECREF(dict);
+            dict = expected;
+        }
+#else
+        interp->dict = dict;
+#endif
     }
-    /* Returning NULL means no per-interpreter dict is available. */
-    return interp->dict;
+    return dict;
 }
 
 
