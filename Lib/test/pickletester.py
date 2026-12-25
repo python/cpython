@@ -2330,14 +2330,37 @@ class AbstractPicklingErrorTests:
                         f'when serializing {REX.__module__}.REX object'])
 
     def test_unpickleable_object_dict_items(self):
-        obj = REX_seven({'a': UNPICKLEABLE})
-        for proto in protocols:
-            with self.subTest(proto=proto):
-                with self.assertRaises(CustomError) as cm:
-                    self.dumps(obj, proto)
-                self.assertEqual(cm.exception.__notes__, [
-                    f"when serializing {REX_seven.__module__}.REX_seven item 'a'",
-                    f'when serializing {REX_seven.__module__}.REX_seven object'])
+        cases = [
+            ('only item', {'a': UNPICKLEABLE}, 'a'),
+            ('first of two', {'a': UNPICKLEABLE, 'b': 2}, 'a'),
+            ('second of two', {'a': 1, 'b': UNPICKLEABLE}, 'b'),
+        ]
+        for label, table, key in cases:
+            obj = REX_seven(table)
+            for proto in protocols:
+                with self.subTest(proto=proto, case=label):
+                    with self.assertRaises(CustomError) as cm:
+                        self.dumps(obj, proto)
+                    self.assertEqual(cm.exception.__notes__, [
+                        f'when serializing {REX_seven.__module__}.REX_seven item {key!r}',
+                        f'when serializing {REX_seven.__module__}.REX_seven object'])
+
+    def test_unpickleable_object_dict_keys(self):
+        cases = [
+            ('only item', {UNPICKLEABLE: 1}),
+            ('first of two', {UNPICKLEABLE: 1, 'b': 2}),
+            ('second of two', {'a': 1, UNPICKLEABLE: 2}),
+        ]
+        notes = [
+            f"when serializing {REX_seven.__module__}.REX_seven key",
+            f'when serializing {REX_seven.__module__}.REX_seven object']
+        for label, table in cases:
+            obj = REX_seven(table)
+            for proto in protocols:
+                with self.subTest(proto=proto, case=label):
+                    with self.assertRaises(CustomError) as cm:
+                        self.dumps(obj, proto)
+                    self.assertEqual(cm.exception.__notes__, notes)
 
     def test_unpickleable_list_items(self):
         obj = [1, [2, 3, UNPICKLEABLE]]
@@ -2375,6 +2398,40 @@ class AbstractPicklingErrorTests:
                     'when serializing tuple item 10'])
 
     def test_unpickleable_dict_items(self):
+        cases = [
+            ('only item', {'a': UNPICKLEABLE}, 'a'),
+            ('first of two', {'a': UNPICKLEABLE, 'b': 2}, 'a'),
+            ('second of two', {'a': 1, 'b': UNPICKLEABLE}, 'b'),
+        ]
+
+        # plain dict
+        for label, obj, key in cases:
+            for proto in protocols:
+                with self.subTest(proto=proto, case=label, classname='dict'):
+                    with self.assertRaises(CustomError) as cm:
+                        self.dumps(obj, proto)
+                    self.assertEqual(cm.exception.__notes__, [f'when serializing dict item {key!r}'])
+
+        # dict subclass
+        for label, obj, key in cases:
+            for proto in protocols:
+                with self.subTest(proto=proto, case=label, classname=MyDict.__name__):
+                    with self.assertRaises(CustomError) as cm:
+                        self.dumps(MyDict(obj), proto)
+                    if proto >= 2:
+                        self.assertEqual(cm.exception.__notes__, [
+                            f'when serializing {MyDict.__module__}.MyDict item {key!r}',
+                            f'when serializing {MyDict.__module__}.MyDict object'])
+                    else:
+                        # Protocols 0 and 1 save the items as a plain dict
+                        # in the reconstructor arguments.
+                        self.assertEqual(cm.exception.__notes__, [
+                            f'when serializing dict item {key!r}',
+                            'when serializing tuple item 2',
+                            f'when serializing {MyDict.__module__}.MyDict reconstructor arguments',
+                            f'when serializing {MyDict.__module__}.MyDict object'])
+
+        # dict inside dict
         obj = {'a': {'b': UNPICKLEABLE}}
         for proto in protocols:
             with self.subTest(proto=proto):
@@ -2383,6 +2440,8 @@ class AbstractPicklingErrorTests:
                 self.assertEqual(cm.exception.__notes__, [
                     "when serializing dict item 'b'",
                     "when serializing dict item 'a'"])
+
+        # batch boundaries
         for n in [0, 1, 1000, 1005]:
             obj = dict.fromkeys(range(n))
             obj['a'] = UNPICKLEABLE
@@ -2392,6 +2451,40 @@ class AbstractPicklingErrorTests:
                         self.dumps(obj, proto)
                     self.assertEqual(cm.exception.__notes__, [
                         "when serializing dict item 'a'"])
+
+    def test_unpickleable_dict_keys(self):
+        cases = [
+            ('only item', {UNPICKLEABLE: 1}),
+            ('first of two', {UNPICKLEABLE: 1, 'b': 2}),
+            ('second of two', {'a': 1, UNPICKLEABLE: 2}),
+        ]
+
+        # plain dict
+        for label, obj in cases:
+            for proto in protocols:
+                with self.subTest(proto=proto, case=label, classname='dict'):
+                    with self.assertRaises(CustomError) as cm:
+                        self.dumps(obj, proto)
+                    self.assertEqual(cm.exception.__notes__, ['when serializing dict key'])
+
+        # dict subclass
+        for label, obj in cases:
+            for proto in protocols:
+                with self.subTest(proto=proto, case=label, classname=MyDict.__name__):
+                    with self.assertRaises(CustomError) as cm:
+                        self.dumps(MyDict(obj), proto)
+                    if proto >= 2:
+                        self.assertEqual(cm.exception.__notes__, [
+                            f'when serializing {MyDict.__module__}.MyDict key',
+                            f'when serializing {MyDict.__module__}.MyDict object'])
+                    else:
+                        # Protocols 0 and 1 save the items as a plain dict
+                        # in the reconstructor arguments.
+                        self.assertEqual(cm.exception.__notes__, [
+                            'when serializing dict key',
+                            'when serializing tuple item 2',
+                            f'when serializing {MyDict.__module__}.MyDict reconstructor arguments',
+                            f'when serializing {MyDict.__module__}.MyDict object'])
 
     def test_unpickleable_set_items(self):
         obj = {UNPICKLEABLE}

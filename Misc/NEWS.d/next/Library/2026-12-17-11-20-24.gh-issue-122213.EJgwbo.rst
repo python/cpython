@@ -1,0 +1,2 @@
+Add a note to the exception raised by :mod:`pickle` when serializing a
+dictionary key fails. Previously only failing values were annotated.
