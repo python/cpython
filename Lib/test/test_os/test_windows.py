@@ -420,6 +420,7 @@ class Win32SymlinkTests(unittest.TestCase):
             self.skipTest("test requires an app execution alias")
 
 
+@os_helper.skip_unless_junction
 class Win32JunctionTests(unittest.TestCase):
     junction = 'junctiontest'
     junction_target = os.path.dirname(os.path.abspath(__file__))
