@@ -415,6 +415,14 @@ class Test_StreamWriter(unittest.TestCase):
         wr.write('abcd')
         self.assertEqual(s.getvalue(), b'abcd')
 
+    def test_pending_dealloc(self):
+        # gh-164245: the pending buffer must be released with the writer
+        s = io.BytesIO()
+        wr = codecs.getwriter('euc_jis_2004')(s)
+        wr.write('a\u304b')
+        self.assertEqual(s.getvalue(), b'a')
+        del wr
+
 class Test_ISO2022(unittest.TestCase):
     def test_g2(self):
         iso2022jp2 = b'\x1b(B:hu4:unit\x1b.A\x1bNi de famille'
