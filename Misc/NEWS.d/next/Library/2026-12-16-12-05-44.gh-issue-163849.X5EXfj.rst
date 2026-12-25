@@ -1,0 +1,2 @@
+Fix :func:`ast.unparse` producing invalid syntax for complex constants used
+as keys in mapping patterns in optimized ASTs.

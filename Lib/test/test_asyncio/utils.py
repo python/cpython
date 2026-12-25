@@ -360,7 +360,6 @@ class TestLoop(base_events.BaseEventLoop):
         self._gen = gen()
         next(self._gen)
         self._time = 0
-        self._clock_resolution = 1e-9
         self._timers = []
         self._selector = TestSelector()
 
@@ -388,8 +387,8 @@ class TestLoop(base_events.BaseEventLoop):
             else:  # pragma: no cover
                 raise AssertionError("Time generator is not finished")
 
-    def _add_reader(self, fd, callback, *args):
-        self.readers[fd] = events.Handle(callback, args, self, None)
+    def _add_reader(self, fd, callback, *args, context=None):
+        self.readers[fd] = events.Handle(callback, args, self, context)
 
     def _remove_reader(self, fd):
         self.remove_reader_count[fd] += 1
@@ -414,8 +413,8 @@ class TestLoop(base_events.BaseEventLoop):
         if fd in self.readers:
             raise AssertionError(f'fd {fd} is registered')
 
-    def _add_writer(self, fd, callback, *args):
-        self.writers[fd] = events.Handle(callback, args, self, None)
+    def _add_writer(self, fd, callback, *args, context=None):
+        self.writers[fd] = events.Handle(callback, args, self, context)
 
     def _remove_writer(self, fd):
         self.remove_writer_count[fd] += 1
@@ -450,6 +449,11 @@ class TestLoop(base_events.BaseEventLoop):
             raise RuntimeError(
                 'File descriptor {!r} is used by transport {!r}'.format(
                     fd, transport))
+
+    def _drop_fd_callbacks(self, fd):
+        # Called when a proactor transport is created for fd
+        self.readers.pop(fd, None)
+        self.writers.pop(fd, None)
 
     def add_reader(self, fd, callback, *args):
         """Add a reader callback."""
@@ -601,9 +605,3 @@ async def await_without_task(coro):
     await asyncio.sleep(0)
     if exc is not None:
         raise exc
-
-
-if sys.platform == 'win32':
-    DefaultEventLoopPolicy = asyncio.windows_events._DefaultEventLoopPolicy
-else:
-    DefaultEventLoopPolicy = asyncio.unix_events._DefaultEventLoopPolicy

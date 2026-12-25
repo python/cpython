@@ -56,9 +56,6 @@ class PackageFiles(typing.NamedTuple):
 # values to 'exclude' if we create new files within tracked
 # directories that aren't sourced from third-party packages.
 PACKAGE_TO_FILES = {
-    "mpdecimal": PackageFiles(
-        include=["Modules/_decimal/libmpdec/**"]
-    ),
     "expat": PackageFiles(
         include=["Modules/expat/**"],
         exclude=[
@@ -153,10 +150,10 @@ def filter_gitignored_paths(paths: list[str]) -> list[str]:
 
 def get_externals() -> list[str]:
     """
-    Parses 'PCbuild/get_externals.bat' for external libraries.
+    Parses 'Platforms/Windows/get_externals.bat' for external libraries.
     Returns a list of (git tag, name, version) tuples.
     """
-    get_externals_bat_path = CPYTHON_ROOT_DIR / "PCbuild/get_externals.bat"
+    get_externals_bat_path = CPYTHON_ROOT_DIR / "Platforms/Windows/get_externals.bat"
     externals = re.findall(
         r"set\s+libraries\s*=\s*%libraries%\s+([a-zA-Z0-9.-]+)\s",
         get_externals_bat_path.read_text()

@@ -5,7 +5,7 @@ from test import support
 
 
 def tearDownModule():
-    asyncio.events._set_event_loop_policy(None)
+    asyncio.set_event_loop(None)
 
 
 # The following value can be used as a very small timeout:
@@ -59,6 +59,12 @@ class AsyncioWaitForTest(unittest.IsolatedAsyncioTestCase):
             pass
 
         self.assertTrue(t.exited)
+
+    async def test_wait_for_nan_timeout(self):
+        fut = asyncio.get_running_loop().create_future()
+        with self.assertRaisesRegex(ValueError, "NaN"):
+            await asyncio.wait_for(fut, float("nan"))
+        self.assertFalse(fut.done())
 
     async def test_wait_for_timeout_less_then_0_or_0_future_done(self):
         loop = asyncio.get_running_loop()

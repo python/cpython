@@ -10,12 +10,11 @@ import weakref
 from collections import deque, UserList
 from itertools import cycle, count
 from test import support
-from test.support import os_helper, threading_helper
-from .utils import byteslike, CTestCase, PyTestCase
+from test.support import check_sanitizer, os_helper, threading_helper
+from .utils import byteslike, CTestCase
 
 
 import io # C implementation.
-import _pyio as pyio # Python implementation.
 
 
 class CommonBufferedTests:
@@ -306,12 +305,26 @@ class BufferedReaderTest(CommonBufferedTests):
         self.assertEqual(b, b"gf")
         self.assertEqual(bufio.readinto(b), 0)
         self.assertEqual(b, b"gf")
-        rawio = self.MockRawIO((b"abc", None))
-        bufio = self.tp(rawio)
+        rawio = self.MockRawIO((b"abc", None, None, None, None, None))
+        bufio = self.tp(rawio, buffer_size=4)
         self.assertEqual(bufio.readinto(b), 2)
         self.assertEqual(b, b"ab")
         self.assertEqual(bufio.readinto(b), 1)
         self.assertEqual(b, b"cb")
+        self.assertIsNone(bufio.readinto(b))
+        self.assertIsNone(bufio.readinto1(b))
+        # Larger than buffer_size: read directly into b
+        b = bytearray(5)
+        self.assertIsNone(bufio.readinto(b))
+        self.assertIsNone(bufio.readinto1(b))
+
+    def test_readinto_with_remaining_buffered_data(self):
+        bufio = self.tp(self.BytesIO(b"abcd"), buffer_size=2)
+        self.assertEqual(bufio.read(1), b"a")
+        b = bytearray(2)
+        self.assertEqual(bufio.readinto(b), 2)
+        self.assertEqual(b, b"bc")
+        self.assertEqual(bufio.read(), b"d")
 
     def test_readinto1(self):
         buffer_size = 10
@@ -581,13 +594,10 @@ class CBufferedReaderTest(BufferedReaderTest, SizeofTest, CTestCase):
     def test_misbehaved_io_read(self):
         rawio = self.MisbehavedRawIO((b"abc", b"d", b"efg"))
         bufio = self.tp(rawio)
-        # _pyio.BufferedReader seems to implement reading different, so that
-        # checking this is not so easy.
         self.assertRaises(OSError, bufio.read, 10)
 
     def test_garbage_collection(self):
         # C BufferedReader objects are collected.
-        # The Python version has __del__, so it ends into gc.garbage instead
         self.addCleanup(os_helper.unlink, os_helper.TESTFN)
         # Note that using warnings_helper.check_warnings() will keep the
         # file alive due to the `source` argument to warn().  So, use
@@ -623,9 +633,24 @@ class CBufferedReaderTest(BufferedReaderTest, SizeofTest, CTestCase):
             bufio.readline()
         self.assertIsInstance(cm.exception.__cause__, TypeError)
 
+    @unittest.skipUnless(sys.maxsize > 2**32, 'requires 64bit platform')
+    @unittest.skipIf(check_sanitizer(thread=True),
+                     'ThreadSanitizer aborts on huge allocations (exit code 66).')
+    def test_read1_error_does_not_cause_reentrant_failure(self):
+        self.addCleanup(os_helper.unlink, os_helper.TESTFN)
+        with self.open(os_helper.TESTFN, "wb") as f:
+            f.write(b"hello")
 
-class PyBufferedReaderTest(BufferedReaderTest, PyTestCase):
-    tp = pyio.BufferedReader
+        with self.open(os_helper.TESTFN, "rb", buffering=0) as raw:
+            bufio = self.tp(raw, buffer_size=8)
+            # To request a size that is far too huge to ever be satisfied,
+            # so that the internal buffer allocation reliably fails with MemoryError.
+            huge = sys.maxsize // 2 + 1
+            with self.assertRaises(MemoryError):
+                bufio.read1(huge)
+
+            # Used to crash before gh-143689:
+            self.assertEqual(bufio.read1(1), b"h")
 
 
 class BufferedWriterTest(CommonBufferedTests):
@@ -939,7 +964,6 @@ class CBufferedWriterTest(BufferedWriterTest, SizeofTest, CTestCase):
     def test_garbage_collection(self):
         # C BufferedWriter objects are collected, and collecting them flushes
         # all data to disk.
-        # The Python version has __del__, so it ends into gc.garbage instead
         self.addCleanup(os_helper.unlink, os_helper.TESTFN)
         # Note that using warnings_helper.check_warnings() will keep the
         # file alive due to the `source` argument to warn().  So, use
@@ -962,9 +986,27 @@ class CBufferedWriterTest(BufferedWriterTest, SizeofTest, CTestCase):
         with self.assertRaisesRegex(TypeError, "BufferedWriter"):
             self.tp(self.BytesIO(), 1024, 1024, 1024)
 
+    def test_non_boolean_closed_attr(self):
+        # gh-140650: check TypeError is raised
+        class MockRawIOWithoutClosed(self.MockRawIO):
+            closed = NotImplemented
 
-class PyBufferedWriterTest(BufferedWriterTest, PyTestCase):
-    tp = pyio.BufferedWriter
+        bufio = self.tp(MockRawIOWithoutClosed())
+        self.assertRaises(TypeError, bufio.write, b"")
+        self.assertRaises(TypeError, bufio.flush)
+        self.assertRaises(TypeError, bufio.close)
+
+    def test_closed_attr_raises(self):
+        class MockRawIOClosedRaises(self.MockRawIO):
+            @property
+            def closed(self):
+                raise ValueError("test")
+
+        bufio = self.tp(MockRawIOClosedRaises())
+        self.assertRaisesRegex(ValueError, "test", bufio.write, b"")
+        self.assertRaisesRegex(ValueError, "test", bufio.flush)
+        self.assertRaisesRegex(ValueError, "test", bufio.close)
+
 
 class BufferedRWPairTest:
 
@@ -985,6 +1027,21 @@ class BufferedRWPairTest:
         pair.__init__(self.MockRawIO(), self.MockRawIO())
         self.assertEqual(pair.read(0), b'')
         self.assertEqual(pair.write(b''), 0)
+
+    def test_reinit(self):
+        # gh-162246: Calling __init__() again must release the previous
+        # reader and writer, the writer first so it flushes before the
+        # reader closes a shared raw stream.
+        raw = self.MockRawIO()
+        pair = self.tp(raw, raw)
+        pair.write(b"abc")
+        ref = weakref.ref(raw)
+        pair.__init__(self.MockRawIO(), self.MockRawIO())
+        support.gc_collect()
+        self.assertEqual(raw._write_stack, [b"abc"])
+        del raw
+        support.gc_collect()
+        self.assertIsNone(ref())
 
     def test_detach(self):
         pair = self.tp(self.MockRawIO(), self.MockRawIO())
@@ -1016,6 +1073,20 @@ class BufferedRWPairTest:
         self.assertEqual(pair.read(), b"ef")
         pair = self.tp(self.BytesIO(b"abc"), self.MockRawIO())
         self.assertEqual(pair.read(None), b"abc")
+
+    def test_readline(self):
+        pair = self.tp(self.BytesIO(b"ab\ncd"), self.MockRawIO())
+
+        self.assertEqual(pair.readline(1), b"a")
+        self.assertEqual(pair.readline(5), b"b\n")
+        self.assertEqual(pair.readline(0), b"")
+        self.assertEqual(pair.readline(None), b"cd")
+
+    def test_readline_nonblocking(self):
+        raw = self.MockRawIO([b"abc", None, None])
+        pair = self.tp(raw, self.MockRawIO())
+
+        self.assertEqual(pair.readline(), b"abc")
 
     def test_readlines(self):
         pair = lambda: self.tp(self.BytesIO(b"abc\ndef\nh"), self.MockRawIO())
@@ -1055,6 +1126,15 @@ class BufferedRWPairTest:
         buffer[:] = b"***"  # Overwrite our copy of the data
         pair.flush()
         self.assertEqual(w._write_stack, [b"abc", b"def"])
+
+    def test_destructor_flushes_shared_stream(self):
+        raw = self.MockRawIO()
+        pair = self.tp(raw, raw)
+        pair.write(b"abc")
+        self.assertEqual(raw._write_stack, [])
+        del pair
+        support.gc_collect()
+        self.assertEqual(raw._write_stack, [b"abc"])
 
     def test_peek(self):
         pair = self.tp(self.BytesIO(b"abcdef"), self.MockRawIO())
@@ -1181,9 +1261,6 @@ class BufferedRWPairTest:
 class CBufferedRWPairTest(BufferedRWPairTest, CTestCase):
     tp = io.BufferedRWPair
 
-class PyBufferedRWPairTest(BufferedRWPairTest, PyTestCase):
-    tp = pyio.BufferedRWPair
-
 
 class BufferedRandomTest(BufferedReaderTest, BufferedWriterTest):
     read_mode = "rb+"
@@ -1256,7 +1333,8 @@ class BufferedRandomTest(BufferedReaderTest, BufferedWriterTest):
         def _readinto(bufio, n=-1):
             b = bytearray(n if n >= 0 else 9999)
             n = bufio.readinto(b)
-            return bytes(b[:n])
+            b.resize(n)
+            return b.take_bytes()
         self.check_flush_and_read(_readinto)
 
     def test_flush_and_peek(self):
@@ -1452,9 +1530,29 @@ class CBufferedRandomTest(BufferedRandomTest, SizeofTest, CTestCase):
         with self.assertRaisesRegex(TypeError, "BufferedRandom"):
             self.tp(self.BytesIO(), 1024, 1024, 1024)
 
+    def test_reentrant_detach(self):
+        # gh-154997: detach() from a raw callback used to crash.
+        def detach(*args):
+            bufio.detach()
+            return 1  # partial, so the operation calls raw again
+        rawio = self.MockRawIO()
+        rawio.readinto = rawio.write = detach
+        bufio = self.tp(rawio, buffer_size=4)
+        bufio.flush = lambda: None  # don't fail in detach()'s flush
+        self.assertRaisesRegex(RuntimeError, "reentrant", bufio.read, 8)
+        self.assertRaisesRegex(RuntimeError, "reentrant", bufio.write, b"x" * 8)
+        self.assertIs(bufio.raw, rawio)
+        del rawio.readinto, rawio.write
 
-class PyBufferedRandomTest(BufferedRandomTest, PyTestCase):
-    tp = pyio.BufferedRandom
+    def test_detach_during_close(self):
+        def flush():
+            del bufio.flush
+            bufio.detach()
+        rawio = self.MockRawIO()
+        bufio = self.tp(rawio)
+        bufio.flush = flush
+        self.assertRaisesRegex(ValueError, "detached", bufio.close)
+        self.assertFalse(rawio.closed)
 
 
 # Simple test to ensure that optimizations in the IO library deliver the
@@ -1517,9 +1615,6 @@ class BufferSizeTest:
 
 class CBufferSizeTest(BufferSizeTest, unittest.TestCase):
     open = io.open
-
-class PyBufferSizeTest(BufferSizeTest, unittest.TestCase):
-    open = staticmethod(pyio.open)
 
 
 if __name__ == "__main__":

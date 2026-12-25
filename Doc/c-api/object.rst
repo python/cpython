@@ -16,24 +16,56 @@ Object Protocol
 
    .. c:namespace:: NULL
 
-   ========================================  =====  =========================
-   Constant Identifier                       Value  Returned object
-   ========================================  =====  =========================
-   .. c:macro:: Py_CONSTANT_NONE             ``0``  :py:data:`None`
-   .. c:macro:: Py_CONSTANT_FALSE            ``1``  :py:data:`False`
-   .. c:macro:: Py_CONSTANT_TRUE             ``2``  :py:data:`True`
-   .. c:macro:: Py_CONSTANT_ELLIPSIS         ``3``  :py:data:`Ellipsis`
-   .. c:macro:: Py_CONSTANT_NOT_IMPLEMENTED  ``4``  :py:data:`NotImplemented`
-   .. c:macro:: Py_CONSTANT_ZERO             ``5``  ``0``
-   .. c:macro:: Py_CONSTANT_ONE              ``6``  ``1``
-   .. c:macro:: Py_CONSTANT_EMPTY_STR        ``7``  ``''``
-   .. c:macro:: Py_CONSTANT_EMPTY_BYTES      ``8``  ``b''``
-   .. c:macro:: Py_CONSTANT_EMPTY_TUPLE      ``9``  ``()``
-   ========================================  =====  =========================
+   .. list-table::
+      :header-rows: 1
 
-   Numeric values are only given for projects which cannot use the constant
-   identifiers.
+      - * Constant Identifier
+        * Added in
+        * Returned object
+      - * :c:macro:`Py_CONSTANT_NONE`
+        * 3.13
+        * :py:data:`None`
+      - * :c:macro:`Py_CONSTANT_FALSE`
+        * 3.13
+        * :py:data:`False`
+      - * :c:macro:`Py_CONSTANT_TRUE`
+        * 3.13
+        * :py:data:`True`
+      - * :c:macro:`Py_CONSTANT_ELLIPSIS`
+        * 3.13
+        * :py:data:`Ellipsis`
+      - * :c:macro:`Py_CONSTANT_NOT_IMPLEMENTED`
+        * 3.13
+        * :py:data:`NotImplemented`
+      - * :c:macro:`Py_CONSTANT_ZERO`
+        * 3.13
+        * ``0``
+      - * :c:macro:`Py_CONSTANT_ONE`
+        * 3.13
+        * ``1``
+      - * :c:macro:`Py_CONSTANT_EMPTY_STR`
+        * 3.13
+        * ``''``
+      - * :c:macro:`Py_CONSTANT_EMPTY_BYTES`
+        * 3.13
+        * ``b''``
+      - * :c:macro:`Py_CONSTANT_EMPTY_TUPLE`
+        * 3.13
+        * ``()``
+      - * :samp:`Py_CONSTANT_Exc_{name}`
+        * 3.16
+        * (see below)
+      - * :samp:`Py_CONSTANT_{name}_Type`
+        * 3.16
+        * (see below)
 
+   Additional identifiers are defined for the following, with a complete list
+   available on :ref:`a separate page <py_getconstant-full-list>`:
+
+   * builtin exceptions, such as
+     :c:macro:`Py_CONSTANT_Exc_ValueError` for :py:exc:`ValueError`, and
+   * other builtin types, such as :c:macro:`Py_CONSTANT_Dict_Type`
+     for the :py:type:`dict` class.
 
    .. versionadded:: 3.13
 
@@ -73,7 +105,7 @@ Object Protocol
 
    Flag to be used with multiple functions that print the object (like
    :c:func:`PyObject_Print` and :c:func:`PyFile_WriteObject`).
-   If passed, these function would use the :func:`str` of the object
+   If passed, these functions use the :func:`str` of the object
    instead of the :func:`repr`.
 
 
@@ -83,6 +115,35 @@ Object Protocol
    is used to enable certain printing options.  The only option currently supported
    is :c:macro:`Py_PRINT_RAW`; if given, the :func:`str` of the object is written
    instead of the :func:`repr`.
+
+
+.. c:function:: void PyObject_Dump(PyObject *op)
+
+   Dump an object *op* to ``stderr``. This should only be used for debugging.
+
+   The output is intended to try dumping objects even after memory corruption:
+
+   * Information is written starting with fields that are the least likely to
+     crash when accessed.
+   * This function can be called without an :term:`attached thread state`, but
+     it's not recommended to do so: it can cause deadlocks.
+   * An object that does not belong to the current interpreter may be dumped,
+     but this may also cause crashes or unintended behavior.
+   * Implement a heuristic to detect if the object memory has been freed. Don't
+     display the object contents in this case, only its memory address.
+   * The output format may change at any time.
+
+   Example of output:
+
+   .. code-block:: output
+
+       object address  : 0x7f80124702c0
+       object refcount : 2
+       object type     : 0x9902e0
+       object type name: str
+       object repr     : 'abcdef'
+
+   .. versionadded:: 3.15
 
 
 .. c:function:: int PyObject_HasAttrWithError(PyObject *o, PyObject *attr_name)
@@ -201,7 +262,7 @@ Object Protocol
    This case can arise from forgetting ``NULL`` checks and would delete the
    attribute.
 
-   .. versionchanged:: next
+   .. versionchanged:: 3.15
       Must not be called with NULL value if an exception is set.
 
 
@@ -226,7 +287,7 @@ Object Protocol
    For more details, see :c:func:`PyUnicode_InternFromString`, which may be
    used internally to create a key object.
 
-   .. versionchanged:: next
+   .. versionchanged:: 3.15
       Must not be called with NULL value if an exception is set.
 
 
@@ -334,6 +395,8 @@ Object Protocol
    representation on success, ``NULL`` on failure.  This is the equivalent of the
    Python expression ``repr(o)``.  Called by the :func:`repr` built-in function.
 
+   If argument is ``NULL``, return the string ``'<NULL>'``.
+
    .. versionchanged:: 3.4
       This function now includes a debug assertion to help ensure that it
       does not silently discard an active exception.
@@ -348,6 +411,8 @@ Object Protocol
    a string similar to that returned by :c:func:`PyObject_Repr` in Python 2.
    Called by the :func:`ascii` built-in function.
 
+   If argument is ``NULL``, return the string ``'<NULL>'``.
+
    .. index:: string; PyObject_Str (C function)
 
 
@@ -357,6 +422,8 @@ Object Protocol
    representation on success, ``NULL`` on failure.  This is the equivalent of the
    Python expression ``str(o)``.  Called by the :func:`str` built-in function
    and, therefore, by the :func:`print` function.
+
+   If argument is ``NULL``, return the string ``'<NULL>'``.
 
    .. versionchanged:: 3.4
       This function now includes a debug assertion to help ensure that it
@@ -373,6 +440,8 @@ Object Protocol
    a TypeError is raised when *o* is an integer instead of a zero-initialized
    bytes object.
 
+   If argument is ``NULL``, return the :class:`bytes` object ``b'<NULL>'``.
+
 
 .. c:function:: int PyObject_IsSubclass(PyObject *derived, PyObject *cls)
 
@@ -386,7 +455,7 @@ Object Protocol
    If *cls* has a :meth:`~type.__subclasscheck__` method, it will be called to
    determine the subclass status as described in :pep:`3119`.  Otherwise,
    *derived* is a subclass of *cls* if it is a direct or indirect subclass,
-   i.e. contained in :attr:`cls.__mro__ <type.__mro__>`.
+   i.e. if *cls* is contained in :attr:`derived.__mro__ <type.__mro__>`.
 
    Normally only class objects, i.e. instances of :class:`type` or a derived
    class, are considered classes.  However, objects can override this by having
@@ -600,7 +669,7 @@ Object Protocol
 
    Clear the managed dictionary of *obj*.
 
-   This function must only be called in a traverse function of the type which
+   This function must only be called in a clear function of the type which
    has the :c:macro:`Py_TPFLAGS_MANAGED_DICT` flag set.
 
    .. versionadded:: 3.13
@@ -682,10 +751,10 @@ Object Protocol
 
    :c:func:`PyUnstable_EnableTryIncRef` must have been called
    earlier on *obj* or this function may spuriously return ``0`` in the
-   :term:`free threading` build.
+   :term:`free-threaded build`.
 
    This function is logically equivalent to the following C code, except that
-   it behaves atomically in the :term:`free threading` build::
+   it behaves atomically in the :term:`free-threaded build`::
 
       if (Py_REFCNT(op) > 0) {
          Py_INCREF(op);
@@ -762,13 +831,30 @@ Object Protocol
    On GIL-enabled builds, this function is equivalent to
    :c:expr:`Py_REFCNT(op) == 1`.
 
-   On a :term:`free threaded <free threading>` build, this checks if *op*'s
+   On a :term:`free-threaded build`, this checks if *op*'s
    :term:`reference count` is equal to one and additionally checks if *op*
    is only used by this thread. :c:expr:`Py_REFCNT(op) == 1` is **not**
-   thread-safe on free threaded builds; prefer this function.
+   thread-safe on free-threaded builds; prefer this function.
 
    The caller must hold an :term:`attached thread state`, despite the fact
    that this function doesn't call into the Python interpreter. This function
    cannot fail.
 
    .. versionadded:: 3.14
+
+.. c:function:: int PyUnstable_SetImmortal(PyObject *op)
+
+   Marks the object *op* :term:`immortal`. The argument should be uniquely referenced by
+   the calling thread. This is intended to be used for reducing reference counting contention
+   in the :term:`free-threaded build` for objects which are shared across threads.
+
+   This is a one-way process: objects can only be made immortal; they cannot be
+   made mortal once again. Immortal objects do not participate in reference counting
+   and will never be garbage collected. If the object is GC-tracked, it is untracked.
+
+   This function is intended to be used soon after *op* is created, by the code that
+   creates it, such as in the object's :c:member:`~PyTypeObject.tp_new` slot.
+   Returns 1 if the object was made immortal and returns 0 if it was not.
+   This function cannot fail.
+
+   .. versionadded:: 3.15

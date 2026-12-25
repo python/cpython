@@ -82,9 +82,8 @@ typedef struct FStar_UInt128_uint128_s {
 } FStar_UInt128_uint128;
 #endif
 
-/* The former is defined once, here (otherwise, conflicts for test-c89. The
- * latter is for internal use. */
-typedef FStar_UInt128_uint128 FStar_UInt128_t, uint128_t;
+/* Avoid uint128_t, which the Windows ARM64EC SDK also defines. */
+typedef FStar_UInt128_uint128 FStar_UInt128_t;
 
 #include "krml/lowstar_endianness.h"
 
@@ -92,7 +91,7 @@ typedef FStar_UInt128_uint128 FStar_UInt128_t, uint128_t;
 
 /* Avoid a circular loop: if this header is included via FStar_UInt8_16_32_64,
  * then don't bring the uint128 definitions into scope. */
-#ifndef __FStar_UInt_8_16_32_64_H
+#ifndef FStar_UInt_8_16_32_64_H
 
 #if !defined(KRML_VERIFIED_UINT128) && defined(IS_MSVC64)
 #include "fstar_uint128_msvc.h"

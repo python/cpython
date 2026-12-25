@@ -18,6 +18,7 @@ class _Precedence:
     TUPLE = auto()           # <expr1>, <expr2>
     YIELD = auto()           # 'yield', 'yield from'
     TEST = auto()            # 'if'-'else', 'lambda'
+    COALESCE = auto()        # '??'
     OR = auto()              # 'or'
     AND = auto()             # 'and'
     NOT = auto()             # 'not'
@@ -239,11 +240,11 @@ class Unparser(NodeVisitor):
             self.traverse(node.value)
 
     def visit_Import(self, node):
-        self.fill("import ")
+        self.fill("lazy import " if node.is_lazy else "import ")
         self.interleave(lambda: self.write(", "), self.traverse, node.names)
 
     def visit_ImportFrom(self, node):
-        self.fill("from ")
+        self.fill("lazy from " if node.is_lazy else "from ")
         self.write("." * (node.level or 0))
         if node.module:
             self.write(node.module)
@@ -591,7 +592,9 @@ class Unparser(NodeVisitor):
             else:
                 if "\n" in value:
                     quote_types = [q for q in quote_types if q in _MULTI_QUOTES]
-                    assert quote_types
+                    if not quote_types:
+                        fallback_to_repr = True
+                        break
 
                 new_quote_types = [q for q in quote_types if q not in value]
                 if new_quote_types:
@@ -638,13 +641,15 @@ class Unparser(NodeVisitor):
             for value in node.values:
                 self._write_ftstring_inner(value, is_format_spec=is_format_spec)
         elif isinstance(node, Constant) and isinstance(node.value, str):
-            value = node.value.replace("{", "{{").replace("}", "}}")
-
+            value = node.value
             if is_format_spec:
                 value = value.replace("\\", "\\\\")
+                value = value.replace("{", "\\x7b").replace("}", "\\x7d")
                 value = value.replace("'", "\\'")
                 value = value.replace('"', '\\"')
                 value = value.replace("\n", "\\n")
+            else:
+                value = value.replace("{", "{{").replace("}", "}}")
             self.write(value)
         elif isinstance(node, FormattedValue):
             self.visit_FormattedValue(node)
@@ -658,9 +663,9 @@ class Unparser(NodeVisitor):
         unparser.set_precedence(_Precedence.TEST.next(), inner)
         return unparser.visit(inner)
 
-    def _write_interpolation(self, node, is_interpolation=False):
+    def _write_interpolation(self, node, use_str_attr=False):
         with self.delimit("{", "}"):
-            if is_interpolation:
+            if use_str_attr:
                 expr = node.str
             else:
                 expr = self._unparse_interpolation_value(node.value)
@@ -678,7 +683,8 @@ class Unparser(NodeVisitor):
         self._write_interpolation(node)
 
     def visit_Interpolation(self, node):
-        self._write_interpolation(node, is_interpolation=True)
+        # If `str` is set to `None`, use the `value` to generate the source code.
+        self._write_interpolation(node, use_str_attr=node.str is not None)
 
     def visit_Name(self, node):
         self.write(node.id)
@@ -737,9 +743,13 @@ class Unparser(NodeVisitor):
 
     def visit_DictComp(self, node):
         with self.delimit("{", "}"):
-            self.traverse(node.key)
-            self.write(": ")
-            self.traverse(node.value)
+            if node.value:
+                self.traverse(node.key)
+                self.write(": ")
+                self.traverse(node.value)
+            else:
+                self.write("**")
+                self.traverse(node.key)
             for gen in node.generators:
                 self.traverse(gen)
 
@@ -897,8 +907,12 @@ class Unparser(NodeVisitor):
                 self.write(" " + self.cmpops[o.__class__.__name__] + " ")
                 self.traverse(e)
 
-    boolops = {"And": "and", "Or": "or"}
-    boolop_precedence = {"and": _Precedence.AND, "or": _Precedence.OR}
+    boolops = {"And": "and", "Or": "or", "Coalesce": "??"}
+    boolop_precedence = {
+        "and": _Precedence.AND,
+        "or": _Precedence.OR,
+        "??": _Precedence.COALESCE,
+    }
 
     def visit_BoolOp(self, node):
         operator = self.boolops[node.op.__class__.__name__]
@@ -920,7 +934,11 @@ class Unparser(NodeVisitor):
         # Special case: 3.__abs__() is a syntax error, so if node.value
         # is an integer literal then we need to either parenthesize
         # it or add an extra space to get 3 .__abs__().
-        if isinstance(node.value, Constant) and isinstance(node.value.value, int):
+        # bool is a subclass of int, but True.real and False.real are
+        # valid without a space.
+        if (isinstance(node.value, Constant)
+                and isinstance(node.value.value, int)
+                and not isinstance(node.value.value, bool)):
             self.write(" ")
         self.write(".")
         self.write(node.attr)
@@ -1080,8 +1098,18 @@ class Unparser(NodeVisitor):
         with self.block():
             self.traverse(node.body)
 
+    def _write_pattern_value(self, value):
+        if isinstance(value, Constant) and isinstance(value.value, complex):
+            # Parentheses are invalid around mapping pattern keys.
+            # Spell out both components so that -0.0 keeps its sign.
+            z = value.value
+            text = f"{z.real!r}{z.imag:+}j"
+            self.write(text.replace("inf", _INFSTR))
+        else:
+            self.traverse(value)
+
     def visit_MatchValue(self, node):
-        self.traverse(node.value)
+        self._write_pattern_value(node.value)
 
     def visit_MatchSingleton(self, node):
         self._write_constant(node.value)
@@ -1101,7 +1129,7 @@ class Unparser(NodeVisitor):
     def visit_MatchMapping(self, node):
         def write_key_pattern_pair(pair):
             k, p = pair
-            self.traverse(k)
+            self._write_pattern_value(k)
             self.write(": ")
             self.traverse(p)
 

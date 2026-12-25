@@ -5,8 +5,6 @@
    :synopsis: Functions for working with calendars, including some emulation
               of the Unix cal program.
 
-.. sectionauthor:: Drew Csillag <drew_csillag@geocities.com>
-
 **Source code:** :source:`Lib/calendar.py`
 
 --------------
@@ -16,8 +14,7 @@ and provides additional useful functions related to the calendar. By default,
 these calendars have Monday as the first day of the week, and Sunday as the last
 (the European convention). Use :func:`setfirstweekday` to set the first day of
 the week to Sunday (6) or to any other weekday.  Parameters that specify dates
-are given as integers. For related
-functionality, see also the :mod:`datetime` and :mod:`time` modules.
+are given as integers.
 
 The functions and classes defined in this module
 use an idealized calendar, the current Gregorian calendar extended indefinitely
@@ -26,6 +23,15 @@ calendar in Dershowitz and Reingold's book "Calendrical Calculations", where
 it's the base calendar for all computations.  Zero and negative years are
 interpreted as prescribed by the ISO 8601 standard.  Year 0 is 1 BC, year -1 is
 2 BC, and so on.
+
+.. seealso::
+
+   Module :mod:`datetime`
+      Object-oriented interface to dates and times with similar functionality to the
+      :mod:`time` module.
+
+   Module :mod:`time`
+      Low-level time related functions.
 
 
 .. class:: Calendar(firstweekday=0)
@@ -37,7 +43,6 @@ interpreted as prescribed by the ISO 8601 standard.  Year 0 is 1 BC, year -1 is
    preparing the calendar data for formatting. This class doesn't do any formatting
    itself. This is the job of subclasses.
 
-
    :class:`Calendar` instances have the following methods and attributes:
 
    .. attribute:: firstweekday
@@ -48,21 +53,24 @@ interpreted as prescribed by the ISO 8601 standard.  Year 0 is 1 BC, year -1 is
       :meth:`~Calendar.setfirstweekday` and
       :meth:`~Calendar.getfirstweekday` respectively.
 
+
    .. method:: getfirstweekday()
 
       Return an :class:`int` for the current first weekday (0--6).
 
       Identical to reading the :attr:`~Calendar.firstweekday` property.
 
+
    .. method:: setfirstweekday(firstweekday)
 
-      Set the first weekday to *firstweekday*, passed as an :class:`int` (0--6)
+      Set the first weekday to *firstweekday*, passed as an :class:`int` (0--6).
 
       Identical to setting the :attr:`~Calendar.firstweekday` property.
 
+
    .. method:: iterweekdays()
 
-      Return an iterator for the week day numbers that will be used for one
+      Return an iterator for the weekday numbers that will be used for one
       week.  The first value from the iterator will be the same as the value of
       the :attr:`~Calendar.firstweekday` property.
 
@@ -88,7 +96,7 @@ interpreted as prescribed by the ISO 8601 standard.  Year 0 is 1 BC, year -1 is
       Return an iterator for the month *month* in the year *year* similar to
       :meth:`itermonthdates`, but not restricted by the :class:`datetime.date`
       range. Days returned will be tuples consisting of a day of the month
-      number and a week day number.
+      number and a weekday number.
 
 
    .. method:: itermonthdays3(year, month)
@@ -158,26 +166,32 @@ interpreted as prescribed by the ISO 8601 standard.  Year 0 is 1 BC, year -1 is
 
    :class:`TextCalendar` instances have the following methods:
 
+   .. method:: prweek(theweek, width)
 
-   .. method:: formatday(theday, weekday, width)
+      Print a week's calendar as returned by :meth:`formatweek` and without a
+      final newline.
+
+
+   .. method:: formatday(day, weekday, width)
 
       Return a string representing a single day formatted with the given *width*.
-      If *theday* is ``0``, return a string of spaces of
+      If *day* is ``0``, return a string of spaces of
       the specified width, representing an empty day. The *weekday* parameter
       is unused.
 
-   .. method:: formatweek(theweek, w=0)
 
-      Return a single week in a string with no newline. If *w* is provided, it
-      specifies the width of the date columns, which are centered. Depends
+   .. method:: formatweek(theweek, width)
+
+      Return a single week in a string with no newline. *width* specifies
+      the width of the date columns, which are centered. Depends
       on the first weekday as specified in the constructor or set by the
-      :meth:`setfirstweekday` method.
+      :meth:`~Calendar.setfirstweekday` method.
 
 
-   .. method:: formatweekday(weekday, width)
+   .. method:: formatweekday(day, width)
 
       Return a string representing the name of a single weekday formatted to
-      the specified *width*. The *weekday* parameter is an integer representing
+      the specified *width*. The *day* parameter is an integer representing
       the day of the week, where ``0`` is Monday and ``6`` is Sunday.
 
 
@@ -194,10 +208,10 @@ interpreted as prescribed by the ISO 8601 standard.  Year 0 is 1 BC, year -1 is
       specifies the width of the date columns, which are centered. If *l* is
       given, it specifies the number of lines that each week will use. Depends
       on the first weekday as specified in the constructor or set by the
-      :meth:`setfirstweekday` method.
+      :meth:`~Calendar.setfirstweekday` method.
 
 
-   .. method:: formatmonthname(theyear, themonth, width=0, withyear=True)
+   .. method:: formatmonthname(theyear, themonth, width, withyear=True)
 
       Return a string representing the month's name centered within the
       specified *width*. If *withyear* is ``True``, include the year in the
@@ -212,15 +226,15 @@ interpreted as prescribed by the ISO 8601 standard.  Year 0 is 1 BC, year -1 is
 
    .. method:: formatyear(theyear, w=2, l=1, c=6, m=3)
 
-      Return a *m*-column calendar for an entire year as a multi-line string.
+      Return an *m*-column calendar for an entire year as a multi-line string.
       Optional parameters *w*, *l*, and *c* are for date column width, lines per
       week, and number of spaces between month columns, respectively. Depends on
       the first weekday as specified in the constructor or set by the
-      :meth:`setfirstweekday` method.  The earliest year for which a calendar
-      can be generated is platform-dependent.
+      :meth:`~Calendar.setfirstweekday` method.  The earliest year for which a
+      calendar can be generated is platform-dependent.
 
 
-   .. method:: pryear(theyear, w=2, l=1, c=6, m=3)
+   .. method:: pryear(theyear, w=0, l=0, c=6, m=3)
 
       Print the calendar for an entire year as returned by :meth:`formatyear`.
 
@@ -228,7 +242,6 @@ interpreted as prescribed by the ISO 8601 standard.  Year 0 is 1 BC, year -1 is
 .. class:: HTMLCalendar(firstweekday=0)
 
    This class can be used to generate HTML calendars.
-
 
    :class:`!HTMLCalendar` instances have the following methods:
 
@@ -325,19 +338,20 @@ interpreted as prescribed by the ISO 8601 standard.  Year 0 is 1 BC, year -1 is
 
 
    Note that although the naming for the above described class attributes is
-   singular (e.g. ``cssclass_month`` ``cssclass_noday``), one can replace the
-   single CSS class with a space separated list of CSS classes, for example::
+   singular (for example, ``cssclass_month`` or ``cssclass_noday``), one can
+   replace the single CSS class with a space-separated list of CSS classes,
+   for example::
 
-         "text-bold text-red"
+      "text-bold text-red"
 
    Here is an example how :class:`!HTMLCalendar` can be customized::
 
-       class CustomHTMLCal(calendar.HTMLCalendar):
-           cssclasses = [style + " text-nowrap" for style in
-                         calendar.HTMLCalendar.cssclasses]
-           cssclass_month_head = "text-center month-head"
-           cssclass_month = "text-center month"
-           cssclass_year = "text-italic lead"
+      class CustomHTMLCal(calendar.HTMLCalendar):
+          cssclasses = [style + " text-nowrap" for style in
+                        calendar.HTMLCalendar.cssclasses]
+          cssclass_month_head = "text-center month-head"
+          cssclass_month = "text-center month"
+          cssclass_year = "text-italic lead"
 
 
 .. class:: LocaleTextCalendar(firstweekday=0, locale=None)
@@ -352,6 +366,7 @@ interpreted as prescribed by the ISO 8601 standard.  Year 0 is 1 BC, year -1 is
    constructor and will return month and weekday names in the specified
    locale.
 
+
 .. note::
 
    The constructor, :meth:`!formatweekday` and :meth:`!formatmonthname` methods
@@ -362,7 +377,7 @@ interpreted as prescribed by the ISO 8601 standard.  Year 0 is 1 BC, year -1 is
 
 For simple text calendars this module provides the following functions.
 
-.. function:: setfirstweekday(weekday)
+.. function:: setfirstweekday(firstweekday)
 
    Sets the weekday (``0`` is Monday, ``6`` is Sunday) to start each week. The
    values :const:`MONDAY`, :const:`TUESDAY`, :const:`WEDNESDAY`, :const:`THURSDAY`,
@@ -393,19 +408,19 @@ For simple text calendars this module provides the following functions.
 
 .. function:: weekday(year, month, day)
 
-   Returns the day of the week (``0`` is Monday) for *year* (``1970``--...),
+   Returns the day of the week (``0`` is Monday) for *year*,
    *month* (``1``--``12``), *day* (``1``--``31``).
 
 
-.. function:: weekheader(n)
+.. function:: weekheader(width)
 
-   Return a header containing abbreviated weekday names. *n* specifies the width in
+   Return a header containing abbreviated weekday names. *width* specifies the width in
    characters for one weekday.
 
 
 .. function:: monthrange(year, month)
 
-   Returns weekday of first day of the month and number of days in month,  for the
+   Returns weekday of first day of the month and number of days in month, for the
    specified *year* and *month*.
 
 
@@ -427,14 +442,15 @@ For simple text calendars this module provides the following functions.
    of the :class:`TextCalendar` class.
 
 
-.. function:: prcal(year, w=0, l=0, c=6, m=3)
+.. function:: prcal(theyear, w=0, l=0, c=6, m=3)
 
-   Prints the calendar for an entire year as returned by  :func:`calendar`.
+   Prints the calendar for an entire year as returned by
+   :func:`~calendar.calendar`.
 
 
-.. function:: calendar(year, w=2, l=1, c=6, m=3)
+.. function:: calendar(theyear, w=2, l=1, c=6, m=3)
 
-   Returns a 3-column calendar for an entire year as a multi-line string using
+   Returns an *m*-column calendar for an entire year as a multi-line string using
    the :meth:`~TextCalendar.formatyear` of the :class:`TextCalendar` class.
 
 
@@ -443,20 +459,20 @@ For simple text calendars this module provides the following functions.
    An unrelated but handy function that takes a time tuple such as returned by
    the :func:`~time.gmtime` function in the :mod:`time` module, and returns the
    corresponding Unix timestamp value, assuming an epoch of 1970, and the POSIX
-   encoding.  In fact, :func:`time.gmtime` and :func:`timegm` are each others'
+   encoding.  In fact, :func:`time.gmtime` and :func:`timegm` are each other's
    inverse.
 
 
-The :mod:`calendar` module exports the following data attributes:
+The :mod:`!calendar` module exports the following data attributes:
 
 .. data:: day_name
 
    A sequence that represents the days of the week in the current locale,
    where Monday is day number 0.
 
-       >>> import calendar
-       >>> list(calendar.day_name)
-       ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
+      >>> import calendar
+      >>> list(calendar.day_name)
+      ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 
 
 .. data:: day_abbr
@@ -464,9 +480,10 @@ The :mod:`calendar` module exports the following data attributes:
    A sequence that represents the abbreviated days of the week in the current locale,
    where Mon is day number 0.
 
-       >>> import calendar
-       >>> list(calendar.day_abbr)
-       ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+      >>> import calendar
+      >>> list(calendar.day_abbr)
+      ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+
 
 .. data:: MONDAY
           TUESDAY
@@ -478,8 +495,6 @@ The :mod:`calendar` module exports the following data attributes:
 
    Aliases for the days of the week,
    where ``MONDAY`` is ``0`` and ``SUNDAY`` is ``6``.
-
-   .. versionadded:: 3.12
 
 
 .. class:: Day
@@ -497,13 +512,13 @@ The :mod:`calendar` module exports the following data attributes:
    follows normal convention of January being month number 1, so it has a length of
    13 and ``month_name[0]`` is the empty string.
 
-       >>> import calendar
-       >>> list(calendar.month_name)
-       ['', 'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+      >>> import calendar
+      >>> list(calendar.month_name)
+      ['', 'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 
    .. caution::
 
-      In locales with alternative month names forms, the :data:`!month_name` sequence
+      In locales with alternative month name forms, the :data:`!month_name` sequence
       may not be suitable when a month name stands by itself and not as part of a date.
       For instance, in Greek and in many Slavic and Baltic languages, :data:`!month_name`
       will produce the month in genitive case. Use :data:`standalone_month_name` for a form
@@ -514,15 +529,15 @@ The :mod:`calendar` module exports the following data attributes:
 
    A sequence that represents the abbreviated months of the year in the current
    locale.  This follows normal convention of January being month number 1, so it
-   has a length of 13 and  ``month_abbr[0]`` is the empty string.
+   has a length of 13 and ``month_abbr[0]`` is the empty string.
 
-       >>> import calendar
-       >>> list(calendar.month_abbr)
-       ['', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+      >>> import calendar
+      >>> list(calendar.month_abbr)
+      ['', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
    .. caution::
 
-      In locales with alternative month names forms, the :data:`!month_abbr` sequence
+      In locales with alternative month name forms, the :data:`!month_abbr` sequence
       may not be suitable when a month name stands by itself and not as part of a date.
       Use :data:`standalone_month_abbr` for a form suitable for standalone use.
 
@@ -533,7 +548,7 @@ The :mod:`calendar` module exports the following data attributes:
    in the standalone form if the locale provides one. Else it is equivalent
    to :data:`month_name`.
 
-   .. versionadded:: next
+   .. versionadded:: 3.15
 
 
 .. data:: standalone_month_abbr
@@ -542,7 +557,7 @@ The :mod:`calendar` module exports the following data attributes:
    locale in the standalone form if the locale provides one. Else it is
    equivalent to :data:`month_abbr`.
 
-   .. versionadded:: next
+   .. versionadded:: 3.15
 
 
 .. data:: JANUARY
@@ -573,12 +588,17 @@ The :mod:`calendar` module exports the following data attributes:
    .. versionadded:: 3.12
 
 
-The :mod:`calendar` module defines the following exceptions:
+The :mod:`!calendar` module defines the following exceptions:
 
 .. exception:: IllegalMonthError(month)
 
-   A subclass of :exc:`ValueError`,
+   A subclass of :exc:`ValueError` and :exc:`IndexError`,
    raised when the given month number is outside of the range 1-12 (inclusive).
+
+   .. versionchanged:: 3.12
+      :exc:`IllegalMonthError` is now also a subclass of
+      :exc:`IndexError`. New code should avoid catching
+      :exc:`IndexError`.
 
    .. attribute:: month
 
@@ -595,24 +615,12 @@ The :mod:`calendar` module defines the following exceptions:
       The invalid weekday number.
 
 
-.. seealso::
-
-   Module :mod:`datetime`
-      Object-oriented interface to dates and times with similar functionality to the
-      :mod:`time` module.
-
-   Module :mod:`time`
-      Low-level time related functions.
-
-
 .. _calendar-cli:
 
 Command-line usage
 ------------------
 
-.. versionadded:: 2.5
-
-The :mod:`calendar` module can be executed as a script from the command line
+The :mod:`!calendar` module can be executed as a script from the command line
 to interactively print a calendar.
 
 .. code-block:: shell
@@ -701,6 +709,7 @@ The following options are accepted:
 
    .. versionadded:: 3.13
 
+
 .. option:: year
 
    The year to print the calendar for.
@@ -710,8 +719,7 @@ The following options are accepted:
 .. option:: month
 
    The month of the specified :option:`year` to print the calendar for.
-   Must be a number between 1 and 12,
-   and may only be used in text mode.
+   Must be a number between 1 and 12.
    Defaults to printing a calendar for the full year.
 
 
@@ -745,9 +753,16 @@ The following options are accepted:
    The number of months printed per row.
    Defaults to 3.
 
+
 .. versionchanged:: 3.14
    By default, today's date is highlighted in color and can be
    :ref:`controlled using environment variables <using-on-controlling-color>`.
+
+.. versionchanged:: 3.15
+   By default, the month is now also highlighted in color, and
+   the days of the week are also in color. This behavior can be
+   :ref:`controlled using environment variables <using-on-controlling-color>`.
+
 
 *HTML-mode options:*
 

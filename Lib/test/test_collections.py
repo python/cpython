@@ -309,6 +309,42 @@ class TestChainMap(unittest.TestCase):
         self.assertIs(type(tmp), SubclassRor)
         self.assertIs(type(tmp.maps[0]), dict)
 
+    def test_reverse_union_with_counter(self):
+        left = {'shared': 99, 'left_only': 3}
+        front = Counter(front=2)
+        back = {'shadowed': 5, 'shared': 7, 'back': 9}
+        cm = ChainMap(front, back)
+
+        self.assertEqual(cm['shadowed'], 0)
+        result = left | cm
+        self.assertEqual(list(result.items()), [
+            ('shared', 0), ('left_only', 3), ('shadowed', 0),
+            ('back', 0), ('front', 2),
+        ])
+        self.assertEqual(left, {'shared': 99, 'left_only': 3})
+        self.assertEqual(dict(front), {'front': 2})
+        self.assertEqual(back, {'shadowed': 5, 'shared': 7, 'back': 9})
+
+    def test_reverse_union_with_defaultdict(self):
+        left = {'shared': 99, 'left_only': 3}
+        front = collections.defaultdict(lambda: -1, {'front': 2})
+        back = {'shadowed': 5, 'shared': 7}
+        cm = ChainMap(front, back)
+
+        fresh_front = collections.defaultdict(lambda: -1, {'front': 2})
+        fresh = ChainMap(fresh_front, {'shadowed': 5, 'shared': 7})
+        self.assertEqual(fresh['shadowed'], -1)
+        self.assertEqual(fresh['shared'], -1)
+        self.assertEqual(fresh_front, {'front': 2, 'shadowed': -1, 'shared': -1})
+
+        result = left | cm
+        self.assertEqual(list(result.items()), [
+            ('shared', -1), ('left_only', 3), ('shadowed', -1), ('front', 2),
+        ])
+        self.assertEqual(left, {'shared': 99, 'left_only': 3})
+        self.assertEqual(front, {'front': 2, 'shadowed': -1, 'shared': -1})
+        self.assertEqual(back, {'shadowed': 5, 'shared': 7})
+
 
 ################################################################################
 ### Named Tuples
@@ -2135,6 +2171,19 @@ class TestCounter(unittest.TestCase):
         self.assertEqual(c.setdefault('e', 5), 5)
         self.assertEqual(c['e'], 5)
 
+    def test_update_reentrant_add_clears_counter(self):
+        c = Counter()
+        key = object()
+
+        class Evil(int):
+            def __add__(self, other):
+                c.clear()
+                return NotImplemented
+
+        c[key] = Evil()
+        c.update([key])
+        self.assertEqual(c[key], 1)
+
     def test_init(self):
         self.assertEqual(list(Counter(self=42).items()), [('self', 42)])
         self.assertEqual(list(Counter(iterable=42).items()), [('iterable', 42)])
@@ -2410,6 +2459,8 @@ class TestCounter(unittest.TestCase):
 
     def test_le(self):
         self.assertTrue(Counter(a=3, b=2, c=0) <= Counter('ababa'))
+        self.assertTrue(Counter() <= Counter(c=1))
+        self.assertFalse(Counter() <= Counter(c=-1))
         self.assertFalse(Counter(a=3, b=2) <= Counter('babab'))
 
     def test_lt(self):
@@ -2418,6 +2469,8 @@ class TestCounter(unittest.TestCase):
 
     def test_ge(self):
         self.assertTrue(Counter(a=2, b=1, c=0) >= Counter('aab'))
+        self.assertTrue(Counter() >= Counter(c=-1))
+        self.assertFalse(Counter() >= Counter(c=1))
         self.assertFalse(Counter(a=3, b=2, c=0) >= Counter('aabd'))
 
     def test_gt(self):
