@@ -618,6 +618,7 @@ Encoders and Decoders
 
       .. versionadded:: next
 
+
 Exceptions
 ----------
 

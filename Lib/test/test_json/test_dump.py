@@ -98,8 +98,7 @@ class TestDumps:
             raise TypeError("not serializable")
 
         with self.assertRaises(TypeError):
-            self.dumps(target, default=evil_default,
-                            check_circular=False)
+            self.dumps(target, default=evil_default, check_circular=False)
 
     def test_dumps_str_subclass(self):
         # Don't call obj.__str__() on str subclasses

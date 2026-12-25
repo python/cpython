@@ -680,9 +680,9 @@ json
 ----
 
 * Add :meth:`json.JSONEncoder.writerencode` to write large JSON files
-  incrementally using the C implementation, avoiding the overhead of
-  :meth:`json.JSONEncoder.iterencode`, which uses the Python implementation.
+  incrementally.
   (Contributed by Wannes Boeykens in :gh:`163377`.)
+
 
 logging
 -------
