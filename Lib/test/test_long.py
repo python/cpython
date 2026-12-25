@@ -5,6 +5,7 @@ from test.support import import_helper
 import sys
 
 import random
+import inspect
 import math
 import array
 
@@ -1588,6 +1589,8 @@ class LongTest(unittest.TestCase):
             array.array('B', b'\xff\x00\x00'), 'big', signed=True), -65536)
         self.assertEqual(int.from_bytes(
             memoryview(b'\xff\x00\x00'), 'big', signed=True), -65536)
+        self.assertEqual(int.from_bytes(
+            bytearray(b'\x01\x02'), 'little'), 0x0201)
         # gh-164369: a non-contiguous buffer is read like bytes().
         for m in (
             memoryview(b'\x01\x02\x03\xff')[::-1],
@@ -1603,30 +1606,28 @@ class LongTest(unittest.TestCase):
                             int.from_bytes(m, byteorder, signed=signed),
                             int.from_bytes(bytes(m), byteorder, signed=signed))
 
-        # An exporter may only support simple buffer requests.
-        class SimpleBuffer:
+        # The buffer is requested once, in the same way as in bytes().
+        requests = []
+        class Buffer:
             def __buffer__(self, flags):
-                if flags:  # not PyBUF_SIMPLE
-                    raise BufferError
-                return memoryview(b'\x01\x02')
-        self.assertEqual(int.from_bytes(SimpleBuffer(), 'big'), 0x0102)
+                requests.append(flags)
+                if not flags & inspect.BufferFlags.STRIDES:
+                    raise ValueError('not contiguous')  # like NumPy
+                return memoryview(b'\x01\x02')[::-1]
+        self.assertEqual(int.from_bytes(Buffer(), 'big'), 0x0201)
+        self.assertEqual(requests, [inspect.BufferFlags.FULL_RO])
 
-        # Only BufferError and ValueError (raised by NumPy) use the fallback.
-        class NotSimpleBuffer:
+        # Errors are not hidden.
+        class BadBuffer:
             def __init__(self, exc):
                 self.exc = exc
             def __buffer__(self, flags):
-                if not flags:  # PyBUF_SIMPLE
-                    raise self.exc
-                return memoryview(b'\x01\x02')
-        for exc in BufferError, ValueError:
+                raise self.exc
+            def __bytes__(self):
+                return b'\x01'
+        for exc in BufferError, ValueError, MemoryError:
             with self.subTest(exc=exc):
-                self.assertEqual(
-                    int.from_bytes(NotSimpleBuffer(exc), 'big'), 0x0102)
-        for exc in MemoryError, TypeError, KeyboardInterrupt:
-            with self.subTest(exc=exc):
-                self.assertRaises(
-                    exc, int.from_bytes, NotSimpleBuffer(exc), 'big')
+                self.assertRaises(exc, int.from_bytes, BadBuffer(exc), 'big')
 
         self.assertRaises(ValueError, int.from_bytes, [256], 'big')
         self.assertRaises(ValueError, int.from_bytes, [0], 'big\x00')
