@@ -4819,6 +4819,24 @@ class _TestHeap(BaseTestCase):
             a.buddy = b
             b.buddy = a
 
+    def test_memoryview_keeps_block_alive(self):
+        # gh-85839: the memoryview must keep the block allocated.
+        b = multiprocessing.heap.BufferWrapper(10)
+        m = b.create_memoryview()
+        m[:] = b'x' * 10
+        wr = weakref.ref(b)
+        del b
+        support.gc_collect()
+        self.assertIsNotNone(wr())
+        b2 = multiprocessing.heap.BufferWrapper(10)
+        m2 = b2.create_memoryview()
+        m2[:] = b'y' * 10
+        self.assertEqual(bytes(m), b'x' * 10)
+        m.release()
+        del m
+        support.gc_collect()
+        self.assertIsNone(wr())
+
 #
 #
 #
