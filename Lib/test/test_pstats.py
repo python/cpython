@@ -45,6 +45,21 @@ class StatsTestCase(unittest.TestCase):
         stats = pstats.Stats(stream=stream)
         stats.add(self.stats, self.stats)
 
+    def test_strip_dirs_combines_callers(self):
+        target = ('target.py', 1, 'target')
+        for left, right, expected in [
+            (1, 2, 3),
+            ((2, 1, 1.0, 2.0), (3, 2, 2.0, 4.0), (5, 3, 3.0, 6.0)),
+        ]:
+            with self.subTest(left=left, right=right):
+                stats = pstats.Stats()
+                callers = {('a/caller.py', 1, 'run'): left,
+                           ('b/caller.py', 1, 'run'): right}
+                stats.stats[target] = (3, 5, 3.0, 6.0, callers)
+                stats.strip_dirs()
+                self.assertEqual(stats.stats[target][4],
+                                 {('caller.py', 1, 'run'): expected})
+
     def test_dump_and_load_works_correctly(self):
         temp_storage_new = tempfile.NamedTemporaryFile(delete=False)
         try:
