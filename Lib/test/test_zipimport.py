@@ -1051,12 +1051,18 @@ class UncompressedZipImportTestCase(ImportHooksBaseTestCase):
                     "test requires a lot of CPU for compression."
                 )
             self.addCleanup(os_helper.unlink, os_helper.TESTFN)
-            with open(os_helper.TESTFN, "wb") as f:
-                f.write(b"data")
-                f.write(os.linesep.encode())
-                f.seek(0xffff_ffff, os.SEEK_CUR)
-                f.write(os.linesep.encode())
-            os.utime(os_helper.TESTFN, (0.0, 0.0))
+            try:
+                with open(os_helper.TESTFN, "wb") as f:
+                    f.write(b"data")
+                    f.write(os.linesep.encode())
+                    f.seek(0xffff_ffff, os.SEEK_CUR)
+                    f.write(os.linesep.encode())
+            except (OSError, OverflowError):
+                # For example FAT32.
+                self.skipTest("filesystem does not have largefile support")
+            # The earliest time supported by ZIP (and FAT).
+            mtime = time.mktime((1980, 1, 1, 0, 0, 0, 0, 0, -1))
+            os.utime(os_helper.TESTFN, (mtime, mtime))
             with ZipFile(
                 TEMP_ZIP,
                 "w",
@@ -1114,11 +1120,15 @@ class UncompressedZipImportTestCase(ImportHooksBaseTestCase):
                     return int(m.group(1), base=16)
                 raise ValueError(f"{name=} does not fit expected pattern.")
             offset_parts = [(extract_offset(n), n) for n in pre_built_zip_parts]
-            with open(TEMP_ZIP, "wb") as f:
-                for offset, part_fn in sorted(offset_parts):
-                    with open(part_fn, "rb") as part:
-                        f.seek(offset, os.SEEK_SET)
-                        f.write(part.read())
+            try:
+                with open(TEMP_ZIP, "wb") as f:
+                    for offset, part_fn in sorted(offset_parts):
+                        with open(part_fn, "rb") as part:
+                            f.seek(offset, os.SEEK_SET)
+                            f.write(part.read())
+            except (OSError, OverflowError):
+                # For example FAT32.
+                self.skipTest("filesystem does not have largefile support")
             # Confirm that the reconstructed zip file works and looks right.
             with ZipFile(TEMP_ZIP, "r") as z:
                 self.assertEqual(
