@@ -172,10 +172,15 @@ typedef PyObject *(*py_evaluator)(PyThreadState *, _PyInterpreterFrame *,
 typedef PyObject *(*py_trampoline)(PyThreadState *, _PyInterpreterFrame *, int,
                                    py_evaluator);
 
-extern void *_Py_trampoline_func_start;  // Start of the template of the
-                                         // assembly trampoline
-extern void *
-    _Py_trampoline_func_end;  // End of the template of the assembly trampoline
+// Declared as arrays of unknown size rather than as pointers so the compiler
+// does not assume the markers are 8-byte objects. With a pointer declaration,
+// fortified memcpy() (e.g. Alpine's fortify-headers) traps when copying the
+// trampoline template, because the real template is larger than the assumed
+// 8 bytes. See https://github.com/python/cpython/issues/164579
+extern const char _Py_trampoline_func_start[];  // Start of the template of the
+                                                // assembly trampoline
+extern const char
+    _Py_trampoline_func_end[];  // End of the template of the assembly trampoline
 
 struct code_arena_st {
     char *start_addr;    // Start of the memory arena
@@ -342,9 +347,9 @@ new_code_arena(void)
         return -1;
     }
     (void)_PyAnnotateMemoryMap(memory, mem_size, "cpython:perf_trampoline");
-    void *start = &_Py_trampoline_func_start;
-    void *end = &_Py_trampoline_func_end;
-    size_t code_size = end - start;
+    const char *start = _Py_trampoline_func_start;
+    const char *end = _Py_trampoline_func_end;
+    size_t code_size = (size_t)(end - start);
     size_t unaligned_size = code_size + trampoline_api.code_padding;
     size_t chunk_size = round_up(unaligned_size, trampoline_api.code_alignment);
     assert(chunk_size % trampoline_api.code_alignment == 0);
