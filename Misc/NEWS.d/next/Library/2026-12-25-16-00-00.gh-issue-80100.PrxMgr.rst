@@ -1,0 +1,2 @@
+Fix :exc:`AttributeError` in :mod:`multiprocessing.managers` when calling
+a method that returns a proxy on a proxy object passed to another process.

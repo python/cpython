@@ -3820,6 +3820,12 @@ class StrictDict(dict):
             return NotImplemented
         return super().__ior__(value)
 
+class Maker:
+    def make(self):
+        return FooBar()
+    def make_iter(self):
+        return baz()
+
 class MyManager(BaseManager):
     pass
 
@@ -3828,6 +3834,10 @@ MyManager.register('Bar', callable=FooBar, exposed=('f', '_h'))
 MyManager.register('baz', callable=baz, proxytype=IteratorProxy)
 MyManager.register('StrictList', StrictList, multiprocessing.managers.ListProxy)
 MyManager.register('StrictDict', StrictDict, multiprocessing.managers.DictProxy)
+MyManager.register('Maker', callable=Maker,
+                   method_to_typeid={'make': 'Made', 'make_iter': 'MadeIter'})
+MyManager.register('Made', create_method=False)
+MyManager.register('MadeIter', proxytype=IteratorProxy, create_method=False)
 
 
 class _TestMyManager(BaseTestCase):
@@ -3866,6 +3876,49 @@ class _TestMyManager(BaseTestCase):
         with manager:
             self.common(manager)
         self.assertEqual(manager._process.exitcode, 0)
+
+    @staticmethod
+    def _use_maker(maker):
+        made = maker.make()
+        it = maker.make_iter()
+        return made.f(), type(it).__name__, list(it)
+
+    @classmethod
+    def _test_proxy_in_child(cls, maker, q):
+        q.put(cls._use_maker(maker))
+
+    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
+    @support.skip_if_sanitizer('TSan: leaks threads', thread=True)
+    def test_proxy_returning_proxy_in_child(self):
+        # gh-80100: a proxy passed to another process has no manager,
+        # but its methods can still return proxies of registered types.
+        with MyManager(shutdown_timeout=SHUTDOWN_TIMEOUT) as manager:
+            maker = manager.Maker()
+            q = self.Queue()
+            p = self.Process(target=self._test_proxy_in_child,
+                             args=(maker, q))
+            p.start()
+            self.assertEqual(q.get(timeout=support.SHORT_TIMEOUT),
+                             ('f()', 'IteratorProxy',
+                              [i*i for i in range(10)]))
+            p.join()
+            self.assertEqual(p.exitcode, 0)
+
+    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
+    @support.skip_if_sanitizer('TSan: leaks threads', thread=True)
+    def test_unpickled_proxy_returning_proxy(self):
+        # gh-80100: the same for a proxy rebuilt from a pickle.
+        with MyManager(shutdown_timeout=SHUTDOWN_TIMEOUT) as manager:
+            maker = manager.Maker()
+            maker = pickle.loads(pickle.dumps(maker))
+            self.assertEqual(self._use_maker(maker),
+                             ('f()', 'IteratorProxy',
+                              [i*i for i in range(10)]))
+            # And for a proxy returned by such proxy.
+            made = maker.make()
+            made2 = pickle.loads(pickle.dumps(made))
+            self.assertEqual(made2.f(), 'f()')
+            del maker, made, made2
 
     @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
     @support.skip_if_sanitizer('TSan: leaks threads', thread=True)

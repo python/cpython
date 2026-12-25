@@ -759,6 +759,10 @@ class BaseProxy(object):
     _address_to_local = {}
     _mutex = util.ForkAwareThreadLock()
 
+    # The module and qualified name of the manager class, used to find
+    # the proxy types of the returned objects in a proxy without manager.
+    _manager_class = None
+
     # Each instance gets a `_serial` number. Unlike `id(...)`, this number
     # is never reused.
     _next_serial = 1
@@ -835,12 +839,14 @@ class BaseProxy(object):
             return result
         elif kind == '#PROXY':
             exposed, token = result
-            proxytype = self._manager._registry[token.typeid][-1]
+            proxytype = self._get_proxytype(token.typeid)
             token.address = self._token.address
             proxy = proxytype(
                 token, self._serializer, manager=self._manager,
                 authkey=self._authkey, exposed=exposed
                 )
+            if self._manager is None:
+                proxy._manager_class = self._manager_class
             conn = self._Client(token.address, authkey=self._authkey)
             dispatch(conn, None, 'decref', (token.id,))
             return proxy
@@ -900,7 +906,30 @@ class BaseProxy(object):
             tls.connection.close()
             del tls.connection
 
+    def _get_manager_class(self):
+        if self._manager is not None:
+            cls = type(self._manager)
+            return cls.__module__, cls.__qualname__
+        return self._manager_class
+
+    def _get_proxytype(self, typeid):
+        if self._manager is not None:
+            return self._manager._registry[typeid][-1]
+        # The proxy was passed to another process and has no manager.
+        # Look up the registry of the manager class if it is available.
+        if self._manager_class is not None:
+            module, qualname = self._manager_class
+            try:
+                cls = sys.modules[module]
+                for name in qualname.split('.'):
+                    cls = getattr(cls, name)
+                return cls._registry[typeid][-1]
+            except (KeyError, AttributeError):
+                pass
+        return AutoProxy
+
     def _after_fork(self):
+        self._manager_class = self._get_manager_class()
         self._manager = None
         try:
             self._incref()
@@ -912,6 +941,9 @@ class BaseProxy(object):
         kwds = {}
         if get_spawning_popen() is not None:
             kwds['authkey'] = self._authkey
+        manager_class = self._get_manager_class()
+        if manager_class is not None:
+            kwds['manager_class'] = manager_class
 
         if getattr(self, '_isauto', False):
             kwds['exposed'] = self._exposed_
@@ -956,7 +988,11 @@ def RebuildProxy(func, token, serializer, kwds):
         kwds.pop('incref', True) and
         not getattr(process.current_process(), '_inheriting', False)
         )
-    return func(token, serializer, incref=incref, **kwds)
+    manager_class = kwds.pop('manager_class', None)
+    proxy = func(token, serializer, incref=incref, **kwds)
+    if manager_class is not None:
+        proxy._manager_class = manager_class
+    return proxy
 
 #
 # Functions to create proxies and proxy types
