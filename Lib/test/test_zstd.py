@@ -224,7 +224,7 @@ class FunctionsTestCase(unittest.TestCase):
         with self.assertRaisesRegex(ZstdError, "Compressed data ended before"):
             decompress(dat[:-50_000])
         with self.assertRaisesRegex(ZstdError, "Unknown frame descriptor"):
-            decompress(dat + b"junk")
+            decompress(dat + b"junk" * 2)
 
     def test_decompress_error_releases_buffer(self):
         # The argument can be resized while the exception is handled.
