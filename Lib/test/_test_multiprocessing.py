@@ -7947,6 +7947,16 @@ class MiscTestCase(unittest.TestCase):
         support.check__all__(self, multiprocessing, extra=multiprocessing.__all__,
                              not_exported=['SUBDEBUG', 'SUBWARNING'])
 
+    def test_dummy_cpu_count(self):
+        # gh-74054: multiprocessing.dummy replicates cpu_count()
+        # and TimeoutError.
+        self.assertIn('cpu_count', multiprocessing.dummy.__all__)
+        self.assertEqual(multiprocessing.dummy.cpu_count(),
+                         multiprocessing.cpu_count())
+        self.assertIn('TimeoutError', multiprocessing.dummy.__all__)
+        self.assertIs(multiprocessing.dummy.TimeoutError,
+                      multiprocessing.TimeoutError)
+
     @only_run_in_spawn_testsuite("avoids redundant testing.")
     def test_spawn_sys_executable_none_allows_import(self):
         # Regression test for a bug introduced in
