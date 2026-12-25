@@ -440,9 +440,6 @@ this function returns 42.
        finally:
            return 42
 
-The exception information is not available to the program during execution of
-the :keyword:`!finally` clause.
-
 .. index::
    pair: statement; return
    pair: statement; break
