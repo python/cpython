@@ -13,7 +13,7 @@ import sys
 import types
 import unittest
 
-from test.support.import_helper import make_legacy_pyc
+from test.support.import_helper import age_source, make_legacy_pyc
 
 from test.support.os_helper import without_source_date_epoch
 from test.support.os_helper import SourceDateEpochTestMeta
@@ -210,6 +210,7 @@ class BadBytecodeTest:
             del sys.modules['_temp']
         except KeyError:
             pass
+        age_source(mapping[name])
         if sys.implementation.cache_tag is None:
             if del_source:
                 bytecode_path = mapping[name] + 'c'
