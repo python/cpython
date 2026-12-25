@@ -107,6 +107,78 @@ update_eval_breaker_for_thread(PyInterpreterState *interp, PyThreadState *tstate
 
 #include "condvar.h"
 
+#ifdef _Py_COOPERATIVE_GIL
+#include <sched.h>                // sched_yield()
+
+/* Reading the clock is a call to the host, so don't do it on each eval breaker
+   check while checks are frequent.  This is also how many slow C calls a thread
+   can make, at worst, before noticing that its time slice expired. */
+#define MAX_CLOCK_CHECKS 64
+
+static inline int
+has_other_threads(PyThreadState *tstate)
+{
+    PyInterpreterState *interp = tstate->interp;
+    return (_PyRuntime.threads.nthreads > 0
+            || tstate->next != NULL || tstate->prev != NULL
+            || interp->next != NULL
+            || _PyRuntime.interpreters.head != interp);
+}
+
+/* Called when tstate took the GIL.  Keep its drop request set for as long as
+   there are other threads, since they may be unable to run and so to request
+   the GIL themselves.
+
+   The time slice only restarts if the GIL changed hands.  Otherwise, a thread
+   which often releases the GIL for a short time without ever yielding would
+   never use up its slice. */
+static void
+update_cooperative_slice(struct _gil_runtime_state *gil,
+                         PyThreadState *tstate, int switched)
+{
+    if (!has_other_threads(tstate)) {
+        return;
+    }
+    if (switched) {
+        (void)PyTime_MonotonicRaw(&gil->slice_start);
+        gil->last_clock = gil->slice_start;
+    }
+    /* Otherwise, an unknown amount of time went by without the GIL.  In both
+       cases, read the clock at the next check. */
+    gil->clock_checks = 1;
+    gil->clock_countdown = 1;
+    _Py_set_eval_breaker_bit(tstate, _PY_GIL_DROP_REQUEST_BIT);
+}
+
+static int
+cooperative_slice_expired(PyThreadState *tstate)
+{
+    struct _gil_runtime_state *gil = tstate->interp->ceval.gil;
+    if (--gil->clock_countdown > 0) {
+        return 0;
+    }
+    PyTime_t now;
+    (void)PyTime_MonotonicRaw(&now);
+    PyTime_t interval = (PyTime_t)_Py_atomic_load_ulong_relaxed(&gil->interval);
+    int expired = (now - gil->slice_start) / 1000 >= interval;
+    if (expired) {
+        gil->slice_start = now;
+    }
+    /* Back off only while the checks are quick compared to the interval. */
+    if (!expired
+        && (now - gil->last_clock) / 1000 < interval / (2 * MAX_CLOCK_CHECKS))
+    {
+        gil->clock_checks = Py_MIN(gil->clock_checks * 2, MAX_CLOCK_CHECKS);
+    }
+    else {
+        gil->clock_checks = 1;
+    }
+    gil->clock_countdown = gil->clock_checks;
+    gil->last_clock = now;
+    return expired;
+}
+#endif
+
 #define MUTEX_INIT(mut) \
     if (PyMUTEX_INIT(&(mut))) { \
         Py_FatalError("PyMUTEX_INIT(" #mut ") failed"); };
@@ -331,6 +403,14 @@ take_gil(PyThreadState *tstate)
         if (interval < 1) {
             interval = 1;
         }
+#ifdef _Py_COOPERATIVE_GIL
+        /* The holder may have been alone when it took the GIL. */
+        PyThreadState *holder =
+            (PyThreadState*)_Py_atomic_load_ptr_relaxed(&gil->last_holder);
+        if (!_Py_eval_breaker_bit_is_set(holder, _PY_GIL_DROP_REQUEST_BIT)) {
+            update_cooperative_slice(gil, holder, 0);
+        }
+#endif
         int timed_out = 0;
         COND_TIMED_WAIT(gil->cond, gil->mutex, interval, timed_out);
 
@@ -350,9 +430,14 @@ take_gil(PyThreadState *tstate)
                 // requests made by other threads are also reset: these threads
                 // may have to request again a drop request (iterate one more
                 // time).
+                //
+                // With a cooperative GIL, drop_gil() doesn't wait, and the
+                // holder needs its request to keep yielding to other threads.
+#ifndef _Py_COOPERATIVE_GIL
                 if (drop_requested) {
                     _Py_unset_eval_breaker_bit(holder_tstate, _PY_GIL_DROP_REQUEST_BIT);
                 }
+#endif
                 // gh-87135: hang the thread as *thread_exit() is not a safe
                 // API. It lacks stack unwind and local variable destruction.
                 _PyThreadState_HangThread(tstate);
@@ -384,7 +469,9 @@ take_gil(PyThreadState *tstate)
     _Py_atomic_store_int_relaxed(&gil->locked, 1);
     _Py_ANNOTATE_RWLOCK_ACQUIRED(&gil->locked, /*is_write=*/1);
 
-    if (tstate != (PyThreadState*)_Py_atomic_load_ptr_relaxed(&gil->last_holder)) {
+    int switched = (tstate !=
+        (PyThreadState*)_Py_atomic_load_ptr_relaxed(&gil->last_holder));
+    if (switched) {
         _Py_atomic_store_ptr_relaxed(&gil->last_holder, tstate);
         ++gil->switch_number;
     }
@@ -413,6 +500,9 @@ take_gil(PyThreadState *tstate)
     tstate->gil_requested = 0;
     tstate->holds_gil = 1;
     _Py_unset_eval_breaker_bit(tstate, _PY_GIL_DROP_REQUEST_BIT);
+#ifdef _Py_COOPERATIVE_GIL
+    update_cooperative_slice(gil, tstate, switched);
+#endif
     update_eval_breaker_for_thread(interp, tstate);
 
     MUTEX_UNLOCK(gil->mutex);
@@ -1411,11 +1501,18 @@ _Py_HandlePending(PyThreadState *tstate)
 #endif
 
     /* GIL drop request */
-    if ((breaker & _PY_GIL_DROP_REQUEST_BIT) != 0) {
+    if ((breaker & _PY_GIL_DROP_REQUEST_BIT) != 0
+#ifdef _Py_COOPERATIVE_GIL
+        && cooperative_slice_expired(tstate)
+#endif
+    ) {
         /* Give another thread a chance */
         _PyThreadState_Detach(tstate);
 
         /* Other threads may run now */
+#ifdef _Py_COOPERATIVE_GIL
+        sched_yield();
+#endif
 
         _PyThreadState_Attach(tstate);
     }

@@ -78,6 +78,12 @@ struct _pythread_runtime_state {
     } stubs;
 #endif
 
+#ifdef __wasi_cooperative_threads__
+    // Number of running threads started by PyThread_start_new_thread() and
+    // PyThread_start_joinable_thread(). They might not have a thread state.
+    int nthreads;
+#endif
+
     // Linked list of ThreadHandles
     struct llist_node handles;
 };

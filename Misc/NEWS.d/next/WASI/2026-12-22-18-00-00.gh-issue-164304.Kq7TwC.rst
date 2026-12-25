@@ -1,0 +1,4 @@
+Support threads on WASI 0.3, except in the :term:`free-threaded build`.
+Threads are cooperative: the running thread now lets other threads run once per
+:func:`switch interval <sys.setswitchinterval>`, so a CPU-bound thread no longer
+hangs the rest of the program.

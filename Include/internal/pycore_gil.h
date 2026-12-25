@@ -17,7 +17,17 @@ extern "C" {
 /* Enable if you want to force the switching of threads at least
    every `interval`. */
 #undef FORCE_SWITCHING
-#define FORCE_SWITCHING
+/* With cooperative threads (WASI 0.3) nothing preempts the running thread: a
+   thread waiting for the GIL cannot time out, and a sleeping thread cannot
+   wake up, until the running thread yields.  The GIL holder therefore gives up
+   the GIL and yields by itself once per switch interval; see ceval_gil.c.
+   FORCE_SWITCHING would block the holder until another thread took the GIL,
+   which never happens if all the others are sleeping. */
+#if defined(__wasi_cooperative_threads__) && !defined(HAVE_PTHREAD_STUBS)
+#  define _Py_COOPERATIVE_GIL 1
+#else
+#  define FORCE_SWITCHING
+#endif
 
 struct _gil_runtime_state {
 #ifdef Py_GIL_DISABLED
@@ -52,6 +62,16 @@ struct _gil_runtime_state {
        the above variables. */
     PyCOND_T cond;
     PyMUTEX_T mutex;
+#ifdef _Py_COOPERATIVE_GIL
+    /* When the time slice of the current holder started. */
+    PyTime_t slice_start;
+    /* When the clock was last read. */
+    PyTime_t last_clock;
+    /* Number of eval breaker checks between two clock reads, and how many of
+       them are left. */
+    int clock_checks;
+    int clock_countdown;
+#endif
 #ifdef FORCE_SWITCHING
     /* This condition variable helps the GIL-releasing thread wait for
        a GIL-awaiting thread to be scheduled and take the GIL. */

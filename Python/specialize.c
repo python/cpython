@@ -4,6 +4,7 @@
 
 #include "pycore_bytesobject.h"   // _PyBytes_Concat
 #include "pycore_call.h"          // _Py_METH_CALL_FLAGS
+#include "pycore_ceval.h"         // _Py_eval_breaker_bit_is_set()
 #include "pycore_code.h"
 #include "pycore_critical_section.h"
 #include "pycore_descrobject.h"   // _PyMethodWrapper_Type
@@ -2985,6 +2986,15 @@ _Py_Specialize_Resume(_Py_CODEUNIT *instr, PyThreadState *tstate, _PyInterpreter
         specialize(instr, RESUME_CHECK);
         return;
     }
+#ifdef _Py_COOPERATIVE_GIL
+    // The drop request stays set while there are other threads, so
+    // RESUME_CHECK always deopts. Don't rewrite the instruction each time.
+    if (tstate->tracing == 0
+        && _Py_eval_breaker_bit_is_set(tstate, _PY_GIL_DROP_REQUEST_BIT))
+    {
+        return;
+    }
+#endif
     unspecialize(instr);
     return;
 }

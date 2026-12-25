@@ -86,7 +86,13 @@ class ThreadPoolMixin(ExecutorMixin):
 
 @support.skip_if_sanitizer("gh-129824: data races in InterpreterPool tests", thread=True)
 class InterpreterPoolMixin(ExecutorMixin):
-    executor_type = futures.InterpreterPoolExecutor
+    # None if the platform doesn't have the _interpreters module.
+    executor_type = getattr(futures, 'InterpreterPoolExecutor', None)
+
+    def setUp(self):
+        if self.executor_type is None:
+            self.skipTest("InterpreterPoolExecutor is not available")
+        super().setUp()
 
     def create_event(self):
         self.skipTest("InterpreterPoolExecutor doesn't support events")
