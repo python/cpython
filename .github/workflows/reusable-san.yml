@@ -38,11 +38,14 @@ jobs:
     - name: Install dependencies
       run: |
         sudo ./.github/workflows/posix-deps-apt.sh
-        # On ubuntu-26.04 image, clang is clang-21 by default
+        # Install clang-22, not the image's default clang-21
         # NOTE: when bumping to a new version of clang,
         # please update the versions in `Tools/pixi-packages/variants.yaml` too.
-        echo "CC=clang" >> "$GITHUB_ENV"
-        echo "CXX=clang++" >> "$GITHUB_ENV"
+        wget https://apt.llvm.org/llvm.sh
+        chmod +x llvm.sh
+        sudo ./llvm.sh 22
+        echo "CC=clang-22" >> "$GITHUB_ENV"
+        echo "CXX=clang++-22" >> "$GITHUB_ENV"
     - name: ASan option setup
       if: inputs.sanitizer == 'ASan'
       run: |
