@@ -1219,6 +1219,13 @@ class Path(PurePath):
             else:
                 self.parent.mkdir(parents=True, exist_ok=True)
             self.mkdir(mode, parents=False, exist_ok=exist_ok)
+        except FileExistsError:
+            if not exist_ok:
+                raise
+            if not self.is_dir():
+                if os.path.lexists(self):
+                    raise
+                self.mkdir(mode, parents, exist_ok, parent_mode=parent_mode)
         except OSError:
             # Cannot rely on checking for EEXIST, since the operating system
             # could give priority to other errors like EACCES or EROFS

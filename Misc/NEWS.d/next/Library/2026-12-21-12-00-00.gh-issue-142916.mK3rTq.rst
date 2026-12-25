@@ -1,0 +1,3 @@
+:meth:`pathlib.Path.mkdir` with ``exist_ok=True`` no longer raises
+:exc:`FileExistsError` for a path that does not exist when the directory is
+removed concurrently between the creation attempt and the check.
