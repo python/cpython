@@ -20,6 +20,16 @@ def mul(x, y):
 
 
 class AsCompletedTests:
+    def test_cancelled_pending_future_yields(self):
+        # gh-92001: a future in state CANCELLED is complete for
+        # as_completed(), even if no executor has processed (and notified)
+        # the cancellation yet.
+        future = futures.Future()
+        self.assertTrue(future.cancel())
+
+        yielded = list(futures.as_completed([future], timeout=10))
+        self.assertEqual([future], yielded)
+
     @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
     def test_no_timeout(self):
         future1 = self.executor.submit(mul, 2, 21)
