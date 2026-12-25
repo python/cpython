@@ -1120,7 +1120,11 @@ def _typevartuple_prepare_subst(self, alias, args):
         raise TypeError(f"Too few arguments for {alias};"
                         f" actual {alen}, expected at least {plen-1}")
     if left == alen - right and self.has_default():
-        replacement = _unpack_args(self.__default__)
+        bound = (*args[:left], *([fillarg] * (typevartuple_index - left)))
+        default = _resolve_parameter_defaults(
+            params[:typevartuple_index + 1], (*bound, self.__default__), {self}
+        )[-1]
+        replacement = _unpack_args(default)
     else:
         replacement = args[left: alen - right]
 
@@ -1146,7 +1150,9 @@ def _paramspec_prepare_subst(self, alias, args):
     params = alias.__parameters__
     i = params.index(self)
     if i == len(args) and self.has_default():
-        args = (*args, self.__default__)
+        args = _resolve_parameter_defaults(
+            params[:i + 1], (*args, self.__default__), {self}
+        )
     if i >= len(args):
         raise TypeError(f"Too few arguments for {alias}")
     # Special case where Z[[int, str, bool]] == Z[int, str, bool] in PEP 612.
@@ -1157,6 +1163,49 @@ def _paramspec_prepare_subst(self, alias, args):
     elif isinstance(args[i], list):
         args = (*args[:i], tuple(args[i]), *args[i+1:])
     return args
+
+
+def _resolve_parameter_defaults(parameters, args, defaulted):
+    """Substitute now-bound parameters into PEP 696 defaults (gh-140665).
+
+    A type parameter's default may reference earlier parameters in the same
+    scope, e.g. ``class C[T, S = T]`` or ``class C[T, S = list[T]]``. Such a
+    default is stored unsubstituted, so once every parameter is bound to an
+    argument we replace those references here. *defaulted* is the set of
+    parameters whose argument came from their default (not from an explicit
+    argument). *args* is positional with *parameters*; a new tuple is returned.
+    """
+    arg_by_param = dict(zip(parameters, args))
+
+    def resolve(default):
+        if isinstance(default, (list, tuple)):
+            return type(default)(resolve(item) for item in default)
+        if isinstance(default, type):
+            return default
+        if getattr(default, "__typing_subst__", None) is not None:
+            return arg_by_param.get(default, default)
+        subparams = getattr(default, "__parameters__", ())
+        if not subparams or not any(p in arg_by_param for p in subparams):
+            return default
+        subargs = []
+        for param in subparams:
+            if isinstance(param, TypeVarTuple):
+                subargs.extend(arg_by_param.get(param, (Unpack[param],)))
+            else:
+                subargs.append(arg_by_param.get(param, param))
+        return default[tuple(subargs)]
+
+    for param in parameters:
+        if param in defaulted:
+            arg_by_param[param] = resolve(arg_by_param[param])
+    return tuple(arg_by_param[p] for p in parameters)
+
+
+def _resolve_typevar_default(param, params, args, default):
+    args = tuple(args)
+    return _resolve_parameter_defaults(
+        params[:len(args) + 1], (*args, default), {param}
+    )[-1]
 
 
 @_tp_cache
@@ -1471,6 +1520,7 @@ class _GenericAlias(_BaseGenericAlias, _root=True):
         """
         params = self.__parameters__
         # In the example above, this would be {T3: str}
+        args = tuple(args)
         for param in params:
             prepare = getattr(param, '__typing_prepare_subst__', None)
             if prepare is not None:
