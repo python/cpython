@@ -148,8 +148,9 @@ class ScriptBinding:
             interp.display_executing_dialog()
             return 'break'
         if pyshell.use_subprocess and restart:
-            interp.restart_subprocess(
-                    with_cwd=False, filename=filename)
+            if not interp.restart_subprocess(
+                    with_cwd=False, filename=filename):
+                return 'break'
         dirname = os.path.dirname(filename)
         argv = [filename]
         if self.cli_args:

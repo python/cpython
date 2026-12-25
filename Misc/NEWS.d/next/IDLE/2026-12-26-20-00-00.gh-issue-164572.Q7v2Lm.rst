@@ -1,0 +1,3 @@
+Fixed an IDLE crash when Run Module could not restart the Python
+subprocess before the connection timeout. IDLE now aborts the run and
+allows the user to retry or continue editing.
