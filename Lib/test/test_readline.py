@@ -136,6 +136,8 @@ class TestHistoryManipulation (unittest.TestCase):
         self.assertEqual(readline.get_history_item(1), "entrée 1")
         self.assertEqual(readline.get_history_item(2), "entrée 22")
 
+    @unittest.skipIf(is_editline,
+                     "libedit does not support GNU limited-history file format")
     def test_write_read_limited_history(self):
         previous_length = readline.get_history_length()
         self.addCleanup(readline.set_history_length, previous_length)
@@ -451,6 +453,8 @@ readline.write_history_file(history_file)
         self.assertIn(b"done", output)
 
 
+    @unittest.skipIf(is_editline,
+                     "libedit does not support GNU limited-history file format")
     def test_write_read_limited_history(self):
         previous_length = readline.get_history_length()
         self.addCleanup(readline.set_history_length, previous_length)
