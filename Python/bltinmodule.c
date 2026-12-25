@@ -18,6 +18,7 @@
 #include "pycore_pystate.h"       // _PyThreadState_GET()
 #include "pycore_pythonrun.h"     // _Py_SourceAsString()
 #include "pycore_tuple.h"         // _PyTuple_Recycle()
+#include "pycore_unicodeobject.h" // _Py_LATIN1_CHR()
 
 #include "clinic/bltinmodule.c.h"
 
@@ -2163,6 +2164,105 @@ builtin_pow_impl(PyObject *module, PyObject *base, PyObject *exp,
     return PyNumber_Power(base, exp, mod);
 }
 
+/* Handle the pending exception while writing, as in a Python finally block. */
+static void
+print_handle_exception(PyObject **exception, PyObject **saved_exception)
+{
+    PyThreadState *tstate = _PyThreadState_GET();
+    if (*exception == NULL) {
+        /* Save only the current slot. PyErr_GetHandledException() may
+           find an exception in the caller of a generator. */
+        *saved_exception = Py_XNewRef(tstate->exc_info->exc_value);
+    }
+    Py_XSETREF(*exception, _PyErr_GetRaisedException(tstate));
+    _PyErr_SetHandledException(tstate, *exception);
+}
+
+/* Limit the joined string to 1 MiB even for 4-byte characters. */
+#define PRINT_MAX_CHARS (256 * 1024)
+/* Bound the number of live strings even if all of them are empty. */
+#define PRINT_MAX_PARTS 8192
+
+static int
+print_write_string(PyObject *file, PyObject *text)
+{
+    PyObject *result = PyObject_CallMethodOneArg(file, &_Py_ID(write), text);
+    if (result == NULL) {
+        return -1;
+    }
+    Py_DECREF(result);
+    return 0;
+}
+
+/* Write a batch, including any prefix collected before a conversion error. */
+static int
+print_write_batch(PyObject *file, PyObject *const *parts, Py_ssize_t count,
+                  int flush, int last)
+{
+    PyObject *exception = NULL, *saved_exception = NULL;
+    if (PyErr_Occurred()) {
+        print_handle_exception(&exception, &saved_exception);
+    }
+
+    while (count > 0) {
+        Py_ssize_t n = _PyTextIOWrapper_WriteParts(file, parts, count);
+        if (n < 0) {
+            if (n == -2 && PyErr_ExceptionMatches(PyExc_MemoryError)) {
+                goto write_parts;
+            }
+            goto done;
+        }
+        if (n == 0) {
+            /* Keep individual arguments intact, even oversized ones. */
+            Py_ssize_t remaining = PRINT_MAX_CHARS;
+            remaining -= PyUnicode_GET_LENGTH(parts[0]);
+            n = 1;
+            while (n < count && PyUnicode_GET_LENGTH(parts[n]) <= remaining) {
+                remaining -= PyUnicode_GET_LENGTH(parts[n]);
+                n++;
+            }
+            PyObject *line = n == 1 ? Py_NewRef(parts[0]) :
+                _PyUnicode_JoinArray(&_Py_STR(empty), parts, n);
+            if (line == NULL) {
+                goto write_parts;
+            }
+            int err = print_write_string(file, line);
+            Py_DECREF(line);
+            if (err < 0) {
+                goto done;
+            }
+        }
+        parts += n;
+        count -= n;
+    }
+    goto flush;
+
+write_parts:
+    /* Preparing a batch failed. Only retry parts not yet written. */
+    print_handle_exception(&exception, &saved_exception);
+    for (Py_ssize_t i = 0; i < count; i++) {
+        if (print_write_string(file, parts[i]) < 0) {
+            goto done;
+        }
+    }
+
+flush:
+    if (flush && (last || exception != NULL) && _PyFile_Flush(file) < 0) {
+        goto done;
+    }
+    if (exception != NULL) {
+        PyErr_SetRaisedException(Py_NewRef(exception));
+    }
+
+done:
+    if (exception != NULL) {
+        PyErr_SetHandledException(saved_exception);
+        Py_XDECREF(saved_exception);
+        Py_DECREF(exception);
+    }
+    return PyErr_Occurred() ? -1 : 0;
+}
+
 /*[clinic input]
 print as builtin_print
 
@@ -2186,8 +2286,6 @@ builtin_print_impl(PyObject *module, PyObject * const *objects,
                    PyObject *file, int flush)
 /*[clinic end generated code: output=38d8def56c837bcc input=ff35cb3d59ee8115]*/
 {
-    int i;
-
     if (file == Py_None) {
         file = PySys_GetAttr(&_Py_ID(stdout));
         if (file == NULL) {
@@ -2225,29 +2323,65 @@ builtin_print_impl(PyObject *module, PyObject * const *objects,
         return NULL;
     }
 
-    for (i = 0; i < objects_length; i++) {
-        if (i > 0 && PyFile_WriteObject(sep, file, Py_PRINT_RAW) < 0) {
+    /* Collect arguments and separators. Keep small calls on the stack. */
+    PyObject *small[16];
+    PyObject **parts = small;
+    Py_ssize_t capacity = Py_ARRAY_LENGTH(small);
+    if (objects_length > capacity / 2) {
+        capacity = 2 * Py_MIN(objects_length, PRINT_MAX_PARTS / 2);
+        parts = PyMem_New(PyObject *, capacity);
+        if (parts == NULL) {
             Py_DECREF(file);
-            return NULL;
+            return PyErr_NoMemory();
         }
-        if (PyFile_WriteObject(objects[i], file, Py_PRINT_RAW) < 0) {
-            Py_DECREF(file);
-            return NULL;
-        }
-    }
-    if (PyFile_WriteObject(end, file, Py_PRINT_RAW) < 0) {
-        Py_DECREF(file);
-        return NULL;
     }
 
-    if (flush) {
-        if (_PyFile_Flush(file) < 0) {
-            Py_DECREF(file);
-            return NULL;
+    Py_ssize_t i = 0;
+    do {
+        Py_ssize_t count = 0;
+        /* Each character needs at least one byte on the fast path. */
+        Py_ssize_t remaining = _Py_PRINT_MAX_BYTES;
+        /* Leave room for the terminator after the last argument. */
+        while (i < objects_length && count + 2 < capacity) {
+            if (i > 0) {
+                parts[count++] = Py_NewRef(sep);
+                remaining -= PyUnicode_GET_LENGTH(sep);
+            }
+            PyObject *arg = PyObject_Str(objects[i]);
+            if (arg == NULL) {
+                break;
+            }
+            parts[count++] = arg;
+            i++;
+            if (PyUnicode_GET_LENGTH(arg) >= remaining) {
+                break;
+            }
+            remaining -= PyUnicode_GET_LENGTH(arg);
         }
+        int last = i == objects_length;
+        if (last) {
+            parts[count++] = Py_NewRef(end);
+        }
+        if (count == 0) {
+            /* An empty write may discard a text stream's buffered input. */
+            break;
+        }
+        int err = print_write_batch(file, parts, count, flush, last);
+        for (Py_ssize_t j = 0; j < count; j++) {
+            Py_DECREF(parts[j]);
+        }
+        if (err < 0) {
+            break;
+        }
+    } while (i < objects_length);
+
+    if (parts != small) {
+        PyMem_Free(parts);
     }
     Py_DECREF(file);
-
+    if (PyErr_Occurred()) {
+        return NULL;
+    }
     Py_RETURN_NONE;
 }
 

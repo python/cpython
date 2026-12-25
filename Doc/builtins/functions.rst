@@ -1747,6 +1747,10 @@ are always available.  They are listed here in alphabetical order.
    .. versionchanged:: 3.3
       Added the *flush* keyword argument.
 
+   .. versionchanged:: 3.16
+      :func:`print` now combines the text of its arguments with *sep* and *end*
+      when possible, reducing the number of calls to ``file.write()``.
+
 
 .. class:: property(fget=None, fset=None, fdel=None, doc=None)
 
