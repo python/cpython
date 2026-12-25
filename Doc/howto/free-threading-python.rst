@@ -81,6 +81,14 @@ types like :class:`dict`, :class:`list`, and :class:`set` use internal locks
 to protect against concurrent modifications in ways that behave similarly to
 the GIL.  See :ref:`threadsafety` for the guarantees provided by built-in types.
 
+When a thread stores an object reference in a global, an attribute, or a
+container, another thread that reads through that reference sees the
+object's state as initialized by the first thread, or later changes.
+This guarantee does not extend to unrelated data.  For example, seeing
+``ready == True`` does not mean that a separate variable ``data`` is up
+to date.  Use a :class:`threading.Event` to signal readiness.  See
+:ref:`threadsafety-memory-ordering` for the full rules.
+
 .. note::
 
    It's recommended to use the :class:`threading.Lock` or other synchronization
@@ -121,7 +129,8 @@ Iterators
 
 It is generally not thread-safe to access the same iterator object from
 multiple threads concurrently, and threads may see duplicate or missing
-elements.
+elements.  An iterator shared this way may also produce more elements
+after it has raised :exc:`StopIteration` in another thread.
 
 
 Single-threaded performance
