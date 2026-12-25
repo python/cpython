@@ -204,6 +204,7 @@ def _set_signature(mock, original, instance=False):
     return mock(*args, **kwargs)""" % name
     exec (src, context)
     funcopy = context[name]
+    funcopy.__module__ = getattr(func, '__module__', None)
     _setup_func(funcopy, mock, sig)
     return funcopy
 
@@ -225,6 +226,7 @@ def _set_async_signature(mock, original, instance=False, is_async_mock=False):
     return await mock(*args, **kwargs)""" % name
     exec (src, context)
     funcopy = context[name]
+    funcopy.__module__ = getattr(func, '__module__', None)
     _setup_func(funcopy, mock, sig)
     _setup_async_mock(funcopy)
     return funcopy
