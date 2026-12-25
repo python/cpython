@@ -2548,6 +2548,19 @@ class TestMisc(BaseTest, unittest.TestCase):
         # bpo-32557: Check that disk_usage() also accepts a filename
         shutil.disk_usage(__file__)
 
+    @unittest.skipUnless(sys.platform == 'win32', 'requires Windows')
+    def test_disk_usage_long_filename(self):
+        # gh-79125: Check that disk_usage() accepts a long filename
+        tmpdir = '\\\\?\\' + os.path.abspath(self.mkdtemp())
+        dirname = os.path.join(tmpdir, *['x' * 100] * 3)
+        filename = os.path.join(dirname, 'file')
+        self.assertGreater(len(filename), 260)
+        os.makedirs(dirname)
+        self.addCleanup(shutil.rmtree, os.path.join(tmpdir, 'x' * 100))
+        create_file(filename)
+        usage = shutil.disk_usage(filename)
+        self.assertEqual(usage.total, shutil.disk_usage(tmpdir).total)
+
     @unittest.skipUnless(UID_GID_SUPPORT, "Requires grp and pwd support")
     @unittest.skipUnless(hasattr(os, 'chown'), 'requires os.chown')
     def test_chown(self):
