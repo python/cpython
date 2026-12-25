@@ -220,7 +220,9 @@ class TestRmTree(BaseTest, unittest.TestCase):
         os.mkdir(dir_)
         link = os.path.join(tmp, 'link')
         os.symlink(dir_, link)
-        self.assertRaises(OSError, shutil.rmtree, link)
+        msg = 'Cannot call rmtree on a symbolic link'
+        with self.assertRaisesRegex(OSError, msg):
+            shutil.rmtree(link)
         self.assertTrue(os.path.exists(dir_))
         self.assertTrue(os.path.lexists(link))
         errors = []
@@ -231,6 +233,7 @@ class TestRmTree(BaseTest, unittest.TestCase):
         self.assertIs(errors[0][0], os.path.islink)
         self.assertEqual(errors[0][1], link)
         self.assertIsInstance(errors[0][2], OSError)
+        self.assertEqual(str(errors[0][2]), msg)
 
     @os_helper.skip_unless_symlink
     def test_rmtree_works_on_symlinks(self):
