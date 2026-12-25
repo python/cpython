@@ -910,6 +910,39 @@ os.close(fd)
         self.loop.run_until_complete(run_test())
         self.assertEqual(messages, [])
 
+    @unittest.skipIf(ssl is None, 'No ssl module')
+    def test_start_tls_buffered_data_client(self):
+
+        async def server_handler(client_reader, client_writer):
+            client_writer.write(b"injected\n")
+            await client_writer.drain()
+            await client_reader.read()
+            client_writer.close()
+            await client_writer.wait_closed()
+
+        async def client(addr):
+            reader, writer = await asyncio.open_connection(*addr)
+            await reader._wait_for_data('test_start_tls_buffered_data_client')
+            self.assertTrue(reader._buffer)
+            with self.assertRaises(ssl.SSLError):
+                await writer.start_tls(test_utils.simple_client_sslcontext())
+            self.assertFalse(reader._buffer)
+            writer.close()
+
+        async def run_test():
+            server = await asyncio.start_server(
+                server_handler, socket_helper.HOSTv4, 0)
+            server_addr = server.sockets[0].getsockname()
+
+            await client(server_addr)
+            server.close()
+            await server.wait_closed()
+
+        messages = []
+        self.loop.set_exception_handler(lambda loop, ctx: messages.append(ctx))
+        self.loop.run_until_complete(run_test())
+        self.assertEqual(messages, [])
+
     def test_streamreader_constructor_without_loop(self):
         with self.assertRaisesRegex(RuntimeError, 'no current event loop'):
             asyncio.StreamReader()
