@@ -737,6 +737,46 @@ run_at_forkers(PyObject *lst, int reverse)
     }
 }
 
+#ifdef HAVE_PTHREAD_SIGMASK
+/* Signals are blocked between PyOS_BeforeFork() and PyOS_AfterFork_Parent()
+   or PyOS_AfterFork_Child(), so that a signal sent to the child before
+   _PySignal_AfterFork() cleared the tripped flags is not lost: it stays
+   pending and is delivered after the signal mask is restored.
+   Synchronous signals are not blocked, so that faulthandler still works.
+   Forks are serialized by PyOS_BeforeFork(), and the mask is per-thread,
+   so a single saved mask is enough. */
+static sigset_t fork_saved_sigmask;
+static int fork_sigmask_saved = 0;
+#endif
+
+static void
+block_signals_before_fork(void)
+{
+#ifdef HAVE_PTHREAD_SIGMASK
+    sigset_t mask;
+    sigfillset(&mask);
+    sigdelset(&mask, SIGSEGV);
+    sigdelset(&mask, SIGFPE);
+    sigdelset(&mask, SIGILL);
+#ifdef SIGBUS
+    sigdelset(&mask, SIGBUS);
+#endif
+    fork_sigmask_saved =
+        (pthread_sigmask(SIG_BLOCK, &mask, &fork_saved_sigmask) == 0);
+#endif
+}
+
+static void
+restore_signals_after_fork(void)
+{
+#ifdef HAVE_PTHREAD_SIGMASK
+    if (fork_sigmask_saved) {
+        fork_sigmask_saved = 0;
+        pthread_sigmask(SIG_SETMASK, &fork_saved_sigmask, NULL);
+    }
+#endif
+}
+
 void
 PyOS_BeforeFork(void)
 {
@@ -747,11 +787,13 @@ PyOS_BeforeFork(void)
     _PyEval_StopTheWorldAll(&_PyRuntime);
     HEAD_LOCK(&_PyRuntime);
     _PyWarnings_BeforeFork(interp);
+    block_signals_before_fork();
 }
 
 void
 PyOS_AfterFork_Parent(void)
 {
+    restore_signals_after_fork();
     HEAD_UNLOCK(&_PyRuntime);
     _PyEval_StartTheWorldAll(&_PyRuntime);
 
@@ -836,6 +878,7 @@ PyOS_AfterFork_Child(void)
     _PyImport_ReleaseLock(tstate->interp);
 
     _PySignal_AfterFork();
+    restore_signals_after_fork();
 
     status = _PyInterpreterState_DeleteExceptMain(runtime);
     if (_PyStatus_EXCEPTION(status)) {
