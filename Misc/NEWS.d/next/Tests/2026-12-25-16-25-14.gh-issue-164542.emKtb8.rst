@@ -1,2 +1,0 @@
-Make the trailing-junk test in :mod:`test.test_zstd` compatible
-with older libzstd versions (1.4.x).
