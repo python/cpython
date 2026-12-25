@@ -406,6 +406,35 @@ class TestStringFormat(unittest.TestCase):
         self.assertIsNone(interp.conversion)
         self.assertEqual(interp.format_spec, "")
 
+    def test_evaluated_template_in_forwardref(self):
+        def make_template():
+            secret = 42
+            return t"val={secret}"
+
+        evaluated = make_template()
+        constructed = Template(Interpolation(int, ""))
+
+        def f(x: undef[evaluated], y: undef[constructed]): pass
+
+        annos = get_annotations(f, format=Format.FORWARDREF)
+        for name, templ in (("x", evaluated), ("y", constructed)):
+            with self.subTest(name=name):
+                fwdref = annos[name]
+                self.assertIsInstance(fwdref, ForwardRef)
+                # The template is passed through as is, not rebuilt from its
+                # expressions in the evaluation namespace.
+                for ns in ({"undef": list}, {"undef": list, "secret": "wrong"}):
+                    value = fwdref.evaluate(globals=ns)
+                    self.assertIs(value.__args__[0], templ)
+
+        # A template that refers to an undefined name, even inside a
+        # container, is still rebuilt and evaluated.
+        def g(x: undef[t"{[undefined]}"]): pass
+
+        fwdref = get_annotations(g, format=Format.FORWARDREF)["x"]
+        value = fwdref.evaluate(globals={"undef": list, "undefined": 5})
+        self.assertEqual(value.__args__[0].values, ([5],))
+
     def test_getitem(self):
         def f(x: undef1[str, undef2]):
             pass

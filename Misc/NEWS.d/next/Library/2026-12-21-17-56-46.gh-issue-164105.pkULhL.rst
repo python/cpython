@@ -1,0 +1,3 @@
+In :attr:`~annotationlib.Format.FORWARDREF` format, an already evaluated
+:class:`string.templatelib.Template` inside an annotation is now kept as is,
+so :meth:`annotationlib.ForwardRef.evaluate` returns the same object.
