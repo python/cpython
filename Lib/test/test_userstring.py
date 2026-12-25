@@ -188,5 +188,13 @@ class UserStringTest(
         self.assertEqual(i2, 5)
 
 
+
+class GH161970Test(unittest.TestCase):
+    def test_replace_count_keyword(self):
+        self.assertEqual(UserString('aaa').replace('a', 'b', count=1), 'baa')
+        self.assertEqual(UserString('aaa').replace('a', 'b', 2), 'bba')
+        self.assertEqual(UserString('aaa').replace('a', 'b'), 'bbb')
+
+
 if __name__ == "__main__":
     unittest.main()
