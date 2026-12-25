@@ -1072,17 +1072,15 @@ class Pdb(bdb.Bdb, cmd.Cmd):
 
         try:
             exec(code, globals, locals_copy, closure=cells)
-        except Exception:
-            return False
+        finally:
+            # get the data we need from the statement
+            pdb_eval = locals_copy["__pdb_eval__"]
 
-        # get the data we need from the statement
-        pdb_eval = locals_copy["__pdb_eval__"]
+            # __pdb_eval__ should not be updated back to locals
+            pdb_eval["write_back"].pop("__pdb_eval__", None)
 
-        # __pdb_eval__ should not be updated back to locals
-        pdb_eval["write_back"].pop("__pdb_eval__")
-
-        # Write all local variables back to locals
-        locals.update(pdb_eval["write_back"])
+            # Write all local variables back to locals
+            locals.update(pdb_eval["write_back"])
         eval_result = pdb_eval["result"]
         if eval_result is not None:
             self.message(repr(eval_result))
