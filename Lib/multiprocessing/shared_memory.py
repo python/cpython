@@ -322,7 +322,13 @@ class ShareableList:
                 self._types_mapping[type(item)]
                     if not isinstance(item, (str, bytes))
                     else self._types_mapping[type(item)] % (
-                        self._alignment * ((len(self._encode_value(item)) - 1) // self._alignment + 1),
+                        # An empty str/bytes still needs one alignment unit of
+                        # storage: a zero-length slot would overlap the next
+                        # item (or the metadata area), and __setitem__() could
+                        # then silently overwrite it with a fixed-size value.
+                        max(self._alignment,
+                            self._alignment * ((len(self._encode_value(item)) - 1)
+                                               // self._alignment + 1)),
                     )
                 for item in sequence
             ]

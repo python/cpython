@@ -1,0 +1,2 @@
+Fix a zero-length slot for an empty :class:`str` or :class:`bytes` in
+:class:`multiprocessing.shared_memory.ShareableList`.
