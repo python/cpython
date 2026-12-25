@@ -1,0 +1,2 @@
+:mod:`email.header`: ensure linear complexity for :func:`~email.header.decode_header`
+when decoding headers containing many :rfc:`2047` encoded words.
