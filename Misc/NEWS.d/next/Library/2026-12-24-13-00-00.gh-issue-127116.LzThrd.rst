@@ -1,0 +1,2 @@
+Fix a circular import error in :class:`importlib.util.LazyLoader` if a
+custom finder wraps the loader of the :mod:`threading` module with it.
