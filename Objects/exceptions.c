@@ -3791,14 +3791,6 @@ UnicodeEncodeError_init_impl(PyUnicodeErrorObject *self, PyObject *encoding,
                              PyObject *end, PyObject *reason)
 /*[clinic end generated code: output=8f616b5e51980e29 input=31d666e47c5c4b2b]*/
 {
-    // start and end are kept as given in args
-    PyObject *items[] = {encoding, object, start, end, reason};
-    PyObject *args = PyTuple_FromArray(items, Py_ARRAY_LENGTH(items));
-    if (args == NULL) {
-        return -1;
-    }
-    Py_XSETREF(self->args, args);
-
     Py_ssize_t istart = PyNumber_AsSsize_t(start, PyExc_OverflowError);
     if (istart == -1 && PyErr_Occurred()) {
         return -1;
@@ -3808,6 +3800,14 @@ UnicodeEncodeError_init_impl(PyUnicodeErrorObject *self, PyObject *encoding,
         return -1;
     }
 
+    // start and end are kept as given in args
+    PyObject *items[] = {encoding, object, start, end, reason};
+    PyObject *args = PyTuple_FromArray(items, Py_ARRAY_LENGTH(items));
+    if (args == NULL) {
+        return -1;
+    }
+
+    Py_XSETREF(self->args, args);
     Py_XSETREF(self->encoding, Py_NewRef(encoding));
     Py_XSETREF(self->object, Py_NewRef(object));
     self->start = istart;
@@ -3920,11 +3920,6 @@ UnicodeDecodeError_init_impl(PyUnicodeErrorObject *self, PyObject *encoding,
 {
     // start and end are kept as given in args
     PyObject *items[] = {encoding, object, start, end, reason};
-    PyObject *args = PyTuple_FromArray(items, Py_ARRAY_LENGTH(items));
-    if (args == NULL) {
-        return -1;
-    }
-    Py_XSETREF(self->args, args);
 
     Py_ssize_t istart = PyNumber_AsSsize_t(start, PyExc_OverflowError);
     if (istart == -1 && PyErr_Occurred()) {
@@ -3951,6 +3946,13 @@ UnicodeDecodeError_init_impl(PyUnicodeErrorObject *self, PyObject *encoding,
         }
     }
 
+    PyObject *args = PyTuple_FromArray(items, Py_ARRAY_LENGTH(items));
+    if (args == NULL) {
+        Py_DECREF(object);
+        return -1;
+    }
+
+    Py_XSETREF(self->args, args);
     Py_XSETREF(self->encoding, Py_NewRef(encoding));
     Py_XSETREF(self->object, object /* already a strong reference */);
     self->start = istart;
@@ -4059,14 +4061,6 @@ UnicodeTranslateError_init_impl(PyUnicodeErrorObject *self, PyObject *object,
                                 PyObject *reason)
 /*[clinic end generated code: output=9ab6957d096bc556 input=d5f1f6e13d9e5a96]*/
 {
-    // start and end are kept as given in args
-    PyObject *items[] = {object, start, end, reason};
-    PyObject *args = PyTuple_FromArray(items, Py_ARRAY_LENGTH(items));
-    if (args == NULL) {
-        return -1;
-    }
-    Py_XSETREF(self->args, args);
-
     Py_ssize_t istart = PyNumber_AsSsize_t(start, PyExc_OverflowError);
     if (istart == -1 && PyErr_Occurred()) {
         return -1;
@@ -4076,6 +4070,14 @@ UnicodeTranslateError_init_impl(PyUnicodeErrorObject *self, PyObject *object,
         return -1;
     }
 
+    // start and end are kept as given in args
+    PyObject *items[] = {object, start, end, reason};
+    PyObject *args = PyTuple_FromArray(items, Py_ARRAY_LENGTH(items));
+    if (args == NULL) {
+        return -1;
+    }
+
+    Py_XSETREF(self->args, args);
     Py_XSETREF(self->object, Py_NewRef(object));
     self->start = istart;
     self->end = iend;
