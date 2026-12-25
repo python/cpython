@@ -339,8 +339,8 @@ The :mod:`!bdb` module also defines two classes:
 
    .. method:: set_break(filename, lineno, temporary=False, cond=None, funcname=None)
 
-      Set a new breakpoint.  If the *lineno* line doesn't exist for the
-      *filename* passed as argument, return an error message.  The *filename*
+      Set a new breakpoint.  If the *lineno* line has no code or doesn't exist
+      for the *filename* passed as argument, return an error message.  The *filename*
       should be in canonical form, as described in the :meth:`canonic` method.
 
    .. method:: clear_break(filename, lineno)
