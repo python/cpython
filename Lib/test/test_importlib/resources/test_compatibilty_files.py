@@ -93,6 +93,12 @@ class CompatibilityFilesTests(unittest.TestCase):
         # gh-127337
         self.assertFalse(resources.is_resource(self.package))
 
+    def test_contents_no_path_names(self):
+        # gh-127337
+        with self.assertWarns(DeprecationWarning):
+            contents = resources.contents(self.package)
+        self.assertEqual(sorted(contents), ['a', 'b', 'c'])
+
     def test_wrap_spec(self):
         spec = wrap_spec(self.package)
         assert isinstance(spec.loader.get_resource_reader(None), CompatibilityFiles)
