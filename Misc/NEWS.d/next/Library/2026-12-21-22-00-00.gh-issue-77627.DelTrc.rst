@@ -1,0 +1,3 @@
+:mod:`bdb` and :mod:`pdb` no longer keep the frame of a finished function
+alive.  This allows stepping into and stopping at breakpoints in destructors
+of its local variables.

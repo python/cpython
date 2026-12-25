@@ -1824,6 +1824,148 @@ def test_pdb_return_to_different_file():
     """
 
 
+def test_pdb_step_into_destructor_of_local():
+    """Destructors of local variables are traced (gh-77627).
+
+    >>> class C:
+    ...     def __del__(self):
+    ...         pass
+
+    >>> def test_function():
+    ...     x = C()
+    ...     import pdb; pdb.Pdb(nosigint=True, readrc=False).set_trace()
+
+    >>> with PdbTestInput([  # doctest: +NORMALIZE_WHITESPACE
+    ...     'step',
+    ...     'step',
+    ...     'continue',
+    ...     'tbreak C.__del__',
+    ...     'step',
+    ...     'return',
+    ...     'continue',
+    ... ]):
+    ...     test_function()
+    ...     test_function()
+    > <doctest test.test_pdb.test_pdb_step_into_destructor_of_local[1]>(3)test_function()
+    -> import pdb; pdb.Pdb(nosigint=True, readrc=False).set_trace()
+    (Pdb) step
+    --Return--
+    > <doctest test.test_pdb.test_pdb_step_into_destructor_of_local[1]>(3)test_function()->None
+    -> import pdb; pdb.Pdb(nosigint=True, readrc=False).set_trace()
+    (Pdb) step
+    --Call--
+    > <doctest test.test_pdb.test_pdb_step_into_destructor_of_local[0]>(2)__del__()
+    -> def __del__(self):
+    (Pdb) continue
+    > <doctest test.test_pdb.test_pdb_step_into_destructor_of_local[1]>(3)test_function()
+    -> import pdb; pdb.Pdb(nosigint=True, readrc=False).set_trace()
+    (Pdb) tbreak C.__del__
+    Breakpoint 1 at <doctest test.test_pdb.test_pdb_step_into_destructor_of_local[0]>:3
+    (Pdb) step
+    --Return--
+    > <doctest test.test_pdb.test_pdb_step_into_destructor_of_local[1]>(3)test_function()->None
+    -> import pdb; pdb.Pdb(nosigint=True, readrc=False).set_trace()
+    (Pdb) return
+    Deleted breakpoint 1 at <doctest test.test_pdb.test_pdb_step_into_destructor_of_local[0]>:3
+    > <doctest test.test_pdb.test_pdb_step_into_destructor_of_local[0]>(3)__del__()
+    -> pass
+    (Pdb) continue
+    """
+
+
+def test_pdb_step_into_destructor_of_generator_local():
+    """Destructors of local variables of a finished generator are traced
+    (gh-77627).
+
+    >>> class C:
+    ...     def __del__(self):
+    ...         pass
+
+    >>> def test_gen():
+    ...     x = C()
+    ...     import pdb; pdb.Pdb(nosigint=True, readrc=False).set_trace()
+    ...     yield 1
+
+    >>> with PdbTestInput([  # doctest: +NORMALIZE_WHITESPACE
+    ...     'step',
+    ...     'step',
+    ...     'step',
+    ...     'step',
+    ...     'step',
+    ...     'continue',
+    ... ]):
+    ...     list(test_gen())
+    > <doctest test.test_pdb.test_pdb_step_into_destructor_of_generator_local[1]>(3)test_gen()
+    -> import pdb; pdb.Pdb(nosigint=True, readrc=False).set_trace()
+    (Pdb) step
+    > <doctest test.test_pdb.test_pdb_step_into_destructor_of_generator_local[1]>(4)test_gen()
+    -> yield 1
+    (Pdb) step
+    --Return--
+    > <doctest test.test_pdb.test_pdb_step_into_destructor_of_generator_local[1]>(4)test_gen()->1
+    -> yield 1
+    (Pdb) step
+    --Call--
+    > <doctest test.test_pdb.test_pdb_step_into_destructor_of_generator_local[1]>(4)test_gen()->1
+    -> yield 1
+    (Pdb) step
+    --Return--
+    > <doctest test.test_pdb.test_pdb_step_into_destructor_of_generator_local[1]>(4)test_gen()->None
+    -> yield 1
+    (Pdb) step
+    --Call--
+    > <doctest test.test_pdb.test_pdb_step_into_destructor_of_generator_local[0]>(2)__del__()
+    -> def __del__(self):
+    (Pdb) continue
+    [1]
+    """
+
+
+def test_pdb_return_command_after_yield():
+    """The "return" command at a yield stops after the generator is finished
+    (gh-77627).
+
+    >>> def test_gen():
+    ...     import pdb; pdb.Pdb(nosigint=True, readrc=False).set_trace()
+    ...     yield 1
+    ...     yield 2
+
+    >>> def consume(it):
+    ...     try:
+    ...         while True:
+    ...             next(it)
+    ...     except StopIteration:
+    ...         pass
+
+    >>> def test_function():
+    ...     it = test_gen()
+    ...     next(it)
+    ...     consume(it)
+
+    >>> with PdbTestInput([  # doctest: +NORMALIZE_WHITESPACE
+    ...     'step',
+    ...     'step',
+    ...     'return',
+    ...     'continue',
+    ... ]):
+    ...     test_function()
+    > <doctest test.test_pdb.test_pdb_return_command_after_yield[0]>(2)test_gen()
+    -> import pdb; pdb.Pdb(nosigint=True, readrc=False).set_trace()
+    (Pdb) step
+    > <doctest test.test_pdb.test_pdb_return_command_after_yield[0]>(3)test_gen()
+    -> yield 1
+    (Pdb) step
+    --Return--
+    > <doctest test.test_pdb.test_pdb_return_command_after_yield[0]>(3)test_gen()->1
+    -> yield 1
+    (Pdb) return
+    StopIteration
+    > <doctest test.test_pdb.test_pdb_return_command_after_yield[1]>(4)consume()
+    -> next(it)
+    (Pdb) continue
+    """
+
+
 def test_pdb_skip_modules():
     """This illustrates the simple case of module skipping.
 
@@ -4965,6 +5107,25 @@ def bœr():
         stdout, stderr = self.run_pdb_script(script, commands)
         self.assertRegex(stdout, r"Breakpoint 1 at .*main\.py:5")
         self.assertIn("pass", stdout)
+
+    def test_step_after_script_return(self):
+        # gh-77627: Destroying the code object of the finished script
+        # does not run Python code of the debugger.
+        script = """
+            x = 1
+            y = 2
+        """
+        commands = """
+            break 3
+            continue
+            step
+            step
+            step
+            quit
+        """
+        stdout, stderr = self.run_pdb_script(script, commands)
+        self.assertIn('The program finished', stdout)
+        self.assertNotIn('weakref', stdout)
 
     def test_issue_59000(self):
         script = """
