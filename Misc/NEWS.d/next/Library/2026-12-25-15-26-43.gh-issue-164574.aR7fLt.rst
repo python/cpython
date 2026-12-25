@@ -1,0 +1,2 @@
+Speed up indexing of :class:`array.array` objects, and storing floats in
+arrays with the ``'e'``, ``'f'`` and ``'d'`` type codes.

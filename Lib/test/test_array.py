@@ -43,6 +43,21 @@ class MiscTest(unittest.TestCase):
         self.assertIsInstance(array.array("B"), collections.abc.MutableSequence)
         self.assertIsInstance(array.array("B"), collections.abc.Reversible)
 
+    def test_subclass_subscript(self):
+        class Index:
+            def __index__(self):
+                return -1
+
+        a = ArraySubclass('i', [1, 2, 3])
+        self.assertEqual(a[Index()], 3)
+        a[Index()] = 4
+        self.assertEqual(a, array.array('i', [1, 2, 4]))
+        self.assertEqual(a[1:], array.array('i', [2, 4]))
+        a[:1] = a[1:]
+        self.assertEqual(a, array.array('i', [2, 4, 2, 4]))
+        del a[Index()]
+        self.assertEqual(a, array.array('i', [2, 4, 2]))
+
     def test_bad_constructor(self):
         self.assertRaises(TypeError, array.array)
         self.assertRaises(TypeError, array.array, spam=42)
@@ -1576,6 +1591,22 @@ class FPTest(NumberTest):
                 self.assertNotEqual(a.tobytes(), b.tobytes())
             b.byteswap()
             self.assertEqual(a, b)
+
+    def test_setitem_dunder_float(self):
+        class Number:
+            def __float__(self):
+                return -1.0
+
+        class BadNumber:
+            def __float__(self):
+                raise RuntimeError
+
+        a = array.array(self.typecode, [3.0])
+        a[0] = Number()
+        self.assertEqual(a[0], -1.0)
+        self.assertRaises(RuntimeError, a.__setitem__, 0, BadNumber())
+        self.assertRaises(TypeError, a.__setitem__, 0, 'a')
+        self.assertEqual(a[0], -1.0)
 
 class CFPTest(NumberTest):
     example = [-42j, 0, 42+1j, 1e5j, -1e10]
