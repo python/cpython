@@ -1503,6 +1503,7 @@ class _TestQueue(BaseTestCase):
         q.put(_NotSerializableAtExit())
         q.put(True)
 
+    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
     def test_queue_feeder_error_while_exiting(self):
         # gh-79423: a pickling error in the feeder thread while the
         # process exits must not drop the following items.
