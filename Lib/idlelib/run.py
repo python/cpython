@@ -643,6 +643,7 @@ class Executive:
 
     def runcode(self, code):
         global interruptible
+        __debugger_boundary__ = True
         try:
             self.user_exc_info = None
             interruptible = True

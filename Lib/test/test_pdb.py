@@ -3037,6 +3037,28 @@ def test_pdb_sigint():
     (Pdb) c
     """
 
+def test_pdb_interactive_console():
+    """Debugging should not continue in the interactive console code
+
+    >>> import code
+    >>> console = code.InteractiveConsole()
+    >>> with PdbTestInput([
+    ...     'where',
+    ...     'step',
+    ...     'step',
+    ... ]):
+    ...     _ = console.push('import pdb; pdb.Pdb(nosigint=True, readrc=False).set_trace(); x = 1')
+    ...     _ = console.push('x + 1')
+    > <console>(1)<module>()
+    (Pdb) where
+    > <console>(1)<module>()
+    (Pdb) step
+    --Return--
+    > <console>(1)<module>()->None
+    (Pdb) step
+    2
+    """
+
 def test_pdb_issue_20766():
     """Test for reference leaks when the SIGINT handler is set.
 
@@ -5079,6 +5101,29 @@ class PdbTestInline(PdbTestBase):
             f"Unexpected return code\nstdout: {stdout}\nstderr: {stderr}"
         )
         return stdout, stderr
+
+    @support.force_not_colorized
+    def test_step_after_return_from_outermost_frame(self):
+        # gh-66196: Debugging ends after returning from the outermost frame.
+        script = """
+            import threading
+            def f():
+                breakpoint()
+            f()
+            x = 1
+        """
+        commands = """
+            return
+            next
+            next
+            step
+            step
+            step
+        """
+        stdout, _ = self._run_script(script, commands)
+        self.assertIn('-> x = 1', stdout)
+        self.assertIn('--Return--', stdout)
+        self.assertNotIn('threading.py', stdout)
 
     def test_quit(self):
         script = """

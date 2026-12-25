@@ -1,0 +1,5 @@
+Stepping in :mod:`pdb` started with :func:`breakpoint` or
+:func:`pdb.set_trace` no longer continues in the code which executed
+the outermost frame (for example interpreter shutdown code or the basic
+interactive interpreter) after returning from that frame.
+Execution now continues to the next breakpoint.

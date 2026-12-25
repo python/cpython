@@ -42,6 +42,7 @@ class AsyncIOInteractiveConsole(InteractiveConsole):
             repl_future = None
             keyboard_interrupted = False
 
+            __debugger_boundary__ = True
             func = types.FunctionType(code, self.locals)
             try:
                 coro = func()

@@ -363,6 +363,12 @@ class Bdb:
             finally:
                 self.frame_returning = None
             if self.quitting: raise BdbQuit
+            if frame is self.botframe:
+                # There is nothing to step in after returning from
+                # the outermost frame, for example in the interactive
+                # interpreter.  Stop only at breakpoints.
+                self.set_continue()
+                return self.trace_dispatch
             # The user issued a 'next' or 'until' command.
             if self.stopframe is frame and self.stoplineno != -1:
                 self._set_stopinfo(None, None)
@@ -622,6 +628,11 @@ class Bdb:
                 # We need f_trace_lines == True for the debugger to work
                 frame.f_trace_lines = True
                 frame = frame.f_back
+                # Do not debug the code which executes the user code,
+                # for example the interactive interpreter.
+                if (frame is not None and
+                        '__debugger_boundary__' in frame.f_code.co_varnames):
+                    break
             self.set_stepinstr()
             self.enterframe = None
         self.start_trace()
