@@ -1,0 +1,3 @@
+Fail at startup if the major or minor Python version recorded in the
+``python-version`` key of :file:`pyvenv.cfg` differs from that of the
+running interpreter (see :pep:`838`).
