@@ -3138,6 +3138,19 @@ class ContextAPItests:
         self.assertRaises(TypeError, copy.replace, c, prec=None)
         self.assertRaises(TypeError, copy.replace, c, flags=None)
 
+        # The result has the same type as the original context.
+        class MyContext(Context):
+            pass
+        c = MyContext(prec=10, Emin=-99)
+        c.flags[Inexact] = True
+        d = copy.replace(c, prec=20)
+        self.assertIs(type(d), MyContext)
+        self.assertEqual(d.prec, 20)
+        self.assertEqual(d.Emin, -99)
+        self.assertTrue(d.flags[Inexact])
+        self.assertIsNot(d.flags, c.flags)
+        self.assertEqual(c.prec, 10)
+
     def test__clamp(self):
         # In Python 3.2, the private attribute `_clamp` was made
         # public (issue 8540), with the old `_clamp` becoming a
