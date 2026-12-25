@@ -916,6 +916,21 @@ class TestRetrievingSourceCode(GetSourceBase):
         # Check filename override
         self.assertEqual(inspect.getmodule(None, modfile), mod)
 
+    def test_getmodule_does_not_load_lazy_module(self):
+        with ready_to_import('inspect_lazy', 'loaded = True') as (name, path):
+            spec = importlib.util.find_spec(name)
+            loader = importlib.util.LazyLoader(spec.loader)
+            module = importlib.util.module_from_spec(spec)
+            sys.modules[name] = module
+            loader.exec_module(module)
+
+            filename = os.path.join(os.path.dirname(path), 'unrelated.py')
+            self.assertIsNone(inspect.getmodule(None, filename))
+            self.assertIs(type(module), importlib.util._LazyModule)
+            self.assertIs(inspect.getmodule(None, path), module)
+            self.assertIs(type(module), importlib.util._LazyModule)
+            self.assertTrue(module.loaded)
+
     def test_getmodule_file_not_found(self):
         # See bpo-45406
         def _getabsfile(obj, _filename):
