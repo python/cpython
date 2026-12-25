@@ -263,7 +263,7 @@ class JSONEncoder(object):
 
     def writerencode(self, o, fp):
         """Encode the given object and write each string
-        representation as available.
+        representation to a text file as available.
 
         For example::
 

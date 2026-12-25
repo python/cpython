@@ -612,7 +612,8 @@ Encoders and Decoders
    .. method:: writerencode(o, fp)
 
       Encode the given object, *o*, and write each string representation to
-      *fp* as available.  For example::
+      *fp* (a ``.write()``-supporting :term:`text file`) as available.  For
+      example::
 
             json.JSONEncoder().writerencode(bigobject, mysocket)
 
