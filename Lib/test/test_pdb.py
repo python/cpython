@@ -4966,6 +4966,28 @@ def bœr():
         self.assertRegex(stdout, r"Breakpoint 1 at .*main\.py:5")
         self.assertIn("pass", stdout)
 
+    def test_destructor_of_global(self):
+        # gh-77639: Destructors of objects referenced by global variables
+        # are called while the program is still debugged.
+        script = """
+            class C:
+                def __del__(self):
+                    print('deleted')
+
+            c = C()
+        """
+        commands = """
+            break 4
+            continue
+            where
+            continue
+            quit
+        """
+        stdout, stderr = self.run_pdb_script(script, commands)
+        self.assertRegex(stdout, r'\(4\)__del__\(\)\n-> print')
+        self.assertLess(stdout.index('__del__()'),
+                        stdout.index('The program finished'))
+
     def test_issue_59000(self):
         script = """
             def foo():
