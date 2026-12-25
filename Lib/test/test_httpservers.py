@@ -1701,6 +1701,8 @@ class CommandLineRunTimeTestCase(unittest.TestCase):
             f.write(self.served_data)
         with open(self.tls_password_file, 'wb') as f:
             f.write(self.tls_password)
+        # Connect to the local server directly, not through a proxy.
+        self.enterContext(os_helper.EnvironmentVarGuard())['no_proxy'] = '*'
 
     def fetch_file(self, path, context=None):
         req = urllib.request.Request(path, method='GET')
