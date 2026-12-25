@@ -1881,27 +1881,29 @@ odictiter_iternext(PyObject *self)
 
 PyDoc_STRVAR(reduce_doc, "Return state information for pickling");
 
+static odictiterobject *odictiter_alloc(int kind);
+
 static PyObject *
 odictiter_reduce(PyObject *op, PyObject *Py_UNUSED(ignored))
 {
     odictiterobject *di = (odictiterobject*)op;
 
     /* copy the iterator state */
-    odictiterobject tmp;
+    odictiterobject *copy = odictiter_alloc(di->kind);
+    if (copy == NULL) {
+        return NULL;
+    }
     Py_BEGIN_CRITICAL_SECTION(di);
-    tmp = *di;
-    Py_XINCREF(tmp.di_odict);
-    Py_XINCREF(tmp.di_current);
+    copy->di_odict = (PyODictObject *)Py_XNewRef(di->di_odict);
+    copy->di_size = di->di_size;
+    copy->di_state = di->di_state;
+    copy->di_current = Py_XNewRef(di->di_current);
     Py_END_CRITICAL_SECTION();
-#ifdef Py_GIL_DISABLED
-    // The mutex was copied while locked; tmp needs its own unlocked mutex.
-    tmp.ob_base.ob_mutex = (PyMutex){0};
-#endif
+    _PyObject_GC_TRACK(copy);
 
-    /* iterate the temporary into a list */
-    PyObject *list = PySequence_List((PyObject*)&tmp);
-    Py_XDECREF(tmp.di_odict);
-    Py_XDECREF(tmp.di_current);
+    /* iterate the copy into a list */
+    PyObject *list = PySequence_List((PyObject *)copy);
+    Py_DECREF(copy);
     if (list == NULL) {
         return NULL;
     }
@@ -1946,12 +1948,12 @@ PyTypeObject PyODictIter_Type = {
     0,
 };
 
-static PyObject *
-odictiter_new(PyODictObject *od, int kind)
+/* Allocate an iterator.  The caller must set the di_odict, di_size, di_state
+ * and di_current fields and then track the object. */
+static odictiterobject *
+odictiter_alloc(int kind)
 {
     odictiterobject *di;
-    _ODictNode *node;
-    int reversed = kind & _odict_ITER_REVERSED;
     PyObject *result = NULL;
 
     if ((kind & _odict_ITER_ITEMS) == _odict_ITER_ITEMS) {
@@ -1968,6 +1970,20 @@ odictiter_new(PyODictObject *od, int kind)
 
     di->di_result = result;
     di->kind = kind;
+    return di;
+}
+
+static PyObject *
+odictiter_new(PyODictObject *od, int kind)
+{
+    _ODictNode *node;
+    int reversed = kind & _odict_ITER_REVERSED;
+
+    odictiterobject *di = odictiter_alloc(kind);
+    if (di == NULL) {
+        return NULL;
+    }
+
     Py_BEGIN_CRITICAL_SECTION(od);
     node = reversed ? _odict_LAST(od) : _odict_FIRST(od);
     di->di_current = node ? Py_NewRef(_odictnode_KEY(node)) : NULL;
