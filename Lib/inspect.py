@@ -534,10 +534,13 @@ def getmembers(object, predicate=None):
     return _getmembers(object, predicate, getattr)
 
 def getmembers_static(object, predicate=None):
-    """Return all members of an object as (name, value) pairs sorted by name
-    without triggering dynamic lookup via the descriptor protocol,
-    __getattr__ or __getattribute__. Optionally, only return members that
-    satisfy a given predicate.
+    """Return all members of an object as (name, value) pairs sorted by name.
+    Optionally, only return members that satisfy a given predicate.
+
+    To collect member names, this function calls dir(), which can invoke
+    user-defined methods such as __dir__ or __getattribute__. It uses
+    getattr_static() to look up member values without invoking the
+    descriptor protocol.
 
     Note: this function may not be able to retrieve all members
        that getmembers can fetch (like dynamically created attributes)
