@@ -655,7 +655,7 @@ static int
 cf_setitem(arrayobject *ap, Py_ssize_t i, PyObject *v)
 {
     Py_complex x = PyComplex_AsCComplex(v);
-    if (PyErr_Occurred()) {
+    if (x.real == -1.0 && PyErr_Occurred()) {
         return -1;
     }
 
@@ -691,7 +691,7 @@ cd_setitem(arrayobject *ap, Py_ssize_t i, PyObject *v)
 {
     Py_complex x = PyComplex_AsCComplex(v);
     double f[2];
-    if (PyErr_Occurred()) {
+    if (x.real == -1.0 && PyErr_Occurred()) {
         return -1;
     }
 
