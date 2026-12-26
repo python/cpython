@@ -1,0 +1,2 @@
+Fix backspacing on zero-width characters erases
+prompt in the new :term:`REPL` (:mod:`!_pyrepl`).
