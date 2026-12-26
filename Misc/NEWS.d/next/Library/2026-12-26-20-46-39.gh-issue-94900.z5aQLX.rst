@@ -1,0 +1,2 @@
+Ensure that :mod:`asyncio` Unix pipe transports close their pipes during
+finalization even when :exc:`ResourceWarning` is treated as an error.

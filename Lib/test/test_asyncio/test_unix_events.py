@@ -12,6 +12,7 @@ import stat
 import sys
 import time
 import unittest
+import warnings
 from unittest import mock
 
 from test import support
@@ -754,6 +755,13 @@ class UnixReadPipeTransportTests(test_utils.TestCase):
         self.addCleanup(close_pipe_transport, transport)
         return transport
 
+    def test_del_resource_warning_as_error(self):
+        tr = self.read_pipe_transport()
+        with warnings.catch_warnings(action='error', category=ResourceWarning):
+            with self.assertRaises(ResourceWarning):
+                tr.__del__()
+        self.pipe.close.assert_called_once_with()
+
     def test_ctor(self):
         waiter = self.loop.create_future()
         tr = self.read_pipe_transport(waiter=waiter)
@@ -930,6 +938,13 @@ class UnixWritePipeTransportTests(test_utils.TestCase):
                                                         waiter=waiter)
         self.addCleanup(close_pipe_transport, transport)
         return transport
+
+    def test_del_resource_warning_as_error(self):
+        tr = self.write_pipe_transport()
+        with warnings.catch_warnings(action='error', category=ResourceWarning):
+            with self.assertRaises(ResourceWarning):
+                tr.__del__()
+        self.pipe.close.assert_called_once_with()
 
     def test_ctor(self):
         waiter = self.loop.create_future()
