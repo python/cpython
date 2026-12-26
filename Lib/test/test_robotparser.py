@@ -949,6 +949,80 @@ Disallow: /z
         # Each distinct entry is checked at most once per lookup.
         self.assertEqual(len(calls), 2 + 1)
 
+    def test_repeated_user_agent_lines_in_merged_groups(self):
+        # gh-163147: merging must not copy the repeated User-agent lines
+        # of the first group into every merged entry.
+        body = "User-agent: evil\n" * 1000 + "Disallow: /a\n"
+        body += "User-agent: evil\nDisallow: /b\n" * 1000
+        parser = urllib.robotparser.RobotFileParser()
+        parser.parse(body.splitlines())
+        entry = parser.groups["evil"]
+        self.assertEqual(entry.useragents, ["evil"])
+        self.assertEqual(len(entry.rulelines), 1001)
+        self.assertEqual(len(parser.entries[0].useragents), 1000)
+        self.assertFalse(parser.can_fetch("evil", "/a"))
+        self.assertFalse(parser.can_fetch("evil", "/b"))
+        self.assertTrue(parser.can_fetch("evil", "/c"))
+
+    def test_group_per_user_agent_after_shared_group(self):
+        # gh-163147: splitting one agent off a group shared by many agents
+        # must not scan the whole agent list each time.
+        body = "".join(f"User-agent: bot{i}\n" for i in range(1000))
+        body += "Disallow: /x\n\n"
+        body += "".join(f"User-agent: bot{i}\nDisallow: /y{i}\n\n"
+                        for i in range(1000))
+        parser = urllib.robotparser.RobotFileParser()
+        parser.parse(body.splitlines())
+        for i in (0, 500, 999):
+            entry = parser.groups[f"bot{i}"]
+            self.assertEqual(entry.useragents, [f"bot{i}"])
+            self.assertEqual(list(map(str, entry.rulelines)),
+                             ["Disallow: /x", f"Disallow: /y{i}"])
+        self.assertFalse(parser.can_fetch("bot7", "/y7"))
+        self.assertTrue(parser.can_fetch("bot7", "/y8"))
+
+    def test_merged_groups_with_user_agents_in_different_case(self):
+        parser = urllib.robotparser.RobotFileParser()
+        parser.parse("""\
+User-agent: FooBot
+Disallow: /a
+
+User-agent: foobot
+Disallow: /b
+
+User-agent: *
+Disallow: /
+""".splitlines())
+        for useragent in "FooBot", "foobot", "FooBot/1.0":
+            with self.subTest(useragent=useragent):
+                self.assertFalse(parser.can_fetch(useragent, "/a"))
+                self.assertFalse(parser.can_fetch(useragent, "/b"))
+                self.assertTrue(parser.can_fetch(useragent, "/c"))
+
+    def test_merged_group_extended_in_place(self):
+        # The group shared by b and a is extended in place for b after a
+        # got its own group, so it must no longer list a.
+        parser = urllib.robotparser.RobotFileParser()
+        parser.parse("""\
+User-agent: b
+User-agent: a
+Disallow: /x
+
+User-agent: b
+User-agent: a
+Disallow: /y
+
+User-agent: a
+Disallow: /z
+
+User-agent: b
+Disallow: /w
+""".splitlines())
+        self.assertFalse(parser.can_fetch("a/1.0", "/z"))
+        self.assertTrue(parser.can_fetch("a/1.0", "/w"))
+        self.assertFalse(parser.can_fetch("b/1.0", "/w"))
+        self.assertTrue(parser.can_fetch("b/1.0", "/z"))
+
 
 if __name__=='__main__':
     unittest.main()
