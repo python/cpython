@@ -1,0 +1,3 @@
+Fix :class:`concurrent.futures.ThreadPoolExecutor` failing with
+``InvalidStateError`` and leaving queued futures pending when an initializer
+fails after a queued future is cancelled.
