@@ -18,6 +18,7 @@ except ImportError:
     )
 
 from test.support import (
+    captured_stdout,
     force_not_colorized,
     is_emscripten,
     requires_remote_subprocess_debugging,
@@ -1043,7 +1044,7 @@ except ValueError:
         with mock.patch(
             "profiling.sampling.cli._create_collector",
             return_value=collector,
-        ) as create_collector:
+        ) as create_collector, captured_stdout():
             _replay_with_reader(args, reader)
 
         create_collector.assert_called_once_with(
@@ -1091,7 +1092,8 @@ except ValueError:
         with tempfile.NamedTemporaryFile(suffix=".jsonl", delete=False) as f:
             jsonl_path = f.name
         self.addCleanup(os.unlink, jsonl_path)
-        collector.export(jsonl_path)
+        with captured_stdout():
+            collector.export(jsonl_path)
         with open(jsonl_path, "r", encoding="utf-8") as f:
             records = [json.loads(line) for line in f]
         meta = next(r for r in records if r["type"] == "meta")
