@@ -281,6 +281,15 @@ class OrderedDictTests:
         with self.assertRaises(KeyError):
             m.pop('a')
 
+    def test_pop_keyerror_args(self):
+        # See https://github.com/python/cpython/issues/164474.
+        OrderedDict = self.OrderedDict
+        for key in [(1,), None, KeyError('x')]:
+            od = OrderedDict()
+            with self.assertRaises(KeyError) as c:
+                od.pop(key)
+            self.assertEqual(c.exception.args, (key,))
+
     def test_equality(self):
         OrderedDict = self.OrderedDict
         pairs = [('c', 1), ('b', 2), ('a', 3), ('d', 4), ('e', 5), ('f', 6)]
@@ -470,6 +479,15 @@ class OrderedDictTests:
         self.assertEqual(list(od), list('bca'))
         od.move_to_end('c')
         self.assertEqual(list(od), list('bac'))
+
+    def test_move_to_end_keyerror_args(self):
+        # See https://github.com/python/cpython/issues/164474.
+        OrderedDict = self.OrderedDict
+        for key in [(1,), None, KeyError('x')]:
+            od = OrderedDict()
+            with self.assertRaises(KeyError) as c:
+                od.move_to_end(key)
+            self.assertEqual(c.exception.args, (key,))
 
     def test_sizeof(self):
         OrderedDict = self.OrderedDict
