@@ -989,6 +989,77 @@ class BaseTestTaskGroup:
 
         await outer()
 
+    async def assertCancelledWithMessage(self, task, msg):
+        with self.assertRaises(asyncio.CancelledError) as cm:
+            await task
+        self.assertEqual(cm.exception.args, (msg,))
+        self.assertEqual(task.cancelling(), 1)
+
+    async def test_taskgroup_preserves_cancel_message_on_child_error(self):
+        started = asyncio.Event()
+
+        async def fail():
+            started.set()
+            raise ValueError
+
+        async def worker():
+            with self.assertRaises(ExceptionGroup) as cm:
+                async with asyncio.TaskGroup() as tg:
+                    tg.create_task(fail())
+            self.assertEqual(get_error_types(cm.exception), {ValueError})
+            await asyncio.sleep(0)
+
+        task = asyncio.create_task(worker())
+        await started.wait()
+        task.cancel("shutdown")
+        await self.assertCancelledWithMessage(task, "shutdown")
+
+    async def test_nested_groups_preserve_cancel_message(self):
+        async def fail(parent):
+            parent.cancel("shutdown")
+            raise RuntimeError
+
+        async def worker():
+            try:
+                async with asyncio.TaskGroup(), asyncio.TaskGroup() as tg:
+                    tg.create_task(fail(asyncio.current_task()))
+                    await asyncio.Future()
+            except* RuntimeError:
+                pass
+            else:
+                self.fail("RuntimeError not raised")
+            await asyncio.sleep(0)
+
+        task = asyncio.create_task(worker())
+        await self.assertCancelledWithMessage(task, "shutdown")
+
+    async def test_cancel_during_taskgroup_cleanup(self):
+        async def child(parent):
+            try:
+                await asyncio.Future()
+            finally:
+                asyncio.get_running_loop().call_soon(parent.cancel, "shutdown")
+
+        async def fail():
+            raise RuntimeError
+
+        async def worker(child_error):
+            with self.assertRaises(ExceptionGroup) as cm:
+                async with asyncio.TaskGroup() as tg:
+                    tg.create_task(child(asyncio.current_task()), eager_start=True)
+                    if child_error:
+                        tg.create_task(fail())
+                        await asyncio.Future()
+                    else:
+                        await fail()
+            self.assertEqual(get_error_types(cm.exception), {RuntimeError})
+            await asyncio.sleep(0)
+
+        for child_error in (False, True):
+            with self.subTest(child_error=child_error):
+                task = asyncio.create_task(worker(child_error))
+                await self.assertCancelledWithMessage(task, "shutdown")
+
     async def test_exception_refcycles_direct(self):
         """Test that TaskGroup doesn't keep a reference to the raised ExceptionGroup"""
         tg = asyncio.TaskGroup()
