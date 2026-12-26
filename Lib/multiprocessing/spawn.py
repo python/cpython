@@ -90,7 +90,7 @@ def get_command_line(**kwds):
     else:
         prog = 'from multiprocessing.spawn import spawn_main; spawn_main(%s)'
         prog %= ', '.join('%s=%r' % item for item in kwds.items())
-        opts = util._args_from_interpreter_flags()
+        opts = util._child_interpreter_args()
         exe = get_executable()
         return [exe] + opts + ['-c', prog, '--multiprocessing-fork']
 

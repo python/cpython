@@ -7947,6 +7947,22 @@ class _TestSpawnedSysPath(BaseTestCase):
         self.assertEqual(child_sys_path[1:], sys.path[1:])
         self.assertIsNone(import_error, msg=f"child could not import {self._mod_name}")
 
+    def test_child_does_not_import_from_cwd(self):
+        # gh-157916: the child interpreter runs a -c program, which would
+        # otherwise put the current working directory first on its sys.path
+        # and let a module left there shadow the standard library.
+        with os_helper.temp_cwd(name=None):
+            with open("multiprocessing.py", "w", encoding="utf-8") as mod:
+                mod.write("raise SystemExit('module in cwd was imported')\n")
+            if self.start_method == "forkserver":
+                forkserver = multiprocessing.forkserver._forkserver
+                forkserver._stop()  # Must be started in this directory.
+                self.addCleanup(forkserver._stop)
+            proc = self._ctx.Process(target=time.sleep, args=(0,))
+            proc.start()
+            proc.join()
+            self.assertEqual(proc.exitcode, 0)
+
     def test_std_streams_flushed_after_preload(self):
         # gh-135335: Check fork server flushes standard streams after
         # preloading modules
