@@ -44,6 +44,7 @@ def _mock_console_init(self, f_in=0, f_out=1, term="", encoding="utf-8"):
 
 
 @force_not_colorized_test_class
+@patch.object(wc._winapi, 'SetConsoleMode', new=MagicMock())
 @patch.object(WindowsConsole, '__init__', _mock_console_init)
 class WindowsConsoleTests(TestCase):
     def console(self, events, **kwargs) -> Console:
@@ -647,6 +648,36 @@ class WindowsConsoleGetEventTests(TestCase):
         self.assertFalse(console.event_queue.empty())
         self.assertTrue(console.wait(0.0))
         self.assertEqual(console.wait_for_event.call_count, 0)
+
+
+class WindowsConsoleInputModeTests(TestCase):
+    def test_prepare_disables_line_and_echo_input(self):
+        # The Windows console host intercepts Ctrl+S as a pause key while
+        # line input is enabled, so PyREPL must disable line/echo input.
+        original = (
+            wc.ENABLE_PROCESSED_INPUT
+            | wc.ENABLE_LINE_INPUT
+            | wc.ENABLE_ECHO_INPUT
+            | wc.ENABLE_MOUSE_INPUT
+        )
+        repl = original & ~(wc.ENABLE_LINE_INPUT | wc.ENABLE_ECHO_INPUT)
+        for vt_support in (False, True):
+            with self.subTest(vt_support=vt_support):
+                with (
+                    patch.object(wc, "_supports_vt", return_value=vt_support),
+                    patch.object(wc._winapi, "GetConsoleMode", return_value=original),
+                    patch.object(wc._winapi, "SetConsoleMode") as set_mode,
+                    patch.object(wc.io, "_WindowsConsoleIO", return_value=MagicMock()),
+                ):
+                    console = WindowsConsole()
+                    console.getheightwidth = MagicMock(return_value=(25, 80))
+                    console.prepare()
+                    expected = repl
+                    if vt_support:
+                        expected |= wc.ENABLE_VIRTUAL_TERMINAL_INPUT
+                    set_mode.assert_called_with(wc.InHandle, expected)
+                    console.restore()
+                    set_mode.assert_called_with(wc.InHandle, original)
 
 
 if __name__ == "__main__":

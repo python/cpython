@@ -1,0 +1,2 @@
+Fix :kbd:`Ctrl+S` doesn't take effect in the new :term:`REPL`
+(:mod:`!_pyrepl`).
