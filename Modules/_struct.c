@@ -2666,7 +2666,7 @@ cache_struct_converter(PyObject *module, PyObject *fmt, PyStructObject **ptr)
     _structmodulestate *state = get_struct_state(module);
 
     if (fmt == NULL) {
-        Py_SETREF(*ptr, NULL);
+        Py_CLEAR(*ptr);
         return 1;
     }
 
