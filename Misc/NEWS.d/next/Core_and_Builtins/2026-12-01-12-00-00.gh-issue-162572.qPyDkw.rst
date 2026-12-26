@@ -1,0 +1,4 @@
+Setting the :attr:`~type.__module__` attribute of a class now removes the
+:attr:`~type.__firstlineno__` item from the class dictionary also when the
+metaclass has a ``__module__`` attribute, for example a metaclass defined in
+Python.
