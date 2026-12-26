@@ -873,8 +873,8 @@ Note that one can also create a shared queue by using a manager object -- see
 
 .. note::
 
-   When an object is put on a queue, the object is pickled and a
-   background thread later flushes the pickled data to an underlying
+   When an object is put on a queue, a background thread later pickles
+   the object and flushes the pickled data to an underlying
    pipe.  This has some consequences which are a little surprising,
    but should not cause any practical difficulties -- if they really
    bother you then you can instead use a queue created with a
@@ -976,6 +976,11 @@ For an example of the usage of queues for interprocess communication see
       ``False``), put an item on the queue if a free slot is immediately
       available, else raise the :exc:`queue.Full` exception (*timeout* is
       ignored in that case).
+
+      The object is pickled in a background thread,
+      so errors raised while pickling it are not propagated
+      to the caller of :meth:`put`;
+      they are printed to :data:`sys.stderr` and the object is dropped.
 
       .. versionchanged:: 3.8
          If the queue is closed, :exc:`ValueError` is raised instead of
