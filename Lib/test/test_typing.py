@@ -11131,6 +11131,46 @@ class SpecialAttrsTests(BaseTestCase):
                 self.assertIn(required_item, dir_items)
         self.assertNotIn('__magic__', dir_items)
 
+    def test_genericalias_reject_arbitrary_dunder_setattr(self):
+        class C(Generic[T]):
+            x = 'default'
+
+        P = ParamSpec('P')
+        aliases = [
+            List[int],
+            Dict[str, int],
+            C[int],
+            List,
+            Dict,
+            Callable[[int], str],
+            Callable,
+            Tuple,
+            Literal['a'],
+            Concatenate[int, P],
+            Unpack[tuple[int, str]],
+            Annotated[int, 'meta'],
+        ]
+        for alias in aliases:
+            with self.subTest(alias=alias):
+                with self.assertRaisesRegex(AttributeError, '__whatever__'):
+                    alias.__whatever__ = 42
+                self.assertNotHasAttr(alias, '__whatever__')
+
+        # Cached alias lookups should remain clean.
+        self.assertNotHasAttr(List[int], '__whatever__')
+
+        # Non-dunder attributes continue to forward to __origin__.
+        C[int].x = 'changed'
+        self.assertEqual(C.x, 'changed')
+
+        # Internal attributes can still be read, and copy/pickle still work.
+        self.assertEqual(List[int].__origin__, list)
+        self.assertEqual(List[int].__args__, (int,))
+        self.assertEqual(Annotated[int, 'meta'].__metadata__, ('meta',))
+        self.assertEqual(pickle.loads(pickle.dumps(List[int])), List[int])
+        self.assertEqual(copy(List[int]), List[int])
+        self.assertEqual(deepcopy(List[int]), List[int])
+
 
 class DisjointBaseTests(BaseTestCase):
     def test_disjoint_base_unmodified(self):

@@ -1263,6 +1263,20 @@ def _generic_init_subclass(cls, *args, **kwargs):
 def _is_dunder(attr):
     return attr.startswith('__') and attr.endswith('__')
 
+_GENERIC_ALIAS_ATTRS = frozenset({
+    '__origin__',
+    '__args__',
+    '__parameters__',
+    '__module__',
+    '__doc__',
+    '__metadata__',
+    '__slots__',
+    '_name',
+    '_inst',
+    '_nparams',
+    '_defaults',
+})
+
 class _BaseGenericAlias(_Final, _root=True):
     """The central part of the internal API.
 
@@ -1335,8 +1349,12 @@ class _BaseGenericAlias(_Final, _root=True):
         raise AttributeError(attr)
 
     def __setattr__(self, attr, val):
-        if _is_dunder(attr) or attr in {'_name', '_inst', '_nparams', '_defaults'}:
+        if attr in _GENERIC_ALIAS_ATTRS:
             super().__setattr__(attr, val)
+        elif _is_dunder(attr):
+            raise AttributeError(
+                f"{type(self).__name__!r} object has no attribute {attr!r}"
+            )
         else:
             setattr(self.__origin__, attr, val)
 

@@ -1,0 +1,2 @@
+Disallow setting arbitrary dunder attributes on :class:`typing._GenericAlias`
+and related generic alias objects.
