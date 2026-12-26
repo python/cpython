@@ -662,7 +662,7 @@ class NonCallableMock(Base):
 
         ret = self._mock_return_value
         if _is_instance_mock(ret) and ret is not self:
-            ret.reset_mock(visited)
+            ret.reset_mock(visited, side_effect=side_effect)
 
 
     def configure_mock(self, /, **kwargs):
