@@ -69,9 +69,6 @@ workflows:
         - 'actions/checkout@v7.0.1'
     '.github/workflows/stale.yml':
         - 'actions/stale@v11.0.0'
-    '.github/workflows/tail-call.yml':
-        - 'actions/checkout@v7.0.1'
-        - 'actions/setup-python@v7.0.0'
     '.github/workflows/verify-ensurepip-wheels.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/setup-python@v7.0.0'
