@@ -1,0 +1,4 @@
+Fix a crash and an instance :attr:`~object.__dict__` whose length disagreed
+with its contents when an attribute named by a :class:`str` subclass was set
+on an object whose ``__dict__`` had not been created yet, and the name's
+:meth:`~object.__eq__` used or replaced that object's ``__dict__``.
