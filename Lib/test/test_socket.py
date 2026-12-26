@@ -5537,8 +5537,8 @@ class PurePythonSocketPairTest(SocketPairTest):
         pass
 
 
-# See https://github.com/python/cpython/issues/129676.
 class FallbackSocketPairProxyTest(unittest.TestCase):
+    # See https://github.com/python/cpython/issues/129676.
 
     def setUp(self):
         self.proxy = self.enterContext(
@@ -5594,11 +5594,9 @@ class FallbackSocketPairProxyTest(unittest.TestCase):
         def relay_fn(csock, ssock, stop):
             token = csock.recv(socket._FALLBACK_BIDI_TOKENSIZE)
             received.extend(token)
-            if not token:
-                return
             relay_with_token_fn(csock, ssock, stop, token)
 
-        with self.assertRaises(ConnectionError):
+        with self.assertRaisesRegex(ConnectionError, "Unexpected peer connection"):
             with self.proxy_socketpair(relay_fn):
                 pass
         self.assertEqual(len(received), socket._FALLBACK_BIDI_TOKENSIZE)
