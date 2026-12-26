@@ -1521,6 +1521,12 @@ ghi\0jkl
         self.assertEqual(sniffer.sniff(sample).delimiter, "|")
         self.assertNotEqual(sniffer.sniff(sample).delimiter, "\r")
 
+    def test_guess_delimiter_at_threshold(self):
+        # gh-111487: ";" scores (19 - 1) / 20, exactly the 0.9 threshold.
+        rows = [';'.join(c * 4) for c in 'abcdefghijklmnopqrst']
+        rows[4] = 'e;e;e'
+        self.assertEqual(csv.Sniffer().sniff('\n'.join(rows)).delimiter, ';')
+
     def test_zero_mode_tie_order_independence(self):
         sniffer = csv.Sniffer()
         # ":" appears in half the rows (1, 0, 1, 0) - a tie between
