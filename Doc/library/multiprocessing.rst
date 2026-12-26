@@ -2424,6 +2424,13 @@ deregisters itself from the manager which owns its referent.
 A shared object gets deleted from the manager process when there are no longer
 any proxies referring to it.
 
+.. note::
+
+   A proxy passed to another process
+   only registers itself with the manager when that process receives it.
+   Keep the original proxy alive until then,
+   otherwise the shared object can be deleted too early.
+
 
 Process Pools
 ^^^^^^^^^^^^^
