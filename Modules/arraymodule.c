@@ -387,10 +387,10 @@ i_getitem(arrayobject *ap, Py_ssize_t i)
 static int
 i_setitem(arrayobject *ap, Py_ssize_t i, PyObject *v)
 {
-    int x;
-    /* 'i' == signed int, maps to PyArg_Parse's 'i' formatter */
-    if (!PyArg_Parse(v, "i;array item must be integer", &x))
+    int x = PyLong_AsInt(v);
+    if (x == -1 && PyErr_Occurred()) {
         return -1;
+    }
 
     CHECK_ARRAY_BOUNDS(ap, i);
 
@@ -458,9 +458,10 @@ l_getitem(arrayobject *ap, Py_ssize_t i)
 static int
 l_setitem(arrayobject *ap, Py_ssize_t i, PyObject *v)
 {
-    long x;
-    if (!PyArg_Parse(v, "l;array item must be integer", &x))
+    long x = PyLong_AsLong(v);
+    if (x == -1 && PyErr_Occurred()) {
         return -1;
+    }
 
     CHECK_ARRAY_BOUNDS(ap, i);
 
@@ -519,9 +520,10 @@ q_getitem(arrayobject *ap, Py_ssize_t i)
 static int
 q_setitem(arrayobject *ap, Py_ssize_t i, PyObject *v)
 {
-    long long x;
-    if (!PyArg_Parse(v, "L;array item must be integer", &x))
+    long long x = PyLong_AsLongLong(v);
+    if (x == -1 && PyErr_Occurred()) {
         return -1;
+    }
 
     CHECK_ARRAY_BOUNDS(ap, i);
 
