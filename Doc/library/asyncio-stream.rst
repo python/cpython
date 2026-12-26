@@ -326,6 +326,12 @@ StreamWriter
       The *data* buffer should be a bytes, bytearray, or C-contiguous one-dimensional
       memoryview object.
 
+      The underlying transport may keep a reference to *data* rather than
+      copying it.  Mutable buffers such as :class:`bytearray` or
+      :class:`memoryview` must not be modified until the data has been sent;
+      attempting to resize a queued :class:`bytearray` may raise
+      :exc:`BufferError`.
+
       The method should be used along with the ``drain()`` method::
 
          stream.write(data)
@@ -338,6 +344,10 @@ StreamWriter
       immediately.
       If that fails, the data is queued in an internal write buffer until it can be
       sent.
+
+      As with :meth:`write`, the underlying transport may keep references to
+      the items in *data* rather than copying them, so mutable buffers must
+      not be modified until they have been sent.
 
       The method should be used along with the ``drain()`` method::
 
@@ -388,6 +398,14 @@ StreamWriter
       buffer is drained down to the low watermark and writing can
       be resumed.  When there is nothing to wait for, the :meth:`drain`
       returns immediately.
+
+      Because :meth:`drain` returns once the write buffer is below the
+      watermark (or immediately if it has not reached the high watermark),
+      it does not guarantee that all queued data has been sent.  Mutable
+      buffers passed to :meth:`write` or :meth:`writelines` must not be
+      reused or modified until the write buffer has completely emptied
+      (for example, when :meth:`WriteTransport.get_write_buffer_size` returns
+      ``0`` or after :meth:`wait_closed` completes).
 
       .. note::
 
