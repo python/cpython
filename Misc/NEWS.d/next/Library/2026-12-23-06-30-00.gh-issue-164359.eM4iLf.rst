@@ -1,0 +1,3 @@
+Fix a regression in :mod:`email` where folding a long address header with a
+non-ASCII display name could merge a following address into an :rfc:`2047`
+encoded word, losing that recipient.
