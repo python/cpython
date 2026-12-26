@@ -1,0 +1,4 @@
+Fix slicing of :mod:`ctypes` pointers: an empty slice with a step other than
+1, such as ``p[0:0:2]``, no longer returns an item, and a slice whose bounds
+are more than :data:`sys.maxsize` apart now raises :exc:`ValueError` instead
+of overflowing.
