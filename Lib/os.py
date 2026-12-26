@@ -925,6 +925,74 @@ def _fscodec():
 fsencode, fsdecode = _fscodec()
 del _fscodec
 
+# Open pseudo-terminals with non-inheritable file descriptors from the
+# start, so that they cannot leak into a process executed concurrently
+# by another thread (gh-139184).  posix_openpt() does not support
+# O_CLOEXEC on OpenBSD, and on STREAMS-based systems (Solaris, illumos)
+# openpty() needs to push modules on the slave.
+if (_exists("openpty") and _exists("posix_openpt") and _exists("grantpt")
+    and _exists("unlockpt") and _exists("ptsname")
+    and not sys.platform.startswith(("openbsd", "sunos"))):
+
+    _c_openpty = openpty
+
+    def _openpty_cloexec():
+        try:
+            master_fd = posix_openpt(O_RDWR | O_NOCTTY)
+        except OSError:
+            return None
+        try:
+            grantpt(master_fd)
+            unlockpt(master_fd)
+            slave_fd = open(ptsname(master_fd), O_RDWR | O_NOCTTY)
+        except:
+            close(master_fd)
+            raise
+        return master_fd, slave_fd
+
+    def openpty():
+        """Open a pseudo-terminal.
+
+        Return a tuple of (master_fd, slave_fd) containing open file
+        descriptors for both the master and slave ends.
+        """
+        return _openpty_cloexec() or _c_openpty()
+
+    if _exists("forkpty") and _exists("login_tty"):
+        _c_forkpty = forkpty
+
+        def forkpty():
+            """Fork a new process with a new pseudo-terminal as controlling tty.
+
+            Returns a tuple of (pid, master_fd).
+            Like fork(), return pid of 0 to the child process,
+            and pid of child to the parent process.
+            To both, return fd of newly opened pseudo-terminal.
+            The master_fd is non-inheritable.
+            """
+            fds = _openpty_cloexec()
+            if fds is None:
+                return _c_forkpty()
+            master_fd, slave_fd = fds
+            try:
+                sys.audit("os.forkpty")
+                pid = fork()
+            except:
+                close(master_fd)
+                close(slave_fd)
+                raise
+            if pid == 0:
+                # Child
+                try:
+                    close(master_fd)
+                    login_tty(slave_fd)
+                except:
+                    _exit(1)
+                return pid, -1
+            # Parent
+            close(slave_fd)
+            return pid, master_fd
+
 # Supply spawn*() (probably only for Unix)
 if _exists("fork") and not _exists("spawnv") and _exists("execv"):
 

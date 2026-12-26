@@ -8378,11 +8378,13 @@ class ForkInThreads(unittest.TestCase):
         res = assert_python_ok("-c", code, PYTHONWARNINGS='always')
         self.assertIn(b'In parent', res.out)
         self.assertIn(b'DeprecationWarning', res.err)
-        self.assertIn(b'is multi-threaded, use of forkpty() may lead to deadlocks in the child', res.err)
+        self.assertRegex(res.err, rb'is multi-threaded, use of fork(pty)?\(\) '
+                                  rb'may lead to deadlocks in the child')
 
         res = assert_python_failure("-c", code, PYTHONWARNINGS='error')
         self.assertIn(b'DeprecationWarning', res.err)
-        self.assertIn(b'is multi-threaded, use of forkpty() may lead to deadlocks in the child', res.err)
+        self.assertRegex(res.err, rb'is multi-threaded, use of fork(pty)?\(\) '
+                                  rb'may lead to deadlocks in the child')
 
 @unittest.skipUnless(HAS_SHMEM, "requires multiprocessing.shared_memory")
 class TestSharedMemoryNames(unittest.TestCase):
