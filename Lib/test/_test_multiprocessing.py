@@ -8077,6 +8077,106 @@ class MiscTestCase(unittest.TestCase):
             '',
         ])
 
+    @only_run_in_forkserver_testsuite("forkserver specific test.")
+    def test_forkserver_resource_usage_at_exit(self):
+        # gh-164613: The processor time of the workers is part of the resource
+        # usage of a program that has exited.
+        setup = textwrap.dedent('''
+            import os, sys, time
+            from multiprocessing import forkserver, get_context
+
+            # Longer than the default, for slow machines.
+            forkserver._EXIT_TIMEOUT = 10.0
+            burn = "import time\\nwhile time.process_time() < 0.5: pass"
+
+            def start(code):
+                p = get_context("forkserver").Process(
+                    target=exec, args=(code, {}))
+                p.start()
+                return p
+        ''')
+        # Each program comes with its number of workers that run "burn".
+        programs = {
+            'worker joined at exit': (1, "start(burn)"),
+            # A worker uses a fork server of its own.
+            'worker of a worker': (1, f"start({setup + 'start(burn)'!r})"),
+            'file descriptor closed': (1, textwrap.dedent('''
+                start(burn).join()
+                os.close(forkserver._forkserver._forkserver_alive_fd)
+            ''')),
+            # The forked child runs until this program has exited.
+            'forked child still running': (1, textwrap.dedent('''
+                start(burn).join()
+                r, w = os.pipe()
+                if os.fork() == 0:
+                    os.close(w)
+                    os.read(r, 1)
+                    os._exit(0)
+            ''')),
+            # The forked child uses a fork server of its own.
+            'forked child with a worker': (2, textwrap.dedent('''
+                start(burn).join()
+                if (pid := os.fork()) == 0:
+                    start(burn)
+                    sys.exit()
+                os.waitpid(pid, 0)
+            ''')),
+        }
+        for name, (workers, program) in programs.items():
+            with self.subTest(name):
+                before = os.times()
+                _, out, err = assert_python_ok(
+                    '-c', setup + program + "\nprint(time.process_time())")
+                after = os.times()
+                self.assertEqual(err, b'')
+                usage = (after.children_user - before.children_user
+                         + after.children_system - before.children_system)
+                self.assertGreater(usage - float(out), 0.45 * workers)
+
+    @only_run_in_forkserver_testsuite("forkserver specific test.")
+    def test_forkserver_does_not_block_exit(self):
+        # gh-164613: A program exits without an error when its fork server
+        # keeps running, when the server is already gone, and when a signal
+        # handler needs the lock of the fork server during the wait.
+        setup = textwrap.dedent('''
+            import os, signal
+            from multiprocessing.forkserver import _forkserver
+            _forkserver.ensure_running()
+        ''')
+        programs = {
+            # The server runs until all copies of this descriptor are closed.
+            'server still running': "os.dup(_forkserver._forkserver_alive_fd)",
+            'server already stopped': "_forkserver._stop()",
+            'server already reaped': textwrap.dedent('''
+                os.kill(_forkserver._forkserver_pid, signal.SIGKILL)
+                os.waitpid(_forkserver._forkserver_pid, 0)
+            '''),
+            # The server that exits is a child, so SIGCHLD arrives.
+            'lock needed by a signal handler': textwrap.dedent('''
+                signal.signal(signal.SIGCHLD,
+                              lambda *args: _forkserver._stop())
+            '''),
+        }
+        for name, program in programs.items():
+            with self.subTest(name):
+                proc = subprocess.run(
+                    [sys.executable, '-c', setup + program],
+                    stderr=subprocess.PIPE, timeout=support.SHORT_TIMEOUT)
+                self.assertEqual(proc.stderr, b'')
+                self.assertEqual(proc.returncode, 0)
+
+    @staticmethod
+    def _is_forkserver_fd_inheritable():
+        from multiprocessing.forkserver import _forkserver
+        return os.get_inheritable(_forkserver._forkserver_alive_fd)
+
+    @only_run_in_forkserver_testsuite("forkserver specific test.")
+    def test_forkserver_fd_not_inheritable_in_worker(self):
+        # gh-164613: A program that a worker starts can outlive the worker.
+        # It must not keep the fork server running.
+        with multiprocessing.get_context("forkserver").Pool(1) as pool:
+            self.assertFalse(pool.apply(self._is_forkserver_fd_inheritable))
+
 #
 # Mixins
 #

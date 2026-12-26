@@ -1,0 +1,4 @@
+Include the workers of the *forkserver* start method of
+:mod:`multiprocessing` in the resource usage of a program that has exited,
+for example in the output of :program:`time`. The program now waits at exit
+for the fork server, for one second at most.
