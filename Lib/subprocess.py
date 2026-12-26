@@ -715,7 +715,13 @@ def run(*popenargs,
             raise
         except:  # Including KeyboardInterrupt, communicate handled that.
             process.kill()
-            # We don't call process.wait() as .__exit__ does that for us.
+            # .__exit__ does not wait after a KeyboardInterrupt once the SIGINT
+            # grace period has been used, so reap the killed child here.  It
+            # exits promptly; the timeout avoids hanging if it does not.
+            try:
+                process._wait(timeout=_KILL_WAIT_TIMEOUT)
+            except TimeoutExpired:
+                pass
             raise
         retcode = process.poll()
         if check and retcode:
@@ -954,6 +960,9 @@ _CAN_WAIT_NOWAIT = (not _mswindows and hasattr(os, 'waitid')
 # conversion (gh-154836).  Longer waits are performed in bounded slices
 # until the deadline, like asyncio's MAXIMUM_SELECT_TIMEOUT.
 _MAXIMUM_WAIT_TIMEOUT = 24 * 3600
+
+# Maximum time run() waits for a killed child while handling an exception.
+_KILL_WAIT_TIMEOUT = 5
 
 
 # These are primarily fail-safe knobs for negatives. A True value does not
