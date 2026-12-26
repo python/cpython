@@ -1498,9 +1498,14 @@ Socket Objects
    overruled by calling the function with explicit *family*, *type*, or *proto*
    arguments.  This only affects how Python represents e.g. the return value
    of :meth:`socket.getpeername` but not the actual OS resource.  Unlike
-   :func:`socket.fromfd`, *fileno* will return the same socket and not a
-   duplicate. This may help close a detached socket using
-   :meth:`~socket.socket.close`.
+   :func:`socket.fromfd`, *fileno* is not duplicated:
+   the new socket object wraps the same OS-level socket.
+   This may help close a detached socket using :meth:`~socket.socket.close`.
+   Closing either socket object, explicitly or when it is garbage-collected,
+   closes the file descriptor shared by both.
+   Use :meth:`~socket.socket.detach` on the original object,
+   or pass a duplicate made with :func:`os.dup`,
+   if they should have separate lifetimes.
 
    The newly created socket is :ref:`non-inheritable <fd_inheritance>`.
 
