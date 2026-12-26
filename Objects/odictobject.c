@@ -478,9 +478,8 @@ later:
 
 /*[clinic input]
 class OrderedDict "PyODictObject *" "&PyODict_Type"
-class odictiter "PyObject *" "&PyODictIter_Type"
 [clinic start generated code]*/
-/*[clinic end generated code: output=da39a3ee5e6b4b0d input=ae5599eeb14d29ae]*/
+/*[clinic end generated code: output=da39a3ee5e6b4b0d input=ca0641cf6143d4af]*/
 
 
 typedef struct _odictnode _ODictNode;
@@ -1736,12 +1735,26 @@ odictiter_traverse(PyObject *op, visitproc visit, void *arg)
     return 0;
 }
 
+/* Mark the iterator as exhausted. */
+static void
+odictiter_set_exhausted(odictiterobject *di)
+{
+    Py_CLEAR(di->di_current);
+#ifndef Py_GIL_DISABLED
+    // In the free-threaded build, di_odict is immutable and keeps the odict
+    // alive until the iterator is deallocated.  The caller holds the odict's
+    // lock, and other threads may read di_odict in order to acquire it.
+    Py_CLEAR(di->di_odict);
+#endif
+}
+
 /* In order to protect against modifications during iteration, we track
  * the current key instead of the current node. */
 static PyObject *
 odictiter_nextkey_lock_held(odictiterobject *di)
 {
     assert(di->di_odict != NULL);
+    _Py_CRITICAL_SECTION_ASSERT_OBJECT_LOCKED(di);
     _Py_CRITICAL_SECTION_ASSERT_OBJECT_LOCKED(di->di_odict);
     PyObject *key = NULL;
     _ODictNode *node;
@@ -1787,37 +1800,15 @@ odictiter_nextkey_lock_held(odictiterobject *di)
     return key;
 
 done:
-    Py_CLEAR(di->di_odict);
+    odictiter_set_exhausted(di);
     return key;
 }
 
-
 static PyObject *
-odictiter_nextkey(odictiterobject *di)
+odictiter_iternext_lock_held(odictiterobject *di)
 {
-    _Py_CRITICAL_SECTION_ASSERT_OBJECT_LOCKED(di);
-    if (di->di_odict == NULL) {
-        return NULL;
-    }
-    PyObject *res;
-    Py_BEGIN_CRITICAL_SECTION(di->di_odict);
-    res = odictiter_nextkey_lock_held(di);
-    Py_END_CRITICAL_SECTION();
-    return res;
-}
-
-/*[clinic input]
-@critical_section
-odictiter.__next__ as odictiter_iternext
-[clinic start generated code]*/
-
-static PyObject *
-odictiter_iternext_impl(PyObject *self)
-/*[clinic end generated code: output=71aef8eec9e1a133 input=bc8bec6c85481b93]*/
-{
-    odictiterobject *di = (odictiterobject*)self;
     PyObject *result, *value;
-    PyObject *key = odictiter_nextkey(di);  /* new reference */
+    PyObject *key = odictiter_nextkey_lock_held(di);  /* new reference */
 
     if (key == NULL)
         return NULL;
@@ -1865,9 +1856,24 @@ odictiter_iternext_impl(PyObject *self)
     return result;
 
 error:
-    Py_CLEAR(di->di_current);
-    Py_CLEAR(di->di_odict);
+    odictiter_set_exhausted(di);
     return NULL;
+}
+
+static PyObject *
+odictiter_iternext(PyObject *self)
+{
+    odictiterobject *di = (odictiterobject *)self;
+    if (di->di_odict == NULL) {
+        return NULL;
+    }
+    PyObject *res;
+    // Lock both objects for the whole step: with nested critical sections,
+    // blocking on the odict would release the iterator's lock.
+    Py_BEGIN_CRITICAL_SECTION2(di, di->di_odict);
+    res = odictiter_iternext_lock_held(di);
+    Py_END_CRITICAL_SECTION2();
+    return res;
 }
 
 
@@ -1875,20 +1881,29 @@ error:
 
 PyDoc_STRVAR(reduce_doc, "Return state information for pickling");
 
+static odictiterobject *odictiter_alloc(int kind);
+
 static PyObject *
 odictiter_reduce(PyObject *op, PyObject *Py_UNUSED(ignored))
 {
     odictiterobject *di = (odictiterobject*)op;
 
     /* copy the iterator state */
-    odictiterobject tmp = *di;
-    Py_XINCREF(tmp.di_odict);
-    Py_XINCREF(tmp.di_current);
+    odictiterobject *copy = odictiter_alloc(di->kind);
+    if (copy == NULL) {
+        return NULL;
+    }
+    Py_BEGIN_CRITICAL_SECTION(di);
+    copy->di_odict = (PyODictObject *)Py_XNewRef(di->di_odict);
+    copy->di_size = di->di_size;
+    copy->di_state = di->di_state;
+    copy->di_current = Py_XNewRef(di->di_current);
+    Py_END_CRITICAL_SECTION();
+    _PyObject_GC_TRACK(copy);
 
-    /* iterate the temporary into a list */
-    PyObject *list = PySequence_List((PyObject*)&tmp);
-    Py_XDECREF(tmp.di_odict);
-    Py_XDECREF(tmp.di_current);
+    /* iterate the copy into a list */
+    PyObject *list = PySequence_List((PyObject *)copy);
+    Py_DECREF(copy);
     if (list == NULL) {
         return NULL;
     }
@@ -1933,12 +1948,12 @@ PyTypeObject PyODictIter_Type = {
     0,
 };
 
-static PyObject *
-odictiter_new(PyODictObject *od, int kind)
+/* Allocate an iterator.  The caller must set the di_odict, di_size, di_state
+ * and di_current fields and then track the object. */
+static odictiterobject *
+odictiter_alloc(int kind)
 {
     odictiterobject *di;
-    _ODictNode *node;
-    int reversed = kind & _odict_ITER_REVERSED;
     PyObject *result = NULL;
 
     if ((kind & _odict_ITER_ITEMS) == _odict_ITER_ITEMS) {
@@ -1955,6 +1970,20 @@ odictiter_new(PyODictObject *od, int kind)
 
     di->di_result = result;
     di->kind = kind;
+    return di;
+}
+
+static PyObject *
+odictiter_new(PyODictObject *od, int kind)
+{
+    _ODictNode *node;
+    int reversed = kind & _odict_ITER_REVERSED;
+
+    odictiterobject *di = odictiter_alloc(kind);
+    if (di == NULL) {
+        return NULL;
+    }
+
     Py_BEGIN_CRITICAL_SECTION(od);
     node = reversed ? _odict_LAST(od) : _odict_FIRST(od);
     di->di_current = node ? Py_NewRef(_odictnode_KEY(node)) : NULL;
