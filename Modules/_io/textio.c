@@ -2405,10 +2405,17 @@ _textiowrapper_readline(textio *self, Py_ssize_t limit)
             offset_to_buffer = 0;
         }
         else {
-            assert(self->decoded_chars_used == 0);
-            line = PyUnicode_Concat(remaining, self->decoded_chars);
+            /* Another thread can have read this chunk, and used a part of it,
+               while the previous chunk was released. */
+            Py_ssize_t used = self->decoded_chars_used;
+            PyObject *unused = PyUnicode_Substring(self->decoded_chars, used,
+                                                   PY_SSIZE_T_MAX);
+            if (unused == NULL)
+                goto error;
+            line = PyUnicode_Concat(remaining, unused);
+            Py_DECREF(unused);
             start = 0;
-            offset_to_buffer = PyUnicode_GET_LENGTH(remaining);
+            offset_to_buffer = PyUnicode_GET_LENGTH(remaining) - used;
             Py_CLEAR(remaining);
             if (line == NULL)
                 goto error;

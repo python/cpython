@@ -80,7 +80,7 @@ class TestTextIOWrapper(unittest.TestCase):
     # Here the release blocks in __del__, which does not depend on timing.
 
     @contextlib.contextmanager
-    def open_text(self, data, chunk_size=8, unit=1):
+    def open_text(self, data, chunk_size=8, unit=1, newline="\n"):
         """Return (TextIOWrapper, state).
 
         The decoder returns str objects that call state["on_release"], once,
@@ -91,7 +91,7 @@ class TestTextIOWrapper(unittest.TestCase):
         raw = io.BufferedReader(io.BytesIO(data))
         _local.state, _local.unit = state, unit
         try:
-            tw = io.TextIOWrapper(raw, encoding=CODEC_NAME, newline="\n")
+            tw = io.TextIOWrapper(raw, encoding=CODEC_NAME, newline=newline)
         finally:
             del _local.state, _local.unit
         tw._CHUNK_SIZE = chunk_size
@@ -152,6 +152,23 @@ class TestTextIOWrapper(unittest.TestCase):
             self.assertEqual(tw.read(1), "z")
             self.assertEqual(other, ["xy\n"])
             self.assertEqual(tw.read(), "")
+
+    def test_readline_split_newline(self):
+        # A chunk ends with "\r", which readline() keeps because "\n" can
+        # follow.  Another thread reads from the next chunk while the first one
+        # is released, and readline() must only use the rest of that chunk.
+        for size, first, rest in [
+            (1, "\n", "abc\rxyz"),       # a part of the chunk
+            (4, "\nxyz", "abc\r"),       # the whole chunk
+        ]:
+            with (self.subTest(size=size),
+                  self.open_text(b"abc\r\nxyz", chunk_size=4,
+                                 newline="\r\n") as (tw, state)):
+                other = []
+                state["on_release"] = lambda: self.call_in_thread(other, tw.read, size)
+                self.assertEqual(tw.readline(), rest)
+                self.assertEqual(other, [first])
+                self.assertEqual(tw.readline(), "")
 
     def test_seek_release_of_decoded_chars(self):
         # seek() installs the decoded string of the chunk it replays and
