@@ -1,0 +1,4 @@
+Fix :func:`copy.deepcopy` producing duplicate copies of objects that take
+part in a reference cycle through their constructor arguments or instance
+state, such as a self-referential named tuple or a bound method stored on
+its own instance.

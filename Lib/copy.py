@@ -220,7 +220,13 @@ def _deepcopy_frozendict(x, memo, deepcopy=deepcopy):
 d[frozendict] = _deepcopy_frozendict
 
 def _deepcopy_method(x, memo): # Copy instance methods
-    return type(x)(x.__func__, deepcopy(x.__self__, memo))
+    obj = deepcopy(x.__self__, memo)
+    # Deep-copying __self__ may already have copied x itself, when the
+    # instance keeps a reference back to this bound method.  Reuse that
+    # copy so that cyclic identity is preserved instead of duplicated.
+    if id(x) in memo:
+        return memo[id(x)]
+    return type(x)(x.__func__, obj)
 d[types.MethodType] = _deepcopy_method
 
 def _deepcopy_proxy(x, memo, deepcopy=deepcopy):
@@ -251,6 +257,12 @@ def _reconstruct(x, memo, func, args,
     deep = memo is not None
     if deep and args:
         args = [deepcopy(arg, memo) for arg in args]
+        # Deep-copying the arguments may already have copied x itself, when
+        # x takes part in a reference cycle through its constructor arguments
+        # (e.g. a self-referential named tuple).  Reuse that copy rather than
+        # building a duplicate, which would break cyclic identity.
+        if id(x) in memo:
+            return memo[id(x)]
     y = func(*args)
     if deep:
         memo[id(x)] = y
