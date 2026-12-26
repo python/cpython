@@ -1,0 +1,2 @@
+The :mod:`multiprocessing` manager server no longer sends a second reply to
+a shutdown request.
