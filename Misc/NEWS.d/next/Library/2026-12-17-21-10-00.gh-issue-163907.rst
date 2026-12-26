@@ -1,6 +1,0 @@
-Fix :mod:`http.client` silently discarding a malformed header line
-and all header fields after it, which could hide framing fields
-such as ``Content-Length`` and ``Transfer-Encoding``.  Such lines now
-raise the new :exc:`http.client.MalformedHeaderLine` exception, and
-:mod:`http.server` answers them with ``400 Bad Request``.
-Patch by stars.
