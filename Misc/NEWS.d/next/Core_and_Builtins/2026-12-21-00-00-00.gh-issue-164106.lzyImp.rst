@@ -1,0 +1,5 @@
+Fix lazy submodule resolution silently swallowing a :exc:`KeyboardInterrupt` or
+:exc:`SystemExit` raised inside a module ``__spec__`` probe: the prefix scan in
+``lazy_import_resolve_impl()`` could stop with the exception still pending, and
+the next probe lookup then replaced and cleared it. The exception now
+propagates; previously debug builds aborted on an exception-pending assertion.
