@@ -330,6 +330,29 @@ class HeaderTests(TestCase):
         self.assertEqual(resp.getheader('First'), 'val')
         self.assertEqual(resp.getheader('Second'), 'val')
 
+    def test_malformed_header_line_rejected(self):
+        # A header line that is not a valid field line (whitespace before
+        # the colon, or no colon at all) must not silently truncate the
+        # rest of the header section: framing fields after it, such as
+        # Content-Length or Transfer-Encoding, would be overlooked while
+        # another parser might honour them.
+        for body in (
+            "HTTP/1.1 200 OK\r\n"
+            "Transfer-Encoding : chunked\r\n"
+            "Content-Length: 4\r\n\r\nWiki",
+            "HTTP/1.1 200 OK\r\n"
+            "Content-Length: 4\r\n"
+            "BadHeaderLine\r\n"
+            "Transfer-Encoding: chunked\r\n\r\nWiki",
+            "HTTP/1.1 200 OK\r\n"
+            "Bad Name: val\r\n"
+            "Content-Length: 4\r\n\r\nWiki",
+        ):
+            with self.subTest(body=body):
+                resp = client.HTTPResponse(FakeSocket(body))
+                with self.assertRaises(client.MalformedHeaderLine):
+                    resp.begin()
+
     def test_parse_all_octets(self):
         # Ensure no valid header field octet breaks the parser
         body = (

@@ -219,6 +219,15 @@ The following exceptions are raised as appropriate:
    is received in the HTTP protocol from the server.
 
 
+.. exception:: MalformedHeaderLine
+
+   A subclass of :exc:`HTTPException`.  Raised if a header line that is
+   not a valid field line is received, for example one with whitespace
+   before the colon or with no colon at all.
+
+   .. versionadded:: 3.16
+
+
 .. exception:: RemoteDisconnected
 
    A subclass of :exc:`ConnectionResetError` and :exc:`BadStatusLine`.  Raised
@@ -491,7 +500,7 @@ HTTPConnection Objects
    attacks. By default, the maximum number of allowed headers is set to 100.
    The same limit applies to the trailer section of a chunked response.
 
-   .. versionadded:: 3.15
+   .. versionadded:: 3.16
 
 
 As an alternative to using the :meth:`~HTTPConnection.request` method described above, you can
