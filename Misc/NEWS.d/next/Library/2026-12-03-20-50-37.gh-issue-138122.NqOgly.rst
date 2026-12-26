@@ -1,0 +1,2 @@
+Fix empty CPU profiles in :mod:`profiling.sampling` when running 32-bit
+Python on Windows Server 2022.

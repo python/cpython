@@ -688,6 +688,10 @@ _remote_debugging_RemoteUnwinder_get_stack_trace_impl(RemoteUnwinderObject *self
         return NULL;
     }
 
+#ifdef MS_WINDOWS
+    self->win_process_info = NULL;
+#endif
+
     // Iterate over all interpreters
     uintptr_t current_interpreter = self->interpreter_addr;
     while (current_interpreter != 0) {
@@ -1315,6 +1319,9 @@ RemoteUnwinder_dealloc(PyObject *op)
     RemoteUnwinderObject *self = RemoteUnwinder_CAST(op);
     PyTypeObject *tp = Py_TYPE(self);
 
+#ifdef MS_WINDOWS
+    PyMem_Free(self->win_process_buffer);
+#endif
 #ifdef Py_REMOTE_DEBUG_SUPPORTS_BLOCKING
     if (self->threads_stopped) {
         _Py_RemoteDebug_ResumeAllThreads(self, &self->threads_state);
