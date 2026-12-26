@@ -86,6 +86,17 @@ def nameprep(label, *, limit=None):  # type: (str) -> str
 
     return label
 
+def _check_label_separator(label):  # type: (str) -> None
+    # The NFKC step of nameprep can map a character onto one of the label
+    # separators of RFC 3490 section 3.1, for example U+2024 ONE DOT LEADER
+    # or U+FE52 SMALL FULL STOP onto U+002E.  The name was split on those
+    # separators before the label reached us, so a separator here would add
+    # a label the caller never wrote.
+    match = dots.search(label)
+    if match is not None:
+        raise UnicodeEncodeError("idna", label, match.start(), match.end(),
+                                 "label separator in nameprep output")
+
 def ToASCII(label):  # type: (str) -> bytes
     try:
         # Step 1: try ASCII
@@ -104,6 +115,7 @@ def ToASCII(label):  # type: (str) -> bytes
 
     # Step 2: nameprep
     label = nameprep(label, limit=63)
+    _check_label_separator(label)
 
     # Step 3: UseSTD3ASCIIRules is false
     # Step 4: try ASCII
@@ -151,6 +163,7 @@ def ToUnicode(label):
         assert isinstance(label, str)
         # Step 2: Perform nameprep
         label = nameprep(label, limit=63)
+        _check_label_separator(label)
         # It doesn't say this, but apparently, it should be ASCII now
         try:
             label = label.encode("ascii")
