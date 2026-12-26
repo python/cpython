@@ -597,6 +597,7 @@ class TestPrintSampledStats(unittest.TestCase):
             result = output.getvalue()
 
         # Check summary sections are present
+        self.assertIn("Legend:", result)
         self.assertIn("Summary of Interesting Functions:", result)
         self.assertIn(
             "Functions with Highest Direct/Cumulative Ratio (Hot Spots):",
@@ -624,6 +625,8 @@ class TestPrintSampledStats(unittest.TestCase):
             result = output.getvalue()
 
         # Summary should not be present
+        self.assertIn("func1", result)
+        self.assertNotIn("Legend:", result)
         self.assertNotIn("Summary of Interesting Functions:", result)
 
     def test_print_sampled_stats_empty_stats(self):
