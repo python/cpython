@@ -829,7 +829,13 @@ class BaseProxy(object):
             conn = self._tls.connection
 
         conn.send((self._id, methodname, args, kwds))
-        kind, result = conn.recv()
+        # Proxies for the same manager received in the result are
+        # rebuilt with our authkey (see RebuildProxy).
+        _rebuild_state.owner = (self._token.address, self._authkey)
+        try:
+            kind, result = conn.recv()
+        finally:
+            _rebuild_state.owner = None
 
         if kind == '#RETURN':
             return result
@@ -941,10 +947,15 @@ class BaseProxy(object):
 # Function used for unpickling
 #
 
+_rebuild_state = threading.local()
+
 def RebuildProxy(func, token, serializer, kwds):
     '''
     Function used for unpickling proxy objects.
     '''
+    owner = getattr(_rebuild_state, 'owner', None)
+    if owner is not None and owner[0] == token.address:
+        kwds.setdefault('authkey', owner[1])
     server = getattr(process.current_process(), '_manager_server', None)
     if server and server.address == token.address:
         util.debug('Rebuild a proxy owned by manager, token=%r', token)
