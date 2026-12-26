@@ -149,6 +149,12 @@ def wait_for_handle(handle, timeout):
         timeout = None
     return wait([handle], timeout)
 
+def connection_families(connection):
+    families = connection.families
+    if not socket_helper.IPV6_ENABLED:
+        families = [family for family in families if family != 'AF_INET6']
+    return families
+
 try:
     MAXFD = os.sysconf("SC_OPEN_MAX")
 except:
@@ -4394,7 +4400,7 @@ class _TestListener(BaseTestCase):
     ALLOWED_TYPES = ('processes',)
 
     def test_multiple_bind(self):
-        for family in self.connection.families:
+        for family in connection_families(self.connection):
             l = self.connection.Listener(family=family)
             self.addCleanup(l.close)
             self.assertRaises(OSError, self.connection.Listener,
@@ -4459,7 +4465,7 @@ class _TestListenerClient(BaseTestCase):
 
     @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
     def test_listener_client(self):
-        for family in self.connection.families:
+        for family in connection_families(self.connection):
             l = self.connection.Listener(family=family)
             p = self.Process(target=self._test, args=(l.address,))
             p.daemon = True
@@ -4486,7 +4492,7 @@ class _TestListenerClient(BaseTestCase):
         l.close()
 
     def test_issue16955(self):
-        for fam in self.connection.families:
+        for fam in connection_families(self.connection):
             l = self.connection.Listener(family=fam)
             c = self.connection.Client(l.address)
             a = l.accept()
@@ -4628,7 +4634,7 @@ class _TestPicklingConnections(BaseTestCase):
 
     @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
     def test_pickling(self):
-        families = self.connection.families
+        families = connection_families(self.connection)
 
         lconn, lconn0 = self.Pipe()
         lp = self.Process(target=self._listener, args=(lconn0, families))
@@ -6234,6 +6240,19 @@ class TestInvalidFamily(unittest.TestCase):
     def test_invalid_family_win32(self):
         with self.assertRaises(ValueError):
             multiprocessing.connection.Listener('/var/test.pipe')
+
+    @unittest.skipUnless(socket_helper.IPV6_ENABLED, "requires IPv6")
+    def test_ipv6(self):
+        # gh-90966: Client() supports IPv6 addresses.
+        for family in 'AF_INET6', None:
+            with self.subTest(family=family):
+                with multiprocessing.connection.Listener(
+                        ('::1', 0), family=family) as l:
+                    with multiprocessing.connection.Client(
+                            l.address, family=family) as c:
+                        with l.accept() as s:
+                            s.send('hello')
+                        self.assertEqual(c.recv(), 'hello')
 
 #
 # Issue 12098: check sys.flags of child matches that for parent
