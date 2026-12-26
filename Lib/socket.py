@@ -631,15 +631,15 @@ def _try_fallback_socketpair_bidirectional_handshake(csock, ssock):
     # when csock and ssock still communicate end-to-end. Fall back
     # to a bidirectional random token handshake (gh-129676).
     def check_token(sock, token):
-        buf = bytearray(len(token))
+        received = bytearray(len(token))
         total = 0
-        with memoryview(buf) as view:
+        with memoryview(received) as view:
             while total < len(token):
                 n = sock.recv_into(view[total:])
                 if not n:
                     return False
                 total += n
-        return token == buf
+        return received == token
 
     def check_socket(send_sock, recv_sock):
         send_sock.settimeout(_FALLBACK_BIDI_TIMEOUT)
