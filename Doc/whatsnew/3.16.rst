@@ -844,6 +844,11 @@ socket
   instead of the function being unavailable.
   (Contributed by Md Arif in :gh:`152936`.)
 
+* The ``RDS_*`` constants are now defined on Linux and Solaris.
+  :const:`~socket.AF_RDS`, :const:`~socket.PF_RDS` and
+  :const:`~socket.SOL_RDS` are now also defined on Solaris.
+  (Contributed by Serhiy Storchaka in :gh:`127069`.)
+
 
 sqlite3
 -------

@@ -2152,6 +2152,9 @@
    */
 #undef _Py_HAVE_LIBGCC_EH_FRAME_REGISTRATION
 
+/* Define to 1 if you have the <linux/rds.h> header file. */
+#undef _Py_HAVE_LINUX_RDS_H
+
 /* Define if you have the 'pidfd_getfd' function. */
 #undef _Py_HAVE_PIDFD_GETFD
 
@@ -2175,6 +2178,9 @@
 
 /* Define if you have the 'strerror_r' function. */
 #undef _Py_HAVE_STRERROR_R
+
+/* Define to 1 if you have the <sys/rds.h> header file. */
+#undef _Py_HAVE_SYS_RDS_H
 
 /* Define if you have the 'tanpi' function. */
 #undef _Py_HAVE_TANPI

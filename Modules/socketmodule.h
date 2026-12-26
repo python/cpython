@@ -148,6 +148,12 @@ typedef int socklen_t;
 # include <linux/tipc.h>
 #endif
 
+#ifdef _Py_HAVE_LINUX_RDS_H
+# include <linux/rds.h>
+#elif defined(_Py_HAVE_SYS_RDS_H)
+# include <sys/rds.h>
+#endif
+
 #ifdef HAVE_LINUX_CAN_H
 # include <linux/can.h>
 #elif defined(HAVE_NETCAN_CAN_H)
