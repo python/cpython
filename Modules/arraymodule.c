@@ -390,10 +390,10 @@ i_getitem(arrayobject *ap, Py_ssize_t i)
 static int
 i_setitem(arrayobject *ap, Py_ssize_t i, PyObject *v)
 {
-    int x;
-    /* 'i' == signed int, maps to PyArg_Parse's 'i' formatter */
-    if (!PyArg_Parse(v, "i;array item must be integer", &x))
+    int x = PyLong_AsInt(v);
+    if (x == -1 && PyErr_Occurred()) {
         return -1;
+    }
 
     CHECK_ARRAY_BOUNDS(ap, i);
 
@@ -461,9 +461,10 @@ l_getitem(arrayobject *ap, Py_ssize_t i)
 static int
 l_setitem(arrayobject *ap, Py_ssize_t i, PyObject *v)
 {
-    long x;
-    if (!PyArg_Parse(v, "l;array item must be integer", &x))
+    long x = PyLong_AsLong(v);
+    if (x == -1 && PyErr_Occurred()) {
         return -1;
+    }
 
     CHECK_ARRAY_BOUNDS(ap, i);
 
@@ -522,9 +523,10 @@ q_getitem(arrayobject *ap, Py_ssize_t i)
 static int
 q_setitem(arrayobject *ap, Py_ssize_t i, PyObject *v)
 {
-    long long x;
-    if (!PyArg_Parse(v, "L;array item must be integer", &x))
+    long long x = PyLong_AsLongLong(v);
+    if (x == -1 && PyErr_Occurred()) {
         return -1;
+    }
 
     CHECK_ARRAY_BOUNDS(ap, i);
 
@@ -587,8 +589,8 @@ e_getitem(arrayobject *ap, Py_ssize_t i)
 static int
 e_setitem(arrayobject *ap, Py_ssize_t i, PyObject *v)
 {
-    double x;
-    if (!PyArg_Parse(v, "d;array item must be float", &x)) {
+    double x = PyFloat_AsDouble(v);
+    if (x == -1.0 && PyErr_Occurred()) {
         return -1;
     }
 
@@ -613,9 +615,10 @@ f_getitem(arrayobject *ap, Py_ssize_t i)
 static int
 f_setitem(arrayobject *ap, Py_ssize_t i, PyObject *v)
 {
-    double x;
-    if (!PyArg_Parse(v, "d;array item must be float", &x))
+    double x = PyFloat_AsDouble(v);
+    if (x == -1.0 && PyErr_Occurred()) {
         return -1;
+    }
 
     CHECK_ARRAY_BOUNDS(ap, i);
 
@@ -635,9 +638,10 @@ d_getitem(arrayobject *ap, Py_ssize_t i)
 static int
 d_setitem(arrayobject *ap, Py_ssize_t i, PyObject *v)
 {
-    double x;
-    if (!PyArg_Parse(v, "d;array item must be float", &x))
+    double x = PyFloat_AsDouble(v);
+    if (x == -1.0 && PyErr_Occurred()) {
         return -1;
+    }
 
     CHECK_ARRAY_BOUNDS(ap, i);
 
@@ -659,9 +663,8 @@ cf_getitem(arrayobject *ap, Py_ssize_t i)
 static int
 cf_setitem(arrayobject *ap, Py_ssize_t i, PyObject *v)
 {
-    Py_complex x;
-
-    if (!PyArg_Parse(v, "D;array item must be complex", &x)) {
+    Py_complex x = PyComplex_AsCComplex(v);
+    if (x.real == -1.0 && PyErr_Occurred()) {
         return -1;
     }
 
@@ -695,10 +698,9 @@ cd_getitem(arrayobject *ap, Py_ssize_t i)
 static int
 cd_setitem(arrayobject *ap, Py_ssize_t i, PyObject *v)
 {
-    Py_complex x;
+    Py_complex x = PyComplex_AsCComplex(v);
     double f[2];
-
-    if (!PyArg_Parse(v, "D;array item must be complex", &x)) {
+    if (x.real == -1.0 && PyErr_Occurred()) {
         return -1;
     }
 

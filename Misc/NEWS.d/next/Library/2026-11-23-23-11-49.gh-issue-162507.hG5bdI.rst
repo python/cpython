@@ -1,0 +1,3 @@
+Speed up writes to floating-point and complex :class:`array.array` objects,
+and to those with the ``'i'``, ``'l'`` and ``'q'`` type codes.
+Patch by Maurycy Pawłowski-Wieroński.
