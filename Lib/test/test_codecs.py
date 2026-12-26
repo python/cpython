@@ -9,12 +9,14 @@ import os
 import sys
 import unittest
 import encodings
+import textwrap
 from unittest import mock
 import warnings
 
 from test import support
 from test.support import import_helper, os_helper
 from test.support import warnings_helper
+from test.support.script_helper import assert_python_ok
 
 try:
     import _testlimitedcapi
@@ -4445,6 +4447,33 @@ class CodecCacheTest(unittest.TestCase):
                 pass
 
         self.assertLessEqual(len(encodings._cache), encodings._MAXCACHE)
+
+
+class ShutdownTest(unittest.TestCase):
+    def test_codec_calls_during_shutdown(self):
+        calls = (
+            r'b"\xff".decode',
+            'codecs.register, len',
+            'codecs.register_error, "x", len',
+            '_codecs._unregister_error, "x"',
+        )
+        template = textwrap.dedent("""
+            import codecs, _codecs
+
+            class A:
+                def __init__(self, func, *args):
+                    self.me = self
+                    self.func = func
+                    self.args = args
+
+                def __del__(self):
+                    self.func(*self.args)
+
+            codecs.register(lambda name, a=A({call}): None)
+        """)
+        for call in calls:
+            with self.subTest(call=call):
+                assert_python_ok("-c", template.format(call=call))
 
 
 if __name__ == "__main__":

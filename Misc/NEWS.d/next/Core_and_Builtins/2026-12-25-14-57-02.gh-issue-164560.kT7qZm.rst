@@ -1,0 +1,3 @@
+Fix crashes when the codec registry is used during interpreter shutdown.
+Registering or looking up codecs and error handlers now raises
+:exc:`SystemError` if the registry is no longer initialized.
