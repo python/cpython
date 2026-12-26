@@ -1,0 +1,1 @@
+Add :func:`!cpu_count` and :exc:`!TimeoutError` to :mod:`!multiprocessing.dummy`.
