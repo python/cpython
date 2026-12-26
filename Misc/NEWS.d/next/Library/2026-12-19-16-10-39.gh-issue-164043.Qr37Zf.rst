@@ -1,0 +1,2 @@
+Preserve the sign and payload of quiet NaNs on RISC-V when reading or
+writing :class:`ctypes.c_float` and :class:`ctypes.c_float_complex`.

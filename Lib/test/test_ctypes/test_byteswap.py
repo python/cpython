@@ -11,6 +11,7 @@ from ctypes import (Structure, Union, LittleEndianUnion, BigEndianUnion,
                     c_short, c_ushort, c_int, c_uint,
                     c_long, c_ulong, c_longlong, c_ulonglong,
                     c_uint32, c_float, c_double)
+from test.support import import_helper
 from ._support import StructCheckMixin
 
 
@@ -148,6 +149,28 @@ class Test(unittest.TestCase, StructCheckMixin):
         s = c_float.__ctype_be__(math.pi)
         self.assertAlmostEqual(s.value, math.pi, places=6)
         self.assertEqual(bin(struct.pack(">f", math.pi)), bin(s))
+
+    def test_endian_float_nan(self):
+        # gh-164043: Preserve the sign and payload of quiet NaNs.
+        _testcapi = import_helper.import_module('_testcapi')
+        quiet_bit = 0 if _testcapi.nan_msb_is_signaling else 1 << 22
+        real = 0xff812345 | quiet_bit
+        imag = 0x7f80007b | quiet_bit
+        cases = [(c_float, (real,))]
+        if hasattr(ctypes, 'c_float_complex'):
+            cases.append((ctypes.c_float_complex, (real, imag)))
+
+        for ctype, words in cases:
+            for order, t in [('<', ctype.__ctype_le__),
+                             ('>', ctype.__ctype_be__)]:
+                data = struct.pack(order + 'I' * len(words), *words)
+                fmt = order + ctype._type_
+                with self.subTest(read=fmt):
+                    value = t.from_buffer_copy(data).value
+                    self.assertEqual(struct.pack(fmt, value), data)
+                with self.subTest(write=fmt):
+                    value, = struct.unpack(fmt, data)
+                    self.assertEqual(bytes(t(value)), data)
 
     def test_endian_double(self):
         if sys.byteorder == "little":
