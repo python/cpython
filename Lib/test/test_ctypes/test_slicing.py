@@ -2,6 +2,7 @@ import sys
 import unittest
 from ctypes import (CDLL, POINTER, cast, sizeof,
                     c_byte, c_short, c_int, c_long, c_char, c_wchar, c_char_p)
+from test import support
 from test.support import import_helper
 _ctypes_test = import_helper.import_module("_ctypes_test")
 
@@ -129,29 +130,27 @@ class SlicesTestCase(unittest.TestCase):
         self.assertEqual(res[:len(s):], list(range(ord("a"), ord("z")+1)))
         dll.my_free(res)
 
-    def test_pointer_empty_slice(self):
-        for typ in c_char, c_wchar, c_int:
-            p = cast((typ * 8)(), POINTER(typ))
-            empty = p[0:0]
-            self.assertEqual(len(empty), 0)
-            for step in 1, 2, 3, -1, -2, -3:
-                with self.subTest(typ=typ, step=step):
-                    self.assertEqual(p[0:0:step], empty)
-                    self.assertEqual(p[4:4:step], empty)
+    @support.subTests('typ', (c_char, c_wchar, c_int))
+    @support.subTests('step', (1, 2, 3, -1, -2, -3))
+    def test_char_ptr_empty_slice(self, typ, step):
+        p = cast((typ * 8)(), POINTER(typ))
+        empty = p[0:0]
+        self.assertEqual(len(empty), 0)
+        self.assertEqual(p[0:0:step], empty)
+        self.assertEqual(p[4:4:step], empty)
 
-    def test_pointer_slice_too_large(self):
-        for typ in c_char, c_wchar, c_int:
-            p = cast((typ * 8)(), POINTER(typ))
-            for s in (
-                slice(-2, sys.maxsize),
-                slice(-2, sys.maxsize, sys.maxsize),
-                slice(-sys.maxsize, sys.maxsize, sys.maxsize),
-                slice(sys.maxsize, -2, -1),
-                slice(sys.maxsize, -sys.maxsize, -sys.maxsize),
-            ):
-                with self.subTest(typ=typ, slice=s):
-                    with self.assertRaisesRegex(ValueError, 'too large'):
-                        p[s]
+    @support.subTests('typ', (c_char, c_wchar, c_int))
+    @support.subTests('s', (
+        slice(-2, sys.maxsize),
+        slice(-2, sys.maxsize, sys.maxsize),
+        slice(-sys.maxsize, sys.maxsize, sys.maxsize),
+        slice(sys.maxsize, -2, -1),
+        slice(sys.maxsize, -sys.maxsize, -sys.maxsize),
+    ))
+    def test_char_ptr_invalid_slice(self, typ, s):
+        p = cast((typ * 8)(), POINTER(typ))
+        with self.assertRaisesRegex(ValueError, 'too large'):
+            p[s]
 
     def test_char_ptr_with_free(self):
         dll = CDLL(_ctypes_test.__file__)
