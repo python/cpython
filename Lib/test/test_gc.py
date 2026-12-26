@@ -107,6 +107,24 @@ class GCTests(unittest.TestCase):
         del l
         self.assertEqual(gc.collect(), 2)
 
+    @requires_gil_enabled("tests the generation-list collector")
+    def test_unreachable_tuple_leaf_is_collected(self):
+        """Untracking a survivor must not hide the cycle that follows it."""
+        gc.collect()
+
+        # Iterator construction keeps both tuples tracked until collection.
+        # The cycle must immediately follow the survivor in the GC list.
+        survivor = tuple(iter((None,)))
+        cycle = []
+        leaf = tuple(iter((None,)))
+        cycle.extend((cycle, leaf))
+        self.assertTrue(gc.is_tracked(survivor))
+        self.assertTrue(gc.is_tracked(leaf))
+
+        del cycle, leaf
+        self.assertEqual(gc.collect(), 2)
+        self.assertFalse(gc.is_tracked(survivor))
+
     def test_class(self):
         class A:
             pass
@@ -1287,6 +1305,21 @@ class GCTests(unittest.TestCase):
         l = []
         self.assertEqual(count + 1, _testinternalcapi.get_tracked_heap_size())
         del l
+        self.assertEqual(count, _testinternalcapi.get_tracked_heap_size())
+
+    @requires_gil_enabled('need generational GC')
+    @unittest.skipIf(_testinternalcapi is None, "requires _testinternalcapi")
+    def test_heap_size_after_tuple_untracking(self):
+        """GC heap accounting reflects tuples untracked during collection."""
+        gc.collect()
+        count = _testinternalcapi.get_tracked_heap_size()
+        # Iterator-based construction initially tracks even atomic-only tuples.
+        value = tuple(iter((object(),)))
+        self.assertTrue(gc.is_tracked(value))
+        self.assertEqual(count + 1, _testinternalcapi.get_tracked_heap_size())
+
+        gc.collect()
+        self.assertFalse(gc.is_tracked(value))
         self.assertEqual(count, _testinternalcapi.get_tracked_heap_size())
 
 
