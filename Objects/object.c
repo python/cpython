@@ -1381,6 +1381,14 @@ _PyObject_GetAttrStackRef(PyObject *v, PyObject *name)
         return result;
     }
 
+    if (tp->tp_getattro == PyObject_GenericGetAttr) {
+        _PyStackRef result = _PyObject_GenericGetAttrWithDictStackRef(v, name, NULL, 0);
+        if (PyStackRef_IsNull(result)) {
+            _PyObject_SetAttributeErrorContext(v, name);
+        }
+        return result;
+    }
+
     /* Fall back to regular PyObject_GetAttr and convert to stackref */
     PyObject *result = NULL;
     if (tp->tp_getattro != NULL) {
@@ -1901,9 +1909,9 @@ _PyObject_GetMethodStackRef(PyThreadState *ts, _PyStackRef *self,
 
 /* Generic GetAttr functions - put these in your tp_[gs]etattro slot. */
 
-PyObject *
-_PyObject_GenericGetAttrWithDict(PyObject *obj, PyObject *name,
-                                 PyObject *dict, int suppress)
+_PyStackRef
+_PyObject_GenericGetAttrWithDictStackRef(PyObject *obj, PyObject *name,
+                                         PyObject *dict, int suppress)
 {
     /* Make sure the logic of _PyObject_GetMethod is in sync with
        this method.
@@ -1920,12 +1928,12 @@ _PyObject_GenericGetAttrWithDict(PyObject *obj, PyObject *name,
         PyErr_Format(PyExc_TypeError,
                      "attribute name must be string, not '%.200s'",
                      Py_TYPE(name)->tp_name);
-        return NULL;
+        return PyStackRef_NULL;
     }
 
     if (!_PyType_IsReady(tp)) {
         if (PyType_Ready(tp) < 0)
-            return NULL;
+            return PyStackRef_NULL;
     }
 
     Py_INCREF(name);
@@ -2019,9 +2027,8 @@ _PyObject_GenericGetAttrWithDict(PyObject *obj, PyObject *name,
     }
 
     if (descr != NULL) {
-        res = PyStackRef_AsPyObjectSteal(cref.ref);
-        cref.ref = PyStackRef_NULL;
-        goto done;
+        Py_DECREF(name);
+        return _PyThreadState_PopCStackRefSteal(tstate, &cref);
     }
 
     if (!suppress) {
@@ -2034,7 +2041,21 @@ _PyObject_GenericGetAttrWithDict(PyObject *obj, PyObject *name,
   done:
     _PyThreadState_PopCStackRef(tstate, &cref);
     Py_DECREF(name);
-    return res;
+    if (res == NULL) {
+        return PyStackRef_NULL;
+    }
+    return PyStackRef_FromPyObjectSteal(res);
+}
+
+PyObject *
+_PyObject_GenericGetAttrWithDict(PyObject *obj, PyObject *name,
+                                 PyObject *dict, int suppress)
+{
+    _PyStackRef ref = _PyObject_GenericGetAttrWithDictStackRef(obj, name, dict, suppress);
+    if (PyStackRef_IsNull(ref)) {
+        return NULL;
+    }
+    return PyStackRef_AsPyObjectSteal(ref);
 }
 
 PyObject *
