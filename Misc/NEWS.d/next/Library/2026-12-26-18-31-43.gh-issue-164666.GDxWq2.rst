@@ -1,0 +1,3 @@
+Speed up :meth:`array.array.extend` when extending an ``array('B')`` with
+:class:`bytes` or :class:`bytearray`, or an ``array('w')`` with :class:`str`.
+Patch by Maurycy Pawłowski-Wieroński.
