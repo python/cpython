@@ -1737,6 +1737,32 @@ class WriteTestBase(TarTest):
     # Put all write tests in here that are supposed to be tested
     # in all possible mode combinations.
 
+    def test_add_directory_with_archive_name(self):
+        # gh-89680: With fileobj, the archive name can match a directory.
+        buf = io.BytesIO()
+        with os_helper.temp_dir() as dirname:
+            pathlib.Path(dirname, "file").write_bytes(b"data")
+            with tarfile.open(dirname, self.mode, fileobj=buf) as tar:
+                tar.add(dirname, arcname="dir")
+
+        buf.seek(0)
+        with tarfile.open(fileobj=buf) as tar:
+            self.assertEqual(tar.getnames(), ["dir", "dir/file"])
+            with tar.extractfile("dir/file") as fobj:
+                self.assertEqual(fobj.read(), b"data")
+
+    def test_add_directory_containing_fileobj(self):
+        with os_helper.temp_dir() as dirname:
+            pathlib.Path(dirname, "keep").touch()
+            path = pathlib.Path(dirname, "archive.tar")
+            with (
+                path.open("wb") as fobj,
+                tarfile.open(dirname, self.mode, fileobj=fobj) as tar,
+            ):
+                tar.add(dirname, arcname="dir")
+            with tarfile.open(path) as tar:
+                self.assertEqual(tar.getnames(), ["dir", "dir/keep"])
+
     def test_fileobj_no_close(self):
         fobj = io.BytesIO()
         with tarfile.open(fileobj=fobj, mode=self.mode) as tar:
