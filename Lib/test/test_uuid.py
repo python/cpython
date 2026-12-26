@@ -525,6 +525,128 @@ class BaseTestUUID:
                     with self.subTest(protocol=proto):
                         check(pickle.loads(pickle.dumps(u, proto)), u)
 
+    def test_pickle_roundtrip_default_is_safe(self):
+        def check(actual, expected):
+            self.assertEqual(actual, expected)
+            self.assertEqual(actual.is_safe, expected.is_safe)
+
+        with support.swap_item(sys.modules, 'uuid', self.uuid):
+            uuids = [
+                self.uuid.UUID('d82579ce6642a0de7ddf490a7aec7aa5'),
+                self.uuid.UUID(int=1),
+                self.uuid.uuid4(),
+                self.uuid.uuid7(),
+            ]
+            for u in uuids:
+                with self.subTest(u=u):
+                    self.assertEqual(u.is_safe, self.uuid.SafeUUID.unknown)
+                    check(copy.copy(u), u)
+                    check(copy.deepcopy(u), u)
+                    for proto in range(pickle.HIGHEST_PROTOCOL + 1):
+                        check(pickle.loads(pickle.dumps(u, proto)), u)
+
+    def test_getstate(self):
+        with support.swap_item(sys.modules, 'uuid', self.uuid):
+            u = self.uuid.UUID(int=1)
+            self.assertEqual(u.__getstate__(), {'int': 1})
+            unknown = self.uuid.SafeUUID.unknown
+            self.assertEqual(
+                self.uuid.UUID(int=1, is_safe=unknown).__getstate__(),
+                {'int': 1})
+            for is_safe, value in [
+                (self.uuid.SafeUUID.safe, 0),
+                (self.uuid.SafeUUID.unsafe, -1),
+            ]:
+                with self.subTest(is_safe=is_safe):
+                    state = self.uuid.UUID(int=1, is_safe=is_safe).__getstate__()
+                    self.assertEqual(state, {'int': 1, 'is_safe': value})
+                    self.assertIs(type(state['is_safe']), int)
+            with self.assertRaises(AttributeError):
+                self.uuid.UUID(int=1, is_safe=None).__getstate__()
+
+    def test_getstate_is_safe_mutated_by_eq(self):
+        class Safety:
+            unknown = object()
+            value = 1
+            u = None
+
+            def __eq__(self, other):
+                object.__setattr__(self.u, 'is_safe', None)
+                return NotImplemented
+
+        u = self.uuid.UUID(int=1, is_safe=Safety())
+        Safety.u = u
+        with support.swap_item(sys.modules, 'uuid', self.uuid):
+            with self.assertRaises(AttributeError):
+                u.__getstate__()
+
+    def test_getstate_is_safe_custom_comparison(self):
+        class Safety:
+            unknown = None
+            value = 1
+
+            def __eq__(self, other):
+                return other is None
+
+        class NotEqual:
+            value = 2
+
+            def __ne__(self, other):
+                return False
+
+        with support.swap_item(sys.modules, 'uuid', self.uuid):
+            u = self.uuid.UUID(int=1, is_safe=Safety())
+            self.assertEqual(u.__getstate__(), {'int': 1, 'is_safe': 1})
+            u = self.uuid.UUID(int=1, is_safe=NotEqual())
+            self.assertEqual(u.__getstate__(), {'int': 1})
+
+    def test_getstate_is_safe_comparison_truthiness(self):
+        holder = {}
+        safe = self.uuid.SafeUUID.safe
+
+        class Result:
+            def __bool__(self):
+                return holder['u'].is_safe is not None
+
+        class Safety:
+            def __ne__(self, other):
+                object.__setattr__(holder['u'], 'is_safe', None)
+                return Result()
+
+            def __del__(self):
+                u = holder.get('u')
+                if u is not None:
+                    object.__setattr__(u, 'is_safe', safe)
+
+        u = self.uuid.UUID(int=1, is_safe=Safety())
+        holder['u'] = u
+        try:
+            with support.swap_item(sys.modules, 'uuid', self.uuid):
+                self.assertEqual(
+                    u.__getstate__(), {'int': 1, 'is_safe': 0})
+        finally:
+            holder.clear()
+
+    def test_getstate_is_safe_unknown_ne(self):
+        SafeUUID = self.uuid.SafeUUID
+        missing = object()
+        original = SafeUUID.__dict__.get('__ne__', missing)
+
+        def always_ne(self, other):
+            return True
+
+        try:
+            SafeUUID.__ne__ = always_ne
+            with support.swap_item(sys.modules, 'uuid', self.uuid):
+                u = self.uuid.UUID(int=1, is_safe=SafeUUID.unknown)
+                self.assertEqual(
+                    u.__getstate__(), {'int': 1, 'is_safe': None})
+        finally:
+            if original is missing:
+                del SafeUUID.__ne__
+            else:
+                SafeUUID.__ne__ = original
+
     def test_setstate_mapping(self):
         # State restoration accepts mappings and decodes serialized safety values.
         safety_states = [({}, self.uuid.SafeUUID.unknown)]
