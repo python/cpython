@@ -3037,6 +3037,37 @@ def test_pdb_sigint():
     (Pdb) c
     """
 
+def test_pdb_sigint_twice():
+    """A second SIGINT before the next trace event is not handled by pdb
+
+    >>> def interrupt_twice():
+    ...     try:
+    ...         # No trace event between the two signals.
+    ...         list(map(signal.raise_signal, [signal.SIGINT, signal.SIGINT]))
+    ...     except KeyboardInterrupt:
+    ...         print('KeyboardInterrupt')
+
+    >>> def test_function():
+    ...     import pdb; pdb.Pdb(readrc=False).set_trace()
+    ...     interrupt_twice()
+
+    >>> with PdbTestInput([
+    ...     'c',
+    ...     'c',
+    ... ]):
+    ...     test_function()
+    > <doctest test.test_pdb.test_pdb_sigint_twice[1]>(2)test_function()
+    -> import pdb; pdb.Pdb(readrc=False).set_trace()
+    (Pdb) c
+    <BLANKLINE>
+    Program interrupted. (Use 'cont' to resume).
+    KeyboardInterrupt
+    > <doctest test.test_pdb.test_pdb_sigint_twice[0]>(4)interrupt_twice()
+    -> list(map(signal.raise_signal, [signal.SIGINT, signal.SIGINT]))
+    (Pdb) c
+    KeyboardInterrupt
+    """
+
 def test_pdb_issue_20766():
     """Test for reference leaks when the SIGINT handler is set.
 
@@ -5079,6 +5110,35 @@ class PdbTestInline(PdbTestBase):
             f"Unexpected return code\nstdout: {stdout}\nstderr: {stderr}"
         )
         return stdout, stderr
+
+    @unittest.skipIf(sys.flags.safe_path,
+                     'PYTHONSAFEPATH changes default sys.path')
+    def test_sigint_after_program_finished(self):
+        # gh-129614: SIGINT is passed to the previous handler after
+        # the debugged program has finished.
+        filename = 'main.py'
+        with open(filename, 'w') as f:
+            # Pdb reads its commands from stdin with buffering, so pass
+            # them directly, and leave stdin for the interactive mode.
+            f.write('import pdb; pdb.Pdb().set_trace(commands=["continue"])\n')
+        self.addCleanup(os_helper.unlink, filename)
+        commands = textwrap.dedent("""
+            import signal; signal.raise_signal(signal.SIGINT)
+            print('still alive')
+        """)
+        with subprocess.Popen(
+                [sys.executable, '-i', filename],
+                stdout=subprocess.PIPE,
+                stdin=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                env={**os.environ, 'PYTHONIOENCODING': 'utf-8'}
+        ) as proc:
+            stdout, stderr = proc.communicate(commands.encode())
+        stdout = stdout.decode()
+        stderr = stderr.decode()
+        self.assertNotIn('Program interrupted', stdout)
+        self.assertIn('KeyboardInterrupt', stderr)
+        self.assertIn('still alive', stdout)
 
     def test_quit(self):
         script = """

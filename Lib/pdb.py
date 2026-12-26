@@ -659,8 +659,34 @@ class Pdb(bdb.Bdb, cmd.Cmd):
     def sigint_handler(self, signum, frame):
         if self.allow_kbdint:
             raise KeyboardInterrupt
+        f = frame
+        while f is not None and f is not self.botframe:
+            f = f.f_back
+        if f is None:
+            # The debugged program has finished, for example when running
+            # a script in interactive mode.  Pass the signal to the previous
+            # handler.
+            handler = Pdb._previous_sigint_handler
+            self._restore_sigint_handler()
+            if handler == signal.SIG_DFL:
+                signal.raise_signal(signum)
+            elif callable(handler):
+                handler(signum, frame)
+            return
         self.message("\nProgram interrupted. (Use 'cont' to resume).")
+        # Restore the previous signal handler now, so that a second SIGINT
+        # received before the next trace event does not stop here.
+        self._restore_sigint_handler()
         self.set_trace(frame)
+
+    def _restore_sigint_handler(self):
+        if Pdb._previous_sigint_handler:
+            try:
+                signal.signal(signal.SIGINT, Pdb._previous_sigint_handler)
+            except ValueError:  # ValueError: signal only works in main thread
+                pass
+            else:
+                Pdb._previous_sigint_handler = None
 
     def reset(self):
         bdb.Bdb.reset(self)
@@ -938,13 +964,7 @@ class Pdb(bdb.Bdb, cmd.Cmd):
 
     def interaction(self, frame, tb_or_exc):
         # Restore the previous signal handler at the Pdb prompt.
-        if Pdb._previous_sigint_handler:
-            try:
-                signal.signal(signal.SIGINT, Pdb._previous_sigint_handler)
-            except ValueError:  # ValueError: signal only works in main thread
-                pass
-            else:
-                Pdb._previous_sigint_handler = None
+        self._restore_sigint_handler()
 
         self._current_task = self._get_asyncio_task()
 
