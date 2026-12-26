@@ -1579,6 +1579,8 @@ class BaseEventLoop(events.AbstractEventLoop):
                                family=0, type=socket.SOCK_STREAM,
                                proto=0, flags=0, loop):
         host, port = address[:2]
+        if isinstance(port, int) and not 0 <= port <= 0xffff:
+            raise OverflowError("port must be 0-65535.")
         info = _ipaddr_info(host, port, family, type, proto, *address[2:])
         if info is not None:
             # "host" is already a resolved IP.

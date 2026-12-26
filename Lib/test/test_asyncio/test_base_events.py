@@ -1567,6 +1567,21 @@ class BaseEventLoopWithSelectorTests(test_utils.TestCase):
             MyProto, 'example.com', 80, sock=object())
         self.assertRaises(ValueError, self.loop.run_until_complete, coro)
 
+    def test_port_out_of_range(self):
+        # gh-68357: out-of-range ports are not truncated by getaddrinfo().
+        for port in (-1, 0x10000, 0x10000 + 80, -2**1000, 2**1000):
+            with self.subTest(port=port):
+                coro = self.loop.create_connection(MyProto, 'example.com', port)
+                with self.assertRaises(OverflowError):
+                    self.loop.run_until_complete(coro)
+                coro = self.loop.create_server(MyProto, 'example.com', port)
+                with self.assertRaises(OverflowError):
+                    self.loop.run_until_complete(coro)
+                coro = self.loop.create_datagram_endpoint(
+                    MyDatagramProto, remote_addr=('example.com', port))
+                with self.assertRaises(OverflowError):
+                    self.loop.run_until_complete(coro)
+
     def test_create_connection_wrong_sock(self):
         sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         with sock:

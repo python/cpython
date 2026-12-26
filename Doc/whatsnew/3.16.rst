@@ -1625,6 +1625,15 @@ that may require changes to your code.
   previously refused anything not ending in a lowercase ``.gz``.
   (Contributed by Dmitry Voropaev in :gh:`88661`.)
 
+* :func:`socket.create_connection` now raises :exc:`OverflowError`
+  if the port is an integer outside the range 0-65535,
+  like :meth:`socket.socket.connect` and :meth:`socket.socket.bind`.
+  Previously it could be silently truncated.
+  The same applies to the :mod:`asyncio` methods
+  :meth:`~asyncio.loop.create_connection`, :meth:`~asyncio.loop.create_server`
+  and :meth:`~asyncio.loop.create_datagram_endpoint`.
+  (Contributed by Serhiy Storchaka in :gh:`68357`.)
+
 
 Build changes
 =============
