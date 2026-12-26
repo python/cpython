@@ -1,5 +1,6 @@
-import unittest
 import textwrap
+import threading
+import unittest
 
 from test import support
 from test.support import script_helper, threading_helper
@@ -81,6 +82,31 @@ class TestThreadState(unittest.TestCase):
             faulthandler.cancel_dump_traceback_later()
         """)
         script_helper.assert_python_ok("-X", "gil=0", "-c", script)
+
+
+class TestStackSize(unittest.TestCase):
+    def test_stack_size_race(self) -> None:
+        try:
+            old_size = threading.stack_size(0x100000)
+        except (ValueError, RuntimeError):
+            self.skipTest("No support for changing thread stack size")
+        self.addCleanup(threading.stack_size, old_size)
+
+        sizes = [0, 0x100000]
+
+        def set_size() -> None:
+            for i in range(1000):
+                threading.stack_size(sizes[i % len(sizes)])
+
+        def start_thread() -> None:
+            for _ in range(50):
+                t = threading.Thread(target=lambda: None)
+                t.start()
+                t.join()
+
+        threading_helper.run_concurrently(
+            [set_size, set_size, start_thread, start_thread]
+        )
 
 
 if __name__ == "__main__":
