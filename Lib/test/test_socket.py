@@ -2060,7 +2060,7 @@ class GeneralModuleTests(unittest.TestCase):
             self.assertEqual(socket.getfqdn('myhost'), 'myhost')
             self.assertEqual(socket.getfqdn('192.0.2.1'), 'myhost')
             with mock.patch('socket.gethostname',
-                            lambda: 'myhost.example.org'):
+                            return_value='myhost.example.org'):
                 self.assertEqual(socket.getfqdn(), 'myhost.example.org')
 
     def test_getfqdn_filter_localhost(self):
