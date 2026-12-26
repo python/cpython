@@ -92,6 +92,9 @@ def check(file):
     except OSError as msg:
         errprint("%r: I/O Error: %s" % (file, msg))
         return
+    except SyntaxError as msg:
+        errprint("%r: Syntax Error: %s" % (file, msg))
+        return
 
     if verbose > 1:
         print("checking %r ..." % file)
@@ -109,6 +112,10 @@ def check(file):
 
     except SyntaxError as msg:
         errprint("%r: Syntax Error: %s" % (file, msg))
+        return
+
+    except UnicodeDecodeError as msg:
+        errprint("%r: Unicode Error: %s" % (file, msg))
         return
 
     except NannyNag as nag:

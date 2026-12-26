@@ -244,6 +244,25 @@ class TestCheck(TestCase):
         with self.assertRaises(SystemExit):
             self.verify_tabnanny_check(path, err=err)
 
+    def test_when_unknown_encoding(self):
+        """A python source code file which declares an unknown encoding."""
+        source = '# -*- coding: unknown-encoding -*-\nprint("hello")\n'
+        with TemporaryPyFile(source) as file_path:
+            err = (f"{file_path!r}: Syntax Error: unknown encoding for "
+                   f"{file_path!r}: unknown-encoding\n")
+            with self.assertRaises(SystemExit):
+                self.verify_tabnanny_check(file_path, err=err)
+
+    def test_when_undecodable_source(self):
+        """A python source code file which is not valid in its encoding."""
+        with TemporaryPyFile() as file_path:
+            with open(file_path, 'wb') as f:
+                f.write(b'x = 1\ny = 2\nz = "\xff"\n')
+            err = (f"{file_path!r}: Unicode Error: 'utf-8' codec can't decode "
+                   f"byte 0xff in position 17: invalid start byte\n")
+            with self.assertRaises(SystemExit):
+                self.verify_tabnanny_check(file_path, err=err)
+
     def test_errored_directory(self):
         """Directory containing wrongly indented python source code files."""
         with tempfile.TemporaryDirectory() as tmp_dir:
