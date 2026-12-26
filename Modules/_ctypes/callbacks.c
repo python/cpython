@@ -426,7 +426,7 @@ closure_alloc_init(void *Py_UNUSED(arg))
     // dlmalloc allocator initializes itself exactly once, avoiding data races
     // between threads that don't share a GIL.
     void *codeloc = NULL;
-    void *ptr = Py_ffi_closure_alloc(sizeof(void *), &codeloc);
+    void *ptr = Py_ffi_closure_alloc(sizeof(ffi_closure), &codeloc);
     if (ptr == NULL) {
         return -1;
     }
