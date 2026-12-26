@@ -386,8 +386,9 @@ class TestInteractiveInterpreter(unittest.TestCase):
             with open(script, "w") as f:
                 f.write("print('should not print')\n")
             env = os.environ.copy()
-            env["PYTHON_HISTORY"] = os.path.join(tmpdir, ".asyncio_history")
             env["PYTHONSTARTUP"] = script
+            # PYTHON_HISTORY is ignored in isolated mode.
+            env["HOME"] = env["USERPROFILE"] = tmpdir
             p = spawn_asyncio_repl(isolated=True, env=env)
             output = kill_python(p)
             self.assertEqual(p.returncode, 0)
@@ -395,9 +396,12 @@ class TestInteractiveInterpreter(unittest.TestCase):
 
     @unittest.skipUnless(pty, "requires pty")
     def test_asyncio_repl_is_ok(self):
+        tmpdir = self.enterContext(os_helper.temp_dir())
         m, s = pty.openpty()
         cmd = [sys.executable, "-I", "-m", "asyncio"]
         env = os.environ.copy()
+        # PYTHON_HISTORY is ignored in isolated mode.
+        env["HOME"] = tmpdir
         proc = subprocess.Popen(
             cmd,
             stdin=s,
