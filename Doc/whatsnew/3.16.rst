@@ -775,6 +775,17 @@ pickle
   :class:`!WeakMethod` and :class:`!WeakSet` can now also be copied.
   (Contributed by Serhiy Storchaka in :gh:`74876`.)
 
+
+profiling.sampling
+------------------
+
+* The new ``--control`` option to the ``run`` and ``attach`` commands of
+  :mod:`profiling.sampling` lets another process
+  :ref:`pause, resume, or stop sampling <profiling-sampling-control>`
+  over a Unix domain socket or a Windows named pipe.
+  (Contributed by Maurycy Pawłowski-Wieroński in :gh:`145411`.)
+
+
 quopri
 ------
 

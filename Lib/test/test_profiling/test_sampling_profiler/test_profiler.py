@@ -3,6 +3,8 @@
 import contextlib
 import io
 import re
+import socket
+import time
 import types
 from unittest import mock
 import unittest
@@ -10,14 +12,21 @@ import unittest
 try:
     import _remote_debugging  # noqa: F401
     from profiling.sampling.constants import PROFILING_MODE_ALL, PROFILING_MODE_WALL
-    from profiling.sampling.sample import SampleProfiler, dump_stack
+    from profiling.sampling.sample import (
+        LiveStatsCollector, SampleProfiler, dump_stack, sample_live,
+    )
     from profiling.sampling.pstats_collector import PstatsCollector
 except ImportError:
     raise unittest.SkipTest(
         "Test only runs when _remote_debugging is available"
     )
 
-from test.support import force_colorized, force_not_colorized_test_class
+from test.support import (
+    SHORT_TIMEOUT, captured_stdout, force_colorized,
+    force_not_colorized_test_class, requires_remote_subprocess_debugging,
+)
+
+from .helpers import test_subprocess
 
 
 def print_sampled_stats(stats, sort=-1, limit=None, show_summary=True, sample_interval_usec=100):
@@ -428,6 +437,151 @@ class TestSampleProfiler(unittest.TestCase):
             self.assertIn("Captured", result)
             self.assertIn("samples", result)
             self.assertNotIn("Warning: missed", result)
+
+    @staticmethod
+    def _fake_control_server(*, enabled=True, running=True):
+        """Build a control server stub for sample()."""
+        return mock.Mock(enabled=enabled, running=running)
+
+    @requires_remote_subprocess_debugging()
+    def test_paused_profiler_observes_target_exit(self):
+        with test_subprocess("_test_sock.recv(1)") as target:
+            profiler = SampleProfiler(
+                target.process.pid, 1000, all_threads=False
+            )
+            server = self._fake_control_server(enabled=False)
+            server.poll.side_effect = lambda timeout: time.sleep(timeout)
+            collector = mock.Mock()
+            # Let the sampler detect the exit before reaping the target.
+            target.socket.shutdown(socket.SHUT_WR)
+            with captured_stdout():
+                profiler.sample(
+                    collector, duration_sec=SHORT_TIMEOUT,
+                    control_server=server,
+                )
+            collector.collect.assert_not_called()
+            duration = collector.set_stats.call_args.args[1]
+            self.assertLess(duration, SHORT_TIMEOUT, "missed target exit")
+            self.assertEqual(target.process.wait(timeout=SHORT_TIMEOUT), 0)
+
+    @unittest.skipIf(LiveStatsCollector is None, "requires curses")
+    def test_live_keyboard_quit_while_paused(self):
+        collector = mock.Mock(spec=LiveStatsCollector, running=True)
+
+        def quit_live():
+            collector.running = False
+
+        collector._handle_input.side_effect = quit_live
+        server = self._fake_control_server(enabled=False)
+        with (
+            self._patched_unwinder() as unwinder,
+            mock.patch(
+                "_remote_debugging.is_python_process", return_value=True
+            ),
+        ):
+            profiler = SampleProfiler(12345, 1000, all_threads=False)
+            profiler.sample(collector, duration_sec=0.1, control_server=server)
+        collector._handle_input.assert_called_once()
+        unwinder.instance.get_stack_trace.assert_not_called()
+        self.assertFalse(collector.running)
+
+    @unittest.skipIf(LiveStatsCollector is None, "requires curses")
+    def test_finished_live_display_polls_control(self):
+        collector = mock.Mock(
+            running=True, successful_samples=200, sample_interval_usec=1000
+        )
+        server = self._fake_control_server()
+
+        def quit_on_poll(timeout):
+            server.running = False
+
+        server.poll.side_effect = quit_on_poll
+        # Fail if the display waits for another key after remote quit.
+        collector._handle_input.side_effect = [
+            None, AssertionError("quit was missed")
+        ]
+        with (
+            mock.patch(
+                "profiling.sampling.sample._is_process_running",
+                return_value=True,
+            ),
+            mock.patch("profiling.sampling.sample.SampleProfiler"),
+            mock.patch(
+                "curses.wrapper", side_effect=lambda run: run(mock.Mock())
+            ),
+        ):
+            sample_live(12345, collector, control_server=server)
+        collector.mark_finished.assert_called_once()
+        server.poll.assert_called_once()
+        server.flush_quit_reply.assert_called_once()
+        collector.cleanup_curses.assert_called_once()
+
+    def test_sample_continues_polling_control_server(self):
+        server = self._fake_control_server()
+
+        def poll(timeout):
+            if server.poll.call_count == 2:
+                server.running = False
+
+        server.poll.side_effect = poll
+        with (
+            self._patched_unwinder() as unwinder,
+            captured_stdout(),
+        ):
+            unwinder.instance.get_stack_trace.return_value = []
+            profiler = SampleProfiler(12345, 1000, all_threads=False)
+            profiler.sample(
+                mock.Mock(), duration_sec=SHORT_TIMEOUT, control_server=server
+            )
+        self.assertEqual(server.poll.call_count, 2)
+
+    def test_sample_breaks_when_control_running_false(self):
+        server = self._fake_control_server(running=False)
+        with (
+            self._patched_unwinder() as unwinder,
+            captured_stdout(),
+        ):
+            profiler = SampleProfiler(12345, 1000, all_threads=False)
+            profiler.sample(
+                mock.Mock(), duration_sec=SHORT_TIMEOUT, control_server=server
+            )
+        unwinder.instance.get_stack_trace.assert_not_called()
+        server.flush_quit_reply.assert_called_once()
+
+    def test_sample_resumes_after_re_enable(self):
+        server = self._fake_control_server(enabled=False)
+        collector = mock.Mock(aggregating=False, running=True)
+
+        def poll(timeout):
+            if timeout > 0 and not server.enabled:
+                collector.collect.assert_not_called()
+                time.sleep(timeout)
+                server.enabled = True
+
+        def stop_after_sample(stack):
+            collector.running = False
+
+        server.poll.side_effect = poll
+        collector.collect.side_effect = stop_after_sample
+        with (
+            self._patched_unwinder() as unwinder,
+            mock.patch(
+                "_remote_debugging.is_python_process", return_value=True
+            ),
+            captured_stdout(),
+        ):
+            stack = mock.sentinel.stack
+            unwinder.instance.get_stack_trace.return_value = stack
+            profiler = SampleProfiler(12345, 1000, all_threads=False)
+            profiler.sample(
+                collector, duration_sec=SHORT_TIMEOUT, control_server=server
+            )
+
+        self.assertTrue(server.enabled)
+        collector.collect.assert_called_once_with(stack)
+        elapsed, sample_rate = collector.set_stats.call_args.args[1:3]
+        # The reported rate excludes the time spent paused.
+        self.assertGreater(sample_rate, 1 / elapsed)
 
 
 @force_not_colorized_test_class
