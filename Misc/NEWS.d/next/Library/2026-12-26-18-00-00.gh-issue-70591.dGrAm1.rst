@@ -1,0 +1,1 @@
+:class:`socketserver.DatagramRequestHandler` no longer fails when sending the reply to a Unix datagram client which has gone away or whose socket is not bound.
