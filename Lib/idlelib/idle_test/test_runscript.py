@@ -63,5 +63,26 @@ class ScriptBindingTest(unittest.TestCase):
         ew._close()
 
 
+class ScriptBindingRestartTest(unittest.TestCase):
+
+    def test_run_module_event_restart_failure(self):
+        # gh-164572: don't use a closed RPC socket after a failed restart.
+        sb = runscript.ScriptBinding(mock.Mock())
+        sb.getfilename = mock.Mock(return_value='test.py')
+        sb.checksyntax = mock.Mock(return_value='code')
+        sb.tabnanny = mock.Mock(return_value=True)
+        sb.shell = shell = mock.Mock()
+        shell.executing = False
+        interp = shell.interp
+        interp.restart_subprocess.return_value = None
+        with mock.patch.object(runscript.pyshell, 'use_subprocess', True):
+            result = sb.run_module_event(None)
+        self.assertEqual(result, 'break')
+        interp.restart_subprocess.assert_called_once_with(
+            with_cwd=False, filename='test.py')
+        interp.runcommand.assert_not_called()
+        interp.runcode.assert_not_called()
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)
