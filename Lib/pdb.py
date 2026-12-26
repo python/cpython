@@ -2087,6 +2087,7 @@ class Pdb(bdb.Bdb, cmd.Cmd):
             self._print_invalid_arg(arg)
             return
         self.set_step()
+        self._install_sigint_handler()
         return 1
     do_s = do_step
 
