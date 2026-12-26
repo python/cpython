@@ -924,11 +924,9 @@ class UnixConsole(Console):
             self.__move(update.start_x, update.y)
             self.__write_code(self.ich1)
             self.__write(text)
-            self.posxy = update.start_x + update.char_width, update.y
         elif update.kind in {"replace_char", "replace_span"}:
             self.__move(update.start_x, update.y)
             self.__write(text)
-            self.posxy = update.start_x + update.char_width, update.y
         elif update.kind == "delete_then_insert":
             self.__hide_cursor()
             self.__move(self.width - 2, update.y)
@@ -937,14 +935,14 @@ class UnixConsole(Console):
             self.__move(update.start_x, update.y)
             self.__write_code(self.ich1)
             self.__write(text)
-            self.posxy = update.start_x + update.char_width, update.y
         else:
             self.__hide_cursor()
             self.__move(update.start_x, update.y)
             if update.clear_eol:
                 self.__write_code(self._el)
             self.__write(text)
-            self.posxy = update.start_x + update.char_width, update.y
+
+        self.posxy = min(update.start_x + update.char_width, self.width - 1), update.y
 
         if update.reset_to_margin:
             # Non-SGR terminal controls can affect the cursor position.
