@@ -1,0 +1,1 @@
+Avoid redundant file position queries when reading members with :mod:`zipfile`.
