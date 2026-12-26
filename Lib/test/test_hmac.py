@@ -1054,7 +1054,7 @@ class BuiltinConstructorTestCase(ThroughBuiltinAPIMixin,
                 self.hmac_digest(b'key', b'msg', value)
 
 
-class SanityTestCaseMixin(CreatorMixin):
+class SanityTestCaseMixin(CreatorMixin, DigestMixin):
     """Sanity checks for HMAC objects and their object interface.
 
     The tests here use a common digestname and do not check all supported
@@ -1091,6 +1091,14 @@ class SanityTestCaseMixin(CreatorMixin):
         self.assertEqual(h1.name, h2.name)
         self.assertEqual(h1.digest_size, h2.digest_size)
         self.assertEqual(h1.block_size, h2.block_size)
+
+    def test_digestmod_with_null_character(self):
+        # gh-164237: the name must not be truncated at the null character
+        digestmod = f"{self.digestname}\x00{self.digestname}"
+        with self.assertRaises(ValueError):
+            self.hmac_new(b"my secret key", digestmod=digestmod)
+        with self.assertRaises(ValueError):
+            self.hmac_digest(b"my secret key", b"msg", digestmod)
 
     def test_repr(self):
         # HMAC object representation may differ across implementations

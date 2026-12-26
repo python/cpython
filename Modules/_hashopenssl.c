@@ -758,7 +758,12 @@ get_openssl_evp_md(_hashlibstate *state, PyObject *digestmod, Py_hash_type py_ht
 {
     const char *name;
     if (PyUnicode_Check(digestmod)) {
-        name = PyUnicode_AsUTF8(digestmod);
+        Py_ssize_t size;
+        name = PyUnicode_AsUTF8AndSize(digestmod, &size);
+        if (name != NULL && strlen(name) != (size_t)size) {
+            raise_unsupported_algorithm_error(state, digestmod);
+            return NULL;
+        }
     }
     else {
         PyObject *dict = state->constructs;
