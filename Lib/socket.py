@@ -622,6 +622,9 @@ if hasattr(_socket.socket, "share"):
         return socket(0, 0, 0, info)
     __all__.append("fromshare")
 
+_FALLBACK_BIDI_TOKENSIZE = 20
+_FALLBACK_BIDI_TIMEOUT = 5.0
+
 def _try_fallback_socketpair_bidirectional_handshake(csock, ssock):
     # Local proxy or antivirus software on Windows can intercept
     # loopback connections so socket/peer addresses differ even
@@ -639,10 +642,10 @@ def _try_fallback_socketpair_bidirectional_handshake(csock, ssock):
         return token == buf
 
     def check_socket(send_sock, recv_sock):
-        send_sock.settimeout(1.0)
-        recv_sock.settimeout(1.0)
+        send_sock.settimeout(_FALLBACK_BIDI_TIMEOUT)
+        recv_sock.settimeout(_FALLBACK_BIDI_TIMEOUT)
         try:
-            send_sock.sendall(token := os.urandom(20))
+            send_sock.sendall(token := os.urandom(_FALLBACK_BIDI_TOKENSIZE))
             return check_token(recv_sock, token)
         finally:
             send_sock.settimeout(None)
@@ -652,7 +655,6 @@ def _try_fallback_socketpair_bidirectional_handshake(csock, ssock):
         return check_socket(csock, ssock) and check_socket(ssock, csock)
     except TimeoutError:
         return False
-
 
 # Origin: https://gist.github.com/4325783, by Geert Jansen.  Public domain.
 # This is used if _socket doesn't natively provide socketpair. It's
