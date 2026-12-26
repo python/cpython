@@ -622,6 +622,40 @@ if hasattr(_socket.socket, "share"):
         return socket(0, 0, 0, info)
     __all__.append("fromshare")
 
+_FALLBACK_BIDI_TOKENSIZE = 20
+_FALLBACK_BIDI_TIMEOUT = 5.0
+
+def _try_fallback_socketpair_bidirectional_handshake(csock, ssock):
+    # Local proxy or antivirus software on Windows can intercept
+    # loopback connections so socket/peer addresses differ even
+    # when csock and ssock still communicate end-to-end. Fall back
+    # to a bidirectional random token handshake (gh-129676).
+    def check_token(sock, token):
+        buf = bytearray(len(token))
+        total = 0
+        with memoryview(buf) as view:
+            while total < len(token):
+                n = sock.recv_into(view[total:])
+                if not n:
+                    return False
+                total += n
+        return token == buf
+
+    def check_socket(send_sock, recv_sock):
+        send_sock.settimeout(_FALLBACK_BIDI_TIMEOUT)
+        recv_sock.settimeout(_FALLBACK_BIDI_TIMEOUT)
+        try:
+            send_sock.sendall(token := os.urandom(_FALLBACK_BIDI_TOKENSIZE))
+            return check_token(recv_sock, token)
+        finally:
+            send_sock.settimeout(None)
+            recv_sock.settimeout(None)
+
+    try:
+        return check_socket(csock, ssock) and check_socket(ssock, csock)
+    except TimeoutError:
+        return False
+
 # Origin: https://gist.github.com/4325783, by Geert Jansen.  Public domain.
 # This is used if _socket doesn't natively provide socketpair. It's
 # always defined so that it can be patched in for testing purposes.
@@ -672,7 +706,7 @@ def _fallback_socketpair(family=AF_INET, type=SOCK_STREAM, proto=0):
             if (
                     ssock.getsockname() != csock.getpeername()
                     or csock.getsockname() != ssock.getpeername()
-            ):
+            ) and not _try_fallback_socketpair_bidirectional_handshake(csock, ssock):
                 raise ConnectionError("Unexpected peer connection")
         except:
             # getsockname() and getpeername() can fail

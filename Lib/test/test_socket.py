@@ -5537,6 +5537,112 @@ class PurePythonSocketPairTest(SocketPairTest):
         pass
 
 
+class FallbackSocketPairProxyTest(unittest.TestCase):
+
+    def setUp(self):
+        self.proxy = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self.addCleanup(self.proxy.close)
+        self.proxy.bind(('127.0.0.1', 0))
+        self.proxy.listen(1)
+        self.proxy_addr = self.proxy.getsockname()
+        self.stop = threading.Event()
+
+    def proxy_socketpair(self, relay_fn):
+        """Create a fallback socketpair routed through a local proxy thread.
+
+        *relay_fn(csock, ssock, stop)* is called in the proxy thread with
+        the accepted client-side socket (*csock*), the upstream socket
+        connected to `_fallback_socketpair`'s listening socket (*ssock*),
+        and a `threading.Event` (*stop*) set during test cleanup.
+        """
+        socket_connect = socket.socket.connect
+        server_addr = None
+
+        def proxy_worker():
+            cs, _ = self.proxy.accept()
+            with cs, socket.socket(socket.AF_INET, socket.SOCK_STREAM) as ss:
+                socket_connect(ss, server_addr)
+                relay_fn(cs, ss, self.stop)
+
+        def proxy_connect(sock, address):
+            nonlocal server_addr
+            if server_addr is None:
+                server_addr = address
+                proxy_thread = threading.Thread(target=proxy_worker)
+                proxy_thread.start()
+                self.addCleanup(proxy_thread.join, timeout=5.0)
+                self.addCleanup(self.stop.set)
+                return socket_connect(sock, self.proxy_addr)
+            return socket_connect(sock, address)
+
+        with mock.patch.object(socket.socket, "connect", proxy_connect):
+            s1, s2 = socket._fallback_socketpair(socket.AF_INET)
+        self.addCleanup(s1.close)
+        self.addCleanup(s2.close)
+        return s1, s2
+
+    def check_handshake_failure(self, relay_fn):
+        received = bytearray()
+        done = threading.Event()
+
+        def wrapped_relay(csock, ssock, stop):
+            try:
+                token = csock.recv(socket._FALLBACK_BIDI_TOKENSIZE)
+                received.extend(token)
+                relay_fn(csock, ssock, stop, token)
+            finally:
+                done.set()
+
+        with self.assertRaises(ConnectionError):
+            self.proxy_socketpair(wrapped_relay)
+        self.stop.set()
+        self.assertTrue(done.wait(timeout=5.0))
+        self.assertEqual(len(received), socket._FALLBACK_BIDI_TOKENSIZE)
+
+    def test_proxied_socketpair_handshake_succeeds(self):
+        def relay(csock, ssock, stop):
+            while not stop.is_set():
+                readable, _, _ = select.select([csock, ssock], [], [], 0.1)
+                for src in readable:
+                    dst = ssock if src is csock else csock
+                    try:
+                        data = src.recv(4096)
+                        if not data:
+                            return
+                        dst.sendall(data)
+                    except OSError:
+                        return
+
+        s1, s2 = self.proxy_socketpair(relay)
+        self.assertNotEqual(s1.getsockname(), s2.getpeername())
+        self.assertIsNone(s1.gettimeout())
+        self.assertIsNone(s2.gettimeout())
+        s1.sendall(MSG)
+        self.assertEqual(s2.recv(len(MSG)), MSG)
+        s2.sendall(MSG)
+        self.assertEqual(s1.recv(len(MSG)), MSG)
+
+    def test_proxied_socketpair_handshake_wrong_token(self):
+        def corrupt_relay(csock, ssock, stop, token):
+            if token:
+                ssock.sendall(bytes([token[0] ^ 0xFF]) + token[1:])
+
+        self.check_handshake_failure(corrupt_relay)
+
+    def test_proxied_socketpair_handshake_truncated_eof(self):
+        def truncate_relay(csock, ssock, stop, token):
+            ssock.sendall(token[:10])
+
+        self.check_handshake_failure(truncate_relay)
+
+    def test_proxied_socketpair_handshake_silent_peer(self):
+        def silent_relay(csock, ssock, stop, token):
+            stop.wait(timeout=5.0)
+
+        with mock.patch.object(socket, "_FALLBACK_BIDI_TIMEOUT", 0.2):
+            self.check_handshake_failure(silent_relay)
+
+
 class NonBlockingTCPTests(ThreadedTCPSocketTest):
 
     def __init__(self, methodName='runTest'):

@@ -1,0 +1,4 @@
+Fix :func:`socket.socketpair` raising :exc:`ConnectionError` on platforms
+using the loopback fallback when local proxy or antivirus software
+intercepts loopback connections, by falling back to a bidirectional
+random token handshake.
