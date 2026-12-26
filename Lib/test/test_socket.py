@@ -2051,6 +2051,18 @@ class GeneralModuleTests(unittest.TestCase):
         )
         self.assertEqual(sockaddr, ('ff02::1de:c0:face:8d', 1234, 0, 0))
 
+    def test_getfqdn_trimmed_hostname(self):
+        # gh-100298: the resolver can return an unqualified hostname.
+        result = ('myhost', [], ['192.0.2.1'])
+        with mock.patch('socket.gethostbyaddr', return_value=result):
+            self.assertEqual(socket.getfqdn('myhost.example.org'),
+                             'myhost.example.org')
+            self.assertEqual(socket.getfqdn('myhost'), 'myhost')
+            self.assertEqual(socket.getfqdn('192.0.2.1'), 'myhost')
+            with mock.patch('socket.gethostname',
+                            lambda: 'myhost.example.org'):
+                self.assertEqual(socket.getfqdn(), 'myhost.example.org')
+
     def test_getfqdn_filter_localhost(self):
         self.assertEqual(socket.getfqdn(), socket.getfqdn("0.0.0.0"))
         self.assertEqual(socket.getfqdn(), socket.getfqdn("::"))

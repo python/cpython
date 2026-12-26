@@ -1,0 +1,1 @@
+:func:`socket.getfqdn` no longer replaces an already fully qualified host name with an unqualified name returned by the resolver.

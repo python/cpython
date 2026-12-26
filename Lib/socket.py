@@ -843,11 +843,13 @@ def getfqdn(name=''):
         pass
     else:
         aliases.insert(0, hostname)
-        for name in aliases:
-            if '.' in name:
+        for alias in aliases:
+            if '.' in alias:
+                name = alias
                 break
         else:
-            name = hostname
+            if '.' not in name or name in ipaddrs:
+                name = hostname
     return name
 
 
