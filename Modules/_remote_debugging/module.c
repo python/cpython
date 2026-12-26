@@ -1794,7 +1794,9 @@ _remote_debugging_BinaryWriter_write_sample_impl(BinaryWriterObject *self,
     }
     self->writer->state = BINARY_WRITER_OPEN;
     if (binary_writer_write_sample(self->writer, stack_frames, timestamp_us) < 0) {
-        if (self->writer->state != BINARY_WRITER_LIMIT_REACHED) {
+        /* Validation errors leave earlier thread samples intact. */
+        if (self->writer->state == BINARY_WRITER_OPEN &&
+            !PyErr_ExceptionMatches(PyExc_TypeError)) {
             self->writer->state = BINARY_WRITER_BROKEN;
         }
         return NULL;

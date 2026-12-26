@@ -1328,6 +1328,64 @@ class TestBinaryEdgeCases(BinaryFormatTestBase):
             _remote_debugging.BinaryReader(missing)
         self.assertEqual(os.fspath(cm.exception.filename), os.fspath(missing))
 
+    def test_writer_rejects_malformed_samples(self):
+        class Index:
+            __index__ = mock.Mock(return_value=1)
+
+        class Name(str):
+            __hash__ = mock.Mock(return_value=0)
+
+        def with_frames(*frames):
+            return [(0, [(2, 0, list(frames))])]
+
+        def check(field, sample):
+            with self.subTest(field=field, sample=sample):
+                with self.assertRaisesRegex(TypeError, field):
+                    writer.write_sample(sample, 2000)
+                self.assertFalse(writer.limit_reached)
+                self.assertEqual(writer.total_samples, 1)
+
+        filename = self.temp_filename()
+        good = (1, 0, [])
+        with _remote_debugging.BinaryWriter(filename, 1000, 0) as writer:
+            writer.write_sample([(0, [good])], 1000)
+            check("stack_frames", 42)
+            for interp in (42, (), (0,)):
+                check("interp_info", [interp])
+            check("integer", [(None, [])])
+            check("threads", [(0, 42)])
+
+            for thread in (42, (), (1,), (1, 0)):
+                check("thread_info", [(0, [thread])])
+            check("integer", [(0, [(None, 0, [])])])
+            check("status", [(0, [(1, Index(), []), (2, 0, [])])])
+            check("frame_list", [(0, [(1, 0, 42)])])
+
+            check("filename", with_frames(make_frame(Name("a.py"), 1, "f")))
+            check("funcname", with_frames(make_frame("a.py", 1, Name("f"))))
+            check("frame_info", with_frames(42))
+            check("location", with_frames(("a.py", 42, "f", None)))
+            frame = make_frame("a.py", 1, "f")
+            for n in range(4):
+                check("frame_info", with_frames(frame, frame[:n]))
+                location = frame.location[:n]
+                check("location", with_frames(("a.py", location, "f", None)))
+
+            with self.assertRaisesRegex(TypeError, "thread_info"):
+                writer.write_sample([(0, [good, (2, 0)])], 3000)
+            self.assertEqual(writer.total_samples, 2)
+
+            frame = make_frame("a.py", Index(), "f", opcode=Index())
+            writer.write_sample([(0, [(1, 0, [frame])])], 4000)
+
+        Index.__index__.assert_not_called()
+        Name.__hash__.assert_not_called()
+        collector = TimestampCollector()
+        with BinaryReader(filename) as reader:
+            self.assertEqual(reader.get_info()["thread_count"], 1)
+            self.assertEqual(reader.replay_samples(collector), 3)
+        self.assertEqual(collector.all_timestamps, [1000, 3000, 4000])
+
     def test_writer_handles_empty_stack_first_sample(self):
         """BinaryWriter.write_sample tolerates an empty stack on a fresh thread.
 
@@ -1560,18 +1618,15 @@ class TestBinaryEdgeCases(BinaryFormatTestBase):
                     self.assertEqual(reader.replay_samples(RawCollector()), 3)
 
     def test_collector_does_not_swallow_unrelated_overflow(self):
-        class BadStatus:
-            def __index__(self):
-                raise OverflowError("status conversion failed")
-
         with tempfile.NamedTemporaryFile(suffix=".bin", delete=False) as f:
             filename = f.name
         self.temp_files.append(filename)
         collector = BinaryCollector(filename, 1000, compression="none")
         self.addCleanup(collector._writer.close)
-        sample = [make_interpreter(0, [make_thread(1, [], BadStatus())])]
+        # Overflow the C long conversion before the format limit check.
+        sample = [make_interpreter(0, [make_thread(1, [], status=1 << 100)])]
         with captured_stderr() as stderr:
-            with self.assertRaisesRegex(OverflowError, "status conversion failed"):
+            with self.assertRaisesRegex(OverflowError, "convert to C long"):
                 collector.collect(sample, timestamp_us=1000)
         self.assertEqual(stderr.getvalue(), "")
         self.assertFalse(collector._writer.limit_reached)
