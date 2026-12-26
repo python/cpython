@@ -1,0 +1,3 @@
+Improve the scaling of ``key in dict`` on the :term:`free-threaded build`
+when several threads test the same dictionary.  The test no longer takes a
+reference to the value, so the threads don't contend on its reference count.
