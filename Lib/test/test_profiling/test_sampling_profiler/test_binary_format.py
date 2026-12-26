@@ -1027,6 +1027,21 @@ class TestBinaryEdgeCases(BinaryFormatTestBase):
         with BinaryReader(filename) as reader:
             self.assertEqual(reader.get_info()["sample_interval_us"], 3000)
 
+    def test_writer_recursive_reinit_with_pathlike(self):
+        filename = self.temp_filename()
+        nested_filename = self.temp_filename()
+        writer = _remote_debugging.BinaryWriter(filename, 1000, 0)
+
+        class Path:
+            def __fspath__(self):
+                writer.__init__(nested_filename, 2000, 0)
+                return filename
+
+        writer.__init__(Path(), 3000, 0)
+        writer.finalize()
+        with BinaryReader(filename) as reader:
+            self.assertEqual(reader.get_info()["sample_interval_us"], 3000)
+
     def test_rejects_non_pathlike(self):
         """Reader and writer raise TypeError on non-path-like filenames."""
         with self.assertRaises(TypeError):
