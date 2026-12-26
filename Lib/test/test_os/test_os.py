@@ -3616,6 +3616,15 @@ class SpawnTests(unittest.TestCase):
         self.assertRaises(ValueError, os.spawnve, os.P_NOWAIT, program, [''], {})
 
     @requires_native_spawnv
+    def test_spawnv_empty_path(self):
+        with self.assertRaisesRegex(ValueError, r'^spawnv\(\) path'):
+            os.spawnv(os.P_NOWAIT, '', ['x'])
+        with self.assertRaisesRegex(ValueError, r'^spawnve\(\) path'):
+            os.spawnve(os.P_NOWAIT, '', ['x'], {})
+        with self.assertRaisesRegex(ValueError, r'^spawnv\(\) path'):
+            os.spawnl(os.P_NOWAIT, '', 'x')
+
+    @requires_native_spawnv
     def test_spawnve_empty_first_arg_message(self):
         with self.assertRaisesRegex(ValueError,
                                     r'^spawnve\(\) arg 2 first element'):
