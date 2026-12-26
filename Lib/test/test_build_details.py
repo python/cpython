@@ -331,6 +331,13 @@ def generate_data(**config_vars):
 class BuildDetailsTargetTests(unittest.TestCase):
     """Values that must come from the target configuration (gh-136267)."""
 
+    def test_multiarch(self):
+        data = generate_data(MULTIARCH='')
+        self.assertNotIn('_multiarch', data['implementation'])
+
+        data = generate_data(MULTIARCH='aarch64-linux-gnu')
+        self.assertEqual(data['implementation']['_multiarch'], 'aarch64-linux-gnu')
+
     def test_native_extension_suffixes(self):
         self.assertEqual(generate_build_details.get_extension_suffixes(),
                          importlib.machinery.EXTENSION_SUFFIXES)

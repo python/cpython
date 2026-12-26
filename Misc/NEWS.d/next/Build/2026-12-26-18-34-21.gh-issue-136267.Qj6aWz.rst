@@ -1,0 +1,3 @@
+When cross-compiling, ``build-details.json`` now uses the target's
+``MULTIARCH`` value for ``implementation._multiarch`` and omits the field
+when the value is empty.
