@@ -7,6 +7,8 @@ import socket
 import sys
 import textwrap
 import unittest
+import warnings
+import weakref
 from asyncio import selector_events
 from unittest import mock
 
@@ -20,6 +22,7 @@ from asyncio.selector_events import (BaseSelectorEventLoop,
                                      _SelectorDatagramTransport,
                                      _SelectorSocketTransport,
                                      _SelectorTransport)
+from test import support
 from test.support.script_helper import assert_python_ok
 from test.test_asyncio import utils as test_utils
 
@@ -349,6 +352,130 @@ class BaseSelectorEventLoopTests(test_utils.TestCase):
                                     (None, writer)),
               selectors.EVENT_WRITE)])
         self.loop._remove_writer.assert_called_with(1)
+
+    def test_self_pipe_handle_compatibility(self):
+        # Third-party loops (such as qasync) inspect key.data[0] directly
+        # as an asyncio.Handle (_cancelled, _run, cancel, repr).
+        loop = BaseSelectorEventLoop()
+        try:
+            key = loop._selector.get_key(loop._ssock.fileno())
+            reader, writer = key.data
+            self.assertIsNone(writer)
+            self.assertIsInstance(reader, asyncio.Handle)
+            self.assertFalse(reader._cancelled)
+            self.assertFalse(reader.cancelled())
+            self.assertIn('_SelfPipeHandle', repr(reader))
+
+            received = []
+            loop._process_self_data = received.append
+            loop._write_to_self()
+            reader._run()
+            self.assertEqual(received, [b'\0'])
+
+            reader.cancel()
+            self.assertTrue(reader._cancelled)
+            self.assertTrue(reader.cancelled())
+        finally:
+            loop.close()
+
+    @support.cpython_only
+    @support.thread_unsafe('changes global GC state and captures warnings')
+    def test_self_pipe_no_reference_cycle(self):
+        with support.disable_gc():
+            for wake_self in (False, True):
+                with self.subTest(wake_self=wake_self):
+                    loop = BaseSelectorEventLoop()
+                    ref = weakref.ref(loop)
+                    try:
+                        if wake_self:
+                            loop._write_to_self()
+                            loop.run_until_complete(asyncio.sleep(0))
+                        with warnings.catch_warnings(record=True) as caught:
+                            warnings.simplefilter('always', ResourceWarning)
+                            del loop
+                            messages = [
+                                (w.category, str(w.message)) for w in caught
+                            ]
+                            caught.clear()
+                        self.assertIsNone(ref())
+                        self.assertTrue(
+                            any(
+                                issubclass(cat, ResourceWarning)
+                                and 'unclosed event loop' in msg
+                                for cat, msg in messages
+                            ),
+                            messages,
+                        )
+                    finally:
+                        if (obj := ref()) is not None:
+                            obj.close()
+
+    def test_self_pipe_wakeup(self):
+        loop = BaseSelectorEventLoop()
+        try:
+            received = []
+            fut = loop.create_future()
+
+            def on_self_data(data):
+                received.append(data)
+                if not fut.done():
+                    fut.set_result(data)
+
+            loop._process_self_data = on_self_data
+            loop._write_to_self()
+            data = loop.run_until_complete(
+                asyncio.wait_for(fut, timeout=support.SHORT_TIMEOUT))
+            self.assertEqual(data, b'\0')
+            self.assertEqual(received, [b'\0'])
+            self.assertRaises(BlockingIOError, loop._ssock.recv, 1)
+        finally:
+            loop.close()
+
+    def test_self_pipe_unclosed_shutdown(self):
+        for flags in (('-W', 'default'), ('-X', 'dev')):
+            with self.subTest(flags=flags):
+                code = textwrap.dedent("""
+                    import asyncio
+                    loop = asyncio.SelectorEventLoop()
+                    loop.run_until_complete(asyncio.sleep(0))
+                """)
+                _, _, err = assert_python_ok(*flags, '-c', code)
+                stderr = err.decode('utf-8', 'replace')
+                self.assertIn('ResourceWarning: unclosed event loop', stderr)
+                self.assertNotIn('Exception ignored', stderr)
+                self.assertNotIn('unclosed <socket.socket', stderr)
+
+    def test_self_pipe_unclosed_shutdown_with_set_event_loop(self):
+        for flags in (('-W', 'default'), ('-X', 'dev')):
+            with self.subTest(flags=flags):
+                code = textwrap.dedent("""
+                    import asyncio
+                    loop = asyncio.SelectorEventLoop()
+                    asyncio.set_event_loop(loop)
+                    loop.run_until_complete(asyncio.sleep(0))
+                """)
+                _, _, err = assert_python_ok(*flags, '-c', code)
+                stderr = err.decode('utf-8', 'replace')
+                self.assertNotIn('Exception ignored', stderr)
+                self.assertNotIn('unclosed <socket.socket', stderr)
+
+    def test_self_pipe_atexit_close_registered_before_asyncio_import(self):
+        code = textwrap.dedent("""
+            import atexit
+
+            @atexit.register
+            def cleanup():
+                import asyncio
+                asyncio.get_event_loop().close()
+
+            import asyncio
+            loop = asyncio.SelectorEventLoop()
+            asyncio.set_event_loop(loop)
+            loop.run_until_complete(asyncio.sleep(0))
+        """)
+        _, _, err = assert_python_ok('-W', 'default', '-c', code)
+        stderr = err.decode('utf-8', 'replace')
+        self.assertEqual(stderr, '')
 
     def test_accept_connection_zero_one(self):
         for backlog in [0, 1]:

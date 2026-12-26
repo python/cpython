@@ -1,0 +1,4 @@
+Avoid creating a reference cycle between :class:`asyncio.SelectorEventLoop`
+and its self-pipe reader callback so unclosed selector-based event loops can
+be reclaimed immediately by reference counting and emit
+:exc:`ResourceWarning`.

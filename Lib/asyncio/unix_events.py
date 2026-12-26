@@ -69,18 +69,19 @@ class _UnixSelectorEventLoop(selector_events.BaseSelectorEventLoop):
         else:
             self._watcher = _ThreadedChildWatcher()
 
-    def close(self):
+    def close(self, _warn=warnings.warn):
         super().close()
-        if not sys.is_finalizing():
+        if sys is not None and not sys.is_finalizing():
             for sig in list(self._signal_handlers):
                 self.remove_signal_handler(sig)
         else:
             if self._signal_handlers:
-                warnings.warn(f"Closing the loop {self!r} "
-                              f"on interpreter shutdown "
-                              f"stage, skipping signal handlers removal",
-                              ResourceWarning,
-                              source=self)
+                warn = warnings.warn if warnings is not None else _warn
+                warn(f"Closing the loop {self!r} "
+                     f"on interpreter shutdown "
+                     f"stage, skipping signal handlers removal",
+                     ResourceWarning,
+                     source=self)
                 self._signal_handlers.clear()
 
     def _process_self_data(self, data):
