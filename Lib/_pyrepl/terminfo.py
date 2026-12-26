@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import struct
+import sys
 
 
 # Terminfo constants
@@ -331,8 +332,8 @@ class TermInfo:
         - ncurses/tinfo/lib_setup.c:TINFO_SETUP_TERM()
 
         This version first attempts to read terminfo database files like ncurses,
-        then, if `fallback` is True, falls back to hardcoded capabilities for
-        common terminal types.
+        then, on NetBSD, asks the system's libterminfo, and then, if `fallback`
+        is True, falls back to hardcoded capabilities for common terminal types.
         """
         # If termstr is None or empty, try to get from environment
         if not self.terminal_name:
@@ -344,6 +345,17 @@ class TermInfo:
         try:
             self._parse_terminfo_file(self.terminal_name)
         except (OSError, ValueError):
+            if sys.platform.startswith("netbsd"):
+                try:
+                    from .terminfo_netbsd import read_terminfo
+
+                    _validate_terminal_name_or_raise(self.terminal_name)
+                    self._capabilities = read_terminfo(
+                        self.terminal_name, _STRING_NAMES
+                    )
+                    return
+                except (AttributeError, ImportError, OSError, ValueError):
+                    pass
             if not self.fallback:
                 raise
 

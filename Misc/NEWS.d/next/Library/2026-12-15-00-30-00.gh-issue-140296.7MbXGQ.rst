@@ -1,0 +1,3 @@
+:mod:`!_pyrepl` now asks NetBSD's libterminfo for the terminal
+description, so the new REPL no longer falls back to built-in capabilities
+for terminals that are only in ``/usr/share/misc/terminfo.cdb``.
