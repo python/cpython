@@ -172,8 +172,9 @@ def _filterwarnings(filters, quiet=False):
     if registry:
         registry.clear()
     # Because test_warnings swap the module, we need to look up in the
-    # sys.modules dictionary.
-    wmod = sys.modules['warnings']
+    # sys.modules dictionary.  Use import_module() because the module may
+    # not be there yet if it was imported lazily.
+    wmod = importlib.import_module('warnings')
     with wmod.catch_warnings(record=True) as w:
         # Set filter "always" to record all warnings.
         wmod.simplefilter("always")
