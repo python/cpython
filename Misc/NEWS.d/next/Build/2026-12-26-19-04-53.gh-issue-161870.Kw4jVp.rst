@@ -1,0 +1,3 @@
+When cross-compiling for Linux, ``build-details.json`` now preserves
+``armv5tel``, ``armv6l`` and ``armv7l`` in platform names, uses ``mips64``
+for MIPS64EL and uses the ``ppc`` prefix for PowerPC targets.
