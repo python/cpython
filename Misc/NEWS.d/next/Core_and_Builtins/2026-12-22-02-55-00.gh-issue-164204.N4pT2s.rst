@@ -1,0 +1,2 @@
+Fix attribute and method lookup on unbound :class:`super` objects after
+interpreter specialization.
