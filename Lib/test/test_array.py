@@ -1318,6 +1318,12 @@ class UnicodeTest(StringTest, unittest.TestCase):
     outside = str('\x33')
     minitemsize = 4
 
+    def test_fromunicode_empty(self):
+        a = array.array('w')
+        self.assertIsNone(a.fromunicode(''))
+        self.assertEqual(len(a), 0)
+        self.assertRaises(ValueError, array.array('B').fromunicode, '')
+
     def test_unicode(self):
         self.assertRaises(TypeError, array.array, 'b', 'foo')
 

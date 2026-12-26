@@ -1980,6 +1980,9 @@ array_array_fromunicode_impl(arrayobject *self, PyObject *ustr)
     }
 
     Py_ssize_t ustr_length = PyUnicode_GetLength(ustr);
+    if (ustr_length == 0) {
+        Py_RETURN_NONE;
+    }
     Py_ssize_t old_size = Py_SIZE(self);
     Py_ssize_t new_size = old_size + ustr_length;
 
