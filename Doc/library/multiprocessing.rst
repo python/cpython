@@ -160,6 +160,12 @@ to start a process.  These *start methods* are
     side-effect so it is generally safe for it to use :func:`os.fork`.
     No unnecessary resources are inherited.
 
+    The new processes are children of the server.  In the parent process,
+    :func:`os.times` and :func:`resource.getrusage` do not count their
+    resource usage.  It is normally added to the resource usage of the program
+    when the program exits, because the program then waits up to one second for
+    the server.
+
     Available on POSIX platforms which support passing file descriptors over
     Unix pipes such as Linux.  The default on those, unless there is no
     writable temporary directory (see :func:`tempfile.gettempdir`), which
