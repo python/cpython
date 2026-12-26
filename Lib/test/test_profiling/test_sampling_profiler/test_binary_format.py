@@ -10,7 +10,7 @@ import unittest
 from unittest import mock
 from collections import defaultdict
 
-from test.support import captured_stderr, import_helper
+from test.support import captured_stderr, captured_stdout, import_helper
 
 try:
     import _remote_debugging
@@ -2646,7 +2646,8 @@ class TestBinaryReplayToFlamegraph(BinaryFormatTestBase):
             html_path = file.name
         self.temp_files.append(html_path)
 
-        convert_binary_to_format(bin_path, html_path, "flamegraph")
+        with captured_stdout():
+            convert_binary_to_format(bin_path, html_path, "flamegraph")
 
         with open(html_path, encoding="utf-8") as file:
             content = file.read()
@@ -2729,7 +2730,8 @@ class TestBinaryReplayToJsonl(BinaryFormatTestBase):
             jsonl_path = f.name
         self.temp_files.append(jsonl_path)
 
-        convert_binary_to_format(bin_path, jsonl_path, "jsonl")
+        with captured_stdout():
+            convert_binary_to_format(bin_path, jsonl_path, "jsonl")
 
         with open(jsonl_path, "r", encoding="utf-8") as f:
             return [json.loads(line) for line in f]

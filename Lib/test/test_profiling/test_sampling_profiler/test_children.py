@@ -15,6 +15,7 @@ from unittest.mock import MagicMock, patch
 
 from test.support import (
     SHORT_TIMEOUT,
+    captured_stderr,
     reap_children,
     requires_remote_subprocess_debugging,
     sleeping_retry,
@@ -411,7 +412,7 @@ class TestCLIChildrenFlag(unittest.TestCase):
 
         parser = argparse.ArgumentParser()
 
-        with self.assertRaises(SystemExit):
+        with captured_stderr(), self.assertRaises(SystemExit):
             _validate_args(args, parser)
 
     def test_build_child_profiler_args(self):
