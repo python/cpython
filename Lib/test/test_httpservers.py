@@ -1256,6 +1256,19 @@ class BaseHTTPRequestHandlerTestCase(unittest.TestCase):
         self.assertFalse(self.handler.get_called)
         self.assertEqual(self.handler.requestline, 'GET / HTTP/1.1')
 
+    def test_malformed_header_line(self):
+        # A malformed header line (whitespace before the colon, or no
+        # colon at all) is a bad request, not "too many headers":
+        # RFC 9112 section 5.1 requires a 400 response.
+        for line in (b'X-Foo : bar', b'BadHeaderLine'):
+            with self.subTest(line=line):
+                result = self.send_typical_request(
+                    b'GET / HTTP/1.1\r\nHost: x\r\n' + line + b'\r\n\r\n')
+                self.assertEqual(
+                    result[0], b'HTTP/1.1 400 Malformed header line\r\n')
+                self.assertFalse(self.handler.get_called)
+                self.assertEqual(self.handler.requestline, 'GET / HTTP/1.1')
+
     def test_html_escape_on_error(self):
         result = self.send_typical_request(
             b'<script>alert("hello")</script> / HTTP/1.1')

@@ -350,7 +350,7 @@ class HeaderTests(TestCase):
         ):
             with self.subTest(body=body):
                 resp = client.HTTPResponse(FakeSocket(body))
-                with self.assertRaises(client.HTTPException):
+                with self.assertRaises(client.MalformedHeaderLine):
                     resp.begin()
 
     def test_parse_all_octets(self):

@@ -389,6 +389,12 @@ class BaseHTTPRequestHandler(socketserver.StreamRequestHandler):
                 "Line too long",
                 str(err))
             return False
+        except http.client.MalformedHeaderLine as err:
+            self.send_error(
+                HTTPStatus.BAD_REQUEST,
+                "Malformed header line",
+                str(err))
+            return False
         except http.client.HTTPException as err:
             self.send_error(
                 HTTPStatus.REQUEST_HEADER_FIELDS_TOO_LARGE,

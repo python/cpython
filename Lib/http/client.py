@@ -94,7 +94,8 @@ __all__ = ["HTTPResponse", "HTTPConnection",
            "UnknownTransferEncoding", "UnimplementedFileMode",
            "IncompleteRead", "InvalidURL", "ImproperConnectionState",
            "CannotSendRequest", "CannotSendHeader", "ResponseNotReady",
-           "BadStatusLine", "LineTooLong", "RemoteDisconnected",
+           "BadStatusLine", "LineTooLong", "MalformedHeaderLine",
+           "RemoteDisconnected",
            "ProxyTunnelError", "error", "responses"]
 
 HTTP_PORT = 80
@@ -292,7 +293,7 @@ def _parse_header_lines(header_lines, _class=HTTPMessage):
             # (RFC 9112, section 5.1 requires rejecting whitespace between
             # a field name and its colon).  Refuse the message instead of
             # guessing at its framing.
-            raise HTTPException("malformed header line")
+            raise MalformedHeaderLine("malformed header line")
     return msg
 
 def parse_headers(fp, _class=HTTPMessage, *, _max_headers=None):
@@ -1724,6 +1725,10 @@ class LineTooLong(HTTPException):
     def __init__(self, line_type):
         HTTPException.__init__(self, "got more than %d bytes when reading %s"
                                      % (_MAXLINE, line_type))
+
+class MalformedHeaderLine(HTTPException):
+    """A header line that is not a valid field line was received."""
+    pass
 
 class RemoteDisconnected(ConnectionResetError, BadStatusLine):
     def __init__(self, *pos, **kw):
