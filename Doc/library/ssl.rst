@@ -1273,6 +1273,14 @@ SSL sockets
    Instances of :class:`SSLSocket` must be created using the
    :meth:`SSLContext.wrap_socket` method.
 
+   .. availability:: not WASI.
+
+      Wrapping a socket file descriptor requires an OpenSSL build with
+      socket support.  When OpenSSL is configured with ``no-sock`` (the
+      only configuration available on WASI), :meth:`SSLContext.wrap_socket`
+      raises :exc:`NotImplementedError`; use :class:`SSLObject` with
+      :class:`MemoryBIO` instead.
+
    .. versionchanged:: 3.5
       The :meth:`sendfile` method was added.
 
