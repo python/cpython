@@ -1,0 +1,1 @@
+On Windows, :func:`select.select` is no longer limited to 512 sockets.

@@ -122,35 +122,65 @@ typedef struct {
     int sentinel;                            /* -1 == sentinel */
 } pylist;
 
+/* Short sequences use a small buffer on the stack, longer ones are
+   allocated on the heap: the maps for FD_SETSIZE file descriptors are too
+   large for the C stack margin used by the recursion check (gh-88881). */
+#define SMALL_FD2OBJ_SIZE 16
+
 static void
-reap_obj(pylist fd2obj[FD_SETSIZE + 1])
+reap_obj(pylist *fd2obj, pylist *small)
 {
-    unsigned int i;
-    for (i = 0; i < (unsigned int)FD_SETSIZE + 1 && fd2obj[i].sentinel >= 0; i++) {
+    for (unsigned int i = 0; fd2obj[i].sentinel >= 0; i++) {
         Py_CLEAR(fd2obj[i].obj);
     }
-    fd2obj[0].sentinel = -1;
+    if (fd2obj != small) {
+        PyMem_Free(fd2obj);
+    }
 }
 
 
-/* returns -1 and sets the Python exception if an error occurred, otherwise
-   returns a number >= 0
+/* Convert a sequence of file descriptors to an fd_set and a map of
+   file descriptors to objects (*pfd2obj).  The map is stored in the
+   *small* buffer of SMALL_FD2OBJ_SIZE + 1 entries if it fits,
+   otherwise it is allocated on the heap.
+   Returns -1 and sets the Python exception if an error occurred, otherwise
+   returns a number >= 0.
 */
 static int
-seq2set(PyObject *seq, fd_set *set, pylist fd2obj[FD_SETSIZE + 1])
+seq2set(PyObject *seq, fd_set *set, pylist *small, pylist **pfd2obj)
 {
     int max = -1;
     unsigned int index = 0;
-    Py_ssize_t i;
+    Py_ssize_t i, size;
     PyObject* fast_seq = NULL;
     PyObject* o = NULL;
+    pylist *fd2obj = small;
 
-    fd2obj[0].obj = (PyObject*)0;            /* set list to zero size */
     FD_ZERO(set);
 
     fast_seq = PySequence_Fast(seq, "arguments 1-3 must be sequences");
     if (!fast_seq)
         return -1;
+
+    /* The sequence can be changed by fileno() calls, so the map grows
+       if needed. */
+    size = PySequence_Fast_GET_SIZE(fast_seq);
+#ifndef MS_WINDOWS
+    size = Py_MIN(size, FD_SETSIZE);
+#endif
+    if (size > SMALL_FD2OBJ_SIZE) {
+        fd2obj = PyMem_New(pylist, size + 1);
+        if (fd2obj == NULL) {
+            Py_DECREF(fast_seq);
+            PyErr_NoMemory();
+            return -1;
+        }
+        fd2obj[0].sentinel = -1;
+        *pfd2obj = fd2obj;
+    }
+    else {
+        size = SMALL_FD2OBJ_SIZE;
+    }
 
     for (i = 0; i < PySequence_Fast_GET_SIZE(fast_seq); i++)  {
         SOCKET v;
@@ -174,6 +204,7 @@ seq2set(PyObject *seq, fd_set *set, pylist fd2obj[FD_SETSIZE + 1])
         if (v > max)
             max = v;
 #endif /* _MSC_VER */
+#ifndef MS_WINDOWS
         FD_SET(v, set);
 
         /* add object and its file descriptor to the list */
@@ -181,6 +212,31 @@ seq2set(PyObject *seq, fd_set *set, pylist fd2obj[FD_SETSIZE + 1])
             PyErr_SetString(PyExc_ValueError,
                           "too many file descriptors in select()");
             goto finally;
+        }
+#endif
+        if (index >= (size_t)size) {
+            /* the sequence was extended by fileno() */
+#ifdef MS_WINDOWS
+            Py_ssize_t newsize = 2 * size;
+#else
+            Py_ssize_t newsize = Py_MIN(2 * size, FD_SETSIZE);
+#endif
+            pylist *newmap;
+            if (fd2obj == small) {
+                newmap = PyMem_New(pylist, newsize + 1);
+                if (newmap != NULL) {
+                    memcpy(newmap, small, (index + 1) * sizeof(pylist));
+                }
+            }
+            else {
+                newmap = PyMem_Resize(fd2obj, pylist, newsize + 1);
+            }
+            if (newmap == NULL) {
+                PyErr_NoMemory();
+                goto finally;
+            }
+            *pfd2obj = fd2obj = newmap;
+            size = newsize;
         }
         fd2obj[index].obj = o;
         fd2obj[index].fd = v;
@@ -196,16 +252,92 @@ seq2set(PyObject *seq, fd_set *set, pylist fd2obj[FD_SETSIZE + 1])
     return -1;
 }
 
+#ifdef MS_WINDOWS
+/* On Windows, fd_set is a counted array of sockets, and select() does not
+   depend on FD_SETSIZE, so larger sets are allocated on the heap. */
+
+static int
+socket_compare(const void *a, const void *b)
+{
+    SOCKET x = *(const SOCKET *)a;
+    SOCKET y = *(const SOCKET *)b;
+    return (x > y) - (x < y);
+}
+
+/* Fill an fd_set from the map of file descriptors.  The *small* fd_set is
+   used if it is large enough, otherwise a new fd_set is allocated on the
+   heap.  Returns NULL and sets the Python exception if an error occurred. */
+static fd_set *
+map2set(pylist *fd2obj, fd_set *small)
+{
+    size_t i, n = 0, count = 0;
+    fd_set *set;
+
+    while (fd2obj[n].sentinel >= 0) {
+        n++;
+    }
+    if (n <= FD_SETSIZE) {
+        FD_ZERO(small);
+        for (i = 0; i < n; i++) {
+            FD_SET(fd2obj[i].fd, small);
+        }
+        return small;
+    }
+    if (n > (PY_SSIZE_T_MAX - offsetof(fd_set, fd_array)) / sizeof(SOCKET)) {
+        PyErr_NoMemory();
+        return NULL;
+    }
+    set = PyMem_Malloc(offsetof(fd_set, fd_array) + n * sizeof(SOCKET));
+    if (set == NULL) {
+        PyErr_NoMemory();
+        return NULL;
+    }
+    for (i = 0; i < n; i++) {
+        set->fd_array[i] = fd2obj[i].fd;
+    }
+    /* Remove duplicates, as FD_SET() does. */
+    qsort(set->fd_array, n, sizeof(SOCKET), socket_compare);
+    for (i = 0; i < n; i++) {
+        if (count == 0 || set->fd_array[count - 1] != set->fd_array[i]) {
+            set->fd_array[count++] = set->fd_array[i];
+        }
+    }
+    set->fd_count = (u_int)count;
+    return set;
+}
+
+static void
+free_set(fd_set *set, fd_set *small)
+{
+    if (set != small) {
+        PyMem_Free(set);
+    }
+}
+#endif
+
 /* returns NULL and sets the Python exception if an error occurred */
 static PyObject *
-set2list(fd_set *set, pylist fd2obj[FD_SETSIZE + 1])
+set2list(fd_set *set, pylist *fd2obj)
 {
     int i, j, count=0;
     PyObject *list, *o;
     SOCKET fd;
+#ifdef MS_WINDOWS
+    /* FD_ISSET() is a linear search on Windows. */
+    int sorted = set->fd_count > SMALL_FD2OBJ_SIZE;
+    if (sorted) {
+        qsort(set->fd_array, set->fd_count, sizeof(SOCKET), socket_compare);
+    }
+#  define ISSET(fd, set) \
+    (sorted ? bsearch(&(fd), (set)->fd_array, (set)->fd_count, \
+                      sizeof(SOCKET), socket_compare) != NULL \
+            : FD_ISSET((fd), (set)))
+#else
+#  define ISSET(fd, set) FD_ISSET((fd), (set))
+#endif
 
     for (j = 0; fd2obj[j].sentinel >= 0; j++) {
-        if (FD_ISSET(fd2obj[j].fd, set))
+        if (ISSET(fd2obj[j].fd, set))
             count++;
     }
     list = PyList_New(count);
@@ -215,7 +347,7 @@ set2list(fd_set *set, pylist fd2obj[FD_SETSIZE + 1])
     i = 0;
     for (j = 0; fd2obj[j].sentinel >= 0; j++) {
         fd = fd2obj[j].fd;
-        if (FD_ISSET(fd, set)) {
+        if (ISSET(fd, set)) {
             o = fd2obj[j].obj;
             fd2obj[j].obj = NULL;
             /* transfer ownership */
@@ -229,12 +361,8 @@ set2list(fd_set *set, pylist fd2obj[FD_SETSIZE + 1])
   finally:
     Py_DECREF(list);
     return NULL;
+#undef ISSET
 }
-
-#undef SELECT_USES_HEAP
-#if FD_SETSIZE > 1024
-#define SELECT_USES_HEAP
-#endif /* FD_SETSIZE > 1024 */
 
 /*[clinic input]
 select.select
@@ -275,21 +403,13 @@ select_select_impl(PyObject *module, PyObject *rlist, PyObject *wlist,
                    PyObject *xlist, PyObject *timeout_obj)
 /*[clinic end generated code: output=2b3cfa824f7ae4cf input=cc93e9bb9ffacbaf]*/
 {
-#ifdef SELECT_USES_HEAP
-    pylist *rfd2obj, *wfd2obj, *efd2obj;
-#else  /* !SELECT_USES_HEAP */
-    /* XXX: All this should probably be implemented as follows:
-     * - find the highest descriptor we're interested in
-     * - add one
-     * - that's the size
-     * See: Stevens, APitUE, $12.5.1
-     */
-    pylist rfd2obj[FD_SETSIZE + 1];
-    pylist wfd2obj[FD_SETSIZE + 1];
-    pylist efd2obj[FD_SETSIZE + 1];
-#endif /* SELECT_USES_HEAP */
+    pylist rsmall[SMALL_FD2OBJ_SIZE + 1];
+    pylist wsmall[SMALL_FD2OBJ_SIZE + 1];
+    pylist esmall[SMALL_FD2OBJ_SIZE + 1];
+    pylist *rfd2obj = rsmall, *wfd2obj = wsmall, *efd2obj = esmall;
     PyObject *ret = NULL;
     fd_set ifdset, ofdset, efdset;
+    fd_set *ifds = &ifdset, *ofds = &ofdset, *efds = &efdset;
     struct timeval tv, *tvp;
     int imax, omax, emax, max;
     int n;
@@ -317,31 +437,32 @@ select_select_impl(PyObject *module, PyObject *rlist, PyObject *wlist,
         tvp = &tv;
     }
 
-#ifdef SELECT_USES_HEAP
-    /* Allocate memory for the lists */
-    rfd2obj = PyMem_NEW(pylist, FD_SETSIZE + 1);
-    wfd2obj = PyMem_NEW(pylist, FD_SETSIZE + 1);
-    efd2obj = PyMem_NEW(pylist, FD_SETSIZE + 1);
-    if (rfd2obj == NULL || wfd2obj == NULL || efd2obj == NULL) {
-        if (rfd2obj) PyMem_Free(rfd2obj);
-        if (wfd2obj) PyMem_Free(wfd2obj);
-        if (efd2obj) PyMem_Free(efd2obj);
-        return PyErr_NoMemory();
-    }
-#endif /* SELECT_USES_HEAP */
-
     /* Convert iterables to fd_sets, and get maximum fd number
      * propagates the Python exception set in seq2set()
      */
-    rfd2obj[0].sentinel = -1;
-    wfd2obj[0].sentinel = -1;
-    efd2obj[0].sentinel = -1;
-    if ((imax = seq2set(rlist, &ifdset, rfd2obj)) < 0)
+    rsmall[0].sentinel = -1;
+    wsmall[0].sentinel = -1;
+    esmall[0].sentinel = -1;
+    if ((imax = seq2set(rlist, &ifdset, rsmall, &rfd2obj)) < 0)
         goto finally;
-    if ((omax = seq2set(wlist, &ofdset, wfd2obj)) < 0)
+    if ((omax = seq2set(wlist, &ofdset, wsmall, &wfd2obj)) < 0)
         goto finally;
-    if ((emax = seq2set(xlist, &efdset, efd2obj)) < 0)
+    if ((emax = seq2set(xlist, &efdset, esmall, &efd2obj)) < 0)
         goto finally;
+#ifdef MS_WINDOWS
+    if ((ifds = map2set(rfd2obj, &ifdset)) == NULL) {
+        ifds = &ifdset;
+        goto finally;
+    }
+    if ((ofds = map2set(wfd2obj, &ofdset)) == NULL) {
+        ofds = &ofdset;
+        goto finally;
+    }
+    if ((efds = map2set(efd2obj, &efdset)) == NULL) {
+        efds = &efdset;
+        goto finally;
+    }
+#endif
 
     max = imax;
     if (omax > max) max = omax;
@@ -356,9 +477,9 @@ select_select_impl(PyObject *module, PyObject *rlist, PyObject *wlist,
         errno = 0;
         n = select(
             max,
-            imax ? &ifdset : NULL,
-            omax ? &ofdset : NULL,
-            emax ? &efdset : NULL,
+            imax ? ifds : NULL,
+            omax ? ofds : NULL,
+            emax ? efds : NULL,
             tvp);
         Py_END_ALLOW_THREADS
 
@@ -373,9 +494,9 @@ select_select_impl(PyObject *module, PyObject *rlist, PyObject *wlist,
             timeout = _PyDeadline_Get(deadline);
             if (timeout < 0) {
                 /* bpo-35310: lists were unmodified -- clear them explicitly */
-                FD_ZERO(&ifdset);
-                FD_ZERO(&ofdset);
-                FD_ZERO(&efdset);
+                FD_ZERO(ifds);
+                FD_ZERO(ofds);
+                FD_ZERO(efds);
                 n = 0;
                 break;
             }
@@ -398,9 +519,9 @@ select_select_impl(PyObject *module, PyObject *rlist, PyObject *wlist,
            convenient to test for this after all three calls... but
            is that acceptable?
         */
-        rlist = set2list(&ifdset, rfd2obj);
-        wlist = set2list(&ofdset, wfd2obj);
-        xlist = set2list(&efdset, efd2obj);
+        rlist = set2list(ifds, rfd2obj);
+        wlist = set2list(ofds, wfd2obj);
+        xlist = set2list(efds, efd2obj);
         if (PyErr_Occurred())
             ret = NULL;
         else
@@ -412,14 +533,14 @@ select_select_impl(PyObject *module, PyObject *rlist, PyObject *wlist,
     }
 
   finally:
-    reap_obj(rfd2obj);
-    reap_obj(wfd2obj);
-    reap_obj(efd2obj);
-#ifdef SELECT_USES_HEAP
-    PyMem_Free(rfd2obj);
-    PyMem_Free(wfd2obj);
-    PyMem_Free(efd2obj);
-#endif /* SELECT_USES_HEAP */
+#ifdef MS_WINDOWS
+    free_set(ifds, &ifdset);
+    free_set(ofds, &ofdset);
+    free_set(efds, &efdset);
+#endif
+    reap_obj(rfd2obj, rsmall);
+    reap_obj(wfd2obj, wsmall);
+    reap_obj(efd2obj, esmall);
     return ret;
 }
 
