@@ -13,6 +13,7 @@ extern "C" {
 #endif
 
 #include "Python.h"
+#include "pycore_bitutils.h"
 #include "pycore_hashtable.h"
 #include <stdint.h>
 #include <stdio.h>
@@ -692,6 +693,21 @@ static inline size_t
 status_bitmap_size(uint32_t sample_count)
 {
     return ((size_t)sample_count + CHAR_BIT - 1) / CHAR_BIT;
+}
+
+static inline unsigned
+stream_id_bit_width(uint32_t stream_count)
+{
+    return stream_count <= 1
+        ? 0
+        : (unsigned)_Py_bit_length(stream_count - 1);
+}
+
+static inline size_t
+stream_id_column_size(uint32_t sample_count, uint32_t stream_count)
+{
+    unsigned width = stream_id_bit_width(stream_count);
+    return ((size_t)sample_count * width + CHAR_BIT - 1) / CHAR_BIT;
 }
 
 /* Generic array growth - returns new pointer or NULL (sets PyErr_NoMemory)
