@@ -2,6 +2,7 @@ import os
 import pickle
 import re
 import tempfile
+import time
 import unittest
 import unittest.mock
 from test import support
@@ -11,6 +12,7 @@ from test.support.script_helper import assert_python_ok
 
 
 turtle = import_helper.import_module('turtle')
+tkinter = import_helper.import_module('tkinter')
 Vec2D = turtle.Vec2D
 
 test_config = """\
@@ -843,6 +845,539 @@ class TurtleDocstringTranslationTest(unittest.TestCase):
 
             self.assertIn('Cannot find docsdict for ga', out)
             self.assertIn('Move the turtle forward', out)
+
+
+class TurtleGUITestCase(VectorComparisonMixin, unittest.TestCase):
+
+    @classmethod
+    def setUpClass(cls):
+        support.requires('gui')
+        from test.test_tkinter import support as tk_support
+        cls.tk_support = tk_support
+        cls.gif = support.findfile('python.gif', subdir='tkinterdata')
+        cls.root = tkinter.Tk()
+        cls.root.withdraw()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.root.update_idletasks()
+        cls.root.destroy()
+        del cls.root
+
+    def setUp(self):
+        self.canvas = turtle.ScrolledCanvas(self.root)
+        self.canvas.pack(expand=1, fill="both")
+        self.screen = turtle.TurtleScreen(self.canvas)
+        self.screen.delay(0)
+
+    def tearDown(self):
+        if self.screen in turtle.RawTurtle.screens:
+            turtle.RawTurtle.screens.remove(self.screen)
+        self.root.unbind('<Configure>')
+        for w in self.root.winfo_children():
+            w.destroy()
+        self.root.withdraw()
+
+    def new_turtle(self, **kwargs):
+        t = turtle.RawTurtle(self.screen, **kwargs)
+        t.speed(0)
+        return t
+
+    def map_window(self):
+        self.root.deiconify()
+        if not self.tk_support.wait_until_mapped(self.canvas._canvas):
+            self.skipTest('window was not mapped by the window manager')
+
+    def window_coords(self, x, y):
+        cv = self.canvas._canvas
+        return round(x - cv.canvasx(0)), round(-y - cv.canvasy(0))
+
+    def click(self, x, y):
+        x, y = self.window_coords(x, y)
+        self.tk_support.simulate_mouse_click(self.canvas._canvas, x, y)
+        self.canvas.update()
+
+
+class TestScrolledCanvasGUI(TurtleGUITestCase):
+
+    def test_reset(self):
+        self.canvas.reset(canvwidth=2000, canvheight=1000, bg='red')
+        self.assertEqual(self.canvas.canvwidth, 2000)
+        self.assertEqual(self.canvas.canvheight, 1000)
+        self.assertEqual(self.canvas.cget('scrollregion'),
+                         '-1000 -500 1000 500')
+        self.assertEqual(self.canvas.cget('bg'), 'red')
+
+    def test_adjustScrolls_large_canvas(self):
+        self.map_window()
+        self.canvas.reset(canvwidth=20, canvheight=20)
+        self.canvas.reset(canvwidth=2000, canvheight=2000)
+        self.assertTrue(self.canvas.hscroll.grid_info())
+        self.assertTrue(self.canvas.vscroll.grid_info())
+
+    def test_adjustScrolls_small_canvas(self):
+        self.map_window()
+        self.canvas.reset(canvwidth=20, canvheight=20)
+        self.assertFalse(self.canvas.hscroll.grid_info())
+        self.assertFalse(self.canvas.vscroll.grid_info())
+        self.assertEqual(self.canvas.xview(), (0.0, 1.0))
+        self.assertEqual(self.canvas.yview(), (0.0, 1.0))
+
+
+class TestTurtleScreenGUI(TurtleGUITestCase):
+
+    def test_bgcolor(self):
+        self.screen.bgcolor('orange')
+        self.assertEqual(self.screen.bgcolor(), 'orange')
+        self.assertEqual(self.canvas.cget('bg'), 'orange')
+        self.screen.bgcolor(0.5, 0, 0.5)
+        self.assertVectorsAlmostEqual(self.screen.bgcolor(),
+                                      (128/255, 0.0, 128/255))
+        self.screen.bgcolor('#FFFFFF')
+        self.assertVectorsAlmostEqual(self.screen.bgcolor(), (1.0, 1.0, 1.0))
+
+    def test_bgpic(self):
+        self.assertEqual(self.screen.bgpic(), 'nopic')
+        self.screen.bgpic(self.gif)
+        self.assertEqual(self.screen.bgpic(), self.gif)
+        self.assertEqual(self.canvas.itemcget(self.screen._bgpic, 'image'),
+                         str(self.screen._bgpics[self.gif]))
+        self.assertRaises(tkinter.TclError, self.screen.bgpic,
+                          'this is garbage')
+        self.screen.bgpic('nopic')
+        self.assertEqual(self.screen.bgpic(), 'nopic')
+        self.assertEqual(self.canvas.itemcget(self.screen._bgpic, 'image'),
+                         '')
+
+    def test_mode(self):
+        t = self.new_turtle()
+        self.screen.mode('logo')
+        self.assertEqual(self.screen.mode(), 'logo')
+        expected = [0.0, 0.0, -5.0, 9.0, 0.0, 7.0, 5.0, 9.0]
+        self.assertVectorsAlmostEqual(self.canvas.coords(t.turtle._item),
+                                      expected)
+        t.forward(10)
+        self.assertVectorsAlmostEqual(t.position(), (0, 10))
+        self.screen.mode('standard')
+        self.assertEqual(self.screen.mode(), 'standard')
+        expected = [0.0, 0.0, -9.0, -5.0, -7.0, 0.0, -9.0, 5.0]
+        self.assertVectorsAlmostEqual(self.canvas.coords(t.turtle._item),
+                                      expected)
+        t.forward(10)
+        self.assertVectorsAlmostEqual(t.position(), (10, 0))
+        self.screen.mode('world')
+        self.assertEqual(self.screen.mode(), 'world')
+        self.assertRaises(turtle.TurtleGraphicsError, self.screen.mode,
+                          'garbage')
+
+    def test_register_shape(self):
+        self.screen.register_shape('tri', ((0, 0), (10, 10), (-10, 10)))
+        self.assertIn('tri', self.screen.getshapes())
+        t = self.new_turtle(shape='tri')
+        self.assertEqual(self.canvas.type(t.turtle._item), 'polygon')
+        self.screen.register_shape(self.gif)
+        t.shape(self.gif)
+        self.assertEqual(self.canvas.type(t.turtle._item), 'image')
+
+    def test_clear(self):
+        self.screen.bgcolor('orange')
+        t = self.new_turtle()
+        t.clone()
+        self.screen.delay(100)
+        self.assertEqual(len(self.screen.turtles()), 2)
+        self.screen.clear()
+        self.assertEqual(self.screen.bgcolor(), 'white')
+        self.assertEqual(self.screen.turtles(), [])
+        self.assertEqual(self.screen.delay(), turtle._CFG['delay'])
+        self.assertEqual(self.canvas.find_all(), (self.screen._bgpic,))
+
+    def test_tracer(self):
+        t = self.new_turtle()
+        self.screen.tracer(0)
+        t.forward(100)
+        self.assertEqual(self.canvas.coords(t.currentLineItem), [0.0] * 4)
+        self.screen.update()
+        self.assertEqual(self.canvas.coords(t.currentLineItem),
+                         [0.0, 0.0, 100.0, 0.0])
+
+    def test_setworldcoordinates(self):
+        t = self.new_turtle()
+        width = self.screen.window_width() - 20
+        height = self.screen.window_height() - 20
+        self.screen.setworldcoordinates(0, 0, 50, 50)
+        self.assertEqual(self.screen.mode(), 'world')
+        self.assertEqual(self.screen.screensize(), (width, height))
+        t.goto(25, 25)
+        self.assertVectorsAlmostEqual(self.canvas.coords(t.currentLineItem),
+                                      [0.0, 0.0, width / 2, -height / 2])
+        t.penup()
+        width = self.screen.window_width() - 20
+        height = self.screen.window_height() - 20
+        self.screen.setworldcoordinates(0, 0, 100, 100)
+        self.assertVectorsAlmostEqual(self.canvas.coords(t.items[0]),
+                                      [0.0, 0.0, width / 4, -height / 4])
+        region = self.canvas.cget('scrollregion').split()
+        self.assertVectorsAlmostEqual([float(value) for value in region],
+                                      [0, -height, width, 0])
+        self.screen.mode('standard')
+        region = self.canvas.cget('scrollregion').split()
+        self.assertEqual([float(value) for value in region],
+                         [-width // 2, -height // 2, width // 2, height // 2])
+
+    def test_screensize(self):
+        self.screen.screensize(canvwidth=300, canvheight=200, bg='orange')
+        self.assertEqual(self.screen.screensize(), (300, 200))
+        self.assertEqual(self.screen.bgcolor(), 'orange')
+
+    def test_window_size(self):
+        self.map_window()
+        self.assertEqual(self.screen.window_width(),
+                         self.root.winfo_width())
+        self.assertEqual(self.screen.window_height(),
+                         self.root.winfo_height())
+
+    def test_onclick(self):
+        clicks = []
+        self.map_window()
+        self.screen.onclick(lambda x, y: clicks.append((x, y)))
+        self.click(30, 40)
+        self.assertEqual(clicks, [(30, 40)])
+        self.screen.onclick(None)
+        self.click(30, 40)
+        self.assertEqual(clicks, [(30, 40)])
+
+    def test_bad_color(self):
+        t = self.new_turtle()
+        self.assertRaises(turtle.TurtleGraphicsError, self.screen.bgcolor,
+                          'no such color')
+        self.assertRaises(turtle.TurtleGraphicsError, t.color,
+                          'no such color')
+        self.assertRaises(turtle.TurtleGraphicsError, t.color, '#000ffff')
+        t.color('#00ffff')
+        self.assertEqual(self.canvas.itemcget(t.turtle._item, 'fill'),
+                         '#00ffff')
+
+    def test_onkey(self):
+        cv = self.canvas._canvas
+        self.screen.onkey(lambda: None, 'Up')
+        self.assertTrue(cv.bind('<KeyRelease-Up>'))
+        self.screen.onkey(None, 'Up')
+        self.assertFalse(cv.bind('<KeyRelease-Up>'))
+
+    def test_onkeypress(self):
+        cv = self.canvas._canvas
+        self.screen.onkeypress(lambda: None, 'Up')
+        self.assertTrue(cv.bind('<KeyPress-Up>'))
+        self.screen.onkeypress(lambda: None)
+        self.assertTrue(cv.bind('<KeyPress>'))
+        self.screen.onkeypress(None, 'Up')
+        self.assertFalse(cv.bind('<KeyPress-Up>'))
+        self.screen.onkeypress(None)
+        self.assertFalse(cv.bind('<KeyPress>'))
+
+    def test_ontimer(self):
+        events = []
+        self.screen.ontimer(lambda: events.append('idle'))
+        self.screen.ontimer(lambda: events.append('timer'), 1)
+        deadline = time.monotonic() + support.SHORT_TIMEOUT
+        while len(events) < 2 and time.monotonic() < deadline:
+            self.canvas.update()
+            time.sleep(0.01)
+        self.assertEqual(sorted(events), ['idle', 'timer'])
+
+
+class TestRawTurtleGUI(TurtleGUITestCase):
+
+    def test_clear(self):
+        t = self.new_turtle()
+        t.forward(100)
+        stamp = t.stamp()
+        self.assertEqual(t.stampItems, [stamp])
+        t.clear()
+        self.assertEqual(t.stampItems, [])
+        self.assertNotIn(stamp, self.canvas.find_all())
+
+        t.color('red', 'yellow')
+        t.begin_fill()
+        for i in range(3):
+            t.forward(50)
+            t.left(120)
+        t.end_fill()
+        items = t.items[:]
+        t.clear()
+        self.assertEqual(len(t.items), 1)
+        self.assertFalse(set(items) & set(self.canvas.find_all()))
+
+    def test_stamp(self):
+        t = self.new_turtle()
+        t.forward(100)
+        t.left(45.3)
+        t.forward(240.3)
+        coords = self.canvas.coords(t.turtle._item)
+        stamp = t.stamp()
+        self.assertEqual(t.stampItems, [stamp])
+        self.assertVectorsAlmostEqual(self.canvas.coords(stamp), coords)
+        t.forward(300)
+        self.assertVectorsAlmostEqual(self.canvas.coords(stamp), coords)
+
+    def test_clearstamp(self):
+        t = self.new_turtle()
+        for i in range(9):
+            t.circle(30, 40)
+            t.stamp()
+        stamps = t.stampItems[:]
+        while stamps:
+            self.assertEqual(t.stampItems, stamps)
+            stamp = stamps.pop()
+            t.clearstamp(stamp)
+            self.assertNotIn(stamp, self.canvas.find_all())
+        self.assertEqual(t.stampItems, [])
+
+    def test_clearstamps(self):
+        t = self.new_turtle()
+        for i in range(9):
+            t.circle(30, 40)
+            t.stamp()
+        stamps = t.stampItems[:]
+        self.assertEqual(len(stamps), 9)
+        t.clearstamps(2)
+        self.assertEqual(t.stampItems, stamps[2:])
+        t.clearstamps(-2)
+        self.assertEqual(t.stampItems, stamps[2:-2])
+        t.clearstamps()
+        self.assertEqual(t.stampItems, [])
+        self.assertFalse(set(stamps) & set(self.canvas.find_all()))
+
+    def test_fill(self):
+        t = self.new_turtle()
+        t.color('blue')
+        t.begin_fill()
+        for i in range(3):
+            t.forward(30)
+            t.left(90)
+        expected = [(0, 0), (30, 0), (30, 30), (0, 30)]
+        self.assertEqual(len(t._fillpath), len(expected))
+        for point, expected_point in zip(t._fillpath, expected):
+            self.assertVectorsAlmostEqual(point, expected_point)
+        item = t._fillitem
+        t.end_fill()
+        self.assertVectorsAlmostEqual(self.canvas.coords(item),
+                                      [0, 0, 30, 0, 30, -30, 0, -30])
+        self.assertEqual(self.canvas.itemcget(item, 'fill'), 'blue')
+
+    def test_clone(self):
+        t = self.new_turtle(shape='circle')
+        t.color('light blue', 'purple')
+        t.forward(30)
+        clone = t.clone()
+        self.assertEqual(self.screen.turtles(), [t, clone])
+        self.assertEqual(clone.shape(), t.shape())
+        self.assertEqual(clone.color(), t.color())
+        self.assertEqual(clone.position(), t.position())
+        self.assertNotEqual(clone.turtle._item, t.turtle._item)
+        self.assertVectorsAlmostEqual(self.canvas.coords(clone.turtle._item),
+                                      self.canvas.coords(t.turtle._item))
+        clone.forward(30)
+        self.assertVectorsAlmostEqual(t.position(), (30, 0))
+        self.assertVectorsAlmostEqual(clone.position(), (60, 0))
+
+    def test_circle(self):
+        t = self.new_turtle()
+        unit_circle = [0.0, 0.0, 0.5, -0.13397459621556132,
+                       0.8660254037844386, -0.5, 1.0, -1,
+                       0.8660254037844388, -1.5, 0.5, -1.8660254037844386,
+                       0, -2.0, -0.5, -1.8660254037844388,
+                       -0.8660254037844387, -1.5, -1, -1,
+                       -0.8660254037844395, -0.5, -0.5, -0.13397459621556135,
+                       0, 0]
+        t.circle(1)
+        self.assertVectorsAlmostEqual(self.canvas.coords(t.items[0]),
+                                      unit_circle)
+        t.clear()
+        for upper_bound in range(8, 27, 6):
+            t.circle(1, 90)
+            self.assertVectorsAlmostEqual(self.canvas.coords(t.items[0]),
+                                          unit_circle[:upper_bound])
+        t.clear()
+        t.circle(15, steps=3)
+        expected = [0, 0, 12.990381056766632, -22.5,
+                    -12.990381056766632, -22.5, 0, 0]
+        self.assertVectorsAlmostEqual(self.canvas.coords(t.items[0]),
+                                      expected)
+        t.clear()
+        t.circle(-15, steps=3)
+        expected = [0, 0, 12.990381056766605, 22.5,
+                    -12.990381056766562, 22.5, 0, 0]
+        self.assertVectorsAlmostEqual(self.canvas.coords(t.items[0]),
+                                      expected)
+        t.clear()
+        t.circle(15, steps=6)
+        self.assertEqual(len(self.canvas.coords(t.items[0])), 6 * 2 + 2)
+
+    def test_dot(self):
+        t = self.new_turtle()
+        t.penup()
+        t.goto(30, 40)
+        t.dot()
+        dot = t.items[-2]
+        self.assertEqual(self.canvas.coords(dot), [30.0, -40.0, 30.0, -40.0])
+        self.assertEqual(float(self.canvas.itemcget(dot, 'width')), 5)
+        self.assertEqual(self.canvas.itemcget(dot, 'fill'), 'black')
+        t.dot(10, 'blue')
+        dot = t.items[-2]
+        self.assertEqual(self.canvas.coords(dot), [30.0, -40.0, 30.0, -40.0])
+        self.assertEqual(float(self.canvas.itemcget(dot, 'width')), 10)
+        self.assertEqual(self.canvas.itemcget(dot, 'fill'), 'blue')
+        self.assertFalse(t.isdown())
+
+    def test_write(self):
+        t = self.new_turtle()
+        t.penup()
+        t.goto(30, 40)
+        t.color('red')
+        t.write('spam', align='center')
+        item = t.items[-1]
+        self.assertEqual(self.canvas.type(item), 'text')
+        self.assertEqual(self.canvas.itemcget(item, 'text'), 'spam')
+        self.assertEqual(self.canvas.itemcget(item, 'fill'), 'red')
+        self.assertEqual(self.canvas.itemcget(item, 'anchor'), 's')
+        self.assertEqual(self.canvas.coords(item), [29.0, -40.0])
+        self.assertEqual(t.position(), (30, 40))
+        t.write(42, align='right')
+        item = t.items[-1]
+        self.assertEqual(self.canvas.itemcget(item, 'text'), '42')
+        self.assertEqual(self.canvas.itemcget(item, 'anchor'), 'se')
+
+    def test_write_move(self):
+        t = self.new_turtle()
+        t.write('spam', move=True)
+        item = t.items[-1]
+        self.assertEqual(self.canvas.type(item), 'text')
+        self.assertGreater(t.xcor(), 0)
+        self.assertEqual(t.position(), (self.canvas.bbox(item)[2] - 1, 0))
+        self.assertEqual(self.canvas.coords(t.currentLineItem),
+                         [0.0, 0.0, t.xcor(), 0.0])
+
+    def test_write_undo(self):
+        t = self.new_turtle()
+        t.write('spam', move=True)
+        item = t.items[-1]
+        t.undo()
+        self.assertEqual(t.position(), (0, 0))
+        self.assertNotIn(item, t.items)
+        self.assertNotIn(item, self.canvas.find_all())
+
+    def test_undo(self):
+        t = self.new_turtle()
+        t.forward(100)
+        self.assertEqual(self.canvas.coords(t.currentLineItem),
+                         [0.0, 0.0, 100.0, 0.0])
+        t.undo()
+        self.assertEqual(t.position(), (0, 0))
+        self.assertEqual(self.canvas.coords(t.currentLineItem), [0.0] * 4)
+
+    def test_pen(self):
+        t = self.new_turtle()
+        t.pencolor('red')
+        t.pensize(5)
+        t.forward(50)
+        line = t.currentLineItem
+        self.assertEqual(self.canvas.coords(line), [0.0, 0.0, 50.0, 0.0])
+        self.assertEqual(self.canvas.itemcget(line, 'fill'), 'red')
+        self.assertEqual(float(self.canvas.itemcget(line, 'width')), 5)
+        t.penup()
+        t.forward(50)
+        self.assertEqual(self.canvas.coords(line), [0.0, 0.0, 50.0, 0.0])
+        self.assertEqual(self.canvas.coords(t.currentLineItem), [0.0] * 4)
+        t.pendown()
+        t.pencolor('blue')
+        t.forward(50)
+        self.assertEqual(self.canvas.coords(t.currentLineItem),
+                         [100.0, 0.0, 150.0, 0.0])
+        self.assertEqual(self.canvas.itemcget(t.currentLineItem, 'fill'),
+                         'blue')
+        self.assertEqual(self.canvas.itemcget(line, 'fill'), 'red')
+
+    def test_hideturtle(self):
+        t = self.new_turtle()
+        item = t.turtle._item
+        coords = [0.0, 0.0, -9.0, -5.0, -7.0, 0.0, -9.0, 5.0]
+        self.assertVectorsAlmostEqual(self.canvas.coords(item), coords)
+        self.assertEqual(self.canvas.itemcget(item, 'fill'), 'black')
+        t.hideturtle()
+        self.assertEqual(self.canvas.coords(item), [0.0] * 6)
+        self.assertEqual(self.canvas.itemcget(item, 'fill'), '')
+        t.showturtle()
+        self.assertVectorsAlmostEqual(self.canvas.coords(item), coords)
+        self.assertEqual(self.canvas.itemcget(item, 'fill'), 'black')
+
+    def test_image_shape(self):
+        self.screen.register_shape(self.gif)
+        image = str(self.screen._shapes[self.gif]._data)
+        t = self.new_turtle(shape=self.gif)
+        t.penup()
+        t.goto(30, 40)
+        item = t.turtle._item
+        self.assertEqual(self.canvas.type(item), 'image')
+        self.assertEqual(self.canvas.coords(item), [30.0, -40.0])
+        self.assertEqual(self.canvas.itemcget(item, 'image'), image)
+        stamp = t.stamp()
+        t.goto(0, 0)
+        self.assertEqual(self.canvas.coords(stamp), [30.0, -40.0])
+        self.assertEqual(self.canvas.itemcget(stamp, 'image'), image)
+        t.hideturtle()
+        self.assertNotEqual(self.canvas.itemcget(item, 'image'), image)
+
+    def test_compound_shape(self):
+        shape = turtle.Shape('compound')
+        shape.addcomponent(((0, 0), (10, 0), (10, 10)), 'red', 'blue')
+        shape.addcomponent(((0, 0), (-10, 0), (-10, -10)), 'green')
+        self.screen.register_shape('spam', shape)
+        t = self.new_turtle(shape='spam')
+        first, second = t.turtle._item
+        self.assertEqual(self.canvas.itemcget(first, 'fill'), 'red')
+        self.assertEqual(self.canvas.itemcget(first, 'outline'), 'blue')
+        self.assertEqual(self.canvas.itemcget(second, 'fill'), 'green')
+        self.assertEqual(self.canvas.itemcget(second, 'outline'), 'green')
+        stamp = t.stamp()
+        self.assertEqual(len(stamp), 2)
+        t.forward(50)
+        self.assertVectorsAlmostEqual(self.canvas.coords(first),
+                                      [50, 0, 50, 10, 60, 10])
+        self.assertVectorsAlmostEqual(self.canvas.coords(stamp[0]),
+                                      [0, 0, 0, 10, 10, 10])
+        t.clearstamp(stamp)
+        self.assertFalse(set(stamp) & set(self.canvas.find_all()))
+
+    def test_onclick(self):
+        clicks = []
+        t = self.new_turtle(shape='square')
+        t.shapesize(3)
+        self.map_window()
+        t.onclick(lambda x, y: clicks.append((x, y)))
+        self.click(10, 20)
+        self.assertEqual(clicks, [(10, 20)])
+        self.click(100, 100)
+        self.assertEqual(clicks, [(10, 20)])
+        t.onclick(None)
+        self.click(10, 20)
+        self.assertEqual(clicks, [(10, 20)])
+
+    def test_onrelease(self):
+        t = self.new_turtle()
+        item = t.turtle._item
+        t.onrelease(lambda x, y: None)
+        self.assertTrue(self.canvas.tag_bind(item, '<Button1-ButtonRelease>'))
+        t.onrelease(None)
+        self.assertFalse(self.canvas.tag_bind(item, '<Button1-ButtonRelease>'))
+
+    def test_ondrag(self):
+        t = self.new_turtle()
+        item = t.turtle._item
+        t.ondrag(lambda x, y: None)
+        self.assertTrue(self.canvas.tag_bind(item, '<Button1-Motion>'))
+        t.ondrag(None)
+        self.assertFalse(self.canvas.tag_bind(item, '<Button1-Motion>'))
 
 
 if __name__ == '__main__':
