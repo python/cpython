@@ -591,6 +591,28 @@ reader_next(struct tok_state *tok, _PyTok_Chunk *chunk)
     Py_UNREACHABLE();
 }
 
+static _PyTok_Off
+append_source_lines(_PyTok_SourceText *source, const char *data,
+                    Py_ssize_t len)
+{
+    _PyTok_Off start = -1;
+    do {
+        const char *newline = memchr(data, '\n', len);
+        Py_ssize_t line_len = newline != NULL ? newline - data + 1 : len;
+        _PyTok_Off line_start = _PyTok_SourceAppendLine(
+            source, data, line_len);
+        if (line_start < 0) {
+            return -1;
+        }
+        if (start < 0) {
+            start = line_start;
+        }
+        data += line_len;
+        len -= line_len;
+    } while (len > 0);
+    return start;
+}
+
 static void
 reset_streaming_buffer(struct tok_state *tok)
 {
@@ -650,7 +672,7 @@ _PyTok_ReaderUnderflow(struct tok_state *tok)
         if (streaming && reset_buffer) {
             reset_streaming_buffer(tok);
         }
-        _PyTok_Off source_start = _PyTok_SourceAppendLine(
+        _PyTok_Off source_start = append_source_lines(
             &tok->source, chunk.data, chunk.len);
         if (source_start < 0) {
             _PyTok_ChunkClear(&chunk);
