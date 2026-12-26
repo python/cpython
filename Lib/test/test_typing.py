@@ -3087,6 +3087,32 @@ class ProtocolTests(BaseTestCase):
         P.__init__(c, 1)
         self.assertEqual(c.x, 1)
 
+    def test_protocol_defining_init_cannot_be_instantiated(self):
+        class P(Protocol):
+            def __init__(self):
+                pass
+
+        with self.assertRaisesRegex(TypeError, 'Protocols cannot be instantiated'):
+            P()
+
+    def test_protocol_init_via_super_in_init_subclass(self):
+        class P(Protocol):
+            def __init__(self, x):
+                self.x = x
+
+        seen = []
+
+        class Register:
+            def __init_subclass__(cls):
+                super().__init_subclass__()
+                seen.append(cls().x)
+
+        class C(P, Register):
+            def __init__(self):
+                super().__init__(42)
+
+        self.assertEqual(seen, [42])
+
     def test_concrete_class_inheriting_init_from_protocol(self):
         class P(Protocol):
             x: int
@@ -3098,6 +3124,19 @@ class ProtocolTests(BaseTestCase):
         c = C(1)
         self.assertIsInstance(c, C)
         self.assertEqual(c.x, 1)
+
+    def test_protocol_with_classmethod_init(self):
+        class P(Protocol):
+            @classmethod
+            def __init__(cls, value):
+                cls.value = value
+
+        class C(P): pass
+
+        with self.assertRaisesRegex(TypeError, 'Protocols cannot be instantiated'):
+            P(1)
+        self.assertIsInstance(C(2), C)
+        self.assertEqual(C.value, 2)
 
     def test_cannot_instantiate_abstract(self):
         @runtime_checkable
