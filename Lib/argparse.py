@@ -1396,7 +1396,6 @@ class _SubParsersAction(Action):
         if 'help' in kwargs:
             help = kwargs.pop('help')
             choice_action = self._ChoicesPseudoAction(name, aliases, help)
-            self._choices_actions.append(choice_action)
         else:
             choice_action = None
 
@@ -1404,6 +1403,7 @@ class _SubParsersAction(Action):
         parser = self._parser_class(**kwargs)
         if choice_action is not None:
             parser._check_help(choice_action)
+            self._choices_actions.append(choice_action)
         self._name_parser_map[name] = parser
 
         # make parser available under aliases also

@@ -3143,6 +3143,19 @@ class TestAddSubparsers(TestCase):
         self.assert_bad_help(TypeError, subparsers.add_parser, '1',
                              help='%(prog)d')
 
+    def test_invalid_subparser_help_is_not_recorded(self):
+        # gh-164431: add_parser() must not record the choice help before
+        # validating it, otherwise a rejected help string is left behind
+        # and a later format_help() call raises.
+        parser = argparse.ArgumentParser(prog='PROG')
+        subparsers = parser.add_subparsers()
+        with self.assertRaises(ValueError):
+            subparsers.add_parser('new', help='100% new')
+        self.assertEqual(subparsers._choices_actions, [])
+        subparsers.add_parser('new', help='100%% new')
+        self.assertEqual(len(subparsers._choices_actions), 1)
+        self.assertIn('new', parser.format_help())
+
     def test_subparser_title_help(self):
         parser = ErrorRaisingArgumentParser(prog='PROG',
                                             description='main description')
