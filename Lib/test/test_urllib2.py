@@ -1958,6 +1958,18 @@ class HandlerTests(unittest.TestCase):
                              % proxy_override)
         self.assertTrue(proxy_bypass("www.example.com", "www.example.com;"))
 
+    def test_winreg_proxy_bypass_local_ipv6(self):
+        # gh-164375: "<local>" must not bypass the proxy for IPv6 addresses,
+        # which usually have no dots, except for the loopback address.
+        proxy_bypass = _proxy_bypass_winreg_override
+        for host in ("[2001:db8::1]", "[2001:db8::1]:8080", "[fe80::1]",
+                     "[::ffff:192.0.2.1]", "[invalid]"):
+            with self.subTest(host=host):
+                self.assertFalse(proxy_bypass(host, "<local>"))
+        for host in ("[::1]", "[::1]:8080", "[0:0:0:0:0:0:0:1]"):
+            with self.subTest(host=host):
+                self.assertTrue(proxy_bypass(host, "<local>"))
+
     @unittest.skipUnless(sys.platform == 'darwin', "only relevant for OSX")
     def test_osx_proxy_bypass(self):
         bypass = {
