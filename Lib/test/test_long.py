@@ -1,9 +1,11 @@
 import unittest
 from test import support
+from test.support import import_helper
 
 import sys
 
 import random
+import inspect
 import math
 import array
 
@@ -1587,6 +1589,46 @@ class LongTest(unittest.TestCase):
             array.array('B', b'\xff\x00\x00'), 'big', signed=True), -65536)
         self.assertEqual(int.from_bytes(
             memoryview(b'\xff\x00\x00'), 'big', signed=True), -65536)
+        self.assertEqual(int.from_bytes(
+            bytearray(b'\x01\x02'), 'little'), 0x0201)
+        # gh-164369: a non-contiguous buffer is read like bytes().
+        for m in (
+            memoryview(b'\x01\x02\x03\xff')[::-1],
+            memoryview(b'\xff\x00\x02\x00')[::2],
+            memoryview(array.array('H', [1, 2, 0xffff]))[::-1],
+        ):
+            self.assertFalse(m.c_contiguous)
+            for byteorder in 'big', 'little':
+                for signed in False, True:
+                    with self.subTest(m=bytes(m), byteorder=byteorder,
+                                      signed=signed):
+                        self.assertEqual(
+                            int.from_bytes(m, byteorder, signed=signed),
+                            int.from_bytes(bytes(m), byteorder, signed=signed))
+
+        # The buffer is requested once, in the same way as in bytes().
+        requests = []
+        class Buffer:
+            def __buffer__(self, flags):
+                requests.append(flags)
+                if not flags & inspect.BufferFlags.STRIDES:
+                    raise ValueError('not contiguous')  # like NumPy
+                return memoryview(b'\x01\x02')[::-1]
+        self.assertEqual(int.from_bytes(Buffer(), 'big'), 0x0201)
+        self.assertEqual(requests, [inspect.BufferFlags.FULL_RO])
+
+        # Errors are not hidden.
+        class BadBuffer:
+            def __init__(self, exc):
+                self.exc = exc
+            def __buffer__(self, flags):
+                raise self.exc
+            def __bytes__(self):
+                return b'\x01'
+        for exc in BufferError, ValueError, MemoryError:
+            with self.subTest(exc=exc):
+                self.assertRaises(exc, int.from_bytes, BadBuffer(exc), 'big')
+
         self.assertRaises(ValueError, int.from_bytes, [256], 'big')
         self.assertRaises(ValueError, int.from_bytes, [0], 'big\x00')
         self.assertRaises(ValueError, int.from_bytes, [0], 'little\x00')
@@ -1637,6 +1679,22 @@ class LongTest(unittest.TestCase):
             pass
         self.assertEqual(int.from_bytes(b'', SubStr('big')), 0)
         self.assertEqual(int.from_bytes(b'\x00', SubStr('little')), 0)
+
+    def test_from_bytes_multi_dimensional(self):
+        # gh-164369: the data is read in the logical (C) order.
+        _testbuffer = import_helper.import_module('_testbuffer')
+        items = list(range(1, 13))
+
+        # The rows are [1, 4, 7, 10], [2, 5, 8, 11] and [3, 6, 9, 12].
+        nd = _testbuffer.ndarray(items, shape=[3, 4], format='B',
+                                 flags=_testbuffer.ND_FORTRAN)
+        self.assertEqual(int.from_bytes(nd), 0x0104070a0205080b0306090c)
+
+        # A buffer with suboffsets.
+        nd = _testbuffer.ndarray(items, shape=[3, 4], format='B',
+                                 flags=_testbuffer.ND_PIL)
+        self.assertEqual(int.from_bytes(nd), 0x0102030405060708090a0b0c)
+        self.assertEqual(int.from_bytes(nd[::-1, ::2]), 0x090b05070103)
 
     @support.cpython_only
     def test_from_bytes_small(self):

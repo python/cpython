@@ -6640,12 +6640,31 @@ int_from_bytes_impl(PyTypeObject *type, PyObject *bytes_obj,
     }
     /* Use buffer protocol to avoid copies. */
     else if (PyObject_CheckBuffer(bytes_obj)) {
-        Py_buffer view;
-        if (PyObject_GetBuffer(bytes_obj, &view, PyBUF_SIMPLE) != 0) {
+        /* Some exporters do not set all the fields,
+           and some check itemsize before setting it. */
+        Py_buffer view = {.itemsize = 1};
+        /* Same request as in bytes(), it allows non-contiguous buffers. */
+        if (PyObject_GetBuffer(bytes_obj, &view, PyBUF_FULL_RO) != 0) {
             return NULL;
         }
-        long_obj = _PyLong_FromByteArray(view.buf, view.len, little_endian,
-            is_signed);
+        if (PyBuffer_IsContiguous(&view, 'C')) {
+            long_obj = _PyLong_FromByteArray(view.buf, view.len,
+                little_endian, is_signed);
+        }
+        else {
+            /* Copy the data in the logical order. */
+            long_obj = NULL;
+            bytes = PyBytes_FromStringAndSize(NULL, view.len);
+            if (bytes != NULL) {
+                if (PyBuffer_ToContiguous(PyBytes_AS_STRING(bytes), &view,
+                                          view.len, 'C') == 0) {
+                    long_obj = _PyLong_FromByteArray(
+                        (unsigned char *)PyBytes_AS_STRING(bytes), view.len,
+                        little_endian, is_signed);
+                }
+                Py_DECREF(bytes);
+            }
+        }
         PyBuffer_Release(&view);
     }
     else {
