@@ -3899,6 +3899,36 @@ class ReplaceTests(ReadTest, unittest.TestCase):
         with self.assertRaises(TypeError):
             copy.replace(member, offset=123456789)
 
+    def test_replace_while_writing(self):
+        # gh-164518: replace() must work for a member of an archive that is
+        # being written to a file, including from an add() filter.
+        path = os.path.join(TEMPDIR, "replace-write.txt")
+        self.addCleanup(os_helper.unlink, path)
+        with open(path, "w") as fobj:
+            fobj.write("hello")
+
+        with tarfile.open(tmpname, "w") as tar:
+            tarinfo = tar.gettarinfo(path, arcname="data.txt")
+            replaced = tarinfo.replace(mtime=0)
+            self.assertEqual(replaced.mtime, 0)
+            self.assertEqual(replaced.name, "data.txt")
+            tar.add(path, arcname="data.txt",
+                    filter=lambda ti: ti.replace(mtime=0))
+
+        with tarfile.open(tmpname, "r") as tar:
+            self.assertEqual(tar.getmember("data.txt").mtime, 0)
+
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w") as tar:
+            tarinfo = tar.gettarinfo(path, arcname="data.txt")
+            replaced = tarinfo.replace(mtime=0)
+            self.assertEqual(replaced.mtime, 0)
+            tar.add(path, arcname="data.txt",
+                    filter=lambda ti: ti.replace(mtime=0))
+        buf.seek(0)
+        with tarfile.open(fileobj=buf, mode="r") as tar:
+            self.assertEqual(tar.getmember("data.txt").mtime, 0)
+
 
 class NoneInfoExtractTests(ReadTest):
     # These mainly check that all kinds of members are extracted successfully
