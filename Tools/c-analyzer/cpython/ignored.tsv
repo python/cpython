@@ -198,6 +198,7 @@ Python/pyfpe.c	-	PyFPE_counter	-
 ##-----------------------
 ## thread-local variables
 
+Modules/_uuidmodule.c	-	thread_entropy	-
 Python/import.c	-	pkgcontext	-
 Python/pystate.c	-	_Py_tss_tstate	-
 Python/pystate.c	-	_Py_tss_gilstate	-

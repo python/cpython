@@ -24,13 +24,7 @@ _uuid_uuid4_impl(PyObject *module);
 static PyObject *
 _uuid_uuid4(PyObject *module, PyObject *Py_UNUSED(ignored))
 {
-    PyObject *return_value = NULL;
-
-    Py_BEGIN_CRITICAL_SECTION(module);
-    return_value = _uuid_uuid4_impl(module);
-    Py_END_CRITICAL_SECTION();
-
-    return return_value;
+    return _uuid_uuid4_impl(module);
 }
 
 PyDoc_STRVAR(_uuid_uuid7__doc__,
@@ -296,4 +290,4 @@ _uuid_UUID___setstate__(PyObject *self, PyObject *state)
 
     return return_value;
 }
-/*[clinic end generated code: output=929e54bf30e649aa input=a9049054013a1b77]*/
+/*[clinic end generated code: output=9762c7d91a97a4c8 input=a9049054013a1b77]*/

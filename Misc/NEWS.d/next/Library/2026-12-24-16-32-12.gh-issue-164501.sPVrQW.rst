@@ -1,0 +1,2 @@
+Improve the scaling of :func:`uuid.uuid4` and of creating :class:`uuid.UUID`
+objects from multiple threads in the :term:`free-threaded build`.
