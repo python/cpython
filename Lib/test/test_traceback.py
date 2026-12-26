@@ -3446,10 +3446,8 @@ class TestStack(unittest.TestCase):
     def test_print_list_matches_format_list(self, extracted_list):
         file = StringIO()
         traceback.print_list(extracted_list, file=file)
-        self.assertEqual(
-            file.getvalue(),
-            ''.join(traceback.format_list(extracted_list)),
-        )
+        formatted_lines = traceback.format_list(extracted_list)
+        self.assertEqual(file.getvalue(), ''.join(formatted_lines))
 
     def test_locals(self):
         linecache.updatecache('/foo.py', globals())
