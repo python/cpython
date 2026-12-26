@@ -5537,11 +5537,13 @@ class PurePythonSocketPairTest(SocketPairTest):
         pass
 
 
+# See https://github.com/python/cpython/issues/129676.
 class FallbackSocketPairProxyTest(unittest.TestCase):
 
     def setUp(self):
-        self.proxy = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        self.addCleanup(self.proxy.close)
+        self.proxy = self.enterContext(
+            socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        )
         self.proxy.bind(('127.0.0.1', 0))
         self.proxy.listen(1)
         self.proxy_addr = self.proxy.getsockname()
@@ -5550,10 +5552,12 @@ class FallbackSocketPairProxyTest(unittest.TestCase):
     def proxy_socketpair(self, relay_fn):
         """Create a fallback socketpair routed through a local proxy thread.
 
-        *relay_fn(csock, ssock, stop)* is called in the proxy thread with
-        the accepted client-side socket (*csock*), the upstream socket
-        connected to `_fallback_socketpair`'s listening socket (*ssock*),
-        and a `threading.Event` (*stop*) set when exiting the context manager.
+        The proxy thread calls relay_fn(csock, ssock, stop) where 'csock'
+        is the accepted client-side socket and 'ssock' is the upstream
+        socket connected to `_fallback_socketpair`'s listening socket.
+
+        The 'stop' event is set when this context manager exits and
+        should be considered read-only by 'relay_fn'.
         """
         socket_connect = socket.socket.connect
         stop = threading.Event()
@@ -5590,6 +5594,8 @@ class FallbackSocketPairProxyTest(unittest.TestCase):
         def relay_fn(csock, ssock, stop):
             token = csock.recv(socket._FALLBACK_BIDI_TOKENSIZE)
             received.extend(token)
+            if not token:
+                return
             relay_with_token_fn(csock, ssock, stop, token)
 
         with self.assertRaises(ConnectionError):
@@ -5622,8 +5628,7 @@ class FallbackSocketPairProxyTest(unittest.TestCase):
 
     def test_proxied_socketpair_handshake_wrong_token(self):
         def corrupt_relay(csock, ssock, stop, token):
-            if token:
-                ssock.sendall(bytes([token[0] ^ 0xFF]) + token[1:])
+            ssock.sendall(bytes([token[0] ^ 0xFF]) + token[1:])
 
         self.check_handshake_failure(corrupt_relay)
 
