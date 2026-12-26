@@ -346,6 +346,39 @@ class GlobTests(unittest.TestCase):
             eq(glob.glob('**', recursive=True, include_hidden=True),
                [join(*i) for i in full+rec])
 
+    @skip_unless_symlink
+    def test_recursive_glob_symlink_loop(self):
+        baseline = self.rglob('**', 'EF')
+        hbaseline = self.hglob('**', 'EF', recursive=True)
+        os.mkdir(self.norm('a', 'bcd', 'nested'))
+        os.symlink('.', self.norm('loop'), target_is_directory=True)
+        os.symlink('.', self.norm('.hloop'), target_is_directory=True)
+        os.symlink('..', self.norm('a', 'bcd', 'nested', 'up'),
+                   target_is_directory=True)
+
+        actual = self.rglob('**', 'EF')
+        self.assertCountEqual(actual, baseline + [
+            self.norm('loop', 'EF'),
+            self.norm('a', 'bcd', 'nested', 'up', 'EF'),
+            self.norm('sym3', 'nested', 'up', 'EF'),
+        ])
+        self.assertIn(self.norm('loop', 'EF'), actual)
+        self.assertNotIn(self.norm('loop', 'loop', 'EF'), actual)
+        self.assertIn(self.norm('sym3', 'EF'), actual)
+        self.assertIn(self.norm('a', 'bcd', 'nested', 'up', 'EF'), actual)
+        self.assertNotIn(
+            self.norm('a', 'bcd', 'nested', 'up', 'up', 'EF'), actual)
+
+        hactual = self.hglob('**', 'EF', recursive=True)
+        self.assertCountEqual(hactual, hbaseline + [
+            self.norm('loop', 'EF'),
+            self.norm('.hloop', 'EF'),
+            self.norm('a', 'bcd', 'nested', 'up', 'EF'),
+            self.norm('sym3', 'nested', 'up', 'EF'),
+        ])
+        self.assertIn(self.norm('.hloop', 'EF'), hactual)
+        self.assertNotIn(self.norm('.hloop', '.hloop', 'EF'), hactual)
+
     def test_glob_non_directory(self):
         eq = self.assertSequencesEqual_noorder
         eq(self.rglob('EF'), self.joins(('EF',)))
