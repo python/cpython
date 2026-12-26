@@ -100,6 +100,20 @@ class WindowsConsoleTests(TestCase):
         con.out.write.assert_any_call(b"\n")
         con.restore()
 
+    def assert_accepted_without_moving_up(self, code):
+        # See https://github.com/python/cpython/issues/163594.
+        reader = partial(default_prepare_reader, paste_mode=False, ps1="")
+        _, con = self.handle_events(code_to_events(code), prepare_reader=reader)
+        self.assertNotIn(call(self.move_up()), con.out.write.mock_calls)
+        con.out.write.assert_any_call(b"\r\n")
+        con.restore()
+
+    def test_accept_empty_line_with_empty_prompt(self):
+        self.assert_accepted_without_moving_up("\n")
+
+    def test_accept_empty_line_with_empty_prompt_after_clear(self):
+        self.assert_accepted_without_moving_up("\x0c\n")
+
     def test_simple_addition(self):
         code = "12+34"
         events = code_to_events(code)
