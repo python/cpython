@@ -6097,6 +6097,13 @@ class NetworkConnectionNoServer(unittest.TestCase):
             cli.connect((HOST, port))
         self.assertEqual(cm.exception.errno, errno.ECONNREFUSED)
 
+    def test_create_connection_port_out_of_range(self):
+        # gh-68357: out-of-range ports are not truncated by getaddrinfo().
+        for port in (-1, 0x10000, 0x10000 + 80, -2**1000, 2**1000):
+            with self.subTest(port=port):
+                with self.assertRaises(OverflowError):
+                    socket.create_connection((HOST, port))
+
     @socket_helper.skip_if_tcp_blackhole
     def test_create_connection(self):
         # Issue #9792: errors raised by create_connection() should have
