@@ -69,6 +69,11 @@ event loop, no other Tasks can run in the same thread.  When a Task
 executes an ``await`` expression, the running Task gets suspended, and
 the event loop executes the next Task.
 
+.. warning::
+
+   :meth:`loop.create_task` is not thread-safe.  Creating a task in one
+   thread and then running its event loop in another is unsupported.
+
 To schedule a :term:`callback` from another OS thread, the
 :meth:`loop.call_soon_threadsafe` method should be used. Example::
 
