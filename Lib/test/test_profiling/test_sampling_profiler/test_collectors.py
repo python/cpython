@@ -703,6 +703,21 @@ class TestSampleProfilerComponents(unittest.TestCase):
                 collector.export(None)
             self.assertEqual(sys.getrecursionlimit(), 500)
 
+    def test_gecko_function_and_frame_lines(self):
+        collector = GeckoCollector(sample_interval_usec=1000)
+        self.addCleanup(collector._cleanup_spills)
+        for start, line in [(4, 9), (4, 7), (12, 15), (None, 20)]:
+            fields = ("test.py", (line, line, 0, 1), "<lambda>", None)
+            frame = _remote_debugging.FrameInfo(fields, {"firstlineno": start})
+            sample = MockThreadInfo(1, [frame], status=THREAD_STATUS_HAS_GIL)
+            collector.collect([MockInterpreterInfo(0, [sample])])
+
+        thread = collector._build_profile()["threads"][0]
+
+        self.assertEqual(thread["funcTable"]["lineNumber"], [4, 12, None])
+        self.assertEqual(thread["frameTable"]["func"], [0, 0, 1, 2])
+        self.assertEqual(thread["frameTable"]["line"], [9, 7, 15, 20])
+
     def test_gecko_collector_basic(self):
         """Test basic GeckoCollector functionality."""
         collector = GeckoCollector(1000)

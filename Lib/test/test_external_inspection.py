@@ -853,6 +853,7 @@ class TestSelfStackTrace(RemoteInspectionTestBase):
             sample(), lambda f: f.funcname == sample.__qualname__
         )
         self.assertEqual(frame.location, (-1, -1, -1, -1))
+        self.assertEqual(frame.firstlineno, sample.__code__.co_firstlineno)
 
     @skip_if_not_supported
     @unittest.skipIf(
