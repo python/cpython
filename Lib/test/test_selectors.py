@@ -4,7 +4,6 @@ import random
 import selectors
 import signal
 import socket
-import sys
 from test import support
 from test.support import is_apple, os_helper, socket_helper
 from time import sleep
@@ -388,14 +387,13 @@ class BaseSelectorTestCase:
 
         self.assertEqual(bufs, [MSG] * NUM_SOCKETS)
 
-    @unittest.skipIf(sys.platform == 'win32',
-                     'select.select() cannot be used with empty fd sets')
     def test_empty_select(self):
         # Issue #23009: Make sure EpollSelector.select() works when no FD is
         # registered.
         s = self.SELECTOR()
         self.addCleanup(s.close)
         self.assertEqual(s.select(timeout=0), [])
+        self.assertEqual(s.select(timeout=0.01), [])
 
     def test_timeout(self):
         s = self.SELECTOR()

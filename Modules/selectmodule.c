@@ -196,6 +196,42 @@ seq2set(PyObject *seq, fd_set *set, pylist fd2obj[FD_SETSIZE + 1])
     return -1;
 }
 
+#ifdef MS_WINDOWS
+/* Winsock select() fails if all sets are empty, so just sleep for
+   the timeout (forever if it is None).
+   Returns -1 and sets the Python exception if an error occurred. */
+static int
+sleep_timeout(PyObject *timeout)
+{
+    PyObject *sleep = PyImport_ImportModuleAttrString("time", "sleep");
+    if (sleep == NULL) {
+        return -1;
+    }
+    PyObject *arg = timeout;
+    if (timeout == Py_None) {
+        arg = PyLong_FromLong(24 * 60 * 60);
+        if (arg == NULL) {
+            Py_DECREF(sleep);
+            return -1;
+        }
+    }
+    int rc = 0;
+    do {
+        PyObject *res = PyObject_CallOneArg(sleep, arg);
+        if (res == NULL) {
+            rc = -1;
+            break;
+        }
+        Py_DECREF(res);
+    } while (timeout == Py_None);
+    if (timeout == Py_None) {
+        Py_DECREF(arg);
+    }
+    Py_DECREF(sleep);
+    return rc;
+}
+#endif
+
 /* returns NULL and sets the Python exception if an error occurred */
 static PyObject *
 set2list(fd_set *set, pylist fd2obj[FD_SETSIZE + 1])
@@ -351,6 +387,15 @@ select_select_impl(PyObject *module, PyObject *rlist, PyObject *wlist,
         deadline = _PyDeadline_Init(timeout);
     }
 
+#ifdef MS_WINDOWS
+    if (!imax && !omax && !emax) {
+        if (sleep_timeout(timeout_obj) < 0) {
+            goto finally;
+        }
+        n = 0;
+    }
+    else
+#endif
     do {
         Py_BEGIN_ALLOW_THREADS
         errno = 0;
