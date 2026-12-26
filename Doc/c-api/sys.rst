@@ -37,6 +37,9 @@ Operating System Utilities
    that clones the current process.
    Only available on systems where :c:func:`fork` is defined.
 
+   Asynchronous signals are blocked until the matching call of
+   :c:func:`PyOS_AfterFork_Parent` or :c:func:`PyOS_AfterFork_Child`.
+
    .. warning::
       The C :c:func:`fork` call should only be made from the
       :ref:`"main" thread <fork-and-threads>` (of the

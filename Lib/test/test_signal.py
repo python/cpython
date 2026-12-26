@@ -16,6 +16,7 @@ from test import support
 from test.support import (
     force_not_colorized, is_apple, is_apple_mobile, os_helper, threading_helper
 )
+from test.support import isolation
 from test.support.script_helper import assert_python_ok, spawn_python
 try:
     import _testcapi
@@ -178,6 +179,22 @@ class PosixTests(unittest.TestCase):
         # via a signal.  POSIX shells do more than look at the 8 bit value.
         # Writing an automation friendly test of an interactive shell
         # to confirm that our process died via a SIGINT proved too complex.
+
+    @support.requires_fork()
+    @isolation.runInSubprocess()
+    def test_signal_sent_to_child_right_after_fork(self):
+        # gh-69852: a signal sent to the child right after fork() must not
+        # be lost while the child clears the tripped flags.
+        def handler(signum, frame):
+            os._exit(1)
+        signal.signal(signal.SIGUSR1, handler)
+        for _ in range(20):
+            pid = os.fork()
+            if pid == 0:
+                time.sleep(support.SHORT_TIMEOUT)
+                os._exit(0)
+            os.kill(pid, signal.SIGUSR1)
+            support.wait_process(pid, exitcode=1)
 
 
 @unittest.skipUnless(sys.platform == "win32", "Windows specific")

@@ -65,6 +65,11 @@ Python/typecache.c	-	empty_cache	-
 ## data needed for introspecting asyncio state from debuggers and profilers
 Modules/_asynciomodule.c	-	_Py_AsyncioDebug	-
 
+## signal mask saved between PyOS_BeforeFork() and PyOS_AfterFork_*()
+# (forks are serialized by PyOS_BeforeFork())
+Modules/posixmodule.c	-	fork_saved_sigmask	-
+Modules/posixmodule.c	-	fork_sigmask_saved	-
+
 
 ##################################
 ## state tied to Py_Main()

@@ -1,0 +1,4 @@
+Fix a signal sent to a child process right after :func:`os.fork` being
+silently lost. Asynchronous signals are now blocked between
+:c:func:`PyOS_BeforeFork` and :c:func:`PyOS_AfterFork_Parent` or
+:c:func:`PyOS_AfterFork_Child`.
