@@ -673,7 +673,35 @@ def _fallback_socketpair(family=AF_INET, type=SOCK_STREAM, proto=0):
                     ssock.getsockname() != csock.getpeername()
                     or csock.getsockname() != ssock.getpeername()
             ):
-                raise ConnectionError("Unexpected peer connection")
+                # Local proxy or antivirus software on Windows can intercept
+                # loopback connections so socket/peer addresses differ even
+                # when csock and ssock still communicate end-to-end. Fall back
+                # to a bidirectional random token handshake (gh-129676).
+                def _recv_exact(sock, size):
+                    buf = bytearray()
+                    while len(buf) < size:
+                        chunk = sock.recv(size - len(buf))
+                        if not chunk:
+                            raise ConnectionError("Unexpected peer connection")
+                        buf.extend(chunk)
+                    return bytes(buf)
+
+                ssock.settimeout(1.0)
+                csock.settimeout(1.0)
+                ssock_token = os.urandom(20)
+                csock_token = os.urandom(20)
+                try:
+                    ssock.sendall(ssock_token)
+                    csock.sendall(csock_token)
+                    if (
+                            _recv_exact(csock, len(ssock_token)) != ssock_token
+                            or _recv_exact(ssock, len(csock_token)) != csock_token
+                    ):
+                        raise ConnectionError("Unexpected peer connection")
+                except TimeoutError:
+                    raise ConnectionError("Unexpected peer connection") from None
+                ssock.settimeout(None)
+                csock.settimeout(None)
         except:
             # getsockname() and getpeername() can fail
             # if either socket isn't connected.

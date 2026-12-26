@@ -1,0 +1,4 @@
+In ``socket._fallback_socketpair()``, fall back to a bidirectional random
+token handshake when peer address verification fails, allowing socket pairs
+to work through local loopback proxies while still rejecting hijacked
+connections.
