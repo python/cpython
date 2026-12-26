@@ -1,4 +1,4 @@
-In ``socket._fallback_socketpair()``, fall back to a bidirectional random
-token handshake when peer address verification fails, allowing socket pairs
-to work through local loopback proxies while still rejecting hijacked
-connections.
+When :func:`socket.socketpair` uses its loopback fallback and peer
+addresses do not match (for example under local proxy or antivirus
+interception on Windows), fall back to a bidirectional random token
+handshake before raising :exc:`ConnectionError`.

@@ -5536,71 +5536,61 @@ class PurePythonSocketPairTest(SocketPairTest):
         # it here and live with extra overhead one this _one_ failure test.
         pass
 
-    def _run_socketpair_through_proxy(self, relay_fn):
+    @contextlib.contextmanager
+    def _proxy_socketpair(self, relay_fn):
         orig_connect = socket.socket.connect
-        orig_getsockname = socket.socket.getsockname
-        proxy_listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        proxy_listener.bind(('127.0.0.1', 0))
-        proxy_listener.listen(1)
-        proxy_addr = orig_getsockname(proxy_listener)
+        stop = threading.Event()
         target_addr = None
         proxy_thread = None
 
-        def proxy_worker():
-            client_side, _ = proxy_listener.accept()
-            server_side = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as proxy_listener:
+            proxy_listener.bind(('127.0.0.1', 0))
+            proxy_listener.listen(1)
+            proxy_addr = proxy_listener.getsockname()
+
+            def proxy_worker():
+                client_side, _ = proxy_listener.accept()
+                with (
+                    client_side,
+                    socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server_side,
+                ):
+                    orig_connect(server_side, target_addr)
+                    relay_fn(client_side, server_side, stop)
+
+            def intercept_connect(sock, address):
+                nonlocal target_addr, proxy_thread
+                if target_addr is None:
+                    target_addr = address
+                    proxy_thread = threading.Thread(target=proxy_worker)
+                    proxy_thread.start()
+                    return orig_connect(sock, proxy_addr)
+                return orig_connect(sock, address)
+
             try:
-                orig_connect(server_side, target_addr)
-                relay_fn(client_side, server_side)
+                with mock.patch.object(socket.socket, "connect", intercept_connect):
+                    s1, s2 = socket.socketpair(socket.AF_INET)
+                with s1, s2:
+                    yield s1, s2
             finally:
-                client_side.close()
-                server_side.close()
-
-        def intercept_connect(sock, address):
-            nonlocal target_addr, proxy_thread
-            if target_addr is None:
-                target_addr = address
-                proxy_thread = threading.Thread(target=proxy_worker, daemon=True)
-                proxy_thread.start()
-                return orig_connect(sock, proxy_addr)
-            return orig_connect(sock, address)
-
-        try:
-            socket.socket.connect = intercept_connect
-            pair = socket.socketpair(socket.AF_INET)
-            return pair, proxy_thread
-        finally:
-            socket.socket.connect = orig_connect
-            proxy_listener.close()
+                stop.set()
+                if proxy_thread is not None:
+                    proxy_thread.join(timeout=5.0)
 
     def test_proxied_socketpair_handshake_succeeds(self):
-        stop = threading.Event()
-
-        def relay(a, b):
-            def pipe(src, dst):
-                try:
-                    while not stop.is_set():
+        def relay(a, b, stop):
+            while not stop.is_set():
+                readable, _, _ = select.select([a, b], [], [], 0.1)
+                for src in readable:
+                    dst = b if src is a else a
+                    try:
                         data = src.recv(4096)
                         if not data:
-                            break
+                            return
                         dst.sendall(data)
-                except OSError:
-                    pass
-                finally:
-                    try:
-                        dst.shutdown(socket.SHUT_WR)
                     except OSError:
-                        pass
+                        return
 
-            t1 = threading.Thread(target=pipe, args=(a, b), daemon=True)
-            t2 = threading.Thread(target=pipe, args=(b, a), daemon=True)
-            t1.start()
-            t2.start()
-            t1.join(timeout=5.0)
-            t2.join(timeout=5.0)
-
-        (s1, s2), proxy_thread = self._run_socketpair_through_proxy(relay)
-        try:
+        with self._proxy_socketpair(relay) as (s1, s2):
             self.assertNotEqual(s1.getsockname(), s2.getpeername())
             self.assertIsNone(s1.gettimeout())
             self.assertIsNone(s2.gettimeout())
@@ -5608,53 +5598,42 @@ class PurePythonSocketPairTest(SocketPairTest):
             self.assertEqual(s2.recv(len(MSG)), MSG)
             s2.sendall(MSG)
             self.assertEqual(s1.recv(len(MSG)), MSG)
-        finally:
-            stop.set()
-            s1.close()
-            s2.close()
-            if proxy_thread is not None:
-                proxy_thread.join(timeout=5.0)
 
     def _test_proxied_socketpair_handshake_succeeds(self):
         pass
 
     def test_proxied_socketpair_handshake_wrong_token(self):
-        def corrupt_relay(client_side, server_side):
-            from_server = server_side.recv(20)
-            from_client = client_side.recv(20)
-            if from_server:
-                client_side.sendall(bytes([from_server[0] ^ 0xFF]) + from_server[1:])
-            if from_client:
-                server_side.sendall(from_client)
+        def corrupt_relay(client_side, server_side, stop):
+            token = client_side.recv(20)
+            if token:
+                server_side.sendall(bytes([token[0] ^ 0xFF]) + token[1:])
 
         with self.assertRaises(ConnectionError):
-            self._run_socketpair_through_proxy(corrupt_relay)
+            with self._proxy_socketpair(corrupt_relay):
+                pass
 
     def _test_proxied_socketpair_handshake_wrong_token(self):
         pass
 
     def test_proxied_socketpair_handshake_truncated_eof(self):
-        def truncate_relay(client_side, server_side):
-            from_server = server_side.recv(20)
-            client_side.sendall(from_server[:10])
+        def truncate_relay(client_side, server_side, stop):
+            token = client_side.recv(20)
+            server_side.sendall(token[:10])
 
         with self.assertRaises(ConnectionError):
-            self._run_socketpair_through_proxy(truncate_relay)
+            with self._proxy_socketpair(truncate_relay):
+                pass
 
     def _test_proxied_socketpair_handshake_truncated_eof(self):
         pass
 
     def test_proxied_socketpair_handshake_silent_peer(self):
-        done = threading.Event()
+        def silent_relay(client_side, server_side, stop):
+            stop.wait(timeout=5.0)
 
-        def silent_relay(client_side, server_side):
-            done.wait(timeout=3.0)
-
-        try:
-            with self.assertRaises(ConnectionError):
-                self._run_socketpair_through_proxy(silent_relay)
-        finally:
-            done.set()
+        with self.assertRaises(ConnectionError):
+            with self._proxy_socketpair(silent_relay):
+                pass
 
     def _test_proxied_socketpair_handshake_silent_peer(self):
         pass

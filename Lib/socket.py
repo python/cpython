@@ -625,6 +625,36 @@ if hasattr(_socket.socket, "share"):
 # Origin: https://gist.github.com/4325783, by Geert Jansen.  Public domain.
 # This is used if _socket doesn't natively provide socketpair. It's
 # always defined so that it can be patched in for testing purposes.
+def _try_fallback_socketpair_bidirectional_handshake(csock, ssock):
+    # Local proxy or antivirus software on Windows can intercept
+    # loopback connections so socket/peer addresses differ even
+    # when csock and ssock still communicate end-to-end. Fall back
+    # to a bidirectional random token handshake (gh-129676).
+    def check_token(sock, token):
+        buf = bytearray()
+        while len(buf) < len(token):
+            chunk = sock.recv(len(token) - len(buf))
+            if not chunk:
+                return False
+            buf.extend(chunk)
+        return token == buf
+
+    def check_socket(send_sock, recv_sock):
+        send_sock.settimeout(1.0)
+        recv_sock.settimeout(1.0)
+        try:
+            send_sock.sendall(token := os.urandom(20))
+            return check_token(recv_sock, token)
+        finally:
+            send_sock.settimeout(None)
+            recv_sock.settimeout(None)
+
+    try:
+        return check_socket(csock, ssock) and check_socket(ssock, csock)
+    except TimeoutError:
+        return False
+
+
 def _fallback_socketpair(family=AF_INET, type=SOCK_STREAM, proto=0):
     if family == AF_INET:
         host = _LOCALHOST
@@ -672,36 +702,8 @@ def _fallback_socketpair(family=AF_INET, type=SOCK_STREAM, proto=0):
             if (
                     ssock.getsockname() != csock.getpeername()
                     or csock.getsockname() != ssock.getpeername()
-            ):
-                # Local proxy or antivirus software on Windows can intercept
-                # loopback connections so socket/peer addresses differ even
-                # when csock and ssock still communicate end-to-end. Fall back
-                # to a bidirectional random token handshake (gh-129676).
-                def _recv_exact(sock, size):
-                    buf = bytearray()
-                    while len(buf) < size:
-                        chunk = sock.recv(size - len(buf))
-                        if not chunk:
-                            raise ConnectionError("Unexpected peer connection")
-                        buf.extend(chunk)
-                    return bytes(buf)
-
-                ssock.settimeout(1.0)
-                csock.settimeout(1.0)
-                ssock_token = os.urandom(20)
-                csock_token = os.urandom(20)
-                try:
-                    ssock.sendall(ssock_token)
-                    csock.sendall(csock_token)
-                    if (
-                            _recv_exact(csock, len(ssock_token)) != ssock_token
-                            or _recv_exact(ssock, len(csock_token)) != csock_token
-                    ):
-                        raise ConnectionError("Unexpected peer connection")
-                except TimeoutError:
-                    raise ConnectionError("Unexpected peer connection") from None
-                ssock.settimeout(None)
-                csock.settimeout(None)
+            ) and not _try_fallback_socketpair_bidirectional_handshake(csock, ssock):
+                raise ConnectionError("Unexpected peer connection")
         except:
             # getsockname() and getpeername() can fail
             # if either socket isn't connected.
