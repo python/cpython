@@ -1,0 +1,6 @@
+The fd-based :func:`shutil.rmtree` now opens subdirectories with
+:data:`~os.O_NOFOLLOW` and :data:`~os.O_DIRECTORY` where available, instead
+of comparing an :func:`~os.lstat` with an :func:`~os.fstat`, making two
+fewer system calls per subdirectory.
+
+Patch by Michael Greenberg.
