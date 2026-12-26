@@ -1,0 +1,3 @@
+Fix :func:`functools.singledispatchmethod` raising :exc:`IndexError`
+instead of :exc:`TypeError` when an instance method is called through
+the class with only the instance argument.
