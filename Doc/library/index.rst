@@ -41,6 +41,7 @@ the `Python Package Index <https://pypi.org>`_.
    :maxdepth: 2
 
    intro.rst
+   security_warnings.rst
 
    text.rst
    binary.rst
@@ -74,4 +75,3 @@ the `Python Package Index <https://pypi.org>`_.
    cmdline.rst
    superseded.rst
    removed.rst
-   security_warnings.rst

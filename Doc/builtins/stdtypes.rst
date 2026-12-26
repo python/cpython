@@ -2451,6 +2451,10 @@ expression support in the :mod:`re` module).
    See :ref:`formatstrings` for a description of the various formatting options
    that can be specified in format strings.
 
+   .. warning::
+      Using format strings from untrusted sources carries
+      :ref:`security risks <security-code-like-inputs>`.
+
    .. note::
       When formatting a number (:class:`int`, :class:`float`, :class:`complex`,
       :class:`decimal.Decimal` and subclasses) with the ``n`` type
@@ -2479,6 +2483,10 @@ expression support in the :mod:`re` module).
    ...
    >>> '{name} was born in {country}'.format_map(Default(name='Guido'))
    'Guido was born in country'
+
+   .. warning::
+      Using format strings from untrusted sources carries
+      :ref:`security risks <security-code-like-inputs>`.
 
    .. versionadded:: 3.2
 
