@@ -1450,6 +1450,7 @@ class Utf7ImapTest(unittest.TestCase):
         (b'x&', 1),             # "&" just before the end, unterminated
         (b'&AAAA', 0),          # unterminated, though the Base64 is valid
         (b'&AB-', 0),           # Base64 length not a multiple of a code unit
+        (b'&AOl-', 0),          # non-zero padding bits
         (b'&A/A-', 0),          # "/" not in the alphabet ("&A,A-" is valid)
         (b'&@@@-', 0),          # invalid Base64
         (b'a\x80b', 1),         # 8-bit byte outside a shift sequence
