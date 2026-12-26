@@ -469,10 +469,14 @@ class WindowsConsole(Console):
         self.__offset = 0
         self.sync_rendered_screen(RenderedScreen.empty(), self.posxy)
 
+        mode = self.__original_input_mode & ~(
+            ENABLE_LINE_INPUT | ENABLE_ECHO_INPUT
+        )
         if self.__vt_support:
-            assert _winapi is not None  # to make mypy happy
-            _winapi.SetConsoleMode(InHandle, self.__original_input_mode | ENABLE_VIRTUAL_TERMINAL_INPUT)
+            mode |= ENABLE_VIRTUAL_TERMINAL_INPUT
             self._enable_bracketed_paste()
+        assert _winapi is not None  # to make mypy happy
+        _winapi.SetConsoleMode(InHandle, mode)
 
     def restore(self) -> None:
         trace("windows.restore")
@@ -480,8 +484,8 @@ class WindowsConsole(Console):
             self.__write(ANSIColors.RESET)
             # Recover to original mode before running REPL
             self._disable_bracketed_paste()
-            assert _winapi is not None  # to make mypy happy
-            _winapi.SetConsoleMode(InHandle, self.__original_input_mode)
+        assert _winapi is not None  # to make mypy happy
+        _winapi.SetConsoleMode(InHandle, self.__original_input_mode)
 
     def _move_relative(self, x: int, y: int) -> None:
         """Moves relative to the current posxy"""
