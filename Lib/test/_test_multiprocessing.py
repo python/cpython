@@ -6516,6 +6516,17 @@ class TestIgnoreEINTR(unittest.TestCase):
         finally:
             conn.close()
 
+def _rebuild_two_dup_fds(a, b):
+    return a.detach(), b.detach()
+
+class _TwoDupFds:
+    def __init__(self, fd):
+        self.fd = fd
+    def __reduce__(self):
+        from multiprocessing import reduction
+        return _rebuild_two_dup_fds, (reduction.DupFd(self.fd),
+                                      reduction.DupFd(self.fd))
+
 class TestStartMethod(unittest.TestCase):
     @classmethod
     def _check_context(cls, conn):
@@ -6563,6 +6574,29 @@ class TestStartMethod(unittest.TestCase):
             process.start()
             process.join()
             self.assertIsNone(multiprocessing.get_start_method(allow_none=True))
+
+    @staticmethod
+    def _check_same_fd_twice(conn, fds):
+        conn.send(all(os.fstat(fd) for fd in fds))
+        conn.close()
+
+    @only_run_in_spawn_testsuite("avoids redundant testing.")
+    @unittest.skipIf(sys.platform == 'win32', 'POSIX only')
+    def test_duplicate_for_child_same_fd(self):
+        # gh-87308: DupFd() called twice for the same fd must not break
+        # spawning the child.
+        ctx = multiprocessing.get_context('spawn')
+        r, w = ctx.Pipe(duplex=False)
+        fd = os.open(os.devnull, os.O_RDONLY)
+        self.addCleanup(os.close, fd)
+        p = ctx.Process(target=self._check_same_fd_twice,
+                        args=(w, _TwoDupFds(fd)))
+        p.start()
+        w.close()
+        self.assertTrue(r.recv())
+        r.close()
+        p.join()
+        self.assertEqual(p.exitcode, 0)
 
     @only_run_in_spawn_testsuite("freeze_support is not start method specific")
     def test_freeze_support_dont_set_context(self):
