@@ -189,7 +189,7 @@ options, run :program:`python -m test -h`.
 Some other ways to execute the regression tests depend on what platform the
 tests are being executed on. On Unix, you can run :program:`make test` at the
 top-level directory where Python was built. On Windows,
-executing :program:`rt.bat` from your :file:`PCbuild` directory will run all
+executing :program:`rt.bat` from your :file:`Platforms/Windows` directory will run all
 regression tests.
 
 .. versionadded:: 3.14
@@ -872,6 +872,28 @@ The :mod:`!test.support` module defines the following functions:
    not run the test if it is not run by CPython.  Any trace function is unset
    for the duration of the test to prevent unexpected refcounts caused by
    the trace function.
+
+
+.. decorator:: exclusive(resource)
+
+   Run no other test using the machine-wide *resource* while the decorated test
+   runs.
+   It can decorate a test method or a :class:`~unittest.TestCase` subclass.
+
+   Tests using different resources still run in parallel.
+   A test run outside the test runner, or not in parallel, simply runs.
+
+
+.. function:: requires_exclusive(resource)
+
+   Run no other test using the machine-wide *resource* until this process ends.
+
+   For a resource which the whole test file needs, call it next to
+   :func:`requires`.
+
+   :func:`requires` and :func:`requires_resource` call it themselves for the
+   resources which are machine-wide, such as ``'gui'`` and ``'audio'``, so most
+   tests need neither this function nor :func:`exclusive`.
 
 
 .. decorator:: bigmemtest(size, memuse, dry_run=True)

@@ -100,9 +100,16 @@ _PyVectorcall_FunctionInline(PyObject *callable)
     Py_ssize_t offset = tp->tp_vectorcall_offset;
     assert(offset > 0);
 
+    const void *slot = (const char *)callable + offset;
+    assert(_Py_IS_ALIGNED(slot, _Alignof(vectorcallfunc)));
+  #ifdef Py_GIL_DISABLED
+    // Pairs with FT_ATOMIC_STORE_PTR_RELEASE() in func_set_vectorcall etc.
+    return (vectorcallfunc)_Py_atomic_load_ptr_acquire(slot);
+  #else
     vectorcallfunc ptr;
-    memcpy(&ptr, (char *) callable + offset, sizeof(ptr));
+    memcpy(&ptr, slot, sizeof(ptr));
     return ptr;
+  #endif
 }
 
 

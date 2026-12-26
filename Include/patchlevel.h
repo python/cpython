@@ -7,7 +7,7 @@
 
    There is also (independent) API version information in modsupport.h.
 
-   This header should self-contained; PC/python_ver_rc.h includes it
+   This header should self-contained; Platforms/Windows/python_ver_rc.h includes it
    without the rest of Python.h.
 */
 
@@ -24,10 +24,10 @@
 #define PY_MINOR_VERSION        16
 #define PY_MICRO_VERSION        0
 #define PY_RELEASE_LEVEL        PY_RELEASE_LEVEL_ALPHA
-#define PY_RELEASE_SERIAL       2
+#define PY_RELEASE_SERIAL       3
 
 /* Version as a string */
-#define PY_VERSION              "3.16.0a2+dev"
+#define PY_VERSION              "3.16.0a3+dev"
 /*--end constants--*/
 
 

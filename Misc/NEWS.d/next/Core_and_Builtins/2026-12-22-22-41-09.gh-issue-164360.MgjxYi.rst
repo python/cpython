@@ -1,0 +1,3 @@
+Fix a data race in the :term:`free-threaded build` when
+:func:`threading.stack_size` is called while another thread is calling it or
+starting a new thread.
