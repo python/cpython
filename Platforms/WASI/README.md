@@ -35,7 +35,8 @@ There are some tools that must be available to successfully build.
 1. C compiler
 2. `make`
 3. WASI SDK
-4. Wasmtime (or some other WASI runtime configured via `--host-runner`)
+4. Wasmtime 51 or newer (or some other WASI runtime configured via
+   `--host-runner`)
 
 The default runner requires Wasmtime be on `PATH`.
 

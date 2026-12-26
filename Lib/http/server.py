@@ -821,7 +821,7 @@ class SimpleHTTPRequestHandler(BaseHTTPRequestHandler):
             return None
         try:
             f = open(path, 'rb')
-        except OSError:
+        except OSError, ValueError:
             self.send_error(HTTPStatus.NOT_FOUND, "File not found")
             return None
 

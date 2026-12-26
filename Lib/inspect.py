@@ -32,6 +32,9 @@ Here are some of the useful functions provided by this module:
 #                   Yury Selivanov <yselivanov@sprymix.com>
 
 __all__ = [
+    "AGA_CLOSED",
+    "AGA_CREATED",
+    "AGA_RUNNING",
     "AGEN_CLOSED",
     "AGEN_CREATED",
     "AGEN_RUNNING",
@@ -1905,6 +1908,10 @@ AGEN_RUNNING = 'AGEN_RUNNING'
 AGEN_SUSPENDED = 'AGEN_SUSPENDED'
 AGEN_CLOSED = 'AGEN_CLOSED'
 
+AGA_CREATED = 'AGA_CREATED'
+AGA_RUNNING = 'AGA_RUNNING'
+AGA_CLOSED = 'AGA_CLOSED'
+
 
 def getasyncgenstate(agen):
     """Get current state of an asynchronous generator object.
@@ -2180,6 +2187,43 @@ def _signature_strip_non_python_syntax(signature):
     return clean_signature, self_parameter
 
 
+class _RewriteSymbolics(ast.NodeTransformer):
+    def __init__(self, wrap_value):
+        self._wrap_value = wrap_value
+
+    def visit_Attribute(self, node):
+        a = []
+        n = node
+        while isinstance(n, ast.Attribute):
+            a.append(n.attr)
+            n = n.value
+        if not isinstance(n, ast.Name):
+            raise ValueError
+        a.append(n.id)
+        value = ".".join(reversed(a))
+        return self._wrap_value(value)
+
+    def visit_Name(self, node):
+        if not isinstance(node.ctx, ast.Load):
+            raise ValueError()
+        return self._wrap_value(node.id)
+
+    def visit_BinOp(self, node):
+        # Support constant folding of a couple simple binary operations
+        # commonly used to define default values in text signatures
+        left = self.visit(node.left)
+        right = self.visit(node.right)
+        if not isinstance(left, ast.Constant) or not isinstance(right, ast.Constant):
+            raise ValueError
+        if isinstance(node.op, ast.Add):
+            return ast.Constant(left.value + right.value)
+        elif isinstance(node.op, ast.Sub):
+            return ast.Constant(left.value - right.value)
+        elif isinstance(node.op, ast.BitOr):
+            return ast.Constant(left.value | right.value)
+        raise ValueError
+
+
 def _signature_fromstr(cls, obj, s, skip_bound_arg=True):
     """Private helper to parse content of '__text_signature__'
     and return a Signature based on it.
@@ -2237,44 +2281,11 @@ def _signature_fromstr(cls, obj, s, skip_bound_arg=True):
             return ast.Constant(value)
         raise ValueError
 
-    class RewriteSymbolics(ast.NodeTransformer):
-        def visit_Attribute(self, node):
-            a = []
-            n = node
-            while isinstance(n, ast.Attribute):
-                a.append(n.attr)
-                n = n.value
-            if not isinstance(n, ast.Name):
-                raise ValueError
-            a.append(n.id)
-            value = ".".join(reversed(a))
-            return wrap_value(value)
-
-        def visit_Name(self, node):
-            if not isinstance(node.ctx, ast.Load):
-                raise ValueError()
-            return wrap_value(node.id)
-
-        def visit_BinOp(self, node):
-            # Support constant folding of a couple simple binary operations
-            # commonly used to define default values in text signatures
-            left = self.visit(node.left)
-            right = self.visit(node.right)
-            if not isinstance(left, ast.Constant) or not isinstance(right, ast.Constant):
-                raise ValueError
-            if isinstance(node.op, ast.Add):
-                return ast.Constant(left.value + right.value)
-            elif isinstance(node.op, ast.Sub):
-                return ast.Constant(left.value - right.value)
-            elif isinstance(node.op, ast.BitOr):
-                return ast.Constant(left.value | right.value)
-            raise ValueError
-
     def p(name_node, default_node, default=empty):
         name = parse_name(name_node)
         if default_node and default_node is not _empty:
             try:
-                default_node = RewriteSymbolics().visit(default_node)
+                default_node = _RewriteSymbolics(wrap_value).visit(default_node)
                 default = ast.literal_eval(default_node)
             except ValueError:
                 raise ValueError("{!r} builtin has invalid signature".format(obj)) from None

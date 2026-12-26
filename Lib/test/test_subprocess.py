@@ -574,6 +574,27 @@ class ProcessTestCase(BaseTestCase):
         with p:
             self.assertEqual(p.stdout.read(), b"orange")
 
+    @unittest.skipIf(mswindows, "select() does not support pipes on Windows")
+    @support.subTests('name', ['stdout', 'stderr'])
+    def test_unbuffered_text_pipe_select(self, name):
+        # gh-85394: with bufsize=0, reading a line in text mode must not
+        # read ahead, so that select() reports the remaining data.
+        code = ('import sys; '
+                f'sys.{name}.write("apple\\npear\\n"); '
+                f'sys.{name}.flush(); '
+                'sys.stdin.readline()')
+        with subprocess.Popen([sys.executable, '-c', code],
+                              stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE,
+                              bufsize=0, text=True) as p:
+            f = getattr(p, name)
+            self.assertEqual(f.readline(), 'apple\n')
+            r, w, x = select.select([f], [], [], support.SHORT_TIMEOUT)
+            self.assertEqual(r, [f])
+            self.assertEqual(f.readline(), 'pear\n')
+            p.stdin.write('\n')
+
     def test_stdout_filedes(self):
         # stdout is set to open file descriptor
         tf = tempfile.TemporaryFile()
@@ -1018,6 +1039,35 @@ class ProcessTestCase(BaseTestCase):
         (stdout, stderr) = p.communicate()
         self.assertEqual(stdout, "banana")
         self.assertEqual(stderr.encode(), b"pineapple\npear\n")
+
+    def test_communicate_timeout_after_eof(self):
+        # gh-163970: The output read before the child closed its pipes
+        # is kept if the child does not exit in time.
+        with os_helper.temp_dir() as dirname:
+            sentinel = os.path.join(dirname, 'sentinel')
+            code = textwrap.dedent(f"""
+                import os, time
+                os.write(1, b'spam')
+                os.write(2, b'eggs')
+                os.close(1)
+                os.close(2)
+                open({sentinel!a}, 'wb').close()
+                time.sleep(3600)
+            """)
+            with subprocess.Popen([sys.executable, '-c', code],
+                                  stdout=subprocess.PIPE,
+                                  stderr=subprocess.PIPE) as p:
+                try:
+                    # Wait until the child has closed its pipes.
+                    for _ in support.sleeping_retry(support.SHORT_TIMEOUT):
+                        if os.path.exists(sentinel):
+                            break
+                    with self.assertRaises(subprocess.TimeoutExpired) as c:
+                        p.communicate(timeout=0.5)
+                finally:
+                    p.kill()
+        self.assertEqual(c.exception.stdout, b'spam')
+        self.assertEqual(c.exception.stderr, b'eggs')
 
     def test_communicate_timeout_large_output(self):
         # Test an expiring timeout while the child is outputting lots of data.

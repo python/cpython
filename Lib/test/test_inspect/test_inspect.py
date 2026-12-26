@@ -6575,6 +6575,22 @@ class TestSignatureDefinitions(unittest.TestCase):
         import weakref
         self._test_module_has_signatures(weakref)
 
+    @support.refcount_test
+    def test_text_signature_does_not_retain_modules(self):
+        class Module:
+            value = 42
+
+        def func():
+            pass
+
+        func.__text_signature__ = '(x=example.value)'
+        with support.disable_gc():
+            with support.swap_item(sys.modules, 'example', Module()):
+                ref = weakref.ref(sys.modules['example'])
+                sig = inspect.signature(func)
+            self.assertEqual(sig.parameters['x'].default, 42)
+            self.assertIsNone(ref())
+
     def test_python_function_override_signature(self):
         def func(*args, **kwargs):
             pass

@@ -43,6 +43,60 @@
 #define HasOverlappedIoCompleted(lpOverlapped) (lpOverlapped)->Internal != STATUS_PENDING
 #endif
 
+/* Documented in
+   https://learn.microsoft.com/windows/win32/winsock/winsock-ioctls
+   but missing from older SDK and MinGW headers. */
+#ifndef SIO_BASE_HANDLE
+#define SIO_BASE_HANDLE _WSAIOR(IOC_WS2, 34)
+#endif
+#ifndef SIO_BSP_HANDLE_POLL
+#define SIO_BSP_HANDLE_POLL _WSAIOR(IOC_WS2, 29)
+#endif
+
+/*
+ * Socket readiness polling through the Winsock kernel driver (AFD).
+ *
+ * IOCTL_AFD_POLL is undocumented, but it is the interface behind WSAPoll()
+ * and select() on Windows, and libuv, wepoll, mio and Trio rely on it.
+ * Issued as an overlapped request on a handle to \Device\Afd, it completes
+ * (and posts to the associated completion port) once any of the requested
+ * events is pending on the socket.
+ *
+ * None of these definitions are in the Windows SDK.  They are the ones used
+ * by libuv and wepoll:
+ * - IOCTL_AFD_POLL, _AFD_CONTROL_CODE(AFD_POLL, METHOD_BUFFERED):
+ *   https://github.com/libuv/libuv/blob/fee070d65da1b62af81f3bba0010efe4b5a8587f/src/win/winsock.h#L159-L175
+ *   https://github.com/piscisaureus/wepoll/blob/0598a791bf9cbbf480793d778930fc635b044980/wepoll.c#L320
+ * - AFD_POLL_* events:
+ *   https://github.com/libuv/libuv/blob/fee070d65da1b62af81f3bba0010efe4b5a8587f/src/win/winsock.h#L116-L133
+ *   https://github.com/piscisaureus/wepoll/blob/0598a791bf9cbbf480793d778930fc635b044980/wepoll.c#L273-L280
+ * - AFD_POLL_HANDLE_INFO and AFD_POLL_INFO:
+ *   https://github.com/libuv/libuv/blob/fee070d65da1b62af81f3bba0010efe4b5a8587f/include/uv/win.h#L206-L217
+ *   https://github.com/piscisaureus/wepoll/blob/0598a791bf9cbbf480793d778930fc635b044980/wepoll.c#L282-L293
+ */
+#define IOCTL_AFD_POLL 0x00012024
+
+#define AFD_POLL_RECEIVE           0x0001
+#define AFD_POLL_SEND              0x0004
+#define AFD_POLL_DISCONNECT        0x0008
+#define AFD_POLL_ABORT             0x0010
+#define AFD_POLL_LOCAL_CLOSE       0x0020
+#define AFD_POLL_ACCEPT            0x0080
+#define AFD_POLL_CONNECT_FAIL      0x0100
+
+typedef struct {
+    HANDLE Handle;
+    ULONG Events;
+    LONG Status;  /* NTSTATUS */
+} AFD_POLL_HANDLE_INFO;
+
+typedef struct {
+    LARGE_INTEGER Timeout;
+    ULONG NumberOfHandles;
+    ULONG Exclusive;
+    AFD_POLL_HANDLE_INFO Handles[1];
+} AFD_POLL_INFO;
+
 /*[python input]
 class pointer_converter(CConverter):
     format_unit = '"F_POINTER"'
@@ -84,7 +138,7 @@ class _overlapped.Overlapped "OverlappedObject *" "&OverlappedType"
 enum {TYPE_NONE, TYPE_NOT_STARTED, TYPE_READ, TYPE_READINTO, TYPE_WRITE,
       TYPE_ACCEPT, TYPE_CONNECT, TYPE_DISCONNECT, TYPE_CONNECT_NAMED_PIPE,
       TYPE_WAIT_NAMED_PIPE_AND_CONNECT, TYPE_TRANSMIT_FILE, TYPE_READ_FROM,
-      TYPE_WRITE_TO, TYPE_READ_FROM_INTO};
+      TYPE_WRITE_TO, TYPE_READ_FROM_INTO, TYPE_AFD_POLL};
 
 typedef struct {
     PyObject_HEAD
@@ -122,6 +176,9 @@ typedef struct {
             struct sockaddr_in6 address;
             int address_length;
         } read_from_into;
+
+        /* Input and output buffer of IOCTL_AFD_POLL: TYPE_AFD_POLL */
+        AFD_POLL_INFO afd_poll;
     };
 } OverlappedObject;
 
@@ -1009,6 +1066,11 @@ _overlapped_Overlapped_getresult_impl(OverlappedObject *self, BOOL wait)
             }
 
             return Py_NewRef(self->read_from_into.result);
+        case TYPE_AFD_POLL:
+            if (self->afd_poll.NumberOfHandles < 1) {
+                return PyLong_FromLong(0);
+            }
+            return PyLong_FromUnsignedLong(self->afd_poll.Handles[0].Events);
         default:
             return PyLong_FromUnsignedLong((unsigned long) transferred);
     }
@@ -1658,6 +1720,146 @@ _overlapped_Overlapped_ConnectPipe_impl(OverlappedObject *self,
     return Py_BuildValue(F_HANDLE, PipeHandle);
 }
 
+/*[clinic input]
+_overlapped.Overlapped.AFDPoll
+
+    afd_handle as AFDHandle: HANDLE
+    socket as Socket: HANDLE
+    events as Events: DWORD
+    /
+
+Start an overlapped poll for readiness events on a socket.
+
+afd_handle must be a handle returned by CreateAFDHandle(), and
+socket the base service provider handle returned by
+GetBaseSocket().  events is a combination of the AFD_POLL_*
+constants.  getresult() returns the subset of events that are
+pending.
+[clinic start generated code]*/
+
+static PyObject *
+_overlapped_Overlapped_AFDPoll_impl(OverlappedObject *self, HANDLE AFDHandle,
+                                    HANDLE Socket, DWORD Events)
+/*[clinic end generated code: output=5878958f4f612835 input=245b1f24d2a6aa43]*/
+{
+    BOOL ret;
+    DWORD err;
+
+    if (self->type != TYPE_NONE) {
+        PyErr_SetString(PyExc_ValueError, "operation already attempted");
+        return NULL;
+    }
+
+    self->type = TYPE_AFD_POLL;
+    self->handle = AFDHandle;
+    memset(&self->afd_poll, 0, sizeof(self->afd_poll));
+    self->afd_poll.Timeout.QuadPart = INT64_MAX;
+    self->afd_poll.NumberOfHandles = 1;
+    self->afd_poll.Exclusive = FALSE;
+    self->afd_poll.Handles[0].Handle = Socket;
+    self->afd_poll.Handles[0].Events = Events;
+
+    Py_BEGIN_ALLOW_THREADS
+    ret = DeviceIoControl(AFDHandle, IOCTL_AFD_POLL,
+                          &self->afd_poll, sizeof(self->afd_poll),
+                          &self->afd_poll, sizeof(self->afd_poll),
+                          NULL, &self->overlapped);
+    Py_END_ALLOW_THREADS
+
+    self->error = err = ret ? ERROR_SUCCESS : GetLastError();
+    switch (err) {
+        case ERROR_SUCCESS:
+        case ERROR_IO_PENDING:
+            Py_RETURN_NONE;
+        default:
+            Overlapped_clear(self);
+            return SetFromWindowsErr(err);
+    }
+}
+
+/*[clinic input]
+_overlapped.CreateAFDHandle
+
+Open a handle to the AFD driver for use with Overlapped.AFDPoll().
+
+The handle is opened for overlapped I/O and should be associated with
+a completion port.
+[clinic start generated code]*/
+
+static PyObject *
+_overlapped_CreateAFDHandle_impl(PyObject *module)
+/*[clinic end generated code: output=638ab45609862ce2 input=fb0674b6e55d3295]*/
+{
+    HANDLE handle;
+
+    /* \\.\GLOBALROOT maps a Win32 path onto the root of the NT object
+       namespace.  The last path component is arbitrary. */
+    Py_BEGIN_ALLOW_THREADS
+    handle = CreateFileW(L"\\\\.\\GLOBALROOT\\Device\\Afd\\CPython",
+                         SYNCHRONIZE,
+                         FILE_SHARE_READ | FILE_SHARE_WRITE,
+                         NULL, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, NULL);
+    Py_END_ALLOW_THREADS
+
+    if (handle == INVALID_HANDLE_VALUE) {
+        return SetFromWindowsErr(0);
+    }
+    return Py_BuildValue(F_HANDLE, handle);
+}
+
+/*[clinic input]
+_overlapped.GetBaseSocket
+
+    handle as Socket: HANDLE
+    /
+
+Return the base service provider handle of a socket.
+
+Layered service providers (LSPs) may wrap the socket handle used by
+applications; AFD only understands the handle of the base provider.
+[clinic start generated code]*/
+
+static PyObject *
+_overlapped_GetBaseSocket_impl(PyObject *module, HANDLE Socket)
+/*[clinic end generated code: output=7c657985437de625 input=f806efdd55b4f5d8]*/
+{
+    SOCKET sock = (SOCKET)Socket;
+    SOCKET base;
+    DWORD bytes;
+    int ret;
+    int err = WSAEINVAL;
+
+    /* Bound the number of layers, in case of a cycle */
+    for (int layers = 0; layers < 16; layers++) {
+        Py_BEGIN_ALLOW_THREADS
+        ret = WSAIoctl(sock, SIO_BASE_HANDLE, NULL, 0, &base, sizeof(base),
+                       &bytes, NULL, NULL);
+        Py_END_ALLOW_THREADS
+        if (ret != SOCKET_ERROR) {
+            return Py_BuildValue(F_HANDLE, (HANDLE)base);
+        }
+
+        err = WSAGetLastError();
+        if (err == WSAENOTSOCK) {
+            return SetFromWindowsErr(err);
+        }
+
+        /* Some LSPs (Komodia) break SIO_BASE_HANDLE, and make
+           SIO_BSP_HANDLE_SELECT return the same socket, but not
+           SIO_BSP_HANDLE_POLL: use it to peel off one layer at a time, as
+           wepoll and Trio do. */
+        Py_BEGIN_ALLOW_THREADS
+        ret = WSAIoctl(sock, SIO_BSP_HANDLE_POLL, NULL, 0, &base,
+                       sizeof(base), &bytes, NULL, NULL);
+        Py_END_ALLOW_THREADS
+        if (ret == SOCKET_ERROR || base == sock) {
+            return SetFromWindowsErr(err);
+        }
+        sock = base;
+    }
+    return SetFromWindowsErr(err);
+}
+
 static PyObject*
 Overlapped_getaddress(PyObject *op, void *Py_UNUSED(closure))
 {
@@ -1980,6 +2182,7 @@ static PyMethodDef Overlapped_methods[] = {
     _OVERLAPPED_OVERLAPPED_CONNECTNAMEDPIPE_METHODDEF
     _OVERLAPPED_OVERLAPPED_WSARECVFROM_METHODDEF
     _OVERLAPPED_OVERLAPPED_WSASENDTO_METHODDEF
+    _OVERLAPPED_OVERLAPPED_AFDPOLL_METHODDEF
     {NULL}
 };
 
@@ -2033,6 +2236,8 @@ static PyMethodDef overlapped_functions[] = {
     _OVERLAPPED_RESETEVENT_METHODDEF
     _OVERLAPPED_OVERLAPPED_CONNECTPIPE_METHODDEF
     _OVERLAPPED_WSACONNECT_METHODDEF
+    _OVERLAPPED_CREATEAFDHANDLE_METHODDEF
+    _OVERLAPPED_GETBASESOCKET_METHODDEF
     {NULL}
 };
 
@@ -2082,6 +2287,13 @@ overlapped_exec(PyObject *module)
     WINAPI_CONSTANT(F_DWORD,  SO_UPDATE_ACCEPT_CONTEXT);
     WINAPI_CONSTANT(F_DWORD,  SO_UPDATE_CONNECT_CONTEXT);
     WINAPI_CONSTANT(F_DWORD,  TF_REUSE_SOCKET);
+    WINAPI_CONSTANT(F_DWORD,  AFD_POLL_RECEIVE);
+    WINAPI_CONSTANT(F_DWORD,  AFD_POLL_SEND);
+    WINAPI_CONSTANT(F_DWORD,  AFD_POLL_DISCONNECT);
+    WINAPI_CONSTANT(F_DWORD,  AFD_POLL_ABORT);
+    WINAPI_CONSTANT(F_DWORD,  AFD_POLL_LOCAL_CLOSE);
+    WINAPI_CONSTANT(F_DWORD,  AFD_POLL_ACCEPT);
+    WINAPI_CONSTANT(F_DWORD,  AFD_POLL_CONNECT_FAIL);
 
     return 0;
 }

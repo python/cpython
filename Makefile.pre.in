@@ -2434,6 +2434,7 @@ install: @FRAMEWORKINSTALLFIRST@ @INSTALLTARGETS@ @FRAMEWORKINSTALLLAST@
 		$(RUNSHARED_FOR_BUILD) $(PYTHON_FOR_BUILD) -m ensurepip \
 			$$ensurepip --root=$(DESTDIR)/ ; \
 	fi
+	$(RELOCATE_PIP_SCRIPTS)
 
 .PHONY: altinstall
 altinstall: commoninstall
@@ -2445,6 +2446,7 @@ altinstall: commoninstall
 		$(RUNSHARED_FOR_BUILD) $(PYTHON_FOR_BUILD) -m ensurepip \
 			$$ensurepip --root=$(DESTDIR)/ ; \
 	fi
+	$(RELOCATE_PIP_SCRIPTS)
 
 .PHONY: commoninstall
 commoninstall:  check-clean-src @FRAMEWORKALTINSTALLFIRST@ \
@@ -2937,6 +2939,23 @@ LIBPL_SCRIPT_HEADER= \
 		sed "s,@PYTHON@,../../../bin/python$(LDVERSION)$(EXE)," $(srcdir)/Misc/relocatable-script-header.in; \
 	else \
 		printf '%s\n' '\#!$(EXENAME)'; \
+	fi
+
+# With --enable-relocatable, give pip's scripts the header of the other scripts
+# in $(BINDIR). pip's own header is one or three lines long. Skip a script that
+# doesn't name $(BINDIR)/python$(VERSION), as it belongs to another Python.
+RELOCATE_PIP_SCRIPTS= \
+	if test "$(RELOCATABLE)" = yes && test "x$(ENSUREPIP)" != "xno"; then \
+		for name in pip3 pip$(VERSION); do \
+			script=$(DESTDIR)$(BINDIR)/$$name; \
+			case `grep -nF '$(BINDIR)/python$(VERSION)' $$script 2>/dev/null` in \
+				1:*) header=1 ;; \
+				2:*) header=1,3 ;; \
+				*) continue ;; \
+			esac; \
+			body=`sed "$${header}d" $$script` && \
+			($(BIN_SCRIPT_HEADER); printf '%s\n' "$$body") > $$script || exit 1; \
+		done; \
 	fi
 
 # bpo-21536: Misc/python-config.sh is generated in the build directory

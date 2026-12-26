@@ -754,8 +754,8 @@ _PyCode_New(struct _PyCodeConstructor *con)
 
 #ifdef Py_GIL_DISABLED
     co->_co_unique_id = _PyObject_AssignUniqueId((PyObject *)co);
-#endif
     _PyObject_GC_TRACK(co);
+#endif
     Py_XDECREF(replacement_locations);
     return co;
 }
@@ -2362,6 +2362,13 @@ code_new_impl(PyTypeObject *type, int argcount, int posonlyargcount,
                                                linetable,
                                                exceptiontable
                                               );
+#ifndef Py_GIL_DISABLED
+    // not tracked by default w/ GIL, but replace can create cycles
+    if (co) {
+        _PyObject_GC_TRACK(co);
+    }
+#endif
+
   cleanup:
     Py_XDECREF(ournames);
     Py_XDECREF(ourvarnames);
@@ -2826,6 +2833,13 @@ code_replace_impl(PyCodeObject *self, int co_argcount,
         co_varnames, co_freevars, co_cellvars, co_filename, co_name,
         co_qualname, co_firstlineno,
         co_linetable, co_exceptiontable);
+
+#ifndef Py_GIL_DISABLED
+    // not tracked by default w/ GIL, but replace can create cycles
+    if (co) {
+        _PyObject_GC_TRACK(co);
+    }
+#endif
 
 error:
     Py_XDECREF(code);

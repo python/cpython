@@ -216,6 +216,13 @@ asyncio
   :class:`asyncio.Runner` class constructor.
   (Contributed by Andrew Svetlov in :gh:`128289`.)
 
+* :class:`asyncio.ProactorEventLoop`, the default event loop on Windows, now
+  supports :meth:`~asyncio.loop.add_reader`, :meth:`~asyncio.loop.remove_reader`,
+  :meth:`~asyncio.loop.add_writer` and :meth:`~asyncio.loop.remove_writer`
+  for sockets.  Readiness is polled through the Winsock AFD driver on the
+  loop's I/O completion port.
+  (Contributed by Thomas Grainger in :gh:`81554`.)
+
 
 bdb
 ---
