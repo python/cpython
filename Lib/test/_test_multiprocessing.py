@@ -1202,6 +1202,15 @@ def queue_full(q, maxsize):
         return q.qsize() == maxsize
 
 
+class _NotSerializableAtExit:
+    def __reduce__(self):
+        # Fail only after the process has started exiting.
+        for _ in support.sleeping_retry(support.SHORT_TIMEOUT):
+            if util.is_exiting():
+                break
+        raise AttributeError
+
+
 class _TestQueue(BaseTestCase):
 
 
@@ -1487,6 +1496,31 @@ class _TestQueue(BaseTestCase):
             # Check that the size of the queue is correct
             self.assertTrue(q.empty())
             close_queue(q)
+
+    @classmethod
+    def _put_not_serializable_and_exit(cls, q):
+        sys.stderr = io.StringIO()  # silence the reported error
+        q.put(_NotSerializableAtExit())
+        q.put(True)
+
+    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
+    def test_queue_feeder_error_while_exiting(self):
+        # gh-79423: a pickling error in the feeder thread while the
+        # process exits must not drop the following items.
+        if self.TYPE != 'processes':
+            self.skipTest('test not appropriate for {}'.format(self.TYPE))
+
+        q = self.Queue()
+        p = self.Process(target=self._put_not_serializable_and_exit,
+                         args=(q,))
+        p.start()
+        p.join()
+        self.assertIs(q.get(timeout=support.SHORT_TIMEOUT), True)
+        try:
+            self.assertEqual(q.qsize(), 0)
+        except NotImplementedError:
+            pass
+        close_queue(q)
 
     def test_queue_feeder_on_queue_feeder_error(self):
         # bpo-30006: verify feeder handles exceptions using the
