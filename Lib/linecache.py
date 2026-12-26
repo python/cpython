@@ -150,11 +150,6 @@ def updatecache(filename, module_globals=None):
                 data = lazy_entry[0]()
             except (ImportError, OSError):
                 pass
-            else:
-                if data is None:
-                    # No luck, the PEP302 loader cannot find the source
-                    # for this module.
-                    return []
         if data is None:
             # The file may be inside an archive on the module search path,
             # such as a zip file.
