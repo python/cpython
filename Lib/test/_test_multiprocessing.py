@@ -5463,18 +5463,15 @@ class _TestSharedMemory(BaseTestCase):
                        "a process was abruptly terminated")
             for _ in support.sleeping_retry(support.LONG_TIMEOUT, err_msg):
                 try:
-                    smm = shared_memory.SharedMemory(name, create=False)
+                    # Do not register the segment in our resource tracker
+                    # (bpo-45209, gh-96026).
+                    smm = shared_memory.SharedMemory(name, create=False,
+                                                     track=False)
                 except FileNotFoundError:
                     break
+                smm.close()
 
             if os.name == 'posix':
-                # Without this line it was raising warnings like:
-                #   UserWarning: resource_tracker:
-                #   There appear to be 1 leaked shared_memory
-                #   objects to clean up at shutdown
-                # See: https://bugs.python.org/issue45209
-                resource_tracker.unregister(f"/{name}", "shared_memory")
-
                 # A warning was emitted by the subprocess' own
                 # resource_tracker (on Windows, shared memory segments
                 # are released automatically by the OS).
