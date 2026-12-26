@@ -2318,9 +2318,10 @@ product_next_impl(productobject *self)
             lz->result = result;
             Py_DECREF(old_result);
         }
-        // bpo-42536: The GC may have untracked this result tuple. Since we're
-        // recycling it, make sure it's tracked again:
-        else {
+        // bpo-42536: The GC may have untracked this result tuple, and a fresh
+        // copy may start out untracked. Make sure it's tracked (but never
+        // the static empty tuple):
+        if (PyTuple_GET_SIZE(result) != 0) {
             _PyTuple_Recycle(result);
         }
         /* Now, we've got the only copy so we can update it in-place */
@@ -2550,9 +2551,10 @@ combinations_next_impl(combinationsobject *self)
             co->result = result;
             Py_DECREF(old_result);
         }
-        // bpo-42536: The GC may have untracked this result tuple. Since we're
-        // recycling it, make sure it's tracked again:
-        else {
+        // bpo-42536: The GC may have untracked this result tuple, and a fresh
+        // copy may start out untracked. Make sure it's tracked (but never
+        // the static empty tuple):
+        if (PyTuple_GET_SIZE(result) != 0) {
             _PyTuple_Recycle(result);
         }
         /* Now, we've got the only copy so we can update it in-place
@@ -2802,9 +2804,10 @@ cwr_next_impl(cwrobject *self)
             co->result = result;
             Py_DECREF(old_result);
         }
-        // bpo-42536: The GC may have untracked this result tuple. Since we're
-        // recycling it, make sure it's tracked again:
-        else {
+        // bpo-42536: The GC may have untracked this result tuple, and a fresh
+        // copy may start out untracked. Make sure it's tracked (but never
+        // the static empty tuple):
+        if (PyTuple_GET_SIZE(result) != 0) {
             _PyTuple_Recycle(result);
         }
         /* Now, we've got the only copy so we can update it in-place CPython's
@@ -3071,9 +3074,10 @@ permutations_next_impl(permutationsobject *self)
             po->result = result;
             Py_DECREF(old_result);
         }
-        // bpo-42536: The GC may have untracked this result tuple. Since we're
-        // recycling it, make sure it's tracked again:
-        else {
+        // bpo-42536: The GC may have untracked this result tuple, and a fresh
+        // copy may start out untracked. Make sure it's tracked (but never
+        // the static empty tuple):
+        if (PyTuple_GET_SIZE(result) != 0) {
             _PyTuple_Recycle(result);
         }
         /* Now, we've got the only copy so we can update it in-place */
