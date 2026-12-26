@@ -225,6 +225,8 @@ class UnparseTestCase(ASTTestCase):
             r'''t"""Value: {value =\
 }"""'''
         )
+        source = "t'''" + r"\x27\x27\x27\x22\x22\x22" + "{\nx\n}'''"
+        self.check_ast_roundtrip(source)
 
     def test_tstring_with_nonsensical_str_field(self):
         # `value` suggests that the original code is `t'{test1}`, but `str` suggests otherwise
