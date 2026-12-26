@@ -7118,15 +7118,22 @@ _ssl_enum_certificates_impl(PyObject *module, const char *store_name)
     PCCERT_CONTEXT pCertCtx = NULL;
     PyObject *keyusage = NULL, *cert = NULL, *enc = NULL, *tup = NULL;
     PyObject *result = NULL;
+    DWORD err = 0;
+    BOOL close_ok;
 
     result = PySet_New(NULL);
     if (result == NULL) {
         return NULL;
     }
+    Py_BEGIN_ALLOW_THREADS
     hCollectionStore = ssl_collect_certificates(store_name);
     if (hCollectionStore == NULL) {
+        err = GetLastError();
+    }
+    Py_END_ALLOW_THREADS
+    if (hCollectionStore == NULL) {
         Py_DECREF(result);
-        return PyErr_SetFromWindowsErr(GetLastError());
+        return PyErr_SetFromWindowsErr(err);
     }
 
     while ((pCertCtx = CertEnumCertificatesInStore(hCollectionStore, pCertCtx))) {
@@ -7180,10 +7187,16 @@ _ssl_enum_certificates_impl(PyObject *module, const char *store_name)
     /* CERT_CLOSE_STORE_FORCE_FLAG forces freeing of memory for all contexts
        associated with the store, in this case our collection store and the
        associated system stores. */
-    if (!CertCloseStore(hCollectionStore, CERT_CLOSE_STORE_FORCE_FLAG)) {
+    Py_BEGIN_ALLOW_THREADS
+    close_ok = CertCloseStore(hCollectionStore, CERT_CLOSE_STORE_FORCE_FLAG);
+    if (!close_ok) {
+        err = GetLastError();
+    }
+    Py_END_ALLOW_THREADS
+    if (!close_ok) {
         /* This error case might shadow another exception.*/
         Py_XDECREF(result);
-        return PyErr_SetFromWindowsErr(GetLastError());
+        return PyErr_SetFromWindowsErr(err);
     }
 
     /* convert set to list */
@@ -7217,15 +7230,22 @@ _ssl_enum_crls_impl(PyObject *module, const char *store_name)
     PCCRL_CONTEXT pCrlCtx = NULL;
     PyObject *crl = NULL, *enc = NULL, *tup = NULL;
     PyObject *result = NULL;
+    DWORD err = 0;
+    BOOL close_ok;
 
     result = PySet_New(NULL);
     if (result == NULL) {
         return NULL;
     }
+    Py_BEGIN_ALLOW_THREADS
     hCollectionStore = ssl_collect_certificates(store_name);
     if (hCollectionStore == NULL) {
+        err = GetLastError();
+    }
+    Py_END_ALLOW_THREADS
+    if (hCollectionStore == NULL) {
         Py_DECREF(result);
-        return PyErr_SetFromWindowsErr(GetLastError());
+        return PyErr_SetFromWindowsErr(err);
     }
 
     while ((pCrlCtx = CertEnumCRLsInStore(hCollectionStore, pCrlCtx))) {
@@ -7268,10 +7288,16 @@ _ssl_enum_crls_impl(PyObject *module, const char *store_name)
     /* CERT_CLOSE_STORE_FORCE_FLAG forces freeing of memory for all contexts
        associated with the store, in this case our collection store and the
        associated system stores. */
-    if (!CertCloseStore(hCollectionStore, CERT_CLOSE_STORE_FORCE_FLAG)) {
+    Py_BEGIN_ALLOW_THREADS
+    close_ok = CertCloseStore(hCollectionStore, CERT_CLOSE_STORE_FORCE_FLAG);
+    if (!close_ok) {
+        err = GetLastError();
+    }
+    Py_END_ALLOW_THREADS
+    if (!close_ok) {
         /* This error case might shadow another exception.*/
         Py_XDECREF(result);
-        return PyErr_SetFromWindowsErr(GetLastError());
+        return PyErr_SetFromWindowsErr(err);
     }
     /* convert set to list */
     if (result == NULL) {
