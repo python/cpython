@@ -43,12 +43,16 @@ def _build_graph_for_future(
     future: futures.Future,
     *,
     limit: int | None = None,
+    memo: dict[futures.Future, FutureCallGraph | None],
 ) -> FutureCallGraph:
     if not isinstance(future, futures.Future):
         raise TypeError(
             f"{future!r} object does not appear to be compatible "
             f"with asyncio.Future"
         )
+
+    if future in memo:
+        return memo[future] or FutureCallGraph(future, (), ())
 
     coro = None
     if get_coro := getattr(future, 'get_coro', None):
@@ -79,8 +83,10 @@ def _build_graph_for_future(
             break
 
     if future._asyncio_awaited_by:
+        memo[future] = None
         for parent in future._asyncio_awaited_by:
-            awaited_by.append(_build_graph_for_future(parent, limit=limit))
+            awaited_by.append(
+                _build_graph_for_future(parent, limit=limit, memo=memo))
 
     if limit is not None:
         if limit > 0:
@@ -88,7 +94,8 @@ def _build_graph_for_future(
         elif limit < 0:
             st = st[limit:]
     st.reverse()
-    return FutureCallGraph(future, tuple(st), tuple(awaited_by))
+    memo[future] = FutureCallGraph(future, tuple(st), tuple(awaited_by))
+    return memo[future]
 
 
 def capture_call_graph(
@@ -139,7 +146,7 @@ def capture_call_graph(
         # if yes - check if the passed future is the currently
         # running task or not.
         if loop is None or future is not tasks.current_task(loop=loop):
-            return _build_graph_for_future(future, limit=limit)
+            return _build_graph_for_future(future, limit=limit, memo={})
         # else: future is the current task, move on.
     else:
         if loop is None:
@@ -185,8 +192,10 @@ def capture_call_graph(
 
     awaited_by = []
     if future._asyncio_awaited_by:
+        memo: dict[futures.Future, FutureCallGraph | None] = {future: None}
         for parent in future._asyncio_awaited_by:
-            awaited_by.append(_build_graph_for_future(parent, limit=limit))
+            awaited_by.append(
+                _build_graph_for_future(parent, limit=limit, memo=memo))
 
     if limit is not None:
         limit *= -1
@@ -210,7 +219,10 @@ def format_call_graph(
     If `future` is not provided, format the call graph for the current task.
     """
 
-    def render_level(st: FutureCallGraph, buf: list[str], level: int) -> None:
+    rendered = set()
+
+    def render_level(st: FutureCallGraph, buf: list[str], level: int,
+                     expand: bool = True) -> None:
         def add_line(line: str) -> None:
             buf.append(level * '    ' + line)
 
@@ -260,12 +272,14 @@ def format_call_graph(
                         f' {tag} {code.co_qualname}()'
                     )
 
-        if st.awaited_by:
+        if expand and st.awaited_by:
+            first_visit = st.future not in rendered
+            rendered.add(st.future)
             add_line(
                 f'  + Awaited by:'
             )
             for fut in st.awaited_by:
-                render_level(fut, buf, level + 1)
+                render_level(fut, buf, level + 1, first_visit)
 
     graph = capture_call_graph(future, depth=depth + 1, limit=limit)
     if graph is None:
@@ -275,9 +289,8 @@ def format_call_graph(
     try:
         render_level(graph, buf, 0)
     finally:
-        # 'graph' has references to frames so we should
-        # make sure it's GC'ed as soon as we don't need it.
-        del graph
+        # Release references to frames and futures without waiting for GC.
+        del graph, rendered
     return '\n'.join(buf)
 
 def print_call_graph(
