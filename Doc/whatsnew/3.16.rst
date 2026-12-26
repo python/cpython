@@ -844,6 +844,12 @@ socket
   instead of the function being unavailable.
   (Contributed by Md Arif in :gh:`152936`.)
 
+* :func:`socket.getfqdn` now first checks the canonical name of the local host
+  returned by :func:`socket.getaddrinfo`, like :program:`hostname -f`.
+  It now returns the fully qualified domain name
+  on hosts which resolve it only via DNS.
+  (Contributed by Serhiy Storchaka in :gh:`49254`.)
+
 
 sqlite3
 -------
