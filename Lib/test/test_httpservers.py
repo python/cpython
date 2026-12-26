@@ -480,6 +480,10 @@ class RequestHandlerLoggingTestCase(BaseTestCase):
         def do_GET(self):
             self.send_response(HTTPStatus.OK)
             self.end_headers()
+            # The response has no body length, so it ends when the
+            # connection is closed.  Some firewalls hold the response
+            # until then.
+            self.close_connection = True
 
         def do_ERROR(self):
             self.send_error(HTTPStatus.NOT_FOUND, 'File not found')
