@@ -8,6 +8,7 @@
 #include "pycore_modsupport.h"    // _PyArg_NoKeywords()
 #include "pycore_moduleobject.h"  // _PyModule_GetState()
 #include "pycore_object_deferred.h" // _PyObject_SetDeferredRefcount()
+#include "pycore_parking_lot.h"   // _PyParkingLot_Park()
 #include "pycore_pylifecycle.h"
 #include "pycore_pystate.h"       // _PyThreadState_SetCurrent()
 #include "pycore_time.h"          // _PyTime_FromSeconds()
@@ -30,6 +31,7 @@ typedef struct {
     PyTypeObject *excepthook_type;
     PyTypeObject *lock_type;
     PyTypeObject *rlock_type;
+    PyTypeObject *event_base_type;
     PyTypeObject *local_type;
     PyTypeObject *local_dummy_type;
     PyTypeObject *thread_handle_type;
@@ -52,6 +54,11 @@ typedef struct {
 } rlockobject;
 
 #define rlockobject_CAST(op)    ((rlockobject *)(op))
+
+typedef struct {
+    PyObject_HEAD
+    uint32_t state;     // see "Event objects" below
+} eventobject;
 
 static inline thread_module_state*
 get_thread_state(PyObject *module)
@@ -85,9 +92,10 @@ static PF_SET_THREAD_DESCRIPTION pSetThreadDescription = NULL;
 module _thread
 class _thread.lock "lockobject *" "clinic_state()->lock_type"
 class _thread.RLock "rlockobject *" "clinic_state()->rlock_type"
+class _thread._EventBase "eventobject *" "clinic_state()->event_base_type"
 class _thread._ThreadHandle "PyObject *" "clinic_state()->thread_handle_type"
 [clinic start generated code]*/
-/*[clinic end generated code: output=da39a3ee5e6b4b0d input=bd4eae07ae18bc2c]*/
+/*[clinic end generated code: output=da39a3ee5e6b4b0d input=c78e4d327b4099c4]*/
 
 #define clinic_state() get_thread_state_by_cls(type)
 #include "clinic/_threadmodule.c.h"
@@ -1374,6 +1382,214 @@ static PyType_Spec rlock_type_spec = {
     .flags = (Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE |
               Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_IMMUTABLETYPE | Py_TPFLAGS_MANAGED_WEAKREF),
     .slots = rlock_type_slots,
+};
+
+/* Event objects */
+
+// The state of an event is one atomic word.  The low bit is the flag.  The
+// other bits are a generation count, incremented each time set() changes the
+// flag from false to true.
+//
+// wait() parks on the address of the word, expecting the value it loaded.
+// Since that value includes the generation, a set() that comes after the
+// load always wakes the waiter (or makes the park fail), even if clear() is
+// called before the waiter runs again.  Without the count, a waiter that
+// loaded a false flag could miss a set() followed by a clear() and park on a
+// false flag again.  The count wraps after 2**31 calls, which would have to
+// happen between the load and the park to be noticed.
+//
+// set() and is_set() use sequentially consistent operations, so a true
+// is_set() or wait() is ordered after the set() that it observes.
+#define EVENT_SET       ((uint32_t)1)
+#define EVENT_GEN_INCR  ((uint32_t)2)
+
+static void
+event_dealloc(PyObject *self)
+{
+    PyObject_GC_UnTrack(self);
+    PyTypeObject *tp = Py_TYPE(self);
+    tp->tp_free(self);
+    Py_DECREF(tp);
+}
+
+/*[clinic input]
+_thread._EventBase.is_set
+
+Return true if and only if the internal flag is true.
+[clinic start generated code]*/
+
+static PyObject *
+_thread__EventBase_is_set_impl(eventobject *self)
+/*[clinic end generated code: output=98f91ccd5dbae3a1 input=70c8ea4b79b690a5]*/
+{
+    uint32_t v = _Py_atomic_load_uint32(&self->state);
+    return PyBool_FromLong((v & EVENT_SET) != 0);
+}
+
+/*[clinic input]
+_thread._EventBase.set
+
+Set the internal flag to true.
+
+All threads waiting for it to become true are awakened. Threads
+that call wait() once the flag is true will not block at all.
+[clinic start generated code]*/
+
+static PyObject *
+_thread__EventBase_set_impl(eventobject *self)
+/*[clinic end generated code: output=a6262cdc55038cda input=15fc0140df8483f2]*/
+{
+    uint32_t v = _Py_atomic_load_uint32(&self->state);
+    do {
+        if (v & EVENT_SET) {
+            // Threads only park when the flag is false, so any waiters are
+            // woken by the call that set the flag.
+            Py_RETURN_NONE;
+        }
+    } while (!_Py_atomic_compare_exchange_uint32(
+                &self->state, &v, (v + EVENT_GEN_INCR) | EVENT_SET));
+    _PyParkingLot_UnparkAll(&self->state);
+    Py_RETURN_NONE;
+}
+
+/*[clinic input]
+_thread._EventBase.clear
+
+Reset the internal flag to false.
+
+Subsequently, threads calling wait() will block until set() is
+called to set the internal flag to true again.
+[clinic start generated code]*/
+
+static PyObject *
+_thread__EventBase_clear_impl(eventobject *self)
+/*[clinic end generated code: output=e135d361f2b085de input=c74ccbc5d6935473]*/
+{
+    _Py_atomic_and_uint32(&self->state, ~EVENT_SET);
+    Py_RETURN_NONE;
+}
+
+/*[clinic input]
+_thread._EventBase.wait
+    timeout as timeout_obj: object = None
+
+Block until the internal flag is true.
+
+If the internal flag is true on entry, return immediately.
+Otherwise, block until another thread calls set() to set the flag
+to true, or until the optional timeout occurs.
+
+When the timeout argument is present and not None, it should be a
+floating-point number specifying a timeout for the operation in
+seconds (or fractions thereof).
+
+This method returns the internal flag on exit, so it will always
+return ``True`` except if a timeout is given and the operation
+times out, when it will return ``False``.
+[clinic start generated code]*/
+
+static PyObject *
+_thread__EventBase_wait_impl(eventobject *self, PyObject *timeout_obj)
+/*[clinic end generated code: output=4ee55a0be15c59ed input=3a6b8cf2146f814b]*/
+{
+    uint32_t v = _Py_atomic_load_uint32(&self->state);
+    if (v & EVENT_SET) {
+        Py_RETURN_TRUE;
+    }
+
+    PyTime_t timeout = -1;   // wait forever
+    if (timeout_obj != Py_None) {
+        if (_PyTime_FromSecondsObject(&timeout, timeout_obj,
+                                      _PyTime_ROUND_TIMEOUT) < 0) {
+            return NULL;
+        }
+        if (timeout <= 0) {
+            Py_RETURN_FALSE;
+        }
+        PyTime_t microseconds = _PyTime_AsMicroseconds(timeout,
+                                                       _PyTime_ROUND_TIMEOUT);
+        if (microseconds > PY_TIMEOUT_MAX) {
+            PyErr_SetString(PyExc_OverflowError,
+                            "timeout value is too large");
+            return NULL;
+        }
+    }
+    PyTime_t endtime = 0;
+    if (timeout > 0) {
+        endtime = _PyDeadline_Init(timeout);
+    }
+
+    // `v` has the flag clear and only set() changes such a value, so if the
+    // state no longer equals `v` then set() was called after we loaded it.
+    for (;;) {
+        if (Py_IsFinalizing()) {
+            // Only the finalization thread can have an attached thread state
+            // now, so no other thread can set the event.  Raise rather than
+            // hang, like lock.acquire().
+            PyErr_SetString(PyExc_PythonFinalizationError,
+                            "cannot wait for event at interpreter "
+                            "finalization");
+            return NULL;
+        }
+
+        int ret = _PyParkingLot_Park(&self->state, &v, sizeof(v), timeout,
+                                     NULL, 1);
+        if (ret == Py_PARK_OK || ret == Py_PARK_AGAIN) {
+            Py_RETURN_TRUE;
+        }
+        if (ret == Py_PARK_TIMEOUT) {
+            break;
+        }
+        assert(ret == Py_PARK_INTR);
+        if (Py_MakePendingCalls() < 0) {
+            return NULL;
+        }
+        if (timeout > 0) {
+            timeout = _PyDeadline_Get(endtime);
+            if (timeout <= 0) {
+                break;
+            }
+        }
+    }
+    return PyBool_FromLong(_Py_atomic_load_uint32(&self->state) != v);
+}
+
+/*[clinic input]
+_thread._EventBase._at_fork_reinit
+[clinic start generated code]*/
+
+static PyObject *
+_thread__EventBase__at_fork_reinit_impl(eventobject *self)
+/*[clinic end generated code: output=d57628d215c3c575 input=3f34b442197b1c2f]*/
+{
+    // Private method called by Thread._after_fork().  The flag is kept.
+    // Threads waiting in the parent do not exist in the child and the
+    // parking lot is reset after fork, so there is nothing else to do.
+    Py_RETURN_NONE;
+}
+
+static PyMethodDef event_methods[] = {
+    _THREAD__EVENTBASE_IS_SET_METHODDEF
+    _THREAD__EVENTBASE_SET_METHODDEF
+    _THREAD__EVENTBASE_CLEAR_METHODDEF
+    _THREAD__EVENTBASE_WAIT_METHODDEF
+    _THREAD__EVENTBASE__AT_FORK_REINIT_METHODDEF
+    {NULL, NULL}  /* sentinel */
+};
+
+static PyType_Slot event_type_slots[] = {
+    {Py_tp_dealloc, event_dealloc},
+    {Py_tp_methods, event_methods},
+    {Py_tp_traverse, _PyObject_VisitType},
+    {0, 0},
+};
+
+static PyType_Spec event_type_spec = {
+    .name = "_thread._EventBase",
+    .basicsize = sizeof(eventobject),
+    .flags = (Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE |
+              Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_IMMUTABLETYPE),
+    .slots = event_type_slots,
 };
 
 /* Thread-local objects */
@@ -2758,6 +2974,16 @@ thread_module_exec(PyObject *module)
         return -1;
     }
 
+    // _EventBase
+    state->event_base_type = (PyTypeObject *)PyType_FromModuleAndSpec(
+        module, &event_type_spec, NULL);
+    if (state->event_base_type == NULL) {
+        return -1;
+    }
+    if (PyModule_AddType(module, state->event_base_type) < 0) {
+        return -1;
+    }
+
     // Local dummy
     state->local_dummy_type = (PyTypeObject *)PyType_FromSpec(&local_dummy_type_spec);
     if (state->local_dummy_type == NULL) {
@@ -2844,6 +3070,7 @@ thread_module_traverse(PyObject *module, visitproc visit, void *arg)
     Py_VISIT(state->excepthook_type);
     Py_VISIT(state->lock_type);
     Py_VISIT(state->rlock_type);
+    Py_VISIT(state->event_base_type);
     Py_VISIT(state->local_type);
     Py_VISIT(state->local_dummy_type);
     Py_VISIT(state->thread_handle_type);
@@ -2857,6 +3084,7 @@ thread_module_clear(PyObject *module)
     Py_CLEAR(state->excepthook_type);
     Py_CLEAR(state->lock_type);
     Py_CLEAR(state->rlock_type);
+    Py_CLEAR(state->event_base_type);
     Py_CLEAR(state->local_type);
     Py_CLEAR(state->local_dummy_type);
     Py_CLEAR(state->thread_handle_type);
