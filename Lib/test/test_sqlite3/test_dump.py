@@ -1,5 +1,6 @@
 # Author: Paul Kippes <kippesp@gmail.com>
 
+import sqlite3
 import unittest
 
 from .util import memory_database
@@ -251,6 +252,16 @@ class DumpTests(MemoryDatabaseMixin, unittest.TestCase):
             cx2.executescript("\n".join(dump))
             self.assertEqual(cx2.execute("SELECT * FROM t").fetchall(),
                              [(value, value) for value in values])
+
+    def test_dump_parse_colnames(self):
+        # gh-164657: converters must not be applied to the dumped values.
+        sqlite3.register_converter("upper", lambda b: b.decode().upper())
+        self.addCleanup(sqlite3.converters.pop, "UPPER", None)
+        with memory_database(detect_types=sqlite3.PARSE_COLNAMES) as cx:
+            cx.execute('CREATE TABLE t("a [unknown]", "b [upper]")')
+            cx.execute("INSERT INTO t VALUES('a', 'b')")
+            self.assertIn("""INSERT INTO "t" VALUES('a','b');""",
+                          list(cx.iterdump()))
 
     @requires_virtual_table("fts4")
     def test_dump_virtual_tables(self):

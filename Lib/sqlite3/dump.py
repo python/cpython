@@ -96,10 +96,11 @@ def _iterdump(connection, *, filter=None):
         column_names = [str(table_info[1]) for table_info in res.fetchall()]
         # quote() cuts text at the first null character, so such text
         # is fetched as is and quoted by _quote_null_characters().
+        # The alias hides "[type]" in column names from PARSE_COLNAMES.
         q = "SELECT {0} FROM {1};".format(
             ",".join(
                 "CASE WHEN typeof({0}) = 'text' AND instr({0}, char(0)) "
-                "THEN {0} ELSE quote({0}) END".format(_quote_name(col))
+                "THEN {0} ELSE quote({0}) END AS value".format(_quote_name(col))
                 for col in column_names
             ),
             table_name_ident,
