@@ -232,6 +232,60 @@ class TestSealable(unittest.TestCase):
                 with self.assertRaises(AttributeError):
                     foo.Baz.missing_method()
 
+    def test_seal_mutually_recursive_autospec(self):
+        class Foo:
+            def foo_method(self):
+                pass
+
+        class Bar:
+            foo = Foo
+
+            def bar_method(self):
+                pass
+
+        Foo.bar = Bar
+
+        for spec_set in (False, True):
+            with self.subTest(spec_set=spec_set):
+                foo = mock.create_autospec(Foo, spec_set=spec_set)
+                mock.seal(foo)
+
+                with self.assertRaises(AttributeError):
+                    foo.missing_attr
+                with self.assertRaises(AttributeError):
+                    foo.bar.extra = 1
+                with self.assertRaises(AttributeError):
+                    foo.bar.bar_method().extra = 1
+                with self.assertRaises(AttributeError):
+                    foo.bar.foo.extra = 1
+                with self.assertRaises(AttributeError):
+                    foo.bar.foo.foo_method().extra = 1
+
+                # Existing method return_value remains configurable.
+                foo.bar.foo.foo_method.return_value = 42
+                self.assertEqual(foo.bar.foo.foo_method(), 42)
+
+    def test_seal_self_referential_autospec(self):
+        class Node:
+            def value(self):
+                pass
+
+        Node.next = Node
+
+        root = mock.create_autospec(Node)
+        # Resolve one level before sealing; deeper levels remain deferred.
+        first = root.next
+        mock.seal(root)
+
+        with self.assertRaises(AttributeError):
+            first.extra = 1
+        with self.assertRaises(AttributeError):
+            first.value().extra = 1
+        with self.assertRaises(AttributeError):
+            first.next.extra = 1
+        with self.assertRaises(AttributeError):
+            first.next.value().extra = 1
+
 
 if __name__ == "__main__":
     unittest.main()

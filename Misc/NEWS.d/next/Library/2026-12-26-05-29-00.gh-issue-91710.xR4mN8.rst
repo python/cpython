@@ -1,0 +1,4 @@
+Fix infinite recursion in :func:`unittest.mock.seal` on autospecced mocks
+with mutually recursive or self-referential class attributes by skipping
+unresolved ``_SpecState`` children during sealing and sealing them lazily
+when first accessed on a sealed parent.

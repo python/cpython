@@ -730,6 +730,8 @@ class NonCallableMock(Base):
                         f'Cannot autospec attr {name!r} from target '
                         f'{target_name!r} as it has already been mocked out. '
                         f'[target={self!r}, attr={result.spec!r}]')
+                if self._mock_sealed and isinstance(result, NonCallableMock):
+                    seal(result)
                 self._mock_children[name]  = result
 
         return result
@@ -3173,13 +3175,13 @@ def seal(mock):
     """
     mock._mock_sealed = True
     for attr in dir(mock):
+        if isinstance(mock._mock_children.get(attr), _SpecState):
+            continue
         try:
             m = getattr(mock, attr)
         except AttributeError:
             continue
         if not isinstance(m, NonCallableMock):
-            continue
-        if isinstance(m._mock_children.get(attr), _SpecState):
             continue
         if m._mock_new_parent is mock:
             seal(m)
