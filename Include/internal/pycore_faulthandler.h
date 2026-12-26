@@ -13,10 +13,9 @@ extern "C" {
 #endif
 
 
-#ifndef MS_WINDOWS
-   /* register() is useless on Windows, because only SIGSEGV, SIGABRT and
-      SIGILL can be handled by the process, and these signals can only be used
-      with enable(), not using register() */
+#if !defined(MS_WINDOWS) || defined(HAVE_WINDOWS_CONSOLE_IO)
+   /* On Windows, register() only supports SIGINT and SIGBREAK, implemented
+      with a console control handler. */
 #  define FAULTHANDLER_USER
 #endif
 

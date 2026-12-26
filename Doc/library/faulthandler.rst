@@ -199,7 +199,12 @@ Dumping the traceback on a user signal
    The *file* must be kept open until the signal is unregistered by
    :func:`unregister`: see :ref:`issue with file descriptors <faulthandler-fd>`.
 
-   Not available on Windows.
+   On Windows, only :data:`~signal.SIGINT` and :data:`~signal.SIGBREAK`
+   are supported; they correspond to the Ctrl+C and Ctrl+Break console
+   control events, which can be sent to a process with :func:`os.kill`.
+   The handler is executed in a new thread, so if *all_threads* is
+   ``False``, the traceback of the main thread is dumped.
+   This only works in console applications.
 
    .. versionchanged:: 3.5
       Added support for passing file descriptor to this function.
@@ -207,13 +212,17 @@ Dumping the traceback on a user signal
    .. versionchanged:: 3.15
       Added the *max_threads* keyword argument.
 
+   .. versionchanged:: next
+      Added support on Windows.
+
 .. function:: unregister(signum)
 
    Unregister a user signal: uninstall the handler of the *signum* signal
    installed by :func:`register`. Return ``True`` if the signal was registered,
    ``False`` otherwise.
 
-   Not available on Windows.
+   .. versionchanged:: next
+      Added support on Windows.
 
 
 .. _faulthandler-fd:

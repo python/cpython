@@ -569,6 +569,15 @@ encodings
   (Contributed by Petr Viktorin in :gh:`157675`.)
 
 
+faulthandler
+------------
+
+* :func:`faulthandler.register` and :func:`faulthandler.unregister` are now
+  available on Windows for :data:`~signal.SIGINT` and
+  :data:`~signal.SIGBREAK`, to dump the traceback on Ctrl+C and Ctrl+Break.
+  (Contributed by Serhiy Storchaka in :gh:`164300`.)
+
+
 gzip
 ----
 
