@@ -985,12 +985,14 @@ call_one_instrument(
     if (instrument == NULL) {
         return 0;
     }
+    Py_INCREF(instrument);
     int old_what = tstate->what_event;
     tstate->what_event = event;
     tstate->tracing++;
     PyObject *res = _PyObject_VectorcallTstate(tstate, instrument, args, nargsf, NULL);
-    tstate->tracing--;
     tstate->what_event = old_what;
+    Py_DECREF(instrument);
+    tstate->tracing--;
     if (res == NULL) {
         return -1;
     }
