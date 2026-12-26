@@ -227,12 +227,15 @@ class ForwardRef:
             # All variables, in scoping order, should be checked before
             # triggering __missing__ to create a _Stringifier.
             new_locals = _StringifierDict(
-                {**builtins.__dict__, **globals, **locals},
+                {},
                 globals=globals,
                 owner=owner,
                 is_class=self.__forward_is_class__,
                 format=format,
             )
+            new_locals.update(builtins.__dict__)
+            new_locals.update(globals)
+            new_locals.update(locals)
             try:
                 result = eval(code, globals=globals, locals=new_locals)
             except Exception:
@@ -813,15 +816,18 @@ def call_annotate_function(
             except Exception:
                 pass
 
-        namespace = {**annotate.__builtins__, **annotate.__globals__}
+        annotate_builtins = annotate.__builtins__
+        annotate_globals = annotate.__globals__
         is_class = isinstance(owner, type)
         globals = _StringifierDict(
-            namespace,
-            globals=annotate.__globals__,
+            {},
+            globals=annotate_globals,
             owner=owner,
             is_class=is_class,
             format=format,
         )
+        globals.update(annotate_builtins)
+        globals.update(annotate_globals)
         closure, cell_dict = _build_closure(
             annotate, owner, is_class, globals, allow_evaluation=True
         )

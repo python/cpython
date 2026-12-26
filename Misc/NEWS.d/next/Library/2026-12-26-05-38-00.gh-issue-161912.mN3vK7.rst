@@ -1,0 +1,3 @@
+Avoid copying builtins, globals, and locals twice when constructing
+``_StringifierDict`` in :func:`annotationlib.call_annotate_function` and
+:meth:`annotationlib.ForwardRef.evaluate`.
