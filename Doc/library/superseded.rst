@@ -17,8 +17,6 @@ command line option parsing and argument parsing capabilities offered by
 Alternatively, modules may appear in this chapter because they are deprecated
 outright, and awaiting removal in a future release, or they are
 :term:`soft deprecated` and their use is actively discouraged in new projects.
-With the removal of various obsolete modules through :pep:`594`, there are
-currently no modules in this latter category.
 
 .. toctree::
    :maxdepth: 1
