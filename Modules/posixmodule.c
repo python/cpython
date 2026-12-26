@@ -17681,6 +17681,13 @@ os_getrandom_impl(PyObject *module, Py_ssize_t size, unsigned int flags)
         return posix_error();
     }
 
+#if defined(__sun) && defined(__SVR4)
+    // Solaris getrandom() fails with EINVAL for zero-length requests.
+    if (size == 0 && flags == 0) {
+        return Py_GetConstant(Py_CONSTANT_EMPTY_BYTES);
+    }
+#endif
+
     PyBytesWriter *writer = PyBytesWriter_Create(size);
     if (writer == NULL) {
         return NULL;
