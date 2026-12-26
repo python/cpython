@@ -1,5 +1,6 @@
 import errno
 import select
+import socket
 import subprocess
 import sys
 import textwrap
@@ -152,6 +153,34 @@ class SelectTestCase(unittest.TestCase):
 
         if hasattr(select, 'devpoll'):
             support.check_disallow_instantiation(self, type(select.devpoll()))
+
+
+@unittest.skipUnless(sys.platform == 'win32', 'Windows specific')
+class WindowsSelectTestCase(unittest.TestCase):
+
+    def test_many_sockets(self):
+        # gh-72894: The number of sockets is not limited by FD_SETSIZE.
+        readers = []
+        writers = []
+        for i in range(600):
+            a, b = socket.socketpair()
+            self.addCleanup(a.close)
+            self.addCleanup(b.close)
+            writers.append(a)
+            readers.append(b)
+        for a in writers[::3]:
+            a.send(b'x')
+        for b in readers[::3]:
+            b.recv(1, socket.MSG_PEEK)  # wait for the data
+        rlist = readers + readers[:10]
+        r, w, x = select.select(rlist, writers, readers, 0)
+        self.assertEqual(r, readers[::3] + readers[:10:3])
+        self.assertEqual(w, writers)
+        self.assertEqual(x, [])
+
+        r, w, x = select.select(readers[1::3], [], [], 0)
+        self.assertEqual((r, w, x), ([], [], []))
+
 
 def tearDownModule():
     support.reap_children()
