@@ -716,8 +716,9 @@ class Pool(object):
             buffersize_sema.release()
             taskqueue_buffersize_semaphores.discard(buffersize_sema)
 
-        util.debug('helping task handler/workers to finish')
-        cls._help_stuff_finish(inqueue, task_handler, len(pool))
+        if threading.current_thread() is not task_handler:
+            util.debug('helping task handler/workers to finish')
+            cls._help_stuff_finish(inqueue, task_handler, len(pool))
 
         if (not result_handler.is_alive()) and (len(cache) != 0):
             raise AssertionError(
