@@ -1622,35 +1622,54 @@ _uuid_UUID___getstate___impl(uuidobject *self)
     Py_DECREF(int_value);
 
     // Omit is_safe if unset or SafeUUID.unknown, like UUID.__getstate__().
-    if (self->is_safe != NULL) {
-        PyObject *unknown = NULL;
-        if (PyObject_GetOptionalAttrString(
-                (PyObject *)Py_TYPE(self->is_safe), "unknown", &unknown) < 0)
-        {
+    PyObject *is_safe;
+    Py_BEGIN_CRITICAL_SECTION(self);
+    is_safe = Py_XNewRef(self->is_safe);
+    Py_END_CRITICAL_SECTION();
+    if (is_safe != NULL) {
+        PyObject *SafeUUID = get_uuidmod_attr("SafeUUID");
+        if (SafeUUID == NULL) {
+            Py_DECREF(is_safe);
             Py_DECREF(dict);
             return NULL;
         }
-        int is_unknown = unknown != NULL;
-        if (is_unknown) {
-            is_unknown = PyObject_RichCompareBool(
-                self->is_safe, unknown, Py_EQ);
-            Py_DECREF(unknown);
-            if (is_unknown < 0) {
-                Py_DECREF(dict);
-                return NULL;
-            }
+        PyObject *unknown = PyObject_GetAttrString(SafeUUID, "unknown");
+        Py_DECREF(SafeUUID);
+        if (unknown == NULL) {
+            Py_DECREF(is_safe);
+            Py_DECREF(dict);
+            return NULL;
         }
-        if (!is_unknown) {
-            PyObject *value = PyObject_GetAttr(self->is_safe, &_Py_ID(value));
-            if (value == NULL) {
-                Py_DECREF(dict);
-                return NULL;
-            }
-            int res = PyDict_SetItem(dict, &_Py_ID(is_safe), value);
-            Py_DECREF(value);
-            if (res < 0) {
-                Py_DECREF(dict);
-                return NULL;
+        PyObject *comparison = PyObject_RichCompare(is_safe, unknown, Py_NE);
+        Py_DECREF(unknown);
+        Py_DECREF(is_safe);
+        if (comparison == NULL) {
+            Py_DECREF(dict);
+            return NULL;
+        }
+        int not_unknown = PyObject_IsTrue(comparison);
+        Py_DECREF(comparison);
+        if (not_unknown < 0) {
+            Py_DECREF(dict);
+            return NULL;
+        }
+        if (not_unknown) {
+            Py_BEGIN_CRITICAL_SECTION(self);
+            is_safe = Py_XNewRef(self->is_safe);
+            Py_END_CRITICAL_SECTION();
+            if (is_safe != NULL) {
+                PyObject *value = PyObject_GetAttr(is_safe, &_Py_ID(value));
+                Py_DECREF(is_safe);
+                if (value == NULL) {
+                    Py_DECREF(dict);
+                    return NULL;
+                }
+                int res = PyDict_SetItem(dict, &_Py_ID(is_safe), value);
+                Py_DECREF(value);
+                if (res < 0) {
+                    Py_DECREF(dict);
+                    return NULL;
+                }
             }
         }
     }
