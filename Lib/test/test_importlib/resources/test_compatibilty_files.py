@@ -79,6 +79,26 @@ class CompatibilityFilesTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             CompatibilityFiles.OrphanPath()
 
+    def test_joinpath_no_descendants(self):
+        for path in self.files, self.files / 'a', self.files / 'a' / 'b':
+            with self.subTest(path=path):
+                self.assertIs(path.joinpath(), path)
+
+    def test_joinpath_multiple_descendants(self):
+        path = self.files.joinpath('a', 'b', 'c')
+        self.assertIsInstance(path, CompatibilityFiles.OrphanPath)
+        self.assertEqual(path._path, ('a', 'b', 'c'))
+
+    def test_is_resource_no_path_names(self):
+        # gh-127337
+        self.assertFalse(resources.is_resource(self.package))
+
+    def test_contents_no_path_names(self):
+        # gh-127337
+        with self.assertWarns(DeprecationWarning):
+            contents = resources.contents(self.package)
+        self.assertEqual(sorted(contents), ['a', 'b', 'c'])
+
     def test_wrap_spec(self):
         spec = wrap_spec(self.package)
         assert isinstance(spec.loader.get_resource_reader(None), CompatibilityFiles)
