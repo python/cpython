@@ -6005,13 +6005,27 @@ Pointer_subscript(PyObject *myself, PyObject *item)
                                   PyExc_ValueError);
         if (stop == -1 && PyErr_Occurred())
             return NULL;
-        if ((step > 0 && start > stop) ||
-            (step < 0 && start < stop))
+        if ((step > 0 && start >= stop) ||
+            (step < 0 && start <= stop))
+        {
             len = 0;
-        else if (step > 0)
-            len = (stop - start - 1) / step + 1;
-        else
-            len = (stop - start + 1) / step + 1;
+        }
+        else {
+            /* Pointers have no length to clamp the bounds to, so the distance
+               between them may not fit in Py_ssize_t. */
+            size_t distance = step > 0 ? (size_t)stop - (size_t)start
+                                       : (size_t)start - (size_t)stop;
+            if (distance > (size_t)PY_SSIZE_T_MAX) {
+                PyErr_SetString(PyExc_ValueError, "slice is too large");
+                return NULL;
+            }
+            if (step > 0) {
+                len = (stop - start - 1) / step + 1;
+            }
+            else {
+                len = (stop - start + 1) / step + 1;
+            }
+        }
 
         ctypes_state *st = get_module_state_by_def(Py_TYPE(Py_TYPE(myself)));
         StgInfo *stginfo;
