@@ -193,9 +193,18 @@ class RobotFileParser:
             self._add_entry(entry)
 
     def _find_entry(self, useragent):
-        entry = self.groups.get(useragent.lower())
+        useragent = useragent.lower()
+        entry = self.groups.get(useragent)
         if entry is not None:
             return entry
+        # The version part is not part of the product token (see RFC 9309),
+        # so try the exact lookup again without it before falling back to
+        # substring matching.
+        name = useragent.split("/")[0]
+        if name != useragent:
+            entry = self.groups.get(name)
+            if entry is not None:
+                return entry
         # Many agents can share the same entry; check each entry only once.
         for entry in dict.fromkeys(self.groups.values()):
             if entry.applies_to(useragent):
