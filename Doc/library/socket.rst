@@ -600,10 +600,8 @@ The AF_* and SOCK_* constants are now :class:`AddressFamily` and
 .. data:: AF_RDS
           PF_RDS
           SOL_RDS
-          RDS_*
 
-   Many constants of these forms, documented in the Linux documentation, are
-   also defined in the socket module.
+   Constants for Reliable Datagram Sockets (RDS).
 
    .. availability:: Linux >= 2.6.30.
 
