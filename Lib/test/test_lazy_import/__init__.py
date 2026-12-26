@@ -499,6 +499,21 @@ class IndependentSubmoduleTests(LazyImportTestCase):
                         assert {package}.{second} is sys.modules['{package}.{second}']
                     """)
 
+    @support.cpython_only
+    def test_module_name_interned(self):
+        self.check("""
+            import sys
+            lazy import test.test_lazy_import.data.metasyntactic.foo.ack
+            lazy from test.test_lazy_import.data.pkg import b
+            test.test_lazy_import.data.metasyntactic.foo.ack
+            b
+            from test.test_lazy_import.data import relative_lazy_from
+            relative_lazy_from.get_x()
+            for name in 'metasyntactic.foo.ack', 'pkg.b', 'basic2':
+                module = sys.modules[f'test.test_lazy_import.data.{name}']
+                assert sys._is_interned(module.__name__), name
+        """)
+
     def test_star_import(self):
         self.check("""
             lazy import urllib.nonexistent
