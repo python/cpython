@@ -247,7 +247,8 @@ extern void _PyUnicode_FastCopyCharacters(
 
 /* Create a new string from a buffer of ASCII characters.
    WARNING: Don't check if the string contains any non-ASCII character. */
-extern PyObject* _PyUnicode_FromASCII(
+// Export for '_json' shared extension
+PyAPI_FUNC(PyObject*) _PyUnicode_FromASCII(
     const char *buffer,
     Py_ssize_t size);
 

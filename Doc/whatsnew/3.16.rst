@@ -676,6 +676,14 @@ ipaddress
   (Contributed by Faisal Mahmood in :gh:`87027`.)
 
 
+json
+----
+
+* Add :meth:`json.JSONEncoder.writerencode` to write large JSON files
+  incrementally.
+  (Contributed by Wannes Boeykens in :gh:`163377`.)
+
+
 logging
 -------
 

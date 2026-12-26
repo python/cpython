@@ -204,7 +204,7 @@ class JSONEncoder(object):
             chunks = list(chunks)
         return ''.join(chunks)
 
-    def iterencode(self, o, _one_shot=False):
+    def iterencode(self, o, _one_shot=False, _writer=None):
         """Encode the given object and yield each string
         representation as available.
 
@@ -259,7 +259,26 @@ class JSONEncoder(object):
                 markers, self.default, _encoder, indent, floatstr,
                 self.key_separator, self.item_separator, self.sort_keys,
                 self.skipkeys, _one_shot)
-        return _iterencode(o, 0)
+        return _iterencode(o, 0, _writer)
+
+    def writerencode(self, o, fp):
+        """Encode the given object and write each string
+        representation to a text file as available.
+
+        For example::
+
+            json.JSONEncoder().writerencode(bigobject, mysocket)
+
+        """
+        if _one_shot := type(self).iterencode is JSONEncoder.iterencode:
+            chunks = self.iterencode(o, _one_shot=True, _writer=fp.write)
+        else:
+            chunks = self.iterencode(o)
+        if not _one_shot or not isinstance(chunks, (list, tuple)):
+            # could accelerate with writelines in some versions of Python, at
+            # a debuggability cost
+            for chunk in chunks:
+                fp.write(chunk)
 
 def _make_iterencode(markers, _default, _encoder, _indent, _floatstr,
         _key_separator, _item_separator, _sort_keys, _skipkeys, _one_shot,
@@ -447,7 +466,7 @@ def _make_iterencode(markers, _default, _encoder, _indent, _floatstr,
             if markers is not None:
                 del markers[markerid]
 
-    def _iterencode_once(o, _current_indent_level):
+    def _iterencode_once(o, _current_indent_level, _writer=None):
         nonlocal _iterencode, _iterencode_dict, _iterencode_list
         try:
             yield from _iterencode(o, _current_indent_level)

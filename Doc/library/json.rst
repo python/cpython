@@ -609,6 +609,17 @@ Encoders and Decoders
                 mysocket.write(chunk)
 
 
+   .. method:: writerencode(o, fp)
+
+      Encode the given object, *o*, and write each string representation to
+      *fp* (a ``.write()``-supporting :term:`text file`) as available.  For
+      example::
+
+            json.JSONEncoder().writerencode(bigobject, mysocket)
+
+      .. versionadded:: next
+
+
 Exceptions
 ----------
 
