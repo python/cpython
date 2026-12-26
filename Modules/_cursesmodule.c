@@ -1960,7 +1960,7 @@ Window_NoArgTrueFalseFunction(is_scrollok)
 Window_NoArgTrueFalseFunction(is_subwin)
 Window_NoArgTrueFalseFunction(is_syncok)
 #endif
-#if defined(_Py__Py_HAVE_CURSES_IS_KEYPAD) || defined(PDCURSES)
+#if defined(_Py_HAVE_CURSES_IS_KEYPAD) || defined(PDCURSES)
 Window_NoArgTrueFalseFunction(is_keypad)
 #endif
 #if defined(_Py_HAVE_CURSES_IS_LEAVEOK) || defined(PDCURSES)
@@ -1970,14 +1970,16 @@ Window_NoArgTrueFalseFunction(is_leaveok)
 Window_NoArgTrueFalseFunction(is_pad)
 #endif
 
-#if (defined(NCURSES_EXT_FUNCS) && NCURSES_EXT_FUNCS >= 20110404) || defined(PDCURSES)
+#if (defined(NCURSES_EXT_FUNCS) && NCURSES_EXT_FUNCS >= 20140315) || defined(PDCURSES)
 static PyObject *
 PyCursesWindow_getdelay(PyObject *op, PyObject *Py_UNUSED(ignored))
 {
     PyCursesWindowObject *self = _PyCursesWindowObject_CAST(op);
     return PyLong_FromLong(wgetdelay(self->win));
 }
+#endif
 
+#if (defined(NCURSES_EXT_FUNCS) && NCURSES_EXT_FUNCS >= 20110404) || defined(PDCURSES)
 static PyObject *
 PyCursesWindow_getscrreg(PyObject *op, PyObject *Py_UNUSED(ignored))
 {
@@ -5190,7 +5192,7 @@ static PyMethodDef PyCursesWindow_methods[] = {
     _CURSES_WINDOW_GETCH_METHODDEF
     _CURSES_WINDOW_GETKEY_METHODDEF
     _CURSES_WINDOW_GET_WCH_METHODDEF
-#if (defined(NCURSES_EXT_FUNCS) && NCURSES_EXT_FUNCS >= 20110404) || defined(PDCURSES)
+#if (defined(NCURSES_EXT_FUNCS) && NCURSES_EXT_FUNCS >= 20140315) || defined(PDCURSES)
     {"getdelay", PyCursesWindow_getdelay, METH_NOARGS,
      "getdelay($self, /)\n--\n\n"
      "Return the window's read timeout in milliseconds.\n\n"
@@ -5274,7 +5276,7 @@ static PyMethodDef PyCursesWindow_methods[] = {
      "is_syncok($self, /)\n--\n\n"
      "Return the current value set by syncok()."},
 #endif
-#if defined(_Py__Py_HAVE_CURSES_IS_KEYPAD) || defined(PDCURSES)
+#if defined(_Py_HAVE_CURSES_IS_KEYPAD) || defined(PDCURSES)
     {"is_keypad", PyCursesWindow_is_keypad, METH_NOARGS,
      "is_keypad($self, /)\n--\n\n"
      "Return the current value set by keypad()."},
