@@ -47,6 +47,17 @@ typedef enum {
 #  define MI_TSAN 1
 #endif
 
+// Poison freed blocks so that AddressSanitizer can detect use-after-free.
+// _Py_ADDRESS_SANITIZER is not used because it is also defined for HWASan,
+// which does not support manual poisoning.
+#if defined(__has_feature)
+#  if __has_feature(address_sanitizer)
+#    define MI_TRACK_ASAN 1
+#  endif
+#elif defined(__SANITIZE_ADDRESS__)
+#  define MI_TRACK_ASAN 1
+#endif
+
 #ifdef __cplusplus
 extern "C++" {
 #endif

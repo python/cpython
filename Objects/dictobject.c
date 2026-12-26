@@ -1491,13 +1491,13 @@ compare_unicode_generic_threadsafe(PyDictObject *mp, PyDictKeysObject *dk,
 {
     PyDictUnicodeEntry *ep = &((PyDictUnicodeEntry *)ep0)[ix];
     PyObject *startkey = _Py_atomic_load_ptr_consume(&ep->me_key);
-    assert(startkey == NULL || PyUnicode_CheckExact(ep->me_key));
     assert(!PyUnicode_CheckExact(key));
 
     if (startkey != NULL) {
         if (!_Py_TryIncrefCompare(&ep->me_key, startkey)) {
             return DKIX_KEY_CHANGED;
         }
+        assert(PyUnicode_CheckExact(startkey));
 
         if (unicode_get_hash(startkey) == hash) {
             int cmp = PyObject_RichCompareBool(startkey, key, Py_EQ);
@@ -1539,7 +1539,9 @@ compare_unicode_unicode_threadsafe(PyDictObject *mp, PyDictKeysObject *dk,
         return 1;
     }
     if (startkey != NULL) {
-        if (_Py_IsImmortal(startkey)) {
+        // startkey may have been freed, so don't use _Py_IsImmortal() here.
+        uint32_t local = _PyObject_LoadRefLocalMaybeFreed(startkey);
+        if (local == _Py_IMMORTAL_REFCNT_LOCAL) {
             assert(PyUnicode_CheckExact(startkey));
             return unicode_get_hash(startkey) == hash && unicode_eq(startkey, key);
         }
