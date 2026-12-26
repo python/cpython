@@ -295,10 +295,17 @@ PLATFORM_TRIPLET=vxworks
 #  if defined(__EMSCRIPTEN__)
 PLATFORM_TRIPLET=wasm32-emscripten
 #  elif defined(__wasi__)
-#    if defined(_REENTRANT)
-PLATFORM_TRIPLET=wasm32-wasi-threads
+     /* wasm32-wasi is reserved for WASI 1.0. */
+#    if defined(__wasip1__) && defined(_REENTRANT)
+PLATFORM_TRIPLET=wasm32-wasip1-threads
+#    elif defined(__wasip1__)
+PLATFORM_TRIPLET=wasm32-wasip1
+#    elif defined(__wasip2__)
+PLATFORM_TRIPLET=wasm32-wasip2
+#    elif defined(__wasip3__)
+PLATFORM_TRIPLET=wasm32-wasip3
 #    else
-PLATFORM_TRIPLET=wasm32-wasi
+#      error unknown WASI version
 #    endif
 #  else
 #    error unknown wasm32 platform
