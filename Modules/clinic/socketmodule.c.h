@@ -1412,15 +1412,15 @@ PyDoc_STRVAR(_socket_getservbyname__doc__,
     {"getservbyname", _PyCFunction_CAST(_socket_getservbyname), METH_FASTCALL, _socket_getservbyname__doc__},
 
 static PyObject *
-_socket_getservbyname_impl(PyObject *module, const char *name,
-                           const char *proto);
+_socket_getservbyname_impl(PyObject *module, PyObject *name_obj,
+                           PyObject *proto_obj);
 
 static PyObject *
 _socket_getservbyname(PyObject *module, PyObject *const *args, Py_ssize_t nargs)
 {
     PyObject *return_value = NULL;
-    const char *name;
-    const char *proto = NULL;
+    PyObject *name_obj;
+    PyObject *proto_obj = NULL;
 
     if (!_PyArg_CheckPositional("getservbyname", nargs, 1, 2)) {
         goto exit;
@@ -1429,10 +1429,7 @@ _socket_getservbyname(PyObject *module, PyObject *const *args, Py_ssize_t nargs)
         _PyArg_BadArgument("getservbyname", "argument 1", "str", args[0]);
         goto exit;
     }
-    name = _PyUnicode_AsUTF8NoNUL(args[0]);
-    if (name == NULL) {
-        goto exit;
-    }
+    name_obj = args[0];
     if (nargs < 2) {
         goto skip_optional;
     }
@@ -1440,12 +1437,9 @@ _socket_getservbyname(PyObject *module, PyObject *const *args, Py_ssize_t nargs)
         _PyArg_BadArgument("getservbyname", "argument 2", "str", args[1]);
         goto exit;
     }
-    proto = _PyUnicode_AsUTF8NoNUL(args[1]);
-    if (proto == NULL) {
-        goto exit;
-    }
+    proto_obj = args[1];
 skip_optional:
-    return_value = _socket_getservbyname_impl(module, name, proto);
+    return_value = _socket_getservbyname_impl(module, name_obj, proto_obj);
 
 exit:
     return return_value;
@@ -1468,14 +1462,14 @@ PyDoc_STRVAR(_socket_getservbyport__doc__,
     {"getservbyport", _PyCFunction_CAST(_socket_getservbyport), METH_FASTCALL, _socket_getservbyport__doc__},
 
 static PyObject *
-_socket_getservbyport_impl(PyObject *module, int port, const char *proto);
+_socket_getservbyport_impl(PyObject *module, int port, PyObject *proto_obj);
 
 static PyObject *
 _socket_getservbyport(PyObject *module, PyObject *const *args, Py_ssize_t nargs)
 {
     PyObject *return_value = NULL;
     int port;
-    const char *proto = NULL;
+    PyObject *proto_obj = NULL;
 
     if (!_PyArg_CheckPositional("getservbyport", nargs, 1, 2)) {
         goto exit;
@@ -1491,12 +1485,9 @@ _socket_getservbyport(PyObject *module, PyObject *const *args, Py_ssize_t nargs)
         _PyArg_BadArgument("getservbyport", "argument 2", "str", args[1]);
         goto exit;
     }
-    proto = _PyUnicode_AsUTF8NoNUL(args[1]);
-    if (proto == NULL) {
-        goto exit;
-    }
+    proto_obj = args[1];
 skip_optional:
-    return_value = _socket_getservbyport_impl(module, port, proto);
+    return_value = _socket_getservbyport_impl(module, port, proto_obj);
 
 exit:
     return return_value;
@@ -1516,23 +1507,20 @@ PyDoc_STRVAR(_socket_getprotobyname__doc__,
     {"getprotobyname", (PyCFunction)_socket_getprotobyname, METH_O, _socket_getprotobyname__doc__},
 
 static PyObject *
-_socket_getprotobyname_impl(PyObject *module, const char *name);
+_socket_getprotobyname_impl(PyObject *module, PyObject *name_obj);
 
 static PyObject *
 _socket_getprotobyname(PyObject *module, PyObject *arg)
 {
     PyObject *return_value = NULL;
-    const char *name;
+    PyObject *name_obj;
 
     if (!PyUnicode_Check(arg)) {
         _PyArg_BadArgument("getprotobyname", "argument", "str", arg);
         goto exit;
     }
-    name = _PyUnicode_AsUTF8NoNUL(arg);
-    if (name == NULL) {
-        goto exit;
-    }
-    return_value = _socket_getprotobyname_impl(module, name);
+    name_obj = arg;
+    return_value = _socket_getprotobyname_impl(module, name_obj);
 
 exit:
     return return_value;
@@ -2376,4 +2364,4 @@ exit:
 #ifndef _SOCKET_CMSG_SPACE_METHODDEF
     #define _SOCKET_CMSG_SPACE_METHODDEF
 #endif /* !defined(_SOCKET_CMSG_SPACE_METHODDEF) */
-/*[clinic end generated code: output=cd947955f8f9214c input=a9049054013a1b77]*/
+/*[clinic end generated code: output=5b18dcdf3cca2b9a input=a9049054013a1b77]*/

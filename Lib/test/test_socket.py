@@ -1355,6 +1355,28 @@ class GeneralModuleTests(unittest.TestCase):
         self.assertRaises(OverflowError, socket.getservbyport, -1)
         self.assertRaises(OverflowError, socket.getservbyport, 65536)
 
+    def testGetServByUndecodable(self):
+        # gh-53869: service and protocol names are encoded with
+        # the filesystem encoding and error handler on POSIX
+        # and with the ANSI code page on Windows.
+        if sys.platform == 'win32':
+            for char in '\xe9\u0456\u03b1\u05d0\u3042':
+                try:
+                    char.encode('mbcs')
+                    break
+                except UnicodeEncodeError:
+                    pass
+            else:
+                self.skipTest('need a non-ASCII character in the ANSI code page')
+            name = 'caf' + char
+        else:
+            name = 'caf\udce9'
+        self.assertRaises(OSError, socket.getservbyname, name)
+        self.assertRaises(OSError, socket.getservbyname, 'http', name)
+        self.assertRaises(OSError, socket.getservbyport, 80, name)
+        self.assertRaises(OSError, socket.getprotobyname, name)
+        self.assertRaises(OSError, socket.getaddrinfo, None, name)
+
     def testDefaultTimeout(self):
         # Testing default timeout
         # The default timeout should initially be None
