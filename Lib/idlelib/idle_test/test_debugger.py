@@ -25,9 +25,10 @@ TEST_CODE = dedent("""
 class MockFrame:
     "Minimal mock frame."
 
-    def __init__(self, code, lineno):
+    def __init__(self, code, lineno, globals=None):
         self.f_code = code
         self.f_lineno = lineno
+        self.f_globals = {} if globals is None else globals
 
 
 class IdbTest(unittest.TestCase):
@@ -56,6 +57,25 @@ class IdbTest(unittest.TestCase):
         self.idb.user_line(self.frame)
         self.gui.interaction.assert_called_once_with(self.msg, self.frame)
 
+    def test_skip_idle(self):
+        # gh-59540: IDLE's own code is skipped unless asked otherwise.
+        code_obj = compile(TEST_CODE, 'run.py', mode='exec')
+        frame = MockFrame(code_obj, 1, {'__name__': 'idlelib.run'})
+        frame.f_back = None
+        self.assertTrue(self.idb.skip_idle)
+        self.gui.interaction = Mock()
+        with patch.object(self.idb, 'set_step') as set_step:
+            self.idb.user_line(frame)
+        set_step.assert_called_once()
+        self.gui.interaction.assert_not_called()
+        self.idb.set_skip_idle(False)
+        try:
+            self.idb.user_line(frame)
+        finally:
+            self.idb.set_skip_idle(True)
+        self.gui.interaction.assert_called_once_with('run.py:1: <module>()',
+                                                     frame)
+
     def test_user_exception(self):
         # Test that .user_exception() creates a string message for a frame.
         exc_info = (type(ValueError), ValueError(), None)
@@ -70,23 +90,46 @@ class FunctionTest(unittest.TestCase):
 
     def test_functions(self):
         rpc_obj = compile(TEST_CODE,'rpc.py', mode='exec')
-        rpc_frame = MockFrame(rpc_obj, 2)
+        rpc_frame = MockFrame(rpc_obj, 2, {'__name__': 'idlelib.rpc'})
         rpc_frame.f_back = rpc_frame
-        self.assertTrue(debugger._in_rpc_code(rpc_frame))
+        self.assertTrue(debugger._in_idle_code(rpc_frame))
         self.assertEqual(debugger._frame2message(rpc_frame),
                          'rpc.py:2: <module>()')
 
         code_obj = compile(TEST_CODE, 'idlelib/debugger.py', mode='exec')
-        code_frame = MockFrame(code_obj, 1)
+        code_frame = MockFrame(code_obj, 1, {'__name__': 'idlelib.debugger'})
         code_frame.f_back = None
-        self.assertFalse(debugger._in_rpc_code(code_frame))
+        self.assertFalse(debugger._in_idle_code(code_frame))
         self.assertEqual(debugger._frame2message(code_frame),
                          'debugger.py:1: <module>()')
 
         code_frame.f_back = code_frame
-        self.assertFalse(debugger._in_rpc_code(code_frame))
+        self.assertFalse(debugger._in_idle_code(code_frame))
         code_frame.f_back = rpc_frame
-        self.assertTrue(debugger._in_rpc_code(code_frame))
+        self.assertFalse(debugger._in_idle_code(code_frame))
+
+    def test_in_idle_code(self):
+        # gh-59540: Skip IDLE modules, but not user modules named rpc.
+        from idlelib import pyshell, rpc, run
+        debugger_frame = MockFrame(compile(TEST_CODE, 'debugger.py', 'exec'),
+                                   1, vars(debugger))
+        debugger_frame.f_back = None
+        for module in run, rpc, pyshell:
+            with self.subTest(module=module.__name__):
+                frame = MockFrame(compile(TEST_CODE, module.__file__, 'exec'),
+                                  1, vars(module))
+                frame.f_back = debugger_frame
+                self.assertTrue(debugger._in_idle_code(frame))
+                # A user function called from IDLE's code.
+                user_frame = MockFrame(compile(TEST_CODE, 'user.py', 'exec'),
+                                       1, {})
+                user_frame.f_back = frame
+                self.assertTrue(debugger._in_idle_code(user_frame))
+        # User modules named rpc.py are debugged.
+        frame = MockFrame(compile(TEST_CODE, 'rpc.py', 'exec'), 1,
+                          {'__name__': 'rpc'})
+        frame.f_back = debugger_frame
+        self.assertFalse(debugger._in_idle_code(frame))
 
 
 class DebuggerTest(unittest.TestCase):
@@ -203,6 +246,14 @@ class DebuggerGuiTest(unittest.TestCase):
         self.debugger.run(1, 'two')
         self.idb.run.assert_called_once_with(1, 'two')
         self.assertEqual(self.debugger.interacting, 0)
+
+    def test_skip_idle(self):
+        # gh-59540: The IDLE box controls stepping into IDLE's own code.
+        self.idb.set_skip_idle.assert_called_with(True)
+        self.debugger.bidle.invoke()
+        self.idb.set_skip_idle.assert_called_with(False)
+        self.debugger.bidle.invoke()
+        self.idb.set_skip_idle.assert_called_with(True)
 
     def test_close(self):
         # Test closing the window in an idle state.

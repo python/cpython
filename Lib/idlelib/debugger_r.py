@@ -91,6 +91,9 @@ class IdbAdapter:
         frame = frametable[fid]
         self.idb.set_return(frame)
 
+    def set_skip_idle(self, skip):
+        self.idb.set_skip_idle(skip)
+
     def get_stack(self, fid, tbid):
         frame = frametable[fid]
         if tbid is None:
@@ -327,6 +330,9 @@ class IdbProxy:
 
     def set_quit(self):
         self.call("set_quit")
+
+    def set_skip_idle(self, skip):
+        self.call("set_skip_idle", skip)
 
     def set_break(self, filename, lineno):
         msg = self.call("set_break", filename, lineno)
