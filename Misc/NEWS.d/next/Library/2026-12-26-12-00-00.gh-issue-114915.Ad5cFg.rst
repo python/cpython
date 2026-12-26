@@ -1,0 +1,3 @@
+The fallback :func:`socket.getaddrinfo` implementation, used on platforms
+without a working ``getaddrinfo()``, no longer rejects the
+``AI_ADDRCONFIG``, ``AI_V4MAPPED`` and ``AI_ALL`` flags.
