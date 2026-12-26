@@ -101,6 +101,22 @@ def _get_signature_object(func, as_instance, eat_self):
         func = func.__init__
         # Skip the `self` argument in __init__
         eat_self = True
+    elif isinstance(func, type) and as_instance:
+        # If we really want to model an instance of the passed type,
+        # __call__ should be looked up, not __init__.
+        static_call = inspect.getattr_static(func, '__call__', None)
+        if isinstance(static_call, (staticmethod, classmethod)):
+            func = static_call.__func__
+            eat_self = isinstance(static_call, classmethod)
+        else:
+            try:
+                func = func.__call__
+            except AttributeError:
+                return None
+            eat_self = (
+                static_call is None
+                or hasattr(type(static_call), '__get__')
+            )
     elif isinstance(func, (classmethod, staticmethod)):
         if isinstance(func, classmethod):
             # Skip the `cls` argument of a class method
