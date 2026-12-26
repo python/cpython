@@ -1,0 +1,3 @@
+Fix :exc:`NameError` when evaluating a string annotation that refers to a
+type parameter of a PEP 695 generic :class:`typing.TypedDict`, including
+when the annotation is inherited through a subclass.
