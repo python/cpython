@@ -2051,6 +2051,46 @@ class GeneralModuleTests(unittest.TestCase):
         )
         self.assertEqual(sockaddr, ('ff02::1de:c0:face:8d', 1234, 0, 0))
 
+    def test_getfqdn_trimmed_hostname(self):
+        # gh-100298: the resolver can return an unqualified hostname.
+        result = ('myhost', [], ['192.0.2.1'])
+        with mock.patch('socket.gethostbyaddr', return_value=result):
+            self.assertEqual(socket.getfqdn('myhost.example.org'),
+                             'myhost.example.org')
+            self.assertEqual(socket.getfqdn('myhost'), 'myhost')
+            self.assertEqual(socket.getfqdn('192.0.2.1'), 'myhost')
+            with mock.patch('socket.gethostname',
+                            return_value='myhost.example.org'):
+                self.assertEqual(socket.getfqdn(), 'myhost.example.org')
+
+    def test_getfqdn_canonname(self):
+        # gh-49254: for the local host, the canonical name is checked first.
+        def getaddrinfo(host, port, family, type, proto, flags):
+            self.assertEqual(host, 'myhost')
+            self.assertEqual(flags, socket.AI_CANONNAME)
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, canonname,
+                     ('192.0.2.1', 0))]
+        result = ('myhost.example.net', [], ['192.0.2.1'])
+        with (mock.patch('socket.gethostname', return_value='myhost'),
+              mock.patch('socket.getaddrinfo', getaddrinfo),
+              mock.patch('socket.gethostbyaddr', return_value=result)):
+            canonname = 'myhost.example.org'
+            for name in ('', '0.0.0.0', '::'):
+                with self.subTest(name=name):
+                    self.assertEqual(socket.getfqdn(name),
+                                     'myhost.example.org')
+            self.assertEqual(socket.getfqdn('myhost'), 'myhost.example.net')
+            canonname = 'myhost'
+            self.assertEqual(socket.getfqdn(), 'myhost.example.net')
+            canonname = ''
+            self.assertEqual(socket.getfqdn(), 'myhost.example.net')
+
+        with (mock.patch('socket.gethostname', return_value='myhost'),
+              mock.patch('socket.getaddrinfo',
+                         side_effect=socket.gaierror(socket.EAI_NONAME, '')),
+              mock.patch('socket.gethostbyaddr', return_value=result)):
+            self.assertEqual(socket.getfqdn(), 'myhost.example.net')
+
     def test_getfqdn_filter_localhost(self):
         self.assertEqual(socket.getfqdn(), socket.getfqdn("0.0.0.0"))
         self.assertEqual(socket.getfqdn(), socket.getfqdn("::"))
