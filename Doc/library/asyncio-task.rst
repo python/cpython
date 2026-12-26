@@ -788,6 +788,12 @@ Running tasks concurrently
       or not all positional arguments are Future-like objects
       and there is no current event loop.
 
+   .. versionchanged:: next
+      If the *gather* itself is cancelled, the returned future is now
+      marked as cancelled: :meth:`~asyncio.Future.cancelled` returns ``True``
+      and :meth:`~asyncio.Future.exception` raises :exc:`CancelledError`.
+      Previously it finished with a :exc:`CancelledError` exception set.
+
 
 .. _eager-task-factory:
 
