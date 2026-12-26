@@ -1782,7 +1782,8 @@ _Py_dict_lookup_threadsafe_stackref(PyDictObject *mp, PyObject *key, Py_hash_t h
 #endif
 
 // Looks up the unicode key `key` in the dictionary. Note that `*method` may
-// already contain a valid value! See _PyObject_GetMethodStackRef().
+// already contain a valid value, which is only overwritten when returning 1.
+// See _PyObject_GetMethodStackRef().
 int
 _PyDict_GetMethodStackRef(PyDictObject *mp, PyObject *key, _PyStackRef *method)
 {
@@ -1819,7 +1820,6 @@ _PyDict_GetMethodStackRef(PyDictObject *mp, PyObject *key, _PyStackRef *method)
     Py_ssize_t ix = _Py_dict_lookup_threadsafe(mp, key, hash, &obj);
     Py_DECREF(mp);
     if (ix == DKIX_ERROR) {
-        PyStackRef_CLEAR(*method);
         return -1;
     }
     else if (ix >= 0 && obj != NULL) {
