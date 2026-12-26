@@ -1345,6 +1345,10 @@ class UnicodeTest(StringTest, unittest.TestCase):
     def test_unicode(self):
         self.assertRaises(TypeError, array.array, 'b', 'foo')
 
+        a = array.array(self.typecode)
+        a.fromunicode('')
+        self.assertEqual(len(a), 0)
+
         a = array.array(self.typecode, '\xa0\xc2\u1234')
         a.fromunicode(' ')
         a.fromunicode('')
