@@ -1,9 +1,11 @@
 import functools
 import sys
+import textwrap
 import threading
 import unittest
 
-from test.support import threading_helper
+from test import support
+from test.support import script_helper, threading_helper
 
 threading_helper.requires_working_threading(module=True)
 
@@ -145,6 +147,64 @@ class TestFrameRaces(unittest.TestCase):
             frame.clear()
 
         threading_helper.run_concurrently([reader, reader, clearer])
+
+
+class TestFrameOwnership(unittest.TestCase):
+    @support.requires_subprocess()
+    def test_returned_frame_keeps_deferred_locals_alive(self):
+        script = textwrap.dedent(f"""
+            import faulthandler
+            import gc
+            import sys
+            import threading
+            import time
+            import weakref
+
+            faulthandler.dump_traceback_later({support.SHORT_TIMEOUT}, exit=True)
+
+            frame = None
+            frame_ready = threading.Event()
+            go = threading.Event()
+
+            def target():
+                pass
+
+            ref = weakref.ref(target)
+
+            class CollectWhileFrameIsLocked:
+                def __del__(self):
+                    go.set()
+                    deadline = time.monotonic() + 0.2
+                    while time.monotonic() < deadline:
+                        pass
+                    gc.collect()
+
+            def helper():
+                frame_ready.wait()
+                frame.f_trace = CollectWhileFrameIsLocked()
+                frame.f_trace = None
+
+            def victim():
+                global target, frame
+                local = target
+                del target
+                frame = sys._getframe()
+                frame_ready.set()
+                go.wait()
+
+            thread = threading.Thread(target=helper)
+            thread.start()
+            victim()
+            thread.join()
+
+            assert ref() is not None, "local was collected while frame was alive"
+            assert frame.f_locals["local"] is ref()
+            del frame
+            gc.collect()
+            assert ref() is None, "frame leaked its local"
+            faulthandler.cancel_dump_traceback_later()
+        """)
+        script_helper.assert_python_ok("-c", script)
 
 
 if __name__ == "__main__":

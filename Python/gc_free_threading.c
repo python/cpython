@@ -448,7 +448,11 @@ static void
 gc_visit_thread_stacks(PyInterpreterState *interp, struct collection_state *state)
 {
     _Py_FOR_EACH_TSTATE_BEGIN(interp, p) {
-        _PyCStackRef *c_ref = ((_PyThreadStateImpl *)p)->c_stack_refs;
+        _PyThreadStateImpl *tstate = (_PyThreadStateImpl *)p;
+        if (tstate->frame_clear_depth != 0) {
+            state->skip_deferred_objects = 1;
+        }
+        _PyCStackRef *c_ref = tstate->c_stack_refs;
         while (c_ref != NULL) {
             gc_visit_stackref(c_ref->ref);
             c_ref = c_ref->next;

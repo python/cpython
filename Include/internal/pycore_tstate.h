@@ -71,6 +71,7 @@ typedef struct _PyThreadStateImpl {
 #ifdef Py_GIL_DISABLED
     // Stack references for the current thread that exist on the C stack
     struct _PyCStackRef *c_stack_refs;
+    int frame_clear_depth;
     struct _gc_thread_state gc;
     struct _mimalloc_thread_state mimalloc;
     struct _Py_freelists freelists;
@@ -112,6 +113,24 @@ typedef struct _PyThreadStateImpl {
     char __padding[64];
 #endif
 } _PyThreadStateImpl;
+
+static inline void
+_PyThreadState_BeginFrameClear(PyThreadState *tstate)
+{
+#ifdef Py_GIL_DISABLED
+    ((_PyThreadStateImpl *)tstate)->frame_clear_depth++;
+#endif
+}
+
+static inline void
+_PyThreadState_EndFrameClear(PyThreadState *tstate)
+{
+#ifdef Py_GIL_DISABLED
+    _PyThreadStateImpl *tstate_impl = (_PyThreadStateImpl *)tstate;
+    assert(tstate_impl->frame_clear_depth > 0);
+    tstate_impl->frame_clear_depth--;
+#endif
+}
 
 #ifdef __cplusplus
 }
