@@ -5195,6 +5195,99 @@ class ZstdBadCrcTests(AbstractBadCrcTests, unittest.TestCase):
         b'\x05\x06\x00\x00\x00\x00\x01\x00\x01\x003\x00\x00\x007\x00\x00\x00'
         b'\x00\x00')
 
+
+class AbstractBadCompressedDataTests:
+    # Corrupt compressed data must be reported as BadZipFile, like a bad
+    # CRC, not as the decompressor's own exception.  Subclasses set
+    # compression, the (offset, byte) to overwrite in the compressed data
+    # of 'afile', and the decompressor exception that this provokes.
+
+    def zip_with_bad_data(self):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", compression=self.compression) as zipf:
+            zipf.writestr("afile", b"hello, world " * 100)
+            zipf.writestr("bfile", b"intact contents")
+        data = bytearray(buf.getvalue())
+        with zipfile.ZipFile(io.BytesIO(bytes(data))) as zipf:
+            offset = zipf.getinfo("afile").header_offset
+        fnlen, extralen = struct.unpack("<HH", data[offset + 26:offset + 30])
+        offset += 30 + fnlen + extralen + self.corrupt_offset
+        data[offset] = self.corrupt_byte
+        return bytes(data)
+
+    def test_read_with_bad_data(self):
+        zipdata = self.zip_with_bad_data()
+        error = self.decompression_error()
+
+        # Using ZipFile.read()
+        with zipfile.ZipFile(io.BytesIO(zipdata)) as zipf:
+            with self.assertRaises(zipfile.BadZipFile) as cm:
+                zipf.read("afile")
+            self.assertIsInstance(cm.exception.__cause__, error)
+            # Other members are still readable.
+            self.assertEqual(zipf.read("bfile"), b"intact contents")
+
+        # Same with small reads (in order to exercise the buffering logic)
+        with zipfile.ZipFile(io.BytesIO(zipdata)) as zipf:
+            with zipf.open("afile") as corrupt_file:
+                corrupt_file.MIN_READ_SIZE = 2
+                with self.assertRaises(zipfile.BadZipFile):
+                    while corrupt_file.read(2):
+                        pass
+
+    def test_testzip_with_bad_data(self):
+        with zipfile.ZipFile(io.BytesIO(self.zip_with_bad_data())) as zipf:
+            self.assertEqual(zipf.testzip(), "afile")
+
+    def test_read_error_is_not_converted(self):
+        # An I/O error from the underlying file is not corrupt data.
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", compression=self.compression) as zipf:
+            zipf.writestr("afile", b"hello, world " * 100)
+        with zipfile.ZipFile(io.BytesIO(buf.getvalue())) as zipf:
+            with zipf.open("afile") as f:
+                with mock.patch.object(f._fileobj, "read",
+                                       side_effect=OSError("read failed")):
+                    with self.assertRaisesRegex(OSError, "read failed"):
+                        f.read()
+
+
+@requires_zlib()
+class DeflateBadCompressedDataTests(AbstractBadCompressedDataTests,
+                                    unittest.TestCase):
+    compression = zipfile.ZIP_DEFLATED
+    corrupt_offset, corrupt_byte = 0, 0xFF  # reserved block type
+    def decompression_error(self):
+        import zlib
+        return zlib.error
+
+@requires_bz2()
+class Bzip2BadCompressedDataTests(AbstractBadCompressedDataTests,
+                                  unittest.TestCase):
+    compression = zipfile.ZIP_BZIP2
+    corrupt_offset, corrupt_byte = 0, 0x00  # bad stream magic
+    def decompression_error(self):
+        return OSError
+
+@requires_lzma()
+class LzmaBadCompressedDataTests(AbstractBadCompressedDataTests,
+                                 unittest.TestCase):
+    compression = zipfile.ZIP_LZMA
+    corrupt_offset, corrupt_byte = 4, 0xFF  # invalid filter properties
+    def decompression_error(self):
+        import lzma
+        return lzma.LZMAError
+
+@requires_zstd()
+class ZstdBadCompressedDataTests(AbstractBadCompressedDataTests,
+                                 unittest.TestCase):
+    compression = zipfile.ZIP_ZSTANDARD
+    corrupt_offset, corrupt_byte = 0, 0x00  # bad frame magic
+    def decompression_error(self):
+        from compression import zstd
+        return zstd.ZstdError
+
+
 class DecryptionTests(unittest.TestCase):
     """Check that ZIP decryption works. Since the library does not
     support encryption at the moment, we use a pre-generated encrypted
