@@ -54,7 +54,9 @@ To accommodate reproducible processing of SMIME-signed messages
    ``From`` followed by a space at the beginning of a line.  *mangle_from_*
    defaults to the value of the :attr:`~email.policy.Policy.mangle_from_`
    setting of the *policy* (which is ``True`` for the
-   :data:`~email.policy.compat32` policy and ``False`` for all others).
+   :data:`~email.policy.compat32` policy and ``False`` for all others),
+   or to ``True`` if *policy* is not specified, even if the policy of
+   the message says otherwise.
    *mangle_from_* is intended for use when messages are stored in Unix mbox
    format (see :mod:`mailbox` and `WHY THE CONTENT-LENGTH FORMAT IS BAD
    <https://www.jwz.org/doc/content-length.html>`_).
@@ -155,7 +157,9 @@ to be using :class:`BytesGenerator`, and not :class:`Generator`.
    ``From`` followed by a space at the beginning of a line.  *mangle_from_*
    defaults to the value of the :attr:`~email.policy.Policy.mangle_from_`
    setting of the *policy* (which is ``True`` for the
-   :data:`~email.policy.compat32` policy and ``False`` for all others).
+   :data:`~email.policy.compat32` policy and ``False`` for all others),
+   or to ``True`` if *policy* is not specified, even if the policy of
+   the message says otherwise.
    *mangle_from_* is intended for use when messages are stored in Unix mbox
    format (see :mod:`mailbox` and `WHY THE CONTENT-LENGTH FORMAT IS BAD
    <https://www.jwz.org/doc/content-length.html>`_).
