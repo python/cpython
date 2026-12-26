@@ -987,12 +987,16 @@ done:
 
 #define BUF_SIZE 2048
 
+/* Call meth(buf_size) and copy the result into the parser's buffer.
+   Return the number of bytes read, -1 if an exception was raised,
+   or -2 if XML_GetBuffer() failed. */
 static int
-readinst(char *buf, int buf_size, PyObject *meth)
+readinst(XML_Parser parser, int buf_size, PyObject *meth)
 {
     PyObject *str;
     Py_ssize_t len;
     const char *ptr;
+    void *buf;
 
     str = PyObject_CallFunction(meth, "i", buf_size);
     if (str == NULL)
@@ -1015,6 +1019,13 @@ readinst(char *buf, int buf_size, PyObject *meth)
                      "%i bytes requested, %zd returned",
                      buf_size, len);
         goto error;
+    }
+    // Get the buffer only after read() has returned: read() may re-enter
+    // the parser (e.g. call Parse()), which can reallocate the buffer.
+    buf = XML_GetBuffer(parser, buf_size);
+    if (buf == NULL) {
+        Py_DECREF(str);
+        return -2;
     }
     memcpy(buf, ptr, len);
     Py_DECREF(str);
@@ -1060,14 +1071,11 @@ pyexpat_xmlparser_ParseFile_impl(xmlparseobject *self, PyTypeObject *cls,
         return NULL;
     }
     for (;;) {
-        int bytes_read;
-        void *buf = XML_GetBuffer(self->itself, BUF_SIZE);
-        if (buf == NULL) {
-            Py_XDECREF(readmethod);
+        int bytes_read = readinst(self->itself, BUF_SIZE, readmethod);
+        if (bytes_read == -2) {
+            Py_DECREF(readmethod);
             return get_parse_result(state, self, 0);
         }
-
-        bytes_read = readinst(buf, BUF_SIZE, readmethod);
         if (bytes_read < 0) {
             Py_DECREF(readmethod);
             return NULL;
