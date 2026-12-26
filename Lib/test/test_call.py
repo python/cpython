@@ -853,6 +853,45 @@ class TestPEP590(unittest.TestCase):
                 self.assertEqual(expected, meth(*args1, **kwargs))
                 self.assertEqual(expected, wrapped(*args, **kwargs))
 
+    def test_wrapper_vectorcall_flag(self):
+        # The wrapper forwards its vectorcall to f, so each call returns the
+        # arguments the wrapper received.
+        from _testcapi import vectorcall_wrapper_descr
+        def f(*args, **kwargs):
+            return args, kwargs
+        l = []
+        # Index 0 is PyWrapperFlag_VECTORCALL, 1 adds PyWrapperFlag_KEYWORDS.
+        for keywords in False, True:
+            d = vectorcall_wrapper_descr(int(keywords), f)
+            m = d.__get__(l)
+            # name: (call, the same call with a=2, positional args f gets)
+            calls = {
+                'descr': (lambda: d(l, 1), lambda: d(l, 1, a=2), (l, 1)),
+                'descr tp_call': (
+                    lambda: type(d).__call__(d, l, 1),
+                    lambda: type(d).__call__(d, l, 1, a=2),
+                    (l, 1)),
+                'method-wrapper': (lambda: m(1), lambda: m(1, a=2), (l, 1)),
+                'method-wrapper no args': (lambda: m(), lambda: m(a=2), (l,)),
+                'method-wrapper tp_call': (
+                    lambda: type(m).__call__(m, 1),
+                    lambda: type(m).__call__(m, 1, a=2),
+                    (l, 1)),
+            }
+            for name, (call, call_kw, args) in calls.items():
+                with self.subTest(name, keywords=keywords):
+                    self.assertEqual(call(), (args, {}))
+                    if keywords:
+                        self.assertEqual(call_kw(), (args, {'a': 2}))
+                    else:
+                        msg = r"list\.f\(\) takes no keyword arguments"
+                        with self.assertRaisesRegex(TypeError, msg):
+                            call_kw()
+
+        # Index 2 has an unknown flag
+        with self.assertRaisesRegex(SystemError, "bad call flags"):
+            vectorcall_wrapper_descr(2, f)
+
     def test_setvectorcall(self):
         from _testcapi import function_setvectorcall
         _testinternalcapi = import_helper.import_module("_testinternalcapi")

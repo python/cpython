@@ -3779,7 +3779,7 @@ itself::
    >>> int.__hash__() == hash(int)
    Traceback (most recent call last):
      File "<stdin>", line 1, in <module>
-   TypeError: descriptor '__hash__' of 'int' object needs an argument
+   TypeError: unbound method int.__hash__() needs an argument
 
 Incorrectly attempting to invoke an unbound method of a class in this way is
 sometimes referred to as 'metaclass confusion', and is avoided by bypassing

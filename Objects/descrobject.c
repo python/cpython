@@ -1,7 +1,6 @@
 /* Descriptors -- a new, flexible way to describe attributes */
 
 #include "Python.h"
-#include "pycore_abstract.h"      // _PyObject_RealIsSubclass()
 #include "pycore_call.h"          // _PyStack_AsDict()
 #include "pycore_ceval.h"         // _Py_EnterRecursiveCallTstate()
 #include "pycore_wasm_trampoline.h" // descr_set_trampoline_call(), descr_get_trampoline_call()
@@ -514,87 +513,73 @@ classmethoddescr_call(PyObject *_descr, PyObject *args,
     return res;
 }
 
-Py_LOCAL_INLINE(PyObject *)
-wrapperdescr_raw_call(PyWrapperDescrObject *descr, PyObject *self,
-                      PyObject *args, PyObject *kwds)
-{
-    wrapperfunc wrapper = descr->d_base->wrapper;
-
-    if (descr->d_base->flags & PyWrapperFlag_KEYWORDS) {
-        wrapperfunc_kwds wk = _Py_FUNC_CAST(wrapperfunc_kwds, wrapper);
-        return (*wk)(self, args, descr->d_wrapped, kwds);
-    }
-
-    if (kwds != NULL && (!PyDict_Check(kwds) || PyDict_GET_SIZE(kwds) != 0)) {
-        PyErr_Format(PyExc_TypeError,
-                     "wrapper %s() takes no keyword arguments",
-                     descr->d_base->name);
-        return NULL;
-    }
-    return (*wrapper)(self, args, descr->d_wrapped);
-}
-
+/* wrapperfunc_kwds wrappers have no vectorcall: tp_call passes the
+   caller's dict straight through, where vectorcall would turn it into
+   kwnames and back into a dict. */
 static PyObject *
-wrapperdescr_impl(PyObject *_descr, PyObject *const *args,
-                  Py_ssize_t nargs, PyObject *kwds)
+wrapperdescr_call(PyObject *self, PyObject *args, PyObject *kwds)
 {
-    PyWrapperDescrObject *descr = (PyWrapperDescrObject *)_descr;
-    PyObject *self, *result;
-
-    /* Make sure that the first argument is acceptable as 'self' */
-    if (nargs < 1) {
-        PyErr_Format(PyExc_TypeError,
-                     "descriptor '%V' of '%.100s' "
-                     "object needs an argument",
-                     descr_name((PyDescrObject *)descr), "?",
-                     PyDescr_TYPE(descr)->tp_name);
+    PyWrapperDescrObject *descr = (PyWrapperDescrObject *)self;
+    if (descr->vectorcall != NULL) {
+        return PyVectorcall_Call(self, args, kwds);
+    }
+    PyObject *const *items = _PyTuple_ITEMS(args);
+    Py_ssize_t nargs = PyTuple_GET_SIZE(args);
+    if (method_check_args(self, items, nargs, NULL)) {
         return NULL;
     }
-    self = args[0];
-    if (!_PyObject_RealIsSubclass((PyObject *)Py_TYPE(self),
-                                  (PyObject *)PyDescr_TYPE(descr))) {
-        PyErr_Format(PyExc_TypeError,
-                     "descriptor '%V' "
-                     "requires a '%.100s' object "
-                     "but received a '%.100s'",
-                     descr_name((PyDescrObject *)descr), "?",
-                     PyDescr_TYPE(descr)->tp_name,
-                     Py_TYPE(self)->tp_name);
+    PyObject *rest = PyTuple_FromArray(items + 1, nargs - 1);
+    if (rest == NULL) {
         return NULL;
     }
-
-    PyObject *argstuple = PyTuple_FromArray(args + 1, nargs - 1);
-    if (argstuple == NULL) {
-        return NULL;
-    }
-    result = wrapperdescr_raw_call(descr, self, argstuple, kwds);
-    Py_DECREF(argstuple);
+    wrapperfunc_kwds wk = _Py_FUNC_CAST(wrapperfunc_kwds,
+                                        descr->d_base->wrapper);
+    PyObject *result = wk(items[0], rest, descr->d_wrapped, kwds);
+    Py_DECREF(rest);
     return result;
 }
 
 static PyObject *
-wrapperdescr_call(PyObject *descr, PyObject *args, PyObject *kwds)
-{
-    return wrapperdescr_impl(descr, _PyTuple_ITEMS(args),
-                             PyTuple_GET_SIZE(args), kwds);
-}
-
-static PyObject *
-wrapperdescr_vectorcall(PyObject *descr, PyObject *const *args,
+wrapperdescr_vectorcall(PyObject *self, PyObject *const *args,
                         size_t nargsf, PyObject *kwnames)
 {
     PyThreadState *tstate = _PyThreadState_GET();
+    PyWrapperDescrObject *descr = (PyWrapperDescrObject *)self;
+    struct wrapperbase *base = descr->d_base;
     Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
-    if (kwnames != NULL && PyTuple_GET_SIZE(kwnames) > 0) {
-        /* These wrappers take no keywords: let tp_call raise */
-        return _PyObject_MakeTpCall(tstate, descr, args, nargs, kwnames);
+    int keywords = base->flags & PyWrapperFlag_KEYWORDS;
+    if (method_check_args(self, args, nargs, keywords ? NULL : kwnames)) {
+        return NULL;
+    }
+    if (!keywords) {
+        kwnames = NULL;  /* may be an empty tuple */
+    }
+    if (_Py_EnterRecursiveCallTstate(tstate,
+                                     " while calling a Python object")) {
+        return NULL;
     }
     PyObject *result = NULL;
-    if (!_Py_EnterRecursiveCallTstate(tstate,
-                                      " while calling a Python object")) {
-        result = wrapperdescr_impl(descr, args, nargs, NULL);
-        _Py_LeaveRecursiveCallTstate(tstate);
+    switch (base->flags) {
+    case PyWrapperFlag_VECTORCALL:
+    case PyWrapperFlag_VECTORCALL | PyWrapperFlag_KEYWORDS: {
+        vectorcallfunc vc = _Py_FUNC_CAST(vectorcallfunc, base->wrapper);
+        result = vc(self, args, nargsf, kwnames);
+        break;
     }
+    case 0: {
+        PyObject *rest = PyTuple_FromArray(args + 1, nargs - 1);
+        if (rest != NULL) {
+            result = base->wrapper(args[0], rest, descr->d_wrapped);
+            Py_DECREF(rest);
+        }
+        break;
+    }
+    default:
+        /* flags changed after PyDescr_NewWrapper() checked them */
+        PyErr_Format(PyExc_SystemError, "wrapper %s(): bad call flags",
+                     base->name);
+    }
+    _Py_LeaveRecursiveCallTstate(tstate);
     return result;
 }
 
@@ -1050,14 +1035,19 @@ PyDescr_NewWrapper(PyTypeObject *type, struct wrapperbase *base, void *wrapped)
 {
     PyWrapperDescrObject *descr;
 
+    if (base->flags & ~(PyWrapperFlag_KEYWORDS | PyWrapperFlag_VECTORCALL)) {
+        PyErr_Format(PyExc_SystemError, "wrapper %s(): bad call flags",
+                     base->name);
+        return NULL;
+    }
     descr = (PyWrapperDescrObject *)descr_new(&PyWrapperDescr_Type,
                                              type, base->name);
     if (descr != NULL) {
         descr->d_base = base;
         descr->d_wrapped = wrapped;
-        /* Like METH_VARARGS functions, wrappers taking a keywords dict
-           (__init__, __call__) are faster through tp_call */
-        if (!(base->flags & PyWrapperFlag_KEYWORDS)) {
+        if (!(base->flags & PyWrapperFlag_KEYWORDS)
+            || (base->flags & PyWrapperFlag_VECTORCALL))
+        {
             descr->vectorcall = wrapperdescr_vectorcall;
         }
     }
@@ -1356,6 +1346,7 @@ typedef struct {
     PyObject_HEAD
     PyWrapperDescrObject *descr;
     PyObject *self;
+    vectorcallfunc vectorcall;
 } wrapperobject;
 
 #define Wrapper_Check(v) Py_IS_TYPE(v, &_PyMethodWrapper_Type)
@@ -1488,7 +1479,34 @@ static PyObject *
 wrapper_call(PyObject *self, PyObject *args, PyObject *kwds)
 {
     wrapperobject *wp = (wrapperobject *)self;
-    return wrapperdescr_raw_call(wp->descr, wp->self, args, kwds);
+    struct wrapperbase *base = wp->descr->d_base;
+    if (wp->vectorcall != NULL) {
+        return PyVectorcall_Call(self, args, kwds);
+    }
+    if (base->flags & PyWrapperFlag_KEYWORDS) {
+        wrapperfunc_kwds wk = _Py_FUNC_CAST(wrapperfunc_kwds, base->wrapper);
+        return wk(wp->self, args, wp->descr->d_wrapped, kwds);
+    }
+    if (kwds != NULL && PyDict_GET_SIZE(kwds) != 0) {
+        PyObject *funcstr = _PyObject_FunctionStr((PyObject *)wp->descr);
+        if (funcstr != NULL) {
+            PyErr_Format(PyExc_TypeError,
+                         "%U takes no keyword arguments", funcstr);
+            Py_DECREF(funcstr);
+        }
+        return NULL;
+    }
+    return base->wrapper(wp->self, args, wp->descr->d_wrapped);
+}
+
+static PyObject *
+wrapper_vectorcall(PyObject *self, PyObject *const *args, size_t nargsf,
+                   PyObject *kwnames)
+{
+    wrapperobject *wp = (wrapperobject *)self;
+    return _PyObject_VectorcallPrepend(_PyThreadState_GET(),
+                                       (PyObject *)wp->descr, wp->self,
+                                       args, nargsf, kwnames);
 }
 
 static int
@@ -1507,7 +1525,7 @@ PyTypeObject _PyMethodWrapper_Type = {
     0,                                          /* tp_itemsize */
     /* methods */
     wrapper_dealloc,                            /* tp_dealloc */
-    0,                                          /* tp_vectorcall_offset */
+    offsetof(wrapperobject, vectorcall),        /* tp_vectorcall_offset */
     0,                                          /* tp_getattr */
     0,                                          /* tp_setattr */
     0,                                          /* tp_as_async */
@@ -1521,7 +1539,8 @@ PyTypeObject _PyMethodWrapper_Type = {
     PyObject_GenericGetAttr,                    /* tp_getattro */
     0,                                          /* tp_setattro */
     0,                                          /* tp_as_buffer */
-    Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC, /* tp_flags */
+    Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC |
+    Py_TPFLAGS_HAVE_VECTORCALL,                 /* tp_flags */
     0,                                          /* tp_doc */
     wrapper_traverse,                           /* tp_traverse */
     0,                                          /* tp_clear */
@@ -1546,13 +1565,19 @@ PyWrapper_New(PyObject *d, PyObject *self)
 
     assert(PyObject_TypeCheck(d, &PyWrapperDescr_Type));
     descr = (PyWrapperDescrObject *)d;
-    assert(_PyObject_RealIsSubclass((PyObject *)Py_TYPE(self),
-                                    (PyObject *)PyDescr_TYPE(descr)));
+    assert(PyObject_TypeCheck(self, PyDescr_TYPE(descr)));
 
     wp = PyObject_GC_New(wrapperobject, &_PyMethodWrapper_Type);
     if (wp != NULL) {
         wp->descr = (PyWrapperDescrObject*)Py_NewRef(descr);
         wp->self = Py_NewRef(self);
+        /* Add vectorcall if can forward efficiently. */
+        if (descr->d_base->flags & PyWrapperFlag_VECTORCALL) {
+            wp->vectorcall = wrapper_vectorcall;
+        }
+        else {
+            wp->vectorcall = NULL;
+        }
         _PyObject_GC_TRACK(wp);
     }
     return (PyObject *)wp;

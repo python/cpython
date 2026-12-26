@@ -82,13 +82,16 @@ found in the dictionary of type objects.
    The type is exposed in Python as  :class:`types.WrapperDescriptorType`.
 
 
-.. `wrapperbase` & `PyWrapperFlag_KEYWORDS` show up in search and index,
-   and link here, but are only referenced in prose:
+.. `wrapperbase`, `PyWrapperFlag_KEYWORDS` & `PyWrapperFlag_VECTORCALL` show
+   up in search and index, and link here, but are only referenced in prose:
 
 .. c:struct:: wrapperbase
    :no-typesetting:
 
 .. c:macro:: PyWrapperFlag_KEYWORDS
+   :no-typesetting:
+
+.. c:macro:: PyWrapperFlag_VECTORCALL
    :no-typesetting:
 
 .. c:function:: PyObject* PyDescr_NewWrapper(PyTypeObject *type, struct wrapperbase *base, void *wrapped)
@@ -97,9 +100,15 @@ found in the dictionary of type objects.
 
    This function is meant for internal use only; it and
    related API (``struct wrapperbase`` and the ``PyWrapperFlag_KEYWORDS``
-   flag) are exposed publicly for backwards compatibility reasons.
+   and ``PyWrapperFlag_VECTORCALL`` flags) are exposed publicly for
+   backwards compatibility reasons.  Code that calls ``wrapperbase.wrapper``
+   directly must not call it if ``wrapperbase.flags`` has a flag it does
+   not know.
 
    See :c:func:`PyCMethod_New` for wrapping a C function.
+
+   .. versionchanged:: next
+      Raise :exc:`SystemError` for unknown flags.
 
 .. c:function:: PyObject* PyDescr_NewClassMethod(PyTypeObject *type, PyMethodDef *method)
 
