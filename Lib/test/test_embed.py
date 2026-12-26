@@ -2133,6 +2133,19 @@ class MiscTests(EmbeddingTestsMixin, unittest.TestCase):
         # when Python is initialized multiples times.
         self.run_embedded_interpreter("test_unicode_id_init")
 
+    @threading_helper.requires_working_threading()
+    @unittest.skipUnless(support.supports_perf_trampoline_profiling(),
+                         "perf trampoline profiling not supported")
+    def test_perf_map_finalize_race(self):
+        # gh-162655: PyUnstable_WritePerfMapEntry() must not race with
+        # Py_FinalizeEx() / PyUnstable_PerfMapState_Fini().
+        out, err = self.run_embedded_interpreter(
+            "test_perf_map_finalize_race",
+            env={'PYTHON_JIT': '0'},
+        )
+        self.assertEqual(out, '')
+        self.assertEqual(err, '')
+
     # See bpo-44133
     @unittest.skipIf(os.name == 'nt',
                      'Py_FrozenMain is not exported on Windows')

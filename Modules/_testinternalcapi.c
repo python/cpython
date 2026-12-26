@@ -1590,8 +1590,14 @@ write_perf_map_entry(PyObject *self, PyObject *args)
         return NULL;
     }
 
-    int ret = PyUnstable_WritePerfMapEntry(code_addr, code_size, entry_name);
+    int ret;
+    int saved_errno;
+    Py_BEGIN_ALLOW_THREADS
+    ret = PyUnstable_WritePerfMapEntry(code_addr, code_size, entry_name);
+    saved_errno = errno;
+    Py_END_ALLOW_THREADS
     if (ret < 0) {
+        errno = saved_errno;
         PyErr_SetFromErrno(PyExc_OSError);
         return NULL;
     }
@@ -1601,7 +1607,9 @@ write_perf_map_entry(PyObject *self, PyObject *args)
 static PyObject *
 perf_map_state_teardown(PyObject *Py_UNUSED(self), PyObject *Py_UNUSED(ignored))
 {
+    Py_BEGIN_ALLOW_THREADS
     PyUnstable_PerfMapState_Fini();
+    Py_END_ALLOW_THREADS
     Py_RETURN_NONE;
 }
 

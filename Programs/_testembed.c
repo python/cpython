@@ -16,6 +16,9 @@
 #include <stdio.h>
 #include <stdlib.h>               // putenv()
 #include <wchar.h>
+#ifdef HAVE_UNISTD_H
+#  include <unistd.h>             // getpid()
+#endif
 
 // These functions were removed from Python 3.13 API but are still exported
 // for the stable ABI. We want to test them in this program.
@@ -3224,6 +3227,98 @@ test_concurrent_finalization_stress(void)
 
 #undef NUM_THREADS
 
+#ifndef MS_WINDOWS
+typedef struct {
+    int id;
+    PyEvent started;
+    int *stop;
+    int *failed;
+} PerfMapWorkerData;
+
+static void
+perf_map_worker(void *arg)
+{
+    PerfMapWorkerData *data = (PerfMapWorkerData *)arg;
+    char name[32];
+    snprintf(name, sizeof(name), "worker-%d", data->id);
+    const void *addr = (const void *)(uintptr_t)(0x100000 + (uintptr_t)data->id * 0x10);
+    if (PyUnstable_WritePerfMapEntry(addr, 16, name) != 0) {
+        _Py_atomic_store_int(data->failed, 1);
+    }
+    _PyEvent_Notify(&data->started);
+    while (!_Py_atomic_load_int(data->stop)) {
+        if (PyUnstable_WritePerfMapEntry(addr, 16, name) != 0) {
+            _Py_atomic_store_int(data->failed, 1);
+            break;
+        }
+    }
+}
+
+static int
+test_perf_map_finalize_race(void)
+{
+    enum { NUM_WORKERS = 8 };
+    PyConfig config;
+    _PyConfig_InitCompatConfig(&config);
+    config_set_program_name(&config);
+    config.perf_profiling = 1;
+    init_from_config_clear(&config);
+
+    if (PyUnstable_PerfMapState_Init() != 0) {
+        Py_FinalizeEx();
+        return -1;
+    }
+
+    int stop = 0;
+    int failed = 0;
+    PerfMapWorkerData data[NUM_WORKERS];
+    PyThread_handle_t handles[NUM_WORKERS];
+    PyThread_ident_t idents[NUM_WORKERS];
+
+    for (int i = 0; i < NUM_WORKERS; i++) {
+        data[i].id = i + 1;
+        data[i].started = (PyEvent){0};
+        data[i].stop = &stop;
+        data[i].failed = &failed;
+        if (PyThread_start_joinable_thread(perf_map_worker, &data[i],
+                                           &idents[i], &handles[i]) < 0)
+        {
+            _Py_atomic_store_int(&stop, 1);
+            for (int j = 0; j < i; j++) {
+                PyThread_join_thread(handles[j]);
+            }
+            Py_FinalizeEx();
+            return -1;
+        }
+    }
+
+    for (int i = 0; i < NUM_WORKERS; i++) {
+        PyEvent_Wait(&data[i].started);
+    }
+
+    int res = Py_FinalizeEx();
+    for (int i = 0; i < 10; i++) {
+        PyUnstable_PerfMapState_Fini();
+    }
+
+    _Py_atomic_store_int(&stop, 1);
+    for (int i = 0; i < NUM_WORKERS; i++) {
+        PyThread_join_thread(handles[i]);
+    }
+    PyUnstable_PerfMapState_Fini();
+
+    char filename[100];
+    snprintf(filename, sizeof(filename), "/tmp/perf-%jd.map",
+             (intmax_t)getpid());
+    (void)remove(filename);
+
+    if (res != 0 || _Py_atomic_load_int(&failed) != 0) {
+        return -1;
+    }
+    return 0;
+}
+#endif
+
 
 /* *********************************************************
  * List of test cases and the function that implements it.
@@ -3320,6 +3415,7 @@ static struct TestCase TestCases[] = {
     {"test_unicode_id_init", test_unicode_id_init},
 #ifndef MS_WINDOWS
     {"test_frozenmain", test_frozenmain},
+    {"test_perf_map_finalize_race", test_perf_map_finalize_race},
 #endif
     {"test_get_incomplete_frame", test_get_incomplete_frame},
     {"test_gilstate_after_finalization", test_gilstate_after_finalization},
