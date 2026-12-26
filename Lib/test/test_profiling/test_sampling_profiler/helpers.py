@@ -26,15 +26,6 @@ else:
     from profiling.sampling.sample import SampleProfiler  # noqa: F401
 
 
-skip_if_not_supported = unittest.skipIf(
-    (
-        sys.platform != "darwin"
-        and sys.platform != "linux"
-        and sys.platform != "win32"
-    ),
-    "Test only runs on Linux, Windows and MacOS",
-)
-
 SubprocessInfo = namedtuple("SubprocessInfo", ["process", "socket"])
 
 
