@@ -1620,6 +1620,22 @@ class GeneralModuleTests(unittest.TestCase):
         with self.assertRaises(OverflowError):
             sock.setsockopt(socket.SOL_SOCKET, 2 ** 100, 1)
 
+        # gh-164514: option can be in range from INT_MIN to UINT_MAX
+        with self.assertRaises(OverflowError):
+            sock.setsockopt(socket.SOL_SOCKET, 2 ** 32, 1)
+        with self.assertRaises(OverflowError):
+            sock.setsockopt(socket.SOL_SOCKET, -2 ** 31 - 1, 1)
+        with self.assertRaises(OverflowError):
+            sock.getsockopt(socket.SOL_SOCKET, 2 ** 32)
+        with self.assertRaises(OverflowError):
+            sock.getsockopt(socket.SOL_SOCKET, -2 ** 31 - 1)
+        with self.assertRaises(OSError):
+            sock.setsockopt(socket.SOL_SOCKET, 2 ** 32 - 1, 1)
+        with self.assertRaises(OSError):
+            sock.getsockopt(socket.SOL_SOCKET, 2 ** 32 - 1)
+        with self.assertRaises(TypeError):
+            sock.setsockopt(socket.SOL_SOCKET, 1.0, 1)
+
         with self.assertRaises(OverflowError):
             sock.setsockopt(2 ** 100, socket.SO_REUSEADDR, 1)
 
@@ -2847,9 +2863,10 @@ class BasicBluetoothTest(unittest.TestCase):
 
         if sys.platform == "win32":
             socket.SO_BTH_ENCRYPT
-            socket.SO_BTH_MTU
-            socket.SO_BTH_MTU_MAX
-            socket.SO_BTH_MTU_MIN
+            # gh-164514: must not be negative
+            self.assertGreater(socket.SO_BTH_MTU, 0)
+            self.assertGreater(socket.SO_BTH_MTU_MAX, 0)
+            self.assertGreater(socket.SO_BTH_MTU_MIN, 0)
 
         if sys.platform != "win32":
             socket.BTPROTO_HCI
@@ -7464,6 +7481,17 @@ class TestQuickackFlag(unittest.TestCase):
 
         opt = sock.getsockopt(socket.IPPROTO_TCP, socket.TCP_QUICKACK)
         self.assertTrue(opt)
+
+        if socket.TCP_QUICKACK >= 1 << 31:
+            # gh-164514: negative value is accepted for compatibility
+            optname = socket.TCP_QUICKACK - (1 << 32)
+            sock.setsockopt(socket.IPPROTO_TCP, optname, 0)
+            opt = sock.getsockopt(socket.IPPROTO_TCP, optname)
+            self.assertFalse(opt)
+
+    def test_quickack_value(self):
+        # gh-164514: must not be negative
+        self.assertGreater(socket.TCP_QUICKACK, 0)
 
     def test_set_quickack(self):
         sock = socket.socket(family=socket.AF_INET, type=socket.SOCK_STREAM,
