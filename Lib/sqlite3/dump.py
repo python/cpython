@@ -19,6 +19,16 @@ def _quote_value(value):
     return "'{0}'".format(_escape_single_quotes(value))
 
 
+def _quote_null_characters(value):
+    # SQL source can't contain null characters, so write a placeholder instead,
+    # and let replace() turn it back when the dump is restored.
+    n = 0
+    while (placeholder := f"(NUL{n})") in value:
+        n += 1
+    value = _quote_value(value.replace("\0", placeholder))
+    return f"replace({value},'{placeholder}',char(0))"
+
+
 def _iterdump(connection, *, filter=None):
     """
     Returns an iterator to the dump of the database in an SQL text format.
@@ -84,16 +94,23 @@ def _iterdump(connection, *, filter=None):
         table_name_ident = _quote_name(table_name)
         res = cu.execute(f'PRAGMA table_info({table_name_ident})')
         column_names = [str(table_info[1]) for table_info in res.fetchall()]
-        q = "SELECT 'INSERT INTO {0} VALUES('{1}')' FROM {2};".format(
-            _escape_single_quotes(table_name_ident),
-            "','".join(
-                "||quote({0})||".format(_quote_name(col)) for col in column_names
+        # quote() cuts text at the first null character, so such text
+        # is fetched as is and quoted by _quote_null_characters().
+        q = "SELECT {0} FROM {1};".format(
+            ",".join(
+                "CASE WHEN typeof({0}) = 'text' AND instr({0}, char(0)) "
+                "THEN {0} ELSE quote({0}) END".format(_quote_name(col))
+                for col in column_names
             ),
             table_name_ident,
         )
         query_res = cu.execute(q)
         for row in query_res:
-            yield("{0};".format(row[0]))
+            values = ",".join([
+                _quote_null_characters(value) if "\0" in value else value
+                for value in row
+            ])
+            yield(f"INSERT INTO {table_name_ident} VALUES({values});")
 
     # Now when the type is 'index', 'trigger', or 'view'
     q = f"""

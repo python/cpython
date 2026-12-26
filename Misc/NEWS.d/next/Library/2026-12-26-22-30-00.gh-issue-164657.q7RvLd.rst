@@ -1,0 +1,2 @@
+Fix :meth:`sqlite3.Connection.iterdump` silently cutting text values at the
+first null character.
