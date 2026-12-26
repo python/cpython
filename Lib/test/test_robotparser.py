@@ -67,6 +67,33 @@ Disallow: /foo.html
     good = ['/', '/test.html']
     bad = ['/cyberworld/map/index.html', '/tmp/xxx', '/foo.html']
 
+class VersionedUserAgentTest(BaseRobotTest, unittest.TestCase):
+    # gh-164605: the version part of the user agent must not affect
+    # group selection.
+    robots_txt = """\
+User-agent: Applebot
+Allow: /
+
+User-agent: Applebot-Extended
+Disallow: /
+    """
+    good = [('Applebot', '/'), ('Applebot/1.0', '/')]
+    bad = [('Applebot-Extended', '/'), ('Applebot-Extended/1.0', '/')]
+
+
+class VersionedUserAgentOrderTest(BaseRobotTest, unittest.TestCase):
+    # Same as above with the groups swapped: group order must not matter.
+    robots_txt = """\
+User-agent: Applebot-Extended
+Disallow: /
+
+User-agent: Applebot
+Allow: /
+    """
+    good = [('Applebot', '/'), ('Applebot/1.0', '/')]
+    bad = [('Applebot-Extended', '/'), ('Applebot-Extended/1.0', '/')]
+
+
 class SimpleExampleTest(BaseRobotTest, unittest.TestCase):
     # Example from RFC 9309, section 5.1.
     robots_txt = """\
