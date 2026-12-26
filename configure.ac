@@ -3439,6 +3439,12 @@ AC_CHECK_HEADERS([ \
   sys/types.h sys/uio.h sys/un.h sys/utsname.h sys/wait.h sys/xattr.h sysexits.h syslog.h \
   termios.h util.h utime.h utmp.h \
 ])
+AC_CHECK_HEADER([linux/rds.h],
+  [AC_DEFINE([_Py_HAVE_LINUX_RDS_H], [1],
+    [Define to 1 if you have the <linux/rds.h> header file.])])
+AC_CHECK_HEADER([sys/rds.h],
+  [AC_DEFINE([_Py_HAVE_SYS_RDS_H], [1],
+    [Define to 1 if you have the <sys/rds.h> header file.])])
 AC_HEADER_DIRENT
 AC_HEADER_MAJOR
 

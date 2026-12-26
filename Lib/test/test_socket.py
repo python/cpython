@@ -27,6 +27,7 @@ import socket
 import string
 import struct
 import sys
+import sysconfig
 import tempfile
 import threading
 import time
@@ -2672,6 +2673,19 @@ class J1939Test(unittest.TestCase):
                            self.interface)
             else:
                 raise
+
+
+@unittest.skipUnless(sysconfig.get_config_var('_Py_HAVE_LINUX_RDS_H') or
+                     sysconfig.get_config_var('_Py_HAVE_SYS_RDS_H'),
+                     'requires <linux/rds.h> or <sys/rds.h>')
+class RDSConstantsTest(unittest.TestCase):
+
+    def testRDSConstants(self):
+        # gh-127069: the constants from <linux/rds.h> or <sys/rds.h>
+        # are exported.
+        socket.RDS_CMSG_RDMA_ARGS
+        socket.RDS_CMSG_CONG_UPDATE
+        self.assertNotHasAttr(socket, 'RDS_CMSG_RDMA_UPDATE')
 
 
 @unittest.skipUnless(HAVE_SOCKET_RDS, 'RDS sockets required for this test.')

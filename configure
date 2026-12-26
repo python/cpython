@@ -12737,6 +12737,22 @@ then :
 
 fi
 
+ac_fn_c_check_header_compile "$LINENO" "linux/rds.h" "ac_cv_header_linux_rds_h" "$ac_includes_default"
+if test "x$ac_cv_header_linux_rds_h" = xyes
+then :
+
+printf "%s\n" "#define _Py_HAVE_LINUX_RDS_H 1" >>confdefs.h
+
+fi
+
+ac_fn_c_check_header_compile "$LINENO" "sys/rds.h" "ac_cv_header_sys_rds_h" "$ac_includes_default"
+if test "x$ac_cv_header_sys_rds_h" = xyes
+then :
+
+printf "%s\n" "#define _Py_HAVE_SYS_RDS_H 1" >>confdefs.h
+
+fi
+
 ac_header_dirent=no
 for ac_hdr in dirent.h sys/ndir.h sys/dir.h ndir.h; do
   as_ac_Header=`printf "%s\n" "ac_cv_header_dirent_$ac_hdr" | sed "$as_sed_sh"`
