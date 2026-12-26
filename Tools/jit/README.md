@@ -46,13 +46,13 @@ Homebrew won't add any of the tools to your `$PATH`. That's okay; the build scri
 
 ### Windows
 
-LLVM is downloaded automatically (along with other external binary dependencies) by `PCbuild\build.bat`.
+LLVM is downloaded automatically (along with other external binary dependencies) by `Platforms\Windows\build.bat`.
 
 By default, the architecture of the LLVM tools is auto-detected based on the host machine. To override this, set the `PreferredToolArchitecture` environment variable before building:
 
 ```sh
 set PreferredToolArchitecture=AMD64
-PCbuild\build.bat --experimental-jit
+Platforms\Windows\build.bat --experimental-jit
 ```
 
 Valid values are`x64`, `x86` and `ARM64`.
@@ -72,7 +72,7 @@ need to install LLVM as the Fedora 43 base image includes LLVM 21 out of the box
 
 ## Building
 
-For `PCbuild`-based builds, pass the `--experimental-jit` option to `build.bat`.
+For `Platforms\Windows`-based builds, pass the `--experimental-jit` option to `build.bat`.
 
 For all other builds, pass the `--enable-experimental-jit` option to `configure`.
 
