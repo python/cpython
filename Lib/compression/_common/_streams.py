@@ -120,12 +120,22 @@ class DecompressReader(io.RawIOBase):
         return data
 
     def readall(self):
+        """Read until EOF and return all decompressed bytes.
+
+        If an EOFError is raised because the compressed stream ended before
+        the end-of-stream marker, its ``partial_data`` attribute is set to
+        the bytes decompressed so far (or ``b""`` if none were decompressed).
+        """
         chunks = []
         # sys.maxsize means the max length of output buffer is unlimited,
         # so that the whole input buffer can be decompressed within one
         # .decompress() call.
-        while data := self.read(sys.maxsize):
-            chunks.append(data)
+        try:
+            while data := self.read(sys.maxsize):
+                chunks.append(data)
+        except EOFError as exc:
+            exc.partial_data = b"".join(chunks)
+            raise
 
         return b"".join(chunks)
 
