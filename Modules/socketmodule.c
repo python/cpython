@@ -6411,6 +6411,52 @@ finally:
 }
 #endif
 
+/* Service and protocol names are encoded to the ANSI code page on Windows
+   and to the filesystem encoding on other platforms. */
+static PyObject *
+sock_encode_service(PyObject *obj)
+{
+#ifdef MS_WINDOWS
+    return PyUnicode_EncodeCodePage(CP_ACP, obj, "strict");
+#else
+    return PyUnicode_EncodeFSDefault(obj);
+#endif
+}
+
+static PyObject *
+sock_decode_service(const char *name)
+{
+#ifdef MS_WINDOWS
+    return PyUnicode_DecodeMBCS(name, strlen(name), "surrogatepass");
+#else
+    return PyUnicode_DecodeFSDefault(name);
+#endif
+}
+
+#if defined(HAVE_GETSERVBYNAME) || defined(HAVE_GETSERVBYPORT) \
+    || defined(HAVE_GETPROTOBYNAME)
+/* Encode a service or protocol name.  NULL is passed through. */
+static int
+sock_encode_name(PyObject *obj, PyObject **result)
+{
+    if (obj == NULL) {
+        *result = NULL;
+        return 0;
+    }
+    PyObject *bytes = sock_encode_service(obj);
+    if (bytes == NULL) {
+        return -1;
+    }
+    if (strlen(PyBytes_AS_STRING(bytes)) != (size_t)PyBytes_GET_SIZE(bytes)) {
+        PyErr_SetString(PyExc_ValueError, "embedded null character");
+        Py_DECREF(bytes);
+        return -1;
+    }
+    *result = bytes;
+    return 0;
+}
+#endif
+
 #ifdef HAVE_GETSERVBYNAME
 /* Python interface to getservbyname(name).
    This only returns the port number, since the other info is already
@@ -6420,8 +6466,8 @@ finally:
 /*[clinic input]
 _socket.getservbyname
 
-    servicename as name: str
-    protocolname as proto: str = NULL
+    servicename as name_obj: unicode
+    protocolname as proto_obj: unicode = NULL
     /
 
 Return a port number from a service name and protocol name.
@@ -6431,19 +6477,31 @@ otherwise any protocol will match.
 [clinic start generated code]*/
 
 static PyObject *
-_socket_getservbyname_impl(PyObject *module, const char *name,
-                           const char *proto)
-/*[clinic end generated code: output=b0c47287f8ec2b00 input=a8e3ad7ced8c8798]*/
+_socket_getservbyname_impl(PyObject *module, PyObject *name_obj,
+                           PyObject *proto_obj)
+/*[clinic end generated code: output=6da81ed2f71bbe45 input=6c7e08638ecd3663]*/
 {
     struct servent *sp;
+    PyObject *name, *proto;
 
-    if (PySys_Audit("socket.getservbyname", "ss", name, proto) < 0) {
+    if (PySys_Audit("socket.getservbyname", "OO", name_obj,
+                    proto_obj ? proto_obj : Py_None) < 0) {
+        return NULL;
+    }
+    if (sock_encode_name(name_obj, &name) < 0) {
+        return NULL;
+    }
+    if (sock_encode_name(proto_obj, &proto) < 0) {
+        Py_DECREF(name);
         return NULL;
     }
 
     Py_BEGIN_ALLOW_THREADS
-    sp = getservbyname(name, proto);
+    sp = getservbyname(PyBytes_AS_STRING(name),
+                       proto ? PyBytes_AS_STRING(proto) : NULL);
     Py_END_ALLOW_THREADS
+    Py_DECREF(name);
+    Py_XDECREF(proto);
     if (sp == NULL) {
         PyErr_SetString(PyExc_OSError, "service/proto not found");
         return NULL;
@@ -6463,7 +6521,7 @@ _socket_getservbyname_impl(PyObject *module, const char *name,
 _socket.getservbyport
 
     port: int
-    protocolname as proto: str = NULL
+    protocolname as proto_obj: unicode = NULL
     /
 
 Return the service name from a port number and protocol name.
@@ -6473,10 +6531,11 @@ otherwise any protocol will match.
 [clinic start generated code]*/
 
 static PyObject *
-_socket_getservbyport_impl(PyObject *module, int port, const char *proto)
-/*[clinic end generated code: output=42351ab1857aa9e4 input=9a2a3091ea6ff146]*/
+_socket_getservbyport_impl(PyObject *module, int port, PyObject *proto_obj)
+/*[clinic end generated code: output=2558930365912799 input=d8b2a1301bf9962b]*/
 {
     struct servent *sp;
+    PyObject *proto;
 
     if (port < 0 || port > 0xffff) {
         PyErr_SetString(
@@ -6485,19 +6544,25 @@ _socket_getservbyport_impl(PyObject *module, int port, const char *proto)
         return NULL;
     }
 
-    if (PySys_Audit("socket.getservbyport", "is", port, proto) < 0) {
+    if (PySys_Audit("socket.getservbyport", "iO", port,
+                    proto_obj ? proto_obj : Py_None) < 0) {
+        return NULL;
+    }
+    if (sock_encode_name(proto_obj, &proto) < 0) {
         return NULL;
     }
 
     Py_BEGIN_ALLOW_THREADS
-    sp = getservbyport(htons((short)port), proto);
+    sp = getservbyport(htons((short)port),
+                       proto ? PyBytes_AS_STRING(proto) : NULL);
     Py_END_ALLOW_THREADS
+    Py_XDECREF(proto);
     if (sp == NULL) {
         PyErr_SetString(PyExc_OSError, "port/proto not found");
         return NULL;
     }
     _Py_MSAN_UNPOISON_STRING(sp->s_name);
-    return PyUnicode_FromString(sp->s_name);
+    return sock_decode_service(sp->s_name);
 }
 
 #endif
@@ -6511,20 +6576,26 @@ _socket_getservbyport_impl(PyObject *module, int port, const char *proto)
 /*[clinic input]
 _socket.getprotobyname
 
-    name: str
+    name as name_obj: unicode
     /
 
 Return the protocol number for the named protocol.
 [clinic start generated code]*/
 
 static PyObject *
-_socket_getprotobyname_impl(PyObject *module, const char *name)
-/*[clinic end generated code: output=30fb71f0c6ffbaea input=d197d3726c828e38]*/
+_socket_getprotobyname_impl(PyObject *module, PyObject *name_obj)
+/*[clinic end generated code: output=e576dace001c2480 input=7adf131d016db4b2]*/
 {
     struct protoent *sp;
+    PyObject *name;
+
+    if (sock_encode_name(name_obj, &name) < 0) {
+        return NULL;
+    }
     Py_BEGIN_ALLOW_THREADS
-    sp = getprotobyname(name);
+    sp = getprotobyname(PyBytes_AS_STRING(name));
     Py_END_ALLOW_THREADS
+    Py_DECREF(name);
     if (sp == NULL) {
         PyErr_SetString(PyExc_OSError, "protocol not found");
         return NULL;
@@ -7068,9 +7139,11 @@ _socket_getaddrinfo_impl(PyObject *module, PyObject *hobj, PyObject *pobj,
         if (pptr == NULL)
             goto err;
     } else if (PyUnicode_Check(pobj)) {
-        pptr = PyUnicode_AsUTF8AndSize(pobj, &plen);
-        if (pptr == NULL)
+        pstr = sock_encode_service(pobj);
+        if (pstr == NULL)
             goto err;
+        pptr = PyBytes_AS_STRING(pstr);
+        plen = PyBytes_GET_SIZE(pstr);
     } else if (PyBytes_Check(pobj)) {
         pptr = PyBytes_AS_STRING(pobj);
         plen = PyBytes_GET_SIZE(pobj);
@@ -7255,7 +7328,7 @@ _socket_getnameinfo_impl(PyObject *module, PyObject *sa, int flags)
     name = sock_decode_hostname(hbuf);
     if (name == NULL)
         goto fail;
-    ret = Py_BuildValue("Ns", name, pbuf);
+    ret = Py_BuildValue("NN", name, sock_decode_service(pbuf));
 
 fail:
     if (res)

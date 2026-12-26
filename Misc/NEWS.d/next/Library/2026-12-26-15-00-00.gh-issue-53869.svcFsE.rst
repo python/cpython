@@ -1,0 +1,6 @@
+Service and protocol names in :func:`socket.getservbyname`,
+:func:`socket.getservbyport`, :func:`socket.getprotobyname`,
+:func:`socket.getnameinfo` and :func:`socket.getaddrinfo`
+are now encoded and decoded with the :term:`filesystem encoding and error handler`
+on POSIX and with the ANSI code page on Windows, instead of UTF-8.
+Undecodable names no longer raise :exc:`UnicodeDecodeError`.
