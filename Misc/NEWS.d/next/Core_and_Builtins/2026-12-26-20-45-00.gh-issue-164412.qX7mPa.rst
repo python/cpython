@@ -1,0 +1,2 @@
+Specialize ``STORE_ATTR`` for instance attributes that shadow a non-descriptor
+class attribute, such as ``@dataclass`` fields with default values.

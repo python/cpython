@@ -1737,6 +1737,29 @@ class TestSpecializer(TestBase):
 
     @cpython_only
     @requires_specialization
+    def test_store_attr_shadowed_class_attr(self):
+        class C:
+            x = 0
+
+        def set_value(n):
+            c = C()
+            for i in range(n):
+                c.x = i
+            return c
+
+        c = set_value(_testinternalcapi.SPECIALIZATION_THRESHOLD)
+
+        self.assert_specialized(set_value, "STORE_ATTR_INSTANCE_VALUE")
+        self.assert_no_opcode(set_value, "STORE_ATTR")
+        self.assertEqual(c.x, _testinternalcapi.SPECIALIZATION_THRESHOLD - 1)
+
+        # Adding a property for 'x' should unspecialize it.
+        C.x = property(lambda self: None, lambda self, x: None)
+        set_value(_testinternalcapi.SPECIALIZATION_COOLDOWN)
+        self.assert_no_opcode(set_value, "STORE_ATTR_INSTANCE_VALUE")
+
+    @cpython_only
+    @requires_specialization
     def test_store_attr_with_hint(self):
         class C:
             pass
