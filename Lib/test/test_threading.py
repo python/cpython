@@ -1369,12 +1369,15 @@ class ThreadTests(BaseTestCase):
         # due to failure of underlying PyThread_start_new_thread() call,
         # its state should be removed from interpreter' thread states list
         # to avoid its double cleanup
+        # gh-164095: also check that the failed thread state cleanup does not
+        # disable the current thread's freelists in free-threaded builds
         try:
             from resource import setrlimit, RLIMIT_NPROC  # noqa: F401
         except ImportError as err:
             self.skipTest(err)  # RLIMIT_NPROC is specific to Linux and BSD
         code = """if 1:
             import resource
+            import sysconfig
             import _thread
 
             def f():
@@ -1387,6 +1390,16 @@ class ThreadTests(BaseTestCase):
             try:
                 handle = _thread.start_joinable_thread(f)
             except RuntimeError:
+                if sysconfig.get_config_var("Py_GIL_DISABLED"):
+                    try:
+                        import _testinternalcapi
+                    except ImportError:
+                        pass
+                    else:
+                        size = _testinternalcapi.get_float_freelist_size()
+                        if size < 0:
+                            raise AssertionError(
+                                f"float freelist disabled: {size}")
                 print('ok')
             else:
                 print('!skip!')
