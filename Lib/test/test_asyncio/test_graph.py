@@ -397,7 +397,7 @@ class CallStackTestBase:
         try:
             fut = loop.create_future()
             fut.get_coro = lambda: FakeCoro()
-            result = _build_graph_for_future(fut)
+            result = _build_graph_for_future(fut, memo={})
         finally:
             loop.close()
 
@@ -764,7 +764,10 @@ class CallStackTestBase:
                     await asyncio.sleep(0)
 
                 stack_for_fut = capture_test_stack(fut=fut)
+                left, right = asyncio.capture_call_graph(fut, limit=0).awaited_by
                 fut.set_result(None)
+
+            self.assertIs(left.awaited_by[0], right.awaited_by[0])
 
         await main()
 
@@ -786,40 +789,50 @@ class CallStackTestBase:
         self.assertTrue(stack_for_fut[1].startswith('* Future(id='))
 
     async def test_build_graph_for_future_expands_dag_once(self):
-        # gh-156860: a future reachable by several paths is expanded once.
-        async def waits_for(*deps):
-            await asyncio.gather(*deps)
-
+        # gh-156860: repeating a branch only repeats its direct waiters.
         fut = asyncio.Future()
         layer = [fut]
-        for _ in range(3):
-            layer = [asyncio.ensure_future(waits_for(*layer)) for _ in range(2)]
+        for _ in range(4):
+            layer = [asyncio.create_task(asyncio.wait(layer)) for _ in range(2)]
         await asyncio.sleep(0)
         captured = asyncio.format_call_graph(fut)
 
         fut.set_result(None)
         await asyncio.gather(*layer)
 
-        self.assertEqual(captured.count('* Task'), 10)
+        self.assertEqual(captured.count('* Task'), 2 + 4 + 8 + 8)
 
-    async def test_capture_call_graph_expands_dag_once(self):
-        # gh-156860
-        captured = None
-
-        async def waits_for(*deps):
-            await asyncio.gather(*deps)
-
+    async def test_call_graph_diamond(self):
+        # gh-156860: both paths to each shared task must show its waiter.
         async def root():
-            nonlocal captured
             await asyncio.sleep(0)
-            captured = asyncio.format_call_graph()
+            return asyncio.format_call_graph()
 
-        layer = [asyncio.ensure_future(root())]
-        for _ in range(3):
-            layer = [asyncio.ensure_future(waits_for(*layer)) for _ in range(2)]
-        await asyncio.gather(*layer)
+        task = asyncio.create_task(root())
+        layer = [task]
+        for _ in range(2):
+            layer = [asyncio.create_task(asyncio.wait(layer)) for _ in range(2)]
+        await asyncio.wait(layer)
 
-        self.assertEqual(captured.count('* Task'), 13)
+        waiter = asyncio.current_task()
+        self.assertEqual(task.result().count(f'id={id(waiter):#x})'), 4)
+
+    async def test_capture_call_graph_cycle(self):
+        task = asyncio.current_task()
+        fut = asyncio.Future()
+        edges = ((task, fut), (fut, task))
+        for future, waiter in edges:
+            asyncio.future_add_to_awaited_by(future, waiter)
+            self.addCleanup(asyncio.future_discard_from_awaited_by, future, waiter)
+
+        for root, waiter in edges:
+            with self.subTest(root=root):
+                graph = asyncio.capture_call_graph(root, limit=0)
+                parent, = graph.awaited_by
+                self.assertIs(parent.future, waiter)
+                back_edge, = parent.awaited_by
+                self.assertIs(back_edge.future, root)
+                self.assertEqual(back_edge.awaited_by, ())
 
     async def test_call_graph_depth_beyond_task(self):
         # gh-161124
