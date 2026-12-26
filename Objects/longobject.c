@@ -1279,8 +1279,126 @@ _resolve_endianness(int *endianness)
     return 0;
 }
 
-Py_ssize_t
-PyLong_AsNativeBytes(PyObject* vv, void* buffer, Py_ssize_t n, int flags)
+static inline Py_ALWAYS_INLINE void
+store_u64_bytes(void *buffer, Py_ssize_t n, uint64_t u, int little_endian)
+{
+    assert(n > 0 && n <= (Py_ssize_t)sizeof(uint64_t));
+    if (n == 8) {
+        uint64_t val = (little_endian != PY_LITTLE_ENDIAN) ? _Py_bswap64(u) : u;
+        memcpy(buffer, &val, 8);
+    }
+    else if (n == 4) {
+        uint32_t u32 = (uint32_t)u;
+        uint32_t val = (little_endian != PY_LITTLE_ENDIAN) ? _Py_bswap32(u32) : u32;
+        memcpy(buffer, &val, 4);
+    }
+    else {
+        unsigned char *b = (unsigned char *)buffer;
+        if (little_endian) {
+            for (Py_ssize_t i = 0; i < n; ++i) {
+                b[i] = (unsigned char)u;
+                u >>= 8;
+            }
+        }
+        else {
+            for (Py_ssize_t i = n - 1; i >= 0; --i) {
+                b[i] = (unsigned char)u;
+                u >>= 8;
+            }
+        }
+    }
+}
+
+static inline Py_ALWAYS_INLINE Py_ssize_t
+long_as_native_bytes_small(PyLongObject *v, void *buffer, Py_ssize_t n,
+                           int flags, int little_endian)
+{
+    assert(n > 0 && n <= (Py_ssize_t)sizeof(uint64_t));
+    if (_PyLong_IsCompact(v)) {
+        Py_ssize_t cv = _PyLong_CompactValue(v);
+        store_u64_bytes(buffer, n, (uint64_t)(int64_t)cv, little_endian);
+        if (n >= 4) {
+            static_assert(PyLong_SHIFT <= 30,
+                          "compact PyLong must fit in signed 32-bit int");
+            return Py_MIN(n, (Py_ssize_t)sizeof(Py_ssize_t));
+        }
+        if (_fits_in_n_bits(cv, n * 8)) {
+            return n;
+        }
+        if (cv > 0 && _fits_in_n_bits(cv, n * 8 + 1)) {
+            /* Positive values with the MSB set do not require an
+             * additional bit when the caller's intent is to treat them
+             * as unsigned. */
+            if (flags == -1 || (flags & Py_ASNATIVEBYTES_UNSIGNED_BUFFER)) {
+                return n;
+            }
+            return n + 1;
+        }
+        return sizeof(Py_ssize_t);
+    }
+
+    Py_ssize_t ndigits = _PyLong_DigitCount(v);
+    assert(ndigits >= 2);
+#if SIZEOF_SIZE_T == 8
+    assert(ndigits <= INT64_MAX / PyLong_SHIFT);
+#endif
+    const digit *digits = v->long_value.ob_digit;
+    uint64_t low;
+    uint64_t nb;
+#if PyLong_SHIFT == 30
+    if (ndigits == 2) {
+        digit d1 = digits[1];
+        low = ((uint64_t)d1 << 30) | digits[0];
+        nb = 30 + (unsigned int)bit_length_digit(d1);
+    }
+    else if (ndigits == 3) {
+        digit d2 = digits[2];
+        low = ((uint64_t)d2 << 60) | ((uint64_t)digits[1] << 30) | digits[0];
+        nb = 60 + (unsigned int)bit_length_digit(d2);
+    }
+    else {
+        /* Only the low 4 bits of digits[2] contribute to the low 64 bits. */
+        low = ((uint64_t)digits[2] << 60) | ((uint64_t)digits[1] << 30) | digits[0];
+        nb = (uint64_t)(ndigits - 1) * PyLong_SHIFT
+             + (unsigned int)bit_length_digit(digits[ndigits - 1]);
+    }
+#elif PyLong_SHIFT == 15
+    low = ((uint64_t)digits[1] << 15) | digits[0];
+    if (ndigits >= 3) {
+        low |= (uint64_t)digits[2] << 30;
+        if (ndigits >= 4) {
+            low |= (uint64_t)digits[3] << 45;
+            if (ndigits >= 5) {
+                /* Only the low 4 bits of digits[4] contribute to low 64 bits. */
+                low |= (uint64_t)digits[4] << 60;
+            }
+        }
+    }
+    nb = (uint64_t)(ndigits - 1) * PyLong_SHIFT
+         + (unsigned int)bit_length_digit(digits[ndigits - 1]);
+#else
+#  error "Unsupported PyLong_SHIFT"
+#endif
+    int is_neg = _PyLong_IsNegative(v);
+    uint64_t u = is_neg ? (0ULL - low) : low;
+    store_u64_bytes(buffer, n, u, little_endian);
+
+    Py_ssize_t res = (Py_ssize_t)(nb >> 3) + 1;
+    if (nb == (uint64_t)n * 8) {
+        if (is_neg) {
+            if (low == (1ULL << (n * 8 - 1))) {
+                res = n;
+            }
+        }
+        else if (flags == -1 || (flags & Py_ASNATIVEBYTES_UNSIGNED_BUFFER)) {
+            res = n;
+        }
+    }
+    return res;
+}
+
+static Py_NO_INLINE Py_ssize_t
+long_as_native_bytes_slow(PyObject* vv, void* buffer, Py_ssize_t n, int flags)
 {
     PyLongObject *v;
     union {
@@ -1324,52 +1442,13 @@ PyLong_AsNativeBytes(PyObject* vv, void* buffer, Py_ssize_t n, int flags)
         return -1;
     }
 
-    if (_PyLong_IsCompact(v)) {
-        res = 0;
+    if (n > 0 && n <= (Py_ssize_t)sizeof(uint64_t)) {
+        res = long_as_native_bytes_small(v, buffer, n, flags, little_endian);
+    }
+    else if (_PyLong_IsCompact(v)) {
         cv.v = _PyLong_CompactValue(v);
-        /* Most paths result in res = sizeof(compact value). Only the case
-         * where 0 < n < sizeof(compact value) do we need to check and adjust
-         * our return value. */
         res = sizeof(cv.b);
-        if (n <= 0) {
-            // nothing to do!
-        }
-        else if (n <= (Py_ssize_t)sizeof(cv.b)) {
-#if PY_LITTLE_ENDIAN
-            if (little_endian) {
-                memcpy(buffer, cv.b, n);
-            }
-            else {
-                for (Py_ssize_t i = 0; i < n; ++i) {
-                    ((unsigned char*)buffer)[n - i - 1] = cv.b[i];
-                }
-            }
-#else
-            if (little_endian) {
-                for (Py_ssize_t i = 0; i < n; ++i) {
-                    ((unsigned char*)buffer)[i] = cv.b[sizeof(cv.b) - i - 1];
-                }
-            }
-            else {
-                memcpy(buffer, &cv.b[sizeof(cv.b) - n], n);
-            }
-#endif
-
-            /* If we fit, return the requested number of bytes */
-            if (_fits_in_n_bits(cv.v, n * 8)) {
-                res = n;
-            } else if (cv.v > 0 && _fits_in_n_bits(cv.v, n * 8 + 1)) {
-                /* Positive values with the MSB set do not require an
-                 * additional bit when the caller's intent is to treat them
-                 * as unsigned. */
-                if (flags == -1 || (flags & Py_ASNATIVEBYTES_UNSIGNED_BUFFER)) {
-                    res = n;
-                } else {
-                    res = n + 1;
-                }
-            }
-        }
-        else {
+        if (n > (Py_ssize_t)sizeof(cv.b)) {
             unsigned char fill = cv.v < 0 ? 0xFF : 0x00;
 #if PY_LITTLE_ENDIAN
             if (little_endian) {
@@ -1461,6 +1540,35 @@ PyLong_AsNativeBytes(PyObject* vv, void* buffer, Py_ssize_t n, int flags)
     }
 
     return res;
+}
+
+/* Inline entry point shared by PyLong_AsNativeBytes() and internal callers
+ * (PyLong_As{,U}Int{32,64}) so constant n and flags fold at compile time. */
+static inline Py_ALWAYS_INLINE Py_ssize_t
+long_as_native_bytes(PyObject *vv, void *buffer, Py_ssize_t n, int flags)
+{
+    if (vv == NULL || (size_t)n - 1 >= sizeof(uint64_t) || !PyLong_Check(vv)) {
+        return long_as_native_bytes_slow(vv, buffer, n, flags);
+    }
+
+    PyLongObject *v = (PyLongObject *)vv;
+    if ((flags != -1 && (flags & Py_ASNATIVEBYTES_REJECT_NEGATIVE))
+        && _PyLong_IsNegative(v))
+    {
+        return long_as_native_bytes_slow(vv, buffer, n, flags);
+    }
+
+    int little_endian = flags;
+    if (_resolve_endianness(&little_endian) < 0) {
+        return -1;
+    }
+    return long_as_native_bytes_small(v, buffer, n, flags, little_endian);
+}
+
+Py_ssize_t
+PyLong_AsNativeBytes(PyObject* vv, void* buffer, Py_ssize_t n, int flags)
+{
+    return long_as_native_bytes(vv, buffer, n, flags);
 }
 
 
@@ -6974,7 +7082,7 @@ PyObject* PyLong_FromUInt64(uint64_t value)
         type value; \
         int flags = (Py_ASNATIVEBYTES_NATIVE_ENDIAN \
                      | Py_ASNATIVEBYTES_ALLOW_INDEX); \
-        Py_ssize_t bytes = PyLong_AsNativeBytes(obj, &value, sizeof(value), flags); \
+        Py_ssize_t bytes = long_as_native_bytes(obj, &value, sizeof(value), flags); \
         if (bytes < 0) { \
             return -1; \
         } \
@@ -7004,7 +7112,7 @@ int PyLong_AsInt64(PyObject *obj, int64_t *result)
                      | Py_ASNATIVEBYTES_UNSIGNED_BUFFER \
                      | Py_ASNATIVEBYTES_REJECT_NEGATIVE \
                      | Py_ASNATIVEBYTES_ALLOW_INDEX); \
-        Py_ssize_t bytes = PyLong_AsNativeBytes(obj, &value, sizeof(value), flags); \
+        Py_ssize_t bytes = long_as_native_bytes(obj, &value, sizeof(value), flags); \
         if (bytes < 0) { \
             return -1; \
         } \
