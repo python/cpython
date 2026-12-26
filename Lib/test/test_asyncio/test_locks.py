@@ -692,6 +692,26 @@ class ConditionTests(unittest.IsolatedAsyncioTestCase):
         cond = asyncio.Condition()
         self.assertRaises(RuntimeError, cond.notify_all)
 
+    async def test_unacquired_while_others_wait_for_lock(self):
+        # gh-164537: the lock has been released but another task is waiting for it,
+        # so lock.locked() is true. This task doesn't hold the lock.
+        cond = asyncio.Condition()
+        await cond.acquire()
+        task = asyncio.create_task(cond.acquire())
+        await asyncio.sleep(0)
+        cond.release()
+        self.assertTrue(cond.locked())
+
+        with self.assertRaisesRegex(RuntimeError, 'un-acquired'):
+            cond.notify()
+        with self.assertRaisesRegex(RuntimeError, 'un-acquired'):
+            cond.notify_all()
+        with self.assertRaisesRegex(RuntimeError, 'un-acquired'):
+            await cond.wait()
+
+        await task
+        cond.release()
+
     async def test_repr(self):
         cond = asyncio.Condition()
         self.assertTrue('unlocked' in repr(cond))

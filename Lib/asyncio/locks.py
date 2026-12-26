@@ -259,7 +259,9 @@ class Condition(_ContextManagerMixin, mixins._LoopBoundMixin):
         which is why the caller should always
         re-check the state and be prepared to wait() again.
         """
-        if not self.locked():
+        # Check the lock state itself: Lock.locked() is also true when the
+        # lock is free but other tasks are waiting for it.
+        if not self._lock._locked:
             raise RuntimeError('cannot wait on un-acquired lock')
 
         fut = self._get_loop().create_future()
@@ -325,7 +327,7 @@ class Condition(_ContextManagerMixin, mixins._LoopBoundMixin):
         wait() call until it can reacquire the lock. Since notify() does
         not release the lock, its caller should.
         """
-        if not self.locked():
+        if not self._lock._locked:
             raise RuntimeError('cannot notify on un-acquired lock')
         self._notify(n)
 
