@@ -1,10 +1,13 @@
 import functools
 import mimetypes
 import os
+import signal
 import threading
 import unittest
+import unittest.mock
 
-from test.support import os_helper, threading_helper
+from test import support
+from test.support import os_helper, threading_helper, warnings_helper
 
 
 @threading_helper.requires_working_threading()
@@ -147,6 +150,82 @@ class TestMimeTypesFreeThreading(unittest.TestCase):
         workers = [reader] * num_readers
         workers.extend([writer] * num_writers)
         threading_helper.run_concurrently(workers)
+
+    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
+    @support.requires_fork()
+    @unittest.skipIf(
+        support.HAVE_ASAN_FORK_BUG,
+        "libasan has a pthread_create() deadlock related to thread+fork",
+    )
+    @unittest.skipIf(
+        support.check_sanitizer(thread=True),
+        "TSan does not support threads after fork",
+    )
+    @threading_helper.reap_threads
+    def test_fork_during_init(self):
+        # Forking while another thread holds _lock inside init() must not
+        # leave _lock held or _in_init set in the child process.
+        with os_helper.temp_dir() as temp_dir:
+            mime_file = os.path.join(temp_dir, "sample.mime.types")
+            with open(mime_file, "w", encoding="utf-8") as fp:
+                fp.write("application/x-from-file forkfile\n")
+
+            mimetypes.knownfiles = [mime_file]
+            mimetypes.inited = False
+            mimetypes._default_mime_types()
+            mimetypes._db = None
+
+            parent_pid = os.getpid()
+            ready_to_fork = threading.Event()
+            release_parent = threading.Event()
+            orig_read = mimetypes.MimeTypes.read
+
+            def blocking_read(db_self, filename, strict=True):
+                if os.getpid() == parent_pid:
+                    ready_to_fork.set()
+                    release_parent.wait()
+                return orig_read(db_self, filename, strict)
+
+            with unittest.mock.patch.object(
+                mimetypes.MimeTypes, "read", blocking_read
+            ):
+                t = threading.Thread(target=mimetypes.init)
+                t.start()
+                try:
+                    self.assertTrue(ready_to_fork.wait(timeout=10.0))
+                    pid = os.fork()
+                    if pid == 0:
+                        try:
+                            if hasattr(signal, "alarm"):
+                                signal.alarm(10)
+                            db = mimetypes.MimeTypes()
+                            if (
+                                not mimetypes.inited
+                                or db.guess_file_type("index.html")[0]
+                                != "text/html"
+                            ):
+                                os._exit(2)
+                            if (
+                                mimetypes.guess_file_type("a.forkfile")[0]
+                                != "application/x-from-file"
+                            ):
+                                os._exit(3)
+                            mimetypes.add_type(
+                                "application/x-child", ".childext"
+                            )
+                            if (
+                                mimetypes.guess_file_type("a.childext")[0]
+                                != "application/x-child"
+                            ):
+                                os._exit(4)
+                            os._exit(0)
+                        except BaseException:
+                            os._exit(1)
+                finally:
+                    release_parent.set()
+                    t.join()
+
+                support.wait_process(pid, exitcode=0)
 
 
 if __name__ == "__main__":

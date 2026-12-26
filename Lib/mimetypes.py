@@ -73,6 +73,22 @@ _db = None
 _lock = _RLock()
 
 
+def _after_fork_child():
+    global _in_init
+    _in_init = False
+    _lock._at_fork_reinit()
+
+
+try:
+    # Avoid importing os eagerly (see test_mimetypes.test_lazy_import).
+    from posix import register_at_fork as _register_at_fork
+except ImportError:
+    pass
+else:
+    _register_at_fork(after_in_child=_after_fork_child)
+    del _register_at_fork
+
+
 class MimeTypes:
     """MIME-types datastore.
 
