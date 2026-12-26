@@ -1607,6 +1607,31 @@ ghi\0jkl
         self.assertEqual(dialect.delimiter, ' ')
         self.assertIs(dialect.doublequote, False)
 
+    def test_sniff_space_adjacent_to_quotes(self):
+        # gh-88843: Stray quotes on separate lines look like a quoted
+        # field surrounded by spaces.
+        sample = "a|b\nc| 'd\ne|' f"
+        sniffer = csv.Sniffer()
+        dialect = sniffer.sniff(sample)
+        self.assertEqual(dialect.delimiter, '|')
+        self.assertEqual(list(csv.reader(StringIO(sample), dialect)),
+                         [['a', 'b'], ['c', " 'd"], ['e', "' f"]])
+        self.assertEqual(sniffer.sniff(sample, delimiters=' ').delimiter, ' ')
+
+    def test_sniff_multiline_quoted_field(self):
+        # A space can still be the delimiter when a quoted field spans
+        # two lines, even if each line contains a pipe.
+        sniffer = csv.Sniffer()
+        sample = "a|b c d\ne| 'f\ng|' h"
+        dialect = sniffer.sniff(sample)
+        self.assertEqual(dialect.delimiter, ' ')
+        self.assertEqual(list(csv.reader(StringIO(sample), dialect)),
+                         [['a|b', 'c', 'd'], ['e|', 'f\ng|', 'h']])
+
+        # The spaces after the quoted field also count as evidence.
+        sample = "a|b\ne| 'f\ng|' h\nx|y i j"
+        self.assertEqual(sniffer.sniff(sample).delimiter, ' ')
+
     def test_sniff_quoted_single_column(self):
         # gh-98820: this sample used to take minutes.
         sniffer = csv.Sniffer()
