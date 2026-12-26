@@ -453,6 +453,22 @@ class AnnotationsFutureTestCase(unittest.TestCase):
         eq("f'{x}'")
         eq("f'{x!r}'")
         eq("f'{x!a}'")
+        # Quotes and backslashes in the replacement fields are not escaped
+        # (PEP 701).
+        eq(r'''f"{'\n'.join(x)}"''')
+        eq("""f'{x['"']}'""")
+        eq("""f'{f"{'s'}"}'""")
+        eq("""f'{x:{'"'}}'""")
+        eq(r"""f'it\'s "{x}"'""")
+        eq(r'''t"{'\n'.join(x)}"''')
+        # Doubled braces are not allowed in format specs.
+        eq(r"f'{x:\x7b>4}'")
+        eq(r"f'{x:\x7d}'")
+        eq(r"f'{x:\x7b{y}\x7d}'")
+        eq(r"f'{x:{y:\x7b}}'")
+        eq(r"t'{x:\x7b>4}'")
+        eq(r'''f"{x:\x00\r\n\\'}"''')
+        eq('''f"{x:'}"''')
         eq('[x for x in (a if b else c)]')
         eq('[x for x in a if (b if c else d)]')
         eq('f(x for x in a)')
@@ -479,6 +495,18 @@ class AnnotationsFutureTestCase(unittest.TestCase):
         self.assertAnnotationEqual("f'{x=!r}'", expected="f'x={x!r}'")
         self.assertAnnotationEqual("f'{x=!a}'", expected="f'x={x!a}'")
         self.assertAnnotationEqual("f'{x=!s:*^20}'", expected="f'x={x!s:*^20}'")
+
+    def test_fstring_non_str_constant(self):
+        tree = ast.parse("from __future__ import annotations\nx: f'a{y:b}'")
+        fstring = tree.body[1].annotation
+        literal = fstring.values[0]
+        format_spec = fstring.values[1].format_spec.values[0]
+        for node in literal, format_spec:
+            with self.subTest(node=node):
+                node.value = 42
+                with self.assertRaisesRegex(TypeError, "must be str, not int"):
+                    compile(tree, "<test>", "exec")
+                node.value = "a"
 
     def test_infinity_numbers(self):
         inf = "1e" + repr(sys.float_info.max_10_exp + 1)

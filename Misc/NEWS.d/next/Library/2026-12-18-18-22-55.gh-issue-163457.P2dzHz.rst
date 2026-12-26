@@ -1,0 +1,3 @@
+Fix :func:`ast.unparse` for f-strings and t-strings whose format specifiers
+contain null characters, carriage returns or lone surrogates. Previously, the
+output was not valid Python code.

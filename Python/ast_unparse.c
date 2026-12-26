@@ -2,6 +2,7 @@
 #include "pycore_ast.h"           // expr_ty
 #include "pycore_pystate.h"       // _PyInterpreterState_GET()
 #include "pycore_runtime.h"       // _Py_ID()
+#include "pycore_unicodeobject.h"  // _PyUnicode_EnsureUnicode()
 #include <stdbool.h>
 
 /* This limited unparser is used to convert annotations back to strings
@@ -12,19 +13,31 @@
 _Py_DECLARE_STR(dbl_open_br, "{{");
 _Py_DECLARE_STR(dbl_close_br, "}}");
 
+/* The body of an f-string or t-string is written twice (see
+   append_ftstring()).  The text of its replacement fields does not depend on
+   the quote, so it is saved in the first pass and reused in the second. */
+typedef struct {
+    Py_UCS4 quote;      /* 0 in the first pass */
+    PyObject *fields;   /* list of the text of the replacement fields */
+    Py_ssize_t next;    /* index of the next field in the second pass */
+} ftstring_state;
+
 /* Forward declarations for recursion via helper functions. */
 static PyObject *
 expr_as_unicode(expr_ty e, int level);
 static int
 append_ast_expr(PyUnicodeWriter *writer, expr_ty e, int level);
 static int
-append_templatestr(PyUnicodeWriter *writer, expr_ty e);
+append_ftstring(PyUnicodeWriter *writer, asdl_expr_seq *values, char prefix);
 static int
-append_joinedstr(PyUnicodeWriter *writer, expr_ty e, bool is_format_spec);
+append_ftstring_body(PyUnicodeWriter *writer, asdl_expr_seq *values,
+                     bool is_format_spec, ftstring_state *state);
 static int
-append_interpolation(PyUnicodeWriter *writer, expr_ty e);
+append_interpolation(PyUnicodeWriter *writer, expr_ty e,
+                     ftstring_state *state);
 static int
-append_formattedvalue(PyUnicodeWriter *writer, expr_ty e);
+append_formattedvalue(PyUnicodeWriter *writer, expr_ty e,
+                      ftstring_state *state);
 static int
 append_ast_slice(PyUnicodeWriter *writer, expr_ty e);
 
@@ -627,33 +640,79 @@ escape_braces(PyObject *orig)
     return result;
 }
 
+/* Append the literal text of an f-string or t-string.  If quote is not 0,
+   escape the text as repr() would in a string literal delimited by quote.
+   Braces are doubled, except in a format spec, where doubled braces are
+   not allowed and braces are written as escape sequences. */
 static int
-append_fstring_unicode(PyUnicodeWriter *writer, PyObject *unicode)
+append_fstring_unicode(PyUnicodeWriter *writer, PyObject *unicode,
+                       bool is_format_spec, Py_UCS4 quote)
 {
-    PyObject *escaped;
-    int result = -1;
-    escaped = escape_braces(unicode);
-    if (escaped) {
-        result = PyUnicodeWriter_WriteStr(writer, escaped);
-        Py_DECREF(escaped);
+    if (_PyUnicode_EnsureUnicode(unicode) < 0) {
+        return -1;
     }
+    if (!quote) {
+        return PyUnicodeWriter_WriteStr(writer, unicode);
+    }
+    PyObject *text = is_format_spec ? Py_NewRef(unicode)
+                                    : escape_braces(unicode);
+    if (text) {
+        Py_SETREF(text, PyObject_Repr(text));
+    }
+    if (!text) {
+        return -1;
+    }
+
+    /* Leave out the quotes added by repr(). */
+    Py_ssize_t end = PyUnicode_GET_LENGTH(text) - 1;
+    /* repr() uses double quotes if the text contains single quotes but no
+       double quotes.  Then the single quotes have to be escaped. */
+    bool escape_quotes = quote == '\'' && PyUnicode_READ_CHAR(text, 0) == '"';
+    int result = 0;
+    if (!escape_quotes && !is_format_spec) {
+        result = PyUnicodeWriter_WriteSubstring(writer, text, 1, end);
+    }
+    else {
+        for (Py_ssize_t i = 1; i < end && result == 0; i++) {
+            Py_UCS4 ch = PyUnicode_READ_CHAR(text, i);
+            if (is_format_spec && ch == '{') {
+                result = append_charp(writer, "\\x7b");
+            }
+            else if (is_format_spec && ch == '}') {
+                result = append_charp(writer, "\\x7d");
+            }
+            else if (escape_quotes && ch == '\'') {
+                result = append_charp(writer, "\\'");
+            }
+            else {
+                result = PyUnicodeWriter_WriteChar(writer, ch);
+            }
+        }
+    }
+    Py_DECREF(text);
     return result;
 }
 
 static int
-append_fstring_element(PyUnicodeWriter *writer, expr_ty e, bool is_format_spec)
+append_fstring_element(PyUnicodeWriter *writer, expr_ty e, bool is_format_spec,
+                       ftstring_state *state)
 {
     switch (e->kind) {
     case Constant_kind:
-        return append_fstring_unicode(writer, e->v.Constant.value);
+        return append_fstring_unicode(writer, e->v.Constant.value,
+                                      is_format_spec,
+                                      state ? state->quote : 0);
     case JoinedStr_kind:
-        return append_joinedstr(writer, e, is_format_spec);
+        if (is_format_spec) {
+            return append_ftstring_body(writer, e->v.JoinedStr.values, true, state);
+        }
+        return append_ftstring(writer, e->v.JoinedStr.values, 'f');
     case TemplateStr_kind:
-        return append_templatestr(writer, e);
+        return append_ftstring(writer, e->v.TemplateStr.values, 't');
     case FormattedValue_kind:
-        return append_formattedvalue(writer, e);
+        return append_formattedvalue(writer, e, state);
     case Interpolation_kind:
-        return append_interpolation(writer, e);
+        return append_interpolation(writer, e, state);
     default:
         PyErr_SetString(PyExc_SystemError,
                         "unknown expression kind inside f-string or t-string");
@@ -661,68 +720,60 @@ append_fstring_element(PyUnicodeWriter *writer, expr_ty e, bool is_format_spec)
     }
 }
 
-/* Build body separately to enable wrapping the entire stream of Strs,
-   Constants and FormattedValues in one opening and one closing quote. */
-static PyObject *
-build_ftstring_body(asdl_expr_seq *values, bool is_format_spec)
+static int
+append_ftstring_body(PyUnicodeWriter *writer, asdl_expr_seq *values,
+                     bool is_format_spec, ftstring_state *state)
 {
-    PyUnicodeWriter *body_writer = PyUnicodeWriter_Create(256);
-    if (body_writer == NULL) {
-        return NULL;
-    }
-
-    Py_ssize_t value_count = asdl_seq_LEN(values);
-    for (Py_ssize_t i = 0; i < value_count; ++i) {
-        if (-1 == append_fstring_element(body_writer,
-                                         (expr_ty)asdl_seq_GET(values, i),
-                                         is_format_spec
-                                         )) {
-            PyUnicodeWriter_Discard(body_writer);
-            return NULL;
+    for (Py_ssize_t i = 0; i < asdl_seq_LEN(values); i++) {
+        if (append_fstring_element(writer, asdl_seq_GET(values, i),
+                                   is_format_spec, state) < 0) {
+            return -1;
         }
     }
+    return 0;
+}
 
-    return PyUnicodeWriter_Finish(body_writer);
+/* Match str.__repr__ without escaping replacement fields. */
+static Py_UCS4
+ftstring_quote(asdl_expr_seq *values, ftstring_state *state)
+{
+    PyUnicodeWriter *writer = PyUnicodeWriter_Create(256);
+    if (!writer) {
+        return 0;
+    }
+    if (append_ftstring_body(writer, values, false, state) < 0) {
+        PyUnicodeWriter_Discard(writer);
+        return 0;
+    }
+    PyObject *body = PyUnicodeWriter_Finish(writer);
+    if (!body) {
+        return 0;
+    }
+    Py_ssize_t len = PyUnicode_GET_LENGTH(body);
+    bool use_double = PyUnicode_FindChar(body, '\'', 0, len, 1) >= 0 &&
+                      PyUnicode_FindChar(body, '"', 0, len, 1) < 0;
+    Py_DECREF(body);
+    return use_double ? '"' : '\'';
 }
 
 static int
-append_templatestr(PyUnicodeWriter *writer, expr_ty e)
+append_ftstring(PyUnicodeWriter *writer, asdl_expr_seq *values, char prefix)
 {
-    int result = -1;
-    PyObject *body = build_ftstring_body(e->v.TemplateStr.values, false);
-    if (!body) {
+    ftstring_state state = {0, PyList_New(0), 0};
+    if (!state.fields) {
         return -1;
     }
-
-    if (-1 != append_charp(writer, "t") &&
-        -1 != append_repr(writer, body))
+    int result = -1;
+    state.quote = ftstring_quote(values, &state);
+    if (state.quote &&
+        PyUnicodeWriter_WriteChar(writer, prefix) == 0 &&
+        PyUnicodeWriter_WriteChar(writer, state.quote) == 0 &&
+        append_ftstring_body(writer, values, false, &state) == 0)
     {
-        result = 0;
+        assert(state.next == PyList_GET_SIZE(state.fields));
+        result = PyUnicodeWriter_WriteChar(writer, state.quote);
     }
-    Py_DECREF(body);
-    return result;
-}
-
-static int
-append_joinedstr(PyUnicodeWriter *writer, expr_ty e, bool is_format_spec)
-{
-    int result = -1;
-    PyObject *body = build_ftstring_body(e->v.JoinedStr.values, is_format_spec);
-    if (!body) {
-        return -1;
-    }
-
-    if (!is_format_spec) {
-        if (-1 != append_charp(writer, "f") &&
-            -1 != append_repr(writer, body))
-        {
-            result = 0;
-        }
-    }
-    else {
-        result = PyUnicodeWriter_WriteStr(writer, body);
-    }
-    Py_DECREF(body);
+    Py_DECREF(state.fields);
     return result;
 }
 
@@ -745,13 +796,26 @@ append_interpolation_str(PyUnicodeWriter *writer, PyObject *str)
 }
 
 static int
-append_interpolation_value(PyUnicodeWriter *writer, expr_ty e)
+append_interpolation_value(PyUnicodeWriter *writer, expr_ty e,
+                           ftstring_state *state)
 {
-    /* Grammar allows PR_TUPLE, but use >PR_TEST for adding parenthesis
-       around a lambda with ':' */
-    PyObject *temp_fv_str = expr_as_unicode(e, PR_TEST + 1);
-    if (!temp_fv_str) {
-        return -1;
+    PyObject *temp_fv_str;
+    if (state && state->quote) {
+        assert(state->next < PyList_GET_SIZE(state->fields));
+        temp_fv_str = Py_NewRef(PyList_GET_ITEM(state->fields, state->next));
+        state->next++;
+    }
+    else {
+        /* Grammar allows PR_TUPLE, but use >PR_TEST for adding parenthesis
+           around a lambda with ':' */
+        temp_fv_str = expr_as_unicode(e, PR_TEST + 1);
+        if (!temp_fv_str) {
+            return -1;
+        }
+        if (state && PyList_Append(state->fields, temp_fv_str) < 0) {
+            Py_DECREF(temp_fv_str);
+            return -1;
+        }
     }
     int result = append_interpolation_str(writer, temp_fv_str);
     Py_DECREF(temp_fv_str);
@@ -786,11 +850,12 @@ append_interpolation_conversion(PyUnicodeWriter *writer, int conversion)
 }
 
 static int
-append_interpolation_format_spec(PyUnicodeWriter *writer, expr_ty e)
+append_interpolation_format_spec(PyUnicodeWriter *writer, expr_ty e,
+                                 ftstring_state *state)
 {
     if (e) {
         if (-1 == PyUnicodeWriter_WriteChar(writer, ':') ||
-            -1 == append_fstring_element(writer, e, true))
+            -1 == append_fstring_element(writer, e, true, state))
         {
             return -1;
         }
@@ -799,7 +864,8 @@ append_interpolation_format_spec(PyUnicodeWriter *writer, expr_ty e)
 }
 
 static int
-append_interpolation(PyUnicodeWriter *writer, expr_ty e)
+append_interpolation(PyUnicodeWriter *writer, expr_ty e,
+                     ftstring_state *state)
 {
     if (-1 == append_interpolation_str(writer, e->v.Interpolation.str)) {
         return -1;
@@ -809,7 +875,9 @@ append_interpolation(PyUnicodeWriter *writer, expr_ty e)
         return -1;
     }
 
-    if (-1 == append_interpolation_format_spec(writer, e->v.Interpolation.format_spec)) {
+    if (-1 == append_interpolation_format_spec(writer,
+                                               e->v.Interpolation.format_spec,
+                                               state)) {
         return -1;
     }
 
@@ -817,9 +885,11 @@ append_interpolation(PyUnicodeWriter *writer, expr_ty e)
 }
 
 static int
-append_formattedvalue(PyUnicodeWriter *writer, expr_ty e)
+append_formattedvalue(PyUnicodeWriter *writer, expr_ty e,
+                      ftstring_state *state)
 {
-    if (-1 == append_interpolation_value(writer, e->v.FormattedValue.value)) {
+    if (-1 == append_interpolation_value(writer, e->v.FormattedValue.value,
+                                         state)) {
         return -1;
     }
 
@@ -827,7 +897,9 @@ append_formattedvalue(PyUnicodeWriter *writer, expr_ty e)
         return -1;
     }
 
-    if (-1 == append_interpolation_format_spec(writer, e->v.FormattedValue.format_spec)) {
+    if (-1 == append_interpolation_format_spec(writer,
+                                               e->v.FormattedValue.format_spec,
+                                               state)) {
         return -1;
     }
 
@@ -999,13 +1071,13 @@ append_ast_expr(PyUnicodeWriter *writer, expr_ty e, int level)
         }
         return append_ast_constant(writer, e->v.Constant.value);
     case JoinedStr_kind:
-        return append_joinedstr(writer, e, false);
+        return append_ftstring(writer, e->v.JoinedStr.values, 'f');
     case TemplateStr_kind:
-        return append_templatestr(writer, e);
+        return append_ftstring(writer, e->v.TemplateStr.values, 't');
     case FormattedValue_kind:
-        return append_formattedvalue(writer, e);
+        return append_formattedvalue(writer, e, NULL);
     case Interpolation_kind:
-        return append_interpolation(writer, e);
+        return append_interpolation(writer, e, NULL);
     /* The following exprs can be assignment targets. */
     case Attribute_kind:
         return append_ast_attribute(writer, e);
