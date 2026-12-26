@@ -1,0 +1,1 @@
+Fix :meth:`multiprocessing.managers.BaseManager.connect`: proxies created after reconnecting to a restarted manager server no longer reuse the broken connection cached for the previous server.

@@ -4004,6 +4004,34 @@ class _TestRemoteManager(BaseTestCase):
         del queue
 
 
+    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
+    @support.skip_if_sanitizer('TSan: leaks threads', thread=True)
+    def test_reconnect(self):
+        # gh-73344: proxies created after a new connect() should not reuse
+        # the connection cached by proxies of a previous connection.
+        authkey = os.urandom(32)
+        manager = QueueManager(
+            address=(socket_helper.HOST, 0), authkey=authkey,
+            serializer=SERIALIZER, shutdown_timeout=SHUTDOWN_TIMEOUT)
+        manager.start()
+        self.addCleanup(manager.shutdown)
+
+        client1 = QueueManager2(
+            address=manager.address, authkey=authkey, serializer=SERIALIZER)
+        client1.connect()
+        queue1 = client1.get_queue()
+        queue1.put('hello')
+        # Simulate a broken connection, as after a server restart.
+        queue1._tls.connection.close()
+
+        client2 = QueueManager2(
+            address=manager.address, authkey=authkey, serializer=SERIALIZER)
+        client2.connect()
+        queue2 = client2.get_queue()
+        self.assertEqual(queue2.get(), 'hello')
+        del queue1, queue2
+
+
 @hashlib_helper.requires_hashdigest('sha256')
 class _TestManagerRestart(BaseTestCase):
 
