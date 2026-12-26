@@ -1810,7 +1810,7 @@ without the dedicated syntax, as documented below.
    However, if desired, reusable type variables can also be constructed manually, like so::
 
       T = TypeVar('T')  # Can be anything
-      S = TypeVar('S', bound=str)  # Can be any subtype of str
+      S = TypeVar('S', bound=str)  # Can be str or any subtype of str (including str itself)
       A = TypeVar('A', str, bytes)  # Must be exactly str or bytes
 
    Type variables exist primarily for the benefit of static type
@@ -2759,8 +2759,9 @@ types.
 
    This means that a ``Point2D`` ``TypedDict`` can have any of the keys
    omitted. A type checker is only expected to support a literal ``False`` or
-   ``True`` as the value of the ``total`` argument. ``True`` is the default,
-   and makes all items defined in the class body required.
+   ``True`` as the value of the ``total`` argument. ``True`` is the default
+   and makes items defined in the class body required unless marked with
+   :data:`NotRequired`.
 
    Individual keys of a ``total=False`` ``TypedDict`` can be marked as
    required using :data:`Required`::
@@ -2861,15 +2862,20 @@ types.
 
    .. attribute:: __total__
 
-      ``Point2D.__total__`` gives the value of the ``total`` argument.
-      Example:
+      This attribute gives the value of the ``total`` class argument.
 
       .. doctest::
 
-         >>> from typing import TypedDict
-         >>> class Point2D(TypedDict): pass
-         >>> Point2D.__total__
+         >>> from typing import NotRequired, TypedDict
+         >>> class LabeledPoint(TypedDict, total=True):
+         ...     x: int
+         ...     y: int
+         ...     label: NotRequired[str]
+         ...
+         >>> LabeledPoint.__total__
          True
+         >>> LabeledPoint.__optional_keys__
+         frozenset({'label'})
          >>> class Point2D(TypedDict, total=False): pass
          >>> Point2D.__total__
          False

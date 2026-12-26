@@ -25,6 +25,7 @@
 #include "pycore_pylifecycle.h"   // _PyErr_Print()
 #include "pycore_pymem.h"         // _PyObject_DebugMallocStats()
 #include "pycore_pystate.h"       // _PyThreadState_GET()
+#include "pycore_qsbr.h"          // _Py_qsbr_advance()
 #include "pycore_runtime.h"       // _Py_ID()
 #include "pycore_runtime_init.h"  // _PyRuntimeState_INIT
 #include "pycore_setobject.h"     // _PySet_NextEntry()
@@ -2157,6 +2158,20 @@ finalize_interp_clear(PyThreadState *tstate)
     /* finalize_interp_types may allocate Python objects so we may need to
        abandon mimalloc segments again */
     _PyThreadState_ClearMimallocHeaps(tstate);
+
+#ifdef Py_GIL_DISABLED
+    // gh-163836: The empty pages abandoned above are still waiting for their
+    // QSBR goal. No other interpreter can reclaim the segments of this one, so
+    // make the goals reachable and collect the abandoned pages now.
+    struct _qsbr_thread_state *qsbr = ((_PyThreadStateImpl *)tstate)->qsbr;
+    uint64_t goal = _Py_qsbr_advance(qsbr->shared);
+    _Py_qsbr_quiescent_state(qsbr);
+    int res = _Py_qsbr_poll(qsbr, goal);
+    (void)res;
+    // This is the only thread state left, so the goal must be reached.
+    assert(res);
+    _PyThreadState_ClearMimallocHeaps(tstate);
+#endif
 }
 
 
@@ -3512,7 +3527,8 @@ fatal_output_debug(const char *msg)
 
 
 static void
-fatal_error_dump_runtime(int fd, _PyRuntimeState *runtime)
+fatal_error_dump_runtime(int fd, _PyRuntimeState *runtime,
+                         PyInterpreterState *interp)
 {
     PUTS(fd, "Python runtime state: ");
     PyThreadState *finalizing = _PyRuntimeState_GetFinalizing(runtime);
@@ -3520,6 +3536,9 @@ fatal_error_dump_runtime(int fd, _PyRuntimeState *runtime)
         PUTS(fd, "finalizing (tstate=0x");
         _Py_DumpHexadecimal(fd, (uintptr_t)finalizing, sizeof(finalizing) * 2);
         PUTS(fd, ")");
+    }
+    else if (interp != NULL && interp->finalizing) {
+        PUTS(fd, "finalizing");
     }
     else if (_PyRuntimeState_GetInitialized(runtime)) {
         PUTS(fd, "initialized");
@@ -3726,9 +3745,6 @@ fatal_error(int fd, int header, const char *prefix, const char *msg,
         PUTS(fd, "\n");
     }
 
-    _PyRuntimeState *runtime = &_PyRuntime;
-    fatal_error_dump_runtime(fd, runtime);
-
     /* Check if the current thread has a Python thread state
        and holds the GIL.
 
@@ -3746,8 +3762,11 @@ fatal_error(int fd, int header, const char *prefix, const char *msg,
     else if (tss_tstate != NULL) {
         interp = tss_tstate->interp;
     }
-    int has_tstate_and_gil = (tss_tstate != NULL && tss_tstate == tstate);
 
+    _PyRuntimeState *runtime = &_PyRuntime;
+    fatal_error_dump_runtime(fd, runtime, interp);
+
+    int has_tstate_and_gil = (tss_tstate != NULL && tss_tstate == tstate);
     if (has_tstate_and_gil) {
         /* If an exception is set, print the exception with its traceback */
         if (!_Py_FatalError_PrintExc(tss_tstate)) {

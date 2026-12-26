@@ -140,12 +140,6 @@ System includes
    * ``<stdio.h>``
    * ``<stdlib.h>``
 
-.. note::
-
-   Since Python may define some pre-processor definitions which affect the standard
-   headers on some systems, you *must* include :file:`Python.h` before any standard
-   headers are included.
-
 
 Useful macros
 =============
@@ -1180,7 +1174,7 @@ On Unix, :c:macro:`!Py_DEBUG` can be enabled by adding :option:`--with-pydebug`
 to the :file:`./configure` command. This will also disable compiler optimization.
 
 On Windows, selecting a debug build (e.g., by passing the :option:`-d` option to
-:file:`PCbuild/build.bat`) automatically enables :c:macro:`!Py_DEBUG`.
+:file:`Platforms/Windows/build.bat`) automatically enables :c:macro:`!Py_DEBUG`.
 Additionally, the presence of the not-Python-specific :c:macro:`!_DEBUG` macro,
 when defined by the compiler, will also implicitly enable :c:macro:`!Py_DEBUG`.
 

@@ -24,7 +24,8 @@
     V(int32, int32_t)           \
     V(int64, int64_t)           \
     V(intptr, intptr_t)         \
-    V(ssize, Py_ssize_t)
+    V(ssize, Py_ssize_t)        \
+    V(size, size_t)
 
 // We define atomic load, store, exchange, and compare_exchange on these types
 #define FOR_ALL_TYPES(V)        \
@@ -49,6 +50,12 @@ test_atomic_add_##suffix(PyObject *self, PyObject *obj) { \
     assert(x == (dtype)-3); \
     assert(_Py_atomic_add_##suffix(&x, 2) == (dtype)-3); \
     assert(x == (dtype)-1); \
+    assert(_Py_atomic_add_##suffix##_relaxed(&x, 1) == (dtype)-1); \
+    assert(x == 0); \
+    assert(_Py_atomic_add_##suffix##_relaxed(&x, 3) == 0); \
+    assert(x == 3); \
+    assert(_Py_atomic_add_##suffix##_relaxed(&x, -4) == 3); \
+    assert(x == (dtype)-1); \
     Py_RETURN_NONE; \
 }
 FOR_ARITHMETIC_TYPES(IMPL_TEST_ADD)
@@ -66,6 +73,17 @@ test_atomic_compare_exchange_##suffix(PyObject *self, PyObject *obj) { \
     assert(x == z); \
     assert(y == 0); \
     assert(_Py_atomic_compare_exchange_##suffix(&x, &y, z) == 0); \
+    assert(x == z); \
+    assert(y == z); \
+    x = (dtype)0; \
+    y = (dtype)1; \
+    assert(_Py_atomic_compare_exchange_##suffix##_relaxed(&x, &y, z) == 0); \
+    assert(x == 0); \
+    assert(y == 0); \
+    assert(_Py_atomic_compare_exchange_##suffix##_relaxed(&x, &y, z) == 1); \
+    assert(x == z); \
+    assert(y == 0); \
+    assert(_Py_atomic_compare_exchange_##suffix##_relaxed(&x, &y, z) == 0); \
     assert(x == z); \
     assert(y == z); \
     Py_RETURN_NONE; \
@@ -156,6 +174,21 @@ test_atomic_load_store_int_release_acquire(PyObject *self, PyObject *obj) { \
     Py_RETURN_NONE;
 }
 
+static PyObject *
+test_atomic_load_store_size_release_acquire(PyObject *self, PyObject *obj) {
+    size_t x = 0;
+    size_t y = 1;
+    size_t z = 2;
+    assert(_Py_atomic_load_size_acquire(&x) == 0);
+    _Py_atomic_store_size_release(&x, y);
+    assert(x == y);
+    assert(_Py_atomic_load_size_acquire(&x) == y);
+    _Py_atomic_store_size_release(&x, z);
+    assert(x == z);
+    assert(_Py_atomic_load_size_acquire(&x) == z);
+    Py_RETURN_NONE;
+}
+
 // NOTE: all tests should start with "test_atomic_" to be included
 // in test_pyatomic.py
 
@@ -179,6 +212,7 @@ static PyMethodDef test_methods[] = {
     {"test_atomic_fences", test_atomic_fences, METH_NOARGS},
     {"test_atomic_release_acquire", test_atomic_release_acquire, METH_NOARGS},
     {"test_atomic_load_store_int_release_acquire", test_atomic_load_store_int_release_acquire, METH_NOARGS},
+    {"test_atomic_load_store_size_release_acquire", test_atomic_load_store_size_release_acquire, METH_NOARGS},
     {NULL, NULL} /* sentinel */
 };
 

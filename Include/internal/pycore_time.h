@@ -132,12 +132,6 @@ PyAPI_FUNC(int) _PyTime_ObjectToTimespec(
 // Export for '_socket' shared extension.
 PyAPI_FUNC(PyTime_t) _PyTime_FromSeconds(int seconds);
 
-// Create a timestamp from a number of seconds in double.
-extern int _PyTime_FromSecondsDouble(
-    double seconds,
-    _PyTime_round_t round,
-    PyTime_t *result);
-
 // Macro to create a timestamp from a number of seconds, no integer overflow.
 // Only use the macro for small values, prefer _PyTime_FromSeconds().
 #define _PYTIME_FROMSECONDS(seconds) \

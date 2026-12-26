@@ -2,7 +2,9 @@
    Roger E. Masse
 """
 
+import cmath
 import collections.abc
+import math
 import unittest
 from test import support
 from test.support import import_helper, script_helper
@@ -87,6 +89,26 @@ class MiscTest(unittest.TestCase):
         self.assertEqual(len(a * 3), 0)
         a += a
         self.assertEqual(len(a), 0)
+
+    def test_nan_round_trip(self):
+        # gh-164039: Reading a quiet NaN must preserve its sign and payload.
+        _testcapi = import_helper.import_module('_testcapi')
+        quiet_bit = 0 if _testcapi.nan_msb_is_signaling else 1 << 22
+        real = struct.pack('I', 0xff812345 | quiet_bit)
+        imag = struct.pack('I', 0x7f80007b | quiet_bit)
+        for typecode, data, isnan in (
+            ('f', real, math.isnan),
+            ('Zf', real + imag, cmath.isnan)
+        ):
+            a = array.array(typecode, data)
+            for obj in (a, memoryview(a)):
+                with self.subTest(typecode=typecode, container=type(obj)):
+                    nan = obj[0]
+                    self.assertTrue(isnan(nan), nan)
+                    self.assertEqual(struct.pack(typecode, nan), data)
+
+                    b = array.array(typecode, [nan])
+                    self.assertEqual(b.tobytes(), data)
 
     def test_fromlist_reentrant_index_mutation(self):
 

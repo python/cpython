@@ -96,7 +96,7 @@ _Py_c_prod(Py_complex z, Py_complex w)
     if (isnan(r.real) && isnan(r.imag)) {
         int recalc = 0;
 
-        if (isinf(a) || isinf(b)) {  /* z is infinite */
+        if (_Py_c_isinf(z)) {
             /* "Box" the infinity and change nans in the other factor to 0 */
             a = copysign(isinf(a) ? 1.0 : 0.0, a);
             b = copysign(isinf(b) ? 1.0 : 0.0, b);
@@ -108,7 +108,7 @@ _Py_c_prod(Py_complex z, Py_complex w)
             }
             recalc = 1;
         }
-        if (isinf(c) || isinf(d)) {  /* w is infinite */
+        if (_Py_c_isinf(w)) {
             /* "Box" the infinity and change nans in the other factor to 0 */
             c = copysign(isinf(c) ? 1.0 : 0.0, c);
             d = copysign(isinf(d) ? 1.0 : 0.0, d);
@@ -218,28 +218,22 @@ _Py_c_quot(Py_complex a, Py_complex b)
         /* At least one of b.real or b.imag is a NaN */
         r.real = r.imag = Py_NAN;
     }
-
     /* Recover infinities and zeros that computed as nan+nanj.  See e.g.
        the C11, Annex G.5.2, routine _Cdivd(). */
     if (isnan(r.real) && isnan(r.imag)) {
-        if ((isinf(a.real) || isinf(a.imag))
-            && isfinite(b.real) && isfinite(b.imag))
-        {
+        if (_Py_c_isinf(a) && _Py_c_isfinite(b)) {
             const double x = copysign(isinf(a.real) ? 1.0 : 0.0, a.real);
             const double y = copysign(isinf(a.imag) ? 1.0 : 0.0, a.imag);
             r.real = INFINITY * (x*b.real + y*b.imag);
             r.imag = INFINITY * (y*b.real - x*b.imag);
         }
-        else if ((isinf(abs_breal) || isinf(abs_bimag))
-                 && isfinite(a.real) && isfinite(a.imag))
-        {
+        else if (_Py_c_isinf(b) && _Py_c_isfinite(a)) {
             const double x = copysign(isinf(b.real) ? 1.0 : 0.0, b.real);
             const double y = copysign(isinf(b.imag) ? 1.0 : 0.0, b.imag);
             r.real = 0.0 * (a.real*x + a.imag*y);
             r.imag = 0.0 * (a.imag*x - a.real*y);
         }
     }
-
     return r;
 }
 
@@ -289,9 +283,7 @@ _Py_rc_quot(double a, Py_complex b)
         r.real = r.imag = Py_NAN;
     }
 
-    if (isnan(r.real) && isnan(r.imag) && isfinite(a)
-        && (isinf(abs_breal) || isinf(abs_bimag)))
-    {
+    if (isnan(r.real) && isnan(r.imag) && isfinite(a) && _Py_c_isinf(b)) {
         const double x = copysign(isinf(b.real) ? 1.0 : 0.0, b.real);
         const double y = copysign(isinf(b.imag) ? 1.0 : 0.0, b.imag);
         r.real = 0.0 * (a*x);
@@ -309,11 +301,11 @@ _Py_c_pow(Py_complex a, Py_complex b)
 {
     Py_complex r;
     double vabs,len,at,phase;
-    if (b.real == 0. && b.imag == 0.) {
+    if (_Py_c_iszero(b)) {
         r.real = 1.;
         r.imag = 0.;
     }
-    else if (a.real == 0. && a.imag == 0.) {
+    else if (_Py_c_iszero(a)) {
         if (b.imag != 0. || b.real < 0.)
             errno = EDOM;
         r.real = 0.;
@@ -334,9 +326,7 @@ _Py_c_pow(Py_complex a, Py_complex b)
         /* Don't rely on errno set by the math functions above, for
            example cos() and sin() set EDOM for an infinite phase. */
         errno = 0;
-        if (isfinite(a.real) && isfinite(a.imag)
-            && isfinite(b.real) && isfinite(b.imag))
-        {
+        if (_Py_c_isfinite(a) && _Py_c_isfinite(b)) {
             _Py_ADJUST_ERANGE2(r.real, r.imag);
         }
     }
@@ -383,7 +373,7 @@ _Py_c_abs(Py_complex z)
     double result;
     int saved_errno = errno;
 
-    if (!isfinite(z.real) || !isfinite(z.imag)) {
+    if (!_Py_c_isfinite(z)) {
         /* C99 rules: if either the real or the imaginary part is an
            infinity, return infinity, even if the other part is a
            NaN. */
@@ -772,7 +762,7 @@ complex_pow(PyObject *v, PyObject *w, PyObject *z)
         && fabs(b.real) <= INT_EXP_CUTOFF)
     {
         p = c_powi(a, (long)b.real);
-        if (isfinite(a.real) && isfinite(a.imag)) {
+        if (_Py_c_isfinite(a)) {
             _Py_ADJUST_ERANGE2(p.real, p.imag);
         }
     }
@@ -833,7 +823,7 @@ static int
 complex_bool(PyObject *op)
 {
     PyComplexObject *v = _PyComplexObject_CAST(op);
-    return v->cval.real != 0.0 || v->cval.imag != 0.0;
+    return !_Py_c_iszero(v->cval);
 }
 
 static PyObject *
@@ -1124,27 +1114,19 @@ complex_subtype_from_string(PyTypeObject *type, PyObject *v)
 /* The constructor should only accept a string as a positional argument,
  * not as by the 'real' keyword.  But Argument Clinic does not allow
  * to distinguish between argument passed positionally and by keyword.
- * So the constructor must be split into two parts: actual_complex_new()
- * handles the case of no arguments and one positional argument, and calls
- * complex_new(), implemented with Argument Clinic, to handle the remaining
- * cases: 'real' and 'imag' arguments.  This separation is well suited
- * for different constructor roles: converting a string or number to a complex
+ * So complex_new() declares 'real' and 'imag' twice: as positional-only and
+ * as keyword-only parameters.  complex_new_impl() calls complex_from_arg()
+ * for one positional argument and handles the remaining cases itself:
+ * 'real' and 'imag' arguments.  This separation is well suited for
+ * different constructor roles: converting a string or number to a complex
  * number and constructing a complex number from real and imaginary parts.
  */
 static PyObject *
-actual_complex_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
+complex_from_arg(PyTypeObject *type, PyObject *arg)
 {
     PyObject *res = NULL;
     PyNumberMethods *nbr;
 
-    if (PyTuple_GET_SIZE(args) > 1 || (kwargs != NULL && PyDict_GET_SIZE(kwargs))) {
-        return complex_new(type, args, kwargs);
-    }
-    if (!PyTuple_GET_SIZE(args)) {
-        return complex_subtype_from_doubles(type, 0, 0);
-    }
-
-    PyObject *arg = PyTuple_GET_ITEM(args, 0);
     /* Special-case for a single argument when type(arg) is complex. */
     if (PyComplex_CheckExact(arg) && type == &PyComplex_Type) {
         /* Note that we can't know whether it's safe to return
@@ -1193,10 +1175,16 @@ actual_complex_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
 }
 
 /*[clinic input]
+@vectorcall
 @classmethod
+@text_signature "(real=0, imag=0)"
 complex.__new__ as complex_new
-    real as r: object(c_default="NULL") = 0
-    imag as i: object(c_default="NULL") = 0
+    real_pos: object = NULL
+    imag_pos: object = NULL
+    /
+    *
+    real as r: object = NULL
+    imag as i: object = NULL
 
 Create a complex number from a string or numbers.
 
@@ -1207,8 +1195,9 @@ with the specified real and imaginary components.
 [clinic start generated code]*/
 
 static PyObject *
-complex_new_impl(PyTypeObject *type, PyObject *r, PyObject *i)
-/*[clinic end generated code: output=b6c7dd577b537dc1 input=ff4268dc540958a4]*/
+complex_new_impl(PyTypeObject *type, PyObject *real_pos, PyObject *imag_pos,
+                 PyObject *r, PyObject *i)
+/*[clinic end generated code: output=fdc6ecf8914112b7 input=09930f0cd44fd3a8]*/
 {
     PyObject *tmp;
     PyNumberMethods *nbr, *nbi = NULL;
@@ -1217,7 +1206,31 @@ complex_new_impl(PyTypeObject *type, PyObject *r, PyObject *i)
     int cr_is_complex = 0;
     int ci_is_complex = 0;
 
+    /* See the comment before complex_from_arg(). */
+    int nargs = (real_pos != NULL) + (imag_pos != NULL) + (r != NULL) + (i != NULL);
+    if (nargs > 2) {
+        PyErr_Format(PyExc_TypeError,
+                     "complex() takes at most 2 arguments (%d given)", nargs);
+        return NULL;
+    }
+    if (real_pos != NULL) {
+        if (r != NULL) {
+            PyErr_SetString(PyExc_TypeError, "argument for complex() given "
+                            "by name ('real') and position (1)");
+            return NULL;
+        }
+        if (imag_pos == NULL && i == NULL) {
+            return complex_from_arg(type, real_pos);
+        }
+        r = real_pos;
+    }
+    if (imag_pos != NULL) {
+        i = imag_pos;
+    }
     if (r == NULL) {
+        if (i == NULL) {
+            return complex_subtype_from_doubles(type, 0, 0);
+        }
         r = _PyLong_GetZero();
     }
     PyObject *orig_r = r;
@@ -1457,7 +1470,8 @@ PyTypeObject PyComplex_Type = {
     0,                                          /* tp_dictoffset */
     0,                                          /* tp_init */
     PyType_GenericAlloc,                        /* tp_alloc */
-    actual_complex_new,                         /* tp_new */
+    complex_new,                                /* tp_new */
     PyObject_Free,                              /* tp_free */
+    .tp_vectorcall = complex_vectorcall,
     .tp_version_tag = _Py_TYPE_VERSION_COMPLEX,
 };

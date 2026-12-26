@@ -1,0 +1,3 @@
+Fix :func:`ast.unparse` raising :exc:`AssertionError` for a template string
+whose literal contains both triple-quote sequences and whose interpolation
+contains a newline.
