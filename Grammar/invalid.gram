@@ -395,6 +395,8 @@ invalid_fstring_replacement_field:
     | '{' annotated_rhs '=' !('!' | ':' | '}') {
         PyErr_Occurred() ? NULL : RAISE_SYNTAX_ERROR_ON_NEXT_TOKEN("f-string: expecting '!', or ':', or '}'") }
     | '{' annotated_rhs '='? invalid_fstring_conversion_character
+    | '{' annotated_rhs a='!' NAME b='=' {
+        PyErr_Occurred() ? NULL : RAISE_SYNTAX_ERROR_KNOWN_RANGE(a, b, "f-string: '=' must come before the '!' conversion") }
     | '{' annotated_rhs '='? ['!' NAME] !(':' | '}') {
         PyErr_Occurred() ? NULL : RAISE_SYNTAX_ERROR_ON_NEXT_TOKEN("f-string: expecting ':' or '}'") }
     | '{' annotated_rhs '='? ['!' NAME] ':' fstring_format_spec* !'}' {
@@ -417,6 +419,8 @@ invalid_tstring_replacement_field:
     | '{' annotated_rhs '=' !('!' | ':' | '}') {
         PyErr_Occurred() ? NULL : RAISE_SYNTAX_ERROR_ON_NEXT_TOKEN("t-string: expecting '!', or ':', or '}'") }
     | '{' annotated_rhs '='? invalid_tstring_conversion_character
+    | '{' annotated_rhs a='!' NAME b='=' {
+        PyErr_Occurred() ? NULL : RAISE_SYNTAX_ERROR_KNOWN_RANGE(a, b, "t-string: '=' must come before the '!' conversion") }
     | '{' annotated_rhs '='? ['!' NAME] !(':' | '}') {
         PyErr_Occurred() ? NULL : RAISE_SYNTAX_ERROR_ON_NEXT_TOKEN("t-string: expecting ':' or '}'") }
     | '{' annotated_rhs '='? ['!' NAME] ':' fstring_format_spec* !'}' {
