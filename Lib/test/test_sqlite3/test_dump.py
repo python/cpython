@@ -230,7 +230,7 @@ class DumpTests(MemoryDatabaseMixin, unittest.TestCase):
         values = [
             "left\0right",
             "\0",
-            "it's\0(NUL0)\0(NUL1)",
+            "it's\0(0)\0(1)",
             "a\0" * 2000,
             "plain",
             b"blob\0",
@@ -243,8 +243,8 @@ class DumpTests(MemoryDatabaseMixin, unittest.TestCase):
         dump = list(self.cx.iterdump())
         self.assertIn(
             """INSERT INTO "t" VALUES("""
-            """replace('left(NUL0)right','(NUL0)',char(0)),"""
-            """replace('left(NUL0)right','(NUL0)',char(0)));""",
+            """replace('left(0)right','(0)',char(0)),"""
+            """replace('left(0)right','(0)',char(0)));""",
             dump)
         self.assertIn("""INSERT INTO "t" VALUES('plain','plain');""", dump)
         with memory_database() as cx2:

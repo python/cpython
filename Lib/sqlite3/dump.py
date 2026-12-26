@@ -23,7 +23,7 @@ def _quote_null_characters(value):
     # SQL source can't contain null characters, so write a placeholder instead,
     # and let replace() turn it back when the dump is restored.
     n = 0
-    while (placeholder := f"(NUL{n})") in value:
+    while (placeholder := f"({n})") in value:
         n += 1
     value = _quote_value(value.replace("\0", placeholder))
     return f"replace({value},'{placeholder}',char(0))"
