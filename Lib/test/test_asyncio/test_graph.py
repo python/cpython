@@ -792,20 +792,34 @@ class CallStackTestBase:
         # gh-156860: repeating a branch only repeats its direct waiters.
         fut = asyncio.Future()
         layer = [fut]
-        for _ in range(4):
-            layer = [asyncio.create_task(asyncio.wait(layer)) for _ in range(2)]
+        expected = {}
+        for count in (1, 2, 4, 4):
+            layer = [
+                asyncio.create_task(asyncio.wait(layer), name='worker')
+                for _ in range(2)
+            ]
+            for task in layer:
+                expected[task] = count
         await asyncio.sleep(0)
         captured = asyncio.format_call_graph(fut)
 
         fut.set_result(None)
         await asyncio.gather(*layer)
 
-        self.assertEqual(captured.count('* Task'), 2 + 4 + 8 + 8)
+        for task, count in expected.items():
+            self.assertEqual(captured.count(f'id={id(task):#x})'), count)
+        total = sum(expected.values())
+        self.assertEqual(captured.count('* Task'), total)
+        self.assertEqual(captured.count('+ Call stack:'), total)
 
     async def test_call_graph_diamond(self):
         # gh-156860: both paths to each shared task must show its waiter.
         async def root():
             await asyncio.sleep(0)
+            left, right = asyncio.capture_call_graph(limit=0).awaited_by
+            self.assertCountEqual(
+                map(id, left.awaited_by), map(id, right.awaited_by)
+            )
             return asyncio.format_call_graph()
 
         task = asyncio.create_task(root())
@@ -816,6 +830,19 @@ class CallStackTestBase:
 
         waiter = asyncio.current_task()
         self.assertEqual(task.result().count(f'id={id(waiter):#x})'), 4)
+
+    async def test_call_graph_shared_future(self):
+        root, a, b, shared, end = [asyncio.Future() for _ in range(5)]
+        for child, waiter in (
+            (root, a), (root, b), (a, shared), (b, shared), (shared, end),
+        ):
+            asyncio.future_add_to_awaited_by(child, waiter)
+            self.addCleanup(
+                asyncio.future_discard_from_awaited_by, child, waiter
+            )
+
+        output = asyncio.format_call_graph(root)
+        self.assertEqual(output.count(f'Future(id={id(end):#x})'), 2)
 
     async def test_capture_call_graph_cycle(self):
         task = asyncio.current_task()
@@ -833,6 +860,9 @@ class CallStackTestBase:
                 back_edge, = parent.awaited_by
                 self.assertIs(back_edge.future, root)
                 self.assertEqual(back_edge.awaited_by, ())
+
+                output = asyncio.format_call_graph(root, limit=0)
+                self.assertEqual(output.count(f'id={id(root):#x})'), 2)
 
     async def test_call_graph_depth_beyond_task(self):
         # gh-161124
