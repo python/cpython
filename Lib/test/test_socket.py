@@ -5536,39 +5536,38 @@ class PurePythonSocketPairTest(SocketPairTest):
         # it here and live with extra overhead one this _one_ failure test.
         pass
 
+
+class FallbackSocketPairProxyTest(unittest.TestCase):
+
     @contextlib.contextmanager
     def _proxy_socketpair(self, relay_fn):
-        orig_connect = socket.socket.connect
+        socket_connect = socket.socket.connect
         stop = threading.Event()
-        target_addr = None
-        proxy_thread = None
+        proxy_thread, server_addr = None, None
 
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as proxy_listener:
-            proxy_listener.bind(('127.0.0.1', 0))
-            proxy_listener.listen(1)
-            proxy_addr = proxy_listener.getsockname()
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as proxy:
+            proxy.bind(('127.0.0.1', 0))
+            proxy.listen(1)
+            proxy_addr = proxy.getsockname()
 
             def proxy_worker():
-                client_side, _ = proxy_listener.accept()
-                with (
-                    client_side,
-                    socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server_side,
-                ):
-                    orig_connect(server_side, target_addr)
-                    relay_fn(client_side, server_side, stop)
+                cs, _ = proxy.accept()
+                with cs, socket.socket(socket.AF_INET, socket.SOCK_STREAM) as ss:
+                    socket_connect(ss, server_addr)
+                    relay_fn(cs, ss, stop)
 
-            def intercept_connect(sock, address):
-                nonlocal target_addr, proxy_thread
-                if target_addr is None:
-                    target_addr = address
+            def proxy_connect(sock, address):
+                nonlocal server_addr, proxy_thread
+                if server_addr is None:
+                    server_addr = address
                     proxy_thread = threading.Thread(target=proxy_worker)
                     proxy_thread.start()
-                    return orig_connect(sock, proxy_addr)
-                return orig_connect(sock, address)
+                    return socket_connect(sock, proxy_addr)
+                return socket_connect(sock, address)
 
             try:
-                with mock.patch.object(socket.socket, "connect", intercept_connect):
-                    s1, s2 = socket.socketpair(socket.AF_INET)
+                with mock.patch.object(socket.socket, "connect", proxy_connect):
+                    s1, s2 = socket._fallback_socketpair(socket.AF_INET)
                 with s1, s2:
                     yield s1, s2
             finally:
@@ -5599,44 +5598,44 @@ class PurePythonSocketPairTest(SocketPairTest):
             s2.sendall(MSG)
             self.assertEqual(s1.recv(len(MSG)), MSG)
 
-    def _test_proxied_socketpair_handshake_succeeds(self):
-        pass
-
     def test_proxied_socketpair_handshake_wrong_token(self):
-        def corrupt_relay(client_side, server_side, stop):
-            token = client_side.recv(20)
+        received = bytearray()
+
+        def corrupt_relay(cs, ss, stop):
+            token = cs.recv(20)
+            received.extend(token)
             if token:
-                server_side.sendall(bytes([token[0] ^ 0xFF]) + token[1:])
+                ss.sendall(bytes([token[0] ^ 0xFF]) + token[1:])
 
         with self.assertRaises(ConnectionError):
             with self._proxy_socketpair(corrupt_relay):
                 pass
-
-    def _test_proxied_socketpair_handshake_wrong_token(self):
-        pass
+        self.assertEqual(len(received), 20)
 
     def test_proxied_socketpair_handshake_truncated_eof(self):
-        def truncate_relay(client_side, server_side, stop):
-            token = client_side.recv(20)
-            server_side.sendall(token[:10])
+        received = bytearray()
+
+        def truncate_relay(cs, ss, stop):
+            token = cs.recv(20)
+            received.extend(token)
+            ss.sendall(token[:10])
 
         with self.assertRaises(ConnectionError):
             with self._proxy_socketpair(truncate_relay):
                 pass
-
-    def _test_proxied_socketpair_handshake_truncated_eof(self):
-        pass
+        self.assertEqual(len(received), 20)
 
     def test_proxied_socketpair_handshake_silent_peer(self):
-        def silent_relay(client_side, server_side, stop):
+        received = bytearray()
+
+        def silent_relay(cs, ss, stop):
+            received.extend(cs.recv(20))
             stop.wait(timeout=5.0)
 
         with self.assertRaises(ConnectionError):
             with self._proxy_socketpair(silent_relay):
                 pass
-
-    def _test_proxied_socketpair_handshake_silent_peer(self):
-        pass
+        self.assertEqual(len(received), 20)
 
 
 class NonBlockingTCPTests(ThreadedTCPSocketTest):

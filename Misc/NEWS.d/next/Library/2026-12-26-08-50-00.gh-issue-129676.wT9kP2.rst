@@ -1,4 +1,4 @@
-When :func:`socket.socketpair` uses its loopback fallback and peer
-addresses do not match (for example under local proxy or antivirus
-interception on Windows), fall back to a bidirectional random token
-handshake before raising :exc:`ConnectionError`.
+Fix :func:`socket.socketpair` raising :exc:`ConnectionError` on platforms
+using the loopback fallback when local proxy or antivirus software
+intercepts loopback connections, by falling back to a bidirectional
+random token handshake.

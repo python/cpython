@@ -622,21 +622,20 @@ if hasattr(_socket.socket, "share"):
         return socket(0, 0, 0, info)
     __all__.append("fromshare")
 
-# Origin: https://gist.github.com/4325783, by Geert Jansen.  Public domain.
-# This is used if _socket doesn't natively provide socketpair. It's
-# always defined so that it can be patched in for testing purposes.
 def _try_fallback_socketpair_bidirectional_handshake(csock, ssock):
     # Local proxy or antivirus software on Windows can intercept
     # loopback connections so socket/peer addresses differ even
     # when csock and ssock still communicate end-to-end. Fall back
     # to a bidirectional random token handshake (gh-129676).
     def check_token(sock, token):
-        buf = bytearray()
-        while len(buf) < len(token):
-            chunk = sock.recv(len(token) - len(buf))
-            if not chunk:
-                return False
-            buf.extend(chunk)
+        buf = bytearray(len(token))
+        total = 0
+        with memoryview(buf) as view:
+            while total < len(token):
+                n = sock.recv_into(view[total:])
+                if not n:
+                    return False
+                total += n
         return token == buf
 
     def check_socket(send_sock, recv_sock):
@@ -655,6 +654,9 @@ def _try_fallback_socketpair_bidirectional_handshake(csock, ssock):
         return False
 
 
+# Origin: https://gist.github.com/4325783, by Geert Jansen.  Public domain.
+# This is used if _socket doesn't natively provide socketpair. It's
+# always defined so that it can be patched in for testing purposes.
 def _fallback_socketpair(family=AF_INET, type=SOCK_STREAM, proto=0):
     if family == AF_INET:
         host = _LOCALHOST
