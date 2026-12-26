@@ -1,0 +1,3 @@
+Prevent :exc:`OverflowError` on far-from-data inputs in the ``logistic`` and
+``sigmoid`` kernels of :func:`statistics.kde`, and avoid left-tail cancellation
+in the ``logistic`` cumulative distribution function.
