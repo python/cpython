@@ -1666,6 +1666,54 @@ class CopyTests(unittest.TestCase):
         with self.assertRaisesRegex(TypeError, errmsg):
             node.__replace__(**{object(): "y"})
 
+    def test_reduce_error_no_leak(self):
+        fail_fields = False
+
+        class Meta(type):
+            @property
+            def _fields(cls):
+                if fail_fields:
+                    raise RuntimeError("boom")
+                return ()
+
+        class BadMetaNode(ast.AST, metaclass=Meta):
+            pass
+
+        node = BadMetaNode()
+        node.x = 1
+        fail_fields = True
+        with self.assertRaisesRegex(RuntimeError, "boom"):
+            node.__reduce__()
+
+        class BadSeq:
+            def __len__(self):
+                raise RuntimeError("len")
+
+            def __getitem__(self, idx):
+                raise RuntimeError("getitem")
+
+        class FailingGetItemSeq:
+            def __len__(self):
+                return 1
+
+            def __getitem__(self, idx):
+                raise RuntimeError("getitem")
+
+        for bad_fields, exc, msg in [
+            (BadSeq(), RuntimeError, "len"),
+            (FailingGetItemSeq(), RuntimeError, "getitem"),
+            (([],), TypeError, "unhashable type"),
+        ]:
+            with self.subTest(bad_fields=bad_fields):
+                class CustomNode(ast.AST):
+                    pass
+
+                cnode = CustomNode()
+                cnode.x = 1
+                CustomNode._fields = bad_fields
+                with self.assertRaisesRegex(exc, msg):
+                    cnode.__reduce__()
+
 
 class ASTHelpers_Test(unittest.TestCase):
     maxDiff = None
