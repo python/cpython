@@ -151,7 +151,7 @@ class TestFrameRaces(unittest.TestCase):
 
 class TestFrameOwnership(unittest.TestCase):
     @support.requires_subprocess()
-    def test_returned_frame_keeps_deferred_locals_alive(self):
+    def test_clearing_frame_keeps_deferred_locals_alive(self):
         script = textwrap.dedent(f"""
             import faulthandler
             import gc
@@ -163,28 +163,10 @@ class TestFrameOwnership(unittest.TestCase):
             faulthandler.dump_traceback_later({support.SHORT_TIMEOUT}, exit=True)
 
             frame = None
-            frame_ready = threading.Event()
-            go = threading.Event()
+            frame_ready = None
+            go = None
 
-            def target():
-                pass
-
-            ref = weakref.ref(target)
-
-            class CollectWhileFrameIsLocked:
-                def __del__(self):
-                    go.set()
-                    deadline = time.monotonic() + 0.2
-                    while time.monotonic() < deadline:
-                        pass
-                    gc.collect()
-
-            def helper():
-                frame_ready.wait()
-                frame.f_trace = CollectWhileFrameIsLocked()
-                frame.f_trace = None
-
-            def victim():
+            def victim_function():
                 global target, frame
                 local = target
                 del target
@@ -192,16 +174,89 @@ class TestFrameOwnership(unittest.TestCase):
                 frame_ready.set()
                 go.wait()
 
-            thread = threading.Thread(target=helper)
-            thread.start()
-            victim()
-            thread.join()
+            def victim_generator():
+                global target, frame
+                local = target
+                del target
+                frame = sys._getframe()
+                frame_ready.set()
+                go.wait()
+                return
+                yield
 
-            assert ref() is not None, "local was collected while frame was alive"
-            assert frame.f_locals["local"] is ref()
-            del frame
-            gc.collect()
-            assert ref() is None, "frame leaked its local"
+            async def victim_coroutine():
+                global target, frame
+                local = target
+                del target
+                frame = sys._getframe()
+                frame_ready.set()
+                go.wait()
+                return
+
+            def victim_close():
+                global target, frame
+                local = target
+                del target
+                frame = sys._getframe()
+                frame_ready.set()
+                yield
+
+            def run_function(victim):
+                victim()
+
+            def run_generator(victim):
+                list(victim())
+
+            def run_coroutine(victim):
+                coro = victim()
+                try:
+                    coro.send(None)
+                except StopIteration:
+                    pass
+
+            def run_close(victim):
+                gen = victim()
+                next(gen)
+                go.wait()
+                gen.close()
+
+            for name, victim, invoke in [
+                ("function", victim_function, run_function),
+                ("generator", victim_generator, run_generator),
+                ("coroutine", victim_coroutine, run_coroutine),
+                ("close", victim_close, run_close),
+            ]:
+                def target():
+                    pass
+                ref = weakref.ref(target)
+                frame = None
+                frame_ready = threading.Event()
+                go = threading.Event()
+
+                class CollectWhileFrameIsLocked:
+                    def __del__(self):
+                        go.set()
+                        deadline = time.monotonic() + 0.2
+                        while time.monotonic() < deadline:
+                            pass
+                        gc.collect()
+
+                def helper():
+                    frame_ready.wait()
+                    frame.f_trace = CollectWhileFrameIsLocked()
+                    frame.f_trace = None
+
+                thread = threading.Thread(target=helper)
+                thread.start()
+                invoke(victim)
+                thread.join()
+
+                assert ref() is not None, name + ": local was collected while frame was alive"
+                assert frame.f_locals["local"] is ref()
+                del frame
+                gc.collect()
+                assert ref() is None, name + ": frame leaked its local"
+
             faulthandler.cancel_dump_traceback_later()
         """)
         script_helper.assert_python_ok("-c", script)

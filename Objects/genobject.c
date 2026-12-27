@@ -168,11 +168,14 @@ gen_clear_frame(PyGenObject *gen)
 {
     assert(FT_ATOMIC_LOAD_INT8_RELAXED(gen->gi_frame_state) == FRAME_CLEARED);
     _PyInterpreterFrame *frame = &gen->gi_iframe;
-    _PyThreadState_UpdateLastProfiledFrame(_PyThreadState_GET(), frame, frame->previous);
+    PyThreadState *tstate = _PyThreadState_GET();
+    _PyThreadState_BeginFrameClear(tstate);
+    _PyThreadState_UpdateLastProfiledFrame(tstate, frame, frame->previous);
     frame->previous = NULL;
     Py_BEGIN_CRITICAL_SECTION(gen);
     _PyFrame_ClearExceptCode(frame);
     Py_END_CRITICAL_SECTION();
+    _PyThreadState_EndFrameClear(tstate);
     _PyErr_ClearExcState(&gen->gi_exc_state);
 }
 
