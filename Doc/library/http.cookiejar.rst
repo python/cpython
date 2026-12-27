@@ -265,8 +265,9 @@ contained :class:`Cookie` objects.
    This base class raises :exc:`NotImplementedError`.  Subclasses may leave this
    method unimplemented.
 
-   *filename* is the name of file in which to save cookies.  If *filename* is not
-   specified, :attr:`self.filename <FileCookieJar.filename>` is used (whose
+   *filename* is a string or :term:`path-like object` naming the file in which to
+   save cookies.  If *filename* is not specified,
+   :attr:`self.filename <FileCookieJar.filename>` is used (whose
    default is the value passed to the constructor, if any); if
    :attr:`self.filename <FileCookieJar.filename>` is ``None``,
    :exc:`ValueError` is raised.
@@ -298,6 +299,8 @@ contained :class:`Cookie` objects.
 .. method:: FileCookieJar.revert(filename=None, ignore_discard=False, ignore_expires=False)
 
    Clear all cookies and reload cookies from a saved file.
+
+   Arguments are as for :meth:`save`.
 
    :meth:`revert` can raise the same exceptions as :meth:`load`. If there is a
    failure, the object's state will not be altered.
