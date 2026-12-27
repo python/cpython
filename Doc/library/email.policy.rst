@@ -494,9 +494,14 @@ added matters.  To illustrate::
       and stripping any trailing carriage return or linefeed characters.
 
       If :attr:`~Policy.raise_on_defect` is ``True``, the header is also parsed
-      by the ``header_factory`` and any defects in it are raised.  Otherwise the
-      header is not parsed, and its defects are not detected, until it is
-      accessed.
+      by the ``header_factory``, and the header object and each of its defects
+      are passed to :meth:`~Policy.handle_defect`, which raises the defect.
+      Otherwise the header is not parsed, and its defects are not detected,
+      until it is accessed.
+
+      .. versionchanged:: next
+         Header defects are now raised when a message is parsed if
+         :attr:`~Policy.raise_on_defect` is ``True``.
 
 
    .. method:: header_store_parse(name, value)

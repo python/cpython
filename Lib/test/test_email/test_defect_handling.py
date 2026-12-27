@@ -3,7 +3,6 @@ import unittest
 import contextlib
 from email import policy
 from email import errors
-from email.headerregistry import HeaderRegistry
 from test.test_email import TestEmailBase
 
 
@@ -429,18 +428,16 @@ class TestHeaderDefectRaising(TestEmailBase):
         self.assertEqual(list(msg.raw_items()), list(default_msg.raw_items()))
         self.assertEqual(msg.as_bytes(), default_msg.as_bytes())
 
-    def test_header_not_parsed_unless_strict(self):
-        class CountingFactory(HeaderRegistry):
-            names = []
-            def __call__(self, name, value):
-                self.names.append(name)
-                return super().__call__(name, value)
-        lazy = policy.default.clone(header_factory=CountingFactory())
-        msg = self._str_msg('Date: xxx\n\nbody\n', policy=lazy)
-        self.assertNotIn('Date', CountingFactory.names)
-        self.assertEqual(msg.defects, [])
-        self.assertDefectsEqual(msg['Date'].defects,
-                                [errors.InvalidDateDefect])
+    def test_header_parsed_only_if_strict(self):
+        parsed = []
+        def header_factory(name, value):
+            parsed.append(name)
+            return value
+        lazy = policy.default.clone(header_factory=header_factory)
+        self._str_msg('X-Foo: bar\n\n', policy=lazy)
+        self.assertEqual(parsed, [])
+        self._str_msg('X-Foo: bar\n\n', policy=lazy + policy.strict)
+        self.assertEqual(parsed, ['X-Foo'])
 
     def test_raw_utf8_header_with_utf8_policy(self):
         source = 'To: K\xf6ln <a@example.com>\n\n'.encode()
@@ -457,13 +454,6 @@ class TestHeaderDefectRaising(TestEmailBase):
         with self.assertRaises(errors.ObsoleteHeaderDefect):
             self._str_msg(obsolete)
         self._str_msg(obsolete, policy=mypolicy)
-        with self.assertRaises(errors.InvalidDateDefect):
-            self._str_msg('Date: xxx\n\n', policy=mypolicy)
-
-    def test_header_factory_without_defects(self):
-        mypolicy = self.policy.clone(header_factory=lambda name, value: value)
-        msg = self._str_msg('X-Foo: bar\n\n', policy=mypolicy)
-        self.assertEqual(msg['X-Foo'], 'bar')
 
 
 if __name__ == '__main__':

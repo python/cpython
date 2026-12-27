@@ -1574,6 +1574,13 @@ Porting to Python 3.16
 This section lists previously described changes and other bugfixes
 that may require changes to your code.
 
+* Parsing a message with :data:`email.policy.strict`, or another
+  :class:`~email.policy.EmailPolicy` whose
+  :attr:`~email.policy.Policy.raise_on_defect` is true, now raises defects
+  found in the message headers.  Previously, they were only detected when the
+  header was accessed, and were not raised.
+  (Contributed by Aman Sreejesh in :gh:`106144`.)
+
 * In :mod:`tkinter`, the *name* parameter of the
   :meth:`~tkinter.Misc.wait_variable`, :meth:`~tkinter.Misc.setvar` and
   :meth:`~tkinter.Misc.getvar` methods and the *value* parameter of
