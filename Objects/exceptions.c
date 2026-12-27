@@ -651,6 +651,7 @@ static PyTypeObject _PyExc_ ## EXCNAME = { \
     BaseException_clear, 0, 0, 0, 0, 0, 0, 0, &_ ## EXCBASE, \
     0, 0, 0, offsetof(PyBaseExceptionObject, dict), \
     BaseException_init, 0, BaseException_new,\
+    .tp_vectorcall = BaseException_vectorcall, \
 }; \
 PyObject *PyExc_ ## EXCNAME = (PyObject *)&_PyExc_ ## EXCNAME
 
@@ -666,6 +667,7 @@ PyTypeObject _PyExc_ ## EXCNAME = { \
     EXCSTORE ## _clear, 0, 0, 0, 0, 0, 0, 0, &_ ## EXCBASE, \
     0, 0, 0, offsetof(Py ## EXCSTORE ## Object, dict), \
     EXCSTORE ## _init, 0, 0, \
+    .tp_vectorcall = EXCSTORE ## _vectorcall, \
 };
 
 #define MiddlingExtendsException(EXCBASE, EXCNAME, EXCSTORE, EXCDOC) \
@@ -675,7 +677,7 @@ PyTypeObject _PyExc_ ## EXCNAME = { \
 
 #define ComplexExtendsException(EXCBASE, EXCNAME, EXCSTORE, EXCNEW, \
                                 EXCMETHODS, EXCMEMBERS, EXCGETSET, \
-                                EXCSTR, EXCREPR, EXCDOC) \
+                                EXCSTR, EXCREPR, EXCVECCALL, EXCDOC) \
 static PyTypeObject _PyExc_ ## EXCNAME = { \
     PyVarObject_HEAD_INIT(NULL, 0) \
     # EXCNAME, \
@@ -688,6 +690,7 @@ static PyTypeObject _PyExc_ ## EXCNAME = { \
     EXCMEMBERS, EXCGETSET, &_ ## EXCBASE, \
     0, 0, 0, offsetof(Py ## EXCSTORE ## Object, dict), \
     EXCSTORE ## _init, 0, EXCNEW,\
+    .tp_vectorcall = EXCVECCALL, \
 }; \
 PyObject *PyExc_ ## EXCNAME = (PyObject *)&_PyExc_ ## EXCNAME
 
@@ -773,7 +776,7 @@ StopIteration_traverse(PyObject *op, visitproc visit, void *arg)
 }
 
 ComplexExtendsException(PyExc_Exception, StopIteration, StopIteration,
-                        0, 0, StopIteration_members, 0, 0, 0,
+                        0, 0, StopIteration_members, 0, 0, 0, 0,
                         "Signal the end from iterator.__next__().");
 
 
@@ -846,7 +849,7 @@ static PyMemberDef SystemExit_members[] = {
 };
 
 ComplexExtendsException(PyExc_BaseException, SystemExit, SystemExit,
-                        0, 0, SystemExit_members, 0, 0, 0,
+                        0, 0, SystemExit_members, 0, 0, 0, 0,
                         "Request to exit from the interpreter.");
 
 /*
@@ -1740,9 +1743,9 @@ static PyMethodDef BaseExceptionGroup_methods[] = {
 };
 
 ComplexExtendsException(PyExc_BaseException, BaseExceptionGroup,
-    BaseExceptionGroup, BaseExceptionGroup_new /* new */,
-    BaseExceptionGroup_methods, BaseExceptionGroup_members,
-    0 /* getset */, BaseExceptionGroup_str, BaseExceptionGroup_repr,
+    BaseExceptionGroup, BaseExceptionGroup_new, BaseExceptionGroup_methods,
+    BaseExceptionGroup_members, 0 /* getset */, BaseExceptionGroup_str,
+    BaseExceptionGroup_repr, 0 /* vectorcall */,
     "A combination of multiple unrelated exceptions.");
 
 /*
@@ -1998,6 +2001,7 @@ static PyTypeObject _PyExc_ImportError = {
     .tp_base = &_PyExc_Exception,
     .tp_dictoffset = offsetof(PyImportErrorObject, dict),
     .tp_init = ImportError_init,
+    .tp_vectorcall = ImportError_vectorcall,
 };
 PyObject *PyExc_ImportError = (PyObject *)&_PyExc_ImportError;
 
@@ -2468,6 +2472,8 @@ OSError_written_set(PyObject *op, PyObject *arg, void *context)
     return 0;
 }
 
+#define OSError_vectorcall NULL
+
 static PyMemberDef OSError_members[] = {
     {"errno", _Py_T_OBJECT, offsetof(PyOSErrorObject, myerrno), 0,
         PyDoc_STR("POSIX exception code")},
@@ -2495,11 +2501,10 @@ static PyGetSetDef OSError_getset[] = {
     {NULL}
 };
 
-
 ComplexExtendsException(PyExc_Exception, OSError,
                         OSError, OSError_new,
                         OSError_methods, OSError_members, OSError_getset,
-                        OSError_str, 0,
+                        OSError_str, 0, OSError_vectorcall,
                         "Base class for I/O related errors.");
 
 
@@ -2643,7 +2648,8 @@ static PyMethodDef NameError_methods[] = {
 ComplexExtendsException(PyExc_Exception, NameError,
                         NameError, 0,
                         NameError_methods, NameError_members,
-                        0, BaseException_str, 0, "Name not found globally.");
+                        0, BaseException_str, 0, NameError_vectorcall,
+                        "Name not found globally.");
 
 /*
  *    UnboundLocalError extends NameError
@@ -2833,7 +2839,8 @@ static PyMethodDef AttributeError_methods[] = {
 ComplexExtendsException(PyExc_Exception, AttributeError,
                         AttributeError, 0,
                         AttributeError_methods, AttributeError_members,
-                        0, AttributeError_str, 0, "Attribute not found.");
+                        0, AttributeError_str, 0, AttributeError_vectorcall,
+                        "Attribute not found.");
 
 /*
  *    SyntaxError extends Exception
@@ -3009,6 +3016,8 @@ SyntaxError_str(PyObject *op)
     return result;
 }
 
+#define SyntaxError_vectorcall NULL
+
 static PyMemberDef SyntaxError_members[] = {
     {"msg", _Py_T_OBJECT, offsetof(PySyntaxErrorObject, msg), 0,
         PyDoc_STR("exception msg")},
@@ -3034,7 +3043,8 @@ static PyMemberDef SyntaxError_members[] = {
 
 ComplexExtendsException(PyExc_Exception, SyntaxError, SyntaxError,
                         0, 0, SyntaxError_members, 0,
-                        SyntaxError_str, 0, "Invalid syntax.");
+                        SyntaxError_str, 0, SyntaxError_vectorcall,
+                        "Invalid syntax.");
 
 
 /*
@@ -3094,7 +3104,8 @@ KeyError_str(PyObject *op)
 }
 
 ComplexExtendsException(PyExc_LookupError, KeyError, BaseException,
-                        0, 0, 0, 0, KeyError_str, 0, "Mapping key not found.");
+                        0, 0, 0, 0, KeyError_str, 0, BaseException_vectorcall,
+                        "Mapping key not found.");
 
 
 /*
@@ -3890,6 +3901,7 @@ static PyTypeObject _PyExc_UnicodeEncodeError = {
     UnicodeError_clear, 0, 0, 0, 0, 0, UnicodeError_members,
     0, &_PyExc_UnicodeError, 0, 0, 0, offsetof(PyUnicodeErrorObject, dict),
     UnicodeEncodeError_init, 0, BaseException_new,
+    .tp_vectorcall = UnicodeEncodeError_vectorcall,
 };
 PyObject *PyExc_UnicodeEncodeError = (PyObject *)&_PyExc_UnicodeEncodeError;
 
@@ -4025,6 +4037,7 @@ static PyTypeObject _PyExc_UnicodeDecodeError = {
     UnicodeError_clear, 0, 0, 0, 0, 0, UnicodeError_members,
     0, &_PyExc_UnicodeError, 0, 0, 0, offsetof(PyUnicodeErrorObject, dict),
     UnicodeDecodeError_init, 0, BaseException_new,
+    .tp_vectorcall = UnicodeDecodeError_vectorcall,
 };
 PyObject *PyExc_UnicodeDecodeError = (PyObject *)&_PyExc_UnicodeDecodeError;
 
@@ -4152,6 +4165,7 @@ static PyTypeObject _PyExc_UnicodeTranslateError = {
     UnicodeError_clear, 0, 0, 0, 0, 0, UnicodeError_members,
     0, &_PyExc_UnicodeError, 0, 0, 0, offsetof(PyUnicodeErrorObject, dict),
     UnicodeTranslateError_init, 0, BaseException_new,
+    .tp_vectorcall = UnicodeTranslateError_vectorcall,
 };
 PyObject *PyExc_UnicodeTranslateError = (PyObject *)&_PyExc_UnicodeTranslateError;
 
@@ -4620,29 +4634,6 @@ _PyExc_InitTypes(PyInterpreterState *interp)
         PyTypeObject *exc = static_exceptions[i].exc;
         if (_PyStaticType_InitBuiltin(interp, exc) < 0) {
             return -1;
-        }
-        if (exc->tp_new == BaseException_new
-            && exc->tp_init == BaseException_init)
-        {
-            exc->tp_vectorcall = BaseException_vectorcall;
-        }
-        else if (exc->tp_init == ImportError_init) {
-            exc->tp_vectorcall = ImportError_vectorcall;
-        }
-        else if (exc->tp_init == NameError_init) {
-            exc->tp_vectorcall = NameError_vectorcall;
-        }
-        else if (exc->tp_init == AttributeError_init) {
-            exc->tp_vectorcall = AttributeError_vectorcall;
-        }
-        else if (exc->tp_init == UnicodeEncodeError_init) {
-            exc->tp_vectorcall = UnicodeEncodeError_vectorcall;
-        }
-        else if (exc->tp_init == UnicodeDecodeError_init) {
-            exc->tp_vectorcall = UnicodeDecodeError_vectorcall;
-        }
-        else if (exc->tp_init == UnicodeTranslateError_init) {
-            exc->tp_vectorcall = UnicodeTranslateError_vectorcall;
         }
     }
     return 0;
