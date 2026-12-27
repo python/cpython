@@ -270,15 +270,17 @@ class JSONEncoder(object):
             json.JSONEncoder().encode_to(bigobject, mysocket)
 
         """
+        if (_writer := fp.write) is None:
+            raise TypeError("fp.write is None")
         if _one_shot := type(self).iterencode is JSONEncoder.iterencode:
-            chunks = self.iterencode(o, _one_shot=True, _writer=fp.write)
+            chunks = self.iterencode(o, _one_shot=True, _writer=_writer)
         else:
             chunks = self.iterencode(o)
         if not _one_shot or not isinstance(chunks, (list, tuple)):
             # could accelerate with writelines in some versions of Python, at
             # a debuggability cost
             for chunk in chunks:
-                fp.write(chunk)
+                _writer(chunk)
 
 def _make_iterencode(markers, _default, _encoder, _indent, _floatstr,
         _key_separator, _item_separator, _sort_keys, _skipkeys, _one_shot,
