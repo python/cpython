@@ -3992,7 +3992,7 @@ _PyObject_SetDict(PyObject *obj, PyObject *value)
     Py_BEGIN_CRITICAL_SECTION(obj);
     // gh-133980: To prevent use-after-free from other threads that reference
     // the __dict__
-    _PyObject_XSetRefDelayed(dictptr, Py_NewRef(value));
+    _PyObject_XSetRefDelayed(dictptr, Py_XNewRef(value));
     Py_END_CRITICAL_SECTION();
     return 0;
 }

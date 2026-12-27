@@ -886,6 +886,7 @@ void _Py_time_t_to_FILE_TIME(time_t, int, FILETIME *);
 void _Py_attribute_data_to_stat(FILE_STANDARD_INFO*, ULONG,
                                 FILE_BASIC_INFO*, FILE_ID_INFO*,
                                 struct _Py_stat_struct*);
+BOOL _Py_get_file_id_info(HANDLE, FILE_ID_INFO*);
 void _Py_stat_basic_info_to_stat(FILE_STAT_BASIC_INFORMATION *,
                                  struct _Py_stat_struct *);
 #endif
@@ -2348,7 +2349,7 @@ win32_xstat_slow_impl(const wchar_t *path, struct _Py_stat_struct *result,
             goto cleanup;
         }
 
-        if (GetFileInformationByHandleEx(hFile, FileIdInfo, &idInfo, sizeof(idInfo))) {
+        if (_Py_get_file_id_info(hFile, &idInfo)) {
             /* Successfully got FileIdInfo, so pass it along */
             pIdInfo = &idInfo;
         }
@@ -12740,20 +12741,25 @@ os_sendfile_impl(PyObject *module, int out_fd, int in_fd, PyObject *offobj,
         }
     }
 
+#ifdef __APPLE__
+    // macOS uses the same argument for the requested and the sent byte count.
+    const off_t nbytes = sbytes;
+#endif
     failed = 0;
     _Py_BEGIN_SUPPRESS_IPH
     do {
         Py_BEGIN_ALLOW_THREADS
 #ifdef __APPLE__
+        sbytes = nbytes;
         ret = sendfile(in_fd, out_fd, offset, &sbytes, &sf, flags);
 #else
         ret = sendfile(in_fd, out_fd, offset, count, &sf, &sbytes, flags);
 #endif
+        saved_errno = errno;
         Py_END_ALLOW_THREADS
-    } while (ret < 0 && errno == EINTR && !(async_err = PyErr_CheckSignals()));
+    } while (ret < 0 && saved_errno == EINTR && sbytes == 0 &&
+             !(async_err = PyErr_CheckSignals()));
     _Py_END_SUPPRESS_IPH
-
-    saved_errno = errno;
 
 cleanup:
     if (sf.headers != NULL)
@@ -12765,21 +12771,17 @@ cleanup:
     }
 
     if (ret < 0) {
-        if ((saved_errno == EAGAIN) || (saved_errno == EBUSY)) {
-            if (sbytes != 0) {
-                // some data has been sent
-                goto done;
-            }
-            // no data has been sent; upper application is supposed
-            // to retry on EAGAIN or EBUSY
+        if (async_err) {
+            return NULL;
         }
-        if (!async_err) {
-            errno = saved_errno;
-            posix_error();
+        if ((saved_errno == EINTR || saved_errno == EAGAIN ||
+             saved_errno == EBUSY) && sbytes != 0) {
+            // Return the partial byte count so the caller can resume.
+            goto done;
         }
-        return NULL;
+        errno = saved_errno;
+        return posix_error();
     }
-    goto done;
 
 done:
     #if !defined(HAVE_LARGEFILE_SUPPORT)
