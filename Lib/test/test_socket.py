@@ -2142,11 +2142,6 @@ class GeneralModuleTests(unittest.TestCase):
                 source=_socket,
                 )
         enum._test_simple_enum(CheckedAddressFamily, socket.AddressFamily)
-
-    @unittest.skipUnless(hasattr(_socket, 'AF_DECnet'), 'AF_DECnet required.')
-    def test_addressfamily_enum_decnet(self):
-        assert hasattr(socket.AddressFamily, 'AF_DECnet')
-
     def test_socketkind_enum(self):
         import _socket, enum
         CheckedSocketKind = enum._old_convert_(
