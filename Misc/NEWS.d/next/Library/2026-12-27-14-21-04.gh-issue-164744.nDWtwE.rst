@@ -1,2 +1,2 @@
-Fix the C implementation of :class:`zoneinfo.ZoneInfo` handling a tuple *key*
+Fix the C implementation of :class:`zoneinfo.ZoneInfo` handling a tuple input
 differently from the pure-Python implementation.
