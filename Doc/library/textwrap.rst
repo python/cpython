@@ -76,7 +76,8 @@ functions should be good enough; otherwise, you should use an instance of
 
 .. function:: dedent(text)
 
-   Remove any common leading whitespace from every line in *text*.
+   Remove the common prefix of spaces and tabs from all non-blank lines
+   in *text*.
 
    This can be used to make triple-quoted strings line up with the left edge of the
    display, while still presenting them in the source code in indented form.
