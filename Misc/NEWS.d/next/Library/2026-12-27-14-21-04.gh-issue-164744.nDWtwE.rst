@@ -1,3 +1,2 @@
-Fix the C implementation of :class:`zoneinfo.ZoneInfo` unpacking a tuple
-*key* into the arguments of the weak cache lookup. A :exc:`TypeError` is now
-raised, as in the pure-Python implementation.
+Fix the C implementation of :class:`zoneinfo.ZoneInfo` handling a tuple *key*
+differently from the pure-Python implementation.
