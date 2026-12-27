@@ -168,6 +168,7 @@ except ImportError:
     def ctypes_struct(cls): return cls
     c_int = c_double = c_longlong = None
 
+
 def check_enough_semaphores():
     """Check that the system supports enough semaphores to run the test."""
     # minimum number of semaphores available according to POSIX
