@@ -149,6 +149,11 @@ class ResourceTracker(object):
         monotonic=time.monotonic,
         sleep=time.sleep,
         WNOHANG=getattr(os, 'WNOHANG', None),
+        # __del__ runs after the builtins are set to None, because the at-fork
+        # handler keeps a reference to the tracker until then.
+        min=min,
+        ChildProcessError=ChildProcessError,
+        ValueError=ValueError,
         wait_timeout=None,
     ):
         # This shouldn't happen (it might when called by a finalizer)
