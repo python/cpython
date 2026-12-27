@@ -1316,8 +1316,14 @@ lru_cache_prepend_link(lru_cache_object *self, lru_list_elem *link)
    Accordingly, we have make sure not modify the cache state prior to
    this call.
 
-   The __eq__ method call is never made for the deletion (dict access #3)
-   because it is an identity match.
+   For the deletion (dict access #3), the key is an identity match, but
+   calls to __eq__ can occur before that, for other entries with an exactly
+   matching hash.  At that point the link being evicted is out of the
+   linked list while the cache dict still refers to it, so a reentrant call
+   can find it.  The same goes for a new link between its addition to the
+   cache dict (dict access #4) and to the linked list.  The prev and next
+   fields of a link are NULL during that time, and a cache hit on such a
+   link leaves the linked list alone.
 
    For the other two accesses (#2 and #4), calls to __eq__ only occur
    when some other entry happens to have an exactly matching hash (all
@@ -1350,8 +1356,12 @@ bounded_lru_cache_get_lock_held(lru_cache_object *self, PyObject *args, PyObject
     int res = _PyDict_GetItemRef_KnownHash_LockHeld((PyDictObject *)self->cache, key_, hash_,
                                                     (PyObject **)&link);
     if (res > 0) {
-        lru_cache_extract_link(link);
-        lru_cache_append_link(self, link);
+        /* A link without neighbours is not in the list, for example because
+           a call further up is adding or evicting it.  Leave it out. */
+        if (link->next != NULL) {
+            lru_cache_extract_link(link);
+            lru_cache_append_link(self, link);
+        }
         *result = link->result;
         FT_ATOMIC_ADD_SSIZE_RELAXED(self->hits, 1);
         Py_INCREF(link->result);
@@ -1419,6 +1429,9 @@ bounded_lru_cache_update_lock_held(lru_cache_object *self,
         link->hash = hash;
         link->key = key;
         link->result = result;
+        /* The link is not in the list until the setitem call is done, but
+           a reentrant call can already find it in the cache dict. */
+        link->prev = link->next = NULL;
         /* What is really needed here is a SetItem variant with a "no clobber"
            option.  If the __eq__ call triggers a reentrant call that adds
            this same key, then this setitem call will update the cache dict
@@ -1450,6 +1463,9 @@ bounded_lru_cache_update_lock_held(lru_cache_object *self,
     assert(self->root.next != &self->root);
     link = self->root.next;
     lru_cache_extract_link(link);
+    /* The link is still in the cache dict while we remove it from there, so
+       a reentrant __eq__ call can find it.  Mark it as not in the list. */
+    link->prev = link->next = NULL;
     /* Remove it from the cache.
        The cache dict holds one reference to the link.
        We created one other reference when the link was created.

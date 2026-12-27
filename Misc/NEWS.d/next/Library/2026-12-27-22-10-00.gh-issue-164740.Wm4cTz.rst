@@ -1,0 +1,3 @@
+Fix crashes in :func:`functools.lru_cache` when a key's ``__eq__`` method or
+the ``__del__`` method of a result calls the cached function again while the
+cache is being changed.
