@@ -3165,8 +3165,15 @@ def is_tarfile(name):
     try:
         if hasattr(name, "read"):
             pos = name.tell()
+            block = name.read(BLOCKSIZE)
+            name.seek(pos)
+            if block == NUL * BLOCKSIZE:
+                return True
             t = open(fileobj=name)
             name.seek(pos)
+        elif isinstance(name, (str, bytes, os.PathLike)) and name:
+            with io.open(name, "rb") as f:
+                return is_tarfile(f)
         else:
             t = open(name)
         t.close()

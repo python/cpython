@@ -1,0 +1,2 @@
+Avoid reading an entire zero-filled file when checking it with
+:func:`tarfile.is_tarfile`.

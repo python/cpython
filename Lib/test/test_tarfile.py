@@ -3243,6 +3243,26 @@ class LimitsTest(unittest.TestCase):
 
 class MiscTest(unittest.TestCase):
 
+    def test_is_tarfile_zero_blocks(self):
+        class CountingFile(io.BytesIO):
+            bytes_read = 0
+
+            def read(self, size=-1):
+                data = super().read(size)
+                self.bytes_read += len(data)
+                return data
+
+        with CountingFile(b'x' + bytes(1024 * 1024)) as f:
+            f.seek(1)
+            self.assertTrue(tarfile.is_tarfile(f))
+            self.assertEqual(f.tell(), 1)
+            self.assertEqual(f.bytes_read, tarfile.BLOCKSIZE)
+
+    def test_is_tarfile_incomplete_zero_block(self):
+        with io.BytesIO(bytes(tarfile.BLOCKSIZE - 1)) as f:
+            self.assertFalse(tarfile.is_tarfile(f))
+            self.assertEqual(f.tell(), 0)
+
     def test_char_fields(self):
         self.assertEqual(tarfile.stn("foo", 8, "ascii", "strict"),
                          b"foo\0\0\0\0\0")
