@@ -240,7 +240,7 @@ ascii_escape_unicode(PyObject *pystr)
 
 static int
 write_ASCII(PyUnicodeWriter *writer, PyObject *writefunc, PyObject *pystr, const char *str, size_t len) {
-    if (writefunc == Py_None) {
+    if (writer != NULL) {
         return PyUnicodeWriter_WriteASCII(writer, str, len);
     }
     PyObject *encoded;
@@ -264,7 +264,7 @@ write_ASCII(PyUnicodeWriter *writer, PyObject *writefunc, PyObject *pystr, const
 
 static int
 write_str(PyUnicodeWriter *writer, PyObject *writefunc, PyObject *pystr) {
-    if (writefunc == Py_None) {
+    if (writer != NULL) {
         // gh-148241: Avoid PyUnicodeWriter_WriteStr() which calls str(obj)
         // on str subclasses
         return _PyUnicodeWriter_WriteStr((_PyUnicodeWriter*)writer, pystr);
@@ -279,7 +279,7 @@ write_str(PyUnicodeWriter *writer, PyObject *writefunc, PyObject *pystr) {
 
 static int
 write_char(PyUnicodeWriter *writer, PyObject *writefunc, PyObject *pystr, Py_UCS4 ch) {
-    if (writefunc == Py_None) {
+    if (writer != NULL) {
         return PyUnicodeWriter_WriteChar(writer, ch);
     }
     PyObject *encoded = PyObject_CallOneArg(writefunc, pystr);
@@ -1546,9 +1546,12 @@ encoder_call(PyObject *op, PyObject *args, PyObject *kwds)
                                      &obj, &indent_level, &writefunc))
         return NULL;
 
-    PyUnicodeWriter *writer = PyUnicodeWriter_Create(0);
-    if (writer == NULL) {
-        return NULL;
+    PyUnicodeWriter *writer = NULL;
+    if (writefunc == Py_None) {
+        writer = PyUnicodeWriter_Create(0);
+        if (writer == NULL) {
+            return NULL;
+        }
     }
 
     PyObject *indent_cache = NULL;
@@ -1567,13 +1570,18 @@ encoder_call(PyObject *op, PyObject *args, PyObject *kwds)
     }
     Py_XDECREF(indent_cache);
 
-    PyObject *str = PyUnicodeWriter_Finish(writer);
-    if (str == NULL) {
-        return NULL;
+    if (writefunc == NULL) {
+        return PyTuple_New(0);
     }
-    PyObject *result = PyTuple_Pack(1, str);
-    Py_DECREF(str);
-    return result;
+    else {
+        PyObject *str = PyUnicodeWriter_Finish(writer);
+        if (str == NULL) {
+            return NULL;
+        }
+        PyObject *result = PyTuple_Pack(1, str);
+        Py_DECREF(str);
+        return result;
+    }
 }
 
 static PyObject *
@@ -1677,7 +1685,7 @@ encoder_listencode_obj(PyEncoderObject *s, PyUnicodeWriter *writer,
         return encoder_write_string(s, writer, writefunc, obj);
     }
     else if (PyLong_Check(obj)) {
-        if (PyLong_CheckExact(obj) && writefunc == Py_None) {
+        if (PyLong_CheckExact(obj) && writer != NULL) {
             // Fast-path for exact integers
             return PyUnicodeWriter_WriteRepr(writer, obj);
         }
