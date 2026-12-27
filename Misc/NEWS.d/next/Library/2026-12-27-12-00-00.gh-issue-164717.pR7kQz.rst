@@ -1,0 +1,3 @@
+Fix possessive quantifiers with a minimum of two or more repetitions in
+:mod:`re`, such as ``(?:a+){2}+``, failing to match strings that the
+equivalent atomic group ``(?>(?:a+){2})`` matches.

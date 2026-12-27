@@ -15,7 +15,7 @@ from . import _parser
 from ._constants import *
 from ._optimizer import (
     _combine_flags, _compile_charset, _optimize_charset, _compile_info,
-    _simple, _CHARSET_ALL, _CODEBITS, MAXCODE, optimize,
+    _simple, _one_way, _CHARSET_ALL, _CODEBITS, MAXCODE, optimize,
 )
 
 assert _sre.MAGIC == MAGIC, "SRE module mismatch"
@@ -95,6 +95,12 @@ def _compile(code, pattern, flags):
                 _compile(code, av[2], flags)
                 emit(SUCCESS)
                 code[skip] = _len(code) - skip
+            elif (op is POSSESSIVE_REPEAT and av[0] > 1
+                  and not _one_way(av[2])):
+                # POSSESSIVE_REPEAT cannot backtrack into an earlier
+                # iteration when a later required one fails, so compile
+                # x{m,n}+ as (?>x{m,n})
+                _compile(code, [(ATOMIC_GROUP, [(MAX_REPEAT, av)])], flags)
             else:
                 emit(REPEATING_CODES[op][0])
                 skip = _len(code); emit(0)
