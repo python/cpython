@@ -168,30 +168,6 @@ except ImportError:
     def ctypes_struct(cls): return cls
     c_int = c_double = c_longlong = None
 
-if WIN32:
-    from ctypes import (WinDLL, WinError, Structure, POINTER,
-                        byref, sizeof, c_void_p, c_ulong)
-    ntdll = WinDLL('ntdll')
-    ntdll.NtQueryObject.argtypes = (
-        c_void_p, c_ulong, c_void_p, c_ulong, POINTER(c_ulong))
-
-    class PUBLIC_OBJECT_BASIC_INFORMATION(Structure):
-        _fields_ = (('Attributes', c_ulong),
-                    ('GrantedAccess', c_ulong),
-                    ('HandleCount', c_ulong),
-                    ('PointerCount', c_ulong),
-                    ('Reserved', c_ulong * 10))
-
-    def get_handle_info(handle):
-        info = PUBLIC_OBJECT_BASIC_INFORMATION()
-        status = ntdll.NtQueryObject(handle, 0, byref(info),
-                                     sizeof(info), None)
-        if status < 0:
-            error = ntdll.RtlNtStatusToDosError(status)
-            raise WinError(error)
-        return info
-
-
 def check_enough_semaphores():
     """Check that the system supports enough semaphores to run the test."""
     # minimum number of semaphores available according to POSIX
@@ -4309,6 +4285,14 @@ class _TestConnection(BaseTestCase):
         os.write(fd, data)
         os.close(fd)
 
+    @classmethod
+    def _readfd(cls, conn):
+        fd = reduction.recv_handle(conn)
+        if msvcrt:
+            fd = msvcrt.open_osfhandle(fd, os.O_RDONLY)
+        with open(fd, "rb") as f:
+            conn.send_bytes(f.read())
+
     @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
     @unittest.skipUnless(HAS_REDUCTION, "test needs multiprocessing.reduction")
     def test_fd_transfer(self):
@@ -4329,34 +4313,27 @@ class _TestConnection(BaseTestCase):
         with open(os_helper.TESTFN, "rb") as f:
             self.assertEqual(f.read(), b"foo")
 
-    @classmethod
-    def _check_handle_access(cls, conn):
-        handle = reduction.recv_handle(conn)
-        conn.send(get_handle_info(handle).GrantedAccess)
-
+    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
     @unittest.skipUnless(HAS_REDUCTION, "test needs multiprocessing.reduction")
-    @unittest.skipIf(sys.platform != "win32", "Windows-only test")
-    def test_fd_transfer_windows(self):
+    def test_fd_transfer_read(self):
         if self.TYPE != 'processes':
             self.skipTest("only makes sense with processes")
         conn, child_conn = self.Pipe(duplex=True)
-        p = self.Process(target=self._check_handle_access, args=(child_conn,))
+
+        p = self.Process(target=self._readfd, args=(child_conn,))
         p.daemon = True
         p.start()
         self.addCleanup(os_helper.unlink, os_helper.TESTFN)
-        try:
-            with open(os_helper.TESTFN, "wb") as f:
-                handle = msvcrt.get_osfhandle(f.fileno())
-                parent_access = get_handle_info(handle).GrantedAccess
-                reduction.send_handle(conn, handle, p.pid)
-                if not conn.poll(timeout=60):
-                    raise AssertionError("could not receive from child process")
-                child_access = conn.recv()
-                self.assertEqual(parent_access, child_access)
-        finally:
-            if p.is_alive():
-                p.terminate()
-            p.join()
+        with open(os_helper.TESTFN, "wb") as f:
+            f.write(b"spam")
+        with open(os_helper.TESTFN, "rb") as f:
+            fd = f.fileno()
+            if msvcrt:
+                fd = msvcrt.get_osfhandle(fd)
+            reduction.send_handle(conn, fd, p.pid)
+        self.assertTrue(conn.poll(support.SHORT_TIMEOUT))
+        self.assertEqual(conn.recv_bytes(), b"spam")
+        p.join()
 
     @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
     @unittest.skipUnless(HAS_REDUCTION, "test needs multiprocessing.reduction")
