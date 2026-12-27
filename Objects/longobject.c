@@ -4783,10 +4783,66 @@ large_floor_div(PyLongObject *a, PyLongObject *b)
         }
     }
 
-    if (l_divmod(a, b, &div, NULL) < 0) {
+#if WITH_PYLONG_MODULE
+    if (size_b > 300 && (size_a - size_b) > 150) {
+        /* Switch to _pylong.int_divmod(). See comments in l_divmod(). */
+        if (pylong_int_divmod(a, b, &div, NULL) < 0) {
+            return NULL;
+        }
+        return (PyObject *)div;
+    }
+#endif
+    if (size_b == 0) {
+        PyErr_SetString(PyExc_ZeroDivisionError, "division by zero");
         return NULL;
     }
-    return (PyObject *)div;
+    if (size_a < size_b) {
+        /* |a| < |b|. */
+        if (size_a == 0 || _PyLong_SameSign(a, b)) {
+            return _PyLong_GetZero();
+        }
+        return PyLong_FromLong(-1);
+    }
+
+    /* Divide |a| by |b|.  Unlike l_divmod(), don't adjust the remainder:
+       all that matters is whether it is zero. */
+    int exact;
+    if (size_b == 1) {
+        digit rem;
+        div = divrem1(a, b->long_value.ob_digit[0], &rem);
+        if (div == NULL) {
+            return NULL;
+        }
+        exact = (rem == 0);
+    }
+    else {
+        PyLongObject *rem;
+        div = x_divrem(a, b, &rem);
+        if (div == NULL) {
+            return NULL;
+        }
+        exact = _PyLong_IsZero(rem);
+        Py_DECREF(rem);
+    }
+    if (!_PyLong_SameSign(a, b)) {
+        if (!exact) {
+            /* Round down: add 1 to |div|, in place if there is no carry. */
+            if (!_PyLong_IsZero(div)
+                && div->long_value.ob_digit[0] < PyLong_MASK)
+            {
+                div->long_value.ob_digit[0]++;
+            }
+            else {
+                Py_SETREF(div,
+                          long_add(div, (PyLongObject *)_PyLong_GetOne()));
+                if (div == NULL) {
+                    return NULL;
+                }
+            }
+        }
+        _PyLong_Negate(&div);
+    }
+    return (PyObject *)maybe_small_long(div);
 }
 
 static PyObject *

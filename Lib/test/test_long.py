@@ -895,6 +895,14 @@ class LongTest(unittest.TestCase):
                             for y0 in 0, 1, low - 1:
                                 check(x * low + x0, y * low + y0)
 
+        # Otherwise abs(x) is divided by abs(y) and the quotient q is rounded
+        # down.  Adding 1 to q can carry, even into a new digit.
+        for y in 1, 7, MASK, BASE + 1, BASE**2 - 1, BASE**5 + 1:
+            for q in 0, 1, MASK - 1, MASK, BASE**2 - 1, BASE**3:
+                for r in {0, 1, y - 1}:
+                    if r < y:
+                        check(q * y + r, y)
+
     def check_truediv(self, a, b, skip_small=True):
         """Verify that the result of a/b is correctly rounded, by
         comparing it with a pure Python implementation of correctly
