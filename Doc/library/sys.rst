@@ -429,7 +429,8 @@ always available. Unless explicitly noted otherwise, all variables are read-only
 
    .. attribute:: _wasi_info.wasi_sdk_version
 
-      The full WASI SDK version as a string, such as ``'34.0'``.
+      The full WASI SDK version as a string, such as ``'35.0'``. It may
+      carry a local version suffix after a ``+``, such as ``'35.0+m'``.
 
    .. attribute:: _wasi_info.cooperative_threads
 

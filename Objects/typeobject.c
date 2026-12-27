@@ -3921,7 +3921,7 @@ _PyObject_SetDict(PyObject *obj, PyObject *value)
     Py_BEGIN_CRITICAL_SECTION(obj);
     // gh-133980: To prevent use-after-free from other threads that reference
     // the __dict__
-    _PyObject_XSetRefDelayed(dictptr, Py_NewRef(value));
+    _PyObject_XSetRefDelayed(dictptr, Py_XNewRef(value));
     Py_END_CRITICAL_SECTION();
     return 0;
 }
@@ -7882,6 +7882,16 @@ _PyType_GetSlotNames(PyTypeObject *cls)
             return NULL;
         }
         return slotnames;
+    }
+
+    /* The slot names cannot be cached in an immutable type: don't call
+       copyreg._slotnames() each time if no class in the MRO has slots. */
+    if (cls->tp_flags & Py_TPFLAGS_IMMUTABLETYPE) {
+        PyObject *slots = _PyType_LookupRef(cls, &_Py_ID(__slots__));
+        if (slots == NULL) {
+            Py_RETURN_NONE;
+        }
+        Py_DECREF(slots);
     }
 
     /* The class does not have the slot names cached yet. */

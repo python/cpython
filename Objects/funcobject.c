@@ -365,7 +365,6 @@ void
 PyFunction_SetVectorcall(PyFunctionObject *func, vectorcallfunc vectorcall)
 {
     assert(func != NULL);
-
     FT_ATOMIC_STORE_PTR_RELEASE(func->vectorcall, vectorcall);
     // As documented functions using PyFunction_SetVectorcall shouldn't be
     // altering the behavior of the unmodified vectorcall function. We can

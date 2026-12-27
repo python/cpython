@@ -566,11 +566,12 @@ class TestSysConfig(unittest.TestCase, VirtualEnvironmentMixin):
             # should be a full source checkout.
             Python_h = os.path.join(srcdir, 'Include', 'Python.h')
             self.assertTrue(os.path.exists(Python_h), Python_h)
-            # <srcdir>/PC/pyconfig.h.in always exists even if unused
+            # <srcdir>/pyconfig.h.in always exists even if unused
             pyconfig_h_in = os.path.join(srcdir, 'pyconfig.h.in')
             self.assertTrue(os.path.exists(pyconfig_h_in), pyconfig_h_in)
             if os.name == 'nt':
-                pyconfig_h = os.path.join(srcdir, 'PC', 'pyconfig.h')
+                pyconfig_h = os.path.join(srcdir, 'Platforms', 'Windows',
+                                          'pyconfig.h')
                 self.assertTrue(os.path.exists(pyconfig_h), pyconfig_h)
         elif os.name == 'posix':
             makefile_dir = os.path.dirname(sysconfig.get_makefile_filename())
@@ -765,6 +766,21 @@ class TestSysConfig(unittest.TestCase, VirtualEnvironmentMixin):
         self.assertEqual(os.path.realpath(proc.stdout.rstrip('\n')),
                          os.path.realpath(sys.base_prefix))
 
+    @unittest.skipIf(os.name != 'posix', 'scripts are only installed on POSIX')
+    @unittest.skipIf(get_config_var('RELOCATABLE') != 'yes',
+                     'requires --enable-relocatable')
+    @unittest.skipIf(is_python_build(),
+                     'scripts are only installed by make install')
+    @requires_subprocess()
+    def test_relocatable_pip_script(self):
+        bindir = get_config_var('BINDIR')
+        script = os.path.join(bindir, f'pip{get_config_var("VERSION")}')
+        if not os.path.exists(script):
+            self.skipTest(f'{script} not found')
+        with open(script, encoding='utf-8') as f:
+            self.assertNotIn(bindir, f.readline() + f.readline())
+        subprocess.run([script, '--version'], capture_output=True, check=True)
+
     @unittest.skipIf(os.name != 'posix', '_sysconfig-vars JSON file is only available on POSIX')
     @unittest.skipIf(is_wasi, "_sysconfig-vars JSON file currently isn't available on WASI")
     @unittest.skipIf(is_android or is_apple_mobile, 'Android and iOS change the prefix')
@@ -797,6 +813,9 @@ class TestSysConfig(unittest.TestCase, VirtualEnvironmentMixin):
         # Keys dependent on Python being run from the prefix targetted when building (different on relocatable installs)
         if sysconfig._installation_is_relocated():
             ignore_keys |= {'prefix', 'exec_prefix', 'base', 'platbase', 'installed_base', 'installed_platbase', 'srcdir'}
+            if system_config_vars.get('RELOCATABLE') == 'yes':
+                # Paths inside the installation follow it.
+                json_config_vars = sysconfig._relocate_vars(json_config_vars)
 
         for key in ignore_keys:
             json_config_vars.pop(key, None)
@@ -824,6 +843,68 @@ class TestSysConfig(unittest.TestCase, VirtualEnvironmentMixin):
         self.assertEqual(config_vars['base'], sys.prefix)
         self.assertEqual(config_vars['exec_prefix'], sys.exec_prefix)
         self.assertEqual(config_vars['platbase'], sys.exec_prefix)
+
+    def test_relocate_vars(self):
+        prefix = os.path.normpath(sys.base_prefix)
+        relocated = sysconfig._relocate_vars({
+            'prefix': '/old',
+            'exec_prefix': '/old',
+            'LIBDIR': '/old/lib',
+            'INCLDIRSTOMAKE': '/old/include /old/include/python3',
+            'CONFIG_ARGS': "'--prefix=/old'",
+            'TZPATH': '/old-share/zoneinfo',
+            'SIZEOF_LONG': 8,
+        })
+        self.assertEqual(relocated, {
+            'prefix': prefix,
+            'exec_prefix': prefix,
+            'LIBDIR': f'{prefix}/lib',
+            'INCLDIRSTOMAKE': f'{prefix}/include {prefix}/include/python3',
+            'CONFIG_ARGS': "'--prefix=/old'",
+            'TZPATH': '/old-share/zoneinfo',
+            'SIZEOF_LONG': 8,
+        })
+
+    @unittest.skipUnless(os.name == 'posix', 'requires build-time data')
+    @requires_subprocess()
+    def test_relocate_vars_other_installation(self):
+        # Cross-compilation tools select the data of another installation.
+        data = {'RELOCATABLE': 'yes', 'prefix': '/old', 'exec_prefix': '/old',
+                'LIBDIR': '/old/lib'}
+        code = 'import sysconfig; print(sysconfig.get_config_var("LIBDIR"))'
+        with temp_dir() as tmpdir:
+            name = sysconfig._get_sysconfigdata_name()
+            with open(os.path.join(tmpdir, f'{name}.py'), 'w') as f:
+                f.write(f'build_time_vars = {data!r}\n')
+            for env in (
+                {'_PYTHON_SYSCONFIGDATA_PATH': tmpdir},
+                {'_PYTHON_SYSCONFIGDATA_NAME': name, 'PYTHONPATH': tmpdir},
+            ):
+                with self.subTest(env=env):
+                    out = subprocess.check_output(
+                        [sys.executable, '-c', code],
+                        env=os.environ | env, text=True)
+                    self.assertEqual(out.strip(), '/old/lib')
+
+    @unittest.skipIf(get_config_var('RELOCATABLE') != 'yes',
+                     'requires --enable-relocatable')
+    @unittest.skipIf(is_python_build(), 'requires an installed Python')
+    @skip_unless_symlink
+    @requires_subprocess()
+    def test_relocatable_config_vars(self):
+        # A symlink to the installation stands in for a moved copy.
+        code = ('import sysconfig; '
+                'print(*sysconfig.get_config_vars("LIBDIR", "INCLUDEPY"), '
+                'sep="\\n")')
+        with temp_dir() as tmpdir:
+            prefix = os.path.join(tmpdir, 'prefix')
+            os.symlink(sys.base_prefix, prefix)
+            python = os.path.join(
+                prefix, os.path.relpath(sys._base_executable, sys.base_prefix))
+            out = subprocess.check_output([python, '-I', '-c', code],
+                                          text=True)
+        for path in out.splitlines():
+            self.assertStartsWith(path, prefix + os.sep)
 
     @unittest.skipUnless(os.name == 'posix', 'python-config.sh is POSIX only')
     @unittest.skipIf(is_wasi, "Incompatible with WASI mapdir and OOT builds")

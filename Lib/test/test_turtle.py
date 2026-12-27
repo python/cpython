@@ -609,6 +609,14 @@ class TestTurtle(unittest.TestCase):
         # Reset the Screen singleton to avoid reference leaks
         self.addCleanup(setattr, turtle.Turtle, '_screen', None)
 
+    def test_shapetransform_partial(self):
+        pen = self.turtle
+        pen.shapetransform(t12=2)
+        self.assertEqual(pen.shapetransform(), (1, 2, 0, 1))
+        with self.assertRaises(turtle.TurtleGraphicsError):
+            pen.shapetransform(t21=0.5)
+        self.assertEqual(pen.shapetransform(), (1, 2, 0, 1))
+
     def test_begin_end_fill(self):
         self.assertFalse(self.turtle.filling())
         self.turtle.begin_fill()
