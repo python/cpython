@@ -147,6 +147,13 @@ When an identifier that textually occurs in a class definition begins with two
 or more underscore characters and does not end in two or more underscores, it
 is considered a :dfn:`private name` of that class.
 
+For a class definition, this applies to the class body and to any
+:ref:`type parameters <type-params>` declared by the class itself (including
+references to those type parameters in its header).  All other private names
+in the class's name, decorators, base classes, keyword-argument values, and
+type-parameter bounds, constraints, or defaults are mangled using the
+enclosing class, if any.
+
 .. seealso::
 
    The :ref:`class specifications <class>`.
@@ -161,8 +168,8 @@ identifier is used but only the following private identifiers are mangled:
 - Any name used as the name of a variable that is assigned or read or any
   name of an attribute being accessed.
 
-  The :attr:`~definition.__name__` attribute of nested functions, classes, and
-  type aliases is however not mangled.
+  The :attr:`~definition.__name__` attribute of nested functions, classes,
+  type aliases, and type parameters is however not mangled.
 
 - The name of imported modules, e.g., ``__spam`` in ``import __spam``.
   If the module is part of a package (i.e., its name contains a dot),
