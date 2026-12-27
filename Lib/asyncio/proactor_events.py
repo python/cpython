@@ -21,7 +21,7 @@ from . import constants
 from . import futures
 from . import exceptions
 from . import protocols
-from . import sslproto
+lazy from . import sslproto
 from . import transports
 from . import trsock
 from .log import logger

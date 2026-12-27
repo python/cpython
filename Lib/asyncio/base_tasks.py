@@ -1,4 +1,4 @@
-import inspect
+lazy import inspect
 import linecache
 import reprlib
 import traceback

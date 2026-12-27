@@ -1,5 +1,5 @@
 import functools
-import inspect
+lazy import inspect
 import reprlib
 import sys
 import traceback

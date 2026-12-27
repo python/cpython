@@ -7,6 +7,7 @@ import math
 import platform
 import socket
 import sys
+import textwrap
 import threading
 import time
 import unittest
@@ -18,6 +19,7 @@ from asyncio import constants
 from test.test_asyncio import utils as test_utils
 from test import support
 from test.support.script_helper import assert_python_ok
+from test.support import import_helper
 from test.support import os_helper
 from test.support import socket_helper
 import warnings
@@ -53,6 +55,36 @@ def mock_socket_module():
 def patch_socket(f):
     return mock.patch('asyncio.base_events.socket',
                       new_callable=mock_socket_module)(f)
+
+
+class LazyImportTests(unittest.TestCase):
+
+    @support.cpython_only
+    def test_lazy_imports(self):
+        import_helper.ensure_lazy_imports(
+            "asyncio",
+            {"asyncio.graph", "asyncio.locks", "asyncio.queues",
+             "asyncio.sslproto", "asyncio.staggered", "asyncio.streams",
+             "asyncio.subprocess", "asyncio.taskgroups", "asyncio.threads",
+             "asyncio.timeouts", "dataclasses", "inspect", "ssl"},
+            additional_code=textwrap.dedent("""
+                async def main():
+                    await asyncio.sleep(0)
+                asyncio.run(main())
+            """))
+
+    def test_lazy_names_exported(self):
+        # asyncio/__init__.py lists the names of these modules by hand.
+        for module in (
+            asyncio.graph, asyncio.locks, asyncio.queues, asyncio.streams,
+            asyncio.subprocess, asyncio.taskgroups, asyncio.threads,
+            asyncio.timeouts,
+        ):
+            for name in module.__all__:
+                with self.subTest(module=module.__name__, name=name):
+                    self.assertIn(name, asyncio.__all__)
+                    self.assertIs(getattr(asyncio, name),
+                                  getattr(module, name))
 
 
 class BaseEventTests(test_utils.TestCase):

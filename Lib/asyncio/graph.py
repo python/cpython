@@ -1,7 +1,7 @@
 """Introspection utils for tasks call graphs."""
 
 import dataclasses
-import inspect
+lazy import inspect
 import io
 import operator
 import sys

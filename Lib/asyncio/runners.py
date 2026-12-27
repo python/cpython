@@ -3,7 +3,7 @@ __all__ = ('Runner', 'run')
 import contextvars
 import enum
 import functools
-import inspect
+lazy import inspect
 import threading
 import signal
 from . import coroutines
