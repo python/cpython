@@ -426,9 +426,6 @@ pytime_double_to_time_t(time_t *sec, double value)
        assumption that time_t is a two's complement integer type with no trap
        representation, and that `PY_TIME_T_MIN` is within the representable
        range of a C double.
-
-       Note: we want the `if` condition below to be true for NaNs; therefore,
-       resist any temptation to simplify by applying De Morgan's laws.
     */
     const double time_t_min = (double)PY_TIME_T_MIN;
     if (!(time_t_min <= value && value < -time_t_min)) {
@@ -442,7 +439,7 @@ pytime_double_to_time_t(time_t *sec, double value)
 
 
 // Convert C double to C PyTime_t.
-// Set *sec and return 0 on success.
+// Set *tp and return 0 on success.
 // Set OverflowError and return -1 on overflow.
 //
 // See also pytime_double_to_time_t().
@@ -917,23 +914,48 @@ pytime_from_pyfloat(PyTime_t *tp, PyObject *obj, _PyTime_round_t round,
 {
     double value = PyFloat_AsDouble(obj);
     if (value == -1 && PyErr_Occurred()) {
+        *tp = 0;
         return -1;
     }
 
     if (isnan(value)) {
         PyErr_SetString(PyExc_ValueError, "Invalid value NaN (not a number)");
+        *tp = 0;
         return -1;
     }
 
+    double intpart;
     /* volatile avoids optimization changing how numbers are rounded */
-    volatile double d;
+    volatile double floatpart;
 
-    /* convert to a number of nanoseconds */
-    d = value;
-    d *= (double)unit_to_ns;
-    d = pytime_round(d, round);
+    // Multiply by unit_to_ns using integers (PyTime_t), instead of double
+    // to avoid loss of precision.
+    floatpart = modf(value, &intpart);
+    PyTime_t t;
+    if (pytime_from_double_cast(&t, intpart) < 0) {
+        *tp = 0;
+        return -1;  // overflow
+    }
+    if (pytime_mul(&t, unit_to_ns) < 0) {
+        pytime_overflow();
+        return -1;
+    }
 
-    return pytime_from_double_cast(tp, d);
+    floatpart *= unit_to_ns;
+    floatpart = pytime_round(floatpart, round);
+    // It's safe to cast floatpart to PyTime_t, since its value is in
+    // the range [-unit_to_ns; unit_to_ns], where unit_to_ns maximum
+    // is SEC_TO_NS (for _PyTime_FromSecondsObject()).
+    assert(-unit_to_ns <= floatpart && floatpart <= unit_to_ns);
+
+    PyTime_t ns = (PyTime_t)floatpart;
+    if (pytime_add(&t, ns) < 0) {
+        pytime_overflow();
+        return -1;
+    }
+
+    *tp = t;
+    return 0;
 }
 
 

@@ -3,7 +3,7 @@
 .. _isolating-extensions-howto:
 
 ***************************
-Isolating Extension Modules
+Isolating extension modules
 ***************************
 
 .. topic:: Abstract

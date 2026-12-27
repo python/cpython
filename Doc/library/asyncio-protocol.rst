@@ -790,7 +790,7 @@ data, and waits until the connection is closed::
 
         def connection_made(self, transport):
             transport.write(self.message.encode())
-            print(f'Data sent: {message!r}')
+            print(f'Data sent: {self.message!r}')
 
         def data_received(self, data):
             print(f'Data received: {data.decode()!r}')

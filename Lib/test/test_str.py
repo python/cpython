@@ -150,7 +150,7 @@ class StrTest(string_tests.StringLikeTest,
         self.assertTypedEqual(ascii('\U0001f40d'), r"'\U0001f40d'")
         self.assertTypedEqual(ascii(StrSubclass('abc')), "'abc'")
         self.assertTypedEqual(ascii(WithRepr('<abc>')), '<abc>')
-        self.assertTypedEqual(ascii(WithRepr(StrSubclass('<abc>'))), StrSubclass('<abc>'))
+        self.assertTypedEqual(ascii(WithRepr(StrSubclass('<abc>'))), '<abc>')
         self.assertTypedEqual(ascii(WithRepr('<\U0001f40d>')), r'<\U0001f40d>')
         self.assertTypedEqual(ascii(WithRepr(StrSubclass('<\U0001f40d>'))), r'<\U0001f40d>')
         self.assertRaises(TypeError, ascii, WithRepr(b'byte-repr'))
@@ -194,9 +194,9 @@ class StrTest(string_tests.StringLikeTest,
         self.assertTypedEqual(repr('\U0001f40d'), "'\U0001f40d'")
         self.assertTypedEqual(repr(StrSubclass('abc')), "'abc'")
         self.assertTypedEqual(repr(WithRepr('<abc>')), '<abc>')
-        self.assertTypedEqual(repr(WithRepr(StrSubclass('<abc>'))), StrSubclass('<abc>'))
+        self.assertTypedEqual(repr(WithRepr(StrSubclass('<abc>'))), '<abc>')
         self.assertTypedEqual(repr(WithRepr('<\U0001f40d>')), '<\U0001f40d>')
-        self.assertTypedEqual(repr(WithRepr(StrSubclass('<\U0001f40d>'))), StrSubclass('<\U0001f40d>'))
+        self.assertTypedEqual(repr(WithRepr(StrSubclass('<\U0001f40d>'))), '<\U0001f40d>')
         self.assertRaises(TypeError, repr, WithRepr(b'byte-repr'))
 
     def test_iterators(self):
@@ -269,8 +269,8 @@ class StrTest(string_tests.StringLikeTest,
 
     def test_find_adaptive_widths(self):
         # The adaptive path in Objects/stringlib/fastsearch.h needs a haystack
-        # of at least 2500 characters and a needle of at least a third of it,
-        # and it is compiled once per character width. Exercise all four.
+        # of at least 2500 characters and a needle of at least a third of it.
+        # ASCII and Latin-1 strings share the same search code.
         cases = [
             ('ascii', 'a', 'b', 'c'),
             ('latin1', '\xe9', '\xea', '\xeb'),
@@ -2491,7 +2491,7 @@ class StrTest(string_tests.StringLikeTest,
                 return self.value
 
         self.assertTypedEqual(str(WithStr('abc')), 'abc')
-        self.assertTypedEqual(str(WithStr(StrSubclass('abc'))), StrSubclass('abc'))
+        self.assertTypedEqual(str(WithStr(StrSubclass('abc'))), 'abc')
         self.assertTypedEqual(StrSubclass(WithStr('abc')), StrSubclass('abc'))
         self.assertTypedEqual(StrSubclass(WithStr(StrSubclass('abc'))),
                               StrSubclass('abc'))
@@ -2499,7 +2499,7 @@ class StrTest(string_tests.StringLikeTest,
                               StrSubclass('abc'))
 
         self.assertTypedEqual(str(StrWithStr('abc')), 'abc')
-        self.assertTypedEqual(str(StrWithStr(StrSubclass('abc'))), StrSubclass('abc'))
+        self.assertTypedEqual(str(StrWithStr(StrSubclass('abc'))), 'abc')
         self.assertTypedEqual(StrSubclass(StrWithStr('abc')), StrSubclass('abc'))
         self.assertTypedEqual(StrSubclass(StrWithStr(StrSubclass('abc'))),
                               StrSubclass('abc'))
@@ -2507,7 +2507,7 @@ class StrTest(string_tests.StringLikeTest,
                               StrSubclass('abc'))
 
         self.assertTypedEqual(str(WithRepr('<abc>')), '<abc>')
-        self.assertTypedEqual(str(WithRepr(StrSubclass('<abc>'))), StrSubclass('<abc>'))
+        self.assertTypedEqual(str(WithRepr(StrSubclass('<abc>'))), '<abc>')
         self.assertTypedEqual(StrSubclass(WithRepr('<abc>')), StrSubclass('<abc>'))
         self.assertTypedEqual(StrSubclass(WithRepr(StrSubclass('<abc>'))),
                               StrSubclass('<abc>'))

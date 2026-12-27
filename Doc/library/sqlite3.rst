@@ -1463,6 +1463,20 @@ Connection objects
       Return the total number of database rows that have been modified, inserted, or
       deleted since the database connection was opened.
 
+   .. attribute:: changes
+
+      Return the number of database rows that were modified, inserted, or
+      deleted by the most recently completed ``INSERT``, ``UPDATE``, or
+      ``DELETE`` statement on this connection.
+      Statements other than ``INSERT``, ``UPDATE``, or ``DELETE``,
+      such as ``SELECT``, leave the value unchanged.
+      An ``UPDATE`` or ``DELETE`` that matches no rows sets the value to zero.
+      See the `SQLite changes() documentation`_ for details.
+
+      .. versionadded:: next
+
+   .. _SQLite changes() documentation: https://www.sqlite.org/c3ref/changes.html
+
 
 .. _sqlite3-cursor-objects:
 

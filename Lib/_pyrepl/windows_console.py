@@ -454,10 +454,9 @@ class WindowsConsole(Console):
 
     @property
     def screen_xy(self) -> tuple[int, int]:
-        info = CONSOLE_SCREEN_BUFFER_INFO()
-        if not GetConsoleScreenBufferInfo(OutHandle, info):
-            raise WinError(get_last_error())
-        return info.dwCursorPosition.X, info.dwCursorPosition.Y
+        assert _winapi is not None  # to make mypy happy
+        _, (x, y), _, _, _ = _winapi.GetConsoleScreenBufferInfo(OutHandle)
+        return x, y
 
     def _erase_to_end(self) -> None:
         self.__write(ERASE_IN_LINE)
@@ -525,20 +524,16 @@ class WindowsConsole(Console):
     def getheightwidth(self) -> tuple[int, int]:
         """Return (height, width) where height and width are the height
         and width of the terminal window in characters."""
-        info = CONSOLE_SCREEN_BUFFER_INFO()
-        if not GetConsoleScreenBufferInfo(OutHandle, info):
-            raise WinError(get_last_error())
-        return (
-            info.srWindow.Bottom - info.srWindow.Top + 1,
-            info.srWindow.Right - info.srWindow.Left + 1,
-        )
+        assert _winapi is not None  # to make mypy happy
+        _, _, _, window, _ = _winapi.GetConsoleScreenBufferInfo(OutHandle)
+        left, top, right, bottom = window
+        return bottom - top + 1, right - left + 1
 
     def _getscrollbacksize(self) -> int:
-        info = CONSOLE_SCREEN_BUFFER_INFO()
-        if not GetConsoleScreenBufferInfo(OutHandle, info):
-            raise WinError(get_last_error())
-
-        return info.srWindow.Bottom  # type: ignore[no-any-return]
+        assert _winapi is not None  # to make mypy happy
+        _, _, _, window, _ = _winapi.GetConsoleScreenBufferInfo(OutHandle)
+        bottom: int = window[3]
+        return bottom
 
     def _read_input(self) -> INPUT_RECORD | None:
         rec = INPUT_RECORD()
@@ -717,16 +712,6 @@ class WindowsConsole(Console):
 
 
 # Windows interop
-class CONSOLE_SCREEN_BUFFER_INFO(Structure):
-    _fields_ = [
-        ("dwSize", _COORD),
-        ("dwCursorPosition", _COORD),
-        ("wAttributes", WORD),
-        ("srWindow", SMALL_RECT),
-        ("dwMaximumWindowSize", _COORD),
-    ]
-
-
 class CONSOLE_CURSOR_INFO(Structure):
     _fields_ = [
         ("dwSize", DWORD),
@@ -795,13 +780,6 @@ if sys.platform == "win32":
     assert _winapi is not None  # to make mypy happy
     _KERNEL32 = WinDLL("kernel32", use_last_error=True)
 
-    GetConsoleScreenBufferInfo = _KERNEL32.GetConsoleScreenBufferInfo
-    GetConsoleScreenBufferInfo.argtypes = [
-        HANDLE,
-        ctypes.POINTER(CONSOLE_SCREEN_BUFFER_INFO),
-    ]
-    GetConsoleScreenBufferInfo.restype = BOOL
-
     ScrollConsoleScreenBuffer = _KERNEL32.ScrollConsoleScreenBufferW
     ScrollConsoleScreenBuffer.argtypes = [
         HANDLE,
@@ -823,7 +801,6 @@ else:
     def _win_only(*args, **kwargs):
         raise NotImplementedError("Windows only")
 
-    GetConsoleScreenBufferInfo = _win_only
     ScrollConsoleScreenBuffer = _win_only
     ReadConsoleInput = _win_only
     OutHandle = 0

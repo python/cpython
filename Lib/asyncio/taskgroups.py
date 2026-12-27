@@ -147,6 +147,8 @@ class TaskGroup:
             # collected task errors silently.  Report them instead of
             # losing them.  See gh-135736.
             for suppressed_exc in self._errors:
+                if suppressed_exc is self._base_error:
+                    continue
                 self._loop.call_exception_handler({
                     'message': 'TaskGroup task exception was not '
                                'propagated because the TaskGroup body '
@@ -158,6 +160,7 @@ class TaskGroup:
                 raise self._base_error
             finally:
                 exc = None
+                pending_cancellation_error = None
 
         if self._parent_cancel_requested:
             # If this flag is set we *must* call uncancel().
@@ -179,6 +182,7 @@ class TaskGroup:
                     exc = None
         finally:
             propagate_cancellation_error = None
+            pending_cancellation_error = None
 
         if et is not None and not issubclass(et, exceptions.CancelledError):
             self._errors.append(exc)

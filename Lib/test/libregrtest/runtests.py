@@ -106,6 +106,7 @@ class RunTests:
     parallel_threads: int | None
     single_process_per_case: bool
     case_groups: tuple[tuple[TestName, tuple[TestName, ...]], ...] | None
+    peak_memory_usage: bool
 
     def copy(self, **override) -> 'RunTests':
         state = dataclasses.asdict(self)

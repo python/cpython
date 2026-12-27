@@ -5931,6 +5931,81 @@ class ThreadedTests(unittest.TestCase):
 
             self.assertEqual(sslsock.pending(), 0)
 
+    def test_oserror_does_not_leak_to_other_sockets(self):
+        # gh-158313: An OSError for one connection must not stay on the
+        # thread's OpenSSL error queue and be raised for another connection.
+        client_context, server_context, hostname = testing_context()
+        server_context.num_tickets = 0
+
+        def connect():
+            csock, ssock = socket.socketpair()
+            client = client_context.wrap_socket(
+                csock, server_hostname=hostname, do_handshake_on_connect=False)
+            server = server_context.wrap_socket(
+                ssock, server_side=True, do_handshake_on_connect=False)
+            thread = threading.Thread(target=server.do_handshake)
+            thread.start()
+            client.do_handshake()
+            thread.join()
+            return client, server
+
+        client, server = connect()
+        client2, server2 = connect()
+        with client, server, client2, server2:
+            server.close()
+            client.settimeout(support.SHORT_TIMEOUT)
+            with self.assertRaises(OSError):
+                while True:
+                    client.send(b'x' * 1024)
+
+            client2.setblocking(False)
+            self.assertRaises(ssl.SSLWantReadError, client2.recv, 1)
+
+    def test_truncated_read_does_not_leak_to_other_sockets(self):
+        # gh-158313: If the peer sends FIN then RST without close_notify,
+        # OpenSSL 3.5 queues an unexpected EOF error, followed by a system
+        # error from its attempt to send an alert.  SSL_get_error() reports
+        # SSL_ERROR_SSL, whereas a failed write reports SSL_ERROR_SYSCALL.
+        client_context, server_context, hostname = testing_context()
+        # Processing a session ticket would clear the error queue.
+        server_context.num_tickets = 0
+
+        listener = socket.create_server((HOST, 0))
+        self.addCleanup(listener.close)
+
+        def connect():
+            csock = socket.create_connection(listener.getsockname(),
+                                             timeout=support.SHORT_TIMEOUT)
+            ssock, _ = listener.accept()
+            ssock.settimeout(support.SHORT_TIMEOUT)
+            client = client_context.wrap_socket(
+                csock, server_hostname=hostname, do_handshake_on_connect=False)
+            server = server_context.wrap_socket(
+                ssock, server_side=True, do_handshake_on_connect=False)
+            thread = threading.Thread(target=server.do_handshake)
+            thread.start()
+            client.do_handshake()
+            thread.join()
+            return client, server
+
+        client, server = connect()
+        client2, server2 = connect()
+        with client, server, client2, server2:
+            server.sendall(b'part of a response')
+            server.shutdown(socket.SHUT_WR)  # FIN, without close_notify
+            server.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER,
+                              struct.pack('ii', 1, 0))
+            server.close()  # RST
+
+            # How the truncation is reported depends on the platform and the
+            # OpenSSL version: EOF (b'') or OSError.
+            with contextlib.suppress(OSError):
+                while client.recv(1024):
+                    pass
+
+            client2.setblocking(False)
+            self.assertRaises(ssl.SSLWantReadError, client2.recv, 1)
+
 
 @unittest.skipUnless(has_tls_version('TLSv1_3') and ssl.HAS_PHA,
                      "Test needs TLS 1.3 PHA")

@@ -531,15 +531,18 @@ class BaseSockTestsMixin:
 
     def test_sock_client_fail(self):
         # Keep the port bound but not listening so that no other process
-        # can take it and connections to it are refused (macOS times them
-        # out immediately instead).
+        # can take it and connections to it are refused.
         with socket.socket() as s:
             s.bind(('127.0.0.1', 0))
             address = s.getsockname()
+            if support.is_apple:
+                # Apple platforms drop connections to a bound but
+                # non-listening port, so connect() would only time out.
+                s.close()
 
             sock = socket.socket()
             sock.setblocking(False)
-            with self.assertRaises((ConnectionRefusedError, TimeoutError)):
+            with self.assertRaises(ConnectionRefusedError):
                 self.loop.run_until_complete(
                     self.loop.sock_connect(sock, address))
             sock.close()

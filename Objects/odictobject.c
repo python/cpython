@@ -690,7 +690,7 @@ _odict_add_new_node(PyODictObject *od, PyObject *key, Py_hash_t hash)
     i = _odict_get_index(od, key, hash);
     if (i < 0) {
         if (!PyErr_Occurred())
-            PyErr_SetObject(PyExc_KeyError, key);
+            _PyErr_SetKeyError(key);
         Py_DECREF(key);
         return -1;
     }
@@ -1105,7 +1105,7 @@ _odict_popkey_hash(PyObject *od, PyObject *key, PyObject *failobj,
             value = Py_NewRef(failobj);
         }
         else {
-            PyErr_SetObject(PyExc_KeyError, key);
+            _PyErr_SetKeyError(key);
         }
     }
 done:
@@ -1263,7 +1263,7 @@ OrderedDict_copy_impl(PyObject *od)
             PyObject *value = PyODict_GetItemWithError(od, key);
             if (value == NULL) {
                 if (!PyErr_Occurred())
-                    PyErr_SetObject(PyExc_KeyError, key);
+                    _PyErr_SetKeyError(key);
                 Py_DECREF(key);
                 goto fail;
             }
@@ -1344,7 +1344,7 @@ OrderedDict_move_to_end_impl(PyODictObject *self, PyObject *key, int last)
     _ODictNode *node;
 
     if (_odict_EMPTY(self)) {
-        PyErr_SetObject(PyExc_KeyError, key);
+        _PyErr_SetKeyError(key);
         return NULL;
     }
     node = last ? _odict_LAST(self) : _odict_FIRST(self);
@@ -1352,7 +1352,7 @@ OrderedDict_move_to_end_impl(PyODictObject *self, PyObject *key, int last)
         node = _odict_find_node(self, key);
         if (node == NULL) {
             if (!PyErr_Occurred())
-                PyErr_SetObject(PyExc_KeyError, key);
+                _PyErr_SetKeyError(key);
             return NULL;
         }
         if (last) {
@@ -1501,8 +1501,19 @@ odict_tp_clear(PyObject *op)
 
 /* tp_richcompare */
 
+/*[clinic input]
+@critical_section v w
+OrderedDict.__richcompare__ as odict_richcompare
+
+    v: self(type="PyObject *")
+    w: object
+    op: int
+    /
+[clinic start generated code]*/
+
 static PyObject *
-odict_richcompare_lock_held(PyObject *v, PyObject *w, int op)
+odict_richcompare_impl(PyObject *v, PyObject *w, int op)
+/*[clinic end generated code: output=b24a20f5085cda1d input=e9e79881e97c2e56]*/
 {
     if (!PyODict_Check(v) || !PyAnyDict_Check(w)) {
         Py_RETURN_NOTIMPLEMENTED;
@@ -1533,16 +1544,6 @@ odict_richcompare_lock_held(PyObject *v, PyObject *w, int op)
     } else {
         Py_RETURN_NOTIMPLEMENTED;
     }
-}
-
-static PyObject *
-odict_richcompare(PyObject *v, PyObject *w, int op)
-{
-    PyObject *res;
-    Py_BEGIN_CRITICAL_SECTION2(v, w);
-    res = odict_richcompare_lock_held(v, w, op);
-    Py_END_CRITICAL_SECTION2();
-    return res;
 }
 
 /* tp_iter */
@@ -1766,7 +1767,7 @@ odictiter_nextkey_lock_held(odictiterobject *di)
     node = _odict_find_node(di->di_odict, di->di_current);
     if (node == NULL) {
         if (!PyErr_Occurred())
-            PyErr_SetObject(PyExc_KeyError, di->di_current);
+            _PyErr_SetKeyError(di->di_current);
         /* Must have been deleted. */
         Py_CLEAR(di->di_current);
         return NULL;
@@ -1828,7 +1829,7 @@ odictiter_iternext_impl(PyObject *self)
 
     if (PyDict_GetItemRef((PyObject *)di->di_odict, key, &value) != 1) {
         if (!PyErr_Occurred())
-            PyErr_SetObject(PyExc_KeyError, key);
+            _PyErr_SetKeyError(key);
         Py_DECREF(key);
         goto error;
     }
