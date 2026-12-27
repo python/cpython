@@ -1,3 +1,4 @@
+import functools
 import importlib
 import inspect
 import os
@@ -109,6 +110,19 @@ class FancyCompleterTests(unittest.TestCase):
         compl = Completer({'foo': foo}, use_colors=False)
         self.assertEqual(compl.attr_matches('foo.b'), ['foo.bar'])
         self.assertFalse(foo.property_called)
+
+    def test_descriptor_not_evaluated(self):
+        class Foo:
+            baz = 1
+
+            @functools.cached_property
+            def bar(self):
+                raise RuntimeError("bar should not be evaluated")
+
+        compl = Completer({'foo': Foo()}, use_colors=False)
+        self.assertEqual(compl.attr_matches('foo.bar'), ['foo.bar'])
+        self.assertEqual(compl.attr_matches('foo.'), ['foo.ba'])
+        self.assertEqual(compl.attr_matches('foo.ba'), ['foo.bar', 'foo.baz'])
 
     def test_excessive_getattr(self):
         class Foo:
