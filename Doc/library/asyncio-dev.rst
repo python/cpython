@@ -120,7 +120,8 @@ code in a different process.
 Running Blocking Code
 =====================
 
-Blocking (CPU-bound) code should not be called directly.  For example,
+Blocking code, whether :term:`CPU-bound` or :term:`I/O-bound`, should not
+be called directly from the event loop thread.  For example,
 if a function performs a CPU-intensive calculation for 1 second,
 all concurrent asyncio Tasks and IO operations would be delayed
 by 1 second.
@@ -158,7 +159,7 @@ Detect never-awaited coroutines
 
 When a coroutine function is called, but not awaited
 (e.g. ``coro()`` instead of ``await coro()``)
-or the coroutine is not scheduled with :meth:`asyncio.create_task`, asyncio
+or the coroutine is not scheduled with :func:`asyncio.create_task`, asyncio
 will emit a :exc:`RuntimeWarning`::
 
     import asyncio
@@ -180,17 +181,17 @@ Output in debug mode::
 
   test.py:7: RuntimeWarning: coroutine 'test' was never awaited
   Coroutine created at (most recent call last)
-    File "../t.py", line 9, in <module>
+    File "test.py", line 9, in <module>
       asyncio.run(main(), debug=True)
 
     < .. >
 
-    File "../t.py", line 7, in main
+    File "test.py", line 7, in main
       test()
     test()
 
 The usual fix is to either await the coroutine or call the
-:meth:`asyncio.create_task` function::
+:func:`asyncio.create_task` function::
 
     async def main():
         await test()
@@ -219,9 +220,8 @@ Example of an unhandled exception::
 Output::
 
     Task exception was never retrieved
-    future: <Task finished coro=<bug() done, defined at test.py:3>
+    future: <Task finished name='Task-2' coro=<bug() done, defined at test.py:3>
       exception=Exception('not consumed')>
-
     Traceback (most recent call last):
       File "test.py", line 4, in bug
         raise Exception("not consumed")
@@ -235,17 +235,20 @@ traceback where the task was created::
 Output in debug mode::
 
     Task exception was never retrieved
-    future: <Task finished coro=<bug() done, defined at test.py:3>
-        exception=Exception('not consumed') created at asyncio/tasks.py:321>
-
+    future: <Task finished name='Task-2' coro=<bug() done, defined at test.py:3>
+      exception=Exception('not consumed') created at asyncio/tasks.py:409>
     source_traceback: Object created at (most recent call last):
-      File "../t.py", line 9, in <module>
+      File "test.py", line 9, in <module>
         asyncio.run(main(), debug=True)
 
     < .. >
 
+      File "test.py", line 7, in main
+        asyncio.create_task(bug())
+      File "asyncio/tasks.py", line 409, in create_task
+        return loop.create_task(coro, **kwargs)
     Traceback (most recent call last):
-      File "../t.py", line 4, in bug
+      File "test.py", line 4, in bug
         raise Exception("not consumed")
     Exception: not consumed
 

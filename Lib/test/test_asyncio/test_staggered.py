@@ -124,6 +124,40 @@ class StaggeredTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsInstance(excs[2], asyncio.CancelledError)
 
 
+    async def test_win_while_cancelling(self):
+        # gh-163352: a win must not raise CancelledError in a caller that
+        # is already being cancelled, e.g. one running cleanup code.
+        task = asyncio.current_task()
+        task.cancel()
+        try:
+            await asyncio.sleep(0)
+        except asyncio.CancelledError:
+            pass
+        self.assertEqual(task.cancelling(), 1)
+
+        async def coro(index):
+            if index == 0:
+                await asyncio.sleep(10)
+            return f'Res: {index}'
+
+        try:
+            winner, index, excs = await staggered_race(
+                [
+                    lambda: coro(0),
+                    lambda: coro(1),
+                ],
+                delay=0.01,
+            )
+            self.assertEqual(task.cancelling(), 1)
+        finally:
+            task.uncancel()
+
+        self.assertEqual(winner, 'Res: 1')
+        self.assertEqual(index, 1)
+        self.assertEqual(len(excs), 2)
+        self.assertIsInstance(excs[0], asyncio.CancelledError)
+        self.assertIsNone(excs[1])
+
     async def test_cancelled(self):
         log = []
         with self.assertRaises(TimeoutError):
@@ -148,4 +182,5 @@ class StaggeredTests(unittest.IsolatedAsyncioTestCase):
                     log.append("cancelled 3")
                     raise
 
-        self.assertListEqual(log, ["cancelled 1", "cancelled 2", "cancelled 3"])
+        # The task group forwards only the first cancellation to the children.
+        self.assertListEqual(log, ["cancelled 1", "cancelled 3"])

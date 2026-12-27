@@ -566,6 +566,14 @@ class ThreadedRDSSocketTest(SocketRDSTest, ThreadableTest):
         SocketRDSTest.__init__(self, methodName=methodName)
         ThreadableTest.__init__(self)
 
+    def setUp(self):
+        self.server_done = threading.Event()
+        super().setUp()
+
+    def tearDown(self):
+        self.server_done.set()
+        super().tearDown()
+
     def clientSetUp(self):
         self.cli = socket.socket(socket.PF_RDS, socket.SOCK_SEQPACKET, 0)
         try:
@@ -578,6 +586,10 @@ class ThreadedRDSSocketTest(SocketRDSTest, ThreadableTest):
             pass
 
     def clientTearDown(self):
+        # gh-136110: If the client socket is closed before the server
+        # received the message, the kernel drops it and the server hangs.
+        if not self.server_crashed:
+            self.server_done.wait(support.SHORT_TIMEOUT)
         self.cli.close()
         self.cli = None
         ThreadableTest.clientTearDown(self)
@@ -1880,19 +1892,16 @@ class GeneralModuleTests(unittest.TestCase):
     @unittest.skipUnless(support.is_resource_enabled('network'),
                          'network is not enabled')
     def test_idna(self):
-        # Check for internet access before running test
-        # (issue #12804, issue #25138).
-        with socket_helper.transient_internet('python.org'):
-            socket.gethostbyname('python.org')
-
-        # these should all be successful
         domain = 'испытание.pythontest.net'
-        socket.gethostbyname(domain)
-        socket.gethostbyname_ex(domain)
-        socket.getaddrinfo(domain,0,socket.AF_UNSPEC,socket.SOCK_STREAM)
-        # this may not work if the forward lookup chooses the IPv6 address, as that doesn't
-        # have a reverse entry yet
-        # socket.gethostbyaddr('испытание.python.org')
+
+        # gh-163274: Ignore transient internet issues
+        with socket_helper.transient_internet('python.org'):
+            socket.gethostbyname(domain)
+            socket.gethostbyname_ex(domain)
+            socket.getaddrinfo(domain,0,socket.AF_UNSPEC,socket.SOCK_STREAM)
+            # this may not work if the forward lookup chooses the IPv6 address,
+            # as that doesn't have a reverse entry yet
+            # socket.gethostbyaddr('испытание.python.org')
 
     def check_sendall_interrupted(self, with_timeout):
         # socketpair() is not strictly required, but it makes things easier.
@@ -2123,6 +2132,39 @@ class GeneralModuleTests(unittest.TestCase):
         sockaddr = ('ff02::1de:c0:face:8D', 1234, 0, ifindex)  # Note capital letter `D`.
         nameinfo = socket.getnameinfo(sockaddr, socket.NI_NUMERICHOST | socket.NI_NUMERICSERV)
         self.assertEqual(nameinfo, ('ff02::1de:c0:face:8d%' + str(ifindex), '1234'))
+
+    def test_getaddrinfo_null_bytes(self):
+        # getaddrinfo() must reject embedded null bytes instead of silently
+        # truncating the host or port at the C boundary.  The checks run
+        # before any name resolution, so no network access is needed.
+        hosts = [
+            # embedded
+            'local\0host', b'local\0host',
+            # trailing
+            'localhost\0', b'localhost\0',
+            # leading (truncates to '')
+            '\0localhost', b'\0localhost',
+            '\0', b'\0',
+            # non-ASCII, goes through IDNA
+            'b\xfccher\0.example',
+        ]
+        for host in hosts:
+            with self.subTest(host=host):
+                with self.assertRaisesRegex(ValueError, 'host'):
+                    socket.getaddrinfo(host, 80)
+
+        ports = [
+            '8\x000',
+            b'8\x000',
+            'http\0',
+            b'http\0',
+            '\0',
+            b'\0'
+        ]
+        for port in ports:
+            with self.subTest(port=port):
+                with self.assertRaisesRegex(ValueError, 'port'):
+                    socket.getaddrinfo("localhost", port)
 
     def test_str_for_enums(self):
         # Make sure that the AF_* and SOCK_* constants have enum-like string
@@ -3214,6 +3256,26 @@ class BasicTCPTest(SocketConnectedTest):
 
     def _testFromFd(self):
         self.serv_conn.send(MSG)
+
+    def testFromFdError(self):
+        # Make sure that the fromfd() duplicated socket is closed on error.
+        fd = self.cli_conn.fileno()
+        # Wait for the client thread to close its socket, otherwise
+        # fd_count() can race with clientTearDown().
+        self.done.wait()
+        fd_count_before = os_helper.fd_count()
+
+        with self.assertRaises(TypeError):
+            socket.fromfd(fd, "not-a-valid-family", socket.SOCK_STREAM)
+        with self.assertRaises(TypeError):
+            socket.fromfd(fd, socket.AF_INET, "not-a-valid-type")
+        with self.assertRaises(OverflowError):
+            socket.fromfd(fd, socket.AF_INET, 1 << 100)
+
+        self.assertEqual(os_helper.fd_count(), fd_count_before)
+
+    def _testFromFdError(self):
+        pass
 
     def testDup(self):
         # Testing dup()
@@ -4309,7 +4371,8 @@ class SCMRightsTest(SendrecvmsgServerTimeoutBase):
             nbytes = self.sendmsgToServer([msg])
         self.assertEqual(nbytes, len(msg))
 
-    @unittest.skipIf(is_apple, "skipping, see issue #12958")
+    @unittest.skipIf(support.is_apple_mobile, "skipping, see issue gh-57167")
+    @support.requires_mac_ver(14, 0)
     def testFDPassEmpty(self):
         # Try to pass an empty FD array.  Can receive either no array
         # or an empty array.
@@ -6123,6 +6186,8 @@ class NetworkConnectionAttributesTest(SocketTCPTest, ThreadableTest):
         self.source_port = socket_helper.find_unused_port()
 
     def clientTearDown(self):
+        # TestCase cleanups run in the server thread and could close the
+        # socket while the client thread is still using it.
         if self.cli is not None:
             self.cli.close()
         self.cli = None
@@ -6136,7 +6201,6 @@ class NetworkConnectionAttributesTest(SocketTCPTest, ThreadableTest):
     def _testFamily(self):
         self.cli = socket.create_connection((HOST, self.port),
                             timeout=support.LOOPBACK_TIMEOUT)
-        self.addCleanup(self.cli.close)
         self.assertEqual(self.cli.family, 2)
 
     testSourceAddress = _justAccept
@@ -6144,7 +6208,6 @@ class NetworkConnectionAttributesTest(SocketTCPTest, ThreadableTest):
         self.cli = socket.create_connection((HOST, self.port),
                             timeout=support.LOOPBACK_TIMEOUT,
                             source_address=('', self.source_port))
-        self.addCleanup(self.cli.close)
         self.assertEqual(self.cli.getsockname()[1], self.source_port)
         # The port number being used is sufficient to show that the bind()
         # call happened.
@@ -6156,7 +6219,6 @@ class NetworkConnectionAttributesTest(SocketTCPTest, ThreadableTest):
         socket.setdefaulttimeout(42)
         try:
             self.cli = socket.create_connection((HOST, self.port))
-            self.addCleanup(self.cli.close)
         finally:
             socket.setdefaulttimeout(None)
         self.assertEqual(self.cli.gettimeout(), 42)
@@ -6168,7 +6230,6 @@ class NetworkConnectionAttributesTest(SocketTCPTest, ThreadableTest):
         socket.setdefaulttimeout(30)
         try:
             self.cli = socket.create_connection((HOST, self.port), timeout=None)
-            self.addCleanup(self.cli.close)
         finally:
             socket.setdefaulttimeout(None)
         self.assertEqual(self.cli.gettimeout(), None)
@@ -6181,7 +6242,6 @@ class NetworkConnectionAttributesTest(SocketTCPTest, ThreadableTest):
     testTimeoutValueNonamed = _justAccept
     def _testTimeoutValueNonamed(self):
         self.cli = socket.create_connection((HOST, self.port), 30)
-        self.addCleanup(self.cli.close)
         self.assertEqual(self.cli.gettimeout(), 30)
 
 
@@ -6879,6 +6939,11 @@ class TestSocketSharing(SocketTCPTest):
         data = self.serv.share(os.getpid())
         self.assertRaises(ValueError, socket.fromshare, data[:-1])
         self.assertRaises(ValueError, socket.fromshare, data+b"foo")
+
+        # socket.share() creates a socket handle for the target process using
+        # WSADuplicateSocket(), which must be closed to prevent a handle leak.
+        shared = socket.fromshare(data)
+        shared.close()
 
     def compareSockets(self, org, other):
         # socket sharing is expected to work only for blocking socket

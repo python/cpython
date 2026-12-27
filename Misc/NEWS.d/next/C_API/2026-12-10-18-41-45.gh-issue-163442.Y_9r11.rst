@@ -1,0 +1,6 @@
+Add identifiers for getting built-in types (including exceptions) with
+:c:func:`Py_GetConstant`. All have the form :samp:`Py_CONSTANT_Exc_{name}`
+or :samp:`Py_CONSTANT_{name}_Type`; a full list is available at :ref:`a
+dedicated page <py_getconstant-full-list>`. When compiling for the
+:ref:`Stable ABI <stable>`, the existing names for the types are replaced by
+macros that call :c:func:`Py_GetConstantBorrowed`.
