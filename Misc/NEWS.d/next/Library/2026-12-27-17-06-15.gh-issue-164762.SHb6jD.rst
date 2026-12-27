@@ -1,0 +1,4 @@
+Fix :mod:`linecache` emitting a :exc:`DeprecationWarning` and
+:func:`warnings.warn_explicit` raising :exc:`ValueError` for the module
+globals of the main script in :mod:`multiprocessing` child processes started
+with the ``spawn`` or ``forkserver`` start method.
