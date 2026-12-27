@@ -782,7 +782,7 @@ _grouper_next_lock_held(PyObject *op)
         Py_DECREF(currkey);
         return NULL;
     }
-    
+
     Py_DECREF(currkey);
     r = gbo->currvalue;
     gbo->currvalue = NULL;
