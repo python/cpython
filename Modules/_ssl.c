@@ -1014,7 +1014,17 @@ newPySSLSocket(PySSLContext *sslctx, PySocketSockObject *sock,
 #endif
     SSL_set_app_data(self->ssl, self);
     if (sock) {
+#ifdef OPENSSL_NO_SOCK
+        /* OpenSSL built without sockets has no SSL_set_fd(); TLS is only
+         * available through memory BIOs (ssl.SSLObject). */
+        PyErr_SetString(PyExc_NotImplementedError,
+                        "ssl over a raw socket fd is not supported; "
+                        "use ssl.SSLObject with memory BIOs instead");
+        Py_DECREF(self);
+        return NULL;
+#else
         SSL_set_fd(self->ssl, Py_SAFE_DOWNCAST(sock->sock_fd, SOCKET_T, int));
+#endif
     } else {
         /* BIOs are reference counted and SSL_set_bio borrows our reference.
          * To prevent a double free in memory_bio_dealloc() we need to take an

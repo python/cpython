@@ -1,0 +1,5 @@
+The :mod:`ssl` module now builds against OpenSSL configured with
+``no-sock``, as used on targets without BSD sockets such as WASI. Wrapping
+a raw socket file descriptor raises :exc:`NotImplementedError` on such a
+build; :class:`ssl.SSLObject` with memory BIOs remains available.
+Patch by PAzter1101.
