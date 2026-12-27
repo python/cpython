@@ -1071,14 +1071,6 @@ set_version_unlocked(PyTypeObject *tp, unsigned int version)
 {
     assert(version == 0 || (tp->tp_versions_used != _Py_ATTR_CACHE_UNUSED));
 #ifndef Py_GIL_DISABLED
-    PyInterpreterState *interp = _PyInterpreterState_GET();
-    // lookup the old version and set to null
-    if (tp->tp_version_tag != 0) {
-        PyTypeObject **slot =
-            interp->types.type_version_cache
-            + (tp->tp_version_tag % TYPE_VERSION_CACHE_SIZE);
-        *slot = NULL;
-    }
     if (version) {
         tp->tp_versions_used++;
     }
@@ -1088,14 +1080,6 @@ set_version_unlocked(PyTypeObject *tp, unsigned int version)
     }
 #endif
     FT_ATOMIC_STORE_UINT_RELAXED(tp->tp_version_tag, version);
-#ifndef Py_GIL_DISABLED
-    if (version != 0) {
-        PyTypeObject **slot =
-            interp->types.type_version_cache
-            + (version % TYPE_VERSION_CACHE_SIZE);
-        *slot = tp;
-    }
-#endif
 }
 
 void
@@ -1261,67 +1245,12 @@ type_mro_modified(PyTypeObject *type, PyObject *bases)
     }
 }
 
-/*
-The Tier 2 interpreter requires looking up the type object by the type version, so it can install
-watchers to understand when they change.
-
-So we add a global cache from type version to borrowed references of type objects.
-
-This is similar to func_version_cache.
-*/
-
 void
 _PyType_SetVersion(PyTypeObject *tp, unsigned int version)
 {
     BEGIN_TYPE_LOCK();
     set_version_unlocked(tp, version);
     END_TYPE_LOCK();
-}
-
-PyTypeObject *
-_PyType_LookupByVersion(unsigned int version)
-{
-#ifdef Py_GIL_DISABLED
-    return NULL;
-#else
-    switch (version) {
-        case _Py_TYPE_VERSION_INT:
-            return &PyLong_Type;
-        case _Py_TYPE_VERSION_FLOAT:
-            return &PyFloat_Type;
-        case _Py_TYPE_VERSION_LIST:
-            return &PyList_Type;
-        case _Py_TYPE_VERSION_TUPLE:
-            return &PyTuple_Type;
-        case _Py_TYPE_VERSION_STR:
-            return &PyUnicode_Type;
-        case _Py_TYPE_VERSION_SET:
-            return &PySet_Type;
-        case _Py_TYPE_VERSION_FROZEN_SET:
-            return &PyFrozenSet_Type;
-        case _Py_TYPE_VERSION_DICT:
-            return &PyDict_Type;
-        case _Py_TYPE_VERSION_BYTEARRAY:
-            return &PyByteArray_Type;
-        case _Py_TYPE_VERSION_BYTES:
-            return &PyBytes_Type;
-        case _Py_TYPE_VERSION_COMPLEX:
-            return &PyComplex_Type;
-        case _Py_TYPE_VERSION_FROZENDICT:
-            return &PyFrozenDict_Type;
-        default:
-            break;
-    }
-
-    PyInterpreterState *interp = _PyInterpreterState_GET();
-    PyTypeObject **slot =
-        interp->types.type_version_cache
-        + (version % TYPE_VERSION_CACHE_SIZE);
-    if (*slot && (*slot)->tp_version_tag == version) {
-        return *slot;
-    }
-    return NULL;
-#endif
 }
 
 #define MAX_VERSIONS_PER_CLASS 1000
