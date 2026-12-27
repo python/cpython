@@ -867,6 +867,18 @@ class TestSpecifics(unittest.TestCase):
         # check_limit("a", " if a else a")
         # check_limit("if a: pass", "\nelif a: pass", mode="exec")
 
+    @support.cpython_only
+    @unittest.skipIf(support.is_wasi, "exhausts limited stack on WASI")
+    @support.run_with_limited_c_stack(500_000, size=256 * 1024)
+    @support.skip_emscripten_stack_overflow()
+    def test_nested_lambda_small_stack(self):
+        # Symbol table analysis recurses over nested scopes.  Compiling
+        # deeply nested lambdas in a thread with a small stack should
+        # raise RecursionError instead of crashing.
+        compile("lambda: " * 100 + "1", '<test>', 'eval')
+        with self.assertRaises(RecursionError):
+            compile("lambda: " * 1100 + "1", '<test>', 'eval')
+
     def test_null_terminated(self):
         # The source code is null-terminated internally, but bytes-like
         # objects are accepted, which could be not terminated.

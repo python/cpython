@@ -1,0 +1,2 @@
+Fix a crash when compiling deeply nested lambdas in a thread with a
+small stack.
