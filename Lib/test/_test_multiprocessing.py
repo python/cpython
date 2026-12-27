@@ -149,10 +149,28 @@ def wait_for_handle(handle, timeout):
         timeout = None
     return wait([handle], timeout)
 
+def _localhost_has_ipv4():
+    try:
+        infos = socket.getaddrinfo('localhost', 0, type=socket.SOCK_STREAM)
+    except OSError:
+        return False
+    return any(info[0] == socket.AF_INET for info in infos)
+
+# The host can have no IPv4 address, for example if "localhost"
+# is only aliased to ::1.
+if _localhost_has_ipv4():
+    LOCALHOST = socket_helper.HOST
+    LOCALHOST_FAMILY = 'AF_INET'
+else:
+    LOCALHOST = '::1'
+    LOCALHOST_FAMILY = 'AF_INET6'
+
 def connection_families(connection):
     families = connection.families
     if not socket_helper.IPV6_ENABLED:
         families = [family for family in families if family != 'AF_INET6']
+    if LOCALHOST_FAMILY != 'AF_INET':
+        families = [family for family in families if family != 'AF_INET']
     return families
 
 try:
@@ -3985,7 +4003,7 @@ class _TestRemoteManager(BaseTestCase):
         authkey = os.urandom(32)
 
         manager = QueueManager(
-            address=(socket_helper.HOST, 0), authkey=authkey, serializer=SERIALIZER,
+            address=(LOCALHOST, 0), authkey=authkey, serializer=SERIALIZER,
             shutdown_timeout=SHUTDOWN_TIMEOUT)
         manager.start()
         self.addCleanup(manager.shutdown)
@@ -4027,7 +4045,7 @@ class _TestManagerRestart(BaseTestCase):
     def test_rapid_restart(self):
         authkey = os.urandom(32)
         manager = QueueManager(
-            address=(socket_helper.HOST, 0), authkey=authkey,
+            address=(LOCALHOST, 0), authkey=authkey,
             serializer=SERIALIZER, shutdown_timeout=SHUTDOWN_TIMEOUT)
         try:
             srvr = manager.get_server()
@@ -4608,7 +4626,8 @@ class _TestPicklingConnections(BaseTestCase):
             new_conn.close()
             l.close()
 
-        l = socket.create_server((socket_helper.HOST, 0))
+        l = socket.create_server((LOCALHOST, 0),
+                                 family=getattr(socket, LOCALHOST_FAMILY))
         conn.send(l.getsockname())
         new_conn, addr = l.accept()
         conn.send(new_conn)
@@ -4625,8 +4644,7 @@ class _TestPicklingConnections(BaseTestCase):
             client.close()
 
         address, msg = conn.recv()
-        client = socket.socket()
-        client.connect(address)
+        client = socket.create_connection(address[:2])
         client.sendall(msg.upper())
         client.close()
 
@@ -6095,8 +6113,7 @@ class TestWait(unittest.TestCase):
 
     @classmethod
     def _child_test_wait_socket(cls, address, slow):
-        s = socket.socket()
-        s.connect(address)
+        s = socket.create_connection(address[:2])
         for i in range(10):
             if slow:
                 time.sleep(random.random() * 0.100)
@@ -6106,7 +6123,8 @@ class TestWait(unittest.TestCase):
     @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
     def test_wait_socket(self, slow=False):
         from multiprocessing.connection import wait
-        l = socket.create_server((socket_helper.HOST, 0))
+        l = socket.create_server((LOCALHOST, 0),
+                                 family=getattr(socket, LOCALHOST_FAMILY))
         addr = l.getsockname()
         readers = []
         procs = []
@@ -6310,7 +6328,7 @@ class TestTimeouts(unittest.TestCase):
         try:
             socket.setdefaulttimeout(0.1)
             parent, child = multiprocessing.Pipe(duplex=True)
-            l = multiprocessing.connection.Listener(family='AF_INET')
+            l = multiprocessing.connection.Listener(family=LOCALHOST_FAMILY)
             p = multiprocessing.Process(target=self._test_timeout,
                                         args=(child, l.address))
             p.start()
