@@ -1,0 +1,4 @@
+Fix :attr:`~ipaddress.IPv4Address.reverse_pointer` of
+:class:`ipaddress.IPv4Interface` objects including the prefix length in the
+returned name. It now returns the reverse DNS name of the interface's
+address.
