@@ -438,7 +438,7 @@ through all other variables that refer to it.::
    True
    >>> rgba.append("Alph")
    >>> rgb
-   ["Red", "Green", "Blue", "Alph"]
+   ['Red', 'Green', 'Blue', 'Alph']
 
 All slice operations return a new list containing the requested elements.  This
 means that the following slice returns a
@@ -447,9 +447,9 @@ means that the following slice returns a
    >>> correct_rgba = rgba[:]
    >>> correct_rgba[-1] = "Alpha"
    >>> correct_rgba
-   ["Red", "Green", "Blue", "Alpha"]
+   ['Red', 'Green', 'Blue', 'Alpha']
    >>> rgba
-   ["Red", "Green", "Blue", "Alph"]
+   ['Red', 'Green', 'Blue', 'Alph']
 
 Assignment to slices is also possible, and this can even change the size of the
 list or clear it entirely::

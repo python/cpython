@@ -1,0 +1,2 @@
+Fix NaN's unpacking with :func:`struct.unpack` on RISC-V: preserve sign and
+payload with ``'f'``/``'Zf'`` type codes.  Patch by Sergey B Kirpichev.

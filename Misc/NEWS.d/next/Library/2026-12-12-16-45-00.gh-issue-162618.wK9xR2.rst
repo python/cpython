@@ -1,0 +1,4 @@
+Fix :meth:`!weakref.WeakSet.intersection_update` (``&=``),
+:meth:`!weakref.WeakSet.symmetric_difference_update` (``^=``), and
+:meth:`!weakref.WeakSet.symmetric_difference` (``^``) leaving dead weak
+references behind in :class:`weakref.WeakSet`.
