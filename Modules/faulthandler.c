@@ -143,12 +143,14 @@ faulthandler_get_fileno(PyObject **file_ptr)
         return -1;
     }
 
-    int fd;
+    int fd = -1;
     if (PyLong_Check(result)) {
         fd = PyLong_AsInt(result);
-    }
-    else {
-        fd = -1;
+        if (fd == -1 && PyErr_Occurred()) {
+            Py_DECREF(result);
+            Py_DECREF(file);
+            return -1;
+        }
     }
     Py_DECREF(result);
 

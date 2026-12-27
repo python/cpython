@@ -964,6 +964,53 @@ class FaultHandlerTests(unittest.TestCase):
             with self.check_stderr_none():
                 faulthandler.register(signal.SIGUSR1)
 
+    def test_invalid_fileno(self):
+        class FakeFile:
+            def __init__(self, fd):
+                self._fd = fd
+            def fileno(self):
+                return self._fd
+
+        calls = [
+            lambda f: faulthandler.enable(file=f),
+            lambda f: faulthandler.dump_traceback(file=f),
+            lambda f: faulthandler.dump_c_stack(file=f),
+            lambda f: faulthandler.dump_traceback_later(1e-3, file=f),
+        ]
+        if hasattr(faulthandler, "register"):
+            calls.append(lambda f: faulthandler.register(signal.SIGUSR1, file=f))
+
+        for call in calls:
+            for fd in (1 << 100, -(1 << 100)):
+                with self.subTest(call=call, fd=fd):
+                    with self.assertRaises(OverflowError):
+                        call(FakeFile(fd))
+                    with self.assertRaises(OverflowError):
+                        call(fd)
+            for fd in (-1, "not an int"):
+                with self.subTest(call=call, fd=fd):
+                    with self.assertRaises(RuntimeError) as cm:
+                        call(FakeFile(fd))
+                    self.assertEqual(
+                        str(cm.exception),
+                        "file.fileno() is not a valid file descriptor",
+                    )
+            with self.subTest(call=call, fd=-1, direct=True):
+                with self.assertRaises(ValueError) as cm:
+                    call(-1)
+                self.assertEqual(
+                    str(cm.exception),
+                    "file is not a valid file descriptor",
+                )
+
+        stderr = sys.stderr
+        try:
+            sys.stderr = FakeFile(1 << 100)
+            with self.assertRaises(OverflowError):
+                faulthandler.dump_traceback()
+        finally:
+            sys.stderr = stderr
+
     @unittest.skipUnless(MS_WINDOWS, 'specific to Windows')
     def test_raise_exception(self):
         for exc, name in (
