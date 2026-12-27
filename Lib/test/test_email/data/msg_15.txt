@@ -3,8 +3,8 @@ Received: from fepD.post.tele.dk (195.41.46.149) by mail.groupcare.dk (LSMTP for
 User-Agent: Microsoft-Outlook-Express-Macintosh-Edition/5.02.2106
 Subject: XX
 From: xx@xx.dk
-To: XX
-Message-ID: <xxxx>
+To: xx@xx.dk
+Message-ID: <xxxx@xx.dk>
 Mime-version: 1.0
 Content-type: multipart/mixed;
    boundary="MS_Mac_OE_3071477847_720252_MIME_Part"

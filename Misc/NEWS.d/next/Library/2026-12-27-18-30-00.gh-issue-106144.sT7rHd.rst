@@ -1,0 +1,3 @@
+Raise defects found in message headers when parsing a message with
+:data:`email.policy.strict` or another :class:`~email.policy.EmailPolicy` whose
+:attr:`~email.policy.Policy.raise_on_defect` is true.

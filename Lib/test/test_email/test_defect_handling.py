@@ -3,6 +3,7 @@ import unittest
 import contextlib
 from email import policy
 from email import errors
+from email.headerregistry import HeaderRegistry
 from test.test_email import TestEmailBase
 
 
@@ -19,7 +20,7 @@ class TestDefectsBase:
         source = textwrap.dedent("""\
             Subject: XX
             From: xx@xx.dk
-            To: XX
+            To: xx@xx.dk
             Mime-version: 1.0
             Content-type: multipart/mixed;
                boundary="MS_Mac_OE_3071477847_720252_MIME_Part"
@@ -65,7 +66,7 @@ class TestDefectsBase:
     def test_multipart_no_boundary(self):
         source = textwrap.dedent("""\
             Date: Fri, 6 Apr 2001 09:23:06 -0800 (GMT-0800)
-            From: foobar
+            From: foobar@example.com
             Subject: broken mail
             MIME-Version: 1.0
             Content-Type: multipart/report; report-type=delivery-status;
@@ -373,6 +374,96 @@ class TestDefectRaising(TestDefectsBase, TestEmailBase):
 
     def get_defects(self, obj):
         return obj.defects
+
+
+class TestHeaderDefectRaising(TestEmailBase):
+
+    policy = policy.strict
+    message = None
+
+    def test_defective_header_raises(self):
+        for header, defect in [
+            ('Date: xxx', errors.InvalidDateDefect),
+            ('Date:', errors.HeaderMissingRequiredValue),
+            ('From: "Bad from header" <bad, value>',
+             errors.InvalidHeaderDefect),
+            ('To: a@example.com,\n <b@example.com', errors.InvalidHeaderDefect),
+            ('Message-ID: <no-at-sign>', errors.InvalidHeaderDefect),
+            ('To: K\xf6ln <a@example.com>', errors.UndecodableBytesDefect),
+        ]:
+            source = f'Subject: test\n{header}\n\nbody\n'.encode()
+            with self.subTest(header=header):
+                with self.assertRaises(defect):
+                    self._bytes_msg(source)
+
+    def test_defective_header_in_subpart_raises(self):
+        source = textwrap.dedent("""\
+            Content-Type: multipart/mixed; boundary="xx"
+
+            --xx
+            Content-Type: text
+
+            body
+            --xx--
+            """)
+        with self.assertRaises(errors.InvalidHeaderDefect):
+            self._str_msg(source)
+
+    def test_source_is_preserved(self):
+        source = textwrap.dedent("""\
+            Received: from a.example.com by b.example.com;
+            \tFri, 21 Nov 1997 09:55:06 -0600
+            From: "Joe Q. Public"
+             <joe@example.com>
+            To: A Group:c@example.com,
+              =?utf-8?q?K=C3=B6ln?= <d@example.com>;
+            Bcc:
+            Subject: raw K\xf6ln
+            Content-Type: text/plain;
+             charset="utf-8"
+
+            body
+            """).encode()
+        msg = self._bytes_msg(source)
+        default_msg = self._bytes_msg(source, policy=policy.default)
+        self.assertEqual(list(msg.raw_items()), list(default_msg.raw_items()))
+        self.assertEqual(msg.as_bytes(), default_msg.as_bytes())
+
+    def test_header_not_parsed_unless_strict(self):
+        class CountingFactory(HeaderRegistry):
+            names = []
+            def __call__(self, name, value):
+                self.names.append(name)
+                return super().__call__(name, value)
+        lazy = policy.default.clone(header_factory=CountingFactory())
+        msg = self._str_msg('Date: xxx\n\nbody\n', policy=lazy)
+        self.assertNotIn('Date', CountingFactory.names)
+        self.assertEqual(msg.defects, [])
+        self.assertDefectsEqual(msg['Date'].defects,
+                                [errors.InvalidDateDefect])
+
+    def test_raw_utf8_header_with_utf8_policy(self):
+        source = 'To: K\xf6ln <a@example.com>\n\n'.encode()
+        msg = self._bytes_msg(source, policy=policy.SMTPUTF8 + policy.strict)
+        self.assertEqual(msg['to'].addresses[0].addr_spec, 'a@example.com')
+
+    def test_handle_defect_can_be_overridden(self):
+        class MyPolicy(policy.EmailPolicy):
+            def handle_defect(self, obj, defect):
+                if not isinstance(defect, errors.ObsoleteHeaderDefect):
+                    super().handle_defect(obj, defect)
+        mypolicy = MyPolicy(raise_on_defect=True)
+        obsolete = 'From: Joe Q. Public <joe@example.com>\n\n'
+        with self.assertRaises(errors.ObsoleteHeaderDefect):
+            self._str_msg(obsolete)
+        self._str_msg(obsolete, policy=mypolicy)
+        with self.assertRaises(errors.InvalidDateDefect):
+            self._str_msg('Date: xxx\n\n', policy=mypolicy)
+
+    def test_header_factory_without_defects(self):
+        mypolicy = self.policy.clone(header_factory=lambda name, value: value)
+        msg = self._str_msg('X-Foo: bar\n\n', policy=mypolicy)
+        self.assertEqual(msg['X-Foo'], 'bar')
 
 
 if __name__ == '__main__':

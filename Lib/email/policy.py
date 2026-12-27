@@ -129,10 +129,20 @@ class EmailPolicy(Policy):
         stripping any trailing carriage return or linefeed characters.  (This
         is the same as Compat32).
 
+        If raise_on_defect is True, the header is also parsed the same way as
+        when it is fetched, and any defects found are passed to handle_defect.
+
         """
         name, value = sourcelines[0].split(':', 1)
         value = ''.join((value, *sourcelines[1:])).lstrip(' \t\r\n')
-        return (name, value.rstrip('\r\n'))
+        value = value.rstrip('\r\n')
+        # Raw UTF-8 is valid if utf8 is True, but it is still parsed as
+        # undecodable bytes (gh-99927), so don't check those headers.
+        if self.raise_on_defect and not (self.utf8 and _has_surrogates(value)):
+            header = self.header_fetch_parse(name, value)
+            for defect in getattr(header, 'defects', ()):
+                self.handle_defect(header, defect)
+        return (name, value)
 
     def header_store_parse(self, name, value):
         """+
