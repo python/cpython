@@ -1375,6 +1375,7 @@ PYTHON_HEADERS= \
 		$(srcdir)/Include/internal/pycore_code.h \
 		$(srcdir)/Include/internal/pycore_codecs.h \
 		$(srcdir)/Include/internal/pycore_compile.h \
+		$(srcdir)/Include/internal/pycore_compile_scopemap.h \
 		$(srcdir)/Include/internal/pycore_complexobject.h \
 		$(srcdir)/Include/internal/pycore_condvar.h \
 		$(srcdir)/Include/internal/pycore_context.h \
@@ -2263,10 +2264,14 @@ regen-uop-metadata:
 
 Python/compile.o Python/codegen.o Python/assemble.o Python/flowgraph.o Python/instruction_sequence.o: \
                 $(srcdir)/Include/internal/pycore_compile.h \
+                $(srcdir)/Include/internal/pycore_compile_scopemap.h \
                 $(srcdir)/Include/internal/pycore_flowgraph.h \
                 $(srcdir)/Include/internal/pycore_instruction_sequence.h \
                 $(srcdir)/Include/internal/pycore_opcode_metadata.h \
                 $(srcdir)/Include/internal/pycore_opcode_utils.h
+
+Python/symtable.o: \
+                $(srcdir)/Include/internal/pycore_compile_scopemap.h
 
 Python/ceval.o: \
 		$(srcdir)/Python/ceval_macros.h \

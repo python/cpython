@@ -9,6 +9,7 @@ extern "C" {
 #endif
 
 struct _mod;   // Type defined in pycore_ast.h
+struct _symtable_compile_ctx; // Opaque compiler scope-map builder state (private to symtable.c)
 
 typedef enum _block_type {
     FunctionBlock, ClassBlock, ModuleBlock,
@@ -87,6 +88,7 @@ struct symtable {
     PyObject *st_private;           /* name of current class or NULL */
     _PyFutureFeatures *st_future;   /* module's future features that affect
                                        the symbol table */
+    struct _symtable_compile_ctx *st_compile; /* opaque compiler-only state */
 };
 
 typedef struct _symtable_entry {

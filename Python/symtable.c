@@ -1,5 +1,7 @@
 #include "Python.h"
 #include "pycore_ast.h"           // stmt_ty
+#include "pycore_code.h"          // CO_OPTIMIZED, CO_METHOD, ...
+#include "pycore_compile_scopemap.h"
 #include "pycore_parser.h"        // _PyParser_ASTFromString()
 #include "pycore_pystate.h"       // _PyThreadState_GET()
 #include "pycore_runtime.h"       // _Py_ID()
@@ -9,6 +11,7 @@
 
 #include <stddef.h>               // offsetof()
 #include <stdint.h>
+#include <string.h>
 
 
 // Set this to 1 to dump all symtables to stdout for debugging
@@ -97,9 +100,47 @@ ste_uses_fast_locals(PySTEntryObject *ste)
     return _PyST_IsFunctionLike(ste) || ste->ste_type == InlinedComprehensionBlock;
 }
 
+struct symtable_scope_meta {
+    PySTEntryObject *ste;
+    PyObject *private_class;
+    void *ast_ptr;
+    int32_t parent_id;
+    int32_t owner_func_id;
+    int argcount;
+    int posonlyargcount;
+    int kwonlyargcount;
+    bool is_lambda;
+    bool frozen;
+};
+
+struct _symtable_compile_ctx {
+    _PyCompile_ScopeMap *map;
+    struct symtable_scope_meta *scopes;
+    int32_t count;
+    int32_t cap;
+};
+
+static inline int32_t
+ste_scope_id(struct symtable *st, PySTEntryObject *ste)
+{
+    assert(st->st_compile != NULL);
+    long id = PyLong_AsLong(ste->ste_id) - 1;
+    assert(id >= 0 && id < st->st_compile->count);
+    return (int32_t)id;
+}
+
+static inline struct symtable_scope_meta *
+ste_meta(struct symtable *st, PySTEntryObject *ste)
+{
+    return &st->st_compile->scopes[ste_scope_id(st, ste)];
+}
+
+static int scopemap_register_scope(struct symtable *st, PySTEntryObject *ste,
+                                   void *ast_ptr, _PyCompile_ScopeSlot slot);
+
 static PySTEntryObject *
-ste_new(struct symtable *st, identifier name, _Py_block_ty block,
-        void *key, _Py_SourceLocation loc)
+ste_new_slot(struct symtable *st, identifier name, _Py_block_ty block,
+             void *key, _PyCompile_ScopeSlot slot, _Py_SourceLocation loc)
 {
     PySTEntryObject *ste = NULL;
     PyObject *k = NULL;
@@ -171,6 +212,17 @@ ste_new(struct symtable *st, identifier name, _Py_block_ty block,
         || ste->ste_children == NULL)
         goto fail;
 
+    if (st->st_compile != NULL) {
+        if (scopemap_register_scope(st, ste, key, slot) < 0) {
+            goto fail;
+        }
+        PyObject *id_obj = PyLong_FromLong(st->st_compile->count);
+        if (id_obj == NULL) {
+            goto fail;
+        }
+        Py_SETREF(ste->ste_id, id_obj);
+    }
+
     if (PyDict_SetItem(st->st_blocks, ste->ste_id, (PyObject *)ste) < 0)
         goto fail;
 
@@ -178,6 +230,13 @@ ste_new(struct symtable *st, identifier name, _Py_block_ty block,
  fail:
     Py_XDECREF(ste);
     return NULL;
+}
+
+static PySTEntryObject *
+ste_new(struct symtable *st, identifier name, _Py_block_ty block,
+        void *key, _Py_SourceLocation loc)
+{
+    return ste_new_slot(st, name, block, key, _PY_SLOT_PRIMARY, loc);
 }
 
 static PyObject *
@@ -398,40 +457,32 @@ symtable_new(void)
 {
     struct symtable *st;
 
-    st = (struct symtable *)PyMem_Malloc(sizeof(struct symtable));
+    st = (struct symtable *)PyMem_Calloc(1, sizeof(struct symtable));
     if (st == NULL) {
         PyErr_NoMemory();
         return NULL;
     }
 
-    st->st_filename = NULL;
-    st->st_blocks = NULL;
-
     if ((st->st_stack = PyList_New(0)) == NULL)
         goto fail;
     if ((st->st_blocks = PyDict_New()) == NULL)
         goto fail;
-    st->st_cur = NULL;
-    st->st_private = NULL;
     return st;
  fail:
     _PySymtable_Free(st);
     return NULL;
 }
 
-struct symtable *
-_PySymtable_Build(mod_ty mod, PyObject *filename, _PyFutureFeatures *future)
+static int
+symtable_populate(struct symtable *st, mod_ty mod, PyObject *filename,
+                  _PyFutureFeatures *future)
 {
-    struct symtable *st = symtable_new();
     asdl_stmt_seq *seq;
     Py_ssize_t i;
     PyThreadState *tstate;
 
-    if (st == NULL)
-        return NULL;
     if (filename == NULL) {
-        _PySymtable_Free(st);
-        return NULL;
+        return 0;
     }
     st->st_filename = Py_NewRef(filename);
     st->st_future = future;
@@ -439,16 +490,13 @@ _PySymtable_Build(mod_ty mod, PyObject *filename, _PyFutureFeatures *future)
     /* Setup recursion depth check counters */
     tstate = _PyThreadState_GET();
     if (!tstate) {
-        _PySymtable_Free(st);
-        return NULL;
+        return 0;
     }
 
     /* Make the initial symbol information gathering pass */
-
     _Py_SourceLocation loc0 = {0, 0, 0, 0};
     if (!symtable_enter_block(st, &_Py_ID(top), ModuleBlock, (void *)mod, loc0)) {
-        _PySymtable_Free(st);
-        return NULL;
+        return 0;
     }
 
     st->st_top = st->st_cur;
@@ -480,28 +528,49 @@ _PySymtable_Build(mod_ty mod, PyObject *filename, _PyFutureFeatures *future)
         goto error;
     }
     if (!symtable_exit_block(st)) {
+        return 0;
+    }
+    /* Make the second symbol analysis pass */
+    if (!symtable_analyze(st)) {
+        return 0;
+    }
+#if _PY_DUMP_SYMTABLE
+    dump_symtable(st->st_top);
+#endif
+    return 1;
+ error:
+    (void) symtable_exit_block(st);
+    return 0;
+}
+
+struct symtable *
+_PySymtable_Build(mod_ty mod, PyObject *filename, _PyFutureFeatures *future)
+{
+    struct symtable *st = symtable_new();
+    if (st == NULL) {
+        return NULL;
+    }
+    if (!symtable_populate(st, mod, filename, future)) {
         _PySymtable_Free(st);
         return NULL;
     }
-    /* Make the second symbol analysis pass */
-    if (symtable_analyze(st)) {
-#if _PY_DUMP_SYMTABLE
-        dump_symtable(st->st_top);
-#endif
-        return st;
-    }
-    _PySymtable_Free(st);
-    return NULL;
- error:
-    (void) symtable_exit_block(st);
-    _PySymtable_Free(st);
-    return NULL;
+    return st;
 }
 
 
 void
 _PySymtable_Free(struct symtable *st)
 {
+    if (st->st_compile != NULL) {
+        struct _symtable_compile_ctx *ctx = st->st_compile;
+        for (int32_t i = 0; i < ctx->count; i++) {
+            Py_XDECREF(ctx->scopes[i].ste);
+            Py_XDECREF(ctx->scopes[i].private_class);
+        }
+        PyMem_Free(ctx->scopes);
+        PyMem_Free(ctx);
+        st->st_compile = NULL;
+    }
     Py_XDECREF(st->st_filename);
     Py_XDECREF(st->st_blocks);
     Py_XDECREF(st->st_stack);
@@ -1480,6 +1549,12 @@ symtable_enter_existing_block(struct symtable *st, PySTEntryObject* ste, bool ad
      */
     if (prev) {
         ste->ste_comp_iter_expr = prev->ste_comp_iter_expr;
+        if (st->st_compile != NULL) {
+            struct symtable_scope_meta *m = ste_meta(st, ste);
+            if (m->parent_id == -1) {
+                m->parent_id = ste_scope_id(st, prev);
+            }
+        }
     }
     /* No need to inherit ste_mangled_names in classes, where all names
      * are mangled. */
@@ -1509,10 +1584,10 @@ symtable_enter_existing_block(struct symtable *st, PySTEntryObject* ste, bool ad
 }
 
 static int
-symtable_enter_block(struct symtable *st, identifier name, _Py_block_ty block,
-                     void *ast, _Py_SourceLocation loc)
+symtable_enter_block_slot(struct symtable *st, identifier name, _Py_block_ty block,
+                          void *ast, _PyCompile_ScopeSlot slot, _Py_SourceLocation loc)
 {
-    PySTEntryObject *ste = ste_new(st, name, block, ast, loc);
+    PySTEntryObject *ste = ste_new_slot(st, name, block, ast, slot, loc);
     if (ste == NULL) {
         return 0;
     }
@@ -1522,6 +1597,11 @@ symtable_enter_block(struct symtable *st, identifier name, _Py_block_ty block,
         return 0;
     }
     if (block == AnnotationBlock || block == TypeVariableBlock || block == TypeAliasBlock) {
+        if (st->st_compile != NULL) {
+            struct symtable_scope_meta *m = ste_meta(st, st->st_cur);
+            m->argcount = 0;
+            m->posonlyargcount = 1;
+        }
         _Py_DECLARE_STR(format, ".format");
         // We need to insert code that reads this "parameter" to the function.
         if (!symtable_add_def(st, &_Py_STR(format), DEF_PARAM, loc)) {
@@ -1534,6 +1614,13 @@ symtable_enter_block(struct symtable *st, identifier name, _Py_block_ty block,
         }
     }
     return 1;
+}
+
+static int
+symtable_enter_block(struct symtable *st, identifier name, _Py_block_ty block,
+                     void *ast, _Py_SourceLocation loc)
+{
+    return symtable_enter_block_slot(st, name, block, ast, _PY_SLOT_PRIMARY, loc);
 }
 
 static long
@@ -1560,6 +1647,7 @@ static int
 symtable_add_def_helper(struct symtable *st, PyObject *name, int flag, struct _symtable_entry *ste,
                         _Py_SourceLocation loc)
 {
+    assert(st->st_compile == NULL || !ste_meta(st, ste)->frozen);
     PyObject *o;
     long val = 0;
     PyObject *mangled = _Py_MaybeMangle(st->st_private, st->st_cur, name);
@@ -1699,7 +1787,8 @@ symtable_enter_type_param_block(struct symtable *st, identifier name,
                                enum _stmt_kind kind, _Py_SourceLocation loc)
 {
     _Py_block_ty current_type = st->st_cur->ste_type;
-    if(!symtable_enter_block(st, name, TypeParametersBlock, ast, loc)) {
+    if (!symtable_enter_block_slot(st, name, TypeParametersBlock, ast,
+                                   _PY_SLOT_TYPE_PARAMS, loc)) {
         return 0;
     }
     if (current_type == ClassBlock) {
@@ -1728,12 +1817,18 @@ symtable_enter_type_param_block(struct symtable *st, identifier name,
         }
     }
     if (has_defaults) {
+        if (st->st_compile != NULL) {
+            ste_meta(st, st->st_cur)->argcount++;
+        }
         _Py_DECLARE_STR(defaults, ".defaults");
         if (!symtable_add_def(st, &_Py_STR(defaults), DEF_PARAM, loc)) {
             goto error;
         }
     }
     if (has_kwdefaults) {
+        if (st->st_compile != NULL) {
+            ste_meta(st, st->st_cur)->argcount++;
+        }
         _Py_DECLARE_STR(kwdefaults, ".kwdefaults");
         if (!symtable_add_def(st, &_Py_STR(kwdefaults), DEF_PARAM, loc)) {
             goto error;
@@ -1941,7 +2036,8 @@ symtable_visit_stmt(struct symtable *st, stmt_ty s)
             if (!symtable_enter_type_param_block(
                     st, s->v.FunctionDef.name,
                     (void *)s->v.FunctionDef.type_params,
-                    s->v.FunctionDef.args->defaults != NULL,
+                    s->v.FunctionDef.args->defaults != NULL &&
+                        asdl_seq_LEN(s->v.FunctionDef.args->defaults) > 0,
                     has_kwonlydefaults(s->v.FunctionDef.args->kwonlyargs,
                                        s->v.FunctionDef.args->kw_defaults),
                     s->kind,
@@ -1954,6 +2050,12 @@ symtable_visit_stmt(struct symtable *st, stmt_ty s)
                                            LOCATION(s));
         if (!new_ste) {
             return 0;
+        }
+        if (st->st_compile != NULL) {
+            struct symtable_scope_meta *m = ste_meta(st, new_ste);
+            m->argcount = (int)asdl_seq_LEN(s->v.FunctionDef.args->args);
+            m->posonlyargcount = (int)asdl_seq_LEN(s->v.FunctionDef.args->posonlyargs);
+            m->kwonlyargcount = (int)asdl_seq_LEN(s->v.FunctionDef.args->kwonlyargs);
         }
 
         if (_PyAST_GetDocString(s->v.FunctionDef.body)) {
@@ -1995,6 +2097,10 @@ symtable_visit_stmt(struct symtable *st, stmt_ty s)
                 return 0;
             }
             st->st_private = s->v.ClassDef.name;
+            if (st->st_compile != NULL) {
+                Py_XSETREF(ste_meta(st, st->st_cur)->private_class,
+                           Py_NewRef(s->v.ClassDef.name));
+            }
             st->st_cur->ste_mangled_names = PySet_New(NULL);
             if (!st->st_cur->ste_mangled_names) {
                 return 0;
@@ -2011,6 +2117,10 @@ symtable_visit_stmt(struct symtable *st, stmt_ty s)
             return 0;
         }
         st->st_private = s->v.ClassDef.name;
+        if (st->st_compile != NULL) {
+            Py_XSETREF(ste_meta(st, st->st_cur)->private_class,
+                       Py_NewRef(s->v.ClassDef.name));
+        }
         if (asdl_seq_LEN(s->v.ClassDef.type_params) > 0) {
             if (!symtable_add_def(st, &_Py_ID(__type_params__),
                                   DEF_LOCAL, LOCATION(s))) {
@@ -2326,7 +2436,8 @@ symtable_visit_stmt(struct symtable *st, stmt_ty s)
             if (!symtable_enter_type_param_block(
                     st, s->v.AsyncFunctionDef.name,
                     (void *)s->v.AsyncFunctionDef.type_params,
-                    s->v.AsyncFunctionDef.args->defaults != NULL,
+                    s->v.AsyncFunctionDef.args->defaults != NULL &&
+                        asdl_seq_LEN(s->v.AsyncFunctionDef.args->defaults) > 0,
                     has_kwonlydefaults(s->v.AsyncFunctionDef.args->kwonlyargs,
                                        s->v.AsyncFunctionDef.args->kw_defaults),
                     s->kind,
@@ -2335,10 +2446,16 @@ symtable_visit_stmt(struct symtable *st, stmt_ty s)
             }
             VISIT_SEQ(st, type_param, s->v.AsyncFunctionDef.type_params);
         }
-        PySTEntryObject *new_ste = ste_new(st, s->v.FunctionDef.name, FunctionBlock, (void *)s,
+        PySTEntryObject *new_ste = ste_new(st, s->v.AsyncFunctionDef.name, FunctionBlock, (void *)s,
                                            LOCATION(s));
         if (!new_ste) {
             return 0;
+        }
+        if (st->st_compile != NULL) {
+            struct symtable_scope_meta *m = ste_meta(st, new_ste);
+            m->argcount = (int)asdl_seq_LEN(s->v.AsyncFunctionDef.args->args);
+            m->posonlyargcount = (int)asdl_seq_LEN(s->v.AsyncFunctionDef.args->posonlyargs);
+            m->kwonlyargcount = (int)asdl_seq_LEN(s->v.AsyncFunctionDef.args->kwonlyargs);
         }
 
         if (_PyAST_GetDocString(s->v.AsyncFunctionDef.body)) {
@@ -2544,6 +2661,13 @@ symtable_visit_expr(struct symtable *st, expr_ty e)
                                   FunctionBlock, (void *)e, LOCATION(e))) {
             return 0;
         }
+        if (st->st_compile != NULL) {
+            struct symtable_scope_meta *m = ste_meta(st, st->st_cur);
+            m->is_lambda = true;
+            m->argcount = (int)asdl_seq_LEN(e->v.Lambda.args->args);
+            m->posonlyargcount = (int)asdl_seq_LEN(e->v.Lambda.args->posonlyargs);
+            m->kwonlyargcount = (int)asdl_seq_LEN(e->v.Lambda.args->kwonlyargs);
+        }
         VISIT(st, arguments, e->v.Lambda.args);
         VISIT(st, expr, e->v.Lambda.body);
         if (!symtable_exit_block(st))
@@ -2704,6 +2828,7 @@ symtable_visit_expr(struct symtable *st, expr_ty e)
 static int
 symtable_visit_type_param_bound_or_default(
     struct symtable *st, expr_ty e, identifier name,
+    void *key, _PyCompile_ScopeSlot slot,
     type_param_ty tp, const char *ste_scope_info)
 {
     if (_PyUnicode_Equal(name, &_Py_ID(__classdict__))) {
@@ -2721,7 +2846,8 @@ symtable_visit_type_param_bound_or_default(
 
     if (e) {
         int is_in_class = st->st_cur->ste_can_see_class_scope;
-        if (!symtable_enter_block(st, name, TypeVariableBlock, (void *)tp, LOCATION(e))) {
+        void *ast_key = (st->st_compile != NULL) ? (void *)tp : key;
+        if (!symtable_enter_block_slot(st, name, TypeVariableBlock, ast_key, slot, LOCATION(e))) {
             return 0;
         }
 
@@ -2756,19 +2882,17 @@ symtable_visit_type_param(struct symtable *st, type_param_ty tp)
             ste_scope_info = bound->kind == Tuple_kind ? "a TypeVar constraint" : "a TypeVar bound";
         }
 
-        // We must use a different key for the bound and default. The obvious choice would be to
-        // use the .bound and .default_value pointers, but that fails when the expression immediately
-        // inside the bound or default is a comprehension: we would reuse the same key for
-        // the comprehension scope. Therefore, use the address + 1 as the second key.
-        // The only requirement for the key is that it is unique and it matches the logic in
-        // compile.c where the scope is retrieved.
+        // When building _PyCompile_ScopeMap, bound and default share (void *)tp
+        // with distinct _PyCompile_ScopeSlot values; public symtable mode
+        // keeps tp + 1 in st_blocks to preserve unique ste_id keys.
         if (!symtable_visit_type_param_bound_or_default(st, tp->v.TypeVar.bound, tp->v.TypeVar.name,
-                                                        tp, ste_scope_info)) {
+                                                        tp, _PY_SLOT_TYPEVAR_BOUND, tp, ste_scope_info)) {
             return 0;
         }
 
         if (!symtable_visit_type_param_bound_or_default(st, tp->v.TypeVar.default_value, tp->v.TypeVar.name,
-                                                        (type_param_ty)((uintptr_t)tp + 1), "a TypeVar default")) {
+                                                        (type_param_ty)((uintptr_t)tp + 1), _PY_SLOT_TYPEVAR_DEFAULT,
+                                                        tp, "a TypeVar default")) {
             return 0;
         }
         break;
@@ -2778,7 +2902,7 @@ symtable_visit_type_param(struct symtable *st, type_param_ty tp)
         }
 
         if (!symtable_visit_type_param_bound_or_default(st, tp->v.TypeVarTuple.default_value, tp->v.TypeVarTuple.name,
-                                                        tp, "a TypeVarTuple default")) {
+                                                        tp, _PY_SLOT_TYPEVAR_DEFAULT, tp, "a TypeVarTuple default")) {
             return 0;
         }
         break;
@@ -2788,7 +2912,7 @@ symtable_visit_type_param(struct symtable *st, type_param_ty tp)
         }
 
         if (!symtable_visit_type_param_bound_or_default(st, tp->v.ParamSpec.default_value, tp->v.ParamSpec.name,
-                                                        tp, "a ParamSpec default")) {
+                                                        tp, _PY_SLOT_TYPEVAR_DEFAULT, tp, "a ParamSpec default")) {
             return 0;
         }
         break;
@@ -2901,8 +3025,19 @@ symtable_visit_annotation(struct symtable *st, expr_ty annotation, void *key)
     struct _symtable_entry *parent_ste = st->st_cur;
     if (parent_ste->ste_annotation_block == NULL) {
         _Py_block_ty current_type = parent_ste->ste_type;
-        if (!symtable_enter_block(st, &_Py_ID(__annotate__), AnnotationBlock,
-                                    key, LOCATION(annotation))) {
+        void *annot_key = key;
+        _PyCompile_ScopeSlot annot_slot = _PY_SLOT_PRIMARY;
+        if (st->st_compile != NULL) {
+            annot_key = ste_meta(st, parent_ste)->ast_ptr;
+            if (is_unevaluated) {
+                annot_slot = _PY_SLOT_UNEVALUATED_ANNOT;
+            }
+            else if (current_type == ModuleBlock || current_type == ClassBlock) {
+                annot_slot = _PY_SLOT_ANNOTATE;
+            }
+        }
+        if (!symtable_enter_block_slot(st, &_Py_ID(__annotate__), AnnotationBlock,
+                                       annot_key, annot_slot, LOCATION(annotation))) {
             return 0;
         }
         parent_ste->ste_annotation_block =
@@ -2957,9 +3092,13 @@ symtable_visit_annotations(struct symtable *st, stmt_ty o, arguments_ty a, expr_
 {
     int is_in_class = st->st_cur->ste_can_see_class_scope;
     _Py_block_ty current_type = st->st_cur->ste_type;
-    if (!symtable_enter_block(st, &_Py_ID(__annotate__), AnnotationBlock,
-                              (void *)a, LOCATION(o))) {
+    void *annot_key = (st->st_compile != NULL) ? (void *)o : (void *)a;
+    if (!symtable_enter_block_slot(st, &_Py_ID(__annotate__), AnnotationBlock,
+                                   annot_key, _PY_SLOT_ANNOTATE, LOCATION(o))) {
         return 0;
+    }
+    if (st->st_compile != NULL) {
+        ste_meta(st, st->st_cur)->owner_func_id = ste_scope_id(st, function_ste);
     }
     Py_XSETREF(st->st_cur->ste_function_name, Py_NewRef(function_ste->ste_name));
     if (is_in_class || current_type == ClassBlock) {
@@ -3153,6 +3292,9 @@ symtable_handle_comprehension(struct symtable *st, expr_ty e,
     }
     if (outermost->is_async) {
         st->st_cur->ste_coroutine = 1;
+    }
+    if (st->st_compile != NULL) {
+        ste_meta(st, st->st_cur)->argcount = will_inline ? 0 : 1;
     }
 
     /* Outermost iter is received as an argument for non-inlined comps */
@@ -3403,4 +3545,1063 @@ _Py_Mangle(PyObject *privateobj, PyObject *ident)
 error:
     PyUnicodeWriter_Discard(writer);
     return NULL;
+}
+
+/* ============================================================================
+ * _PyCompile_ScopeMap builder
+ *
+ * Populates an immutable _PyCompile_ScopeMap from the analyzed struct symtable
+ * (resolved scope traits, _PyCompile_NameOpKind bindings,
+ * (ast_ptr, _PyCompile_ScopeSlot) mappings, and PEP 709 inlined-comprehension
+ * plans), keeping compiler-only metadata separate from PySTEntryObject and
+ * the public symtable module.
+ * ============================================================================ */
+
+static inline Py_uhash_t
+scopemap_hash(void *ast_ptr, uint8_t slot)
+{
+    uint64_t h = (uint64_t)(uintptr_t)ast_ptr ^
+                 ((uint64_t)slot * 0x9e3779b97f4a7c15ULL);
+    h ^= h >> 33;
+    h *= 0xff51afd7ed558ccdULL;
+    h ^= h >> 33;
+    return (Py_uhash_t)h;
+}
+
+static int
+scopemap_resize(_PyCompile_ScopeMap *map, Py_ssize_t new_cap)
+{
+    _PyCompile_ScopeMapEntry *old_map = map->scope_map;
+    Py_ssize_t old_cap = old_map ? (map->scope_map_mask + 1) : 0;
+
+    _PyCompile_ScopeMapEntry *new_map = PyMem_Calloc(
+        (size_t)new_cap, sizeof(_PyCompile_ScopeMapEntry));
+    if (new_map == NULL) {
+        PyErr_NoMemory();
+        return -1;
+    }
+    for (Py_ssize_t i = 0; i < new_cap; i++) {
+        new_map[i].scope_id = -1;
+    }
+    Py_ssize_t mask = new_cap - 1;
+    for (Py_ssize_t i = 0; i < old_cap; i++) {
+        if (old_map[i].ast_ptr != NULL) {
+            Py_uhash_t idx = scopemap_hash(old_map[i].ast_ptr, old_map[i].slot) & mask;
+            while (new_map[idx].ast_ptr != NULL) {
+                idx = (idx + 1) & mask;
+            }
+            new_map[idx] = old_map[i];
+        }
+    }
+    PyMem_Free(old_map);
+    map->scope_map = new_map;
+    map->scope_map_mask = mask;
+    return 0;
+}
+
+static int
+scopemap_insert(_PyCompile_ScopeMap *map, void *ast_ptr,
+                uint8_t slot, int32_t scope_id)
+{
+    assert(ast_ptr != NULL);
+    if (map->scope_map == NULL) {
+        if (scopemap_resize(map, 32) < 0) {
+            return -1;
+        }
+    }
+    else if ((map->scope_map_used + 1) * 3 > (map->scope_map_mask + 1) * 2) {
+        if (scopemap_resize(map, (map->scope_map_mask + 1) * 2) < 0) {
+            return -1;
+        }
+    }
+    Py_ssize_t mask = map->scope_map_mask;
+    Py_uhash_t idx = scopemap_hash(ast_ptr, slot) & mask;
+    while (map->scope_map[idx].ast_ptr != NULL) {
+        assert(!(map->scope_map[idx].ast_ptr == ast_ptr &&
+                 map->scope_map[idx].slot == slot));
+        idx = (idx + 1) & mask;
+    }
+    map->scope_map[idx].ast_ptr = ast_ptr;
+    map->scope_map[idx].slot = slot;
+    map->scope_map[idx].scope_id = scope_id;
+    map->scope_map_used++;
+    return 0;
+}
+
+static int
+scopemap_register_scope(struct symtable *st, PySTEntryObject *ste,
+                        void *ast_ptr, _PyCompile_ScopeSlot slot)
+{
+    struct _symtable_compile_ctx *ctx = st->st_compile;
+    assert(ctx != NULL && ctx->map != NULL);
+    _PyCompile_ScopeMap *map = ctx->map;
+
+    if (ctx->count == ctx->cap) {
+        int32_t new_cap = ctx->cap ? ctx->cap * 2 : 16;
+        if ((Py_ssize_t)new_cap > map->cap_scopes) {
+            _PyCompile_ScopeInfo *new_scopes = PyMem_Realloc(
+                map->scopes, (size_t)new_cap * sizeof(_PyCompile_ScopeInfo));
+            if (new_scopes == NULL) {
+                PyErr_NoMemory();
+                return -1;
+            }
+            memset(new_scopes + map->cap_scopes, 0,
+                   (size_t)(new_cap - map->cap_scopes) * sizeof(_PyCompile_ScopeInfo));
+            map->scopes = new_scopes;
+            map->cap_scopes = new_cap;
+        }
+
+        struct symtable_scope_meta *new_meta = PyMem_Realloc(
+            ctx->scopes, (size_t)new_cap * sizeof(struct symtable_scope_meta));
+        if (new_meta == NULL) {
+            PyErr_NoMemory();
+            return -1;
+        }
+        memset(new_meta + ctx->cap, 0,
+               (size_t)(new_cap - ctx->cap) * sizeof(struct symtable_scope_meta));
+        ctx->scopes = new_meta;
+        ctx->cap = new_cap;
+    }
+
+    int32_t id = ctx->count++;
+    map->n_scopes = ctx->count;
+    struct symtable_scope_meta *m = &ctx->scopes[id];
+    m->ste = (PySTEntryObject *)Py_NewRef(ste);
+    m->private_class = Py_XNewRef(st->st_private);
+    m->ast_ptr = ast_ptr;
+    m->parent_id = -1;
+    m->owner_func_id = -1;
+
+    /* Function-body AnnAssign creates an unevaluated AnnotationBlock that is
+     * never looked up in codegen; keep it out of scope_map. */
+    if (slot != _PY_SLOT_UNEVALUATED_ANNOT) {
+        if (scopemap_insert(map, ast_ptr, (uint8_t)slot, id) < 0) {
+            return -1;
+        }
+    }
+    return 0;
+}
+
+static Py_ssize_t
+add_dict_obj(PyObject *dict, PyObject *key)
+{
+    PyObject *v;
+    if (PyDict_GetItemRef(dict, key, &v) < 0) {
+        return -1;
+    }
+    if (v != NULL) {
+        Py_ssize_t res = PyLong_AsSsize_t(v);
+        Py_DECREF(v);
+        return res;
+    }
+    Py_ssize_t idx = PyDict_GET_SIZE(dict);
+    PyObject *idx_obj = PyLong_FromSsize_t(idx);
+    if (idx_obj == NULL) {
+        return -1;
+    }
+    int rc = PyDict_SetItem(dict, key, idx_obj);
+    Py_DECREF(idx_obj);
+    return rc < 0 ? -1 : idx;
+}
+
+static Py_ssize_t
+add_dict_obj_at(PyObject *dict, PyObject *key, Py_ssize_t value)
+{
+    PyObject *existing;
+    if (PyDict_GetItemRef(dict, key, &existing) < 0) {
+        return -1;
+    }
+    if (existing != NULL) {
+        Py_ssize_t res = PyLong_AsSsize_t(existing);
+        Py_DECREF(existing);
+        return res;
+    }
+    PyObject *idx_obj = PyLong_FromSsize_t(value);
+    if (idx_obj == NULL) {
+        return -1;
+    }
+    int rc = PyDict_SetItem(dict, key, idx_obj);
+    Py_DECREF(idx_obj);
+    return rc < 0 ? -1 : value;
+}
+
+static int
+build_varnames_for_scope(PySTEntryObject *ste, _PyCompile_ScopeInfo *si)
+{
+    PyObject *dict = PyDict_New();
+    if (dict == NULL) {
+        return -1;
+    }
+    Py_ssize_t n = PyList_GET_SIZE(ste->ste_varnames);
+    for (Py_ssize_t i = 0; i < n; i++) {
+        PyObject *item = PyList_GET_ITEM(ste->ste_varnames, i);
+        if (add_dict_obj(dict, item) < 0) {
+            Py_DECREF(dict);
+            return -1;
+        }
+    }
+    si->varnames_dict = dict;
+    si->n_params = n;
+    return 0;
+}
+
+static int
+collect_sorted_by_type(PyObject *symbols, int scope_type, long flag_type,
+                     PyObject *dict, Py_ssize_t start_idx)
+{
+    PyObject *keys = PyDict_Keys(symbols);
+    if (keys == NULL) {
+        return -1;
+    }
+    if (PyList_Sort(keys) < 0) {
+        Py_DECREF(keys);
+        return -1;
+    }
+    Py_ssize_t n = PyList_GET_SIZE(keys);
+    Py_ssize_t idx = start_idx;
+    for (Py_ssize_t i = 0; i < n; i++) {
+        PyObject *k = PyList_GET_ITEM(keys, i);
+        PyObject *v = PyDict_GetItem(symbols, k);
+        assert(v != NULL);
+        long sym = PyLong_AsLong(v);
+        if (sym == -1 && PyErr_Occurred()) {
+            Py_DECREF(keys);
+            return -1;
+        }
+        if (SYMBOL_TO_SCOPE(sym) == scope_type || (sym & flag_type)) {
+            if (add_dict_obj_at(dict, k, idx) < 0) {
+                Py_DECREF(keys);
+                return -1;
+            }
+            idx++;
+        }
+    }
+    Py_DECREF(keys);
+    return 0;
+}
+
+static int
+add_cell_names_from_symbols(PyObject *symbols, PyObject *names)
+{
+    Py_ssize_t pos = 0;
+    PyObject *k, *v;
+    while (PyDict_Next(symbols, &pos, &k, &v)) {
+        long flags = PyLong_AsLong(v);
+        if (flags == -1 && PyErr_Occurred()) {
+            return -1;
+        }
+        if (SYMBOL_TO_SCOPE(flags) == CELL) {
+            if (PySet_Add(names, k) < 0) {
+                return -1;
+            }
+        }
+    }
+    return 0;
+}
+
+static int
+add_inlined_comp_cell_names(PySTEntryObject *ste, PyObject *names)
+{
+    for (Py_ssize_t i = 0; i < PyList_GET_SIZE(ste->ste_children); i++) {
+        PySTEntryObject *child =
+            (PySTEntryObject *)PyList_GET_ITEM(ste->ste_children, i);
+        if (child->ste_type != InlinedComprehensionBlock) {
+            continue;
+        }
+        if (add_cell_names_from_symbols(child->ste_symbols, names) < 0) {
+            return -1;
+        }
+        if (add_inlined_comp_cell_names(child, names) < 0) {
+            return -1;
+        }
+    }
+    return 0;
+}
+
+static int
+build_cells_and_frees(PySTEntryObject *ste, _PyCompile_ScopeInfo *si)
+{
+    PyObject *cells = PyDict_New();
+    PyObject *frees = PyDict_New();
+    PyObject *cell_names = PySet_New(NULL);
+    if (cells == NULL || frees == NULL || cell_names == NULL) {
+        Py_XDECREF(cells);
+        Py_XDECREF(frees);
+        Py_XDECREF(cell_names);
+        return -1;
+    }
+
+    if (add_cell_names_from_symbols(ste->ste_symbols, cell_names) < 0) {
+        Py_DECREF(cell_names);
+        goto error;
+    }
+    if (ste->ste_type != InlinedComprehensionBlock &&
+        add_inlined_comp_cell_names(ste, cell_names) < 0)
+    {
+        Py_DECREF(cell_names);
+        goto error;
+    }
+    PyObject *sorted_cells = PySequence_List(cell_names);
+    Py_DECREF(cell_names);
+    if (sorted_cells == NULL) {
+        goto error;
+    }
+    if (PyList_Sort(sorted_cells) < 0) {
+        Py_DECREF(sorted_cells);
+        goto error;
+    }
+    for (Py_ssize_t i = 0; i < PyList_GET_SIZE(sorted_cells); i++) {
+        if (add_dict_obj(cells, PyList_GET_ITEM(sorted_cells, i)) < 0) {
+            Py_DECREF(sorted_cells);
+            goto error;
+        }
+    }
+    Py_DECREF(sorted_cells);
+    if (si->needs_class_closure) {
+        if (add_dict_obj(cells, &_Py_ID(__class__)) < 0) {
+            goto error;
+        }
+    }
+    if (si->needs_classdict) {
+        if (add_dict_obj(cells, &_Py_ID(__classdict__)) < 0) {
+            goto error;
+        }
+    }
+    if (si->has_conditional_annots &&
+        (si->kind == _PY_SCOPE_CLASS || si->kind == _PY_SCOPE_MODULE)) {
+        if (add_dict_obj(cells, &_Py_ID(__conditional_annotations__)) < 0) {
+            goto error;
+        }
+    }
+
+    Py_ssize_t n_cells = PyDict_GET_SIZE(cells);
+    if (collect_sorted_by_type(ste->ste_symbols, FREE, DEF_FREE_CLASS, frees, n_cells) < 0) {
+        goto error;
+    }
+
+    si->cellvars_dict = cells;
+    si->freevars_dict = frees;
+    return 0;
+
+error:
+    Py_DECREF(cells);
+    Py_DECREF(frees);
+    return -1;
+}
+
+static _PyCompile_NameOpKind
+compute_name_op(const _PyCompile_ScopeInfo *si, long sym)
+{
+    int scope = SYMBOL_TO_SCOPE(sym);
+    bool is_fn_like = (si->kind != _PY_SCOPE_MODULE &&
+                       si->kind != _PY_SCOPE_CLASS);
+    switch (scope) {
+    case CELL:
+        return _PY_NAMEOP_DEREF_CELL;
+    case FREE:
+        return (si->class_lookup != _PY_CLASS_LOOKUP_NONE)
+            ? _PY_NAMEOP_CLASSDICT_OR_DEREF
+            : _PY_NAMEOP_DEREF_FREE;
+    case GLOBAL_EXPLICIT:
+        return _PY_NAMEOP_GLOBAL;
+    case GLOBAL_IMPLICIT:
+        if (si->class_lookup == _PY_CLASS_LOOKUP_VIA_CLASSDICT) {
+            return _PY_NAMEOP_CLASSDICT_OR_GLOBAL;
+        }
+        return is_fn_like ? _PY_NAMEOP_GLOBAL : _PY_NAMEOP_NAME;
+    case LOCAL:
+        return is_fn_like ? _PY_NAMEOP_FAST : _PY_NAMEOP_NAME;
+    default:
+        /* Unanalyzed annotation block under CO_FUTURE_ANNOTATIONS */
+        if (is_fn_like && (sym & DEF_PARAM)) {
+            return _PY_NAMEOP_FAST;
+        }
+        return _PY_NAMEOP_NAME;
+    }
+}
+
+static int
+build_symbol_map(PySTEntryObject *ste, _PyCompile_ScopeInfo *si)
+{
+    PyObject *map = PyDict_New();
+    if (map == NULL) {
+        return -1;
+    }
+    PyObject *k, *v;
+    Py_ssize_t pos = 0;
+    while (PyDict_Next(ste->ste_symbols, &pos, &k, &v)) {
+        long sym = PyLong_AsLong(v);
+        if (sym == -1 && PyErr_Occurred()) {
+            Py_DECREF(map);
+            return -1;
+        }
+        int sc = SYMBOL_TO_SCOPE(sym);
+        _PyCompile_NameOpKind op = compute_name_op(si, sym);
+        long packed = _PY_SYM_PACK(op, sc == GLOBAL_IMPLICIT, sc == GLOBAL_EXPLICIT);
+        PyObject *pv = PyLong_FromLong(packed);
+        if (pv == NULL) {
+            Py_DECREF(map);
+            return -1;
+        }
+        int rc = PyDict_SetItem(map, k, pv);
+        Py_DECREF(pv);
+        if (rc < 0) {
+            Py_DECREF(map);
+            return -1;
+        }
+    }
+    si->symbol_map = map;
+    return 0;
+}
+
+static int
+compute_scope_qualname(_PyCompile_ScopeMap *map,
+                       const struct symtable_scope_meta *m,
+                       _PyCompile_ScopeInfo *si)
+{
+    if (si->qualname_policy == _PY_QUALNAME_NONE ||
+        si->kind == _PY_SCOPE_INLINED_COMP) {
+        si->qualname = NULL;
+        return 0;
+    }
+    if (si->qualname_policy == _PY_QUALNAME_FUNC_ANNOTATE &&
+        si->owner_func_id >= 0) {
+        const _PyCompile_ScopeInfo *fn = &map->scopes[si->owner_func_id];
+        PyObject *base = fn->qualname ? fn->qualname : fn->name;
+        si->qualname = PyUnicode_FromFormat("%U.%U", base, si->name);
+        goto done;
+    }
+
+    int32_t pid = si->parent_id;
+    while (pid >= 0) {
+        const _PyCompile_ScopeInfo *p = &map->scopes[pid];
+        if (p->qualname_policy == _PY_QUALNAME_TRANSPARENT_SKIP ||
+            p->kind == _PY_SCOPE_ANNOTATE) {
+            pid = p->parent_id;
+        }
+        else {
+            break;
+        }
+    }
+    if (pid < 0) {
+        si->qualname = Py_NewRef(si->name);
+        goto done;
+    }
+
+    const _PyCompile_ScopeInfo *parent = &map->scopes[pid];
+    bool force_global = false;
+    if ((si->kind == _PY_SCOPE_FUNCTION && !m->is_lambda) ||
+        si->kind == _PY_SCOPE_CLASS) {
+        PyObject *mangled = _PyCompile_ScopeMapMaybeMangle(parent, si->name);
+        if (mangled == NULL) {
+            return -1;
+        }
+        PyObject *pv;
+        if (PyDict_GetItemRef(parent->symbol_map, mangled, &pv) < 0) {
+            Py_DECREF(mangled);
+            return -1;
+        }
+        Py_DECREF(mangled);
+        if (pv != NULL) {
+            long packed = PyLong_AsLong(pv);
+            Py_DECREF(pv);
+            if (packed == -1 && PyErr_Occurred()) {
+                return -1;
+            }
+            if (_PY_SYM_IS_GLOBAL_EXPLICIT(packed)) {
+                force_global = true;
+            }
+        }
+    }
+
+    if (force_global || parent->kind == _PY_SCOPE_MODULE) {
+        si->qualname = Py_NewRef(si->name);
+        goto done;
+    }
+
+    PyObject *base;
+    if (parent->kind == _PY_SCOPE_FUNCTION) {
+        base = PyUnicode_FromFormat("%U.<locals>", parent->qualname);
+    }
+    else {
+        base = Py_NewRef(parent->qualname);
+    }
+    if (base == NULL) {
+        return -1;
+    }
+    si->qualname = PyUnicode_FromFormat("%U.%U", base, si->name);
+    Py_DECREF(base);
+
+done:
+    if (si->qualname == NULL) {
+        return -1;
+    }
+    if (!_PyCode_ShouldInternString(si->qualname)) {
+        _PyUnicode_InternMortal(_PyInterpreterState_GET(), &si->qualname);
+    }
+    return 0;
+}
+
+static int
+build_inlined_comp_plan(_PyCompile_ScopeMap *map, struct symtable *st,
+                        PySTEntryObject *ste, _PyCompile_ScopeInfo *si)
+{
+    int32_t pid = si->parent_id;
+    assert(pid >= 0);
+
+    int32_t hid = pid;
+    while (hid >= 0 && map->scopes[hid].kind == _PY_SCOPE_INLINED_COMP) {
+        hid = map->scopes[hid].parent_id;
+    }
+    assert(hid >= 0);
+    _PyCompile_ScopeInfo *host = &map->scopes[hid];
+    PySTEntryObject *host_ste = st->st_compile->scopes[hid].ste;
+    assert(host->class_lookup != _PY_CLASS_LOOKUP_VIA_CLASSDICT);
+    bool host_fn_like = (host->kind != _PY_SCOPE_MODULE && host->kind != _PY_SCOPE_CLASS);
+    bool in_class_host = (host->kind == _PY_SCOPE_CLASS);
+
+    _PyCompile_InlinedCompPlan *plan = PyMem_Calloc(1, sizeof(_PyCompile_InlinedCompPlan));
+    if (plan == NULL) {
+        PyErr_NoMemory();
+        return -1;
+    }
+    plan->overrides = PyDict_New();
+    if (plan->overrides == NULL) {
+        PyMem_Free(plan);
+        return -1;
+    }
+
+    Py_ssize_t cap_saved = 0;
+    PyObject *k, *v;
+    Py_ssize_t pos = 0;
+    while (PyDict_Next(ste->ste_symbols, &pos, &k, &v)) {
+        long symbol = PyLong_AsLong(v);
+        if (symbol == -1 && PyErr_Occurred()) {
+            goto error;
+        }
+        int scope = SYMBOL_TO_SCOPE(symbol);
+
+        /* Determine the effective binding seen by this comprehension from its parent */
+        long outsymbol = _PyST_GetSymbol(host_ste, k);
+        if (outsymbol < 0) {
+            goto error;
+        }
+        int host_outsc = SYMBOL_TO_SCOPE(outsymbol);
+
+        int eff_parent_sc = host_outsc;
+        _PyCompile_NameOpKind eff_parent_op = _PY_NAMEOP_NAME;
+        bool has_parent_override = false;
+        for (int32_t cid = pid; cid >= 0 && map->scopes[cid].kind == _PY_SCOPE_INLINED_COMP;
+             cid = map->scopes[cid].parent_id) {
+            _PyCompile_InlinedCompPlan *cp = map->scopes[cid].inlined_comp;
+            PyObject *ov;
+            if (PyDict_GetItemRef(cp->overrides, k, &ov) < 0) {
+                goto error;
+            }
+            if (ov != NULL) {
+                long packed = PyLong_AsLong(ov);
+                Py_DECREF(ov);
+                if (packed == -1 && PyErr_Occurred()) {
+                    goto error;
+                }
+                eff_parent_op = _PY_SYM_UNPACK_OP(packed);
+                has_parent_override = true;
+                if (eff_parent_op == _PY_NAMEOP_DEREF_CELL) {
+                    eff_parent_sc = CELL;
+                }
+                else if (eff_parent_op == _PY_NAMEOP_DEREF_FREE ||
+                         eff_parent_op == _PY_NAMEOP_CLASSDICT_OR_DEREF) {
+                    eff_parent_sc = FREE;
+                }
+                else if (eff_parent_op == _PY_NAMEOP_FAST) {
+                    eff_parent_sc = LOCAL;
+                }
+                else if (_PY_SYM_IS_GLOBAL_EXPLICIT(packed)) {
+                    eff_parent_sc = GLOBAL_EXPLICIT;
+                }
+                else if (_PY_SYM_IS_GLOBAL_IMPLICIT(packed)) {
+                    eff_parent_sc = GLOBAL_IMPLICIT;
+                }
+                else {
+                    eff_parent_sc = LOCAL;
+                }
+                break;
+            }
+        }
+
+        bool is_bound_local = (symbol & DEF_LOCAL && !(symbol & DEF_NONLOCAL));
+
+        if (is_bound_local) {
+            if (!host_fn_like) {
+                if (host->fast_hidden == NULL) {
+                    host->fast_hidden = PySet_New(NULL);
+                    if (host->fast_hidden == NULL) {
+                        goto error;
+                    }
+                }
+                if (PySet_Add(host->fast_hidden, k) < 0) {
+                    goto error;
+                }
+            }
+            if (plan->n_saved_locals == cap_saved) {
+                Py_ssize_t new_cap = cap_saved ? cap_saved * 2 : 8;
+                _PyCompile_CompSavedLocal *sl = PyMem_Realloc(
+                    plan->saved_locals, (size_t)new_cap * sizeof(_PyCompile_CompSavedLocal));
+                if (sl == NULL) {
+                    PyErr_NoMemory();
+                    goto error;
+                }
+                plan->saved_locals = sl;
+                cap_saved = new_cap;
+            }
+            plan->saved_locals[plan->n_saved_locals++] = (_PyCompile_CompSavedLocal){
+                .local_name = Py_NewRef(k),
+                .needs_cell_recreation = (scope == CELL),
+            };
+        }
+
+        if ((scope != eff_parent_sc && scope != FREE && !(scope == CELL && eff_parent_sc == FREE)) ||
+            (is_bound_local && !host_fn_like) ||
+            in_class_host) {
+            _PyCompile_NameOpKind ov_op;
+            switch (scope) {
+            case FREE:
+                if (eff_parent_sc == CELL) {
+                    ov_op = _PY_NAMEOP_DEREF_CELL;
+                }
+                else if (has_parent_override && eff_parent_op == _PY_NAMEOP_FAST) {
+                    ov_op = _PY_NAMEOP_FAST;
+                }
+                else if (in_class_host && _PyST_IsClassClosureName(k) &&
+                         !(has_parent_override &&
+                           eff_parent_op == _PY_NAMEOP_DEREF_CELL))
+                {
+                    ov_op = _PY_NAMEOP_GLOBAL;
+                }
+                else {
+                    ov_op = _PY_NAMEOP_DEREF_FREE;
+                }
+                break;
+            case CELL:
+                ov_op = _PY_NAMEOP_DEREF_CELL;
+                break;
+            case LOCAL:
+                if (host_fn_like || is_bound_local) {
+                    ov_op = _PY_NAMEOP_FAST;
+                }
+                else {
+                    ov_op = _PY_NAMEOP_NAME;
+                }
+                break;
+            case GLOBAL_IMPLICIT:
+                ov_op = (host_fn_like || in_class_host) ? _PY_NAMEOP_GLOBAL : _PY_NAMEOP_NAME;
+                break;
+            case GLOBAL_EXPLICIT:
+                ov_op = _PY_NAMEOP_GLOBAL;
+                break;
+            default:
+                ov_op = _PY_NAMEOP_NAME;
+                break;
+            }
+            long packed = _PY_SYM_PACK(ov_op, scope == GLOBAL_IMPLICIT,
+                                       scope == GLOBAL_EXPLICIT);
+            PyObject *ov_obj = PyLong_FromLong(packed);
+            if (ov_obj == NULL) {
+                goto error;
+            }
+            int rc = PyDict_SetItem(plan->overrides, k, ov_obj);
+            Py_DECREF(ov_obj);
+            if (rc < 0) {
+                goto error;
+            }
+        }
+    }
+
+    si->inlined_comp = plan;
+    return 0;
+
+error:
+    for (Py_ssize_t i = 0; i < plan->n_saved_locals; i++) {
+        Py_XDECREF(plan->saved_locals[i].local_name);
+    }
+    PyMem_Free(plan->saved_locals);
+    Py_XDECREF(plan->overrides);
+    PyMem_Free(plan);
+    return -1;
+}
+
+static int
+populate_scopemap(struct symtable *st, _PyCompile_ScopeMap *map)
+{
+    struct _symtable_compile_ctx *ctx = st->st_compile;
+    for (Py_ssize_t id = 0; id < map->n_scopes; id++) {
+        struct symtable_scope_meta *m = &ctx->scopes[id];
+        PySTEntryObject *ste = m->ste;
+        _PyCompile_ScopeInfo *si = &map->scopes[id];
+
+        si->id = (int32_t)id;
+        si->parent_id = m->parent_id;
+        si->owner_func_id = m->owner_func_id;
+        si->ast_ptr = m->ast_ptr;
+        si->private_class = Py_XNewRef(m->private_class);
+        si->mangled_whitelist = Py_XNewRef(ste->ste_mangled_names);
+        si->argcount = m->argcount;
+        si->posonlyargcount = m->posonlyargcount;
+        si->kwonlyargcount = m->kwonlyargcount;
+
+        si->needs_class_closure = ste->ste_needs_class_closure;
+        si->needs_classdict = ste->ste_needs_classdict;
+        si->has_conditional_annots = ste->ste_has_conditional_annotations;
+        si->has_docstring = ste->ste_has_docstring;
+        si->has_annotations = ste->ste_annotations_used;
+        si->is_inlined_comp = (ste->ste_type == InlinedComprehensionBlock);
+
+        switch (ste->ste_type) {
+        case ModuleBlock:
+            si->kind = _PY_SCOPE_MODULE;
+            si->exec_flavor = ste->ste_coroutine ? _PY_EXEC_COROUTINE : _PY_EXEC_SYNC;
+            si->class_lookup = _PY_CLASS_LOOKUP_NONE;
+            si->qualname_policy = _PY_QUALNAME_NONE;
+            si->name = Py_NewRef(&_Py_STR(anon_module));
+            break;
+        case ClassBlock:
+            si->kind = _PY_SCOPE_CLASS;
+            si->exec_flavor = _PY_EXEC_SYNC;
+            si->class_lookup = _PY_CLASS_LOOKUP_BODY;
+            si->qualname_policy = _PY_QUALNAME_NESTED;
+            si->name = Py_NewRef(ste->ste_name);
+            break;
+        case InlinedComprehensionBlock:
+        case FunctionBlock:
+            if (ste->ste_type == InlinedComprehensionBlock) {
+                si->kind = _PY_SCOPE_INLINED_COMP;
+            }
+            else if (ste->ste_comprehension != NoComprehension) {
+                si->kind = _PY_SCOPE_COMPREHENSION;
+            }
+            else {
+                si->kind = _PY_SCOPE_FUNCTION;
+            }
+            if (ste->ste_generator && ste->ste_coroutine) {
+                si->exec_flavor = _PY_EXEC_ASYNC_GENERATOR;
+            }
+            else if (ste->ste_generator) {
+                si->exec_flavor = _PY_EXEC_GENERATOR;
+            }
+            else if (ste->ste_coroutine) {
+                si->exec_flavor = _PY_EXEC_COROUTINE;
+            }
+            else {
+                si->exec_flavor = _PY_EXEC_SYNC;
+            }
+            si->class_lookup = _PY_CLASS_LOOKUP_NONE;
+            si->qualname_policy = (si->kind == _PY_SCOPE_INLINED_COMP)
+                ? _PY_QUALNAME_TRANSPARENT_SKIP : _PY_QUALNAME_NESTED;
+            si->name = Py_NewRef(ste->ste_name);
+            break;
+        case AnnotationBlock:
+            si->kind = _PY_SCOPE_ANNOTATE;
+            si->exec_flavor = _PY_EXEC_SYNC;
+            si->class_lookup = ste->ste_can_see_class_scope
+                ? _PY_CLASS_LOOKUP_VIA_CLASSDICT : _PY_CLASS_LOOKUP_NONE;
+            si->qualname_policy = (si->owner_func_id >= 0)
+                ? _PY_QUALNAME_FUNC_ANNOTATE : _PY_QUALNAME_CLASS_MEMBER;
+            si->name = Py_NewRef(ste->ste_name);
+            break;
+        case TypeParametersBlock:
+            si->kind = _PY_SCOPE_TYPE_PARAMS;
+            si->exec_flavor = _PY_EXEC_SYNC;
+            si->class_lookup = ste->ste_can_see_class_scope
+                ? _PY_CLASS_LOOKUP_VIA_CLASSDICT : _PY_CLASS_LOOKUP_NONE;
+            si->qualname_policy = _PY_QUALNAME_TRANSPARENT_SKIP;
+            si->name = PyUnicode_FromFormat("<generic parameters of %U>", ste->ste_name);
+            if (si->name == NULL) {
+                return -1;
+            }
+            break;
+        case TypeAliasBlock:
+            si->kind = _PY_SCOPE_TYPE_ALIAS;
+            si->exec_flavor = _PY_EXEC_SYNC;
+            si->class_lookup = ste->ste_can_see_class_scope
+                ? _PY_CLASS_LOOKUP_VIA_CLASSDICT : _PY_CLASS_LOOKUP_NONE;
+            si->qualname_policy = _PY_QUALNAME_NESTED;
+            si->name = Py_NewRef(ste->ste_name);
+            break;
+        case TypeVariableBlock:
+            si->kind = _PY_SCOPE_TYPE_VAR_EXPR;
+            si->exec_flavor = _PY_EXEC_SYNC;
+            si->class_lookup = ste->ste_can_see_class_scope
+                ? _PY_CLASS_LOOKUP_VIA_CLASSDICT : _PY_CLASS_LOOKUP_NONE;
+            si->qualname_policy = _PY_QUALNAME_NESTED;
+            si->name = Py_NewRef(ste->ste_name);
+            break;
+        }
+
+        int flags = 0;
+        if (si->kind != _PY_SCOPE_MODULE &&
+            si->kind != _PY_SCOPE_CLASS &&
+            si->kind != _PY_SCOPE_INLINED_COMP) {
+            flags |= CO_NEWLOCALS | CO_OPTIMIZED;
+            if (ste->ste_nested) {
+                flags |= CO_NESTED;
+            }
+            if (si->exec_flavor == _PY_EXEC_GENERATOR) {
+                flags |= CO_GENERATOR;
+            }
+            else if (si->exec_flavor == _PY_EXEC_ASYNC_GENERATOR) {
+                flags |= CO_ASYNC_GENERATOR;
+            }
+            if (ste->ste_varargs) {
+                flags |= CO_VARARGS;
+            }
+            if (ste->ste_varkeywords) {
+                flags |= CO_VARKEYWORDS;
+            }
+            if (si->has_docstring) {
+                flags |= CO_HAS_DOCSTRING;
+            }
+            if (ste->ste_method) {
+                flags |= CO_METHOD;
+            }
+        }
+        if (si->exec_flavor == _PY_EXEC_COROUTINE) {
+            flags |= CO_COROUTINE;
+        }
+        si->code_flags = flags;
+
+        if (build_varnames_for_scope(ste, si) < 0) {
+            return -1;
+        }
+        if (build_cells_and_frees(ste, si) < 0) {
+            return -1;
+        }
+        if (build_symbol_map(ste, si) < 0) {
+            return -1;
+        }
+    }
+
+    for (Py_ssize_t id = 0; id < map->n_scopes; id++) {
+        struct symtable_scope_meta *m = &ctx->scopes[id];
+        _PyCompile_ScopeInfo *si = &map->scopes[id];
+        if (compute_scope_qualname(map, m, si) < 0) {
+            return -1;
+        }
+        if (si->kind == _PY_SCOPE_INLINED_COMP) {
+            if (build_inlined_comp_plan(map, st, m->ste, si) < 0) {
+                return -1;
+            }
+        }
+        m->frozen = true;
+    }
+
+    map->module_symbols = PyDict_Copy(st->st_top->ste_symbols);
+    if (map->module_symbols == NULL) {
+        return -1;
+    }
+    return 0;
+}
+
+/* Run symbol table analysis, build the immutable _PyCompile_ScopeMap for
+ * instruction generation, and free the temporary struct symtable. */
+_PyCompile_ScopeMap *
+_PyCompile_ResolveScopes(mod_ty mod, PyObject *filename, _PyFutureFeatures *future)
+{
+    _PyCompile_ScopeMap *map = PyMem_Calloc(1, sizeof(_PyCompile_ScopeMap));
+    if (map == NULL) {
+        PyErr_NoMemory();
+        return NULL;
+    }
+    struct symtable *st = symtable_new();
+    if (st == NULL) {
+        _PyCompile_ScopeMap_Free(map);
+        return NULL;
+    }
+    struct _symtable_compile_ctx *ctx = PyMem_Calloc(
+        1, sizeof(struct _symtable_compile_ctx));
+    if (ctx == NULL) {
+        PyErr_NoMemory();
+        _PySymtable_Free(st);
+        _PyCompile_ScopeMap_Free(map);
+        return NULL;
+    }
+    ctx->map = map;
+    st->st_compile = ctx;
+
+    if (!symtable_populate(st, mod, filename, future)) {
+        _PySymtable_Free(st);
+        _PyCompile_ScopeMap_Free(map);
+        return NULL;
+    }
+    if (populate_scopemap(st, map) < 0) {
+        _PySymtable_Free(st);
+        _PyCompile_ScopeMap_Free(map);
+        return NULL;
+    }
+
+    _PySymtable_Free(st);
+    return map;
+}
+
+void
+_PyCompile_ScopeMap_Free(_PyCompile_ScopeMap *map)
+{
+    if (map == NULL) {
+        return;
+    }
+    if (map->scopes != NULL) {
+        for (Py_ssize_t i = 0; i < map->n_scopes; i++) {
+            _PyCompile_ScopeInfo *si = &map->scopes[i];
+            Py_XDECREF(si->name);
+            Py_XDECREF(si->qualname);
+            Py_XDECREF(si->private_class);
+            Py_XDECREF(si->mangled_whitelist);
+            Py_XDECREF(si->varnames_dict);
+            Py_XDECREF(si->cellvars_dict);
+            Py_XDECREF(si->freevars_dict);
+            Py_XDECREF(si->fast_hidden);
+            Py_XDECREF(si->symbol_map);
+            if (si->inlined_comp != NULL) {
+                for (Py_ssize_t j = 0; j < si->inlined_comp->n_saved_locals; j++) {
+                    Py_XDECREF(si->inlined_comp->saved_locals[j].local_name);
+                }
+                PyMem_Free(si->inlined_comp->saved_locals);
+                Py_XDECREF(si->inlined_comp->overrides);
+                PyMem_Free(si->inlined_comp);
+            }
+        }
+        PyMem_Free(map->scopes);
+    }
+    PyMem_Free(map->scope_map);
+    Py_XDECREF(map->module_symbols);
+    PyMem_Free(map);
+}
+
+const _PyCompile_ScopeInfo *
+_PyCompile_LookupScopeOptional(const _PyCompile_ScopeMap *map,
+                               void *ast_ptr, _PyCompile_ScopeSlot slot)
+{
+    if (map == NULL || map->scope_map == NULL || ast_ptr == NULL) {
+        return NULL;
+    }
+    Py_ssize_t mask = map->scope_map_mask;
+    Py_uhash_t idx = scopemap_hash(ast_ptr, (uint8_t)slot) & mask;
+    while (map->scope_map[idx].ast_ptr != NULL) {
+        if (map->scope_map[idx].ast_ptr == ast_ptr &&
+            map->scope_map[idx].slot == (uint8_t)slot) {
+            int32_t id = map->scope_map[idx].scope_id;
+            return (id >= 0 && id < map->n_scopes)
+                ? &map->scopes[id] : NULL;
+        }
+        idx = (idx + 1) & mask;
+    }
+    return NULL;
+}
+
+const _PyCompile_ScopeInfo *
+_PyCompile_LookupScope(const _PyCompile_ScopeMap *map,
+                       void *ast_ptr, _PyCompile_ScopeSlot slot)
+{
+    const _PyCompile_ScopeInfo *si = _PyCompile_LookupScopeOptional(map, ast_ptr, slot);
+    if (si == NULL) {
+        PyErr_Format(PyExc_KeyError,
+                     "unknown compiler scope for %p (slot %d)",
+                     ast_ptr, (int)slot);
+    }
+    return si;
+}
+
+const _PyCompile_ScopeInfo *
+_PyCompile_RootScope(const _PyCompile_ScopeMap *map)
+{
+    assert(map != NULL && map->n_scopes > 0);
+    return &map->scopes[0];
+}
+
+PyObject *
+_PyCompile_ScopeMapMaybeMangle(const _PyCompile_ScopeInfo *scope, PyObject *name)
+{
+    if (scope->mangled_whitelist != NULL) {
+        int res = PySet_Contains(scope->mangled_whitelist, name);
+        if (res < 0) {
+            return NULL;
+        }
+        if (res == 0) {
+            return Py_NewRef(name);
+        }
+    }
+    return _Py_Mangle(scope->private_class, name);
+}
+
+int
+_PyCompile_ScopeMapResolveName(const _PyCompile_ScopeInfo *scope,
+                               const _PyCompile_InlinedCompPlan *const *inlined_stack,
+                               int inlined_depth,
+                               PyObject *mangled,
+                               _PyCompile_NameOpKind *out_op,
+                               bool *out_is_global_implicit)
+{
+    PyObject *pv = NULL;
+    for (int i = inlined_depth - 1; i >= 0; i--) {
+        const _PyCompile_InlinedCompPlan *comp = inlined_stack[i];
+        if (comp != NULL && comp->overrides != NULL) {
+            if (PyDict_GetItemRef(comp->overrides, mangled, &pv) < 0) {
+                return -1;
+            }
+            if (pv != NULL) {
+                break;
+            }
+        }
+    }
+    if (pv == NULL && scope->symbol_map != NULL) {
+        if (PyDict_GetItemRef(scope->symbol_map, mangled, &pv) < 0) {
+            return -1;
+        }
+    }
+    if (pv != NULL) {
+        long packed = PyLong_AsLong(pv);
+        Py_DECREF(pv);
+        if (packed == -1 && PyErr_Occurred()) {
+            return -1;
+        }
+        *out_op = _PY_SYM_UNPACK_OP(packed);
+        *out_is_global_implicit = _PY_SYM_IS_GLOBAL_IMPLICIT(packed);
+        return 0;
+    }
+    bool is_fn_like = (scope->kind != _PY_SCOPE_MODULE &&
+                       scope->kind != _PY_SCOPE_CLASS);
+    if (inlined_depth > 0 && scope->kind == _PY_SCOPE_CLASS) {
+        *out_op = _PY_NAMEOP_GLOBAL;
+    }
+    else if (scope->class_lookup == _PY_CLASS_LOOKUP_VIA_CLASSDICT) {
+        *out_op = _PY_NAMEOP_CLASSDICT_OR_GLOBAL;
+    }
+    else {
+        *out_op = is_fn_like ? _PY_NAMEOP_GLOBAL : _PY_NAMEOP_NAME;
+    }
+    *out_is_global_implicit = true;
+    return 0;
+}
+
+int
+_PyCompile_ScopeMapModuleIsImported(const _PyCompile_ScopeMap *map, PyObject *name)
+{
+    PyObject *v;
+    if (PyDict_GetItemRef(map->module_symbols, name, &v) < 0) {
+        return -1;
+    }
+    if (v == NULL) {
+        return 0;
+    }
+    long sym = PyLong_AsLong(v);
+    Py_DECREF(v);
+    if (sym == -1 && PyErr_Occurred()) {
+        return -1;
+    }
+    return (sym & DEF_IMPORT) != 0;
+}
+
+int
+_PyCompile_ScopeMapModuleHasSymbol(const _PyCompile_ScopeMap *map, PyObject *name)
+{
+    return PyDict_Contains(map->module_symbols, name);
 }
