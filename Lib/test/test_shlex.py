@@ -459,6 +459,28 @@ class ShlexTest(unittest.TestCase):
         result = s.error_leader()
         self.assertEqual(result, f'"{infile_label}", line 2: ')
 
+    def testErrorLeaderLineNumbers(self):
+        # gh-60325: error_leader() must report the line of the token just
+        # returned, in both posix and non-posix modes.
+        for posix in (False, True):
+            with self.subTest(posix=posix):
+                lexer = shlex.shlex('var1 = "x"\nvar2 = "y"\nvar3 = z\n',
+                                    posix=posix)
+                lexer.whitespace_split = True
+                lines = []
+                while lexer.get_token():
+                    lines.append(lexer.error_leader())
+                self.assertEqual(lines, ['"None", line 1: '] * 3 +
+                                        ['"None", line 2: '] * 3 +
+                                        ['"None", line 3: '] * 3)
+                # A token spanning quoted newlines reports its first line.
+                lexer = shlex.shlex('"a\nb\nc"\nd\n', posix=posix)
+                lexer.whitespace_split = True
+                lexer.get_token()
+                self.assertEqual(lexer.error_leader(), '"None", line 1: ')
+                lexer.get_token()
+                self.assertEqual(lexer.error_leader(), '"None", line 4: ')
+
     def testErrorLeaderOverrides(self):
         s = shlex.shlex("foo", infile="original.sh")
         infile_label_override = "override.sh"
