@@ -2222,14 +2222,11 @@ def _proxy_bypass_winreg_override(host, override):
 
 
 def _strip_ipv6_brackets(address):
-    """Return an IPv6 literal such as "[::1]" or "[::1]:80" without the
-    brackets and port, so that it is not matched as a character class.
-    Return other values unchanged.
+    """Return an IPv6 literal such as "[::1]" without the brackets, so that
+    it is not matched as a character class.  Return other values unchanged.
     """
-    if address.startswith('['):
-        literal, sep, _ = address[1:].partition(']')
-        if sep and ':' in literal:
-            return literal
+    if address.startswith('[') and address.endswith(']') and ':' in address:
+        return address[1:-1]
     return address
 
 

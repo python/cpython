@@ -1962,7 +1962,7 @@ class HandlerTests(unittest.TestCase):
         # gh-164437: IPv6 entries are matched by address, and their brackets
         # are not treated as a character class.
         proxy_bypass = _proxy_bypass_winreg_override
-        for override in ("[2001:db8::1]", "2001:db8::1", "[2001:db8::1]:8080",
+        for override in ("[2001:db8::1]", "2001:db8::1",
                          "2001:db8::*", "[2001:db8::*]",
                          "example.com; [2001:db8::1]"):
             for host in ("[2001:db8::1]", "[2001:db8::1]:8080"):
@@ -1975,8 +1975,14 @@ class HandlerTests(unittest.TestCase):
         for override in ("[2001:db8::1]", "2001:db8::1"):
             with self.subTest(override=override):
                 self.assertFalse(proxy_bypass("[2001:db8::2]", override))
-        # Brackets without a colon are still a character class.
-        for override in ("[ab].example.com", "[a-c]*.example.com"):
+        self.assertTrue(proxy_bypass("[fe80::1%12]", "[fe80::1%12]"))
+        # Entries with a port never match, as for host names.
+        for host in ("[2001:db8::1]", "[2001:db8::1]:8080"):
+            with self.subTest(host=host):
+                self.assertFalse(proxy_bypass(host, "[2001:db8::1]:8080"))
+        # Brackets around only a part of the entry are a character class.
+        for override in ("[ab].example.com", "[a-c]*.example.com",
+                         "[a:b].example.com"):
             with self.subTest(override=override):
                 self.assertTrue(proxy_bypass("a.example.com", override))
                 self.assertFalse(proxy_bypass("d.example.com", override))
