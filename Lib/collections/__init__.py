@@ -1210,6 +1210,10 @@ class UserDict(_collections_abc.MutableMapping):
             return self[key]
         return default
 
+    # setdefault() and pop() are intentionally inherited from MutableMapping,
+    # so unlike dict they call __missing__().  Changing this risks breaking
+    # existing subclasses.  See gh-164425.
+
 
     # Now, add the methods in dicts but not in MutableMapping
     def __repr__(self):
