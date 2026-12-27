@@ -1955,7 +1955,10 @@ class _PosixSpawnMixin:
                                   os.environ)
         # bpo-35794: PermissionError can be raised if there are
         # directories in the $PATH that are not accessible.
-        except (FileNotFoundError, PermissionError) as exc:
+        # gh-83834: NotADirectoryError can be raised by posix_spawnp() if
+        # the last entry in $PATH is not a directory.
+        except (FileNotFoundError, PermissionError,
+                NotADirectoryError) as exc:
             self.assertEqual(exc.filename, no_such_executable)
         else:
             pid2, status = os.waitpid(pid, 0)
