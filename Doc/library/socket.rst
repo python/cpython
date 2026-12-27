@@ -1845,6 +1845,10 @@ Socket Objects
       the sending socket, if available; otherwise, its value is
       unspecified.
 
+      When the :data:`!socket.MSG_TRUNC` flag is used, only receive up to
+      *bufsize* bytes even if the C function :c:func:`!recvmsg` returns more
+      bytes (the real datagram size).
+
       On some systems, :meth:`sendmsg` and :meth:`recvmsg` can be used to
       pass file descriptors between processes over an :const:`AF_UNIX`
       socket.  When this facility is used (it is often restricted to

@@ -5024,7 +5024,30 @@ class SendmsgUDPTest(SendmsgConnectionlessTests, SendrecvmsgUDPTestBase):
 
 @requireAttrs(socket.socket, "recvmsg")
 class RecvmsgUDPTest(RecvmsgTests, SendrecvmsgUDPTestBase):
-    pass
+
+    # gh-160622: with MSG_TRUNC, recvmsg() must not return more bytes than
+    # requested, even if the datagram was longer.
+    @requireAttrs(socket, "MSG_TRUNC")
+    def testRecvmsgTruncFlag(self):
+        # Truncated read where recvmsg() returns the real size of the datagram
+        msg, ancdata, flags, addr = self.doRecvmsg(self.serv_sock,
+                                                   len(MSG) - 5, 0,
+                                                   socket.MSG_TRUNC)
+        self.assertEqual(msg, MSG[:-5])
+        self.assertEqual(ancdata, [])
+        self.checkFlags(flags, eor=False)
+
+        # Read the whole second datagram
+        msg, ancdata, flags, addr = self.doRecvmsg(self.serv_sock,
+                                                   len(MSG2) + 5, 0,
+                                                   socket.MSG_TRUNC)
+        self.assertEqual(msg, MSG2)
+        self.assertEqual(ancdata, [])
+        self.checkFlags(flags, eor=True)
+
+    def _testRecvmsgTruncFlag(self):
+        self.sendToServer(MSG)
+        self.sendToServer(MSG2)
 
 @requireAttrs(socket.socket, "recvmsg_into")
 class RecvmsgIntoUDPTest(RecvmsgIntoTests, SendrecvmsgUDPTestBase):

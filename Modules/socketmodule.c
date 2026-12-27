@@ -4488,6 +4488,15 @@ static PyObject *
 makeval_recvmsg(ssize_t received, void *data)
 {
     PyBytesWriter **writer = data;
+
+    /* With MSG_TRUNC, recvmsg() returns the real size of the datagram,
+       which may be larger than the buffer.  Only the bytes which fit in
+       the buffer were written. */
+    Py_ssize_t bufsize = PyBytesWriter_GetSize(*writer);
+    if (received > bufsize) {
+        received = bufsize;
+    }
+
     PyObject *buf = PyBytesWriter_FinishWithSize(*writer, received);
     *writer = NULL;
     return buf;
