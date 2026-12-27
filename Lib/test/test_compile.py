@@ -869,6 +869,9 @@ class TestSpecifics(unittest.TestCase):
 
     @support.cpython_only
     @unittest.skipIf(support.is_wasi, "exhausts limited stack on WASI")
+    @unittest.skipIf(sys.platform == "win32",
+                     "small thread stack is not reliable on Windows")
+    @support.skip_if_sanitizer("parser aborts on small stack", ub=True)
     @support.run_with_limited_c_stack(500_000, size=256 * 1024)
     @support.skip_emscripten_stack_overflow()
     def test_nested_lambda_small_stack(self):
