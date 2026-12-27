@@ -500,7 +500,7 @@ HTTPConnection Objects
    attacks. By default, the maximum number of allowed headers is set to 100.
    The same limit applies to the trailer section of a chunked response.
 
-   .. versionadded:: 3.16
+   .. versionadded:: 3.15
 
 
 As an alternative to using the :meth:`~HTTPConnection.request` method described above, you can
