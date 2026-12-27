@@ -470,6 +470,21 @@ class BaseSockTestsMixin:
             self.loop.run_until_complete(
                 self._basetest_datagram_recvfrom_into(server_address))
 
+    def test_recvfrom_into_non_byte_memoryview(self):
+        if not isinstance(self.loop, asyncio.SelectorEventLoop):
+            self.skipTest('requires SelectorEventLoop')
+
+        data = b'12345678'
+        buf = memoryview(bytearray(len(data))).cast('I')
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.bind(('127.0.0.1', 0))
+            sock.setblocking(False)
+            sock.sendto(data, sock.getsockname())
+            nbytes, _ = self.loop.run_until_complete(
+                self.loop.sock_recvfrom_into(sock, buf))
+            self.assertEqual(nbytes, len(data))
+            self.assertEqual(bytes(buf), data)
+
     async def _basetest_datagram_recvfrom_into_wrong_size(self, server_address):
         # Call sock_sendto() with a size larger than the buffer
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:

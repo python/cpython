@@ -1,0 +1,2 @@
+Fix :meth:asyncio.loop.sock_recvfrom_into truncating datagrams when
+receiving into a memoryview with an item size greater than one byte.
