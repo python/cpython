@@ -1,2 +1,2 @@
-Fix ``flags`` and ``address`` parameters which were ignored in
-:func:`socket.send_fds` and :func:`socket.recv_fds`.
+Fix :func:`socket.send_fds` ignoring the *flags* and *address* parameters
+and :func:`socket.recv_fds` ignoring the *flags* parameter.
