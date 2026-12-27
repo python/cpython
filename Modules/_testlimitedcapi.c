@@ -13,6 +13,9 @@ module_exec(PyObject *mod)
     if (_PyTestLimitedCAPI_Init_Abstract(mod) < 0) {
         return -1;
     }
+    if (_PyTestLimitedCAPI_Init_Buffer(mod) < 0) {
+        return -1;
+    }
     if (_PyTestLimitedCAPI_Init_ByteArray(mod) < 0) {
         return -1;
     }
@@ -58,6 +61,9 @@ module_exec(PyObject *mod)
     if (_PyTestLimitedCAPI_Init_Set(mod) < 0) {
         return -1;
     }
+    if (_PyTestLimitedCAPI_Init_Slice(mod) < 0) {
+        return -1;
+    }
     if (_PyTestLimitedCAPI_Init_Slots(mod) < 0) {
         return -1;
     }
@@ -94,10 +100,13 @@ module_exec(PyObject *mod)
     if (_PyTestLimitedCAPI_Init_Hash(mod) < 0) {
         return -1;
     }
+    if (_PyTestLimitedCAPI_Init_Build(mod) < 0) {
+        return -1;
+    }
     return 0;
 }
 
-static struct PyModuleDef _testlimitedcapimodule_def = {
+PyModuleDef _Py_TestLimitedCAPI_ModuleDef = {
     PyModuleDef_HEAD_INIT,
     .m_name = "_testlimitedcapi",
     .m_size = 0,
@@ -113,5 +122,5 @@ static struct PyModuleDef _testlimitedcapimodule_def = {
 PyMODINIT_FUNC
 PyInit__testlimitedcapi(void)
 {
-    return PyModuleDef_Init(&_testlimitedcapimodule_def);
+    return PyModuleDef_Init(&_Py_TestLimitedCAPI_ModuleDef);
 }
