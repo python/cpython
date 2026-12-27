@@ -37,6 +37,7 @@
 #include "pycore_pyerrors.h"      // _PyErr_ChainExceptions1()
 #include "pycore_pylifecycle.h"   // _PyInterpreterConfig_InitFromDict()
 #include "pycore_pystate.h"       // _PyThreadState_GET()
+#include "pycore_pythread.h"      // PyThread_start_joinable_thread()
 #include "pycore_runtime_structs.h" // _PY_NSMALLPOSINTS
 #include "pycore_time.h"          // _PyTime_FromSecondsObject()
 #include "pycore_unicodeobject.h" // _PyUnicode_TransformDecimalAndSpaceToASCII()
@@ -2993,7 +2994,231 @@ reset_rare_event_counters(PyObject *self, PyObject *Py_UNUSED(type))
 }
 
 
+static void
+check_closed_interpreter(void *arg)
+{
+    PyThreadState *main_tstate = PyThreadState_New(PyInterpreterState_Main());
+    assert(main_tstate != NULL);
+    PyEval_RestoreThread(main_tstate);
+    PyThreadState *tstate = PyThreadState_New(arg);
+    assert(tstate == NULL);
+    assert(!PyErr_Occurred());
+    PyThreadState_Clear(main_tstate);
+    PyThreadState_DeleteCurrent();
+}
+
+// PyUnstable_AtExit callbacks run after the interpreter stops accepting
+// new threads.  Keep it alive until the other thread has tried to enter.
+static void
+start_cross_interp_thread(void *arg)
+{
+    PyThread_handle_t handle;
+    PyThread_ident_t id;
+    PyInterpreterState *interp = PyInterpreterState_Get();
+    int res = PyThread_start_joinable_thread(check_closed_interpreter,
+                                             interp, &id, &handle);
+    assert(res == 0);
+    Py_BEGIN_ALLOW_THREADS
+    res = PyThread_join_thread(handle);
+    Py_END_ALLOW_THREADS
+    assert(res == 0);
+    *(int *)arg = 1;
+}
+
+static PyObject *
+new_threadstate_at_shutdown(PyObject *self, PyObject *Py_UNUSED(ignored))
+{
+    PyThreadState *save = PyThreadState_Swap(NULL);
+    PyThreadState *sub = Py_NewInterpreter();
+    assert(sub != NULL);
+    int called = 0;
+    int res = PyUnstable_AtExit(sub->interp, start_cross_interp_thread,
+                                &called);
+    assert(res == 0);
+    Py_EndInterpreter(sub);
+    PyThreadState_Swap(save);
+    assert(called);
+    Py_RETURN_NONE;
+}
+
 #ifdef Py_GIL_DISABLED
+// gh-162109: Pause a starting thread at BRC registration until finalization
+// requests a stop-the-world.  Run only in a fresh subprocess with the GIL off.
+static void
+bind_worker(void *arg)
+{
+    // Exercise cross-interpreter creation for the subinterpreter case.
+    PyThreadState *main_tstate = NULL;
+    if (arg != PyInterpreterState_Main()) {
+        main_tstate = PyThreadState_New(PyInterpreterState_Main());
+        assert(main_tstate != NULL);
+        PyEval_RestoreThread(main_tstate);
+    }
+    PyThreadState *tstate = PyThreadState_New(arg);
+    assert(tstate != NULL);
+    if (main_tstate != NULL) {
+        PyThreadState_Clear(main_tstate);
+        PyThreadState_DeleteCurrent();
+    }
+    PyEval_RestoreThread(tstate);
+    PyThreadState_Clear(tstate);
+    PyThreadState_DeleteCurrent();
+}
+
+struct blocked_thread {
+    PyThreadState *tstate;
+    PyMutex *mutex;
+};
+
+static void
+release_brc_bucket(void *arg)
+{
+    struct blocked_thread *blocked = arg;
+    PyThreadState *tstate = blocked->tstate;
+    PyMutex *mutex = blocked->mutex;
+    PyMem_RawFree(blocked);
+    PyEvent delay = {0};
+    while (!_Py_eval_breaker_bit_is_set(tstate, _PY_EVAL_PLEASE_STOP_BIT)) {
+        PyEvent_WaitTimed(&delay, 1000000, 0);
+    }
+    PyMutex_Unlock(mutex);
+}
+
+static void
+free_thread_gate(PyObject *capsule)
+{
+    PyMem_Free(PyCapsule_GetPointer(capsule, "thread_gate"));
+}
+
+static PyObject *
+new_thread_gate(PyObject *self, PyObject *Py_UNUSED(ignored))
+{
+    PyEvent *gate = PyMem_Calloc(1, sizeof(*gate));
+    if (gate == NULL) {
+        return PyErr_NoMemory();
+    }
+    PyObject *capsule = PyCapsule_New(gate, "thread_gate", free_thread_gate);
+    if (capsule == NULL) {
+        PyMem_Free(gate);
+    }
+    return capsule;
+}
+
+static PyObject *
+wait_thread_gate(PyObject *self, PyObject *capsule)
+{
+    PyEvent *gate = PyCapsule_GetPointer(capsule, "thread_gate");
+    if (gate == NULL) {
+        return NULL;
+    }
+    Py_BEGIN_ALLOW_THREADS
+    PyEvent_Wait(gate);
+    Py_END_ALLOW_THREADS
+    Py_RETURN_NONE;
+}
+
+// Both daemon and foreign creators must be counted while waiting for QSBR.
+static void
+wait_for_thread_creation(PyInterpreterState *interp)
+{
+    PyMutex *mutex = &interp->qsbr.mutex;
+    PyEvent delay = {0};
+    while (!(_Py_atomic_load_uint8(&mutex->_bits) & _Py_HAS_PARKED)) {
+        PyEvent_WaitTimed(&delay, 1000000, 0);
+    }
+    HEAD_LOCK(interp->runtime);
+    assert(interp->threads_creating == 1);
+    // A cross-interpreter wait must also protect the caller.
+    assert(PyInterpreterState_Main()->threads_creating == 1);
+    HEAD_UNLOCK(interp->runtime);
+}
+
+static PyObject *
+start_thread_at_shutdown(PyObject *self, PyObject *capsule)
+{
+    PyEvent *gate = NULL;
+    if (capsule != Py_None) {
+        gate = PyCapsule_GetPointer(capsule, "thread_gate");
+        if (gate == NULL) {
+            return NULL;
+        }
+    }
+    PyInterpreterState *interp = PyInterpreterState_Get();
+    PyMutex_Lock(&interp->qsbr.mutex);
+    if (gate == NULL) {
+        PyThread_ident_t id = PyThread_start_new_thread(bind_worker, interp);
+        assert(id != PYTHREAD_INVALID_THREAD_ID);
+    }
+    else {
+        _PyEvent_Notify(gate);
+    }
+    wait_for_thread_creation(interp);
+
+    struct _brc_bucket *table = interp->brc.table;
+    // We don't know which bucket the new OS thread will use.
+    for (int i = 0; i < _Py_BRC_NUM_BUCKETS; i++) {
+        PyMutex_LockFlags(&table[i].mutex, _Py_LOCK_DONT_DETACH);
+    }
+    PyMutex_Unlock(&interp->qsbr.mutex);
+
+    PyMutex *blocked = NULL;
+    PyEvent delay = {0};
+    while (blocked == NULL) {
+        PyEvent_WaitTimed(&delay, 1000000, 0);
+        for (int i = 0; i < _Py_BRC_NUM_BUCKETS; i++) {
+            PyMutex *m = &table[i].mutex;
+            if (_Py_atomic_load_uint8(&m->_bits) & _Py_HAS_PARKED) {
+                blocked = m;
+                break;
+            }
+        }
+    }
+    for (int i = 0; i < _Py_BRC_NUM_BUCKETS; i++) {
+        if (&table[i].mutex != blocked) {
+            PyMutex_Unlock(&table[i].mutex);
+        }
+    }
+    struct blocked_thread *worker = PyMem_RawMalloc(sizeof(*worker));
+    assert(worker != NULL);
+    worker->mutex = blocked;
+    HEAD_LOCK(interp->runtime);
+    worker->tstate = interp->threads.head;
+    HEAD_UNLOCK(interp->runtime);
+    // The new thread must be attached, so finalization has to wait for it.
+    assert(_Py_atomic_load_int(&worker->tstate->state) == _Py_THREAD_ATTACHED);
+    PyThread_ident_t id = PyThread_start_new_thread(release_brc_bucket,
+                                                    worker);
+    assert(id != PYTHREAD_INVALID_THREAD_ID);
+    Py_RETURN_NONE;
+}
+
+#ifdef HAVE_FORK
+static PyObject *
+fork_during_thread_creation(PyObject *self, PyObject *fork_func)
+{
+    // Pause a foreign worker inside PyThreadState_New(), before it has
+    // published its thread state.  The child resets the QSBR mutex.
+    PyInterpreterState *interp = PyInterpreterState_Get();
+    PyMutex *mutex = &interp->qsbr.mutex;
+    PyMutex_Lock(mutex);
+    PyThread_ident_t id;
+    PyThread_handle_t handle;
+    int res = PyThread_start_joinable_thread(bind_worker, interp,
+                                             &id, &handle);
+    assert(res == 0);
+    wait_for_thread_creation(interp);
+    PyObject *pid = PyObject_CallNoArgs(fork_func);
+    if (pid == NULL || PyLong_AsLong(pid) != 0) {
+        PyMutex_Unlock(mutex);
+        Py_BEGIN_ALLOW_THREADS
+        res = PyThread_join_thread(handle);
+        Py_END_ALLOW_THREADS
+        assert(res == 0);
+    }
+    return pid;
+}
+#endif
+
 static PyObject *
 get_py_thread_id(PyObject *self, PyObject *Py_UNUSED(ignored))
 {
@@ -3645,7 +3870,15 @@ static PyMethodDef module_functions[] = {
     {"type_assign_specific_version_unsafe", type_assign_specific_version_unsafe, METH_VARARGS,
      PyDoc_STR("forcefully assign type->tp_version_tag")},
 
+    {"new_threadstate_at_shutdown", new_threadstate_at_shutdown,
+     METH_NOARGS, NULL},
 #ifdef Py_GIL_DISABLED
+    {"new_thread_gate", new_thread_gate, METH_NOARGS, NULL},
+    {"wait_thread_gate", wait_thread_gate, METH_O, NULL},
+    {"start_thread_at_shutdown", start_thread_at_shutdown, METH_O, NULL},
+#ifdef HAVE_FORK
+    {"fork_during_thread_creation", fork_during_thread_creation, METH_O, NULL},
+#endif
     {"py_thread_id", get_py_thread_id, METH_NOARGS},
     {"get_tlbc", get_tlbc, METH_O, NULL},
     {"get_tlbc_id", get_tlbc_id, METH_O, NULL},

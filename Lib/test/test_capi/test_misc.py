@@ -2816,6 +2816,11 @@ class TestStaticTypes(unittest.TestCase):
 
 class TestThreadState(unittest.TestCase):
 
+    @requires_subinterpreters
+    @threading_helper.requires_working_threading()
+    def test_new_threadstate_at_shutdown(self):
+        _testinternalcapi.new_threadstate_at_shutdown()
+
     @threading_helper.reap_threads
     @threading_helper.requires_working_threading()
     def test_thread_state(self):

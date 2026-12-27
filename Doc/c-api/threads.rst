@@ -641,7 +641,19 @@ Low-level APIs
 .. c:function:: PyThreadState* PyThreadState_New(PyInterpreterState *interp)
 
    Create a new thread state object belonging to the given interpreter object.
-   An :term:`attached thread state` is not needed.
+   *interp* must not be ``NULL``.  An :term:`attached thread state` is not
+   needed.
+
+   .. note::
+      Once *interp* stops accepting new threads during finalization, this
+      function hangs the calling thread until the program exits if it has no
+      :term:`attached thread state`, except for the finalizing thread itself.
+      If the caller is attached to a different interpreter, this function
+      returns ``NULL`` without setting an exception.  Refer to
+      :ref:`cautions-regarding-runtime-finalization` for more details.
+
+   .. versionchanged:: 3.16
+      Check for interpreter finalization before creating a thread state.
 
 .. c:function:: void PyThreadState_Clear(PyThreadState *tstate)
 

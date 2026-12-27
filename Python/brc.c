@@ -20,6 +20,7 @@
 #include "pycore_object.h"      // _Py_ExplicitMergeRefcount
 #include "pycore_brc.h"         // struct _brc_thread_state
 #include "pycore_ceval.h"       // _Py_set_eval_breaker_bit
+#include "pycore_lock.h"        // PyMutex_LockFlags()
 #include "pycore_llist.h"       // struct llist_node
 #include "pycore_pystate.h"     // _PyThreadStateImpl
 
@@ -30,6 +31,16 @@ static struct _brc_bucket *
 get_bucket(PyInterpreterState *interp, uintptr_t tid)
 {
     return &interp->brc.table[tid % _Py_BRC_NUM_BUCKETS];
+}
+
+// Registration runs during the first attach.  Detaching while waiting for
+// the bucket would recursively try to register on reattachment.  All waiters
+// must stay attached so the mutex cannot be handed off to a suspended thread.
+// Don't run destructors or stop the world with a bucket locked.
+static void
+lock_bucket(struct _brc_bucket *bucket)
+{
+    PyMutex_LockFlags(&bucket->mutex, _Py_LOCK_DONT_DETACH);
 }
 
 // Find the thread state in a hash table bucket by thread id.
@@ -86,7 +97,7 @@ _Py_brc_queue_object(PyObject *ob)
     }
 
     struct _brc_bucket *bucket = get_bucket(interp, ob_tid);
-    PyMutex_Lock(&bucket->mutex);
+    lock_bucket(bucket);
     _PyThreadStateImpl *tstate = find_thread_state(bucket, ob_tid);
     if (tstate == NULL) {
         // If we didn't find the owning thread then it must have already exited.
@@ -161,7 +172,7 @@ _Py_brc_merge_refcounts(PyThreadState *tstate)
 
     // Append all objects into a local stack. We don't want to hold the lock
     // while calling destructors.
-    PyMutex_Lock(&bucket->mutex);
+    lock_bucket(bucket);
     _PyObjectStack_Merge(&brc->local_objects_to_merge, &brc->objects_to_merge);
     PyMutex_Unlock(&bucket->mutex);
 
@@ -186,7 +197,7 @@ _Py_brc_init_thread(PyThreadState *tstate)
 
     // Add ourself to the hashtable
     struct _brc_bucket *bucket = get_bucket(tstate->interp, tid);
-    PyMutex_Lock(&bucket->mutex);
+    lock_bucket(bucket);
     brc->tid = tid;
     llist_insert_tail(&bucket->root, &brc->bucket_node);
     PyMutex_Unlock(&bucket->mutex);
@@ -197,9 +208,7 @@ _Py_brc_remove_thread(PyThreadState *tstate)
 {
     struct _brc_thread_state *brc = &((_PyThreadStateImpl *)tstate)->brc;
     if (brc->tid == 0) {
-        // The thread state was never added to the hashtable: either it was
-        // never bound to a native thread, or it is deleted on behalf of a
-        // thread that was still binding it (e.g. in the child after fork).
+        // The thread state was never attached.
         return;
     }
 
@@ -214,7 +223,7 @@ _Py_brc_remove_thread(PyThreadState *tstate)
         // Process the local stack until it's empty
         merge_queued_objects(&brc->local_objects_to_merge);
 
-        PyMutex_Lock(&bucket->mutex);
+        lock_bucket(bucket);
         empty = (brc->objects_to_merge.head == NULL);
         if (empty) {
             llist_remove(&brc->bucket_node);
@@ -233,11 +242,6 @@ _Py_brc_remove_thread(PyThreadState *tstate)
 void
 _Py_brc_after_fork(PyInterpreterState *interp)
 {
-    // Unlock all bucket mutexes. Some of the buckets may be locked because
-    // locks can be handed off to a parked thread (see lock.c). We don't have
-    // to worry about consistency here, because no thread can be actively
-    // modifying a bucket, but it might be paused (not yet woken up) on a
-    // PyMutex_Lock while holding that lock.
     for (Py_ssize_t i = 0; i < _Py_BRC_NUM_BUCKETS; i++) {
         _PyMutex_at_fork_reinit(&interp->brc.table[i].mutex);
     }
