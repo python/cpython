@@ -852,6 +852,13 @@ class WarnTests(BaseTest):
             {'__name__': 'bar', '__loader__': None, '__spec__': None},
             'Module globals is missing a __spec__.loader')
 
+    def test_mp_main_loader_is_none_and_spec_is_none(self):
+        # When multiprocessing runs the main script again as __mp_main__ in a
+        # child process, the module has __spec__ = None and no loader.
+        self.check_module_globals(
+            {'__name__': '__mp_main__', '__loader__': None,
+             '__spec__': None})
+
     def test_gh86298_loader_is_none_and_spec_loader_is_none(self):
         self.check_module_globals_error(
             {'__name__': 'bar', '__loader__': None,
