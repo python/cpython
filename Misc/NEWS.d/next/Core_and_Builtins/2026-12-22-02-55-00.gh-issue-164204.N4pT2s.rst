@@ -1,0 +1,3 @@
+Fix attribute and method lookup on ``super(type, None)``, and on zero-argument
+:func:`super` when the first argument is ``None``, after interpreter
+specialization.
