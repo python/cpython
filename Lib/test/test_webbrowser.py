@@ -575,6 +575,45 @@ class ImportTest(unittest.TestCase):
         is_apple_mobile,
         "Apple mobile doesn't allow modifying browser with environment"
     )
+    def test_environment_command_without_discovery(self):
+        with os_helper.EnvironmentVarGuard() as env:
+            env["BROWSER"] = f'"{sys.executable}" %s'
+            webbrowser = import_helper.import_fresh_module('webbrowser')
+
+            with mock.patch.object(
+                webbrowser,
+                "register_standard_browsers",
+                wraps=webbrowser.register_standard_browsers,
+            ) as register:
+                browser = webbrowser.get()
+
+            self.assertIsInstance(browser, webbrowser.GenericBrowser)
+            self.assertEqual(browser.name, sys.executable)
+            self.assertEqual(browser.args, ["%s"])
+            register.assert_not_called()
+
+    @unittest.skipIf(
+        is_apple_mobile,
+        "Apple mobile doesn't allow modifying browser with environment"
+    )
+    def test_environment_command_after_non_command_does_discovery(self):
+        with os_helper.EnvironmentVarGuard() as env:
+            env["BROWSER"] = os.pathsep.join((
+                "nonexistent-browser",
+                f'"{sys.executable}" %s',
+            ))
+            webbrowser = import_helper.import_fresh_module('webbrowser')
+
+            with mock.patch.object(
+                webbrowser,
+                "register_standard_browsers",
+                side_effect=RuntimeError("discovery called"),
+            ) as register:
+                with self.assertRaisesRegex(RuntimeError, "discovery called"):
+                    webbrowser.get()
+
+            register.assert_called_once()
+
     def test_environment(self):
         webbrowser = import_helper.import_fresh_module('webbrowser')
         try:

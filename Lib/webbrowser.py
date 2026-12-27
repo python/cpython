@@ -43,6 +43,20 @@ def get(using=None):
     if _tryorder is None:
         with _lock:
             if _tryorder is None:
+                if using is None:
+                    browser_env = os.environ.get("BROWSER")
+                    if browser_env:
+                        first_browser = next(
+                            (browser for browser in browser_env.split(os.pathsep)
+                             if browser),
+                            None,
+                        )
+                        if first_browser is not None and '%s' in first_browser:
+                            browser = shlex.split(first_browser)
+                            if browser[-1] == '&':
+                                return BackgroundBrowser(browser[:-1])
+                            return GenericBrowser(browser)
+
                 register_standard_browsers()
     if using is not None:
         alternatives = [using]

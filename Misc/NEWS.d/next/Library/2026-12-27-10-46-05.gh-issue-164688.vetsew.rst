@@ -1,0 +1,1 @@
+Honor an explicit BROWSER command containing a URL placeholder before probing for standard browsers.
