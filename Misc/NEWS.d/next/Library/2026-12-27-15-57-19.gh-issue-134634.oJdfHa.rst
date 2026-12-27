@@ -1,0 +1,2 @@
+Speed up :class:`multiprocessing.pool.ThreadPool` and remove its dependency
+on named semaphores.

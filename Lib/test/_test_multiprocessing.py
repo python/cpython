@@ -7321,6 +7321,53 @@ class TestPoolNotLeakOnFailure(unittest.TestCase):
             self.assertFalse(process.is_alive(), process)
 
 
+class TestThreadPool(unittest.TestCase):
+
+    @only_run_in_spawn_testsuite("ThreadPool does not start processes.")
+    def test_without_process_queues(self):
+        ctx = multiprocessing.get_context()
+        with unittest.mock.patch.object(ctx, 'SimpleQueue',
+                                        side_effect=AssertionError):
+            with multiprocessing.pool.ThreadPool(1) as pool:
+                self.assertEqual(pool.apply(abs, (-1,)), 1)
+            pool.join()
+
+    @only_run_in_spawn_testsuite("ThreadPool does not start processes.")
+    def test_close_with_pending_work(self):
+        waiting = threading.Event()
+        release = threading.Event()
+        wait_for_updates = multiprocessing.pool.Pool._wait_for_updates
+
+        def wait(*args):
+            waiting.set()
+            wait_for_updates(*args)
+
+        # A thread's own sentinel must not divert the handler from its queue.
+        reader, writer = multiprocessing.Pipe(duplex=False)
+        with (
+            reader, writer,
+            unittest.mock.patch.object(multiprocessing.dummy.Process,
+                                       'sentinel', reader, create=True),
+            unittest.mock.patch.object(multiprocessing.pool.Pool,
+                                       '_wait_for_updates', wait),
+            multiprocessing.pool.ThreadPool(1) as pool,
+        ):
+            try:
+                self.assertTrue(waiting.wait(support.SHORT_TIMEOUT))
+                waiting.clear()
+                result = pool.apply_async(release.wait, (support.LONG_TIMEOUT,))
+                pool.close()
+                # Let the handler consume close() before the last job finishes.
+                self.assertTrue(waiting.wait(support.SHORT_TIMEOUT))
+                release.set()
+                self.assertTrue(result.get(support.SHORT_TIMEOUT))
+                threading_helper.join_thread(pool._worker_handler)
+            finally:
+                release.set()
+                writer.close()  # Unblock a handler waiting on the wrong pipe.
+        pool.join()
+
+
 @hashlib_helper.requires_hashdigest('sha256')
 class TestSyncManagerTypes(unittest.TestCase):
     """Test all the types which can be shared between a parent and a
