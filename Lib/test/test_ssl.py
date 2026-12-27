@@ -18,6 +18,7 @@ import base64
 import re
 import socket
 import select
+import signal
 import struct
 import tempfile
 import time
@@ -25,6 +26,7 @@ import zipfile
 import enum
 import gc
 import http.client
+import io
 import os
 import errno
 import pprint
@@ -3978,6 +3980,522 @@ def supports_kx_alias(ctx, aliases):
     return False
 
 
+@threading_helper.requires_working_threading()
+class SSLSocketThreadingTests(unittest.TestCase):
+    def socket_pair(self, msg_callback=None, *, sni_callback=None,
+                    do_handshake=True):
+        client_context, server_context, hostname = testing_context()
+        client_context._msg_callback = msg_callback
+        server_context.sni_callback = sni_callback
+        client_sock, server_sock = socket.socketpair()
+        self.addCleanup(client_sock.close)
+        self.addCleanup(server_sock.close)
+        client = client_context.wrap_socket(
+            client_sock, server_hostname=hostname, do_handshake_on_connect=False)
+        self.addCleanup(client.close)
+        server = server_context.wrap_socket(
+            server_sock, server_side=True, do_handshake_on_connect=False)
+        self.addCleanup(server.close)
+        client.settimeout(support.SHORT_TIMEOUT)
+        server.settimeout(support.SHORT_TIMEOUT)
+        if do_handshake:
+            threading_helper.run_concurrently([
+                client.do_handshake, server.do_handshake,
+            ])
+        return client, server
+
+    def test_cross_connection_callback(self):
+        entered = threading.Event()
+        release = threading.Event()
+
+        def wait(conn, name, ctx):
+            entered.set()
+            self.assertTrue(release.wait(support.SHORT_TIMEOUT))
+
+        other_client, other_server = self.socket_pair(
+            sni_callback=wait, do_handshake=False)
+        other_context = other_server.context
+
+        def inspect(conn, name, ctx):
+            try:
+                self.assertTrue(entered.wait(support.SHORT_TIMEOUT))
+                # Recursive queries and context changes remain supported.
+                self.assertIsNone(conn.selected_alpn_protocol())
+                self.assertIs(conn.context, ctx)
+                self.assertIs(conn._sslobj.context, ctx)
+                conn.context = ctx
+                # The other callback needs this one to finish. Waiting for
+                # its connection would deadlock without the bounded wait above.
+                for operation in (
+                    other_server.selected_alpn_protocol,
+                    lambda: other_server._sslobj.context,
+                    lambda: setattr(other_server, 'context', ctx),
+                    other_server.do_handshake,
+                    lambda: other_server.recv(1),
+                    lambda: other_server.send(b'x'),
+                ):
+                    with self.assertRaisesRegex(RuntimeError, 'SSL callback'):
+                        operation()
+                self.assertIs(other_server.context, other_context)
+            finally:
+                release.set()
+
+        client, server = self.socket_pair(
+            sni_callback=inspect, do_handshake=False)
+        threading_helper.run_concurrently([
+            client.do_handshake, server.do_handshake,
+            other_client.do_handshake, other_server.do_handshake,
+        ])
+        self.assertIs(other_server._sslobj.context, other_context)
+        # Rejected nested calls must not leave either connection locked.
+        for sender, receiver in ((server, client), (other_server, other_client)):
+            sender.sendall(b'end')
+            self.assertEqual(receiver.recv(3), b'end')
+
+    def test_callback_io_on_other_socket(self):
+        other_client, other_server = self.socket_pair()
+
+        def callback(conn, name, ctx):
+            # Queries on an available connection work. Nested I/O must not
+            # disturb OpenSSL's thread-local error queue, even without a wait.
+            self.assertEqual(other_server.version(), other_client.version())
+            for timeout in (None, 0, support.SHORT_TIMEOUT):
+                other_server.settimeout(timeout)
+                for operation in (
+                    other_server.do_handshake,
+                    lambda: other_server.read(1),
+                    lambda: other_server.write(b'x'),
+                    other_server.unwrap,
+                ):
+                    with self.assertRaisesRegex(RuntimeError, 'SSL callback'):
+                        operation()
+
+        client, server = self.socket_pair(sni_callback=callback)
+        other_server.settimeout(support.SHORT_TIMEOUT)
+        for sender, receiver in ((server, client), (other_server, other_client)):
+            sender.sendall(b'end')
+            self.assertEqual(receiver.recv(4), b'end')
+
+    def test_callback_io_on_other_bio(self):
+        other_client, other_server, c_in, c_out, s_in, s_out = (
+            connected_bio_pair(*testing_context()))
+
+        def callback(conn, name, ctx):
+            self.assertEqual(other_server.version(), other_client.version())
+            for operation in (
+                other_server.do_handshake,
+                lambda: other_server.read(1),
+                lambda: other_server.write(b'x'),
+                other_server.unwrap,
+            ):
+                with self.assertRaisesRegex(RuntimeError, 'SSL callback'):
+                    operation()
+
+        client, server = self.socket_pair(sni_callback=callback)
+        server.sendall(b'end')
+        self.assertEqual(client.recv(3), b'end')
+        self.assertEqual(other_server.write(b'end'), 3)
+        c_in.write(s_out.read())
+        self.assertEqual(other_client.read(4), b'end')
+
+    def test_sendfile_lock_contention(self):
+        for attached in (False, True):
+            if attached and sys._is_gil_enabled():
+                continue
+            for timeout in (0, 0.05):
+                with self.subTest(attached=attached, timeout=timeout):
+                    entered = threading.Event()
+                    release = threading.Event()
+
+                    def callback(conn, name, ctx):
+                        entered.set()
+                        if attached:
+                            for _ in support.busy_retry(support.SHORT_TIMEOUT):
+                                if release.is_set():
+                                    break
+                        else:
+                            self.assertTrue(release.wait(support.SHORT_TIMEOUT))
+
+                    client, server = self.socket_pair(
+                        sni_callback=callback, do_handshake=False)
+
+                    def sendfile():
+                        try:
+                            self.assertTrue(entered.wait(support.SHORT_TIMEOUT))
+                            server.settimeout(timeout)
+                            error = TimeoutError if timeout else ValueError
+                            start = time.monotonic()
+                            with self.assertRaises(error):
+                                server.sendfile(io.BytesIO(b'x'))
+                            self.assertLess(time.monotonic() - start,
+                                            support.SHORT_TIMEOUT / 2)
+                        finally:
+                            release.set()
+
+                    threading_helper.run_concurrently([
+                        client.do_handshake, server.do_handshake, sendfile,
+                    ])
+                    server.settimeout(support.SHORT_TIMEOUT)
+                    server.sendall(b'end')
+                    self.assertEqual(client.recv(4), b'end')
+
+    def test_memory_bio_lock_contention(self):
+        client_context, server_context, hostname = testing_context()
+        entered = threading.Event()
+        release = threading.Event()
+
+        def callback(conn, name, ctx):
+            entered.set()
+            self.assertTrue(release.wait(support.SHORT_TIMEOUT))
+
+        server_context.sni_callback = callback
+        c_in, c_out, s_in, s_out = (ssl.MemoryBIO() for _ in range(4))
+        client = client_context.wrap_bio(c_in, c_out, server_hostname=hostname)
+        server = server_context.wrap_bio(s_in, s_out, server_side=True)
+        with self.assertRaises(ssl.SSLWantReadError):
+            client.do_handshake()
+        s_in.write(c_out.read())
+
+        def handshake():
+            with self.assertRaises(ssl.SSLWantReadError):
+                server.do_handshake()
+
+        def contend():
+            try:
+                self.assertTrue(entered.wait(support.SHORT_TIMEOUT))
+                for operation, error in (
+                    (server.do_handshake, ssl.SSLWantReadError),
+                    (lambda: server.read(1), ssl.SSLWantReadError),
+                    (lambda: server.write(b'x'), ssl.SSLWantWriteError),
+                ):
+                    with self.assertRaises(error):
+                        operation()
+            finally:
+                release.set()
+
+        threading_helper.run_concurrently([handshake, contend])
+
+    def test_concurrent_read_write(self):
+        # gh-143756: exercise OpenSSL's record layer in both directions
+        # while a reader and a writer share each end of the connection.
+        client, server = self.socket_pair()
+        records = [bytes([i]) * 128 for i in range(256)]
+        expected = b''.join(records)
+
+        def send(sock):
+            for record in records:
+                sock.sendall(record)
+
+        def receive(sock):
+            data = bytearray()
+            while len(data) < len(expected):
+                chunk = sock.recv(16384)
+                self.assertTrue(chunk)
+                data.extend(chunk)
+            self.assertEqual(data, expected)
+
+        threading_helper.run_concurrently([
+            lambda: send(client), lambda: receive(client),
+            lambda: send(server), lambda: receive(server),
+        ])
+
+    def test_concurrent_writes(self):
+        client, server = self.socket_pair()
+        client.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 4096)
+        size = 256 * 1024
+        received = bytearray()
+
+        def receive():
+            while len(received) < 2 * size:
+                data = server.recv(16384)
+                self.assertTrue(data)
+                received.extend(data)
+
+        threading_helper.run_concurrently([
+            lambda: client.sendall(b'a' * size),
+            lambda: client.sendall(b'b' * size),
+            receive,
+        ])
+        self.assertEqual(received.count(b'a'), size)
+        self.assertEqual(received.count(b'b'), size)
+
+    def test_write_after_timeout(self):
+        client, server = self.socket_pair()
+        client.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 4096)
+        client.settimeout(0.05)
+        data = b'a' * 512
+        sent = 0
+        for _ in support.busy_retry(support.SHORT_TIMEOUT):
+            try:
+                client.sendall(data)
+            except TimeoutError:
+                break
+            sent += 1
+
+        client.settimeout(support.SHORT_TIMEOUT)
+        expected = data * sent + b'end'
+
+        def receive():
+            received = bytearray()
+            while len(received) < len(expected):
+                chunk = server.recv(16384)
+                self.assertTrue(chunk)
+                received.extend(chunk)
+            self.assertEqual(received, expected)
+
+        threading_helper.run_concurrently([
+            lambda: client.sendall(b'end'), receive,
+        ])
+
+    def check_contended_io(self, timeout, writing, *, attached=False):
+        entered = threading.Event()
+        release = threading.Event()
+        armed = threading.Event()
+
+        def callback(conn, direction, *args):
+            if armed.is_set() and direction == 'write':
+                armed.clear()
+                # Callbacks may inspect the connection while its lock is held.
+                conn.pending()
+                self.assertIsNotNone(conn.version())
+                entered.set()
+                if attached:
+                    # Keep the thread state attached: Event.wait() would
+                    # suspend an outer Argument Clinic critical section.
+                    for _ in support.busy_retry(support.SHORT_TIMEOUT):
+                        if release.is_set():
+                            break
+                else:
+                    self.assertTrue(release.wait(support.SHORT_TIMEOUT))
+
+        client, server = self.socket_pair(callback)
+        armed.set()
+
+        def contend():
+            try:
+                self.assertTrue(entered.wait(support.SHORT_TIMEOUT))
+                client.settimeout(timeout)
+                if timeout:
+                    error = TimeoutError
+                else:
+                    error = ssl.SSLWantWriteError if writing else ssl.SSLWantReadError
+                start = time.monotonic()
+                with self.assertRaises(error) as cm:
+                    if writing:
+                        client.send(b'y')
+                    else:
+                        client.recv(1)
+                self.assertLess(time.monotonic() - start, support.SHORT_TIMEOUT / 2)
+                if not timeout:
+                    self.assertEqual(cm.exception.errno, ssl.SSL_ERROR_WANT_WRITE
+                                     if writing else ssl.SSL_ERROR_WANT_READ)
+            finally:
+                release.set()
+
+        threading_helper.run_concurrently([lambda: client.sendall(b'x'), contend])
+        self.assertEqual(server.recv(1), b'x')
+
+    def test_nonblocking_lock_contention(self):
+        for writing in (False, True):
+            with self.subTest(writing=writing):
+                self.check_contended_io(0, writing)
+
+    def test_lock_timeout(self):
+        for writing in (False, True):
+            with self.subTest(writing=writing):
+                self.check_contended_io(0.05, writing)
+
+    @unittest.skipIf(sys._is_gil_enabled(), 'requires the GIL to be disabled')
+    def test_callback_lock_deadline(self):
+        for timeout in (0, 0.05):
+            for writing in (False, True):
+                with self.subTest(timeout=timeout, writing=writing):
+                    self.check_contended_io(timeout, writing, attached=True)
+
+    def test_empty_read_lock_contention(self):
+        entered = threading.Event()
+        release = threading.Event()
+        armed = threading.Event()
+
+        def callback(conn, direction, *args):
+            if armed.is_set() and direction == 'write':
+                armed.clear()
+                entered.set()
+                self.assertTrue(release.wait(support.SHORT_TIMEOUT))
+
+        client, server = self.socket_pair(callback)
+        armed.set()
+
+        def read_empty():
+            try:
+                self.assertTrue(entered.wait(support.SHORT_TIMEOUT))
+                for timeout in (None, 0, 0.05):
+                    with self.subTest(timeout=timeout):
+                        client.settimeout(timeout)
+                        self.assertEqual(client.read(0), b'')
+                        self.assertEqual(client.recv(0), b'')
+                        self.assertEqual(client.recv_into(bytearray()), 0)
+            finally:
+                release.set()
+
+        threading_helper.run_concurrently([
+            lambda: client.sendall(b'x'), read_empty,
+        ])
+        self.assertEqual(server.recv(1), b'x')
+
+    def test_empty_read_closed_socket(self):
+        client, _ = self.socket_pair()
+        sslobj = client._sslobj
+        client.close()
+        for args in ((0,), (0, bytearray())):
+            with self.subTest(args=args):
+                with self.assertRaises(ssl.SSLError):
+                    sslobj.read(*args)
+
+    @unittest.skipUnless(sysconfig.get_config_var('HAVE_POLL'), 'requires poll()')
+    def test_large_timeout(self):
+        client, server = self.socket_pair()
+        # This is accepted by socket.settimeout(), but does not fit in
+        # poll()'s signed int millisecond timeout.
+        client.settimeout(2**31)
+        client.sendall(b'x')
+        self.assertEqual(server.recv(1), b'x')
+        server.sendall(b'y')
+        self.assertEqual(client.recv(1), b'y')
+
+    def test_recursive_io_from_callback(self):
+        armed = threading.Event()
+
+        def callback(conn, *args):
+            if armed.is_set():
+                armed.clear()
+                with self.assertRaisesRegex(RuntimeError, 'SSL callback'):
+                    conn.send(b'y')
+
+        client, server = self.socket_pair(callback)
+        armed.set()
+        client.sendall(b'x')
+        self.assertFalse(armed.is_set())
+        self.assertEqual(server.recv(1), b'x')
+
+    def test_write_completes_before_callback_exception(self):
+        armed = threading.Event()
+
+        def callback(conn, *args):
+            if armed.is_set():
+                armed.clear()
+                raise RuntimeError('callback failed')
+
+        client, server = self.socket_pair(callback)
+        client.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 4096)
+        data = b'x' * (256 * 1024)
+        armed.set()
+
+        def send():
+            with self.assertRaisesRegex(RuntimeError, 'callback failed'):
+                client.sendall(data)
+
+        def receive():
+            received = bytearray()
+            while len(received) < len(data):
+                chunk = server.recv(16384)
+                self.assertTrue(chunk)
+                received.extend(chunk)
+            self.assertEqual(received, data)
+
+        threading_helper.run_concurrently([send, receive])
+
+    @unittest.skipUnless(hasattr(signal, 'setitimer'), 'requires setitimer')
+    def test_interrupted_readiness_wait(self):
+        calls = 0
+
+        def handler(signum, frame):
+            nonlocal calls
+            calls += 1
+            if calls == 2:
+                raise RuntimeError('interrupted wait')
+
+        for operation in ('read', 'unwrap'):
+            with self.subTest(operation=operation):
+                client, _ = self.socket_pair()
+                calls = 0
+                previous = signal.signal(signal.SIGALRM, handler)
+                try:
+                    signal.setitimer(signal.ITIMER_REAL, 0.01, 0.01)
+                    with self.assertRaisesRegex(RuntimeError, 'interrupted wait'):
+                        if operation == 'read':
+                            client.recv(1)
+                        else:
+                            client.unwrap()
+                finally:
+                    signal.setitimer(signal.ITIMER_REAL, 0)
+                    signal.signal(signal.SIGALRM, previous)
+
+    @unittest.skipUnless(os.name == 'posix', 'requires os.get_blocking on sockets')
+    def test_socket_modes(self):
+        client, server = self.socket_pair()
+        for timeout in (None, 0, support.SHORT_TIMEOUT, None):
+            with self.subTest(timeout=timeout):
+                client.settimeout(timeout)
+                self.assertEqual(client.gettimeout(), timeout)
+                self.assertEqual(client.getblocking(), timeout != 0)
+                self.assertFalse(os.get_blocking(client.fileno()))
+        client.setblocking(True)
+        self.assertIsNone(client.gettimeout())
+        self.assertFalse(os.get_blocking(client.fileno()))
+        client.sendall(b'x')
+        self.assertEqual(server.recv(1), b'x')
+
+    @unittest.skipUnless(os.name == 'posix', 'requires os.get_blocking on sockets')
+    def test_unwrap_restores_socket_mode(self):
+        for timeout in (None, support.SHORT_TIMEOUT):
+            with self.subTest(timeout=timeout):
+                client, server = self.socket_pair()
+                client.settimeout(timeout)
+                # Keeping a reference must not postpone restoration past unwrap.
+                sslobj = client._sslobj
+                threading_helper.run_concurrently([client.unwrap, server.unwrap])
+                self.assertEqual(os.get_blocking(client.fileno()), timeout is None)
+                self.assertEqual(client.gettimeout(), timeout)
+                client.sendall(b'plaintext')
+                self.assertEqual(server.recv(9), b'plaintext')
+                del sslobj
+
+    @unittest.skipUnless(os.name == 'posix', 'requires os.get_blocking on sockets')
+    def test_detach_restores_socket_mode(self):
+        for timeout in (None, support.SHORT_TIMEOUT):
+            with self.subTest(timeout=timeout):
+                client, _ = self.socket_pair()
+                client.settimeout(timeout)
+                fd = client.detach()
+                self.addCleanup(socket.close, fd)
+                self.assertEqual(os.get_blocking(fd), timeout is None)
+
+    @unittest.skipUnless(os.name == 'posix', 'requires os.get_blocking on sockets')
+    def test_last_wrapper_restores_socket_mode(self):
+        context, _, hostname = testing_context()
+        sock, peer = socket.socketpair()
+        self.addCleanup(sock.close)
+        self.addCleanup(peer.close)
+        first = context._wrap_socket(sock, False, hostname)
+        second = context._wrap_socket(sock, False, hostname)
+        # A zero-length read does not need a TLS handshake.
+        self.assertEqual(first.read(0), b'')
+        self.assertEqual(second.read(0), b'')
+        self.assertTrue(os.get_blocking(sock.fileno()))
+        sock.setblocking(False)
+        with self.assertRaises(ssl.SSLWantReadError):
+            first.do_handshake()
+        with self.assertRaises(ssl.SSLWantReadError):
+            second.do_handshake()
+        sock.setblocking(True)
+        self.assertFalse(os.get_blocking(sock.fileno()))
+        del first
+        self.assertFalse(os.get_blocking(sock.fileno()))
+        del second
+        self.assertTrue(os.get_blocking(sock.fileno()))
+
+
 class ThreadedTests(unittest.TestCase):
 
     @support.requires_resource('walltime')
@@ -5848,9 +6366,6 @@ class ThreadedTests(unittest.TestCase):
                 s.connect((HOST, server.port))
                 self.assertTrue(s.session_reused)
 
-    @support.skip_if_sanitizer("gh-150191: OpenSSL races on SSL->rwstate and "
-                               "the socket BIO flags with concurrent read "
-                               "and write", thread=True)
     def test_thread_recv_while_main_thread_sends(self):
         # GH-137583: Locking was added to calls to send() and recv() on SSL
         # socket objects. This seemed fine at the surface level because those
@@ -5920,6 +6435,10 @@ class ThreadedTests(unittest.TestCase):
                 # The _SSLSocket remembers the previous EOF error
                 # and raises again SSLEOFError
                 sslobj.read(1024)
+            with self.assertRaises(ssl.SSLEOFError):
+                sslobj.read(0)
+            with self.assertRaises(ssl.SSLEOFError):
+                sslobj.read(0, bytearray())
             if hasattr(sslobj, 'sendfile'):
                 with open(__file__, "rb") as fp:
                     with self.assertRaises(ssl.SSLEOFError):

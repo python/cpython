@@ -1,0 +1,4 @@
+Serialize OpenSSL calls on each SSL connection while allowing a thread to
+send data when another thread is waiting to receive it. TLS I/O uses a
+non-blocking file descriptor internally, including for blocking
+:class:`~ssl.SSLSocket` objects.

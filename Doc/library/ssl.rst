@@ -1281,6 +1281,24 @@ SSL sockets
       raises :exc:`NotImplementedError`; use :class:`SSLObject` with
       :class:`MemoryBIO` instead.
 
+   .. versionchanged:: 3.16
+      OpenSSL calls on the TLS connection are serialized internally. A thread
+      waiting for incoming data does not prevent another thread from sending.
+      Once TLS I/O starts, the underlying file descriptor is non-blocking,
+      including when :meth:`~socket.socket.gettimeout` returns ``None``.
+      Python's SSL methods still honor the socket's timeout. Code using
+      :meth:`~socket.socket.fileno` or a duplicated descriptor can observe
+      the non-blocking mode. The configured mode is restored on
+      :meth:`unwrap`, :meth:`~socket.socket.detach`, or release of the last
+      SSL wrapper.
+
+      SSL callbacks can inspect their own connection. Callback operations
+      that would wait for another connection raise :exc:`RuntimeError`.
+      Starting SSL I/O from an SSL callback also raises :exc:`RuntimeError`.
+      This includes I/O on another connection, even a non-blocking socket or
+      an :class:`SSLObject`: OpenSSL's error queue is shared by operations in
+      the same thread.
+
    .. versionchanged:: 3.5
       The :meth:`sendfile` method was added.
 
@@ -3108,7 +3126,8 @@ provided.
    - All IO on an :class:`SSLObject` is :ref:`non-blocking <ssl-nonblocking>`.
      This means that for example :meth:`~SSLSocket.read` will raise an
      :exc:`SSLWantReadError` if it needs more data than the incoming BIO has
-     available.
+     available. Contention with another thread using the same connection
+     raises :exc:`SSLWantReadError` or :exc:`SSLWantWriteError` without waiting.
 
    .. versionchanged:: 3.7
       :class:`SSLObject` instances must be created with

@@ -29,6 +29,7 @@ typedef struct {
     PyObject *lib_codes_to_names;
     /* socket type from module CAPI */
     PyTypeObject *Sock_Type;
+    int (*set_ssl_nonblocking)(PySocketSockObject *, int);
     /* Interned strings */
     PyObject *str_library;
     PyObject *str_reason;
@@ -52,7 +53,7 @@ get_ssl_state(PyObject *module)
 #define get_state_type(type) \
     (get_ssl_state(PyType_GetModuleByDef(type, &_sslmodule_def)))
 #define get_state_ctx(c) (((PySSLContext *)(c))->state)
-#define get_state_sock(s) (((PySSLSocket *)(s))->ctx->state)
+#define get_state_sock(s) get_state_type(Py_TYPE(s))
 #define get_state_obj(o) ((_sslmodulestate *)PyType_GetModuleState(Py_TYPE(o)))
 #define get_state_mbio(b) get_state_obj(b)
 #define get_state_cert(c) get_state_obj(c)

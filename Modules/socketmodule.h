@@ -352,7 +352,22 @@ typedef struct {
 #ifdef MS_WINDOWS
     int quickack;
 #endif
+    int sock_ssl_users;  /* SSL wrappers keeping the descriptor non-blocking */
 } PySocketSockObject;
+
+static inline SOCKET_T
+get_sock_fd(PySocketSockObject *s)
+{
+#if SIZEOF_SOCKET_T == SIZEOF_INT
+    return (SOCKET_T)_Py_atomic_load_int_relaxed((int *)&s->sock_fd);
+#elif SIZEOF_SOCKET_T == SIZEOF_LONG
+    return (SOCKET_T)_Py_atomic_load_long_relaxed((long *)&s->sock_fd);
+#elif SIZEOF_SOCKET_T == SIZEOF_LONG_LONG
+    return (SOCKET_T)_Py_atomic_load_llong_relaxed((long long *)&s->sock_fd);
+#else
+    #error "Unsupported SIZEOF_SOCKET_T"
+#endif
+}
 
 /* The timeout is read by both _socket and _ssl. */
 static inline PyTime_t
@@ -417,6 +432,7 @@ typedef struct {
     PyTypeObject *Sock_Type;
     PyObject *error;
     PyObject *timeout_error;
+    int (*set_ssl_nonblocking)(PySocketSockObject *, int);
 } PySocketModule_APIObject;
 
 #define PySocketModule_ImportModuleAndAPI() PyCapsule_Import(PySocket_CAPSULE_NAME, 1)

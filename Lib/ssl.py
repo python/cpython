@@ -1162,8 +1162,8 @@ class SSLSocket(socket):
 
     @context.setter
     def context(self, ctx):
-        self._context = ctx
         self._sslobj.context = ctx
+        self._context = ctx
 
     if HAS_ECH:
         @property

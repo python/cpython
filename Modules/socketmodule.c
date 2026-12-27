@@ -553,20 +553,6 @@ set_sock_fd(PySocketSockObject *s, SOCKET_T fd)
 }
 
 static inline SOCKET_T
-get_sock_fd(PySocketSockObject *s)
-{
-#if SIZEOF_SOCKET_T == SIZEOF_INT
-    return (SOCKET_T)_Py_atomic_load_int_relaxed((int *)&s->sock_fd);
-#elif SIZEOF_SOCKET_T == SIZEOF_LONG
-    return (SOCKET_T)_Py_atomic_load_long_relaxed((long *)&s->sock_fd);
-#elif SIZEOF_SOCKET_T == SIZEOF_LONG_LONG
-    return (SOCKET_T)_Py_atomic_load_llong_relaxed((long long *)&s->sock_fd);
-#else
-    #error "Unsupported SIZEOF_SOCKET_T"
-#endif
-}
-
-static inline SOCKET_T
 exchange_sock_fd(PySocketSockObject *s, SOCKET_T fd)
 {
 #if SIZEOF_SOCKET_T == SIZEOF_INT
@@ -852,6 +838,27 @@ internal_setblocking(PySocketSockObject *s, int block)
     }
 
     return result;
+}
+
+/* Keep the descriptor non-blocking until the last SSL wrapper releases
+   it. The socket critical section also protects set_sock_timeout(). */
+static int
+socket_set_ssl_nonblocking(PySocketSockObject *s, int enabled)
+{
+    int res = 0;
+    Py_BEGIN_CRITICAL_SECTION(s);
+    assert(enabled || s->sock_ssl_users > 0);
+    int users = s->sock_ssl_users + (enabled ? 1 : -1);
+    if (get_sock_fd(s) != INVALID_SOCKET && get_sock_timeout(s) < 0 &&
+        (users == 0 || s->sock_ssl_users == 0))
+    {
+        res = internal_setblocking(s, users == 0);
+    }
+    if (res == 0) {
+        s->sock_ssl_users = users;
+    }
+    Py_END_CRITICAL_SECTION();
+    return res;
 }
 
 static int
@@ -3184,7 +3191,7 @@ set_sock_timeout(PySocketSockObject *s, PyTime_t timeout)
 {
     int res;
     Py_BEGIN_CRITICAL_SECTION(s);
-    res = internal_setblocking(s, timeout < 0);
+    res = internal_setblocking(s, timeout < 0 && s->sock_ssl_users == 0);
     if (res == 0) {
         FT_ATOMIC_STORE_INT64_RELAXED(s->sock_timeout, timeout);
     }
@@ -3317,7 +3324,8 @@ _socket_socket_settimeout_impl(PySocketSockObject *s, PyObject *arg)
        number, the FD is in a non-blocking mode, and socket ops are
        implemented with a `select()` call.
 
-       When timeout is 0.0, the FD is in a non-blocking mode.
+       When timeout is 0.0, the FD is in a non-blocking mode. The _ssl
+       module also keeps the FD non-blocking while it is used for TLS I/O.
 
        This table summarizes all states in which the socket object and
        its underlying FD can be:
@@ -3650,7 +3658,9 @@ _socket_socket_close_impl(PySocketSockObject *s)
     SOCKET_T fd;
     int res;
 
+    Py_BEGIN_CRITICAL_SECTION(s);
     fd = exchange_sock_fd(s, INVALID_SOCKET);
+    Py_END_CRITICAL_SECTION();
     if (fd != INVALID_SOCKET) {
         /* We do not want to retry upon EINTR: see
            http://lwn.net/Articles/576478/ and
@@ -3682,7 +3692,21 @@ static PyObject *
 _socket_socket_detach_impl(PySocketSockObject *s)
 /*[clinic end generated code: output=769cc72d7fdddebd input=ee1305f0594b88cc]*/
 {
-    SOCKET_T fd = exchange_sock_fd(s, INVALID_SOCKET);
+    SOCKET_T fd;
+    int res = 0;
+    Py_BEGIN_CRITICAL_SECTION(s);
+    if (get_sock_fd(s) != INVALID_SOCKET && s->sock_ssl_users &&
+        get_sock_timeout(s) < 0)
+    {
+        res = internal_setblocking(s, 1);
+    }
+    if (res == 0) {
+        fd = exchange_sock_fd(s, INVALID_SOCKET);
+    }
+    Py_END_CRITICAL_SECTION();
+    if (res < 0) {
+        return NULL;
+    }
     return PyLong_FromSocket_t(fd);
 }
 
@@ -7690,6 +7714,7 @@ sock_get_api(socket_state *state)
     }
 
     capi->Sock_Type = (PyTypeObject *)Py_NewRef(state->sock_type);
+    capi->set_ssl_nonblocking = socket_set_ssl_nonblocking;
     capi->error = Py_NewRef(PyExc_OSError);
     capi->timeout_error = Py_NewRef(PyExc_TimeoutError);
     return capi;

@@ -26,13 +26,7 @@ _ssl__SSLSocket_do_handshake_impl(PySSLSocket *self);
 static PyObject *
 _ssl__SSLSocket_do_handshake(PyObject *self, PyObject *Py_UNUSED(ignored))
 {
-    PyObject *return_value = NULL;
-
-    Py_BEGIN_CRITICAL_SECTION(self);
-    return_value = _ssl__SSLSocket_do_handshake_impl((PySSLSocket *)self);
-    Py_END_CRITICAL_SECTION();
-
-    return return_value;
+    return _ssl__SSLSocket_do_handshake_impl((PySSLSocket *)self);
 }
 
 PyDoc_STRVAR(_ssl__test_decode_cert__doc__,
@@ -101,9 +95,7 @@ _ssl__SSLSocket_getpeercert(PyObject *self, PyObject *const *args, Py_ssize_t na
         goto exit;
     }
 skip_optional:
-    Py_BEGIN_CRITICAL_SECTION(self);
     return_value = _ssl__SSLSocket_getpeercert_impl((PySSLSocket *)self, binary_mode);
-    Py_END_CRITICAL_SECTION();
 
 exit:
     return return_value;
@@ -123,13 +115,7 @@ _ssl__SSLSocket_get_verified_chain_impl(PySSLSocket *self);
 static PyObject *
 _ssl__SSLSocket_get_verified_chain(PyObject *self, PyObject *Py_UNUSED(ignored))
 {
-    PyObject *return_value = NULL;
-
-    Py_BEGIN_CRITICAL_SECTION(self);
-    return_value = _ssl__SSLSocket_get_verified_chain_impl((PySSLSocket *)self);
-    Py_END_CRITICAL_SECTION();
-
-    return return_value;
+    return _ssl__SSLSocket_get_verified_chain_impl((PySSLSocket *)self);
 }
 
 PyDoc_STRVAR(_ssl__SSLSocket_get_unverified_chain__doc__,
@@ -146,13 +132,7 @@ _ssl__SSLSocket_get_unverified_chain_impl(PySSLSocket *self);
 static PyObject *
 _ssl__SSLSocket_get_unverified_chain(PyObject *self, PyObject *Py_UNUSED(ignored))
 {
-    PyObject *return_value = NULL;
-
-    Py_BEGIN_CRITICAL_SECTION(self);
-    return_value = _ssl__SSLSocket_get_unverified_chain_impl((PySSLSocket *)self);
-    Py_END_CRITICAL_SECTION();
-
-    return return_value;
+    return _ssl__SSLSocket_get_unverified_chain_impl((PySSLSocket *)self);
 }
 
 #if defined(HAVE_OPENSSL_ECH)
@@ -171,13 +151,7 @@ _ssl__SSLSocket_get_ech_status_impl(PySSLSocket *self);
 static PyObject *
 _ssl__SSLSocket_get_ech_status(PyObject *self, PyObject *Py_UNUSED(ignored))
 {
-    PyObject *return_value = NULL;
-
-    Py_BEGIN_CRITICAL_SECTION(self);
-    return_value = _ssl__SSLSocket_get_ech_status_impl((PySSLSocket *)self);
-    Py_END_CRITICAL_SECTION();
-
-    return return_value;
+    return _ssl__SSLSocket_get_ech_status_impl((PySSLSocket *)self);
 }
 
 #endif /* defined(HAVE_OPENSSL_ECH) */
@@ -198,13 +172,7 @@ _ssl__SSLSocket_get_ech_retry_config_impl(PySSLSocket *self);
 static PyObject *
 _ssl__SSLSocket_get_ech_retry_config(PyObject *self, PyObject *Py_UNUSED(ignored))
 {
-    PyObject *return_value = NULL;
-
-    Py_BEGIN_CRITICAL_SECTION(self);
-    return_value = _ssl__SSLSocket_get_ech_retry_config_impl((PySSLSocket *)self);
-    Py_END_CRITICAL_SECTION();
-
-    return return_value;
+    return _ssl__SSLSocket_get_ech_retry_config_impl((PySSLSocket *)self);
 }
 
 #endif /* defined(HAVE_OPENSSL_ECH) */
@@ -235,9 +203,7 @@ _ssl__SSLSocket_set_ech_config(PyObject *self, PyObject *arg)
     if (PyObject_GetBuffer(arg, &ech_config, PyBUF_SIMPLE) != 0) {
         goto exit;
     }
-    Py_BEGIN_CRITICAL_SECTION(self);
     return_value = _ssl__SSLSocket_set_ech_config_impl((PySSLSocket *)self, &ech_config);
-    Py_END_CRITICAL_SECTION();
 
 exit:
     /* Cleanup for ech_config */
@@ -264,13 +230,7 @@ _ssl__SSLSocket_shared_ciphers_impl(PySSLSocket *self);
 static PyObject *
 _ssl__SSLSocket_shared_ciphers(PyObject *self, PyObject *Py_UNUSED(ignored))
 {
-    PyObject *return_value = NULL;
-
-    Py_BEGIN_CRITICAL_SECTION(self);
-    return_value = _ssl__SSLSocket_shared_ciphers_impl((PySSLSocket *)self);
-    Py_END_CRITICAL_SECTION();
-
-    return return_value;
+    return _ssl__SSLSocket_shared_ciphers_impl((PySSLSocket *)self);
 }
 
 PyDoc_STRVAR(_ssl__SSLSocket_cipher__doc__,
@@ -287,13 +247,7 @@ _ssl__SSLSocket_cipher_impl(PySSLSocket *self);
 static PyObject *
 _ssl__SSLSocket_cipher(PyObject *self, PyObject *Py_UNUSED(ignored))
 {
-    PyObject *return_value = NULL;
-
-    Py_BEGIN_CRITICAL_SECTION(self);
-    return_value = _ssl__SSLSocket_cipher_impl((PySSLSocket *)self);
-    Py_END_CRITICAL_SECTION();
-
-    return return_value;
+    return _ssl__SSLSocket_cipher_impl((PySSLSocket *)self);
 }
 
 PyDoc_STRVAR(_ssl__SSLSocket_group__doc__,
@@ -310,13 +264,7 @@ _ssl__SSLSocket_group_impl(PySSLSocket *self);
 static PyObject *
 _ssl__SSLSocket_group(PyObject *self, PyObject *Py_UNUSED(ignored))
 {
-    PyObject *return_value = NULL;
-
-    Py_BEGIN_CRITICAL_SECTION(self);
-    return_value = _ssl__SSLSocket_group_impl((PySSLSocket *)self);
-    Py_END_CRITICAL_SECTION();
-
-    return return_value;
+    return _ssl__SSLSocket_group_impl((PySSLSocket *)self);
 }
 
 PyDoc_STRVAR(_ssl__SSLSocket_client_sigalg__doc__,
@@ -333,13 +281,7 @@ _ssl__SSLSocket_client_sigalg_impl(PySSLSocket *self);
 static PyObject *
 _ssl__SSLSocket_client_sigalg(PyObject *self, PyObject *Py_UNUSED(ignored))
 {
-    PyObject *return_value = NULL;
-
-    Py_BEGIN_CRITICAL_SECTION(self);
-    return_value = _ssl__SSLSocket_client_sigalg_impl((PySSLSocket *)self);
-    Py_END_CRITICAL_SECTION();
-
-    return return_value;
+    return _ssl__SSLSocket_client_sigalg_impl((PySSLSocket *)self);
 }
 
 PyDoc_STRVAR(_ssl__SSLSocket_server_sigalg__doc__,
@@ -356,13 +298,7 @@ _ssl__SSLSocket_server_sigalg_impl(PySSLSocket *self);
 static PyObject *
 _ssl__SSLSocket_server_sigalg(PyObject *self, PyObject *Py_UNUSED(ignored))
 {
-    PyObject *return_value = NULL;
-
-    Py_BEGIN_CRITICAL_SECTION(self);
-    return_value = _ssl__SSLSocket_server_sigalg_impl((PySSLSocket *)self);
-    Py_END_CRITICAL_SECTION();
-
-    return return_value;
+    return _ssl__SSLSocket_server_sigalg_impl((PySSLSocket *)self);
 }
 
 PyDoc_STRVAR(_ssl__SSLSocket_version__doc__,
@@ -379,13 +315,7 @@ _ssl__SSLSocket_version_impl(PySSLSocket *self);
 static PyObject *
 _ssl__SSLSocket_version(PyObject *self, PyObject *Py_UNUSED(ignored))
 {
-    PyObject *return_value = NULL;
-
-    Py_BEGIN_CRITICAL_SECTION(self);
-    return_value = _ssl__SSLSocket_version_impl((PySSLSocket *)self);
-    Py_END_CRITICAL_SECTION();
-
-    return return_value;
+    return _ssl__SSLSocket_version_impl((PySSLSocket *)self);
 }
 
 PyDoc_STRVAR(_ssl__SSLSocket_selected_alpn_protocol__doc__,
@@ -402,13 +332,7 @@ _ssl__SSLSocket_selected_alpn_protocol_impl(PySSLSocket *self);
 static PyObject *
 _ssl__SSLSocket_selected_alpn_protocol(PyObject *self, PyObject *Py_UNUSED(ignored))
 {
-    PyObject *return_value = NULL;
-
-    Py_BEGIN_CRITICAL_SECTION(self);
-    return_value = _ssl__SSLSocket_selected_alpn_protocol_impl((PySSLSocket *)self);
-    Py_END_CRITICAL_SECTION();
-
-    return return_value;
+    return _ssl__SSLSocket_selected_alpn_protocol_impl((PySSLSocket *)self);
 }
 
 PyDoc_STRVAR(_ssl__SSLSocket_compression__doc__,
@@ -442,13 +366,7 @@ _ssl__SSLSocket_context_get_impl(PySSLSocket *self);
 static PyObject *
 _ssl__SSLSocket_context_get(PyObject *self, void *Py_UNUSED(context))
 {
-    PyObject *return_value = NULL;
-
-    Py_BEGIN_CRITICAL_SECTION(self);
-    return_value = _ssl__SSLSocket_context_get_impl((PySSLSocket *)self);
-    Py_END_CRITICAL_SECTION();
-
-    return return_value;
+    return _ssl__SSLSocket_context_get_impl((PySSLSocket *)self);
 }
 
 static int
@@ -467,9 +385,7 @@ _ssl__SSLSocket_context_set(PyObject *self, PyObject *arg, void *Py_UNUSED(conte
         return -1;
     }
     value = arg;
-    Py_BEGIN_CRITICAL_SECTION(self);
     return_value = _ssl__SSLSocket_context_set_impl((PySSLSocket *)self, value);
-    Py_END_CRITICAL_SECTION();
 
     return return_value;
 }
@@ -483,13 +399,7 @@ _ssl__SSLSocket_server_side_get_impl(PySSLSocket *self);
 static PyObject *
 _ssl__SSLSocket_server_side_get(PyObject *self, void *Py_UNUSED(context))
 {
-    PyObject *return_value = NULL;
-
-    Py_BEGIN_CRITICAL_SECTION(self);
-    return_value = _ssl__SSLSocket_server_side_get_impl((PySSLSocket *)self);
-    Py_END_CRITICAL_SECTION();
-
-    return return_value;
+    return _ssl__SSLSocket_server_side_get_impl((PySSLSocket *)self);
 }
 
 PyDoc_STRVAR(_ssl__SSLSocket_server_hostname__doc__,
@@ -501,13 +411,7 @@ _ssl__SSLSocket_server_hostname_get_impl(PySSLSocket *self);
 static PyObject *
 _ssl__SSLSocket_server_hostname_get(PyObject *self, void *Py_UNUSED(context))
 {
-    PyObject *return_value = NULL;
-
-    Py_BEGIN_CRITICAL_SECTION(self);
-    return_value = _ssl__SSLSocket_server_hostname_get_impl((PySSLSocket *)self);
-    Py_END_CRITICAL_SECTION();
-
-    return return_value;
+    return _ssl__SSLSocket_server_hostname_get_impl((PySSLSocket *)self);
 }
 
 PyDoc_STRVAR(_ssl__SSLSocket_owner__doc__,
@@ -521,13 +425,7 @@ _ssl__SSLSocket_owner_get_impl(PySSLSocket *self);
 static PyObject *
 _ssl__SSLSocket_owner_get(PyObject *self, void *Py_UNUSED(context))
 {
-    PyObject *return_value = NULL;
-
-    Py_BEGIN_CRITICAL_SECTION(self);
-    return_value = _ssl__SSLSocket_owner_get_impl((PySSLSocket *)self);
-    Py_END_CRITICAL_SECTION();
-
-    return return_value;
+    return _ssl__SSLSocket_owner_get_impl((PySSLSocket *)self);
 }
 
 static int
@@ -546,9 +444,7 @@ _ssl__SSLSocket_owner_set(PyObject *self, PyObject *arg, void *Py_UNUSED(context
         return -1;
     }
     value = arg;
-    Py_BEGIN_CRITICAL_SECTION(self);
     return_value = _ssl__SSLSocket_owner_set_impl((PySSLSocket *)self, value);
-    Py_END_CRITICAL_SECTION();
 
     return return_value;
 }
@@ -568,13 +464,7 @@ _ssl__SSLSocket_uses_ktls_for_send_impl(PySSLSocket *self);
 static PyObject *
 _ssl__SSLSocket_uses_ktls_for_send(PyObject *self, PyObject *Py_UNUSED(ignored))
 {
-    PyObject *return_value = NULL;
-
-    Py_BEGIN_CRITICAL_SECTION(self);
-    return_value = _ssl__SSLSocket_uses_ktls_for_send_impl((PySSLSocket *)self);
-    Py_END_CRITICAL_SECTION();
-
-    return return_value;
+    return _ssl__SSLSocket_uses_ktls_for_send_impl((PySSLSocket *)self);
 }
 
 PyDoc_STRVAR(_ssl__SSLSocket_uses_ktls_for_recv__doc__,
@@ -592,13 +482,7 @@ _ssl__SSLSocket_uses_ktls_for_recv_impl(PySSLSocket *self);
 static PyObject *
 _ssl__SSLSocket_uses_ktls_for_recv(PyObject *self, PyObject *Py_UNUSED(ignored))
 {
-    PyObject *return_value = NULL;
-
-    Py_BEGIN_CRITICAL_SECTION(self);
-    return_value = _ssl__SSLSocket_uses_ktls_for_recv_impl((PySSLSocket *)self);
-    Py_END_CRITICAL_SECTION();
-
-    return return_value;
+    return _ssl__SSLSocket_uses_ktls_for_recv_impl((PySSLSocket *)self);
 }
 
 #if defined(BIO_get_ktls_send)
@@ -652,9 +536,7 @@ _ssl__SSLSocket_sendfile(PyObject *self, PyObject *const *args, Py_ssize_t nargs
         goto exit;
     }
 skip_optional:
-    Py_BEGIN_CRITICAL_SECTION(self);
     return_value = _ssl__SSLSocket_sendfile_impl((PySSLSocket *)self, fd, offset, size, flags);
-    Py_END_CRITICAL_SECTION();
 
 exit:
     return return_value;
@@ -685,9 +567,7 @@ _ssl__SSLSocket_write(PyObject *self, PyObject *arg)
     if (PyObject_GetBuffer(arg, &b, PyBUF_SIMPLE) != 0) {
         goto exit;
     }
-    Py_BEGIN_CRITICAL_SECTION(self);
     return_value = _ssl__SSLSocket_write_impl((PySSLSocket *)self, &b);
-    Py_END_CRITICAL_SECTION();
 
 exit:
     /* Cleanup for b */
@@ -713,13 +593,7 @@ _ssl__SSLSocket_pending_impl(PySSLSocket *self);
 static PyObject *
 _ssl__SSLSocket_pending(PyObject *self, PyObject *Py_UNUSED(ignored))
 {
-    PyObject *return_value = NULL;
-
-    Py_BEGIN_CRITICAL_SECTION(self);
-    return_value = _ssl__SSLSocket_pending_impl((PySSLSocket *)self);
-    Py_END_CRITICAL_SECTION();
-
-    return return_value;
+    return _ssl__SSLSocket_pending_impl((PySSLSocket *)self);
 }
 
 PyDoc_STRVAR(_ssl__SSLSocket_read__doc__,
@@ -756,9 +630,7 @@ _ssl__SSLSocket_read(PyObject *self, PyObject *const *args, Py_ssize_t nargs)
         }
         group_right_1 = 1;
     }
-    Py_BEGIN_CRITICAL_SECTION(self);
     return_value = _ssl__SSLSocket_read_impl((PySSLSocket *)self, len, group_right_1, &buffer);
-    Py_END_CRITICAL_SECTION();
 
 exit:
     /* Cleanup for buffer */
@@ -784,13 +656,7 @@ _ssl__SSLSocket_shutdown_impl(PySSLSocket *self);
 static PyObject *
 _ssl__SSLSocket_shutdown(PyObject *self, PyObject *Py_UNUSED(ignored))
 {
-    PyObject *return_value = NULL;
-
-    Py_BEGIN_CRITICAL_SECTION(self);
-    return_value = _ssl__SSLSocket_shutdown_impl((PySSLSocket *)self);
-    Py_END_CRITICAL_SECTION();
-
-    return return_value;
+    return _ssl__SSLSocket_shutdown_impl((PySSLSocket *)self);
 }
 
 PyDoc_STRVAR(_ssl__SSLSocket_get_channel_binding__doc__,
@@ -863,9 +729,7 @@ _ssl__SSLSocket_get_channel_binding(PyObject *self, PyObject *const *args, Py_ss
         goto exit;
     }
 skip_optional_pos:
-    Py_BEGIN_CRITICAL_SECTION(self);
     return_value = _ssl__SSLSocket_get_channel_binding_impl((PySSLSocket *)self, cb_type);
-    Py_END_CRITICAL_SECTION();
 
 exit:
     return return_value;
@@ -886,13 +750,7 @@ _ssl__SSLSocket_verify_client_post_handshake_impl(PySSLSocket *self);
 static PyObject *
 _ssl__SSLSocket_verify_client_post_handshake(PyObject *self, PyObject *Py_UNUSED(ignored))
 {
-    PyObject *return_value = NULL;
-
-    Py_BEGIN_CRITICAL_SECTION(self);
-    return_value = _ssl__SSLSocket_verify_client_post_handshake_impl((PySSLSocket *)self);
-    Py_END_CRITICAL_SECTION();
-
-    return return_value;
+    return _ssl__SSLSocket_verify_client_post_handshake_impl((PySSLSocket *)self);
 }
 
 PyDoc_STRVAR(_ssl__SSLSocket_session__doc__,
@@ -904,13 +762,7 @@ _ssl__SSLSocket_session_get_impl(PySSLSocket *self);
 static PyObject *
 _ssl__SSLSocket_session_get(PyObject *self, void *Py_UNUSED(context))
 {
-    PyObject *return_value = NULL;
-
-    Py_BEGIN_CRITICAL_SECTION(self);
-    return_value = _ssl__SSLSocket_session_get_impl((PySSLSocket *)self);
-    Py_END_CRITICAL_SECTION();
-
-    return return_value;
+    return _ssl__SSLSocket_session_get_impl((PySSLSocket *)self);
 }
 
 static int
@@ -929,9 +781,7 @@ _ssl__SSLSocket_session_set(PyObject *self, PyObject *arg, void *Py_UNUSED(conte
         return -1;
     }
     value = arg;
-    Py_BEGIN_CRITICAL_SECTION(self);
     return_value = _ssl__SSLSocket_session_set_impl((PySSLSocket *)self, value);
-    Py_END_CRITICAL_SECTION();
 
     return return_value;
 }
@@ -945,13 +795,7 @@ _ssl__SSLSocket_session_reused_get_impl(PySSLSocket *self);
 static PyObject *
 _ssl__SSLSocket_session_reused_get(PyObject *self, void *Py_UNUSED(context))
 {
-    PyObject *return_value = NULL;
-
-    Py_BEGIN_CRITICAL_SECTION(self);
-    return_value = _ssl__SSLSocket_session_reused_get_impl((PySSLSocket *)self);
-    Py_END_CRITICAL_SECTION();
-
-    return return_value;
+    return _ssl__SSLSocket_session_reused_get_impl((PySSLSocket *)self);
 }
 
 static PyObject *
@@ -3364,4 +3208,4 @@ exit:
 
 #define _SSL_SSLSESSION_HAS_TICKET_GETSETDEF {"has_ticket", (getter)_ssl_SSLSession_has_ticket_get, (setter)NULL, _ssl_SSLSession_has_ticket__doc__},
 
-/*[clinic end generated code: output=80123f3849fe55ec input=a9049054013a1b77]*/
+/*[clinic end generated code: output=3019cd38ef215302 input=a9049054013a1b77]*/
