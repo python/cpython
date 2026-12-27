@@ -629,7 +629,7 @@ groupby_next_lock_held(PyObject *op)
                 Py_DECREF(currkey);
                 return NULL;
             } else if (rcmp == 0) {
-                key = currkey;
+                Py_XSETREF(key, currkey);
                 break;
             }
             Py_DECREF(currkey);
