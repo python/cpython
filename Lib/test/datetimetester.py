@@ -697,6 +697,29 @@ class TestTimeDelta(HarmlessMixedComparison, unittest.TestCase):
             td = timedelta(microseconds=ms)
             self.assertEqual(td.total_seconds(), td / timedelta(seconds=1))
 
+        # Converting to double before division would lose the +1.
+        us = 2**53 + 1
+        td = timedelta(microseconds=us)
+        self.assertEqual(td.total_seconds(), us / 1_000_000)
+
+    def test_to_microseconds_int64_boundary(self):
+        us_per_day = 86_400 * 1_000_000
+        max_seconds = (2**63 - 1) // 1_000_000 - 1
+        first_fast = -max_seconds * 1_000_000
+        last_fast = max_seconds * 1_000_000 + 999_999
+
+        for value in (
+            timedelta.min.days * us_per_day,
+            -2**63 - 1, -2**63,
+            first_fast - 1, first_fast,
+            last_fast, last_fast + 1,
+            2**63 - 1, 2**63,
+            (timedelta.max.days + 1) * us_per_day - 1,
+        ):
+            with self.subTest(value=value):
+                td = timedelta(microseconds=value)
+                self.assertEqual(td // timedelta.resolution, value)
+
     def test_carries(self):
         t1 = timedelta(days=100,
                        weeks=-7,
@@ -2976,11 +2999,11 @@ class TestDateTime(TestDate):
             self.assertEqual(t, zero)
             t = fts(D('0.000_000_5'))
             self.assertEqual(t, zero)
-            t = fts(D('0.000_000_500_000_000_000_000_1'))
+            t = fts(D('0.000_000_500_000_000_000_000_000_000_000_000_000_001'))
             self.assertEqual(t, one)
             t = fts(D('0.000_000_9'))
             self.assertEqual(t, one)
-            t = fts(D('0.999_999_499_999_999_9'))
+            t = fts(D('0.999_999_499_999_999_999_999_999_999_999_999_999_999'))
             self.assertEqual(t.second, 0)
             self.assertEqual(t.microsecond, 999_999)
             t = fts(D('0.999_999_5'))
@@ -2992,6 +3015,21 @@ class TestDateTime(TestDate):
             t = fts(D(1)/2**7)
             self.assertEqual(t.second, 0)
             self.assertEqual(t.microsecond, 7812)
+
+            t = fts(D('2_147_475_000.000_000_5'))
+            self.assertEqual(t.second, 0)
+            self.assertEqual(t.microsecond, 0)
+            t = fts(D('2_147_475_000'
+                      '.000_000_500_000_000_000_000_000_000_000_000_000_001'))
+            self.assertEqual(t.second, 0)
+            self.assertEqual(t.microsecond, 1)
+            t = fts(D('2_147_475_000'
+                      '.999_999_499_999_999_999_999_999_999_999_999_999_999'))
+            self.assertEqual(t.second, 0)
+            self.assertEqual(t.microsecond, 999_999)
+            t = fts(D('2_147_475_000.999_999_5'))
+            self.assertEqual(t.second, 1)
+            self.assertEqual(t.microsecond, 0)
 
     @support.run_with_tz('MSK-03')  # Something east of Greenwich
     def test_microsecond_rounding_fraction(self):
@@ -3023,11 +3061,13 @@ class TestDateTime(TestDate):
             self.assertEqual(t, zero)
             t = fts(F(5, 10_000_000))
             self.assertEqual(t, zero)
-            t = fts(F(5_000_000_000, 9_999_999_999_999_999))
+            t = fts(F(        5_000_000_000_000_000_000_000_000_000_000_000,
+                      9_999_999_999_999_999_999_999_999_999_999_999_999_999))
             self.assertEqual(t, one)
             t = fts(F(9, 10_000_000))
             self.assertEqual(t, one)
-            t = fts(F(9_999_995_000_000_000, 10_000_000_000_000_001))
+            t = fts(F( 9_999_995_000_000_000_000_000_000_000_000_000_000_000,
+                      10_000_000_000_000_000_000_000_000_000_000_000_000_001))
             self.assertEqual(t.second, 0)
             self.assertEqual(t.microsecond, 999_999)
             t = fts(F(9_999_995, 10_000_000))
@@ -3039,6 +3079,48 @@ class TestDateTime(TestDate):
             t = fts(F(1, 2**7))
             self.assertEqual(t.second, 0)
             self.assertEqual(t.microsecond, 7812)
+
+            t = fts(2_147_475_000 + F(5, 10_000_000))
+            self.assertEqual(t.second, 0)
+            self.assertEqual(t.microsecond, 0)
+            t = fts(2_147_475_000 +
+                    F(        5_000_000_000_000_000_000_000_000_000_000_000,
+                      9_999_999_999_999_999_999_999_999_999_999_999_999_999))
+            self.assertEqual(t.second, 0)
+            self.assertEqual(t.microsecond, 1)
+            t = fts(2_147_475_000 +
+                    F( 9_999_995_000_000_000_000_000_000_000_000_000_000_000,
+                      10_000_000_000_000_000_000_000_000_000_000_000_000_001))
+            self.assertEqual(t.second, 0)
+            self.assertEqual(t.microsecond, 999_999)
+            t = fts(2_147_475_000 + F(9_999_995, 10_000_000))
+            self.assertEqual(t.second, 1)
+            self.assertEqual(t.microsecond, 0)
+
+    @support.run_with_tz('MSK-03')  # Something east of Greenwich
+    def test_microsecond_rounding_ratio(self):
+        # A number which only has the numerator and denominator attributes.
+        class Ratio:
+            def __init__(self, fraction):
+                self.numerator = fraction.numerator
+                self.denominator = fraction.denominator
+
+        F = fractions.Fraction
+        fts = self.theclass.fromtimestamp
+        for value in [
+            F(0), F(1, 1_000_000), F(-1, 1_000_000),
+            F(5, 10_000_000), F(-5, 10_000_000), F(15, 10_000_000),
+            2_147_475_000 + F(5, 10_000_000),
+            2_147_475_000 +
+                F(        5_000_000_000_000_000_000_000_000_000_000_000,
+                  9_999_999_999_999_999_999_999_999_999_999_999_999_999),
+            2_147_475_000 +
+                F( 9_999_995_000_000_000_000_000_000_000_000_000_000_000,
+                  10_000_000_000_000_000_000_000_000_000_000_000_000_001),
+            2_147_475_000 + F(9_999_995, 10_000_000),
+        ]:
+            with self.subTest(value=value):
+                self.assertEqual(fts(Ratio(value)), fts(value))
 
     def test_timestamp_limits(self):
         with self.subTest("minimum UTC"):
@@ -3951,7 +4033,8 @@ class TestDateTime(TestDate):
                            tzinfo=timezone(timedelta(seconds=10)))),
             ('2025-01-02T24:00:00', self.theclass(2025, 1, 3, 0, 0, 0)),
             ('2025-01-31T24:00:00', self.theclass(2025, 2, 1, 0, 0, 0)),
-            ('2025-12-31T24:00:00', self.theclass(2026, 1, 1, 0, 0, 0))
+            ('2025-12-31T24:00:00', self.theclass(2026, 1, 1, 0, 0, 0)),
+            ('0000-12-31T24:00:00', self.theclass(1, 1, 1, 0, 0, 0)),
         ]
 
         for input_str, expected in examples:
@@ -3995,6 +4078,8 @@ class TestDateTime(TestDate):
             '2009-13-01T24:00:00.000000',  # Month is invalid before wrapping due to 24:00
             '9999-12-31T24:00:00.000000',  # Year is invalid after wrapping due to 24:00
             '2009-04-19T12:30Z12:00',      # Extra time zone info after Z
+            '2009-12-18T22:03Z\x00abcdef', # Some text after Z and NUL (gh-163973)
+            '2009-12-18T22:03Z\x00',       # NUL after Z (gh-163973)
             '2009-04-19T12:30:45:334034',  # Invalid microsecond separator
             '2009-04-19T12:30:45.400 +02:30',  # Space between ms and timezone (gh-130959)
             '2009-04-19T12:30:45.400 ',        # Trailing space (gh-130959)
@@ -4053,9 +4138,12 @@ class TestDateTime(TestDate):
                     self.theclass.fromisoformat(bad_str)
 
         # days out of range have their own error message, see issue 70647
-        with self.assertRaises(ValueError) as msg:
-            self.theclass.fromisoformat("2009-04-32T24:00:00")
-        self.assertIn(f"day 32 must be in range 1..30 for month 4 in year 2009", str(msg.exception))
+        for day in (0, 32):
+            with self.subTest(day=day):
+                with self.assertRaises(ValueError) as msg:
+                    self.theclass.fromisoformat(f"2009-04-{day:02d}T24:00:00")
+                self.assertIn(f"day {day} must be in range 1..30 for month 4 in year 2009",
+                              str(msg.exception))
 
     def test_fromisoformat_fails_surrogate(self):
         # Test that when fromisoformat() fails with a surrogate character as
@@ -5347,6 +5435,8 @@ class TestTimeTZ(TestTime, TZInfoBase, unittest.TestCase):
             '12.5',                     # Decimal mark at end of hour
             '12:30,5',                  # Decimal mark at end of minute
             '12:30:45.123456Z12:00',    # Extra time zone info after Z
+            '22:03:22Z\x00abcdef',      # Some text after Z and NUL (gh-163973)
+            '22:03:22Z\x00',            # NUL after Z (gh-163973)
             '12:30:45:334034',          # Invalid microsecond separator
             '12:30:45.400 +02:30',      # Space between ms and timezone (gh-130959)
             '12:30:45.400 ',            # Trailing space (gh-130959)
@@ -6802,13 +6892,15 @@ class TestLocalTimeDisambiguation(unittest.TestCase):
 
     @support.run_with_tz('Australia/Lord_Howe')
     def test_fromtimestamp_lord_howe(self):
+        # Lord Howe Island is currently the only timezone whose
+        # DST shift is 30 minutes instead of an hour.
         tm = _time.localtime(1.4e9)
-        if _time.strftime('%Z%z', tm) != 'LHST+1030':
+        if _time.strftime('%z', tm) != '+1030':
             self.skipTest('Australia/Lord_Howe timezone is not supported on this platform')
-        # $ TZ=Australia/Lord_Howe date -r 1428158700
-        # Sun Apr  5 01:45:00 LHDT 2015
-        # $ TZ=Australia/Lord_Howe date -r 1428160500
-        # Sun Apr  5 01:45:00 LHST 2015
+        # $ TZ=Australia/Lord_Howe date -d @1428158700
+        # Sun  5 Apr 01:45:00 +11 2015
+        # $ TZ=Australia/Lord_Howe date -d @1428160500
+        # Sun  5 Apr 01:45:00 +1030 2015
         s = 1428158700
         t0 = datetime.fromtimestamp(s)
         t1 = datetime.fromtimestamp(s + 1800)
@@ -6830,8 +6922,10 @@ class TestLocalTimeDisambiguation(unittest.TestCase):
 
     @support.run_with_tz('Australia/Lord_Howe')
     def test_timestamp_lord_howe(self):
+        # Lord Howe Island is currently the only timezone whose
+        # DST shift is 30 minutes instead of an hour.
         tm = _time.localtime(1.4e9)
-        if _time.strftime('%Z%z', tm) != 'LHST+1030':
+        if _time.strftime('%z', tm) != '+1030':
             self.skipTest('Australia/Lord_Howe timezone is not supported on this platform')
         t = datetime(2015, 4, 5, 1, 45)
         s0 = t.replace(fold=0).timestamp()

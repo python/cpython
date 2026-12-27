@@ -566,6 +566,19 @@ get_sock_fd(PySocketSockObject *s)
 #endif
 }
 
+static inline SOCKET_T
+exchange_sock_fd(PySocketSockObject *s, SOCKET_T fd)
+{
+#if SIZEOF_SOCKET_T == SIZEOF_INT
+    return (SOCKET_T)_Py_atomic_exchange_int((int *)&s->sock_fd, (int)fd);
+#elif SIZEOF_SOCKET_T == 8
+    return (SOCKET_T)_Py_atomic_exchange_int64((int64_t *)&s->sock_fd,
+                                               (int64_t)fd);
+#else
+    #error "Unsupported SIZEOF_SOCKET_T"
+#endif
+}
+
 #define _PySocketSockObject_CAST(op)    ((PySocketSockObject *)(op))
 
 static inline socket_state *
@@ -3621,10 +3634,8 @@ _socket_socket_close_impl(PySocketSockObject *s)
     SOCKET_T fd;
     int res;
 
-    fd = get_sock_fd(s);
+    fd = exchange_sock_fd(s, INVALID_SOCKET);
     if (fd != INVALID_SOCKET) {
-        set_sock_fd(s, INVALID_SOCKET);
-
         /* We do not want to retry upon EINTR: see
            http://lwn.net/Articles/576478/ and
            http://linux.derkeiler.com/Mailing-Lists/Kernel/2005-09/3000.html
@@ -3655,8 +3666,7 @@ static PyObject *
 _socket_socket_detach_impl(PySocketSockObject *s)
 /*[clinic end generated code: output=769cc72d7fdddebd input=ee1305f0594b88cc]*/
 {
-    SOCKET_T fd = get_sock_fd(s);
-    set_sock_fd(s, INVALID_SOCKET);
+    SOCKET_T fd = exchange_sock_fd(s, INVALID_SOCKET);
     return PyLong_FromSocket_t(fd);
 }
 

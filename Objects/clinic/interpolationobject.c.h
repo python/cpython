@@ -46,45 +46,44 @@ interpolation_new_helper(PyTypeObject *type, PyObject *const *args,
     };
     #undef KWTUPLE
     PyObject *argsbuf[4];
-    PyObject * const *fastargs;
     Py_ssize_t noptargs = nargs + nkw - 1;
     PyObject *value;
     PyObject *expression = &_Py_STR(empty);
     PyObject *conversion = Py_None;
     PyObject *format_spec = &_Py_STR(empty);
 
-    fastargs = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
+    args = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
             /*minpos*/ 1, /*maxpos*/ 4, /*minkw*/ 0, /*varpos*/ 0, argsbuf);
-    if (!fastargs) {
+    if (!args) {
         goto exit;
     }
-    value = fastargs[0];
+    value = args[0];
     if (!noptargs) {
         goto skip_optional_pos;
     }
-    if (fastargs[1]) {
-        if (!PyUnicode_Check(fastargs[1])) {
-            _PyArg_BadArgument("Interpolation", "argument 'expression'", "str", fastargs[1]);
+    if (args[1]) {
+        if (!PyUnicode_Check(args[1])) {
+            _PyArg_BadArgument("Interpolation", "argument 'expression'", "str", args[1]);
             goto exit;
         }
-        expression = fastargs[1];
+        expression = args[1];
         if (!--noptargs) {
             goto skip_optional_pos;
         }
     }
-    if (fastargs[2]) {
-        if (!_conversion_converter(fastargs[2], &conversion)) {
+    if (args[2]) {
+        if (!_conversion_converter(args[2], &conversion)) {
             goto exit;
         }
         if (!--noptargs) {
             goto skip_optional_pos;
         }
     }
-    if (!PyUnicode_Check(fastargs[3])) {
-        _PyArg_BadArgument("Interpolation", "argument 'format_spec'", "str", fastargs[3]);
+    if (!PyUnicode_Check(args[3])) {
+        _PyArg_BadArgument("Interpolation", "argument 'format_spec'", "str", args[3]);
         goto exit;
     }
-    format_spec = fastargs[3];
+    format_spec = args[3];
 skip_optional_pos:
     return_value = interpolation_new_impl(type, value, expression, conversion, format_spec);
 
@@ -150,4 +149,4 @@ skip_optional:
 exit:
     return return_value;
 }
-/*[clinic end generated code: output=d07caaaa0e78ca15 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=21b0797b0aedb691 input=a9049054013a1b77]*/

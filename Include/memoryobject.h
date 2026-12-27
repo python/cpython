@@ -6,7 +6,11 @@
 extern "C" {
 #endif
 
+#if !defined(Py_LIMITED_API) || Py_LIMITED_API+0 < _Py_PACK_VERSION(3, 16)
 PyAPI_DATA(PyTypeObject) PyMemoryView_Type;
+#else
+#define PyMemoryView_Type (*(PyTypeObject*)Py_GetConstantBorrowed(Py_CONSTANT_MemoryView_Type))
+#endif
 
 #define PyMemoryView_Check(op) Py_IS_TYPE((op), &PyMemoryView_Type)
 

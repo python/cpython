@@ -88,6 +88,7 @@ class Regrtest:
 
         # Select tests
         self.match_tests: TestFilter = ns.match_tests
+        self.match_labels: TestFilter = ns.match_labels
         self.exclude: bool = ns.exclude
         self.fromfile: StrPath | None = ns.fromfile
         self.starting_test: TestName | None = ns.start
@@ -159,6 +160,7 @@ class Regrtest:
 
         # used by --slowest
         self.print_slowest: bool = ns.print_slow
+        self.peak_memory_usage: bool = ns.peak_memory_usage
 
         # used to display the progress bar "[ 3/100]"
         self.start_time = time.perf_counter()
@@ -384,7 +386,9 @@ class Regrtest:
         print(f"== Tests result: {state} ==")
 
         self.results.display_result(runtests.tests,
-                                    self.quiet, self.print_slowest)
+                                    quiet=self.quiet,
+                                    print_slowest=self.print_slowest,
+                                    peak_memory_usage=self.peak_memory_usage)
 
     def run_test(
         self, test_name: TestName, runtests: RunTests, tracer: trace.Trace | None
@@ -515,6 +519,7 @@ class Regrtest:
             fail_fast=self.fail_fast,
             fail_env_changed=self.fail_env_changed,
             match_tests=self.match_tests,
+            match_labels=self.match_labels,
             match_tests_dict=None,
             rerun=False,
             forever=self.forever,
@@ -538,6 +543,7 @@ class Regrtest:
             parallel_threads=self.parallel_threads,
             single_process_per_case=self.want_single_process_per_case,
             case_groups=None,
+            peak_memory_usage=self.peak_memory_usage,
         )
 
     def _run_tests(self, selected: TestTuple, tests: TestList | None) -> int:
@@ -599,11 +605,12 @@ class Regrtest:
             coverage = self.results.get_coverage_results()
             self.display_result(runtests)
 
-            if self.want_rerun and self.results.need_rerun():
-                self.rerun_failed_tests(runtests)
+            if not self.results.worker_bug:
+                if self.want_rerun and self.results.need_rerun():
+                    self.rerun_failed_tests(runtests)
 
-            if self.want_bisect and self.results.need_rerun():
-                self.run_bisect(runtests)
+                if self.want_bisect and self.results.need_rerun():
+                    self.run_bisect(runtests)
         finally:
             if use_load_tracker:
                 self.logger.stop_load_tracker()
@@ -820,6 +827,7 @@ class Regrtest:
         elif self.want_list_cases:
             list_cases(selected,
                        match_tests=self.match_tests,
+                       match_labels=self.match_labels,
                        test_dir=self.test_dir)
         else:
             exitcode = self.run_tests(selected, tests)

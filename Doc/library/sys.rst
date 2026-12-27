@@ -17,13 +17,13 @@ always available. Unless explicitly noted otherwise, all variables are read-only
 
    An object containing information about the ABI of the currently running
    Python interpreter.
-   It should include information that affect the CPython ABI in ways that
+   It should include information that affects the CPython ABI in ways that
    require a specific build of the interpreter chosen from variants that can
    co-exist on a single machine.
    For example, it does not encode the base OS (Linux or Windows), but does
    include pointer size since some systems support both 32- and 64-bit builds.
    The available entries are the same on all platforms;
-   e.g. *pointer_size* is available even on 64-bit-only architectures.
+   for example, *pointer_bits* is available even on 64-bit-only architectures.
 
    The following attributes are available:
 
@@ -429,7 +429,8 @@ always available. Unless explicitly noted otherwise, all variables are read-only
 
    .. attribute:: _wasi_info.wasi_sdk_version
 
-      The full WASI SDK version as a string, such as ``'34.0'``.
+      The full WASI SDK version as a string, such as ``'35.0'``. It may
+      carry a local version suffix after a ``+``, such as ``'35.0+m'``.
 
    .. attribute:: _wasi_info.cooperative_threads
 
@@ -484,7 +485,7 @@ always available. Unless explicitly noted otherwise, all variables are read-only
    .. seealso::
 
       The :func:`sys.unraisablehook` function handles unraisable exceptions
-      and the :func:`threading.excepthook` function handles exception raised
+      and the :func:`threading.excepthook` function handles exceptions raised
       by :func:`threading.Thread.run`.
 
 
@@ -532,7 +533,7 @@ always available. Unless explicitly noted otherwise, all variables are read-only
    .. index:: pair: object; traceback
 
    If no exception is being handled anywhere on the stack, this function
-   return a tuple containing three ``None`` values.
+   returns a tuple containing three ``None`` values.
 
    .. versionchanged:: 3.11
       The ``type`` and ``traceback`` fields are now derived from the ``value``
@@ -607,7 +608,7 @@ always available. Unless explicitly noted otherwise, all variables are read-only
 .. data:: flags
 
    The :term:`named tuple` *flags* exposes the status of command line
-   flags.  Flags should only be accessed only by name and not by index.  The
+   flags.  Flags should only be accessed by name and not by index.  The
    attributes are read only.
 
    .. list-table::
@@ -829,11 +830,9 @@ always available. Unless explicitly noted otherwise, all variables are read-only
 
    A string indicating how the :func:`repr` function behaves for
    floats.  If the string has value ``'short'`` then for a finite
-   float ``x``, ``repr(x)`` aims to produce a short string with the
-   property that ``float(repr(x)) == x``.  This is the usual behaviour
-   in Python 3.1 and later.  Otherwise, ``float_repr_style`` has value
-   ``'legacy'`` and ``repr(x)`` behaves in the same way as it did in
-   versions of Python prior to 3.1.
+   float ``x``, ``repr(x)`` aims to produce the shortest string with the
+   property that ``float(repr(x)) == x``.  Otherwise, it has value
+   ``'legacy'`` and ``repr(x)`` is equivalent to ``format(x, '.17g')``.
 
    .. versionadded:: 3.1
 
@@ -862,9 +861,9 @@ always available. Unless explicitly noted otherwise, all variables are read-only
 
 .. function:: getandroidapilevel()
 
-   Return the build-time API level of Android as an integer. This represents the
-   minimum version of Android this build of Python can run on. For runtime
-   version information, see :func:`platform.android_ver`.
+   Return the major component of the Android API level that Python was built
+   against, as an integer. For runtime version information, see
+   :func:`platform.android_ver`.
 
    .. availability:: Android.
 
@@ -950,11 +949,11 @@ always available. Unless explicitly noted otherwise, all variables are read-only
 
    Returns the current lazy imports mode as a string.
 
-   * ``"normal"``: Only imports explicitly marked with the ``lazy`` keyword
-     are lazy
-   * ``"all"``: All top-level imports are potentially lazy
+   * ``"normal"``: Respect :keyword:`lazy` and
+     :attr:`module.__lazy_modules__`. This is the default mode.
+   * ``"all"``: Make all eligible module-scope imports potentially lazy.
 
-   See also :func:`set_lazy_imports` and :pep:`810`.
+   See also :func:`set_lazy_imports` and :ref:`lazy-imports`.
 
    .. versionadded:: 3.15
 
@@ -1157,8 +1156,8 @@ always available. Unless explicitly noted otherwise, all variables are read-only
 
    .. note::
       *platform_version* derives the version from kernel32.dll which can be of a different
-      version than the OS version. Please use :mod:`platform` module for achieving accurate
-      OS version.
+      version than the OS. Use the :mod:`platform` module to get
+      the accurate OS version.
 
    .. availability:: Windows.
 
@@ -1533,12 +1532,12 @@ always available. Unless explicitly noted otherwise, all variables are read-only
 
       * names of *attributes* (non-modules), such as ``"pathlib.Path"`` after
         running ``lazy from pathlib import Path``, and
-      * names of items than have already been accessed.
+      * names of items that have already been accessed.
 
       In future versions of Python, these may be removed, and/or additional
       extras may be added.
 
-   See also :func:`set_lazy_imports` and :pep:`810`.
+   See also :func:`set_lazy_imports` and :ref:`lazy-imports`.
 
    .. versionadded:: 3.15
 
@@ -1829,12 +1828,16 @@ always available. Unless explicitly noted otherwise, all variables are read-only
 
 .. function:: set_lazy_imports(mode)
 
-   Sets the global lazy imports mode. The *mode* parameter must be one of
-   the following strings:
+   Set the lazy import mode for the current interpreter.
+   The *mode* parameter must be one of these strings:
 
-   * ``"normal"``: Only imports explicitly marked with the ``lazy`` keyword
-     are lazy
-   * ``"all"``: All top-level imports become potentially lazy
+   * ``"normal"``: Respect :keyword:`lazy` and
+     :attr:`module.__lazy_modules__`. This is the default mode.
+   * ``"all"``: Make all eligible module-scope imports potentially lazy.
+
+   The :ref:`lazy import restrictions <lazy-imports>` also apply in
+   ``"all"`` mode. A mode change applies to subsequent import statements.
+   It does not resolve lazy import proxies from earlier statements.
 
    This function is intended for advanced users who need to control lazy
    imports across their entire application. Library developers should
@@ -1844,7 +1847,7 @@ always available. Unless explicitly noted otherwise, all variables are read-only
    In addition to the mode, lazy imports can be controlled via the filter
    provided by :func:`set_lazy_imports_filter`.
 
-   See also :func:`get_lazy_imports` and :pep:`810`.
+   See also :func:`get_lazy_imports` and :ref:`lazy-imports`.
 
    .. versionadded:: 3.15
 
@@ -1858,12 +1861,13 @@ always available. Unless explicitly noted otherwise, all variables are read-only
    determine whether it should actually be lazy. It should have the following
    signature::
 
-      def filter(importing_module: str, imported_module: str,
+      def filter(importing_module: str | None, imported_module: str,
                  fromlist: tuple[str, ...] | None) -> bool
 
    The function is called with three positional arguments:
 
-   * *importing_module* is the name of the module doing the import
+   * *importing_module* is the name of the module that executes the import,
+     or ``None`` if its globals do not contain ``__name__``
    * *imported_module* is the resolved name of the module being imported
      (for example, ``lazy from .spam import eggs`` passes
      ``package.spam``)
@@ -1873,10 +1877,14 @@ always available. Unless explicitly noted otherwise, all variables are read-only
    The filter should return ``True`` to allow the import to be lazy, or
    ``False`` to force an eager import.
 
+   The filter runs when the import statement executes, before proxy creation.
+   If the filter raises an exception, the exception propagates from that
+   statement. The filter cannot make an otherwise eager import lazy.
+
    This is an advanced feature intended for specialized users who need
    fine-grained control over lazy import behavior.
 
-   See also :func:`get_lazy_imports_filter` and :pep:`810`.
+   See also :func:`get_lazy_imports_filter` and :ref:`lazy-imports`.
 
    .. versionadded:: 3.15
 
@@ -1895,8 +1903,8 @@ always available. Unless explicitly noted otherwise, all variables are read-only
    but the return event is reported even when an exception has been set). The function is
    thread-specific, but there is no way for the profiler to know about context switches between
    threads, so it does not make sense to use this in the presence of multiple threads. Also,
-   its return value is not used, so it can simply return ``None``.  Error in the profile
-   function will cause itself unset.
+   its return value is not used, so it can simply return ``None``.  An error in the
+   profile function will cause it to be unset.
 
    .. note::
       The same tracing mechanism is used for :func:`!setprofile` as :func:`settrace`.
@@ -1988,8 +1996,8 @@ always available. Unless explicitly noted otherwise, all variables are read-only
    The local trace function should return a reference to itself, or to another
    function which would then be used as the local trace function for the scope.
 
-   If there is any error occurred in the trace function, it will be unset, just
-   like ``settrace(None)`` is called.
+   If any error occurs in the trace function, it will be unset, just
+   as if ``settrace(None)`` were called.
 
    .. note::
       Tracing is disabled while calling the trace function (e.g. a function set by
@@ -2429,7 +2437,7 @@ always available. Unless explicitly noted otherwise, all variables are read-only
 .. data:: monitoring
    :noindex:
 
-   Namespace containing functions and constants for register callbacks
+   Namespace containing functions and constants for registering callbacks
    and controlling monitoring events.
    See  :mod:`sys.monitoring` for details.
 

@@ -450,6 +450,11 @@ class TestLoop(base_events.BaseEventLoop):
                 'File descriptor {!r} is used by transport {!r}'.format(
                     fd, transport))
 
+    def _drop_fd_callbacks(self, fd):
+        # Called when a proactor transport is created for fd
+        self.readers.pop(fd, None)
+        self.writers.pop(fd, None)
+
     def add_reader(self, fd, callback, *args):
         """Add a reader callback."""
         self._ensure_fd_no_transport(fd)

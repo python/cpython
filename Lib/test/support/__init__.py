@@ -43,6 +43,7 @@ __all__ = [
     "has_fork_support", "requires_fork",
     "has_subprocess_support", "requires_subprocess",
     "has_socket_support", "requires_working_socket",
+    "exclusive", "requires_exclusive",
     "has_remote_subprocess_debugging", "requires_remote_subprocess_debugging",
     "anticipate_failure", "load_package_tests", "detect_api_mismatch",
     "check__all__", "skip_if_buggy_ucrt_strfptime",
@@ -338,8 +339,138 @@ def get_resource_value(resource):
         return None
     return use_resources.get(resource)
 
+# Resources which are machine-wide: two tests using one of them at the same
+# time interfere with each other.
+EXCLUSIVE_RESOURCES = frozenset({'audio', 'bigmem', 'console', 'curses',
+                                 'gui'})
+
+# The environment variable naming the directory in which the test runner keeps
+# the lock files.  It is set only when tests are run in parallel.
+EXCLUSIVE_ENV = '_PYTHON_TEST_EXCLUSIVE_DIR'
+
+# Resources locked for the lifetime of this process: resource -> file descriptor.
+_exclusive_locks = {}
+
+
+def _lock_file(fd):
+    if MS_WINDOWS:
+        import msvcrt
+        import time
+        while True:
+            try:
+                msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+            except OSError:
+                # It returns at once if the file is locked, so wait ourselves.
+                time.sleep(0.1)
+            else:
+                return
+    else:
+        import fcntl
+        fcntl.flock(fd, fcntl.LOCK_EX)
+
+
+def _open_exclusive_lock(resource):
+    """Open and lock the file of *resource*, or return None if not applicable."""
+    from test.support import isolation
+    if isolation.runningInSubprocess:
+        # The process which started this one holds the lock already.
+        return None
+    directory = os.environ.get(EXCLUSIVE_ENV)
+    if not directory:
+        # The tests are not run in parallel, so there is nothing to exclude.
+        return None
+    # The file is left behind: another process may be waiting on a lock on it,
+    # and it is empty anyway.  Nothing is ever written in it.
+    path = os.path.join(directory, f'python-test-exclusive-{resource}.lock')
+    flags = os.O_CREAT
+    if MS_WINDOWS:
+        flags |= os.O_WRONLY
+    else:
+        # flock() locks a file open for reading too, so that the tests of
+        # another user, who cannot write the file, are locked out as well.
+        flags |= os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0)
+    try:
+        fd = os.open(path, flags, 0o666)
+    except OSError:
+        return None
+    try:
+        _lock_file(fd)
+    except (ImportError, OSError):
+        # Locking is not available here, so the tests are not serialized.
+        os.close(fd)
+        return None
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
+def requires_exclusive(resource):
+    """Run no other test using *resource* until this process ends.
+
+    For a resource which the whole test file needs, next to requires().
+    """
+    if resource not in _exclusive_locks:
+        fd = _open_exclusive_lock(resource)
+        if fd is not None:
+            _exclusive_locks[resource] = fd
+
+
+@contextlib.contextmanager
+def _exclusive_resource(resource):
+    """Run no other test using *resource* until the end of the block."""
+    if resource in _exclusive_locks:
+        # This process holds it already.
+        yield
+        return
+    fd = _open_exclusive_lock(resource)
+    if fd is None:
+        yield
+        return
+    _exclusive_locks[resource] = fd
+    try:
+        yield
+    finally:
+        del _exclusive_locks[resource]
+        os.close(fd)
+
+
+def exclusive(resource):
+    """Decorator to run no other test using *resource* while this one runs.
+
+    It can decorate a test method or a whole TestCase subclass.
+    """
+    def decorator(obj):
+        if isinstance(obj, type):
+            # Call the function itself, not the method bound to this class,
+            # so that a subclass gets its own class.
+            setup = obj.setUpClass.__func__
+            @classmethod
+            @functools.wraps(setup)
+            def setUpClass(cls):
+                cls.enterClassContext(_exclusive_resource(resource))
+                setup(cls)
+            obj.setUpClass = setUpClass
+            return obj
+        if inspect.iscoroutinefunction(obj):
+            @functools.wraps(obj)
+            async def wrapper(*args, **kwargs):
+                with _exclusive_resource(resource):
+                    return await obj(*args, **kwargs)
+        else:
+            @functools.wraps(obj)
+            def wrapper(*args, **kwargs):
+                with _exclusive_resource(resource):
+                    return obj(*args, **kwargs)
+        return wrapper
+    return decorator
+
+
 def requires(resource, msg=None):
     """Raise ResourceDenied if the specified resource is not available."""
+    f = sys._getframe(1)
+    if f.f_globals is f.f_locals:
+        mark_module(f'requires_{resource}', globals=f.f_globals)
     if not is_resource_enabled(resource):
         if msg is None:
             msg = "Use of the %r resource not enabled" % resource
@@ -348,6 +479,8 @@ def requires(resource, msg=None):
         raise ResourceDenied("No socket support")
     if resource == 'gui' and not _is_gui_available():
         raise ResourceDenied(_is_gui_available.reason)
+    if resource in EXCLUSIVE_RESOURCES:
+        requires_exclusive(resource)
 
 
 def _requires_platform_version(name, sys_platform, get_version_text, min_version):
@@ -585,35 +718,35 @@ def requires_zlib(reason='requires zlib'):
         import zlib
     except ImportError:
         zlib = None
-    return unittest.skipUnless(zlib, reason)
+    return skipUnless(zlib, reason, label='requires_zlib')
 
 def requires_gzip(reason='requires gzip'):
     try:
         import gzip
     except ImportError:
         gzip = None
-    return unittest.skipUnless(gzip, reason)
+    return skipUnless(gzip, reason, label='requires_gzip')
 
 def requires_bz2(reason='requires bz2'):
     try:
         import bz2
     except ImportError:
         bz2 = None
-    return unittest.skipUnless(bz2, reason)
+    return skipUnless(bz2, reason, label='requires_bz2')
 
 def requires_lzma(reason='requires lzma'):
     try:
         import lzma
     except ImportError:
         lzma = None
-    return unittest.skipUnless(lzma, reason)
+    return skipUnless(lzma, reason, label='requires_lzma')
 
 def requires_zstd(reason='requires zstd'):
     try:
         from compression import zstd
     except ImportError:
         zstd = None
-    return unittest.skipUnless(zstd, reason)
+    return skipUnless(zstd, reason, label='requires_zstd')
 
 def has_no_debug_ranges():
     try:
@@ -628,7 +761,7 @@ def requires_debug_ranges(reason='requires co_positions / debug_ranges'):
     except unittest.SkipTest as e:
         skip = True
         reason = e.args[0] if e.args else reason
-    return unittest.skipIf(skip, reason)
+    return skipIf(skip, reason, label='requires_debug_ranges')
 
 
 MS_WINDOWS = (sys.platform == 'win32')
@@ -677,7 +810,8 @@ has_fork_support = hasattr(os, "fork") and not (
 )
 
 def requires_fork():
-    return unittest.skipUnless(has_fork_support, "requires working os.fork()")
+    return skipUnless(has_fork_support, "requires working os.fork()",
+                      label='requires_fork')
 
 has_subprocess_support = not (
     # WASM and Apple mobile platforms do not support subprocesses.
@@ -693,7 +827,8 @@ has_subprocess_support = not (
 
 def requires_subprocess():
     """Used for subprocess, os.spawn calls, fd inheritance"""
-    return unittest.skipUnless(has_subprocess_support, "requires subprocess support")
+    return skipUnless(has_subprocess_support, "requires subprocess support",
+                      label='requires_subprocess')
 
 # Emscripten's socket emulation and WASI sockets have limitations.
 has_socket_support = not (
@@ -701,17 +836,21 @@ has_socket_support = not (
     or is_wasi
 )
 
-def requires_working_socket(*, module=False):
+def requires_working_socket(*, module=False, globals=None):
     """Skip tests or modules that require working sockets
 
     Can be used as a function/class decorator or to skip an entire module.
     """
+    label = 'requires_socket'
     msg = "requires socket support"
-    if module:
+    if module or globals is not None:
+        if globals is None:
+            globals = sys._getframe(1).f_globals
+        mark_module(label, globals=globals)
         if not has_socket_support:
             raise unittest.SkipTest(msg)
     else:
-        return unittest.skipUnless(has_socket_support, msg)
+        return skipUnless(has_socket_support, msg, label=label)
 
 
 @functools.cache
@@ -1253,6 +1392,11 @@ def run_with_tz(tz):
 
             # now run the function, resetting the tz on exceptions
             try:
+                # Without the timezone database, timezone names
+                # silently fall back to UTC.
+                if time.timezone == 0 and not time.daylight and tz != 'UTC':
+                    raise unittest.SkipTest(
+                        f"Can't find the timezone database for {tz}")
                 return func(*args, **kwds)
             finally:
                 if orig_tz is None:
@@ -1342,6 +1486,7 @@ def bigmemtest(size, memuse, dry_run=True):
     def decorator(f):
         from test.support import isolation
 
+        @mark('bigmemtest')
         @functools.wraps(f)
         def wrapper(self):
             size = wrapper.size
@@ -1370,25 +1515,28 @@ def bigmemtest(size, memuse, dry_run=True):
                 # Watch it from here: the output of the subprocess is captured.
                 cls = type(self)
                 qualname = f'{cls.__qualname__}.{f.__name__}'
-                proc = isolation._start_test(cls.__module__, qualname)
-                watchdog = _memory_watchdog(proc.pid) if verbose else None
-                payload, output, returncode = proc.wait(tick=watchdog)
-                if watchdog:
-                    # The subprocess measures its own peak exactly.  What the
-                    # parent sampled is only a lower bound.
-                    maxrss = payload and payload.get('maxrss')
-                    peak = maxrss or watchdog.peak
-                    if peak:
-                        print(f" ... peak memory use: "
-                              f"{peak / (1024 ** 3):.1f} GiB"
-                              f"{'' if maxrss else ' or more'}", flush=True)
-                    majflt = payload and payload.get('majflt')
-                    if majflt:
-                        # The test did not fit in memory, so its timing means
-                        # little.
-                        print(f" ... {majflt} major page faults: the test "
-                              f"waited for the disk", flush=True)
-                isolation._replay_test(self, payload, output, returncode)
+                # A real run allocates most of the memory of the machine.
+                with _exclusive_resource('bigmem'):
+                    proc = isolation._start_test(cls.__module__, qualname)
+                    watchdog = _memory_watchdog(proc.pid) if verbose else None
+                    payload, output, returncode = proc.wait(tick=watchdog)
+                    if watchdog:
+                        # The subprocess measures its own peak exactly.
+                        # What the parent sampled is only a lower bound.
+                        maxrss = payload and payload.get('maxrss')
+                        peak = maxrss or watchdog.peak
+                        if peak:
+                            print(f" ... peak memory use: "
+                                  f"{peak / (1024 ** 3):.1f} GiB"
+                                  f"{'' if maxrss else ' or more'}",
+                                  flush=True)
+                        majflt = payload and payload.get('majflt')
+                        if majflt:
+                            # The test did not fit in memory, so its
+                            # timing means little.
+                            print(f" ... {majflt} major page faults: the test "
+                                  f"waited for the disk", flush=True)
+                    isolation._replay_test(self, payload, output, returncode)
                 return
 
             return f(self, maxsize)
@@ -1417,6 +1565,7 @@ def nomemtest(test):
 
 def bigaddrspacetest(f):
     """Decorator for tests that fill the address space."""
+    @mark('bigaddrspacetest')
     @functools.wraps(f)
     def wrapper(self):
         if max_memuse < MAX_Py_ssize_t:
@@ -1437,13 +1586,49 @@ def bigaddrspacetest(f):
 def _id(obj):
     return obj
 
+def mark(label, value=True, /):
+    """Add a label to a test method or class.  Use it as a decorator.
+
+    The optional value (``True`` by default) can be matched on the command
+    line with ``--label name=value``.
+    """
+    def decorator(test):
+        setattr(test, f'_label_{label}', value)
+        return test
+    return decorator
+
+def mark_module(label, value=True, /, *, globals=None):
+    """Add a label to every test of a module.
+
+    The module is the caller, unless its globals() dict is passed as the
+    globals argument.
+    """
+    if globals is None:
+        globals = sys._getframe(1).f_globals
+    globals[f'_label_{label}'] = value
+
+def combine(*decorators):
+    def decorator(test):
+        for deco in reversed(decorators):
+            test = deco(test)
+        return test
+    return decorator
+
+def skipUnless(condition, reason, *, label):
+    return combine(unittest.skipUnless(condition, reason), mark(label))
+
+def skipIf(condition, reason, *, label):
+    return combine(unittest.skipIf(condition, reason), mark(label))
+
 def requires_resource(resource):
+    label = 'requires_' + resource
     if resource == 'gui' and not _is_gui_available():
-        return unittest.skip(_is_gui_available.reason)
-    if is_resource_enabled(resource):
-        return _id
-    else:
-        return unittest.skip("resource {0!r} is not enabled".format(resource))
+        return skipUnless(False, _is_gui_available.reason, label=label)
+    if is_resource_enabled(resource) and resource in EXCLUSIVE_RESOURCES:
+        return combine(exclusive(resource), mark(label))
+    return skipUnless(is_resource_enabled(resource),
+                      f"resource {resource!r} is not enabled",
+                      label=label)
 
 def cpython_only(test):
     """
@@ -1452,8 +1637,16 @@ def cpython_only(test):
     return impl_detail(cpython=True)(test)
 
 def impl_detail(msg=None, **guards):
+    guards, _ = _parse_guards(guards)
+    decorators = []
+    for name in reversed(guards):
+        if guards[name]:
+            label = f'impl_detail_{name}'
+        else:
+            label = f'impl_detail_no_{name}'
+        decorators.append(mark(label))
     if check_impl_detail(**guards):
-        return _id
+        return combine(*decorators)
     if msg is None:
         guardnames, default = _parse_guards(guards)
         if default:
@@ -1462,7 +1655,7 @@ def impl_detail(msg=None, **guards):
             msg = "implementation detail specific to {0}"
         guardnames = sorted(guardnames.keys())
         msg = msg.format(' or '.join(guardnames))
-    return unittest.skip(msg)
+    return combine(unittest.skip(msg), *decorators)
 
 def _parse_guards(guards):
     # Returns a tuple ({platform_name: run_me}, default_value)

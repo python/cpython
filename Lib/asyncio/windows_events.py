@@ -7,15 +7,18 @@ if sys.platform != 'win32':  # pragma: no cover
 
 import _overlapped
 import _winapi
+import dataclasses
 import errno
 import math
 import msvcrt
+import selectors
 import socket
 import struct
 import time
 import weakref
 
 from . import base_subprocess
+from . import events
 from . import futures
 from . import exceptions
 from . import proactor_events
@@ -33,6 +36,8 @@ __all__ = (
 
 NULL = _winapi.NULL
 INFINITE = _winapi.INFINITE
+ERROR_INVALID_HANDLE = 6
+WSAENOTSOCK = 10038
 ERROR_CONNECTION_REFUSED = 1225
 ERROR_CONNECTION_ABORTED = 1236
 
@@ -41,6 +46,27 @@ CONNECT_PIPE_INIT_DELAY = 0.001
 
 # Maximum delay in seconds for connect_pipe() before retrying to connect
 CONNECT_PIPE_MAX_DELAY = 0.100
+
+# Maximum number of AFD polls in flight on one AFD handle.  With N polls on a
+# handle, cancelling any one of them takes about O(N**2) time in the kernel,
+# so cancelling them all takes about O(N**3); polls are spread over a pool
+# of handles instead.  The approach and the limit come from Trio:
+# https://github.com/python-trio/trio/blob/057924cee1e93bab18d2a1fb0ccb635d77611633/src/trio/_core/_io_windows.py#L274-L282
+_AFD_GROUP_SIZE = 500
+
+# AFD poll events which make a socket "readable" or "writable" for
+# add_reader() and add_writer().  As with select(), errors and hangups wake
+# up both, so that the callback observes them from its next recv()/send().
+# These are the same sets as Trio's READABLE_FLAGS and WRITABLE_FLAGS.
+_AFD_POLL_READABLE = (_overlapped.AFD_POLL_RECEIVE |
+                      _overlapped.AFD_POLL_ACCEPT |
+                      _overlapped.AFD_POLL_DISCONNECT |
+                      _overlapped.AFD_POLL_ABORT |
+                      _overlapped.AFD_POLL_LOCAL_CLOSE)
+_AFD_POLL_WRITABLE = (_overlapped.AFD_POLL_SEND |
+                      _overlapped.AFD_POLL_CONNECT_FAIL |
+                      _overlapped.AFD_POLL_ABORT |
+                      _overlapped.AFD_POLL_LOCAL_CLOSE)
 
 
 class _OverlappedFuture(futures.Future):
@@ -287,6 +313,33 @@ class _WindowsSelectorEventLoop(selector_events.BaseSelectorEventLoop):
     """Windows version of selector event loop."""
 
 
+@dataclasses.dataclass(slots=True, eq=False)
+class _AFDGroup:
+    """An AFD handle and the number of polls in flight on it."""
+
+    handle: int | None
+    size: int = 0
+
+
+@dataclasses.dataclass(slots=True, eq=False)
+class _FdPoll:
+    """Reader and writer callbacks registered for one socket."""
+
+    fileobj: object
+    base_socket: int
+    reader: events.Handle | None = None
+    writer: events.Handle | None = None
+    # The AFD poll in flight, and the AFD_POLL_* mask it waits for
+    future: futures.Future | None = None
+    poll_mask: int = 0
+    # True between a poll completing and the callbacks it triggered
+    # having run; the next poll is only submitted after that.
+    rearming: bool = False
+    # True once the socket was closed while registered, or could not be
+    # polled any more: its handle may even be reused by another socket.
+    closed: bool = False
+
+
 class ProactorEventLoop(proactor_events.BaseProactorEventLoop):
     """Windows version of proactor event loop using IOCP."""
 
@@ -294,6 +347,315 @@ class ProactorEventLoop(proactor_events.BaseProactorEventLoop):
         if proactor is None:
             proactor = IocpProactor()
         super().__init__(proactor)
+        self._fd_polls = {}  # socket handle => _FdPoll
+        self._fd_poll_futures = {}  # AFD poll in flight => (handle, _FdPoll)
+
+    def close(self):
+        if not self.is_running() and not self.is_closed():
+            # Must happen before the proactor is closed, which waits for
+            # the cancelled polls to complete.
+            for fd, state in list(self._fd_polls.items()):
+                self._drop_fd_poll(fd, state)
+            self._fd_poll_futures.clear()
+        super().close()
+
+    def _process_events(self, event_list):
+        # Like the selector event loop, handle the polls that completed
+        # before this iteration's ready callbacks run, so that the reader and
+        # writer callbacks they wake run in this iteration too.
+        for fut in event_list:
+            self._fd_poll_completed(fut)
+
+    def add_reader(self, fd, callback, *args):
+        """Add a reader callback."""
+        self._ensure_fd_no_transport(fd)
+        self._add_reader(fd, callback, *args)
+
+    def remove_reader(self, fd):
+        """Remove a reader callback."""
+        self._ensure_fd_no_transport(fd)
+        return self._remove_reader(fd)
+
+    def add_writer(self, fd, callback, *args):
+        """Add a writer callback."""
+        self._ensure_fd_no_transport(fd)
+        self._add_writer(fd, callback, *args)
+
+    def remove_writer(self, fd):
+        """Remove a writer callback."""
+        self._ensure_fd_no_transport(fd)
+        return self._remove_writer(fd)
+
+    # Like the selector event loop's, the private methods skip the transport
+    # check, and _add_reader() and _add_writer() return the new handle.
+
+    def _add_reader(self, fd, callback, *args, context=None):
+        return self._add_fd_callback(fd, True, callback, args, context)
+
+    def _remove_reader(self, fd):
+        return self._remove_fd_callback(fd, True)
+
+    def _add_writer(self, fd, callback, *args, context=None):
+        return self._add_fd_callback(fd, False, callback, args, context)
+
+    def _remove_writer(self, fd):
+        return self._remove_fd_callback(fd, False)
+
+    # Readiness callbacks are implemented with IOCTL_AFD_POLL requests, which
+    # complete on the proactor's completion port like any other overlapped
+    # operation.  At most one poll is in flight per socket, covering the
+    # union of the reader and writer interest.  Adding a callback always
+    # cancels it and submits a new one, since the handle may now belong to
+    # another socket; removing one keeps it, if it still covers the
+    # interest.  Polls are level triggered, so readiness reported by a
+    # cancelled poll is picked up again by its replacement.
+    # This follows the design of Trio's Windows backend (_refresh_afd() in
+    # trio/_core/_io_windows.py), which in turn learned from wepoll and
+    # libuv.
+    #
+    # To match the selector event loop, a poll is only re-armed after the
+    # callbacks it triggered have run: a callback which consumes all the
+    # pending data is not called again spuriously.
+
+    def _drop_fd_callbacks(self, fd):
+        # Like the selector event loop, where the transport's or server's
+        # own reader replaces the one registered before.
+        state = self._fd_polls.get(fd)
+        if state is not None:
+            self._drop_fd_poll(fd, state)
+
+    def _fd_poll_key(self, fileobj):
+        try:
+            return selectors._fileobj_to_fd(fileobj)
+        except ValueError:
+            # Like selectors, look for a closed file object by identity
+            for fd, state in self._fd_polls.items():
+                if state.fileobj is fileobj:
+                    return fd
+            raise
+
+    def _add_fd_callback(self, fileobj, is_reader, callback, args, context):
+        self._check_closed()
+        fd = selectors._fileobj_to_fd(fileobj)
+        handle = events.Handle(callback, args, self, context=context)
+        state = self._fd_polls.get(fd)
+        if state is not None and state.closed:
+            # The registered socket was closed, so its callbacks are dead
+            # and the handle number now belongs to another socket, if any.
+            # Drop them even if the new registration below fails.
+            self._drop_fd_poll(fd, state)
+            state = None
+        new = state is None
+        if new:
+            state = _FdPoll(fileobj, _overlapped.GetBaseSocket(fd))
+            self._fd_polls[fd] = state
+
+        if is_reader:
+            old, state.reader = state.reader, handle
+        else:
+            old, state.writer = state.writer, handle
+
+        try:
+            if not new:
+                # If the registered socket was closed without removing its
+                # callbacks, and AFD_POLL_LOCAL_CLOSE was not processed yet,
+                # its handle may now belong to fileobj: refresh the socket
+                # and always submit a new poll for it.
+                state.base_socket = _overlapped.GetBaseSocket(fd)
+                state.fileobj = fileobj
+            self._update_fd_poll(fd, state, resubmit=True)
+        except BaseException as exc:
+            if is_reader:
+                state.reader = old
+            else:
+                state.writer = old
+            if (isinstance(exc, OSError)
+                    and exc.winerror in (ERROR_INVALID_HANDLE, WSAENOTSOCK)
+                    and (state.reader is not None
+                         or state.writer is not None)):
+                # The socket was closed while its other callbacks were
+                # registered.  Handle them as when re-arming the poll
+                # finds this out, then report the error to the caller.
+                self._close_fd_poll(state)
+                raise
+            try:
+                self._update_fd_poll(fd, state)
+            except OSError:
+                self._drop_fd_poll(fd, state)
+            raise
+
+        if old is not None:
+            old.cancel()
+        return handle
+
+    def _remove_fd_callback(self, fileobj, is_reader):
+        if self.is_closed():
+            return False
+        fd = self._fd_poll_key(fileobj)
+        state = self._fd_polls.get(fd)
+        if state is None:
+            return False
+
+        if is_reader:
+            handle, state.reader = state.reader, None
+        else:
+            handle, state.writer = state.writer, None
+        if handle is None:
+            return False
+
+        handle.cancel()
+        self._update_fd_poll_or_drop(fd, state)
+        return True
+
+    def _update_fd_poll(self, fd, state, resubmit=False):
+        mask = 0
+        if state.reader is not None:
+            mask |= _AFD_POLL_READABLE
+        if state.writer is not None:
+            mask |= _AFD_POLL_WRITABLE
+
+        if state.future is not None:
+            if not resubmit and mask and not mask & ~state.poll_mask:
+                # The interest narrowed, and the poll in flight still covers
+                # it.  Like wepoll and mio, keep it rather than cancelling
+                # it: if it completes with an event nobody wants any more,
+                # it is just re-armed with the narrower mask.
+                return
+            fut, state.future = state.future, None
+            fut.cancel()
+
+        if not mask:
+            if self._fd_polls.get(fd) is state:
+                del self._fd_polls[fd]
+            return
+
+        if state.rearming:
+            return  # _rearm_fd_poll() will submit the poll
+        if state.closed:
+            return  # nothing left to poll
+
+        # The proactor hashes the object it is given (to check it against
+        # the sockets it stopped serving), so only pass a socket object.
+        obj = state.fileobj
+        if not isinstance(obj, socket.socket):
+            obj = fd
+        fut = self._proactor._afd_poll(obj, state.base_socket, mask,
+                                        self._fd_poll_completed)
+        state.future = fut
+        state.poll_mask = mask
+        self._fd_poll_futures[fut] = (fd, state)
+        if fut.done():
+            # It completed as it was submitted, so the proactor will not
+            # report it either.
+            self._fd_poll_completed(fut)
+
+    def _fd_poll_completed(self, fut):
+        entry = self._fd_poll_futures.pop(fut, None)
+        if entry is not None:
+            self._fd_poll_done(*entry, fut)
+
+    def _fd_poll_done(self, fd, state, fut):
+        if state.future is not fut or self._fd_polls.get(fd) is not state:
+            return  # superseded or dropped
+        state.future = None
+        if fut.cancelled():
+            # The proactor cancelled the poll because the loop stopped
+            # serving the socket, which it is about to close.  Drop the
+            # callbacks without notice, as closing the socket would.
+            # (loop.close() drops all registrations before this point.)
+            self._drop_fd_poll(fd, state)
+            return
+
+        exc = fut.exception()
+        if exc is not None:
+            if (isinstance(exc, OSError)
+                    and exc.winerror in (ERROR_INVALID_HANDLE, WSAENOTSOCK)):
+                # The socket was closed: treat it like AFD_POLL_LOCAL_CLOSE.
+                ready = _overlapped.AFD_POLL_LOCAL_CLOSE
+            else:
+                # Let the callbacks find out from their next I/O call, and
+                # re-arm the poll.  If the socket was closed in the
+                # meantime, re-arming finds out.
+                ready = ((_AFD_POLL_READABLE | _AFD_POLL_WRITABLE)
+                         & ~_overlapped.AFD_POLL_LOCAL_CLOSE)
+        else:
+            # A poll can complete without any event, for example when
+            # another poll with Exclusive set (as libuv uses) is issued for
+            # the same socket.  Like wepoll, mio and libuv, just re-arm it.
+            ready = fut.result()
+
+        if ready & _overlapped.AFD_POLL_LOCAL_CLOSE:
+            self._close_fd_poll(state)
+            return
+        # The events may be stale by the time the callbacks run (another
+        # callback may have drained the socket), as with selectors; the
+        # documentation tells callbacks to expect BlockingIOError.
+        # Like the selector event loop, a callback whose handle was cancelled
+        # directly is removed rather than run, so that its poll is not
+        # re-armed for nothing (and completed straight away, in a busy loop).
+        if state.reader is not None and ready & _AFD_POLL_READABLE:
+            if state.reader._cancelled:
+                state.reader = None
+            else:
+                self._add_callback(state.reader)
+        if state.writer is not None and ready & _AFD_POLL_WRITABLE:
+            if state.writer._cancelled:
+                state.writer = None
+            else:
+                self._add_callback(state.writer)
+        state.rearming = True
+        self._add_callback(events.Handle(self._rearm_fd_poll, (fd, state),
+                                          self, None))
+
+    def _rearm_fd_poll(self, fd, state):
+        state.rearming = False
+        if self._fd_polls.get(fd) is state:
+            self._update_fd_poll_or_drop(fd, state)
+
+    def _close_fd_poll(self, state):
+        # The socket was closed without removing its callbacks.  Wake them
+        # once, so that they find out from their next I/O call, and stop
+        # polling its handle, but keep them registered until they are
+        # removed, like the selector event loop does.
+        if state.closed:
+            return
+        state.closed = True
+        if state.future is not None:
+            # A poll may still be in flight if the closed socket was noticed
+            # some other way; its completion must not wake them again.
+            fut, state.future = state.future, None
+            fut.cancel()
+        for handle in (state.reader, state.writer):
+            if handle is not None:
+                self._add_callback(handle)
+
+    def _update_fd_poll_or_drop(self, fd, state):
+        try:
+            self._update_fd_poll(fd, state)
+        except OSError as exc:
+            if exc.winerror == ERROR_INVALID_HANDLE:
+                # The socket was closed since the last poll, without
+                # AFD_POLL_LOCAL_CLOSE being reported (as wepoll and mio
+                # also expect).
+                self._close_fd_poll(state)
+                return
+            self._drop_fd_poll(fd, state)
+            self.call_exception_handler({
+                'message': f'Cannot poll file descriptor {state.fileobj!r}; '
+                           f'its reader and writer callbacks were removed',
+                'exception': exc,
+            })
+
+    def _drop_fd_poll(self, fd, state):
+        for handle in (state.reader, state.writer):
+            if handle is not None:
+                handle.cancel()
+        state.reader = state.writer = None
+        if state.future is not None:
+            fut, state.future = state.future, None
+            fut.cancel()
+        if self._fd_polls.get(fd) is state:
+            del self._fd_polls[fd]
 
     def _run_forever_setup(self):
         assert self._self_reading_future is None
@@ -394,6 +756,10 @@ class ProactorEventLoop(proactor_events.BaseProactorEventLoop):
         return transp
 
 
+def _finish_afd_poll(trans, key, ov):
+    return ov.getresult()
+
+
 class IocpProactor:
     """Proactor implementation using IOCP."""
 
@@ -406,6 +772,10 @@ class IocpProactor:
         self._registered = weakref.WeakSet()
         self._unregistered = []
         self._stopped_serving = weakref.WeakSet()
+        # Pool of AFD handles for _afd_poll(), and those with room left
+        self._afd_groups = []
+        self._vacant_afd_groups = set()
+        self._afd_group_size = _AFD_GROUP_SIZE
 
     def _check_closed(self):
         if self._iocp is None:
@@ -640,6 +1010,59 @@ class IocpProactor:
 
         return windows_utils.PipeHandle(handle)
 
+    def _afd_poll(self, obj, base_socket, mask, on_done):
+        """Wait until any of the AFD_POLL_* events in mask is pending.
+
+        base_socket is the handle returned by _overlapped.GetBaseSocket().
+        on_done(fut) is called, after the group's poll count is updated,
+        once the returned future is done (completed, failed or cancelled).
+        The result of the future is the set of pending events.
+        """
+        self._check_closed()
+        group = self._get_afd_group()
+        ov = _overlapped.Overlapped(NULL)
+        ov.AFDPoll(group.handle, base_socket, mask)
+
+        # Count a poll until it finishes in any way: completed, failed or
+        # cancelled.  (A cancelled poll stops being counted when its future
+        # is cancelled, slightly before the kernel completes it.)
+        group.size += 1
+        if group.size >= self._afd_group_size:
+            self._vacant_afd_groups.discard(group)
+
+        def afd_poll_done(fut):
+            self._afd_poll_done(group, fut)
+            on_done(fut)
+
+        fut = self._register(ov, obj, _finish_afd_poll)
+        fut.add_done_callback(afd_poll_done)
+        return fut
+
+    def _afd_poll_done(self, group, fut):
+        # AFD handles are only closed with the proactor, even if a group
+        # becomes empty, like Trio and wepoll do.
+        group.size -= 1
+        if group.handle is not None:
+            self._vacant_afd_groups.add(group)
+
+    def _get_afd_group(self):
+        for group in self._vacant_afd_groups:
+            return group
+
+        # Trio also sets FILE_SKIP_SET_EVENT_ON_HANDLE on its AFD handles.
+        # That is not done here: GetOverlappedResult() waits on the file
+        # handle for an Overlapped without an event, and would then hang.
+        handle = _overlapped.CreateAFDHandle()
+        try:
+            _overlapped.CreateIoCompletionPort(handle, self._iocp, 0, 0)
+        except BaseException:
+            _winapi.CloseHandle(handle)
+            raise
+        group = _AFDGroup(handle)
+        self._afd_groups.append(group)
+        self._vacant_afd_groups.add(group)
+        return group
+
     def wait_for_handle(self, handle, timeout=None):
         """Wait for a handle.
 
@@ -861,6 +1284,14 @@ class IocpProactor:
             self._poll(msg_update)
 
         self._results = []
+
+        for group in self._afd_groups:
+            # Forget the handle before closing it, so that it is never
+            # closed twice, even if CloseHandle() fails.
+            handle, group.handle = group.handle, None
+            _winapi.CloseHandle(handle)
+        self._afd_groups.clear()
+        self._vacant_afd_groups.clear()
 
         _winapi.CloseHandle(self._iocp)
         self._iocp = None

@@ -42,5 +42,14 @@ class TestImportCAPI(unittest.TestCase):
                 sys.modules.pop(module_name, None)
 
 
+class TestQSBR(unittest.TestCase):
+    def test_check_signals_reports_quiescent_state(self):
+        # PyErr_CheckSignals() reports a quiescent state, so the
+        # thread catches up with the write sequence advanced just before it.
+        _testinternalcapi = import_helper.import_module('_testinternalcapi')
+        goal, seq = _testinternalcapi.qsbr_advance_and_check_signals()
+        self.assertGreaterEqual(seq, goal)
+
+
 if __name__ == "__main__":
     unittest.main()
