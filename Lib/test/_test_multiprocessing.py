@@ -149,6 +149,25 @@ def wait_for_handle(handle, timeout):
         timeout = None
     return wait([handle], timeout)
 
+def _localhost_has_ipv4():
+    try:
+        infos = socket.getaddrinfo('localhost', 0, type=socket.SOCK_STREAM)
+    except OSError:
+        return False
+    return any(info[0] == socket.AF_INET for info in infos)
+
+# The host can have no IPv4 address, for example if "localhost"
+# is only aliased to ::1.
+LOCALHOST_IPV4 = _localhost_has_ipv4()
+requires_localhost_ipv4 = unittest.skipUnless(LOCALHOST_IPV4,
+                                              'requires IPv4 "localhost"')
+
+def connection_families(connection):
+    families = connection.families
+    if not LOCALHOST_IPV4:
+        families = [family for family in families if family != 'AF_INET']
+    return families
+
 try:
     MAXFD = os.sysconf("SC_OPEN_MAX")
 except:
@@ -3653,6 +3672,7 @@ class _TestRemoteManager(BaseTestCase):
         # Note that xmlrpclib will deserialize object as a list not a tuple
         queue.put(tuple(cls.values))
 
+    @requires_localhost_ipv4
     @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
     @support.skip_if_sanitizer('TSan: leaks threads', thread=True)
     def test_remote(self):
@@ -3696,6 +3716,7 @@ class _TestManagerRestart(BaseTestCase):
         queue = manager.get_queue()
         queue.put('hello world')
 
+    @requires_localhost_ipv4
     @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
     @support.skip_if_sanitizer("TSan: leaks threads", thread=True)
     def test_rapid_restart(self):
@@ -4104,7 +4125,7 @@ class _TestListener(BaseTestCase):
     ALLOWED_TYPES = ('processes',)
 
     def test_multiple_bind(self):
-        for family in self.connection.families:
+        for family in connection_families(self.connection):
             l = self.connection.Listener(family=family)
             self.addCleanup(l.close)
             self.assertRaises(OSError, self.connection.Listener,
@@ -4169,7 +4190,7 @@ class _TestListenerClient(BaseTestCase):
 
     @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
     def test_listener_client(self):
-        for family in self.connection.families:
+        for family in connection_families(self.connection):
             l = self.connection.Listener(family=family)
             p = self.Process(target=self._test, args=(l.address,))
             p.daemon = True
@@ -4196,7 +4217,7 @@ class _TestListenerClient(BaseTestCase):
         l.close()
 
     def test_issue16955(self):
-        for fam in self.connection.families:
+        for fam in connection_families(self.connection):
             l = self.connection.Listener(family=fam)
             c = self.connection.Client(l.address)
             a = l.accept()
@@ -4336,6 +4357,7 @@ class _TestPicklingConnections(BaseTestCase):
 
         conn.close()
 
+    @requires_localhost_ipv4
     @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
     def test_pickling(self):
         families = self.connection.families
@@ -5808,6 +5830,7 @@ class TestWait(unittest.TestCase):
             s.sendall(('%s\n' % i).encode('ascii'))
         s.close()
 
+    @requires_localhost_ipv4
     @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
     def test_wait_socket(self, slow=False):
         from multiprocessing.connection import wait
@@ -5996,6 +6019,7 @@ class TestTimeouts(unittest.TestCase):
         conn.send(456)
         conn.close()
 
+    @requires_localhost_ipv4
     @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
     def test_timeout(self):
         old_timeout = socket.getdefaulttimeout()
