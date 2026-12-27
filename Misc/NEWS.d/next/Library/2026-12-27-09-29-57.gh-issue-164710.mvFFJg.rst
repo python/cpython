@@ -1,0 +1,4 @@
+Fix :meth:`socket.socket.getsockopt` for integer options that return
+a single byte (for example, :const:`!IP_MULTICAST_TTL` and
+:const:`!IP_MULTICAST_LOOP` on NetBSD, OpenBSD and Solaris) on big-endian
+platforms.
