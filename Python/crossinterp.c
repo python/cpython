@@ -2183,37 +2183,36 @@ _sharednsitem_copy_from_ns(struct _sharednsitem *item, PyObject *ns,
 {
     assert(item->name != NULL);
     assert(item->xidata == NULL);
-    PyObject *value = PyDict_GetItemString(ns, item->name);  // borrowed
-    if (value == NULL) {
-        if (PyErr_Occurred()) {
-            return -1;
-        }
-        // When applied, this item will be set to the default (or fail).
-        return 0;
-    }
-    if (_sharednsitem_set_value(item, value, fallback) < 0) {
+    PyObject *value;
+    int lookup = PyDict_GetItemStringRef(ns, item->name, &value);
+    if (lookup < 0) {
         return -1;
     }
-    return 0;
+    if (lookup == 0) {
+        PyErr_Format(
+            PyExc_ValueError,
+            "namespace key '%s' changed or has inconsistent hash",
+            item->name);
+        return -1;
+    }
+    int save = _sharednsitem_set_value(item, value, fallback);
+    Py_DECREF(value);
+    return save;
 }
 
 static int
-_sharednsitem_apply(_PyXI_namespace_item *item, PyObject *ns, PyObject *dflt)
+_sharednsitem_apply(_PyXI_namespace_item *item, PyObject *ns)
 {
+    assert(item->name != NULL);
+    assert(item->xidata != NULL);
     PyObject *name = PyUnicode_FromString(item->name);
     if (name == NULL) {
         return -1;
     }
-    PyObject *value;
-    if (item->xidata != NULL) {
-        value = _PyXIData_NewObject(item->xidata);
-        if (value == NULL) {
-            Py_DECREF(name);
-            return -1;
-        }
-    }
-    else {
-        value = Py_NewRef(dflt);
+    PyObject *value = _PyXIData_NewObject(item->xidata);
+    if (value == NULL) {
+        Py_DECREF(name);
+        return -1;
     }
     int res = PyDict_SetItem(ns, name, value);
     Py_DECREF(name);
@@ -2509,10 +2508,10 @@ _destroy_sharedns(_PyXI_namespace *ns)
 }
 
 static int
-_apply_sharedns(_PyXI_namespace *ns, PyObject *nsobj, PyObject *dflt)
+_apply_sharedns(_PyXI_namespace *ns, PyObject *nsobj)
 {
     for (Py_ssize_t i=0; i < ns->maxitems; i++) {
-        if (_sharednsitem_apply(&ns->items[i], nsobj, dflt) != 0) {
+        if (_sharednsitem_apply(&ns->items[i], nsobj) != 0) {
             return -1;
         }
     }
@@ -2747,7 +2746,7 @@ _PyXI_Enter(_PyXI_session *session,
         if (_ensure_main_ns(session, &override) < 0) {
             goto error;
         }
-        if (_apply_sharedns(sharedns, session->main_ns, NULL) < 0) {
+        if (_apply_sharedns(sharedns, session->main_ns) < 0) {
             override.code = _PyXI_ERR_APPLY_NS_FAILURE;
             goto error;
         }
@@ -3064,7 +3063,7 @@ _finish_preserved(_PyXI_namespace *xidata, PyObject **p_preserved)
         if (ns == NULL) {
             goto finally;
         }
-        if (_apply_sharedns(xidata, ns, NULL) < 0) {
+        if (_apply_sharedns(xidata, ns) < 0) {
             Py_CLEAR(ns);
             goto finally;
         }
