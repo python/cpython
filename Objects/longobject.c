@@ -4007,7 +4007,7 @@ long_add(PyLongObject *a, PyLongObject *b)
     return z;
 }
 
-_PyStackRef
+inline _PyStackRef
 _PyCompactLong_Add(PyLongObject *a, PyLongObject *b)
 {
     assert(_PyLong_BothAreCompact(a, b));
@@ -4052,7 +4052,7 @@ long_sub(PyLongObject *a, PyLongObject *b)
     return z;
 }
 
-_PyStackRef
+inline _PyStackRef
 _PyCompactLong_Subtract(PyLongObject *a, PyLongObject *b)
 {
     assert(_PyLong_BothAreCompact(a, b));
@@ -4507,7 +4507,7 @@ long_mul(PyLongObject *a, PyLongObject *b)
 
 /* This function returns NULL if the result is not compact,
  * or if it fails to allocate, but never raises */
-_PyStackRef
+inline _PyStackRef
 _PyCompactLong_Multiply(PyLongObject *a, PyLongObject *b)
 {
     assert(_PyLong_BothAreCompact(a, b));
