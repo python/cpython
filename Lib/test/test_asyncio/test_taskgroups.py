@@ -11,7 +11,7 @@ from asyncio import taskgroups
 import unittest
 import warnings
 
-from test.test_asyncio.utils import await_without_task
+from test.test_asyncio.utils import await_without_task, disable_logger
 
 # To prevent a warning "test altered the execution environment"
 def tearDownModule():
@@ -582,7 +582,7 @@ class BaseTestTaskGroup:
                 g.create_task(crash_soon())
                 await nested()
 
-        with self.assertRaises(KeyboardInterrupt):
+        with disable_logger(), self.assertRaises(KeyboardInterrupt):
             await runner()
 
     async def test_taskgroup_20a(self):
