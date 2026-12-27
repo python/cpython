@@ -895,6 +895,17 @@ class LongTest(unittest.TestCase):
                             for y0 in 0, 1, low - 1:
                                 check(x * low + x0, y * low + y0)
 
+        # If the leading digits are not enough, the lower digits are used one
+        # at a time.  x = q * y + r, where r is small or negative, needs
+        # many or all of them.
+        for n in 1, 2, 3, 6:
+            for y in (BASE**n + 1, BASE**n + MASK, 7 * BASE**n + 1,
+                      BASE**(n + 1) - 1, BASE**(n + 1) // 7):
+                for q in 1, 2, 9, 1000, MASK - 1, MASK:
+                    for r in (-BASE**(n - 1), -BASE, -1, 0, 1, BASE,
+                              BASE**(n - 1), y - 1):
+                        check(q * y + r, y)
+
         # Otherwise abs(x) is divided by abs(y) and the quotient q is rounded
         # down.  Adding 1 to q can carry, even into a new digit.
         for y in 1, 7, MASK, BASE + 1, BASE**2 - 1, BASE**5 + 1:

@@ -4781,6 +4781,40 @@ large_floor_div(PyLongObject *a, PyLongObject *b)
             }
             return (PyObject *)_PyLong_FromSTwoDigits(z);
         }
+        if (q < PyLong_BASE) {
+            /* r < q: the leading digits are not enough.  Take the lower
+               digits into account one at a time, most significant first.
+               After the digits at index i and above have been used, with
+               C = PyLong_BASE**i,
+
+                   |a| - q * |b| = t * C + a1 - q * b1,  0 <= a1, b1 < C
+
+               which is greater than (t - q) * C and less than (t + 1) * C.
+               So if t >= q the quotient is q, and if t < 0 it is less than
+               q.  Otherwise 0 <= t < q < PyLong_BASE: use the next digit, or
+               stop if there is none, in which case the remainder is t.  A
+               step is inconclusive with probability about 1/PyLong_BASE,
+               unless b divides a almost exactly.
+
+               If t < 0 then it was at least 0 one digit earlier, so
+               |a| - q * |b| > -q * B.  Since |b| >= y * B, the quotient is
+               q - 1 if q <= y, and the remainder is not 0. */
+            const digit *pa = a->long_value.ob_digit;
+            const digit *pb = b->long_value.ob_digit;
+            Py_ssize_t i = size_a - 2;
+            stwodigits t = (stwodigits)r;
+            do {
+                --i;
+                t = t * PyLong_BASE + pa[i] - (stwodigits)q * pb[i];
+            } while (t >= 0 && t < (stwodigits)q && i > 0);
+            if (t >= 0 || q <= y) {
+                stwodigits z = (stwodigits)q - (t < 0);
+                if (!_PyLong_SameSign(a, b)) {
+                    z = -z - (t != 0);  /* round down */
+                }
+                return (PyObject *)_PyLong_FromSTwoDigits(z);
+            }
+        }
     }
 
 #if WITH_PYLONG_MODULE
