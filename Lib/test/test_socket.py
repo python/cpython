@@ -5043,7 +5043,8 @@ class RecvmsgUDPTest(RecvmsgTests, SendrecvmsgUDPTestBase):
                                                    socket.MSG_TRUNC)
         self.assertEqual(msg, MSG2)
         self.assertEqual(ancdata, [])
-        self.checkFlags(flags, eor=True)
+        # macOS copies MSG_TRUNC from the flags argument to msg_flags.
+        self.checkFlags(flags, eor=True, ignore=socket.MSG_TRUNC)
 
     def _testRecvmsgTruncFlag(self):
         self.sendToServer(MSG)
