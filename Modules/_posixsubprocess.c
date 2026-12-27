@@ -148,12 +148,13 @@ _sanity_check_python_fd_sequence(PyObject *fd_sequence)
     long prev_fd = -1;
     for (seq_idx = 0; seq_idx < PyTuple_GET_SIZE(fd_sequence); ++seq_idx) {
         PyObject* py_fd = PyTuple_GET_ITEM(fd_sequence, seq_idx);
+        int overflow;
         long iter_fd;
         if (!PyLong_Check(py_fd)) {
             return 1;
         }
-        iter_fd = PyLong_AsLong(py_fd);
-        if (iter_fd < 0 || iter_fd <= prev_fd || iter_fd > INT_MAX) {
+        iter_fd = PyLong_AsLongAndOverflow(py_fd, &overflow);
+        if (overflow || iter_fd < 0 || iter_fd <= prev_fd || iter_fd > INT_MAX) {
             /* Negative, overflow, unsorted, too big for a fd. */
             return 1;
         }
@@ -1056,6 +1057,7 @@ subprocess_fork_exec_impl(PyObject *module, PyObject *process_args,
         return NULL;
     }
     if (_sanity_check_python_fd_sequence(py_fds_to_keep)) {
+        assert(!PyErr_Occurred());
         PyErr_SetString(PyExc_ValueError, "bad value(s) in fds_to_keep");
         return NULL;
     }

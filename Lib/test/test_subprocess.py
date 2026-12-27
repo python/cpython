@@ -3619,8 +3619,11 @@ class POSIXProcessTestCase(BaseTestCase):
 
             for fds_to_keep in (
                 (-1, 2, 3, 4, 5),  # Negative number.
+                (-1 << 100,),  # Negative overflow.
                 ('str', 4),  # Not an int.
+                (18, 23, 42, 2**31),  # Exceeds INT_MAX on 64-bit.
                 (18, 23, 42, 2**63),  # Out of range.
+                (1 << 100,),  # Large overflow.
                 (5, 4),  # Not sorted.
                 (6, 7, 7, 8),  # Duplicate.
                 (BadInt(1), BadInt(2)),
@@ -3637,9 +3640,18 @@ class POSIXProcessTestCase(BaseTestCase):
                         None, None, None, -1,
                         None)
                 self.assertIn('fds_to_keep', str(c.exception))
+                self.assertIsNone(c.exception.__context__)
         finally:
             if not gc_enabled:
                 gc.disable()
+
+    def test_pass_fds_out_of_range(self):
+        for pass_fds in ((-1,), (-1 << 100,), (1 << 31,), (1 << 100,)):
+            with self.subTest(pass_fds=pass_fds):
+                with self.assertRaises(ValueError) as c:
+                    subprocess.Popen(ZERO_RETURN_CMD, pass_fds=pass_fds)
+                self.assertIn('fds_to_keep', str(c.exception))
+                self.assertIsNone(c.exception.__context__)
 
     def test_communicate_BrokenPipeError_stdin_close(self):
         # By not setting stdout or stderr or a timeout we force the fast path
