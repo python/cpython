@@ -1,0 +1,2 @@
+Fix backward seeks and rewinds in :class:`gzip.GzipFile` when the gzip
+stream starts at a nonzero offset in the underlying file.
