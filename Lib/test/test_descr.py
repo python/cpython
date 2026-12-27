@@ -1947,7 +1947,6 @@ class ClassPropertiesAndMethods(unittest.TestCase):
         self.assertEqual(b.foo, 3)
         self.assertEqual(b.__class__, D)
 
-    @unittest.expectedFailure
     def test_bad_new(self):
         self.assertRaises(TypeError, object.__new__)
         self.assertRaises(TypeError, object.__new__, '')
@@ -1958,6 +1957,13 @@ class ClassPropertiesAndMethods(unittest.TestCase):
         self.assertRaises(TypeError, C)
         class C(list):
             __new__ = object.__new__
+        self.assertRaises(TypeError, C)
+        # gh-78543
+        class C:
+            __new__ = tuple.__new__
+        self.assertRaises(TypeError, C)
+        class C:
+            __new__ = int.__new__
         self.assertRaises(TypeError, C)
 
     def test_object_new(self):
@@ -1994,7 +2000,6 @@ class ClassPropertiesAndMethods(unittest.TestCase):
         object.__init__(A(3))
         self.assertRaises(TypeError, object.__init__, A(3), 5)
 
-    @unittest.expectedFailure
     def test_restored_object_new(self):
         class A(object):
             def __new__(cls, *args, **kwargs):
@@ -2017,6 +2022,23 @@ class ClassPropertiesAndMethods(unittest.TestCase):
             b = B(3)
         self.assertEqual(b.foo, 3)
         self.assertEqual(b.__class__, B)
+
+    def test_object_new_after_bases_assignment(self):
+        # gh-76949: object.__new__ should accept extra arguments
+        # if __new__ is no longer overridden after changing __bases__.
+        class A:
+            def __init__(self, foo):
+                self.foo = foo
+        class B:
+            def __new__(cls, *args, **kwargs):
+                return object.__new__(cls)
+        class C(B):
+            def __init__(self, foo):
+                self.foo = foo
+        C.__bases__ = (A,)
+        self.assertEqual(C(3).foo, 3)
+        C.__bases__ = (B,)
+        self.assertEqual(C(3).foo, 3)
 
     def test_altmro(self):
         # Testing mro() and overriding it...

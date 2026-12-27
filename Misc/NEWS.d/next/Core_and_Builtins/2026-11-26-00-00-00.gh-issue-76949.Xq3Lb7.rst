@@ -1,0 +1,5 @@
+Fix :meth:`object.__new__` rejecting extra arguments
+after assigning :attr:`~type.__bases__` or deleting or restoring ``__new__``.
+Creating instances of a class whose ``__new__`` is set to
+an incompatible built-in ``__new__``
+now raises :exc:`TypeError` instead of silently using a different constructor.

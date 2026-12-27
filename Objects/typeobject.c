@@ -12275,8 +12275,29 @@ update_one_slot(PyTypeObject *type, pytype_slotdef *p, pytype_slotdef **next_p,
                PyType_GenericNew), after performing various
                sanity checks and constructing a new argument
                list.  Cut all that nonsense short -- this speeds
-               up instance creation tremendously. */
-            specific = (void *)type->tp_new;
+               up instance creation tremendously.
+               Use the tp_new of the type that owns the wrapper rather
+               than the current one, which may be stale after
+               __bases__ assignment or deleting __new__.
+               If it would not be safe (the same check as in
+               tp_new_wrapper(), e.g. __new__ = tuple.__new__ in
+               an unrelated class), use the generic slot, so that
+               tp_new_wrapper() raises TypeError. */
+            PyTypeObject *owner = (PyTypeObject *)PyCFunction_GET_SELF(descr);
+            assert(owner != NULL && PyType_Check(owner));
+            PyTypeObject *staticbase = type->tp_base;
+            while (staticbase && staticbase->tp_new == slot_tp_new) {
+                staticbase = staticbase->tp_base;
+            }
+            if (PyType_IsSubtype(type, owner) &&
+                (staticbase == NULL || staticbase->tp_new == owner->tp_new))
+            {
+                specific = (void *)owner->tp_new;
+            }
+            else {
+                use_generic = 1;
+                generic = p->function;
+            }
             /* XXX I'm not 100% sure that there isn't a hole
                in this reasoning that requires additional
                sanity checks.  I'll buy the first person to
