@@ -1191,11 +1191,24 @@ element_setstate_from_Python(elementtreestate *st, ElementObject *self,
 
     if (PyArg_ParseTupleAndKeywords(args, state, "|$OOOOO", kwlist, &tag,
                                     &attrib, &text, &tail, &children))
+    {
+        /* values are borrowed from state, which finalizers can mutate. */
+        Py_XINCREF(tag);
+        Py_XINCREF(attrib);
+        Py_XINCREF(text);
+        Py_XINCREF(tail);
+        Py_XINCREF(children);
         retval = element_setstate_from_attributes(st, self, tag, attrib, text,
                                                   tail, children);
-    else
+        Py_XDECREF(tag);
+        Py_XDECREF(attrib);
+        Py_XDECREF(text);
+        Py_XDECREF(tail);
+        Py_XDECREF(children);
+    }
+    else {
         retval = NULL;
-
+    }
     Py_DECREF(args);
     return retval;
 }
