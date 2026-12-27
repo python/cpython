@@ -1530,7 +1530,12 @@ class PyUnicodeObjectPtr(PyObjectPtr):
 
         # gdb writes its output in the host charset, so a character is escaped
         # unless it is printable and encodable in that charset.
-        encoding = gdb.host_charset()
+        if hasattr(gdb, 'host_charset'):
+            encoding = gdb.host_charset()
+        else:
+            # Before GDB 12 the host charset is unknown. Escape non-ASCII
+            # characters since the embedded Python's encoding may differ.
+            encoding = 'ascii'
 
         # Get a PyUnicodeObject* within the Python gdb process:
         code_points = self.get_code_points()

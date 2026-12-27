@@ -1,0 +1,3 @@
+Fix ``python-gdb.py`` raising :exc:`AttributeError` when pretty-printing strings
+with GDB versions older than 12. On these versions, non-ASCII characters are
+escaped.
