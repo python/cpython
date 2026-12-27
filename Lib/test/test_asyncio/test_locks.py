@@ -701,6 +701,7 @@ class ConditionTests(unittest.IsolatedAsyncioTestCase):
         await asyncio.sleep(0)
         cond.release()
         self.assertTrue(cond.locked())
+        self.assertEndsWith(repr(cond), '[unlocked]>')
 
         with self.assertRaisesRegex(RuntimeError, 'un-acquired'):
             cond.notify()

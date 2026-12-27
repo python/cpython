@@ -251,7 +251,7 @@ class Condition(_ContextManagerMixin, mixins._LoopBoundMixin):
 
     def __repr__(self):
         res = super().__repr__()
-        extra = 'locked' if self.locked() else 'unlocked'
+        extra = 'locked' if self._is_owned() else 'unlocked'
         if self._waiters:
             extra = f'{extra}, waiters:{len(self._waiters)}'
         return f'<{res[1:-1]} [{extra}]>'
