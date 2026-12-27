@@ -326,7 +326,7 @@ zoneinfo_ZoneInfo_impl(PyTypeObject *type, PyObject *key)
     if (weak_cache == NULL) {
         return NULL;
     }
-    instance = PyObject_CallMethod(weak_cache, "get", "O", key, Py_None);
+    instance = PyObject_CallMethod(weak_cache, "get", "OO", key, Py_None);
     if (instance == NULL) {
         Py_DECREF(weak_cache);
         return NULL;

@@ -1730,6 +1730,16 @@ class ZoneInfoCacheTest(TzPathUserMixin, ZoneInfoTestBase):
 
         self.assertIs(la0, la1)
 
+    def test_tuple_key(self):
+        # A tuple key must not be unpacked into the arguments of the
+        # weak cache lookup.
+        la = self.klass("America/Los_Angeles")
+
+        for key in [("America/Los_Angeles", 1), ("Not/A_Zone", 1)]:
+            with self.subTest(key=key):
+                with self.assertRaises(TypeError):
+                    self.klass(key)
+
     def test_weak_cache_descriptor_use_after_free(self):
         class BombDescriptor:
             def __get__(self, obj, owner):
