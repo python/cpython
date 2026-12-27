@@ -7658,11 +7658,12 @@ class SendRecvFdsTests(unittest.TestCase):
         self.addCleanup(os.close, rfd)
         self.addCleanup(os.close, wfd)
 
-        with tempfile.TemporaryDirectory() as tmpdir, \
-                socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sock1, \
+        addr1 = socket_helper.create_unix_domain_name()
+        self.addCleanup(os_helper.unlink, addr1)
+        addr2 = socket_helper.create_unix_domain_name()
+        self.addCleanup(os_helper.unlink, addr2)
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sock1, \
                 socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sock2:
-            addr1 = os.path.join(tmpdir, "sock1")
-            addr2 = os.path.join(tmpdir, "sock2")
             sock1.bind(addr1)
             sock2.bind(addr2)
             socket.send_fds(sock1, [MSG], [rfd], address=addr2)
