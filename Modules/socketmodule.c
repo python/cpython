@@ -3692,7 +3692,7 @@ static PyObject *
 _socket_socket_detach_impl(PySocketSockObject *s)
 /*[clinic end generated code: output=769cc72d7fdddebd input=ee1305f0594b88cc]*/
 {
-    SOCKET_T fd;
+    SOCKET_T fd = INVALID_SOCKET;
     int res = 0;
     Py_BEGIN_CRITICAL_SECTION(s);
     if (get_sock_fd(s) != INVALID_SOCKET && s->sock_ssl_users &&
