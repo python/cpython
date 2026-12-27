@@ -1,0 +1,1 @@
+Set operations on dict views (``|``, ``&``, ``-``, ``^``) now return :data:`NotImplemented` for non-iterable operands, so the reflected method of the other operand is tried.
