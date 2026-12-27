@@ -1570,7 +1570,7 @@ encoder_call(PyObject *op, PyObject *args, PyObject *kwds)
     }
     Py_XDECREF(indent_cache);
 
-    if (writefunc == NULL) {
+    if (writer == NULL) {
         return PyTuple_New(0);
     }
     else {
