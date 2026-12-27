@@ -1,0 +1,3 @@
+Fix the child process of :class:`subprocess.Popen` on Windows failing to write
+to a standard stream that was not redirected while another one was, when the
+parent has no standard streams (for example, under :program:`pythonw.exe`).

@@ -48,9 +48,16 @@ Atoms
 .. index:: atom
 
 Atoms are the most basic elements of expressions.
-The simplest atoms are :ref:`names <identifiers>` or literals.
-Forms enclosed in parentheses, brackets or braces are also categorized
-syntactically as atoms.
+The simplest atoms are :ref:`builtin constants <atom-singletons>`,
+:ref:`names <identifiers>` and :ref:`literals <atom-literals>`.
+More complex atoms are enclosed in paired delimiters:
+
+- ``()`` (parentheses): :ref:`groups <parenthesized>`,
+  :ref:`tuple displays <tuple-display>`,
+  :ref:`yield atoms <yieldexpr>`, and
+  :ref:`generator expressions <genexpr>`;
+- ``[]`` (square brackets): :ref:`list displays <lists>`;
+- ``{}`` (curly braces): :ref:`dictionary <dict>` and :ref:`set <set>` displays.
 
 Formally, the syntax for atoms is:
 
@@ -58,21 +65,25 @@ Formally, the syntax for atoms is:
    :group: python-grammar
 
    atom:
-      | 'True'
-      | 'False'
-      | 'None'
-      | '...'
+      | `builtin_constant`
       | `identifier`
       | `literal`
-      | `enclosure`
-   enclosure:
-      | `parenth_form`
-      | `list_display`
-      | `dict_display`
-      | `set_display`
-      | `generator_expression`
+      | `parenthesized_enclosure`
+      | `bracketed_enclosure`
+      | `braced_enclosure`
+   parenthesized_enclosure:
+      | `group`
+      | `tuple`
       | `yield_atom`
-
+      | `generator_expression`
+   bracketed_enclosure:
+      | `listcomp`
+      | `list`
+   braced_enclosure:
+      | `dictcomp`
+      | `dict`
+      | `setcomp`
+      | `set`
 
 .. _atom-singletons:
 
@@ -98,6 +109,13 @@ Evaluation of these atoms yields the corresponding value.
          False = 123
          ^^^^^
       SyntaxError: cannot assign to False
+
+Formally, the syntax for built-in constants is:
+
+.. grammar-snippet::
+   :group: python-grammar
+
+   builtin_constant: 'True' | 'False' | 'None' | '...'
 
 .. _atom-identifiers:
 
@@ -201,6 +219,7 @@ The formal grammar for literals is:
 
    literal: `strings` | `NUMBER`
 
+.. _literals-identity:
 
 .. index::
    triple: immutable; data; type
@@ -309,96 +328,583 @@ Formally:
    strings: (`STRING` | `fstring`)+ | `tstring`+
 
 
-.. _parenthesized:
-
-Parenthesized forms
--------------------
-
 .. index::
    single: parenthesized form
-   single: () (parentheses); tuple display
+   single: () (parentheses)
 
-A parenthesized form is an optional expression list enclosed in parentheses:
+.. _parenthesized-forms:
+.. _parenthesized:
 
-.. productionlist:: python-grammar
-   parenth_form: "(" [`starred_expression`] ")"
+Parenthesized groups
+--------------------
 
-A parenthesized expression list yields whatever that expression list yields: if
-the list contains at least one comma, it yields a tuple; otherwise, it yields
-the single expression that makes up the expression list.
+A :dfn:`parenthesized group` is an expression enclosed in parentheses.
+The group evaluates to the same value as the expression inside.
 
-.. index:: pair: empty; tuple
+Groups are used to override or clarify
+:ref:`operator precedence <operator-precedence>`,
+in the same way as in math notation.
+For example::
 
-An empty pair of parentheses yields an empty tuple object.  Since tuples are
-immutable, the same rules as for literals apply (i.e., two occurrences of the empty
-tuple may or may not yield the same object).
+   >>> 3 << 2 | 4
+   12
+   >>> 3 << (2 | 4)   # Override precedence of the | (bitwise OR)
+   192
+   >>> (3 << 2) | 4   # Same as without parentheses (but more clear)
+   12
 
-.. index::
-   single: comma
-   single: , (comma)
+Note that not everything in parentheses is a *group*.
+Specifically, a parenthesized group must include exactly one expression,
+and cannot end with a comma.
+See :ref:`tuple displays <tuple-display>` and
+:ref:`generator expressions <genexpr>` for other parenthesized forms.
 
-Note that tuples are not formed by the parentheses, but rather by use of the
-comma.  The exception is the empty tuple, for which parentheses *are*
-required --- allowing unparenthesized "nothing" in expressions would cause
-ambiguities and allow common typos to pass uncaught.
+Formally, the syntax for groups is:
 
+.. grammar-snippet::
+   :group: python-grammar
 
-.. _comprehensions:
+   group: '(' `assignment_expression` ')'
 
-Displays for lists, sets and dictionaries
------------------------------------------
+.. _displays-for-lists-sets-and-dictionaries:
+.. _displays:
+
+Container displays
+------------------
 
 .. index:: single: comprehensions
 
-For constructing a list, a set or a dictionary Python provides special syntax
-called "displays", each of them in two flavors:
+For constructing builtin containers (lists, sets, tuples or dictionaries),
+Python provides special syntax called :dfn:`displays`.
+There are subtle differences between the four kinds of displays,
+detailed in the following sections.
+All displays, however, consist of comma-separated items enclosed in paired
+delimiters.
 
-* either the container contents are listed explicitly, or
+For example, a *list display* is a series of expressions enclosed in
+square brackets::
 
-* they are computed via a set of looping and filtering instructions, called a
-  :dfn:`comprehension`.
+   >>> ["one", "two", "three"]
+   ['one', 'two', 'three']
+   >>> [1 + 2, 2 + 3]
+   [3, 5]
+
+In list, tuple and dictionary (but not set) displays, the series may be empty::
+
+   >>> []  # empty list
+   []
+   >>> ()  # empty tuple
+   ()
+   >>> {}  # empty dictionary
+   {}
+
+.. index:: pair: trailing; comma
+
+If the series is not empty, the items may be followed by an additional comma,
+which has no effect::
+
+   >>> ["one", "two", "three",]  # note comma after "three"
+   ['one', 'two', 'three']
+
+.. note::
+
+   The trailing comma is often used for displays that span multiple lines
+   (using :ref:`implicit line joining <implicit-joining>`),
+   so when a future programmer adds a new entry at the end, they do not
+   need to modify an existing line::
+
+      >>> [
+      ...     'one',
+      ...     'two',
+      ...     'three',
+      ... ]
+      ['one', 'two', 'three']
+
+At runtime, when a display is evaluated, the listed items are evaluated from
+left to right and placed into a new container of the appropriate type.
 
 .. index::
+   pair: iterable; unpacking
+   single: * (asterisk); in expression lists
+
+For tuple, list and set (but not dict) displays, any item in the display may
+be prefixed with an asterisk (``*``).
+This denotes :ref:`iterable unpacking  <iterable-unpacking>`.
+At runtime, the asterisk-prefixed expression must evaluate to an iterable,
+whose contents are inserted into the container at the location of
+the unpacking. For example::
+
+   >>> numbers = (1, 2)
+   >>> [*numbers, 'word', *numbers]
+   [1, 2, 'word', 1, 2]
+
+Dictionary displays use a similar mechanism called
+*dictionary unpacking*, denoted with a double
+asterisk (``**``).
+See :ref:`dict` for details.
+
+A more advanced form of displays are :dfn:`comprehensions`, where items are
+computed via a set of looping and filtering instructions.
+See the :ref:`comprehensions` section for details.
+
+.. versionadded:: 3.5
+   Iterable and dictionary unpacking in displays, originally proposed
+   by :pep:`448`.
+
+
+.. _lists:
+
+List displays
+^^^^^^^^^^^^^
+
+.. index::
+   pair: list; display
+   pair: list; comprehensions
+   pair: empty; list
+   pair: object; list
+   single: [] (square brackets); list expression
+   single: , (comma); expression list
+
+A :dfn:`list display` is a possibly empty series of expressions enclosed in
+square brackets. For example::
+
+   >>> ["one", "two", "three"]
+   ['one', 'two', 'three']
+   >>> ["one"]  # One-element list
+   ['one']
+   >>> []       # empty list
+   []
+
+See :ref:`displays` for general information on displays.
+
+The formal grammar for list displays is:
+
+.. grammar-snippet::
+   :group: python-grammar
+
+   list: '[' [`flexible_expression_list`] ']'
+
+
+.. _set:
+
+Set displays
+^^^^^^^^^^^^
+
+.. index::
+   pair: set; display
+   pair: set; comprehensions
+   pair: object; set
+   single: {} (curly brackets); set expression
+   single: , (comma); expression list
+
+A :dfn:`set display` is a *non-empty* series of expressions enclosed in
+curly braces. For example::
+
+   >>> {"one", "two", "three"}
+   {'one', 'three', 'two'}
+   >>> {"one"}  # One-element set
+   {'one'}
+
+See :ref:`displays` for general information on displays.
+
+There is no special syntax for the empty set.
+The ``{}`` literal is a :ref:`dictionary display <dict>` that constructs an
+empty dictionary.
+Call :class:`set() <set>` with no arguments to get an empty set.
+
+The formal grammar for set displays is:
+
+.. grammar-snippet::
+   :group: python-grammar
+
+   set: '{' `flexible_expression_list` '}'
+
+
+.. index::
+   single: tuple display
+   single: comma
+   single: , (comma)
+
+.. _tuple-display:
+
+.. index:: pair: empty; tuple
+
+Tuple displays
+^^^^^^^^^^^^^^
+
+A :dfn:`tuple display` is a series of expressions enclosed in
+parentheses. For example::
+
+   >>> (1, 2)
+   (1, 2)
+   >>> ()  # an empty tuple
+   ()
+
+See :ref:`displays` for general information on displays.
+
+To avoid ambiguity, if a tuple display has exactly one element,
+it requires a trailing comma.
+Without it, you get a :ref:`parenthesized group <parenthesized>`::
+
+   >>> ('single',)  # single-element tuple
+   ('single',)
+   >>> ('single')   # no comma: single string
+   'single'
+
+To put it in other words, a tuple display is a parenthesized list of either:
+
+- two or more comma-separated expressions, or
+- zero or more expressions, each followed by a comma.
+
+Since tuples are immutable, :ref:`object identity rules for literals <literals-identity>`
+also apply to tuples: at runtime, two occurrences of tuples with the same
+values may or may not yield the same object.
+
+.. note::
+
+   Python's syntax also includes :ref:`expression lists <exprlists>`,
+   where a comma-separated list of expressions is *not* enclosed in parentheses
+   but evaluates to tuple.
+
+   In other words, when it comes to tuple syntax, the comma is more important
+   that the use of parentheses.
+   Only the empty tuple is spelled without a comma.
+
+
+The formal grammar for tuple displays is:
+
+.. grammar-snippet::
+   :group: python-grammar
+
+   tuple:
+      | '(' `flexible_expression` (',' `flexible_expression`)+ [','] ')'
+      | '(' `flexible_expression` ',' ')'
+      | '(' ')'
+
+.. _dict:
+
+Dictionary displays
+^^^^^^^^^^^^^^^^^^^
+
+.. index::
+   pair: dictionary; display
+   pair: dictionary; comprehensions
+   key, value, key/value pair
+   pair: object; dictionary
+   single: {} (curly brackets); dictionary expression
+   single: : (colon); in dictionary expressions
+   single: , (comma); in dictionary displays
+
+A :dfn:`dictionary display` is a possibly empty series of :dfn:`dict items`
+enclosed in curly braces.
+Each dict item is a colon-separated pair of expressions: the :dfn:`key`
+and its associated :dfn:`value`.
+For example::
+
+   >>> {1: 'one', 2: 'two'}
+   {1: 'one', 2: 'two'}
+
+At runtime, when a dictionary comprehension is evaluated, the expressions
+are evaluated from left to right.
+Each key object is used as a key into the dictionary to store the
+corresponding value.
+This means that you can specify the same key multiple times in the
+comprehension, and the final dictionary's value for a given key will be the
+last one given.
+For example::
+
+   >>> {
+   ...     1: 'this will be overridden',
+   ...     2: 'two',
+   ...     1: 'also overridden',
+   ...     1: 'one',
+   ... }
+   {1: 'one', 2: 'two'}
+
+.. index::
+   unpacking; dictionary
+   single: **; in dictionary displays
+
+.. _dict-unpacking:
+
+Instead of a key-value pair, a dict item may be an expression prefixed by
+a double asterisk ``**``. This denotes :dfn:`dictionary unpacking`.
+At runtime, the expression must evaluate to a :term:`mapping`;
+each item of the mapping is added to the new dictionary.
+As with key-value pairs, later values replace values already set by
+earlier items and unpackings.
+This may be used to override a set of defaults::
+
+   >>> defaults = {'color': 'blue', 'count': 8}
+   >>> overrides = {'color': 'yellow'}
+   >>> {**defaults, **overrides}
+   {'color': 'yellow', 'count': 8}
+
+.. versionadded:: 3.5
+   Unpacking into dictionary displays, originally proposed by :pep:`448`.
+
+The formal grammar for dict displays is:
+
+.. grammar-snippet::
+   :group: python-grammar
+
+   dict:                   '{' [`double_starred_kvpairs`] '}'
+   double_starred_kvpairs: ','.`double_starred_kvpair`+ [',']
+   double_starred_kvpair:  '**' `or_expr` | `kvpair`
+   kvpair:                 `expression` ':' `expression`
+
+
+.. index::
+   single: comprehensions
    single: for; in comprehensions
-   single: if; in comprehensions
-   single: async for; in comprehensions
 
-Common syntax elements for comprehensions are:
+.. _comprehensions:
 
-.. productionlist:: python-grammar
-   comprehension: `flexible_expression` `comp_for`
-   comp_for: ["async"] "for" `target_list` "in" `or_test` [`comp_iter`]
-   comp_iter: `comp_for` | `comp_if`
-   comp_if: "if" `or_test` [`comp_iter`]
+Comprehensions
+--------------
 
-The comprehension consists of a single expression followed by at least one
-:keyword:`!for` clause and zero or more :keyword:`!for` or :keyword:`!if`
-clauses.  In this case, the elements of the new container are those that would
-be produced by considering each of the :keyword:`!for` or :keyword:`!if`
-clauses a block, nesting from left to right, and evaluating the expression to
-produce an element each time the innermost block is reached.  If the expression
-is starred, the result will instead be unpacked to produce zero or more
-elements.
+List, set and dictionary :dfn:`comprehensions` are a form of
+:ref:`container displays <displays>` where items are computed via a set of
+looping and filtering instructions rather than listed explicitly.
 
-However, aside from the iterable expression in the leftmost :keyword:`!for` clause,
-the comprehension is executed in a separate implicitly nested scope. This ensures
-that names assigned to in the target list don't "leak" into the enclosing scope.
+In its simplest form, a comprehension consists of a single expression
+followed by a :keyword:`!for` clause.
+The :keyword:`!for` clause has the same syntax as the header of a
+:ref:`for statement <for>`, without a trailing colon.
+
+For example, a list of the first ten squares is::
+
+   >>> [x**2 for x in range(10)]
+   [0, 1, 4, 9, 16, 25, 36, 49, 64, 81]
+
+At run time, a list comprehension creates a new list.
+The expression after :keyword:`!in` must evaluate to an :term:`iterable`.
+For each element of this iterable, the element is bound to the :keyword:`!for`
+clause's target as in a :keyword:`!for` statement, then the expression
+before :keyword:`!for` is evaluated with the target in scope and the result
+is added to the new list.
+Thus, the example above is roughly equivalent to defining and calling
+the following function::
+
+   def make_list_of_squares(iterable):
+       result = []
+       for x in iterable:
+           result.append(x**2)
+       return result
+
+   make_list_of_squares(range(10))
+
+Set comprehensions work similarly.
+For example, here is a set of lowercase letters::
+
+   >>> {x.lower() for x in ['a', 'A', 'b', 'C']}
+   {'c', 'a', 'b'}
+
+At run time, this corresponds roughly to calling this function::
+
+   def make_lowercase_set(iterable):
+       result = set()
+       for x in iterable:
+           result.add(x.lower())
+       return result
+
+   make_lowercase_set(['a', 'A', 'b', 'C'])
+
+Dictionary comprehensions start with a colon-separated key-value pair instead
+of an expression. For example::
+
+   >>> {func.__name__: func for func in [print, hex, any]}
+   {'print': <built-in function print>,
+    'hex': <built-in function hex>,
+    'any': <built-in function any>}
+
+At run time, this corresponds roughly to::
+
+   def make_dict_mapping_names_to_functions(iterable):
+       result = {}
+       for func in iterable:
+           result[func.__name__] = func
+       return result
+
+   make_dict_mapping_names_to_functions([print, hex, any])
+
+As in other kinds of dictionary displays, the same key may be specified
+multiple times.
+Earlier values are overwritten by ones that are evaluated later.
+
+There are no *tuple comprehensions*.
+A similar syntax is instead used for :ref:`generator expressions <genexpr>`,
+from which you can construct a tuple like this::
+
+   >>> tuple(x**2 for x in range(10))
+   (0, 1, 4, 9, 16, 25, 36, 49, 64, 81)
+
+.. versionchanged:: 3.8
+   Prior to Python 3.8, in dict comprehensions, the evaluation order of key
+   and value was not well-defined.  In CPython, the value was evaluated before
+   the key.  Starting with 3.8, the key is evaluated before the value, as
+   proposed by :pep:`572`.
+
+
+.. index:: single: if; in comprehensions
+
+Filtering in comprehensions
+^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+The :keyword:`!for` clause may be followed by an :keyword:`!if` clause
+with an expression.
+
+For example, a list of names from the :mod:`math` module
+that start with ``f`` is::
+
+   >>> [name for name in vars(math) if name.startswith('f')]
+   ['fabs', 'factorial', 'floor', 'fma', 'fmod', 'frexp', 'fsum']
+
+At run time, the expression after :keyword:`!if` is evaluated before
+each element is added to the resulting container, and if it is false,
+the element is skipped.
+Thus, the above example roughly corresponds to defining and calling the
+following function::
+
+   def get_math_f_names(iterable):
+       result = []
+       for name in iterable:
+           if name.startswith('f'):
+              result.append(name)
+       return result
+
+   get_math_f_names(vars(math))
+
+Filtering is a special case of more complex comprehensions.
+See the next section for a more formal description.
+
+
+.. _complex-comprehensions:
+
+Complex comprehensions
+^^^^^^^^^^^^^^^^^^^^^^
+
+Generally, a comprehension's initial :keyword:`!for` clause may be followed by
+zero or more additional :keyword:`!for` or :keyword:`!if` clauses.
+For example, here is a list of names exposed by two Python modules,
+filtered to only include names that start with ``a``::
+
+   >>> import array
+   >>> import math
+   >>> [
+   ...     name
+   ...     for module in [array, math]
+   ...     for name in vars(module)
+   ...     if name.startswith('a')
+   ... ]
+   ['array', 'acos', 'acosh', 'asin', 'asinh', 'atan', 'atan2', 'atanh']
+
+At run time, this roughly corresponds to defining and calling::
+
+   def get_a_names(iterable):
+       result = []
+       for module in iterable:
+           for name in vars(module):
+               if name.startswith('a'):
+                   result.append(name)
+       return result
+
+   get_a_names([array, math])
+
+The elements of the new container are those that would be produced by
+considering each of the :keyword:`!for` or :keyword:`!if` clauses a block,
+nesting from left to right, and evaluating the expression to produce an
+element (or dictionary entry) each time the innermost block is reached.
+
+Aside from the iterable expression in the leftmost :keyword:`!for` clause,
+the comprehension is executed in a separate implicitly nested scope.
+This ensures that names assigned to in the target list don't "leak" into
+the enclosing scope.
+For example::
+
+   >>> x = 'old value'
+   >>> [x**2 for x in range(10)]  # this `x` is local to the comprehension
+   >>> x
+   'old value'
 
 The iterable expression in the leftmost :keyword:`!for` clause is evaluated
 directly in the enclosing scope and then passed as an argument to the implicitly
-nested scope. Subsequent :keyword:`!for` clauses and any filter condition in the
+nested scope.
+
+Subsequent :keyword:`!for` clauses and any filter condition in the
 leftmost :keyword:`!for` clause cannot be evaluated in the enclosing scope as
-they may depend on the values obtained from the leftmost iterable. For example:
-``[x*y for x in range(10) for y in range(x, x+10)]``.
+they may depend on the values obtained from the leftmost iterable.
 
 To ensure the comprehension always results in a container of the appropriate
 type, ``yield`` and ``yield from`` expressions are prohibited in the implicitly
 nested scope.
 
+:ref:`Assignment expressions <assignment-expressions>` are not allowed
+inside comprehension iterable expressions (that is, the expressions after
+the :keyword:`!in` keyword), nor anywhere within comprehensions that
+appear directly in a class definition.
+
+.. versionchanged:: 3.8
+   ``yield`` and ``yield from`` prohibited in the implicitly nested scope.
+
+
+.. _unpacking-comprehensions:
+
+Unpacking in comprehensions
+^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+If the expression of a list or set comprehension is starred, the result will
+be :ref:`unpacked <iterable-unpacking>` to produce
+zero or more elements.
+
+This is often used for "flattening" lists, for example::
+
+   >>> students = ['Petr', 'Blaise', 'Jarka']
+   >>> teachers = ['Salim', 'Bartosz']
+   >>> lists_of_people = [students, teachers]
+   >>> [*people for people in lists_of_people]
+   ['Petr', 'Blaise', 'Jarka', 'Salim', 'Bartosz']
+
+At run time, this comprehension roughly corresponds to::
+
+   def flatten_names(lists_of_people):
+       result = []
+       for people in lists_of_people:
+           result.extend(people)
+       return result
+
+In dict comprehensions, a double-starred expression will be evaluated and
+then unpacked using :ref:`dictionary unpacking <dict-unpacking>`,
+inserting zero or more key/value pairs into the new dictionary.
+As in other kinds of dictionary displays, if the same key is specified
+multiple times, the associated value in the resulting dictionary
+will be the last one specified.
+
+For example::
+
+   >>> system_defaults = {'color': 'blue', 'count': 8}
+   >>> user_defaults = {'color': 'yellow'}
+   >>> overrides = {'count': 5}
+
+   >>> configuration_sets = [system_defaults, user_defaults, overrides]
+
+   >>> {**d for d in configuration_sets}
+   {'color': 'yellow', 'count': 5}
+
+.. versionadded:: 3.15
+
+   Unpacking in comprehensions using the ``*`` and ``**`` operators
+   was introduced in :pep:`798`.
+
+
 .. index::
+   single: async for; in comprehensions
    single: await; in comprehensions
 
-Since Python 3.6, in an :keyword:`async def` function, an :keyword:`!async for`
+Asynchronous comprehensions
+^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+In an :keyword:`async def` function, an :keyword:`!async for`
 clause may be used to iterate over a :term:`asynchronous iterator`.
 A comprehension in an :keyword:`!async def` function may consist of either a
 :keyword:`!for` or :keyword:`!async for` clause following the leading
@@ -410,153 +916,37 @@ If a comprehension contains :keyword:`!async for` clauses, or if it contains
 the iterable expression in the leftmost :keyword:`!for` clause, it is called an
 :dfn:`asynchronous comprehension`. An asynchronous comprehension may suspend the
 execution of the coroutine function in which it appears.
-See also :pep:`530`.
 
 .. versionadded:: 3.6
-   Asynchronous comprehensions were introduced.
 
-.. versionchanged:: 3.8
-   ``yield`` and ``yield from`` prohibited in the implicitly nested scope.
+   Asynchronous comprehensions were introduced in :pep:`530`.
 
 .. versionchanged:: 3.11
    Asynchronous comprehensions are now allowed inside comprehensions in
    asynchronous functions. Outer comprehensions implicitly become
    asynchronous.
 
-.. versionchanged:: 3.15
-   Unpacking with the ``*`` operator is now allowed in the expression.
+.. _comprehension-grammar:
 
+Formal grammar for comprehensions
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-.. _lists:
+The formal grammar for comprehensions is:
 
-List displays
--------------
+.. grammar-snippet::
+   :group: python-grammar
 
-.. index::
-   pair: list; display
-   pair: list; comprehensions
-   pair: empty; list
-   pair: object; list
-   single: [] (square brackets); list expression
-   single: , (comma); expression list
+   listcomp:      '[' `comprehension` ']'
+   setcomp:       '{' `comprehension` '}'
+   comprehension: `flexible_expression` `for_if_clause`+
 
-A list display is a possibly empty series of expressions enclosed in square
-brackets:
+   dictcomp:
+       | '{' `kvpair` `for_if_clause`+ '}'
+       | '{' '**' `expression` `for_if_clause`+ '}'
 
-.. productionlist:: python-grammar
-   list_display: "[" [`flexible_expression_list` | `comprehension`] "]"
+   for_if_clause:
+       | ['async'] 'for' `target_list` 'in' `or_test` ('if' `or_test`)*
 
-A list display yields a new list object, the contents being specified by either
-a list of expressions or a comprehension.  When a comma-separated list of
-expressions is supplied, its elements are evaluated from left to right and
-placed into the list object in that order.  When a comprehension is supplied,
-the list is constructed from the elements resulting from the comprehension.
-
-
-.. _set:
-
-Set displays
-------------
-
-.. index::
-   pair: set; display
-   pair: set; comprehensions
-   pair: object; set
-   single: {} (curly brackets); set expression
-   single: , (comma); expression list
-
-A set display is denoted by curly braces and distinguishable from dictionary
-displays by the lack of colons separating keys and values:
-
-.. productionlist:: python-grammar
-   set_display: "{" (`flexible_expression_list` | `comprehension`) "}"
-
-A set display yields a new mutable set object, the contents being specified by
-either a sequence of expressions or a comprehension.  When a comma-separated
-list of expressions is supplied, its elements are evaluated from left to right
-and added to the set object.  When a comprehension is supplied, the set is
-constructed from the elements resulting from the comprehension.
-
-An empty set cannot be constructed with ``{}``; this literal constructs an empty
-dictionary.
-
-
-.. _dict:
-
-Dictionary displays
--------------------
-
-.. index::
-   pair: dictionary; display
-   pair: dictionary; comprehensions
-   key, value, key/value pair
-   pair: object; dictionary
-   single: {} (curly brackets); dictionary expression
-   single: : (colon); in dictionary expressions
-   single: , (comma); in dictionary displays
-
-A dictionary display is a possibly empty series of dict items (key/value pairs)
-enclosed in curly braces:
-
-.. productionlist:: python-grammar
-   dict_display: "{" [`dict_item_list` | `dict_comprehension`] "}"
-   dict_item_list: `dict_item` ("," `dict_item`)* [","]
-   dict_comprehension: `dict_item` `comp_for`
-   dict_item: `expression` ":" `expression` | "**" `or_expr`
-
-A dictionary display yields a new dictionary object.
-
-If a comma-separated sequence of dict items is given, they are evaluated
-from left to right to define the entries of the dictionary: each key object is
-used as a key into the dictionary to store the corresponding value.  This means
-that you can specify the same key multiple times in the dict item list, and the
-final dictionary's value for that key will be the last one given.
-
-.. index::
-   unpacking; dictionary
-   single: **; in dictionary displays
-
-A double asterisk ``**`` denotes :dfn:`dictionary unpacking`.
-Its operand must be a :term:`mapping`.  Each mapping item is added
-to the new dictionary.  Later values replace values already set by
-earlier dict items and earlier dictionary unpackings.
-
-.. versionadded:: 3.5
-   Unpacking into dictionary displays, originally proposed by :pep:`448`.
-
-A dict comprehension may take one of two forms:
-
-- The first form  uses two expressions separated with a colon followed by the
-  usual "for" and "if" clauses.  When the comprehension is run, the resulting
-  key and value elements are inserted in the new dictionary in the order they
-  are produced.
-
-- The second form uses a single expression prefixed by the ``**`` dictionary
-  unpacking operator followed by the usual "for" and "if" clauses.  When the
-  comprehension is evaluated, the expression is evaluated and then unpacked,
-  inserting zero or more key/value pairs into the new dictionary.
-
-Both forms of dictionary comprehension retain the property that if the same key
-is specified multiple times, the associated value in the resulting dictionary
-will be the last one specified.
-
-.. index:: pair: immutable; object
-           hashable
-
-Restrictions on the types of the key values are listed earlier in section
-:ref:`types`.  (To summarize, the key type should be :term:`hashable`, which excludes
-all mutable objects.)  Clashes between duplicate keys are not detected; the last
-value (textually rightmost in the display) stored for a given key value
-prevails.
-
-.. versionchanged:: 3.8
-   Prior to Python 3.8, in dict comprehensions, the evaluation order of key
-   and value was not well-defined.  In CPython, the value was evaluated before
-   the key.  Starting with 3.8, the key is evaluated before the value, as
-   proposed by :pep:`572`.
-
-.. versionchanged:: 3.15
-   Unpacking with the ``**`` operator is now allowed in dictionary comprehensions.
 
 .. _genexpr:
 
@@ -568,39 +958,101 @@ Generator expressions
    pair: object; generator
    single: () (parentheses); generator expression
 
-A generator expression is a compact generator notation in parentheses:
+The syntax for :dfn:`generator expressions` is the same as for
+list :ref:`comprehensions <comprehensions>`, except that they are enclosed in
+parentheses instead of brackets.
+For example::
 
-.. productionlist:: python-grammar
-   generator_expression: "(" `flexible_expression` `comp_for` ")"
+   >>> iterator = (x ** 2 for x in range(10))
+   >>> iterator
+   <generator object <genexpr> at ...>
 
-A generator expression yields a new generator object.  Its syntax is the same as
-for comprehensions, except that it is enclosed in parentheses instead of
-brackets or curly braces.
+At runtime, a generator expression evaluates to a :term:`generator iterator`
+which yields the same values as the corresponding list comprehension::
 
-Variables used in the generator expression are evaluated lazily when the
-:meth:`~generator.__next__` method is called for the generator object (in the same
-fashion as normal generators).  However, the iterable expression in the
-leftmost :keyword:`!for` clause is immediately evaluated, and the
-:term:`iterator` is immediately created for that iterable, so that an error
-produced while creating the iterator will be emitted at the point where the generator expression
-is defined, rather than at the point where the first value is retrieved.
-Subsequent :keyword:`!for` clauses and any filter condition in the leftmost
-:keyword:`!for` clause cannot be evaluated in the enclosing scope as they may
-depend on the values obtained from the leftmost iterable. For example:
-``(x*y for x in range(10) for y in range(x, x+10))``.
+   >>> list(iterator)
+   [0, 1, 4, 9, 16, 25, 36, 49, 64, 81]
 
-The parentheses can be omitted on calls with only one argument.  See section
-:ref:`calls` for details.
+Thus, the example above is roughly equivalent to defining and calling
+the following :term:`generator function`::
+
+   def make_generator_of_squares(iterator):
+       for x in iterator:
+           yield x ** 2
+
+   make_generator_of_squares(iter(range(10)))
+
+The enclosing parentheses can be omitted in calls when the generator
+expression is the only positional argument and there are no keyword
+arguments.
+See the :ref:`Calls section <calls>` for details.
+For example::
+
+   # The parentheses after `sum` are part of the call syntax:
+   >>> sum(x ** 2 for x in range(10))
+   285
+
+   # The generator needs its own parentheses if it's not the only argument:
+   >>> sum((x ** 2 for x in range(10)), start=1000)
+   1285
+
+The iterable expression in the leftmost :keyword:`!for` clause is
+evaluated immediately, so that an error raised by this expression will be
+emitted at the point where the generator expression is defined,
+rather than at the point where the first value is retrieved::
+
+   >>> (x ** 2 for x in nonexistent_iterable)
+   Traceback (most recent call last):
+     ...
+   NameError: name 'nonexistent_iterable' is not defined
+
+After the expression is evaluated, an iterator is created
+from the result, as if :py:func:`iter` was called on it.
+Any error raised when creating the iterator is also emitted immediately::
+
+   >>> (x ** 2 for x in None)
+   Traceback (most recent call last):
+     ...
+   TypeError: 'NoneType' object is not iterable
+
+All other expressions are evaluated lazily, in the same fashion as normal
+generators (that is, when the iterator is asked to yield a value)::
+
+   >>> iterator = (nonexistent_value for x in range(10))
+   >>> iterator
+   <generator object <genexpr> at ...>
+   >>> list(iterator)
+   Traceback (most recent call last):
+     ...
+   NameError: name 'nonexistent_value' is not defined
+
+::
+
+   >>> iterator = (x * y for x in range(10) for y in nonexistent_iterable)
+   >>> iterator
+   <generator object <genexpr> at ...>
+   >>> list(iterator)
+   Traceback (most recent call last):
+     ...
+   NameError: name 'nonexistent_iterable' is not defined
 
 To avoid interfering with the expected operation of the generator expression
-itself, ``yield`` and ``yield from`` expressions are prohibited in the
-implicitly defined generator.
+itself, ``yield`` and ``yield from`` expressions are prohibited inside
+the implicitly nested scope.
 
 If a generator expression contains either :keyword:`!async for`
 clauses or :keyword:`await` expressions it is called an
-:dfn:`asynchronous generator expression`.  An asynchronous generator
-expression returns a new asynchronous generator object,
-which is an asynchronous iterator (see :ref:`async-iterators`).
+:dfn:`asynchronous generator expression`.
+An asynchronous generator expression returns a new
+:term:`asynchronous generator iterator`, which is an
+:ref:`asynchronous iterator <async-iterators>`.
+
+The formal grammar for generator expressions is:
+
+.. grammar-snippet::
+   :group: python-grammar
+
+   generator_expression: "(" `comprehension` ")"
 
 .. versionadded:: 3.6
    Asynchronous generator expressions were introduced.
@@ -614,213 +1066,317 @@ which is an asynchronous iterator (see :ref:`async-iterators`).
    ``yield`` and ``yield from`` prohibited in the implicitly nested scope.
 
 
-.. _yieldexpr:
-
-Yield expressions
------------------
-
 .. index::
    pair: keyword; yield
    pair: keyword; from
    pair: yield; expression
    pair: generator; function
 
-.. productionlist:: python-grammar
-   yield_atom: "(" `yield_expression` ")"
-   yield_from: "yield" "from" `expression`
-   yield_expression: "yield" `yield_list` | `yield_from`
+.. _yield:
+.. _yieldexpr:
 
-The yield expression is used when defining a :term:`generator` function
-or an :term:`asynchronous generator` function and
-thus can only be used in the body of a function definition.  Using a yield
-expression in a function's body causes that function to be a generator function,
-and using it in an :keyword:`async def` function's body causes that
-coroutine function to be an asynchronous generator function. For example::
+.. index::
+   single: generator; function
+   single: generator; iterator
+   single: function; generator
+   pair: exception; StopIteration
 
-    def gen():  # defines a generator function
-        yield 123
+:keyword:`!yield` expressions
+-----------------------------
 
-    async def agen(): # defines an asynchronous generator function
-        yield 123
+.. This is a high-level conceptual overview.
+   The linked ":ref:`generator-types`" section (in the Builtins chapter)
+   has the details on runtime behaviour;
+   further sections *here* give details on the syntax.
+
+The :keyword:`!yield` keyword introduces a :dfn:`yield expression`.
+:keyword:`!yield` expressions may only occur inside function definitions;
+see :ref:`yield-expression-placement` for details.
+
+A function that contains one or more yield expressions
+is a :term:`generator function`.
+At runtime, calling such a function does not run its code immediately, but instead
+returns a :term:`generator iterator` which controls execution of the underlying
+function.
+
+The :keyword:`!yield` keyword is usually followed by
+an :ref:`expression <expressions>`.
+At runtime, each time the generator iterator is asked to produce the next
+value, execution proceeds to the next :keyword:`!yield` keyword, its expression
+is evaluated, and the result is used as the iterator's next value.
+
+For example::
+
+   >>> def count_to_three():
+   ...     """A generator that produces the numbers 0 to 3"""
+   ...     yield 0
+   ...     yield 1
+   ...     yield 2
+   ...     yield 1 + 2
+
+   >>> for number in count_to_three():
+   ...     print("got:", number)
+   got: 0
+   got: 1
+   got: 2
+   got: 3
+
+See :ref:`generator-types` for details on runtime behavior and
+ways to control the execution of the underlying function.
+
+If the underlying function is defined using ``async def``, it becomes an
+:term:`asynchronous generator function` instead.
+For example::
+
+   async def agen():
+      """An asynchronous generator that produces a single value"""
+      yield 123
+
+Asynchronous generator functions are described separately
+:ref:`below <asynchronous-generator-functions>`.
+
+
+:keyword:`yield` without a value
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+If the expression after a :keyword:`yield` keyword is omitted, the generator
+iterator produces ``None``::
+
+   >>> def generator():
+   ...     yield 123
+   ...     yield
+
+   >>> for value in generator():
+   ...     print("got:", value)
+   got: 123
+   got: None
+
+
+Using :keyword:`!yield` as an expression
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Usually, :keyword:`!yield` expressions are used alone on a line,
+as in the examples above.
+However, like other expressions, they can also be used in other contexts,
+such as assignments and as parts of more complex expressions.
+
+.. seealso::
+
+   This feature was originally added in :pep:`342` as a way to implement
+   coroutines.
+   While it still works, :term:`coroutine functions <coroutine function>`
+   (using :keyword:`async` and :keyword:`await`) offer a better way to
+   do this.
+
+Like other expressions, :keyword:`!yield` expressions
+can be used in assignments::
+
+   >>> def generator_function():
+   ...     value = yield 123
+   ...     print("value of yield is:", value)
+
+At runtime, when using the basic iteration protocol (:keyword:`for` or
+:func:`next`), the value of a :keyword:`!yield` expression is ``None``::
+
+   >>> for value in generator_function():
+   ...     pass
+   value of yield is: None
+
+A different value can be given by using the generator iterator's
+:meth:`~generator.send` method instead of :keyword:`!for` or :func:`!next`::
+
+   >>> generator_iterator = generator_function()
+   >>> next(generator_iterator)
+   123
+   >>> # The generator is now suspended at the "yield 123" expression.
+   >>> # Provide a value for it:
+   >>> generator_iterator.send("different")
+   value of yield is: different
+
+   Traceback (most recent call last):
+   StopIteration
+
+.. _yield-expression-parentheses:
+
+A :keyword:`!yield` expression can also appear as part of a larger expression.
+In this case, it must be enclosed in parentheses.
+For example::
+
+   >>> def adding_generator():
+   ...    sum_of_yields = (yield "first number") + (yield "second number")
+   ...    print("The sum is:", sum_of_yields)
+
+   >>> iterator = adding_generator()
+   >>> next(iterator)
+   'first number'
+   >>> iterator.send(1)
+   'second number'
+   >>> iterator.send(2)
+   The sum is: 3
+
+   Traceback (most recent call last):
+   StopIteration
+
+Parentheses around :keyword:`yield` expressions are also required in other
+contexts, such as :keyword:`if` statement conditions.
+They can be only omitted when the :keyword:`yield`
+expression is:
+
+- an :ref:`expression statement <exprstmts>`'s only expression,
+- the only expression on the right-hand side of an
+  :ref:`assignment statement <assignment>`, or
+- the replacement field expression of a :ref:`f-string <f-strings>`.
+
+
+.. index::
+   single: from; yield from expression
+
+:keyword:`!yield from` expressions
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+An expression of the form :samp:`yield from {subiterable}` is
+a :keyword:`!yield from` expression.
+
+Like a :keyword:`yield` expression, a :keyword:`!yield from` expression
+is only allowed in functions and turns the enclosing function into a generator.
+It must be parenthesized in some contexts; :ref:`the rules <yield-expression-parentheses>`
+for parentheses are the same as for :keyword:`!yield` expressions.
+
+At runtime, *subiterable* -- the expression after the :keyword:`!yield from`
+keywords -- must evaluate to an iterable.
+
+For simple iterables, :samp:`yield from {subiterable}` is essentially
+a shortened form of :samp:`for item in {subiterable}: yield item`.
+Values produced by *subiterable* are passed directly
+to the consumer of the current generator. For example::
+
+   >>> hand_movements = ['put hands up', 'put hands down']
+
+   >>> def dance():
+   ...     yield from hand_movements
+   ...     yield 'turn around'
+   ...     yield from hand_movements
+
+   >>> for move in dance():
+   ...     print(move)
+   put hands up
+   put hands down
+   turn around
+   put hands up
+   put hands down
+
+However, unlike an ordinary loop, :keyword:`!yield from` delegates the
+entire generator protocol.
+Any values passed in with :meth:`~generator.send` and any exceptions passed
+in with :meth:`~generator.throw` and :func:`~generator.close` are passed
+to the subiterator if it has the appropriate methods.
+If this is not the case, then :meth:`~generator.send` will raise
+:exc:`AttributeError` or :exc:`TypeError`, while :meth:`~generator.throw`
+and :func:`~generator.close` will raise the passed in exception immediately.
+
+When a :keyword:`!yield from` expression's *subiterable* is complete,
+the :attr:`~StopIteration.value`
+attribute of the raised :exc:`StopIteration` instance becomes the value of
+the :keyword:`!yield from` expression.
+The value can be either set explicitly when raising
+:exc:`StopIteration`, or, when the subiterator is a generator,
+by returning a value from the subgenerator's underlying function:
+
+.. code-block:: pycon
+
+   >>> def subgen():
+   ...     yield 1
+   ...     yield 2
+   ...     return 3
+
+   >>> def maingen():
+   ...     result = yield from subgen()
+   ...     yield ('result:', result)
+
+   >>> list(maingen())
+   [1, 2, ('result:', 3)]
+
+.. versionchanged:: 3.3
+   Added ``yield from <expr>`` to delegate control flow to a subiterator.
+
+.. seealso::
+
+   :pep:`380` - Syntax for Delegating to a Subgenerator
+      The proposal to introduce the :keyword:`!yield from` syntax,
+      making delegation to subgenerators easy.
+
+.. _yield-expression-placement:
+
+Where :keyword:`yield` expressions are allowed
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+A :keyword:`yield` expression can only be used in the body of a
+function definition.
+More precisely, it can only be used when the closest enclosing *block*
+is a function definition, not a module-level or class block.
+(See :ref:`prog_structure` for an explanation of blocks.)
+For example::
+
+   class C:
+       # yield is not allowed here
+
+       def foo(self):
+           yield 1  # this makes `foo` a generator function
+
+           class NestedClass:
+               # yield is not allowed here
+               pass
+
+           def nested_function():
+               # this function is *not* a generator
+
+               def double_nested():
+                   # this `yield` makes `double_nested` (but
+                   # not `nested_function`) a generator function
+                   yield 2
 
 Due to their side effects on the containing scope, ``yield`` expressions
 are not permitted as part of the implicitly defined scopes used to
-implement comprehensions and generator expressions.
+implement :ref:`comprehensions <comprehensions>` and
+:ref:`generator expressions <genexpr>`.
+
+:keyword:`!yield` expressions are also not permitted in
+:ref:`annotation scopes <annotation-scopes>`.
+
+For :keyword:`!yield from` expressions, the same restrictions apply.
 
 .. versionchanged:: 3.8
    Yield expressions prohibited in the implicitly nested scopes used to
    implement comprehensions and generator expressions.
 
-Generator functions are described below, while asynchronous generator
-functions are described separately in section
-:ref:`asynchronous-generator-functions`.
 
-When a generator function is called, it returns an iterator known as a
-generator.  That generator then controls the execution of the generator
-function.  The execution starts when one of the generator's methods is called.
-At that time, the execution proceeds to the first yield expression, where it is
-suspended again, returning the value of :token:`~python-grammar:yield_list`
-to the generator's caller,
-or ``None`` if :token:`~python-grammar:yield_list` is omitted.
-By suspended, we mean that all local state is
-retained, including the current bindings of local variables, the instruction
-pointer, the internal evaluation stack, and the state of any exception handling.
-When the execution is resumed by calling one of the generator's methods, the
-function can proceed exactly as if the yield expression were just another
-external call.  The value of the yield expression after resuming depends on the
-method which resumed the execution.  If :meth:`~generator.__next__` is used
-(typically via either a :keyword:`for` or the :func:`next` builtin) then the
-result is :const:`None`.  Otherwise, if :meth:`~generator.send` is used, then
-the result will be the value passed in to that method.
+Formal grammar of :keyword:`!yield` expressions
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-.. index:: single: coroutine
+The formal grammar of :keyword:`!yield` and :keyword:`!yield from`
+expressions is:
 
-All of this makes generator functions quite similar to coroutines; they yield
-multiple times, they have more than one entry point and their execution can be
-suspended.  The only difference is that a generator function cannot control
-where the execution should continue after it yields; the control is always
-transferred to the generator's caller.
+.. grammar-snippet::
+   :group: python-grammar
 
-Yield expressions are allowed anywhere in a :keyword:`try` construct.  If the
-generator is not resumed before it is
-finalized (by reaching a zero reference count or by being garbage collected),
-the generator-iterator's :meth:`~generator.close` method will be called,
-allowing any pending :keyword:`finally` clauses to execute.
+   yield_atom: "(" `yield_expression` ")"
 
-.. index::
-   single: from; yield from expression
+   yield_expression:
+      | 'yield' 'from' `expression`
+      | 'yield' [`starred_expression_list`]
 
-When ``yield from <expr>`` is used, the supplied expression must be an
-iterable. The values produced by iterating that iterable are passed directly
-to the caller of the current generator's methods. Any values passed in with
-:meth:`~generator.send` and any exceptions passed in with
-:meth:`~generator.throw` are passed to the underlying iterator if it has the
-appropriate methods.  If this is not the case, then :meth:`~generator.send`
-will raise :exc:`AttributeError` or :exc:`TypeError`, while
-:meth:`~generator.throw` will just raise the passed in exception immediately.
+Note that ``yield_expression``, the unparenthesized rule, also appears in
+:token:`~python-grammar:expression_stmt`,
+:token:`~python-grammar:assignment_stmt`,
+:token:`~python-grammar:augmented_assignment_stmt`,
+:token:`~python-grammar:annotated_assignment_stmt`, and
+:token:`~python-grammar:f_expression`.
 
-When the underlying iterator is complete, the :attr:`~StopIteration.value`
-attribute of the raised :exc:`StopIteration` instance becomes the value of
-the yield expression. It can be either set explicitly when raising
-:exc:`StopIteration`, or automatically when the subiterator is a generator
-(by returning a value from the subgenerator).
-
-.. versionchanged:: 3.3
-   Added ``yield from <expr>`` to delegate control flow to a subiterator.
-
-The parentheses may be omitted when the yield expression is the sole expression
-on the right hand side of an assignment statement.
-
-.. seealso::
-
-   :pep:`255` - Simple Generators
-      The proposal for adding generators and the :keyword:`yield` statement to Python.
-
-   :pep:`342` - Coroutines via Enhanced Generators
-      The proposal to enhance the API and syntax of generators, making them
-      usable as simple coroutines.
-
-   :pep:`380` - Syntax for Delegating to a Subgenerator
-      The proposal to introduce the :token:`~python-grammar:yield_from` syntax,
-      making delegation to subgenerators easy.
-
-   :pep:`525` - Asynchronous Generators
-      The proposal that expanded on :pep:`492` by adding generator capabilities to
-      coroutine functions.
-
-.. index:: pair: object; generator
-.. _generator-methods:
-
-Generator-iterator methods
-^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-This subsection describes the methods of a generator iterator.  They can
-be used to control the execution of a generator function.
-
-Note that calling any of the generator methods below when the generator
-is already executing raises a :exc:`ValueError` exception.
-
-.. index:: pair: exception; StopIteration
-
-
-.. method:: generator.__next__()
-
-   Starts the execution of a generator function or resumes it at the last
-   executed yield expression.  When a generator function is resumed with a
-   :meth:`~generator.__next__` method, the current yield expression always
-   evaluates to :const:`None`.  The execution then continues to the next yield
-   expression, where the generator is suspended again, and the value of the
-   :token:`~python-grammar:yield_list` is returned to :meth:`__next__`'s
-   caller.  If the generator exits without yielding another value, a
-   :exc:`StopIteration` exception is raised.
-
-   This method is normally called implicitly, e.g. by a :keyword:`for` loop, or
-   by the built-in :func:`next` function.
-
-
-.. method:: generator.send(value)
-
-   Resumes the execution and "sends" a value into the generator function.  The
-   *value* argument becomes the result of the current yield expression.  The
-   :meth:`send` method returns the next value yielded by the generator, or
-   raises :exc:`StopIteration` if the generator exits without yielding another
-   value.  When :meth:`send` is called to start the generator, it must be called
-   with :const:`None` as the argument, because there is no yield expression that
-   could receive the value.
-
-
-.. method:: generator.throw(value)
-            generator.throw(type[, value[, traceback]])
-
-   Raises an exception at the point where the generator was paused,
-   and returns the next value yielded by the generator function.  If the generator
-   exits without yielding another value, a :exc:`StopIteration` exception is
-   raised.  If the generator function does not catch the passed-in exception, or
-   raises a different exception, then that exception propagates to the caller.
-
-   In typical use, this is called with a single exception instance similar to the
-   way the :keyword:`raise` keyword is used.
-
-   For backwards compatibility, however, the second signature is
-   supported, following a convention from older versions of Python.
-   The *type* argument should be an exception class, and *value*
-   should be an exception instance. If the *value* is not provided, the
-   *type* constructor is called to get an instance. If *traceback*
-   is provided, it is set on the exception, otherwise any existing
-   :attr:`~BaseException.__traceback__` attribute stored in *value* may
-   be cleared.
-
-   .. versionchanged:: 3.12
-
-      The second signature \(type\[, value\[, traceback\]\]\) is deprecated and
-      may be removed in a future version of Python.
-
-.. index:: pair: exception; GeneratorExit
-
-
-.. method:: generator.close()
-
-   Raises a :exc:`GeneratorExit` exception at the point where the generator
-   function was paused (equivalent to calling ``throw(GeneratorExit)``).
-   The exception is raised by the yield expression where the generator was paused.
-   If the generator function catches the exception and returns a
-   value, this value is returned from :meth:`close`.  If the generator function
-   is already closed, or raises :exc:`GeneratorExit` (by not catching the
-   exception), :meth:`close` returns :const:`None`.  If the generator yields a
-   value, a :exc:`RuntimeError` is raised.  If the generator raises any other
-   exception, it is propagated to the caller.  If the generator has already
-   exited due to an exception or normal exit, :meth:`close` returns
-   :const:`None` and has no other effect.
-
-   .. versionchanged:: 3.13
-
-      If a generator returns a value upon being closed, the value is returned
-      by :meth:`close`.
 
 .. index:: single: yield; examples
 
-Examples
-^^^^^^^^
+Examples of :keyword:`!yield` expressions
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 Here is a simple example that demonstrates the behavior of generators and
 generator functions::
@@ -844,13 +1400,41 @@ generator functions::
    None
    >>> print(generator.send(2))
    2
-   >>> generator.throw(TypeError, "spam")
-   TypeError('spam',)
+   >>> generator.throw(TypeError("spam"))
+   TypeError('spam')
    >>> generator.close()
    Don't forget to clean up when 'close()' is called.
 
-For examples using ``yield from``, see :ref:`pep-380` in "What's New in
-Python."
+Here is a more complex example that demonstrates ``yield from``, including
+delegation of sent values and receiving the value returned by
+a subgenerator function::
+
+    >>> def accumulate():
+    ...     tally = 0
+    ...     while True:
+    ...         next = yield
+    ...         if next is None:
+    ...             return tally
+    ...         tally += next
+    ...
+    >>> def gather_tallies(tallies):
+    ...     while True:
+    ...         tally = yield from accumulate()
+    ...         tallies.append(tally)
+    ...
+    >>> tallies = []
+    >>> acc = gather_tallies(tallies)
+    >>> next(acc)  # Ensure the accumulator is ready to accept values
+    >>> for i in range(4):
+    ...     acc.send(i)
+    ...
+    >>> acc.send(None)  # Finish the first tally
+    >>> for i in range(5):
+    ...     acc.send(i)
+    ...
+    >>> acc.send(None)  # Finish the second tally
+    >>> tallies
+    [6, 10]
 
 .. _asynchronous-generator-functions:
 
@@ -871,7 +1455,7 @@ how a generator object would be used in a :keyword:`for` statement.
 Calling one of the asynchronous generator's methods returns an :term:`awaitable`
 object, and the execution starts when this object is awaited on. At that time,
 the execution proceeds to the first yield expression, where it is suspended
-again, returning the value of :token:`~python-grammar:yield_list` to the
+again, returning the value of the expression after :keyword:`!yield` to the
 awaiting coroutine. As with a generator, suspension means that all local state
 is retained, including the current bindings of local variables, the instruction
 pointer, the internal evaluation stack, and the state of any exception handling.
@@ -887,8 +1471,7 @@ If an asynchronous generator happens to exit early by :keyword:`break`, the call
 task being cancelled, or other exceptions, the generator's async cleanup code
 will run and possibly raise exceptions or access context variables in an
 unexpected context--perhaps after the lifetime of tasks it depends, or
-during the event loop shutdown when the async-generator garbage collection hook
-is called.
+during the event loop shutdown.
 To prevent this, the caller must explicitly close the async generator by calling
 :meth:`~agen.aclose` method to finalize the generator and ultimately detach it
 from the event loop.
@@ -901,104 +1484,26 @@ construct could result in a failure to execute pending :keyword:`finally`
 clauses.  In this case, it is the responsibility of the event loop or
 scheduler running the asynchronous generator to call the asynchronous
 generator-iterator's :meth:`~agen.aclose` method and run the resulting
-coroutine object, thus allowing any pending :keyword:`!finally` clauses
-to execute.
+awaitable, thus allowing any pending :keyword:`!finally` clauses to execute.
 
-To take care of finalization upon event loop termination, an event loop should
-define a *finalizer* function which takes an asynchronous generator-iterator and
-presumably calls :meth:`~agen.aclose` and executes the coroutine.
-This  *finalizer* may be registered by calling :func:`sys.set_asyncgen_hooks`.
-When first iterated over, an asynchronous generator-iterator will store the
-registered *finalizer* to be called upon finalization. For a reference example
-of a *finalizer* method see the implementation of
-``asyncio.Loop.shutdown_asyncgens`` in :source:`Lib/asyncio/base_events.py`.
+To handle finalization when an asynchronous generator is about to be garbage
+collected, an event loop should define a *finalizer* function which takes an
+asynchronous generator-iterator and schedules the awaitable returned by
+:meth:`~agen.aclose`. This *finalizer* may be registered by calling
+:func:`sys.set_asyncgen_hooks`. When first iterated over, an asynchronous
+generator-iterator will store the registered *finalizer* to be called upon
+finalization. For a reference example of a *finalizer* method see the
+implementation of ``asyncio.BaseEventLoop._asyncgen_finalizer_hook`` in
+:source:`Lib/asyncio/base_events.py`.
 
 The expression ``yield from <expr>`` is a syntax error when used in an
 asynchronous generator function.
 
-.. index:: pair: object; asynchronous-generator
-.. _asynchronous-generator-methods:
+.. seealso::
 
-Asynchronous generator-iterator methods
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-This subsection describes the methods of an asynchronous generator iterator,
-which are used to control the execution of a generator function.
-
-
-.. index:: pair: exception; StopAsyncIteration
-
-.. method:: agen.__anext__()
-   :async:
-
-   Returns an awaitable which when run starts to execute the asynchronous
-   generator or resumes it at the last executed yield expression.  When an
-   asynchronous generator function is resumed with an :meth:`~agen.__anext__`
-   method, the current yield expression always evaluates to :const:`None` in the
-   returned awaitable, which when run will continue to the next yield
-   expression. The value of the :token:`~python-grammar:yield_list` of the
-   yield expression is the value of the :exc:`StopIteration` exception raised by
-   the completing coroutine.  If the asynchronous generator exits without
-   yielding another value, the awaitable instead raises a
-   :exc:`StopAsyncIteration` exception, signalling that the asynchronous
-   iteration has completed.
-
-   This method is normally called implicitly by a :keyword:`async for` loop.
-
-
-.. method:: agen.asend(value)
-   :async:
-
-   Returns an awaitable which when run resumes the execution of the
-   asynchronous generator. As with the :meth:`~generator.send` method for a
-   generator, this "sends" a value into the asynchronous generator function,
-   and the *value* argument becomes the result of the current yield expression.
-   The awaitable returned by the :meth:`asend` method will return the next
-   value yielded by the generator as the value of the raised
-   :exc:`StopIteration`, or raises :exc:`StopAsyncIteration` if the
-   asynchronous generator exits without yielding another value.  When
-   :meth:`asend` is called to start the asynchronous
-   generator, it must be called with :const:`None` as the argument,
-   because there is no yield expression that could receive the value.
-
-
-.. method:: agen.athrow(value)
-            agen.athrow(type[, value[, traceback]])
-   :async:
-
-   Returns an awaitable that raises an exception of type ``type`` at the point
-   where the asynchronous generator was paused, and returns the next value
-   yielded by the generator function as the value of the raised
-   :exc:`StopIteration` exception.  If the asynchronous generator exits
-   without yielding another value, a :exc:`StopAsyncIteration` exception is
-   raised by the awaitable.
-   If the generator function does not catch the passed-in exception, or
-   raises a different exception, then when the awaitable is run that exception
-   propagates to the caller of the awaitable.
-
-   .. versionchanged:: 3.12
-
-      The second signature \(type\[, value\[, traceback\]\]\) is deprecated and
-      may be removed in a future version of Python.
-
-.. index:: pair: exception; GeneratorExit
-
-
-.. method:: agen.aclose()
-   :async:
-
-   Returns an awaitable that when run will throw a :exc:`GeneratorExit` into
-   the asynchronous generator function at the point where it was paused.
-   If the asynchronous generator function then exits gracefully, is already
-   closed, or raises :exc:`GeneratorExit` (by not catching the exception),
-   then the returned awaitable will raise a :exc:`StopIteration` exception.
-   Any further awaitables returned by subsequent calls to the asynchronous
-   generator will raise a :exc:`StopAsyncIteration` exception.  If the
-   asynchronous generator yields a value, a :exc:`RuntimeError` is raised
-   by the awaitable.  If the asynchronous generator raises any other exception,
-   it is propagated to the caller of the awaitable.  If the asynchronous
-   generator has already exited due to an exception or normal exit, then
-   further calls to :meth:`aclose` will return an awaitable that does nothing.
+   :pep:`525` - Asynchronous Generators
+      The proposal that expanded on :pep:`492` by adding generator capabilities to
+      coroutine functions.
 
 .. _primaries:
 
@@ -1852,12 +2357,15 @@ built-in types.
   involved, they compare mathematically (algorithmically) correct without loss
   of precision.
 
-  The not-a-number values ``float('NaN')`` and ``decimal.Decimal('NaN')`` are
+  The not-a-number floating-point numbers, like ``float('NaN')``, are
   special.  Any ordered comparison of a number to a not-a-number value is false.
   A counter-intuitive implication is that not-a-number values are not equal to
   themselves.  For example, if ``x = float('NaN')``, ``3 < x``, ``x < 3`` and
   ``x == x`` are all false, while ``x != x`` is true.  This behavior is
-  compliant with IEEE 754.
+  compliant with IEEE 754.  Similar behavior holds for
+  :class:`decimal.Decimal`'s not-a-number values, like ``Decimal('NaN')``.
+  Refer to the :ref:`Special values <decimal-notes-specials>` section
+  of the :mod:`decimal` documentation.
 
 * ``None`` and :data:`NotImplemented` are singletons.  :PEP:`8` advises that
   comparisons for singletons should always be done with ``is`` or ``is not``,
@@ -1956,7 +2464,7 @@ some consistency rules, if possible:
 
   The last two expressions apply to totally ordered collections (e.g. to
   sequences, but not to sets or mappings). See also the
-  :func:`~functools.total_ordering` decorator.
+  :deco:`~functools.total_ordering` decorator.
 
 * The :func:`hash` result should be consistent with equality.
   Objects that are equal should either have the same hash value,
@@ -2033,6 +2541,7 @@ truth value. [#]_
 .. _and:
 .. _or:
 .. _not:
+.. _??:
 
 Boolean operations
 ==================
@@ -2042,13 +2551,14 @@ Boolean operations
    pair: Boolean; operation
 
 .. productionlist:: python-grammar
+   coalesce_test: `or_test` | `coalesce_test` "??" `or_test`
    or_test: `and_test` | `or_test` "or" `and_test`
    and_test: `not_test` | `and_test` "and" `not_test`
    not_test: `comparison` | "not" `not_test`
 
 In the context of Boolean operations, and also when expressions are used by
 control flow statements, the following values are interpreted as false:
-``False``, ``None``, numeric zero of all types, and empty strings and containers
+``False``, ``None``, zero of any numeric type, and empty strings and containers
 (including strings, tuples, lists, dictionaries, sets and frozensets).  All
 other values are interpreted as true.  User-defined objects can customize their
 truth value by providing a :meth:`~object.__bool__` method.
@@ -2068,6 +2578,12 @@ returned; otherwise, *y* is evaluated and the resulting value is returned.
 The expression ``x or y`` first evaluates *x*; if *x* is true, its value is
 returned; otherwise, *y* is evaluated and the resulting value is returned.
 
+.. index:: pair: operator; ??
+
+The expression ``x ?? y`` first evaluates *x*; if *x* is not ``None``, its
+value is returned; otherwise, *y* is evaluated and the resulting value is
+returned.
+
 Note that neither :keyword:`and` nor :keyword:`or` restrict the value and type
 they return to ``False`` and ``True``, but rather return the last evaluated
 argument.  This is sometimes useful, e.g., if ``s`` is a string that should be
@@ -2075,6 +2591,9 @@ replaced by a default value if it is empty, the expression ``s or 'foo'`` yields
 the desired value.  Because :keyword:`not` has to create a new value, it
 returns a boolean value regardless of the type of its argument
 (for example, ``not 'foo'`` produces ``False`` rather than ``''``.)
+
+.. versionadded:: 3.16
+   Added the ``None``-coalescing operator :keyword:`??`. See :pep:`824`.
 
 
 .. index::
@@ -2146,6 +2665,15 @@ The expression ``x if C else y`` first evaluates the condition, *C* rather than 
 If *C* is true, *x* is evaluated and its value is returned; otherwise, *y* is
 evaluated and its value is returned.
 
+Conditional expressions group from right to left, so
+``a if b else c if d else e`` means ``a if b else (c if d else e)``::
+
+   >>> n = 2
+   >>> print('positive' if n > 0
+   ...       else 'negative' if n < 0
+   ...       else 'zero')
+   positive
+
 See :pep:`308` for more details about conditional expressions.
 
 
@@ -2178,6 +2706,10 @@ functions created with lambda expressions cannot contain statements or
 annotations.
 
 
+.. index::
+   single: comma
+   single: , (comma)
+
 .. _exprlists:
 
 Expression lists
@@ -2193,7 +2725,6 @@ Expression lists
    flexible_expression_list: `flexible_expression` ("," `flexible_expression`)* [","]
    starred_expression_list: `starred_expression` ("," `starred_expression`)* [","]
    expression_list: `expression` ("," `expression`)* [","]
-   yield_list: `expression_list` | `starred_expression` "," [`starred_expression_list`]
 
 .. index:: pair: object; tuple
 
@@ -2201,21 +2732,6 @@ Except when part of a list or set display, an expression list
 containing at least one comma yields a tuple.  The length of
 the tuple is the number of expressions in the list.  The expressions are
 evaluated from left to right.
-
-.. index::
-   pair: iterable; unpacking
-   single: * (asterisk); in expression lists
-
-An asterisk ``*`` denotes :dfn:`iterable unpacking`.  Its operand must be
-an :term:`iterable`.  The iterable is expanded into a sequence of items,
-which are included in the new tuple, list, or set, at the site of
-the unpacking.
-
-.. versionadded:: 3.5
-   Iterable unpacking in expression lists, originally proposed by :pep:`448`.
-
-.. versionadded:: 3.11
-   Any item in an expression list may be starred. See :pep:`646`.
 
 .. index:: pair: trailing; comma
 
@@ -2225,6 +2741,32 @@ A single expression without a
 trailing comma doesn't create a tuple, but rather yields the value of that
 expression. (To create an empty tuple, use an empty pair of parentheses:
 ``()``.)
+
+
+.. _iterable-unpacking:
+
+.. index::
+   pair: iterable; unpacking
+   single: * (asterisk); in expression lists
+
+Iterable unpacking
+------------------
+
+In an expression list or tuple, list or set display, any expression
+may be prefixed with an asterisk (``*``).
+This denotes :dfn:`iterable unpacking`.
+
+At runtime, the asterisk-prefixed expression must evaluate
+to an :term:`iterable`.
+The iterable is expanded into a sequence of items,
+which are included in the new tuple, list, or set, at the site of
+the unpacking.
+
+.. versionadded:: 3.5
+   Iterable unpacking in expression lists, originally proposed by :pep:`448`.
+
+.. versionadded:: 3.11
+   Any item in an expression list may be starred. See :pep:`646`.
 
 
 .. _evalorder:
@@ -2249,6 +2791,7 @@ their suffixes::
 
 
 .. _operator-summary:
+.. _operator-precedence:
 
 Operator precedence
 ===================
@@ -2308,6 +2851,8 @@ precedence and have a left-to-right chaining feature as described in the
 | :keyword:`and`                                | Boolean AND                         |
 +-----------------------------------------------+-------------------------------------+
 | :keyword:`or`                                 | Boolean OR                          |
++-----------------------------------------------+-------------------------------------+
+| :keyword:`??`                                 | Boolean COALESCE                    |
 +-----------------------------------------------+-------------------------------------+
 | :keyword:`if <if_expr>` -- :keyword:`!else`   | Conditional expression              |
 +-----------------------------------------------+-------------------------------------+

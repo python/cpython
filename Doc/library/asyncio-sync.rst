@@ -18,8 +18,8 @@ those of the :mod:`threading` module with two important caveats:
   that);
 
 * methods of these synchronization primitives do not accept the *timeout*
-  argument; use the :func:`asyncio.wait_for` function to perform
-  operations with timeouts.
+  argument; use :func:`asyncio.timeout` to perform operations with
+  timeouts.
 
 asyncio has the following basic synchronization primitives:
 
@@ -92,7 +92,11 @@ Lock
 
    .. method:: locked()
 
-      Return ``True`` if the lock is *locked*.
+      Return ``True`` if the lock can not be acquired immediately.
+
+      .. versionchanged:: 3.16
+         Also return ``True`` if the lock is *unlocked* but other tasks are
+         waiting to acquire it.
 
 
 Event
@@ -464,12 +468,3 @@ Barrier
 
    This exception, a subclass of :exc:`RuntimeError`, is raised when the
    :class:`Barrier` object is reset or broken.
-
----------
-
-
-.. versionchanged:: 3.9
-
-   Acquiring a lock using ``await lock`` or ``yield from lock`` and/or
-   :keyword:`with` statement (``with await lock``, ``with (yield from
-   lock)``) was removed.  Use ``async with lock`` instead.

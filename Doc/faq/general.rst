@@ -7,6 +7,7 @@ General Python FAQ
 .. only:: html
 
    .. contents::
+      :local:
 
 
 General Information
@@ -152,10 +153,11 @@ Alpha, beta and release candidate versions have an additional suffix:
 In other words, all versions labeled *2.0aN* precede the versions labeled
 *2.0bN*, which precede versions labeled *2.0rcN*, and *those* precede 2.0.
 
-You may also find version numbers with a "+" suffix, e.g. "2.2+".  These are
-unreleased versions, built directly from the CPython development repository.  In
-practice, after a final minor release is made, the version is incremented to the
-next minor version, which becomes the "a0" version, e.g. "2.4a0".
+You may also find version numbers with a "+dev" suffix, such as "3.15.0b3+dev".
+These are unreleased versions, built directly from the CPython development
+repository. After the first beta release is made, the version is
+incremented to the next feature version, which becomes the "a0" version,
+such as "3.16.0a0".
 
 See the `Developer's Guide
 <https://devguide.python.org/developer-workflow/development-cycle/>`__
@@ -406,27 +408,30 @@ modules such as PyGame are also helpful in extending the students' reach.
 Python's interactive interpreter enables students to test language features
 while they're programming.  They can keep a window with the interpreter running
 while they enter their program's source in another window.  If they can't
-remember the methods for a list, they can do something like this::
+remember the methods for a list, they can do something like this:
+
+.. doctest::
 
    >>> L = []
    >>> dir(L) # doctest: +NORMALIZE_WHITESPACE
-   ['__add__', '__class__', '__contains__', '__delattr__', '__delitem__',
-   '__dir__', '__doc__', '__eq__', '__format__', '__ge__',
-   '__getattribute__', '__getitem__', '__gt__', '__hash__', '__iadd__',
-   '__imul__', '__init__', '__iter__', '__le__', '__len__', '__lt__',
-   '__mul__', '__ne__', '__new__', '__reduce__', '__reduce_ex__',
+   ['__add__', '__class__', '__class_getitem__', '__contains__',
+   '__delattr__', '__delitem__', '__dir__', '__doc__', '__eq__',
+   '__format__', '__ge__', '__getattribute__', '__getitem__',
+   '__getstate__', '__gt__', '__hash__', '__iadd__', '__imul__',
+   '__init__', '__init_subclass__', '__iter__', '__le__', '__len__',
+   '__lt__', '__mul__', '__ne__', '__new__', '__reduce__', '__reduce_ex__',
    '__repr__', '__reversed__', '__rmul__', '__setattr__', '__setitem__',
-   '__sizeof__', '__str__', '__subclasshook__', 'append', 'clear',
-   'copy', 'count', 'extend', 'index', 'insert', 'pop', 'remove',
-   'reverse', 'sort']
+   '__sizeof__', '__str__', '__subclasshook__', 'append', 'clear', 'copy',
+   'count', 'extend', 'index', 'insert', 'pop', 'remove', 'reverse',
+   'sort']
    >>> [d for d in dir(L) if '__' not in d]
    ['append', 'clear', 'copy', 'count', 'extend', 'index', 'insert', 'pop', 'remove', 'reverse', 'sort']
 
    >>> help(L.append)
    Help on built-in function append:
    <BLANKLINE>
-   append(...)
-       L.append(object) -> None -- append object to end
+   append(object, /) method of builtins.list instance
+       Append object to the end of the list.
    <BLANKLINE>
    >>> L.append(1)
    >>> L

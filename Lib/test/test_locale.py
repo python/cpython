@@ -9,6 +9,15 @@ import os
 import sys
 import codecs
 
+
+class MiscTestCase(unittest.TestCase):
+    maxDiff = None
+    def test__all__(self):
+        extra = ["localeconv", "strcoll", "strxfrm", "getencoding",
+                 "Error"]
+        not_exported = ["locale_encoding_alias", "locale_alias", "windows_locale"]
+        support.check__all__(self, locale, extra=extra, not_exported=not_exported)
+
 class LazyImportTest(unittest.TestCase):
     @cpython_only
     def test_lazy_import(self):
@@ -532,6 +541,25 @@ class TestRealLocales(unittest.TestCase):
         loc2 = loc.replace('.UTF-8', '.' + 'x'*16, 1)
         with self.assertRaises(locale.Error):
             locale.setlocale(locale.LC_ALL, loc2)
+
+    @unittest.skipUnless(os.name == 'nt', 'requires Windows')
+    @support.subTests('localename', ['French_REU', 'Turkish_TUR'])
+    def test_setlocale_non_ascii_name(self, localename):
+        # On Windows, setlocale() returns names like 'French_Réunion.1252'
+        # for 'French_REU' or 'Turkish_Türkiye.1254' for 'Turkish_TUR',
+        # which contain non-ASCII characters.  setlocale() must accept them.
+        try:
+            loc = locale.setlocale(locale.LC_CTYPE, localename)
+        except locale.Error as exc:
+            self.skipTest(str(exc))
+        self.assertEqual(locale.setlocale(locale.LC_CTYPE, loc), loc)
+        self.assertEqual(locale.setlocale(locale.LC_CTYPE), loc)
+
+        # Restoring a saved LC_ALL value must restore LC_CTYPE as well.
+        saved = locale.setlocale(locale.LC_ALL)
+        locale.setlocale(locale.LC_CTYPE, 'C')
+        locale.setlocale(locale.LC_ALL, saved)
+        self.assertEqual(locale.setlocale(locale.LC_CTYPE), loc)
 
     @support.subTests('localename,localetuple', [
         ('fr_FR.ISO8859-15@euro', ('fr_FR@euro', 'iso885915')),
