@@ -164,6 +164,8 @@ class SubPattern:
         return repr(self.data)
     def __len__(self):
         return len(self.data)
+    def __iter__(self):
+        return iter(self.data)
     def __delitem__(self, index):
         del self.data[index]
     def __getitem__(self, index):
@@ -747,7 +749,7 @@ def _parse(source, state, verbose, nested, first=False):
     subpattern = SubPattern(state)
 
     # precompute constants into local variables
-    subpatternappend = subpattern.append
+    subpatternappend = subpattern.data.append
     sourceget = source.get
     sourcematch = source.match
     _len = len
@@ -1031,7 +1033,7 @@ def _parse(source, state, verbose, nested, first=False):
 
     # unpack non-capturing groups
     for i in range(len(subpattern))[::-1]:
-        op, av = subpattern[i]
+        op, av = subpattern.data[i]
         if op is SUBPATTERN:
             group, add_flags, del_flags, p = av
             if group is None and not add_flags and not del_flags:

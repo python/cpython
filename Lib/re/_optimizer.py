@@ -63,6 +63,9 @@ def _optimize_charset(charset, iscased=None, fixup=None, isunicode=False):
     # alternating-polarity segments: a leading NEGATE is a complemented class
     # [^...], an interior one is set difference (RL1.3).  Each segment is a
     # plain union, optimized on its own with the NEGATE boundaries kept in place.
+    if len(charset) == 1 and fixup is None:
+        # A single item cannot be shortened or merged with another.
+        return charset, False
     negates = [i for i, (op, _av) in enumerate(charset) if op is NEGATE]
     if not negates or negates == [0]:
         # Fast path: a plain union, optionally complemented as a whole -- every
@@ -485,14 +488,20 @@ def _fuse_difference(data):
     data[:] = out
 
 def _walk(seq):
+    has_negative_lookbehind = False
     for i, (op, av) in enumerate(seq):
+        if op in _UNIT_CODES:
+            continue  # No nested subpatterns.
         for sub in _subpatterns(op, av):
             _walk(sub.data)
         if op is BRANCH:
             items = _fuse_branch(av)
             if items is not None:
                 seq[i] = (IN, items)
-    _fuse_difference(seq)
+        elif op is ASSERT_NOT and av[0] < 0:
+            has_negative_lookbehind = True
+    if has_negative_lookbehind:
+        _fuse_difference(seq)
 
 def optimize(pattern):
     """Rewrite a parsed pattern in place and return it."""
