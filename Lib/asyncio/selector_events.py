@@ -1085,6 +1085,7 @@ class _SelectorSocketTransport(_SelectorTransport):
             self._conn_lost += 1
             return
 
+        n = 0
         if not self._buffer:
             # Optimization: try to send now.
             try:
@@ -1097,8 +1098,8 @@ class _SelectorSocketTransport(_SelectorTransport):
                 self._fatal_error(exc, 'Fatal write error on socket transport')
                 return
             else:
-                data = memoryview(data)[n:]
-                if not data:
+                data = memoryview(data)
+                if n == data.nbytes:
                     return
             # Not all was written; register write handler.
             self._add_writer(self._sock_fd, self._write_ready)
@@ -1106,6 +1107,10 @@ class _SelectorSocketTransport(_SelectorTransport):
         # Add it to the buffer as a view, so partial sends don't copy it.
         if not isinstance(data, memoryview):
             data = memoryview(data)
+        elif data.itemsize != 1 or data.ndim != 1:
+            data = data.cast('B')
+        if n:
+            data = data[n:]
         self._buffer.append(data)
         self._buffer_size += len(data)
         self._maybe_pause_protocol()

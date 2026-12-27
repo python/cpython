@@ -1,0 +1,2 @@
+Fix data loss in :meth:`asyncio.StreamWriter.write` when writing a
+:class:`memoryview` with multi-byte elements.

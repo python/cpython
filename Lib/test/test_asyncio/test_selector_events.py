@@ -845,6 +845,18 @@ class SelectorSocketTransportTests(test_utils.TestCase):
         self.loop.assert_writer(7, transport._write_ready)
         self.assertEqual(list_to_buffer([b'ta']), transport._buffer)
 
+    def test_write_partial_non_byte_memoryview(self):
+        data = memoryview(b'12345678').cast('I')
+        self.sock.send.return_value = 2
+
+        transport = self.socket_transport()
+        transport.write(data)
+        transport.write(data)
+
+        self.assertEqual(transport.get_write_buffer_size(), 14)
+        self.assertEqual(list_to_buffer([b'345678', b'12345678']),
+                         transport._buffer)
+
     def test_write_partial_none(self):
         data = b'data'
         self.sock.send.return_value = 0
