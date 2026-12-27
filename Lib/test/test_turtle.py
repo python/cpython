@@ -889,6 +889,17 @@ class TurtleGUITestCase(VectorComparisonMixin, unittest.TestCase):
         self.tk_support.simulate_mouse_click(self.canvas._canvas, x, y)
         self.canvas.update()
 
+    def drag(self, x1, y1, x2, y2):
+        cv = self.canvas._canvas
+        x1, y1 = self.window_coords(x1, y1)
+        x2, y2 = self.window_coords(x2, y2)
+        cv.event_generate('<Enter>', x=0, y=0)
+        cv.event_generate('<Motion>', x=x1, y=y1)
+        cv.event_generate('<ButtonPress-1>', x=x1, y=y1)
+        cv.event_generate('<Button1-Motion>', x=x2, y=y2)
+        cv.event_generate('<Button1-ButtonRelease-1>', x=x2, y=y2)
+        self.canvas.update()
+
 
 class TestScrolledCanvasGUI(TurtleGUITestCase):
 
@@ -1050,22 +1061,42 @@ class TestTurtleScreenGUI(TurtleGUITestCase):
                          '#00ffff')
 
     def test_onkey(self):
+        keys = []
         cv = self.canvas._canvas
-        self.screen.onkey(lambda: None, 'Up')
+        self.map_window()
+        self.screen.listen()
+        self.screen.onkey(lambda: keys.append('Up'), 'Up')
         self.assertTrue(cv.bind('<KeyRelease-Up>'))
+        cv.event_generate('<KeyRelease-Up>')
+        self.assertEqual(keys, ['Up'])
+        cv.event_generate('<KeyRelease-Down>')
+        self.assertEqual(keys, ['Up'])
         self.screen.onkey(None, 'Up')
         self.assertFalse(cv.bind('<KeyRelease-Up>'))
+        cv.event_generate('<KeyRelease-Up>')
+        self.assertEqual(keys, ['Up'])
 
     def test_onkeypress(self):
+        keys = []
         cv = self.canvas._canvas
-        self.screen.onkeypress(lambda: None, 'Up')
+        self.map_window()
+        self.screen.listen()
+        self.screen.onkeypress(lambda: keys.append('Up'), 'Up')
         self.assertTrue(cv.bind('<KeyPress-Up>'))
-        self.screen.onkeypress(lambda: None)
+        cv.event_generate('<KeyPress-Up>')
+        self.assertEqual(keys, ['Up'])
+        self.screen.onkeypress(lambda: keys.append('any'))
         self.assertTrue(cv.bind('<KeyPress>'))
+        cv.event_generate('<KeyPress-Down>')
+        self.assertEqual(keys, ['Up', 'any'])
         self.screen.onkeypress(None, 'Up')
         self.assertFalse(cv.bind('<KeyPress-Up>'))
+        cv.event_generate('<KeyPress-Up>')
+        self.assertEqual(keys, ['Up', 'any', 'any'])
         self.screen.onkeypress(None)
         self.assertFalse(cv.bind('<KeyPress>'))
+        cv.event_generate('<KeyPress-Up>')
+        self.assertEqual(keys, ['Up', 'any', 'any'])
 
     def test_ontimer(self):
         events = []
@@ -1356,20 +1387,38 @@ class TestRawTurtleGUI(TurtleGUITestCase):
         self.assertEqual(clicks, [(10, 20)])
 
     def test_onrelease(self):
-        t = self.new_turtle()
+        releases = []
+        t = self.new_turtle(shape='square')
+        t.shapesize(3)
         item = t.turtle._item
-        t.onrelease(lambda x, y: None)
+        self.map_window()
+        t.onrelease(lambda x, y: releases.append((x, y)))
         self.assertTrue(self.canvas.tag_bind(item, '<Button1-ButtonRelease>'))
+        self.drag(10, 20, 30, 40)
+        self.assertEqual(releases, [(30, 40)])
+        self.drag(100, 100, 110, 110)
+        self.assertEqual(releases, [(30, 40)])
         t.onrelease(None)
         self.assertFalse(self.canvas.tag_bind(item, '<Button1-ButtonRelease>'))
+        self.drag(10, 20, 30, 40)
+        self.assertEqual(releases, [(30, 40)])
 
     def test_ondrag(self):
-        t = self.new_turtle()
+        drags = []
+        t = self.new_turtle(shape='square')
+        t.shapesize(3)
         item = t.turtle._item
-        t.ondrag(lambda x, y: None)
+        self.map_window()
+        t.ondrag(lambda x, y: drags.append((x, y)))
         self.assertTrue(self.canvas.tag_bind(item, '<Button1-Motion>'))
+        self.drag(10, 20, 30, 40)
+        self.assertEqual(drags, [(30, 40)])
+        self.drag(100, 100, 110, 110)
+        self.assertEqual(drags, [(30, 40)])
         t.ondrag(None)
         self.assertFalse(self.canvas.tag_bind(item, '<Button1-Motion>'))
+        self.drag(10, 20, 30, 40)
+        self.assertEqual(drags, [(30, 40)])
 
 
 if __name__ == '__main__':
