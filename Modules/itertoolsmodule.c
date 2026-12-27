@@ -771,13 +771,19 @@ _grouper_next_lock_held(PyObject *op)
     PyObject *currkey = Py_NewRef(gbo->currkey);
     rcmp = PyObject_RichCompareBool(tgtkey, currkey, Py_EQ);
     Py_DECREF(tgtkey);
-    Py_DECREF(currkey);
 
     if (rcmp <= 0) {
         /* got any error or current group is end */
+        Py_DECREF(currkey);
         return NULL;
     }
 
+    if (gbo->currgrouper != igo || gbo->currkey != currkey) {
+        Py_DECREF(currkey);
+        return NULL;
+    }
+    
+    Py_DECREF(currkey);
     r = gbo->currvalue;
     gbo->currvalue = NULL;
     Py_CLEAR(gbo->currkey);
