@@ -1,0 +1,3 @@
+:meth:`str.title` and :meth:`str.istitle` no longer treat combining marks
+and modifier letters as word boundaries, so that strings in decomposed form
+(NFD) are title-cased like their composed forms.

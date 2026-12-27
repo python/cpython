@@ -776,6 +776,8 @@ class StrTest(string_tests.StringLikeTest,
         super().test_istitle()
         self.checkequalnofix(True, '\u1FFc', 'istitle')
         self.checkequalnofix(True, 'Greek \u1FFcitlecases ...', 'istitle')
+        self.assertTrue('De\u0301me Un Cafe\u0301'.istitle())
+        self.assertFalse('De\u0301Me'.istitle())
 
         # non-BMP, uppercase + lowercase
         self.assertTrue('\U00010401\U00010429'.istitle())
@@ -1023,6 +1025,17 @@ class StrTest(string_tests.StringLikeTest,
         self.assertEqual('ﬁNNISH'.title(), 'Finnish')
         self.assertEqual('A\u03a3 \u1fa1xy'.title(), 'A\u03c2 \u1fa9xy')
         self.assertEqual('A\u03a3A'.title(), 'A\u03c3a')
+        # gh-56946: combining marks do not end a word.
+        self.assertEqual('de\u0301me un cafe\u0301'.title(),
+                         'De\u0301me Un Cafe\u0301')
+        self.assertEqual('i\u0307stanbul'.title(), 'I\u0307stanbul')
+        self.assertEqual('\u03b1\u0300\u0345 \u03b4\u03b9\u03b1\u0301\u03bf\u03bb\u03bf'.title(),
+                         '\u0391\u0300\u0345 \u0394\u03b9\u03b1\u0301\u03bf\u03bb\u03bf')
+        self.assertEqual('\u0301abc'.title(), '\u0301Abc')
+        self.assertEqual("they're".title(), "They'Re")
+        self.assertEqual('don\u02bct'.title(), 'Don\u02bct')
+        self.assertEqual('a\u00b7b'.title(), 'A\u00b7B')
+        self.assertEqual('\u03b1\u0387\u03b2'.title(), '\u0391\u0387\u0392')
 
     def test_swapcase(self):
         string_tests.StringLikeTest.test_swapcase(self)
