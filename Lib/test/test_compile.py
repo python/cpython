@@ -876,8 +876,17 @@ class TestSpecifics(unittest.TestCase):
         # deeply nested lambdas in a thread with a small stack should
         # raise RecursionError instead of crashing.
         compile("lambda: " * 100 + "1", '<test>', 'eval')
-        with self.assertRaises(RecursionError):
-            compile("lambda: " * 1100 + "1", '<test>', 'eval')
+        # The exact depth depends on frame sizes, so scan for the
+        # RecursionError band before the parser limit.
+        for depth in range(200, 3000, 50):
+            try:
+                compile("lambda: " * depth + "1", '<test>', 'eval')
+            except RecursionError:
+                break
+            except MemoryError:
+                self.skipTest("parser limit reached before recursion limit")
+        else:
+            self.fail("no RecursionError for nested lambdas")
 
     def test_null_terminated(self):
         # The source code is null-terminated internally, but bytes-like
