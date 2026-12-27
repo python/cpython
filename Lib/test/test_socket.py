@@ -6380,8 +6380,13 @@ class TestExceptions(unittest.TestCase):
         sock0.close()
         self.addCleanup(sock.detach)
 
+        timeout = sock.gettimeout()
         with self.assertRaises(OSError):
             sock.setblocking(False)
+        self.assertEqual(sock.gettimeout(), timeout)
+        with self.assertRaises(OSError):
+            sock.settimeout(1.0)
+        self.assertEqual(sock.gettimeout(), timeout)
 
 
 @unittest.skipUnless(sys.platform in ('linux', 'android'), 'Linux specific test')

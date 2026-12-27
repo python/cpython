@@ -56,6 +56,8 @@ extern "C" {
     _Py_atomic_load_uint32_acquire(&value)
 #define FT_ATOMIC_LOAD_UINT32_RELAXED(value) \
     _Py_atomic_load_uint32_relaxed(&value)
+#define FT_ATOMIC_LOAD_INT64_RELAXED(value) \
+    _Py_atomic_load_int64_relaxed(&value)
 #define FT_ATOMIC_LOAD_UINT64_ACQUIRE(value) \
     _Py_atomic_load_uint64_acquire(&value)
 #define FT_ATOMIC_LOAD_UINT64_RELAXED(value) \
@@ -90,6 +92,8 @@ extern "C" {
     _Py_atomic_store_uint32_relaxed(&value, new_value)
 #define FT_ATOMIC_STORE_UINT32_RELEASE(value, new_value) \
     _Py_atomic_store_uint32_release(&value, new_value)
+#define FT_ATOMIC_STORE_INT64_RELAXED(value, new_value) \
+    _Py_atomic_store_int64_relaxed(&value, new_value)
 #define FT_ATOMIC_AND_UINT64(value, new_value) \
     (void)_Py_atomic_and_uint64(&value, new_value)
 #define FT_ATOMIC_OR_UINT64(value, new_value) \
@@ -182,6 +186,7 @@ extern "C" {
 #define FT_ATOMIC_LOAD_UINT16_RELAXED(value) value
 #define FT_ATOMIC_LOAD_UINT32_ACQUIRE(value) value
 #define FT_ATOMIC_LOAD_UINT32_RELAXED(value) value
+#define FT_ATOMIC_LOAD_INT64_RELAXED(value) value
 #define FT_ATOMIC_LOAD_UINT64_ACQUIRE(value) value
 #define FT_ATOMIC_LOAD_UINT64_RELAXED(value) value
 #define FT_ATOMIC_LOAD_ULONG_RELAXED(value) value
@@ -199,6 +204,7 @@ extern "C" {
 #define FT_ATOMIC_STORE_UINT16_RELAXED(value, new_value) value = new_value
 #define FT_ATOMIC_STORE_UINT32_RELEASE(value, new_value) value = new_value
 #define FT_ATOMIC_STORE_UINT32_RELAXED(value, new_value) value = new_value
+#define FT_ATOMIC_STORE_INT64_RELAXED(value, new_value) value = new_value
 #define FT_ATOMIC_AND_UINT64(value, new_value) (void)(value &= new_value)
 #define FT_ATOMIC_OR_UINT64(value, new_value) (void)(value |= new_value)
 #define FT_ATOMIC_ADD_UINT64(value, new_value) (void)(value += new_value)

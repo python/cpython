@@ -432,7 +432,7 @@ typedef enum {
 
 /* If sock is NULL, use a timeout of 0 second */
 #define GET_SOCKET_TIMEOUT(sock) \
-    ((sock != NULL) ? (sock)->sock_timeout : 0)
+    ((sock != NULL) ? get_sock_timeout(sock) : 0)
 
 #include "_ssl/debughelpers.c"
 
@@ -851,7 +851,7 @@ get_socket(PySSLSocket *obj, PySocketSockObject **out_sock,
     }
     if (sock != NULL) {
         /* just in case the blocking state of the socket has been changed */
-        int nonblocking = (sock->sock_timeout >= 0);
+        int nonblocking = (get_sock_timeout(sock) >= 0);
         BIO_set_nbio(SSL_get_rbio(obj->ssl), nonblocking);
         BIO_set_nbio(SSL_get_wbio(obj->ssl), nonblocking);
     }
@@ -1065,7 +1065,7 @@ newPySSLSocket(PySSLContext *sslctx, PySocketSockObject *sock,
     /* If the socket is in non-blocking mode or timeout mode, set the BIO
      * to non-blocking mode (blocking is the default)
      */
-    if (sock && sock->sock_timeout >= 0) {
+    if (sock && get_sock_timeout(sock) >= 0) {
         BIO_set_nbio(SSL_get_rbio(self->ssl), 1);
         BIO_set_nbio(SSL_get_wbio(self->ssl), 1);
     }
@@ -2699,7 +2699,7 @@ PySSL_select(PySocketSockObject *s, int writing, PyTime_t timeout)
     if ((s == NULL) || (timeout == 0))
         return SOCKET_IS_NONBLOCKING;
     else if (timeout < 0) {
-        if (s->sock_timeout > 0)
+        if (get_sock_timeout(s) > 0)
             return SOCKET_HAS_TIMED_OUT;
         else
             return SOCKET_IS_BLOCKING;

@@ -2214,6 +2214,10 @@ can be changed by calling :func:`setdefaulttimeout`.
    This implementation detail can have visible consequences if e.g. you decide
    to use the :meth:`~socket.fileno` of a socket.
 
+   Avoid changing a socket's timeout or blocking mode while another thread
+   is performing I/O on it. The operation may block unexpectedly or raise
+   :exc:`BlockingIOError`.
+
 Timeouts and the ``connect`` method
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 

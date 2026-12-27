@@ -669,7 +669,8 @@ class _socket.socket "PySocketSockObject *" "clinic_state()->sock_type"
 #else
 /* If there's no timeout left, we don't have to call select, so it's a safe,
  * little white lie. */
-#define IS_SELECTABLE(s) (_PyIsSelectable_fd((s)->sock_fd) || (s)->sock_timeout <= 0)
+#define IS_SELECTABLE(s) \
+    (_PyIsSelectable_fd(get_sock_fd(s)) || get_sock_timeout(s) <= 0)
 #endif
 
 // SCM_RIGHTS, sendmsg(), recvmsg() and sethostname() don't work properly on
@@ -1075,7 +1076,7 @@ sock_call_ex(PySocketSockObject *s,
             /* retry sock_func() */
         }
 
-        if (s->sock_timeout > 0
+        if (has_timeout
             && (CHECK_ERRNO(EWOULDBLOCK) || CHECK_ERRNO(EAGAIN))) {
             /* False positive: sock_func() failed with EWOULDBLOCK or EAGAIN.
 
@@ -1101,7 +1102,7 @@ sock_call(PySocketSockObject *s,
           int (*func) (PySocketSockObject *s, void *data),
           void *data)
 {
-    return sock_call_ex(s, writing, func, data, 0, NULL, s->sock_timeout);
+    return sock_call_ex(s, writing, func, data, 0, NULL, get_sock_timeout(s));
 }
 
 
@@ -1133,13 +1134,15 @@ init_sockobject(socket_state *state, PySocketSockObject *s,
 
     s->errorhandler = &set_error;
 #ifdef SOCK_NONBLOCK
-    if (type & SOCK_NONBLOCK)
-        s->sock_timeout = 0;
+    if (type & SOCK_NONBLOCK) {
+        FT_ATOMIC_STORE_INT64_RELAXED(s->sock_timeout, 0);
+    }
     else
 #endif
     {
-        s->sock_timeout = _Py_atomic_load_int64_relaxed(&state->defaulttimeout);
-        if (s->sock_timeout >= 0) {
+        PyTime_t timeout = _Py_atomic_load_int64_relaxed(&state->defaulttimeout);
+        FT_ATOMIC_STORE_INT64_RELAXED(s->sock_timeout, timeout);
+        if (timeout >= 0) {
             if (internal_setblocking(s, 0) == -1) {
                 return -1;
             }
@@ -3173,6 +3176,22 @@ error:
    True -- blocking mode; same as settimeout(None)
 */
 
+/* Serialize changes to the descriptor mode and the Python timeout. The
+   successful path through internal_setblocking() never detaches the thread
+   state. Readers take an atomic snapshot without acquiring the socket lock. */
+static int
+set_sock_timeout(PySocketSockObject *s, PyTime_t timeout)
+{
+    int res;
+    Py_BEGIN_CRITICAL_SECTION(s);
+    res = internal_setblocking(s, timeout < 0);
+    if (res == 0) {
+        FT_ATOMIC_STORE_INT64_RELAXED(s->sock_timeout, timeout);
+    }
+    Py_END_CRITICAL_SECTION();
+    return res;
+}
+
 /*[clinic input]
 _socket.socket.setblocking
     self as s: self(type="PySocketSockObject *")
@@ -3189,8 +3208,7 @@ static PyObject *
 _socket_socket_setblocking_impl(PySocketSockObject *s, int flag)
 /*[clinic end generated code: output=0d27b1c391538401 input=bfc2c8564d8b67f6]*/
 {
-    s->sock_timeout = _PyTime_FromSeconds(flag ? -1 : 0);
-    if (internal_setblocking(s, flag) == -1) {
+    if (set_sock_timeout(s, _PyTime_FromSeconds(flag ? -1 : 0)) < 0) {
         return NULL;
     }
     Py_RETURN_NONE;
@@ -3212,7 +3230,7 @@ static PyObject *
 _socket_socket_getblocking_impl(PySocketSockObject *s)
 /*[clinic end generated code: output=e760d93dae8b6ef7 input=13dfb70bc40c3cf8]*/
 {
-    if (s->sock_timeout) {
+    if (get_sock_timeout(s)) {
         Py_RETURN_TRUE;
     }
     else {
@@ -3291,9 +3309,6 @@ _socket_socket_settimeout_impl(PySocketSockObject *s, PyObject *arg)
     if (socket_parse_timeout(&timeout, arg) < 0)
         return NULL;
 
-    s->sock_timeout = timeout;
-
-    int block = timeout < 0;
     /* Blocking mode for a Python socket object means that operations
        like :meth:`recv` or :meth:`sendall` will block the execution of
        the current thread until they are complete or aborted with a
@@ -3315,7 +3330,7 @@ _socket_socket_settimeout_impl(PySocketSockObject *s, PyObject *arg)
         ``> 0``              ``True``              non-blocking
     */
 
-    if (internal_setblocking(s, block) == -1) {
+    if (set_sock_timeout(s, timeout) < 0) {
         return NULL;
     }
     Py_RETURN_NONE;
@@ -3328,11 +3343,12 @@ static PyObject *
 sock_gettimeout_impl(PyObject *self, void *Py_UNUSED(ignored))
 {
     PySocketSockObject *s = _PySocketSockObject_CAST(self);
-    if (s->sock_timeout < 0) {
+    PyTime_t timeout = get_sock_timeout(s);
+    if (timeout < 0) {
         Py_RETURN_NONE;
     }
     else {
-        double seconds = PyTime_AsSecondsDouble(s->sock_timeout);
+        double seconds = PyTime_AsSecondsDouble(timeout);
         return PyFloat_FromDouble(seconds);
     }
 }
@@ -3710,6 +3726,7 @@ internal_connect(PySocketSockObject *s, struct sockaddr *addr, int addrlen,
                  int raise)
 {
     int res, err, wait_connect;
+    PyTime_t timeout = get_sock_timeout(s);
 
     Py_BEGIN_ALLOW_THREADS
     res = connect(get_sock_fd(s), addr, addrlen);
@@ -3738,10 +3755,10 @@ internal_connect(PySocketSockObject *s, struct sockaddr *addr, int addrlen,
            If the socket is non-blocking, raise InterruptedError. The caller is
            responsible to wait until the connection completes, fails or timed
            out (it's the case in asyncio for example). */
-        wait_connect = (s->sock_timeout != 0 && IS_SELECTABLE(s));
+        wait_connect = (timeout != 0 && IS_SELECTABLE(s));
     }
     else {
-        wait_connect = (s->sock_timeout > 0 && err == SOCK_INPROGRESS_ERR
+        wait_connect = (timeout > 0 && err == SOCK_INPROGRESS_ERR
                         && IS_SELECTABLE(s));
     }
 
@@ -3759,13 +3776,13 @@ internal_connect(PySocketSockObject *s, struct sockaddr *addr, int addrlen,
     if (raise) {
         /* socket.connect() raises an exception on error */
         if (sock_call_ex(s, 1, sock_connect_impl, NULL,
-                         1, NULL, s->sock_timeout) < 0)
+                         1, NULL, timeout) < 0)
             return -1;
     }
     else {
         /* socket.connect_ex() returns the error code on error */
         if (sock_call_ex(s, 1, sock_connect_impl, NULL,
-                         1, &err, s->sock_timeout) < 0)
+                         1, &err, timeout) < 0)
             return err;
     }
     return 0;
@@ -4739,8 +4756,8 @@ _socket_socket_sendall_impl(PySocketSockObject *s, Py_buffer *pbuf,
     char *buf;
     Py_ssize_t len, n;
     struct sock_send ctx;
-    int has_timeout = (s->sock_timeout > 0);
-    PyTime_t timeout = s->sock_timeout;
+    PyTime_t timeout = get_sock_timeout(s);
+    int has_timeout = (timeout > 0);
     PyTime_t deadline = 0;
     int deadline_initialized = 0;
     PyObject *res = NULL;

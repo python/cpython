@@ -22,6 +22,29 @@ class SocketTests(unittest.TestCase):
             socks.append(sock)
         return socks
 
+    def test_concurrent_timeout_access(self):
+        with socket.socket() as sock:
+            timeouts = (None, 0, 0.125, 10)
+
+            def change():
+                for _ in range(500):
+                    for timeout in timeouts:
+                        sock.settimeout(timeout)
+
+            def toggle():
+                for _ in range(500):
+                    sock.setblocking(False)
+                    sock.setblocking(True)
+
+            def check():
+                for _ in range(5000):
+                    # gettimeout() must use one snapshot for both the sign
+                    # check and the conversion to seconds.
+                    self.assertIn(sock.gettimeout(), timeouts)
+                    sock.getblocking()
+
+            run_concurrently([change, toggle, check])
+
     def test_close(self):
         def close(socks):
             for sock in socks:

@@ -1,5 +1,7 @@
 /* Socket module header file */
 
+#include "pycore_pyatomic_ft_wrappers.h"  // FT_ATOMIC_LOAD_INT64_RELAXED()
+
 /* Includes needed for the sockaddr_* symbols below */
 #ifndef MS_WINDOWS
 #ifdef __VMS
@@ -351,6 +353,13 @@ typedef struct {
     int quickack;
 #endif
 } PySocketSockObject;
+
+/* The timeout is read by both _socket and _ssl. */
+static inline PyTime_t
+get_sock_timeout(PySocketSockObject *s)
+{
+    return FT_ATOMIC_LOAD_INT64_RELAXED(s->sock_timeout);
+}
 
 /* --- C API ----------------------------------------------------*/
 
