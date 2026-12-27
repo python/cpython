@@ -232,7 +232,11 @@ Condition
 
    .. method:: locked()
 
-      Return ``True`` if the underlying lock is acquired.
+      Return ``True`` if the underlying lock can not be acquired immediately.
+
+      .. versionchanged:: 3.16
+         Also return ``True`` if the lock is *unlocked* but other tasks are
+         waiting to acquire it.
 
    .. method:: notify_all()
 
