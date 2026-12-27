@@ -477,6 +477,9 @@ _PyRuntimeState_ReInitThreads(_PyRuntimeState *runtime)
     for (PyInterpreterState *interp = runtime->interpreters.head;
          interp != NULL; interp = interp->next)
     {
+        _PyMutex_at_fork_reinit(&interp->tlbc_indices.mutex);
+        // The queue lock may have been handed off to a parked thread.
+        _PyMutex_at_fork_reinit(&interp->mem_free_queue.mutex);
         for (int i = 0; i < NUM_WEAKREF_LIST_LOCKS; i++) {
             _PyMutex_at_fork_reinit(&interp->weakref_locks[i]);
         }
@@ -1839,6 +1842,10 @@ new_threadstate(PyInterpreterState *interp, int whence)
     interp->threads.next_unique_id += 1;
     uint64_t id = interp->threads.next_unique_id;
     init_threadstate(tstate, interp, id, whence);
+#ifdef Py_GIL_DISABLED
+    // A fork can clear the pending thread state as soon as we publish it.
+    tstate->tlbc_index = tlbc_idx;
+#endif
 
     // Track the new thread state so that finalization can find it.  It is
     // only added to the interpreter's thread list once it is bound.
@@ -1849,7 +1856,6 @@ new_threadstate(PyInterpreterState *interp, int whence)
 #ifdef Py_GIL_DISABLED
     // Must be called with lock unlocked to avoid lock ordering deadlocks.
     _Py_qsbr_register(tstate, interp, qsbr_idx);
-    tstate->tlbc_index = tlbc_idx;
 #endif
 
     return (PyThreadState *)tstate;
@@ -2027,14 +2033,15 @@ PyThreadState_Clear(PyThreadState *tstate)
 
     // Remove ourself from the biased reference counting table of threads.
     _Py_brc_remove_thread(tstate);
-
-    // Release our thread-local copies of the bytecode for reuse by another
-    // thread
-    _Py_ClearTLBCIndex(tstate_impl);
 #endif
 
-    // Merge our queue of pointers to be freed into the interpreter queue.
+    // Processing delayed decrefs can still run Python code and detach.
     _PyMem_AbandonDelayed(tstate);
+
+#ifdef Py_GIL_DISABLED
+    // Only return the bytecode index once no more finalizers can run.
+    _Py_ClearTLBCIndex(tstate_impl);
+#endif
 
     _PyThreadState_ClearMimallocHeaps(tstate);
 
@@ -2267,14 +2274,19 @@ _PyThreadState_RemoveExcept(PyThreadState *tstate)
 void
 _PyThreadState_DeleteList(PyThreadState *list, int is_after_fork)
 {
-    // The world can't be stopped because we PyThreadState_Clear() can
+    // The world can't be stopped because PyThreadState_Clear() can
     // call destructors.
     assert(!_PyRuntime.stoptheworld.world_stopped);
 
     PyThreadState *p, *next;
     for (p = list; p; p = next) {
         next = p->next;
-        PyThreadState_Clear(p);
+        // A thread can detach between PyThreadState_Clear() and
+        // PyThreadState_Delete(), or in a finalizer during the clear.
+        // In the latter case we must finish clearing the thread state.
+        if (!p->_status.cleared) {
+            PyThreadState_Clear(p);
+        }
         tstate_delete_common(p, /*release_gil=*/0, /*is_unlinked=*/1);
         if (is_after_fork) {
             free_threadstate((_PyThreadStateImpl *)p);
@@ -3938,17 +3950,18 @@ PyThreadState_Release(PyThreadStateToken *token)
         ++tstate->ensure.counter;
         PyThreadState_Clear(tstate);
         --tstate->ensure.counter;
+        // Unlink the cleared thread state before releasing the GIL or
+        // allowing a stop-the-world pause, as in PyGILState_Release().
+        _PyThreadState_DeleteCurrent(tstate);
+        if (to_restore != NULL) {
+            _PyThreadState_Attach(to_restore);
+        }
     }
-    else if (owned_guard != NULL) {
+    else {
         tstate->ensure.owned_guard = NULL;
-    }
-
-    PyThreadState *check_tstate = PyThreadState_Swap(to_restore);
-    (void)check_tstate;
-    assert(check_tstate == tstate);
-
-    if (tstate->ensure.delete_on_release) {
-        PyThreadState_Delete(tstate);
+        PyThreadState *check_tstate = PyThreadState_Swap(to_restore);
+        (void)check_tstate;
+        assert(check_tstate == tstate);
     }
 
     if (owned_guard != NULL) {

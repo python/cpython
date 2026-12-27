@@ -217,7 +217,11 @@ _Py_brc_remove_thread(PyThreadState *tstate)
         PyMutex_Lock(&bucket->mutex);
         empty = (brc->objects_to_merge.head == NULL);
         if (empty) {
-            llist_remove(&brc->bucket_node);
+            // A fork may have interrupted PyThreadState_Clear() in a
+            // delayed decref after the thread was already removed.
+            if (brc->bucket_node.next != NULL) {
+                llist_remove(&brc->bucket_node);
+            }
         }
         else {
             _PyObjectStack_Merge(&brc->local_objects_to_merge,

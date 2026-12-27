@@ -745,6 +745,12 @@ PyOS_BeforeFork(void)
 
     _PyImport_AcquireLock(interp);
     _PyEval_StopTheWorldAll(&_PyRuntime);
+#ifdef Py_GIL_DISABLED
+    // A detached thread can reserve a bytecode index before publishing
+    // its thread state. Keep the pool consistent across fork: the child
+    // returns indices to it while clearing the other thread states.
+    PyMutex_LockFlags(&interp->tlbc_indices.mutex, _Py_LOCK_DONT_DETACH);
+#endif
     HEAD_LOCK(&_PyRuntime);
     _PyWarnings_BeforeFork(interp);
 }
@@ -753,9 +759,12 @@ void
 PyOS_AfterFork_Parent(void)
 {
     HEAD_UNLOCK(&_PyRuntime);
+    PyInterpreterState *interp = _PyInterpreterState_GET();
+#ifdef Py_GIL_DISABLED
+    PyMutex_Unlock(&interp->tlbc_indices.mutex);
+#endif
     _PyEval_StartTheWorldAll(&_PyRuntime);
 
-    PyInterpreterState *interp = _PyInterpreterState_GET();
     _PyImport_ReleaseLock(interp);
     run_at_forkers(interp->after_forkers_parent, 0);
 }

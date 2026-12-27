@@ -37,6 +37,7 @@
 #include "pycore_pyerrors.h"      // _PyErr_ChainExceptions1()
 #include "pycore_pylifecycle.h"   // _PyInterpreterConfig_InitFromDict()
 #include "pycore_pystate.h"       // _PyThreadState_GET()
+#include "pycore_pythread.h"      // PyThread_start_joinable_thread()
 #include "pycore_runtime_structs.h" // _PY_NSMALLPOSINTS
 #include "pycore_time.h"          // _PyTime_FromSecondsObject()
 #include "pycore_unicodeobject.h" // _PyUnicode_TransformDecimalAndSpaceToASCII()
@@ -2175,6 +2176,63 @@ tracemalloc_get_traceback(PyObject *self, PyObject *args)
 }
 
 
+#ifdef Py_CAN_START_THREADS
+struct clear_tstate_data {
+    PyInterpreterState *interp;
+    PyEvent detached;
+    PyEvent done;
+};
+
+static void
+clear_tstate_thread(void *arg)
+{
+    struct clear_tstate_data *data = arg;
+    PyThreadState *tstate = PyThreadState_New(data->interp);
+    assert(tstate != NULL);
+    PyEval_RestoreThread(tstate);
+    PyThreadState_Clear(tstate);
+    PyEval_SaveThread();
+
+    _PyEvent_Notify(&data->detached);
+    PyEvent_Wait(&data->done);
+    PyThreadState_Delete(tstate);
+}
+
+// Run the callback while a cleared, detached thread state is still linked.
+static PyObject *
+call_with_cleared_tstate(PyObject *self, PyObject *callback)
+{
+    struct clear_tstate_data data = {.interp = PyInterpreterState_Get()};
+    PyThread_ident_t ident;
+    PyThread_handle_t handle;
+    if (PyThread_start_joinable_thread(clear_tstate_thread, &data,
+                                       &ident, &handle) < 0) {
+        return PyErr_Format(PyExc_RuntimeError, "can't start thread");
+    }
+    PyEvent_Wait(&data.detached);
+    PyObject *result = PyObject_CallNoArgs(callback);
+    _PyEvent_Notify(&data.done);
+    Py_BEGIN_ALLOW_THREADS
+    int err = PyThread_join_thread(handle);
+    assert(err == 0);
+    Py_END_ALLOW_THREADS
+    return result;
+}
+#endif
+
+static PyObject *
+set_tstate_dict_item(PyObject *self, PyObject *value)
+{
+    PyObject *dict = PyThreadState_GetDict();
+    if (dict == NULL) {
+        return PyErr_NoMemory();
+    }
+    if (PyDict_SetItemString(dict, "_testinternalcapi", value) < 0) {
+        return NULL;
+    }
+    Py_RETURN_NONE;
+}
+
 // Test PyThreadState C API
 static PyObject *
 test_tstate_capi(PyObject *self, PyObject *Py_UNUSED(args))
@@ -3602,6 +3660,10 @@ static PyMethodDef module_functions[] = {
      METH_VARARGS | METH_KEYWORDS},
     {"pending_identify", pending_identify, METH_VARARGS, NULL},
     {"_PyTraceMalloc_GetTraceback", tracemalloc_get_traceback, METH_VARARGS},
+#ifdef Py_CAN_START_THREADS
+    {"call_with_cleared_tstate", call_with_cleared_tstate, METH_O, NULL},
+#endif
+    {"set_tstate_dict_item", set_tstate_dict_item, METH_O, NULL},
     {"test_tstate_capi", test_tstate_capi, METH_NOARGS, NULL},
     {"_PyUnicode_TransformDecimalAndSpaceToASCII", unicode_transformdecimalandspacetoascii, METH_O},
     {"new_invalid_str", new_invalid_str, METH_NOARGS},

@@ -1,0 +1,2 @@
+Fix a crash after :func:`os.fork` when another thread is clearing or
+has just cleared its :c:type:`PyThreadState`.
