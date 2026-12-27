@@ -2872,6 +2872,41 @@ class TestThreadState(unittest.TestCase):
     def test_gilstate_matches_current(self):
         _testcapi.test_current_tstate_matches()
 
+    @support.requires_fork()
+    @threading_helper.requires_working_threading()
+    def check_fork_with_guard(self, mode, repeat=1):
+        # gh-164116: The child must run normal interpreter shutdown. A guard
+        # left behind by the vanished worker would block it indefinitely.
+        code = textwrap.dedent("""
+            import _testinternalcapi
+            import os
+            import sys
+            from test import support
+
+            for _ in range(int(sys.argv[2])):
+                pid = _testinternalcapi.fork_with_guard(os.fork, sys.argv[1])
+                if not pid:
+                    sys.exit(0)
+                support.wait_process(pid, exitcode=0,
+                                     timeout=support.SHORT_TIMEOUT)
+        """)
+        args = ['-X', f'gil={int(sys._is_gil_enabled())}']
+        if mode == 'churn' and Py_GIL_DISABLED:
+            # Avoid an unrelated deadlock if fork catches the worker
+            # holding the thread-local bytecode index pool lock.
+            args.extend(['-X', 'tlbc=0'])
+        assert_python_ok(*args, '-W', 'ignore::DeprecationWarning',
+                         '-c', code, mode, str(repeat))
+
+    def test_fork_with_gilstate_guard(self):
+        self.check_fork_with_guard('gilstate')
+
+    def test_fork_with_ensure_from_view_guard(self):
+        self.check_fork_with_guard('view')
+
+    def test_fork_with_gilstate_churn(self):
+        self.check_fork_with_guard('churn', 5)
+
 
 def get_test_funcs(mod, exclude_prefix=None):
     funcs = {}

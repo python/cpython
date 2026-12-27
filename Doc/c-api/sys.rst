@@ -77,6 +77,10 @@ Operating System Utilities
       :ref:`"main" interpreter <sub-interpreter-support>`).  The same is
       true for ``PyOS_AfterFork_Child()``.
 
+   Explicit :c:type:`PyInterpreterGuard` instances for the main interpreter
+   survive the fork, even if another thread created them.  If the child
+   calls :c:func:`Py_FinalizeEx`, it must close these guards too.
+
    .. versionadded:: 3.7
 
    .. seealso::

@@ -1041,6 +1041,11 @@ struct _is {
     // If this is _PyInterpreterGuard_GUARDS_NOT_ALLOWED, then finalization
     // guards can no longer be created.
     uintptr_t finalization_guards;
+#ifdef HAVE_FORK
+    // Guards handed to callers of the public PyInterpreterGuard API.
+    // Unlike implicit guards, they can be passed between threads.
+    uintptr_t explicit_guards;
+#endif
 
     /* the initial PyInterpreterState.threads.head */
     _PyThreadStateImpl _initial_thread;

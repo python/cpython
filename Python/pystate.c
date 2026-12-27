@@ -2277,6 +2277,8 @@ _PyThreadState_DeleteList(PyThreadState *list, int is_after_fork)
         PyThreadState_Clear(p);
         tstate_delete_common(p, /*release_gil=*/0, /*is_unlinked=*/1);
         if (is_after_fork) {
+            // PyOS_AfterFork_Child() already excluded this guard.
+            PyMem_RawFree(p->ensure.owned_guard);
             free_threadstate((_PyThreadStateImpl *)p);
         }
         else {
@@ -3234,6 +3236,11 @@ PyGILState_Check(void)
     return (tstate == tcur);
 }
 
+// Implicit guards contribute to the finalization count, but only the
+// public PyInterpreterGuard API updates explicit_guards for fork().
+static PyInterpreterGuard *guard_from_view(PyInterpreterView *);
+static void close_guard(PyInterpreterGuard *);
+
 static PyInterpreterGuard *
 get_main_interp_guard(void)
 {
@@ -3242,7 +3249,7 @@ get_main_interp_guard(void)
         return NULL;
     }
 
-    PyInterpreterGuard *guard = PyInterpreterGuard_FromView(view);
+    PyInterpreterGuard *guard = guard_from_view(view);
     PyInterpreterView_Close(view);
     return guard;
 }
@@ -3279,7 +3286,7 @@ PyGILState_Ensure(void)
         assert(tcur->gilstate_counter == 1);
         tcur->gilstate_counter = 0;
         has_gil = 0; /* new thread state is never current */
-        PyInterpreterGuard_Close(guard);
+        close_guard(guard);
     }
     else {
         has_gil = holds_gil(tcur);
@@ -3720,6 +3727,9 @@ PyInterpreterGuard_FromCurrent(void)
         return NULL;
     }
 
+#ifdef HAVE_FORK
+    _Py_atomic_add_uintptr(&interp->explicit_guards, 1);
+#endif
     return guard;
 }
 
@@ -3738,11 +3748,24 @@ release_interp_guard(PyInterpreterGuard *guard)
     assert(old_value > 0);
 }
 
-void
-PyInterpreterGuard_Close(PyInterpreterGuard *guard)
+static void
+close_guard(PyInterpreterGuard *guard)
 {
     release_interp_guard(guard);
     PyMem_RawFree(guard);
+}
+
+void
+PyInterpreterGuard_Close(PyInterpreterGuard *guard)
+{
+#ifdef HAVE_FORK
+    // Update the fork count while the guard still pins the interpreter.
+    uintptr_t old_explicit = _Py_atomic_add_uintptr(
+        &guard->interp->explicit_guards, -1);
+    assert(old_explicit > 0);
+    (void)old_explicit;
+#endif
+    close_guard(guard);
 }
 
 int
@@ -3783,8 +3806,8 @@ PyInterpreterView_Close(PyInterpreterView *view)
     PyMem_RawFree(view);
 }
 
-PyInterpreterGuard *
-PyInterpreterGuard_FromView(PyInterpreterView *view)
+static PyInterpreterGuard *
+guard_from_view(PyInterpreterView *view)
 {
     assert(view != NULL);
     int64_t interp_id = view->id;
@@ -3817,6 +3840,18 @@ PyInterpreterGuard_FromView(PyInterpreterView *view)
     }
 
     assert(guard->interp != NULL);
+    return guard;
+}
+
+PyInterpreterGuard *
+PyInterpreterGuard_FromView(PyInterpreterView *view)
+{
+    PyInterpreterGuard *guard = guard_from_view(view);
+#ifdef HAVE_FORK
+    if (guard != NULL) {
+        _Py_atomic_add_uintptr(&guard->interp->explicit_guards, 1);
+    }
+#endif
     return guard;
 }
 
@@ -3879,14 +3914,14 @@ PyThreadStateToken *
 PyThreadState_EnsureFromView(PyInterpreterView *view)
 {
     assert(view != NULL);
-    PyInterpreterGuard *guard = PyInterpreterGuard_FromView(view);
+    PyInterpreterGuard *guard = guard_from_view(view);
     if (guard == NULL) {
         return NULL;
     }
 
     PyThreadStateToken *result = (PyThreadStateToken *)PyThreadState_Ensure(guard);
     if (result == NULL) {
-        PyInterpreterGuard_Close(guard);
+        close_guard(guard);
         return NULL;
     }
 
@@ -3895,7 +3930,7 @@ PyThreadState_EnsureFromView(PyInterpreterView *view)
 
     if (tstate->ensure.owned_guard != NULL) {
         assert(tstate->ensure.owned_guard->interp == guard->interp);
-        PyInterpreterGuard_Close(guard);
+        close_guard(guard);
     }
     else {
         assert(tstate->ensure.owned_guard == NULL);
@@ -3952,6 +3987,6 @@ PyThreadState_Release(PyThreadStateToken *token)
     }
 
     if (owned_guard != NULL) {
-        PyInterpreterGuard_Close(owned_guard);
+        close_guard(owned_guard);
     }
 }
