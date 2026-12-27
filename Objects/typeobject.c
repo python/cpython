@@ -3533,9 +3533,13 @@ mro_check(PyTypeObject *type, PyObject *mro)
 
     solid = solid_base(type);
 
+    int found = 0;
     n = PyTuple_GET_SIZE(mro);
     for (i = 0; i < n; i++) {
         PyObject *obj = PyTuple_GET_ITEM(mro, i);
+        if (obj == (PyObject *)type) {
+            found = 1;
+        }
         if (!PyType_Check(obj)) {
             PyErr_Format(PyExc_TypeError,
                          "%N.mro() returned a non-class ('%T')", type, obj);
@@ -3550,6 +3554,12 @@ mro_check(PyTypeObject *type, PyObject *mro)
                 type, base);
             return -1;
         }
+    }
+    if (!found) {
+        PyErr_Format(PyExc_TypeError,
+                     "%N.mro() returned a sequence which does not contain "
+                     "the class itself", type);
+        return -1;
     }
 
     return 0;

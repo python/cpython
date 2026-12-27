@@ -2089,6 +2089,26 @@ class ClassPropertiesAndMethods(unittest.TestCase):
         else:
             self.fail("non-sequence mro() return not caught")
 
+        # gh-83846: the MRO must contain the class itself.
+        class _metaclass(type):
+            drop = True
+            def mro(self):
+                mro = type.mro(self)
+                return mro[1:] if _metaclass.drop else mro
+        msg = r"X\.mro\(\) returned a sequence which does not contain the class itself"
+        with self.assertRaisesRegex(TypeError, msg):
+            class X(metaclass=_metaclass):
+                pass
+        _metaclass.drop = False
+        class X(metaclass=_metaclass):
+            pass
+        class Y:
+            pass
+        _metaclass.drop = True
+        with self.assertRaisesRegex(TypeError, msg):
+            X.__bases__ = (Y,)
+        self.assertEqual(X.__mro__, (X, object))
+
     def test_overloading(self):
         # Testing operator overloading...
 
