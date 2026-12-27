@@ -4,7 +4,7 @@ import unittest
 from test import support
 from test.support import import_helper
 from test.support import threading_helper
-from test.support.script_helper import assert_python_failure
+from test.support.script_helper import assert_python_failure, assert_python_ok
 from threading import Thread
 
 try:
@@ -25,6 +25,7 @@ INVALID_CHAR = MAX_UNICODE + 1
 # Maximum invalid character which fits into 32-bit Py_UCS4
 MAX_INVALID_CHAR = 0xFFFF_FFFF
 NULL = None
+USED_STR_ERROR = 'Cannot modify a string currently used'
 
 class Str(str):
     pass
@@ -76,9 +77,27 @@ class CAPITest(unittest.TestCase):
         # Test PyUnicode_CheckExact()
         self._test_check(_testlimitedcapi.unicode_checkexact, exact=True)
 
+    def assert_is_mutable(self, result, refcnt):
+        # Check that result is a "mutable" Unicode string
+        self.assertEqual(refcnt, 1)
+        self.assertFalse(sys._is_immortal(result))
+
+    def assert_is_empty_singleton(self, result):
+        # Check that result is the empty string singleton
+        self.assertEqual(result, '')
+        self.assertTrue(sys._is_immortal(result))
+
     def test_new(self):
         """Test PyUnicode_New()"""
-        new = _testcapi.unicode_new
+        _unicode_new = _testcapi.unicode_new
+
+        def new(size, maxchar):
+            result = _unicode_new(size, maxchar)
+            if size != 0:
+                self.assert_is_mutable(result, sys.getrefcount(result))
+            else:
+                self.assert_is_empty_singleton(result)
+            return result
 
         for maxchar in 0, 0x61, 0xa1, 0x4f60, 0x1f600, 0x10ffff:
             self.assertEqual(new(0, maxchar), '')
@@ -123,6 +142,10 @@ class CAPITest(unittest.TestCase):
                         self.assertEqual(fill(to, start, length, fill_char),
                                         (expected, filled))
 
+        # A string with 2 references cannot be modified
+        with self.assertRaisesRegex(SystemError, USED_STR_ERROR):
+            fill('abc', 0, 3, ord('x'), incref=True)
+
         s = strings[0]
         self.assertRaises(IndexError, fill, s, -1, 0, 0x78)
         self.assertRaises(IndexError, fill, s, PY_SSIZE_T_MIN, 0, 0x78)
@@ -162,7 +185,12 @@ class CAPITest(unittest.TestCase):
 
     def test_writechar(self):
         """Test PyUnicode_WriteChar()"""
-        self._test_writechar(_testlimitedcapi.unicode_writechar, check=True)
+        writechar = _testlimitedcapi.unicode_writechar
+        self._test_writechar(writechar, check=True)
+
+        # A string with 2 references cannot be modified
+        with self.assertRaisesRegex(SystemError, USED_STR_ERROR):
+            writechar('abc', 1, ord('x'), incref=True)
 
     def test_write_macro(self):
         """Test PyUnicode_WRITE()"""
@@ -170,27 +198,72 @@ class CAPITest(unittest.TestCase):
 
     def test_resize(self):
         """Test PyUnicode_Resize()"""
-        resize = _testlimitedcapi.unicode_resize
+        _resize = _testlimitedcapi.unicode_resize
+        resize_null = _testlimitedcapi.unicode_resize_null
+
+        def resize(s, length, new=True, compute_hash=False):
+            if s is not NULL and isinstance(s, str):
+                old_length = len(s)
+            else:
+                old_length = 0
+            result, int_result, refcnt, is_new_obj = _resize(s, length,
+                                                             new, compute_hash)
+            self.assertEqual(int_result, 0)
+
+            if length == old_length:
+                # Return the same object unchanged
+                self.assertFalse(is_new_obj)
+            elif length == 0:
+                # Get the empty Unicode string
+                self.assert_is_empty_singleton(result)
+                self.assertTrue(is_new_obj)
+            elif (not new) or compute_hash:
+                # Get a fresh copy
+                self.assert_is_mutable(result, refcnt)
+                self.assertTrue(is_new_obj)
+            else:
+                # In-size replace can return the same address, or not.
+                # So 'is_new_obj' cannot be tested.
+                self.assert_is_mutable(result, refcnt)
+
+            return result
 
         strings = [
             # all strings have exactly 3 characters
             'abc', '\xa1\xa2\xa3', '\u4f60\u597d\u4e16',
             '\U0001f600\U0001f601\U0001f602'
         ]
-        for s in strings:
-            self.assertEqual(resize(s, 3), (s, 0))
-            self.assertEqual(resize(s, 2), (s[:2], 0))
-            self.assertEqual(resize(s, 4), (s + '\0', 0))
-            self.assertEqual(resize(s, 10), (s + '\0'*7, 0))
-            self.assertEqual(resize(s, 0), ('', 0))
-            self.assertRaises(MemoryError, resize, s, PY_SSIZE_T_MAX)
-            self.assertRaises(SystemError, resize, s, -1)
-            self.assertRaises(SystemError, resize, s, PY_SSIZE_T_MIN)
+        for new in (True, False):
+            for compute_hash in (True, False):
+                for s in strings:
+                    with self.subTest(new=new, compute_hash=compute_hash, s=s):
+                        self.assertEqual(resize(s, 3, new, compute_hash),
+                                         s)
+                        self.assertEqual(resize(s, 2, new, compute_hash),
+                                         s[:2])
+                        self.assertEqual(resize(s, 4, new, compute_hash),
+                                         s + '\0')
+                        self.assertEqual(resize(s, 10, new, compute_hash),
+                                         s + '\0'*7)
+                        self.assertEqual(resize(s, 0, new, compute_hash),
+                                         '')
+
+                        with self.assertRaises(MemoryError):
+                            resize(s, PY_SSIZE_T_MAX, new, compute_hash)
+                        with self.assertRaises(SystemError):
+                            resize(s, -1, new, compute_hash)
+                        with self.assertRaises(SystemError):
+                            resize(s, PY_SSIZE_T_MIN, new, compute_hash)
+
         self.assertRaises(SystemError, resize, b'abc', 0)
         self.assertRaises(SystemError, resize, [], 0)
         self.assertRaises(SystemError, resize, NULL, 0)
         # TODO: Test PyUnicode_Resize() with non-modifiable and legacy unicode
         # and with NULL as the address.
+
+        # Test PyUnicode_Resize(NULL, length)
+        self.assertRaises(SystemError, resize_null, 0)
+        self.assertRaises(SystemError, resize_null, 123)
 
     def test_append(self):
         """Test PyUnicode_Append()"""
@@ -315,6 +388,7 @@ class CAPITest(unittest.TestCase):
 
         # Test invalid UCS-4 string. Create an invalid string in release mode,
         # or raise SystemError in debug mode.
+        built_with_assert = support.built_with_c_assertions()
         for invalid_char in (INVALID_CHAR, MAX_INVALID_CHAR):
             with self.subTest(invalid_char=invalid_char):
                 # Test single character
@@ -325,9 +399,12 @@ class CAPITest(unittest.TestCase):
                 s = 'valid'.encode(enc4) + ucs4_char
                 if support.Py_DEBUG:
                     self.assertRaises(SystemError, fromkindanddata, 4, s)
-                else:
+                elif not built_with_assert :
                     result = fromkindanddata(4, s)
                     assert_invalid_string(self, result)
+                else:
+                    # PyUnicode_FromKindAndData() fails with an assertion error
+                    pass
 
     def test_substring(self):
         """Test PyUnicode_Substring()"""
@@ -498,6 +575,7 @@ class CAPITest(unittest.TestCase):
         # truncated string
         check_format('abc',
                      b'%.3s', b'abcdef')
+        check_format('', b'%.0s', b'abcdef')
         check_format('abc[',
                      b'%.6s', 'abc[\u20ac]'.encode('utf8'))
         check_format('abc[\u20ac',
@@ -533,9 +611,17 @@ class CAPITest(unittest.TestCase):
                      b'%.3S', '\u20acABCDEF')
         check_format('\u20acAB',
                      b'%.3U', '\u20acABCDEF')
+        check_format('', b'%.0A', 'abc')
+        check_format('', b'%.0R', 'abc')
+        check_format('', b'%.0S', 'abc')
+        check_format('', b'%.0U', 'abc')
+        check_format('', b'%.0T', py_object('abc'))
+        check_format('', b'%.0N', py_object(str))
 
         check_format('\u20acAB',
                      b'%.3V', '\u20acABCDEF', None)
+        check_format('', b'%.0V', 'abc', None)
+        check_format('', b'%.0V', None, b'abc')
         check_format('abc[',
                      b'%.6V', None, 'abc[\u20ac]'.encode('utf8'))
         check_format('abc[\u20ac',
@@ -752,6 +838,7 @@ class CAPITest(unittest.TestCase):
                      b'%.1ls', c_wchar_p('\U0001f4bb+\U0001f40d'))
         check_format('\U0001f4bb+' if sizeof(c_wchar) > 2 else '\U0001f4bb',
                      b'%.2ls', c_wchar_p('\U0001f4bb+\U0001f40d'))
+        check_format('', b'%.0ls', c_wchar_p('abc'))
 
         # test %lV
         check_format('abc',
@@ -774,6 +861,7 @@ class CAPITest(unittest.TestCase):
                      b'%.1lV', None, c_wchar_p('\U0001f4bb+\U0001f40d'))
         check_format('\U0001f4bb+' if sizeof(c_wchar) > 2 else '\U0001f4bb',
                      b'%.2lV', None, c_wchar_p('\U0001f4bb+\U0001f40d'))
+        check_format('', b'%.0lV', None, c_wchar_p('abc'))
 
         # test %T
         check_format('type: str',
@@ -1742,6 +1830,11 @@ class CAPITest(unittest.TestCase):
         self.assertRaises(SystemError, unicode_copycharacters, s, 0, s, 0, PY_SSIZE_T_MIN)
         self.assertRaises(SystemError, unicode_copycharacters, s, 0, b'', 0, 0)
         self.assertRaises(SystemError, unicode_copycharacters, s, 0, [], 0, 0)
+
+        # A string with 2 references cannot be modified
+        with self.assertRaisesRegex(SystemError, USED_STR_ERROR):
+            unicode_copycharacters('abc', 0, 'abc', 0, 1, incref=True)
+
         # CRASHES unicode_copycharacters(s, 0, NULL, 0, 0)
         # TODO: Test PyUnicode_CopyCharacters() with non-unicode and
         # non-modifiable unicode as "to".
@@ -1801,7 +1894,9 @@ class CAPITest(unittest.TestCase):
 
         def fresh_string(text):
             # Create a new string object by decoding a bytes string.
-            return text.encode().decode()
+            # Add a suffix to make sure that it's not interned, even if
+            # the string is interned in the PYC file (Free Threading).
+            return (text + ' suffix').encode().decode()
 
         s = fresh_string('hello')
         self.assertEqual(check_interned(s), SSTATE_NOT_INTERNED)
@@ -1884,6 +1979,47 @@ class CAPITest(unittest.TestCase):
         # CRASHES unicode_equal("abc", NULL)
         # CRASHES unicode_equal(NULL, "abc")
 
+    def test_pyunicode_dump(self):
+        try:
+            ctypes.pythonapi._PyUnicode_Dump
+        except AttributeError:
+            self.skipTest("_PyUnicode_Dump not available")
+        proc = assert_python_ok('-c', """
+            import sys, ctypes
+            _PyUnicode_Dump = ctypes.pythonapi._PyUnicode_Dump
+            _PyUnicode_Dump.argtypes = [ctypes.py_object]
+            _PyUnicode_Dump.restype = None
+            PyUnicode_AsUTF8 = ctypes.pythonapi.PyUnicode_AsUTF8
+            PyUnicode_AsUTF8.argtypes = [ctypes.py_object]
+            PyUnicode_AsUTF8.restype = ctypes.c_char_p
+            for s in (
+                "ASCII parrot", "latin1 møøse",
+                "UCS2 half‐a‐bee", "UCS4 \N{RABBIT}"
+            ):
+                print(s, flush=True)
+                _PyUnicode_Dump(s)
+                PyUnicode_AsUTF8(s)
+                _PyUnicode_Dump(s)
+                sys.stdout.flush()
+        """.encode(), PYTHONIOENCODING='UTF-8')
+        stdout = proc.out.decode().replace('\r', '')
+        self.assertRegex(stdout, textwrap.dedent(r"""
+            \A
+            ASCII parrot\n
+            ascii: len=12, data=[^\n]*\n
+            ascii: len=12, data=[^\n]*\n
+            latin1 møøse\n
+            latin1: len=12, utf8=NULL \(0\), data=[^\n]*\n
+            latin1: len=12, utf8=[^\n]* \(14\), data=[^\n]*\n
+            UCS2 half‐a‐bee\n
+            UCS2: len=15, utf8=NULL \(0\), data=[^\n]*\n
+            UCS2: len=15, utf8=[^\n]* \(19\), data=[^\n]*\n
+            UCS4 \N{RABBIT}\n
+            UCS4: len=6, utf8=NULL \(0\), data=[^\n]*\n
+            UCS4: len=6, utf8=[^\n]* \(9\), data=[^\n]*\n
+            \Z
+            """).strip().replace('\n', ''))
+
 
 class PyUnicodeWriterTest(unittest.TestCase):
     def create_writer(self, size):
@@ -1955,6 +2091,21 @@ class PyUnicodeWriterTest(unittest.TestCase):
         result = writer.finish()
         self.assertEqual(result, 'abc')
         self.assertIs(type(result), str)
+
+    def test_repr(self):
+        # Test PyUnicodeWriter_WriteRepr()
+        writer = self.create_writer(0)
+        writer.write_str('str=')
+        writer.write_repr('abc')
+        writer.write_str(' int=')
+        writer.write_repr(123)
+        writer.write_str(' none=')
+        writer.write_repr_none()
+        obj = object()
+        writer.write_str(' obj=')
+        writer.write_repr(obj)
+        self.assertEqual(writer.finish(),
+                         f"str='abc' int=123 none=None obj={obj!r}")
 
     def test_repr_null(self):
         writer = self.create_writer(0)
@@ -2170,6 +2321,7 @@ class PyUnicodeWriterTest(unittest.TestCase):
 
         # Invalid UCS-4 characters. Create an invalid string in release mode,
         # or raise SystemError in debug mode.
+        built_with_assert = support.built_with_c_assertions()
         writer = self.create_writer(0)
         for invalid_char in (INVALID_CHAR, MAX_INVALID_CHAR):
             with self.subTest(invalid_char=invalid_char):
@@ -2189,9 +2341,12 @@ class PyUnicodeWriterTest(unittest.TestCase):
 
         if support.Py_DEBUG:
             self.assertEqual(writer.finish(), '')
-        else:
+        elif not built_with_assert:
             result = writer.finish()
             assert_invalid_string(self, result)
+        else:
+            # PyUnicodeWriter_Finish() fails with an assertion error
+            pass
 
         # Invalid size
         writer = self.create_writer(0)
