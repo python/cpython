@@ -2142,6 +2142,7 @@ class GeneralModuleTests(unittest.TestCase):
                 source=_socket,
                 )
         enum._test_simple_enum(CheckedAddressFamily, socket.AddressFamily)
+
     def test_socketkind_enum(self):
         import _socket, enum
         CheckedSocketKind = enum._old_convert_(
