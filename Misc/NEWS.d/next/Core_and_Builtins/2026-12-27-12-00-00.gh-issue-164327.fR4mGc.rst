@@ -1,0 +1,3 @@
+Fix a crash in free-threaded builds where garbage collection could reclaim
+objects still referenced by local variables when a function or coroutine
+returns, or when a generator returns or is closed.
