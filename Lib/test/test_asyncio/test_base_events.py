@@ -63,12 +63,18 @@ class LazyImportTests(unittest.TestCase):
 
     @support.cpython_only
     def test_lazy_imports(self):
+        lazy_modules = {
+            "asyncio.graph", "asyncio.locks", "asyncio.queues",
+            "asyncio.staggered", "asyncio.streams", "asyncio.subprocess",
+            "asyncio.taskgroups", "asyncio.threads", "asyncio.timeouts",
+            "dataclasses", "inspect",
+        }
+        if sys.platform != 'win32':
+            # asyncio.windows_utils subclasses subprocess.Popen.
+            lazy_modules.add("subprocess")
         import_helper.ensure_lazy_imports(
             "asyncio",
-            {"asyncio.graph", "asyncio.locks", "asyncio.queues",
-             "asyncio.staggered", "asyncio.streams", "asyncio.subprocess",
-             "asyncio.taskgroups", "asyncio.threads", "asyncio.timeouts",
-             "dataclasses", "inspect"},
+            lazy_modules,
             additional_code=textwrap.dedent("""
                 async def main():
                     await asyncio.sleep(0)

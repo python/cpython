@@ -8,7 +8,6 @@ import selectors
 import signal
 import socket
 import stat
-import subprocess
 import sys
 import threading
 import warnings
@@ -27,6 +26,7 @@ from . import transports
 from .log import logger
 
 lazy import inspect
+lazy import subprocess
 
 
 __all__ = (
