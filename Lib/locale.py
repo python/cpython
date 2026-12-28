@@ -296,6 +296,8 @@ def currency(val, symbol=True, grouping=False, international=False):
         separated = conv[val<0 and 'n_sep_by_space' or 'p_sep_by_space']
 
         if precedes:
+            if international and separated and smb[-1] == ' ':
+                smb = smb[:-1]
             s = smb + (separated and ' ' or '') + s
         else:
             if international and smb[-1] == ' ':

@@ -333,6 +333,26 @@ class TestFrFRNumberFormatting(FrFRCookedTest, BaseFormattingTest):
             grouping=True, international=True)
 
 
+class TestPtBRNumberFormatting(FrFRCookedTest, BaseFormattingTest):
+    # Test currency formatting with a cooked "pt_BR" locale, where the
+    # currency symbol precedes the value and is separated by a space.
+
+    cooked_values = FrFRCookedTest.cooked_values | {
+        'currency_symbol': 'R$',
+        'int_curr_symbol': 'BRL ',
+        'mon_thousands_sep': '.',
+        'n_cs_precedes': 1,
+        'p_cs_precedes': 1,
+    }
+
+    def test_currency(self):
+        self._test_currency(50000, "R$ 50.000,00", grouping=True)
+        self._test_currency(50000, "BRL 50.000,00",
+            grouping=True, international=True)
+        self._test_currency(-50000, "-BRL 50.000,00",
+            grouping=True, international=True)
+
+
 class TestCollation(unittest.TestCase):
     # Test string collation functions
 
