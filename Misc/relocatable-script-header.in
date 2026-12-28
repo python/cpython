@@ -1,0 +1,3 @@
+#!/bin/sh
+'''exec' "$(dirname "$(realpath "$0" 2>/dev/null || printf %s "$0")")/@PYTHON@" "$0" "$@"
+' '''

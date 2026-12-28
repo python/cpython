@@ -177,11 +177,11 @@ Tables/dicts
       the source.
 
 Integers
-   TOML recommends supporting integers in ``range(−2**63, 2**63)``.
+   TOML recommends supporting integers in ``range(-2**63, 2**63)``.
 
    .. impl-detail::
       :mod:`!tomllib` uses :ref:`Python's limit on integer string conversion
-      <int_max_str_digits>` (4300 digits by default).
+      <int_max_str_digits>`.
 
 Floats
    TOML recommends supporting at least IEEE 754 binary64 values,

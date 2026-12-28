@@ -1,0 +1,2 @@
+The iOS testbed now initializes the Python interpreter in non-isolated mode.
+This ensures content in the ``app`` folder is on the path at runtime.
