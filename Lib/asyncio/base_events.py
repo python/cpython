@@ -31,7 +31,6 @@ import time
 import traceback
 import warnings
 import weakref
-lazy import inspect
 
 from . import constants
 from . import coroutines
@@ -39,13 +38,15 @@ from . import events
 from . import exceptions
 from . import futures
 from . import protocols
-lazy from . import sslproto
-lazy from . import staggered
 from . import tasks
-lazy from . import timeouts
 from . import transports
 from . import trsock
 from .log import logger
+
+lazy import inspect
+lazy from . import sslproto
+lazy from . import staggered
+lazy from . import timeouts
 
 
 __all__ = 'BaseEventLoop','Server',

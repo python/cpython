@@ -1,10 +1,11 @@
 import functools
-lazy import inspect
 import reprlib
 import sys
 import traceback
 
 from . import constants
+
+lazy import inspect
 
 
 def _get_function_source(func):

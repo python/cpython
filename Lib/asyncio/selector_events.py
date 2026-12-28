@@ -21,10 +21,11 @@ from . import constants
 from . import events
 from . import futures
 from . import protocols
-lazy from . import sslproto
 from . import transports
 from . import trsock
 from .log import logger
+
+lazy from . import sslproto
 
 _HAS_SENDMSG = hasattr(socket.socket, 'sendmsg')
 

@@ -13,7 +13,6 @@ __all__ = (
 import concurrent.futures
 import contextvars
 import functools
-lazy import inspect
 import itertools
 import math
 import types
@@ -25,6 +24,8 @@ from . import coroutines
 from . import events
 from . import exceptions
 from . import futures
+
+lazy import inspect
 lazy from . import queues
 lazy from . import timeouts
 

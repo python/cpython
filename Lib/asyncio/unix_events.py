@@ -12,7 +12,6 @@ import subprocess
 import sys
 import threading
 import warnings
-lazy import inspect
 
 from . import base_events
 from . import base_subprocess
@@ -25,6 +24,8 @@ from . import selector_events
 from . import tasks
 from . import transports
 from .log import logger
+
+lazy import inspect
 
 
 __all__ = (
