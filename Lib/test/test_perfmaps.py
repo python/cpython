@@ -16,7 +16,6 @@ if not support.supports_perf_trampoline_profiling():
 class TestPerfMapWriting(unittest.TestCase):
     def tearDown(self):
         perf_map_state_teardown()
-        os_helper.unlink(f"/tmp/perf-{os.getpid()}.map")
 
     def test_write_perf_map_entry(self):
         self.assertEqual(write_perf_map_entry(0x1234, 5678, "entry1"), 0)
@@ -42,6 +41,7 @@ class TestPerfMapWriting(unittest.TestCase):
     def test_concurrent_write_and_teardown(self):
         # gh-162655: PyUnstable_PerfMapState_Fini() must not race with
         # concurrent PyUnstable_WritePerfMapEntry() calls.
+        self.addCleanup(os_helper.unlink, f"/tmp/perf-{os.getpid()}.map")
         num_workers = 8
         barrier = threading.Barrier(num_workers + 1)
         stop = threading.Event()

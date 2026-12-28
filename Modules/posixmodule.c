@@ -747,13 +747,11 @@ PyOS_BeforeFork(void)
     _PyEval_StopTheWorldAll(&_PyRuntime);
     HEAD_LOCK(&_PyRuntime);
     _PyWarnings_BeforeFork(interp);
-    _PyPerfMapState_BeforeFork();
 }
 
 void
 PyOS_AfterFork_Parent(void)
 {
-    _PyPerfMapState_AfterFork_Parent();
     HEAD_UNLOCK(&_PyRuntime);
     _PyEval_StartTheWorldAll(&_PyRuntime);
 
@@ -818,8 +816,6 @@ PyOS_AfterFork_Child(void)
     // Reinitialize it before any executor cleanup can unregister JIT code.
     _Py_jit_debug_mutex = (PyMutex){0};
 #endif
-
-    _PyPerfMapState_AfterFork_Child();
 
     // Thread-state cleanup can run finalizers that issue warnings.
     _PyWarnings_AfterFork(tstate->interp);

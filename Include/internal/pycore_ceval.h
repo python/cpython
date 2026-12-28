@@ -104,11 +104,6 @@ extern void _PyPerfTrampoline_GetCallbacks(_PyPerf_Callbacks *);
 extern int _PyPerfTrampoline_Init(int activate);
 extern int _PyPerfTrampoline_Fini(void);
 extern int _PyIsPerfTrampolineActive(void);
-#ifdef HAVE_FORK
-extern void _PyPerfMapState_BeforeFork(void);
-extern void _PyPerfMapState_AfterFork_Parent(void);
-extern void _PyPerfMapState_AfterFork_Child(void);
-#endif
 extern PyStatus _PyPerfTrampoline_AfterFork_Child(void);
 #ifdef PY_HAVE_PERF_TRAMPOLINE
 extern _PyPerf_Callbacks _Py_perfmap_callbacks;

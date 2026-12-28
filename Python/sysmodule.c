@@ -22,7 +22,7 @@ Data members:
 #include "pycore_import.h"        // _PyImport_SetDLOpenFlags()
 #include "pycore_initconfig.h"    // _PyStatus_EXCEPTION()
 #include "pycore_interpframe.h"   // _PyFrame_GetFirstComplete()
-#include "pycore_lock.h"          // PyMutex_LockFlags(), _PyMutex_at_fork_reinit()
+#include "pycore_lock.h"          // PyMutex_LockFlags()
 #include "pycore_long.h"          // _PY_LONG_MAX_STR_DIGITS_THRESHOLD
 #include "pycore_modsupport.h"    // _PyModule_CreateInitialized()
 #include "pycore_namespace.h"     // _PyNamespace_New()
@@ -2675,46 +2675,20 @@ perf_map_state_init_locked(void)
 #ifdef O_CLOEXEC
     flags |= O_CLOEXEC;
 #endif
-    snprintf(filename, sizeof(filename), "/tmp/perf-%jd.map",
-             (intmax_t)pid);
+    snprintf(filename, sizeof(filename) - 1, "/tmp/perf-%jd.map",
+                (intmax_t)pid);
     int fd = open(filename, flags, 0600);
     if (fd == -1) {
         return -1;
     }
-    perf_map_state.perf_map = fdopen(fd, "a");
-    if (perf_map_state.perf_map == NULL) {
-        int saved_errno = errno;
-        close(fd);
-        errno = saved_errno;
-        return -1;
+    else{
+        perf_map_state.perf_map = fdopen(fd, "a");
+        if (perf_map_state.perf_map == NULL) {
+            close(fd);
+            return -1;
+        }
     }
     return 0;
-}
-#endif
-
-#ifdef HAVE_FORK
-void
-_PyPerfMapState_BeforeFork(void)
-{
-#ifndef MS_WINDOWS
-    PyMutex_LockFlags(&perf_map_state.map_lock, _Py_LOCK_DONT_DETACH);
-#endif
-}
-
-void
-_PyPerfMapState_AfterFork_Parent(void)
-{
-#ifndef MS_WINDOWS
-    PyMutex_Unlock(&perf_map_state.map_lock);
-#endif
-}
-
-void
-_PyPerfMapState_AfterFork_Child(void)
-{
-#ifndef MS_WINDOWS
-    _PyMutex_at_fork_reinit(&perf_map_state.map_lock);
-#endif
 }
 #endif
 
@@ -2722,17 +2696,10 @@ PyAPI_FUNC(int) PyUnstable_PerfMapState_Init(void) {
 #ifndef MS_WINDOWS
     PyMutex_LockFlags(&perf_map_state.map_lock, _Py_LOCK_DONT_DETACH);
     int ret = perf_map_state_init_locked();
-    if (ret != 0) {
-        int saved_errno = errno;
-        PyMutex_Unlock(&perf_map_state.map_lock);
-        errno = saved_errno;
-        return ret;
-    }
     PyMutex_Unlock(&perf_map_state.map_lock);
-    return 0;
-#else
-    return 0;
+    return ret;
 #endif
+    return 0;
 }
 
 PyAPI_FUNC(int) PyUnstable_WritePerfMapEntry(
@@ -2744,10 +2711,8 @@ PyAPI_FUNC(int) PyUnstable_WritePerfMapEntry(
     PyMutex_LockFlags(&perf_map_state.map_lock, _Py_LOCK_DONT_DETACH);
     if (perf_map_state.perf_map == NULL) {
         int ret = perf_map_state_init_locked();
-        if (ret != 0) {
-            int saved_errno = errno;
+        if (ret != 0){
             PyMutex_Unlock(&perf_map_state.map_lock);
-            errno = saved_errno;
             return ret;
         }
     }
@@ -2761,10 +2726,10 @@ PyAPI_FUNC(int) PyUnstable_WritePerfMapEntry(
 PyAPI_FUNC(void) PyUnstable_PerfMapState_Fini(void) {
 #ifndef MS_WINDOWS
     PyMutex_LockFlags(&perf_map_state.map_lock, _Py_LOCK_DONT_DETACH);
-    FILE *fp = perf_map_state.perf_map;
-    perf_map_state.perf_map = NULL;
-    if (fp != NULL) {
-        fclose(fp);
+    if (perf_map_state.perf_map != NULL) {
+        // close the file
+        fclose(perf_map_state.perf_map);
+        perf_map_state.perf_map = NULL;
     }
     PyMutex_Unlock(&perf_map_state.map_lock);
 #endif
@@ -2772,20 +2737,18 @@ PyAPI_FUNC(void) PyUnstable_PerfMapState_Fini(void) {
 
 PyAPI_FUNC(int) PyUnstable_CopyPerfMapFile(const char* parent_filename) {
 #ifndef MS_WINDOWS
-    FILE* from = fopen(parent_filename, "r");
-    if (!from) {
-        return -1;
-    }
     PyMutex_LockFlags(&perf_map_state.map_lock, _Py_LOCK_DONT_DETACH);
     if (perf_map_state.perf_map == NULL) {
         int ret = perf_map_state_init_locked();
         if (ret != 0) {
-            int saved_errno = errno;
             PyMutex_Unlock(&perf_map_state.map_lock);
-            fclose(from);
-            errno = saved_errno;
             return ret;
         }
+    }
+    FILE* from = fopen(parent_filename, "r");
+    if (!from) {
+        PyMutex_Unlock(&perf_map_state.map_lock);
+        return -1;
     }
     char buf[4096];
     int result = 0;
@@ -2813,19 +2776,11 @@ PyAPI_FUNC(int) PyUnstable_CopyPerfMapFile(const char* parent_filename) {
             break;
         }
     }
-    if (result != 0) {
-        int saved_errno = errno;
-        PyMutex_Unlock(&perf_map_state.map_lock);
-        fclose(from);
-        errno = saved_errno;
-        return result;
-    }
-    PyMutex_Unlock(&perf_map_state.map_lock);
     fclose(from);
-    return 0;
-#else
-    return 0;
+    PyMutex_Unlock(&perf_map_state.map_lock);
+    return result;
 #endif
+    return 0;
 }
 
 /*[clinic input]
