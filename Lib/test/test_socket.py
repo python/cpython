@@ -51,6 +51,7 @@ support.requires_working_socket(module=True)
 HOST = socket_helper.HOST
 # test unicode string and carriage return
 MSG = 'Michael Gilfix was here\u1234\r\n'.encode('utf-8')
+MSG2 = 'Monty Python test'.encode('utf-8')
 
 VSOCKPORT = 1234
 AIX = platform.system() == "AIX"
@@ -3328,6 +3329,65 @@ class BasicUDPTest(ThreadedUDPSocketTest):
     def _testRecvFromNegative(self):
         self.cli.sendto(MSG, 0, (HOST, self.port))
 
+    # gh-69121: with MSG_TRUNC, recv() and recvfrom() must not return
+    # more bytes than requested, even if the datagram was longer.
+    @requireAttrs(socket, "MSG_TRUNC")
+    @unittest.skipIf(sys.platform == "win32", "Windows raises WSAEMSGSIZE")
+    def testRecvTrunc(self):
+        # Truncated read where recv() returns the real size of the datagram
+        msg = self.serv.recv(len(MSG) - 5, socket.MSG_TRUNC)
+        self.assertEqual(msg, MSG[:-5])
+
+        # Read the whole second datagram
+        msg = self.serv.recv(len(MSG2) + 5, socket.MSG_TRUNC)
+        self.assertEqual(msg, MSG2)
+
+    def _testRecvTrunc(self):
+        self.cli.sendto(MSG, 0, (HOST, self.port))
+        self.cli.sendto(MSG2, 0, (HOST, self.port))
+
+    @requireAttrs(socket, "MSG_TRUNC")
+    @requireAttrs(socket, "MSG_PEEK")
+    @unittest.skipIf(sys.platform == "win32", "Windows raises WSAEMSGSIZE")
+    def testRecvTruncPeek(self):
+        msg = self.serv.recv(len(MSG) - 5, socket.MSG_TRUNC | socket.MSG_PEEK)
+        self.assertEqual(msg, MSG[:-5])
+
+        msg = self.serv.recv(len(MSG))
+        self.assertEqual(msg, MSG)
+
+    def _testRecvTruncPeek(self):
+        self.cli.sendto(MSG, 0, (HOST, self.port))
+
+    @requireAttrs(socket, "MSG_TRUNC")
+    @unittest.skipIf(sys.platform == "win32", "Windows raises WSAEMSGSIZE")
+    def testRecvFromTrunc(self):
+        # Truncated read where recvfrom() returns the real size of the datagram
+        msg, addr = self.serv.recvfrom(len(MSG) - 5, socket.MSG_TRUNC)
+        self.assertEqual(msg, MSG[:-5])
+
+        # Read the whole second datagram
+        msg, addr = self.serv.recvfrom(len(MSG2) + 5, socket.MSG_TRUNC)
+        self.assertEqual(msg, MSG2)
+
+    def _testRecvFromTrunc(self):
+        self.cli.sendto(MSG, 0, (HOST, self.port))
+        self.cli.sendto(MSG2, 0, (HOST, self.port))
+
+    @requireAttrs(socket, "MSG_TRUNC")
+    @requireAttrs(socket, "MSG_PEEK")
+    @unittest.skipIf(sys.platform == "win32", "Windows raises WSAEMSGSIZE")
+    def testRecvFromTruncPeek(self):
+        msg, addr = self.serv.recvfrom(len(MSG) - 5,
+                                       socket.MSG_TRUNC | socket.MSG_PEEK)
+        self.assertEqual(msg, MSG[:-5])
+
+        msg, addr = self.serv.recvfrom(len(MSG))
+        self.assertEqual(msg, MSG)
+
+    def _testRecvFromTruncPeek(self):
+        self.cli.sendto(MSG, 0, (HOST, self.port))
+
 
 @unittest.skipUnless(HAVE_SOCKET_UDPLITE,
           'UDPLITE sockets required for this test.')
@@ -4990,7 +5050,31 @@ class SendmsgUDPTest(SendmsgConnectionlessTests, SendrecvmsgUDPTestBase):
 
 @requireAttrs(socket.socket, "recvmsg")
 class RecvmsgUDPTest(RecvmsgTests, SendrecvmsgUDPTestBase):
-    pass
+
+    # gh-69121: with MSG_TRUNC, recvmsg() must not return more bytes than
+    # requested, even if the datagram was longer.
+    @requireAttrs(socket, "MSG_TRUNC")
+    def testRecvmsgTruncFlag(self):
+        # Truncated read where recvmsg() returns the real size of the datagram
+        msg, ancdata, flags, addr = self.doRecvmsg(self.serv_sock,
+                                                   len(MSG) - 5, 0,
+                                                   socket.MSG_TRUNC)
+        self.assertEqual(msg, MSG[:-5])
+        self.assertEqual(ancdata, [])
+        self.checkFlags(flags, eor=False)
+
+        # Read the whole second datagram
+        msg, ancdata, flags, addr = self.doRecvmsg(self.serv_sock,
+                                                   len(MSG2) + 5, 0,
+                                                   socket.MSG_TRUNC)
+        self.assertEqual(msg, MSG2)
+        self.assertEqual(ancdata, [])
+        # macOS copies MSG_TRUNC from the flags argument to msg_flags.
+        self.checkFlags(flags, eor=True, ignore=socket.MSG_TRUNC)
+
+    def _testRecvmsgTruncFlag(self):
+        self.sendToServer(MSG)
+        self.sendToServer(MSG2)
 
 @requireAttrs(socket.socket, "recvmsg_into")
 class RecvmsgIntoUDPTest(RecvmsgIntoTests, SendrecvmsgUDPTestBase):
