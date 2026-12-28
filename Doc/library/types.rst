@@ -552,7 +552,7 @@ Additional Utility Classes and Functions
 Coroutine Utility Functions
 ---------------------------
 
-.. function:: coroutine(gen_func)
+.. function:: coroutine(func)
 
    This function transforms a :term:`generator` function into a
    :term:`coroutine function` which returns a generator-based coroutine.
@@ -561,9 +561,9 @@ Coroutine Utility Functions
    :term:`awaitable`.  However, it may not necessarily implement
    the :meth:`~object.__await__` method.
 
-   If *gen_func* is a generator function, it will be modified in-place.
+   If *func* is a generator function, it will be modified in-place.
 
-   If *gen_func* is not a generator function, it will be wrapped. If it
+   If *func* is not a generator function, it will be wrapped. If it
    returns an instance of :class:`collections.abc.Generator`, the instance
    will be wrapped in an *awaitable* proxy object.  All other types
    of objects will be returned as is.
