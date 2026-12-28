@@ -1401,6 +1401,21 @@ class GNUReadTest(LongnameTest, ReadTest, unittest.TestCase):
             s = os.stat(filename)
             self.assertLess(s.st_blocks * 512, s.st_size)
 
+    def test_truncated_sparse_extended_header(self):
+        # gh-158181: a missing extended sparse header must raise ReadError.
+        tarinfo = tarfile.TarInfo("sparse")
+        tarinfo.type = tarfile.GNUTYPE_SPARSE
+        buf = bytearray(tarinfo.tobuf(tarfile.GNU_FORMAT))
+        buf[482] = 1  # isextended
+        buf[148:156] = b" " * 8
+        buf[148:156] = b"%06o\0 " % tarfile.calc_chksums(bytes(buf))[0]
+        for tail in (b"", b"\0" * 100):
+            with self.subTest(tail=len(tail)):
+                with self.assertRaisesRegex(tarfile.ReadError,
+                                            "unexpected end of data"):
+                    tarfile.open(fileobj=io.BytesIO(bytes(buf) + tail),
+                                 mode="r:")
+
     def test_sparse_file_old(self):
         self._test_sparse_file("gnu/sparse")
 
