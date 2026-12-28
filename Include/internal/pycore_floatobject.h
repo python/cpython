@@ -10,6 +10,29 @@ extern "C" {
 
 #include "pycore_unicodeobject.h" // _PyUnicodeWriter
 
+// Preserve NaN bits on RISC-V without changing how finite values overflow.
+static inline int
+_PyFloat_PackNativeFloat(double x, char *p)
+{
+#ifdef __riscv
+    if (isnan(x)) {
+        return PyFloat_Pack4(x, p, PY_LITTLE_ENDIAN);
+    }
+#endif
+    float value = (float)x;
+    memcpy(p, &value, sizeof(value));
+    return 0;
+}
+
+static inline int
+_PyFloat_PackNativeComplex(Py_complex z, char *p)
+{
+    if (_PyFloat_PackNativeFloat(z.real, p) < 0) {
+        return -1;
+    }
+    return _PyFloat_PackNativeFloat(z.imag, p + sizeof(float));
+}
+
 /* runtime lifecycle */
 
 extern PyStatus _PyFloat_InitTypes(PyInterpreterState *);

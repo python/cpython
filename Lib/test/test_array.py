@@ -117,6 +117,9 @@ class MiscTest(unittest.TestCase):
                     b = array.array(typecode, [nan])
                     self.assertEqual(b.tobytes(), data)
 
+                    obj[0] = nan
+                    self.assertEqual(a.tobytes(), data)
+
     def test_fromlist_reentrant_index_mutation(self):
 
         class Evil:
