@@ -129,6 +129,10 @@ Initialization and termination
 
    See :func:`setupterm` for a caveat about calling it before this function.
 
+   Some curses libraries, such as some builds of ncurses older than 6.1,
+   support only one screen;
+   with them, creating a second screen raises :exc:`error`.
+
    .. versionadded:: 3.16
 
 .. function:: new_prescr()
@@ -136,6 +140,7 @@ Initialization and termination
    Return a new :ref:`screen <curses-screen-objects>`
    that can be used to call functions that affect global state
    before :func:`initscr` or :func:`newterm` is called.
+   See :func:`newterm` for a limitation of some curses libraries.
 
    Availability: if the underlying curses library provides ``new_prescr()``.
 
@@ -1038,7 +1043,7 @@ Terminfo database
 
    :func:`setupterm` (or :func:`initscr`) must be called first.
 
-   .. versionchanged:: next
+   .. versionchanged:: 3.16
       Added support of bytes parameters.
 
 .. function:: putp(str)

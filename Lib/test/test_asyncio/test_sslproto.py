@@ -71,6 +71,22 @@ class SslProtoHandshakeTests(test_utils.TestCase):
             sslproto.SSLProtocol(self.loop, app_proto, sslcontext, waiter,
                                  ssl_handshake_timeout=-10)
 
+    def test_handshake_timeout_nan(self):
+        sslcontext = test_utils.dummy_ssl_context()
+        app_proto = mock.Mock()
+        waiter = mock.Mock()
+        with self.assertRaisesRegex(ValueError, 'a positive number'):
+            sslproto.SSLProtocol(self.loop, app_proto, sslcontext, waiter,
+                                 ssl_handshake_timeout=float('nan'))
+
+    def test_shutdown_timeout_nan(self):
+        sslcontext = test_utils.dummy_ssl_context()
+        app_proto = mock.Mock()
+        waiter = mock.Mock()
+        with self.assertRaisesRegex(ValueError, 'a positive number'):
+            sslproto.SSLProtocol(self.loop, app_proto, sslcontext, waiter,
+                                 ssl_shutdown_timeout=float('nan'))
+
     def test_check_hostname_accepts_server_hostname(self):
         # Supplying a server_hostname succeeds with check_hostname enabled.
         sslcontext = test_utils.simple_client_sslcontext(disable_verify=False)
@@ -348,6 +364,78 @@ class SslProtoHandshakeTests(test_utils.TestCase):
         ssl_proto.resume_writing()
         transport.write.assert_called_once_with(data)
         transport.resume_reading.assert_not_called()
+
+    @support.subTests("abort", [False, True])
+    def test_close_in_data_received_after_eof(self, abort):
+        # gh-161560: after EOF from the peer, the application may pause
+        # reading and close the transport, or abort it, while it is being
+        # passed what the peer sent before the EOF.  The flush must not
+        # then try to switch the state again.
+        class Protocol(asyncio.Protocol):
+            def connection_made(self, transport):
+                self.transport = transport
+
+            def data_received(self, data):
+                if abort:
+                    self.transport.abort()
+                else:
+                    self.transport.pause_reading()
+                    self.transport.close()
+
+        errors = []
+        self.loop.set_exception_handler(lambda loop, ctx: errors.append(ctx))
+        ssl_proto = self.ssl_protocol(proto=Protocol())
+        transport = self.connection_made(ssl_proto, do_handshake=mock.Mock())
+        ssl_proto._sslobj.read.side_effect = [b'data', ssl.SSLWantReadError]
+        app_transport = ssl_proto._app_transport
+
+        app_transport.pause_reading()
+        self.assertTrue(ssl_proto.eof_received())
+        app_transport.resume_reading()
+        test_utils.run_briefly(self.loop)
+        test_utils.run_briefly(self.loop)
+        self.assertEqual(errors, [])
+        if abort:
+            transport._force_close.assert_called_once_with(None)
+        else:
+            transport.close.assert_called_once_with()
+
+    def test_resume_reading_after_eof(self):
+        # gh-161560: after EOF from the peer while reading is paused,
+        # is_closing() is true, but resuming reading still delivers what
+        # the peer sent before the EOF, then completes the shutdown.
+        class Protocol(asyncio.Protocol):
+            def __init__(self):
+                self.received = []
+                self.eof = 0
+
+            def data_received(self, data):
+                self.received.append(data)
+
+            def eof_received(self):
+                self.eof += 1
+
+        errors = []
+        self.loop.set_exception_handler(lambda loop, ctx: errors.append(ctx))
+        proto = Protocol()
+        ssl_proto = self.ssl_protocol(proto=proto)
+        transport = self.connection_made(ssl_proto, do_handshake=mock.Mock())
+        transport.is_closing.return_value = False
+        ssl_proto._sslobj.read.side_effect = [b'data', ssl.SSLWantReadError]
+        app_transport = ssl_proto._app_transport
+
+        self.assertFalse(app_transport.is_closing())
+        app_transport.pause_reading()
+        self.assertTrue(ssl_proto.eof_received())
+        self.assertTrue(app_transport.is_closing())
+        self.assertEqual(proto.received, [])
+        app_transport.resume_reading()
+        test_utils.run_briefly(self.loop)
+        test_utils.run_briefly(self.loop)
+        self.assertEqual(errors, [])
+        self.assertEqual(proto.received, [b'data'])
+        self.assertEqual(proto.eof, 1)
+        transport.close.assert_called_once_with()
 
 
 ##############################################################################
@@ -712,8 +800,7 @@ class BaseStartTLS(func_tests.FunctionalTestCaseMixin):
             with self.assertRaises(expected_exc):
                 await writer.start_tls(client_context, **kwargs)
             writer.close()
-            with self.assertRaises(expected_exc):
-                await writer.wait_closed()
+            await writer.wait_closed()
 
         with self.tcp_server(serve, timeout=self.TIMEOUT) as srv:
             self.loop.run_until_complete(

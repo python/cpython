@@ -48,10 +48,10 @@
         argv[i] = [[test_args objectAtIndex:i+1] UTF8String];
     }
 
-    // Generate an isolated Python configuration.
-    NSLog(@"Configuring isolated Python...");
-    PyPreConfig_InitIsolatedConfig(&preconfig);
-    PyConfig_InitIsolatedConfig(&config);
+    // Generate a Python configuration.
+    NSLog(@"Configuring Python...");
+    PyPreConfig_InitPythonConfig(&preconfig);
+    PyConfig_InitPythonConfig(&config);
 
     // Configure the Python interpreter:
     // Enforce UTF-8 encoding for stderr, stdout, file-system encoding and locale.

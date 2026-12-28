@@ -454,6 +454,21 @@ exit:
 }
 
 static PyObject *
+odict_richcompare_impl(PyObject *v, PyObject *w, int op);
+
+static PyObject *
+odict_richcompare(PyObject *v, PyObject *w, int op)
+{
+    PyObject *return_value = NULL;
+
+    Py_BEGIN_CRITICAL_SECTION2(v, w);
+    return_value = odict_richcompare_impl(v, w, op);
+    Py_END_CRITICAL_SECTION2();
+
+    return return_value;
+}
+
+static PyObject *
 odictiter_iternext_impl(PyObject *self);
 
 static PyObject *
@@ -467,4 +482,4 @@ odictiter_iternext(PyObject *self)
 
     return return_value;
 }
-/*[clinic end generated code: output=b729b3f1d40afcd9 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=2b1e91c4a502d9e1 input=a9049054013a1b77]*/

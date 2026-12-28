@@ -1,0 +1,3 @@
+The proxy returned by :meth:`multiprocessing.managers.SyncManager.set` is now
+registered as a :class:`collections.abc.MutableSet`, not as
+a :class:`collections.abc.MutableMapping`.
