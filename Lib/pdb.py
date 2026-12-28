@@ -1095,6 +1095,10 @@ class Pdb(bdb.Bdb, cmd.Cmd):
             "      __pdb_eval__['write_back'] = locals()\n" +
             "  return __pdb_scope.__code__\n"
         )
+        # Line numbers of the source must not be less than co_firstlineno.
+        for node in ast.walk(outer):
+            if 'lineno' in node._attributes:
+                node.lineno = node.end_lineno = 1
         # Replace "pass" in "try" in __pdb_scope() with the source.
         outer.body[0].body[-2].body[-1].body = tree.body
 
