@@ -82,9 +82,10 @@ should be used, e.g.::
 
     loop.call_soon_threadsafe(fut.cancel)
 
-An event loop should not be shared across threads: creating an event
-loop or its tasks in one thread and then running the loop in another
-thread is not supported.  See :ref:`asyncio-threading` for more details.
+An event loop should not be shared across threads.  For example,
+creating a task with :meth:`loop.create_task` in one thread and then
+running the loop in another thread is not supported.  See
+:ref:`asyncio-threading` for more details.
 
 To schedule a coroutine object from a different OS thread, the
 :func:`run_coroutine_threadsafe` function should be used. It returns a

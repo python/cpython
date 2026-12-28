@@ -55,8 +55,7 @@ both the default and the free-threaded build:
 1. **Event loop**: Each thread should have its own event loop which
    should not be shared across threads. This ensures that the event loop
    can manage its own tasks and callbacks without interference from
-   other threads. An event loop should be created, run and closed in the
-   same thread. For example, creating a task with
+   other threads. For example, creating a task with
    :meth:`loop.create_task` in one thread and then running the loop in
    another thread is not supported.
 
