@@ -729,6 +729,9 @@ multiprocessing
   ``N=buffersize-processes`` arguments).
   (Contributed by Oleksandr Baltian in :gh:`136871`.)
 
+* :func:`multiprocessing.connection.Client` now supports IPv6 addresses.
+  (Contributed by Serhiy Storchaka in :gh:`90966`.)
+
 
 os
 --
