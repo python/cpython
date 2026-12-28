@@ -5036,6 +5036,28 @@ def bœr():
             stdout, _ = self._run_pdb(['-m', 'mymod', '--', 'arg'], 'c\nq')
             self.assertIn("ARGS: ['--', 'arg']", stdout)
 
+    def test_destructor_of_global(self):
+        # gh-77639: Destructors of objects referenced by global variables
+        # are called while the program is still debugged.
+        script = """
+            class C:
+                def __del__(self):
+                    print('deleted')
+
+            c = C()
+        """
+        commands = """
+            break 4
+            continue
+            where
+            continue
+            quit
+        """
+        stdout, stderr = self.run_pdb_script(script, commands)
+        self.assertRegex(stdout, r'\(4\)__del__\(\)\r?\n-> print')
+        self.assertLess(stdout.index('__del__()'),
+                        stdout.index('The program finished'))
+
     def test_step_after_script_return(self):
         # gh-77627: Destroying the code object of the finished script
         # does not run Python code of the debugger.
