@@ -35,6 +35,12 @@ SetConsoleCtrlHandler.argtypes = (HandlerRoutine, wintypes.BOOL)
 SetConsoleCtrlHandler.restype = wintypes.BOOL
 
 if __name__ == "__main__":
+    # A process created with CREATE_NEW_PROCESS_GROUP starts with Ctrl+C
+    # disabled; calling this with NULL and FALSE enables it again.
+    if not SetConsoleCtrlHandler(HandlerRoutine(), 0):
+        print("Unable to enable Ctrl+C")
+        exit(-1)
+
     # Add our console control handling function with value 1
     if not SetConsoleCtrlHandler(ctrl_handler, 1):
         print("Unable to add SetConsoleCtrlHandler")
