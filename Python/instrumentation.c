@@ -358,9 +358,9 @@ get_line_delta(_PyCoLineInstrumentationData *line_data, int index)
         int shift = (idx-1)*8;
         value |= ((uint32_t)(*ptr)) << shift;
     }
-    assert(value < INT_MAX);
+    assert(value <= (uint32_t)INT_MAX + 1);
     /* NO_LINE is stored as zero. */
-    return ((int)value) + NO_LINE;
+    return (int)(value + NO_LINE);
 }
 
 static inline void
@@ -368,7 +368,8 @@ set_line_delta(_PyCoLineInstrumentationData *line_data, int index, int line_delt
 {
     /* Store line_delta + 1 as we need -1 to represent no line number */
     assert(line_delta >= NO_LINE);
-    uint32_t adjusted = line_delta - NO_LINE;
+    /* Unsigned, as line_delta can be INT_MAX */
+    uint32_t adjusted = (uint32_t)line_delta - NO_LINE;
     uint8_t *ptr = &line_data->data[index*line_data->bytes_per_entry+1];
     assert(adjusted < (1ULL << ((line_data->bytes_per_entry-1)*8)));
     assert(line_data->bytes_per_entry >= 2);

@@ -2665,6 +2665,8 @@ class TestRegressions(MonitoringTestBase, unittest.TestCase):
             (1000, [1, 1500]),
             (70_000, [1, 70_001]),
             (20_000_000, [1, 20_000_001]),
+            (1, [2, 2**31 - 1]),
+            (10, [0, 2**31 - 1]),
         ]:
             with self.subTest(firstlineno=firstlineno, lines=lines):
                 func = make_func(firstlineno, lines)
