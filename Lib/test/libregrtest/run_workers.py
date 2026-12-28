@@ -182,8 +182,9 @@ class WorkerThread(threading.Thread):
         self._kill()
 
     def _run_process(self, runtests: WorkerRunTests, output_fd: int,
+                     config_path: StrPath | None,
                      tmp_dir: StrPath | None = None) -> int | None:
-        popen = create_worker_process(runtests, output_fd, tmp_dir)
+        popen = create_worker_process(runtests, output_fd, config_path, tmp_dir)
         self._popen = popen
         self._killed = False
 
@@ -297,7 +298,9 @@ class WorkerThread(threading.Thread):
             **kwargs)
 
     def run_tmp_files(self, worker_runtests: WorkerRunTests,
-                      stdout_fd: int) -> tuple[int | None, list[StrPath]]:
+                      stdout_fd: int,
+                      config_path: StrPath | None,
+                      ) -> tuple[int | None, list[StrPath]]:
         # gh-93353: Check for leaked temporary files in the parent process,
         # since the deletion of temporary files can happen late during
         # Python finalization: too late for libregrtest.
@@ -309,12 +312,12 @@ class WorkerThread(threading.Thread):
             tmp_dir = os.path.abspath(tmp_dir)
             try:
                 retcode = self._run_process(worker_runtests,
-                                            stdout_fd, tmp_dir)
+                                            stdout_fd, config_path, tmp_dir)
             finally:
                 tmp_files = os.listdir(tmp_dir)
                 os_helper.rmtree(tmp_dir)
         else:
-            retcode = self._run_process(worker_runtests, stdout_fd)
+            retcode = self._run_process(worker_runtests, stdout_fd, config_path)
             tmp_files = []
 
         return (retcode, tmp_files)
@@ -373,9 +376,21 @@ class WorkerThread(threading.Thread):
             worker_runtests = self.create_worker_runtests(
                 test_name, json_file, module_name=module_name)
 
+            # Workers using stdout for results may not share our filesystem.
+            config_path = None
+            if json_file.file_type != JsonFileType.STDOUT:
+                config_file = stack.enter_context(tempfile.NamedTemporaryFile(
+                    'w', encoding='utf-8', prefix='test_python_',
+                    delete_on_close=False))
+                config_file.write(worker_runtests.as_json())
+                # Allow the worker to reopen the file on Windows.
+                config_file.close()
+                config_path = config_file.name
+
             retcode: str | int | None
             retcode, tmp_files = self.run_tmp_files(worker_runtests,
-                                                    stdout_file.fileno())
+                                                    stdout_file.fileno(),
+                                                    config_path)
 
             stdout = self.read_stdout(stdout_file)
 
@@ -532,7 +547,18 @@ class RunWorkers:
             # these worker threads would never get anything to do.
             self.num_workers = min(self.num_workers, jobs)
 
+    def start_exclusive_locks(self) -> None:
+        # Tests using a machine-wide resource lock each other out through files
+        # in this directory.  A single worker process runs one test at a time
+        # anyway, so it needs no locks.
+        if self.num_workers > 1:
+            os.environ[support.EXCLUSIVE_ENV] = tempfile.gettempdir()
+
+    def stop_exclusive_locks(self) -> None:
+        os.environ.pop(support.EXCLUSIVE_ENV, None)
+
     def start_workers(self) -> None:
+        self.start_exclusive_locks()
         self.workers = [WorkerThread(index, self)
                         for index in range(1, self.num_workers + 1)]
         jobs = self.runtests.get_jobs()
@@ -674,4 +700,5 @@ class RunWorkers:
             # worker when we exit this function
             self.pending.stop()
             self.stop_workers()
+            self.stop_exclusive_locks()
             self.logger.get_mem_usage = None

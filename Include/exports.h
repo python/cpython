@@ -16,7 +16,7 @@
 */
 
 /*
-  All windows ports, except cygwin, are handled in PC/pyconfig.h.
+  All windows ports, except cygwin, are handled in Platforms/Windows/pyconfig.h.
 
   Cygwin is the only other autoconf platform requiring special
   linkage handling and it uses __declspec().
