@@ -7336,11 +7336,11 @@ class TestThreadPool(unittest.TestCase):
     def test_close_with_pending_work(self):
         waiting = threading.Event()
         release = threading.Event()
-        wait_for_updates = multiprocessing.pool.Pool._wait_for_updates
 
-        def wait(*args):
-            waiting.set()
-            wait_for_updates(*args)
+        class Notifier(pyqueue.SimpleQueue):
+            def get(self, *args, **kwargs):
+                waiting.set()
+                return super().get(*args, **kwargs)
 
         # A thread's own sentinel must not divert the handler from its queue.
         reader, writer = multiprocessing.Pipe(duplex=False)
@@ -7348,8 +7348,8 @@ class TestThreadPool(unittest.TestCase):
             reader, writer,
             unittest.mock.patch.object(multiprocessing.dummy.Process,
                                        'sentinel', reader, create=True),
-            unittest.mock.patch.object(multiprocessing.pool.Pool,
-                                       '_wait_for_updates', wait),
+            unittest.mock.patch.object(multiprocessing.pool.ThreadPool,
+                                       '_make_change_notifier', Notifier),
             multiprocessing.pool.ThreadPool(1) as pool,
         ):
             try:

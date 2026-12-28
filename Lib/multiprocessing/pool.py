@@ -195,14 +195,10 @@ class Pool(object):
         # wake up to stop. It's a set so that each iterator object can efficiently
         # deregister its semaphore when iterator finishes.
         self._taskqueue_buffersize_semaphores = set()
-        # Wake the worker handler when the cache empties or its state changes.
-        # Only pools that also wait on other handles need a pipe.
-        sentinels = list(self._get_sentinels())
-        if sentinels:
-            self._change_notifier = self._ctx.SimpleQueue()
-            sentinels.append(self._change_notifier._reader)
-        else:
-            self._change_notifier = queue.SimpleQueue()
+        # The _change_notifier queue exist to wake up self._handle_workers()
+        # when the cache (self._cache) is empty or when there is a change in
+        # the _state variable of the thread that runs _handle_workers.
+        self._change_notifier = self._make_change_notifier()
         self._cache = _PoolCache(notifier=self._change_notifier)
         self._maxtasksperchild = maxtasksperchild
         self._initializer = initializer
@@ -229,6 +225,8 @@ class Pool(object):
             for p in self._pool:
                 p.join()
             raise
+
+        sentinels = self._get_sentinels()
 
         self._worker_handler = threading.Thread(
             target=Pool._handle_workers,
@@ -284,8 +282,13 @@ class Pool(object):
                 f'state={self._state} '
                 f'pool_size={len(self._pool)}>')
 
+    def _make_change_notifier(self):
+        return self._ctx.SimpleQueue()
+
     def _get_sentinels(self):
-        return [self._outqueue._reader]
+        task_queue_sentinels = [self._outqueue._reader]
+        self_notifier_sentinels = [self._change_notifier._reader]
+        return [*task_queue_sentinels, *self_notifier_sentinels]
 
     @staticmethod
     def _get_worker_sentinels(workers):
@@ -513,12 +516,9 @@ class Pool(object):
             )
             return (item for chunk in result for item in chunk)
 
-    @classmethod
-    def _wait_for_updates(cls, pool, sentinels, change_notifier):
-        if sentinels:
-            wait([*cls._get_worker_sentinels(pool), *sentinels])
-        else:
-            change_notifier.get()
+    @staticmethod
+    def _wait_for_updates(sentinels, change_notifier, timeout=None):
+        wait(sentinels, timeout=timeout)
         while not change_notifier.empty():
             change_notifier.get()
 
@@ -536,7 +536,14 @@ class Pool(object):
                                outqueue, initializer, initargs,
                                maxtasksperchild, wrap_exception)
 
-            cls._wait_for_updates(pool, sentinels, change_notifier)
+            if sentinels:
+                current_sentinels = [*cls._get_worker_sentinels(pool),
+                                     *sentinels]
+                cls._wait_for_updates(current_sentinels, change_notifier)
+            else:
+                # ThreadPool: there are no handles to wait on, and only
+                # the notifier can wake us up.
+                change_notifier.get()
         # send sentinel to stop workers
         taskqueue.put(None)
         util.debug('worker handler exiting')
@@ -1005,6 +1012,9 @@ class ThreadPool(Pool):
         self._outqueue = queue.SimpleQueue()
         self._quick_put = self._inqueue.put
         self._quick_get = self._outqueue.get
+
+    def _make_change_notifier(self):
+        return queue.SimpleQueue()
 
     def _get_sentinels(self):
         return []
