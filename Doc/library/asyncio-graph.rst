@@ -104,21 +104,35 @@ and debuggers.
    keyword-only *depth* argument can be used to skip the specified
    number of frames from top of the stack.
 
-   Returns a ``FutureCallGraph`` data class object:
+   Returns a :class:`FutureCallGraph` object.
 
-   * ``FutureCallGraph(future, call_stack, awaited_by)``
 
-      Where *future* is a reference to a :class:`Future` or
-      a :class:`Task` (or their subclasses.)
+.. class:: FutureCallGraph(future, call_stack, awaited_by)
 
-      ``call_stack`` is a tuple of ``FrameCallGraphEntry`` objects.
+   A frozen data class holding the async call graph of a future, as
+   returned by :func:`capture_call_graph`.
 
-      ``awaited_by`` is a tuple of ``FutureCallGraph`` objects.
+   .. attribute:: future
 
-   * ``FrameCallGraphEntry(frame)``
+      A reference to a :class:`Future` or a :class:`Task`
+      (or their subclasses.)
 
-      Where *frame* is a frame object of a regular Python function
-      in the call stack.
+   .. attribute:: call_stack
+
+      A tuple of :class:`FrameCallGraphEntry` objects.
+
+   .. attribute:: awaited_by
+
+      A tuple of :class:`FutureCallGraph` objects.
+
+
+.. class:: FrameCallGraphEntry(frame)
+
+   A frozen data class holding an entry of the call stack.
+
+   .. attribute:: frame
+
+      A frame object of a regular Python function in the call stack.
 
 
 Low level utility functions

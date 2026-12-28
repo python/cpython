@@ -1471,6 +1471,19 @@ class TestCallEvaluateFunction(unittest.TestCase):
             "undefined",
         )
 
+    def test_string_fallback_to_value(self):
+        def evaluate(format):
+            if format == Format.VALUE:
+                return value
+            raise NotImplementedError(format)
+
+        for value, expected in ((int, "int"), ("X", "X")):
+            with self.subTest(value=value):
+                self.assertEqual(
+                    annotationlib.call_evaluate_function(evaluate, Format.STRING),
+                    expected,
+                )
+
     def test_fake_global_evaluation(self):
         # This will raise an AttributeError
         def evaluate_union(format, exc=NotImplementedError):

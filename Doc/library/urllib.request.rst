@@ -461,6 +461,10 @@ The following classes are provided:
    .. versionchanged:: 3.14
       Added support for HTTP digest authentication algorithm ``SHA-256``.
 
+   .. versionchanged:: next
+      Digest authentication algorithm names are now matched
+      case-insensitively.
+
 
 .. class:: HTTPDigestAuthHandler(password_mgr=None)
 

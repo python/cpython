@@ -504,7 +504,7 @@ def get_config_h_filename():
     """Return the path of pyconfig.h."""
     if _PYTHON_BUILD:
         if os.name == "nt":
-            inc_dir = os.path.join(_PROJECT_BASE, 'PC')
+            inc_dir = os.path.join(_PROJECT_BASE, 'Platforms', 'Windows')
         else:
             inc_dir = _PROJECT_BASE
     else:
@@ -803,6 +803,8 @@ def get_platform():
             osname, release, machine = _osx_support.get_platform_osx(
                                                 get_config_vars(),
                                                 osname, release, machine)
+    elif osname == "freebsd":
+        release = release.partition('-')[0]
 
     return '-'.join(map(str, filter(None, (osname, release, machine))))
 
