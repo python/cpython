@@ -82,7 +82,6 @@ EXCLUDED = format_conf_lines([
     'Python/frozen_modules/*.h',
     'Python/generated_cases.c.h',
     'Python/executor_cases.c.h',
-    'Python/optimizer_cases.c.h',
     'Python/record_functions.c.h',
     'Python/opcode_targets.h',
     'Modules/_testinternalcapi/test_targets.h',
@@ -93,7 +92,6 @@ EXCLUDED = format_conf_lines([
 
     # not actually source
     'Python/bytecodes.c',
-    'Python/optimizer_bytecodes.c',
     'Modules/_testinternalcapi/testbytecodes.c',
 
     # mimalloc

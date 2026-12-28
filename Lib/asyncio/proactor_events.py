@@ -14,6 +14,7 @@ import warnings
 import signal
 import threading
 import collections
+import weakref
 
 from . import base_events
 from . import constants
@@ -64,6 +65,11 @@ class _ProactorBasePipeTransport(transports._FlowControlMixin,
         self._called_connection_lost = False
         self._eof_written = False
         self._empty_waiter = None
+        if sock is not None:
+            # The transport now owns the socket
+            fd = sock.fileno()
+            self._loop._transports[fd] = self
+            self._loop._drop_fd_callbacks(fd)
         if self._server is not None:
             self._server._attach(self)
         self._loop.call_soon(self._protocol.connection_made, self)
@@ -678,11 +684,31 @@ class BaseProactorEventLoop(base_events.BaseEventLoop):
         self._selector = proactor   # convenient alias
         self._self_reading_future = None
         self._accept_futures = {}   # socket file descriptor => Future
+        self._transports = weakref.WeakValueDictionary()
         proactor.set_loop(self)
         self._make_self_pipe()
         if threading.current_thread() is threading.main_thread():
             # wakeup fd can only be installed to a file descriptor from the main thread
             signal.set_wakeup_fd(self._csock.fileno())
+
+    def _ensure_fd_no_transport(self, fd):
+        fileno = fd
+        if not isinstance(fileno, int):
+            try:
+                fileno = int(fileno.fileno())
+            except (AttributeError, TypeError, ValueError):
+                # This code matches selectors._fileobj_to_fd function.
+                raise ValueError(f"Invalid file object: {fd!r}") from None
+        transport = self._transports.get(fileno)
+        if transport and not transport.is_closing():
+            raise RuntimeError(
+                f'File descriptor {fd!r} is used by transport '
+                f'{transport!r}')
+
+    def _drop_fd_callbacks(self, fd):
+        # A transport or server now owns fd: drop the reader and writer
+        # callbacks registered for it, as they cannot be removed any more.
+        pass
 
     def _make_socket_transport(self, sock, protocol, waiter=None,
                                extra=None, server=None, context=None):
@@ -880,6 +906,8 @@ class BaseProactorEventLoop(base_events.BaseEventLoop):
                        sslcontext=None, server=None, backlog=100,
                        ssl_handshake_timeout=None,
                        ssl_shutdown_timeout=None, context=None):
+        # The server now owns the socket
+        self._drop_fd_callbacks(sock.fileno())
 
         def loop(f=None):
             try:

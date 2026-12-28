@@ -11,7 +11,7 @@ from asyncio import taskgroups
 import unittest
 import warnings
 
-from test.test_asyncio.utils import await_without_task
+from test.test_asyncio.utils import await_without_task, disable_logger
 
 # To prevent a warning "test altered the execution environment"
 def tearDownModule():
@@ -582,7 +582,7 @@ class BaseTestTaskGroup:
                 g.create_task(crash_soon())
                 await nested()
 
-        with self.assertRaises(KeyboardInterrupt):
+        with disable_logger(), self.assertRaises(KeyboardInterrupt):
             await runner()
 
     async def test_taskgroup_20a(self):
@@ -1084,6 +1084,21 @@ class BaseTestTaskGroup:
 
         self.assertIsInstance(exc, asyncio.CancelledError)
         self.assertListEqual(gc.get_referrers(exc), no_other_refs())
+
+    async def test_exception_refcycles_pending_cancellation_error(self):
+        for base_error in (False, True):
+            with self.subTest(base_error=base_error), disable_gc():
+                try:
+                    async with asyncio.TaskGroup() as tg:
+                        tg.create_task(asyncio.sleep(0))
+                        tg.cancel()
+                        if base_error:
+                            raise SystemExit
+                except SystemExit:
+                    asyncio.current_task().uncancel()
+                ref = weakref.ref(tg)
+                del tg
+                self.assertIsNone(ref())
 
     async def test_exception_refcycles_base_error(self):
         """Test that TaskGroup deletes self._base_error"""

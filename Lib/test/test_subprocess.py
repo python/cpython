@@ -574,6 +574,27 @@ class ProcessTestCase(BaseTestCase):
         with p:
             self.assertEqual(p.stdout.read(), b"orange")
 
+    @unittest.skipIf(mswindows, "select() does not support pipes on Windows")
+    @support.subTests('name', ['stdout', 'stderr'])
+    def test_unbuffered_text_pipe_select(self, name):
+        # gh-85394: with bufsize=0, reading a line in text mode must not
+        # read ahead, so that select() reports the remaining data.
+        code = ('import sys; '
+                f'sys.{name}.write("apple\\npear\\n"); '
+                f'sys.{name}.flush(); '
+                'sys.stdin.readline()')
+        with subprocess.Popen([sys.executable, '-c', code],
+                              stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE,
+                              bufsize=0, text=True) as p:
+            f = getattr(p, name)
+            self.assertEqual(f.readline(), 'apple\n')
+            r, w, x = select.select([f], [], [], support.SHORT_TIMEOUT)
+            self.assertEqual(r, [f])
+            self.assertEqual(f.readline(), 'pear\n')
+            p.stdin.write('\n')
+
     def test_stdout_filedes(self):
         # stdout is set to open file descriptor
         tf = tempfile.TemporaryFile()
@@ -1018,6 +1039,35 @@ class ProcessTestCase(BaseTestCase):
         (stdout, stderr) = p.communicate()
         self.assertEqual(stdout, "banana")
         self.assertEqual(stderr.encode(), b"pineapple\npear\n")
+
+    def test_communicate_timeout_after_eof(self):
+        # gh-163970: The output read before the child closed its pipes
+        # is kept if the child does not exit in time.
+        with os_helper.temp_dir() as dirname:
+            sentinel = os.path.join(dirname, 'sentinel')
+            code = textwrap.dedent(f"""
+                import os, time
+                os.write(1, b'spam')
+                os.write(2, b'eggs')
+                os.close(1)
+                os.close(2)
+                open({sentinel!a}, 'wb').close()
+                time.sleep(3600)
+            """)
+            with subprocess.Popen([sys.executable, '-c', code],
+                                  stdout=subprocess.PIPE,
+                                  stderr=subprocess.PIPE) as p:
+                try:
+                    # Wait until the child has closed its pipes.
+                    for _ in support.sleeping_retry(support.SHORT_TIMEOUT):
+                        if os.path.exists(sentinel):
+                            break
+                    with self.assertRaises(subprocess.TimeoutExpired) as c:
+                        p.communicate(timeout=0.5)
+                finally:
+                    p.kill()
+        self.assertEqual(c.exception.stdout, b'spam')
+        self.assertEqual(c.exception.stderr, b'eggs')
 
     def test_communicate_timeout_large_output(self):
         # Test an expiring timeout while the child is outputting lots of data.
@@ -3358,6 +3408,7 @@ class POSIXProcessTestCase(BaseTestCase):
                         ZERO_RETURN_CMD,
                         close_fds=False, pass_fds=(fd, )))
             self.assertIn('overriding close_fds', str(context.warning))
+            self.assertEqual(context.filename, __file__)
 
     def test_pass_fds_inheritable(self):
         script = support.findfile("fd_status.py", subdir="subprocessdata")
@@ -3605,8 +3656,11 @@ class POSIXProcessTestCase(BaseTestCase):
 
             for fds_to_keep in (
                 (-1, 2, 3, 4, 5),  # Negative number.
+                (-1 << 100,),  # Negative overflow.
                 ('str', 4),  # Not an int.
+                (18, 23, 42, 2**31),  # Exceeds INT_MAX on 64-bit.
                 (18, 23, 42, 2**63),  # Out of range.
+                (1 << 100,),  # Large overflow.
                 (5, 4),  # Not sorted.
                 (6, 7, 7, 8),  # Duplicate.
                 (BadInt(1), BadInt(2)),
@@ -3623,9 +3677,18 @@ class POSIXProcessTestCase(BaseTestCase):
                         None, None, None, -1,
                         None)
                 self.assertIn('fds_to_keep', str(c.exception))
+                self.assertIsNone(c.exception.__context__)
         finally:
             if not gc_enabled:
                 gc.disable()
+
+    def test_pass_fds_out_of_range(self):
+        for pass_fds in ((-1,), (-1 << 100,), (1 << 31,), (1 << 100,)):
+            with self.subTest(pass_fds=pass_fds):
+                with self.assertRaises(ValueError) as c:
+                    subprocess.Popen(ZERO_RETURN_CMD, pass_fds=pass_fds)
+                self.assertIn('fds_to_keep', str(c.exception))
+                self.assertIsNone(c.exception.__context__)
 
     def test_communicate_BrokenPipeError_stdin_close(self):
         # By not setting stdout or stderr or a timeout we force the fast path
@@ -4098,8 +4161,7 @@ class Win32ProcessTestCase(BaseTestCase):
         self.assertIn(b"OSError", stderr)
 
         # Check for a warning due to using handle_list and close_fds=False
-        with warnings_helper.check_warnings((".*overriding close_fds",
-                                             RuntimeWarning)):
+        with self.assertWarns(RuntimeWarning) as cm:
             startupinfo = subprocess.STARTUPINFO()
             startupinfo.lpAttributeList = {"handle_list": handles[:]}
             p = subprocess.Popen([sys.executable, "-c",
@@ -4108,6 +4170,8 @@ class Win32ProcessTestCase(BaseTestCase):
                                  startupinfo=startupinfo, close_fds=False)
             stdout, stderr = p.communicate()
             self.assertEqual(p.returncode, 0)
+        self.assertIn('overriding close_fds', str(cm.warning))
+        self.assertEqual(cm.filename, __file__)
 
     def test_empty_attribute_list(self):
         startupinfo = subprocess.STARTUPINFO()
@@ -4146,6 +4210,21 @@ class Win32ProcessTestCase(BaseTestCase):
             self.assertIn(b"physalis", p.stdout.read())
             p.communicate()
             self.assertEqual(p.returncode, 0)
+
+    def test_shell_comspec_with_spaces(self):
+        # gh-101718: the path of the shell must be quoted in its command line.
+        cmd = os.path.join(os.environ['SystemRoot'], 'System32', 'cmd.exe')
+        with tempfile.TemporaryDirectory(prefix='dir with spaces ') as tmpdir:
+            comspec = os.path.join(tmpdir, 'cmd.exe')
+            shutil.copy(cmd, comspec)
+            for value in comspec, f'"{comspec}"':
+                with self.subTest(comspec=value):
+                    with os_helper.EnvironmentVarGuard() as env:
+                        env['ComSpec'] = value
+                        out = subprocess.check_output('echo %CMDCMDLINE%',
+                                                      shell=True)
+                    self.assertStartsWith(out.strip(),
+                                          os.fsencode(f'"{comspec}" /c'))
 
     def test_shell_encodings(self):
         # Run command through the shell (string)
@@ -4422,8 +4501,10 @@ class MiscTests(unittest.TestCase):
         try:
             dir = tempfile.mkdtemp()
             name = os.path.join(dir, "foo")
+            # The error message can be localized and not decodable
+            # with the encoding used by getstatusoutput().
             status, output = subprocess.getstatusoutput(
-                ("type " if mswindows else "cat ") + name)
+                ("type " if mswindows else "cat ") + name, errors="replace")
             self.assertNotEqual(status, 0)
         finally:
             if dir is not None:

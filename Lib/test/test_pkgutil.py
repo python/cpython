@@ -289,24 +289,29 @@ class PkgutilTests(unittest.TestCase):
                          '\u73b0\u4ee3\u6c49\u8bed\u5e38\u7528\u5b57\u8868')
 
         for uw in unicode_words:
-            d = os.path.join(self.dirname, uw)
-            try:
-                os.makedirs(d, exist_ok=True)
-            except  UnicodeEncodeError:
-                # When filesystem encoding cannot encode uw: skip this test
-                continue
-            # make an empty __init__.py file
-            f = os.path.join(d, '__init__.py')
-            with open(f, 'w') as f:
-                f.write('')
-                f.flush()
-            # now import the package we just created; clearing the caches is
-            # needed, otherwise the newly created package isn't found
-            importlib.invalidate_caches()
-            mod = importlib.import_module(uw)
-            success_cases += (uw, mod),
-            if len(uw) > 1:
-                failure_cases += (uw[:-1], ImportError),
+            with self.subTest(name=uw):
+                d = os.path.join(self.dirname, uw)
+                if os.path.exists(d):
+                    # For example FAT32 on Windows.
+                    self.skipTest('the filesystem does not distinguish '
+                                  'this name from a previous one')
+                try:
+                    os.makedirs(d, exist_ok=True)
+                except  UnicodeEncodeError:
+                    # When filesystem encoding cannot encode uw: skip this test
+                    continue
+                # make an empty __init__.py file
+                f = os.path.join(d, '__init__.py')
+                with open(f, 'w') as f:
+                    f.write('')
+                    f.flush()
+                # now import the package we just created; clearing the caches is
+                # needed, otherwise the newly created package isn't found
+                importlib.invalidate_caches()
+                mod = importlib.import_module(uw)
+                success_cases += (uw, mod),
+                if len(uw) > 1:
+                    failure_cases += (uw[:-1], ImportError),
 
         # add an example with a Unicode digit at the start
         failure_cases += ('\u0966\u0935\u092e\u0938', ValueError),
