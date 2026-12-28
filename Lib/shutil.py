@@ -285,7 +285,16 @@ def _stat(fn):
 def _islink(fn):
     return fn.is_symlink() if isinstance(fn, os.DirEntry) else os.path.islink(fn)
 
-def copyfile(src, dst, *, follow_symlinks=True):
+def _private_opener(path, flags):
+    # Create the destination of copy() and copy2() without group or other
+    # access.  They apply the source's permissions only once the contents
+    # are written, so a destination created with the process umask is
+    # readable by other users for the duration of the copy; GNU cp omits
+    # the same bits at creation time and restores them afterwards.
+    return os.open(path, flags, 0o600)
+
+
+def copyfile(src, dst, *, follow_symlinks=True, _opener=None):
     """Copy data from src to dst in the most efficient way possible.
 
     If follow_symlinks is not set and src is a symbolic link, a new
@@ -328,7 +337,7 @@ def copyfile(src, dst, *, follow_symlinks=True):
     else:
         with open(src, 'rb') as fsrc:
             try:
-                with open(dst, 'wb') as fdst:
+                with open(dst, 'wb', opener=_opener) as fdst:
                     # macOS
                     if _HAS_FCOPYFILE:
                         try:
@@ -502,7 +511,8 @@ def copy(src, dst, *, follow_symlinks=True):
     """
     if os.path.isdir(dst):
         dst = os.path.join(dst, os.path.basename(src))
-    copyfile(src, dst, follow_symlinks=follow_symlinks)
+    copyfile(src, dst, follow_symlinks=follow_symlinks,
+             _opener=_private_opener)
     copymode(src, dst, follow_symlinks=follow_symlinks)
     return dst
 
@@ -542,7 +552,8 @@ def copy2(src, dst, *, follow_symlinks=True):
             else:
                 raise
 
-    copyfile(src, dst, follow_symlinks=follow_symlinks)
+    copyfile(src, dst, follow_symlinks=follow_symlinks,
+             _opener=_private_opener)
     copystat(src, dst, follow_symlinks=follow_symlinks)
     return dst
 

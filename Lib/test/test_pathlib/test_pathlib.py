@@ -1343,6 +1343,28 @@ class PathTest(PurePathTest):
         if hasattr(source_st, 'st_flags'):
             self.assertEqual(source_st.st_flags, target_st.st_flags)
 
+    @unittest.skipUnless(os.name == 'posix', 'POSIX only test')
+    @os_helper.skip_unless_working_chmod
+    def test_copy_file_preserve_metadata_private_until_mode_is_copied(self):
+        # The target is created without group or other access, so its
+        # contents are not readable by other users between the write and the
+        # chmod that gives it the source's permissions.
+        base = self.cls(self.base)
+        source = base / 'fileA'
+        os.chmod(source, 0o644)
+        target = base / 'copyA'
+        modes = []
+        copy_info = pathlib._copy_info
+        def record(*args, **kwargs):
+            modes.append(stat.S_IMODE(os.stat(target).st_mode))
+            return copy_info(*args, **kwargs)
+        with os_helper.temp_umask(0), \
+             mock.patch.object(pathlib, '_copy_info', record):
+            source.copy(target, preserve_metadata=True)
+        # The mode of the target once its contents are written.
+        self.assertEqual(modes, [0o600])
+        self.assertEqual(stat.S_IMODE(os.stat(target).st_mode), 0o644)
+
     @needs_symlinks
     def test_copy_file_to_existing_symlink(self):
         base = self.cls(self.base)

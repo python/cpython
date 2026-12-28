@@ -758,6 +758,14 @@ class _Info:
                 return []
 
 
+def _private_opener(path, flags):
+    # Create the target of a metadata-preserving copy without group or
+    # other access.  _copy_info() applies the source's permissions only
+    # once the contents are written, so a target created with the process
+    # umask is readable by other users for the duration of the copy.
+    return os.open(path, flags, 0o600)
+
+
 def _copy_info(info, target, follow_symlinks=True):
     """Copy metadata from the given PathInfo to the given local path."""
     copy_times_ns = (
@@ -1338,8 +1346,9 @@ class Path(PurePath):
 
     def _copy_from_file(self, source, preserve_metadata=False):
         ensure_different_files(source, self)
+        opener = _private_opener if preserve_metadata else None
         with vfsopen(source, 'rb') as source_f:
-            with open(self, 'wb') as target_f:
+            with open(self, 'wb', opener=opener) as target_f:
                 copyfileobj(source_f, target_f)
         if preserve_metadata:
             _copy_info(source.info, self)

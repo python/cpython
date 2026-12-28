@@ -1,0 +1,5 @@
+:func:`shutil.copy`, :func:`shutil.copy2` and :meth:`pathlib.Path.copy` with
+*preserve_metadata* now create the destination without access for the group
+or for others.  The permissions of the source were applied only after its
+contents had been written, so another user could open the destination while
+it was still being written and read it afterwards.

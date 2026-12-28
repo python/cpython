@@ -188,6 +188,10 @@ Directory and files operations
    To preserve all file metadata from the original, use
    :func:`~shutil.copy2` instead.
 
+   A newly created *dst* has no access for the group or for others until the
+   mode of *src* is applied to it, so its contents are not readable by other
+   users while the copy is in progress.
+
    .. audit-event:: shutil.copyfile src,dst shutil.copy
 
    .. audit-event:: shutil.copymode src,dst shutil.copy
@@ -200,6 +204,10 @@ Directory and files operations
       Platform-specific fast-copy syscalls may be used internally in order to
       copy the file more efficiently. See
       :ref:`shutil-platform-dependent-efficient-copy-operations` section.
+
+   .. versionchanged:: 3.16
+      A newly created *dst* is no longer created with the permissions derived
+      from the process :func:`~os.umask`.
 
 .. function:: copy2(src, dst, *, follow_symlinks=True)
 

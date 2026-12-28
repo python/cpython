@@ -1612,6 +1612,32 @@ class TestCopy(BaseTest, unittest.TestCase):
         self.assertRaises(err, copy_func, dir2, dst)
         copy_func(src_file, dir2)     # should not raise exceptions
 
+    @unittest.skipUnless(os.name == 'posix', 'POSIX only test')
+    @os_helper.skip_unless_working_chmod
+    def test_copy_destination_is_private_until_mode_is_copied(self):
+        # The destination is created without group or other access, so its
+        # contents are not readable by other users between the write and the
+        # chmod that gives it the source's permissions.
+        for copy_func, mode_func in ((shutil.copy, 'copymode'),
+                                     (shutil.copy2, 'copystat')):
+            with self.subTest(copy_func=copy_func.__name__):
+                tmp_dir = self.mkdtemp()
+                src = os.path.join(tmp_dir, 'src')
+                dst = os.path.join(tmp_dir, 'dst')
+                create_file(src, 'secret')
+                os.chmod(src, 0o644)
+                modes = []
+                copy_mode = getattr(shutil, mode_func)
+                def record(*args, **kwargs):
+                    modes.append(stat.S_IMODE(os.stat(dst).st_mode))
+                    return copy_mode(*args, **kwargs)
+                with os_helper.temp_umask(0), \
+                     support.swap_attr(shutil, mode_func, record):
+                    copy_func(src, dst)
+                # The mode of the destination once its contents are written.
+                self.assertEqual(modes, [0o600])
+                self.assertEqual(stat.S_IMODE(os.stat(dst).st_mode), 0o644)
+
     ### shutil.copyfile
 
     @os_helper.skip_unless_symlink
