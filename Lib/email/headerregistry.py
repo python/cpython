@@ -69,7 +69,8 @@ class Address:
         according to RFC 5322 rules, but with no Content Transfer Encoding.
         """
         lp = self.username
-        if not parser.DOT_ATOM_ENDS.isdisjoint(lp):
+        if (not parser.DOT_ATOM_ENDS.isdisjoint(lp)
+                or (lp == '' and self.domain)):
             lp = parser.quote_string(lp)
         if self.domain:
             return lp + '@' + self.domain

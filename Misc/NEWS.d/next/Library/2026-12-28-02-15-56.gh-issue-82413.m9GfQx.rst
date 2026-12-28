@@ -1,0 +1,3 @@
+:class:`email.headerregistry.Address` now quotes an empty local part when a
+domain is present. This changes the string form and ``addr_spec`` of
+``Address(domain='example.org')`` from ``@example.org`` to ``""@example.org``.
