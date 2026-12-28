@@ -499,6 +499,7 @@ typedef struct {
     PyObject *currvalue;
     const void *currgrouper;  /* borrowed reference */
     itertools_state *state;
+    uint8_t running;
 } groupbyobject;
 
 #define groupbyobject_CAST(op)  ((groupbyobject *)(op))
@@ -533,6 +534,7 @@ itertools_groupby_impl(PyTypeObject *type, PyObject *it, PyObject *keyfunc)
     gbo->tgtkey = NULL;
     gbo->currkey = NULL;
     gbo->currvalue = NULL;
+    gbo->running = 0;
     gbo->keyfunc = Py_NewRef(keyfunc);
     gbo->it = PyObject_GetIter(it);
     if (gbo->it == NULL) {
@@ -653,10 +655,17 @@ groupby_next_lock_held(PyObject *op)
 static PyObject *
 groupby_next(PyObject *op)
 {
+    groupbyobject *gbo = groupbyobject_CAST(op);
+    if (itertools_running_enter(&gbo->running, "groupby") < 0) {
+        return NULL;
+    }
+    
     PyObject *result;
     Py_BEGIN_CRITICAL_SECTION(op);
     result = groupby_next_lock_held(op);
     Py_END_CRITICAL_SECTION()
+
+    itertools_running_leave(&gbo->running);
     return result;
 }
 
@@ -794,10 +803,18 @@ _grouper_next_lock_held(PyObject *op)
 static PyObject *
 _grouper_next(PyObject *op)
 {
+    _grouperobject *igo = _grouperobject_CAST(op);
+    groupbyobject *gbo = groupbyobject_CAST(igo->parent);
+    if (itertools_running_enter(&gbo->running, "grouper") < 0) {
+        return NULL;
+    }
+
     PyObject *result;
     Py_BEGIN_CRITICAL_SECTION(_grouperobject_CAST(op)->parent);
     result = _grouper_next_lock_held(op);
     Py_END_CRITICAL_SECTION()
+
+    itertools_running_leave(&gbo->running);
     return result;
 }
 

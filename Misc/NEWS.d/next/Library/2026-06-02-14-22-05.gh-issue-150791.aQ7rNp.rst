@@ -1,1 +1,1 @@
-Fix :func:`itertools.groupby` data races in :term:`free-threading`.
+Fix :func:`itertools.groupby` data races.

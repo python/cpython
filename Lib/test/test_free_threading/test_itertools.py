@@ -76,7 +76,8 @@ class ItertoolsThreading(unittest.TestCase):
     @threading_helper.reap_threads
     def test_groupby(self):
         # gh-150791: Concurrent next calls on a shared groupby object and its
-        # groupers should not crash even with arbitrary code __eq__.
+        # groupers should not crash even with arbitrary code __eq__.  A call
+        # made while another thread is executing raises ValueError.
         class K:
             def __init__(self, v):
                 self.v = v
@@ -85,9 +86,24 @@ class ItertoolsThreading(unittest.TestCase):
                 time.sleep(0)
                 return self.v == other.v
 
+        def next_or_retry(it):
+            while True:
+                try:
+                    return next(it)
+                except ValueError as e:
+                    self.assertRegex(str(e),
+                                     r'^(groupby|grouper) already executing$')
+
         def work(it):
-            for _, grp in it:
-                for _ in grp:
+            while True:
+                try:
+                    _, grp = next_or_retry(it)
+                except StopIteration:
+                    return
+                try:
+                    while True:
+                        next_or_retry(grp)
+                except StopIteration:
                     pass
 
         it = groupby([K(i // 3) for i in range(5_000)])
