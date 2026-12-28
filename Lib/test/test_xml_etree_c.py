@@ -153,6 +153,19 @@ class MiscTests(unittest.TestCase):
         self.assertEqual([c.tag for c in e], ['child'])
         self.assertEqual(e.attrib, {'1': '2'})
 
+    def test_setstate_state_mutated_by_key_comparison(self):
+        # gh-164704: state can be mutated while it is being parsed.
+        class Key(str):
+            __hash__ = str.__hash__
+            def __eq__(self, other):
+                state.pop('tag', None)
+                return str.__eq__(self, other)
+
+        state = {'tag': str(12345) * 3, Key('_children'): []}
+        e = cET.Element('root')
+        e.__setstate__(state)
+        self.assertEqual(e.tag, '123451234512345')
+
     def test_iterparse_leaks(self):
         # Test reference leaks in TreeBuilder (issue #35502).
         # The test is written to be executed in the hunting reference leaks
