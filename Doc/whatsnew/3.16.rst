@@ -1229,9 +1229,11 @@ Optimizations
 * The import time for several standard library modules has been improved,
   including
   :mod:`argparse`,
+  :mod:`asyncio`,
   :mod:`bdb`,
   :mod:`code`,
   :mod:`encodings`,
+  :mod:`ftplib`,
   :mod:`importlib`,
   :mod:`pdb`,
   :mod:`shutil`,
@@ -1241,13 +1243,15 @@ Optimizations
 
   (Contributed by
   Alexandre Zollinger Chohfi,
+  Andrew Svetlov,
   Brett Cannon,
   Brittany Reynoso,
   Hugo van Kemenade,
   Jelle van der Waa,
   Juan Miguel Carceller,
   Maxime David,
-  and Savannah Ostrowski in :gh:`154675`.)
+  Savannah Ostrowski,
+  and Victor Stinner in :gh:`154675`.)
 
 
 ast
