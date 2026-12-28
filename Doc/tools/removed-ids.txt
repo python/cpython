@@ -32,3 +32,7 @@ howto/a-conceptual-overview-of-asyncio.html: awaiting-coroutines
 howto/a-conceptual-overview-of-asyncio.html: awaiting-tasks
 howto/a-conceptual-overview-of-asyncio.html: event-loop
 howto/a-conceptual-overview-of-asyncio.html: the-inner-workings-of-coroutines
+
+# Renamed sections in library/asyncio-threading (gh-164624)
+library/asyncio-threading.html: asyncio-and-free-threaded-python
+library/asyncio-threading.html: using-asyncio-with-threads

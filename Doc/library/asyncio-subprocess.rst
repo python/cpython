@@ -183,11 +183,11 @@ their completion.
 
    * the :meth:`~asyncio.subprocess.Process.communicate` and
      :meth:`~asyncio.subprocess.Process.wait` methods don't have a
-     *timeout* parameter: use the :func:`~asyncio.wait_for` function;
+     *timeout* parameter: use :func:`asyncio.timeout`;
 
    * the :meth:`Process.wait() <asyncio.subprocess.Process.wait>` method
-     is asynchronous, whereas :meth:`subprocess.Popen.wait` method
-     is implemented as a blocking busy loop;
+     is asynchronous, whereas the :meth:`subprocess.Popen.wait` method
+     blocks the calling thread;
 
    * the *universal_newlines* parameter is not supported.
 
