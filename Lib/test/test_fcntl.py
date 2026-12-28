@@ -131,6 +131,11 @@ class TestFcntl(unittest.TestCase):
         with self.assertRaises(OverflowError):
             fcntl.fcntl(BadFile(INT_MIN - 1), fcntl.F_SETFL, os.O_NONBLOCK)
 
+    @unittest.skipUnless(hasattr(fcntl, 'DN_MULTISHOT'), 'requires DN_MULTISHOT')
+    def test_dn_multishot(self):
+        # gh-72402: must not be negative if C long is 32-bit.
+        self.assertEqual(fcntl.DN_MULTISHOT, 0x80000000)
+
     @unittest.skipIf(
         (platform.machine().startswith("arm") and platform.system() == "Linux")
         or platform.system() == "Android",

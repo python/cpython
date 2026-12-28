@@ -1353,7 +1353,9 @@ termios_exec(PyObject *mod)
     }
 
     while (constant->name != NULL) {
-        if (strncmp(constant->name, "TIO", 3) == 0) {
+        if (strncmp(constant->name, "TIO", 3) == 0 ||
+            strncmp(constant->name, "FIO", 3) == 0)
+        {
             // gh-119770: Convert value to unsigned int for ioctl() constants,
             // constants can be negative on macOS whereas ioctl() expects an
             // unsigned long 'request'.
