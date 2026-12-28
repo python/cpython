@@ -4005,6 +4005,10 @@ sock_recv(PyObject *self, PyObject *args)
         Py_DECREF(buf);
         return NULL;
     }
+    /* With MSG_TRUNC, the result can be larger than the buffer. */
+    if (outlen > recvlen) {
+        outlen = recvlen;
+    }
     if (outlen != recvlen) {
         /* We did not read as many bytes as we anticipated, resize the
            string if possible and be successful. */
@@ -4192,6 +4196,10 @@ sock_recvfrom(PyObject *self, PyObject *args)
         goto finally;
     }
 
+    /* With MSG_TRUNC, the result can be larger than the buffer. */
+    if (outlen > recvlen) {
+        outlen = recvlen;
+    }
     if (outlen != recvlen) {
         /* We did not read as many bytes as we anticipated, resize the
            string if possible and be successful. */
