@@ -236,7 +236,7 @@ zoneinfo_new_instance(zoneinfo_state *state, PyTypeObject *type, PyObject *key)
     }
     else if (file_path == Py_None) {
         PyObject *meth = state->_common_mod;
-        file_obj = PyObject_CallMethod(meth, "load_tzdata", "O", key);
+        file_obj = PyObject_CallMethod(meth, "load_tzdata", "(O)", key);
         if (file_obj == NULL) {
             Py_DECREF(file_path);
             return NULL;
@@ -984,7 +984,7 @@ load_data(zoneinfo_state *state, PyZoneInfo_ZoneInfo *self, PyObject *file_obj)
 
     size_t ttinfos_allocated = 0;
 
-    data_tuple = PyObject_CallMethod(state->_common_mod, "load_data", "O",
+    data_tuple = PyObject_CallMethod(state->_common_mod, "load_data", "(O)",
                                      file_obj);
 
     if (data_tuple == NULL) {

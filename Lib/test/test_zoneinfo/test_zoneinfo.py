@@ -265,6 +265,13 @@ class ZoneInfoTest(TzPathUserMixin, ZoneInfoTestBase):
             with self.assertRaises(ValueError):
                 self.klass.from_file(fobj)
 
+    def test_from_file_tuple(self):
+        # A tuple must not be unpacked into the arguments of load_data().
+        key = self.zoneinfo_data.keys[0]
+        with open(self.zoneinfo_data.path_from_key(key), "rb") as f:
+            with self.assertRaises(AttributeError):
+                self.klass.from_file((f,))
+
     def test_fromutc_errors(self):
         key = next(iter(self.zones()))
         zone = self.zone_from_key(key)
