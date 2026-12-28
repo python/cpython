@@ -16,7 +16,7 @@ from test.support.import_helper import DirsOnSysPath
 from test.test_importlib.util import uncache
 from unittest.mock import (
     NonCallableMock, CallableMixin, sentinel,
-    MagicMock, Mock, NonCallableMagicMock, patch, _patch,
+    MagicMock, AsyncMock, Mock, NonCallableMagicMock, patch, _patch,
     DEFAULT, call, _get_target
 )
 
@@ -2109,10 +2109,12 @@ class PatchLazyImportTest(unittest.TestCase):
         # imported, so publish the target only once the statement has run.
         self.enterContext(uncache('lazy_patch_user', 'lazy_patch_target'))
         user = ModuleType('lazy_patch_user')
-        exec('lazy from lazy_patch_target import function', user.__dict__)
+        exec('lazy from lazy_patch_target import function, async_function',
+             user.__dict__)
         sys.modules['lazy_patch_user'] = user
         target = ModuleType('lazy_patch_target')
-        exec('def function(arg): pass', target.__dict__)
+        exec('def function(arg): pass\nasync def async_function(arg): pass',
+             target.__dict__)
         sys.modules['lazy_patch_target'] = target
 
         self.assertIsInstance(user.__dict__['function'], LazyImportType)
@@ -2134,6 +2136,13 @@ class PatchLazyImportTest(unittest.TestCase):
         module = self.lazy_module()
         with patch.object(module, 'function', spec_set=True) as mock_function:
             mock_function('arg')
+
+    def test_async_function(self):
+        module = self.lazy_module()
+        with patch.object(module, 'async_function') as mock_function:
+            self.assertIsInstance(mock_function, AsyncMock)
+        self.assertIsInstance(module.__dict__['async_function'],
+                              LazyImportType)
 
 
 if __name__ == '__main__':

@@ -1507,36 +1507,44 @@ class _patch(object):
 
         original, local = self.get_original()
 
-        if (isinstance(original, LazyImportType)
-                and (spec is True or spec_set is True or autospec is True)):
-            original = original.resolve()
+        # Resolve lazy imports before using them to choose the mock class or
+        # build a spec from them.
+        if isinstance(original, LazyImportType) and (
+                spec is True
+                or spec_set is True
+                or autospec is True
+                or (new is DEFAULT and autospec is None and new_callable is None
+                    and spec is None and spec_set is None)):
+            resolved_original = original.resolve()
+        else:
+            resolved_original = original
 
         if new is DEFAULT and autospec is None:
             inherit = False
             if spec is True:
                 # set spec to the object we are replacing
-                spec = original
+                spec = resolved_original
                 if spec_set is True:
-                    spec_set = original
+                    spec_set = resolved_original
                     spec = None
             elif spec is not None:
                 if spec_set is True:
                     spec_set = spec
                     spec = None
             elif spec_set is True:
-                spec_set = original
+                spec_set = resolved_original
 
             if spec is not None or spec_set is not None:
-                if original is DEFAULT:
+                if resolved_original is DEFAULT:
                     raise TypeError("Can't use 'spec' with create=True")
-                if isinstance(original, type):
+                if isinstance(resolved_original, type):
                     # If we're patching out a class and there is a spec
                     inherit = True
 
             # Determine the Klass to use
             if new_callable is not None:
                 Klass = new_callable
-            elif spec is None and _is_async_obj(original):
+            elif spec is None and _is_async_obj(resolved_original):
                 Klass = AsyncMock
             elif spec is not None or spec_set is not None:
                 this_spec = spec
@@ -1591,11 +1599,11 @@ class _patch(object):
                     "autospec creates the mock for you. Can't specify "
                     "autospec and new."
                 )
-            if original is DEFAULT:
+            if resolved_original is DEFAULT:
                 raise TypeError("Can't use 'autospec' with create=True")
             spec_set = bool(spec_set)
             if autospec is True:
-                autospec = original
+                autospec = resolved_original
 
             if _is_instance_mock(self.target):
                 raise InvalidSpecError(
