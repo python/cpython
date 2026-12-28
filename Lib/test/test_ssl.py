@@ -1475,6 +1475,64 @@ class ContextTests(unittest.TestCase):
 
             self.assertIsNone(cm.exc_value)
 
+    @threading_helper.requires_working_threading()
+    def test_load_cert_chain_concurrent_load_verify_locations(self):
+        # gh-164950: load_verify_locations(cadata=...) must not use the
+        # SSL_CTX default password callback installed by load_cert_chain().
+        encrypted_pem = (
+            "-----BEGIN CERTIFICATE-----\n"
+            "Proc-Type: 4,ENCRYPTED\n"
+            "DEK-Info: AES-128-CBC,0123456789ABCDEF0123456789ABCDEF\n"
+            "\n"
+            "AAAAAAAAAAAAAAAAAAAAAA==\n"
+            "-----END CERTIFICATE-----\n"
+        )
+        with open(CAFILE_CACERT) as f:
+            cacert_pem = f.read()
+
+        # Concurrent load_cert_chain(password=cb) and load_verify_locations(cadata=...)
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        in_cb = threading.Event()
+        done = threading.Event()
+
+        def pw_cb():
+            in_cb.set()
+            done.wait(support.SHORT_TIMEOUT)
+            return KEY_PASSWORD
+
+        t = threading.Thread(
+            target=ctx.load_cert_chain,
+            args=(CERTFILE_PROTECTED,),
+            kwargs={"password": pw_cb},
+        )
+        with threading_helper.catch_threading_exception() as cm:
+            t.start()
+            try:
+                self.assertTrue(in_cb.wait(support.SHORT_TIMEOUT))
+                with self.assertRaises(ssl.SSLError):
+                    ctx.load_verify_locations(cadata=encrypted_pem)
+                ctx.load_verify_locations(cadata=cacert_pem)
+            finally:
+                done.set()
+                t.join()
+            self.assertIsNone(cm.exc_value)
+        self.assertEqual(ctx.cert_store_stats()["x509_ca"], 1)
+
+        # Re-entrant load_verify_locations(cadata=...) inside password callback
+        ctx2 = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        cb_errors = []
+
+        def reentrant_pw_cb():
+            try:
+                with self.assertRaises(ssl.SSLError):
+                    ctx2.load_verify_locations(cadata=encrypted_pem)
+            except Exception as exc:
+                cb_errors.append(exc)
+            return KEY_PASSWORD
+
+        ctx2.load_cert_chain(CERTFILE_PROTECTED, password=reentrant_pw_cb)
+        self.assertEqual(cb_errors, [])
+
     def test_load_verify_locations(self):
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         ctx.load_verify_locations(CERTFILE)
@@ -1558,6 +1616,19 @@ class ContextTests(unittest.TestCase):
             ctx.load_verify_locations(cadata=b"broken")
         with self.assertRaises(ssl.SSLError):
             ctx.load_verify_locations(cadata=cacert_der + b"A")
+
+        encrypted_pem = (
+            "-----BEGIN CERTIFICATE-----\n"
+            "Proc-Type: 4,ENCRYPTED\n"
+            "DEK-Info: AES-128-CBC,0123456789ABCDEF0123456789ABCDEF\n"
+            "\n"
+            "AAAAAAAAAAAAAAAAAAAAAA==\n"
+            "-----END CERTIFICATE-----\n"
+        )
+        with self.assertRaises(ssl.SSLError):
+            ctx.load_verify_locations(cadata=encrypted_pem)
+        with self.assertRaises(ssl.SSLError):
+            ctx.load_verify_locations(cadata=cacert_pem + "\n" + encrypted_pem)
 
     def test_load_dh_params(self):
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
