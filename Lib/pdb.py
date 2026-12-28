@@ -888,7 +888,15 @@ class Pdb(bdb.Bdb, cmd.Cmd):
                 # check for identity first; this prevents custom __eq__ to
                 # be called at every loop, and also prevents instances whose
                 # fields are changed to be displayed
-                if newvalue is not oldvalue and newvalue != oldvalue:
+                if newvalue is oldvalue:
+                    continue
+                try:
+                    changed = bool(newvalue != oldvalue)
+                except Exception:
+                    # e.g. NumPy arrays, whose comparison result has
+                    # no truth value
+                    changed = True
+                if changed:
                     displaying[expr] = newvalue
                     self.message('display %s: %s  [old: %s]' %
                                  (expr, self._safe_repr(newvalue, expr),
@@ -1092,17 +1100,15 @@ class Pdb(bdb.Bdb, cmd.Cmd):
 
         try:
             exec(code, globals, locals_copy, closure=cells)
-        except Exception:
-            return False
+        finally:
+            # get the data we need from the statement
+            pdb_eval = locals_copy["__pdb_eval__"]
 
-        # get the data we need from the statement
-        pdb_eval = locals_copy["__pdb_eval__"]
+            # __pdb_eval__ should not be updated back to locals
+            pdb_eval["write_back"].pop("__pdb_eval__", None)
 
-        # __pdb_eval__ should not be updated back to locals
-        pdb_eval["write_back"].pop("__pdb_eval__")
-
-        # Write all local variables back to locals
-        locals.update(pdb_eval["write_back"])
+            # Write all local variables back to locals
+            locals.update(pdb_eval["write_back"])
         eval_result = pdb_eval["result"]
         if eval_result is not None:
             self.message(repr(eval_result))
@@ -2210,7 +2216,9 @@ class Pdb(bdb.Bdb, cmd.Cmd):
     do_j = do_jump
 
     def _create_recursive_debugger(self):
-        return Pdb(self.completekey, self.stdin, self.stdout)
+        p = Pdb(self.completekey, self.stdin, self.stdout)
+        p.use_rawinput = self.use_rawinput
+        return p
 
     def do_debug(self, arg):
         """debug code
@@ -3921,6 +3929,19 @@ def main():
             print("The program exited via sys.exit(). Exit status:", end=' ')
             print(e)
         except BaseException as e:
+            # Hide the frames of pdb itself from the traceback.
+            import __main__
+            tb = e.__traceback__
+            # The target code runs in the __main__ namespace.
+            while tb is not None and tb.tb_frame.f_globals is not __main__.__dict__:
+                tb = tb.tb_next
+            # Skip the wrapper of a script (see _ScriptTarget.code).
+            if (tb is not None and tb.tb_next is not None
+                    and tb.tb_frame.f_code.co_filename == '<string>'):
+                tb = tb.tb_next
+            # Keep the full traceback if the target was not reached.
+            if tb is not None:
+                e.__traceback__ = tb
             traceback.print_exception(e, colorize=_colorize.can_colorize())
             print("Uncaught exception. Entering post mortem debugging")
             print("Running 'cont' or 'step' will restart the program")

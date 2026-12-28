@@ -1,0 +1,1 @@
+Fix :mod:`pdb` crash when a :pdbcmd:`display` expression evaluates to an object whose comparison result has no truth value, such as a NumPy array.

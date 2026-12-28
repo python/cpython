@@ -1,0 +1,2 @@
+Fix executing a statement twice in :mod:`pdb` if it creates a function or
+generator expression and raises an exception.

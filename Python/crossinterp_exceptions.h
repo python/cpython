@@ -134,24 +134,36 @@ format_notshareableerror(PyThreadState *tstate, PyObject *cause, int force,
 
 /* lifecycle */
 
-static int
-init_static_exctypes(exceptions_t *state, PyInterpreterState *interp)
+static void
+init_main_static_exctypes(void)
 {
-    assert(state == &_PyXI_GET_STATE(interp)->exceptions);
+    // PyExc_Exception must have already been initialized.
     PyTypeObject *base = (PyTypeObject *)PyExc_Exception;
+    assert(base->tp_traverse != NULL);
+    assert(base->tp_clear != NULL);
 
     // PyExc_InterpreterError
     _PyExc_InterpreterError.tp_base = base;
     _PyExc_InterpreterError.tp_traverse = base->tp_traverse;
     _PyExc_InterpreterError.tp_clear = base->tp_clear;
+
+    // PyExc_InterpreterNotFoundError
+    _PyExc_InterpreterNotFoundError.tp_traverse = base->tp_traverse;
+    _PyExc_InterpreterNotFoundError.tp_clear = base->tp_clear;
+}
+
+static int
+init_static_exctypes(exceptions_t *state, PyInterpreterState *interp)
+{
+    assert(state == &_PyXI_GET_STATE(interp)->exceptions);
+
+    // PyExc_InterpreterError
     if (_PyStaticType_InitBuiltin(interp, &_PyExc_InterpreterError) < 0) {
         goto error;
     }
     state->PyExc_InterpreterError = (PyObject *)&_PyExc_InterpreterError;
 
     // PyExc_InterpreterNotFoundError
-    _PyExc_InterpreterNotFoundError.tp_traverse = base->tp_traverse;
-    _PyExc_InterpreterNotFoundError.tp_clear = base->tp_clear;
     if (_PyStaticType_InitBuiltin(interp, &_PyExc_InterpreterNotFoundError) < 0) {
         goto error;
     }

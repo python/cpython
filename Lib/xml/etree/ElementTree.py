@@ -839,7 +839,8 @@ def _namespaces(elem, default_namespace=None, prefix_map=None):
                 if default_namespace is None:
                     default_namespace = uri
                 elif default_namespace != uri:
-                    raise ValueError("conflicting default namespace")
+                    raise ValueError(f"conflicting default namespace: "
+                                     f"{default_namespace!r} and {uri!r}")
             else:
                 preferred.setdefault(uri, prefix)
 
@@ -847,15 +848,16 @@ def _namespaces(elem, default_namespace=None, prefix_map=None):
     qnames = {None: None}
     # The default namespace declaration does not apply to attribute names,
     # so they are encoded separately: an unqualified name is left as is,
-    # and a qualified name always gets a prefix.
-    attr_qnames = {None: None} if default_namespace else qnames
+    # and a qualified name always gets a prefix.  The empty prefix can
+    # also come from register_namespace().
+    attr_qnames = {None: None}
 
     # maps prefixes to uri:s
     namespaces = {}
     # maps uri:s to prefixes, "" is the prefix of the default namespace
     prefixes = {}
     # maps uri:s to prefixes usable in attribute names
-    attr_prefixes = {} if default_namespace else prefixes
+    attr_prefixes = {}
     if default_namespace:
         namespaces[""] = default_namespace
         prefixes[default_namespace] = ""

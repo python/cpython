@@ -378,8 +378,8 @@ def guess_all_extensions(type, strict=True):
     extensions, including the leading dot ('.').  The extension is not
     guaranteed to have been associated with any particular data
     stream, but would be mapped to the MIME type 'type' by
-    guess_type().  If no extension can be guessed for 'type', None
-    is returned.
+    guess_type().  If no extension can be guessed for 'type', an empty
+    list is returned.
 
     Optional 'strict' argument when false adds a bunch of commonly found,
     but non-standard types.
