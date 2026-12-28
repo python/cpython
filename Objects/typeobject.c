@@ -1044,8 +1044,8 @@ PyType_Watch(int watcher_id, PyObject* obj)
     }
     // ensure we will get a callback on the next modification
     BEGIN_TYPE_LOCK();
-    assign_version_tag(interp, type);
     type->tp_watched |= (1 << watcher_id);
+    assign_version_tag(interp, type);
     END_TYPE_LOCK();
     return 0;
 }
@@ -1277,7 +1277,8 @@ next_global_version_tag(void)
 }
 
 static int
-assign_version_tag(PyInterpreterState *interp, PyTypeObject *type)
+assign_version_tag_impl(PyInterpreterState *interp, PyTypeObject *type,
+                        bool watched)
 {
     ASSERT_TYPE_LOCK_HELD();
 
@@ -1297,9 +1298,12 @@ assign_version_tag(PyInterpreterState *interp, PyTypeObject *type)
     }
     /* After the first versions, make each new one need one more request than
      * the previous one.  Otherwise a class that is looked up after every
-     * modification would soon reach MAX_VERSIONS_PER_CLASS. */
+     * modification would soon reach MAX_VERSIONS_PER_CLASS.
+     * Watched types and their bases never wait, because watchers are not
+     * called for a type without a version. */
+    watched = watched || type->tp_watched;
     int needed = type->tp_versions_used - VERSIONS_BEFORE_BACKOFF;
-    if (type->_tp_version_requests < needed) {
+    if (!watched && type->_tp_version_requests < needed) {
         type->_tp_version_requests++;
         if (type->_tp_version_requests < needed) {
             return 0;
@@ -1310,7 +1314,7 @@ assign_version_tag(PyInterpreterState *interp, PyTypeObject *type)
     Py_ssize_t n = PyTuple_GET_SIZE(bases);
     for (Py_ssize_t i = 0; i < n; i++) {
         PyObject *b = PyTuple_GET_ITEM(bases, i);
-        if (!assign_version_tag(interp, _PyType_CAST(b))) {
+        if (!assign_version_tag_impl(interp, _PyType_CAST(b), watched)) {
             return 0;
         }
     }
@@ -1334,6 +1338,12 @@ assign_version_tag(PyInterpreterState *interp, PyTypeObject *type)
         assert (type->tp_version_tag != 0);
     }
     return 1;
+}
+
+static int
+assign_version_tag(PyInterpreterState *interp, PyTypeObject *type)
+{
+    return assign_version_tag_impl(interp, type, false);
 }
 
 int PyUnstable_Type_AssignVersionTag(PyTypeObject *type)

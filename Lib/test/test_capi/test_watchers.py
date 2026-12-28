@@ -292,6 +292,27 @@ class TestTypeWatchers(unittest.TestCase):
             # both events registered
             self.assert_events([C, C])
 
+    def test_many_modifications(self):
+        # gh-156339: No event should be lost for a type that is looked up
+        # after each modification
+        def modify(cls, watched, count):
+            for i in range(count):
+                cls.foo = i
+                self.assertEqual(watched.foo, i)
+
+        for watch_subclass in False, True:
+            for before in 0, 300:
+                with self.subTest(watch_subclass=watch_subclass, before=before):
+                    class C: pass
+                    class D(C): pass
+                    watched = D if watch_subclass else C
+                    modify(C, watched, before)
+                    with self.watcher() as wid:
+                        self.watch(wid, watched)
+                        modify(C, watched, 300)
+                        self.assert_events([watched] * 300)
+                        self.unwatch(wid, watched)
+
     def test_unwatch_type(self):
         class C: pass
         with self.watcher() as wid:
