@@ -1,0 +1,3 @@
+Internal compiler refactoring: introduce ``_PyCompile_ScopeMap`` and
+``_PyCompile_ResolveScopes()`` to decouple bytecode compilation from
+``struct symtable`` and free the symbol table before code generation begins.

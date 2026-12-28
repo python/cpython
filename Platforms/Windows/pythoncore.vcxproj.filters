@@ -621,6 +621,9 @@
     <ClInclude Include="..\..\Include\internal\pycore_compile.h">
       <Filter>Include\internal</Filter>
     </ClInclude>
+    <ClInclude Include="..\..\Include\internal\pycore_compile_scopemap.h">
+      <Filter>Include\internal</Filter>
+    </ClInclude>
     <ClInclude Include="..\..\Include\internal\pycore_complexobject.h">
       <Filter>Include\internal</Filter>
     </ClInclude>

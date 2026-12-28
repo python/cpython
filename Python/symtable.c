@@ -2657,6 +2657,7 @@ symtable_visit_expr(struct symtable *st, expr_ty e)
             VISIT_SEQ(st, expr, e->v.Lambda.args->defaults);
         if (e->v.Lambda.args->kw_defaults)
             VISIT_SEQ_WITH_NULL(st, expr, e->v.Lambda.args->kw_defaults);
+        _Py_DECLARE_STR(anon_lambda, "<lambda>");
         if (!symtable_enter_block(st, &_Py_STR(anon_lambda),
                                   FunctionBlock, (void *)e, LOCATION(e))) {
             return 0;
@@ -4021,7 +4022,8 @@ compute_scope_qualname(_PyCompile_ScopeMap *map,
 
     PyObject *base;
     if (parent->kind == _PY_SCOPE_FUNCTION) {
-        base = PyUnicode_FromFormat("%U.<locals>", parent->qualname);
+        _Py_DECLARE_STR(dot_locals, ".<locals>");
+        base = PyUnicode_Concat(parent->qualname, &_Py_STR(dot_locals));
     }
     else {
         base = Py_NewRef(parent->qualname);
@@ -4262,6 +4264,7 @@ populate_scopemap(struct symtable *st, _PyCompile_ScopeMap *map)
             si->exec_flavor = ste->ste_coroutine ? _PY_EXEC_COROUTINE : _PY_EXEC_SYNC;
             si->class_lookup = _PY_CLASS_LOOKUP_NONE;
             si->qualname_policy = _PY_QUALNAME_NONE;
+            _Py_DECLARE_STR(anon_module, "<module>");
             si->name = Py_NewRef(&_Py_STR(anon_module));
             break;
         case ClassBlock:
