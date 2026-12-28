@@ -295,36 +295,35 @@ get_events(_Py_GlobalMonitors *m, int tool_id)
     return result;
 }
 
-/* Module code can have line 0, even though modules start at line 1,
- * so -1 is a legal delta. */
-#define NO_LINE (-2)
+/* Deltas are relative to the lowest line, so they are never negative. */
+#define NO_LINE (-1)
 
 /* Returns the line delta. Defined as:
  * if line is None:
  *     line_delta = NO_LINE
  * else:
- *     line_delta = line - first_line
+ *     line_delta = line - base_line
  */
 static int
-compute_line_delta(PyCodeObject *code, int line)
+compute_line_delta(_PyCoLineInstrumentationData *line_data, int line)
 {
     if (line < 0) {
         assert(line == -1);
         return NO_LINE;
     }
-    int delta = line - code->co_firstlineno;
+    int delta = line - line_data->base_line;
     assert(delta > NO_LINE);
     return delta;
 }
 
 static int
-compute_line(PyCodeObject *code, int line_delta)
+compute_line(_PyCoLineInstrumentationData *line_data, int line_delta)
 {
     if (line_delta == NO_LINE) {
         return -1;
     }
     assert(line_delta > NO_LINE);
-    return code->co_firstlineno + line_delta;
+    return line_data->base_line + line_delta;
 }
 
 int
@@ -367,7 +366,7 @@ get_line_delta(_PyCoLineInstrumentationData *line_data, int index)
 static inline void
 set_line_delta(_PyCoLineInstrumentationData *line_data, int index, int line_delta)
 {
-    /* Store line_delta + 2 as we need -2 to represent no line number */
+    /* Store line_delta + 1 as we need -1 to represent no line number */
     assert(line_delta >= NO_LINE);
     uint32_t adjusted = line_delta - NO_LINE;
     uint8_t *ptr = &line_data->data[index*line_data->bytes_per_entry+1];
@@ -604,7 +603,7 @@ sanity_check_instrumentation(PyCodeObject *code)
             CHECK(active_monitors.tools[event] != 0);
         }
         if (data->lines && _PyCode_GetOriginalOpcode(data->lines, i)) {
-            int line1 = compute_line(code, get_line_delta(data->lines, i));
+            int line1 = compute_line(data->lines, get_line_delta(data->lines, i));
             int line2 = _PyCode_CheckLineNumber(i*sizeof(_Py_CODEUNIT), &range);
             CHECK(line1 == line2);
         }
@@ -1328,7 +1327,7 @@ _Py_Instrumentation_GetLine(PyCodeObject *code, _PyCoLineInstrumentationData *li
     assert(line_data != NULL);
     assert(index < Py_SIZE(code));
     int line_delta = get_line_delta(line_data, index);
-    int line = compute_line(code, line_delta);
+    int line = compute_line(line_data, line_delta);
     return line;
 }
 
@@ -1550,10 +1549,12 @@ initialize_tools(PyCodeObject *code)
 }
 
 static void
-initialize_lines(_PyCoLineInstrumentationData *line_data, PyCodeObject *code, int bytes_per_entry)
+initialize_lines(_PyCoLineInstrumentationData *line_data, PyCodeObject *code,
+                 int base_line, int bytes_per_entry)
 {
     ASSERT_WORLD_STOPPED_OR_LOCKED(code);
     assert(line_data != NULL);
+    line_data->base_line = base_line;
     line_data->bytes_per_entry = bytes_per_entry;
     int code_len = (int)Py_SIZE(code);
     PyCodeAddressRange range;
@@ -1562,7 +1563,7 @@ initialize_lines(_PyCoLineInstrumentationData *line_data, PyCodeObject *code, in
     for (int i = 0; i < code_len; ) {
         int opcode = _Py_GetBaseCodeUnit(code, i).op.code;
         int line = _PyCode_CheckLineNumber(i*(int)sizeof(_Py_CODEUNIT), &range);
-        set_line_delta(line_data, i, compute_line_delta(code, line));
+        set_line_delta(line_data, i, compute_line_delta(line_data, line));
         int length = _PyInstruction_GetLength(code, i);
         if (i < code->_co_firsttraceable) {
             set_original_opcode(line_data, i, 0);
@@ -1746,19 +1747,22 @@ update_instrumentation_data(PyCodeObject *code, PyInterpreterState *interp)
         if (code->_co_monitoring->lines == NULL) {
             PyCodeAddressRange range;
             _PyCode_InitAddressRange(code, &range);
-            int max_line = code->co_firstlineno + 1;
-            _PyCode_InitAddressRange(code, &range);
-            for (int i = code->_co_firsttraceable; i < code_len; ) {
+            int min_line = code->co_firstlineno;
+            int max_line = code->co_firstlineno;
+            for (int i = 0; i < code_len; ) {
                 int line = _PyCode_CheckLineNumber(i*(int)sizeof(_Py_CODEUNIT), &range);
                 if (line > max_line) {
                     max_line = line;
+                }
+                if (line >= 0 && line < min_line) {
+                    min_line = line;
                 }
                 int length = _PyInstruction_GetLength(code, i);
                 i += length;
             }
             int bytes_per_entry;
-            int max_delta = max_line - code->co_firstlineno;
-            /* We store delta+2 in the table, so 253 is max for one byte */
+            int max_delta = max_line - min_line;
+            /* We store delta+1 in the table, so 254 is max for one byte */
             if (max_delta < 256+NO_LINE) {
                 bytes_per_entry = 2;
             }
@@ -1771,12 +1775,13 @@ update_instrumentation_data(PyCodeObject *code, PyInterpreterState *interp)
             else {
                 bytes_per_entry = 5;
             }
-            _PyCoLineInstrumentationData *lines = PyMem_Malloc(1 + code_len * bytes_per_entry);
+            _PyCoLineInstrumentationData *lines = PyMem_Malloc(
+                offsetof(_PyCoLineInstrumentationData, data) + code_len * bytes_per_entry);
             if (lines == NULL) {
                 PyErr_NoMemory();
                 return -1;
             }
-            initialize_lines(lines, code, bytes_per_entry);
+            initialize_lines(lines, code, min_line, bytes_per_entry);
             _Py_atomic_store_ptr_release(&code->_co_monitoring->lines, lines);
         }
         if (multitools && code->_co_monitoring->line_tools == NULL) {
@@ -1790,7 +1795,7 @@ update_instrumentation_data(PyCodeObject *code, PyInterpreterState *interp)
     }
     if (all_events.tools[PY_MONITORING_EVENT_INSTRUCTION]) {
         if (code->_co_monitoring->per_instruction_opcodes == NULL) {
-            code->_co_monitoring->per_instruction_opcodes = PyMem_Malloc(code_len * sizeof(_PyCoLineInstrumentationData));
+            code->_co_monitoring->per_instruction_opcodes = PyMem_Malloc(code_len);
             if (code->_co_monitoring->per_instruction_opcodes == NULL) {
                 PyErr_NoMemory();
                 return -1;

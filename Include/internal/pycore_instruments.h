@@ -90,6 +90,9 @@ typedef struct _Py_GlobalMonitors {
    space for one entry per code unit. The total size
    of the data will be `bytes_per_entry * Py_SIZE(code)` */
 typedef struct {
+    /* The lowest line in the code object. Line deltas are relative to this,
+     * not to co_firstlineno, as lines can precede co_firstlineno. */
+    int base_line;
     uint8_t bytes_per_entry;
     uint8_t data[1];
 } _PyCoLineInstrumentationData;

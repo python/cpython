@@ -1,5 +1,6 @@
 """Test suite for the sys.monitoring."""
 
+import ast
 import collections
 import dis
 import functools
@@ -2633,6 +2634,51 @@ class TestRegressions(MonitoringTestBase, unittest.TestCase):
         finally:
             sys.monitoring.set_local_events(TEST_TOOL, foo.__code__, 0)
             sys.monitoring.register_callback(TEST_TOOL, E.BRANCH_LEFT, None)
+
+    def test_line_before_firstlineno(self):
+        # gh-164242: AST transformers can create functions with lines
+        # before co_firstlineno
+        def make_func(firstlineno, lines):
+            tree = ast.parse("def f():\n" + "    x = 1\n" * len(lines))
+            func = tree.body[0]
+            func.lineno = func.end_lineno = firstlineno
+            for stmt, line in zip(func.body, lines, strict=True):
+                for node in ast.walk(stmt):
+                    if hasattr(node, "lineno"):
+                        node.lineno = node.end_lineno = line
+            ns = {}
+            exec(compile(tree, "<test>", "exec"), ns)
+            return ns["f"]
+
+        events = []
+        sys.monitoring.register_callback(
+            TEST_TOOL, E.LINE, lambda code, line: events.append(line))
+        self.addCleanup(
+            sys.monitoring.register_callback, TEST_TOOL, E.LINE, None)
+
+        for firstlineno, lines in [
+            (10, [9]),
+            (10, [8]),
+            (10, [7]),
+            (10, [1, 12]),
+            (300, [1, 300]),
+            (1000, [1, 1500]),
+            (70_000, [1, 70_001]),
+            (20_000_000, [1, 20_000_001]),
+        ]:
+            with self.subTest(firstlineno=firstlineno, lines=lines):
+                func = make_func(firstlineno, lines)
+                code = func.__code__
+                self.assertEqual(code.co_firstlineno, firstlineno)
+                co_lines = list(code.co_lines())
+                events.clear()
+                sys.monitoring.set_local_events(TEST_TOOL, code, E.LINE)
+                try:
+                    func()
+                finally:
+                    sys.monitoring.set_local_events(TEST_TOOL, code, 0)
+                self.assertEqual(events, lines)
+                self.assertEqual(list(code.co_lines()), co_lines)
 
 
 class TestOptimizer(MonitoringTestBase, unittest.TestCase):

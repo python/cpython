@@ -1,0 +1,4 @@
+Fix wrong line numbers reported by :func:`sys.settrace` and
+:mod:`sys.monitoring` for code with lines before the first line of its
+function, such as code created by AST transformers.
+Previously, this failed an assertion in debug builds.
