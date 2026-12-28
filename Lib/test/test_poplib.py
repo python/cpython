@@ -268,10 +268,13 @@ class TestPOP3Class(TestCase):
                                   timeout=test_support.LOOPBACK_TIMEOUT)
 
     def tearDown(self):
-        self.client.close()
-        self.server.stop()
-        # Explicitly clear the attribute to prevent dangling thread
-        self.server = None
+        try:
+            self.client.close()
+        finally:
+            if self.server is not None:
+                self.server.stop()
+                # Explicitly clear the attribute to prevent dangling thread
+                self.server = None
 
     def test_getwelcome(self):
         self.assertEqual(self.client.getwelcome(),
@@ -493,17 +496,23 @@ class TestPOP3_TLSClass(TestPOP3Class):
         self.client.stls()
 
     def tearDown(self):
-        if self.client.file is not None and self.client.sock is not None:
-            try:
-                self.client.quit()
-            except poplib.error_proto:
-                # happens in the test_too_long_lines case; the overlong
-                # response will be treated as response to QUIT and raise
-                # this exception
-                self.client.close()
-        self.server.stop()
-        # Explicitly clear the attribute to prevent dangling thread
-        self.server = None
+        try:
+            if self.client.file is not None and self.client.sock is not None:
+                try:
+                    self.client.quit()
+                except poplib.error_proto:
+                    # happens in the test_too_long_lines case; the overlong
+                    # response will be treated as response to QUIT and raise
+                    # this exception
+                    self.client.close()
+                except BaseException:
+                    self.client.close()
+                    raise
+        finally:
+            if self.server is not None:
+                self.server.stop()
+                # Explicitly clear the attribute to prevent dangling thread
+                self.server = None
 
     def test_stls(self):
         self.assertRaises(poplib.error_proto, self.client.stls)
@@ -513,6 +522,18 @@ class TestPOP3_TLSClass(TestPOP3Class):
     def test_stls_capa(self):
         capa = self.client.capa()
         self.assertFalse(b'STLS' in capa.keys())
+
+    def test_tearDown_stops_server_on_quit_error(self):
+        server = self.server
+        client = self.client
+        def failing_quit():
+            raise ssl.SSLError('simulated error')
+        with test_support.swap_attr(client, 'quit', failing_quit):
+            with self.assertRaises(ssl.SSLError):
+                self.tearDown()
+        self.assertIsNone(self.server)
+        self.assertFalse(server.is_alive())
+        self.assertIsNone(client.sock)
 
 
 class TestTimeouts(TestCase):
