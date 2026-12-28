@@ -1,0 +1,3 @@
+Fix :func:`asyncio.print_call_graph` and :meth:`asyncio.Task.get_stack`
+showing another task's stack for :func:`anext` tasks that have finished
+or have yet to start. Patch by Timofey Ivankov.

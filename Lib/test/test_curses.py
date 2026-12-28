@@ -2062,12 +2062,13 @@ class TestCurses(unittest.TestCase):
             stdscr.syncok(False)
 
         # getdelay() reflects timeout()/nodelay().
-        stdscr.timeout(100)
-        self.assertEqual(stdscr.getdelay(), 100)
-        stdscr.nodelay(True)
-        self.assertEqual(stdscr.getdelay(), 0)
-        stdscr.timeout(-1)
-        self.assertEqual(stdscr.getdelay(), -1)
+        if hasattr(stdscr, 'getdelay'):
+            stdscr.timeout(100)
+            self.assertEqual(stdscr.getdelay(), 100)
+            stdscr.nodelay(True)
+            self.assertEqual(stdscr.getdelay(), 0)
+            stdscr.timeout(-1)
+            self.assertEqual(stdscr.getdelay(), -1)
 
         # getscrreg() reflects setscrreg().
         stdscr.setscrreg(5, 10)

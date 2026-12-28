@@ -1424,7 +1424,7 @@ AC_SUBST([_Py_STACK_GROWS_DOWN])
 
 dnl Support tiers according to https://peps.python.org/pep-0011/
 dnl
-dnl NOTE: Windows support tiers are defined in PC/pyconfig.h.
+dnl NOTE: Windows support tiers are defined in Platforms/Windows/pyconfig.h.
 dnl
 AC_MSG_CHECKING([for PEP 11 support tier])
 AS_CASE([$host/$ac_cv_cc_name],
@@ -2741,8 +2741,15 @@ AS_CASE([$ac_sys_system],
 dnl On Linux, check the thread stack size. musl (ex: Alpine Linux) uses
 dnl a default thread stack size of 128 kB, whereas the glibc uses 8 MiB.
 dnl Python needs at least 1 MiB.
-if test "$ac_sys_system" = "Linux" -a "$cross_compiling" = no; then
+dnl The test program cannot run when cross compiling. Guess from the
+dnl platform triplet then, or set ac_cv_thread_stack_size to the size in bytes.
+if test "$ac_sys_system" = "Linux"; then
     AC_CACHE_CHECK([for thread stack size], [ac_cv_thread_stack_size], [
+    AS_IF([test "$cross_compiling" = yes], [
+      AS_CASE([$PLATFORM_TRIPLET],
+        [*-linux-musl*], [ac_cv_thread_stack_size=1048576],
+        [ac_cv_thread_stack_size=unknown])
+    ], [
     cat > conftest.c <<EOF
 #include <pthread.h>
 
@@ -2769,8 +2776,8 @@ int main()
 EOF
 
     ac_cv_thread_stack_size=unknown
-    if $CC -pthread $CFLAGS conftest.c -o conftest &>/dev/null; then
-        ./conftest &>/dev/null
+    if $CC -pthread $CFLAGS conftest.c -o conftest >/dev/null 2>&1; then
+        ./conftest >/dev/null 2>&1
         exitcode=$?
         if test $exitcode -eq 1; then
             ac_cv_thread_stack_size=1048576
@@ -2779,7 +2786,7 @@ EOF
         fi
     fi
     rm -f conftest.c conftest
-    ])
+    ])])
 
     if test "$ac_cv_thread_stack_size" != "default" -a "$ac_cv_thread_stack_size" != "unknown"; then
         LDFLAGS="$LDFLAGS -Wl,-z,stack-size=$ac_cv_thread_stack_size"
@@ -5860,7 +5867,9 @@ int main(void) {
       ]])],
       [ac_cv_unreliable_pthread_getattr_np=no],
       [ac_cv_unreliable_pthread_getattr_np=yes],
-      [ac_cv_unreliable_pthread_getattr_np=no])
+      [AS_CASE([$PLATFORM_TRIPLET],
+         [*-linux-musl*], [ac_cv_unreliable_pthread_getattr_np=yes],
+         [ac_cv_unreliable_pthread_getattr_np=no])])
      AS_IF([test -n "$py_save_stack_limit"],
        [ulimit -S -s "$py_save_stack_limit" 2>/dev/null])])
    AS_VAR_IF([ac_cv_unreliable_pthread_getattr_np], [yes],
