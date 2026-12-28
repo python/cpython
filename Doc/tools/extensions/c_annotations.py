@@ -25,7 +25,10 @@ from sphinx.locale import _ as sphinx_gettext
 from sphinx.util.docutils import SphinxDirective
 
 if TYPE_CHECKING:
+    from collections.abc import Set
+
     from sphinx.application import Sphinx
+    from sphinx.environment import BuildEnvironment
     from sphinx.util.typing import ExtensionMetadata
 
 ABI_KIND_TO_OBJECT_TYPES = {
@@ -162,6 +165,8 @@ def read_threadsafety_data(
         if len(parts) < 2:
             raise ValueError(f"Wrong field count in {line!r}")
         name, level = parts[0].strip(), parts[1].strip()
+        if name in threadsafety_data:
+            raise ValueError(f"Duplicate thread safety entry for {name!r}")
         if level not in _VALID_THREADSAFETY_LEVELS:
             raise ValueError(
                 f"Unknown thread safety level {level!r} for {name!r}. "
@@ -171,11 +176,44 @@ def read_threadsafety_data(
     return threadsafety_data
 
 
+def purge_annotations(
+    app: Sphinx, env: BuildEnvironment, docname: str
+) -> None:
+    env.domaindata["c_annotations"]["threadsafety_by_doc"].pop(docname, None)
+
+
+def merge_annotations(
+    app: Sphinx,
+    env: BuildEnvironment,
+    docnames: Set[str],
+    other: BuildEnvironment,
+) -> None:
+    annotated = env.domaindata["c_annotations"]["threadsafety_by_doc"]
+    other_annotated = other.domaindata["c_annotations"]["threadsafety_by_doc"]
+    for docname in docnames:
+        if docname in other_annotated:
+            annotated[docname] = other_annotated[docname]
+
+
+def validate_threadsafety_data(app: Sphinx, env: BuildEnvironment) -> None:
+    state = env.domaindata["c_annotations"]
+    unused = set(state["threadsafety_data"])
+    for names in state["threadsafety_by_doc"].values():
+        unused.difference_update(names)
+    if unused:
+        raise ValueError(
+            f"{app.config.threadsafety_file}: unused thread safety entries: "
+            f"{', '.join(sorted(unused))}. Only the first signature of a "
+            "C function or macro directive can be annotated."
+        )
+
+
 def add_annotations(app: Sphinx, doctree: nodes.document) -> None:
     state = app.env.domaindata["c_annotations"]
     refcount_data = state["refcount_data"]
     stable_abi_data = state["stable_abi_data"]
     threadsafety_data = state["threadsafety_data"]
+    annotated = state["threadsafety_by_doc"]
     for node in doctree.findall(addnodes.desc_content):
         par = node.parent
         if par["domain"] != "c":
@@ -187,9 +225,11 @@ def add_annotations(app: Sphinx, doctree: nodes.document) -> None:
 
         # Thread safety annotation — inserted first so it appears last (bottom-most)
         # among all annotations.
-        if entry := threadsafety_data.get(name):
-            annotation = _threadsafety_annotation(entry.level)
-            node.insert(0, annotation)
+        if objtype in {"function", "macro"}:
+            app.env.note_dependency(app.config.threadsafety_file)
+            if entry := threadsafety_data.get(name):
+                node.insert(0, _threadsafety_annotation(entry.level))
+                annotated.setdefault(app.env.docname, set()).add(name)
 
         # Stable ABI annotation.
         if record := stable_abi_data.get(name):
@@ -575,7 +615,9 @@ class OmitStableABINotes(SphinxDirective):
 def init_annotations(app: Sphinx) -> None:
     # Using domaindata is a bit hack-ish,
     # but allows storing state without a global variable or closure.
-    app.env.domaindata["c_annotations"] = state = {}
+    state = app.env.domaindata.setdefault("c_annotations", {})
+    # Keep annotations from unchanged documents across incremental builds.
+    state.setdefault("threadsafety_by_doc", {})
     state["refcount_data"] = read_refcount_data(
         Path(app.srcdir, app.config.refcount_file)
     )
@@ -598,9 +640,13 @@ def setup(app: Sphinx) -> ExtensionMetadata:
     app.add_directive("stable-abi-note", StableABINote)
     app.connect("builder-inited", init_annotations)
     app.connect("doctree-read", add_annotations)
+    app.connect("env-purge-doc", purge_annotations)
+    app.connect("env-merge-info", merge_annotations)
+    app.connect("env-updated", validate_threadsafety_data)
 
     return {
         "version": "1.0",
+        "env_version": 1,
         "parallel_read_safe": True,
         "parallel_write_safe": True,
     }
