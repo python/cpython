@@ -805,6 +805,20 @@ _PyGen_SetStopIterationValue(PyObject *value)
     return 0;
 }
 
+PyObject *
+_PyGen_GetStopIterationValue(PyObject *exc)
+{
+    assert(PyObject_TypeCheck(exc, (PyTypeObject *)PyExc_StopIteration));
+    PyObject *value;
+    Py_BEGIN_CRITICAL_SECTION(exc);
+    value = Py_XNewRef(((PyStopIterationObject *)exc)->value);
+    Py_END_CRITICAL_SECTION();
+    if (value == NULL) {
+        value = Py_NewRef(Py_None);
+    }
+    return value;
+}
+
 /*
  *   If StopIteration exception is set, fetches its 'value'
  *   attribute if any, otherwise sets pvalue to None.
@@ -820,7 +834,7 @@ _PyGen_FetchStopIterationValue(PyObject **pvalue)
     PyObject *value = NULL;
     if (PyErr_ExceptionMatches(PyExc_StopIteration)) {
         PyObject *exc = PyErr_GetRaisedException();
-        value = Py_NewRef(((PyStopIterationObject *)exc)->value);
+        value = _PyGen_GetStopIterationValue(exc);
         Py_DECREF(exc);
     } else if (PyErr_Occurred()) {
         return -1;
