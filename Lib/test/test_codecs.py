@@ -13,7 +13,7 @@ from unittest import mock
 import warnings
 
 from test import support
-from test.support import os_helper
+from test.support import import_helper, os_helper
 from test.support import warnings_helper
 
 try:
@@ -3466,6 +3466,11 @@ class ExceptionNotesTest(unittest.TestCase):
 class CodePageTest(unittest.TestCase):
     CP_UTF8 = 65001
 
+    @support.cpython_only
+    def test_win_cp_codecs_is_lazily_imported(self):
+        import_helper.ensure_lazy_imports('encodings',
+                                          {'encodings._win_cp_codecs'})
+
     def test_invalid_code_page(self):
         self.assertRaises(ValueError, codecs.code_page_encode, -1, 'a')
         self.assertRaises(ValueError, codecs.code_page_decode, -1, b'a')
@@ -3661,6 +3666,49 @@ class CodePageTest(unittest.TestCase):
             # invalid bytes
             (b'[+/]', 'strict', '[]'),
             (b'[\xff]', 'strict', '[\xff]'),
+        ))
+
+    def test_cp50220(self):
+        # ISO-2022-JP, a code page which only supports conversion with flags=0
+        self.check_encode(50220, (
+            ('abc', 'strict', b'abc'),
+            ('\u3042', 'strict', b'\x1b$B$"\x1b(B'),
+            ('\u3042abc', 'strict', b'\x1b$B$"\x1b(Babc'),
+            # test error handlers
+            ('[\u20ac]', 'strict', None),
+            ('[\u20ac]', 'ignore', b'[]'),
+            ('[\u20ac]', 'replace', b'[?]'),
+            ('[\u20ac]', 'backslashreplace', b'[\\u20ac]'),
+            ('[\u20ac]', 'xmlcharrefreplace', b'[&#8364;]'),
+            ('\u3042[\u20ac]\u3042', 'ignore',
+             b'\x1b$B$"\x1b(B[]\x1b$B$"\x1b(B'),
+            ('[\udc80]', 'strict', None),
+            ('[\udc80]', 'ignore', b'[]'),
+        ))
+        self.check_decode(50220, (
+            (b'abc', 'strict', 'abc'),
+            (b'\x1b$B$"\x1b(B', 'strict', '\u3042'),
+            (b'\x1b$B$"\x1b(Babc', 'strict', '\u3042abc'),
+        ))
+
+    def test_cp54936(self):
+        # GB18030, a code page which only supports conversion with flags=0
+        self.check_encode(54936, (
+            ('abc', 'strict', b'abc'),
+            ('\u4e2d', 'strict', b'\xd6\xd0'),
+            ('\u20ac', 'strict', b'\xa2\xe3'),
+            ('\U00020000', 'strict', b'\x952\x826'),
+            # test error handlers
+            ('[\udc80]', 'strict', None),
+            ('[\udc80]', 'ignore', b'[]'),
+            ('[\udc80]', 'replace', b'[?]'),
+            ('[\udc80]', 'backslashreplace', b'[\\udc80]'),
+            ('[\udc80]', 'surrogateescape', b'[\x80]'),
+        ))
+        self.check_decode(54936, (
+            (b'abc', 'strict', 'abc'),
+            (b'\xd6\xd0', 'strict', '\u4e2d'),
+            (b'\x952\x826', 'strict', '\U00020000'),
         ))
 
     def test_multibyte_encoding(self):

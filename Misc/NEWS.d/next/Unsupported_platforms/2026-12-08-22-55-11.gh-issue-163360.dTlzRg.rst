@@ -1,2 +1,0 @@
-Build shared objects on MidnightBSD the same way as on FreeBSD, so that
-extension modules link there.

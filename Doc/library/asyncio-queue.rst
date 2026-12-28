@@ -15,8 +15,7 @@ asyncio queues are designed to be similar to classes of the
 they are designed to be used specifically in async/await code.
 
 Note that methods of asyncio queues don't have a *timeout* parameter;
-use :func:`asyncio.wait_for` function to do queue operations with a
-timeout.
+use :func:`asyncio.timeout` to do queue operations with a timeout.
 
 See also the `Examples`_ section below.
 

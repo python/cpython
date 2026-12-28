@@ -3524,7 +3524,7 @@ class ClinicParserTest(TestCase):
         """
         func = self.parse_function(block, signatures_in_block=3,
                                    function_index=2)
-        self.assertTrue(func.vectorcall)
+        self.assertTrue(func.tp_vectorcall)
 
     def test_vectorcall_on_new(self):
         block = """
@@ -3538,7 +3538,7 @@ class ClinicParserTest(TestCase):
         """
         func = self.parse_function(block, signatures_in_block=3,
                                    function_index=2)
-        self.assertTrue(func.vectorcall)
+        self.assertTrue(func.tp_vectorcall)
 
     def test_vectorcall_takes_no_arguments(self):
         err = "at_vectorcall() takes 1 positional argument but 2 were given"
@@ -3560,7 +3560,7 @@ class ClinicParserTest(TestCase):
         """
         func = self.parse_function(block, signatures_in_block=3,
                                    function_index=2)
-        self.assertTrue(func.vectorcall)
+        self.assertTrue(func.tp_vectorcall)
 
     def test_vectorcall_unsupported_converter(self):
         # str(encoding=...) has no parse_arg() implementation.

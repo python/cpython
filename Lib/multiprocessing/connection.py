@@ -50,6 +50,9 @@ _MAX_PIPE_ATTEMPTS = 100
 default_family = 'AF_INET'
 families = ['AF_INET']
 
+if socket.has_ipv6:
+    families += ['AF_INET6']
+
 if hasattr(socket, 'AF_UNIX') and sys.platform != 'cygwin':
     default_family = 'AF_UNIX'
     families += ['AF_UNIX']
@@ -75,6 +78,8 @@ def arbitrary_address(family):
     '''
     if family == 'AF_INET':
         return ('localhost', 0)
+    elif family == 'AF_INET6':
+        return ('::1', 0)
     elif family == 'AF_UNIX':
         # NOTE: util.get_temp_dir() is a 0o700 per-process directory.
         # A mktemp-style ToC vs ToU concern is not important as bind()
@@ -104,9 +109,11 @@ def address_type(address):
     '''
     Return the types of the address
 
-    This can be 'AF_INET', 'AF_UNIX', or 'AF_PIPE'
+    This can be 'AF_INET', 'AF_INET6', 'AF_UNIX', or 'AF_PIPE'
     '''
     if type(address) == tuple:
+        if len(address) == 4 or ':' in str(address[0]):
+            return 'AF_INET6'
         return 'AF_INET'
     elif type(address) is str and address.startswith('\\\\'):
         return 'AF_PIPE'
@@ -550,7 +557,7 @@ def Client(address, family=None, authkey=None):
     if family == 'AF_PIPE':
         c = PipeClient(address)
     else:
-        c = SocketClient(address)
+        c = SocketClient(address, family)
 
     if authkey is not None and not isinstance(authkey, bytes):
         raise TypeError('authkey should be a byte string')
@@ -680,11 +687,10 @@ class SocketListener(object):
                 unlink()
 
 
-def SocketClient(address):
+def SocketClient(address, family):
     '''
     Return a connection object connected to the socket given by `address`
     '''
-    family = address_type(address)
     with socket.socket( getattr(socket, family) ) as s:
         s.setblocking(True)
         s.connect(address)

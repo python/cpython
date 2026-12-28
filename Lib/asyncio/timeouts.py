@@ -110,21 +110,25 @@ class Timeout:
             self._timeout_handler.cancel()
             self._timeout_handler = None
 
-        if self._state is _State.EXPIRING:
-            self._state = _State.EXPIRED
+        try:
+            if self._state is _State.EXPIRING:
+                self._state = _State.EXPIRED
 
-            if self._task.uncancel() <= self._cancelling and exc_type is not None:
-                # Since there are no new cancel requests, we're
-                # handling this.
-                if issubclass(exc_type, exceptions.CancelledError):
-                    raise TimeoutError from exc_val
-                elif exc_val is not None:
-                    self._insert_timeout_error(exc_val)
-                    if isinstance(exc_val, BaseExceptionGroup):
-                        for exc in exc_val.exceptions:
-                            self._insert_timeout_error(exc)
-        elif self._state is _State.ENTERED:
-            self._state = _State.EXITED
+                if self._task.uncancel() <= self._cancelling and exc_type is not None:
+                    # Since there are no new cancel requests, we're
+                    # handling this.
+                    if issubclass(exc_type, exceptions.CancelledError):
+                        raise TimeoutError from exc_val
+                    elif exc_val is not None:
+                        self._insert_timeout_error(exc_val)
+                        if isinstance(exc_val, BaseExceptionGroup):
+                            for exc in exc_val.exceptions:
+                                self._insert_timeout_error(exc)
+            elif self._state is _State.ENTERED:
+                self._state = _State.EXITED
+        finally:
+            # A cancelled task can retain this timeout through its traceback.
+            self._task = None
 
         return None
 

@@ -176,7 +176,7 @@ The :mod:`!runpy` module provides two functions:
    .. versionchanged:: 3.15
       The global variable ``__cached__`` is no longer set.
 
-   .. versionchanged:: next
+   .. versionchanged:: 3.16
       The ``__main__`` module is now searched only in *path_name*.
 
 .. seealso::

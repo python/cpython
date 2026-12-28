@@ -834,7 +834,7 @@ not have to be) the original ``STACK[-2]``.
    .. versionchanged:: 3.11
       Previously, this instruction did not have an oparg.
 
-   .. versionchanged:: next
+   .. versionchanged:: 3.16
       Also pushes ``NULL`` and ``None``, which were previously pushed by
       separate instructions.
 
@@ -857,7 +857,7 @@ not have to be) the original ``STACK[-2]``.
 
    .. versionadded:: 3.5
 
-   .. versionchanged:: next
+   .. versionchanged:: 3.16
       Also pushes ``NULL`` and ``None``, which were previously pushed by
       separate instructions.
 
@@ -2053,7 +2053,7 @@ but are replaced by real opcodes or removed before bytecode is generated.
    Conditional jumps which do not impact the stack. Replaced by the sequence
    ``COPY 1``, ``POP_JUMP_IF_NONE/NOT_NONE``.
 
-   .. versionadded:: next
+   .. versionadded:: 3.16
 
 .. opcode:: LOAD_CLOSURE (i)
 

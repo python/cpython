@@ -77,7 +77,7 @@ underlying :class:`Popen` interface can be used directly.
    were captured.
 
    If *encoding* or *errors* are specified, or *text* is true,
-   file objects for stdin, stdout and stderr are opened in text mode using the
+   file objects for stdin, stdout and stderr pipes are opened in text mode using the
    specified *encoding* and *errors* or the :class:`io.TextIOWrapper` default.
    The *universal_newlines* argument is equivalent  to *text* and is provided
    for backwards compatibility. By default, file objects are opened in binary mode.
@@ -88,6 +88,11 @@ underlying :class:`Popen` interface can be used directly.
    directly to :class:`Popen`. This mapping can be str to str on any platform
    or bytes to bytes on POSIX platforms much like :data:`os.environ` or
    :data:`os.environb`.
+   It should provide all variables needed by the program;
+   on Windows, many programs need
+   :envvar:`!SystemRoot` and :envvar:`!SystemDrive`.
+   To change only some variables, it is simpler to start
+   from a copy of :data:`os.environ`.
 
    Examples::
 
@@ -277,7 +282,11 @@ default values. The arguments that are most commonly needed are:
    and quoting of arguments (e.g. to permit spaces in file names). If passing
    a single string, either *shell* must be :const:`True` (see below) or else
    the string must simply name the program to be executed without specifying
-   any arguments.
+   any arguments (on POSIX).
+   If *shell* is :const:`True`, *args* should be a string.
+   On POSIX, if it is a sequence, only its first item is the command run by the shell,
+   and the other items become arguments of the shell itself
+   (see :class:`Popen` for details).
 
    *stdin*, *stdout* and *stderr* specify the executed program's standard input,
    standard output and standard error file handles, respectively.  Valid values
@@ -307,6 +316,10 @@ default values. The arguments that are most commonly needed are:
 
    If text mode is not used, *stdin*, *stdout* and *stderr* will be opened as
    binary streams. No encoding or line ending conversion is performed.
+
+   These options only affect the streams created for :data:`PIPE`.
+   An existing file object or file descriptor is used by the child process
+   directly, without any conversion.
 
    .. versionchanged:: 3.6
       Added the *encoding* and *errors* parameters.
@@ -490,6 +503,11 @@ functions.
    becomes the display name for the executable in utilities such as
    :program:`ps`.  If ``shell=True``, on POSIX the *executable* argument
    specifies a replacement shell for the default :file:`/bin/sh`.
+   On Windows, it replaces the shell specified by :envvar:`COMSPEC`
+   and is run with the ``/c`` option,
+   so it must accept the same command line as :program:`cmd.exe`.
+   To run a command with a different shell, such as :program:`bash`,
+   pass ``[shell, '-c', command]`` with ``shell=False``.
 
    .. versionchanged:: 3.6
       *executable* parameter accepts a :term:`path-like object` on POSIX.
@@ -510,7 +528,10 @@ functions.
    standard output and standard error file handles, respectively.  Valid values
    are ``None``, :data:`PIPE`, :data:`DEVNULL`, an existing file descriptor (a
    positive integer), and an existing :term:`file object` with a valid file
-   descriptor.  With the default settings of ``None``, no redirection will
+   descriptor.
+   The child process uses only the file descriptor,
+   bypassing the buffering, encoding or compression of the file object.
+   With the default settings of ``None``, no redirection will
    occur.  :data:`PIPE` indicates that a new pipe to the child should be
    created.  :data:`DEVNULL` indicates that the special file :data:`os.devnull`
    will be used.  Additionally, *stderr* can be :data:`STDOUT`, which indicates
@@ -571,6 +592,8 @@ functions.
    :term:`path-like <path-like object>` object.  On POSIX, the function
    looks for *executable* (or for the first item in *args*) relative to *cwd*
    if the executable path is a relative path.
+   With ``shell=False``, the ``PWD`` environment variable is not updated;
+   if the program needs it, set it in *env*.
 
    .. versionchanged:: 3.6
       *cwd* parameter accepts a :term:`path-like object` on POSIX.
@@ -581,9 +604,11 @@ functions.
    .. versionchanged:: 3.8
       *cwd* parameter accepts a bytes object on Windows.
 
-   If *restore_signals* is true (the default) all signals that Python has set to
-   SIG_IGN are restored to SIG_DFL in the child process before the exec.
+   If *restore_signals* is true (the default) the signals that the Python
+   interpreter itself sets to SIG_IGN at startup are restored to SIG_DFL
+   in the child process before the exec.
    Currently this includes the SIGPIPE, SIGXFZ and SIGXFSZ signals.
+   Other signals that the program has set to SIG_IGN stay ignored in the child.
    (POSIX only)
 
    .. versionchanged:: 3.2
@@ -629,9 +654,13 @@ functions.
 
    .. note::
 
-      Specifying *user* will not drop existing supplementary group memberships!
-      The caller must also pass ``extra_groups=()`` to reduce the group membership
-      of the child process for security purposes.
+      Specifying *user* only changes the user ID of the child process.
+      It does not change its group IDs:
+      pass also *group* and *extra_groups* (for example, ``extra_groups=()``
+      to drop the supplementary groups of the parent).
+      Unlike :program:`su` or :program:`runuser`, it also does not change
+      the environment (for example, ``HOME`` or ``USER``);
+      pass *env* if the program needs it.
 
    .. availability:: POSIX
    .. versionadded:: 3.9
@@ -647,14 +676,11 @@ functions.
    behavior of inheriting the current process' environment. This mapping can be
    str to str on any platform or bytes to bytes on POSIX platforms much like
    :data:`os.environ` or :data:`os.environb`.
-
-   .. note::
-
-      If specified, *env* must provide any variables required for the program to
-      execute.  On Windows, in order to run a `side-by-side assembly`_ the
-      specified *env* **must** include a valid ``%SystemRoot%``.
-
-   .. _side-by-side assembly: https://en.wikipedia.org/wiki/Side-by-Side_Assembly
+   It should provide all variables needed by the program;
+   on Windows, many programs need
+   :envvar:`!SystemRoot` and :envvar:`!SystemDrive`.
+   To change only some variables, it is simpler to start
+   from a copy of :data:`os.environ`.
 
    If *encoding* or *errors* are specified, or *text* is true, the file objects
    *stdin*, *stdout* and *stderr* are opened in text mode with the specified
@@ -822,6 +848,14 @@ Instances of the :class:`Popen` class have the following methods:
       Use the :mod:`asyncio` module for an asynchronous wait: see
       :class:`asyncio.create_subprocess_exec`.
 
+   .. note::
+
+      On POSIX, if the exit status of the child process
+      has already been collected by other code
+      (for example, by :func:`os.wait` or :func:`os.waitpid`,
+      or because :data:`~signal.SIGCHLD` is ignored),
+      it is lost and :attr:`~Popen.returncode` is set to ``0``.
+
    .. versionchanged:: 3.3
       *timeout* was added.
 
@@ -889,6 +923,10 @@ Instances of the :class:`Popen` class have the following methods:
       On Windows, SIGTERM is an alias for :meth:`terminate`. CTRL_C_EVENT and
       CTRL_BREAK_EVENT can be sent to processes started with a *creationflags*
       parameter which includes ``CREATE_NEW_PROCESS_GROUP``.
+      But a new process group ignores CTRL_C_EVENT,
+      unless the process re-enables it with the Win32 function
+      :c:func:`!SetConsoleCtrlHandler`,
+      so CTRL_BREAK_EVENT is more reliable.
 
 
 .. method:: Popen.terminate()
@@ -1032,6 +1070,7 @@ on Windows.
 
       :data:`SW_HIDE` is provided for this attribute. It is used when
       :class:`Popen` is called with ``shell=True``.
+      See :ref:`subprocess-hide-window`.
 
    .. attribute:: lpAttributeList
 
@@ -1175,6 +1214,7 @@ The :mod:`!subprocess` module exposes the following constants.
 
    A :class:`Popen` ``creationflags`` parameter to specify that a new process
    will not create a window.
+   See :ref:`subprocess-hide-window`.
 
    .. versionadded:: 3.7
 
@@ -1607,6 +1647,28 @@ runtime):
 
    :mod:`shlex`
       Module which provides function to parse and escape command lines.
+
+
+.. _subprocess-hide-window:
+
+Hiding the window of a child process on Windows
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+On Windows, a console program inherits the console of its parent process.
+If the parent has no console (for example, a GUI application
+or a script run by :program:`pythonw.exe`), a new console window is created
+for the child.
+To prevent this, pass the :data:`CREATE_NO_WINDOW` flag::
+
+   subprocess.run(args, creationflags=subprocess.CREATE_NO_WINDOW)
+
+To start a GUI program with a hidden window, pass :data:`SW_HIDE`
+in *startupinfo*.
+The program can ignore it::
+
+   si = subprocess.STARTUPINFO(dwFlags=subprocess.STARTF_USESHOWWINDOW,
+                               wShowWindow=subprocess.SW_HIDE)
+   subprocess.run(args, startupinfo=si)
 
 
 .. _disable_posix_spawn:
