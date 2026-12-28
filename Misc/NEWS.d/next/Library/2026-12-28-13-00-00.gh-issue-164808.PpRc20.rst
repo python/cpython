@@ -1,0 +1,2 @@
+Allow :mod:`pprint` to format a :class:`~collections.Counter` with
+values that cannot be ordered.
