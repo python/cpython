@@ -474,15 +474,16 @@ Encoders and Decoders
 
    .. method:: raw_decode(s, idx=0)
 
-      Decode a JSON document from *s* (a :class:`str` beginning with a
+      Decode a JSON document from *s* (a :class:`str` which contains a
       JSON document) and *idx* (of :class:`int`). It returns a 2-tuple of the Python representation
       and the index in *s* where the document ended.
 
       This can be used to decode a JSON document from a string that may have
       extraneous data at the end.
 
-      The *idx* value specifies the index where a JSON
-      object is expected to begin within the JSON string. Everything before *idx* is ignored.
+      The *idx* value specifies the index where the JSON
+      document is expected to begin within *s*.
+      Everything before *idx* is ignored.
       The value of *idx* defaults to zero. If *idx* doesn't mark
       the beginning of a JSON object, a :exc:`JSONDecodeError` is raised.
 
