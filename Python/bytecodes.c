@@ -1354,7 +1354,7 @@ dummy_func(
             EXIT_IF(getitem_o == NULL);
             assert(PyFunction_Check(getitem_o));
             uint32_t cached_version = FT_ATOMIC_LOAD_UINT32_RELAXED(ht->_spec_cache.getitem_version);
-            EXIT_IF(((PyFunctionObject *)getitem_o)->func_version != cached_version);
+            EXIT_IF(FT_ATOMIC_LOAD_UINT32_RELAXED(((PyFunctionObject *)getitem_o)->func_version) != cached_version);
             PyCodeObject *code = (PyCodeObject *)PyFunction_GET_CODE(getitem_o);
             assert(code->co_argcount == 2);
             EXIT_IF(!_PyThreadState_HasStackSpace(tstate, code->co_framesize));
@@ -1375,6 +1375,7 @@ dummy_func(
             _RECORD_NOS +
             unused/5 + // Skip over the counter and cache
             _CHECK_PEP_523 +
+            _CHECK_RECURSION_REMAINING +
             _BINARY_OP_SUBSCR_CHECK_FUNC +
             _BINARY_OP_SUBSCR_INIT_CALL +
             _PUSH_FRAME;
@@ -1746,6 +1747,7 @@ dummy_func(
             unused/1 +
             _RECORD_3OS_GEN_FUNC +
             _CHECK_PEP_523 +
+            _CHECK_RECURSION_REMAINING +
             _SEND_GEN_FRAME +
             _PUSH_FRAME;
 
@@ -2353,18 +2355,6 @@ dummy_func(
             PyStackRef_XCLOSE(tmp);
         }
 
-        inst(DELETE_DEREF, (--)) {
-            PyObject *cell = PyStackRef_AsPyObjectBorrow(GETLOCAL(oparg));
-            // Can't use ERROR_IF here.
-            // Fortunately we don't need its superpower.
-            PyObject *oldobj = PyCell_SwapTakeRef((PyCellObject *)cell, NULL);
-            if (oldobj == NULL) {
-                _PyEval_FormatExcUnbound(tstate, _PyFrame_GetCode(frame), oparg);
-                ERROR_NO_POP();
-            }
-            Py_DECREF(oldobj);
-        }
-
         inst(LOAD_FROM_DICT_OR_DEREF, (class_dict_st -- value)) {
             PyObject *name;
             PyObject *class_dict = PyStackRef_AsPyObjectBorrow(class_dict_st);
@@ -2407,7 +2397,22 @@ dummy_func(
 
         inst(STORE_DEREF, (v --)) {
             PyCellObject *cell = (PyCellObject *)PyStackRef_AsPyObjectBorrow(GETLOCAL(oparg));
-            PyCell_SetTakeRef(cell, PyStackRef_AsPyObjectSteal(v));
+            int err = 0;
+            if (PyStackRef_IsNull(v)) {
+                DEAD(v);
+                PyObject *oldobj = PyCell_SwapTakeRef(cell, NULL);
+                if (oldobj == NULL) {
+                    _PyEval_FormatExcUnbound(tstate, _PyFrame_GetCode(frame), oparg);
+                    err = -1;
+                }
+                else {
+                    Py_DECREF(oldobj);
+                }
+            }
+            else {
+                PyCell_SetTakeRef(cell, PyStackRef_AsPyObjectSteal(v));
+            }
+            ERROR_IF(err < 0);
         }
 
         inst(COPY_FREE_VARS, (--)) {
@@ -2415,7 +2420,7 @@ dummy_func(
             PyCodeObject *co = _PyFrame_GetCode(frame);
             assert(PyStackRef_FunctionCheck(frame->f_funcobj));
             PyFunctionObject *func = (PyFunctionObject *)PyStackRef_AsPyObjectBorrow(frame->f_funcobj);
-            PyObject *closure = func->func_closure;
+            PyObject *closure = PyFunction_GET_CLOSURE(func);
             assert(oparg == co->co_nfreevars);
             int offset = co->co_nlocalsplus - oparg;
             for (int i = 0; i < oparg; ++i) {
@@ -3032,7 +3037,7 @@ dummy_func(
             assert((oparg & 1) == 0);
             assert(Py_IS_TYPE(fget, &PyFunction_Type));
             PyFunctionObject *f = (PyFunctionObject *)fget;
-            EXIT_IF(f->func_version != func_version);
+            EXIT_IF(FT_ATOMIC_LOAD_UINT32_RELAXED(f->func_version) != func_version);
             PyCodeObject *code = (PyCodeObject *)f->func_code;
             EXIT_IF(!_PyThreadState_HasStackSpace(tstate, code->co_framesize));
             STAT_INC(LOAD_ATTR, hit);
@@ -3047,6 +3052,7 @@ dummy_func(
             _RECORD_TOS_TYPE +
             _GUARD_TYPE_VERSION +
             _CHECK_PEP_523 +
+            _CHECK_RECURSION_REMAINING +
             _LOAD_ATTR_PROPERTY_FRAME +
             _SAVE_RETURN_OFFSET +
             _PUSH_FRAME;
@@ -3075,6 +3081,7 @@ dummy_func(
             _RECORD_TOS_TYPE +
             _GUARD_TYPE_VERSION +
             _CHECK_PEP_523 +
+            _CHECK_RECURSION_REMAINING +
             _LOAD_ATTR_GETATTRIBUTE_OVERRIDDEN_FRAME +
             _SAVE_RETURN_OFFSET +
             _PUSH_FRAME;
@@ -4102,6 +4109,7 @@ dummy_func(
             _RECORD_NOS_GEN_FUNC +
             unused/1 +
             _CHECK_PEP_523 +
+            _CHECK_RECURSION_REMAINING +
             _FOR_ITER_GEN_FRAME +
             _PUSH_FRAME;
 
@@ -4366,7 +4374,7 @@ dummy_func(
             // Check if the call can be inlined or not
             if (Py_TYPE(callable_o) == &PyFunction_Type &&
                 !IS_PEP523_HOOKED(tstate) &&
-                ((PyFunctionObject *)callable_o)->vectorcall == _PyFunction_Vectorcall)
+                FT_ATOMIC_LOAD_PTR_RELAXED(((PyFunctionObject *)callable_o)->vectorcall) == _PyFunction_Vectorcall)
             {
                 int code_flags = ((PyCodeObject*)PyFunction_GET_CODE(callable_o))->co_flags;
                 PyObject *locals = code_flags & CO_OPTIMIZED ? NULL : Py_NewRef(PyFunction_GET_GLOBALS(callable_o));
@@ -5410,7 +5418,7 @@ dummy_func(
             // Check if the call can be inlined or not
             if (Py_TYPE(callable_o) == &PyFunction_Type &&
                 !IS_PEP523_HOOKED(tstate) &&
-                ((PyFunctionObject *)callable_o)->vectorcall == _PyFunction_Vectorcall)
+                FT_ATOMIC_LOAD_PTR_RELAXED(((PyFunctionObject *)callable_o)->vectorcall) == _PyFunction_Vectorcall)
             {
                 int code_flags = ((PyCodeObject*)PyFunction_GET_CODE(callable_o))->co_flags;
                 PyObject *locals = code_flags & CO_OPTIMIZED ? NULL : Py_NewRef(PyFunction_GET_GLOBALS(callable_o));
@@ -5484,7 +5492,7 @@ dummy_func(
             PyObject *callable_o = PyStackRef_AsPyObjectBorrow(callable);
             EXIT_IF(!PyFunction_Check(callable_o));
             PyFunctionObject *func = (PyFunctionObject *)callable_o;
-            EXIT_IF(func->func_version != func_version);
+            EXIT_IF(FT_ATOMIC_LOAD_UINT32_RELAXED(func->func_version) != func_version);
         }
 
         macro(CALL_KW_PY) =
@@ -5503,7 +5511,7 @@ dummy_func(
             EXIT_IF(Py_TYPE(callable_o) != &PyMethod_Type);
             PyObject *func = ((PyMethodObject *)callable_o)->im_func;
             EXIT_IF(!PyFunction_Check(func));
-            EXIT_IF(((PyFunctionObject *)func)->func_version != func_version);
+            EXIT_IF(FT_ATOMIC_LOAD_UINT32_RELAXED(((PyFunctionObject *)func)->func_version) != func_version);
             EXIT_IF(!PyStackRef_IsNull(null));
         }
 
@@ -5525,6 +5533,7 @@ dummy_func(
             _CHECK_METHOD_VERSION_KW +
             _EXPAND_METHOD_KW +
             flush + // so that self is in the argument array
+            _CHECK_RECURSION_REMAINING +
             _PY_FRAME_KW +
             _SAVE_RETURN_OFFSET +
             _PUSH_FRAME;
@@ -5656,7 +5665,7 @@ dummy_func(
             else {
                 if (Py_TYPE(func) == &PyFunction_Type &&
                     !IS_PEP523_HOOKED(tstate) &&
-                    ((PyFunctionObject *)func)->vectorcall == _PyFunction_Vectorcall) {
+                    FT_ATOMIC_LOAD_PTR_RELAXED(((PyFunctionObject *)func)->vectorcall) == _PyFunction_Vectorcall) {
                     PyObject *callargs = PyStackRef_AsPyObjectSteal(callargs_st);
                     assert(PyTuple_CheckExact(callargs));
                     PyObject *kwargs = PyStackRef_IsNull(kwargs_st) ? NULL : PyStackRef_AsPyObjectSteal(kwargs_st);
@@ -5713,7 +5722,7 @@ dummy_func(
         op(_CHECK_IS_PY_CALLABLE_EX, (func_st, unused, unused, unused -- func_st, unused, unused, unused)) {
             PyObject *func = PyStackRef_AsPyObjectBorrow(func_st);
             EXIT_IF(Py_TYPE(func) != &PyFunction_Type);
-            EXIT_IF(((PyFunctionObject *)func)->vectorcall != _PyFunction_Vectorcall);
+            EXIT_IF(FT_ATOMIC_LOAD_PTR_RELAXED(((PyFunctionObject *)func)->vectorcall) != _PyFunction_Vectorcall);
         }
 
         op(_PY_FRAME_EX, (func_st, null, callargs_st, kwargs_st -- ex_frame)) {
@@ -5721,7 +5730,7 @@ dummy_func(
             PyObject *callargs = PyStackRef_AsPyObjectSteal(callargs_st);
             assert(PyTuple_CheckExact(callargs));
             assert(Py_TYPE(func) == &PyFunction_Type);
-            assert(((PyFunctionObject *)func)->vectorcall == _PyFunction_Vectorcall);
+            assert(FT_ATOMIC_LOAD_PTR_RELAXED(((PyFunctionObject *)func)->vectorcall) == _PyFunction_Vectorcall);
             PyObject *kwargs = PyStackRef_IsNull(kwargs_st) ? NULL : PyStackRef_AsPyObjectSteal(kwargs_st);
             assert(kwargs == NULL || PyDict_CheckExact(kwargs));
             Py_ssize_t nargs = PyTuple_GET_SIZE(callargs);
@@ -5745,13 +5754,15 @@ dummy_func(
             _CHECK_PEP_523 +
             _MAKE_CALLARGS_A_TUPLE +
             _CHECK_IS_PY_CALLABLE_EX +
+            _CHECK_RECURSION_REMAINING +
             _PY_FRAME_EX +
             _SAVE_RETURN_OFFSET +
             _PUSH_FRAME;
 
         op(_CHECK_IS_NOT_PY_CALLABLE_EX, (func_st, unused, unused, unused -- func_st, unused, unused, unused)) {
             PyObject *func = PyStackRef_AsPyObjectBorrow(func_st);
-            EXIT_IF(Py_TYPE(func) == &PyFunction_Type && ((PyFunctionObject *)func)->vectorcall == _PyFunction_Vectorcall);
+            EXIT_IF(Py_TYPE(func) == &PyFunction_Type &&
+                   FT_ATOMIC_LOAD_PTR_RELAXED(((PyFunctionObject *)func)->vectorcall) == _PyFunction_Vectorcall);
         }
 
         op(_CALL_FUNCTION_EX_NON_PY_GENERAL, (func_st, null, callargs_st, kwargs_st -- result)) {

@@ -24,14 +24,12 @@ import math
 import os
 import socket
 import stat
-import subprocess
 import sys
 import threading
 import time
 import traceback
 import warnings
 import weakref
-import inspect
 
 try:
     import ssl
@@ -45,12 +43,15 @@ from . import exceptions
 from . import futures
 from . import protocols
 from . import sslproto
-from . import staggered
 from . import tasks
-from . import timeouts
 from . import transports
 from . import trsock
 from .log import logger
+
+lazy import inspect
+lazy import subprocess
+lazy from . import staggered
+lazy from . import timeouts
 
 
 __all__ = 'BaseEventLoop','Server',
@@ -284,6 +285,28 @@ class _SendfileFallbackProtocol(protocols.Protocol):
             self._write_ready_fut.cancel()
         if self._should_resume_writing:
             self._proto.resume_writing()
+
+
+def _get_exception_context(context):
+    """Return the Context of the task/future/handle in an error context.
+
+    Return None if there is no such object or it has no usable context.
+    """
+    thing = context.get("task")
+    if thing is None:
+        # Even though Futures don't have a context,
+        # Task is a subclass of Future,
+        # and sometimes the 'future' key holds a Task.
+        thing = context.get("future")
+    if thing is None:
+        # Handles also have a context.
+        thing = context.get("handle")
+    if thing is None or not hasattr(thing, "get_context"):
+        return None
+    ctx = thing.get_context()
+    if ctx is None or not hasattr(ctx, "run"):
+        return None
+    return ctx
 
 
 class Server(events.AbstractServer):
@@ -923,6 +946,10 @@ class BaseEventLoop(events.AbstractEventLoop):
     def set_default_executor(self, executor):
         if not isinstance(executor, concurrent.futures.ThreadPoolExecutor):
             raise TypeError('executor must be ThreadPoolExecutor instance')
+        if (hasattr(concurrent.futures, 'InterpreterPoolExecutor') and
+                isinstance(executor, concurrent.futures.InterpreterPoolExecutor)):
+            raise TypeError(
+                'InterpreterPoolExecutor cannot be the default executor')
         self._default_executor = executor
 
     def _getaddrinfo_debug(self, host, port, family, type, proto, flags):
@@ -1386,15 +1413,14 @@ class BaseEventLoop(events.AbstractEventLoop):
         transport.pause_reading()
 
         # gh-142352: move buffered StreamReader data to SSLProtocol
-        if server_side:
-            from .streams import StreamReaderProtocol
-            if isinstance(protocol, StreamReaderProtocol):
-                stream_reader = getattr(protocol, '_stream_reader', None)
-                if stream_reader is not None:
-                    buffer = stream_reader._buffer
-                    if buffer:
-                        ssl_protocol._incoming.write(buffer)
-                        buffer.clear()
+        from .streams import StreamReaderProtocol
+        if isinstance(protocol, StreamReaderProtocol):
+            stream_reader = getattr(protocol, '_stream_reader', None)
+            if stream_reader is not None:
+                buffer = stream_reader._buffer
+                if buffer:
+                    ssl_protocol._incoming.write(buffer)
+                    buffer.clear()
 
         transport.set_protocol(ssl_protocol)
         conmade_cb = self.call_soon(ssl_protocol.connection_made, transport)
@@ -1806,9 +1832,9 @@ class BaseEventLoop(events.AbstractEventLoop):
         logger.debug(' '.join(info))
 
     async def subprocess_shell(self, protocol_factory, cmd, *,
-                               stdin=subprocess.PIPE,
-                               stdout=subprocess.PIPE,
-                               stderr=subprocess.PIPE,
+                               stdin=constants.SUBPROCESS_PIPE,
+                               stdout=constants.SUBPROCESS_PIPE,
+                               stderr=constants.SUBPROCESS_PIPE,
                                universal_newlines=False,
                                shell=True, bufsize=0,
                                encoding=None, errors=None, text=None,
@@ -1842,8 +1868,10 @@ class BaseEventLoop(events.AbstractEventLoop):
         return transport, protocol
 
     async def subprocess_exec(self, protocol_factory, program, *args,
-                              stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                              stderr=subprocess.PIPE, universal_newlines=False,
+                              stdin=constants.SUBPROCESS_PIPE,
+                              stdout=constants.SUBPROCESS_PIPE,
+                              stderr=constants.SUBPROCESS_PIPE,
+                              universal_newlines=False,
                               shell=False, bufsize=0,
                               encoding=None, errors=None, text=None,
                               **kwargs):
@@ -1973,7 +2001,14 @@ class BaseEventLoop(events.AbstractEventLoop):
         """
         if self._exception_handler is None:
             try:
-                self.default_exception_handler(context)
+                ctx = _get_exception_context(context)
+                if ctx is not None:
+                    # Run in a copy: the context may already be entered
+                    # (e.g. when reporting from inside the task itself),
+                    # and Context.run() does not allow re-entering.
+                    ctx.copy().run(self.default_exception_handler, context)
+                else:
+                    self.default_exception_handler(context)
             except (SystemExit, KeyboardInterrupt):
                 raise
             except BaseException:
@@ -1984,20 +2019,9 @@ class BaseEventLoop(events.AbstractEventLoop):
                              exc_info=True)
         else:
             try:
-                ctx = None
-                thing = context.get("task")
-                if thing is None:
-                    # Even though Futures don't have a context,
-                    # Task is a subclass of Future,
-                    # and sometimes the 'future' key holds a Task.
-                    thing = context.get("future")
-                if thing is None:
-                    # Handles also have a context.
-                    thing = context.get("handle")
-                if thing is not None and hasattr(thing, "get_context"):
-                    ctx = thing.get_context()
-                if ctx is not None and hasattr(ctx, "run"):
-                    ctx.run(self._exception_handler, self, context)
+                ctx = _get_exception_context(context)
+                if ctx is not None:
+                    ctx.copy().run(self._exception_handler, self, context)
                 else:
                     self._exception_handler(self, context)
             except (SystemExit, KeyboardInterrupt):

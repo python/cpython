@@ -96,7 +96,11 @@ extern "C" {
 #endif
 
 
+#if !defined(Py_LIMITED_API) || Py_LIMITED_API+0 < _Py_PACK_VERSION(3, 16)
 PyAPI_DATA(PyTypeObject) PyUnicode_Type;
+#else
+#define PyUnicode_Type (*(PyTypeObject*)Py_GetConstantBorrowed(Py_CONSTANT_Unicode_Type))
+#endif
 PyAPI_DATA(PyTypeObject) PyUnicodeIter_Type;
 
 #define PyUnicode_Check(op) \

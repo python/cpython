@@ -1651,6 +1651,27 @@ find_keyword_str(PyObject *kwnames, PyObject *const *kwstack, const char *key)
 
 #define IS_END_OF_FORMAT(c) (c == '\0' || c == ';' || c == ':')
 
+static void
+too_many_positional(const char *fname, int max, int exact, Py_ssize_t nargs)
+{
+    if (max == 0) {
+        PyErr_Format(PyExc_TypeError,
+                     "%.200s%s takes no positional arguments",
+                     (fname == NULL) ? "function" : fname,
+                     (fname == NULL) ? "" : "()");
+    }
+    else {
+        PyErr_Format(PyExc_TypeError,
+                     "%.200s%s takes %s %d positional argument%s (%zd given)",
+                     (fname == NULL) ? "function" : fname,
+                     (fname == NULL) ? "" : "()",
+                     exact ? "exactly" : "at most",
+                     max,
+                     max == 1 ? "" : "s",
+                     nargs);
+    }
+}
+
 static int
 vgetargskeywords_impl(PyObject *const *args, Py_ssize_t nargs,
                       PyObject *kwargs, PyObject *kwnames,
@@ -1777,23 +1798,7 @@ vgetargskeywords_impl(PyObject *const *args, Py_ssize_t nargs,
                 break;
             }
             if (max < nargs) {
-                if (max == 0) {
-                    PyErr_Format(PyExc_TypeError,
-                                 "%.200s%s takes no positional arguments",
-                                 (fname == NULL) ? "function" : fname,
-                                 (fname == NULL) ? "" : "()");
-                }
-                else {
-                    PyErr_Format(PyExc_TypeError,
-                                 "%.200s%s takes %s %d positional argument%s"
-                                 " (%zd given)",
-                                 (fname == NULL) ? "function" : fname,
-                                 (fname == NULL) ? "" : "()",
-                                 (min != INT_MAX) ? "at most" : "exactly",
-                                 max,
-                                 max == 1 ? "" : "s",
-                                 nargs);
-                }
+                too_many_positional(fname, max, min == INT_MAX, nargs);
                 return cleanreturn(0, &freelist);
             }
         }
@@ -2336,22 +2341,8 @@ vgetargskeywordsfast_impl(PyObject *const *args, Py_ssize_t nargs,
         return cleanreturn(0, &freelist);
     }
     if (parser->max < nargs) {
-        if (parser->max == 0) {
-            PyErr_Format(PyExc_TypeError,
-                         "%.200s%s takes no positional arguments",
-                         (parser->fname == NULL) ? "function" : parser->fname,
-                         (parser->fname == NULL) ? "" : "()");
-        }
-        else {
-            PyErr_Format(PyExc_TypeError,
-                         "%.200s%s takes %s %d positional argument%s (%zd given)",
-                         (parser->fname == NULL) ? "function" : parser->fname,
-                         (parser->fname == NULL) ? "" : "()",
-                         (parser->min < parser->max) ? "at most" : "exactly",
-                         parser->max,
-                         parser->max == 1 ? "" : "s",
-                         nargs);
-        }
+        too_many_positional(parser->fname, parser->max,
+                            parser->min >= parser->max, nargs);
         return cleanreturn(0, &freelist);
     }
 
@@ -2565,22 +2556,7 @@ _PyArg_UnpackKeywords(PyObject *const *args, Py_ssize_t nargs,
         return NULL;
     }
     if (!varpos && nargs > maxpos) {
-        if (maxpos == 0) {
-            PyErr_Format(PyExc_TypeError,
-                         "%.200s%s takes no positional arguments",
-                         (parser->fname == NULL) ? "function" : parser->fname,
-                         (parser->fname == NULL) ? "" : "()");
-        }
-        else {
-            PyErr_Format(PyExc_TypeError,
-                         "%.200s%s takes %s %d positional argument%s (%zd given)",
-                         (parser->fname == NULL) ? "function" : parser->fname,
-                         (parser->fname == NULL) ? "" : "()",
-                         (minpos < maxpos) ? "at most" : "exactly",
-                         maxpos,
-                         (maxpos == 1) ? "" : "s",
-                         nargs);
-        }
+        too_many_positional(parser->fname, maxpos, minpos >= maxpos, nargs);
         return NULL;
     }
     if (nargs < minposonly) {

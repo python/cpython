@@ -89,6 +89,9 @@ class StableABIEntry:
     # Defines how much of the struct is exposed. Only relevant for structs.
     # Source: [<item_kind>.*.struct_abi_kind] in stable_abi.toml.
     struct_abi_kind: str
+    # The argument for Py_GetConstant() used to get the object.
+    # Source: inverse of [const.*.corresponding_object] in stable_abi.toml.
+    getconstant_id: str
 
 
 def read_refcount_data(refcount_filename: Path) -> dict[str, RefCountEntry]:
@@ -247,21 +250,32 @@ def _stable_abi_annotation(
     ... all of which can have "since version X.Y" appended.
     """
     stable_added = record.added
+
+    ref_node = addnodes.pending_xref(
+        "Stable ABI",
+        refdomain="std",
+        reftarget="stable",
+        reftype="ref",
+        refexplicit="False",
+    )
+    ref_node += nodes.Text(sphinx_gettext("Stable ABI"))
+
     emph_node = nodes.emphasis('', '', classes=["stableabi"])
+
     if is_corresponding_slot:
-        # See "Type slot annotations" in add_annotations
-        ref_node = addnodes.pending_xref(
+        # See CorrespondingTypeSlot below
+        id_ref_node = addnodes.pending_xref(
             "slot ID",
             refdomain="c",
             reftarget="PyType_Slot",
             reftype="type",
             refexplicit="True",
         )
-        ref_node += nodes.Text(sphinx_gettext("slot ID"))
+        id_ref_node += nodes.Text(sphinx_gettext("slot ID"))
 
         message = sphinx_gettext("The corresponding")
         emph_node += nodes.Text(" " + message + " ")
-        emph_node += ref_node
+        emph_node += id_ref_node
         emph_node += nodes.Text(" ")
         emph_node += nodes.literal(record.name, record.name)
         message = sphinx_gettext("is part of the")
@@ -301,6 +315,50 @@ def _stable_abi_annotation(
             " " + sphinx_gettext("since version %s") % stable_added
         )
     emph_node += nodes.Text(".")
+
+    if record.getconstant_id:
+        # Add a note like:
+        #     When compiling for the Stable ABI 3.16 and above, defined as
+        #     Py_GetConstantBorrowed(Py_CONSTANT_xyz).
+        gcb_ref_node = addnodes.pending_xref(
+            "Py_GetConstantBorrowed",
+            refdomain="c",
+            reftarget="Py_GetConstantBorrowed",
+            reftype="type",
+            refexplicit="True",
+        )
+        gcb_ref_node += nodes.literal(
+            "Py_GetConstantBorrowed",
+            "Py_GetConstantBorrowed",
+        )
+        macro_ref_node = addnodes.pending_xref(
+            record.getconstant_id,
+            refdomain="c",
+            reftarget=record.getconstant_id,
+            reftype="data",
+            refexplicit="True",
+        )
+        macro_ref_node += nodes.literal(
+            record.getconstant_id,
+            record.getconstant_id,
+        )
+
+        message = sphinx_gettext("When compiling for the Stable ABI")
+        emph_node += nodes.Text(" " + message + " ")
+        # Constants for objects that are part of Stable ABI were
+        # added in 3.16. For new ones, only the constant should be added to
+        # Limited API, so we hardcode 3.16 here.
+        # See Tools/stable_abi.py.
+        emph_node += nodes.Text("3.16")
+        message = sphinx_gettext("and above, defined as a macro that calls")
+        emph_node += nodes.Text(" " + message + " ")
+        lit_node = nodes.literal("", "")
+        lit_node += gcb_ref_node
+        lit_node += nodes.Text("(")
+        lit_node += macro_ref_node
+        lit_node += nodes.Text(")")
+        emph_node += lit_node
+        emph_node += nodes.Text(".")
 
     return emph_node
 
@@ -391,7 +449,7 @@ class LimitedAPIList(SphinxDirective):
     has_content = False
     required_arguments = 0
     optional_arguments = 0
-    final_argument_whitespace = True
+    final_argument_whitespace = False
 
     def run(self) -> list[nodes.Node]:
         state = self.env.domaindata["c_annotations"]
@@ -399,9 +457,10 @@ class LimitedAPIList(SphinxDirective):
             f"* :c:{ABI_KIND_TO_ROLE[record.kind]}:`{record.name}`"
             for record in state["stable_abi_data"].values()
         ]
-        node = nodes.paragraph()
+        node = nodes.Element()
+        node.document = self.state.document
         self.state.nested_parse(StringList(content), 0, node)
-        return [node]
+        return node.children
 
 
 class VersionHexCheatsheet(SphinxDirective):

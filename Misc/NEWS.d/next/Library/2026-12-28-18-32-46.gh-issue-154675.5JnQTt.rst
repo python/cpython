@@ -1,0 +1,2 @@
+Speed up imports of :mod:`shutil` and :mod:`py_compile` by lazily importing
+:mod:`fnmatch` and :mod:`traceback`, respectively.
