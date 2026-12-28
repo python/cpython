@@ -2533,6 +2533,10 @@ class TestArchives(BaseTest, unittest.TestCase):
 
 class TestMisc(BaseTest, unittest.TestCase):
 
+    @support.cpython_only
+    def test_lazy_import(self):
+        ensure_lazy_imports("shutil", {"fnmatch"})
+
     @unittest.skipUnless(hasattr(shutil, 'disk_usage'),
                          "disk_usage not available on this platform")
     def test_disk_usage(self):
