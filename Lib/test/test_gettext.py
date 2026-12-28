@@ -1,7 +1,9 @@
 import os
 import base64
+import errno
 import gettext
 import io
+import struct
 import unittest
 import unittest.mock
 from functools import partial
@@ -172,6 +174,26 @@ def reset_gettext():
     gettext._translations.clear()
 
 
+def build_mo(messages):
+    msgcount = len(messages)
+    masteridx = 20
+    transidx = masteridx + 8 * msgcount
+    strings_offset = transidx + 8 * msgcount
+    master_table = bytearray()
+    trans_table = bytearray()
+    strings_data = bytearray()
+    for msgid, msgstr in messages:
+        moff = strings_offset + len(strings_data)
+        master_table += struct.pack('<II', len(msgid), moff)
+        strings_data += msgid + b'\x00'
+        toff = strings_offset + len(strings_data)
+        trans_table += struct.pack('<II', len(msgstr), toff)
+        strings_data += msgstr + b'\x00'
+    header = struct.pack('<5I', gettext.GNUTranslations.LE_MAGIC,
+                         0, msgcount, masteridx, transidx)
+    return bytes(header + master_table + trans_table + strings_data)
+
+
 class GettextBaseTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -325,12 +347,38 @@ class GettextTestCase2(GettextBaseTest):
                 self.assertEqual(cm.exception.strerror, "File is corrupt")
 
     def test_offsets_out_of_bounds(self):
+        cases = [
+            ('master', [0xe8, 0x03, 0x00, 0x00], [0x14, 0x00, 0x00, 0x00]),
+            ('trans', [0x14, 0x00, 0x00, 0x00], [0xe8, 0x03, 0x00, 0x00]),
+            ('both', [0xe8, 0x03, 0x00, 0x00], [0xd0, 0x07, 0x00, 0x00]),
+        ]
+        for kind, master_off, trans_off in cases:
+            with self.subTest(kind=kind):
+                buf = bytes([
+                    0xde, 0x12, 0x04, 0x95,  # Magic
+                    0x00, 0x00, 0x00, 0x00,  # Version
+                    0x01, 0x00, 0x00, 0x00,  # Message count
+                    *master_off,             # Message offset
+                    *trans_off,              # Translation offset
+                    *bytes(8),
+                ])
+                with self.assertRaises(OSError) as cm:
+                    gettext.GNUTranslations(io.BytesIO(buf))
+                self.assertEqual(cm.exception.errno, 0)
+                self.assertEqual(cm.exception.strerror, "File is corrupt")
+
+    def test_corrupt_message_offset(self):
         buf = bytes([
             0xde, 0x12, 0x04, 0x95,  # Magic
             0x00, 0x00, 0x00, 0x00,  # Version
             0x01, 0x00, 0x00, 0x00,  # Message count
-            0xe8, 0x03, 0x00, 0x00,  # Message offset (past EOF)
-            0xd0, 0x07, 0x00, 0x00,  # Translation offset (past EOF)
+            0x14, 0x00, 0x00, 0x00,  # Message offset
+            0x1c, 0x00, 0x00, 0x00,  # Translation offset
+            0x03, 0x00, 0x00, 0x00,  # 1st message length
+            0xff, 0xff, 0xff, 0xff,  # 1st message offset (invalid)
+            0x03, 0x00, 0x00, 0x00,  # 1st trans length
+            0x24, 0x00, 0x00, 0x00,  # 1st trans offset
+            0x62, 0x61, 0x72, 0x00,  # Translation data
         ])
         with self.assertRaises(OSError) as cm:
             gettext.GNUTranslations(io.BytesIO(buf))
@@ -353,6 +401,17 @@ class GettextTestCase2(GettextBaseTest):
             t = gettext.GNUTranslations(fp)
 
         self.assertEqual(t.gettext('foo'), 'bar')
+
+    def test_charset(self):
+        for path, expected in (
+            (MOFILE, 'iso-8859-1'),
+            (UMOFILE, 'utf-8'),
+            (MOFILE_BIG_ENDIAN, None),
+        ):
+            with self.subTest(path=path):
+                with open(path, 'rb') as fp:
+                    t = gettext.GNUTranslations(fp)
+                self.assertEqual(t.charset(), expected)
 
     def test_some_translations(self):
         eq = self.assertEqual
@@ -616,6 +675,12 @@ class PluralFormsInternalTestCase(unittest.TestCase):
         raises(ValueError, gettext.c2py, '('*100 + 'n' + ')'*100)
         # Maximum recursion depth exceeded in C to Python translator
         raises(ValueError, gettext.c2py, '('*10000 + 'n' + ')'*10000)
+        with unittest.mock.patch('gettext._parse',
+                                 side_effect=RecursionError):
+            with self.assertRaisesRegex(
+                ValueError, 'plural form expression is too complex'
+            ):
+                gettext.c2py('n != 1')
         self.assertEqual(gettext.c2py('('*20 + 'n' + ')'*20)(1), 1)
 
     def test_chained_comparison(self):
@@ -714,6 +779,28 @@ class GNUTranslationParsingTest(GettextBaseTest):
         with open(MOFILE, 'rb') as fp:
             t = gettext.GNUTranslations(fp)
             self.assertEqual(t.info()["plural-forms"], "nplurals=2; plural=(n != 1);")
+
+    def test_metadata_line_without_colon_before_header(self):
+        header = (
+            b'orphaned line without colon\n'
+            b'Content-Type: text/plain; charset=utf-8\n'
+        )
+        t = gettext.GNUTranslations(io.BytesIO(build_mo([(b'', header)])))
+        self.assertEqual(t.info(),
+                         {'content-type': 'text/plain; charset=utf-8'})
+        self.assertEqual(t.charset(), 'utf-8')
+
+    def test_metadata_partial_comment_marker(self):
+        header = (
+            b'Last-Translator: Alice\n'
+            b'#-#-#-#-# not a comment\n'
+            b'Content-Type: text/plain; charset=utf-8\n'
+        )
+        t = gettext.GNUTranslations(io.BytesIO(build_mo([(b'', header)])))
+        self.assertEqual(t.info()['last-translator'],
+                         'Alice\n#-#-#-#-# not a comment')
+        self.assertEqual(t.info()['content-type'],
+                         'text/plain; charset=utf-8')
 
 
 class UnicodeTranslationsTest(GettextBaseTest):
@@ -824,6 +911,26 @@ class GettextCacheTestCase(GettextBaseTest):
 
         self.assertEqual(len(gettext._translations), 2)
         self.assertEqual(t.__class__, DummyGNUTranslations)
+
+
+class NullTranslationsTestCase(unittest.TestCase):
+    def test_init_with_fp(self):
+        for fp in (None, io.BytesIO(b'ignored')):
+            with self.subTest(fp=fp):
+                t = gettext.NullTranslations(fp)
+                self.assertEqual(t.info(), {})
+                self.assertIsNone(t.charset())
+
+    def test_install_disallowed_names(self):
+        import builtins
+        t = gettext.NullTranslations()
+        with unittest.mock.patch.dict(builtins.__dict__):
+            t.install(names=['gettext', 'pgettext', 'invalid', 'install'])
+            self.assertEqual(builtins._, t.gettext)
+            self.assertEqual(builtins.gettext, t.gettext)
+            self.assertEqual(builtins.pgettext, t.pgettext)
+            self.assertNotIn('invalid', builtins.__dict__)
+            self.assertNotIn('install', builtins.__dict__)
 
 
 class FallbackTranslations(gettext.NullTranslations):
@@ -977,6 +1084,53 @@ class FindTestCase(unittest.TestCase):
                               languages=['ga_IE', 'ga_IE'], all=True)
         self.assertEqual(result, mo_file)
 
+    def test_find_env_var_priority(self):
+        # test priority order: LANGUAGE > LC_ALL > LC_MESSAGES > LANG
+        localedir = os.path.join(self.tempdir, "locale")
+        expected = [
+            ('LANGUAGE', self.create_mo_file("ga_IE"), 'ga_IE'),
+            ('LC_ALL', self.create_mo_file("es_ES"), 'es_ES'),
+            ('LC_MESSAGES', self.create_mo_file("fr_FR"), 'fr_FR'),
+            ('LANG', self.create_mo_file("de_DE"), 'de_DE'),
+        ]
+        for var, _, lang in expected:
+            self.env.set(var, lang)
+        for var, mo_file, _ in expected:
+            with self.subTest(var=var):
+                result = gettext.find("mofile", localedir=localedir)
+                self.assertEqual(result, mo_file)
+                self.env.unset(var)
+
+    def test_find_colon_separated_languages(self):
+        # test that colon-separated languages in LANGUAGE are tried in order
+        localedir = os.path.join(self.tempdir, "locale")
+        mo_file = self.create_mo_file("es_ES")
+        self.env.set('LANGUAGE', 'fr_FR:es_ES')
+        result = gettext.find("mofile", localedir=localedir)
+        self.assertEqual(result, mo_file)
+
+    def test_find_stops_at_c_locale(self):
+        # test that searching stops once the 'C' locale is reached
+        localedir = os.path.join(self.tempdir, "locale")
+        ga_ie_mo = self.create_mo_file("ga_IE")
+        self.create_mo_file("es_ES")
+        result = gettext.find("mofile", localedir=localedir,
+                              languages=["ga_IE", "C", "es_ES"], all=True)
+        self.assertEqual(result, [ga_ie_mo])
+        result = gettext.find("mofile", localedir=localedir,
+                              languages=["C", "es_ES"])
+        self.assertIsNone(result)
+
+    def test_find_not_found(self):
+        # test return values when no .mo file is found
+        localedir = os.path.join(self.tempdir, "locale")
+        result = gettext.find("mofile", localedir=localedir,
+                              languages=["ga_IE"])
+        self.assertIsNone(result)
+        result = gettext.find("mofile", localedir=localedir,
+                              languages=["ga_IE"], all=True)
+        self.assertEqual(result, [])
+
 
 class MiscTestCase(unittest.TestCase):
     def test__all__(self):
@@ -989,10 +1143,65 @@ class MiscTestCase(unittest.TestCase):
 
 
 class TranslationFallbackTestCase(unittest.TestCase):
+    def setUp(self):
+        self.tempdir = self.enterContext(os_helper.temp_cwd())
+        reset_gettext()
+        self.addCleanup(reset_gettext)
+
+    def create_mo_file(self, lang, domain, messages):
+        mofile_dir = os.path.join(self.tempdir, lang, 'LC_MESSAGES')
+        os.makedirs(mofile_dir, exist_ok=True)
+        mo_file = os.path.join(mofile_dir, f'{domain}.mo')
+        with open(mo_file, 'wb') as fp:
+            fp.write(build_mo(messages))
+        return mo_file
+
     def test_translation_fallback(self):
-        with os_helper.temp_cwd() as tempdir:
-            t = gettext.translation('gettext', localedir=tempdir, fallback=True)
-            self.assertIsInstance(t, gettext.NullTranslations)
+        t = gettext.translation('gettext', localedir=self.tempdir,
+                                fallback=True)
+        self.assertIsInstance(t, gettext.NullTranslations)
+
+    def test_translation_not_found(self):
+        with self.assertRaises(FileNotFoundError) as cm:
+            gettext.translation('gettext', localedir=self.tempdir)
+        self.assertEqual(cm.exception.errno, errno.ENOENT)
+        self.assertEqual(cm.exception.strerror,
+                         'No translation file found for domain')
+        self.assertEqual(cm.exception.filename, 'gettext')
+
+    def test_translation_multiple_mo_files_fallback(self):
+        self.create_mo_file('lang1', 'mydomain',
+                            [(b'hello', b'hello-1'), (b'only1', b'one')])
+        self.create_mo_file('lang2', 'mydomain',
+                            [(b'hello', b'hello-2'), (b'only2', b'two')])
+        t = gettext.translation('mydomain', localedir=self.tempdir,
+                                languages=['lang1', 'lang2'])
+        self.assertEqual(t.gettext('hello'), 'hello-1')
+        self.assertEqual(t.gettext('only1'), 'one')
+        self.assertEqual(t.gettext('only2'), 'two')
+        self.assertEqual(t.gettext('missing'), 'missing')
+
+    def test_translation_cache_returns_copy(self):
+        self.create_mo_file('lang1', 'mydomain', [(b'hello', b'hello-1')])
+        t1 = gettext.translation('mydomain', localedir=self.tempdir,
+                                 languages=['lang1'])
+        t2 = gettext.translation('mydomain', localedir=self.tempdir,
+                                 languages=['lang1'])
+        t1.add_fallback(FallbackTranslations())
+        self.assertIsNot(t1, t2)
+        self.assertEqual(t1.gettext('missing'), 'gettext: missing')
+        self.assertEqual(t2.gettext('missing'), 'missing')
+
+    def test_translation_corrupt_mo_not_cached(self):
+        mofile_dir = os.path.join(self.tempdir, 'lang1', 'LC_MESSAGES')
+        os.makedirs(mofile_dir)
+        mo_file = os.path.join(mofile_dir, 'corrupt.mo')
+        with open(mo_file, 'wb') as fp:
+            fp.write(base64.decodebytes(GNU_MO_DATA_BAD_MAGIC_NUMBER))
+        with self.assertRaises(OSError):
+            gettext.translation('corrupt', localedir=self.tempdir,
+                                languages=['lang1'])
+        self.assertEqual(gettext._translations, {})
 
 
 if __name__ == '__main__':
