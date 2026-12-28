@@ -7,7 +7,6 @@ if sys.platform != 'win32':  # pragma: no cover
 
 import _overlapped
 import _winapi
-import dataclasses
 import errno
 import math
 import msvcrt
@@ -313,31 +312,36 @@ class _WindowsSelectorEventLoop(selector_events.BaseSelectorEventLoop):
     """Windows version of selector event loop."""
 
 
-@dataclasses.dataclass(slots=True, eq=False)
 class _AFDGroup:
     """An AFD handle and the number of polls in flight on it."""
 
-    handle: int | None
-    size: int = 0
+    __slots__ = ('handle', 'size')
+
+    def __init__(self, handle):
+        self.handle = handle
+        self.size = 0
 
 
-@dataclasses.dataclass(slots=True, eq=False)
 class _FdPoll:
     """Reader and writer callbacks registered for one socket."""
 
-    fileobj: object
-    base_socket: int
-    reader: events.Handle | None = None
-    writer: events.Handle | None = None
-    # The AFD poll in flight, and the AFD_POLL_* mask it waits for
-    future: futures.Future | None = None
-    poll_mask: int = 0
-    # True between a poll completing and the callbacks it triggered
-    # having run; the next poll is only submitted after that.
-    rearming: bool = False
-    # True once the socket was closed while registered, or could not be
-    # polled any more: its handle may even be reused by another socket.
-    closed: bool = False
+    __slots__ = ('fileobj', 'base_socket', 'reader', 'writer',
+                 'future', 'poll_mask', 'rearming', 'closed')
+
+    def __init__(self, fileobj, base_socket):
+        self.fileobj = fileobj
+        self.base_socket = base_socket
+        self.reader = None
+        self.writer = None
+        # The AFD poll in flight, and the AFD_POLL_* mask it waits for
+        self.future = None
+        self.poll_mask = 0
+        # True between a poll completing and the callbacks it triggered
+        # having run; the next poll is only submitted after that.
+        self.rearming = False
+        # True once the socket was closed while registered, or could not be
+        # polled any more: its handle may even be reused by another socket.
+        self.closed = False
 
 
 class ProactorEventLoop(proactor_events.BaseProactorEventLoop):
