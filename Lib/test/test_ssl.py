@@ -5560,7 +5560,7 @@ class ThreadedTests(unittest.TestCase):
             # Allow for flexible libssl error messages.
             regex = ("(TLS_ALERT_HANDSHAKE_FAILURE"
                      "|SSLV3_ALERT_HANDSHAKE_FAILURE"
-                     "|NO_PRIVATE_VALUE)")
+                     "|HANDSHAKE_FAILURE_ON_CLIENT_HELLO)")
             self.assertRegex(cm.exception.reason, regex)
             self.assertEqual(catch.unraisable.exc_type, ZeroDivisionError)
 
