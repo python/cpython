@@ -534,7 +534,7 @@ class TestMailbox(TestBase):
         ]
         for i, error in enumerate(errors):
             with self.subTest(error=error), \
-                 mock.patch('os.link', side_effect=error):
+                 mock.patch('os.link', side_effect=error, create=True):
                 key = self._box.add(self._template % i)
                 self._box.lock()
                 self._box.unlock()
