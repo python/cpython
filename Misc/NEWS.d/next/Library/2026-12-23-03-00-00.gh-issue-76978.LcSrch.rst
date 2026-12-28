@@ -1,0 +1,4 @@
+:mod:`linecache` now looks up a relative filename in :data:`sys.path` also
+if the module loader's ``get_source()`` returns ``None``.  This restores
+source lines in tracebacks for Cython modules installed together with their
+sources.
