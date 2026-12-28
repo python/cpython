@@ -2908,6 +2908,12 @@ Address Formats
 * An ``'AF_INET'`` address is a tuple of the form ``(hostname, port)`` where
   *hostname* is a string and *port* is an integer.
 
+* An ``'AF_INET6'`` address is a tuple of the form ``(host, port)`` or
+  ``(host, port, flowinfo, scope_id)``, as for :const:`socket.AF_INET6`.
+
+  .. versionchanged:: next
+     :func:`Client` supports ``'AF_INET6'`` addresses.
+
 * An ``'AF_UNIX'`` address is a string representing a filename on the
   filesystem.
 
