@@ -967,78 +967,6 @@ class TestBasicOps(unittest.TestCase):
         with self.assertRaises(TypeError):
             pairwise(None)                                  # non-iterable argument
 
-    def test_pairwise_reenter(self):
-        def check(reenter_at, expected):
-            class I:
-                count = 0
-                def __iter__(self):
-                    return self
-                def __next__(self):
-                    self.count +=1
-                    if self.count in reenter_at:
-                        return next(it)
-                    return [self.count]  # new object
-
-            it = pairwise(I())
-            for item in expected:
-                self.assertEqual(next(it), item)
-
-        check({1}, [
-            (([2], [3]), [4]),
-            ([4], [5]),
-        ])
-        check({2}, [
-            ([1], ([1], [3])),
-            (([1], [3]), [4]),
-            ([4], [5]),
-        ])
-        check({3}, [
-            ([1], [2]),
-            ([2], ([2], [4])),
-            (([2], [4]), [5]),
-            ([5], [6]),
-        ])
-        check({1, 2}, [
-            ((([3], [4]), [5]), [6]),
-            ([6], [7]),
-        ])
-        check({1, 3}, [
-            (([2], ([2], [4])), [5]),
-            ([5], [6]),
-        ])
-        check({1, 4}, [
-            (([2], [3]), (([2], [3]), [5])),
-            ((([2], [3]), [5]), [6]),
-            ([6], [7]),
-        ])
-        check({2, 3}, [
-            ([1], ([1], ([1], [4]))),
-            (([1], ([1], [4])), [5]),
-            ([5], [6]),
-        ])
-
-    def test_pairwise_reenter2(self):
-        def check(maxcount, expected):
-            class I:
-                count = 0
-                def __iter__(self):
-                    return self
-                def __next__(self):
-                    if self.count >= maxcount:
-                        raise StopIteration
-                    self.count +=1
-                    if self.count == 1:
-                        return next(it, None)
-                    return [self.count]  # new object
-
-            it = pairwise(I())
-            self.assertEqual(list(it), expected)
-
-        check(1, [])
-        check(2, [])
-        check(3, [])
-        check(4, [(([2], [3]), [4])])
-
     def test_product(self):
         for args, result in [
             ([], [()]),                     # zero iterables
@@ -1542,6 +1470,88 @@ class TestBasicOps(unittest.TestCase):
         for tp in dataset:
             with self.subTest(tp=tp):
                 support.check_immutable_type(self, tp)
+
+
+class TestAlreadyExecuting(unittest.TestCase):
+    # Like generators, these iterators raise ValueError when __next__() is
+    # called while it is already executing, either re-entrantly from the
+    # input iterator or concurrently from another thread.
+
+    # Maps the name used in the error message to a callable creating the
+    # iterator from a single input iterable.
+    iterators = {
+        'islice': lambda it: islice(it, None),
+        'pairwise': pairwise,
+    }
+
+    def assert_already_executing(self, name):
+        return self.assertRaisesRegex(ValueError,
+                                      f'^{name} already executing$')
+
+    def test_reentrant(self):
+        # The input iterator calls next() on the iterator consuming it.
+        class Source:
+            def __init__(self, reenter_at):
+                self.reenter_at = reenter_at
+                self.count = 0
+            def __iter__(self):
+                return self
+            def __next__(self):
+                self.count += 1
+                if self.count == self.reenter_at:
+                    return next(it)
+                return self.count
+
+        for name, make_iterator in self.iterators.items():
+            for reenter_at in range(1, 5):
+                with self.subTest(name=name, reenter_at=reenter_at):
+                    it = make_iterator(Source(reenter_at))
+                    with self.assert_already_executing(name):
+                        for _ in range(reenter_at):
+                            next(it)
+
+    def test_not_executing_after_exception(self):
+        # An exception raised by the input iterator ends the call.
+        def source():
+            yield 1
+            raise ZeroDivisionError
+
+        for name, make_iterator in self.iterators.items():
+            with self.subTest(name=name):
+                it = make_iterator(source())
+                with self.assertRaises(ZeroDivisionError):
+                    list(it)
+                self.assertEqual(list(it), [])
+
+    @threading_helper.requires_working_threading()
+    @threading_helper.reap_threads
+    def test_concurrent(self):
+        # Another thread calls next() while the iterator is blocked in its
+        # input iterator.  The rejected call must not disturb the iterator.
+        data = range(6)
+        for name, make_iterator in self.iterators.items():
+            with self.subTest(name=name):
+                entered = threading.Event()
+                release = threading.Event()
+                def source():
+                    entered.set()
+                    release.wait()
+                    yield from data
+
+                it = make_iterator(source())
+                results = []
+                thread = threading.Thread(
+                    target=lambda: results.append(next(it)))
+                thread.start()
+                try:
+                    self.assertTrue(entered.wait(support.SHORT_TIMEOUT))
+                    with self.assert_already_executing(name):
+                        next(it)
+                finally:
+                    release.set()
+                    thread.join()
+                results.extend(it)
+                self.assertEqual(results, list(make_iterator(iter(data))))
 
 
 class TestExamples(unittest.TestCase):

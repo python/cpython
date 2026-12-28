@@ -259,7 +259,14 @@ class Queue(object):
                             return
 
                         # serialize the data before acquiring the lock
-                        obj = _ForkingPickler.dumps(obj)
+                        try:
+                            obj = _ForkingPickler.dumps(obj)
+                        except Exception as e:
+                            # The object cannot be sent; report the error
+                            # and drop it even if the process is exiting.
+                            queue_sem.release()
+                            onerror(e, obj)
+                            continue
                         if wacquire is None:
                             send_bytes(obj)
                         else:
