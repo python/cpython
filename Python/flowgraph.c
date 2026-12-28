@@ -3068,17 +3068,6 @@ optimize_load_fast(cfg_builder *g)
                     break;
                 }
 
-                case END_ASYNC_FOR: {
-                    // The target of END_ASYNC_FOR is only used for
-                    // monitoring, it is not a jump (see
-                    // calculate_stackdepth()).
-                    assert(_PyOpcode_num_popped(opcode, oparg) == 2);
-                    assert(_PyOpcode_num_pushed(opcode, oparg) == 0);
-                    ref_stack_pop(&refs);
-                    ref_stack_pop(&refs);
-                    break;
-                }
-
                 case END_SEND: {
                     assert(_PyOpcode_num_popped(opcode, oparg) == 3);
                     assert(_PyOpcode_num_pushed(opcode, oparg) == 1);
@@ -3146,7 +3135,10 @@ optimize_load_fast(cfg_builder *g)
                 default: {
                     int num_popped = _PyOpcode_num_popped(opcode, oparg);
                     int num_pushed = _PyOpcode_num_pushed(opcode, oparg);
-                    if (HAS_TARGET(instr->i_opcode)) {
+                    // The target of END_ASYNC_FOR is only used for
+                    // monitoring, it is not a jump (see
+                    // calculate_stackdepth()).
+                    if (HAS_TARGET(instr->i_opcode) && opcode != END_ASYNC_FOR) {
                         load_fast_push_block(&sp, instr->i_target, refs.size - num_popped + num_pushed);
                     }
                     if (!IS_BLOCK_PUSH_OPCODE(instr->i_opcode)) {

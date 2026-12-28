@@ -1186,7 +1186,21 @@ class TestMarkingVariablesAsUnKnown(BytecodeTestCase):
         async def coro(it, k):
             async for v in it:
                 k(v)
+            k(it)
         self.assertNotInBytecode(coro, "LOAD_FAST")
+
+        def returned(k):
+            try:
+                k()
+            except ValueError as e:
+                # e is cleared while its reference is still on the stack
+                return e
+        self.assertInBytecode(returned, "LOAD_FAST", "e")
+        self.assertNotInBytecode(returned, "LOAD_FAST_BORROW", "e")
+        exc = ValueError()
+        def raiser():
+            raise exc
+        self.assertIs(returned(raiser), exc)
 
         def killed(x, k):
             try:
