@@ -1786,9 +1786,9 @@ Socket Objects
       See the Unix manual page :manpage:`recv(2)` for the meaning of the optional argument
       *flags*; it defaults to zero.
 
-      When the :data:`!socket.MSG_TRUNC` flag is used, only receive up to
-      *bufsize* bytes even if the C function :c:func:`!recv` returns more
-      bytes (the real datagram size).
+      If the :data:`!socket.MSG_TRUNC` flag is used and the datagram is
+      larger than *bufsize*, the returned data is truncated to *bufsize* bytes.
+      Use :meth:`recv_into` to get the real datagram length.
 
       .. versionchanged:: 3.5
          If the system call is interrupted and the signal handler does not raise
@@ -1805,9 +1805,9 @@ Socket Objects
       to zero. The format of *address* depends on the address family --- see
       :ref:`socket-addresses`.
 
-      When the :data:`!socket.MSG_TRUNC` flag is used, only receive up to
-      *bufsize* bytes even if the C function :c:func:`!recvfrom` returns more
-      bytes (the real datagram size).
+      If the :data:`!socket.MSG_TRUNC` flag is used and the datagram is
+      larger than *bufsize*, the returned data is truncated to *bufsize* bytes.
+      Use :meth:`recvfrom_into` to get the real datagram length.
 
       .. versionchanged:: 3.5
          If the system call is interrupted and the signal handler does not raise
@@ -1845,9 +1845,9 @@ Socket Objects
       the sending socket, if available; otherwise, its value is
       unspecified.
 
-      When the :data:`!socket.MSG_TRUNC` flag is used, only receive up to
-      *bufsize* bytes even if the C function :c:func:`!recvmsg` returns more
-      bytes (the real datagram size).
+      If the :data:`!socket.MSG_TRUNC` flag is used and the datagram is
+      larger than *bufsize*, the returned data is truncated to *bufsize* bytes.
+      Use :meth:`recvmsg_into` to get the real datagram length.
 
       On some systems, :meth:`sendmsg` and :meth:`recvmsg` can be used to
       pass file descriptors between processes over an :const:`AF_UNIX`

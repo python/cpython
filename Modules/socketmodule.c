@@ -4067,9 +4067,7 @@ _socket_socket_recv_impl(PySocketSockObject *s, Py_ssize_t recvlen,
         return NULL;
     }
 
-    /* With MSG_TRUNC, recv() returns the real size of the datagram,
-       which may be larger than the buffer.  Only recvlen bytes were
-       written. */
+    /* With MSG_TRUNC, the result can be larger than the buffer. */
     if (outlen > recvlen) {
         outlen = recvlen;
     }
@@ -4250,9 +4248,7 @@ _socket_socket_recvfrom_impl(PySocketSockObject *s, Py_ssize_t recvlen,
         goto error;
     }
 
-    /* With MSG_TRUNC, recvfrom() returns the real size of the datagram,
-       which may be larger than the buffer.  Only recvlen bytes were
-       written. */
+    /* With MSG_TRUNC, the result can be larger than the buffer. */
     if (outlen > recvlen) {
         outlen = recvlen;
     }
@@ -4489,9 +4485,7 @@ makeval_recvmsg(ssize_t received, void *data)
 {
     PyBytesWriter **writer = data;
 
-    /* With MSG_TRUNC, recvmsg() returns the real size of the datagram,
-       which may be larger than the buffer.  Only the bytes which fit in
-       the buffer were written. */
+    /* With MSG_TRUNC, the result can be larger than the buffer. */
     Py_ssize_t bufsize = PyBytesWriter_GetSize(*writer);
     if (received > bufsize) {
         received = bufsize;

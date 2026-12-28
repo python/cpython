@@ -3304,7 +3304,7 @@ class BasicUDPTest(ThreadedUDPSocketTest):
     def _testRecvFromNegative(self):
         self.cli.sendto(MSG, 0, (HOST, self.port))
 
-    # gh-160622: with MSG_TRUNC, recv() and recvfrom() must not return
+    # gh-69121: with MSG_TRUNC, recv() and recvfrom() must not return
     # more bytes than requested, even if the datagram was longer.
     @requireAttrs(socket, "MSG_TRUNC")
     @unittest.skipIf(sys.platform == "win32", "Windows raises WSAEMSGSIZE")
@@ -5025,7 +5025,7 @@ class SendmsgUDPTest(SendmsgConnectionlessTests, SendrecvmsgUDPTestBase):
 @requireAttrs(socket.socket, "recvmsg")
 class RecvmsgUDPTest(RecvmsgTests, SendrecvmsgUDPTestBase):
 
-    # gh-160622: with MSG_TRUNC, recvmsg() must not return more bytes than
+    # gh-69121: with MSG_TRUNC, recvmsg() must not return more bytes than
     # requested, even if the datagram was longer.
     @requireAttrs(socket, "MSG_TRUNC")
     def testRecvmsgTruncFlag(self):
