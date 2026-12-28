@@ -1,0 +1,1 @@
+:class:`socketserver.ForkingMixIn` now closes the listening socket of a stream server in the child process.
