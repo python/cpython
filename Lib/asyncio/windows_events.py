@@ -12,8 +12,10 @@ import errno
 import math
 import msvcrt
 import selectors
+import signal
 import socket
 import struct
+import threading
 import time
 import weakref
 
@@ -311,6 +313,25 @@ class PipeServer(object):
 
 class _WindowsSelectorEventLoop(selector_events.BaseSelectorEventLoop):
     """Windows version of selector event loop."""
+
+    def __init__(self, selector=None):
+        super().__init__(selector)
+        if threading.current_thread() is threading.main_thread():
+            # select() is not interrupted by signals on Windows: use the
+            # self-pipe as the wakeup fd, so that a signal (ex: CTRL+C)
+            # wakes up the event loop. The wakeup fd can only be installed
+            # from the main thread.
+            signal.set_wakeup_fd(self._csock.fileno())
+
+    def close(self):
+        if self.is_running():
+            raise RuntimeError("Cannot close a running event loop")
+        if self.is_closed():
+            return
+
+        if threading.current_thread() is threading.main_thread():
+            signal.set_wakeup_fd(-1)
+        super().close()
 
 
 @dataclasses.dataclass(slots=True, eq=False)

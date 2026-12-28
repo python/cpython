@@ -1,0 +1,2 @@
+Fix :class:`asyncio.SelectorEventLoop` on Windows not being interrupted by
+:kbd:`Ctrl-C`.
