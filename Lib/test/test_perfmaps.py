@@ -1,6 +1,7 @@
 import os
 import sys
 import unittest
+from test import support
 
 try:
     from _testinternalcapi import perf_map_state_teardown, write_perf_map_entry
@@ -11,6 +12,9 @@ except ImportError:
 if sys.platform != 'linux':
     raise unittest.SkipTest('Linux only')
 
+
+# Tests using perf map files in /tmp must not run in parallel.
+support.requires_exclusive('perf')
 
 class TestPerfMapWriting(unittest.TestCase):
     def test_write_perf_map_entry(self):
