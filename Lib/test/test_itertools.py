@@ -2558,32 +2558,30 @@ class SubclassWithKwargsTest(unittest.TestCase):
 class SizeofTest(unittest.TestCase):
     def setUp(self):
         self.ssize_t = struct.calcsize('n')
-        # uint8_t running flag of the combinatoric iterators (gh-163204)
-        self.running = 'B' if support.Py_GIL_DISABLED else ''
 
     check_sizeof = support.check_sizeof
 
     def test_product_sizeof(self):
-        basesize = support.calcobjsize('3Pi' + self.running)
+        basesize = support.calcobjsize('3Pi')
         check = self.check_sizeof
         check(product('ab', '12'), basesize + 2 * self.ssize_t)
         check(product(*(('abc',) * 10)), basesize + 10 * self.ssize_t)
 
     def test_combinations_sizeof(self):
-        basesize = support.calcobjsize('3Pni' + self.running)
+        basesize = support.calcobjsize('3Pni')
         check = self.check_sizeof
         check(combinations('abcd', 3), basesize + 3 * self.ssize_t)
         check(combinations(range(10), 4), basesize + 4 * self.ssize_t)
 
     def test_combinations_with_replacement_sizeof(self):
         cwr = combinations_with_replacement
-        basesize = support.calcobjsize('3Pni' + self.running)
+        basesize = support.calcobjsize('3Pni')
         check = self.check_sizeof
         check(cwr('abcd', 3), basesize + 3 * self.ssize_t)
         check(cwr(range(10), 4), basesize + 4 * self.ssize_t)
 
     def test_permutations_sizeof(self):
-        basesize = support.calcobjsize('4Pni' + self.running)
+        basesize = support.calcobjsize('4Pni')
         check = self.check_sizeof
         check(permutations('abcd'),
               basesize + 4 * self.ssize_t + 4 * self.ssize_t)

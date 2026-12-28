@@ -1,5 +1,4 @@
-In the :term:`free-threaded build`, raise :exc:`ValueError` instead of
-crashing when :func:`next` is called on an :func:`itertools.product`,
+Fix a crash in the :term:`free-threaded build` when several threads call
+:func:`next` on the same :func:`itertools.product`,
 :func:`itertools.combinations`, :func:`itertools.combinations_with_replacement`
-or :func:`itertools.permutations` iterator that is already executing. Use
-:class:`threading.serialize_iterator` to share such an iterator between threads.
+or :func:`itertools.permutations` iterator.

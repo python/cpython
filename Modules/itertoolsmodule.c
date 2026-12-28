@@ -154,26 +154,6 @@ itertools_running_leave(uint8_t *running)
     FT_ATOMIC_STORE_UINT8(*running, 0);
 }
 
-#ifdef Py_GIL_DISABLED
-/* Same as above, for callers that hold the critical section of the object. */
-static inline int
-itertools_running_enter_locked(uint8_t *running, const char *name)
-{
-    if (*running) {
-        PyErr_Format(PyExc_ValueError, "%s already executing", name);
-        return -1;
-    }
-    *running = 1;
-    return 0;
-}
-
-static inline void
-itertools_running_leave_locked(uint8_t *running)
-{
-    *running = 0;
-}
-#endif
-
 
 /* batched object ************************************************************/
 
@@ -2161,16 +2141,90 @@ static PyType_Spec chain_spec = {
 };
 
 
-/* Running flag of the combinatoric iterators *******************************/
+/* Items replaced in a result tuple *****************************************/
 
-/* In the free-threaded build, the next() functions of product,
-   combinations, combinations_with_replacement and permutations can suspend
-   the critical section of the iterator when they release a replaced item or
-   the previous result.  Like pairwise, raise ValueError instead of running
-   next() again on the half-updated iterator.  next() holds the critical
-   section, so it uses itertools_running_enter_locked().  The default build
-   does not need the flag: there, next() never frees an object, so it runs
-   no other code. */
+/* product, combinations, combinations_with_replacement and permutations update
+   their result tuple in place.  In the free-threaded build they must not
+   release the replaced result tuple or a replaced item while they update the
+   iterator: releasing an object that another thread owns can block or run
+   arbitrary code (see _Py_brc_queue_object()), which suspends the critical
+   section of the iterator and lets another thread use the half-updated
+   iterator.  So these references are kept here and released once the
+   iterator is up to date.  With the GIL nothing else can run during such a
+   release, and the macros below release at once, as before. */
+
+#ifdef Py_GIL_DISABLED
+
+#define REPLACED_ITEMS_SMALL 16
+
+typedef struct {
+    PyObject *small[REPLACED_ITEMS_SMALL];
+    PyObject **items;
+    Py_ssize_t len;
+    Py_ssize_t size;
+} replaced_items;
+
+static inline void
+replaced_items_init(replaced_items *ri)
+{
+    ri->items = ri->small;
+    ri->len = 0;
+    ri->size = REPLACED_ITEMS_SMALL;
+}
+
+/* Make room for n more items before the iterator is changed.  Return -1 with
+   an exception set on failure. */
+static int
+replaced_items_reserve(replaced_items *ri, Py_ssize_t n)
+{
+    if (n <= ri->size - ri->len) {
+        return 0;
+    }
+    assert(ri->items == ri->small);
+    PyObject **items = PyMem_New(PyObject *, ri->len + n);
+    if (items == NULL) {
+        PyErr_NoMemory();
+        return -1;
+    }
+    memcpy(items, ri->small, ri->len * sizeof(PyObject *));
+    ri->items = items;
+    ri->size = ri->len + n;
+    return 0;
+}
+
+/* Keep a replaced object (steals the reference). */
+static inline void
+replaced_items_add(replaced_items *ri, PyObject *item)
+{
+    assert(ri->len < ri->size);
+    ri->items[ri->len++] = item;
+}
+
+/* Release the replaced objects.  This can run arbitrary code. */
+static void
+replaced_items_release(replaced_items *ri)
+{
+    for (Py_ssize_t i = 0; i < ri->len; i++) {
+        Py_DECREF(ri->items[i]);
+    }
+    ri->len = 0;
+    if (ri->items != ri->small) {
+        PyMem_Free(ri->items);
+        ri->items = ri->small;
+    }
+}
+
+#define REPLACED_ITEMS_DECLARE(ri) replaced_items ri; replaced_items_init(&ri)
+#define REPLACED_ITEMS_ADD(ri, op) replaced_items_add(&(ri), (op))
+#define REPLACED_ITEMS_RELEASE(ri) replaced_items_release(&(ri))
+
+#else
+
+#define REPLACED_ITEMS_DECLARE(ri)
+#define REPLACED_ITEMS_ADD(ri, op) Py_DECREF(op)
+#define REPLACED_ITEMS_RELEASE(ri)
+
+#endif
 
 
 /* product object ************************************************************/
@@ -2181,9 +2235,6 @@ struct productobject {
     Py_ssize_t *indices;    /* one index per pool */
     PyObject *result;       /* most recently returned result tuple */
     int stopped;            /* set to 1 when the iterator is exhausted */
-#ifdef Py_GIL_DISABLED
-    uint8_t running;        /* set to 1 while next() is running */
-#endif
 };
 
 #define productobject_CAST(op)  ((productobject *)(op))
@@ -2305,8 +2356,14 @@ product_traverse(PyObject *op, visitproc visit, void *arg)
     return 0;
 }
 
+/*[clinic input]
+@critical_section
+itertools.product.__next__ as product_next
+[clinic start generated code]*/
+
 static PyObject *
-product_next_running(productobject *self)
+product_next_impl(productobject *self)
+/*[clinic end generated code: output=d20b8571608c2043 input=54266fe7ed4a857a]*/
 {
     productobject *lz = self;
     PyObject *pool;
@@ -2319,6 +2376,7 @@ product_next_running(productobject *self)
 
     if (lz->stopped)
         return NULL;
+    REPLACED_ITEMS_DECLARE(old_items);
 
     if (result == NULL) {
         /* On the first pass, return an initial tuple filled with the
@@ -2345,7 +2403,7 @@ product_next_running(productobject *self)
             if (result == NULL)
                 goto empty;
             lz->result = result;
-            Py_DECREF(old_result);
+            REPLACED_ITEMS_ADD(old_items, old_result);
         }
         // bpo-42536: The GC may have untracked this result tuple. Since we're
         // recycling it, make sure it's tracked again:
@@ -2354,6 +2412,23 @@ product_next_running(productobject *self)
         }
         /* Now, we've got the only copy so we can update it in-place */
         assert (npools==0 || Py_REFCNT(result) == 1);
+
+#ifdef Py_GIL_DISABLED
+        if (npools >= REPLACED_ITEMS_SMALL) {
+            /* Make room for the items replaced below: one for each pool
+               that rolls over, and one more. */
+            Py_ssize_t k = npools - 1;
+            while (k >= 0 && indices[k] ==
+                   PyTuple_GET_SIZE(PyTuple_GET_ITEM(pools, k)) - 1) {
+                k--;
+            }
+            if (replaced_items_reserve(&old_items,
+                                       k < 0 ? npools : npools - k) < 0) {
+                replaced_items_release(&old_items);
+                return NULL;
+            }
+        }
+#endif
 
         /* Update the pool indices right-to-left.  Only advance to the
            next pool when the previous one rolls-over */
@@ -2367,14 +2442,14 @@ product_next_running(productobject *self)
                 Py_INCREF(elem);
                 oldelem = PyTuple_GET_ITEM(result, i);
                 PyTuple_SET_ITEM(result, i, elem);
-                Py_DECREF(oldelem);
+                REPLACED_ITEMS_ADD(old_items, oldelem);
             } else {
                 /* No rollover. Just increment and stop here. */
                 elem = PyTuple_GET_ITEM(pool, indices[i]);
                 Py_INCREF(elem);
                 oldelem = PyTuple_GET_ITEM(result, i);
                 PyTuple_SET_ITEM(result, i, elem);
-                Py_DECREF(oldelem);
+                REPLACED_ITEMS_ADD(old_items, oldelem);
                 break;
             }
         }
@@ -2385,32 +2460,14 @@ product_next_running(productobject *self)
             goto empty;
     }
 
-    return Py_NewRef(result);
+    Py_INCREF(result);
+    REPLACED_ITEMS_RELEASE(old_items);
+    return result;
 
 empty:
     lz->stopped = 1;
+    REPLACED_ITEMS_RELEASE(old_items);
     return NULL;
-}
-
-/*[clinic input]
-@critical_section
-itertools.product.__next__ as product_next
-[clinic start generated code]*/
-
-static PyObject *
-product_next_impl(productobject *self)
-/*[clinic end generated code: output=d20b8571608c2043 input=54266fe7ed4a857a]*/
-{
-#ifdef Py_GIL_DISABLED
-    if (itertools_running_enter_locked(&self->running, "product") < 0) {
-        return NULL;
-    }
-    PyObject *result = product_next_running(self);
-    itertools_running_leave_locked(&self->running);
-    return result;
-#else
-    return product_next_running(self);
-#endif
 }
 
 static PyMethodDef product_methods[] = {
@@ -2464,9 +2521,6 @@ struct combinationsobject {
     PyObject *result;       /* most recently returned result tuple */
     Py_ssize_t r;           /* size of result tuple */
     int stopped;            /* set to 1 when the iterator is exhausted */
-#ifdef Py_GIL_DISABLED
-    uint8_t running;        /* set to 1 while next() is running */
-#endif
 };
 
 #define combinationsobject_CAST(op) ((combinationsobject *)(op))
@@ -2559,8 +2613,14 @@ combinations_traverse(PyObject *op, visitproc visit, void *arg)
     return 0;
 }
 
+/*[clinic input]
+@critical_section
+itertools.combinations.__next__ as combinations_next
+[clinic start generated code]*/
+
 static PyObject *
-combinations_next_running(combinationsobject *self)
+combinations_next_impl(combinationsobject *self)
+/*[clinic end generated code: output=19965c1a1f4b8f2a input=93000f6ec48380d7]*/
 {
     combinationsobject *co = self;
     PyObject *elem;
@@ -2574,6 +2634,7 @@ combinations_next_running(combinationsobject *self)
 
     if (co->stopped)
         return NULL;
+    REPLACED_ITEMS_DECLARE(old_items);
 
     if (result == NULL) {
         /* On the first pass, initialize result tuple using the indices */
@@ -2595,7 +2656,7 @@ combinations_next_running(combinationsobject *self)
             if (result == NULL)
                 goto empty;
             co->result = result;
-            Py_DECREF(old_result);
+            REPLACED_ITEMS_ADD(old_items, old_result);
         }
         // bpo-42536: The GC may have untracked this result tuple. Since we're
         // recycling it, make sure it's tracked again:
@@ -2618,6 +2679,14 @@ combinations_next_running(combinationsobject *self)
         if (i < 0)
             goto empty;
 
+#ifdef Py_GIL_DISABLED
+        /* Make room for the items replaced below. */
+        if (replaced_items_reserve(&old_items, r - i) < 0) {
+            replaced_items_release(&old_items);
+            return NULL;
+        }
+#endif
+
         /* Increment the current index which we know is not at its
            maximum.  Then move back to the right setting each index
            to its lowest possible value (one higher than the index
@@ -2634,36 +2703,18 @@ combinations_next_running(combinationsobject *self)
             Py_INCREF(elem);
             oldelem = PyTuple_GET_ITEM(result, i);
             PyTuple_SET_ITEM(result, i, elem);
-            Py_DECREF(oldelem);
+            REPLACED_ITEMS_ADD(old_items, oldelem);
         }
     }
 
-    return Py_NewRef(result);
+    Py_INCREF(result);
+    REPLACED_ITEMS_RELEASE(old_items);
+    return result;
 
 empty:
     co->stopped = 1;
+    REPLACED_ITEMS_RELEASE(old_items);
     return NULL;
-}
-
-/*[clinic input]
-@critical_section
-itertools.combinations.__next__ as combinations_next
-[clinic start generated code]*/
-
-static PyObject *
-combinations_next_impl(combinationsobject *self)
-/*[clinic end generated code: output=19965c1a1f4b8f2a input=93000f6ec48380d7]*/
-{
-#ifdef Py_GIL_DISABLED
-    if (itertools_running_enter_locked(&self->running, "combinations") < 0) {
-        return NULL;
-    }
-    PyObject *result = combinations_next_running(self);
-    itertools_running_leave_locked(&self->running);
-    return result;
-#else
-    return combinations_next_running(self);
-#endif
 }
 
 static PyMethodDef combinations_methods[] = {
@@ -2729,9 +2780,6 @@ struct cwrobject {
     PyObject *result;       /* most recently returned result tuple */
     Py_ssize_t r;           /* size of result tuple */
     int stopped;            /* set to 1 when the cwr iterator is exhausted */
-#ifdef Py_GIL_DISABLED
-    uint8_t running;        /* set to 1 while next() is running */
-#endif
 };
 
 #define cwrobject_CAST(op)  ((cwrobject *)(op))
@@ -2827,8 +2875,14 @@ cwr_traverse(PyObject *op, visitproc visit, void *arg)
     return 0;
 }
 
+/*[clinic input]
+@critical_section
+itertools.combinations_with_replacement.__next__ as cwr_next
+[clinic start generated code]*/
+
 static PyObject *
-cwr_next_running(cwrobject *self)
+cwr_next_impl(cwrobject *self)
+/*[clinic end generated code: output=760ddcfbf905ee37 input=d9ed46a28a5bb29a]*/
 {
     cwrobject *co = self;
     PyObject *elem;
@@ -2842,6 +2896,7 @@ cwr_next_running(cwrobject *self)
 
     if (co->stopped)
         return NULL;
+    REPLACED_ITEMS_DECLARE(old_items);
 
     if (result == NULL) {
         /* On the first pass, initialize result tuple with pool[0] */
@@ -2865,7 +2920,7 @@ cwr_next_running(cwrobject *self)
             if (result == NULL)
                 goto empty;
             co->result = result;
-            Py_DECREF(old_result);
+            REPLACED_ITEMS_ADD(old_items, old_result);
         }
         // bpo-42536: The GC may have untracked this result tuple. Since we're
         // recycling it, make sure it's tracked again:
@@ -2886,6 +2941,14 @@ cwr_next_running(cwrobject *self)
         if (i < 0)
             goto empty;
 
+#ifdef Py_GIL_DISABLED
+        /* Make room for the items replaced below. */
+        if (replaced_items_reserve(&old_items, r - i) < 0) {
+            replaced_items_release(&old_items);
+            return NULL;
+        }
+#endif
+
         /* Increment the current index which we know is not at its
            maximum.  Then set all to the right to the same value. */
         index = indices[i] + 1;
@@ -2896,38 +2959,18 @@ cwr_next_running(cwrobject *self)
             Py_INCREF(elem);
             oldelem = PyTuple_GET_ITEM(result, i);
             PyTuple_SET_ITEM(result, i, elem);
-            Py_DECREF(oldelem);
+            REPLACED_ITEMS_ADD(old_items, oldelem);
         }
     }
 
-    return Py_NewRef(result);
+    Py_INCREF(result);
+    REPLACED_ITEMS_RELEASE(old_items);
+    return result;
 
 empty:
     co->stopped = 1;
+    REPLACED_ITEMS_RELEASE(old_items);
     return NULL;
-}
-
-/*[clinic input]
-@critical_section
-itertools.combinations_with_replacement.__next__ as cwr_next
-[clinic start generated code]*/
-
-static PyObject *
-cwr_next_impl(cwrobject *self)
-/*[clinic end generated code: output=760ddcfbf905ee37 input=d9ed46a28a5bb29a]*/
-{
-#ifdef Py_GIL_DISABLED
-    if (itertools_running_enter_locked(&self->running,
-                                       "combinations_with_replacement") < 0)
-    {
-        return NULL;
-    }
-    PyObject *result = cwr_next_running(self);
-    itertools_running_leave_locked(&self->running);
-    return result;
-#else
-    return cwr_next_running(self);
-#endif
 }
 
 static PyMethodDef cwr_methods[] = {
@@ -2994,9 +3037,6 @@ struct permutationsobject {
     PyObject *result;       /* most recently returned result tuple */
     Py_ssize_t r;           /* size of result tuple */
     int stopped;            /* set to 1 when the iterator is exhausted */
-#ifdef Py_GIL_DISABLED
-    uint8_t running;        /* set to 1 while next() is running */
-#endif
 };
 
 #define permutationsobject_CAST(op) ((permutationsobject *)(op))
@@ -3114,8 +3154,14 @@ permutations_traverse(PyObject *op, visitproc visit, void *arg)
     return 0;
 }
 
+/*[clinic input]
+@critical_section
+itertools.permutations.__next__ as permutations_next
+[clinic start generated code]*/
+
 static PyObject *
-permutations_next_running(permutationsobject *self)
+permutations_next_impl(permutationsobject *self)
+/*[clinic end generated code: output=17d8db4465bd3ee5 input=d4c1a1eed76a35e0]*/
 {
     permutationsobject *po = self;
     PyObject *elem;
@@ -3130,6 +3176,7 @@ permutations_next_running(permutationsobject *self)
 
     if (po->stopped)
         return NULL;
+    REPLACED_ITEMS_DECLARE(old_items);
 
     if (result == NULL) {
         /* On the first pass, initialize result tuple using the indices */
@@ -3154,7 +3201,7 @@ permutations_next_running(permutationsobject *self)
             if (result == NULL)
                 goto empty;
             po->result = result;
-            Py_DECREF(old_result);
+            REPLACED_ITEMS_ADD(old_items, old_result);
         }
         // bpo-42536: The GC may have untracked this result tuple. Since we're
         // recycling it, make sure it's tracked again:
@@ -3163,6 +3210,22 @@ permutations_next_running(permutationsobject *self)
         }
         /* Now, we've got the only copy so we can update it in-place */
         assert(r == 0 || Py_REFCNT(result) == 1);
+
+#ifdef Py_GIL_DISABLED
+        if (r >= REPLACED_ITEMS_SMALL) {
+            /* Make room for the items replaced below: the cycles that are 1
+               roll over, and the first other one replaces the items from
+               its position to the end. */
+            k = r - 1;
+            while (k >= 0 && cycles[k] == 1) {
+                k--;
+            }
+            if (k >= 0 && replaced_items_reserve(&old_items, r - k) < 0) {
+                replaced_items_release(&old_items);
+                return NULL;
+            }
+        }
+#endif
 
         /* Decrement rightmost cycle, moving leftward upon zero rollover */
         for (i=r-1 ; i>=0 ; i--) {
@@ -3188,7 +3251,7 @@ permutations_next_running(permutationsobject *self)
                     Py_INCREF(elem);
                     oldelem = PyTuple_GET_ITEM(result, k);
                     PyTuple_SET_ITEM(result, k, elem);
-                    Py_DECREF(oldelem);
+                    REPLACED_ITEMS_ADD(old_items, oldelem);
                 }
                 break;
             }
@@ -3198,32 +3261,14 @@ permutations_next_running(permutationsobject *self)
         if (i < 0)
             goto empty;
     }
-    return Py_NewRef(result);
+    Py_INCREF(result);
+    REPLACED_ITEMS_RELEASE(old_items);
+    return result;
 
 empty:
     po->stopped = 1;
+    REPLACED_ITEMS_RELEASE(old_items);
     return NULL;
-}
-
-/*[clinic input]
-@critical_section
-itertools.permutations.__next__ as permutations_next
-[clinic start generated code]*/
-
-static PyObject *
-permutations_next_impl(permutationsobject *self)
-/*[clinic end generated code: output=17d8db4465bd3ee5 input=d4c1a1eed76a35e0]*/
-{
-#ifdef Py_GIL_DISABLED
-    if (itertools_running_enter_locked(&self->running, "permutations") < 0) {
-        return NULL;
-    }
-    PyObject *result = permutations_next_running(self);
-    itertools_running_leave_locked(&self->running);
-    return result;
-#else
-    return permutations_next_running(self);
-#endif
 }
 
 static PyMethodDef permuations_methods[] = {
