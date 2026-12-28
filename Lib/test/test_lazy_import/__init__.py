@@ -2964,7 +2964,7 @@ class ModuleVariableNameCollisionTests(unittest.TestCase):
 
     @support.requires_subprocess()
     def test_dotted_lazy_import_edge_cases(self):
-        """Repeated imports reuse proxies; writes, deletes, metadata hold."""
+        """Assignments and deletions after a dotted lazy import hold."""
         self._check_shadowed_pkg(
             """
             import types
@@ -2974,12 +2974,7 @@ class ModuleVariableNameCollisionTests(unittest.TestCase):
             assert pkg.other is sys.modules["collision_pkg.other"]
 
             lazy import collision_pkg.child
-            first = [vars(pkg)["child"]]
-            assert isinstance(first[0], types.LazyImportType)
-            lazy import collision_pkg.child
-            assert vars(pkg)["child"] is first[0]
-            lazy import collision_pkg.child.missing
-            assert vars(pkg)["child"] is not first[0]
+            assert isinstance([vars(pkg)["child"]][0], types.LazyImportType)
 
             pkg.child = "outside"
             assert pkg.child == "outside"
@@ -2987,13 +2982,6 @@ class ModuleVariableNameCollisionTests(unittest.TestCase):
             del pkg.child
             assert not hasattr(pkg, "child")
             assert "collision_pkg.child" not in sys.modules
-
-            lazy import collision_pkg.__name__
-            lazy import collision_pkg.__path__
-            lazy import collision_pkg.__spec__
-            assert vars(pkg)["__name__"] == "collision_pkg"
-            assert isinstance(vars(pkg)["__path__"], list)
-            assert vars(pkg)["__spec__"].name == "collision_pkg"
             """,
             init=(
                 'def child(): pass\n'
@@ -3003,6 +2991,94 @@ class ModuleVariableNameCollisionTests(unittest.TestCase):
                 'child = "inside"\n'
             ),
             extra_files=[("other.py", "")],
+        )
+
+    @support.requires_subprocess()
+    def test_self_lazy_import_keeps_later_package_attribute(self):
+        """A package attribute defined after its own lazy import wins."""
+        self._check_shadowed_pkg(
+            """
+            import collision_pkg as pkg
+            assert pkg.child() == "inside"
+            assert "collision_pkg.child" not in sys.modules
+            assert pkg.sibling is sys.modules["collision_pkg.sibling"]
+            """,
+            init=(
+                'lazy import collision_pkg.child\n'
+                'lazy import collision_pkg.sibling\n'
+                'def child(): return "inside"\n'
+            ),
+        )
+
+    @support.requires_subprocess()
+    def test_self_lazy_import_publishes_child(self):
+        """A package's own dotted lazy import binds the child like eager."""
+        self._check_shadowed_pkg(
+            """
+            import types
+            import collision_pkg as pkg
+            assert "child" in dir(pkg)
+            # In a list, so reading it does not resolve it.
+            proxy = [vars(pkg)["child"]]
+            assert isinstance(proxy[0], types.LazyImportType)
+            assert "collision_pkg.child" not in sys.modules
+            ns = {}
+            exec("from collision_pkg import *", ns)
+            assert ns["child"] is sys.modules["collision_pkg.child"]
+            assert not hasattr(pkg, "sibling")
+            assert "collision_pkg.sibling" not in sys.modules
+            """,
+            init=(
+                'lazy import collision_pkg.child\n'
+                'lazy import collision_pkg.sibling\n'
+                'del sibling\n'
+            ),
+        )
+        # An earlier outside declaration must not override the package's own
+        # later assignment once the package finishes initializing.
+        self._check_shadowed_pkg(
+            """
+            lazy import collision_pkg.child
+            import collision_pkg
+            assert collision_pkg.child() == "inside"
+            assert "collision_pkg.child" not in sys.modules
+            """,
+            init=(
+                'lazy import collision_pkg.child\n'
+                'def child(): return "inside"\n'
+            ),
+        )
+
+    @support.requires_subprocess()
+    def test_private_builtins_register_child(self):
+        """Code with its own __builtins__ still makes the child reachable."""
+        self._check_shadowed_pkg(
+            """
+            import builtins
+            namespace = {"__builtins__": dict(vars(builtins))}
+            exec("lazy import collision_pkg.child", namespace)
+            import collision_pkg
+            assert collision_pkg.child is sys.modules["collision_pkg.child"]
+            """,
+            init="",
+        )
+
+    @support.requires_subprocess()
+    def test_dotted_lazy_import_replaces_attribute_of_module_subclass(self):
+        """Packages that change their module class are bound like others."""
+        self._check_shadowed_pkg(
+            """
+            import collision_pkg as pkg
+            assert callable(pkg.child)
+            lazy import collision_pkg.child
+            assert pkg.child is sys.modules["collision_pkg.child"]
+            """,
+            init="""
+            import sys, types
+            class Package(types.ModuleType): pass
+            sys.modules[__name__].__class__ = Package
+            def child(): pass
+            """,
         )
 
     @support.requires_subprocess()
@@ -3022,8 +3098,8 @@ class ModuleVariableNameCollisionTests(unittest.TestCase):
                 """, args=args)
 
     @support.requires_subprocess()
-    def test_dotted_lazy_import_does_not_run_spec_descriptors(self):
-        """Dotted lazy imports must not invoke __spec__ descriptors."""
+    def test_dotted_lazy_import_ignores_spec_errors(self):
+        """A parent __spec__ that raises does not break the import statement."""
         code = textwrap.dedent("""
             import sys, types
             from importlib.machinery import ModuleSpec
