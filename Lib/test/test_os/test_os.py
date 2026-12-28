@@ -1109,6 +1109,15 @@ class UtimeTests(unittest.TestCase):
                 or (st.st_mtime != st[8])
                 or (st.st_ctime != st[9]))
 
+    def support_old_times(self, filename):
+        # Some filesystems (for example FAT) cannot store timestamps
+        # before 1980.
+        try:
+            os.utime(filename, (1, 2))
+        except OSError:
+            return False
+        return os.stat(filename).st_mtime == 2
+
     def support_atime(self, filename):
         # Heuristic to check if the filesystem stores the access time.
         # Use whole seconds, to not depend on the timestamp resolution.
@@ -1119,6 +1128,8 @@ class UtimeTests(unittest.TestCase):
         if not filename:
             filename = self.fname
 
+        if not self.support_old_times(filename):
+            self.skipTest('requires support of timestamps before 1980')
         support_subsecond = self.support_subsecond(filename)
         support_atime = self.support_atime(filename)
         if support_subsecond:
@@ -1263,14 +1274,22 @@ class UtimeTests(unittest.TestCase):
         self._test_utime(set_time, filename=self.dirname)
 
     def _test_utime_current(self, set_time):
+        # Check whether the filesystem stores fractions of a second
+        # in the modification time.
+        mtime_ns = 10**18 + 5 * 10**8  # 2001-09-09 01:46:40.5 UTC
+        os.utime(self.fname, ns=(mtime_ns, mtime_ns))
+        support_subsecond = os.stat(self.fname).st_mtime_ns == mtime_ns
+
         # Get the system clock
         current = time.time()
 
         # Call os.utime() to set the timestamp to the current system clock
         set_time(self.fname)
 
-        if not self.support_subsecond(self.fname):
-            delta = 1.0
+        if not support_subsecond:
+            # FAT has a resolution of 2 seconds, and the time is rounded up
+            # on Windows.
+            delta = 2.0
         else:
             # On Windows, the usual resolution of time.time() is 15.6 ms.
             # bpo-30649: Tolerate 50 ms for slow Windows buildbots.
