@@ -140,7 +140,7 @@ The :mod:`!glob` module defines the following functions:
 
 .. function:: translate(pat, *, recursive=False, include_hidden=False, seps=None)
 
-   Convert the given path specification to a regular expression for use with
+   Convert path specification *pat* to a regular expression for use with
    :func:`re.prefixmatch`. The path specification can contain shell-style
    wildcards.
 
