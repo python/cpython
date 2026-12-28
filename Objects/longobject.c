@@ -4756,8 +4756,8 @@ large_floor_div(PyLongObject *a, PyLongObject *b)
                |b| = y * B + b0, 0 <= b0 < B
                q, r = divmod(x, y)
 
-           |a| // |b| can't be greater than q, because t * |b| <= |a| implies
-           t * y <= x for every integer t.  It is equal to q if
+           |a| // |b| can't be greater than q, because k * |b| <= |a| implies
+           k * y <= x for every integer k.  It is equal to q if
 
                |a| - q * |b| = r * B + a0 - q * b0 >= (r - q) * B + q
 
@@ -4773,16 +4773,10 @@ large_floor_div(PyLongObject *a, PyLongObject *b)
             y = (y << PyLong_SHIFT) | b->long_value.ob_digit[size_b-2];
         }
         twodigits q = x / y;
-        twodigits r = x % y;
-        if (r >= q || size_a == 2) {
-            stwodigits z = (stwodigits)q;
-            if (!_PyLong_SameSign(a, b)) {
-                z = -z - (r != 0);  /* round down */
-            }
-            return (PyObject *)_PyLong_FromSTwoDigits(z);
-        }
-        if (q < PyLong_BASE) {
-            /* r < q: the leading digits are not enough.  Take the lower
+        stwodigits t = (stwodigits)(x % y);
+        Py_ssize_t i = size_a - 2;
+        if (q < PyLong_BASE || i == 0) {
+            /* If r < q, the leading digits are not enough.  Take the lower
                digits into account one at a time, most significant first.
                After the digits at index i and above have been used, with
                C = PyLong_BASE**i,
@@ -4801,12 +4795,10 @@ large_floor_div(PyLongObject *a, PyLongObject *b)
                q - 1 if q <= y, and the remainder is not 0. */
             const digit *pa = a->long_value.ob_digit;
             const digit *pb = b->long_value.ob_digit;
-            Py_ssize_t i = size_a - 2;
-            stwodigits t = (stwodigits)r;
-            do {
+            while (t >= 0 && t < (stwodigits)q && i > 0) {
                 --i;
                 t = t * PyLong_BASE + pa[i] - (stwodigits)q * pb[i];
-            } while (t >= 0 && t < (stwodigits)q && i > 0);
+            }
             if (t >= 0 || q <= y) {
                 stwodigits z = (stwodigits)q - (t < 0);
                 if (!_PyLong_SameSign(a, b)) {
