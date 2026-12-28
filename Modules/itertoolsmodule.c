@@ -659,7 +659,7 @@ groupby_next(PyObject *op)
     if (itertools_running_enter(&gbo->running, "groupby") < 0) {
         return NULL;
     }
-    
+
     PyObject *result;
     Py_BEGIN_CRITICAL_SECTION(op);
     result = groupby_next_lock_held(op);
