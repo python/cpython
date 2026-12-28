@@ -259,12 +259,9 @@ class GenericTest:
     def test_samefile_on_symlink(self):
         self._test_samefile_on_link_func(os.symlink)
 
-    @unittest.skipUnless(hasattr(os, 'link'), 'requires os.link')
+    @os_helper.skip_unless_hardlink
     def test_samefile_on_link(self):
-        try:
-            self._test_samefile_on_link_func(os.link)
-        except PermissionError as e:
-            self.skipTest('os.link(): %s' % e)
+        self._test_samefile_on_link_func(os.link)
 
     def test_samestat(self):
         test_fn1 = os_helper.TESTFN
@@ -302,12 +299,9 @@ class GenericTest:
     def test_samestat_on_symlink(self):
         self._test_samestat_on_link_func(os.symlink)
 
-    @unittest.skipUnless(hasattr(os, 'link'), 'requires os.link')
+    @os_helper.skip_unless_hardlink
     def test_samestat_on_link(self):
-        try:
-            self._test_samestat_on_link_func(os.link)
-        except PermissionError as e:
-            self.skipTest('os.link(): %s' % e)
+        self._test_samestat_on_link_func(os.link)
 
     def test_sameopenfile(self):
         filename = os_helper.TESTFN
