@@ -115,13 +115,13 @@ def openssl_configure_args(prefix):
         "-fPIC",
         "-DNO_SYSLOG",
         *(f"-D{macro}" for macro in OPENSSL_WASI_EMULATED_MACROS),
-        f"-include {prefix}/{OPENSSL_PTHREAD_EXIT_HEADER}",
+        f"-include {prefix / OPENSSL_PTHREAD_EXIT_HEADER}",
     ]
     return [
         # Generic `gcc` target: the toolchain is specified in CC (openssl_env).
         "gcc",
         f"--prefix={prefix}",
-        f"--openssldir={prefix}/ssl",
+        f"--openssldir={prefix / 'ssl'}",
         # AX_CHECK_OPENSSL looks in <prefix>/lib.
         "--libdir=lib",
         f"CFLAGS={' '.join(cflags)}",

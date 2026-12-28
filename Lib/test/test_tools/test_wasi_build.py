@@ -38,10 +38,12 @@ class OpenSslConfigureArgsTests(unittest.TestCase):
     """`perl Configure` arguments must produce a no-sock, threaded OpenSSL."""
 
     def setUp(self):
-        self.args = _build.openssl_configure_args(pathlib.Path("/opt/openssl"))
+        self.prefix = pathlib.Path("/opt/openssl")
+        self.args = _build.openssl_configure_args(self.prefix)
 
     def test_prefix_and_libdir_are_passed_through(self):
-        self.assertIn("--prefix=/opt/openssl", self.args)
+        self.assertIn(f"--prefix={self.prefix}", self.args)
+        self.assertIn(f"--openssldir={self.prefix / 'ssl'}", self.args)
         # configure's AX_CHECK_OPENSSL looks in <prefix>/lib.
         self.assertIn("--libdir=lib", self.args)
 
@@ -69,7 +71,7 @@ class OpenSslConfigureArgsTests(unittest.TestCase):
     def test_pthread_exit_header_is_included(self):
         flags = " ".join(self.args)
         self.assertIn(
-            f"-include /opt/openssl/{_build.OPENSSL_PTHREAD_EXIT_HEADER}",
+            f"-include {self.prefix / _build.OPENSSL_PTHREAD_EXIT_HEADER}",
             flags,
         )
 
@@ -82,11 +84,11 @@ class OpenSslEnvTests(unittest.TestCase):
         env = _build.openssl_env(sdk, "wasm32-wasip3")
         self.assertEqual(
             env["CC"],
-            f"{sdk}/bin/clang --target=wasm32-wasip3 "
-            f"--sysroot={sdk}/share/wasi-sysroot",
+            f"{sdk / 'bin' / 'clang'} --target=wasm32-wasip3 "
+            f"--sysroot={sdk / 'share' / 'wasi-sysroot'}",
         )
-        self.assertEqual(env["AR"], f"{sdk}/bin/llvm-ar")
-        self.assertEqual(env["RANLIB"], f"{sdk}/bin/llvm-ranlib")
+        self.assertEqual(env["AR"], f"{sdk / 'bin' / 'llvm-ar'}")
+        self.assertEqual(env["RANLIB"], f"{sdk / 'bin' / 'llvm-ranlib'}")
 
 
 class WithOpenSslArgTests(unittest.TestCase):
