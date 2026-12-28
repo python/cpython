@@ -4350,6 +4350,9 @@ _PyImport_ClearLazySubmodule(PyThreadState *tstate, PyObject *name, int bind)
                     initializing = PyDict_SetDefaultRef(
                         _PyModule_GetDict(module), child, value, NULL) < 0 ? -1 : 0;
                 }
+                else if (value == NULL && PyErr_Occurred()) {
+                    initializing = -1;
+                }
                 Py_XDECREF(value);
             }
             Py_XDECREF(module);

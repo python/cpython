@@ -1029,8 +1029,8 @@ class ProgramsTestCase(BaseTestCase):
 
     @unittest.skipUnless(sys.platform == 'win32', 'Windows only')
     def test_pcbuild_rt(self):
-        # PCbuild\rt.bat
-        script = os.path.join(ROOT_DIR, r'PCbuild\rt.bat')
+        # Platforms\Windows\rt.bat
+        script = os.path.join(ROOT_DIR, r'Platforms\Windows\rt.bat')
         if not os.path.isfile(script):
             self.skipTest(f'File "{script}" does not exist')
         rt_args = ["-q"]             # Quick, don't run tests twice
@@ -1622,6 +1622,25 @@ class ArgsTestCase(BaseTestCase):
         methods = self.parse_methods(output)
         subset = ['test_method1', 'test_method3']
         self.assertEqual(methods, subset)
+
+    def test_large_matchfile(self):
+        code = textwrap.dedent("""
+            import unittest
+
+            class Tests(unittest.TestCase):
+                def test_selected(self):
+                    pass
+                def test_other(self):
+                    pass
+        """)
+        testname = self.create_test(code=code)
+        filename = os.path.join(self.tmptestdir, 'matches.txt')
+        with open(filename, 'w', encoding='utf-8') as file:
+            # Use full test IDs to avoid compiling a large regular expression.
+            file.write(('test_missing.Tests.' + 'x' * 80 + '\n') * 2000)
+            file.write(f'{testname}.Tests.test_selected\n')
+        output = self.run_tests('-j2', '-v', '--matchfile', filename, testname)
+        self.assertEqual(self.parse_methods(output), ['test_selected'])
 
     def test_env_changed(self):
         code = textwrap.dedent("""

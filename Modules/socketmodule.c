@@ -4077,6 +4077,11 @@ _socket_socket_recv_impl(PySocketSockObject *s, Py_ssize_t recvlen,
         return NULL;
     }
 
+    /* With MSG_TRUNC, the result can be larger than the buffer. */
+    if (outlen > recvlen) {
+        outlen = recvlen;
+    }
+
     return PyBytesWriter_FinishWithSize(writer, outlen);
 }
 
@@ -4251,6 +4256,11 @@ _socket_socket_recvfrom_impl(PySocketSockObject *s, Py_ssize_t recvlen,
     if (outlen < 0) {
         PyBytesWriter_Discard(writer);
         goto error;
+    }
+
+    /* With MSG_TRUNC, the result can be larger than the buffer. */
+    if (outlen > recvlen) {
+        outlen = recvlen;
     }
 
     PyObject *buf = PyBytesWriter_FinishWithSize(writer, outlen);
@@ -4484,6 +4494,13 @@ static PyObject *
 makeval_recvmsg(ssize_t received, void *data)
 {
     PyBytesWriter **writer = data;
+
+    /* With MSG_TRUNC, the result can be larger than the buffer. */
+    Py_ssize_t bufsize = PyBytesWriter_GetSize(*writer);
+    if (received > bufsize) {
+        received = bufsize;
+    }
+
     PyObject *buf = PyBytesWriter_FinishWithSize(*writer, received);
     *writer = NULL;
     return buf;
