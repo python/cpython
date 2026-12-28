@@ -299,9 +299,9 @@ class TestModule(unittest.TestCase):
         self.assertLess(termios.VMIN, termios.NCCS)
 
     def test_ioctl_constants(self):
-        # gh-119770: ioctl() constants must be positive
+        # gh-119770, gh-72402: ioctl() constants must be positive
         for name in dir(termios):
-            if not name.startswith('TIO'):
+            if not name.startswith(('TIO', 'FIO')):
                 continue
             value = getattr(termios, name)
             with self.subTest(name=name):
