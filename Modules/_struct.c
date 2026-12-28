@@ -8,6 +8,7 @@
 #endif
 
 #include "Python.h"
+#include "pycore_abstract.h"      // _PyNumber_Index()
 #include "pycore_bytesobject.h"   // _PyBytesWriter
 #include "pycore_lock.h"          // _PyOnceFlag_CallOnce()
 #include "pycore_long.h"          // _PyLong_AsByteArray()
@@ -482,9 +483,9 @@ nu_halffloat(_structmodulestate *state, const char *p, const formatdef *f)
 static PyObject *
 nu_float(_structmodulestate *state, const char *p, const formatdef *f)
 {
-    float x;
-    memcpy(&x, p, sizeof x);
-    return PyFloat_FromDouble((double)x);
+    double x = PyFloat_Unpack4(p, PY_LITTLE_ENDIAN);
+
+    return PyFloat_FromDouble(x);
 }
 
 static PyObject *
@@ -498,9 +499,10 @@ nu_double(_structmodulestate *state, const char *p, const formatdef *f)
 static PyObject *
 nu_float_complex(_structmodulestate *state, const char *p, const formatdef *f)
 {
-    float x[2];
+    double x[2];
 
-    memcpy(&x, p, sizeof(x));
+    x[0] = PyFloat_Unpack4(p, PY_LITTLE_ENDIAN);
+    x[1] = PyFloat_Unpack4(p + 4, PY_LITTLE_ENDIAN);
     return PyComplex_FromDoubles(x[0], x[1]);
 }
 

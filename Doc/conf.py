@@ -468,7 +468,7 @@ latex_documents = [
         'howto',
     ),
 ]
-# Collect all HOWTOs individually
+# Collect all topic guides individually
 latex_documents.extend(
     (
         'howto/' + fn[:-4],
@@ -677,6 +677,8 @@ rediraffe_redirects = {
     "library/time-complexity.rst": "builtins/time-complexity.rst",
     # Renamed to tkinter.dialogs.rst in GH-151656
     "library/dialog.rst": "library/tkinter.dialogs.rst",
+    # Replaced by howto/asyncio.rst in gh-143727
+    "howto/a-conceptual-overview-of-asyncio.rst": "howto/asyncio.rst",
 }
 
 # Refuse to run the doctest builder under a mismatched Python

@@ -1268,6 +1268,31 @@ typedef union {
 } id_128_to_ino;
 
 
+/* Get the volume serial number and the file identifier of an open file.
+   Return FALSE and set the last error on failure. */
+BOOL
+_Py_get_file_id_info(HANDLE h, FILE_ID_INFO *id_info)
+{
+    if (GetFileInformationByHandleEx(h, FileIdInfo, id_info, sizeof(*id_info))) {
+        return TRUE;
+    }
+#if defined(MS_WINDOWS_DESKTOP) || defined(MS_WINDOWS_SYSTEM)
+    /* Some filesystems (for example FAT32 and exFAT) do not support
+       FileIdInfo.  Use the 64-bit file index instead. */
+    BY_HANDLE_FILE_INFORMATION info;
+    if (GetFileInformationByHandle(h, &info)) {
+        id_128_to_ino file_id = {0};
+        file_id.st_ino = (((uint64_t)info.nFileIndexHigh) << 32)
+                         + info.nFileIndexLow;
+        id_info->VolumeSerialNumber = info.dwVolumeSerialNumber;
+        id_info->FileId = file_id.id;
+        return TRUE;
+    }
+#endif
+    return FALSE;
+}
+
+
 void
 _Py_attribute_data_to_stat(FILE_STANDARD_INFO* standard_info, ULONG reparse_tag,
                            FILE_BASIC_INFO *basic_info, FILE_ID_INFO *id_info,
@@ -1431,7 +1456,7 @@ _Py_fstat_noraise(int fd, struct _Py_stat_struct *status)
         return -1;
     }
 
-    if (!GetFileInformationByHandleEx(h, FileIdInfo, &idInfo, sizeof(idInfo))) {
+    if (!_Py_get_file_id_info(h, &idInfo)) {
         /* Failed to get FileIdInfo, so do not pass it along */
         pIdInfo = NULL;
     }

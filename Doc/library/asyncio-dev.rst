@@ -46,9 +46,9 @@ In addition to enabling the debug mode, consider also:
 
 When the debug mode is enabled:
 
-* Many non-threadsafe asyncio APIs (such as :meth:`loop.call_soon` and
-  :meth:`loop.call_at` methods) raise an exception if they are called
-  from a wrong thread.
+* The :meth:`loop.call_soon`, :meth:`loop.call_later` and
+  :meth:`loop.call_at` methods, which are not thread-safe, raise an
+  exception if they are called from a wrong thread.
 
 * The execution time of the I/O selector is logged if it takes too long to
   perform an I/O operation.
@@ -81,6 +81,11 @@ low-level asyncio API, the :meth:`loop.call_soon_threadsafe` method
 should be used, e.g.::
 
     loop.call_soon_threadsafe(fut.cancel)
+
+An event loop should not be shared across threads.  For example,
+creating a task with :meth:`loop.create_task` in one thread and then
+running the loop in another thread is not supported.  See
+:ref:`asyncio-threading` for more details.
 
 To schedule a coroutine object from a different OS thread, the
 :func:`run_coroutine_threadsafe` function should be used. It returns a
@@ -120,7 +125,8 @@ code in a different process.
 Running Blocking Code
 =====================
 
-Blocking (CPU-bound) code should not be called directly.  For example,
+Blocking code, whether :term:`CPU-bound` or :term:`I/O-bound`, should not
+be called directly from the event loop thread.  For example,
 if a function performs a CPU-intensive calculation for 1 second,
 all concurrent asyncio Tasks and IO operations would be delayed
 by 1 second.
@@ -140,8 +146,9 @@ Logging
 asyncio uses the :mod:`logging` module and all logging is performed
 via the ``"asyncio"`` logger.
 
-The default log level is :py:const:`logging.INFO`, which can be easily
-adjusted::
+The ``"asyncio"`` logger does not set a log level of its own, so the
+level of the root logger is used, which is :py:const:`logging.WARNING`
+by default.  It can be easily adjusted::
 
    logging.getLogger("asyncio").setLevel(logging.WARNING)
 
@@ -158,7 +165,7 @@ Detect never-awaited coroutines
 
 When a coroutine function is called, but not awaited
 (e.g. ``coro()`` instead of ``await coro()``)
-or the coroutine is not scheduled with :meth:`asyncio.create_task`, asyncio
+or the coroutine is not scheduled with :func:`asyncio.create_task`, asyncio
 will emit a :exc:`RuntimeWarning`::
 
     import asyncio
@@ -180,17 +187,17 @@ Output in debug mode::
 
   test.py:7: RuntimeWarning: coroutine 'test' was never awaited
   Coroutine created at (most recent call last)
-    File "../t.py", line 9, in <module>
+    File "test.py", line 9, in <module>
       asyncio.run(main(), debug=True)
 
     < .. >
 
-    File "../t.py", line 7, in main
+    File "test.py", line 7, in main
       test()
     test()
 
 The usual fix is to either await the coroutine or call the
-:meth:`asyncio.create_task` function::
+:func:`asyncio.create_task` function::
 
     async def main():
         await test()
@@ -219,9 +226,8 @@ Example of an unhandled exception::
 Output::
 
     Task exception was never retrieved
-    future: <Task finished coro=<bug() done, defined at test.py:3>
+    future: <Task finished name='Task-2' coro=<bug() done, defined at test.py:3>
       exception=Exception('not consumed')>
-
     Traceback (most recent call last):
       File "test.py", line 4, in bug
         raise Exception("not consumed")
@@ -235,17 +241,20 @@ traceback where the task was created::
 Output in debug mode::
 
     Task exception was never retrieved
-    future: <Task finished coro=<bug() done, defined at test.py:3>
-        exception=Exception('not consumed') created at asyncio/tasks.py:321>
-
+    future: <Task finished name='Task-2' coro=<bug() done, defined at test.py:3>
+      exception=Exception('not consumed') created at asyncio/tasks.py:409>
     source_traceback: Object created at (most recent call last):
-      File "../t.py", line 9, in <module>
+      File "test.py", line 9, in <module>
         asyncio.run(main(), debug=True)
 
     < .. >
 
+      File "test.py", line 7, in main
+        asyncio.create_task(bug())
+      File "asyncio/tasks.py", line 409, in create_task
+        return loop.create_task(coro, **kwargs)
     Traceback (most recent call last):
-      File "../t.py", line 4, in bug
+      File "test.py", line 4, in bug
         raise Exception("not consumed")
     Exception: not consumed
 

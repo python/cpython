@@ -1,3 +1,4 @@
+#include "pycore_pyatomic_ft_wrappers.h" // FT_ATOMIC_LOAD_SIZE_ACQUIRE()
 #include "pycore_interp.h"        // _PyInterpreterState.threads.stacksize
 #include "pycore_time.h"          // _PyTime_AsMicroseconds()
 
@@ -64,7 +65,9 @@ PyThread_start_joinable_thread(void (*func)(void *), void *arg,
     obj->func = func;
     obj->arg = arg;
     PyThreadState *tstate = _PyThreadState_GET();
-    size_t stacksize = tstate ? tstate->interp->threads.stacksize : 0;
+    size_t stacksize = tstate
+        ? FT_ATOMIC_LOAD_SIZE_ACQUIRE(tstate->interp->threads.stacksize)
+        : 0;
     hThread = (HANDLE)_beginthreadex(0,
                       Py_SAFE_DOWNCAST(stacksize, Py_ssize_t, unsigned int),
                       bootstrap, obj,
@@ -177,13 +180,15 @@ _pythread_nt_set_stacksize(size_t size)
 {
     /* set to default */
     if (size == 0) {
-        _PyInterpreterState_GET()->threads.stacksize = 0;
+        PyInterpreterState *interp = _PyInterpreterState_GET();
+        FT_ATOMIC_STORE_SIZE_RELEASE(interp->threads.stacksize, 0);
         return 0;
     }
 
     /* valid range? */
     if (size >= THREAD_MIN_STACKSIZE && size < THREAD_MAX_STACKSIZE) {
-        _PyInterpreterState_GET()->threads.stacksize = size;
+        PyInterpreterState *interp = _PyInterpreterState_GET();
+        FT_ATOMIC_STORE_SIZE_RELEASE(interp->threads.stacksize, size);
         return 0;
     }
 

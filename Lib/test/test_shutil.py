@@ -254,7 +254,7 @@ class TestRmTree(BaseTest, unittest.TestCase):
         self.assertTrue(os.path.exists(dir3))
         self.assertTrue(os.path.exists(file1))
 
-    @unittest.skipUnless(_winapi, 'only relevant on Windows')
+    @os_helper.skip_unless_junction
     def test_rmtree_fails_on_junctions_onerror(self):
         tmp = self.mkdtemp()
         dir_ = os.path.join(tmp, 'dir')
@@ -274,7 +274,7 @@ class TestRmTree(BaseTest, unittest.TestCase):
         self.assertEqual(errors[0][1], link)
         self.assertIsInstance(errors[0][2][1], OSError)
 
-    @unittest.skipUnless(_winapi, 'only relevant on Windows')
+    @os_helper.skip_unless_junction
     def test_rmtree_fails_on_junctions_onexc(self):
         tmp = self.mkdtemp()
         dir_ = os.path.join(tmp, 'dir')
@@ -294,7 +294,7 @@ class TestRmTree(BaseTest, unittest.TestCase):
         self.assertEqual(errors[0][1], link)
         self.assertIsInstance(errors[0][2], OSError)
 
-    @unittest.skipUnless(_winapi, 'only relevant on Windows')
+    @os_helper.skip_unless_junction
     def test_rmtree_works_on_junctions(self):
         tmp = self.mkdtemp()
         dir1 = os.path.join(tmp, 'dir1')
@@ -566,6 +566,63 @@ class TestRmTree(BaseTest, unittest.TestCase):
         self.assertTrue(onexc_called)
         self.assertFalse(onerror_called)
 
+    @unittest.skipUnless(shutil.rmtree.avoids_symlink_attacks,
+                         'requires the fd based implementation of rmtree()')
+    def test_onexc_kwargs_dir_fd(self):
+        os.mkdir(TESTFN)
+        self.addCleanup(os_helper.rmtree, TESTFN)
+        top_name = os.path.join(TESTFN, 'top')
+        child_name = os.path.join(TESTFN, 'top', 'child')
+        os.mkdir(top_name)
+        os.mkdir(child_name)
+        parent_fd = os.open(TESTFN, os.O_RDONLY)
+        self.addCleanup(os.close, parent_fd)
+
+        errors = []
+        def onexc(func, path, err, direntry=None, dir_fd=None):
+            errors.append((func, path.replace(os.path.sep, '/')))
+            name = path if direntry is None else direntry.name
+            self.assertEqual(name, os.path.basename(path))
+            self.assertTrue(os.path.samestat(
+                os.stat(os.path.join(TESTFN, path)),
+                os.stat(name, dir_fd=dir_fd)))
+
+        def failing_rmdir(path, *, dir_fd=None):
+            raise PermissionError(errno.EACCES, 'simulated')
+        with unittest.mock.patch('os.rmdir', failing_rmdir):
+            shutil.rmtree('top', dir_fd=parent_fd, onexc=onexc,
+                          _onexc_kwargs=True)
+        self.assertEqual(
+            errors,
+            [(failing_rmdir, 'top/child'), (failing_rmdir, 'top')])
+
+        child_stat = os.stat(child_name)
+        scandir = os.scandir
+
+        # Fail for the top-level directory
+        errors.clear()
+        def failing_scandir(fd):
+            raise PermissionError(errno.EACCES, 'simulated')
+        with unittest.mock.patch('os.scandir', failing_scandir):
+            shutil.rmtree('top', dir_fd=parent_fd, onexc=onexc,
+                          _onexc_kwargs=True)
+        self.assertEqual(
+            errors,
+            [(failing_scandir, 'top'), (os.rmdir, 'top')])
+        self.assertTrue(os.path.exists(top_name))
+
+        # Fail for the child (which is empty, so the rmdir succeeds)
+        errors.clear()
+        def failing_scandir_2(fd):
+            if not os.path.samestat(os.fstat(fd), child_stat):
+                return scandir(fd)
+            raise PermissionError(errno.EACCES, 'simulated')
+        with unittest.mock.patch('os.scandir', failing_scandir_2):
+            shutil.rmtree('top', dir_fd=parent_fd, onexc=onexc,
+                          _onexc_kwargs=True)
+        self.assertEqual(errors, [(failing_scandir_2, 'top/child')])
+        self.assertFalse(os.path.exists(top_name))
+
     def test_rmtree_does_not_choke_on_failing_lstat(self):
         try:
             orig_lstat = os.lstat
@@ -677,7 +734,7 @@ class TestRmTree(BaseTest, unittest.TestCase):
         finally:
             shutil.rmtree(TESTFN, ignore_errors=True)
 
-    @unittest.skipUnless(_winapi, 'only relevant on Windows')
+    @os_helper.skip_unless_junction
     def test_rmtree_on_junction(self):
         os.mkdir(TESTFN)
         try:
@@ -1463,7 +1520,9 @@ class TestCopy(BaseTest, unittest.TestCase):
         file1_stat = os.stat(file1)
         file2_stat = os.stat(file2)
         self.assertEqual(file1_stat.st_mode, file2_stat.st_mode)
-        for attr in 'st_atime', 'st_mtime':
+        # On Windows the access time is not copied.
+        attrs = ('st_mtime',) if os.name == 'nt' else ('st_atime', 'st_mtime')
+        for attr in attrs:
             # The modification times may be truncated in the new file.
             self.assertLessEqual(getattr(file1_stat, attr),
                                  getattr(file2_stat, attr) + 1)
@@ -1572,7 +1631,7 @@ class TestCopy(BaseTest, unittest.TestCase):
         shutil.copyfile(link, dst)
         self.assertFalse(os.path.islink(dst))
 
-    @unittest.skipUnless(hasattr(os, 'link'), 'requires os.link')
+    @os_helper.skip_unless_hardlink
     def test_dont_copy_file_onto_link_to_itself(self):
         # bug 851123.
         os.mkdir(TESTFN)
@@ -1580,10 +1639,7 @@ class TestCopy(BaseTest, unittest.TestCase):
         dst = os.path.join(TESTFN, 'shop')
         try:
             create_file(src, 'cheddar')
-            try:
-                os.link(src, dst)
-            except PermissionError as e:
-                self.skipTest('os.link(): %s' % e)
+            os.link(src, dst)
             self.assertRaises(shutil.SameFileError, shutil.copyfile, src, dst)
             with open(src, 'r', encoding='utf-8') as f:
                 self.assertEqual(f.read(), 'cheddar')
@@ -1885,7 +1941,10 @@ class TestArchives(BaseTest, unittest.TestCase):
 
         # now create another tarball using `tar`
         tarball2 = os.path.join(root_dir, 'archive2.tar')
-        tar_cmd = ['tar', '-cf', 'archive2.tar', base_dir]
+        # Write the archive to stdout: bsdtar on Windows can wrongly skip
+        # directories with "Can't add archive to itself" when writing to
+        # a regular file.
+        tar_cmd = ['tar', '-cf', '-', base_dir]
         if sys.platform == 'darwin':
             # macOS tar can include extended attributes,
             # ACLs and other mac specific metadata into the
@@ -1893,12 +1952,15 @@ class TestArchives(BaseTest, unittest.TestCase):
             #
             # This feature can be disabled with the
             # '--no-mac-metadata' option on macOS 11 or
-            # later.
+            # later.  Use Apple's tar, since other tar
+            # implementations found first in PATH may not
+            # support this option.
             import platform
             if int(platform.mac_ver()[0].split('.')[0]) >= 11:
-                tar_cmd.insert(1, '--no-mac-metadata')
-        subprocess.check_call(tar_cmd, cwd=root_dir,
-                              stdout=subprocess.DEVNULL)
+                tar_cmd[:1] = ['/usr/bin/tar', '--no-mac-metadata']
+        data = subprocess.check_output(tar_cmd, cwd=root_dir)
+        with open(tarball2, 'wb') as f:
+            f.write(data)
 
         self.assertTrue(os.path.isfile(tarball2))
         # let's compare both tarballs
@@ -2470,6 +2532,10 @@ class TestArchives(BaseTest, unittest.TestCase):
 
 class TestMisc(BaseTest, unittest.TestCase):
 
+    @support.cpython_only
+    def test_lazy_import(self):
+        ensure_lazy_imports("shutil", {"fnmatch"})
+
     @unittest.skipUnless(hasattr(shutil, 'disk_usage'),
                          "disk_usage not available on this platform")
     def test_disk_usage(self):
@@ -2484,6 +2550,19 @@ class TestMisc(BaseTest, unittest.TestCase):
 
         # bpo-32557: Check that disk_usage() also accepts a filename
         shutil.disk_usage(__file__)
+
+    @unittest.skipUnless(sys.platform == 'win32', 'requires Windows')
+    def test_disk_usage_long_filename(self):
+        # gh-79125: Check that disk_usage() accepts a long filename
+        tmpdir = '\\\\?\\' + os.path.abspath(self.mkdtemp())
+        dirname = os.path.join(tmpdir, *['x' * 100] * 3)
+        filename = os.path.join(dirname, 'file')
+        self.assertGreater(len(filename), 260)
+        os.makedirs(dirname)
+        self.addCleanup(shutil.rmtree, os.path.join(tmpdir, 'x' * 100))
+        create_file(filename)
+        usage = shutil.disk_usage(filename)
+        self.assertEqual(usage.total, shutil.disk_usage(tmpdir).total)
 
     @unittest.skipUnless(UID_GID_SUPPORT, "Requires grp and pwd support")
     @unittest.skipUnless(hasattr(os, 'chown'), 'requires os.chown')
@@ -2612,6 +2691,10 @@ class TestWhich(BaseTest, unittest.TestCase):
     def test_basic(self):
         # Given an EXE in a directory, it should be returned.
         rv = shutil.which(self.file, path=self.dir)
+        self.assertEqual(rv, self.filepath)
+
+    def test_pathlike_cmd(self):
+        rv = shutil.which(FakePath(self.file), path=self.dir)
         self.assertEqual(rv, self.filepath)
 
     def test_absolute_cmd(self):

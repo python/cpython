@@ -2,8 +2,12 @@
 preserve
 [clinic start generated code]*/
 
+#if defined(Py_BUILD_CORE) && !defined(Py_BUILD_CORE_MODULE)
+#  include "pycore_gc.h"          // PyGC_Head
+#endif
 #include "pycore_critical_section.h"// Py_BEGIN_CRITICAL_SECTION()
 #include "pycore_modsupport.h"    // _PyArg_BadArgument()
+#include "pycore_runtime.h"       // _Py_SINGLETON()
 
 static PyObject *
 BaseException_str_impl(PyBaseExceptionObject *self);
@@ -362,6 +366,612 @@ BaseExceptionGroup_subgroup(PyObject *self, PyObject *matcher_value)
 
     return return_value;
 }
+
+static int
+ImportError_init_impl(PyImportErrorObject *self, PyObject *args,
+                      PyObject *name, PyObject *path, PyObject *name_from);
+
+static int
+ImportError_init_helper(PyObject *self, PyObject *const *args,
+    Py_ssize_t nargs, Py_ssize_t nkw, PyObject *kwargs, PyObject *kwnames)
+{
+    int return_value = -1;
+    #if defined(Py_BUILD_CORE) && !defined(Py_BUILD_CORE_MODULE)
+
+    #define NUM_KEYWORDS 3
+    static struct {
+        PyGC_Head _this_is_not_used;
+        PyObject_VAR_HEAD
+        Py_hash_t ob_hash;
+        PyObject *ob_item[NUM_KEYWORDS];
+    } _kwtuple = {
+        .ob_base = PyVarObject_HEAD_INIT(&PyTuple_Type, NUM_KEYWORDS)
+        .ob_hash = -1,
+        .ob_item = { &_Py_ID(name), &_Py_ID(path), &_Py_ID(name_from), },
+    };
+    #undef NUM_KEYWORDS
+    #define KWTUPLE (&_kwtuple.ob_base.ob_base)
+
+    #else  // !Py_BUILD_CORE
+    #  define KWTUPLE NULL
+    #endif  // !Py_BUILD_CORE
+
+    static const char * const _keywords[] = {"name", "path", "name_from", NULL};
+    static _PyArg_Parser _parser = {
+        .keywords = _keywords,
+        .fname = "ImportError",
+        .kwtuple = KWTUPLE,
+    };
+    #undef KWTUPLE
+    PyObject *argsbuf[3];
+    PyObject * const *fastargs;
+    Py_ssize_t noptargs = 0 + nkw - 0;
+    PyObject *__clinic_args = NULL;
+    PyObject *name = NULL;
+    PyObject *path = NULL;
+    PyObject *name_from = NULL;
+
+    fastargs = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
+            /*minpos*/ 0, /*maxpos*/ 0, /*minkw*/ 0, /*varpos*/ 1, argsbuf);
+    if (!fastargs) {
+        goto exit;
+    }
+    if (!noptargs) {
+        goto skip_optional_kwonly;
+    }
+    if (fastargs[0]) {
+        name = fastargs[0];
+        if (!--noptargs) {
+            goto skip_optional_kwonly;
+        }
+    }
+    if (fastargs[1]) {
+        path = fastargs[1];
+        if (!--noptargs) {
+            goto skip_optional_kwonly;
+        }
+    }
+    name_from = fastargs[2];
+skip_optional_kwonly:
+    __clinic_args = PyTuple_FromArray(args, nargs);
+    if (__clinic_args == NULL) {
+        goto exit;
+    }
+    return_value = ImportError_init_impl((PyImportErrorObject *)self, __clinic_args, name, path, name_from);
+
+exit:
+    /* Cleanup for args */
+    Py_XDECREF(__clinic_args);
+
+    return return_value;
+}
+
+static int
+ImportError_init(PyObject *self, PyObject *args, PyObject *kwargs)
+{
+    return ImportError_init_helper(self, _PyTuple_CAST(args)->ob_item,
+        PyTuple_GET_SIZE(args),
+        kwargs ? PyDict_GET_SIZE(kwargs) : 0,
+        kwargs, NULL);
+}
+
+static PyObject *
+ImportError_vectorcall(PyObject *type, PyObject *const *args,
+    size_t nargsf, PyObject *kwnames)
+{
+    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
+    PyObject *self;
+    int _result;
+
+    assert(_PyType_CAST(type)->tp_init == ImportError_init);
+    /* Make sure the type object is immutable: the generated
+     * vectorcall doesn't deal e.g. with users reassigning __init__. */
+    assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
+    self = _PyType_CAST(type)->tp_new(_PyType_CAST(type),
+        (PyObject *)&_Py_SINGLETON(tuple_empty), NULL);
+    if (self == NULL) {
+        return NULL;
+    }
+    _result = ImportError_init_helper(self, args, nargs,
+        kwnames ? PyTuple_GET_SIZE(kwnames) : 0,
+        NULL, kwnames);
+    if (_result != 0) {
+        Py_DECREF(self);
+        return NULL;
+    }
+    return self;
+}
+
+static int
+NameError_init_impl(PyNameErrorObject *self, PyObject *args, PyObject *name);
+
+static int
+NameError_init_helper(PyObject *self, PyObject *const *args,
+    Py_ssize_t nargs, Py_ssize_t nkw, PyObject *kwargs, PyObject *kwnames)
+{
+    int return_value = -1;
+    #if defined(Py_BUILD_CORE) && !defined(Py_BUILD_CORE_MODULE)
+
+    #define NUM_KEYWORDS 1
+    static struct {
+        PyGC_Head _this_is_not_used;
+        PyObject_VAR_HEAD
+        Py_hash_t ob_hash;
+        PyObject *ob_item[NUM_KEYWORDS];
+    } _kwtuple = {
+        .ob_base = PyVarObject_HEAD_INIT(&PyTuple_Type, NUM_KEYWORDS)
+        .ob_hash = -1,
+        .ob_item = { &_Py_ID(name), },
+    };
+    #undef NUM_KEYWORDS
+    #define KWTUPLE (&_kwtuple.ob_base.ob_base)
+
+    #else  // !Py_BUILD_CORE
+    #  define KWTUPLE NULL
+    #endif  // !Py_BUILD_CORE
+
+    static const char * const _keywords[] = {"name", NULL};
+    static _PyArg_Parser _parser = {
+        .keywords = _keywords,
+        .fname = "NameError",
+        .kwtuple = KWTUPLE,
+    };
+    #undef KWTUPLE
+    PyObject *argsbuf[1];
+    PyObject * const *fastargs;
+    Py_ssize_t noptargs = 0 + nkw - 0;
+    PyObject *__clinic_args = NULL;
+    PyObject *name = NULL;
+
+    fastargs = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
+            /*minpos*/ 0, /*maxpos*/ 0, /*minkw*/ 0, /*varpos*/ 1, argsbuf);
+    if (!fastargs) {
+        goto exit;
+    }
+    if (!noptargs) {
+        goto skip_optional_kwonly;
+    }
+    name = fastargs[0];
+skip_optional_kwonly:
+    __clinic_args = PyTuple_FromArray(args, nargs);
+    if (__clinic_args == NULL) {
+        goto exit;
+    }
+    return_value = NameError_init_impl((PyNameErrorObject *)self, __clinic_args, name);
+
+exit:
+    /* Cleanup for args */
+    Py_XDECREF(__clinic_args);
+
+    return return_value;
+}
+
+static int
+NameError_init(PyObject *self, PyObject *args, PyObject *kwargs)
+{
+    return NameError_init_helper(self, _PyTuple_CAST(args)->ob_item,
+        PyTuple_GET_SIZE(args),
+        kwargs ? PyDict_GET_SIZE(kwargs) : 0,
+        kwargs, NULL);
+}
+
+static PyObject *
+NameError_vectorcall(PyObject *type, PyObject *const *args,
+    size_t nargsf, PyObject *kwnames)
+{
+    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
+    PyObject *self;
+    int _result;
+
+    assert(_PyType_CAST(type)->tp_init == NameError_init);
+    /* Make sure the type object is immutable: the generated
+     * vectorcall doesn't deal e.g. with users reassigning __init__. */
+    assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
+    self = _PyType_CAST(type)->tp_new(_PyType_CAST(type),
+        (PyObject *)&_Py_SINGLETON(tuple_empty), NULL);
+    if (self == NULL) {
+        return NULL;
+    }
+    _result = NameError_init_helper(self, args, nargs,
+        kwnames ? PyTuple_GET_SIZE(kwnames) : 0,
+        NULL, kwnames);
+    if (_result != 0) {
+        Py_DECREF(self);
+        return NULL;
+    }
+    return self;
+}
+
+static int
+AttributeError_init_impl(PyAttributeErrorObject *self, PyObject *args,
+                         PyObject *name, PyObject *obj);
+
+static int
+AttributeError_init_helper(PyObject *self, PyObject *const *args,
+    Py_ssize_t nargs, Py_ssize_t nkw, PyObject *kwargs, PyObject *kwnames)
+{
+    int return_value = -1;
+    #if defined(Py_BUILD_CORE) && !defined(Py_BUILD_CORE_MODULE)
+
+    #define NUM_KEYWORDS 2
+    static struct {
+        PyGC_Head _this_is_not_used;
+        PyObject_VAR_HEAD
+        Py_hash_t ob_hash;
+        PyObject *ob_item[NUM_KEYWORDS];
+    } _kwtuple = {
+        .ob_base = PyVarObject_HEAD_INIT(&PyTuple_Type, NUM_KEYWORDS)
+        .ob_hash = -1,
+        .ob_item = { &_Py_ID(name), &_Py_ID(obj), },
+    };
+    #undef NUM_KEYWORDS
+    #define KWTUPLE (&_kwtuple.ob_base.ob_base)
+
+    #else  // !Py_BUILD_CORE
+    #  define KWTUPLE NULL
+    #endif  // !Py_BUILD_CORE
+
+    static const char * const _keywords[] = {"name", "obj", NULL};
+    static _PyArg_Parser _parser = {
+        .keywords = _keywords,
+        .fname = "AttributeError",
+        .kwtuple = KWTUPLE,
+    };
+    #undef KWTUPLE
+    PyObject *argsbuf[2];
+    PyObject * const *fastargs;
+    Py_ssize_t noptargs = 0 + nkw - 0;
+    PyObject *__clinic_args = NULL;
+    PyObject *name = NULL;
+    PyObject *obj = NULL;
+
+    fastargs = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
+            /*minpos*/ 0, /*maxpos*/ 0, /*minkw*/ 0, /*varpos*/ 1, argsbuf);
+    if (!fastargs) {
+        goto exit;
+    }
+    if (!noptargs) {
+        goto skip_optional_kwonly;
+    }
+    if (fastargs[0]) {
+        name = fastargs[0];
+        if (!--noptargs) {
+            goto skip_optional_kwonly;
+        }
+    }
+    obj = fastargs[1];
+skip_optional_kwonly:
+    __clinic_args = PyTuple_FromArray(args, nargs);
+    if (__clinic_args == NULL) {
+        goto exit;
+    }
+    return_value = AttributeError_init_impl((PyAttributeErrorObject *)self, __clinic_args, name, obj);
+
+exit:
+    /* Cleanup for args */
+    Py_XDECREF(__clinic_args);
+
+    return return_value;
+}
+
+static int
+AttributeError_init(PyObject *self, PyObject *args, PyObject *kwargs)
+{
+    return AttributeError_init_helper(self, _PyTuple_CAST(args)->ob_item,
+        PyTuple_GET_SIZE(args),
+        kwargs ? PyDict_GET_SIZE(kwargs) : 0,
+        kwargs, NULL);
+}
+
+static PyObject *
+AttributeError_vectorcall(PyObject *type, PyObject *const *args,
+    size_t nargsf, PyObject *kwnames)
+{
+    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
+    PyObject *self;
+    int _result;
+
+    assert(_PyType_CAST(type)->tp_init == AttributeError_init);
+    /* Make sure the type object is immutable: the generated
+     * vectorcall doesn't deal e.g. with users reassigning __init__. */
+    assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
+    self = _PyType_CAST(type)->tp_new(_PyType_CAST(type),
+        (PyObject *)&_Py_SINGLETON(tuple_empty), NULL);
+    if (self == NULL) {
+        return NULL;
+    }
+    _result = AttributeError_init_helper(self, args, nargs,
+        kwnames ? PyTuple_GET_SIZE(kwnames) : 0,
+        NULL, kwnames);
+    if (_result != 0) {
+        Py_DECREF(self);
+        return NULL;
+    }
+    return self;
+}
+
+static int
+UnicodeEncodeError_init_impl(PyUnicodeErrorObject *self, PyObject *encoding,
+                             PyObject *object, PyObject *start,
+                             PyObject *end, PyObject *reason);
+
+static int
+UnicodeEncodeError_init(PyObject *self, PyObject *args, PyObject *kwargs)
+{
+    int return_value = -1;
+    PyObject *encoding;
+    PyObject *object;
+    PyObject *start;
+    PyObject *end;
+    PyObject *reason;
+
+    if (!_PyArg_NoKeywords("UnicodeEncodeError", kwargs)) {
+        goto exit;
+    }
+    if (!_PyArg_CheckPositional("UnicodeEncodeError", PyTuple_GET_SIZE(args), 5, 5)) {
+        goto exit;
+    }
+    if (!PyUnicode_Check(PyTuple_GET_ITEM(args, 0))) {
+        _PyArg_BadArgument("UnicodeEncodeError", "argument 1", "str", PyTuple_GET_ITEM(args, 0));
+        goto exit;
+    }
+    encoding = PyTuple_GET_ITEM(args, 0);
+    if (!PyUnicode_Check(PyTuple_GET_ITEM(args, 1))) {
+        _PyArg_BadArgument("UnicodeEncodeError", "argument 2", "str", PyTuple_GET_ITEM(args, 1));
+        goto exit;
+    }
+    object = PyTuple_GET_ITEM(args, 1);
+    start = PyTuple_GET_ITEM(args, 2);
+    end = PyTuple_GET_ITEM(args, 3);
+    if (!PyUnicode_Check(PyTuple_GET_ITEM(args, 4))) {
+        _PyArg_BadArgument("UnicodeEncodeError", "argument 5", "str", PyTuple_GET_ITEM(args, 4));
+        goto exit;
+    }
+    reason = PyTuple_GET_ITEM(args, 4);
+    return_value = UnicodeEncodeError_init_impl((PyUnicodeErrorObject *)self, encoding, object, start, end, reason);
+
+exit:
+    return return_value;
+}
+
+static PyObject *
+UnicodeEncodeError_vectorcall(PyObject *type, PyObject *const *args,
+    size_t nargsf, PyObject *kwnames)
+{
+    PyObject *return_value = NULL;
+    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
+    PyObject *self;
+    int _result;
+    PyObject *encoding;
+    PyObject *object;
+    PyObject *start;
+    PyObject *end;
+    PyObject *reason;
+
+    assert(_PyType_CAST(type)->tp_init == UnicodeEncodeError_init);
+    /* Make sure the type object is immutable: the generated
+     * vectorcall doesn't deal e.g. with users reassigning __init__. */
+    assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
+    if (!_PyArg_NoKwnames("UnicodeEncodeError", kwnames)) {
+        goto exit;
+    }
+    if (!_PyArg_CheckPositional("UnicodeEncodeError", nargs, 5, 5)) {
+        goto exit;
+    }
+    if (!PyUnicode_Check(args[0])) {
+        _PyArg_BadArgument("UnicodeEncodeError", "argument 1", "str", args[0]);
+        goto exit;
+    }
+    encoding = args[0];
+    if (!PyUnicode_Check(args[1])) {
+        _PyArg_BadArgument("UnicodeEncodeError", "argument 2", "str", args[1]);
+        goto exit;
+    }
+    object = args[1];
+    start = args[2];
+    end = args[3];
+    if (!PyUnicode_Check(args[4])) {
+        _PyArg_BadArgument("UnicodeEncodeError", "argument 5", "str", args[4]);
+        goto exit;
+    }
+    reason = args[4];
+    self = _PyType_CAST(type)->tp_new(_PyType_CAST(type),
+        (PyObject *)&_Py_SINGLETON(tuple_empty), NULL);
+    if (self == NULL) {
+        goto exit;
+    }
+    _result = UnicodeEncodeError_init_impl((PyUnicodeErrorObject *)self, encoding, object, start, end, reason);
+    if (_result != 0) {
+        Py_DECREF(self);
+        goto exit;
+    }
+    return_value = self;
+
+exit:
+    return return_value;
+}
+
+static int
+UnicodeDecodeError_init_impl(PyUnicodeErrorObject *self, PyObject *encoding,
+                             PyObject *object, PyObject *start,
+                             PyObject *end, PyObject *reason);
+
+static int
+UnicodeDecodeError_init(PyObject *self, PyObject *args, PyObject *kwargs)
+{
+    int return_value = -1;
+    PyObject *encoding;
+    PyObject *object;
+    PyObject *start;
+    PyObject *end;
+    PyObject *reason;
+
+    if (!_PyArg_NoKeywords("UnicodeDecodeError", kwargs)) {
+        goto exit;
+    }
+    if (!_PyArg_CheckPositional("UnicodeDecodeError", PyTuple_GET_SIZE(args), 5, 5)) {
+        goto exit;
+    }
+    if (!PyUnicode_Check(PyTuple_GET_ITEM(args, 0))) {
+        _PyArg_BadArgument("UnicodeDecodeError", "argument 1", "str", PyTuple_GET_ITEM(args, 0));
+        goto exit;
+    }
+    encoding = PyTuple_GET_ITEM(args, 0);
+    object = PyTuple_GET_ITEM(args, 1);
+    start = PyTuple_GET_ITEM(args, 2);
+    end = PyTuple_GET_ITEM(args, 3);
+    if (!PyUnicode_Check(PyTuple_GET_ITEM(args, 4))) {
+        _PyArg_BadArgument("UnicodeDecodeError", "argument 5", "str", PyTuple_GET_ITEM(args, 4));
+        goto exit;
+    }
+    reason = PyTuple_GET_ITEM(args, 4);
+    return_value = UnicodeDecodeError_init_impl((PyUnicodeErrorObject *)self, encoding, object, start, end, reason);
+
+exit:
+    return return_value;
+}
+
+static PyObject *
+UnicodeDecodeError_vectorcall(PyObject *type, PyObject *const *args,
+    size_t nargsf, PyObject *kwnames)
+{
+    PyObject *return_value = NULL;
+    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
+    PyObject *self;
+    int _result;
+    PyObject *encoding;
+    PyObject *object;
+    PyObject *start;
+    PyObject *end;
+    PyObject *reason;
+
+    assert(_PyType_CAST(type)->tp_init == UnicodeDecodeError_init);
+    /* Make sure the type object is immutable: the generated
+     * vectorcall doesn't deal e.g. with users reassigning __init__. */
+    assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
+    if (!_PyArg_NoKwnames("UnicodeDecodeError", kwnames)) {
+        goto exit;
+    }
+    if (!_PyArg_CheckPositional("UnicodeDecodeError", nargs, 5, 5)) {
+        goto exit;
+    }
+    if (!PyUnicode_Check(args[0])) {
+        _PyArg_BadArgument("UnicodeDecodeError", "argument 1", "str", args[0]);
+        goto exit;
+    }
+    encoding = args[0];
+    object = args[1];
+    start = args[2];
+    end = args[3];
+    if (!PyUnicode_Check(args[4])) {
+        _PyArg_BadArgument("UnicodeDecodeError", "argument 5", "str", args[4]);
+        goto exit;
+    }
+    reason = args[4];
+    self = _PyType_CAST(type)->tp_new(_PyType_CAST(type),
+        (PyObject *)&_Py_SINGLETON(tuple_empty), NULL);
+    if (self == NULL) {
+        goto exit;
+    }
+    _result = UnicodeDecodeError_init_impl((PyUnicodeErrorObject *)self, encoding, object, start, end, reason);
+    if (_result != 0) {
+        Py_DECREF(self);
+        goto exit;
+    }
+    return_value = self;
+
+exit:
+    return return_value;
+}
+
+static int
+UnicodeTranslateError_init_impl(PyUnicodeErrorObject *self, PyObject *object,
+                                PyObject *start, PyObject *end,
+                                PyObject *reason);
+
+static int
+UnicodeTranslateError_init(PyObject *self, PyObject *args, PyObject *kwargs)
+{
+    int return_value = -1;
+    PyObject *object;
+    PyObject *start;
+    PyObject *end;
+    PyObject *reason;
+
+    if (!_PyArg_NoKeywords("UnicodeTranslateError", kwargs)) {
+        goto exit;
+    }
+    if (!_PyArg_CheckPositional("UnicodeTranslateError", PyTuple_GET_SIZE(args), 4, 4)) {
+        goto exit;
+    }
+    if (!PyUnicode_Check(PyTuple_GET_ITEM(args, 0))) {
+        _PyArg_BadArgument("UnicodeTranslateError", "argument 1", "str", PyTuple_GET_ITEM(args, 0));
+        goto exit;
+    }
+    object = PyTuple_GET_ITEM(args, 0);
+    start = PyTuple_GET_ITEM(args, 1);
+    end = PyTuple_GET_ITEM(args, 2);
+    if (!PyUnicode_Check(PyTuple_GET_ITEM(args, 3))) {
+        _PyArg_BadArgument("UnicodeTranslateError", "argument 4", "str", PyTuple_GET_ITEM(args, 3));
+        goto exit;
+    }
+    reason = PyTuple_GET_ITEM(args, 3);
+    return_value = UnicodeTranslateError_init_impl((PyUnicodeErrorObject *)self, object, start, end, reason);
+
+exit:
+    return return_value;
+}
+
+static PyObject *
+UnicodeTranslateError_vectorcall(PyObject *type, PyObject *const *args,
+    size_t nargsf, PyObject *kwnames)
+{
+    PyObject *return_value = NULL;
+    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);
+    PyObject *self;
+    int _result;
+    PyObject *object;
+    PyObject *start;
+    PyObject *end;
+    PyObject *reason;
+
+    assert(_PyType_CAST(type)->tp_init == UnicodeTranslateError_init);
+    /* Make sure the type object is immutable: the generated
+     * vectorcall doesn't deal e.g. with users reassigning __init__. */
+    assert(PyType_HasFeature(_PyType_CAST(type), Py_TPFLAGS_IMMUTABLETYPE));
+    if (!_PyArg_NoKwnames("UnicodeTranslateError", kwnames)) {
+        goto exit;
+    }
+    if (!_PyArg_CheckPositional("UnicodeTranslateError", nargs, 4, 4)) {
+        goto exit;
+    }
+    if (!PyUnicode_Check(args[0])) {
+        _PyArg_BadArgument("UnicodeTranslateError", "argument 1", "str", args[0]);
+        goto exit;
+    }
+    object = args[0];
+    start = args[1];
+    end = args[2];
+    if (!PyUnicode_Check(args[3])) {
+        _PyArg_BadArgument("UnicodeTranslateError", "argument 4", "str", args[3]);
+        goto exit;
+    }
+    reason = args[3];
+    self = _PyType_CAST(type)->tp_new(_PyType_CAST(type),
+        (PyObject *)&_Py_SINGLETON(tuple_empty), NULL);
+    if (self == NULL) {
+        goto exit;
+    }
+    _result = UnicodeTranslateError_init_impl((PyUnicodeErrorObject *)self, object, start, end, reason);
+    if (_result != 0) {
+        Py_DECREF(self);
+        goto exit;
+    }
+    return_value = self;
+
+exit:
+    return return_value;
+}
 #define BASEEXCEPTION_ARGS_GETSETDEF {"args", (getter)BaseException_args_get, (setter)BaseException_args_set, NULL},
 
 #define BASEEXCEPTION___TRACEBACK___GETSETDEF {"__traceback__", (getter)BaseException___traceback___get, (setter)BaseException___traceback___set, NULL},
@@ -370,4 +980,4 @@ BaseExceptionGroup_subgroup(PyObject *self, PyObject *matcher_value)
 
 #define BASEEXCEPTION___CAUSE___GETSETDEF {"__cause__", (getter)BaseException___cause___get, (setter)BaseException___cause___set, NULL},
 
-/*[clinic end generated code: output=20829af0c376b1e9 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=b05306d9c407f5cb input=a9049054013a1b77]*/

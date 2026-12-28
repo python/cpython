@@ -1065,7 +1065,7 @@ The :mod:`!socket` module also offers various network-related services:
       for IPv6 multicast addresses, string representing an address will not
       contain ``%scope_id`` part.
 
-   .. versionchanged:: next
+   .. versionchanged:: 3.16
       Null characters are now rejected in the *host* and *port* parameters.
 
 .. _Happy Eyeballs: https://en.wikipedia.org/wiki/Happy_Eyeballs
@@ -1789,6 +1789,10 @@ Socket Objects
       See the Unix manual page :manpage:`recv(2)` for the meaning of the optional argument
       *flags*; it defaults to zero.
 
+      If the :data:`!socket.MSG_TRUNC` flag is used and the datagram is
+      larger than *bufsize*, the returned data is truncated to *bufsize* bytes.
+      Use :meth:`recv_into` to get the real datagram length.
+
       .. versionchanged:: 3.5
          If the system call is interrupted and the signal handler does not raise
          an exception, the method now retries the system call instead of raising
@@ -1803,6 +1807,10 @@ Socket Objects
       :manpage:`recv(2)` for the meaning of the optional argument *flags*; it defaults
       to zero. The format of *address* depends on the address family --- see
       :ref:`socket-addresses`.
+
+      If the :data:`!socket.MSG_TRUNC` flag is used and the datagram is
+      larger than *bufsize*, the returned data is truncated to *bufsize* bytes.
+      Use :meth:`recvfrom_into` to get the real datagram length.
 
       .. versionchanged:: 3.5
          If the system call is interrupted and the signal handler does not raise
@@ -1839,6 +1847,10 @@ Socket Objects
       If the receiving socket is unconnected, *address* is the address of
       the sending socket, if available; otherwise, its value is
       unspecified.
+
+      If the :data:`!socket.MSG_TRUNC` flag is used and the datagram is
+      larger than *bufsize*, the returned data is truncated to *bufsize* bytes.
+      Use :meth:`recvmsg_into` to get the real datagram length.
 
       On some systems, :meth:`sendmsg` and :meth:`recvmsg` can be used to
       pass file descriptors between processes over an :const:`AF_UNIX`

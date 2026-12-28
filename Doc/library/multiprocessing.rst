@@ -26,9 +26,10 @@ The :mod:`!multiprocessing` module also introduces the
 :class:`~multiprocessing.pool.Pool` object which offers a convenient means of
 parallelizing the execution of a function across multiple input values,
 distributing the input data across processes (data parallelism).  The following
-example demonstrates the common practice of defining such functions in a module
-so that child processes can successfully import that module.  This basic example
-of data parallelism using :class:`~multiprocessing.pool.Pool`, ::
+example (which must be executed as a standalone script) illustrates data
+parallelism using :class:`~multiprocessing.pool.Pool`, and demonstrates the
+common practice of defining such functions in a module so that child processes
+can successfully import that module::
 
    from multiprocessing import Pool
 
@@ -2750,7 +2751,7 @@ multiple connections at the same time.
    assumed to be the fastest available.  See
    :ref:`multiprocessing-address-formats`.  Note that if *family* is
    ``'AF_UNIX'`` and address is ``None`` then the socket will be created in a
-   private temporary directory created using :func:`tempfile.mkstemp`.
+   private temporary directory created using :func:`tempfile.mkdtemp`.
 
    If the listener object uses a socket then *backlog* (1 by default) is passed
    to the :meth:`~socket.socket.listen` method of the socket once it has been
@@ -2906,6 +2907,12 @@ Address Formats
 
 * An ``'AF_INET'`` address is a tuple of the form ``(hostname, port)`` where
   *hostname* is a string and *port* is an integer.
+
+* An ``'AF_INET6'`` address is a tuple of the form ``(host, port)`` or
+  ``(host, port, flowinfo, scope_id)``, as for :const:`socket.AF_INET6`.
+
+  .. versionchanged:: next
+     :func:`Client` supports ``'AF_INET6'`` addresses.
 
 * An ``'AF_UNIX'`` address is a string representing a filename on the
   filesystem.

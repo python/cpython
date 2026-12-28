@@ -2,20 +2,25 @@
 
 .. _asyncio-threading:
 
-asyncio and free-threaded Python
-================================
+asyncio and threads
+===================
 
 asyncio uses an event loop as a scheduler to enable highly efficient
 concurrency by switching between tasks to allow non-blocking I/O
-operations. This results in better performance for I/O-bound use
-cases. It also allows off-loading CPU-bound work to a thread or
-process pool, but that is still limited by the :term:`global
-interpreter lock` in CPython.
+operations. This results in better performance for :term:`I/O-bound` use
+cases.
 
-However, in :ref:`free-threaded Python <freethreading-python-howto>`,
-the GIL is disabled and Python can run true multi-threaded code. This
-means that asyncio can now take advantage of multiple CPU cores without
-the limitations imposed by the GIL.
+An event loop runs in a single thread, but asyncio can be combined with
+threads: blocking or :term:`CPU-bound` work can be off-loaded to a
+thread (see :ref:`asyncio-handle-blocking`), and each thread can run its
+own event loop. This guide describes how to use asyncio together with
+threads safely.
+
+With the :term:`global interpreter lock`, only one thread executes
+Python code at a time, so threads help with blocking calls but not with
+CPU-bound Python code. In :ref:`free-threaded Python
+<freethreading-python-howto>`, the GIL is disabled and asyncio can take
+advantage of multiple CPU cores.
 
 Since Python 3.14, asyncio has first-class support for free-threaded
 Python, and the implementation of asyncio is safe to use in a
@@ -27,9 +32,9 @@ executes serially. Once requests involve a non-trivial amount of
 per-request computation, that handling becomes the bottleneck, and a
 single core can no longer keep up. Combining asyncio with threads is
 most useful here: by running an event loop per thread, the handling of
-different requests can run in parallel across multiple CPU cores. It is
-also useful when you need to run blocking or CPU-bound code from an
-asyncio application.
+different requests can run in parallel across multiple CPU cores in the
+free-threaded build. It is also useful when you need to run blocking or
+CPU-bound code from an asyncio application.
 
 
 .. seealso::
@@ -44,14 +49,15 @@ asyncio application.
 Thread safety considerations
 ----------------------------
 
-While asyncio is designed to be thread-safe in a free-threaded Python
-environment, there are still some considerations to keep in mind when
-using asyncio with threads:
+The following considerations apply when using asyncio with threads, on
+both the default and the free-threaded build:
 
 1. **Event loop**: Each thread should have its own event loop which
    should not be shared across threads. This ensures that the event loop
    can manage its own tasks and callbacks without interference from
-   other threads.
+   other threads. For example, creating a task with
+   :meth:`loop.create_task` in one thread and then running the loop in
+   another thread is not supported.
 
 2. **Task management**: Tasks and futures created in one thread should
    not be awaited or manipulated from another thread.
@@ -70,12 +76,12 @@ using asyncio with threads:
    primitives from the :mod:`threading` module instead.
 
 
-Using asyncio with threads
---------------------------
+Running an event loop per thread
+--------------------------------
 
-asyncio supports running one event loop per thread, which allows you to
-take advantage of multiple CPU cores in a free-threaded Python
-environment. Each thread can run its own event loop, and tasks can be
+asyncio supports running one event loop per thread. In a free-threaded
+Python environment this allows you to take advantage of multiple CPU
+cores. Each thread can run its own event loop, and tasks can be
 scheduled on those loops independently.
 
 Here's an example of how to use asyncio with threads::
@@ -112,7 +118,7 @@ Producer/consumer across threads
 When a regular (non-asyncio) thread needs to hand work to an asyncio
 event loop running in another thread, use a thread-safe primitive such
 as :class:`queue.Queue` rather than :class:`asyncio.Queue`, which is
-only safe within a single event loop.::
+only safe within a single event loop::
 
     import asyncio
     import queue
@@ -127,10 +133,7 @@ only safe within a single event loop.::
     async def consumer(q: queue.Queue[int]) -> None:
         while True:
             try:
-                item = q.get_nowait()
-            except queue.Empty:
-                await asyncio.sleep(0.1)
-                continue
+                item = await asyncio.to_thread(q.get)
             except queue.ShutDown:
                 break
             print(f"Consumed {item}")
@@ -146,9 +149,10 @@ only safe within a single event loop.::
 
 The producer runs on the main thread while the consumer runs inside an
 event loop on its own thread, yet they communicate safely through
-``queue.Queue``. When the queue is empty the consumer sleeps briefly
-and tries again. When the producer is done it calls
-:meth:`~queue.Queue.shutdown`, which causes subsequent
-:meth:`~queue.Queue.get_nowait` calls to raise :exc:`queue.ShutDown`
-so the consumer can exit cleanly.
+``queue.Queue``. Since :meth:`~queue.Queue.get` blocks while the queue
+is empty, the consumer calls it with :func:`asyncio.to_thread` so that
+the event loop is not blocked while waiting for an item. When the
+producer is done it calls :meth:`~queue.Queue.shutdown`, which causes
+:meth:`~queue.Queue.get` to raise :exc:`queue.ShutDown` once the queue
+is empty so the consumer can exit cleanly.
 
