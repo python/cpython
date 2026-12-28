@@ -343,6 +343,10 @@ Write-only Transports
    element yielded by the iterable, but may be implemented more
    efficiently.
 
+   As with :meth:`write`, the transport may keep references to the yielded
+   elements rather than copying them; mutable buffers must not be mutated
+   while being sent.
+
 .. method:: WriteTransport.write_eof()
 
    Close the write end of the transport after flushing all buffered data.
