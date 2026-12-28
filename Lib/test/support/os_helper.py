@@ -202,15 +202,62 @@ def skip_unless_symlink(test):
     return test if ok else unittest.skip(msg)(test)
 
 
+_can_junction = None
+
+def can_junction():
+    global _can_junction
+    if _can_junction is not None:
+        return _can_junction
+    junction_path = os.path.abspath(TESTFN) + "can_junction"
+    try:
+        import _winapi
+        _winapi.CreateJunction(os.getcwd(), junction_path)
+        can = True
+    except (ImportError, AttributeError, OSError):
+        can = False
+        # CreateJunction() can leave an empty directory if the filesystem
+        # does not support reparse points (for example FAT).
+        rmdir(junction_path)
+    else:
+        os.unlink(junction_path)
+    _can_junction = can
+    return can
+
+
+def skip_unless_junction(test):
+    """Skip decorator for tests that require functional junctions"""
+    ok = can_junction()
+    msg = "requires junction support"
+    return test if ok else unittest.skip(msg)(test)
+
+
 _can_hardlink = None
 
 def can_hardlink():
     global _can_hardlink
-    if _can_hardlink is None:
-        # Android blocks hard links using SELinux
-        # (https://stackoverflow.com/q/32365690).
-        _can_hardlink = hasattr(os, "link") and not support.is_android
-    return _can_hardlink
+    if _can_hardlink is not None:
+        return _can_hardlink
+    # Android blocks hard links using SELinux
+    # (https://stackoverflow.com/q/32365690).
+    if not hasattr(os, "link") or support.is_android:
+        can = False
+    else:
+        src = os.path.abspath(TESTFN)
+        link_path = src + "can_hardlink"
+        try:
+            with open(src, "wb"):
+                pass
+            try:
+                os.link(src, link_path)
+            finally:
+                os.remove(src)
+            can = True
+        except OSError:
+            can = False
+        else:
+            os.remove(link_path)
+    _can_hardlink = can
+    return can
 
 
 def skip_unless_hardlink(test):

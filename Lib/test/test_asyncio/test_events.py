@@ -16,6 +16,7 @@ except ImportError:
     ssl = None
 import subprocess
 import sys
+import textwrap
 import threading
 import time
 import types
@@ -35,6 +36,7 @@ from multiprocessing.util import _cleanup_tests as multiprocessing_cleanup_tests
 from test.test_asyncio import utils as test_utils
 from test import support
 from test.support import os_helper
+from test.support import script_helper
 from test.support import socket_helper
 from test.support import threading_helper
 from test.support import ALWAYS_EQ, LARGEST, SMALLEST
@@ -4021,6 +4023,33 @@ else:
 
         Task = asyncio.tasks._CTask
         Future = asyncio.futures._CFuture
+
+class UnclosedEventLoopTests(unittest.TestCase):
+
+    def check_unclosed_warning(self, code):
+        rc, out, err = script_helper.assert_python_ok(
+            '-W', 'always::ResourceWarning', '-c', code)
+        self.assertEqual(err.count(b'ResourceWarning: unclosed event loop'),
+                         1, err)
+        self.assertNotIn(b'Exception ignored', err)
+
+    def test_unclosed_loop_at_exit(self):
+        self.check_unclosed_warning(textwrap.dedent("""
+            import asyncio
+            loop = asyncio.new_event_loop()
+            loop.run_until_complete(asyncio.sleep(0))
+        """))
+
+    def test_unclosed_current_loop_at_exit(self):
+        # gh-141262: an unclosed loop set as the current event loop
+        # must emit a ResourceWarning at interpreter exit
+        self.check_unclosed_warning(textwrap.dedent("""
+            import asyncio
+            loop = asyncio.new_event_loop()
+            asyncio.set_event_loop(loop)
+            loop.run_until_complete(asyncio.sleep(0))
+        """))
+
 
 class TestServer(unittest.TestCase):
 

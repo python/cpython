@@ -1701,7 +1701,7 @@ ast_type_init(PyObject *self, PyObject *args, PyObject *kw)
                 goto set_remaining_cleanup;
             }
             PyErr_Format(PyExc_TypeError,
-                "%T.__init__ missing %d required positional argument%s: %U",
+                "%T.__init__ missing %zd required positional argument%s: %U",
                 self, num_missing, num_missing == 1 ? "" : "s", name_str);
             Py_DECREF(name_str);
             goto set_remaining_cleanup;

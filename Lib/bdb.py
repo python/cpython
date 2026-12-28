@@ -202,6 +202,8 @@ class Bdb:
         self.cmdframe = None
         self.cmdlineno = None
         self.code_linenos = weakref.WeakKeyDictionary()
+        # Remove entries without running Python code, which can be traced.
+        self.code_linenos._remove = self.code_linenos.data.pop
         self.backend = backend
         if backend == 'monitoring':
             self.monitoring_tracer = _MonitoringTracer()
@@ -326,6 +328,10 @@ class Bdb:
             # First call of dispatch since reset()
             self.botframe = frame.f_back # (CT) Note that this may also be None!
             return self.trace_dispatch
+        if frame is self.stopframe:
+            # A resumed generator or coroutine.  It should be traced for
+            # the "until" and "return" commands.
+            return self.trace_dispatch
         if not (self.stop_here(frame) or self.break_anywhere(frame)):
             # We already know there's no breakpoint in this function
             # If it's a next/until/return command, we don't need any CALL event
@@ -363,6 +369,12 @@ class Bdb:
             finally:
                 self.frame_returning = None
             if self.quitting: raise BdbQuit
+            if frame is self.botframe:
+                # There is nothing to step in after returning from
+                # the outermost frame, for example in the interactive
+                # interpreter.  Stop only at breakpoints.
+                self.set_continue()
+                return self.trace_dispatch
             # The user issued a 'next' or 'until' command.
             if self.stopframe is frame and self.stoplineno != -1:
                 self._set_stopinfo(None, None)
@@ -371,6 +383,14 @@ class Bdb:
             # f_trace
             if self.stoplineno != -1:
                 self._set_caller_tracefunc(frame)
+        # Do not keep the finished frame alive.
+        self.frame_trace_lines_opcodes.pop(frame, None)
+        if self.cmdframe is frame:
+            self.cmdframe = None
+        # The "return" command needs returnframe after yield.
+        if (self.returnframe is frame and
+                not frame.f_code.co_flags & GENERATOR_AND_COROUTINE_FLAGS):
+            self.returnframe = None
         return self.trace_dispatch
 
     def dispatch_exception(self, frame, arg):
