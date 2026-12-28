@@ -259,6 +259,11 @@ StreamReader
       If EOF is received and the internal buffer is empty,
       return an empty ``bytes`` object.
 
+      If the line is longer than the configured stream limit, a
+      :exc:`ValueError` is raised.  In that case the line is removed
+      from the internal buffer, or the whole buffer is cleared if
+      ``\n`` was not found yet.
+
    .. method:: readexactly(n)
       :async:
 

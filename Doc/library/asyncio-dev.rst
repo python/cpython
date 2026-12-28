@@ -46,9 +46,9 @@ In addition to enabling the debug mode, consider also:
 
 When the debug mode is enabled:
 
-* Many non-threadsafe asyncio APIs (such as :meth:`loop.call_soon` and
-  :meth:`loop.call_at` methods) raise an exception if they are called
-  from a wrong thread.
+* The :meth:`loop.call_soon`, :meth:`loop.call_later` and
+  :meth:`loop.call_at` methods, which are not thread-safe, raise an
+  exception if they are called from a wrong thread.
 
 * The execution time of the I/O selector is logged if it takes too long to
   perform an I/O operation.
@@ -141,8 +141,9 @@ Logging
 asyncio uses the :mod:`logging` module and all logging is performed
 via the ``"asyncio"`` logger.
 
-The default log level is :py:const:`logging.INFO`, which can be easily
-adjusted::
+The ``"asyncio"`` logger does not set a log level of its own, so the
+level of the root logger is used, which is :py:const:`logging.WARNING`
+by default.  It can be easily adjusted::
 
    logging.getLogger("asyncio").setLevel(logging.WARNING)
 
