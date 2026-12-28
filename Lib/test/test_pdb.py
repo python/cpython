@@ -4984,7 +4984,7 @@ def bœr():
             quit
         """
         stdout, stderr = self.run_pdb_script(script, commands)
-        self.assertRegex(stdout, r'\(4\)__del__\(\)\n-> print')
+        self.assertRegex(stdout, r'\(4\)__del__\(\)\r?\n-> print')
         self.assertLess(stdout.index('__del__()'),
                         stdout.index('The program finished'))
 
