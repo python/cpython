@@ -1163,8 +1163,7 @@ class ChainMap(_collections_abc.MutableMapping):
         if not isinstance(other, _collections_abc.Mapping):
             return NotImplemented
         m = dict(other)
-        for child in reversed(self.maps):
-            m.update(child)
+        m.update(self)
         return self.__class__(m)
 
 
@@ -1416,6 +1415,9 @@ class UserList(_collections_abc.MutableSequence):
 ################################################################################
 
 class UserString(_collections_abc.Sequence):
+
+    # The special-case paths for UserString arguments will not be
+    # extended to other methods.
 
     def __init__(self, seq):
         if isinstance(seq, str):

@@ -1,7 +1,7 @@
 /* zlibmodule.c -- gzip-compatible data compression */
 /* See http://zlib.net/ */
 
-/* Windows users:  read Python's PCbuild\readme.txt */
+/* Windows users:  read Python's Platforms\Windows\readme.txt */
 
 #ifndef Py_BUILD_CORE_BUILTIN
 #  define Py_BUILD_CORE_MODULE 1
@@ -838,6 +838,7 @@ save_unconsumed_input(compobject *self, Py_buffer *data, int err)
                 return -1;
             }
             Py_SETREF(self->unused_data, new_unused_data);
+            self->zst.next_in += left_size;
             self->zst.avail_in = 0;
         }
     }

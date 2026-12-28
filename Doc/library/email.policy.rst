@@ -254,6 +254,11 @@ added matters.  To illustrate::
       values as the current instance, except where those attributes are
       given new values by the keyword arguments.
 
+      This method is also used by :func:`copy.replace`.
+
+      .. versionchanged:: 3.16
+         Added support for :func:`copy.replace`.
+
 
    The remaining :class:`Policy` methods are called by the email package code,
    and are not intended to be called by an application using the email package.
@@ -535,7 +540,7 @@ added matters.  To illustrate::
       If :attr:`~Policy.cte_type` is ``8bit``, non-ASCII binary data is
       converted back
       into bytes.  Headers with binary data are not refolded, regardless of the
-      ``refold_header`` setting, since there is no way to know whether the
+      ``refold_source`` setting, since there is no way to know whether the
       binary data consists of single byte characters or multibyte characters.
 
 

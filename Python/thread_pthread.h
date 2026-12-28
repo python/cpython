@@ -1,3 +1,4 @@
+#include "pycore_pyatomic_ft_wrappers.h" // FT_ATOMIC_STORE_SIZE_RELEASE()
 #include "pycore_interp.h"        // _PyInterpreterState.threads.stacksize
 #include "pycore_pythread.h"      // _POSIX_SEMAPHORES
 #include "pycore_time.h"          // _PyTime_FromMicrosecondsClamup()
@@ -18,7 +19,7 @@
 #include <signal.h>
 #include <unistd.h>             /* pause(), also getthrid() on OpenBSD */
 
-#ifdef HAVE_GETTID
+#ifdef _Py_HAVE_GETTID
 #   include <unistd.h>          // gettid()
 #elif defined(__linux__)
 #   include <sys/syscall.h>     /* syscall(SYS_gettid) */
@@ -258,7 +259,9 @@ do_start_joinable_thread(void (*func)(void *), void *arg, pthread_t* out_id)
 #endif
 #if defined(THREAD_STACK_SIZE)
     PyThreadState *tstate = _PyThreadState_GET();
-    size_t stacksize = tstate ? tstate->interp->threads.stacksize : 0;
+    size_t stacksize = tstate
+        ? FT_ATOMIC_LOAD_SIZE_ACQUIRE(tstate->interp->threads.stacksize)
+        : 0;
     tss = (stacksize != 0) ? stacksize : THREAD_STACK_SIZE;
     if (tss != 0) {
         if (pthread_attr_setstacksize(&attrs, tss) != 0) {
@@ -384,7 +387,7 @@ PyThread_get_thread_native_id(void)
 #ifdef __APPLE__
     uint64_t native_id;
     (void) pthread_threadid_np(NULL, &native_id);
-#elif defined(HAVE_GETTID)
+#elif defined(_Py_HAVE_GETTID)
     pid_t native_id;
     native_id = gettid();
 #elif defined(__linux__)
@@ -459,7 +462,8 @@ _pythread_pthread_set_stacksize(size_t size)
 
     /* set to default */
     if (size == 0) {
-        _PyInterpreterState_GET()->threads.stacksize = 0;
+        PyInterpreterState *interp = _PyInterpreterState_GET();
+        FT_ATOMIC_STORE_SIZE_RELEASE(interp->threads.stacksize, 0);
         return 0;
     }
 
@@ -476,7 +480,8 @@ _pythread_pthread_set_stacksize(size_t size)
             rc = pthread_attr_setstacksize(&attrs, size);
             pthread_attr_destroy(&attrs);
             if (rc == 0) {
-                _PyInterpreterState_GET()->threads.stacksize = size;
+                PyInterpreterState *interp = _PyInterpreterState_GET();
+                FT_ATOMIC_STORE_SIZE_RELEASE(interp->threads.stacksize, size);
                 return 0;
             }
         }

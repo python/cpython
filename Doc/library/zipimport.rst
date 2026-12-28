@@ -124,9 +124,14 @@ zipimporter Objects
 
       Return the value ``__file__`` would be set to if the specified module
       was imported. Raise :exc:`ZipImportError` if the module couldn't be
-      imported.
+      found.
 
       .. versionadded:: 3.1
+
+      .. versionchanged:: next
+         Only the header of a bytecode file is validated to determine the
+         file name; errors in the compressed or marshalled code are now
+         raised when the code is loaded rather than by this method.
 
 
    .. method:: get_source(fullname)

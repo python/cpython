@@ -1,0 +1,3 @@
+:func:`!asyncio.staggered.staggered_race` now uses :class:`asyncio.TaskGroup`
+internally. As with :class:`~asyncio.TaskGroup`, only the first cancellation of
+the calling task is forwarded to the running coroutines.
