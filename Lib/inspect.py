@@ -32,6 +32,9 @@ Here are some of the useful functions provided by this module:
 #                   Yury Selivanov <yselivanov@sprymix.com>
 
 __all__ = [
+    "AGA_CLOSED",
+    "AGA_CREATED",
+    "AGA_RUNNING",
     "AGEN_CLOSED",
     "AGEN_CREATED",
     "AGEN_RUNNING",
@@ -1904,6 +1907,10 @@ AGEN_CREATED = 'AGEN_CREATED'
 AGEN_RUNNING = 'AGEN_RUNNING'
 AGEN_SUSPENDED = 'AGEN_SUSPENDED'
 AGEN_CLOSED = 'AGEN_CLOSED'
+
+AGA_CREATED = 'AGA_CREATED'
+AGA_RUNNING = 'AGA_RUNNING'
+AGA_CLOSED = 'AGA_CLOSED'
 
 
 def getasyncgenstate(agen):

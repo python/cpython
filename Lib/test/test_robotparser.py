@@ -4,7 +4,7 @@ import threading
 import unittest
 import urllib.robotparser
 from test import support
-from test.support import socket_helper
+from test.support import os_helper, socket_helper
 from test.support import threading_helper
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -678,6 +678,8 @@ class BaseLocalNetworkTestCase:
     def setUpClass(cls):
         # clear _opener global variable
         cls.addClassCleanup(urllib.request.urlcleanup)
+        # Connect to the local server directly, not through a proxy.
+        cls.enterClassContext(os_helper.EnvironmentVarGuard())['no_proxy'] = '*'
 
         cls.server = HTTPServer((socket_helper.HOST, 0), cls.RobotHandler)
         cls.addClassCleanup(cls.server.server_close)

@@ -10,6 +10,7 @@ import hashlib
 
 from test import support
 from test.support import hashlib_helper
+from test.support import os_helper
 from test.support import threading_helper
 
 try:
@@ -287,6 +288,8 @@ class BasicAuthTests(unittest.TestCase):
 
     def setUp(self):
         super(BasicAuthTests, self).setUp()
+        # Connect to the local server directly, not through a proxy.
+        self.enterContext(os_helper.EnvironmentVarGuard())['no_proxy'] = '*'
         # With Basic Authentication
         def http_server_with_basic_auth_handler(*args, **kwargs):
             return BasicAuthHandler(*args, **kwargs)
