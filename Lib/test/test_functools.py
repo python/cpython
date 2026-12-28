@@ -2345,6 +2345,48 @@ class TestLRUC(TestLRU, unittest.TestCase):
                 f.cache_clear()
                 self.assertEqual(f.cache_info().currsize, 0)
 
+    @threading_helper.requires_working_threading()
+    def test_lru_cache_eviction_in_two_threads(self):
+        # gh-164740: during an eviction, while a key's __eq__ runs, another
+        # thread calls the function with the key that is being evicted.
+        # The keys themselves are ordinary.
+        class Key:
+            def __init__(self, value):
+                self.value = value
+            def __hash__(self):
+                return 1
+            def __eq__(self, other):
+                nonlocal armed
+                if armed:
+                    armed = False
+                    thread = threading.Thread(target=hit_and_clear)
+                    thread.start()
+                    thread.join()
+                return self.value == other.value
+
+        def hit_and_clear():
+            f(Key('b'))
+            f.cache_clear()
+            # Reuse memory that was freed.
+            keep.append([(i, i) for i in range(5000)])
+
+        @self.module.lru_cache(maxsize=2)
+        def f(key):
+            return [key]
+
+        keep = []
+        armed = False
+        for value in 'aba':
+            f(Key(value))
+        armed = True
+        self.assertEqual(f(0), [0])
+        self.assertFalse(armed)
+        for i in range(10):
+            self.assertEqual(f(i), [i])
+            self.assertLessEqual(f.cache_info().currsize, 2)
+        f.cache_clear()
+        self.assertEqual(f.cache_info().currsize, 0)
+
     def test_lru_cache_reentrant_insertion(self):
         # gh-164740: while a new result is being added to the cache, it takes
         # the place of an old one, whose __del__ calls the function again and
