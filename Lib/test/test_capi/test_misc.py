@@ -892,6 +892,14 @@ class CAPITest(unittest.TestCase):
                 self.assertEqual(obj.__dict__, {'attr': obj})
                 del obj.attr
 
+        class Mixed(Managed, Classic):
+            pass
+
+        obj = Mixed()
+        obj.attr = 1
+        del obj.__dict__
+        self.assertEqual(obj.__dict__, {})
+
     def test_heaptype_inherit_weakref(self):
         # gh-108595: The type supports weak references if any base does.
         MANAGED_DICT = 1 << 4
