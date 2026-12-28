@@ -1,8 +1,8 @@
 """Test result object"""
 
-import io
 import sys
-import traceback
+lazy import io
+lazy import traceback
 
 from . import util
 from functools import wraps
