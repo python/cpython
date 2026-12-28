@@ -1059,6 +1059,55 @@ class UTF7Test(ReadTest, unittest.TestCase):
             with self.subTest(raw=raw):
                 self.assertEqual(raw.decode('utf-7', 'replace'), expected)
 
+    # gh-119382: Base64 sections of any length
+    long_sections = [
+        '\u20ac' * 500,
+        '\U000104A0' * 250,
+        '\u20ac' + '\U000104A0' * 250,
+        '\ud801' * 500,
+        '\udca0' * 500,
+        # A surrogate pair across every boundary between groups of
+        # 8 Base64 characters
+        '\udca0\u20ac\ud801' * 170,
+    ]
+
+    def test_incremental_long_section(self):
+        for text in self.long_sections:
+            encoded = b'a' + text.encode(self.encoding) + b'b+-'
+            for raw in encoded, encoded[:-4], encoded[:-5] + b'\xffb':
+                expected = raw.decode(self.encoding, 'replace')
+                for size in 1, 7, 64, 1000:
+                    with self.subTest(text=text[:3], end=raw[-5:], size=size):
+                        decoder = codecs.getincrementaldecoder(
+                            self.encoding)('replace')
+                        result = ''
+                        for i in range(0, len(raw), size):
+                            result += decoder.decode(raw[i:i+size])
+                            state = decoder.getstate()
+                            # The decoded part of the section is not kept
+                            self.assertLess(len(state[0]), 100)
+                            self.assertEndsWith(raw[:i+size], state[0])
+                            decoder.reset()
+                            self.assertEqual(decoder.getstate(), (b'', 0))
+                            decoder.setstate(state)
+                        result += decoder.decode(b'', True)
+                        self.assertEqual(result, expected)
+                        self.assertEqual(decoder.getstate(), (b'', 0))
+
+    def test_long_section_tell(self):
+        for text in self.long_sections:
+            raw = text.encode(self.encoding) + b'b'
+            expected = raw.decode(self.encoding)
+            with self.subTest(text=text[:3]):
+                f = io.TextIOWrapper(io.BytesIO(raw), encoding=self.encoding)
+                f._CHUNK_SIZE = 50
+                pos = 0
+                while f.read(37):
+                    pos += 37
+                    cookie = f.tell()
+                    self.assertEqual(f.read(), expected[pos:])
+                    f.seek(cookie)
+
 
 class UTF16ExTest(unittest.TestCase):
 

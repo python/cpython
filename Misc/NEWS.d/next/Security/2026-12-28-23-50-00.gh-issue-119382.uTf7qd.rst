@@ -1,0 +1,2 @@
+Fix quadratic complexity in the incremental UTF-7 decoder for long Base64
+sections. It now returns the start of a long section before the section ends.
