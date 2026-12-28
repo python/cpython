@@ -165,8 +165,7 @@ _socket_socket_getsockopt(PyObject *s, PyObject *const *args, Py_ssize_t nargs)
     if (level == -1 && PyErr_Occurred()) {
         goto exit;
     }
-    optname = PyLong_AsInt(args[1]);
-    if (optname == -1 && PyErr_Occurred()) {
+    if (!sock_optname_converter(args[1], &optname)) {
         goto exit;
     }
     if (nargs < 3) {
@@ -2376,4 +2375,4 @@ exit:
 #ifndef _SOCKET_CMSG_SPACE_METHODDEF
     #define _SOCKET_CMSG_SPACE_METHODDEF
 #endif /* !defined(_SOCKET_CMSG_SPACE_METHODDEF) */
-/*[clinic end generated code: output=cd947955f8f9214c input=a9049054013a1b77]*/
+/*[clinic end generated code: output=d9ccde377c334fd2 input=a9049054013a1b77]*/

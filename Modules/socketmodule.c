@@ -688,6 +688,27 @@ class _socket.socket "PySocketSockObject *" "clinic_state()->sock_type"
 #  define SOCKETPAIR_DEFAULT_FAMILY AF_INET
 #endif
 
+/* Convert a socket option name.  Accept also values of an unsigned int,
+   because some option names on Windows (for example, TCP_QUICKACK) have
+   the high bit set. */
+static int
+sock_optname_converter(PyObject *obj, void *ptr)
+{
+    int *poptname = (int *)ptr;
+    Py_ssize_t n = PyLong_AsNativeBytes(obj, poptname, sizeof(*poptname),
+                                        Py_ASNATIVEBYTES_NATIVE_ENDIAN |
+                                        Py_ASNATIVEBYTES_UNSIGNED_BUFFER |
+                                        Py_ASNATIVEBYTES_ALLOW_INDEX);
+    if (n < 0) {
+        return 0;
+    }
+    if ((size_t)n > sizeof(*poptname)) {
+        PyErr_SetString(PyExc_OverflowError, "option is out of range");
+        return 0;
+    }
+    return 1;
+}
+
 #define clinic_state() (find_module_state_by_def(type))
 #include "clinic/socketmodule.c.h"
 #undef clinic_state
@@ -3383,8 +3404,9 @@ sock_setsockopt(PyObject *self, PyObject *args)
     unsigned int optlen;
     PyObject *optval;
 
-    if (!PyArg_ParseTuple(args, "iiO|I:setsockopt",
-                          &level, &optname, &optval, &optlen))
+    if (!PyArg_ParseTuple(args, "iO&O|I:setsockopt",
+                          &level, sock_optname_converter, &optname,
+                          &optval, &optlen))
     {
         return NULL;
     }
@@ -3499,7 +3521,7 @@ None, optlen.");
 _socket.socket.getsockopt
     self as s: self(type="PySocketSockObject *")
     level: int
-    option as optname: int
+    option as optname: object(converter='sock_optname_converter', type='int')
     buffersize as buflen: int = 0
     /
 
@@ -3513,7 +3535,7 @@ length; otherwise it is an integer.
 static PyObject *
 _socket_socket_getsockopt_impl(PySocketSockObject *s, int level, int optname,
                                int buflen)
-/*[clinic end generated code: output=0b397d1e2237a512 input=1a586fad20b3c3fa]*/
+/*[clinic end generated code: output=0b397d1e2237a512 input=337921bce3956d6d]*/
 {
     int res;
     int flag = 0;
@@ -7783,6 +7805,14 @@ socket_exec(PyObject *m)
     }                                                   \
 } while (0)
 
+/* For option names with the high bit set on Windows. */
+#define ADD_UINT_MACRO(MOD, INT) do {                                   \
+    if (PyModule_Add(MOD, #INT,                                         \
+                     PyLong_FromUnsignedLong((unsigned int)(INT))) < 0) { \
+        goto error;                                                     \
+    }                                                                   \
+} while (0)
+
 #define ADD_STR_CONST(MOD, NAME, STR) do {                  \
     if (PyModule_AddStringConstant(MOD, NAME, STR) < 0) {   \
         goto error;                                         \
@@ -8034,9 +8064,9 @@ socket_exec(PyObject *m)
 #endif
 #ifdef MS_WINDOWS_DESKTOP
     ADD_INT_MACRO(m, SO_BTH_ENCRYPT);
-    ADD_INT_MACRO(m, SO_BTH_MTU);
-    ADD_INT_MACRO(m, SO_BTH_MTU_MAX);
-    ADD_INT_MACRO(m, SO_BTH_MTU_MIN);
+    ADD_UINT_MACRO(m, SO_BTH_MTU);
+    ADD_UINT_MACRO(m, SO_BTH_MTU_MAX);
+    ADD_UINT_MACRO(m, SO_BTH_MTU_MIN);
 #endif
 #endif /* BTPROTO_RFCOMM */
     ADD_STR_CONST(m, "BDADDR_ANY", "00:00:00:00:00:00");
@@ -9101,7 +9131,7 @@ socket_exec(PyObject *m)
 #define TCP_QUICKACK SIO_TCP_SET_ACK_FREQUENCY
 #endif
 #ifdef  TCP_QUICKACK
-    ADD_INT_MACRO(m, TCP_QUICKACK);
+    ADD_UINT_MACRO(m, TCP_QUICKACK);
 #endif
 #ifdef  TCP_CONGESTION
     ADD_INT_MACRO(m, TCP_CONGESTION);
@@ -9381,6 +9411,7 @@ socket_exec(PyObject *m)
 #endif
 
 #undef ADD_INT_MACRO
+#undef ADD_UINT_MACRO
 #undef ADD_INT_CONST
 #undef ADD_STR_CONST
 
