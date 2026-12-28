@@ -1888,17 +1888,13 @@ class WriteTest(WriteTestBase, unittest.TestCase):
             self.assertEqual(tarinfo.name, tarinfo2.name)
             self.assertEqual(tarinfo.size, 3)
 
-    @unittest.skipUnless(hasattr(os, "link"),
-                         "Missing hardlink implementation")
+    @os_helper.skip_unless_hardlink
     def test_link_size(self):
         link = os.path.join(TEMPDIR, "link")
         target = os.path.join(TEMPDIR, "link_target")
         with open(target, "wb") as fobj:
             fobj.write(b"aaa")
-        try:
-            os.link(target, link)
-        except PermissionError as e:
-            self.skipTest('os.link(): %s' % e)
+        os.link(target, link)
         try:
             tar = tarfile.open(tmpname, self.mode)
             try:
@@ -2640,7 +2636,7 @@ class CreateWithXModeTest(CreateTest):
     test_create_existing_taropen = None
 
 
-@unittest.skipUnless(hasattr(os, "link"), "Missing hardlink implementation")
+@os_helper.skip_unless_hardlink
 class HardlinkTest(unittest.TestCase):
     # Test the creation of LNKTYPE (hardlink) members in an archive.
 
@@ -2651,10 +2647,7 @@ class HardlinkTest(unittest.TestCase):
         with open(self.foo, "wb") as fobj:
             fobj.write(b"foo")
 
-        try:
-            os.link(self.foo, self.bar)
-        except PermissionError as e:
-            self.skipTest('os.link(): %s' % e)
+        os.link(self.foo, self.bar)
 
         self.tar = tarfile.open(tmpname, "w")
         self.tar.add(self.foo)
