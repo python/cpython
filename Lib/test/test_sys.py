@@ -841,6 +841,9 @@ class SysModuleTest(unittest.TestCase):
         self.assertIn(info.wasi_version, {'p1', 'p2', 'p3'})
         self.assertIn('.', info.wasi_sdk_version)
         sdk_major, _, sdk_minor = info.wasi_sdk_version.partition('.')
+        # Starting with WASI SDK 35, the version may carry a local suffix,
+        # e.g. '35.0+m'.
+        sdk_minor = sdk_minor.partition('+')[0]
         self.assertGreaterEqual(int(sdk_major), 1)
         self.assertGreaterEqual(int(sdk_minor), 0)
         self.assertIsInstance(info.cooperative_threads, bool)
@@ -1643,6 +1646,27 @@ class UnraisableHookTest(unittest.TestCase):
             expected = None
             hook_args = None
 
+    def test_unraisablehook_args_reference_cycle(self):
+        # gh-157443: The hook argument can be a part of a reference cycle
+        # via the traceback, which must be collected by the GC.
+        import weakref
+        class Holder:
+            pass
+        def f():
+            holder = Holder()
+            def hook(unraisable):
+                holder.unraisable = unraisable
+            with test.support.swap_attr(sys, 'unraisablehook', hook):
+                class C:
+                    def __del__(self):
+                        raise ValueError
+                C()
+            self.assertTrue(gc.is_tracked(holder.unraisable))
+            return weakref.ref(holder)
+        wr = f()
+        support.gc_collect()
+        self.assertIsNone(wr())
+
     def test_custom_unraisablehook_fail(self):
         _testcapi = import_helper.import_module('_testcapi')
         from _testcapi import err_writeunraisable
@@ -1772,7 +1796,7 @@ class SizeofTest(unittest.TestCase):
         import collections
         check(collections.defaultdict.default_factory, size('3PP'))
         # wrapper_descriptor (descriptor object)
-        check(int.__add__, size('3P2P'))
+        check(int.__add__, size('3P3P'))
         # method-wrapper (descriptor object)
         check({}.__iter__, size('2P'))
         # empty dict

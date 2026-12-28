@@ -183,7 +183,7 @@ _is_legal_chunk_size = re.compile(rb'[0-9a-fA-F]+').fullmatch
 
 # We always set the Content-Length header for these methods because some
 # servers will otherwise respond with a 411
-_METHODS_EXPECTING_BODY = {'PATCH', 'POST', 'PUT'}
+_METHODS_EXPECTING_BODY = {'PATCH', 'POST', 'PUT', 'QUERY'}
 
 
 def _encode(data, name='data'):
@@ -211,8 +211,8 @@ def _strip_ipv6_iface(enc_name: bytes) -> bytes:
 class HTTPMessage(email.message.Message):
 
     # The getallmatchingheaders() method was only used by the CGI handler
-    # that was removed in Python 3.15. However, since the public API was not
-    # properly defined, it will be kept for backwards compatibility reasons.
+    # that was removed in Python 3.15. It has returned an empty list for every
+    # input since Python 3.0.
 
     def getallmatchingheaders(self, name):
         """Find all header lines matching a given header name.
@@ -224,6 +224,15 @@ class HTTPMessage(email.message.Message):
         occurrences are returned.  Case is not important in the header name.
 
         """
+        import warnings
+        warnings._deprecated(
+            "http.client.HTTPMessage.getallmatchingheaders",
+            message=(
+                "{name!r} is deprecated and slated for removal in Python "
+                "{remove}. Use email.message.Message.get_all() instead."
+            ),
+            remove=(3, 18),
+        )
         name = name.lower() + ':'
         n = len(name)
         lst = []
@@ -410,14 +419,20 @@ class HTTPResponse(io.BufferedIOBase):
         self.will_close = self._check_close()
 
         # do we have a Content-Length?
-        # NOTE: RFC 2616, S4.4, #3 says we ignore this if tr_enc is "chunked"
-        self.length = None
-        length = self.headers.get("content-length")
-        if length is not None:
-            # RFC 9112, section 5.1: optional whitespace (SP / HTAB) around
-            # the field value is not part of the value.
-            length = length.strip(' \t')
-        if length and not self.chunked and _is_legal_content_length(length):
+        lengths_csv = ",".join(self.headers.get_all("content-length", ()))
+        # RFC 9112, section 5.1: optional whitespace (SP / HTAB) around
+        # the field value is not part of the value.
+        lengths = [v.strip(' \t') for v in lengths_csv.split(",")]
+        length = lengths.pop() if lengths else ""
+        if self.chunked:
+            # NOTE: RFC 2616, S4.4, #3 says we ignore this if tr_enc is "chunked"
+            self.length = None
+        elif not all(v == length for v in lengths):
+            # RFC 9112, section 6.3: An invalid Content-Length is an
+            # unrecoverable error unless it's a comma-separated list of all
+            # the same value.
+            raise HTTPException(f"got conflicting Content-Length values")
+        elif _is_legal_content_length(length):
             self.length = int(length)
         else:
             self.length = None
@@ -1028,11 +1043,15 @@ class HTTPConnection:
         return ip
 
     def _tunnel(self):
-        if _contains_disallowed_url_pchar_re.search(self._tunnel_host):
+        # Check the host as it is sent: the IDNA codec normalizes the name
+        # first (NFKC), which maps some non-ASCII characters to ASCII ones,
+        # e.g. U+00A0 (NO-BREAK SPACE) to a space.
+        tunnel_host = self._tunnel_host.encode("idna")
+        if _contains_disallowed_url_pchar_re.search(tunnel_host.decode("ascii")):
             raise ValueError('Tunnel host can\'t contain control characters %r'
                              % (self._tunnel_host,))
         connect = b"CONNECT %s:%d %s\r\n" % (
-            self._wrap_ipv6(self._tunnel_host.encode("idna")),
+            self._wrap_ipv6(tunnel_host),
             self._tunnel_port,
             self._http_vsn_str.encode("ascii"))
         headers = [connect]
@@ -1268,7 +1287,6 @@ class HTTPConnection:
         """
         if continue_timeout <= 0.0:
             raise ValueError("continue_timeout must be greater than 0")
-        self._continue_timeout = continue_timeout
 
         # if a prior response has been completed, then forget about it.
         if self.__response and self.__response.isclosed():
@@ -1294,6 +1312,7 @@ class HTTPConnection:
         #
         if self.__state == _CS_IDLE:
             self.__state = _CS_REQ_STARTED
+            self._continue_timeout = continue_timeout
         else:
             raise CannotSendRequest(self.__state)
 

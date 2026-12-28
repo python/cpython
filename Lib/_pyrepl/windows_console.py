@@ -165,19 +165,16 @@ class WindowsConsole(Console):
             trace('console supports virtual terminal')
 
         # Save original console modes so we can recover on cleanup.
-        original_input_mode = DWORD()
-        if not GetConsoleMode(InHandle, original_input_mode):
-            raise WinError(get_last_error())
-        trace(f'saved original input mode 0x{original_input_mode.value:x}')
-        self.__original_input_mode = original_input_mode.value
+        assert _winapi is not None  # to make mypy happy
+        self.__original_input_mode = _winapi.GetConsoleMode(InHandle)
+        trace(f'saved original input mode 0x{self.__original_input_mode:x}')
 
-        if not SetConsoleMode(
+        _winapi.SetConsoleMode(
             OutHandle,
             ENABLE_WRAP_AT_EOL_OUTPUT
             | ENABLE_PROCESSED_OUTPUT
             | ENABLE_VIRTUAL_TERMINAL_PROCESSING,
-        ):
-            raise WinError(get_last_error())
+        )
 
         self.width = 80
         self.height = 25
@@ -457,10 +454,9 @@ class WindowsConsole(Console):
 
     @property
     def screen_xy(self) -> tuple[int, int]:
-        info = CONSOLE_SCREEN_BUFFER_INFO()
-        if not GetConsoleScreenBufferInfo(OutHandle, info):
-            raise WinError(get_last_error())
-        return info.dwCursorPosition.X, info.dwCursorPosition.Y
+        assert _winapi is not None  # to make mypy happy
+        _, (x, y), _, _, _ = _winapi.GetConsoleScreenBufferInfo(OutHandle)
+        return x, y
 
     def _erase_to_end(self) -> None:
         self.__write(ERASE_IN_LINE)
@@ -474,8 +470,8 @@ class WindowsConsole(Console):
         self.sync_rendered_screen(RenderedScreen.empty(), self.posxy)
 
         if self.__vt_support:
-            if not SetConsoleMode(InHandle, self.__original_input_mode | ENABLE_VIRTUAL_TERMINAL_INPUT):
-                raise WinError(get_last_error())
+            assert _winapi is not None  # to make mypy happy
+            _winapi.SetConsoleMode(InHandle, self.__original_input_mode | ENABLE_VIRTUAL_TERMINAL_INPUT)
             self._enable_bracketed_paste()
 
     def restore(self) -> None:
@@ -484,8 +480,8 @@ class WindowsConsole(Console):
             self.__write(ANSIColors.RESET)
             # Recover to original mode before running REPL
             self._disable_bracketed_paste()
-            if not SetConsoleMode(InHandle, self.__original_input_mode):
-                raise WinError(get_last_error())
+            assert _winapi is not None  # to make mypy happy
+            _winapi.SetConsoleMode(InHandle, self.__original_input_mode)
 
     def _move_relative(self, x: int, y: int) -> None:
         """Moves relative to the current posxy"""
@@ -528,20 +524,16 @@ class WindowsConsole(Console):
     def getheightwidth(self) -> tuple[int, int]:
         """Return (height, width) where height and width are the height
         and width of the terminal window in characters."""
-        info = CONSOLE_SCREEN_BUFFER_INFO()
-        if not GetConsoleScreenBufferInfo(OutHandle, info):
-            raise WinError(get_last_error())
-        return (
-            info.srWindow.Bottom - info.srWindow.Top + 1,
-            info.srWindow.Right - info.srWindow.Left + 1,
-        )
+        assert _winapi is not None  # to make mypy happy
+        _, _, _, window, _ = _winapi.GetConsoleScreenBufferInfo(OutHandle)
+        left, top, right, bottom = window
+        return bottom - top + 1, right - left + 1
 
     def _getscrollbacksize(self) -> int:
-        info = CONSOLE_SCREEN_BUFFER_INFO()
-        if not GetConsoleScreenBufferInfo(OutHandle, info):
-            raise WinError(get_last_error())
-
-        return info.srWindow.Bottom  # type: ignore[no-any-return]
+        assert _winapi is not None  # to make mypy happy
+        _, _, _, window, _ = _winapi.GetConsoleScreenBufferInfo(OutHandle)
+        bottom: int = window[3]
+        return bottom
 
     def _read_input(self) -> INPUT_RECORD | None:
         rec = INPUT_RECORD()
@@ -661,8 +653,8 @@ class WindowsConsole(Console):
 
     def forgetinput(self) -> None:
         """Forget all pending, but not yet processed input."""
-        if not FlushConsoleInputBuffer(InHandle):
-            raise WinError(get_last_error())
+        assert _winapi is not None  # to make mypy happy
+        _winapi.FlushConsoleInputBuffer(InHandle)
 
     def getpending(self) -> Event:
         """Return the characters that have been typed but not yet
@@ -720,16 +712,6 @@ class WindowsConsole(Console):
 
 
 # Windows interop
-class CONSOLE_SCREEN_BUFFER_INFO(Structure):
-    _fields_ = [
-        ("dwSize", _COORD),
-        ("dwCursorPosition", _COORD),
-        ("wAttributes", WORD),
-        ("srWindow", SMALL_RECT),
-        ("dwMaximumWindowSize", _COORD),
-    ]
-
-
 class CONSOLE_CURSOR_INFO(Structure):
     _fields_ = [
         ("dwSize", DWORD),
@@ -798,13 +780,6 @@ if sys.platform == "win32":
     assert _winapi is not None  # to make mypy happy
     _KERNEL32 = WinDLL("kernel32", use_last_error=True)
 
-    GetConsoleScreenBufferInfo = _KERNEL32.GetConsoleScreenBufferInfo
-    GetConsoleScreenBufferInfo.argtypes = [
-        HANDLE,
-        ctypes.POINTER(CONSOLE_SCREEN_BUFFER_INFO),
-    ]
-    GetConsoleScreenBufferInfo.restype = BOOL
-
     ScrollConsoleScreenBuffer = _KERNEL32.ScrollConsoleScreenBufferW
     ScrollConsoleScreenBuffer.argtypes = [
         HANDLE,
@@ -815,22 +790,9 @@ if sys.platform == "win32":
     ]
     ScrollConsoleScreenBuffer.restype = BOOL
 
-    GetConsoleMode = _KERNEL32.GetConsoleMode
-    GetConsoleMode.argtypes = [HANDLE, POINTER(DWORD)]
-    GetConsoleMode.restype = BOOL
-
-    SetConsoleMode = _KERNEL32.SetConsoleMode
-    SetConsoleMode.argtypes = [HANDLE, DWORD]
-    SetConsoleMode.restype = BOOL
-
     ReadConsoleInput = _KERNEL32.ReadConsoleInputW
     ReadConsoleInput.argtypes = [HANDLE, POINTER(INPUT_RECORD), DWORD, POINTER(DWORD)]
     ReadConsoleInput.restype = BOOL
-
-
-    FlushConsoleInputBuffer = _KERNEL32.FlushConsoleInputBuffer
-    FlushConsoleInputBuffer.argtypes = [HANDLE]
-    FlushConsoleInputBuffer.restype = BOOL
 
     OutHandle = _winapi.GetStdHandle(_winapi.STD_OUTPUT_HANDLE)
     InHandle = _winapi.GetStdHandle(_winapi.STD_INPUT_HANDLE)
@@ -839,11 +801,7 @@ else:
     def _win_only(*args, **kwargs):
         raise NotImplementedError("Windows only")
 
-    GetConsoleScreenBufferInfo = _win_only
     ScrollConsoleScreenBuffer = _win_only
-    GetConsoleMode = _win_only
-    SetConsoleMode = _win_only
     ReadConsoleInput = _win_only
-    FlushConsoleInputBuffer = _win_only
     OutHandle = 0
     InHandle = 0

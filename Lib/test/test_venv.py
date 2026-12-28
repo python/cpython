@@ -171,6 +171,9 @@ class BasicTest(BaseTest):
         self.assertIn('home = %s' % path, data)
         self.assertIn('executable = %s' %
                       os.path.realpath(sys.executable), data)
+        self.assertIn("python-version = %d.%d" % (sys.version_info.major,
+                                                  sys.version_info.minor),
+                      data)
         cmd = (f'command = {sys.executable} -m venv --without-pip '
                f'--without-scm-ignore-files {self.env_dir}')
         self.assertIn(cmd, data)
@@ -301,6 +304,28 @@ class BasicTest(BaseTest):
             out, err = check_output(cmd)
             self.assertEqual(pathlib.Path(out.strip().decode()),
                              pathlib.Path(expected), prefix)
+
+    # gh-157917: the "\\?\" extended-length prefix must not leak into the prefix
+    @requireVenvCreate
+    @unittest.skipUnless(os.name == 'nt', 'only relevant on Windows')
+    def test_prefixes_extended_length_path(self):
+        """
+        Test that invoking a venv through a "\\?\" extended-length path does
+        not leave that prefix behind in the prefixes.  Windows does not
+        resolve relative components (such as ".." or "/") in such paths, so
+        they break tools that join them onto sysconfig-derived paths.
+        """
+        rmtree(self.env_dir)
+        self.run_with_capture(venv.create, self.env_dir)
+        envpy = os.path.join('\\\\?\\' + self.env_dir, self.bindir, self.exe)
+        for prefix in ('prefix', 'exec_prefix'):
+            with self.subTest(prefix):
+                out, err = check_output(
+                    [envpy, '-c', 'import sys; print(sys.%s)' % prefix],
+                    encoding='utf-8')
+                self.assertFalse(out.strip().startswith('\\\\?\\'), out)
+                self.assertEqual(pathlib.Path(out.strip()),
+                                 pathlib.Path(self.env_dir), prefix)
 
     @requireVenvCreate
     def test_sysconfig(self):
@@ -782,6 +807,21 @@ class BasicTest(BaseTest):
             'import sys; print(sys.executable)'])
         self.assertEqual(out.strip(), envpy.encode())
 
+    @unittest.skipIf(os.name == 'nt', 'tests the POSIX activation script')
+    def test_activation_path_with_placeholder(self):
+        shell = shutil.which('sh')
+        if shell is None:
+            self.skipTest('sh required for this test')
+        project = pathlib.Path(self.env_dir) / '__VENV_PYTHON__$(pwd>marker)'
+        env_dir = project / '.venv'
+        venv.create(env_dir)
+        out = subprocess.check_output(
+            [shell, '-c', '. .venv/bin/activate && printf %s "$VIRTUAL_ENV"'],
+            cwd=project,
+        )
+        self.assertFalse((project / 'marker').exists())
+        self.assertEqual(os.fsdecode(out), str(env_dir))
+
     # gh-124651: test quoted strings
     @unittest.skipIf(os.name == 'nt', 'contains invalid characters on Windows')
     @unittest.skipIf(sys.platform == 'cygwin', 'fail to locate cygpython DLL')
@@ -982,6 +1022,23 @@ class BasicTest(BaseTest):
         self.assertEqual(lines[0], b'ACTIVE_PROMPT:(venv) base) $G')
         self.assertEqual(lines[1], b'FINAL_PROMPT:base) $G')
 
+    @requireVenvCreate
+    @unittest.skipUnless(os.name == 'nt', 'only relevant on Windows')
+    def test_detached_process_has_no_console(self):
+        # gh-85785: The launcher must not let the base interpreter
+        # allocate a new console if it was started without a console.
+        rmtree(self.env_dir)
+        builder = venv.EnvBuilder(clear=True)
+        builder.create(self.env_dir)
+        envpy = os.path.join(self.env_dir, self.bindir, self.exe)
+        code = ('import ctypes; '
+                'print(ctypes.windll.kernel32.GetConsoleWindow())')
+        p = subprocess.run([envpy, '-c', code],
+                           capture_output=True, text=True,
+                           creationflags=subprocess.DETACHED_PROCESS)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(p.stdout.strip(), '0')
+
     @unittest.skipUnless(os.name == 'nt' and can_symlink(),
                          'symlinks on Windows')
     def test_failed_symlink(self):
@@ -1113,6 +1170,19 @@ class BasicTest(BaseTest):
         bad_itempath = self.env_dir + os.pathsep
         self.assertRaises(ValueError, venv.create, bad_itempath)
         self.assertRaises(ValueError, venv.create, FakePath(bad_itempath))
+
+    def test_line_break_error(self):
+        """
+        Test that venv creation fails when the target directory contains
+        a line break.
+        """
+        rmtree(self.env_dir)
+        for line_break in '\n', '\r':
+            with self.subTest(line_break=line_break):
+                bad_itempath = f'{self.env_dir}{line_break}x'
+                self.assertRaises(ValueError, venv.create, bad_itempath)
+                self.assertRaises(ValueError, venv.create,
+                                  FakePath(bad_itempath))
 
     @unittest.skipIf(os.name == 'nt', 'not relevant on Windows')
     @requireVenvCreate

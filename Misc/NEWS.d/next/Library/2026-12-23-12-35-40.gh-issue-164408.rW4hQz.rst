@@ -1,0 +1,2 @@
+Fix a :exc:`SystemError` when hashing a :class:`sqlite3.Row` whose
+description and data hashes XOR to ``-1``.

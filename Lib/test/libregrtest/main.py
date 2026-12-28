@@ -88,6 +88,7 @@ class Regrtest:
 
         # Select tests
         self.match_tests: TestFilter = ns.match_tests
+        self.match_labels: TestFilter = ns.match_labels
         self.exclude: bool = ns.exclude
         self.fromfile: StrPath | None = ns.fromfile
         self.starting_test: TestName | None = ns.start
@@ -133,6 +134,7 @@ class Regrtest:
         self.coverage: bool = ns.trace
         self.coverage_dir: StrPath | None = ns.coverdir
         self._tmp_dir: StrPath | None = ns.tempdir
+        self.explicit_tmp_dir: bool = bool(ns.tempdir)
         self.pythoninfo: bool = ns.pythoninfo
 
         # Randomize
@@ -159,6 +161,7 @@ class Regrtest:
 
         # used by --slowest
         self.print_slowest: bool = ns.print_slow
+        self.peak_memory_usage: bool = ns.peak_memory_usage
 
         # used to display the progress bar "[ 3/100]"
         self.start_time = time.perf_counter()
@@ -210,9 +213,11 @@ class Regrtest:
 
         if self.tsan:
             setup_tsan_tests(self.cmdline_args)
+            self.want_header = True
 
         if self.tsan_parallel:
             setup_tsan_parallel_tests(self.cmdline_args)
+            self.want_header = True
 
         alltests = findtests(testdir=self.test_dir,
                              exclude=exclude_tests)
@@ -305,14 +310,6 @@ class Regrtest:
         ansi = get_colors()
         red, reset = ansi.BOLD_RED, ansi.RESET
 
-        if self.python_cmd:
-            # Temp patch for https://github.com/python/cpython/issues/94052
-            self.log(
-                "Re-running failed tests is not supported with --python "
-                "host runner option."
-            )
-            return
-
         self.first_state = self.get_state()
 
         print()
@@ -382,7 +379,9 @@ class Regrtest:
         print(f"== Tests result: {state} ==")
 
         self.results.display_result(runtests.tests,
-                                    self.quiet, self.print_slowest)
+                                    quiet=self.quiet,
+                                    print_slowest=self.print_slowest,
+                                    peak_memory_usage=self.peak_memory_usage)
 
     def run_test(
         self, test_name: TestName, runtests: RunTests, tracer: trace.Trace | None
@@ -513,6 +512,7 @@ class Regrtest:
             fail_fast=self.fail_fast,
             fail_env_changed=self.fail_env_changed,
             match_tests=self.match_tests,
+            match_labels=self.match_labels,
             match_tests_dict=None,
             rerun=False,
             forever=self.forever,
@@ -524,8 +524,9 @@ class Regrtest:
             quiet=self.quiet,
             hunt_refleak=self.hunt_refleak,
             test_dir=self.test_dir,
+            tmp_dir=self.tmp_dir if self.explicit_tmp_dir else None,
             use_junit=(self.junit_filename is not None),
-            final_run=not self.want_rerun or bool(self.python_cmd),
+            final_run=not self.want_rerun,
             coverage=self.coverage,
             memory_limit=self.memory_limit,
             gc_threshold=self.gc_threshold,
@@ -536,6 +537,7 @@ class Regrtest:
             parallel_threads=self.parallel_threads,
             single_process_per_case=self.want_single_process_per_case,
             case_groups=None,
+            peak_memory_usage=self.peak_memory_usage,
         )
 
     def _run_tests(self, selected: TestTuple, tests: TestList | None) -> int:
@@ -597,11 +599,12 @@ class Regrtest:
             coverage = self.results.get_coverage_results()
             self.display_result(runtests)
 
-            if self.want_rerun and self.results.need_rerun():
-                self.rerun_failed_tests(runtests)
+            if not self.results.worker_bug:
+                if self.want_rerun and self.results.need_rerun():
+                    self.rerun_failed_tests(runtests)
 
-            if self.want_bisect and self.results.need_rerun():
-                self.run_bisect(runtests)
+                if self.want_bisect and self.results.need_rerun():
+                    self.run_bisect(runtests)
         finally:
             if use_load_tracker:
                 self.logger.stop_load_tracker()
@@ -818,6 +821,7 @@ class Regrtest:
         elif self.want_list_cases:
             list_cases(selected,
                        match_tests=self.match_tests,
+                       match_labels=self.match_labels,
                        test_dir=self.test_dir)
         else:
             exitcode = self.run_tests(selected, tests)

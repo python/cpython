@@ -148,6 +148,38 @@ class TestSupport(unittest.TestCase):
             os_helper.rmtree(dirpath)
         self.assertFalse(os.path.exists(dirpath))
 
+    @unittest.skipUnless(support.MS_WINDOWS, "test specific to Windows")
+    def test_rmtree_unlink_access_denied(self):
+        with tempfile.TemporaryDirectory() as directory:
+            filename = os.path.join(directory, 'file')
+            os_helper.create_empty_file(filename)
+            unlink = os.unlink
+            winerror = _winapi.ERROR_ACCESS_DENIED
+            release_on_retry = released = False
+
+            def unlink_test_file(path, *args, **kwargs):
+                if path == filename and not released:
+                    raise PermissionError(errno.EACCES, 'Access is denied',
+                                          path, winerror)
+                unlink(path, *args, **kwargs)
+
+            def retry_once(*args, **kwargs):
+                nonlocal released
+                released = release_on_retry
+                yield
+
+            with (support.swap_attr(support, 'sleeping_retry', retry_once),
+                  support.swap_attr(os, 'unlink', unlink_test_file)):
+                with self.assertRaises(PermissionError) as cm:
+                    os_helper.rmtree(directory)
+                self.assertEqual(cm.exception.winerror, winerror)
+                self.assertTrue(os.path.isfile(filename))
+
+                release_on_retry = True
+                os_helper.rmtree(directory)
+
+            self.assertFalse(os.path.exists(directory))
+
     def test_forget(self):
         mod_filename = TESTFN + '.py'
         with open(mod_filename, 'w', encoding="utf-8") as f:

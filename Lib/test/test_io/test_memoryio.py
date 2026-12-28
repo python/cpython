@@ -8,8 +8,8 @@ from test import support
 
 import gc
 import io
-import _pyio as pyio
 import pickle
+import struct
 import sys
 import weakref
 
@@ -435,15 +435,10 @@ class MemoryTestMixin:
         del __main__.PickleTestMemIO
 
 
-class PyBytesIOTest(MemoryTestMixin, MemorySeekTestMixin, unittest.TestCase):
-    # Test _pyio.BytesIO; class also inherited for testing C implementation
-
-    UnsupportedOperation = pyio.UnsupportedOperation
-
+class BytesIOTest(MemoryTestMixin, MemorySeekTestMixin):
     @staticmethod
     def buftype(s):
         return s.encode("ascii")
-    ioclass = pyio.BytesIO
     EOF = b""
 
     def test_getbuffer(self):
@@ -927,11 +922,8 @@ class TextIOTestMixin:
             self.ioclass(newline=newline)
 
 
-class PyStringIOTest(MemoryTestMixin, MemorySeekTestMixin,
-                     TextIOTestMixin, unittest.TestCase):
+class StringIOTest(MemoryTestMixin, MemorySeekTestMixin, TextIOTestMixin):
     buftype = str
-    ioclass = pyio.StringIO
-    UnsupportedOperation = pyio.UnsupportedOperation
     EOF = ""
 
     def test_lone_surrogates(self):
@@ -944,21 +936,7 @@ class PyStringIOTest(MemoryTestMixin, MemorySeekTestMixin,
         self.assertEqual(memio.getvalue(), '\ud800')
 
 
-class PyStringIOPickleTest(TextIOTestMixin, unittest.TestCase):
-    """Test if pickle restores properly the internal state of StringIO.
-    """
-    buftype = str
-    UnsupportedOperation = pyio.UnsupportedOperation
-    EOF = ""
-
-    class ioclass(pyio.StringIO):
-        def __new__(cls, *args, **kwargs):
-            return pickle.loads(pickle.dumps(pyio.StringIO(*args, **kwargs)))
-        def __init__(self, *args, **kwargs):
-            pass
-
-
-class CBytesIOTest(PyBytesIOTest):
+class CBytesIOTest(BytesIOTest, unittest.TestCase):
     ioclass = io.BytesIO
     UnsupportedOperation = io.UnsupportedOperation
 
@@ -1037,11 +1015,13 @@ class CBytesIOTest(PyBytesIOTest):
     @support.cpython_only
     def test_sizeof(self):
         if support.Py_GIL_DISABLED:
-            basesize = support.calcobjsize('P2n2Pni')
+            basesize = support.calcobjsize('P2nni')
         else:
-            basesize = support.calcobjsize('P2n2Pn')
+            basesize = support.calcobjsize('P2nn')
         check = self.check_sizeof
         self.assertEqual(object.__sizeof__(io.BytesIO()), basesize)
+        # sys.getsizeof() includes the managed dict and weakref pre-header
+        basesize += 2 * struct.calcsize('P')
         check(io.BytesIO(), basesize )
         n = 1000  # use a variable to prevent constant folding
         check(io.BytesIO(b'a' * n), basesize + sys.getsizeof(b'a' * n))
@@ -1149,7 +1129,7 @@ class CBytesIOTest(PyBytesIOTest):
         self.assertEqual(memio.getvalue(), b"abXd")
 
 
-class CStringIOTest(PyStringIOTest):
+class CStringIOTest(StringIOTest, unittest.TestCase):
     ioclass = io.StringIO
     UnsupportedOperation = io.UnsupportedOperation
 
@@ -1171,8 +1151,6 @@ class CStringIOTest(PyStringIOTest):
             self.assertEqual(stream.truncate(2**31), 2**31)
             self.assertEqual(stream.getvalue(), "abc")
 
-    # XXX: For the Python version of io.StringIO, this is highly
-    # dependent on the encoding used for the underlying buffer.
     def test_widechar(self):
         buf = self.buftype("\U0002030a\U00020347")
         memio = self.ioclass(buf)
@@ -1271,7 +1249,11 @@ class CStringIOTest(PyStringIOTest):
                     self.assertEqual(memio.getvalue(), text + "!")
 
 
-class CStringIOPickleTest(PyStringIOPickleTest):
+class CStringIOPickleTest(TextIOTestMixin, unittest.TestCase):
+    """Test if pickle restores properly the internal state of StringIO.
+    """
+    buftype = str
+    EOF = ""
     UnsupportedOperation = io.UnsupportedOperation
 
     class ioclass(io.StringIO):

@@ -276,8 +276,10 @@ These have the same issues as the :meth:`WeakKeyDictionary.keyrefs` method.
 
    A :class:`!WeakSet` can be pickled if the elements are strongly
    referenced elsewhere in the same pickle (see :class:`ref`).
-   A copy or a deep copy shares the elements with the original;
-   user-defined attributes are copied or deep-copied.
+   A shallow copy contains the same elements as the original.
+   A deep copy refers to the deep copies of the elements,
+   so they must be deep-copied together with it;
+   its user-defined attributes are deep-copied.
 
    .. versionchanged:: 3.16
       :class:`!WeakSet` can now be pickled and copied.
@@ -314,7 +316,9 @@ These have the same issues as the :meth:`WeakKeyDictionary.keyrefs` method.
    A :class:`!WeakMethod` can be copied,
    and pickled if the object the method is bound to is strongly referenced
    elsewhere in the same pickle (see :class:`ref`).
-   A copy or a deep copy is an equal weak method to the same object.
+   A copy is an equal weak method bound to the same object.
+   A deep copy is bound to the deep copy of the object,
+   so it must be deep-copied together with it.
 
    .. versionadded:: 3.4
 
@@ -610,11 +614,14 @@ follows::
             self.remove()
 
 Starting with Python 3.4, :meth:`~object.__del__` methods no longer prevent
-reference cycles from being garbage collected, and module globals are
-no longer forced to :const:`None` during :term:`interpreter shutdown`.
-So this code should work without any issues on CPython.
+reference cycles from being garbage collected,
+and most modules are garbage collected during :term:`interpreter shutdown`
+instead of having their globals forced to :const:`None`.
+But globals of modules that are still alive late in the shutdown
+can still be replaced by :const:`None`,
+so a :meth:`!__del__` method called at that time may fail.
 
-However, handling of :meth:`~object.__del__` methods is notoriously implementation
+Moreover, handling of :meth:`~object.__del__` methods is notoriously implementation
 specific, since it depends on internal details of the interpreter's garbage
 collector implementation.
 

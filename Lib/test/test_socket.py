@@ -51,6 +51,7 @@ support.requires_working_socket(module=True)
 HOST = socket_helper.HOST
 # test unicode string and carriage return
 MSG = 'Michael Gilfix was here\u1234\r\n'.encode('utf-8')
+MSG2 = 'Monty Python test'.encode('utf-8')
 
 VSOCKPORT = 1234
 AIX = platform.system() == "AIX"
@@ -566,6 +567,14 @@ class ThreadedRDSSocketTest(SocketRDSTest, ThreadableTest):
         SocketRDSTest.__init__(self, methodName=methodName)
         ThreadableTest.__init__(self)
 
+    def setUp(self):
+        self.server_done = threading.Event()
+        super().setUp()
+
+    def tearDown(self):
+        self.server_done.set()
+        super().tearDown()
+
     def clientSetUp(self):
         self.cli = socket.socket(socket.PF_RDS, socket.SOCK_SEQPACKET, 0)
         try:
@@ -578,6 +587,10 @@ class ThreadedRDSSocketTest(SocketRDSTest, ThreadableTest):
             pass
 
     def clientTearDown(self):
+        # gh-136110: If the client socket is closed before the server
+        # received the message, the kernel drops it and the server hangs.
+        if not self.server_crashed:
+            self.server_done.wait(support.SHORT_TIMEOUT)
         self.cli.close()
         self.cli = None
         ThreadableTest.clientTearDown(self)
@@ -1860,19 +1873,16 @@ class GeneralModuleTests(unittest.TestCase):
     @unittest.skipUnless(support.is_resource_enabled('network'),
                          'network is not enabled')
     def test_idna(self):
-        # Check for internet access before running test
-        # (issue #12804, issue #25138).
-        with socket_helper.transient_internet('python.org'):
-            socket.gethostbyname('python.org')
-
-        # these should all be successful
         domain = 'испытание.pythontest.net'
-        socket.gethostbyname(domain)
-        socket.gethostbyname_ex(domain)
-        socket.getaddrinfo(domain,0,socket.AF_UNSPEC,socket.SOCK_STREAM)
-        # this may not work if the forward lookup chooses the IPv6 address, as that doesn't
-        # have a reverse entry yet
-        # socket.gethostbyaddr('испытание.python.org')
+
+        # gh-163274: Ignore transient internet issues
+        with socket_helper.transient_internet('python.org'):
+            socket.gethostbyname(domain)
+            socket.gethostbyname_ex(domain)
+            socket.getaddrinfo(domain,0,socket.AF_UNSPEC,socket.SOCK_STREAM)
+            # this may not work if the forward lookup chooses the IPv6 address,
+            # as that doesn't have a reverse entry yet
+            # socket.gethostbyaddr('испытание.python.org')
 
     def check_sendall_interrupted(self, with_timeout):
         # socketpair() is not strictly required, but it makes things easier.
@@ -3339,6 +3349,65 @@ class BasicUDPTest(ThreadedUDPSocketTest):
     def _testRecvFromNegative(self):
         self.cli.sendto(MSG, 0, (HOST, self.port))
 
+    # gh-69121: with MSG_TRUNC, recv() and recvfrom() must not return
+    # more bytes than requested, even if the datagram was longer.
+    @requireAttrs(socket, "MSG_TRUNC")
+    @unittest.skipIf(sys.platform == "win32", "Windows raises WSAEMSGSIZE")
+    def testRecvTrunc(self):
+        # Truncated read where recv() returns the real size of the datagram
+        msg = self.serv.recv(len(MSG) - 5, socket.MSG_TRUNC)
+        self.assertEqual(msg, MSG[:-5])
+
+        # Read the whole second datagram
+        msg = self.serv.recv(len(MSG2) + 5, socket.MSG_TRUNC)
+        self.assertEqual(msg, MSG2)
+
+    def _testRecvTrunc(self):
+        self.cli.sendto(MSG, 0, (HOST, self.port))
+        self.cli.sendto(MSG2, 0, (HOST, self.port))
+
+    @requireAttrs(socket, "MSG_TRUNC")
+    @requireAttrs(socket, "MSG_PEEK")
+    @unittest.skipIf(sys.platform == "win32", "Windows raises WSAEMSGSIZE")
+    def testRecvTruncPeek(self):
+        msg = self.serv.recv(len(MSG) - 5, socket.MSG_TRUNC | socket.MSG_PEEK)
+        self.assertEqual(msg, MSG[:-5])
+
+        msg = self.serv.recv(len(MSG))
+        self.assertEqual(msg, MSG)
+
+    def _testRecvTruncPeek(self):
+        self.cli.sendto(MSG, 0, (HOST, self.port))
+
+    @requireAttrs(socket, "MSG_TRUNC")
+    @unittest.skipIf(sys.platform == "win32", "Windows raises WSAEMSGSIZE")
+    def testRecvFromTrunc(self):
+        # Truncated read where recvfrom() returns the real size of the datagram
+        msg, addr = self.serv.recvfrom(len(MSG) - 5, socket.MSG_TRUNC)
+        self.assertEqual(msg, MSG[:-5])
+
+        # Read the whole second datagram
+        msg, addr = self.serv.recvfrom(len(MSG2) + 5, socket.MSG_TRUNC)
+        self.assertEqual(msg, MSG2)
+
+    def _testRecvFromTrunc(self):
+        self.cli.sendto(MSG, 0, (HOST, self.port))
+        self.cli.sendto(MSG2, 0, (HOST, self.port))
+
+    @requireAttrs(socket, "MSG_TRUNC")
+    @requireAttrs(socket, "MSG_PEEK")
+    @unittest.skipIf(sys.platform == "win32", "Windows raises WSAEMSGSIZE")
+    def testRecvFromTruncPeek(self):
+        msg, addr = self.serv.recvfrom(len(MSG) - 5,
+                                       socket.MSG_TRUNC | socket.MSG_PEEK)
+        self.assertEqual(msg, MSG[:-5])
+
+        msg, addr = self.serv.recvfrom(len(MSG))
+        self.assertEqual(msg, MSG)
+
+    def _testRecvFromTruncPeek(self):
+        self.cli.sendto(MSG, 0, (HOST, self.port))
+
 
 @unittest.skipUnless(HAVE_SOCKET_UDPLITE,
           'UDPLITE sockets required for this test.')
@@ -4342,7 +4411,8 @@ class SCMRightsTest(SendrecvmsgServerTimeoutBase):
             nbytes = self.sendmsgToServer([msg])
         self.assertEqual(nbytes, len(msg))
 
-    @unittest.skipIf(is_apple, "skipping, see issue #12958")
+    @unittest.skipIf(support.is_apple_mobile, "skipping, see issue gh-57167")
+    @support.requires_mac_ver(14, 0)
     def testFDPassEmpty(self):
         # Try to pass an empty FD array.  Can receive either no array
         # or an empty array.
@@ -5000,7 +5070,31 @@ class SendmsgUDPTest(SendmsgConnectionlessTests, SendrecvmsgUDPTestBase):
 
 @requireAttrs(socket.socket, "recvmsg")
 class RecvmsgUDPTest(RecvmsgTests, SendrecvmsgUDPTestBase):
-    pass
+
+    # gh-69121: with MSG_TRUNC, recvmsg() must not return more bytes than
+    # requested, even if the datagram was longer.
+    @requireAttrs(socket, "MSG_TRUNC")
+    def testRecvmsgTruncFlag(self):
+        # Truncated read where recvmsg() returns the real size of the datagram
+        msg, ancdata, flags, addr = self.doRecvmsg(self.serv_sock,
+                                                   len(MSG) - 5, 0,
+                                                   socket.MSG_TRUNC)
+        self.assertEqual(msg, MSG[:-5])
+        self.assertEqual(ancdata, [])
+        self.checkFlags(flags, eor=False)
+
+        # Read the whole second datagram
+        msg, ancdata, flags, addr = self.doRecvmsg(self.serv_sock,
+                                                   len(MSG2) + 5, 0,
+                                                   socket.MSG_TRUNC)
+        self.assertEqual(msg, MSG2)
+        self.assertEqual(ancdata, [])
+        # macOS copies MSG_TRUNC from the flags argument to msg_flags.
+        self.checkFlags(flags, eor=True, ignore=socket.MSG_TRUNC)
+
+    def _testRecvmsgTruncFlag(self):
+        self.sendToServer(MSG)
+        self.sendToServer(MSG2)
 
 @requireAttrs(socket.socket, "recvmsg_into")
 class RecvmsgIntoUDPTest(RecvmsgIntoTests, SendrecvmsgUDPTestBase):
@@ -6156,6 +6250,8 @@ class NetworkConnectionAttributesTest(SocketTCPTest, ThreadableTest):
         self.source_port = socket_helper.find_unused_port()
 
     def clientTearDown(self):
+        # TestCase cleanups run in the server thread and could close the
+        # socket while the client thread is still using it.
         if self.cli is not None:
             self.cli.close()
         self.cli = None
@@ -6169,7 +6265,6 @@ class NetworkConnectionAttributesTest(SocketTCPTest, ThreadableTest):
     def _testFamily(self):
         self.cli = socket.create_connection((HOST, self.port),
                             timeout=support.LOOPBACK_TIMEOUT)
-        self.addCleanup(self.cli.close)
         self.assertEqual(self.cli.family, 2)
 
     testSourceAddress = _justAccept
@@ -6177,7 +6272,6 @@ class NetworkConnectionAttributesTest(SocketTCPTest, ThreadableTest):
         self.cli = socket.create_connection((HOST, self.port),
                             timeout=support.LOOPBACK_TIMEOUT,
                             source_address=('', self.source_port))
-        self.addCleanup(self.cli.close)
         self.assertEqual(self.cli.getsockname()[1], self.source_port)
         # The port number being used is sufficient to show that the bind()
         # call happened.
@@ -6189,7 +6283,6 @@ class NetworkConnectionAttributesTest(SocketTCPTest, ThreadableTest):
         socket.setdefaulttimeout(42)
         try:
             self.cli = socket.create_connection((HOST, self.port))
-            self.addCleanup(self.cli.close)
         finally:
             socket.setdefaulttimeout(None)
         self.assertEqual(self.cli.gettimeout(), 42)
@@ -6201,7 +6294,6 @@ class NetworkConnectionAttributesTest(SocketTCPTest, ThreadableTest):
         socket.setdefaulttimeout(30)
         try:
             self.cli = socket.create_connection((HOST, self.port), timeout=None)
-            self.addCleanup(self.cli.close)
         finally:
             socket.setdefaulttimeout(None)
         self.assertEqual(self.cli.gettimeout(), None)
@@ -6214,7 +6306,6 @@ class NetworkConnectionAttributesTest(SocketTCPTest, ThreadableTest):
     testTimeoutValueNonamed = _justAccept
     def _testTimeoutValueNonamed(self):
         self.cli = socket.create_connection((HOST, self.port), 30)
-        self.addCleanup(self.cli.close)
         self.assertEqual(self.cli.gettimeout(), 30)
 
 
@@ -6912,6 +7003,11 @@ class TestSocketSharing(SocketTCPTest):
         data = self.serv.share(os.getpid())
         self.assertRaises(ValueError, socket.fromshare, data[:-1])
         self.assertRaises(ValueError, socket.fromshare, data+b"foo")
+
+        # socket.share() creates a socket handle for the target process using
+        # WSADuplicateSocket(), which must be closed to prevent a handle leak.
+        shared = socket.fromshare(data)
+        shared.close()
 
     def compareSockets(self, org, other):
         # socket sharing is expected to work only for blocking socket

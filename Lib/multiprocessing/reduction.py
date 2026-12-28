@@ -94,7 +94,7 @@ if sys.platform == 'win32':
 
     def send_handle(conn, handle, destination_pid):
         '''Send a handle over a local connection.'''
-        dh = DupHandle(handle, _winapi.DUPLICATE_SAME_ACCESS, destination_pid)
+        dh = DupHandle(handle, 0, destination_pid, _winapi.DUPLICATE_SAME_ACCESS)
         conn.send(dh)
 
     def recv_handle(conn):
@@ -103,7 +103,7 @@ if sys.platform == 'win32':
 
     class DupHandle(object):
         '''Picklable wrapper for a handle.'''
-        def __init__(self, handle, access, pid=None):
+        def __init__(self, handle, access, pid=None, options=0):
             if pid is None:
                 # We just duplicate the handle in the current process and
                 # let the receiving process steal the handle.
@@ -112,10 +112,11 @@ if sys.platform == 'win32':
             try:
                 self._handle = _winapi.DuplicateHandle(
                     _winapi.GetCurrentProcess(),
-                    handle, proc, access, False, 0)
+                    handle, proc, access, False, options)
             finally:
                 _winapi.CloseHandle(proc)
             self._access = access
+            self._options = options
             self._pid = pid
 
         def detach(self):
@@ -130,7 +131,8 @@ if sys.platform == 'win32':
             try:
                 return _winapi.DuplicateHandle(
                     proc, self._handle, _winapi.GetCurrentProcess(),
-                    self._access, False, _winapi.DUPLICATE_CLOSE_SOURCE)
+                    self._access, False,
+                    self._options | _winapi.DUPLICATE_CLOSE_SOURCE)
             finally:
                 _winapi.CloseHandle(proc)
 
