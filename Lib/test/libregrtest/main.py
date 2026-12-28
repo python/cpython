@@ -300,14 +300,6 @@ class Regrtest:
         ansi = get_colors()
         red, reset = ansi.BOLD_RED, ansi.RESET
 
-        if self.python_cmd:
-            # Temp patch for https://github.com/python/cpython/issues/94052
-            self.log(
-                "Re-running failed tests is not supported with --python "
-                "host runner option."
-            )
-            return
-
         self.first_state = self.get_state()
 
         print()
