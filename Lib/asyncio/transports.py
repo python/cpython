@@ -335,12 +335,3 @@ class _FlowControlMixin(Transport):
 
     def get_write_buffer_size(self):
         raise NotImplementedError
-
-
-def _check_ssl_timeouts(ssl_handshake_timeout, ssl_shutdown_timeout):
-    """Reject an SSL timeout that is not a positive number, NaN included."""
-    for name, timeout in (("ssl_handshake_timeout", ssl_handshake_timeout),
-                          ("ssl_shutdown_timeout", ssl_shutdown_timeout)):
-        if timeout is not None and not (timeout > 0):
-            raise ValueError(
-                f"{name} should be a positive number, got {timeout}")

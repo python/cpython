@@ -1,4 +1,3 @@
-Improve import time of :mod:`asyncio` by lazily importing :mod:`ssl`,
-:mod:`inspect`, :mod:`dataclasses` and the asyncio submodules for
-synchronization primitives, queues, streams, subprocesses, task groups,
-threads, timeouts and call graphs.
+Improve import time of :mod:`asyncio` by lazily importing :mod:`inspect`,
+:mod:`dataclasses` and the asyncio submodules for synchronization primitives,
+queues, streams, subprocesses, task groups, threads, timeouts and call graphs.

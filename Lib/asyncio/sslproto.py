@@ -58,6 +58,15 @@ def _create_transport_context(server_side, server_hostname):
     return sslcontext
 
 
+def _check_ssl_timeouts(ssl_handshake_timeout, ssl_shutdown_timeout):
+    """Reject an SSL timeout that is not a positive number, NaN included."""
+    for name, timeout in (("ssl_handshake_timeout", ssl_handshake_timeout),
+                          ("ssl_shutdown_timeout", ssl_shutdown_timeout)):
+        if timeout is not None and not (timeout > 0):
+            raise ValueError(
+                f"{name} should be a positive number, got {timeout}")
+
+
 def add_flowcontrol_defaults(high, low, kb):
     if high is None:
         if low is None:
@@ -276,8 +285,7 @@ class SSLProtocol(protocols.BufferedProtocol):
         self._ssl_buffer = bytearray(self.max_size)
         self._ssl_buffer_view = memoryview(self._ssl_buffer)
 
-        transports._check_ssl_timeouts(ssl_handshake_timeout,
-                                       ssl_shutdown_timeout)
+        _check_ssl_timeouts(ssl_handshake_timeout, ssl_shutdown_timeout)
         if ssl_handshake_timeout is None:
             ssl_handshake_timeout = constants.SSL_HANDSHAKE_TIMEOUT
         if ssl_shutdown_timeout is None:

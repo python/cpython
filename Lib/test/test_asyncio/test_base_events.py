@@ -64,9 +64,9 @@ class LazyImportTests(unittest.TestCase):
         import_helper.ensure_lazy_imports(
             "asyncio",
             {"asyncio.graph", "asyncio.locks", "asyncio.queues",
-             "asyncio.sslproto", "asyncio.staggered", "asyncio.streams",
-             "asyncio.subprocess", "asyncio.taskgroups", "asyncio.threads",
-             "asyncio.timeouts", "dataclasses", "inspect", "ssl"},
+             "asyncio.staggered", "asyncio.streams", "asyncio.subprocess",
+             "asyncio.taskgroups", "asyncio.threads", "asyncio.timeouts",
+             "dataclasses", "inspect"},
             additional_code=textwrap.dedent("""
                 async def main():
                     await asyncio.sleep(0)

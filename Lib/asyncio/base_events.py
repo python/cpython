@@ -32,19 +32,24 @@ import traceback
 import warnings
 import weakref
 
+try:
+    import ssl
+except ImportError:  # pragma: no cover
+    ssl = None
+
 from . import constants
 from . import coroutines
 from . import events
 from . import exceptions
 from . import futures
 from . import protocols
+from . import sslproto
 from . import tasks
 from . import transports
 from . import trsock
 from .log import logger
 
 lazy import inspect
-lazy from . import sslproto
 lazy from . import staggered
 lazy from . import timeouts
 
@@ -210,9 +215,7 @@ else:
 
 
 def _check_ssl_socket(sock):
-    # If ssl has not been imported yet, sock cannot be an SSLSocket.
-    ssl_socket_type = getattr(sys.modules.get('ssl'), 'SSLSocket', None)
-    if ssl_socket_type is not None and isinstance(sock, ssl_socket_type):
+    if ssl is not None and isinstance(sock, ssl.SSLSocket):
         raise TypeError("Socket cannot be of type SSLSocket")
 
 
@@ -1151,8 +1154,8 @@ class BaseEventLoop(events.AbstractEventLoop):
             raise ValueError(
                 'ssl_shutdown_timeout is only meaningful with ssl')
 
-        transports._check_ssl_timeouts(ssl_handshake_timeout,
-                                       ssl_shutdown_timeout)
+        sslproto._check_ssl_timeouts(ssl_handshake_timeout,
+                                     ssl_shutdown_timeout)
 
         if sock is not None:
             _check_ssl_socket(sock)
@@ -1385,10 +1388,10 @@ class BaseEventLoop(events.AbstractEventLoop):
         Return a new transport that *protocol* should start using
         immediately.
         """
-        if sslproto.ssl is None:
+        if ssl is None:
             raise RuntimeError('Python ssl module is not available')
 
-        if not isinstance(sslcontext, sslproto.ssl.SSLContext):
+        if not isinstance(sslcontext, ssl.SSLContext):
             raise TypeError(
                 f'sslcontext is expected to be an instance of ssl.SSLContext, '
                 f'got {sslcontext!r}')
@@ -1633,8 +1636,8 @@ class BaseEventLoop(events.AbstractEventLoop):
             raise ValueError(
                 'ssl_shutdown_timeout is only meaningful with ssl')
 
-        transports._check_ssl_timeouts(ssl_handshake_timeout,
-                                       ssl_shutdown_timeout)
+        sslproto._check_ssl_timeouts(ssl_handshake_timeout,
+                                     ssl_shutdown_timeout)
 
         if sock is not None:
             _check_ssl_socket(sock)
@@ -1757,8 +1760,8 @@ class BaseEventLoop(events.AbstractEventLoop):
             raise ValueError(
                 'ssl_shutdown_timeout is only meaningful with ssl')
 
-        transports._check_ssl_timeouts(ssl_handshake_timeout,
-                                       ssl_shutdown_timeout)
+        sslproto._check_ssl_timeouts(ssl_handshake_timeout,
+                                     ssl_shutdown_timeout)
 
         _check_ssl_socket(sock)
 
