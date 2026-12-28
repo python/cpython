@@ -3977,7 +3977,6 @@ class _TestConnection(BaseTestCase):
         event.set()
         cls._writefd(conn, b"baz")
 
-    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
     @unittest.skipUnless(HAS_REDUCTION, "test needs multiprocessing.reduction")
     @unittest.skipIf(sys.platform in ("win32", "darwin"),
                      "fd receipt is acknowledged on this platform")
