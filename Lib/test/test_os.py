@@ -2723,7 +2723,7 @@ class TestInvalidFD(unittest.TestCase):
         self.check(os.set_blocking, True)
 
 
-@unittest.skipUnless(hasattr(os, 'link'), 'requires os.link')
+@os_helper.skip_unless_hardlink
 class LinkTests(unittest.TestCase):
     def setUp(self):
         self.file1 = os_helper.TESTFN
@@ -2737,10 +2737,7 @@ class LinkTests(unittest.TestCase):
     def _test_link(self, file1, file2):
         create_file(file1)
 
-        try:
-            os.link(file1, file2)
-        except PermissionError as e:
-            self.skipTest('os.link(): %s' % e)
+        os.link(file1, file2)
         with open(file1, "rb") as f1, open(file2, "rb") as f2:
             self.assertTrue(os.path.sameopenfile(f1.fileno(), f2.fileno()))
 
@@ -3357,6 +3354,7 @@ class Win32SymlinkTests(unittest.TestCase):
             self.skipTest("test requires an app execution alias")
 
 @unittest.skipUnless(sys.platform == "win32", "Win32 specific tests")
+@os_helper.skip_unless_junction
 class Win32JunctionTests(unittest.TestCase):
     junction = 'junctiontest'
     junction_target = os.path.dirname(os.path.abspath(__file__))
@@ -5450,10 +5448,7 @@ class TestScandir(unittest.TestCase):
         os.mkdir(dirname)
         filename = self.create_file("file.txt")
         if link:
-            try:
-                os.link(filename, os.path.join(self.path, "link_file.txt"))
-            except PermissionError as e:
-                self.skipTest('os.link(): %s' % e)
+            os.link(filename, os.path.join(self.path, "link_file.txt"))
         if symlink:
             os.symlink(dirname, os.path.join(self.path, "symlink_dir"),
                        target_is_directory=True)
