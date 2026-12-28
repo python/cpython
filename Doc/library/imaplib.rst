@@ -232,7 +232,7 @@ are both equivalent to ``'1,3:5,8'``.
    Added support for the structured *message_set*.
 
 Command arguments that are parenthesized lists of atoms ---
-such as the *flag_list* argument of :meth:`~IMAP4.store` and the *flags*
+such as the *flags* argument of :meth:`~IMAP4.store` and the *flags*
 argument of :meth:`~IMAP4.append`,
 the *names* argument of :meth:`~IMAP4.status`,
 the *sort_criteria* argument of :meth:`~IMAP4.sort`,
@@ -800,7 +800,7 @@ An :class:`IMAP4` instance has the following methods:
    Request named status conditions for *mailbox*.
 
 
-.. method:: IMAP4.store(message_set, command, flag_list, *, uid=False)
+.. method:: IMAP4.store(message_set, command, flags, *, uid=False)
 
    Alters flag dispositions for messages in mailbox.  *command* is specified by
    section 6.4.6 of :rfc:`3501` as being one of "FLAGS", "+FLAGS", or "-FLAGS",
