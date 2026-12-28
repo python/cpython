@@ -49,6 +49,8 @@ except ImportError:
 ssl = import_helper.import_module("ssl")
 import _ssl
 
+support.requires_working_socket(module=True)
+
 from ssl import Purpose, TLSVersion, _TLSContentType, _TLSMessageType, _TLSAlertType
 
 Py_DEBUG_WIN32 = support.Py_DEBUG and sys.platform == 'win32'

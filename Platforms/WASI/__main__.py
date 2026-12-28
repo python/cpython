@@ -53,6 +53,11 @@ def main():
     pythoninfo_build = subcommands.add_parser(
         "pythoninfo-build", help="Display build info of the build Python"
     )
+    make_openssl = subcommands.add_parser(
+        "make-openssl",
+        help="Download and build OpenSSL for WASI to enable the `_ssl` and "
+        "`_hashlib` modules in the host/WASI build",
+    )
     configure_host = subcommands.add_parser(
         "configure-host",
         help="Run `configure` for the "
@@ -129,6 +134,7 @@ def main():
         make_build,
         build_python,
         pythoninfo_build,
+        make_openssl,
         configure_host,
         make_host,
         pythoninfo_host,
@@ -156,6 +162,7 @@ def main():
         configure_host,
         build_python,
         build_host,
+        make_openssl,
     ):
         subcommand.add_argument(
             "--clean",
@@ -181,7 +188,7 @@ def main():
         subcommand.add_argument(
             "_args", nargs="*", help="Extra arguments to pass to `configure`"
         )
-    for subcommand in build, configure_host, build_host, release:
+    for subcommand in build, configure_host, build_host, release, make_openssl:
         subcommand.add_argument(
             "--wasi-sdk",
             type=pathlib.Path,
@@ -210,6 +217,7 @@ def main():
         path,
         release,
         test,
+        make_openssl,
     ):
         subcommand.add_argument(
             "--host-triple",
@@ -233,11 +241,14 @@ def main():
             _build.make_build_python(context)
         case "pythoninfo-build":
             _build.pythoninfo_build_python(context)
+        case "make-openssl":
+            _build.make_openssl(context)
         case "configure-host":
             _build.configure_wasi_python(context)
         case "make-host":
             _build.make_wasi_python(context)
         case "build-host":
+            _build.make_openssl(context)
             _build.configure_wasi_python(context)
             _build.make_wasi_python(context)
         case "pythoninfo-host":
@@ -248,6 +259,9 @@ def main():
             _build.make_build_python(context)
             if not context.quiet:
                 _build.pythoninfo_build_python(context)
+
+            # Build the optional dependencies for the host/WASI Python
+            _build.make_openssl(context)
 
             # Configure and build the host/WASI Python
             _build.configure_wasi_python(context)
@@ -266,6 +280,7 @@ def main():
             _build.clean_contents(context)
             _build.configure_build_python(context)
             _build.make_build_python(context)
+            _build.make_openssl(context)
             _build.configure_wasi_python(context)
             _build.make_wasi_python(context)
             _package.gather(context)

@@ -54,6 +54,10 @@ jobs:
       run: python3 Platforms/WASI make-build-python
     - name: "Display build info of the build Python"
       run: python3 Platforms/WASI pythoninfo-build
+    - name: "Build OpenSSL for WASI"
+      run: python3 Platforms/WASI make-openssl
+      env:
+        WASI_SDK_PATH: ${{ steps.install-wasi-sdk.outputs.wasi-sdk-path }}
     - name: "Configure host/WASI Python"
       # `--with-pydebug` inferred from configure-build-python
       run: python3 Platforms/WASI configure-host -- --config-cache
