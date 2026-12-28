@@ -2191,6 +2191,7 @@ class PathTest(PurePathTest):
             child_dir_path.chmod(old_child_dir_mode)
 
     @needs_windows
+    @os_helper.skip_unless_junction
     def test_delete_inner_junction(self):
         import _winapi
         tmp = self.cls(self.base, 'delete')
@@ -2215,6 +2216,7 @@ class PathTest(PurePathTest):
         self.assertTrue(file1.exists())
 
     @needs_windows
+    @os_helper.skip_unless_junction
     def test_delete_outer_junction(self):
         import _winapi
         tmp = self.cls(self.base, 'delete')
