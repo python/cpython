@@ -265,7 +265,8 @@ def find_shared(paths, name):
     name is the abbreviated name given to find_library().
     Process: search "paths" for archive, and if an archive is found
     return the result of get_member().
-    If an archive is not found then return None
+    If an archive is not found, or no matching member is found in it,
+    return (None, None).
     """
     for dir in paths:
         # /lib is a symbolic link to /usr/lib, skip it
