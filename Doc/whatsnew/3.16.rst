@@ -729,6 +729,9 @@ multiprocessing
   ``N=buffersize-processes`` arguments).
   (Contributed by Oleksandr Baltian in :gh:`136871`.)
 
+* :func:`multiprocessing.connection.Client` now supports IPv6 addresses.
+  (Contributed by Serhiy Storchaka in :gh:`90966`.)
+
 
 os
 --
@@ -1222,6 +1225,33 @@ Optimizations
   at every nesting level. The ``async_generators`` pyperformance benchmark is
   about 30% faster.
   (Contributed by Shamil Abdulaev in :gh:`158304`.)
+
+* The import time for several standard library modules has been improved,
+  including
+  :mod:`argparse`,
+  :mod:`asyncio`,
+  :mod:`bdb`,
+  :mod:`code`,
+  :mod:`encodings`,
+  :mod:`ftplib`,
+  :mod:`importlib`,
+  :mod:`pdb`,
+  :mod:`shutil`,
+  :mod:`traceback`,
+  :mod:`urllib.request`,
+  and :mod:`xml.sax.saxutils`.
+
+  (Contributed by
+  Alexandre Zollinger Chohfi,
+  Andrew Svetlov,
+  Brett Cannon,
+  Brittany Reynoso,
+  Hugo van Kemenade,
+  Jelle van der Waa,
+  Juan Miguel Carceller,
+  Maxime David,
+  Savannah Ostrowski,
+  and Victor Stinner in :gh:`154675`.)
 
 
 ast

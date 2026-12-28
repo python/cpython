@@ -1335,7 +1335,9 @@ class PathTest(PurePathTest):
         self.assertTrue(target.exists())
         self.assertEqual(source.read_text(), target.read_text())
         target_st = target.stat()
-        self.assertLessEqual(source_st.st_atime, target_st.st_atime)
+        if os.name != 'nt':
+            # On Windows the access time is not copied.
+            self.assertLessEqual(source_st.st_atime, target_st.st_atime)
         self.assertLessEqual(source_st.st_mtime, target_st.st_mtime)
         self.assertEqual(source_st.st_mode, target_st.st_mode)
         if hasattr(source_st, 'st_flags'):
@@ -1574,7 +1576,9 @@ class PathTest(PurePathTest):
         target_sts = [target.joinpath(subpath).stat() for subpath in subpaths]
 
         for source_st, target_st in zip(source_sts, target_sts):
-            self.assertLessEqual(source_st.st_atime, target_st.st_atime)
+            if os.name != 'nt':
+                # On Windows the access time is not copied.
+                self.assertLessEqual(source_st.st_atime, target_st.st_atime)
             self.assertLessEqual(source_st.st_mtime, target_st.st_mtime)
             self.assertEqual(source_st.st_mode, target_st.st_mode)
             if hasattr(source_st, 'st_flags'):
@@ -2191,6 +2195,7 @@ class PathTest(PurePathTest):
             child_dir_path.chmod(old_child_dir_mode)
 
     @needs_windows
+    @os_helper.skip_unless_junction
     def test_delete_inner_junction(self):
         import _winapi
         tmp = self.cls(self.base, 'delete')
@@ -2215,6 +2220,7 @@ class PathTest(PurePathTest):
         self.assertTrue(file1.exists())
 
     @needs_windows
+    @os_helper.skip_unless_junction
     def test_delete_outer_junction(self):
         import _winapi
         tmp = self.cls(self.base, 'delete')

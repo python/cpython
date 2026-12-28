@@ -2662,9 +2662,15 @@ _winapi_WaitForMultipleObjects_impl(PyObject *module, PyObject *handle_seq,
         handles[nhandles++] = sigint_event;
     }
 
-    Py_BEGIN_ALLOW_THREADS
-    if (sigint_event != NULL)
+    if (sigint_event != NULL) {
         ResetEvent(sigint_event);
+        /* Check for a signal which arrived before the event was reset. */
+        if (PyErr_CheckSignals()) {
+            return NULL;
+        }
+    }
+
+    Py_BEGIN_ALLOW_THREADS
     result = WaitForMultipleObjects((DWORD) nhandles, handles,
                                     wait_flag, milliseconds);
     Py_END_ALLOW_THREADS

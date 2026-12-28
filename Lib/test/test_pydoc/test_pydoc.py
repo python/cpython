@@ -2217,6 +2217,10 @@ class PydocFodderTest(unittest.TestCase):
 )
 class PydocServerTest(unittest.TestCase):
     """Tests for pydoc._start_server"""
+    def setUp(self):
+        # Connect to the local server directly, not through a proxy.
+        self.enterContext(os_helper.EnvironmentVarGuard())['no_proxy'] = '*'
+
     def tearDown(self):
         self.assertIs(sys.modules['pydoc'], pydoc)
 
