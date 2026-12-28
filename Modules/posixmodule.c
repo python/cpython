@@ -10623,10 +10623,13 @@ wait_helper(PyObject *module, pid_t pid, int status, struct rusage *ru)
         return NULL;
 
     /* XXX(nnorwitz): Copied (w/mods) from resource.c, there should be only one. */
-    result = PyStructSequence_New((PyTypeObject*) struct_rusage);
-    Py_DECREF(struct_rusage);
-    if (!result)
+    /* gh-75754: Call resource.struct_rusage instead of using
+       PyStructSequence_New(), since it can be replaced with any object. */
+    PyObject *values = PyTuple_New(16);
+    if (values == NULL) {
+        Py_DECREF(struct_rusage);
         return NULL;
+    }
 
     int pos = 0;
 
@@ -10638,10 +10641,11 @@ wait_helper(PyObject *module, pid_t pid, int status, struct rusage *ru)
     do {                                                     \
         PyObject *item = (CALL);                             \
         if (item == NULL) {                                  \
-            Py_DECREF(result);                               \
+            Py_DECREF(values);                               \
+            Py_DECREF(struct_rusage);                        \
             return NULL;                                     \
         }                                                    \
-        PyStructSequence_SET_ITEM(result, pos++, item);      \
+        PyTuple_SET_ITEM(values, pos++, item);               \
     } while(0)
 
     SET_RESULT(PyFloat_FromDouble(doubletime(ru->ru_utime)));
@@ -10661,6 +10665,14 @@ wait_helper(PyObject *module, pid_t pid, int status, struct rusage *ru)
     SET_RESULT(PyLong_FromLong(ru->ru_nvcsw));
     SET_RESULT(PyLong_FromLong(ru->ru_nivcsw));
 #undef SET_RESULT
+    assert(pos == 16);
+
+    result = PyObject_CallOneArg(struct_rusage, values);
+    Py_DECREF(values);
+    Py_DECREF(struct_rusage);
+    if (result == NULL) {
+        return NULL;
+    }
 
     return Py_BuildValue("NiN", PyLong_FromPid(pid), status, result);
 }
