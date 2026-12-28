@@ -4661,6 +4661,8 @@ class ThreadedTests(unittest.TestCase):
 
     def test_socketserver(self):
         """Using socketserver to create and manage SSL connections."""
+        # Connect to the local server directly, not through a proxy.
+        self.enterContext(os_helper.EnvironmentVarGuard())['no_proxy'] = '*'
         server = make_https_server(self, certfile=SIGNED_CERTFILE)
         # try to connect
         if support.verbose:
