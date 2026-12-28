@@ -2357,6 +2357,33 @@ class TestArchives(BaseTest, unittest.TestCase):
                 self.assertEqual(cm.exception.filename, tmp_file)
                 self.assertFalse(os.path.exists(f'{TESTFN}.zip'))
 
+    def test_make_tarfile_basedir_nodir(self):
+        # gh-164805: Test with base_dir that does not exist.
+        root_dir = self.mkdtemp()
+        base_name = os.path.join(root_dir, 'archive')
+        create_file(f'{base_name}.tar', 'old')
+        with self.assertRaises(FileNotFoundError) as cm:
+            make_archive(base_name, 'tar', root_dir, 'nonexisting')
+        self.assertEqual(cm.exception.errno, errno.ENOENT)
+        self.assertEqual(cm.exception.filename,
+                         os.path.join(root_dir, 'nonexisting'))
+        # The existing archive is not overwritten.
+        self.assertEqual(read_file(f'{base_name}.tar'), 'old')
+
+    @support.requires_zlib()
+    def test_make_zipfile_basedir_nodir(self):
+        # gh-164805: Test with base_dir that does not exist.
+        root_dir = self.mkdtemp()
+        base_name = os.path.join(root_dir, 'archive')
+        create_file(f'{base_name}.zip', 'old')
+        with self.assertRaises(FileNotFoundError) as cm:
+            make_archive(base_name, 'zip', root_dir, 'nonexisting')
+        self.assertEqual(cm.exception.errno, errno.ENOENT)
+        self.assertEqual(cm.exception.filename,
+                         os.path.join(root_dir, 'nonexisting'))
+        # The existing archive is not overwritten.
+        self.assertEqual(read_file(f'{base_name}.zip'), 'old')
+
     ### shutil.unpack_archive
 
     def check_unpack_archive(self, format, **kwargs):

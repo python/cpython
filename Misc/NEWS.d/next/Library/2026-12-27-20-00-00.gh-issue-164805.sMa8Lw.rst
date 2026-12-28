@@ -1,0 +1,2 @@
+:func:`shutil.make_archive` no longer overwrites an existing archive if
+*base_dir* does not exist.
