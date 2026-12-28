@@ -3,8 +3,11 @@
 
 from idlelib import pyshell
 import os
+import sys
 import unittest
-from test.support import requires
+from unittest import mock
+from test.support import os_helper, requires
+from test.support.script_helper import assert_python_ok
 from tkinter import Tk
 
 
@@ -36,6 +39,24 @@ class FunctionTest(unittest.TestCase):
         eq(pyshell.fix_user_path(['', '/a', idlelib_dir, '/b']), ['', '/a', '/b'])
         eq(pyshell.fix_user_path(['/a', '/b']), ['/a', '/b'])
         eq(pyshell.fix_user_path([idlelib_dir]), [])
+
+    def test_shadowed_stdlib(self):
+        # gh-70331: user files in the current directory must not shadow
+        # the stdlib modules imported by IDLE.
+        with os_helper.temp_dir() as cwd:
+            for name in ('os', 'random', 'tkinter'):
+                os_helper.create_empty_file(os.path.join(cwd, f'{name}.py'))
+            for module in 'idlelib', 'idlelib.idle', 'idlelib.pyshell':
+                with self.subTest(module=module):
+                    assert_python_ok('-m', module, '-h',
+                                     __isolated=False, __cwd=cwd)
+
+    def test_build_subprocess_arglist(self):
+        interp = mock.Mock(port=1234)
+        args = pyshell.ModifiedInterpreter.build_subprocess_arglist(interp)
+        # gh-70331: -P keeps the current directory out of sys.path.
+        self.assertEqual(args[:2], [sys.executable, '-P'])
+        self.assertEqual(args[-1], '1234')
 
 
 class PyShellFileListTest(unittest.TestCase):
@@ -107,6 +128,19 @@ class PyShellTest(unittest.TestCase):
         self.assertIn('console', text.tag_names('iomark-1c'))
         self.assertNotIn('console', text.tag_names('iomark-7c'))
         self.assertEqual(shell.shell_sidebar.line_prompts, {3: '>>>'})
+
+    def test_write_not_undoable(self):
+        # gh-67804: neither the output nor the input before it can be undone.
+        shell = self.shell
+        text = shell.text
+        text.insert('iomark', 'stmt')
+        shell.resetoutput()
+        self.assertEqual(shell.write('out\n', 'stdout'), 4)
+        shell.undo.undo_event(None)
+        self.assertEqual(text.get('1.0', 'end-1c'), 'stmt\nout\n')
+        text.insert('end-1c', 'abc')
+        shell.undo.undo_event(None)
+        self.assertEqual(text.get('1.0', 'end-1c'), 'stmt\nout\n')
 
 
 class InputStatementlTest(unittest.TestCase):

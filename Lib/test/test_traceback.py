@@ -587,6 +587,13 @@ class TracebackCases(unittest.TestCase):
         output = traceback.format_exception_only(Exception("projector"))
         self.assertEqual(output, ["Exception: projector\n"])
 
+    @support.subTests("arg", [NotImplemented, "invalid syntax"])
+    def test_format_syntax_error_message(self, arg):
+        exc = SyntaxError(arg)
+        lines = traceback.format_exception_only(type(exc), exc)
+        result = "".join(lines)
+        self.assertIn(str(arg), result)
+
     def test_exception_is_None(self):
         NONE_EXC_STRING = 'NoneType: None\n'
         excfile = StringIO()
@@ -3431,6 +3438,17 @@ class TestStack(unittest.TestCase):
             ['  File "foo.py", line 1, in fred\n    line\n'],
             s.format())
 
+    @support.subTests("extracted_list", [
+        [('foo.py', 1, 'fred', 'line')],
+        [traceback.FrameSummary('foo.py', 1, 'fred', line='line')],
+        traceback.StackSummary.from_list([('foo.py', 1, 'fred', 'line')]),
+    ])
+    def test_print_list_matches_format_list(self, extracted_list):
+        file = StringIO()
+        traceback.print_list(extracted_list, file=file)
+        formatted_lines = traceback.format_list(extracted_list)
+        self.assertEqual(file.getvalue(), ''.join(formatted_lines))
+
     def test_locals(self):
         linecache.updatecache('/foo.py', globals())
         c = test_code('/foo.py', 'method')
@@ -5108,6 +5126,32 @@ class SuggestionFormattingTestBase(SuggestionFormattingTestMixin):
 
         actual = self.get_suggestion(func)
         self.assertIn("forget to import '_io'", actual)
+
+    def test_name_error_with_bad_getattr(self):
+        class A:
+            def __getattr__(self, x):
+                spam
+
+        actual = self.get_suggestion(A(), "eggs")
+        self.assertIn("name 'spam' is not defined", actual)
+
+    def test_name_error_with_bad_getattribute(self):
+
+        class A:
+            def __getattribute__(self, x):
+                spam
+
+        actual = self.get_suggestion(A(), "eggs")
+        self.assertIn("name 'spam' is not defined", actual)
+
+    def test_name_error_with_bad_property(self):
+        class A:
+            @property
+            def eggs(self):
+                eggs
+
+        actual = self.get_suggestion(A(), "eggs")
+        self.assertIn("name 'eggs' is not defined", actual)
 
 
 
