@@ -4016,6 +4016,35 @@ def bœr():
         self.assertIn("*** No help for 'testcmdwithnodocs'; __doc__ string missing", output,
                       'Calling help on a command with no docs should print an error')
 
+    @unittest.skipUnless(hasattr(signal, 'pthread_kill'), 'requires pthread_kill')
+    def test_sigint_in_c_function(self):
+        # gh-164261: SIGINT should stop immediately in the frame which
+        # executes a long call of a C function, not after the call returns.
+        script = f"""
+            import signal, threading, time
+            def interrupt():
+                time.sleep(0.5)
+                signal.pthread_kill(threading.main_thread().ident, signal.SIGINT)
+            def f():
+                return 42
+            threading.Thread(target=interrupt).start()
+            start = time.monotonic()
+            time.sleep({support.SHORT_TIMEOUT})
+        """
+        commands = """
+            continue
+            p time.monotonic() - start < 10
+            break f
+            p f()
+            quit
+        """
+        stdout, stderr = self.run_pdb_script(script, commands)
+        self.assertIn("Program interrupted. (Use 'cont' to resume).", stdout)
+        self.assertIn('-> time.sleep(', stdout)
+        self.assertIn('True', stdout)
+        self.assertIn('42', stdout)
+        self.assertNotIn('sigint_handler', stdout)
+
     def test_issue13183(self):
         script = """
             from bar import bar

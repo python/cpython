@@ -1,0 +1,4 @@
+Pressing :kbd:`Ctrl-C` in :mod:`pdb` while the program executes a long call
+of a C function, for example :func:`time.sleep`, now stops immediately in
+the calling frame instead of after the call returns or in the internal code
+of :mod:`pdb`.
