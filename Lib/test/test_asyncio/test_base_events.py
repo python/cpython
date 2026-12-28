@@ -75,6 +75,25 @@ class LazyImportTests(unittest.TestCase):
                 asyncio.run(main())
             """))
 
+    def test_pending_task_at_shutdown(self):
+        # Lazy imports cannot be resolved at interpreter shutdown,
+        # so the task repr must not depend on them.
+        code = textwrap.dedent("""
+            import asyncio
+
+            async def waiter(fut):
+                await fut
+
+            loop = asyncio.new_event_loop()
+            fut = loop.create_future()
+            task = loop.create_task(waiter(fut))
+            loop.run_until_complete(asyncio.sleep(0))
+        """)
+        _, _, err = assert_python_ok("-c", code)
+        self.assertIn(b"Task was destroyed but it is pending!", err)
+        self.assertIn(b"wait_for=<Future pending", err)
+        self.assertNotIn(b"ImportError", err)
+
     def test_submodule_names_exported(self):
         # asyncio/__init__.py lists the names of lazy submodules by hand.
         not_exported = {
