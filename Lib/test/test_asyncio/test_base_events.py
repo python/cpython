@@ -3,7 +3,9 @@
 import concurrent.futures
 import contextvars
 import errno
+import importlib
 import math
+import pkgutil
 import platform
 import socket
 import sys
@@ -73,18 +75,29 @@ class LazyImportTests(unittest.TestCase):
                 asyncio.run(main())
             """))
 
-    def test_lazy_names_exported(self):
-        # asyncio/__init__.py lists the names of these modules by hand.
-        for module in (
-            asyncio.graph, asyncio.locks, asyncio.queues, asyncio.streams,
-            asyncio.subprocess, asyncio.taskgroups, asyncio.threads,
-            asyncio.timeouts,
-        ):
-            for name in module.__all__:
-                with self.subTest(module=module.__name__, name=name):
+    def test_submodule_names_exported(self):
+        # asyncio/__init__.py lists the names of lazy submodules by hand.
+        not_exported = {
+            '__main__', 'proactor_events', 'selector_events', 'staggered',
+            'windows_utils',
+        }
+        if sys.platform == 'win32':
+            not_exported.add('unix_events')
+        else:
+            not_exported.add('windows_events')
+
+        exported = set()
+        for info in pkgutil.iter_modules(asyncio.__path__):
+            if info.name in not_exported:
+                continue
+            module = importlib.import_module(f'asyncio.{info.name}')
+            for name in getattr(module, '__all__', ()):
+                with self.subTest(module=info.name, name=name):
                     self.assertIn(name, asyncio.__all__)
                     self.assertIs(getattr(asyncio, name),
                                   getattr(module, name))
+                exported.add(name)
+        self.assertEqual(set(asyncio.__all__) - exported, set())
 
 
 class BaseEventTests(test_utils.TestCase):
