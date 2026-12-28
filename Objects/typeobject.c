@@ -1079,6 +1079,9 @@ set_version_unlocked(PyTypeObject *tp, unsigned int version)
         _Py_atomic_add_uint16(&tp->tp_versions_used, 1);
     }
 #endif
+    if (version) {
+        tp->_tp_version_requests = 0;
+    }
     FT_ATOMIC_STORE_UINT_RELAXED(tp->tp_version_tag, version);
 }
 
@@ -1254,6 +1257,8 @@ _PyType_SetVersion(PyTypeObject *tp, unsigned int version)
 }
 
 #define MAX_VERSIONS_PER_CLASS 1000
+/* Versions that a class can use before assign_version_tag() backs off */
+#define VERSIONS_BEFORE_BACKOFF 100
 #if _Py_ATTR_CACHE_UNUSED < MAX_VERSIONS_PER_CLASS
 #error "_Py_ATTR_CACHE_UNUSED must be bigger than max"
 #endif
@@ -1289,6 +1294,16 @@ assign_version_tag(PyInterpreterState *interp, PyTypeObject *type)
     if (type->tp_versions_used >= MAX_VERSIONS_PER_CLASS) {
         /* (this includes `tp_versions_used == _Py_ATTR_CACHE_UNUSED`) */
         return 0;
+    }
+    /* After the first versions, make each new one need one more request than
+     * the previous one.  Otherwise a class that is looked up after every
+     * modification would soon reach MAX_VERSIONS_PER_CLASS. */
+    int needed = type->tp_versions_used - VERSIONS_BEFORE_BACKOFF;
+    if (type->_tp_version_requests < needed) {
+        type->_tp_version_requests++;
+        if (type->_tp_version_requests < needed) {
+            return 0;
+        }
     }
 
     PyObject *bases = lookup_tp_bases(type);

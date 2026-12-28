@@ -242,6 +242,10 @@ struct _typeobject {
      */
     uint16_t tp_versions_used;
 
+    /* Number of times a new tp_version_tag was requested since the last one
+     * was assigned. Protected by the type lock. */
+    uint16_t _tp_version_requests;
+
      /* Virtual iterator next function.
       * This function must escape to any code that can result in
       * the GC being run, such as Py_DECREF.  */

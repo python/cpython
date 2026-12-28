@@ -1,0 +1,2 @@
+The type attribute cache is no longer disabled for a class after 1000
+modifications with a lookup after each of them. It now takes about 400,000.

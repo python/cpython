@@ -93,14 +93,32 @@ class TypeCacheTests(unittest.TestCase):
         class C:
             x = 0
 
-        type_assign_version(C)
-        orig_version = type_get_version(C)
-        for i in range(1001):
-            C.x = i
-            type_assign_version(C)
+        for used in range(1000):
+            type_modified(C)
+            # After 100 versions, each one needs one more request
+            for _ in range(used - 100 - 1):
+                if type_assign_version(C):
+                    self.fail(f"version {used} was assigned too early")
+            self.assertEqual(type_assign_version(C), 1)
 
-        new_version = type_get_version(C)
-        self.assertEqual(new_version, 0)
+        type_modified(C)
+        for _ in range(1001):
+            type_assign_version(C)
+        self.assertEqual(type_get_version(C), 0)
+
+    def test_many_modifications(self):
+        # gh-156339: The cache should not be disabled for a class that is
+        # looked up after each of many modifications
+        class C:
+            pass
+
+        for i in range(5000):
+            C.x = i
+            self.assertEqual(C.x, i)
+
+        for _ in range(1000):
+            C.x
+        self.assertNotEqual(type_get_version(C), 0)
 
     def test_119462(self):
 
