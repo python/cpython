@@ -4776,8 +4776,8 @@ large_floor_div(PyLongObject *a, PyLongObject *b)
         stwodigits t = (stwodigits)(x % y);
         Py_ssize_t i = size_a - 2;
         if (q < PyLong_BASE || i == 0) {
-            /* If r < q, the leading digits are not enough.  Take the lower
-               digits into account one at a time, most significant first.
+            /* If r < q, the leading digits are not enough. t starts as r. Take
+               the lower digits into account one at a time, most significant first.
                After the digits at index i and above have been used, with
                C = PyLong_BASE**i,
 
