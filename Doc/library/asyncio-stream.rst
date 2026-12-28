@@ -327,8 +327,9 @@ StreamWriter
       memoryview object.
 
       The underlying transport may keep a reference to *data* rather than
-      copying it.  Mutable buffers such as :class:`bytearray` or
-      :class:`memoryview` must not be modified until the data has been sent;
+      copying it.  Mutable buffers such as a :class:`bytearray` or a
+      :class:`memoryview` of one must not be modified until the data has
+      been sent;
       attempting to resize a queued :class:`bytearray` may raise
       :exc:`BufferError`.
 
@@ -400,12 +401,10 @@ StreamWriter
       returns immediately.
 
       Because :meth:`drain` returns once the write buffer is below the
-      watermark (or immediately if it has not reached the high watermark),
-      it does not guarantee that all queued data has been sent.  Mutable
-      buffers passed to :meth:`write` or :meth:`writelines` must not be
-      reused or modified until the write buffer has completely emptied
-      (for example, when :meth:`WriteTransport.get_write_buffer_size` returns
-      ``0`` or after :meth:`wait_closed` completes).
+      low watermark (or immediately if it has not reached the high
+      watermark), it does not guarantee that all queued data has been sent.
+      Mutable buffers passed to :meth:`write` or :meth:`writelines` must not
+      be reused or modified until the write buffer has completely emptied.
 
       .. note::
 
