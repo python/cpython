@@ -2582,6 +2582,12 @@ types.
 
       func(C())  # Passes static type check
 
+   The metaclass of :class:`Protocol` is a subclass of :class:`abc.ABCMeta`.
+   You can mark a protocol method with :deco:`abc.abstractmethod` to require
+   explicit subclasses to implement it before they can be instantiated.
+   This does not affect classes like ``C`` that satisfy the protocol without
+   inheriting from it.
+
    See :pep:`544` for more details. Protocol classes decorated with
    :deco:`runtime_checkable` (described later) act as simple-minded runtime
    protocols that check only the presence of given attributes, ignoring their
