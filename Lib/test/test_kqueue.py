@@ -21,6 +21,11 @@ class TestKQueue(unittest.TestCase):
         self.assertTrue(kq.closed)
         self.assertRaises(ValueError, kq.fileno)
 
+    def test_constants(self):
+        # gh-72402: must not be negative if C long is 32-bit.
+        self.assertEqual(select.KQ_NOTE_EXIT, 0x80000000)
+        self.assertGreater(select.KQ_NOTE_PCTRLMASK, 0)
+
     def test_create_event(self):
         from operator import lt, le, gt, ge
 
