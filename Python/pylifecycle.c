@@ -821,7 +821,7 @@ pycore_init_types(PyInterpreterState *interp)
     }
 
     if (_Py_IsMainInterpreter(interp)) {
-      _PyXI_InitTypesMain();
+        _PyXI_InitTypesMain();
     }
 
     status = _PyXI_InitTypes(interp);

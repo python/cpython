@@ -3250,7 +3250,7 @@ _PyXI_Fini(PyInterpreterState *interp)
 }
 
 void
-_PyXI_InitTypesMain()
+_PyXI_InitTypesMain(void)
 {
     init_main_static_exctypes();
 }
