@@ -37,6 +37,7 @@
 #include "pycore_pyerrors.h"      // _PyErr_ChainExceptions1()
 #include "pycore_pylifecycle.h"   // _PyInterpreterConfig_InitFromDict()
 #include "pycore_pystate.h"       // _PyThreadState_GET()
+#include "pycore_pythread.h"      // PyThread_start_joinable_thread()
 #include "pycore_runtime_structs.h" // _PY_NSMALLPOSINTS
 #include "pycore_time.h"          // _PyTime_FromSecondsObject()
 #include "pycore_unicodeobject.h" // _PyUnicode_TransformDecimalAndSpaceToASCII()
@@ -2157,6 +2158,85 @@ pending_identify(PyObject *self, PyObject *args)
     return res;
 }
 
+#if defined(HAVE_FORK) && defined(Py_CAN_START_THREADS)
+struct tracemalloc_fork_data {
+    PyEvent ready;
+    PyEvent forked;
+    PyEvent updated;
+};
+
+static void
+hold_tracemalloc_lock(void *arg)
+{
+    struct tracemalloc_fork_data *data = arg;
+    PyMutex *lock = &_PyRuntime.tracemalloc.tables_lock;
+    PyMutex_LockFlags(lock, _Py_LOCK_DONT_DETACH);
+    _PyEvent_Notify(&data->ready);
+
+    // Finish the simulated update when the forking thread waits for us,
+    // or after fork() if it didn't wait (gh-164531).
+    while (!(_Py_atomic_load_uint8(&lock->_bits) & _Py_HAS_PARKED)) {
+        if (PyEvent_WaitTimed(&data->forked, 1000000, 0)) {
+            break;
+        }
+    }
+    _PyEvent_Notify(&data->updated);
+    PyMutex_Unlock(lock);
+
+    // Model a library holding a lock needed by an atfork handler.
+    // The parent must be able to wait for this allocation to finish.
+    PyEvent_Wait(&data->forked);
+    PyMem_RawFree(PyMem_RawMalloc(123));
+}
+
+static PyObject *
+fork_with_tracemalloc_lock(PyObject *self, PyObject *Py_UNUSED(args))
+{
+    struct tracemalloc_fork_data data = {0};
+    PyThread_ident_t ident;
+    PyThread_handle_t handle;
+    if (PyThread_start_joinable_thread(hold_tracemalloc_lock, &data,
+                                       &ident, &handle) < 0) {
+        return PyErr_Format(PyExc_RuntimeError, "cannot start thread");
+    }
+    PyEvent_Wait(&data.ready);
+
+    PyOS_BeforeFork();
+    pid_t pid = fork();
+    int saved_errno = errno;
+    if (pid == 0) {
+        // A native atfork handler may allocate before the child resets
+        // its locks.  Resetting the lock alone would lose the update.
+        void *ptr = PyMem_RawMalloc(123);
+        if (ptr == NULL) {
+            _exit(1);
+        }
+        if (PyTraceMalloc_Track(1, (uintptr_t)ptr, 123) != 0 ||
+            PyTraceMalloc_Untrack(1, (uintptr_t)ptr) != 0) {
+            _exit(1);
+        }
+        PyOS_AfterFork_Child();
+        PyObject *tb = _PyTraceMalloc_GetTraceback(0, (uintptr_t)ptr);
+        PyMem_RawFree(ptr);
+        if (!_PyEvent_IsSet(&data.updated) || tb == NULL || tb == Py_None) {
+            _exit(1);
+        }
+        Py_DECREF(tb);
+    }
+    else {
+        _PyEvent_Notify(&data.forked);
+        PyThread_join_thread(handle);
+        PyOS_AfterFork_Parent();
+        if (pid < 0) {
+            errno = saved_errno;
+            return PyErr_SetFromErrno(PyExc_OSError);
+        }
+    }
+    return PyLong_FromPid(pid);
+}
+#endif
+
+
 static PyObject *
 tracemalloc_get_traceback(PyObject *self, PyObject *args)
 {
@@ -3601,6 +3681,10 @@ static PyMethodDef module_functions[] = {
     {"pending_threadfunc", _PyCFunction_CAST(pending_threadfunc),
      METH_VARARGS | METH_KEYWORDS},
     {"pending_identify", pending_identify, METH_VARARGS, NULL},
+#if defined(HAVE_FORK) && defined(Py_CAN_START_THREADS)
+    {"fork_with_tracemalloc_lock", fork_with_tracemalloc_lock,
+     METH_NOARGS, NULL},
+#endif
     {"_PyTraceMalloc_GetTraceback", tracemalloc_get_traceback, METH_VARARGS},
     {"test_tstate_capi", test_tstate_capi, METH_NOARGS, NULL},
     {"_PyUnicode_TransformDecimalAndSpaceToASCII", unicode_transformdecimalandspacetoascii, METH_O},

@@ -131,6 +131,85 @@ set_reentrant(int reentrant)
 }
 
 
+#ifdef HAVE_FORK
+#define forking_thread _PyRuntime.tracemalloc.forking
+#define fork_contended _PyRuntime.tracemalloc.fork_contended
+
+void
+_PyTraceMalloc_BeforeFork(void)
+{
+    // Stopping the world doesn't stop detached threads from tracing raw
+    // allocations. Don't let fork() copy a partially updated hash table.
+    TABLES_LOCK();
+    _Py_atomic_store_int(&fork_contended, 0);
+    _Py_atomic_store_ptr(&forking_thread, _PyThreadState_GET());
+}
+
+void
+_PyTraceMalloc_AfterFork_Parent(void)
+{
+    _Py_atomic_store_ptr(&forking_thread, NULL);
+    TABLES_UNLOCK();
+}
+
+void
+_PyTraceMalloc_AfterFork_Child(void)
+{
+    // The parking lot has been cleared. Any waiters are gone.
+    if (_Py_atomic_load_ptr(&forking_thread) != NULL) {
+        _PyMutex_at_fork_reinit(&tables_lock);
+        _Py_atomic_store_ptr(&forking_thread, NULL);
+    }
+}
+#endif
+
+
+/* A native atfork handler can call the raw allocator. The forking thread
+   already owns the lock, even in the child before the parking lot is reset.
+   Keep tracing its allocations, including frees of pre-fork blocks. */
+static inline int
+lock_for_trace(int *need_unlock)
+{
+    *need_unlock = 1;
+#ifdef HAVE_FORK
+    if (PyMutex_LockFast(&tables_lock)) {
+        return 1;
+    }
+    PyThreadState *owner = _Py_atomic_load_ptr(&forking_thread);
+    if (owner != NULL) {
+        if (owner == _PyThreadState_GET()
+            || owner == PyGILState_GetThisThreadState())
+        {
+            *need_unlock = 0;
+            return 1;
+        }
+        if (_Py_atomic_load_int(&fork_contended)) {
+            return 0;
+        }
+    }
+
+    // A detached thread can hold a library lock needed by a prepare
+    // handler. Don't wait indefinitely in that case. Check after a timed
+    // wait since a fork can start while we're already waiting. Allow
+    // ordinary forks to finish without losing any traces. On timeout,
+    // skip tracing on other threads for the rest of this fork so a
+    // library doing many allocations doesn't pay the timeout each time.
+    const PyTime_t interval = 100 * 1000 * 1000;  // 100 ms
+    while (_PyMutex_LockTimed(&tables_lock, interval, _Py_LOCK_DONT_DETACH)
+           != PY_LOCK_ACQUIRED)
+    {
+        if (_Py_atomic_load_ptr(&forking_thread) != NULL) {
+            _Py_atomic_store_int(&fork_contended, 1);
+            return 0;
+        }
+    }
+#else
+    TABLES_LOCK();
+#endif
+    return 1;
+}
+
+
 static Py_uhash_t
 hashtable_hash_filename(const void *key)
 {
@@ -629,11 +708,10 @@ tracemalloc_alloc(int use_calloc, void *ctx, size_t nelem, size_t elsize)
     if (ptr == NULL) {
         goto done;
     }
-    if (reentrant) {
+    int need_unlock;
+    if (reentrant || !lock_for_trace(&need_unlock)) {
         goto done;
     }
-
-    TABLES_LOCK();
 
     if (tracemalloc_config.tracing) {
         if (ADD_TRACE(ptr, nelem * elsize) < 0) {
@@ -644,7 +722,9 @@ tracemalloc_alloc(int use_calloc, void *ctx, size_t nelem, size_t elsize)
     }
     // else: gh-128679: tracemalloc.stop() was called by another thread
 
-    TABLES_UNLOCK();
+    if (need_unlock) {
+        TABLES_UNLOCK();
+    }
 
 done:
     if (!reentrant) {
@@ -672,11 +752,10 @@ tracemalloc_realloc(void *ctx, void *ptr, size_t new_size)
     if (ptr2 == NULL) {
         goto done;
     }
-    if (reentrant) {
+    int need_unlock;
+    if (reentrant || !lock_for_trace(&need_unlock)) {
         goto done;
     }
-
-    TABLES_LOCK();
 
     if (!tracemalloc_config.tracing) {
         // gh-128679: tracemalloc.stop() was called by another thread
@@ -716,7 +795,9 @@ tracemalloc_realloc(void *ctx, void *ptr, size_t new_size)
     }
 
 unlock:
-    TABLES_UNLOCK();
+    if (need_unlock) {
+        TABLES_UNLOCK();
+    }
 
 done:
     if (!reentrant) {
@@ -736,18 +817,19 @@ tracemalloc_free(void *ctx, void *ptr)
     PyMemAllocatorEx *alloc = (PyMemAllocatorEx *)ctx;
     alloc->free(alloc->ctx, ptr);
 
-    if (get_reentrant()) {
+    int need_unlock;
+    if (get_reentrant() || !lock_for_trace(&need_unlock)) {
         return;
     }
-
-    TABLES_LOCK();
 
     if (tracemalloc_config.tracing) {
         REMOVE_TRACE(ptr);
     }
     // else: gh-128679: tracemalloc.stop() was called by another thread
 
-    TABLES_UNLOCK();
+    if (need_unlock) {
+        TABLES_UNLOCK();
+    }
 }
 
 
@@ -1298,7 +1380,10 @@ _PyMem_DumpFrame(int fd, frame_t * frame)
 void
 _PyMem_DumpTraceback(int fd, const void *ptr)
 {
-    TABLES_LOCK();
+    int need_unlock;
+    if (!lock_for_trace(&need_unlock)) {
+        return;
+    }
     if (!tracemalloc_config.tracing) {
         PUTS(fd, "Enable tracemalloc to get the memory block "
                  "allocation traceback\n\n");
@@ -1319,7 +1404,9 @@ _PyMem_DumpTraceback(int fd, const void *ptr)
     PUTS(fd, "\n");
 
 done:
-    TABLES_UNLOCK();
+    if (need_unlock) {
+        TABLES_UNLOCK();
+    }
 }
 
 #undef PUTS
@@ -1344,7 +1431,10 @@ PyTraceMalloc_Track(unsigned int domain, uintptr_t ptr,
         /* tracemalloc is not tracing: do nothing */
         return -2;
     }
-    TABLES_LOCK();
+    int need_unlock;
+    if (!lock_for_trace(&need_unlock)) {
+        return -2;
+    }
 
     int result;
     if (tracemalloc_config.tracing) {
@@ -1355,7 +1445,9 @@ PyTraceMalloc_Track(unsigned int domain, uintptr_t ptr,
         result = -2;
     }
 
-    TABLES_UNLOCK();
+    if (need_unlock) {
+        TABLES_UNLOCK();
+    }
     return result;
 }
 
@@ -1368,7 +1460,10 @@ PyTraceMalloc_Untrack(unsigned int domain, uintptr_t ptr)
         return -2;
     }
 
-    TABLES_LOCK();
+    int need_unlock;
+    if (!lock_for_trace(&need_unlock)) {
+        return -2;
+    }
 
     int result;
     if (tracemalloc_config.tracing) {
@@ -1380,7 +1475,9 @@ PyTraceMalloc_Untrack(unsigned int domain, uintptr_t ptr)
         result = -2;
     }
 
-    TABLES_UNLOCK();
+    if (need_unlock) {
+        TABLES_UNLOCK();
+    }
     return result;
 }
 
@@ -1410,7 +1507,10 @@ _PyTraceMalloc_TraceRef(PyObject *op, PyRefTracerEvent event,
     }
 
     _Py_AssertHoldsTstate();
-    TABLES_LOCK();
+    int need_unlock;
+    if (!lock_for_trace(&need_unlock)) {
+        return 0;
+    }
 
     if (!tracemalloc_config.tracing) {
         goto done;
@@ -1431,7 +1531,9 @@ _PyTraceMalloc_TraceRef(PyObject *op, PyRefTracerEvent event,
     /* else: cannot track the object, its memory block size is unknown */
 
 done:
-    TABLES_UNLOCK();
+    if (need_unlock) {
+        TABLES_UNLOCK();
+    }
     return 0;
 }
 

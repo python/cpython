@@ -1,0 +1,2 @@
+Fix a possible deadlock or corruption of :mod:`tracemalloc` trace tables
+when another thread uses the raw memory allocator during :func:`os.fork`.

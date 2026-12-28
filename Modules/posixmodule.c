@@ -29,6 +29,7 @@
 #include "pycore_pystate.h"       // _PyInterpreterState_GET()
 #include "pycore_signal.h"        // Py_NSIG
 #include "pycore_time.h"          // _PyLong_FromTime_t()
+#include "pycore_tracemalloc.h"    // _PyTraceMalloc_BeforeFork()
 #include "pycore_tuple.h"         // _PyTuple_FromPairSteal
 #include "pycore_typeobject.h"    // _PyType_AddMethod()
 #include "pycore_warnings.h"      // _PyWarnings_AfterFork()
@@ -747,11 +748,13 @@ PyOS_BeforeFork(void)
     _PyEval_StopTheWorldAll(&_PyRuntime);
     HEAD_LOCK(&_PyRuntime);
     _PyWarnings_BeforeFork(interp);
+    _PyTraceMalloc_BeforeFork();
 }
 
 void
 PyOS_AfterFork_Parent(void)
 {
+    _PyTraceMalloc_AfterFork_Parent();
     HEAD_UNLOCK(&_PyRuntime);
     _PyEval_StartTheWorldAll(&_PyRuntime);
 
@@ -788,6 +791,8 @@ PyOS_AfterFork_Child(void)
     if (_PyStatus_EXCEPTION(status)) {
         goto fatal_error;
     }
+
+    _PyTraceMalloc_AfterFork_Child();
 
     PyThreadState *tstate = _PyThreadState_GET();
     _Py_EnsureTstateNotNULL(tstate);
