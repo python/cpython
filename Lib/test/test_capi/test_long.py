@@ -363,6 +363,9 @@ class LongTests(unittest.TestCase):
         SZ = int(math.ceil(math.log(SIZE_MAX + 1) / math.log(2)) / 8)
         MAX_SSIZE = 2 ** (SZ * 8 - 1) - 1
         MAX_USIZE = 2 ** (SZ * 8) - 1
+        # On 15-bit builds, values >= 2**15 are non-compact and report exact
+        # byte counts instead of sizeof(Py_ssize_t) on overflow.
+        SZ16 = 3 if sys.int_info.bits_per_digit == 15 else SZ
         if support.verbose:
             print(f"SIZEOF_SIZE={SZ}\n{MAX_SSIZE=:016X}\n{MAX_USIZE=:016X}")
 
@@ -466,8 +469,21 @@ class LongTests(unittest.TestCase):
             #   assert(hr == E_FAIL)
             (-2147467259, b'\x80\x00\x40\x05', 4),
 
-            # Small buffer (1..8 bytes) boundaries across 1-, 2-, 3-, and
-            # multi-digit integers (including truncation on overflow)
+            # Small buffer (1..8 bytes) boundaries across 15-bit and 30-bit
+            # digit counts (including truncation on overflow)
+            (2**15 - 1,         b'\x7f\xff',                        2),
+            (2**15,             b'\x80\x00',                        3),
+            (-(2**15),          b'\x80\x00',                        2),
+            (-(2**15) - 1,      b'\x7f\xff',                        SZ16),
+            (2**16 - 1,         b'\xff\xff',                        3),
+            (2**16,             b'\x00\x00',                        SZ16),
+            (2**15,             b'\x00\x80\x00',                    3),
+            (-(2**15) - 1,      b'\xff\x7f\xff',                    3),
+            (2**16,             b'\x01\x00\x00',                    3),
+            ((1 << 32) + 0x0102, b'\x01\x02',                       5),
+            (-((1 << 32) + 0x0102), b'\xfe\xfe',                    5),
+            (2**30 - 1,         b'\x3f\xff\xff\xff',                4),
+            (-(2**30 - 1),      b'\xc0\x00\x00\x01',                4),
             (2**30,             b'\x40\x00\x00\x00',                4),
             (-(2**30),          b'\xc0\x00\x00\x00',                4),
             (2**31 - 1,         b'\x7f\xff\xff\xff',                4),
@@ -477,8 +493,19 @@ class LongTests(unittest.TestCase):
             (2**32 - 1,         b'\xff\xff\xff\xff',                5),
             (2**32,             b'\x00\x00\x00\x00',                5),
             ((1 << 32) + 1,     b'\x00\x00\x00\x01\x00\x00\x00\x01', 5),
+            (2**45 - 1,         b'\x1f\xff\xff\xff\xff\xff',        6),
+            (2**45,             b'\x20\x00\x00\x00\x00\x00',        6),
+            (-(2**45),          b'\xe0\x00\x00\x00\x00\x00',        6),
+            (2**45,             b'\x00\x00\x20' + b'\x00' * 5,      6),
+            (-(2**45),          b'\xff\xff\xe0' + b'\x00' * 5,      6),
+            (2**60 - 1,         b'\x0f' + b'\xff' * 7,              8),
+            (-(2**60 - 1),      b'\xf0' + b'\x00' * 6 + b'\x01',    8),
             (2**60,             b'\x10' + b'\x00' * 7,              8),
             (-(2**60),          b'\xf0' + b'\x00' * 7,              8),
+            ((1 << 60) + (1 << 45) + (1 << 30) + (1 << 15) + 1,
+             b'\x10\x00\x20\x00\x40\x00\x80\x01',                   8),
+            (-((1 << 60) + (1 << 45) + (1 << 30) + (1 << 15) + 1),
+             b'\xef\xff\xdf\xff\xbf\xff\x7f\xff',                   8),
             (2**63 - 1,         b'\x7f' + b'\xff' * 7,              8),
             (-(2**63 - 1),      b'\x80' + b'\x00' * 6 + b'\x01',    8),
             (-(2**63) - 1,      b'\x7f' + b'\xff' * 7,              9),
@@ -486,6 +513,9 @@ class LongTests(unittest.TestCase):
             (-(2**64 - 1),      b'\x00' * 7 + b'\x01',              9),
             (2**64,             b'\x00' * 8,                        9),
             (-(2**64),          b'\x00' * 8,                        9),
+            (2**75 - 1,         b'\xff' * 8,                        10),
+            (2**75,             b'\x00' * 8,                        10),
+            (-(2**75),          b'\x00' * 8,                        10),
             ((1 << 128) + 2,    b'\x00' * 7 + b'\x02',              17),
             (-((1 << 128) + 2), b'\xff' * 7 + b'\xfe',              17),
             (-(1 << 128),       b'\x00' * 8,                        17),
@@ -536,6 +566,12 @@ class LongTests(unittest.TestCase):
             # We pass a 2 byte buffer so it just uses the whole thing
             (255,       b'\x00\xff',            2),
 
+            (2**15,     b'\x80\x00',            2),
+            (2**16 - 1, b'\xff\xff',            2),
+            (2**16,     b'\x00\x00',            SZ16),
+            (-(2**15),  b'\x80\x00',            2),
+            (-(2**15) - 1, b'\x7f\xff',         SZ16),
+
             (2**31,     b'\x80\x00\x00\x00',    4),
             (2**32 - 1, b'\xff\xff\xff\xff',    4),
             (2**32,     b'\x00\x00\x00\x00',    5),
@@ -581,7 +617,9 @@ class LongTests(unittest.TestCase):
             (0,             SZ),
             (42,            SZ),
             (-42,           SZ),
+            (2**15,         SZ16),
             (2**30,         4),
+            (2**45,         6),
             (2**63,         9),
             (-(2**63),      9),
             (2**128,        17),
@@ -592,7 +630,7 @@ class LongTests(unittest.TestCase):
             self.assertEqual(expect_n, asnativebytes(v, empty, 0, flags))
 
         # Ensure Py_ASNATIVEBYTES_REJECT_NEGATIVE raises on negative value
-        for n in (0, 4, 8, 9, 16):
+        for n in (0, 2, 4, 8, 9, 16):
             buf = bytearray(max(n, 1))
             with self.assertRaises(ValueError):
                 asnativebytes(-1, buf, n, 8)
@@ -605,6 +643,7 @@ class LongTests(unittest.TestCase):
 
         # Ensure Py_ASNATIVEBYTES_ALLOW_INDEX works for small and generic sizes
         for v, expect_be, expect_n in [
+            (-(2**15),       b'\x80\x00',                          2),
             (42,             b'\x00\x00\x00\x2a',                  4),
             (-(2**31),       b'\x80\x00\x00\x00',                  4),
             ((1 << 62) + 11, b'\x40\x00\x00\x00\x00\x00\x00\x0b',  8),

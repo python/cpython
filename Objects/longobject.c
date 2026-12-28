@@ -1292,6 +1292,11 @@ store_u64_bytes(void *buffer, Py_ssize_t n, uint64_t u, int little_endian)
         uint32_t val = (little_endian != PY_LITTLE_ENDIAN) ? _Py_bswap32(u32) : u32;
         memcpy(buffer, &val, 4);
     }
+    else if (n == 2) {
+        uint16_t u16 = (uint16_t)u;
+        uint16_t val = (little_endian != PY_LITTLE_ENDIAN) ? _Py_bswap16(u16) : u16;
+        memcpy(buffer, &val, 2);
+    }
     else {
         unsigned char *b = (unsigned char *)buffer;
         if (little_endian) {
