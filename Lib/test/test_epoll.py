@@ -42,6 +42,10 @@ except OSError as e:
 
 class TestEPoll(unittest.TestCase):
 
+    def test_constants(self):
+        # gh-72402: must not be negative if C long is 32-bit.
+        self.assertEqual(select.EPOLLET, 1 << 31)
+
     def setUp(self):
         self.serverSocket = socket.create_server(('127.0.0.1', 0))
         self.connections = [self.serverSocket]

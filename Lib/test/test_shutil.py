@@ -252,7 +252,7 @@ class TestRmTree(BaseTest, unittest.TestCase):
         self.assertTrue(os.path.exists(dir3))
         self.assertTrue(os.path.exists(file1))
 
-    @unittest.skipUnless(_winapi, 'only relevant on Windows')
+    @os_helper.skip_unless_junction
     def test_rmtree_fails_on_junctions_onerror(self):
         tmp = self.mkdtemp()
         dir_ = os.path.join(tmp, 'dir')
@@ -272,7 +272,7 @@ class TestRmTree(BaseTest, unittest.TestCase):
         self.assertEqual(errors[0][1], link)
         self.assertIsInstance(errors[0][2][1], OSError)
 
-    @unittest.skipUnless(_winapi, 'only relevant on Windows')
+    @os_helper.skip_unless_junction
     def test_rmtree_fails_on_junctions_onexc(self):
         tmp = self.mkdtemp()
         dir_ = os.path.join(tmp, 'dir')
@@ -292,7 +292,7 @@ class TestRmTree(BaseTest, unittest.TestCase):
         self.assertEqual(errors[0][1], link)
         self.assertIsInstance(errors[0][2], OSError)
 
-    @unittest.skipUnless(_winapi, 'only relevant on Windows')
+    @os_helper.skip_unless_junction
     def test_rmtree_works_on_junctions(self):
         tmp = self.mkdtemp()
         dir1 = os.path.join(tmp, 'dir1')
@@ -736,7 +736,7 @@ class TestRmTree(BaseTest, unittest.TestCase):
         finally:
             shutil.rmtree(TESTFN, ignore_errors=True)
 
-    @unittest.skipUnless(_winapi, 'only relevant on Windows')
+    @os_helper.skip_unless_junction
     def test_rmtree_on_junction(self):
         os.mkdir(TESTFN)
         try:
@@ -1481,7 +1481,9 @@ class TestCopy(BaseTest, unittest.TestCase):
         file1_stat = os.stat(file1)
         file2_stat = os.stat(file2)
         self.assertEqual(file1_stat.st_mode, file2_stat.st_mode)
-        for attr in 'st_atime', 'st_mtime':
+        # On Windows the access time is not copied.
+        attrs = ('st_mtime',) if os.name == 'nt' else ('st_atime', 'st_mtime')
+        for attr in attrs:
             # The modification times may be truncated in the new file.
             self.assertLessEqual(getattr(file1_stat, attr),
                                  getattr(file2_stat, attr) + 1)
@@ -1590,7 +1592,7 @@ class TestCopy(BaseTest, unittest.TestCase):
         shutil.copyfile(link, dst)
         self.assertFalse(os.path.islink(dst))
 
-    @unittest.skipUnless(hasattr(os, 'link'), 'requires os.link')
+    @os_helper.skip_unless_hardlink
     def test_dont_copy_file_onto_link_to_itself(self):
         # bug 851123.
         os.mkdir(TESTFN)
@@ -1598,10 +1600,7 @@ class TestCopy(BaseTest, unittest.TestCase):
         dst = os.path.join(TESTFN, 'shop')
         try:
             create_file(src, 'cheddar')
-            try:
-                os.link(src, dst)
-            except PermissionError as e:
-                self.skipTest('os.link(): %s' % e)
+            os.link(src, dst)
             self.assertRaises(shutil.SameFileError, shutil.copyfile, src, dst)
             with open(src, 'r', encoding='utf-8') as f:
                 self.assertEqual(f.read(), 'cheddar')

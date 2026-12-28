@@ -506,7 +506,10 @@ class PrettyPrinter:
         stream.write(cls.__name__ + '({')
         if self._indent_per_level > 1:
             stream.write((self._indent_per_level - 1) * ' ')
-        items = object.most_common()
+        try:
+            items = object.most_common()
+        except TypeError:
+            items = object.items()
         self._format_dict_items(items, stream,
                                 indent + len(cls.__name__) + 1, allowance + 2,
                                 context, level)

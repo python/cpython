@@ -2442,13 +2442,22 @@ _curses_window_putwin_impl(PyCursesWindowObject *self, PyObject *file)
     res = PyCursesCheckERR_ForWin(self, putwin(self->win, fp), "putwin");
     if (res == NULL)
         goto exit;
-    fseek(fp, 0, 0);
+    if (fseek(fp, 0, SEEK_SET) != 0) {
+        PyErr_SetFromErrno(PyExc_OSError);
+        Py_CLEAR(res);
+        goto exit;
+    }
     while (1) {
         char buf[BUFSIZ];
         Py_ssize_t n = fread(buf, 1, BUFSIZ, fp);
 
-        if (n <= 0)
+        if (n <= 0) {
+            if (ferror(fp)) {
+                PyErr_SetFromErrno(PyExc_OSError);
+                Py_CLEAR(res);
+            }
             break;
+        }
         Py_DECREF(res);
         res = PyObject_CallMethod(file, "write", "y#", buf, n);
         if (res == NULL)
@@ -3439,7 +3448,10 @@ _curses_getwin(PyObject *module, PyObject *file)
     }
     Py_DECREF(data);
 
-    fseek(fp, 0, 0);
+    if (fseek(fp, 0, SEEK_SET) != 0) {
+        PyErr_SetFromErrno(PyExc_OSError);
+        goto error;
+    }
     win = getwin(fp);
     if (win == NULL) {
         cursesmodule_state *state = get_cursesmodule_state(module);
