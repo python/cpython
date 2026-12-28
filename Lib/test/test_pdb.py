@@ -4587,6 +4587,28 @@ def bœr():
         stdout, stderr = self.run_pdb_script(script, commands)
         self.assertIn("Restarting", stdout)
 
+    def test_post_mortem_no_pdb_frames(self):
+        script = """
+            def foo():
+                raise ValueError("foo")
+            foo()
+        """
+
+        commands = """
+            continue
+            where
+            up
+            up
+            quit
+        """
+
+        stdout, stderr = self.run_pdb_script(script, commands)
+        self.assertIn("Uncaught exception", stdout)
+        self.assertIn("*** Oldest frame", stdout)
+        self.assertNotIn("bdb.py", stdout)
+        self.assertNotIn("pdb.py", stdout)
+        self.assertNotIn("<string>", stdout)
+
     def test_relative_imports(self):
         self.module_name = 't_main'
         os_helper.rmtree(self.module_name)
