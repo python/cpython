@@ -387,7 +387,7 @@ in a REPL or a lambda should not be expected to work.
 
 .. class:: ProcessPoolExecutor(max_workers=None, mp_context=None, \
                                initializer=None, initargs=(), \
-                               max_tasks_per_child=None)
+                               *, max_tasks_per_child=None)
 
    An :class:`Executor` subclass that executes calls asynchronously using a pool
    of at most *max_workers* processes.  If *max_workers* is ``None`` or not
