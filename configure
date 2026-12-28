@@ -7584,6 +7584,10 @@ printf "%s\n" "none" >&6; }
 fi
 rm -f conftest.out
 
+if test "$cross_compiling" = yes && test "$ac_sys_system" = "WASI"; then
+  _PYTHON_HOST_PLATFORM=$(echo "$PLATFORM_TRIPLET" | cut -d '-' -f2)-$host_cpu
+fi
+
 { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for multiarch" >&5
 printf %s "checking for multiarch... " >&6; }
 case $ac_sys_system in #(

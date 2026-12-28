@@ -1364,6 +1364,12 @@ else
 fi
 rm -f conftest.out
 
+dnl Now that the compiler is known, add the WASI version to the platform.
+dnl Keep this in sync with sysconfig.get_platform().
+if test "$cross_compiling" = yes && test "$ac_sys_system" = "WASI"; then
+  _PYTHON_HOST_PLATFORM=$(echo "$PLATFORM_TRIPLET" | cut -d '-' -f2)-$host_cpu
+fi
+
 dnl On some platforms, using a true "triplet" for MULTIARCH would be redundant.
 dnl For example, `arm64-apple-darwin` is redundant, because there isn't a
 dnl non-Apple Darwin. Including the CPU architecture can also be potentially
