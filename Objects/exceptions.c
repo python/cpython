@@ -746,6 +746,8 @@ StopIteration_init(PyObject *op, PyObject *args, PyObject *kwds)
     PyObject *old_value;
     Py_BEGIN_CRITICAL_SECTION(self);
     old_value = self->value;
+    // Match PyMember_SetOne: PyMember_GetOne and _LOAD_ATTR_SLOT read
+    // _Py_T_OBJECT lock-free via FT_ATOMIC_LOAD_PTR.
     FT_ATOMIC_STORE_PTR_RELEASE(self->value, Py_NewRef(value));
     Py_END_CRITICAL_SECTION();
     Py_XDECREF(old_value);
