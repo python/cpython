@@ -600,14 +600,24 @@ The AF_* and SOCK_* constants are now :class:`AddressFamily` and
 .. data:: AF_RDS
           PF_RDS
           SOL_RDS
-          RDS_*
 
-   Many constants of these forms, documented in the Linux documentation, are
-   also defined in the socket module.
+   Constants for Reliable Datagram Sockets (RDS).
 
-   .. availability:: Linux >= 2.6.30.
+   .. availability:: Linux >= 2.6.30, Solaris.
 
    .. versionadded:: 3.3
+
+   .. versionchanged:: next
+      Added support for Solaris.
+
+.. data:: RDS_*
+
+   Many constants of these forms, documented in the Linux and Solaris
+   documentation, are also defined in the socket module.
+
+   .. availability:: Linux >= 2.6.30, Solaris.
+
+   .. versionadded:: next
 
 
 .. data:: SIO_RCVALL

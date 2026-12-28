@@ -1,0 +1,4 @@
+The ``RDS_*`` constants of the :mod:`socket` module are now defined on Linux
+and Solaris. They were documented, but never defined.
+:const:`~socket.AF_RDS`, :const:`~socket.PF_RDS` and :const:`~socket.SOL_RDS`
+are now also defined on Solaris.
