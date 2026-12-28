@@ -2963,8 +2963,11 @@ class Win32KillTests(unittest.TestCase):
         with proc:
             # Let the interpreter startup before we send signals. See #3137.
             for _ in support.sleeping_retry(support.SHORT_TIMEOUT):
-                if proc.poll() is None:
+                if m[0] == 1:
                     break
+                if proc.poll() is not None:
+                    self.fail("Subprocess failed to initialize: "
+                              f"exit code {proc.returncode:#x}")
             else:
                 # Forcefully kill the process if we weren't able to signal it.
                 proc.kill()
@@ -2980,25 +2983,14 @@ class Win32KillTests(unittest.TestCase):
                 # Forcefully kill the process if we weren't able to signal it.
                 proc.kill()
                 self.fail("subprocess did not stop on {}".format(name))
+            # The default console control handler terminates the process
+            # with STATUS_CONTROL_C_EXIT.
+            self.assertEqual(proc.returncode, 0xC000013A)
 
-    @unittest.skip("subprocesses aren't inheriting Ctrl+C property")
     @support.requires_subprocess()
     def test_CTRL_C_EVENT(self):
-        from ctypes import wintypes
-        import ctypes
-
-        # Make a NULL value by creating a pointer with no argument.
-        NULL = ctypes.POINTER(ctypes.c_int)()
-        SetConsoleCtrlHandler = ctypes.windll.kernel32.SetConsoleCtrlHandler
-        SetConsoleCtrlHandler.argtypes = (ctypes.POINTER(ctypes.c_int),
-                                          wintypes.BOOL)
-        SetConsoleCtrlHandler.restype = wintypes.BOOL
-
-        # Calling this with NULL and FALSE causes the calling process to
-        # handle Ctrl+C, rather than ignore it. This property is inherited
-        # by subprocesses.
-        SetConsoleCtrlHandler(NULL, 0)
-
+        # win_console_handler.py re-enables Ctrl+C, which is disabled
+        # in a process created with CREATE_NEW_PROCESS_GROUP.
         self._kill_with_event(signal.CTRL_C_EVENT, "CTRL_C_EVENT")
 
     @support.requires_subprocess()
