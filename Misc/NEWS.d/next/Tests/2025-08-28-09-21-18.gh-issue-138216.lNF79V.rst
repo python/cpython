@@ -1,1 +1,3 @@
-Fix ``testGetServBy`` in ``test_socket.py`` on systems without certain entries in ``/etc/services``.
+Fix ``testGetServBy`` and ``testGetaddrinfo`` in :mod:`test_socket`
+on systems where certain network services are unavailable in the
+services database.
