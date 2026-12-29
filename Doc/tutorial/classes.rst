@@ -826,7 +826,8 @@ using the :func:`next` built-in function; this example shows how it all works::
 Having seen the mechanics behind the iterator protocol, it is easy to add
 iterator behavior to your classes.  Define an :meth:`~container.__iter__` method which
 returns an object with a :meth:`~iterator.__next__` method.  If the class
-defines :meth:`!__next__`, then :meth:`!__iter__` can just return ``self``::
+is itself an iterator, it implements :meth:`!__next__` and its
+:meth:`!__iter__` method returns ``self``::
 
    class Reverse:
        """Iterator for looping over a sequence backwards."""
@@ -855,6 +856,40 @@ defines :meth:`!__next__`, then :meth:`!__iter__` can just return ``self``::
    a
    p
    s
+
+
+The ``Reverse`` object is an iterator: once it has been exhausted, iterating
+over it again produces no elements::
+
+   >>> list(rev)
+   []
+
+A container that can be traversed more than once should return a new iterator
+on each call to :meth:`!__iter__`.  Each iterator then maintains its own position
+in the container::
+
+   class ReverseContainer:
+       """A container that can be traversed backwards more than once."""
+       def __init__(self, data):
+           self.data = data
+
+       def __iter__(self):
+           return Reverse(self.data)
+
+::
+
+   >>> seq = ReverseContainer('spam')
+   >>> list(seq)
+   ['m', 'a', 'p', 's']
+   >>> list(seq)
+   ['m', 'a', 'p', 's']
+   >>> first, second = iter(seq), iter(seq)
+   >>> next(first)
+   'm'
+   >>> next(first)
+   'a'
+   >>> next(second)
+   'm'
 
 
 .. _tut-generators:
