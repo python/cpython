@@ -452,12 +452,16 @@ _PyCompile_EnterScope(compiler *c, const _PyST_ScopeInfo *scope, int lineno)
             return ERROR;
         }
     }
+    else {
+        u->u_static_attributes = NULL;
+    }
 
-    u->u_instr_sequence = (instr_sequence *)_PyInstructionSequence_New();
+    u->u_instr_sequence = (instr_sequence*)_PyInstructionSequence_New();
     if (!u->u_instr_sequence) {
         compiler_unit_free(u);
         return ERROR;
     }
+    u->u_stashed_instr_sequence = NULL;
 
     /* Push the old compiler_unit on the stack. */
     if (c->u) {
@@ -735,8 +739,8 @@ _PyCompile_StaticAttributesAsTuple(compiler *c)
 }
 
 int
-_PyCompile_ResolveName(compiler *c, PyObject *mangled,
-                       _PyST_NameOpKind *out_op, Py_ssize_t *out_arg)
+_PyCompile_ResolveNameop(compiler *c, PyObject *mangled,
+                         _PyST_NameOpKind *optype, Py_ssize_t *arg)
 {
     _PyST_NameOpKind op;
     if (_PyST_ResolveName(
@@ -747,14 +751,14 @@ _PyCompile_ResolveName(compiler *c, PyObject *mangled,
     {
         return ERROR;
     }
-    Py_ssize_t arg;
+    Py_ssize_t index;
     switch (op) {
     case _PY_ST_NAMEOP_FAST:
-        arg = _PyCompile_DictAddObj(c->u->u_metadata.u_varnames, mangled);
+        index = _PyCompile_DictAddObj(c->u->u_metadata.u_varnames, mangled);
         break;
     case _PY_ST_NAMEOP_DEREF_CELL:
-        arg = dict_lookup_arg(c->u->u_metadata.u_cellvars, mangled);
-        if (arg == -1 && !PyErr_Occurred()) {
+        index = dict_lookup_arg(c->u->u_metadata.u_cellvars, mangled);
+        if (index == -1 && !PyErr_Occurred()) {
             PyErr_Format(PyExc_SystemError,
                          "cellvar %R missing in %S",
                          mangled, c->u->u_metadata.u_name);
@@ -762,8 +766,8 @@ _PyCompile_ResolveName(compiler *c, PyObject *mangled,
         break;
     case _PY_ST_NAMEOP_DEREF_FREE:
     case _PY_ST_NAMEOP_CLASSDICT_OR_DEREF:
-        arg = dict_lookup_arg(c->u->u_metadata.u_freevars, mangled);
-        if (arg == -1 && !PyErr_Occurred()) {
+        index = dict_lookup_arg(c->u->u_metadata.u_freevars, mangled);
+        if (index == -1 && !PyErr_Occurred()) {
             PyErr_Format(PyExc_SystemError,
                          "freevar %R missing in %S",
                          mangled, c->u->u_metadata.u_name);
@@ -772,14 +776,14 @@ _PyCompile_ResolveName(compiler *c, PyObject *mangled,
     case _PY_ST_NAMEOP_GLOBAL:
     case _PY_ST_NAMEOP_CLASSDICT_OR_GLOBAL:
     case _PY_ST_NAMEOP_NAME:
-        arg = _PyCompile_DictAddObj(c->u->u_metadata.u_names, mangled);
+        index = _PyCompile_DictAddObj(c->u->u_metadata.u_names, mangled);
         break;
     default:
         Py_UNREACHABLE();
     }
-    RETURN_IF_ERROR(arg);
-    *out_arg = arg;
-    *out_op = op;
+    RETURN_IF_ERROR(index);
+    *arg = index;
+    *optype = op;
     return SUCCESS;
 }
 
@@ -1001,6 +1005,13 @@ _PyCompile_IsInInlinedComp(compiler *c)
     return c->u->u_inlined_depth;
 }
 
+PyObject *
+_PyCompile_Qualname(compiler *c)
+{
+    assert(c->u->u_metadata.u_qualname);
+    return c->u->u_metadata.u_qualname;
+}
+
 _PyCompile_CodeUnitMetadata *
 _PyCompile_Metadata(compiler *c)
 {
@@ -1204,6 +1215,39 @@ intern_final_constants(PyObject *const_cache, PyObject *consts)
     return SUCCESS;
 }
 
+static int
+compute_code_flags(compiler *c)
+{
+    const _PyST_ScopeInfo *scope = c->u->u_scope;
+    int flags = 0;
+    if (_PyST_ScopeIsFunctionLike(scope)) {
+        flags |= CO_NEWLOCALS | CO_OPTIMIZED;
+        if (scope->is_nested)
+            flags |= CO_NESTED;
+        if (scope->exec_flavor == _PY_ST_EXEC_GENERATOR)
+            flags |= CO_GENERATOR;
+        if (scope->exec_flavor == _PY_ST_EXEC_ASYNC_GENERATOR)
+            flags |= CO_ASYNC_GENERATOR;
+        if (scope->has_varargs)
+            flags |= CO_VARARGS;
+        if (scope->has_varkeywords)
+            flags |= CO_VARKEYWORDS;
+        if (scope->has_docstring)
+            flags |= CO_HAS_DOCSTRING;
+        if (scope->is_method)
+            flags |= CO_METHOD;
+    }
+
+    if (scope->exec_flavor == _PY_ST_EXEC_COROUTINE) {
+        flags |= CO_COROUTINE;
+    }
+
+    /* (Only) inherit compilerflags in PyCF_MASK */
+    flags |= (c->c_flags.cf_flags & PyCF_MASK);
+
+    return flags;
+}
+
 static PyCodeObject *
 optimize_and_assemble_code_unit(struct compiler_unit *u, PyObject *const_cache,
                                 int code_flags, PyObject *filename)
@@ -1252,47 +1296,6 @@ error:
     PyInstructionSequence_Fini(&optimized_instrs);
     _PyCfgBuilder_Free(g);
     return co;
-}
-
-
-static int
-compute_code_flags(compiler *c)
-{
-    const _PyST_ScopeInfo *scope = c->u->u_scope;
-    int flags = 0;
-    if (_PyST_ScopeIsFunctionLike(scope)) {
-        flags |= CO_NEWLOCALS | CO_OPTIMIZED;
-        if (scope->is_nested) {
-            flags |= CO_NESTED;
-        }
-        if (scope->exec_flavor == _PY_ST_EXEC_GENERATOR) {
-            flags |= CO_GENERATOR;
-        }
-        else if (scope->exec_flavor == _PY_ST_EXEC_ASYNC_GENERATOR) {
-            flags |= CO_ASYNC_GENERATOR;
-        }
-        if (scope->has_varargs) {
-            flags |= CO_VARARGS;
-        }
-        if (scope->has_varkeywords) {
-            flags |= CO_VARKEYWORDS;
-        }
-        if (scope->has_docstring) {
-            flags |= CO_HAS_DOCSTRING;
-        }
-        if (scope->is_method) {
-            flags |= CO_METHOD;
-        }
-    }
-
-    if (scope->exec_flavor == _PY_ST_EXEC_COROUTINE) {
-        flags |= CO_COROUTINE;
-    }
-
-    /* (Only) inherit compilerflags in PyCF_MASK */
-    flags |= (c->c_flags.cf_flags & PyCF_MASK);
-
-    return flags;
 }
 
 PyCodeObject *

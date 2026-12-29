@@ -10,8 +10,8 @@ extern "C" {
 
 #include <stdbool.h>
 
-#include "pycore_ast.h"              // mod_ty
-#include "pycore_symtable.h"         // _PyST_ScopeMap, _PyST_ScopeInfo, _Py_SourceLocation
+#include "pycore_ast.h"       // mod_ty
+#include "pycore_symtable.h"  // _PyST_ScopeMap, _PyST_ScopeInfo, _Py_SourceLocation
 #include "pycore_instruction_sequence.h"
 
 /* A soft limit for stack use, to avoid excessive
@@ -141,8 +141,8 @@ PyObject *_PyCompile_Mangle(struct _PyCompiler *c, PyObject *name);
 PyObject *_PyCompile_MaybeMangle(struct _PyCompiler *c, PyObject *name);
 int _PyCompile_MaybeAddStaticAttributeToClass(struct _PyCompiler *c, expr_ty e);
 int _PyCompile_LookupCellvar(struct _PyCompiler *c, PyObject *name);
-int _PyCompile_ResolveName(struct _PyCompiler *c, PyObject *mangled,
-                           _PyST_NameOpKind *out_op, Py_ssize_t *out_arg);
+int _PyCompile_ResolveNameop(struct _PyCompiler *c, PyObject *mangled,
+                             _PyST_NameOpKind *optype, Py_ssize_t *arg);
 int _PyCompile_CheckNameScope(struct _PyCompiler *c, PyObject *name,
                               _PyST_NameOpKind *out_op, bool *out_is_gi);
 
@@ -154,6 +154,7 @@ int _PyCompile_IsInInlinedComp(struct _PyCompiler *c);
 int _PyCompile_IsInteractiveTopLevel(struct _PyCompiler *c);
 int _PyCompile_OptimizationLevel(struct _PyCompiler *c);
 int _PyCompile_LookupArg(struct _PyCompiler *c, PyCodeObject *co, PyObject *name);
+PyObject *_PyCompile_Qualname(struct _PyCompiler *c);
 _PyCompile_CodeUnitMetadata *_PyCompile_Metadata(struct _PyCompiler *c);
 const _PyST_ScopeInfo *_PyCompile_Scope(struct _PyCompiler *c);
 const _PyST_ScopeMap *_PyCompile_GetScopeMap(struct _PyCompiler *c);

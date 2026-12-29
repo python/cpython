@@ -495,6 +495,7 @@ symtable_populate(struct symtable *st, mod_ty mod, PyObject *filename,
     }
 
     /* Make the initial symbol information gathering pass */
+
     _Py_SourceLocation loc0 = {0, 0, 0, 0};
     if (!symtable_enter_block(st, &_Py_ID(top), ModuleBlock, (void *)mod, loc0)) {
         return 0;
@@ -2455,7 +2456,7 @@ symtable_visit_stmt(struct symtable *st, stmt_ty s)
             }
             VISIT_SEQ(st, type_param, s->v.AsyncFunctionDef.type_params);
         }
-        PySTEntryObject *new_ste = ste_new(st, s->v.AsyncFunctionDef.name, FunctionBlock, (void *)s,
+        PySTEntryObject *new_ste = ste_new(st, s->v.FunctionDef.name, FunctionBlock, (void *)s,
                                            LOCATION(s));
         if (!new_ste) {
             return 0;
@@ -2669,7 +2670,6 @@ symtable_visit_expr(struct symtable *st, expr_ty e)
             VISIT_SEQ(st, expr, e->v.Lambda.args->defaults);
         if (e->v.Lambda.args->kw_defaults)
             VISIT_SEQ_WITH_NULL(st, expr, e->v.Lambda.args->kw_defaults);
-        _Py_DECLARE_STR(anon_lambda, "<lambda>");
         if (!symtable_enter_block(st, &_Py_STR(anon_lambda),
                                   FunctionBlock, (void *)e, LOCATION(e))) {
             return 0;

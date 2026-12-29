@@ -70,6 +70,7 @@ typedef struct _PyCompiler compiler;
 #define SCOPEMAP(C) _PyCompile_GetScopeMap(C)
 #define OPTIMIZATION_LEVEL(C) _PyCompile_OptimizationLevel(C)
 #define IS_INTERACTIVE_TOP_LEVEL(C) _PyCompile_IsInteractiveTopLevel(C)
+#define QUALNAME(C) _PyCompile_Qualname(C)
 #define METADATA(C) _PyCompile_Metadata(C)
 
 typedef _PyInstruction instruction;
@@ -691,13 +692,14 @@ codegen_enter_scope(compiler *c, const _PyST_ScopeInfo *scope, int lineno)
         loc.lineno = 0;
     }
     /* Add the generator prefix instructions. */
+
     if (scope->exec_flavor != _PY_ST_EXEC_SYNC) {
         /* Note that RETURN_GENERATOR + POP_TOP have a net stack effect
          * of 0. This is because RETURN_GENERATOR pushes the generator
-         * before returning. */
-        location gen_loc = LOCATION(lineno, lineno, -1, -1);
-        ADDOP_IN_SCOPE(c, gen_loc, RETURN_GENERATOR);
-        ADDOP_IN_SCOPE(c, gen_loc, POP_TOP);
+         before returning. */
+        location loc = LOCATION(lineno, lineno, -1, -1);
+        ADDOP_IN_SCOPE(c, loc, RETURN_GENERATOR);
+        ADDOP_IN_SCOPE(c, loc, POP_TOP);
     }
 
     ADDOP_I_IN_SCOPE(c, loc, RESUME, RESUME_AT_FUNC_START);
@@ -1601,7 +1603,7 @@ codegen_class_body(compiler *c, stmt_ty s, int firstlineno)
     RETURN_IF_ERROR_IN_SCOPE(c, codegen_nameop(c, loc, &_Py_ID(__name__), Load));
     /* ... and store it as __module__ */
     RETURN_IF_ERROR_IN_SCOPE(c, codegen_nameop(c, loc, &_Py_ID(__module__), Store));
-    ADDOP_LOAD_CONST_IN_SCOPE(c, loc, METADATA(c)->u_qualname);
+    ADDOP_LOAD_CONST_IN_SCOPE(c, loc, QUALNAME(c));
     RETURN_IF_ERROR_IN_SCOPE(c, codegen_nameop(c, loc, &_Py_ID(__qualname__), Store));
     ADDOP_LOAD_CONST_NEW_IN_SCOPE(c, loc, PyLong_FromLong(METADATA(c)->u_firstlineno));
     RETURN_IF_ERROR_IN_SCOPE(c, codegen_nameop(c, loc, &_Py_ID(__firstlineno__), Store));
@@ -3292,7 +3294,7 @@ codegen_nameop(compiler *c, location loc,
 
     _PyST_NameOpKind optype;
     Py_ssize_t arg = 0;
-    if (_PyCompile_ResolveName(c, mangled, &optype, &arg) < 0) {
+    if (_PyCompile_ResolveNameop(c, mangled, &optype, &arg) < 0) {
         Py_DECREF(mangled);
         return ERROR;
     }
