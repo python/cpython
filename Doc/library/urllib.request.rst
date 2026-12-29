@@ -638,15 +638,21 @@ request.
 .. method:: Request.has_header(header)
 
    Return whether the instance has the named header (checks both regular and
-   unredirected).
+   unredirected).  The name is matched case-insensitively.
+
+   .. versionchanged:: next
+      The match is now case-insensitive.
 
 
 .. method:: Request.remove_header(header)
 
    Remove named header from the request instance (both from regular and
-   unredirected headers).
+   unredirected headers).  The name is matched case-insensitively.
 
    .. versionadded:: 3.4
+
+   .. versionchanged:: next
+      The match is now case-insensitive.
 
 
 .. method:: Request.get_full_url()
@@ -668,12 +674,18 @@ request.
 .. method:: Request.get_header(header_name, default=None)
 
    Return the value of the given header. If the header is not present, return
-   the default value.
+   the default value.  The name is matched case-insensitively.
+
+   .. versionchanged:: next
+      The match is now case-insensitive.
 
 
 .. method:: Request.header_items()
 
    Return a list of tuples (header_name, header_value) of the Request headers.
+   The header names are returned as stored, that is, converted as if by
+   :meth:`str.capitalize` (for example, ``Content-type``), whatever spelling
+   was given to :meth:`add_header`.
 
 .. versionchanged:: 3.4
    The request methods add_data, has_data, get_data, get_type, get_host,
