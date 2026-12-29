@@ -351,7 +351,7 @@ Floating point manipulation functions
    :func:`frexp`.
 
 
-.. function:: nextafter(x, y, *, steps=1)
+.. function:: nextafter(x, y, steps=1)
 
    Return the floating-point value *steps* steps after *x* towards *y*.
 
