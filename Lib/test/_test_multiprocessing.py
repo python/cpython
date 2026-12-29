@@ -3766,6 +3766,20 @@ class TestManagerExceptions(unittest.TestCase):
             wr = weakref.ref(e)
         self.assertEqual(wr(), None)
 
+
+class TestManagerNonDefaultAuthkey(unittest.TestCase):
+    # gh-78740: nested proxies of a manager with a non-default authkey.
+    def test_nested_proxy(self):
+        manager = multiprocessing.managers.SyncManager(authkey=b'abc')
+        manager.start()
+        self.addCleanup(manager.shutdown)
+        outer = manager.list()
+        outer.append(manager.list())
+        inner = outer[0]
+        inner.append(42)
+        self.assertEqual(outer[0][:], [42])
+        del inner
+
 #
 #
 #
