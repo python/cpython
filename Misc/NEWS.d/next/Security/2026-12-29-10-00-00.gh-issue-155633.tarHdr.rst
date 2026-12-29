@@ -1,0 +1,4 @@
+:mod:`tarfile` now rejects pax and GNU extended headers larger than 1 MiB,
+and limits the total raw size of global pax headers in an archive to 4 MiB.
+This prevents a crafted archive from forcing :mod:`tarfile` to buffer an
+unbounded amount of data in memory.
