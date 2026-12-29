@@ -889,6 +889,32 @@ class TestMarkingVariablesAsUnKnown(BytecodeTestCase):
         self.assertInBytecode(g, 'LOAD_FAST', 's')
         self.assertNotInBytecode(g, 'STORE_FAST_LOAD_FAST_BORROW', ('s', 's'))
 
+    def test_store_fast_load_fast_borrow_finalizer_order(self):
+        # The old value of the stored local is released before the load,
+        # so a finalizer that rebinds the loaded local is observed in the
+        # same way as with the unfused STORE_FAST; LOAD_FAST_BORROW pair.
+        class HasDel:
+            def __del__(self):
+                sys._getframe(1).f_locals['b'] = 'changed'
+
+        def f():
+            a = HasDel()
+            b = 'original'
+            a = None; c = b.upper()
+            return c
+
+        def g():
+            a = HasDel()
+            b = 'original'
+            a = None
+            c = b.upper()
+            return c
+
+        self.assertInBytecode(f, 'STORE_FAST_LOAD_FAST_BORROW', ('a', 'b'))
+        self.assertNotInBytecode(g, 'STORE_FAST_LOAD_FAST_BORROW')
+        self.assertEqual(f(), 'CHANGED')
+        self.assertEqual(g(), 'CHANGED')
+
     def test_load_fast_unknown_simple(self):
         def f():
             if condition():
