@@ -703,9 +703,6 @@ codegen_enter_scope(compiler *c, const _PyST_ScopeInfo *scope, int lineno)
     }
 
     ADDOP_I_IN_SCOPE(c, loc, RESUME, RESUME_AT_FUNC_START);
-    if (scope->block_type == ModuleBlock) {
-        ADDOP_IN_SCOPE(c, loc, ANNOTATIONS_PLACEHOLDER);
-    }
     return SUCCESS;
 }
 
@@ -800,37 +797,18 @@ codegen_finish_annotations_scope(compiler *c, location loc)
 
 static int
 codegen_deferred_annotations_body(compiler *c, location loc,
-    PyObject *deferred_anno, PyObject *conditional_annotation_indices,
-    _Py_block_ty block_type)
+                                  const _PyST_ScopeInfo *owner_scope)
 {
-    Py_ssize_t annotations_len = PyList_GET_SIZE(deferred_anno);
-
-    assert(PyList_CheckExact(conditional_annotation_indices));
-    assert(annotations_len == PyList_Size(conditional_annotation_indices));
-
     ADDOP_I(c, loc, BUILD_MAP, 0); // stack now contains <annos>
 
-    for (Py_ssize_t i = 0; i < annotations_len; i++) {
-        PyObject *ptr = PyList_GET_ITEM(deferred_anno, i);
-        stmt_ty st = (stmt_ty)PyLong_AsVoidPtr(ptr);
-        if (st == NULL) {
-            return ERROR;
-        }
-        PyObject *mangled = _PyCompile_Mangle(c, st->v.AnnAssign.target->v.Name.id);
-        if (!mangled) {
-            return ERROR;
-        }
-        // NOTE: ref of mangled can be leaked on ADDOP* and VISIT macros due to early returns
-        // fixing would require an overhaul of these macros
-
-        PyObject *cond_index = PyList_GET_ITEM(conditional_annotation_indices, i);
-        assert(PyLong_CheckExact(cond_index));
-        long idx = PyLong_AS_LONG(cond_index);
+    for (Py_ssize_t i = 0; i < owner_scope->n_deferred_annots; i++) {
+        const _PyST_DeferredAnnot *da = &owner_scope->deferred_annots[i];
+        stmt_ty st = da->ann_stmt;
         NEW_JUMP_TARGET_LABEL(c, not_set);
 
-        if (idx != -1) {
-            ADDOP_LOAD_CONST(c, LOC(st), cond_index);
-            if (block_type == ClassBlock) {
+        if (da->cond_index >= 0) {
+            ADDOP_LOAD_CONST_NEW(c, LOC(st), PyLong_FromLong(da->cond_index));
+            if (owner_scope->block_type == ClassBlock) {
                 ADDOP_NAME(
                     c, LOC(st), LOAD_DEREF, &_Py_ID(__conditional_annotations__), freevars);
             }
@@ -845,7 +823,7 @@ codegen_deferred_annotations_body(compiler *c, location loc,
 
         VISIT(c, expr, st->v.AnnAssign.annotation);
         ADDOP_I(c, LOC(st), COPY, 2);
-        ADDOP_LOAD_CONST_NEW(c, LOC(st), mangled);
+        ADDOP_LOAD_CONST(c, LOC(st), da->mangled_target);
         // stack now contains <annos> <name> <annos> <value>
         ADDOP(c, loc, STORE_SUBSCR);
         // stack now contains <annos>
@@ -858,53 +836,21 @@ codegen_deferred_annotations_body(compiler *c, location loc,
 static int
 codegen_process_deferred_annotations(compiler *c, location loc)
 {
-    PyObject *deferred_anno = NULL;
-    PyObject *conditional_annotation_indices = NULL;
-    _PyCompile_DeferredAnnotations(c, &deferred_anno, &conditional_annotation_indices);
-    if (deferred_anno == NULL) {
-        assert(conditional_annotation_indices == NULL);
+    const _PyST_ScopeInfo *owner_scope = CURRENT_SCOPE(c);
+    if (owner_scope->n_deferred_annots == 0) {
         return SUCCESS;
     }
 
-    _Py_block_ty block_type = CURRENT_SCOPE(c)->block_type;
-    bool need_separate_block = (block_type == ModuleBlock);
-    if (need_separate_block) {
-        if (_PyCompile_StartAnnotationSetup(c) == ERROR) {
-            goto error;
-        }
-    }
-
-    // It's possible that the annotation scope exists even if
-    // u_deferred_annotations is NULL (e.g. only non-simple annotations).
-    // However, the reverse should not be possible.
-    void *ast_ptr = CURRENT_SCOPE(c)->ast_ptr;
-    if (codegen_setup_annotations_scope(c, loc, ast_ptr, _PY_ST_SLOT_ANNOTATE) < 0) {
-        goto error;
-    }
-    if (codegen_deferred_annotations_body(c, loc, deferred_anno,
-                                          conditional_annotation_indices, block_type) < 0) {
-        _PyCompile_ExitScope(c);
-        goto error;
-    }
-
-    Py_DECREF(deferred_anno);
-    Py_DECREF(conditional_annotation_indices);
-
+    RETURN_IF_ERROR(codegen_setup_annotations_scope(
+        c, loc, owner_scope->ast_ptr, _PY_ST_SLOT_ANNOTATE));
+    RETURN_IF_ERROR_IN_SCOPE(
+        c, codegen_deferred_annotations_body(c, loc, owner_scope));
     RETURN_IF_ERROR(codegen_finish_annotations_scope(c, loc));
-    RETURN_IF_ERROR(codegen_nameop(
+    return codegen_nameop(
         c, loc,
-        block_type == ClassBlock ? &_Py_ID(__annotate_func__) : &_Py_ID(__annotate__),
-        Store));
-
-    if (need_separate_block) {
-        RETURN_IF_ERROR(_PyCompile_EndAnnotationSetup(c));
-    }
-
-    return SUCCESS;
-error:
-    Py_XDECREF(deferred_anno);
-    Py_XDECREF(conditional_annotation_indices);
-    return ERROR;
+        owner_scope->block_type == ClassBlock
+            ? &_Py_ID(__annotate_func__) : &_Py_ID(__annotate__),
+        Store);
 }
 
 /* Compile an expression */
@@ -921,7 +867,14 @@ _PyCodegen_Expression(compiler *c, expr_ty e)
 int
 _PyCodegen_Module(compiler *c, location loc, asdl_stmt_seq *stmts, bool is_interactive)
 {
-    if (CURRENT_SCOPE(c)->has_conditional_annotations) {
+    const _PyST_ScopeInfo *mod_scope = CURRENT_SCOPE(c);
+    assert(!(is_interactive && mod_scope->has_docstring));
+    if (!(FUTURE_FEATURES(c) & CO_FUTURE_ANNOTATIONS) &&
+        mod_scope->n_deferred_annots > 0 && !mod_scope->has_docstring)
+    {
+        RETURN_IF_ERROR(codegen_process_deferred_annotations(c, loc));
+    }
+    if (mod_scope->has_conditional_annotations) {
         ADDOP_I(c, loc, BUILD_SET, 0);
         ADDOP_N(c, loc, STORE_NAME, &_Py_ID(__conditional_annotations__), names);
     }
@@ -960,14 +913,20 @@ codegen_body(compiler *c, location loc, asdl_stmt_seq *stmts, bool is_interactiv
             Py_DECREF(cleandoc);
             RETURN_IF_ERROR(codegen_nameop(c, NO_LOCATION, &_Py_ID(__doc__), Store));
         }
+        /* Keep the module docstring at co_consts[0] before emitting __annotate__. */
+        if (first_instr && !(FUTURE_FEATURES(c) & CO_FUTURE_ANNOTATIONS) &&
+            si->n_deferred_annots > 0 && si->block_type == ModuleBlock)
+        {
+            RETURN_IF_ERROR(codegen_process_deferred_annotations(c, loc));
+        }
     }
     for (Py_ssize_t i = first_instr; i < asdl_seq_LEN(stmts); i++) {
         VISIT(c, stmt, (stmt_ty)asdl_seq_GET(stmts, i));
     }
-    // If there are annotations and the future import is not on, we
-    // collect the annotations in a separate pass and generate an
-    // __annotate__ function. See PEP 649.
-    if (!(FUTURE_FEATURES(c) & CO_FUTURE_ANNOTATIONS)) {
+    // Emit class __annotate_func__ after the class body executes. See PEP 649.
+    if (!(FUTURE_FEATURES(c) & CO_FUTURE_ANNOTATIONS) &&
+        si->n_deferred_annots > 0 && si->block_type == ClassBlock)
+    {
         RETURN_IF_ERROR(codegen_process_deferred_annotations(c, loc));
     }
     return SUCCESS;
@@ -3077,14 +3036,6 @@ codegen_stmt_expr(compiler *c, location loc, expr_ty value)
     return SUCCESS;
 }
 
-#define CODEGEN_COND_BLOCK(FUNC, C, S) \
-    do { \
-        _PyCompile_EnterConditionalBlock((C)); \
-        int result = FUNC((C), (S)); \
-        _PyCompile_LeaveConditionalBlock((C)); \
-        return result; \
-    } while(0)
-
 static int
 codegen_visit_stmt(compiler *c, stmt_ty s)
 {
@@ -3119,17 +3070,13 @@ codegen_visit_stmt(compiler *c, stmt_ty s)
     case AnnAssign_kind:
         return codegen_annassign(c, s);
     case For_kind:
-        CODEGEN_COND_BLOCK(codegen_for, c, s);
-        break;
+        return codegen_for(c, s);
     case While_kind:
-        CODEGEN_COND_BLOCK(codegen_while, c, s);
-        break;
+        return codegen_while(c, s);
     case If_kind:
-        CODEGEN_COND_BLOCK(codegen_if, c, s);
-        break;
+        return codegen_if(c, s);
     case Match_kind:
-        CODEGEN_COND_BLOCK(codegen_match, c, s);
-        break;
+        return codegen_match(c, s);
     case Raise_kind:
     {
         Py_ssize_t n = 0;
@@ -3145,11 +3092,9 @@ codegen_visit_stmt(compiler *c, stmt_ty s)
         break;
     }
     case Try_kind:
-        CODEGEN_COND_BLOCK(codegen_try, c, s);
-        break;
+        return codegen_try(c, s);
     case TryStar_kind:
-        CODEGEN_COND_BLOCK(codegen_try_star, c, s);
-        break;
+        return codegen_try_star(c, s);
     case Assert_kind:
         return codegen_assert(c, s);
     case Import_kind:
@@ -3177,16 +3122,13 @@ codegen_visit_stmt(compiler *c, stmt_ty s)
         return codegen_continue(c, LOC(s));
     }
     case With_kind:
-        CODEGEN_COND_BLOCK(codegen_with, c, s);
-        break;
+        return codegen_with(c, s);
     case AsyncFunctionDef_kind:
         return codegen_function(c, s, 1);
     case AsyncWith_kind:
-        CODEGEN_COND_BLOCK(codegen_async_with, c, s);
-        break;
+        return codegen_async_with(c, s);
     case AsyncFor_kind:
-        CODEGEN_COND_BLOCK(codegen_async_for, c, s);
-        break;
+        return codegen_async_for(c, s);
     }
 
     return SUCCESS;
@@ -5777,17 +5719,16 @@ codegen_annassign(compiler *c, stmt_ty s)
                 ADDOP(c, loc, STORE_SUBSCR);
             }
             else {
-                PyObject *conditional_annotation_index = NULL;
-                RETURN_IF_ERROR(_PyCompile_AddDeferredAnnotation(
-                    c, s, &conditional_annotation_index));
-                if (conditional_annotation_index != NULL) {
+                int32_t cond_idx = _PyST_LookupDeferredAnnotCondIndex(
+                    CURRENT_SCOPE(c), s);
+                if (cond_idx >= 0) {
                     if (CURRENT_SCOPE(c)->block_type == ClassBlock) {
                         ADDOP_NAME(c, loc, LOAD_DEREF, &_Py_ID(__conditional_annotations__), cellvars);
                     }
                     else {
                         ADDOP_NAME(c, loc, LOAD_NAME, &_Py_ID(__conditional_annotations__), names);
                     }
-                    ADDOP_LOAD_CONST_NEW(c, loc, conditional_annotation_index);
+                    ADDOP_LOAD_CONST_NEW(c, loc, PyLong_FromLong(cond_idx));
                     // gh-154902: change SET_ADD to new INTRINSIC_ADD_CONDITIONAL_ANNOTATION intrinsic
                     ADDOP_I(c, loc, CALL_INTRINSIC_2,
                             INTRINSIC_ADD_CONDITIONAL_ANNOTATION);

@@ -131,12 +131,7 @@ int _PyCompile_EnterScope(struct _PyCompiler *c, const _PyST_ScopeInfo *scope,
 void _PyCompile_ExitScope(struct _PyCompiler *c);
 Py_ssize_t _PyCompile_AddConst(struct _PyCompiler *c, PyObject *o);
 _PyInstructionSequence *_PyCompile_InstrSequence(struct _PyCompiler *c);
-int _PyCompile_StartAnnotationSetup(struct _PyCompiler *c);
-int _PyCompile_EndAnnotationSetup(struct _PyCompiler *c);
 int _PyCompile_FutureFeatures(struct _PyCompiler *c);
-void _PyCompile_DeferredAnnotations(
-    struct _PyCompiler *c, PyObject **deferred_annotations,
-    PyObject **conditional_annotation_indices);
 PyObject *_PyCompile_Mangle(struct _PyCompiler *c, PyObject *name);
 PyObject *_PyCompile_MaybeMangle(struct _PyCompiler *c, PyObject *name);
 int _PyCompile_MaybeAddStaticAttributeToClass(struct _PyCompiler *c, expr_ty e);
@@ -159,11 +154,6 @@ _PyCompile_CodeUnitMetadata *_PyCompile_Metadata(struct _PyCompiler *c);
 const _PyST_ScopeInfo *_PyCompile_Scope(struct _PyCompiler *c);
 const _PyST_ScopeMap *_PyCompile_GetScopeMap(struct _PyCompiler *c);
 PyObject *_PyCompile_StaticAttributesAsTuple(struct _PyCompiler *c);
-
-int _PyCompile_AddDeferredAnnotation(struct _PyCompiler *c, stmt_ty s,
-                                     PyObject **conditional_annotation_index);
-void _PyCompile_EnterConditionalBlock(struct _PyCompiler *c);
-void _PyCompile_LeaveConditionalBlock(struct _PyCompiler *c);
 
 int _PyCodegen_AddReturnAtEnd(struct _PyCompiler *c, int addNone);
 int _PyCodegen_EnterAnonymousScope(struct _PyCompiler* c, mod_ty mod);

@@ -59,15 +59,10 @@ struct compiler_unit {
     const _PyST_ScopeInfo *u_scope;
 
     PyObject *u_static_attributes;  /* for class: attributes accessed via self.X */
-    PyObject *u_deferred_annotations; /* AnnAssign nodes deferred to the end of compilation */
-    PyObject *u_conditional_annotation_indices;  /* indices of annotations that are conditionally executed (or -1 for unconditional annotations) */
-    long u_next_conditional_annotation_index;  /* index of the next conditional annotation */
 
     instr_sequence *u_instr_sequence; /* codegen output */
-    instr_sequence *u_stashed_instr_sequence; /* temporarily stashed parent instruction sequence */
 
     int u_nfblocks;
-    int u_in_conditional_block;
     int u_inlined_depth;
     int u_inlined_cap;
     const _PyST_InlinedCompPlan **u_inlined_stack;
@@ -190,7 +185,6 @@ static void
 compiler_unit_free(struct compiler_unit *u)
 {
     Py_CLEAR(u->u_instr_sequence);
-    Py_CLEAR(u->u_stashed_instr_sequence);
     Py_CLEAR(u->u_metadata.u_name);
     Py_CLEAR(u->u_metadata.u_qualname);
     Py_CLEAR(u->u_metadata.u_consts);
@@ -200,8 +194,6 @@ compiler_unit_free(struct compiler_unit *u)
     Py_CLEAR(u->u_metadata.u_cellvars);
     Py_CLEAR(u->u_metadata.u_fasthidden);
     Py_CLEAR(u->u_static_attributes);
-    Py_CLEAR(u->u_deferred_annotations);
-    Py_CLEAR(u->u_conditional_annotation_indices);
     if (u->u_inlined_stack != NULL && u->u_inlined_stack != u->u_inlined_inline) {
         PyMem_Free((void *)u->u_inlined_stack);
     }
@@ -442,9 +434,6 @@ _PyCompile_EnterScope(compiler *c, const _PyST_ScopeInfo *scope, int lineno)
         return ERROR;
     }
 
-    u->u_deferred_annotations = NULL;
-    u->u_conditional_annotation_indices = NULL;
-    u->u_next_conditional_annotation_index = 0;
     if (scope->block_type == ClassBlock) {
         u->u_static_attributes = PySet_New(0);
         if (!u->u_static_attributes) {
@@ -461,7 +450,6 @@ _PyCompile_EnterScope(compiler *c, const _PyST_ScopeInfo *scope, int lineno)
         compiler_unit_free(u);
         return ERROR;
     }
-    u->u_stashed_instr_sequence = NULL;
 
     /* Push the old compiler_unit on the stack. */
     if (c->u) {
@@ -581,15 +569,6 @@ _PyCompile_InExceptionHandler(compiler *c)
         }
     }
     return false;
-}
-
-void
-_PyCompile_DeferredAnnotations(compiler *c,
-                               PyObject **deferred_annotations,
-                               PyObject **conditional_annotation_indices)
-{
-    *deferred_annotations = Py_XNewRef(c->u->u_deferred_annotations);
-    *conditional_annotation_indices = Py_XNewRef(c->u->u_conditional_annotation_indices);
 }
 
 static location
@@ -829,65 +808,6 @@ _PyCompile_PopInlinedComp(compiler *c)
     c->u->u_inlined_depth--;
 }
 
-void
-_PyCompile_EnterConditionalBlock(struct _PyCompiler *c)
-{
-    c->u->u_in_conditional_block++;
-}
-
-void
-_PyCompile_LeaveConditionalBlock(struct _PyCompiler *c)
-{
-    assert(c->u->u_in_conditional_block > 0);
-    c->u->u_in_conditional_block--;
-}
-
-int
-_PyCompile_AddDeferredAnnotation(compiler *c, stmt_ty s,
-                                 PyObject **conditional_annotation_index)
-{
-    if (c->u->u_deferred_annotations == NULL) {
-        c->u->u_deferred_annotations = PyList_New(0);
-        if (c->u->u_deferred_annotations == NULL) {
-            return ERROR;
-        }
-    }
-    if (c->u->u_conditional_annotation_indices == NULL) {
-        c->u->u_conditional_annotation_indices = PyList_New(0);
-        if (c->u->u_conditional_annotation_indices == NULL) {
-            return ERROR;
-        }
-    }
-    PyObject *ptr = PyLong_FromVoidPtr((void *)s);
-    if (ptr == NULL) {
-        return ERROR;
-    }
-    if (PyList_Append(c->u->u_deferred_annotations, ptr) < 0) {
-        Py_DECREF(ptr);
-        return ERROR;
-    }
-    Py_DECREF(ptr);
-    PyObject *index;
-    if (c->u->u_scope->block_type == ModuleBlock || c->u->u_in_conditional_block) {
-        index = PyLong_FromLong(c->u->u_next_conditional_annotation_index);
-        if (index == NULL) {
-            return ERROR;
-        }
-        *conditional_annotation_index = Py_NewRef(index);
-        c->u->u_next_conditional_annotation_index++;
-    }
-    else {
-        index = PyLong_FromLong(-1);
-        if (index == NULL) {
-            return ERROR;
-        }
-    }
-    int rc = PyList_Append(c->u->u_conditional_annotation_indices, index);
-    Py_DECREF(index);
-    RETURN_IF_ERROR(rc);
-    return SUCCESS;
-}
-
 /* Raises a SyntaxError and returns ERROR.
  * If something goes wrong, a different exception may be raised.
  */
@@ -948,35 +868,6 @@ _PyCompile_InstrSequence(compiler *c)
 {
     return c->u->u_instr_sequence;
 }
-
-int
-_PyCompile_StartAnnotationSetup(struct _PyCompiler *c)
-{
-    instr_sequence *new_seq = (instr_sequence *)_PyInstructionSequence_New();
-    if (new_seq == NULL) {
-        return ERROR;
-    }
-    assert(c->u->u_stashed_instr_sequence == NULL);
-    c->u->u_stashed_instr_sequence = c->u->u_instr_sequence;
-    c->u->u_instr_sequence = new_seq;
-    return SUCCESS;
-}
-
-int
-_PyCompile_EndAnnotationSetup(struct _PyCompiler *c)
-{
-    assert(c->u->u_stashed_instr_sequence != NULL);
-    instr_sequence *parent_seq = c->u->u_stashed_instr_sequence;
-    instr_sequence *anno_seq = c->u->u_instr_sequence;
-    c->u->u_stashed_instr_sequence = NULL;
-    c->u->u_instr_sequence = parent_seq;
-    if (_PyInstructionSequence_SetAnnotationsCode(parent_seq, anno_seq) == ERROR) {
-        Py_DECREF(anno_seq);
-        return ERROR;
-    }
-    return SUCCESS;
-}
-
 
 int
 _PyCompile_FutureFeatures(compiler *c)

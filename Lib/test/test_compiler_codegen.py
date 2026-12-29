@@ -26,7 +26,6 @@ class IsolatedCodeGenTests(CodegenTestCase):
         false_lbl = self.Label()
         expected = [
             ('RESUME', 0, 0),
-            ('ANNOTATIONS_PLACEHOLDER', None),
             ('LOAD_CONST', 0, 1),
             ('TO_BOOL', 0, 1),
             ('POP_JUMP_IF_FALSE', false_lbl := self.Label(), 1),
@@ -46,7 +45,6 @@ class IsolatedCodeGenTests(CodegenTestCase):
         false_lbl = self.Label()
         expected = [
             ('RESUME', 0, 0),
-            ('ANNOTATIONS_PLACEHOLDER', None),
             ('LOAD_NAME', 0, 1),
             ('GET_ITER', None, 1),
             loop_lbl := self.Label(),
@@ -75,7 +73,6 @@ class IsolatedCodeGenTests(CodegenTestCase):
         expected = [
             # Function definition
             ('RESUME', 0),
-            ('ANNOTATIONS_PLACEHOLDER', None),
             ('LOAD_CONST', 0),
             ('MAKE_FUNCTION', None),
             ('STORE_NAME', 0),
@@ -109,7 +106,6 @@ class IsolatedCodeGenTests(CodegenTestCase):
         expected = [
             # Function definition
             ('RESUME', 0),
-            ('ANNOTATIONS_PLACEHOLDER', None),
             ('LOAD_CONST', 0),
             ('MAKE_FUNCTION', None),
             ('STORE_NAME', 0),
@@ -158,7 +154,6 @@ class IsolatedCodeGenTests(CodegenTestCase):
         snippet = "global x\ndel x"
         expected = [
             ('RESUME', 0),
-            ('ANNOTATIONS_PLACEHOLDER', None),
             ('PUSH_NULL', None),
             ('STORE_GLOBAL', 0),
             ('LOAD_CONST', 0),
@@ -178,7 +173,6 @@ class IsolatedCodeGenTests(CodegenTestCase):
         snippet = "del x"
         expected = [
             ('RESUME', 0),
-            ('ANNOTATIONS_PLACEHOLDER', None),
             ('PUSH_NULL', None),
             ('STORE_NAME', 0),
             ('LOAD_CONST', 0),
@@ -196,7 +190,6 @@ class IsolatedCodeGenTests(CodegenTestCase):
         """)
         expected = [
             ('RESUME', 0),
-            ('ANNOTATIONS_PLACEHOLDER', None),
             ('LOAD_CONST', 0),
             ('MAKE_FUNCTION', None),
             ('STORE_NAME', 0),
@@ -232,7 +225,6 @@ class IsolatedCodeGenTests(CodegenTestCase):
         snippet = "frozenset({1, 2, 3})"
         expected = [
             ('RESUME', 0),
-            ('ANNOTATIONS_PLACEHOLDER', None),
             ('LOAD_NAME', 0),
             ('COPY', 1),
             ('LOAD_COMMON_CONSTANT', 12),
@@ -262,7 +254,6 @@ class IsolatedCodeGenTests(CodegenTestCase):
         snippet = "[i for i in range(10)]"
         expected = [
             ('RESUME', 0),
-            ('ANNOTATIONS_PLACEHOLDER', None),
             ('LOAD_NAME', 0),
             ('PUSH_NULL', None),
             ('LOAD_CONST', 0),

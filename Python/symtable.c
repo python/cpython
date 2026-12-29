@@ -98,6 +98,13 @@ ste_uses_fast_locals(PySTEntryObject *ste)
     return _PyST_IsFunctionLike(ste) || ste->ste_type == InlinedComprehensionBlock;
 }
 
+struct symtable_deferred_list {
+    _PyST_DeferredAnnot *items;
+    int32_t count;
+    int32_t cap;
+    int32_t next_cond_idx;
+};
+
 struct symtable_scope_meta {
     PySTEntryObject *ste;
     PyObject *private_class;
@@ -110,6 +117,7 @@ struct symtable_scope_meta {
     bool is_lambda;
     bool skip_materialize;
     bool frozen;
+    struct symtable_deferred_list deferred;
 };
 
 struct _symtable_compile_ctx {
@@ -568,6 +576,7 @@ _PySymtable_Free(struct symtable *st)
         for (int32_t i = 0; i < ctx->count; i++) {
             Py_XDECREF(ctx->scopes[i].ste);
             Py_XDECREF(ctx->scopes[i].private_class);
+            PyMem_Free(ctx->scopes[i].deferred.items);
         }
         PyMem_Free(ctx->scopes);
         PyMem_Free(ctx);
@@ -2024,6 +2033,46 @@ maybe_set_ste_coroutine_for_module(struct symtable *st, stmt_ty s)
 }
 
 static int
+symtable_record_deferred_annot(struct symtable *st, stmt_ty s)
+{
+    if (st->st_compile == NULL) {
+        return 1;
+    }
+    PySTEntryObject *cur = st->st_cur;
+    if ((cur->ste_type != ModuleBlock && cur->ste_type != ClassBlock) ||
+        (st->st_future->ff_features & CO_FUTURE_ANNOTATIONS) ||
+        s->v.AnnAssign.target->kind != Name_kind ||
+        !s->v.AnnAssign.simple)
+    {
+        return 1;
+    }
+    struct symtable_deferred_list *dl = &ste_meta(st, cur)->deferred;
+    if (dl->count == dl->cap) {
+        if (dl->cap > INT32_MAX / 2) {
+            PyErr_NoMemory();
+            return 0;
+        }
+        int32_t new_cap = dl->cap ? dl->cap * 2 : 8;
+        _PyST_DeferredAnnot *items = PyMem_Realloc(
+            dl->items, (size_t)new_cap * sizeof(_PyST_DeferredAnnot));
+        if (items == NULL) {
+            PyErr_NoMemory();
+            return 0;
+        }
+        dl->items = items;
+        dl->cap = new_cap;
+    }
+    bool is_cond = (cur->ste_type == ModuleBlock) || (cur->ste_in_conditional_block > 0);
+    int32_t cond_idx = is_cond ? dl->next_cond_idx++ : -1;
+    dl->items[dl->count++] = (_PyST_DeferredAnnot){
+        .ann_stmt = s,
+        .mangled_target = NULL,
+        .cond_index = cond_idx,
+    };
+    return 1;
+}
+
+static int
 symtable_visit_stmt(struct symtable *st, stmt_ty s)
 {
     ENTER_RECURSIVE();
@@ -2236,6 +2285,9 @@ symtable_visit_stmt(struct symtable *st, stmt_ty s)
         }
         if (!symtable_visit_annotation(st, s->v.AnnAssign.annotation,
                                        (void *)((uintptr_t)st->st_cur->ste_id + 1))) {
+            return 0;
+        }
+        if (!symtable_record_deferred_annot(st, s)) {
             return 0;
         }
 
@@ -3855,7 +3907,8 @@ add_inlined_comp_cell_names(PySTEntryObject *ste, PyObject *names)
 }
 
 static int
-build_cells_and_frees(PySTEntryObject *ste, _PyST_ScopeInfo *si)
+build_cells_and_frees(PySTEntryObject *ste, _PyST_ScopeInfo *si,
+                      bool add_cond_annots_freevar)
 {
     PyObject *cells = PyDict_New();
     PyObject *frees = PyDict_New();
@@ -3903,8 +3956,7 @@ build_cells_and_frees(PySTEntryObject *ste, _PyST_ScopeInfo *si)
             goto error;
         }
     }
-    if (si->has_conditional_annotations &&
-        (si->block_type == ClassBlock || si->block_type == ModuleBlock)) {
+    if (si->has_conditional_annotations && si->block_type == ClassBlock) {
         if (add_dict_obj(cells, &_Py_ID(__conditional_annotations__)) < 0) {
             goto error;
         }
@@ -3913,6 +3965,12 @@ build_cells_and_frees(PySTEntryObject *ste, _PyST_ScopeInfo *si)
     Py_ssize_t n_cells = PyDict_GET_SIZE(cells);
     if (collect_sorted_by_type(ste->ste_symbols, FREE, DEF_FREE_CLASS, frees, n_cells) < 0) {
         goto error;
+    }
+    if (add_cond_annots_freevar) {
+        if (add_dict_obj_at(frees, &_Py_ID(__conditional_annotations__),
+                            n_cells + PyDict_GET_SIZE(frees)) < 0) {
+            goto error;
+        }
     }
 
     si->cellvars_dict = cells;
@@ -4238,6 +4296,44 @@ error:
 }
 
 static int
+build_deferred_annot_index(_PyST_ScopeInfo *si, int32_t n_cond)
+{
+    assert(n_cond > 0);
+    Py_ssize_t cap = 4;
+    while (cap < (Py_ssize_t)n_cond * 2) {
+        if (cap > PY_SSIZE_T_MAX / 2) {
+            PyErr_NoMemory();
+            return -1;
+        }
+        cap *= 2;
+    }
+    int32_t *table = PyMem_New(int32_t, cap);
+    if (table == NULL) {
+        PyErr_NoMemory();
+        return -1;
+    }
+    for (Py_ssize_t i = 0; i < cap; i++) {
+        table[i] = -1;
+    }
+    Py_ssize_t mask = cap - 1;
+    for (Py_ssize_t j = 0; j < si->n_deferred_annots; j++) {
+        if (si->deferred_annots[j].cond_index < 0) {
+            continue;
+        }
+        Py_uhash_t idx = scopemap_hash((void *)si->deferred_annots[j].ann_stmt, 0) & mask;
+        while (table[idx] >= 0) {
+            assert(si->deferred_annots[table[idx]].ann_stmt !=
+                   si->deferred_annots[j].ann_stmt);
+            idx = (idx + 1) & mask;
+        }
+        table[idx] = (int32_t)j;
+    }
+    si->deferred_annot_index = table;
+    si->deferred_annot_mask = mask;
+    return 0;
+}
+
+static int
 populate_scopemap(struct symtable *st, _PyST_ScopeMap *map)
 {
     struct _symtable_compile_ctx *ctx = st->st_compile;
@@ -4315,14 +4411,48 @@ populate_scopemap(struct symtable *st, _PyST_ScopeMap *map)
             continue;
         }
 
+        bool add_cond_annots_freevar = (
+            si->block_type == AnnotationBlock && m->owner_func_id < 0 &&
+            m->parent_id >= 0 &&
+            map->scopes[m->parent_id].block_type == ClassBlock &&
+            ctx->scopes[m->parent_id].deferred.next_cond_idx > 0);
+
         if (build_varnames_for_scope(ste, si) < 0) {
             return -1;
         }
-        if (build_cells_and_frees(ste, si) < 0) {
+        if (build_cells_and_frees(ste, si, add_cond_annots_freevar) < 0) {
             return -1;
         }
         if (build_symbol_map(ste, si) < 0) {
             return -1;
+        }
+        const struct symtable_deferred_list *dl = &m->deferred;
+        if (dl->count > 0) {
+            si->deferred_annots = PyMem_Calloc((size_t)dl->count,
+                                               sizeof(_PyST_DeferredAnnot));
+            if (si->deferred_annots == NULL) {
+                PyErr_NoMemory();
+                return -1;
+            }
+            si->n_deferred_annots = dl->count;
+            for (int32_t j = 0; j < dl->count; j++) {
+                stmt_ty ann_s = dl->items[j].ann_stmt;
+                PyObject *mangled = _PyST_ScopeMaybeMangle(
+                    si, ann_s->v.AnnAssign.target->v.Name.id);
+                if (mangled == NULL) {
+                    return -1;
+                }
+                si->deferred_annots[j] = (_PyST_DeferredAnnot){
+                    .ann_stmt = ann_s,
+                    .mangled_target = mangled,
+                    .cond_index = dl->items[j].cond_index,
+                };
+            }
+            if (dl->next_cond_idx > 0 &&
+                build_deferred_annot_index(si, dl->next_cond_idx) < 0)
+            {
+                return -1;
+            }
         }
         if (compute_scope_qualname(map, st, (int32_t)id) < 0) {
             return -1;
@@ -4400,6 +4530,13 @@ _PyST_FreeScopeMap(_PyST_ScopeMap *map)
                 Py_XDECREF(si->inlined_comp->overrides);
                 PyMem_Free(si->inlined_comp);
             }
+            if (si->deferred_annots != NULL) {
+                for (Py_ssize_t j = 0; j < si->n_deferred_annots; j++) {
+                    Py_XDECREF(si->deferred_annots[j].mangled_target);
+                }
+                PyMem_Free(si->deferred_annots);
+            }
+            PyMem_Free(si->deferred_annot_index);
         }
         PyMem_Free(map->scopes);
     }
@@ -4524,4 +4661,25 @@ _PyST_ModuleHasSymbol(const _PyST_ScopeMap *map, PyObject *name)
 {
     assert(map != NULL && map->n_scopes > 0);
     return PyDict_Contains(map->scopes[0].symbol_map, name);
+}
+
+int32_t
+_PyST_LookupDeferredAnnotCondIndex(const _PyST_ScopeInfo *scope,
+                                   struct _stmt *ann_stmt)
+{
+    if (scope->deferred_annot_index == NULL) {
+        return -1;
+    }
+    Py_ssize_t mask = scope->deferred_annot_mask;
+    Py_uhash_t idx = scopemap_hash((void *)ann_stmt, 0) & mask;
+    for (;;) {
+        int32_t pos = scope->deferred_annot_index[idx];
+        if (pos < 0) {
+            return -1;
+        }
+        if (scope->deferred_annots[pos].ann_stmt == ann_stmt) {
+            return scope->deferred_annots[pos].cond_index;
+        }
+        idx = (idx + 1) & mask;
+    }
 }

@@ -12,6 +12,7 @@ extern "C" {
 #include <stdint.h>
 
 struct _mod;   // Type defined in pycore_ast.h
+struct _stmt;  // Type defined in pycore_ast.h
 struct _symtable_compile_ctx; // Opaque compiler scope-map builder state (private to symtable.c)
 
 typedef enum _block_type {
@@ -259,6 +260,12 @@ typedef struct {
 } _PyST_InlinedCompPlan;
 
 typedef struct {
+    struct _stmt *ann_stmt;         /* Simple AnnAssign node */
+    PyObject *mangled_target;       /* Mangled target name */
+    int32_t cond_index;             /* -1 if unconditional; >= 0 otherwise */
+} _PyST_DeferredAnnot;
+
+typedef struct {
     void *ast_ptr;                  /* Owning AST node pointer */
     _Py_block_ty block_type;
     _PyST_ExecFlavor exec_flavor;
@@ -281,6 +288,10 @@ typedef struct {
     PyObject *symbol_map;           /* PyDict: mangled name -> packed binding info */
 
     _PyST_InlinedCompPlan *inlined_comp;
+    _PyST_DeferredAnnot *deferred_annots;
+    Py_ssize_t n_deferred_annots;
+    int32_t *deferred_annot_index;  /* Open-addressed table -> deferred_annots idx, or NULL */
+    Py_ssize_t deferred_annot_mask; /* power-of-2 size minus 1 when deferred_annot_index != NULL */
 
     bool is_nested;
     bool has_varargs;
@@ -343,6 +354,10 @@ extern int _PyST_ModuleIsImported(
 extern int _PyST_ModuleHasSymbol(
     const _PyST_ScopeMap *map,
     PyObject *name);
+
+extern int32_t _PyST_LookupDeferredAnnotCondIndex(
+    const _PyST_ScopeInfo *scope,
+    struct _stmt *ann_stmt);
 
 static inline bool
 _PyST_ScopeIsFunctionLike(const _PyST_ScopeInfo *scope)
