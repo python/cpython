@@ -3852,15 +3852,12 @@ class ExtractTests(unittest.TestCase):
                 os.symlink(outside, link)
             except (OSError, NotImplementedError):
                 self.skipTest("symlinks not supported")
-            self.make_test_file()
+            with zipfile.ZipFile(TESTFN2, "w") as zipfp:
+                zipfp.writestr("linkdir/evil.txt", "evil")
             try:
                 with zipfile.ZipFile(TESTFN2, "r") as zipfp:
                     with self.assertRaises(ValueError):
-                        zipfp.extract("linkdir/evil.txt", extdir) \
-                            if "linkdir/evil.txt" in zipfp.namelist() else \
-                            zipfp._extract_member(
-                                zipfile.ZipInfo("linkdir/evil.txt"),
-                                extdir, None)
+                        zipfp.extract("linkdir/evil.txt", extdir)
             finally:
                 unlink(TESTFN2)
             self.assertFalse(os.path.exists(os.path.join(outside, "evil.txt")))
