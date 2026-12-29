@@ -1,0 +1,2 @@
+Fix crashes when :func:`gc.get_referrers` inspects partially initialized
+tuples in :c:func:`PyObject_ClearWeakRefs`, :func:`zip`, and :func:`map`.
