@@ -453,9 +453,11 @@ class SSLProtocol(protocols.BufferedProtocol):
         self._extra.pop('ssl_object', None)
         # The protocol can outlive the connection for a long time, for
         # example when it is referenced by the traceback of the exception
-        # that closed the connection, do not keep the read buffer around.
+        # that closed the connection, do not keep the buffers around.
         self._ssl_buffer_view = None
         self._ssl_buffer = None
+        self._incoming = None
+        self._outgoing = None
 
     def get_buffer(self, n):
         want = n
@@ -923,6 +925,9 @@ class SSLProtocol(protocols.BufferedProtocol):
                 })
 
     def _get_write_buffer_size(self):
+        if self._outgoing is None:
+            # connection lost
+            return self._write_buffer_size
         return self._outgoing.pending + self._write_buffer_size
 
     def _set_write_buffer_limits(self, high=None, low=None):
@@ -975,6 +980,9 @@ class SSLProtocol(protocols.BufferedProtocol):
         self._incoming_low_water = low
 
     def _get_read_buffer_size(self):
+        if self._incoming is None:
+            # connection lost
+            return 0
         return self._incoming.pending
 
     # Flow control for writes to SSL socket

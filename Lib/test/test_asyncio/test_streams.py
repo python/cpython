@@ -587,10 +587,13 @@ class StreamTests(test_utils.TestCase):
     def test_exception(self):
         stream = asyncio.StreamReader(loop=self.loop)
         self.assertIsNone(stream.exception())
+        stream.feed_data(b'data')
 
         exc = ValueError()
         stream.set_exception(exc)
         self.assertIs(stream.exception(), exc)
+        # the buffered data can no longer be read and must be released
+        self.assertEqual(b'', stream._buffer)
 
         # Raised even when the data is already buffered.
         stream.feed_data(b'line\n')

@@ -172,6 +172,8 @@ class SslProtoHandshakeTests(test_utils.TestCase):
         # the read buffer must be released with the connection
         self.assertIsNone(ssl_proto._ssl_buffer)
         self.assertIsNone(ssl_proto._ssl_buffer_view)
+        self.assertIsNone(ssl_proto._incoming)
+        self.assertIsNone(ssl_proto._outgoing)
 
     def test_connection_lost_during_handshake(self):
         # The app protocol gets connection_lost() if and only if it got
@@ -322,6 +324,7 @@ class SslProtoHandshakeTests(test_utils.TestCase):
         # should not raise, as after closing a live connection
         self.assertIsNone(transp.write(b'data'))
         self.assertEqual(transp.get_write_buffer_size(), 0)
+        self.assertEqual(transp.get_read_buffer_size(), 0)
         new_proto = asyncio.Protocol()
         transp.set_protocol(new_proto)  # as loop.sendfile()'s fallback does
         self.assertIs(transp.get_protocol(), new_proto)

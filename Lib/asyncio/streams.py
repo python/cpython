@@ -471,6 +471,8 @@ class StreamReader:
 
     def set_exception(self, exc):
         self._exception = exc
+        # The buffered data can no longer be read, release it.
+        self._buffer.clear()
 
         waiter = self._waiter
         if waiter is not None:
