@@ -30,6 +30,12 @@ env:
 jobs:
   build-context:
     name: Change detection
+    # For forks, set 'CI_SKIP_TESTS_ON_PUSH' to 'true' to skip
+    # running the workflow for push events.
+    if: >-
+      github.event_name != 'push'
+      || github.repository_owner == 'python'
+      || vars.CI_SKIP_TESTS_ON_PUSH != 'true'
     # To use boolean outputs from this job, parse them as JSON.
     # Here's some examples:
     #
@@ -41,10 +47,6 @@ jobs:
     #        || 'falsy-branch'
     #   }}
     #
-    if: >-
-      (github.event_name == 'push'
-        && (github.repository == 'python/cpython' || vars.CI_RUN_TESTS_ON_PUSH != 'false'))
-      || github.event_name != 'push'
     uses: $/.github/workflows/reusable-context.yml
 
   check-docs:
