@@ -5612,8 +5612,12 @@ _PyLong_Rshift(PyObject *a, int64_t shiftby)
         }
     }
 #endif
-    wordshift = (Py_ssize_t)(shiftby / PyLong_SHIFT);
-    remshift = (digit)(shiftby % PyLong_SHIFT);
+    wordshift = 0;
+    remshift = (digit)shiftby;
+    if (shiftby >= PyLong_SHIFT) {
+        wordshift = (Py_ssize_t)(shiftby / PyLong_SHIFT);
+        remshift = (digit)(shiftby % PyLong_SHIFT);
+    }
     return long_rshift1((PyLongObject *)a, wordshift, remshift);
 }
 
@@ -5699,8 +5703,12 @@ long_lshift_int64(PyLongObject *a, int64_t shiftby)
         return NULL;
     }
 #endif
-    Py_ssize_t wordshift = (Py_ssize_t)(shiftby / PyLong_SHIFT);
-    digit remshift = (digit)(shiftby % PyLong_SHIFT);
+    Py_ssize_t wordshift = 0;
+    digit remshift = (digit)shiftby;
+    if (shiftby >= PyLong_SHIFT) {
+        wordshift = (Py_ssize_t)(shiftby / PyLong_SHIFT);
+        remshift = (digit)(shiftby % PyLong_SHIFT);
+    }
     return long_lshift1(a, wordshift, remshift);
 }
 
