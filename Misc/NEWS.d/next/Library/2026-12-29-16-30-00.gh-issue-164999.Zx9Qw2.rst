@@ -1,0 +1,2 @@
+Fix :func:`locale.format_string` dropping the space flag from numeric
+conversions when *grouping* is true.

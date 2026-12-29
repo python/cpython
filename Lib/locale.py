@@ -188,18 +188,28 @@ def _group(s, monetary=False):
     )
 
 # Strip a given amount of excess padding from the given string
-def _strip_padding(s, amount):
-    lpos = 0
-    while amount and s[lpos] == ' ':
-        lpos += 1
+def _strip_padding(s, amount, keep_left=0):
+    start = keep_left
+    while amount and start < len(s) and s[start] == ' ':
+        start += 1
         amount -= 1
-    rpos = len(s) - 1
-    while amount and s[rpos] == ' ':
-        rpos -= 1
+    end = len(s)
+    while amount and end > start and s[end-1] == ' ':
+        end -= 1
         amount -= 1
-    return s[lpos:rpos+1]
+    return s[:keep_left] + s[start:end]
 
 _percent_re = None
+
+def _has_space_flag(percent):
+    i = 1
+    if percent.startswith('%('):
+        i = percent.index(')') + 1
+    while i < len(percent) - 1 and percent[i] in '#0-+ ':
+        if percent[i] == ' ':
+            return True
+        i += 1
+    return False
 
 def _format(percent, value, grouping=False, monetary=False, *additional):
     if additional:
@@ -207,11 +217,13 @@ def _format(percent, value, grouping=False, monetary=False, *additional):
     else:
         formatted = percent % value
     if percent[-1] in 'eEfFgGdiu':
-        formatted = _localize(formatted, grouping, monetary)
+        # Do not strip the space flag as if it were width padding.
+        keep_left = int(formatted.startswith(' ') and _has_space_flag(percent))
+        formatted = _localize(formatted, grouping, monetary, keep_left)
     return formatted
 
 # Transform formatted as locale number according to the locale settings
-def _localize(formatted, grouping=False, monetary=False):
+def _localize(formatted, grouping=False, monetary=False, keep_left=0):
     # floats and decimal ints need special action!
     if '.' in formatted:
         seps = 0
@@ -222,13 +234,13 @@ def _localize(formatted, grouping=False, monetary=False):
                                               or 'decimal_point']
         formatted = decimal_point.join(parts)
         if seps:
-            formatted = _strip_padding(formatted, seps)
+            formatted = _strip_padding(formatted, seps, keep_left)
     else:
         seps = 0
         if grouping:
             formatted, seps = _group(formatted, monetary=monetary)
         if seps:
-            formatted = _strip_padding(formatted, seps)
+            formatted = _strip_padding(formatted, seps, keep_left)
     return formatted
 
 def format_string(f, val, grouping=False, monetary=False):
