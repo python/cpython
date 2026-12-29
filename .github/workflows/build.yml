@@ -41,6 +41,10 @@ jobs:
     #        || 'falsy-branch'
     #   }}
     #
+    if: >-
+      (github.event_name == 'push'
+        && (github.repository == 'python/cpython' || vars.CI_RUN_TESTS_ON_PUSH != 'false'))
+      || github.event_name != 'push'
     uses: $/.github/workflows/reusable-context.yml
 
   check-docs:
@@ -591,7 +595,7 @@ jobs:
     - build-san
     - cross-build-linux
     - cifuzz
-    if: always()
+    if: always() && needs.build-context.result != 'skipped'
 
     steps:
     - name: Check whether the needed jobs succeeded or failed
