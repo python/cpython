@@ -1,1 +1,1 @@
-Remove :mod:`tabnanny` from IDLE. Patch by Hugo van Kemenade.
+IDLE's :btn:`Check Module` and :btn:`Run Module` no longer run :mod:tabnanny. Patch by Hugo van Kemenade.
