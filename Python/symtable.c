@@ -1889,6 +1889,7 @@ symtable_visit_stmt(struct symtable *st, stmt_ty s)
             VISIT_SEQ_WITH_NULL(st, expr, s->v.FunctionDef.args->kw_defaults);
         if (s->v.FunctionDef.decorator_list)
             VISIT_SEQ(st, expr, s->v.FunctionDef.decorator_list);
+        int is_in_class = st->st_cur->ste_type == ClassBlock;
         if (asdl_seq_LEN(s->v.FunctionDef.type_params) > 0) {
             if (!symtable_enter_type_param_block(
                     st, s->v.FunctionDef.name,
@@ -1906,6 +1907,9 @@ symtable_visit_stmt(struct symtable *st, stmt_ty s)
                                            LOCATION(s));
         if (!new_ste) {
             return 0;
+        }
+        if (is_in_class) {
+            new_ste->ste_method = 1;
         }
 
         if (_PyAST_GetDocString(s->v.FunctionDef.body)) {
@@ -2246,6 +2250,7 @@ symtable_visit_stmt(struct symtable *st, stmt_ty s)
                                 s->v.AsyncFunctionDef.args->kw_defaults);
         if (s->v.AsyncFunctionDef.decorator_list)
             VISIT_SEQ(st, expr, s->v.AsyncFunctionDef.decorator_list);
+        int is_in_class = st->st_cur->ste_type == ClassBlock;
         if (asdl_seq_LEN(s->v.AsyncFunctionDef.type_params) > 0) {
             if (!symtable_enter_type_param_block(
                     st, s->v.AsyncFunctionDef.name,
@@ -2263,6 +2268,9 @@ symtable_visit_stmt(struct symtable *st, stmt_ty s)
                                            LOCATION(s));
         if (!new_ste) {
             return 0;
+        }
+        if (is_in_class) {
+            new_ste->ste_method = 1;
         }
 
         if (_PyAST_GetDocString(s->v.AsyncFunctionDef.body)) {
