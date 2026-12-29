@@ -2,11 +2,18 @@ import _ctypes
 import sys
 import unittest
 from test import support
+from test.support import import_helper
 from ctypes import (pythonapi, POINTER, create_string_buffer, sizeof,
                     py_object, c_char_p, c_char, c_long, c_size_t)
 
 
 class PythonAPITestCase(unittest.TestCase):
+    @support.cpython_only
+    @unittest.skipIf(sys.platform in ("android", "cygwin"),
+                     "pythonapi needs sysconfig at import time")
+    def test_lazy_import(self):
+        import_helper.ensure_lazy_imports("ctypes", {"sysconfig"})
+
     def test_PyBytes_FromStringAndSize(self):
         PyBytes_FromStringAndSize = pythonapi.PyBytes_FromStringAndSize
 
