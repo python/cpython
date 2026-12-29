@@ -1306,6 +1306,11 @@ Counter({ 's': 6,
           'n': 2,
           'l': 1})""")
 
+    def test_counter_unorderable_values(self):
+        counter = collections.Counter({"pending": None, "done": 3})
+        self.assertEqual(pprint.pformat(counter, width=20),
+                         "Counter({'pending': None,\n         'done': 3})")
+
     def test_chainmap(self):
         d = collections.ChainMap()
         self.assertEqual(pprint.pformat(d, width=1), "ChainMap({})")

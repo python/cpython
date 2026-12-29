@@ -216,6 +216,13 @@ asyncio
   :class:`asyncio.Runner` class constructor.
   (Contributed by Andrew Svetlov in :gh:`128289`.)
 
+* :class:`asyncio.ProactorEventLoop`, the default event loop on Windows, now
+  supports :meth:`~asyncio.loop.add_reader`, :meth:`~asyncio.loop.remove_reader`,
+  :meth:`~asyncio.loop.add_writer` and :meth:`~asyncio.loop.remove_writer`
+  for sockets.  Readiness is polled through the Winsock AFD driver on the
+  loop's I/O completion port.
+  (Contributed by Thomas Grainger in :gh:`81554`.)
+
 
 bdb
 ---
@@ -722,6 +729,9 @@ multiprocessing
   ``N=buffersize-processes`` arguments).
   (Contributed by Oleksandr Baltian in :gh:`136871`.)
 
+* :func:`multiprocessing.connection.Client` now supports IPv6 addresses.
+  (Contributed by Serhiy Storchaka in :gh:`90966`.)
+
 
 os
 --
@@ -1216,6 +1226,33 @@ Optimizations
   about 30% faster.
   (Contributed by Shamil Abdulaev in :gh:`158304`.)
 
+* The import time for several standard library modules has been improved,
+  including
+  :mod:`argparse`,
+  :mod:`asyncio`,
+  :mod:`bdb`,
+  :mod:`code`,
+  :mod:`encodings`,
+  :mod:`ftplib`,
+  :mod:`importlib`,
+  :mod:`pdb`,
+  :mod:`shutil`,
+  :mod:`traceback`,
+  :mod:`urllib.request`,
+  and :mod:`xml.sax.saxutils`.
+
+  (Contributed by
+  Alexandre Zollinger Chohfi,
+  Andrew Svetlov,
+  Brett Cannon,
+  Brittany Reynoso,
+  Hugo van Kemenade,
+  Jelle van der Waa,
+  Juan Miguel Carceller,
+  Maxime David,
+  Savannah Ostrowski,
+  and Victor Stinner in :gh:`154675`.)
+
 
 ast
 ---
@@ -1346,6 +1383,11 @@ mimetypes
   Valid extensions must now start with a ``'.'`` or be empty;
   undotted extensions raise a :exc:`ValueError`.
   (Contributed by Nikita Sobolev in :gh:`149720`.)
+
+* Add more built-in MIME types. The ``.vcf`` extension now maps to
+  ``text/vcard``. Passing ``strict=False`` to :func:`mimetypes.guess_extension`
+  still returns ``.vcf`` for the legacy ``text/x-vcard`` type.
+  (Contributed by Charlie Lin in :gh:`146344`.)
 
 shutil
 ------

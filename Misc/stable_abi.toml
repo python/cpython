@@ -6,7 +6,8 @@
 # without notice.
 
 # For the history of the stable ABI prior to this file,
-# see the history of PC/python3dll.c and before that, PC/python3.def,
+# see the history of Platforms/Windows/python3dll.c (formerly
+# PC/python3dll.c) and before that, PC/python3.def,
 # and PC/pythonXYstub.def
 
 
