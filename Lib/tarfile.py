@@ -265,6 +265,20 @@ def copyfileobj(src, dst, length=None, exception=OSError, bufsize=None):
 # (gh-151497).
 _EXTHEADER_READ_CHUNK = 1024 * 1024  # 1 MiB
 
+# Maximum raw size of an extended header (a GNU long name/link or a pax
+# header) accepted from an archive.  The size is taken from the archive and
+# cannot be trusted, so oversized headers are rejected instead of letting
+# an archive make the parser buffer an arbitrary amount of data in memory
+# (gh-155633).
+_MAX_EXTHEADER_SIZE = 1024 * 1024  # 1 MiB
+
+# Maximum total raw size of the global pax headers accepted in an archive.
+# The values of a global pax header apply to all following members, so they
+# are kept in memory; bounding each header alone does not prevent an archive
+# from chaining many of them to consume an arbitrary amount of memory
+# (gh-155633).
+_MAX_GLOBAL_PAX_HEADERS_SIZE = 4 * _MAX_EXTHEADER_SIZE  # 4 MiB
+
 def _safe_read(fileobj, size):
     """Read up to *size* bytes from *fileobj* in bounded chunks.
 
@@ -1484,6 +1498,8 @@ class TarInfo(object):
         """Process the blocks that hold a GNU longname
            or longlink member.
         """
+        if self.size > _MAX_EXTHEADER_SIZE:
+            raise InvalidHeaderError("extended header too large")
         buf = _safe_read(tarfile.fileobj, self._block(self.size))
 
         # Fetch the next header and process it.
@@ -1539,6 +1555,13 @@ class TarInfo(object):
         """Process an extended or global header as described in
            POSIX.1-2008.
         """
+        if self.size > _MAX_EXTHEADER_SIZE:
+            raise InvalidHeaderError("extended header too large")
+        if self.type == XGLTYPE:
+            if tarfile._global_pax_size + self.size > _MAX_GLOBAL_PAX_HEADERS_SIZE:
+                raise InvalidHeaderError("global pax headers too large")
+            tarfile._global_pax_size += self.size
+
         # Read the header information.
         buf = _safe_read(tarfile.fileobj, self._block(self.size))
 
@@ -1884,6 +1907,7 @@ class TarFile(object):
             self.pax_headers = pax_headers
         else:
             self.pax_headers = {}
+        self._global_pax_size = 0
 
         if debug is not None:
             self.debug = debug
