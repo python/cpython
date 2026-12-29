@@ -2088,23 +2088,20 @@ class MinidomTest(unittest.TestCase):
         elem.replaceChild(e, e)
         self.assertIs(e.parentNode, elem, "After replaceChild()")
 
-    def test_replaceData(self):
-        doc = Document()
-        for create in (doc.createTextNode, doc.createCDATASection,
-                       doc.createComment):
-            for offset, count, arg, expected in [
-                (1, 2, "XYZ", "aXYZd"),
-                (1, 2, "", "ad"),
-                (1, 100, "X", "aX"),
-                (1, 0, "X", "aXbcd"),
-                (0, 0, "X", "Xabcd"),
-                (1, 0, "", "abcd"),
-            ]:
-                with self.subTest(create=create.__name__, offset=offset,
-                                  count=count, arg=arg):
-                    node = create("abcd")
-                    node.replaceData(offset, count, arg)
-                    self.assertEqual(node.data, expected)
+    @support.subTests("create", ("createTextNode", "createCDATASection",
+                                 "createComment"))
+    @support.subTests("offset,count,arg,expected", (
+        (1, 2, "XYZ", "aXYZd"),
+        (1, 2, "", "ad"),
+        (1, 100, "X", "aX"),
+        (1, 0, "X", "aXbcd"),
+        (0, 0, "X", "Xabcd"),
+        (1, 0, "", "abcd"),
+    ))
+    def test_replaceData(self, create, offset, count, arg, expected):
+        node = getattr(Document(), create)("abcd")
+        node.replaceData(offset, count, arg)
+        self.assertEqual(node.data, expected)
 
     def testReplaceWholeText(self):
         def setup():
