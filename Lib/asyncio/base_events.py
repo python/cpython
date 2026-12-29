@@ -1237,6 +1237,10 @@ class BaseEventLoop(events.AbstractEventLoop):
                         raise TimeoutError('create_connection failed')
                 finally:
                     exceptions = None
+            else:
+                # Break reference cycles with the exceptions of the
+                # connection attempts that failed.
+                exceptions = None
 
         else:
             if sock is None:
@@ -1547,7 +1551,13 @@ class BaseEventLoop(events.AbstractEventLoop):
                 else:
                     break
             else:
-                raise exceptions[0]
+                try:
+                    raise exceptions[0]
+                finally:
+                    exceptions = None
+            # Break reference cycles with the exceptions of the
+            # attempts that failed.
+            exceptions = None
 
         try:
             protocol = protocol_factory()

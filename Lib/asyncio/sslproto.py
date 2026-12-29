@@ -451,6 +451,11 @@ class SSLProtocol(protocols.BufferedProtocol):
         self._sslcontext = None
         self._extra.pop('sslcontext', None)
         self._extra.pop('ssl_object', None)
+        # The protocol can outlive the connection for a long time, for
+        # example when it is referenced by the traceback of the exception
+        # that closed the connection, do not keep the read buffer around.
+        self._ssl_buffer_view = None
+        self._ssl_buffer = None
 
     def get_buffer(self, n):
         want = n

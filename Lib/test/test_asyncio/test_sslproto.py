@@ -169,6 +169,9 @@ class SslProtoHandshakeTests(test_utils.TestCase):
         ssl_proto.connection_lost(ConnectionAbortedError)
         test_utils.run_briefly(self.loop)
         self.assertIsInstance(waiter.exception(), ConnectionAbortedError)
+        # the read buffer must be released with the connection
+        self.assertIsNone(ssl_proto._ssl_buffer)
+        self.assertIsNone(ssl_proto._ssl_buffer_view)
 
     def test_connection_lost_during_handshake(self):
         # The app protocol gets connection_lost() if and only if it got

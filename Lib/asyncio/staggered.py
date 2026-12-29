@@ -121,3 +121,6 @@ async def staggered_race(coro_fns, delay, *, loop=None):
         return winner_result, winner_index, exceptions
     finally:
         del exceptions
+        # start_task() and run_one_coro() reference each other through
+        # their closures, break the cycle now that all tasks are done.
+        del start_task, run_one_coro
