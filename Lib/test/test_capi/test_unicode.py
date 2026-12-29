@@ -2080,6 +2080,16 @@ class PyUnicodeWriterTest(unittest.TestCase):
         self.assertGreater(writer.get_buffer()[0], len(s))
         self.assertEqual(writer.finish(), s)
 
+        # Leaving the read-only state with a write that goes past min_length
+        # must overallocate so that the next write does not resize again:
+        writer = self.create_writer(0)
+        writer.write_str('abc')
+        self.assertEqual(writer.get_buffer(), (3, 127, True))
+        writer.write_str('d')
+        self.assertGreater(writer.get_buffer()[0], 4)
+        self.assertEqual(writer.get_buffer()[1:], (127, False))
+        self.assertEqual(writer.finish(), 'abcd')
+
     def test_str_subclass(self):
         # The read-only optimization must not return a str subclass
         class MyStr(str):

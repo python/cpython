@@ -166,8 +166,12 @@ _PyUnicodeWriter_PrepareInternal(_PyUnicodeWriter *writer,
         }
     }
     else if (alloc > writer->size) {
-        // Do not overallocate at the first allocation, but use min_length
-        int overallocate = (writer->overallocate && !writer->readonly);
+        // Do not overallocate at the first allocation, but use min_length.
+        // Leaving the read-only state counts as a first allocation unless
+        // the write already goes past min_length.
+        int overallocate = (writer->overallocate
+                            && (!writer->readonly
+                                || alloc > writer->min_length));
         if (overallocate
             && alloc <= (PY_SSIZE_T_MAX - alloc / OVERALLOCATE_FACTOR)) {
             /* overallocate to limit the number of realloc() */
