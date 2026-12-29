@@ -6660,6 +6660,32 @@ class TestUnixDomain(unittest.TestCase):
                     self.assertEqual(peer, name)
                     self.assertEqual(conn.getpeername(), name)
 
+    @unittest.skipIf(sys.platform.startswith('openbsd'),
+                     'not supported on OpenBSD')
+    def testMaxLengthAddress(self):
+        # gh-164931: A path that fills the whole sun_path is passed
+        # without the terminating NUL.
+        if is_apple or sys.platform.startswith(('freebsd', 'netbsd',
+                                                'dragonfly')):
+            sun_path_size = 104
+        elif sys.platform.startswith(('linux', 'android', 'sunos')):
+            sun_path_size = 108
+        else:
+            self.skipTest('unknown sun_path size')
+        with os_helper.temp_cwd():
+            name = 'a' * sun_path_size
+            self.sock.bind(name)
+            self.assertEqual(self.sock.getsockname(), name)
+            self.sock.listen()
+            with socket.socket(socket.AF_UNIX) as cli:
+                cli.connect(name)
+                conn, peer = self.sock.accept()
+                with conn:
+                    self.assertEqual(conn.getsockname(), name)
+                    self.assertEqual(cli.getpeername(), name)
+            with self.assertRaisesRegex(OSError, 'AF_UNIX path too long'):
+                self.sock.bind(name + 'b')
+
 
 class BufferIOTest(SocketConnectedTest):
     """
