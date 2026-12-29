@@ -219,19 +219,6 @@ int _PyFuture_FromAST(
  * before code generation begins.
  */
 
-/* Scope classification (distinct from public _symtable block types). */
-typedef enum {
-    _PY_ST_SCOPE_MODULE = 0,
-    _PY_ST_SCOPE_CLASS,
-    _PY_ST_SCOPE_FUNCTION,          /* def, async def, lambda */
-    _PY_ST_SCOPE_COMPREHENSION,     /* genexp or out-of-line [/{ comp */
-    _PY_ST_SCOPE_INLINED_COMP,      /* PEP 709 inlined comp (no separate CodeUnit) */
-    _PY_ST_SCOPE_ANNOTATE,          /* PEP 649 __annotate__(format) */
-    _PY_ST_SCOPE_TYPE_PARAMS,       /* PEP 695 [T, ...] wrapper scope */
-    _PY_ST_SCOPE_TYPE_ALIAS,        /* PEP 695/749 type X = ... (lazy value(format)) */
-    _PY_ST_SCOPE_TYPE_VAR_EXPR,     /* PEP 695/749 T: bound or T = default(format) */
-} _PyST_ScopeKind;
-
 /* Scope execution flavor. */
 typedef enum {
     _PY_ST_EXEC_SYNC = 0,
@@ -273,7 +260,7 @@ typedef struct {
 
 typedef struct {
     void *ast_ptr;                  /* Owning AST node pointer */
-    _PyST_ScopeKind kind;
+    _Py_block_ty block_type;
     _PyST_ExecFlavor exec_flavor;
 
     PyObject *name;                 /* Code object co_name */
@@ -360,9 +347,9 @@ extern int _PyST_ModuleHasSymbol(
 static inline bool
 _PyST_ScopeIsFunctionLike(const _PyST_ScopeInfo *scope)
 {
-    return (scope->kind != _PY_ST_SCOPE_MODULE &&
-            scope->kind != _PY_ST_SCOPE_CLASS &&
-            scope->kind != _PY_ST_SCOPE_INLINED_COMP);
+    return (scope->block_type != ModuleBlock &&
+            scope->block_type != ClassBlock &&
+            scope->block_type != InlinedComprehensionBlock);
 }
 
 #ifdef __cplusplus

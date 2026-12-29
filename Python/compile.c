@@ -227,7 +227,7 @@ _PyCompile_MaybeAddStaticAttributeToClass(compiler *c, expr_ty e)
         struct compiler_unit *u = (struct compiler_unit *)PyCapsule_GetPointer(
                                                               capsule, CAPSULE_NAME);
         assert(u);
-        if (u->u_scope->kind == _PY_ST_SCOPE_CLASS) {
+        if (u->u_scope->block_type == ClassBlock) {
             assert(u->u_static_attributes);
             RETURN_IF_ERROR(PySet_Add(u->u_static_attributes, e->v.Attribute.attr));
             break;
@@ -445,7 +445,7 @@ _PyCompile_EnterScope(compiler *c, const _PyST_ScopeInfo *scope, int lineno)
     u->u_deferred_annotations = NULL;
     u->u_conditional_annotation_indices = NULL;
     u->u_next_conditional_annotation_index = 0;
-    if (scope->kind == _PY_ST_SCOPE_CLASS) {
+    if (scope->block_type == ClassBlock) {
         u->u_static_attributes = PySet_New(0);
         if (!u->u_static_attributes) {
             compiler_unit_free(u);
@@ -607,7 +607,7 @@ static int
 compiler_codegen(compiler *c, mod_ty mod)
 {
     RETURN_IF_ERROR(_PyCodegen_EnterAnonymousScope(c, mod));
-    assert(c->u->u_scope->kind == _PY_ST_SCOPE_MODULE);
+    assert(c->u->u_scope->block_type == ModuleBlock);
     switch (mod->kind) {
     case Module_kind: {
         asdl_stmt_seq *stmts = mod->v.Module.body;
@@ -677,7 +677,7 @@ _PyCompile_LookupArg(compiler *c, PyCodeObject *co, PyObject *name)
      * well as by the normal name lookup logic.
      */
     int arg = -1;
-    if (c->u->u_scope->kind == _PY_ST_SCOPE_CLASS &&
+    if (c->u->u_scope->block_type == ClassBlock &&
         _PyST_IsClassClosureName(name))
     {
         arg = dict_lookup_arg(c->u->u_metadata.u_cellvars, name);
@@ -864,7 +864,7 @@ _PyCompile_AddDeferredAnnotation(compiler *c, stmt_ty s,
     }
     Py_DECREF(ptr);
     PyObject *index;
-    if (c->u->u_scope->kind == _PY_ST_SCOPE_MODULE || c->u->u_in_conditional_block) {
+    if (c->u->u_scope->block_type == ModuleBlock || c->u->u_in_conditional_block) {
         index = PyLong_FromLong(c->u->u_next_conditional_annotation_index);
         if (index == NULL) {
             return ERROR;

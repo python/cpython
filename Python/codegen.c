@@ -687,7 +687,7 @@ codegen_enter_scope(compiler *c, const _PyST_ScopeInfo *scope, int lineno)
 {
     RETURN_IF_ERROR(_PyCompile_EnterScope(c, scope, lineno));
     location loc = LOCATION(lineno, lineno, 0, 0);
-    if (scope->kind == _PY_ST_SCOPE_MODULE) {
+    if (scope->block_type == ModuleBlock) {
         loc.lineno = 0;
     }
     /* Add the generator prefix instructions. */
@@ -701,7 +701,7 @@ codegen_enter_scope(compiler *c, const _PyST_ScopeInfo *scope, int lineno)
     }
 
     ADDOP_I_IN_SCOPE(c, loc, RESUME, RESUME_AT_FUNC_START);
-    if (scope->kind == _PY_ST_SCOPE_MODULE) {
+    if (scope->block_type == ModuleBlock) {
         ADDOP_IN_SCOPE(c, loc, ANNOTATIONS_PLACEHOLDER);
     }
     return SUCCESS;
@@ -799,7 +799,7 @@ codegen_finish_annotations_scope(compiler *c, location loc)
 static int
 codegen_deferred_annotations_body(compiler *c, location loc,
     PyObject *deferred_anno, PyObject *conditional_annotation_indices,
-    _PyST_ScopeKind scope_kind)
+    _Py_block_ty block_type)
 {
     Py_ssize_t annotations_len = PyList_GET_SIZE(deferred_anno);
 
@@ -828,7 +828,7 @@ codegen_deferred_annotations_body(compiler *c, location loc,
 
         if (idx != -1) {
             ADDOP_LOAD_CONST(c, LOC(st), cond_index);
-            if (scope_kind == _PY_ST_SCOPE_CLASS) {
+            if (block_type == ClassBlock) {
                 ADDOP_NAME(
                     c, LOC(st), LOAD_DEREF, &_Py_ID(__conditional_annotations__), freevars);
             }
@@ -864,8 +864,8 @@ codegen_process_deferred_annotations(compiler *c, location loc)
         return SUCCESS;
     }
 
-    _PyST_ScopeKind scope_kind = CURRENT_SCOPE(c)->kind;
-    bool need_separate_block = (scope_kind == _PY_ST_SCOPE_MODULE);
+    _Py_block_ty block_type = CURRENT_SCOPE(c)->block_type;
+    bool need_separate_block = (block_type == ModuleBlock);
     if (need_separate_block) {
         if (_PyCompile_StartAnnotationSetup(c) == ERROR) {
             goto error;
@@ -880,7 +880,7 @@ codegen_process_deferred_annotations(compiler *c, location loc)
         goto error;
     }
     if (codegen_deferred_annotations_body(c, loc, deferred_anno,
-                                          conditional_annotation_indices, scope_kind) < 0) {
+                                          conditional_annotation_indices, block_type) < 0) {
         _PyCompile_ExitScope(c);
         goto error;
     }
@@ -891,7 +891,7 @@ codegen_process_deferred_annotations(compiler *c, location loc)
     RETURN_IF_ERROR(codegen_finish_annotations_scope(c, loc));
     RETURN_IF_ERROR(codegen_nameop(
         c, loc,
-        scope_kind == _PY_ST_SCOPE_CLASS ? &_Py_ID(__annotate_func__) : &_Py_ID(__annotate__),
+        block_type == ClassBlock ? &_Py_ID(__annotate_func__) : &_Py_ID(__annotate__),
         Store));
 
     if (need_separate_block) {
@@ -2892,7 +2892,7 @@ codegen_import_as(compiler *c, location loc,
 static int
 codegen_validate_lazy_import(compiler *c, location loc)
 {
-    if (CURRENT_SCOPE(c)->kind != _PY_ST_SCOPE_MODULE) {
+    if (CURRENT_SCOPE(c)->block_type != ModuleBlock) {
         return _PyCompile_Error(
             c, loc, "lazy imports only allowed in module scope");
     }
@@ -2925,7 +2925,7 @@ codegen_import(compiler *c, stmt_ty s)
             ADDOP_NAME_CUSTOM(c, loc, IMPORT_NAME, alias->name, names, 2, 1);
         } else {
             if (_PyCompile_InExceptionHandler(c) ||
-                CURRENT_SCOPE(c)->kind != _PY_ST_SCOPE_MODULE) {
+                CURRENT_SCOPE(c)->block_type != ModuleBlock) {
                 // force eager import in try/except block
                 ADDOP_NAME_CUSTOM(c, loc, IMPORT_NAME, alias->name, names, 2, 2);
             } else {
@@ -2991,7 +2991,7 @@ codegen_from_import(compiler *c, stmt_ty s)
     } else {
         alias_ty alias = (alias_ty)asdl_seq_GET(s->v.ImportFrom.names, 0);
         if (_PyCompile_InExceptionHandler(c) ||
-            CURRENT_SCOPE(c)->kind != _PY_ST_SCOPE_MODULE ||
+            CURRENT_SCOPE(c)->block_type != ModuleBlock ||
             PyUnicode_READ_CHAR(alias->name, 0) == '*') {
             // forced non-lazy import due to try/except or import *
             ADDOP_NAME_CUSTOM(c, LOC(s), IMPORT_NAME, from, names, 2, 2);
@@ -3315,7 +3315,7 @@ codegen_nameop(compiler *c, location loc,
         switch (ctx) {
         case Load:
             op = LOAD_FROM_DICT_OR_DEREF;
-            if (CURRENT_SCOPE(c)->kind == _PY_ST_SCOPE_CLASS) {
+            if (CURRENT_SCOPE(c)->block_type == ClassBlock) {
                 if (codegen_addop_noarg(INSTR_SEQUENCE(c), LOAD_LOCALS, loc) < 0) {
                     return ERROR;
                 }
@@ -4011,7 +4011,7 @@ maybe_optimize_function_call(compiler *c, expr_ty e, jump_target_label end)
             if (comp_scope == NULL) {
                 return ERROR;
             }
-            if (comp_scope->kind != _PY_ST_SCOPE_INLINED_COMP) {
+            if (comp_scope->block_type != InlinedComprehensionBlock) {
                 return 0;
             }
         }
@@ -5047,7 +5047,7 @@ codegen_comprehension(compiler *c, expr_ty e, int type,
     if (comp_scope == NULL) {
         goto error;
     }
-    int is_inlined = (comp_scope->kind == _PY_ST_SCOPE_INLINED_COMP);
+    int is_inlined = (comp_scope->block_type == InlinedComprehensionBlock);
     int is_async_comprehension = (comp_scope->exec_flavor == _PY_ST_EXEC_COROUTINE ||
                                   comp_scope->exec_flavor == _PY_ST_EXEC_ASYNC_GENERATOR);
 
@@ -5508,7 +5508,7 @@ codegen_visit_expr_impl(compiler *c, expr_ty e, bool result_is_unused)
         {
             return _PyCompile_Error(c, loc, "'yield from' outside function");
         }
-        if (CURRENT_SCOPE(c)->kind == _PY_ST_SCOPE_FUNCTION &&
+        if (CURRENT_SCOPE(c)->block_type == FunctionBlock &&
             (CURRENT_SCOPE(c)->exec_flavor == _PY_ST_EXEC_COROUTINE ||
              CURRENT_SCOPE(c)->exec_flavor == _PY_ST_EXEC_ASYNC_GENERATOR))
         {
@@ -5765,8 +5765,8 @@ codegen_annassign(compiler *c, stmt_ty s)
     case Name_kind:
         /* If we have a simple name in a module or class, store annotation. */
         if (s->v.AnnAssign.simple &&
-            (CURRENT_SCOPE(c)->kind == _PY_ST_SCOPE_MODULE ||
-             CURRENT_SCOPE(c)->kind == _PY_ST_SCOPE_CLASS)) {
+            (CURRENT_SCOPE(c)->block_type == ModuleBlock ||
+             CURRENT_SCOPE(c)->block_type == ClassBlock)) {
             if (future_annotations) {
                 VISIT(c, annexpr, s->v.AnnAssign.annotation);
                 ADDOP_NAME(c, loc, LOAD_NAME, &_Py_ID(__annotations__), names);
@@ -5779,7 +5779,7 @@ codegen_annassign(compiler *c, stmt_ty s)
                 RETURN_IF_ERROR(_PyCompile_AddDeferredAnnotation(
                     c, s, &conditional_annotation_index));
                 if (conditional_annotation_index != NULL) {
-                    if (CURRENT_SCOPE(c)->kind == _PY_ST_SCOPE_CLASS) {
+                    if (CURRENT_SCOPE(c)->block_type == ClassBlock) {
                         ADDOP_NAME(c, loc, LOAD_DEREF, &_Py_ID(__conditional_annotations__), cellvars);
                     }
                     else {

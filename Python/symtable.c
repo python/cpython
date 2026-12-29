@@ -3903,7 +3903,7 @@ build_cells_and_frees(PySTEntryObject *ste, _PyST_ScopeInfo *si)
         }
     }
     if (si->has_conditional_annots &&
-        (si->kind == _PY_ST_SCOPE_CLASS || si->kind == _PY_ST_SCOPE_MODULE)) {
+        (si->block_type == ClassBlock || si->block_type == ModuleBlock)) {
         if (add_dict_obj(cells, &_Py_ID(__conditional_annotations__)) < 0) {
             goto error;
         }
@@ -3933,7 +3933,7 @@ compute_name_op(const _PyST_ScopeInfo *si, long sym)
     case CELL:
         return _PY_ST_NAMEOP_DEREF_CELL;
     case FREE:
-        return (si->kind == _PY_ST_SCOPE_CLASS || si->can_see_class_scope)
+        return (si->block_type == ClassBlock || si->can_see_class_scope)
             ? _PY_ST_NAMEOP_CLASSDICT_OR_DEREF
             : _PY_ST_NAMEOP_DEREF_FREE;
     case GLOBAL_EXPLICIT:
@@ -3996,12 +3996,12 @@ compute_scope_qualname(_PyST_ScopeMap *map, struct symtable *st, int32_t id)
     const struct symtable_scope_meta *m = &ctx->scopes[id];
     _PyST_ScopeInfo *si = &map->scopes[id];
 
-    if (si->kind == _PY_ST_SCOPE_MODULE ||
-        si->kind == _PY_ST_SCOPE_INLINED_COMP) {
+    if (si->block_type == ModuleBlock ||
+        si->block_type == InlinedComprehensionBlock) {
         si->qualname = NULL;
         return 0;
     }
-    if (si->kind == _PY_ST_SCOPE_ANNOTATE && m->owner_func_id >= 0) {
+    if (si->block_type == AnnotationBlock && m->owner_func_id >= 0) {
         const _PyST_ScopeInfo *fn = &map->scopes[m->owner_func_id];
         PyObject *base = fn->qualname ? fn->qualname : fn->name;
         si->qualname = PyUnicode_FromFormat("%U.%U", base, si->name);
@@ -4011,9 +4011,9 @@ compute_scope_qualname(_PyST_ScopeMap *map, struct symtable *st, int32_t id)
     int32_t pid = m->parent_id;
     while (pid >= 0) {
         const _PyST_ScopeInfo *p = &map->scopes[pid];
-        if (p->kind == _PY_ST_SCOPE_TYPE_PARAMS ||
-            p->kind == _PY_ST_SCOPE_INLINED_COMP ||
-            p->kind == _PY_ST_SCOPE_ANNOTATE) {
+        if (p->block_type == TypeParametersBlock ||
+            p->block_type == InlinedComprehensionBlock ||
+            p->block_type == AnnotationBlock) {
             pid = ctx->scopes[pid].parent_id;
         }
         else {
@@ -4027,8 +4027,9 @@ compute_scope_qualname(_PyST_ScopeMap *map, struct symtable *st, int32_t id)
 
     const _PyST_ScopeInfo *parent = &map->scopes[pid];
     bool force_global = false;
-    if ((si->kind == _PY_ST_SCOPE_FUNCTION && !m->is_lambda) ||
-        si->kind == _PY_ST_SCOPE_CLASS) {
+    if ((si->block_type == FunctionBlock &&
+         m->ste->ste_comprehension == NoComprehension && !m->is_lambda) ||
+        si->block_type == ClassBlock) {
         PyObject *mangled = _PyST_ScopeMaybeMangle(parent, si->name);
         if (mangled == NULL) {
             return -1;
@@ -4043,13 +4044,14 @@ compute_scope_qualname(_PyST_ScopeMap *map, struct symtable *st, int32_t id)
         }
     }
 
-    if (force_global || parent->kind == _PY_ST_SCOPE_MODULE) {
+    if (force_global || parent->block_type == ModuleBlock) {
         si->qualname = Py_NewRef(si->name);
         return si->qualname == NULL ? -1 : 0;
     }
 
     PyObject *base;
-    if (parent->kind == _PY_ST_SCOPE_FUNCTION) {
+    if (parent->block_type == FunctionBlock &&
+        ctx->scopes[pid].ste->ste_comprehension == NoComprehension) {
         _Py_DECLARE_STR(dot_locals, ".<locals>");
         base = PyUnicode_Concat(parent->qualname, &_Py_STR(dot_locals));
     }
@@ -4074,7 +4076,7 @@ build_inlined_comp_plan(_PyST_ScopeMap *map, struct symtable *st, int32_t id)
     assert(pid >= 0);
 
     int32_t hid = pid;
-    while (hid >= 0 && map->scopes[hid].kind == _PY_ST_SCOPE_INLINED_COMP) {
+    while (hid >= 0 && map->scopes[hid].block_type == InlinedComprehensionBlock) {
         hid = ctx->scopes[hid].parent_id;
     }
     assert(hid >= 0);
@@ -4082,7 +4084,7 @@ build_inlined_comp_plan(_PyST_ScopeMap *map, struct symtable *st, int32_t id)
     PySTEntryObject *host_ste = ctx->scopes[hid].ste;
     assert(!host->can_see_class_scope);
     bool host_fn_like = _PyST_ScopeIsFunctionLike(host);
-    bool in_class_host = (host->kind == _PY_ST_SCOPE_CLASS);
+    bool in_class_host = (host->block_type == ClassBlock);
 
     _PyST_InlinedCompPlan *plan = PyMem_Calloc(1, sizeof(_PyST_InlinedCompPlan));
     if (plan == NULL) {
@@ -4116,7 +4118,7 @@ build_inlined_comp_plan(_PyST_ScopeMap *map, struct symtable *st, int32_t id)
         int eff_parent_sc = host_outsc;
         bool parent_is_fast = false;
         for (int32_t cid = pid;
-             cid >= 0 && map->scopes[cid].kind == _PY_ST_SCOPE_INLINED_COMP;
+             cid >= 0 && map->scopes[cid].block_type == InlinedComprehensionBlock;
              cid = ctx->scopes[cid].parent_id)
         {
             long csym = _PyST_GetSymbol(ctx->scopes[cid].ste, k);
@@ -4247,6 +4249,7 @@ populate_scopemap(struct symtable *st, _PyST_ScopeMap *map)
         _PyST_ScopeInfo *si = &map->scopes[id];
 
         si->ast_ptr = m->ast_ptr;
+        si->block_type = ste->ste_type;
         si->private_class = Py_XNewRef(m->private_class);
         si->mangled_whitelist = Py_XNewRef(ste->ste_mangled_names);
         si->argcount = m->argcount;
@@ -4266,28 +4269,13 @@ populate_scopemap(struct symtable *st, _PyST_ScopeMap *map)
 
         switch (ste->ste_type) {
         case ModuleBlock:
-            si->kind = _PY_ST_SCOPE_MODULE;
             si->exec_flavor = ste->ste_coroutine
                 ? _PY_ST_EXEC_COROUTINE : _PY_ST_EXEC_SYNC;
             _Py_DECLARE_STR(anon_module, "<module>");
             si->name = Py_NewRef(&_Py_STR(anon_module));
             break;
-        case ClassBlock:
-            si->kind = _PY_ST_SCOPE_CLASS;
-            si->exec_flavor = _PY_ST_EXEC_SYNC;
-            si->name = Py_NewRef(ste->ste_name);
-            break;
         case InlinedComprehensionBlock:
         case FunctionBlock:
-            if (ste->ste_type == InlinedComprehensionBlock) {
-                si->kind = _PY_ST_SCOPE_INLINED_COMP;
-            }
-            else if (ste->ste_comprehension != NoComprehension) {
-                si->kind = _PY_ST_SCOPE_COMPREHENSION;
-            }
-            else {
-                si->kind = _PY_ST_SCOPE_FUNCTION;
-            }
             if (ste->ste_generator && ste->ste_coroutine) {
                 si->exec_flavor = _PY_ST_EXEC_ASYNC_GENERATOR;
             }
@@ -4302,32 +4290,23 @@ populate_scopemap(struct symtable *st, _PyST_ScopeMap *map)
             }
             si->name = Py_NewRef(ste->ste_name);
             break;
-        case AnnotationBlock:
-            si->kind = _PY_ST_SCOPE_ANNOTATE;
-            si->exec_flavor = _PY_ST_EXEC_SYNC;
-            si->name = Py_NewRef(ste->ste_name);
-            break;
         case TypeParametersBlock:
-            si->kind = _PY_ST_SCOPE_TYPE_PARAMS;
             si->exec_flavor = _PY_ST_EXEC_SYNC;
             si->name = PyUnicode_FromFormat("<generic parameters of %U>", ste->ste_name);
             if (si->name == NULL) {
                 return -1;
             }
             break;
+        case ClassBlock:
+        case AnnotationBlock:
         case TypeAliasBlock:
-            si->kind = _PY_ST_SCOPE_TYPE_ALIAS;
-            si->exec_flavor = _PY_ST_EXEC_SYNC;
-            si->name = Py_NewRef(ste->ste_name);
-            break;
         case TypeVariableBlock:
-            si->kind = _PY_ST_SCOPE_TYPE_VAR_EXPR;
             si->exec_flavor = _PY_ST_EXEC_SYNC;
             si->name = Py_NewRef(ste->ste_name);
             break;
         }
 
-        if (si->kind == _PY_ST_SCOPE_INLINED_COMP) {
+        if (si->block_type == InlinedComprehensionBlock) {
             if (build_inlined_comp_plan(map, st, (int32_t)id) < 0) {
                 return -1;
             }
@@ -4505,7 +4484,7 @@ _PyST_ResolveName(const _PyST_ScopeInfo *scope,
         return 0;
     }
     bool is_fn_like = _PyST_ScopeIsFunctionLike(scope);
-    if (inlined_depth > 0 && scope->kind == _PY_ST_SCOPE_CLASS) {
+    if (inlined_depth > 0 && scope->block_type == ClassBlock) {
         *out_op = _PY_ST_NAMEOP_GLOBAL;
     }
     else if (scope->can_see_class_scope) {
