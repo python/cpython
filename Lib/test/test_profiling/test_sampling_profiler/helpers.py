@@ -12,10 +12,7 @@ from test.support.socket_helper import find_unused_port
 from test.support.os_helper import unlink
 
 
-PROCESS_VM_READV_SUPPORTED = False
-
 try:
-    from _remote_debugging import PROCESS_VM_READV_SUPPORTED  # noqa: F401
     import _remote_debugging  # noqa: F401
 except ImportError:
     raise unittest.SkipTest(
