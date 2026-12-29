@@ -494,8 +494,10 @@ The AF_* and SOCK_* constants are now :class:`AddressFamily` and
           SOL_CAN_*
           CAN_*
 
-   Many constants of these forms, documented in the Linux documentation, are
-   also defined in the socket module.
+   Many constants of these forms, documented in the Linux documentation
+   (see the `SocketCAN documentation
+   <https://docs.kernel.org/networking/can.html>`_), are also defined in the
+   :mod:`socket` module.
 
    .. availability:: Linux >= 2.6.25, NetBSD >= 8.
 
@@ -578,8 +580,8 @@ The AF_* and SOCK_* constants are now :class:`AddressFamily` and
           PF_PACKET
           PACKET_*
 
-   Many constants of these forms, documented in the Linux documentation, are
-   also defined in the socket module.
+   Many constants of these forms, documented in the Linux documentation
+   (see :manpage:`packet(7)`), are also defined in the :mod:`socket` module.
 
    .. availability:: Linux >= 2.2.
 
@@ -602,8 +604,9 @@ The AF_* and SOCK_* constants are now :class:`AddressFamily` and
           SOL_RDS
           RDS_*
 
-   Many constants of these forms, documented in the Linux documentation, are
-   also defined in the socket module.
+   Many constants of these forms, documented in the Linux documentation
+   (see the `RDS documentation <https://docs.kernel.org/networking/rds.html>`_),
+   are also defined in the :mod:`socket` module.
 
    .. availability:: Linux >= 2.6.30.
 
