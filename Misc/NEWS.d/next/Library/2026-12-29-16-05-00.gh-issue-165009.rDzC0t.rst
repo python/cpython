@@ -1,0 +1,2 @@
+Fix ``CharacterData.replaceData()`` in :mod:`xml.dom.minidom` when *count* is
+0: the string is now inserted at *offset* instead of being silently ignored.
