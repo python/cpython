@@ -101,7 +101,7 @@ class LoopMultithreadingTestsMixin:
             nonlocal finished
             loop = self.loop_factory()
             loop.run_until_complete(coro())
-            # close() must not call signal.set_wakeup_fd()
+            # the loop must not call signal.set_wakeup_fd()
             loop.close()
             finished = True
 
