@@ -990,12 +990,15 @@ is_normalized_quickcheck(PyObject *self, PyObject *input, bool nfc, bool k,
         return MAYBE;
     }
 
-    if (PyUnicode_IS_ASCII(input)) {
-        return YES;
-    }
-    /* Characters below U+0300 are never changed or reordered by NFC, so
-     * Latin-1 strings are always normalized. */
-    if (nfc && !k && PyUnicode_KIND(input) == PyUnicode_1BYTE_KIND) {
+    /* Every character below this code point has canonical combining class 0
+     * and quick-check value YES for the requested form: U+0300 is the first
+     * combining mark, U+00C0 the first character with a canonical
+     * decomposition and U+00A0 the first with a compatibility
+     * decomposition. */
+    Py_UCS4 first_relevant = k ? 0xA0 : (nfc ? 0x300 : 0xC0);
+
+    /* True for all ASCII strings, and for Latin-1 strings with NFC. */
+    if (PyUnicode_MAX_CHAR_VALUE(input) < first_relevant) {
         return YES;
     }
 
@@ -1009,13 +1012,6 @@ is_normalized_quickcheck(PyObject *self, PyObject *input, bool nfc, bool k,
     kind = PyUnicode_KIND(input);
     data = PyUnicode_DATA(input);
     len = PyUnicode_GET_LENGTH(input);
-    /* Below this code point every character has canonical combining class 0
-       and quick-check value YES for the requested form, so the database
-       lookup can be skipped: U+0300 is the first combining mark, U+00C0 the
-       first character with a canonical decomposition and U+00A0 the first
-       with a compatibility decomposition. */
-    Py_UCS4 first_relevant = k ? 0xA0 : (nfc ? 0x300 : 0xC0);
-
     switch (kind) {
     case PyUnicode_1BYTE_KIND:
         return quickcheck_loop(PyUnicode_1BYTE_KIND, data, len,
