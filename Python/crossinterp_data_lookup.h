@@ -455,7 +455,7 @@ _PyBytes_GetXIDataWrapped(PyThreadState *tstate,
         return NULL;
     }
     if (size < sizeof(_PyBytes_data_t)) {
-        PyErr_Format(PyExc_ValueError, "expected size >= %d, got %d",
+        PyErr_Format(PyExc_ValueError, "expected size >= %zu, got %zu",
                      sizeof(_PyBytes_data_t), size);
         return NULL;
     }
@@ -552,6 +552,30 @@ _float_shared(PyThreadState *tstate, PyObject *obj, _PyXIData_t *xidata)
     }
     double *shared = (double *)xidata->data;
     *shared = PyFloat_AsDouble(obj);
+    return 0;
+}
+
+// complex
+
+static PyObject *
+_new_complex_object(_PyXIData_t *xidata)
+{
+    Py_complex *value_ptr = xidata->data;
+    return PyComplex_FromCComplex(*value_ptr);
+}
+
+static int
+_complex_shared(PyThreadState *tstate, PyObject *obj, _PyXIData_t *xidata)
+{
+    if (_PyXIData_InitWithSize(
+            xidata, tstate->interp, sizeof(Py_complex), NULL,
+            _new_complex_object
+            ) < 0)
+    {
+        return -1;
+    }
+    Py_complex *shared = (Py_complex *)xidata->data;
+    *shared = PyComplex_AsCComplex(obj);
     return 0;
 }
 
@@ -657,6 +681,7 @@ _tuple_shared(PyThreadState *tstate, PyObject *obj, xidata_fallback_t fallback,
     shared->items = (_PyXIData_t **) PyMem_Calloc(shared->len, sizeof(_PyXIData_t *));
     if (shared->items == NULL) {
         PyErr_NoMemory();
+        PyMem_RawFree(shared);
         return -1;
     }
 
@@ -822,6 +847,11 @@ _register_builtins_for_crossinterpreter_data(dlregistry_t *xidregistry)
     // float
     if (REGISTER(&PyFloat_Type, _float_shared) != 0) {
         Py_FatalError("could not register float for cross-interpreter sharing");
+    }
+
+    // complex
+    if (REGISTER(&PyComplex_Type, _complex_shared) != 0) {
+        Py_FatalError("could not register complex for cross-interpreter sharing");
     }
 
     // tuple

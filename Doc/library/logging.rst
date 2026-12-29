@@ -4,9 +4,6 @@
 .. module:: logging
    :synopsis: Flexible event logging system for applications.
 
-.. moduleauthor:: Vinay Sajip <vinay_sajip@red-dove.com>
-.. sectionauthor:: Vinay Sajip <vinay_sajip@red-dove.com>
-
 **Source code:** :source:`Lib/logging/__init__.py`
 
 .. index:: pair: Errors; logging
@@ -693,7 +690,7 @@ Formatter Objects
    :param defaults: A dictionary with default values to use in custom fields.
        For example,
        ``logging.Formatter('%(ip)s %(message)s', defaults={"ip": None})``
-   :type defaults: dict[str, Any]
+   :type defaults: dict[str, typing.Any]
 
    .. versionchanged:: 3.2
       Added the *style* parameter.
@@ -750,14 +747,14 @@ Formatter Objects
       .. versionchanged:: 3.3
          Previously, the default format was hard-coded as in this example:
          ``2010-09-06 22:38:15,292`` where the part before the comma is
-         handled by a strptime format string (``'%Y-%m-%d %H:%M:%S'``), and the
-         part after the comma is a millisecond value. Because strptime does not
+         handled by a strftime format string (``'%Y-%m-%d %H:%M:%S'``), and the
+         part after the comma is a millisecond value. Because strftime does not
          have a format placeholder for milliseconds, the millisecond value is
          appended using another format string, ``'%s,%03d'`` --- and both of these
          format strings have been hardcoded into this method. With the change,
          these strings are defined as class-level attributes which can be
          overridden at the instance level when desired. The names of the
-         attributes are ``default_time_format`` (for the strptime format string)
+         attributes are ``default_time_format`` (for the strftime format string)
          and ``default_msec_format`` (for appending the millisecond value).
 
       .. versionchanged:: 3.9
@@ -922,7 +919,7 @@ wire).
    :param exc_info: An exception tuple with the current exception information,
       as returned by :func:`sys.exc_info`,
       or ``None`` if no exception information is available.
-   :type exc_info: tuple[type[BaseException], BaseException, types.TracebackType] | None
+   :type exc_info: tuple[type[BaseException], BaseException, types.TracebackType | None] | tuple[None, None, None] | None
 
    :param func: The name of the function or method
       from which the logging call was invoked.
@@ -1551,7 +1548,7 @@ Module-Level Attributes
 Integration with the warnings module
 ------------------------------------
 
-The :func:`captureWarnings` function can be used to integrate :mod:`logging`
+The :func:`captureWarnings` function can be used to integrate :mod:`!logging`
 with the :mod:`warnings` module.
 
 .. function:: captureWarnings(capture)
@@ -1582,7 +1579,7 @@ with the :mod:`warnings` module.
       library.
 
    `Original Python logging package <https://old.red-dove.com/python_logging.html>`_
-      This is the original source for the :mod:`logging` package.  The version of the
+      This is the original source for the :mod:`!logging` package.  The version of the
       package available from this site is suitable for use with Python 1.5.2, 2.1.x
-      and 2.2.x, which do not include the :mod:`logging` package in the standard
+      and 2.2.x, which do not include the :mod:`!logging` package in the standard
       library.

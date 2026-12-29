@@ -12,8 +12,12 @@ extern "C" {
 #include "pycore_stackref.h"
 #endif
 
+#define _Py_LIST_SMALL_ALLOCATED 32
+
 PyAPI_FUNC(PyObject*) _PyList_Extend(PyListObject *, PyObject *);
 PyAPI_FUNC(PyObject) *_PyList_SliceSubscript(PyObject*, PyObject*);
+PyAPI_FUNC(PyObject *) _PyList_BinarySlice(PyObject *, PyObject *, PyObject *);
+PyAPI_FUNC(PyObject *) _PyList_Concat(PyObject *, PyObject *);
 extern void _PyList_DebugMallocStats(FILE *out);
 // _PyList_GetItemRef should be used only when the object is known as a list
 // because it doesn't raise TypeError when the object is not a list, whereas PyList_GetItemRef does.
@@ -74,6 +78,16 @@ union _PyStackRef;
 
 PyAPI_FUNC(PyObject *)_PyList_FromStackRefStealOnSuccess(const union _PyStackRef *src, Py_ssize_t n);
 PyAPI_FUNC(PyObject *)_PyList_AsTupleAndClear(PyListObject *v);
+
+#ifdef Py_DEBUG
+   // In debug mode, PyListBuilder_Finish() makes sure that all list items
+   // are initialized.
+#  define _PyListBuilder_INIT_ITEMS 1
+#else
+   // In release mode, list items are not initialized for best performance.
+   // The caller is responsible to initialize all items.
+#  define _PyListBuilder_INIT_ITEMS 0
+#endif
 
 #ifdef __cplusplus
 }

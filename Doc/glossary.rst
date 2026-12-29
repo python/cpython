@@ -29,9 +29,10 @@ Glossary
       Abstract base classes complement :term:`duck-typing` by
       providing a way to define interfaces when other techniques like
       :func:`hasattr` would be clumsy or subtly wrong (for example with
-      :ref:`magic methods <special-lookup>`).  ABCs introduce virtual
-      subclasses, which are classes that don't inherit from a class but are
-      still recognized by :func:`isinstance` and :func:`issubclass`; see the
+      :ref:`magic methods <special-lookup>`).  ABCs introduce
+      :term:`virtual subclasses <virtual subclass>`, which are classes that
+      don't inherit from a class but are still recognized by
+      :func:`isinstance` and :func:`issubclass`; see the
       :mod:`abc` module documentation.  Python comes with many built-in ABCs for
       data structures (in the :mod:`collections.abc` module), numbers (in the
       :mod:`numbers` module), streams (in the :mod:`io` module), import finders
@@ -39,10 +40,11 @@ Glossary
       ABCs with the :mod:`abc` module.
 
    annotate function
-      A function that can be called to retrieve the :term:`annotations <annotation>`
-      of an object. This function is accessible as the :attr:`~object.__annotate__`
-      attribute of functions, classes, and modules. Annotate functions are a
-      subset of :term:`evaluate functions <evaluate function>`.
+      A callable that can be called to retrieve the :term:`annotations <annotation>` of
+      an object. Annotate functions are usually :term:`functions <function>`,
+      automatically generated as the :attr:`~object.__annotate__` attribute of functions,
+      classes, and modules. Annotate functions are a subset of
+      :term:`evaluate functions <evaluate function>`.
 
    annotation
       A label associated with a variable, a class
@@ -95,21 +97,24 @@ Glossary
       :meth:`~object.__aexit__` methods.  Introduced by :pep:`492`.
 
    asynchronous generator
-      A function which returns an :term:`asynchronous generator iterator`.  It
-      looks like a coroutine function defined with :keyword:`async def` except
-      that it contains :keyword:`yield` expressions for producing a series of
-      values usable in an :keyword:`async for` loop.
+      Informally used to mean either an :term:`asynchronous generator
+      function` or an :term:`asynchronous generator iterator`, depending on
+      context.  The formal terms :term:`asynchronous generator function` and
+      :term:`asynchronous generator iterator` are uncommon in practice;
+      "asynchronous generator" alone is almost always sufficient.
 
-      Usually refers to an asynchronous generator function, but may refer to an
-      *asynchronous generator iterator* in some contexts.  In cases where the
-      intended meaning isn't clear, using the full terms avoids ambiguity.
+   asynchronous generator function
+      A function which returns an :term:`asynchronous generator iterator`.
+      It looks like a coroutine function defined with :keyword:`async def`
+      except that it contains :keyword:`yield` expressions for producing a
+      series of values usable in an :keyword:`async for` loop.  See :pep:`525`.
 
       An asynchronous generator function may contain :keyword:`await`
       expressions as well as :keyword:`async for`, and :keyword:`async with`
       statements.
 
    asynchronous generator iterator
-      An object created by an :term:`asynchronous generator` function.
+      An object created by an :term:`asynchronous generator function`.
 
       This is an :term:`asynchronous iterator` which when called using the
       :meth:`~object.__anext__` method returns an awaitable object which will execute
@@ -160,9 +165,9 @@ Glossary
       On most builds of Python, having an attached thread state implies that the
       caller holds the :term:`GIL` for the current interpreter, so only
       one OS thread can have an attached thread state at a given moment. In
-      :term:`free-threaded <free threading>` builds of Python, threads can concurrently
-      hold an attached thread state, allowing for true parallelism of the bytecode
-      interpreter.
+      :term:`free-threaded builds <free-threaded build>` of Python, threads can
+      concurrently hold an attached thread state, allowing for true parallelism of
+      the bytecode interpreter.
 
    attribute
       A value associated with an object which is usually referenced by name
@@ -319,7 +324,7 @@ Glossary
 
       * The temporary state or environment established by a :term:`context
         manager` via a :keyword:`with` statement.
-      * The collection of key­value bindings associated with a particular
+      * The collection of key-value bindings associated with a particular
         :class:`contextvars.Context` object and accessed via
         :class:`~contextvars.ContextVar` objects.  Also see :term:`context
         variable`.
@@ -367,6 +372,20 @@ Glossary
       :keyword:`async with` keywords.  These were introduced
       by :pep:`492`.
 
+   CPU-bound
+      Describes a task that spends most of its time computing, which keeps a
+      CPU core busy. Running multiple such tasks :term:`concurrently
+      <concurrency>` on one core does not finish the work sooner, because
+      they take turns using that core, but running them in :term:`parallel
+      <parallelism>` on several cores can. For example, suppose a Python
+      loop takes one second to sum the squares of the integers in a
+      list. Three such calculations take about three seconds on one core,
+      but can take as little as one second if each loop runs in parallel on
+      its own core. With the :term:`global interpreter lock` enabled, only one
+      thread per interpreter runs Python bytecode at a time, so threads in
+      the same interpreter do not speed up CPU-bound Python code.  See also
+      :term:`I/O-bound`.
+
    CPython
       The canonical implementation of the Python programming language, as
       distributed on `python.org <https://www.python.org>`_.  The term "CPython"
@@ -412,7 +431,7 @@ Glossary
    decorator
       A function returning another function, usually applied as a function
       transformation using the ``@wrapper`` syntax.  Common examples for
-      decorators are :func:`classmethod` and :func:`staticmethod`.
+      decorators are :deco:`classmethod` and :deco:`staticmethod`.
 
       The decorator syntax is merely syntactic sugar, the following two
       function definitions are semantically equivalent::
@@ -442,7 +461,7 @@ Glossary
       and reference to super classes.
 
       For more information about descriptors' methods, see :ref:`descriptors`
-      or the :ref:`Descriptor How To Guide <descriptorhowto>`.
+      or the :ref:`descriptor guide <descriptorhowto>`.
 
    dictionary
       An associative array, where arbitrary keys are mapped to values.  The
@@ -501,11 +520,19 @@ Glossary
       of an object, such as the value of type aliases created with the :keyword:`type`
       statement.
 
+   exhausted
+      An :term:`iterator` that has produced all of its values is said to be
+      :dfn:`exhausted`.
+      Further attempts to get the next value (for example, calls to
+      :func:`next`) raise :exc:`StopIteration`
+      (or :exc:`StopAsyncIteration` in the case of an :term:`asynchronous
+      iterator`).
+
    expression
       A piece of syntax which can be evaluated to some value.  In other words,
       an expression is an accumulation of expression elements like literals,
       names, attribute access, operators or function calls which all return a
-      value.  In contrast to many other languages, not all language constructs
+      value.  Not all language constructs
       are expressions.  There are also :term:`statement`\s which cannot be used
       as expressions, such as :keyword:`while`.  Assignments are also statements,
       not expressions.
@@ -580,6 +607,13 @@ Glossary
       the :term:`global interpreter lock` which allows only one thread to
       execute Python bytecode at a time.  See :pep:`703`.
 
+   free-threaded build
+
+      A build of :term:`CPython` that supports :term:`free threading`,
+      configured using the :option:`--disable-gil` option before compilation.
+
+      See :ref:`freethreading-python-howto`.
+
    free variable
       Formally, as defined in the :ref:`language execution model <bind_names>`, a free
       variable is any variable used in a namespace which is not a local variable in that
@@ -622,7 +656,7 @@ Glossary
 
          >>> import __future__
          >>> __future__.division
-         _Feature((2, 2, 0, 'alpha', 2), (3, 0, 0, 'alpha', 0), 8192)
+         _Feature((2, 2, 0, 'alpha', 2), (3, 0, 0, 'alpha', 0), 131072)
 
    garbage collection
       The process of freeing memory when it is not used anymore.  Python
@@ -630,28 +664,38 @@ Glossary
       collector that is able to detect and break reference cycles.  The
       garbage collector can be controlled using the :mod:`gc` module.
 
-      .. index:: single: generator
+   .. index:: single: generator
 
    generator
+      Informally used to mean either a :term:`generator function` or a
+      :term:`generator iterator`, depending on context.  The formal terms
+      :term:`generator function` and :term:`generator iterator` are uncommon
+      in practice; "generator" alone is almost always sufficient.
+
+   .. index:: single: generator function
+
+   generator function
       A function which returns a :term:`generator iterator`.  It looks like a
       normal function except that it contains :keyword:`yield` expressions
-      for producing a series of values usable in a for-loop or that can be
-      retrieved one at a time with the :func:`next` function.
-
-      Usually refers to a generator function, but may refer to a
-      *generator iterator* in some contexts.  In cases where the intended
-      meaning isn't clear, using the full terms avoids ambiguity.
+      for producing a series of values usable in a :keyword:`for`\-loop or
+      that can be retrieved one at a time with the :func:`next` function.
+      See :ref:`yieldexpr`.
 
    generator iterator
-      An object created by a :term:`generator` function.
+      An :term:`iterator` created by a :term:`generator function` or a
+      :term:`generator expression`.
 
       Each :keyword:`yield` temporarily suspends processing, remembering the
-      execution state (including local variables and pending
-      try-statements).  When the *generator iterator* resumes, it picks up where
-      it left off (in contrast to functions which start fresh on every
-      invocation).
+      execution state (including local variables and pending try-statements).
+      When the *generator iterator* resumes, it picks up where it left off
+      (in contrast to functions which start fresh on every invocation).
 
-      .. index:: single: generator expression
+      Generator iterators also implement the :meth:`~generator.send` method
+      to send a value into the suspended generator, and the
+      :meth:`~generator.throw` method to raise an exception at the point
+      where the generator was paused.  See :ref:`generator-methods`.
+
+   .. index:: single: generator expression
 
    generator expression
       An :term:`expression` that returns an :term:`iterator`.  It looks like a normal expression
@@ -663,12 +707,25 @@ Glossary
          285
 
    generic function
-      A function composed of multiple functions implementing the same operation
-      for different types. Which implementation should be used during a call is
-      determined by the dispatch algorithm.
+      This term has two distinct meanings:
 
-      See also the :term:`single dispatch` glossary entry, the
-      :func:`functools.singledispatch` decorator, and :pep:`443`.
+      * A function composed of multiple functions implementing the same
+        operation for different types. Which implementation should be used
+        during a call is determined by the dispatch algorithm.
+
+        See also the :term:`single dispatch` glossary entry, the
+        :deco:`functools.singledispatch` decorator, and :pep:`443`.
+
+      * A function parameterized by one or more type variables, so that it
+        can be used with many types while a :term:`static type checker`
+        still tracks how the types of its arguments relate to the type of
+        its return value. Such a function is usually declared with a
+        :ref:`type parameter list <type-params>`, as in
+        ``def first[T](values: list[T]) -> T: ...``; it can also be written
+        with explicit :class:`typing.TypeVar` objects, which was the only
+        way before Python 3.12.
+
+        See :ref:`generic-functions` and :pep:`695`.
 
    generic type
       A :term:`type` that can be parameterized; typically a
@@ -698,9 +755,7 @@ Glossary
       when doing I/O.
 
       As of Python 3.13, the GIL can be disabled using the :option:`--disable-gil`
-      build configuration. After building Python with this option, code must be
-      run with :option:`-X gil=0 <-X>` or after setting the :envvar:`PYTHON_GIL=0 <PYTHON_GIL>`
-      environment variable. This feature enables improved performance for
+      build configuration. This feature enables improved performance for
       multi-threaded applications and makes it easier to use multi-core CPUs
       efficiently. For more details, see :pep:`703`.
 
@@ -738,6 +793,15 @@ Glossary
       instances of user-defined classes are hashable by default.  They all
       compare unequal (except with themselves), and their hash value is derived
       from their :func:`id`.
+
+   I/O-bound
+      Describes a task that spends most of its time waiting for input or
+      output, such as a network response or a disk read, and little of it using
+      the CPU.  While one I/O-bound task waits, the program can work on
+      another, so running such tasks :term:`concurrently <concurrency>` lets
+      their waits overlap, even on a single CPU core.  For example, three
+      downloads that each take one second can finish in about one second when
+      run concurrently, instead of three.  See also :term:`CPU-bound`.
 
    IDLE
       An Integrated Development and Learning Environment for Python.
@@ -778,6 +842,19 @@ Glossary
    importer
       An object that both finds and loads a module; both a
       :term:`finder` and :term:`loader` object.
+
+   index
+      A numeric value that represents the position of an element in
+      a :term:`sequence`.
+
+      In Python, indexing starts at zero.
+      For example, ``things[0]`` names the *first* element of ``things``;
+      ``things[1]`` names the second one.
+
+      In some contexts, Python allows negative indexes for counting from the
+      end of a sequence, and indexing using :term:`slices <slice>`.
+
+      See also :term:`subscript`.
 
    interactive
       Python has an interactive interpreter which means you can enter
@@ -835,7 +912,7 @@ Glossary
       :meth:`~iterator.__next__` method (or passing it to the built-in function
       :func:`next`) return successive items in the stream.  When no more data
       are available a :exc:`StopIteration` exception is raised instead.  At this
-      point, the iterator object is exhausted and any further calls to its
+      point, the iterator object is :term:`exhausted` and any further calls to its
       :meth:`!__next__` method just raise :exc:`StopIteration` again.  Iterators
       are required to have an :meth:`~iterator.__iter__` method that returns the iterator
       object itself so every iterator is also iterable and may be used in most
@@ -856,6 +933,9 @@ Glossary
          CPython does not guarantee :term:`thread-safe` behavior of iterator
          operations.
 
+   key
+      A value that identifies an entry in a :term:`mapping`.
+      See also :term:`subscript`.
 
    key function
       A key function or collation function is a callable that returns a value
@@ -874,8 +954,9 @@ Glossary
       sorts.  Alternatively, a key function can be built from a
       :keyword:`lambda` expression such as ``lambda r: (r[0], r[2])``.  Also,
       :func:`operator.attrgetter`, :func:`operator.itemgetter`, and
-      :func:`operator.methodcaller` are three key function constructors.  See the :ref:`Sorting HOW TO
-      <sortinghowto>` for examples of how to create and use key functions.
+      :func:`operator.methodcaller` are three key function constructors.
+      See the :ref:`sorting guide <sortinghowto>` for examples of how to create
+      and use key functions.
 
    keyword argument
       See :term:`argument`.
@@ -884,6 +965,11 @@ Glossary
       An anonymous inline function consisting of a single :term:`expression`
       which is evaluated when the function is called.  The syntax to create
       a lambda function is ``lambda [parameters]: expression``
+
+   lazy import
+      An import that delays module search and execution until the first use
+      of the imported name. A proxy represents the imported object until
+      resolution. See :ref:`lazy-imports`.
 
    LBYL
       Look before you leap.  This coding style explicitly tests for
@@ -905,7 +991,7 @@ Glossary
    list
       A built-in Python :term:`sequence`.  Despite its name it is more akin
       to an array in other languages than to a linked list since access to
-      elements is *O*\ (1).
+      elements is *O*\ (1).  See :ref:`time-complexity`.
 
    list comprehension
       A compact way to process all or part of the elements in a sequence and
@@ -927,6 +1013,16 @@ Glossary
       :term:`thread-safe` access to shared data.  Alternative design patterns
       to locks exist such as queues, producer/consumer patterns, and
       thread-local state. See also :term:`deadlock`, and :term:`reentrant`.
+
+   lock-free
+      An operation that does not acquire any :term:`lock` and uses atomic CPU
+      instructions to ensure correctness. Lock-free operations can execute
+      concurrently without blocking each other and cannot be blocked by
+      operations that hold locks. In :term:`free-threaded <free threading>`
+      Python, built-in types like :class:`dict` and :class:`list` provide
+      lock-free read operations, which means other threads may observe
+      intermediate states during multi-step modifications even when those
+      modifications hold the :term:`per-object lock`.
 
    loader
       An object that loads a module.
@@ -1194,6 +1290,16 @@ Glossary
       <faq-argument-vs-parameter>`, the :class:`inspect.Parameter` class, the
       :ref:`function` section, and :pep:`362`.
 
+   per-object lock
+      A :term:`lock` associated with an individual object instance rather than
+      a global lock shared across all objects. In :term:`free-threaded
+      <free threading>` Python, built-in types like :class:`dict` and
+      :class:`list` use per-object locks to allow concurrent operations on
+      different objects while serializing operations on the same object.
+      Operations that hold the per-object lock prevent other locking operations
+      on the same object from proceeding, but do not block :term:`lock-free`
+      operations.
+
    path entry
       A single location on the :term:`import path` which the :term:`path
       based finder` consults to find modules for importing.
@@ -1316,7 +1422,7 @@ Glossary
          'email.mime.text'
 
    race condition
-      A condition of a program where the its behavior
+      A condition of a program where the behavior
       depends on the relative timing or ordering of events, particularly in
       multi-threaded programs.  Race conditions can lead to
       :term:`non-deterministic` behavior and bugs that are difficult to
@@ -1410,10 +1516,11 @@ Glossary
       chosen based on the type of a single argument.
 
    slice
-      An object usually containing a portion of a :term:`sequence`.  A slice is
-      created using the subscript notation, ``[]`` with colons between numbers
-      when several are given, such as in ``variable_name[1:3:5]``.  The bracket
-      (subscript) notation uses :class:`slice` objects internally.
+      An object of type :class:`slice`, used to describe a portion of
+      a :term:`sequence`.
+      A slice object is created when using the :ref:`slicing <slicings>` form
+      of :ref:`subscript notation <subscriptions>`, with colons inside square
+      brackets, such as in ``variable_name[1:3:5]``.
 
    soft deprecated
       A soft deprecated API should not be used in new code,
@@ -1457,6 +1564,14 @@ Glossary
    stdlib
       An abbreviation of :term:`standard library`.
 
+   steal
+      In Python's C API, "*stealing*" an argument means that ownership of the
+      argument is transferred to the called function.
+      The caller must not use that reference after the call.
+      Generally, functions that "steal" an argument do so even if they fail.
+
+      See :ref:`api-refcountdetails` for a full explanation.
+
    strong reference
       In Python's C API, a strong reference is a reference to an object
       which is owned by the code holding the reference.  The strong
@@ -1470,6 +1585,14 @@ Glossary
       avoid leaking one reference.
 
       See also :term:`borrowed reference`.
+
+   subscript
+      The expression in square brackets of a
+      :ref:`subscription expression <subscriptions>`, for example,
+      the ``3`` in ``items[3]``.
+      Usually used to select an element of a container.
+      Also called a :term:`key` when subscripting a :term:`mapping`,
+      or an :term:`index` when subscripting a :term:`sequence`.
 
    synchronization primitive
       A basic building block for coordinating (synchronizing) the execution of
@@ -1646,6 +1769,12 @@ Glossary
    virtual machine
       A computer defined entirely in software.  Python's virtual machine
       executes the :term:`bytecode` emitted by the bytecode compiler.
+
+   virtual subclass
+      A class that :func:`issubclass` and :func:`isinstance` treat as a
+      subclass of an :term:`abstract base class` even though it does not
+      inherit from it.  A class is made a virtual subclass by registering
+      it with the ABC's :meth:`~abc.ABCMeta.register` method.
 
    walrus operator
       A light-hearted way to refer to the :ref:`assignment expression

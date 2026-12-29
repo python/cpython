@@ -34,6 +34,10 @@ class GenericTest:
                                 .format(self.pathmodule.__name__, attr))
 
     def test_commonprefix(self):
+        with warnings_helper.check_warnings((".*commonpath().*", DeprecationWarning)):
+            self.do_test_commonprefix()
+
+    def do_test_commonprefix(self):
         commonprefix = self.pathmodule.commonprefix
         self.assertEqual(
             commonprefix([]),
@@ -261,12 +265,9 @@ class GenericTest:
     def test_samefile_on_symlink(self):
         self._test_samefile_on_link_func(os.symlink)
 
-    @unittest.skipUnless(hasattr(os, 'link'), 'requires os.link')
+    @os_helper.skip_unless_hardlink
     def test_samefile_on_link(self):
-        try:
-            self._test_samefile_on_link_func(os.link)
-        except PermissionError as e:
-            self.skipTest('os.link(): %s' % e)
+        self._test_samefile_on_link_func(os.link)
 
     def test_samestat(self):
         test_fn1 = os_helper.TESTFN
@@ -304,12 +305,9 @@ class GenericTest:
     def test_samestat_on_symlink(self):
         self._test_samestat_on_link_func(os.symlink)
 
-    @unittest.skipUnless(hasattr(os, 'link'), 'requires os.link')
+    @os_helper.skip_unless_hardlink
     def test_samestat_on_link(self):
-        try:
-            self._test_samestat_on_link_func(os.link)
-        except PermissionError as e:
-            self.skipTest('os.link(): %s' % e)
+        self._test_samestat_on_link_func(os.link)
 
     def test_sameopenfile(self):
         filename = os_helper.TESTFN
@@ -606,8 +604,9 @@ class PathLikeTests(unittest.TestCase):
         self.assertPathEqual(os.path.isdir)
 
     def test_path_commonprefix(self):
-        self.assertEqual(os.path.commonprefix([self.file_path, self.file_name]),
-                         self.file_name)
+        with warnings_helper.check_warnings((".*commonpath().*", DeprecationWarning)):
+            self.assertEqual(os.path.commonprefix([self.file_path, self.file_name]),
+                             self.file_name)
 
     def test_path_getsize(self):
         self.assertPathEqual(os.path.getsize)

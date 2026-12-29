@@ -1,7 +1,9 @@
-// Need limited C API version 3.12 for PyType_FromMetaclass()
 #include "pyconfig.h"   // Py_GIL_DISABLED
-#if !defined(Py_GIL_DISABLED) && !defined(Py_LIMITED_API)
-#  define Py_LIMITED_API 0x030c0000
+#ifdef Py_GIL_DISABLED
+   // Cannot test the limited C API
+#else
+   // Need limited C API version 3.15 for _DuringGC functions
+#  define Py_LIMITED_API 0x030f0000
 #endif
 
 #include "parts.h"
@@ -30,13 +32,13 @@ make_sized_heaptypes(PyObject *module, PyObject *args)
     }
 
     PyType_Spec base_spec = {
-        .name = "_testcapi.Base",
+        .name = MODULE_NAME ".Base",
         .basicsize = sizeof(PyObject) + extra_base_size,
         .flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE,
         .slots = empty_slots,
     };
     PyType_Spec sub_spec = {
-        .name = "_testcapi.Sub",
+        .name = MODULE_NAME ".Sub",
         .basicsize = basicsize,
         .flags = Py_TPFLAGS_DEFAULT,
         .slots = empty_slots,
@@ -55,6 +57,8 @@ make_sized_heaptypes(PyObject *module, PyObject *args)
         goto finally;
     }
     char *data_ptr = PyObject_GetTypeData(instance, (PyTypeObject *)sub);
+    assert(data_ptr == PyObject_GetTypeData_DuringGC(instance,
+                                                     (PyTypeObject *)sub));
     if (!data_ptr) {
         goto finally;
     }
@@ -64,7 +68,7 @@ make_sized_heaptypes(PyObject *module, PyObject *args)
     }
 
     result = Py_BuildValue("OOOKnn", base, sub, instance,
-                           (unsigned long long)data_ptr,
+                           (unsigned long long)(uintptr_t)data_ptr,
                            (Py_ssize_t)(data_ptr - (char*)instance),
                            data_size);
   finally:
@@ -80,6 +84,7 @@ var_heaptype_set_data_to_3s(
     PyObject *const *args, Py_ssize_t nargs, PyObject *kwnames)
 {
     void *data_ptr = PyObject_GetTypeData(self, defining_class);
+    assert(data_ptr == PyObject_GetTypeData_DuringGC(self, defining_class));
     if (!data_ptr) {
         return NULL;
     }
@@ -96,6 +101,7 @@ var_heaptype_get_data(PyObject *self, PyTypeObject *defining_class,
                       PyObject *const *args, Py_ssize_t nargs, PyObject *kwnames)
 {
     void *data_ptr = PyObject_GetTypeData(self, defining_class);
+    assert(data_ptr == PyObject_GetTypeData_DuringGC(self, defining_class));
     if (!data_ptr) {
         return NULL;
     }
@@ -134,7 +140,7 @@ subclass_var_heaptype(PyObject *module, PyObject *args)
     };
 
     PyType_Spec sub_spec = {
-        .name = "_testcapi.Sub",
+        .name = MODULE_NAME ".Sub",
         .basicsize = basicsize,
         .itemsize = itemsize,
         .flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_ITEMS_AT_END,
@@ -165,7 +171,7 @@ subclass_heaptype(PyObject *module, PyObject *args)
     };
 
     PyType_Spec sub_spec = {
-        .name = "_testcapi.Sub",
+        .name = MODULE_NAME ".Sub",
         .basicsize = basicsize,
         .itemsize = itemsize,
         .flags = Py_TPFLAGS_DEFAULT,
@@ -259,13 +265,14 @@ heapctypewithrelativedict_dealloc(PyObject* self)
 {
     PyTypeObject *tp = Py_TYPE(self);
     HeapCTypeWithDictStruct *data = PyObject_GetTypeData(self, tp);
+    assert(data == PyObject_GetTypeData_DuringGC(self, tp));
     Py_XDECREF(data->dict);
     PyObject_Free(self);
     Py_DECREF(tp);
 }
 
 static PyType_Spec HeapCTypeWithRelativeDict_spec = {
-    .name = "_testcapi.HeapCTypeWithRelativeDict",
+    .name = MODULE_NAME ".HeapCTypeWithRelativeDict",
     .basicsize = -(int)sizeof(HeapCTypeWithDictStruct),
     .flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE,
     .slots = (PyType_Slot[]) {
@@ -297,6 +304,7 @@ heapctypewithrelativeweakref_dealloc(PyObject* self)
 {
     PyTypeObject *tp = Py_TYPE(self);
     HeapCTypeWithWeakrefStruct *data = PyObject_GetTypeData(self, tp);
+    assert(data == PyObject_GetTypeData_DuringGC(self, tp));
     if (data->weakreflist != NULL) {
         PyObject_ClearWeakRefs(self);
     }
@@ -306,7 +314,7 @@ heapctypewithrelativeweakref_dealloc(PyObject* self)
 }
 
 static PyType_Spec HeapCTypeWithRelativeWeakref_spec = {
-    .name = "_testcapi.HeapCTypeWithRelativeWeakref",
+    .name = MODULE_NAME ".HeapCTypeWithRelativeWeakref",
     .basicsize = -(int)sizeof(HeapCTypeWithWeakrefStruct),
     .flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE,
     .slots = (PyType_Slot[]) {
@@ -359,7 +367,7 @@ make_heaptype_with_member_impl(PyObject *module, int extra_base_size,
     PyObject *result = NULL;
 
     PyType_Spec base_spec = {
-        .name = "_testcapi.Base",
+        .name = MODULE_NAME ".Base",
         .basicsize = sizeof(PyObject) + extra_base_size,
         .flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE,
         .slots = empty_slots,
@@ -381,7 +389,7 @@ make_heaptype_with_member_impl(PyObject *module, int extra_base_size,
     };
 
     PyType_Spec sub_spec = {
-        .name = "_testcapi.Sub",
+        .name = MODULE_NAME ".Sub",
         .basicsize = basicsize,
         .flags = Py_TPFLAGS_DEFAULT,
         .slots = slots,

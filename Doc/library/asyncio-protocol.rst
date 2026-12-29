@@ -308,7 +308,7 @@ Write-only Transports
    can be negative.
 
    :meth:`~BaseProtocol.pause_writing` is called when the buffer size
-   becomes greater than or equal to the *high* value. If writing has
+   becomes greater than the *high* value. If writing has
    been paused, :meth:`~BaseProtocol.resume_writing` is called when
    the buffer size becomes less than or equal to the *low* value.
 
@@ -333,12 +333,19 @@ Write-only Transports
    This method does not block; it buffers the data and arranges for it
    to be sent out asynchronously.
 
+   The transport keeps a reference to *data* rather than copying. *data*
+   must not be mutated while being sent.
+
 .. method:: WriteTransport.writelines(list_of_data)
 
    Write a list (or any iterable) of data bytes to the transport.
    This is functionally equivalent to calling :meth:`write` on each
    element yielded by the iterable, but may be implemented more
    efficiently.
+
+   As with :meth:`write`, the transport may keep references to the yielded
+   elements rather than copying them; mutable buffers must not be mutated
+   while being sent.
 
 .. method:: WriteTransport.write_eof()
 
@@ -430,10 +437,8 @@ Subprocess Transports
 
 .. method:: SubprocessTransport.close()
 
-   Kill the subprocess by calling the :meth:`kill` method.
-
-   If the subprocess hasn't returned yet, and close transports of
-   *stdin*, *stdout*, and *stderr* pipes.
+   Close the transports of the *stdin*, *stdout*, and *stderr* pipes,
+   and kill the subprocess if it hasn't returned yet.
 
 
 .. _asyncio-protocol:
@@ -734,14 +739,14 @@ received data, and close the connection::
     class EchoServerProtocol(asyncio.Protocol):
         def connection_made(self, transport):
             peername = transport.get_extra_info('peername')
-            print('Connection from {}'.format(peername))
+            print(f'Connection from {peername}')
             self.transport = transport
 
         def data_received(self, data):
             message = data.decode()
-            print('Data received: {!r}'.format(message))
+            print(f'Data received: {message!r}')
 
-            print('Send: {!r}'.format(message))
+            print(f'Send: {message!r}')
             self.transport.write(data)
 
             print('Close the client socket')
@@ -787,10 +792,10 @@ data, and waits until the connection is closed::
 
         def connection_made(self, transport):
             transport.write(self.message.encode())
-            print('Data sent: {!r}'.format(self.message))
+            print(f'Data sent: {self.message!r}')
 
         def data_received(self, data):
-            print('Data received: {!r}'.format(data.decode()))
+            print(f'Data received: {data.decode()!r}')
 
         def connection_lost(self, exc):
             print('The server closed the connection')
@@ -843,8 +848,8 @@ method, sends back received data::
 
         def datagram_received(self, data, addr):
             message = data.decode()
-            print('Received %r from %s' % (message, addr))
-            print('Send %r to %s' % (message, addr))
+            print(f'Received {message!r} from {addr}')
+            print(f'Send {message!r} to {addr}')
             self.transport.sendto(data, addr)
 
 
@@ -1037,7 +1042,7 @@ The subprocess is created by the :meth:`loop.subprocess_exec` method::
         # low-level APIs.
         loop = asyncio.get_running_loop()
 
-        code = 'import datetime; print(datetime.datetime.now())'
+        code = 'import datetime as dt; print(dt.datetime.now())'
         exit_future = asyncio.Future(loop=loop)
 
         # Create the subprocess controlled by DateProtocol;

@@ -51,7 +51,7 @@ __getstate__() and __setstate__().  See the documentation for module
 
 import types
 import weakref
-from copyreg import dispatch_table
+from copyreg import dispatch_table, Proxy
 
 class Error(Exception):
     pass
@@ -71,6 +71,8 @@ def copy(x):
         return x
     if cls in _copy_builtin_containers:
         return cls.copy(x)
+    if cls is Proxy:
+        return x.obj
 
 
     if issubclass(cls, type):
@@ -101,7 +103,7 @@ def copy(x):
 
 
 _copy_atomic_types = frozenset({types.NoneType, int, float, bool, complex, str, tuple,
-          bytes, frozenset, type, range, slice, property,
+          bytes, frozendict, frozenset, type, range, slice, property,
           types.BuiltinFunctionType, types.EllipsisType,
           types.NotImplementedType, types.FunctionType, types.CodeType,
           weakref.ref, super})
@@ -122,9 +124,8 @@ def deepcopy(x, memo=None):
     if memo is None:
         memo = {}
     else:
-        y = memo.get(d, None)
-        if y is not None:
-            return y
+        if d in memo:
+            return memo[d]
 
     copier = _deepcopy_dispatch.get(cls)
     if copier is not None:
@@ -203,9 +204,28 @@ def _deepcopy_dict(x, memo, deepcopy=deepcopy):
     return y
 d[dict] = _deepcopy_dict
 
+def _deepcopy_frozendict(x, memo, deepcopy=deepcopy):
+    y = {}
+    for key, value in x.items():
+        y[deepcopy(key, memo)] = deepcopy(value, memo)
+
+    # We're not going to put the frozendict in the memo, but it's still
+    # important we check for it, in case the frozendict contains recursive
+    # mutable structures.
+    try:
+        return memo[id(x)]
+    except KeyError:
+        pass
+    return frozendict(y)
+d[frozendict] = _deepcopy_frozendict
+
 def _deepcopy_method(x, memo): # Copy instance methods
     return type(x)(x.__func__, deepcopy(x.__self__, memo))
 d[types.MethodType] = _deepcopy_method
+
+def _deepcopy_proxy(x, memo, deepcopy=deepcopy):
+    return deepcopy(x.obj, memo)
+d[Proxy] = _deepcopy_proxy
 
 del d
 

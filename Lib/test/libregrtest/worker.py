@@ -10,8 +10,8 @@ from .setup import setup_process, setup_test_dir
 from .runtests import WorkerRunTests, JsonFile, JsonFileType
 from .single import run_single_test
 from .utils import (
-    StrPath, StrJSON, TestFilter,
-    get_temp_dir, get_work_dir, exit_timeout)
+    StrPath, TestFilter,
+    get_temp_dir, get_work_dir, exit_timeout, get_peak_memory_usage)
 
 
 USE_PROCESS_GROUP = (hasattr(os, "setsid") and hasattr(os, "killpg"))
@@ -21,11 +21,14 @@ NEED_TTY = {
 
 
 def create_worker_process(runtests: WorkerRunTests, output_fd: int,
+                          config_path: StrPath | None,
                           tmp_dir: StrPath | None = None) -> subprocess.Popen[str]:
-    worker_json = runtests.as_json()
-
     cmd = runtests.create_python_cmd()
-    cmd.extend(['-m', 'test.libregrtest.worker', worker_json])
+    cmd.extend(['-m', 'test.libregrtest.worker'])
+    if config_path is None:
+        cmd.extend(['--json', runtests.as_json()])
+    else:
+        cmd.extend(['--config-file', config_path])
 
     env = dict(os.environ)
     if tmp_dir is not None:
@@ -80,8 +83,7 @@ def create_worker_process(runtests: WorkerRunTests, output_fd: int,
         return subprocess.Popen(cmd, **kwargs)
 
 
-def worker_process(worker_json: StrJSON) -> NoReturn:
-    runtests = WorkerRunTests.from_json(worker_json)
+def worker_process(runtests: WorkerRunTests) -> NoReturn:
     test_name = runtests.tests[0]
     match_tests: TestFilter = runtests.match_tests
     json_file: JsonFile = runtests.json_file
@@ -110,6 +112,11 @@ def worker_process(worker_json: StrJSON) -> NoReturn:
                 "`test.cov` not found in sys.modules but coverage wanted"
             )
 
+    if runtests.peak_memory_usage:
+        peak = get_peak_memory_usage()
+        if peak:
+            result.peak_memory_usage = peak
+
     if json_file.file_type == JsonFileType.STDOUT:
         print()
         result.write_json_into(sys.stdout)
@@ -121,17 +128,25 @@ def worker_process(worker_json: StrJSON) -> NoReturn:
 
 
 def main() -> NoReturn:
-    if len(sys.argv) != 2:
-        print("usage: python -m test.libregrtest.worker JSON")
-        sys.exit(1)
-    worker_json = sys.argv[1]
+    if len(sys.argv) == 3 and sys.argv[1] == '--json':
+        worker_json = sys.argv[2]
+    elif len(sys.argv) == 3 and sys.argv[1] == '--config-file':
+        with open(sys.argv[2], encoding='utf-8') as file:
+            worker_json = file.read()
+    else:
+        sys.exit("usage: python -m test.libregrtest.worker "
+                 "(--json JSON | --config-file PATH)")
 
-    tmp_dir = get_temp_dir()
+    runtests = WorkerRunTests.from_json(worker_json)
+    tmp_dir = get_temp_dir(runtests.tmp_dir)
+    # Without the --tempdir option, get_temp_dir() can be different
+    # in the worker and the parent process.
+    os.makedirs(tmp_dir, exist_ok=True)
     work_dir = get_work_dir(tmp_dir, worker=True)
 
     with exit_timeout():
         with os_helper.temp_cwd(work_dir, quiet=True):
-            worker_process(worker_json)
+            worker_process(runtests)
 
 
 if __name__ == "__main__":

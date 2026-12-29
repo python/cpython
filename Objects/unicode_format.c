@@ -72,23 +72,44 @@ struct unicode_format_arg_t {
     Py_ssize_t width;
     int prec;
     int sign;
+    Py_ssize_t fmtstart;
+    PyObject *key;
 };
 
 
+// Use FORMAT_ERROR("...%s", "") when there is no arguments.
+#define FORMAT_ERROR(EXC, FMT, ...) do {                                    \
+    if (arg->key != NULL) {                                                 \
+        PyErr_Format((EXC), "format argument %R: " FMT,                     \
+                     arg->key, __VA_ARGS__);                                \
+    }                                                                       \
+    else if (ctx->argidx >= 0) {                                            \
+        PyErr_Format((EXC), "format argument %zd: " FMT,                    \
+                     ctx->argidx, __VA_ARGS__);                             \
+    }                                                                       \
+    else {                                                                  \
+        PyErr_Format((EXC), "format argument: " FMT, __VA_ARGS__);          \
+    }                                                                       \
+} while (0)
+
+
 static PyObject *
-unicode_format_getnextarg(struct unicode_formatter_t *ctx)
+unicode_format_getnextarg(struct unicode_formatter_t *ctx, int allowone)
 {
     Py_ssize_t argidx = ctx->argidx;
 
-    if (argidx < ctx->arglen) {
+    if (argidx < ctx->arglen && (allowone || ctx->arglen >= 0)) {
         ctx->argidx++;
-        if (ctx->arglen < 0)
-            return ctx->args;
-        else
+        if (ctx->arglen >= 0) {
             return PyTuple_GetItem(ctx->args, argidx);
+        }
+        else if (allowone) {
+            return ctx->args;
+        }
     }
-    PyErr_SetString(PyExc_TypeError,
-                    "not enough arguments for format string");
+    PyErr_Format(PyExc_TypeError,
+                 "not enough arguments for format string (got %zd)",
+                 ctx->arglen < 0 ? 1 : ctx->arglen);
     return NULL;
 }
 
@@ -100,7 +121,9 @@ unicode_format_getnextarg(struct unicode_formatter_t *ctx)
 
    Return 0 on success, raise an exception and return -1 on error. */
 static int
-formatfloat(PyObject *v, struct unicode_format_arg_t *arg,
+formatfloat(PyObject *v,
+            struct unicode_formatter_t *ctx,
+            struct unicode_format_arg_t *arg,
             PyObject **p_output,
             _PyUnicodeWriter *writer)
 {
@@ -111,8 +134,14 @@ formatfloat(PyObject *v, struct unicode_format_arg_t *arg,
     int dtoa_flags = 0;
 
     x = PyFloat_AsDouble(v);
-    if (x == -1.0 && PyErr_Occurred())
+    if (x == -1.0 && PyErr_Occurred()) {
+        if (PyErr_ExceptionMatches(PyExc_TypeError)) {
+            FORMAT_ERROR(PyExc_TypeError,
+                         "%%%c requires a real number, not %T",
+                         arg->ch, v);
+        }
         return -1;
+    }
 
     prec = arg->prec;
     if (prec < 0)
@@ -130,8 +159,13 @@ formatfloat(PyObject *v, struct unicode_format_arg_t *arg,
             return -1;
         }
     }
-    else
+    else {
         *p_output = _PyUnicode_FromASCII(p, len);
+        if (*p_output == NULL) {
+            PyMem_Free(p);
+            return -1;
+        }
+    }
     PyMem_Free(p);
     return 0;
 }
@@ -158,24 +192,10 @@ formatfloat(PyObject *v, struct unicode_format_arg_t *arg,
 PyObject *
 _PyUnicode_FormatLong(PyObject *val, int alt, int prec, int type)
 {
-    PyObject *result = NULL;
-    char *buf;
-    Py_ssize_t i;
-    int sign;           /* 1 if '-', else 0 */
-    int len;            /* number of characters */
-    Py_ssize_t llen;
-    int numdigits;      /* len == numnondigits + numdigits */
-    int numnondigits = 0;
-
-    /* Avoid exceeding SSIZE_T_MAX */
-    if (prec > INT_MAX-3) {
-        PyErr_SetString(PyExc_OverflowError,
-                        "precision too large");
-        return NULL;
-    }
-
     assert(PyLong_Check(val));
 
+    int base;
+    int numnondigits = 0;
     switch (type) {
     default:
         Py_UNREACHABLE();
@@ -184,99 +204,81 @@ _PyUnicode_FormatLong(PyObject *val, int alt, int prec, int type)
     case 'u':
         /* int and int subclasses should print numerically when a numeric */
         /* format code is used (see issue18780) */
-        result = PyNumber_ToBase(val, 10);
+        base = 10;
         break;
     case 'o':
-        numnondigits = 2;
-        result = PyNumber_ToBase(val, 8);
+        base = 8;
+        if (alt) {
+            numnondigits = 2;
+        }
         break;
     case 'x':
     case 'X':
-        numnondigits = 2;
-        result = PyNumber_ToBase(val, 16);
+        base = 16;
+        if (alt) {
+            numnondigits = 2;
+        }
         break;
     }
-    if (!result)
-        return NULL;
 
-    assert(_PyUnicode_IsModifiable(result));
+    PyObject *result = _PyLong_Format(val, base, alt);
+    if (!result) {
+        return NULL;
+    }
+
     assert(PyUnicode_IS_ASCII(result));
 
-    /* To modify the string in-place, there can only be one reference. */
-    if (!_PyObject_IsUniquelyReferenced(result)) {
-        Py_DECREF(result);
-        PyErr_BadInternalCall();
-        return NULL;
-    }
-    buf = PyUnicode_DATA(result);
-    llen = PyUnicode_GET_LENGTH(result);
-    if (llen > INT_MAX) {
-        Py_DECREF(result);
-        PyErr_SetString(PyExc_ValueError,
-                        "string too large in _PyUnicode_FormatLong");
-        return NULL;
-    }
-    len = (int)llen;
-    sign = buf[0] == '-';
+    char *buf = (char*)PyUnicode_1BYTE_DATA(result);
+    Py_ssize_t len = PyUnicode_GET_LENGTH(result);  /* number of characters */
+    int sign = (buf[0] == '-');  /* 1 if '-', else 0 */
     numnondigits += sign;
-    numdigits = len - numnondigits;
+    Py_ssize_t numdigits = len - numnondigits;  /* len == numnondigits + numdigits */
     assert(numdigits > 0);
-
-    /* Get rid of base marker unless F_ALT */
-    if (((alt) == 0 &&
-        (type == 'o' || type == 'x' || type == 'X'))) {
-        assert(buf[sign] == '0');
-        assert(buf[sign+1] == 'x' || buf[sign+1] == 'X' ||
-               buf[sign+1] == 'o');
-        numnondigits -= 2;
-        buf += 2;
-        len -= 2;
-        if (sign)
-            buf[0] = '-';
-        assert(len == numnondigits + numdigits);
-        assert(numdigits > 0);
-    }
 
     /* Fill with leading zeroes to meet minimum width. */
     if (prec > numdigits) {
-        PyObject *r1 = PyBytes_FromStringAndSize(NULL,
-                                numnondigits + prec);
-        char *b1;
+        if (prec > PY_SSIZE_T_MAX - numnondigits) {
+            PyErr_SetString(PyExc_OverflowError, "precision too large");
+            Py_DECREF(result);
+            return NULL;
+        }
+
+        PyObject *r1 = PyUnicode_New(numnondigits + prec, 127);
         if (!r1) {
             Py_DECREF(result);
             return NULL;
         }
-        b1 = PyBytes_AS_STRING(r1);
-        for (i = 0; i < numnondigits; ++i)
+        char *b1 = (char*)PyUnicode_1BYTE_DATA(r1);
+        for (Py_ssize_t i = 0; i < numnondigits; ++i) {
             *b1++ = *buf++;
-        for (i = 0; i < prec - numdigits; i++)
-            *b1++ = '0';
-        for (i = 0; i < numdigits; i++)
+        }
+        Py_ssize_t zeros = prec - numdigits;
+        if (zeros) {
+            memset(b1, '0', zeros);
+            b1 += zeros;
+        }
+        for (Py_ssize_t i = 0; i < numdigits; i++) {
             *b1++ = *buf++;
-        *b1 = '\0';
+        }
         Py_SETREF(result, r1);
-        buf = PyBytes_AS_STRING(result);
+        buf = (char*)PyUnicode_1BYTE_DATA(result);
         len = numnondigits + prec;
     }
 
     /* Fix up case for hex conversions. */
     if (type == 'X') {
+        // _PyLong_Format(base=16) always creates a new fresh string object
+        assert(_PyUnicode_IsModifiable(result));
+
         /* Need to convert all lower case letters to upper case.
            and need to convert 0x to 0X (and -0x to -0X). */
-        for (i = 0; i < len; i++)
-            if (buf[i] >= 'a' && buf[i] <= 'x')
+        for (Py_ssize_t i = 0; i < len; i++) {
+            if (buf[i] >= 'a' && buf[i] <= 'x') {
                 buf[i] -= 'a'-'A';
+            }
+        }
     }
-    if (!PyUnicode_Check(result)
-        || buf != PyUnicode_DATA(result)) {
-        PyObject *unicode;
-        unicode = _PyUnicode_FromASCII(buf, len);
-        Py_SETREF(result, unicode);
-    }
-    else if (len != PyUnicode_GET_LENGTH(result)) {
-        if (PyUnicode_Resize(&result, len) < 0)
-            Py_CLEAR(result);
-    }
+
     return result;
 }
 
@@ -287,6 +289,7 @@ _PyUnicode_FormatLong(PyObject *val, int alt, int prec, int type)
  *       -1 and raise an exception on error */
 static int
 mainformatlong(PyObject *v,
+               struct unicode_formatter_t *ctx,
                struct unicode_format_arg_t *arg,
                PyObject **p_output,
                _PyUnicodeWriter *writer)
@@ -364,16 +367,14 @@ wrongtype:
         case 'o':
         case 'x':
         case 'X':
-            PyErr_Format(PyExc_TypeError,
-                    "%%%c format: an integer is required, "
-                    "not %.200s",
-                    type, Py_TYPE(v)->tp_name);
+            FORMAT_ERROR(PyExc_TypeError,
+                         "%%%c requires an integer, not %T",
+                         arg->ch, v);
             break;
         default:
-            PyErr_Format(PyExc_TypeError,
-                    "%%%c format: a real number is required, "
-                    "not %.200s",
-                    type, Py_TYPE(v)->tp_name);
+            FORMAT_ERROR(PyExc_TypeError,
+                         "%%%c requires a real number, not %T",
+                         arg->ch, v);
             break;
     }
     return -1;
@@ -381,15 +382,17 @@ wrongtype:
 
 
 static Py_UCS4
-formatchar(PyObject *v)
+formatchar(PyObject *v,
+           struct unicode_formatter_t *ctx,
+           struct unicode_format_arg_t *arg)
 {
     /* presume that the buffer is at least 3 characters long */
     if (PyUnicode_Check(v)) {
         if (PyUnicode_GET_LENGTH(v) == 1) {
             return PyUnicode_READ_CHAR(v, 0);
         }
-        PyErr_Format(PyExc_TypeError,
-                     "%%c requires an int or a unicode character, "
+        FORMAT_ERROR(PyExc_TypeError,
+                     "%%c requires an integer or a unicode character, "
                      "not a string of length %zd",
                      PyUnicode_GET_LENGTH(v));
         return (Py_UCS4) -1;
@@ -399,18 +402,18 @@ formatchar(PyObject *v)
         long x = PyLong_AsLongAndOverflow(v, &overflow);
         if (x == -1 && PyErr_Occurred()) {
             if (PyErr_ExceptionMatches(PyExc_TypeError)) {
-                PyErr_Format(PyExc_TypeError,
-                             "%%c requires an int or a unicode character, not %T",
+                FORMAT_ERROR(PyExc_TypeError,
+                             "%%c requires an integer or a unicode character, "
+                             "not %T",
                              v);
-                return (Py_UCS4) -1;
             }
             return (Py_UCS4) -1;
         }
 
         if (x < 0 || x > MAX_UNICODE) {
             /* this includes an overflow in converting to C long */
-            PyErr_SetString(PyExc_OverflowError,
-                            "%c arg not in range(0x110000)");
+            FORMAT_ERROR(PyExc_OverflowError,
+                         "%%c argument not in range(0x110000)%s", "");
             return (Py_UCS4) -1;
         }
 
@@ -438,12 +441,12 @@ unicode_format_arg_parse(struct unicode_formatter_t *ctx,
         /* Get argument value from a dictionary. Example: "%(name)s". */
         Py_ssize_t keystart;
         Py_ssize_t keylen;
-        PyObject *key;
         int pcount = 1;
 
         if (ctx->dict == NULL) {
-            PyErr_SetString(PyExc_TypeError,
-                            "format requires a mapping");
+            PyErr_Format(PyExc_TypeError,
+                         "format requires a mapping, not %T",
+                         ctx->args);
             return -1;
         }
         ++ctx->fmtpos;
@@ -460,25 +463,34 @@ unicode_format_arg_parse(struct unicode_formatter_t *ctx,
         }
         keylen = ctx->fmtpos - keystart - 1;
         if (ctx->fmtcnt < 0 || pcount > 0) {
-            PyErr_SetString(PyExc_ValueError,
-                            "incomplete format key");
+            PyErr_Format(PyExc_ValueError,
+                         "stray %% or incomplete format key at position %zd",
+                         arg->fmtstart);
             return -1;
         }
-        key = PyUnicode_Substring(ctx->fmtstr,
-                                  keystart, keystart + keylen);
-        if (key == NULL)
+        arg->key = PyUnicode_Substring(ctx->fmtstr,
+                                       keystart, keystart + keylen);
+        if (arg->key == NULL)
             return -1;
         if (ctx->args_owned) {
             ctx->args_owned = 0;
             Py_DECREF(ctx->args);
         }
-        ctx->args = PyObject_GetItem(ctx->dict, key);
-        Py_DECREF(key);
+        ctx->args = PyObject_GetItem(ctx->dict, arg->key);
         if (ctx->args == NULL)
             return -1;
         ctx->args_owned = 1;
-        ctx->arglen = -1;
-        ctx->argidx = -2;
+        ctx->arglen = -3;
+        ctx->argidx = -4;
+    }
+    else {
+        if (ctx->arglen < -1) {
+            PyErr_Format(PyExc_ValueError,
+                         "format requires a parenthesised mapping key "
+                         "at position %zd",
+                         arg->fmtstart);
+            return -1;
+        }
     }
 
     /* Parse flags. Example: "%+i" => flags=F_SIGN. */
@@ -497,18 +509,33 @@ unicode_format_arg_parse(struct unicode_formatter_t *ctx,
 
     /* Parse width. Example: "%10s" => width=10 */
     if (arg->ch == '*') {
-        v = unicode_format_getnextarg(ctx);
+        if (ctx->arglen < -1) {
+            PyErr_Format(PyExc_ValueError,
+                    "* cannot be used with a parenthesised mapping key "
+                    "at position %zd",
+                    arg->fmtstart);
+            return -1;
+        }
+        v = unicode_format_getnextarg(ctx, 0);
         if (v == NULL)
             return -1;
         if (!PyLong_Check(v)) {
-            PyErr_SetString(PyExc_TypeError,
-                            "* wants int");
+            FORMAT_ERROR(PyExc_TypeError, "* requires int, not %T", v);
             return -1;
         }
         arg->width = PyLong_AsSsize_t(v);
-        if (arg->width == -1 && PyErr_Occurred())
+        if (arg->width == -1 && PyErr_Occurred()) {
+            if (PyErr_ExceptionMatches(PyExc_OverflowError)) {
+                FORMAT_ERROR(PyExc_OverflowError,
+                             "too big for width%s", "");
+            }
             return -1;
+        }
         if (arg->width < 0) {
+            if (arg->width == PY_SSIZE_T_MIN) {
+                FORMAT_ERROR(PyExc_OverflowError, "too big for width%s", "");
+                return -1;
+            }
             arg->flags |= F_LJUST;
             arg->width = -arg->width;
         }
@@ -516,6 +543,7 @@ unicode_format_arg_parse(struct unicode_formatter_t *ctx,
             arg->ch = FORMAT_READ(ctx);
             ctx->fmtpos++;
         }
+        assert(arg->width >= 0);
     }
     else if (arg->ch >= '0' && arg->ch <= '9') {
         arg->width = arg->ch - '0';
@@ -528,12 +556,14 @@ unicode_format_arg_parse(struct unicode_formatter_t *ctx,
                mixing signed and unsigned comparison. Since arg->ch is between
                '0' and '9', casting to int is safe. */
             if (arg->width > (PY_SSIZE_T_MAX - ((int)arg->ch - '0')) / 10) {
-                PyErr_SetString(PyExc_ValueError,
-                                "width too big");
+                PyErr_Format(PyExc_ValueError,
+                             "width too big at position %zd",
+                             arg->fmtstart);
                 return -1;
             }
             arg->width = arg->width*10 + (arg->ch - '0');
         }
+        assert(arg->width >= 0);
     }
 
     /* Parse precision. Example: "%.3f" => prec=3 */
@@ -544,17 +574,28 @@ unicode_format_arg_parse(struct unicode_formatter_t *ctx,
             ctx->fmtpos++;
         }
         if (arg->ch == '*') {
-            v = unicode_format_getnextarg(ctx);
+            if (ctx->arglen < -1) {
+                PyErr_Format(PyExc_ValueError,
+                        "* cannot be used with a parenthesised mapping key "
+                        "at position %zd",
+                        arg->fmtstart);
+                return -1;
+            }
+            v = unicode_format_getnextarg(ctx, 0);
             if (v == NULL)
                 return -1;
             if (!PyLong_Check(v)) {
-                PyErr_SetString(PyExc_TypeError,
-                                "* wants int");
+                FORMAT_ERROR(PyExc_TypeError, "* requires int, not %T", v);
                 return -1;
             }
             arg->prec = PyLong_AsInt(v);
-            if (arg->prec == -1 && PyErr_Occurred())
+            if (arg->prec == -1 && PyErr_Occurred()) {
+                if (PyErr_ExceptionMatches(PyExc_OverflowError)) {
+                    FORMAT_ERROR(PyExc_OverflowError,
+                                 "too big for precision%s", "");
+                }
                 return -1;
+            }
             if (arg->prec < 0)
                 arg->prec = 0;
             if (--ctx->fmtcnt >= 0) {
@@ -570,13 +611,15 @@ unicode_format_arg_parse(struct unicode_formatter_t *ctx,
                 if (arg->ch < '0' || arg->ch > '9')
                     break;
                 if (arg->prec > (INT_MAX - ((int)arg->ch - '0')) / 10) {
-                    PyErr_SetString(PyExc_ValueError,
-                                    "precision too big");
+                    PyErr_Format(PyExc_ValueError,
+                                 "precision too big at position %zd",
+                                 arg->fmtstart);
                     return -1;
                 }
                 arg->prec = arg->prec*10 + (arg->ch - '0');
             }
         }
+        assert(arg->prec >= 0);
     }
 
     /* Ignore "h", "l" and "L" format prefix (ex: "%hi" or "%ls") */
@@ -589,8 +632,8 @@ unicode_format_arg_parse(struct unicode_formatter_t *ctx,
         }
     }
     if (ctx->fmtcnt < 0) {
-        PyErr_SetString(PyExc_ValueError,
-                        "incomplete format");
+        PyErr_Format(PyExc_ValueError,
+                     "stray %% at position %zd", arg->fmtstart);
         return -1;
     }
     return 0;
@@ -624,7 +667,7 @@ unicode_format_arg_format(struct unicode_formatter_t *ctx,
     if (ctx->fmtcnt == 0)
         ctx->writer.overallocate = 0;
 
-    v = unicode_format_getnextarg(ctx);
+    v = unicode_format_getnextarg(ctx, 1);
     if (v == NULL)
         return -1;
 
@@ -633,24 +676,27 @@ unicode_format_arg_format(struct unicode_formatter_t *ctx,
     case 's':
     case 'r':
     case 'a':
-        if (PyLong_CheckExact(v) && arg->width == -1 && arg->prec == -1) {
-            /* Fast path */
-            if (_PyLong_FormatWriter(writer, v, 10, arg->flags & F_ALT) == -1)
-                return -1;
-            return 1;
+        if (arg->width < 0 && arg->prec < 0) {
+            if (arg->ch == 's') {
+                if (PyUnicodeWriter_WriteStr((PyUnicodeWriter*)writer, v) < 0) {
+                    return -1;
+                }
+                return 1;
+            }
+            else if (arg->ch == 'r') {
+                if (PyUnicodeWriter_WriteRepr((PyUnicodeWriter*)writer, v) < 0) {
+                    return -1;
+                }
+                return 1;
+            }
         }
 
-        if (PyUnicode_CheckExact(v) && arg->ch == 's') {
-            *p_str = Py_NewRef(v);
-        }
-        else {
-            if (arg->ch == 's')
-                *p_str = PyObject_Str(v);
-            else if (arg->ch == 'r')
-                *p_str = PyObject_Repr(v);
-            else
-                *p_str = PyObject_ASCII(v);
-        }
+        if (arg->ch == 's')
+            *p_str = PyObject_Str(v);
+        else if (arg->ch == 'r')
+            *p_str = PyObject_Repr(v);
+        else
+            *p_str = PyObject_ASCII(v);
         break;
 
     case 'i':
@@ -660,7 +706,7 @@ unicode_format_arg_format(struct unicode_formatter_t *ctx,
     case 'x':
     case 'X':
     {
-        int ret = mainformatlong(v, arg, p_str, writer);
+        int ret = mainformatlong(v, ctx, arg, p_str, writer);
         if (ret != 0)
             return ret;
         arg->sign = 1;
@@ -677,19 +723,19 @@ unicode_format_arg_format(struct unicode_formatter_t *ctx,
             && !(arg->flags & (F_SIGN | F_BLANK)))
         {
             /* Fast path */
-            if (formatfloat(v, arg, NULL, writer) == -1)
+            if (formatfloat(v, ctx, arg, NULL, writer) == -1)
                 return -1;
             return 1;
         }
 
         arg->sign = 1;
-        if (formatfloat(v, arg, p_str, NULL) == -1)
+        if (formatfloat(v, ctx, arg, p_str, NULL) == -1)
             return -1;
         break;
 
     case 'c':
     {
-        Py_UCS4 ch = formatchar(v);
+        Py_UCS4 ch = formatchar(v, ctx, arg);
         if (ch == (Py_UCS4) -1)
             return -1;
         if (arg->width == -1 && arg->prec == -1) {
@@ -703,12 +749,38 @@ unicode_format_arg_format(struct unicode_formatter_t *ctx,
     }
 
     default:
-        PyErr_Format(PyExc_ValueError,
-                     "unsupported format character '%c' (0x%x) "
-                     "at index %zd",
-                     (31<=arg->ch && arg->ch<=126) ? (char)arg->ch : '?',
-                     (int)arg->ch,
-                     ctx->fmtpos - 1);
+        if (arg->ch < 128 && Py_ISALPHA(arg->ch)) {
+            PyErr_Format(PyExc_ValueError,
+                         "unsupported format %%%c at position %zd",
+                         (int)arg->ch, arg->fmtstart);
+        }
+        else if (arg->ch == '\'') {
+            PyErr_Format(PyExc_ValueError,
+                         "stray %% at position %zd or unexpected "
+                         "format character \"'\" at position %zd",
+                         arg->fmtstart,
+                         ctx->fmtpos - 1);
+        }
+        else if (arg->ch >= 32 && arg->ch < 127) {
+            PyErr_Format(PyExc_ValueError,
+                         "stray %% at position %zd or unexpected "
+                         "format character '%c' at position %zd",
+                         arg->fmtstart,
+                         (int)arg->ch, ctx->fmtpos - 1);
+        }
+        else if (Py_UNICODE_ISPRINTABLE(arg->ch)) {
+            PyErr_Format(PyExc_ValueError,
+                         "stray %% at position %zd or unexpected "
+                         "format character '%c' (U+%04X) at position %zd",
+                         arg->fmtstart,
+                         (int)arg->ch, (int)arg->ch, ctx->fmtpos - 1);
+        }
+        else {
+            PyErr_Format(PyExc_ValueError,
+                         "stray %% at position %zd or unexpected "
+                         "format character U+%04X at position %zd",
+                         arg->fmtstart, (int)arg->ch, ctx->fmtpos - 1);
+        }
         return -1;
     }
     if (*p_str == NULL)
@@ -892,32 +964,44 @@ unicode_format_arg(struct unicode_formatter_t *ctx)
     arg.width = -1;
     arg.prec = -1;
     arg.sign = 0;
+    arg.fmtstart = ctx->fmtpos - 1;
+    arg.key = NULL;
     str = NULL;
 
     ret = unicode_format_arg_parse(ctx, &arg);
-    if (ret == -1)
-        return -1;
+    if (ret == -1) {
+        goto onError;
+    }
 
     ret = unicode_format_arg_format(ctx, &arg, &str);
-    if (ret == -1)
-        return -1;
+    if (ret == -1) {
+        goto onError;
+    }
 
     if (ret != 1) {
         ret = unicode_format_arg_output(ctx, &arg, str);
         Py_DECREF(str);
-        if (ret == -1)
-            return -1;
+        if (ret == -1) {
+            goto onError;
+        }
     }
 
     if (ctx->dict && (ctx->argidx < ctx->arglen)) {
+        // XXX: Never happens?
         PyErr_SetString(PyExc_TypeError,
                         "not all arguments converted during string formatting");
-        return -1;
+        goto onError;
     }
+    Py_XDECREF(arg.key);
     return 0;
+
+  onError:
+    Py_XDECREF(arg.key);
+    return -1;
 }
 
 
+// str % args implementation
 PyObject *
 PyUnicode_Format(PyObject *format, PyObject *args)
 {
@@ -983,8 +1067,11 @@ PyUnicode_Format(PyObject *format, PyObject *args)
     }
 
     if (ctx.argidx < ctx.arglen && !ctx.dict) {
-        PyErr_SetString(PyExc_TypeError,
-                        "not all arguments converted during string formatting");
+        PyErr_Format(PyExc_TypeError,
+                     "not all arguments converted during string formatting "
+                     "(required %zd, got %zd)",
+                     ctx.arglen < 0 ? 0 : ctx.argidx,
+                     ctx.arglen < 0 ? 1 : ctx.arglen);
         goto onError;
     }
 

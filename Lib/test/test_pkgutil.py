@@ -1,3 +1,5 @@
+import logging
+import logging.handlers
 from pathlib import Path
 from test.support.import_helper import unload
 from test.support.warnings_helper import check_warnings
@@ -232,9 +234,6 @@ class PkgutilTests(unittest.TestCase):
             list(pkgutil.walk_packages(bytes_input))
 
     def test_name_resolution(self):
-        import logging
-        import logging.handlers
-
         success_cases = (
             ('os', os),
             ('os.path', os.path),
@@ -290,24 +289,29 @@ class PkgutilTests(unittest.TestCase):
                          '\u73b0\u4ee3\u6c49\u8bed\u5e38\u7528\u5b57\u8868')
 
         for uw in unicode_words:
-            d = os.path.join(self.dirname, uw)
-            try:
-                os.makedirs(d, exist_ok=True)
-            except  UnicodeEncodeError:
-                # When filesystem encoding cannot encode uw: skip this test
-                continue
-            # make an empty __init__.py file
-            f = os.path.join(d, '__init__.py')
-            with open(f, 'w') as f:
-                f.write('')
-                f.flush()
-            # now import the package we just created; clearing the caches is
-            # needed, otherwise the newly created package isn't found
-            importlib.invalidate_caches()
-            mod = importlib.import_module(uw)
-            success_cases += (uw, mod),
-            if len(uw) > 1:
-                failure_cases += (uw[:-1], ImportError),
+            with self.subTest(name=uw):
+                d = os.path.join(self.dirname, uw)
+                if os.path.exists(d):
+                    # For example FAT32 on Windows.
+                    self.skipTest('the filesystem does not distinguish '
+                                  'this name from a previous one')
+                try:
+                    os.makedirs(d, exist_ok=True)
+                except  UnicodeEncodeError:
+                    # When filesystem encoding cannot encode uw: skip this test
+                    continue
+                # make an empty __init__.py file
+                f = os.path.join(d, '__init__.py')
+                with open(f, 'w') as f:
+                    f.write('')
+                    f.flush()
+                # now import the package we just created; clearing the caches is
+                # needed, otherwise the newly created package isn't found
+                importlib.invalidate_caches()
+                mod = importlib.import_module(uw)
+                success_cases += (uw, mod),
+                if len(uw) > 1:
+                    failure_cases += (uw[:-1], ImportError),
 
         # add an example with a Unicode digit at the start
         failure_cases += ('\u0966\u0935\u092e\u0938', ValueError),
@@ -321,6 +325,53 @@ class PkgutilTests(unittest.TestCase):
             with self.subTest(s=s):
                 with self.assertRaises(exc):
                     pkgutil.resolve_name(s)
+
+    def test_name_resolution_strict(self):
+        # PEP 829: strict=True accepts only the pkg.mod:callable form
+        # (W(.W)*:W(.W)*) -- both the colon and the callable are required.
+        success_cases = (
+            ('os.path:pathsep', os.path.pathsep),
+            ('logging.handlers:SysLogHandler',
+                logging.handlers.SysLogHandler),
+            ('logging.handlers:SysLogHandler.LOG_ALERT',
+                logging.handlers.SysLogHandler.LOG_ALERT),
+            ('builtins:int', int),
+            ('builtins:int.from_bytes', int.from_bytes),
+            ('os:path', os.path),
+        )
+
+        # All of these are accepted under strict=False but must be
+        # rejected under strict=True.
+        failure_cases = (
+            'os',                       # no colon (non-strict form)
+            'os.path',                  # no colon
+            'logging:',                 # colon, empty callable
+            'os.foo:',                  # colon, empty callable
+            ':int',                     # empty package
+            'os.path:join:extra',       # extra colon
+            'os.path.9abc:join',        # invalid identifier in package
+            'os.path:9abc',             # invalid identifier in callable
+            '',                         # empty
+            '?abc:foo',                 # invalid character
+        )
+
+        for s, expected in success_cases:
+            with self.subTest(s=s):
+                self.assertEqual(
+                    pkgutil.resolve_name(s, strict=True), expected)
+
+        for s in failure_cases:
+            with self.subTest(s=s):
+                with self.assertRaises(ValueError):
+                    pkgutil.resolve_name(s, strict=True)
+
+        # Cache independence: a strict=True call must not poison
+        # strict=False (and vice versa).  Exercise both orderings.
+        self.assertEqual(
+            pkgutil.resolve_name('os:path', strict=True), os.path)
+        self.assertEqual(pkgutil.resolve_name('os.path'), os.path)
+        self.assertEqual(
+            pkgutil.resolve_name('os:path', strict=True), os.path)
 
     def test_name_resolution_import_rebinding(self):
         # The same data is also used for testing import in test_import and

@@ -5,21 +5,21 @@ importlib_abc = util.import_importlib('importlib.abc')
 machinery = util.import_importlib('importlib.machinery')
 importlib_util = util.import_importlib('importlib.util')
 
-import errno
 import marshal
 import os
 import py_compile
-import shutil
 import stat
 import sys
 import types
 import unittest
-import warnings
 
-from test.support.import_helper import make_legacy_pyc, unload
+from test.support.import_helper import make_legacy_pyc
 
-from test.test_py_compile import without_source_date_epoch
-from test.test_py_compile import SourceDateEpochTestMeta
+from test.support.os_helper import without_source_date_epoch
+from test.support.os_helper import SourceDateEpochTestMeta
+
+# Some filesystems (for example FAT) cannot store timestamps before 1980.
+OLD_MTIME = 1_000_000_000
 
 
 class SimpleTest:
@@ -70,7 +70,7 @@ class SimpleTest:
             pyc = self.util.cache_from_source(source)
             with open(source, 'wb') as fp:
                 fp.write(b'state = "old"')
-            os.utime(source, (50, 50))
+            os.utime(source, (OLD_MTIME, OLD_MTIME))
             py_compile.compile(
                 source,
                 invalidation_mode=py_compile.PycInvalidationMode.CHECKED_HASH,
@@ -83,7 +83,7 @@ class SimpleTest:
             # Write a new source with the same mtime and size as before.
             with open(source, 'wb') as fp:
                 fp.write(b'state = "new"')
-            os.utime(source, (50, 50))
+            os.utime(source, (OLD_MTIME, OLD_MTIME))
             loader.exec_module(mod)
             self.assertEqual(mod.state, 'new')
             with open(pyc, 'rb') as fp:
@@ -102,7 +102,7 @@ class SimpleTest:
             pyc = self.util.cache_from_source(source)
             with open(source, 'wb') as fp:
                 fp.write(b'state = "old"')
-            os.utime(source, (50, 50))
+            os.utime(source, (OLD_MTIME, OLD_MTIME))
             py_compile.compile(
                 source,
                 invalidation_mode=py_compile.PycInvalidationMode.CHECKED_HASH,
@@ -115,7 +115,7 @@ class SimpleTest:
             # Write a new source with the same mtime and size as before.
             with open(source, 'wb') as fp:
                 fp.write(b'state = "new"')
-            os.utime(source, (50, 50))
+            os.utime(source, (OLD_MTIME, OLD_MTIME))
             loader.exec_module(mod)
             self.assertEqual(mod.state, 'old')
 
@@ -126,7 +126,7 @@ class SimpleTest:
             pyc = self.util.cache_from_source(source)
             with open(source, 'wb') as fp:
                 fp.write(b'state = "old"')
-            os.utime(source, (50, 50))
+            os.utime(source, (OLD_MTIME, OLD_MTIME))
             py_compile.compile(
                 source,
                 invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH,
@@ -157,7 +157,7 @@ class SimpleTest:
             pyc = self.util.cache_from_source(source)
             with open(source, 'wb') as fp:
                 fp.write(b'state = "old"')
-            os.utime(source, (50, 50))
+            os.utime(source, (OLD_MTIME, OLD_MTIME))
             py_compile.compile(
                 source,
                 invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH,
@@ -213,12 +213,21 @@ class BadBytecodeTest:
             del sys.modules['_temp']
         except KeyError:
             pass
-        py_compile.compile(mapping[name], invalidation_mode=invalidation_mode)
-        if not del_source:
-            bytecode_path = self.util.cache_from_source(mapping[name])
+        if sys.implementation.cache_tag is None:
+            if del_source:
+                bytecode_path = mapping[name] + 'c'
+                py_compile.compile(mapping[name], bytecode_path,
+                                   invalidation_mode=invalidation_mode)
+                os.unlink(mapping[name])
+            else:
+                raise unittest.SkipTest('requires sys.implementation.cache_tag')
         else:
-            os.unlink(mapping[name])
-            bytecode_path = make_legacy_pyc(mapping[name])
+            py_compile.compile(mapping[name], invalidation_mode=invalidation_mode)
+            if not del_source:
+                bytecode_path = self.util.cache_from_source(mapping[name])
+            else:
+                os.unlink(mapping[name])
+                bytecode_path = make_legacy_pyc(mapping[name])
         if manipulator:
             with open(bytecode_path, 'rb') as file:
                 bc = file.read()
