@@ -207,7 +207,12 @@ def _format(percent, value, grouping=False, monetary=False, *additional):
     else:
         formatted = percent % value
     if percent[-1] in 'eEfFgGdiu':
-        formatted = _localize(formatted, grouping, monetary)
+        sign = ''
+        if (' ' in percent.rpartition(')')[2]
+                and formatted.lstrip(' ')[0] not in '+-'):
+            # The space flag: the first space is a sign, not padding.
+            sign, formatted = ' ', formatted[1:]
+        formatted = sign + _localize(formatted, grouping, monetary)
     return formatted
 
 # Transform formatted as locale number according to the locale settings
