@@ -34,14 +34,12 @@ class ContentManager:
             # but we can't add it later, so do it for now.
             raise TypeError("set_content not valid on multipart")
         handler = self._find_set_handler(msg, obj)
-        headers = msg._headers
-        payload = msg._payload
+        original = msg._snapshot_headers_and_body()
         try:
             msg.clear_content()
             handler(msg, obj, *args, **kw)
         except BaseException:
-            msg._headers = headers
-            msg._payload = payload
+            msg._restore_headers_and_body(original)
             raise
 
     def _find_set_handler(self, msg, obj):
