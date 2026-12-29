@@ -1,0 +1,1 @@
+Remove :mod:`tabnanny` from IDLE. Patch by Hugo van Kemenade.
