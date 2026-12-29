@@ -2510,8 +2510,19 @@ class ZipFile:
                 return None
             raise ValueError("Empty filename.")
 
+        destpath = os.path.realpath(targetpath)
         targetpath = os.path.join(targetpath, arcname)
         targetpath = os.path.normpath(targetpath)
+
+        # Refuse to extract through a pre-existing symlink that points
+        # outside the destination directory, mirroring the containment
+        # check tarfile's extraction filters perform.
+        if os.path.commonpath([os.path.realpath(targetpath), destpath]) != destpath:
+            if self._ignore_invalid_names:
+                return None
+            raise ValueError(
+                f"Refusing to extract {member.filename!r} outside "
+                f"the destination directory")
 
         # Create all upper directories if necessary.
         upperdirs = os.path.dirname(targetpath)
