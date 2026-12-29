@@ -3843,6 +3843,28 @@ class ExtractTests(unittest.TestCase):
         with temp_dir() as extdir:
             self._test_extract_with_target(FakePath(extdir))
 
+    def test_extract_through_symlink_leaving_destination(self):
+        # Extraction must not follow a pre-existing symlink in the
+        # destination that points outside it.
+        with temp_dir() as extdir, temp_dir() as outside:
+            link = os.path.join(extdir, "linkdir")
+            try:
+                os.symlink(outside, link)
+            except (OSError, NotImplementedError):
+                self.skipTest("symlinks not supported")
+            self.make_test_file()
+            try:
+                with zipfile.ZipFile(TESTFN2, "r") as zipfp:
+                    with self.assertRaises(ValueError):
+                        zipfp.extract("linkdir/evil.txt", extdir) \
+                            if "linkdir/evil.txt" in zipfp.namelist() else \
+                            zipfp._extract_member(
+                                zipfile.ZipInfo("linkdir/evil.txt"),
+                                extdir, None)
+            finally:
+                unlink(TESTFN2)
+            self.assertFalse(os.path.exists(os.path.join(outside, "evil.txt")))
+
     def test_extract_all(self):
         with temp_cwd():
             self.make_test_file()
