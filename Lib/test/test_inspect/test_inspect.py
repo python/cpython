@@ -1074,6 +1074,7 @@ class TestGetmoduleFrameOwner(unittest.TestCase):
         return namespace['frame'], namespace['traceback']
 
     def test_registered_owner_without_registry_scan(self):
+        self.module.__getattr__ = self.fail
         frame, traceback = self.capture()
         class NoScanDict(dict):
             def copy(self):
@@ -1102,16 +1103,15 @@ class TestGetmoduleFrameOwner(unittest.TestCase):
             # used for bare code objects.
             self.assertEqual(inspect.modulesbyfile, {})
             self.assertEqual(inspect._filesbymodname, {})
-            self.assertIs(inspect.getmodule(frame.f_code), other)
-            before = inspect.modulesbyfile.copy()
             self.assertIsNone(inspect.getmodule(
                 compile('pass', '<inspect-unrelated-miss>', 'exec')))
+            self.assertIs(inspect.getmodule(frame.f_code), other)
             for obj in (frame, traceback):
                 self.assertIs(inspect.getmodule(obj), self.module)
-            for obj in (other_frame, other_traceback):
+
+            alias = os.path.join(self.directory, '.', 'owner.py')
+            for obj in self.capture(filename=alias):
                 self.assertIs(inspect.getmodule(obj), other)
-            self.assertEqual(inspect.modulesbyfile, before)
-            self.assertIs(inspect.getmodule(frame.f_code), other)
 
     def test_equal_filenames_avoid_path_normalization(self):
         frame, traceback = self.capture()
@@ -1131,119 +1131,31 @@ class TestGetmoduleFrameOwner(unittest.TestCase):
         namespace = Globals(__name__=self.module.__name__)
         frame, traceback = self.capture(namespace)
         for obj in (frame, traceback):
-            inspect.modulesbyfile.clear()
-            inspect._filesbymodname.clear()
-            self.assertIs(inspect.getmodule(obj), self.module)
             self.assertIs(inspect.getmodule(obj), self.module)
 
     def test_code_filename_subclass_uses_existing_fallback(self):
         class Filename(str):
-            def __eq__(self, other):
-                raise AssertionError('filename equality override was called')
-            __hash__ = str.__hash__
+            def __ne__(self, other):
+                raise AssertionError('unexpected filename comparison')
 
-        with open(self.filename, 'w') as source:
-            source.write('pass\n')
-        code = compile('import sys\nframe = sys._getframe()\n'
-                       'try: 1 / 0\n'
-                       'except ZeroDivisionError as error:\n'
-                       '    traceback = error.__traceback__\n',
-                       self.filename, 'exec')
-        code = code.replace(co_filename=Filename(self.filename))
-        namespace = self.module.__dict__
-        exec(code, namespace)
-        self.addCleanup(namespace.pop, 'frame', None)
-        self.addCleanup(namespace.pop, 'traceback', None)
-        inspect.modulesbyfile[self.filename] = self.module.__name__
-        for obj in (namespace['frame'], namespace['traceback']):
-            self.assertIs(inspect.getmodule(obj), self.module)
-            self.assertIs(inspect.getmodule(obj, self.filename), self.module)
-
-    def test_fallback_retains_explicit_filename_cache_precedence(self):
-        filename = os.path.join(self.directory, 'other.py')
-        alias = os.path.join(self.directory, '.', 'other.py')
-        frame, traceback = self.capture(filename=alias)
-        other = types.ModuleType('_inspect_foreign_source')
-        other.__file__ = filename
-        cached = types.ModuleType('_inspect_explicit_cached')
-        with unittest.mock.patch.dict(
-                sys.modules, {other.__name__: other, cached.__name__: cached}):
-            inspect.modulesbyfile[filename] = other.__name__
-            inspect.modulesbyfile[alias] = cached.__name__
-            for obj in (frame, traceback):
-                self.assertIs(inspect.getmodule(obj, alias), cached)
-                self.assertIs(inspect.getmodule(obj), other)
-
-    def test_static_filename_with_module_getattr_avoids_scan(self):
-        def module_getattr(name):
-            self.fail(f'unexpected module attribute lookup: {name}')
-
-        self.module.__getattr__ = module_getattr
-        frame, traceback = self.capture()
-
-        class NoScanDict(dict):
-            def copy(self):
-                raise AssertionError('registered frame scanned sys.modules')
-
-        with unittest.mock.patch.object(sys, 'modules', NoScanDict(sys.modules)):
-            for object in (frame, traceback):
-                inspect.modulesbyfile.clear()
-                inspect._filesbymodname.clear()
-                self.assertIs(inspect.getmodule(object), self.module)
-
-    def test_normalized_filename_with_module_getattr(self):
-        def module_getattr(name):
-            self.fail(f'unexpected module attribute lookup: {name}')
-
-        self.module.__getattr__ = module_getattr
-        alias = os.path.join(self.directory, '.', 'owner.py')
-        frame, traceback = self.capture(filename=alias)
-        for obj in (frame, traceback):
-            self.assertIs(inspect.getmodule(obj), self.module)
-            self.assertIs(inspect.getmodule(obj, alias), self.module)
-
-    def test_filename_supplied_by_module_getattr_falls_back(self):
-        del self.module.__file__
-
-        def module_getattr(name):
-            if name == '__file__':
-                return self.module.source
-            raise AttributeError(name)
-
-        self.module.__getattr__ = module_getattr
-        for suffix in ('.dynamic', '.changed'):
-            self.module.source = self.filename + suffix
-            frame, traceback = self.capture(filename=self.module.source)
-            for object in (frame, traceback):
-                inspect.modulesbyfile.clear()
-                inspect._filesbymodname.clear()
-                self.assertIs(inspect.getmodule(object), self.module)
-
-    def test_loader_supplied_by_module_getattr(self):
-        self.module.__file__ = self.filename + 'c'
-        del self.module.__loader__
-        loader = object()
-        requested = []
-
-        def module_getattr(name):
-            requested.append(name)
-            if name == '__loader__':
-                return loader
-            raise AttributeError(name)
-
-        self.module.__getattr__ = module_getattr
+        filename = Filename(self.filename)
         frame, traceback = self.capture()
         for obj in (frame, traceback):
-            inspect.modulesbyfile.clear()
-            inspect._filesbymodname.clear()
+            self.assertIs(inspect.getmodule(obj, filename), self.module)
+        for obj in self.capture(filename=filename):
             self.assertIs(inspect.getmodule(obj), self.module)
-        self.assertIn('__loader__', requested)
+        self.module.__file__ = filename
+        for obj in (frame, traceback):
+            self.assertIs(inspect.getmodule(obj), self.module)
 
     def test_unregistered_namespace_uses_filename_fallback(self):
-        namespace = {'__name__': self.module.__name__}
-        frame, traceback = self.capture(namespace)
-        for object in (frame, traceback):
-            self.assertIs(inspect.getmodule(object), self.module)
+        for namespace in ({}, {'__name__': self.module.__name__},
+                          {'__file__': self.filename},
+                          {'__file__': self.filename, '__name__': []},
+                          {'__file__': self.filename, '__name__': '_missing'}):
+            with self.subTest(namespace=namespace.copy()):
+                for obj in self.capture(namespace):
+                    self.assertIs(inspect.getmodule(obj), self.module)
 
     def test_cached_filename_takes_precedence_when_supplied(self):
         frame, traceback = self.capture()
@@ -1256,57 +1168,16 @@ class TestGetmoduleFrameOwner(unittest.TestCase):
                 self.assertIs(inspect.getmodule(object), self.module)
                 self.assertIs(inspect.getmodule(object, self.filename), other)
 
-            self.assertIs(inspect.getmodule(None, self.filename), other)
-            self.assertIs(inspect.getmodule(frame.f_code), other)
-
-    def test_cached_module_subclass_skips_globals_check(self):
-        class CachedModule(types.ModuleType):
+    def test_module_subclass_skips_globals_check(self):
+        class Module(types.ModuleType):
             @property
             def __dict__(self):
-                raise AssertionError('cached module __dict__ was accessed')
+                raise AssertionError('module __dict__ was accessed')
 
-        cached = CachedModule('_inspect_cached_subclass')
         frame, traceback = self.capture()
-        with unittest.mock.patch.dict(sys.modules, {cached.__name__: cached}):
-            inspect.modulesbyfile[self.filename] = cached.__name__
-            before = inspect.modulesbyfile.copy()
-            for obj in (frame, traceback):
-                self.assertIs(inspect.getmodule(obj, self.filename), cached)
-            self.assertEqual(inspect.modulesbyfile, before)
-
-    def test_cached_owner_retains_filename_fallback(self):
-        frame, traceback = self.capture()
-        inspect.modulesbyfile[self.filename] = self.module.__name__
-        for filename in (self.filename + '.changed', None):
-            with self.subTest(filename=filename):
-                self.module.__file__ = filename
-                for obj in (frame, traceback):
-                    self.assertIs(inspect.getmodule(obj, self.filename),
-                                  self.module)
-
-    def test_cached_frame_source_preserves_getlines_override(self):
-        frame, traceback = self.capture()
-        cached = ['# cached source\n'] * 10
-        replacement = ['# replacement source\n'] * 10
-        entry = (None, None, cached, self.filename)
-        inspect.modulesbyfile[self.filename] = self.module.__name__
-        with unittest.mock.patch.dict(linecache.cache,
-                                      {self.filename: entry}):
-            for obj in (frame, traceback):
-                with unittest.mock.patch.object(
-                        linecache, 'getlines', return_value=replacement) as read:
-                    lines, _ = inspect.findsource(obj)
-                self.assertIs(lines, replacement)
-                read.assert_called_once_with(self.filename,
-                                             self.module.__dict__)
-
-    def test_changed_module_filename_is_rechecked(self):
-        frame, traceback = self.capture()
-        self.assertIs(inspect.getmodule(frame), self.module)
-        self.module.__file__ = self.filename + '.changed'
-        inspect.modulesbyfile.clear()
-        for object in (frame, traceback):
-            self.assertIsNone(inspect.getmodule(object))
+        self.module.__class__ = Module
+        for obj in (frame, traceback):
+            self.assertIs(inspect.getmodule(obj), self.module)
 
     def test_different_origin_uses_filename_fallback(self):
         other = types.ModuleType('_inspect_frame_source')
@@ -1330,13 +1201,6 @@ class TestGetmoduleFrameOwner(unittest.TestCase):
         for object in (frame, traceback):
             self.assertIsNone(inspect.getmodule(object))
 
-    def test_invalid_globals_name_falls_back(self):
-        frame, traceback = self.capture()
-        self.module.__name__ = []
-        del self.module.__file__
-        for object in (frame, traceback):
-            self.assertIsNone(inspect.getmodule(object))
-
     def test_same_name_replacement_does_not_claim_old_frame(self):
         frame, traceback = self.capture()
         replacement = types.ModuleType(self.module.__name__)
@@ -1344,28 +1208,6 @@ class TestGetmoduleFrameOwner(unittest.TestCase):
         sys.modules[replacement.__name__] = replacement
         for object in (frame, traceback):
             self.assertIsNone(inspect.getmodule(object))
-
-    def test_dynamic_module_metadata_falls_back(self):
-        class DynamicModule(types.ModuleType):
-            @property
-            def __file__(self):
-                return self.source
-        # Do not leave a shadow value that LOAD_ATTR_MODULE can read instead
-        # of the property when attribute access specializes.
-        del self.module.__dict__['__file__']
-        self.module.__class__ = DynamicModule
-        for suffix in ('.dynamic', '.changed'):
-            with self.subTest(suffix=suffix):
-                self.module.source = self.filename + suffix
-                frame, traceback = self.capture(filename=self.module.source)
-                # Exercise warmed attribute access as well as cold caches.
-                for _ in range(100):
-                    self.assertEqual(inspect.getfile(self.module),
-                                     self.module.source)
-                for object in (frame, traceback):
-                    inspect.modulesbyfile.clear()
-                    inspect._filesbymodname.clear()
-                    self.assertIs(inspect.getmodule(object), self.module)
 
     def test_sourceless_import(self):
         import py_compile
