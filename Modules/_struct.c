@@ -8,6 +8,7 @@
 #endif
 
 #include "Python.h"
+#include "pycore_abstract.h"      // _PyNumber_Index()
 #include "pycore_bytesobject.h"   // _PyBytesWriter
 #include "pycore_lock.h"          // _PyOnceFlag_CallOnce()
 #include "pycore_long.h"          // _PyLong_AsByteArray()
@@ -482,9 +483,9 @@ nu_halffloat(_structmodulestate *state, const char *p, const formatdef *f)
 static PyObject *
 nu_float(_structmodulestate *state, const char *p, const formatdef *f)
 {
-    float x;
-    memcpy(&x, p, sizeof x);
-    return PyFloat_FromDouble((double)x);
+    double x = PyFloat_Unpack4(p, PY_LITTLE_ENDIAN);
+
+    return PyFloat_FromDouble(x);
 }
 
 static PyObject *
@@ -498,9 +499,10 @@ nu_double(_structmodulestate *state, const char *p, const formatdef *f)
 static PyObject *
 nu_float_complex(_structmodulestate *state, const char *p, const formatdef *f)
 {
-    float x[2];
+    double x[2];
 
-    memcpy(&x, p, sizeof(x));
+    x[0] = PyFloat_Unpack4(p, PY_LITTLE_ENDIAN);
+    x[1] = PyFloat_Unpack4(p + 4, PY_LITTLE_ENDIAN);
     return PyComplex_FromDoubles(x[0], x[1]);
 }
 
@@ -790,14 +792,19 @@ np_float_complex(_structmodulestate *state, char *p, PyObject *v,
                  const formatdef *f)
 {
     Py_complex c = PyComplex_AsCComplex(v);
-    float x[2] = {(float)c.real, (float)c.imag};
+    char tmp[8];
 
     if (c.real == -1 && PyErr_Occurred()) {
         PyErr_SetString(state->StructError,
                         "required argument is not a complex");
         return -1;
     }
-    memcpy(p, &x, sizeof(x));
+    if (PyFloat_Pack4(c.real, tmp, PY_LITTLE_ENDIAN)
+        || PyFloat_Pack4(c.imag, tmp + 4, PY_LITTLE_ENDIAN))
+    {
+        return -1;
+    }
+    memcpy(p, tmp, 8);
     return 0;
 }
 
@@ -1132,15 +1139,20 @@ static int
 bp_float_complex(_structmodulestate *state, char *p, PyObject *v, const formatdef *f)
 {
     Py_complex x = PyComplex_AsCComplex(v);
+    char tmp[8];
+
     if (x.real == -1 && PyErr_Occurred()) {
         PyErr_SetString(state->StructError,
                         "required argument is not a complex");
         return -1;
     }
-    if (PyFloat_Pack4(x.real, p, 0)) {
+    if (PyFloat_Pack4(x.real, tmp, 0)
+        || PyFloat_Pack4(x.imag, tmp + 4, 0))
+    {
         return -1;
     }
-    return PyFloat_Pack4(x.imag, p + 4, 0);
+    memcpy(p, tmp, 8);
+    return 0;
 }
 
 static int
@@ -1458,16 +1470,20 @@ static int
 lp_float_complex(_structmodulestate *state, char *p, PyObject *v, const formatdef *f)
 {
     Py_complex x = PyComplex_AsCComplex(v);
+    char tmp[8];
+
     if (x.real == -1 && PyErr_Occurred()) {
         PyErr_SetString(state->StructError,
                         "required argument is not a complex");
         return -1;
     }
-    if (PyFloat_Pack4(x.real, p, 1)) {
+    if (PyFloat_Pack4(x.real, tmp, 1)
+        || PyFloat_Pack4(x.imag, tmp + 4, 1))
+    {
         return -1;
     }
-    return PyFloat_Pack4(x.imag, p + 4, 1);
-
+    memcpy(p, tmp, 8);
+    return 0;
 }
 
 static int
@@ -2395,7 +2411,7 @@ s_pack_internal(PyStructObject *soself, PyObject *const *args,
                 if (n > code->size)
                     n = code->size;
                 if (n > 0)
-                    memcpy(res, p, n);
+                    memmove(res, p, n);
             } else if (strcmp(e->format, "p") == 0) {
                 Py_ssize_t n;
                 int isstring;
@@ -2421,10 +2437,12 @@ s_pack_internal(PyStructObject *soself, PyObject *const *args,
                     n = code->size - 1;
                 }
                 if (n > 0)
-                    memcpy(res + 1, p, n);
+                    memmove(res + 1, p, n);
                 if (n > 255)
                     n = 255;
-                *res = Py_SAFE_DOWNCAST(n, Py_ssize_t, unsigned char);
+                if (n > 0) {
+                    *res = Py_SAFE_DOWNCAST(n, Py_ssize_t, unsigned char);
+                }
             } else {
                 if (e->pack(state, res, v, e) < 0) {
                     if (PyLong_Check(v) && PyErr_ExceptionMatches(PyExc_OverflowError))
@@ -2482,7 +2500,8 @@ Struct_pack_impl(PyStructObject *self, PyObject * const *values,
         return NULL;
     }
 
-    return PyBytesWriter_FinishWithSize(writer, self->s_size);
+    assert(PyBytesWriter_GetSize(writer) == self->s_size);
+    return PyBytesWriter_Finish(writer);
 }
 
 /*[clinic input]

@@ -6,6 +6,7 @@ import pickle
 import sys
 import threading
 import time
+import tracemalloc
 import unittest
 import warnings
 import weakref
@@ -13,10 +14,9 @@ from collections import UserList
 from test import support
 from test.support import os_helper, threading_helper
 from test.support.script_helper import assert_python_ok
-from .utils import CTestCase, PyTestCase
+from .utils import CTestCase
 
 import io  # C implementation of io
-import _pyio as pyio # Python implementation of io
 
 
 def _default_chunk_size():
@@ -195,21 +195,18 @@ class TextIOWrapperTest:
         self.assertEqual(t.encoding, "utf-8")
         self.assertEqual(t.line_buffering, True)
         self.assertEqual("\xe9\n", t.readline())
-        invalid_type = TypeError if self.is_C else ValueError
-        with self.assertRaises(invalid_type):
+        with self.assertRaises(TypeError):
             t.__init__(b, encoding=42)
         with self.assertRaises(UnicodeEncodeError):
             t.__init__(b, encoding='\udcfe')
         with self.assertRaises(ValueError):
             t.__init__(b, encoding='utf-8\0')
-        with self.assertRaises(invalid_type):
+        with self.assertRaises(TypeError):
             t.__init__(b, encoding="utf-8", errors=42)
-        if support.Py_DEBUG or sys.flags.dev_mode or self.is_C:
-            with self.assertRaises(UnicodeEncodeError):
-                t.__init__(b, encoding="utf-8", errors='\udcfe')
-        if support.Py_DEBUG or sys.flags.dev_mode or self.is_C:
-            with self.assertRaises(ValueError):
-                t.__init__(b, encoding="utf-8", errors='replace\0')
+        with self.assertRaises(UnicodeEncodeError):
+            t.__init__(b, encoding="utf-8", errors='\udcfe')
+        with self.assertRaises(ValueError):
+            t.__init__(b, encoding="utf-8", errors='replace\0')
         with self.assertRaises(TypeError):
             t.__init__(b, encoding="utf-8", newline=42)
         with self.assertRaises(ValueError):
@@ -243,6 +240,7 @@ class TextIOWrapperTest:
         r = self.BytesIO()
         b = self.BufferedWriter(r)
         t = self.TextIOWrapper(b, encoding="ascii")
+        self.assertIs(t.buffer, b)
         self.assertIs(t.detach(), b)
 
         t = self.TextIOWrapper(b, encoding="ascii")
@@ -258,6 +256,7 @@ class TextIOWrapperTest:
         self.assertEqual(t.errors, "strict")
         self.assertFalse(t.line_buffering)
         self.assertFalse(t.write_through)
+        self.assertIsNone(t.buffer)
 
     def test_repr(self):
         raw = self.BytesIO("hello".encode("utf-8"))
@@ -704,6 +703,22 @@ class TextIOWrapperTest:
             remaining = f.read()
             self.assertEqual(remaining, "")
 
+    def test_tell_after_seek_past_cr(self):
+        # tell() must tolerate a stale bytes-per-char ratio after seek().
+        for data in (b'one\rtwo\rthree\r',
+                     ('ab\r' + '\u20ac' * 15).encode()):
+            expected = data.decode().replace('\r', '\n')
+            for i in range(len(expected)):
+                with self.subTest(data=data, i=i):
+                    f = self.TextIOWrapper(self.BytesIO(data),
+                                           encoding='utf-8')
+                    f.read(i)
+                    pos = f.tell()
+                    f.read(1)
+                    f.seek(pos)
+                    self.assertEqual(f.read(1), expected[i])
+                    f.seek(f.tell())
+                    self.assertEqual(f.read(), expected[i + 1:])
 
     def test_seek_with_encoder_state(self):
         f = self.open(os_helper.TESTFN, "w", encoding="euc_jis_2004")
@@ -1283,18 +1298,16 @@ class TextIOWrapperTest:
         txt = self.TextIOWrapper(self.BytesIO(), 'ascii', 'replace', '\r')
         with self.assertRaises(TypeError):  # there was a crash
             txt.reconfigure(encoding=42)
-        if self.is_C:
-            with self.assertRaises(UnicodeEncodeError):
-                txt.reconfigure(encoding='\udcfe')
-            with self.assertRaises(LookupError):
-                txt.reconfigure(encoding='locale\0')
+        with self.assertRaises(UnicodeEncodeError):
+            txt.reconfigure(encoding='\udcfe')
+        with self.assertRaises(LookupError):
+            txt.reconfigure(encoding='locale\0')
         # TODO: txt.reconfigure(encoding='utf-8\0')
         # TODO: txt.reconfigure(encoding='nonexisting')
         with self.assertRaises(TypeError):
             txt.reconfigure(errors=42)
-        if self.is_C:
-            with self.assertRaises(UnicodeEncodeError):
-                txt.reconfigure(errors='\udcfe')
+        with self.assertRaises(UnicodeEncodeError):
+            txt.reconfigure(errors='\udcfe')
         # TODO: txt.reconfigure(errors='ignore\0')
         # TODO: txt.reconfigure(errors='nonexisting')
         with self.assertRaises(TypeError):
@@ -1303,23 +1316,19 @@ class TextIOWrapperTest:
             txt.reconfigure(newline='\udcfe')
         with self.assertRaises(ValueError):
             txt.reconfigure(newline='xyz')
-        if not self.is_C:
-            # TODO: Should fail in C too.
-            with self.assertRaises(ValueError):
-                txt.reconfigure(newline='\n\0')
-        if self.is_C:
-            # TODO: Use __bool__(), not __index__().
-            with self.assertRaises(ZeroDivisionError):
-                txt.reconfigure(line_buffering=BadIndex())
-            with self.assertRaises(OverflowError):
-                txt.reconfigure(line_buffering=2**1000)
-            with self.assertRaises(ZeroDivisionError):
-                txt.reconfigure(write_through=BadIndex())
-            with self.assertRaises(OverflowError):
-                txt.reconfigure(write_through=2**1000)
-            with self.assertRaises(ZeroDivisionError):  # there was a crash
-                txt.reconfigure(line_buffering=BadIndex(),
-                                write_through=BadIndex())
+        # TODO: txt.reconfigure(newline='\n\0')
+        # TODO: Use __bool__(), not __index__().
+        with self.assertRaises(ZeroDivisionError):
+            txt.reconfigure(line_buffering=BadIndex())
+        with self.assertRaises(OverflowError):
+            txt.reconfigure(line_buffering=2**1000)
+        with self.assertRaises(ZeroDivisionError):
+            txt.reconfigure(write_through=BadIndex())
+        with self.assertRaises(OverflowError):
+            txt.reconfigure(write_through=2**1000)
+        with self.assertRaises(ZeroDivisionError):  # there was a crash
+            txt.reconfigure(line_buffering=BadIndex(),
+                            write_through=BadIndex())
         self.assertEqual(txt.encoding, 'ascii')
         self.assertEqual(txt.errors, 'replace')
         self.assertIs(txt.line_buffering, False)
@@ -1448,6 +1457,41 @@ def _to_memoryview(buf):
 class CTextIOWrapperTest(TextIOWrapperTest, CTestCase):
     shutdown_error = "LookupError: unknown encoding: ascii"
 
+    def test_write_newline_replace_returns_non_string(self):
+        class Text(str):
+            def replace(self, *args):
+                return None
+
+        with self.TextIOWrapper(self.BytesIO(), newline='\r\n') as stream:
+            with self.assertRaisesRegex(TypeError, 'replace.*str'):
+                stream.write(Text('a\n'))
+
+    def test_write_newline_replace_changes_stream(self):
+        def fail_init(stream, buffer):
+            with self.assertRaises(LookupError):
+                stream.__init__(buffer, encoding='nonexistent-encoding')
+
+        actions = (
+            (lambda stream, buffer: stream.close(), ValueError, 'closed'),
+            (lambda stream, buffer: stream.detach(), ValueError, 'detached'),
+            (lambda stream, buffer: stream.__init__(buffer),
+             self.UnsupportedOperation, 'not writable'),
+            (fail_init, ValueError, 'uninitialized'),
+        )
+        for action, error, message in actions:
+            with self.subTest(message=message):
+                with (self.BytesIO() as raw,
+                      self.BufferedReader(self.BytesIO()) as readonly):
+                    stream = self.TextIOWrapper(raw, newline='\r\n')
+
+                    class Text(str):
+                        def replace(self, *args):
+                            action(stream, readonly)
+                            return 'a\r\n'
+
+                    with self.assertRaisesRegex(error, message):
+                        stream.write(Text('a\n'))
+
     def test_chunk_size(self):
         t = self.TextIOWrapper(self.BytesIO(), encoding="utf-8")
         self.assertGreater(t._CHUNK_SIZE, 0)
@@ -1458,13 +1502,13 @@ class CTextIOWrapperTest(TextIOWrapperTest, CTestCase):
             t._CHUNK_SIZE = 0
         with self.assertRaises(TypeError):
             t._CHUNK_SIZE = 'x'
-        with self.assertRaises(ValueError):
+        with self.assertRaises(OverflowError):
             t._CHUNK_SIZE = sys.maxsize + 1
-        with self.assertRaises(ValueError):
+        with self.assertRaises(OverflowError):
             t._CHUNK_SIZE = -sys.maxsize - 2
-        with self.assertRaises(ValueError):
+        with self.assertRaises(OverflowError):
             t._CHUNK_SIZE = 2**1000
-        with self.assertRaises(ValueError):
+        with self.assertRaises(OverflowError):
             t._CHUNK_SIZE = -2**1000
         with self.assertRaisesRegex(AttributeError, 'cannot be deleted'):
             del t._CHUNK_SIZE
@@ -1484,7 +1528,6 @@ class CTextIOWrapperTest(TextIOWrapperTest, CTestCase):
     def test_garbage_collection(self):
         # C TextIOWrapper objects are collected, and collecting them flushes
         # all data to disk.
-        # The Python version has __del__, so it ends in gc.garbage instead.
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", ResourceWarning)
             rawio = self.FileIO(os_helper.TESTFN, "wb")
@@ -1544,6 +1587,21 @@ class CTextIOWrapperTest(TextIOWrapperTest, CTestCase):
         t.write("ghi")
         t.write("x"*chunk_size)
         self.assertEqual([b"abcdef", b"ghi", b"x"*chunk_size], buf._write_stack)
+
+    def test_write_empty_no_memory_growth(self):
+        # gh-151814: Writing empty string should have stable memory usage.
+        t = self.TextIOWrapper(self.BytesIO())
+        nwrites = 200_000
+        tracemalloc.start()
+        try:
+            for _ in range(nwrites):
+                t.write("")
+            _, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+
+        # No longer leaks several bytes per write.
+        self.assertLess(peak, nwrites)
 
     def test_issue119506(self):
         chunk_size = 8192
@@ -1633,11 +1691,49 @@ class CTextIOWrapperTest(TextIOWrapperTest, CTestCase):
             wrapper.write('x')
             self.assertRaisesRegex(ValueError, "detached", wrapper.read)
 
+    def test_read_reinitialized_as_write_only(self):
+        class Buffer(self.BytesIO):
+            def read(self, size=-1):
+                stream.__init__(writer, encoding="ascii")
+                return b"a"
+
+        with (self.BufferedWriter(self.BytesIO()) as writer,
+              self.TextIOWrapper(Buffer(), encoding="ascii") as stream):
+            with self.assertRaises(self.UnsupportedOperation):
+                stream.read()
+
+    def test_reentrant_detach_during_read(self):
+        # gh-157363, gh-157364: The buffer must stay alive until its active
+        # read operation returns.
+        wrapper = None
+
+        class DetachOnRead(self.RawIOBase):
+            detached = False
+
+            def readable(self):
+                return True
+
+            def readinto(self, b):
+                if self.detached:
+                    return 0
+                self.detached = True
+                wrapper.detach()
+                b[:3] = b"ab\n"
+                return 3
+
+        for method_name in ("read", "readline"):
+            with self.subTest(method_name):
+                raw = DetachOnRead()
+                wrapper = self.TextIOWrapper(
+                    self.BufferedReader(raw), encoding="utf-8")
+                method = getattr(wrapper, method_name)
+                self.assertEqual(method(), "ab\n")
+                self.assertIsNone(wrapper.buffer)
+
     def test_reentrant_seek_during_tell(self):
         # gh-153539: reading short of _CHUNK_SIZE leaves residual bytes in the
         # snapshot, so tell() re-decodes and calls the decoder's getstate(); a
         # reentrant seek() there must not free the snapshot tell() still uses.
-        # C-only: _pyio binds next_input as a strong local and cannot crash.
         wrapper = None
         armed = False
 
@@ -1675,10 +1771,6 @@ class CTextIOWrapperTest(TextIOWrapperTest, CTestCase):
         # must release next_input; exercise it too (leak-checked under -R).
         wrapper.seek(0)
         self.assertIsInstance(wrapper.tell(), int)
-
-
-class PyTextIOWrapperTest(TextIOWrapperTest, PyTestCase):
-    shutdown_error = "LookupError: unknown encoding: ascii"
 
 
 class IncrementalNewlineDecoderTest:
@@ -1809,7 +1901,3 @@ class CIncrementalNewlineDecoderTest(IncrementalNewlineDecoderTest, unittest.Tes
         self.assertRaises(ValueError, uninitialized.getstate)
         self.assertRaises(ValueError, uninitialized.setstate, (b'foo', 0))
         self.assertRaises(ValueError, uninitialized.reset)
-
-
-class PyIncrementalNewlineDecoderTest(IncrementalNewlineDecoderTest, unittest.TestCase):
-    IncrementalNewlineDecoder = pyio.IncrementalNewlineDecoder

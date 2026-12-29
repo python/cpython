@@ -1,0 +1,3 @@
+Preserve the :const:`~inspect.CO_METHOD` code flag on generic synchronous and
+asynchronous methods (defined with :pep:`695` type parameters), ensuring they
+receive deferred reference counting and free-threaded bytecode specialization.

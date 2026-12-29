@@ -1,7 +1,10 @@
 import inspect
+import sys
+import traceback
 import types
 import unittest
 import contextlib
+import warnings
 
 from test.support.import_helper import import_module
 from test.support import gc_collect, requires_working_socket
@@ -397,6 +400,55 @@ class AsyncGenTest(unittest.TestCase):
                 r"cannot reuse already awaited __anext__\(\)/asend\(\)"):
             an.send(None)
 
+    def test_async_gen_asend_athrow_aga_gen(self):
+        # gh-160837: asend()/athrow() awaitables expose the generator they drive
+        async def gen():
+            yield 1
+
+        g = gen()
+        asend = g.asend(None)
+        athrow = g.athrow(ValueError)
+        try:
+            self.assertIs(asend.aga_gen, g)
+            self.assertIs(athrow.aga_gen, g)
+            with self.assertRaises(AttributeError):
+                asend.aga_gen = None
+        finally:
+            asend.close()
+            athrow.close()
+
+    def test_async_gen_awaitable_state(self):
+        async def gen():
+            try:
+                for _ in range(2):
+                    await awaitable()
+                    yield
+            except ValueError:
+                await awaitable()
+                yield
+            finally:
+                await awaitable()
+
+        g = gen()
+        for aw in (anext(g), g.asend(None), g.athrow(ValueError()), g.aclose()):
+            self.assertEqual(aw.aga_state, inspect.AGA_CREATED)
+            with self.assertRaises(AttributeError):
+                aw.aga_state = inspect.AGA_RUNNING
+            aw.send(None)
+            self.assertEqual(aw.aga_state, inspect.AGA_RUNNING)
+            with self.assertRaises(StopIteration):
+                aw.send(None)
+            self.assertEqual(aw.aga_state, inspect.AGA_CLOSED)
+
+    def test_async_gen_awaitable_close_before_start(self):
+        async def gen():
+            yield
+
+        for aw in (anext(gen()), gen().asend(None),
+                   gen().athrow(ValueError()), gen().aclose()):
+            aw.close()
+            self.assertEqual(aw.aga_state, inspect.AGA_CLOSED)
+
     def test_async_gen_asend_throw_concurrent_with_send(self):
         import types
 
@@ -646,6 +698,39 @@ class AsyncGenTest(unittest.TestCase):
             gen.send(None)
         self.assertEqual(cm.exception.value, 2)
 
+    def test_async_gen_dealloc_calls_finalizer_hook(self):
+        # The finalizer hook runs when a suspended async generator is
+        # deallocated, but not when an exhausted one is.
+        async def agenfn():
+            yield 1
+
+        finalized = []
+        old_hooks = sys.get_asyncgen_hooks()
+        sys.set_asyncgen_hooks(firstiter=None, finalizer=finalized.append)
+        try:
+            agen = agenfn()
+            with self.assertRaises(StopIteration):
+                agen.asend(None).send(None)
+            agen_id = id(agen)
+            del agen
+            gc_collect()
+            self.assertEqual([id(g) for g in finalized], [agen_id])
+            # The hook keeps the generator alive; let it be freed.
+            with self.assertRaises(StopIteration):
+                finalized[0].aclose().send(None)
+            finalized.clear()
+
+            agen = agenfn()
+            with self.assertRaises(StopIteration):
+                agen.asend(None).send(None)
+            with self.assertRaises(StopAsyncIteration):
+                agen.asend(None).send(None)
+            del agen
+            gc_collect()
+            self.assertEqual(finalized, [])
+        finally:
+            sys.set_asyncgen_hooks(*old_hooks)
+
 
 class AsyncGenAsyncioTest(unittest.TestCase):
 
@@ -657,6 +742,31 @@ class AsyncGenAsyncioTest(unittest.TestCase):
         self.loop.close()
         self.loop = None
         asyncio.set_event_loop(None)
+
+    def test_async_gen_awaitable_state_during_cancel(self):
+        cleaning_up = asyncio.Event()
+        release = asyncio.Event()
+
+        async def gen():
+            try:
+                yield await asyncio.Future()
+            finally:
+                cleaning_up.set()
+                await release.wait()
+
+        async def run():
+            aw = anext(gen())
+            task = asyncio.create_task(aw, eager_start=True)
+            task.cancel()
+            await cleaning_up.wait()
+            state = aw.aga_state
+            release.set()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+            self.assertEqual(state, inspect.AGA_RUNNING)
+            self.assertEqual(aw.aga_state, inspect.AGA_CLOSED)
+
+        self.loop.run_until_complete(run())
 
     def check_async_iterator_anext(self, ait_class):
         with self.subTest(anext="pure-Python"):
@@ -709,7 +819,16 @@ class AsyncGenAsyncioTest(unittest.TestCase):
         async def test_throw():
             p = ait_class()
             obj = anext(p, "completed")
-            self.assertRaises(SyntaxError, obj.throw, SyntaxError)
+            with warnings.catch_warnings():
+                # Throwing into the unstarted anext() coroutine leaves the
+                # inner __anext__() awaitable never awaited.
+                warnings.simplefilter("ignore", RuntimeWarning)
+                self.assertRaises(SyntaxError, obj.throw, SyntaxError)
+            if isinstance(p, types.AsyncGeneratorType):
+                # The never-run asend() already registered the async
+                # generator with the loop's finalizer; close it explicitly
+                # so no aclose() task is left pending at loop close.
+                await p.aclose()
             return "completed"
 
         result = self.loop.run_until_complete(test_throw())
@@ -1036,6 +1155,40 @@ class AsyncGenAsyncioTest(unittest.TestCase):
         result = self.loop.run_until_complete(do_test())
         self.assertEqual(result, "completed")
 
+    def test_anext_traceback_filename(self):
+        # anext() is implemented in Python in Lib/_pybuiltins.py, which is
+        # frozen under the builtins ID, so its frames name builtins rather
+        # than the module they are frozen from.
+        def filenames(exc):
+            return [frame.filename
+                    for frame in traceback.extract_tb(exc.__traceback__)]
+
+        class AIter:
+            def __aiter__(self):
+                return self
+            async def __anext__(self):
+                raise ZeroDivisionError
+
+        # assertRaises() drops the traceback, so catch the exceptions here.
+        async def do_test():
+            try:
+                anext(42, "default")
+            except TypeError as exc:
+                self.assertIn("<frozen builtins>", filenames(exc))
+            else:
+                self.fail("TypeError was not raised")
+
+            try:
+                await anext(AIter(), "default")
+            except ZeroDivisionError as exc:
+                self.assertIn("<frozen builtins>", filenames(exc))
+            else:
+                self.fail("ZeroDivisionError was not raised")
+            return "completed"
+
+        result = self.loop.run_until_complete(do_test())
+        self.assertEqual(result, "completed")
+
     def test_anext_iter(self):
         @types.coroutine
         def _async_yield(v):
@@ -1132,9 +1285,13 @@ class AsyncGenAsyncioTest(unittest.TestCase):
                 yield 'aaa'
 
             agen = agenfn()
-            with contextlib.closing(anext(agen, "default").__await__()) as g:
-                with self.assertRaises(MyError):
-                    g.throw(MyError())
+            with warnings.catch_warnings():
+                # Throwing into the unstarted anext() coroutine leaves the
+                # inner asend() awaitable never awaited.
+                warnings.simplefilter("ignore", RuntimeWarning)
+                with contextlib.closing(anext(agen, "default").__await__()) as g:
+                    with self.assertRaises(MyError):
+                        g.throw(MyError())
 
         def run_test(test):
             with self.subTest('pure-Python anext()'):
@@ -2295,6 +2452,9 @@ class TestUnawaitedWarnings(unittest.TestCase):
                 r'anext\(\): asynchronous generator is already running'):
             gen2.send(None)
 
+        self.assertEqual(gen.aga_state, inspect.AGA_RUNNING)
+        self.assertEqual(gen2.aga_state, inspect.AGA_CLOSED)
+
         del gen2
         gc_collect()  # does not warn unawaited
 
@@ -2318,6 +2478,9 @@ class TestUnawaitedWarnings(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError,
                 r'athrow\(\): asynchronous generator is already running'):
             gen2.send(None)
+
+        self.assertEqual(gen.aga_state, inspect.AGA_RUNNING)
+        self.assertEqual(gen2.aga_state, inspect.AGA_CLOSED)
 
         del gen2
         gc_collect()  # does not warn unawaited

@@ -1,0 +1,4 @@
+:class:`subprocess.Popen` with ``bufsize=0`` in text mode
+no longer reads ahead from the pipes of the standard output and error,
+so that :func:`select.select` and similar functions can be used
+to wait for more data after reading a line.

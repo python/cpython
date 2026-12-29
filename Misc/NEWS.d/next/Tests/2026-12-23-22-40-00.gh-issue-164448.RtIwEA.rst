@@ -1,0 +1,2 @@
+Worker processes of the test runner now create their working directory
+in the directory specified by the ``--tempdir`` option.

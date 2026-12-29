@@ -1,14 +1,17 @@
-import sys
+if __name__ == "__main__":
+    import pathlib
+    import runpy
+    import sys
 
-try:
-    import layout  # noqa: F401
-except ImportError:
-    # Failed to import our package, which likely means we were started directly
-    # Add the additional search path needed to locate our module.
-    from pathlib import Path
+    print(
+        "WARNING: This script is deprecated and slated for removal in Python 3.21; "
+        "execute the `Platforms/Windows/layout` directory instead "
+        "(i.e. `python Platforms/Windows/layout`)\n",
+        file=sys.stderr,
+    )
 
-    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    checkout = pathlib.Path(__file__).parent.parent.parent
 
-from layout.main import main
-
-sys.exit(int(main() or 0))
+    runpy.run_path(
+        checkout / "Platforms" / "Windows" / "layout", run_name="__main__"
+    )
