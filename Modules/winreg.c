@@ -545,7 +545,8 @@ countStrings(wchar_t *data, int len)
 /* Convert PyObject into Registry data.
    Allocates space as needed. */
 static BOOL
-Py2Reg(PyObject *value, DWORD typ, BYTE **retDataBuf, DWORD *retDataSize)
+Py2Reg_lock_held(PyObject *value, DWORD typ, BYTE **retDataBuf,
+                 DWORD *retDataSize)
 {
     Py_ssize_t i,j;
     switch (typ) {
@@ -710,6 +711,16 @@ Py2Reg(PyObject *value, DWORD typ, BYTE **retDataBuf, DWORD *retDataSize)
             break;
     }
     return TRUE;
+}
+
+static BOOL
+Py2Reg(PyObject *value, DWORD typ, BYTE **retDataBuf, DWORD *retDataSize)
+{
+    BOOL res;
+    Py_BEGIN_CRITICAL_SECTION(value);
+    res = Py2Reg_lock_held(value, typ, retDataBuf, retDataSize);
+    Py_END_CRITICAL_SECTION();
+    return res;
 }
 
 /* Convert Registry data into PyObject*/
