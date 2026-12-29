@@ -49,6 +49,82 @@ Traceback \(most recent call first\):
 
     @unittest.skipIf(python_is_optimized(),
                      "Python was compiled with optimizations")
+    def test_bt_generator(self):
+        'Verify that "py-bt" works with nested calls of the eval loop'
+        # The generator is run by a nested _PyEval_EvalFrameDefault() call,
+        # whereas inner() and outer() are run by the same call as the module
+        # code.
+        cmd = textwrap.dedent('''
+            def gen():
+                yield id(42)
+
+            def inner():
+                for _ in gen():
+                    pass
+
+            def outer():
+                inner()
+
+            outer()
+        ''')
+        bt = self.get_stack_trace(cmd, cmds_after_breakpoint=['py-bt'])
+        self.assertMultilineMatches(bt,
+                                    r'''^.*
+Traceback \(most recent call first\):
+  <built-in method id of module object .*>
+  File "<string>", line 3, in gen
+  File "<string>", line 6, in inner
+  File "<string>", line 10, in outer
+  File "<string>", line 12, in <module>
+''')
+
+    @unittest.skipIf(python_is_optimized(),
+                     "Python was compiled with optimizations")
+    def test_method_descriptor(self):
+        'Verify that "py-bt" shows calls of method descriptors'
+        cmd = 'int.bit_count(5)'
+        bt = self.get_stack_trace(cmd, breakpoint='int_bit_count',
+                                  cmds_after_breakpoint=['py-bt'])
+        self.assertMultilineMatches(bt,
+                                    r'''^.*
+Traceback \(most recent call first\):
+  <method 'bit_count' of 'int' objects>
+  File "<string>", line 1, in <module>
+''')
+
+    @unittest.skipIf(python_is_optimized(),
+                     "Python was compiled with optimizations")
+    def test_lock(self):
+        'Verify that "py-bt" indicates threads that are waiting for a lock'
+        cmd = textwrap.dedent('''
+            import threading
+            import time
+
+            lock = threading.Lock()
+            lock.acquire()
+            thread = threading.Thread(target=lock.acquire)
+            thread.start()
+            # Wait until the thread is blocked on the lock
+            time.sleep(0.5)
+
+            # Trigger a breakpoint on the main thread
+            id(42)
+
+            lock.release()
+            thread.join()
+        ''')
+        # Verify with "py-bt":
+        gdb_output = self.get_stack_trace(cmd,
+                                          cmds_after_breakpoint=['thread apply all py-bt'])
+        self.assertIn('Waiting for a lock', gdb_output)
+
+        # Verify with "py-bt-full":
+        gdb_output = self.get_stack_trace(cmd,
+                                          cmds_after_breakpoint=['thread apply all py-bt-full'])
+        self.assertIn('Waiting for a lock', gdb_output)
+
+    @unittest.skipIf(python_is_optimized(),
+                     "Python was compiled with optimizations")
     @support.requires_gil_enabled()
     @support.requires_resource('cpu')
     def test_threads(self):
