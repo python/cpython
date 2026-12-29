@@ -1336,6 +1336,9 @@ extern "C" {
 }
 
 #define _Py_str_identifiers_INIT { \
+    INIT_ID(AGA_CLOSED), \
+    INIT_ID(AGA_CREATED), \
+    INIT_ID(AGA_RUNNING), \
     INIT_ID(AGEN_CLOSED), \
     INIT_ID(AGEN_CREATED), \
     INIT_ID(AGEN_RUNNING), \

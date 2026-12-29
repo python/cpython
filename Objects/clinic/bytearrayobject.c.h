@@ -123,32 +123,31 @@ bytearray___init___helper(PyObject *self, PyObject *const *args,
     };
     #undef KWTUPLE
     PyObject *argsbuf[3];
-    PyObject * const *fastargs;
     Py_ssize_t noptargs = nargs + nkw - 0;
     PyObject *arg = NULL;
     const char *encoding = NULL;
     const char *errors = NULL;
 
-    fastargs = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
+    args = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
             /*minpos*/ 0, /*maxpos*/ 3, /*minkw*/ 0, /*varpos*/ 0, argsbuf);
-    if (!fastargs) {
+    if (!args) {
         goto exit;
     }
     if (!noptargs) {
         goto skip_optional_pos;
     }
-    if (fastargs[0]) {
-        arg = fastargs[0];
+    if (args[0]) {
+        arg = args[0];
         if (!--noptargs) {
             goto skip_optional_pos;
         }
     }
-    if (fastargs[1]) {
-        if (!PyUnicode_Check(fastargs[1])) {
-            _PyArg_BadArgument("bytearray", "argument 'encoding'", "str", fastargs[1]);
+    if (args[1]) {
+        if (!PyUnicode_Check(args[1])) {
+            _PyArg_BadArgument("bytearray", "argument 'encoding'", "str", args[1]);
             goto exit;
         }
-        encoding = _PyUnicode_AsUTF8NoNUL(fastargs[1]);
+        encoding = _PyUnicode_AsUTF8NoNUL(args[1]);
         if (encoding == NULL) {
             goto exit;
         }
@@ -156,11 +155,11 @@ bytearray___init___helper(PyObject *self, PyObject *const *args,
             goto skip_optional_pos;
         }
     }
-    if (!PyUnicode_Check(fastargs[2])) {
-        _PyArg_BadArgument("bytearray", "argument 'errors'", "str", fastargs[2]);
+    if (!PyUnicode_Check(args[2])) {
+        _PyArg_BadArgument("bytearray", "argument 'errors'", "str", args[2]);
         goto exit;
     }
-    errors = _PyUnicode_AsUTF8NoNUL(fastargs[2]);
+    errors = _PyUnicode_AsUTF8NoNUL(args[2]);
     if (errors == NULL) {
         goto exit;
     }
@@ -1995,4 +1994,4 @@ bytearray_sizeof(PyObject *self, PyObject *Py_UNUSED(ignored))
 {
     return bytearray_sizeof_impl((PyByteArrayObject *)self);
 }
-/*[clinic end generated code: output=929000ece26fc1d3 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=d423603b29e52015 input=a9049054013a1b77]*/

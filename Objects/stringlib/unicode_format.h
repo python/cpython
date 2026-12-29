@@ -578,6 +578,11 @@ parse_field(SubString *str, SubString *field_name, SubString *format_spec,
             for (; str->start < str->end; str->start++)
                 if (PyUnicode_READ_CHAR(str->str, str->start) == ']')
                     break;
+            if (str->start >= str->end) {
+                PyErr_SetString(PyExc_ValueError,
+                                "expected ']' before end of string");
+                return 0;
+            }
             continue;
         case '}':
         case ':':

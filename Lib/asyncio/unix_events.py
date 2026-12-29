@@ -8,11 +8,9 @@ import selectors
 import signal
 import socket
 import stat
-import subprocess
 import sys
 import threading
 import warnings
-import inspect
 
 from . import base_events
 from . import base_subprocess
@@ -26,6 +24,9 @@ from . import sslproto
 from . import tasks
 from . import transports
 from .log import logger
+
+lazy import inspect
+lazy import subprocess
 
 
 __all__ = (

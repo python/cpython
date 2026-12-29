@@ -1424,7 +1424,7 @@ AC_SUBST([_Py_STACK_GROWS_DOWN])
 
 dnl Support tiers according to https://peps.python.org/pep-0011/
 dnl
-dnl NOTE: Windows support tiers are defined in PC/pyconfig.h.
+dnl NOTE: Windows support tiers are defined in Platforms/Windows/pyconfig.h.
 dnl
 AC_MSG_CHECKING([for PEP 11 support tier])
 AS_CASE([$host/$ac_cv_cc_name],
@@ -1828,7 +1828,7 @@ if test $enable_shared = "yes"; then
         PY3LIBRARY=libpython3.so
       fi
       ;;
-    Linux*|GNU*|NetBSD*|FreeBSD*|DragonFly*|OpenBSD*|VxWorks*)
+    Linux*|GNU*|NetBSD*|FreeBSD*|DragonFly*|OpenBSD*|MidnightBSD*|VxWorks*)
       LDLIBRARY='libpython$(LDVERSION).so'
       BLDLIBRARY='-L. -lpython$(LDVERSION)'
       RUNSHARED=LD_LIBRARY_PATH=`pwd`${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}
@@ -2741,8 +2741,15 @@ AS_CASE([$ac_sys_system],
 dnl On Linux, check the thread stack size. musl (ex: Alpine Linux) uses
 dnl a default thread stack size of 128 kB, whereas the glibc uses 8 MiB.
 dnl Python needs at least 1 MiB.
-if test "$ac_sys_system" = "Linux" -a "$cross_compiling" = no; then
+dnl The test program cannot run when cross compiling. Guess from the
+dnl platform triplet then, or set ac_cv_thread_stack_size to the size in bytes.
+if test "$ac_sys_system" = "Linux"; then
     AC_CACHE_CHECK([for thread stack size], [ac_cv_thread_stack_size], [
+    AS_IF([test "$cross_compiling" = yes], [
+      AS_CASE([$PLATFORM_TRIPLET],
+        [*-linux-musl*], [ac_cv_thread_stack_size=1048576],
+        [ac_cv_thread_stack_size=unknown])
+    ], [
     cat > conftest.c <<EOF
 #include <pthread.h>
 
@@ -2769,8 +2776,8 @@ int main()
 EOF
 
     ac_cv_thread_stack_size=unknown
-    if $CC -pthread $CFLAGS conftest.c -o conftest &>/dev/null; then
-        ./conftest &>/dev/null
+    if $CC -pthread $CFLAGS conftest.c -o conftest >/dev/null 2>&1; then
+        ./conftest >/dev/null 2>&1
         exitcode=$?
         if test $exitcode -eq 1; then
             ac_cv_thread_stack_size=1048576
@@ -2779,7 +2786,7 @@ EOF
         fi
     fi
     rm -f conftest.c conftest
-    ])
+    ])])
 
     if test "$ac_cv_thread_stack_size" != "default" -a "$ac_cv_thread_stack_size" != "unknown"; then
         LDFLAGS="$LDFLAGS -Wl,-z,stack-size=$ac_cv_thread_stack_size"
@@ -3954,7 +3961,7 @@ then
 	Linux*|GNU*|QNX*|VxWorks*|Haiku*)
 		LDSHARED='$(CC) -shared'
 		LDCXXSHARED='$(CXX) -shared';;
-	FreeBSD*)
+	FreeBSD*|MidnightBSD*)
 		if [[ "`$CC -dM -E - </dev/null | grep __ELF__`" != "" ]]
 		then
 			LDSHARED='$(CC) -shared'
@@ -4026,7 +4033,7 @@ then
 		AS_VAR_IF([enable_wasm_dynamic_linking], [yes], [
 			CCSHARED="-fPIC"
 		]);;
-	FreeBSD*|NetBSD*|OpenBSD*|DragonFly*) CCSHARED="-fPIC";;
+	FreeBSD*|NetBSD*|OpenBSD*|DragonFly*|MidnightBSD*) CCSHARED="-fPIC";;
 	Haiku*) CCSHARED="-fPIC";;
 	VxWorks*)
 		CCSHARED="-fpic -D__SO_PICABILINUX__  -ftls-model=global-dynamic"
@@ -4078,7 +4085,7 @@ then
 			fi
 		fi
 		;;
-	FreeBSD*|NetBSD*|OpenBSD*|DragonFly*)
+	FreeBSD*|NetBSD*|OpenBSD*|DragonFly*|MidnightBSD*)
 		if [[ "`$CC -dM -E - </dev/null | grep __ELF__`" != "" ]]
 		then
 			LINKFORSHARED="-Wl,--export-dynamic"
@@ -4834,6 +4841,12 @@ dnl hence CPPFLAGS instead of CFLAGS.
         AC_DEFINE(
           [PY_SQLITE_HAVE_SERIALIZE], [1],
           [Define if SQLite was compiled with the serialize API]
+        )
+      ])
+      AC_CHECK_LIB([sqlite3], [sqlite3_changes64], [
+        AC_DEFINE(
+          [_Py_SQLITE_HAVE_CHANGES64], [1],
+          [Define to 1 if you have a usable 'sqlite3_changes64' function.]
         )
       ])
     ], [
@@ -5854,7 +5867,9 @@ int main(void) {
       ]])],
       [ac_cv_unreliable_pthread_getattr_np=no],
       [ac_cv_unreliable_pthread_getattr_np=yes],
-      [ac_cv_unreliable_pthread_getattr_np=no])
+      [AS_CASE([$PLATFORM_TRIPLET],
+         [*-linux-musl*], [ac_cv_unreliable_pthread_getattr_np=yes],
+         [ac_cv_unreliable_pthread_getattr_np=no])])
      AS_IF([test -n "$py_save_stack_limit"],
        [ulimit -S -s "$py_save_stack_limit" 2>/dev/null])])
    AS_VAR_IF([ac_cv_unreliable_pthread_getattr_np], [yes],

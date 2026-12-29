@@ -76,6 +76,7 @@ __pragma(warning(disable: 4201))
 #include "pyatomic.h"
 #include "cpython/pylock.h"
 #include "critical_section.h"
+#include "pyconstant.h"
 #include "object.h"
 #include "refcount.h"
 #include "objimpl.h"

@@ -622,7 +622,7 @@ Available Functions
    .. versionadded:: 3.13
       See :pep:`702`.
 
-   .. versionchanged:: next
+   .. versionchanged:: 3.16
       Added *skip_file_prefixes*.
 
 

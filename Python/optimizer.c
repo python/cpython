@@ -147,7 +147,6 @@ _PyOptimizer_Optimize(
     assert(!interp->compiling);
     assert(_tstate->jit_tracer_state->initial_state.stack_depth >= 0);
 #ifndef Py_GIL_DISABLED
-    assert(_tstate->jit_tracer_state->initial_state.func != NULL);
     interp->compiling = true;
     // The first executor in a chain and the MAX_CHAIN_DEPTH'th executor *must*
     // make progress in order to avoid infinite loops or excessively-long
@@ -652,9 +651,8 @@ compute_frame_penalty(uint16_t fitness_initial)
 }
 
 static int
-is_terminator(const _PyUOpInstruction *uop)
+is_terminator(int opcode)
 {
-    int opcode = _PyUop_Uncached[uop->opcode];
     return (
         opcode == _EXIT_TRACE ||
         opcode == _DEOPT ||
@@ -1077,9 +1075,6 @@ _PyJit_translate_single_bytecode_to_trace(
         ADD_TO_TRACE(_RECORD_CODE, 0, (uintptr_t)code, 0);
         ADD_TO_TRACE(guard_ip, 0, (uintptr_t)next_instr, 0);
         if (PyCode_Check(code)) {
-            /* Record stack depth, in operand1 */
-            int stack_depth = (int)(frame->stackpointer - _PyFrame_Stackbase(frame));
-            uop_buffer_last(trace)->operand1 = stack_depth;
             ADD_TO_TRACE(guard_code_version_uop[last_opcode], 0, ((PyCodeObject *)code)->co_version, 0);
         }
     }
@@ -1105,7 +1100,7 @@ _PyJit_translate_single_bytecode_to_trace(
     return 1;
 done:
     DPRINTF(2, "Trace done\n");
-    if (!is_terminator(uop_buffer_last(trace))) {
+    if (!is_terminator(uop_buffer_last(trace)->opcode)) {
         ADD_TO_TRACE(_EXIT_TRACE, 0, 0, target);
     }
     return 0;
@@ -1157,7 +1152,7 @@ _PyJit_TryInitializeTracing(
 #endif
     /* Set up tracing buffer*/
     _PyJitUopBuffer *trace = &tracer->code_buffer;
-    uop_buffer_init(trace, &tracer->uop_array[0], UOP_MAX_TRACE_LENGTH);
+    uop_buffer_init(trace, &tracer->uop_array[UOP_MAX_TRACE_LENGTH], UOP_MAX_TRACE_LENGTH);
     _PyJitTracerTranslatorState *ts = &tracer->translator_state;
     ts->fitness = tstate->interp->opt_config.fitness_initial;
     ts->frame_depth = 0;
@@ -1167,7 +1162,6 @@ _PyJit_TryInitializeTracing(
     tracer->initial_state.start_instr = start_instr;
     tracer->initial_state.close_loop_instr = close_loop_instr;
     tracer->initial_state.code = (PyCodeObject *)Py_NewRef(code);
-    tracer->initial_state.func = (PyFunctionObject *)Py_NewRef(func);
     tracer->initial_state.executor = (_PyExecutorObject *)Py_XNewRef(current_executor);
     tracer->initial_state.exit = exit;
     tracer->initial_state.stack_depth = (int)(stack_pointer - _PyFrame_Stackbase(frame));
@@ -1238,14 +1232,13 @@ _PyJit_FinalizeTracing(PyThreadState *tstate, int err)
         }
     }
     Py_CLEAR(tracer->initial_state.code);
-    Py_CLEAR(tracer->initial_state.func);
     Py_CLEAR(tracer->initial_state.executor);
     Py_CLEAR(tracer->prev_state.instr_code);
     for (int i = 0; i < MAX_RECORDED_VALUES; i++) {
         Py_CLEAR(tracer->prev_state.recorded_values[i]);
     }
     tracer->prev_state.recorded_count = 0;
-    uop_buffer_init(buffer, &tracer->uop_array[0], UOP_MAX_TRACE_LENGTH);
+    buffer->next = buffer->start;
     tracer->is_tracing = false;
 }
 
@@ -1474,7 +1467,7 @@ sanity_check(_PyExecutorObject *executor)
             CHECK(inst->format == UOP_FORMAT_JUMP);
             CHECK(inst->error_target < executor->code_size);
         }
-        if (is_terminator(inst)) {
+        if (is_terminator(base_opcode)) {
             ended = true;
             i++;
             break;
@@ -1579,44 +1572,11 @@ make_executor_from_uops(_PyThreadStateImpl *tstate, _PyUOpInstruction *buffer, i
     return executor;
 }
 
-#ifdef Py_STATS
-/* Returns the effective trace length.
- * Ignores NOPs and trailing exit and error handling.*/
-int effective_trace_length(_PyUOpInstruction *buffer, int length)
-{
-    int nop_count = 0;
-    for (int i = 0; i < length; i++) {
-        int opcode = buffer[i].opcode;
-        if (opcode == _NOP) {
-            nop_count++;
-        }
-        if (is_terminator(&buffer[i])) {
-            return i+1-nop_count;
-        }
-    }
-    Py_FatalError("No terminating instruction");
-    Py_UNREACHABLE();
-}
-#endif
-
-
 static int
 stack_allocate(_PyUOpInstruction *buffer, _PyUOpInstruction *output, int length)
 {
     assert(buffer[0].opcode == _START_EXECUTOR);
-    /* The input buffer and output buffers will overlap.
-       Make sure that we can move instructions to the output
-       without overwriting the input. */
-    if (buffer == output) {
-        // This can only happen if optimizer has not been run
-        for (int i = 0; i < length; i++) {
-            buffer[i + UOP_MAX_TRACE_LENGTH] = buffer[i];
-        }
-        buffer += UOP_MAX_TRACE_LENGTH;
-    }
-    else {
-        assert(output + UOP_MAX_TRACE_LENGTH == buffer);
-    }
+    assert(output + UOP_MAX_TRACE_LENGTH == buffer);
     int depth = 0;
     _PyUOpInstruction *write = output;
     for (int i = 0; i < length; i++) {
@@ -1655,8 +1615,6 @@ uop_optimize(
     assert(_tstate->jit_tracer_state != NULL);
     _PyUOpInstruction *buffer = _tstate->jit_tracer_state->code_buffer.start;
     OPT_STAT_INC(attempts);
-    bool is_noopt = !tstate->interp->opt_config.uops_optimize_enabled;
-    int curr_stackentries = _tstate->jit_tracer_state->initial_state.stack_depth;
     int length = uop_buffer_length(&_tstate->jit_tracer_state->code_buffer);
     if (length <= CODE_SIZE_NO_PROGRESS) {
         return 0;
@@ -1667,19 +1625,8 @@ uop_optimize(
 
     _PyBloomFilter dependencies;
     _Py_BloomFilter_Init(&dependencies);
-    if (!is_noopt) {
-        _PyUOpInstruction *output = &_tstate->jit_tracer_state->uop_array[UOP_MAX_TRACE_LENGTH];
-        length = _Py_uop_analyze_and_optimize(
-            _tstate, buffer, length, curr_stackentries,
-            output, &dependencies);
-
-        if (length <= 0) {
-            return length;
-        }
-        buffer = output;
-    }
-    assert(length < UOP_MAX_TRACE_LENGTH);
-    assert(length >= 1);
+    // Local monitoring can invalidate any code object in the trace.
+    _Py_BloomFilter_Add(&dependencies, _tstate->jit_tracer_state->initial_state.code);
     /* Fix up */
     for (int pc = 0; pc < length; pc++) {
         int opcode = buffer[pc].opcode;
@@ -1689,10 +1636,14 @@ uop_optimize(
             assert(strncmp(_PyOpcode_uop_name[buffer[pc].opcode], _PyOpcode_uop_name[opcode], strlen(_PyOpcode_uop_name[opcode])) == 0);
         }
         else if (_PyUop_Flags[opcode] & HAS_RECORDS_VALUE_FLAG) {
-            Py_XDECREF((PyObject *)(uintptr_t)buffer[pc].operand0);
+            PyObject *value = (PyObject *)(uintptr_t)buffer[pc].operand0;
+            if (opcode == _RECORD_CODE && PyCode_Check(value)) {
+                _Py_BloomFilter_Add(&dependencies, value);
+            }
+            Py_XDECREF(value);
             buffer[pc].opcode = _NOP;
         }
-        else if (is_terminator(&buffer[pc])) {
+        else if (is_terminator(opcode)) {
             break;
         }
         assert(_PyOpcode_uop_name[buffer[pc].opcode]);
@@ -1702,9 +1653,10 @@ uop_optimize(
     _PyJitUopBuffer *code_buffer = &_tstate->jit_tracer_state->code_buffer;
     code_buffer->next = code_buffer->start;
 
-    OPT_HIST(effective_trace_length(buffer, length), optimized_trace_length_hist);
     _PyUOpInstruction *output = &_tstate->jit_tracer_state->uop_array[0];
     length = stack_allocate(buffer, output, length);
+    // Count executable uops before appending exit and error handlers.
+    OPT_HIST(length, trace_length_hist);
     buffer = output;
     length = prepare_for_execution(buffer, length);
     assert(length <= UOP_MAX_TRACE_LENGTH);

@@ -445,7 +445,7 @@ The following classes are provided:
    :ref:`http-password-mgr` for information on the interface that must be
    supported.
 
-   .. versionchanged:: next
+   .. versionchanged:: 3.16
       Also handles a proxy that requires authentication for the CONNECT
       request used to tunnel ``https`` URLs.
 
@@ -460,6 +460,10 @@ The following classes are provided:
 
    .. versionchanged:: 3.14
       Added support for HTTP digest authentication algorithm ``SHA-256``.
+
+   .. versionchanged:: next
+      Digest authentication algorithm names are now matched
+      case-insensitively.
 
 
 .. class:: HTTPDigestAuthHandler(password_mgr=None)
@@ -486,7 +490,7 @@ The following classes are provided:
    :ref:`http-password-mgr` for information on the interface that must be
    supported.
 
-   .. versionchanged:: next
+   .. versionchanged:: 3.16
       Also handles a proxy that requires authentication for the CONNECT
       request used to tunnel ``https`` URLs.
 
@@ -1104,7 +1108,7 @@ HTTPBasicAuthHandler Objects
    is an iterator, the retry is abandoned and the ``401`` response is returned
    to the caller instead.
 
-   .. versionchanged:: next
+   .. versionchanged:: 3.16
       The request body is now resent when it is a file-like object. Previously
       an empty body was sent.
 
@@ -1160,7 +1164,7 @@ HTTPDigestAuthHandler Objects
    is an iterator, the retry is abandoned and the ``401`` response is returned
    to the caller instead.
 
-   .. versionchanged:: next
+   .. versionchanged:: 3.16
       The request body is now resent when it is a file-like object. Previously
       an empty body was sent.
 
