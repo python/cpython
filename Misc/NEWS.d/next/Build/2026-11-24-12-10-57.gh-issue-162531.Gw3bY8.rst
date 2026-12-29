@@ -1,2 +1,0 @@
-Remove obsolete references to ``.pyo`` files from the build, install and
-clean scripts. Python has not created ``.pyo`` files since 3.5 (:pep:`488`).

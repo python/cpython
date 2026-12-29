@@ -1,7 +1,7 @@
 .. _descriptorhowto:
 
 ================
-Descriptor Guide
+Descriptor guide
 ================
 
 .. Contents::

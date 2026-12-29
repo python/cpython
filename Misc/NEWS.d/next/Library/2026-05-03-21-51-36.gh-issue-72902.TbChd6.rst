@@ -1,1 +1,0 @@
-Improve performance of construction of :class:`fractions.Fraction` from a string.

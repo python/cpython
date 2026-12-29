@@ -191,7 +191,6 @@ func_new_helper(PyTypeObject *type, PyObject *const *args,
     };
     #undef KWTUPLE
     PyObject *argsbuf[6];
-    PyObject * const *fastargs;
     Py_ssize_t noptargs = nargs + nkw - 2;
     PyCodeObject *code;
     PyObject *globals;
@@ -200,43 +199,43 @@ func_new_helper(PyTypeObject *type, PyObject *const *args,
     PyObject *closure = Py_None;
     PyObject *kwdefaults = Py_None;
 
-    fastargs = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
+    args = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
             /*minpos*/ 2, /*maxpos*/ 6, /*minkw*/ 0, /*varpos*/ 0, argsbuf);
-    if (!fastargs) {
+    if (!args) {
         goto exit;
     }
-    if (!PyObject_TypeCheck(fastargs[0], &PyCode_Type)) {
-        _PyArg_BadArgument("function", "argument 'code'", (&PyCode_Type)->tp_name, fastargs[0]);
+    if (!PyObject_TypeCheck(args[0], &PyCode_Type)) {
+        _PyArg_BadArgument("function", "argument 'code'", (&PyCode_Type)->tp_name, args[0]);
         goto exit;
     }
-    code = (PyCodeObject *)fastargs[0];
-    if (!PyDict_Check(fastargs[1])) {
-        _PyArg_BadArgument("function", "argument 'globals'", "dict", fastargs[1]);
+    code = (PyCodeObject *)args[0];
+    if (!PyDict_Check(args[1])) {
+        _PyArg_BadArgument("function", "argument 'globals'", "dict", args[1]);
         goto exit;
     }
-    globals = fastargs[1];
+    globals = args[1];
     if (!noptargs) {
         goto skip_optional_pos;
     }
-    if (fastargs[2]) {
-        name = fastargs[2];
+    if (args[2]) {
+        name = args[2];
         if (!--noptargs) {
             goto skip_optional_pos;
         }
     }
-    if (fastargs[3]) {
-        defaults = fastargs[3];
+    if (args[3]) {
+        defaults = args[3];
         if (!--noptargs) {
             goto skip_optional_pos;
         }
     }
-    if (fastargs[4]) {
-        closure = fastargs[4];
+    if (args[4]) {
+        closure = args[4];
         if (!--noptargs) {
             goto skip_optional_pos;
         }
     }
-    kwdefaults = fastargs[5];
+    kwdefaults = args[5];
 skip_optional_pos:
     return_value = func_new_impl(type, code, globals, name, defaults, closure, kwdefaults);
 
@@ -313,4 +312,4 @@ exit:
 
 #define FUNCTION___TYPE_PARAMS___GETSETDEF {"__type_params__", (getter)function___type_params___get, (setter)function___type_params___set, function___type_params____doc__},
 
-/*[clinic end generated code: output=3cd73f64e8bd846e input=a9049054013a1b77]*/
+/*[clinic end generated code: output=48cbbd522ebc05c7 input=a9049054013a1b77]*/

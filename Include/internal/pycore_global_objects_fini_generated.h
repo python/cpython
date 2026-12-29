@@ -49,6 +49,9 @@ _PyStaticObjects_CheckAll(PyInterpreterState *interp) {
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_STR(unknown_function), "<unknown function>", 18);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_STR(unreadable_frame), "<unreadable frame>", 18);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_STR(utf_8), "utf-8", 5);
+    _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(AGA_CLOSED), "AGA_CLOSED", 10);
+    _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(AGA_CREATED), "AGA_CREATED", 11);
+    _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(AGA_RUNNING), "AGA_RUNNING", 11);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(AGEN_CLOSED), "AGEN_CLOSED", 11);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(AGEN_CREATED), "AGEN_CREATED", 12);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(AGEN_RUNNING), "AGEN_RUNNING", 12);
@@ -317,6 +320,7 @@ _PyStaticObjects_CheckAll(PyInterpreterState *interp) {
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(ast), "ast", 3);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(athrow), "athrow", 6);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(attr), "attr", 4);
+    _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(attrib), "attrib", 6);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(attribute), "attribute", 9);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(autocommit), "autocommit", 10);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(backtick), "backtick", 8);
@@ -424,12 +428,14 @@ _PyStaticObjects_CheckAll(PyInterpreterState *interp) {
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(default), "default", 7);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(defaultaction), "defaultaction", 13);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(delete), "delete", 6);
+    _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(delimiter), "delimiter", 9);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(denominator), "denominator", 11);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(depth), "depth", 5);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(desired_access), "desired_access", 14);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(detect_types), "detect_types", 12);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(deterministic), "deterministic", 13);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(device), "device", 6);
+    _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(dialect), "dialect", 7);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(dict), "dict", 4);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(difference_update), "difference_update", 17);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(digest), "digest", 6);
@@ -443,6 +449,7 @@ _PyStaticObjects_CheckAll(PyInterpreterState *interp) {
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(doc), "doc", 3);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(done), "done", 4);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(dont_inherit), "dont_inherit", 12);
+    _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(doublequote), "doublequote", 11);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(dst), "dst", 3);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(dst_dir_fd), "dst_dir_fd", 10);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(duration_sec), "duration_sec", 12);
@@ -462,6 +469,7 @@ _PyStaticObjects_CheckAll(PyInterpreterState *interp) {
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(env), "env", 3);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(error_rate), "error_rate", 10);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(errors), "errors", 6);
+    _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(escapechar), "escapechar", 10);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(event), "event", 5);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(eventmask), "eventmask", 9);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(exc), "exc", 3);
@@ -625,6 +633,7 @@ _PyStaticObjects_CheckAll(PyInterpreterState *interp) {
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(line), "line", 4);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(line_buffering), "line_buffering", 14);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(lineno), "lineno", 6);
+    _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(lineterminator), "lineterminator", 14);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(little), "little", 6);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(lo), "lo", 2);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(locale), "locale", 6);
@@ -758,7 +767,9 @@ _PyStaticObjects_CheckAll(PyInterpreterState *interp) {
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(qualname), "qualname", 8);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(query), "query", 5);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(queuetype), "queuetype", 9);
+    _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(quotechar), "quotechar", 9);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(quotetabs), "quotetabs", 9);
+    _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(quoting), "quoting", 7);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(random_func), "random_func", 11);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(raw), "raw", 3);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(read), "read", 4);
@@ -824,6 +835,7 @@ _PyStaticObjects_CheckAll(PyInterpreterState *interp) {
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(sizehint), "sizehint", 8);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(skip_file_prefixes), "skip_file_prefixes", 18);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(skip_non_matching_threads), "skip_non_matching_threads", 25);
+    _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(skipinitialspace), "skipinitialspace", 16);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(skipkeys), "skipkeys", 8);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(sleep), "sleep", 5);
     _PyStaticObject_CheckUnicodeSingleton((PyObject *)&_Py_ID(sock), "sock", 4);

@@ -16,6 +16,14 @@ extern "C" {
 #include "pycore_uop.h"             // struct _PyUOpInstruction
 #include "pycore_structs.h"
 
+#ifdef __wasm__
+/* On WebAssembly the machine-stack margin only tracks the linear stack,
+ * not the engine's own call stack. A long tp_dealloc chain can overflow
+ * the engine stack while that margin is still high. Each tp_dealloc may
+ * use several frames, so impose an explicit nesting limit. */
+#  define _Py_TRASHCAN_UNWIND_LIMIT 25
+#endif
+
 #ifdef Py_GIL_DISABLED
 struct _gc_thread_state {
     /* Thread-local allocation count. */
@@ -47,6 +55,11 @@ typedef struct _PyThreadStateImpl {
     // PyUnstable_ThreadState_ResetStackProtection() values
     uintptr_t c_stack_init_base;
     uintptr_t c_stack_init_top;
+
+#ifdef _Py_TRASHCAN_UNWIND_LIMIT
+    /* Depth of nested deallocations of GC-capable objects. */
+    uint16_t trash_dealloc_nesting;
+#endif
 
     PyObject *asyncio_running_loop; // Strong reference
     PyObject *asyncio_running_task; // Strong reference

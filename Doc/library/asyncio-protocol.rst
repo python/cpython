@@ -308,7 +308,7 @@ Write-only Transports
    can be negative.
 
    :meth:`~BaseProtocol.pause_writing` is called when the buffer size
-   becomes greater than or equal to the *high* value. If writing has
+   becomes greater than the *high* value. If writing has
    been paused, :meth:`~BaseProtocol.resume_writing` is called when
    the buffer size becomes less than or equal to the *low* value.
 
@@ -342,6 +342,10 @@ Write-only Transports
    This is functionally equivalent to calling :meth:`write` on each
    element yielded by the iterable, but may be implemented more
    efficiently.
+
+   As with :meth:`write`, the transport may keep references to the yielded
+   elements rather than copying them; mutable buffers must not be mutated
+   while being sent.
 
 .. method:: WriteTransport.write_eof()
 
@@ -433,10 +437,8 @@ Subprocess Transports
 
 .. method:: SubprocessTransport.close()
 
-   Kill the subprocess by calling the :meth:`kill` method.
-
-   If the subprocess hasn't returned yet, and close transports of
-   *stdin*, *stdout*, and *stderr* pipes.
+   Close the transports of the *stdin*, *stdout*, and *stderr* pipes,
+   and kill the subprocess if it hasn't returned yet.
 
 
 .. _asyncio-protocol:
@@ -790,7 +792,7 @@ data, and waits until the connection is closed::
 
         def connection_made(self, transport):
             transport.write(self.message.encode())
-            print(f'Data sent: {message!r}')
+            print(f'Data sent: {self.message!r}')
 
         def data_received(self, data):
             print(f'Data received: {data.decode()!r}')

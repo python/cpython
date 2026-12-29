@@ -24,6 +24,12 @@ read_mime_types(file) -- parse one file, return a dictionary or None
 """
 
 import sys
+lazy import os
+lazy import posixpath
+lazy import urllib.parse
+lazy import warnings
+lazy from argparse import ArgumentParser
+
 
 try:
     from _winapi import _mimetypes_read_windows_registry
@@ -114,7 +120,7 @@ class MimeTypes:
             exts.append(ext)
 
     def guess_type(self, url, strict=True):
-        """Guess the type of a file which is either a URL or a path-like object.
+        """Guess the type of a file based on its URL.
 
         Return value is a tuple (type, encoding) where type is None if
         the type can't be guessed (no or unknown suffix) or a string
@@ -132,17 +138,22 @@ class MimeTypes:
         Optional 'strict' argument when False adds a bunch of commonly found,
         but non-standard types.
         """
-        # Lazy import to improve module import time
-        import os
-        import urllib.parse
 
-        # TODO: Deprecate accepting file paths (in particular path-like objects).
         url = os.fspath(url)
         p = urllib.parse.urlparse(url)
         if p.scheme and len(p.scheme) > 1:
             scheme = p.scheme
             url = p.path
         else:
+            warnings._deprecated(
+                "mimetypes.guess_type() with a file path",
+                "Passing a file path to guess_type() is deprecated "
+                "and will be removed in Python {remove}. "
+                "Use guess_file_type() instead.",
+                remove=(3, 21),
+                stacklevel=1,
+                skip_file_prefixes=(__file__,)
+            )
             return self.guess_file_type(url, strict=strict)
         if scheme == 'data':
             # syntax of data URLs:
@@ -164,9 +175,6 @@ class MimeTypes:
                 type = 'text/plain'
             return type, None           # never compressed, so encoding is None
 
-        # Lazy import to improve module import time
-        import posixpath
-
         return self._guess_file_type(url, strict, posixpath.splitext)
 
     def guess_file_type(self, path, *, strict=True):
@@ -174,9 +182,6 @@ class MimeTypes:
 
         Similar to guess_type(), but takes file path instead of URL.
         """
-        # Lazy import to improve module import time
-        import os
-
         path = os.fsdecode(path)
         path = os.path.splitdrive(path)[1]
         return self._guess_file_type(path, strict, os.path.splitext)
@@ -373,8 +378,8 @@ def guess_all_extensions(type, strict=True):
     extensions, including the leading dot ('.').  The extension is not
     guaranteed to have been associated with any particular data
     stream, but would be mapped to the MIME type 'type' by
-    guess_type().  If no extension can be guessed for 'type', None
-    is returned.
+    guess_type().  If no extension can be guessed for 'type', an empty
+    list is returned.
 
     Optional 'strict' argument when false adds a bunch of commonly found,
     but non-standard types.
@@ -436,9 +441,6 @@ def init(files=None):
     else:
         db = _db
 
-    # Lazy import to improve module import time
-    import os
-
     for file in files:
         if os.path.isfile(file):
             db.read(file)
@@ -497,6 +499,7 @@ def _default_mime_types():
         '.dcm'    : 'application/dicom',
         '.efi'    : 'application/efi',
         '.epub'   : 'application/epub+zip',
+        '.gml'    : 'application/gml+xml',
         '.gz'     : 'application/gzip',
         '.json'   : 'application/json',
         '.webmanifest': 'application/manifest+json',
@@ -590,6 +593,7 @@ def _default_mime_types():
         '.rdf'    : 'application/xml',
         '.wsdl'   : 'application/xml',
         '.xpdl'   : 'application/xml',
+        '.ent'    : 'application/xml-external-parsed-entity',
         '.yaml'   : 'application/yaml',
         '.yml'    : 'application/yaml',
         '.zip'    : 'application/zip',
@@ -665,13 +669,22 @@ def _default_mime_types():
         '.gltf'   : 'model/gltf+json',
         '.glb'    : 'model/gltf-binary',
         '.stl'    : 'model/stl',
+        '.appcache': 'text/cache-manifest',
+        '.ics'    : 'text/calendar',
+        '.ifb'    : 'text/calendar',
+        '.cql'    : 'text/cql',
         '.css'    : 'text/css',
         '.csv'    : 'text/csv',
+        '.csvs'   : 'text/csv-schema',
+        '.gff3'   : 'text/gff3',
         '.html'   : 'text/html',
         '.htm'    : 'text/html',
+        '.cnd'    : 'text/jcr-cnd',
         '.md'     : 'text/markdown',
         '.markdown': 'text/markdown',
+        '.miz'    : 'text/mizar',
         '.n3'     : 'text/n3',
+        '.org'    : 'text/org',
         '.txt'    : 'text/plain',
         '.bat'    : 'text/plain',
         '.c'      : 'text/plain',
@@ -679,15 +692,28 @@ def _default_mime_types():
         '.ksh'    : 'text/plain',
         '.pl'     : 'text/plain',
         '.srt'    : 'text/plain',
+        '.provn'  : 'text/provenance-notation',
         '.rtx'    : 'text/richtext',
+        '.shaclc' : 'text/shaclc',
+        '.shc'    : 'text/shaclc',
+        '.shex'   : 'text/shex',
+        '.spdx'   : 'text/spdx',
         '.tsv'    : 'text/tab-separated-values',
+        '.ttl'    : 'text/turtle',
+        '.uri'    : 'text/uri-list',
+        '.uris'   : 'text/uri-list',
+        '.vcf'    : 'text/vcard',
+        '.vcard'  : 'text/vcard',
+        '.ascii'  : 'text/vnd.ascii-art',
+        '.curl'   : 'text/vnd.curl',
+        '.gv'     : 'text/vnd.graphviz',
         '.vtt'    : 'text/vtt',
+        '.wgsl'   : 'text/wgsl',
         '.py'     : 'text/x-python',
         '.rst'    : 'text/x-rst',
         '.etx'    : 'text/x-setext',
         '.sgm'    : 'text/x-sgml',
         '.sgml'   : 'text/x-sgml',
-        '.vcf'    : 'text/x-vcard',
         '.xml'    : 'text/xml',
         '.mkv'    : 'video/matroska',
         '.mk3d'   : 'video/matroska-3d',
@@ -718,6 +744,7 @@ def _default_mime_types():
         '.pict': 'image/pict',
         '.pct' : 'image/pict',
         '.pic' : 'image/pict',
+        '.vcf' : 'text/x-vcard',
         '.xul' : 'text/xul',
         }
 
@@ -726,8 +753,6 @@ _default_mime_types()
 
 
 def _parse_args(args):
-    from argparse import ArgumentParser
-
     parser = ArgumentParser(
         description='map filename extensions to MIME types',
     )
@@ -761,7 +786,11 @@ def _main(args=None):
         return results
     else:
         for gtype in args.type:
-            guess, encoding = guess_type(gtype, not args.lenient)
+            p = urllib.parse.urlparse(gtype)
+            if p.scheme and len(p.scheme) > 1:
+                guess, encoding = guess_type(gtype, strict=not args.lenient)
+            else:
+                guess, encoding = guess_file_type(gtype, strict=not args.lenient)
             if guess:
                 results.append(f"type: {guess} encoding: {encoding}")
             else:
@@ -770,8 +799,6 @@ def _main(args=None):
 
 
 if __name__ == '__main__':
-    import sys
-
     results = _main()
     print("\n".join(results))
     sys.exit(any(result.startswith("error: ") for result in results))
