@@ -233,7 +233,7 @@ class TestRawDataManager(TestEmailBase):
 
             Ym9ndXMgZGF0YQ==
             """)
-        for maintype in 'audio image video application'.split():
+        for maintype in 'audio image video application font model'.split():
             with self.subTest(maintype=maintype):
                 m = self._str_msg(template.format(maintype+'/foo'))
                 self.assertEqual(raw_data_manager.get_content(m), b"bogus data")

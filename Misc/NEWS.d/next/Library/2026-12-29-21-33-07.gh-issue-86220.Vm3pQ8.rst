@@ -1,0 +1,2 @@
+Fix :meth:`email.message.EmailMessage.get_content` to return :class:`bytes`
+instead of raising :exc:`KeyError` for ``font`` and ``model`` MIME parts.

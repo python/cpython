@@ -71,7 +71,7 @@ raw_data_manager.add_get_handler('text', get_text_content)
 
 def get_non_text_content(msg):
     return msg.get_payload(decode=True)
-for maintype in 'audio image video application'.split():
+for maintype in 'audio image video application font model'.split():
     raw_data_manager.add_get_handler(maintype, get_non_text_content)
 del maintype
 
