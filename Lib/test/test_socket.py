@@ -6668,12 +6668,23 @@ class TestUnixDomain(unittest.TestCase):
         if is_apple or sys.platform.startswith(('freebsd', 'netbsd',
                                                 'dragonfly')):
             sun_path_size = 104
+        elif sys.platform.startswith('aix'):
+            sun_path_size = 1023
         elif sys.platform.startswith(('linux', 'android', 'sunos')):
             sun_path_size = 108
         else:
             self.skipTest('unknown sun_path size')
         with os_helper.temp_cwd():
-            name = 'a' * sun_path_size
+            # The path can be longer than the maximal file name length.
+            parts = []
+            size = sun_path_size
+            while size > 150:
+                parts.append('d' * 99)
+                os.mkdir(os.path.join(*parts))
+                size -= 100
+            parts.append('a' * size)
+            name = os.path.join(*parts)
+            self.assertEqual(len(name), sun_path_size)
             self.sock.bind(name)
             self.assertEqual(self.sock.getsockname(), name)
             self.sock.listen()
