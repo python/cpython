@@ -1910,17 +1910,6 @@ v_lshift(digit *z, digit *a, Py_ssize_t m, int d)
 
     assert(0 <= d && d < PyLong_SHIFT);
     assert(m > 0);
-    if (m <= 3) {
-        /* Not enough digits for vectorization to pay off: use a plain
-           carry loop. */
-        twodigits carry = 0;
-        for (i=0; i < m; i++) {
-            twodigits acc = (twodigits)a[i] << d | carry;
-            z[i] = (digit)acc & PyLong_MASK;
-            carry = acc >> PyLong_SHIFT;
-        }
-        return (digit)carry;
-    }
     /* Build each digit from two digits of a, rather than passing a carry
        from one iteration to the next, so that the loop can be vectorized. */
     z[0] = (a[0] << d) & PyLong_MASK;
@@ -1942,16 +1931,6 @@ v_rshift(digit *z, digit *a, Py_ssize_t m, int d)
 
     assert(0 <= d && d < PyLong_SHIFT);
     assert(m > 0);
-    if (m <= 3) {
-        /* As in v_lshift(), a plain carry loop for a few digits. */
-        twodigits carry = 0;
-        for (i=m; i-- > 0;) {
-            twodigits acc = carry << PyLong_SHIFT | a[i];
-            carry = acc & mask;
-            z[i] = (digit)(acc >> d);
-        }
-        return (digit)carry;
-    }
     /* As in v_lshift(), no carry is passed between iterations. */
     for (i=0; i < m-1; i++) {
         z[i] = (a[i] >> d) | ((a[i+1] << e) & PyLong_MASK);
@@ -5549,26 +5528,24 @@ long_rshift1(PyLongObject *a, Py_ssize_t wordshift, digit remshift)
     hishift = PyLong_SHIFT - remshift;
 
     accum = a->long_value.ob_digit[wordshift];
-    if (a_negative) {
-        /*
-            For a positive integer a and nonnegative shift, we have:
+    /*
+        For a positive integer a and nonnegative shift, we have:
 
-                (-a) >> shift == -((a + 2**shift - 1) >> shift).
+            (-a) >> shift == -((a + 2**shift - 1) >> shift).
 
-            In the addition `a + (2**shift - 1)`, the low `wordshift` digits of
-            `2**shift - 1` all have value `PyLong_MASK`, so we get a carry out
-            from the bottom `wordshift` digits when at least one of the least
-            significant `wordshift` digits of `a` is nonzero. Digit `wordshift`
-            of `2**shift - 1` has value `PyLong_MASK >> hishift`.
-        */
-        _PyLong_SetSignAndDigitCount(z, -1, newsize);
+        In the addition `a + (2**shift - 1)`, the low `wordshift` digits of
+        `2**shift - 1` all have value `PyLong_MASK`, so we get a carry out
+        from the bottom `wordshift` digits when at least one of the least
+        significant `wordshift` digits of `a` is nonzero. Digit `wordshift`
+        of `2**shift - 1` has value `PyLong_MASK >> hishift`.
+    */
+    _PyLong_SetSignAndDigitCount(z, -1, newsize);
 
-        digit sticky = 0;
-        for (Py_ssize_t j = 0; j < wordshift; j++) {
-            sticky |= a->long_value.ob_digit[j];
-        }
-        accum += (PyLong_MASK >> hishift) + (digit)(sticky != 0);
+    digit sticky = 0;
+    for (Py_ssize_t j = 0; j < wordshift; j++) {
+        sticky |= a->long_value.ob_digit[j];
     }
+    accum += (PyLong_MASK >> hishift) + (digit)(sticky != 0);
 
     accum >>= remshift;
     for (Py_ssize_t i = 0, j = wordshift + 1; j < size_a; i++, j++) {
