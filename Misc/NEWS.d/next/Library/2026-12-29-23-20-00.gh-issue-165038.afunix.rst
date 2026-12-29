@@ -1,0 +1,2 @@
+Reject embedded null characters in non-abstract :const:`socket.AF_UNIX`
+addresses instead of silently truncating them.

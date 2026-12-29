@@ -6667,6 +6667,38 @@ class TestUnixDomain(unittest.TestCase):
                     self.assertEqual(peer, name)
                     self.assertEqual(conn.getpeername(), name)
 
+    def testNullBytes(self):
+        # gh-165038: Non-abstract AF_UNIX addresses must reject embedded NUL
+        # bytes rather than silently truncating at the C string boundary.
+        # (Linux abstract namespace addresses starting with '\0' are tested
+        # in TestLinuxAbstractNamespace.)
+        addrs = [
+            "foo\0bar",
+            b"foo\0bar",
+            bytearray(b"foo\0bar"),
+            "foo\0",
+            b"foo\0",
+        ]
+        if sys.platform not in ('linux', 'android'):
+            addrs.extend(["\0foo", b"\0foo", "\0", b"\0"])
+
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as dgram:
+            methods = [
+                ("bind", self.sock.bind),
+                ("connect", self.sock.connect),
+                ("connect_ex", self.sock.connect_ex),
+                ("sendto", lambda addr: dgram.sendto(b"x", addr)),
+            ]
+            if hasattr(dgram, "sendmsg"):
+                methods.append(
+                    ("sendmsg", lambda addr: dgram.sendmsg([b"x"], [], 0, addr))
+                )
+            for name, func in methods:
+                for addr in addrs:
+                    with self.subTest(method=name, addr=addr):
+                        with self.assertRaisesRegex(ValueError, "null"):
+                            func(addr)
+
 
 class BufferIOTest(SocketConnectedTest):
     """
