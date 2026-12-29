@@ -626,6 +626,61 @@ class ExtendedHeaderMemoryTest(unittest.TestCase):
     def test_pax_header_oversized_size(self):
         self.check(tarfile.XHDTYPE)
 
+    def test_oversized_extheader_rejected(self):
+        # gh-155633: headers claiming to be larger than the cap are rejected
+        # before any of their data is read.
+        for hdrtype in (tarfile.GNUTYPE_LONGNAME, tarfile.GNUTYPE_LONGLINK,
+                        tarfile.XHDTYPE, tarfile.XGLTYPE,
+                        tarfile.SOLARIS_XHDTYPE):
+            with self.subTest(hdrtype=hdrtype):
+                tarinfo = tarfile.TarInfo("A")
+                tarinfo.type = hdrtype
+                tarinfo.size = tarfile._MAX_EXTHEADER_SIZE + 1
+                fobj = ReadSizeRecorder(
+                    tarinfo.tobuf(format=tarfile.GNU_FORMAT))
+                with self.assertRaisesRegex(tarfile.ReadError,
+                                            "extended header too large"):
+                    with tarfile.open(fileobj=fobj, mode="r:") as tar:
+                        tar.getmembers()
+                self.assertLessEqual(fobj.max_read_size, tarfile.BLOCKSIZE)
+
+    def test_gnu_longname_at_size_limit(self):
+        size = tarfile._MAX_EXTHEADER_SIZE
+        longname = tarfile.TarInfo("long")
+        longname.type = tarfile.GNUTYPE_LONGNAME
+        longname.size = size
+        member = tarfile.TarInfo("placeholder")
+        data = (longname.tobuf(format=tarfile.GNU_FORMAT) + b"A" * size
+                + member.tobuf(format=tarfile.GNU_FORMAT)
+                + b"\0" * tarfile.BLOCKSIZE)
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:") as tar:
+            members = tar.getmembers()
+        self.assertEqual([m.name for m in members], ["A" * size])
+
+    def test_global_pax_headers_size_limit(self):
+        # gh-155633: global pax headers accumulate across members, so their
+        # total raw size is limited as well.
+        size = tarfile._MAX_EXTHEADER_SIZE
+        digits = len(str(size))
+        value_len = size - digits - 3 - len("k")
+        payload = str(size).encode() + b" k=" + b"v" * value_len + b"\n"
+        self.assertEqual(len(payload), size)
+        global_header = tarfile.TarInfo("global")
+        global_header.type = tarfile.XGLTYPE
+        global_header.size = size
+        header = global_header.tobuf(format=tarfile.GNU_FORMAT) + payload
+        limit = tarfile._MAX_GLOBAL_PAX_HEADERS_SIZE
+        count = limit // size
+        eof = b"\0" * (2 * tarfile.BLOCKSIZE)
+        with tarfile.open(fileobj=io.BytesIO(header * count + eof),
+                          mode="r:") as tar:
+            self.assertEqual(tar.getmembers(), [])
+        with self.assertRaisesRegex(tarfile.ReadError,
+                                    "global pax headers too large"):
+            with tarfile.open(fileobj=io.BytesIO(header * (count + 1) + eof),
+                              mode="r:") as tar:
+                tar.getmembers()
+
 
 class MiscReadTestBase(CommonReadTest):
     is_stream = False
