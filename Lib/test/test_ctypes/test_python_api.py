@@ -8,12 +8,6 @@ from ctypes import (pythonapi, POINTER, create_string_buffer, sizeof,
 
 
 class PythonAPITestCase(unittest.TestCase):
-    @support.cpython_only
-    @unittest.skipIf(sys.platform in ("android", "cygwin"),
-                     "pythonapi needs sysconfig at import time")
-    def test_lazy_import(self):
-        import_helper.ensure_lazy_imports("ctypes", {"sysconfig"})
-
     def test_PyBytes_FromStringAndSize(self):
         PyBytes_FromStringAndSize = pythonapi.PyBytes_FromStringAndSize
 
@@ -88,6 +82,14 @@ class PythonAPITestCase(unittest.TestCase):
         self.assertEqual(repr(py_object()), "py_object(<NULL>)")
         self.assertEqual(repr(py_object(42)), "py_object(42)")
         self.assertEqual(repr(py_object(object)), "py_object(%r)" % object)
+
+
+class LazyImportTestCase(unittest.TestCase):
+    @support.cpython_only
+    @unittest.skipIf(sys.platform in ("android", "cygwin"),
+                     "pythonapi needs sysconfig at import time")
+    def test_lazy_import(self):
+        import_helper.ensure_lazy_imports("ctypes", {"sysconfig"})
 
 
 if __name__ == "__main__":
