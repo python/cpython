@@ -3278,7 +3278,7 @@ date_fromtimestamp(PyTypeObject *cls, PyObject *obj)
     if (_PyTime_ObjectToTime_t(obj, &t, _PyTime_ROUND_FLOOR) == -1)
         return NULL;
 
-    if (_PyTime_localtime(t, &tm) != 0)
+    if (_PyTime_localtime_no_dst(t, &tm) != 0)
         return NULL;
     if (year_from_tm(&tm, &year) < 0) {
         return NULL;
@@ -3314,7 +3314,7 @@ datetime_date_today_impl(PyTypeObject *type)
         time_t t;
         time(&t);
 
-        if (_PyTime_localtime(t, &tm) != 0) {
+        if (_PyTime_localtime_no_dst(t, &tm) != 0) {
             return NULL;
         }
 
@@ -5603,7 +5603,7 @@ datetime_datetime_impl(PyTypeObject *type, int year, int month, int day,
                             tzinfo, fold, type);
 }
 
-/* TM_FUNC is the shared type of _PyTime_localtime() and
+/* TM_FUNC is the shared type of _PyTime_localtime_no_dst() and
  * _PyTime_gmtime(). */
 typedef int (*TM_FUNC)(time_t timer, struct tm*);
 
@@ -5642,7 +5642,7 @@ local(long long u)
         "timestamp out of range for platform time_t");
         return -1;
     }
-    if (_PyTime_localtime(t, &local_time) != 0)
+    if (_PyTime_localtime_no_dst(t, &local_time) != 0)
         return -1;
     return utc_to_seconds(local_time.tm_year + 1900,
                           local_time.tm_mon + 1,
@@ -5682,7 +5682,7 @@ datetime_from_timet_and_us(PyTypeObject *cls, TM_FUNC f, time_t timet, int us,
     second = Py_MIN(59, tm.tm_sec);
 
     /* local timezone requires to compute fold */
-    if (tzinfo == Py_None && f == _PyTime_localtime) {
+    if (tzinfo == Py_None && f == _PyTime_localtime_no_dst) {
         long long probe_seconds, result_seconds, transition;
 
         result_seconds = utc_to_seconds(year, month, day,
@@ -5778,7 +5778,7 @@ datetime_datetime_now_impl(PyTypeObject *type, PyObject *tz)
         return NULL;
 
     self = datetime_best_possible(type,
-                                  tz == Py_None ? _PyTime_localtime :
+                                  tz == Py_None ? _PyTime_localtime_no_dst :
                                   _PyTime_gmtime,
                                   tz);
     if (self != NULL && tz != Py_None) {
@@ -5837,7 +5837,7 @@ datetime_datetime_fromtimestamp_impl(PyTypeObject *type, PyObject *timestamp,
         return NULL;
 
     self = datetime_from_timestamp(type,
-                                   tzinfo == Py_None ? _PyTime_localtime :
+                                   tzinfo == Py_None ? _PyTime_localtime_no_dst :
                                    _PyTime_gmtime,
                                    timestamp,
                                    tzinfo);

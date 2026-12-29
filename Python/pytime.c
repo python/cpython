@@ -311,7 +311,8 @@ _PyTime_calc_yday(const SYSTEMTIME *st)
 // Fallback for negative timestamps that localtime_s/gmtime_s cannot handle.
 // Return 0 on success. Return -1 on error.
 static int
-_PyTime_windows_filetime(time_t timer, struct tm *tm, int is_local)
+_PyTime_windows_filetime(time_t timer, struct tm *tm, int is_local,
+                         int need_dst)
 {
     /* Check for underflow - FILETIME epoch is 1601-01-01 */
     if (timer < -SECS_BETWEEN_EPOCHS) {
@@ -360,8 +361,29 @@ _PyTime_windows_filetime(time_t timer, struct tm *tm, int is_local)
     // `time.gmtime` and `time.localtime` will return `struct_time` containing this
     tm->tm_yday = _PyTime_calc_yday(&st_result);
 
-    /* DST flag: -1 (unknown) for local time on historical dates, 0 for UTC */
-    tm->tm_isdst = is_local ? -1 : 0;
+    // The Windows CRT formats an unknown DST flag (-1) as daylight time.
+    // Classify the bias applied by SystemTimeToTzSpecificLocalTime() using
+    // the time zone rule for the resulting local year.
+    tm->tm_isdst = is_local && !need_dst ? -1 : 0;
+    if (is_local && need_dst) {
+        TIME_ZONE_INFORMATION tz;
+        if (!GetTimeZoneInformationForYear(st_result.wYear, NULL, &tz)) {
+            PyErr_SetFromWindowsErr(0);
+            return -1;
+        }
+
+        // Compare the applied UTC bias in minutes, allowing for midnight
+        // wraparound. The CRT's TZ setting can differ from the system zone.
+        int bias = (st_utc.wHour - st_result.wHour) * 60
+                   + st_utc.wMinute - st_result.wMinute;
+        int dst_bias = tz.Bias + tz.DaylightBias;
+        if (tz.DaylightDate.wMonth && tz.StandardDate.wMonth &&
+            tz.StandardBias != tz.DaylightBias &&
+            (bias - dst_bias) % (24 * 60) == 0)
+        {
+            tm->tm_isdst = 1;
+        }
+    }
 
     return 0;
 }
@@ -1674,6 +1696,17 @@ PyTime_PerfCounterRaw(PyTime_t *result)
 }
 
 
+#ifdef MS_WINDOWS
+int
+_PyTime_localtime_no_dst(time_t t, struct tm *tm)
+{
+    if (t < 0) {
+        return _PyTime_windows_filetime(t, tm, 1, 0);
+    }
+    return _PyTime_localtime(t, tm);
+}
+#endif
+
 int
 _PyTime_localtime(time_t t, struct tm *tm)
 {
@@ -1690,7 +1723,7 @@ _PyTime_localtime(time_t t, struct tm *tm)
     }
 
     /* For negative timestamps, use FILETIME-based conversion */
-    return _PyTime_windows_filetime(t, tm, 1);
+    return _PyTime_windows_filetime(t, tm, 1, 1);
 #else /* !MS_WINDOWS */
 
 #if defined(_AIX) && (SIZEOF_TIME_T < 8)
@@ -1733,7 +1766,7 @@ _PyTime_gmtime(time_t t, struct tm *tm)
     }
 
     /* For negative timestamps, use FILETIME-based conversion */
-    return _PyTime_windows_filetime(t, tm, 0);
+    return _PyTime_windows_filetime(t, tm, 0, 0);
 #else /* !MS_WINDOWS */
     if (gmtime_r(&t, tm) == NULL) {
 #ifdef EINVAL
