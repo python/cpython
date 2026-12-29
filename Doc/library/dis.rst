@@ -1551,13 +1551,13 @@ iterations of the loop.
 
    .. versionadded:: 3.13
 
-.. opcode:: STORE_FAST_LOAD_FAST (var_nums)
+.. opcode:: STORE_FAST_LOAD_FAST_BORROW (var_nums)
 
    Stores ``STACK.pop()`` into the local ``co_varnames[var_nums >> 4]``
-   and pushes a reference to the local ``co_varnames[var_nums & 15]``
+   and pushes a borrowed reference to the local ``co_varnames[var_nums & 15]``
    onto the stack.
 
-   .. versionadded:: 3.13
+   .. versionadded:: 3.16
 
 .. opcode:: DELETE_FAST (var_num)
 

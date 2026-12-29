@@ -118,7 +118,7 @@ extern "C" {
 #define STORE_ATTR                             105
 #define STORE_DEREF                            106
 #define STORE_FAST                             107
-#define STORE_FAST_LOAD_FAST                   108
+#define STORE_FAST_LOAD_FAST_BORROW            108
 #define STORE_FAST_STORE_FAST                  109
 #define STORE_GLOBAL                           110
 #define STORE_NAME                             111

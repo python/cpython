@@ -1316,6 +1316,10 @@ CPython bytecode changes
   is now compiled as :opcode:`PUSH_NULL`, :opcode:`STORE_DEREF`.
   (Contributed by Aleksandr Tseluyko in :gh:`145858`.)
 
+* Replaced the :opcode:`!STORE_FAST_LOAD_FAST` opcode with
+  :opcode:`STORE_FAST_LOAD_FAST_BORROW`, which pushes a borrowed reference.
+  (Contributed by Pieter Eendebak in :gh:`160921`.)
+
 
 Removed
 ========
