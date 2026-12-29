@@ -2090,7 +2090,7 @@ class MinidomTest(unittest.TestCase):
 
     @support.subTests("create", ("createTextNode", "createCDATASection",
                                  "createComment"))
-    @support.subTests("offset,count,arg,expected", (
+    @support.subTests(("offset", "count", "arg", "expected"), (
         (1, 2, "XYZ", "aXYZd"),
         (1, 2, "", "ad"),
         (1, 100, "X", "aX"),
