@@ -1,0 +1,4 @@
+:func:`termios.tcgetattr` and :mod:`termios` flag constants with the high
+bit set (for example, :data:`!termios.CRTSCTS`) are no longer negative on
+platforms with 32-bit C ``long``. :func:`termios.tcsetattr` now accepts
+such non-negative values.

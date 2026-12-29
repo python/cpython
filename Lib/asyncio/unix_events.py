@@ -8,11 +8,9 @@ import selectors
 import signal
 import socket
 import stat
-import subprocess
 import sys
 import threading
 import warnings
-import inspect
 
 from . import base_events
 from . import base_subprocess
@@ -22,9 +20,13 @@ from . import events
 from . import exceptions
 from . import futures
 from . import selector_events
+from . import sslproto
 from . import tasks
 from . import transports
 from .log import logger
+
+lazy import inspect
+lazy import subprocess
 
 
 __all__ = (
@@ -241,6 +243,8 @@ class _UnixSelectorEventLoop(selector_events.BaseSelectorEventLoop):
             if ssl_shutdown_timeout is not None:
                 raise ValueError(
                     'ssl_shutdown_timeout is only meaningful with ssl')
+        sslproto._check_ssl_timeouts(ssl_handshake_timeout,
+                                     ssl_shutdown_timeout)
 
         if path is not None:
             if sock is not None:
@@ -287,6 +291,9 @@ class _UnixSelectorEventLoop(selector_events.BaseSelectorEventLoop):
         if ssl_shutdown_timeout is not None and not ssl:
             raise ValueError(
                 'ssl_shutdown_timeout is only meaningful with ssl')
+
+        sslproto._check_ssl_timeouts(ssl_handshake_timeout,
+                                     ssl_shutdown_timeout)
 
         if path is not None:
             if sock is not None:

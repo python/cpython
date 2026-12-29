@@ -62,19 +62,18 @@ _asyncio_Future___init___helper(PyObject *self, PyObject *const *args,
     };
     #undef KWTUPLE
     PyObject *argsbuf[1];
-    PyObject * const *fastargs;
     Py_ssize_t noptargs = nargs + nkw - 0;
     PyObject *loop = Py_None;
 
-    fastargs = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
+    args = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
             /*minpos*/ 0, /*maxpos*/ 0, /*minkw*/ 0, /*varpos*/ 0, argsbuf);
-    if (!fastargs) {
+    if (!args) {
         goto exit;
     }
     if (!noptargs) {
         goto skip_optional_kwonly;
     }
-    loop = fastargs[0];
+    loop = args[0];
 skip_optional_kwonly:
     return_value = _asyncio_Future___init___impl((FutureObj *)self, loop);
 
@@ -256,7 +255,7 @@ exit:
 }
 
 PyDoc_STRVAR(_asyncio_Future_add_done_callback__doc__,
-"add_done_callback($self, fn, /, *, context=<unrepresentable>)\n"
+"add_done_callback($self, fn, /, *, context=None)\n"
 "--\n"
 "\n"
 "Add a callback to be run when the future becomes done.\n"
@@ -306,7 +305,7 @@ _asyncio_Future_add_done_callback(PyObject *self, PyTypeObject *cls, PyObject *c
     PyObject *argsbuf[2];
     Py_ssize_t noptargs = nargs + (kwnames ? PyTuple_GET_SIZE(kwnames) : 0) - 1;
     PyObject *fn;
-    PyObject *context = NULL;
+    PyObject *context = Py_None;
 
     args = _PyArg_UnpackKeywords(args, nargs, NULL, kwnames, &_parser,
             /*minpos*/ 1, /*maxpos*/ 1, /*minkw*/ 0, /*varpos*/ 0, argsbuf);
@@ -823,7 +822,6 @@ _asyncio_Task___init___helper(PyObject *self, PyObject *const *args,
     };
     #undef KWTUPLE
     PyObject *argsbuf[5];
-    PyObject * const *fastargs;
     Py_ssize_t noptargs = nargs + nkw - 1;
     PyObject *coro;
     PyObject *loop = Py_None;
@@ -831,34 +829,34 @@ _asyncio_Task___init___helper(PyObject *self, PyObject *const *args,
     PyObject *context = Py_None;
     int eager_start = 0;
 
-    fastargs = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
+    args = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
             /*minpos*/ 1, /*maxpos*/ 1, /*minkw*/ 0, /*varpos*/ 0, argsbuf);
-    if (!fastargs) {
+    if (!args) {
         goto exit;
     }
-    coro = fastargs[0];
+    coro = args[0];
     if (!noptargs) {
         goto skip_optional_kwonly;
     }
-    if (fastargs[1]) {
-        loop = fastargs[1];
+    if (args[1]) {
+        loop = args[1];
         if (!--noptargs) {
             goto skip_optional_kwonly;
         }
     }
-    if (fastargs[2]) {
-        name = fastargs[2];
+    if (args[2]) {
+        name = args[2];
         if (!--noptargs) {
             goto skip_optional_kwonly;
         }
     }
-    if (fastargs[3]) {
-        context = fastargs[3];
+    if (args[3]) {
+        context = args[3];
         if (!--noptargs) {
             goto skip_optional_kwonly;
         }
     }
-    eager_start = PyObject_IsTrue(fastargs[4]);
+    eager_start = PyObject_IsTrue(args[4]);
     if (eager_start < 0) {
         goto exit;
     }
@@ -2148,6 +2146,24 @@ _asyncio_future_discard_from_awaited_by(PyObject *module, PyObject *const *args,
 exit:
     return return_value;
 }
+
+PyDoc_STRVAR(_asyncio__clear_caches__doc__,
+"_clear_caches($module, /)\n"
+"--\n"
+"\n"
+"Clear internal caches. Used for internal tests.");
+
+#define _ASYNCIO__CLEAR_CACHES_METHODDEF    \
+    {"_clear_caches", (PyCFunction)_asyncio__clear_caches, METH_NOARGS, _asyncio__clear_caches__doc__},
+
+static PyObject *
+_asyncio__clear_caches_impl(PyObject *module);
+
+static PyObject *
+_asyncio__clear_caches(PyObject *module, PyObject *Py_UNUSED(ignored))
+{
+    return _asyncio__clear_caches_impl(module);
+}
 #define _ASYNCIO_FUTURE__ASYNCIO_AWAITED_BY_GETSETDEF {"_asyncio_awaited_by", (getter)_asyncio_Future__asyncio_awaited_by_get, (setter)NULL, NULL},
 
 #define _ASYNCIO_FUTURE__ASYNCIO_FUTURE_BLOCKING_GETSETDEF {"_asyncio_future_blocking", (getter)_asyncio_Future__asyncio_future_blocking_get, (setter)_asyncio_Future__asyncio_future_blocking_set, NULL},
@@ -2176,4 +2192,4 @@ exit:
 
 #define _ASYNCIO_TASK__FUT_WAITER_GETSETDEF {"_fut_waiter", (getter)_asyncio_Task__fut_waiter_get, (setter)NULL, NULL},
 
-/*[clinic end generated code: output=da5f44b3f6de9883 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=f6e8dab4ebdd23d8 input=a9049054013a1b77]*/

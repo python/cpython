@@ -1,0 +1,4 @@
+With ``--enable-relocatable``, :func:`sysconfig.get_config_vars` now gives
+the current location of the installation in the variables that hold a path
+inside it, like ``LIBDIR`` and ``INCLUDEPY``, and not the ``--prefix`` it was
+configured with.

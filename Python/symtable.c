@@ -44,6 +44,9 @@
 #define NAMED_EXPR_COMP_IN_CLASS \
 "assignment expression within a comprehension cannot be used in a class body"
 
+#define NAMED_EXPR_COMP_IN_ANNOTATION \
+"assignment expression within a comprehension cannot be used within an annotation"
+
 #define NAMED_EXPR_COMP_IN_TYPEVAR_BOUND \
 "assignment expression within a comprehension cannot be used in a TypeVar bound"
 
@@ -1159,12 +1162,13 @@ error:
 static int
 analyze_child_block(PySTEntryObject *entry, PyObject *bound, PyObject *free,
                     PyObject *global, PyObject *type_params,
-                    PySTEntryObject *class_entry, PyObject **child_free);
+                    PySTEntryObject *class_entry, PyObject **child_free,
+                    PyObject *parent_inlined_cells);
 
 static int
 analyze_block(PySTEntryObject *ste, PyObject *bound, PyObject *free,
               PyObject *global, PyObject *type_params,
-              PySTEntryObject *class_entry)
+              PySTEntryObject *class_entry, PyObject *parent_inlined_cells)
 {
     PyObject *name, *v, *local = NULL, *scopes = NULL, *newbound = NULL;
     PyObject *newglobal = NULL, *newfree = NULL, *inlined_cells = NULL;
@@ -1297,7 +1301,8 @@ analyze_block(PySTEntryObject *ste, PyObject *bound, PyObject *free,
         // and analyze_cells, so their loads are USE here and do not force
         // a cell unless a real nested unit needs one.
         if (!analyze_child_block(entry, newbound, newfree, newglobal,
-                                 type_params, new_class_entry, &child_free))
+                                 type_params, new_class_entry, &child_free,
+                                 inlined_cells))
         {
             goto error;
         }
@@ -1349,6 +1354,16 @@ analyze_block(PySTEntryObject *ste, PyObject *bound, PyObject *free,
     if (!temp)
         goto error;
     Py_DECREF(temp);
+    /* An inlined comprehension shares its enclosing unit's slots, so cells
+       of comprehensions nested in it are cells of the enclosing unit too.
+       Pass them up instead of dropping them with this block's set. */
+    if (ste->ste_type == InlinedComprehensionBlock) {
+        assert(parent_inlined_cells != NULL);
+        temp = PyNumber_InPlaceOr(parent_inlined_cells, inlined_cells);
+        if (!temp)
+            goto error;
+        Py_DECREF(temp);
+    }
     success = 1;
  error:
     Py_XDECREF(scopes);
@@ -1365,7 +1380,8 @@ analyze_block(PySTEntryObject *ste, PyObject *bound, PyObject *free,
 static int
 analyze_child_block(PySTEntryObject *entry, PyObject *bound, PyObject *free,
                     PyObject *global, PyObject *type_params,
-                    PySTEntryObject *class_entry, PyObject** child_free)
+                    PySTEntryObject *class_entry, PyObject** child_free,
+                    PyObject *parent_inlined_cells)
 {
     PyObject *temp_bound = NULL, *temp_global = NULL, *temp_free = NULL;
     PyObject *temp_type_params = NULL;
@@ -1391,7 +1407,7 @@ analyze_child_block(PySTEntryObject *entry, PyObject *bound, PyObject *free,
         goto error;
 
     if (!analyze_block(entry, temp_bound, temp_free, temp_global,
-                       temp_type_params, class_entry))
+                       temp_type_params, class_entry, parent_inlined_cells))
         goto error;
     *child_free = temp_free;
     Py_DECREF(temp_bound);
@@ -1426,7 +1442,7 @@ symtable_analyze(struct symtable *st)
         Py_DECREF(global);
         return 0;
     }
-    r = analyze_block(st->st_top, NULL, free, global, type_params, NULL);
+    r = analyze_block(st->st_top, NULL, free, global, type_params, NULL, NULL);
     Py_DECREF(free);
     Py_DECREF(global);
     Py_DECREF(type_params);
@@ -1924,6 +1940,7 @@ symtable_visit_stmt(struct symtable *st, stmt_ty s)
             VISIT_SEQ_WITH_NULL(st, expr, s->v.FunctionDef.args->kw_defaults);
         if (s->v.FunctionDef.decorator_list)
             VISIT_SEQ(st, expr, s->v.FunctionDef.decorator_list);
+        int is_in_class = st->st_cur->ste_type == ClassBlock;
         if (asdl_seq_LEN(s->v.FunctionDef.type_params) > 0) {
             if (!symtable_enter_type_param_block(
                     st, s->v.FunctionDef.name,
@@ -1941,6 +1958,9 @@ symtable_visit_stmt(struct symtable *st, stmt_ty s)
                                            LOCATION(s));
         if (!new_ste) {
             return 0;
+        }
+        if (is_in_class) {
+            new_ste->ste_method = 1;
         }
 
         if (_PyAST_GetDocString(s->v.FunctionDef.body)) {
@@ -2309,6 +2329,7 @@ symtable_visit_stmt(struct symtable *st, stmt_ty s)
                                 s->v.AsyncFunctionDef.args->kw_defaults);
         if (s->v.AsyncFunctionDef.decorator_list)
             VISIT_SEQ(st, expr, s->v.AsyncFunctionDef.decorator_list);
+        int is_in_class = st->st_cur->ste_type == ClassBlock;
         if (asdl_seq_LEN(s->v.AsyncFunctionDef.type_params) > 0) {
             if (!symtable_enter_type_param_block(
                     st, s->v.AsyncFunctionDef.name,
@@ -2326,6 +2347,9 @@ symtable_visit_stmt(struct symtable *st, stmt_ty s)
                                            LOCATION(s));
         if (!new_ste) {
             return 0;
+        }
+        if (is_in_class) {
+            new_ste->ste_method = 1;
         }
 
         if (_PyAST_GetDocString(s->v.AsyncFunctionDef.body)) {
@@ -2448,14 +2472,18 @@ symtable_extend_namedexpr_scope(struct symtable *st, expr_ty e)
 
             return symtable_add_def_helper(st, target_name, DEF_GLOBAL, ste, LOCATION(e));
         }
-        /* Disallow usage in ClassBlock and type scopes */
+        /* Disallow usage in ClassBlock, annotation, and type scopes */
         if (ste->ste_type == ClassBlock ||
+            ste->ste_type == AnnotationBlock ||
             ste->ste_type == TypeParametersBlock ||
             ste->ste_type == TypeAliasBlock ||
             ste->ste_type == TypeVariableBlock) {
             switch (ste->ste_type) {
                 case ClassBlock:
                     PyErr_Format(PyExc_SyntaxError, NAMED_EXPR_COMP_IN_CLASS);
+                    break;
+                case AnnotationBlock:
+                    PyErr_Format(PyExc_SyntaxError, NAMED_EXPR_COMP_IN_ANNOTATION);
                     break;
                 case TypeParametersBlock:
                     PyErr_Format(PyExc_SyntaxError, NAMED_EXPR_COMP_IN_TYPEPARAM);
@@ -2474,8 +2502,8 @@ symtable_extend_namedexpr_scope(struct symtable *st, expr_ty e)
         }
     }
 
-    /* We should always find either a function-like block, ModuleBlock or ClassBlock
-       and should never fall to this case
+    /* We should always find either a function-like block, ModuleBlock, ClassBlock,
+       or annotation/type scope and should never fall to this case
     */
     Py_UNREACHABLE();
     return 0;

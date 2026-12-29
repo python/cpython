@@ -6,6 +6,7 @@ proactor is only implemented on Windows with IOCP.
 
 __all__ = 'BaseProactorEventLoop',
 
+import errno
 import io
 import os
 import socket
@@ -13,6 +14,7 @@ import warnings
 import signal
 import threading
 import collections
+import weakref
 
 from . import base_events
 from . import constants
@@ -63,6 +65,11 @@ class _ProactorBasePipeTransport(transports._FlowControlMixin,
         self._called_connection_lost = False
         self._eof_written = False
         self._empty_waiter = None
+        if sock is not None:
+            # The transport now owns the socket
+            fd = sock.fileno()
+            self._loop._transports[fd] = self
+            self._loop._drop_fd_callbacks(fd)
         if self._server is not None:
             self._server._attach(self)
         self._loop.call_soon(self._protocol.connection_made, self)
@@ -163,20 +170,29 @@ class _ProactorBasePipeTransport(transports._FlowControlMixin,
             # end then it may fail with ERROR_NETNAME_DELETED if we
             # just close our end.  First calling shutdown() seems to
             # cure it, but maybe using DisconnectEx() would be better.
-            if hasattr(self._sock, 'shutdown') and self._sock.fileno() != -1:
-                try:
-                    self._sock.shutdown(socket.SHUT_RDWR)
-                except ConnectionError:
-                    # The connection is already gone.
-                    # The peer has already reset the connection.
-                    pass
-            self._sock.close()
-            self._sock = None
-            server = self._server
-            if server is not None:
-                server._detach(self)
-                self._server = None
-            self._called_connection_lost = True
+            try:
+                if (hasattr(self._sock, 'shutdown')
+                        and self._sock.fileno() != -1):
+                    try:
+                        self._sock.shutdown(socket.SHUT_RDWR)
+                    except ConnectionError:
+                        # The connection is already gone.
+                        # The peer has already reset the connection.
+                        pass
+                    except OSError as err:
+                        # ENOTCONN: e.g. the socket was never connected.
+                        if err.errno != errno.ENOTCONN:
+                            raise
+            finally:
+                # Close and detach even if shutdown() raised, or
+                # Server.wait_closed() hangs.
+                self._sock.close()
+                self._sock = None
+                server = self._server
+                if server is not None:
+                    server._detach(self)
+                    self._server = None
+                self._called_connection_lost = True
 
     def get_write_buffer_size(self):
         size = self._pending_write
@@ -668,11 +684,31 @@ class BaseProactorEventLoop(base_events.BaseEventLoop):
         self._selector = proactor   # convenient alias
         self._self_reading_future = None
         self._accept_futures = {}   # socket file descriptor => Future
+        self._transports = weakref.WeakValueDictionary()
         proactor.set_loop(self)
         self._make_self_pipe()
         if threading.current_thread() is threading.main_thread():
             # wakeup fd can only be installed to a file descriptor from the main thread
             signal.set_wakeup_fd(self._csock.fileno())
+
+    def _ensure_fd_no_transport(self, fd):
+        fileno = fd
+        if not isinstance(fileno, int):
+            try:
+                fileno = int(fileno.fileno())
+            except (AttributeError, TypeError, ValueError):
+                # This code matches selectors._fileobj_to_fd function.
+                raise ValueError(f"Invalid file object: {fd!r}") from None
+        transport = self._transports.get(fileno)
+        if transport and not transport.is_closing():
+            raise RuntimeError(
+                f'File descriptor {fd!r} is used by transport '
+                f'{transport!r}')
+
+    def _drop_fd_callbacks(self, fd):
+        # A transport or server now owns fd: drop the reader and writer
+        # callbacks registered for it, as they cannot be removed any more.
+        pass
 
     def _make_socket_transport(self, sock, protocol, waiter=None,
                                extra=None, server=None, context=None):
@@ -870,6 +906,8 @@ class BaseProactorEventLoop(base_events.BaseEventLoop):
                        sslcontext=None, server=None, backlog=100,
                        ssl_handshake_timeout=None,
                        ssl_shutdown_timeout=None, context=None):
+        # The server now owns the socket
+        self._drop_fd_callbacks(sock.fileno())
 
         def loop(f=None):
             try:
@@ -878,22 +916,36 @@ class BaseProactorEventLoop(base_events.BaseEventLoop):
                     if self._debug:
                         logger.debug("%r got a new connection from %r: %r",
                                      server, addr, conn)
-                    protocol = protocol_factory()
-                    if server is not None and not server.is_serving():
-                        # The server was closed after the connection was
-                        # accepted.
+                    protocol = None
+                    try:
+                        protocol = protocol_factory()
+                        if server is not None and not server.is_serving():
+                            # The server was closed after the connection was
+                            # accepted.
+                            conn.close()
+                            return
+                        if sslcontext is not None:
+                            self._make_ssl_transport(
+                                conn, protocol, sslcontext, server_side=True,
+                                extra={'peername': addr}, server=server,
+                                ssl_handshake_timeout=ssl_handshake_timeout,
+                                ssl_shutdown_timeout=ssl_shutdown_timeout)
+                        else:
+                            self._make_socket_transport(
+                                conn, protocol,
+                                extra={'peername': addr}, server=server)
+                    except (SystemExit, KeyboardInterrupt):
+                        raise
+                    except BaseException as exc:
                         conn.close()
-                        return
-                    if sslcontext is not None:
-                        self._make_ssl_transport(
-                            conn, protocol, sslcontext, server_side=True,
-                            extra={'peername': addr}, server=server,
-                            ssl_handshake_timeout=ssl_handshake_timeout,
-                            ssl_shutdown_timeout=ssl_shutdown_timeout)
-                    else:
-                        self._make_socket_transport(
-                            conn, protocol,
-                            extra={'peername': addr}, server=server)
+                        exc_context = {
+                            'message': 'Error on transport creation '
+                                       'for incoming connection',
+                            'exception': exc,
+                        }
+                        if protocol is not None:
+                            exc_context['protocol'] = protocol
+                        self.call_exception_handler(exc_context)
                 if self.is_closed():
                     return
                 f = self._proactor.accept(sock)

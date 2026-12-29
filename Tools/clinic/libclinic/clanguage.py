@@ -222,7 +222,7 @@ class CLanguage(Language):
         params: dict[int, Parameter],
         argname_fmt: str | None = None,
         *,
-        fastcall: bool,
+        vectorcall: bool,
         codegen: CodeGen,
     ) -> str:
         assert len(params) > 0
@@ -236,7 +236,7 @@ class CLanguage(Language):
             if p.is_optional():
                 if argname_fmt:
                     conditions.append(f"nargs < {i+1} && {argname_fmt % i}")
-                elif fastcall:
+                elif vectorcall:
                     conditions.append(f"nargs < {i+1} && PySequence_Contains(kwnames, {c_id(p.name)})")
                     containscheck = "PySequence_Contains"
                     codegen.add_include('pycore_runtime.h', '_Py_ID()')
@@ -250,7 +250,7 @@ class CLanguage(Language):
         if len(conditions) > 1:
             condition = f"(({condition}))"
         if last_param.is_optional():
-            if fastcall:
+            if vectorcall:
                 if limited_capi:
                     condition = f"kwnames && PyTuple_Size(kwnames) && {condition}"
                 else:
@@ -439,7 +439,7 @@ class CLanguage(Language):
         template_dict['impl_arguments'] = ", ".join(data.impl_arguments)
 
         # First vectorcall argument depends on method.
-        if f.vectorcall and f.cls:
+        if f.tp_vectorcall and f.cls:
             if f.kind is METHOD_INIT:
                 vc_first = f"({f.cls.typedef})self"
             elif f.kind is METHOD_NEW:

@@ -1,15 +1,30 @@
 import functools
-import inspect
 import reprlib
 import sys
 import traceback
+import types
 
 from . import constants
 
 
+def _unwrap(func):
+    # inspect.unwrap() is not used because this code can be called by
+    # Task.__del__() at interpreter shutdown, when inspect can no longer
+    # be imported.
+    original = func
+    seen = {id(func): func}
+    limit = sys.getrecursionlimit()
+    while not isinstance(func, type) and hasattr(func, '__wrapped__'):
+        func = func.__wrapped__
+        if id(func) in seen or len(seen) >= limit:
+            raise ValueError(f'wrapper loop when unwrapping {original!r}')
+        seen[id(func)] = func
+    return func
+
+
 def _get_function_source(func):
-    func = inspect.unwrap(func)
-    if inspect.isfunction(func):
+    func = _unwrap(func)
+    if isinstance(func, types.FunctionType):
         code = func.__code__
         return (code.co_filename, code.co_firstlineno)
     if isinstance(func, functools.partial):

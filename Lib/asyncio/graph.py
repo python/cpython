@@ -10,6 +10,8 @@ from . import events
 from . import futures
 from . import tasks
 
+lazy import inspect
+
 __all__ = (
     'capture_call_graph',
     'format_call_graph',
@@ -71,8 +73,8 @@ def _build_graph_for_future(
             if coro.gi_frame is not None:
                 st.append(FrameCallGraphEntry(coro.gi_frame))
             coro = coro.gi_yieldfrom
-        elif hasattr(coro, 'aga_gen'):
-            # An asend()/athrow() awaitable: step over it to its generator
+        elif getattr(coro, 'aga_state', None) == inspect.AGA_RUNNING:
+            # Only follow the generator while this awaitable is driving it.
             coro = coro.aga_gen
         else:
             break
