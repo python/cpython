@@ -311,6 +311,18 @@ id(foo)''')
         self.assertTrue(m,
                         msg='Unexpected new-style class rendering %r' % gdb_repr)
 
+    def test_class_named_like_static_type(self):
+        'Verify the pretty-printing of an instance of a class named "cell"'
+        gdb_repr, gdb_output = self.get_gdb_repr('''
+class cell:
+    pass
+foo = cell()
+foo.an_int = 42
+id(foo)''')
+        m = re.match(r'<cell\(an_int=42\) at remote 0x-?[0-9a-f]+>', gdb_repr)
+        self.assertTrue(m,
+                        msg='Unexpected new-style class rendering %r' % gdb_repr)
+
     def test_method_descriptor(self):
         gdb_repr, gdb_output = self.get_gdb_repr('id(list.append)')
         self.assertEqual(gdb_repr, "<method 'append' of 'list' objects>")

@@ -378,8 +378,6 @@ class PyObjectPtr(object):
                     'frozenset' : PySetObjectPtr,
                     'frozendict' : PyDictObjectPtr,
                     'builtin_function_or_method' : PyCFunctionObjectPtr,
-                    'method_descriptor': PyMethodDescrObjectPtr,
-                    'cell': PyCellObjectPtr,
                     'method-wrapper': wrapperobject,
                     'float': PyFloatObjectPtr,
                     }
@@ -388,6 +386,12 @@ class PyObjectPtr(object):
 
         if tp_flags & Py_TPFLAGS_HEAPTYPE:
             return HeapTypeObjectPtr
+
+        # Static types whose name can also be the name of a heap type.
+        if tp_name == 'method_descriptor':
+            return PyMethodDescrObjectPtr
+        if tp_name == 'cell':
+            return PyCellObjectPtr
 
         if tp_flags & Py_TPFLAGS_LONG_SUBCLASS:
             return PyLongObjectPtr
@@ -2257,8 +2261,11 @@ def print_traceback_helper(full_info):
             if frame.is_evalframe():
                 # The interpreter frames of an older _PyEval_EvalFrameDefault
                 # frame follow the ones which have just been printed. Only
-                # look them up from the gdb frame if they are unknown.
-                if first or not interp_frame:
+                # look them up from the gdb frame if they are unknown, or if
+                # the base frame of a thread state was reached: the older
+                # frames then belong to another thread state, such as the
+                # one of the interpreter which runs a subinterpreter.
+                if first or not interp_frame or interp_frame.is_shim():
                     pyop = frame.get_pyop()
                     if pyop is not None:
                         # Use the _PyInterpreterFrame from the gdb frame
