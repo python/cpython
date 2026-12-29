@@ -1032,14 +1032,21 @@ clone_combined_dict_keys(PyDictObject *orig)
         ASSERT_DICT_LOCKED(orig);
     }
 
-    size_t keys_size = _PyDict_KeysSize(orig->ma_keys);
-    PyDictKeysObject *keys = PyMem_Malloc(keys_size);
+    PyDictKeysObject *src = orig->ma_keys;
+    size_t keys_size = _PyDict_KeysSize(src);
+    PyDictKeysObject *keys = NULL;
+    if (DK_LOG_SIZE(src) == PyDict_LOG_MINSIZE && DK_IS_UNICODE(src)) {
+        keys = _Py_FREELIST_POP_MEM(dictkeys);
+    }
     if (keys == NULL) {
-        PyErr_NoMemory();
-        return NULL;
+        keys = PyMem_Malloc(keys_size);
+        if (keys == NULL) {
+            PyErr_NoMemory();
+            return NULL;
+        }
     }
 
-    memcpy(keys, orig->ma_keys, keys_size);
+    memcpy(keys, src, keys_size);
 
     /* The keys version must be unique per keys object: the specializer
        and the JIT optimizer rely on it to identify a dict's keys. */
