@@ -3613,7 +3613,6 @@ class _TestRemoteManager(BaseTestCase):
         del queue
 
 
-    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
     @support.skip_if_sanitizer('TSan: leaks threads', thread=True)
     def test_reconnect(self):
         # gh-73344: proxies created after a new connect() should not reuse
