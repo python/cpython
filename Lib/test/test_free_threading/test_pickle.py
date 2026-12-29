@@ -74,5 +74,40 @@ class TestPickleFreeThreading(unittest.TestCase):
         with threading_helper.start_threads(threads):
             pass
 
+    def test_picklebuffer_concurrent_release(self):
+        # gh-165020: Concurrent PickleBuffer.release(), memoryview(), and raw()
+        # must not double-release or access a freed underlying exporter.
+        stop = threading.Event()
+        current = [None]
+
+        def releaser():
+            while not stop.is_set():
+                pb = current[0]
+                if pb is not None:
+                    pb.release()
+
+        def reader(use_raw):
+            while not stop.is_set():
+                pb = current[0]
+                if pb is not None:
+                    try:
+                        with (pb.raw() if use_raw else memoryview(pb)):
+                            pass
+                    except ValueError:
+                        pass
+
+        threads = [
+            threading.Thread(target=releaser),
+            threading.Thread(target=releaser),
+            threading.Thread(target=reader, args=(False,)),
+            threading.Thread(target=reader, args=(True,)),
+        ]
+        with threading_helper.start_threads(threads, unlock=stop.set):
+            for _ in range(3000):
+                pb = pickle.PickleBuffer(bytearray(64))
+                current[0] = pb
+                pb.release()
+            stop.set()
+
 if __name__ == "__main__":
     unittest.main()

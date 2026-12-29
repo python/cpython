@@ -142,11 +142,65 @@ class PickleBufferTest(unittest.TestCase):
         arr = ndarray(list(range(12)), shape=(4, 3), format='<i')[::2]
         self.check_raw_non_contiguous(arr)
 
+    def test_release_reentrant(self):
+        # gh-165020: Re-entrant release() during __release_buffer__ must not
+        # double-release the underlying buffer.
+        releases = 0
+        saw_mv_error = False
+        saw_raw_error = False
+        pb = None
+
+        class BA(bytearray):
+            def __release_buffer__(ba_self, view):
+                nonlocal releases, saw_mv_error, saw_raw_error
+                releases += 1
+                if pb is not None:
+                    pb.release()
+                    try:
+                        memoryview(pb)
+                    except ValueError:
+                        saw_mv_error = True
+                    try:
+                        pb.raw()
+                    except ValueError:
+                        saw_raw_error = True
+
+        ba = BA(b"abcd")
+        with memoryview(ba) as mv:
+            pb = PickleBuffer(ba)
+            pb.release()
+            self.assertEqual(releases, 1)
+            self.assertTrue(saw_mv_error)
+            self.assertTrue(saw_raw_error)
+            with self.assertRaises(BufferError):
+                ba.clear()
+            self.assertEqual(bytes(mv), b"abcd")
+        ba.clear()
+        self.assertEqual(ba, b"")
+
     def test_raw_released(self):
         pb = PickleBuffer(b"foo")
         pb.release()
         with self.assertRaises(ValueError) as raises:
             pb.raw()
+
+    def test_raw_non_contiguous_after_export_change(self):
+        # gh-165020: raw() must validate the newly acquired buffer's layout.
+        _testbuffer = import_helper.import_module("_testbuffer")
+        arr = _testbuffer.ndarray(
+            list(range(12)), shape=(4, 3), format="<i",
+            flags=_testbuffer.ND_VAREXPORT,
+        )
+        pb = PickleBuffer(arr)
+        try:
+            arr.push(list(range(12)), shape=(2, 3), strides=(24, 4), format="<i")
+            try:
+                with self.assertRaisesRegex(BufferError, "non-contiguous"):
+                    pb.raw()
+            finally:
+                arr.pop()
+        finally:
+            pb.release()
 
 
 if __name__ == "__main__":

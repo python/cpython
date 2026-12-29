@@ -23,6 +23,26 @@ typedef struct {
     PyObject *weakreflist;
 } PyPickleBufferObject;
 
+static void
+picklebuf_release_view(PyPickleBufferObject *self)
+{
+    /* Detach the view first: releasing it can run arbitrary code.
+       view.shape and view.strides may still point into self->view. */
+    Py_buffer view;
+    Py_BEGIN_CRITICAL_SECTION(self);
+    if (self->view.obj != NULL) {
+        view = self->view;
+        self->view.obj = NULL;
+    }
+    else {
+        view.obj = NULL;
+    }
+    Py_END_CRITICAL_SECTION();
+    if (view.obj != NULL) {
+        PyBuffer_Release(&view);
+    }
+}
+
 /* C API */
 
 PyObject *
@@ -55,7 +75,11 @@ PyPickleBuffer_GetBuffer(PyObject *obj)
                      Py_TYPE(obj)->tp_name);
         return NULL;
     }
-    if (self->view.obj == NULL) {
+    PyObject *view_obj;
+    Py_BEGIN_CRITICAL_SECTION(self);
+    view_obj = self->view.obj;
+    Py_END_CRITICAL_SECTION();
+    if (view_obj == NULL) {
         PyErr_SetString(PyExc_ValueError,
                         "operation forbidden on released PickleBuffer object");
         return NULL;
@@ -74,7 +98,7 @@ PyPickleBuffer_Release(PyObject *obj)
                      Py_TYPE(obj)->tp_name);
         return -1;
     }
-    PyBuffer_Release(&self->view);
+    picklebuf_release_view(self);
     return 0;
 }
 
@@ -118,7 +142,7 @@ static int
 picklebuf_clear(PyObject *op)
 {
     PyPickleBufferObject *self = (PyPickleBufferObject*)op;
-    PyBuffer_Release(&self->view);
+    picklebuf_release_view(self);
     return 0;
 }
 
@@ -128,7 +152,7 @@ picklebuf_dealloc(PyObject *op)
     PyPickleBufferObject *self = (PyPickleBufferObject*)op;
     PyObject_GC_UnTrack(self);
     FT_CLEAR_WEAKREFS(op, self->weakreflist);
-    PyBuffer_Release(&self->view);
+    picklebuf_release_view(self);
     Py_TYPE(self)->tp_free((PyObject *) self);
 }
 
@@ -138,12 +162,18 @@ static int
 picklebuf_getbuf(PyObject *op, Py_buffer *view, int flags)
 {
     PyPickleBufferObject *self = (PyPickleBufferObject*)op;
-    if (self->view.obj == NULL) {
+    PyObject *obj;
+    Py_BEGIN_CRITICAL_SECTION(self);
+    obj = Py_XNewRef(self->view.obj);
+    Py_END_CRITICAL_SECTION();
+    if (obj == NULL) {
         PyErr_SetString(PyExc_ValueError,
                         "operation forbidden on released PickleBuffer object");
         return -1;
     }
-    return PyObject_GetBuffer(self->view.obj, view, flags);
+    int res = PyObject_GetBuffer(obj, view, flags);
+    Py_DECREF(obj);
+    return res;
 }
 
 static void
@@ -166,24 +196,18 @@ static PyBufferProcs picklebuf_as_buffer = {
 static PyObject *
 picklebuf_raw(PyObject *op, PyObject *Py_UNUSED(ignored))
 {
-    PyPickleBufferObject *self = (PyPickleBufferObject*)op;
-    if (self->view.obj == NULL) {
-        PyErr_SetString(PyExc_ValueError,
-                        "operation forbidden on released PickleBuffer object");
-        return NULL;
-    }
-    if (self->view.suboffsets != NULL
-        || !PyBuffer_IsContiguous(&self->view, 'A')) {
-        PyErr_SetString(PyExc_BufferError,
-                        "cannot extract raw buffer from non-contiguous buffer");
-        return NULL;
-    }
-    PyObject *m = PyMemoryView_FromObject((PyObject *) self);
+    PyObject *m = PyMemoryView_FromObject(op);
     if (m == NULL) {
         return NULL;
     }
     PyMemoryViewObject *mv = (PyMemoryViewObject *) m;
-    assert(mv->view.suboffsets == NULL);
+    if (mv->view.suboffsets != NULL
+        || !PyBuffer_IsContiguous(&mv->view, 'A')) {
+        Py_DECREF(m);
+        PyErr_SetString(PyExc_BufferError,
+                        "cannot extract raw buffer from non-contiguous buffer");
+        return NULL;
+    }
     /* Mutate memoryview instance to make it a "raw" memoryview */
     mv->view.format = "B";
     mv->view.ndim = 1;
@@ -208,7 +232,7 @@ static PyObject *
 picklebuf_release(PyObject *op, PyObject *Py_UNUSED(ignored))
 {
     PyPickleBufferObject *self = (PyPickleBufferObject*)op;
-    PyBuffer_Release(&self->view);
+    picklebuf_release_view(self);
     Py_RETURN_NONE;
 }
 
