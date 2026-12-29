@@ -84,8 +84,9 @@ class PythonAPITestCase(unittest.TestCase):
         self.assertEqual(repr(py_object(object)), "py_object(%r)" % object)
 
 
+@support.cpython_only
 class LazyImportTestCase(unittest.TestCase):
-    @support.cpython_only
+
     @unittest.skipIf(sys.platform in ("android", "cygwin"),
                      "pythonapi needs sysconfig at import time")
     def test_lazy_import(self):
