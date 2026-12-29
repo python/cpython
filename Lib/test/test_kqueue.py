@@ -23,6 +23,11 @@ class TestKQueue(unittest.TestCase):
         self.assertTrue(kq.closed)
         self.assertRaises(ValueError, kq.fileno)
 
+    def test_constants(self):
+        # gh-72402: must not be negative if C long is 32-bit.
+        self.assertEqual(select.KQ_NOTE_EXIT, 0x80000000)
+        self.assertGreater(select.KQ_NOTE_PCTRLMASK, 0)
+
     def test_control_overflowing_timeout(self):
         # gh-154836: out-of-range timeouts must raise OverflowError,
         # not a (misleading) TypeError, like select(), poll() and

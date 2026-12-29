@@ -1,0 +1,1 @@
+Fix :class:`multiprocessing.Queue` silently dropping the remaining items and leaving a wrong :meth:`~multiprocessing.Queue.qsize` when an item fails to pickle while the process is exiting.

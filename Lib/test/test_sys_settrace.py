@@ -3045,6 +3045,33 @@ class TestEdgeCases(unittest.TestCase):
         self.addCleanup(sys.settrace, sys.gettrace())
         sys.settrace(None)
 
+    def test_resumed_generator_without_local_trace(self):
+        # gh-66347: The local trace function set before the generator was
+        # suspended is not used if the global trace function returns None
+        # when the generator is resumed.
+        def gen():
+            yield 1
+            yield 2
+
+        events = []
+        def local_trace(frame, event, arg):
+            events.append(event)
+            return local_trace
+
+        g = gen()
+        sys.settrace(lambda frame, event, arg: local_trace)
+        next(g)
+        sys.settrace(None)
+        self.assertEqual(events, ['line', 'return'])
+        self.assertIs(g.gi_frame.f_trace, local_trace)
+
+        events.clear()
+        sys.settrace(lambda frame, event, arg: None)
+        next(g)
+        sys.settrace(None)
+        self.assertEqual(events, [])
+        self.assertIsNone(g.gi_frame.f_trace)
+
     def test_trace_at_recursion_limit(self):
         def recurse(n):
             if n:
