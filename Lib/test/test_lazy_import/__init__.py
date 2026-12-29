@@ -411,6 +411,15 @@ class EagerImportInLazyModeTests(LazyImportTestCase):
         import test.test_lazy_import.data.try_except_eager_from
         self.assertIn("test.test_lazy_import.data.basic2", sys.modules)
 
+    def test_future_import_eager(self):
+        """__future__ imports should be eager even with mode='all'."""
+        # Needs a fresh interpreter: an already loaded __future__ would be
+        # bound eagerly at runtime even without the fix.
+        code = ("from __future__ import annotations\n"
+                "print(type(globals()['annotations']).__name__)")
+        _, out, _ = assert_python_ok("-X", "lazy_imports=all", "-c", code)
+        self.assertEqual(out.strip(), b"_Feature")
+
     def test_eager_import_func(self):
         """Imports inside functions should return modules, not proxies."""
         sys.set_lazy_imports("all")

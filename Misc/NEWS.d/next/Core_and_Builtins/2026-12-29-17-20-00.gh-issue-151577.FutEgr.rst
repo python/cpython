@@ -1,0 +1,2 @@
+``from __future__ import ...`` statements are now always eager, even when
+lazy imports are enabled globally or through ``__lazy_modules__``.

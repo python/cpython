@@ -3030,8 +3030,11 @@ codegen_from_import(compiler *c, stmt_ty s)
         alias_ty alias = (alias_ty)asdl_seq_GET(s->v.ImportFrom.names, 0);
         if (_PyCompile_InExceptionHandler(c) ||
             _PyCompile_ScopeType(c) != COMPILE_SCOPE_MODULE ||
-            PyUnicode_READ_CHAR(alias->name, 0) == '*') {
-            // forced non-lazy import due to try/except or import *
+            PyUnicode_READ_CHAR(alias->name, 0) == '*' ||
+            (s->v.ImportFrom.level == 0 &&
+             _PyUnicode_EqualToASCIIString(from, "__future__"))) {
+            // forced non-lazy import due to try/except, import *
+            // or a __future__ import
             ADDOP_NAME_CUSTOM(c, LOC(s), IMPORT_NAME, from, names, 2, 2);
         } else {
             ADDOP_NAME_CUSTOM(c, LOC(s), IMPORT_NAME, from, names, 2, 0);
