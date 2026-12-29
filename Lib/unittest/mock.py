@@ -1511,11 +1511,10 @@ class _patch(object):
         # Resolve lazy imports before using them to choose the mock class or
         # build a spec from them.
         if isinstance(original, LazyImportType) and (
-                spec is True
-                or spec_set is True
-                or autospec is True
-                or (new is DEFAULT and autospec is None and new_callable is None
-                    and spec is None and spec_set is None)):
+                autospec is True
+                or (new is DEFAULT and autospec is None
+                    and (new_callable is None or spec is not None
+                         or spec_set is not None))):
             original = original.resolve()
 
         if new is DEFAULT and autospec is None:
