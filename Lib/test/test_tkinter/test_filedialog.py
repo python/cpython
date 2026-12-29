@@ -1,12 +1,14 @@
+import gettext
 import os
 import unittest
 import tkinter
-from tkinter import filedialog
+from tkinter import filedialog, messagebox
 from tkinter import ttk
 from tkinter.commondialog import Dialog
 from test.support import requires, swap_attr
 from test.test_tkinter.support import setUpModule  # noqa: F401
-from test.test_tkinter.support import AbstractDialogTest, AbstractTkTest
+from test.test_tkinter.support import (AbstractDialogTest, AbstractTkTest,
+                                     requires_tk)
 
 requires('gui')
 
@@ -147,6 +149,43 @@ class FileDialogTest(AbstractDialogTest, unittest.TestCase):
         self.assertEqual(str(d.ok_button.cget('text')), 'OK')
         self.assertEqual(d.ok_button.cget('underline'),
                          0 if self.wantobjects else '0')
+
+    @requires_tk(8, 6, 5)  # msgcat 1.6 loads the catalogs on mclocale
+    def test_translated(self):
+        # The built-in texts are translated, like in the Motif file dialog (cf.
+        # xmfbox.tcl).
+        old = self.root.tk.call('::msgcat::mclocale')
+        self.root.tk.call('::msgcat::mclocale', 'de')
+        self.addCleanup(self.root.tk.call, '::msgcat::mclocale', old)
+        translations = {'File Selection Dialog': 'Dateiauswahl'}
+        with swap_attr(gettext, 'gettext',
+                       lambda msgid: translations.get(msgid, msgid)):
+            d = self.open()
+        self.assertEqual(d.top.title(), 'Dateiauswahl')
+        self.assertEqual(str(d.cancel_button.cget('text')), 'Abbruch')
+        self.assertEqual(str(d.selection_label.cget('text')), 'Auswahl:')
+        self.assertEqual(d.selection_label.cget('underline'),
+                         6 if self.wantobjects else '6')
+        self.assertEqual(str(d.filter_label.cget('text')), 'Filter:')
+
+    @requires_tk(8, 6, 5)  # msgcat 1.6 loads the catalogs on mclocale
+    def test_overwrite_message(self):
+        old = self.root.tk.call('::msgcat::mclocale')
+        self.root.tk.call('::msgcat::mclocale', 'de')
+        self.addCleanup(self.root.tk.call, '::msgcat::mclocale', old)
+        d = filedialog.SaveFileDialog(self.root)
+        self.addCleanup(d.top.destroy)
+        d.directory = os.getcwd()
+        filename = os.path.abspath(__file__)
+        d.set_selection(filename)
+        questions = []
+        with swap_attr(messagebox, 'askyesno',
+                       lambda *a, **k: questions.append(a)):
+            d.ok_command()
+        self.assertEqual(questions, [(
+            'Overwrite Existing File',
+            f'Die Datei "{filename}" ist bereits vorhanden.\n\n'
+            'Existierende Datei ersetzen?')])
 
     def test_default_ring(self):
         # The default ring follows the keyboard focus among the buttons.

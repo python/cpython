@@ -30,6 +30,7 @@ from tkinter import messagebox
 from tkinter import ttk
 from tkinter.constants import *
 import contextlib
+lazy import gettext
 
 __all__ = ["SimpleDialog", "Dialog", "askinteger", "askfloat", "askstring"]
 
@@ -42,6 +43,25 @@ _ICON_IMAGES = {
     'question': '::tk::icons::question',
     'warning': '::tk::icons::warning',
 }
+
+
+def _mc(widget, msgid, *args):
+    # Translate a built-in string of the dialogs.  Look it up with gettext
+    # first, so that the application can provide or override the translations,
+    # then in Tk's message catalog (msgcat), which translates the same strings
+    # in the dialogs implemented in Tk.  The arguments are substituted with the
+    # Tcl format command, like ::msgcat::mc does.  The result of a Tcl command
+    # is converted to str, since "format %s" returns its argument unchanged.
+    text = gettext.gettext(msgid)
+    if text == msgid:
+        try:
+            return str(widget.tk.call('namespace', 'eval', '::tk',
+                                      ('mc', msgid, *args)))
+        except TclError:
+            pass
+    if args:
+        text = str(widget.tk.call('format', text, *args))
+    return text
 
 
 # Based on the Tk ::tk_dialog procedure, themed like ::tk::MessageBox by
@@ -370,7 +390,7 @@ class Dialog(Toplevel):
                 (('ok', '&OK', self.ok), ('cancel', '&Cancel', self.cancel))):
             # Create a button with an accelerator key marked by "&" in the text
             # (cf. tk::AmpWidget).
-            text, underline = _underline_ampersand(label)
+            text, underline = _underline_ampersand(_mc(self, label))
             b = self._widget('Button', self, name=name, text=text,
                              underline=underline, command=command,
                              default=ACTIVE if name == 'ok' else NORMAL)
@@ -619,26 +639,27 @@ class _QueryDialog(Dialog):
             result = self.getresult()
         except ValueError:
             messagebox.showwarning(
-                "Illegal value",
-                self.errormessage + "\nPlease try again",
+                _mc(self, "Illegal value"),
+                _mc(self, self.errormessage) + "\n" +
+                _mc(self, "Please try again"),
                 parent = self
             )
             return False
 
         if self.minvalue is not None and result < self.minvalue:
             messagebox.showwarning(
-                "Too small",
-                "The allowed minimum value is %s. "
-                "Please try again." % self.minvalue,
+                _mc(self, "Too small"),
+                _mc(self, "The allowed minimum value is %s. Please try again.",
+                    str(self.minvalue)),
                 parent = self
             )
             return False
 
         if self.maxvalue is not None and result > self.maxvalue:
             messagebox.showwarning(
-                "Too large",
-                "The allowed maximum value is %s. "
-                "Please try again." % self.maxvalue,
+                _mc(self, "Too large"),
+                _mc(self, "The allowed maximum value is %s. Please try again.",
+                    str(self.maxvalue)),
                 parent = self
             )
             return False
