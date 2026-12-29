@@ -1,7 +1,7 @@
 Add the following MIME types corresponding to file extensions:
 
-``.3gp``   for ``video/3gpp``
-``.3g2``   for ``video/3gpp2``
+``.3gp``   for ``video/3gpp`` (also valid for audio-only data)
+``.3g2``   for ``video/3gpp2`` (also valid for audio-only data)
 ``.m4s``   for ``video/iso.segment``
 ``.lot``   for ``video/lottie+json``
 ``.mj2``   for ``video/mj2``
