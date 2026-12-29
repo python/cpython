@@ -18,7 +18,6 @@ class WinregTests(unittest.TestCase):
 
         def set_value():
             for _ in range(20_000):
-                # The null handle is rejected after the list is converted.
                 with self.assertRaises(OSError):
                     winreg.SetValueEx(0, "", 0, winreg.REG_MULTI_SZ, values)
 
