@@ -241,14 +241,13 @@ def generate_expansion_table(analysis: Analysis, out: CWriter) -> None:
             # STORE_FAST_LOAD_FAST_BORROW = STORE_FAST + LOAD_FAST_BORROW), so
             # try every split point and pick the one where both halves are
             # valid instruction names.
-            name1 = name2 = None
             for split in range(1, len(pieces)):
-                cand1 = "_".join(pieces[:split])
-                cand2 = "_".join(pieces[split:])
-                if cand1 in analysis.instructions and cand2 in analysis.instructions:
-                    name1, name2 = cand1, cand2
+                name1 = "_".join(pieces[:split])
+                name2 = "_".join(pieces[split:])
+                if name1 in analysis.instructions and name2 in analysis.instructions:
                     break
-            assert name1 is not None, f"{inst.name} doesn't look like a super-instr"
+            else:
+                assert False, f"{inst.name} doesn't look like a super-instr"
             instr1 = analysis.instructions[name1]
             instr2 = analysis.instructions[name2]
             for part in instr1.parts:
