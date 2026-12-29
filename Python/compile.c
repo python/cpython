@@ -56,7 +56,7 @@ typedef enum _PyCompile_FBlockType fblocktype;
 #define INLINED_STACK_INLINE 8
 
 struct compiler_unit {
-    const _PyCompile_ScopeInfo *u_scope;
+    const _PyST_ScopeInfo *u_scope;
 
     PyObject *u_static_attributes;  /* for class: attributes accessed via self.X */
     PyObject *u_deferred_annotations; /* AnnAssign nodes deferred to the end of compilation */
@@ -70,8 +70,8 @@ struct compiler_unit {
     int u_in_conditional_block;
     int u_inlined_depth;
     int u_inlined_cap;
-    const _PyCompile_InlinedCompPlan **u_inlined_stack;
-    const _PyCompile_InlinedCompPlan *u_inlined_inline[INLINED_STACK_INLINE];
+    const _PyST_InlinedCompPlan **u_inlined_stack;
+    const _PyST_InlinedCompPlan *u_inlined_inline[INLINED_STACK_INLINE];
 
     _PyCompile_FBlockInfo u_fblock[CO_MAXBLOCKS];
 
@@ -92,7 +92,7 @@ handled by the symbol analysis pass.
 
 typedef struct _PyCompiler {
     PyObject *c_filename;
-    _PyCompile_ScopeMap *c_scopemap;
+    _PyST_ScopeMap *c_scopemap;
     _PyFutureFeatures c_future;  /* module's __future__ */
     PyCompilerFlags c_flags;
 
@@ -147,7 +147,7 @@ compiler_setup(compiler *c, mod_ty mod, PyObject *filename,
     {
         return ERROR;
     }
-    c->c_scopemap = _PyCompile_ResolveScopes(mod, filename, &c->c_future);
+    c->c_scopemap = _PyST_BuildScopeMap(mod, filename, &c->c_future);
     if (c->c_scopemap == NULL) {
         if (!PyErr_Occurred()) {
             PyErr_SetString(PyExc_SystemError, "failed to resolve compiler scopes");
@@ -161,7 +161,7 @@ static void
 compiler_free(compiler *c)
 {
     if (c->c_scopemap) {
-        _PyCompile_ScopeMap_Free(c->c_scopemap);
+        _PyST_FreeScopeMap(c->c_scopemap);
     }
     Py_XDECREF(c->c_filename);
     Py_XDECREF(c->c_module);
@@ -227,7 +227,7 @@ _PyCompile_MaybeAddStaticAttributeToClass(compiler *c, expr_ty e)
         struct compiler_unit *u = (struct compiler_unit *)PyCapsule_GetPointer(
                                                               capsule, CAPSULE_NAME);
         assert(u);
-        if (u->u_scope->kind == _PY_SCOPE_CLASS) {
+        if (u->u_scope->kind == _PY_ST_SCOPE_CLASS) {
             assert(u->u_static_attributes);
             RETURN_IF_ERROR(PySet_Add(u->u_static_attributes, e->v.Attribute.attr));
             break;
@@ -397,7 +397,7 @@ _PyCompile_AddConst(compiler *c, PyObject *o)
 }
 
 int
-_PyCompile_EnterScope(compiler *c, const _PyCompile_ScopeInfo *scope, int lineno)
+_PyCompile_EnterScope(compiler *c, const _PyST_ScopeInfo *scope, int lineno)
 {
     assert(scope != NULL);
     struct compiler_unit *u = (struct compiler_unit *)PyMem_Calloc(
@@ -412,20 +412,20 @@ _PyCompile_EnterScope(compiler *c, const _PyCompile_ScopeInfo *scope, int lineno
 
     u->u_metadata.u_name = Py_NewRef(scope->name);
     u->u_metadata.u_qualname = Py_XNewRef(scope->qualname);
+    if (u->u_metadata.u_qualname != NULL &&
+        !_PyCode_ShouldInternString(u->u_metadata.u_qualname))
+    {
+        _PyUnicode_InternMortal(_PyInterpreterState_GET(), &u->u_metadata.u_qualname);
+    }
     u->u_metadata.u_argcount = scope->argcount;
     u->u_metadata.u_posonlyargcount = scope->posonlyargcount;
     u->u_metadata.u_kwonlyargcount = scope->kwonlyargcount;
     u->u_metadata.u_firstlineno = lineno;
     u->u_metadata.u_varnames = PyDict_Copy(scope->varnames_dict);
-    u->u_metadata.u_cellvars = PyDict_Copy(scope->cellvars_dict);
-    u->u_metadata.u_freevars = PyDict_Copy(scope->freevars_dict);
-    u->u_metadata.u_fasthidden = scope->fast_hidden
-        ? PySet_New(scope->fast_hidden)
-        : NULL;
-    if (!u->u_metadata.u_varnames || !u->u_metadata.u_cellvars ||
-        !u->u_metadata.u_freevars ||
-        (scope->fast_hidden != NULL && !u->u_metadata.u_fasthidden))
-    {
+    u->u_metadata.u_cellvars = Py_NewRef(scope->cellvars_dict);
+    u->u_metadata.u_freevars = Py_NewRef(scope->freevars_dict);
+    u->u_metadata.u_fasthidden = Py_XNewRef(scope->fast_hidden);
+    if (!u->u_metadata.u_varnames) {
         compiler_unit_free(u);
         return ERROR;
     }
@@ -445,7 +445,7 @@ _PyCompile_EnterScope(compiler *c, const _PyCompile_ScopeInfo *scope, int lineno
     u->u_deferred_annotations = NULL;
     u->u_conditional_annotation_indices = NULL;
     u->u_next_conditional_annotation_index = 0;
-    if (scope->kind == _PY_SCOPE_CLASS) {
+    if (scope->kind == _PY_ST_SCOPE_CLASS) {
         u->u_static_attributes = PySet_New(0);
         if (!u->u_static_attributes) {
             compiler_unit_free(u);
@@ -607,7 +607,7 @@ static int
 compiler_codegen(compiler *c, mod_ty mod)
 {
     RETURN_IF_ERROR(_PyCodegen_EnterAnonymousScope(c, mod));
-    assert(c->u->u_scope->kind == _PY_SCOPE_MODULE);
+    assert(c->u->u_scope->kind == _PY_ST_SCOPE_MODULE);
     switch (mod->kind) {
     case Module_kind: {
         asdl_stmt_seq *stmts = mod->v.Module.body;
@@ -677,23 +677,22 @@ _PyCompile_LookupArg(compiler *c, PyCodeObject *co, PyObject *name)
      * well as by the normal name lookup logic.
      */
     int arg = -1;
-    if (c->u->u_scope->kind == _PY_SCOPE_CLASS &&
+    if (c->u->u_scope->kind == _PY_ST_SCOPE_CLASS &&
         _PyST_IsClassClosureName(name))
     {
         arg = dict_lookup_arg(c->u->u_metadata.u_cellvars, name);
     }
     else {
-        _PyCompile_NameOpKind op;
-        bool is_gi = false;
-        if (_PyCompile_ScopeMapResolveName(
+        _PyST_NameOpKind op;
+        if (_PyST_ResolveName(
                 c->u->u_scope,
                 c->u->u_inlined_stack,
                 c->u->u_inlined_depth,
-                name, &op, &is_gi) < 0)
+                name, &op, NULL) < 0)
         {
             return ERROR;
         }
-        if (op == _PY_NAMEOP_DEREF_CELL) {
+        if (op == _PY_ST_NAMEOP_DEREF_CELL) {
             arg = dict_lookup_arg(c->u->u_metadata.u_cellvars, name);
         }
         else {
@@ -737,47 +736,58 @@ _PyCompile_StaticAttributesAsTuple(compiler *c)
 
 int
 _PyCompile_ResolveName(compiler *c, PyObject *mangled,
-                       _PyCompile_NameOpKind *out_op, Py_ssize_t *out_arg)
+                       _PyST_NameOpKind *out_op, Py_ssize_t *out_arg)
 {
-    _PyCompile_NameOpKind op;
-    bool is_gi = false;
-    if (_PyCompile_ScopeMapResolveName(
+    _PyST_NameOpKind op;
+    if (_PyST_ResolveName(
             c->u->u_scope,
             c->u->u_inlined_stack,
             c->u->u_inlined_depth,
-            mangled, &op, &is_gi) < 0)
+            mangled, &op, NULL) < 0)
     {
         return ERROR;
     }
-    PyObject *dict = NULL;
+    Py_ssize_t arg;
     switch (op) {
-    case _PY_NAMEOP_FAST:
-        dict = c->u->u_metadata.u_varnames;
+    case _PY_ST_NAMEOP_FAST:
+        arg = _PyCompile_DictAddObj(c->u->u_metadata.u_varnames, mangled);
         break;
-    case _PY_NAMEOP_DEREF_CELL:
-        dict = c->u->u_metadata.u_cellvars;
+    case _PY_ST_NAMEOP_DEREF_CELL:
+        arg = dict_lookup_arg(c->u->u_metadata.u_cellvars, mangled);
+        if (arg == -1 && !PyErr_Occurred()) {
+            PyErr_Format(PyExc_SystemError,
+                         "cellvar %R missing in %S",
+                         mangled, c->u->u_metadata.u_name);
+        }
         break;
-    case _PY_NAMEOP_DEREF_FREE:
-    case _PY_NAMEOP_CLASSDICT_OR_DEREF:
-        dict = c->u->u_metadata.u_freevars;
+    case _PY_ST_NAMEOP_DEREF_FREE:
+    case _PY_ST_NAMEOP_CLASSDICT_OR_DEREF:
+        arg = dict_lookup_arg(c->u->u_metadata.u_freevars, mangled);
+        if (arg == -1 && !PyErr_Occurred()) {
+            PyErr_Format(PyExc_SystemError,
+                         "freevar %R missing in %S",
+                         mangled, c->u->u_metadata.u_name);
+        }
         break;
-    case _PY_NAMEOP_GLOBAL:
-    case _PY_NAMEOP_CLASSDICT_OR_GLOBAL:
-    case _PY_NAMEOP_NAME:
-        dict = c->u->u_metadata.u_names;
+    case _PY_ST_NAMEOP_GLOBAL:
+    case _PY_ST_NAMEOP_CLASSDICT_OR_GLOBAL:
+    case _PY_ST_NAMEOP_NAME:
+        arg = _PyCompile_DictAddObj(c->u->u_metadata.u_names, mangled);
         break;
+    default:
+        Py_UNREACHABLE();
     }
-    *out_arg = _PyCompile_DictAddObj(dict, mangled);
-    RETURN_IF_ERROR(*out_arg);
+    RETURN_IF_ERROR(arg);
+    *out_arg = arg;
     *out_op = op;
     return SUCCESS;
 }
 
 int
 _PyCompile_CheckNameScope(compiler *c, PyObject *name,
-                          _PyCompile_NameOpKind *out_op, bool *out_is_gi)
+                          _PyST_NameOpKind *out_op, bool *out_is_gi)
 {
-    return _PyCompile_ScopeMapResolveName(
+    return _PyST_ResolveName(
         c->u->u_scope,
         c->u->u_inlined_stack,
         c->u->u_inlined_depth,
@@ -785,19 +795,19 @@ _PyCompile_CheckNameScope(compiler *c, PyObject *name,
 }
 
 int
-_PyCompile_PushInlinedComp(compiler *c, const _PyCompile_InlinedCompPlan *plan)
+_PyCompile_PushInlinedComp(compiler *c, const _PyST_InlinedCompPlan *plan)
 {
     struct compiler_unit *u = c->u;
     if (u->u_inlined_depth == u->u_inlined_cap) {
         int new_cap = u->u_inlined_cap * 2;
-        const _PyCompile_InlinedCompPlan **new_arr = PyMem_Malloc(
-            (size_t)new_cap * sizeof(const _PyCompile_InlinedCompPlan *));
+        const _PyST_InlinedCompPlan **new_arr = PyMem_Malloc(
+            (size_t)new_cap * sizeof(const _PyST_InlinedCompPlan *));
         if (new_arr == NULL) {
             PyErr_NoMemory();
             return ERROR;
         }
         memcpy((void *)new_arr, (const void *)u->u_inlined_stack,
-               (size_t)u->u_inlined_depth * sizeof(const _PyCompile_InlinedCompPlan *));
+               (size_t)u->u_inlined_depth * sizeof(const _PyST_InlinedCompPlan *));
         if (u->u_inlined_stack != u->u_inlined_inline) {
             PyMem_Free((void *)u->u_inlined_stack);
         }
@@ -854,7 +864,7 @@ _PyCompile_AddDeferredAnnotation(compiler *c, stmt_ty s,
     }
     Py_DECREF(ptr);
     PyObject *index;
-    if (c->u->u_scope->kind == _PY_SCOPE_MODULE || c->u->u_in_conditional_block) {
+    if (c->u->u_scope->kind == _PY_ST_SCOPE_MODULE || c->u->u_in_conditional_block) {
         index = PyLong_FromLong(c->u->u_next_conditional_annotation_index);
         if (index == NULL) {
             return ERROR;
@@ -926,7 +936,7 @@ _PyCompile_Mangle(compiler *c, PyObject *name)
 PyObject *
 _PyCompile_MaybeMangle(compiler *c, PyObject *name)
 {
-    return _PyCompile_ScopeMapMaybeMangle(c->u->u_scope, name);
+    return _PyST_ScopeMaybeMangle(c->u->u_scope, name);
 }
 
 instr_sequence *
@@ -997,13 +1007,13 @@ _PyCompile_Metadata(compiler *c)
     return &c->u->u_metadata;
 }
 
-const _PyCompile_ScopeInfo *
+const _PyST_ScopeInfo *
 _PyCompile_Scope(compiler *c)
 {
     return c->u->u_scope;
 }
 
-const _PyCompile_ScopeMap *
+const _PyST_ScopeMap *
 _PyCompile_GetScopeMap(compiler *c)
 {
     return c->c_scopemap;
@@ -1245,6 +1255,46 @@ error:
 }
 
 
+static int
+compute_code_flags(compiler *c)
+{
+    const _PyST_ScopeInfo *scope = c->u->u_scope;
+    int flags = 0;
+    if (_PyST_ScopeIsFunctionLike(scope)) {
+        flags |= CO_NEWLOCALS | CO_OPTIMIZED;
+        if (scope->is_nested) {
+            flags |= CO_NESTED;
+        }
+        if (scope->exec_flavor == _PY_ST_EXEC_GENERATOR) {
+            flags |= CO_GENERATOR;
+        }
+        else if (scope->exec_flavor == _PY_ST_EXEC_ASYNC_GENERATOR) {
+            flags |= CO_ASYNC_GENERATOR;
+        }
+        if (scope->has_varargs) {
+            flags |= CO_VARARGS;
+        }
+        if (scope->has_varkeywords) {
+            flags |= CO_VARKEYWORDS;
+        }
+        if (scope->has_docstring) {
+            flags |= CO_HAS_DOCSTRING;
+        }
+        if (scope->is_method) {
+            flags |= CO_METHOD;
+        }
+    }
+
+    if (scope->exec_flavor == _PY_ST_EXEC_COROUTINE) {
+        flags |= CO_COROUTINE;
+    }
+
+    /* (Only) inherit compilerflags in PyCF_MASK */
+    flags |= (c->c_flags.cf_flags & PyCF_MASK);
+
+    return flags;
+}
+
 PyCodeObject *
 _PyCompile_OptimizeAndAssemble(compiler *c, int addNone)
 {
@@ -1252,7 +1302,8 @@ _PyCompile_OptimizeAndAssemble(compiler *c, int addNone)
     PyObject *const_cache = c->c_const_cache;
     PyObject *filename = c->c_filename;
 
-    int code_flags = u->u_scope->code_flags | (c->c_flags.cf_flags & PyCF_MASK);
+    int code_flags = compute_code_flags(c);
+    assert(code_flags >= 0);
     if (_PyCodegen_AddReturnAtEnd(c, addNone) < 0) {
         return NULL;
     }

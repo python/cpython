@@ -11,8 +11,7 @@ extern "C" {
 #include <stdbool.h>
 
 #include "pycore_ast.h"              // mod_ty
-#include "pycore_compile_scopemap.h" // _PyCompile_ScopeMap, _PyCompile_ScopeInfo
-#include "pycore_symtable.h"         // _Py_SourceLocation
+#include "pycore_symtable.h"         // _PyST_ScopeMap, _PyST_ScopeInfo, _Py_SourceLocation
 #include "pycore_instruction_sequence.h"
 
 /* A soft limit for stack use, to avoid excessive
@@ -127,7 +126,7 @@ void _PyCompile_PopFBlock(struct _PyCompiler *c, enum _PyCompile_FBlockType t,
 _PyCompile_FBlockInfo *_PyCompile_TopFBlock(struct _PyCompiler *c);
 bool _PyCompile_InExceptionHandler(struct _PyCompiler *c);
 
-int _PyCompile_EnterScope(struct _PyCompiler *c, const _PyCompile_ScopeInfo *scope,
+int _PyCompile_EnterScope(struct _PyCompiler *c, const _PyST_ScopeInfo *scope,
                           int lineno);
 void _PyCompile_ExitScope(struct _PyCompiler *c);
 Py_ssize_t _PyCompile_AddConst(struct _PyCompiler *c, PyObject *o);
@@ -143,12 +142,12 @@ PyObject *_PyCompile_MaybeMangle(struct _PyCompiler *c, PyObject *name);
 int _PyCompile_MaybeAddStaticAttributeToClass(struct _PyCompiler *c, expr_ty e);
 int _PyCompile_LookupCellvar(struct _PyCompiler *c, PyObject *name);
 int _PyCompile_ResolveName(struct _PyCompiler *c, PyObject *mangled,
-                           _PyCompile_NameOpKind *out_op, Py_ssize_t *out_arg);
+                           _PyST_NameOpKind *out_op, Py_ssize_t *out_arg);
 int _PyCompile_CheckNameScope(struct _PyCompiler *c, PyObject *name,
-                              _PyCompile_NameOpKind *out_op, bool *out_is_gi);
+                              _PyST_NameOpKind *out_op, bool *out_is_gi);
 
 int _PyCompile_PushInlinedComp(struct _PyCompiler *c,
-                               const _PyCompile_InlinedCompPlan *plan);
+                               const _PyST_InlinedCompPlan *plan);
 void _PyCompile_PopInlinedComp(struct _PyCompiler *c);
 int _PyCompile_IsInInlinedComp(struct _PyCompiler *c);
 
@@ -156,8 +155,8 @@ int _PyCompile_IsInteractiveTopLevel(struct _PyCompiler *c);
 int _PyCompile_OptimizationLevel(struct _PyCompiler *c);
 int _PyCompile_LookupArg(struct _PyCompiler *c, PyCodeObject *co, PyObject *name);
 _PyCompile_CodeUnitMetadata *_PyCompile_Metadata(struct _PyCompiler *c);
-const _PyCompile_ScopeInfo *_PyCompile_Scope(struct _PyCompiler *c);
-const _PyCompile_ScopeMap *_PyCompile_GetScopeMap(struct _PyCompiler *c);
+const _PyST_ScopeInfo *_PyCompile_Scope(struct _PyCompiler *c);
+const _PyST_ScopeMap *_PyCompile_GetScopeMap(struct _PyCompiler *c);
 PyObject *_PyCompile_StaticAttributesAsTuple(struct _PyCompiler *c);
 
 int _PyCompile_AddDeferredAnnotation(struct _PyCompiler *c, stmt_ty s,

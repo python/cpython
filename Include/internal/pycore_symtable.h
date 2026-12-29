@@ -8,6 +8,9 @@ extern "C" {
 #  error "this header requires Py_BUILD_CORE define"
 #endif
 
+#include <stdbool.h>
+#include <stdint.h>
+
 struct _mod;   // Type defined in pycore_ast.h
 struct _symtable_compile_ctx; // Opaque compiler scope-map builder state (private to symtable.c)
 
@@ -208,6 +211,159 @@ int _PyFuture_FromAST(
     struct _mod * mod,
     PyObject *filename,
     _PyFutureFeatures* futures);
+
+/*
+ * _PyST_ScopeMap provides a read-only, compiler-facing snapshot of symbol table
+ * analysis (Python/symtable.c) for bytecode compilation (Python/compile.c,
+ * Python/codegen.c), allowing struct symtable and PySTEntryObject to be freed
+ * before code generation begins.
+ */
+
+/* Scope classification (distinct from public _symtable block types). */
+typedef enum {
+    _PY_ST_SCOPE_MODULE = 0,
+    _PY_ST_SCOPE_CLASS,
+    _PY_ST_SCOPE_FUNCTION,          /* def, async def, lambda */
+    _PY_ST_SCOPE_COMPREHENSION,     /* genexp or out-of-line [/{ comp */
+    _PY_ST_SCOPE_INLINED_COMP,      /* PEP 709 inlined comp (no separate CodeUnit) */
+    _PY_ST_SCOPE_ANNOTATE,          /* PEP 649 __annotate__(format) */
+    _PY_ST_SCOPE_TYPE_PARAMS,       /* PEP 695 [T, ...] wrapper scope */
+    _PY_ST_SCOPE_TYPE_ALIAS,        /* PEP 695/749 type X = ... (lazy value(format)) */
+    _PY_ST_SCOPE_TYPE_VAR_EXPR,     /* PEP 695/749 T: bound or T = default(format) */
+} _PyST_ScopeKind;
+
+/* Scope execution flavor. */
+typedef enum {
+    _PY_ST_EXEC_SYNC = 0,
+    _PY_ST_EXEC_GENERATOR,
+    _PY_ST_EXEC_COROUTINE,
+    _PY_ST_EXEC_ASYNC_GENERATOR,
+} _PyST_ExecFlavor;
+
+/* Slot key distinguishing multiple scopes attached to a single AST node. */
+typedef enum {
+    _PY_ST_SLOT_PRIMARY = 0,
+    _PY_ST_SLOT_ANNOTATE = 1,
+    _PY_ST_SLOT_TYPE_PARAMS = 2,
+    _PY_ST_SLOT_TYPEVAR_BOUND = 3,
+    _PY_ST_SLOT_TYPEVAR_DEFAULT = 4,
+} _PyST_ScopeSlot;
+
+/* Pre-resolved name operation kind for bytecode generation. */
+typedef enum {
+    _PY_ST_NAMEOP_FAST = 0,
+    _PY_ST_NAMEOP_GLOBAL,
+    _PY_ST_NAMEOP_DEREF_CELL,
+    _PY_ST_NAMEOP_DEREF_FREE,
+    _PY_ST_NAMEOP_NAME,
+    _PY_ST_NAMEOP_CLASSDICT_OR_DEREF,
+    _PY_ST_NAMEOP_CLASSDICT_OR_GLOBAL,
+} _PyST_NameOpKind;
+
+typedef struct {
+    PyObject *local_name;           /* Mangled name in enclosing unit's varnames */
+    bool needs_cell_recreation;     /* Make fresh cell inside comprehension */
+} _PyST_CompSavedLocal;
+
+typedef struct {
+    _PyST_CompSavedLocal *saved_locals;
+    Py_ssize_t n_saved_locals;
+    PyObject *overrides;            /* Dict: mangled name -> packed binding info */
+} _PyST_InlinedCompPlan;
+
+typedef struct {
+    void *ast_ptr;                  /* Owning AST node pointer */
+    _PyST_ScopeKind kind;
+    _PyST_ExecFlavor exec_flavor;
+
+    PyObject *name;                 /* Code object co_name */
+    PyObject *qualname;             /* Pre-computed co_qualname (NULL for module) */
+    PyObject *private_class;        /* Enclosing class name for mangling, or NULL */
+    PyObject *mangled_whitelist;    /* PySet or NULL (only generic class TypeParams/TypeVar) */
+
+    Py_ssize_t argcount;
+    Py_ssize_t posonlyargcount;
+    Py_ssize_t kwonlyargcount;
+    Py_ssize_t n_params;            /* Number of params (ste_varnames size before inlined comps) */
+
+    PyObject *varnames_dict;        /* PyDict: param name -> index */
+    PyObject *cellvars_dict;        /* Immutable PyDict: name -> index */
+    PyObject *freevars_dict;        /* Immutable PyDict: name -> n_cellvars + index */
+
+    PyObject *fast_hidden;          /* Immutable PySet of CO_FAST_HIDDEN names, or NULL */
+    PyObject *symbol_map;           /* PyDict: mangled name -> packed binding info */
+
+    _PyST_InlinedCompPlan *inlined_comp;
+
+    bool is_nested;
+    bool has_varargs;
+    bool has_varkeywords;
+    bool is_method;
+    bool can_see_class_scope;
+    bool needs_class_closure;
+    bool needs_classdict;
+    bool has_conditional_annots;
+    bool has_docstring;
+    bool has_annotations;
+} _PyST_ScopeInfo;
+
+typedef struct {
+    void *ast_ptr;
+    uint8_t slot;
+    int32_t scope_id;
+} _PyST_ScopeMapEntry;
+
+typedef struct _PyST_ScopeMap {
+    _PyST_ScopeInfo *scopes;
+    Py_ssize_t n_scopes;
+    Py_ssize_t cap_scopes;
+
+    _PyST_ScopeMapEntry *scope_map;
+    Py_ssize_t scope_map_mask;      /* power-of-2 size minus 1 */
+    Py_ssize_t scope_map_used;
+} _PyST_ScopeMap;
+
+/* Run symbol table analysis, build the read-only _PyST_ScopeMap for the
+ * compiler, and free the temporary struct symtable before returning. */
+extern _PyST_ScopeMap *_PyST_BuildScopeMap(
+    struct _mod *mod,
+    PyObject *filename,
+    _PyFutureFeatures *future);
+
+extern void _PyST_FreeScopeMap(_PyST_ScopeMap *map);
+
+extern const _PyST_ScopeInfo *_PyST_LookupScope(
+    const _PyST_ScopeMap *map,
+    void *ast_ptr,
+    _PyST_ScopeSlot slot);
+
+extern PyObject *_PyST_ScopeMaybeMangle(
+    const _PyST_ScopeInfo *scope,
+    PyObject *name);
+
+extern int _PyST_ResolveName(
+    const _PyST_ScopeInfo *scope,
+    const _PyST_InlinedCompPlan *const *inlined_stack,
+    int inlined_depth,
+    PyObject *mangled,
+    _PyST_NameOpKind *out_op,
+    bool *out_is_global_implicit);
+
+extern int _PyST_ModuleIsImported(
+    const _PyST_ScopeMap *map,
+    PyObject *name);
+
+extern int _PyST_ModuleHasSymbol(
+    const _PyST_ScopeMap *map,
+    PyObject *name);
+
+static inline bool
+_PyST_ScopeIsFunctionLike(const _PyST_ScopeInfo *scope)
+{
+    return (scope->kind != _PY_ST_SCOPE_MODULE &&
+            scope->kind != _PY_ST_SCOPE_CLASS &&
+            scope->kind != _PY_ST_SCOPE_INLINED_COMP);
+}
 
 #ifdef __cplusplus
 }

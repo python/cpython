@@ -3938,7 +3938,7 @@ class TestInstructionSequence(unittest.TestCase):
 
 
 class TestCompileScopeMap(unittest.TestCase):
-    """Regression tests for _PyCompile_ScopeMap and scope-slot isolation."""
+    """Regression tests for _PyST_ScopeMap and scope-slot isolation."""
 
     def test_type_param_slot_separation(self):
         code = textwrap.dedent("""
@@ -3994,14 +3994,15 @@ class TestCompileScopeMap(unittest.TestCase):
             def outer(flag):
                 if flag:
                     local_ann: [x for x in range(2)] = [1]
-                    return local_ann
+                    nested_ann: (lambda: [y for y in range(2)]) = 2
+                    return local_ann, nested_ann
                 def inner(a: int) -> str:
                     inner_ann: dict[str, int]
                     return str(a)
                 return inner
         """)
         ns = run_code(code)
-        self.assertEqual(ns["outer"](True), [1])
+        self.assertEqual(ns["outer"](True), ([1], 2))
         self.assertEqual(ns["outer"](False)(3), "3")
 
     def test_inlined_comprehension_class_and_local_isolation(self):
@@ -4064,6 +4065,22 @@ class TestCompileScopeMap(unittest.TestCase):
 
         sub = ns["Sub"]()
         self.assertEqual([maker(sub) for maker in sub.makers], ["base"])
+
+    def test_inlined_comp_cell_shadowing_enclosing_freevar(self):
+        code = textwrap.dedent("""
+            def outer():
+                x = "outer_local"
+                def inner():
+                    before = x
+                    res = [[(x, (lambda: x)()) for _ in (1,)] for x in (10, 20)]
+                    return before, res, x
+                return inner(), x
+        """)
+        ns = run_code(code)
+        self.assertEqual(
+            ns["outer"](),
+            (("outer_local", [[(10, 10)], [(20, 20)]], "outer_local"), "outer_local"),
+        )
 
     def test_symtable_and_compile_isolation(self):
         import symtable
