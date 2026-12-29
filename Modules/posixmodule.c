@@ -10623,10 +10623,13 @@ wait_helper(PyObject *module, pid_t pid, int status, struct rusage *ru)
         return NULL;
 
     /* XXX(nnorwitz): Copied (w/mods) from resource.c, there should be only one. */
-    result = PyStructSequence_New((PyTypeObject*) struct_rusage);
-    Py_DECREF(struct_rusage);
-    if (!result)
+    /* gh-75754: Call resource.struct_rusage instead of using
+       PyStructSequence_New(), since it can be replaced with any object. */
+    PyObject *values = PyTuple_New(16);
+    if (values == NULL) {
+        Py_DECREF(struct_rusage);
         return NULL;
+    }
 
     int pos = 0;
 
@@ -10638,10 +10641,11 @@ wait_helper(PyObject *module, pid_t pid, int status, struct rusage *ru)
     do {                                                     \
         PyObject *item = (CALL);                             \
         if (item == NULL) {                                  \
-            Py_DECREF(result);                               \
+            Py_DECREF(values);                               \
+            Py_DECREF(struct_rusage);                        \
             return NULL;                                     \
         }                                                    \
-        PyStructSequence_SET_ITEM(result, pos++, item);      \
+        PyTuple_SET_ITEM(values, pos++, item);               \
     } while(0)
 
     SET_RESULT(PyFloat_FromDouble(doubletime(ru->ru_utime)));
@@ -10661,6 +10665,14 @@ wait_helper(PyObject *module, pid_t pid, int status, struct rusage *ru)
     SET_RESULT(PyLong_FromLong(ru->ru_nvcsw));
     SET_RESULT(PyLong_FromLong(ru->ru_nivcsw));
 #undef SET_RESULT
+    assert(pos == 16);
+
+    result = PyObject_CallOneArg(struct_rusage, values);
+    Py_DECREF(values);
+    Py_DECREF(struct_rusage);
+    if (result == NULL) {
+        return NULL;
+    }
 
     return Py_BuildValue("NiN", PyLong_FromPid(pid), status, result);
 }
@@ -14882,32 +14894,45 @@ os_confstr_impl(PyObject *module, int name)
 {
     PyObject *result = NULL;
     char buffer[255];
+    char *recvbuf = buffer;
+    char *allocated = NULL;
+    size_t buflen = sizeof(buffer);
     size_t len;
+    const int max_attempts = 20;
+    int attempts_remaining = max_attempts;
 
-    errno = 0;
-    len = confstr(name, buffer, sizeof(buffer));
+    /* The value can change between calls, so repeat the call until
+       the buffer is large enough (gh-53856).  Reset errno before each
+       call as we may need to check it afterwards. */
+    while (errno = 0, (len = confstr(name, recvbuf, buflen)) > buflen) {
+        if (--attempts_remaining <= 0) {
+            PyErr_Format(PyExc_RuntimeError,
+                         "confstr() made %d consecutive requests for a larger "
+                         "buffer; giving up", max_attempts);
+            goto finally;
+        }
+        recvbuf = PyMem_Realloc(allocated, len);
+        if (recvbuf == NULL) {
+            PyErr_NoMemory();
+            goto finally;
+        }
+        allocated = recvbuf;
+        buflen = len;
+    }
+
     if (len == 0) {
         if (errno) {
             posix_error();
-            return NULL;
         }
         else {
-            Py_RETURN_NONE;
+            result = Py_None;
         }
     }
-
-    if (len >= sizeof(buffer)) {
-        size_t len2;
-        char *buf = PyMem_Malloc(len);
-        if (buf == NULL)
-            return PyErr_NoMemory();
-        len2 = confstr(name, buf, len);
-        assert(len == len2);
-        result = PyUnicode_DecodeFSDefaultAndSize(buf, len2-1);
-        PyMem_Free(buf);
+    else {
+        result = PyUnicode_DecodeFSDefaultAndSize(recvbuf, len - 1);
     }
-    else
-        result = PyUnicode_DecodeFSDefaultAndSize(buffer, len-1);
+finally:
+    PyMem_Free(allocated);
     return result;
 }
 #endif /* HAVE_CONFSTR */
@@ -18815,7 +18840,10 @@ all_ins(PyObject *m)
     if (PyModule_AddIntMacro(m, MFD_HUGE_SHIFT)) return -1;
 #endif
 #ifdef MFD_HUGE_MASK
-    if (PyModule_AddIntMacro(m, MFD_HUGE_MASK)) return -1;
+    if (PyModule_Add(m, "MFD_HUGE_MASK",
+                     PyLong_FromUnsignedLong((unsigned int)MFD_HUGE_MASK)) < 0) {
+        return -1;
+    }
 #endif
 #ifdef MFD_HUGE_64KB
     if (PyModule_AddIntMacro(m, MFD_HUGE_64KB)) return -1;
@@ -18851,7 +18879,10 @@ all_ins(PyObject *m)
     if (PyModule_AddIntMacro(m, MFD_HUGE_2GB)) return -1;
 #endif
 #ifdef MFD_HUGE_16GB
-    if (PyModule_AddIntMacro(m, MFD_HUGE_16GB)) return -1;
+    if (PyModule_Add(m, "MFD_HUGE_16GB",
+                     PyLong_FromUnsignedLong((unsigned int)MFD_HUGE_16GB)) < 0) {
+        return -1;
+    }
 #endif
 #endif /* _Py_HAVE_MEMFD_CREATE */
 

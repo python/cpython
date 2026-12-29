@@ -13,7 +13,6 @@ __all__ = (
 import concurrent.futures
 import contextvars
 import functools
-import inspect
 import itertools
 import math
 import types
@@ -25,8 +24,10 @@ from . import coroutines
 from . import events
 from . import exceptions
 from . import futures
-from . import queues
-from . import timeouts
+
+lazy import inspect
+lazy from . import queues
+lazy from . import timeouts
 
 # Helper to generate new task names
 # This uses itertools.count() instead of a "+= 1" operation because the latter
