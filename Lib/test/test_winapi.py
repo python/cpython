@@ -179,6 +179,8 @@ class WinAPITests(unittest.TestCase):
             _winapi.FlushConsoleInputBuffer(rfd)
         with self.assertRaises(OSError):
             _winapi.GetConsoleScreenBufferInfo(wfd)
+        with self.assertRaises(OSError):
+            _winapi._pyrepl_scroll(wfd, 0, 1, 79, 24)
 
     def open_console(self, name):
         try:

@@ -27,13 +27,11 @@ from dataclasses import dataclass
 from ctypes.wintypes import (
     _COORD,
     WORD,
-    SMALL_RECT,
     BOOL,
     HANDLE,
     CHAR,
     DWORD,
     WCHAR,
-    SHORT,
 )
 from ctypes import Structure, POINTER, Union
 
@@ -408,21 +406,12 @@ class WindowsConsole(Console):
     def _scroll(
         self, top: int, bottom: int, left: int | None = None, right: int | None = None
     ) -> None:
-        scroll_rect = SMALL_RECT()
-        scroll_rect.Top = SHORT(top)
-        scroll_rect.Bottom = SHORT(bottom)
-        scroll_rect.Left = SHORT(0 if left is None else left)
-        scroll_rect.Right = SHORT(
-            self.getheightwidth()[1] - 1 if right is None else right
-        )
-        destination_origin = _COORD()
-        fill_info = CHAR_INFO()
-        fill_info.UnicodeChar = " "
-
-        if not ScrollConsoleScreenBuffer(
-            OutHandle, scroll_rect, None, destination_origin, fill_info
-        ):
-            raise WinError(get_last_error())
+        assert _winapi is not None  # to make mypy happy
+        if left is None:
+            left = 0
+        if right is None:
+            right = self.getheightwidth()[1] - 1
+        _winapi._pyrepl_scroll(OutHandle, left, top, right, bottom)
 
     def _hide_cursor(self):
         self.__write("\x1b[?25l")
@@ -719,13 +708,6 @@ class CONSOLE_CURSOR_INFO(Structure):
     ]
 
 
-class CHAR_INFO(Structure):
-    _fields_ = [
-        ("UnicodeChar", WCHAR),
-        ("Attributes", WORD),
-    ]
-
-
 class Char(Union):
     _fields_ = [
         ("UnicodeChar", WCHAR),
@@ -780,16 +762,6 @@ if sys.platform == "win32":
     assert _winapi is not None  # to make mypy happy
     _KERNEL32 = WinDLL("kernel32", use_last_error=True)
 
-    ScrollConsoleScreenBuffer = _KERNEL32.ScrollConsoleScreenBufferW
-    ScrollConsoleScreenBuffer.argtypes = [
-        HANDLE,
-        POINTER(SMALL_RECT),
-        POINTER(SMALL_RECT),
-        _COORD,
-        POINTER(CHAR_INFO),
-    ]
-    ScrollConsoleScreenBuffer.restype = BOOL
-
     ReadConsoleInput = _KERNEL32.ReadConsoleInputW
     ReadConsoleInput.argtypes = [HANDLE, POINTER(INPUT_RECORD), DWORD, POINTER(DWORD)]
     ReadConsoleInput.restype = BOOL
@@ -801,7 +773,6 @@ else:
     def _win_only(*args, **kwargs):
         raise NotImplementedError("Windows only")
 
-    ScrollConsoleScreenBuffer = _win_only
     ReadConsoleInput = _win_only
     OutHandle = 0
     InHandle = 0

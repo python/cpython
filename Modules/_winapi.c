@@ -2961,6 +2961,45 @@ _winapi_GetConsoleScreenBufferInfo_impl(PyObject *module, HANDLE handle)
 }
 
 
+// Move this helper to a native PyREPL module when one is available.
+/*[clinic input]
+_winapi._pyrepl_scroll
+
+    handle: HANDLE
+    left: short
+    top: short
+    right: short
+    bottom: short
+    /
+
+Scroll a console screen buffer rectangle to the origin.
+
+Fill vacated cells with spaces.
+[clinic start generated code]*/
+
+static PyObject *
+_winapi__pyrepl_scroll_impl(PyObject *module, HANDLE handle, short left,
+                            short top, short right, short bottom)
+/*[clinic end generated code: output=71061f37d2aca597 input=096f3197158882e2]*/
+{
+    SMALL_RECT rect = {left, top, right, bottom};
+    COORD origin = {0, 0};
+    CHAR_INFO fill = {0};
+    fill.Char.UnicodeChar = L' ';
+    BOOL ret;
+
+    Py_BEGIN_ALLOW_THREADS
+    ret = ScrollConsoleScreenBufferW(handle, &rect, NULL, origin, &fill);
+    Py_END_ALLOW_THREADS
+
+    if (!ret) {
+        return PyErr_SetFromWindowsErr(0);
+    }
+
+    Py_RETURN_NONE;
+}
+
+
 /*[clinic input]
 _winapi._mimetypes_read_windows_registry
 
@@ -3429,6 +3468,7 @@ static PyMethodDef winapi_functions[] = {
     _WINAPI_SETCONSOLEMODE_METHODDEF
     _WINAPI_FLUSHCONSOLEINPUTBUFFER_METHODDEF
     _WINAPI_GETCONSOLESCREENBUFFERINFO_METHODDEF
+    _WINAPI__PYREPL_SCROLL_METHODDEF
     _WINAPI__MIMETYPES_READ_WINDOWS_REGISTRY_METHODDEF
     _WINAPI_NEEDCURRENTDIRECTORYFOREXEPATH_METHODDEF
     _WINAPI_COPYFILE2_METHODDEF
