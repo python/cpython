@@ -413,6 +413,7 @@ _PyCompile_EnterScope(compiler *c, const _PyST_ScopeInfo *scope, int lineno)
     u->u_metadata.u_posonlyargcount = scope->posonlyargcount;
     u->u_metadata.u_kwonlyargcount = scope->kwonlyargcount;
     u->u_metadata.u_firstlineno = lineno;
+    u->u_metadata.u_rename_slot0_format = scope->rename_slot0_format;
     u->u_metadata.u_varnames = PyDict_Copy(scope->varnames_dict);
     u->u_metadata.u_cellvars = Py_NewRef(scope->cellvars_dict);
     u->u_metadata.u_freevars = Py_NewRef(scope->freevars_dict);

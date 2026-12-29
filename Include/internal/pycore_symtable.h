@@ -303,6 +303,7 @@ typedef struct {
     bool has_conditional_annotations;
     bool has_docstring;
     bool has_annotations;
+    bool rename_slot0_format;
 } _PyST_ScopeInfo;
 
 typedef struct {

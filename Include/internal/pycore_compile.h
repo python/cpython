@@ -77,6 +77,7 @@ typedef struct {
     Py_ssize_t u_kwonlyargcount; /* number of keyword only arguments for block */
 
     int u_firstlineno; /* the first lineno of the block */
+    bool u_rename_slot0_format; /* expose varnames slot 0 (".format") as "format" */
 } _PyCompile_CodeUnitMetadata;
 
 struct _PyCompiler;

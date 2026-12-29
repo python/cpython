@@ -728,72 +728,41 @@ codegen_emit_annotations_prologue(compiler *c, location loc)
     return SUCCESS;
 }
 
-static int
-codegen_setup_annotations_scope(compiler *c, location loc,
-                                void *ast_ptr, _PyST_ScopeSlot slot)
-{
-    const _PyST_ScopeInfo *scope = _PyST_LookupScope(
-        SCOPEMAP(c), ast_ptr, slot);
-    if (scope == NULL) {
-        return ERROR;
-    }
-    RETURN_IF_ERROR(codegen_enter_scope(c, scope, loc.lineno));
+typedef enum {
+    FUNC_BODY_STMT_SEQ,
+    FUNC_BODY_EXPR,
+    FUNC_BODY_ANNOT_ARGS,
+    FUNC_BODY_DEFERRED_ANNOTS,
+} FunctionLikeBodyKind;
 
-    RETURN_IF_ERROR_IN_SCOPE(c, codegen_emit_annotations_prologue(c, loc));
-    return SUCCESS;
-}
+typedef struct {
+    void *ast_ptr;
+    _PyST_ScopeSlot slot;
+    location loc;
+    Py_ssize_t funcflags;
+    bool omit_none;
+    FunctionLikeBodyKind body_kind;
+    union {
+        struct {
+            asdl_stmt_seq *body;
+            int firstlineno;
+        } stmt_body;
+        struct {
+            expr_ty expr;
+            bool unpack_starred;
+            bool return_at_expr_loc;
+        } expr_body;
+        struct {
+            arguments_ty args;
+            expr_ty returns;
+        } annot_args;
+        const _PyST_ScopeInfo *deferred_owner;
+    } u;
+} FunctionLikeSpec;
 
-static int
-codegen_rename_annotations_format_param(PyCodeObject *co)
-{
-    // We want the parameter to __annotate__ to be named "format" in the
-    // signature  shown by inspect.signature(), but we need to use a
-    // different name (.format) in the symtable; if the name
-    // "format" appears in the annotations, it doesn't get clobbered
-    // by this name.  This code is essentially:
-    // co->co_localsplusnames = ("format", *co->co_localsplusnames[1:])
-    const Py_ssize_t size = PyObject_Size(co->co_localsplusnames);
-    if (size == -1) {
-        return ERROR;
-    }
-    PyObject *new_names = PyTuple_New(size);
-    if (new_names == NULL) {
-        return ERROR;
-    }
-    PyTuple_SET_ITEM(new_names, 0, Py_NewRef(&_Py_ID(format)));
-    for (int i = 1; i < size; i++) {
-        PyObject *item = PyTuple_GetItem(co->co_localsplusnames, i);
-        if (item == NULL) {
-            Py_DECREF(new_names);
-            return ERROR;
-        }
-        Py_INCREF(item);
-        PyTuple_SET_ITEM(new_names, i, item);
-    }
-    Py_SETREF(co->co_localsplusnames, new_names);
-    return SUCCESS;
-}
-
-static int
-codegen_finish_annotations_scope(compiler *c, location loc)
-{
-    ADDOP_IN_SCOPE(c, loc, RETURN_VALUE);
-    PyCodeObject *co = _PyCompile_OptimizeAndAssemble(c, 1);
-    _PyCompile_ExitScope(c);
-    if (co == NULL) {
-        return ERROR;
-    }
-
-    if (codegen_rename_annotations_format_param(co) < 0) {
-        Py_DECREF(co);
-        return ERROR;
-    }
-
-    int ret = codegen_make_closure(c, loc, co, 0);
-    Py_DECREF(co);
-    RETURN_IF_ERROR(ret);
-    return SUCCESS;
-}
+static int codegen_emit_function_body(compiler *c, asdl_stmt_seq *body);
+static int codegen_annotations_in_scope(compiler *c, location loc, arguments_ty a,
+                                        expr_ty returns, Py_ssize_t *annotations_len);
 
 static int
 codegen_deferred_annotations_body(compiler *c, location loc,
@@ -834,6 +803,80 @@ codegen_deferred_annotations_body(compiler *c, location loc,
 }
 
 static int
+codegen_compile_function_like(compiler *c, const FunctionLikeSpec *spec)
+{
+    const _PyST_ScopeInfo *scope = _PyST_LookupScope(
+        SCOPEMAP(c), spec->ast_ptr, spec->slot);
+    if (scope == NULL) {
+        return ERROR;
+    }
+    int firstlineno = (spec->body_kind == FUNC_BODY_STMT_SEQ)
+        ? spec->u.stmt_body.firstlineno
+        : spec->loc.lineno;
+    RETURN_IF_ERROR(codegen_enter_scope(c, scope, firstlineno));
+
+    if (scope->rename_slot0_format) {
+        RETURN_IF_ERROR_IN_SCOPE(c, codegen_emit_annotations_prologue(c, spec->loc));
+    }
+
+    int rc = SUCCESS;
+    location return_loc = spec->loc;
+    switch (spec->body_kind) {
+    case FUNC_BODY_STMT_SEQ:
+        rc = codegen_emit_function_body(c, spec->u.stmt_body.body);
+        break;
+    case FUNC_BODY_EXPR:
+        assert(!scope->has_docstring);
+        if (spec->u.expr_body.unpack_starred &&
+            spec->u.expr_body.expr->kind == Starred_kind)
+        {
+            rc = codegen_visit_expr(c, spec->u.expr_body.expr->v.Starred.value);
+            if (rc >= 0) {
+                ADDOP_I_IN_SCOPE(c, spec->loc, UNPACK_SEQUENCE, (Py_ssize_t)1);
+            }
+        }
+        else {
+            rc = codegen_visit_expr(c, spec->u.expr_body.expr);
+        }
+        if (spec->u.expr_body.return_at_expr_loc) {
+            return_loc = LOC(spec->u.expr_body.expr);
+        }
+        break;
+    case FUNC_BODY_ANNOT_ARGS: {
+        Py_ssize_t annotations_len = 0;
+        rc = codegen_annotations_in_scope(c, spec->loc,
+                                          spec->u.annot_args.args,
+                                          spec->u.annot_args.returns,
+                                          &annotations_len);
+        if (rc >= 0) {
+            ADDOP_I_IN_SCOPE(c, spec->loc, BUILD_MAP, annotations_len);
+        }
+        break;
+    }
+    case FUNC_BODY_DEFERRED_ANNOTS:
+        rc = codegen_deferred_annotations_body(c, spec->loc, spec->u.deferred_owner);
+        break;
+    }
+    RETURN_IF_ERROR_IN_SCOPE(c, rc);
+
+    bool is_gen_expr = (spec->body_kind == FUNC_BODY_EXPR &&
+                        scope->exec_flavor == _PY_ST_EXEC_GENERATOR);
+    if (spec->body_kind != FUNC_BODY_STMT_SEQ && !is_gen_expr) {
+        ADDOP_IN_SCOPE(c, return_loc, RETURN_VALUE);
+    }
+
+    int add_none = (is_gen_expr || spec->omit_none) ? 0 : 1;
+    PyCodeObject *co = _PyCompile_OptimizeAndAssemble(c, add_none);
+    _PyCompile_ExitScope(c);
+    if (co == NULL) {
+        return ERROR;
+    }
+    int ret = codegen_make_closure(c, spec->loc, co, spec->funcflags);
+    Py_DECREF(co);
+    return ret;
+}
+
+static int
 codegen_process_deferred_annotations(compiler *c, location loc)
 {
     const _PyST_ScopeInfo *owner_scope = CURRENT_SCOPE(c);
@@ -841,11 +884,14 @@ codegen_process_deferred_annotations(compiler *c, location loc)
         return SUCCESS;
     }
 
-    RETURN_IF_ERROR(codegen_setup_annotations_scope(
-        c, loc, owner_scope->ast_ptr, _PY_ST_SLOT_ANNOTATE));
-    RETURN_IF_ERROR_IN_SCOPE(
-        c, codegen_deferred_annotations_body(c, loc, owner_scope));
-    RETURN_IF_ERROR(codegen_finish_annotations_scope(c, loc));
+    FunctionLikeSpec spec = {
+        .ast_ptr = owner_scope->ast_ptr,
+        .slot = _PY_ST_SLOT_ANNOTATE,
+        .loc = loc,
+        .body_kind = FUNC_BODY_DEFERRED_ANNOTS,
+        .u.deferred_owner = owner_scope,
+    };
+    RETURN_IF_ERROR(codegen_compile_function_like(c, &spec));
     return codegen_nameop(
         c, loc,
         owner_scope->block_type == ClassBlock
@@ -1143,8 +1189,6 @@ codegen_function_annotations(compiler *c, location loc,
 
        Return -1 on error, or a combination of flags to add to the function.
        */
-    Py_ssize_t annotations_len = 0;
-
     const _PyST_ScopeInfo *annot_scope = _PyST_LookupScope(
         SCOPEMAP(c), (void *)func_stmt, _PY_ST_SLOT_ANNOTATE);
     if (annot_scope == NULL) {
@@ -1152,13 +1196,14 @@ codegen_function_annotations(compiler *c, location loc,
     }
 
     if (annot_scope->has_annotations) {
-        RETURN_IF_ERROR(
-            codegen_setup_annotations_scope(c, loc, (void *)func_stmt, _PY_ST_SLOT_ANNOTATE));
-        RETURN_IF_ERROR_IN_SCOPE(
-            c, codegen_annotations_in_scope(c, loc, args, returns, &annotations_len)
-        );
-        ADDOP_I_IN_SCOPE(c, loc, BUILD_MAP, annotations_len);
-        RETURN_IF_ERROR(codegen_finish_annotations_scope(c, loc));
+        FunctionLikeSpec spec = {
+            .ast_ptr = (void *)func_stmt,
+            .slot = _PY_ST_SLOT_ANNOTATE,
+            .loc = loc,
+            .body_kind = FUNC_BODY_ANNOT_ARGS,
+            .u.annot_args = { .args = args, .returns = returns },
+        };
+        RETURN_IF_ERROR(codegen_compile_function_like(c, &spec));
         return MAKE_FUNCTION_ANNOTATE;
     }
 
@@ -1231,28 +1276,15 @@ codegen_type_param_bound_or_default(compiler *c, expr_ty e,
 {
     PyObject *defaults = PyTuple_Pack(1, _PyLong_GetOne());
     ADDOP_LOAD_CONST_NEW(c, LOC(e), defaults);
-    RETURN_IF_ERROR(codegen_setup_annotations_scope(c, LOC(e), (void *)tp, slot));
-    if (allow_starred && e->kind == Starred_kind) {
-        VISIT_IN_SCOPE(c, expr, e->v.Starred.value);
-        ADDOP_I_IN_SCOPE(c, LOC(e), UNPACK_SEQUENCE, (Py_ssize_t)1);
-    }
-    else {
-        VISIT_IN_SCOPE(c, expr, e);
-    }
-    ADDOP_IN_SCOPE(c, LOC(e), RETURN_VALUE);
-    PyCodeObject *co = _PyCompile_OptimizeAndAssemble(c, 1);
-    _PyCompile_ExitScope(c);
-    if (co == NULL) {
-        return ERROR;
-    }
-    if (codegen_rename_annotations_format_param(co) < 0) {
-        Py_DECREF(co);
-        return ERROR;
-    }
-    int ret = codegen_make_closure(c, LOC(e), co, MAKE_FUNCTION_DEFAULTS);
-    Py_DECREF(co);
-    RETURN_IF_ERROR(ret);
-    return SUCCESS;
+    FunctionLikeSpec spec = {
+        .ast_ptr = (void *)tp,
+        .slot = slot,
+        .loc = LOC(e),
+        .funcflags = MAKE_FUNCTION_DEFAULTS,
+        .body_kind = FUNC_BODY_EXPR,
+        .u.expr_body = { .expr = e, .unpack_starred = allow_starred },
+    };
+    return codegen_compile_function_like(c, &spec);
 }
 
 static int
@@ -1383,39 +1415,6 @@ codegen_emit_function_body(compiler *c, asdl_stmt_seq *body)
 }
 
 static int
-codegen_function_body(compiler *c, stmt_ty s, int is_async, Py_ssize_t funcflags,
-                      int firstlineno)
-{
-    asdl_stmt_seq *body;
-
-    if (is_async) {
-        assert(s->kind == AsyncFunctionDef_kind);
-        body = s->v.AsyncFunctionDef.body;
-    } else {
-        assert(s->kind == FunctionDef_kind);
-        body = s->v.FunctionDef.body;
-    }
-
-    const _PyST_ScopeInfo *scope = _PyST_LookupScope(
-        SCOPEMAP(c), (void *)s, _PY_ST_SLOT_PRIMARY);
-    if (scope == NULL) {
-        return ERROR;
-    }
-    RETURN_IF_ERROR(codegen_enter_scope(c, scope, firstlineno));
-
-    RETURN_IF_ERROR_IN_SCOPE(c, codegen_emit_function_body(c, body));
-
-    PyCodeObject *co = _PyCompile_OptimizeAndAssemble(c, 1);
-    _PyCompile_ExitScope(c);
-    if (co == NULL) {
-        return ERROR;
-    }
-    int ret = codegen_make_closure(c, LOC(s), co, funcflags);
-    Py_DECREF(co);
-    return ret;
-}
-
-static int
 codegen_function(compiler *c, stmt_ty s, int is_async)
 {
     arguments_ty args;
@@ -1423,6 +1422,7 @@ codegen_function(compiler *c, stmt_ty s, int is_async)
     identifier name;
     asdl_expr_seq *decos;
     asdl_type_param_seq *type_params;
+    asdl_stmt_seq *body;
     Py_ssize_t funcflags;
     int firstlineno;
 
@@ -1434,6 +1434,7 @@ codegen_function(compiler *c, stmt_ty s, int is_async)
         decos = s->v.AsyncFunctionDef.decorator_list;
         name = s->v.AsyncFunctionDef.name;
         type_params = s->v.AsyncFunctionDef.type_params;
+        body = s->v.AsyncFunctionDef.body;
     } else {
         assert(s->kind == FunctionDef_kind);
 
@@ -1442,6 +1443,7 @@ codegen_function(compiler *c, stmt_ty s, int is_async)
         decos = s->v.FunctionDef.decorator_list;
         name = s->v.FunctionDef.name;
         type_params = s->v.FunctionDef.type_params;
+        body = s->v.FunctionDef.body;
     }
 
     RETURN_IF_ERROR(codegen_decorators(c, decos));
@@ -1491,7 +1493,15 @@ codegen_function(compiler *c, stmt_ty s, int is_async)
     }
     funcflags |= annotations_flag;
 
-    int ret = codegen_function_body(c, s, is_async, funcflags, firstlineno);
+    FunctionLikeSpec fn_spec = {
+        .ast_ptr = (void *)s,
+        .slot = _PY_ST_SLOT_PRIMARY,
+        .loc = loc,
+        .funcflags = funcflags,
+        .body_kind = FUNC_BODY_STMT_SEQ,
+        .u.stmt_body = { .body = body, .firstlineno = firstlineno },
+    };
+    int ret = codegen_compile_function_like(c, &fn_spec);
     if (is_generic) {
         RETURN_IF_ERROR_IN_SCOPE(c, ret);
     }
@@ -1720,24 +1730,16 @@ codegen_typealias_body(compiler *c, stmt_ty s)
     location loc = LOC(s);
     PyObject *defaults = PyTuple_Pack(1, _PyLong_GetOne());
     ADDOP_LOAD_CONST_NEW(c, loc, defaults);
-    RETURN_IF_ERROR(
-        codegen_setup_annotations_scope(c, LOC(s), (void *)s, _PY_ST_SLOT_PRIMARY));
-
-    assert(!CURRENT_SCOPE(c)->has_docstring);
-    VISIT_IN_SCOPE(c, expr, s->v.TypeAlias.value);
-    ADDOP_IN_SCOPE(c, loc, RETURN_VALUE);
-    PyCodeObject *co = _PyCompile_OptimizeAndAssemble(c, 0);
-    _PyCompile_ExitScope(c);
-    if (co == NULL) {
-        return ERROR;
-    }
-    if (codegen_rename_annotations_format_param(co) < 0) {
-        Py_DECREF(co);
-        return ERROR;
-    }
-    int ret = codegen_make_closure(c, loc, co, MAKE_FUNCTION_DEFAULTS);
-    Py_DECREF(co);
-    RETURN_IF_ERROR(ret);
+    FunctionLikeSpec spec = {
+        .ast_ptr = (void *)s,
+        .slot = _PY_ST_SLOT_PRIMARY,
+        .loc = loc,
+        .funcflags = MAKE_FUNCTION_DEFAULTS,
+        .omit_none = true,
+        .body_kind = FUNC_BODY_EXPR,
+        .u.expr_body = { .expr = s->v.TypeAlias.value },
+    };
+    RETURN_IF_ERROR(codegen_compile_function_like(c, &spec));
 
     ADDOP_I(c, loc, BUILD_TUPLE, 3);
     ADDOP_I(c, loc, CALL_INTRINSIC_1, INTRINSIC_TYPEALIAS);
@@ -2019,7 +2021,6 @@ codegen_ifexp(compiler *c, expr_ty e)
 static int
 codegen_lambda(compiler *c, expr_ty e)
 {
-    PyCodeObject *co;
     Py_ssize_t funcflags;
     arguments_ty args = e->v.Lambda.args;
     assert(e->kind == Lambda_kind);
@@ -2028,33 +2029,18 @@ codegen_lambda(compiler *c, expr_ty e)
     funcflags = codegen_default_arguments(c, loc, args);
     RETURN_IF_ERROR(funcflags);
 
-    const _PyST_ScopeInfo *si = _PyST_LookupScope(
-        SCOPEMAP(c), (void *)e, _PY_ST_SLOT_PRIMARY);
-    if (si == NULL) {
-        return ERROR;
-    }
-    RETURN_IF_ERROR(codegen_enter_scope(c, si, e->lineno));
-
-    assert(!CURRENT_SCOPE(c)->has_docstring);
-
-    VISIT_IN_SCOPE(c, expr, e->v.Lambda.body);
-    if (CURRENT_SCOPE(c)->exec_flavor == _PY_ST_EXEC_GENERATOR) {
-        co = _PyCompile_OptimizeAndAssemble(c, 0);
-    }
-    else {
-        location loc = LOC(e->v.Lambda.body);
-        ADDOP_IN_SCOPE(c, loc, RETURN_VALUE);
-        co = _PyCompile_OptimizeAndAssemble(c, 1);
-    }
-    _PyCompile_ExitScope(c);
-    if (co == NULL) {
-        return ERROR;
-    }
-
-    int ret = codegen_make_closure(c, loc, co, funcflags);
-    Py_DECREF(co);
-    RETURN_IF_ERROR(ret);
-    return SUCCESS;
+    FunctionLikeSpec spec = {
+        .ast_ptr = (void *)e,
+        .slot = _PY_ST_SLOT_PRIMARY,
+        .loc = loc,
+        .funcflags = funcflags,
+        .body_kind = FUNC_BODY_EXPR,
+        .u.expr_body = {
+            .expr = e->v.Lambda.body,
+            .return_at_expr_loc = true,
+        },
+    };
+    return codegen_compile_function_like(c, &spec);
 }
 
 static int

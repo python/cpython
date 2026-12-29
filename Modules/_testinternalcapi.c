@@ -1464,7 +1464,7 @@ _testinternalcapi_assemble_code_object_impl(PyObject *module,
 
 {
     assert(PyDict_Check(metadata));
-    _PyCompile_CodeUnitMetadata umd;
+    _PyCompile_CodeUnitMetadata umd = {0};
 
     umd.u_name = PyDict_GetItemString(metadata, "name");
     umd.u_qualname = PyDict_GetItemString(metadata, "qualname");

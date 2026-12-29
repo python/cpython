@@ -4395,10 +4395,14 @@ populate_scopemap(struct symtable *st, _PyST_ScopeMap *map)
             }
             break;
         case ClassBlock:
+            si->exec_flavor = _PY_ST_EXEC_SYNC;
+            si->name = Py_NewRef(ste->ste_name);
+            break;
         case AnnotationBlock:
         case TypeAliasBlock:
         case TypeVariableBlock:
             si->exec_flavor = _PY_ST_EXEC_SYNC;
+            si->rename_slot0_format = true;
             si->name = Py_NewRef(ste->ste_name);
             break;
         }
