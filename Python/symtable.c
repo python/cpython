@@ -3902,7 +3902,7 @@ build_cells_and_frees(PySTEntryObject *ste, _PyST_ScopeInfo *si)
             goto error;
         }
     }
-    if (si->has_conditional_annots &&
+    if (si->has_conditional_annotations &&
         (si->block_type == ClassBlock || si->block_type == ModuleBlock)) {
         if (add_dict_obj(cells, &_Py_ID(__conditional_annotations__)) < 0) {
             goto error;
@@ -4263,7 +4263,7 @@ populate_scopemap(struct symtable *st, _PyST_ScopeMap *map)
         si->can_see_class_scope = ste->ste_can_see_class_scope;
         si->needs_class_closure = ste->ste_needs_class_closure;
         si->needs_classdict = ste->ste_needs_classdict;
-        si->has_conditional_annots = ste->ste_has_conditional_annotations;
+        si->has_conditional_annotations = ste->ste_has_conditional_annotations;
         si->has_docstring = ste->ste_has_docstring;
         si->has_annotations = ste->ste_annotations_used;
 

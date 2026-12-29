@@ -919,7 +919,7 @@ _PyCodegen_Expression(compiler *c, expr_ty e)
 int
 _PyCodegen_Module(compiler *c, location loc, asdl_stmt_seq *stmts, bool is_interactive)
 {
-    if (CURRENT_SCOPE(c)->has_conditional_annots) {
+    if (CURRENT_SCOPE(c)->has_conditional_annotations) {
         ADDOP_I(c, loc, BUILD_SET, 0);
         ADDOP_N(c, loc, STORE_NAME, &_Py_ID(__conditional_annotations__), names);
     }
@@ -1617,7 +1617,7 @@ codegen_class_body(compiler *c, stmt_ty s, int firstlineno)
         // that by default.
         ADDOP_N_IN_SCOPE(c, loc, STORE_DEREF, &_Py_ID(__classdict__), cellvars);
     }
-    if (CURRENT_SCOPE(c)->has_conditional_annots) {
+    if (CURRENT_SCOPE(c)->has_conditional_annotations) {
         ADDOP_I_IN_SCOPE(c, loc, BUILD_SET, 0);
         ADDOP_N_IN_SCOPE(c, loc, STORE_DEREF, &_Py_ID(__conditional_annotations__), cellvars);
     }

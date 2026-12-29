@@ -289,7 +289,7 @@ typedef struct {
     bool can_see_class_scope;
     bool needs_class_closure;
     bool needs_classdict;
-    bool has_conditional_annots;
+    bool has_conditional_annotations;
     bool has_docstring;
     bool has_annotations;
 } _PyST_ScopeInfo;
