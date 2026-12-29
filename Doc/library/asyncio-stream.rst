@@ -329,7 +329,7 @@ StreamWriter
       sent.
 
       The *data* buffer should be a bytes, bytearray, or C-contiguous one-dimensional
-      memoryview object.
+      memoryview object with an :attr:`~memoryview.itemsize` of 1.
 
       The underlying transport may keep a reference to *data* rather than
       copying it.  Mutable buffers such as a :class:`bytearray` or a
