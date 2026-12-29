@@ -2,6 +2,7 @@
 environment to verify things are thread-safe in a free-threaded build"""
 
 import dis
+import functools
 import sys
 import threading
 import time
@@ -520,6 +521,41 @@ class MonitoringMisc(MonitoringTestMixin, TestCase):
         finally:
             sys.settrace(None)
         t.join()
+
+    def test_concurrent_disable_c_return_callback(self):
+        stop = threading.Event()
+        ready = Barrier(7)
+
+        def callback(code, offset, func, arg):
+            return monitoring.DISABLE
+
+        def worker():
+            ready.wait()
+            while not stop.is_set():
+                try:
+                    len(())
+                except ValueError:
+                    pass
+
+        monitoring.set_local_events(
+            self.tool_id, worker.__code__, monitoring.events.CALL
+        )
+        threads = [Thread(target=worker) for _ in range(6)]
+        try:
+            with threading_helper.start_threads(threads, unlock=stop.set):
+                ready.wait()
+                for _ in range(500):
+                    monitoring.register_callback(
+                        self.tool_id,
+                        monitoring.events.C_RETURN,
+                        functools.partial(callback),
+                    )
+                stop.set()
+        finally:
+            monitoring.set_local_events(self.tool_id, worker.__code__, 0)
+            monitoring.register_callback(
+                self.tool_id, monitoring.events.C_RETURN, None
+            )
 
 
 if __name__ == "__main__":
