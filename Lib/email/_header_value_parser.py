@@ -166,14 +166,6 @@ class TokenList(list):
             comments.extend(token.comments)
         return comments
 
-    def contains_token_type(self, *token_types):
-        if self.token_type in token_types:
-            return True
-        for t in self:
-            if t.contains_token_type(*token_types):
-                return True
-        return False
-
     def fold(self, *, policy):
         return _refold_parse_tree(self, policy=policy)
 
@@ -940,9 +932,6 @@ class Terminal(str):
     @property
     def comments(self):
         return []
-
-    def contains_token_type(self, *token_types):
-        return self.token_type in token_types
 
     def __getnewargs__(self):
         return(str(self), self.token_type)
@@ -2903,6 +2892,18 @@ def _refold_without_ew(parse_tree, lines, maxlen, encoding, *, policy):
     return
 
 
+def _vtext_parts(part, contains):
+    """Record ``id(part)`` in *contains* for each part holding a vtext token."""
+    found = part.token_type == 'vtext'
+    if isinstance(part, TokenList):
+        for sub in part:
+            if _vtext_parts(sub, contains):
+                found = True
+    if found:
+        contains.add(id(part))
+    return found
+
+
 def _refold_with_ew(parse_tree, lines, maxlen, encoding, *, policy):
     """Return string of contents of parse_tree folded according to RFC rules.
 
@@ -2915,6 +2916,10 @@ def _refold_with_ew(parse_tree, lines, maxlen, encoding, *, policy):
     want_encoding = False  # This is set to True if we need to encode this part
     end_ew_not_allowed = Terminal('', 'wrap_as_ew_blocked')
     parts = list(parse_tree)
+    # Precompute the parts that contain a vtext token so that folding does not
+    # re-walk every subtree each time it splits a part into subparts.
+    vtext_parts = set()
+    _vtext_parts(parse_tree, vtext_parts)
     while parts:
         part = parts.pop(0)
         if part is end_ew_not_allowed:
@@ -2927,7 +2932,7 @@ def _refold_with_ew(parse_tree, lines, maxlen, encoding, *, policy):
             continue
         tstr = str(part)
         if not want_encoding:
-            if part.token_type == 'ptext' or part.contains_token_type('vtext'):
+            if part.token_type == 'ptext' or id(part) in vtext_parts:
                 # Encode if tstr contains special characters.
                 want_encoding = not SPECIALSNL.isdisjoint(tstr)
             else:

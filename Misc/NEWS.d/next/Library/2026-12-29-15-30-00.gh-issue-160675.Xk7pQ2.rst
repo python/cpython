@@ -1,0 +1,3 @@
+Speed up :mod:`email` header folding under the new policies: folding now
+records once which parts come from encoded words instead of re-scanning every
+subtree each time a header part is split.
