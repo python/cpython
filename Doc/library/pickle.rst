@@ -399,7 +399,7 @@ The :mod:`!pickle` module exports three classes, :class:`Pickler`,
       Special reducer that can be defined in :class:`Pickler` subclasses. This
       method has priority over any reducer in the :attr:`dispatch_table`.  It
       should conform to the same interface as a :meth:`~object.__reduce__` method, and
-      can optionally return :data:`NotImplemented` to fallback on
+      can optionally return :data:`NotImplemented` to fall back on
       :attr:`dispatch_table`-registered reducers to pickle ``obj``.
 
       For a detailed example, see :ref:`reducer_override`.
@@ -501,7 +501,7 @@ The :mod:`!pickle` module exports three classes, :class:`Pickler`,
 
    A wrapper for a buffer representing picklable data.  *buffer* must be a
    :ref:`buffer-providing <bufferobjects>` object, such as a
-   :term:`bytes-like object` or a N-dimensional array.
+   :term:`bytes-like object` or an N-dimensional array.
 
    :class:`PickleBuffer` is itself a buffer provider, therefore it is
    possible to pass it to other APIs expecting a buffer-providing object,
@@ -538,9 +538,9 @@ customize, and control how class instances are pickled and unpickled.
 In most cases, no additional code is needed to make instances picklable.  By
 default, pickle will retrieve the class and the attributes of an instance via
 introspection. When a class instance is unpickled, its :meth:`~object.__init__` method
-is usually *not* invoked.  The default behaviour first creates an uninitialized
+is usually *not* invoked.  The default behavior first creates an uninitialized
 instance and then restores the saved attributes.  The following code shows an
-implementation of this behaviour::
+implementation of this behavior::
 
    def save(obj):
        return (obj.__class__, obj.__dict__)
@@ -550,7 +550,7 @@ implementation of this behaviour::
        obj.__dict__.update(attributes)
        return obj
 
-Classes can alter the default behaviour by providing one or several special
+Classes can alter the default behavior by providing one or several special
 methods:
 
 .. method:: object.__getnewargs_ex__()
@@ -666,7 +666,7 @@ or both.
    object's module: for a given ``obj`` to be pickled, the ``__module__``
    attribute is looked up on ``obj`` directly, which falls back to a lookup
    on the type of ``obj`` if no ``__module__`` instance attribute is set.
-   This behaviour is typically useful for singletons.
+   This behavior is typically useful for singletons.
 
    When a tuple is returned, it must be between two and six items long.
    Optional items can either be omitted, or ``None`` can be provided as their
@@ -682,7 +682,7 @@ or both.
 
    * Optionally, the object's state, which will be passed to the object's
      :meth:`__setstate__` method as previously described.  If the object has no
-     such method then, the value must be a dictionary and it will be added to
+     such method, then the value must be a dictionary and it will be added to
      the object's :attr:`~object.__dict__` attribute.
 
    * Optionally, an iterator (and not a sequence) yielding successive items.
@@ -878,11 +878,11 @@ functions and classes.
 For those cases, it is possible to subclass from the :class:`Pickler` class and
 implement a :meth:`~Pickler.reducer_override` method. This method can return an
 arbitrary reduction tuple (see :meth:`~object.__reduce__`). It can alternatively return
-:data:`NotImplemented` to fallback to the traditional behavior.
+:data:`NotImplemented` to fall back to the traditional behavior.
 
 If both the :attr:`~Pickler.dispatch_table` and
 :meth:`~Pickler.reducer_override` are defined, then
-:meth:`~Pickler.reducer_override` method takes priority.
+the :meth:`~Pickler.reducer_override` method takes priority.
 
 .. Note::
    For performance reasons, :meth:`~Pickler.reducer_override` may not be
@@ -908,7 +908,7 @@ a given class::
                return type, (obj.__name__, obj.__bases__,
                              {'my_attribute': obj.my_attribute})
            else:
-               # For any other object, fallback to usual reduction
+               # For any other object, fall back to usual reduction
                return NotImplemented
 
    f = io.BytesIO()
@@ -954,7 +954,7 @@ for any large data.
 A :class:`PickleBuffer` object *signals* that the underlying buffer is
 eligible for out-of-band data transfer.  Those objects remain compatible
 with normal usage of the :mod:`!pickle` module.  However, consumers can also
-opt-in to tell :mod:`!pickle` that they will handle those buffers by
+opt in to tell :mod:`!pickle` that they will handle those buffers by
 themselves.
 
 Consumer API
@@ -1012,7 +1012,7 @@ able to participate in out-of-band buffer pickling::
 
 The reconstructor (the ``_reconstruct`` class method) returns the buffer's
 providing object if it has the right type.  This is an easy way to simulate
-zero-copy behaviour on this toy example.
+zero-copy behavior on this toy example.
 
 On the consumer side, we can pickle those objects the usual way, which
 when unserialized will give us a copy of the original object::
