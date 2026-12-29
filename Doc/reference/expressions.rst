@@ -842,7 +842,8 @@ nested scope.
 :ref:`Assignment expressions <assignment-expressions>` are not allowed
 inside comprehension iterable expressions (that is, the expressions after
 the :keyword:`!in` keyword), nor anywhere within comprehensions that
-appear directly in a class definition.
+appear directly in a class definition or an
+:ref:`annotation scope <annotation-scopes>`.
 
 .. versionchanged:: 3.8
    ``yield`` and ``yield from`` prohibited in the implicitly nested scope.

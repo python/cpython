@@ -221,6 +221,9 @@ Annotation scopes differ from function scopes in the following ways:
 * Expressions in annotation scopes cannot contain :keyword:`yield`, ``yield from``,
   :keyword:`await`, or :token:`:= <python-grammar:assignment_expression>`
   expressions. (These expressions are allowed in other scopes contained within the
+  annotation scope, except that :ref:`assignment expressions <assignment-expressions>`
+  are also disallowed in :ref:`comprehensions <comprehensions>` and
+  :ref:`generator expressions <genexpr>` whose target would be bound in the
   annotation scope.)
 * Names defined in annotation scopes cannot be rebound with :keyword:`nonlocal`
   statements in inner scopes. This includes only type parameters, as no other
