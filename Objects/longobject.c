@@ -5525,6 +5525,7 @@ long_rshift1(PyLongObject *a, Py_ssize_t wordshift, digit remshift)
                  newsize, remshift);
         return (PyObject *)maybe_small_long(long_normalize(z));
     }
+    assert(a_negative);
     hishift = PyLong_SHIFT - remshift;
 
     accum = a->long_value.ob_digit[wordshift];
