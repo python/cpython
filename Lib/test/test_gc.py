@@ -1726,6 +1726,57 @@ class PythonFinalizationTests(unittest.TestCase):
         assert_python_ok("-c", code)
 
 
+class GcInspectionTests(unittest.TestCase):
+    def test_gc_inspection_tuple_from_generator(self):
+        # Verify PySequence_Tuple never exposes a partially built tuple
+        # to gc.get_referrers(), for both the small stack buffer (< 8)
+        # and the list fallback (>= 8).
+        for n in (1, 10):
+            with self.subTest(n=n):
+                marker = object()
+                referrers = []
+
+                def g():
+                    yield marker
+                    referrers.extend(
+                        x for x in gc.get_referrers(marker) if type(x) is tuple
+                    )
+                    for i in range(n - 1):
+                        yield i
+
+                res = tuple(g())
+                self.assertEqual(res, (marker, *range(n - 1)))
+                self.assertEqual(referrers, [])
+
+
+class MutationInsideCycleGCTests(unittest.TestCase):
+    def setUp(self):
+        was_enabled = gc.isenabled()
+        gc.enable()
+        if not was_enabled:
+            self.addCleanup(gc.disable)
+
+    @gc_threshold(10, 0, 0)
+    def test_mutation_inside_cyclegc(self):
+        # Cyclic GC is deferred to eval-breaker points rather than running
+        # synchronously inside container allocations like list slicing.
+        class A:
+            pass
+
+        def callback(x):
+            del lst[:]
+
+        keepalive = []
+        for i in range(100):
+            lst = [str(i)]
+            a = A()
+            a.cycle = a
+            keepalive.append(weakref.ref(a, callback))
+            del a
+            while lst:
+                keepalive.append(lst[:])
+
+
 def setUpModule():
     global enabled, debug
     enabled = gc.isenabled()
