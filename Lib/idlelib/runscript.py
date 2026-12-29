@@ -1,7 +1,6 @@
 """Execute code from an editor.
 
 Check module: do a full syntax check of the current module.
-Also run the tabnanny to catch any inconsistent tabs.
 
 Run module: also execute the module's code in the __main__ namespace.
 The window must have been saved previously. The module is added to
@@ -10,9 +9,7 @@ sys.modules, and is also added to the __main__ namespace.
 TODO: Specify command line arguments in a dialog box.
 """
 import os
-import tabnanny
 import time
-import tokenize
 
 from tkinter import messagebox
 
@@ -21,16 +18,6 @@ from idlelib import macosx
 from idlelib import pyshell
 from idlelib.query import CustomRun
 from idlelib import outwin
-
-indent_message = """Error: Inconsistent indentation detected!
-
-1) Your indentation is outright incorrect (easy to fix), OR
-
-2) Your indentation mixes tabs and spaces.
-
-To fix case 2, change all tabs to spaces by using Edit->Select All followed \
-by Format->Untabify Region and specify the number of columns used by each tab.
-"""
 
 
 class ScriptBinding:
@@ -52,29 +39,8 @@ class ScriptBinding:
         filename = self.getfilename()
         if not filename:
             return 'break'
-        if not self.checksyntax(filename):
-            return 'break'
-        if not self.tabnanny(filename):
-            return 'break'
+        self.checksyntax(filename)
         return "break"
-
-    def tabnanny(self, filename):
-        # XXX: tabnanny should work on binary files as well
-        with tokenize.open(filename) as f:
-            try:
-                tabnanny.process_tokens(tokenize.generate_tokens(f.readline))
-            except tokenize.TokenError as msg:
-                msgtxt, (lineno, start) = msg.args
-                self.editwin.gotoline(lineno)
-                self.errorbox("Tabnanny Tokenizing Error",
-                              "Token Error: %s" % msgtxt)
-                return False
-            except tabnanny.NannyNag as nag:
-                # The error messages from tabnanny are too confusing...
-                self.editwin.gotoline(nag.get_lineno())
-                self.errorbox("Tab/space error", indent_message)
-                return False
-        return True
 
     def checksyntax(self, filename):
         self.shell = shell = self.flist.open_shell()
@@ -132,8 +98,6 @@ class ScriptBinding:
             return 'break'
         code = self.checksyntax(filename)
         if not code:
-            return 'break'
-        if not self.tabnanny(filename):
             return 'break'
         if customize:
             title = f"Customize {self.editwin.short_title()} Run"
