@@ -1,0 +1,2 @@
+Fix missing macOS Python 3.x application folder when GUI Applications is
+deselected during install.

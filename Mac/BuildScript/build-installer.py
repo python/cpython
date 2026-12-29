@@ -430,9 +430,19 @@ def pkg_recipes():
             selected='selected',
         ),
         dict(
+            name="PythonApplicationExtras",
+            long_name="ReadMe, License, and Scripts",
+            source="/Applications/Python %(VER)s",
+            readme="""\
+                This package installs the ReadMe, License, and helper scripts.
+                """,
+            selected='selected',
+        ),
+        dict(
             name="PythonApplications",
             long_name="GUI Applications",
-            source="/Applications/Python %(VER)s",
+            topdir="/Applications/Python %(VER)s",
+            source="/gui-apps",
             readme="""\
                 This package installs IDLE (an interactive Python IDE),
                 Python Launcher and Build Applet (create application bundles
@@ -1231,6 +1241,12 @@ def buildPython():
         runshared_for_make)
     print("Running " + make_cmd)
     runCommand(make_cmd)
+
+    apps_dir = os.path.join(rootDir, 'Applications', 'Python %s' % (version,))
+    gui_apps_dir = os.path.join(rootDir, 'gui-apps')
+    os.makedirs(gui_apps_dir)
+    for app in ('IDLE.app', 'Python Launcher.app'):
+        shutil.move(os.path.join(apps_dir, app), os.path.join(gui_apps_dir, app))
 
     print("Copying required shared libraries")
     if os.path.exists(os.path.join(WORKDIR, 'libraries', 'Library')):
