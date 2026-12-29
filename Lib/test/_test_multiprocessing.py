@@ -3709,7 +3709,6 @@ class TestManagerExceptions(unittest.TestCase):
 
 class TestManagerNonDefaultAuthkey(unittest.TestCase):
     # gh-78740: nested proxies of a manager with a non-default authkey.
-    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
     def test_nested_proxy(self):
         manager = multiprocessing.managers.SyncManager(authkey=b'abc')
         manager.start()
