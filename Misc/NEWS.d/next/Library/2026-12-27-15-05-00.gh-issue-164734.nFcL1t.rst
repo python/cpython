@@ -1,3 +1,1 @@
-:func:`unicodedata.normalize` and :func:`unicodedata.is_normalized` now skip
-the per-character check for Latin-1 strings with the ``'NFC'`` form, because
-these strings are always normalized.
+Speed up :func:`unicodedata.normalize` and :func:`unicodedata.is_normalized`.
