@@ -2389,42 +2389,82 @@ _PyDict_NewPresized(Py_ssize_t minused)
     return dict_new_presized(minused, false);
 }
 
-PyObject *
-_PyDict_FromItems(PyObject *const *keys, Py_ssize_t keys_offset,
-                  PyObject *const *values, Py_ssize_t values_offset,
-                  Py_ssize_t length)
+// DictItemArray is used in dict_from_items
+typedef struct {
+    // _PyDict_FromItems supplies an array of objct pointers
+    PyObject *const *objects;
+    // BUILD_MAP (via _Py_BuildMap_StackRefSteal) supplies stack references
+    const _PyStackRef *stack;
+    // _PyDict_FromItems only has one caller which passes stride=1
+    // so we could get rid of stride if we were willing to change the internal API
+    Py_ssize_t stride;
+} DictItemArray;
+
+static inline Py_ALWAYS_INLINE PyObject *
+item_borrow(DictItemArray array, Py_ssize_t i)
+{
+    i *= array.stride;
+    if (array.stack != NULL) {
+        return PyStackRef_AsPyObjectBorrow(array.stack[i]);
+    }
+    return array.objects[i];
+}
+
+static inline Py_ALWAYS_INLINE PyObject *
+dict_from_items(DictItemArray keys, DictItemArray values, Py_ssize_t length)
 {
     bool unicode = true;
-    PyObject *const *ks = keys;
-
     for (Py_ssize_t i = 0; i < length; i++) {
-        if (!PyUnicode_CheckExact(*ks)) {
+        if (!PyUnicode_CheckExact(item_borrow(keys, i))) {
             unicode = false;
             break;
         }
-        ks += keys_offset;
     }
 
     PyObject *dict = dict_new_presized(length, unicode);
     if (dict == NULL) {
         return NULL;
     }
-
-    ks = keys;
-    PyObject *const *vs = values;
-
     for (Py_ssize_t i = 0; i < length; i++) {
-        PyObject *key = *ks;
-        PyObject *value = *vs;
+        PyObject *key = item_borrow(keys, i);
+        PyObject *value = item_borrow(values, i);
         if (setitem_lock_held((PyDictObject *)dict, key, value) < 0) {
             Py_DECREF(dict);
             return NULL;
         }
-        ks += keys_offset;
-        vs += values_offset;
     }
-
     return dict;
+}
+
+PyObject *
+_PyDict_FromItems(PyObject *const *keys, Py_ssize_t keys_offset,
+                  PyObject *const *values, Py_ssize_t values_offset,
+                  Py_ssize_t length)
+{
+    DictItemArray ks = {.objects = keys, .stride = keys_offset};
+    DictItemArray vs = {.objects = values, .stride = values_offset};
+    return dict_from_items(ks, vs, length);
+}
+
+PyObject *
+_Py_BuildMap_StackRefSteal(_PyStackRef *arguments, int half_args)
+{
+    if (half_args == 0) {
+        return PyDict_New();
+    }
+    DictItemArray keys = {.stack = arguments, .stride = 2};
+    DictItemArray values = {.stack = arguments + 1, .stride = 2};
+    PyObject *res = dict_from_items(keys, values, half_args);
+    assert((res != NULL) ^ (PyErr_Occurred() != NULL));
+
+    // arguments is a pointer into the GC visible stack,
+    // so we must NULL out values as we clear them.
+    for (int i = half_args*2-1; i >= 0; i--) {
+        _PyStackRef tmp = arguments[i];
+        arguments[i] = PyStackRef_NULL;
+        PyStackRef_CLOSE(tmp);
+    }
+    return res;
 }
 
 /* Note that, for historical reasons, PyDict_GetItem() suppresses all errors
