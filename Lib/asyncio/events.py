@@ -22,10 +22,10 @@ import contextvars
 import os
 import signal
 import socket
-import subprocess
 import sys
 import threading
 
+from . import constants
 from . import format_helpers
 
 
@@ -568,16 +568,16 @@ class AbstractEventLoop:
         raise NotImplementedError
 
     async def subprocess_shell(self, protocol_factory, cmd, *,
-                               stdin=subprocess.PIPE,
-                               stdout=subprocess.PIPE,
-                               stderr=subprocess.PIPE,
+                               stdin=constants.SUBPROCESS_PIPE,
+                               stdout=constants.SUBPROCESS_PIPE,
+                               stderr=constants.SUBPROCESS_PIPE,
                                **kwargs):
         raise NotImplementedError
 
     async def subprocess_exec(self, protocol_factory, *args,
-                              stdin=subprocess.PIPE,
-                              stdout=subprocess.PIPE,
-                              stderr=subprocess.PIPE,
+                              stdin=constants.SUBPROCESS_PIPE,
+                              stdout=constants.SUBPROCESS_PIPE,
+                              stderr=constants.SUBPROCESS_PIPE,
                               **kwargs):
         raise NotImplementedError
 

@@ -1,10 +1,11 @@
-import inspect
 import linecache
 import reprlib
 import traceback
 
 from . import base_futures
 from . import coroutines
+
+lazy import inspect
 
 
 def _task_repr_info(task):

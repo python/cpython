@@ -1,5 +1,4 @@
 import collections
-import subprocess
 import warnings
 import os
 import signal
@@ -8,6 +7,8 @@ import sys
 from . import protocols
 from . import transports
 from .log import logger
+
+lazy import subprocess
 
 
 class BaseSubprocessTransport(transports.SubprocessTransport):
