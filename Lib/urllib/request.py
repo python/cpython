@@ -262,8 +262,7 @@ def urlcleanup():
 
     del _url_tempfiles[:]
     global _opener
-    if _opener:
-        _opener = None
+    _opener = None
 
 # copied from cookielib.py
 _cut_port_re = re.compile(r":\d+$", re.ASCII)

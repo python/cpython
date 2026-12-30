@@ -875,6 +875,21 @@ class urlcleanup_Tests(unittest.TestCase, FakeHTTPMixin):
         urllib.request.urlcleanup()
         self.assertEqual(self.fake_urlopen(b'second'), b'second')
 
+    def test_falsy_opener(self):
+        class FalsyOpener(urllib.request.OpenerDirector):
+            def __bool__(self):
+                return False
+
+        opener = FalsyOpener()
+        opener.add_handler(urllib.request.UnknownHandler())
+        urllib.request.install_opener(opener)
+        with self.assertRaises(urllib.error.URLError):
+            urllib.request.urlopen('data:,hello')
+
+        urllib.request.urlcleanup()
+        with urllib.request.urlopen('data:,hello') as fp:
+            self.assertEqual(fp.read(), b'hello')
+
 
 class QuotingTests(unittest.TestCase):
     r"""Tests for urllib.quote() and urllib.quote_plus()

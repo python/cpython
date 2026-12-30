@@ -1,0 +1,2 @@
+Fix :func:`urllib.request.urlcleanup` to reset the installed opener even
+when it evaluates to false.
