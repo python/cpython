@@ -5816,6 +5816,81 @@ class ThreadedTests(unittest.TestCase):
             with client_context.wrap_socket(socket.socket()) as s:
                 s.connect((HOST, server.port))
 
+    @requires_tls_version('TLSv1_2')
+    @unittest.skipUnless(ssl.HAS_PSK, 'TLS-PSK disabled on this OpenSSL build')
+    @threading_helper.requires_working_threading()
+    def test_psk_callback_race(self):
+        # Replacing PSK callbacks during a handshake must not use a freed
+        # callable.
+        psk = b'secret123'
+
+        def client_cb(hint):
+            return ('client-identity', psk)
+
+        def server_cb(identity):
+            return psk
+
+        client_context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        client_context.check_hostname = False
+        client_context.verify_mode = ssl.CERT_NONE
+        client_context.maximum_version = ssl.TLSVersion.TLSv1_2
+        client_context.set_ciphers('PSK')
+        client_context.set_psk_client_callback(client_cb)
+
+        server_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        server_context.maximum_version = ssl.TLSVersion.TLSv1_2
+        server_context.set_ciphers('PSK')
+        server_context.set_psk_server_callback(server_cb)
+
+        # Create the SSL objects before the threads start: SSL_new() copies
+        # data from the SSL_CTX that the setters modify (gh-141012).
+        pairs = []
+        for _ in range(50):
+            c_in = ssl.MemoryBIO()
+            c_out = ssl.MemoryBIO()
+            s_in = ssl.MemoryBIO()
+            s_out = ssl.MemoryBIO()
+            client = client_context.wrap_bio(
+                c_in, c_out, server_hostname='example.com')
+            server = server_context.wrap_bio(s_in, s_out, server_side=True)
+            pairs.append((client, c_in, c_out, server, s_in, s_out))
+        done = threading.Event()
+
+        def do_handshakes():
+            try:
+                for client, c_in, c_out, server, s_in, s_out in pairs:
+                    do_handshake(client, c_in, c_out, server, s_in, s_out)
+            finally:
+                done.set()
+
+        def do_handshake(client, c_in, c_out, server, s_in, s_out):
+            for _ in range(30):
+                try:
+                    client.do_handshake()
+                except ssl.SSLWantReadError:
+                    pass
+                except ssl.SSLError:
+                    return
+                if c_out.pending:
+                    s_in.write(c_out.read())
+                try:
+                    server.do_handshake()
+                except ssl.SSLWantReadError:
+                    pass
+                except ssl.SSLError:
+                    return
+                if s_out.pending:
+                    c_in.write(s_out.read())
+
+        def toggle_callbacks():
+            while not done.is_set():
+                client_context.set_psk_client_callback(client_cb)
+                server_context.set_psk_server_callback(server_cb)
+                client_context.set_psk_client_callback(None)
+                server_context.set_psk_server_callback(None)
+
+        threading_helper.run_concurrently([do_handshakes, toggle_callbacks])
+
     @requires_tls_version('TLSv1_3')
     @unittest.skipUnless(ssl.HAS_PSK, 'TLS-PSK disabled on this OpenSSL build')
     @unittest.skipUnless(ssl.HAS_PSK_TLS13, 'TLS 1.3 PSK disabled on this OpenSSL build')
