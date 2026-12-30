@@ -37,7 +37,7 @@ def _iterdump(connection, *, filter=None):
         yield('PRAGMA foreign_keys=OFF;')
     yield('BEGIN TRANSACTION;')
 
-    if filter:
+    if filter is not None:
         # Return database objects which match the filter pattern.
         filter_name_clause = 'AND "name" LIKE ?'
         params = [filter]
