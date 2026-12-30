@@ -1615,12 +1615,14 @@ _multibytecodec_MultibyteStreamReader_read_impl(MultibyteStreamReaderObject *sel
 
     sizeobj: object = None
     /
+    keepends: bool = True
 [clinic start generated code]*/
 
 static PyObject *
 _multibytecodec_MultibyteStreamReader_readline_impl(MultibyteStreamReaderObject *self,
-                                                    PyObject *sizeobj)
-/*[clinic end generated code: output=4fbfaae1ed457a11 input=41ccc64f9bb0cec3]*/
+                                                    PyObject *sizeobj,
+                                                    int keepends)
+/*[clinic end generated code: output=7b61a84b3d942efa input=f32cd68e9d1c7515]*/
 {
     Py_ssize_t size;
 
@@ -1636,7 +1638,21 @@ _multibytecodec_MultibyteStreamReader_readline_impl(MultibyteStreamReaderObject 
     if (size == -1 && PyErr_Occurred())
         return NULL;
 
-    return mbstreamreader_iread(self, "readline", size);
+    PyObject *line = mbstreamreader_iread(self, "readline", size);
+    if (line == NULL || keepends || PyUnicode_GET_LENGTH(line) == 0) {
+        return line;
+    }
+
+    Py_ssize_t end = PyUnicode_GET_LENGTH(line) - 1;
+    Py_UCS4 last = PyUnicode_READ_CHAR(line, end);
+    if (Py_UNICODE_ISLINEBREAK(last)) {
+        if (last == '\n' && end > 0 &&
+            PyUnicode_READ_CHAR(line, end - 1) == '\r') {
+            end--;
+        }
+        Py_SETREF(line, PyUnicode_Substring(line, 0, end));
+    }
+    return line;
 }
 
 /*[clinic input]
@@ -1644,12 +1660,14 @@ _multibytecodec_MultibyteStreamReader_readline_impl(MultibyteStreamReaderObject 
 
     sizehintobj: object = None
     /
+    keepends: bool = True
 [clinic start generated code]*/
 
 static PyObject *
 _multibytecodec_MultibyteStreamReader_readlines_impl(MultibyteStreamReaderObject *self,
-                                                     PyObject *sizehintobj)
-/*[clinic end generated code: output=e7c4310768ed2ad4 input=54932f5d4d88e880]*/
+                                                     PyObject *sizehintobj,
+                                                     int keepends)
+/*[clinic end generated code: output=02f24087e3bb9960 input=0a7bfa14a3bb69d7]*/
 {
     PyObject *r, *sr;
     Py_ssize_t sizehint;
@@ -1670,7 +1688,7 @@ _multibytecodec_MultibyteStreamReader_readlines_impl(MultibyteStreamReaderObject
     if (r == NULL)
         return NULL;
 
-    sr = PyUnicode_Splitlines(r, 1);
+    sr = PyUnicode_Splitlines(r, keepends);
     Py_DECREF(r);
     return sr;
 }

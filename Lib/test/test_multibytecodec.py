@@ -396,6 +396,31 @@ class Test_IncrementalDecoder(unittest.TestCase):
                 self.assertEqual(f.read(), text[8:])
 
 class Test_StreamReader(unittest.TestCase):
+    def make_reader(self):
+        info = codecs.lookup('shift_jis')
+        stream = io.BytesIO('あ\nい\r\n\nう'.encode('shift_jis'))
+        return codecs.StreamReaderWriter(stream, info.streamreader,
+                                         info.streamwriter)
+
+    def test_readline_keepends(self):
+        reader = self.make_reader()
+        self.assertEqual(reader.readline(), 'あ\n')
+        self.assertEqual(reader.readline(keepends=False), 'い')
+        self.assertEqual(reader.readline(keepends=False), '')
+        self.assertEqual(reader.readline(keepends=False), 'う')
+        self.assertEqual(reader.readline(keepends=False), '')
+
+    def test_readlines_keepends(self):
+        reader = self.make_reader()
+        self.assertEqual(reader.readlines(), ['あ\n', 'い\r\n', '\n', 'う'])
+        reader.seek(0)
+        self.assertEqual(reader.readlines(keepends=False), ['あ', 'い', '', 'う'])
+
+    def test_keepends_keyword(self):
+        reader = codecs.getreader('gbk')(io.BytesIO(b'one\ntwo\r'))
+        self.assertEqual(reader.readline(keepends=False), 'one')
+        self.assertEqual(reader.readlines(keepends=False), ['two'])
+
     def test_bug1728403(self):
         try:
             f = open(TESTFN, 'wb')
