@@ -2445,8 +2445,7 @@ are always available.  They are listed here in alphabetical order.
    module named by *name*.  However, when a non-empty *fromlist* argument is
    given, the module named by *name* is returned.
 
-   For example, the statement ``import spam`` results in bytecode resembling the
-   following code::
+   For example, an eager ``import spam`` statement is roughly equivalent to::
 
       spam = __import__('spam', globals(), locals(), [], 0)
 
