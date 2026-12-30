@@ -1035,7 +1035,7 @@ or code that creates modules dynamically.
 
    Add a string constant to *module* as *name*.  This convenience function can be
    used from the module's initialization function.  The string *value* must be
-   ``NULL``-terminated.
+   NUL-terminated and UTF-8 encoded.
    Return ``-1`` with an exception set on error, ``0`` on success.
 
    This is a convenience function that calls
@@ -1054,6 +1054,7 @@ or code that creates modules dynamically.
 .. c:macro:: PyModule_AddStringMacro(module, macro)
 
    Add a string constant to *module*.
+   The *macro* argument must expand to a NUL-terminated UTF-8-encoded C string.
 
 .. c:function:: int PyModule_AddType(PyObject *module, PyTypeObject *type)
 
