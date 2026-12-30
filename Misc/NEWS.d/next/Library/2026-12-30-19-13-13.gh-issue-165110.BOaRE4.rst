@@ -1,0 +1,2 @@
+:func:`shutil.make_archive` no longer overwrites an existing archive if it
+fails, for example because a file cannot be read.
