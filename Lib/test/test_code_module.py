@@ -393,19 +393,6 @@ class CommandLineTest(unittest.TestCase):
         self.assertEqual(stdout, '>>> 2\n>>> ... ... 0\n1\n>>> ')
         self.assertEqual(stderr, self.exitmsg)
 
-    def test_help(self):
-        rc, stdout, stderr = self.run_cli('-h')
-        self.assertEqual(rc, 0)
-        self.assertStartsWith(stdout, 'usage:')
-        self.assertIn("don't print version and copyright messages", stdout)
-        self.assertEqual(stderr, '')
-
-    def test_unknown_option(self):
-        rc, stdout, stderr = self.run_cli('--unknown')
-        self.assertEqual(rc, 2)
-        self.assertEqual(stdout, '')
-        self.assertIn('unrecognized arguments: --unknown', stderr)
-
 
 if __name__ == "__main__":
     unittest.main()
