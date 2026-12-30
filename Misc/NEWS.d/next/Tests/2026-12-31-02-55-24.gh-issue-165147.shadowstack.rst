@@ -1,0 +1,3 @@
+Fix ``test_ctypes.test_dlerror.TestNullDlsym`` on systems with x86 CET shadow
+stacks or AArch64 Guarded Control Stack enabled by compiling its temporary
+shared library with the interpreter's control-flow protection flags.
