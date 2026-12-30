@@ -451,9 +451,7 @@ class SSLProtocol(protocols.BufferedProtocol):
         self._sslcontext = None
         self._extra.pop('sslcontext', None)
         self._extra.pop('ssl_object', None)
-        # The protocol can outlive the connection for a long time, for
-        # example when it is referenced by the traceback of the exception
-        # that closed the connection, do not keep the buffers around.
+        # The protocol can outlive the connection, release the buffers.
         self._ssl_buffer_view = None
         self._ssl_buffer = None
         self._incoming = None
@@ -964,6 +962,9 @@ class SSLProtocol(protocols.BufferedProtocol):
         # was produced while writing app data (_outgoing_app_size) is left
         # out so that two peers which both write before they read cannot
         # deadlock.
+        if self._outgoing is None:
+            # connection lost
+            return
         size = (self._get_read_buffer_size() +
                 self._outgoing.pending - self._outgoing_app_size)
         if size >= self._incoming_high_water and not self._ssl_reading_paused:

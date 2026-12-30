@@ -183,8 +183,7 @@ class BaseSelectorEventLoopTests(test_utils.TestCase):
                 sock.connect.assert_called_with(('127.0.0.1', 0))
 
     def test_sock_recv_exception_refcycle(self):
-        # the exception raised by the socket must not be kept alive
-        # by a reference cycle with the future
+        # the exception must not be part of a reference cycle
         class MyError(OSError):
             pass
 

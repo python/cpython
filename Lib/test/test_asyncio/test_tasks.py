@@ -1772,8 +1772,7 @@ class BaseTaskTests:
                 loop.run_until_complete(asyncio.wait([a, b]))
 
     def test_as_completed_timeout_refcycle(self):
-        # the iterator must not be kept alive by a reference cycle
-        # with its timeout handle
+        # the iterator must not be part of a reference cycle
         loop = asyncio.new_event_loop()
         self.set_event_loop(loop)
 

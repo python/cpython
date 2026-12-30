@@ -37,8 +37,7 @@ class StaggeredTests(unittest.IsolatedAsyncioTestCase):
                 ],
                 delay=None,
             )
-            # the coroutine functions must not be kept alive by a
-            # reference cycle once the race is over
+            # the coroutine functions must not be part of a reference cycle
             del coro_fn
             self.assertIsNone(ref())
 
