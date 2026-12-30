@@ -1070,7 +1070,8 @@ tkinter
   :meth:`tkinter.Menu.add`, :meth:`~tkinter.Menu.insert` and the
   ``add_*()`` and ``insert_*()`` methods now return the identifier of
   the new entry, which can be used as its index,
-  and the new :meth:`~tkinter.Menu.id` method returns the identifier
+  and accept the new *id* parameter to specify it.
+  The new :meth:`~tkinter.Menu.id` method returns the identifier
   of an existing entry.
   (Contributed by Serhiy Storchaka in :gh:`165113`.)
 

@@ -3862,55 +3862,59 @@ class Menu(Widget):
         """Activate entry at INDEX."""
         self.tk.call(self._w, 'activate', index)
 
-    def add(self, itemType, cnf={}, **kw):
+    def add(self, itemType, cnf={}, *, id=None, **kw):
         """Internal function."""
-        return self.tk.call((self._w, 'add', itemType) +
-                            self._options(cnf, kw))
+        args = (self._w, 'add', itemType)
+        if id is not None:
+            args += (id,)
+        return self.tk.call(args + self._options(cnf, kw))
 
-    def add_cascade(self, cnf={}, **kw):
+    def add_cascade(self, cnf={}, *, id=None, **kw):
         """Add hierarchical menu item."""
-        return self.add('cascade', cnf or kw)
+        return self.add('cascade', cnf or kw, id=id)
 
-    def add_checkbutton(self, cnf={}, **kw):
+    def add_checkbutton(self, cnf={}, *, id=None, **kw):
         """Add checkbutton menu item."""
-        return self.add('checkbutton', cnf or kw)
+        return self.add('checkbutton', cnf or kw, id=id)
 
-    def add_command(self, cnf={}, **kw):
+    def add_command(self, cnf={}, *, id=None, **kw):
         """Add command menu item."""
-        return self.add('command', cnf or kw)
+        return self.add('command', cnf or kw, id=id)
 
-    def add_radiobutton(self, cnf={}, **kw):
+    def add_radiobutton(self, cnf={}, *, id=None, **kw):
         """Add radio menu item."""
-        return self.add('radiobutton', cnf or kw)
+        return self.add('radiobutton', cnf or kw, id=id)
 
-    def add_separator(self, cnf={}, **kw):
+    def add_separator(self, cnf={}, *, id=None, **kw):
         """Add separator."""
-        return self.add('separator', cnf or kw)
+        return self.add('separator', cnf or kw, id=id)
 
-    def insert(self, index, itemType, cnf={}, **kw):
+    def insert(self, index, itemType, cnf={}, *, id=None, **kw):
         """Internal function."""
-        return self.tk.call((self._w, 'insert', index, itemType) +
-                            self._options(cnf, kw))
+        args = (self._w, 'insert', index, itemType)
+        if id is not None:
+            args += (id,)
+        return self.tk.call(args + self._options(cnf, kw))
 
-    def insert_cascade(self, index, cnf={}, **kw):
+    def insert_cascade(self, index, cnf={}, *, id=None, **kw):
         """Add hierarchical menu item at INDEX."""
-        return self.insert(index, 'cascade', cnf or kw)
+        return self.insert(index, 'cascade', cnf or kw, id=id)
 
-    def insert_checkbutton(self, index, cnf={}, **kw):
+    def insert_checkbutton(self, index, cnf={}, *, id=None, **kw):
         """Add checkbutton menu item at INDEX."""
-        return self.insert(index, 'checkbutton', cnf or kw)
+        return self.insert(index, 'checkbutton', cnf or kw, id=id)
 
-    def insert_command(self, index, cnf={}, **kw):
+    def insert_command(self, index, cnf={}, *, id=None, **kw):
         """Add command menu item at INDEX."""
-        return self.insert(index, 'command', cnf or kw)
+        return self.insert(index, 'command', cnf or kw, id=id)
 
-    def insert_radiobutton(self, index, cnf={}, **kw):
+    def insert_radiobutton(self, index, cnf={}, *, id=None, **kw):
         """Add radio menu item at INDEX."""
-        return self.insert(index, 'radiobutton', cnf or kw)
+        return self.insert(index, 'radiobutton', cnf or kw, id=id)
 
-    def insert_separator(self, index, cnf={}, **kw):
+    def insert_separator(self, index, cnf={}, *, id=None, **kw):
         """Add separator at INDEX."""
-        return self.insert(index, 'separator', cnf or kw)
+        return self.insert(index, 'separator', cnf or kw, id=id)
 
     def delete(self, index1, index2=None):
         """Delete menu items between INDEX1 and INDEX2 (included)."""

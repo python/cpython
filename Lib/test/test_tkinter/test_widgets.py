@@ -2570,6 +2570,43 @@ class MenuTest(AbstractWidgetTest, unittest.TestCase):
         self.assertEqual(m.index(ids[-1]), 0)
 
     @requires_tk(8, 7)
+    def test_add_insert_explicit_id(self):
+        m = self.create(tearoff=False)
+        ids = ['a', 'b', 'c', 's', 'd', 'e', 'f', 'g', 'h', 't', 'i', 'j',
+               'a b', '-x']
+        self.assertEqual(
+            [m.add_command(label='A', id='a'),
+             m.add_checkbutton(label='B', id='b'),
+             m.add_radiobutton(label='C', id='c'),
+             m.add_separator(id='s'),
+             m.add_cascade(label='D', menu=tkinter.Menu(m, tearoff=False),
+                           id='d'),
+             m.add('command', label='E', id='e'),
+             m.insert_command(0, label='F', id='f'),
+             m.insert_checkbutton(0, label='G', id='g'),
+             m.insert_radiobutton(0, label='H', id='h'),
+             m.insert_separator(0, id='t'),
+             m.insert_cascade(0, label='I', id='i',
+                              menu=tkinter.Menu(m, tearoff=False)),
+             m.insert(0, 'command', {'label': 'J'}, id='j'),
+             m.add_command({'label': 'K'}, id='a b'),
+             m.add_command(id='-x')],
+            ids)
+        self.assertEqual([m.id(i) for i in range(len(ids))],
+                         ['j', 'i', 't', 'h', 'g', 'f',
+                          'a', 'b', 'c', 's', 'd', 'e', 'a b', '-x'])
+        self.assertEqual(m.entrycget('a', 'label'), 'A')
+        self.assertEqual(m.entrycget('j', 'label'), 'J')
+        self.assertEqual(m.entrycget('a b', 'label'), 'K')
+        self.assertEqual(m.type('-x'), 'command')
+        self.assertEqual(m.index('s'), 9)
+        self.assertRaisesRegex(TclError, 'entry "a" already exists',
+                               m.add_command, label='Z', id='a')
+        self.assertRaisesRegex(TclError, 'entry "j" already exists',
+                               m.insert_command, 0, label='Z', id='j')
+        self.assertEqual(m.index('end'), len(ids) - 1)
+
+    @requires_tk(8, 7)
     def test_id(self):
         m = self.create(tearoff=True)
         a = m.add_command(label='A')
