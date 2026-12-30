@@ -1,0 +1,2 @@
+Use the integer index of the precision when rounding a
+:class:`~fractions.Fraction`.
