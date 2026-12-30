@@ -1033,6 +1033,7 @@ def _get_uid(name):
 def _temp_archive_name(archive_name):
     """Return a unique name for a temporary file next to *archive_name*."""
     return f'{archive_name}.{os.urandom(8).hex()}.tmp'
+
 def _make_tarball(base_name, base_dir, compress="gzip", verbose=0, dry_run=0,
                   owner=None, group=None, logger=None, root_dir=None):
     """Create a (possibly compressed) tar file from all the files under
@@ -1081,10 +1082,11 @@ def _make_tarball(base_name, base_dir, compress="gzip", verbose=0, dry_run=0,
 
     uid = _get_uid(owner)
     gid = _get_gid(group)
-    
+
     def _set_uid_gid(tarinfo):
+        # Do not add the temporary archive to itself.
         if os.path.basename(tarinfo.name) == os.path.basename(tmp_filename):
-          return None
+            return None
         if gid is not None:
             tarinfo.gid = gid
             tarinfo.gname = group
@@ -1182,8 +1184,8 @@ def _make_zipfile(base_name, base_dir, verbose=0, dry_run=0,
                         # Do not add the archive to itself.
                         if (stat.S_ISREG(st.st_mode) and
                                 not os.path.samestat(st, zip_stat) and
-                                (old_stat is None or 
-                                not os.path.samestat(st,old_stat))):
+                                (old_stat is None or
+                                 not os.path.samestat(st, old_stat))):
                             arcname = os.path.join(arcdirpath, name)
                             zf.write(path, arcname)
                             if logger is not None:

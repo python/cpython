@@ -1,7 +1,5 @@
 # Copyright (C) 2003 Python Software Foundation
 
-from Lib.fileinput import filename
-from Lib.ntpath import basename
 import unittest
 import unittest.mock
 import shutil
@@ -2391,8 +2389,8 @@ class TestArchives(BaseTest, unittest.TestCase):
         with self.assertRaises(PermissionError):
             make_archive(base_name, 'tar', source)
         self.assertEqual(read_file(base_name + '.tar', binary=True), old)
-        self.assertEqual(os.listdir(archive_dir), ['archive.tar'])\
-    
+        self.assertEqual(os.listdir(archive_dir), ['archive.tar'])
+
     @support.requires_zlib()
     def test_make_archive_twice_in_root_dir(self):
         # gh-165110: Neither the old nor the temporary archive is added.
@@ -2407,7 +2405,7 @@ class TestArchives(BaseTest, unittest.TestCase):
                     with zipfile.ZipFile(base_name + '.zip') as zf:
                         self.assertEqual(zf.namelist(), ['a.txt'])
                 else:
-                    with tarfile.open(base_name + '.tar') as  tf:
+                    with tarfile.open(base_name + '.tar') as tf:
                         self.assertEqual(tf.getnames() ,['.', './a.txt'])
 
     @os_helper.skip_unless_working_chmod
@@ -2440,7 +2438,7 @@ class TestArchives(BaseTest, unittest.TestCase):
                 os.symlink(real, link)
                 make_archive(base_name, format, source)
                 self.assertTrue(os.path.islink(link))
-                self.assertNotEqual(read_file(real , binary=True),b'old')
+                self.assertNotEqual(read_file(real, binary=True),b'old')
 
     ### shutil.unpack_archive
 
