@@ -1,0 +1,3 @@
+Add the :attr:`~email.headerregistry.Address.valid` attribute to
+:class:`email.headerregistry.Address`. It is ``False`` for syntactically
+invalid addresses found when parsing an address header.

@@ -557,6 +557,15 @@ difflib
   (Contributed by Tomasz Kazimierczak in :gh:`118150`.)
 
 
+email
+-----
+
+* Add the :attr:`~email.headerregistry.Address.valid` attribute to
+  :class:`email.headerregistry.Address`, which is ``False`` for syntactically
+  invalid addresses found when parsing an address header.
+  (Contributed by Facundo Safe in :gh:`143938`.)
+
+
 encodings
 ---------
 

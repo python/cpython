@@ -1434,6 +1434,25 @@ class TestAddressHeader(TestHeaderBase):
         self.assertIsInstance(h.groups, tuple)
         self.assertIsInstance(h.groups[0], Group)
 
+    def test_addresses_valid(self):
+        h = self.make_header('to', 'John Smith, Jr <j@example.com>')
+        self.assertEqual([a.valid for a in h.addresses], [False, True])
+
+    def test_addresses_valid_in_group(self):
+        h = self.make_header('to', 'g: a@b.com, John Smith, c@d.com;')
+        self.assertEqual([a.valid for a in h.addresses], [True, False, True])
+
+    def test_addresses_valid_incomplete_address(self):
+        for source in ('<>', 'foo', 'Foo <>'):
+            with self.subTest(source=source):
+                h = self.make_header('to', source)
+                self.assertEqual([a.valid for a in h.addresses], [False])
+
+    def test_addresses_valid_preserved_when_reused(self):
+        h = self.make_header('to', 'John Smith, Jr <j@example.com>')
+        h2 = self.make_header('cc', h.addresses)
+        self.assertEqual([a.valid for a in h2.addresses], [False, True])
+
     def test_set_from_Address(self):
         h = self.make_header('to', Address('me', 'foo', 'example.com'))
         self.assertEqual(h, 'me <foo@example.com>')
@@ -1476,6 +1495,9 @@ class TestAddressAndGroup(TestEmailBase):
     def test_address_domain_ro(self):
         self._test_attr_ro(Address('foo', 'bar', 'baz'), 'domain')
 
+    def test_address_valid_ro(self):
+        self._test_attr_ro(Address('foo', 'bar', 'baz'), 'valid')
+
     def test_group_display_name_ro(self):
         self._test_attr_ro(Group('foo'), 'display_name')
 
@@ -1505,6 +1527,11 @@ class TestAddressAndGroup(TestEmailBase):
         self.assertEqual(a.domain, 'baz')
         self.assertEqual(a.addr_spec, 'bar@baz')
         self.assertEqual(str(a), 'bar@baz')
+
+    def test_address_valid(self):
+        self.assertIs(Address('foo', 'bar', 'baz').valid, True)
+        self.assertIs(Address('foo', addr_spec='bar@baz').valid, True)
+        self.assertIs(Address('foo', 'bar', 'baz', valid=False).valid, False)
 
     def test_null_address(self):
         a = Address()
@@ -1677,6 +1704,10 @@ class TestAddressAndGroup(TestEmailBase):
         self.assertNotEqual(Address('foo', 'bar', 'baz'), a)
         self.assertFalse(a == object())
         self.assertTrue(a == ALWAYS_EQ)
+
+    def test_address_comparison_ignores_valid(self):
+        self.assertEqual(Address('foo', 'bar', 'baz', valid=False),
+                         Address('foo', 'bar', 'baz'))
 
     def test_group_comparison(self):
         a = Address('foo', 'bar', 'example.com')
