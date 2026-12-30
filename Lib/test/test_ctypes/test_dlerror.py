@@ -2,6 +2,7 @@ import _ctypes
 import os
 import platform
 import sys
+import sysconfig
 import test.support
 import unittest
 from ctypes import CDLL, c_int
@@ -80,7 +81,16 @@ class TestNullDlsym(unittest.TestCase):
             dstname = os.path.join(d, 'libfoo.so')
             with open(srcname, 'w') as f:
                 f.write(FOO_C.replace('$DESCRIPTOR', str(pipe_w)))
-            args = ['gcc', '-fPIC', '-shared', '-o', dstname, srcname]
+            cflags = sysconfig.get_config_var('PY_CFLAGS') or ''
+            protection_flags = [
+                flag for flag in cflags.split()
+                if flag == '-mcet'
+                or flag.startswith(('-fcf-protection', '-mbranch-protection'))
+            ]
+            args = [
+                'gcc', *protection_flags,
+                '-fPIC', '-shared', '-o', dstname, srcname,
+            ]
             p = subprocess.run(args, capture_output=True)
 
             if p.returncode != 0:
