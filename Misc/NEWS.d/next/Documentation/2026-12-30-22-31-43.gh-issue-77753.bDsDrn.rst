@@ -1,0 +1,4 @@
+Documented that values which compare equal are interchangeable as set
+elements, with an example spanning :class:`int`, :class:`float`, :class:`bool`,
+:class:`fractions.Fraction` and :class:`decimal.Decimal`, and cross-referenced
+the equivalent rule for dictionary keys.

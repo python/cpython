@@ -5786,7 +5786,19 @@ subsets of each other, so *all* of the following return ``False``: ``a<b``,
 Since sets only define partial ordering (subset relationships), the output of
 the :meth:`list.sort` method is undefined for lists of sets.
 
-Set elements, like dictionary keys, must be :term:`hashable`.
+Set elements, like dictionary keys, must be :term:`hashable`.  Two elements
+that compare equal are treated as the same element: they are stored only
+once, and any value that compares equal to an element can be used to test
+membership.  For example, ``0``, ``0.0``, ``False``, ``Fraction(0)`` and
+``Decimal(0)`` all compare equal to one another, and so do ``1``, ``1.0``,
+``True``, ``Fraction(1)`` and ``Decimal(1)``, so a set containing all ten
+values has only two elements::
+
+   >>> from fractions import Fraction
+   >>> from decimal import Decimal
+   >>> {0, 1, 0.0, 1.0, Fraction(0), Fraction(1),
+   ...  Decimal(0), Decimal(1), False, True}
+   {0, 1}
 
 Binary operations that mix :class:`set` instances with :class:`frozenset`
 return the type of the first operand.  For example: ``frozenset('ab') |
@@ -5882,7 +5894,10 @@ A dictionary's keys are *almost* arbitrary values.  Values that are not
 mutable types (that are compared by value rather than by object identity) may
 not be used as keys.
 Values that compare equal (such as ``1``, ``1.0``, and ``True``)
-can be used interchangeably to index the same dictionary entry.
+can be used interchangeably to index the same dictionary entry.  Dictionary
+keys are treated like :ref:`set types <types-set>` elements in this respect:
+they are compared by equality, and values that compare equal collapse to a
+single entry.
 
 .. class:: dict(**kwargs)
            dict(mapping, /, **kwargs)
