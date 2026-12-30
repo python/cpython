@@ -1,0 +1,2 @@
+Use ``zlib-ng`` for the :mod:`zlib` module and :func:`binascii.crc32` in
+the macOS installers from python.org.
