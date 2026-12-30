@@ -24,14 +24,12 @@ import math
 import os
 import socket
 import stat
-import subprocess
 import sys
 import threading
 import time
 import traceback
 import warnings
 import weakref
-import inspect
 
 try:
     import ssl
@@ -45,12 +43,15 @@ from . import exceptions
 from . import futures
 from . import protocols
 from . import sslproto
-from . import staggered
 from . import tasks
-from . import timeouts
 from . import transports
 from . import trsock
 from .log import logger
+
+lazy import inspect
+lazy import subprocess
+lazy from . import staggered
+lazy from . import timeouts
 
 
 __all__ = 'BaseEventLoop','Server',
@@ -1412,15 +1413,14 @@ class BaseEventLoop(events.AbstractEventLoop):
         transport.pause_reading()
 
         # gh-142352: move buffered StreamReader data to SSLProtocol
-        if server_side:
-            from .streams import StreamReaderProtocol
-            if isinstance(protocol, StreamReaderProtocol):
-                stream_reader = getattr(protocol, '_stream_reader', None)
-                if stream_reader is not None:
-                    buffer = stream_reader._buffer
-                    if buffer:
-                        ssl_protocol._incoming.write(buffer)
-                        buffer.clear()
+        from .streams import StreamReaderProtocol
+        if isinstance(protocol, StreamReaderProtocol):
+            stream_reader = getattr(protocol, '_stream_reader', None)
+            if stream_reader is not None:
+                buffer = stream_reader._buffer
+                if buffer:
+                    ssl_protocol._incoming.write(buffer)
+                    buffer.clear()
 
         transport.set_protocol(ssl_protocol)
         conmade_cb = self.call_soon(ssl_protocol.connection_made, transport)
@@ -1580,6 +1580,8 @@ class BaseEventLoop(events.AbstractEventLoop):
                                family=0, type=socket.SOCK_STREAM,
                                proto=0, flags=0, loop):
         host, port = address[:2]
+        if isinstance(port, int) and not 0 <= port <= 0xffff:
+            raise OverflowError("port must be 0-65535.")
         info = _ipaddr_info(host, port, family, type, proto, *address[2:])
         if info is not None:
             # "host" is already a resolved IP.
@@ -1832,9 +1834,9 @@ class BaseEventLoop(events.AbstractEventLoop):
         logger.debug(' '.join(info))
 
     async def subprocess_shell(self, protocol_factory, cmd, *,
-                               stdin=subprocess.PIPE,
-                               stdout=subprocess.PIPE,
-                               stderr=subprocess.PIPE,
+                               stdin=constants.SUBPROCESS_PIPE,
+                               stdout=constants.SUBPROCESS_PIPE,
+                               stderr=constants.SUBPROCESS_PIPE,
                                universal_newlines=False,
                                shell=True, bufsize=0,
                                encoding=None, errors=None, text=None,
@@ -1868,8 +1870,10 @@ class BaseEventLoop(events.AbstractEventLoop):
         return transport, protocol
 
     async def subprocess_exec(self, protocol_factory, program, *args,
-                              stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                              stderr=subprocess.PIPE, universal_newlines=False,
+                              stdin=constants.SUBPROCESS_PIPE,
+                              stdout=constants.SUBPROCESS_PIPE,
+                              stderr=constants.SUBPROCESS_PIPE,
+                              universal_newlines=False,
                               shell=False, bufsize=0,
                               encoding=None, errors=None, text=None,
                               **kwargs):

@@ -1705,13 +1705,13 @@ latest release's source or just grab a fresh `checkout
 
 The source tree contains a build solution and project files for Microsoft
 Visual Studio, which is the compiler used to build the official Python
-releases. These files are in the :file:`PCbuild` directory.
+releases. These files are in the :file:`Platforms/Windows` directory.
 
-Check :file:`PCbuild/readme.txt` for general information on the build process.
+Check :file:`Platforms/Windows/readme.txt` for general information on the build process.
 
 An optional ARM64EC configuration can be built with
-``PCbuild\build.bat -p ARM64EC`` for Windows 11 on Arm. It can load ARM64EC
-and compatible x64 extension modules. See :file:`PCbuild/readme.txt` for
+``Platforms\Windows\build.bat -p ARM64EC`` for Windows 11 on Arm. It can load ARM64EC
+and compatible x64 extension modules. See :file:`Platforms/Windows/readme.txt` for
 toolchain requirements and limitations.
 
 For extension modules, consult :ref:`building-on-windows`.

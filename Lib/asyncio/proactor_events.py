@@ -687,9 +687,20 @@ class BaseProactorEventLoop(base_events.BaseEventLoop):
         self._transports = weakref.WeakValueDictionary()
         proactor.set_loop(self)
         self._make_self_pipe()
-        if threading.current_thread() is threading.main_thread():
-            # wakeup fd can only be installed to a file descriptor from the main thread
-            signal.set_wakeup_fd(self._csock.fileno())
+
+    def run_forever(self):
+        self._check_closed()
+        if threading.current_thread() is not threading.main_thread():
+            # The wakeup fd can only be installed from the main thread.
+            return super().run_forever()
+        # Use the self-pipe as the wakeup fd, so that a signal (ex: CTRL+C)
+        # wakes up the event loop. The previous wakeup fd is restored
+        # when the loop stops as it can belong to another event loop.
+        old_fd = signal.set_wakeup_fd(self._csock.fileno())
+        try:
+            super().run_forever()
+        finally:
+            signal.set_wakeup_fd(old_fd)
 
     def _ensure_fd_no_transport(self, fd):
         fileno = fd
@@ -756,8 +767,6 @@ class BaseProactorEventLoop(base_events.BaseEventLoop):
         if self.is_closed():
             return
 
-        if threading.current_thread() is threading.main_thread():
-            signal.set_wakeup_fd(-1)
         # Call these methods before closing the event loop (before calling
         # BaseEventLoop.close), because they can schedule callbacks with
         # call_soon(), which is forbidden when the event loop is closed.

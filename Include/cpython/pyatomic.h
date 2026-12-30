@@ -146,6 +146,9 @@ _Py_atomic_add_uintptr(uintptr_t *obj, uintptr_t value);
 static inline Py_ssize_t
 _Py_atomic_add_ssize(Py_ssize_t *obj, Py_ssize_t value);
 
+static inline size_t
+_Py_atomic_add_size(size_t *obj, size_t value);
+
 
 // --- _Py_atomic_add_relaxed ------------------------------------------------
 // Atomically adds `value` to `obj` and returns the previous value
@@ -186,6 +189,9 @@ _Py_atomic_add_uint64_relaxed(uint64_t *obj, uint64_t value);
 
 static inline uintptr_t
 _Py_atomic_add_uintptr_relaxed(uintptr_t *obj, uintptr_t value);
+
+static inline size_t
+_Py_atomic_add_size_relaxed(size_t *obj, size_t value);
 
 static inline Py_ssize_t
 _Py_atomic_add_ssize_relaxed(Py_ssize_t *obj, Py_ssize_t value);
@@ -239,6 +245,9 @@ _Py_atomic_compare_exchange_uintptr(uintptr_t *obj, uintptr_t *expected, uintptr
 
 static inline int
 _Py_atomic_compare_exchange_ssize(Py_ssize_t *obj, Py_ssize_t *expected, Py_ssize_t desired);
+
+static inline int
+_Py_atomic_compare_exchange_size(size_t *obj, size_t *expected, size_t desired);
 
 // NOTE: `obj` and `expected` are logically `void**` types, but we use `void*`
 // so that we can pass types like `PyObject**` without a cast.
@@ -296,6 +305,9 @@ static inline int
 _Py_atomic_compare_exchange_uintptr_relaxed(uintptr_t *obj, uintptr_t *expected, uintptr_t desired);
 
 static inline int
+_Py_atomic_compare_exchange_size_relaxed(size_t *obj, size_t *expected, size_t desired);
+
+static inline int
 _Py_atomic_compare_exchange_ssize_relaxed(Py_ssize_t *obj, Py_ssize_t *expected, Py_ssize_t desired);
 
 // NOTE: `obj` and `expected` are logically `void**` types, but we use `void*`
@@ -345,6 +357,9 @@ _Py_atomic_exchange_uintptr(uintptr_t *obj, uintptr_t value);
 
 static inline Py_ssize_t
 _Py_atomic_exchange_ssize(Py_ssize_t *obj, Py_ssize_t value);
+
+static inline size_t
+_Py_atomic_exchange_size(size_t *obj, size_t value);
 
 static inline void *
 _Py_atomic_exchange_ptr(void *obj, void *value);
@@ -430,6 +445,9 @@ _Py_atomic_load_uint(const unsigned int *obj);
 static inline Py_ssize_t
 _Py_atomic_load_ssize(const Py_ssize_t *obj);
 
+static inline size_t
+_Py_atomic_load_size(const size_t *obj);
+
 static inline void *
 _Py_atomic_load_ptr(const void *obj);
 
@@ -497,6 +515,9 @@ _Py_atomic_load_uint_relaxed(const unsigned int *obj);
 static inline Py_ssize_t
 _Py_atomic_load_ssize_relaxed(const Py_ssize_t *obj);
 
+static inline size_t
+_Py_atomic_load_size_relaxed(const size_t *obj);
+
 static inline void *
 _Py_atomic_load_ptr_relaxed(const void *obj);
 
@@ -548,6 +569,9 @@ _Py_atomic_store_ptr(void *obj, void *value);
 static inline void
 _Py_atomic_store_ssize(Py_ssize_t* obj, Py_ssize_t value);
 
+static inline void
+_Py_atomic_store_size(size_t* obj, size_t value);
+
 
 // --- _Py_atomic_store_relaxed ----------------------------------------------
 // Stores `*obj = value` (relaxed consistency, i.e., no ordering)
@@ -593,6 +617,9 @@ _Py_atomic_store_ptr_relaxed(void *obj, void *value);
 
 static inline void
 _Py_atomic_store_ssize_relaxed(Py_ssize_t *obj, Py_ssize_t value);
+
+static inline void
+_Py_atomic_store_size_relaxed(size_t *obj, size_t value);
 
 static inline void
 _Py_atomic_store_ullong_relaxed(unsigned long long *obj,
@@ -643,6 +670,9 @@ static inline void
 _Py_atomic_store_ssize_release(Py_ssize_t *obj, Py_ssize_t value);
 
 static inline void
+_Py_atomic_store_size_release(size_t *obj, size_t value);
+
+static inline void
 _Py_atomic_store_int8_release(int8_t *obj, int8_t value);
 
 static inline void
@@ -671,6 +701,9 @@ _Py_atomic_load_uint32_acquire(const uint32_t *obj);
 
 static inline Py_ssize_t
 _Py_atomic_load_ssize_acquire(const Py_ssize_t *obj);
+
+static inline size_t
+_Py_atomic_load_size_acquire(const size_t *obj);
 
 
 

@@ -175,6 +175,7 @@ class WeakValueDictionary(_collections_abc.MutableMapping):
     def __deepcopy__(self, memo):
         from copy import deepcopy
         new = self.__class__()
+        memo[id(self)] = new
         for key, wr in self.data.copy().items():
             o = wr()
             if o is not None:
@@ -383,6 +384,7 @@ class WeakKeyDictionary(_collections_abc.MutableMapping):
     def __deepcopy__(self, memo):
         from copy import deepcopy
         new = self.__class__()
+        memo[id(self)] = new
         for key, value in self.data.copy().items():
             o = key()
             if o is not None:

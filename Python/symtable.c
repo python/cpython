@@ -44,6 +44,9 @@
 #define NAMED_EXPR_COMP_IN_CLASS \
 "assignment expression within a comprehension cannot be used in a class body"
 
+#define NAMED_EXPR_COMP_IN_ANNOTATION \
+"assignment expression within a comprehension cannot be used within an annotation"
+
 #define NAMED_EXPR_COMP_IN_TYPEVAR_BOUND \
 "assignment expression within a comprehension cannot be used in a TypeVar bound"
 
@@ -1937,6 +1940,7 @@ symtable_visit_stmt(struct symtable *st, stmt_ty s)
             VISIT_SEQ_WITH_NULL(st, expr, s->v.FunctionDef.args->kw_defaults);
         if (s->v.FunctionDef.decorator_list)
             VISIT_SEQ(st, expr, s->v.FunctionDef.decorator_list);
+        int is_in_class = st->st_cur->ste_type == ClassBlock;
         if (asdl_seq_LEN(s->v.FunctionDef.type_params) > 0) {
             if (!symtable_enter_type_param_block(
                     st, s->v.FunctionDef.name,
@@ -1954,6 +1958,9 @@ symtable_visit_stmt(struct symtable *st, stmt_ty s)
                                            LOCATION(s));
         if (!new_ste) {
             return 0;
+        }
+        if (is_in_class) {
+            new_ste->ste_method = 1;
         }
 
         if (_PyAST_GetDocString(s->v.FunctionDef.body)) {
@@ -2322,6 +2329,7 @@ symtable_visit_stmt(struct symtable *st, stmt_ty s)
                                 s->v.AsyncFunctionDef.args->kw_defaults);
         if (s->v.AsyncFunctionDef.decorator_list)
             VISIT_SEQ(st, expr, s->v.AsyncFunctionDef.decorator_list);
+        int is_in_class = st->st_cur->ste_type == ClassBlock;
         if (asdl_seq_LEN(s->v.AsyncFunctionDef.type_params) > 0) {
             if (!symtable_enter_type_param_block(
                     st, s->v.AsyncFunctionDef.name,
@@ -2339,6 +2347,9 @@ symtable_visit_stmt(struct symtable *st, stmt_ty s)
                                            LOCATION(s));
         if (!new_ste) {
             return 0;
+        }
+        if (is_in_class) {
+            new_ste->ste_method = 1;
         }
 
         if (_PyAST_GetDocString(s->v.AsyncFunctionDef.body)) {
@@ -2461,14 +2472,18 @@ symtable_extend_namedexpr_scope(struct symtable *st, expr_ty e)
 
             return symtable_add_def_helper(st, target_name, DEF_GLOBAL, ste, LOCATION(e));
         }
-        /* Disallow usage in ClassBlock and type scopes */
+        /* Disallow usage in ClassBlock, annotation, and type scopes */
         if (ste->ste_type == ClassBlock ||
+            ste->ste_type == AnnotationBlock ||
             ste->ste_type == TypeParametersBlock ||
             ste->ste_type == TypeAliasBlock ||
             ste->ste_type == TypeVariableBlock) {
             switch (ste->ste_type) {
                 case ClassBlock:
                     PyErr_Format(PyExc_SyntaxError, NAMED_EXPR_COMP_IN_CLASS);
+                    break;
+                case AnnotationBlock:
+                    PyErr_Format(PyExc_SyntaxError, NAMED_EXPR_COMP_IN_ANNOTATION);
                     break;
                 case TypeParametersBlock:
                     PyErr_Format(PyExc_SyntaxError, NAMED_EXPR_COMP_IN_TYPEPARAM);
@@ -2487,8 +2502,8 @@ symtable_extend_namedexpr_scope(struct symtable *st, expr_ty e)
         }
     }
 
-    /* We should always find either a function-like block, ModuleBlock or ClassBlock
-       and should never fall to this case
+    /* We should always find either a function-like block, ModuleBlock, ClassBlock,
+       or annotation/type scope and should never fall to this case
     */
     Py_UNREACHABLE();
     return 0;

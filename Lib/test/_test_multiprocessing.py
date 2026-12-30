@@ -149,6 +149,30 @@ def wait_for_handle(handle, timeout):
         timeout = None
     return wait([handle], timeout)
 
+def _localhost_has_ipv4():
+    try:
+        infos = socket.getaddrinfo('localhost', 0, type=socket.SOCK_STREAM)
+    except OSError:
+        return False
+    return any(info[0] == socket.AF_INET for info in infos)
+
+# The host can have no IPv4 address, for example if "localhost"
+# is only aliased to ::1.
+if _localhost_has_ipv4():
+    LOCALHOST = socket_helper.HOST
+    LOCALHOST_FAMILY = 'AF_INET'
+else:
+    LOCALHOST = '::1'
+    LOCALHOST_FAMILY = 'AF_INET6'
+
+def connection_families(connection):
+    families = connection.families
+    if not socket_helper.IPV6_ENABLED:
+        families = [family for family in families if family != 'AF_INET6']
+    if LOCALHOST_FAMILY != 'AF_INET':
+        families = [family for family in families if family != 'AF_INET']
+    return families
+
 try:
     MAXFD = os.sysconf("SC_OPEN_MAX")
 except:
@@ -1202,6 +1226,15 @@ def queue_full(q, maxsize):
         return q.qsize() == maxsize
 
 
+class _NotSerializableAtExit:
+    def __reduce__(self):
+        # Fail only after the process has started exiting.
+        for _ in support.sleeping_retry(support.SHORT_TIMEOUT):
+            if util.is_exiting():
+                break
+        raise AttributeError
+
+
 class _TestQueue(BaseTestCase):
 
 
@@ -1487,6 +1520,31 @@ class _TestQueue(BaseTestCase):
             # Check that the size of the queue is correct
             self.assertTrue(q.empty())
             close_queue(q)
+
+    @classmethod
+    def _put_not_serializable_and_exit(cls, q):
+        sys.stderr = io.StringIO()  # silence the reported error
+        q.put(_NotSerializableAtExit())
+        q.put(True)
+
+    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
+    def test_queue_feeder_error_while_exiting(self):
+        # gh-79423: a pickling error in the feeder thread while the
+        # process exits must not drop the following items.
+        if self.TYPE != 'processes':
+            self.skipTest('test not appropriate for {}'.format(self.TYPE))
+
+        q = self.Queue()
+        p = self.Process(target=self._put_not_serializable_and_exit,
+                         args=(q,))
+        p.start()
+        p.join()
+        self.assertIs(q.get(timeout=support.SHORT_TIMEOUT), True)
+        try:
+            self.assertEqual(q.qsize(), 0)
+        except NotImplementedError:
+            pass
+        close_queue(q)
 
     def test_queue_feeder_on_queue_feeder_error(self):
         # bpo-30006: verify feeder handles exceptions using the
@@ -3979,7 +4037,7 @@ class _TestRemoteManager(BaseTestCase):
         authkey = os.urandom(32)
 
         manager = QueueManager(
-            address=(socket_helper.HOST, 0), authkey=authkey, serializer=SERIALIZER,
+            address=(LOCALHOST, 0), authkey=authkey, serializer=SERIALIZER,
             shutdown_timeout=SHUTDOWN_TIMEOUT)
         manager.start()
         self.addCleanup(manager.shutdown)
@@ -4004,6 +4062,34 @@ class _TestRemoteManager(BaseTestCase):
         del queue
 
 
+    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
+    @support.skip_if_sanitizer('TSan: leaks threads', thread=True)
+    def test_reconnect(self):
+        # gh-73344: proxies created after a new connect() should not reuse
+        # the connection cached by proxies of a previous connection.
+        authkey = os.urandom(32)
+        manager = QueueManager(
+            address=(socket_helper.HOST, 0), authkey=authkey,
+            serializer=SERIALIZER, shutdown_timeout=SHUTDOWN_TIMEOUT)
+        manager.start()
+        self.addCleanup(manager.shutdown)
+
+        client1 = QueueManager2(
+            address=manager.address, authkey=authkey, serializer=SERIALIZER)
+        client1.connect()
+        queue1 = client1.get_queue()
+        queue1.put('hello')
+        # Simulate a broken connection, as after a server restart.
+        queue1._tls.connection.close()
+
+        client2 = QueueManager2(
+            address=manager.address, authkey=authkey, serializer=SERIALIZER)
+        client2.connect()
+        queue2 = client2.get_queue()
+        self.assertEqual(queue2.get(), 'hello')
+        del queue1, queue2
+
+
 @hashlib_helper.requires_hashdigest('sha256')
 class _TestManagerRestart(BaseTestCase):
 
@@ -4021,7 +4107,7 @@ class _TestManagerRestart(BaseTestCase):
     def test_rapid_restart(self):
         authkey = os.urandom(32)
         manager = QueueManager(
-            address=(socket_helper.HOST, 0), authkey=authkey,
+            address=(LOCALHOST, 0), authkey=authkey,
             serializer=SERIALIZER, shutdown_timeout=SHUTDOWN_TIMEOUT)
         try:
             srvr = manager.get_server()
@@ -4099,6 +4185,21 @@ class TestManagerExceptions(unittest.TestCase):
         except pyqueue.Empty as e:
             wr = weakref.ref(e)
         self.assertEqual(wr(), None)
+
+
+class TestManagerNonDefaultAuthkey(unittest.TestCase):
+    # gh-78740: nested proxies of a manager with a non-default authkey.
+    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
+    def test_nested_proxy(self):
+        manager = multiprocessing.managers.SyncManager(authkey=b'abc')
+        manager.start()
+        self.addCleanup(manager.shutdown)
+        outer = manager.list()
+        outer.append(manager.list())
+        inner = outer[0]
+        inner.append(42)
+        self.assertEqual(outer[0][:], [42])
+        del inner
 
 #
 #
@@ -4286,6 +4387,14 @@ class _TestConnection(BaseTestCase):
         os.write(fd, data)
         os.close(fd)
 
+    @classmethod
+    def _readfd(cls, conn):
+        fd = reduction.recv_handle(conn)
+        if msvcrt:
+            fd = msvcrt.open_osfhandle(fd, os.O_RDONLY)
+        with open(fd, "rb") as f:
+            conn.send_bytes(f.read())
+
     @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
     @unittest.skipUnless(HAS_REDUCTION, "test needs multiprocessing.reduction")
     def test_fd_transfer(self):
@@ -4305,6 +4414,28 @@ class _TestConnection(BaseTestCase):
         p.join()
         with open(os_helper.TESTFN, "rb") as f:
             self.assertEqual(f.read(), b"foo")
+
+    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
+    @unittest.skipUnless(HAS_REDUCTION, "test needs multiprocessing.reduction")
+    def test_fd_transfer_read(self):
+        if self.TYPE != 'processes':
+            self.skipTest("only makes sense with processes")
+        conn, child_conn = self.Pipe(duplex=True)
+
+        p = self.Process(target=self._readfd, args=(child_conn,))
+        p.daemon = True
+        p.start()
+        self.addCleanup(os_helper.unlink, os_helper.TESTFN)
+        with open(os_helper.TESTFN, "wb") as f:
+            f.write(b"spam")
+        with open(os_helper.TESTFN, "rb") as f:
+            fd = f.fileno()
+            if msvcrt:
+                fd = msvcrt.get_osfhandle(fd)
+            reduction.send_handle(conn, fd, p.pid)
+        self.assertTrue(conn.poll(support.SHORT_TIMEOUT))
+        self.assertEqual(conn.recv_bytes(), b"spam")
+        p.join()
 
     @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
     @unittest.skipUnless(HAS_REDUCTION, "test needs multiprocessing.reduction")
@@ -4339,6 +4470,37 @@ class _TestConnection(BaseTestCase):
         p.join()
         with open(os_helper.TESTFN, "rb") as f:
             self.assertEqual(f.read(), b"bar")
+
+    @classmethod
+    def _send_then_recv_fd(cls, conn, event):
+        conn.send_bytes(b"from child")
+        event.set()
+        cls._writefd(conn, b"baz")
+
+    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
+    @unittest.skipUnless(HAS_REDUCTION, "test needs multiprocessing.reduction")
+    @unittest.skipIf(sys.platform in ("win32", "darwin"),
+                     "fd receipt is acknowledged on this platform")
+    def test_fd_transfer_duplex(self):
+        # gh-76401: data sent by the receiver must not be consumed as
+        # an acknowledgement of the fd transfer.
+        if self.TYPE != 'processes':
+            self.skipTest("only makes sense with processes")
+        conn, child_conn = self.Pipe(duplex=True)
+        event = self.Event()
+
+        p = self.Process(target=self._send_then_recv_fd,
+                         args=(child_conn, event))
+        p.daemon = True
+        p.start()
+        self.assertTrue(event.wait(support.SHORT_TIMEOUT))
+        self.addCleanup(os_helper.unlink, os_helper.TESTFN)
+        with open(os_helper.TESTFN, "wb") as f:
+            reduction.send_handle(conn, f.fileno(), p.pid)
+        self.assertEqual(conn.recv_bytes(), b"from child")
+        p.join()
+        with open(os_helper.TESTFN, "rb") as f:
+            self.assertEqual(f.read(), b"baz")
 
     @classmethod
     def _send_data_without_fd(self, conn):
@@ -4394,7 +4556,7 @@ class _TestListener(BaseTestCase):
     ALLOWED_TYPES = ('processes',)
 
     def test_multiple_bind(self):
-        for family in self.connection.families:
+        for family in connection_families(self.connection):
             l = self.connection.Listener(family=family)
             self.addCleanup(l.close)
             self.assertRaises(OSError, self.connection.Listener,
@@ -4459,7 +4621,7 @@ class _TestListenerClient(BaseTestCase):
 
     @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
     def test_listener_client(self):
-        for family in self.connection.families:
+        for family in connection_families(self.connection):
             l = self.connection.Listener(family=family)
             p = self.Process(target=self._test, args=(l.address,))
             p.daemon = True
@@ -4486,7 +4648,7 @@ class _TestListenerClient(BaseTestCase):
         l.close()
 
     def test_issue16955(self):
-        for fam in self.connection.families:
+        for fam in connection_families(self.connection):
             l = self.connection.Listener(family=fam)
             c = self.connection.Client(l.address)
             a = l.accept()
@@ -4602,7 +4764,8 @@ class _TestPicklingConnections(BaseTestCase):
             new_conn.close()
             l.close()
 
-        l = socket.create_server((socket_helper.HOST, 0))
+        l = socket.create_server((LOCALHOST, 0),
+                                 family=getattr(socket, LOCALHOST_FAMILY))
         conn.send(l.getsockname())
         new_conn, addr = l.accept()
         conn.send(new_conn)
@@ -4619,8 +4782,7 @@ class _TestPicklingConnections(BaseTestCase):
             client.close()
 
         address, msg = conn.recv()
-        client = socket.socket()
-        client.connect(address)
+        client = socket.create_connection(address[:2])
         client.sendall(msg.upper())
         client.close()
 
@@ -4628,7 +4790,7 @@ class _TestPicklingConnections(BaseTestCase):
 
     @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
     def test_pickling(self):
-        families = self.connection.families
+        families = connection_families(self.connection)
 
         lconn, lconn0 = self.Pipe()
         lp = self.Process(target=self._listener, args=(lconn0, families))
@@ -5463,18 +5625,15 @@ class _TestSharedMemory(BaseTestCase):
                        "a process was abruptly terminated")
             for _ in support.sleeping_retry(support.LONG_TIMEOUT, err_msg):
                 try:
-                    smm = shared_memory.SharedMemory(name, create=False)
+                    # Do not register the segment in our resource tracker
+                    # (bpo-45209, gh-96026).
+                    smm = shared_memory.SharedMemory(name, create=False,
+                                                     track=False)
                 except FileNotFoundError:
                     break
+                smm.close()
 
             if os.name == 'posix':
-                # Without this line it was raising warnings like:
-                #   UserWarning: resource_tracker:
-                #   There appear to be 1 leaked shared_memory
-                #   objects to clean up at shutdown
-                # See: https://bugs.python.org/issue45209
-                resource_tracker.unregister(f"/{name}", "shared_memory")
-
                 # A warning was emitted by the subprocess' own
                 # resource_tracker (on Windows, shared memory segments
                 # are released automatically by the OS).
@@ -6089,8 +6248,7 @@ class TestWait(unittest.TestCase):
 
     @classmethod
     def _child_test_wait_socket(cls, address, slow):
-        s = socket.socket()
-        s.connect(address)
+        s = socket.create_connection(address[:2])
         for i in range(10):
             if slow:
                 time.sleep(random.random() * 0.100)
@@ -6100,7 +6258,8 @@ class TestWait(unittest.TestCase):
     @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
     def test_wait_socket(self, slow=False):
         from multiprocessing.connection import wait
-        l = socket.create_server((socket_helper.HOST, 0))
+        l = socket.create_server((LOCALHOST, 0),
+                                 family=getattr(socket, LOCALHOST_FAMILY))
         addr = l.getsockname()
         readers = []
         procs = []
@@ -6235,6 +6394,19 @@ class TestInvalidFamily(unittest.TestCase):
         with self.assertRaises(ValueError):
             multiprocessing.connection.Listener('/var/test.pipe')
 
+    @unittest.skipUnless(socket_helper.IPV6_ENABLED, "requires IPv6")
+    def test_ipv6(self):
+        # gh-90966: Client() supports IPv6 addresses.
+        for family in 'AF_INET6', None:
+            with self.subTest(family=family):
+                with multiprocessing.connection.Listener(
+                        ('::1', 0), family=family) as l:
+                    with multiprocessing.connection.Client(
+                            l.address, family=family) as c:
+                        with l.accept() as s:
+                            s.send('hello')
+                        self.assertEqual(c.recv(), 'hello')
+
 #
 # Issue 12098: check sys.flags of child matches that for parent
 #
@@ -6291,7 +6463,7 @@ class TestTimeouts(unittest.TestCase):
         try:
             socket.setdefaulttimeout(0.1)
             parent, child = multiprocessing.Pipe(duplex=True)
-            l = multiprocessing.connection.Listener(family='AF_INET')
+            l = multiprocessing.connection.Listener(family=LOCALHOST_FAMILY)
             p = multiprocessing.Process(target=self._test_timeout,
                                         args=(child, l.address))
             p.start()
@@ -6354,6 +6526,27 @@ class TestForkAwareThreadLock(unittest.TestCase):
         new_size = r.recv()
         join_process(p)
         self.assertLessEqual(new_size, old_size)
+
+#
+# Issue #26180: ForkAwareLocal
+#
+
+class TestForkAwareLocal(unittest.TestCase):
+    # Issue #26180 meant that with each new thread using an instance of
+    # ForkAwareLocal, fork registry would get a duplicate entry for that
+    # instance.
+
+    def test_registry_after_thread_spawn(self):
+        v = util.ForkAwareLocal()
+        # v cleanup handler is now registered.
+        old_size = len(util._afterfork_registry)
+        # Setting an attr on v from a new thread will call v.__init__.
+        t = threading.Thread(target=setattr, args=(v, 'x', 0))
+        t.start()
+        t.join()
+        # Ensure that v.__init__ did not register a new handler.
+        new_size = len(util._afterfork_registry)
+        self.assertEqual(new_size, old_size)
 
 #
 # Check that non-forked child processes do not inherit unneeded fds/handles
