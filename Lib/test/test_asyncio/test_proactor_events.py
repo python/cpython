@@ -1,5 +1,6 @@
 """Tests for proactor_events.py"""
 
+import contextvars
 import errno
 import io
 import socket
@@ -497,6 +498,36 @@ class ProactorSocketTransportTests(test_utils.TestCase):
         tr.close()
         self.assertFalse(tr.is_reading())
 
+    def test_resume_reading_context(self):
+        # The data received while reading is paused must be delivered in
+        # the context of the transport, not in the context of the caller
+        # of resume_reading().
+        cvar = contextvars.ContextVar('cvar', default='transport')
+        results = []
+        self.protocol.data_received.side_effect = (
+            lambda data: results.append((data, cvar.get())))
+        read_fut = self.loop.create_future()
+        self.proactor.recv_into.side_effect = [read_fut,
+                                               self.loop.create_future()]
+
+        tr = _ProactorSocketTransport(self.loop, self.sock, self.protocol,
+                                      context=contextvars.copy_context())
+        self.addCleanup(close_transport, tr)
+        test_utils.run_briefly(self.loop)
+
+        tr.pause_reading()
+        tr._data[:4] = b'data'
+        read_fut.set_result(4)
+        test_utils.run_briefly(self.loop)
+        self.assertEqual(results, [])
+
+        def resume_reading():
+            cvar.set('caller')
+            tr.resume_reading()
+
+        contextvars.copy_context().run(resume_reading)
+        test_utils.run_briefly(self.loop)
+        self.assertEqual(results, [(b'data', 'transport')])
 
     def pause_writing_transport(self, high):
         tr = self.socket_transport()

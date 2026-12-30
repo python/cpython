@@ -397,6 +397,63 @@ class ServerContextvarsTestCase:
         # when the transport is aborted by a task with a different context
         self._test_connection_lost_context(lambda transport: transport.abort())
 
+    def test_write_close_connection_lost_context(self):
+        # connection_lost() must be called in the context of the server
+        # when the transport is closed by a task with a different context
+        # while it still has data to write
+        def write_close(transport):
+            transport.write(b"anything")
+            transport.close()
+        self._test_connection_lost_context(write_close)
+
+    def test_callbacks_share_context(self):
+        # All the protocol callbacks of a connection run in the same context:
+        # a change made by a callback is visible in the following ones.
+
+        cvar = contextvars.ContextVar("cvar", default="server")
+        results = []
+
+        class DemoProtocol(asyncio.Protocol):
+            def __init__(self, on_conn_lost):
+                self.on_conn_lost = on_conn_lost
+
+            def connection_made(self, transport):
+                results.append(("connection_made", cvar.get()))
+                cvar.set("connection_made")
+
+            def data_received(self, data):
+                results.append(("data_received", cvar.get()))
+                cvar.set("data_received")
+
+            def connection_lost(self, exc):
+                results.append(("connection_lost", cvar.get()))
+                if not self.on_conn_lost.done():
+                    self.on_conn_lost.set_result(True)
+
+        async def main():
+            loop = asyncio.get_running_loop()
+            on_conn_lost = loop.create_future()
+
+            server = await loop.create_server(
+                lambda: DemoProtocol(on_conn_lost), '127.0.0.1', 0,
+                ssl=self.server_ssl_context)
+            async with server:
+                addr = server.sockets[0].getsockname()
+                reader, writer = await asyncio.open_connection(*addr,
+                                                               ssl=self.client_ssl_context)
+                writer.write(b"anything")
+                await writer.drain()
+                writer.close()
+                await writer.wait_closed()
+                await on_conn_lost
+
+        self.run_coro(main())
+        self.assertEqual(results, [
+            ("connection_made", "server"),
+            ("data_received", "connection_made"),
+            ("connection_lost", "data_received"),
+        ])
+
 
 class AsyncioEventLoopTests(TestCase, ServerContextvarsTestCase):
     loop_factory = staticmethod(asyncio.new_event_loop)
