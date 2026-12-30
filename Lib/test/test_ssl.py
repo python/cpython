@@ -6576,6 +6576,21 @@ class TestSSLDebug(unittest.TestCase):
                                             server_hostname=hostname) as s:
                 s.connect((HOST, server.port))
 
+    def test_msg_callback_on_dead_references(self):
+        client_context, _, hostname = testing_context()
+        msg_cb = unittest.mock.Mock()
+        client_context._msg_callback = msg_cb
+
+        bio_in, bio_out = ssl.MemoryBIO(), ssl.MemoryBIO()
+        sslobj = client_context.wrap_bio(bio_in, bio_out, server_hostname=hostname)
+        raw = sslobj._sslobj
+        del sslobj
+        gc.collect()
+
+        with self.assertRaises(ssl.SSLWantReadError):
+            raw.do_handshake()
+        msg_cb.assert_not_called()
+
 
 def set_socket_so_linger_on_with_zero_timeout(sock):
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack('ii', 1, 0))

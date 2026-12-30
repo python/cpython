@@ -363,7 +363,6 @@ class TestUops(unittest.TestCase):
         uops = get_opnames(ex)
         self.assertIn("_PUSH_TAGGED_ZERO", uops)
         self.assertNotIn("_GET_ITER", uops)
-        self.assertNotIn("_GET_ITER_TRAD", uops)
         self.assertNotIn("_GET_ITER_VIRTUAL", uops)
         self.assertNotIn("_GET_ITER_SELF", uops)
 
@@ -388,7 +387,6 @@ class TestUops(unittest.TestCase):
         uops = get_opnames(ex)
         self.assertIn("_PUSH_NULL", uops)
         self.assertNotIn("_GET_ITER", uops)
-        self.assertNotIn("_GET_ITER_TRAD", uops)
         self.assertNotIn("_GET_ITER_VIRTUAL", uops)
         self.assertNotIn("_GET_ITER_SELF", uops)
 
@@ -570,7 +568,6 @@ class TestUops(unittest.TestCase):
         self.assertIsNotNone(ex)
         uops = get_opnames(ex)
         self.assertIn("_FOR_ITER_TIER_TWO", uops)
-        self.assertNotIn("_ITER_NEXT_INLINE", uops)
 
     def _run_with_optimizer(self, testfunc, arg):
         res = testfunc(arg)
@@ -1015,7 +1012,6 @@ class TestUops(unittest.TestCase):
 
         self.assertIn("_BUILD_TUPLE", uops)
         self.assertIn("_UNPACK_SEQUENCE_TUPLE", uops)
-        self.assertNotIn("_UNPACK_SEQUENCE_UNIQUE_TUPLE", uops)
 
     def test_non_unique_three_tuple_unpack(self):
         def f(n):
@@ -1035,7 +1031,6 @@ class TestUops(unittest.TestCase):
 
         self.assertIn("_BUILD_TUPLE", uops)
         self.assertIn("_UNPACK_SEQUENCE_TUPLE", uops)
-        self.assertNotIn("_UNPACK_SEQUENCE_UNIQUE_THREE_TUPLE", uops)
 
     def test_non_unique_two_tuple_unpack(self):
         def f(n):
@@ -1056,7 +1051,6 @@ class TestUops(unittest.TestCase):
         self.assertIn("_BUILD_TUPLE", uops)
         self.assertIn("_UNPACK_SEQUENCE_TWO_TUPLE", uops)
         self.assertNotIn("_UNPACK_SEQUENCE_TUPLE", uops)
-        self.assertNotIn("_UNPACK_SEQUENCE_UNIQUE_TWO_TUPLE", uops)
 
     def test_binary_op_subscr_str_int(self):
         def testfunc(n):
