@@ -2406,7 +2406,7 @@ class TestArchives(BaseTest, unittest.TestCase):
                         self.assertEqual(zf.namelist(), ['a.txt'])
                 else:
                     with tarfile.open(base_name + '.tar') as tf:
-                        self.assertEqual(tf.getnames() ,['.', './a.txt'])
+                        self.assertEqual(tf.getnames(), ['.', './a.txt'])
 
     @os_helper.skip_unless_working_chmod
     @support.requires_zlib()
@@ -2438,7 +2438,7 @@ class TestArchives(BaseTest, unittest.TestCase):
                 os.symlink(real, link)
                 make_archive(base_name, format, source)
                 self.assertTrue(os.path.islink(link))
-                self.assertNotEqual(read_file(real, binary=True),b'old')
+                self.assertNotEqual(read_file(real, binary=True), b'old')
 
     ### shutil.unpack_archive
 
