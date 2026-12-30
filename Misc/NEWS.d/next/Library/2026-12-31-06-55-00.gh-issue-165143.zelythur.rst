@@ -1,0 +1,3 @@
+:mod:`sqlite3` user-defined functions, aggregates, window functions and
+collations registered on a :class:`~sqlite3.Connection` are now reachable
+from the connection via :func:`gc.get_referents`.

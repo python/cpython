@@ -309,6 +309,13 @@ pysqlite_connection_init_impl(pysqlite_Connection *self, PyObject *database,
         goto error;
     }
 
+    PyObject *functions = PyDict_New();
+    if (functions == NULL) {
+        Py_DECREF(statement_cache);
+        Py_DECREF(blobs);
+        goto error;
+    }
+
     // Init connection state members.
     self->db = db;
     self->state = state;
@@ -319,6 +326,7 @@ pysqlite_connection_init_impl(pysqlite_Connection *self, PyObject *database,
     self->thread_ident = PyThread_get_thread_ident();
     self->statement_cache = statement_cache;
     self->blobs = blobs;
+    self->functions = functions;
     self->created_blobs = 0;
     pysqlite_set_ref((PyObject *)self, &self->row_factory, Py_NewRef(Py_None));
     pysqlite_set_ref((PyObject *)self, &self->text_factory,
@@ -408,6 +416,7 @@ connection_traverse(PyObject *op, visitproc visit, void *arg)
     VISIT_CALLBACK_CONTEXT(self->trace_ctx);
     VISIT_CALLBACK_CONTEXT(self->progress_ctx);
     VISIT_CALLBACK_CONTEXT(self->authorizer_ctx);
+    Py_VISIT(self->functions);
 #undef VISIT_CALLBACK_CONTEXT
     return 0;
 }
@@ -432,6 +441,7 @@ connection_clear(PyObject *op)
     clear_callback_context(self->trace_ctx);
     clear_callback_context(self->progress_ctx);
     clear_callback_context(self->authorizer_ctx);
+    Py_CLEAR(self->functions);
     return 0;
 }
 
@@ -1230,6 +1240,52 @@ destructor_callback(void *ctx)
     }
 }
 
+/* Remember (or forget, when callable is NULL) a user-defined function,
+ * aggregate, window function or collation registered with SQLite, so
+ * that connection_traverse() can visit the callable. The key mirrors
+ * SQLite's registry: redefining the same (kind, name, narg) replaces
+ * the previous callable. */
+static int
+remember_callback(pysqlite_Connection *self, const char *kind,
+                  const char *name, int narg, PyObject *callable)
+{
+    if (self->functions == NULL) {
+        self->functions = PyDict_New();
+        if (self->functions == NULL) {
+            return -1;
+        }
+    }
+    /* SQLite function and collation names are case-insensitive
+     * (for ASCII), so normalise the name in the key. */
+    char *lower = PyMem_Malloc(strlen(name) + 1);
+    if (lower == NULL) {
+        PyErr_NoMemory();
+        return -1;
+    }
+    for (size_t i = 0; name[i] != '\0'; i++) {
+        lower[i] = (char)Py_TOLOWER((unsigned char)name[i]);
+    }
+    lower[strlen(name)] = '\0';
+    PyObject *key = Py_BuildValue("(ssi)", kind, lower, narg);
+    PyMem_Free(lower);
+    if (key == NULL) {
+        return -1;
+    }
+    int rc;
+    if (callable == NULL) {
+        rc = PyDict_DelItem(self->functions, key);
+        if (rc < 0 && PyErr_ExceptionMatches(PyExc_KeyError)) {
+            PyErr_Clear();
+            rc = 0;
+        }
+    }
+    else {
+        rc = PyDict_SetItem(self->functions, key, callable);
+    }
+    Py_DECREF(key);
+    return rc;
+}
+
 static int
 check_num_params(pysqlite_Connection *self, const int n, const char *name)
 {
@@ -1291,6 +1347,9 @@ pysqlite_connection_create_function_impl(pysqlite_Connection *self,
     if (rc != SQLITE_OK) {
         /* Workaround for SQLite bug: no error code or string is available here */
         PyErr_SetString(self->OperationalError, "Error creating function");
+        return NULL;
+    }
+    if (remember_callback(self, "function", name, narg, func) < 0) {
         return NULL;
     }
     Py_RETURN_NONE;
@@ -1450,6 +1509,11 @@ create_window_function_impl(pysqlite_Connection *self, PyTypeObject *cls,
         set_error_from_code(self->state, rc);
         return NULL;
     }
+    if (remember_callback(self, "function", name, num_params,
+                          Py_IsNone(aggregate_class) ? NULL
+                                                     : aggregate_class) < 0) {
+        return NULL;
+    }
     Py_RETURN_NONE;
 }
 #endif
@@ -1494,6 +1558,10 @@ pysqlite_connection_create_aggregate_impl(pysqlite_Connection *self,
     if (rc != SQLITE_OK) {
         /* Workaround for SQLite bug: no error code or string is available here */
         PyErr_SetString(self->OperationalError, "Error creating aggregate");
+        return NULL;
+    }
+    if (remember_callback(self, "function", name, n_arg,
+                          aggregate_class) < 0) {
         return NULL;
     }
     Py_RETURN_NONE;
@@ -2324,6 +2392,10 @@ pysqlite_connection_create_collation_impl(pysqlite_Connection *self,
             decref_callback_context(ctx);
         }
         set_error_from_db(self->state, self->db);
+        return NULL;
+    }
+    if (remember_callback(self, "collation", name, 0,
+                          callable == Py_None ? NULL : callable) < 0) {
         return NULL;
     }
 

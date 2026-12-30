@@ -21,8 +21,11 @@
 #    misrepresented as being the original software.
 # 3. This notice may not be removed or altered from any source distribution.
 
+import gc
+import warnings
 import sys
 import unittest
+import weakref
 import sqlite3 as sqlite
 
 from unittest.mock import Mock, patch
@@ -805,6 +808,51 @@ class AuthorizerLargeIntegerTests(AuthorizerTests):
         if arg2 == 'c2' or arg1 == 't2':
             return 2**32
         return sqlite.SQLITE_OK
+
+
+class GcReferentsTests(unittest.TestCase):
+    # gh-165143: registered callables must be reachable from the
+    # connection via gc.get_referents().
+    def referent_values(self, con):
+        values = []
+        for ref in gc.get_referents(con):
+            if isinstance(ref, dict):
+                values.extend(ref.values())
+        return values
+
+    def test_create_function_referents(self):
+        con = sqlite.connect(":memory:")
+        self.addCleanup(con.close)
+        cb = lambda: 42
+        con.create_function("fn", 0, cb)
+        self.assertIn(cb, self.referent_values(con))
+        # Redefining replaces the remembered callable.
+        cb2 = lambda: 43
+        con.create_function("fn", 0, cb2)
+        self.assertNotIn(cb, self.referent_values(con))
+        self.assertIn(cb2, self.referent_values(con))
+
+    def test_create_aggregate_and_collation_referents(self):
+        con = sqlite.connect(":memory:")
+        self.addCleanup(con.close)
+        con.create_aggregate("agg", 1, AggrSum)
+        self.assertIn(AggrSum, self.referent_values(con))
+        col = lambda a, b: (a > b) - (a < b)
+        con.create_collation("col", col)
+        self.assertIn(col, self.referent_values(con))
+        con.create_collation("col", None)
+        self.assertNotIn(col, self.referent_values(con))
+
+    def test_cycle_through_callback_is_collected(self):
+        con = sqlite.connect(":memory:")
+        cb = lambda: con
+        con.create_function("fn", 0, cb)
+        ref = weakref.ref(cb)
+        del con, cb
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", ResourceWarning)
+            gc_collect()
+        self.assertIsNone(ref())
 
 
 if __name__ == "__main__":

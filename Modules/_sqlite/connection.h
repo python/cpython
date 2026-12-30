@@ -92,6 +92,12 @@ typedef struct
     callback_context *progress_ctx;
     callback_context *authorizer_ctx;
 
+    /* Dict of user-defined functions/aggregates/collations registered
+     * with SQLite, keyed by (kind, name, narg). SQLite only stores the
+     * callback contexts internally, so without this the callables are
+     * invisible to gc.get_referents() (gh-165143). */
+    PyObject *functions;
+
     /* Exception objects: borrowed refs. */
     PyObject* Warning;
     PyObject* Error;
