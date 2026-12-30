@@ -157,12 +157,25 @@ class PtBRCookedTest(BaseCookedTest):
     # A cooked "pt_BR" locale, where the currency symbol precedes the value
     # and is separated from it by a space.
 
-    cooked_values = FrFRCookedTest.cooked_values | {
+    cooked_values = {
         'currency_symbol': 'R$',
+        'decimal_point': ',',
+        'frac_digits': 2,
+        'grouping': [3, 3, 0],
         'int_curr_symbol': 'BRL ',
+        'int_frac_digits': 2,
+        'mon_decimal_point': ',',
+        'mon_grouping': [3, 3, 0],
         'mon_thousands_sep': '.',
         'n_cs_precedes': 1,
+        'n_sep_by_space': 1,
+        'n_sign_posn': 1,
+        'negative_sign': '-',
         'p_cs_precedes': 1,
+        'p_sep_by_space': 1,
+        'p_sign_posn': 1,
+        'positive_sign': '',
+        'thousands_sep': '.'
     }
 
 
