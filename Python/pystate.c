@@ -3376,7 +3376,7 @@ _PyInterpreterState_SetEvalFrameFunc(PyInterpreterState *interp,
         _Py_Executors_InvalidateAll(interp, 1);
     }
 #endif
-    RARE_EVENT_INC(set_eval_frame_func);
+    RARE_EVENT_STAT_INC(set_eval_frame_func);
     _PyEval_StopTheWorld(interp);
     interp->eval_frame = eval_frame;
     // reset when evaluator is reset
@@ -3392,7 +3392,7 @@ _PyInterpreterState_SetEvalFrameAllowSpecialization(PyInterpreterState *interp,
         return;
     }
     _Py_Executors_InvalidateAll(interp, 1);
-    RARE_EVENT_INC(set_eval_frame_func);
+    RARE_EVENT_STAT_INC(set_eval_frame_func);
     _PyEval_StopTheWorld(interp);
     interp->eval_frame_allow_specialization = allow_specialization;
     _PyEval_StartTheWorld(interp);

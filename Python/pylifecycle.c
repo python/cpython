@@ -654,18 +654,14 @@ init_interp_create_gil(PyThreadState *tstate, int gil)
     _PyEval_InitGIL(tstate, own_gil);
 }
 
+#ifdef Py_STATS
 static int
 builtins_dict_watcher(PyDict_WatchEvent event, PyObject *dict, PyObject *key, PyObject *new_value)
 {
-    PyInterpreterState *interp = _PyInterpreterState_GET();
-#ifdef _Py_TIER2
-    if (interp->rare_events.builtin_dict < _Py_MAX_ALLOWED_BUILTINS_MODIFICATIONS) {
-        _Py_Executors_InvalidateAll(interp, 1);
-    }
-#endif
-    RARE_EVENT_INTERP_INC(interp, builtin_dict);
+    RARE_EVENT_STAT_INC(builtin_dict);
     return 0;
 }
+#endif
 
 static PyStatus
 pycore_create_interpreter(_PyRuntimeState *runtime,
@@ -1581,11 +1577,12 @@ init_interp_main(PyThreadState *tstate)
         }
     }
 
-
-    interp->dict_state.watchers[0] = &builtins_dict_watcher;
-    if (PyDict_Watch(0, interp->builtins) != 0) {
+#ifdef Py_STATS
+    interp->dict_state.watchers[BUILTINS_WATCHER_ID] = &builtins_dict_watcher;
+    if (PyDict_Watch(BUILTINS_WATCHER_ID, interp->builtins) != 0) {
         return _PyStatus_ERR("failed to set builtin dict watcher");
     }
+#endif
 
     assert(!_PyErr_Occurred(tstate));
 
@@ -1929,11 +1926,13 @@ finalize_modules(PyThreadState *tstate)
     interp->executor_capacity = 0;
 #endif
 
+#ifdef Py_STATS
     // Stop watching __builtin__ modifications
-    if (PyDict_Unwatch(0, interp->builtins) < 0) {
+    if (PyDict_Unwatch(BUILTINS_WATCHER_ID, interp->builtins) < 0) {
         // might happen if interp is cleared before watching the __builtin__
         PyErr_Clear();
     }
+#endif
     PyObject *modules = _PyImport_GetModules(interp);
     if (modules == NULL) {
         // Already done

@@ -2963,36 +2963,6 @@ perf_trampoline_set_persist_after_fork(PyObject *self, PyObject *args)
 }
 
 
-static PyObject *
-get_rare_event_counters(PyObject *self, PyObject *type)
-{
-    PyInterpreterState *interp = PyInterpreterState_Get();
-
-    return Py_BuildValue(
-        "{sksksksksk}",
-        "set_class", (unsigned long)interp->rare_events.set_class,
-        "set_bases", (unsigned long)interp->rare_events.set_bases,
-        "set_eval_frame_func", (unsigned long)interp->rare_events.set_eval_frame_func,
-        "builtin_dict", (unsigned long)interp->rare_events.builtin_dict,
-        "func_modification", (unsigned long)interp->rare_events.func_modification
-    );
-}
-
-static PyObject *
-reset_rare_event_counters(PyObject *self, PyObject *Py_UNUSED(type))
-{
-    PyInterpreterState *interp = PyInterpreterState_Get();
-
-    interp->rare_events.set_class = 0;
-    interp->rare_events.set_bases = 0;
-    interp->rare_events.set_eval_frame_func = 0;
-    interp->rare_events.builtin_dict = 0;
-    interp->rare_events.func_modification = 0;
-
-    return Py_None;
-}
-
-
 #ifdef Py_GIL_DISABLED
 static PyObject *
 get_py_thread_id(PyObject *self, PyObject *Py_UNUSED(ignored))
@@ -3638,8 +3608,6 @@ static PyMethodDef module_functions[] = {
      METH_VARARGS | METH_KEYWORDS},
     {"restore_crossinterp_data", restore_crossinterp_data,       METH_VARARGS},
     _TESTINTERNALCAPI_TEST_LONG_NUMBITS_METHODDEF
-    {"get_rare_event_counters", get_rare_event_counters, METH_NOARGS},
-    {"reset_rare_event_counters", reset_rare_event_counters, METH_NOARGS},
     {"has_inline_values", has_inline_values, METH_O},
     {"has_split_table", has_split_table, METH_O},
     {"type_assign_specific_version_unsafe", type_assign_specific_version_unsafe, METH_VARARGS,

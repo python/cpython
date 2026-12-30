@@ -991,8 +991,7 @@ PyType_AddWatcher(PyType_WatchCallback callback)
 {
     PyInterpreterState *interp = _PyInterpreterState_GET();
 
-    // start at 1, 0 is reserved for cpython optimizer
-    for (int i = 1; i < TYPE_MAX_WATCHERS; i++) {
+    for (int i = 0; i < TYPE_MAX_WATCHERS; i++) {
         if (!interp->type_watchers[i]) {
             interp->type_watchers[i] = callback;
             return i;
@@ -1926,7 +1925,7 @@ type_set_bases_unlocked(PyTypeObject *type, PyObject *new_bases)
         res = 0;
     }
 
-    RARE_EVENT_INC(set_bases);
+    RARE_EVENT_STAT_INC(set_bases);
     Py_DECREF(old_bases);
     Py_DECREF(old_base);
 
@@ -7821,7 +7820,7 @@ object_set_class(PyObject *self, PyObject *value, void *closure)
             Py_DECREF(oldto);
         }
 
-        RARE_EVENT_INC(set_class);
+        RARE_EVENT_STAT_INC(set_class);
         return 0;
     }
     return res;
