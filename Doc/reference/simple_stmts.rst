@@ -948,7 +948,7 @@ and :attr:`~module.__lazy_modules__`.
 The ``"all"`` mode also makes other eligible module-scope imports lazy.
 Imports inside functions, class bodies, and
 :keyword:`try`/:keyword:`except`/:keyword:`finally` blocks remain eager.
-Star imports also remain eager.
+Star imports and :ref:`future statements <future>` also remain eager.
 
 Set the mode with :option:`-X lazy_imports <-X>`,
 :envvar:`PYTHON_LAZY_IMPORTS`, or :func:`sys.set_lazy_imports`.
@@ -1007,6 +1007,7 @@ For ``from``-style imports, the relevant name is the module following
 Imports inside functions, class bodies, or
 :keyword:`try`/:keyword:`except`/:keyword:`finally` blocks are always eager,
 regardless of :attr:`!__lazy_modules__`.
+So are :ref:`future statements <future>`.
 
 .. versionadded:: 3.15
 
