@@ -362,6 +362,10 @@ otherwise, the context is used to determine what to instantiate.
   :func:`fileConfig`. If absent, this parameter defaults to ``True``.
   This value is ignored if *incremental* is ``True``.
 
+  A non-incremental configuration closes existing handlers even when
+  *disable_existing_loggers* is ``False``. To change logging levels without
+  closing handlers, set *incremental* to ``True``.
+
 .. _logging-config-dict-incremental:
 
 Incremental Configuration
