@@ -1,0 +1,1 @@
+Fix :func:`os.major`, :func:`os.minor` and :func:`os.makedev` on 64-bit AIX.
