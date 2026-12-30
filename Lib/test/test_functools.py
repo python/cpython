@@ -2301,6 +2301,35 @@ class TestLRUC(TestLRU, unittest.TestCase):
         def cached_staticmeth(x, y):
             return 3 * x + y
 
+    def test_lru_eviction_error(self):
+        class Key:
+            def __hash__(self):
+                return 42
+
+            def __eq__(self, other):
+                if fail:
+                    raise ValueError("comparison failed")
+                return self is other
+
+        @self.module.lru_cache(maxsize=2)
+        def cached(key):
+            return object()
+
+        fail = False
+        a, b = Key(), Key()
+        first, second = cached(a), cached(b)
+        # Make b the oldest so removing it compares it with a.
+        self.assertIs(cached(a), first)
+        fail = True
+        with self.assertRaisesRegex(ValueError, "comparison failed"):
+            cached(1)
+
+        # A failed eviction should leave b first in line for eviction.
+        fail = False
+        cached(1)
+        self.assertIs(cached(a), first)
+        self.assertIsNot(cached(b), second)
+
 
 class TestSingleDispatch(unittest.TestCase):
     def test_simple_overloads(self):
