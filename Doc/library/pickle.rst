@@ -1179,5 +1179,5 @@ The protocol for ``pickle`` has evolved over the course of multiple iterations:
 
 .. [#] The limitation on alphanumeric characters is due to the fact
    that persistent IDs in protocol 0 are delimited by the newline
-   character.  Therefore if any kind of newline character occurs in
+   character.  Therefore if a newline character occurs in
    persistent IDs, the resulting pickled data will become unreadable.
