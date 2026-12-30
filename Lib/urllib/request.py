@@ -805,6 +805,40 @@ class ProxyHandler(BaseHandler):
             # ftp://proxy.example.com/a
             return self.parent.open(req, timeout=req.timeout)
 
+def _remove_dot_segments(path):
+    """Remove dot segments from a URI path per RFC 3986 section 5.2.4."""
+    output = []
+    while path:
+        if path.startswith('../') or path.startswith('./'):
+            path = path.partition('/')[2]
+        elif path.startswith('/./'):
+            path = path[2:]
+        elif path == '/.':
+            path = '/'
+        elif path.startswith('/../'):
+            path = path[3:]
+            if output:
+                output.pop()
+        elif path == '/..':
+            path = '/'
+            if output:
+                output.pop()
+        elif path in ('.', '..'):
+            path = ''
+        else:
+            if path.startswith('/'):
+                end = path.find('/', 1)
+            else:
+                end = path.find('/')
+            if end == -1:
+                output.append(path)
+                path = ''
+            else:
+                output.append(path[:end])
+                path = path[end:]
+    return ''.join(output)
+
+
 class HTTPPasswordMgr:
 
     def __init__(self):
@@ -871,6 +905,8 @@ class HTTPPasswordMgr:
 
         Both args must be URIs in reduced form.
         """
+        base = (base[0], _remove_dot_segments(base[1]))
+        test = (test[0], _remove_dot_segments(test[1]))
         if base == test:
             return True
         if base[0] != test[0]:
