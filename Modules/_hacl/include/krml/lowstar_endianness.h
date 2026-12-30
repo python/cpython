@@ -118,8 +118,8 @@
 #  define htole64(x)                                                           \
     (__extension__({                                                           \
       uint64_t __temp = (x);                                                   \
-      uint32_t __low = htobe32((uint32_t)__temp);                              \
-      uint32_t __high = htobe32((uint32_t)(__temp >> 32));                     \
+      uint32_t __low = htole32((uint32_t)__temp);                              \
+      uint32_t __high = htole32((uint32_t)(__temp >> 32));                     \
       (((uint64_t)__low) << 32) | __high;                                      \
     }))
 #  define le64toh(x) (htole64((x)))

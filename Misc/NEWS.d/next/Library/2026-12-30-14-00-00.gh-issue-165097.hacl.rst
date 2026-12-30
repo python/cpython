@@ -1,0 +1,2 @@
+Fix the built-in implementations of MD5, SHA-3 and BLAKE2 in :mod:`hashlib`
+on big-endian platforms without ``<endian.h>``, such as AIX.
