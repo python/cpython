@@ -14,8 +14,8 @@ import linecache
 import os
 import dis
 from os.path import normcase
-import _pickle
 import pickle
+import re
 import shutil
 import stat
 import sys
@@ -36,14 +36,14 @@ try:
 except ImportError:
     ThreadPoolExecutor = None
 
+from test import support
 from test.support import cpython_only, import_helper
 from test.support import MISSING_C_DOCSTRINGS, ALWAYS_EQ
 from test.support import run_no_yield_async_fn, EqualToForwardRef
 from test.support.import_helper import DirsOnSysPath, ready_to_import
-from test.support.os_helper import TESTFN, temp_cwd
+from test.support.os_helper import TESTFN, TESTFN_UNDECODABLE, temp_cwd
 from test.support.script_helper import assert_python_ok, assert_python_failure, kill_python
 from test.support import has_subprocess_support
-from test import support
 
 from test.test_inspect import inspect_fodder as mod
 from test.test_inspect import inspect_fodder2 as mod2
@@ -594,6 +594,90 @@ class TestInterpreterStack(IsTestBase):
         self.assertEqual(locals, {'x': 11, 'p': 11, 'y': 14})
         self.assertEqual(inspect.formatargvalues(args, varargs, varkw, locals),
                          '(x=11, y=14)')
+
+        def return_current_frame(x):
+            return inspect.currentframe()
+
+        self.assertEqual(inspect.formatargvalues(
+            *inspect.getargvalues(return_current_frame(5))), '(x=5)')
+        self.assertEqual(inspect.formatargvalues(
+            *inspect.getargvalues(return_current_frame(9))), '(x=9)')
+
+    # See issue-61448
+    def test_formatargvalues_deleted_args(self):
+        def fun(a, b, x, y):
+            del b, y
+            return inspect.currentframe()
+
+        args = inspect.getargvalues(fun(2, 4, 8, 16))
+        self.assertEqual(inspect.formatargvalues(*args),
+                         '(a=2, b=<deleted>, x=8, y=<deleted>)')
+
+    def test_formatargvalues_deleted_argument_kinds(self):
+        cases = (
+            ((), "(x=None, a=2, k=4, *args=(3,), **kwargs={'z': 5})"),
+            (('x',),
+             "(x=<deleted>, a=2, k=4, *args=(3,), **kwargs={'z': 5})"),
+            (('a',),
+             "(x=None, a=<deleted>, k=4, *args=(3,), **kwargs={'z': 5})"),
+            (('k',),
+             "(x=None, a=2, k=<deleted>, *args=(3,), **kwargs={'z': 5})"),
+            (('args',),
+             "(x=None, a=2, k=4, *args=<deleted>, **kwargs={'z': 5})"),
+            (('kwargs',),
+             '(x=None, a=2, k=4, *args=(3,), **kwargs=<deleted>)'),
+            (('x', 'a', 'k', 'args', 'kwargs'),
+             '(x=<deleted>, a=<deleted>, k=<deleted>, '
+             '*args=<deleted>, **kwargs=<deleted>)'),
+        )
+        for deleted, expected in cases:
+            with self.subTest(deleted=deleted):
+                def fun(x, /, a, *args, k, **kwargs):
+                    if 'x' in deleted:
+                        del x
+                    if 'a' in deleted:
+                        del a
+                    if 'k' in deleted:
+                        del k
+                    if 'args' in deleted:
+                        del args
+                    if 'kwargs' in deleted:
+                        del kwargs
+                    return inspect.currentframe()
+
+                frame = fun(None, 2, 3, k=4, z=5)
+                try:
+                    self.assertEqual(inspect.formatargvalues(
+                        *inspect.getargvalues(frame)), expected)
+                finally:
+                    frame.clear()
+
+    def test_formatargvalues_mapping_lookup(self):
+        class LookupDict(dict):
+            def __getitem__(self, name):
+                return super().__getitem__(name) + 1
+
+        for args, varargs, varkw, name in (
+            (['x'], None, None, 'x'),
+            ([], 'args', None, '*args'),
+            ([], None, 'kwargs', '**kwargs'),
+        ):
+            with self.subTest(name=name):
+                values = collections.defaultdict(lambda: 42)
+                self.assertEqual(inspect.formatargvalues(
+                    args, varargs, varkw, values), f'({name}=42)')
+                values = LookupDict({name.lstrip('*'): 5})
+                self.assertEqual(inspect.formatargvalues(
+                    args, varargs, varkw, values), f'({name}=6)')
+
+    def test_formatargvalues_deleted_custom_formatters(self):
+        self.assertEqual(inspect.formatargvalues(
+            ['x'], 'args', 'kwargs', {},
+            formatarg=lambda name: name.upper(),
+            formatvarargs=lambda name: '*' + name.upper(),
+            formatvarkw=lambda name: '**' + name.upper(),
+            formatvalue=lambda value: ':' + repr(value)),
+            '(X:<deleted>, *ARGS:<deleted>, **KWARGS:<deleted>)')
 
     def test_previous_frame(self):
         args, varargs, varkw, locals = inspect.getargvalues(mod.fr.f_back)
@@ -1451,9 +1535,16 @@ class TestClassesAndFunctions(unittest.TestCase):
     @unittest.skipIf(MISSING_C_DOCSTRINGS,
                      "Signature information for builtins requires docstrings")
     def test_getfullargspec_builtin_methods(self):
-        self.assertFullArgSpecEquals(_pickle.Pickler.dump, ['self', 'obj'])
-
-        self.assertFullArgSpecEquals(_pickle.Pickler(io.BytesIO()).dump, ['self', 'obj'])
+        # method_descriptor and builtin_function_or_method
+        self.assertFullArgSpecEquals(list.append, ['self', 'object'])
+        self.assertFullArgSpecEquals([].append, ['self', 'object'])
+        # method_descriptor and builtin_method (METH_METHOD)
+        self.assertFullArgSpecEquals(re.Pattern.search,
+                                     ['self', 'string', 'pos', 'endpos'],
+                                     defaults_e=(0, sys.maxsize))
+        self.assertFullArgSpecEquals(re.compile('').search,
+                                     ['self', 'string', 'pos', 'endpos'],
+                                     defaults_e=(0, sys.maxsize))
 
         self.assertFullArgSpecEquals(
              os.stat,
@@ -1869,7 +1960,7 @@ class TestClassesAndFunctions(unittest.TestCase):
 
 class TestFormatAnnotation(unittest.TestCase):
     def test_typing_replacement(self):
-        from test.typinganndata.ann_module9 import A, ann, ann1
+        from test.typinganndata.ann_module9 import A, ann, ann1, T
         self.assertEqual(inspect.formatannotation(ann), 'List[str] | int')
         self.assertEqual(inspect.formatannotation(ann1), 'List[testModule.typing.A] | int')
 
@@ -1879,13 +1970,14 @@ class TestFormatAnnotation(unittest.TestCase):
             inspect.formatannotation(ann1, 'testModule.typing'),
             'List[testModule.typing.A] | int',
         )
+        self.assertEqual(inspect.formatannotation(T), 'test.typinganndata.ann_module9.T')
 
     def test_forwardref(self):
         fwdref = ForwardRef('fwdref')
         self.assertEqual(inspect.formatannotation(fwdref), 'fwdref')
 
     def test_formatannotationrelativeto(self):
-        from test.typinganndata.ann_module9 import A, ann1
+        from test.typinganndata.ann_module9 import A, ann1, C, T
 
         # Builtin types:
         self.assertEqual(
@@ -1916,6 +2008,16 @@ class TestFormatAnnotation(unittest.TestCase):
         self.assertEqual(
             inspect.formatannotationrelativeto(A)(ann1),
             'List[testModule.typing.A] | int',
+        )
+
+        # Type alias
+        self.assertEqual(
+            inspect.formatannotationrelativeto(object)(T),
+            'test.typinganndata.ann_module9.T',
+        )
+        self.assertEqual(
+            inspect.formatannotationrelativeto(C)(T),
+            'T',
         )
 
 
@@ -3355,9 +3457,11 @@ class TestSignatureObject(unittest.TestCase):
 
         # normal method
         # (PyMethodDescr_Type, "method_descriptor")
-        test_unbound_method(_pickle.Pickler.dump)
-        d = _pickle.Pickler(io.StringIO())
-        test_callable(d.dump)
+        test_unbound_method(list.append)
+        test_callable([].append)
+        # method with defining class (METH_METHOD)
+        test_unbound_method(re.Pattern.search)
+        test_callable(re.compile('').search)
 
         # static method
         test_callable(bytes.maketrans)
@@ -3555,6 +3659,48 @@ class TestSignatureObject(unittest.TestCase):
             __kwdefaults__ = func.__kwdefaults__
 
         self.assertEqual(str(inspect.signature(funclike)), '(marker)')
+
+    @cpython_only
+    def test_signature_functionlike_invalid_names(self):
+        # The code object of a function-like object is not guaranteed
+        # to have valid parameter names, so they must be validated.
+        def func(a, b):
+            pass
+
+        class funclike:
+            __name__ = func.__name__
+            __code__ = func.__code__.replace(co_varnames=('a', '$b'))
+            __annotations__ = {}
+            __defaults__ = None
+            __kwdefaults__ = None
+
+            def __call__(self, *args):
+                pass
+
+        with self.assertRaisesRegex(ValueError,
+                                    'is not a valid parameter name'):
+            inspect.signature(funclike())
+
+    def test_signature_parameter_cls_subclass(self):
+        # A Signature subclass can override _parameter_cls with a
+        # Parameter subclass that has its own constructor.
+        class MyParameter(inspect.Parameter):
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                self.extra = 'spam'
+
+        class MySignature(inspect.Signature):
+            _parameter_cls = MyParameter
+
+        def f(a, /, b=1, *args, c, d=2, **kwargs):
+            pass
+
+        sig = MySignature.from_callable(f)
+        self.assertEqual(len(sig.parameters), 6)
+        for param in sig.parameters.values():
+            self.assertIs(type(param), MyParameter)
+            self.assertEqual(param.extra, 'spam')
+        self.assertEqual(sig, inspect.signature(f))
 
     def test_signature_on_method(self):
         class Test:
@@ -4700,11 +4846,10 @@ class TestSignatureObject(unittest.TestCase):
     @unittest.skipIf(MISSING_C_DOCSTRINGS,
                      "Signature information for builtins requires docstrings")
     def test_signature_on_builtin_class(self):
-        expected = ('(file, protocol=None, fix_imports=True, '
-                    'buffer_callback=None)')
-        self.assertEqual(str(inspect.signature(_pickle.Pickler)), expected)
+        expected = '(iterable, start=0)'
+        self.assertEqual(str(inspect.signature(enumerate)), expected)
 
-        class P(_pickle.Pickler): pass
+        class P(enumerate): pass
         class EmptyTrait: pass
         class P2(EmptyTrait, P): pass
         self.assertEqual(str(inspect.signature(P)), expected)
@@ -5242,7 +5387,7 @@ class TestSignatureObject(unittest.TestCase):
                      "Signature information for builtins requires docstrings")
     def test_signature_from_callable_builtin_obj(self):
         class MySignature(inspect.Signature): pass
-        sig = MySignature.from_callable(_pickle.Pickler)
+        sig = MySignature.from_callable(enumerate)
         self.assertIsInstance(sig, MySignature)
 
     def test_signature_definition_order_preserved_on_kwonly(self):
@@ -5656,6 +5801,20 @@ class TestParameterObject(unittest.TestCase):
         self.assertEqual(param.kind, inspect.Parameter.POSITIONAL_ONLY)
         self.assertEqual(param.name, 'implicit0')
 
+    @cpython_only
+    def test_signature_from_code_unusual_names(self):
+        def f(a, b): pass
+        f.__code__ = f.__code__.replace(co_varnames=('.0', 'b'))
+        sig = inspect.signature(f)
+        self.assertEqual(list(sig.parameters), ['implicit0', 'b'])
+        self.assertEqual(sig.parameters['implicit0'].kind,
+                         inspect.Parameter.POSITIONAL_ONLY)
+
+        f.__code__ = f.__code__.replace(co_varnames=('if', 'b'))
+        with self.assertRaisesRegex(ValueError,
+                                    'is not a valid parameter name'):
+            inspect.signature(f)
+
     def test_signature_parameter_immutability(self):
         p = inspect.Parameter('spam', kind=inspect.Parameter.KEYWORD_ONLY)
 
@@ -5886,6 +6045,32 @@ class TestSignatureBind(unittest.TestCase):
             "positional-only arguments passed as keyword arguments: 'c_po, d_po'",
         ):
             self.call(without_var_kwargs, c_po=33, d_po=44)
+
+    def test_signature_bind_omitted_positional_only(self):
+        def f(x=0, y=1, /, **options):
+            return x, y, options
+
+        bound = inspect.signature(f).bind(y=2)
+        self.assertEqual(bound.args, ())
+        self.assertEqual(bound.kwargs, {'y': 2})
+        bound.apply_defaults()
+        self.assertEqual(f(*bound.args, **bound.kwargs), f(y=2))
+
+        bound = inspect.signature(f).bind(3, 4, y=5)
+        self.assertEqual(bound.args, (3, 4))
+        self.assertEqual(bound.kwargs, {'y': 5})
+
+        def g(x=0, y=1, /):
+            pass
+
+        with self.assertRaises(TypeError):
+            inspect.signature(g).bind(y=2)
+
+        def h(x, /, **options):
+            pass
+
+        bound = inspect.signature(h).bind_partial(x=2)
+        self.assertEqual(bound.arguments, {'options': {'x': 2}})
 
     def test_signature_bind_with_self_arg(self):
         # Issue #17071: one of the parameters is named "self
@@ -6170,11 +6355,10 @@ class TestSignatureDefinitions(unittest.TestCase):
         no_signature = {'type', 'super', 'bytearray', 'bytes',
                         'dict', 'frozendict', 'int', 'str'}
         # These need PEP 457 groups
-        needs_groups = {"range", "slice", "dir", "getattr",
-                        "next", "iter", "vars"}
+        needs_groups = {"range", "slice", "getattr", "next"}
         no_signature |= needs_groups
         # These have unrepresentable parameter default values of NULL
-        unsupported_signature = {"anext"}
+        unsupported_signature = {"iter", "dir", "vars"}
         # These need *args support in Argument Clinic
         needs_varargs = {"min", "max", "__build_class__"}
         no_signature |= needs_varargs
@@ -6207,10 +6391,12 @@ class TestSignatureDefinitions(unittest.TestCase):
                 methods_no_signature=methods_no_signature)
 
     def test_sys_module_has_signatures(self):
-        no_signature = {'getsizeof', 'set_asyncgen_hooks'}
-        no_signature |= {name for name in ['getobjects']
-                         if hasattr(sys, name)}
-        self._test_module_has_signatures(sys, no_signature)
+        no_signature = {name for name in ['getobjects']
+                        if hasattr(sys, name)}
+        # The C default is NULL and None has other meaning
+        unsupported_signature = {'getsizeof', 'set_asyncgen_hooks'}
+        self._test_module_has_signatures(sys, no_signature,
+                                         unsupported_signature)
 
     def test_abc_module_has_signatures(self):
         import abc
@@ -6280,11 +6466,7 @@ class TestSignatureDefinitions(unittest.TestCase):
         self._test_module_has_signatures(gc, no_signature)
 
     def test_io_module_has_signatures(self):
-        methods_no_signature = {
-            'BufferedRWPair': {'read', 'peek', 'read1', 'readinto', 'readinto1', 'write'},
-        }
-        self._test_module_has_signatures(io,
-                methods_no_signature=methods_no_signature)
+        self._test_module_has_signatures(io)
 
     def test_itertools_module_has_signatures(self):
         import itertools
@@ -6317,7 +6499,6 @@ class TestSignatureDefinitions(unittest.TestCase):
     def test_re_module_has_signatures(self):
         import re
         methods_no_signature = {
-                'Match': {'group'},
                 'Pattern': {'match'},  # It is now an alias for prefixmatch
         }
         self._test_module_has_signatures(re,
@@ -6327,6 +6508,25 @@ class TestSignatureDefinitions(unittest.TestCase):
     def test_signal_module_has_signatures(self):
         import signal
         self._test_module_has_signatures(signal)
+
+    def test_socket_module_has_signatures(self):
+        import socket
+        # The socket type has no signature, it is created by socket().
+        no_signature = {'SocketType'}
+        # The C default is NULL and None is not accepted
+        unsupported_signature = {'getservbyname', 'getservbyport'}
+        # Not all functions and methods are available on all platforms.
+        unsupported_signature &= vars(socket).keys()
+        # These cannot be converted to Argument Clinic: their behaviour
+        # depends on the number of the arguments.
+        methods_no_signature = {'ioctl', 'sendto', 'setsockopt'}
+        # These have parameters with unrepresentable default values.
+        methods_unsupported_signature = {'listen', 'sendmsg_afalg'}
+        defined = vars(socket.SocketType).keys()
+        self._test_module_has_signatures(socket,
+                no_signature, unsupported_signature,
+                {'SocketType': methods_no_signature & defined},
+                {'SocketType': methods_unsupported_signature & defined})
 
     def test_stat_module_has_signatures(self):
         import stat
@@ -6359,15 +6559,10 @@ class TestSignatureDefinitions(unittest.TestCase):
         self._test_module_has_signatures(_thread, no_signature)
 
     def test_time_module_has_signatures(self):
-        no_signature = {
-            'asctime', 'ctime', 'get_clock_info', 'gmtime', 'localtime',
-            'strftime', 'strptime'
-        }
-        no_signature |= {name for name in
-            ['clock_getres', 'clock_settime', 'clock_settime_ns',
-             'pthread_getcpuclockid']
-            if hasattr(time, name)}
-        self._test_module_has_signatures(time, no_signature)
+        no_signature = {'strftime', 'strptime'}
+        unsupported_signature = {'asctime'}
+        self._test_module_has_signatures(time, no_signature,
+                                         unsupported_signature)
 
     def test_tokenize_module_has_signatures(self):
         import tokenize
@@ -6392,13 +6587,28 @@ class TestSignatureDefinitions(unittest.TestCase):
                 methods_unsupported_signature=methods_unsupported_signature)
 
     def test_warnings_module_has_signatures(self):
-        unsupported_signature = {'warn', 'warn_explicit'}
+        unsupported_signature = {'warn_explicit'}
         self._test_module_has_signatures(warnings, unsupported_signature=unsupported_signature)
 
     def test_weakref_module_has_signatures(self):
         import weakref
-        no_signature = {'ReferenceType', 'ref'}
-        self._test_module_has_signatures(weakref, no_signature)
+        self._test_module_has_signatures(weakref)
+
+    @support.refcount_test
+    def test_text_signature_does_not_retain_modules(self):
+        class Module:
+            value = 42
+
+        def func():
+            pass
+
+        func.__text_signature__ = '(x=example.value)'
+        with support.disable_gc():
+            with support.swap_item(sys.modules, 'example', Module()):
+                ref = weakref.ref(sys.modules['example'])
+                sig = inspect.signature(func)
+            self.assertEqual(sig.parameters['x'].default, 42)
+            self.assertIsNone(ref())
 
     def test_python_function_override_signature(self):
         def func(*args, **kwargs):
@@ -6599,6 +6809,25 @@ class TestModuleCLI(unittest.TestCase):
                                             'importlib.machinery:SOURCE_SUFFIXES')
         lines = err.decode().splitlines()
         self.assertEqual(lines, [self.NO_SOURCE_TARGET_ERROR])
+
+    @unittest.skipUnless(TESTFN_UNDECODABLE,
+                         'requires undecodable file names')
+    def test_details_undecodable_path(self):
+        # gh-69370: the path of the module is not encodable in the encoding
+        # of stdout.
+        with temp_cwd() as test_dir:
+            subdir = os.path.join(os.fsencode(test_dir), TESTFN_UNDECODABLE)
+            try:
+                os.mkdir(subdir)
+            except OSError:
+                self.skipTest('undecodable paths are not supported')
+            with open(os.path.join(subdir, b'undecodable_mod.py'), 'w') as f:
+                f.write('"""Module docstring."""\n')
+            rc, out, err = assert_python_ok('-X', 'utf8=0', '-m', 'inspect',
+                                            '--details', 'undecodable_mod',
+                                            PYTHONPATH=os.fsdecode(subdir))
+        self.assertIn(b'Target: undecodable_mod', out)
+        self.assertEqual(err, b'')
 
     def test_details_option_with_package(self):
         module_name = 'unittest'
@@ -6886,6 +7115,13 @@ class TestRepl(unittest.TestCase):
 
         expected = "The source is: <<<def f():\n    print(0)\n    return 1 + 2\n>>>"
         self.assertIn(expected, output)
+
+
+class TestModule(unittest.TestCase):
+    def test_deprecated_module_attributes(self):
+        support.check_deprecated_module_attributes(
+            self, inspect, "__author__", remove=(3, 20),
+        )
 
 
 if __name__ == "__main__":

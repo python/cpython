@@ -227,6 +227,18 @@ class Test_Csv(unittest.TestCase):
                          quoting = csv.QUOTE_STRINGS)
         self._write_test(['a','',None,1], '"a","",,"1"',
                          quoting = csv.QUOTE_NOTNULL)
+        # FULLWIDTH QUOTATION MARK
+        self._write_test(['a', 1, 'p,q', 'r＂s', 'x！y'],
+                         'a,1,＂p,q＂,＂r＂＂s＂,x！y',
+                         quotechar='＂')
+
+    def test_write_delimiter(self):
+        self._write_test(['a', 1, 'p,q', 'x;y'], 'a,1,"p,q",x;y')
+        self._write_test(['a', 1, 'p;q', 'x,y'], 'a;1;"p;q";x,y', delimiter=';')
+        self._write_test(['a', 1, 'p\0q', 'x,y'], 'a\x001\0"p\0q"\0x,y',
+                         delimiter='\0')
+        self._write_test(['a', 1, 'p🍌q', 'x🍍y'], 'a🍌1🍌"p🍌q"🍌x🍍y',
+                         delimiter='🍌')
 
     def test_write_escape(self):
         self._write_test(['a',1,'p,q'], 'a,1,"p,q"',
@@ -258,19 +270,26 @@ class Test_Csv(unittest.TestCase):
                          escapechar='\\', quoting=csv.QUOTE_MINIMAL)
         self._write_test(['C\\', '6', '7', 'X"'], 'C\\\\,6,7,"X"""',
                          escapechar='\\', quoting=csv.QUOTE_MINIMAL)
+        # SYMBOL FOR ESCAPE
+        self._write_test(['a', 1, 'p,q', 'r\u241bs', 'x\u241ay'],
+                         'a,1,p\u241b,q,r\u241b\u241bs,x\u241ay',
+                         escapechar='\u241b', quoting=csv.QUOTE_NONE)
 
     def test_write_lineterminator(self):
-        for lineterminator in '\r\n', '\n', '\r', '!@#', '\0':
+        for lineterminator in ('\r\n', '\n', '\r', '!@#', '\0',
+                               '\x85', '\u2028', '\U0001f600'):
             with self.subTest(lineterminator=lineterminator):
                 with StringIO() as sio:
                     writer = csv.writer(sio, lineterminator=lineterminator)
                     writer.writerow(['a', 'b'])
                     writer.writerow([1, 2])
                     writer.writerow(['\r', '\n'])
+                    writer.writerow([f'a{lineterminator[-1]}b', 'c'])
                     self.assertEqual(sio.getvalue(),
                                      f'a,b{lineterminator}'
                                      f'1,2{lineterminator}'
-                                     f'"\r","\n"{lineterminator}')
+                                     f'"\r","\n"{lineterminator}'
+                                     f'"a{lineterminator[-1]}b",c{lineterminator}')
 
     def test_write_iterable(self):
         self._write_test(iter(['a', 1, 'p,q']), 'a,1,"p,q"')
@@ -459,6 +478,88 @@ class Test_Csv(unittest.TestCase):
                         quoting=csv.QUOTE_NONNUMERIC, escapechar='\\')
         self._read_test(['1\\.5,\\.5,"\\.5"'], [[1.5, 0.5, ".5"]],
                         quoting=csv.QUOTE_STRINGS, escapechar='\\')
+
+    def test_read_converter(self):
+        def converter(index, field):
+            calls.append((index, field))
+            return types[index](field)
+
+        types = [str, int, complex]
+        calls = []
+        self._read_test(['spam,42,1j'], [['spam', 42, 1j]],
+                        quoting=csv.QUOTE_NONNUMERIC, converter=converter)
+        self.assertEqual(calls, [(0, 'spam'), (1, '42'), (2, '1j')])
+
+        # The index is the position in the record and is reset for each record.
+        types = [int] * 3
+        calls = []
+        self._read_test(['1,2,3', '4,5', '6'], [[1, 2, 3], [4, 5], [6]],
+                        quoting=csv.QUOTE_STRINGS, converter=converter)
+        self.assertEqual([index for index, field in calls],
+                         [0, 1, 2, 0, 1, 0])
+
+        # Quoted and empty fields are not converted.
+        types = [str] * 3
+        calls = []
+        self._read_test(['"spam",,42'], [['spam', '', '42']],
+                        quoting=csv.QUOTE_NONNUMERIC, converter=converter)
+        self.assertEqual(calls, [(2, '42')])
+
+        # Other quoting modes do not convert at all.
+        self._read_test(['1,2'], [['1', '2']],
+                        converter=lambda index, field: int(field))
+        self._read_test(['1,2'], [['1', '2']],
+                        quoting=csv.QUOTE_ALL,
+                        converter=lambda index, field: int(field))
+
+        # None means the default conversion.
+        self._read_test(['1,2'], [[1.0, 2.0]],
+                        quoting=csv.QUOTE_NONNUMERIC, converter=None)
+
+    def test_read_converter_errors(self):
+        with self.assertRaisesRegex(TypeError, 'must be callable or None'):
+            csv.reader([], converter='int')
+        with self.assertRaises(ZeroDivisionError):
+            self._read_test(['1,2'], [], quoting=csv.QUOTE_NONNUMERIC,
+                            converter=lambda index, field: 1/0)
+        # A one-argument callable does not fit.
+        with self.assertRaises(TypeError):
+            self._read_test(['1,2'], [], quoting=csv.QUOTE_NONNUMERIC,
+                            converter=float)
+
+    def test_write_formatter(self):
+        def formatter(index, value):
+            calls.append((index, value))
+            return format(value, '.2f') if index == 2 else str(value)
+
+        calls = []
+        self._write_test(['a', 1, 0.0, 3.14159], 'a,1,0.00,3.14159',
+                         formatter=formatter)
+        self.assertEqual(calls, [(1, 1), (2, 0.0), (3, 3.14159)])
+
+        # Strings and None are not passed to the formatter.
+        calls = []
+        self._write_test([0, 'a', None, 3], '<0>,a,,<3>',
+                         formatter=lambda index, value:
+                            calls.append(value) or f'<{index}>')
+        self.assertEqual(calls, [0, 3])
+
+        # Quoting is decided by the original value, not by the result.
+        self._write_test([1.5, 'a'], '1.50,"a"', quoting=csv.QUOTE_NONNUMERIC,
+                         formatter=lambda index, value: format(value, '.2f'))
+
+        # None means str().
+        self._write_test([1, 2], '1,2', formatter=None)
+
+    def test_write_formatter_errors(self):
+        with self.assertRaisesRegex(TypeError, 'must be callable or None'):
+            csv.writer(StringIO(), formatter='str')
+        with self.assertRaisesRegex(TypeError, 'must return a string'):
+            self._write_test([1], '', formatter=lambda index, value: index)
+        self._write_error_test(ZeroDivisionError, [1],
+                               formatter=lambda index, value: 1/0)
+        # A one-argument callable does not fit.
+        self._write_error_test(TypeError, [1], formatter=repr)
 
     def test_read_skipinitialspace(self):
         self._read_test(['no space, space,  spaces,\ttab'],
@@ -706,6 +807,61 @@ class TestDialectRegistry(unittest.TestCase):
         for name in csv.list_dialects():
             dialect = csv.get_dialect(name)
             self.assertRaises(TypeError, copy.copy, dialect)
+
+    def test_replace(self):
+        dialect = csv.get_dialect('excel')
+        new = copy.replace(dialect, delimiter=';', strict=True)
+        self.assertIsInstance(new, type(dialect))
+        self.assertEqual(new.delimiter, ';')
+        self.assertTrue(new.strict)
+        # Not replaced parameters are inherited from the original dialect.
+        self.assertEqual(new.quotechar, dialect.quotechar)
+        self.assertEqual(new.escapechar, dialect.escapechar)
+        self.assertEqual(new.lineterminator, dialect.lineterminator)
+        self.assertEqual(new.quoting, dialect.quoting)
+        self.assertEqual(new.doublequote, dialect.doublequote)
+        self.assertEqual(new.skipinitialspace, dialect.skipinitialspace)
+        # The original dialect is left unchanged.
+        self.assertEqual(dialect.delimiter, ',')
+        self.assertFalse(dialect.strict)
+        self.assertEqual(list(csv.reader(['a;b'], new)), [['a', 'b']])
+
+        self.assertIs(copy.replace(dialect), dialect)
+        self.assertRaises(TypeError, copy.replace, dialect, delimeter=';')
+        self.assertRaises(TypeError, copy.replace, dialect, delimiter=';;')
+        self.assertRaises(TypeError, dialect.__replace__, dialect)
+
+    def test_replace_dialect_subclass(self):
+        class mydialect(csv.Dialect):
+            delimiter = ";"
+            quotechar = '"'
+            doublequote = False
+            skipinitialspace = True
+            lineterminator = '\r\n'
+            quoting = csv.QUOTE_ALL
+
+        dialect = mydialect()
+        new = copy.replace(dialect, delimiter=':', quoting=csv.QUOTE_MINIMAL)
+        self.assertIsInstance(new, mydialect)
+        self.assertEqual(new.delimiter, ':')
+        self.assertEqual(new.quoting, csv.QUOTE_MINIMAL)
+        # Not replaced parameters are inherited from the original dialect.
+        self.assertEqual(new.quotechar, '"')
+        self.assertEqual(new.escapechar, None)
+        self.assertEqual(new.lineterminator, '\r\n')
+        self.assertFalse(new.doublequote)
+        self.assertTrue(new.skipinitialspace)
+        # The original dialect is left unchanged.
+        self.assertEqual(dialect.delimiter, ';')
+        self.assertEqual(dialect.quoting, csv.QUOTE_ALL)
+        self.assertEqual(list(csv.reader(['a:b'], new)), [['a', 'b']])
+        # "strict" is supported even if it is not set on the class.
+        self.assertTrue(copy.replace(dialect, strict=True).strict)
+
+        with self.assertRaises(csv.Error):
+            copy.replace(dialect, delimiter='::')
+        with self.assertRaisesRegex(TypeError, "'delimeter'"):
+            copy.replace(dialect, delimeter=':')
 
     def test_pickle(self):
         for name in csv.list_dialects():
@@ -1504,6 +1660,34 @@ ghi\0jkl
         self.assertEqual(dialect.delimiter, ',')
         self.assertEqual(dialect.quotechar, '"')
 
+    def test_delimiters_in_constructor(self):
+        dialect = csv.Sniffer(delimiters="?,").sniff(self.sample3)
+        self.assertEqual(dialect.delimiter, "?")
+        dialect = csv.Sniffer(delimiters="/,").sniff(self.sample3)
+        self.assertEqual(dialect.delimiter, "/")
+        # The argument of sniff() takes precedence.
+        dialect = csv.Sniffer(delimiters="/,").sniff(self.sample3, "?,")
+        self.assertEqual(dialect.delimiter, "?")
+        self.assertRaises(TypeError, csv.Sniffer, "?,")
+        # has_header() uses them as well.
+        sniffer = csv.Sniffer(delimiters=",")
+        self.assertIs(sniffer.has_header(self.header1 + self.sample1), True)
+        self.assertRaisesRegex(csv.Error, "Could not determine delimiter",
+                               sniffer.has_header, self.sample3)
+
+    def test_preferred_in_constructor(self):
+        sample = 'a,b;c\nd,e;f\ng,h;i\n'
+        # By default ',' is preferred to ';'.
+        self.assertEqual(csv.Sniffer().sniff(sample).delimiter, ',')
+        # The delimiters given to the constructor are preferred in the
+        # given order.
+        sniffer = csv.Sniffer(delimiters=";,")
+        self.assertEqual(sniffer.sniff(sample).delimiter, ';')
+        self.assertEqual(csv.Sniffer(delimiters=",;").sniff(sample).delimiter,
+                         ',')
+        # The argument of sniff() does not affect the preference.
+        self.assertEqual(sniffer.sniff(sample, ",;").delimiter, ';')
+
     def test_sniff_escapechar(self):
         # gh-83273: escaped delimiters make the delimiter frequencies
         # inconsistent, but the escape character can be detected by trial
@@ -1644,6 +1828,39 @@ ghi\0jkl
         dialect = sniffer.sniff(sample)
         self.assertEqual(dialect.delimiter, ',')
         self.assertEqual(dialect.quotechar, '"')
+        self.assertEqual(dialect.lineterminator, '\r\n')
+
+    def test_sniff_lineterminator(self):
+        sniffer = csv.Sniffer()
+        for lineterminator in '\r\n', '\n', '\r':
+            with self.subTest(lineterminator=lineterminator):
+                sample = lineterminator.join(['a,b,c', 'd,e,f', 'g,h,i', ''])
+                dialect = sniffer.sniff(sample)
+                self.assertEqual(dialect.lineterminator, lineterminator)
+                self.assertEqual(dialect.delimiter, ',')
+        # The majority wins.
+        sample = 'a,b,c\nd,e,f\r\ng,h,i\n'
+        self.assertEqual(sniffer.sniff(sample).lineterminator, '\n')
+        sample = 'a,b,c\r\nd,e,f\ng,h,i\r\n'
+        self.assertEqual(sniffer.sniff(sample).lineterminator, '\r\n')
+        # A line break inside a quoted field is counted too, but it is
+        # outvoted by the real ones.
+        sample = 'a,"x\ny",c\r\nd,e,f\r\ng,h,i\r\n'
+        self.assertEqual(sniffer.sniff(sample).lineterminator, '\r\n')
+
+    def test_sniff_lineterminator_tie(self):
+        # A tie is broken in the order '\r\n', '\n', '\r'.
+        sniffer = csv.Sniffer()
+        for sample, lineterminator in (
+            ('a,b,c\nd,e,f\r\n', '\r\n'),
+            ('a,b,c\r\nd,e,f\ng,h,i\rj,k,l', '\r\n'),
+            ('a,b,c\nd,e,f\rg,h,i', '\n'),
+            # A sample without a complete line is a tie of zeros.
+            ('a,b,c', '\r\n'),
+        ):
+            with self.subTest(sample=sample):
+                self.assertEqual(sniffer.sniff(sample).lineterminator,
+                                 lineterminator)
 
     def test_sniff_excel_tab_with_quotes(self):
         # gh-62029: tab-delimited data with a quoted field containing
@@ -1988,13 +2205,10 @@ class MiscTestCase(unittest.TestCase):
 
 
 class TestModule(unittest.TestCase):
-    def test_deprecated__version__(self):
-        with self.assertWarnsRegex(
-            DeprecationWarning,
-            "'__version__' is deprecated and slated for removal in Python 3.20",
-        ) as cm:
-            getattr(csv, "__version__")
-        self.assertEqual(cm.filename, __file__)
+    def test_deprecated_module_attributes(self):
+        support.check_deprecated_module_attributes(
+            self, csv, "__version__", remove=(3, 20),
+        )
 
 
 if __name__ == '__main__':

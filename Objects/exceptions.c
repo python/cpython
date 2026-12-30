@@ -24,8 +24,14 @@
 /*[clinic input]
 class BaseException "PyBaseExceptionObject *" "&PyExc_BaseException"
 class BaseExceptionGroup "PyBaseExceptionGroupObject *" "&PyExc_BaseExceptionGroup"
+class ImportError "PyImportErrorObject *" "&PyExc_ImportError"
+class NameError "PyNameErrorObject *" "&PyExc_NameError"
+class AttributeError "PyAttributeErrorObject *" "&PyExc_AttributeError"
+class UnicodeEncodeError "PyUnicodeErrorObject *" "&PyExc_UnicodeEncodeError"
+class UnicodeDecodeError "PyUnicodeErrorObject *" "&PyExc_UnicodeDecodeError"
+class UnicodeTranslateError "PyUnicodeErrorObject *" "&PyExc_UnicodeTranslateError"
 [clinic start generated code]*/
-/*[clinic end generated code: output=da39a3ee5e6b4b0d input=b7c45e78cff8edc3]*/
+/*[clinic end generated code: output=da39a3ee5e6b4b0d input=f6f7145b71a672a0]*/
 
 
 static struct _Py_exc_state*
@@ -161,46 +167,40 @@ BaseException_traverse(PyObject *op, visitproc visit, void *arg)
     return 0;
 }
 
-static PyObject *
-BaseException_str(PyObject *op)
-{
-    PyBaseExceptionObject *self = PyBaseExceptionObject_CAST(op);
+/*[clinic input]
+@critical_section
+BaseException.__str__
+[clinic start generated code]*/
 
-    PyObject *res;
-    Py_BEGIN_CRITICAL_SECTION(self);
+static PyObject *
+BaseException_str_impl(PyBaseExceptionObject *self)
+/*[clinic end generated code: output=f9cf63c6d14a73fe input=cd946062d6786776]*/
+{
     switch (PyTuple_GET_SIZE(self->args)) {
     case 0:
-        res = Py_GetConstant(Py_CONSTANT_EMPTY_STR);
-        break;
+        return Py_GetConstant(Py_CONSTANT_EMPTY_STR);
     case 1:
-        res = PyObject_Str(PyTuple_GET_ITEM(self->args, 0));
-        break;
+        return PyObject_Str(PyTuple_GET_ITEM(self->args, 0));
     default:
-        res = PyObject_Str(self->args);
-        break;
+        return PyObject_Str(self->args);
     }
-    Py_END_CRITICAL_SECTION();
-    return res;
 }
 
+/*[clinic input]
+@critical_section
+BaseException.__repr__
+[clinic start generated code]*/
+
 static PyObject *
-BaseException_repr(PyObject *op)
+BaseException_repr_impl(PyBaseExceptionObject *self)
+/*[clinic end generated code: output=c885549a153a6007 input=20941168ad0ab577]*/
 {
-
-    PyBaseExceptionObject *self = PyBaseExceptionObject_CAST(op);
-
-    PyObject *res;
-    Py_BEGIN_CRITICAL_SECTION(self);
     const char *name = _PyType_Name(Py_TYPE(self));
     if (PyTuple_GET_SIZE(self->args) == 1) {
-        res = PyUnicode_FromFormat("%s(%R)", name,
+        return PyUnicode_FromFormat("%s(%R)", name,
                                     PyTuple_GET_ITEM(self->args, 0));
     }
-    else {
-        res = PyUnicode_FromFormat("%s%R", name, self->args);
-    }
-    Py_END_CRITICAL_SECTION();
-    return res;
+    return PyUnicode_FromFormat("%s%R", name, self->args);
 }
 
 /* Pickling support */
@@ -354,10 +354,6 @@ BaseException_args_set_impl(PyBaseExceptionObject *self, PyObject *value)
 /*[clinic end generated code: output=331137e11d8f9e80 input=2400047ea5970a84]*/
 {
     PyObject *seq;
-    if (value == NULL) {
-        PyErr_SetString(PyExc_TypeError, "args may not be deleted");
-        return -1;
-    }
     seq = PySequence_Tuple(value);
     if (!seq)
         return -1;
@@ -393,10 +389,6 @@ BaseException___traceback___set_impl(PyBaseExceptionObject *self,
                                      PyObject *value)
 /*[clinic end generated code: output=a82c86d9f29f48f0 input=12676035676badad]*/
 {
-    if (value == NULL) {
-        PyErr_SetString(PyExc_TypeError, "__traceback__ may not be deleted");
-        return -1;
-    }
     if (PyTraceBack_Check(value)) {
         Py_XSETREF(self->traceback, Py_NewRef(value));
     }
@@ -438,10 +430,7 @@ BaseException___context___set_impl(PyBaseExceptionObject *self,
                                    PyObject *value)
 /*[clinic end generated code: output=b4cb52dcca1da3bd input=c0971adf47fa1858]*/
 {
-    if (value == NULL) {
-        PyErr_SetString(PyExc_TypeError, "__context__ may not be deleted");
-        return -1;
-    } else if (value == Py_None) {
+    if (value == Py_None) {
         value = NULL;
     } else if (!PyExceptionInstance_Check(value)) {
         PyErr_SetString(PyExc_TypeError, "exception context must be None "
@@ -481,10 +470,7 @@ BaseException___cause___set_impl(PyBaseExceptionObject *self,
                                  PyObject *value)
 /*[clinic end generated code: output=6161315398aaf541 input=e1b403c0bde3f62a]*/
 {
-    if (value == NULL) {
-        PyErr_SetString(PyExc_TypeError, "__cause__ may not be deleted");
-        return -1;
-    } else if (value == Py_None) {
+    if (value == Py_None) {
         value = NULL;
     } else if (!PyExceptionInstance_Check(value)) {
         PyErr_SetString(PyExc_TypeError, "exception cause must be None "
@@ -988,11 +974,11 @@ BaseExceptionGroup_new(PyTypeObject *type, PyObject *args, PyObject *kwds)
          */
         cls = (PyTypeObject*)PyExc_BaseExceptionGroup;
     }
-    PyBaseExceptionGroupObject *self =
-        PyBaseExceptionGroupObject_CAST(BaseException_new(cls, args, kwds));
-    if (!self) {
+    PyObject *op = BaseException_new(cls, args, kwds);
+    if (!op) {
         goto error;
     }
+    PyBaseExceptionGroupObject *self = PyBaseExceptionGroupObject_CAST(op);
 
     self->msg = Py_NewRef(message);
     self->excs = exceptions;
@@ -1798,29 +1784,27 @@ PyImportErrorObject_CAST(PyObject *self)
     return (PyImportErrorObject *)self;
 }
 
+/*[clinic input]
+@vectorcall
+ImportError.__init__ as ImportError_init
+
+    *args: tuple
+    name: object = NULL
+    path: object = NULL
+    name_from: object = NULL
+
+[clinic start generated code]*/
+
 static int
-ImportError_init(PyObject *op, PyObject *args, PyObject *kwds)
+ImportError_init_impl(PyImportErrorObject *self, PyObject *args,
+                      PyObject *name, PyObject *path, PyObject *name_from)
+/*[clinic end generated code: output=4917add0f9473bd2 input=4e94a3b530f9be97]*/
 {
-    static char *kwlist[] = {"name", "path", "name_from", 0};
-    PyObject *empty_tuple;
     PyObject *msg = NULL;
-    PyObject *name = NULL;
-    PyObject *path = NULL;
-    PyObject *name_from = NULL;
 
-    if (BaseException_init(op, args, NULL) == -1)
-        return -1;
-
-    PyImportErrorObject *self = PyImportErrorObject_CAST(op);
-    empty_tuple = PyTuple_New(0);
-    if (!empty_tuple)
-        return -1;
-    if (!PyArg_ParseTupleAndKeywords(empty_tuple, kwds, "|$OOO:ImportError", kwlist,
-                                     &name, &path, &name_from)) {
-        Py_DECREF(empty_tuple);
+    if (BaseException_init((PyObject *)self, args, NULL) == -1) {
         return -1;
     }
-    Py_DECREF(empty_tuple);
 
     Py_XSETREF(self->name, Py_XNewRef(name));
     Py_XSETREF(self->path, Py_XNewRef(path));
@@ -1833,6 +1817,7 @@ ImportError_init(PyObject *op, PyObject *args, PyObject *kwds)
 
     return 0;
 }
+
 
 static int
 ImportError_clear(PyObject *op)
@@ -2345,46 +2330,70 @@ static PyObject *
 OSError_str(PyObject *op)
 {
     PyOSErrorObject *self = PyOSErrorObject_CAST(op);
+    PyObject *res;
+    /* Hold strong references: formatting may run arbitrary code
+       which modifies the attributes. */
+    PyObject *myerrno = Py_XNewRef(self->myerrno);
+    PyObject *strerror = Py_XNewRef(self->strerror);
+    PyObject *filename = Py_XNewRef(self->filename);
+    PyObject *filename2 = Py_XNewRef(self->filename2);
+#ifdef MS_WINDOWS
+    PyObject *winerror = Py_XNewRef(self->winerror);
+#endif
 #define OR_NONE(x) ((x)?(x):Py_None)
 #ifdef MS_WINDOWS
     /* If available, winerror has the priority over myerrno */
-    if (self->winerror && self->filename) {
-        if (self->filename2) {
-            return PyUnicode_FromFormat("[WinError %S] %S: %R -> %R",
-                                        OR_NONE(self->winerror),
-                                        OR_NONE(self->strerror),
-                                        self->filename,
-                                        self->filename2);
+    if (winerror && filename) {
+        if (filename2) {
+            res = PyUnicode_FromFormat("[WinError %S] %S: %R -> %R",
+                                       OR_NONE(winerror),
+                                       OR_NONE(strerror),
+                                       filename,
+                                       filename2);
         } else {
-            return PyUnicode_FromFormat("[WinError %S] %S: %R",
-                                        OR_NONE(self->winerror),
-                                        OR_NONE(self->strerror),
-                                        self->filename);
+            res = PyUnicode_FromFormat("[WinError %S] %S: %R",
+                                       OR_NONE(winerror),
+                                       OR_NONE(strerror),
+                                       filename);
         }
+        goto done;
     }
-    if (self->winerror && self->strerror)
-        return PyUnicode_FromFormat("[WinError %S] %S",
-                                    self->winerror ? self->winerror: Py_None,
-                                    self->strerror ? self->strerror: Py_None);
+    if (winerror && strerror) {
+        res = PyUnicode_FromFormat("[WinError %S] %S",
+                                   winerror, strerror);
+        goto done;
+    }
 #endif
-    if (self->filename) {
-        if (self->filename2) {
-            return PyUnicode_FromFormat("[Errno %S] %S: %R -> %R",
-                                        OR_NONE(self->myerrno),
-                                        OR_NONE(self->strerror),
-                                        self->filename,
-                                        self->filename2);
+    if (filename) {
+        if (filename2) {
+            res = PyUnicode_FromFormat("[Errno %S] %S: %R -> %R",
+                                       OR_NONE(myerrno),
+                                       OR_NONE(strerror),
+                                       filename,
+                                       filename2);
         } else {
-            return PyUnicode_FromFormat("[Errno %S] %S: %R",
-                                        OR_NONE(self->myerrno),
-                                        OR_NONE(self->strerror),
-                                        self->filename);
+            res = PyUnicode_FromFormat("[Errno %S] %S: %R",
+                                       OR_NONE(myerrno),
+                                       OR_NONE(strerror),
+                                       filename);
         }
+        goto done;
     }
-    if (self->myerrno && self->strerror)
-        return PyUnicode_FromFormat("[Errno %S] %S",
-                                    self->myerrno, self->strerror);
-    return BaseException_str(op);
+    if (myerrno && strerror) {
+        res = PyUnicode_FromFormat("[Errno %S] %S",
+                                   myerrno, strerror);
+        goto done;
+    }
+    res = BaseException_str(op);
+done:
+    Py_XDECREF(myerrno);
+    Py_XDECREF(strerror);
+    Py_XDECREF(filename);
+    Py_XDECREF(filename2);
+#ifdef MS_WINDOWS
+    Py_XDECREF(winerror);
+#endif
+    return res;
 }
 
 static PyObject *
@@ -2575,32 +2584,28 @@ PyNameErrorObject_CAST(PyObject *self)
     return (PyNameErrorObject *)self;
 }
 
+/*[clinic input]
+@vectorcall
+NameError.__init__ as NameError_init
+
+    *args: tuple
+    name: object = NULL
+
+[clinic start generated code]*/
+
 static int
-NameError_init(PyObject *op, PyObject *args, PyObject *kwds)
+NameError_init_impl(PyNameErrorObject *self, PyObject *args, PyObject *name)
+/*[clinic end generated code: output=f15305075d9aa272 input=2e2b7e781ae146b1]*/
 {
-    static char *kwlist[] = {"name", NULL};
-    PyObject *name = NULL;
-
-    if (BaseException_init(op, args, NULL) == -1) {
+    if (BaseException_init((PyObject *)self, args, NULL) == -1) {
         return -1;
     }
 
-    PyObject *empty_tuple = PyTuple_New(0);
-    if (!empty_tuple) {
-        return -1;
-    }
-    if (!PyArg_ParseTupleAndKeywords(empty_tuple, kwds, "|$O:NameError", kwlist,
-                                     &name)) {
-        Py_DECREF(empty_tuple);
-        return -1;
-    }
-    Py_DECREF(empty_tuple);
-
-    PyNameErrorObject *self = PyNameErrorObject_CAST(op);
     Py_XSETREF(self->name, Py_XNewRef(name));
 
     return 0;
 }
+
 
 static int
 NameError_clear(PyObject *op)
@@ -2658,34 +2663,31 @@ PyAttributeErrorObject_CAST(PyObject *self)
     return (PyAttributeErrorObject *)self;
 }
 
+/*[clinic input]
+@vectorcall
+AttributeError.__init__ as AttributeError_init
+
+    *args: tuple
+    name: object = NULL
+    obj: object = NULL
+
+[clinic start generated code]*/
+
 static int
-AttributeError_init(PyObject *op, PyObject *args, PyObject *kwds)
+AttributeError_init_impl(PyAttributeErrorObject *self, PyObject *args,
+                         PyObject *name, PyObject *obj)
+/*[clinic end generated code: output=3d346f9a389f60fa input=bed43aafea47f1a0]*/
 {
-    static char *kwlist[] = {"name", "obj", NULL};
-    PyObject *name = NULL;
-    PyObject *obj = NULL;
-
-    if (BaseException_init(op, args, NULL) == -1) {
+    if (BaseException_init((PyObject *)self, args, NULL) == -1) {
         return -1;
     }
 
-    PyObject *empty_tuple = PyTuple_New(0);
-    if (!empty_tuple) {
-        return -1;
-    }
-    if (!PyArg_ParseTupleAndKeywords(empty_tuple, kwds, "|$OO:AttributeError", kwlist,
-                                     &name, &obj)) {
-        Py_DECREF(empty_tuple);
-        return -1;
-    }
-    Py_DECREF(empty_tuple);
-
-    PyAttributeErrorObject *self = PyAttributeErrorObject_CAST(op);
     Py_XSETREF(self->name, Py_XNewRef(name));
     Py_XSETREF(self->obj, Py_XNewRef(obj));
 
     return 0;
 }
+
 
 static int
 AttributeError_clear(PyObject *op)
@@ -3769,28 +3771,48 @@ static PyMemberDef UnicodeError_members[] = {
  *    UnicodeEncodeError extends UnicodeError
  */
 
+/*[clinic input]
+@vectorcall
+UnicodeEncodeError.__init__ as UnicodeEncodeError_init
+
+    self: self(type="PyUnicodeErrorObject *", always_reject_kwargs=True)
+    encoding: unicode
+    object: unicode
+    start: object
+    end: object
+    reason: unicode
+    /
+
+[clinic start generated code]*/
+
 static int
-UnicodeEncodeError_init(PyObject *self, PyObject *args, PyObject *kwds)
+UnicodeEncodeError_init_impl(PyUnicodeErrorObject *self, PyObject *encoding,
+                             PyObject *object, PyObject *start,
+                             PyObject *end, PyObject *reason)
+/*[clinic end generated code: output=8f616b5e51980e29 input=31d666e47c5c4b2b]*/
 {
-    if (BaseException_init(self, args, kwds) == -1) {
+    Py_ssize_t istart = PyNumber_AsSsize_t(start, PyExc_OverflowError);
+    if (istart == -1 && PyErr_Occurred()) {
+        return -1;
+    }
+    Py_ssize_t iend = PyNumber_AsSsize_t(end, PyExc_OverflowError);
+    if (iend == -1 && PyErr_Occurred()) {
         return -1;
     }
 
-    PyObject *encoding = NULL, *object = NULL, *reason = NULL;  // borrowed
-    Py_ssize_t start = -1, end = -1;
-
-    if (!PyArg_ParseTuple(args, "UUnnU",
-                          &encoding, &object, &start, &end, &reason))
-    {
+    // start and end are kept as given in args
+    PyObject *items[] = {encoding, object, start, end, reason};
+    PyObject *args = PyTuple_FromArray(items, Py_ARRAY_LENGTH(items));
+    if (args == NULL) {
         return -1;
     }
 
-    PyUnicodeErrorObject *exc = PyUnicodeErrorObject_CAST(self);
-    Py_XSETREF(exc->encoding, Py_NewRef(encoding));
-    Py_XSETREF(exc->object, Py_NewRef(object));
-    exc->start = start;
-    exc->end = end;
-    Py_XSETREF(exc->reason, Py_NewRef(reason));
+    Py_XSETREF(self->args, args);
+    Py_XSETREF(self->encoding, Py_NewRef(encoding));
+    Py_XSETREF(self->object, Py_NewRef(object));
+    self->start = istart;
+    self->end = iend;
+    Py_XSETREF(self->reason, Py_NewRef(reason));
     return 0;
 }
 
@@ -3876,19 +3898,35 @@ PyObject *PyExc_UnicodeEncodeError = (PyObject *)&_PyExc_UnicodeEncodeError;
  *    UnicodeDecodeError extends UnicodeError
  */
 
+/*[clinic input]
+@vectorcall
+UnicodeDecodeError.__init__ as UnicodeDecodeError_init
+
+    self: self(type="PyUnicodeErrorObject *", always_reject_kwargs=True)
+    encoding: unicode
+    object: object
+    start: object
+    end: object
+    reason: unicode
+    /
+
+[clinic start generated code]*/
+
 static int
-UnicodeDecodeError_init(PyObject *self, PyObject *args, PyObject *kwds)
+UnicodeDecodeError_init_impl(PyUnicodeErrorObject *self, PyObject *encoding,
+                             PyObject *object, PyObject *start,
+                             PyObject *end, PyObject *reason)
+/*[clinic end generated code: output=6df78e3c02bb5d55 input=170309eeb5f250f7]*/
 {
-    if (BaseException_init(self, args, kwds) == -1) {
+    // start and end are kept as given in args
+    PyObject *items[] = {encoding, object, start, end, reason};
+
+    Py_ssize_t istart = PyNumber_AsSsize_t(start, PyExc_OverflowError);
+    if (istart == -1 && PyErr_Occurred()) {
         return -1;
     }
-
-    PyObject *encoding = NULL, *object = NULL, *reason = NULL;  // borrowed
-    Py_ssize_t start = -1, end = -1;
-
-    if (!PyArg_ParseTuple(args, "UOnnU",
-                          &encoding, &object, &start, &end, &reason))
-    {
+    Py_ssize_t iend = PyNumber_AsSsize_t(end, PyExc_OverflowError);
+    if (iend == -1 && PyErr_Occurred()) {
         return -1;
     }
 
@@ -3908,12 +3946,18 @@ UnicodeDecodeError_init(PyObject *self, PyObject *args, PyObject *kwds)
         }
     }
 
-    PyUnicodeErrorObject *exc = PyUnicodeErrorObject_CAST(self);
-    Py_XSETREF(exc->encoding, Py_NewRef(encoding));
-    Py_XSETREF(exc->object, object /* already a strong reference */);
-    exc->start = start;
-    exc->end = end;
-    Py_XSETREF(exc->reason, Py_NewRef(reason));
+    PyObject *args = PyTuple_FromArray(items, Py_ARRAY_LENGTH(items));
+    if (args == NULL) {
+        Py_DECREF(object);
+        return -1;
+    }
+
+    Py_XSETREF(self->args, args);
+    Py_XSETREF(self->encoding, Py_NewRef(encoding));
+    Py_XSETREF(self->object, object /* already a strong reference */);
+    self->start = istart;
+    self->end = iend;
+    Py_XSETREF(self->reason, Py_NewRef(reason));
     return 0;
 }
 
@@ -3998,25 +4042,46 @@ PyUnicodeDecodeError_Create(
  *    UnicodeTranslateError extends UnicodeError
  */
 
+/*[clinic input]
+@vectorcall
+UnicodeTranslateError.__init__ as UnicodeTranslateError_init
+
+    self: self(type="PyUnicodeErrorObject *", always_reject_kwargs=True)
+    object: unicode
+    start: object
+    end: object
+    reason: unicode
+    /
+
+[clinic start generated code]*/
+
 static int
-UnicodeTranslateError_init(PyObject *self, PyObject *args, PyObject *kwds)
+UnicodeTranslateError_init_impl(PyUnicodeErrorObject *self, PyObject *object,
+                                PyObject *start, PyObject *end,
+                                PyObject *reason)
+/*[clinic end generated code: output=9ab6957d096bc556 input=d5f1f6e13d9e5a96]*/
 {
-    if (BaseException_init(self, args, kwds) == -1) {
+    Py_ssize_t istart = PyNumber_AsSsize_t(start, PyExc_OverflowError);
+    if (istart == -1 && PyErr_Occurred()) {
+        return -1;
+    }
+    Py_ssize_t iend = PyNumber_AsSsize_t(end, PyExc_OverflowError);
+    if (iend == -1 && PyErr_Occurred()) {
         return -1;
     }
 
-    PyObject *object = NULL, *reason = NULL;  // borrowed
-    Py_ssize_t start = -1, end = -1;
-
-    if (!PyArg_ParseTuple(args, "UnnU", &object, &start, &end, &reason)) {
+    // start and end are kept as given in args
+    PyObject *items[] = {object, start, end, reason};
+    PyObject *args = PyTuple_FromArray(items, Py_ARRAY_LENGTH(items));
+    if (args == NULL) {
         return -1;
     }
 
-    PyUnicodeErrorObject *exc = PyUnicodeErrorObject_CAST(self);
-    Py_XSETREF(exc->object, Py_NewRef(object));
-    exc->start = start;
-    exc->end = end;
-    Py_XSETREF(exc->reason, Py_NewRef(reason));
+    Py_XSETREF(self->args, args);
+    Py_XSETREF(self->object, Py_NewRef(object));
+    self->start = istart;
+    self->end = iend;
+    Py_XSETREF(self->reason, Py_NewRef(reason));
     return 0;
 }
 
@@ -4560,6 +4625,24 @@ _PyExc_InitTypes(PyInterpreterState *interp)
             && exc->tp_init == BaseException_init)
         {
             exc->tp_vectorcall = BaseException_vectorcall;
+        }
+        else if (exc->tp_init == ImportError_init) {
+            exc->tp_vectorcall = ImportError_vectorcall;
+        }
+        else if (exc->tp_init == NameError_init) {
+            exc->tp_vectorcall = NameError_vectorcall;
+        }
+        else if (exc->tp_init == AttributeError_init) {
+            exc->tp_vectorcall = AttributeError_vectorcall;
+        }
+        else if (exc->tp_init == UnicodeEncodeError_init) {
+            exc->tp_vectorcall = UnicodeEncodeError_vectorcall;
+        }
+        else if (exc->tp_init == UnicodeDecodeError_init) {
+            exc->tp_vectorcall = UnicodeDecodeError_vectorcall;
+        }
+        else if (exc->tp_init == UnicodeTranslateError_init) {
+            exc->tp_vectorcall = UnicodeTranslateError_vectorcall;
         }
     }
     return 0;

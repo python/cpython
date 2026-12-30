@@ -77,13 +77,18 @@ class SubprocessStreamProtocol(streams.FlowControlMixin,
             if pipe is not None:
                 pipe.close()
             self.connection_lost(exc)
-            if exc is None:
-                self._stdin_closed.set_result(None)
-            else:
-                self._stdin_closed.set_exception(exc)
-                # Since calling `wait_closed()` is not mandatory,
-                # we shouldn't log the traceback if this is not awaited.
-                self._stdin_closed._log_traceback = False
+            if not self._stdin_closed.done():
+                # wait_closed() must not raise if the child closed
+                # the pipe, the error is reported by drain().
+                if exc is None or isinstance(exc, (BrokenPipeError,
+                                                   ConnectionResetError,
+                                                   ConnectionAbortedError)):
+                    self._stdin_closed.set_result(None)
+                else:
+                    self._stdin_closed.set_exception(exc)
+                    # Since calling `wait_closed()` is not mandatory,
+                    # we shouldn't log the traceback if this is not awaited.
+                    self._stdin_closed._log_traceback = False
             return
         if fd == 1:
             reader = self.stdout

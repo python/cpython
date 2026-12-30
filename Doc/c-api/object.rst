@@ -16,24 +16,56 @@ Object Protocol
 
    .. c:namespace:: NULL
 
-   ========================================  =====  =========================
-   Constant Identifier                       Value  Returned object
-   ========================================  =====  =========================
-   .. c:macro:: Py_CONSTANT_NONE             ``0``  :py:data:`None`
-   .. c:macro:: Py_CONSTANT_FALSE            ``1``  :py:data:`False`
-   .. c:macro:: Py_CONSTANT_TRUE             ``2``  :py:data:`True`
-   .. c:macro:: Py_CONSTANT_ELLIPSIS         ``3``  :py:data:`Ellipsis`
-   .. c:macro:: Py_CONSTANT_NOT_IMPLEMENTED  ``4``  :py:data:`NotImplemented`
-   .. c:macro:: Py_CONSTANT_ZERO             ``5``  ``0``
-   .. c:macro:: Py_CONSTANT_ONE              ``6``  ``1``
-   .. c:macro:: Py_CONSTANT_EMPTY_STR        ``7``  ``''``
-   .. c:macro:: Py_CONSTANT_EMPTY_BYTES      ``8``  ``b''``
-   .. c:macro:: Py_CONSTANT_EMPTY_TUPLE      ``9``  ``()``
-   ========================================  =====  =========================
+   .. list-table::
+      :header-rows: 1
 
-   Numeric values are only given for projects which cannot use the constant
-   identifiers.
+      - * Constant Identifier
+        * Added in
+        * Returned object
+      - * :c:macro:`Py_CONSTANT_NONE`
+        * 3.13
+        * :py:data:`None`
+      - * :c:macro:`Py_CONSTANT_FALSE`
+        * 3.13
+        * :py:data:`False`
+      - * :c:macro:`Py_CONSTANT_TRUE`
+        * 3.13
+        * :py:data:`True`
+      - * :c:macro:`Py_CONSTANT_ELLIPSIS`
+        * 3.13
+        * :py:data:`Ellipsis`
+      - * :c:macro:`Py_CONSTANT_NOT_IMPLEMENTED`
+        * 3.13
+        * :py:data:`NotImplemented`
+      - * :c:macro:`Py_CONSTANT_ZERO`
+        * 3.13
+        * ``0``
+      - * :c:macro:`Py_CONSTANT_ONE`
+        * 3.13
+        * ``1``
+      - * :c:macro:`Py_CONSTANT_EMPTY_STR`
+        * 3.13
+        * ``''``
+      - * :c:macro:`Py_CONSTANT_EMPTY_BYTES`
+        * 3.13
+        * ``b''``
+      - * :c:macro:`Py_CONSTANT_EMPTY_TUPLE`
+        * 3.13
+        * ``()``
+      - * :samp:`Py_CONSTANT_Exc_{name}`
+        * 3.16
+        * (see below)
+      - * :samp:`Py_CONSTANT_{name}_Type`
+        * 3.16
+        * (see below)
 
+   Additional identifiers are defined for the following, with a complete list
+   available on :ref:`a separate page <py_getconstant-full-list>`:
+
+   * builtin exceptions, such as
+     :c:macro:`Py_CONSTANT_Exc_ValueError` for :py:exc:`ValueError`, and
+   * other builtin types, such as :c:macro:`Py_CONSTANT_Dict_Type`
+     for the :py:type:`dict` class.
 
    .. versionadded:: 3.13
 
@@ -423,7 +455,7 @@ Object Protocol
    If *cls* has a :meth:`~type.__subclasscheck__` method, it will be called to
    determine the subclass status as described in :pep:`3119`.  Otherwise,
    *derived* is a subclass of *cls* if it is a direct or indirect subclass,
-   i.e. contained in :attr:`cls.__mro__ <type.__mro__>`.
+   i.e. if *cls* is contained in :attr:`derived.__mro__ <type.__mro__>`.
 
    Normally only class objects, i.e. instances of :class:`type` or a derived
    class, are considered classes.  However, objects can override this by having
