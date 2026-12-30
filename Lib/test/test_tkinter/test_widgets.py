@@ -2543,6 +2543,46 @@ class MenuTest(AbstractWidgetTest, unittest.TestCase):
         self.assertRaisesRegex(TclError, 'bad menu entry index "spam"',
                                m.insert_command, 'spam', label='z')
 
+    def test_add_insert_return_id(self):
+        m = self.create(tearoff=False)
+        ids = [m.add_command(label='A'),
+               m.add_checkbutton(label='B'),
+               m.add_radiobutton(label='C'),
+               m.add_separator(),
+               m.add_cascade(label='D', menu=tkinter.Menu(m, tearoff=False)),
+               m.add('command', label='E'),
+               m.insert_command(0, label='F'),
+               m.insert_checkbutton(0, label='G'),
+               m.insert_radiobutton(0, label='H'),
+               m.insert_separator(0),
+               m.insert_cascade(0, label='I',
+                                menu=tkinter.Menu(m, tearoff=False)),
+               m.insert(0, 'command', label='J')]
+        if tk_version < (8, 7):
+            self.assertEqual(ids, [''] * len(ids))
+            return
+        self.assertEqual(len(set(ids)), len(ids))
+        # The id can be used as an index of the entry.
+        for i, label in zip(ids, 'ABC'):
+            self.assertEqual(m.entrycget(i, 'label'), label)
+        self.assertEqual(m.type(ids[3]), 'separator')
+        self.assertEqual(m.entrycget(ids[-1], 'label'), 'J')
+        self.assertEqual(m.index(ids[-1]), 0)
+
+    @requires_tk(8, 7)
+    def test_id(self):
+        m = self.create(tearoff=True)
+        a = m.add_command(label='A')
+        b = m.add_command(label='B')
+        self.assertIsNone(m.id(0))  # The tear-off entry.
+        self.assertEqual(m.id(1), a)
+        self.assertEqual(m.id('end'), b)
+        self.assertEqual(m.id('B'), b)
+        self.assertEqual(m.id(b), b)
+        self.assertIsNone(m.id('none'))
+        self.assertRaisesRegex(TclError, 'bad menu entry index "spam"',
+                               m.id, 'spam')
+
     def test_delete(self):
         m = self.create(tearoff=False)
         commands = []

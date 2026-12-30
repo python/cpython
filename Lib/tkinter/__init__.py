@@ -3220,7 +3220,7 @@ class Canvas(Widget, XView, YView):
     def tk_print(self):
         """Print the contents of the canvas using the native print dialog.
 
-        Requires Tk 8.7/9.0 or newer."""
+        Requires Tk 9.0 or newer."""
         self.tk.call('tk', 'print', self._w)
 
     def addtag(self, *args):
@@ -3864,53 +3864,53 @@ class Menu(Widget):
 
     def add(self, itemType, cnf={}, **kw):
         """Internal function."""
-        self.tk.call((self._w, 'add', itemType) +
-                 self._options(cnf, kw))
+        return self.tk.call((self._w, 'add', itemType) +
+                            self._options(cnf, kw))
 
     def add_cascade(self, cnf={}, **kw):
         """Add hierarchical menu item."""
-        self.add('cascade', cnf or kw)
+        return self.add('cascade', cnf or kw)
 
     def add_checkbutton(self, cnf={}, **kw):
         """Add checkbutton menu item."""
-        self.add('checkbutton', cnf or kw)
+        return self.add('checkbutton', cnf or kw)
 
     def add_command(self, cnf={}, **kw):
         """Add command menu item."""
-        self.add('command', cnf or kw)
+        return self.add('command', cnf or kw)
 
     def add_radiobutton(self, cnf={}, **kw):
         """Add radio menu item."""
-        self.add('radiobutton', cnf or kw)
+        return self.add('radiobutton', cnf or kw)
 
     def add_separator(self, cnf={}, **kw):
         """Add separator."""
-        self.add('separator', cnf or kw)
+        return self.add('separator', cnf or kw)
 
     def insert(self, index, itemType, cnf={}, **kw):
         """Internal function."""
-        self.tk.call((self._w, 'insert', index, itemType) +
-                 self._options(cnf, kw))
+        return self.tk.call((self._w, 'insert', index, itemType) +
+                            self._options(cnf, kw))
 
     def insert_cascade(self, index, cnf={}, **kw):
         """Add hierarchical menu item at INDEX."""
-        self.insert(index, 'cascade', cnf or kw)
+        return self.insert(index, 'cascade', cnf or kw)
 
     def insert_checkbutton(self, index, cnf={}, **kw):
         """Add checkbutton menu item at INDEX."""
-        self.insert(index, 'checkbutton', cnf or kw)
+        return self.insert(index, 'checkbutton', cnf or kw)
 
     def insert_command(self, index, cnf={}, **kw):
         """Add command menu item at INDEX."""
-        self.insert(index, 'command', cnf or kw)
+        return self.insert(index, 'command', cnf or kw)
 
     def insert_radiobutton(self, index, cnf={}, **kw):
         """Add radio menu item at INDEX."""
-        self.insert(index, 'radiobutton', cnf or kw)
+        return self.insert(index, 'radiobutton', cnf or kw)
 
     def insert_separator(self, index, cnf={}, **kw):
         """Add separator at INDEX."""
-        self.insert(index, 'separator', cnf or kw)
+        return self.insert(index, 'separator', cnf or kw)
 
     def delete(self, index1, index2=None):
         """Delete menu items between INDEX1 and INDEX2 (included)."""
@@ -3946,6 +3946,13 @@ class Menu(Widget):
         """Return the index of a menu item identified by INDEX."""
         i = self.tk.call(self._w, 'index', index)
         return None if i in ('', 'none') else self.tk.getint(i)  # GH-103685.
+
+    def id(self, index):
+        """Return the identifier of the menu item at INDEX.
+
+        Return None for the tear-off entry or if INDEX selects no entry.
+        Requires Tk 9.0 or newer."""
+        return self.tk.call(self._w, 'id', index) or None
 
     def invoke(self, index):
         """Invoke a menu item identified by INDEX and execute
@@ -4167,7 +4174,7 @@ class Text(Widget, XView, YView):
     def tk_print(self):
         """Print the contents of the text widget using the native print dialog.
 
-        Requires Tk 8.7/9.0 or newer."""
+        Requires Tk 9.0 or newer."""
         self.tk.call('tk', 'print', self._w)
 
     def bbox(self, index):  # overrides Misc.bbox
