@@ -60,6 +60,8 @@ extern void _Py_ForgetReference(PyObject *);
 // Export for shared _testinternalcapi extension
 PyAPI_FUNC(int) _PyObject_IsFreed(PyObject *);
 
+extern int _Py_DecRefNoDealloc(PyObject *op);
+
 /* We need to maintain an internal copy of Py{Var}Object_HEAD_INIT to avoid
    designated initializer conflicts in C++20. If we use the definition in
    object.h, we will be mixing designated and non-designated initializers in
@@ -266,6 +268,7 @@ _Py_REF_IS_MERGED(Py_ssize_t ob_ref_shared)
 // Merge the local and shared reference count fields and add `extra` to the
 // refcount when merging.
 Py_ssize_t _Py_ExplicitMergeRefcount(PyObject *op, Py_ssize_t extra);
+int _Py_DecRefSharedQueuedNoDealloc(PyObject *op);
 #endif // !defined(Py_GIL_DISABLED)
 
 #ifdef Py_REF_DEBUG

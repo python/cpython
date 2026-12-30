@@ -1015,6 +1015,20 @@ class TestIncompleteFrameAreInvisible(unittest.TestCase):
             self.assertIs(catcher.unraisable.exc_type, TypeError)
         self.assertIsNone(weak())
 
+    @support.thread_unsafe("changes global recursion limit")
+    @support.skip_if_sanitizer("requires deep Python recursion", thread=True)
+    def test_deep_frame_chain_dealloc(self):
+        def recurse(n):
+            if n > 0:
+                return recurse(n - 1)
+            return sys._getframe()
+
+        depth = support.get_recursion_depth()
+        with support.set_recursion_limit(depth + 120_000):
+            frame = recurse(100_000)
+        del frame
+        support.gc_collect()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -2139,36 +2139,46 @@ frame_dealloc(PyObject *op)
     /* It is the responsibility of the owning generator/coroutine
      * to have cleared the generator pointer */
     PyFrameObject *f = PyFrameObject_CAST(op);
-    if (_PyObject_GC_IS_TRACKED(f)) {
-        _PyObject_GC_UNTRACK(f);
-    }
+    while (f != NULL) {
+        if (_PyObject_GC_IS_TRACKED(f)) {
+            _PyObject_GC_UNTRACK(f);
+        }
 
-    FT_CLEAR_WEAKREFS(op, f->f_weakreflist);
+        FT_CLEAR_WEAKREFS((PyObject *)f, f->f_weakreflist);
 
-    /* GH-106092: If f->f_frame was on the stack and we reached the maximum
-     * nesting depth for deallocations, the trashcan may have delayed this
-     * deallocation until after f->f_frame is freed. Avoid dereferencing
-     * f->f_frame unless we know it still points to valid memory. */
-    _PyInterpreterFrame *frame = (_PyInterpreterFrame *)f->_f_frame_data;
+        /* GH-106092: If f->f_frame was on the stack and we reached the maximum
+         * nesting depth for deallocations, the trashcan may have delayed this
+         * deallocation until after f->f_frame is freed. Avoid dereferencing
+         * f->f_frame unless we know it still points to valid memory. */
+        _PyInterpreterFrame *frame = (_PyInterpreterFrame *)f->_f_frame_data;
 
-    /* Kill all local variables including specials, if we own them */
-    if (f->f_frame == frame && frame->owner == FRAME_OWNED_BY_FRAME_OBJECT) {
-        PyStackRef_CLEAR(frame->f_executable);
-        PyStackRef_CLEAR(frame->f_funcobj);
-        Py_CLEAR(frame->f_locals);
-        _PyStackRef *locals = _PyFrame_GetLocalsArray(frame);
-        _PyStackRef *sp = frame->stackpointer;
-        while (sp > locals) {
-            sp--;
-            PyStackRef_CLEAR(*sp);
+        /* Kill all local variables including specials, if we own them */
+        if (f->f_frame == frame && frame->owner == FRAME_OWNED_BY_FRAME_OBJECT) {
+            PyStackRef_CLEAR(frame->f_executable);
+            PyStackRef_CLEAR(frame->f_funcobj);
+            Py_CLEAR(frame->f_locals);
+            _PyStackRef *locals = _PyFrame_GetLocalsArray(frame);
+            _PyStackRef *sp = frame->stackpointer;
+            while (sp > locals) {
+                sp--;
+                PyStackRef_CLEAR(*sp);
+            }
+        }
+        PyFrameObject *back = f->f_back;
+        assert(back == NULL || PyFrame_Check(back));
+        f->f_back = NULL;
+        Py_CLEAR(f->f_trace);
+        Py_CLEAR(f->f_extra_locals);
+        Py_CLEAR(f->f_locals_cache);
+        Py_CLEAR(f->f_overwritten_fast_locals);
+        PyObject_GC_Del(f);
+        if (back != NULL && _Py_DecRefNoDealloc((PyObject *)back)) {
+            f = back;
+        }
+        else {
+            break;
         }
     }
-    Py_CLEAR(f->f_back);
-    Py_CLEAR(f->f_trace);
-    Py_CLEAR(f->f_extra_locals);
-    Py_CLEAR(f->f_locals_cache);
-    Py_CLEAR(f->f_overwritten_fast_locals);
-    PyObject_GC_Del(f);
 }
 
 static int

@@ -28,9 +28,11 @@ from test.support import force_not_colorized, force_not_colorized_test_class
 
 import json
 import textwrap
+import threading
 import traceback
 from functools import partial
 from pathlib import Path
+from test.support import threading_helper
 import _colorize
 
 MODULE_PREFIX = f'{__name__}.' if __name__ == '__main__' else ''
@@ -5705,6 +5707,122 @@ class LazyImportTest(unittest.TestCase):
                 "warnings",
             },
         )
+
+
+class TestDeepTracebackDealloc(unittest.TestCase):
+    def test_deep_traceback_chain_dealloc(self):
+        frame = sys._getframe()
+        tb = None
+        for _ in range(100_000):
+            tb = types.TracebackType(tb, frame, 0, 1)
+        del tb
+
+    @support.thread_unsafe("relies on gc.collect() reclaiming its cycles")
+    def test_deep_traceback_cycle_dealloc(self):
+        def make_cycle():
+            frame = sys._getframe()
+            tb = None
+            for _ in range(100_000):
+                tb = types.TracebackType(tb, frame, 0, 1)
+            return tb
+
+        make_cycle()
+        support.gc_collect()
+
+    @support.thread_unsafe("changes global recursion limit")
+    @support.skip_if_sanitizer("requires deep Python recursion", thread=True)
+    def test_deep_recursion_unwind_and_dealloc(self):
+        def recurse(n):
+            if n > 0:
+                return recurse(n - 1)
+            raise RuntimeError("boom")
+
+        depth = support.get_recursion_depth()
+        saved = None
+        with support.set_recursion_limit(depth + 120_000):
+            try:
+                recurse(100_000)
+            except RuntimeError as exc:
+                saved = exc
+        self.assertIsNotNone(saved)
+        del saved
+        support.gc_collect()
+
+    @requires_subprocess()
+    @unittest.skipUnless(sys.platform == "linux",
+                         "tests Linux RLIMIT_AS stack-page exhaustion")
+    @support.skip_if_sanitizer("RLIMIT_AS is incompatible with sanitizers",
+                               address=True, memory=True, thread=True)
+    def test_oom_deep_recursion_unwind_no_crash(self):
+        # Under tight RLIMIT_AS, OOM during deep unwind drops the in-flight
+        # exception while the address space is full; tb_dealloc and
+        # frame_dealloc must still unwind in O(1) C stack without SIGSEGV.
+        code = textwrap.dedent("""
+            import resource
+            import sys
+
+            soft, hard = resource.getrlimit(resource.RLIMIT_AS)
+            limit = 128 * 1024 * 1024
+            if soft != resource.RLIM_INFINITY:
+                limit = min(limit, soft)
+            resource.setrlimit(resource.RLIMIT_AS, (limit, hard))
+            sys.setrecursionlimit(1 << 30)
+            f = lambda f: f(f)
+            try:
+                f(f)
+            except MemoryError:
+                pass
+            print("OK")
+        """)
+        rc, out, err = assert_python_ok("-c", code)
+        self.assertEqual(rc, 0)
+        self.assertEqual(out.strip(), b"OK")
+
+    @support.thread_unsafe("relies on gc.collect() reclaiming its cycles")
+    @threading_helper.requires_working_threading()
+    def test_deep_traceback_cross_thread_dealloc(self):
+        def make_chain(holder):
+            frame = sys._getframe()
+            tb = None
+            for _ in range(100_000):
+                tb = types.TracebackType(tb, frame, 0, 1)
+            holder.append(tb)
+
+        # Teardown after the creating thread exits.
+        holder = []
+        t = threading.Thread(target=make_chain, args=(holder,))
+        t.start()
+        t.join()
+        holder.clear()
+
+        # Teardown while the creating thread is detached waiting on an event.
+        ready = threading.Event()
+        done = threading.Event()
+        holder = []
+
+        def detached_worker():
+            make_chain(holder)
+            ready.set()
+            done.wait()
+
+        t = threading.Thread(target=detached_worker)
+        t.start()
+        try:
+            ready.wait()
+            holder.clear()
+        finally:
+            done.set()
+            t.join()
+
+        # Reference cycle teardown via tp_clear across threads.
+        holder = []
+        t = threading.Thread(target=make_chain, args=(holder,))
+        t.start()
+        t.join()
+        cyc = [holder.pop()]
+        cyc.append(cyc)
+        del cyc
+        support.gc_collect()
 
 
 if __name__ == "__main__":
