@@ -1,16 +1,18 @@
 "Test , coverage 17%."
 
 from idlelib import iomenu
+import os
 import unittest
+from unittest import mock
 from test.support import requires
-from tkinter import Tk
+from tkinter import Tk, TclVersion
 from idlelib.editor import EditorWindow
-from idlelib import util
+from idlelib import macosx, util
 from idlelib.idle_test.mock_idle import Func
 
 # Fail if either tokenize.open and t.detect_encoding does not exist.
 # These are used in loadfile and encode.
-# Also used in pyshell.MI.execfile and runscript.tabnanny.
+# Also used in pyshell.MI.execfile.
 from tokenize import open, detect_encoding
 # Remove when we have proper tests that use both.
 
@@ -37,6 +39,17 @@ class IOBindingTest(unittest.TestCase):
 
     def test_init(self):
         self.assertIs(self.io.editwin, self.editwin)
+
+    def test_defaultfilename_tilde(self):
+        # gh-59568: escape a leading tilde for Tcl older than 9.
+        io = self.io
+        with mock.patch.object(io, 'filename', os.path.join('dir', '~file.py')):
+            dirname, base = io.defaultfilename()
+        self.assertEqual(dirname, 'dir')
+        if TclVersion < 9 and not macosx.isAquaTk():
+            self.assertEqual(base, os.path.join(os.curdir, '~file.py'))
+        else:
+            self.assertEqual(base, '~file.py')
 
     def test_fixnewlines_end(self):
         eq = self.assertEqual

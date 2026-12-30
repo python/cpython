@@ -290,7 +290,7 @@ class PdbClientTestCase(unittest.TestCase):
         "help_request,expected_substring",
         [
             # a request to display help for a command
-            ({"help": "ll"}, "Usage: ll | longlist"),
+            ({"help": "ll"}, "Usage: longlist | ll"),
             # a request to display a help overview
             ({"help": ""}, "type help <topic>"),
             # a request to display the full PDB manual
@@ -1249,6 +1249,27 @@ class PdbConnectTestCase(unittest.TestCase):
             self.assertIn("Function returned: 42", stdout)
             self.assertEqual(process.returncode, 0)
 
+    def test_interrupt_socket_is_not_half_closed(self):
+        # gh-160683: Run the listener in a subprocess because it registers
+        # an atexit handler to join its thread.
+        script = textwrap.dedent(f"""
+            import sys
+            from pdb import _PdbServer
+
+            _PdbServer._start_signal_listener({self.server_sock.getsockname()})
+            sys.stdin.read()
+            """)
+        self._create_script(script=script)
+        self.server_sock.settimeout(SHORT_TIMEOUT)
+        with subprocess.Popen(
+            [sys.executable, self.script_path], stdin=subprocess.PIPE
+        ):
+            conn, _ = self.server_sock.accept()
+            with conn:
+                conn.settimeout(1.0)
+                with self.assertRaises(TimeoutError):
+                    conn.recv(1)
+
     def test_keyboard_interrupt(self):
         """Test that sending keyboard interrupt breaks into pdb."""
 
@@ -1336,6 +1357,55 @@ class PdbConnectTestCase(unittest.TestCase):
             self.assertIn("Function returned: 42", stdout)
             self.assertEqual(process.returncode, 0)
             self.assertEqual(stderr, "")
+
+    def test_colorized_list_has_no_caret_encoded_newlines(self):
+        """A colorized ``list`` must not append "^J" to each source line.
+
+        The remote server colorizes the source it sends to the client. The
+        colorizer renders control characters in caret notation, so a source
+        line's trailing newline has to be stripped *before* it is colorized;
+        otherwise every listed line ends with a spurious "^J". ``where`` was
+        unaffected because it strips the line before colorizing. See
+        gh-154470.
+        """
+        # colorize=True is what attaching from a color-capable terminal passes
+        # to the server, and it is what makes the server colorize ``list``.
+        script = textwrap.dedent(f"""
+            import pdb, sys
+            def helper():
+                x = 42
+                return x
+            def connect():
+                frame = sys._getframe()
+                pdb._connect(
+                    host='127.0.0.1',
+                    port={self.port},
+                    frame=frame,
+                    commands="",
+                    version=pdb._PdbServer.protocol_version(),
+                    signal_raising_thread=False,
+                    colorize=True,
+                )
+                return helper()
+            connect()
+        """)
+        self._create_script(script=script)
+        process, client_file = self._connect_and_get_client_file()
+
+        with kill_on_error(process):
+            self._read_until_prompt(client_file)
+            self._send_command(client_file, "l 1, 15")
+            messages = self._read_until_prompt(client_file)
+            source = "".join(m["message"] for m in messages if "message" in m)
+
+            # Sanity: we really did receive colorized source ...
+            self.assertIn("helper", source)
+            self.assertIn("\x1b[", source)  # ANSI color escapes are present
+            # ... and no trailing newline leaked through as caret notation.
+            self.assertNotIn("^J", source)
+            self._send_command(client_file, "c")
+            process.wait(timeout=SHORT_TIMEOUT)
+            self.assertEqual(process.returncode, 0)
 
     @unittest.skipUnless(pty, "requires pty")
     def test_prompt_with_interactive_terminal(self):

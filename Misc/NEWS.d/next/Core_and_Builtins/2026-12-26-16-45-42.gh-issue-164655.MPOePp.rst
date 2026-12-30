@@ -1,0 +1,2 @@
+Fix a crash when deleting :attr:`~object.__dict__` on instances of some
+classes that use multiple inheritance.

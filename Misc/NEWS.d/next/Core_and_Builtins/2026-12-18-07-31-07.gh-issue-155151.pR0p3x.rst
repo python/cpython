@@ -1,0 +1,3 @@
+Enforce the recursion limit exactly when a Python property getter recurses
+through the specialized ``LOAD_ATTR_PROPERTY`` instruction. Previously the
+limit could be exceeded by over a hundred frames.

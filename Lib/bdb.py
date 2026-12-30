@@ -1,19 +1,19 @@
 """Debugger basics"""
 
-import fnmatch
-import sys
-import threading
 import os
-import weakref
+import sys
 from contextlib import contextmanager
 from inspect import CO_GENERATOR, CO_COROUTINE, CO_ASYNC_GENERATOR
+lazy import fnmatch
+lazy import threading
+lazy import weakref
 
 __all__ = ["BdbQuit", "Bdb", "Breakpoint"]
 
 GENERATOR_AND_COROUTINE_FLAGS = CO_GENERATOR | CO_COROUTINE | CO_ASYNC_GENERATOR
 
 
-class BdbQuit(Exception):
+class BdbQuit(BaseException):
     """Exception to give up completely."""
 
 
@@ -202,6 +202,8 @@ class Bdb:
         self.cmdframe = None
         self.cmdlineno = None
         self.code_linenos = weakref.WeakKeyDictionary()
+        # Remove entries without running Python code, which can be traced.
+        self.code_linenos._remove = self.code_linenos.data.pop
         self.backend = backend
         if backend == 'monitoring':
             self.monitoring_tracer = _MonitoringTracer()
@@ -251,8 +253,10 @@ class Bdb:
     @contextmanager
     def set_enterframe(self, frame):
         self.enterframe = frame
-        yield
-        self.enterframe = None
+        try:
+            yield
+        finally:
+            self.enterframe = None
 
     def trace_dispatch(self, frame, event, arg):
         """Dispatch a trace function for debugged frames based on the event.
@@ -324,6 +328,10 @@ class Bdb:
             # First call of dispatch since reset()
             self.botframe = frame.f_back # (CT) Note that this may also be None!
             return self.trace_dispatch
+        if frame is self.stopframe:
+            # A resumed generator or coroutine.  It should be traced for
+            # the "until" and "return" commands.
+            return self.trace_dispatch
         if not (self.stop_here(frame) or self.break_anywhere(frame)):
             # We already know there's no breakpoint in this function
             # If it's a next/until/return command, we don't need any CALL event
@@ -361,6 +369,12 @@ class Bdb:
             finally:
                 self.frame_returning = None
             if self.quitting: raise BdbQuit
+            if frame is self.botframe:
+                # There is nothing to step in after returning from
+                # the outermost frame, for example in the interactive
+                # interpreter.  Stop only at breakpoints.
+                self.set_continue()
+                return self.trace_dispatch
             # The user issued a 'next' or 'until' command.
             if self.stopframe is frame and self.stoplineno != -1:
                 self._set_stopinfo(None, None)
@@ -369,6 +383,14 @@ class Bdb:
             # f_trace
             if self.stoplineno != -1:
                 self._set_caller_tracefunc(frame)
+        # Do not keep the finished frame alive.
+        self.frame_trace_lines_opcodes.pop(frame, None)
+        if self.cmdframe is frame:
+            self.cmdframe = None
+        # The "return" command needs returnframe after yield.
+        if (self.returnframe is frame and
+                not frame.f_code.co_flags & GENERATOR_AND_COROUTINE_FLAGS):
+            self.returnframe = None
         return self.trace_dispatch
 
     def dispatch_exception(self, frame, arg):
@@ -572,7 +594,8 @@ class Bdb:
         # the name "until" is borrowed from gdb
         if lineno is None:
             lineno = frame.f_lineno + 1
-        self._set_stopinfo(frame, frame, lineno)
+        self._set_stopinfo(frame, frame, lineno,
+                           cmdframe=frame, cmdlineno=frame.f_lineno)
 
     def set_step(self):
         """Stop after one line of code."""
@@ -600,6 +623,13 @@ class Bdb:
 
         If frame is not specified, debugging starts from caller's frame.
         """
+
+        if self.enterframe is not None:
+            # If self.enterframe is not None, it means we are already in
+            # dispatched functions. Tracing is disabled when calling a
+            # trace function, so we just skip this set_trace() call.
+            return
+
         self.stop_trace()
         if frame is None:
             frame = sys._getframe().f_back
@@ -747,7 +777,7 @@ class Bdb:
             return 'There are no breakpoints in %s' % filename
         for line in self.breaks[filename]:
             blist = Breakpoint.bplist[filename, line]
-            for bp in blist:
+            for bp in blist[:]:
                 bp.deleteMe()
         del self.breaks[filename]
         return None
