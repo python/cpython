@@ -153,6 +153,19 @@ class FrFRCookedTest(BaseCookedTest):
     }
 
 
+class PtBRCookedTest(BaseCookedTest):
+    # A cooked "pt_BR" locale, where the currency symbol precedes the value
+    # and is separated from it by a space.
+
+    cooked_values = FrFRCookedTest.cooked_values | {
+        'currency_symbol': 'R$',
+        'int_curr_symbol': 'BRL ',
+        'mon_thousands_sep': '.',
+        'n_cs_precedes': 1,
+        'p_cs_precedes': 1,
+    }
+
+
 class BaseFormattingTest(object):
     #
     # Utility functions for formatting tests
@@ -333,17 +346,8 @@ class TestFrFRNumberFormatting(FrFRCookedTest, BaseFormattingTest):
             grouping=True, international=True)
 
 
-class TestPtBRNumberFormatting(FrFRCookedTest, BaseFormattingTest):
-    # Test currency formatting with a cooked "pt_BR" locale, where the
-    # currency symbol precedes the value and is separated by a space.
-
-    cooked_values = FrFRCookedTest.cooked_values | {
-        'currency_symbol': 'R$',
-        'int_curr_symbol': 'BRL ',
-        'mon_thousands_sep': '.',
-        'n_cs_precedes': 1,
-        'p_cs_precedes': 1,
-    }
+class TestPtBRNumberFormatting(PtBRCookedTest, BaseFormattingTest):
+    # Test number formatting with a cooked "pt_BR" locale.
 
     def test_currency(self):
         self._test_currency(50000, "R$ 50.000,00", grouping=True)
