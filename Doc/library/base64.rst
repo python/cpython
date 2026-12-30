@@ -96,6 +96,9 @@ POST request.
    A :exc:`binascii.Error` exception is raised
    if *s* is incorrectly padded.
 
+   A :exc:`ValueError` is raised if *s* or *altchars* is a string
+   containing non-ASCII characters.
+
    If *ignorechars* is specified, it should be a :term:`bytes-like object`
    containing characters to ignore from the input when *validate* is true.
    If *ignorechars* contains the pad character ``'='``,  the pad characters
