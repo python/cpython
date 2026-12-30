@@ -1,5 +1,6 @@
 # Copyright (C) 2003 Python Software Foundation
 
+from Lib.fileinput import filename
 from Lib.ntpath import basename
 import unittest
 import unittest.mock
@@ -2408,6 +2409,21 @@ class TestArchives(BaseTest, unittest.TestCase):
                 else:
                     with tarfile.open(base_name + '.tar') as  tf:
                         self.assertEqual(tf.getnames() ,['.', './a.txt'])
+    
+    @os_helper.skip_unless_working_chmod
+    @support.requires_zlib()
+    def test_make_archive_keeps_mode(self):
+        # gh-165110: Replacing an archive must not change its permissions.
+        for format in ('zip', 'tar'):
+            with self.subTest(format=format):
+                source = self.mkdtemp()
+                create_file((source, 'a.txt'), 'a')
+                base_name = os.path.join(self.mkdtemp(), 'archive')
+                filename = make_archive(base_name, format, source)
+                os.chmod(filename, 0o600)
+                mode = os.stat(filename).st_mode
+                make_archive(base_name, format, source)
+                self.assertEqual(os.stat(filename).st_mode, mode)
 
     ### shutil.unpack_archive
 

@@ -1100,6 +1100,8 @@ def _make_tarball(base_name, base_dir, compress="gzip", verbose=0, dry_run=0,
             base_dir = os.path.join(root_dir, base_dir)
         try:
             with open(tmp_filename, 'xb') as fileobj:
+                if os.path.exists(archive_name):
+                    copymode(archive_name, tmp_filename)
                 with tarfile.open(archive_name, 'w|%s' % tar_compression,
                                   fileobj=fileobj) as tar:
                     tar.add(base_dir, arcname, filter=_set_uid_gid)
@@ -1147,6 +1149,8 @@ def _make_zipfile(base_name, base_dir, verbose=0, dry_run=0,
             with zipfile.ZipFile(tmp_filename, "x",
                                 compression=zipfile.ZIP_DEFLATED) as zf:
                 arcname = os.path.normpath(base_dir)
+                if old_stat is not None:
+                    copymode(zip_filename, tmp_filename)
                 if root_dir is not None:
                     base_dir = os.path.join(root_dir, base_dir)
                 base_dir = os.path.normpath(base_dir)
