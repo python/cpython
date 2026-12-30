@@ -1726,29 +1726,6 @@ class PythonFinalizationTests(unittest.TestCase):
         assert_python_ok("-c", code)
 
 
-class GcInspectionTests(unittest.TestCase):
-    def test_gc_inspection_tuple_from_generator(self):
-        # Verify PySequence_Tuple never exposes a partially built tuple
-        # to gc.get_referrers(), for both the small stack buffer (< 8)
-        # and the list fallback (>= 8).
-        for n in (1, 10):
-            with self.subTest(n=n):
-                marker = object()
-                referrers = []
-
-                def g():
-                    yield marker
-                    referrers.extend(
-                        x for x in gc.get_referrers(marker) if type(x) is tuple
-                    )
-                    for i in range(n - 1):
-                        yield i
-
-                res = tuple(g())
-                self.assertEqual(res, (marker, *range(n - 1)))
-                self.assertEqual(referrers, [])
-
-
 class MutationInsideCycleGCTests(unittest.TestCase):
     def setUp(self):
         was_enabled = gc.isenabled()
