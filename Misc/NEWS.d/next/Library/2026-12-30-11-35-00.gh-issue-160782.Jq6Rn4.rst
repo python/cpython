@@ -1,0 +1,4 @@
+:mod:`venv`: a double quote, a line break or a Ctrl-Z in the prompt no longer
+ends the line in ``activate.bat``, leaving the rest of it to run as commands,
+and a percent sign in the prompt or the path is no longer expanded by
+``cmd.exe``.
