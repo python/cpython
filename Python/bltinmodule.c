@@ -103,7 +103,7 @@ static PyObject *
 builtin___build_class__(PyObject *self, PyObject *const *args, Py_ssize_t nargs,
                         PyObject *kwnames)
 {
-    PyObject *func, *name, *winner, *prep;
+    PyObject *func, *name, *winner;
     PyObject *cls = NULL, *cell = NULL, *ns = NULL, *meta = NULL, *orig_bases = NULL;
     PyObject *mkw = NULL, *bases = NULL;
     int isclass = 0;   /* initialize to prevent gcc warning */
@@ -181,10 +181,16 @@ builtin___build_class__(PyObject *self, PyObject *const *args, Py_ssize_t nargs,
     }
     /* else: meta is not a class, so we cannot do the metaclass
        calculation, so we will use the explicitly given object as it is */
-    if (PyObject_GetOptionalAttr(meta, &_Py_ID(__prepare__), &prep) < 0) {
-        ns = NULL;
+    PyObject *prep = NULL;
+    /* Hardcode the behaviour of type.__prepare__
+       since it always returns a new dict. */
+    if (
+        meta != (PyObject *)&PyType_Type &&
+        PyObject_GetOptionalAttr(meta, &_Py_ID(__prepare__), &prep) < 0
+    ) {
+        goto error;
     }
-    else if (prep == NULL) {
+    if (prep == NULL) {
         ns = PyDict_New();
     }
     else {
