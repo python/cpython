@@ -1,0 +1,4 @@
+Define the ``HAVE_*`` configuration macros in the Windows
+:file:`pyconfig.h` header to ``1`` instead of an empty value. This avoids
+compiler warnings or errors when third-party headers check these macros with
+``#if`` or define them as ``1`` before including :file:`Python.h`.
