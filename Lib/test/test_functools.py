@@ -2276,6 +2276,55 @@ class TestLRUPy(TestLRU, unittest.TestCase):
     module = py_functools
     cached_func = py_cached_func,
 
+    def test_clear_during_eviction(self):
+        class Key:
+            def __hash__(self):
+                return 42
+
+            def __eq__(self, other):
+                if clear:
+                    cached.cache_clear()
+                return self is other
+
+        @self.module.lru_cache(maxsize=2)
+        def cached(key):
+            return key
+
+        clear = False
+        a, b = Key(), Key()
+        cached(a)
+        cached(b)
+        cached(a)  # Removing b will compare it with a.
+        clear = True
+        self.assertEqual(cached(1), 1)
+        self.assertEqual(cached.cache_info().currsize, 0)
+        self.assertEqual(cached(2), 2)
+        self.assertEqual(cached.cache_info().currsize, 1)
+
+    def test_failed_eviction_preserves_value(self):
+        class Key:
+            def __hash__(self):
+                return 42
+
+            def __eq__(self, other):
+                if fail:
+                    raise ValueError("comparison failed")
+                return self is other
+
+        @self.module.lru_cache(maxsize=2)
+        def cached(key):
+            return object()
+
+        fail = False
+        a, b = Key(), Key()
+        first, second = cached(a), cached(b)
+        self.assertIs(cached(a), first)  # Make b the eviction candidate.
+        fail = True
+        with self.assertRaisesRegex(ValueError, "comparison failed"):
+            cached(1)
+        fail = False
+        self.assertIs(cached(b), second)
+
     @module.lru_cache()
     def cached_meth(self, x, y):
         return 3 * x + y
