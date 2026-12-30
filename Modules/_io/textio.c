@@ -697,6 +697,8 @@ struct textio
     char seekable;
     char has_read1;
     char telling;
+    /* True while __next__() is reading a line. */
+    char iterating;
     char finalizing;
     /* Specialized encoding func (see below) */
     encodefunc_t encodefunc;
@@ -1987,6 +1989,43 @@ textiowrapper_get_decoded_chars(textio *self, Py_ssize_t n)
     return chars;
 }
 
+/* Get the decoder state as new references to its (buffer, flags) items. */
+static int
+textiowrapper_get_decoder_state(textio *self, PyObject **dec_buffer,
+                                PyObject **dec_flags)
+{
+    PyObject *buffer, *flags;
+    PyObject *state = PyObject_CallMethodNoArgs(self->decoder,
+                                                &_Py_ID(getstate));
+    if (state == NULL) {
+        return -1;
+    }
+    /* Given this, we know there was a valid snapshot point
+     * len(dec_buffer) bytes ago with decoder state (b'', dec_flags).
+     */
+    if (!PyTuple_Check(state)) {
+        PyErr_SetString(PyExc_TypeError, "illegal decoder state");
+        Py_DECREF(state);
+        return -1;
+    }
+    if (!PyArg_ParseTuple(state, "OO;illegal decoder state", &buffer, &flags)) {
+        Py_DECREF(state);
+        return -1;
+    }
+    if (!PyBytes_Check(buffer)) {
+        PyErr_Format(PyExc_TypeError,
+                     "illegal decoder state: the first item should be a "
+                     "bytes object, not '%.200s'",
+                     Py_TYPE(buffer)->tp_name);
+        Py_DECREF(state);
+        return -1;
+    }
+    *dec_buffer = Py_NewRef(buffer);
+    *dec_flags = Py_NewRef(flags);
+    Py_DECREF(state);
+    return 0;
+}
+
 /* Read and decode the next chunk of data from the BufferedReader.
  */
 static int
@@ -2015,37 +2054,23 @@ textiowrapper_read_chunk(textio *self, Py_ssize_t size_hint)
         /* To prepare for tell(), we need to snapshot a point in the file
          * where the decoder's input buffer is empty.
          */
-        PyObject *state = PyObject_CallMethodNoArgs(self->decoder,
-                                                     &_Py_ID(getstate));
-        if (state == NULL)
-            return -1;
-        /* Given this, we know there was a valid snapshot point
-         * len(dec_buffer) bytes ago with decoder state (b'', dec_flags).
-         */
-        if (!PyTuple_Check(state)) {
-            PyErr_SetString(PyExc_TypeError,
-                            "illegal decoder state");
-            Py_DECREF(state);
-            return -1;
+        if (textiowrapper_get_decoder_state(self, &dec_buffer, &dec_flags) < 0) {
+            if (!self->iterating || !PyErr_ExceptionMatches(PyExc_Exception)) {
+                return -1;
+            }
+            /* Iteration does not need the decoder state, only tell() does.
+             * Keep iterating and disable tell() instead.
+             */
+            PyErr_Clear();
+            self->telling = 0;
         }
-        if (!PyArg_ParseTuple(state,
-                              "OO;illegal decoder state", &dec_buffer, &dec_flags))
-        {
-            Py_DECREF(state);
-            return -1;
-        }
+    }
 
-        if (!PyBytes_Check(dec_buffer)) {
-            PyErr_Format(PyExc_TypeError,
-                         "illegal decoder state: the first item should be a "
-                         "bytes object, not '%.200s'",
-                         Py_TYPE(dec_buffer)->tp_name);
-            Py_DECREF(state);
-            return -1;
-        }
-        Py_INCREF(dec_buffer);
-        Py_INCREF(dec_flags);
-        Py_DECREF(state);
+    if (self->iterating && self->telling) {
+        /* Release the previous chunk before reading the next one, so that its
+         * memory can be reused.  If reading fails, tell() is disabled.
+         */
+        Py_CLEAR(self->snapshot);
     }
 
     /* Read a chunk, decode it, and put the result in self._decoded_chars. */
@@ -2113,6 +2138,9 @@ textiowrapper_read_chunk(textio *self, Py_ssize_t size_hint)
     return (eof == 0);
 
   fail:
+    if (self->iterating) {
+        self->telling = 0;
+    }
     Py_XDECREF(dec_buffer);
     Py_XDECREF(dec_flags);
     Py_XDECREF(input_chunk);
@@ -3352,13 +3380,16 @@ textiowrapper_iternext_impl(textio *self)
 
     CHECK_ATTACHED(self);
 
-    self->telling = 0;
+    self->iterating = 1;
     if (Py_IS_TYPE(self, self->state->PyTextIOWrapper_Type)) {
         /* Skip method call overhead for speed */
         line = _textiowrapper_readline(self, -1);
     }
     else {
         line = PyObject_CallMethodNoArgs((PyObject *)self, &_Py_ID(readline));
+    }
+    self->iterating = 0;
+    if (!Py_IS_TYPE(self, self->state->PyTextIOWrapper_Type)) {
         if (line && !PyUnicode_Check(line)) {
             PyErr_Format(PyExc_OSError,
                          "readline() should have returned a str object, "

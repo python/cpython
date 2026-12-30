@@ -589,11 +589,38 @@ class TextIOWrapperTest:
         self.assertEqual(f.readline(), "\xff\n")
         self.assertEqual(f.tell(), p2)
         f.seek(0)
-        for line in f:
+        for line, pos in zip(f, (p1, p2), strict=True):
             self.assertEqual(line, "\xff\n")
-            self.assertRaises(OSError, f.tell)
+            self.assertEqual(f.tell(), pos)
         self.assertEqual(f.tell(), p2)
         f.close()
+
+    def test_tell_during_iteration_bad_getstate(self):
+        # gh-81217: A decoder without a usable getstate() can still be
+        # iterated over; only tell() is disabled.
+        def bad_getstate():
+            raise ValueError("no state")
+
+        for getstate in (bad_getstate, lambda: 5, lambda: ("", 0)):
+            with self.subTest(getstate=getstate):
+                class Decoder(codecs.getincrementaldecoder("latin-1")):
+                    def getstate(self):
+                        return getstate()
+
+                info = codecs.lookup("latin-1")
+                name = f"bad_getstate_{id(getstate)}"
+                def search(encoding):
+                    if encoding == name:
+                        return codecs.CodecInfo(
+                            info.encode, info.decode,
+                            incrementalencoder=info.incrementalencoder,
+                            incrementaldecoder=Decoder, name=name)
+                codecs.register(search)
+                self.addCleanup(codecs.unregister, search)
+                f = self.TextIOWrapper(self.BytesIO(b"a\nb\n"), encoding=name)
+                self.assertEqual(next(f), "a\n")
+                self.assertRaises(OSError, f.tell)
+                self.assertEqual(list(f), ["b\n"])
 
     def test_seeking(self):
         chunk_size = _default_chunk_size()

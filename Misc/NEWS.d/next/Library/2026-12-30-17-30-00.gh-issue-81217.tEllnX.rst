@@ -1,0 +1,3 @@
+:meth:`io.TextIOWrapper.tell` can now be called while iterating over the
+file by lines.  It is still disabled if the decoder does not support
+:meth:`~codecs.IncrementalDecoder.getstate`.
