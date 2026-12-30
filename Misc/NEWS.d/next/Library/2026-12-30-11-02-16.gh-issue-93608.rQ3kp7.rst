@@ -1,0 +1,3 @@
+Fix :func:`tokenize.detect_encoding` so that a lone carriage return ends
+a physical line when looking for an encoding declaration on the first two
+lines of a Python source file.
