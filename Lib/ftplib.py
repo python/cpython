@@ -160,7 +160,11 @@ class FTP:
                                              source_address=self.source_address)
         self.af = self.sock.family
         self.file = self.sock.makefile('r', encoding=self.encoding)
-        self.welcome = self.getresp()
+        resp = self.getresp()
+        if resp.startswith('120'):
+            # Wait for the 220 greeting (RFC 959, section 5.4).
+            resp = self.getresp()
+        self.welcome = resp
         return self.welcome
 
     def getwelcome(self):

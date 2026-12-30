@@ -1,0 +1,2 @@
+Fix :meth:`ftplib.FTP.connect` to wait for the welcome message when the
+server sends a preliminary ``120`` reply.

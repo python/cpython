@@ -491,6 +491,34 @@ if ssl is not None:
         handler = DummyTLS_FTPHandler
 
 
+class TestFTPConnect(TestCase):
+
+    def setUp(self):
+        create_connection = self.enterContext(
+            mock.patch('socket.create_connection'))
+        self.sock = create_connection.return_value
+        self.client = ftplib.FTP()
+        self.addCleanup(self.client.close)
+
+    def test_delayed_greeting(self):
+        self.sock.makefile.return_value = io.StringIO(
+            '120 Service ready in 1 minute\r\n'
+            '220-Welcome\r\n'
+            '220 Ready\r\n'
+            '200 NOOP ok\r\n')
+        welcome = '220-Welcome\n220 Ready'
+        self.assertEqual(self.client.connect(HOST), welcome)
+        self.assertEqual(self.client.getwelcome(), welcome)
+        self.assertEqual(self.client.sendcmd('NOOP'), '200 NOOP ok')
+
+    def test_error_after_delay(self):
+        self.sock.makefile.return_value = io.StringIO(
+            '120 Service ready in 1 minute\r\n'
+            '421 Service not available\r\n')
+        with self.assertRaisesRegex(ftplib.error_temp, '^421'):
+            self.client.connect(HOST)
+
+
 class TestFTPClass(TestCase):
 
     def setUp(self, encoding=DEFAULT_ENCODING):
