@@ -519,6 +519,21 @@ class RequestHandlerLoggingTestCase(BaseTestCase):
         self.assertEndsWith(lines[0], 'code 404, message File not found')
         self.assertEndsWith(lines[1], '"ERROR / HTTP/1.1" 404 -')
 
+    def test_no_stderr(self):
+        # gh-87514: logging must not break the request if there is no
+        # sys.stderr (for example, under pythonw).
+        self.con = http.client.HTTPConnection(self.HOST, self.PORT)
+        self.con.connect()
+
+        with support.swap_attr(sys, 'stderr', None):
+            self.con.request('ERROR', '/')
+            res = self.con.getresponse()
+            res.read()
+            self.assertEqual(res.status, HTTPStatus.NOT_FOUND)
+            self.con.request('GET', '/')
+            res = self.con.getresponse()
+            self.assertEqual(res.status, HTTPStatus.OK)
+
 
 class SimpleHTTPServerTestCase(BaseTestCase):
     class request_handler(NoLogRequestHandler, SimpleHTTPRequestHandler):

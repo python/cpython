@@ -655,6 +655,8 @@ class BaseHTTPRequestHandler(socketserver.StreamRequestHandler):
         before writing the output to stderr.
 
         """
+        if sys.stderr is None:
+            return
 
         message = format % args
         sys.stderr.write("%s - - [%s] %s\n" %
