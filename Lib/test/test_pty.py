@@ -1,4 +1,5 @@
 import unittest
+from unittest import mock
 from test.support import (
     is_android, is_apple_mobile, is_wasm32, reap_children, verbose, warnings_helper
 )
@@ -193,8 +194,19 @@ class PtyTest(unittest.TestCase):
         s2 = _readline(master_fd)
         self.assertEqual(b'For my pet fish, Eric.\n', normalize_output(s2))
 
-    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
     def test_fork(self):
+        self._check_fork()
+
+    def test_fork_aix(self):
+        # Exercise the fallback even on machines that have forkpty().
+        with (mock.patch.object(pty, "sys", platform="aix"),
+              mock.patch.object(pty, "os", wraps=os) as mock_os):
+            del mock_os.forkpty, mock_os.login_tty
+            mock_os.O_RDWR = os.O_RDWR
+            self._check_fork()
+
+    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
+    def _check_fork(self):
         debug("calling pty.fork()")
         pid, master_fd = pty.fork()
         self.addCleanup(os.close, master_fd)
@@ -384,6 +396,70 @@ class SmallPtyTests(unittest.TestCase):
 
     def _mock_tcsetattr(self, fileno, opt, mode):
         self.tcsetattr_mode_setting = mode
+
+    def test_fork_without_login_tty(self):
+        # gh-165099: Fail before allocating a pty or forking.
+        with (mock.patch.object(pty, "os", spec=["fork"]) as mock_os,
+              mock.patch.object(pty, "sys", platform="other"),
+              mock.patch.object(pty, "openpty") as openpty):
+            with self.assertRaises(AttributeError):
+                pty.fork()
+            openpty.assert_not_called()
+            mock_os.fork.assert_not_called()
+
+    def test_fork_child_setup_error(self):
+        with mock.patch.object(pty, "os") as mock_os:
+            mock_os.forkpty.side_effect = OSError
+            mock_os.openpty.return_value = (10, 11)
+            mock_os.fork.return_value = pty.CHILD
+            mock_os.login_tty.side_effect = OSError
+            mock_os._exit.side_effect = SystemExit
+            with self.assertRaises(SystemExit):
+                pty.fork()
+            mock_os._exit.assert_called_once_with(1)
+
+    def _mock_aix_fork(self):
+        self.enterContext(mock.patch.object(pty, "sys", platform="aix"))
+        mock_os = self.enterContext(mock.patch.object(pty, "os"))
+        self.enterContext(mock.patch.object(pty, "waitpid", mock_os.waitpid))
+        mock_os.forkpty.side_effect = OSError
+        mock_os.openpty.return_value = (10, 11)
+        mock_os.pipe.return_value = (12, 13)
+        mock_os.fork.return_value = 42
+        mock_os.WNOHANG = os.WNOHANG
+        return mock_os
+
+    def test_fork_error(self):
+        mock_os = self._mock_aix_fork()
+        mock_os.fork.side_effect = OSError
+        with self.assertRaises(OSError):
+            pty.fork()
+        self.assertCountEqual(mock_os.close.call_args_list,
+                              [mock.call(i) for i in (10, 11, 12, 13)])
+        mock_os.waitpid.assert_not_called()
+
+    def test_fork_aix_sync_error(self):
+        mock_os = self._mock_aix_fork()
+        mock_os.write.side_effect = OSError
+        mock_os.waitpid.return_value = (42, 256)
+        with self.assertRaises(OSError):
+            pty.fork()
+        mock_os.waitpid.assert_called_once_with(42, os.WNOHANG)
+        mock_os.kill.assert_not_called()
+        self.assertCountEqual(mock_os.close.call_args_list,
+                              [mock.call(i) for i in (10, 11, 12, 13)])
+
+    def test_fork_aix_sync_interrupted(self):
+        mock_os = self._mock_aix_fork()
+        mock_os.write.side_effect = KeyboardInterrupt
+        mock_os.waitpid.side_effect = [(0, 0), (42, signal.SIGKILL)]
+        with self.assertRaises(KeyboardInterrupt):
+            pty.fork()
+        mock_os.assert_has_calls([
+            mock.call.waitpid(42, os.WNOHANG),
+            mock.call.kill(42, signal.SIGKILL),
+            mock.call.waitpid(42, 0),
+        ])
 
     def test__copy_to_each(self):
         """Test the normal data case on both master_fd and stdin."""

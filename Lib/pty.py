@@ -8,6 +8,7 @@
 
 from select import select
 import os
+lazy import signal
 import sys
 import tty
 
@@ -75,16 +76,66 @@ def fork():
                 pass
         return pid, fd
 
-    master_fd, slave_fd = openpty()
-    pid = os.fork()
-    if pid == CHILD:
-        os.close(master_fd)
-        os.login_tty(slave_fd)
+    # Resolve login_tty before forking: it is not available on all systems.
+    aix = sys.platform.startswith("aix")
+    if aix:
+        login_tty = getattr(os, "login_tty", _login_tty_aix)
     else:
-        os.close(slave_fd)
-
-    # Parent and child process.
+        login_tty = os.login_tty
+    master_fd, slave_fd = openpty()
+    pid = sync = None
+    try:
+        # On AIX, closing the slave can block if the child has already
+        # written to it. Let the parent close its copy first.
+        if aix:
+            sync = os.pipe()
+        pid = os.fork()
+        if pid == CHILD:
+            if sync:
+                os.close(sync[1])
+                if not os.read(sync[0], 1):
+                    os._exit(1)
+                os.close(sync[0])
+            os.close(master_fd)
+            login_tty(slave_fd)
+        else:
+            os.close(slave_fd)
+            if sync:
+                os.write(sync[1], b"x")
+    except BaseException:
+        if pid == CHILD:
+            # A failed child must not continue running the caller.
+            os._exit(1)
+        os.close(master_fd)
+        if pid is None:
+            os.close(slave_fd)
+        if sync:
+            os.close(sync[0])
+            os.close(sync[1])
+            if pid:
+                # The write may have succeeded before an interrupt. Don't
+                # wait indefinitely for a child already running user code.
+                try:
+                    if waitpid(pid, os.WNOHANG)[0] == 0:
+                        os.kill(pid, signal.SIGKILL)
+                        waitpid(pid, 0)
+                except OSError:
+                    pass
+        raise
+    if sync and pid:
+        os.close(sync[0])
+        os.close(sync[1])
     return pid, master_fd
+
+
+def _login_tty_aix(fd):
+    os.setsid()
+    # Reopen the slave to acquire it as the controlling terminal.
+    os.close(os.open(os.ttyname(fd), os.O_RDWR))
+    for target in (STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO):
+        os.dup2(fd, target)
+    if fd > STDERR_FILENO:
+        os.close(fd)
 
 def _read(fd):
     """Default read function."""
