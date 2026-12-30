@@ -77,17 +77,13 @@ def fork():
         return pid, fd
 
     # Resolve login_tty before forking: it is not available on all systems.
-    aix = sys.platform.startswith("aix")
-    if aix:
-        login_tty = getattr(os, "login_tty", _login_tty_aix)
-    else:
-        login_tty = os.login_tty
+    login_tty = os.login_tty
     master_fd, slave_fd = openpty()
     pid = sync = None
     try:
         # On AIX, closing the slave can block if the child has already
         # written to it. Let the parent close its copy first.
-        if aix:
+        if sys.platform.startswith("aix"):
             sync = os.pipe()
         pid = os.fork()
         if pid == CHILD:
@@ -126,16 +122,6 @@ def fork():
         os.close(sync[0])
         os.close(sync[1])
     return pid, master_fd
-
-
-def _login_tty_aix(fd):
-    os.setsid()
-    # Reopen the slave to acquire it as the controlling terminal.
-    os.close(os.open(os.ttyname(fd), os.O_RDWR))
-    for target in (STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO):
-        os.dup2(fd, target)
-    if fd > STDERR_FILENO:
-        os.close(fd)
 
 def _read(fd):
     """Default read function."""

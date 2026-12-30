@@ -1,3 +1,3 @@
-Fix :func:`pty.fork` on AIX when :func:`os.forkpty` and :func:`os.login_tty`
-are unavailable. Prevent the child from resuming the caller's code if
-terminal setup fails.
+Restore :func:`pty.fork` on AIX and make :func:`os.login_tty` available
+there. Prevent the child from resuming the caller's code if terminal
+setup fails.
