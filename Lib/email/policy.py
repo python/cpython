@@ -136,10 +136,14 @@ class EmailPolicy(Policy):
         name, value = sourcelines[0].split(':', 1)
         value = ''.join((value, *sourcelines[1:])).lstrip(' \t\r\n')
         value = value.rstrip('\r\n')
-        # Raw UTF-8 is valid if utf8 is True, but it is still parsed as
-        # undecodable bytes (gh-99927), so don't check those headers.
-        if self.raise_on_defect and not (self.utf8 and _has_surrogates(value)):
-            header = self.header_fetch_parse(name, value)
+        if self.raise_on_defect:
+            source = value
+            if self.utf8:
+                # Raw UTF-8 is valid here, but BytesParser decodes it as ASCII
+                # (gh-99927), which would be reported as undecodable bytes.
+                source = value.encode('utf-8', 'surrogateescape').decode(
+                    'utf-8', 'surrogateescape')
+            header = self.header_fetch_parse(name, source)
             for defect in getattr(header, 'defects', ()):
                 self.handle_defect(header, defect)
         return (name, value)

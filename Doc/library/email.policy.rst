@@ -597,6 +597,19 @@ more closely to the RFCs relevant to their domains.
 
         somepolicy + policy.strict
 
+   Parsing stops at the first defect.  To gather all the defects of a message
+   instead, including those in its headers, override
+   :meth:`~Policy.handle_defect`::
+
+        defects = []
+
+        class GatherDefects(policy.EmailPolicy):
+            def handle_defect(self, obj, defect):
+                defects.append(defect)
+
+        gather = GatherDefects(raise_on_defect=True)
+        msg = email.message_from_string(source, policy=gather)
+
 
 With all of these :class:`EmailPolicies <.EmailPolicy>`, the effective API of
 the email package is changed from the Python 3.2 API in the following ways:

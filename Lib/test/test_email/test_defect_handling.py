@@ -388,6 +388,8 @@ class TestHeaderDefectRaising(TestEmailBase):
              errors.InvalidHeaderDefect),
             ('To: a@example.com,\n <b@example.com', errors.InvalidHeaderDefect),
             ('Message-ID: <no-at-sign>', errors.InvalidHeaderDefect),
+            ('From: Joe Q. Public <joe@example.com>',
+             errors.ObsoleteHeaderDefect),
             ('To: K\xf6ln <a@example.com>', errors.UndecodableBytesDefect),
         ]:
             source = f'Subject: test\n{header}\n\nbody\n'.encode()
@@ -440,20 +442,27 @@ class TestHeaderDefectRaising(TestEmailBase):
         self.assertEqual(parsed, ['X-Foo'])
 
     def test_raw_utf8_header_with_utf8_policy(self):
+        strict_utf8 = policy.strict.clone(utf8=True)
         source = 'To: K\xf6ln <a@example.com>\n\n'.encode()
-        msg = self._bytes_msg(source, policy=policy.SMTPUTF8 + policy.strict)
-        self.assertEqual(msg['to'].addresses[0].addr_spec, 'a@example.com')
+        msg = self._bytes_msg(source, policy=strict_utf8)
+        self.assertEqual(msg.as_bytes(), source)
+        with self.assertRaises(errors.InvalidHeaderDefect):
+            self._bytes_msg('To: K\xf6ln <a@example.com\n\n'.encode(),
+                            policy=strict_utf8)
+        with self.assertRaises(errors.UndecodableBytesDefect):
+            self._bytes_msg('To: K\xf6ln <a@example.com>\n\n'.encode('latin-1'),
+                            policy=strict_utf8)
 
-    def test_handle_defect_can_be_overridden(self):
-        class MyPolicy(policy.EmailPolicy):
+    def test_gather_defects(self):
+        defects = []
+        class GatherDefects(policy.EmailPolicy):
             def handle_defect(self, obj, defect):
-                if not isinstance(defect, errors.ObsoleteHeaderDefect):
-                    super().handle_defect(obj, defect)
-        mypolicy = MyPolicy(raise_on_defect=True)
-        obsolete = 'From: Joe Q. Public <joe@example.com>\n\n'
-        with self.assertRaises(errors.ObsoleteHeaderDefect):
-            self._str_msg(obsolete)
-        self._str_msg(obsolete, policy=mypolicy)
+                defects.append(type(defect))
+        self._str_msg('Date: xxx\nTo: <a@example.com\nno colon\n\n',
+                      policy=GatherDefects(raise_on_defect=True))
+        self.assertEqual(defects, [errors.MissingHeaderBodySeparatorDefect,
+                                   errors.InvalidDateDefect,
+                                   errors.InvalidHeaderDefect])
 
 
 if __name__ == '__main__':
