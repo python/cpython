@@ -1,0 +1,2 @@
+Fix passing and returning by value :mod:`ctypes` structures containing
+multidimensional arrays.

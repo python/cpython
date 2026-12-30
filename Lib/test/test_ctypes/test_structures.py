@@ -699,6 +699,35 @@ class StructureTestCase(unittest.TestCase, StructCheckMixin):
             for i in range(sut.items):
                 self.assertEqual(result.data[i], float(i+1))
 
+    def test_multidimensional_array_in_struct(self):
+        dll = CDLL(_ctypes_test.__file__)
+
+        class Test3F(Structure):
+            _fields_ = [
+                ('data', c_float * 2 * 2),
+            ]
+        self.check_struct(Test3F)
+
+        s = Test3F()
+        for i in range(2):
+            for j in range(2):
+                s.data[i][j] = 2*i + j + 1
+        func = dll._testfunc_array_in_struct3F
+        func.restype = c_double
+        func.argtypes = (Test3F,)
+        self.assertEqual(func(s), 10.0)
+        # check the passed-in struct hasn't changed
+        for i in range(2):
+            for j in range(2):
+                self.assertEqual(s.data[i][j], 2*i + j + 1)
+
+        func = dll._testfunc_array_in_struct3F_set_defaults
+        func.restype = Test3F
+        result = func()
+        for i in range(2):
+            for j in range(2):
+                self.assertEqual(result.data[i][j], 2*i + j + 1)
+
     def test_38368(self):
         # Regression test for gh-82549
         class U(Union):
