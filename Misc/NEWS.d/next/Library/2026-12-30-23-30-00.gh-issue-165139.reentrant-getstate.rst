@@ -1,0 +1,2 @@
+Prevent a use-after-free in ``io.IncrementalNewlineDecoder.getstate()`` when
+a decoder callback reconfigures the owning ``TextIOWrapper``.

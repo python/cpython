@@ -1772,6 +1772,41 @@ class CTextIOWrapperTest(TextIOWrapperTest, CTestCase):
         wrapper.seek(0)
         self.assertIsInstance(wrapper.tell(), int)
 
+    def test_reconfigure_during_decoder_getstate(self):
+        # gh-165139: a decoder callback can replace the TextIOWrapper's
+        # IncrementalNewlineDecoder while its getstate() method is running.
+        wrapper = None
+
+        class ReconfigureDecoder(codecs.IncrementalDecoder):
+            def decode(self, input, final=False):
+                return bytes(input).decode("latin-1")
+
+            def getstate(self):
+                wrapper.reconfigure(newline="\n")
+                return (b"", 0)
+
+            def setstate(self, state):
+                pass
+
+        def search(name):
+            if name != "reconfigure_getstate_test":
+                return None
+            latin1 = codecs.lookup("latin-1")
+            return codecs.CodecInfo(
+                name=name,
+                encode=latin1.encode,
+                decode=latin1.decode,
+                incrementaldecoder=ReconfigureDecoder,
+            )
+
+        codecs.register(search)
+        self.addCleanup(codecs.unregister, search)
+        wrapper = self.TextIOWrapper(
+            self.BufferedReader(self.BytesIO(b"abc")),
+            encoding="reconfigure_getstate_test",
+        )
+        self.assertEqual(wrapper.read(1), "a")
+
 
 class IncrementalNewlineDecoderTest:
 

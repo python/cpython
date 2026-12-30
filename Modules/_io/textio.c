@@ -547,24 +547,36 @@ _io_IncrementalNewlineDecoder_getstate_impl(nldecoder_object *self)
 {
     PyObject *buffer;
     unsigned long long flag;
+    PyObject *self_ref;
+    PyObject *result;
 
     CHECK_INITIALIZED_DECODER(self);
+
+    /* A decoder callback can reconfigure the TextIOWrapper that owns this
+       object, dropping its last external reference while getstate() is
+       running.  Keep the decoder alive until all of its fields have been
+       read. */
+    self_ref = Py_NewRef((PyObject *)self);
 
     if (self->decoder != Py_None) {
         PyObject *state = PyObject_CallMethodNoArgs(self->decoder,
            &_Py_ID(getstate));
-        if (state == NULL)
+        if (state == NULL) {
+            Py_DECREF(self_ref);
             return NULL;
+        }
         if (!PyTuple_Check(state)) {
             PyErr_SetString(PyExc_TypeError,
                             "illegal decoder state");
             Py_DECREF(state);
+            Py_DECREF(self_ref);
             return NULL;
         }
         if (!PyArg_ParseTuple(state, "OK;illegal decoder state",
                               &buffer, &flag))
         {
             Py_DECREF(state);
+            Py_DECREF(self_ref);
             return NULL;
         }
         Py_INCREF(buffer);
@@ -577,7 +589,9 @@ _io_IncrementalNewlineDecoder_getstate_impl(nldecoder_object *self)
     flag <<= 1;
     if (self->pendingcr)
         flag |= 1;
-    return Py_BuildValue("NK", buffer, flag);
+    result = Py_BuildValue("NK", buffer, flag);
+    Py_DECREF(self_ref);
+    return result;
 }
 
 /*[clinic input]
