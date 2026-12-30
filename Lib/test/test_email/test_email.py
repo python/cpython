@@ -3308,6 +3308,21 @@ class TestMiscellaneous(TestEmailBase):
         # formataddr() quotes the name if there's a dot in it
         self.assertEqual(utils.formataddr((a, b)), y)
 
+    def test_formataddr_non_ascii_name_with_specials(self):
+        # gh-100900: if a Charset has header_encoding set to None it does no
+        # transformation of the input; make sure special characters still get
+        # quoted.
+        charset = Charset('utf-8')
+        charset.header_encoding = None
+        formatted = utils.formataddr(('Fôo, Bar', 'a@b.com'), charset)
+        self.assertEqual(formatted, '"Fôo, Bar" <a@b.com>')
+        self.assertEqual(utils.getaddresses([formatted]), [('Fôo, Bar', 'a@b.com')])
+        # " and \ in the name are escaped within the quotes.
+        name = 'Fô"o\\Bar'
+        formatted = utils.formataddr((name, 'a@b.com'), charset)
+        self.assertEqual(formatted, '"Fô\\"o\\\\Bar" <a@b.com>')
+        self.assertEqual(utils.getaddresses([formatted]), [(name, 'a@b.com')])
+
     def test_parseaddr_preserves_quoted_pairs_in_addresses(self):
         # issue 10005.  Note that in the third test the second pair of
         # backslashes is not actually a quoted pair because it is not inside a

@@ -256,10 +256,10 @@ To add Python to an iOS Xcode project:
    * Signal handlers (:c:member:`PyConfig.install_signal_handlers`) are *enabled*;
    * System logging (:c:member:`PyConfig.use_system_logger`) is *enabled*
      (optional, but strongly recommended; this is enabled by default);
-   * The interpreter's home direectory (:c:member:`PyConfig.home`) is configured
+   * The interpreter's home directory (:c:member:`PyConfig.home`) is configured
      to point at the ``python`` subfolder of your app's bundle; and
-   * The interpreter's module search paths (:c:member:`PyConfig.home`) includes
-     the ``app`` subfolder of your app's bundle.
+   * The interpreter's module search path (:c:member:`PyConfig.module_search_paths`)
+     includes the ``app`` subfolder of your app's bundle.
 
    Your app's bundle location can be determined using ``[[NSBundle mainBundle]
    resourcePath]``.

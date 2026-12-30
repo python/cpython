@@ -138,39 +138,38 @@ complex_new_helper(PyTypeObject *type, PyObject *const *args,
     };
     #undef KWTUPLE
     PyObject *argsbuf[4];
-    PyObject * const *fastargs;
     Py_ssize_t noptargs = nargs + nkw - 0;
     PyObject *real_pos = NULL;
     PyObject *imag_pos = NULL;
     PyObject *r = NULL;
     PyObject *i = NULL;
 
-    fastargs = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
+    args = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
             /*minpos*/ 0, /*maxpos*/ 2, /*minkw*/ 0, /*varpos*/ 0, argsbuf);
-    if (!fastargs) {
+    if (!args) {
         goto exit;
     }
     if (nargs < 1) {
         goto skip_optional_posonly;
     }
     noptargs--;
-    real_pos = fastargs[0];
+    real_pos = args[0];
     if (nargs < 2) {
         goto skip_optional_posonly;
     }
     noptargs--;
-    imag_pos = fastargs[1];
+    imag_pos = args[1];
 skip_optional_posonly:
     if (!noptargs) {
         goto skip_optional_kwonly;
     }
-    if (fastargs[2]) {
-        r = fastargs[2];
+    if (args[2]) {
+        r = args[2];
         if (!--noptargs) {
             goto skip_optional_kwonly;
         }
     }
-    i = fastargs[3];
+    i = args[3];
 skip_optional_kwonly:
     return_value = complex_new_impl(type, real_pos, imag_pos, r, i);
 
@@ -223,4 +222,4 @@ complex_from_number(PyObject *type, PyObject *number)
 
     return return_value;
 }
-/*[clinic end generated code: output=35512ea9996f9935 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=6cd7ff1f2f3a8154 input=a9049054013a1b77]*/

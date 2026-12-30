@@ -779,7 +779,8 @@ hotspot---actively using the CPU. Optimization should focus on algorithmic
 improvements or more efficient code.
 
 If a function is high in wall-clock mode but low or absent in CPU mode, it is
-I/O-bound or waiting. The function spends most of its time waiting for network,
+:term:`I/O-bound` or waiting. The function spends most of its time
+waiting for network,
 disk, locks, or sleep. CPU optimization won't help here; consider async I/O,
 connection pooling, or reducing wait time instead.
 

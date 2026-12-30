@@ -5,6 +5,8 @@ import traceback
 from . import base_futures
 from . import coroutines
 
+lazy import inspect
+
 
 def _task_repr_info(task):
     info = base_futures._future_repr_info(task)
@@ -42,7 +44,7 @@ def _task_get_stack(task, limit):
     elif hasattr(task._coro, 'ag_frame'):
         # case 3: async generators
         f = task._coro.ag_frame
-    elif not task.done() and hasattr(task._coro, 'aga_gen'):
+    elif getattr(task._coro, 'aga_state', None) == inspect.AGA_RUNNING:
         # case 4: async generator's asend/athrow/aclose
         f = task._coro.aga_gen.ag_frame
     else:

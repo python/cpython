@@ -134,6 +134,7 @@ class Regrtest:
         self.coverage: bool = ns.trace
         self.coverage_dir: StrPath | None = ns.coverdir
         self._tmp_dir: StrPath | None = ns.tempdir
+        self.explicit_tmp_dir: bool = bool(ns.tempdir)
         self.pythoninfo: bool = ns.pythoninfo
 
         # Randomize
@@ -160,6 +161,7 @@ class Regrtest:
 
         # used by --slowest
         self.print_slowest: bool = ns.print_slow
+        self.peak_memory_usage: bool = ns.peak_memory_usage
 
         # used to display the progress bar "[ 3/100]"
         self.start_time = time.perf_counter()
@@ -308,14 +310,6 @@ class Regrtest:
         ansi = get_colors()
         red, reset = ansi.BOLD_RED, ansi.RESET
 
-        if self.python_cmd:
-            # Temp patch for https://github.com/python/cpython/issues/94052
-            self.log(
-                "Re-running failed tests is not supported with --python "
-                "host runner option."
-            )
-            return
-
         self.first_state = self.get_state()
 
         print()
@@ -385,7 +379,9 @@ class Regrtest:
         print(f"== Tests result: {state} ==")
 
         self.results.display_result(runtests.tests,
-                                    self.quiet, self.print_slowest)
+                                    quiet=self.quiet,
+                                    print_slowest=self.print_slowest,
+                                    peak_memory_usage=self.peak_memory_usage)
 
     def run_test(
         self, test_name: TestName, runtests: RunTests, tracer: trace.Trace | None
@@ -528,8 +524,9 @@ class Regrtest:
             quiet=self.quiet,
             hunt_refleak=self.hunt_refleak,
             test_dir=self.test_dir,
+            tmp_dir=self.tmp_dir if self.explicit_tmp_dir else None,
             use_junit=(self.junit_filename is not None),
-            final_run=not self.want_rerun or bool(self.python_cmd),
+            final_run=not self.want_rerun,
             coverage=self.coverage,
             memory_limit=self.memory_limit,
             gc_threshold=self.gc_threshold,
@@ -540,6 +537,7 @@ class Regrtest:
             parallel_threads=self.parallel_threads,
             single_process_per_case=self.want_single_process_per_case,
             case_groups=None,
+            peak_memory_usage=self.peak_memory_usage,
         )
 
     def _run_tests(self, selected: TestTuple, tests: TestList | None) -> int:

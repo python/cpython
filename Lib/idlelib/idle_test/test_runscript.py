@@ -48,7 +48,6 @@ class ScriptBindingTest(unittest.TestCase):
         sb = runscript.ScriptBinding(ew)
         sb.getfilename = mock.Mock(return_value='test.py')
         sb.checksyntax = mock.Mock(return_value='code')
-        sb.tabnanny = mock.Mock(return_value=True)
         sb.shell = shell = mock.Mock()
         shell.executing = True
         interp = shell.interp

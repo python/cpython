@@ -1,2 +1,0 @@
-Add support for :class:`float` numbers to ``python-gdb.py``. Patch by Victor
-Stinner.
