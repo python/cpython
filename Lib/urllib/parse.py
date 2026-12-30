@@ -875,9 +875,7 @@ def unquote(string, encoding='utf-8', errors='replace'):
         encoding = 'utf-8'
     if errors is None:
         errors = 'replace'
-    if string.isascii():
-        return _unquote_impl(string).decode(encoding, errors)
-    if encoding in ('utf-8', 'utf8'):
+    if string.isascii() or encoding in ('utf-8', 'utf8'):
         try:
             data = string.encode('utf-8')
         except UnicodeEncodeError:
