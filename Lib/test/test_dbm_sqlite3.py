@@ -6,6 +6,7 @@ from contextlib import closing
 from functools import partial
 from pathlib import Path
 from test.support import import_helper, os_helper
+from unittest import mock
 
 dbm_sqlite3 = import_helper.import_module("dbm.sqlite3")
 # N.B. The test will fail on some platforms without sqlite3
@@ -185,6 +186,51 @@ class ReadWrite(_SQLiteDbmTests):
     def test_readwrite_null_value(self):
         with self.assertRaises(dbm_sqlite3.error):
             self.db[b"key"] = None
+
+
+class Synchronous(_SQLiteDbmTests):
+
+    def pragma(self, cx, name):
+        with closing(cx.execute(f"PRAGMA {name}")) as cu:
+            return cu.fetchone()[0]
+
+    def test_wal(self):
+        for flag in "n", "c", "w":
+            with (self.subTest(flag=flag),
+                  dbm_sqlite3.open(self.filename, flag) as db):
+                if self.pragma(db._cx, "journal_mode") != "wal":
+                    self.skipTest("requires WAL mode")
+                synchronous = self.pragma(db._cx, "synchronous")
+                self.assertEqual(synchronous, 1)  # NORMAL
+
+    def test_no_wal(self):
+        # NORMAL could corrupt the database if it is not in WAL mode.
+        class Connection(sqlite3.Connection):
+            def execute(self, sql, *args):
+                if sql == "PRAGMA journal_mode = wal":
+                    sql = "PRAGMA journal_mode = delete"
+                return super().execute(sql, *args)
+
+        with closing(sqlite3.connect(":memory:")) as cx:
+            default = self.pragma(cx, "synchronous")
+        connect = partial(sqlite3.connect, factory=Connection)
+        with (mock.patch("sqlite3.connect", connect),
+              dbm_sqlite3.open(self.filename, "n") as db):
+            self.assertEqual(self.pragma(db._cx, "journal_mode"), "delete")
+            self.assertEqual(self.pragma(db._cx, "synchronous"), default)
+
+    def test_cannot_leave_wal(self):
+        dbm_sqlite3.open(self.filename, "n").close()
+        with closing(sqlite3.connect(self.filename, autocommit=True)) as cx:
+            cx.execute("PRAGMA journal_mode = delete")
+        with dbm_sqlite3.open(self.filename, "w") as db:
+            with closing(sqlite3.connect(self.filename, autocommit=True,
+                                         timeout=0)) as cx:
+                if self.pragma(cx, "journal_mode") != "wal":
+                    self.skipTest("requires WAL mode")
+                with self.assertRaises(sqlite3.OperationalError):
+                    cx.execute("PRAGMA journal_mode = delete")
+            self.assertEqual(self.pragma(db._cx, "journal_mode"), "wal")
 
 
 class Misuse(_SQLiteDbmTests):

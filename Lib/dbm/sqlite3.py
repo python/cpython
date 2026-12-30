@@ -73,6 +73,14 @@ class _Database(MutableMapping):
             # This is an optimization only; it's ok if it fails.
             with suppress(sqlite3.OperationalError):
                 self._cx.execute("PRAGMA journal_mode = wal")
+                # Reading opens the WAL file.  After that, no other connection
+                # can leave WAL mode.
+                self._cx.execute("PRAGMA schema_version").fetchone()
+                cu = self._cx.execute("PRAGMA journal_mode")
+                if cu.fetchone() == ("wal",):
+                    # In WAL mode, this avoids an fsync for every write and
+                    # still can't corrupt the database.
+                    self._cx.execute("PRAGMA synchronous = NORMAL")
 
             if flag == "rwc":
                 self._execute(BUILD_TABLE)
