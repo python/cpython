@@ -1,0 +1,1 @@
+:mod:`ssl`: fix a crash in the message callback when the underlying :class:`~ssl.SSLObject` or socket has been garbage-collected.

@@ -28,14 +28,21 @@ _PySSL_msg_callback(int write_p, int version, int content_type,
 
     PyObject *exc = PyErr_GetRaisedException();
 
-    PyObject *ssl_socket;  /* ssl.SSLSocket or ssl.SSLObject */
-    if (ssl_obj->owner)
-        PyWeakref_GetRef(ssl_obj->owner, &ssl_socket);
-    else if (ssl_obj->Socket)
-        PyWeakref_GetRef(ssl_obj->Socket, &ssl_socket);
-    else
+    PyObject *ssl_socket = NULL;  /* ssl.SSLSocket or ssl.SSLObject */
+    int rc = 1;
+    if (ssl_obj->owner) {
+        rc = PyWeakref_GetRef(ssl_obj->owner, &ssl_socket);
+    }
+    else if (ssl_obj->Socket) {
+        rc = PyWeakref_GetRef(ssl_obj->Socket, &ssl_socket);
+    }
+    else {
         ssl_socket = (PyObject *)Py_NewRef(ssl_obj);
-    assert(ssl_socket != NULL);  // PyWeakref_GetRef() can return NULL
+    }
+    if (rc <= 0) {
+        assert(ssl_socket == NULL);
+        goto done;
+    }
 
     /* assume that OpenSSL verifies all payload and buf len is of sufficient
        length */
@@ -76,8 +83,9 @@ _PySSL_msg_callback(int write_p, int version, int content_type,
         buf, len
     );
     Py_XDECREF(res);
-    Py_XDECREF(ssl_socket);
+    Py_DECREF(ssl_socket);
 
+done:
     if (exc != NULL) {
         _PyErr_ChainExceptions1(exc);
     }
