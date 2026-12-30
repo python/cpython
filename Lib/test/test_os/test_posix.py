@@ -2440,6 +2440,7 @@ class _PosixSpawnMixin:
             def hook(event, args):
                 if event == 'os.posix_spawn':
                     environ_var.value = replacement_addr
+                    print('environ swapped')
 
             sys.addaudithook(hook)
             try:
@@ -2450,7 +2451,10 @@ class _PosixSpawnMixin:
                 environ_var.value = saved
             """)
         # The debug hooks reliably catch a free of the borrowed environ.
-        assert_python_ok('-c', code, PYTHONMALLOC='debug')
+        _, out, _ = assert_python_ok('-c', code, PYTHONMALLOC='debug')
+        # sys.addaudithook() silently skips the hook if an existing hook
+        # rejects it, and then environ is never swapped.
+        self.assertEqual(out.rstrip(), b'environ swapped')
 
 
 @unittest.skipUnless(hasattr(os, 'posix_spawn'), "test needs os.posix_spawn")
