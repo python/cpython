@@ -630,7 +630,9 @@ def _contains_stringifier(obj):
         )
     if type(obj) is _Template:
         return any(_contains_stringifier(value) for value in obj.values)
-    return False
+    # Generic aliases and unions, those of the typing module included.
+    args = getattr(obj, "__args__", None)
+    return type(args) is tuple and any(_contains_stringifier(arg) for arg in args)
 
 
 def _template_to_ast_constructor(template):

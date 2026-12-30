@@ -435,6 +435,28 @@ class TestStringFormat(unittest.TestCase):
         value = fwdref.evaluate(globals={"undef": list, "undefined": 5})
         self.assertEqual(value.__args__[0].values, ([5],))
 
+        # The same goes for a name inside a generic alias or a union.
+        def h(
+            a: undef[t"{list[undefined]}"],
+            b: undef[t"{typing.List[undefined]}"],
+            c: undef[t"{int | list[undefined]}"],
+            d: undef[t"{typing.Callable[[undefined], int]}"],
+        ): pass
+
+        expected = {
+            "a": list[str],
+            "b": typing.List[str],
+            "c": int | list[str],
+            "d": typing.Callable[[str], int],
+        }
+        annos = get_annotations(h, format=Format.FORWARDREF)
+        for name, alias in expected.items():
+            with self.subTest(name=name):
+                value = annos[name].evaluate(globals={
+                    "undef": list, "undefined": str, "typing": typing,
+                })
+                self.assertEqual(value.__args__[0].values, (alias,))
+
     def test_getitem(self):
         def f(x: undef1[str, undef2]):
             pass
