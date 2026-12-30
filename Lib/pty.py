@@ -8,7 +8,6 @@
 
 from select import select
 import os
-lazy import signal
 import sys
 import tty
 
@@ -79,48 +78,39 @@ def fork():
     # Resolve login_tty before forking: it is not available on all systems.
     login_tty = os.login_tty
     master_fd, slave_fd = openpty()
-    pid = sync = None
+    # On some systems, closing the slave can block until its output is
+    # drained. Make the child wait until the parent closes its copy.
+    r = None
     try:
-        # On AIX, closing the slave can block if the child has already
-        # written to it. Let the parent close its copy first.
-        if sys.platform.startswith("aix"):
-            sync = os.pipe()
+        r, w = os.pipe()
         pid = os.fork()
-        if pid == CHILD:
-            if sync:
-                os.close(sync[1])
-                if not os.read(sync[0], 1):
-                    os._exit(1)
-                os.close(sync[0])
+    except BaseException:
+        os.close(master_fd)
+        os.close(slave_fd)
+        if r is not None:
+            os.close(r)
+            os.close(w)
+        raise
+
+    if pid == CHILD:
+        try:
+            os.close(w)
+            os.read(r, 1)
+            os.close(r)
             os.close(master_fd)
             login_tty(slave_fd)
-        else:
-            os.close(slave_fd)
-            if sync:
-                os.write(sync[1], b"x")
-    except BaseException:
-        if pid == CHILD:
+        except BaseException:
             # A failed child must not continue running the caller.
             os._exit(1)
-        os.close(master_fd)
-        if pid is None:
+    else:
+        try:
+            os.close(r)
             os.close(slave_fd)
-        if sync:
-            os.close(sync[0])
-            os.close(sync[1])
-            if pid:
-                # The write may have succeeded before an interrupt. Don't
-                # wait indefinitely for a child already running user code.
-                try:
-                    if waitpid(pid, os.WNOHANG)[0] == 0:
-                        os.kill(pid, signal.SIGKILL)
-                        waitpid(pid, 0)
-                except OSError:
-                    pass
-        raise
-    if sync and pid:
-        os.close(sync[0])
-        os.close(sync[1])
+        except BaseException:
+            os.close(master_fd)
+            raise
+        finally:
+            os.close(w)  # Let the child continue on EOF.
     return pid, master_fd
 
 def _read(fd):
