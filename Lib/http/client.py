@@ -424,7 +424,12 @@ class HTTPResponse(io.BufferedIOBase):
         # the field value is not part of the value.
         lengths = [v.strip(' \t') for v in lengths_csv.split(",")]
         length = lengths.pop() if lengths else ""
-        if self.chunked:
+        # These responses never have a body, regardless of the headers.
+        if (status == NO_CONTENT or status == NOT_MODIFIED or
+            100 <= status < 200 or      # 1xx codes
+            self._method == "HEAD"):
+            self.length = 0
+        elif self.chunked:
             # NOTE: RFC 2616, S4.4, #3 says we ignore this if tr_enc is "chunked"
             self.length = None
         elif not all(v == length for v in lengths):
@@ -436,12 +441,6 @@ class HTTPResponse(io.BufferedIOBase):
             self.length = int(length)
         else:
             self.length = None
-
-        # does the body have a fixed length? (of zero)
-        if (status == NO_CONTENT or status == NOT_MODIFIED or
-            100 <= status < 200 or      # 1xx codes
-            self._method == "HEAD"):
-            self.length = 0
 
         # if the connection remains open, and we aren't using chunked, and
         # a content-length was not provided, then assume that the connection

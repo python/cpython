@@ -533,6 +533,29 @@ class HeaderTests(TestCase):
             response = conn.getresponse()
             self.assertEqual(response.read(), chunked_expected)
 
+    def test_conflicting_content_lengths_ignored_without_body(self):
+        for method, status in [
+                ("HEAD", 200),
+                ("GET", 100),
+                ("GET", 101),
+                ("GET", 204),
+                ("GET", 304),
+        ]:
+            with self.subTest(method=method, status=status):
+                body = (
+                    f"HTTP/1.1 {status} X\r\n"
+                    "Content-Length: 3\r\n"
+                    "Content-Length: 5\r\n"
+                    "\r\n"
+                )
+                response = client.HTTPResponse(
+                    FakeSocket(body), method=method
+                )
+                response.begin(support_continue=(status == 100))
+                self.assertEqual(response.status, status)
+                self.assertEqual(response.length, 0)
+                self.assertEqual(response.read(), b"")
+
     def test_inconsistent_content_lengths_refused(self):
         for header in [
                 b"content-length: 66",
