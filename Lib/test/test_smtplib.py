@@ -1488,6 +1488,15 @@ class SMTPUTF8SimTests(unittest.TestCase):
         self.assertIn('SMTPUTF8', self.serv.last_mail_options)
         self.assertEqual(self.serv.last_rcpt_options, [])
 
+    def test_smtputf8_does_not_carry_over(self):
+        smtp = smtplib.SMTP(
+            HOST, self.port, local_hostname='localhost',
+            timeout=support.LOOPBACK_TIMEOUT)
+        self.addCleanup(smtp.close)
+        smtp.sendmail('Alice', 'Böb', b'first', mail_options=['SMTPUTF8'])
+        with self.assertRaises(UnicodeEncodeError):
+            smtp.sendmail('Alice', 'Böb', b'second')
+
     def test_send_unicode_with_SMTPUTF8_via_low_level_API(self):
         m = '¡a test message containing unicode!'.encode('utf-8')
         smtp = smtplib.SMTP(

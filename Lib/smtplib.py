@@ -540,6 +540,8 @@ class SMTP:
                                 but the SMTPUTF8 extension is not supported by
                                 the server.
         """
+        # SMTPUTF8 applies only to the current mail transaction.
+        self.command_encoding = 'ascii'
         optionlist = ''
         if options and self.does_esmtp:
             if any(x.lower()=='smtputf8' for x in options):
