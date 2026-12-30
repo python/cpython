@@ -495,7 +495,7 @@ sends logging output to a network socket. The base class uses a TCP socket.
       Closes the socket.
 
 
-   .. method:: emit()
+   .. method:: emit(record)
 
       Pickles the record's attribute dictionary and writes it to the socket in
       binary format. If there is an error with the socket, silently drops the
@@ -505,18 +505,18 @@ sends logging output to a network socket. The base class uses a TCP socket.
       function.
 
 
-   .. method:: handleError()
+   .. method:: handleError(record)
 
       Handles an error which has occurred during :meth:`emit`. The most likely
       cause is a lost connection. Closes the socket so that we can retry on the
       next event.
 
 
-   .. method:: makeSocket()
+   .. method:: makeSocket(timeout=1)
 
       This is a factory method which allows subclasses to define the precise
       type of socket they want. The default implementation creates a TCP socket
-      (:const:`socket.SOCK_STREAM`).
+      (:const:`socket.SOCK_STREAM`). *timeout* is the socket timeout in seconds.
 
 
    .. method:: makePickle(record)
@@ -536,9 +536,9 @@ sends logging output to a network socket. The base class uses a TCP socket.
       global objects on the receiving end.
 
 
-   .. method:: send(packet)
+   .. method:: send(s)
 
-      Send a pickled byte-string *packet* to the socket. The format of the sent
+      Send a pickled byte-string *s* to the socket. The format of the sent
       byte-string is as described in the documentation for
       :meth:`~SocketHandler.makePickle`.
 
@@ -594,7 +594,7 @@ over UDP sockets.
       If ``port`` is specified as ``None``, a Unix domain socket is created
       using the value in ``host`` - otherwise, a UDP socket is created.
 
-   .. method:: emit()
+   .. method:: emit(record)
 
       Pickles the record's attribute dictionary and writes it to the socket in
       binary format. If there is an error with the socket, silently drops the
@@ -789,7 +789,7 @@ supports sending logging messages to a remote or local Unix syslog.
       | ``local7``    | LOG_LOCAL7    |
       +---------------+---------------+
 
-   .. method:: mapPriority(levelname)
+   .. method:: mapPriority(levelName)
 
       Maps a logging level name to a syslog priority name.
       You may need to override this if you are using custom levels, or
