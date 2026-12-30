@@ -1,0 +1,2 @@
+Fix passing by value :mod:`ctypes` structures larger than 64 bytes
+containing arrays on AIX.
