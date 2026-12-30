@@ -633,7 +633,8 @@ unicode_format_arg_parse(struct unicode_formatter_t *ctx,
     }
     if (ctx->fmtcnt < 0) {
         PyErr_Format(PyExc_ValueError,
-                     "stray %% at position %zd", arg->fmtstart);
+                     "stray %% at position %zd or missing format character",
+                     arg->fmtstart);
         return -1;
     }
     return 0;
@@ -749,12 +750,7 @@ unicode_format_arg_format(struct unicode_formatter_t *ctx,
     }
 
     default:
-        if (arg->ch < 128 && Py_ISALPHA(arg->ch)) {
-            PyErr_Format(PyExc_ValueError,
-                         "unsupported format %%%c at position %zd",
-                         (int)arg->ch, arg->fmtstart);
-        }
-        else if (arg->ch == '\'') {
+        if (arg->ch == '\'') {
             PyErr_Format(PyExc_ValueError,
                          "stray %% at position %zd or unexpected "
                          "format character \"'\" at position %zd",

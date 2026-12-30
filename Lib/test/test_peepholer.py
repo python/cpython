@@ -735,15 +735,18 @@ class TestTranforms(BytecodeTestCase):
         with self.assertRaisesRegex(TypeError,
                     'not all arguments converted during string formatting'):
             eval("'%s' % (x, y)", {'x': 1, 'y': 2})
-        with self.assertRaisesRegex(ValueError, 'stray % at position 2'):
+        with self.assertRaisesRegex(ValueError,
+                    'stray % at position 2 or missing format character'):
             eval("'%s%' % (x,)", {'x': 1234})
-        with self.assertRaisesRegex(ValueError, 'stray % at position 4'):
+        with self.assertRaisesRegex(ValueError,
+                    'stray % at position 4 or missing format character'):
             eval("'%s%%%' % (x,)", {'x': 1234})
         with self.assertRaisesRegex(TypeError,
                     'not enough arguments for format string'):
             eval("'%s%z' % (x,)", {'x': 1234})
         with self.assertRaisesRegex(ValueError,
-                    'unsupported format %z at position 2'):
+                    "stray % at position 2 or unexpected format character 'z' "
+                    "at position 3"):
             eval("'%s%z' % (x, 5)", {'x': 1234})
         with self.assertRaisesRegex(TypeError,
                 'format argument 1: %d requires a real number, not str'):

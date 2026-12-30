@@ -272,13 +272,17 @@ class FormatTest(unittest.TestCase):
         if verbose:
             print('Testing exceptions')
         test_exc_common = self.check_exc_common
-        test_exc_common('abc %', (), ValueError, "stray % at position 4")
+        test_exc_common('abc %', (), ValueError, "stray % at position 4 or missing format character")
+        test_exc_common('abc %4.0', 1, ValueError, "stray % at position 4 or missing format character")
+        test_exc_common('abc %l', 1, ValueError, "stray % at position 4 or missing format character")
         test_exc_common('abc % %s', 1, ValueError,
                         "stray % at position 4 or unexpected format character '%' at position 6")
         test_exc_common('abc %z', 1, ValueError,
-                        "unsupported format %z at position 4")
+                        "stray % at position 4 or unexpected format character 'z' at position 5")
+        test_exc_common('abc %4.0z', 1, ValueError,
+                        "stray % at position 4 or unexpected format character 'z' at position 8")
         test_exc_common("abc %Id", 1, ValueError,
-                        "unsupported format %I at position 4")
+                        "stray % at position 4 or unexpected format character 'I' at position 5")
         test_exc_common("abc %'d", 1, ValueError,
                         "stray % at position 4 or unexpected format character \"'\" at position 5")
         test_exc_common("abc %1 d", 1, ValueError,
@@ -379,7 +383,7 @@ class FormatTest(unittest.TestCase):
             print('Testing exceptions')
         test_exc = self.check_exc
         test_exc('abc %b', 1, ValueError,
-                 "unsupported format %b at position 4")
+                 "stray % at position 4 or unexpected format character 'b' at position 5")
         test_exc("abc %\nd", 1, ValueError,
                  "stray % at position 4 or unexpected format character U+000A at position 5")
         test_exc("abc %\x1fd", 1, ValueError,
@@ -817,7 +821,8 @@ class FormatTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, error_msg):
             f"{'x':zs}"  # can't apply to string
 
-        error_msg = re.escape("unsupported format %z at position 0")
+        error_msg = re.escape("stray % at position 0 or unexpected "
+                              "format character 'z' at position 1")
         with self.assertRaisesRegex(ValueError, error_msg):
             "%z.1f" % 0  # not allowed in old style string interpolation
         with self.assertRaisesRegex(ValueError, error_msg):

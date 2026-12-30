@@ -936,7 +936,7 @@ _PyBytes_FormatEx(const char *format, Py_ssize_t format_len,
             }
             if (fmtcnt < 0) {
                 PyErr_Format(PyExc_ValueError,
-                             "stray %% at position %zd",
+                             "stray %% at position %zd or missing format character",
                              (Py_ssize_t)(fmtstart - format - 1));
                 goto error;
             }
@@ -1065,12 +1065,7 @@ _PyBytes_FormatEx(const char *format, Py_ssize_t format_len,
                 break;
 
             default:
-                if (Py_ISALPHA(c)) {
-                    PyErr_Format(PyExc_ValueError,
-                                 "unsupported format %%%c at position %zd",
-                                 c, (Py_ssize_t)(fmtstart - format - 1));
-                }
-                else if (c == '\'') {
+                if (c == '\'') {
                     PyErr_Format(PyExc_ValueError,
                                  "stray %% at position %zd or unexpected "
                                  "format character \"'\" "
