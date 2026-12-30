@@ -185,7 +185,7 @@ the top level of a module.
 Relatedly, when class instances are pickled, their class's code and data are not
 pickled along with them.  Only the instance data is pickled.
 
-Pickling and unpickling do not do any checks on user-defined classes to see if
+Pickling and unpickling does not do any checks on user-defined classes to see if
 the class definition has changed.  If you pickle an instance of a class, make
 changes to the class, and then unpickle the instance, new attributes may be
 missing and old ones may be present.  If you need to support such usage,
