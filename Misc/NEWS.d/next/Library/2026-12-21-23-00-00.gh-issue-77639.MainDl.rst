@@ -1,0 +1,4 @@
+When :mod:`pdb` runs a script or a module, objects referenced by its global
+variables are now destroyed when the program finishes, while it is still
+debugged, so that their destructors can be stepped into and stop at
+breakpoints.

@@ -1,0 +1,3 @@
+Fix :func:`unittest.mock.patch` creating a :class:`unittest.mock.MagicMock`
+instead of an :class:`unittest.mock.AsyncMock` when patching a lazily
+imported asynchronous function.

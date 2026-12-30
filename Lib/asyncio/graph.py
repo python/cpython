@@ -2,12 +2,15 @@
 
 import dataclasses
 import io
+import operator
 import sys
 import types
 
 from . import events
 from . import futures
 from . import tasks
+
+lazy import inspect
 
 __all__ = (
     'capture_call_graph',
@@ -65,6 +68,14 @@ def _build_graph_for_future(
             # A native async generator or duck-type compatible iterator
             st.append(FrameCallGraphEntry(coro.ag_frame))
             coro = coro.ag_await
+        elif hasattr(coro, 'gi_yieldfrom'):
+            # A generator, e.g. returned by __await__ or @types.coroutine
+            if coro.gi_frame is not None:
+                st.append(FrameCallGraphEntry(coro.gi_frame))
+            coro = coro.gi_yieldfrom
+        elif getattr(coro, 'aga_state', None) == inspect.AGA_RUNNING:
+            # Only follow the generator while this awaitable is driving it.
+            coro = coro.aga_gen
         else:
             break
 
@@ -152,10 +163,13 @@ def capture_call_graph(
 
     call_stack: list[FrameCallGraphEntry] = []
 
-    f = sys._getframe(depth) if limit != 0 else None
+    # gh-161124: find the task boundary before skipping frames
+    f = sys._getframe(0) if limit != 0 else None
     try:
         while f is not None:
-            is_async = f.f_generator is not None
+            # gh-156988: sync gen should not clear the call chain
+            is_async = isinstance(
+                f.f_generator, (types.CoroutineType, types.AsyncGeneratorType))
             call_stack.append(FrameCallGraphEntry(f))
 
             if is_async:
@@ -167,6 +181,8 @@ def capture_call_graph(
             f = f.f_back
     finally:
         del f
+
+    call_stack = call_stack[max(0, operator.index(depth)):]
 
     awaited_by = []
     if future._asyncio_awaited_by:
