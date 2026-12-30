@@ -6610,6 +6610,61 @@ class TestSignatureDefinitions(unittest.TestCase):
             self.assertEqual(sig.parameters['x'].default, 42)
             self.assertIsNone(ref())
 
+    def test_text_signature_lazy_sys_modules_copy(self):
+        class Module:
+            value = 42
+            other = 99
+
+        class TrackingDict(dict):
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                self.copy_count = 0
+
+            def copy(self):
+                self.copy_count += 1
+                return super().copy()
+
+        class FakeSys:
+            def __init__(self, modules):
+                self.modules = modules
+
+            def __getattr__(self, name):
+                return getattr(sys, name)
+
+        own_mod = types.ModuleType('_fake_own_mod')
+        own_mod.TEST_VALUE = 7
+
+        def func():
+            pass
+        func.__module__ = '_fake_own_mod'
+
+        modules = TrackingDict(sys.modules)
+        modules['_fake_own_mod'] = own_mod
+        modules['example'] = Module()
+        with support.swap_attr(inspect, 'sys', FakeSys(modules)):
+            # Builtin with no symbolic defaults should not copy sys.modules
+            inspect.signature(list)
+            self.assertEqual(modules.copy_count, 0)
+
+            # Literal defaults should not copy sys.modules
+            func.__text_signature__ = '(a, b=1, c="x")'
+            sig = inspect.signature(func)
+            self.assertEqual(str(sig), "(a, b=1, c='x')")
+            self.assertEqual(modules.copy_count, 0)
+
+            # Default resolved in the callable's own module should not copy sys.modules
+            func.__text_signature__ = '(x=TEST_VALUE)'
+            sig = inspect.signature(func)
+            self.assertEqual(sig.parameters['x'].default, 7)
+            self.assertEqual(modules.copy_count, 0)
+
+            # Fallback to sys.modules should copy it at most once per signature
+            func.__text_signature__ = '(x=example.value, y=example.other)'
+            sig = inspect.signature(func)
+            self.assertEqual(sig.parameters['x'].default, 42)
+            self.assertEqual(sig.parameters['y'].default, 99)
+            self.assertEqual(modules.copy_count, 1)
+
     def test_python_function_override_signature(self):
         def func(*args, **kwargs):
             pass
