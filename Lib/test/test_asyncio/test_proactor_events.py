@@ -169,7 +169,7 @@ class ProactorSocketTransportTests(test_utils.TestCase):
         tr._loop_writing()
         self.loop._proactor.send.assert_called_with(self.sock, b'data')
         self.loop._proactor.send.return_value.add_done_callback.\
-            assert_called_with(tr._loop_writing)
+            assert_called_with(tr._loop_writing, context=None)
 
     @mock.patch('asyncio.proactor_events.logger')
     def test_loop_writing_err(self, m_log):

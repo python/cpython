@@ -50,10 +50,11 @@ class _ProactorBasePipeTransport(transports._FlowControlMixin,
     """Base class for pipe and socket transports."""
 
     def __init__(self, loop, sock, protocol, waiter=None,
-                 extra=None, server=None):
+                 extra=None, server=None, context=None):
         super().__init__(extra, loop)
         self._set_extra(sock)
         self._sock = sock
+        self._context = context
         self.set_protocol(protocol)
         self._server = server
         self._buffer = None  # None or bytearray.
@@ -72,11 +73,11 @@ class _ProactorBasePipeTransport(transports._FlowControlMixin,
             self._loop._drop_fd_callbacks(fd)
         if self._server is not None:
             self._server._attach(self)
-        self._loop.call_soon(self._protocol.connection_made, self)
+        self._call_soon(self._protocol.connection_made, self)
         if waiter is not None:
             # only wake up the waiter when connection_made() has been called
-            self._loop.call_soon(futures._set_result_unless_cancelled,
-                                 waiter, None)
+            self._call_soon(futures._set_result_unless_cancelled,
+                            waiter, None)
 
     def __repr__(self):
         info = [self.__class__.__name__]
@@ -99,6 +100,9 @@ class _ProactorBasePipeTransport(transports._FlowControlMixin,
     def _set_extra(self, sock):
         self._extra['pipe'] = sock
 
+    def _call_soon(self, callback, *args):
+        self._loop.call_soon(callback, *args, context=self._context)
+
     def set_protocol(self, protocol):
         self._protocol = protocol
 
@@ -115,7 +119,7 @@ class _ProactorBasePipeTransport(transports._FlowControlMixin,
         if not self._buffer and self._write_fut is None:
             # Nothing left to flush: no more data will be sent.
             self._conn_lost += 1
-            self._loop.call_soon(self._call_connection_lost, None)
+            self._call_soon(self._call_connection_lost, None)
         if self._read_fut is not None:
             self._read_fut.cancel()
             self._read_fut = None
@@ -158,7 +162,7 @@ class _ProactorBasePipeTransport(transports._FlowControlMixin,
             self._read_fut = None
         self._pending_write = 0
         self._buffer = None
-        self._loop.call_soon(self._call_connection_lost, exc)
+        self._call_soon(self._call_connection_lost, exc)
 
     def _call_connection_lost(self, exc):
         if self._called_connection_lost:
@@ -206,13 +210,14 @@ class _ProactorReadPipeTransport(_ProactorBasePipeTransport,
     """Transport for read pipes."""
 
     def __init__(self, loop, sock, protocol, waiter=None,
-                 extra=None, server=None, buffer_size=65536):
+                 extra=None, server=None, buffer_size=65536, context=None):
         self._pending_data_length = -1
         self._paused = True
-        super().__init__(loop, sock, protocol, waiter, extra, server)
+        super().__init__(loop, sock, protocol, waiter, extra, server,
+                         context=context)
 
         self._data = bytearray(buffer_size)
-        self._loop.call_soon(self._loop_reading)
+        self._call_soon(self._loop_reading)
         self._paused = False
 
     def is_reading(self):
@@ -243,14 +248,14 @@ class _ProactorReadPipeTransport(_ProactorBasePipeTransport,
 
         self._paused = False
         if self._read_fut is None:
-            self._loop.call_soon(self._loop_reading, None)
+            self._call_soon(self._loop_reading, None)
 
         length = self._pending_data_length
         self._pending_data_length = -1
         if length > -1:
             # Call the protocol method after calling _loop_reading(),
             # since the protocol can decide to pause reading again.
-            self._loop.call_soon(self._data_received, self._data[:length], length)
+            self._call_soon(self._data_received, self._data[:length], length)
 
         if self._loop.get_debug():
             logger.debug("%r resumes reading", self)
@@ -342,7 +347,8 @@ class _ProactorReadPipeTransport(_ProactorBasePipeTransport,
                 raise
         else:
             if not self._paused:
-                self._read_fut.add_done_callback(self._loop_reading)
+                self._read_fut.add_done_callback(self._loop_reading,
+                                                 context=self._context)
         finally:
             if length > -1:
                 self._data_received(data, length)
@@ -409,7 +415,7 @@ class _ProactorBaseWritePipeTransport(_ProactorBasePipeTransport,
             if not data:
                 if self._closing:
                     self._conn_lost += 1
-                    self._loop.call_soon(self._call_connection_lost, None)
+                    self._call_soon(self._call_connection_lost, None)
                 if self._eof_written:
                     self._sock.shutdown(socket.SHUT_WR)
                 # Now that we've reduced the buffer size, tell the
@@ -423,10 +429,12 @@ class _ProactorBaseWritePipeTransport(_ProactorBasePipeTransport,
                 if not self._write_fut.done():
                     assert self._pending_write == 0
                     self._pending_write = len(data)
-                    self._write_fut.add_done_callback(self._loop_writing)
+                    self._write_fut.add_done_callback(self._loop_writing,
+                                                      context=self._context)
                     self._maybe_pause_protocol()
                 else:
-                    self._write_fut.add_done_callback(self._loop_writing)
+                    self._write_fut.add_done_callback(self._loop_writing,
+                                                      context=self._context)
             if self._empty_waiter is not None and self._write_fut is None:
                 self._empty_waiter.set_result(None)
         except ConnectionResetError as exc:
@@ -657,8 +665,9 @@ class _ProactorSocketTransport(_ProactorReadPipeTransport,
     _sendfile_compatible = constants._SendfileMode.TRY_NATIVE
 
     def __init__(self, loop, sock, protocol, waiter=None,
-                 extra=None, server=None):
-        super().__init__(loop, sock, protocol, waiter, extra, server)
+                 extra=None, server=None, context=None):
+        super().__init__(loop, sock, protocol, waiter, extra, server,
+                         context=context)
         base_events._set_nodelay(sock)
 
     def _set_extra(self, sock):
@@ -713,7 +722,7 @@ class BaseProactorEventLoop(base_events.BaseEventLoop):
     def _make_socket_transport(self, sock, protocol, waiter=None,
                                extra=None, server=None, context=None):
         return _ProactorSocketTransport(self, sock, protocol, waiter,
-                                        extra, server)
+                                        extra, server, context=context)
 
     def _make_ssl_transport(
             self, rawsock, protocol, sslcontext, waiter=None,
@@ -725,9 +734,10 @@ class BaseProactorEventLoop(base_events.BaseEventLoop):
                 self, protocol, sslcontext, waiter,
                 server_side, server_hostname,
                 ssl_handshake_timeout=ssl_handshake_timeout,
-                ssl_shutdown_timeout=ssl_shutdown_timeout)
+                ssl_shutdown_timeout=ssl_shutdown_timeout,
+                context=context)
         _ProactorSocketTransport(self, rawsock, ssl_protocol,
-                                 extra=extra, server=server)
+                                 extra=extra, server=server, context=context)
         return ssl_protocol._app_transport
 
     def _make_datagram_transport(self, sock, protocol,
@@ -924,16 +934,22 @@ class BaseProactorEventLoop(base_events.BaseEventLoop):
                             # accepted.
                             conn.close()
                             return
+                        # each connection runs in its own copy of the
+                        # context of the server
+                        conn_context = (context.copy()
+                                        if context is not None else None)
                         if sslcontext is not None:
                             self._make_ssl_transport(
                                 conn, protocol, sslcontext, server_side=True,
                                 extra={'peername': addr}, server=server,
                                 ssl_handshake_timeout=ssl_handshake_timeout,
-                                ssl_shutdown_timeout=ssl_shutdown_timeout)
+                                ssl_shutdown_timeout=ssl_shutdown_timeout,
+                                context=conn_context)
                         else:
                             self._make_socket_transport(
                                 conn, protocol,
-                                extra={'peername': addr}, server=server)
+                                extra={'peername': addr}, server=server,
+                                context=conn_context)
                     except (SystemExit, KeyboardInterrupt):
                         raise
                     except BaseException as exc:

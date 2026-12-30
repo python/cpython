@@ -90,6 +90,7 @@ class BaseSelectorEventLoop(base_events.BaseEventLoop):
             server_side, server_hostname,
             ssl_handshake_timeout=ssl_handshake_timeout,
             ssl_shutdown_timeout=ssl_shutdown_timeout,
+            context=context,
         )
         _SelectorSocketTransport(self, rawsock, ssl_protocol,
                                  extra=extra, server=server, context=context)
