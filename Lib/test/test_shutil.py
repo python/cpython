@@ -2356,6 +2356,41 @@ class TestArchives(BaseTest, unittest.TestCase):
                 self.assertEqual(cm.exception.filename, tmp_file)
                 self.assertFalse(os.path.exists(f'{TESTFN}.zip'))
 
+    @unittest.skipIf(sys.platform == 'win32', "chmod can't make a file unreadable")
+    @os_helper.skip_if_dac_override
+    @os_helper.skip_unless_working_chmod
+    @support.requires_zlib()
+    def test_make_zipfile_error_keeps_existing(self):
+        # gh-165110: A failed call must not destroy an existing archive.
+        source = self.mkdtemp()
+        archive_dir = self.mkdtemp()
+        create_file((source, "a.txt"), 'a')
+        base_name = os.path.join(archive_dir, 'archive')
+        make_archive(base_name, 'zip', source)
+        old = read_file(base_name + '.zip', binary=True)
+        os.chmod(os.path.join(source, 'a.txt'), 0)
+        with self.assertRaises(PermissionError):
+            make_archive(base_name, 'zip', source)
+        self.assertEqual(read_file(base_name + '.zip', binary=True), old)
+        self.assertEqual(os.listdir(archive_dir), ['archive.zip'])
+
+    @unittest.skipIf(sys.platform == 'win32', "chmod can't make a file unreadable")
+    @os_helper.skip_if_dac_override
+    @os_helper.skip_unless_working_chmod
+    def test_make_tarfile_error_keeps_existing(self):
+        # gh-165110: A failed call must not destroy an existing archive.
+        source = self.mkdtemp()
+        archive_dir = self.mkdtemp()
+        create_file((source, "a.txt"), 'a')
+        base_name = os.path.join(archive_dir, 'archive')
+        make_archive(base_name, 'tar', source)
+        old = read_file(base_name + '.tar', binary=True)
+        os.chmod(os.path.join(source, 'a.txt'), 0)
+        with self.assertRaises(PermissionError):
+            make_archive(base_name, 'tar', source)
+        self.assertEqual(read_file(base_name + '.tar', binary=True), old)
+        self.assertEqual(os.listdir(archive_dir), ['archive.tar'])
+
     ### shutil.unpack_archive
 
     def check_unpack_archive(self, format, **kwargs):
