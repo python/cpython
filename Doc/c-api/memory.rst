@@ -826,20 +826,17 @@ The same code using the type-oriented function set::
    PyMem_Free(buf); /* allocated with PyMem_New */
    return res;
 
-Note that in the two examples above, the buffer is always manipulated via
-functions belonging to the same set. Indeed, it is required to use the same
-memory API family for a given memory block, so that the risk of mixing different
-allocators is reduced to a minimum. The following code sequence contains two
-errors, one of which is labeled as *fatal* because it mixes two different
-allocators operating on different heaps. ::
+Use the same API family to allocate and free a block of memory.
+In the following example, only the last call violates this rule,
+resulting in undefined behavior::
 
    char *buf1 = PyMem_New(char, BUFSIZ);
    char *buf2 = (char *) malloc(BUFSIZ);
    char *buf3 = (char *) PyMem_Malloc(BUFSIZ);
    ...
-   PyMem_Del(buf3);  /* Wrong -- should be PyMem_Free() */
+   PyMem_Del(buf3);  /* Right -- same as PyMem_Free(buf3) */
    free(buf2);       /* Right -- allocated via malloc() */
-   free(buf1);       /* Fatal -- should be PyMem_Free()  */
+   free(buf1);       /* Wrong -- use PyMem_Free(buf1) */
 
 In addition to the functions aimed at handling raw memory blocks from the Python
 heap, objects in Python are allocated and released with :c:macro:`PyObject_New`,
