@@ -1232,7 +1232,7 @@ def _get_toplevel_name(name: IPackagePath) -> str:
     # Defer import of inspect for performance (python/cpython#118761)
     import inspect
 
-    return _topmost(name) or inspect.getmodulename(name) or str(name)
+    return _topmost(name) or inspect.getmodulename(name.name) or name.name
 
 
 def _top_level_inferred(dist):

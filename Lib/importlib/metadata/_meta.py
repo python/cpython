@@ -81,6 +81,10 @@ class IPackagePath(Protocol):
     Consumers should prefer this protocol over ``PackagePath``,
     as it is also satisfied by the objects that ``importlib.metadata``
     supplies.
+
+    Deliberately not ``os.PathLike``: a path names a file within a
+    distribution, which a provider need not have on the file system.
+    ``locate()`` is the route to the file itself.
     """
 
     hash: Any | None
@@ -107,8 +111,6 @@ class IPackagePath(Protocol):
 
     @property
     def suffixes(self) -> list[str]: ...  # pragma: no cover
-
-    def __fspath__(self) -> str: ...  # pragma: no cover
 
 
 @runtime_checkable

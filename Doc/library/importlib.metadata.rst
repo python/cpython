@@ -350,6 +350,10 @@ Distribution files
     consumer that wants them should construct a path of its own, for example
     ``PurePosixPath(*entry.parts)``.
 
+    An entry is likewise not :class:`os.PathLike`. It names a file within a
+    distribution, which a provider need not keep on the file system, so
+    :meth:`!locate` is the route to the file itself.
+
     .. versionadded:: 3.16
 
 The :func:`!files` function takes a
