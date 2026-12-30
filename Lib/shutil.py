@@ -1094,7 +1094,8 @@ def _make_tarball(base_name, base_dir, compress="gzip", verbose=0, dry_run=0,
         return tarinfo
 
     if not dry_run:
-        tmp_filename = _temp_archive_name(archive_name)
+        target = os.path.realpath(archive_name)
+        tmp_filename = _temp_archive_name(target)
         arcname = base_dir
         if root_dir is not None:
             base_dir = os.path.join(root_dir, base_dir)
@@ -1105,7 +1106,7 @@ def _make_tarball(base_name, base_dir, compress="gzip", verbose=0, dry_run=0,
                 with tarfile.open(archive_name, 'w|%s' % tar_compression,
                                   fileobj=fileobj) as tar:
                     tar.add(base_dir, arcname, filter=_set_uid_gid)
-            os.replace(tmp_filename, archive_name)
+            os.replace(tmp_filename, target)
         except:
             try:
                 os.unlink(tmp_filename)
@@ -1140,7 +1141,8 @@ def _make_zipfile(base_name, base_dir, verbose=0, dry_run=0,
                     zip_filename, base_dir)
 
     if not dry_run:
-        tmp_filename = _temp_archive_name(zip_filename)
+        target = os.path.realpath(zip_filename)
+        tmp_filename = _temp_archive_name(target)
         try:
             old_stat = os.stat(zip_filename)
         except FileNotFoundError:
@@ -1186,7 +1188,7 @@ def _make_zipfile(base_name, base_dir, verbose=0, dry_run=0,
                             zf.write(path, arcname)
                             if logger is not None:
                                 logger.info("adding '%s'", path)
-            os.replace(tmp_filename, zip_filename)
+            os.replace(tmp_filename, target)
         except:
             try:
                 os.unlink(tmp_filename)

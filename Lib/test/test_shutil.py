@@ -2409,7 +2409,7 @@ class TestArchives(BaseTest, unittest.TestCase):
                 else:
                     with tarfile.open(base_name + '.tar') as  tf:
                         self.assertEqual(tf.getnames() ,['.', './a.txt'])
-    
+
     @os_helper.skip_unless_working_chmod
     @support.requires_zlib()
     def test_make_archive_keeps_mode(self):
@@ -2424,6 +2424,23 @@ class TestArchives(BaseTest, unittest.TestCase):
                 mode = os.stat(filename).st_mode
                 make_archive(base_name, format, source)
                 self.assertEqual(os.stat(filename).st_mode, mode)
+
+    @os_helper.skip_unless_symlink
+    @support.requires_zlib()
+    def test_make_archive_symlink(self):
+        # gh-165110: If the archive is a symlink, update the file it points to.
+        for format in ('zip', 'tar'):
+            with self.subTest(format=format):
+                source = self.mkdtemp()
+                create_file((source, 'a.txt'), 'a')
+                real = os.path.join(self.mkdtemp(), 'real-backup')
+                create_file(real, 'old')
+                base_name = os.path.join(self.mkdtemp(), 'archive')
+                link = f'{base_name}.{format}'
+                os.symlink(real, link)
+                make_archive(base_name, format, source)
+                self.assertTrue(os.path.islink(link))
+                self.assertNotEqual(read_file(real , binary=True),b'old')
 
     ### shutil.unpack_archive
 
