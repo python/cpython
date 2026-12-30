@@ -826,17 +826,18 @@ The same code using the type-oriented function set::
    PyMem_Free(buf); /* allocated with PyMem_New */
    return res;
 
-Use the same API family to allocate and free a block of memory.
-In the following example, only the last call violates this rule,
-resulting in undefined behavior::
+Use the same :ref:`allocator domain <allocator-domains>` to allocate and
+free each block of memory::
 
-   char *buf1 = PyMem_New(char, BUFSIZ);
-   char *buf2 = (char *) malloc(BUFSIZ);
-   char *buf3 = (char *) PyMem_Malloc(BUFSIZ);
-   ...
-   PyMem_Del(buf3);  /* Right -- same as PyMem_Free(buf3) */
-   free(buf2);       /* Right -- allocated via malloc() */
-   free(buf1);       /* Wrong -- use PyMem_Free(buf1) */
+   void *raw_buf = PyMem_RawMalloc(BUFSIZ);
+   void *mem_buf = PyMem_Malloc(BUFSIZ);
+
+   PyMem_RawFree(raw_buf);
+   PyMem_Free(mem_buf);
+
+Passing a block allocated by :c:func:`PyMem_Malloc` to :c:func:`PyMem_RawFree`
+results in undefined behavior, even if both domains use the same underlying
+allocator.
 
 In addition to the functions aimed at handling raw memory blocks from the Python
 heap, objects in Python are allocated and released with :c:macro:`PyObject_New`,
