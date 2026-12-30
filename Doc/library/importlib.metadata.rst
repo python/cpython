@@ -336,7 +336,19 @@ Distribution files
 
 .. class:: IPackagePath
 
-    A protocol describing the interface a :class:`PackagePath` presents.
+    A protocol describing the interface the entries of
+    :attr:`Distribution.files` present.
+
+    The protocol covers identifying a file (:attr:`!parts`, :attr:`!name`,
+    :attr:`!stem`, :attr:`!suffix`, :attr:`!suffixes`, :attr:`!hash`,
+    :attr:`!size` and :attr:`!dist`) and reading its content
+    (:meth:`!read_text`, :meth:`!read_binary` and :meth:`!locate`). It is
+    deliberately narrower than :class:`PackagePath`: an entry need not be a
+    :class:`~pathlib.PurePath`, and the traversal operations of one, such as
+    :attr:`~pathlib.PurePath.parent` or ``/``, are not part of the interface.
+    A provider is free to supply them, and this module's entries do, but a
+    consumer that wants them should construct a path of its own, for example
+    ``PurePosixPath(*entry.parts)``.
 
     .. versionadded:: 3.16
 

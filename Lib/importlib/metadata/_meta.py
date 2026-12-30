@@ -96,6 +96,18 @@ class IPackagePath(Protocol):
     @property
     def parts(self) -> tuple[str, ...]: ...  # pragma: no cover
 
+    @property
+    def name(self) -> str: ...  # pragma: no cover
+
+    @property
+    def stem(self) -> str: ...  # pragma: no cover
+
+    @property
+    def suffix(self) -> str: ...  # pragma: no cover
+
+    @property
+    def suffixes(self) -> list[str]: ...  # pragma: no cover
+
     def __fspath__(self) -> str: ...  # pragma: no cover
 
 
