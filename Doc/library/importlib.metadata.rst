@@ -354,6 +354,11 @@ Distribution files
     distribution, which a provider need not keep on the file system, so
     :meth:`!locate` is the route to the file itself.
 
+    Conformance describes an entry as a distribution supplies it. A
+    :class:`PackagePath` constructed directly does not satisfy the protocol,
+    because :attr:`!hash`, :attr:`!size` and :attr:`!dist` are set only on the
+    entries :attr:`Distribution.files` yields.
+
     .. versionadded:: 3.16
 
 The :func:`!files` function takes a

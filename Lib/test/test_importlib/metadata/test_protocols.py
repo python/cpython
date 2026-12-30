@@ -7,6 +7,7 @@ from importlib.metadata import (
     IDistribution,
     IPackagePath,
     PackageMetadata,
+    PackagePath,
     distribution,
     files,
     metadata,
@@ -29,6 +30,15 @@ class ProtocolTests(fixtures.DistInfoPkg, unittest.TestCase):
 
     def test_package_path_matches_protocol(self):
         assert all(isinstance(file, IPackagePath) for file in files('distinfo-pkg'))
+
+    def test_bare_package_path_does_not_conform(self):
+        """
+        Conformance describes an entry as a distribution supplies it.
+
+        ``hash``, ``size`` and ``dist`` are set by ``Distribution.files``,
+        so a directly constructed path presents only part of the interface.
+        """
+        assert not isinstance(PackagePath('mod.py'), IPackagePath)
 
     def test_package_path_identifies_the_file(self):
         """
