@@ -1094,9 +1094,23 @@ PyObject_ClearWeakRefs(PyObject *object)
     }
 
     PyObject *exc = PyErr_GetRaisedException();
-    PyObject *tuple = PyTuple_New(num_weakrefs * 2);
-    if (tuple == NULL) {
+    typedef struct {
+        PyObject *weakref;
+        PyObject *callback;
+    } weakref_callback_entry;
+    weakref_callback_entry small_entries[8];
+    weakref_callback_entry *entries = small_entries;
+    if (num_weakrefs > (Py_ssize_t)Py_ARRAY_LENGTH(small_entries)) {
+        if ((size_t)num_weakrefs > PY_SSIZE_T_MAX / sizeof(weakref_callback_entry)) {
+            entries = NULL;
+        }
+        else {
+            entries = PyMem_Malloc((size_t)num_weakrefs * sizeof(weakref_callback_entry));
+        }
+    }
+    if (entries == NULL) {
         _PyWeakref_ClearWeakRefsNoCallbacks(object);
+        PyErr_NoMemory();
         PyErr_FormatUnraisable("Exception ignored while "
                                "clearing object weakrefs");
         PyErr_SetRaisedException(exc);
@@ -1111,10 +1125,10 @@ PyObject_ClearWeakRefs(PyObject *object)
         if (cur != NULL) {
             clear_weakref_lock_held(cur, &callback);
             if (_Py_TryIncref((PyObject *) cur)) {
-                assert(num_items / 2 < num_weakrefs);
-                PyTuple_SET_ITEM(tuple, num_items, (PyObject *) cur);
-                PyTuple_SET_ITEM(tuple, num_items + 1, callback);
-                num_items += 2;
+                assert(num_items < num_weakrefs);
+                entries[num_items].weakref = (PyObject *)cur;
+                entries[num_items].callback = callback;
+                num_items++;
                 callback = NULL;
             }
         }
@@ -1124,15 +1138,20 @@ PyObject_ClearWeakRefs(PyObject *object)
         Py_XDECREF(callback);
     }
 
-    for (Py_ssize_t i = 0; i < num_items; i += 2) {
-        PyObject *callback = PyTuple_GET_ITEM(tuple, i + 1);
+    for (Py_ssize_t i = 0; i < num_items; i++) {
+        PyObject *callback = entries[i].callback;
         if (callback != NULL) {
-            PyObject *weakref = PyTuple_GET_ITEM(tuple, i);
-            handle_callback((PyWeakReference *)weakref, callback);
+            handle_callback((PyWeakReference *)entries[i].weakref, callback);
         }
     }
 
-    Py_DECREF(tuple);
+    for (Py_ssize_t i = 0; i < num_items; i++) {
+        Py_DECREF(entries[i].weakref);
+        Py_XDECREF(entries[i].callback);
+    }
+    if (entries != small_entries) {
+        PyMem_Free(entries);
+    }
 
     assert(!PyErr_Occurred());
     PyErr_SetRaisedException(exc);

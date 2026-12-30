@@ -1453,23 +1453,47 @@ map_new_impl(PyTypeObject *type, PyObject *function, PyObject *iterable,
              int strict)
 /*[clinic end generated code: output=de1354b02d08604b input=8a35a5f93c39cbcf]*/
 {
-    PyObject *iters = PyTuple_New(iterables_length + 1);
-    if (iters == NULL) {
-        return NULL;
+    Py_ssize_t niters = iterables_length + 1;
+    PyObject *small_stack[_PY_FASTCALL_SMALL_STACK];
+    PyObject **items;
+    if (niters <= (Py_ssize_t)Py_ARRAY_LENGTH(small_stack)) {
+        items = small_stack;
+    }
+    else {
+        if ((size_t)niters > PY_SSIZE_T_MAX / sizeof(items[0])) {
+            return PyErr_NoMemory();
+        }
+        items = PyMem_Malloc((size_t)niters * sizeof(items[0]));
+        if (items == NULL) {
+            return PyErr_NoMemory();
+        }
     }
 
     PyObject *src = iterable;
     for (Py_ssize_t i = 0; ; i++) {
         PyObject *it = PyObject_GetIter(src);
         if (it == NULL) {
-            Py_DECREF(iters);
+            for (Py_ssize_t j = 0; j < i; j++) {
+                Py_DECREF(items[j]);
+            }
+            if (items != small_stack) {
+                PyMem_Free(items);
+            }
             return NULL;
         }
-        PyTuple_SET_ITEM(iters, i, it);
+        items[i] = it;
         if (i == iterables_length) {
             break;
         }
         src = iterables[i];
+    }
+
+    PyObject *iters = _PyTuple_FromArraySteal(items, niters);
+    if (items != small_stack) {
+        PyMem_Free(items);
+    }
+    if (iters == NULL) {
+        return NULL;
     }
 
     mapobject *lz = (mapobject *)type->tp_alloc(type, 0);
@@ -3067,17 +3091,44 @@ zip_new_impl(PyTypeObject *type, PyObject * const *iterables,
     PyObject *result;
 
     /* obtain iterators */
-    ittuple = PyTuple_New(iterables_length);
+    if (iterables_length == 0) {
+        ittuple = PyTuple_New(0);
+    }
+    else {
+        PyObject *small_stack[_PY_FASTCALL_SMALL_STACK];
+        PyObject **items;
+        if (iterables_length <= (Py_ssize_t)Py_ARRAY_LENGTH(small_stack)) {
+            items = small_stack;
+        }
+        else {
+            if ((size_t)iterables_length > PY_SSIZE_T_MAX / sizeof(items[0])) {
+                return PyErr_NoMemory();
+            }
+            items = PyMem_Malloc((size_t)iterables_length * sizeof(items[0]));
+            if (items == NULL) {
+                return PyErr_NoMemory();
+            }
+        }
+        for (i = 0; i < iterables_length; ++i) {
+            PyObject *it = PyObject_GetIter(iterables[i]);
+            if (it == NULL) {
+                for (Py_ssize_t j = 0; j < i; j++) {
+                    Py_DECREF(items[j]);
+                }
+                if (items != small_stack) {
+                    PyMem_Free(items);
+                }
+                return NULL;
+            }
+            items[i] = it;
+        }
+        ittuple = _PyTuple_FromArraySteal(items, iterables_length);
+        if (items != small_stack) {
+            PyMem_Free(items);
+        }
+    }
     if (ittuple == NULL)
         return NULL;
-    for (i=0; i < iterables_length; ++i) {
-        PyObject *it = PyObject_GetIter(iterables[i]);
-        if (it == NULL) {
-            Py_DECREF(ittuple);
-            return NULL;
-        }
-        PyTuple_SET_ITEM(ittuple, i, it);
-    }
 
     /* create a result holder */
     result = PyTuple_New(iterables_length);
@@ -3158,20 +3209,40 @@ zip_next(PyObject *self)
         // recycling it, make sure it's tracked again:
         _PyTuple_Recycle(result);
     } else {
-        result = PyTuple_New(tuplesize);
-        if (result == NULL)
-            return NULL;
+        PyObject *small_stack[_PY_FASTCALL_SMALL_STACK];
+        PyObject **items;
+        if (tuplesize <= (Py_ssize_t)Py_ARRAY_LENGTH(small_stack)) {
+            items = small_stack;
+        }
+        else {
+            if ((size_t)tuplesize > PY_SSIZE_T_MAX / sizeof(items[0])) {
+                return PyErr_NoMemory();
+            }
+            items = PyMem_Malloc((size_t)tuplesize * sizeof(items[0]));
+            if (items == NULL) {
+                return PyErr_NoMemory();
+            }
+        }
         for (i=0 ; i < tuplesize ; i++) {
             it = PyTuple_GET_ITEM(lz->ittuple, i);
             item = (*Py_TYPE(it)->tp_iternext)(it);
             if (item == NULL) {
-                Py_DECREF(result);
+                for (Py_ssize_t j = 0; j < i; j++) {
+                    Py_DECREF(items[j]);
+                }
+                if (items != small_stack) {
+                    PyMem_Free(items);
+                }
                 if (lz->strict) {
                     goto check;
                 }
                 return NULL;
             }
-            PyTuple_SET_ITEM(result, i, item);
+            items[i] = item;
+        }
+        result = _PyTuple_FromArraySteal(items, tuplesize);
+        if (items != small_stack) {
+            PyMem_Free(items);
         }
     }
     return result;

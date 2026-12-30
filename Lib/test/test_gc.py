@@ -1726,6 +1726,100 @@ class PythonFinalizationTests(unittest.TestCase):
         assert_python_ok("-c", code)
 
 
+class GcPartialTupleTests(unittest.TestCase):
+    def test_gc_referrers_zip_and_map(self):
+        # Ensure zip() and map() never expose half-built tuples while
+        # obtaining iterators or advancing zipped iterables.
+        for arity in (2, 10):
+            with self.subTest(arity=arity):
+                marker = iter(())
+                saw_tuple = []
+
+                class FirstIter:
+                    def __iter__(self):
+                        return marker
+
+                class InspectIter:
+                    def __iter__(self):
+                        saw_tuple.extend(
+                            x for x in gc.get_referrers(marker)
+                            if type(x) is tuple
+                        )
+                        return iter(())
+
+                list(zip(FirstIter(), *[InspectIter() for _ in range(arity - 1)]))
+                self.assertEqual(saw_tuple, [])
+
+                list(map(
+                    lambda *args: args,
+                    FirstIter(),
+                    *[InspectIter() for _ in range(arity - 1)],
+                ))
+                self.assertEqual(saw_tuple, [])
+
+                # Exercise the non-uniquely-referenced result tuple path
+                # in zip.__next__().
+                item_marker = object()
+                saw_next_tuple = []
+
+                def g1():
+                    yield object()
+                    yield item_marker
+
+                def g_inspect():
+                    yield object()
+                    saw_next_tuple.extend(
+                        x for x in gc.get_referrers(item_marker)
+                        if type(x) is tuple
+                    )
+                    yield 1
+
+                def g_plain():
+                    yield object()
+                    yield 2
+
+                z = zip(
+                    g1(),
+                    g_inspect(),
+                    *[g_plain() for _ in range(arity - 2)],
+                )
+                keep = next(z)
+                self.assertEqual(
+                    next(z),
+                    (item_marker, 1, *[2 for _ in range(arity - 2)]),
+                )
+                self.assertEqual(keep[0] is not None, True)
+                self.assertEqual(saw_next_tuple, [])
+
+    def test_gc_referrers_weakref_callbacks(self):
+        # Clearing weakrefs must not store weakrefs and callbacks in a
+        # GC-tracked tuple with NULL slots while running callbacks.
+        class SubRef(weakref.ref):
+            pass
+
+        class Obj:
+            pass
+
+        for count in (2, 12):
+            with self.subTest(count=count):
+                o = Obj()
+                saw_tuples = []
+
+                def cb(r):
+                    for t in gc.get_referrers(r):
+                        if type(t) is tuple:
+                            saw_tuples.append(t)
+                            # Indexing every element must not hit NULL slots.
+                            for i in range(len(t)):
+                                _ = t[i]
+
+                refs = [SubRef(o) for _ in range(count - 1)]
+                refs.append(weakref.ref(o, cb))
+                del o
+                self.assertEqual(saw_tuples, [])
+                del refs
+
+
 def setUpModule():
     global enabled, debug
     enabled = gc.isenabled()
