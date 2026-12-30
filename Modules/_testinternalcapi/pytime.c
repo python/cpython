@@ -7,6 +7,9 @@
 #ifdef MS_WINDOWS
 #  include <winsock2.h>           // struct timeval
 #endif
+#ifdef HAVE_SYS_TIME_H
+#  include <sys/time.h>           // struct timeval
+#endif
 
 
 // Test _PyTime_FromSeconds()
