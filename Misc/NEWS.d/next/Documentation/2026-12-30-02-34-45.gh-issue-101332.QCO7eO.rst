@@ -1,0 +1,3 @@
+Document that the *default* callable passed to :func:`json.dump` and
+:func:`json.dumps` takes precedence over the :meth:`~json.JSONEncoder.default`
+method of an encoder passed as *cls*.

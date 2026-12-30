@@ -1,5 +1,6 @@
 import collections
 import collections.abc
+from io import StringIO
 from test.test_json import PyTest, CTest
 
 
@@ -29,6 +30,24 @@ class TestDefault:
         self.assertEqual(
             self.dumps(type, default=repr),
             self.dumps(repr(type)))
+
+    def test_default_overrides_cls_default(self):
+        class Encoder(self.json.JSONEncoder):
+            def default(self, obj):
+                return 'encoder'
+
+        class Custom:
+            pass
+
+        self.assertEqual(self.dumps(Custom(), cls=Encoder), '"encoder"')
+        self.assertEqual(
+            self.dumps(Custom(), cls=Encoder, default=lambda obj: 'default'),
+            '"default"',
+        )
+        sio = StringIO()
+        self.json.dump(Custom(), sio, cls=Encoder,
+                       default=lambda obj: 'default')
+        self.assertEqual(sio.getvalue(), '"default"')
 
     def test_bad_default(self):
         def default(obj):
