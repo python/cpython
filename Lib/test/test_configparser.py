@@ -621,6 +621,34 @@ boolean {self.delimiters[0]} NO
                 e = self.parse_error(cf, error, f)
             self.assertEqual(e.args, expected)
 
+    def test_failed_read_does_not_mutate(self):
+        # gh-95546: a failed parse must not mutate existing values
+        d = self.delimiters[0]
+        cf = self.newconfig()
+        cf.read_string(
+            f"[{self.default_section}]\nshared{d}old\n"
+            f"[server]\nhost{d}old.example\nport{d}8000\n"
+        )
+        with self.assertRaises(configparser.ParsingError):
+            cf.read_string(
+                f"[{self.default_section}]\nshared{d}new\n"
+                f"[server]\nhost{d}new.example\ninvalid line\n"
+                f"[extra]\nx{d}1\n"
+            )
+        self.assertEqual(cf.defaults(), {"shared": "old"})
+        self.assertEqual(cf["server"]["host"], "old.example")
+        self.assertEqual(cf["server"]["port"], "8000")
+        self.assertNotIn("extra", cf)
+        with self.assertRaises(configparser.MissingSectionHeaderError):
+            cf.read_string(f"host{d}new.example\n")
+        self.assertEqual(cf["server"]["host"], "old.example")
+        if self.strict:
+            with self.assertRaises(configparser.DuplicateSectionError):
+                cf.read_string(
+                    f"[server]\nhost{d}new.example\n[server]\nport{d}9000\n"
+                )
+            self.assertEqual(cf["server"]["host"], "old.example")
+
     def parse_error(self, cf, exc, src):
         if hasattr(src, 'readline'):
             sio = src

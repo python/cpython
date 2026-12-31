@@ -1171,10 +1171,30 @@ class RawConfigParser(MutableMapping):
         section names. Please note that comments get stripped off when reading
         configuration files.
         """
+        # Snapshot the current state so that a failed parse does not
+        # mutate the parser (gh-95546).  Values may be lists while
+        # parsing, so copy them as well.
+        def copy_section(section):
+            return self._dict(
+                (name, list(value) if isinstance(value, list) else value)
+                for name, value in section.items()
+            )
+
+        sections = self._dict(
+            (name, copy_section(section))
+            for name, section in self._sections.items()
+        )
+        defaults = copy_section(self._defaults)
+        proxies = self._dict(self._proxies)
         try:
-            ParsingError._raise_all(self._read_inner(fp, fpname))
-        finally:
+            errors = self._read_inner(fp, fpname)
+            ParsingError._raise_all(errors)
             self._join_multiline_values()
+        except BaseException:
+            self._sections = sections
+            self._defaults = defaults
+            self._proxies = proxies
+            raise
 
     def _read_inner(self, fp, fpname):
         st = _ReadState()

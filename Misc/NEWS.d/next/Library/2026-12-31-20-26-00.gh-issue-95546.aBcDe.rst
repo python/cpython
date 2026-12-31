@@ -1,0 +1,2 @@
+:mod:`configparser` now leaves the parser unchanged when reading a
+configuration file fails with a parsing error.
