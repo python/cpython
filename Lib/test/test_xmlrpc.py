@@ -627,12 +627,7 @@ class BinaryTestCase(unittest.TestCase):
         self.assertEqual(str(t2), str(d, "latin-1"))
 
 
-ADDR = PORT = URL = None
-
-# The evt is set twice.  First when the server is ready to serve.
-# Second when the server has been shutdown.  The user must clear
-# the event after it has been set the first time to catch the second set.
-def http_server(evt, numrequests, requestHandler=None, encoding=None):
+def make_http_server(requestHandler=None, encoding=None):
     class TestInstanceClass:
         def div(self, x, y):
             return x // y
@@ -657,46 +652,23 @@ def http_server(evt, numrequests, requestHandler=None, encoding=None):
     if not requestHandler:
         requestHandler = xmlrpc.server.SimpleXMLRPCRequestHandler
     serv = MyXMLRPCServer(("localhost", 0), requestHandler,
-                          encoding=encoding,
-                          logRequests=False, bind_and_activate=False)
-    try:
-        serv.server_bind()
-        global ADDR, PORT, URL
-        ADDR, PORT = serv.socket.getsockname()
-        #connect to IP address directly.  This avoids socket.create_connection()
-        #trying to connect to "localhost" using all address families, which
-        #causes slowdown e.g. on vista which supports AF_INET6.  The server listens
-        #on AF_INET only.
-        URL = "http://%s:%d"%(ADDR, PORT)
-        serv.server_activate()
-        serv.register_introspection_functions()
-        serv.register_multicall_functions()
-        serv.register_function(pow)
-        serv.register_function(lambda x: x, 'têšt')
-        @serv.register_function
-        def my_function():
-            '''This is my function'''
-            return True
-        @serv.register_function(name='add')
-        def _(x, y):
-            return x + y
-        testInstance = TestInstanceClass()
-        serv.register_instance(testInstance, allow_dotted_names=True)
-        evt.set()
+                          encoding=encoding, logRequests=False)
+    serv.register_introspection_functions()
+    serv.register_multicall_functions()
+    serv.register_function(pow)
+    serv.register_function(lambda x: x, 'têšt')
+    @serv.register_function
+    def my_function():
+        '''This is my function'''
+        return True
+    @serv.register_function(name='add')
+    def _(x, y):
+        return x + y
+    testInstance = TestInstanceClass()
+    serv.register_instance(testInstance, allow_dotted_names=True)
+    return serv
 
-        # handle up to 'numrequests' requests
-        while numrequests > 0:
-            serv.handle_request()
-            numrequests -= 1
-
-    except TimeoutError:
-        pass
-    finally:
-        serv.socket.close()
-        PORT = None
-        evt.set()
-
-def http_multi_server(evt, numrequests, requestHandler=None):
+def make_http_multi_server(requestHandler=None):
     class TestInstanceClass:
         def div(self, x, y):
             return x // y
@@ -727,44 +699,21 @@ def http_multi_server(evt, numrequests, requestHandler=None):
             raise RuntimeError("broken dispatcher")
 
     serv = MyXMLRPCServer(("localhost", 0), MyRequestHandler,
-                          logRequests=False, bind_and_activate=False)
-    serv.socket.settimeout(3)
-    serv.server_bind()
-    try:
-        global ADDR, PORT, URL
-        ADDR, PORT = serv.socket.getsockname()
-        #connect to IP address directly.  This avoids socket.create_connection()
-        #trying to connect to "localhost" using all address families, which
-        #causes slowdown e.g. on vista which supports AF_INET6.  The server listens
-        #on AF_INET only.
-        URL = "http://%s:%d"%(ADDR, PORT)
-        serv.server_activate()
-        paths = [
-            "/foo", "/foo/bar",
-            "/foo?k=v", "/foo#frag", "/foo?k=v#frag",
-            "", "/", "/RPC2", "?k=v", "#frag",
-        ]
-        for path in paths:
-            d = serv.add_dispatcher(path, xmlrpc.server.SimpleXMLRPCDispatcher())
-            d.register_introspection_functions()
-            d.register_multicall_functions()
-            d.register_function(lambda p=path: p, 'test')
-        serv.get_dispatcher(paths[0]).register_function(pow)
-        serv.get_dispatcher(paths[1]).register_function(lambda x,y: x+y, 'add')
-        serv.add_dispatcher("/is/broken", BrokenDispatcher())
-        evt.set()
-
-        # handle up to 'numrequests' requests
-        while numrequests > 0:
-            serv.handle_request()
-            numrequests -= 1
-
-    except TimeoutError:
-        pass
-    finally:
-        serv.socket.close()
-        PORT = None
-        evt.set()
+                          logRequests=False)
+    paths = [
+        "/foo", "/foo/bar",
+        "/foo?k=v", "/foo#frag", "/foo?k=v#frag",
+        "", "/", "/RPC2", "?k=v", "#frag",
+    ]
+    for path in paths:
+        d = serv.add_dispatcher(path, xmlrpc.server.SimpleXMLRPCDispatcher())
+        d.register_introspection_functions()
+        d.register_multicall_functions()
+        d.register_function(lambda p=path: p, 'test')
+    serv.get_dispatcher(paths[0]).register_function(pow)
+    serv.get_dispatcher(paths[1]).register_function(lambda x,y: x+y, 'add')
+    serv.add_dispatcher("/is/broken", BrokenDispatcher())
+    return serv
 
 # This function prevents errors like:
 #    <ProtocolError for localhost:57527/RPC2: 500 Internal Server Error>
@@ -785,53 +734,33 @@ def is_unavailable_exception(e):
     if exc_mess and 'temporarily unavailable' in exc_mess.lower():
         return True
 
-def make_request_and_skipIf(condition, reason):
-    # If we skip the test, we have to make a request because
-    # the server created in setUp blocks expecting one to come in.
-    if not condition:
-        return lambda func: func
-    def decorator(func):
-        def make_request_and_skip(self):
-            try:
-                xmlrpclib.ServerProxy(URL).my_function()
-            except (xmlrpclib.ProtocolError, OSError) as e:
-                if not is_unavailable_exception(e):
-                    raise
-            raise unittest.SkipTest(reason)
-        return make_request_and_skip
-    return decorator
+def start_server(testcase, server):
+    # Serve requests in a separate thread until the end of the test.
+    testcase.addCleanup(server.server_close)
+    testcase.addr, testcase.port = server.server_address
+    # Connect to IP address directly.  This avoids socket.create_connection()
+    # trying to connect to "localhost" using all address families.
+    testcase.url = "http://%s:%d" % (testcase.addr, testcase.port)
+    thread = threading.Thread(target=server.serve_forever,
+                              kwargs={'poll_interval': 0.05})
+    thread.start()
+    testcase.addCleanup(thread.join)
+    testcase.addCleanup(server.shutdown)
 
 class BaseServerTestCase(unittest.TestCase):
     requestHandler = None
-    request_count = 1
-    threadFunc = staticmethod(http_server)
+    makeServer = staticmethod(make_http_server)
 
     def setUp(self):
-        # enable traceback reporting
-        xmlrpc.server.SimpleXMLRPCServer._send_traceback_header = True
-
-        self.evt = threading.Event()
-        # start server thread to handle requests
-        serv_args = (self.evt, self.request_count, self.requestHandler)
-        thread = threading.Thread(target=self.threadFunc, args=serv_args)
-        thread.start()
-        self.addCleanup(thread.join)
-
-        # wait for the server to be ready
-        self.evt.wait()
-        self.evt.clear()
-
-    def tearDown(self):
-        # wait on the server thread to terminate
-        self.evt.wait()
-
-        # disable traceback reporting
-        xmlrpc.server.SimpleXMLRPCServer._send_traceback_header = False
+        # enable traceback reporting until the server is stopped
+        self.enterContext(support.swap_attr(xmlrpc.server.SimpleXMLRPCServer,
+                                            '_send_traceback_header', True))
+        start_server(self, self.makeServer(self.requestHandler))
 
 class SimpleServerTestCase(BaseServerTestCase):
     def test_simple1(self):
         try:
-            p = xmlrpclib.ServerProxy(URL)
+            p = xmlrpclib.ServerProxy(self.url)
             self.assertEqual(p.pow(6,8), 6**8)
         except (xmlrpclib.ProtocolError, OSError) as e:
             # ignore failures due to non-blocking socket 'unavailable' errors
@@ -843,7 +772,7 @@ class SimpleServerTestCase(BaseServerTestCase):
         start_string = 'P\N{LATIN SMALL LETTER Y WITH CIRCUMFLEX}t'
         end_string = 'h\N{LATIN SMALL LETTER O WITH HORN}n'
         try:
-            p = xmlrpclib.ServerProxy(URL)
+            p = xmlrpclib.ServerProxy(self.url)
             self.assertEqual(p.add(start_string, end_string),
                              start_string + end_string)
         except (xmlrpclib.ProtocolError, OSError) as e:
@@ -857,7 +786,7 @@ class SimpleServerTestCase(BaseServerTestCase):
         end_string = '\xa4'
 
         try:
-            p = xmlrpclib.ServerProxy(URL, encoding='iso-8859-15')
+            p = xmlrpclib.ServerProxy(self.url, encoding='iso-8859-15')
             self.assertEqual(p.add(start_string, end_string),
                              start_string + end_string)
         except (xmlrpclib.ProtocolError, socket.error) as e:
@@ -868,7 +797,7 @@ class SimpleServerTestCase(BaseServerTestCase):
 
     def test_nonascii_methodname(self):
         try:
-            p = xmlrpclib.ServerProxy(URL, encoding='ascii')
+            p = xmlrpclib.ServerProxy(self.url, encoding='ascii')
             self.assertEqual(p.têšt(42), 42)
         except (xmlrpclib.ProtocolError, socket.error) as e:
             # ignore failures due to non-blocking socket unavailable errors.
@@ -879,7 +808,7 @@ class SimpleServerTestCase(BaseServerTestCase):
     def test_404(self):
         # send POST with http.client, it should return 404 header and
         # 'Not Found' message.
-        with contextlib.closing(http.client.HTTPConnection(ADDR, PORT)) as conn:
+        with contextlib.closing(http.client.HTTPConnection(self.addr, self.port)) as conn:
             conn.request('POST', '/this-is-not-valid')
             response = conn.getresponse()
 
@@ -892,7 +821,7 @@ class SimpleServerTestCase(BaseServerTestCase):
                                 'system.methodSignature', 'system.multicall',
                                 'Fixture'])
         try:
-            p = xmlrpclib.ServerProxy(URL)
+            p = xmlrpclib.ServerProxy(self.url)
             meth = p.system.listMethods()
             self.assertEqual(set(meth), expected_methods)
         except (xmlrpclib.ProtocolError, OSError) as e:
@@ -905,7 +834,7 @@ class SimpleServerTestCase(BaseServerTestCase):
     def test_introspection2(self):
         try:
             # test _methodHelp()
-            p = xmlrpclib.ServerProxy(URL)
+            p = xmlrpclib.ServerProxy(self.url)
             divhelp = p.system.methodHelp('div')
             self.assertEqual(divhelp, 'This is the div function')
         except (xmlrpclib.ProtocolError, OSError) as e:
@@ -914,12 +843,12 @@ class SimpleServerTestCase(BaseServerTestCase):
                 # protocol error; provide additional information in test output
                 self.fail("%s\n%s" % (e, getattr(e, "headers", "")))
 
-    @make_request_and_skipIf(sys.flags.optimize >= 2,
+    @unittest.skipIf(sys.flags.optimize >= 2,
                      "Docstrings are omitted with -O2 and above")
     def test_introspection3(self):
         try:
             # test native doc
-            p = xmlrpclib.ServerProxy(URL)
+            p = xmlrpclib.ServerProxy(self.url)
             myfunction = p.system.methodHelp('my_function')
             self.assertEqual(myfunction, 'This is my function')
         except (xmlrpclib.ProtocolError, OSError) as e:
@@ -932,7 +861,7 @@ class SimpleServerTestCase(BaseServerTestCase):
         # the SimpleXMLRPCServer doesn't support signatures, but
         # at least check that we can try making the call
         try:
-            p = xmlrpclib.ServerProxy(URL)
+            p = xmlrpclib.ServerProxy(self.url)
             divsig = p.system.methodSignature('div')
             self.assertEqual(divsig, 'signatures not supported')
         except (xmlrpclib.ProtocolError, OSError) as e:
@@ -943,7 +872,7 @@ class SimpleServerTestCase(BaseServerTestCase):
 
     def test_multicall(self):
         try:
-            p = xmlrpclib.ServerProxy(URL)
+            p = xmlrpclib.ServerProxy(self.url)
             multicall = xmlrpclib.MultiCall(p)
             multicall.add(2,3)
             multicall.pow(6,8)
@@ -960,7 +889,7 @@ class SimpleServerTestCase(BaseServerTestCase):
 
     def test_non_existing_multicall(self):
         try:
-            p = xmlrpclib.ServerProxy(URL)
+            p = xmlrpclib.ServerProxy(self.url)
             multicall = xmlrpclib.MultiCall(p)
             multicall.this_is_not_exists()
             result = multicall()
@@ -991,26 +920,26 @@ class SimpleServerTestCase(BaseServerTestCase):
 
     def test_allow_dotted_names_true(self):
         # XXX also need allow_dotted_names_false test.
-        server = xmlrpclib.ServerProxy("http://%s:%d/RPC2" % (ADDR, PORT))
+        server = xmlrpclib.ServerProxy(self.url + "/RPC2")
         data = server.Fixture.getData()
         self.assertEqual(data, '42')
 
     def test_unicode_host(self):
-        server = xmlrpclib.ServerProxy("http://%s:%d/RPC2" % (ADDR, PORT))
+        server = xmlrpclib.ServerProxy(self.url + "/RPC2")
         self.assertEqual(server.add("a", "\xe9"), "a\xe9")
 
     def test_partial_post(self):
         # Check that a partial POST doesn't make the server loop: issue #14001.
-        with contextlib.closing(socket.create_connection((ADDR, PORT))) as conn:
+        with contextlib.closing(socket.create_connection((self.addr, self.port))) as conn:
             conn.send('POST /RPC2 HTTP/1.0\r\n'
                       'Content-Length: 100\r\n\r\n'
                       'bye HTTP/1.1\r\n'
-                      f'Host: {ADDR}:{PORT}\r\n'
+                      f'Host: {self.addr}:{self.port}\r\n'
                       'Accept-Encoding: identity\r\n'
                       'Content-Length: 0\r\n\r\n'.encode('ascii'))
 
     def test_context_manager(self):
-        with xmlrpclib.ServerProxy(URL) as server:
+        with xmlrpclib.ServerProxy(self.url) as server:
             server.add(2, 3)
             self.assertNotEqual(server('transport')._connection,
                                 (None, None))
@@ -1019,7 +948,7 @@ class SimpleServerTestCase(BaseServerTestCase):
 
     def test_context_manager_method_error(self):
         try:
-            with xmlrpclib.ServerProxy(URL) as server:
+            with xmlrpclib.ServerProxy(self.url) as server:
                 server.add(2, "a")
         except xmlrpclib.Fault:
             pass
@@ -1029,15 +958,15 @@ class SimpleServerTestCase(BaseServerTestCase):
 
 class SimpleServerEncodingTestCase(BaseServerTestCase):
     @staticmethod
-    def threadFunc(evt, numrequests, requestHandler=None, encoding=None):
-        http_server(evt, numrequests, requestHandler, 'iso-8859-15')
+    def makeServer(requestHandler=None):
+        return make_http_server(requestHandler, 'iso-8859-15')
 
     def test_server_encoding(self):
         start_string = '\u20ac'
         end_string = '\xa4'
 
         try:
-            p = xmlrpclib.ServerProxy(URL)
+            p = xmlrpclib.ServerProxy(self.url)
             self.assertEqual(p.add(start_string, end_string),
                              start_string + end_string)
         except (xmlrpclib.ProtocolError, socket.error) as e:
@@ -1048,61 +977,60 @@ class SimpleServerEncodingTestCase(BaseServerTestCase):
 
 
 class MultiPathServerTestCase(BaseServerTestCase):
-    threadFunc = staticmethod(http_multi_server)
-    request_count = 2
+    makeServer = staticmethod(make_http_multi_server)
     def test_path1(self):
-        p = xmlrpclib.ServerProxy(URL+"/foo")
+        p = xmlrpclib.ServerProxy(self.url+"/foo")
         self.assertEqual(p.pow(6,8), 6**8)
         self.assertRaises(xmlrpclib.Fault, p.add, 6, 8)
 
     def test_path2(self):
-        p = xmlrpclib.ServerProxy(URL+"/foo/bar")
+        p = xmlrpclib.ServerProxy(self.url+"/foo/bar")
         self.assertEqual(p.add(6,8), 6+8)
         self.assertRaises(xmlrpclib.Fault, p.pow, 6, 8)
 
     @support.requires_resource('walltime')
     def test_path3(self):
-        p = xmlrpclib.ServerProxy(URL+"/is/broken")
+        p = xmlrpclib.ServerProxy(self.url+"/is/broken")
         self.assertRaises(xmlrpclib.Fault, p.add, 6, 8)
 
     @support.requires_resource('walltime')
     def test_invalid_path(self):
-        p = xmlrpclib.ServerProxy(URL+"/invalid")
+        p = xmlrpclib.ServerProxy(self.url+"/invalid")
         self.assertRaises(xmlrpclib.Fault, p.add, 6, 8)
 
     @support.requires_resource('walltime')
     def test_path_query_fragment(self):
-        p = xmlrpclib.ServerProxy(URL+"/foo?k=v#frag")
+        p = xmlrpclib.ServerProxy(self.url+"/foo?k=v#frag")
         self.assertEqual(p.test(), "/foo?k=v#frag")
 
     @support.requires_resource('walltime')
     def test_path_fragment(self):
-        p = xmlrpclib.ServerProxy(URL+"/foo#frag")
+        p = xmlrpclib.ServerProxy(self.url+"/foo#frag")
         self.assertEqual(p.test(), "/foo#frag")
 
     @support.requires_resource('walltime')
     def test_path_query(self):
-        p = xmlrpclib.ServerProxy(URL+"/foo?k=v")
+        p = xmlrpclib.ServerProxy(self.url+"/foo?k=v")
         self.assertEqual(p.test(), "/foo?k=v")
 
     @support.requires_resource('walltime')
     def test_empty_path(self):
-        p = xmlrpclib.ServerProxy(URL)
+        p = xmlrpclib.ServerProxy(self.url)
         self.assertEqual(p.test(), "/RPC2")
 
     @support.requires_resource('walltime')
     def test_root_path(self):
-        p = xmlrpclib.ServerProxy(URL + "/")
+        p = xmlrpclib.ServerProxy(self.url + "/")
         self.assertEqual(p.test(), "/")
 
     @support.requires_resource('walltime')
     def test_empty_path_query(self):
-        p = xmlrpclib.ServerProxy(URL + "?k=v")
+        p = xmlrpclib.ServerProxy(self.url + "?k=v")
         self.assertEqual(p.test(), "?k=v")
 
     @support.requires_resource('walltime')
     def test_empty_path_fragment(self):
-        p = xmlrpclib.ServerProxy(URL + "#frag")
+        p = xmlrpclib.ServerProxy(self.url + "#frag")
         self.assertEqual(p.test(), "#frag")
 
 
@@ -1134,7 +1062,7 @@ class BaseKeepaliveServerTestCase(BaseServerTestCase):
 #does indeed serve subsequent requests on the same connection
 class KeepaliveServerTestCase1(BaseKeepaliveServerTestCase):
     def test_two(self):
-        p = xmlrpclib.ServerProxy(URL)
+        p = xmlrpclib.ServerProxy(self.url)
         #do three requests.
         self.assertEqual(p.pow(6,8), 6**8)
         self.assertEqual(p.pow(6,8), 6**8)
@@ -1152,11 +1080,8 @@ class KeepaliveServerTestCase1(BaseKeepaliveServerTestCase):
 #test special attribute access on the serverproxy, through the __call__
 #function.
 class KeepaliveServerTestCase2(BaseKeepaliveServerTestCase):
-    #ask for two keepalive requests to be handled.
-    request_count=2
-
     def test_close(self):
-        p = xmlrpclib.ServerProxy(URL)
+        p = xmlrpclib.ServerProxy(self.url)
         #do some requests with close.
         self.assertEqual(p.pow(6,8), 6**8)
         self.assertEqual(p.pow(6,8), 6**8)
@@ -1175,7 +1100,7 @@ class KeepaliveServerTestCase2(BaseKeepaliveServerTestCase):
 
 
     def test_transport(self):
-        p = xmlrpclib.ServerProxy(URL)
+        p = xmlrpclib.ServerProxy(self.url)
         #do some requests with close.
         self.assertEqual(p.pow(6,8), 6**8)
         p("transport").close() #same as above, really.
@@ -1218,7 +1143,7 @@ class GzipServerTestCase(BaseServerTestCase):
     def test_gzip_request(self):
         t = self.Transport()
         t.encode_threshold = None
-        p = xmlrpclib.ServerProxy(URL, transport=t)
+        p = xmlrpclib.ServerProxy(self.url, transport=t)
         self.assertEqual(p.pow(6,8), 6**8)
         a = self.RequestHandler.content_length
         t.encode_threshold = 0 #turn on request encoding
@@ -1231,7 +1156,7 @@ class GzipServerTestCase(BaseServerTestCase):
         t = self.Transport()
         t.encode_threshold = None
         t.fake_gzip = True
-        p = xmlrpclib.ServerProxy(URL, transport=t)
+        p = xmlrpclib.ServerProxy(self.url, transport=t)
         cm = self.assertRaisesRegex(xmlrpclib.ProtocolError,
                                     re.compile(r"\b400\b"))
         with cm:
@@ -1240,7 +1165,7 @@ class GzipServerTestCase(BaseServerTestCase):
 
     def test_gzip_response(self):
         t = self.Transport()
-        p = xmlrpclib.ServerProxy(URL, transport=t)
+        p = xmlrpclib.ServerProxy(self.url, transport=t)
         old = self.requestHandler.encode_threshold
         self.requestHandler.encode_threshold = None #no encoding
         self.assertEqual(p.pow(6,8), 6**8)
@@ -1297,7 +1222,7 @@ class HeadersServerTestCase(BaseServerTestCase):
             self.assertEqual(headers.get(key), value)
 
     def test_header(self):
-        p = xmlrpclib.ServerProxy(URL, headers=[('X-Test', 'foo')])
+        p = xmlrpclib.ServerProxy(self.url, headers=[('X-Test', 'foo')])
         self.assertEqual(p.pow(6, 8), 6**8)
 
         headers = self.RequestHandler.test_headers
@@ -1305,7 +1230,7 @@ class HeadersServerTestCase(BaseServerTestCase):
 
     def test_header_many(self):
         p = xmlrpclib.ServerProxy(
-            URL, headers=[('X-Test', 'foo'), ('X-Test-Second', 'bar')])
+            self.url, headers=[('X-Test', 'foo'), ('X-Test-Second', 'bar')])
         self.assertEqual(p.pow(6, 8), 6**8)
 
         headers = self.RequestHandler.test_headers
@@ -1313,21 +1238,21 @@ class HeadersServerTestCase(BaseServerTestCase):
             headers, {'X-Test': 'foo', 'X-Test-Second': 'bar'})
 
     def test_header_empty(self):
-        p = xmlrpclib.ServerProxy(URL, headers=[])
+        p = xmlrpclib.ServerProxy(self.url, headers=[])
         self.assertEqual(p.pow(6, 8), 6**8)
 
         headers = self.RequestHandler.test_headers
         self.assertContainsAdditionalHeaders(headers, {})
 
     def test_header_tuple(self):
-        p = xmlrpclib.ServerProxy(URL, headers=(('X-Test', 'foo'),))
+        p = xmlrpclib.ServerProxy(self.url, headers=(('X-Test', 'foo'),))
         self.assertEqual(p.pow(6, 8), 6**8)
 
         headers = self.RequestHandler.test_headers
         self.assertContainsAdditionalHeaders(headers, {'X-Test': 'foo'})
 
     def test_header_items(self):
-        p = xmlrpclib.ServerProxy(URL, headers={'X-Test': 'foo'}.items())
+        p = xmlrpclib.ServerProxy(self.url, headers={'X-Test': 'foo'}.items())
         self.assertEqual(p.pow(6, 8), 6**8)
 
         headers = self.RequestHandler.test_headers
@@ -1364,25 +1289,13 @@ class FailingMessageClass(http.client.HTTPMessage):
 
 class FailingServerTestCase(unittest.TestCase):
     def setUp(self):
-        self.evt = threading.Event()
-        # start server thread to handle requests
-        serv_args = (self.evt, 1)
-        thread = threading.Thread(target=http_server, args=serv_args)
-        thread.start()
-        self.addCleanup(thread.join)
-
-        # wait for the server to be ready
-        self.evt.wait()
-        self.evt.clear()
-
-    def tearDown(self):
-        # wait on the server thread to terminate
-        self.evt.wait()
-        # reset flag
-        xmlrpc.server.SimpleXMLRPCServer._send_traceback_header = False
-        # reset message class
-        default_class = http.client.HTTPMessage
-        xmlrpc.server.SimpleXMLRPCRequestHandler.MessageClass = default_class
+        # tests change the flag and the message class
+        self.enterContext(support.swap_attr(xmlrpc.server.SimpleXMLRPCServer,
+                                            '_send_traceback_header', False))
+        self.enterContext(support.swap_attr(
+            xmlrpc.server.SimpleXMLRPCRequestHandler,
+            'MessageClass', http.client.HTTPMessage))
+        start_server(self, make_http_server())
 
     def test_basic(self):
         # check that flag is false by default
@@ -1394,7 +1307,7 @@ class FailingServerTestCase(unittest.TestCase):
 
         # test a call that shouldn't fail just as a smoke test
         try:
-            p = xmlrpclib.ServerProxy(URL)
+            p = xmlrpclib.ServerProxy(self.url)
             self.assertEqual(p.pow(6,8), 6**8)
         except (xmlrpclib.ProtocolError, OSError) as e:
             # ignore failures due to non-blocking socket 'unavailable' errors
@@ -1407,7 +1320,7 @@ class FailingServerTestCase(unittest.TestCase):
         xmlrpc.server.SimpleXMLRPCRequestHandler.MessageClass = FailingMessageClass
 
         try:
-            p = xmlrpclib.ServerProxy(URL)
+            p = xmlrpclib.ServerProxy(self.url)
             p.pow(6,8)
         except (xmlrpclib.ProtocolError, OSError) as e:
             # ignore failures due to non-blocking socket 'unavailable' errors
@@ -1427,7 +1340,7 @@ class FailingServerTestCase(unittest.TestCase):
         xmlrpc.server.SimpleXMLRPCServer._send_traceback_header = True
 
         try:
-            p = xmlrpclib.ServerProxy(URL)
+            p = xmlrpclib.ServerProxy(self.url)
             p.pow(6,8)
         except (xmlrpclib.ProtocolError, OSError) as e:
             # ignore failures due to non-blocking socket 'unavailable' errors

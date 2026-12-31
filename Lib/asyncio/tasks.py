@@ -13,7 +13,6 @@ __all__ = (
 import concurrent.futures
 import contextvars
 import functools
-import inspect
 import itertools
 import math
 import types
@@ -25,8 +24,10 @@ from . import coroutines
 from . import events
 from . import exceptions
 from . import futures
-from . import queues
-from . import timeouts
+
+lazy import inspect
+lazy from . import queues
+lazy from . import timeouts
 
 # Helper to generate new task names
 # This uses itertools.count() instead of a "+= 1" operation because the latter
@@ -619,6 +620,8 @@ class _AsCompletedIterator:
             futures.future_discard_from_awaited_by(f, self._waiter)
             self._done.put_nowait(None)  # Sentinel for _wait_for_one().
         self._todo.clear()  # Can't do todo.remove(f) in the loop.
+        # Break the cycle between the iterator and its timer handle.
+        self._timeout_handle = None
 
     def _handle_completion(self, f):
         if not self._todo:

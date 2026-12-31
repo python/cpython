@@ -261,7 +261,7 @@ jobs:
       matrix:
         os: [ubuntu-26.04]
         ssllib:
-          # See Tools/ssl/make_ssl_data.py for notes on adding a new version
+          # Also add new versions to Tools/ssl/multissltests.py
           ## OpenSSL
           # Keep 1.1.1w in our list despite it being upstream EOL and otherwise
           # unsupported as it most resembles other 1.1.1-work-a-like ssl APIs
