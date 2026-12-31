@@ -31,7 +31,6 @@ from test.support import (
     captured_stdout,
     requires_remote_subprocess_debugging,
     SHORT_TIMEOUT,
-    captured_stdout,
     os_helper,
     socket_helper,
 )
