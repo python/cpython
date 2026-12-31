@@ -41,6 +41,13 @@ from test.support import threading_helper
 CLOCK_RES = 0.050
 
 
+# Some platforms drop connections to a bound but non-listening port,
+# so connect() would only time out.
+DROPS_CONNECTIONS_TO_BOUND_PORT = (
+    support.is_apple
+    or sys.platform.startswith(('aix', 'netbsd', 'openbsd')))
+
+
 def data_file(*filename):
     fullname = os.path.join(support.TEST_HOME_DIR, *filename)
     if os.path.isfile(fullname):

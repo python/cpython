@@ -1480,9 +1480,7 @@ class StreamTests(test_utils.TestCase):
                 sock6.bind((socket_helper.HOSTv6, port))
             except OSError:
                 self.skipTest(f'cannot bind {socket_helper.HOSTv6} port {port}')
-        if support.is_apple:
-            # Apple platforms drop connections to a bound but non-listening
-            # port, so connect() would only time out.
+        if test_utils.DROPS_CONNECTIONS_TO_BOUND_PORT:
             for s in reserved:
                 s.close()
 
