@@ -773,6 +773,9 @@ class ProactorEventLoop(proactor_events.BaseProactorEventLoop):
             transp.close()
             await tasks.shield(transp._wait())
             raise
+        finally:
+            # Needed to break cycles when an exception occurs.
+            waiter = None
 
         return transp
 

@@ -105,6 +105,7 @@ class Handle:
             if self._source_traceback:
                 context['source_traceback'] = self._source_traceback
             self._loop.call_exception_handler(context)
+            context = None  # Needed to break cycles with the exception.
         self = None  # Needed to break cycles when an exception occurs.
 
 # _ThreadSafeHandle is used for callbacks scheduled with call_soon_threadsafe
