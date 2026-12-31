@@ -2138,6 +2138,57 @@ class SizeofTest(unittest.TestCase):
         self.assertIsNone(cur.firstiter)
         self.assertIsNone(cur.finalizer)
 
+    def test_asyncgen_hooks_audit_rollback(self):
+        code = textwrap.dedent('''
+            import sys
+            import weakref
+
+            events = []
+            def hook(event, args):
+                if event.startswith("sys.set_asyncgen_hook_"):
+                    events.append(event)
+                if event == "sys.set_asyncgen_hook_firstiter":
+                    raise RuntimeError("blocked")
+
+            def f1(agen):
+                pass
+
+            ref = weakref.ref(f1)
+            sys.set_asyncgen_hooks(finalizer=f1)
+            del f1
+
+            sys.addaudithook(hook)
+
+            for new_finalizer in (lambda a: None, None):
+                events.clear()
+                try:
+                    sys.set_asyncgen_hooks(
+                        firstiter=lambda a: None,
+                        finalizer=new_finalizer,
+                    )
+                except RuntimeError:
+                    pass
+                else:
+                    raise AssertionError("expected RuntimeError")
+                assert ref() is not None
+                assert sys.get_asyncgen_hooks().finalizer is ref()
+                assert events == [
+                    "sys.set_asyncgen_hook_finalizer",
+                    "sys.set_asyncgen_hook_firstiter",
+                ], events
+
+            events.clear()
+            try:
+                sys.set_asyncgen_hooks(firstiter=lambda a: None)
+            except RuntimeError:
+                pass
+            else:
+                raise AssertionError("expected RuntimeError")
+            assert sys.get_asyncgen_hooks().finalizer is ref()
+            assert events == ["sys.set_asyncgen_hook_firstiter"], events
+        ''')
+        assert_python_ok('-c', code)
+
     def test_changing_sys_stderr_and_removing_reference(self):
         # If the default displayhook doesn't take a strong reference
         # to sys.stderr the following code can crash. See bpo-43660

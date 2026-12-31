@@ -1480,31 +1480,29 @@ sys_set_asyncgen_hooks_impl(PyObject *module, PyObject *firstiter,
         }
     }
 
-    PyObject *cur_finalizer = _PyEval_GetAsyncGenFinalizer();
-
-    if (finalizer && finalizer != Py_None) {
-        if (_PyEval_SetAsyncGenFinalizer(finalizer) < 0) {
+    PyObject *cur_finalizer = NULL;
+    if (finalizer) {
+        cur_finalizer = Py_XNewRef(_PyEval_GetAsyncGenFinalizer());
+        PyObject *new_finalizer = finalizer == Py_None ? NULL : finalizer;
+        if (_PyEval_SetAsyncGenFinalizer(new_finalizer) < 0) {
+            Py_XDECREF(cur_finalizer);
             return NULL;
         }
     }
-    else if (finalizer == Py_None && _PyEval_SetAsyncGenFinalizer(NULL) < 0) {
-        return NULL;
-    }
 
-    if (firstiter && firstiter != Py_None) {
-        if (_PyEval_SetAsyncGenFirstiter(firstiter) < 0) {
-            goto error;
+    if (firstiter) {
+        PyObject *new_firstiter = firstiter == Py_None ? NULL : firstiter;
+        if (_PyEval_SetAsyncGenFirstiter(new_firstiter) < 0) {
+            if (finalizer) {
+                PyThreadState *tstate = _PyThreadState_GET();
+                Py_XSETREF(tstate->async_gen_finalizer, cur_finalizer);
+            }
+            return NULL;
         }
     }
-    else if (firstiter == Py_None && _PyEval_SetAsyncGenFirstiter(NULL) < 0) {
-        goto error;
-    }
 
+    Py_XDECREF(cur_finalizer);
     Py_RETURN_NONE;
-
-error:
-    _PyEval_SetAsyncGenFinalizer(cur_finalizer);
-    return NULL;
 }
 
 /*[clinic input]
