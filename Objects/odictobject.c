@@ -1751,12 +1751,11 @@ odictiter_set_exhausted(odictiterobject *di)
 /* In order to protect against modifications during iteration, we track
  * the current key instead of the current node. */
 static PyObject *
-odictiter_nextkey_lock_held(odictiterobject *di)
+odictiter_nextkey_lock_held(odictiterobject *di, PyODictObject *od)
 {
-    assert(di->di_odict != NULL);
     _Py_CRITICAL_SECTION_ASSERT_OBJECT_LOCKED(di);
-    _Py_CRITICAL_SECTION_ASSERT_OBJECT_LOCKED(di->di_odict);
-    PyObject *key = NULL;
+    _Py_CRITICAL_SECTION_ASSERT_OBJECT_LOCKED(od);
+    PyObject *key;
     _ODictNode *node;
     int reversed = di->kind & _odict_ITER_REVERSED;
 
@@ -1764,51 +1763,49 @@ odictiter_nextkey_lock_held(odictiterobject *di)
         goto done;  /* We're already done. */
 
     /* Check for unsupported changes. */
-    if (di->di_odict->od_state != di->di_state) {
+    if (od->od_state != di->di_state) {
         PyErr_SetString(PyExc_RuntimeError,
                         "OrderedDict mutated during iteration");
         goto done;
     }
-    if (di->di_size != PyODict_SIZE(di->di_odict)) {
+    if (di->di_size != PyODict_SIZE(od)) {
         PyErr_SetString(PyExc_RuntimeError,
                         "OrderedDict changed size during iteration");
         di->di_size = -1; /* Make this state sticky */
         return NULL;
     }
 
-    /* Get the key. */
-    node = _odict_find_node(di->di_odict, di->di_current);
+    /* Get the key.  The lookup can run arbitrary code, which may change
+     * di_current, so hold our own reference. */
+    key = Py_NewRef(di->di_current);
+    node = _odict_find_node(od, key);
     if (node == NULL) {
         if (!PyErr_Occurred())
-            PyErr_SetObject(PyExc_KeyError, di->di_current);
+            PyErr_SetObject(PyExc_KeyError, key);
         /* Must have been deleted. */
         Py_CLEAR(di->di_current);
+        Py_DECREF(key);
         return NULL;
     }
-    key = di->di_current;
 
     /* Advance to the next key. */
     node = reversed ? _odictnode_PREV(node) : _odictnode_NEXT(node);
-    if (node == NULL) {
-        /* Reached the end. */
-        di->di_current = NULL;
-    }
-    else {
-        di->di_current = Py_NewRef(_odictnode_KEY(node));
-    }
+    /* The new value is NULL if we reached the end. */
+    Py_XSETREF(di->di_current,
+               node ? Py_NewRef(_odictnode_KEY(node)) : NULL);
 
     return key;
 
 done:
     odictiter_set_exhausted(di);
-    return key;
+    return NULL;
 }
 
 static PyObject *
-odictiter_iternext_lock_held(odictiterobject *di)
+odictiter_iternext_lock_held(odictiterobject *di, PyODictObject *od)
 {
     PyObject *result, *value;
-    PyObject *key = odictiter_nextkey_lock_held(di);  /* new reference */
+    PyObject *key = odictiter_nextkey_lock_held(di, od);  /* new reference */
 
     if (key == NULL)
         return NULL;
@@ -1818,7 +1815,7 @@ odictiter_iternext_lock_held(odictiterobject *di)
         return key;
     }
 
-    if (PyDict_GetItemRef((PyObject *)di->di_odict, key, &value) != 1) {
+    if (PyDict_GetItemRef((PyObject *)od, key, &value) != 1) {
         if (!PyErr_Occurred())
             PyErr_SetObject(PyExc_KeyError, key);
         Py_DECREF(key);
@@ -1864,15 +1861,19 @@ static PyObject *
 odictiter_iternext(PyObject *self)
 {
     odictiterobject *di = (odictiterobject *)self;
-    if (di->di_odict == NULL) {
+    // Hold a reference: the step can run arbitrary code, which may exhaust the
+    // iterator and clear di_odict.
+    PyODictObject *od = (PyODictObject *)Py_XNewRef(di->di_odict);
+    if (od == NULL) {
         return NULL;
     }
     PyObject *res;
     // Lock both objects for the whole step: with nested critical sections,
     // blocking on the odict would release the iterator's lock.
-    Py_BEGIN_CRITICAL_SECTION2(di, di->di_odict);
-    res = odictiter_iternext_lock_held(di);
+    Py_BEGIN_CRITICAL_SECTION2(di, od);
+    res = odictiter_iternext_lock_held(di, od);
     Py_END_CRITICAL_SECTION2();
+    Py_DECREF(od);
     return res;
 }
 
