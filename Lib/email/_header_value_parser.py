@@ -894,6 +894,10 @@ class MessageIDList(TokenList):
     def message_ids(self):
         return [x for x in self if x.token_type=='msg-id']
 
+class ListURLs(TokenList):
+    token_type = 'list-urls'
+    as_ew_allowed = False
+
 class Header(TokenList):
     token_type = 'header'
 
@@ -2220,6 +2224,24 @@ def parse_message_ids(value):
                 errors.InvalidHeaderDefect("Invalid msg-id: {!r}".format(ex)))
             break
     return message_id_list
+
+def parse_list_urls(value):
+    """list-help       =   "List-Help:" "<" URL ">" *("," "<" URL ">") CRLF
+
+    The other RFC 2369 headers have the same syntax.  Whitespace is not
+    significant in them, and the URLs can't contain encoded words.
+    """
+    unstructured = get_unstructured(value)
+    if not str(unstructured).isascii():
+        # Invalid, but only encoded words can represent it.
+        return unstructured
+    list_urls = ListURLs()
+    # Allow folding between URLs that are only separated by a comma.
+    for word in str(unstructured).replace('>,<', '>, <').split():
+        if list_urls:
+            list_urls.append(WhiteSpaceTerminal(' ', 'fws'))
+        list_urls.append(ValueTerminal(word, 'utext'))
+    return list_urls
 
 #
 # XXX: As I begin to add additional header parsers, I'm realizing we probably

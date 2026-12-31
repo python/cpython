@@ -1,0 +1,3 @@
+The :mod:`email` package no longer folds long URLs in :rfc:`2369` headers, such
+as :mailheader:`List-Unsubscribe`, into encoded words, which are not allowed
+there.

@@ -3044,6 +3044,28 @@ class TestParser(TestParserMixin, TestEmailBase):
             )
         self.assertEqual(message_ids.token_type, 'message-id-list')
 
+    # parse_list_urls
+
+    def test_parse_list_urls(self):
+        list_urls = self._test_parse_x(
+            parser.parse_list_urls,
+            "<mailto:u@example.com> (by mail),\t<https://example.com/u> ",
+            "<mailto:u@example.com> (by mail), <https://example.com/u>",
+            "<mailto:u@example.com> (by mail), <https://example.com/u>",
+            [],
+            )
+        self.assertEqual(list_urls.token_type, 'list-urls')
+
+    def test_parse_list_urls_non_ascii(self):
+        list_urls = self._test_parse_x(
+            parser.parse_list_urls,
+            "<https://example.com/u> (für alle)",
+            "<https://example.com/u> (für alle)",
+            "<https://example.com/u> (für alle)",
+            [],
+            )
+        self.assertEqual(list_urls.token_type, 'unstructured')
+
 
 
 @parameterize

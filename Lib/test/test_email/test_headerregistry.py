@@ -1876,6 +1876,34 @@ class TestFolding(TestHeaderBase):
             '<referenceid1thatislongerthan@maxlinelength.com>\n'
             ' <referenceid2thatislongerthan@maxlinelength.com>\n')
 
+    def test_fold_list_urls(self):
+        mail = '<mailto:unsubscribe@example.com?subject=' + 'x' * 60 + '>'
+        web = '<https://example.com/unsubscribe?token=' + 'x' * 60 + '>'
+        for name in ('List-Archive', 'List-Help', 'List-Owner', 'List-Post',
+                     'List-Subscribe', 'List-Unsubscribe'):
+            with self.subTest(name=name):
+                h = self.make_header(name, f'{mail},  {web},{mail} ')
+                self.assertEqual(h.fold(policy=policy.default),
+                                 f'{name}:\n {mail},\n {web},\n {mail}\n')
+
+    def test_fold_list_urls_with_encoded_words(self):
+        # Previous versions wrote long URLs as encoded words.
+        h = self.make_header(
+            'List-Unsubscribe',
+            '=?utf-8?q?=3Chttps=3A//example=2Ecom/?= =?utf-8?q?unsubscribe=3E?=')
+        self.assertEqual(
+            h.fold(policy=policy.default.clone(max_line_length=20)),
+            'List-Unsubscribe:\n <https://example.com/unsubscribe>\n')
+        # A line break in an encoded word must not start a new header.
+        h = self.make_header('List-Help', '=?utf-8?q?=3Curl=3E=0AX=3A_y?=')
+        self.assertEqual(h.fold(policy=policy.default), 'List-Help: <url> X: y\n')
+
+    def test_fold_list_urls_non_ascii(self):
+        h = self.make_header('List-Help', '<https://example.com/> (für alle)')
+        self.assertEqual(
+            h.fold(policy=policy.default),
+            'List-Help: <https://example.com/> =?utf-8?q?=28f=C3=BCr?= alle)\n')
+
 
 if __name__ == '__main__':
     unittest.main()
