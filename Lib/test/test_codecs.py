@@ -13,7 +13,7 @@ from unittest import mock
 import warnings
 
 from test import support
-from test.support import os_helper
+from test.support import import_helper, os_helper
 from test.support import warnings_helper
 
 try:
@@ -1390,7 +1390,11 @@ class PunycodeTest(unittest.TestCase):
             (b"Proprostnemluvesky-&uyb24dma41a", "strict", UnicodeDecodeError("punycode", b"", 19, 20, "")),
             (b"Proprostnemluvesky-uyb24d&ma41a", "strict", UnicodeDecodeError("punycode", b"", 25, 26, "")),
             (b"Proprostnemluvesky-uyb24dma41a&", "strict", UnicodeDecodeError("punycode", b"", 30, 31, "")),
+            # A delimiter not preceded by any basic code point (RFC 3492, 6.2)
+            (b"-", "strict", UnicodeDecodeError("punycode", b"", 0, 1, "")),
+            (b"-80a1acny", "strict", UnicodeDecodeError("punycode", b"", 0, 1, "")),
             (b"xn--w&", "ignore", "xn-"),
+            (b"-80a1acny", "ignore", ""),
         ]
         for puny, errors, expected in testcases:
             with self.subTest(puny=puny, errors=errors):
@@ -1466,6 +1470,24 @@ class Utf7ImapTest(unittest.TestCase):
             'x'.encode('utf-7-imap', 'replace')
         with self.assertRaises(UnicodeError):
             b'x'.decode('utf-7-imap', 'ignore')
+
+    @support.subTests('uni,encoded', utf_7_imap_testcases)
+    def test_incremental_decode(self, uni, encoded):
+        # A shift sequence split across chunks is not an error: the joined
+        # output has to match the stateless decoder.
+        decoder = codecs.getincrementaldecoder('utf-7-imap')()
+        out = ''.join(decoder.decode(encoded[i:i + 1])
+                      for i in range(len(encoded)))
+        self.assertEqual(out + decoder.decode(b'', True), uni)
+
+    def test_stream_read(self):
+        # Reading a fixed number of characters stops inside a shift sequence.
+        uni = '\u53f0' * 2000
+        encoded = uni.encode('utf-7-imap')
+        with io.TextIOWrapper(io.BytesIO(encoded), encoding='utf-7-imap') as f:
+            self.assertEqual(f.read(100), uni[:100])
+        chunks = [encoded[i:i + 16] for i in range(0, len(encoded), 16)]
+        self.assertEqual(''.join(codecs.iterdecode(chunks, 'utf-7-imap')), uni)
 
     def test_stateless(self):
         # The codec is registered and exposes the standard interface.
@@ -1667,6 +1689,8 @@ class IDNACodecTest(unittest.TestCase):
         (b"xn--pythn-&mua.org", UnicodeDecodeError("idna", b"xn--pythn-&mua.org", 10, 11, "")),
         (b"xn--pythn-m&ua.org", UnicodeDecodeError("idna", b"xn--pythn-m&ua.org", 11, 12, "")),
         (b"xn--pythn-mua&.org", UnicodeDecodeError("idna", b"xn--pythn-mua&.org", 13, 14, "")),
+        (b"bugs.xn--pythn-&mua.org", UnicodeDecodeError("idna", b"bugs.xn--pythn-&mua.org", 15, 16, "")),
+        (b".xn--pythn-&mua.org", UnicodeDecodeError("idna", b".xn--pythn-&mua.org", 11, 12, "")),
     ]
     invalid_encode_testcases = [
         (f"foo.{'\xff'*60}", UnicodeEncodeError("idna", f"foo.{'\xff'*60}", 4, 64, "")),
@@ -1785,6 +1809,22 @@ class IDNACodecTest(unittest.TestCase):
         self.assertEqual(decoder.decode(b"ple-9ta.o", ), "\xe4xample.")
         self.assertEqual(decoder.decode(b"rg."), "org.")
         self.assertEqual(decoder.decode(b"", True), "")
+
+    def test_incremental_decode_leading_empty_labels(self):
+        # The dot after an empty label at the start of the input has to be
+        # counted as consumed, or it is decoded again by the next call.
+        for data in b".python.org", b"..python.org.", b"..", b"." * 100:
+            with self.subTest(data=data):
+                decoder = codecs.getincrementaldecoder("idna")()
+                result = decoder.decode(data)
+                self.assertNotIn(b".", decoder.getstate()[0])
+                result += decoder.decode(b"", True)
+                self.assertEqual(result, data.decode("idna"))
+                self.assertEqual(decoder.getstate(), (b"", 0))
+                self.assertEqual(decoder.decode(b"", True), "")
+
+        with io.TextIOWrapper(io.BytesIO(b"." * 100), encoding="idna") as f:
+            self.assertEqual(f.readline(), "." * 100)
 
     def test_incremental_decode_invalid(self):
         iterdecode_testcases = [
@@ -3251,6 +3291,27 @@ class TransformCodecTest(unittest.TestCase):
         # Missing "begin" line
         self.assertRaises(ValueError, codecs.decode, b"", "uu-codec")
 
+    def test_uu_begin_line(self):
+        # Only a "begin <octal mode> [<filename>]" line starts the encoded
+        # data; other lines starting with "begin" are leading text.
+        block = codecs.encode(b"data", "uu-codec")
+        other = codecs.encode(b"other", "uu-codec").partition(b"\n")[2]
+        for line in (b"begin 666 name", b"begin 0 name with spaces",
+                     b"begin 644 name\r", b"begin 666"):
+            with self.subTest(line=line):
+                encoded = line + b"\n" + other
+                self.assertEqual(codecs.decode(encoded + block, "uu-codec"),
+                                 b"other")
+        for line in (b"beginning of the text", b"begin", b"begin ",
+                     b"begin mode name", b"begin 888 name",
+                     b"beginx 666 name", b"begin-base64 666 name"):
+            with self.subTest(line=line):
+                encoded = line + b"\n" + other
+                self.assertRaises(ValueError, codecs.decode,
+                                  encoded, "uu-codec")
+                self.assertEqual(codecs.decode(encoded + block, "uu-codec"),
+                                 b"data")
+
 
 # The codec system tries to add notes to exceptions in order to ensure
 # the error mentions the operation being performed and the codec involved.
@@ -3404,6 +3465,11 @@ class ExceptionNotesTest(unittest.TestCase):
                      'code pages are specific to Windows')
 class CodePageTest(unittest.TestCase):
     CP_UTF8 = 65001
+
+    @support.cpython_only
+    def test_win_cp_codecs_is_lazily_imported(self):
+        import_helper.ensure_lazy_imports('encodings',
+                                          {'encodings._win_cp_codecs'})
 
     def test_invalid_code_page(self):
         self.assertRaises(ValueError, codecs.code_page_encode, -1, 'a')
@@ -3600,6 +3666,49 @@ class CodePageTest(unittest.TestCase):
             # invalid bytes
             (b'[+/]', 'strict', '[]'),
             (b'[\xff]', 'strict', '[\xff]'),
+        ))
+
+    def test_cp50220(self):
+        # ISO-2022-JP, a code page which only supports conversion with flags=0
+        self.check_encode(50220, (
+            ('abc', 'strict', b'abc'),
+            ('\u3042', 'strict', b'\x1b$B$"\x1b(B'),
+            ('\u3042abc', 'strict', b'\x1b$B$"\x1b(Babc'),
+            # test error handlers
+            ('[\u20ac]', 'strict', None),
+            ('[\u20ac]', 'ignore', b'[]'),
+            ('[\u20ac]', 'replace', b'[?]'),
+            ('[\u20ac]', 'backslashreplace', b'[\\u20ac]'),
+            ('[\u20ac]', 'xmlcharrefreplace', b'[&#8364;]'),
+            ('\u3042[\u20ac]\u3042', 'ignore',
+             b'\x1b$B$"\x1b(B[]\x1b$B$"\x1b(B'),
+            ('[\udc80]', 'strict', None),
+            ('[\udc80]', 'ignore', b'[]'),
+        ))
+        self.check_decode(50220, (
+            (b'abc', 'strict', 'abc'),
+            (b'\x1b$B$"\x1b(B', 'strict', '\u3042'),
+            (b'\x1b$B$"\x1b(Babc', 'strict', '\u3042abc'),
+        ))
+
+    def test_cp54936(self):
+        # GB18030, a code page which only supports conversion with flags=0
+        self.check_encode(54936, (
+            ('abc', 'strict', b'abc'),
+            ('\u4e2d', 'strict', b'\xd6\xd0'),
+            ('\u20ac', 'strict', b'\xa2\xe3'),
+            ('\U00020000', 'strict', b'\x952\x826'),
+            # test error handlers
+            ('[\udc80]', 'strict', None),
+            ('[\udc80]', 'ignore', b'[]'),
+            ('[\udc80]', 'replace', b'[?]'),
+            ('[\udc80]', 'backslashreplace', b'[\\udc80]'),
+            ('[\udc80]', 'surrogateescape', b'[\x80]'),
+        ))
+        self.check_decode(54936, (
+            (b'abc', 'strict', 'abc'),
+            (b'\xd6\xd0', 'strict', '\u4e2d'),
+            (b'\x952\x826', 'strict', '\U00020000'),
         ))
 
     def test_multibyte_encoding(self):

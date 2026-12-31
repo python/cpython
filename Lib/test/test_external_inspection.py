@@ -1,4 +1,5 @@
 import asyncio
+import collections.abc
 import unittest
 import os
 import textwrap
@@ -8,11 +9,13 @@ import sys
 import socket
 import threading
 import time
+import types
 from contextlib import contextmanager
 from asyncio import staggered, taskgroups, base_events, tasks
 from unittest.mock import ANY
 from test.support import (
     os_helper,
+    threading_helper,
     SHORT_TIMEOUT,
     bigmemtest,
     busy_retry,
@@ -51,12 +54,9 @@ try:
 except ImportError:
     interpreters = None
 
-PROCESS_VM_READV_SUPPORTED = False
-
 try:
-    from _remote_debugging import PROCESS_VM_READV_SUPPORTED
     from _remote_debugging import RemoteUnwinder
-    from _remote_debugging import FrameInfo, CoroInfo, TaskInfo
+    from _remote_debugging import FrameInfo, CoroInfo, TaskInfo, AwaitedInfo
 except ImportError:
     raise unittest.SkipTest(
         "Test only runs when _remote_debugging is available"
@@ -492,7 +492,33 @@ sock.connect(('localhost', {port}))
 
 @requires_remote_subprocess_debugging()
 class TestSelfStackTrace(RemoteInspectionTestBase):
-    @skip_if_not_supported
+    def _extract_coroutine_funcnames(self, trace):
+        return {
+            task.task_name: [
+                frame.funcname.rpartition(".")[2]
+                for coro in task.coroutine_stack
+                for frame in coro.call_stack
+            ]
+            for info in trace
+            for task in info.awaited_by
+        }
+
+    def test_async_awaited_info(self):
+        async def main():
+            task = asyncio.current_task()
+            unwinder = RemoteUnwinder(os.getpid())
+            for method in (unwinder.get_async_stack_trace,
+                           unwinder.get_all_awaited_by):
+                with self.subTest(method=method.__name__):
+                    info, = (info for info in method()
+                             if info.thread_id == threading.get_native_id())
+                    self.assertIsInstance(info, AwaitedInfo)
+                    task_info, = info.awaited_by
+                    self.assertEqual(task_info.task_id, id(task))
+                    self.assertEqual(task_info.task_name, task.get_name())
+
+        asyncio.run(main())
+
     def test_long_task_name_is_truncated(self):
         # gh-157788
         async def main():
@@ -596,11 +622,309 @@ class TestSelfStackTrace(RemoteInspectionTestBase):
 
         self.assertEqual(asyncio.run(rec(3)), ["rec"] * 4)
 
-    @skip_if_not_supported
-    @unittest.skipIf(
-        sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
-        "Test only runs on Linux with process_vm_readv support",
-    )
+    def test_future_waiter_has_empty_stack(self):
+        async def main():
+            task = asyncio.current_task()
+            future = asyncio.get_running_loop().create_future()
+            asyncio.future_add_to_awaited_by(task, future)
+            try:
+                trace = RemoteUnwinder(os.getpid()).get_all_awaited_by()
+                task_info = self._get_task_id_map(trace)[id(task)]
+                self.assertEqual(task_info.awaited_by, [([], id(future))])
+                self.assertTrue(task_info.coroutine_stack[0].call_stack)
+            finally:
+                asyncio.future_discard_from_awaited_by(task, future)
+
+        asyncio.run(main())
+
+    def test_async_generator_stack_is_not_truncated(self):
+        # gh-159620
+        async def agen():
+            await asyncio.sleep(10_000)
+            yield
+
+        async def agen_with_cleanup():
+            try:
+                yield
+            finally:
+                await asyncio.sleep(10_000)
+
+        async def outer_agen():
+            async for _ in agen():
+                yield
+
+        async def consumer(gen):
+            async for _ in gen:
+                pass
+
+        async def main():
+            g = agen_with_cleanup()
+            await anext(g)
+            async_for_task = asyncio.create_task(consumer(agen()), name="async for")
+            nested_task = asyncio.create_task(
+                consumer(outer_agen()), name="nested async for")
+            anext_task = asyncio.create_task(anext(agen()), name="anext")
+            aclose_task = asyncio.create_task(g.aclose(), name="aclose")
+            await asyncio.sleep(0)
+            return RemoteUnwinder(os.getpid()).get_all_awaited_by()
+
+        stacks = self._extract_coroutine_funcnames(asyncio.run(main()))
+        self.assertEqual(stacks["async for"], ["sleep", "agen", "consumer"])
+        self.assertEqual(stacks["nested async for"],
+                         ["sleep", "agen", "outer_agen", "consumer"])
+        self.assertEqual(stacks["anext"], ["sleep", "agen"])
+        self.assertEqual(stacks["aclose"], ["sleep", "agen_with_cleanup"])
+
+    def test_async_generator_waiter_in_async_stack_trace(self):
+        # gh-159620
+        async def agen(task):
+            await task
+            yield
+
+        async def main():
+            waiter_task = asyncio.create_task(
+                anext(agen(asyncio.current_task())), name="anext")
+            await asyncio.sleep(0)
+            return RemoteUnwinder(os.getpid()).get_async_stack_trace()
+
+        stacks = self._extract_coroutine_funcnames(asyncio.run(main()))
+        self.assertEqual(stacks["anext"], ["agen"])
+
+    def test_future_between_tasks(self):
+        # gh-161502
+        from asyncio.tools import build_async_tree
+
+        async def worker(method):
+            return getattr(RemoteUnwinder(os.getpid()), method)()
+
+        async def main(method):
+            parent = asyncio.current_task()
+            parent.set_name("main")
+            future = asyncio.Future()
+            task = asyncio.create_task(worker(method), name="worker")
+            asyncio.future_add_to_awaited_by(task, future)
+            task.add_done_callback(future.set_result)
+            try:
+                await future
+                return task.result(), {
+                    id(parent): [],
+                    id(future): [id(parent)],
+                    id(task): [id(future)],
+                }
+            finally:
+                asyncio.future_discard_from_awaited_by(task, future)
+
+        for method in ("get_all_awaited_by", "get_async_stack_trace"):
+            with self.subTest(method=method):
+                snapshot, expected = asyncio.run(main(method))
+                tree, = build_async_tree(snapshot)
+                rendered = "\n".join(tree)
+                self.assertIn("(T) main", rendered)
+                self.assertIn("(F) Future-", rendered)
+                self.assertIn("(T) worker", rendered)
+                relationships = {
+                    node.task_id: [edge.task_name for edge in node.awaited_by]
+                    for thread in snapshot for node in thread.awaited_by
+                }
+                self.assertEqual(relationships, expected)
+
+    def test_shared_future_waiter(self):
+        async def main():
+            layers = [[asyncio.current_task()]]
+            for _ in range(14):
+                waiters = [asyncio.Future(), asyncio.Future()]
+                for child in layers[-1]:
+                    for waiter in waiters:
+                        asyncio.future_add_to_awaited_by(child, waiter)
+                        self.addCleanup(asyncio.future_discard_from_awaited_by,
+                                        child, waiter)
+                layers.append(waiters)
+
+            leaf, root = layers[-1][0], layers[0][0]
+            asyncio.future_add_to_awaited_by(leaf, root)
+            self.addCleanup(asyncio.future_discard_from_awaited_by, leaf, root)
+
+            expected_ids = [id(node) for layer in layers for node in layer]
+            unwinder = RemoteUnwinder(os.getpid())
+            for method in (unwinder.get_all_awaited_by,
+                           unwinder.get_async_stack_trace):
+                with self.subTest(method=method.__name__):
+                    ids = [node.task_id for thread in method()
+                           for node in thread.awaited_by]
+                    self.assertCountEqual(ids, expected_ids)
+
+        asyncio.run(main())
+
+    def test_async_generator_running_task_stack(self):
+        # gh-159620
+        async def agen():
+            yield RemoteUnwinder(os.getpid()).get_async_stack_trace()
+
+        async def main():
+            return await asyncio.create_task(anext(agen()), name="anext")
+
+        stacks = self._extract_coroutine_funcnames(asyncio.run(main()))
+        self.assertEqual(stacks["anext"], ["agen"])
+
+    def test_generator_awaitable_stack_is_not_truncated(self):
+        def wait():
+            yield from asyncio.get_running_loop().create_future()
+
+        class Awaitable:
+            def __await__(self):
+                return (yield from wait())
+
+        async def inner():
+            await asyncio.sleep(10_000)
+
+        @types.coroutine
+        def legacy():
+            yield from inner()
+
+        async def consumer(aw):
+            await aw
+
+        async def main():
+            await_task = asyncio.create_task(
+                consumer(Awaitable()), name="__await__")
+            legacy_task = asyncio.create_task(
+                consumer(legacy()), name="types.coroutine")
+            await asyncio.sleep(0)
+            return RemoteUnwinder(os.getpid()).get_all_awaited_by()
+
+        stacks = self._extract_coroutine_funcnames(asyncio.run(main()))
+        self.assertEqual(stacks["__await__"], ["wait", "__await__", "consumer"])
+        self.assertEqual(stacks["types.coroutine"],
+                         ["sleep", "inner", "legacy", "consumer"])
+
+    def test_generator_awaitable_running_task_stack(self):
+        class Awaitable:
+            def __await__(self):
+                return RemoteUnwinder(os.getpid()).get_async_stack_trace()
+                yield
+
+        async def consumer():
+            return await Awaitable()
+
+        async def main():
+            return await asyncio.create_task(consumer(), name="consumer")
+
+        stacks = self._extract_coroutine_funcnames(asyncio.run(main()))
+        self.assertEqual(stacks["consumer"], ["__await__", "consumer"])
+
+    def test_class_named_like_async_generator_wrapper_is_not_walked(self):
+        # gh-159620
+        async def decoy():
+            await asyncio.sleep(10_000)
+
+        class async_generator_asend:
+            __slots__ = ("gen",)
+            def __init__(self, gen):
+                self.gen = gen
+            def __await__(self):
+                return self
+            def __next__(self):
+                return None
+
+        async def consumer(aw):
+            await aw
+
+        async def main():
+            with contextlib.closing(decoy()) as gen:
+                consumer_task = asyncio.create_task(
+                    consumer(async_generator_asend(gen)), name="consumer")
+                await asyncio.sleep(0)
+                return RemoteUnwinder(os.getpid()).get_all_awaited_by()
+
+        stacks = self._extract_coroutine_funcnames(asyncio.run(main()))
+        self.assertEqual(stacks["consumer"], ["consumer"])
+
+    def test_running_task_stack_between_steps(self):
+        # gh-159645
+        traces = []
+
+        class Loop(asyncio.SelectorEventLoop):
+            def call_soon(self, *args, **kwargs):
+                if asyncio.current_task(self) is not None:
+                    unwinder = RemoteUnwinder(os.getpid())
+                    traces.append(unwinder.get_async_stack_trace())
+                return super().call_soon(*args, **kwargs)
+
+        async def child():
+            await asyncio.sleep(0)
+
+        async def main():
+            await asyncio.create_task(child(), name="child")
+
+        asyncio.run(main(), loop_factory=Loop)
+        stacks = [list(self._extract_coroutine_funcnames(trace).values())
+                  for trace in traces]
+        self.assertIn([["__sleep0", "sleep", "child"], ["main"]], stacks)
+        self.assertIn([[], ["main"]], stacks)
+
+    def test_running_task_frame_not_in_thread_stack(self):
+        # gh-159645
+        ready = threading.Event()
+        release = threading.Event()
+
+        async def child():
+            ready.set()
+            release.wait()
+            await asyncio.sleep(0)
+
+        async def main():
+            loop = asyncio.get_running_loop()
+            coro = child()
+            task = asyncio.create_task(coro, name="child")
+            thread = threading.Thread(target=coro.send, args=(None,))
+            with threading_helper.start_threads([thread], unlock=release.set):
+                self.assertTrue(ready.wait(SHORT_TIMEOUT))
+                self.assertTrue(coro.cr_running)
+                previous = tasks._swap_current_task(loop, task)
+                try:
+                    trace = RemoteUnwinder(os.getpid()).get_async_stack_trace()
+                finally:
+                    tasks._swap_current_task(loop, previous)
+            await task
+            return trace
+
+        stacks = self._extract_coroutine_funcnames(asyncio.run(main()))
+        self.assertEqual(stacks["child"], ["child"])
+
+    def test_running_task_with_non_native_coroutine(self):
+        # gh-159645
+        class Wrapper(collections.abc.Coroutine):
+            def __init__(self, coro):
+                self._coro = coro
+            def send(self, value):
+                return self._coro.send(value)
+            def throw(self, *args):
+                return self._coro.throw(*args)
+            def close(self):
+                return self._coro.close()
+            def __await__(self):
+                return self._coro.__await__()
+
+        async def inner():
+            return RemoteUnwinder(os.getpid()).get_async_stack_trace()
+
+        async def main():
+            return await asyncio.create_task(Wrapper(inner()), name="wrapper")
+
+        stacks = self._extract_coroutine_funcnames(asyncio.run(main()))
+        self.assertEqual(stacks["wrapper"], [])
+
+    def test_self_trace_with_empty_linetable(self):
+        def sample():
+            return RemoteUnwinder(os.getpid()).get_stack_trace()
+
+        sample.__code__ = sample.__code__.replace(co_linetable=b"")
+        frame = self._find_frame_in_trace(
+            sample(), lambda f: f.funcname == sample.__qualname__
+        )
+        self.assertEqual(frame.location, (-1, -1, -1, -1))
+        self.assertEqual(frame.firstlineno, sample.__code__.co_firstlineno)
+
     def test_self_trace_with_large_linetable(self):
         script = textwrap.dedent("""\
             import os
@@ -646,11 +970,6 @@ class TestSelfStackTrace(RemoteInspectionTestBase):
 
 @requires_remote_subprocess_debugging()
 class TestGetStackTrace(RemoteInspectionTestBase):
-    @skip_if_not_supported
-    @unittest.skipIf(
-        sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
-        "Test only runs on Linux with process_vm_readv support",
-    )
     def test_remote_stack_trace(self):
         port = find_unused_port()
         script = textwrap.dedent(
@@ -723,11 +1042,6 @@ class TestGetStackTrace(RemoteInspectionTestBase):
             finally:
                 _cleanup_sockets(client_socket, server_socket)
 
-    @skip_if_not_supported
-    @unittest.skipIf(
-        sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
-        "Test only runs on Linux with process_vm_readv support",
-    )
     def test_self_trace_after_ctypes_import(self):
         """Test that RemoteUnwinder works on the same process after _ctypes import.
 
@@ -765,11 +1079,6 @@ class TestGetStackTrace(RemoteInspectionTestBase):
             f"stdout: {result.stdout}\nstderr: {result.stderr}"
         )
 
-    @skip_if_not_supported
-    @unittest.skipIf(
-        sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
-        "Test only runs on Linux with process_vm_readv support",
-    )
     def test_remote_stack_trace_non_ascii_names(self):
         # Exercise each PyUnicode kind (1-byte non-ASCII, 2-byte BMP,
         # 4-byte non-BMP) for both the filename and the function name
@@ -834,11 +1143,30 @@ class TestGetStackTrace(RemoteInspectionTestBase):
             )
             self.assertEqual(target.filename, script_name)
 
-    @skip_if_not_supported
-    @unittest.skipIf(
-        sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
-        "Test only runs on Linux with process_vm_readv support",
-    )
+    def test_remote_stack_trace_invalid_unicode_name(self):
+        import_module("_testinternalcapi")
+
+        script = textwrap.dedent("""\
+            import os
+            import _remote_debugging
+            import _testinternalcapi
+
+            def func():
+                return _remote_debugging.RemoteUnwinder(os.getpid()).get_stack_trace()
+
+            name = _testinternalcapi.new_invalid_str()
+            func.__code__ = func.__code__.replace(co_qualname=name)
+            print(func())
+            """)
+        result = subprocess.run(
+            [sys.executable, "-c", script],
+            capture_output=True,
+            text=True,
+            timeout=SHORT_TIMEOUT,
+        )
+        self.assertEqual(result.returncode, 0, result)
+        self.assertIn("<unknown function>", result.stdout)
+
     def test_async_remote_stack_trace(self):
         port = find_unused_port()
         script = textwrap.dedent(
@@ -1038,11 +1366,6 @@ class TestGetStackTrace(RemoteInspectionTestBase):
                 finally:
                     _cleanup_sockets(client_socket, server_socket)
 
-    @skip_if_not_supported
-    @unittest.skipIf(
-        sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
-        "Test only runs on Linux with process_vm_readv support",
-    )
     def test_asyncgen_remote_stack_trace(self):
         port = find_unused_port()
         script = textwrap.dedent(
@@ -1119,11 +1442,6 @@ class TestGetStackTrace(RemoteInspectionTestBase):
             finally:
                 _cleanup_sockets(client_socket, server_socket)
 
-    @skip_if_not_supported
-    @unittest.skipIf(
-        sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
-        "Test only runs on Linux with process_vm_readv support",
-    )
     def test_async_gather_remote_stack_trace(self):
         port = find_unused_port()
         script = textwrap.dedent(
@@ -1184,11 +1502,14 @@ class TestGetStackTrace(RemoteInspectionTestBase):
                     relationships = self._get_awaited_by_relationships(
                         stack_trace
                     )
+                    future_name, = (node.task_name for node in stack_trace[0].awaited_by
+                                    if node.is_future)
                     self.assertEqual(
                         relationships,
                         {
                             "Task-1": set(),
-                            "Task-2": {"Task-1"},
+                            "Task-2": {future_name},
+                            future_name: {"Task-1"},
                         },
                     )
 
@@ -1202,6 +1523,7 @@ class TestGetStackTrace(RemoteInspectionTestBase):
                         coroutine_stacks,
                         {
                             "Task-1": [((script_name, 21, "main", None),)],
+                            future_name: [()],
                             "Task-2": [
                                 (
                                     (script_name, 11, "deep", None),
@@ -1229,7 +1551,8 @@ class TestGetStackTrace(RemoteInspectionTestBase):
                         awaited_by_coroutine_stacks,
                         {
                             "Task-1": [],
-                            "Task-2": [
+                            "Task-2": [(future_name, ())],
+                            future_name: [
                                 ("Task-1", ((script_name, 21, "main", None),))
                             ],
                         },
@@ -1237,11 +1560,6 @@ class TestGetStackTrace(RemoteInspectionTestBase):
             finally:
                 _cleanup_sockets(client_socket, server_socket)
 
-    @skip_if_not_supported
-    @unittest.skipIf(
-        sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
-        "Test only runs on Linux with process_vm_readv support",
-    )
     def test_async_staggered_race_remote_stack_trace(self):
         port = find_unused_port()
         script = textwrap.dedent(
@@ -1324,6 +1642,8 @@ class TestGetStackTrace(RemoteInspectionTestBase):
                         {
                             "Task-1": [
                                 (
+                                    (taskgroups.__file__, ANY, "TaskGroup._aexit", None),
+                                    (taskgroups.__file__, ANY, "TaskGroup.__aexit__", None),
                                     (staggered.__file__, ANY, "staggered_race", None),
                                     (script_name, 21, "main", None),
                                 )
@@ -1360,6 +1680,8 @@ class TestGetStackTrace(RemoteInspectionTestBase):
                                 (
                                     "Task-1",
                                     (
+                                        (taskgroups.__file__, ANY, "TaskGroup._aexit", None),
+                                        (taskgroups.__file__, ANY, "TaskGroup.__aexit__", None),
                                         (staggered.__file__, ANY, "staggered_race", None),
                                         (script_name, 21, "main", None),
                                     ),
@@ -1370,11 +1692,6 @@ class TestGetStackTrace(RemoteInspectionTestBase):
             finally:
                 _cleanup_sockets(client_socket, server_socket)
 
-    @skip_if_not_supported
-    @unittest.skipIf(
-        sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
-        "Test only runs on Linux with process_vm_readv support",
-    )
     def test_async_global_awaited_by(self):
         # Reduced from 1000 to 100 to avoid file descriptor exhaustion
         # when running tests in parallel (e.g., -j 20)
@@ -1643,11 +1960,6 @@ class TestGetStackTrace(RemoteInspectionTestBase):
             finally:
                 _cleanup_sockets(client_socket, server_socket)
 
-    @skip_if_not_supported
-    @unittest.skipIf(
-        sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
-        "Test only runs on Linux with process_vm_readv support",
-    )
     def test_async_awaited_by_skips_set_tombstones(self):
         script_body = """\
             import asyncio
@@ -1708,11 +2020,6 @@ class TestGetStackTrace(RemoteInspectionTestBase):
 
             client_socket.sendall(b"done")
 
-    @skip_if_not_supported
-    @unittest.skipIf(
-        sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
-        "Test only runs on Linux with process_vm_readv support",
-    )
     def test_async_global_awaited_by_from_non_main_thread(self):
         port = find_unused_port()
         script = textwrap.dedent(
@@ -1782,11 +2089,6 @@ class TestGetStackTrace(RemoteInspectionTestBase):
             finally:
                 _cleanup_sockets(client_socket, server_socket)
 
-    @skip_if_not_supported
-    @unittest.skipIf(
-        sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
-        "Test only runs on Linux with process_vm_readv support",
-    )
     def test_async_remote_stack_trace_from_non_main_thread(self):
         port = find_unused_port()
         script = textwrap.dedent(
@@ -1862,11 +2164,6 @@ class TestGetStackTrace(RemoteInspectionTestBase):
             finally:
                 _cleanup_sockets(client_socket, server_socket)
 
-    @skip_if_not_supported
-    @unittest.skipIf(
-        sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
-        "Test only runs on Linux with process_vm_readv support",
-    )
     def test_self_trace(self):
         stack_trace = get_stack_trace(os.getpid())
 
@@ -1887,11 +2184,6 @@ class TestGetStackTrace(RemoteInspectionTestBase):
         self.assertEqual(this_thread_stack[1].funcname, "TestGetStackTrace.test_self_trace")
         self.assertTrue(this_thread_stack[1].filename.endswith("test_external_inspection.py"))
 
-    @skip_if_not_supported
-    @unittest.skipIf(
-        sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
-        "Test only runs on Linux with process_vm_readv support",
-    )
     def test_empty_native_thread_stack(self):
         _testcapi = import_module("_testcapi")
         lock = threading.Lock()
@@ -1922,13 +2214,8 @@ class TestGetStackTrace(RemoteInspectionTestBase):
             lock.release()
             _testcapi.join_temporary_c_thread()
 
-    @skip_if_not_supported
-    @unittest.skipIf(
-        sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
-        "Test only runs on Linux with process_vm_readv support",
-    )
     def test_popping_python_frame_is_not_native(self):
-        script = """\
+        script_body = """\
 def leaf(depth):
     if depth:
         leaf(depth - 1)
@@ -1936,15 +2223,19 @@ def leaf(depth):
 while True:
         leaf(300)
 """
-        with _managed_subprocess([sys.executable, "-c", script]) as process:
-            for _ in busy_retry(SHORT_TIMEOUT):
-                try:
-                    unwinder = RemoteUnwinder(
-                        process.pid, native=True, gc=False, cache_frames=False,
-                    )
-                except RuntimeError:
-                    continue
-                break
+
+        with self._target_process(script_body) as (process, _, _):
+            unwinder = RemoteUnwinder(
+                process.pid, native=True, gc=False, cache_frames=False,
+            )
+            # The unwinder can attach before the main loop starts.
+            _get_stack_trace_with_retry(
+                unwinder,
+                condition=lambda trace: trace[0].threads and any(
+                    frame.funcname == "leaf"
+                    for frame in trace[0].threads[0].frame_info
+                ),
+            )
             samples = 0
             for _ in range(10_000):
                 try:
@@ -1961,11 +2252,6 @@ while True:
                 self.assertNotIn(("leaf", "<native>"), zip(names, names[1:]))
             self.assertGreater(samples, 1000)
 
-    @skip_if_not_supported
-    @unittest.skipIf(
-        sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
-        "Test only runs on Linux with process_vm_readv support",
-    )
     @requires_subinterpreters
     def test_subinterpreter_stack_trace(self):
         port = find_unused_port()
@@ -2090,11 +2376,6 @@ while True:
             finally:
                 _cleanup_sockets(*client_sockets, server_socket)
 
-    @skip_if_not_supported
-    @unittest.skipIf(
-        sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
-        "Test only runs on Linux with process_vm_readv support",
-    )
     @requires_subinterpreters
     def test_multiple_subinterpreters_with_threads(self):
         port = find_unused_port()
@@ -2279,11 +2560,6 @@ while True:
             finally:
                 _cleanup_sockets(*client_sockets, server_socket)
 
-    @skip_if_not_supported
-    @unittest.skipIf(
-        sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
-        "Test only runs on Linux with process_vm_readv support",
-    )
     @requires_gil_enabled("Free threaded builds don't have an 'active thread'")
     def test_only_active_thread(self):
         port = find_unused_port()
@@ -2400,11 +2676,6 @@ while True:
             finally:
                 _cleanup_sockets(client_socket, server_socket)
 
-    @skip_if_not_supported
-    @unittest.skipIf(
-        sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
-        "Test only runs on Linux with process_vm_readv support",
-    )
     def test_opcodes_collection(self):
         """Test that opcodes are collected when the opcodes flag is set."""
         script = textwrap.dedent(
@@ -2437,11 +2708,6 @@ while True:
         self.assertIsInstance(foo_frame.opcode, int)
         self.assertGreaterEqual(foo_frame.opcode, 0)
 
-    @skip_if_not_supported
-    @unittest.skipIf(
-        sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
-        "Test only runs on Linux with process_vm_readv support",
-    )
     def test_location_tuple_format(self):
         """Test that location is a 4-tuple (lineno, end_lineno, col_offset, end_col_offset)."""
         script = textwrap.dedent(
@@ -2486,11 +2752,6 @@ while True:
         self.assertIsInstance(end_col_offset, int)
         self.assertGreaterEqual(end_col_offset, col_offset)
 
-    @skip_if_not_supported
-    @unittest.skipIf(
-        sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
-        "Test only runs on Linux with process_vm_readv support",
-    )
     def test_location_tuple_exact_values(self):
         """Test exact values of location tuple including column offsets."""
         script = textwrap.dedent(
@@ -2530,12 +2791,7 @@ while True:
                   location.col_offset, location.end_col_offset)
         self.assertIn(actual, valid_locations)
 
-    @skip_if_not_supported
     @unittest.skipIf(sys._is_gil_enabled(), "Requires free-threading")
-    @unittest.skipIf(
-        sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
-        "Requires process_vm_readv",
-    )
     def test_tlbc_cache_refresh_after_growth(self):
         # Reproducer from gh-157660.
         script = textwrap.dedent("""\
@@ -2597,12 +2853,7 @@ while True:
             f"stdout: {result.stdout}\nstderr: {result.stderr}",
         )
 
-    @skip_if_not_supported
     @unittest.skipIf(sys._is_gil_enabled(), "Requires free-threading")
-    @unittest.skipIf(
-        sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
-        "Requires process_vm_readv",
-    )
     def test_tlbc_cache_refresh_after_slot_fill(self):
         # Reproducer from gh-157660.
         script = textwrap.dedent("""\
@@ -2684,6 +2935,22 @@ class TestUnsupportedPlatformHandling(unittest.TestCase):
 
 @requires_remote_subprocess_debugging()
 class TestDetectionOfThreadStatus(RemoteInspectionTestBase):
+    def test_cpu_mode_refreshes_thread_status(self):
+        script = """\
+            sock.recv(1)
+            while True:
+                pass
+        """
+        with self._target_process(script) as (p, sock, _):
+            unwinder = RemoteUnwinder(p.pid, mode=PROFILING_MODE_CPU)
+            _get_stack_trace_with_retry(
+                unwinder, condition=lambda traces: not traces[0].threads
+            )
+            sock.sendall(b"x")
+            _get_stack_trace_with_retry(
+                unwinder, condition=lambda traces: bool(traces[0].threads)
+            )
+
     def _run_thread_status_test(self, mode, check_condition):
         """
         Common pattern for thread status detection tests.
@@ -2790,13 +3057,6 @@ class TestDetectionOfThreadStatus(RemoteInspectionTestBase):
             finally:
                 _cleanup_sockets(client_socket, server_socket)
 
-    @unittest.skipIf(
-        sys.platform not in ("linux", "darwin", "win32"),
-        "Test only runs on supported platforms (Linux, macOS, or Windows)",
-    )
-    @unittest.skipIf(
-        sys.platform == "android", "Android raises Linux-specific exception"
-    )
     def test_thread_status_detection(self):
         def check_cpu_status(statuses, sleeper_tid, busy_tid):
             return (
@@ -2821,13 +3081,6 @@ class TestDetectionOfThreadStatus(RemoteInspectionTestBase):
             "Busy thread should be on CPU",
         )
 
-    @unittest.skipIf(
-        sys.platform not in ("linux", "darwin", "win32"),
-        "Test only runs on supported platforms (Linux, macOS, or Windows)",
-    )
-    @unittest.skipIf(
-        sys.platform == "android", "Android raises Linux-specific exception"
-    )
     def test_thread_status_gil_detection(self):
         def check_gil_status(statuses, sleeper_tid, busy_tid):
             return (
@@ -2852,13 +3105,6 @@ class TestDetectionOfThreadStatus(RemoteInspectionTestBase):
             "Busy thread should have GIL",
         )
 
-    @unittest.skipIf(
-        sys.platform not in ("linux", "darwin", "win32"),
-        "Test only runs on supported platforms (Linux, macOS, or Windows)",
-    )
-    @unittest.skipIf(
-        sys.platform == "android", "Android raises Linux-specific exception"
-    )
     def test_thread_status_all_mode_detection(self):
         port = find_unused_port()
         script = textwrap.dedent(
@@ -3054,13 +3300,6 @@ class TestDetectionOfThreadStatus(RemoteInspectionTestBase):
             finally:
                 _cleanup_sockets(*client_sockets, server_socket)
 
-    @unittest.skipIf(
-        sys.platform not in ("linux", "darwin", "win32"),
-        "Test only runs on supported platforms (Linux, macOS, or Windows)",
-    )
-    @unittest.skipIf(
-        sys.platform == "android", "Android raises Linux-specific exception"
-    )
     def test_thread_status_exception_detection(self):
         """Test that THREAD_STATUS_HAS_EXCEPTION is set when thread has an active exception."""
         with self._run_exception_test_process() as (p, exception_tid, normal_tid):
@@ -3098,13 +3337,6 @@ class TestDetectionOfThreadStatus(RemoteInspectionTestBase):
                 "Normal thread should not have HAS_EXCEPTION flag",
             )
 
-    @unittest.skipIf(
-        sys.platform not in ("linux", "darwin", "win32"),
-        "Test only runs on supported platforms (Linux, macOS, or Windows)",
-    )
-    @unittest.skipIf(
-        sys.platform == "android", "Android raises Linux-specific exception"
-    )
     def test_thread_status_exception_mode_filtering(self):
         """Test that PROFILING_MODE_EXCEPTION correctly filters threads."""
         with self._run_exception_test_process() as (p, exception_tid, normal_tid):
@@ -3327,13 +3559,6 @@ t.join()
             condition_name=f"expect_exception={expect_exception}"
         )
 
-    @unittest.skipIf(
-        sys.platform not in ("linux", "darwin", "win32"),
-        "Test only runs on supported platforms (Linux, macOS, or Windows)",
-    )
-    @unittest.skipIf(
-        sys.platform == "android", "Android raises Linux-specific exception"
-    )
     def test_except_block_has_exception(self):
         """Test that thread inside except block has HAS_EXCEPTION flag.
 
@@ -3344,13 +3569,6 @@ t.join()
             self.assertIsNotNone(thread_tid, "Thread ID not received")
             self._check_exception_status(p, thread_tid, expect_exception=True)
 
-    @unittest.skipIf(
-        sys.platform not in ("linux", "darwin", "win32"),
-        "Test only runs on supported platforms (Linux, macOS, or Windows)",
-    )
-    @unittest.skipIf(
-        sys.platform == "android", "Android raises Linux-specific exception"
-    )
     def test_finally_propagating_has_exception(self):
         """Test that finally block with propagating exception has HAS_EXCEPTION flag.
 
@@ -3361,13 +3579,6 @@ t.join()
             self.assertIsNotNone(thread_tid, "Thread ID not received")
             self._check_exception_status(p, thread_tid, expect_exception=True)
 
-    @unittest.skipIf(
-        sys.platform not in ("linux", "darwin", "win32"),
-        "Test only runs on supported platforms (Linux, macOS, or Windows)",
-    )
-    @unittest.skipIf(
-        sys.platform == "android", "Android raises Linux-specific exception"
-    )
     def test_finally_after_except_no_exception(self):
         """Test that finally block after except has NO HAS_EXCEPTION flag.
 
@@ -3379,13 +3590,6 @@ t.join()
             self.assertIsNotNone(thread_tid, "Thread ID not received")
             self._check_exception_status(p, thread_tid, expect_exception=False)
 
-    @unittest.skipIf(
-        sys.platform not in ("linux", "darwin", "win32"),
-        "Test only runs on supported platforms (Linux, macOS, or Windows)",
-    )
-    @unittest.skipIf(
-        sys.platform == "android", "Android raises Linux-specific exception"
-    )
     def test_finally_no_exception_no_flag(self):
         """Test that finally block with no exception has NO HAS_EXCEPTION flag.
 
@@ -3632,6 +3836,30 @@ class TestExceptionDetectionInProcess(RemoteInspectionTestBase):
             skip_non_matching_threads=True,
         )
 
+    @requires_gil_enabled("Free threaded builds don't have an 'active thread'")
+    def test_filtered_active_thread_is_not_replaced(self):
+        samples = []
+
+        def sample():
+            for kwargs in ({"all_threads": True}, {"only_active_thread": True}):
+                unwinder = RemoteUnwinder(
+                    os.getpid(), mode=PROFILING_MODE_EXCEPTION, **kwargs
+                )
+                samples.append(
+                    self._get_thread_statuses(unwinder.get_stack_trace())
+                )
+
+        thread = threading.Thread(target=sample)
+        try:
+            raise ValueError
+        except ValueError:
+            thread.start()
+            thread.join()
+
+        all_threads, active_thread = samples
+        self.assertEqual(list(all_threads), [threading.get_native_id()])
+        self.assertEqual(active_thread, {})
+
 
 @requires_remote_subprocess_debugging()
 class TestFrameCaching(RemoteInspectionTestBase):
@@ -3674,11 +3902,6 @@ class TestFrameCaching(RemoteInspectionTestBase):
         client_socket.sendall(send_ack)
         return frames
 
-    @skip_if_not_supported
-    @unittest.skipIf(
-        sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
-        "Test only runs on Linux with process_vm_readv support",
-    )
     def test_cache_hit_same_stack(self):
         """Test that consecutive samples reuse cached parent frame objects.
 
@@ -3742,11 +3965,6 @@ class TestFrameCaching(RemoteInspectionTestBase):
                 f2, f3, f"Frame {i}: samples 2-3 must be same object"
             )
 
-    @skip_if_not_supported
-    @unittest.skipIf(
-        sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
-        "Test only runs on Linux with process_vm_readv support",
-    )
     def test_line_number_updates_in_same_frame(self):
         """Test that line numbers are correctly updated when execution moves within a function.
 
@@ -3813,11 +4031,6 @@ class TestFrameCaching(RemoteInspectionTestBase):
             inner_c.location.lineno, inner_d.location.lineno, "Line D should be after line C"
         )
 
-    @skip_if_not_supported
-    @unittest.skipIf(
-        sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
-        "Test only runs on Linux with process_vm_readv support",
-    )
     def test_cache_invalidation_on_return(self):
         """Test cache invalidation when stack shrinks (function returns)."""
         script_body = """\
@@ -3862,11 +4075,6 @@ class TestFrameCaching(RemoteInspectionTestBase):
         self.assertNotIn("inner", funcs_shallow)
         self.assertIn("outer", funcs_shallow)
 
-    @skip_if_not_supported
-    @unittest.skipIf(
-        sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
-        "Test only runs on Linux with process_vm_readv support",
-    )
     def test_cache_invalidation_on_call(self):
         """Test cache invalidation when stack grows (new function called)."""
         script_body = """\
@@ -3921,11 +4129,6 @@ class TestFrameCaching(RemoteInspectionTestBase):
         self.assertIn("middle", funcs_after)
         self.assertIn("top", funcs_after)
 
-    @skip_if_not_supported
-    @unittest.skipIf(
-        sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
-        "Test only runs on Linux with process_vm_readv support",
-    )
     def test_partial_stack_reuse(self):
         """Test that unchanged parent frames are reused from cache when top frame moves."""
         script_body = """\
@@ -3999,11 +4202,6 @@ class TestFrameCaching(RemoteInspectionTestBase):
             self.assertIsNotNone(f2, f"{name} missing from sample 2")
             self.assertIs(f1, f2, f"{name} should be reused from cache")
 
-    @skip_if_not_supported
-    @unittest.skipIf(
-        sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
-        "Test only runs on Linux with process_vm_readv support",
-    )
     def test_recursive_frames(self):
         """Test caching with same function appearing multiple times (recursion)."""
         script_body = """\
@@ -4053,11 +4251,6 @@ class TestFrameCaching(RemoteInspectionTestBase):
                 f"Frame {i}: recursive frames must be same object",
             )
 
-    @skip_if_not_supported
-    @unittest.skipIf(
-        sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
-        "Test only runs on Linux with process_vm_readv support",
-    )
     def test_cache_vs_no_cache_equivalence(self):
         """Test that cache_frames=True and cache_frames=False produce equivalent results."""
         script_body = """\
@@ -4131,11 +4324,6 @@ class TestFrameCaching(RemoteInspectionTestBase):
                 # Parent frames: must match exactly
                 self.assertEqual(loc_cached, loc_no_cache)
 
-    @skip_if_not_supported
-    @unittest.skipIf(
-        sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
-        "Test only runs on Linux with process_vm_readv support",
-    )
     def test_cache_per_thread_isolation(self):
         """Test that frame cache is per-thread and cache invalidation works independently."""
         script_body = """\
@@ -4276,11 +4464,6 @@ class TestFrameCaching(RemoteInspectionTestBase):
             # No cross-contamination
             self.assertNotIn("blech1", t2_blech)
 
-    @skip_if_not_supported
-    @unittest.skipIf(
-        sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
-        "Test only runs on Linux with process_vm_readv support",
-    )
     def test_new_unwinder_with_stale_last_profiled_frame(self):
         """Test that a new unwinder returns complete stack when cache lookup misses."""
         script_body = """\
@@ -4340,11 +4523,6 @@ class TestFrameCaching(RemoteInspectionTestBase):
             "New unwinder should return complete stack despite stale last_profiled_frame",
         )
 
-    @skip_if_not_supported
-    @unittest.skipIf(
-        sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
-        "Test only runs on Linux with process_vm_readv support",
-    )
     def test_cache_exhaustion(self):
         """Test cache works when frame limit (1024) is exceeded.
 
@@ -4416,11 +4594,6 @@ recurse({depth})
             "Cache exhaustion should not affect stack completeness",
         )
 
-    @skip_if_not_supported
-    @unittest.skipIf(
-        sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
-        "Test only runs on Linux with process_vm_readv support",
-    )
     def test_get_stats(self):
         """Test that get_stats() returns statistics when stats=True."""
         script_body = """\
@@ -4460,11 +4633,6 @@ recurse({depth})
 
         self.assertEqual(stats["total_samples"], 1)
 
-    @skip_if_not_supported
-    @unittest.skipIf(
-        sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
-        "Test only runs on Linux with process_vm_readv support",
-    )
     def test_get_stats_disabled_raises(self):
         """Test that get_stats() raises RuntimeError when stats=False."""
         script_body = """\
@@ -4485,11 +4653,6 @@ recurse({depth})
 
 
 @requires_remote_subprocess_debugging()
-@skip_if_not_supported
-@unittest.skipIf(
-    sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
-    "Test only runs on Linux with process_vm_readv support",
-)
 class TestMetadataDegradation(RemoteInspectionTestBase):
     """Tests for graceful degradation of oversized code-object metadata."""
 
@@ -4507,6 +4670,19 @@ class TestMetadataDegradation(RemoteInspectionTestBase):
         )
         self.assertIsNotNone(frame)
         self.assertEqual(frame.funcname, "f" * 1024)
+
+    def test_long_qualname_truncated_to_narrower_kind(self):
+        name = "a" * 1024 + "\U00010300"
+        src = f"def {name}(sample):\n    return sample()\n"
+        ns = {}
+        exec(src, ns)
+
+        trace = ns[name](RemoteUnwinder(os.getpid()).get_stack_trace)
+        frame = self._find_frame_in_trace(
+            trace, lambda f: f.funcname.startswith("aaa")
+        )
+        self.assertIsNotNone(frame)
+        self.assertEqual(frame.funcname, "a" * 1024)
 
     def test_long_filename_truncated(self):
         """A filename longer than 1024 chars is truncated instead of
@@ -4570,6 +4746,28 @@ class TestMetadataDegradation(RemoteInspectionTestBase):
             else:
                 self.fail("ProcessLookupError never raised for dead process")
 
+    def test_dead_process_before_first_async_read(self):
+        script_body = """\
+            import asyncio
+            sock.sendall(b"ready")
+            sock.recv(16)
+            """
+        with self._target_process(script_body) as (p, client_socket, _):
+            _wait_for_signal(client_socket, b"ready")
+            unwinders = [
+                RemoteUnwinder(p.pid, debug=debug)
+                for debug in (False, True)
+            ]
+
+            p.kill()
+            p.wait()
+
+            for debug, unwinder in zip((False, True), unwinders):
+                for method in ("get_async_stack_trace", "get_all_awaited_by"):
+                    with self.subTest(debug=debug, method=method):
+                        with self.assertRaises(ProcessLookupError):
+                            getattr(unwinder, method)()
+
 
 @requires_remote_subprocess_debugging()
 class TestFrameChainLimits(RemoteInspectionTestBase):
@@ -4604,11 +4802,36 @@ class TestFrameChainLimits(RemoteInspectionTestBase):
             f"{last_error!r}"
         )
 
-    @skip_if_not_supported
-    @unittest.skipIf(
-        sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
-        "Test only runs on Linux with process_vm_readv support",
-    )
+    def test_get_all_awaited_by_at_waiter_limit(self):
+        # gh-161502
+        async def main():
+            task = asyncio.current_task()
+            limit = self.TASK_WAITER_WALK_TASKS - 1
+            for _ in range(limit):
+                future = asyncio.Future()
+                asyncio.future_add_to_awaited_by(task, future)
+                self.addCleanup(asyncio.future_discard_from_awaited_by, task, future)
+
+            release = asyncio.Event()
+            child = asyncio.create_task(release.wait())
+            waiter = asyncio.create_task(asyncio.wait([child]), eager_start=True)
+            unwinder = RemoteUnwinder(os.getpid())
+            snapshot = unwinder.get_all_awaited_by()
+            count = sum(node.is_future for thread in snapshot
+                        for node in thread.awaited_by)
+            self.assertEqual(count, limit)
+
+            extra = asyncio.Future()
+            asyncio.future_add_to_awaited_by(task, extra)
+            self.addCleanup(asyncio.future_discard_from_awaited_by, task, extra)
+            with self.assertRaisesRegex(RuntimeError, "Too many task waiters"):
+                unwinder.get_all_awaited_by()
+
+            release.set()
+            await waiter
+
+        asyncio.run(main())
+
     def test_get_stack_trace_deep_frame_chain_aborts(self):
         """Test that a frame chain deeper than the limit aborts the
         synchronous stack walk instead of walking it indefinitely."""
@@ -4633,11 +4856,6 @@ class TestFrameChainLimits(RemoteInspectionTestBase):
             )
             client_socket.sendall(b"done")
 
-    @skip_if_not_supported
-    @unittest.skipIf(
-        sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
-        "Test only runs on Linux with process_vm_readv support",
-    )
     def test_get_async_stack_trace_deep_task_waiter_chain_aborts(self):
         """Test that a task waiter chain deeper than the limit aborts
         the walk instead of overflowing the C stack."""
@@ -4663,11 +4881,6 @@ class TestFrameChainLimits(RemoteInspectionTestBase):
             )
             client_socket.sendall(b"done")
 
-    @skip_if_not_supported
-    @unittest.skipIf(
-        sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
-        "Test only runs on Linux with process_vm_readv support",
-    )
     def test_get_async_stack_trace_deep_frame_chain_aborts(self):
         """Test that a frame chain deeper than the limit aborts the async
         stack walk instead of walking it indefinitely."""
@@ -4695,11 +4908,6 @@ class TestFrameChainLimits(RemoteInspectionTestBase):
             )
             client_socket.sendall(b"done")
 
-    @skip_if_not_supported
-    @unittest.skipIf(
-        sys.platform == "linux" and not PROCESS_VM_READV_SUPPORTED,
-        "Test only runs on Linux with process_vm_readv support",
-    )
     def test_get_all_awaited_by_deep_coro_chain_aborts(self):
         """Test that a coroutine await chain deeper than the limit aborts
         the walk instead of overflowing the C stack."""

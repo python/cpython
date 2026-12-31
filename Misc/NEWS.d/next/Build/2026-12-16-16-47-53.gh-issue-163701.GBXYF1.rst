@@ -1,0 +1,4 @@
+Add the missing ``PyExpat_`` prefixes to global symbols of the bundled Expat
+library, fixing duplicate symbol errors when it is statically linked into a
+program together with another copy of libexpat. ``make smelly`` now also
+checks the symbols of the bundled Expat and HACL* libraries.

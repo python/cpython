@@ -524,8 +524,8 @@ class BaseManager(object):
             else:
                 raise ProcessError(
                     "Unknown state {!r}".format(self._state.value))
-        return Server(self._registry, self._address,
-                      self._authkey, self._serializer)
+        return self._Server(self._registry, self._address,
+                            self._authkey, self._serializer)
 
     def connect(self):
         '''
@@ -534,6 +534,10 @@ class BaseManager(object):
         Listener, Client = listener_client[self._serializer]
         conn = Client(self._address, authkey=self._authkey)
         dispatch(conn, None, 'dummy')
+        # Do not reuse connections cached by proxies of a previous
+        # connection: the server at this address may have been restarted.
+        with BaseProxy._mutex:
+            BaseProxy._address_to_local.pop(self._address, None)
         self._state.value = State.STARTED
 
     def start(self, initializer=None, initargs=()):
@@ -829,7 +833,13 @@ class BaseProxy(object):
             conn = self._tls.connection
 
         conn.send((self._id, methodname, args, kwds))
-        kind, result = conn.recv()
+        # Proxies for the same manager received in the result are
+        # rebuilt with our authkey (see RebuildProxy).
+        _rebuild_state.owner = (self._token.address, self._authkey)
+        try:
+            kind, result = conn.recv()
+        finally:
+            _rebuild_state.owner = None
 
         if kind == '#RETURN':
             return result
@@ -941,10 +951,15 @@ class BaseProxy(object):
 # Function used for unpickling
 #
 
+_rebuild_state = threading.local()
+
 def RebuildProxy(func, token, serializer, kwds):
     '''
     Function used for unpickling proxy objects.
     '''
+    owner = getattr(_rebuild_state, 'owner', None)
+    if owner is not None and owner[0] == token.address:
+        kwds.setdefault('authkey', owner[1])
     server = getattr(process.current_process(), '_manager_server', None)
     if server and server.address == token.address:
         util.debug('Rebuild a proxy owned by manager, token=%r', token)
@@ -1172,7 +1187,8 @@ class ListProxy(BaseListProxy):
         self._callmethod('extend', (value,))
         return self
     def __imul__(self, value):
-        self._callmethod('__imul__', (value,))
+        if self._callmethod('__imul__', (value,)) is NotImplemented:
+            return NotImplemented
         return self
 
     __class_getitem__ = classmethod(types.GenericAlias)
@@ -1190,7 +1206,8 @@ _BaseDictProxy._method_to_typeid_ = {
     }
 class DictProxy(_BaseDictProxy):
     def __ior__(self, value):
-        self._callmethod('__ior__', (value,))
+        if self._callmethod('__ior__', (value,)) is NotImplemented:
+            return NotImplemented
         return self
 
     __class_getitem__ = classmethod(types.GenericAlias)
@@ -1210,21 +1227,25 @@ _BaseSetProxy = MakeProxyType("_BaseSetProxy", (
 
 class SetProxy(_BaseSetProxy):
     def __ior__(self, value):
-        self._callmethod('__ior__', (value,))
+        if self._callmethod('__ior__', (value,)) is NotImplemented:
+            return NotImplemented
         return self
     def __iand__(self, value):
-        self._callmethod('__iand__', (value,))
+        if self._callmethod('__iand__', (value,)) is NotImplemented:
+            return NotImplemented
         return self
     def __ixor__(self, value):
-        self._callmethod('__ixor__', (value,))
+        if self._callmethod('__ixor__', (value,)) is NotImplemented:
+            return NotImplemented
         return self
     def __isub__(self, value):
-        self._callmethod('__isub__', (value,))
+        if self._callmethod('__isub__', (value,)) is NotImplemented:
+            return NotImplemented
         return self
 
     __class_getitem__ = classmethod(types.GenericAlias)
 
-collections.abc.MutableMapping.register(_BaseSetProxy)
+collections.abc.MutableSet.register(_BaseSetProxy)
 
 
 ArrayProxy = MakeProxyType('ArrayProxy', (
@@ -1399,19 +1420,6 @@ if HAS_SHMEM:
 
         def __del__(self):
             util.debug(f"{self.__class__.__name__}.__del__ by pid {getpid()}")
-
-        def get_server(self):
-            'Better than monkeypatching for now; merge into Server ultimately'
-            if self._state.value != State.INITIAL:
-                if self._state.value == State.STARTED:
-                    raise ProcessError("Already started SharedMemoryServer")
-                elif self._state.value == State.SHUTDOWN:
-                    raise ProcessError("SharedMemoryManager has shut down")
-                else:
-                    raise ProcessError(
-                        "Unknown state {!r}".format(self._state.value))
-            return self._Server(self._registry, self._address,
-                                self._authkey, self._serializer)
 
         def SharedMemory(self, size):
             """Returns a new SharedMemory instance with the specified size in

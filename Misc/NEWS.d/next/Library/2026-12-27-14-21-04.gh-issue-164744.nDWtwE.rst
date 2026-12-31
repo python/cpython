@@ -1,0 +1,3 @@
+Fix the C implementation of :class:`zoneinfo.ZoneInfo` and
+:meth:`zoneinfo.ZoneInfo.from_file` handling a tuple input differently from
+the pure-Python implementation.

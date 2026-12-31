@@ -1,0 +1,8 @@
+Calling ``__next__`` on an :func:`itertools.islice` or
+:func:`itertools.pairwise` iterator that is already executing, either
+re-entrantly from the input iterator or concurrently from another thread,
+now raises :exc:`ValueError`, matching the behavior of generators. This
+fixes crashes on re-entry and on concurrent use, and data races in the
+:term:`free threaded <free threading>` build. Use
+:class:`threading.serialize_iterator` to share such an iterator between
+threads. Patch by Pieter Eendebak.

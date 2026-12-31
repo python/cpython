@@ -266,7 +266,7 @@ extern int _PyEval_EnsureBuiltinsWithModule(
     PyObject *,
     PyObject **p_builtins);
 
-PyAPI_FUNC(PyObject *)_Py_MakeCoro(PyFunctionObject *func);
+PyAPI_FUNC(PyObject *)_Py_MakeCoro(PyFunctionObject *func, PyCodeObject *code);
 
 /* Handle signals, pending calls, GIL drop request
    and asynchronous exception */
@@ -350,9 +350,10 @@ _PyEval_SpecialMethodCanSuggest(PyObject *self, int oparg);
 #define _PY_EVAL_PLEASE_STOP_BIT (1U << 5)
 #define _PY_EVAL_EXPLICIT_MERGE_BIT (1U << 6)
 #define _PY_EVAL_JIT_INVALIDATE_COLD_BIT (1U << 7)
+#define _PY_EVAL_PROCESS_DELAYED_BIT (1U << 8)
 
 /* Reserve a few bits for future use */
-#define _PY_EVAL_EVENTS_BITS 8
+#define _PY_EVAL_EVENTS_BITS 9
 #define _PY_EVAL_EVENTS_MASK ((1 << _PY_EVAL_EVENTS_BITS)-1)
 
 static inline void
@@ -387,7 +388,8 @@ void _Py_unset_eval_breaker_bit_all(PyInterpreterState *interp, uintptr_t bit);
     #     define TARGET_OS_OSX 1
     #  endif
     #endif
-    #if ((defined(__APPLE__) && TARGET_OS_OSX) || defined(MS_WINDOWS) || (defined(__linux__) && HAVE_PROCESS_VM_READV))
+    #if (defined(__APPLE__) && TARGET_OS_OSX && defined(_Py_HAVE_DYLD_IMAGE_INFO_64)) \
+        || defined(MS_WINDOWS) || (defined(__linux__) && HAVE_PROCESS_VM_READV)
     #    define Py_SUPPORTS_REMOTE_DEBUG 1
     #endif
 #endif

@@ -1506,9 +1506,15 @@ class _patch(object):
             raise TypeError("Can't provide explicit spec_set *and* spec or autospec")
 
         original, local = self.get_original()
+        original_to_restore = original
 
-        if (isinstance(original, LazyImportType)
-                and (spec is True or spec_set is True or autospec is True)):
+        # Resolve lazy imports before using them to choose the mock class or
+        # build a spec from them.
+        if isinstance(original, LazyImportType) and (
+                autospec is True
+                or (new is DEFAULT and autospec is None
+                    and (new_callable is None or spec is not None
+                         or spec_set is not None))):
             original = original.resolve()
 
         if new is DEFAULT and autospec is None:
@@ -1618,7 +1624,7 @@ class _patch(object):
 
         new_attr = new
 
-        self.temp_original = original
+        self.temp_original = original_to_restore
         self.is_local = local
         self._exit_stack = contextlib.ExitStack()
         self.is_started = True

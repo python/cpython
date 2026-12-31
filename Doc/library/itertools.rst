@@ -81,6 +81,14 @@ The following functions all construct and return iterators. Some provide
 streams of infinite length, so they should only be accessed by functions or
 loops that truncate the stream.
 
+.. versionchanged:: next
+   Like generators, :func:`islice` and :func:`pairwise` iterators now raise
+   :exc:`ValueError` when :meth:`~iterator.__next__` is called while the
+   iterator is already executing, either re-entrantly from the input
+   iterable or concurrently from another thread.  Use
+   :class:`threading.serialize_iterator` to share an iterator between
+   threads.
+
 
 .. function:: accumulate(iterable[, function, *, initial=None])
 

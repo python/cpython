@@ -245,6 +245,13 @@ class TestFilemode:
             self.assertTrue(callable(func))
             self.assertEqual(func(0), 0)
 
+    def test_flags_unsigned(self):
+        # gh-72402: must not be negative if C long is 32-bit.
+        for name in dir(self.statmod):
+            if name.startswith(('UF_', 'SF_')):
+                with self.subTest(name=name):
+                    self.assertGreaterEqual(getattr(self.statmod, name), 0)
+
     def test_flags_consistent(self):
         self.assertFalse(self.statmod.UF_SETTABLE & self.statmod.SF_SETTABLE)
 
