@@ -1,0 +1,17 @@
+Fix cross-thread event-loop detection in tkinter when multiple Tcl
+interpreters share a thread. Allow external event loops to register and
+unregister dispatching through willdispatch().
+
+#.. section: Documentation #.. section: Tests #.. section: Build #..
+section: Windows #.. section: macOS #.. section: iOS #.. section: Android
+#.. section: FreeBSD #.. section: WASI #.. section: Emscripten #.. section:
+Unsupported platforms #.. section: IDLE #.. section: Tools/Demos #..
+section: C API
+
+# If this is a Security entry, you may also add the CVE identifier # for the
+vulnerability. # #.. cve:
+
+# Write your Misc/NEWS.d entry below.  It should be a simple ReST paragraph.
+# Don't start with "- Issue #<n>: " or "- gh-issue-<n>: " or that sort of
+stuff.
+###########################################################################
