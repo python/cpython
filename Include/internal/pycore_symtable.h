@@ -250,10 +250,10 @@ typedef enum {
 typedef struct {
     PyObject *local_name;           /* Mangled name in enclosing unit's varnames */
     bool needs_cell_recreation;     /* Make fresh cell inside comprehension */
-} _PyST_CompSavedLocal;
+} _PyST_InlinedCompSavedLocal;
 
 typedef struct {
-    _PyST_CompSavedLocal *saved_locals;
+    _PyST_InlinedCompSavedLocal *saved_locals;
     Py_ssize_t n_saved_locals;
     PyObject *overrides;            /* Dict: mangled name -> packed binding info */
 } _PyST_InlinedCompPlan;

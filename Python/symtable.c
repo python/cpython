@@ -4155,8 +4155,9 @@ build_inlined_comp_plan(_PyST_ScopeMap *map, struct symtable *st, int32_t id)
             }
             if (plan->n_saved_locals == cap_saved) {
                 Py_ssize_t new_cap = cap_saved ? cap_saved * 2 : 8;
-                _PyST_CompSavedLocal *sl = PyMem_Realloc(
-                    plan->saved_locals, (size_t)new_cap * sizeof(_PyST_CompSavedLocal));
+                _PyST_InlinedCompSavedLocal *sl = PyMem_Realloc(
+                    plan->saved_locals,
+                    (size_t)new_cap * sizeof(_PyST_InlinedCompSavedLocal));
                 if (sl == NULL) {
                     PyErr_NoMemory();
                     goto error;
@@ -4164,10 +4165,11 @@ build_inlined_comp_plan(_PyST_ScopeMap *map, struct symtable *st, int32_t id)
                 plan->saved_locals = sl;
                 cap_saved = new_cap;
             }
-            plan->saved_locals[plan->n_saved_locals++] = (_PyST_CompSavedLocal){
-                .local_name = Py_NewRef(k),
-                .needs_cell_recreation = (scope == CELL),
-            };
+            plan->saved_locals[plan->n_saved_locals++] =
+                (_PyST_InlinedCompSavedLocal){
+                    .local_name = Py_NewRef(k),
+                    .needs_cell_recreation = (scope == CELL),
+                };
         }
 
         if ((scope != eff_parent_sc && scope != FREE) ||

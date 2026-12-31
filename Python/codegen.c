@@ -4891,7 +4891,7 @@ codegen_push_inlined_comprehension_locals(compiler *c, location loc,
                                           inlined_comp_state *state)
 {
     for (Py_ssize_t i = 0; i < plan->n_saved_locals; i++) {
-        const _PyST_CompSavedLocal *sl = &plan->saved_locals[i];
+        const _PyST_InlinedCompSavedLocal *sl = &plan->saved_locals[i];
         if (state->pushed_locals == NULL) {
             state->pushed_locals = PyList_New(0);
             if (state->pushed_locals == NULL) {
