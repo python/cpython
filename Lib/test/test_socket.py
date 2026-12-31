@@ -4,7 +4,7 @@ from test import support
 from test.support import (
     cpython_only, is_apple, os_helper, refleak_helper, socket_helper, threading_helper
 )
-from test.support import import_helper
+from test.support import import_helper, warnings_helper
 from test.support.import_helper import ensure_lazy_imports
 import _thread as thread
 import array
@@ -6206,6 +6206,16 @@ class NetworkConnectionNoServer(unittest.TestCase):
                 with self.assertRaises(OverflowError):
                     socket.create_connection((HOST, port))
 
+    def test_create_connection_close_on_error(self):
+        # The socket is closed even if the error is not an OSError.
+        with warnings_helper.check_no_resource_warning(self):
+            with self.assertRaises(ValueError):
+                socket.create_connection((HOST, 1234), timeout=-1)
+        with warnings_helper.check_no_resource_warning(self):
+            with self.assertRaises(OverflowError):
+                socket.create_connection((HOST, 1234),
+                                         source_address=(HOST, -1))
+
     @socket_helper.skip_if_tcp_blackhole
     def test_create_connection(self):
         # Issue #9792: errors raised by create_connection() should have
@@ -7661,6 +7671,15 @@ class CreateServerTest(unittest.TestCase):
                                       family=socket.AF_INET6) as sock:
                 self.assertEqual(sock.getsockname()[0], "::1")
                 self.assertEqual(sock.getsockname()[1], port)
+
+    def test_close_on_error(self):
+        # The socket is closed even if the error is not an OSError.
+        with warnings_helper.check_no_resource_warning(self):
+            with self.assertRaises(OverflowError):
+                socket.create_server(("127.0.0.1", -1))
+        with warnings_helper.check_no_resource_warning(self):
+            with self.assertRaises(TypeError):
+                socket.create_server(("127.0.0.1", 0), backlog="5")
 
     def test_family_and_type(self):
         with socket.create_server(("127.0.0.1", 0)) as sock:

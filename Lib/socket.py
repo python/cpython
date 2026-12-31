@@ -893,6 +893,12 @@ def create_connection(address, timeout=_GLOBAL_DEFAULT_TIMEOUT,
             exceptions.append(exc)
             if sock is not None:
                 sock.close()
+        except:
+            if sock is not None:
+                sock.close()
+            # Break explicitly a reference cycle
+            exceptions.clear()
+            raise
 
     if len(exceptions):
         try:
@@ -990,7 +996,7 @@ def create_server(address, *, family=AF_INET, backlog=None, reuse_port=False,
         else:
             sock.listen(backlog)
         return sock
-    except error:
+    except:
         sock.close()
         raise
 

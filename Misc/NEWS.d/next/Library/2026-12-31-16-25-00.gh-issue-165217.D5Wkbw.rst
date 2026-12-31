@@ -1,0 +1,3 @@
+Fix :func:`socket.create_connection` and :func:`socket.create_server` leaking
+the socket when an error other than :exc:`OSError` is raised, for example for
+a negative *timeout*.
