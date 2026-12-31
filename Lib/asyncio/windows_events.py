@@ -7,13 +7,14 @@ if sys.platform != 'win32':  # pragma: no cover
 
 import _overlapped
 import _winapi
-import dataclasses
 import errno
 import math
 import msvcrt
 import selectors
+import signal
 import socket
 import struct
+import threading
 import time
 import weakref
 
@@ -312,32 +313,52 @@ class PipeServer(object):
 class _WindowsSelectorEventLoop(selector_events.BaseSelectorEventLoop):
     """Windows version of selector event loop."""
 
+    def run_forever(self):
+        self._check_closed()
+        if threading.current_thread() is not threading.main_thread():
+            # The wakeup fd can only be installed from the main thread.
+            return super().run_forever()
+        # select() is not interrupted by signals on Windows: use the
+        # self-pipe as the wakeup fd, so that a signal (ex: CTRL+C)
+        # wakes up the event loop. The previous wakeup fd is restored
+        # when the loop stops as it can belong to another event loop.
+        old_fd = signal.set_wakeup_fd(self._csock.fileno())
+        try:
+            super().run_forever()
+        finally:
+            signal.set_wakeup_fd(old_fd)
 
-@dataclasses.dataclass(slots=True, eq=False)
+
 class _AFDGroup:
     """An AFD handle and the number of polls in flight on it."""
 
-    handle: int | None
-    size: int = 0
+    __slots__ = ('handle', 'size')
+
+    def __init__(self, handle):
+        self.handle = handle
+        self.size = 0
 
 
-@dataclasses.dataclass(slots=True, eq=False)
 class _FdPoll:
     """Reader and writer callbacks registered for one socket."""
 
-    fileobj: object
-    base_socket: int
-    reader: events.Handle | None = None
-    writer: events.Handle | None = None
-    # The AFD poll in flight, and the AFD_POLL_* mask it waits for
-    future: futures.Future | None = None
-    poll_mask: int = 0
-    # True between a poll completing and the callbacks it triggered
-    # having run; the next poll is only submitted after that.
-    rearming: bool = False
-    # True once the socket was closed while registered, or could not be
-    # polled any more: its handle may even be reused by another socket.
-    closed: bool = False
+    __slots__ = ('fileobj', 'base_socket', 'reader', 'writer',
+                 'future', 'poll_mask', 'rearming', 'closed')
+
+    def __init__(self, fileobj, base_socket):
+        self.fileobj = fileobj
+        self.base_socket = base_socket
+        self.reader = None
+        self.writer = None
+        # The AFD poll in flight, and the AFD_POLL_* mask it waits for
+        self.future = None
+        self.poll_mask = 0
+        # True between a poll completing and the callbacks it triggered
+        # having run; the next poll is only submitted after that.
+        self.rearming = False
+        # True once the socket was closed while registered, or could not be
+        # polled any more: its handle may even be reused by another socket.
+        self.closed = False
 
 
 class ProactorEventLoop(proactor_events.BaseProactorEventLoop):
@@ -752,6 +773,9 @@ class ProactorEventLoop(proactor_events.BaseProactorEventLoop):
             transp.close()
             await tasks.shield(transp._wait())
             raise
+        finally:
+            # Needed to break cycles when an exception occurs.
+            waiter = None
 
         return transp
 

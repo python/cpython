@@ -2,7 +2,6 @@
 #include "opcode.h"
 
 #include "pycore_code.h"          // _PyCodeConstructor
-#include "pycore_function.h"      // _PyFunction_ClearCodeByVersion()
 #include "pycore_hashtable.h"     // _Py_hashtable_t
 #include "pycore_index_pool.h"    // _PyIndexPool_Fini()
 #include "pycore_initconfig.h"    // _PyStatus_OK()
@@ -200,6 +199,13 @@ intern_strings(PyObject *tuple)
             return -1;
         }
         _PyUnicode_InternImmortal(interp, &_PyTuple_ITEMS(tuple)[i]);
+        // Interning fails silently if memory runs out, but the names of
+        // a code object are assumed to be interned (see for example
+        // initialize_locals() in ceval.c).
+        if (!PyUnicode_CHECK_INTERNED(PyTuple_GET_ITEM(tuple, i))) {
+            PyErr_NoMemory();
+            return -1;
+        }
     }
     return 0;
 }
@@ -754,8 +760,8 @@ _PyCode_New(struct _PyCodeConstructor *con)
 
 #ifdef Py_GIL_DISABLED
     co->_co_unique_id = _PyObject_AssignUniqueId((PyObject *)co);
-#endif
     _PyObject_GC_TRACK(co);
+#endif
     Py_XDECREF(replacement_locations);
     return co;
 }
@@ -2362,6 +2368,13 @@ code_new_impl(PyTypeObject *type, int argcount, int posonlyargcount,
                                                linetable,
                                                exceptiontable
                                               );
+#ifndef Py_GIL_DISABLED
+    // not tracked by default w/ GIL, but replace can create cycles
+    if (co) {
+        _PyObject_GC_TRACK(co);
+    }
+#endif
+
   cleanup:
     Py_XDECREF(ournames);
     Py_XDECREF(ourvarnames);
@@ -2408,7 +2421,6 @@ code_dealloc(PyObject *self)
 
     PyObject_GC_UnTrack(co);
 
-    _PyFunction_ClearCodeByVersion(co->co_version);
     if (co->co_extra != NULL) {
         PyInterpreterState *interp = _PyInterpreterState_GET();
         _PyCodeObjectExtra *co_extra = co->co_extra;
@@ -2826,6 +2838,13 @@ code_replace_impl(PyCodeObject *self, int co_argcount,
         co_varnames, co_freevars, co_cellvars, co_filename, co_name,
         co_qualname, co_firstlineno,
         co_linetable, co_exceptiontable);
+
+#ifndef Py_GIL_DISABLED
+    // not tracked by default w/ GIL, but replace can create cycles
+    if (co) {
+        _PyObject_GC_TRACK(co);
+    }
+#endif
 
 error:
     Py_XDECREF(code);

@@ -1,5 +1,6 @@
 import asyncio
 import unittest
+import weakref
 from asyncio.staggered import staggered_race
 
 from test import support
@@ -26,13 +27,19 @@ class StaggeredTests(unittest.IsolatedAsyncioTestCase):
         async def coro(index):
             return f'Res: {index}'
 
-        winner, index, excs = await staggered_race(
-            [
-                lambda: coro(0),
-                lambda: coro(1),
-            ],
-            delay=None,
-        )
+        with support.disable_gc():
+            coro_fn = lambda: coro(0)
+            ref = weakref.ref(coro_fn)
+            winner, index, excs = await staggered_race(
+                [
+                    coro_fn,
+                    lambda: coro(1),
+                ],
+                delay=None,
+            )
+            # the coroutine functions must not be part of a reference cycle
+            del coro_fn
+            self.assertIsNone(ref())
 
         self.assertEqual(winner, 'Res: 0')
         self.assertEqual(index, 0)

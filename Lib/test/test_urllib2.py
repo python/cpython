@@ -2935,6 +2935,15 @@ class TestDigestAuthAlgorithms(unittest.TestCase):
         self.assertEqual(H("foo"), "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae")
         self.assertEqual(KD("foo", "bar"), "a765a8beaa9d561d4c5cbed29d8f4e30870297fdfa9cb7d6e9848a95fec9f937")
 
+    @skip_libssl_fips_mode
+    def test_algorithm_case_insensitive(self):
+        for name in 'MD5', 'SHA', 'SHA-256':
+            with self.subTest(name=name):
+                H, KD = self.handler.get_algorithm_impls(name)
+                h, kd = self.handler.get_algorithm_impls(name.lower())
+                self.assertEqual(h("foo"), H("foo"))
+                self.assertEqual(kd("foo", "bar"), KD("foo", "bar"))
+
     def test_invalid_algorithm(self):
         with self.assertRaises(ValueError) as exc:
             self.handler.get_algorithm_impls('invalid')
