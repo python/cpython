@@ -1341,6 +1341,27 @@ list_append_impl(PyListObject *self, PyObject *object)
     Py_RETURN_NONE;
 }
 
+int
+_PyList_ExtendArrayStealOnSuccess(PyListObject *self, PyObject *const *items,
+                                  Py_ssize_t n)
+{
+    _Py_CRITICAL_SECTION_ASSERT_OBJECT_LOCKED(self);
+    assert(n >= 0);
+    if (n == 0) {
+        return 0;
+    }
+    Py_ssize_t size = Py_SIZE(self);
+    assert(size < PY_SSIZE_T_MAX - n);
+    if (list_resize(self, size + n, 1) < 0) {
+        return -1;
+    }
+    PyObject **dest = self->ob_item + size;
+    for (Py_ssize_t i = 0; i < n; i++) {
+        FT_ATOMIC_STORE_PTR_RELEASE(dest[i], items[i]);
+    }
+    return 0;
+}
+
 static int
 list_extend_fast(PyListObject *self, PyObject *iterable, int can_shrink)
 {
