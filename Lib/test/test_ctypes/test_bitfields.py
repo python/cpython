@@ -516,6 +516,29 @@ class BitFieldTest(unittest.TestCase, StructCheckMixin):
         else:
             self.assertEqual(4, sizeof(X))
 
+    def test_subclassed_types(self):
+        # gh-59664: The value of the whole integer was returned.
+        for c_typ in *signed_int_types, *unsigned_int_types:
+            class Sub(c_typ):
+                def __init__(self, *args):
+                    raise AssertionError("should not be called")
+            for base in Structure, Union, BigEndianStructure, LittleEndianStructure:
+                with self.subTest(c_typ=c_typ, base=base):
+                    class X(base):
+                        _fields_ = [("a", c_typ, 3), ("b", c_typ, 4)]
+                    class Y(base):
+                        _fields_ = [("a", Sub, 3), ("b", Sub, 4)]
+                    x = X()
+                    y = Y()
+                    x.a = y.a = 1
+                    x.b = y.b = -2
+                    self.assertIs(type(y.a), Y.a.type)
+                    self.assertEqual(y.a.value, x.a)
+                    self.assertEqual(y.b.value, x.b)
+                    # It is a copy.
+                    y.b.value = 3
+                    self.assertEqual(y.b.value, x.b)
+
     def test_anon_bitfields(self):
         # anonymous bit-fields gave a strange error message
         class X(Structure):
