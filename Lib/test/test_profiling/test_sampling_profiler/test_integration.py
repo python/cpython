@@ -25,6 +25,8 @@ except ImportError:
     )
 
 from test.support import (
+    captured_stderr,
+    captured_stdout,
     requires_remote_subprocess_debugging,
     SHORT_TIMEOUT,
 )
@@ -713,7 +715,7 @@ class TestSampleProfilerErrorHandling(unittest.TestCase):
             with self.subTest(args=args):
                 test_args = ["profiling.sampling.cli", "run", "--live"] + args + ["test.py"]
                 with mock.patch("sys.argv", test_args):
-                    with self.assertRaises(SystemExit) as cm:
+                    with captured_stderr(), self.assertRaises(SystemExit) as cm:
                                     main()
                     self.assertNotEqual(cm.exception.code, 0)
 
@@ -725,7 +727,7 @@ class TestSampleProfilerErrorHandling(unittest.TestCase):
         ]
 
         with mock.patch("sys.argv", test_args):
-            with self.assertRaises(SystemExit) as cm:
+            with captured_stderr(), self.assertRaises(SystemExit) as cm:
                     main()
             self.assertNotEqual(cm.exception.code, 0)
 
@@ -735,7 +737,7 @@ class TestSampleProfilerErrorHandling(unittest.TestCase):
         test_args = ["profiling.sampling.cli", "run", "--live", "--sort=nsamples", "test.py"]
 
         with mock.patch("sys.argv", test_args):
-            with self.assertRaises(SystemExit) as cm:
+            with captured_stderr(), self.assertRaises(SystemExit) as cm:
                     main()
             self.assertNotEqual(cm.exception.code, 0)
 
@@ -743,7 +745,7 @@ class TestSampleProfilerErrorHandling(unittest.TestCase):
         test_args = ["profiling.sampling.cli", "run", "--live", "--limit=15", "test.py"]
 
         with mock.patch("sys.argv", test_args):
-            with self.assertRaises(SystemExit) as cm:
+            with captured_stderr(), self.assertRaises(SystemExit) as cm:
                     main()
             self.assertNotEqual(cm.exception.code, 0)
 
@@ -791,12 +793,13 @@ asyncio.run(supervisor())
         """
         with test_subprocess(self.async_script, wait_for_working=True) as subproc:
             collector = CollapsedStackCollector(1000, skip_idle=False)
-            profiling.sampling.sample.sample(
-                subproc.process.pid,
-                collector,
-                duration_sec=PROFILING_DURATION_SEC,
-                async_aware=async_aware_mode,
-            )
+            with captured_stdout():
+                profiling.sampling.sample.sample(
+                    subproc.process.pid,
+                    collector,
+                    duration_sec=PROFILING_DURATION_SEC,
+                    async_aware=async_aware_mode,
+                )
 
         # Count samples per function from collapsed stacks
         # stack_counter keys are (call_tree, thread_id) where call_tree
