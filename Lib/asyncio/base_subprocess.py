@@ -225,6 +225,9 @@ class BaseSubprocessTransport(transports.SubprocessTransport):
         else:
             if waiter is not None and not waiter.cancelled():
                 waiter.set_result(None)
+        finally:
+            # Needed to break cycles when an exception occurs.
+            waiter = None
 
     def _call(self, cb, *data):
         if self._pending_calls is not None:

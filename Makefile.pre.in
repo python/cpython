@@ -1591,6 +1591,16 @@ $(LIBHACL_HMAC_LIB_STATIC): $(LIBHACL_HMAC_OBJS)
 	$(AR) $(ARFLAGS) $@ $(LIBHACL_HMAC_OBJS)
 
 ##########################################################################
+# Generate _ssl_data.h
+#
+# Error codes of the SSL library that _ssl is built against. This cannot depend
+# on $(BUILDPYTHON), because _ssl can be a static module.
+OPENSSL_INCLUDE_DIR=@OPENSSL_INCLUDE_DIR@
+
+Modules/_ssl_data.h: $(srcdir)/Tools/ssl/make_ssl_data.py $(FREEZE_MODULE_DEPS) Makefile
+	$(PYTHON_FOR_FREEZE) $(srcdir)/Tools/ssl/make_ssl_data.py "$(OPENSSL_INCLUDE_DIR)" $@
+
+##########################################################################
 # create relative links from build/lib.platform/egg.so to Modules/egg.so
 # pybuilddir.txt is created too late. We cannot use it in Makefile
 # targets. ln --relative is not portable.
@@ -3430,6 +3440,7 @@ clean-retain-profile: pycremoval
 	-rm -f Python/frozen_modules/MANIFEST
 	-find build -type f -a ! -name '*.gc??' -exec rm -f {} ';'
 	-rm -f Include/pydtrace_probes.h
+	-rm -f Modules/_ssl_data.h
 	-rm -f profile-gen-stamp
 	-rm -rf Platforms/Apple/iOS/testbed/Python.xcframework/ios-*/bin
 	-rm -rf Platforms/Apple/iOS/testbed/Python.xcframework/ios-*/lib
@@ -3602,7 +3613,7 @@ MODULE__HMAC_DEPS=$(srcdir)/Modules/hashlib.h $(LIBHACL_HMAC_HEADERS) $(LIBHACL_
 MODULE__HMAC_LDEPS=$(LIBHACL_HMAC_LIB_@LIBHACL_LDEPS_LIBTYPE@)
 
 MODULE__SOCKET_DEPS=$(srcdir)/Modules/socketmodule.h $(srcdir)/Modules/addrinfo.h $(srcdir)/Modules/getaddrinfo.c $(srcdir)/Modules/getnameinfo.c
-MODULE__SSL_DEPS=$(srcdir)/Modules/_ssl.h $(srcdir)/Modules/_openssl_mem.h $(srcdir)/Modules/_ssl/cert.c $(srcdir)/Modules/_ssl/debughelpers.c $(srcdir)/Modules/_ssl/misc.c $(srcdir)/Modules/_ssl/distrusted_spki.h $(srcdir)/Modules/_ssl_data_111.h $(srcdir)/Modules/_ssl_data_300.h $(srcdir)/Modules/socketmodule.h
+MODULE__SSL_DEPS=$(srcdir)/Modules/_ssl.h $(srcdir)/Modules/_openssl_mem.h $(srcdir)/Modules/_ssl/cert.c $(srcdir)/Modules/_ssl/debughelpers.c $(srcdir)/Modules/_ssl/misc.c $(srcdir)/Modules/_ssl/distrusted_spki.h Modules/_ssl_data.h $(srcdir)/Modules/socketmodule.h
 MODULE__TESTCAPI_DEPS=$(srcdir)/Modules/_testcapi/parts.h $(srcdir)/Modules/_testcapi/util.h
 MODULE__TESTLIMITEDCAPI_DEPS=$(srcdir)/Modules/_testlimitedcapi/testcapi_long.h $(srcdir)/Modules/_testlimitedcapi/parts.h $(srcdir)/Modules/_testlimitedcapi/util.h
 MODULE__TESTINTERNALCAPI_DEPS=$(srcdir)/Modules/_testinternalcapi/parts.h $(srcdir)/Parser/tokenizer/source.h $(srcdir)/Parser/tokenizer/types.h $(srcdir)/Python/ceval.h $(srcdir)/Modules/_testinternalcapi/test_targets.h $(srcdir)/Modules/_testinternalcapi/test_cases.c.h

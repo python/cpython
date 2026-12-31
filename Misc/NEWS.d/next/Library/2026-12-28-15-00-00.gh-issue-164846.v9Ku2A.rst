@@ -1,0 +1,2 @@
+Preserve cycles when deep copying :class:`weakref.WeakKeyDictionary` and
+:class:`weakref.WeakValueDictionary` instances.

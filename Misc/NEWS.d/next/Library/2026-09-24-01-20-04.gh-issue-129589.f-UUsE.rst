@@ -1,0 +1,3 @@
+The pure Python implementation of :class:`abc.ABCMeta` now skips caching
+unhashable classes so that :func:`isinstance` and :func:`issubclass` no
+longer raise :exc:`TypeError` when checking them.
