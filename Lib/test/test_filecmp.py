@@ -4,6 +4,7 @@ import re
 import shutil
 import tempfile
 import unittest
+from pathlib import Path
 
 from test import support
 from test.support import os_helper
@@ -155,6 +156,41 @@ class DirCompareTestCase(unittest.TestCase):
                                      ['file', 'file2']) ==
                     (['file'], ['file2'], []),
                     "Comparing mismatched directories fails")
+
+    def test_cmpfiles_absolute_names(self):
+        # gh-90670: joining an absolute name to both directories used
+        # to compare the file with itself, even with shallow=False.
+        a = Path(self.dir_diff)
+        b = Path(self.dir_diff_file)
+        absolute = a / 'file2'
+        expected = (['file'], ['file2'], [absolute, str(absolute)])
+        for shallow in (True, False):
+            with self.subTest(shallow=shallow):
+                names = iter(['file', absolute, 'file2', str(absolute)])
+                result = filecmp.cmpfiles(a, b, names, shallow)
+                self.assertEqual(result, expected)
+
+        name = os.fsencode(absolute)
+        self.assertEqual(filecmp.cmpfiles(bytes(a), bytes(b), [name]),
+                         ([], [], [name]))
+
+    @unittest.skipUnless(os.name == 'nt', 'Windows path semantics')
+    def test_cmpfiles_windows_paths(self):
+        a, b = self.dir_diff, self.dir_diff_file
+        drive, path = os.path.splitdrive(a)
+        # A single leading slash resets the directory but keeps the drive.
+        rooted = os.path.join(path, 'file2')
+        self.assertEqual(filecmp.cmpfiles(a, b, [rooted]), ([], [], [rooted]))
+        if len(drive) == 2:
+            # A drive-relative path still works on the same drive.
+            relative = drive.swapcase() + 'file2'
+            self.assertEqual(filecmp.cmpfiles(a, b, [relative]),
+                             ([], [relative], []))
+            # With no drive on the second directory, join() drops it
+            # and the name resolves against the drive's current directory.
+            with os_helper.change_cwd(a):
+                result = filecmp.cmpfiles(a, os.path.relpath(b), [relative])
+                self.assertEqual(result, ([], [], [relative]))
 
     def test_cmpfiles_invalid_names(self):
         # See https://github.com/python/cpython/issues/122400.

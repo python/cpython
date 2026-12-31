@@ -1,0 +1,3 @@
+:func:`filecmp.cmpfiles` now reports absolute paths in *errors* instead of
+comparing a file with itself. On Windows, it also rejects names that would
+replace either directory when joining paths.

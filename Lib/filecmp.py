@@ -266,21 +266,39 @@ def cmpfiles(a, b, common, shallow=True):
     """Compare common files in two directories.
 
     a, b -- directory names
-    common -- list of file names found in both directories
+    common -- file names relative to both directories
     shallow -- if true, do comparison based solely on stat() information
 
     Returns a tuple of three lists:
       files that compare equal
       files that are different
-      filenames that aren't regular files.
+      file names that could not be compared.
 
     """
     res = ([], [], [])
     for x in common:
-        ax = os.path.join(a, x)
-        bx = os.path.join(b, x)
+        name = os.fspath(x)
+        if not _is_relative_to_both(name, a, b):
+            res[2].append(x)
+            continue
+        ax = os.path.join(a, name)
+        bx = os.path.join(b, name)
         res[_cmp(ax, bx, shallow)].append(x)
     return res
+
+
+def _is_relative_to_both(name, a, b):
+    # A rooted path makes join() discard the directory, potentially
+    # comparing a file with itself.
+    drive, root, tail = os.path.splitroot(name)
+    if root:
+        return False
+    if not drive:
+        return True
+    # On Windows, 'C:file' is relative to both directories only if
+    # both are on drive C.  A bare UNC share has no relative part.
+    return bool(tail) and all(os.path.splitdrive(d)[0].lower() == drive.lower()
+                              for d in (a, b))
 
 
 # Compare two files.

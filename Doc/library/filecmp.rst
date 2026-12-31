@@ -37,7 +37,7 @@ The :mod:`!filecmp` module defines the following functions:
 .. function:: cmpfiles(a, b, common, shallow=True)
 
    Compare the files in the two directories *a* and *b* whose names are
-   given by *common*.
+   given by *common*.  Each name should be relative to both directories.
 
    Returns three lists of file names: *match*, *mismatch*,
    *errors*.  *match* contains the list of files that match, *mismatch* contains
@@ -52,6 +52,12 @@ The :mod:`!filecmp` module defines the following functions:
    For example, ``cmpfiles('a', 'b', ['c', 'd/e'])`` will compare ``a/c`` with
    ``b/c`` and ``a/d/e`` with ``b/d/e``.  ``'c'`` and ``'d/e'`` will each be in
    one of the three returned lists.
+
+   .. versionchanged:: 3.16
+      Rooted paths, including absolute paths, are listed in *errors*.
+      Previously, they could cause a file to be compared with itself.
+      On Windows, a drive-relative name such as ``C:file`` is accepted only
+      if both directories specify the same drive as the name.
 
 
 .. function:: clear_cache()
