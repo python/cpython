@@ -1034,9 +1034,16 @@ Text I/O
    If *line_buffering* is ``True``, :meth:`~IOBase.flush` is implied when a call to
    write contains a newline character or a carriage return.
 
-   If *write_through* is ``True``, calls to :meth:`~BufferedIOBase.write` are guaranteed
-   not to be buffered: any data written on the :class:`TextIOWrapper`
-   object is immediately handled to its underlying binary *buffer*.
+   If *write_through* is ``True``, calls to :meth:`~TextIOBase.write` are
+   guaranteed not to be buffered: any data written on the
+   :class:`TextIOWrapper` object is immediately passed to its underlying binary
+   *buffer*.  When *write_through* is ``False`` (the default),
+   :class:`TextIOWrapper` keeps its own internal write buffer separate from
+   *buffer*; interleaving writes to the :class:`TextIOWrapper` with direct
+   writes to :attr:`~TextIOBase.buffer` can therefore produce output in an
+   unexpected order unless :meth:`~IOBase.flush` is called on the
+   :class:`TextIOWrapper` first, or *write_through* is enabled (for example,
+   via :meth:`~TextIOWrapper.reconfigure`).
 
    .. versionchanged:: 3.3
       The *write_through* argument has been added.

@@ -2247,6 +2247,11 @@ always available. Unless explicitly noted otherwise, all variables are read-only
       To write or read binary data from/to the standard streams, use the
       underlying binary :data:`~io.TextIOBase.buffer` object.  For example, to
       write bytes to :data:`stdout`, use ``sys.stdout.buffer.write(b'abc')``.
+      Because :class:`io.TextIOWrapper` maintains its own internal write buffer
+      by default, call :meth:`~io.IOBase.flush` on the text stream before
+      writing directly to :attr:`~io.TextIOBase.buffer` (or enable
+      ``write_through=True`` via :meth:`~io.TextIOWrapper.reconfigure`) to
+      avoid out-of-order output when mixing text and binary writes.
 
       However, if you are writing a library (and do not control in which
       context its code will be executed), be aware that the standard streams
