@@ -2688,11 +2688,15 @@ class RawTurtle(TPen, TNavigator):
     def undobufferentries(self):
         """Return the number of entries in the undo buffer.
 
+        The number is 0 while the turtle is still carrying out an action,
+        because undo() is ignored until the action is finished.
+
         Example (for a Turtle instance named turtle):
             >>> while turtle.undobufferentries():
             ...     turtle.undo()
         """
-        if self.undobuffer is None or self._moving:
+        if (self.undobuffer is None or self._moving
+                or self.undobuffer.cumulate):
             return 0
         return self.undobuffer.nr_of_items()
 
@@ -2837,6 +2841,8 @@ class RawTurtle(TPen, TNavigator):
         self.turtle = turtle
 
         q._moving = False
+        if q.undobuffer:
+            q.undobuffer.cumulate = False
         q.screen = screen
         q.turtle = _TurtleImage(screen, self.turtle.shapeIndex)
 
@@ -3788,7 +3794,8 @@ class RawTurtle(TPen, TNavigator):
             ...     turtle.undo()
             ...
         """
-        if self.undobuffer is None or self._moving:
+        if (self.undobuffer is None or self._moving
+                or self.undobuffer.cumulate):
             return
         with self._animating():
             item = self.undobuffer.pop()

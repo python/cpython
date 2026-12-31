@@ -1595,6 +1595,9 @@ Special Turtle methods
 
    Return the number of entries in the undo buffer.
 
+   The number is 0 while the turtle is still carrying out an action, because
+   :func:`undo` is ignored until the action is finished.
+
    .. doctest::
       :skipif: _tkinter is None
 

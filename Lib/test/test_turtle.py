@@ -722,9 +722,12 @@ class TestTurtle(unittest.TestCase):
         self.turtle.undo()
         self.assertEqual(self.turtle.pos(), (0, 0))
 
-    def test_undo_ignored_while_moving(self):
+    def enable_animation(self):
         self.turtle.screen._tracing = 1
         self.turtle.screen.xscale = self.turtle.screen.yscale = 1
+
+    def test_undo_ignored_while_moving(self):
+        self.enable_animation()
         entries = []
 
         def update():
@@ -732,19 +735,53 @@ class TestTurtle(unittest.TestCase):
                 entries.append(self.turtle.undobufferentries())
                 self.turtle.undo()
 
+        def check_ignored(func, *args):
+            entries.clear()
+            func(*args)
+            self.assertEqual(set(entries), {0})
+
         with unittest.mock.patch.object(self.turtle, "_update", update):
-            self.turtle.forward(100)
-            self.turtle.left(90)
+            check_ignored(self.turtle.forward, 100)
+            check_ignored(self.turtle.left, 90)
             self.assertEqual(self.turtle.pos(), (100, 0))
             self.assertEqual(self.turtle.heading(), 90)
             self.assertEqual(self.turtle.undobufferentries(), 2)
-            self.turtle.undo()
+            check_ignored(self.turtle.undo)
             self.assertEqual(self.turtle.pos(), (100, 0))
             self.assertEqual(self.turtle.heading(), 0)
-            self.turtle.undo()
+            check_ignored(self.turtle.undo)
             self.assertEqual(self.turtle.pos(), (0, 0))
-        self.assertEqual(set(entries), {0})
         self.assertFalse(self.turtle._moving)
+
+    def test_undo_ignored_during_undo_sequence(self):
+        self.turtle.forward(10)
+        entries = []
+
+        def update():
+            if self.turtle.undobuffer.cumulate and not self.turtle._moving:
+                entries.append(self.turtle.undobufferentries())
+                self.turtle.undo()
+
+        with unittest.mock.patch.object(self.turtle, "_update", update):
+            self.turtle.circle(50, 90)
+        self.assertEqual(set(entries), {0})
+        self.assertEqual(self.turtle.undobufferentries(), 2)
+        self.turtle.undo()
+        self.assertEqual(self.turtle.pos(), (10, 0))
+
+    def test_moving_resets_after_exception(self):
+        self.enable_animation()
+        with unittest.mock.patch.object(self.turtle, "_update",
+                                        side_effect=ValueError):
+            self.assertRaises(ValueError, self.turtle.forward, 100)
+        self.assertFalse(self.turtle._moving)
+
+    def test_clone_while_moving(self):
+        with self.turtle._undo_sequence(), self.turtle._animating():
+            clone = self.turtle.clone()
+            self.assertTrue(self.turtle._moving)
+        self.assertFalse(clone._moving)
+        self.assertFalse(clone.undobuffer.cumulate)
 
     def test_stamp_without_undobuffer(self):
         shape = turtle.Shape("polygon", ((0, 0), (5, 9), (-5, 9)))
