@@ -868,7 +868,7 @@ keyobject_traverse(PyObject *op, visitproc visit, void *arg)
 
 static PyMemberDef keyobject_members[] = {
     {"obj", _Py_T_OBJECT,
-     offsetof(keyobject, object), 0,
+     offsetof(keyobject, object), Py_READONLY,
      PyDoc_STR("Value wrapped by a key function.")},
     {NULL}
 };
@@ -944,12 +944,9 @@ keyobject_richcompare(PyObject *self, PyObject *other, int op)
 
     PyObject *compare = lhs->cmp;
     assert(compare != NULL);
-    /* gh-162856: .obj is writable, by cmp or by another thread. */
-    PyObject *x = _Py_XGetRefOrLock(self, &lhs->object);
-    PyObject *y = _Py_XGetRefOrLock(other, &rhs->object);
+    PyObject *x = lhs->object;
+    PyObject *y = rhs->object;
     if (!x || !y){
-        Py_XDECREF(x);
-        Py_XDECREF(y);
         PyErr_Format(PyExc_AttributeError, "object");
         return NULL;
     }
@@ -959,8 +956,6 @@ keyobject_richcompare(PyObject *self, PyObject *other, int op)
      */
     PyObject* args[2] = {x, y};
     PyObject *res = PyObject_Vectorcall(compare, args, 2, NULL);
-    Py_DECREF(x);
-    Py_DECREF(y);
     if (res == NULL) {
         return NULL;
     }
