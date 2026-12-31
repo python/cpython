@@ -379,6 +379,8 @@ class TestBinaryRoundTrip(BinaryFormatTestBase):
         threads = {thread["tid"]: thread for thread in profile["threads"]}
         self.assertTrue(threads[1]["isMainThread"])
         self.assertFalse(threads[2]["isMainThread"])
+        self.assertEqual(threads[1]["funcTable"]["lineNumber"], [None])
+        self.assertEqual(threads[1]["frameTable"]["line"], [10])
 
     def test_multiple_threads_per_sample(self):
         """Multiple threads in one sample roundtrip exactly."""
