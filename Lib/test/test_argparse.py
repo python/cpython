@@ -1252,6 +1252,30 @@ class TestStrEnumChoices(TestCase):
             ['--color', 'yellow'],
         )
 
+    def test_invalid_enum_value_suggests_str_choice(self):
+        parser = argparse.ArgumentParser(exit_on_error=False)
+        parser.add_argument('--color', choices=self.Color)
+        self.assertRaisesRegex(
+            argparse.ArgumentError,
+            r"invalid choice: 'reed', maybe you meant 'red'\? "
+            r"\(choose from 'red', 'green', 'blue'\)",
+            parser.parse_args,
+            ['--color', 'reed'],
+        )
+
+    def test_invalid_enum_subparser_suggests_str_choice(self):
+        parser = argparse.ArgumentParser(exit_on_error=False)
+        subparsers = parser.add_subparsers(required=True)
+        subparsers.add_parser(self.Color.RED)
+        subparsers.add_parser(self.Color.BLUE)
+        self.assertRaisesRegex(
+            argparse.ArgumentError,
+            r"invalid choice: 'reed', maybe you meant 'red'\? "
+            r"\(choose from 'red', 'blue'\)",
+            parser.parse_args,
+            ['reed'],
+        )
+
 # ================
 # Positional tests
 # ================
@@ -2662,6 +2686,21 @@ class TestArgumentAndSubparserSuggestions(TestCase):
             parser.parse_args(('3',))
         self.assertIn(
             "error: argument foo: invalid choice: '3' (choose from '1', '2')",
+            excinfo.exception.stderr,
+        )
+
+    def test_suggestions_choices_str_subclass(self):
+        class CustomStr(str):
+            def __repr__(self):
+                return f"CustomStr({super().__repr__()})"
+
+        parser = ErrorRaisingArgumentParser()
+        parser.add_argument('foo', choices=[CustomStr('bar'), CustomStr('baz')])
+        with self.assertRaises(ArgumentParserError) as excinfo:
+            parser.parse_args(('bazz',))
+        self.assertIn(
+            "error: argument foo: invalid choice: 'bazz', maybe you meant"
+            " 'baz'? (choose from 'bar', 'baz')",
             excinfo.exception.stderr,
         )
 
