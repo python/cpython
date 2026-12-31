@@ -2960,7 +2960,10 @@ def _refold_with_ew(parse_tree, lines, maxlen, encoding, *, policy):
                         if len(encoded_part) > maxlen - len(lines[-1]):
                             # But not on this one, so start a new one.
                             newline = _steal_trailing_WSP_if_exists(lines)
-                            # XXX what if encoded_part has no leading FWS?
+                            if not newline and encoded_part[:1] not in WSP:
+                                # A continuation line must start with
+                                # whitespace (gh-89714).
+                                newline = ' '
                             lines.append(newline)
                         lines[-1] += encoded_part
                         last_word_is_ew = False
