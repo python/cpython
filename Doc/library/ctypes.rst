@@ -3594,7 +3594,7 @@ fields, or any other data types containing pointer type fields.
 
    Structure and union constructors accept both positional and keyword
    arguments.  Positional arguments are used to initialize member fields in the
-   same order as they are appear in :attr:`_fields_`.  Keyword arguments in the
+   same order as they appear in :attr:`_fields_`.  Keyword arguments in the
    constructor are interpreted as attribute assignments, so they will initialize
    :attr:`_fields_` with the same name, or create new attributes for names not
    present in :attr:`_fields_`.

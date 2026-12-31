@@ -546,7 +546,7 @@ Constants
 
    In server mode, a client certificate request is sent to the client.  The
    client may either ignore the request or send a certificate in order
-   perform TLS client cert authentication.  If the client chooses to send
+   to perform TLS client cert authentication.  If the client chooses to send
    a certificate, it is verified.  Any verification error immediately aborts
    the TLS handshake.
 
@@ -1529,7 +1529,7 @@ SSL sockets also have the following additional methods and attributes:
    Get channel binding data for current connection, as a bytes object.  Returns
    ``None`` if not connected or the handshake has not been completed.
 
-   The *cb_type* parameter allow selection of the desired channel binding
+   The *cb_type* parameter allows selection of the desired channel binding
    type. Valid channel binding types are listed in the
    :data:`CHANNEL_BINDING_TYPES` list.  Currently only the 'tls-unique' channel
    binding, defined by :rfc:`5929`, is supported.  :exc:`ValueError` will be

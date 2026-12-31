@@ -49,7 +49,7 @@ But it can also cause pathological cases:
   give different results than comparing B to A and reversing the result.
 
 By default, if the second input sequence is at least 200 items long, items
-that account for more than 1% it are considered *junk*.
+that account for more than 1% of it are considered *junk*.
 
 Depending on your data, you should consider turning this heuristic off
 (setting :class:`~difflib.SequenceMatcher`'s *autojunk* argument to ``False``)

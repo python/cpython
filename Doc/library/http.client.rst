@@ -345,7 +345,7 @@ HTTPConnection Objects
    .. note::
 
       Note that you must have read the whole response or call :meth:`close`
-      if :meth:`getresponse` raised an non-:exc:`ConnectionError` exception
+      if :meth:`getresponse` raised a non-:exc:`ConnectionError` exception
       before you can send a new request to the server.
 
    .. versionchanged:: 3.2

@@ -1867,7 +1867,7 @@ or `the MSDN <https://msdn.microsoft.com/en-us/library/z0kc8e3z.aspx>`_ on Windo
    *offset_src*, to file descriptor *dst*, starting from offset *offset_dst*.
 
    The splicing behaviour can be modified by specifying a *flags* value.
-   Any of the following variables may used, combined using bitwise OR
+   Any of the following variables may be used, combined using bitwise OR
    (the ``|`` operator):
 
    * If :const:`SPLICE_F_MOVE` is specified,

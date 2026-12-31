@@ -1307,7 +1307,7 @@ functions.
    passed in, the corresponding string representation is returned.
 
    The *level* parameter also accepts a string representation of the level such
-   as 'INFO'. In such cases, this functions returns the corresponding numeric
+   as 'INFO'. In such cases, this function returns the corresponding numeric
    value of the level.
 
    If no matching numeric or string value is passed in, the string
