@@ -1,0 +1,2 @@
+Fix a crash when assigning a :mod:`ctypes` instance to a bit field
+of a structure or union.
