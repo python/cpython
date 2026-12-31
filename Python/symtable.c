@@ -4501,7 +4501,7 @@ _PyST_ResolveName(const _PyST_ScopeInfo *scope,
 }
 
 int
-_PyST_ModuleIsImported(const _PyST_ScopeMap *map, PyObject *name)
+_PyST_IsImportedInModule(const _PyST_ScopeMap *map, PyObject *name)
 {
     assert(map != NULL && map->n_scopes > 0);
     PyObject *v;

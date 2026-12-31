@@ -336,7 +336,8 @@ extern int _PyST_ResolveName(
     _PyST_NameOpKind *out_op,
     bool *out_is_global_implicit);
 
-extern int _PyST_ModuleIsImported(
+/* True if name is imported at top-level module scope (scopes[0]). */
+extern int _PyST_IsImportedInModule(
     const _PyST_ScopeMap *map,
     PyObject *name);
 

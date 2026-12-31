@@ -3866,7 +3866,7 @@ is_import_originated(compiler *c, expr_ty e)
         return 0;
     }
 
-    return _PyST_ModuleIsImported(SCOPEMAP(c), e->v.Name.id);
+    return _PyST_IsImportedInModule(SCOPEMAP(c), e->v.Name.id);
 }
 
 static int
