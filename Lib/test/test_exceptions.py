@@ -3036,5 +3036,159 @@ class PEP626Tests(unittest.TestCase):
                 1/0
         self.lineno_after_raise(after_with, 1, 1)
 
+
+class TestDeepExceptionChainDealloc(unittest.TestCase):
+    def test_deep_context_and_cause_chain_dealloc(self):
+        factories = (
+            lambda i: BaseException(i),
+            lambda i: Exception(i),
+            lambda i: ValueError(i),
+            lambda i: MemoryError(i),
+            lambda i: StopIteration(i),
+            lambda i: SystemExit(i),
+            lambda i: ImportError("msg", name="mod", path="path"),
+            lambda i: OSError(errno.ENOENT, "err", "f1", None, "f2"),
+            lambda i: NameError("x", name="x"),
+            lambda i: AttributeError("msg", name="attr", obj=object()),
+            lambda i: SyntaxError("syn", ("f.py", 1, 2, "x")),
+            lambda i: UnicodeEncodeError("utf-8", "x", 0, 1, "bad"),
+            lambda i: UnicodeDecodeError("utf-8", b"x", 0, 1, "bad"),
+            lambda i: UnicodeTranslateError("x", 0, 1, "bad"),
+            lambda i: BaseExceptionGroup("bg", [ValueError(i)]),
+            lambda i: ExceptionGroup("eg", [ValueError(i)]),
+        )
+
+        # Deep __context__ chain across all built-in exception layouts
+        exc = None
+        for i in range(100_000):
+            nxt = factories[i % len(factories)](i)
+            nxt.__context__ = exc
+            exc = nxt
+        del exc
+
+        # Deep __cause__ chain with non-NULL __context__ at every link
+        exc = None
+        for i in range(50_000):
+            nxt = OSError(i, "err")
+            nxt.__cause__ = exc
+            nxt.__context__ = ValueError(i)
+            exc = nxt
+        del exc
+
+        # Deep __context__ chain with non-NULL __cause__ at every link
+        exc = None
+        for i in range(50_000):
+            nxt = ValueError(i)
+            nxt.__context__ = exc
+            nxt.__cause__ = AttributeError("a", name="x", obj=i)
+            exc = nxt
+        del exc
+
+        # Chaining where __cause__ and __context__ reference the same object
+        exc = None
+        for i in range(50_000):
+            nxt = MemoryError(i)
+            nxt.__cause__ = exc
+            nxt.__context__ = exc
+            exc = nxt
+        del exc
+
+        # Balanced binary tree of __cause__ and __context__ links
+        def make_tree(depth):
+            if depth == 0:
+                return MemoryError()
+            node = ValueError(depth)
+            node.__cause__ = make_tree(depth - 1)
+            node.__context__ = make_tree(depth - 1)
+            return node
+
+        tree = make_tree(13)
+        del tree
+
+    @support.thread_unsafe("uses global counter and triggers gc.collect()")
+    def test_deep_exception_chain_with_subclass_and_gc(self):
+        del_calls = 0
+
+        class SubError(Exception):
+            def __del__(self):
+                nonlocal del_calls
+                del_calls += 1
+                if del_calls == 1:
+                    gc_collect()
+
+        class MyMemError(MemoryError):
+            pass
+
+        tail = MyMemError("sub-mem")
+        for i in range(20_000):
+            nxt = MemoryError(i)
+            nxt.__context__ = tail
+            tail = nxt
+
+        sub = SubError("sub")
+        sub_ref = weakref.ref(sub)
+        head = OSError("top")
+        head.__cause__ = tail
+        head.__context__ = sub
+        del tail, sub, head
+        gc_collect()
+        self.assertEqual(del_calls, 1)
+        self.assertIsNone(sub_ref())
+
+    @support.thread_unsafe("relies on gc.collect() reclaiming its cycles")
+    def test_deep_exception_chain_cycle_dealloc(self):
+        def make_cycle():
+            first = head = ValueError(0)
+            for i in range(1, 50_000):
+                nxt = OSError(i) if i % 2 else MemoryError(i)
+                nxt.__context__ = head
+                head = nxt
+            first.__context__ = head
+
+        make_cycle()
+        gc_collect()
+
+    @support.requires_subprocess()
+    @unittest.skipUnless(sys.platform == "linux",
+                         "tests Linux RLIMIT_AS stack-page exhaustion")
+    @support.skip_if_sanitizer("RLIMIT_AS is incompatible with sanitizers",
+                               address=True, memory=True, thread=True)
+    def test_oom_deep_exception_chain_unwind_no_crash(self):
+        code = dedent("""
+            import resource
+            import sys
+
+            soft, hard = resource.getrlimit(resource.RLIMIT_AS)
+            limit = 128 * 1024 * 1024
+            if soft != resource.RLIM_INFINITY:
+                limit = min(limit, soft)
+            resource.setrlimit(resource.RLIMIT_AS, (limit, hard))
+            sys.setrecursionlimit(1 << 30)
+
+            sink = []
+            try:
+                while len(sink) < 88:
+                    sink.append(bytearray(1024 * 1024))
+            except MemoryError:
+                del sink[-16:]
+
+            def f():
+                try:
+                    f()
+                except MemoryError:
+                    raise MemoryError()
+
+            try:
+                f()
+            except MemoryError:
+                pass
+            del sink
+            print("OK")
+        """)
+        rc, out, err = script_helper.assert_python_ok("-c", code)
+        self.assertEqual(rc, 0)
+        self.assertEqual(out.strip(), b"OK")
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -129,14 +129,22 @@ BaseException_vectorcall(PyObject *type_obj, PyObject * const*args,
 }
 
 
-static int
-BaseException_clear(PyObject *op)
+static void exception_dealloc_iterative(PyObject *op, destructor cur_dealloc);
+
+static void
+base_exception_clear_fields(PyBaseExceptionObject *self)
 {
-    PyBaseExceptionObject *self = PyBaseExceptionObject_CAST(op);
     Py_CLEAR(self->dict);
     Py_CLEAR(self->args);
     Py_CLEAR(self->notes);
     Py_CLEAR(self->traceback);
+}
+
+static int
+BaseException_clear(PyObject *op)
+{
+    PyBaseExceptionObject *self = PyBaseExceptionObject_CAST(op);
+    base_exception_clear_fields(self);
     Py_CLEAR(self->cause);
     Py_CLEAR(self->context);
     return 0;
@@ -145,13 +153,7 @@ BaseException_clear(PyObject *op)
 static void
 BaseException_dealloc(PyObject *op)
 {
-    PyBaseExceptionObject *self = PyBaseExceptionObject_CAST(op);
-    PyObject_GC_UnTrack(self);
-    // bpo-44348: The trashcan mechanism prevents stack overflow when deleting
-    // long chains of exceptions. For example, exceptions can be chained
-    // through the __context__ attributes or the __traceback__ attribute.
-    (void)BaseException_clear(op);
-    Py_TYPE(self)->tp_free(self);
+    exception_dealloc_iterative(op, BaseException_dealloc);
 }
 
 static int
@@ -748,20 +750,23 @@ StopIteration_init(PyObject *op, PyObject *args, PyObject *kwds)
     return 0;
 }
 
+static void
+StopIteration_clear_fields(PyStopIterationObject *self)
+{
+    Py_CLEAR(self->value);
+}
+
 static int
 StopIteration_clear(PyObject *op)
 {
-    PyStopIterationObject *self = PyStopIterationObject_CAST(op);
-    Py_CLEAR(self->value);
+    StopIteration_clear_fields(PyStopIterationObject_CAST(op));
     return BaseException_clear(op);
 }
 
 static void
 StopIteration_dealloc(PyObject *self)
 {
-    PyObject_GC_UnTrack(self);
-    (void)StopIteration_clear(self);
-    Py_TYPE(self)->tp_free(self);
+    exception_dealloc_iterative(self, StopIteration_dealloc);
 }
 
 static int
@@ -815,20 +820,23 @@ SystemExit_init(PyObject *op, PyObject *args, PyObject *kwds)
     return 0;
 }
 
+static void
+SystemExit_clear_fields(PySystemExitObject *self)
+{
+    Py_CLEAR(self->code);
+}
+
 static int
 SystemExit_clear(PyObject *op)
 {
-    PySystemExitObject *self = PySystemExitObject_CAST(op);
-    Py_CLEAR(self->code);
+    SystemExit_clear_fields(PySystemExitObject_CAST(op));
     return BaseException_clear(op);
 }
 
 static void
 SystemExit_dealloc(PyObject *self)
 {
-    _PyObject_GC_UNTRACK(self);
-    (void)SystemExit_clear(self);
-    Py_TYPE(self)->tp_free(self);
+    exception_dealloc_iterative(self, SystemExit_dealloc);
 }
 
 static int
@@ -1018,22 +1026,25 @@ BaseExceptionGroup_init(PyObject *self, PyObject *args, PyObject *kwds)
     return 0;
 }
 
-static int
-BaseExceptionGroup_clear(PyObject *op)
+static void
+BaseExceptionGroup_clear_fields(PyBaseExceptionGroupObject *self)
 {
-    PyBaseExceptionGroupObject *self = PyBaseExceptionGroupObject_CAST(op);
     Py_CLEAR(self->msg);
     Py_CLEAR(self->excs);
     Py_CLEAR(self->excs_str);
+}
+
+static int
+BaseExceptionGroup_clear(PyObject *op)
+{
+    BaseExceptionGroup_clear_fields(PyBaseExceptionGroupObject_CAST(op));
     return BaseException_clear(op);
 }
 
 static void
 BaseExceptionGroup_dealloc(PyObject *self)
 {
-    _PyObject_GC_UNTRACK(self);
-    (void)BaseExceptionGroup_clear(self);
-    Py_TYPE(self)->tp_free(self);
+    exception_dealloc_iterative(self, BaseExceptionGroup_dealloc);
 }
 
 static int
@@ -1819,23 +1830,26 @@ ImportError_init_impl(PyImportErrorObject *self, PyObject *args,
 }
 
 
-static int
-ImportError_clear(PyObject *op)
+static void
+ImportError_clear_fields(PyImportErrorObject *self)
 {
-    PyImportErrorObject *self = PyImportErrorObject_CAST(op);
     Py_CLEAR(self->msg);
     Py_CLEAR(self->name);
     Py_CLEAR(self->path);
     Py_CLEAR(self->name_from);
+}
+
+static int
+ImportError_clear(PyObject *op)
+{
+    ImportError_clear_fields(PyImportErrorObject_CAST(op));
     return BaseException_clear(op);
 }
 
 static void
 ImportError_dealloc(PyObject *self)
 {
-    _PyObject_GC_UNTRACK(self);
-    (void)ImportError_clear(self);
-    Py_TYPE(self)->tp_free(self);
+    exception_dealloc_iterative(self, ImportError_dealloc);
 }
 
 static int
@@ -2290,10 +2304,9 @@ error:
     return -1;
 }
 
-static int
-OSError_clear(PyObject *op)
+static void
+OSError_clear_fields(PyOSErrorObject *self)
 {
-    PyOSErrorObject *self = PyOSErrorObject_CAST(op);
     Py_CLEAR(self->myerrno);
     Py_CLEAR(self->strerror);
     Py_CLEAR(self->filename);
@@ -2301,15 +2314,19 @@ OSError_clear(PyObject *op)
 #ifdef MS_WINDOWS
     Py_CLEAR(self->winerror);
 #endif
+}
+
+static int
+OSError_clear(PyObject *op)
+{
+    OSError_clear_fields(PyOSErrorObject_CAST(op));
     return BaseException_clear(op);
 }
 
 static void
 OSError_dealloc(PyObject *self)
 {
-    _PyObject_GC_UNTRACK(self);
-    (void)OSError_clear(self);
-    Py_TYPE(self)->tp_free(self);
+    exception_dealloc_iterative(self, OSError_dealloc);
 }
 
 static int
@@ -2607,20 +2624,23 @@ NameError_init_impl(PyNameErrorObject *self, PyObject *args, PyObject *name)
 }
 
 
+static void
+NameError_clear_fields(PyNameErrorObject *self)
+{
+    Py_CLEAR(self->name);
+}
+
 static int
 NameError_clear(PyObject *op)
 {
-    PyNameErrorObject *self = PyNameErrorObject_CAST(op);
-    Py_CLEAR(self->name);
+    NameError_clear_fields(PyNameErrorObject_CAST(op));
     return BaseException_clear(op);
 }
 
 static void
 NameError_dealloc(PyObject *self)
 {
-    _PyObject_GC_UNTRACK(self);
-    (void)NameError_clear(self);
-    Py_TYPE(self)->tp_free(self);
+    exception_dealloc_iterative(self, NameError_dealloc);
 }
 
 static int
@@ -2689,21 +2709,24 @@ AttributeError_init_impl(PyAttributeErrorObject *self, PyObject *args,
 }
 
 
+static void
+AttributeError_clear_fields(PyAttributeErrorObject *self)
+{
+    Py_CLEAR(self->obj);
+    Py_CLEAR(self->name);
+}
+
 static int
 AttributeError_clear(PyObject *op)
 {
-    PyAttributeErrorObject *self = PyAttributeErrorObject_CAST(op);
-    Py_CLEAR(self->obj);
-    Py_CLEAR(self->name);
+    AttributeError_clear_fields(PyAttributeErrorObject_CAST(op));
     return BaseException_clear(op);
 }
 
 static void
 AttributeError_dealloc(PyObject *self)
 {
-    _PyObject_GC_UNTRACK(self);
-    (void)AttributeError_clear(self);
-    Py_TYPE(self)->tp_free(self);
+    exception_dealloc_iterative(self, AttributeError_dealloc);
 }
 
 static PyObject *
@@ -2895,10 +2918,9 @@ SyntaxError_init(PyObject *op, PyObject *args, PyObject *kwds)
     return 0;
 }
 
-static int
-SyntaxError_clear(PyObject *op)
+static void
+SyntaxError_clear_fields(PySyntaxErrorObject *self)
 {
-    PySyntaxErrorObject *self = PySyntaxErrorObject_CAST(op);
     Py_CLEAR(self->msg);
     Py_CLEAR(self->filename);
     Py_CLEAR(self->lineno);
@@ -2908,15 +2930,19 @@ SyntaxError_clear(PyObject *op)
     Py_CLEAR(self->text);
     Py_CLEAR(self->print_file_and_line);
     Py_CLEAR(self->metadata);
+}
+
+static int
+SyntaxError_clear(PyObject *op)
+{
+    SyntaxError_clear_fields(PySyntaxErrorObject_CAST(op));
     return BaseException_clear(op);
 }
 
 static void
 SyntaxError_dealloc(PyObject *self)
 {
-    _PyObject_GC_UNTRACK(self);
-    (void)SyntaxError_clear(self);
-    Py_TYPE(self)->tp_free(self);
+    exception_dealloc_iterative(self, SyntaxError_dealloc);
 }
 
 static int
@@ -3723,23 +3749,25 @@ PyUnicodeTranslateError_SetReason(PyObject *self, const char *reason)
 }
 
 
-static int
-UnicodeError_clear(PyObject *self)
+static void
+UnicodeError_clear_fields(PyUnicodeErrorObject *exc)
 {
-    PyUnicodeErrorObject *exc = PyUnicodeErrorObject_CAST(self);
     Py_CLEAR(exc->encoding);
     Py_CLEAR(exc->object);
     Py_CLEAR(exc->reason);
+}
+
+static int
+UnicodeError_clear(PyObject *self)
+{
+    UnicodeError_clear_fields(PyUnicodeErrorObject_CAST(self));
     return BaseException_clear(self);
 }
 
 static void
 UnicodeError_dealloc(PyObject *self)
 {
-    PyTypeObject *type = Py_TYPE(self);
-    _PyObject_GC_UNTRACK(self);
-    (void)UnicodeError_clear(self);
-    type->tp_free(self);
+    exception_dealloc_iterative(self, UnicodeError_dealloc);
 }
 
 static int
@@ -4291,30 +4319,168 @@ _PyErr_NoMemory(PyThreadState *tstate)
 static void
 MemoryError_dealloc(PyObject *op)
 {
-    PyBaseExceptionObject *self = PyBaseExceptionObject_CAST(op);
-    _PyObject_GC_UNTRACK(self);
+    exception_dealloc_iterative(op, MemoryError_dealloc);
+}
 
-    (void)BaseException_clear(op);
+static int
+is_iterative_exception_dealloc(destructor dealloc)
+{
+    return (dealloc == BaseException_dealloc ||
+            dealloc == MemoryError_dealloc ||
+            dealloc == StopIteration_dealloc ||
+            dealloc == SystemExit_dealloc ||
+            dealloc == BaseExceptionGroup_dealloc ||
+            dealloc == ImportError_dealloc ||
+            dealloc == OSError_dealloc ||
+            dealloc == NameError_dealloc ||
+            dealloc == AttributeError_dealloc ||
+            dealloc == SyntaxError_dealloc ||
+            dealloc == UnicodeError_dealloc);
+}
 
-    /* If this is a subclass of MemoryError, we don't need to
-     * do anything in the free-list*/
-    if (!Py_IS_TYPE(self, (PyTypeObject *) PyExc_MemoryError)) {
-        Py_TYPE(self)->tp_free(op);
-        return;
+static void
+exception_clear_for_dealloc(PyObject *op, destructor dealloc)
+{
+    if (dealloc == BaseException_dealloc || dealloc == MemoryError_dealloc) {
+        /* No extra subclass fields beyond BaseException. */
     }
+    else if (dealloc == StopIteration_dealloc) {
+        StopIteration_clear_fields(PyStopIterationObject_CAST(op));
+    }
+    else if (dealloc == SystemExit_dealloc) {
+        SystemExit_clear_fields(PySystemExitObject_CAST(op));
+    }
+    else if (dealloc == BaseExceptionGroup_dealloc) {
+        BaseExceptionGroup_clear_fields(PyBaseExceptionGroupObject_CAST(op));
+    }
+    else if (dealloc == ImportError_dealloc) {
+        ImportError_clear_fields(PyImportErrorObject_CAST(op));
+    }
+    else if (dealloc == OSError_dealloc) {
+        OSError_clear_fields(PyOSErrorObject_CAST(op));
+    }
+    else if (dealloc == NameError_dealloc) {
+        NameError_clear_fields(PyNameErrorObject_CAST(op));
+    }
+    else if (dealloc == AttributeError_dealloc) {
+        AttributeError_clear_fields(PyAttributeErrorObject_CAST(op));
+    }
+    else if (dealloc == SyntaxError_dealloc) {
+        SyntaxError_clear_fields(PySyntaxErrorObject_CAST(op));
+    }
+    else if (dealloc == UnicodeError_dealloc) {
+        UnicodeError_clear_fields(PyUnicodeErrorObject_CAST(op));
+    }
+    else {
+        Py_UNREACHABLE();
+    }
+    base_exception_clear_fields(PyBaseExceptionObject_CAST(op));
+}
 
-    struct _Py_exc_state *state = get_exc_state();
-    MEMERRORS_LOCK(state);
-    if (state->memerrors_numfree < MEMERRORS_SAVE) {
-        self->dict = (PyObject *) state->memerrors_freelist;
-        state->memerrors_freelist = self;
-        state->memerrors_numfree++;
+static void
+exception_free(PyObject *op)
+{
+    if (Py_IS_TYPE(op, (PyTypeObject *)PyExc_MemoryError)) {
+        PyBaseExceptionObject *self = PyBaseExceptionObject_CAST(op);
+        struct _Py_exc_state *state = get_exc_state();
+        MEMERRORS_LOCK(state);
+        if (state->memerrors_numfree < MEMERRORS_SAVE) {
+            self->dict = (PyObject *)state->memerrors_freelist;
+            state->memerrors_freelist = self;
+            state->memerrors_numfree++;
+            MEMERRORS_UNLOCK(state);
+            return;
+        }
         MEMERRORS_UNLOCK(state);
-        return;
     }
-    MEMERRORS_UNLOCK(state);
+    Py_TYPE(op)->tp_free(op);
+}
 
-    Py_TYPE(self)->tp_free((PyObject *)self);
+static void
+exception_dealloc_iterative(PyObject *op, destructor cur_dealloc)
+{
+    /* Walk __cause__/__context__ chains in O(1) C stack so deep chains
+     * still deallocate cleanly when RLIMIT_AS prevents C stack growth. */
+    PyObject *cur = op;
+    PyBaseExceptionObject *pending = NULL;
+    PyObject_GC_UnTrack(cur);
+
+    for (;;) {
+        exception_clear_for_dealloc(cur, cur_dealloc);
+
+        PyBaseExceptionObject *exc = PyBaseExceptionObject_CAST(cur);
+        PyObject *cause = exc->cause;
+        PyObject *context = exc->context;
+        exc->cause = NULL;
+        exc->context = NULL;
+
+        PyObject *next = NULL;
+        PyObject *second = NULL;
+        PyObject *defer_cause = NULL;
+        PyObject *defer_context = NULL;
+
+        if (cause != NULL) {
+            if (is_iterative_exception_dealloc(Py_TYPE(cause)->tp_dealloc)) {
+                if (_Py_DecRefNoDealloc(cause)) {
+                    PyObject_GC_UnTrack(cause);
+                    next = cause;
+                }
+            }
+            else {
+                defer_cause = cause;
+            }
+        }
+        if (context != NULL) {
+            if (is_iterative_exception_dealloc(Py_TYPE(context)->tp_dealloc)) {
+                if (_Py_DecRefNoDealloc(context)) {
+                    PyObject_GC_UnTrack(context);
+                    if (next == NULL) {
+                        next = context;
+                    }
+                    else {
+                        second = context;
+                    }
+                }
+            }
+            else {
+                defer_context = context;
+            }
+        }
+
+        if (second != NULL) {
+            /* Both cause and context died and are iterative exceptions.
+             * Reuse cur (already untracked and cleared) as an intrusive
+             * pending node until its second branch is processed. */
+            assert(defer_cause == NULL && defer_context == NULL);
+            exc->cause = (PyObject *)pending;
+            exc->context = second;
+            pending = exc;
+            cur = next;
+            cur_dealloc = Py_TYPE(cur)->tp_dealloc;
+            continue;
+        }
+
+        exception_free(cur);
+        Py_XDECREF(defer_cause);
+        Py_XDECREF(defer_context);
+
+        if (next != NULL) {
+            cur = next;
+            cur_dealloc = Py_TYPE(cur)->tp_dealloc;
+            continue;
+        }
+        if (pending != NULL) {
+            PyBaseExceptionObject *node = pending;
+            pending = (PyBaseExceptionObject *)node->cause;
+            cur = node->context;
+            node->cause = NULL;
+            node->context = NULL;
+            exception_free((PyObject *)node);
+            cur_dealloc = Py_TYPE(cur)->tp_dealloc;
+            continue;
+        }
+        break;
+    }
 }
 
 static int
