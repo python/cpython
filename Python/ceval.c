@@ -123,8 +123,7 @@ hardware_stack_limits(uintptr_t *base, uintptr_t *top, uintptr_t sp)
         return;
     }
 #  endif
-#  if (defined(HAVE_PTHREAD_GETATTR_NP) || defined(_Py_HAVE_PTHREAD_ATTR_GET_NP)) \
-        && !defined(_AIX)
+#  if defined(HAVE_PTHREAD_GETATTR_NP) || defined(_Py_HAVE_PTHREAD_ATTR_GET_NP)
     size_t stack_size, guard_size;
     void *stack_addr;
     pthread_attr_t attr;
@@ -151,6 +150,10 @@ hardware_stack_limits(uintptr_t *base, uintptr_t *top, uintptr_t sp)
         err |= pthread_attr_destroy(&attr);
     }
     if (err == 0) {
+#    ifdef _AIX
+        // pthread_attr_getstack() returns the highest address of the stack.
+        stack_addr = (void *)((uintptr_t)stack_addr - stack_size);
+#    endif
         *top = (uintptr_t)stack_addr + stack_size;
 #    ifdef _Py_HAVE_UNRELIABLE_PTHREAD_GETATTR_NP
         /* pthread_getattr_np on the main thread of a musl process reports
