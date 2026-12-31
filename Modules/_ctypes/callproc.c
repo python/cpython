@@ -479,9 +479,13 @@ static void SetException(DWORD code, EXCEPTION_RECORD *pr)
     }
 }
 
-static DWORD HandleException(EXCEPTION_POINTERS *ptrs,
+static DWORD HandleException(ctypes_state *st, EXCEPTION_POINTERS *ptrs,
                              DWORD *pdw, EXCEPTION_RECORD *record)
 {
+    /* This may run without an attached thread state. */
+    if (!_Py_atomic_load_uint8_relaxed(&st->catch_native_exceptions)) {
+        return EXCEPTION_CONTINUE_SEARCH;
+    }
     *pdw = ptrs->ExceptionRecord->ExceptionCode;
     *record = *ptrs->ExceptionRecord;
     /* We don't want to catch breakpoint exceptions, they are used to attach
@@ -492,6 +496,26 @@ static DWORD HandleException(EXCEPTION_POINTERS *ptrs,
     return EXCEPTION_EXECUTE_HANDLER;
 }
 #endif
+
+/*[clinic input]
+_ctypes._set_catch_native_exceptions
+
+    enabled: bool
+    /
+
+Set whether native exceptions in foreign functions are caught.
+
+If disabled, they are left to the debugger or the operating system.
+[clinic start generated code]*/
+
+static PyObject *
+_ctypes__set_catch_native_exceptions_impl(PyObject *module, int enabled)
+/*[clinic end generated code: output=17be1266f617d432 input=d082841339111530]*/
+{
+    ctypes_state *st = get_module_state(module);
+    _Py_atomic_store_uint8_relaxed(&st->catch_native_exceptions, enabled);
+    Py_RETURN_NONE;
+}
 
 /*[clinic input]
 _ctypes._check_HRESULT
@@ -1004,7 +1028,7 @@ static int _call_function_pointer(ctypes_state *st,
 #ifdef MS_WIN32
 #ifndef DONT_USE_SEH
     }
-    __except (HandleException(GetExceptionInformation(),
+    __except (HandleException(st, GetExceptionInformation(),
                               &dwExceptionCode, &record)) {
         ;
     }
@@ -2226,6 +2250,7 @@ PyMethodDef _ctypes_module_methods[] = {
     _CTYPES_LOADLIBRARY_METHODDEF
     _CTYPES_FREELIBRARY_METHODDEF
     _CTYPES__CHECK_HRESULT_METHODDEF
+    _CTYPES__SET_CATCH_NATIVE_EXCEPTIONS_METHODDEF
 #else
     _CTYPES_DLOPEN_METHODDEF
     _CTYPES_DLCLOSE_METHODDEF

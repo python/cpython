@@ -101,6 +101,9 @@ typedef struct {
     PyObject *error_object_name;  // callproc.c
     PyObject *PyExc_ArgError;
     PyObject *swapped_suffix;
+#ifdef MS_WIN32
+    uint8_t catch_native_exceptions;  // accessed atomically
+#endif
 } ctypes_state;
 
 

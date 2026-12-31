@@ -1,0 +1,3 @@
+Add a private function to :mod:`!_ctypes` to stop :mod:`ctypes` from catching
+native exceptions raised by foreign functions on Windows, so that they can be
+investigated with a debugger or a crash dump.
