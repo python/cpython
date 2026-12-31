@@ -672,11 +672,13 @@ partial_repr(PyObject *self)
     int error = 0;
     Py_BEGIN_CRITICAL_SECTION(kw);
     for (i = 0; PyDict_Next(kw, &i, &key, &value);) {
-        /* Prevent key.__str__ from deleting the value. */
+        /* Prevent key.__str__ from deleting key or value. */
+        Py_INCREF(key);
         Py_INCREF(value);
         Py_SETREF(arglist, PyUnicode_FromFormat("%U, %S=%R", arglist,
                                                 key, value));
         Py_DECREF(value);
+        Py_DECREF(key);
         if (arglist == NULL) {
             error = 1;
             break;

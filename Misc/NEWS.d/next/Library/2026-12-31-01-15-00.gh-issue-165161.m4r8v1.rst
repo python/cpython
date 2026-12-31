@@ -1,0 +1,2 @@
+Fix a use-after-free in :func:`repr` of :func:`functools.partial` by keeping a
+strong reference to each keyword argument key while formatting it.
