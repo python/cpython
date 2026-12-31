@@ -1,0 +1,3 @@
+Reduce struct padding in :class:`sqlite3.Cursor` and
+:class:`sqlite3.Connection` on 64-bit platforms, saving 8 bytes in ``sizeof``
+(16 bytes per instance in ``pymalloc``). Patch by Wahyu Febri Tamtomo.

@@ -51,10 +51,6 @@ typedef struct
     sqlite3 *db;
     pysqlite_state *state;
 
-    /* the type detection mode. Only 0, PARSE_DECLTYPES, PARSE_COLNAMES or a
-     * bitwise combination thereof makes sense */
-    int detect_types;
-
     /* NULL for autocommit, otherwise a string with the isolation level */
     const char *isolation_level;
     enum autocommit_mode autocommit;
@@ -64,6 +60,10 @@ typedef struct
     int check_same_thread;
 
     int initialized;
+
+    /* the type detection mode. Only 0, PARSE_DECLTYPES, PARSE_COLNAMES or a
+     * bitwise combination thereof makes sense */
+    int detect_types;
 
     /* thread identification of the thread the connection was created in */
     unsigned long thread_ident;
