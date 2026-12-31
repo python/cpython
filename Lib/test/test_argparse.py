@@ -3173,6 +3173,32 @@ class TestAddSubparsers(TestCase):
               {1,2}       additional text
             '''))
 
+    def test_subparser_help_suppress(self):
+        parser = ErrorRaisingArgumentParser(prog='PROG')
+        subparsers = parser.add_subparsers()
+        subparsers.add_parser('foo', help='foo help')
+        subparsers.add_parser('bar', help=argparse.SUPPRESS)
+        subparsers.add_parser('baz', aliases=['bz'], help=argparse.SUPPRESS)
+        self.assertEqual(parser.format_help(), textwrap.dedent('''\
+            usage: PROG [-h] {foo,bar,baz,bz} ...
+
+            positional arguments:
+              {foo,bar,baz,bz}
+                foo             foo help
+
+            options:
+              -h, --help        show this help message and exit
+            '''))
+        # The suppressed subparsers can still be used.
+        self.assertEqual(parser.parse_args(['bar']), NS())
+        self.assertEqual(parser.parse_args(['bz']), NS())
+
+        # Suppressing the help of every subparser is also supported.
+        parser = ErrorRaisingArgumentParser(prog='PROG')
+        subparsers = parser.add_subparsers()
+        subparsers.add_parser('foo', help=argparse.SUPPRESS)
+        self.assertNotIn(argparse.SUPPRESS, parser.format_help())
+
     def _test_subparser_help(self, args_str, expected_help):
         with self.assertRaises(ArgumentParserError) as cm:
             self.parser.parse_args(args_str.split())
