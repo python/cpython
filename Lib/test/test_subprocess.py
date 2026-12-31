@@ -2227,6 +2227,42 @@ class POSIXProcessTestCase(BaseTestCase):
             t.join()
         self.assertEqual(p.returncode, 0)
 
+    @unittest.skipUnless(hasattr(signal, 'SIGUSR1'),
+                         "Requires signal.SIGUSR1")
+    def test_reentrant_poll_from_signal_handler(self):
+        # gh-165043: poll() (and send_signal(), which calls poll()) must
+        # not deadlock when called from a signal handler running on the
+        # thread that already holds the waitpid lock.
+        code = textwrap.dedent('''
+            import signal, subprocess, sys
+
+            p = subprocess.Popen([sys.executable, '-c',
+                                  'import time; time.sleep(30)'])
+            try:
+                def handler(signum, frame):
+                    # poll() must not wait for the lock held by this thread,
+                    # and a reentrant wait() must not block or reap the child.
+                    assert p.poll() is None
+                    assert p.wait() is None
+                    p.send_signal(0)
+
+                old_handler = signal.signal(signal.SIGUSR1, handler)
+                try:
+                    with p._waitpid_lock:
+                        signal.raise_signal(signal.SIGUSR1)
+                finally:
+                    signal.signal(signal.SIGUSR1, old_handler)
+                assert p.returncode is None, p.returncode
+            finally:
+                p.kill()
+                p.wait()
+            print('OK')
+        ''')
+        proc = subprocess.run([sys.executable, '-c', code],
+                              capture_output=True, text=True,
+                              timeout=support.SHORT_TIMEOUT)
+        self.assertEqual(proc.stdout.strip(), 'OK', proc.stderr)
+
     def _get_chdir_exception(self):
         try:
             os.chdir(self._nonexistent_dir)

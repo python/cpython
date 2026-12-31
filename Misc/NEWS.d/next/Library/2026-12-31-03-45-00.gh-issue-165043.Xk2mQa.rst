@@ -1,0 +1,4 @@
+Fix a possible deadlock when a signal handler calls :meth:`subprocess.Popen.poll`,
+:meth:`~subprocess.Popen.send_signal`, :meth:`~subprocess.Popen.terminate` or
+:meth:`~subprocess.Popen.kill` on a :class:`subprocess.Popen` whose waitpid
+lock is already held by the interrupted thread.

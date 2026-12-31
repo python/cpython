@@ -1041,7 +1041,11 @@ class Popen:
         # called from multiple threads at once.  After acquiring the lock,
         # code must re-check self.returncode to see if another thread just
         # finished a waitpid() call.
-        self._waitpid_lock = threading.Lock()
+        #
+        # An RLock is used so that a signal handler running on the thread
+        # that holds the lock can call poll() (or send_signal(), which
+        # calls poll()) without deadlocking on itself (gh-165043).
+        self._waitpid_lock = threading.RLock()
 
         self._input = None
         self._communication_started = False
@@ -2273,6 +2277,12 @@ class Popen:
                 # lock while blocking, so poll() can safely wait for it
                 # (gh-127050).  __del__ (_deadstate is not None) never blocks.
                 blocking = _deadstate is None and _CAN_WAIT_NOWAIT
+                # gh-165043: a signal handler may call poll() on the thread
+                # that already holds the lock (poll(), wait() and
+                # send_signal() all use it).  Never wait for ourselves and
+                # never re-enter the waitpid critical section.
+                if self._waitpid_lock._is_owned():
+                    return None
                 if not self._waitpid_lock.acquire(blocking):
                     # Something else is busy calling waitpid.  Don't allow two
                     # at once.  We know nothing yet.
@@ -2395,6 +2405,12 @@ class Popen:
             """
             if self.returncode is not None:
                 return self.returncode
+            # gh-165043: a signal handler may call wait() on the thread
+            # that is already in the waitpid critical section.  Do not
+            # re-enter it: the interrupted call will reap the child and
+            # set returncode.
+            if self._waitpid_lock._is_owned():
+                return None
 
             if timeout is not None:
                 if timeout < 0:
