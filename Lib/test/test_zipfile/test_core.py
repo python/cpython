@@ -1,4 +1,3 @@
-import _pyio
 import array
 import contextlib
 import errno
@@ -649,7 +648,14 @@ class StoredTestsWithSourceFile(AbstractTestsWithSourceFile,
 
     def test_add_file_before_1980(self):
         # Set atime and mtime to 1970-01-01
-        os.utime(TESTFN, (0, 0))
+        try:
+            os.utime(TESTFN, (0, 0))
+        except OSError:
+            # For example FAT on Windows.
+            self.skipTest('Host fs cannot set timestamp to required value.')
+        if os.stat(TESTFN).st_mtime != 0:
+            # For example FAT on Linux.
+            self.skipTest('Host fs cannot set timestamp to required value.')
         with zipfile.ZipFile(TESTFN2, "w") as zipfp:
             self.assertRaises(ValueError, zipfp.write, TESTFN)
 
@@ -672,7 +678,8 @@ class StoredTestsWithSourceFile(AbstractTestsWithSourceFile,
         except OSError as exc:
             # Some file systems (e.g. UFS and ZFS on illumos) do not
             # support timestamps that do not fit in 32 bits.
-            if exc.errno != errno.EOVERFLOW:
+            # FAT on Windows does not support timestamps after 2107.
+            if exc.errno not in (errno.EOVERFLOW, errno.EINVAL):
                 raise
             self.skipTest('Host fs cannot set timestamp to required value.')
 
@@ -6167,7 +6174,7 @@ class StripExtraTests(unittest.TestCase):
             b"zzz", zipfile._Extra.strip(b"zzz", (self.ZIP64_EXTRA,)))
 
 
-class StatIO(_pyio.BytesIO):
+class StatIO(io.BytesIO):
     """Buffer which remembers the number of bytes that were read."""
 
     def __init__(self):

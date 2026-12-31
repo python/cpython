@@ -67,6 +67,7 @@ static PyStructSequence_Field FrameInfo_fields[] = {
     {"location", "LocationInfo structseq or None for synthetic frames"},
     {"funcname", "Function name"},
     {"opcode", "Opcode being executed (None if not gathered)"},
+    {"firstlineno", "First line of the code object, if available"},
     {NULL}
 };
 
@@ -167,6 +168,7 @@ cached_code_metadata_destroy(void *ptr)
     Py_DECREF(meta->func_name);
     Py_DECREF(meta->file_name);
     Py_DECREF(meta->linetable);
+    Py_DECREF(meta->first_lineno_obj);
     Py_XDECREF(meta->last_frame_info);
     PyMem_RawFree(meta);
 }
@@ -572,6 +574,38 @@ refresh_generation_caches_for_interpreter(
 }
 
 static int
+iterate_unwinder_interpreters(
+    RemoteUnwinderObject *self,
+    unwinder_interpreter_func func,
+    void *context)
+{
+    uintptr_t interp = self->interpreter_addr;
+    for (size_t count = 0; interp != 0 && count < MAX_INTERPRETERS; count++) {
+        if (refresh_generation_caches_for_interpreter(self, interp) < 0) {
+            return -1;
+        }
+        if (func(self, interp, context) < 0) {
+            return -1;
+        }
+        if (_Py_RemoteDebug_PagedReadRemoteMemory(
+                &self->handle,
+                interp + (uintptr_t)self->debug_offsets.interpreter_state.next,
+                sizeof(void*),
+                &interp) < 0) {
+            set_exception_cause(self, PyExc_RuntimeError, "Failed to read next interpreter address");
+            return -1;
+        }
+    }
+    if (interp != 0) {
+        PyErr_Format(PyExc_RuntimeError,
+                     "Interpreter list exceeds the limit of %d",
+                     MAX_INTERPRETERS);
+        return -1;
+    }
+    return 0;
+}
+
+static int
 read_interp_state_and_maybe_thread_frame(
     RemoteUnwinderObject *unwinder,
     uintptr_t interpreter_addr,
@@ -687,6 +721,10 @@ _remote_debugging_RemoteUnwinder_get_stack_trace_impl(RemoteUnwinderObject *self
         set_exception_cause(self, PyExc_MemoryError, "Failed to create stack trace result list");
         return NULL;
     }
+
+#ifdef MS_WINDOWS
+    self->win_process_info = NULL;
+#endif
 
     // Iterate over all interpreters
     uintptr_t current_interpreter = self->interpreter_addr;
@@ -879,6 +917,35 @@ exit:
     return result;
 }
 
+static int
+process_interpreter_for_awaited_by(
+    RemoteUnwinderObject *self,
+    uintptr_t interpreter_addr,
+    void *context)
+{
+    PyObject *result = (PyObject *)context;
+
+    // Process all threads
+    if (iterate_threads(self, interpreter_addr, process_thread_for_awaited_by, result) < 0) {
+        return -1;
+    }
+
+    uintptr_t head_addr = interpreter_addr
+        + (uintptr_t)self->async_debug_offsets.asyncio_interpreter_state.asyncio_tasks_head;
+
+    // On top of a per-thread task lists used by default by asyncio to avoid
+    // contention, there is also a fallback per-interpreter list of tasks;
+    // any tasks still pending when a thread is destroyed will be moved to the
+    // per-interpreter task list.  It's unlikely we'll find anything here, but
+    // interesting for debugging.
+    if (append_awaited_by(self, 0, head_addr, result))
+    {
+        set_exception_cause(self, PyExc_RuntimeError, "Failed to append interpreter awaited_by in get_all_awaited_by");
+        return -1;
+    }
+    return 0;
+}
+
 /*[clinic input]
 @permit_long_docstring_body
 @critical_section
@@ -937,9 +1004,6 @@ _remote_debugging_RemoteUnwinder_get_all_awaited_by_impl(RemoteUnwinderObject *s
     if (ensure_async_debug_offsets(self) < 0) {
         return NULL;
     }
-    if (refresh_generation_caches_for_interpreter(self, self->interpreter_addr) < 0) {
-        return NULL;
-    }
 
     PyObject *result = PyList_New(0);
     if (result == NULL) {
@@ -947,22 +1011,9 @@ _remote_debugging_RemoteUnwinder_get_all_awaited_by_impl(RemoteUnwinderObject *s
         goto result_err;
     }
 
-    // Process all threads
-    if (iterate_threads(self, process_thread_for_awaited_by, result) < 0) {
-        goto result_err;
-    }
-
-    uintptr_t head_addr = self->interpreter_addr
-        + (uintptr_t)self->async_debug_offsets.asyncio_interpreter_state.asyncio_tasks_head;
-
-    // On top of a per-thread task lists used by default by asyncio to avoid
-    // contention, there is also a fallback per-interpreter list of tasks;
-    // any tasks still pending when a thread is destroyed will be moved to the
-    // per-interpreter task list.  It's unlikely we'll find anything here, but
-    // interesting for debugging.
-    if (append_awaited_by(self, 0, head_addr, result))
-    {
-        set_exception_cause(self, PyExc_RuntimeError, "Failed to append interpreter awaited_by in get_all_awaited_by");
+    // gh-158880: Tasks live in every interpreter, not only the one at the list head
+    if (iterate_unwinder_interpreters(self, process_interpreter_for_awaited_by,
+                                      result) < 0) {
         goto result_err;
     }
 
@@ -1073,7 +1124,8 @@ _remote_debugging_RemoteUnwinder_get_async_stack_trace_impl(RemoteUnwinderObject
     }
 
     // Process all threads
-    if (iterate_threads(self, process_thread_for_async_stack_trace, result) < 0) {
+    if (iterate_threads(self, self->interpreter_addr,
+                        process_thread_for_async_stack_trace, result) < 0) {
         goto result_err;
     }
 
@@ -1315,6 +1367,9 @@ RemoteUnwinder_dealloc(PyObject *op)
     RemoteUnwinderObject *self = RemoteUnwinder_CAST(op);
     PyTypeObject *tp = Py_TYPE(self);
 
+#ifdef MS_WINDOWS
+    PyMem_Free(self->win_process_buffer);
+#endif
 #ifdef Py_REMOTE_DEBUG_SUPPORTS_BLOCKING
     if (self->threads_stopped) {
         _Py_RemoteDebug_ResumeAllThreads(self, &self->threads_state);
@@ -1750,14 +1805,19 @@ _remote_debugging_BinaryWriter___init___impl(BinaryWriterObject *self,
         PyErr_SetString(PyExc_ValueError, "invalid capture features");
         return -1;
     }
-    if (self->writer) {
-        binary_writer_destroy(self->writer);
-    }
+    BinaryWriter *old_writer = self->writer;
+    self->writer = NULL;
+    binary_writer_destroy(old_writer);
 
-    self->writer = binary_writer_create(
+    BinaryWriter *writer = binary_writer_create(
         filename, sample_interval_us, compression, start_time_us, mode,
         capture_features);
-    if (!self->writer) {
+
+    // Opening the path can reenter __init__ and install another writer.
+    old_writer = self->writer;
+    self->writer = writer;
+    binary_writer_destroy(old_writer);
+    if (!writer) {
         return -1;
     }
 

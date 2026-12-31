@@ -1,0 +1,1 @@
+:class:`http.server.BaseHTTPRequestHandler` no longer fails to handle a request when :data:`sys.stderr` is ``None`` (for example, under :program:`pythonw`).

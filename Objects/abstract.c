@@ -1686,7 +1686,7 @@ PyNumber_ToBase(PyObject *n, int base)
     PyObject *index = _PyNumber_Index(n);
     if (!index)
         return NULL;
-    PyObject *res = _PyLong_Format(index, base);
+    PyObject *res = _PyLong_Format(index, base, 1);
     Py_DECREF(index);
     return res;
 }

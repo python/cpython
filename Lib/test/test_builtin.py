@@ -6,6 +6,7 @@ import collections
 import contextlib
 import copy
 import decimal
+import errno
 import fractions
 import gc
 import io
@@ -1255,8 +1256,6 @@ class BuiltinTest(ComplexesAreIdenticalMixin, unittest.TestCase):
             f2 = filter(filter_char, "abcdeabcde")
             self.check_iter_pickle(f1, list(f2), proto)
 
-    @support.skip_wasi_stack_overflow()
-    @support.skip_emscripten_stack_overflow()
     @support.requires_resource('cpu')
     def test_filter_dealloc(self):
         # Tests recursive deallocation of nested filter objects using the
@@ -2865,7 +2864,13 @@ class PtyTests(unittest.TestCase):
 
         # Parent
         os.close(w)
-        os.write(fd, terminal_input)
+        try:
+            os.write(fd, terminal_input)
+        except OSError as exc:
+            # A prompt error can make the child exit without reading input.
+            # AIX raises EIO if the slave has already closed.
+            if exc.errno != errno.EIO:
+                raise
 
         # Get results from the pipe
         with open(r, encoding="utf-8") as rpipe:

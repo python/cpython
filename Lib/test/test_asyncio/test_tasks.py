@@ -13,6 +13,7 @@ import traceback
 import types
 import unittest
 import inspect
+import weakref
 from unittest import mock
 from types import GenericAlias
 
@@ -365,11 +366,13 @@ class BaseTaskTests:
             agen = gen()
             await anext(agen)
             task = self.new_task(self.loop, getattr(agen, method)(*args))
+            before = task.get_stack()
             await asyncio.sleep(0)
             frame = agen.ag_frame
             stack = task.get_stack()
             await task
             try:
+                self.assertEqual(before, [])
                 self.assertEqual(stack, [frame])
                 self.assertEqual(task.get_stack(), [])
             finally:
@@ -1126,6 +1129,36 @@ class BaseTaskTests:
         self.assertTrue(nested_task.cancelled())
         self.assertTrue(fut.cancelled())
 
+    def test_cancel_stepped_during_fut_waiter_cancel(self):
+        # gh-164120: the task is stepped while Task.cancel() cancels the
+        # awaited future, e.g. by the loop thread when the GC runs a
+        # coroutine's finalizer in another thread.
+        loop = asyncio.new_event_loop()
+        self.set_event_loop(loop)
+        call_soon = loop.call_soon
+
+        def call_soon_and_run(callback, *args, context=None):
+            handle = call_soon(callback, *args, context=context)
+            handle._run()
+            handle.cancel()
+            return handle
+
+        async def coro():
+            try:
+                await self.new_future(loop)
+            except asyncio.CancelledError:
+                return 12
+
+        def cancel():
+            with mock.patch.object(loop, 'call_soon', call_soon_and_run):
+                self.assertTrue(task.cancel())
+
+        task = self.new_task(loop, coro())
+        test_utils.run_briefly(loop)
+        loop.call_soon(cancel)
+        test_utils.run_briefly(loop)
+        self.assertEqual(task.result(), 12)
+
     def assert_text_contains(self, text, substr):
         if substr not in text:
             raise RuntimeError(f'text {substr!r} not found in:\n>>>{text}<<<')
@@ -1737,6 +1770,25 @@ class BaseTaskTests:
                 # move forward to close generator
                 loop.advance_time(10)
                 loop.run_until_complete(asyncio.wait([a, b]))
+
+    def test_as_completed_timeout_refcycle(self):
+        # the iterator must not be part of a reference cycle
+        loop = asyncio.new_event_loop()
+        self.set_event_loop(loop)
+
+        async def main():
+            fut = self.new_future(loop)
+            it = asyncio.as_completed([fut], timeout=0)
+            ref = weakref.ref(it)
+            with self.assertRaises(TimeoutError):
+                async for _ in it:
+                    pass
+            del it
+            return ref
+
+        with support.disable_gc():
+            ref = loop.run_until_complete(main())
+            self.assertIsNone(ref())
 
     def test_as_completed_with_unused_timeout(self):
 
@@ -2554,6 +2606,29 @@ class BaseTaskTests:
             self.loop.run_until_complete(try_async_iterator(coro))
         coro.close()
 
+    def test_as_completed_nan_timeout(self):
+        fut = self.new_future(self.loop)
+        coro = coroutine_function()
+        with self.assertRaisesRegex(ValueError, "NaN"):
+            asyncio.as_completed([fut, coro], timeout=float("nan"))
+        # Nothing was scheduled: no task wraps the coroutine, and the
+        # future has no callback to an iterator that was never created.
+        self.assertEqual(asyncio.all_tasks(self.loop), set())
+        self.assertFalse(fut._callbacks)
+        coro.close()
+
+    def test_wait_nan_timeout(self):
+        def gen():
+            yield
+            yield 0  # The test loop records the rejected NaN timer too.
+
+        loop = self.new_test_loop(gen)
+        fut = self.new_future(loop)
+        with self.assertRaisesRegex(ValueError, "NaN"):
+            loop.run_until_complete(
+                asyncio.wait([fut], timeout=float("nan")))
+        self.assertFalse(fut._callbacks)
+
     def test_wait_invalid_args(self):
         fut = self.new_future(self.loop)
 
@@ -2833,6 +2908,27 @@ class BaseTaskTests:
             await task
 
         self.loop.run_until_complete(coro())
+
+    def test_add_done_callback_context_none(self):
+        # context=None must capture the caller's context at registration time,
+        # not the task's own context in which it completes.
+        cvar = contextvars.ContextVar('cvar', default='unset')
+        seen = []
+
+        async def coro():
+            cvar.set('inside-task')
+
+        task = self.new_task(self.loop, coro())
+
+        def add_callback():
+            cvar.set('at-add-time')
+            task.add_done_callback(lambda _: seen.append(cvar.get()),
+                                   context=None)
+
+        contextvars.copy_context().run(add_callback)
+        self.loop.run_until_complete(task)
+
+        self.assertEqual(seen, ['at-add-time'])
 
     def test_context_1(self):
         cvar = contextvars.ContextVar('cvar', default='nope')

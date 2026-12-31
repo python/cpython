@@ -51,15 +51,14 @@ zoneinfo_ZoneInfo_helper(PyTypeObject *type, PyObject *const *args,
     };
     #undef KWTUPLE
     PyObject *argsbuf[1];
-    PyObject * const *fastargs;
     PyObject *key;
 
-    fastargs = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
+    args = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
             /*minpos*/ 1, /*maxpos*/ 1, /*minkw*/ 0, /*varpos*/ 0, argsbuf);
-    if (!fastargs) {
+    if (!args) {
         goto exit;
     }
-    key = fastargs[0];
+    key = args[0];
     Py_BEGIN_CRITICAL_SECTION(type);
     return_value = zoneinfo_ZoneInfo_impl(type, key);
     Py_END_CRITICAL_SECTION();
@@ -465,4 +464,4 @@ zoneinfo_ZoneInfo___init_subclass__(PyObject *type, PyObject *args, PyObject *kw
 exit:
     return return_value;
 }
-/*[clinic end generated code: output=7a1907a0dd0f159b input=a9049054013a1b77]*/
+/*[clinic end generated code: output=ef3ccaa1b1d49bdd input=a9049054013a1b77]*/

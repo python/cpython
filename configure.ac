@@ -924,7 +924,7 @@ if test "$cross_compiling" = yes; then
 
 		# TVOS_DEPLOYMENT_TARGET is the minimum supported tvOS version
 		AC_MSG_CHECKING([tvOS deployment target])
-		TVOS_DEPLOYMENT_TARGET=${_host_os:4}
+		TVOS_DEPLOYMENT_TARGET=$(echo ${_host_os} | cut -c5-)
 		TVOS_DEPLOYMENT_TARGET=${TVOS_DEPLOYMENT_TARGET:=12.0}
 		AC_MSG_RESULT([$TVOS_DEPLOYMENT_TARGET])
 
@@ -944,7 +944,7 @@ if test "$cross_compiling" = yes; then
 
 		# XROS_DEPLOYMENT_TARGET is the minimum supported visionOS version
 		AC_MSG_CHECKING([visionOS deployment target])
-		XROS_DEPLOYMENT_TARGET=${_host_os:8}
+		XROS_DEPLOYMENT_TARGET=$(echo ${_host_os} | cut -c9-)
 		XROS_DEPLOYMENT_TARGET=${XROS_DEPLOYMENT_TARGET:=2.0}
 		AC_MSG_RESULT([$XROS_DEPLOYMENT_TARGET])
 		AC_MSG_CHECKING([exporting flag of visionOS deployment target])
@@ -968,7 +968,7 @@ if test "$cross_compiling" = yes; then
 
 		# WATCHOS_DEPLOYMENT_TARGET is the minimum supported watchOS version
 		AC_MSG_CHECKING([watchOS deployment target])
-		WATCHOS_DEPLOYMENT_TARGET=${_host_os:7}
+		WATCHOS_DEPLOYMENT_TARGET=$(echo ${_host_os} | cut -c8-)
 		WATCHOS_DEPLOYMENT_TARGET=${WATCHOS_DEPLOYMENT_TARGET:=9.0}
 		AC_MSG_RESULT([$WATCHOS_DEPLOYMENT_TARGET])
 
@@ -1424,7 +1424,7 @@ AC_SUBST([_Py_STACK_GROWS_DOWN])
 
 dnl Support tiers according to https://peps.python.org/pep-0011/
 dnl
-dnl NOTE: Windows support tiers are defined in PC/pyconfig.h.
+dnl NOTE: Windows support tiers are defined in Platforms/Windows/pyconfig.h.
 dnl
 AC_MSG_CHECKING([for PEP 11 support tier])
 AS_CASE([$host/$ac_cv_cc_name],
@@ -1828,7 +1828,7 @@ if test $enable_shared = "yes"; then
         PY3LIBRARY=libpython3.so
       fi
       ;;
-    Linux*|GNU*|NetBSD*|FreeBSD*|DragonFly*|OpenBSD*|VxWorks*)
+    Linux*|GNU*|NetBSD*|FreeBSD*|DragonFly*|OpenBSD*|MidnightBSD*|VxWorks*)
       LDLIBRARY='libpython$(LDVERSION).so'
       BLDLIBRARY='-L. -lpython$(LDVERSION)'
       RUNSHARED=LD_LIBRARY_PATH=`pwd`${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}
@@ -2741,8 +2741,15 @@ AS_CASE([$ac_sys_system],
 dnl On Linux, check the thread stack size. musl (ex: Alpine Linux) uses
 dnl a default thread stack size of 128 kB, whereas the glibc uses 8 MiB.
 dnl Python needs at least 1 MiB.
-if test "$ac_sys_system" = "Linux" -a "$cross_compiling" = no; then
+dnl The test program cannot run when cross compiling. Guess from the
+dnl platform triplet then, or set ac_cv_thread_stack_size to the size in bytes.
+if test "$ac_sys_system" = "Linux"; then
     AC_CACHE_CHECK([for thread stack size], [ac_cv_thread_stack_size], [
+    AS_IF([test "$cross_compiling" = yes], [
+      AS_CASE([$PLATFORM_TRIPLET],
+        [*-linux-musl*], [ac_cv_thread_stack_size=1048576],
+        [ac_cv_thread_stack_size=unknown])
+    ], [
     cat > conftest.c <<EOF
 #include <pthread.h>
 
@@ -2769,8 +2776,8 @@ int main()
 EOF
 
     ac_cv_thread_stack_size=unknown
-    if $CC -pthread $CFLAGS conftest.c -o conftest &>/dev/null; then
-        ./conftest &>/dev/null
+    if $CC -pthread $CFLAGS conftest.c -o conftest >/dev/null 2>&1; then
+        ./conftest >/dev/null 2>&1
         exitcode=$?
         if test $exitcode -eq 1; then
             ac_cv_thread_stack_size=1048576
@@ -2779,7 +2786,7 @@ EOF
         fi
     fi
     rm -f conftest.c conftest
-    ])
+    ])])
 
     if test "$ac_cv_thread_stack_size" != "default" -a "$ac_cv_thread_stack_size" != "unknown"; then
         LDFLAGS="$LDFLAGS -Wl,-z,stack-size=$ac_cv_thread_stack_size"
@@ -3420,7 +3427,7 @@ AC_DEFINE([STDC_HEADERS], [1],
 AC_CHECK_HEADERS([ \
   alloca.h asm/types.h bluetooth.h conio.h direct.h dlfcn.h endian.h errno.h fcntl.h grp.h \
   io.h langinfo.h libintl.h libutil.h linux/auxvec.h sys/auxv.h linux/fs.h linux/limits.h linux/memfd.h \
-  linux/netfilter_ipv4.h linux/random.h linux/sched.h \
+  linux/netfilter_ipv4.h linux/random.h linux/sched.h linux/stat.h \
   linux/tipc.h linux/wait.h netdb.h net/ethernet.h netinet/in.h netpacket/packet.h \
   poll.h process.h pthread.h pthread_np.h pty.h \
   sched.h setjmp.h signal.h spawn.h sys/bsdtty.h sys/devpoll.h \
@@ -3954,7 +3961,7 @@ then
 	Linux*|GNU*|QNX*|VxWorks*|Haiku*)
 		LDSHARED='$(CC) -shared'
 		LDCXXSHARED='$(CXX) -shared';;
-	FreeBSD*)
+	FreeBSD*|MidnightBSD*)
 		if [[ "`$CC -dM -E - </dev/null | grep __ELF__`" != "" ]]
 		then
 			LDSHARED='$(CC) -shared'
@@ -4021,12 +4028,12 @@ then
 		 then CCSHARED="-fPIC";
 		 else CCSHARED="+z";
 		 fi;;
-	Linux*|GNU*) CCSHARED="-fPIC";;
+	Linux*|GNU*|QNX*) CCSHARED="-fPIC";;
 	Emscripten*|WASI*)
 		AS_VAR_IF([enable_wasm_dynamic_linking], [yes], [
 			CCSHARED="-fPIC"
 		]);;
-	FreeBSD*|NetBSD*|OpenBSD*|DragonFly*) CCSHARED="-fPIC";;
+	FreeBSD*|NetBSD*|OpenBSD*|DragonFly*|MidnightBSD*) CCSHARED="-fPIC";;
 	Haiku*) CCSHARED="-fPIC";;
 	VxWorks*)
 		CCSHARED="-fpic -D__SO_PICABILINUX__  -ftls-model=global-dynamic"
@@ -4078,7 +4085,7 @@ then
 			fi
 		fi
 		;;
-	FreeBSD*|NetBSD*|OpenBSD*|DragonFly*)
+	FreeBSD*|NetBSD*|OpenBSD*|DragonFly*|MidnightBSD*)
 		if [[ "`$CC -dM -E - </dev/null | grep __ELF__`" != "" ]]
 		then
 			LINKFORSHARED="-Wl,--export-dynamic"
@@ -4836,6 +4843,12 @@ dnl hence CPPFLAGS instead of CFLAGS.
           [Define if SQLite was compiled with the serialize API]
         )
       ])
+      AC_CHECK_LIB([sqlite3], [sqlite3_changes64], [
+        AC_DEFINE(
+          [_Py_SQLITE_HAVE_CHANGES64], [1],
+          [Define to 1 if you have a usable 'sqlite3_changes64' function.]
+        )
+      ])
     ], [
       have_supported_sqlite3=no
     ])
@@ -5076,6 +5089,13 @@ for db in $with_dbmliborder; do
       if test "$have_gdbm_compat" = yes; then
         DBM_CFLAGS="-DUSE_GDBM_COMPAT"
         DBM_LIBS="-lgdbm_compat $GDBM_LIBS"
+        have_dbm=yes
+        break
+      elif test "$ac_cv_ndbm_h_is_gdbm" = yes && test "$have_ndbm" = yes; then
+        dnl Some systems install gdbm's ndbm interface as <ndbm.h> and ship
+        dnl neither <gdbm/ndbm.h> nor <gdbm-ndbm.h>.
+        DBM_CFLAGS="-DUSE_NDBM"
+        DBM_LIBS="$dbm_ndbm $GDBM_LIBS"
         have_dbm=yes
         break
       fi
@@ -5847,7 +5867,9 @@ int main(void) {
       ]])],
       [ac_cv_unreliable_pthread_getattr_np=no],
       [ac_cv_unreliable_pthread_getattr_np=yes],
-      [ac_cv_unreliable_pthread_getattr_np=no])
+      [AS_CASE([$PLATFORM_TRIPLET],
+         [*-linux-musl*], [ac_cv_unreliable_pthread_getattr_np=yes],
+         [ac_cv_unreliable_pthread_getattr_np=no])])
      AS_IF([test -n "$py_save_stack_limit"],
        [ulimit -S -s "$py_save_stack_limit" 2>/dev/null])])
    AS_VAR_IF([ac_cv_unreliable_pthread_getattr_np], [yes],
@@ -6555,23 +6577,30 @@ AC_CHECK_MEMBERS([struct passwd.pw_gecos, struct passwd.pw_passwd], [], [], [[
 # Issue #21085: In Cygwin, siginfo_t does not have si_band field.
 AC_CHECK_MEMBERS([siginfo_t.si_band], [], [], [[@%:@include <signal.h>]])
 
-if test "$ac_cv_func_statx" = yes; then
+AS_CASE([$ac_sys_system], [Linux*], [
+  # Older libc headers may lack struct statx even when the kernel headers
+  # provide it for use with the syscall.
+  AC_CHECK_TYPES([struct statx], [], [], [[#include <sys/stat.h>]])
+
   # Some systems have the definitions of the mask bits without having the
   # corresponding members in struct statx.  Check for members added after Linux
-  # 4.11 (when statx itself was added).
-  AC_CHECK_MEMBERS([struct statx.stx_mnt_id])
-  AC_CHECK_MEMBERS([struct statx.stx_dio_mem_align])
-  # stx_dio_offset_align was added together with stx_dio_mem_align
-  AC_CHECK_MEMBERS([struct statx.stx_subvol])
-  AC_CHECK_MEMBERS([struct statx.stx_atomic_write_unit_min])
-  # stx_atomic_write_unit_max and stx_atomic_write_segments_max were added
-  # together with stx_atomic_write_unit_min
-  AC_CHECK_MEMBERS([struct statx.stx_dio_read_offset_align])
-  # stx_atomic_write_unit_max_opt was added in Linux 6.16, but is controlled by
-  # the STATX_WRITE_ATOMIC mask bit added in Linux 6.11, so having the mask bit
-  # doesn't imply having the member.
-  AC_CHECK_MEMBERS([struct statx.stx_atomic_write_unit_max_opt])
-fi
+  # 4.11 (when statx itself was added).  stx_dio_offset_align was added with
+  # stx_dio_mem_align; stx_atomic_write_unit_max and
+  # stx_atomic_write_segments_max were added with stx_atomic_write_unit_min.
+  # The mask bit for stx_atomic_write_unit_max_opt predates that member.
+  AC_CHECK_MEMBERS([
+    struct statx.stx_mnt_id,
+    struct statx.stx_dio_mem_align,
+    struct statx.stx_subvol,
+    struct statx.stx_atomic_write_unit_min,
+    struct statx.stx_dio_read_offset_align,
+    struct statx.stx_atomic_write_unit_max_opt], [], [], [[
+    #include <sys/stat.h>
+    #if !defined(HAVE_STRUCT_STATX) && defined(HAVE_LINUX_STAT_H)
+    #  include <linux/stat.h>
+    #endif
+  ]])
+])
 
 AC_CACHE_CHECK([for time.h that defines altzone], [ac_cv_header_time_altzone], [
   AC_COMPILE_IFELSE([AC_LANG_PROGRAM([[@%:@include <time.h>]], [[return altzone;]])],
@@ -8307,7 +8336,18 @@ WITH_SAVE_ENV([
       SSL_CTX_free(ctx);
     ])], [ac_cv_working_openssl_ssl=yes], [ac_cv_working_openssl_ssl=no])
   ])
+
+  dnl Tools/ssl/make_ssl_data.py reads the headers. Get their location from the
+  dnl preprocessor, because they can be in a default directory of the compiler.
+  AC_CACHE_CHECK([for the OpenSSL include directory], [ac_cv_openssl_include_dir], [
+    echo '#include <openssl/err.h>' > conftest.c
+    ac_cv_openssl_include_dir=`$CC $CFLAGS $CPPFLAGS -E conftest.c 2>/dev/null | \
+      sed -n 's|^.*"\(.*\)/openssl/err\.h".*|\1|p' | head -n 1`
+    rm -f conftest.c
+  ])
 ])
+OPENSSL_INCLUDE_DIR=$ac_cv_openssl_include_dir
+AC_SUBST([OPENSSL_INCLUDE_DIR])
 
 WITH_SAVE_ENV([
   LIBS="$LIBS $LIBCRYPTO_LIBS"
@@ -8553,7 +8593,22 @@ AS_CASE([$ac_sys_system],
   [AIX], [PY_STDLIB_MOD_SET_NA([_scproxy])],
   [VxWorks*], [PY_STDLIB_MOD_SET_NA([_scproxy], [termios], [grp])],
   dnl The _scproxy module is available on macOS
-  [Darwin], [],
+  [Darwin], [
+    dnl The interpreter and _remote_debugging both use Python/remote_debug.h.
+    AC_COMPILE_IFELSE([AC_LANG_PROGRAM([[
+      #include <stdint.h>
+      #include <mach/mach.h>
+      #include <mach-o/dyld_images.h>
+    ]], [[
+      _Static_assert(sizeof(uintptr_t) == sizeof(uint64_t), "64-bit macOS required");
+      (void)sizeof(struct dyld_uuid_info);
+      task_dyld_info_data_t info = {0};
+      return info.all_image_info_format == TASK_DYLD_ALL_IMAGE_INFO_64;
+    ]])], [
+      AC_DEFINE([_Py_HAVE_DYLD_IMAGE_INFO_64], [1],
+                [Define if 64-bit dyld image information is available.])
+    ], [PY_STDLIB_MOD_SET_NA([_remote_debugging])])
+  ],
   [iOS|tvOS|visionOS|watchOS], [
     dnl subprocess and multiprocessing are not supported (no fork syscall).
     dnl curses and tkinter user interface are not available.
@@ -8726,7 +8781,8 @@ PY_STDLIB_MOD_SIMPLE([time], [], [$TIMEMODULE_LIB])
 
 dnl always enabled extension modules
 PY_STDLIB_MOD_SIMPLE([array])
-PY_STDLIB_MOD_SIMPLE([_math_integer])
+dnl math.integer, a submodule of the math extension package
+PY_STDLIB_MOD_SIMPLE([math_integer])
 PY_STDLIB_MOD_SIMPLE([_asyncio])
 PY_STDLIB_MOD_SIMPLE([_bisect])
 PY_STDLIB_MOD_SIMPLE([_csv])

@@ -44,25 +44,24 @@ sentinel_new_helper(PyTypeObject *type, PyObject *const *args,
     };
     #undef KWTUPLE
     PyObject *argsbuf[2];
-    PyObject * const *fastargs;
     Py_ssize_t noptargs = nargs + nkw - 1;
     PyObject *name;
     PyObject *repr = Py_None;
 
-    fastargs = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
+    args = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
             /*minpos*/ 1, /*maxpos*/ 1, /*minkw*/ 0, /*varpos*/ 0, argsbuf);
-    if (!fastargs) {
+    if (!args) {
         goto exit;
     }
-    if (!PyUnicode_Check(fastargs[0])) {
-        _PyArg_BadArgument("sentinel", "argument 1", "str", fastargs[0]);
+    if (!PyUnicode_Check(args[0])) {
+        _PyArg_BadArgument("sentinel", "argument 1", "str", args[0]);
         goto exit;
     }
-    name = fastargs[0];
+    name = args[0];
     if (!noptargs) {
         goto skip_optional_kwonly;
     }
-    repr = fastargs[1];
+    repr = args[1];
 skip_optional_kwonly:
     return_value = sentinel_new_impl(type, name, repr);
 
@@ -93,4 +92,4 @@ sentinel_vectorcall(PyObject *type, PyObject *const *args,
         kwnames ? PyTuple_GET_SIZE(kwnames) : 0,
         NULL, kwnames);
 }
-/*[clinic end generated code: output=388b220fe03ae62c input=a9049054013a1b77]*/
+/*[clinic end generated code: output=d9ba841fdcdbd857 input=a9049054013a1b77]*/

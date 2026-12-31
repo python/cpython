@@ -1,7 +1,7 @@
 .. _logging-cookbook:
 
 ================
-Logging Cookbook
+Logging cookbook
 ================
 
 This page contains a number of recipes related to logging, which have been found
