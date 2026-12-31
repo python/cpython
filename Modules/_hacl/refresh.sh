@@ -134,6 +134,12 @@ $sed -i 's!#include "fstar_uint128_struct_endianness.h"!#include "krml/fstar_uin
 # use KRML_VERIFIED_UINT128
 $sed -i -z 's!#define KRML_TYPES_H!#define KRML_TYPES_H\n#define KRML_VERIFIED_UINT128!g' include/krml/internal/types.h
 
+# Avoid the Windows ARM64EC SDK's uint128_t typedef. Use HACL's namespaced
+# type in the endianness helpers instead of introducing a global alias.
+$sed -i '/^\/\* The former is defined once, here/,/^ \* latter is for internal use\. \*\//c\/* Avoid uint128_t, which the Windows ARM64EC SDK also defines. */' include/krml/internal/types.h
+$sed -i 's!FStar_UInt128_t, uint128_t!FStar_UInt128_t!' include/krml/internal/types.h
+$sed -i 's!\buint128_t\b!FStar_UInt128_uint128!g' include/krml/fstar_uint128_struct_endianness.h
+
 # This contains static inline prototypes that are defined in
 # FStar_UInt_8_16_32_64; they are by default repeated for safety of separate
 # compilation, but this is not necessary.

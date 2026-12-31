@@ -18,6 +18,7 @@ class _Precedence:
     TUPLE = auto()           # <expr1>, <expr2>
     YIELD = auto()           # 'yield', 'yield from'
     TEST = auto()            # 'if'-'else', 'lambda'
+    COALESCE = auto()        # '??'
     OR = auto()              # 'or'
     AND = auto()             # 'and'
     NOT = auto()             # 'not'
@@ -591,7 +592,9 @@ class Unparser(NodeVisitor):
             else:
                 if "\n" in value:
                     quote_types = [q for q in quote_types if q in _MULTI_QUOTES]
-                    assert quote_types
+                    if not quote_types:
+                        fallback_to_repr = True
+                        break
 
                 new_quote_types = [q for q in quote_types if q not in value]
                 if new_quote_types:
@@ -904,8 +907,12 @@ class Unparser(NodeVisitor):
                 self.write(" " + self.cmpops[o.__class__.__name__] + " ")
                 self.traverse(e)
 
-    boolops = {"And": "and", "Or": "or"}
-    boolop_precedence = {"and": _Precedence.AND, "or": _Precedence.OR}
+    boolops = {"And": "and", "Or": "or", "Coalesce": "??"}
+    boolop_precedence = {
+        "and": _Precedence.AND,
+        "or": _Precedence.OR,
+        "??": _Precedence.COALESCE,
+    }
 
     def visit_BoolOp(self, node):
         operator = self.boolops[node.op.__class__.__name__]
@@ -1091,8 +1098,18 @@ class Unparser(NodeVisitor):
         with self.block():
             self.traverse(node.body)
 
+    def _write_pattern_value(self, value):
+        if isinstance(value, Constant) and isinstance(value.value, complex):
+            # Parentheses are invalid around mapping pattern keys.
+            # Spell out both components so that -0.0 keeps its sign.
+            z = value.value
+            text = f"{z.real!r}{z.imag:+}j"
+            self.write(text.replace("inf", _INFSTR))
+        else:
+            self.traverse(value)
+
     def visit_MatchValue(self, node):
-        self.traverse(node.value)
+        self._write_pattern_value(node.value)
 
     def visit_MatchSingleton(self, node):
         self._write_constant(node.value)
@@ -1112,7 +1129,7 @@ class Unparser(NodeVisitor):
     def visit_MatchMapping(self, node):
         def write_key_pattern_pair(pair):
             k, p = pair
-            self.traverse(k)
+            self._write_pattern_value(k)
             self.write(": ")
             self.traverse(p)
 

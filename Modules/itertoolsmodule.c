@@ -6,6 +6,7 @@
 #include "pycore_moduleobject.h"      // _PyModule_GetState()
 #include "pycore_typeobject.h"        // _PyType_GetModuleState()
 #include "pycore_object.h"            // _PyObject_GC_TRACK()
+#include "pycore_pyatomic_ft_wrappers.h" // FT_ATOMIC_STORE_UINT8()
 #include "pycore_tuple.h"             // _PyTuple_ITEMS()
 
 #include <stddef.h>                   // offsetof()
@@ -105,6 +106,53 @@ class itertools.pairwise "pairwiseobject *" "clinic_state()->pairwise_type"
 #include "clinic/itertoolsmodule.c.h"
 #undef clinic_state_by_cls
 #undef clinic_state
+
+
+/* Guard against re-entrant and concurrent calls of __next__ ******************/
+
+/* Like a generator, an iterator using this guard cannot be called while it is
+   already executing: neither from the same thread (for example when the input
+   iterator calls next() on it) nor from another thread.  Such a call raises
+   ValueError.  Use the threading.serialize_iterator() wrapper to share the
+   iterator between threads.
+
+   To guard an iterator, add a zero-initialized "uint8_t running" member to
+   its struct and wrap the body of its tp_iternext function:
+
+       static PyObject *
+       spam_next(PyObject *op)
+       {
+           spamobject *so = spamobject_CAST(op);
+           if (itertools_running_enter(&so->running, "spam") < 0) {
+               return NULL;
+           }
+           PyObject *result = spam_next_running(so);
+           itertools_running_leave(&so->running);
+           return result;
+       }
+*/
+
+static inline int
+itertools_running_enter(uint8_t *running, const char *name)
+{
+#ifdef Py_GIL_DISABLED
+    uint8_t was_running = _Py_atomic_exchange_uint8(running, 1);
+#else
+    uint8_t was_running = *running;
+    *running = 1;
+#endif
+    if (was_running) {
+        PyErr_Format(PyExc_ValueError, "%s already executing", name);
+        return -1;
+    }
+    return 0;
+}
+
+static inline void
+itertools_running_leave(uint8_t *running)
+{
+    FT_ATOMIC_STORE_UINT8(*running, 0);
+}
 
 
 /* batched object ************************************************************/
@@ -292,6 +340,7 @@ typedef struct {
     PyObject *it;
     PyObject *old;
     PyObject *result;
+    uint8_t running;
 } pairwiseobject;
 
 #define pairwiseobject_CAST(op) ((pairwiseobject *)(op))
@@ -359,9 +408,8 @@ pairwise_traverse(PyObject *op, visitproc visit, void *arg)
 }
 
 static PyObject *
-pairwise_next(PyObject *op)
+pairwise_next_running(pairwiseobject *po)
 {
-    pairwiseobject *po = pairwiseobject_CAST(op);
     PyObject *it = po->it;
     PyObject *old = po->old;
     PyObject *new, *result;
@@ -371,23 +419,16 @@ pairwise_next(PyObject *op)
     }
     if (old == NULL) {
         old = (*Py_TYPE(it)->tp_iternext)(it);
-        Py_XSETREF(po->old, old);
         if (old == NULL) {
             Py_CLEAR(po->it);
             return NULL;
         }
-        it = po->it;
-        if (it == NULL) {
-            Py_CLEAR(po->old);
-            return NULL;
-        }
+        po->old = old;  // po->old was NULL; no decref needed
     }
-    Py_INCREF(old);
     new = (*Py_TYPE(it)->tp_iternext)(it);
     if (new == NULL) {
         Py_CLEAR(po->it);
         Py_CLEAR(po->old);
-        Py_DECREF(old);
         return NULL;
     }
 
@@ -408,8 +449,19 @@ pairwise_next(PyObject *op)
         result = _PyTuple_FromPair(old, new);
     }
 
-    Py_XSETREF(po->old, new);
-    Py_DECREF(old);
+    Py_SETREF(po->old, new);  // po->old == old, known non-NULL
+    return result;
+}
+
+static PyObject *
+pairwise_next(PyObject *op)
+{
+    pairwiseobject *po = pairwiseobject_CAST(op);
+    if (itertools_running_enter(&po->running, "pairwise") < 0) {
+        return NULL;
+    }
+    PyObject *result = pairwise_next_running(po);
+    itertools_running_leave(&po->running);
     return result;
 }
 
@@ -1608,6 +1660,7 @@ typedef struct {
     Py_ssize_t stop;
     Py_ssize_t step;
     Py_ssize_t cnt;
+    uint8_t running;
 } isliceobject;
 
 #define isliceobject_CAST(op)   ((isliceobject *)(op))
@@ -1720,9 +1773,8 @@ islice_traverse(PyObject *op, visitproc visit, void *arg)
 }
 
 static PyObject *
-islice_next(PyObject *op)
+islice_next_running(isliceobject *lz)
 {
-    isliceobject *lz = isliceobject_CAST(op);
     PyObject *item;
     PyObject *it = lz->it;
     Py_ssize_t stop = lz->stop;
@@ -1757,6 +1809,18 @@ islice_next(PyObject *op)
 empty:
     Py_CLEAR(lz->it);
     return NULL;
+}
+
+static PyObject *
+islice_next(PyObject *op)
+{
+    isliceobject *lz = isliceobject_CAST(op);
+    if (itertools_running_enter(&lz->running, "islice") < 0) {
+        return NULL;
+    }
+    PyObject *result = islice_next_running(lz);
+    itertools_running_leave(&lz->running);
+    return result;
 }
 
 PyDoc_STRVAR(islice_doc,

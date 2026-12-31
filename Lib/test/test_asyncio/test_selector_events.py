@@ -5,7 +5,9 @@ import errno
 import selectors
 import socket
 import sys
+import textwrap
 import unittest
+import weakref
 from asyncio import selector_events
 from unittest import mock
 
@@ -19,6 +21,8 @@ from asyncio.selector_events import (BaseSelectorEventLoop,
                                      _SelectorDatagramTransport,
                                      _SelectorSocketTransport,
                                      _SelectorTransport)
+from test import support
+from test.support.script_helper import assert_python_ok
 from test.test_asyncio import utils as test_utils
 
 MOCK_ANY = mock.ANY
@@ -177,6 +181,31 @@ class BaseSelectorEventLoopTests(test_utils.TestCase):
 
                 self.loop.run_until_complete(con)
                 sock.connect.assert_called_with(('127.0.0.1', 0))
+
+    def test_sock_recv_exception_refcycle(self):
+        # the exception must not be part of a reference cycle
+        class MyError(OSError):
+            pass
+
+        self.loop._selector.get_map.return_value = {}
+        sock = test_utils.mock_nonblocking_socket()
+        sock.recv.side_effect = [BlockingIOError, MyError]
+
+        async def recv():
+            try:
+                await self.loop.sock_recv(sock, 10)
+            except MyError as exc:
+                return weakref.ref(exc)
+
+        with support.disable_gc():
+            task = self.loop.create_task(recv())
+            test_utils.run_briefly(self.loop)
+            fd, mask, (reader, writer) = self.selector.register.call_args[0]
+            self.loop._selector.get_map.return_value = {
+                fd: selectors.SelectorKey(fd, fd, mask, (reader, writer))}
+            reader._run()
+            ref = self.loop.run_until_complete(task)
+            self.assertIsNone(ref())
 
     def test_add_reader(self):
         self.loop._selector.get_map.return_value = {}
@@ -1259,6 +1288,38 @@ class SelectorSocketTransportTests(test_utils.TestCase):
 
         self.assertEqual(self.protocol.connection_lost.call_count, 1)
         self.loop.call_exception_handler.assert_not_called()
+
+    @unittest.skipUnless(selector_events._HAS_SENDMSG, 'no sendmsg')
+    def test_sendmsg_indeterminate_iov_max(self):
+        # gh-163474: sysconf() may return -1 for SC_IOV_MAX.
+        code = textwrap.dedent("""
+            import os
+            sysconf = os.sysconf
+            os.sysconf = lambda name: -1 if name == 'SC_IOV_MAX' else sysconf(name)
+            from asyncio import selector_events
+            assert selector_events.SC_IOV_MAX == 16, selector_events.SC_IOV_MAX
+        """)
+        assert_python_ok('-c', code)
+
+    @unittest.skipUnless(selector_events._HAS_SENDMSG, 'no sendmsg')
+    @mock.patch.object(selector_events, 'SC_IOV_MAX', 16)
+    def test_writelines_sendmsg_more_buffers_than_iov_max(self):
+        data = [b'%02d' % i for i in range(17)]
+        sent = []
+        def sendmsg(buffers):
+            buffers = list(buffers)
+            sent.append(buffers)
+            return sum(map(len, buffers))
+        self.sock.sendmsg = mock.Mock(side_effect=sendmsg)
+
+        transport = self.socket_transport(sendmsg=True)
+        transport.writelines(data)
+        self.assertEqual(len(sent[0]), 16)
+        self.assertTrue(self.loop.writers)
+
+        transport._write_ready()
+        self.assertFalse(self.loop.writers)
+        self.assertEqual(b''.join(b''.join(call) for call in sent), b''.join(data))
 
 
 class SelectorSocketTransportBufferedProtocolTests(test_utils.TestCase):

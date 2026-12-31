@@ -92,7 +92,7 @@ functions: :func:`~fnmatch.fnmatch`, :func:`fnmatchcase`, :func:`.filter`,
    It is the same as ``[n for n in names if fnmatch(n, pat)]``,
    but implemented more efficiently.
 
-   .. versionchanged:: next
+   .. versionchanged:: 3.16
       Added support for path-like objects in *names*.
 
 
@@ -105,7 +105,7 @@ functions: :func:`~fnmatch.fnmatch`, :func:`fnmatchcase`, :func:`.filter`,
 
    .. versionadded:: 3.14
 
-   .. versionchanged:: next
+   .. versionchanged:: 3.16
       Added support for path-like objects in *names*.
 
 

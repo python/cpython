@@ -317,7 +317,7 @@ make_location_info(RemoteUnwinderObject *unwinder, int lineno, int end_lineno,
 
 PyObject *
 make_frame_info(RemoteUnwinderObject *unwinder, PyObject *file, PyObject *location,
-                PyObject *func, PyObject *opcode)
+                PyObject *func, PyObject *opcode, PyObject *firstlineno)
 {
     RemoteDebuggingState *state = RemoteDebugging_GetStateFromObject((PyObject*)unwinder);
     PyObject *info = PyStructSequence_New(state->FrameInfo_Type);
@@ -333,6 +333,7 @@ make_frame_info(RemoteUnwinderObject *unwinder, PyObject *file, PyObject *locati
     PyStructSequence_SetItem(info, 1, location);
     PyStructSequence_SetItem(info, 2, func);
     PyStructSequence_SetItem(info, 3, opcode);
+    PyStructSequence_SetItem(info, 4, Py_NewRef(firstlineno));
     return info;
 }
 
@@ -427,12 +428,20 @@ parse_code_object(RemoteUnwinderObject *unwinder,
             goto error;
         }
 
+        meta->first_lineno = GET_MEMBER(int, code_object,
+            unwinder->debug_offsets.code_object.firstlineno);
+        meta->first_lineno_obj = meta->first_lineno > 0
+            ? PyLong_FromLong(meta->first_lineno) : Py_NewRef(Py_None);
+        if (meta->first_lineno_obj == NULL) {
+            PyMem_RawFree(meta);
+            goto error;
+        }
+
         meta->func_name = func;
         meta->file_name = file;
         meta->linetable = linetable;
         meta->last_frame_info = NULL;
         meta->last_addrq = -1;
-        meta->first_lineno = GET_MEMBER(int, code_object, unwinder->debug_offsets.code_object.firstlineno);
         meta->addr_code_adaptive = real_address + (uintptr_t)unwinder->debug_offsets.code_object.co_code_adaptive;
 
         if (unwinder && unwinder->code_object_cache && _Py_hashtable_set(unwinder->code_object_cache, key, meta) < 0) {
@@ -571,7 +580,8 @@ done_tlbc:
     }
 
     PyObject *tuple = make_frame_info(unwinder, meta->file_name, location,
-                                      meta->func_name, opcode_obj ? opcode_obj : Py_None);
+                                      meta->func_name, opcode_obj ? opcode_obj : Py_None,
+                                      meta->first_lineno_obj);
     Py_DECREF(location);
     Py_XDECREF(opcode_obj);
     if (!tuple) {
@@ -588,7 +598,7 @@ done_tlbc:
 
 degraded: {
     PyObject *degraded_tuple = make_frame_info(unwinder, file, Py_None,
-                                               func, Py_None);
+                                               func, Py_None, Py_None);
     Py_CLEAR(func);
     Py_CLEAR(file);
     if (!degraded_tuple) {

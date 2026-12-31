@@ -67,6 +67,7 @@ static PyStructSequence_Field FrameInfo_fields[] = {
     {"location", "LocationInfo structseq or None for synthetic frames"},
     {"funcname", "Function name"},
     {"opcode", "Opcode being executed (None if not gathered)"},
+    {"firstlineno", "First line of the code object, if available"},
     {NULL}
 };
 
@@ -167,6 +168,7 @@ cached_code_metadata_destroy(void *ptr)
     Py_DECREF(meta->func_name);
     Py_DECREF(meta->file_name);
     Py_DECREF(meta->linetable);
+    Py_DECREF(meta->first_lineno_obj);
     Py_XDECREF(meta->last_frame_info);
     PyMem_RawFree(meta);
 }
@@ -729,6 +731,10 @@ _remote_debugging_RemoteUnwinder_get_stack_trace_impl(RemoteUnwinderObject *self
         set_exception_cause(self, PyExc_MemoryError, "Failed to create stack trace result list");
         return NULL;
     }
+
+#ifdef MS_WINDOWS
+    self->win_process_info = NULL;
+#endif
 
     // Iterate over all interpreters
     uintptr_t current_interpreter = self->interpreter_addr;
@@ -1372,6 +1378,9 @@ RemoteUnwinder_dealloc(PyObject *op)
     RemoteUnwinderObject *self = RemoteUnwinder_CAST(op);
     PyTypeObject *tp = Py_TYPE(self);
 
+#ifdef MS_WINDOWS
+    PyMem_Free(self->win_process_buffer);
+#endif
 #ifdef Py_REMOTE_DEBUG_SUPPORTS_BLOCKING
     if (self->threads_stopped
         && !_Py_RemoteDebug_HandleIsInherited(&self->handle))

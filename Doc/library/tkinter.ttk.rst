@@ -1798,7 +1798,8 @@ If you don't know the class name of a widget, use the method
              background=[('pressed', '!disabled', 'black'), ('active', 'white')]
              )
 
-         colored_btn = ttk.Button(text="Test", style="C.TButton").pack()
+         colored_btn = ttk.Button(text="Test", style="C.TButton")
+         colored_btn.pack()
 
          root.mainloop()
 

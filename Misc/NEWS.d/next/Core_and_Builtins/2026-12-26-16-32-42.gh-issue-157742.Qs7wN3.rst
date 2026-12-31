@@ -1,0 +1,2 @@
+Speed up floor division of large :class:`int` values when the leading
+digits determine the quotient.

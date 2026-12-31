@@ -58,6 +58,15 @@ def _create_transport_context(server_side, server_hostname):
     return sslcontext
 
 
+def _check_ssl_timeouts(ssl_handshake_timeout, ssl_shutdown_timeout):
+    """Reject an SSL timeout that is not a positive number, NaN included."""
+    for name, timeout in (("ssl_handshake_timeout", ssl_handshake_timeout),
+                          ("ssl_shutdown_timeout", ssl_shutdown_timeout)):
+        if timeout is not None and not (timeout > 0):
+            raise ValueError(
+                f"{name} should be a positive number, got {timeout}")
+
+
 def add_flowcontrol_defaults(high, low, kb):
     if high is None:
         if low is None:
@@ -276,18 +285,11 @@ class SSLProtocol(protocols.BufferedProtocol):
         self._ssl_buffer = bytearray(self.max_size)
         self._ssl_buffer_view = memoryview(self._ssl_buffer)
 
+        _check_ssl_timeouts(ssl_handshake_timeout, ssl_shutdown_timeout)
         if ssl_handshake_timeout is None:
             ssl_handshake_timeout = constants.SSL_HANDSHAKE_TIMEOUT
-        elif ssl_handshake_timeout <= 0:
-            raise ValueError(
-                f"ssl_handshake_timeout should be a positive number, "
-                f"got {ssl_handshake_timeout}")
         if ssl_shutdown_timeout is None:
             ssl_shutdown_timeout = constants.SSL_SHUTDOWN_TIMEOUT
-        elif ssl_shutdown_timeout <= 0:
-            raise ValueError(
-                f"ssl_shutdown_timeout should be a positive number, "
-                f"got {ssl_shutdown_timeout}")
 
         if not sslcontext:
             sslcontext = _create_transport_context(
@@ -381,6 +383,10 @@ class SSLProtocol(protocols.BufferedProtocol):
         return self._app_transport
 
     def _is_transport_closing(self):
+        # gh-161560: _write_appdata() drops writes in these states.
+        if self._state in (SSLProtocolState.FLUSHING,
+                           SSLProtocolState.SHUTDOWN):
+            return True
         return self._transport is not None and self._transport.is_closing()
 
     def connection_made(self, transport):
@@ -445,6 +451,11 @@ class SSLProtocol(protocols.BufferedProtocol):
         self._sslcontext = None
         self._extra.pop('sslcontext', None)
         self._extra.pop('ssl_object', None)
+        # The protocol can outlive the connection, release the buffers.
+        self._ssl_buffer_view = None
+        self._ssl_buffer = None
+        self._incoming = None
+        self._outgoing = None
 
     def get_buffer(self, n):
         want = n
@@ -637,6 +648,16 @@ class SSLProtocol(protocols.BufferedProtocol):
 
     def _start_shutdown(self):
         if (
+            self._state == SSLProtocolState.FLUSHING and
+            self._app_reading_paused
+        ):
+            # gh-161560: eof_received() left the connection in FLUSHING
+            # until the app resumes reading, which it will not do once
+            # closed.  Unread data is discarded, as close() does with
+            # reading paused in any other state.
+            self._do_flush()
+            return
+        if (
             self._state in (
                 SSLProtocolState.FLUSHING,
                 SSLProtocolState.SHUTDOWN,
@@ -668,6 +689,10 @@ class SSLProtocol(protocols.BufferedProtocol):
 
     def _do_flush(self):
         self._do_read()
+        if self._state != SSLProtocolState.FLUSHING:
+            # data_received() may have closed or aborted the transport
+            # (gh-161560).
+            return
         self._set_state(SSLProtocolState.SHUTDOWN)
         self._do_shutdown()
 
@@ -804,14 +829,16 @@ class SSLProtocol(protocols.BufferedProtocol):
 
             if count > 0:
                 offset = count
-                while offset < wants:
-                    count = self._sslobj.read(wants - offset, buf[offset:])
-                    if count > 0:
-                        offset += count
+                # gh-156275: a bytearray slice is a copy, slice a view instead
+                with memoryview(buf) as view:
+                    while offset < wants:
+                        count = self._sslobj.read(wants - offset, view[offset:])
+                        if count > 0:
+                            offset += count
+                        else:
+                            break
                     else:
-                        break
-                else:
-                    self._loop.call_soon(self._do_read)
+                        self._loop.call_soon(self._do_read)
         except SSLAgainErrors:
             pass
         if offset > 0:
@@ -896,6 +923,9 @@ class SSLProtocol(protocols.BufferedProtocol):
                 })
 
     def _get_write_buffer_size(self):
+        if self._outgoing is None:
+            # connection lost
+            return self._write_buffer_size
         return self._outgoing.pending + self._write_buffer_size
 
     def _set_write_buffer_limits(self, high=None, low=None):
@@ -932,6 +962,9 @@ class SSLProtocol(protocols.BufferedProtocol):
         # was produced while writing app data (_outgoing_app_size) is left
         # out so that two peers which both write before they read cannot
         # deadlock.
+        if self._outgoing is None:
+            # connection lost
+            return
         size = (self._get_read_buffer_size() +
                 self._outgoing.pending - self._outgoing_app_size)
         if size >= self._incoming_high_water and not self._ssl_reading_paused:
@@ -948,6 +981,9 @@ class SSLProtocol(protocols.BufferedProtocol):
         self._incoming_low_water = low
 
     def _get_read_buffer_size(self):
+        if self._incoming is None:
+            # connection lost
+            return 0
         return self._incoming.pending
 
     # Flow control for writes to SSL socket

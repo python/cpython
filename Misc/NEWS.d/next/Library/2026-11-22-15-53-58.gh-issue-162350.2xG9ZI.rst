@@ -1,3 +1,0 @@
-Add ``@vectorcall`` for :class:`asyncio.Future` and :class:`asyncio.Task`
-constructors.  The performance boost is 33% for the future creation and 15%
-for the task.

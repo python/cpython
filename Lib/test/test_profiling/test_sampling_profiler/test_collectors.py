@@ -703,6 +703,21 @@ class TestSampleProfilerComponents(unittest.TestCase):
                 collector.export(None)
             self.assertEqual(sys.getrecursionlimit(), 500)
 
+    def test_gecko_function_and_frame_lines(self):
+        collector = GeckoCollector(sample_interval_usec=1000)
+        self.addCleanup(collector._cleanup_spills)
+        for start, line in [(4, 9), (4, 7), (12, 15), (None, 20)]:
+            fields = ("test.py", (line, line, 0, 1), "<lambda>", None)
+            frame = _remote_debugging.FrameInfo(fields, {"firstlineno": start})
+            sample = MockThreadInfo(1, [frame], status=THREAD_STATUS_HAS_GIL)
+            collector.collect([MockInterpreterInfo(0, [sample])])
+
+        thread = collector._build_profile()["threads"][0]
+
+        self.assertEqual(thread["funcTable"]["lineNumber"], [4, 12, None])
+        self.assertEqual(thread["frameTable"]["func"], [0, 0, 1, 2])
+        self.assertEqual(thread["frameTable"]["line"], [9, 7, 15, 20])
+
     def test_gecko_collector_basic(self):
         """Test basic GeckoCollector functionality."""
         collector = GeckoCollector(1000)
@@ -2545,7 +2560,8 @@ class TestSampleProfilerComponents(unittest.TestCase):
         collector.collect(test_frames2)
         collector.collect(test_frames3)
 
-        collector.export(jsonl_out.name)
+        with captured_stdout(), captured_stderr():
+            collector.export(jsonl_out.name)
 
         with open(jsonl_out.name, "r", encoding="utf-8") as f:
             content = f.read()
@@ -2578,7 +2594,8 @@ class TestSampleProfilerComponents(unittest.TestCase):
                 )
             ]
         )
-        collector.export(jsonl_out.name)
+        with captured_stdout(), captured_stderr():
+            collector.export(jsonl_out.name)
 
         with open(jsonl_out.name, "r", encoding="utf-8") as f:
             records = [json.loads(line) for line in f]
@@ -2594,7 +2611,8 @@ class TestSampleProfilerComponents(unittest.TestCase):
 
         collector = JsonlCollector(1000)
         collector.run_id = "run-123"
-        collector.export(jsonl_out.name)
+        with captured_stdout(), captured_stderr():
+            collector.export(jsonl_out.name)
 
         with open(jsonl_out.name, "r", encoding="utf-8") as f:
             records = [json.loads(line) for line in f]
@@ -2635,7 +2653,8 @@ class TestSampleProfilerComponents(unittest.TestCase):
                 )
             ]
         )
-        collector.export(jsonl_out.name)
+        with captured_stdout(), captured_stderr():
+            collector.export(jsonl_out.name)
 
         with open(jsonl_out.name, "r", encoding="utf-8") as f:
             records = [json.loads(line) for line in f]
@@ -2686,7 +2705,8 @@ class TestSampleProfilerComponents(unittest.TestCase):
         def export_summary(skip_idle):
             collector = JsonlCollector(1000, skip_idle=skip_idle)
             collector.collect(frames)
-            collector.export(jsonl_out.name)
+            with captured_stdout(), captured_stderr():
+                collector.export(jsonl_out.name)
 
             with open(jsonl_out.name, "r", encoding="utf-8") as f:
                 records = [json.loads(line) for line in f]
@@ -2731,7 +2751,8 @@ class TestSampleProfilerComponents(unittest.TestCase):
                 ]
             )
 
-        collector.export(jsonl_out.name)
+        with captured_stdout(), captured_stderr():
+            collector.export(jsonl_out.name)
 
         with open(jsonl_out.name, "r", encoding="utf-8") as f:
             records = [json.loads(line) for line in f]
@@ -2776,7 +2797,8 @@ class TestSampleProfilerComponents(unittest.TestCase):
         non_leaf = MockFrameInfo("file.py", 20, "non_leaf")
 
         collector.process_frames([leaf, non_leaf], _thread_id=1, weight=5)
-        collector.export(jsonl_out.name)
+        with captured_stdout(), captured_stderr():
+            collector.export(jsonl_out.name)
 
         with open(jsonl_out.name, "r", encoding="utf-8") as f:
             records = [json.loads(line) for line in f]
@@ -2802,7 +2824,8 @@ class TestSampleProfilerComponents(unittest.TestCase):
         recursive = MockFrameInfo("rec.py", 10, "f")
 
         collector.process_frames([recursive] * 3, _thread_id=1, weight=3)
-        collector.export(jsonl_out.name)
+        with captured_stdout(), captured_stderr():
+            collector.export(jsonl_out.name)
 
         with open(jsonl_out.name, "r", encoding="utf-8") as f:
             records = [json.loads(line) for line in f]
@@ -2827,7 +2850,8 @@ class TestSampleProfilerComponents(unittest.TestCase):
             )
         ]
         collector.collect(frames)
-        collector.export(jsonl_out.name)
+        with captured_stdout(), captured_stderr():
+            collector.export(jsonl_out.name)
 
         with open(jsonl_out.name, "r", encoding="utf-8") as f:
             records = [json.loads(line) for line in f]
@@ -2874,7 +2898,8 @@ class TestSampleProfilerComponents(unittest.TestCase):
                     )
                 ]
                 collector.collect(frames)
-                collector.export(jsonl_out.name)
+                with captured_stdout(), captured_stderr():
+                    collector.export(jsonl_out.name)
 
                 with open(jsonl_out.name, "r", encoding="utf-8") as f:
                     records = [json.loads(line) for line in f]
@@ -3297,7 +3322,8 @@ class TestLocationInCollectors(unittest.TestCase):
         ]
         collector.collect(frames)
 
-        collector.export(jsonl_out.name)
+        with captured_stdout(), captured_stderr():
+            collector.export(jsonl_out.name)
 
         with open(jsonl_out.name, "r", encoding="utf-8") as f:
             records = [json.loads(line) for line in f]
@@ -3338,7 +3364,8 @@ class TestLocationInCollectors(unittest.TestCase):
         ]
         collector.collect(frames)
 
-        collector.export(jsonl_out.name)
+        with captured_stdout(), captured_stderr():
+            collector.export(jsonl_out.name)
 
         with open(jsonl_out.name, "r", encoding="utf-8") as f:
             records = [json.loads(line) for line in f]
@@ -3606,7 +3633,8 @@ class TestCollectorFrameFormat(unittest.TestCase):
 
         with tempfile.NamedTemporaryFile(delete=False) as f:
             self.addClassCleanup(close_and_unlink, f)
-            collector.export(f.name)
+            with captured_stdout(), captured_stderr():
+                collector.export(f.name)
 
         with open(f.name, "r", encoding="utf-8") as fp:
             records = [json.loads(line) for line in fp]
@@ -3773,7 +3801,8 @@ class TestInternalFrameFiltering(unittest.TestCase):
 
         collector = JsonlCollector(sample_interval_usec=1000)
         collector.collect(frames)
-        collector.export(jsonl_out.name)
+        with captured_stdout(), captured_stderr():
+            collector.export(jsonl_out.name)
 
         with open(jsonl_out.name, "r", encoding="utf-8") as f:
             records = [json.loads(line) for line in f]
