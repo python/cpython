@@ -1,0 +1,3 @@
+Fix slow formatting of :exc:`NameError`, :exc:`AttributeError` and
+:exc:`ImportError` in the :mod:`traceback` module.  When no similar name was
+found, the search was repeated in pure Python.

@@ -1993,11 +1993,13 @@ def _compute_suggestion_error(exc_value, tb, wrong_name):
     try:
         import _suggestions
     except ImportError:
-        pass
+        candidates = d
     else:
         suggestion = _suggestions._generate_suggestions(d, wrong_name)
         if suggestion:
             return suggestion
+        # Don't repeat the search in pure Python.
+        candidates = []
 
     # Compute closest match
 
@@ -2008,7 +2010,7 @@ def _compute_suggestion_error(exc_value, tb, wrong_name):
         return None
     best_distance = wrong_name_len
     suggestion = None
-    for possible_name in d:
+    for possible_name in candidates:
         if possible_name == wrong_name:
             # A missing attribute is "found". Don't suggest it (see GH-88821).
             continue
