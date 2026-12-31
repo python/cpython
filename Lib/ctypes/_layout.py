@@ -21,6 +21,25 @@ def round_up(n, multiple):
     assert multiple > 0
     return ((n + multiple - 1) // multiple) * multiple
 
+def starts_with_double(ctype):
+    """Check whether the first member of ctype, at any depth, is a double."""
+    while True:
+        if issubclass(ctype, ctypes.Array):
+            ctype = ctype._type_
+        elif issubclass(ctype, (ctypes.Structure, ctypes.Union)):
+            pack = getattr(ctype, '_pack_', None)
+            if pack and int(pack) < 8:
+                return False
+            for cls in reversed(ctype.__mro__):
+                fields = cls.__dict__.get('_fields_')
+                if fields:
+                    ctype = fields[0][1]
+                    break
+            else:
+                return False
+        else:
+            return getattr(ctype, '_type_', None) == 'd'
+
 _INT_MAX = (1 << (ctypes.sizeof(ctypes.c_int) * 8) - 1) - 1
 
 
@@ -307,7 +326,20 @@ def get_layout(cls, input_fields, is_struct, base):
         total_size = union_size
 
     # Adjust the size according to the alignment requirements
-    aligned_size = round_up(total_size, align)
+    size_align = align
+    if (sys.platform.startswith('aix')
+            and align < 8 and (not pack or pack >= 8)):
+        # The size of an aggregate starting with a double is rounded up to
+        # a multiple of 8, although its alignment is 4.
+        if base and ctypes.sizeof(base):
+            first_type = base
+        elif result_fields:
+            first_type = result_fields[0].type
+        else:
+            first_type = None
+        if first_type is not None and starts_with_double(first_type):
+            size_align = 8
+    aligned_size = round_up(total_size, size_align)
 
     # Finish up the format spec
     if is_struct:

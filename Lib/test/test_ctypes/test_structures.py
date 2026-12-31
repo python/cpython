@@ -11,7 +11,8 @@ import unittest
 from ctypes import (CDLL, Structure, Union, POINTER, sizeof, byref,
                     c_void_p, c_char, c_wchar, c_byte, c_ubyte,
                     c_uint8, c_uint16, c_uint32, c_int, c_uint,
-                    c_long, c_ulong, c_longlong, c_float, c_double)
+                    c_long, c_ulong, c_longlong, c_float, c_double,
+                    c_size_t)
 from ctypes.util import find_library, struct as struct_util
 from collections import namedtuple
 from test import support
@@ -698,6 +699,49 @@ class StructureTestCase(unittest.TestCase, StructCheckMixin):
             # check if the default values have been set correctly
             for i in range(sut.items):
                 self.assertEqual(result.data[i], float(i+1))
+
+    def test_size_starting_with_double(self):
+        # gh-165178: On AIX, the size of such structures is not a multiple
+        # of their alignment.
+        class First(Structure):
+            _fields_ = [('d', c_double), ('i', c_int)]
+        class Second(Structure):
+            _fields_ = [('i', c_int), ('d', c_double)]
+        class Inner(Structure):
+            _fields_ = [('i', c_int), ('s', First)]
+        class Nested(Structure):
+            _fields_ = [('s', First), ('i', c_int)]
+        class FirstArray(Structure):
+            _fields_ = [('a', c_double * 1), ('i', c_int)]
+        class FirstUnion(Union):
+            _fields_ = [('d', c_double), ('c', c_char * 12)]
+        class UnionNested(Structure):
+            _fields_ = [('u', FirstUnion), ('i', c_int)]
+
+        types = [First, Second, Inner, Nested, FirstArray, FirstUnion,
+                 UnionNested]
+        sizes = (c_size_t * len(types)).in_dll(CDLL(_ctypes_test.__file__),
+                                               'double_first_sizes')
+        for cls, size in zip(types, sizes):
+            with self.subTest(cls=cls.__name__):
+                self.check_struct_or_union(cls)
+                self.assertEqual(sizeof(cls), size)
+                self.assertEqual(memoryview(cls()).itemsize, size)
+
+        class Base(Structure):
+            _fields_ = [('d', c_double)]
+        class Derived(Base):
+            _fields_ = [('i', c_int)]
+        self.assertEqual(sizeof(Derived), sizeof(First))
+
+        class Packed(Structure):
+            _pack_ = 4
+            _layout_ = 'ms'
+            _fields_ = [('d', c_double), ('i', c_int)]
+        class PackedNested(Structure):
+            _fields_ = [('s', Packed), ('i', c_int), ('j', c_int)]
+        self.assertEqual(sizeof(Packed), 12)
+        self.assertEqual(sizeof(PackedNested), 20)
 
     def test_38368(self):
         # Regression test for gh-82549
