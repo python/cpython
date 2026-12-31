@@ -111,6 +111,7 @@ class MixInCheckStateHandling:
             d = codecs.getincrementalencoder(encoding)()
             part1 = d.encode(u[:i])
             state = d.getstate()
+            self.assertIsInstance(state, int)
             d = codecs.getincrementalencoder(encoding)()
             d.setstate(state)
             part2 = d.encode(u[i:], True)
@@ -1886,6 +1887,25 @@ class IDNACodecTest(unittest.TestCase):
         self.assertEqual(encoder.encode("\xe4x"), b"")
         self.assertEqual(encoder.encode("ample.org."), b"xn--xample-9ta.org.")
         self.assertEqual(encoder.encode("", True), b"")
+
+    def test_incremental_encoder_state(self):
+        make_encoder = codecs.getincrementalencoder("idna")
+        for label in ("büch", "\x00", "\x00a\x00", r"\n", "\ud800", "\U0001f40d"):
+            with self.subTest(label=label):
+                encoder = make_encoder()
+                self.assertEqual(encoder.encode("www." + label), b"www.")
+                state = encoder.getstate()
+                self.assertIsInstance(state, int)
+                self.assertNotEqual(state, 0)
+                restored = make_encoder()
+                restored.setstate(state)
+                self.assertEqual(restored.buffer, label)
+                restored.setstate(0)
+                self.assertEqual(restored.getstate(), 0)
+
+        encoder = make_encoder()
+        encoder.setstate("büch")
+        self.assertEqual(encoder.encode("er", final=True), b"xn--bcher-kva")
 
     def test_incremental_encode_invalid(self):
         iterencode_testcases = [

@@ -1,0 +1,3 @@
+The IDNA incremental encoder now returns an integer from
+:meth:`~codecs.IncrementalEncoder.getstate` even when it has buffered text.
+It still accepts string states saved by earlier Python versions.

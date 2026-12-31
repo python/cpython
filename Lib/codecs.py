@@ -251,10 +251,14 @@ class BufferedIncrementalEncoder(IncrementalEncoder):
         self.buffer = ""
 
     def getstate(self):
-        return self.buffer or 0
+        return int.from_bytes(unicode_escape_encode(self.buffer)[0])
 
     def setstate(self, state):
-        self.buffer = state or ""
+        if isinstance(state, str):
+            self.buffer = state
+        else:
+            data = state.to_bytes((state.bit_length() + 7) // 8)
+            self.buffer = unicode_escape_decode(data)[0]
 
 class IncrementalDecoder(object):
     """
