@@ -1034,6 +1034,15 @@ def _temp_archive_name(archive_name):
     """Return a unique name for a temporary file next to *archive_name*."""
     return f'{archive_name}.{os.urandom(8).hex()}.tmp'
 
+def _copy_mode_and_owner(src, dst):
+    """Copy the permissions and, if possible, the owner of *src* to *dst*."""
+    copymode(src, dst)
+    st = os.stat(src)
+    try:
+        os.chown(dst, st.st_uid, st.st_gid)
+    except (AttributeError, OSError):
+        pass
+
 def _make_tarball(base_name, base_dir, compress="gzip", verbose=0, dry_run=0,
                   owner=None, group=None, logger=None, root_dir=None):
     """Create a (possibly compressed) tar file from all the files under
@@ -1104,7 +1113,7 @@ def _make_tarball(base_name, base_dir, compress="gzip", verbose=0, dry_run=0,
         try:
             with open(tmp_filename, 'xb') as fileobj:
                 if os.path.exists(archive_name):
-                    copymode(archive_name, tmp_filename)
+                    _copy_mode_and_owner(archive_name, tmp_filename)
                 with tarfile.open(archive_name, 'w|%s' % tar_compression,
                                   fileobj=fileobj) as tar:
                     tar.add(base_dir, arcname, filter=_set_uid_gid)
@@ -1154,7 +1163,7 @@ def _make_zipfile(base_name, base_dir, verbose=0, dry_run=0,
                                 compression=zipfile.ZIP_DEFLATED) as zf:
                 arcname = os.path.normpath(base_dir)
                 if old_stat is not None:
-                    copymode(zip_filename, tmp_filename)
+                    _copy_mode_and_owner(zip_filename, tmp_filename)
                 if root_dir is not None:
                     base_dir = os.path.join(root_dir, base_dir)
                 base_dir = os.path.normpath(base_dir)

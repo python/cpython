@@ -2423,6 +2423,21 @@ class TestArchives(BaseTest, unittest.TestCase):
                 make_archive(base_name, format, source)
                 self.assertEqual(os.stat(filename).st_mode, mode)
 
+    @support.requires_zlib()
+    def test_make_archive_keeps_owner(self):
+        # gh-165110: Replacing an archive must not change its owner.
+        for format in ('zip', 'tar'):
+            with self.subTest(format=format):
+                source = self.mkdtemp()
+                create_file((source, 'a.txt'), 'a')
+                base_name = os.path.join(self.mkdtemp(), 'archive')
+                filename = make_archive(base_name, format, source)
+                st = os.stat(filename)
+                with unittest.mock.patch('os.chown', create=True) as chown:
+                    make_archive(base_name, format, source)
+            chown.assert_called_once_with(unittest.mock.ANY,
+                                          st.st_uid, st.st_gid)
+
     @os_helper.skip_unless_symlink
     @support.requires_zlib()
     def test_make_archive_symlink(self):
