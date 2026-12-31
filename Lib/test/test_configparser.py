@@ -764,9 +764,11 @@ boolean {self.delimiters[0]} NO
         if self.strict:
             with self.assertRaises(configparser.DuplicateOptionError):
                 cf.read_string(ini)
+            # A failed read does not mutate the parser (gh-95546).
+            self.assertFalse(cf.has_section('Foo'))
         else:
             cf.read_string(ini)
-        self.assertEqual(cf.get('Foo', 'x'), '1')
+            self.assertEqual(cf.get('Foo', 'x'), '1')
 
     def test_write(self):
         config_string = (
@@ -1062,8 +1064,8 @@ boolean {self.delimiters[0]} NO
         cf = self.newconfig()
         with self.assertRaises(configparser.ParsingError):
             cf.read_string(invalid)
-        self.assertEqual(cf.get('DEFAULT', 'test'), 'test')
-        self.assertEqual(cf['DEFAULT']['test'], 'test')
+        # A failed read does not mutate the parser (gh-95546).
+        self.assertFalse(cf.has_option('DEFAULT', 'test'))
 
 
 class StrictTestCase(BasicTestCase, unittest.TestCase):
