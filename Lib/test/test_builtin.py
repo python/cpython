@@ -5,6 +5,7 @@ import builtins
 import collections
 import contextlib
 import decimal
+import errno
 import fractions
 import gc
 import io
@@ -2664,7 +2665,13 @@ class PtyTests(unittest.TestCase):
 
         # Parent
         os.close(w)
-        os.write(fd, terminal_input)
+        try:
+            os.write(fd, terminal_input)
+        except OSError as exc:
+            # A prompt error can make the child exit without reading input.
+            # AIX raises EIO if the slave has already closed.
+            if exc.errno != errno.EIO:
+                raise
 
         # Get results from the pipe
         with open(r, encoding="utf-8") as rpipe:
