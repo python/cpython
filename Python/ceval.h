@@ -420,7 +420,12 @@ monitor_stop_iteration(PyThreadState *tstate, _PyInterpreterFrame *frame,
         return 0;
     }
     assert(!PyErr_Occurred());
-    PyErr_SetObject(PyExc_StopIteration, value);
+    if (value == Py_None) {
+        PyErr_SetNone(PyExc_StopIteration);
+    }
+    else if (_PyGen_SetStopIterationValue(value) < 0) {
+        return -1;
+    }
     int res = do_monitor_exc(tstate, frame, instr, PY_MONITORING_EVENT_STOP_ITERATION);
     if (res < 0) {
         return res;

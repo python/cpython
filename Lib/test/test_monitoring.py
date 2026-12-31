@@ -905,6 +905,52 @@ class ExceptionMonitoringTest(CheckEvents):
         ("handled", ZeroDivisionError)
     ]
 
+    def test_stop_iteration_tuple_value(self):
+        # gh-165177: the tuple returned by a generator must become the
+        # StopIteration value itself, not its first item.
+        values = []
+
+        def recorder(code, offset, exc):
+            values.append(exc.value)
+
+        sys.monitoring.register_callback(TEST_TOOL, E.STOP_ITERATION, recorder)
+        try:
+            sys.monitoring.set_events(TEST_TOOL, E.STOP_ITERATION)
+
+            def gen():
+                yield 1
+                return (1, 2)
+
+            for _ in gen():
+                pass
+            sys.monitoring.set_events(TEST_TOOL, 0)
+        finally:
+            sys.monitoring.set_events(TEST_TOOL, 0)
+            sys.monitoring.register_callback(TEST_TOOL, E.STOP_ITERATION, None)
+
+        self.assertIn((1, 2), values)
+        self.assertNotIn(1, values)
+
+        # gh-165177: a plain return must keep an empty StopIteration.
+        values.clear()
+
+        sys.monitoring.register_callback(TEST_TOOL, E.STOP_ITERATION, recorder)
+        try:
+            sys.monitoring.set_events(TEST_TOOL, E.STOP_ITERATION)
+
+            def gen_none():
+                yield 1
+                return
+
+            for _ in gen_none():
+                pass
+            sys.monitoring.set_events(TEST_TOOL, 0)
+        finally:
+            sys.monitoring.set_events(TEST_TOOL, 0)
+            sys.monitoring.register_callback(TEST_TOOL, E.STOP_ITERATION, None)
+
+        self.assertEqual(values, [None])
+
     def test_explicit_reraise(self):
 
         def func():
@@ -2777,6 +2823,26 @@ class TestCApiEventGeneration(MonitoringTestBase, unittest.TestCase):
             with self.subTest(function.__name__):
                 args_ = (self.codelike, offset) + tuple(args)
                 self.check_event_count(event, function, args_, expected)
+
+    def test_fire_stop_iteration_tuple_value(self):
+        # gh-165177: the C API path must keep a tuple as the value.
+        values = []
+
+        def recorder(code, offset, exc):
+            values.append(exc.value)
+
+        sys.monitoring.register_callback(TEST_TOOL, E.STOP_ITERATION, recorder)
+        try:
+            sys.monitoring.set_events(TEST_TOOL, E.STOP_ITERATION)
+            codelike = self._testcapi.CodeLike(1)
+            with self.Scope(codelike, E.STOP_ITERATION.bit_length() - 1):
+                self._testcapi.fire_event_stop_iteration(codelike, 0, (1, 2))
+        finally:
+            sys.monitoring.set_events(TEST_TOOL, 0)
+            sys.monitoring.register_callback(TEST_TOOL, E.STOP_ITERATION, None)
+
+        self.assertIn((1, 2), values)
+        self.assertNotIn(1, values)
 
     def test_missing_exception(self):
         for _, event, function, *args in self.cases:

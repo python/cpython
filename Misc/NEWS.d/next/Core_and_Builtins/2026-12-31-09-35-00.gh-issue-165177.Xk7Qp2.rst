@@ -1,0 +1,4 @@
+Fix :func:`sys.monitoring` ``STOP_ITERATION`` events so that the value of the
+:exc:`StopIteration` exception is the object returned by the generator. When
+the generator returned a tuple, the callback used to receive its first item
+instead of the tuple.

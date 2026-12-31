@@ -5,6 +5,7 @@
 #include "pycore_code.h"          // _PyCode_Clear_Executors()
 #include "pycore_critical_section.h" // _Py_CRITICAL_SECTION_ASSERT_OBJECT_LOCKED()
 #include "pycore_frame.h"         // PyFrameObject
+#include "pycore_genobject.h"     // _PyGen_SetStopIterationValue()
 #include "pycore_interpframe.h"   // _PyFrame_GetBytecode()
 #include "pycore_long.h"          // _PyLong_GetZero()
 #include "pycore_modsupport.h"    // _PyModule_CreateInitialized()
@@ -2947,7 +2948,12 @@ _PyMonitoring_FireStopIterationEvent(PyMonitoringState *state, PyObject *codelik
     int event = PY_MONITORING_EVENT_STOP_ITERATION;
     assert(state->active);
     assert(!PyErr_Occurred());
-    PyErr_SetObject(PyExc_StopIteration, value);
+    if (value == Py_None) {
+        PyErr_SetNone(PyExc_StopIteration);
+    }
+    else if (_PyGen_SetStopIterationValue(value) < 0) {
+        return -1;
+    }
     PyObject *exc;
     if (exception_event_setup(&exc, event) < 0) {
         return -1;
