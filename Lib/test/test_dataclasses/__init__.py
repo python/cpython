@@ -19,7 +19,7 @@ import unittest
 from unittest.mock import Mock
 from typing import ClassVar, Any, List, Union, Tuple, Dict, Generic, TypeVar, Optional, Protocol, DefaultDict
 from typing import get_type_hints
-from collections import deque, OrderedDict, namedtuple, defaultdict
+from collections import deque, OrderedDict, namedtuple, defaultdict, Counter
 from copy import deepcopy
 from functools import total_ordering, wraps
 
@@ -1827,6 +1827,34 @@ class TestCase(unittest.TestCase):
         self.assertEqual(d, {"mp": {"x": [12]}})
         self.assertTrue(d["mp"] is not c.mp)  # make sure defaultdict is copied
 
+    def test_helper_asdict_counter(self):
+        @dataclass
+        class C:
+            counts: Counter
+
+        counts = Counter({"a": 3, "zero": 0, ("pair", 2): -1})
+        c = C(counts)
+        for dict_factory in (dict, OrderedDict):
+            with self.subTest(dict_factory=dict_factory):
+                result = asdict(c, dict_factory=dict_factory)["counts"]
+                self.assertIs(type(result), Counter)
+                self.assertEqual(dict(result), dict(counts))
+                self.assertIsNot(result, counts)
+
+    def test_helper_asdict_counter_recursive(self):
+        @dataclass
+        class Value:
+            number: int
+
+        @dataclass
+        class C:
+            data: list
+
+        counter = Counter({"x": Value(3)})
+        result = asdict(C([counter]))["data"][0]
+        self.assertIs(type(result), Counter)
+        self.assertEqual(dict(result), {"x": {"number": 3}})
+
     def test_helper_astuple(self):
         # Basic tests for astuple(), it should return a new tuple.
         @dataclass
@@ -1975,6 +2003,34 @@ class TestCase(unittest.TestCase):
 
         self.assertEqual(t, ({"x": [12]},))
         self.assertTrue(t[0] is not dd) # make sure defaultdict is copied
+
+    def test_helper_astuple_counter(self):
+        @dataclass
+        class C:
+            counts: Counter
+
+        counts = Counter({"a": 3, "zero": 0, ("pair", 2): -1})
+        c = C(counts)
+        for tuple_factory in (tuple, list):
+            with self.subTest(tuple_factory=tuple_factory):
+                result = astuple(c, tuple_factory=tuple_factory)[0]
+                self.assertIs(type(result), Counter)
+                self.assertEqual(dict(result), dict(counts))
+                self.assertIsNot(result, counts)
+
+    def test_helper_astuple_counter_recursive(self):
+        @dataclass
+        class Value:
+            number: int
+
+        @dataclass
+        class C:
+            data: dict
+
+        counter = Counter({"x": Value(3)})
+        result = astuple(C({"c": counter}))[0]["c"]
+        self.assertIs(type(result), Counter)
+        self.assertEqual(dict(result), {"x": (3,)})
 
     def test_dynamic_class_creation(self):
         cls_dict = {'__annotations__': {'x': int, 'y': int},

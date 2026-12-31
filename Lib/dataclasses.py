@@ -6,6 +6,7 @@ import annotationlib
 import abc
 from reprlib import recursive_repr
 lazy import copy
+lazy import collections
 lazy import re
 
 
@@ -1574,9 +1575,9 @@ def _asdict_inner(obj, dict_factory):
             for k, v in obj.items():
                 result[_asdict_inner(k, dict_factory)] = _asdict_inner(v, dict_factory)
             return result
-        return obj_type((_asdict_inner(k, dict_factory),
-                         _asdict_inner(v, dict_factory))
-                        for k, v in obj.items())
+        items = ((_asdict_inner(k, dict_factory), _asdict_inner(v, dict_factory))
+                 for k, v in obj.items())
+        return obj_type(dict(items) if obj_type is collections.Counter else items)
     elif issubclass(obj_type, list):
         # Assume we can create an object of this type by passing in a
         # generator
@@ -1640,8 +1641,9 @@ def _astuple_inner(obj, tuple_factory):
             for k, v in obj.items():
                 result[_astuple_inner(k, tuple_factory)] = _astuple_inner(v, tuple_factory)
             return result
-        return obj_type((_astuple_inner(k, tuple_factory), _astuple_inner(v, tuple_factory))
-                          for k, v in obj.items())
+        items = ((_astuple_inner(k, tuple_factory), _astuple_inner(v, tuple_factory))
+                 for k, v in obj.items())
+        return obj_type(dict(items) if obj_type is collections.Counter else items)
     else:
         return copy.deepcopy(obj)
 

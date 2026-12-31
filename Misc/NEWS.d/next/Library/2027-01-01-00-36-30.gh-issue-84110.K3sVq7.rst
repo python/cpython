@@ -1,0 +1,2 @@
+Fix :func:`dataclasses.asdict` and :func:`dataclasses.astuple` to preserve
+keys and counts in standard :class:`collections.Counter` instances.
