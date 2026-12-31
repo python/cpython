@@ -1,0 +1,5 @@
+Fix folding of address headers in the :mod:`email` package producing a
+continuation line that does not start with whitespace when the addresses
+contain non-ASCII display names and are not separated by whitespace after
+the comma.  Such headers previously raised
+:exc:`email.errors.HeaderWriteError` when serialized.
