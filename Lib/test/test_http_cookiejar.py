@@ -2224,6 +2224,57 @@ class LWPCookieTests(unittest.TestCase):
                 self.assertIsNone(cookie.expires)
                 self.assertTrue(cookie.discard)
 
+    def test_mozilla_save_rejects_unrepresentable_fields(self):
+        # gh-165202: the Netscape format has no escaping, so a tab, CR or
+        # LF in a written field produces a line the loader itself refuses
+        # ("too many values to unpack").  save() must refuse such cookies
+        # before opening (and truncating) the file, and must round-trip
+        # every representable cookie unchanged.
+        filename = os_helper.TESTFN
+        self.addCleanup(os_helper.unlink, filename)
+        expires = int(time.time() + 3600)
+
+        def make(name, value, domain="www.foo.com", path="/"):
+            return Cookie(0, name, value, None, False,
+                          domain, True, False, path, False, False,
+                          expires, False, None, None, {})
+
+        good = [make("ordinary", "plain"),
+                make("empty_value", "")]
+        bad = [make("tab_value", "a\tb"),
+               make("tab\tname", "v"),
+               make("fold_value", "a\r\nSet-Cookie: forged=1"),
+               make("lf_path", "v", path="/a\nb")]
+
+        # The representable population round-trips through both writers
+        # and both loaders.
+        for jar_class in (MozillaCookieJar, LWPCookieJar):
+            jar = jar_class()
+            for cookie in good:
+                jar.set_cookie(cookie)
+            jar.save(filename, ignore_discard=True)
+            loaded = jar_class()
+            loaded.revert(filename, ignore_discard=True)
+            self.assertEqual(
+                sorted((c.name, c.value) for c in loaded),
+                sorted((c.name, c.value) for c in good))
+
+        # Each unrepresentable cookie is refused by the Mozilla writer,
+        # and the refusal leaves the previously saved file byte-intact.
+        jar = MozillaCookieJar()
+        for cookie in good:
+            jar.set_cookie(cookie)
+        jar.save(filename, ignore_discard=True)
+        with open(filename, "rb") as f:
+            before = f.read()
+        for cookie in bad:
+            jar = MozillaCookieJar()
+            jar.set_cookie(cookie)
+            with self.assertRaises(ValueError):
+                jar.save(filename, ignore_discard=True)
+            with open(filename, "rb") as f:
+                self.assertEqual(f.read(), before)
+
 
 if __name__ == "__main__":
     unittest.main()
