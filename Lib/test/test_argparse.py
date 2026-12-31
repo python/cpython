@@ -5993,6 +5993,18 @@ class TestInvalidArgumentConstructors(TestCase):
         self.assertValueError('--foo', help='%(prog)d',
                               errmsg='badly formed help string')
 
+    def test_invalid_help_in_groups(self):
+        # Arguments added through a group get the same early help
+        # validation as arguments added directly to the parser.
+        for make_group in (lambda parser: parser.add_argument_group('group'),
+                           lambda parser: parser.add_mutually_exclusive_group()):
+            with self.subTest(make_group=make_group):
+                parser = argparse.ArgumentParser(prog='PROG')
+                group = make_group(parser)
+                with self.assertRaisesRegex(ValueError,
+                                            'badly formed help string'):
+                    group.add_argument('--foo', help='use a 100% new layout')
+
     def test_multiple_dest(self):
         parser = argparse.ArgumentParser()
         parser.add_argument(dest='foo')
@@ -7179,6 +7191,21 @@ class TestAddArgumentMetavar(TestCase):
 
     def test_nargs_3_metavar_length3(self):
         self.do_test_no_exception(nargs=3, metavar=("1", "2", "3"))
+
+    def test_metavar_in_groups(self):
+        # Arguments added through a group get the same metavar
+        # validation as arguments added directly to the parser.
+        for make_group in (lambda parser: parser.add_argument_group('group'),
+                           lambda parser: parser.add_mutually_exclusive_group()):
+            with self.subTest(make_group=make_group):
+                parser = argparse.ArgumentParser()
+                group = make_group(parser)
+                group.add_argument("--foo", nargs=2, metavar=("1", "2"))
+                with self.assertRaises(ValueError) as cm:
+                    group.add_argument("--bar", nargs=2,
+                                       metavar=("1", "2", "3"))
+                self.assertEqual(cm.exception.args[0],
+                                 self.EXPECTED_MESSAGE)
 
 
 class TestInvalidNargs(TestCase):

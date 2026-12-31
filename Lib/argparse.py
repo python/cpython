@@ -1692,10 +1692,12 @@ class _ActionsContainer(object):
         # raise an error if the metavar does not match the type
         if hasattr(self, "_get_validation_formatter"):
             formatter = self._get_validation_formatter()
-            try:
-                formatter._format_args(action, None)
-            except TypeError:
-                raise ValueError("length of metavar tuple does not match nargs")
+            if formatter is not None:
+                try:
+                    formatter._format_args(action, None)
+                except TypeError:
+                    raise ValueError(
+                        "length of metavar tuple does not match nargs")
         self._check_help(action)
         return self._add_action(action)
 
@@ -1887,6 +1889,8 @@ class _ActionsContainer(object):
     def _check_help(self, action):
         if action.help and hasattr(self, "_get_validation_formatter"):
             formatter = self._get_validation_formatter()
+            if formatter is None:
+                return
             try:
                 formatter._expand_help(action)
             except (ValueError, TypeError, KeyError) as exc:
@@ -1914,6 +1918,7 @@ class ArgumentGroup(_ActionsContainer):
         # group attributes
         self.title = title
         self._group_actions = []
+        self._container = container
 
         # share most attributes with the container
         self._registries = container._registries
@@ -1935,6 +1940,16 @@ class ArgumentGroup(_ActionsContainer):
 
     def add_argument_group(self, *args, **kwargs):
         raise ValueError('argument groups cannot be nested')
+
+    def _get_validation_formatter(self):
+        # Delegate to the containing parser so that arguments added
+        # through a group get the same help and metavar validation
+        # as arguments added directly to the parser.
+        get_formatter = getattr(self._container,
+                                '_get_validation_formatter', None)
+        if get_formatter is None:
+            return None
+        return get_formatter()
 
 class MutuallyExclusiveGroup(ArgumentGroup):
 

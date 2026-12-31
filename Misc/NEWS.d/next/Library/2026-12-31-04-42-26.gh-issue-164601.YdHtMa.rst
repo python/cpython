@@ -1,0 +1,3 @@
+:mod:`argparse` argument groups now validate ``help`` strings and
+``metavar`` tuples in ``add_argument()``, matching the validation done
+for arguments added directly to the parser.
