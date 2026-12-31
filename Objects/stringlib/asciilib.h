@@ -3,7 +3,7 @@
    compiled as unicode. */
 #define STRINGLIB_IS_UNICODE     1
 
-#define FASTSEARCH               asciilib_fastsearch
+#define FASTSEARCH               ucs1lib_fastsearch
 #define STRINGLIB(F)             asciilib_##F
 #define STRINGLIB_OBJECT         PyUnicodeObject
 #define STRINGLIB_SIZEOF_CHAR    1
@@ -21,7 +21,6 @@
 #define STRINGLIB_CHECK          PyUnicode_Check
 #define STRINGLIB_CHECK_EXACT    PyUnicode_CheckExact
 #define STRINGLIB_MUTABLE 0
-#define STRINGLIB_FAST_MEMCHR    memchr
 
 #define STRINGLIB_TOSTR          PyObject_Str
 #define STRINGLIB_TOASCII        PyObject_ASCII

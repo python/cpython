@@ -49,7 +49,6 @@ dialect_new_helper(PyTypeObject *type, PyObject *const *args,
     };
     #undef KWTUPLE
     PyObject *argsbuf[9];
-    PyObject * const *fastargs;
     Py_ssize_t noptargs = nargs + nkw - 0;
     PyObject *dialect = NULL;
     PyObject *delimiter = NULL;
@@ -61,63 +60,63 @@ dialect_new_helper(PyTypeObject *type, PyObject *const *args,
     PyObject *skipinitialspace = NULL;
     PyObject *strict = NULL;
 
-    fastargs = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
+    args = _PyArg_UnpackKeywords(args, nargs, kwargs, kwnames, &_parser,
             /*minpos*/ 0, /*maxpos*/ 9, /*minkw*/ 0, /*varpos*/ 0, argsbuf);
-    if (!fastargs) {
+    if (!args) {
         goto exit;
     }
     if (!noptargs) {
         goto skip_optional_pos;
     }
-    if (fastargs[0]) {
-        dialect = fastargs[0];
+    if (args[0]) {
+        dialect = args[0];
         if (!--noptargs) {
             goto skip_optional_pos;
         }
     }
-    if (fastargs[1]) {
-        delimiter = fastargs[1];
+    if (args[1]) {
+        delimiter = args[1];
         if (!--noptargs) {
             goto skip_optional_pos;
         }
     }
-    if (fastargs[2]) {
-        doublequote = fastargs[2];
+    if (args[2]) {
+        doublequote = args[2];
         if (!--noptargs) {
             goto skip_optional_pos;
         }
     }
-    if (fastargs[3]) {
-        escapechar = fastargs[3];
+    if (args[3]) {
+        escapechar = args[3];
         if (!--noptargs) {
             goto skip_optional_pos;
         }
     }
-    if (fastargs[4]) {
-        lineterminator = fastargs[4];
+    if (args[4]) {
+        lineterminator = args[4];
         if (!--noptargs) {
             goto skip_optional_pos;
         }
     }
-    if (fastargs[5]) {
-        quotechar = fastargs[5];
+    if (args[5]) {
+        quotechar = args[5];
         if (!--noptargs) {
             goto skip_optional_pos;
         }
     }
-    if (fastargs[6]) {
-        quoting = fastargs[6];
+    if (args[6]) {
+        quoting = args[6];
         if (!--noptargs) {
             goto skip_optional_pos;
         }
     }
-    if (fastargs[7]) {
-        skipinitialspace = fastargs[7];
+    if (args[7]) {
+        skipinitialspace = args[7];
         if (!--noptargs) {
             goto skip_optional_pos;
         }
     }
-    strict = fastargs[8];
+    strict = args[8];
 skip_optional_pos:
     return_value = dialect_new_impl(type, dialect, delimiter, doublequote, escapechar, lineterminator, quotechar, quoting, skipinitialspace, strict);
 
@@ -613,4 +612,4 @@ skip_optional_pos:
 exit:
     return return_value;
 }
-/*[clinic end generated code: output=4a49cb8db37d0d1a input=a9049054013a1b77]*/
+/*[clinic end generated code: output=c75b4a3561ab0569 input=a9049054013a1b77]*/

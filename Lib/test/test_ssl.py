@@ -4661,6 +4661,8 @@ class ThreadedTests(unittest.TestCase):
 
     def test_socketserver(self):
         """Using socketserver to create and manage SSL connections."""
+        # Connect to the local server directly, not through a proxy.
+        self.enterContext(os_helper.EnvironmentVarGuard())['no_proxy'] = '*'
         server = make_https_server(self, certfile=SIGNED_CERTFILE)
         # try to connect
         if support.verbose:
@@ -5560,7 +5562,7 @@ class ThreadedTests(unittest.TestCase):
             # Allow for flexible libssl error messages.
             regex = ("(TLS_ALERT_HANDSHAKE_FAILURE"
                      "|SSLV3_ALERT_HANDSHAKE_FAILURE"
-                     "|NO_PRIVATE_VALUE)")
+                     "|HANDSHAKE_FAILURE_ON_CLIENT_HELLO)")
             self.assertRegex(cm.exception.reason, regex)
             self.assertEqual(catch.unraisable.exc_type, ZeroDivisionError)
 
@@ -6573,6 +6575,21 @@ class TestSSLDebug(unittest.TestCase):
             with client_context.wrap_socket(socket.socket(),
                                             server_hostname=hostname) as s:
                 s.connect((HOST, server.port))
+
+    def test_msg_callback_on_dead_references(self):
+        client_context, _, hostname = testing_context()
+        msg_cb = unittest.mock.Mock()
+        client_context._msg_callback = msg_cb
+
+        bio_in, bio_out = ssl.MemoryBIO(), ssl.MemoryBIO()
+        sslobj = client_context.wrap_bio(bio_in, bio_out, server_hostname=hostname)
+        raw = sslobj._sslobj
+        del sslobj
+        gc.collect()
+
+        with self.assertRaises(ssl.SSLWantReadError):
+            raw.do_handshake()
+        msg_cb.assert_not_called()
 
 
 def set_socket_so_linger_on_with_zero_timeout(sock):

@@ -69,13 +69,6 @@ repos:
         args: [--exit-non-zero-on-fix, --config=Tools/wasm/.ruff.toml]
         files: ^Tools/wasm/
 
-  - repo: https://github.com/psf/black-pre-commit-mirror
-    rev: 0982bca89b7560234c1b1ff8f3144ef4165c232c  # frozen: 26.12.0
-    hooks:
-      - id: black
-        name: Run Black on Tools/jit/
-        files: ^Tools/jit/
-
   - repo: https://github.com/Lucas-C/pre-commit-hooks
     rev: ad1b27d73581aa16cca06fc4a0761fc563ffe8e8  # frozen: v1.5.6
     hooks:
