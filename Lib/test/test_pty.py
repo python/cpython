@@ -204,7 +204,6 @@ class PtyTest(unittest.TestCase):
         del os.forkpty
         self._check_fork()
 
-    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
     def _check_fork(self):
         debug("calling pty.fork()")
         pid, master_fd = pty.fork()
