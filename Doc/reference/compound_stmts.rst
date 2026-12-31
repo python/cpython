@@ -1964,12 +1964,10 @@ This is equivalent to::
        return Bag
    Bag = decorator(TYPE_PARAMS_OF_Bag())
 
-:ref:`Private name mangling <private-name-mangling>` applies differently to
-names in a generic class header: type parameters declared by the class are
-mangled using that class's name, whereas all other private names in its
-header (the class's name, decorators, base classes, keyword-argument values,
-and type-parameter bounds, constraints, or defaults) are mangled using the
-enclosing class, if any.
+For :ref:`private name mangling <private-name-mangling>`, a generic class's
+own type parameters (both their declarations and references to them in the
+class header) are mangled using that class's name.  All other private names
+in the class header are mangled using the enclosing class, if any.
 
 .. _generic-type-aliases:
 

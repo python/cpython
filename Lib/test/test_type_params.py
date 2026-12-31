@@ -916,14 +916,16 @@ class TypeParamsManglingTest(unittest.TestCase):
         ns = run_code("""
             from test.test_type_params import make_base
 
-            class Foo[__T, __U: __T](make_base(__T), make_base(lambda: __T)):
+            class Foo[__T, __U: __T, __V=__T](make_base(__T), make_base(lambda: __T)):
                 param = __T
         """)
         Foo = ns["Foo"]
-        T, U = Foo.__type_params__
+        T, U, V = Foo.__type_params__
         self.assertEqual(T.__name__, "__T")
         self.assertEqual(U.__name__, "__U")
+        self.assertEqual(V.__name__, "__V")
         self.assertIs(U.__bound__, T)
+        self.assertIs(V.__default__, T)
         self.assertIs(Foo.param, T)
 
         base1, base2, *_ = Foo.__bases__
@@ -941,6 +943,8 @@ class TypeParamsManglingTest(unittest.TestCase):
                     def __init_subclass__(cls, **kwargs):
                         cls.kwargs = kwargs
 
+                __T = "outer_t"
+                __Other = "other"
                 __Bound = int
                 __Default = str
                 __Kw = 42
@@ -989,6 +993,14 @@ class TypeParamsManglingTest(unittest.TestCase):
                     make_base(__Ts),
                 ):
                     params = (__T, __P, __Ts)
+
+                class DefaultFromOwnParam[
+                    __T,
+                    __U=__T,
+                    __V=(__T, __Other),
+                    __W=(lambda: __T),
+                ]:
+                    pass
         """)
         Outer = ns["Outer"]
         Base = Outer._Outer__Base
@@ -1039,6 +1051,16 @@ class TypeParamsManglingTest(unittest.TestCase):
         self.assertIs(AllKinds.__bases__[2].__arg__, P_all)
         self.assertIs(AllKinds.__bases__[3].__arg__, Ts_all)
         self.assertEqual(AllKinds.params, (T_all, P_all, Ts_all))
+
+        DefaultFromOwnParam = Outer.DefaultFromOwnParam
+        T_own, U_own, V_own, W_own = DefaultFromOwnParam.__type_params__
+        self.assertEqual(T_own.__name__, "__T")
+        self.assertEqual(U_own.__name__, "__U")
+        self.assertEqual(V_own.__name__, "__V")
+        self.assertEqual(W_own.__name__, "__W")
+        self.assertIs(U_own.__default__, T_own)
+        self.assertEqual(V_own.__default__, (T_own, "other"))
+        self.assertIs(W_own.__default__(), T_own)
 
     def test_mangling_in_doubly_nested_generic_class(self):
         ns = run_code("""

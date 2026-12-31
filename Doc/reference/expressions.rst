@@ -149,10 +149,8 @@ is considered a :dfn:`private name` of that class.
 
 For a class definition, this applies to the class body and to any
 :ref:`type parameters <type-params>` declared by the class itself (including
-references to those type parameters in its header).  All other private names
-in the class's name, decorators, base classes, keyword-argument values, and
-type-parameter bounds, constraints, or defaults are mangled using the
-enclosing class, if any.
+references to those type parameters in the class header).  Other private
+names in the class header are mangled using the enclosing class, if any.
 
 .. seealso::
 
