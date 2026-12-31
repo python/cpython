@@ -690,27 +690,40 @@ v_get(void *ptr, Py_ssize_t size)
     return PyBool_FromLong((long)*(short int *)ptr);
 }
 
+static inline struct fielddesc *
+_ctypes_fixint_fielddesc(Py_ssize_t nbytes, bool is_signed);
+
 /* bool ('?'): bool (i.e. _Bool) */
 static PyObject *
 bool_set(void *ptr, PyObject *value, Py_ssize_t size)
 {
     assert(NUM_BITS(size) || (size == sizeof(bool)));
-    switch (PyObject_IsTrue(value)) {
-    case -1:
+    int v = PyObject_IsTrue(value);
+    if (v < 0) {
         return NULL;
-    case 0:
-        *(bool *)ptr = 0;
-        _RET(value);
-    default:
-        *(bool *)ptr = 1;
-        _RET(value);
     }
+    if (NUM_BITS(size)) {
+        struct fielddesc *fd = _ctypes_fixint_fielddesc(sizeof(bool), false);
+        return fd->setfunc(ptr, v ? Py_True : Py_False, size);
+    }
+    *(bool *)ptr = v;
+    _RET(value);
 }
 
 static PyObject *
 bool_get(void *ptr, Py_ssize_t size)
 {
     assert(NUM_BITS(size) || (size == sizeof(bool)));
+    if (NUM_BITS(size)) {
+        struct fielddesc *fd = _ctypes_fixint_fielddesc(sizeof(bool), false);
+        PyObject *v = fd->getfunc(ptr, size);
+        if (v == NULL) {
+            return NULL;
+        }
+        int res = PyObject_IsTrue(v);
+        Py_DECREF(v);
+        return res < 0 ? NULL : PyBool_FromLong(res);
+    }
     return PyBool_FromLong((long)*(bool *)ptr);
 }
 
