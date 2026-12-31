@@ -204,7 +204,33 @@ class LongTest(unittest.TestCase):
         self.check_division(710031681576388032, 26769404391308)
         self.check_division(1933622614268221, 30212853348836)
 
+    @support.requires_IEEE_754
+    def test_intradigit_shift(self):
+        # Unit tests for v_lshift and v_rshift in longobject.c.
+        # These two functions are not used by Python << and >>,
+        # exercise them via float conversion and true division.
 
+        # Full limb values.
+        two_limbs = (1 << (2 * SHIFT)) - 1
+        three_limbs = (1 << (3 * SHIFT)) - 1
+        four_limbs = (1 << (4 * SHIFT)) - 1
+        # Multi-limb (not compact) but bit_length() still <= 55.
+        bits50 = (1 << 50) - 1
+
+        # _PyLong_Frexp (float(n)):
+        # v_lshift if n.bit_length() <= 55, else v_rshift.
+        self.check_float_conversion(bits50)
+        self.check_float_conversion(two_limbs)
+        self.check_float_conversion(four_limbs)
+        self.check_float_conversion(10**40)
+
+        # long_true_divide (a / b):
+        # - (a.bit_length() - b.bit_length()) <= 55  => v_lshift,
+        # - (a.bit_length() - b.bit_length()) > 55   => v_rshift.
+        self.check_truediv(three_limbs, two_limbs)
+        self.check_truediv(four_limbs, two_limbs)
+        self.check_truediv(four_limbs, three_limbs)
+        self.check_truediv(10**40, 10**20)
 
     def test_karatsuba(self):
         digits = list(range(1, 5)) + list(range(KARATSUBA_CUTOFF,
@@ -839,6 +865,55 @@ class LongTest(unittest.TestCase):
         self.assertEqual(12 // -3, -4)
         self.assertEqual(12 // 3, 4)
 
+    def test_floordiv_by_leading_digits(self):
+        # If x and y have about the same size, x // y first tries to find the
+        # quotient from the leading digits only.  divmod(x, y) doesn't do that.
+        def check(x, y):
+            for sx in 1, -1:
+                for sy in 1, -1:
+                    self.check_division(sx * x, sy * y)
+
+        # The leading digits of x are all of its digits.
+        numbers = [1, 2, MASK, BASE, BASE + 1, 7 * BASE, MASK * BASE,
+                   BASE**2 - 2, BASE**2 - 1]
+        for x in numbers[3:]:
+            for y in numbers:
+                check(x, y)
+
+        # The leading digits of x are q times those of y, plus r.  n more
+        # digits follow.  If r < q, the quotient can be smaller than q.
+        for n in 1, 2, 5:
+            low = BASE**n
+            for y in (1, BASE // 7, MASK, BASE, BASE + 1, BASE**2 // 7,
+                      BASE**2 - 1):
+                for q in 0, 1, 2, 9, 1000, MASK, BASE, BASE**2 // 7:
+                    for r in {0, 1, q - 1, q, q + 1, y - 1}:
+                        x = q * y + r
+                        if not (0 <= r < y and BASE <= x < BASE**2):
+                            continue
+                        for x0 in 0, low - 1:
+                            for y0 in 0, 1, low - 1:
+                                check(x * low + x0, y * low + y0)
+
+        # If the leading digits are not enough, the lower digits are used one
+        # at a time.  x = q * y + r, where r is small or negative, needs
+        # many or all of them.
+        for n in 1, 2, 3, 6:
+            for y in (BASE**n + 1, BASE**n + MASK, 7 * BASE**n + 1,
+                      BASE**(n + 1) - 1, BASE**(n + 1) // 7):
+                for q in 1, 2, 9, 1000, MASK - 1, MASK:
+                    for r in (-BASE**(n - 1), -BASE, -1, 0, 1, BASE,
+                              BASE**(n - 1), y - 1):
+                        check(q * y + r, y)
+
+        # Otherwise abs(x) is divided by abs(y) and the quotient q is rounded
+        # down.  Adding 1 to q can carry, even into a new digit.
+        for y in 1, 7, MASK, BASE + 1, BASE**2 - 1, BASE**5 + 1:
+            for q in 0, 1, MASK - 1, MASK, BASE**2 - 1, BASE**3:
+                for r in {0, 1, y - 1}:
+                    if r < y:
+                        check(q * y + r, y)
+
     def check_truediv(self, a, b, skip_small=True):
         """Verify that the result of a/b is correctly rounded, by
         comparing it with a pure Python implementation of correctly
@@ -995,6 +1070,16 @@ class LongTest(unittest.TestCase):
         self.assertEqual(v.bit_length(), size + 3)
         self.assertEqual(v.bit_count(), 2)
         self.assertEqual(v >> size, 5)
+
+    @support.cpython_only
+    def test_huge_lshift_overflow(self):
+        # The number of digits of the result doesn't fit in Py_ssize_t.
+        for a in 1, -1, 1 << SHIFT, -1 << SHIFT, 1 << 10*SHIFT:
+            for ndigits in range(sys.maxsize - 12, sys.maxsize + 1):
+                for shift in ndigits*SHIFT - 1, ndigits*SHIFT:
+                    with self.subTest(a=a, shift=shift):
+                        with self.assertRaises(OverflowError):
+                            a << shift
 
     def test_huge_rshift(self):
         huge_shift = 1 << 1000
@@ -1697,6 +1782,32 @@ class LongTest(unittest.TestCase):
 
         # GH-117195 -- This shouldn't crash
         object.__sizeof__(1)
+
+    def test_long_add_overallocate(self):
+        # see gh-100687
+        x = (MASK//2) * (MASK+1)
+        x2 = (MASK//2 + 1) * (MASK+1)
+        self.assertEqual(x + x2, MASK * (MASK + 1))
+
+    def test_karatsuba_single_digit_parts(self):
+        # gh-100687: k_mul() adds the halves of its operands with x_add(),
+        # and those halves can be single digits.
+        a = 1 + (1 << (SHIFT * 70))
+        b = 1 << (SHIFT * 139)
+        self.assertEqual(a * b, (1 << (SHIFT * 139)) + (1 << (SHIFT * 209)))
+        self.assertEqual(b * a, a * b)
+
+    def test_karatsuba_zero_parts(self):
+        # gh-100687: k_lopsided_mul() passes slices of the larger operand
+        # to k_mul(), and such a slice can consist of zero digits only.
+        n = KARATSUBA_CUTOFF + 30
+        a = (1 << (SHIFT * n)) - 1
+        b = 1 << (SHIFT * n * 3)
+        self.assertEqual(a * b, a << (SHIFT * n * 3))
+        self.assertEqual(b * a, a * b)
+        # Only the high half of a slice is zero.
+        b += 1 << (SHIFT * (n + 1))
+        self.assertEqual(a * b, (a << (SHIFT * n * 3)) + (a << (SHIFT * (n + 1))))
 
     def test_hash(self):
         # gh-136599

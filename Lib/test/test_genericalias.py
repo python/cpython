@@ -55,15 +55,14 @@ from urllib.parse import SplitResult, ParseResult
 from unittest.case import _AssertRaisesContext
 from queue import Queue, SimpleQueue
 from weakref import WeakSet, ReferenceType, ref
-import typing
-from typing import Unpack
 try:
     from tkinter import Event
 except ImportError:
     Event = None
 from string.templatelib import Template, Interpolation
 
-from typing import TypeVar
+import typing
+from typing import TypeVar, Unpack
 T = TypeVar('T')
 K = TypeVar('K')
 V = TypeVar('V')
@@ -407,6 +406,20 @@ class BaseTest(unittest.TestCase):
         self.assertNotEqual(list[int], tuple[int])
         self.assertNotEqual((*tuple[int],)[0], tuple[int])
 
+    def test_hash_reserved_value(self):
+        # gh-164370: the combined hash must not be the error sentinel.
+        args = (0,)
+
+        class OriginMeta(type):
+            def __hash__(cls):
+                return ~hash(args)
+
+        class Origin(metaclass=OriginMeta):
+            pass
+
+        self.assertEqual(hash(Origin) ^ hash(args), -1)
+        hash(GenericAlias(Origin, args))
+
     def test_isinstance(self):
         self.assertTrue(isinstance([], list))
         with self.assertRaises(TypeError):
@@ -620,6 +633,14 @@ class BaseTest(unittest.TestCase):
         deeply_nested_specialized = deeply_nested[str, float]
         self.assertEqual(deeply_nested_specialized.__args__, ([str, [float], int], float))
         self.assertEqual(deeply_nested_specialized.__parameters__, ())
+
+    def test_gh150146(self):
+        # It used to crash:
+        for container in [memoryview, list, tuple]:
+            with self.subTest(container=container):
+                x = container[TypeVar("")]
+                with self.assertRaises(TypeError):
+                    x[*typing.Mapping[..., ...]]
 
 
 class TypeIterationTests(unittest.TestCase):

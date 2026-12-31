@@ -1,3 +1,4 @@
+import ast
 import contextlib
 import copy
 import inspect
@@ -7,6 +8,7 @@ import types
 import traceback
 import unittest
 import warnings
+import weakref
 from test import support
 from test.support import import_helper
 from test.support import warnings_helper
@@ -406,6 +408,118 @@ class AsyncBadSyntaxTest(unittest.TestCase):
         for code in samples:
             with self.subTest(code=code), self.assertRaises(SyntaxError):
                 compile(code, "<test>", "exec")
+
+    def test_async_comprehension_scope(self):
+        # List/set/dict comprehensions with await or async for are allowed
+        # only in async functions, or at module level with top-level await.
+        allowed = [
+            "async def f():\n    [await x for x in y]",
+            "async def f():\n    {await x for x in y}",
+            "async def f():\n    {k: await x for k, x in y}",
+            "async def f():\n    [x async for x in y]",
+            "async def f():\n    {x async for x in y}",
+            "async def f():\n    {k: x async for k, x in y}",
+            "async def f():\n    [[await x for x in y] for y in z]",
+            # Defaults, bases, and genexp iterables are evaluated in the
+            # enclosing scope.
+            "async def outer():\n    async def f(x=[await y for y in z]): pass",
+            "async def f():\n    class C([await x for x in y]): pass",
+            "async def f():\n    (x for x in [await y for y in z])",
+            "async def f():\n    (x for x in [y async for y in z])",
+        ]
+        for code in allowed:
+            with self.subTest(code=code):
+                compile(code, "<test>", "exec")
+
+        # Generator expressions with await are async genexps and may appear
+        # outside async functions. A listcomp nested in a genexp body is also
+        # allowed (the genexp becomes an async generator).
+        for code in [
+            "(await x for x in y)",
+            "def f():\n    (await x for x in y)",
+            "class C:\n    (await x for x in y)",
+            "lambda: (await x for x in y)",
+            "([await x for x in y] for y in z)",
+            "def f():\n    ([await x for x in y] for y in z)",
+            "class C:\n    ([await x for x in y] for y in z)",
+            "async def f():\n    ([await x for x in y] for y in z)",
+        ]:
+            with self.subTest(code=code):
+                compile(code, "<test>", "exec")
+
+        err = "asynchronous comprehension outside of an asynchronous function"
+        invalid = [
+            "[await x for x in y]",
+            "{await x for x in y}",
+            "{k: await x for k, x in y}",
+            "[x async for x in y]",
+            "{x async for x in y}",
+            "{k: x async for k, x in y}",
+            "[[await x for x in y] for y in z]",
+            "[[x async for x in y] for y in z]",
+            "def f():\n    [await x for x in y]",
+            "def f():\n    [x async for x in y]",
+            "async def f():\n    def g():\n        [await x for x in y]",
+            "class C:\n    [await x for x in y]",
+            "class C:\n    {await x for x in y}",
+            "class C:\n    {k: await x for k, x in y}",
+            "class C:\n    [x async for x in y]",
+            "class C:\n    [[await x for x in y] for y in z]",
+            "async def f():\n    class C:\n        x = [await y for y in z]",
+            "async def f():\n    class C:\n        x = [y async for y in z]",
+            # Lambdas are never async, even inside async def.
+            "lambda: [await x for x in y]",
+            "async def f():\n    lambda: [await x for x in y]",
+            "class C:\n    f = lambda: [await x for x in y]",
+            # Defaults, bases, and genexp iterables run in the enclosing scope.
+            "(x for x in [await y for y in z])",
+            "(x for x in [y async for y in z])",
+            "def f():\n    (x for x in [await y for y in z])",
+            "async def f(x=[await y for y in z]): pass",
+            "def f(x=[await y for y in z]): pass",
+            "class C:\n    def f(self, x=[await y for y in z]): pass",
+            "class C([await x for x in y]): pass",
+            # Type aliases and type-parameter scopes.
+            "type T = [await x for x in y]",
+            "type T = [x async for x in y]",
+            "def f[T=[await x for x in y]](): pass",
+            "def f[T: [await x for x in y]](): pass",
+            "async def f[T=[await x for x in y]](): pass",
+            "async def f(x: [await y for y in z]): pass",
+        ]
+        for code in invalid:
+            with self.subTest(code=code):
+                support.check_syntax_error(self, code, err)
+
+        support.check_syntax_error(
+            self, "await x", "'await' outside function")
+        support.check_syntax_error(
+            self, "class C:\n    await x", "'await' outside function")
+        support.check_syntax_error(
+            self, "def f():\n    await x", "'await' outside async function")
+
+        flags = ast.PyCF_ALLOW_TOP_LEVEL_AWAIT
+        for code in [
+            "[await x for x in y]",
+            "async def f(x=[await y for y in z]): pass",
+            "class C([await x for x in y]): pass",
+            "f'{[await x for x in y]}'",
+            "(x for x in [await y for y in z])",
+            "(x for x in [y async for y in z])",
+        ]:
+            with self.subTest(code=code, tla=True):
+                compile(code, "<test>", "exec", flags=flags)
+        still_invalid = [
+            "lambda: [await x for x in y]",
+            "def f():\n    (x for x in [await y for y in z])",
+            "class C:\n    def f(self, x=[await y for y in z]): pass",
+            "type T = [await x for x in y]",
+            "async def f[T=[await x for x in y]](): pass",
+        ]
+        for code in still_invalid:
+            with self.subTest(code=code, tla=True):
+                with self.assertRaisesRegex(SyntaxError, err):
+                    compile(code, "<test>", "exec", flags=flags)
 
     def test_badsyntax_2(self):
         samples = [
@@ -1199,8 +1313,12 @@ class CoroutineTest(unittest.TestCase):
             def __aiter__(self):
                 return self
 
-        with contextlib.closing(anext(A(), "a").__await__()) as anext_awaitable:
-            self.assertRaises(TypeError, anext_awaitable.close, 1)
+        with warnings.catch_warnings():
+            # Closing the unstarted anext() coroutine leaves the inner
+            # __anext__() coroutine never awaited.
+            warnings.simplefilter("ignore", RuntimeWarning)
+            with contextlib.closing(anext(A(), "a").__await__()) as anext_awaitable:
+                self.assertRaises(TypeError, anext_awaitable.close, 1)
 
     def test_with_1(self):
         class Manager:
@@ -2280,6 +2398,71 @@ class CoroutineTest(unittest.TestCase):
         self.assertEqual(yielded, [])
         self.assertEqual(result, 42)
 
+    def test_dealloc_finalization(self):
+        # Deallocating a finished coroutine skips the finalizer, but an
+        # unawaited one must still warn and a suspended one must be closed.
+        async def returns():
+            return 1
+
+        async def raises():
+            raise ZeroDivisionError
+
+        closed = []
+        async def suspends():
+            try:
+                await AsyncYield(1)
+            finally:
+                closed.append(True)
+
+        def check_dealloc(make_coro):
+            coro = make_coro()
+            freed = []
+            ref = weakref.ref(coro, freed.append)
+            del coro
+            support.gc_collect()
+            self.assertEqual(freed, [ref])
+
+        def finished(corofn):
+            def make_coro():
+                coro = corofn()
+                try:
+                    coro.send(None)
+                except (StopIteration, ZeroDivisionError):
+                    pass
+                return coro
+            return make_coro
+
+        def suspended():
+            coro = suspends()
+            coro.send(None)
+            return coro
+
+        def closed_after_suspend():
+            coro = suspended()
+            coro.close()
+            return coro
+
+        with warnings.catch_warnings(record=True) as w:
+            warnings.simplefilter("always")
+            check_dealloc(finished(returns))
+            check_dealloc(finished(raises))
+            check_dealloc(closed_after_suspend)
+            self.assertEqual(closed, [True])
+            depth = sys.get_coroutine_origin_tracking_depth()
+            sys.set_coroutine_origin_tracking_depth(1)
+            try:
+                check_dealloc(finished(returns))
+            finally:
+                sys.set_coroutine_origin_tracking_depth(depth)
+            check_dealloc(suspended)
+            self.assertEqual(closed, [True, True])
+        self.assertEqual(w, [])
+
+        # The warning keeps the coroutine alive as its source.
+        with self.assertWarnsRegex(RuntimeWarning, "was never awaited"):
+            returns()
+            support.gc_collect()
+
 @unittest.skipIf(
     support.is_emscripten or support.is_wasi,
     "asyncio does not work under Emscripten/WASI yet."
@@ -2321,7 +2504,7 @@ class CoroAsyncIOCompatTest(unittest.TestCase):
             pass
         finally:
             loop.close()
-            asyncio.events._set_event_loop_policy(None)
+            asyncio.set_event_loop(None)
 
         self.assertEqual(buffer, [1, 2, 'MyException'])
 

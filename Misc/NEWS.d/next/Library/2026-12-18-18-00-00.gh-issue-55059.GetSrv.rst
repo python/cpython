@@ -1,0 +1,3 @@
+:meth:`multiprocessing.managers.BaseManager.get_server` now creates
+the same server class as :meth:`~multiprocessing.managers.BaseManager.start`
+in subclasses which use a custom server class.

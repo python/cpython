@@ -1,4 +1,6 @@
 from abc import ABC, abstractmethod
+from collections import Counter
+
 from .constants import (
     DEFAULT_LOCATION,
     THREAD_STATUS_HAS_GIL,
@@ -62,7 +64,128 @@ def filter_internal_frames(frames):
     return [f for f in frames if not _is_internal_frame(f)]
 
 
+def _build_task_graph(awaited_info_list):
+    task_map = {}
+    child_to_parent = {}  # child_id -> (selected_parent_id, parent_count)
+    all_task_ids = set()
+    all_parent_ids = set()
+
+    for awaited_info in awaited_info_list:
+        thread_id = awaited_info.thread_id
+        for task_info in awaited_info.awaited_by:
+            task_id = task_info.task_id
+            task_map[task_id] = (task_info, thread_id)
+            all_task_ids.add(task_id)
+
+            if task_info.awaited_by:
+                parent_ids = [p.task_name for p in task_info.awaited_by]
+                parent_count = len(parent_ids)
+                all_parent_ids.update(parent_ids)
+                selected_parent = min(parent_ids) if parent_count > 1 else parent_ids[0]
+                child_to_parent[task_id] = (selected_parent, parent_count)
+
+    return task_map, child_to_parent, all_task_ids, all_parent_ids
+
+
+def _find_leaf_tasks(all_task_ids, all_parent_ids):
+    return all_task_ids - all_parent_ids
+
+
+def _find_cycle_dependents(task_map, leaf_task_ids):
+    # count how many tasks each parent is waiting for
+    remaining_children = Counter(
+        parent.task_name
+        for task_info, _ in task_map.values()
+        for parent in task_info.awaited_by
+    )
+
+    # here, we separate the leaves from the cyclic tasks and the tasks waiting on them.
+    # cyclic tasks will never be removed from the counter because they have no end
+    # (no final point where a task has nothing left to wait for)
+    leaves = list(leaf_task_ids)
+    while leaves:
+        task_info, _ = task_map[leaves.pop()]
+        for parent in task_info.awaited_by:
+            parent_id = parent.task_name
+            remaining_children[parent_id] -= 1
+            if remaining_children[parent_id] == 0:
+                del remaining_children[parent_id]
+                if parent_id in task_map:
+                    leaves.append(parent_id)
+
+    return remaining_children.keys()
+
+
+def _build_linear_stacks(
+    start_task_ids, task_map, child_to_parent, covered, *, skip_covered=False
+):
+    for start_id in start_task_ids:
+        frames = []
+        visited = covered if skip_covered else set()
+        current_id = start_id
+        thread_id = None
+
+        while current_id is not None:
+            if current_id in visited:
+                break
+            visited.add(current_id)
+
+            if current_id not in task_map:
+                break
+
+            task_info, tid = task_map[current_id]
+
+            if thread_id is None:
+                thread_id = tid
+
+            if task_info.coroutine_stack:
+                for coro_info in task_info.coroutine_stack:
+                    for frame in coro_info.call_stack:
+                        frames.append(frame)
+
+            parent_info = child_to_parent.get(current_id)
+            task_name = task_info.task_name or "Task-" + str(task_info.task_id)
+            if parent_info:
+                selected_parent, parent_count = parent_info
+                if parent_count > 1:
+                    task_name = f"{task_name} ({parent_count} parents)"
+                frames.append(FrameInfo(("<task>", None, task_name, None)))
+                current_id = selected_parent
+            else:
+                frames.append(FrameInfo(("<task>", None, task_name, None)))
+                current_id = None
+
+        if not skip_covered:
+            covered.update(visited)
+        if frames and thread_id is not None:
+            yield frames, thread_id, start_id
+
+
+def iter_async_frames(awaited_info_list):
+    task_map, child_to_parent, all_task_ids, all_parent_ids = _build_task_graph(awaited_info_list)
+    leaf_task_ids = _find_leaf_tasks(all_task_ids, all_parent_ids)
+    covered = set()
+    yield from _build_linear_stacks(leaf_task_ids, task_map, child_to_parent, covered)
+    missed = all_task_ids - covered
+    if not missed:
+        return
+    missed &= _find_cycle_dependents(task_map, leaf_task_ids)
+    parents = {
+        child_to_parent[task_id][0] for task_id in missed if task_id in child_to_parent
+    }
+    # second pass for situations where we have cycle awaiter, e.g: X->(A->B, B->A)
+    start_task_ids = missed - parents
+    yield from _build_linear_stacks(start_task_ids, task_map, child_to_parent, covered)
+    # third pass for situations where we have cycle and independent task, e.g: X(no awaits) (A->B, B->A)
+    # Sort by task ID so each cycle starts at the same task across samples.
+    yield from _build_linear_stacks(
+        sorted(missed - covered), task_map, child_to_parent, covered, skip_covered=True,
+    )
+
+
 class Collector(ABC):
+    aggregating = False
+
     @abstractmethod
     def collect(self, stack_frames, timestamps_us=None):
         """Collect profiling data from stack frames.
@@ -81,7 +204,11 @@ class Collector(ABC):
 
     @abstractmethod
     def export(self, filename):
-        """Export collected data to a file."""
+        """Export collected data.
+
+        Returns:
+            bool: True if output was generated, False if there was no data to export.
+        """
 
     @staticmethod
     def _filter_internal_frames(frames):
@@ -106,104 +233,18 @@ class Collector(ABC):
                         yield frames, thread_info.thread_id
 
     def _iter_async_frames(self, awaited_info_list):
-        # Phase 1: Index tasks and build parent relationships with pre-computed selection
-        task_map, child_to_parent, all_task_ids, all_parent_ids = self._build_task_graph(awaited_info_list)
-
-        # Phase 2: Find leaf tasks (tasks not awaited by anyone)
-        leaf_task_ids = self._find_leaf_tasks(all_task_ids, all_parent_ids)
-
-        # Phase 3: Build linear stacks from each leaf to root (optimized - no sorting!)
-        yield from self._build_linear_stacks(leaf_task_ids, task_map, child_to_parent)
+        yield from iter_async_frames(awaited_info_list)
 
     def _iter_stacks(self, stack_frames, skip_idle=False):
         """Yield (frames, thread_id) for all stacks, handling both sync and async modes."""
         if stack_frames and hasattr(stack_frames[0], "awaited_by"):
-            for frames, thread_id, _ in self._iter_async_frames(stack_frames):
+            for frames, thread_id, _ in iter_async_frames(stack_frames):
                 if frames:
                     yield frames, thread_id
         else:
             for frames, thread_id in self._iter_all_frames(stack_frames, skip_idle=skip_idle):
                 if frames:
                     yield frames, thread_id
-
-    def _build_task_graph(self, awaited_info_list):
-        task_map = {}
-        child_to_parent = {}  # Maps child_id -> (selected_parent_id, parent_count)
-        all_task_ids = set()
-        all_parent_ids = set()  # Track ALL parent IDs for leaf detection
-
-        for awaited_info in awaited_info_list:
-            thread_id = awaited_info.thread_id
-            for task_info in awaited_info.awaited_by:
-                task_id = task_info.task_id
-                task_map[task_id] = (task_info, thread_id)
-                all_task_ids.add(task_id)
-
-                # Pre-compute selected parent and count for optimization
-                if task_info.awaited_by:
-                    parent_ids = [p.task_name for p in task_info.awaited_by]
-                    parent_count = len(parent_ids)
-                    # Track ALL parents for leaf detection
-                    all_parent_ids.update(parent_ids)
-                    # Use min() for O(n) instead of sorted()[0] which is O(n log n)
-                    selected_parent = min(parent_ids) if parent_count > 1 else parent_ids[0]
-                    child_to_parent[task_id] = (selected_parent, parent_count)
-
-        return task_map, child_to_parent, all_task_ids, all_parent_ids
-
-    def _find_leaf_tasks(self, all_task_ids, all_parent_ids):
-        # Leaves are tasks that are not parents of any other task
-        return all_task_ids - all_parent_ids
-
-    def _build_linear_stacks(self, leaf_task_ids, task_map, child_to_parent):
-        for leaf_id in leaf_task_ids:
-            frames = []
-            visited = set()
-            current_id = leaf_id
-            thread_id = None
-
-            # Follow the single parent chain from leaf to root
-            while current_id is not None:
-                # Cycle detection
-                if current_id in visited:
-                    break
-                visited.add(current_id)
-
-                # Check if task exists in task_map
-                if current_id not in task_map:
-                    break
-
-                task_info, tid = task_map[current_id]
-
-                # Set thread_id from first task
-                if thread_id is None:
-                    thread_id = tid
-
-                # Add all frames from all coroutines in this task
-                if task_info.coroutine_stack:
-                    for coro_info in task_info.coroutine_stack:
-                        for frame in coro_info.call_stack:
-                            frames.append(frame)
-
-                # Get pre-computed parent info (no sorting needed!)
-                parent_info = child_to_parent.get(current_id)
-
-                # Add task boundary marker with parent count annotation if multiple parents
-                task_name = task_info.task_name or "Task-" + str(task_info.task_id)
-                if parent_info:
-                    selected_parent, parent_count = parent_info
-                    if parent_count > 1:
-                        task_name = f"{task_name} ({parent_count} parents)"
-                    frames.append(FrameInfo(("<task>", None, task_name, None)))
-                    current_id = selected_parent
-                else:
-                    # Root task - no parent
-                    frames.append(FrameInfo(("<task>", None, task_name, None)))
-                    current_id = None
-
-            # Yield the complete stack if we collected any frames
-            if frames and thread_id is not None:
-                yield frames, thread_id, leaf_id
 
     def _is_gc_frame(self, frame):
         if isinstance(frame, tuple):

@@ -1,0 +1,3 @@
+Fix zero :attr:`~os.stat_result.st_ino` and :attr:`~os.stat_result.st_dev`
+returned by :func:`os.stat`, :func:`os.lstat` and :func:`os.fstat` on
+filesystems that do not support file identifiers, for example FAT32 and exFAT.

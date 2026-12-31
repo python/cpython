@@ -6,6 +6,7 @@ if sys.platform != "win32":
 
 
 import itertools
+from _colorize import ANSIColors
 from functools import partial
 from test.support import force_not_colorized_test_class
 from typing import Iterable
@@ -38,7 +39,7 @@ def _mock_console_init(self, f_in=0, f_out=1, term="", encoding="utf-8"):
     self._WindowsConsole__offset = 0
     self.posxy = (0, 0)
     self._WindowsConsole__vt_support = False
-    self._WindowsConsole_original_input_mode = 0
+    self._WindowsConsole__original_input_mode = 0
     self.event_queue = wc.EventQueue('utf-8')
 
 
@@ -379,6 +380,27 @@ class WindowsConsoleTests(TestCase):
         reader, con = self.handle_events_narrow(events)
         self.assertEqual(reader.cxy, (2, 3))
         con.restore()
+
+    def test_reset_on_finish(self):
+        # gh-152068: finish() must emit the ANSI reset sequence so any
+        # active color does not leak past the prompt.
+        code = "1"
+        events = code_to_events(code)
+        _, con = self.handle_events(events)
+        con.finish()
+        con.out.write.assert_any_call(ANSIColors.RESET.encode(con.encoding))
+        con.restore()
+
+    def test_reset_on_restore(self):
+        # gh-152068: restore() must emit the ANSI reset sequence when VT
+        # support is enabled.
+        code = "1"
+        events = code_to_events(code)
+        _, con = self.handle_events(events)
+        con._WindowsConsole__vt_support = True
+        with patch.object(wc._winapi, "SetConsoleMode"):
+            con.restore()
+        con.out.write.assert_any_call(ANSIColors.RESET.encode(con.encoding))
 
 
 @patch.object(WindowsConsole, '__init__', _mock_console_init)

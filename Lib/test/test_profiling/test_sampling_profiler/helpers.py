@@ -12,10 +12,7 @@ from test.support.socket_helper import find_unused_port
 from test.support.os_helper import unlink
 
 
-PROCESS_VM_READV_SUPPORTED = False
-
 try:
-    from _remote_debugging import PROCESS_VM_READV_SUPPORTED  # noqa: F401
     import _remote_debugging  # noqa: F401
 except ImportError:
     raise unittest.SkipTest(
@@ -25,15 +22,6 @@ else:
     import profiling.sampling  # noqa: F401
     from profiling.sampling.sample import SampleProfiler  # noqa: F401
 
-
-skip_if_not_supported = unittest.skipIf(
-    (
-        sys.platform != "darwin"
-        and sys.platform != "linux"
-        and sys.platform != "win32"
-    ),
-    "Test only runs on Linux, Windows and MacOS",
-)
 
 SubprocessInfo = namedtuple("SubprocessInfo", ["process", "socket"])
 
@@ -174,3 +162,29 @@ def close_and_unlink(file):
     """Close a file and unlink it from the filesystem."""
     file.close()
     unlink(file.name)
+
+
+def jsonl_tables(records):
+    """Extract the canonical sections of a parsed JSONL profile.
+
+    Returns ``(meta, str_defs, frame_defs, agg, end)`` where ``str_defs`` is a
+    ``{str_id: value}`` dict, ``frame_defs`` is a flat list of all frame
+    definitions across chunks, and ``agg`` is the first agg record (sufficient
+    for tests that only emit one chunk).
+    """
+    meta = next(record for record in records if record["type"] == "meta")
+    end = next(record for record in records if record["type"] == "end")
+    agg = next(record for record in records if record["type"] == "agg")
+    str_defs = {
+        item["str_id"]: item["value"]
+        for record in records
+        if record["type"] == "string_table"
+        for item in record["strings"]
+    }
+    frame_defs = [
+        item
+        for record in records
+        if record["type"] == "frame_table"
+        for item in record["frames"]
+    ]
+    return meta, str_defs, frame_defs, agg, end

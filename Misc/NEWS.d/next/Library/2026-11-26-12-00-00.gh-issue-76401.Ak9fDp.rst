@@ -1,0 +1,2 @@
+Fix :func:`!multiprocessing.reduction.send_handle` consuming data sent by the
+peer of a duplex connection on platforms other than macOS.

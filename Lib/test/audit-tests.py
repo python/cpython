@@ -9,7 +9,7 @@ import contextlib
 import os
 import sys
 import unittest.mock
-from test.support import swap_item
+from test.support import SHORT_TIMEOUT, swap_item
 
 
 class TestHook:
@@ -105,6 +105,16 @@ def test_block_add_hook_baseexception():
             raise_on_events="sys.addaudithook", exc_type=BaseException
         ) as hook1:
             # Adding this next hook should raise BaseException
+            with TestHook() as hook2:
+                pass
+
+
+def test_block_add_hook_valueerror():
+    # Non-RuntimeError exceptions (like ValueError) should propagate out
+    with assertRaises(ValueError):
+        with TestHook(
+            raise_on_events="sys.addaudithook", exc_type=ValueError
+        ) as hook1:
             with TestHook() as hook2:
                 pass
 
@@ -208,6 +218,16 @@ def test_open(testfn):
         else:
             return None
 
+    try:
+        import _remote_debugging
+    except ImportError:
+        _remote_debugging = None
+
+    def rd(name):
+        if _remote_debugging:
+            return getattr(_remote_debugging, name, None)
+        return None
+
     # Try a range of "open" functions.
     # All of them should fail
     with TestHook(raise_on_events={"open"}) as hook:
@@ -225,6 +245,8 @@ def test_open(testfn):
             (rl("append_history_file"), 0, None),
             (rl("read_init_file"), testfn),
             (rl("read_init_file"), None),
+            (rd("BinaryWriter"), testfn, 1000, 0),
+            (rd("BinaryReader"), testfn),
         ]:
             if not fn:
                 continue
@@ -258,6 +280,8 @@ def test_open(testfn):
                 ("~/.history", "a") if rl("append_history_file") else None,
                 (testfn, "r") if readline else None,
                 ("<readline_init_file>", "r") if readline else None,
+                (testfn, "wb") if rd("BinaryWriter") else None,
+                (testfn, "rb") if rd("BinaryReader") else None,
             ]
             if i is not None
         ],
@@ -633,6 +657,29 @@ def test_winapi_createnamedpipe(pipe_name):
 
     sys.addaudithook(hook)
     _winapi.CreateNamedPipe(pipe_name, _winapi.PIPE_ACCESS_DUPLEX, 8, 2, 0, 0, 0, 0)
+
+
+def test_winapi_createprocess(command_line):
+    import _winapi
+    import subprocess
+
+    def hook(event, args):
+        if event == "_winapi.CreateProcess":
+            print(event, args)
+
+    sys.addaudithook(hook)
+
+    hp, ht, _, _ = _winapi.CreateProcess(
+        sys.executable, command_line, None, None, False, 0, None, None,
+        subprocess.STARTUPINFO())
+    _winapi.CloseHandle(ht)
+
+    timeout = SHORT_TIMEOUT
+    timeout = int(timeout * 1000)
+    result = _winapi.WaitForSingleObject(hp, timeout)
+    _winapi.CloseHandle(hp)
+    if result == _winapi.WAIT_TIMEOUT:
+        raise TimeoutError(f"process still running after {timeout} ms")
 
 
 def test_assert_unicode():

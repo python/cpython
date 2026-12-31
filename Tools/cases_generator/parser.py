@@ -20,7 +20,6 @@ from parsing import (  # noqa: F401
     MacroIfStmt,
 )
 
-import pprint
 
 CodeDef = InstDef | LabelDef
 
@@ -42,7 +41,7 @@ END_MARKER = "// END BYTECODES //"
 def parse_files(filenames: list[str]) -> list[AstNode]:
     result: list[AstNode] = []
     for filename in filenames:
-        with open(filename) as file:
+        with open(filename, encoding="utf-8") as file:
             src = file.read()
 
         psr = Parser(src, filename=prettify_filename(filename))

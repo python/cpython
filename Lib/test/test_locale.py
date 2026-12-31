@@ -9,6 +9,15 @@ import os
 import sys
 import codecs
 
+
+class MiscTestCase(unittest.TestCase):
+    maxDiff = None
+    def test__all__(self):
+        extra = ["localeconv", "strcoll", "strxfrm", "getencoding",
+                 "Error"]
+        not_exported = ["locale_encoding_alias", "locale_alias", "windows_locale"]
+        support.check__all__(self, locale, extra=extra, not_exported=not_exported)
+
 class LazyImportTest(unittest.TestCase):
     @cpython_only
     def test_lazy_import(self):
@@ -141,6 +150,32 @@ class FrFRCookedTest(BaseCookedTest):
         'p_sign_posn': 1,
         'positive_sign': '',
         'thousands_sep': ' '
+    }
+
+
+class PtBRCookedTest(BaseCookedTest):
+    # A cooked "pt_BR" locale, where the currency symbol precedes the value
+    # and is separated from it by a space.
+
+    cooked_values = {
+        'currency_symbol': 'R$',
+        'decimal_point': ',',
+        'frac_digits': 2,
+        'grouping': [3, 3, 0],
+        'int_curr_symbol': 'BRL ',
+        'int_frac_digits': 2,
+        'mon_decimal_point': ',',
+        'mon_grouping': [3, 3, 0],
+        'mon_thousands_sep': '.',
+        'n_cs_precedes': 1,
+        'n_sep_by_space': 1,
+        'n_sign_posn': 1,
+        'negative_sign': '-',
+        'p_cs_precedes': 1,
+        'p_sep_by_space': 1,
+        'p_sign_posn': 1,
+        'positive_sign': '',
+        'thousands_sep': '.'
     }
 
 
@@ -321,6 +356,17 @@ class TestFrFRNumberFormatting(FrFRCookedTest, BaseFormattingTest):
         self._test_currency(50000, "50000,00 " + euro)
         self._test_currency(50000, "50 000,00 " + euro, grouping=True)
         self._test_currency(50000, "50 000,00 EUR",
+            grouping=True, international=True)
+
+
+class TestPtBRNumberFormatting(PtBRCookedTest, BaseFormattingTest):
+    # Test number formatting with a cooked "pt_BR" locale.
+
+    def test_currency(self):
+        self._test_currency(50000, "R$ 50.000,00", grouping=True)
+        self._test_currency(50000, "BRL 50.000,00",
+            grouping=True, international=True)
+        self._test_currency(-50000, "-BRL 50.000,00",
             grouping=True, international=True)
 
 
@@ -532,6 +578,25 @@ class TestRealLocales(unittest.TestCase):
         loc2 = loc.replace('.UTF-8', '.' + 'x'*16, 1)
         with self.assertRaises(locale.Error):
             locale.setlocale(locale.LC_ALL, loc2)
+
+    @unittest.skipUnless(os.name == 'nt', 'requires Windows')
+    @support.subTests('localename', ['French_REU', 'Turkish_TUR'])
+    def test_setlocale_non_ascii_name(self, localename):
+        # On Windows, setlocale() returns names like 'French_Réunion.1252'
+        # for 'French_REU' or 'Turkish_Türkiye.1254' for 'Turkish_TUR',
+        # which contain non-ASCII characters.  setlocale() must accept them.
+        try:
+            loc = locale.setlocale(locale.LC_CTYPE, localename)
+        except locale.Error as exc:
+            self.skipTest(str(exc))
+        self.assertEqual(locale.setlocale(locale.LC_CTYPE, loc), loc)
+        self.assertEqual(locale.setlocale(locale.LC_CTYPE), loc)
+
+        # Restoring a saved LC_ALL value must restore LC_CTYPE as well.
+        saved = locale.setlocale(locale.LC_ALL)
+        locale.setlocale(locale.LC_CTYPE, 'C')
+        locale.setlocale(locale.LC_ALL, saved)
+        self.assertEqual(locale.setlocale(locale.LC_CTYPE), loc)
 
     @support.subTests('localename,localetuple', [
         ('fr_FR.ISO8859-15@euro', ('fr_FR@euro', 'iso885915')),

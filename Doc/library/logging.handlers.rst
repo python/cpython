@@ -402,7 +402,8 @@ timed intervals.
    rollover interval.
 
    When computing the next rollover time for the first time (when the handler
-   is created), the last modification time of an existing log file, or else
+   is created), the creation time (if supported by the OS and file system)
+   or the last modification of an existing log file, or else
    the current time, is used to compute when the next rotation will occur.
 
    If the *utc* argument is true, times in UTC will be used; otherwise
@@ -449,6 +450,10 @@ timed intervals.
    .. versionchanged:: 3.9
       The *errors* parameter was added.
 
+   .. versionchanged:: 3.16
+      Use the creation time instead of the last modification time, if supported by the OS and file system.
+
+
    .. method:: doRollover()
 
       Does a rollover, as described above.
@@ -490,7 +495,7 @@ sends logging output to a network socket. The base class uses a TCP socket.
       Closes the socket.
 
 
-   .. method:: emit()
+   .. method:: emit(record)
 
       Pickles the record's attribute dictionary and writes it to the socket in
       binary format. If there is an error with the socket, silently drops the
@@ -500,18 +505,18 @@ sends logging output to a network socket. The base class uses a TCP socket.
       function.
 
 
-   .. method:: handleError()
+   .. method:: handleError(record)
 
       Handles an error which has occurred during :meth:`emit`. The most likely
       cause is a lost connection. Closes the socket so that we can retry on the
       next event.
 
 
-   .. method:: makeSocket()
+   .. method:: makeSocket(timeout=1)
 
       This is a factory method which allows subclasses to define the precise
       type of socket they want. The default implementation creates a TCP socket
-      (:const:`socket.SOCK_STREAM`).
+      (:const:`socket.SOCK_STREAM`). *timeout* is the socket timeout in seconds.
 
 
    .. method:: makePickle(record)
@@ -531,9 +536,9 @@ sends logging output to a network socket. The base class uses a TCP socket.
       global objects on the receiving end.
 
 
-   .. method:: send(packet)
+   .. method:: send(s)
 
-      Send a pickled byte-string *packet* to the socket. The format of the sent
+      Send a pickled byte-string *s* to the socket. The format of the sent
       byte-string is as described in the documentation for
       :meth:`~SocketHandler.makePickle`.
 
@@ -589,7 +594,7 @@ over UDP sockets.
       If ``port`` is specified as ``None``, a Unix domain socket is created
       using the value in ``host`` - otherwise, a UDP socket is created.
 
-   .. method:: emit()
+   .. method:: emit(record)
 
       Pickles the record's attribute dictionary and writes it to the socket in
       binary format. If there is an error with the socket, silently drops the
@@ -626,7 +631,8 @@ supports sending logging messages to a remote or local Unix syslog.
    the form of a ``(host, port)`` tuple.  If *address* is not specified,
    ``('localhost', 514)`` is used.  The address is used to open a socket.  An
    alternative to providing a ``(host, port)`` tuple is providing an address as a
-   string, for example '/dev/log'. In this case, a Unix domain socket is used to
+   string or a :class:`bytes` object, for example '/dev/log'.
+   In this case, a Unix domain socket is used to
    send the message to the syslog. If *facility* is not specified,
    :const:`LOG_USER` is used. The type of socket opened depends on the
    *socktype* argument, which defaults to :const:`socket.SOCK_DGRAM` and thus
@@ -658,6 +664,9 @@ supports sending logging messages to a remote or local Unix syslog.
 
    .. versionchanged:: 3.14
       *timeout* was added.
+
+   .. versionchanged:: 3.16
+      *address* can now be a :class:`bytes` object.
 
    .. method:: close()
 
@@ -780,7 +789,7 @@ supports sending logging messages to a remote or local Unix syslog.
       | ``local7``    | LOG_LOCAL7    |
       +---------------+---------------+
 
-   .. method:: mapPriority(levelname)
+   .. method:: mapPriority(levelName)
 
       Maps a logging level name to a syslog priority name.
       You may need to override this if you are using custom levels, or
@@ -865,7 +874,7 @@ The :class:`SMTPHandler` class, located in the :mod:`!logging.handlers` module,
 supports sending logging messages to an email address via SMTP.
 
 
-.. class:: SMTPHandler(mailhost, fromaddr, toaddrs, subject, credentials=None, secure=None, timeout=1.0)
+.. class:: SMTPHandler(mailhost, fromaddr, toaddrs, subject, credentials=None, secure=None, timeout=5.0)
 
    Returns a new instance of the :class:`SMTPHandler` class. The instance is
    initialized with the from and to addresses and subject line of the email. The
@@ -1081,16 +1090,18 @@ possible, while any potentially slow operations (such as sending an email via
       method is enqueued.
 
       The base implementation formats the record to merge the message,
-      arguments, exception and stack information, if present.  It also removes
-      unpickleable items from the record in-place. Specifically, it overwrites
-      the record's :attr:`msg` and :attr:`message` attributes with the merged
+      arguments, exception and stack information, if present. It also removes
+      unpickleable items from a copy of the record. Specifically, it overwrites
+      the copy's :attr:`msg` and :attr:`message` attributes with the merged
       message (obtained by calling the handler's :meth:`format` method), and
-      sets the :attr:`args`, :attr:`exc_info` and :attr:`exc_text` attributes
-      to ``None``.
+      sets the :attr:`args`, :attr:`exc_info`, :attr:`exc_text` and
+      :attr:`stack_info` attributes to ``None``.
+
+      These changes are made on the copy, so they do not affect the original
+      record.
 
       You might want to override this method if you want to convert
-      the record to a dict or JSON string, or send a modified copy
-      of the record while leaving the original intact.
+      the record to a dict or JSON string.
 
       .. note:: The base implementation formats the message with arguments, sets
          the ``message`` and ``msg`` attributes to the formatted message and
