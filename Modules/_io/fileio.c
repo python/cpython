@@ -423,27 +423,26 @@ _io_FileIO___init___impl(fileio *self, PyObject *nameobj, const char *mode,
 
         errno = 0;
         if (opener == Py_None) {
-            int new_fd;
             do {
                 Py_BEGIN_ALLOW_THREADS
 #ifdef MS_WINDOWS
-                new_fd = _wopen(widename, flags, 0666);
+                fd = _wopen(widename, flags, 0666);
 #else
-                new_fd = open(name, flags, 0666);
+                fd = open(name, flags, 0666);
 #endif
                 Py_END_ALLOW_THREADS
-            } while (new_fd < 0 && errno == EINTR &&
+            } while (fd < 0 && errno == EINTR &&
                      !(async_err = PyErr_CheckSignals()));
 
             if (async_err)
                 goto error;
 
-            if (new_fd < 0) {
+            if (fd < 0) {
                 PyErr_SetFromErrnoWithFilenameObject(PyExc_OSError, nameobj);
                 goto error;
             }
 
-            FT_ATOMIC_STORE_INT_RELAXED(self->fd, new_fd);
+            FT_ATOMIC_STORE_INT_RELAXED(self->fd, fd);
         }
         else {
             PyObject *fdobj;
@@ -463,24 +462,24 @@ _io_FileIO___init___impl(fileio *self, PyObject *nameobj, const char *mode,
                 goto error;
             }
 
-            int new_fd = PyLong_AsInt(fdobj);
+            fd = PyLong_AsInt(fdobj);
             Py_DECREF(fdobj);
-            if (new_fd < 0) {
+            if (fd < 0) {
                 if (!PyErr_Occurred()) {
                     /* The opener returned a negative but didn't set an
                        exception.  See issue #27066 */
                     PyErr_Format(PyExc_ValueError,
-                                 "opener returned %d", new_fd);
+                                 "opener returned %d", fd);
                 }
                 goto error;
             }
 
-            FT_ATOMIC_STORE_INT_RELAXED(self->fd, new_fd);
+            FT_ATOMIC_STORE_INT_RELAXED(self->fd, fd);
         }
         fd_is_own = 1;
 
 #ifndef MS_WINDOWS
-        if (_Py_set_inheritable(FT_ATOMIC_LOAD_INT_RELAXED(self->fd), 0, atomic_flag_works) < 0)
+        if (_Py_set_inheritable(fd, 0, atomic_flag_works) < 0)
             goto error;
 #endif
     }
@@ -492,7 +491,7 @@ _io_FileIO___init___impl(fileio *self, PyObject *nameobj, const char *mode,
         goto error;
     }
     Py_BEGIN_ALLOW_THREADS
-    fstat_result = _Py_fstat_noraise(FT_ATOMIC_LOAD_INT_RELAXED(self->fd), self->stat_atopen);
+    fstat_result = _Py_fstat_noraise(fd, self->stat_atopen);
     Py_END_ALLOW_THREADS
     if (fstat_result < 0) {
         /* Tolerate fstat() errors other than EBADF.  See Issue #25717, where
@@ -526,7 +525,7 @@ _io_FileIO___init___impl(fileio *self, PyObject *nameobj, const char *mode,
 
 #if defined(MS_WINDOWS) || defined(__CYGWIN__)
     /* don't translate newlines (\r\n <=> \n) */
-    _setmode(FT_ATOMIC_LOAD_INT_RELAXED(self->fd), O_BINARY);
+    _setmode(fd, O_BINARY);
 #endif
 
     if (PyObject_SetAttr((PyObject *)self, &_Py_ID(name), nameobj) < 0)
@@ -536,8 +535,7 @@ _io_FileIO___init___impl(fileio *self, PyObject *nameobj, const char *mode,
         /* For consistent behaviour, we explicitly seek to the
            end of file (otherwise, it might be done only on the
            first write()). */
-        PyObject *pos = portable_lseek(self, FT_ATOMIC_LOAD_INT_RELAXED(self->fd),
-                                       NULL, 2, true);
+        PyObject *pos = portable_lseek(self, fd, NULL, 2, true);
         if (pos == NULL)
             goto error;
         Py_DECREF(pos);
@@ -550,8 +548,7 @@ _io_FileIO___init___impl(fileio *self, PyObject *nameobj, const char *mode,
     if (!fd_is_own) {
         FT_ATOMIC_STORE_INT_RELAXED(self->fd, -1);
     }
-
-    if (FT_ATOMIC_LOAD_INT_RELAXED(self->fd) >= 0) {
+    else {
         PyObject *exc = PyErr_GetRaisedException();
         internal_close(self);
         _PyErr_ChainExceptions1(exc);
