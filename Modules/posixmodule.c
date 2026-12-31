@@ -9535,9 +9535,10 @@ error:
 #endif /* defined(HAVE_OPENPTY) || defined(HAVE__GETPTY) || defined(HAVE_DEV_PTMX) */
 
 
-#if defined(HAVE_SETSID) && defined(TIOCSCTTY)
+#if defined(HAVE_SETSID) && (defined(TIOCSCTTY) || \
+    (defined(_AIX) && defined(HAVE_TTYNAME_R)))
 #define HAVE_FALLBACK_LOGIN_TTY 1
-#endif /* defined(HAVE_SETSID) && defined(TIOCSCTTY) */
+#endif
 
 #if defined(HAVE_LOGIN_TTY) || defined(HAVE_FALLBACK_LOGIN_TTY)
 /*[clinic input]
@@ -9569,9 +9570,25 @@ os_login_tty_impl(PyObject *module, int fd)
     }
 
     /* The tty becomes the controlling terminal. */
+#ifdef TIOCSCTTY
     if (ioctl(fd, TIOCSCTTY, (char *)NULL) == -1) {
         return posix_error();
     }
+#else
+    /* On AIX, a session leader acquires the controlling terminal by
+       opening it without O_NOCTTY. */
+    char name[MAXPATHLEN + 1];
+    int err = ttyname_r(fd, name, sizeof(name));
+    if (err != 0) {
+        errno = err;
+        return posix_error();
+    }
+    int tmpfd = open(name, O_RDWR);
+    if (tmpfd == -1) {
+        return posix_error();
+    }
+    close(tmpfd);
+#endif
 
     /* The tty becomes stdin/stdout/stderr */
     if (dup2(fd, 0) == -1 || dup2(fd, 1) == -1 || dup2(fd, 2) == -1) {
