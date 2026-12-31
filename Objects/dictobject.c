@@ -1032,14 +1032,21 @@ clone_combined_dict_keys(PyDictObject *orig)
         ASSERT_DICT_LOCKED(orig);
     }
 
-    size_t keys_size = _PyDict_KeysSize(orig->ma_keys);
-    PyDictKeysObject *keys = PyMem_Malloc(keys_size);
+    PyDictKeysObject *src = orig->ma_keys;
+    size_t keys_size = _PyDict_KeysSize(src);
+    PyDictKeysObject *keys = NULL;
+    if (DK_LOG_SIZE(src) == PyDict_LOG_MINSIZE && DK_IS_UNICODE(src)) {
+        keys = _Py_FREELIST_POP_MEM(dictkeys);
+    }
     if (keys == NULL) {
-        PyErr_NoMemory();
-        return NULL;
+        keys = PyMem_Malloc(keys_size);
+        if (keys == NULL) {
+            PyErr_NoMemory();
+            return NULL;
+        }
     }
 
-    memcpy(keys, orig->ma_keys, keys_size);
+    memcpy(keys, src, keys_size);
 
     /* The keys version must be unique per keys object: the specializer
        and the JIT optimizer rely on it to identify a dict's keys. */
@@ -2857,23 +2864,13 @@ _PyDict_LoadBuiltinsFromGlobals(PyObject *globals)
 
 /* Consumes references to key and value */
 static int
-setitem_take2_lock_held_known_hash(PyDictObject *mp, PyObject *key, PyObject *value, Py_hash_t hash)
+setitem_take2_lock_held(PyDictObject *mp, PyObject *key, PyObject *value)
 {
     assert(PyAnyDict_Check(mp));
     assert(can_modify_dict(mp));
     assert(key);
     assert(value);
 
-    if (mp->ma_keys == Py_EMPTY_KEYS) {
-        return insert_to_emptydict(mp, key, hash, value);
-    }
-    /* insertdict() handles any resizing that might be necessary */
-    return insertdict(mp, key, hash, value);
-}
-
-static int
-setitem_take2_lock_held(PyDictObject *mp, PyObject *key, PyObject *value)
-{
     Py_hash_t hash = _PyObject_HashDictKey(key);
     if (hash == -1) {
         dict_unhashable_type((PyObject*)mp, key);
@@ -2882,7 +2879,11 @@ setitem_take2_lock_held(PyDictObject *mp, PyObject *key, PyObject *value)
         return -1;
     }
 
-    return setitem_take2_lock_held_known_hash(mp, key, value, hash);
+    if (mp->ma_keys == Py_EMPTY_KEYS) {
+        return insert_to_emptydict(mp, key, hash, value);
+    }
+    /* insertdict() handles any resizing that might be necessary */
+    return insertdict(mp, key, hash, value);
 }
 
 int
@@ -2891,16 +2892,6 @@ _PyDict_SetItem_Take2(PyDictObject *mp, PyObject *key, PyObject *value)
     int res;
     Py_BEGIN_CRITICAL_SECTION(mp);
     res = setitem_take2_lock_held(mp, key, value);
-    Py_END_CRITICAL_SECTION();
-    return res;
-}
-
-int
-_PyDict_SetItem_Take2_KnownHash(PyDictObject *mp, PyObject *key, PyObject *value, Py_hash_t hash)
-{
-    int res;
-    Py_BEGIN_CRITICAL_SECTION(mp);
-    res = setitem_take2_lock_held_known_hash(mp, key, value, hash);
     Py_END_CRITICAL_SECTION();
     return res;
 }

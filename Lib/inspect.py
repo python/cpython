@@ -167,6 +167,7 @@ lazy import warnings
 from keyword import iskeyword
 from operator import attrgetter
 from collections import namedtuple, OrderedDict
+from _typing import TypeAliasType
 from _weakref import ref as make_weakref
 
 # Create constants for the compiler flags in Include/cpython/code.h
@@ -1387,7 +1388,7 @@ def formatannotation(annotation, base_module=None, *, quote_annotation_strings=T
         return re.sub(r'[\w\.]+', repl, repr(annotation))
     if isinstance(annotation, types.GenericAlias):
         return str(annotation)
-    if isinstance(annotation, type):
+    if isinstance(annotation, (type, TypeAliasType)):
         if annotation.__module__ in ('builtins', base_module):
             return annotation.__qualname__
         return annotation.__module__+'.'+annotation.__qualname__
@@ -2259,7 +2260,7 @@ def _signature_fromstr(cls, obj, s, skip_bound_arg=True):
         module = sys.modules.get(module_name, None)
         if module:
             module_dict = module.__dict__
-    sys_module_dict = sys.modules.copy()
+    sys_module_dict = None
 
     def parse_name(node):
         assert isinstance(node, ast.arg)
@@ -2268,9 +2269,12 @@ def _signature_fromstr(cls, obj, s, skip_bound_arg=True):
         return node.arg
 
     def wrap_value(s):
+        nonlocal sys_module_dict
         try:
             value = eval(s, module_dict)
         except NameError:
+            if sys_module_dict is None:
+                sys_module_dict = sys.modules.copy()
             try:
                 value = eval(s, sys_module_dict)
             except NameError:

@@ -16,7 +16,7 @@ from test.support.import_helper import DirsOnSysPath
 from test.test_importlib.util import uncache
 from unittest.mock import (
     NonCallableMock, CallableMixin, sentinel,
-    MagicMock, Mock, NonCallableMagicMock, patch, _patch,
+    MagicMock, AsyncMock, Mock, NonCallableMagicMock, patch, _patch,
     DEFAULT, call, _get_target
 )
 
@@ -2109,14 +2109,23 @@ class PatchLazyImportTest(unittest.TestCase):
         # imported, so publish the target only once the statement has run.
         self.enterContext(uncache('lazy_patch_user', 'lazy_patch_target'))
         user = ModuleType('lazy_patch_user')
-        exec('lazy from lazy_patch_target import function', user.__dict__)
+        exec('lazy from lazy_patch_target import '
+             'function, async_function, Class',
+             user.__dict__)
         sys.modules['lazy_patch_user'] = user
         target = ModuleType('lazy_patch_target')
-        exec('def function(arg): pass', target.__dict__)
+        exec('def function(arg): pass\n'
+             'async def async_function(arg): pass\n'
+             'class Class:\n'
+             '    def method(self): pass\n',
+             target.__dict__)
         sys.modules['lazy_patch_target'] = target
 
-        self.assertIsInstance(user.__dict__['function'], LazyImportType)
+        self.assert_lazy(user, 'function')
         return user
+
+    def assert_lazy(self, module, name):
+        self.assertIsInstance(module.__dict__[name], LazyImportType)
 
     def test_autospec(self):
         module = self.lazy_module()
@@ -2124,16 +2133,65 @@ class PatchLazyImportTest(unittest.TestCase):
             mock_function('arg')
             with self.assertRaises(TypeError):
                 mock_function('arg', 'extra')
+        self.assert_lazy(module, 'function')
 
     def test_spec(self):
         module = self.lazy_module()
         with patch.object(module, 'function', spec=True) as mock_function:
             mock_function('arg')
+        self.assert_lazy(module, 'function')
 
     def test_spec_set(self):
         module = self.lazy_module()
         with patch.object(module, 'function', spec_set=True) as mock_function:
             mock_function('arg')
+        self.assert_lazy(module, 'function')
+
+    def test_async_function(self):
+        module = self.lazy_module()
+        with patch.object(module, 'async_function') as mock_function:
+            self.assertIsInstance(mock_function, AsyncMock)
+        self.assert_lazy(module, 'async_function')
+
+    def test_async_function_explicit_spec_set(self):
+        def spec(arg): pass
+
+        module = self.lazy_module()
+        with patch.object(module, 'async_function',
+                          spec_set=spec) as mock_function:
+            self.assertIsInstance(mock_function, AsyncMock)
+        self.assert_lazy(module, 'async_function')
+
+    def test_class_explicit_spec(self):
+        class Spec:
+            def method(self): pass
+
+        for kwargs in (
+            {'spec': Spec},
+            {'spec_set': Spec},
+            {'spec': Spec, 'new_callable': MagicMock},
+        ):
+            with self.subTest(kwargs=kwargs):
+                module = self.lazy_module()
+                with patch.object(module, 'Class', **kwargs) as mock_class:
+                    instance = mock_class()
+                    instance.method()
+                    with self.assertRaises(AttributeError):
+                        instance.missing
+                self.assert_lazy(module, 'Class')
+
+    def test_not_resolved_if_unused(self):
+        for kwargs in (
+            {'new': sentinel.new},
+            {'new_callable': MagicMock},
+        ):
+            with self.subTest(kwargs=kwargs):
+                module = self.lazy_module()
+                # Resolving the lazy import would now fail.
+                del sys.modules['lazy_patch_target']
+                with patch.object(module, 'function', **kwargs):
+                    pass
+                self.assert_lazy(module, 'function')
 
 
 if __name__ == '__main__':

@@ -10,7 +10,7 @@ import importlib.util
 import os
 import os.path
 import sys
-import traceback
+lazy import traceback
 
 __all__ = ["compile", "main", "PyCompileError", "PycInvalidationMode"]
 

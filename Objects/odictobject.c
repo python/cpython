@@ -689,7 +689,7 @@ _odict_add_new_node(PyODictObject *od, PyObject *key, Py_hash_t hash)
     i = _odict_get_index(od, key, hash);
     if (i < 0) {
         if (!PyErr_Occurred())
-            PyErr_SetObject(PyExc_KeyError, key);
+            _PyErr_SetKeyError(key);
         Py_DECREF(key);
         return -1;
     }
@@ -1104,7 +1104,7 @@ _odict_popkey_hash(PyObject *od, PyObject *key, PyObject *failobj,
             value = Py_NewRef(failobj);
         }
         else {
-            PyErr_SetObject(PyExc_KeyError, key);
+            _PyErr_SetKeyError(key);
         }
     }
 done:
@@ -1262,7 +1262,7 @@ OrderedDict_copy_impl(PyObject *od)
             PyObject *value = PyODict_GetItemWithError(od, key);
             if (value == NULL) {
                 if (!PyErr_Occurred())
-                    PyErr_SetObject(PyExc_KeyError, key);
+                    _PyErr_SetKeyError(key);
                 Py_DECREF(key);
                 goto fail;
             }
@@ -1343,7 +1343,7 @@ OrderedDict_move_to_end_impl(PyODictObject *self, PyObject *key, int last)
     _ODictNode *node;
 
     if (_odict_EMPTY(self)) {
-        PyErr_SetObject(PyExc_KeyError, key);
+        _PyErr_SetKeyError(key);
         return NULL;
     }
     node = last ? _odict_LAST(self) : _odict_FIRST(self);
@@ -1351,7 +1351,7 @@ OrderedDict_move_to_end_impl(PyODictObject *self, PyObject *key, int last)
         node = _odict_find_node(self, key);
         if (node == NULL) {
             if (!PyErr_Occurred())
-                PyErr_SetObject(PyExc_KeyError, key);
+                _PyErr_SetKeyError(key);
             return NULL;
         }
         if (last) {
@@ -1781,7 +1781,7 @@ odictiter_nextkey_lock_held(odictiterobject *di, PyODictObject *od)
     node = _odict_find_node(od, key);
     if (node == NULL) {
         if (!PyErr_Occurred())
-            PyErr_SetObject(PyExc_KeyError, key);
+            _PyErr_SetKeyError(key);
         /* Must have been deleted. */
         Py_CLEAR(di->di_current);
         Py_DECREF(key);
@@ -1817,7 +1817,7 @@ odictiter_iternext_lock_held(odictiterobject *di, PyODictObject *od)
 
     if (PyDict_GetItemRef((PyObject *)od, key, &value) != 1) {
         if (!PyErr_Occurred())
-            PyErr_SetObject(PyExc_KeyError, key);
+            _PyErr_SetKeyError(key);
         Py_DECREF(key);
         goto error;
     }

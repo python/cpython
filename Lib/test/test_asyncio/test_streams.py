@@ -1,7 +1,6 @@
 """Tests for streams.py."""
 
 import gc
-import queue
 import pickle
 import socket
 import struct
@@ -601,6 +600,20 @@ class StreamTests(test_utils.TestCase):
             ValueError, self.loop.run_until_complete, stream.readuntil())
         self.assertEqual(b'line\n', stream._buffer)
 
+    def test_exception_read_buffered_data(self):
+        # read() must raise the exception set while it waits for data
+        async def main():
+            stream = asyncio.StreamReader()
+            stream.feed_data(b'first')
+            task = asyncio.create_task(stream.read())
+            await asyncio.sleep(0)
+            stream.feed_data(b'second')
+            stream.set_exception(ValueError())
+            with self.assertRaises(ValueError):
+                await task
+
+        self.loop.run_until_complete(main())
+
     def test_exception_waiter(self):
         stream = asyncio.StreamReader(loop=self.loop)
 
@@ -1057,13 +1070,21 @@ class StreamTests(test_utils.TestCase):
 
         messages = []
         self.loop.set_exception_handler(lambda loop, ctx: messages.append(ctx))
-        q = queue.Queue()
+
+        # Create the listening socket in the main thread, so that a failure
+        # is reported instead of blocking forever.  "localhost" can have
+        # no IPv4 address, for example on an IPv6-only host.
+        family = socket.AF_INET
+        infos = socket.getaddrinfo('localhost', 0, type=socket.SOCK_STREAM)
+        if not any(info[0] == socket.AF_INET for info in infos):
+            family = infos[0][0]
+        sock = socket.create_server(('localhost', 0), family=family)
+        self.addCleanup(sock.close)
+        addr = sock.getsockname()[:2]
 
         def server():
             # Runs in a separate thread.
-            with socket.create_server(('localhost', 0)) as sock:
-                addr = sock.getsockname()
-                q.put(addr)
+            with sock:
                 clt, _ = sock.accept()
                 clt.close()
 
@@ -1074,11 +1095,10 @@ class StreamTests(test_utils.TestCase):
                 writer.write(b"foo\n")
                 await writer.drain()
 
-        # Start the server thread and wait for it to be listening.
+        # Start the server thread.
         thread = threading.Thread(target=server)
         thread.daemon = True
         thread.start()
-        addr = q.get()
 
         # Should not be stuck in an infinite loop.
         with self.assertRaises((ConnectionResetError, ConnectionAbortedError,

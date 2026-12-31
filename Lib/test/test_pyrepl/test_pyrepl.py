@@ -118,6 +118,9 @@ class ReplTestCase(TestCase):
         cmd = [sys.executable, "-i", "-u"]
         if env is None:
             cmd.append("-I")
+            # -I ignores PYTHON_HISTORY: redirect the default history file
+            # (~/.python_history) out of the user's home directory.
+            env = dict(os.environ, HOME=cwd, USERPROFILE=cwd)
         elif "PYTHON_HISTORY" not in env:
             env["PYTHON_HISTORY"] = os.path.join(cwd, ".regrtest_history")
         if cmdline_args is not None:

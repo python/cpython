@@ -8336,7 +8336,18 @@ WITH_SAVE_ENV([
       SSL_CTX_free(ctx);
     ])], [ac_cv_working_openssl_ssl=yes], [ac_cv_working_openssl_ssl=no])
   ])
+
+  dnl Tools/ssl/make_ssl_data.py reads the headers. Get their location from the
+  dnl preprocessor, because they can be in a default directory of the compiler.
+  AC_CACHE_CHECK([for the OpenSSL include directory], [ac_cv_openssl_include_dir], [
+    echo '#include <openssl/err.h>' > conftest.c
+    ac_cv_openssl_include_dir=`$CC $CFLAGS $CPPFLAGS -E conftest.c 2>/dev/null | \
+      sed -n 's|^.*"\(.*\)/openssl/err\.h".*|\1|p' | head -n 1`
+    rm -f conftest.c
+  ])
 ])
+OPENSSL_INCLUDE_DIR=$ac_cv_openssl_include_dir
+AC_SUBST([OPENSSL_INCLUDE_DIR])
 
 WITH_SAVE_ENV([
   LIBS="$LIBS $LIBCRYPTO_LIBS"
