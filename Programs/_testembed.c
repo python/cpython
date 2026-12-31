@@ -1903,6 +1903,7 @@ static int test_initconfig_get_api(void)
     char **items;
     assert(PyInitConfig_GetStrList(config, "xoptions", &length, &items) == 0);
     assert(length == 0);
+    PyInitConfig_FreeStrList(length, items);
 
     char* xoptions[] = {"faulthandler"};
     assert(PyInitConfig_SetStrList(config, "xoptions",
@@ -1911,6 +1912,12 @@ static int test_initconfig_get_api(void)
     assert(PyInitConfig_GetStrList(config, "xoptions", &length, &items) == 0);
     assert(length == 1);
     assert(strcmp(items[0], "faulthandler") == 0);
+    PyInitConfig_FreeStrList(length, items);
+
+    // test PyInitConfig_SetStrList() with an empty list
+    assert(PyInitConfig_SetStrList(config, "xoptions", 0, NULL) == 0);
+    assert(PyInitConfig_GetStrList(config, "xoptions", &length, &items) == 0);
+    assert(length == 0);
     PyInitConfig_FreeStrList(length, items);
 
     // Setting hash_seed sets use_hash_seed
