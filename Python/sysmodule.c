@@ -760,8 +760,9 @@ static PyObject *
 sys_displayhook(PyObject *module, PyObject *o)
 /*[clinic end generated code: output=347477d006df92ed input=08ba730166d7ef72]*/
 {
-    PyObject *outf;
+    PyObject *outf = NULL;
     PyObject *builtins;
+    PyObject *res = NULL;
     PyThreadState *tstate = _PyThreadState_GET();
 
     builtins = PyImport_GetModule(&_Py_ID(builtins));
@@ -772,24 +773,24 @@ sys_displayhook(PyObject *module, PyObject *o)
         }
         return NULL;
     }
-    Py_DECREF(builtins);
 
     /* Print value except if None */
     /* After printing, also assign to '_' */
     /* Before, set '_' to None to avoid recursion */
     if (o == Py_None) {
-        Py_RETURN_NONE;
+        res = Py_NewRef(Py_None);
+        goto done;
     }
-    if (PyObject_SetAttr(builtins, _Py_LATIN1_CHR('_'), Py_None) != 0)
-        return NULL;
+    if (PyObject_SetAttr(builtins, _Py_LATIN1_CHR('_'), Py_None) != 0) {
+        goto done;
+    }
     outf = PySys_GetAttr(&_Py_ID(stdout));
     if (outf == NULL) {
-        return NULL;
+        goto done;
     }
     if (outf == Py_None) {
         _PyErr_SetString(tstate, PyExc_RuntimeError, "lost sys.stdout");
-        Py_DECREF(outf);
-        return NULL;
+        goto done;
     }
     if (PyFile_WriteObject(o, outf, 0) != 0) {
         if (_PyErr_ExceptionMatches(tstate, PyExc_UnicodeEncodeError)) {
@@ -799,24 +800,26 @@ sys_displayhook(PyObject *module, PyObject *o)
             _PyErr_Clear(tstate);
             err = sys_displayhook_unencodable(outf, o);
             if (err) {
-                Py_DECREF(outf);
-                return NULL;
+                goto done;
             }
         }
         else {
-            Py_DECREF(outf);
-            return NULL;
+            goto done;
         }
     }
     if (PyFile_WriteObject(_Py_LATIN1_CHR('\n'), outf, Py_PRINT_RAW) != 0) {
-        Py_DECREF(outf);
-        return NULL;
+        goto done;
     }
-    Py_DECREF(outf);
+    Py_CLEAR(outf);
     if (PyObject_SetAttr(builtins, _Py_LATIN1_CHR('_'), o) != 0) {
-        return NULL;
+        goto done;
     }
-    Py_RETURN_NONE;
+    res = Py_NewRef(Py_None);
+
+done:
+    Py_XDECREF(outf);
+    Py_DECREF(builtins);
+    return res;
 }
 
 
