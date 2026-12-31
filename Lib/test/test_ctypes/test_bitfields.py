@@ -226,6 +226,21 @@ class BitFieldTest(unittest.TestCase, StructCheckMixin):
                         x.b = typ(value)
                         self.assertEqual(bytes(x), bytes(expected))
 
+    def test_assign_wrong_instance(self):
+        class X(Structure):
+            _fields_ = [("a", c_int, 3)]
+        class Fake(Structure):
+            _fields_ = [("x", c_int)]
+            @property
+            def __class__(self):
+                return c_int
+        self.assertIsInstance(Fake(), c_int)
+        x = X()
+        for value in c_short(1), Fake(1):
+            with self.assertRaisesRegex(TypeError, "incompatible types"):
+                x.a = value
+        self.assertEqual(x.a, 0)
+
     def fail_fields(self, *fields):
         for layout in "ms", "gcc-sysv":
             with self.subTest(layout=layout):
