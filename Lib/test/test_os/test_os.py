@@ -1109,6 +1109,15 @@ class UtimeTests(unittest.TestCase):
                 or (st.st_mtime != st[8])
                 or (st.st_ctime != st[9]))
 
+    def support_old_times(self, filename):
+        # Some filesystems (for example FAT) cannot store timestamps
+        # before 1980.
+        try:
+            os.utime(filename, (1, 2))
+        except OSError:
+            return False
+        return os.stat(filename).st_mtime == 2
+
     def support_atime(self, filename):
         # Heuristic to check if the filesystem stores the access time.
         # Use whole seconds, to not depend on the timestamp resolution.
@@ -1119,6 +1128,8 @@ class UtimeTests(unittest.TestCase):
         if not filename:
             filename = self.fname
 
+        if not self.support_old_times(filename):
+            self.skipTest('requires support of timestamps before 1980')
         support_subsecond = self.support_subsecond(filename)
         support_atime = self.support_atime(filename)
         if support_subsecond:
@@ -1263,14 +1274,22 @@ class UtimeTests(unittest.TestCase):
         self._test_utime(set_time, filename=self.dirname)
 
     def _test_utime_current(self, set_time):
+        # Check whether the filesystem stores fractions of a second
+        # in the modification time.
+        mtime_ns = 10**18 + 5 * 10**8  # 2001-09-09 01:46:40.5 UTC
+        os.utime(self.fname, ns=(mtime_ns, mtime_ns))
+        support_subsecond = os.stat(self.fname).st_mtime_ns == mtime_ns
+
         # Get the system clock
         current = time.time()
 
         # Call os.utime() to set the timestamp to the current system clock
         set_time(self.fname)
 
-        if not self.support_subsecond(self.fname):
-            delta = 1.0
+        if not support_subsecond:
+            # FAT has a resolution of 2 seconds, and the time is rounded up
+            # on Windows.
+            delta = 2.0
         else:
             # On Windows, the usual resolution of time.time() is 15.6 ms.
             # bpo-30649: Tolerate 50 ms for slow Windows buildbots.
@@ -2358,9 +2377,13 @@ class MakedirTests(unittest.TestCase):
         base = os_helper.TESTFN
         path = os.path.abspath(os.path.join(os_helper.TESTFN, 'dir'))
         os.mkdir(path, mode=0o700)
-        out = subprocess.check_output(["cacls.exe", path, "/s"], encoding="oem")
+        proc = subprocess.run(["cacls.exe", path, "/s"],
+                              capture_output=True, encoding="oem")
         os.rmdir(path)
-        out = out.strip().rsplit(" ", 1)[1]
+        if proc.returncode:
+            # For example FAT.
+            self.skipTest('requires a filesystem that supports ACLs')
+        out = proc.stdout.strip().rsplit(" ", 1)[1]
         self.assertEqual(
             out,
             '"D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;OW)"',
@@ -3084,7 +3107,7 @@ class TestInvalidFD(unittest.TestCase):
         self.check(os.set_blocking, True)
 
 
-@unittest.skipUnless(hasattr(os, 'link'), 'requires os.link')
+@os_helper.skip_unless_hardlink
 class LinkTests(unittest.TestCase):
     def setUp(self):
         self.file1 = os_helper.TESTFN
@@ -3098,10 +3121,7 @@ class LinkTests(unittest.TestCase):
     def _test_link(self, file1, file2):
         create_file(file1)
 
-        try:
-            os.link(file1, file2)
-        except PermissionError as e:
-            self.skipTest('os.link(): %s' % e)
+        os.link(file1, file2)
         with open(file1, "rb") as f1, open(file2, "rb") as f2:
             self.assertTrue(os.path.sameopenfile(f1.fileno(), f2.fileno()))
 
@@ -3914,6 +3934,18 @@ class TestSendfile(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(hash(self.server_buffer), hash(expected_data))
 
     @requires_headers_trailers
+    async def test_headers_with_zero_count(self):
+        offset = len(self.DATA) - 2
+        sent = await self.async_sendfile(self.sockno, self.fileno, offset, 0,
+                                         headers=[b"H"])
+        self.client.close()
+        await self.server.wait_closed()
+
+        expected = b"H" + self.DATA[offset:]
+        self.assertEqual(self.server_buffer, expected)
+        self.assertEqual(sent, len(expected))
+
+    @requires_headers_trailers
     async def test_trailers(self):
         TESTFN2 = os_helper.TESTFN + "2"
         file_data = b"abcdef"
@@ -3927,6 +3959,18 @@ class TestSendfile(unittest.IsolatedAsyncioTestCase):
             self.client.close()
             await self.server.wait_closed()
             self.assertEqual(self.server_buffer, b"abcde123456789")
+
+    @requires_headers_trailers
+    async def test_headers_released_on_invalid_trailers(self):
+        # Errors after exporting the header buffers must release them,
+        # otherwise the bytearray cannot be resized.
+        for trailers in object(), [object()], [b"x", object()]:
+            with self.subTest(trailers=trailers):
+                header = bytearray(b"header")
+                with self.assertRaises(TypeError):
+                    os.sendfile(self.sockno, self.fileno, 0, 0,
+                                headers=[header], trailers=trailers)
+                header.append(0)
 
     @requires_headers_trailers
     @requires_32b
@@ -4135,6 +4179,13 @@ class MemfdCreateTests(unittest.TestCase):
         fd2 = os.memfd_create("Hi")
         self.addCleanup(os.close, fd2)
         self.assertFalse(os.get_inheritable(fd2))
+
+    def test_memfd_constants(self):
+        # gh-72402: must not be negative.
+        for name in dir(os):
+            if name.startswith('MFD_'):
+                with self.subTest(name=name):
+                    self.assertGreaterEqual(getattr(os, name), 0)
 
 
 @unittest.skipUnless(hasattr(os, 'eventfd'), 'requires os.eventfd')
@@ -5126,10 +5177,7 @@ class TestScandir(unittest.TestCase):
         os.mkdir(dirname)
         filename = self.create_file("file.txt")
         if link:
-            try:
-                os.link(filename, os.path.join(self.path, "link_file.txt"))
-            except PermissionError as e:
-                self.skipTest('os.link(): %s' % e)
+            os.link(filename, os.path.join(self.path, "link_file.txt"))
         if symlink:
             os.symlink(dirname, os.path.join(self.path, "symlink_dir"),
                        target_is_directory=True)

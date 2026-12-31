@@ -1,0 +1,1 @@
+Fix :func:`turtle.shapetransform` when only some matrix entries are given.

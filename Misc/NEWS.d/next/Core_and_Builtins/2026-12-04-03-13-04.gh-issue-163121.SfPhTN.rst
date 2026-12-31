@@ -1,2 +1,0 @@
-Fix a :exc:`SyntaxError` when ``_`` is used as a keyword name in a class
-pattern right after a positional pattern, as in ``case C(p, _=x):``.

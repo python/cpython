@@ -39,6 +39,7 @@ python ftplib.py -d localhost -l -p -l
 import sys
 import socket
 from socket import _GLOBAL_DEFAULT_TIMEOUT
+lazy import re
 
 __all__ = ["FTP", "error_reply", "error_temp", "error_perm", "error_proto",
            "all_errors"]
@@ -798,7 +799,6 @@ def parse150(resp):
         raise error_reply(resp)
     global _150_re
     if _150_re is None:
-        import re
         _150_re = re.compile(
             r"150 .* \((\d+) bytes\)", re.IGNORECASE | re.ASCII)
     m = _150_re.match(resp)
@@ -817,7 +817,6 @@ def parse227(resp):
         raise error_reply(resp)
     global _227_re
     if _227_re is None:
-        import re
         # Each field is an unsigned 8-bit value (0..255): optional leading
         # zeros (0*) followed by at most three significant digits.  The leading
         # r'\b' anchors the first field to a word boundary, so re.search() only

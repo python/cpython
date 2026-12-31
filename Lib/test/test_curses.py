@@ -2062,12 +2062,13 @@ class TestCurses(unittest.TestCase):
             stdscr.syncok(False)
 
         # getdelay() reflects timeout()/nodelay().
-        stdscr.timeout(100)
-        self.assertEqual(stdscr.getdelay(), 100)
-        stdscr.nodelay(True)
-        self.assertEqual(stdscr.getdelay(), 0)
-        stdscr.timeout(-1)
-        self.assertEqual(stdscr.getdelay(), -1)
+        if hasattr(stdscr, 'getdelay'):
+            stdscr.timeout(100)
+            self.assertEqual(stdscr.getdelay(), 100)
+            stdscr.nodelay(True)
+            self.assertEqual(stdscr.getdelay(), 0)
+            stdscr.timeout(-1)
+            self.assertEqual(stdscr.getdelay(), -1)
 
         # getscrreg() reflects setscrreg().
         stdscr.setscrreg(5, 10)
@@ -2379,6 +2380,20 @@ class TestCurses(unittest.TestCase):
         self.assertEqual(
             screen.use(lambda sc, flag: (sc is screen, flag), flag=True),
             (True, True))
+
+    @requires_curses_func('newterm')
+    @requires_curses_func('new_prescr')
+    @unittest.skipIf(_ncurses_version is None
+                     or _ncurses_version >= (6, 0, 20170701),
+                     'requires ncurses older than 6.0.20170701')
+    def test_newterm_single_screen(self):
+        # ncurses with new_prescr() builds every screen in the same SCREEN
+        # before 20170701, so a second screen is refused.
+        fd = sys.__stdout__.fileno()
+        with self.assertRaisesRegex(curses.error, 'only one screen'):
+            curses.newterm(term, fd, fd)
+        with self.assertRaisesRegex(curses.error, 'only one screen'):
+            curses.new_prescr()
 
     @requires_curses_func('assume_default_colors')
     @requires_colors
@@ -3632,6 +3647,19 @@ class ScreenTests(NewtermTestBase):
         screen = curses.newterm('xterm', s, s)
         del pre
         gc_collect()
+        screen.stdscr.addstr(0, 0, 'x')
+        screen.stdscr.refresh()
+
+    @requires_curses_func('new_prescr')
+    def test_failed_newterm_after_new_prescr(self):
+        # A failed newterm() also consumes the pending new_prescr() screen,
+        # so new_prescr() returns a new one and the next newterm() works.
+        s = self.make_pty()
+        pre = curses.new_prescr()
+        with self.assertRaises(curses.error):
+            curses.newterm('no-such-terminal', s, s)
+        self.assertIsNot(curses.new_prescr(), pre)
+        screen = curses.newterm('xterm', s, s)
         screen.stdscr.addstr(0, 0, 'x')
         screen.stdscr.refresh()
 

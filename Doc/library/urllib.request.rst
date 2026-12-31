@@ -412,7 +412,7 @@ The following classes are provided:
    host and to a proxy. *password_mgr*, if given, should be something that is
    compatible with :class:`HTTPPasswordMgr`; refer to section
    :ref:`http-password-mgr` for information on the interface that must be
-   supported.  If *passwd_mgr* also provides ``is_authenticated`` and
+   supported.  If *password_mgr* also provides ``is_authenticated`` and
    ``update_authenticated`` methods (see
    :ref:`http-password-mgr-with-prior-auth`), then the handler will use the
    ``is_authenticated`` result for a given URI to determine whether or not to
@@ -445,15 +445,15 @@ The following classes are provided:
    :ref:`http-password-mgr` for information on the interface that must be
    supported.
 
-   .. versionchanged:: next
+   .. versionchanged:: 3.16
       Also handles a proxy that requires authentication for the CONNECT
       request used to tunnel ``https`` URLs.
 
 
-.. class:: AbstractDigestAuthHandler(password_mgr=None)
+.. class:: AbstractDigestAuthHandler(passwd=None)
 
    This is a mixin class that helps with HTTP authentication, both to the remote
-   host and to a proxy. *password_mgr*, if given, should be something that is
+   host and to a proxy. *passwd*, if given, should be something that is
    compatible with :class:`HTTPPasswordMgr`; refer to section
    :ref:`http-password-mgr` for information on the interface that must be
    supported.
@@ -461,10 +461,14 @@ The following classes are provided:
    .. versionchanged:: 3.14
       Added support for HTTP digest authentication algorithm ``SHA-256``.
 
+   .. versionchanged:: next
+      Digest authentication algorithm names are now matched
+      case-insensitively.
 
-.. class:: HTTPDigestAuthHandler(password_mgr=None)
 
-   Handle authentication with the remote host. *password_mgr*, if given, should
+.. class:: HTTPDigestAuthHandler(passwd=None)
+
+   Handle authentication with the remote host. *passwd*, if given, should
    be something that is compatible with :class:`HTTPPasswordMgr`; refer to
    section :ref:`http-password-mgr` for information on the interface that must
    be supported. When both Digest Authentication Handler and Basic
@@ -479,14 +483,14 @@ The following classes are provided:
 
 
 
-.. class:: ProxyDigestAuthHandler(password_mgr=None)
+.. class:: ProxyDigestAuthHandler(passwd=None)
 
-   Handle authentication with the proxy. *password_mgr*, if given, should be
+   Handle authentication with the proxy. *passwd*, if given, should be
    something that is compatible with :class:`HTTPPasswordMgr`; refer to section
    :ref:`http-password-mgr` for information on the interface that must be
    supported.
 
-   .. versionchanged:: next
+   .. versionchanged:: 3.16
       Also handles a proxy that requires authentication for the CONNECT
       request used to tunnel ``https`` URLs.
 
@@ -1104,7 +1108,7 @@ HTTPBasicAuthHandler Objects
    is an iterator, the retry is abandoned and the ``401`` response is returned
    to the caller instead.
 
-   .. versionchanged:: next
+   .. versionchanged:: 3.16
       The request body is now resent when it is a file-like object. Previously
       an empty body was sent.
 
@@ -1160,7 +1164,7 @@ HTTPDigestAuthHandler Objects
    is an iterator, the retry is abandoned and the ``401`` response is returned
    to the caller instead.
 
-   .. versionchanged:: next
+   .. versionchanged:: 3.16
       The request body is now resent when it is a file-like object. Previously
       an empty body was sent.
 

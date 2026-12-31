@@ -51,9 +51,13 @@ EXCLUDED = format_conf_lines([
     'Modules/_scproxy.c',              # SystemConfiguration/SystemConfiguration.h
 
     # Windows
+    'Modules/_testconsole.c',          # windows.h
     'Modules/_winapi.c',               # windows.h
     'Modules/expat/winconfig.h',
+    'Modules/msvcrtmodule.c',          # windows.h
     'Modules/overlapped.c',            # winsock.h
+    'Modules/winreg.c',                # windows.h
+    'Modules/winsound.c',              # windows.h
     'Python/dynload_win.c',            # windows.h
     'Python/thread_nt.h',
 
@@ -67,7 +71,7 @@ EXCLUDED = format_conf_lines([
     'Python/thread_pthread_stubs.h',
 
     # only huge constants (safe but parsing is slow)
-    'Modules/_ssl_data_*.h',
+    'Modules/_ssl_data*.h',
     'Modules/cjkcodecs/mappings_*.h',
     'Modules/unicodedata_db.h',
     'Modules/unicodename_db.h',
@@ -78,7 +82,6 @@ EXCLUDED = format_conf_lines([
     'Python/frozen_modules/*.h',
     'Python/generated_cases.c.h',
     'Python/executor_cases.c.h',
-    'Python/optimizer_cases.c.h',
     'Python/record_functions.c.h',
     'Python/opcode_targets.h',
     'Modules/_testinternalcapi/test_targets.h',
@@ -89,7 +92,6 @@ EXCLUDED = format_conf_lines([
 
     # not actually source
     'Python/bytecodes.c',
-    'Python/optimizer_bytecodes.c',
     'Modules/_testinternalcapi/testbytecodes.c',
 
     # mimalloc
@@ -342,9 +344,7 @@ MAX_SIZES = {
     _abs('Python/stdlib_module_names.h'): (5_000, 500),
 
     # These large files are currently ignored (see above).
-    _abs('Modules/_ssl_data_31.h'): (80_000, 10_000),
-    _abs('Modules/_ssl_data_300.h'): (80_000, 10_000),
-    _abs('Modules/_ssl_data_111.h'): (80_000, 10_000),
+    _abs('Modules/_ssl_data.h'): (80_000, 10_000),
     _abs('Modules/cjkcodecs/mappings_*.h'): (160_000, 2_000),
     _abs('Modules/clinic/_testclinic.c.h'): (180_000, 5_500),
     _abs('Modules/unicodedata_db.h'): (180_000, 3_000),

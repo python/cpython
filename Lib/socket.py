@@ -870,6 +870,8 @@ def create_connection(address, timeout=_GLOBAL_DEFAULT_TIMEOUT,
     """
 
     host, port = address
+    if isinstance(port, int) and not 0 <= port <= 0xffff:
+        raise OverflowError("create_connection(): port must be 0-65535.")
     exceptions = []
     for res in getaddrinfo(host, port, 0, SOCK_STREAM):
         af, socktype, proto, canonname, sa = res

@@ -862,6 +862,59 @@ class GeneratorDeallocTest(unittest.TestCase):
                 self.assertIn('a', l)
                 self.assertEqual(l['a'], 42)
 
+    def test_dealloc_finalization(self):
+        # Deallocating a finished generator skips the finalizer, but a
+        # suspended one must still be closed.
+        closed = []
+        def gen():
+            try:
+                yield 1
+            finally:
+                closed.append(True)
+
+        def raises():
+            raise ZeroDivisionError
+            yield
+
+        def check_dealloc(make_gen):
+            g = make_gen()
+            freed = []
+            ref = weakref.ref(g, freed.append)
+            del g
+            support.gc_collect()
+            self.assertEqual(freed, [ref])
+
+        def exhausted():
+            g = gen()
+            self.assertEqual(list(g), [1])
+            return g
+
+        def raised():
+            g = raises()
+            with self.assertRaises(ZeroDivisionError):
+                next(g)
+            return g
+
+        def closed_after_suspend():
+            g = gen()
+            next(g)
+            g.close()
+            return g
+
+        def suspended():
+            g = gen()
+            next(g)
+            return g
+
+        check_dealloc(gen)
+        check_dealloc(exhausted)
+        check_dealloc(raised)
+        self.assertEqual(closed, [True])
+        check_dealloc(closed_after_suspend)
+        self.assertEqual(closed, [True, True])
+        check_dealloc(suspended)
+        self.assertEqual(closed, [True, True, True])
+
 
 class GeneratorThrowTest(unittest.TestCase):
 
