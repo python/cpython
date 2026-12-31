@@ -1,5 +1,5 @@
-This is Python version 3.16.0 alpha 0
-=====================================
+This is Python version 3.16.0 alpha 3+dev
+=========================================
 
 .. image:: https://github.com/python/cpython/actions/workflows/build.yml/badge.svg?branch=main&event=push
    :alt: CPython build status on GitHub Actions
@@ -73,11 +73,11 @@ On macOS, there are additional configure and build options related
 to macOS framework and universal builds.  Refer to `Mac/README.rst
 <https://github.com/python/cpython/blob/main/Mac/README.rst>`_.
 
-On Windows, see `PCbuild/readme.txt
-<https://github.com/python/cpython/blob/main/PCbuild/readme.txt>`_.
+On Windows, see `Platforms/Windows/readme.txt
+<https://github.com/python/cpython/blob/main/Platforms/Windows/readme.txt>`_.
 
-To build Windows packages, see `PC/layout/README.md
-<https://github.com/python/cpython/blob/main/PC/layout/README.md>`_.
+To build Windows packages, see `Platforms/Windows/layout/README.md
+<https://github.com/python/cpython/blob/main/Platforms/Windows/layout/README.md>`_.
 
 If you wish, you can create a subdirectory and invoke configure from there.
 For example::
@@ -91,7 +91,7 @@ For example::
 (This will fail if you *also* built at the top-level directory.  You should do
 a ``make clean`` at the top-level first.)
 
-To get an optimized build of Python, ``configure --enable-optimizations``
+To get an optimized build of Python, run ``configure --enable-optimizations``
 before you run ``make``.  This sets the default make targets up to enable
 Profile Guided Optimization (PGO) and may be used to auto-enable Link Time
 Optimization (LTO) on some platforms.  For more details, see the sections

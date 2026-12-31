@@ -2,6 +2,7 @@ import itertools
 import io
 import json
 import os
+from pathlib import Path, PureWindowsPath
 import platform
 import sys
 import tempfile
@@ -9,6 +10,7 @@ import threading
 import time
 
 from .collector import Collector, filter_internal_frames
+from .module_utils import extract_module_name, get_python_path_info
 from .opcode_utils import get_opcode_info, format_opcode
 try:
     from _remote_debugging import THREAD_STATUS_HAS_GIL, THREAD_STATUS_ON_CPU, THREAD_STATUS_UNKNOWN, THREAD_STATUS_GIL_REQUESTED, THREAD_STATUS_HAS_EXCEPTION, THREAD_STATUS_MAIN_THREAD
@@ -144,6 +146,8 @@ class GeckoCollector(Collector):
         self.opcodes_enabled = opcodes
         self.start_time = time.monotonic() * 1000  # milliseconds since start
 
+        self._path_info = get_python_path_info()
+
         # Global string table (shared across all threads)
         self.global_strings = ["(root)"]  # Start with root
         self.global_string_map = {"(root)": 0}
@@ -245,10 +249,9 @@ class GeckoCollector(Collector):
 
         first_time = times[0]
 
-        # Update interval calculation
-        if self.sample_count > 0 and self.last_sample_time > 0:
-            self.interval = (times[-1] - self.last_sample_time) / self.sample_count
-        self.last_sample_time = times[-1]
+        # Binary replay can deliver batches from different threads out of
+        # order, so keep the latest time seen rather than the last one.
+        self.last_sample_time = max(self.last_sample_time, times[-1])
 
         # Process async tasks
         if stack_frames and hasattr(stack_frames[0], "awaited_by"):
@@ -368,11 +371,10 @@ class GeckoCollector(Collector):
         if self.opcodes_enabled and frames:
             leaf_frame = frames[0]
             filename, location, funcname, opcode = leaf_frame
-            if isinstance(location, tuple):
-                lineno, _, col_offset, _ = location
+            if location is None:
+                lineno, col_offset = None, -1
             else:
-                lineno = location
-                col_offset = -1
+                lineno, _, col_offset, _ = location
 
             current_state = (opcode, lineno, col_offset, funcname, filename)
 
@@ -541,19 +543,15 @@ class GeckoCollector(Collector):
 
         for frame_tuple in reversed(frames):
             # frame_tuple is (filename, location, funcname, opcode)
-            # location is (lineno, end_lineno, col_offset, end_col_offset) or just lineno
             filename, location, funcname, opcode = frame_tuple
-            if isinstance(location, tuple):
-                lineno, end_lineno, col_offset, end_col_offset = location
+            if location is None:
+                lineno, col_offset = None, -1
             else:
-                # Legacy format: location is just lineno
-                lineno = location
-                col_offset = -1
-                end_col_offset = -1
+                lineno, _, col_offset, _ = location
 
-            # Get or create function
+            firstlineno = getattr(frame_tuple, "firstlineno", None)
             func_idx = self._get_or_create_func(
-                thread_data, filename, funcname, lineno
+                thread_data, filename, funcname, firstlineno
             )
 
             # Get or create frame (include column for precise source location)
@@ -581,10 +579,10 @@ class GeckoCollector(Collector):
 
         return prefix_stack_idx
 
-    def _get_or_create_func(self, thread_data, filename, funcname, lineno):
+    def _get_or_create_func(self, thread_data, filename, funcname, firstlineno):
         """Get or create a function entry."""
         func_cache = thread_data["_funcCache"]
-        func_key = (filename, funcname)
+        func_key = (filename, funcname, firstlineno)
 
         if func_key in func_cache:
             return func_cache[func_key]
@@ -617,9 +615,9 @@ class GeckoCollector(Collector):
         func_resources.append(resource_idx)
 
         if is_python:
-            filename_idx = self._intern_string(os.path.basename(filename))
+            filename_idx = self._intern_string(filename)
             func_filenames.append(filename_idx)
-            func_line_numbers.append(lineno)
+            func_line_numbers.append(firstlineno)
         else:
             func_filenames.append(None)
             func_line_numbers.append(None)
@@ -643,9 +641,32 @@ class GeckoCollector(Collector):
         resource_types = resource_table["type"]
 
         resource_idx = len(resource_names)
-        resource_name = (
-            os.path.basename(filename) if "/" in filename else filename
-        )
+        if not filename or filename.startswith("<"):
+            resource_name = filename
+        else:
+            module_name, module_type = extract_module_name(
+                filename.replace("\\", "/"), self._path_info
+            )
+            if module_type != "other":
+                resource_name = module_name
+            else:
+                path = (
+                    PureWindowsPath(filename)
+                    if ("\\" in filename or (len(filename) > 1 and filename[1] == ":"))
+                    else Path(filename)
+                )
+                if path.is_absolute() or bool(path.anchor):
+                    parent = path.parent.name
+                    name = path.name
+                    if name == "__init__.py" and parent:
+                        resource_name = parent
+                    elif parent:
+                        resource_name = f"{parent}/{name}"
+                    else:
+                        resource_name = name or filename
+                else:
+                    resource_name = module_name
+
         name_idx = self._intern_string(resource_name)
 
         resource_libs.append(None)
@@ -732,9 +753,6 @@ class GeckoCollector(Collector):
 
     def export(self, filename):
         """Export the profile to a Gecko JSON file."""
-        if self.sample_count > 0 and self.last_sample_time > 0:
-            self.interval = self.last_sample_time / self.sample_count
-
         # Spinner for progress indication
         spinner = itertools.cycle(['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'])
         stop_spinner = threading.Event()
@@ -864,6 +882,8 @@ class GeckoCollector(Collector):
     def _prepare_for_serialization(self):
         if self.exported:
             raise RuntimeError("GeckoCollector has already been exported")
+        if self.sample_count > 0 and self.last_sample_time > 0:
+            self.interval = self.last_sample_time / self.sample_count
         self._finalize_markers()
         for thread_data in self.threads.values():
             thread_data["_spill"].prepare_read()

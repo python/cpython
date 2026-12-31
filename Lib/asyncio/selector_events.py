@@ -38,6 +38,10 @@ if _HAS_SENDMSG:
     except OSError:
         # Fallback to send
         _HAS_SENDMSG = False
+    else:
+        if SC_IOV_MAX <= 0:
+            # sysconf() returns -1 when the limit is indeterminate.
+            SC_IOV_MAX = 16  # _XOPEN_IOV_MAX, the POSIX minimum
 
 def _test_selector_event(selector, fd, event):
     # Test if the selector is monitoring 'event' events
@@ -226,6 +230,10 @@ class BaseSelectorEventLoop(base_events.BaseEventLoop):
         transport = None
         try:
             protocol = protocol_factory()
+            if server is not None and not server.is_serving():
+                # The server was closed after the connection was accepted.
+                conn.close()
+                return
             waiter = self.create_future()
             if sslcontext:
                 transport = self._make_ssl_transport(
@@ -253,7 +261,9 @@ class BaseSelectorEventLoop(base_events.BaseEventLoop):
         except (SystemExit, KeyboardInterrupt):
             raise
         except BaseException as exc:
-            if self._debug:
+            if transport is None:
+                conn.close()
+            if transport is None or self._debug:
                 context = {
                     'message':
                         'Error on transport creation for incoming connection',
@@ -389,7 +399,11 @@ class BaseSelectorEventLoop(base_events.BaseEventLoop):
         handle = self._add_reader(fd, self._sock_recv, fut, sock, n)
         fut.add_done_callback(
             functools.partial(self._sock_read_done, fd, handle=handle))
-        return await fut
+        try:
+            return await fut
+        finally:
+            # Needed to break cycles when an exception occurs.
+            fut = None
 
     def _sock_read_done(self, fd, fut, handle=None):
         if handle is None or not handle.cancelled():
@@ -410,6 +424,8 @@ class BaseSelectorEventLoop(base_events.BaseEventLoop):
             fut.set_exception(exc)
         else:
             fut.set_result(data)
+        finally:
+            fut = None
 
     async def sock_recv_into(self, sock, buf):
         """Receive data from the socket.
@@ -430,7 +446,11 @@ class BaseSelectorEventLoop(base_events.BaseEventLoop):
         handle = self._add_reader(fd, self._sock_recv_into, fut, sock, buf)
         fut.add_done_callback(
             functools.partial(self._sock_read_done, fd, handle=handle))
-        return await fut
+        try:
+            return await fut
+        finally:
+            # Needed to break cycles when an exception occurs.
+            fut = None
 
     def _sock_recv_into(self, fut, sock, buf):
         # _sock_recv_into() can add itself as an I/O callback if the operation
@@ -448,6 +468,8 @@ class BaseSelectorEventLoop(base_events.BaseEventLoop):
             fut.set_exception(exc)
         else:
             fut.set_result(nbytes)
+        finally:
+            fut = None
 
     async def sock_recvfrom(self, sock, bufsize):
         """Receive a datagram from a datagram socket.
@@ -470,7 +492,11 @@ class BaseSelectorEventLoop(base_events.BaseEventLoop):
         handle = self._add_reader(fd, self._sock_recvfrom, fut, sock, bufsize)
         fut.add_done_callback(
             functools.partial(self._sock_read_done, fd, handle=handle))
-        return await fut
+        try:
+            return await fut
+        finally:
+            # Needed to break cycles when an exception occurs.
+            fut = None
 
     def _sock_recvfrom(self, fut, sock, bufsize):
         # _sock_recvfrom() can add itself as an I/O callback if the operation
@@ -488,6 +514,8 @@ class BaseSelectorEventLoop(base_events.BaseEventLoop):
             fut.set_exception(exc)
         else:
             fut.set_result(result)
+        finally:
+            fut = None
 
     async def sock_recvfrom_into(self, sock, buf, nbytes=0):
         """Receive data from the socket.
@@ -512,7 +540,11 @@ class BaseSelectorEventLoop(base_events.BaseEventLoop):
                                   nbytes)
         fut.add_done_callback(
             functools.partial(self._sock_read_done, fd, handle=handle))
-        return await fut
+        try:
+            return await fut
+        finally:
+            # Needed to break cycles when an exception occurs.
+            fut = None
 
     def _sock_recvfrom_into(self, fut, sock, buf, bufsize):
         # _sock_recv_into() can add itself as an I/O callback if the operation
@@ -530,6 +562,8 @@ class BaseSelectorEventLoop(base_events.BaseEventLoop):
             fut.set_exception(exc)
         else:
             fut.set_result(result)
+        finally:
+            fut = None
 
     async def sock_sendall(self, sock, data):
         """Send data to the socket.
@@ -561,7 +595,11 @@ class BaseSelectorEventLoop(base_events.BaseEventLoop):
                                   memoryview(data), [n])
         fut.add_done_callback(
             functools.partial(self._sock_write_done, fd, handle=handle))
-        return await fut
+        try:
+            return await fut
+        finally:
+            # Needed to break cycles when an exception occurs.
+            fut = None
 
     def _sock_sendall(self, fut, sock, view, pos):
         if fut.done():
@@ -576,6 +614,8 @@ class BaseSelectorEventLoop(base_events.BaseEventLoop):
             raise
         except BaseException as exc:
             fut.set_exception(exc)
+            # Needed to break cycles when an exception occurs.
+            fut = None
             return
 
         start += n
@@ -607,7 +647,11 @@ class BaseSelectorEventLoop(base_events.BaseEventLoop):
                                   address)
         fut.add_done_callback(
             functools.partial(self._sock_write_done, fd, handle=handle))
-        return await fut
+        try:
+            return await fut
+        finally:
+            # Needed to break cycles when an exception occurs.
+            fut = None
 
     def _sock_sendto(self, fut, sock, data, address):
         if fut.done():
@@ -623,6 +667,8 @@ class BaseSelectorEventLoop(base_events.BaseEventLoop):
             fut.set_exception(exc)
         else:
             fut.set_result(n)
+        finally:
+            fut = None
 
     async def sock_connect(self, sock, address):
         """Connect to a remote socket at address.
@@ -711,7 +757,11 @@ class BaseSelectorEventLoop(base_events.BaseEventLoop):
             raise ValueError("the socket must be non-blocking")
         fut = self.create_future()
         self._sock_accept(fut, sock)
-        return await fut
+        try:
+            return await fut
+        finally:
+            # Needed to break cycles when an exception occurs.
+            fut = None
 
     def _sock_accept(self, fut, sock):
         # gh-153761: _sock_accept must not scheduled with already cancelled future
@@ -732,13 +782,15 @@ class BaseSelectorEventLoop(base_events.BaseEventLoop):
             fut.set_exception(exc)
         else:
             fut.set_result((conn, address))
+        finally:
+            fut = None
 
     async def _sendfile_native(self, transp, file, offset, count):
         del self._transports[transp._sock_fd]
         resume_reading = transp.is_reading()
         transp.pause_reading()
-        await transp._make_empty_waiter()
         try:
+            await transp._make_empty_waiter()
             return await self.sock_sendfile(transp._sock, file, offset, count,
                                             fallback=False)
         finally:
@@ -1093,7 +1145,9 @@ class _SelectorSocketTransport(_SelectorTransport):
             # Not all was written; register write handler.
             self._add_writer(self._sock_fd, self._write_ready)
 
-        # Add it to the buffer.
+        # Add it to the buffer as a view, so partial sends don't copy it.
+        if not isinstance(data, memoryview):
+            data = memoryview(data)
         self._buffer.append(data)
         self._buffer_size += len(data)
         self._maybe_pause_protocol()
@@ -1125,7 +1179,9 @@ class _SelectorSocketTransport(_SelectorTransport):
                 self._loop._remove_writer(self._sock_fd)
                 if self._empty_waiter is not None:
                     self._empty_waiter.set_result(None)
-                if self._closing:
+                # gh-156512: don't let _call_connection_lost be called twice
+                if self._closing and not self._conn_lost:
+                    self._conn_lost += 1
                     self._call_connection_lost(None)
                 elif self._eof:
                     self._sock.shutdown(socket.SHUT_WR)
@@ -1171,7 +1227,9 @@ class _SelectorSocketTransport(_SelectorTransport):
                 self._loop._remove_writer(self._sock_fd)
                 if self._empty_waiter is not None:
                     self._empty_waiter.set_result(None)
-                if self._closing:
+                # gh-156512: don't let _call_connection_lost be called twice
+                if self._closing and not self._conn_lost:
+                    self._conn_lost += 1
                     self._call_connection_lost(None)
                 elif self._eof:
                     self._sock.shutdown(socket.SHUT_WR)
@@ -1198,8 +1256,13 @@ class _SelectorSocketTransport(_SelectorTransport):
             return
 
         for data in list_of_data:
+            # gh-155888: an empty chunk can never be drained, so never buffer it
+            if not data:
+                continue
             self._buffer.append(memoryview(data))
             self._buffer_size += len(data)
+        if not self._buffer:
+            return
         self._write_ready()
         # If the entire buffer couldn't be written, register a write handler
         if self._buffer:
@@ -1214,6 +1277,7 @@ class _SelectorSocketTransport(_SelectorTransport):
             super()._call_connection_lost(exc)
         finally:
             self._write_ready = None
+            self._read_ready_cb = None
             if self._empty_waiter is not None:
                 self._empty_waiter.set_exception(
                     ConnectionError("Connection is closed by peer"))

@@ -84,22 +84,6 @@ module _posixsubprocess
 [clinic start generated code]*/
 /*[clinic end generated code: output=da39a3ee5e6b4b0d input=c62211df27cf7334]*/
 
-/*[python input]
-class pid_t_converter(CConverter):
-    type = 'pid_t'
-    format_unit = '" _Py_PARSE_PID "'
-
-    def parse_arg(self, argname, displayname, *, limited_capi):
-        return self.format_code("""
-            {paramname} = PyLong_AsPid({argname});
-            if ({paramname} == -1 && PyErr_Occurred()) {{{{
-                goto exit;
-            }}}}
-            """,
-            argname=argname)
-[python start generated code]*/
-/*[python end generated code: output=da39a3ee5e6b4b0d input=c94349aa1aad151d]*/
-
 #include "clinic/_posixsubprocess.c.h"
 
 /* Convert ASCII to a positive int, no libc call. no overflow. -1 on error. */
@@ -148,12 +132,13 @@ _sanity_check_python_fd_sequence(PyObject *fd_sequence)
     long prev_fd = -1;
     for (seq_idx = 0; seq_idx < PyTuple_GET_SIZE(fd_sequence); ++seq_idx) {
         PyObject* py_fd = PyTuple_GET_ITEM(fd_sequence, seq_idx);
+        int overflow;
         long iter_fd;
         if (!PyLong_Check(py_fd)) {
             return 1;
         }
-        iter_fd = PyLong_AsLong(py_fd);
-        if (iter_fd < 0 || iter_fd <= prev_fd || iter_fd > INT_MAX) {
+        iter_fd = PyLong_AsLongAndOverflow(py_fd, &overflow);
+        if (overflow || iter_fd < 0 || iter_fd <= prev_fd || iter_fd > INT_MAX) {
             /* Negative, overflow, unsorted, too big for a fd. */
             return 1;
         }
@@ -368,7 +353,8 @@ _close_range_except(int start_fd,
                     int (*closer)(int, int))
 {
     if (end_fd == -1) {
-        end_fd = Py_MIN(safe_get_max_fd(), INT_MAX);
+        end_fd = safe_get_max_fd();
+        end_fd = Py_MIN(end_fd, INT_MAX);
     }
     Py_ssize_t keep_seq_idx;
     /* As fds_to_keep is sorted we can loop through the list closing
@@ -388,20 +374,26 @@ _close_range_except(int start_fd,
     return 0;
 }
 
-#if defined(__linux__) && defined(HAVE_SYS_SYSCALL_H)
+#if defined(_Py_HAVE_GETDENTS64) \
+    || (defined(__linux__) && defined(HAVE_SYS_SYSCALL_H))
+
+#ifdef _Py_HAVE_GETDENTS64
+#  define py_dirent64 dirent64
+#else
 /* It doesn't matter if d_name has room for NAME_MAX chars; we're using this
  * only to read a directory of short file descriptor number names.  The kernel
  * will return an error if we didn't give it enough space.  Highly Unlikely.
  * This structure is very old and stable: It will not change unless the kernel
  * chooses to break compatibility with all existing binaries.  Highly Unlikely.
  */
-struct linux_dirent64 {
+struct py_dirent64 {
    unsigned long long d_ino;
    long long d_off;
    unsigned short d_reclen;     /* Length of this linux_dirent */
    unsigned char  d_type;
    char           d_name[256];  /* Filename (null-terminated) */
 };
+#endif  // !_Py_HAVE_GETDENTS64
 
 static int
 _brute_force_closer(int first, int last)
@@ -441,19 +433,31 @@ _close_open_fds_safe(int start_fd, int *fds_to_keep, Py_ssize_t fds_to_keep_len)
                             _brute_force_closer);
         return;
     } else {
-        char buffer[sizeof(struct linux_dirent64)];
-        int bytes;
-        while ((bytes = syscall(SYS_getdents64, fd_dir_fd,
-                                (struct linux_dirent64 *)buffer,
-                                sizeof(buffer))) > 0) {
-            struct linux_dirent64 *entry;
+        char buffer[sizeof(struct py_dirent64)];
+        Py_ssize_t bytes;
+        while (1) {
+#ifdef _Py_HAVE_GETDENTS64
+            /* musl <1.2.4 headers expose `getdents64` as an alias for `getdents`, whose buffer parameter
+             * is `struct dirent *`. We use `void *` to support both that interface and the glibc declaration
+             * without an incompatible-pointer diagnostic.
+             */
+            bytes = getdents64(fd_dir_fd, (void *)buffer, sizeof(buffer));
+#else
+            bytes = syscall(SYS_getdents64, fd_dir_fd,
+                            (struct py_dirent64 *)buffer, sizeof(buffer));
+#endif
+            if (bytes <= 0) {
+                break;
+            }
+
+            struct py_dirent64 *entry;
             int offset;
 #ifdef _Py_MEMORY_SANITIZER
             __msan_unpoison(buffer, bytes);
 #endif
             for (offset = 0; offset < bytes; offset += entry->d_reclen) {
                 int fd;
-                entry = (struct linux_dirent64 *)(buffer + offset);
+                entry = (struct py_dirent64 *)(buffer + offset);
                 if ((fd = _pos_int_from_ascii(entry->d_name)) < 0)
                     continue;  /* Not a number. */
                 if (fd != fd_dir_fd && fd >= start_fd &&
@@ -1056,6 +1060,7 @@ subprocess_fork_exec_impl(PyObject *module, PyObject *process_args,
         return NULL;
     }
     if (_sanity_check_python_fd_sequence(py_fds_to_keep)) {
+        assert(!PyErr_Occurred());
         PyErr_SetString(PyExc_ValueError, "bad value(s) in fds_to_keep");
         return NULL;
     }
@@ -1084,20 +1089,22 @@ subprocess_fork_exec_impl(PyObject *module, PyObject *process_args,
         if (converted_args == NULL)
             goto cleanup;
         for (Py_ssize_t arg_num = 0; arg_num < num_args; ++arg_num) {
-            PyObject *borrowed_arg, *converted_arg;
+            PyObject *arg, *converted_arg;
             if (PySequence_Fast_GET_SIZE(fast_args) != num_args) {
                 PyErr_SetString(PyExc_RuntimeError, "args changed during iteration");
                 goto cleanup;
             }
-            borrowed_arg = PySequence_Fast_GET_ITEM(fast_args, arg_num);
-            /* borrowed_arg is only borrowed; its __fspath__() may run Python
-               that drops fast_args' last reference to it. */
-            Py_INCREF(borrowed_arg);
-            if (PyUnicode_FSConverter(borrowed_arg, &converted_arg) == 0) {
-                Py_DECREF(borrowed_arg);
+            /* Use a strong reference: fast_args may be the caller's list, and
+               __fspath__() or another thread may remove the item from it. */
+            arg = PySequence_GetItem(fast_args, arg_num);
+            if (arg == NULL) {
                 goto cleanup;
             }
-            Py_DECREF(borrowed_arg);
+            if (PyUnicode_FSConverter(arg, &converted_arg) == 0) {
+                Py_DECREF(arg);
+                goto cleanup;
+            }
+            Py_DECREF(arg);
             PyTuple_SET_ITEM(converted_args, arg_num, converted_arg);
         }
 

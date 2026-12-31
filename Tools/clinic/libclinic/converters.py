@@ -4,11 +4,12 @@ import sys
 from types import NoneType
 from typing import Any
 
+import libclinic
 from libclinic import fail, NullType, unspecified, NULL, c_bytes_repr, c_unichar_repr
 from libclinic.function import (
     Function, Parameter,
-    CALLABLE, STATIC_METHOD, CLASS_METHOD, METHOD_INIT, METHOD_NEW,
-    GETTER, SETTER)
+    CALLABLE, STATIC_METHOD, CLASS_METHOD, METHOD_INIT, METHOD_NEW, SLOT,
+    ACCESSORS)
 from libclinic.codegen import CRenderData, TemplateDict
 from libclinic.converter import (
     CConverter, legacy_converters, add_legacy_c_converter)
@@ -467,27 +468,13 @@ class Py_ssize_t_converter(CConverter):
                 argname=argname,
             )
         if self.format_unit == 'n':
-            if limited_capi:
-                PyNumber_Index = 'PyNumber_Index'
-            else:
-                PyNumber_Index = '_PyNumber_Index'
-                self.add_include('pycore_abstract.h', '_PyNumber_Index()')
             return self.format_code("""
-                {{{{
-                    Py_ssize_t ival = -1;
-                    PyObject *iobj = {PyNumber_Index}({argname});
-                    if (iobj != NULL) {{{{
-                        ival = PyLong_AsSsize_t(iobj);
-                        Py_DECREF(iobj);
-                    }}}}
-                    if (ival == -1 && PyErr_Occurred()) {{{{
-                        goto exit;
-                    }}}}
-                    {paramname} = ival;{non_negative_check}
-                }}}}
+                {paramname} = PyNumber_AsSsize_t({argname}, PyExc_OverflowError);
+                if ({paramname} == -1 && PyErr_Occurred()) {{{{
+                    goto exit;
+                }}}}{non_negative_check}
                 """,
                 argname=argname,
-                PyNumber_Index=PyNumber_Index,
                 non_negative_check=non_negative_check,
             )
         if not limited_capi:
@@ -595,6 +582,60 @@ class fildes_converter(CConverter):
         return self.format_code("""
             {paramname} = PyObject_AsFileDescriptor({argname});
             if ({paramname} < 0) {{{{
+                goto exit;
+            }}}}
+            """,
+            argname=argname)
+
+
+class gid_t_converter(CConverter):
+    type = 'gid_t'
+    converter = '_Py_Gid_Converter'
+
+
+class uid_t_converter(CConverter):
+    type = 'uid_t'
+    converter = '_Py_Uid_Converter'
+
+
+class pid_t_converter(CConverter):
+    type = 'pid_t'
+    format_unit = '" _Py_PARSE_PID "'
+
+    def parse_arg(self, argname: str, displayname: str, *, limited_capi: bool) -> str | None:
+        return self.format_code("""
+            {paramname} = PyLong_AsPid({argname});
+            if ({paramname} == (pid_t)(-1) && PyErr_Occurred()) {{{{
+                goto exit;
+            }}}}
+            """,
+            argname=argname)
+
+
+class Py_off_t_converter(CConverter):
+    type = 'Py_off_t'
+    converter = '_Py_Off_t_Converter'
+
+    def use_converter(self) -> None:
+        self.add_include('pycore_fileutils.h', '_Py_Off_t_Converter()')
+
+
+class BOOL_converter(int_converter):
+    type = 'BOOL'
+
+
+class DWORD_converter(unsigned_long_converter):
+    type = 'DWORD'
+
+
+class HANDLE_converter(CConverter):
+    type = 'HANDLE'
+    format_unit = '"_Py_PARSE_UINTPTR"'
+
+    def parse_arg(self, argname: str, displayname: str, *, limited_capi: bool) -> str | None:
+        return self.format_code("""
+            {paramname} = PyLong_AsVoidPtr({argname});
+            if (!{paramname} && PyErr_Occurred()) {{{{
                 goto exit;
             }}}}
             """,
@@ -781,12 +822,13 @@ class str_converter(CConverter):
             return ""
 
     def parse_arg(self, argname: str, displayname: str, *, limited_capi: bool) -> str | None:
-        if self.format_unit == 's':
-            return self.format_code("""
-                if (!PyUnicode_Check({argname})) {{{{
-                    {bad_argument}
-                    goto exit;
-                }}}}
+        if self.format_unit not in ('s', 'z'):
+            return super().parse_arg(argname, displayname, limited_capi=limited_capi)
+
+        # Decode a value already known to be a str.  Shared by 's' and 'z',
+        # which differ only in whether None is also accepted.
+        if limited_capi:
+            decode = """
                 Py_ssize_t {length_name};
                 {paramname} = PyUnicode_AsUTF8AndSize({argname}, &{length_name});
                 if ({paramname} == NULL) {{{{
@@ -796,35 +838,52 @@ class str_converter(CConverter):
                     PyErr_SetString(PyExc_ValueError, "embedded null character");
                     goto exit;
                 }}}}
-                """,
-                argname=argname,
-                bad_argument=self.bad_argument(displayname, 'str', limited_capi=limited_capi),
-                length_name=self.length_name)
+                """
+        else:
+            # _PyUnicode_AsUTF8NoNUL() is the same code, but its Py_ssize_t
+            # stays in the callee's frame.  An address-taken local here would
+            # give every generated parser a stack protector canary.
+            self.add_include('pycore_unicodeobject.h',
+                             '_PyUnicode_AsUTF8NoNUL()')
+            decode = """
+                {paramname} = _PyUnicode_AsUTF8NoNUL({argname});
+                if ({paramname} == NULL) {{{{
+                    goto exit;
+                }}}}
+                """
+
         if self.format_unit == 'z':
-            return self.format_code("""
+            expected = 'str or None'
+            code = """
                 if ({argname} == Py_None) {{{{
                     {paramname} = NULL;
                 }}}}
                 else if (PyUnicode_Check({argname})) {{{{
-                    Py_ssize_t {length_name};
-                    {paramname} = PyUnicode_AsUTF8AndSize({argname}, &{length_name});
-                    if ({paramname} == NULL) {{{{
-                        goto exit;
-                    }}}}
-                    if (strlen({paramname}) != (size_t){length_name}) {{{{
-                        PyErr_SetString(PyExc_ValueError, "embedded null character");
-                        goto exit;
-                    }}}}
+                    {decode}
                 }}}}
                 else {{{{
                     {bad_argument}
                     goto exit;
                 }}}}
-                """,
-                argname=argname,
-                bad_argument=self.bad_argument(displayname, 'str or None', limited_capi=limited_capi),
-                length_name=self.length_name)
-        return super().parse_arg(argname, displayname, limited_capi=limited_capi)
+                """
+        else:
+            expected = 'str'
+            code = """
+                if (!PyUnicode_Check({argname})) {{{{
+                    {bad_argument}
+                    goto exit;
+                }}}}
+                {decode}
+                """
+
+        return self.format_code(
+            libclinic.linear_format(
+                libclinic.normalize_snippet(code),
+                decode=libclinic.normalize_snippet(decode)),
+            argname=argname,
+            bad_argument=self.bad_argument(displayname, expected,
+                                           limited_capi=limited_capi),
+            length_name=self.length_name)
 
 #
 # This is the fourth or fifth rewrite of registering all the
@@ -1124,7 +1183,7 @@ def correct_name_for_self(
         f: Function,
         parser: bool = False
 ) -> tuple[str, str]:
-    if f.kind in {CALLABLE, METHOD_INIT, GETTER, SETTER}:
+    if f.kind in {CALLABLE, METHOD_INIT, SLOT} | ACCESSORS:
         if f.cls:
             return "PyObject *", "self"
         return "PyObject *", "module"
@@ -1153,8 +1212,10 @@ class self_converter(CConverter):
     format_unit = ''
     specified_type: str | None = None
 
-    def converter_init(self, *, type: str | None = None) -> None:
+    def converter_init(self, *, type: str | None = None,
+                       always_reject_kwargs: bool = False) -> None:
         self.specified_type = type
+        self.always_reject_kwargs = always_reject_kwargs
 
     def pre_render(self) -> None:
         f = self.function
@@ -1271,7 +1332,7 @@ class VarPosCConverter(CConverter):
         raise AssertionError('should never be called')
 
     def parse_vararg(self, *, pos_only: int, min_pos: int, max_pos: int,
-                     fastcall: bool, limited_capi: bool) -> str:
+                     vectorcall: bool, limited_capi: bool) -> str:
         raise NotImplementedError
 
 
@@ -1279,13 +1340,22 @@ class varpos_tuple_converter(VarPosCConverter):
     type = 'PyObject *'
     c_init_default = 'NULL'
 
+    @property
+    def borrowed(self) -> bool:
+        f = self.function
+        return (not f.vectorcall and not f.tp_vectorcall
+                # skip self, next is this converter
+                and list(f.parameters.values())[1].is_vararg())
+
     def cleanup(self) -> str:
+        if self.borrowed:
+            return ''
         return f"""Py_XDECREF({self.parser_name});\n"""
 
     def parse_vararg(self, *, pos_only: int, min_pos: int, max_pos: int,
-                     fastcall: bool, limited_capi: bool) -> str:
+                     vectorcall: bool, limited_capi: bool) -> str:
         paramname = self.parser_name
-        if fastcall:
+        if vectorcall:
             if limited_capi:
                 if min(pos_only, min_pos) < max_pos:
                     size = f'Py_MAX(nargs - {max_pos}, 0)'
@@ -1327,6 +1397,8 @@ class varpos_tuple_converter(VarPosCConverter):
                         goto exit;
                     }}}}
                     """
+            elif self.borrowed:
+                return f"{paramname} = args;\n"
             else:
                 return f"{paramname} = Py_NewRef(args);\n"
 
@@ -1336,12 +1408,12 @@ class varpos_array_converter(VarPosCConverter):
     length = True
 
     def parse_vararg(self, *, pos_only: int, min_pos: int, max_pos: int,
-                     fastcall: bool, limited_capi: bool) -> str:
+                     vectorcall: bool, limited_capi: bool) -> str:
         paramname = self.parser_name
-        if not fastcall:
+        if not vectorcall:
             self.add_include('pycore_tuple.h', '_PyTuple_ITEMS()')
-        start = 'args' if fastcall else '_PyTuple_ITEMS(args)'
-        size = 'nargs' if fastcall else 'PyTuple_GET_SIZE(args)'
+        start = 'args' if vectorcall else '_PyTuple_ITEMS(args)'
+        size = 'nargs' if vectorcall else 'PyTuple_GET_SIZE(args)'
         if max_pos:
             if min(pos_only, min_pos) < max_pos:
                 start = f'{size} > {max_pos} ? {start} + {max_pos} : {start}'
@@ -1364,7 +1436,7 @@ class VarKeywordCConverter(CConverter):
     def parse_arg(self, argname: str, displayname: str, *, limited_capi: bool) -> str | None:
         raise AssertionError('should never be called')
 
-    def parse_var_keyword(self) -> str:
+    def parse_var_keyword(self, *, vectorcall: bool) -> str:
         raise NotImplementedError
 
 
@@ -1373,18 +1445,23 @@ class var_keyword_dict_converter(VarKeywordCConverter):
     c_init_default = 'NULL'
 
     def cleanup(self) -> str:
+        # Only the vectorcall builds a dict.
+        if not self.function.tp_vectorcall:
+            return ''
         return f'Py_XDECREF({self.parser_name});\n'
 
-    def parse_var_keyword(self) -> str:
+    def parse_var_keyword(self, *, vectorcall: bool) -> str:
+        # NULL when there are no keywords: no call allocates an empty dict.
         param_name = self.parser_name
-        return f"""
-            if (kwargs == NULL) {{{{
-                {param_name} = PyDict_New();
-                if ({param_name} == NULL) {{{{
-                    goto exit;
+        if vectorcall:
+            return f"""
+                if (kwnames != NULL) {{{{
+                    {param_name} = _PyStack_AsDict(args + nargs, kwnames);
+                    if ({param_name} == NULL) {{{{
+                        goto exit;
+                    }}}}
                 }}}}
-            }}}}
-            else {{{{
-                {param_name} = Py_NewRef(kwargs);
-            }}}}
-            """
+                """
+        if not self.function.tp_vectorcall:
+            return f"{param_name} = kwargs;\n"
+        return f"{param_name} = Py_XNewRef(kwargs);\n"

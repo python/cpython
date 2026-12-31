@@ -1,0 +1,2 @@
+Fix :func:`annotationlib.call_evaluate_function` raising :exc:`AttributeError`
+for ``Format.STRING`` when the evaluator only supports ``Format.VALUE``.

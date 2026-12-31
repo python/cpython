@@ -2,6 +2,7 @@
 
 # flake8: noqa
 
+import socket
 import sys
 
 # This relies on each of the submodules having an __all__ variable.
@@ -10,36 +11,109 @@ from .coroutines import *
 from .events import *
 from .exceptions import *
 from .futures import *
-from .graph import *
-from .locks import *
 from .protocols import *
 from .runners import *
-from .queues import *
-from .streams import *
-from .subprocess import *
 from .tasks import *
-from .taskgroups import *
-from .timeouts import *
-from .threads import *
 from .transports import *
 
-__all__ = (base_events.__all__ +
-           coroutines.__all__ +
-           events.__all__ +
-           exceptions.__all__ +
-           futures.__all__ +
-           graph.__all__ +
-           locks.__all__ +
-           protocols.__all__ +
-           runners.__all__ +
-           queues.__all__ +
-           streams.__all__ +
-           subprocess.__all__ +
-           tasks.__all__ +
-           taskgroups.__all__ +
-           threads.__all__ +
-           timeouts.__all__ +
-           transports.__all__)
+# A star import cannot be lazy, so the names are listed explicitly.
+lazy from .graph import (
+    capture_call_graph,
+    format_call_graph,
+    print_call_graph,
+    FrameCallGraphEntry,
+    FutureCallGraph,
+)
+lazy from .locks import (
+    Lock,
+    Event,
+    Condition,
+    Semaphore,
+    BoundedSemaphore,
+    Barrier,
+)
+lazy from .queues import (
+    Queue,
+    PriorityQueue,
+    LifoQueue,
+    QueueFull,
+    QueueEmpty,
+    QueueShutDown,
+)
+lazy from .streams import (
+    StreamReader,
+    StreamWriter,
+    StreamReaderProtocol,
+    open_connection,
+    start_server,
+)
+lazy from .subprocess import (
+    create_subprocess_exec,
+    create_subprocess_shell,
+)
+lazy from .taskgroups import (
+    TaskGroup,
+)
+lazy from .threads import (
+    to_thread,
+)
+lazy from .timeouts import (
+    Timeout,
+    timeout,
+    timeout_at,
+)
+
+__all__ = (
+    'capture_call_graph',
+    'format_call_graph',
+    'print_call_graph',
+    'FrameCallGraphEntry',
+    'FutureCallGraph',
+    'Lock',
+    'Event',
+    'Condition',
+    'Semaphore',
+    'BoundedSemaphore',
+    'Barrier',
+    'Queue',
+    'PriorityQueue',
+    'LifoQueue',
+    'QueueFull',
+    'QueueEmpty',
+    'QueueShutDown',
+    'StreamReader',
+    'StreamWriter',
+    'StreamReaderProtocol',
+    'open_connection',
+    'start_server',
+    'create_subprocess_exec',
+    'create_subprocess_shell',
+    'TaskGroup',
+    'to_thread',
+    'Timeout',
+    'timeout',
+    'timeout_at',
+)
+
+if hasattr(socket, 'AF_UNIX'):
+    lazy from .streams import (
+        open_unix_connection,
+        start_unix_server,
+    )
+    __all__ += (
+        'open_unix_connection',
+        'start_unix_server',
+    )
+
+__all__ += (base_events.__all__ +
+            coroutines.__all__ +
+            events.__all__ +
+            exceptions.__all__ +
+            futures.__all__ +
+            protocols.__all__ +
+            runners.__all__ +
+            tasks.__all__ +
+            transports.__all__)
 
 if sys.platform == 'win32':  # pragma: no cover
     from .windows_events import *

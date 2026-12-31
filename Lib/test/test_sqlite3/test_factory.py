@@ -21,6 +21,7 @@
 # 3. This notice may not be removed or altered from any source distribution.
 
 import unittest
+import weakref
 import sqlite3 as sqlite
 from collections.abc import Sequence
 
@@ -156,6 +157,25 @@ class RowFactoryTests(MemoryDatabaseMixin, unittest.TestCase):
         with self.assertRaises(AttributeError):
             del self.con.text_factory
 
+    def test_replace_active_row_factory(self):
+        class Factory:
+            def row(self, cursor, values):
+                cursor.row_factory = None
+                return factory_ref() is not None
+
+        cursor = self.con.cursor()
+        cursor.row_factory = Factory().row
+        factory_ref = weakref.ref(cursor.row_factory)
+        self.assertIs(cursor.execute("select 1").fetchone(), True)
+
+    def test_delete_cursor_row_factory(self):
+        # gh-149738: deleting row_factory should raise an exception
+        cur = self.con.cursor()
+        with self.assertRaises(AttributeError):
+            del cur.row_factory
+        # Executing a query here should succeed.
+        self.assertEqual(tuple(cur.execute("select 1").fetchone()), (1,))
+
     def test_sqlite_row_index_unicode(self):
         row = self.con.execute("select 1 as \xff").fetchone()
         self.assertEqual(row["\xff"], 1)
@@ -249,6 +269,17 @@ class RowFactoryTests(MemoryDatabaseMixin, unittest.TestCase):
             con.execute("insert into t values(?)", (b"x",))
             row = con.execute("select x from t").fetchone()
             self.assertRaisesRegex(TypeError, "unhashable", hash, row)
+
+    def test_sqlite_row_hash_reserved_value(self):
+        cur = self.con.execute("select 1 as a")
+
+        class Data(tuple):
+            def __hash__(self):
+                return ~hash(cur.description)
+
+        data = Data((1,))
+        self.assertEqual(hash(cur.description) ^ hash(data), -1)
+        hash(sqlite.Row(cur, data))  # Shouldn't crash.
 
     def test_sqlite_row_as_sequence(self):
         # Checks if the row object can act like a sequence.

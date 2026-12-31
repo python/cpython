@@ -28,14 +28,21 @@ _PySSL_msg_callback(int write_p, int version, int content_type,
 
     PyObject *exc = PyErr_GetRaisedException();
 
-    PyObject *ssl_socket;  /* ssl.SSLSocket or ssl.SSLObject */
-    if (ssl_obj->owner)
-        PyWeakref_GetRef(ssl_obj->owner, &ssl_socket);
-    else if (ssl_obj->Socket)
-        PyWeakref_GetRef(ssl_obj->Socket, &ssl_socket);
-    else
+    PyObject *ssl_socket = NULL;  /* ssl.SSLSocket or ssl.SSLObject */
+    int rc = 1;
+    if (ssl_obj->owner) {
+        rc = PyWeakref_GetRef(ssl_obj->owner, &ssl_socket);
+    }
+    else if (ssl_obj->Socket) {
+        rc = PyWeakref_GetRef(ssl_obj->Socket, &ssl_socket);
+    }
+    else {
         ssl_socket = (PyObject *)Py_NewRef(ssl_obj);
-    assert(ssl_socket != NULL);  // PyWeakref_GetRef() can return NULL
+    }
+    if (rc <= 0) {
+        assert(ssl_socket == NULL);
+        goto done;
+    }
 
     /* assume that OpenSSL verifies all payload and buf len is of sufficient
        length */
@@ -76,8 +83,9 @@ _PySSL_msg_callback(int write_p, int version, int content_type,
         buf, len
     );
     Py_XDECREF(res);
-    Py_XDECREF(ssl_socket);
+    Py_DECREF(ssl_socket);
 
+done:
     if (exc != NULL) {
         _PyErr_ChainExceptions1(exc);
     }
@@ -102,20 +110,28 @@ _PySSLContext_set_msg_callback(PyObject *op, PyObject *arg,
                                void *Py_UNUSED(closure))
 {
     PySSLContext *self = PySSLContext_CAST(op);
-    Py_CLEAR(self->msg_cb);
+    if (arg == NULL) {
+        PyErr_Format(PyExc_AttributeError,
+                     "attribute '_msg_callback' of '%.100s' objects "
+                     "cannot be deleted", Py_TYPE(op)->tp_name);
+        return -1;
+    }
+    if (arg != Py_None && !PyCallable_Check(arg)) {
+        PyErr_SetString(PyExc_TypeError,
+                        "not a callable object");
+        return -1;
+    }
+    /* Releasing the old callback can run arbitrary code. */
+    PyObject *old_cb = self->msg_cb;
     if (arg == Py_None) {
+        self->msg_cb = NULL;
         SSL_CTX_set_msg_callback(self->ctx, NULL);
     }
     else {
-        if (!PyCallable_Check(arg)) {
-            SSL_CTX_set_msg_callback(self->ctx, NULL);
-            PyErr_SetString(PyExc_TypeError,
-                            "not a callable object");
-            return -1;
-        }
         self->msg_cb = Py_NewRef(arg);
         SSL_CTX_set_msg_callback(self->ctx, _PySSL_msg_callback);
     }
+    Py_XDECREF(old_cb);
     return 0;
 }
 
@@ -182,6 +198,12 @@ static int
 _PySSLContext_set_keylog_filename(PyObject *op, PyObject *arg,
                                   void *Py_UNUSED(closure))
 {
+    if (arg == NULL) {
+        PyErr_Format(PyExc_AttributeError,
+                     "attribute 'keylog_filename' of '%.100s' objects "
+                     "cannot be deleted", Py_TYPE(op)->tp_name);
+        return -1;
+    }
 #if defined(MS_WINDOWS_APP) && !defined(MS_WINDOWS_DESKTOP)
     PyErr_SetString(PyExc_NotImplementedError,
                     "set_keylog_filename: unavailable on UWP build");
@@ -218,6 +240,7 @@ _PySSLContext_set_keylog_filename(PyObject *op, PyObject *arg,
 
     self->keylog_bio = BIO_new_fp(fp, BIO_CLOSE | BIO_FP_TEXT);
     if (self->keylog_bio == NULL) {
+        fclose(fp);
         PyErr_SetString(get_state_ctx(self)->PySSLErrorObject,
                         "Can't malloc memory for keylog file");
         return -1;

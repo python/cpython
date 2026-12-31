@@ -21,7 +21,6 @@ from test.support.import_helper import import_module
 from collections import UserList
 
 import _io  # C implementation of io
-import _pyio # Python implementation of io
 
 
 _strace_flags=["--trace=%file,%desc"]
@@ -50,6 +49,9 @@ class AutoFileTests:
 
     def testSeekTell(self):
         self.f.write(bytes(range(20)))
+        # An invalid argument must not mark the file as non-seekable.
+        self.assertRaises(OSError, self.f.seek, -1)
+        self.assertTrue(self.f.seekable())
         self.assertEqual(self.f.tell(), 20)
         self.f.seek(0)
         self.assertEqual(self.f.tell(), 0)
@@ -61,6 +63,7 @@ class AutoFileTests:
         self.assertEqual(self.f.tell(), 10)
         self.f.seek(-5, 2)
         self.assertEqual(self.f.tell(), 15)
+        self.assertTrue(self.f.seekable())
 
     def testAttributes(self):
         # verify expected attributes exist
@@ -83,6 +86,12 @@ class AutoFileTests:
             fst = os.fstat(self.f.fileno())
             blksize = getattr(fst, 'st_blksize', blksize)
         self.assertEqual(self.f._blksize, blksize)
+        # it is read-only
+        with self.assertRaises(AttributeError):
+            self.f._blksize = blksize
+        with self.assertRaises(AttributeError):
+            del self.f._blksize
+
 
     # verify readinto
     def testReadintoByteArray(self):
@@ -503,9 +512,19 @@ class CAutoFileTests(AutoFileTests, unittest.TestCase):
     FileIO = _io.FileIO
     modulename = '_io'
 
-class PyAutoFileTests(AutoFileTests, unittest.TestCase):
-    FileIO = _pyio.FileIO
-    modulename = '_pyio'
+    def testFinalizing(self):
+        # test the private _finalizing attribute
+        self.assertIs(self.f._finalizing, False)
+        self.f._finalizing = True
+        self.assertIs(self.f._finalizing, True)
+        with self.assertRaisesRegex(TypeError,
+                                    'attribute value type must be bool'):
+            self.f._finalizing = 1
+        with self.assertRaisesRegex(TypeError,
+                                    "can't delete numeric/char attribute"):
+            del self.f._finalizing
+        # closing a file which is being finalized emits a ResourceWarning
+        self.f._finalizing = False
 
 
 class OtherFileTests:
@@ -531,7 +550,14 @@ class OtherFileTests:
             self.assertEqual(f.isatty(), False)
             f.close()
 
-            if sys.platform != "win32":
+            if sys.platform != "win32" and hasattr(os, "pipe"):
+                # On Windows, lseek somehow succeeds on pipes.
+                r, w = os.pipe()
+                os.close(w)
+                with self.FileIO(r, "r") as f:
+                    self.assertRaises(OSError, f.seek, 0)
+                    self.assertEqual(f.seekable(), False)
+
                 try:
                     f = self.FileIO("/dev/tty", "a")
                 except OSError:
@@ -544,10 +570,15 @@ class OtherFileTests:
                     self.assertEqual(f.writable(), True)
                     if sys.platform != "darwin" and \
                        'bsd' not in sys.platform and \
-                       not sys.platform.startswith(('sunos', 'aix')):
-                        # Somehow /dev/tty appears seekable on some BSDs
+                       not sys.platform.startswith(('sunos', 'aix')) and \
+                       not is_wasi:
+                        # Somehow /dev/tty appears seekable on some BSDs and
+                        # WASI.
                         self.assertEqual(f.seekable(), False)
-                    self.assertEqual(f.isatty(), True)
+                    if not is_wasi:
+                        # wasi-libc special-cases stdin to be a TTY, but
+                        # nothing else is supported.
+                        self.assertEqual(f.isatty(), True)
                     f.close()
         finally:
             os.unlink(TESTFN)
@@ -751,24 +782,6 @@ class COtherFileTests(OtherFileTests, unittest.TestCase):
         with _io.open_code(__file__) as f:
             actual = f.read()
         self.assertEqual(expected, actual)
-
-
-class PyOtherFileTests(OtherFileTests, unittest.TestCase):
-    FileIO = _pyio.FileIO
-    modulename = '_pyio'
-    open = _pyio.open
-
-    def test_open_code(self):
-        # Check that the default behaviour of open_code matches
-        # open("rb")
-        with self.FileIO(__file__, "rb") as f:
-            expected = f.read()
-        with check_warnings(quiet=True) as w:
-            # Always test _open_code_with_warning
-            with _pyio._open_code_with_warning(__file__) as f:
-                actual = f.read()
-            self.assertEqual(expected, actual)
-            self.assertNotEqual(w.warnings, [])
 
 
 def tearDownModule():

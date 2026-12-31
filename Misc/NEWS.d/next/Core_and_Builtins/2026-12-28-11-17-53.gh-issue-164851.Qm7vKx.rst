@@ -1,0 +1,2 @@
+Speed up addition, subtraction and multiplication of small :class:`int`
+values in PGO and LTO builds with GCC.
