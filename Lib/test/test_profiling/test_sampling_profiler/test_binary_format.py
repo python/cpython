@@ -142,6 +142,13 @@ class BinaryFormatTestBase(unittest.TestCase):
             if os.path.exists(f):
                 os.unlink(f)
 
+    def temp_filename(self):
+        """Return a new temporary file name that is removed on cleanup."""
+        with tempfile.NamedTemporaryFile(suffix=".bin", delete=False) as f:
+            filename = f.name
+        self.temp_files.append(filename)
+        return filename
+
     def create_binary_file(self, samples, interval=1000, compression="none",
                            mode=None, capture_config=None):
         """Create a test binary file and track it for cleanup."""
