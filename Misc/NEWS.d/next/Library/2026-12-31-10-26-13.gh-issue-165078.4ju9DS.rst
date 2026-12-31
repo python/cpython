@@ -1,0 +1,1 @@
+Handle conflicting ``Content-Length`` headers correctly for HTTP responses that must not contain a message body, preventing incorrect response framing.
