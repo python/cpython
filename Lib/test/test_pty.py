@@ -195,6 +195,16 @@ class PtyTest(unittest.TestCase):
         self.assertEqual(b'For my pet fish, Eric.\n', normalize_output(s2))
 
     def test_fork(self):
+        self._check_fork()
+
+    @unittest.skipUnless(hasattr(os, "forkpty") and hasattr(os, "login_tty"),
+                         "requires both forkpty and login_tty")
+    def test_fork_fallback(self):
+        self.addCleanup(setattr, os, "forkpty", os.forkpty)
+        del os.forkpty
+        self._check_fork()
+
+    def _check_fork(self):
         debug("calling pty.fork()")
         pid, master_fd = pty.fork()
         self.addCleanup(os.close, master_fd)
