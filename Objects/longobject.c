@@ -3954,18 +3954,15 @@ x_sub(PyLongObject *a, PyLongObject *b)
     if (z == NULL)
         return NULL;
     for (i = 0; i < size_b; ++i) {
-        /* The following assumes unsigned arithmetic
-           works module 2**N for some N>PyLong_SHIFT. */
+        /* The high bit of the unsigned difference is the borrow bit. */
         borrow = a->long_value.ob_digit[i] - b->long_value.ob_digit[i] - borrow;
         z->long_value.ob_digit[i] = borrow & PyLong_MASK;
-        borrow >>= PyLong_SHIFT;
-        borrow &= 1; /* Keep only one sign bit */
+        borrow >>= sizeof(digit) * CHAR_BIT - 1;
     }
     for (; i < size_a; ++i) {
         borrow = a->long_value.ob_digit[i] - borrow;
         z->long_value.ob_digit[i] = borrow & PyLong_MASK;
-        borrow >>= PyLong_SHIFT;
-        borrow &= 1; /* Keep only one sign bit */
+        borrow >>= sizeof(digit) * CHAR_BIT - 1;
     }
     assert(borrow == 0);
     if (sign < 0) {
