@@ -1,0 +1,4 @@
+Enforce the recursion limit when resuming a generator through the specialized
+``SEND_GEN`` and ``FOR_ITER_GEN`` instructions. A long chain of generators
+delegating with ``yield from`` or a ``for`` loop could ignore the limit and
+crash the interpreter.

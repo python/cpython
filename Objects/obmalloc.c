@@ -1,6 +1,7 @@
 /* Python's malloc wrappers (see pymem.h) */
 
 #include "Python.h"
+#include "pycore_ceval.h"
 #include "pycore_interp.h"        // _PyInterpreterState_HasFeature
 #include "pycore_mmap.h"          // _PyAnnotateMemoryMap()
 #include "pycore_object.h"        // _PyDebugAllocatorStats() definition
@@ -226,16 +227,26 @@ _PyMem_mi_page_reclaimed(mi_page_t *page)
 #endif
 }
 
-static void
-_PyMem_mi_heap_collect_qsbr(mi_heap_t *heap)
-{
 #ifdef Py_GIL_DISABLED
-    if (!heap->page_use_qsbr) {
+// Free the empty pages on `target`'s QSBR page list whose QSBR goal has been
+// reached.
+//
+// `cur` must be the calling thread's state: _Py_qsbr_poll() must be called
+// with the caller's own QSBR state. The goals themselves are global, so `cur`
+// can check pages parked by any thread.
+//
+// `target` is the thread whose page list is drained. It must be `cur`, or a
+// thread that is suspended (e.g., during a stop-the-world pause), because
+// _mi_page_free() modifies the heap and segment state of the thread that owns
+// the page.
+static void
+_PyMem_mi_collect_tstate_page_list(_PyThreadStateImpl *cur, _PyThreadStateImpl *target)
+{
+    if (!_Py_atomic_load_int(&target->mimalloc.initialized)) {
+        // The thread may not have called tstate_mimalloc_bind() yet.
         return;
     }
-
-    _PyThreadStateImpl *tstate = (_PyThreadStateImpl *)_PyThreadState_GET();
-    struct llist_node *head = &tstate->mimalloc.page_list;
+    struct llist_node *head = &target->mimalloc.page_list;
     if (llist_empty(head)) {
         return;
     }
@@ -249,13 +260,26 @@ _PyMem_mi_heap_collect_qsbr(mi_heap_t *heap)
             continue;
         }
 
-        if (!_Py_qsbr_poll(tstate->qsbr, page->qsbr_goal)) {
+        if (!_Py_qsbr_poll(cur->qsbr, page->qsbr_goal)) {
             return;
         }
 
         _PyMem_mi_page_clear_qsbr(page);
         _mi_page_free(page, mi_page_queue_of(page), false);
     }
+}
+#endif
+
+static void
+_PyMem_mi_heap_collect_qsbr(mi_heap_t *heap)
+{
+#ifdef Py_GIL_DISABLED
+    if (!heap->page_use_qsbr) {
+        return;
+    }
+
+    _PyThreadStateImpl *tstate = (_PyThreadStateImpl *)_PyThreadState_GET();
+    _PyMem_mi_collect_tstate_page_list(tstate, tstate);
 #endif
 }
 
@@ -1424,7 +1448,7 @@ should_advance_qsbr_for_free(struct _qsbr_thread_state *qsbr, size_t size)
     if (size > QSBR_FREE_MEM_LIMIT) {
         qsbr->deferred_count = 0;
         qsbr->deferred_memory = 0;
-        qsbr->should_process = true;
+        _Py_set_eval_breaker_bit(qsbr->tstate, _PY_EVAL_PROCESS_DELAYED_BIT);
         return true;
     }
     qsbr->deferred_count++;
@@ -1433,7 +1457,7 @@ should_advance_qsbr_for_free(struct _qsbr_thread_state *qsbr, size_t size)
             qsbr->deferred_memory > QSBR_FREE_MEM_LIMIT) {
         qsbr->deferred_count = 0;
         qsbr->deferred_memory = 0;
-        qsbr->should_process = true;
+        _Py_set_eval_breaker_bit(qsbr->tstate, _PY_EVAL_PROCESS_DELAYED_BIT);
         return true;
     }
     return false;
@@ -1511,13 +1535,6 @@ free_delayed(uintptr_t ptr, size_t size)
     buf->array[buf->wr_idx].ptr = ptr;
     buf->array[buf->wr_idx].qsbr_goal = seq;
     buf->wr_idx++;
-
-    if (buf->wr_idx == WORK_ITEMS_PER_CHUNK) {
-        // Normally the processing of delayed items is done from the eval
-        // breaker.  Processing here is a safety measure to ensure too much
-        // work does not accumulate.
-        _PyMem_ProcessDelayed((PyThreadState *)tstate);
-    }
 #endif
 }
 
@@ -1625,7 +1642,7 @@ _PyMem_ProcessDelayed(PyThreadState *tstate)
     PyInterpreterState *interp = tstate->interp;
     _PyThreadStateImpl *tstate_impl = (_PyThreadStateImpl *)tstate;
 
-    tstate_impl->qsbr->should_process = false;
+    _Py_unset_eval_breaker_bit(tstate, _PY_EVAL_PROCESS_DELAYED_BIT);
 
     // Process thread-local work
     process_queue(&tstate_impl->mem_free_queue, tstate_impl, true, NULL, NULL);
@@ -1701,6 +1718,19 @@ _PyMem_FiniDelayed(PyInterpreterState *interp)
         PyMem_Free(buf);
     }
 }
+
+#ifdef Py_GIL_DISABLED
+void
+_PyMem_FreeParkedQSBRPages(PyInterpreterState *interp)
+{
+    _PyThreadStateImpl *tstate = (_PyThreadStateImpl *)_PyThreadState_GET();
+    _Py_FOR_EACH_TSTATE_BEGIN(interp, p) {
+        _PyMem_mi_collect_tstate_page_list(tstate, (_PyThreadStateImpl *)p);
+    }
+    _Py_FOR_EACH_TSTATE_END(interp);
+}
+#endif
+
 
 /**************************/
 /* the "object" allocator */

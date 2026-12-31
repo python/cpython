@@ -1,0 +1,3 @@
+Fix a build failure on 32-bit macOS and with older macOS SDKs. Disable
+remote debugging and the :mod:`!_remote_debugging` extension when 64-bit
+dyld image information is unavailable.

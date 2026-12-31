@@ -27,7 +27,7 @@ Exceptions
 
    This exception can be caught to perform custom operations
    when asyncio Tasks are cancelled.  In almost all situations the
-   exception must be re-raised.
+   exception must be re-raised.  See :ref:`asyncio-cancellation`.
 
    .. versionchanged:: 3.8
 

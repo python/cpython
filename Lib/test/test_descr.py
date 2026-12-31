@@ -2447,6 +2447,27 @@ class ClassPropertiesAndMethods(unittest.TestCase):
         self.assertEqual(r(), None)
         del r
 
+    def test_weakrefs_from_secondary_base(self):
+        # gh-95710: weak references are supported if any base supports them,
+        # even if the primary base is a variable-size type.
+        import weakref
+        class Weak:
+            pass
+        for base, arg in (int, 42), (tuple, (1, 2)), (bytes, b'ab'):
+            with self.subTest(base=base):
+                class C(base, Weak):
+                    pass
+                c = C(arg)
+                r = weakref.ref(c)
+                self.assertIs(r(), c)
+                self.assertEqual(c, arg)
+                del c
+                support.gc_collect()
+                self.assertIsNone(r())
+                class D(base):
+                    pass
+                self.assertRaises(TypeError, weakref.ref, D(arg))
+
     def test_properties(self):
         # Testing property...
         class C(object):
@@ -3791,6 +3812,8 @@ class ClassPropertiesAndMethods(unittest.TestCase):
         bytearray.__init__(ba, 'abc\xbd\u20ac',
                            encoding='latin1', errors='replace')
         self.assertEqual(ba, b'abc\xbd?')
+        with self.assertRaisesRegex(TypeError, 'takes no keyword arguments'):
+            int.__add__(1, 2, x=1)
 
     @support.skip_if_huge_c_stack()
     @support.skip_wasi_stack_overflow()
@@ -4074,8 +4097,6 @@ class ClassPropertiesAndMethods(unittest.TestCase):
         # it as a leak.
         del C.__del__
 
-    @support.skip_emscripten_stack_overflow()
-    @support.skip_wasi_stack_overflow()
     def test_slots_trash(self):
         # Testing slot trash...
         # Deallocating deeply nested slotted trash caused stack overflows
@@ -4180,6 +4201,28 @@ class ClassPropertiesAndMethods(unittest.TestCase):
         self.assertRaisesRegex(TypeError,
                                'expected 1 or 2 arguments, got 3',
                                int().__rpow__, 1, 2, 3)
+
+    def test_setattr_slot_update_error(self):
+        # An error raised while updating the slots of subclasses must be
+        # propagated by the attribute assignment.
+        class K:
+            def __hash__(self):
+                return hash('__repr__')
+            def __eq__(self, other):
+                raise ZeroDivisionError
+
+        class A:
+            pass
+
+        with self.assertWarns(RuntimeWarning):
+            B = type('B', (A,), {K(): 1})
+        if support.Py_GIL_DISABLED:
+            # The slot update skips non-str keys without comparing them.
+            A.__repr__ = lambda self: 'A'
+        else:
+            with self.assertRaises(ZeroDivisionError):
+                A.__repr__ = lambda self: 'A'
+        self.assertEqual(repr(A()), 'A')
 
     def test_mutable_bases(self):
         # Testing mutable bases...

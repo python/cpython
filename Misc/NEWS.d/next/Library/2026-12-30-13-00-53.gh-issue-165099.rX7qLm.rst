@@ -1,0 +1,3 @@
+Restore :func:`pty.fork` on AIX and make :func:`os.login_tty` available
+there. Prevent the child from resuming the caller's code if terminal
+setup fails.

@@ -226,12 +226,15 @@ def gen_colors_from_token_stream(
                 span = Span.from_token(token, line_lengths)
                 yield ColorSpan(span, "number")
             case T.OP:
+                tag = "op"
                 if token.string in "([{":
                     bracket_level += 1
                 elif token.string in ")]}":
                     bracket_level -= 1
+                elif token.string == "??":
+                    tag = "keyword"
                 span = Span.from_token(token, line_lengths)
-                yield ColorSpan(span, "op")
+                yield ColorSpan(span, tag)
             case T.NAME:
                 if is_def_name:
                     is_def_name = False
@@ -280,14 +283,14 @@ def is_soft_keyword_used(*tokens: TI | None) -> bool:
     trace("is_soft_keyword_used{t}", t=tokens)
     match tokens:
         case (
-            None | TI(T.NEWLINE) | TI(T.INDENT) | TI(string=":"),
+            None | TI(T.NEWLINE | T.NL | T.INDENT | T.DEDENT) | TI(string=":"),
             TI(string="match"),
             TI(T.NUMBER | T.STRING | T.FSTRING_START | T.TSTRING_START)
             | TI(T.OP, string="(" | "*" | "-" | "+" | "[" | "{" | "~" | "...")
         ):
             return True
         case (
-            None | TI(T.NEWLINE) | TI(T.INDENT) | TI(string=":"),
+            None | TI(T.NEWLINE | T.NL | T.INDENT | T.DEDENT) | TI(string=":"),
             TI(string="match"),
             TI(T.NAME, string=s)
         ):
@@ -295,14 +298,14 @@ def is_soft_keyword_used(*tokens: TI | None) -> bool:
                 return s in keyword_first_sets_match
             return True
         case (
-            None | TI(T.NEWLINE) | TI(T.INDENT) | TI(T.DEDENT) | TI(string=":"),
+            None | TI(T.NEWLINE | T.NL | T.INDENT | T.DEDENT) | TI(string=":"),
             TI(string="case"),
             TI(T.NUMBER | T.STRING | T.FSTRING_START | T.TSTRING_START)
             | TI(T.OP, string="(" | "*" | "-" | "+" | "[" | "{")
         ):
             return True
         case (
-            None | TI(T.NEWLINE) | TI(T.INDENT) | TI(T.DEDENT) | TI(string=":"),
+            None | TI(T.NEWLINE | T.NL | T.INDENT | T.DEDENT) | TI(string=":"),
             TI(string="case"),
             TI(T.NAME, string=s)
         ):
@@ -312,13 +315,13 @@ def is_soft_keyword_used(*tokens: TI | None) -> bool:
         case (TI(string="case"), TI(string="_"), TI(string=":")):
             return True
         case (
-            None | TI(T.NEWLINE) | TI(T.INDENT) | TI(T.DEDENT) | TI(string=":"),
+            None | TI(T.NEWLINE | T.NL | T.INDENT | T.DEDENT) | TI(string=":"),
             TI(string="type"),
             TI(T.NAME, string=s)
         ):
             return not keyword.iskeyword(s)
         case (
-            None | TI(T.NEWLINE) | TI(T.INDENT) | TI(T.DEDENT) | TI(string=":" | ";"),
+            None | TI(T.NEWLINE | T.NL | T.INDENT | T.DEDENT) | TI(string=":" | ";"),
             TI(string="lazy"),
             TI(string="import") | TI(string="from")
         ):

@@ -2,9 +2,12 @@ import unittest
 import subprocess
 import sys
 import os
+import threading
 from test import support
 from test.support import import_helper
 from test.support import os_helper
+from test.support import threading_helper
+from test.support.isolation import runInSubprocess
 
 # Skip this test if the _tkinter module wasn't built.
 _tkinter = import_helper.import_module('_tkinter')
@@ -32,6 +35,29 @@ class TkinterTest(unittest.TestCase):
         # (issue44608: there were leaks in the following cases)
         self.assertRaises(TypeError, _tkinter._flatten, 'string')
         self.assertRaises(TypeError, _tkinter._flatten, {'set'})
+
+    @unittest.skipUnless(support.Py_GIL_DISABLED,
+                         'requires the free-threaded build')
+    @threading_helper.requires_working_threading()
+    @runInSubprocess()
+    def test_create_concurrent(self):
+        # gh-154923: Create Tcl interpreters in different threads at once.
+        # Run in a fresh process, where no interpreter was created yet.
+        nthreads = 16
+        start = threading.Barrier(nthreads)
+        errors = []
+        def worker():
+            try:
+                start.wait()
+                for _ in range(8):
+                    _tkinter.create(None, '', 'Tk', False, 1, False, False,
+                                    None)
+            except Exception as e:
+                errors.append(e)
+        threads = [threading.Thread(target=worker) for _ in range(nthreads)]
+        with threading_helper.start_threads(threads):
+            pass
+        self.assertEqual(errors, [])
 
 
 class TclTest(unittest.TestCase):
@@ -596,6 +622,29 @@ class TclTest(unittest.TestCase):
                     % support.exceeds_recursion_limit())
         self.assertRaises(RecursionError, interp.getvar, 'x')
 
+    def test_setvar_evil(self):
+        # gh-161388
+        class StrRaises:
+            def __str__(self):
+                raise RuntimeError("setvar evil")
+
+        value = StrRaises()
+        tk = self.interp.tk
+
+        with self.assertRaisesRegex(RuntimeError, "setvar evil"):
+            tk.setvar("local_name1", value)
+        self.assertRaises(TclError, tk.getvar, "local_name1")
+        with self.assertRaisesRegex(RuntimeError, "setvar evil"):
+            tk.setvar("local_name2", "local_name3", value)
+        self.assertRaises(TclError, tk.getvar, "local_name2", "local_name3")
+
+        with self.assertRaisesRegex(RuntimeError, "setvar evil"):
+            tk.globalsetvar("global_name1", value)
+        self.assertRaises(TclError, tk.globalgetvar, "global_name1")
+        with self.assertRaisesRegex(RuntimeError, "setvar evil"):
+            tk.globalsetvar("global_name2", "global_name3", value)
+        self.assertRaises(TclError, tk.globalgetvar, "global_name2", "global_name3")
+
     def test_user_command(self):
         result = None
         def testfunc(arg):
@@ -820,6 +869,152 @@ class TclTest(unittest.TestCase):
         support.check_disallow_instantiation(self, _tkinter.Tcl_Obj)
         support.check_disallow_instantiation(self, _tkinter.TkttType)
         support.check_disallow_instantiation(self, _tkinter.TkappType)
+
+
+@unittest.skipUnless(hasattr(_tkinter.TkappType, 'createfilehandler'),
+                     'requires createfilehandler()')
+class FileHandlerTest(unittest.TestCase):
+
+    def setUp(self):
+        self.tk = Tcl().tk
+        r, w = os.pipe()
+        self.addCleanup(os.close, r)
+        self.addCleanup(os.close, w)
+        os.write(w, b'x')  # keep the read end readable
+        self.fd = r
+
+    def service(self):
+        self.tk.dooneevent(_tkinter.DONT_WAIT | _tkinter.FILE_EVENTS)
+
+    def wait_for(self, calls):
+        # The macOS notifier detects ready files in a separate thread.
+        for _ in support.sleeping_retry(support.SHORT_TIMEOUT):
+            self.service()
+            if calls:
+                break
+
+    def test_callback(self):
+        calls = []
+        self.tk.createfilehandler(self.fd, tkinter.READABLE,
+                                  lambda *args: calls.append(args))
+        self.wait_for(calls)
+        self.assertEqual(calls, [(self.fd, tkinter.READABLE)])
+        self.tk.deletefilehandler(self.fd)
+        self.service()
+        self.assertEqual(calls, [(self.fd, tkinter.READABLE)])
+
+    def test_service_events_in_del(self):
+        # gh-162654: the handler was still registered in Tcl while
+        # deletefilehandler() released the references.
+        test = self
+        calls = []
+        class File:
+            def fileno(self):
+                return test.fd
+            def __del__(self):
+                test.service()
+        self.tk.createfilehandler(File(), tkinter.READABLE,
+                                  lambda *args: calls.append(args))
+        self.tk.deletefilehandler(self.fd)
+        support.gc_collect()
+        self.assertEqual(calls, [])
+
+    def test_replace_handler(self):
+        calls = []
+        deleted = []
+        class Callback:
+            def __init__(self, name):
+                self.name = name
+            def __call__(self, file, mask):
+                calls.append(self.name)
+            def __del__(self):
+                deleted.append(self.name)
+        self.tk.createfilehandler(self.fd, tkinter.READABLE, Callback(1))
+        self.tk.createfilehandler(self.fd, tkinter.READABLE, Callback(2))
+        support.gc_collect()
+        self.assertEqual(deleted, [1])
+        self.wait_for(calls)
+        self.assertEqual(calls, [2])
+        self.tk.deletefilehandler(self.fd)
+        support.gc_collect()
+        self.assertEqual(deleted, [1, 2])
+
+    def test_delete_other_handler_in_del(self):
+        r, w = os.pipe()
+        self.addCleanup(os.close, r)
+        self.addCleanup(os.close, w)
+        tk = self.tk
+        class File:
+            def __init__(self, fd, other=None):
+                self.fd = fd
+                self.other = other
+            def fileno(self):
+                return self.fd
+            def __del__(self):
+                if self.other is not None:
+                    tk.deletefilehandler(self.other)
+        tk.createfilehandler(File(self.fd, r), tkinter.READABLE, print)
+        tk.createfilehandler(File(r), tkinter.READABLE, print)
+        tk.deletefilehandler(self.fd)
+        support.gc_collect()
+
+    @threading_helper.requires_working_threading()
+    def test_threads(self):
+        # File handlers are per-thread in Tcl.  Deleting a handler in other
+        # thread must not affect the handler in the current thread.
+        calls = []
+        self.tk.createfilehandler(self.fd, tkinter.READABLE,
+                                  lambda *args: calls.append(args))
+        def run():
+            tk = Tcl().tk
+            tk.createfilehandler(self.fd, tkinter.READABLE, print)
+            tk.deletefilehandler(self.fd)
+        t = threading.Thread(target=run)
+        with threading_helper.start_threads([t]):
+            pass
+        self.wait_for(calls)
+        self.assertEqual(calls, [(self.fd, tkinter.READABLE)])
+        self.tk.deletefilehandler(self.fd)
+
+    @threading_helper.requires_working_threading()
+    def test_thread_exit(self):
+        # Handlers which were not deleted are released at thread exit.
+        deleted = []
+        class Callback:
+            def __call__(self, file, mask):
+                pass
+            def __del__(self):
+                deleted.append('callback')
+        class File:
+            def __init__(self, fd):
+                self.fd = fd
+            def fileno(self):
+                return self.fd
+            def __del__(self):
+                deleted.append('file')
+        def run():
+            tk = Tcl().tk
+            tk.createfilehandler(File(self.fd), tkinter.READABLE, Callback())
+        t = threading.Thread(target=run)
+        with threading_helper.start_threads([t]):
+            pass
+        support.gc_collect()
+        self.assertCountEqual(deleted, ['callback', 'file'])
+
+    def test_delete_handler_in_callback(self):
+        test = self
+        calls = []
+        class File:
+            def fileno(self):
+                return test.fd
+        def callback(file, mask):
+            calls.append(mask)
+            test.tk.deletefilehandler(file)
+        self.tk.createfilehandler(File(), tkinter.READABLE, callback)
+        del callback
+        self.wait_for(calls)
+        self.service()
+        self.assertEqual(calls, [tkinter.READABLE])
 
 
 class BigmemTclTest(unittest.TestCase):

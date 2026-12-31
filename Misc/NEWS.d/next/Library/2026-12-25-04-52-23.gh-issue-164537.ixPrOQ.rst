@@ -1,0 +1,3 @@
+Fix :meth:`asyncio.Condition.wait` and :meth:`asyncio.Condition.notify`
+not raising :exc:`RuntimeError` when the lock is not held but another task
+is waiting to acquire it.

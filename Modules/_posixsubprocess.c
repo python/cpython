@@ -132,12 +132,13 @@ _sanity_check_python_fd_sequence(PyObject *fd_sequence)
     long prev_fd = -1;
     for (seq_idx = 0; seq_idx < PyTuple_GET_SIZE(fd_sequence); ++seq_idx) {
         PyObject* py_fd = PyTuple_GET_ITEM(fd_sequence, seq_idx);
+        int overflow;
         long iter_fd;
         if (!PyLong_Check(py_fd)) {
             return 1;
         }
-        iter_fd = PyLong_AsLong(py_fd);
-        if (iter_fd < 0 || iter_fd <= prev_fd || iter_fd > INT_MAX) {
+        iter_fd = PyLong_AsLongAndOverflow(py_fd, &overflow);
+        if (overflow || iter_fd < 0 || iter_fd <= prev_fd || iter_fd > INT_MAX) {
             /* Negative, overflow, unsorted, too big for a fd. */
             return 1;
         }
@@ -373,10 +374,10 @@ _close_range_except(int start_fd,
     return 0;
 }
 
-#if defined(HAVE_GETDENTS64) \
+#if defined(_Py_HAVE_GETDENTS64) \
     || (defined(__linux__) && defined(HAVE_SYS_SYSCALL_H))
 
-#ifdef HAVE_GETDENTS64
+#ifdef _Py_HAVE_GETDENTS64
 #  define py_dirent64 dirent64
 #else
 /* It doesn't matter if d_name has room for NAME_MAX chars; we're using this
@@ -392,7 +393,7 @@ struct py_dirent64 {
    unsigned char  d_type;
    char           d_name[256];  /* Filename (null-terminated) */
 };
-#endif  // !HAVE_GETDENTS64
+#endif  // !_Py_HAVE_GETDENTS64
 
 static int
 _brute_force_closer(int first, int last)
@@ -435,7 +436,7 @@ _close_open_fds_safe(int start_fd, int *fds_to_keep, Py_ssize_t fds_to_keep_len)
         char buffer[sizeof(struct py_dirent64)];
         Py_ssize_t bytes;
         while (1) {
-#ifdef HAVE_GETDENTS64
+#ifdef _Py_HAVE_GETDENTS64
             /* musl <1.2.4 headers expose `getdents64` as an alias for `getdents`, whose buffer parameter
              * is `struct dirent *`. We use `void *` to support both that interface and the glibc declaration
              * without an incompatible-pointer diagnostic.
@@ -1059,6 +1060,7 @@ subprocess_fork_exec_impl(PyObject *module, PyObject *process_args,
         return NULL;
     }
     if (_sanity_check_python_fd_sequence(py_fds_to_keep)) {
+        assert(!PyErr_Occurred());
         PyErr_SetString(PyExc_ValueError, "bad value(s) in fds_to_keep");
         return NULL;
     }
@@ -1087,20 +1089,22 @@ subprocess_fork_exec_impl(PyObject *module, PyObject *process_args,
         if (converted_args == NULL)
             goto cleanup;
         for (Py_ssize_t arg_num = 0; arg_num < num_args; ++arg_num) {
-            PyObject *borrowed_arg, *converted_arg;
+            PyObject *arg, *converted_arg;
             if (PySequence_Fast_GET_SIZE(fast_args) != num_args) {
                 PyErr_SetString(PyExc_RuntimeError, "args changed during iteration");
                 goto cleanup;
             }
-            borrowed_arg = PySequence_Fast_GET_ITEM(fast_args, arg_num);
-            /* borrowed_arg is only borrowed; its __fspath__() may run Python
-               that drops fast_args' last reference to it. */
-            Py_INCREF(borrowed_arg);
-            if (PyUnicode_FSConverter(borrowed_arg, &converted_arg) == 0) {
-                Py_DECREF(borrowed_arg);
+            /* Use a strong reference: fast_args may be the caller's list, and
+               __fspath__() or another thread may remove the item from it. */
+            arg = PySequence_GetItem(fast_args, arg_num);
+            if (arg == NULL) {
                 goto cleanup;
             }
-            Py_DECREF(borrowed_arg);
+            if (PyUnicode_FSConverter(arg, &converted_arg) == 0) {
+                Py_DECREF(arg);
+                goto cleanup;
+            }
+            Py_DECREF(arg);
             PyTuple_SET_ITEM(converted_args, arg_num, converted_arg);
         }
 

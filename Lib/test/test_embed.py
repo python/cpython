@@ -49,7 +49,7 @@ INIT_LOOPS = 4
 MAX_HASH_SEED = 4294967295
 
 # Environment variables that change runtime but should not break embedding.
-RUNTIME_ENVVARS = ('PYTHON_GIL', 'PYTHON_JIT_STRESS', 'PYTHON_UOPS_OPTIMIZE')
+RUNTIME_ENVVARS = ('PYTHON_GIL', 'PYTHON_JIT_STRESS')
 
 ABI_THREAD = 't' if support.Py_GIL_DISABLED else ''
 # PLATSTDLIB_LANDMARK copied from Modules/getpath.py
@@ -1107,7 +1107,7 @@ class InitConfigTests(EmbeddingTestsMixin, unittest.TestCase):
         self.check_global_config(configs)
         return configs
 
-    @unittest.skipIf(support.check_bolt_optimized, "segfaults on BOLT instrumented binaries")
+    @unittest.skipIf(support.check_bolt_optimized(), "segfaults on BOLT instrumented binaries")
     def test_init_default_config(self):
         self.check_all_configs("test_init_initialize_config", api=API_COMPAT)
 
@@ -1195,7 +1195,7 @@ class InitConfigTests(EmbeddingTestsMixin, unittest.TestCase):
         self.check_all_configs("test_init_from_config", config, preconfig,
                                api=API_COMPAT)
 
-    @unittest.skipIf(support.check_bolt_optimized, "segfaults on BOLT instrumented binaries")
+    @unittest.skipIf(support.check_bolt_optimized(), "segfaults on BOLT instrumented binaries")
     def test_init_compat_env(self):
         preconfig = {
             'allocator': ALLOCATOR_FOR_CONFIG,
@@ -1231,7 +1231,7 @@ class InitConfigTests(EmbeddingTestsMixin, unittest.TestCase):
         self.check_all_configs("test_init_compat_env", config, preconfig,
                                api=API_COMPAT)
 
-    @unittest.skipIf(support.check_bolt_optimized, "segfaults on BOLT instrumented binaries")
+    @unittest.skipIf(support.check_bolt_optimized(), "segfaults on BOLT instrumented binaries")
     def test_init_python_env(self):
         preconfig = {
             'allocator': ALLOCATOR_FOR_CONFIG,
@@ -1541,11 +1541,7 @@ class InitConfigTests(EmbeddingTestsMixin, unittest.TestCase):
     @contextlib.contextmanager
     def tmpdir_with_python(self, subdir=None):
         # Temporary directory with a copy of the Python program
-        with tempfile.TemporaryDirectory() as tmpdir:
-            # bpo-38234: On macOS and FreeBSD, the temporary directory
-            # can be symbolic link. For example, /tmp can be a symbolic link
-            # to /var/tmp. Call realpath() to resolve all symbolic links.
-            tmpdir = os.path.realpath(tmpdir)
+        with os_helper.temp_dir() as tmpdir:
             if subdir:
                 tmpdir = os.path.normpath(os.path.join(tmpdir, subdir))
                 os.makedirs(tmpdir)
@@ -1955,7 +1951,7 @@ class InitConfigTests(EmbeddingTestsMixin, unittest.TestCase):
         self.check_all_configs("test_init_warnoptions", config, preconfig,
                                api=API_PYTHON)
 
-    @unittest.skipIf(support.check_bolt_optimized, "segfaults on BOLT instrumented binaries")
+    @unittest.skipIf(support.check_bolt_optimized(), "segfaults on BOLT instrumented binaries")
     def test_initconfig_api(self):
         preconfig = {
             'configure_locale': True,
