@@ -373,6 +373,7 @@ static struct {
         &(runtime)->_main_interpreter.types.mutex, \
         &(runtime)->_main_interpreter.code_state.mutex, \
         &(runtime)->_main_interpreter.dict_state.watcher_mutex, \
+        &(runtime)->_main_interpreter.xi.data_lookup.registry.mutex, \
     }
 
 static void

@@ -2,7 +2,7 @@ import textwrap
 import unittest
 
 from test import support
-from test.support import import_helper, script_helper
+from test.support import import_helper, script_helper, threading_helper
 
 
 # Make sure _testinternalcapi is available before running the test.
@@ -35,6 +35,48 @@ class InterpreterTeardownTests(unittest.TestCase):
             _testinternalcapi.exec_interpreter(
                 interpid, "objs = [[i] for i in range(400_000)]; del objs")
             _testinternalcapi.destroy_interpreter(interpid, basic=True)
+        """)
+        script_helper.assert_python_ok('-c', script)
+
+
+class CrossInterpreterDataTests(unittest.TestCase):
+    @threading_helper.requires_working_threading()
+    def test_racing_type_registration(self):
+        # gh-149816: Looking up a type in the interpreter's registry of
+        # shareable types raced with other threads updating the registry.
+        script = textwrap.dedent("""
+            import _interpreters
+            import importlib.util
+            from concurrent import interpreters
+            from test.support.threading_helper import run_concurrently
+
+            queue = interpreters.create_queue()
+            spec = importlib.util.find_spec('_interpqueues')
+
+            def register():
+                # Use a separate copy of the module, so that the registry is
+                # the only state shared between the threads.
+                module = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(module)
+
+                class Queue:
+                    pass
+
+                class QueueEmpty(module.QueueError):
+                    pass
+
+                class QueueFull(module.QueueError):
+                    pass
+
+                for _ in range(10_000):
+                    # Unregister the previous type and register the new one.
+                    module._register_heap_types(Queue, QueueEmpty, QueueFull)
+
+            def lookup():
+                for _ in range(10_000):
+                    assert _interpreters.is_shareable(queue)
+
+            run_concurrently([register] * 4 + [lookup] * 4)
         """)
         script_helper.assert_python_ok('-c', script)
 

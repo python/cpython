@@ -1,4 +1,4 @@
-#include "pycore_weakref.h"       // _PyWeakref_GET_REF()
+#include "pycore_weakref.h"       // _PyWeakref_IS_DEAD()
 
 
 typedef struct _dlcontext {
@@ -174,18 +174,13 @@ _xidregistry_fini(dlregistry_t *registry)
 static void
 _xidregistry_lock(dlregistry_t *registry)
 {
-    if (registry->global) {
-        PyMutex_Lock(&registry->mutex);
-    }
-    // else: Within an interpreter we rely on the GIL instead of a separate lock.
+    PyMutex_Lock(&registry->mutex);
 }
 
 static void
 _xidregistry_unlock(dlregistry_t *registry)
 {
-    if (registry->global) {
-        PyMutex_Unlock(&registry->mutex);
-    }
+    PyMutex_Unlock(&registry->mutex);
 }
 
 
@@ -207,20 +202,17 @@ _xidregistry_find_type(dlregistry_t *xidregistry, PyTypeObject *cls)
 {
     dlregitem_t *cur = xidregistry->head;
     while (cur != NULL) {
-        if (cur->weakref != NULL) {
-            // cur is/was a heap type.
-            PyObject *registered = _PyWeakref_GET_REF(cur->weakref);
-            if (registered == NULL) {
-                // The weakly ref'ed object was freed.
-                cur = _xidregistry_remove_entry(xidregistry, cur);
-                continue;
-            }
-            assert(PyType_Check(registered));
-            assert(cur->cls == (PyTypeObject *)registered);
-            assert(cur->cls->tp_flags & Py_TPFLAGS_HEAPTYPE);
-            Py_DECREF(registered);
+        // Do not take a strong reference to the heap type: releasing it could
+        // deallocate the type, which may try to lock the registry again.
+        if (cur->weakref != NULL && _PyWeakref_IS_DEAD(cur->weakref)) {
+            // The weakly ref'ed heap type was freed.
+            cur = _xidregistry_remove_entry(xidregistry, cur);
+            continue;
         }
         if (cur->cls == cls) {
+            // The caller keeps cls alive.
+            assert((cur->weakref != NULL)
+                   == ((cls->tp_flags & Py_TPFLAGS_HEAPTYPE) != 0));
             return cur;
         }
         cur = cur->next;
