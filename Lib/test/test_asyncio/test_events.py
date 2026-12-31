@@ -3,6 +3,7 @@
 import concurrent.futures
 import contextlib
 import functools
+import gc
 import io
 import multiprocessing
 import os
@@ -3335,6 +3336,11 @@ class HandleTests(test_utils.TestCase):
             'handle': h,
             'source_traceback': h._source_traceback,
         })
+
+        # the exception must not be part of a reference cycle
+        exc = self.loop.call_exception_handler.call_args[0][0]['exception']
+        self.loop.reset_mock()
+        self.assertEqual(gc.get_referrers(exc), [])
 
     def test_handle_weakref(self):
         wd = weakref.WeakValueDictionary()

@@ -2260,7 +2260,7 @@ def _signature_fromstr(cls, obj, s, skip_bound_arg=True):
         module = sys.modules.get(module_name, None)
         if module:
             module_dict = module.__dict__
-    sys_module_dict = sys.modules.copy()
+    sys_module_dict = None
 
     def parse_name(node):
         assert isinstance(node, ast.arg)
@@ -2269,9 +2269,12 @@ def _signature_fromstr(cls, obj, s, skip_bound_arg=True):
         return node.arg
 
     def wrap_value(s):
+        nonlocal sys_module_dict
         try:
             value = eval(s, module_dict)
         except NameError:
+            if sys_module_dict is None:
+                sys_module_dict = sys.modules.copy()
             try:
                 value = eval(s, sys_module_dict)
             except NameError:

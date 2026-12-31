@@ -1193,32 +1193,32 @@ class BaseEventLoop(events.AbstractEventLoop):
                 infos = _interleave_addrinfos(infos, interleave)
 
             exceptions = []
-            if happy_eyeballs_delay is None:
-                # not using happy eyeballs
-                for addrinfo in infos:
-                    try:
-                        sock = await self._connect_sock(
-                            exceptions, addrinfo, laddr_infos)
-                        break
-                    except OSError:
-                        continue
-            else:  # using happy eyeballs
-                sock = (await staggered.staggered_race(
-                    (
-                        # can't use functools.partial as it keeps a reference
-                        # to exceptions
-                        lambda addrinfo=addrinfo: self._connect_sock(
-                            exceptions, addrinfo, laddr_infos
-                        )
-                        for addrinfo in infos
-                    ),
-                    happy_eyeballs_delay,
-                    loop=self,
-                ))[0]  # can't use sock, _, _ as it keeks a reference to exceptions
+            try:
+                if happy_eyeballs_delay is None:
+                    # not using happy eyeballs
+                    for addrinfo in infos:
+                        try:
+                            sock = await self._connect_sock(
+                                exceptions, addrinfo, laddr_infos)
+                            break
+                        except OSError:
+                            continue
+                else:  # using happy eyeballs
+                    sock = (await staggered.staggered_race(
+                        (
+                            # can't use functools.partial as it keeps a
+                            # reference to exceptions
+                            lambda addrinfo=addrinfo: self._connect_sock(
+                                exceptions, addrinfo, laddr_infos
+                            )
+                            for addrinfo in infos
+                        ),
+                        happy_eyeballs_delay,
+                        loop=self,
+                    ))[0]  # can't use sock, _, _ as it keeks a reference to exceptions
 
-            if sock is None:
-                exceptions = [exc for sub in exceptions for exc in sub]
-                try:
+                if sock is None:
+                    exceptions = [exc for sub in exceptions for exc in sub]
                     if all_errors:
                         raise ExceptionGroup("create_connection failed", exceptions)
                     if len(exceptions) == 1:
@@ -1235,8 +1235,9 @@ class BaseEventLoop(events.AbstractEventLoop):
                     else:
                         # No exceptions were collected, raise a timeout error
                         raise TimeoutError('create_connection failed')
-                finally:
-                    exceptions = None
+            finally:
+                # Break reference cycles with the exceptions.
+                exceptions = None
 
         else:
             if sock is None:
@@ -1547,7 +1548,12 @@ class BaseEventLoop(events.AbstractEventLoop):
                 else:
                     break
             else:
-                raise exceptions[0]
+                try:
+                    raise exceptions[0]
+                finally:
+                    exceptions = None
+            # Break reference cycles with the exceptions.
+            exceptions = None
 
         try:
             protocol = protocol_factory()

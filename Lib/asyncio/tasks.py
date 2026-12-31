@@ -620,6 +620,8 @@ class _AsCompletedIterator:
             futures.future_discard_from_awaited_by(f, self._waiter)
             self._done.put_nowait(None)  # Sentinel for _wait_for_one().
         self._todo.clear()  # Can't do todo.remove(f) in the loop.
+        # Break the cycle between the iterator and its timer handle.
+        self._timeout_handle = None
 
     def _handle_completion(self, f):
         if not self._todo:

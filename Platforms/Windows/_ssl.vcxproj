@@ -109,6 +109,9 @@
     <_ProjectFileVersion>10.0.30319.1</_ProjectFileVersion>
   </PropertyGroup>
   <ItemDefinitionGroup>
+    <ClCompile>
+      <AdditionalIncludeDirectories>$(IntDir);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
     <Link>
       <AdditionalDependencies>ws2_32.lib;crypt32.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
@@ -136,4 +139,20 @@
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>
+  <ItemGroup>
+    <_SSLDataSources Include="$(PySourcePath)Tools\ssl\make_ssl_data.py;$(opensslIncludeDir)\openssl\*.h" />
+  </ItemGroup>
+  <Target Name="_GenerateSSLData"
+          BeforeTargets="ClCompile"
+          DependsOnTargets="FindPythonForBuild"
+          Inputs="@(_SSLDataSources)"
+          Outputs="$(IntDir)Modules\_ssl_data.h">
+    <MakeDir Directories="$(IntDir)Modules" />
+    <Exec Command='$(PythonForBuild) "$(PySourcePath)Tools\ssl\make_ssl_data.py" "$(opensslIncludeDir)" "$(IntDir)Modules\_ssl_data.h"' />
+    <!-- The script does not write the file if its content is unchanged. -->
+    <Touch Files="$(IntDir)Modules\_ssl_data.h" />
+  </Target>
+  <Target Name="_CleanSSLData" AfterTargets="Clean">
+    <Delete Files="$(IntDir)Modules\_ssl_data.h" />
+  </Target>
 </Project>

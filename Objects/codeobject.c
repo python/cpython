@@ -199,6 +199,13 @@ intern_strings(PyObject *tuple)
             return -1;
         }
         _PyUnicode_InternImmortal(interp, &_PyTuple_ITEMS(tuple)[i]);
+        // Interning fails silently if memory runs out, but the names of
+        // a code object are assumed to be interned (see for example
+        // initialize_locals() in ceval.c).
+        if (!PyUnicode_CHECK_INTERNED(PyTuple_GET_ITEM(tuple, i))) {
+            PyErr_NoMemory();
+            return -1;
+        }
     }
     return 0;
 }

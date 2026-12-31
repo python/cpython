@@ -600,6 +600,20 @@ class StreamTests(test_utils.TestCase):
             ValueError, self.loop.run_until_complete, stream.readuntil())
         self.assertEqual(b'line\n', stream._buffer)
 
+    def test_exception_read_buffered_data(self):
+        # read() must raise the exception set while it waits for data
+        async def main():
+            stream = asyncio.StreamReader()
+            stream.feed_data(b'first')
+            task = asyncio.create_task(stream.read())
+            await asyncio.sleep(0)
+            stream.feed_data(b'second')
+            stream.set_exception(ValueError())
+            with self.assertRaises(ValueError):
+                await task
+
+        self.loop.run_until_complete(main())
+
     def test_exception_waiter(self):
         stream = asyncio.StreamReader(loop=self.loop)
 
