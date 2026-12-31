@@ -976,6 +976,90 @@ class MiscTest(AbstractTkTest, unittest.TestCase):
         self.assertEqual(log, [1])
         self.assertTrue(self.root.winfo_exists())
 
+    def test_cross_thread_call_other_tk_same_thread(self):
+        other = tkinter.Tk()
+        other.withdraw()
+        self.addCleanup(other.destroy)
+        results = []
+        done = threading.Event()
+
+        def call():
+            try:
+                results.append(other.tk.call('expr', '6*7'))
+            except BaseException as exc:
+                results.append(exc)
+            finally:
+                done.set()
+
+        thread = threading.Thread(target=call, daemon=True)
+        self.root.after(0, thread.start)
+
+        def wait_for_call():
+            if done.is_set():
+                self.root.quit()
+            else:
+                self.root.after(10, wait_for_call)
+
+        self.root.after(10, wait_for_call)
+        self.root.after(5000, self.root.quit)
+        self.root.mainloop()
+        thread.join(5)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(results, [42])
+
+    def test_willdispatch_registration(self):
+        other = tkinter.Tk()
+        other.withdraw()
+        self.addCleanup(other.destroy)
+        results = []
+        done = threading.Event()
+
+        def call():
+            try:
+                results.append(other.tk.call('expr', '6*7'))
+            except BaseException as exc:
+                results.append(exc)
+            finally:
+                done.set()
+
+        def start_and_pump():
+            thread = threading.Thread(target=call, daemon=True)
+            thread.start()
+            deadline = time.monotonic() + 3
+            while not done.is_set() and time.monotonic() < deadline:
+                self.root.tk.dooneevent(_tkinter.DONT_WAIT)
+                time.sleep(0.005)
+            thread.join(1)
+            self.assertFalse(thread.is_alive())
+
+        self.root.tk.willdispatch()
+        other.tk.willdispatch()
+        self.root.tk.willdispatch(False)
+        start_and_pump()
+        self.assertEqual(results, [42])
+
+        results.clear()
+        done.clear()
+        other.tk.willdispatch(False)
+        start_and_pump()
+        self.assertEqual(len(results), 1)
+        self.assertIsInstance(results[0], RuntimeError)
+        self.assertEqual(str(results[0]), 'main thread is not in main loop')
+
+        registered = tkinter.Tk()
+        registered.withdraw()
+        registered.tk.willdispatch()
+        registered.destroy()
+        del registered
+        gc.collect()
+
+        results.clear()
+        done.clear()
+        start_and_pump()
+        self.assertEqual(len(results), 1)
+        self.assertIsInstance(results[0], RuntimeError)
+        self.assertEqual(str(results[0]), 'main thread is not in main loop')
+
     def test_info_patchlevel(self):
         vi = self.root.info_patchlevel()
         f = tkinter.Frame(self.root)

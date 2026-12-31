@@ -744,20 +744,37 @@ _tkinter_tkapp_gettrace(PyObject *self, PyObject *Py_UNUSED(ignored))
 }
 
 PyDoc_STRVAR(_tkinter_tkapp_willdispatch__doc__,
-"willdispatch($self, /)\n"
+"willdispatch($self, dispatching=True, /)\n"
 "--\n"
 "\n");
 
 #define _TKINTER_TKAPP_WILLDISPATCH_METHODDEF    \
-    {"willdispatch", (PyCFunction)_tkinter_tkapp_willdispatch, METH_NOARGS, _tkinter_tkapp_willdispatch__doc__},
+    {"willdispatch", _PyCFunction_CAST(_tkinter_tkapp_willdispatch), METH_FASTCALL, _tkinter_tkapp_willdispatch__doc__},
 
 static PyObject *
-_tkinter_tkapp_willdispatch_impl(TkappObject *self);
+_tkinter_tkapp_willdispatch_impl(TkappObject *self, int dispatching);
 
 static PyObject *
-_tkinter_tkapp_willdispatch(PyObject *self, PyObject *Py_UNUSED(ignored))
+_tkinter_tkapp_willdispatch(PyObject *self, PyObject *const *args, Py_ssize_t nargs)
 {
-    return _tkinter_tkapp_willdispatch_impl((TkappObject *)self);
+    PyObject *return_value = NULL;
+    int dispatching = 1;
+
+    if (!_PyArg_CheckPositional("willdispatch", nargs, 0, 1)) {
+        goto exit;
+    }
+    if (nargs < 1) {
+        goto skip_optional;
+    }
+    dispatching = PyObject_IsTrue(args[0]);
+    if (dispatching < 0) {
+        goto exit;
+    }
+skip_optional:
+    return_value = _tkinter_tkapp_willdispatch_impl((TkappObject *)self, dispatching);
+
+exit:
+    return return_value;
 }
 
 PyDoc_STRVAR(_tkinter__flatten__doc__,
@@ -982,4 +999,4 @@ _tkinter__finalize_thread(PyObject *module, PyObject *Py_UNUSED(ignored))
 #ifndef _TKINTER_TKAPP_DELETEFILEHANDLER_METHODDEF
     #define _TKINTER_TKAPP_DELETEFILEHANDLER_METHODDEF
 #endif /* !defined(_TKINTER_TKAPP_DELETEFILEHANDLER_METHODDEF) */
-/*[clinic end generated code: output=af52d6870d8c6065 input=a9049054013a1b77]*/
+/*[clinic end generated code: output=5cbc3cac038af75f input=a9049054013a1b77]*/

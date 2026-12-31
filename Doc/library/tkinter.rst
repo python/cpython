@@ -477,6 +477,12 @@ If the Tcl interpreter is not running the event loop and processing events, any
 :mod:`!tkinter` calls made from threads other than the one running the Tcl
 interpreter will fail.
 
+Applications that process Tcl events in an external event loop can register
+that loop with ``root.tk.willdispatch()`` and unregister it with
+``root.tk.willdispatch(False)``.  Both calls must be made from the thread that
+created the Tcl interpreter.  Keep the registration active only while the
+external loop is servicing Tcl events.
+
 A number of special cases exist:
 
 * While :mod:`!tkinter` allows you to create more than one instance of a :class:`Tk`

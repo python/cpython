@@ -350,11 +350,33 @@ static Tcl_ThreadDataKey state_key;
 static PyObject *Tkapp_Type;
 
 typedef struct {
+    Tcl_Mutex mutex;
+    Py_ssize_t ref_count;
+    int dispatch_count;
+    int closed;
+} TkappThreadState;
+
+typedef struct {
+    TkappThreadState *state;
+} TkappThreadData;
+
+typedef struct {
+    Tcl_ThreadId thread_id;
+    int registered;
+    int finalized;
+} TkappThreadFinalizer;
+
+static Tcl_ThreadDataKey tkapp_thread_data_key;
+
+typedef struct {
     PyObject_HEAD
     Tcl_Interp *interp;
     int wantobjects;
     Tcl_ThreadId thread_id;
+    TkappThreadState *thread_state;
     int dispatching;
+    int mainloop_depth;
+    int external_dispatching;
     int quitting; /* Set by quit() to stop mainloop() */
     int event_hook; /* True if counted by EnableEventHook() */
     PyObject *trace;
@@ -421,6 +443,171 @@ static Tcl_ThreadDataKey interp_count_key;
 #define interp_count \
     (*(int *)Tcl_GetThreadData(&interp_count_key, sizeof(int)))
 
+static void
+TkappThreadState_Release(TkappThreadState *state)
+{
+    if (state == NULL) {
+        return;
+    }
+
+    int free_state;
+
+    Tcl_MutexLock(&state->mutex);
+    free_state = --state->ref_count == 0;
+    Tcl_MutexUnlock(&state->mutex);
+    if (free_state) {
+        Tcl_MutexFinalize(&state->mutex);
+        PyMem_RawFree(state);
+    }
+}
+
+static void
+TkappThreadState_Close(TkappThreadState *state)
+{
+    int free_state;
+
+    Tcl_MutexLock(&state->mutex);
+    state->closed = 1;
+    state->dispatch_count = 0;
+    free_state = --state->ref_count == 0;
+    Tcl_MutexUnlock(&state->mutex);
+    if (free_state) {
+        Tcl_MutexFinalize(&state->mutex);
+        PyMem_RawFree(state);
+    }
+}
+
+static void
+TkappThreadState_ThreadExit(ClientData clientData)
+{
+    TkappThreadState_Close(clientData);
+}
+
+static TkappThreadState *
+TkappThreadState_Acquire(void)
+{
+    TkappThreadData *thread_data;
+    TkappThreadState *state;
+
+    thread_data = Tcl_GetThreadData(&tkapp_thread_data_key,
+                                    sizeof(TkappThreadData));
+    state = thread_data->state;
+    if (state == NULL) {
+        state = PyMem_RawCalloc(1, sizeof(TkappThreadState));
+        if (state == NULL) {
+            return NULL;
+        }
+        state->ref_count = 1;  /* Reference owned by thread_data. */
+        thread_data->state = state;
+        Tcl_CreateThreadExitHandler(TkappThreadState_ThreadExit,
+                                    state);
+    }
+
+    Tcl_MutexLock(&state->mutex);
+    state->ref_count++;  /* Reference owned by the TkappObject. */
+    Tcl_MutexUnlock(&state->mutex);
+    return state;
+}
+
+static TkappThreadState *
+TkappThreadState_GetCurrent(void)
+{
+    TkappThreadData *thread_data;
+
+    thread_data = Tcl_GetThreadData(&tkapp_thread_data_key,
+                                    sizeof(TkappThreadData));
+    return thread_data->state;
+}
+
+static void
+TkappThreadState_DetachCurrent(void)
+{
+    TkappThreadData *thread_data;
+    TkappThreadState *state;
+
+    thread_data = Tcl_GetThreadData(&tkapp_thread_data_key,
+                                    sizeof(TkappThreadData));
+    state = thread_data->state;
+    if (state != NULL) {
+        Tcl_DeleteThreadExitHandler(TkappThreadState_ThreadExit, state);
+        thread_data->state = NULL;
+        TkappThreadState_Close(state);
+    }
+}
+
+static int
+TkappThreadState_Enter(TkappThreadState *state)
+{
+    int entered;
+
+    Tcl_MutexLock(&state->mutex);
+    entered = !state->closed;
+    if (entered) {
+        state->dispatch_count++;
+    }
+    Tcl_MutexUnlock(&state->mutex);
+    return entered;
+}
+
+static void
+TkappThreadState_Leave(TkappThreadState *state)
+{
+    Tcl_MutexLock(&state->mutex);
+    if (!state->closed && state->dispatch_count > 0) {
+        state->dispatch_count--;
+    }
+    Tcl_MutexUnlock(&state->mutex);
+}
+
+static int
+TkappThreadState_IsDispatching(TkappThreadState *state)
+{
+    int dispatching;
+
+    Tcl_MutexLock(&state->mutex);
+    dispatching = !state->closed && state->dispatch_count > 0;
+    Tcl_MutexUnlock(&state->mutex);
+    return dispatching;
+}
+
+static int
+TkappThreadState_SetExternal(TkappObject *self, int dispatching)
+{
+    TkappThreadState *state = self->thread_state;
+    int changed = 0;
+
+    Tcl_MutexLock(&state->mutex);
+    if (state->closed && dispatching) {
+        Tcl_MutexUnlock(&state->mutex);
+        PyErr_SetString(PyExc_RuntimeError,
+                        "Tcl thread has been finalized");
+        return -1;
+    }
+    if (self->external_dispatching != dispatching) {
+        self->external_dispatching = dispatching;
+        if (!state->closed) {
+            state->dispatch_count += dispatching ? 1 : -1;
+        }
+        changed = 1;
+    }
+    Tcl_MutexUnlock(&state->mutex);
+
+    if (changed) {
+        FT_ATOMIC_STORE_INT_RELAXED(self->dispatching,
+                                    self->mainloop_depth > 0 ||
+                                    self->external_dispatching);
+    }
+    return 0;
+}
+
+static void
+TkappThreadState_Unregister(TkappObject *self)
+{
+    if (self->external_dispatching) {
+        TkappThreadState_SetExternal(self, 0);
+    }
+}
+
 /* Tcl allocates per-thread resources (for example an event handle on
    Windows for every thread which waits for a call to a Tcl interpreter in
    other thread), which are only freed by Tcl_FinalizeThread().  Call it
@@ -436,13 +623,23 @@ static void DeleteAllFHCD(void);
 static void
 thread_finalizer(PyObject *capsule)
 {
-    void *thread_id = PyCapsule_GetPointer(capsule, THREAD_FINALIZER_NAME);
-    if (thread_id == (void *)Tcl_GetCurrentThread() && interp_count == 0) {
+    TkappThreadFinalizer *finalizer =
+        PyCapsule_GetPointer(capsule, THREAD_FINALIZER_NAME);
+    if (finalizer->registered && !finalizer->finalized &&
+        finalizer->thread_id == Tcl_GetCurrentThread())
+    {
+        finalizer->finalized = 1;
+        if (interp_count == 0) {
 #ifdef HAVE_CREATEFILEHANDLER
-        DeleteAllFHCD();
+            DeleteAllFHCD();
 #endif
-        Tcl_FinalizeThread();
+            Tcl_FinalizeThread();
+        }
+        else {
+            TkappThreadState_DetachCurrent();
+        }
     }
+    PyMem_RawFree(finalizer);
 }
 
 static int
@@ -452,17 +649,40 @@ register_thread_finalizer(void)
     if (dict == NULL) {
         return 0;
     }
-    int r = PyDict_ContainsString(dict, THREAD_FINALIZER_NAME);
-    if (r != 0) {
-        return r < 0 ? -1 : 0;
+    PyObject *existing = PyDict_GetItemString(dict, THREAD_FINALIZER_NAME);
+    if (existing != NULL) {
+        TkappThreadFinalizer *finalizer =
+            PyCapsule_GetPointer(existing, THREAD_FINALIZER_NAME);
+        if (finalizer == NULL) {
+            return -1;
+        }
+        if (!finalizer->finalized) {
+            return 0;
+        }
+        if (PyDict_DelItemString(dict, THREAD_FINALIZER_NAME) < 0) {
+            return -1;
+        }
     }
-    PyObject *capsule = PyCapsule_New((void *)Tcl_GetCurrentThread(),
-                                      THREAD_FINALIZER_NAME,
-                                      thread_finalizer);
-    if (capsule == NULL) {
+    else if (PyErr_Occurred()) {
         return -1;
     }
-    r = PyDict_SetItemString(dict, THREAD_FINALIZER_NAME, capsule);
+    TkappThreadFinalizer *finalizer =
+        PyMem_RawCalloc(1, sizeof(TkappThreadFinalizer));
+    if (finalizer == NULL) {
+        PyErr_NoMemory();
+        return -1;
+    }
+    finalizer->thread_id = Tcl_GetCurrentThread();
+    PyObject *capsule = PyCapsule_New(finalizer, THREAD_FINALIZER_NAME,
+                                      thread_finalizer);
+    if (capsule == NULL) {
+        PyMem_RawFree(finalizer);
+        return -1;
+    }
+    int r = PyDict_SetItemString(dict, THREAD_FINALIZER_NAME, capsule);
+    if (r == 0) {
+        finalizer->registered = 1;
+    }
     Py_DECREF(capsule);
     return r;
 }
@@ -509,13 +729,13 @@ WaitForMainloop(TkappObject* self)
 {
     int i;
     for (i = 0; i < 10; i++) {
-        if (self->dispatching)
+        if (TkappThreadState_IsDispatching(self->thread_state))
             return 1;
         Py_BEGIN_ALLOW_THREADS
         Sleep(100);
         Py_END_ALLOW_THREADS
     }
-    if (self->dispatching)
+    if (TkappThreadState_IsDispatching(self->thread_state))
         return 1;
     PyErr_SetString(PyExc_RuntimeError, "main thread is not in main loop");
     return 0;
@@ -713,6 +933,10 @@ Tkapp_New(const char *screenName, const char *className,
     v = (TkappObject *)tp->tp_alloc(tp, 0);
     if (v == NULL)
         return NULL;
+    v->thread_state = NULL;
+    v->dispatching = 0;
+    v->mainloop_depth = 0;
+    v->external_dispatching = 0;
 
     /* Without the GIL, the first-time initialization in Tcl_CreateInterp()
        is not thread-safe.  Serialize it. */
@@ -738,8 +962,13 @@ Tkapp_New(const char *screenName, const char *className,
         return NULL;
     }
 #endif
+    v->thread_state = TkappThreadState_Acquire();
+    if (v->thread_state == NULL) {
+        PyErr_NoMemory();
+        Py_DECREF(v);
+        return NULL;
+    }
     v->wantobjects = wantobjects;
-    v->dispatching = 0;
     v->trace = NULL;
 
     v->OldBooleanType = Tcl_GetObjType("boolean");
@@ -3224,10 +3453,13 @@ _tkinter_tkapp_mainloop_impl(TkappObject *self, int threshold)
 /*[clinic end generated code: output=0ba8eabbe57841b0 input=036bcdcf03d5eca0]*/
 {
     CHECK_TCL_APPARTMENT(self);
-    /* mainloop() can be nested, the outer mainloop() still dispatches
-       events after the inner one exits. */
-    int dispatching = self->dispatching;
-    self->dispatching = 1;
+    if (!TkappThreadState_Enter(self->thread_state)) {
+        PyErr_SetString(PyExc_RuntimeError,
+                        "Tcl thread has been finalized");
+        return NULL;
+    }
+    self->mainloop_depth++;
+    FT_ATOMIC_STORE_INT_RELAXED(self->dispatching, 1);
 
     FT_ATOMIC_STORE_INT_RELAXED(self->quitting, 0);
     while (Tk_GetNumMainWindows() > threshold &&
@@ -3242,13 +3474,21 @@ _tkinter_tkapp_mainloop_impl(TkappObject *self, int threshold)
         LEAVE_TCL
 
         if (PyErr_CheckSignals() != 0) {
-            self->dispatching = dispatching;
+            TkappThreadState_Leave(self->thread_state);
+            self->mainloop_depth--;
+            FT_ATOMIC_STORE_INT_RELAXED(
+                self->dispatching,
+                self->mainloop_depth > 0 || self->external_dispatching);
             return NULL;
         }
         if (result < 0)
             break;
     }
-    self->dispatching = dispatching;
+    TkappThreadState_Leave(self->thread_state);
+    self->mainloop_depth--;
+    FT_ATOMIC_STORE_INT_RELAXED(
+        self->dispatching,
+        self->mainloop_depth > 0 || self->external_dispatching);
     FT_ATOMIC_STORE_INT_RELAXED(self->quitting, 0);
 
     PyObject *exc = excInCmd;
@@ -3296,7 +3536,8 @@ _tkinter_tkapp_quit_impl(TkappObject *self)
 /*[clinic end generated code: output=7f21eeff481f754f input=e03020dc38aff23c]*/
 {
     FT_ATOMIC_STORE_INT_RELAXED(self->quitting, 1);
-    if (self->dispatching && self->thread_id != Tcl_GetCurrentThread()) {
+    if (FT_ATOMIC_LOAD_INT_RELAXED(self->dispatching) &&
+        self->thread_id != Tcl_GetCurrentThread()) {
         /* mainloop() is running in other thread and can wait for an event.
            Send it an event, so that it checks the flag. */
         Tcl_Event *ev = (Tcl_Event *)attemptckalloc(sizeof(Tcl_Event));
@@ -3423,13 +3664,19 @@ _tkinter_tkapp_gettrace_impl(TkappObject *self)
 /*[clinic input]
 _tkinter.tkapp.willdispatch
 
+    dispatching: bool = True
+    /
+
 [clinic start generated code]*/
 
 static PyObject *
-_tkinter_tkapp_willdispatch_impl(TkappObject *self)
-/*[clinic end generated code: output=0e3f46d244642155 input=d88f5970843d6dab]*/
+_tkinter_tkapp_willdispatch_impl(TkappObject *self, int dispatching)
+/*[clinic end generated code: output=779ca1566e39be73 input=1f386b45f66dd5c7]*/
 {
-    self->dispatching = 1;
+    CHECK_TCL_APPARTMENT(self);
+    if (TkappThreadState_SetExternal(self, dispatching) < 0) {
+        return NULL;
+    }
 
     Py_RETURN_NONE;
 }
@@ -3462,6 +3709,7 @@ Tkapp_Dealloc(PyObject *op)
     TkappObject *self = (TkappObject *)op;
     PyTypeObject *tp = Py_TYPE(op);
     PyObject_GC_UnTrack(op);
+    TkappThreadState_Unregister(self);
     if (self->thread_id != Tcl_GetCurrentThread()) {
         /* Deleting the interpreter from another thread aborts the process
            ("Tcl_AsyncDelete: async handler deleted by the wrong thread").
@@ -3483,6 +3731,7 @@ Tkapp_Dealloc(PyObject *op)
     }
     DisableEventHook(self);
     (void)Tkapp_Clear(op);
+    TkappThreadState_Release(self->thread_state);
     tp->tp_free(op);
     Py_DECREF(tp);
 }
@@ -3688,6 +3937,38 @@ static PyObject *
 _tkinter__finalize_thread_impl(PyObject *module)
 /*[clinic end generated code: output=4ed0d3be4d1f8de8 input=ea68096ee9b83d23]*/
 {
+    if (interp_count != 0) {
+        PyErr_SetString(PyExc_RuntimeError,
+                        "cannot finalize Tcl thread with live interpreters");
+        return NULL;
+    }
+
+    PyObject *dict = PyThreadState_GetDict();
+    PyObject *capsule = dict == NULL ? NULL :
+        PyDict_GetItemString(dict, THREAD_FINALIZER_NAME);
+    if (capsule != NULL) {
+        TkappThreadFinalizer *finalizer =
+            PyCapsule_GetPointer(capsule, THREAD_FINALIZER_NAME);
+        if (finalizer == NULL) {
+            return NULL;
+        }
+        if (finalizer->thread_id != Tcl_GetCurrentThread()) {
+            PyErr_SetString(PyExc_RuntimeError,
+                            "Tcl thread finalizer belongs to another thread");
+            return NULL;
+        }
+        if (finalizer->finalized) {
+            Py_RETURN_NONE;
+        }
+        finalizer->finalized = 1;
+    }
+    else {
+        TkappThreadState_DetachCurrent();
+    }
+
+#ifdef HAVE_CREATEFILEHANDLER
+    DeleteAllFHCD();
+#endif
     Tcl_FinalizeThread();
     Py_RETURN_NONE;
 }
@@ -3831,6 +4112,9 @@ EventHook(void)
     if (tstate == NULL) {
         return 0;
     }
+    TkappThreadState *dispatch_state = TkappThreadState_GetCurrent();
+    int dispatching = dispatch_state != NULL &&
+        TkappThreadState_Enter(dispatch_state);
 #ifndef MS_WINDOWS
     stdin_ready = 0;
 #endif
@@ -3897,6 +4181,9 @@ EventHook(void)
     if (!stdin_ready)
         Tcl_DeleteFileHandler(tfile);
 #endif
+    if (dispatching) {
+        TkappThreadState_Leave(dispatch_state);
+    }
     PyEval_SaveThread();
     return 0;
 }
