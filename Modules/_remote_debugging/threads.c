@@ -168,7 +168,7 @@ find_running_frame(
 
 static int
 get_thread_status(RemoteUnwinderObject *unwinder, unsigned long tid) {
-#if defined(__APPLE__) && TARGET_OS_OSX
+#if defined(__APPLE__) && TARGET_OS_OSX && defined(PROC_PIDTHREADID64INFO)
     struct proc_threadinfo thread;
     int size = proc_pidinfo(unwinder->handle.pid, PROC_PIDTHREADID64INFO,
                            tid, &thread, sizeof(thread));
