@@ -122,7 +122,12 @@ PyFloat_GetInfo(void)
     return floatinfo;
 }
 
-static Py_NO_INLINE PyObject *
+// GCC inlines PyFloat_FromDouble() into the interpreter loop only if the slow
+// path is kept out of it.  Clang inlines both, and is slower with the call.
+#if defined(__GNUC__) && !defined(__clang__)
+Py_NO_INLINE
+#endif
+static PyObject *
 float_from_double_slow(double fval)
 {
     PyFloatObject *op = PyObject_Malloc(sizeof(PyFloatObject));
